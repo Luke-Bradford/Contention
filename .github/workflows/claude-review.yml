@@ -278,6 +278,10 @@ jobs:
 
           def untrusted(tag, text):
               text = text.replace(block_id, "")
+              # Belt and braces on top of the random id: no closing tag of any
+              # kind, and no line imitating the block-id announcement.
+              text = text.replace("</", "<\\/")
+              text = "\n".join(l for l in text.split("\n") if "block id for this review" not in l.lower())
               name = tag + "-" + block_id
               return "<" + name + ">\n" + text + "\n</" + name + ">\n\n"
 
@@ -419,24 +423,30 @@ jobs:
         if: steps.docs_only.outputs.docs_only != 'true'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BOOTSTRAP: ${{ vars.REVIEW_GATE_BOOTSTRAP }}
         # The parser always comes from the DEFAULT branch (protected main),
         # never from the PR or its base, so a PR cannot loosen the gate by
         # editing scripts/review_verdict.py or by targeting an old branch.
-        # Fail closed: the PR's own copy is used ONLY while main does not have
-        # this review workflow at all (the one PR that installs it). Once it is
-        # on main that can't recur without a merge to protected main.
+        # Fail closed: an unresolvable default branch is fatal, and the PR's
+        # own copy is used only if main lacks the parser AND an admin has set
+        # the repository variable REVIEW_GATE_BOOTSTRAP=true (done once, for
+        # the PR that installs this gate, then deleted).
         # Residual risk, documented in CLAUDE.md: a PR can still edit THIS
         # workflow, because pull_request runs the PR's workflow file. Never
         # merge someone else's PR touching .github/ or scripts/ unread.
         run: |
+          if [ -z "$DEFAULT_BRANCH" ] || ! git rev-parse --verify --quiet "origin/${DEFAULT_BRANCH}^{commit}" >/dev/null; then
+            echo "::error::cannot resolve origin/${DEFAULT_BRANCH}; refusing to judge the verdict"
+            exit 1
+          fi
           if git cat-file -e "origin/${DEFAULT_BRANCH}:scripts/review_verdict.py"; then
             git show "origin/${DEFAULT_BRANCH}:scripts/review_verdict.py" > "$RUNNER_TEMP/review_verdict.py"
             PARSER="$RUNNER_TEMP/review_verdict.py"
-          elif ! git cat-file -e "origin/${DEFAULT_BRANCH}:.github/workflows/claude-review.yml" 2>/dev/null; then
-            echo "::warning::review gate not yet installed on ${DEFAULT_BRANCH}; using this PR's parser (bootstrap PR only)"
+          elif [ "$BOOTSTRAP" = "true" ]; then
+            echo "::warning::REVIEW_GATE_BOOTSTRAP=true and ${DEFAULT_BRANCH} has no parser; using this PR's copy. Delete the variable once the gate is on ${DEFAULT_BRANCH}."
             PARSER=scripts/review_verdict.py
           else
-            echo "::error::${DEFAULT_BRANCH} has the review workflow but no scripts/review_verdict.py; refusing to use the PR's copy"
+            echo "::error::${DEFAULT_BRANCH} has no scripts/review_verdict.py and REVIEW_GATE_BOOTSTRAP is not set; refusing to use the PR's copy"
             exit 1
           fi
           if ! VERDICT=$(python3 "$PARSER" < review.txt); then
