@@ -67,6 +67,23 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
     }
 }
 
+# Throw unless only SYSTEM, Administrators and the item's owner can write
+# $Path. Deny entries are ignored (they only narrow access).
+function Assert-TrustedWriterOnly([string]$Path) {
+    $acl = Get-Acl -LiteralPath $Path
+    $trusted = @('S-1-5-18', 'S-1-5-32-544') # SYSTEM, BUILTIN\Administrators
+    $ownerSid = ([Security.Principal.NTAccount]$acl.Owner).Translate([Security.Principal.SecurityIdentifier]).Value
+    $writeRights = [Security.AccessControl.FileSystemRights]'Write, Modify, FullControl, ChangePermissions, TakeOwnership'
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if (($rule.FileSystemRights -band $writeRights) -eq 0) { continue }
+        $sid = $rule.IdentityReference.Value
+        if ($sid -in $trusted -or $sid -eq $ownerSid) { continue }
+        $name = try { $rule.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch { $sid }
+        throw "$Path is writable by $name; running git as SYSTEM on it would let that account run code as SYSTEM. Restrict the repo ACL to SYSTEM, Administrators and its owner."
+    }
+}
+
 # Keep the newest $Count files matching $Filter in $Dir (by modification
 # time), delete the rest. Honours -WhatIf.
 function Remove-Oldest {
@@ -112,13 +129,28 @@ Invoke-Step 'Git bundle' {
     $target = Join-Path $Destination 'git'
     New-Item -ItemType Directory -Force $target | Out-Null
     $bundle = Join-Path $target "contention-$stamp.bundle"
-    # Running as SYSTEM, git refuses a repo owned by another user unless it is
-    # explicitly marked safe for this one command.
+
+    # This runs as SYSTEM against a repo owned by another user, so git's
+    # ownership check (CVE-2022-24765) has to be overridden with
+    # safe.directory. That is only safe if nobody but SYSTEM, Administrators
+    # and the repo's owner can change the repo's config: otherwise a key such
+    # as core.fsmonitor would run attacker code as SYSTEM. Refuse if so.
+    Assert-TrustedWriterOnly -Path (Join-Path $RepoPath '.git')
+    Assert-TrustedWriterOnly -Path (Join-Path $RepoPath '.git\config')
+
+    # Defense in depth: no system/global config, and every key that can make
+    # git run a program is pinned on the command line (which beats repo config).
+    $env:GIT_CONFIG_NOSYSTEM = '1'
+    $env:GIT_CONFIG_GLOBAL = 'NUL'
     $safe = $RepoPath -replace '\\', '/'
-    $out = & $Git -c "safe.directory=$safe" -C $RepoPath bundle create $bundle --all 2>&1
+    $gitArgs = @('-c', "safe.directory=$safe", '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=NUL',
+        '-c', 'core.sshCommand=', '-c', 'core.alternateRefsCommand=', '-c', 'core.pager=cat',
+        '-c', 'protocol.ext.allow=never', '-c', 'gpg.program=', '-c', 'credential.helper=',
+        '-C', $RepoPath)
+    $out = & $Git @gitArgs bundle create $bundle --all 2>&1
     $out | ForEach-Object { Add-BackupLog "   $_" }
     if ($LASTEXITCODE -ne 0) { throw "git bundle exited $LASTEXITCODE" }
-    $verify = & $Git -c "safe.directory=$safe" -C $RepoPath bundle verify $bundle 2>&1
+    $verify = & $Git @gitArgs bundle verify $bundle 2>&1
     if ($LASTEXITCODE -ne 0) { throw "git bundle verify failed: $verify" }
     Add-BackupLog ("   {0} ({1:N1} MB, verified)" -f (Split-Path $bundle -Leaf), ((Get-Item $bundle).Length / 1MB))
 }
