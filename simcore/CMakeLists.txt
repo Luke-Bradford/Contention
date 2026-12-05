@@ -33,6 +33,9 @@ endif()
 if(SIMCORE_BUILD_TESTS)
     enable_testing()
     include(FetchContent)
+    # doctest's own CMakeLists declares an ancient minimum version that CMake 4
+    # (on GitHub's runners) rejects. This lets it configure under CMake 4.
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
     FetchContent_Declare(doctest
         GIT_REPOSITORY https://github.com/doctest/doctest.git
         GIT_TAG v2.4.11
