@@ -9,14 +9,14 @@
 | Research spikes 01–07 | Done (`docs/research/`) |
 | Master plan v0.2 | Done (`docs/00-master-plan.md`) |
 | ADRs 0001–0009 | Done (accepted) |
-| Repo, CLAUDE.md, CI, issue/PR templates | Done |
+| Repo (public, MIT), CLAUDE.md, CI, issue/PR templates | Done; CI green on Linux + Windows |
 | `simcore` skeleton: fixed tick, commands, seeded RNG, state hash, replay, squads, simple movement, `simcli` | Done; 14 tests passing; 2,000 soldiers ≈ 0.005 ms/tick (movement only) |
 | Data schemas + placeholder factions/units | Done |
 | PO: install toolchain on server + gaming PC (`docs/setup/windows-setup.md`) | **To do (PO)** |
 | PO: Perforce server on home server | **To do (PO)** |
 | PO: register server as self-hosted runner (locked down) | **To do (PO)** |
 | Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules | Next (Claude, after UE installed) |
-| Cross-platform determinism check (Linux vs Windows hash) | In CI |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI. Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `6c22d025bcad9a2d` |
 
 ## Log
 ### 2026-12-05

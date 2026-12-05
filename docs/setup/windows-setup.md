@@ -32,8 +32,8 @@ editor symbols).
   ctest --test-dir simcore/build -C Release --output-on-failure
   simcore\build\Release\simcli.exe --seed 1 --squads 250 --size 8 --ticks 2400
   ```
-  [ ] Note the `final hash` and paste it to Claude. It must match Linux CI (cross-machine
-  determinism check, ADR-0003).
+  [ ] The last lines should show `final hash 6c22d025bcad9a2d` (the value Linux and
+  Windows CI produce). A different value means a determinism problem (ADR-0003): tell Claude.
 
 ---
 
