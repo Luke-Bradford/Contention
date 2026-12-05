@@ -65,6 +65,9 @@ python3 tools/data/validate.py   # check data files against schemas
   latest commit. Reply to every finding with what was done + commit SHA, then push. Merge
   (squash) only when all checks are green; head branches auto-delete on merge. Locally,
   prune with `git fetch --prune` and delete `[gone]` branches.
+- The `review` gate can't protect itself: a PR runs its *own* copy of the workflow, so a PR
+  that edits `.github/` or `scripts/` can weaken the gate it is judged by. Never merge such a
+  PR from anyone but the PO/Claude without reading those files (public repo: forks can try).
 - PR title references its issue (`... (#N)`), and the body must link it: `Closes #N` for
   complete work, `Refs #N` / `Part of #N` for partial (`verify-issue-link` enforces this).
 - Update `STATUS.md` at the end of every session: what changed, what's next, blockers.
