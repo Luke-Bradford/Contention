@@ -3,9 +3,9 @@ name: simcore
 on:
   push:
     branches: [main]
-    paths: ["simcore/**", ".github/workflows/simcore.yml"]
+    paths: ["simcore/**", "data/**", ".github/workflows/simcore.yml"]
   pull_request:
-    paths: ["simcore/**", ".github/workflows/simcore.yml"]
+    paths: ["simcore/**", "data/**", ".github/workflows/simcore.yml"]
   workflow_dispatch:
 
 permissions:
