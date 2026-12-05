@@ -12,16 +12,28 @@ editor symbols).
 ## Part A: both machines
 
 - [ ] **Git for Windows**: https://git-scm.com/download/win (defaults are fine).
-- [ ] **Visual Studio** (Community is free) with the workloads Epic lists for UE 5.8:
-  open Epic's "Setting Up Visual Studio for Unreal Engine" page and install exactly what it
-  lists (typically *Game development with C++*, *Desktop development with C++*, a Windows
-  SDK, and the .NET components). Include **C++ CMake tools for Windows**, which gives CMake
-  and Ninja.
-- [ ] **Epic Games Launcher**, then **Unreal Engine 5.8** (Library → Engine Versions → +).
+- [ ] **Visual Studio 2026** (Community is free). Epic's UE 5.8 page (checked Dec 2026):
+  VS 2019 is **not supported**; VS 2022 needs 17.14+; **VS 2026 18.0+ is recommended**.
+  Minimums: MSVC 14.38 (14.50 recommended), Windows SDK 10.0.22621 (10.0.26100 recommended),
+  .NET 10. Workloads to tick:
+  - *Desktop development with C++*, plus **C++ CMake tools for Windows** (gives CMake and Ninja)
+  - *.NET desktop development*
+  - *.NET Multi-platform App UI development*
+  - *Game development with C++*, plus *C++ profiling tools*, *C++ AddressSanitizer*, and a
+    *Windows 11 SDK (10.0.26100)*
+
+  Or let winget do it unattended (only a UAC prompt; used on the home server):
+  ```powershell
+  winget install --id Microsoft.VisualStudio.Community --exact --override "--passive --wait --norestart --includeRecommended --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NetCrossPlat --add Microsoft.VisualStudio.Workload.NativeGame --add Microsoft.VisualStudio.Component.VC.CMake.Project --add Microsoft.VisualStudio.Component.VC.ASAN --add Microsoft.VisualStudio.Component.VC.DiagnosticTools --add Microsoft.VisualStudio.Component.Windows11SDK.26100"
+  ```
+  Reboot afterwards. CMake and Ninja are on PATH only in a *Developer PowerShell for VS 2026*.
+- [ ] **Epic Games Launcher** (`winget install --id EpicGames.EpicGamesLauncher --exact`), then
+  sign in and install **Unreal Engine 5.8** (Library → Engine Versions → +) onto a big drive.
   In Options, tick *Editor symbols for debugging* (large, but makes crash logs useful).
 - [ ] **Python 3.12+** from python.org (tick "Add to PATH"). Then:
   `pip install jsonschema`
-- [ ] **P4V** (Perforce visual client) from perforce.com/downloads.
+- [ ] **P4V** (Perforce visual client; also installs `p4` and P4Admin) from
+  perforce.com/downloads, or `winget install --id Perforce.P4V --exact`.
 - [ ] Clone the repo:
   ```powershell
   cd D:\dev            # any fast drive with plenty of space
