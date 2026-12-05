@@ -1,0 +1,10 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Safety net: if a binary ever slips in, don't diff or merge it (no LFS = no cost).
+*.png binary
+*.jpg binary
+*.uasset binary
+*.umap binary

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Validate Contention balance data (ADR-0007).
+
+Checks every CSV row against its JSON schema, then cross-references
+(units -> factions, units -> weapons) and a banned-words list (ADR-0008).
+Exit code 1 on any problem. Run: python3 tools/data/validate.py
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+import sys
+from pathlib import Path
+
+try:
+    from jsonschema import Draft202012Validator
+except ImportError:  # pragma: no cover
+    sys.exit("pip install jsonschema")
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "data"
+
+# Real product names / marks we must not use (ADR-0008). Extend as needed.
+BANNED = re.compile(
+    r"\b(abrams|black ?hawk|apache|leopard|challenger|bradley|stryker|javelin|"
+    r"armata|kornet|sikorsky|lockheed|raytheon|rheinmetall|boeing|bae)\b",
+    re.IGNORECASE,
+)
+
+
+def coerce(value: str, spec: dict):
+    """Turn a CSV string into the type the schema expects."""
+    t = spec.get("type")
+    if t == "array":
+        return [v for v in value.split(";") if v]
+    if t == "integer":
+        return int(value)
+    if t == "number":
+        return float(value)
+    return value
+
+
+def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
+    schema = json.loads((DATA / "schema" / schema_name).read_text())
+    validator = Draft202012Validator(schema)
+    props = schema["properties"]
+    rows = []
+    with open(DATA / csv_name, newline="", encoding="utf-8") as f:
+        for line_no, raw in enumerate(csv.DictReader(f), start=2):
+            try:
+                row = {k: coerce(v, props.get(k, {})) for k, v in raw.items()}
+            except ValueError as e:
+                errors.append(f"{csv_name}:{line_no}: {e}")
+                continue
+            for err in validator.iter_errors(row):
+                path = ".".join(str(p) for p in err.path) or "(row)"
+                errors.append(f"{csv_name}:{line_no}: {path}: {err.message}")
+            for k, v in raw.items():
+                if k != "reference_class" and BANNED.search(v or ""):
+                    errors.append(f"{csv_name}:{line_no}: {k}: real trademark/product name '{v}' (ADR-0008)")
+            rows.append(row)
+    ids = [r.get("id") for r in rows]
+    for dup in {i for i in ids if ids.count(i) > 1}:
+        errors.append(f"{csv_name}: duplicate id '{dup}'")
+    return rows
+
+
+def main() -> int:
+    errors: list[str] = []
+    factions = json.loads((DATA / "factions.json").read_text())["factions"]
+    faction_ids = {f["id"] for f in factions}
+    for f in factions:
+        if BANNED.search(f["name"]):
+            errors.append(f"factions.json: '{f['name']}' uses a real name (ADR-0008)")
+
+    weapons = load_rows("weapons.csv", "weapons.schema.json", errors)
+    units = load_rows("units.csv", "units.schema.json", errors)
+    weapon_ids = {w["id"] for w in weapons}
+
+    for u in units:
+        if u.get("faction") not in faction_ids:
+            errors.append(f"units.csv: {u.get('id')}: unknown faction '{u.get('faction')}'")
+        for w in u.get("weapons", []):
+            if w not in weapon_ids:
+                errors.append(f"units.csv: {u.get('id')}: unknown weapon '{w}'")
+        if u.get("speed_offroad_kmh", 0) > u.get("speed_road_kmh", 0):
+            errors.append(f"units.csv: {u.get('id')}: off-road speed exceeds road speed")
+
+    if errors:
+        print("Data validation FAILED:")
+        for e in errors:
+            print("  -", e)
+        return 1
+    print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

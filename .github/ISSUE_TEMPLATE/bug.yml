@@ -1,0 +1,23 @@
+name: Bug
+description: Something is broken or looks wrong
+labels: ["type:bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Map, units, orders, seed if known. Attach a replay file if possible.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots / logs
+      description: Drag in screenshots, and paste the output of tools/ue/collect_logs.ps1 when it exists.
+  - type: input
+    id: build
+    attributes:
+      label: Build / commit

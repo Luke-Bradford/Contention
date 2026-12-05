@@ -1,0 +1,18 @@
+name: Spike
+description: A question to research or prototype before deciding
+labels: ["type:spike"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to answer
+    validations: {required: true}
+  - type: textarea
+    id: output
+    attributes:
+      label: Expected output
+      description: e.g. a report in docs/research/, a benchmark number, a recommendation and ADR.
+  - type: input
+    id: timebox
+    attributes:
+      label: Timebox

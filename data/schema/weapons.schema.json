@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Weapon row (data/weapons.csv). Values are placeholder balance.",
+  "type": "object",
+  "required": ["id", "name", "kind", "range_m", "rof_per_min", "acc_short", "acc_long", "suppression", "ke_pen", "he_pen", "damage"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
+    "name": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["small_arms", "mg", "cannon", "atgm", "he"]},
+    "range_m": {"type": "integer", "minimum": 1, "maximum": 40000},
+    "rof_per_min": {"type": "number", "exclusiveMinimum": 0},
+    "acc_short": {"type": "number", "minimum": 0, "maximum": 1},
+    "acc_long": {"type": "number", "minimum": 0, "maximum": 1},
+    "suppression": {"type": "number", "minimum": 0},
+    "ke_pen": {"type": "integer", "minimum": 0},
+    "he_pen": {"type": "integer", "minimum": 0},
+    "damage": {"type": "number", "minimum": 0}
+  },
+  "additionalProperties": false
+}

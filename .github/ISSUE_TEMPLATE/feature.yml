@@ -1,0 +1,25 @@
+name: Feature
+description: Something the game should do
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you want?
+      description: Plain language is fine, e.g. "suppressed squads should crawl to the nearest wall".
+    validations: {required: true}
+  - type: textarea
+    id: why
+    attributes:
+      label: Why / which pillar?
+      description: Believable combat, living terrain, scale with clarity, logistics, contrast.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know it's done? Claude will fill this in if blank.
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: Rough milestone
+      options: [M0 Foundations, M1 Box Battle, M1.5 Scale spike, M2 Real terrain, M3 Combat core, M4 Combined arms, M5 Vertical slice, Later]

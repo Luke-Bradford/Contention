@@ -1,0 +1,10 @@
+id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage
+rifle_556,AR-5 assault rifle,small_arms,400,60,0.35,0.08,1,0,0,1
+lmg_556,L-9 light machine gun,mg,600,180,0.25,0.06,4,0,0,1
+gpmg_762,M-60K general purpose MG,mg,900,200,0.25,0.07,6,1,0,1
+dmr_762,Varga marksman rifle,small_arms,800,20,0.70,0.40,2,0,0,2
+atgm_light,Spear-2 ATGM,atgm,2500,2,0.85,0.75,8,0,28,8
+cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9
+cannon_125,125mm smoothbore,cannon,3000,7,0.75,0.50,10,24,12,9
+autocannon_30,30mm autocannon,cannon,2000,200,0.45,0.20,8,5,2,3
+mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6

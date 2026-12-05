@@ -1,0 +1,70 @@
+# CLAUDE.md — Contention project memory
+
+Read this first in every session. Then read `STATUS.md` (where we are) and the
+issue you were asked to work on. Claude does not remember earlier sessions:
+**anything that matters must be written down in this repo.**
+
+## What this is
+**Contention** — a modern-era, realistic real-time strategy game (squads, cover,
+suppression, armour, artillery, helicopters, engineers, logistics, real-terrain maps,
+zoom from strategic map to close combat). Solo project.
+- Product owner (PO): Luke. Sets priorities, playtests, accepts work, does editor-only tasks.
+- Developer: Claude. Writes code, tests, data tools, docs; manages the backlog.
+- Plan: `docs/00-master-plan.md`. Research: `docs/research/`. Decisions: `docs/architecture/adr/`.
+
+## Golden rules
+1. **Simulation lives in `simcore/`** — plain C++20, **no Unreal or other engine headers, ever**.
+   Unreal (`Source/`) only presents: rendering, audio, input, UI. (ADR-0002, ADR-0005)
+2. **Determinism** (ADR-0003): all state changes come from `Command`s; randomness only from
+   `simcore::Rng`; maths through `simcore::Scalar`; iterate in stable index order (no
+   unordered containers in sim state, no pointer-ordered anything); no wall-clock time,
+   no threads changing results. Every new piece of state goes into `World::stateHash()`.
+3. **Gameplay never reads visuals.** No raycasts against meshes/particles for rules. LOS,
+   cover, smoke and weather effects are sim data. Tracers are cosmetic and match sim results.
+4. **Data-driven balance**: unit/weapon/armour stats in `data/*.csv|json`, validated by
+   `tools/data/validate.py`. Never hard-code stats in C++.
+5. **C++ over Blueprints.** Blueprints/materials/maps are binary and Claude cannot read
+   them. Keep Blueprints thin (visual wiring only). Prefer setting up assets by script.
+6. **Public repo** (ADR-0009): never commit marketplace/Fab assets, Megascans, Unreal Engine
+   source, secrets, or anything from `Content/`. Binary content lives in Perforce.
+7. **Fictional names** (ADR-0008): no real manufacturer names, trademarks or logos
+   (no "Black Hawk", "Abrams", "Leopard"...). Factions and equipment are fictionalised; names
+   live in data so they can be changed.
+8. Tests with every change. `simcore` changes need unit tests; determinism tests must stay green.
+
+## Layout
+```
+simcore/        engine-agnostic sim library (CMake), tests, tools/simcli
+data/           balance data + schemas + test scenarios
+docs/           plan, research, ADRs, setup guides, playtest notes
+tools/          python + powershell tooling (data validation, terrain pipeline, builds)
+Source/ Config/ Unreal project (added in M0, once UE 5.8 is installed)
+Content/        NOT in git (Perforce)
+```
+
+## Commands
+```bash
+# build + test the simulation (Linux/macOS/Windows)
+cmake -S simcore -B simcore/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build simcore/build
+ctest --test-dir simcore/build --output-on-failure
+simcore/build/simcli --seed 1 --squads 250 --size 8 --ticks 1200   # benchmark + hash
+
+python3 tools/data/validate.py   # check data files against schemas
+```
+
+## Workflow
+- Work comes from GitHub Issues. Labels: `type:*`, `area:*`, `ai-ready` (Claude can do it
+  end to end) vs `needs-editor` (PO must do part in the Unreal editor).
+- One issue → one branch (`<issue#>-short-name`) → PR using the template, with
+  "How to verify" steps for the PO. Keep PRs small.
+- Update `STATUS.md` at the end of every session: what changed, what's next, blockers.
+- Big or uncertain choices → write an ADR (`docs/architecture/adr/NNNN-title.md`) and
+  ask the PO before building on it.
+- When the PO must do something in the editor, write numbered click-by-click steps.
+
+## Machines
+- **Home server** (Windows, lots of CPU/RAM, RTX 2080 Ti): Perforce server, self-hosted
+  CI runner (UE builds, soak tests), shared DDC, terrain pipeline, backups.
+- **Gaming PC** (strong GPU): playtesting, performance measurement, visual tuning.
+- **Claude's sandbox** (Linux, no GPU): builds/tests `simcore`, data and docs only.

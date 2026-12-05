@@ -1,0 +1,15 @@
+# Architecture Decision Records
+
+One file per decision. To change a decision, add a new ADR that supersedes the old one; don't rewrite history.
+
+| ADR | Decision |
+|---|---|
+| [0001](0001-engine-unreal-5-8-cpp.md) | Engine: Unreal Engine 5.8, C++ first |
+| [0002](0002-engine-agnostic-simcore.md) | Engine-agnostic simulation core |
+| [0003](0003-determinism-single-player-first.md) | Single-player first, determinism-ready |
+| [0004](0004-bounded-real-terrain-maps.md) | Bounded battle maps built from GIS data |
+| [0005](0005-gameplay-separate-from-visuals.md) | Gameplay and visuals are separate layers |
+| [0006](0006-two-tier-storage.md) | Two storage tiers: text in git, binaries in Perforce |
+| [0007](0007-data-driven-balance.md) | Data-driven balance in CSV/JSON |
+| [0008](0008-fictionalised-factions-and-equipment.md) | Fictionalised factions and equipment |
+| [0009](0009-public-repository.md) | Public GitHub repository |

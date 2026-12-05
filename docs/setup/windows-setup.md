@@ -1,0 +1,114 @@
+# Windows setup guide (PO)
+
+Step-by-step setup for the **home server** and the **gaming PC**. Tick each box as you go.
+Where a step says "check Epic's page", that's because tool versions change and Epic's
+requirements page for UE 5.8 is the source of truth.
+
+Time needed: roughly an evening, mostly waiting for downloads (Unreal is ~100 GB with
+editor symbols).
+
+---
+
+## Part A: both machines
+
+- [ ] **Git for Windows**: https://git-scm.com/download/win (defaults are fine).
+- [ ] **Visual Studio** (Community is free) with the workloads Epic lists for UE 5.8:
+  open Epic's "Setting Up Visual Studio for Unreal Engine" page and install exactly what it
+  lists (typically *Game development with C++*, *Desktop development with C++*, a Windows
+  SDK, and the .NET components). Include **C++ CMake tools for Windows**, which gives CMake
+  and Ninja.
+- [ ] **Epic Games Launcher**, then **Unreal Engine 5.8** (Library → Engine Versions → +).
+  In Options, tick *Editor symbols for debugging* (large, but makes crash logs useful).
+- [ ] **Python 3.12+** from python.org (tick "Add to PATH"). Then:
+  `pip install jsonschema`
+- [ ] **P4V** (Perforce visual client) from perforce.com/downloads.
+- [ ] Clone the repo:
+  ```powershell
+  cd D:\dev            # any fast drive with plenty of space
+  git clone https://github.com/Luke-Bradford/contention.git
+  cd contention
+  cmake -S simcore -B simcore/build
+  cmake --build simcore/build --config Release
+  ctest --test-dir simcore/build -C Release --output-on-failure
+  simcore\build\Release\simcli.exe --seed 1 --squads 250 --size 8 --ticks 2400
+  ```
+  [ ] Note the `final hash` and paste it to Claude. It must match Linux CI (cross-machine
+  determinism check, ADR-0003).
+
+---
+
+## Part B: home server
+
+### B1. Perforce server (binary assets, ADR-0006)
+- [ ] Download **P4 Server (p4d)** for Windows from perforce.com (the free tier needs no
+  licence key: up to 5 users / 20 workspaces).
+- [ ] Install it as a Windows service. Put the server root on a big drive, e.g. `E:\p4root`.
+  Port: `1666`.
+- [ ] In P4V, connect to `localhost:1666`, create your user `luke`, set a password.
+- [ ] Create a stream depot named `contention` with a mainline stream `//contention/main`
+  (Admin → New Depot → type *stream*).
+- [ ] Set the typemap (P4Admin → Tools → Administration → Typemap, or `p4 typemap`):
+  ```
+  TypeMap:
+      binary+l //contention/....uasset
+      binary+l //contention/....umap
+      binary+l //contention/....fbx
+      binary+l //contention/....psd
+      binary+l //contention/....wav
+      binary+S2w //contention/....pak
+  ```
+  `+l` = exclusive lock, so two editors can't make conflicting changes to a binary file.
+- [ ] Windows Firewall: allow inbound TCP 1666 on your **home network only**. Don't expose it
+  to the internet. If you want remote access later, use a VPN such as Tailscale.
+
+### B2. Self-hosted GitHub runner (Unreal builds), locked down for a public repo (ADR-0009)
+- [ ] GitHub → repo **Settings → Actions → General**:
+  - *Fork pull request workflows from outside collaborators* → **Require approval for all
+    outside collaborators**.
+  - *Workflow permissions* → **Read repository contents**.
+- [ ] Create a local Windows user `gh-runner` (standard user, not admin).
+- [ ] **Settings → Actions → Runners → New self-hosted runner → Windows**. Follow the
+  commands it shows; install it **as a service running as `gh-runner`**. Add the label
+  **`ue-builder`** when asked.
+- [ ] Give `gh-runner` read access to the UE 5.8 install folder and write access to a build
+  folder, e.g. `E:\ci`.
+- [ ] Claude will only target this runner from workflows triggered by `push` to `main` or
+  manual `workflow_dispatch`, never from pull requests.
+- Tip: pause the service while you're using the server heavily. Unreal builds use every core.
+
+### B3. Shared build drop and DDC
+- [ ] Create a share `\\SERVER\contention-builds` (read-only for your gaming PC user).
+  CI copies packaged builds there.
+- [ ] Create a share `\\SERVER\ue-ddc` (read/write) for Unreal's shared derived data cache,
+  so shaders compile once for both machines. Claude will add the `DefaultEngine.ini` setting.
+
+### B4. Backups (3-2-1)
+- [ ] Plug in an external drive. Claude will provide `tools/infra/backup.ps1`: a nightly
+  Perforce checkpoint, a git bundle, and robocopy to the external drive, scheduled with Task
+  Scheduler.
+- [ ] Optional offsite: a Backblaze B2 account plus `rclone` (about $6.95/TB/month, first 10 GB
+  free). Claude will script this when the asset library grows.
+
+### B5. VS Code (optional but handy)
+Extensions: *C/C++*, *CMake Tools*, *Python*, *GitHub Pull Requests*, *Perforce for VS Code*.
+
+---
+
+## Part C: gaming PC
+- [ ] Part A done.
+- [ ] In P4V, connect to `SERVER:1666` and create a workspace for `//contention/main` mapped
+  into the **same folder** as your git clone. Git ignores `Content/`, and Perforce owns it.
+- [ ] Map `\\SERVER\contention-builds` as a drive (e.g. `B:`) to play CI builds.
+
+---
+
+## Part D: GitHub account safety (free tier, £0)
+- [ ] **Settings → Billing and licensing → Budgets**: set **$0** budgets for Actions,
+  Git LFS, Codespaces and Packages, so going over a limit blocks instead of billing.
+  (Public repos already get free Actions minutes.)
+- [ ] Repo **Settings → Branches**: protect `main` (require PRs and passing status checks).
+  As the only human you can still merge your own PRs.
+- [ ] Never drag marketplace or Megascans files into GitHub. They live in Perforce.
+
+When done, tell Claude which steps worked, paste the `simcli` hash, and Claude will add the
+Unreal project and the server build workflow.

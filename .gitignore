@@ -1,0 +1,59 @@
+# --- Build outputs ---
+build/
+out/
+simcore/build*/
+*.o
+*.obj
+*.pdb
+*.ilk
+
+# --- Unreal build products ---
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.VC.db
+*.VC.opendb
+Plugins/**/Binaries/
+Plugins/**/Intermediate/
+
+# --- Binary content lives in Perforce, never in this public repo (ADR-0006, ADR-0009) ---
+Content/
+*.uasset
+*.umap
+*.fbx
+*.blend
+*.blend1
+*.psd
+*.exr
+*.tga
+*.wav
+*.ogg
+*.mp4
+*.zip
+*.7z
+
+# --- Terrain pipeline working data (large GIS downloads) ---
+tools/terrain/cache/
+tools/terrain/output/
+*.tif
+*.tiff
+*.laz
+*.las
+*.pbf
+
+# --- Python ---
+__pycache__/
+.venv/
+*.pyc
+
+# --- Perforce ---
+.p4config
+.p4ignore.local
+
+# --- Secrets / local ---
+.env
+*.local.*
+.vscode/settings.json

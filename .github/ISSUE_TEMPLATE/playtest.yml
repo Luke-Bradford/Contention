@@ -1,0 +1,24 @@
+name: Playtest notes
+description: Feedback from playing a build
+labels: ["type:playtest"]
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Build / commit played
+  - type: textarea
+    id: fun
+    attributes:
+      label: What felt good?
+  - type: textarea
+    id: bad
+    attributes:
+      label: What felt wrong, dumb or confusing?
+  - type: textarea
+    id: perf
+    attributes:
+      label: Performance (fps, hitches, where)
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots / clips

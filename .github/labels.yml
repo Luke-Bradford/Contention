@@ -1,0 +1,17 @@
+# Synced to GitHub by .github/workflows/labels.yml
+- {name: "type:feature",   color: "1d76db", description: "New capability"}
+- {name: "type:bug",       color: "d73a4a", description: "Something is wrong"}
+- {name: "type:spike",     color: "5319e7", description: "Research / prototype to answer a question"}
+- {name: "type:chore",     color: "c5def5", description: "Tooling, refactor, docs"}
+- {name: "type:playtest",  color: "fbca04", description: "PO playtest feedback"}
+- {name: "area:sim",       color: "0e8a16", description: "simcore rules, AI, determinism"}
+- {name: "area:engine",    color: "006b75", description: "Unreal presentation layer"}
+- {name: "area:terrain",   color: "8b5a2b", description: "GIS pipeline, maps, gameplay grid"}
+- {name: "area:vfx-audio", color: "b60205", description: "Effects, weather, lighting, sound"}
+- {name: "area:ui",        color: "bfdadc", description: "Camera, HUD, input, strategic view"}
+- {name: "area:data",      color: "fef2c0", description: "Balance data and schemas"}
+- {name: "area:infra",     color: "ededed", description: "CI, Perforce, builds, backups"}
+- {name: "ai-ready",       color: "0e8a16", description: "Claude can complete end to end"}
+- {name: "needs-editor",   color: "e99695", description: "PO must do part in the Unreal editor"}
+- {name: "needs-decision", color: "d4c5f9", description: "Waiting on a PO decision"}
+- {name: "blocked",        color: "000000", description: "Cannot proceed"}

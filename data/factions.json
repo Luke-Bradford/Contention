@@ -1,0 +1,13 @@
+{
+  "_note": "Placeholder fictional factions (ADR-0008). Names are temporary: PO to review.",
+  "factions": [
+    {"id": "atlantic", "name": "Atlantic Compact", "analogue": "US-led western coalition", "doctrine": "air-mobile, precision fires, strong logistics", "colour": "#3B6EA5"},
+    {"id": "continental", "name": "Continental Defence League", "analogue": "European alliance", "doctrine": "mechanised infantry, engineers, combined arms", "colour": "#4E8A4B"},
+    {"id": "northern", "name": "Northern Federation", "analogue": "large eastern federation", "doctrine": "massed artillery, armour, electronic warfare", "colour": "#A33B3B"},
+    {"id": "meridian", "name": "Meridian Concord", "analogue": "east-Asian power bloc", "doctrine": "drones, rocket artillery, numbers", "colour": "#C08A2E"}
+  ],
+  "setting": {
+    "theatre": "Valdoria (fictional Eastern European republic)",
+    "first_map": "Krasnevo Valley: rolling farmland, forest belts, villages, river valley, small town"
+  }
+}

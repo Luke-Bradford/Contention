@@ -1,0 +1,9 @@
+id,faction,name,class,size,hp,speed_road_kmh,speed_offroad_kmh,armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class
+atl_rifle_squad,atlantic,Rifle Squad,infantry,9,1,6,5,0,0,0,0,rifle_556;lmg_556,100,western mechanised infantry squad
+atl_mbt_m7,atlantic,M7 Ardent,mbt,1,10,65,45,22,8,4,2,cannon_120;gpmg_762,700,western 3rd-gen MBT
+atl_ifv_m4,atlantic,M4 Warden,ifv,1,8,60,40,7,4,3,2,autocannon_30;atgm_light,400,western tracked IFV
+ctl_rifle_squad,continental,Grenadier Group,infantry,8,1,6,5,0,0,0,0,rifle_556;gpmg_762,100,European mechanised infantry squad
+nor_rifle_squad,northern,Motor Rifle Squad,infantry,8,1,6,5,0,0,0,0,rifle_556;lmg_556,90,eastern motor rifle squad
+nor_mbt_t92,northern,T-92 Strela,mbt,1,9,60,42,20,7,3,2,cannon_125;gpmg_762,620,eastern modernised MBT
+nor_sniper,northern,Sniper Pair,infantry,2,1,6,5,0,0,0,0,dmr_762,120,recon sniper team
+mer_mortar_team,meridian,Mortar Section,infantry,4,1,5,4,0,0,0,0,mortar_81,150,light mortar team

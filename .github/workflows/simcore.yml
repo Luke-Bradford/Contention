@@ -1,0 +1,58 @@
+name: simcore
+
+on:
+  push:
+    branches: [main]
+    paths: ["simcore/**", ".github/workflows/simcore.yml"]
+  pull_request:
+    paths: ["simcore/**", ".github/workflows/simcore.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    # GitHub-hosted runners only: free and unlimited for public repos (ADR-0009).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S simcore -B simcore/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build simcore/build --config Release --parallel
+      - name: Test
+        run: ctest --test-dir simcore/build -C Release --output-on-failure
+      - name: Determinism fingerprint
+        shell: bash
+        run: |
+          BIN=simcore/build/simcli
+          [ -f simcore/build/Release/simcli.exe ] && BIN=simcore/build/Release/simcli.exe
+          "$BIN" --seed 1 --squads 250 --size 8 --ticks 2400 | tee simcli.txt
+          grep "final hash" simcli.txt | awk '{print $3}' > hash-${{ matrix.os }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hash-${{ matrix.os }}
+          path: hash-${{ matrix.os }}.txt
+
+  cross-platform-determinism:
+    # ADR-0003: the same scenario must give the same state hash on Linux and Windows.
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hash-*
+          merge-multiple: true
+      - name: Compare hashes
+        run: |
+          cat hash-*.txt
+          if [ "$(sort -u hash-*.txt | wc -l)" -ne 1 ]; then
+            echo "::error::Simulation diverged between platforms (determinism break)"
+            exit 1
+          fi
+          echo "Linux and Windows agree."

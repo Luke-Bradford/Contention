@@ -1,0 +1,50 @@
+cmake_minimum_required(VERSION 3.24)
+project(simcore VERSION 0.1.0 LANGUAGES CXX)
+
+# simcore: Contention's engine-agnostic, deterministic simulation library.
+# Rule: no Unreal (or any engine) headers in here. See docs/architecture/adr/0002.
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(SIMCORE_BUILD_TESTS "Build simcore unit tests" ON)
+option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
+
+add_library(simcore
+    src/world.cpp
+)
+target_include_directories(simcore PUBLIC include)
+
+if(MSVC)
+    target_compile_options(simcore PRIVATE /W4 /permissive- /fp:precise)
+else()
+    # -ffp-contract=off stops the compiler fusing multiply-adds differently on
+    # different machines, one of the cheap determinism rules (ADR-0003).
+    target_compile_options(simcore PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
+endif()
+
+if(SIMCORE_BUILD_TOOLS)
+    add_executable(simcli tools/simcli/main.cpp)
+    target_link_libraries(simcli PRIVATE simcore)
+endif()
+
+if(SIMCORE_BUILD_TESTS)
+    enable_testing()
+    include(FetchContent)
+    FetchContent_Declare(doctest
+        GIT_REPOSITORY https://github.com/doctest/doctest.git
+        GIT_TAG v2.4.11
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(doctest)
+
+    add_executable(simcore_tests
+        tests/test_main.cpp
+        tests/test_rng.cpp
+        tests/test_world.cpp
+        tests/test_determinism.cpp
+    )
+    target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
+    add_test(NAME simcore_tests COMMAND simcore_tests)
+endif()
