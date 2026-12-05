@@ -51,6 +51,24 @@ editor symbols).
 
 ## Part B: home server
 
+> **As built on the home server (`GHASSTSERVERV2`, 2026-12-05, by Claude, unattended):**
+> - **B1 Perforce**: P4D 2026.2 (checksum + Authenticode verified) as Windows service
+>   `Perforce` (`p4s.exe` in `C:\Program Files\Perforce\Server`, delayed auto-start, restart on
+>   failure). `P4ROOT=D:\p4root` (NVMe; ACL SYSTEM + Administrators only), port `1666`,
+>   firewall: TCP 1666 from **LocalSubnet** only. Super user `luke` (password in Credential
+>   Manager → `Perforce:contention`), protections = `super user luke * //...` only,
+>   `security=3`, `dm.user.noautocreate=2`, `run.users.authorize=1`. Stream depot `contention`,
+>   mainline `//contention/main`, typemap below. Connect: `GHASSTSERVERV2:1666`.
+> - **B2 runner**: deferred to #5 (public repo: fork PRs can target self-hosted runners).
+> - **B3 shares**: `\\GHASSTSERVERV2\contention-builds` (read) and `\\GHASSTSERVERV2\ue-ddc`
+>   (change), folders under `D:\shares\`, PO account only, inheritance from `D:\` removed.
+> - **B4 backups**: `tools/infra/install-backup-task.ps1 -Destination V:\backups\contention`
+>   (V: = separate 6 TB disk). Daily 03:00 as SYSTEM; restore drill passed.
+> - Repo ACL `D:\Repos\Contention`: SYSTEM, Administrators, PO only (the backup runs git as
+>   SYSTEM on it, so nobody else may be able to write `.git/config`).
+>
+> The checklist below is kept as the recipe for rebuilding or a second server.
+
 ### B1. Perforce server (binary assets, ADR-0006)
 - [ ] Download **P4 Server (p4d)** for Windows from perforce.com (the free tier needs no
   licence key: up to 5 users / 20 workspaces).
