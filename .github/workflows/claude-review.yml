@@ -1,0 +1,389 @@
+name: Claude PR Review
+
+# Ported from Luke-Bradford/eBull (same mechanics, Contention-specific prompt).
+# The required `review` check fails unless Claude's verdict is APPROVE, so the
+# gate is enforced server-side by branch protection on main.
+#
+# Security: `pull_request` (never `pull_request_target`), so PRs from forks run
+# without secrets and cannot read ANTHROPIC_API_KEY; the job token can only
+# read contents and comment on PRs. PR text and diffs are passed to the model
+# as data in files, never interpolated into shell.
+
+on:
+  # No `branches:` filter: it matches the BASE branch, so a PR stacked on
+  # another branch would never be reviewed.
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get PR diff
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr diff "$PR_NUMBER" > pr.diff
+
+      - name: Check if diff is doc-only
+        # Doc-only PRs skip the API call. A PR is doc-only when every changed
+        # file is *.md or under docs/. Exclusions beat that: CLAUDE.md,
+        # AGENTS.md and .claude/ are instructions agents EXECUTE (behaviour
+        # wearing a doc extension), so they are always reviewed.
+        # Uses git diff (no 100-file cap, unlike the gh API) against the base;
+        # `*` inside [[ ]] crosses `/`, so docs/* matches nested paths.
+        id: docs_only
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse --verify --quiet "origin/${BASE_REF}" >/dev/null; then
+            echo "::error::origin/${BASE_REF} not found; cannot classify PR"
+            exit 1
+          fi
+          files=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          if [ -z "$files" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          is_docs_only=true
+          while IFS= read -r f; do
+            [ -z "$f" ] && continue
+            if [[ "$f" == .claude/* || "$f" == CLAUDE.md || "$f" == */CLAUDE.md || "$f" == AGENTS.md || "$f" == */AGENTS.md ]]; then
+              is_docs_only=false
+              break
+            fi
+            if [[ "$f" == *.md || "$f" == docs/* ]]; then
+              continue
+            fi
+            is_docs_only=false
+            break
+          done <<< "$files"
+          echo "docs_only=$is_docs_only" >> "$GITHUB_OUTPUT"
+          echo "docs_only=$is_docs_only"
+
+      - name: Post docs-only skip notice
+        if: steps.docs_only.outputs.docs_only == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          printf '## Claude Code Review\n\nDoc-only diff: engineering review skipped to save tokens. If this PR needs a review (e.g. docs that change behaviour), request one manually.\n' > skip_notice.md
+          gh pr comment "$PR_NUMBER" --body-file skip_notice.md
+
+      - name: Get incremental diff (changes since last push)
+        if: steps.docs_only.outputs.docs_only != 'true'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_ACTION: ${{ github.event.action }}
+        # The range ends at the PR HEAD SHA, never HEAD: the checkout is the
+        # synthetic merge with the current base, so HEAD would attribute other
+        # merged work to this push.
+        run: |
+          if [ "$EVENT_ACTION" != "synchronize" ] || [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "has_incremental=false" > incremental_flag.txt
+            : > incremental.diff
+          elif ! git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null \
+            || ! git rev-parse --verify --quiet "${AFTER_SHA}^{commit}" >/dev/null; then
+            echo "::warning::before ($BEFORE_SHA) or after ($AFTER_SHA) sha unreachable (force-push?); full diff only"
+            echo "has_incremental=false" > incremental_flag.txt
+            : > incremental.diff
+          elif git diff "$BEFORE_SHA".."$AFTER_SHA" > incremental.diff 2>incremental.err; then
+            # stderr to its own file: this diff is prompt input.
+            echo "has_incremental=true" > incremental_flag.txt
+            echo "Incremental diff: $(wc -l < incremental.diff) lines ($BEFORE_SHA..$AFTER_SHA)"
+          else
+            echo "::warning::git diff $BEFORE_SHA..$AFTER_SHA failed; full diff only"
+            cat incremental.err || true
+            echo "has_incremental=false" > incremental_flag.txt
+            : > incremental.diff
+          fi
+
+      - name: Get PR comments
+        if: steps.docs_only.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '[.[] | "### Comment by " + .user.login + " at " + .created_at + "\n" + .body] | join("\n\n---\n\n")' \
+            > pr_comments.txt
+
+      - name: Get PR title + body
+        if: steps.docs_only.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr view "$PR_NUMBER" --json title,body \
+            --jq '"# " + .title + "\n\n" + (.body // "(no description)")' \
+            > pr_description.txt
+
+      - name: Build request body
+        if: steps.docs_only.outputs.docs_only != 'true'
+        run: |
+          cat > build_prompt.py << 'PYEOF'
+          import copy
+          import json
+
+          diff = open('pr.diff', encoding='utf-8', errors='replace').read()
+          incremental = open('incremental.diff', encoding='utf-8', errors='replace').read()
+          flag = open('incremental_flag.txt').read().strip()
+          comments_raw = open('pr_comments.txt').read().strip()
+          pr_description = open('pr_description.txt', encoding='utf-8', errors='replace').read().strip()
+
+          has_incremental = flag == "has_incremental=true"
+
+          # System block: STATIC and cached. Per-PR content goes in the user block.
+          system_rules = (
+              "You are a code reviewer for Contention, a realistic modern-era RTS. The rules live in "
+              "`simcore/`, an engine-agnostic C++20 simulation library (CMake, doctest); Unreal Engine "
+              "5.8 C++ (`Source/`) only presents it. Balance data is CSV/JSON in `data/` with JSON "
+              "schemas checked by `tools/data/validate.py`; infra is PowerShell/Python/GitHub Actions. "
+              "The author is Claude Code; it already knows the stack. Report every problem you find in "
+              "the diff, at any severity: the tags below classify them, and the author resolves each one. "
+              "The scope rules in the next section apply first; a finding they put out of scope is "
+              "deleted, whatever its severity.\n\n"
+
+              "## Review ONLY the diff, never the surrounding code\n"
+              "- If a finding is about a line that exists only OUTSIDE the `+` / `-` hunks, DELETE it.\n"
+              "- Includes, helpers, config, existing patterns: if the diff did not add/modify them, do "
+              "not flag them. Same for pre-existing bugs.\n"
+              "- Do not speculate about code you cannot quote from an added line (prefixed `+`). If you "
+              "must reason about unchanged code, state it as 'assuming X holds, ...' or omit.\n\n"
+
+              "## Non-negotiables: flag any violation in added lines\n"
+              "- simcore includes NO Unreal or other engine headers, ever (ADR-0002).\n"
+              "- Determinism (ADR-0003): sim state changes only via `Command`s; randomness only from "
+              "`simcore::Rng` (never std::rand, random_device, std::*_distribution); sim maths through "
+              "`simcore::Scalar`; iteration in stable index order (no unordered containers in sim state, "
+              "nothing ordered by pointer); no wall-clock time or threads affecting results; no locale-"
+              "dependent parsing (strtod/stod/atof/streams) of data; no trig/transcendental libm calls "
+              "whose results feed sim state (they differ across glibc/MSVC).\n"
+              "- Every new piece of World state is included in `World::stateHash()`.\n"
+              "- Gameplay never reads visuals: no raycasts against meshes/particles for rules; LOS, cover, "
+              "smoke and weather are sim data (ADR-0005).\n"
+              "- No unit/weapon/armour stats hard-coded in C++; they come from `data/` (ADR-0007). Test-"
+              "only fixtures are fine.\n"
+              "- No real manufacturer names, trademarks or logos in names/data (ADR-0008).\n"
+              "- Public repo (ADR-0009): no secrets, no marketplace/Fab/Megascans assets, nothing from "
+              "`Content/`. Self-hosted runners only from `push` to main or `workflow_dispatch`, never "
+              "from `pull_request` events.\n"
+              "- GitHub Actions: untrusted event fields (PR/issue title/body, head ref, commit messages) "
+              "reach `run:` only via `env:`, never via direct expression interpolation in the script; "
+              "no `pull_request_target` "
+              "with a checkout of PR code.\n"
+              "- simcore changes come with unit tests; determinism tests stay green.\n\n"
+
+              "## Architecture invariants: do not flag as bugs\n"
+              "- `Scalar` is `float` on purpose (ADR-0003 defers fixed-point until multiplayer).\n"
+              "- Structure-of-arrays storage and dense uint32 indices are intentional (data-oriented).\n"
+              "- Hot-path accessors with documented `inBounds`/index preconditions are unchecked by "
+              "design; boundary loaders validate instead.\n"
+              "- Linear `find by id` helpers are load-time only; do not flag their complexity.\n"
+              "- Numeric RANGE checks for data live in the JSON schemas + validate.py, not in the C++ "
+              "loader; do not ask the loader to duplicate them.\n\n"
+
+              "## Review rules\n"
+              "- Do not explain what the code does: the author wrote it.\n"
+              "- Do not re-raise issues already resolved in the comment history. If the author rebutted "
+              "a prior-round finding with concrete file:line evidence, ACCEPT.\n"
+              "- Check each candidate before posting. One you have shown is not a problem is dropped "
+              "without comment. One you could not settle is posted at the severity it would have if real, "
+              "ending with '(unverified: <what would settle it>)'.\n"
+              "- Before posting any finding, quote the exact line FROM AN ADDED (`+`-prefixed) LINE IN "
+              "THE DIFF. If you cannot, the finding is about unchanged code: DELETE it.\n"
+              "- Count characters, line numbers, bytes and hex digits carefully before making claims "
+              "about lengths, offsets or positions (binary formats especially).\n"
+              "- Claims about MISSING code are the most failure-prone. Before posting one, quote the "
+              "surrounding `+` block VERBATIM. If it contains the thing you claim is missing, DELETE it.\n"
+              "- Floating-point claims (rounding, exactness, overflow) must be worked through with "
+              "IEEE-754 binary32 values, not decimal intuition.\n\n"
+
+              "## Prior findings: every round after the first\n"
+              "If the PR Comment History contains [BLOCKING] or [WARNING] findings from an earlier round, "
+              "your output MUST begin with a `### Prior findings` section listing EACH one as `RESOLVED` "
+              "or `OPEN`, judged against the FULL diff (not only the incremental one).\n"
+              "- `RESOLVED` requires a quoted `+` line in the FULL diff that fixes it, or an author reply "
+              "marking it REBUTTED or DEFERRED (with an issue number) that you accept.\n"
+              "- An author reply saying FIXED is a CLAIM: verify it against the full diff.\n"
+              "- Name each prior finding by `file` plus a short phrase. NEVER write the literal tags "
+              "`[BLOCKING]` or `[WARNING]` in this section: the gate greps for them.\n"
+              "- If ANY prior finding is OPEN, the verdict MUST be **REQUEST CHANGES**.\n\n"
+
+              "## Check for\n"
+              "Correctness and edge cases in added lines; determinism breaks; undefined behaviour "
+              "(overflow, out-of-bounds, aliasing, uninitialised reads); untrusted-input handling at file/"
+              "network/workflow boundaries; missing tests for new simcore behaviour; workflow injection "
+              "and permission creep; regressions from removed code.\n\n"
+
+              "## Output format: one line per finding, no paragraphs\n"
+              "Be ruthlessly terse. One sentence per item, no code fences inside findings, no preamble. "
+              "Omit any section with no items.\n\n"
+              "### [BLOCKING] — must fix before merge\n"
+              "`file:line` — what is wrong (one sentence).\n\n"
+              "### [WARNING] — should fix\n"
+              "`file:line` — what is wrong (one sentence).\n\n"
+              "### [NITPICK] — optional\n"
+              "`file:line` — suggestion (one sentence).\n\n"
+              "### [PREVENTION]\n"
+              "Only if BLOCKING or WARNING items exist. One line per issue: "
+              "**label**: actionable grep/rule/check the author can add to a checklist.\n\n"
+              "### Verdict\n"
+              "**APPROVE**, **REQUEST CHANGES**, or **NEEDS DISCUSSION**. One sentence max.\n"
+          )
+
+          user_prompt = "## PR title + description\n\n" + pr_description + "\n\n"
+          user_prompt += (
+              "## PR Comment History (previous review rounds and author responses)\n\n"
+              + (comments_raw if comments_raw else "(no comments yet)")
+              + "\n\n"
+          )
+          if has_incremental:
+              user_prompt += (
+                  "**Incremental diff included.** Focus on changes in this push. "
+                  "Full diff is context. Do not re-review unchanged code.\n\n"
+                  "## Incremental diff (changes since last push)\n"
+                  "```diff\n" + incremental + "\n```\n\n"
+              )
+          user_prompt += "## Full diff\n```diff\n" + diff + "\n```"
+
+          # Same model/effort as eBull: Sonnet 5.5, adaptive thinking at
+          # "medium". max_tokens is a cap shared with thinking; 16000 leaves
+          # room for text on large diffs (billing is on actual output).
+          payload = {
+              "model": "claude-sonnet-5-5",
+              "max_tokens": 16000,
+              "thinking": {"type": "adaptive"},
+              "output_config": {"effort": "medium"},
+              "system": [
+                  {
+                      "type": "text",
+                      "text": system_rules,
+                      "cache_control": {"type": "ephemeral"},
+                  }
+              ],
+              "messages": [{"role": "user", "content": user_prompt}],
+          }
+          with open('request.json', 'w') as f:
+              json.dump(payload, f)
+
+          # Fallback: identical prompt at effort "low", used only if the first
+          # call returns no text block. deepcopy so the two differ ONLY in effort.
+          payload_low = copy.deepcopy(payload)
+          payload_low["output_config"] = {"effort": "low"}
+          with open('request_low.json', 'w') as f:
+              json.dump(payload_low, f)
+
+          print(f"Request written: {len(diff)} chars of diff, {len(user_prompt)} chars user prompt, {len(system_rules)} chars cached system")
+          PYEOF
+          python3 build_prompt.py
+
+      - name: Call Claude API
+        if: steps.docs_only.outputs.docs_only != 'true'
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::ANTHROPIC_API_KEY secret is not set for this repo (gh secret set ANTHROPIC_API_KEY). Fork PRs never receive it."
+            exit 1
+          fi
+          cat > extract.py <<'PYEOF'
+          import json, sys
+
+          data = json.load(open('response.json'))
+          if 'content' not in data or not data['content']:
+              print('Unexpected response shape:', json.dumps(data, indent=2))
+              sys.exit(1)
+          stop_reason = data.get('stop_reason') or ''
+          # Thinking blocks come first and are never posted.
+          text_blocks = [b for b in data['content'] if b.get('type') == 'text']
+          if not text_blocks:
+              if stop_reason == 'max_tokens':
+                  print(f'Thinking consumed max_tokens before any text (usage={data.get("usage", {})}); retrying once at effort "low".')
+              else:
+                  print('No text block in response content:', json.dumps(data, indent=2))
+              sys.exit(42)  # caller retries ONCE at low effort; a second 42 fails the job
+          text = text_blocks[0]['text']
+          with open('stop_reason.txt', 'w') as f:
+              f.write(stop_reason)
+          if stop_reason == 'max_tokens':
+              text = (
+                  '> :warning: **Review truncated by max_tokens cap; findings below may be incomplete. '
+                  'Bump max_tokens in .github/workflows/claude-review.yml or split the PR.**\n\n'
+                  + text
+              )
+          with open('review.txt', 'w') as f:
+              f.write(text)
+          print(f'Review extracted (stop_reason={stop_reason!r}, usage={data.get("usage", {})})')
+          PYEOF
+
+          call_api() {
+            HTTP_STATUS=$(curl -s -w "%{http_code}" \
+              -H "x-api-key: $ANTHROPIC_API_KEY" \
+              -H "anthropic-version: 2023-06-01" \
+              -H "content-type: application/json" \
+              --data-binary @"$1" \
+              -o response.json \
+              https://api.anthropic.com/v1/messages)
+            echo "HTTP status: $HTTP_STATUS"
+            cat response.json
+            if [ "$HTTP_STATUS" != "200" ]; then
+              echo "API returned HTTP $HTTP_STATUS"
+              return 1
+            fi
+            return 0
+          }
+
+          call_api request.json
+          set +e
+          python3 extract.py
+          EXTRACT_RC=$?
+          set -e
+          if [ "$EXTRACT_RC" = "42" ]; then
+            echo "Zero text blocks; retrying once at effort=low"
+            call_api request_low.json
+            python3 extract.py
+          elif [ "$EXTRACT_RC" != "0" ]; then
+            exit "$EXTRACT_RC"
+          fi
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Post review comment
+        if: steps.docs_only.outputs.docs_only != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          { echo "## Claude Code Review"; echo ""; cat review.txt; } > comment_body.txt
+          gh pr comment "$PR_NUMBER" --body-file comment_body.txt
+
+      - name: Fail workflow on truncated review
+        if: steps.docs_only.outputs.docs_only != 'true'
+        run: |
+          STOP_REASON=$(cat stop_reason.txt)
+          if [ "$STOP_REASON" = "max_tokens" ]; then
+            echo "::error::Claude review hit max_tokens cap; review may be truncated. Raise max_tokens or split the PR."
+            exit 1
+          fi
+          echo "stop_reason=$STOP_REASON"
+
+      - name: Fail unless the review approves
+        if: steps.docs_only.outputs.docs_only != 'true'
+        run: |
+          if ! VERDICT=$(python3 scripts/review_verdict.py < review.txt); then
+            echo "::error::Review verdict is '$VERDICT', not APPROVE (a [BLOCKING] section, REQUEST CHANGES, or no verdict). Resolve the findings and push."
+            exit 1
+          fi
+          echo "Review verdict: $VERDICT"
