@@ -141,7 +141,9 @@ RETRY_STATUS = (429, 502, 503, 504)  # Overpass "busy": all query slots taken
 
 
 # Phrases in an HTML (status 200) error page that mean "try again later".
-BUSY_PHRASES = ("too busy", "rate_limited", "timed out", "dispatcher_client", "at capacity")
+# Not "timed out": a query that exceeds its own [timeout:] fails the same way every
+# time, so retrying it only wastes the server's slots.
+BUSY_PHRASES = ("too busy", "rate_limited", "dispatcher_client", "at capacity")
 
 
 class OverpassBusy(RuntimeError):
@@ -184,7 +186,8 @@ def post(query: str, timeout: float = 120, attempts: int = 5, endpoint: str = OV
             if e.code not in RETRY_STATUS or attempt == attempts - 1:
                 raise
             retry_after = e.headers.get("Retry-After") if e.headers else None
-        except (TimeoutError, OverpassBusy):
+        except (TimeoutError, ConnectionError, urllib.error.URLError, OverpassBusy):
+            # dropped connections (reset by a proxy, DNS blips) are worth another try too
             if attempt == attempts - 1:
                 raise
         time.sleep(retry_delay(attempt, retry_after))

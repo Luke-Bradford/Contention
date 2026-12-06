@@ -91,6 +91,33 @@ class ResponseTests(unittest.TestCase):
         with self.assertRaises(m.OverpassBusy):
             m.decode_response("text/html", page)
 
+    def test_query_timeout_is_not_retried(self):
+        page = b"<p>Error: runtime error: Query timed out in \"query\" at line 3 after 91 seconds.</p>"
+        with self.assertRaises(RuntimeError) as ctx:
+            m.decode_response("text/html", page)
+        self.assertNotIsInstance(ctx.exception, m.OverpassBusy)
+
+    def test_post_retries_a_dropped_connection(self):
+        import io
+        import urllib.error
+        from unittest import mock
+
+        class Resp(io.BytesIO):
+            headers = {"Content-Type": "application/json"}
+
+        calls = []
+
+        def fake_urlopen(req, timeout):
+            calls.append(1)
+            if len(calls) == 1:
+                raise urllib.error.URLError(ConnectionResetError(10054, "reset"))
+            return Resp(b'{"elements": []}')
+
+        with mock.patch.object(m.urllib.request, "urlopen", fake_urlopen), mock.patch.object(m.time, "sleep") as slept:
+            self.assertEqual(m.post("x"), {"elements": []})
+        self.assertEqual(len(calls), 2)
+        slept.assert_called_once_with(10.0)
+
     def test_retry_delay_honours_retry_after(self):
         self.assertEqual(m.retry_delay(0, "7"), 7.0)
         self.assertEqual(m.retry_delay(0, "99999"), 300.0)

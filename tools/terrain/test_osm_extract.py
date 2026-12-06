@@ -32,6 +32,15 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(x.classify({"highway": "street_lamp"}), ("lamp", "street_lamp"))
         self.assertIsNone(x.classify({"amenity": "bench"}))
 
+    def test_allowlisted_kinds_pass_and_others_become_other(self):
+        self.assertEqual(x.safe_kind(*x.classify({"landuse": "forest", "leaf_type": "needleleaved"})), "needleleaved")
+        self.assertEqual(x.safe_kind(*x.classify({"landuse": "forest", "leaf_type": "kowalski"})), "other")
+        self.assertEqual(x.safe_kind(*x.classify({"natural": "water", "water": "pond"})), "pond")
+        self.assertEqual(x.safe_kind(*x.classify({"natural": "water", "water": "Jezioro Kowalskie"})), "other")
+        self.assertEqual(x.safe_kind(*x.classify({"natural": "tree", "leaf_type": "broadleaved"})), "broadleaved")
+        # fixed-tuple layers have no list and pass through unchanged
+        self.assertEqual(x.safe_kind(*x.classify({"barrier": "hedge"})), "hedge")
+
     def test_building_wins_over_landuse(self):
         self.assertEqual(x.classify({"building": "church", "landuse": "religious"})[0], "building")
 
