@@ -39,6 +39,9 @@
 - **Look bible (#36):** scripted Blender scene from the Sochaczew extract, staging (two fireteams, breaches,
   burnt car, craters, fire, smoke), 5 moods x 2 shots, `docs/art/look-bible.md`, and a comparison page
   for the PO (artifact "Contention look bible").
+- **Merged #38** (look bible v0 + Blender tooling; #36 closed). **PO verdict:** the bible is fine, but the renders
+  are not realistic enough. **Decision:** photoreal, scan-based assets, mock-ups built in **UE 5.8** with free
+  Fab/Megascans assets (Perforce only) → **#39**. The Blender path is kept as tooling but is no longer the look target.
 - Look-dev bugs found with test renders: a volume box coplanar with the ground made grass render white
   (found by elimination); the HDRIs differ 8x in brightness (now measured); haze absorbed 97% of the golden-hour
   sun; night lights were 100x too bright; rubble looked like paving; smoke was a solid pillar.
@@ -81,8 +84,9 @@
 - Created simcore skeleton with determinism + replay tests and `simcli` benchmark.
 
 ## Next up
-1. Claude: UE project scaffold (#2) + sim bridge (#3) when the editor build finishes; then UE build
-   workflow + runner design (#5).
+1. Claude: **#39 photoreal look-dev in UE 5.8.** First check the current Fab/Megascans licence terms (ADR-0009
+   addendum), then write the PO's asset-claim steps, then scaffold the UE project (#2) with a scripted street
+   importer. Sim bridge (#3) and UE build workflow + runner design (#5) follow.
 2. Claude: **spike #33**: seamless globe-to-street world (Europe/Russia), free data, multi-scale
    sim, destructible generated buildings → `docs/research/08-globe-to-street.md` + draft ADR for the
    PO. The map-source decision (real blueprints vs a style-learning generator) waits on it.
@@ -92,7 +96,8 @@
 5. PO: gaming PC Parts A + C (P4V → `GHASSTSERVERV2:1666`, user `luke`).
 
 ## Blockers / questions for PO
-- **#36: pick the slice mood** on the "Contention look bible" artifact (Claude recommends overcast).
+- **#39:** you'll need to claim the free scanned-asset packs in Fab (Claude will write click-by-click steps once the
+  licence terms are checked). The slice mood is assumed to be overcast unless you say otherwise.
 - **GPU volume fault on the server:** try a newer NVIDIA driver or a minimal GPU volume test? Untested
   idea: the coplanar volume boundary (now fixed) may have caused it. Until you say so, GPU rendering stays off.
 - Home server reboot still pending from the VS install (not needed for builds; PO's call).
