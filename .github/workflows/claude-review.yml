@@ -52,8 +52,9 @@ jobs:
             exit 1
           fi
           files=$(git diff --name-only "origin/${BASE_REF}...HEAD")
-          # NUL-separated copy for the incremental-diff step (#25).
-          git diff --name-only -z "origin/${BASE_REF}...HEAD" > pr_files.z
+          # NUL-separated copy for the incremental-diff step (#25), outside the
+          # checkout. --no-renames lists both the old and the new path.
+          git diff --name-only --no-renames -z "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pr_files.z"
           if [ -z "$files" ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -108,7 +109,7 @@ jobs:
         # base branch, before..after also holds everything the base gained,
         # which is not this PR's code (#25). Paths are matched literally.
         run: |
-          mapfile -d '' -t PR_FILES < pr_files.z
+          mapfile -d '' -t PR_FILES < "$RUNNER_TEMP/pr_files.z"
           export GIT_LITERAL_PATHSPECS=1
           if [ "${#PR_FILES[@]}" -eq 0 ]; then
             echo "has_incremental=false" > incremental_flag.txt
