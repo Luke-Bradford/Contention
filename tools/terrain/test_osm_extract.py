@@ -90,5 +90,55 @@ class ConvertTests(unittest.TestCase):
         self.assertIsNone(x.levels_of({}))
 
 
+class RoadsRespectBuildingsTests(unittest.TestCase):
+    """Buildings are authoritative: nothing is paved over a footprint (PO, 2026-12-06)."""
+
+    # a 20 m x 20 m block centred on the bbox centre (51.955, 20.14)
+    DLAT, DLON = 10 / 111_320, 10 / (111_320 * 0.6157)
+    BLOCK = [(51.955 - DLAT, 20.14 - DLON), (51.955 - DLAT, 20.14 + DLON),
+             (51.955 + DLAT, 20.14 + DLON), (51.955 + DLAT, 20.14 - DLON)]
+    ACROSS = [(51.955, 20.14 - 4 * DLON), (51.955, 20.14 + 4 * DLON)]  # 80 m west-east through it
+
+    def run_with(self, *extra):
+        return x.convert({"elements": [way(1, {"building": "apartments"}, self.BLOCK, closed=True), *extra]}, BBOX)["features"]
+
+    def test_road_through_a_block_becomes_a_passage_run(self):
+        out = self.run_with(way(2, {"highway": "service", "service": "alley"}, self.ACROSS))
+        runs = [f for f in out if f["layer"] == "road_service"]
+        self.assertEqual([bool(f.get("under")) for f in sorted(runs, key=lambda f: f["pts"][0][0])], [False, True, False])
+        under = next(f for f in runs if f.get("under"))
+        xs = [p[0] for p in under["pts"]]
+        self.assertAlmostEqual(min(xs), -10, delta=2.1)   # cut where it meets the wall (2 m steps)
+        self.assertAlmostEqual(max(xs), 10, delta=2.1)
+
+    def test_mapped_passage_and_indoor_and_tunnel(self):
+        passage = way(2, {"highway": "footway", "tunnel": "building_passage"}, self.ACROSS)
+        indoor = way(3, {"highway": "footway", "indoor": "yes"}, self.ACROSS)
+        tunnel = way(4, {"highway": "primary", "tunnel": "yes"}, self.ACROSS)
+        out = self.run_with(passage, indoor, tunnel)
+        paths = [f for f in out if f["layer"] == "path"]
+        self.assertEqual(len(paths), 1)
+        self.assertTrue(paths[0]["under"])
+        self.assertFalse([f for f in out if f["layer"] == "road_main"])
+
+    def test_width_from_tags(self):
+        self.assertEqual(x.width_of("road_local", {"width": "7.5"}), 7.5)
+        self.assertEqual(x.width_of("road_local", {"width": "5,5 m"}), 5.5)
+        self.assertEqual(x.width_of("road_main", {"lanes": "4"}), 13.0)
+        self.assertEqual(x.width_of("path", {"lanes": "2"}), 1.8)
+        self.assertEqual(x.width_of("road_service", {"width": "huge"}), 3.5)
+
+    def test_trees_never_stand_in_buildings_or_on_carriageways(self):
+        def tree(i, lat, lon):
+            return {"type": "node", "id": i, "lat": lat, "lon": lon, "tags": {"natural": "tree"}}
+        road = way(2, {"highway": "residential"}, [(51.952, 20.13), (51.952, 20.15)])
+        out = self.run_with(road, tree(10, 51.955, 20.14),            # inside the block
+                            tree(11, 51.952, 20.137),                  # on the road centreline
+                            tree(12, 51.952 + 20 / 111_320, 20.137))   # 20 m off the road
+        trees = [f for f in out if f["layer"] == "tree"]
+        self.assertEqual(len(trees), 1)
+        self.assertGreater(trees[0]["pts"][0][1], -350)
+
+
 if __name__ == "__main__":
     unittest.main()
