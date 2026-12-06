@@ -1,11 +1,11 @@
 name: simcore
 
+# No path filters: these jobs are required checks on main, and a filtered
+# workflow never reports, leaving the PR stuck at "Expected". ~1 min, free.
 on:
   push:
     branches: [main]
-    paths: ["simcore/**", ".github/workflows/simcore.yml"]
   pull_request:
-    paths: ["simcore/**", ".github/workflows/simcore.yml"]
   workflow_dispatch:
 
 permissions:
