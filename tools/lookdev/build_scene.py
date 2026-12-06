@@ -46,7 +46,8 @@ def parse_args():
     # CPU by default: on the home server's 2080 Ti (Blender 5.3, driver 610.88) Cycles faults in volume
     # shading on both CUDA and OptiX (illegal address, nvlddmkm 13/153 driver resets), and a run of those
     # preceded a hard reset of the server on 2026-12-06. Pass --device CUDA only for volume-free scenes.
-    ap.add_argument("--device", default="CPU", help="CPU (default) | CUDA | OPTIX")
+    ap.add_argument("--device", default="CPU", type=str.upper, choices=("CPU", "CUDA", "OPTIX"),
+                    help="CPU (default) | CUDA | OPTIX")
     return ap.parse_args(argv)
 
 
@@ -122,8 +123,7 @@ STAGE = json.load(open(A.staging, encoding="utf-8")) if A.staging else {}
 def sock(node, ident, out=False):
     for s in node.outputs if out else node.inputs:
         if s.identifier == ident or s.name == ident:
-            if s.enabled or True:
-                return s
+            return s
     raise KeyError(f"{node.bl_idname}: {ident}")
 
 
@@ -798,7 +798,7 @@ def camo_mat():
 P = {}
 
 
-def proto_window(name, w=1.2, h=1.45, frame=MATS, shop=False):
+def proto_window(name, w=1.2, h=1.45, shop=False):
     b = Builder()
     fm = MAT["frame_dark"] if shop else MAT["frame"]
     t = 0.07
@@ -1312,7 +1312,9 @@ def rubble_pile(x, y, direction, radius, height, count, crater=False):
     it reads as broken material and not as stacked paving. crater=True: asphalt and soil ejecta,
     thrown all round (direction ignored) and thinning outward."""
     b = Builder()
-    rng = random.Random(int(x * 13 + y * 7))
+    # Seeded from --seed plus the pile's position, so --seed changes the rubble and two piles never
+    # share a sequence (a string seed is hashed with SHA-512 by random.Random: stable across runs).
+    rng = random.Random(f"rubble:{A.seed}:{x:.3f}:{y:.3f}")
     spread = math.pi if crater else 1.4
     for _ in range(int(count * 2.5)):
         ang = direction + rng.uniform(-spread, spread)
@@ -1401,7 +1403,6 @@ def build_street_furniture():
 
 
 def junction(q, own):
-    w = own.get("width_m", 6.0)
     own_segs = {(a[0], a[1], b[0], b[1]) for a, b in zip(own["pts"], own["pts"][1:])}
     for s in SEGS:
         if s[:4] in own_segs:
@@ -1779,18 +1780,22 @@ def build_camera():
 def setup_render():
     SCENE.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    # GPU is opt-in (see --device): OptiX and CUDA both fault on volumes on the 2080 Ti. When a GPU is
-    # asked for, prefer the one named, else CUDA, else OptiX.
-    for t in ((A.device,) if A.device and A.device != "CPU" else ("CUDA", "OPTIX")):
+    # GPU is opt-in (see --device): OptiX and CUDA both fault on volumes on the 2080 Ti. A GPU backend
+    # that is asked for but unavailable is an error, never a silent fallback.
+    if A.device == "CPU":
+        SCENE.cycles.device = "CPU"
+    else:
         try:
-            prefs.compute_device_type = t
-            break
-        except TypeError:
-            continue
-    prefs.get_devices()
-    for dev in prefs.devices:
-        dev.use = dev.type != "CPU"
-    SCENE.cycles.device = "CPU" if A.device == "CPU" else "GPU"
+            prefs.compute_device_type = A.device
+        except TypeError as e:
+            raise SystemExit(f"--device {A.device}: backend not available in this Blender build") from e
+        prefs.get_devices()
+        gpus = [d for d in prefs.devices if d.type == A.device]
+        if not gpus:
+            raise SystemExit(f"--device {A.device}: no {A.device} device found")
+        for dev in prefs.devices:
+            dev.use = dev.type == A.device
+        SCENE.cycles.device = "GPU"
     SCENE.cycles.samples = A.samples
     SCENE.cycles.use_denoising = True
     SCENE.cycles.max_bounces = 6

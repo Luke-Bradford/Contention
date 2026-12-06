@@ -10,6 +10,7 @@ param(
     [string]$Out = "build/lookdev"
 )
 $ErrorActionPreference = "Stop"
+$failed = @()
 $root = Resolve-Path "$PSScriptRoot/../.."
 Push-Location $root
 try {
@@ -19,13 +20,22 @@ try {
             $png = "$Out/${mood}_${shot}.png"
             $log = "$Out/${mood}_${shot}.log"
             $t = Get-Date
-            & $Blender -b -P tools/lookdev/build_scene.py -- `
+            Remove-Item $png -ErrorAction Ignore
+            # --python-exit-code: without it Blender exits 0 even when the script raises.
+            & $Blender -b --python-exit-code 1 -P tools/lookdev/build_scene.py -- `
                 --extract build/terrain/sochaczew.json --centre 800,700 --half 150 `
                 --assets $Assets --staging tools/lookdev/staging_sochaczew.json `
                 --mood $mood --shot $shot --out $png --samples $Samples --res $Res *> $log
             $secs = [int]((Get-Date) - $t).TotalSeconds
-            if ($LASTEXITCODE -ne 0) { Write-Output "FAIL $mood $shot (exit $LASTEXITCODE, ${secs}s): see $log" }
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path $png)) {
+                $failed += "${mood}_${shot}"
+                Write-Output "FAIL $mood $shot (exit $LASTEXITCODE, ${secs}s): see $log"
+            }
             else { Write-Output "ok   $mood $shot (${secs}s)" }
         }
     }
 } finally { Pop-Location }
+if ($failed.Count -gt 0) {
+    Write-Error "$($failed.Count) render(s) failed: $($failed -join ', ')" -ErrorAction Continue
+    exit 1
+}
