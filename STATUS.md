@@ -13,21 +13,40 @@
 | `simcore` skeleton: fixed tick, commands, seeded RNG, state hash, replay, squads, simple movement, `simcli` | Done; 14 tests passing; 2,000 soldiers ≈ 0.005 ms/tick (movement only) |
 | Data schemas + placeholder factions/units | Done |
 | Backlog seeded into GitHub Issues (#1–#15, milestones M0/M1/M1.5) | Done |
-| **PR process** (Claude review gate, issue-link gate, protected `main`) (#22) | Repo settings **applied** (protection with admins included, auto-delete branches, read-only token). Workflows in PR #23; `review` fails closed until **PO sets `ANTHROPIC_API_KEY`** |
-| CSV data loader in simcore (#4) | PR #16, CI green, awaiting review gate |
-| Gameplay grid with cost layers (#7) | PR #21, CI green, awaiting review gate |
-| Nightly backups (#6) | PR #24; **installed and running** (03:00 as SYSTEM), restore drill passed |
-| Home server Part A: toolchain (#1) | Done except **UE 5.8 (needs PO's Epic sign-in)**. VS 2026 18.12 / MSVC 14.52 / SDK 26100, Epic Launcher, P4V, Python + jsonschema. Hash matches. Reboot pending (not required for builds). |
+| **PR process** (Claude review gate, issue-link gate, protected `main`) (#22) | **Done** (#23, #26). Required checks: build-test ×2, cross-platform-determinism, validate, verify-issue-link, review, action-pins. Actions pinned by SHA |
+| CSV data loader in simcore (#4) | **Merged** (#16) |
+| Gameplay grid with cost layers (#7) | **Merged** (#21) |
+| A* pathfinding + per-tick request queue (#8) | **Merged** (#28). 512² map ≈ 3.7 ms/query; `pathbench` hash checked Linux = Windows in CI. HPA* next (#27) |
+| Terrain pipeline v0 (#30) | Parts 1–2 **merged** (#31, #32): OSM detail scoring, anonymous layer extraction, buildings authoritative over roads/trees. Shortlist: **Sochaczew 57.1, Skierniewice 56.1, Łowicz 52.2**. 3D preview artifact for the PO. Next: elevation (GUGiK NMT), rasterise to CGRD, simcore loader |
+| Nightly backups (#6) | **Merged** (#24); installed and running (03:00 as SYSTEM), restore drill passed |
+| Home server Part A: toolchain (#1) | Done. **UE 5.8.4 from source** at `D:\UE\5.8` (GitHub↔Epic link; deps fetched through the bandwidth cap; registered; editor compiling). VS 2026 18.12 / MSVC 14.52 / SDK 26100, Epic Launcher, P4V, Python + jsonschema. Hash matches. Reboot pending (not required for builds). |
 | Home server Part B1: Perforce | **Done.** P4D 2026.2 service `Perforce`, root `D:\p4root`, port 1666 (firewall: local subnet only), `//contention/main` stream + typemap, super user `luke`, `security=3` |
 | Home server Part B2: self-hosted runner | **Deferred to #5** (security: see Blockers) |
 | Home server Part B3: shares | **Done.** `\\GHASSTSERVERV2\contention-builds` (read-only), `\\GHASSTSERVERV2\ue-ddc` (read/write), both on D: NVMe, PO account only |
 | Home server Part B4: backups | **Done** (see #6 above). Offsite (B2) later |
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
-| Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules | Next (Claude, after UE installed) |
+| Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules (#2, #3) | Next, once the editor build finishes |
 | Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `6c22d025bcad9a2d` |
 
 ## Log
+### 2026-12-06 (session 3)
+- **Bandwidth:** UE downloads saturated the PO's ~35 Mbit/s line. All bulk downloads on the home
+  server now go through a local throttle proxy (`D:\UE\tools\throttle_proxy.py`, 127.0.0.1:3128:
+  1 MB/s by day, 2.5 MB/s 03:00–07:00). Use `HTTPS_PROXY=http://127.0.0.1:3128` for any big fetch.
+- UE 5.8.4 built from source (shallow clone of the release tag; GitDependencies without
+  Mac/iOS/Android/Linux). Setup.bat's git hooks deliberately **not** installed (they would re-run
+  GitDependencies outside the cap).
+- Merged #26 (review incremental diff scoped to PR files; actions pinned by SHA; `action-pins` check),
+  #28 (A*), #31 + #32 (terrain pipeline parts 1–2).
+- **PO visual direction** (mock-up feedback): angled camera, not top-down; realistic, detailed,
+  atmospheric; layouts modelled on real places (main/back roads, gardens, fences, walls, lamps,
+  woods, high-rises, shops, alleys) but generic, no landmarks; free assets only for now; buildings
+  must never sit across roads.
+- Preview bug: polygon layers were mirrored north-south against line layers; the PO spotted it,
+  fixed (renderer only; the extracted data was right).
+- Overpass API is often at capacity: the tools back off and retry; expect a few minutes per area.
+
 ### 2026-12-05 (session 2, home server)
 - Home server Part A: installed VS 2026 Community (UE 5.8 workloads), Epic Games Launcher and
   P4V via winget; Python jsonschema. Built clean `main` with the guide's commands:
@@ -49,19 +68,18 @@
 - Created simcore skeleton with determinism + replay tests and `simcli` benchmark.
 
 ## Next up
-1. PO: `gh secret set ANTHROPIC_API_KEY -R Luke-Bradford/Contention`, which unblocks every PR.
-   Then Claude drives #23 → #16/#21/#24/this PR through the review gate and merges.
-2. PO: Epic Launcher sign-in → install UE 5.8 to `D:\Epic Games` with editor symbols
-   (or link GitHub to the Epic account so Claude can build UE from source unattended).
-3. Claude: A* pathfinding (#8) after #21 merges; terrain rules from data (#20) after #16.
-4. Claude: Unreal project scaffold (#2) + sim bridge (#3) once UE 5.8 is installed; then the
-   UE build workflow + runner (#5) with the runner isolation design.
+1. Claude: UE project scaffold (#2) + sim bridge (#3) when the editor build finishes; then UE build
+   workflow + runner design (#5).
+2. Claude: **spike #33**: seamless globe-to-street world (Europe/Russia), free data, multi-scale
+   sim, destructible generated buildings → `docs/research/08-globe-to-street.md` + draft ADR for the
+   PO. The map-source decision (real blueprints vs a style-learning generator) waits on it.
+3. Claude: terrain part 3 (#30): elevation, rasterise to CGRD, simcore loader; then a graybox in
+   Unreal from the chosen town with free assets.
+4. Claude: HPA* (#27), terrain rules from data (#20).
 5. PO: gaming PC Parts A + C (P4V → `GHASSTSERVERV2:1666`, user `luke`).
 
 ## Blockers / questions for PO
-- **`ANTHROPIC_API_KEY` repo secret** (only the PO can provide it; secrets can't be copied
-  from eBull).
-- **UE 5.8** needs an Epic login (Launcher) or a GitHub↔Epic account link.
+- Home server reboot still pending from the VS install (not needed for builds; PO's call).
 - Perforce password for `luke`: Windows Credential Manager on the home server → *Windows
   Credentials* → `Perforce:contention`. Change it in P4V if you like.
 - Self-hosted runner deferred: on a public repo, a fork PR can add a workflow that targets
