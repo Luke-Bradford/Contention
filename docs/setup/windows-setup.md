@@ -12,16 +12,28 @@ editor symbols).
 ## Part A: both machines
 
 - [ ] **Git for Windows**: https://git-scm.com/download/win (defaults are fine).
-- [ ] **Visual Studio** (Community is free) with the workloads Epic lists for UE 5.8:
-  open Epic's "Setting Up Visual Studio for Unreal Engine" page and install exactly what it
-  lists (typically *Game development with C++*, *Desktop development with C++*, a Windows
-  SDK, and the .NET components). Include **C++ CMake tools for Windows**, which gives CMake
-  and Ninja.
-- [ ] **Epic Games Launcher**, then **Unreal Engine 5.8** (Library → Engine Versions → +).
+- [ ] **Visual Studio 2026** (Community is free). Epic's UE 5.8 page (checked Dec 2026):
+  VS 2019 is **not supported**; VS 2022 needs 17.14+; **VS 2026 18.0+ is recommended**.
+  Minimums: MSVC 14.38 (14.50 recommended), Windows SDK 10.0.22621 (10.0.26100 recommended),
+  .NET 10. Workloads to tick:
+  - *Desktop development with C++*, plus **C++ CMake tools for Windows** (gives CMake and Ninja)
+  - *.NET desktop development*
+  - *.NET Multi-platform App UI development*
+  - *Game development with C++*, plus *C++ profiling tools*, *C++ AddressSanitizer*, and a
+    *Windows 11 SDK (10.0.26100)*
+
+  Or let winget do it unattended (only a UAC prompt; used on the home server):
+  ```powershell
+  winget install --id Microsoft.VisualStudio.Community --exact --override "--passive --wait --norestart --includeRecommended --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NetCrossPlat --add Microsoft.VisualStudio.Workload.NativeGame --add Microsoft.VisualStudio.Component.VC.CMake.Project --add Microsoft.VisualStudio.Component.VC.ASAN --add Microsoft.VisualStudio.Component.VC.DiagnosticTools --add Microsoft.VisualStudio.Component.Windows11SDK.26100"
+  ```
+  Reboot afterwards. CMake and Ninja are on PATH only in a *Developer PowerShell for VS 2026*.
+- [ ] **Epic Games Launcher** (`winget install --id EpicGames.EpicGamesLauncher --exact`), then
+  sign in and install **Unreal Engine 5.8** (Library → Engine Versions → +) onto a big drive.
   In Options, tick *Editor symbols for debugging* (large, but makes crash logs useful).
 - [ ] **Python 3.12+** from python.org (tick "Add to PATH"). Then:
   `pip install jsonschema`
-- [ ] **P4V** (Perforce visual client) from perforce.com/downloads.
+- [ ] **P4V** (Perforce visual client; also installs `p4` and P4Admin) from
+  perforce.com/downloads, or `winget install --id Perforce.P4V --exact`.
 - [ ] Clone the repo:
   ```powershell
   cd D:\dev            # any fast drive with plenty of space
@@ -38,6 +50,24 @@ editor symbols).
 ---
 
 ## Part B: home server
+
+> **As built on the home server (`GHASSTSERVERV2`, 2026-12-05, by Claude, unattended):**
+> - **B1 Perforce**: P4D 2026.2 (checksum + Authenticode verified) as Windows service
+>   `Perforce` (`p4s.exe` in `C:\Program Files\Perforce\Server`, delayed auto-start, restart on
+>   failure). `P4ROOT=D:\p4root` (NVMe; ACL SYSTEM + Administrators only), port `1666`,
+>   firewall: TCP 1666 from **LocalSubnet** only. Super user `luke` (password in Credential
+>   Manager → `Perforce:contention`), protections = `super user luke * //...` only,
+>   `security=3`, `dm.user.noautocreate=2`, `run.users.authorize=1`. Stream depot `contention`,
+>   mainline `//contention/main`, typemap below. Connect: `GHASSTSERVERV2:1666`.
+> - **B2 runner**: deferred to #5 (public repo: fork PRs can target self-hosted runners).
+> - **B3 shares**: `\\GHASSTSERVERV2\contention-builds` (read) and `\\GHASSTSERVERV2\ue-ddc`
+>   (change), folders under `D:\shares\`, PO account only, inheritance from `D:\` removed.
+> - **B4 backups**: `tools/infra/install-backup-task.ps1 -Destination V:\backups\contention`
+>   (V: = separate 6 TB disk). Daily 03:00 as SYSTEM; restore drill passed.
+> - Repo ACL `D:\Repos\Contention`: SYSTEM, Administrators, PO only (the backup runs git as
+>   SYSTEM on it, so nobody else may be able to write `.git/config`).
+>
+> The checklist below is kept as the recipe for rebuilding or a second server.
 
 ### B1. Perforce server (binary assets, ADR-0006)
 - [ ] Download **P4 Server (p4d)** for Windows from perforce.com (the free tier needs no
