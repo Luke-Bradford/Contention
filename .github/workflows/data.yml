@@ -1,11 +1,10 @@
 name: data
 
+# No path filters: `validate` is a required check on main (see simcore.yml).
 on:
   push:
     branches: [main]
-    paths: ["data/**", "tools/data/**", ".github/workflows/data.yml"]
   pull_request:
-    paths: ["data/**", "tools/data/**", ".github/workflows/data.yml"]
   workflow_dispatch:
 
 permissions:
