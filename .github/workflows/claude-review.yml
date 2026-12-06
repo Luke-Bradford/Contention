@@ -24,7 +24,7 @@ jobs:
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
@@ -52,6 +52,8 @@ jobs:
             exit 1
           fi
           files=$(git diff --name-only "origin/${BASE_REF}...HEAD")
+          # NUL-separated copy for the incremental-diff step (#25).
+          git diff --name-only -z "origin/${BASE_REF}...HEAD" > pr_files.z
           if [ -z "$files" ]; then
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -102,8 +104,16 @@ jobs:
         # The range ends at the PR HEAD SHA, never HEAD: the checkout is the
         # synthetic merge with the current base, so HEAD would attribute other
         # merged work to this push.
+        # Limited to the files the PR itself changes: after a merge from the
+        # base branch, before..after also holds everything the base gained,
+        # which is not this PR's code (#25). Paths are matched literally.
         run: |
-          if [ "$EVENT_ACTION" != "synchronize" ] || [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+          mapfile -d '' -t PR_FILES < pr_files.z
+          export GIT_LITERAL_PATHSPECS=1
+          if [ "${#PR_FILES[@]}" -eq 0 ]; then
+            echo "has_incremental=false" > incremental_flag.txt
+            : > incremental.diff
+          elif [ "$EVENT_ACTION" != "synchronize" ] || [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
             echo "has_incremental=false" > incremental_flag.txt
             : > incremental.diff
           elif ! git rev-parse --verify --quiet "${BEFORE_SHA}^{commit}" >/dev/null \
@@ -111,7 +121,7 @@ jobs:
             echo "::warning::before ($BEFORE_SHA) or after ($AFTER_SHA) sha unreachable (force-push?); full diff only"
             echo "has_incremental=false" > incremental_flag.txt
             : > incremental.diff
-          elif git diff "$BEFORE_SHA".."$AFTER_SHA" > incremental.diff 2>incremental.err; then
+          elif git diff "$BEFORE_SHA".."$AFTER_SHA" -- "${PR_FILES[@]}" > incremental.diff 2>incremental.err; then
             # stderr to its own file: this diff is prompt input.
             echo "has_incremental=true" > incremental_flag.txt
             echo "Incremental diff: $(wc -l < incremental.diff) lines ($BEFORE_SHA..$AFTER_SHA)"
