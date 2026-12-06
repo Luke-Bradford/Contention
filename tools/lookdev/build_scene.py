@@ -43,7 +43,10 @@ def parse_args():
     ap.add_argument("--res", default="1920x1080")
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--save-blend", default="")
-    ap.add_argument("--device", default="", help="OPTIX | CUDA | CPU (default: OPTIX, else CUDA)")
+    # CPU by default: on the home server's 2080 Ti (Blender 5.3, driver 610.88) Cycles faults in volume
+    # shading on both CUDA and OptiX (illegal address, nvlddmkm 13/153 driver resets), and a run of those
+    # preceded a hard reset of the server on 2026-12-06. Pass --device CUDA only for volume-free scenes.
+    ap.add_argument("--device", default="CPU", help="CPU (default) | CUDA | OPTIX")
     return ap.parse_args(argv)
 
 
@@ -1766,8 +1769,8 @@ def build_camera():
 def setup_render():
     SCENE.render.engine = "CYCLES"
     prefs = bpy.context.preferences.addons["cycles"].preferences
-    # OptiX crashed (illegal address in integrator_intersect_shadow) with Blender 5.3 + driver 610.88
-    # on the 2080 Ti; CUDA is stable, so it is the default.
+    # GPU is opt-in (see --device): OptiX and CUDA both fault on volumes on the 2080 Ti. When a GPU is
+    # asked for, prefer the one named, else CUDA, else OptiX.
     for t in ((A.device,) if A.device and A.device != "CPU" else ("CUDA", "OPTIX")):
         try:
             prefs.compute_device_type = t
