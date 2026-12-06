@@ -13,6 +13,7 @@ option(SIMCORE_BUILD_TESTS "Build simcore unit tests" ON)
 option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 
 add_library(simcore
+    src/data.cpp
     src/grid.cpp
     src/world.cpp
 )
@@ -45,11 +46,15 @@ if(SIMCORE_BUILD_TESTS)
 
     add_executable(simcore_tests
         tests/test_main.cpp
+        tests/test_data.cpp
         tests/test_grid.cpp
         tests/test_rng.cpp
         tests/test_world.cpp
         tests/test_determinism.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
+    # Lets a test load the real balance files, so a bad edit to data/ fails here too.
+    target_compile_definitions(simcore_tests PRIVATE
+        CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
     add_test(NAME simcore_tests COMMAND simcore_tests)
 endif()
