@@ -140,12 +140,35 @@ def score(counts: dict[str, int], area_km2: float) -> tuple[float, list[str]]:
 RETRY_STATUS = (429, 502, 503, 504)  # Overpass "busy": all query slots taken
 
 
+# Phrases in an HTML (status 200) error page that mean "try again later".
+BUSY_PHRASES = ("too busy", "rate_limited", "timed out", "dispatcher_client", "at capacity")
+
+
+class OverpassBusy(RuntimeError):
+    """The server is overloaded; the same query may succeed later."""
+
+
 def decode_response(content_type: str, body: bytes) -> dict:
-    """Overpass reports runtime errors as an HTML page with status 200: refuse those."""
+    """Overpass reports runtime errors as an HTML page with status 200: refuse those,
+    and mark the ones that mean "busy" so the caller retries them."""
     if "json" not in content_type.lower():
-        text = re.sub(r"<[^>]+>", " ", body.decode("utf-8", "replace"))
-        raise RuntimeError("Overpass error: " + " ".join(text.split())[:300])
+        text = " ".join(re.sub(r"<[^>]+>", " ", body.decode("utf-8", "replace")).split())[:300]
+        busy = any(p in text.lower() for p in BUSY_PHRASES)
+        raise (OverpassBusy if busy else RuntimeError)("Overpass error: " + text)
     return json.loads(body)
+
+
+def retry_delay(attempt: int, retry_after: str | None) -> float:
+    """Seconds to wait before retry number attempt+1: the server's Retry-After
+    when it gives one in seconds (capped at 5 min), else 10, 20, 40, 80 s."""
+    if retry_after and retry_after.strip().isdigit():
+        return float(min(int(retry_after.strip()), 300))
+    return 10.0 * 2 ** attempt
+
+
+def comment_safe(text: str) -> str:
+    """Error text comes from the network: keep it inside a Markdown/HTML comment."""
+    return " ".join(str(text).replace("--", "- -").replace(">", ")").split())
 
 
 def post(query: str, timeout: float = 120, attempts: int = 5, endpoint: str = OVERPASS) -> dict:
@@ -153,16 +176,18 @@ def post(query: str, timeout: float = 120, attempts: int = 5, endpoint: str = OV
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     for attempt in range(attempts):
         req = urllib.request.Request(endpoint, data=data, headers=headers)
+        retry_after = None
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:  # honours HTTPS_PROXY
                 return decode_response(r.headers.get("Content-Type", ""), r.read())
         except urllib.error.HTTPError as e:
             if e.code not in RETRY_STATUS or attempt == attempts - 1:
                 raise
-        except TimeoutError:
+            retry_after = e.headers.get("Retry-After") if e.headers else None
+        except (TimeoutError, OverpassBusy):
             if attempt == attempts - 1:
                 raise
-        time.sleep(10 * 2 ** attempt)  # 10, 20, 40, 80 s: back off as the server asks
+        time.sleep(retry_delay(attempt, retry_after))
     raise AssertionError("unreachable")
 
 
@@ -195,12 +220,12 @@ def main() -> int:
         try:
             bbox = get_bbox()
             if bbox is None:
-                print(f"<!-- {label}: not found -->", flush=True)
+                print(f"<!-- {comment_safe(label)}: not found -->", flush=True)
                 failed += 1
                 continue
             counts = parse_counts(post(count_query(bbox)))
         except (OSError, ValueError, RuntimeError) as exc:
-            print(f"<!-- {label}: {exc} -->", flush=True)
+            print(f"<!-- {comment_safe(label)}: {comment_safe(exc)} -->", flush=True)
             failed += 1
             continue
         s, w, n, e = bbox

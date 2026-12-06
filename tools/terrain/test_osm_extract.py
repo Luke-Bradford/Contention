@@ -42,15 +42,17 @@ class ConvertTests(unittest.TestCase):
             way(1, {"building": "apartments", "building:levels": "4", "name": "Blok Kowalskiego",
                     "addr:street": "Ulica Prawdziwa", "addr:housenumber": "7"}, SQUARE, closed=True),
             way(2, {"building": "St Mary's Church"}, SQUARE, closed=True),
+            way(4, {"building": "kowalski"}, SQUARE, closed=True),
+            way(5, {"highway": "service", "service": "stmarys"}, [(51.953, 20.133), (51.954, 20.134)]),
             way(3, {"highway": "residential", "name": "Ulica Prawdziwa", "ref": "DW707"},
                 [(51.951, 20.131), (51.952, 20.132)]),
         ]}
         text = json.dumps(x.convert(resp, BBOX), ensure_ascii=False)
-        for leak in ("Kowalskiego", "Prawdziwa", "DW707", "Mary"):
+        for leak in ("Kowalski", "kowalski", "Prawdziwa", "DW707", "Mary", "stmarys"):
             self.assertNotIn(leak, text)
         out = x.convert(resp, BBOX)["features"]
         kinds = sorted(f["kind"] for f in out)
-        self.assertEqual(kinds, ["apartments", "other", "residential"])
+        self.assertEqual(kinds, ["apartments", "other", "other", "other", "residential"])
         apt = next(f for f in out if f["kind"] == "apartments")
         self.assertEqual(apt["levels"], 4)
         self.assertTrue(apt["closed"])
@@ -69,6 +71,9 @@ class ConvertTests(unittest.TestCase):
         a = way(1, {"barrier": "fence"}, [(51.951, 20.131), (51.952, 20.132)])
         b = way(2, {"building": "house"}, SQUARE, closed=True)
         self.assertEqual(x.convert({"elements": [a, b]}, BBOX), x.convert({"elements": [b, a]}, BBOX))
+        # same first point and kind, different shape: still a fixed order
+        c = way(3, {"barrier": "fence"}, [(51.951, 20.131), (51.953, 20.139)])
+        self.assertEqual(x.convert({"elements": [a, c]}, BBOX), x.convert({"elements": [c, a]}, BBOX))
 
     def test_levels_parsing(self):
         self.assertEqual(x.levels_of({"building:levels": "2,5"}), 2)

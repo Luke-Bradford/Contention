@@ -86,6 +86,23 @@ class ResponseTests(unittest.TestCase):
             m.decode_response("text/html; charset=utf-8", page)
         self.assertEqual(m.decode_response("application/json", b'{"elements": []}'), {"elements": []})
 
+    def test_busy_html_page_is_retryable(self):
+        page = b"<p>Error: runtime error: open64: 0 Success /osm3s_osm_base Dispatcher_Client::request_read_and_idx::timeout. The server is probably too busy</p>"
+        with self.assertRaises(m.OverpassBusy):
+            m.decode_response("text/html", page)
+
+    def test_retry_delay_honours_retry_after(self):
+        self.assertEqual(m.retry_delay(0, "7"), 7.0)
+        self.assertEqual(m.retry_delay(0, "99999"), 300.0)
+        self.assertEqual(m.retry_delay(2, None), 40.0)
+        self.assertEqual(m.retry_delay(1, "Wed, 21 Oct 2026 07:28:00 GMT"), 20.0)
+
+    def test_error_text_cannot_close_the_comment(self):
+        safe = m.comment_safe("bad --> <script>x</script>\nnext")
+        self.assertNotIn("--", safe)
+        self.assertNotIn(">", safe)
+        self.assertNotIn("\n", safe)
+
 
 if __name__ == "__main__":
     unittest.main()

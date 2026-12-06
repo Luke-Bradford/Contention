@@ -22,7 +22,6 @@ import argparse
 import json
 import math
 import pathlib
-import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -81,10 +80,29 @@ def classify(tags: dict[str, str]) -> tuple[str, str] | None:
     return None
 
 
-def safe_kind(kind: str) -> str:
-    """Tag values are free text: a mistagged `building=St Mary's` would carry a
-    real name through. Keep only short lowercase tokens."""
-    return kind if re.fullmatch(r"[a-z_:]{1,32}", kind) else "other"
+# Tag values are free text: a mistagged `building=kowalski` would carry a real
+# name through. Every kind that comes from a free-text value must be on its
+# layer's list; anything else becomes "other". Layers not listed here only ever
+# get kinds from the fixed tuples in classify().
+KINDS: dict[str, frozenset[str]] = {
+    "building": frozenset({
+        "yes", "house", "detached", "semidetached_house", "terrace", "apartments", "residential",
+        "bungalow", "farm", "retail", "commercial", "office", "supermarket", "kiosk", "industrial",
+        "warehouse", "garage", "garages", "shed", "roof", "carport", "hut", "barn", "farm_auxiliary",
+        "greenhouse", "stable", "cowshed", "service", "transformer_tower", "church", "chapel",
+        "school", "kindergarten", "university", "hospital", "public", "civic", "government",
+        "train_station", "fire_station", "hotel", "dormitory", "sports_hall", "construction", "ruins",
+    }),
+    "road_service": frozenset({"service", "alley", "driveway", "parking_aisle", "drive-through", "emergency_access"}),
+    "tree": frozenset({"tree", "broadleaved", "needleleaved", "mixed", "leafless"}),
+    "wood": frozenset({"mixed", "broadleaved", "needleleaved", "leafless"}),
+    "water": frozenset({"water", "pond", "lake", "river", "reservoir", "basin", "canal", "oxbow", "ditch", "stream_pool"}),
+}
+
+
+def safe_kind(layer: str, kind: str) -> str:
+    allowed = KINDS.get(layer)
+    return kind if allowed is None or kind in allowed else "other"
 
 
 def extract_query(bbox: tuple[float, float, float, float]) -> str:
@@ -129,7 +147,7 @@ def convert(response: dict, bbox: tuple[float, float, float, float]) -> dict:
         cls = classify(tags)
         if cls is None:
             continue
-        layer, kind = cls[0], safe_kind(cls[1])
+        layer, kind = cls[0], safe_kind(*cls)
         if el.get("type") == "node":
             pts = [proj(el["lat"], el["lon"])]
         elif el.get("type") == "way" and el.get("geometry"):
@@ -146,8 +164,9 @@ def convert(response: dict, bbox: tuple[float, float, float, float]) -> dict:
             if lv:
                 feat["levels"] = lv
         features.append(feat)
-    # Stable order (layer, then first point) so the same data gives the same file.
-    features.sort(key=lambda f: (f["layer"], f["pts"][0][0], f["pts"][0][1], f["kind"]))
+    # Total order over everything written, so the same data gives the same file
+    # whatever order Overpass returns it in.
+    features.sort(key=lambda f: (f["layer"], f["pts"], f["kind"], f["closed"], f.get("levels", 0)))
     sw, ne = proj(s, w), proj(n, e)
     return {
         "origin": [round((s + n) / 2, 6), round((w + e) / 2, 6)],
