@@ -30,6 +30,19 @@
 | Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `6c22d025bcad9a2d` |
 
 ## Log
+### 2026-12-06 (session 4: after the server crash)
+- **Server hard reset at 14:19, cause found.** BIOS 4003 flashed (microcode 0x10E -> 0x133, ME 16.1.40.2765),
+  verified from Windows. Separately: Cycles **GPU** rendering of volumes (smoke/fire) on the 2080 Ti fails with
+  "illegal address" on CUDA and OptiX and resets the NVIDIA driver (nvlddmkm 13/153). The same signature appeared
+  6 min before the hard reset. `tools/lookdev` now renders on **CPU** by default (~2.5-4 min a 1080p frame);
+  26 min of CPU batch rendering ran with no faults.
+- **Look bible (#36):** scripted Blender scene from the Sochaczew extract, staging (two fireteams, breaches,
+  burnt car, craters, fire, smoke), 5 moods x 2 shots, `docs/art/look-bible.md`, and a comparison page
+  for the PO (artifact "Contention look bible").
+- Look-dev bugs found with test renders: a volume box coplanar with the ground made grass render white
+  (found by elimination); the HDRIs differ 8x in brightness (now measured); haze absorbed 97% of the golden-hour
+  sun; night lights were 100x too bright; rubble looked like paving; smoke was a solid pillar.
+
 ### 2026-12-06 (session 3)
 - **Bandwidth:** UE downloads saturated the PO's ~35 Mbit/s line. All bulk downloads on the home
   server now go through a local throttle proxy (`D:\UE\tools\throttle_proxy.py`, 127.0.0.1:3128:
@@ -79,6 +92,9 @@
 5. PO: gaming PC Parts A + C (P4V → `GHASSTSERVERV2:1666`, user `luke`).
 
 ## Blockers / questions for PO
+- **#36: pick the slice mood** on the "Contention look bible" artifact (Claude recommends overcast).
+- **GPU volume fault on the server:** try a newer NVIDIA driver or a minimal GPU volume test? Untested
+  idea: the coplanar volume boundary (now fixed) may have caused it. Until you say so, GPU rendering stays off.
 - Home server reboot still pending from the VS install (not needed for builds; PO's call).
 - Perforce password for `luke`: Windows Credential Manager on the home server → *Windows
   Credentials* → `Perforce:contention`. Change it in P4V if you like.

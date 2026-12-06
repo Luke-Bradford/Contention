@@ -89,7 +89,7 @@ M1.5). Looks that cannot hit this are not targets.*
   lights are capped per view.
 
 | Mock-up element | UE 5.8 technique | Cost notes |
-|---|---|---|
+| --- | --- | --- |
 | Sky light, haze, aerial perspective | Sky Atmosphere + Exponential Height Fog (volumetric) | Volumetric fog grid resolution is the main knob |
 | Global illumination | Lumen **Lite** at tactical zoom, Lumen HQ at close zoom | Lite is ~2x cheaper per Epic. Measure at M1.5 |
 | Buildings and rubble | Nanite meshes, a procedural kit (PCG) | Debris as Nanite instances, not physics actors |
@@ -108,7 +108,7 @@ with the M1.5 load (2,000 soldiers, 300 vehicles, smoke, rain at night). These a
 targets, not measurements**. M1.5 replaces them with Unreal Insights numbers.
 
 | GPU pass | Budget (ms) |
-|---|---|
+| --- | --- |
 | Nanite geometry + base pass | 3.5 |
 | Shadows (Virtual Shadow Maps) | 2.5 |
 | Lumen Lite GI + reflections | 4.0 |
@@ -118,7 +118,7 @@ targets, not measurements**. M1.5 replaces them with Unreal Insights numbers.
 | **Headroom** | 1.6 |
 
 | CPU (game thread) | Budget (ms) |
-|---|---|
+| --- | --- |
 | Sim tick (10-20 Hz, amortised per frame) | 4.0 |
 | Presentation sync (sim state to instances) | 2.0 |
 | Everything else (input, UI, audio, streaming) | 4.0 |
@@ -134,7 +134,7 @@ All five use the same street, units and damage. Renders: `build/lookdev/<mood>_<
 shots each: **RTS** (150 m, 48 deg pitch) and **close** (19 m behind the lead fireteam).
 
 | Mood | Light | Feel | Gameplay readability |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | **Overcast** | Soft diffuse sky, light haze, damp | Neutral, documentary, the "default war" look | Best: even light, no hard shadows hiding units |
 | **Golden** | Low sun (9 deg) through haze, long shadows | Cinematic, warm, hopeful-before-the-storm | Good. Long shadows can hide units, so they need UI help |
 | **Dusk + fire** | Red sunset sky, fires and smoke dominant | Dramatic, the aftermath | Medium: dark areas and bright fires fight each other |
@@ -149,6 +149,9 @@ showcase moods for the M1.5 spectacle test.
 
 ## What the mock-ups do not show (known gaps)
 
+- **Soldiers can't be seen in the RTS views.** At 150 m the placeholders fail this bible's own
+  "silhouette legible at 150 m" rule. Real silhouettes plus UI outlines/icons must solve it, and the
+  M1.5 test should check it.
 - **Soldiers are placeholders** (posed primitives). Real targets: scanned or high-quality free
   soldier models (#36 follow-up, licensing via the IP reviewer).
 - **Vehicles are boxes.** No CC0 car models were in the free set used. Fine at RTS height, poor in
