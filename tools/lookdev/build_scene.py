@@ -79,11 +79,15 @@ C_FX = coll("fx")
 MOODS = {
     "overcast": dict(hdri="kloppenheim_07", hdri_strength=1.0, sun=None, fog=0.0022, fog_col=(0.78, 0.8, 0.82),
                      wet=0.25, lit=0.0, lamps=False, fires=1, smoke=2),
-    "golden": dict(hdri=None, sky=(6.0, 235.0), sun=(6.0, 235.0, 4.0, (1.0, 0.72, 0.45)), hdri_strength=0.35,
-                   fog=0.003, fog_col=(1.0, 0.86, 0.7), fog_aniso=0.6, wet=0.0, lit=0.0, lamps=False, fires=1, smoke=3),
+    # golden: the haze box is 120 m tall, so a low sun crosses ~120/sin(el) m of it; at 6 deg and 0.003 that
+    # left 3% of the sun. 9 deg + 0.0009 keeps about half, which still reads as hazy low light.
+    "golden": dict(hdri=None, sky=(9.0, 235.0), sun=(9.0, 235.0, 4.5, (1.0, 0.72, 0.45)), hdri_strength=0.35,
+                   fog=0.0009, fog_col=(1.0, 0.86, 0.7), fog_aniso=0.6, wet=0.0, lit=0.0, lamps=False, fires=1, smoke=3),
     "dusk_fire": dict(hdri="the_sky_is_on_fire", hdri_strength=0.35, sun=None, fog=0.0035, fog_col=(0.9, 0.7, 0.6),
                       wet=0.1, lit=0.08, lamps=False, fires=3, smoke=4),
-    "rain": dict(hdri="overcast_soil_puresky", hdri_strength=0.7, sun=None, fog=0.0045, fog_col=(0.7, 0.75, 0.8),
+    # HDRIs differ a lot in absolute level (horizontal irradiance at strength 1: kloppenheim 1.03,
+    # sky_is_on_fire 2.48, puresky 4.67, misty_pines 8.04). Rain at 0.16 = ~0.75, darker than overcast.
+    "rain": dict(hdri="overcast_soil_puresky", hdri_strength=0.16, sun=None, fog=0.0045, fog_col=(0.7, 0.75, 0.8),
                  wet=1.0, lit=0.05, lamps=False, fires=1, smoke=2),
     "night": dict(hdri="misty_pines", hdri_strength=0.015, sun=(25.0, 140.0, 0.04, (0.6, 0.7, 1.0)), fog=0.003,
                   fog_col=(0.6, 0.65, 0.8), wet=0.4, lit=0.22, lamps=True, fires=2, smoke=2, flare=True),
@@ -271,7 +275,9 @@ def pbr(name, tex, tint=(1, 1, 1), tint_amt=0.0, rough=(0.55, 0.95), grime=0.0, 
         wetf = wet
         if puddles:
             pn = noise(nt, obj, 0.12, 2.0)
-            pud = map_range(nt, pn, 0.55, 0.6, 0.0, puddles)
+            # ~12% cover: mirror-smooth puddles at grazing angles reflect the whole sky, so wide cover
+            # reads as snow, not rain
+            pud = map_range(nt, pn, 0.63, 0.67, 0.0, puddles)
             wetf = math_node(nt, "MAXIMUM", pud, wet * 0.6)
         col = mix(nt, "MULTIPLY", math_node(nt, "MULTIPLY", wetf, 0.55), col, (0.35, 0.35, 0.35, 1))
         rough_s = mix_float(nt, wetf, rough_s, 0.04)
@@ -1614,9 +1620,10 @@ def build_fx():
         r = s.get("r", 8)
         drift = s.get("drift", 0.0)
         width = r * 2 + abs(drift)
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(s["at"][0] + drift / 2, s["at"][1], h / 2))
+        # box runs from z=-1 (below the ground, never coplanar with it; see build_world) to h
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(s["at"][0] + drift / 2, s["at"][1], (h - 1) / 2))
         ob = bpy.context.active_object
-        ob.scale = (width, r * 2, h)
+        ob.scale = (width, r * 2, h + 1)
         ob.data.materials.append(smoke_mat(s.get("density", 0.6), s.get("dark", 0.08), r, h, drift, width))
         move_to(ob, C_FX)
     for k, f in enumerate(STAGE.get("fires", [])[: M["fires"]]):
@@ -1624,10 +1631,10 @@ def build_fx():
         bpy.ops.mesh.primitive_cube_add(size=1, location=(f["at"][0], f["at"][1], f.get("z", 0) + r))
         ob = bpy.context.active_object
         ob.scale = (r * 2, r * 2, r * 2.4)
-        ob.data.materials.append(fire_mat(f.get("strength", 9)))
+        ob.data.materials.append(fire_mat(f.get("strength", 4.5)))
         move_to(ob, C_FX)
         light = bpy.data.lights.new(f"firelight_{k}", "POINT")
-        light.energy = f.get("light", 1500)
+        light.energy = f.get("light", 500)
         light.color = (1.0, 0.45, 0.15)
         light.shadow_soft_size = 1.0
         lo = bpy.data.objects.new(light.name, light)
@@ -1652,7 +1659,8 @@ def build_lamp_lights():
         return
     for i, (x, y, z, r, s) in enumerate(INST["lamp"]):
         li = bpy.data.lights.new(f"lamp_{i}", "SPOT")
-        li.energy = 2500
+        # E = P / (4 pi d^2) W/m2, x683 lm/W: 25 W gives ~28 lux under a 7 m lamp (real streets: 10-30 lux)
+        li.energy = 25
         li.color = (1.0, 0.62, 0.3)
         li.spot_size = math.radians(120)
         li.spot_blend = 0.6
@@ -1662,7 +1670,7 @@ def build_lamp_lights():
         C_FX.objects.link(ob)
     if M.get("flare"):
         li = bpy.data.lights.new("flare", "POINT")
-        li.energy = 2.5e6
+        li.energy = 3600    # ~40 lux on the ground from 70 m: bright for night, far from daylight
         li.color = (0.85, 1.0, 0.85)
         li.shadow_soft_size = 0.3
         ob = bpy.data.objects.new("flare", li)
@@ -1711,10 +1719,12 @@ def build_world():
     if M.get("fog") and A.shot != "plan":
         # Bounded haze box, not a world volume: an infinite world volume absorbs all sky light.
         s = HALF + 400
-        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 60))
+        # Bottom at z=-2, never on the ground plane: a volume boundary coplanar with a surface makes Cycles
+        # misjudge inside/outside on ground hits (the grass rendered white under bright skies).
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, 59))
         fog = bpy.context.active_object
         fog.name = "haze"
-        fog.scale = (2 * s, 2 * s, 120)
+        fog.scale = (2 * s, 2 * s, 122)
         fm, fnt, fb = new_mat("haze")
         fnt.nodes.remove(fb)
         fout = [n for n in fnt.nodes if n.bl_idname == "ShaderNodeOutputMaterial"][0]
