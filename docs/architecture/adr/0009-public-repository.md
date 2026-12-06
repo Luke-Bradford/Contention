@@ -18,3 +18,23 @@ The text-tier repo is **public** under the **MIT License** (chosen by the PO whe
 - Free CI on Linux and Windows hosted runners, which also gives a free cross-platform determinism check.
 - Design and code are visible to anyone. The PO accepts this.
 - MIT lets anyone reuse the code, including commercially. The PO accepts this. Art, audio and the game's brand are not covered because they aren't in the repo.
+
+## Addendum (2026-12-06): Megascans and Fab assets (#39)
+Checked against official sources on 2026-12-06:
+- Quixel made the **full Megascans library free on Fab** on 2026-11-05 ("We're making the full Quixel
+  Megascans library free on Fab", https://quixel.com/news/update-megascans-are-going-free-again). No end
+  date was found.
+- Assets claimed on Fab fall under the **Fab Standard License**. Its summary (https://www.fab.com/eula,
+  not the binding text) says it allows use "with any compatible tools (usage is not limited to Unreal
+  Engine)", commercial use, and sharing "via a private repository ... with your collaborators that are
+  working on the Project". It forbids redistributing an asset "on a standalone basis".
+
+Consequences for this project:
+- Megascans are **allowed in the game**, in both Unreal and the offline look-dev tools (`tools/lookdev`,
+  Blender). They live **only in Perforce** (private, collaborators only) and in local tool folders,
+  **never in git**. The rule in Decision point 1 stands.
+- Claims must be made on Fab by the PO's account. Assets claimed under the older Quixel/Bridge terms
+  must be re-claimed on Fab to fall under the Standard License.
+- **Not covered:** scanned humans/characters and MetaHuman. They have separate terms that have not been
+  checked yet, and must be checked before use.
+- Revisit this if Epic changes the Fab terms. The binding EULA text, not the summary, is what counts.
