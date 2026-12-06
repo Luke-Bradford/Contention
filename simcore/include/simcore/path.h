@@ -95,7 +95,8 @@ class Pathfinder {
     std::uint64_t heuristic(std::uint32_t x, std::uint32_t y) const;
     void finish(PathStatus status);
     void newGeneration();
-    void syncDimensions();
+    bool syncDimensions();
+    void scanCosts();
 
     const GameplayGrid* grid_;
     std::uint32_t width_;

@@ -265,6 +265,28 @@ TEST_CASE("path: a grid reassigned with new dimensions resizes the scratch") {
     checkValidPath(g, r, far);
     g = makeGrid(32, 32); // and smaller again, without refreshCosts()
     CHECK(pf.find({{0, 0}, {31, 31}, Mobility::Foot, 0}).status == PathStatus::Found);
+
+    // A resize found by begin() also rescans costs: an all-road 64x64 map
+    // (cost 8) must not keep the old heuristic floor (16, inadmissible).
+    auto road = GameplayGrid::create(64, 64);
+    REQUIRE(road.has_value());
+    for (std::uint32_t y = 0; y < 64; ++y)
+        for (std::uint32_t x = 0; x < 64; ++x)
+            road->setTerrain(x, y, TerrainClass::Road);
+    road->rebuildCosts(testRules());
+    g = *road;
+    const PathRequest q{{0, 0}, {63, 40}, Mobility::Foot, 0};
+    const auto rr = pf.find(q);
+    checkValidPath(g, rr, q);
+    CHECK(rr.cost == dijkstra(g, q.start, q.goal, q.mobility));
+
+    // Resizing under an active search aborts it instead of indexing stale scratch.
+    pf.begin({{0, 0}, {63, 63}, Mobility::Foot, 0});
+    pf.step(5);
+    g = makeGrid(32, 32);
+    pf.refreshCosts();
+    CHECK(pf.done());
+    CHECK(pf.take().status == PathStatus::InvalidEndpoints);
 }
 
 TEST_CASE("path queue: respects the per-tick budget and finishes in submission order") {

@@ -21,20 +21,31 @@ Pathfinder::Pathfinder(const GameplayGrid& grid) : grid_(&grid), width_(0) {
 
 // Size the scratch to the grid as it is NOW. The grid is held by reference
 // and could be reassigned with other dimensions; indexing with a stale width
-// would read or write out of bounds, so every search re-checks.
-void Pathfinder::syncDimensions() {
+// would read or write out of bounds, so every search re-checks. Returns true
+// if it had to resize (the caller then rescans costs for the heuristic).
+bool Pathfinder::syncDimensions() {
     const std::size_t n = std::size_t(grid_->width()) * grid_->height();
-    if (width_ == grid_->width() && g_.size() == n) return;
+    if (width_ == grid_->width() && g_.size() == n) return false;
+    if (active_ && !done()) { // a search over the old grid can't continue
+        open_.clear();
+        result_ = PathResult{};
+        result_.status = PathStatus::InvalidEndpoints;
+    }
     width_ = grid_->width();
     g_.assign(n, 0);
     parent_.assign(n, kNoParent);
     seen_.assign(n, 0);
     closed_.assign(n, 0);
-    gen_ = 0;
+    gen_ = 1; // stamps are all 0, so generation 1 marks nothing as seen
+    return true;
 }
 
 void Pathfinder::refreshCosts() {
     syncDimensions();
+    scanCosts();
+}
+
+void Pathfinder::scanCosts() {
     for (std::size_t m = 0; m < kMobilityCount; ++m) {
         Cost lowest = 255;
         for (std::uint32_t y = 0; y < grid_->height(); ++y)
@@ -65,11 +76,11 @@ void Pathfinder::newGeneration() {
 }
 
 void Pathfinder::begin(const PathRequest& request) {
+    if (syncDimensions()) scanCosts(); // new grid: rescan the heuristic's floor too
     req_ = request;
     result_ = PathResult{};
     open_.clear();
     active_ = true;
-    syncDimensions();
     newGeneration();
 
     const auto& s = req_.start;

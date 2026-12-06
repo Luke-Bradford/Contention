@@ -1,0 +1,29 @@
+name: action-pins
+
+# Every `uses:` must be pinned to a commit SHA whose trailing `# vX.Y.Z`
+# comment names the upstream tag that points at it (#25). A reviewer cannot
+# check a SHA from a diff; this job does, against the real repos.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  action-pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Verify action SHA pins against upstream tags
+        # PyYAML in a throwaway venv (the runner's system Python is
+        # externally managed); -I keeps the checkout off sys.path.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check "pyyaml==6.0.2"
+          "$RUNNER_TEMP/venv/bin/python" -I scripts/check_action_pins.py .github/workflows
