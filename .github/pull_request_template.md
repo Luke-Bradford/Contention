@@ -5,6 +5,11 @@ Closes #
 1.
 2.
 
+## Gates (see `.claude/skills/quality-gates/SKILL.md`)
+| Gate | Verdict | What changed as a result |
+|---|---|---|
+|  |  |  |
+
 ## Checklist
 - [ ] simcore has no engine headers; determinism rules followed (CLAUDE.md)
 - [ ] New sim state is included in `World::stateHash()`

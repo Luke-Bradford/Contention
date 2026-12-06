@@ -54,6 +54,12 @@ simcore/build/pathbench --size 1024 --queries 200                   # A* through
 python3 tools/data/validate.py   # check data files against schemas
 ```
 
+## Quality gates
+Specialist reviewers live in `.claude/agents/` (art-director, tech-artist, tactics-advisor,
+ip-licence-auditor, sim-reviewer, player-advocate). Before work leaves a task (PR, artifact,
+anything shown to the PO), run the gates `.claude/skills/quality-gates/SKILL.md` lists for it,
+give them evidence not conclusions, and record verdicts in the PR body "Gates" section.
+
 ## Workflow
 - Work comes from GitHub Issues. Labels: `type:*`, `area:*`, `ai-ready` (Claude can do it
   end to end) vs `needs-editor` (PO must do part in the Unreal editor).
