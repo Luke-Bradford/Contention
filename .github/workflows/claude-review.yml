@@ -381,21 +381,30 @@ jobs:
           print(f'Review extracted (stop_reason={stop_reason!r}, usage={data.get("usage", {})})')
           PYEOF
 
+          # Transient failures (429 rate limit, 5xx/529 overload, curl network
+          # error = 000) are retried up to 3 attempts with backoff; anything
+          # else, or a 3rd failure, fails the step (fail closed).
           call_api() {
-            HTTP_STATUS=$(curl -s -w "%{http_code}" \
-              -H "x-api-key: $ANTHROPIC_API_KEY" \
-              -H "anthropic-version: 2023-06-01" \
-              -H "content-type: application/json" \
-              --data-binary @"$1" \
-              -o response.json \
-              https://api.anthropic.com/v1/messages)
-            echo "HTTP status: $HTTP_STATUS"
-            cat response.json
-            if [ "$HTTP_STATUS" != "200" ]; then
+            for attempt in 1 2 3; do
+              HTTP_STATUS=$(curl -s -w "%{http_code}" \
+                -H "x-api-key: $ANTHROPIC_API_KEY" \
+                -H "anthropic-version: 2023-06-01" \
+                -H "content-type: application/json" \
+                --data-binary @"$1" \
+                -o response.json \
+                https://api.anthropic.com/v1/messages) || HTTP_STATUS=000
+              echo "HTTP status: $HTTP_STATUS (attempt $attempt)"
+              if [ "$HTTP_STATUS" = "200" ]; then
+                cat response.json
+                return 0
+              fi
+              cat response.json 2>/dev/null || true
+              case "$HTTP_STATUS" in
+                000|429|5??) [ "$attempt" -lt 3 ] && { echo "Transient; retrying in $((attempt * 20))s"; sleep $((attempt * 20)); continue; } ;;
+              esac
               echo "API returned HTTP $HTTP_STATUS"
               return 1
-            fi
-            return 0
+            done
           }
 
           call_api request.json
@@ -425,7 +434,9 @@ jobs:
       - name: Fail workflow on truncated review
         if: steps.docs_only.outputs.docs_only != 'true'
         run: |
-          STOP_REASON=$(cat stop_reason.txt)
+          # Missing file = no review text was extracted; the verdict step then
+          # fails on the absent review.txt, so an empty value is safe here.
+          STOP_REASON=$(cat stop_reason.txt 2>/dev/null || true)
           if [ "$STOP_REASON" = "max_tokens" ]; then
             echo "::error::Claude review hit max_tokens cap; review may be truncated. Raise max_tokens or split the PR."
             exit 1
