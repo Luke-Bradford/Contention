@@ -1,0 +1,41 @@
+{
+  "_comment": "Staging for the Sochaczew look-dev corner (centre 800,700 in the extract, half 150). Metres in scene space (x east, y north). Street: centreline (11.7,-35.7)->(-65.9,-24.4), 6 m wide, heading about -8 deg; north footway at y~-27.8 near x=-10; junction with the service road at (11.7,-35.7). Lists are in priority order: each mood takes the first N fires/smoke.",
+  "exposure": {"overcast": 1.0, "golden": 0.0, "dusk_fire": 0.6, "rain": 1.0, "night": 0.8},
+  "shots": {
+    "rts": {"target": [0, -30], "pitch": 48, "yaw": 35, "dist": 150, "lens": 35},
+    "close": {"target": [-5, -26], "pitch": 14, "yaw": 15, "dist": 19, "lens": 35, "tz": 1.4}
+  },
+  "units": [
+    {"_team": "A point", "at": [-4.0, -27.2], "pose": "move", "heading": -8, "pavement": true},
+    {"_team": "A leader", "at": [-9.5, -26.8], "pose": "move", "heading": -4, "pavement": true},
+    {"_team": "A gunner, at the building corner", "at": [0.2, -24.6], "pose": "kneel_aim", "heading": -15},
+    {"_team": "A rear security", "at": [-15.0, -26.2], "pose": "stand_aim", "heading": 172, "pavement": true},
+    {"_team": "B overwatch", "at": [-22.0, -34.9], "pose": "prone", "heading": -10},
+    {"_team": "B", "at": [-26.0, -34.2], "pose": "kneel_aim", "heading": -20},
+    {"_team": "B", "at": [-30.5, -33.4], "pose": "move", "heading": -8},
+    {"_team": "B", "at": [-34.5, -32.8], "pose": "stand_aim", "heading": 20}
+  ],
+  "damaged": [
+    {"_what": "single-storey building at the junction, south wall", "at": [4.5, -23.7], "r": 2.6, "z": 1.4, "dir": -1.57, "h": 1.2, "n": 300},
+    {"_what": "two-storey house, front wall", "at": [-10.0, -17.4], "r": 3.0, "z": 2.8, "dir": -1.57, "h": 1.6, "n": 420}
+  ],
+  "burnt_cars": [
+    {"at": [8.0, -34.0], "heading": 28}
+  ],
+  "craters": [
+    {"at": [-18.0, -31.6], "r": 2.0},
+    {"at": [22.0, -44.0], "r": 2.8}
+  ],
+  "fires": [
+    {"_what": "inside the junction breach", "at": [4.5, -21.5], "z": 0.3, "r": 1.4},
+    {"_what": "burnt car", "at": [8.0, -34.0], "z": 0.2, "r": 1.0, "strength": 7, "light": 900},
+    {"_what": "house breach, upper floor", "at": [-10.0, -15.5], "z": 2.6, "r": 1.3}
+  ],
+  "smoke": [
+    {"_what": "column from the junction building", "at": [5.0, -17.0], "h": 40, "r": 9, "drift": 16, "density": 0.4, "dark": 0.13},
+    {"_what": "background column, north-east", "at": [70.0, 45.0], "h": 60, "r": 14, "drift": 20, "density": 0.5, "dark": 0.12},
+    {"_what": "burnt car", "at": [8.0, -34.0], "h": 18, "r": 3, "drift": 6, "density": 0.4, "dark": 0.15},
+    {"_what": "background column, west", "at": [-75.0, 35.0], "h": 45, "r": 10, "drift": 14, "density": 0.45, "dark": 0.1}
+  ],
+  "flare": [10, -10]
+}
