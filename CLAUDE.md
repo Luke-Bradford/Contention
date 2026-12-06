@@ -49,6 +49,7 @@ cmake -S simcore -B simcore/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build simcore/build
 ctest --test-dir simcore/build --output-on-failure
 simcore/build/simcli --seed 1 --squads 250 --size 8 --ticks 1200   # benchmark + hash
+simcore/build/pathbench --size 1024 --queries 200                   # A* throughput + result hash
 
 python3 tools/data/validate.py   # check data files against schemas
 ```

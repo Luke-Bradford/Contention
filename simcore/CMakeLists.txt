@@ -15,6 +15,7 @@ option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 add_library(simcore
     src/data.cpp
     src/grid.cpp
+    src/path.cpp
     src/world.cpp
 )
 target_include_directories(simcore PUBLIC include)
@@ -30,6 +31,8 @@ endif()
 if(SIMCORE_BUILD_TOOLS)
     add_executable(simcli tools/simcli/main.cpp)
     target_link_libraries(simcli PRIVATE simcore)
+    add_executable(pathbench bench/pathbench.cpp)
+    target_link_libraries(pathbench PRIVATE simcore)
 endif()
 
 if(SIMCORE_BUILD_TESTS)
@@ -48,6 +51,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_main.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
+        tests/test_path.cpp
         tests/test_rng.cpp
         tests/test_world.cpp
         tests/test_determinism.cpp
