@@ -254,6 +254,19 @@ TEST_CASE("path: stepping one node at a time gives exactly the one-shot result")
     CHECK(total == b.expansions);
 }
 
+TEST_CASE("path: a grid reassigned with new dimensions resizes the scratch") {
+    auto g = makeGrid(32, 32);
+    Pathfinder pf(g);
+    CHECK(pf.find({{0, 0}, {31, 31}, Mobility::Foot, 0}).status == PathStatus::Found);
+    g = makeGrid(96, 64); // bigger map behind the same reference
+    pf.refreshCosts();
+    const PathRequest far{{0, 0}, {95, 63}, Mobility::Foot, 0};
+    const auto r = pf.find(far);
+    checkValidPath(g, r, far);
+    g = makeGrid(32, 32); // and smaller again, without refreshCosts()
+    CHECK(pf.find({{0, 0}, {31, 31}, Mobility::Foot, 0}).status == PathStatus::Found);
+}
+
 TEST_CASE("path queue: respects the per-tick budget and finishes in submission order") {
     const auto g = randomGrid(5, 64);
     Pathfinder direct(g);

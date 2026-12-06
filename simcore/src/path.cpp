@@ -15,16 +15,26 @@ constexpr std::uint32_t kNoParent = std::numeric_limits<std::uint32_t>::max();
 
 } // namespace
 
-Pathfinder::Pathfinder(const GameplayGrid& grid) : grid_(&grid), width_(grid.width()) {
-    const std::size_t n = std::size_t(grid.width()) * grid.height();
+Pathfinder::Pathfinder(const GameplayGrid& grid) : grid_(&grid), width_(0) {
+    refreshCosts();
+}
+
+// Size the scratch to the grid as it is NOW. The grid is held by reference
+// and could be reassigned with other dimensions; indexing with a stale width
+// would read or write out of bounds, so every search re-checks.
+void Pathfinder::syncDimensions() {
+    const std::size_t n = std::size_t(grid_->width()) * grid_->height();
+    if (width_ == grid_->width() && g_.size() == n) return;
+    width_ = grid_->width();
     g_.assign(n, 0);
     parent_.assign(n, kNoParent);
     seen_.assign(n, 0);
     closed_.assign(n, 0);
-    refreshCosts();
+    gen_ = 0;
 }
 
 void Pathfinder::refreshCosts() {
+    syncDimensions();
     for (std::size_t m = 0; m < kMobilityCount; ++m) {
         Cost lowest = 255;
         for (std::uint32_t y = 0; y < grid_->height(); ++y)
@@ -59,6 +69,7 @@ void Pathfinder::begin(const PathRequest& request) {
     result_ = PathResult{};
     open_.clear();
     active_ = true;
+    syncDimensions();
     newGeneration();
 
     const auto& s = req_.start;

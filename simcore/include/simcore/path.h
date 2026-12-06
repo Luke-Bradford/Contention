@@ -59,7 +59,8 @@ struct PathResult {
 // One search at a time over one grid. Reusable: per-cell scratch is reset by a
 // generation counter, not by clearing arrays. The grid must outlive this and
 // must not change while a search is active; call refreshCosts() after a
-// rebuildCosts() on the grid.
+// rebuildCosts() on the grid. If the grid object is reassigned (even with
+// other dimensions), the next begin() resizes the scratch to match.
 class Pathfinder {
   public:
     explicit Pathfinder(const GameplayGrid& grid);
@@ -94,6 +95,7 @@ class Pathfinder {
     std::uint64_t heuristic(std::uint32_t x, std::uint32_t y) const;
     void finish(PathStatus status);
     void newGeneration();
+    void syncDimensions();
 
     const GameplayGrid* grid_;
     std::uint32_t width_;
