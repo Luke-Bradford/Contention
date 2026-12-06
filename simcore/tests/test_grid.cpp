@@ -2,6 +2,8 @@
 
 #include "simcore/grid.h"
 
+#include <cmath>
+
 using namespace simcore;
 
 namespace {
