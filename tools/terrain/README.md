@@ -11,7 +11,7 @@ Be polite: one area at a time, with a pause between requests. The script backs o
 Overpass says it is busy.
 
 | Tool | What it does |
-|---|---|
+| --- | --- |
 | `osm_score.py` | Ranks candidate areas by how much real-world detail OSM holds (typed buildings, storeys, road hierarchy down to alleys and footpaths, walls/fences/hedges, street lamps, gardens, shops, woods and fields). Counts only: a few KB per area. |
 | `osm_extract.py` | Fetches the full layout of one area and writes anonymous layers in local metres (`build/terrain/*.json`). |
 
@@ -20,6 +20,22 @@ python tools/terrain/osm_score.py --town Skierniewice --town Sochaczew      # Ma
 python tools/terrain/osm_extract.py --bbox 51.95,20.13,51.97,20.16 --out build/terrain/area.json
 python -m unittest discover -s tools/terrain                                 # offline tests (also run in CI)
 ```
+
+## Placement rules
+
+**Buildings are authoritative.** Nothing is paved or planted over a footprint:
+
+- A road or path whose centreline enters a footprint is split there; the inside run is
+  written with `"under": true` (a gateway through a block, a covered walkway). Ways mapped
+  as `tunnel=building_passage` or `covered=yes` are `under` from the start.
+- Indoor corridors (`indoor=*`), underground ways and real tunnels are dropped: they are not
+  on the ground surface.
+- Every road and path carries `width_m`: the mapped `width`, else `lanes` × 3.25 m, else the
+  class default (main 9, local 6, service 3.5, path 1.8).
+- Mapped trees inside a footprint or on a carriageway are dropped.
+
+Anything built from these layers (the 3D preview, the gameplay grid, Unreal) must keep
+that rule: draw or rasterise roads first and let buildings win.
 
 ## Licences
 

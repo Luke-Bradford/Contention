@@ -182,7 +182,7 @@ def post(query: str, timeout: float = 120, attempts: int = 5, endpoint: str = OV
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:  # honours HTTPS_PROXY
                 return decode_response(r.headers.get("Content-Type", ""), r.read())
-        except urllib.error.HTTPError as e:
+        except urllib.error.HTTPError as e:  # must stay first: HTTPError is a URLError subclass
             if e.code not in RETRY_STATUS or attempt == attempts - 1:
                 raise
             retry_after = e.headers.get("Retry-After") if e.headers else None

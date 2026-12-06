@@ -2,6 +2,7 @@
 build/
 out/
 simcore/build*/
+.playwright-mcp/
 *.o
 *.obj
 *.pdb
