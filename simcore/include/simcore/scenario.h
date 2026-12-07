@@ -27,6 +27,14 @@ struct ReferenceScenario {
 // created with WorldConfig{.seed = s.seed, .data = s.data}. Does not step the world.
 void submitReferenceScenario(World& world, const ReferenceScenario& s);
 
+// A small mirrored infantry-and-armour skirmish used for in-engine look-dev and demos: per side four
+// rifle squads, a machine gun team, an anti-tank team and an MBT, about 500 m apart, both advancing.
+// ADC is player 0 (south, y = 0), EDP player 1 (north). Needs data (unit ids from data/units.csv);
+// returns false, queuing nothing, if any unit is missing. Call it on a fresh world (move orders address
+// squads by index, counting from the squads that exist when it is called). simcli --demo and the Unreal
+// battle view run this same function, so their hashes can be compared (ADR-0003).
+bool submitDemoSkirmish(World& world, const DataTables& data);
+
 // Creates the world, queues the scenario and steps it s.ticks times. Returns the final world.
 World runReferenceScenario(const ReferenceScenario& s);
 

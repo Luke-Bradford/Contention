@@ -1,5 +1,6 @@
 #include "simcore/scenario.h"
 
+#include <iterator>
 #include <vector>
 
 #include "simcore/rng.h"
@@ -33,6 +34,48 @@ void submitReferenceScenario(World& world, const ReferenceScenario& s) {
             world.submit(c);
         }
     }
+}
+
+bool submitDemoSkirmish(World& world, const DataTables& data) {
+    struct Placement {
+        PlayerId player;
+        const char* unit;
+        Scalar x, y;     // spawn point, metres
+        Scalar advanceY; // move order target (same x)
+    };
+    static constexpr Placement kForces[] = {
+        {0, "adc_rifle_squad", -90, 0, 260},   {0, "adc_rifle_squad", -30, 0, 260},
+        {0, "adc_rifle_squad", 30, 0, 260},    {0, "adc_rifle_squad", 90, 0, 260},
+        {0, "adc_mg_team", -60, -25, 230},     {0, "adc_at_team", 60, -25, 230},
+        {0, "adc_mbt", 0, -60, 200},           {1, "edp_rifle_squad", -90, 500, 240},
+        {1, "edp_rifle_squad", -30, 500, 240}, {1, "edp_rifle_squad", 30, 500, 240},
+        {1, "edp_rifle_squad", 90, 500, 240},  {1, "edp_mg_team", -60, 525, 270},
+        {1, "edp_at_team", 60, 525, 270},      {1, "edp_mbt", 0, 560, 300},
+    };
+    std::uint32_t types[std::size(kForces)];
+    for (std::size_t i = 0; i < std::size(kForces); ++i) {
+        const auto idx = data.unitIndex(kForces[i].unit);
+        if (!idx) return false;
+        types[i] = *idx;
+    }
+    const auto first = static_cast<std::uint32_t>(world.squads().size());
+    for (std::size_t i = 0; i < std::size(kForces); ++i) {
+        const Placement& f = kForces[i];
+        Command spawn;
+        spawn.player = f.player;
+        spawn.type = CommandType::SpawnSquad;
+        spawn.target = {f.x, f.y};
+        spawn.unitType = types[i];
+        world.submit(spawn);
+        Command move;
+        move.tick = 2 * kTicksPerSecond; // a short pause, then both sides advance
+        move.player = f.player;
+        move.type = CommandType::Move;
+        move.squad = first + static_cast<std::uint32_t>(i);
+        move.target = {f.x, f.advanceY};
+        world.submit(move);
+    }
+    return true;
 }
 
 World runReferenceScenario(const ReferenceScenario& s) {
