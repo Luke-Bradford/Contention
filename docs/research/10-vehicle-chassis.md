@@ -74,7 +74,7 @@ defence vehicles, a tracked command post on an APC class row, and four 8x8 wheel
 (two wheeled IFVs, an assault gun, a tank destroyer). Full table in `vehicles.md` §3.
 
 ## Sources
-- [Tank steering systems (Wikipedia)](https://www.wikipedia.com/wiki/Tank_steering_system)
+- [Tank steering systems (Wikipedia)](https://en.wikipedia.org/wiki/Tank_steering_systems)
 - [Leopard 2 modern powertrain and mobility (historyrise.com)](https://historyrise.com/article/a-comparative-analysis-of-leopard-2-moderns-powertrain-and-mobility-features/)
 - [Frag Out! Magazine, MBT mobility article](https://fragout.uberflip.com/i/1308154/15)
 - [Armada compendium, Oct/Nov 2013](https://issuu.com/vishmeh/docs/armada_oct_nov_2013_-_compendium_if)
