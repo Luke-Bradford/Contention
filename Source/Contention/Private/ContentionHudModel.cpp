@@ -288,6 +288,12 @@ bool IsButtonAvailable(EOrderButton Button)
 	return false;
 }
 
+bool IsWalkingToCover(FVector2f At, FVector2f Goal, FVector2f CoverCellCentre, float ArriveRadius)
+{
+	return FVector2f::DistSquared(Goal, CoverCellCentre) <= GoalToleranceMetres * GoalToleranceMetres
+		&& FVector2f::DistSquared(At, CoverCellCentre) > ArriveRadius * ArriveRadius;
+}
+
 ECoverPip CoverPip(bool bMoving, bool bHasCoverThreat, const FCoverCounts& Counts)
 {
 	if (bMoving || !bHasCoverThreat || Counts.Seekers <= 0)

@@ -70,7 +70,12 @@ bool UsesCover(const simcore::DataTables* Data, uint32 Type)
 	{
 		return false; // no combat rules: nobody takes cover
 	}
-	const simcore::UnitClass C = Type < Data->units.size() ? Data->units[Type].unitClass : simcore::UnitClass::Infantry;
+	if (Type != simcore::kNoUnitType && Type >= Data->units.size())
+	{
+		return false; // not a unit type we know
+	}
+	const simcore::UnitClass C =
+		Type == simcore::kNoUnitType ? simcore::UnitClass::Infantry : Data->units[Type].unitClass;
 	return Data->combat->classSight(C).usesCover;
 }
 } // namespace
@@ -206,16 +211,14 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 				V.bUnderFire = true;
 			}
 			// Taking cover (formations.md 11.7): a man still walking to his cover cell, and the ranks where they stand.
-			// Only a man the halt sent to a new cell walks to its centre (his goal is that centre); a man who stayed
-			// keeps the cell he stands in as his cover cell, anywhere inside it, and is not "taking cover".
 			if (const std::optional<simcore::CellXY> Cell = World.soldierCoverCell(M); Cell && !S.moving)
 			{
 				const simcore::Vec2 Centre =
 					simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell->x), static_cast<uint32>(Cell->y));
 				const simcore::Vec2 Goal = World.soldierGoal(M);
 				const simcore::Vec2 At = World.soldierPosition(M);
-				if (Goal.x == Centre.x && Goal.y == Centre.y
-					&& FVector2f(At.x - Centre.x, At.y - Centre.y).SizeSquared() > ArriveRadius * ArriveRadius)
+				if (IsWalkingToCover(FVector2f(At.x, At.y), FVector2f(Goal.x, Goal.y), FVector2f(Centre.x, Centre.y),
+						ArriveRadius))
 				{
 					V.Order.bTakingCover = true;
 				}

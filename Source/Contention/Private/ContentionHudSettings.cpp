@@ -34,8 +34,8 @@ FString UContentionHudSettings::Validate() const
 	{
 		if (!(V > 0.f))
 		{
-			return TEXT("StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels, SummaryLinePixels, "
-						"ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
+			return TEXT("StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels, "
+						"SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
 		}
 	}
 	const float NotNegative[] = {PipGapPixels, AnchorUpMetres, VehicleAnchorUpMetres, DeclutterGapPixels,

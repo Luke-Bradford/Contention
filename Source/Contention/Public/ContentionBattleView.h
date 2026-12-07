@@ -17,6 +17,7 @@ namespace simcore
 {
 class GameplayGrid;
 struct CombatRules;
+struct CombatEvent;
 } // namespace simcore
 
 namespace ContentionImpacts
@@ -27,6 +28,10 @@ namespace ContentionImpacts
 // cells simcore::coverAgainst reads). If that cover came from the target cell's terrain instead (no such feature), just short
 // of the target: ShortOfTargetMetres back toward the shooter. Presentation only (#125).
 inline constexpr float ShortOfTargetMetres = 1.f;
+// The Shot events whose round cover stopped: for each CoverHit, the nearest earlier Shot with the same shooter and target
+// that no other CoverHit has claimed (simcore pushes a shot's CoverHit right after its Shot, in the same step; at most
+// other shots' and suppression events sit between). Indexes into Events.
+CONTENTION_API TSet<int32> StoppedShots(TConstArrayView<simcore::CombatEvent> Events);
 CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, const simcore::CombatRules& Rules,
 	FVector2f Shooter, FVector2f Target);
 } // namespace ContentionImpacts
@@ -106,7 +111,7 @@ private:
 	bool bAssetsReady = false;
 	int32 CaptureFrame = 0;
 	int32 FrameCount = 0;
-	int32 TracersDrawn = 0;    // Shot events drawn, for the -ContentionSeconds summary line
-	int32 CoverHitsDrawn = 0;  // CoverHit impacts drawn on the cover (#125)
+	int32 TracersDrawn = 0; // Shot events drawn, for the -ContentionSeconds summary line
+	int32 CoverHitsDrawn = 0; // CoverHit impacts drawn on the cover (#125)
 	double WallStart = 0.0;
 };

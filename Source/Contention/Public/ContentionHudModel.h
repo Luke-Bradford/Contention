@@ -176,6 +176,14 @@ enum class ECoverPip : uint8
 	Filled,   // half or more at rank 2
 };
 
+// One member of a halted squad is "taking cover" (formations.md 11.7) while the halt sent him to a new cell: his goal is
+// that cover cell's centre (simcore writes GameplayGrid::cellCentre into it) and he is more than ArriveRadius from it. A
+// man who stayed keeps the cell he stands in as his cover cell, anywhere inside it, and his goal is elsewhere: not
+// taking cover. Metres. The goal is compared within GoalToleranceMetres, not bit for bit.
+// TODO(#212): read a sim accessor instead once simcore exposes one.
+inline constexpr float GoalToleranceMetres = 0.01f;
+CONTENTION_API bool IsWalkingToCover(FVector2f At, FVector2f Goal, FVector2f CoverCellCentre, float ArriveRadius);
+
 // Nothing while the squad moves, before it has a cover threat, or with no seekers (a vehicle). Enemy squads never get
 // a pip: the caller does not ask for them.
 CONTENTION_API ECoverPip CoverPip(bool bMoving, bool bHasCoverThreat, const FCoverCounts& Counts);

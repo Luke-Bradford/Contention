@@ -174,6 +174,15 @@ bool FContentionHudCoverPipTest::RunTest(const FString&)
 	TestTrue(TEXT("moving squad: none"), CoverPip(true, true, {9, 9, 0}) == ECoverPip::None);
 	TestTrue(TEXT("no cover threat yet: none"), CoverPip(false, false, {9, 9, 0}) == ECoverPip::None);
 	TestTrue(TEXT("no seekers (a vehicle): none"), CoverPip(false, true, {0, 0, 0}) == ECoverPip::None);
+
+	// Who is still walking to cover (the "Taking cover" label).
+	const FVector2f Centre(101.f, 117.f);
+	TestTrue(TEXT("sent to the cell, 6 m off: walking"), IsWalkingToCover({101.f, 111.f}, Centre, Centre, 0.25f));
+	TestFalse(TEXT("sent to the cell, arrived: not walking"), IsWalkingToCover({101.f, 116.8f}, Centre, Centre, 0.25f));
+	TestTrue(TEXT("goal a hair off the centre (float noise) still counts"),
+		IsWalkingToCover({101.f, 111.f}, Centre + FVector2f(0.f, 1e-4f), Centre, 0.25f));
+	TestFalse(TEXT("stayed: goal elsewhere in or out of the cell, never taking cover"),
+		IsWalkingToCover({100.4f, 116.5f}, {100.4f, 116.5f}, Centre, 0.25f));
 	return true;
 }
 

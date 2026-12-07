@@ -3,6 +3,7 @@
 #include "Misc/Paths.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/world.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -57,6 +58,47 @@ bool FContentionCoverImpactTest::RunTest(const FString&)
 	TestTrue(TEXT("toward the shooter, within reach"),
 		FVector2f::DotProduct(Diagonal - Target, Dir) > 0.f && FVector2f::Distance(Diagonal, Target) <= 6.f);
 	TestTrue(TEXT("on the wall row"), Diagonal.Y >= 120.f - 1e-3f && Diagonal.Y <= 122.f + 1e-3f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionStoppedShotsTest, "Contention.Impacts.StoppedShots",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionStoppedShotsTest::RunTest(const FString&)
+{
+	using simcore::CombatEventType;
+	auto Ev = [](CombatEventType Type, uint32 Shooter, uint32 Target) {
+		simcore::CombatEvent E;
+		E.type = Type;
+		E.shooter = Shooter;
+		E.target = Target;
+		return E;
+	};
+	// Two steps in one batch: 5 fires at 9 twice (the first stopped by cover, the second a hit), 6 fires at 9 with a
+	// suppression event between its Shot and its CoverHit, and 5 fires at 9 a third time, stopped.
+	const TArray<simcore::CombatEvent> Events = {
+		Ev(CombatEventType::Shot, 5, 9),         // 0
+		Ev(CombatEventType::CoverHit, 5, 9),     // 1 -> 0
+		Ev(CombatEventType::Shot, 6, 9),         // 2
+		Ev(CombatEventType::StateChanged, 0, 9), // 3
+		Ev(CombatEventType::CoverHit, 6, 9),     // 4 -> 2
+		Ev(CombatEventType::Shot, 5, 9),         // 5
+		Ev(CombatEventType::Hit, 5, 9),          // 6
+		Ev(CombatEventType::Shot, 5, 9),         // 7
+		Ev(CombatEventType::CoverHit, 5, 9),     // 8 -> 7
+	};
+	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
+	TestEqual(TEXT("three stopped shots"), Stopped.Num(), 3);
+	TestTrue(TEXT("first shot stopped"), Stopped.Contains(0));
+	TestTrue(TEXT("other shooter's shot stopped across a suppression event"), Stopped.Contains(2));
+	TestFalse(TEXT("the hit is not stopped"), Stopped.Contains(5));
+	TestTrue(TEXT("the third shot stopped"), Stopped.Contains(7));
+
+	// A CoverHit never claims a Shot another CoverHit took (defensive: simcore sends one per Shot).
+	const TArray<simcore::CombatEvent> Doubled = {Ev(CombatEventType::Shot, 5, 9), Ev(CombatEventType::Shot, 5, 9),
+		Ev(CombatEventType::CoverHit, 5, 9), Ev(CombatEventType::CoverHit, 5, 9)};
+	const TSet<int32> Both = ContentionImpacts::StoppedShots(Doubled);
+	TestTrue(TEXT("each CoverHit its own Shot"), Both.Num() == 2 && Both.Contains(0) && Both.Contains(1));
 	return true;
 }
 

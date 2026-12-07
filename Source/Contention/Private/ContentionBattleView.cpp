@@ -313,13 +313,8 @@ FVector2f ContentionImpacts::CoverImpactPoint(const simcore::GameplayGrid* Grid,
 	return Target + Line * T;
 }
 
-void AContentionBattleView::DrawEvents(float Now)
+TSet<int32> ContentionImpacts::StoppedShots(TConstArrayView<simcore::CombatEvent> Events)
 {
-	const simcore::World* Sim = Subsystem->GetSim();
-	const simcore::DataTables* Data = Subsystem->GetData();
-	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents();
-	// A round its target's cover stopped: the Shot's tracer ends on the cover. Each CoverHit follows its own Shot
-	// (same shooter and target) within the same step; mark that Shot.
 	TSet<int32> Stopped;
 	for (int32 I = 0; I < Events.Num(); ++I)
 	{
@@ -330,13 +325,23 @@ void AContentionBattleView::DrawEvents(float Now)
 		for (int32 J = I - 1; J >= 0; --J)
 		{
 			if (Events[J].type == simcore::CombatEventType::Shot && Events[J].shooter == Events[I].shooter
-				&& Events[J].target == Events[I].target)
+				&& Events[J].target == Events[I].target && !Stopped.Contains(J))
 			{
 				Stopped.Add(J);
 				break;
 			}
 		}
 	}
+	return Stopped;
+}
+
+void AContentionBattleView::DrawEvents(float Now)
+{
+	const simcore::World* Sim = Subsystem->GetSim();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents();
+	// A round its target's cover stopped: the Shot's tracer ends on the cover.
+	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
 	for (int32 EventIndex = 0; EventIndex < Events.Num(); ++EventIndex)
 	{
 		const simcore::CombatEvent& E = Events[EventIndex];
