@@ -96,6 +96,7 @@ class CombatRules(unittest.TestCase):
         self.doc["features"]["hedge"]["cover"] = "medium"
         schema = validate.load_schema("combat_rules.schema.json")
         self.assertTrue(list(Draft202012Validator(schema).iter_errors(self.doc)))
+
     def test_pinned_enter_above_cap_fails(self):
         s = self.doc["suppression"]
         s["states"]["pinned"]["enter"] = s["cap"] + 1
@@ -137,8 +138,89 @@ class LoadJson(unittest.TestCase):
     def test_top_level_must_be_an_object(self):
         self.assertEqual(self.load("[1, 2]")[1], ["x.json: top level must be an object"])
 
+    def test_non_utf8_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.json"
+            path.write_bytes(b'{"a": "\xff"}')
+            errors = []
+            self.assertIsNone(validate.load_json(path, errors))
+            self.assertEqual(errors, ["x.json: not UTF-8 text"])
+
     def test_good_file_loads(self):
         self.assertEqual(self.load('{"a": 1}'), ({"a": 1}, []))
+
+
+class MapChecks(unittest.TestCase):
+    """#92: map and scenario cross-checks, on mutated copies of data/maps/greybox_01."""
+
+    def setUp(self):
+        import copy
+        import json
+        import map_checks
+        self.mc = map_checks
+        folder = Path(__file__).resolve().parents[2] / "data" / "maps" / "greybox_01"
+        self.map = copy.deepcopy(json.loads((folder / "map.json").read_text(encoding="utf-8")))
+        self.scn = copy.deepcopy(json.loads((folder / "scenario_demo.json").read_text(encoding="utf-8")))
+        self.factions = {"adc", "edp"}
+        self.units = {"adc_rifle_squad": "adc", "adc_mg_team": "adc", "adc_at_team": "adc", "adc_mbt": "adc",
+                      "edp_rifle_squad": "edp", "edp_mg_team": "edp", "edp_at_team": "edp", "edp_mbt": "edp"}
+
+    def map_errors(self):
+        return self.mc.map_errors(self.map, "greybox_01")
+
+    def scenario_errors(self):
+        return self.mc.scenario_errors(self.scn, "demo", "greybox_01", self.map, self.factions, self.units)
+
+    def feature(self, fid):
+        return next(f for f in self.map["features"] if f["id"] == fid)
+
+    def test_repository_map_and_scenario_are_clean(self):
+        self.assertEqual(self.map_errors(), [])
+        self.assertEqual(self.scenario_errors(), [])
+
+    def test_point_outside_map_fails(self):
+        self.feature("hedge_s_west")["line"][0] = [1024, 300]
+        self.assertIn("maps/greybox_01/map.json: features 'hedge_s_west': point (1024, 300) is outside 0..1024",
+                      self.map_errors())
+
+    def test_building_on_road_fails(self):
+        self.feature("village_house_4")["polygon"] = [[506, 466], [524, 466], [524, 480], [506, 480]]
+        self.assertIn("maps/greybox_01/map.json: building 'village_house_4' sits on 'main_road'",
+                      self.map_errors())
+
+    def test_building_beside_a_diagonal_track_is_fine(self):
+        # village_house_2 is ~9 m from track_farm's diagonal: a bounding-box check would flag it.
+        self.assertNotIn("track_farm", " ".join(self.map_errors()))
+
+    def test_duplicate_id_and_folder_mismatch_fail(self):
+        self.feature("farm_shed")["id"] = "farmhouse"
+        self.map["id"] = "other"
+        errs = self.map_errors()
+        self.assertIn("maps/greybox_01/map.json: duplicate id 'farmhouse'", errs)
+        self.assertIn("maps/greybox_01/map.json: id 'other' does not match its folder", errs)
+
+    def test_zero_area_and_bow_tie_polygons_fail(self):
+        self.feature("farm_shed")["polygon"] = [[176, 360], [192, 360], [184, 360]]
+        self.feature("farmhouse")["polygon"] = [[176, 396], [196, 410], [196, 396], [176, 404]]  # asymmetric: nonzero area
+        errs = self.map_errors()
+        self.assertIn("maps/greybox_01/map.json: features 'farm_shed': polygon has zero area", errs)
+        self.assertIn("maps/greybox_01/map.json: features 'farmhouse': polygon intersects itself", errs)
+
+    def test_unit_of_the_other_faction_fails(self):
+        self.scn["forces"][6]["unit"] = "edp_mbt"  # player 0 is adc
+        self.assertIn("maps/greybox_01/scenario_demo.json: force 6 (edp_mbt): unit is not from faction 'adc'",
+                      self.scenario_errors())
+
+    def test_force_outside_start_zone_fails(self):
+        self.scn["forces"][0]["at"] = [200, 500]
+        self.assertIn("maps/greybox_01/scenario_demo.json: force 0 (adc_rifle_squad): (200, 500) is outside "
+                      "player 0's start zone", self.scenario_errors())
+
+    def test_rule_p_half_open_edges(self):
+        square = [(0, 0), (4, 0), (4, 4), (0, 4)]
+        self.assertTrue(self.mc.inside((0, 0), square))   # west/south edges are in
+        self.assertFalse(self.mc.inside((4, 2), square))  # east edge is out
+        self.assertFalse(self.mc.inside((2, 4), square))  # north edge is out
 
 
 class RepositoryData(unittest.TestCase):
