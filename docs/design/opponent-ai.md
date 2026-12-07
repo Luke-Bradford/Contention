@@ -1,6 +1,6 @@
 # Opponent commander AI for skirmish, control mode (v1: #200 designed)
 
-*Designed here, not built yet; the sim and Unreal issues that build it are in §12. Numbers:
+*Designed here, not built yet; the sim and Unreal issues that build it are in §12 (#206–#209). Numbers:
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
@@ -369,16 +369,16 @@ farm; village neutral.
   (2,500 m) only if it spots it, which it does not from S (690 m > 600 m).
 
 ## 12. Build order
-- **S1 `role:sim`: commander core.** §2–6 and §8 without §7. Needs (all built): map loader, victory (#128),
+- **#207 S1 `role:sim`: commander core.** §2–6 and §8 without §7. Needs (all built): map loader, victory (#128),
   orders incl. Face/FallBack (#120). Adds a `World` read accessor `soldierSquad(i)` (the private
   `squadOf_`). Loads `ai` from `combat_rules.json`. simcli: `--ai P[,P]`, `--ai-level NAME`,
   `--passive P` (sends `SetFireMode HoldFire` to all of P's squads at tick 0; used by T-AI-1, 2). Tests
   T-AI-1 to 8. No reference hash changes (no reference run uses `--ai`).
-- **S2 `role:sim`: smoke and mortars** (§7). After #186 (fire missions), #195 (smoke), #196 (mortar smoke).
+- **#208 S2 `role:sim`: smoke and mortars** (§7). After #186 (fire missions), #195 (smoke), #196 (mortar smoke).
   Tests T-AI-9, 10.
-- **U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
+- **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
-- **Lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
+- **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
   checks the rest); add an AI-vs-AI run to the CI cross-platform hash comparison (T-AI-11). The validator
   check merges before S1 reads the data.
 
