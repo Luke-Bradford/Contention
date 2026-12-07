@@ -26,8 +26,8 @@
 | Home server Part B4: backups | **Done** (see #6 above). Offsite (B2) later |
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
-| Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash `76d0f02f4163c948` = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `4c59e0d04e3e3845`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `4439f3fe891fddd6` (since #20: the data hash covers terrain rules) |
+| Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `26cf569c909b9dec`; demo (#3): `simcli --seed 1 --ticks 2400 --data data --demo 1` → `70da61e30c82958b`, same in UE (all since #77 formations) |
 
 ## Log
 ### 2026-12-07 (session 5b: sim in Unreal, lanes)
@@ -38,9 +38,10 @@
 - **PO feedback:** the visual is a placeholder grey-box with nothing to playtest yet; aim is a *playable grey-box*
   (orders, cover, LOS, suppression on a blocked-out map) before more art. No abstract replay pages; show it in game.
 - **Lanes (#71, closes #70):** work now runs as parallel background sessions (sim, unreal, design) plus a lead;
-  rules in `CLAUDE.md` "Lanes", role files in `.claude/agents/`. Started: `sim-9` (#9 formations), `design-72`
-  (#72 LOS/cover/suppression rules), `unreal-10` (#10 RTS camera). Queue: #73 grey-box map (design), #13 vehicles
-  (sim), #11 selection and orders (unreal).### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
+  rules in `CLAUDE.md` "Lanes", role files in `.claude/agents/`. Merged: #77 squad formations (closes #9; leader + slots, line/wedge/column; follow-ups #75, #76). Running: `design-72`
+  (#72 LOS/cover/suppression rules, PR #78), `unreal-10` (#10 RTS camera), `sim-13` (#13 vehicle movement).
+  Queue: #73 grey-box map and #76 formation data (design), #11 selection and orders (unreal).
+### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
 - **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
   **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
   DSA, IOF). **Re-baselined** (#43 part): `data/factions.json` v2, unit ids re-prefixed, `docs/design/factions.md` v2; Valdorian and Sable kept as non-playable forces in the setting.
