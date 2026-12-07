@@ -42,6 +42,23 @@ def coerce(value: str, spec: dict):
     return value
 
 
+def load_json(path: Path, errors: list[str]) -> dict | None:
+    """A data JSON file, or None with the reason appended to errors (missing, unreadable, bad syntax)."""
+    label = path.relative_to(DATA).as_posix()
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        errors.append(f"{label}: cannot read ({e.strerror})")
+        return None
+    except json.JSONDecodeError as e:
+        errors.append(f"{label}: invalid JSON at line {e.lineno} column {e.colno}: {e.msg}")
+        return None
+    if not isinstance(doc, dict):
+        errors.append(f"{label}: top level must be an object")
+        return None
+    return doc
+
+
 @functools.cache
 def load_schema(name: str) -> dict:
     """Each schema is parsed once, however many checks read it."""
@@ -85,6 +102,35 @@ def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) 
     fielded = {(u.get("faction"), u.get("role")) for u in units}
     return [f"units.csv: faction '{f}' has no unit in core role '{r}'"
             for f in faction_ids for r in core_roles if (f, r) not in fielded]
+
+
+def combat_rules_errors(doc: dict, terrain_classes: list[str], unit_classes: list[str]) -> list[str]:
+    """Cross-checks on a schema-valid combat_rules.json (#72, #82) that JSON Schema can't express."""
+    errors: list[str] = []
+    for section, expected in (("terrain", terrain_classes), ("unit_classes", unit_classes)):
+        keys = set(doc[section])
+        for missing in sorted(set(expected) - keys):
+            errors.append(f"combat_rules.json: {section} has no entry for '{missing}'")
+        for extra in sorted(keys - set(expected)):
+            errors.append(f"combat_rules.json: {section}: '{extra}' is not a known class")
+    s = doc["suppression"]
+    sup, pin, broken, cap = s["states"]["suppressed"], s["states"]["pinned"], s["broken"], s["cap"]
+    for name, st in (("suppressed", sup), ("pinned", pin)):
+        if not st["exit"] < st["enter"]:
+            errors.append(f"combat_rules.json: suppression.states.{name}: exit must be below enter")
+    if not pin["enter"] > sup["enter"]:
+        errors.append("combat_rules.json: suppression.states.pinned.enter must be above suppressed.enter")
+    if not pin["exit"] > sup["exit"]:
+        errors.append("combat_rules.json: suppression.states.pinned.exit must be above suppressed.exit")
+    if not pin["enter"] <= cap:
+        errors.append("combat_rules.json: suppression.states.pinned.enter must not exceed suppression.cap")
+    if not broken["exit_mean"] < broken["enter_mean"] <= cap:
+        errors.append("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= suppression.cap")
+    for name, uc in doc["unit_classes"].items():
+        if not uc["air"] and not (uc["spot_range_m"] > 0 and uc["signature"] > 0):
+            errors.append(f"combat_rules.json: unit_classes.{name}: ground classes need spot_range_m > 0 "
+                          "and signature > 0")
+    return errors
 
 
 def main() -> int:
@@ -142,13 +188,27 @@ def main() -> int:
                 errors.append(f"factions.json: setting.core_roles: '{r}' is not a unit role")
         errors.extend(role_gaps(units, ids, core_roles))
 
+    # Combat rules (#72): LOS, spotting, cover, suppression. Cross-checks only run on a schema-valid file.
+    rules_doc = load_json(DATA / "combat_rules.json", errors)
+    rules_schema_errors = ["(not loaded)"] if rules_doc is None else [
+        f"combat_rules.json: {'/'.join(map(str, e.path))}: {e.message}"
+        for e in Draft202012Validator(load_schema("combat_rules.schema.json")).iter_errors(rules_doc)]
+    if rules_doc is not None:
+        errors.extend(rules_schema_errors)
+    if not rules_schema_errors:
+        errors.extend(combat_rules_errors(
+            rules_doc,
+            load_schema("terrain.schema.json")["properties"]["class"]["enum"],
+            load_schema("units.schema.json")["properties"]["class"]["enum"]))
+
     if errors:
         print("Data validation FAILED:")
         for e in errors:
             print("  -", e)
         return 1
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
-          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes.")
+          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, "
+          f"combat rules v{(rules_doc or {}).get('version')}.")
     return 0
 
 
