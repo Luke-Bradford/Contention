@@ -566,6 +566,75 @@ MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules&
 // ---------------------------------------------------------------------------
 // Scenarios
 
+namespace {
+
+// The `victory` block (scenarios.md 2, #128). Ranges are the schema's: the file is untrusted, and the
+// rules rely on C >= 20 (3.3) and bleed ticks > 0. Needs the sides parsed first.
+void parseVictory(Reader& r, const JsonValue& v, LoadedScenario& s) {
+    const std::string path = "victory";
+    if (v.kind != JsonValue::Kind::Object) {
+        r.fail(path, "must be an object");
+        return;
+    }
+    VictoryConfig cfg;
+    if (s.sides.size() != 2)
+        r.fail(path, "control needs exactly two sides, found " + std::to_string(s.sides.size()));
+    else {
+        cfg.sideA = s.sides[0].player;
+        cfg.sideB = s.sides[1].player;
+    }
+    if (auto m = r.string(v, "mode", path); m && *m != "control")
+        r.fail(Reader::join(path, "mode"), "must be \"control\" (the only mode in M1)");
+    constexpr auto toTicks = [](std::int64_t seconds) { return std::uint32_t(seconds) * kTicksPerSecond; };
+    if (auto t = r.integer(v, "tickets", path, 1, 10000)) cfg.tickets = std::uint32_t(*t);
+    if (auto t = r.integer(v, "bleed_interval_s", path, 1, 60)) cfg.bleedTicks = toTicks(*t);
+    if (auto t = r.integer(v, "capture_s", path, 1, 600)) cfg.captureTicks = toTicks(*t);
+    if (auto t = r.integer(v, "time_limit_s", path, 60, 14400)) cfg.timeLimitTicks = toTicks(*t);
+
+    const JsonValue* arr = r.array(v, "points", path);
+    if (!arr) return;
+    const std::string here = Reader::join(path, "points");
+    if (arr->items.empty() || arr->items.size() > 16) {
+        r.fail(here, "needs 1 to 16 points");
+        return;
+    }
+    for (std::size_t i = 0; i < arr->items.size(); ++i) {
+        const JsonValue& e = arr->items[i];
+        const std::string at = Reader::index(here, i);
+        if (e.kind != JsonValue::Kind::Object) {
+            r.fail(at, "must be an object");
+            continue;
+        }
+        VictoryPointConfig p;
+        if (auto id = r.string(e, "id", at)) {
+            p.id = *id;
+            if (p.id.empty()) r.fail(Reader::join(at, "id"), "must not be empty");
+            for (const VictoryPointConfig& other : cfg.points)
+                if (other.id == p.id) r.fail(Reader::join(at, "id"), "'" + p.id + "' listed twice");
+        }
+        if (auto n = r.string(e, "name", at)) p.name = *n;
+        if (const JsonValue* c = r.member(e, "at", at))
+            if (auto pt = r.point(*c, Reader::join(at, "at"), kMaxMapSizeM))
+                p.centre = {Scalar(pt->x), Scalar(pt->y)};
+        if (auto rad = r.integer(e, "radius_m", at, 5, 200)) p.radius = Scalar(*rad);
+        if (const JsonValue* o = r.member(e, "owner", at); o && o->kind != JsonValue::Kind::Null) {
+            const std::string op = Reader::join(at, "owner");
+            if (auto pl = r.integer(*o, op)) {
+                const bool side =
+                    s.sides.size() == 2 && (*pl == s.sides[0].player || *pl == s.sides[1].player);
+                if (side)
+                    p.owner = PlayerId(*pl);
+                else
+                    r.fail(op, "player " + std::to_string(*pl) + " is not one of the two sides");
+            }
+        }
+        cfg.points.push_back(std::move(p));
+    }
+    s.victory = std::move(cfg);
+}
+
+} // namespace
+
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view file, const DataTables& data) {
     ScenarioLoadResult out;
     const auto doc = parseDocument(text, file, out.errors);
@@ -624,6 +693,7 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
             s.forces.push_back(f);
         }
     }
+    if (const JsonValue* v = doc->find("victory")) parseVictory(r, *v, s);
     if (out.errors.empty()) out.scenario = std::move(s);
     return out;
 }
