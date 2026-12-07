@@ -47,7 +47,9 @@ TEST_CASE("world: commands execute on their tick, not before") {
 TEST_CASE("world: squad moves to destination and stops") {
     World w({.seed = 3});
     w.submit(spawn(0, 0, {0, 0}, 4));
-    w.submit(move(1, 0, 0, {100, 0}));
+    Command order = move(1, 0, 0, {100, 0});
+    order.formation = Formation::Line; // halts abreast, everyone at x = 100
+    w.submit(order);
     w.step();
     w.step();
     CHECK(w.squads()[0].moving);

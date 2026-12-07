@@ -16,11 +16,19 @@
 
 namespace simcore {
 
+inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
+
 struct Squad {
     PlayerId owner = 0;
-    std::vector<std::uint32_t> members; // soldier indices
+    std::vector<std::uint32_t> members; // soldier indices, ascending
     Vec2 destination{};
     bool moving = false;
+    // Formation movement (#9). The leader walks to the destination; everyone else aims for a slot placed
+    // relative to the leader. The leader is always the lowest-index living member (kNoSoldier once all
+    // are dead). `heading` is a unit vector, the way the formation faces.
+    std::uint32_t leader = kNoSoldier;
+    Vec2 heading{0, 1};
+    Formation formation = Formation::Wedge;
 };
 
 // What happened during the last step, for presentation (tracers, sounds, death animations). Output
@@ -44,8 +52,22 @@ struct WorldConfig {
     const DataTables* data = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
-    Scalar formationSpacing = Scalar(3.0); // metres between squad members
+    // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
+    // Placeholder numbers until they move to data (design follow-up).
+    Scalar lineSpacing = Scalar(5);          // between neighbours abreast
+    Scalar wedgeSpacingSide = Scalar(5);     // per rank, to each side
+    Scalar wedgeSpacingBack = Scalar(5);     // per rank, behind the leader
+    Scalar columnSpacing = Scalar(4);        // between files
+    Scalar formationLeadSeconds = Scalar(2); // slots are placed where the leader will be this far ahead
+    Scalar catchUpDistance = Scalar(2);      // further behind the slot than this: hurry
+    Scalar catchUpSpeedFactor = Scalar(1.25);
+    Scalar slowDownSpeedFactor = Scalar(0.75); // ahead of the slot: ease off
 };
+
+// Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
+// the right, y metres forward (negative = behind). Slot 0 is the leader at {0, 0}. Followers fill slots
+// 1, 2, ... in member order; Line and Wedge alternate right, left, further right, ...
+Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& config);
 
 class World {
   public:
@@ -82,12 +104,12 @@ class World {
     void applyCommands();
     void apply(const Command& cmd);
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType);
-    void orderMove(std::uint32_t squad, Vec2 target);
+    void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
+    void updateFormations();
     void updateMovement();
     void updateCombat();
     std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq) const;
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
-    Vec2 formationSlot(const Squad& squad, std::size_t slot) const;
 
     WorldConfig config_;
     Rng rng_;
@@ -106,6 +128,8 @@ class World {
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;
+    // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
+    std::vector<Scalar> speedFactor_;
 
     std::vector<Squad> squads_;
 
