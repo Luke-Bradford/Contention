@@ -134,6 +134,24 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
     return stopAtGoal && v.speed == 0 && length(goal - v.pos) <= arriveRadius;
 }
 
+bool pivotVehicle(VehicleState& v, const ChassisParams& c, Vec2 point) {
+    if (!chassisValid(c)) {
+        v.speed = 0;
+        return true;
+    }
+    v.speed = std::max(Scalar(0), v.speed - c.decel * kTickSeconds);
+    const Vec2 to = point - v.pos;
+    bool faces = true;
+    if (const Scalar d = length(to); d > 0) {
+        const Vec2 dir = to * (Scalar(1) / d);
+        const Scalar maxYaw = std::min(c.turnRate * kTickSeconds, kMaxTickAngle);
+        faces = dot(v.heading, dir) >= cosSmall(maxYaw); // turnToward() snaps to dir exactly then
+        v.heading = turnToward(v.heading, dir, maxYaw);
+    }
+    v.pos = v.pos + v.heading * (v.speed * kTickSeconds);
+    return faces;
+}
+
 std::size_t followPath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
                        Scalar switchRadius, Scalar arriveRadius) {
     if (next >= path.size()) return path.size();
