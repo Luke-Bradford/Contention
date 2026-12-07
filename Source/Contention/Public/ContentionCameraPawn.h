@@ -33,6 +33,9 @@ public:
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
 
 	bool IsFollowing() const { return bFollow; }
+	// The zoom band nearest the current height (index into the settings' Bands, 0 = close), INDEX_NONE before the
+	// first frame or without valid settings.
+	int32 GetBand() const { return Band; }
 	void SetFollow(bool bOn);
 	// Jumps the zoom straight to this height (metres above the focus), clamped to the bands. For console/tests.
 	void SetHeight(float HeightMetres);

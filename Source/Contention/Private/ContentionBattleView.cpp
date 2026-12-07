@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionHudModel.h"
 #include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
 #include "DrawDebugHelpers.h"
@@ -16,6 +17,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "UnrealClient.h"
+#include "simcore/los.h"
 
 namespace
 {
@@ -267,12 +269,82 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 }
 
+FVector2f ContentionImpacts::CoverImpactPoint(const simcore::GameplayGrid* Grid, const simcore::CombatRules& Rules,
+	FVector2f Shooter, FVector2f Target)
+{
+	const FVector2f Line = Shooter - Target;
+	const float Length = Line.Size();
+	const FVector2f Short = Length > ShortOfTargetMetres ? Target + Line * (ShortOfTargetMetres / Length) : Target;
+	const simcore::CellXY At = simcore::cellOf({Target.X, Target.Y});
+	const simcore::CellXY From = simcore::cellOf({Shooter.X, Shooter.Y});
+	const simcore::CoverClass Stopper = simcore::coverAgainst(Grid, Rules, At, From, true).cover;
+	TOptional<simcore::CellXY> Found;
+	auto Consider = [&](simcore::CellXY C) {
+		const simcore::Feature F = simcore::featureOfCell(Grid, C);
+		if (F != simcore::Feature::None && Rules.featureSight(F).cover == Stopper)
+		{
+			Found = C;
+		}
+		return !Found.IsSet();
+	};
+	if (Grid && Stopper != simcore::CoverClass::None && Consider(At))
+	{
+		simcore::walkRay(At, From, [&](simcore::CellXY C) {
+			return simcore::chebyshev(C, At) <= Rules.coverReachCells && Consider(C);
+		});
+	}
+	if (!Found.IsSet() || Length <= UE_KINDA_SMALL_NUMBER)
+	{
+		return Short;
+	}
+	// The face the round strikes: where the shot's line, coming from the shooter, enters that cell. The sim's walk runs
+	// cell centre to cell centre, so the men's own line can just miss the cell's corner: then the point on the line
+	// nearest the cell's centre.
+	const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Found->x), static_cast<uint32>(Found->y));
+	const FVector2D Centre(C.x, C.y); // a feature cell, so inside the grid
+	const double Half = static_cast<double>(simcore::kCellSizeM) * 0.5;
+	double Enter = 0.0;
+	double Leave = 0.0;
+	if (ContentionHud::ClipSegment(FVector2D(Shooter), FVector2D(Target), FBox2D(Centre - Half, Centre + Half), Enter, Leave))
+	{
+		return Shooter + (Target - Shooter) * static_cast<float>(Enter);
+	}
+	const float T = FMath::Clamp(FVector2f::DotProduct(FVector2f(Centre) - Target, Line) / (Length * Length), 0.f, 1.f);
+	return Target + Line * T;
+}
+
+TSet<int32> ContentionImpacts::StoppedShots(TConstArrayView<simcore::CombatEvent> Events)
+{
+	TSet<int32> Stopped;
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		if (Events[I].type != simcore::CombatEventType::CoverHit)
+		{
+			continue;
+		}
+		for (int32 J = I - 1; J >= 0; --J)
+		{
+			if (Events[J].type == simcore::CombatEventType::Shot && Events[J].shooter == Events[I].shooter
+				&& Events[J].target == Events[I].target && !Stopped.Contains(J))
+			{
+				Stopped.Add(J);
+				break;
+			}
+		}
+	}
+	return Stopped;
+}
+
 void AContentionBattleView::DrawEvents(float Now)
 {
 	const simcore::World* Sim = Subsystem->GetSim();
 	const simcore::DataTables* Data = Subsystem->GetData();
-	for (const simcore::CombatEvent& E : Subsystem->ConsumeEvents())
+	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents();
+	// A round its target's cover stopped: the Shot's tracer ends on the cover.
+	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
+	for (int32 EventIndex = 0; EventIndex < Events.Num(); ++EventIndex)
 	{
+		const simcore::CombatEvent& E = Events[EventIndex];
 		if (!Views.IsValidIndex(static_cast<int32>(E.shooter)) || !Views.IsValidIndex(static_cast<int32>(E.target))
 			|| E.weapon >= Data->weapons.size())
 		{
@@ -285,12 +357,24 @@ void AContentionBattleView::DrawEvents(float Now)
 		const bool Heavy = Data->weapons[E.weapon].kind == simcore::WeaponKind::Cannon
 			|| Data->weapons[E.weapon].kind == simcore::WeaponKind::Atgm;
 		const FVector Muzzle = ContentionCoords::ToWorld(A.x, A.y, From.GroundZ + (From.Vehicle ? 210.f : 145.f));
-		const FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : 110.f));
+		FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : 110.f));
+		const bool bOnCover = (E.type == simcore::CombatEventType::CoverHit || Stopped.Contains(EventIndex))
+			&& Data->combat.has_value();
+		if (bOnCover)
+		{
+			// Chest-high on the cover, at the ground height between the target and the shooter.
+			const FVector2f P = ContentionImpacts::CoverImpactPoint(Subsystem->GetGrid(), *Data->combat,
+				FVector2f(A.x, A.y), FVector2f(B.x, B.y));
+			const float Along = FVector2f(B.x - A.x, B.y - A.y).Size();
+			const float T = Along > 0.f ? 1.f - FVector2f(B.x - P.X, B.y - P.Y).Size() / Along : 1.f;
+			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ, To.GroundZ, T) + 100.f);
+		}
 		if (E.type == simcore::CombatEventType::Shot)
 		{
 			DrawDebugLine(GetWorld(), Muzzle, Impact, Heavy ? FColor(255, 190, 90) : FColor(255, 230, 160), false,
 				Heavy ? 0.12f : 0.05f, 0, Heavy ? 6.f : 1.5f);
 			RecentShots.Add({Now, Impact}); // the receiving end: shots span hundreds of metres of empty ground
+			++TracersDrawn;
 			FSoldierView& Shooter = Views[E.shooter];
 			if (Shooter.Body && Sim->soldierAlive(E.shooter))
 			{
@@ -302,6 +386,13 @@ void AContentionBattleView::DrawEvents(float Now)
 		else if (E.type == simcore::CombatEventType::Hit && Heavy)
 		{
 			DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
+		}
+		else if (E.type == simcore::CombatEventType::CoverHit)
+		{
+			// Placeholder dust and sparks on the cover (#125); no hit reaction on the soldier.
+			DrawDebugSphere(GetWorld(), Impact, Heavy ? 120.f : 35.f, 8, FColor(200, 180, 140), false, 0.3f, 0, 2.f);
+			DrawDebugPoint(GetWorld(), Impact, Heavy ? 14.f : 8.f, FColor(255, 220, 120), false, 0.15f);
+			++CoverHitsDrawn;
 		}
 	}
 }
@@ -390,8 +481,10 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	if (CaptureSeconds > 0.f && Now - StartTime >= CaptureSeconds)
 	{
 		const double Wall = FPlatformTime::Seconds() - WallStart;
-		UE_LOG(LogContention, Display, TEXT("Battle view done: %d frames in %.1f s wall clock = %.1f fps%s%s"),
-			FrameCount, Wall, FrameCount / Wall, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "), *CaptureDir);
+		UE_LOG(LogContention, Display,
+			TEXT("Battle view done: %d frames in %.1f s wall clock = %.1f fps; %d tracers, %d on cover%s%s"), FrameCount,
+			Wall, FrameCount / Wall, TracersDrawn, CoverHitsDrawn, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
+			*CaptureDir);
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}
 }

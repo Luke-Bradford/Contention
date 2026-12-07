@@ -46,6 +46,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") float PipGapPixels = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") FVector2D HpBarPixels = FVector2D::ZeroVector;
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") float StateGlyphPixels = 0.f;
+	// Taking cover (formations.md 11.7): the shield right of an own icon's frame, and the dot under each own soldier
+	// in heavy cover or hidden at the close band.
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") FVector2D CoverPipPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float CoverDotPixels = 0.f;
 	// More members than this: a bar instead of pips.
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 MaxPips = 0;
 	// Anchor: the leader's drawn position, this far up (metres).

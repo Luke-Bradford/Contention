@@ -136,6 +136,7 @@ enum class ELabel : uint8
 	FallingBack,
 	Moving,
 	ContactHalt,
+	TakingCover,
 	Holding
 };
 
@@ -157,6 +158,10 @@ ELabel Classify(const FOrderInputs& In, uint32 ContactHaltTicks)
 	{
 		return ELabel::ContactHalt;
 	}
+	if (In.bTakingCover)
+	{
+		return ELabel::TakingCover;
+	}
 	return ELabel::Holding;
 }
 } // namespace
@@ -175,6 +180,8 @@ FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return In.Pace == EPace::Fast ? TEXT("Moving fast") : In.Pace == EPace::Careful ? TEXT("Moving careful") : TEXT("Moving");
 	case ELabel::ContactHalt:
 		return TEXT("Halted: contact");
+	case ELabel::TakingCover:
+		return TEXT("Taking cover");
 	case ELabel::Holding:
 		break;
 	}
@@ -194,6 +201,8 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return In.Pace == EPace::Fast ? TEXT("Fast") : In.Pace == EPace::Careful ? TEXT("Careful") : TEXT("Move");
 	case ELabel::ContactHalt:
 		return TEXT("Halt");
+	case ELabel::TakingCover:
+		return TEXT("Cover");
 	case ELabel::Holding:
 		break;
 	}
@@ -277,6 +286,30 @@ bool IsButtonAvailable(EOrderButton Button)
 		break;
 	}
 	return false;
+}
+
+bool IsWalkingToCover(FVector2f At, FVector2f Goal, FVector2f CoverCellCentre, float ArriveRadius)
+{
+	return FVector2f::DistSquared(Goal, CoverCellCentre) <= GoalToleranceMetres * GoalToleranceMetres
+		&& FVector2f::DistSquared(At, CoverCellCentre) > ArriveRadius * ArriveRadius;
+}
+
+ECoverPip CoverPip(bool bMoving, bool bHasCoverThreat, const FCoverCounts& Counts)
+{
+	if (bMoving || !bHasCoverThreat || Counts.Seekers <= 0)
+	{
+		return ECoverPip::None;
+	}
+	// "At least half", as the squad state (hud.md 5.2): one man in cover does not paint a section in cover.
+	if (2 * Counts.Rank2 >= Counts.Seekers)
+	{
+		return ECoverPip::Filled;
+	}
+	if (2 * (Counts.Rank2 + Counts.Rank1) >= Counts.Seekers)
+	{
+		return ECoverPip::Outlined;
+	}
+	return ECoverPip::None;
 }
 
 bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, double& OutEnter, double& OutLeave)

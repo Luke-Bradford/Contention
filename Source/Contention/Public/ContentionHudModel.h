@@ -110,12 +110,15 @@ struct FOrderInputs
 	EPace Pace = EPace::Normal;
 	// Sim ticks since the squad's last ContactHalt event (TODO(#118): the event, with careful pace), or NoContactHalt.
 	uint32 TicksSinceContactHalt = NoContactHalt;
+	// Halted, and a living member with a cover cell is more than arriveRadius from its centre (formations.md 11.7).
+	bool bTakingCover = false;
 };
 
 // The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; "Moving" / "Moving fast" /
-// "Moving careful"; "Halted: contact" while TicksSinceContactHalt <= ContactHaltTicks; "Holding".
+// "Moving careful"; "Halted: contact" while TicksSinceContactHalt <= ContactHaltTicks; "Taking cover" (halted and
+// bTakingCover); "Holding".
 CONTENTION_API FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks);
-// The small card's one word, same precedence: Broken, Back, Move/Fast/Careful, Halt, Hold.
+// The small card's one word, same precedence: Broken, Back, Move/Fast/Careful, Halt, Cover, Hold.
 CONTENTION_API FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks);
 
 // How a moving squad's line to its destination is drawn (hud.md section 7.2).
@@ -153,6 +156,37 @@ CONTENTION_API bool IsButtonAvailable(EOrderButton Button);
 // The part of segment A..B inside Box, as fractions [OutEnter, OutLeave] of the way from A to B (Liang-Barsky).
 // False if none of it is inside.
 CONTENTION_API bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, double& OutEnter, double& OutLeave);
+
+// --- Taking cover (formations.md 11.7, #175) ----------------------------------------------------------------------
+
+// Ranks of a squad's living seekers (members whose class uses cover) against the squad's cover threat, from
+// simcore::World::soldierCoverRank: 2 heavy cover or hidden, 1 light cover, 0 open.
+struct FCoverCounts
+{
+	int32 Seekers = 0;
+	int32 Rank2 = 0;
+	int32 Rank1 = 0; // exactly rank 1
+};
+
+// The cover pip right of an own squad's icon frame.
+enum class ECoverPip : uint8
+{
+	None,
+	Outlined, // half or more of the seekers at rank >= 1
+	Filled,   // half or more at rank 2
+};
+
+// One member of a halted squad is "taking cover" (formations.md 11.7) while the halt sent him to a new cell: his goal is
+// that cover cell's centre (simcore writes GameplayGrid::cellCentre into it) and he is more than ArriveRadius from it. A
+// man who stayed keeps the cell he stands in as his cover cell, anywhere inside it, and his goal is elsewhere: not
+// taking cover. Metres. The goal is compared within GoalToleranceMetres, not bit for bit.
+// TODO(#212): read a sim accessor instead once simcore exposes one.
+inline constexpr float GoalToleranceMetres = 0.01f;
+CONTENTION_API bool IsWalkingToCover(FVector2f At, FVector2f Goal, FVector2f CoverCellCentre, float ArriveRadius);
+
+// Nothing while the squad moves, before it has a cover threat, or with no seekers (a vehicle). Enemy squads never get
+// a pip: the caller does not ask for them.
+CONTENTION_API ECoverPip CoverPip(bool bMoving, bool bHasCoverThreat, const FCoverCounts& Counts);
 
 // --- Icon declutter (hud.md section 7.1) -------------------------------------------------------------------------
 

@@ -19,22 +19,23 @@ FString UContentionHudSettings::Validate() const
 	{
 		return TEXT("FrameOpacity and AllLinesOpacity must be in (0, 1]");
 	}
-	const FVector2D Sizes[] = {IconFramePixels, PipPixels, HpBarPixels, BigCardPixels, SmallCardPixels};
+	const FVector2D Sizes[] = {IconFramePixels, PipPixels, HpBarPixels, CoverPipPixels, BigCardPixels, SmallCardPixels};
 	for (const FVector2D& S : Sizes)
 	{
 		if (S.X <= 0.0 || S.Y <= 0.0)
 		{
-			return TEXT("IconFramePixels, PipPixels, HpBarPixels, BigCardPixels and SmallCardPixels must be positive");
+			return TEXT("IconFramePixels, PipPixels, HpBarPixels, CoverPipPixels, BigCardPixels and SmallCardPixels must "
+						"be positive");
 		}
 	}
-	const float Positive[] = {StateGlyphPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels,
+	const float Positive[] = {StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels,
 		SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz, DoubleClickSeconds};
 	for (float V : Positive)
 	{
 		if (!(V > 0.f))
 		{
-			return TEXT("StateGlyphPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels, SummaryLinePixels, "
-						"ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
+			return TEXT("StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels, "
+						"SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
 		}
 	}
 	const float NotNegative[] = {PipGapPixels, AnchorUpMetres, VehicleAnchorUpMetres, DeclutterGapPixels,
