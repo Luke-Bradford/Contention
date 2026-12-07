@@ -219,7 +219,7 @@ Buy only when a milestone needs it. Never bulk-buy before the M1.5 scale test pa
 
 1. **Name:** Contention. Repo: `github.com/Luke-Bradford/contention`.
 2. **Repo:** public (ADR-0009), with the safeguards listed there.
-3. **Setting:** fictionalised. Analogues of the USA, Europe, Russia and Asia with invented names (`data/factions.json`, placeholders for PO review). The theatre is the fictional Eastern European republic of Valdoria.
+3. **Setting:** fictionalised, 2030–2035. Six invented alliances from the PO's faction guide (ADC, EDP, PSA, SCU, DSA, IOF; `data/factions.json`, `docs/design/factions.md`). The first theatre is the fictional Eastern European republic of Valdoria.
 4. **First map:** generic Eastern European, 8×8 km (fictional "Krasnevo Valley"). The source terrain is picked in M2 from open data, avoiding active conflict zones.
 5. **Slice size:** 800 soldiers and 80 vehicles, with the engine proven to 2,000 and 300.
 6. **Home server:** Windows. It runs the Perforce server, the self-hosted Unreal build runner, the shared cache and backups.

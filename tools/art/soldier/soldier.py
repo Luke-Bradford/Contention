@@ -2,7 +2,7 @@
 
 Run inside Blender 5.x with MPFB and the MakeHuman system asset pack installed:
     blender -b -P tools/art/soldier/soldier.py -- --out build/art/soldier --camo build/art/camo
-        [--factions atlantic,sable] [--seed 7] [--ground D:/Tools/cc0/ambientcg/Ground054] [--samples 64]
+        [--factions adc,dsa] [--seed 7] [--ground D:/Tools/cc0/ambientcg/Ground054] [--samples 64]
 
 Per faction (data/factions.json): an MPFB body (body.py), the CC0 MakeHuman field-jacket suit retextured with the
 faction camouflage from tools/art/camo.py, recoloured boots, and kit built from primitives here: helmet (high-cut,
@@ -37,24 +37,24 @@ BOOTS = "shoes03"            # high black boots
 # Kit per faction. Colours come from the faction palette where the doctrine names one; "camo" means the
 # faction's camouflage texture. Pure art direction: no gameplay values here (those live in data/*.csv).
 KIT = {
-    "atlantic": dict(helmet="highcut", helmet_col="#8A7A5C", nvg=True, headset=True, vest="carrier",
-                     vest_col="#8A7A5C", pouch_col="#8A7A5C", rifle="carbine", rifle_col="#7A6A4E",
-                     boots="#7D6A4F", knees=True, pack=False, mark="patch"),
-    "continental": dict(helmet="fullcut", helmet_col="camo", nvg=False, headset=False, vest="carrier",
-                        vest_col="#3E4A32", pouch_col="#3E4A32", rifle="carbine_grip", rifle_col="#1E1F1D",
-                        boots="#1C1C1A", knees=True, pack=False, mark="chevron"),
-    "northern": dict(helmet="steel", helmet_col="#4A5040", nvg=False, headset=False, vest="heavy",
-                     vest_col="camo", pouch_col="#5B6352", rifle="ak", rifle_col="#1E1F1D",
-                     boots="#1C1C1A", knees=False, pack=False, mark="limbtape"),
-    "meridian": dict(helmet="highcut", helmet_col="#4F5B4D", nvg=True, headset=True, vest="light",
-                     vest_col="#4F5B4D", pouch_col="#38433F", rifle="bullpup", rifle_col="#2A2E2A",
-                     boots="#3A352C", knees=True, pack=True, mark="band"),
-    "valdorian": dict(helmet="fullcut", helmet_col="#5E6247", nvg=False, headset=False, vest="carrier",
-                      vest_col="#4B5136", pouch_col="#8A7A5C", rifle="ak", rifle_col="#1E1F1D",
-                      boots="#1C1C1A", knees=False, pack=False, mark="armtape"),
-    "sable": dict(helmet="bump", helmet_col="#1E1F1D", nvg=False, headset=True, vest="slick",
-                  vest_col="#1E1F1D", pouch_col="#2A2B28", rifle="carbine_supp", rifle_col="#1E1F1D",
-                  boots="#2A2622", knees=True, pack=False, mark="armband", uniform="#3A3C38"),
+    "adc": dict(helmet="highcut", helmet_col="#8A7A5C", nvg=True, headset=True, vest="carrier",
+                vest_col="#8A7A5C", pouch_col="#8A7A5C", rifle="carbine", rifle_col="#7A6A4E",
+                boots="#7D6A4F", knees=True, pack=False, mark="patch"),
+    "edp": dict(helmet="steel", helmet_col="#4A5040", nvg=False, headset=False, vest="heavy",
+                vest_col="camo", pouch_col="#5B6352", rifle="ak", rifle_col="#1E1F1D",
+                boots="#1C1C1A", knees=False, pack=False, mark="limbtape"),
+    "psa": dict(helmet="highcut", helmet_col="#4F5B4D", nvg=True, headset=True, vest="light",
+                vest_col="#4F5B4D", pouch_col="#38433F", rifle="bullpup", rifle_col="#2A2E2A",
+                boots="#3A352C", knees=True, pack=True, mark="band"),
+    "scu": dict(helmet="fullcut", helmet_col="camo", nvg=False, headset=False, vest="light",
+                vest_col="#4F5A34", pouch_col="#6E5A3A", rifle="ak", rifle_col="#1E1F1D",
+                boots="#3A2E22", knees=False, pack=True, mark="armtape"),
+    "dsa": dict(helmet="highcut", helmet_col="#C2B08A", nvg=False, headset=True, vest="carrier",
+                vest_col="#9C8762", pouch_col="#C2B08A", rifle="carbine", rifle_col="#2A2622",
+                boots="#8A7556", knees=True, pack=False, mark="armband"),
+    "iof": dict(helmet="fullcut", helmet_col="camo", nvg=False, headset=True, vest="heavy",
+                vest_col="#5A5A3A", pouch_col="#5A5A3A", rifle="carbine_grip", rifle_col="#1E1F1D",
+                boots="#1C1C1A", knees=True, pack=False, mark="chevron"),
 }
 
 
