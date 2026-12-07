@@ -670,6 +670,43 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 e.suppressible = r.boolean(row, "suppressible", path);
                 e.usesCover = r.boolean(row, "uses_cover", path);
             });
+    if (const JsonValue* su = r.object(*doc, "suppression", "")) {
+        SuppressionRules& s = c.suppression;
+        constexpr std::string_view p = "suppression";
+        s.cap = r.number(*su, "cap", p);
+        s.nearMissRadiusM = r.number(*su, "near_miss_radius_m", p);
+        s.nearMissFrac = r.number(*su, "near_miss_frac", p);
+        s.casualtyPoints = r.number(*su, "casualty_points", p);
+        s.casualtyRadiusM = r.number(*su, "casualty_radius_m", p);
+        s.quietS = r.number(*su, "quiet_s", p);
+        s.decayPerS = r.number(*su, "decay_per_s", p);
+        s.rallyS = r.number(*su, "rally_s", p);
+        s.rallyMult = r.number(*su, "rally_mult", p);
+        // Same tick-conversion guard as the spotting seconds above.
+        for (const auto& [name, seconds] : {std::pair{"quiet_s", s.quietS}, std::pair{"rally_s", s.rallyS}})
+            if (!(seconds >= 0 && seconds <= kMaxRuleSeconds))
+                r.fail(std::string("suppression.") + name,
+                       "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
+        if (const JsonValue* st = r.object(*su, "states", p)) {
+            for (const auto& [name, rule] :
+                 {std::pair<std::string_view, SuppressionStateRule*>{"suppressed", &s.suppressed},
+                  std::pair<std::string_view, SuppressionStateRule*>{"pinned", &s.pinned}}) {
+                const std::string path = "suppression.states." + std::string(name);
+                if (const JsonValue* row = r.object(*st, name, "suppression.states")) {
+                    rule->enter = r.number(*row, "enter", path);
+                    rule->exit = r.number(*row, "exit", path);
+                    rule->accMult = r.number(*row, "acc_mult", path);
+                    rule->cooldownMult = r.number(*row, "cooldown_mult", path);
+                    rule->speedMult = r.number(*row, "speed_mult", path);
+                }
+            }
+        }
+        if (const JsonValue* br = r.object(*su, "broken", p)) {
+            s.brokenEnterMean = r.number(*br, "enter_mean", "suppression.broken");
+            s.brokenExitMean = r.number(*br, "exit_mean", "suppression.broken");
+            s.fallbackM = r.number(*br, "fallback_m", "suppression.broken");
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -769,6 +806,15 @@ std::uint64_t DataTables::contentHash() const {
             h.add(static_cast<std::uint8_t>(e.suppressible));
             h.add(static_cast<std::uint8_t>(e.usesCover));
         }
+        const SuppressionRules& s = c.suppression;
+        for (Scalar v : {s.cap, s.nearMissRadiusM, s.nearMissFrac, s.casualtyPoints, s.casualtyRadiusM,
+                         s.quietS, s.decayPerS, s.rallyS, s.rallyMult})
+            h.add(v);
+        for (const SuppressionStateRule* st : {&s.suppressed, &s.pinned})
+            for (Scalar v : {st->enter, st->exit, st->accMult, st->cooldownMult, st->speedMult})
+                h.add(v);
+        for (Scalar v : {s.brokenEnterMean, s.brokenExitMean, s.fallbackM})
+            h.add(v);
     }
     return h.value();
 }

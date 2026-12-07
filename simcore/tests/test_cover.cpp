@@ -1,7 +1,8 @@
 // Cover in the hit roll (#84; docs/design/combat.md 3.3). T-COV-2 and T-COV-3 are the design's acceptance
 // tests (T-COV-1, which cover class a target gets, is in test_los.cpp). Weapon rows copy the accuracy, range
 // and penetration of data/weapons.csv's rifle_556 and hmg_127, with a fast rate of fire so the test needs
-// fewer ticks; the cover rules are the repository's combat_rules.json.
+// fewer ticks; the cover rules are the repository's combat_rules.json. Their suppression is 0 so the target
+// is never suppressed: a broken target would run from the shooter (#85) and change the geometry under test.
 
 #include <doctest/doctest.h>
 
@@ -22,8 +23,8 @@ namespace {
 
 const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-    "rifle_556,Test Rifle,small_arms,400,1200,0.35,0.08,1,0,0,1\n" // 0: pen 0
-    "hmg_127,Test HMG,mg,1500,1200,0.22,0.06,8,3,0,1\n";           // 1: pen 3
+    "rifle_556,Test Rifle,small_arms,400,1200,0.35,0.08,0,0,0,1\n" // 0: pen 0
+    "hmg_127,Test HMG,mg,1500,1200,0.22,0.06,0,3,0,1\n";           // 1: pen 3
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"

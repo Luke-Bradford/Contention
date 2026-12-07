@@ -134,6 +134,30 @@ struct ClassSight {
     bool usesCover = false;
 };
 
+// Suppression (combat_rules.json -> suppression, docs/design/combat.md 4). Seconds stay seconds here; the
+// World turns them into ticks.
+struct SuppressionStateRule {
+    Scalar enter = 0, exit = 0; // value thresholds (hysteresis, combat.md 4.3)
+    Scalar accMult = 1, cooldownMult = 1, speedMult = 1;
+};
+
+struct SuppressionRules {
+    Scalar cap = 0;
+    Scalar nearMissRadiusM = 0;
+    Scalar nearMissFrac = 0;
+    Scalar casualtyPoints = 0;
+    Scalar casualtyRadiusM = 0;
+    Scalar quietS = 0;
+    Scalar decayPerS = 0;
+    Scalar rallyS = 0;
+    Scalar rallyMult = 1;
+    SuppressionStateRule suppressed{};
+    SuppressionStateRule pinned{};
+    Scalar brokenEnterMean = 0;
+    Scalar brokenExitMean = 0;
+    Scalar fallbackM = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -151,6 +175,7 @@ struct CombatRules {
     std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
     std::array<FeatureSight, kFeatureCount> features{};     // by Feature; [None] stays all zero
     std::array<ClassSight, kUnitClassCount> classes{};      // by UnitClass
+    SuppressionRules suppression{};
 
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
     const TerrainSight& terrainSight(TerrainClass t) const { return terrain[static_cast<std::size_t>(t)]; }
@@ -195,9 +220,10 @@ void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoad
 void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 // features.csv (docs/design/maps.md 4): movement multiplier per mobility class and drawn height per feature.
 void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
-// Reads the los, spotting, posture, cover, terrain, features and unit_classes sections into
-// out.tables.combat (suppression is read by #85). Checks structure, types and that every terrain class,
-// feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets nothing on error.
+// Reads the los, spotting, posture, cover, terrain, features, unit_classes and suppression sections into
+// out.tables.combat (the orders section is read by the orders issues). Checks structure, types and that every
+// terrain class, feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets
+// nothing on error.
 void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ...). nullopt if

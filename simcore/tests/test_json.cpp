@@ -191,3 +191,42 @@ TEST_CASE("data: content hash tracks combat rules") {
     REQUIRE(redoc.ok());
     CHECK(base.tables.contentHash() == redoc.tables.contentHash());
 }
+
+TEST_CASE("data: the suppression section loads with the designed numbers (#85)") {
+    const auto r = loadRules(repoCombatRules());
+    REQUIRE(r.ok());
+    const SuppressionRules& s = r.tables.combat->suppression;
+    CHECK(s.cap == doctest::Approx(100));
+    CHECK(s.nearMissRadiusM == doctest::Approx(6.0));
+    CHECK(s.nearMissFrac == doctest::Approx(0.5));
+    CHECK(s.casualtyPoints == doctest::Approx(10));
+    CHECK(s.casualtyRadiusM == doctest::Approx(15.0));
+    CHECK(s.quietS == doctest::Approx(2.0));
+    CHECK(s.decayPerS == doctest::Approx(4.0));
+    CHECK(s.rallyS == doctest::Approx(8.0));
+    CHECK(s.rallyMult == doctest::Approx(2.0));
+    CHECK(s.suppressed.enter == doctest::Approx(25));
+    CHECK(s.suppressed.exit == doctest::Approx(15));
+    CHECK(s.suppressed.speedMult == doctest::Approx(0.75));
+    CHECK(s.pinned.enter == doctest::Approx(60));
+    CHECK(s.pinned.exit == doctest::Approx(45));
+    CHECK(s.pinned.accMult == doctest::Approx(0.3));
+    CHECK(s.pinned.cooldownMult == doctest::Approx(2.0));
+    CHECK(s.brokenEnterMean == doctest::Approx(80));
+    CHECK(s.brokenExitMean == doctest::Approx(40));
+    CHECK(s.fallbackM == doctest::Approx(50.0));
+}
+
+TEST_CASE("data: suppression errors are reported by path and change the content hash") {
+    auto r = loadRules(edited("\"quiet_s\": 2.0", "\"quiet_s\": -1"));
+    CHECK(hasError(r, "suppression.quiet_s: must be between 0 and 3600 seconds"));
+    r = loadRules(edited("\"enter_mean\": 80", "\"enter_mean\": \"80\""));
+    CHECK(hasError(r, "suppression.broken.enter_mean: must be a finite number"));
+    r = loadRules(edited("\"pinned\":     {", "\"pin\":     {"));
+    CHECK(hasError(r, "suppression.states: missing 'pinned'"));
+    CHECK_FALSE(r.tables.combat);
+    const auto base = loadRules(repoCombatRules());
+    const auto changed = loadRules(edited("\"decay_per_s\": 4.0", "\"decay_per_s\": 5.0"));
+    REQUIRE(changed.ok());
+    CHECK(base.tables.contentHash() != changed.tables.contentHash());
+}

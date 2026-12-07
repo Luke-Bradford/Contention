@@ -23,9 +23,10 @@ bool isAir(UnitClass c) {
     return c == UnitClass::Drone || c == UnitClass::Helicopter;
 }
 
-// Ticks between shots for a rate of fire in rounds per minute; at least one tick.
-std::uint32_t shotTicks(Scalar roundsPerMinute) {
-    const Scalar ticks = Scalar(60 * kTicksPerSecond) / roundsPerMinute;
+// Ticks between shots for a rate of fire in rounds per minute, times the shooter's suppression
+// cooldown_mult (combat.md 4.3: a pinned soldier fires half as often); at least one tick.
+std::uint32_t shotTicks(Scalar roundsPerMinute, Scalar cooldownMult) {
+    const Scalar ticks = Scalar(60 * kTicksPerSecond) / roundsPerMinute * cooldownMult;
     return ticks < Scalar(1) ? 1u : static_cast<std::uint32_t>(ticks + Scalar(0.5));
 }
 
@@ -86,7 +87,8 @@ void World::step() {
     // at the start of the tick and "moved during the previous tick" is what spotting sees.
     applyCommands();
     updateSpotting();
-    updateCombat();
+    updateCombat(); // steps 3-6: cooldowns, targets, shots, damage and suppression gains
+    updateSuppression();
     updateMovement();
     ++tick_;
 }
@@ -120,21 +122,23 @@ void World::apply(const Command& cmd) {
             orderMove(cmd.squad, cmd.target, cmd.formation);
         break;
     case CommandType::Stop:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
-            Squad& s = squads_[cmd.squad];
-            s.moving = false;
-            for (auto m : s.members) {
-                // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
-                // stepVehicle() halts half an arrive radius short of a goal, so the goal is that far on.
-                Vec2 rest = soldierPosition(m);
-                if (const auto chassis = chassisFor(m); chassis && speed_[m] > 0)
-                    rest = rest + soldierHeading(m) * (stoppingDistance(speed_[m], *chassis) +
-                                                       config_.vehicleArriveRadius * Scalar(0.5));
-                goalX_[m] = rest.x;
-                goalY_[m] = rest.y;
-            }
-        }
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) stopSquad(cmd.squad);
         break;
+    }
+}
+
+void World::stopSquad(std::uint32_t squadIndex) {
+    Squad& s = squads_[squadIndex];
+    s.moving = false;
+    for (auto m : s.members) {
+        // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
+        // stepVehicle() halts half an arrive radius short of a goal, so the goal is that far on.
+        Vec2 rest = soldierPosition(m);
+        if (const auto chassis = chassisFor(m); chassis && speed_[m] > 0)
+            rest = rest + soldierHeading(m) * (stoppingDistance(speed_[m], *chassis) +
+                                               config_.vehicleArriveRadius * Scalar(0.5));
+        goalX_[m] = rest.x;
+        goalY_[m] = rest.y;
     }
 }
 
@@ -179,8 +183,18 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         target_.push_back(kNoTarget);
         lastShotTick_.push_back(kNeverTick);
         moved_.push_back(0);
+        supp_.push_back(0);
+        suppState_.push_back(static_cast<std::uint8_t>(SuppressionState::None));
+        lastSuppressedTick_.push_back(kNeverTick);
+        threatX_.push_back(0);
+        threatY_.push_back(0);
+        hasThreat_.push_back(0);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
+        pendingSupp_.push_back(0);
+        pendingHasThreat_.push_back(0);
+        pendingThreatX_.push_back(0);
+        pendingThreatY_.push_back(0);
         speedFactor_.push_back(Scalar(1));
         spotSignature_.push_back(0);
     }
@@ -286,7 +300,10 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         speed_[i] = v.speed;
         return;
     }
-    const Scalar step = baseStep * speedFactor_[i];
+    Scalar step = baseStep * speedFactor_[i];
+    // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running.
+    if (const SuppressionStateRule* st = stateRule(i); st && !squads_[squadOf_[i]].broken)
+        step *= st->speedMult;
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
@@ -348,6 +365,8 @@ void World::updateSpotting() {
         Scalar posture = rules.postureStationary;
         if (lastShotTick_[i] != kNeverTick && tick_ - lastShotTick_[i] <= reveal)
             posture = rules.postureFiring;
+        else if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned))
+            posture = rules.posturePinned;
         else if (moved_[i])
             posture = rules.postureMoving;
         spotSignature_[i] = hp_[i] > 0 && !cs.air ? cs.signature * posture : Scalar(0);
@@ -398,6 +417,11 @@ void World::updateCombat() {
         }
         const WeaponDef& w = weapons[weapon_[i]];
         if (!isDirectFire(w.kind)) continue;
+        // combat.md 4.4: a broken squad keeps no target and does not fire (its cooldowns still count down).
+        if (squads_[squadOf_[i]].broken) {
+            target_[i] = kNoTarget;
+            continue;
+        }
         const Scalar range = Scalar(w.rangeM);
         const Scalar rangeSq = range * range;
         // Keep the target while it lives and is in range; spotted and LOS are re-checked now, as the
@@ -410,8 +434,19 @@ void World::updateCombat() {
         target_[i] = t;
         if (t == kNoTarget) continue;
         fire(i, t, length(soldierPosition(t) - soldierPosition(i)));
-        cooldown_[i] = shotTicks(w.roundsPerMinute) - 1; // this tick counts as the first
+        const SuppressionStateRule* st = stateRule(i);
+        cooldown_[i] =
+            shotTicks(w.roundsPerMinute, st ? st->cooldownMult : Scalar(1)) - 1; // this tick counts
     }
+    applyDamage();
+}
+
+// Tick step 6 (combat.md 5): damage, then the suppression this tick's shots gave (4.1 items 1-2, pending
+// since the shots), then casualty points for this tick's deaths (4.1 item 3). Everything is applied after
+// every shot is resolved, so index order does not matter; gains go only to soldiers still alive.
+void World::applyDamage() {
+    const std::size_t n = posX_.size();
+    deaths_.clear();
     for (std::uint32_t j = 0; j < n; ++j) {
         if (pendingDamage_[j] <= 0) continue;
         const bool wasAlive = hp_[j] > 0;
@@ -421,9 +456,205 @@ void World::updateCombat() {
             hp_[j] = 0;
             target_[j] = kNoTarget;
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, weapon_[lastHitBy_[j]]});
+            deaths_.push_back(j);
         }
         lastHitBy_[j] = kNoTarget;
     }
+    if (!rules_) return;
+    const SuppressionRules& sr = rules_->suppression;
+    const Scalar casualtyRadiusSq = sr.casualtyRadiusM * sr.casualtyRadiusM;
+    for (const std::uint32_t d : deaths_) {
+        const Vec2 at = soldierPosition(d);
+        for (std::uint32_t j = 0; j < n; ++j)
+            if (owner_[j] == owner_[d] && hp_[j] > 0 && suppressible(j) &&
+                lengthSq(soldierPosition(j) - at) <= casualtyRadiusSq)
+                pendingSupp_[j] += sr.casualtyPoints;
+    }
+    for (std::uint32_t j = 0; j < n; ++j) {
+        if (pendingSupp_[j] > 0 && hp_[j] > 0) {
+            supp_[j] = std::min(supp_[j] + pendingSupp_[j], sr.cap);
+            lastSuppressedTick_[j] = tick_;
+            if (pendingHasThreat_[j]) {
+                threatX_[j] = pendingThreatX_[j];
+                threatY_[j] = pendingThreatY_[j];
+                hasThreat_[j] = 1;
+            }
+        }
+        pendingSupp_[j] = 0;
+        pendingHasThreat_[j] = 0;
+    }
+}
+
+bool World::suppressible(std::uint32_t i) const {
+    return rules_ && rules_->classSight(classOf(i)).suppressible;
+}
+
+const SuppressionStateRule* World::stateRule(std::uint32_t i) const {
+    switch (static_cast<SuppressionState>(suppState_[i])) {
+    case SuppressionState::Suppressed:
+        return &rules_->suppression.suppressed;
+    case SuppressionState::Pinned:
+        return &rules_->suppression.pinned;
+    case SuppressionState::None:
+        break;
+    }
+    return nullptr;
+}
+
+// Points for soldier i from a shot (pending until applyDamage). `threat` is the shooter's position; the
+// last shot in shooter-index order that gives points sets lastThreat (combat.md 4.1).
+void World::gainSuppression(std::uint32_t i, Scalar points, const Vec2* threat) {
+    if (points <= 0) return;
+    pendingSupp_[i] += points;
+    if (threat) {
+        pendingHasThreat_[i] = 1;
+        pendingThreatX_[i] = threat->x;
+        pendingThreatY_[i] = threat->y;
+    }
+}
+
+// combat.md 4.1 items 1-2. Every shot (hit, miss or CoverHit) gives its target weapon.suppression x
+// cover(T vs S).supp_mult, and each other living suppressible soldier N on T's side within
+// near_miss_radius_m of T weapon.suppression x near_miss_frac x (1 - d(N, T) / radius) x cover(N vs S).
+// No RNG, so the order of these sums does not touch the random stream. O(soldiers) per shot.
+void World::addShotSuppression(std::uint32_t shooter, std::uint32_t target, Scalar targetSuppMult) {
+    const Scalar points = config_.data->weapons[weapon_[shooter]].suppression;
+    if (points <= 0) return;
+    const SuppressionRules& sr = rules_->suppression;
+    const Vec2 from = soldierPosition(shooter);
+    if (suppressible(target)) gainSuppression(target, points * targetSuppMult, &from);
+    if (sr.nearMissRadiusM <= 0) return;
+    const Vec2 at = soldierPosition(target);
+    const Scalar radiusSq = sr.nearMissRadiusM * sr.nearMissRadiusM;
+    const CellXY fromCell = cellOf(from);
+    for (std::uint32_t j = 0; j < posX_.size(); ++j) {
+        if (j == target || owner_[j] != owner_[target] || hp_[j] <= 0 || !suppressible(j)) continue;
+        const Scalar dSq = lengthSq(soldierPosition(j) - at);
+        if (dSq >= radiusSq) continue;
+        const bool usesCover = rules_->classSight(classOf(j)).usesCover;
+        const CoverClass c =
+            coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), fromCell, usesCover).cover;
+        const Scalar falloff = Scalar(1) - std::sqrt(dSq) / sr.nearMissRadiusM;
+        gainSuppression(
+            j, points * sr.nearMissFrac * falloff * rules_->cover[static_cast<std::size_t>(c)].suppMult,
+            &from);
+    }
+}
+
+// Tick step 7 (combat.md 4.2-4.4), for living suppressible soldiers, then squads in index order.
+void World::updateSuppression() {
+    if (!rules_) return;
+    const SuppressionRules& sr = rules_->suppression;
+    const Tick quiet = secondsToTicks(sr.quietS);
+    const Tick rally = secondsToTicks(sr.rallyS);
+    const std::size_t n = posX_.size();
+    for (std::uint32_t i = 0; i < n; ++i) {
+        if (hp_[i] <= 0 || !suppressible(i)) continue;
+        // 4.2 decay: nothing for quiet_s after the last points, then decay_per_s x recovery_mult (cover
+        // against lastThreat; without one, the own cell's terrain), doubled after rally_s.
+        const Tick sinceLast =
+            lastSuppressedTick_[i] == kNeverTick ? kNeverTick : tick_ - lastSuppressedTick_[i];
+        if (supp_[i] > 0 && sinceLast >= quiet) {
+            const bool usesCover = rules_->classSight(classOf(i)).usesCover;
+            const CellXY at = cellOf(soldierPosition(i));
+            CoverClass c = CoverClass::None;
+            if (hasThreat_[i])
+                c = coverAgainst(config_.grid, *rules_, at, cellOf({threatX_[i], threatY_[i]}), usesCover)
+                        .cover;
+            else if (usesCover)
+                c = rules_->terrainSight(terrainOfCell(config_.grid, at)).cover;
+            Scalar loss = sr.decayPerS * rules_->cover[static_cast<std::size_t>(c)].recoveryMult;
+            if (sinceLast >= rally) loss *= sr.rallyMult;
+            loss /= Scalar(kTicksPerSecond);
+            supp_[i] = std::max(supp_[i] - loss, Scalar(0));
+        }
+        // 4.3 states with hysteresis.
+        const auto was = static_cast<SuppressionState>(suppState_[i]);
+        const Scalar v = supp_[i];
+        SuppressionState now = SuppressionState::None;
+        if (v >= sr.pinned.enter)
+            now = SuppressionState::Pinned;
+        else if (was == SuppressionState::Pinned && v >= sr.pinned.exit)
+            now = SuppressionState::Pinned;
+        else if (v >= sr.suppressed.enter)
+            now = SuppressionState::Suppressed;
+        else if (was != SuppressionState::None && v >= sr.suppressed.exit)
+            now = SuppressionState::Suppressed;
+        if (now != was) {
+            suppState_[i] = static_cast<std::uint8_t>(now);
+            events_.push_back({.type = CombatEventType::StateChanged,
+                               .shooter = kNoSoldier,
+                               .target = i,
+                               .weapon = kNoWeapon,
+                               .state = now});
+        }
+    }
+    // 4.4 broken squads: the mean over living suppressible members.
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        Squad& s = squads_[si];
+        Scalar sum = 0;
+        std::uint32_t count = 0, top = kNoSoldier;
+        for (const auto m : s.members) {
+            if (hp_[m] <= 0 || !suppressible(m)) continue;
+            sum += supp_[m];
+            ++count;
+            if (top == kNoSoldier || supp_[m] > supp_[top]) top = m; // ties: the lower index (members ascend)
+        }
+        if (count == 0) continue;
+        const Scalar mean = sum / static_cast<Scalar>(count);
+        if (!s.broken && mean >= sr.brokenEnterMean) {
+            s.broken = true;
+            s.hasRunFrom = hasThreat_[top] != 0;
+            s.runFrom = s.hasRunFrom ? Vec2{threatX_[top], threatY_[top]} : Vec2{};
+            for (const auto m : s.members)
+                target_[m] = kNoTarget;
+            events_.push_back({.type = CombatEventType::SquadBroken,
+                               .shooter = kNoSoldier,
+                               .target = kNoSoldier,
+                               .weapon = kNoWeapon,
+                               .squad = si});
+            if (s.hasRunFrom) fallBack(si);
+        } else if (s.broken && mean < sr.brokenExitMean) {
+            s.broken = false;
+            s.hasRunFrom = false;
+            s.runFrom = {};
+            stopSquad(si);
+            events_.push_back({.type = CombatEventType::SquadRallied,
+                               .shooter = kNoSoldier,
+                               .target = kNoSoldier,
+                               .weapon = kNoWeapon,
+                               .squad = si});
+        }
+    }
+}
+
+// combat.md 4.4: on breaking, move fallback_m from the living members' centroid directly away from runFrom,
+// clamped into the map. No move if the centroid is on the threat. The World has no pathfinder in its move
+// orders yet, so this is the same straight formation move as a player Move order.
+void World::fallBack(std::uint32_t si) {
+    const Squad& s = squads_[si];
+    Vec2 sum{};
+    std::uint32_t count = 0;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) {
+            sum = sum + soldierPosition(m);
+            ++count;
+        }
+    if (count == 0) return;
+    const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
+    const Vec2 away = centroid - s.runFrom;
+    const Scalar len = length(away);
+    if (len <= 0) return;
+    Vec2 dest = centroid + away * (rules_->suppression.fallbackM / len);
+    if (config_.grid) {
+        // Into the edge cells' centres, so the destination lies inside a map cell.
+        const Scalar half = kCellSizeM * Scalar(0.5);
+        const Scalar maxX = static_cast<Scalar>(config_.grid->width()) * kCellSizeM - half;
+        const Scalar maxY = static_cast<Scalar>(config_.grid->height()) * kCellSizeM - half;
+        dest.x = std::clamp(dest.x, half, maxX);
+        dest.y = std::clamp(dest.y, half, maxY);
+    }
+    orderMove(si, dest, s.formation);
 }
 
 // Nearest living enemy ground unit within range that the shooter may engage (spotted by its side, in its
@@ -457,8 +688,8 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) {
 // combat rules loaded). RNG order is part of determinism: u1 always (the hit roll); u2 only on a hit when
 // the cover has a block chance (the cover is struck if u2 < block_chance, and stops the round unless the
 // weapon's best penetration beats block_pen). A hit damages the target only if that penetration reaches
-// its armour. Facing is not modelled yet (no heading in the sim), so front armour is used.
-// TODO(#85): × the shooter's suppression state acc_mult (1 until suppression lands).
+// its armour. Facing is not modelled yet (no heading in the sim), so front armour is used. The shooter's
+// suppression state scales p by its acc_mult, and every shot gives suppression points (#85, combat.md 4.1).
 void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const WeaponDef& w = config_.data->weapons[weapon_[shooter]];
     const std::uint32_t weapon = weapon_[shooter];
@@ -475,6 +706,8 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         cover = rules_->cover[static_cast<std::size_t>(
             coverAgainst(config_.grid, *rules_, at, from, usesCover).cover)];
         p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
+        if (const SuppressionStateRule* st = stateRule(shooter)) p *= st->accMult;
+        addShotSuppression(shooter, target, cover.suppMult);
     }
     if (!rng_.chance(p)) return;
     // u2 is drawn whenever the cover can be struck, before the pen test: a round the cover cannot stop
@@ -530,6 +763,21 @@ std::uint64_t World::stateHash() const {
         for (const auto& row : spottedUntil_)
             for (Tick until : row)
                 h.add(until);
+        // Suppression (#85) likewise only moves with combat rules.
+        for (std::size_t i = 0; i < posX_.size(); ++i) {
+            h.add(supp_[i]);
+            h.add(suppState_[i]);
+            h.add(lastSuppressedTick_[i]);
+            h.add(hasThreat_[i]);
+            h.add(threatX_[i]);
+            h.add(threatY_[i]);
+        }
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.broken));
+            h.add(static_cast<std::uint8_t>(s.hasRunFrom));
+            h.add(s.runFrom.x);
+            h.add(s.runFrom.y);
+        }
     }
     if (config_.grid) h.add(gridHash_);
     h.add(static_cast<std::uint64_t>(squads_.size()));
