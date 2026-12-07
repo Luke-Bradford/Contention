@@ -3,6 +3,7 @@
 // (player input, AI decisions, scripted events). They are recorded, so a
 // match can be replayed exactly from (seed + command log). ADR-0003.
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -22,6 +23,16 @@ enum class Formation : std::uint8_t {
     Column = 3, // single file behind the leader
 };
 
+// How a squad moves (#118, docs/design/orders.md 3): speed, how easily it is seen, whether it may shoot on
+// the move, whether it halts on contact. Numbers are data (combat_rules.json -> orders.pace). Stored value;
+// append only.
+enum class MovePace : std::uint8_t {
+    Normal = 0,
+    Fast = 1,    // sprint, no shooting on the move
+    Careful = 2, // half speed, hard to see, halts on contact
+};
+inline constexpr std::size_t kMovePaceCount = 3;
+
 enum class CommandType : std::uint8_t {
     SpawnSquad = 0, // spawn `count` soldiers around `target` for `player`
     Move = 1,       // squad moves to `target`
@@ -39,6 +50,8 @@ struct Command {
     std::uint32_t unitType = kNoUnitType;
     // Move only: the shape the squad marches and halts in.
     Formation formation = Formation::Auto;
+    // Move only: the pace (orders.md 3). A value outside MovePace makes the whole Move ignored (orders.md 7).
+    MovePace pace = MovePace::Normal;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

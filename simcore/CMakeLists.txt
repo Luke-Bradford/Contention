@@ -62,6 +62,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_json.cpp
         tests/test_los.cpp
         tests/test_map.cpp
+        tests/test_orders.cpp
         tests/test_spotting.cpp
         tests/test_suppression.cpp
         tests/test_path.cpp

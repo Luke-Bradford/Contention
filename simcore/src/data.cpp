@@ -72,6 +72,10 @@ constexpr std::pair<std::string_view, CoverClass> kCoverClasses[] = {
     {"none", CoverClass::None}, {"light", CoverClass::Light}, {"heavy", CoverClass::Heavy}};
 static_assert(std::size(kCoverClasses) == kCoverClassCount, "every CoverClass needs a spelling");
 
+constexpr std::pair<std::string_view, MovePace> kMovePaces[] = {
+    {"normal", MovePace::Normal}, {"fast", MovePace::Fast}, {"careful", MovePace::Careful}};
+static_assert(std::size(kMovePaces) == kMovePaceCount, "every MovePace needs a spelling");
+
 // Feature::None has no entry in the file: it is the absence of a feature.
 constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature::Hedge},
                                                               {"wall", Feature::Wall},
@@ -569,18 +573,20 @@ class JsonReader {
 
     // A keyed table such as "terrain": every spelling in `names` must have an object entry (the sim has no
     // defaults), and no other key may appear. readRow(row object, its path, enum value) reads each entry.
+    // `parent` is the path of `root` ("" for the top level; "orders" for orders.pace).
     template <typename E, std::size_t N, typename ReadRow>
     void table(const JsonValue& root, std::string_view key, const std::pair<std::string_view, E> (&names)[N],
-               ReadRow&& readRow) {
-        const JsonValue* t = object(root, key, "");
+               ReadRow&& readRow, std::string_view parent = "") {
+        const JsonValue* t = object(root, key, parent);
         if (!t) return;
+        const std::string path = join(parent, key);
         for (const auto& member : t->members) {
             const bool known = std::any_of(std::begin(names), std::end(names),
                                            [&](const auto& entry) { return entry.first == member.first; });
-            if (!known) fail(key, "unknown entry '" + member.first + "'");
+            if (!known) fail(path, "unknown entry '" + member.first + "'");
         }
         for (const auto& [name, value] : names)
-            if (const JsonValue* row = object(*t, name, key)) readRow(*row, join(key, name), value);
+            if (const JsonValue* row = object(*t, name, path)) readRow(*row, join(path, name), value);
     }
 
     static std::string join(std::string_view path, std::string_view key) {
@@ -707,6 +713,22 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             s.fallbackM = r.number(*br, "fallback_m", "suppression.broken");
         }
     }
+    // orders (#118, orders.md 3): the pace rows. return_fire_s is read with fire control (#119).
+    if (const JsonValue* od = r.object(*doc, "orders", "")) {
+        r.table(
+            *od, "pace", kMovePaces,
+            [&](const JsonValue& row, const std::string& path, MovePace p) {
+                PaceRule& e = c.paces[static_cast<std::size_t>(p)];
+                e.speedMult = r.number(row, "speed_mult", path);
+                e.postureMult = r.number(row, "posture_mult", path);
+                e.fireOnMove = r.boolean(row, "fire_on_move", path);
+                e.haltOnContact = r.boolean(row, "halt_on_contact", path);
+                // Ranges are the schema's job, but a pace that never moves would leave a squad moving
+                // forever, so this one is checked.
+                if (!(e.speedMult > 0)) r.fail(path + ".speed_mult", "must be greater than 0");
+            },
+            "orders");
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -815,6 +837,12 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(v);
         for (Scalar v : {s.brokenEnterMean, s.brokenExitMean, s.fallbackM})
             h.add(v);
+        for (const PaceRule& p : c.paces) { // #118
+            h.add(p.speedMult);
+            h.add(p.postureMult);
+            h.add(static_cast<std::uint8_t>(p.fireOnMove));
+            h.add(static_cast<std::uint8_t>(p.haltOnContact));
+        }
     }
     return h.value();
 }

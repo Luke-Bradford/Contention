@@ -50,6 +50,10 @@ struct Squad {
     std::vector<Vec2> path;
     std::uint32_t pathNext = 0;
     std::uint32_t pathTicket = 0;
+    // The pace of the player's last Move (#118, orders.md 3): sticky, kept through Stop and a contact halt;
+    // the HUD reads it. Its rules apply only with combat rules. While broken, the squad moves at Normal
+    // whatever this says (until #121 makes a broken run Fast), and gets this pace back on rallying.
+    MovePace pace = MovePace::Normal;
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -67,6 +71,8 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // Victory (#128, scenarios.md 7), only with WorldConfig::victory: PointNeutralised (`point`, `player` = the
 // previous owner), PointCaptured (`point`, `player` = the new owner), MatchEnded (`player` = the winner when
 // matchOutcome().state is Won; the full outcome is matchOutcome()).
+// ContactHalt (#118, `squad`): a moving squad whose pace halts on contact (careful) stopped this tick because
+// a member could engage an enemy (orders.md 3 rule 4). Not sent for Stop, arrival or a broken squad.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -78,7 +84,8 @@ enum class CombatEventType : std::uint8_t {
     MoveFailed,
     PointNeutralised,
     PointCaptured,
-    MatchEnded
+    MatchEnded,
+    ContactHalt
 };
 
 struct CombatEvent {
@@ -250,6 +257,12 @@ class World {
     UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
     void stopSquad(std::uint32_t squad);
+    // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Normal while broken; nullptr
+    // without combat rules (paces then change nothing).
+    const PaceRule* paceRule(const Squad& s) const;
+    // Rule 4: a living member of the squad could engage someone (orders.md 1 "contact").
+    bool inContact(const Squad& s) const;
+    void haltOnContact(); // tick step 4, after targets
     // Suppression (#85, combat.md 4). suppressible() is false without combat rules.
     bool suppressible(std::uint32_t soldier) const;
     const SuppressionStateRule* stateRule(std::uint32_t soldier) const; // nullptr for None
