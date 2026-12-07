@@ -471,6 +471,9 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
   rule B in Unreal would copy sim logic).
 
 ## 12. Build order
+Indirect fire adds an order button, cursor, mission marker, incoming warning and a shellfire toast:
+`indirect-fire.md` §9 (#180), built by its own Unreal issue.
+
 Sim (`role:sim`):
 - **#137 S-HUD**: §10 items 1–3. Item 1 is done (#85), item 2 with #118–#120 (whichever
   are merged by then), item 3 after #118. Small.

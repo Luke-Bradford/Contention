@@ -38,6 +38,7 @@ abilities (smoke, grenades), queued waypoints (§8).
 | Hold fire | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
 | Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
 | Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
+| Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
   three paces. Engage and Face send the same target to each selected squad.
@@ -247,6 +248,7 @@ enum class CommandType : std::uint8_t {
     SpawnSquad = 0, Move = 1, Stop = 2,          // built
     SetFireMode = 3, Engage = 4,                  // built (#119)
     Face = 5, FallBack = 6,
+    FireMission = 7,                              // indirect-fire.md §3.1 (#180)
 };
 // new Command fields (defaults keep old replays identical):
 MovePace pace = MovePace::Normal;      // Move only
@@ -262,7 +264,8 @@ std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
   plain move until then.
 - Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs and armour facing;
   class-based target priority; attack-move; garrison; smoke and grenades; vehicle crew orders; area fire
-  at a point (needs indirect fire or suppressive fire rules).
+  at a point with direct-fire weapons (suppressive fire rules). Indirect fire at a point is `FireMission`
+  (`indirect-fire.md`, #180).
 
 ## 9. Build order
 Sim (each with its T-ORD tests, all `role:sim`):

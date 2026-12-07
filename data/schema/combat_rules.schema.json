@@ -2,9 +2,45 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Line of sight, spotting, cover and suppression rules (data/combat_rules.json, #72). Every number is explained in docs/design/combat.md. Keys of terrain and unit_classes must cover every value of the matching enum in terrain.schema.json and units.schema.json.",
   "type": "object",
-  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage"],
+  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage", "he"],
   "additionalProperties": false,
   "$defs": {
+    "heIndirect": {
+      "type": "object",
+      "description": "Indirect HE weapon (mortar, howitzer, rocket): docs/design/indirect-fire.md sections 2-3, 5.",
+      "required": ["delivery", "min_range_m", "setup_s", "tof_base_s", "tof_per_km_s", "spread_first_m", "spread_final_m", "adjust_rounds", "mission_rounds", "inner_m", "outer_m", "supp_radius_m", "vehicle_hit_m"],
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {"const": "indirect"},
+        "min_range_m": {"type": "number", "exclusiveMinimum": 0, "description": "Minimum range, inclusive. Below weapons.csv range_m (validator)."},
+        "setup_s": {"type": "number", "minimum": 0, "maximum": 600, "description": "Seconds after the squad halts before the first launch."},
+        "tof_base_s": {"type": "number", "minimum": 0, "maximum": 300, "description": "Time of flight = tof_base_s + tof_per_km_s x km (at least 1 tick)."},
+        "tof_per_km_s": {"type": "number", "minimum": 0, "maximum": 60},
+        "spread_first_m": {"type": "number", "minimum": 0, "maximum": 1000, "description": "Scatter of unranged or unobserved rounds (triangular, along the line of fire)."},
+        "spread_final_m": {"type": "number", "minimum": 0, "maximum": 1000, "description": "Scatter once ranged. At most spread_first_m (validator)."},
+        "adjust_rounds": {"type": "integer", "minimum": 0, "maximum": 10, "description": "Observed impacts to reach spread_final_m. 0: final when observed at launch, else first (guided)."},
+        "mission_rounds": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Rounds one FireMission fires (ammunition unlimited in M1)."},
+        "inner_m": {"$ref": "#/$defs/positive"},
+        "outer_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 200, "description": "Blast falloff 1 at inner_m, linear to 0 here. Above inner_m (validator)."},
+        "supp_radius_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 300, "description": "Blast suppression reaches 0 here. At least outer_m (validator)."},
+        "vehicle_hit_m": {"type": "number", "minimum": 0, "description": "Armoured target this close: roof hit (top armour, he_pen). At most inner_m (validator)."}
+      }
+    },
+    "heDirect": {
+      "type": "object",
+      "description": "Direct HE: grenade launcher (direct) or tank gun firing HE at soft targets (direct_soft): docs/design/indirect-fire.md sections 2, 4, 5.",
+      "required": ["delivery", "spread_near_m", "spread_far_m", "inner_m", "outer_m", "supp_radius_m", "vehicle_hit_m"],
+      "additionalProperties": false,
+      "properties": {
+        "delivery": {"enum": ["direct", "direct_soft"]},
+        "spread_near_m": {"type": "number", "minimum": 0, "maximum": 100, "description": "Scatter at 0 m, linear to spread_far_m at weapons.csv range_m."},
+        "spread_far_m": {"type": "number", "minimum": 0, "maximum": 200, "description": "At least spread_near_m (validator)."},
+        "inner_m": {"$ref": "#/$defs/positive"},
+        "outer_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 200},
+        "supp_radius_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 300},
+        "vehicle_hit_m": {"type": "number", "minimum": 0}
+      }
+    },
     "paceRow": {
       "type": "object",
       "required": ["speed_mult", "posture_mult", "fire_on_move", "halt_on_contact"],
@@ -285,6 +321,54 @@
           "required": ["adc", "edp", "psa", "scu", "dsa", "iof"],
           "propertyNames": {"enum": ["adc", "edp", "psa", "scu", "dsa", "iof"]},
           "additionalProperties": {"type": "string", "pattern": "^[a-z0-9_]+$"}
+        }
+      }
+    },
+    "he": {
+      "description": "HE and indirect fire (#180). Rules, worked examples and tests: docs/design/indirect-fire.md. Cross-file checks (weapon ids and kinds, radius and spread ordering, min range below range_m) are validator work, not schema.",
+      "type": "object",
+      "required": ["deflection_ratio", "reuse_radius_m", "short_crew", "posture_exposure", "cover_exposure", "not_yet", "weapons"],
+      "additionalProperties": false,
+      "properties": {
+        "deflection_ratio": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Scatter across the line of fire = this x the scatter along it."},
+        "reuse_radius_m": {"type": "number", "minimum": 0, "maximum": 500, "description": "A new mission this close to the squad's ranging point keeps its ranging (shift fire)."},
+        "short_crew": {
+          "type": "object",
+          "required": ["min_crew", "cooldown_mult"],
+          "additionalProperties": false,
+          "properties": {
+            "min_crew": {"type": "integer", "minimum": 1, "maximum": 20, "description": "Fewer living members than this: the tube fires slower."},
+            "cooldown_mult": {"type": "number", "minimum": 1, "maximum": 10, "description": "Launch interval multiplier for a short crew."}
+          }
+        },
+        "posture_exposure": {
+          "type": "object",
+          "description": "Blast hit chance multiplier by posture: pinned first, then moving, else halted.",
+          "required": ["moving", "halted", "pinned"],
+          "additionalProperties": false,
+          "properties": {
+            "moving": {"$ref": "#/$defs/fraction"},
+            "halted": {"$ref": "#/$defs/fraction"},
+            "pinned": {"$ref": "#/$defs/fraction"}
+          }
+        },
+        "cover_exposure": {
+          "type": "object",
+          "description": "Blast hit chance multiplier by the soldier's cover class against the impact cell.",
+          "required": ["none", "light", "heavy"],
+          "additionalProperties": false,
+          "properties": {
+            "none": {"$ref": "#/$defs/fraction"},
+            "light": {"$ref": "#/$defs/fraction"},
+            "heavy": {"$ref": "#/$defs/fraction"}
+          }
+        },
+        "not_yet": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "description": "Kind-he weapon ids with no rules yet; the sim never fires them."},
+        "weapons": {
+          "type": "object",
+          "description": "Weapon id (weapons.csv) -> HE delivery and blast.",
+          "propertyNames": {"pattern": "^[a-z0-9_]+$"},
+          "additionalProperties": {"oneOf": [{"$ref": "#/$defs/heIndirect"}, {"$ref": "#/$defs/heDirect"}]}
         }
       }
     }
