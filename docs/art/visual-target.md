@@ -21,6 +21,14 @@ What that means in practice:
 - **Ground is scanned material.** Megascans asphalt, mud, gravel and grass blended by mask, with decals
   for tyre tracks, scorch and debris.
 
+## Realism reference (2026-12-07)
+The PO shared an AI-painted concept of a ruined Eastern-European town under attack, seen from an oblique RTS
+camera. It shows the **level of grit and realism** wanted: weathered panel blocks, collapsed roofs, rubble,
+burnt cars, smoke columns and fire glow, wet asphalt, an overcast grade, and small blue unit markers over
+readable squads. It is **not a spec**. Its HUD, resources and objectives were never discussed and are not
+decided. Everything is built in-house from free sources (ADR-0010 addendum), so "Megascans" below means
+"scan-grade CC0 or self-made".
+
 ## Shot list (the "artist impression" set)
 Each shot is a screenshot taken in UE 5.8 at 1440p from the gameplay cameras. No paint-overs: the target
 is something the engine can actually draw.
