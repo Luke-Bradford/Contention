@@ -56,9 +56,14 @@ constexpr std::pair<std::string_view, UnitClass> kUnitClasses[] = {
 };
 
 constexpr std::pair<std::string_view, TerrainClass> kTerrainClasses[] = {
-    {"open", TerrainClass::Open},     {"road", TerrainClass::Road},   {"track", TerrainClass::Track},
-    {"field", TerrainClass::Field},   {"forest", TerrainClass::Forest}, {"urban", TerrainClass::Urban},
-    {"marsh", TerrainClass::Marsh},   {"water", TerrainClass::Water},
+    {"open", TerrainClass::Open},
+    {"road", TerrainClass::Road},
+    {"track", TerrainClass::Track},
+    {"field", TerrainClass::Field},
+    {"forest", TerrainClass::Forest},
+    {"urban", TerrainClass::Urban},
+    {"marsh", TerrainClass::Marsh},
+    {"water", TerrainClass::Water},
 };
 static_assert(std::size(kTerrainClasses) == kTerrainClassCount, "every TerrainClass needs a spelling");
 
