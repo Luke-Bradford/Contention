@@ -36,10 +36,27 @@ jobs:
           # Armed variant (#12): the same battle with data-driven direct fire, so combat maths is compared too.
           "$DIR/simcli" --seed 1 --squads 250 --ticks 2400 --map 2000 --data data | tee simcli-armed.txt
           "$DIR/pathbench" --size 512 --queries 50 --seed 1 | tee pathbench.txt
+          # Demo skirmish (#3, the run Unreal shows), map 01 with its scenario (#90), and map 01 with every squad
+          # sent to the village so the sides fight (#131): LOS, cover, suppression, A* paths, map loader (#164).
+          "$DIR/simcli" --seed 1 --ticks 2400 --data data --demo 1 | tee simcli-demo.txt
+          MAP=(--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario demo)
+          "$DIR/simcli" "${MAP[@]}" --ticks 2400 | tee simcli-map.txt
+          # 512,520 = map 01's Village capture point (data/maps/greybox_01/scenario_demo.json, scenarios.md §9).
+          "$DIR/simcli" "${MAP[@]}" --ticks 4800 --advance-to 512,520 | tee simcli-advance.txt
+          # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
+          # values (the compare job's ' $' check is a second guard).
+          hash_line() {
+            local h; h=$(grep -m1 -F -- "$3" "$2" | awk '{print $3}' || true)
+            [ -n "$h" ] || { echo "::error::$2 has no '$3' line" >&2; exit 1; }
+            echo "$1 $h"
+          }
           {
-            echo "simcli $(grep 'final hash' simcli.txt | awk '{print $3}')"
-            echo "simcli-armed $(grep 'final hash' simcli-armed.txt | awk '{print $3}')"
-            echo "pathbench $(grep 'result hash' pathbench.txt | awk '{print $3}')"
+            hash_line simcli simcli.txt 'final hash'
+            hash_line simcli-armed simcli-armed.txt 'final hash'
+            hash_line pathbench pathbench.txt 'result hash'
+            hash_line simcli-demo simcli-demo.txt 'final hash'
+            hash_line simcli-map simcli-map.txt 'final hash'
+            hash_line simcli-advance simcli-advance.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
