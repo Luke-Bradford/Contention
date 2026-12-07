@@ -500,3 +500,93 @@ TEST_CASE("map loader: the loaded grid blocks line of sight and enters the World
     World without({.seed = 1, .data = &data});
     CHECK(with.stateHash() != without.stateHash());
 }
+
+namespace {
+
+struct AdvanceRun {
+    std::uint64_t hash = 0;
+    std::size_t shots = 0, hits = 0, coverHits = 0, stateChanges = 0;
+};
+
+// What simcli --map-file .../map.json --scenario demo --advance-to X,Y --ticks N does (#131).
+AdvanceRun runAdvance(const DataTables& data, const LoadedMap& map, const LoadedScenario& scenario,
+                      MapPoint to, std::uint32_t ticks) {
+    World w({.seed = 1, .data = &data, .grid = &map.grid});
+    submitScenario(w, scenario);
+    submitScenarioAdvance(w, scenario, to);
+    AdvanceRun r;
+    for (std::uint32_t t = 0; t < ticks; ++t) {
+        w.step();
+        for (const auto& e : w.events()) {
+            r.shots += e.type == CombatEventType::Shot;
+            r.hits += e.type == CombatEventType::Hit;
+            r.coverHits += e.type == CombatEventType::CoverHit;
+            r.stateChanges += e.type == CombatEventType::StateChanged;
+        }
+    }
+    r.hash = w.stateHash();
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("scenario advance (#131): one tick-0 Move per force after the spawns, and the sides fight") {
+    const DataTables& data = realData();
+    const auto map =
+        loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", data.terrain);
+    REQUIRE(map.ok());
+    const auto sc = loadScenarioFile(
+        std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/scenario_demo.json", data);
+    REQUIRE(sc.ok());
+    const LoadedScenario& scenario = *sc.scenario;
+    const MapPoint village{512, 520}; // docs/design/scenarios.md section 9
+
+    World w({.seed = 1, .data = &data, .grid = &map.map->grid});
+    submitScenario(w, scenario);
+    submitScenarioAdvance(w, scenario, village);
+    const auto& cmds = w.replay().commands;
+    const std::size_t n = scenario.forces.size();
+    REQUIRE(cmds.size() == 2 * n);
+    for (std::size_t i = 0; i < n; ++i) {
+        CAPTURE(i);
+        CHECK(cmds[i].type == CommandType::SpawnSquad);
+        const Command& m = cmds[n + i];
+        CHECK(m.type == CommandType::Move);
+        CHECK(m.tick == 0);
+        CHECK(m.squad == i);
+        CHECK(m.player == scenario.forces[i].player);
+        CHECK(m.target == Vec2{Scalar(512), Scalar(520)});
+        CHECK(m.formation == Formation::Auto);
+    }
+    // Every squad of both sides accepts its order on tick 0 (an order naming the wrong player would be
+    // ignored and leave that squad standing).
+    w.step();
+    REQUIRE(w.squads().size() == n);
+    for (const auto& s : w.squads())
+        CHECK(s.moving);
+
+    // The reference run: 4,800 ticks (4 min) gives contact, fire and suppression. CoverHit is reported, not
+    // required: the sides halt in the open after breaking and rallying, and nothing makes soldiers seek walls
+    // yet, so no target is ever within cover_reach_cells of heavy cover (lead ruling on #131; CoverHit itself
+    // is tested in test_cover.cpp).
+    const AdvanceRun a = runAdvance(data, *map.map, scenario, village, 4800);
+    MESSAGE("shots " << a.shots << " hits " << a.hits << " cover hits " << a.coverHits
+                     << " suppression changes " << a.stateChanges);
+    CHECK(a.shots > 0);
+    CHECK(a.hits > 0);
+    CHECK(a.stateChanges > 0);
+    const AdvanceRun b = runAdvance(data, *map.map, scenario, village, 4800);
+    CHECK(a.hash == b.hash);
+    CHECK(a.shots == b.shots);
+}
+
+TEST_CASE("parseMapPointArg: two whole metres inside the map, nothing else") {
+    CHECK(parseMapPointArg("512,520", 1024) == MapPoint{512, 520});
+    CHECK(parseMapPointArg("0,0", 1024) == MapPoint{0, 0});
+    CHECK(parseMapPointArg("1023,1023", 1024) == MapPoint{1023, 1023});
+    for (const char* bad : {"1024,0", "0,1024", "-1,5", "5,-1", "+5,5", " 5,5", "5, 5", "5,5 ", "5", "5,",
+                            ",5", "5,5,5", "5.5,5", "a,b", "", "99999999999999999999,1"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parseMapPointArg(bad, 1024).has_value());
+    }
+}

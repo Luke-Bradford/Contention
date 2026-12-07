@@ -77,4 +77,15 @@ if(SIMCORE_BUILD_TESTS)
     target_compile_definitions(simcore_tests PRIVATE
         CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
     add_test(NAME simcore_tests COMMAND simcore_tests)
+    if(SIMCORE_BUILD_TOOLS)
+        # simcli --advance-to (#131): the map 01 reference run fights, and bad points exit non-zero.
+        set(SIMCLI_MAP_ARGS --seed 1 --data ${CMAKE_CURRENT_SOURCE_DIR}/../data
+            --map-file ${CMAKE_CURRENT_SOURCE_DIR}/../data/maps/greybox_01/map.json --scenario demo)
+        add_test(NAME simcli_advance COMMAND simcli ${SIMCLI_MAP_ARGS} --ticks 4800 --advance-to 512,520)
+        set_tests_properties(simcli_advance PROPERTIES PASS_REGULAR_EXPRESSION "shots [1-9][0-9]* kills")
+        foreach(bad 1024,520 512 -1,5 a,b)
+            add_test(NAME simcli_advance_rejects_${bad} COMMAND simcli ${SIMCLI_MAP_ARGS} --ticks 1 --advance-to ${bad})
+            set_tests_properties(simcli_advance_rejects_${bad} PROPERTIES WILL_FAIL TRUE)
+        endforeach()
+    endif()
 endif()
