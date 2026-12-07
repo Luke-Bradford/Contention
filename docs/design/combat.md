@@ -414,8 +414,9 @@ The grey-box map format (#73) must use the feature ids `hedge`, `wall`, `buildin
 and the terrain classes of `data/terrain.csv`, so `combat_rules.json` covers every value. When a map is
 loaded, features become a per-cell layer: a line feature (hedge, wall) marks every cell the walk of
 1.1 visits along each segment, including both end cells; a building marks every cell whose centre is
-inside its footprint. One feature per cell; if two overlap, building > wall > hedge. Movement costs of
-crossing hedges and walls belong to #73.
+inside its footprint. One feature per cell; if two overlap, building > wall > hedge. The full map
+format, rasterisation rules and the movement cost of crossing features (`data/features.csv`) are in
+`docs/design/maps.md` (#73).
 
 ## Not yet
 Height (ridges, building heights, hull-down), stance chosen by the soldier, garrisoned buildings,
