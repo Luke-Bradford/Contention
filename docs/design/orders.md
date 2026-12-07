@@ -1,0 +1,330 @@
+# Player orders (v1: #115 designed; Move and Stop built in #94)
+
+*The order set for M1 squads and vehicles in the playable grey-box. Move (right click) and Stop (X) are
+built (#94, `CommandType::Move` / `Stop` in `simcore/include/simcore/command.h`). Everything else on this
+page is **designed, not built**; the sim and Unreal issues that build it are in §9. Numbers are in
+`data/combat_rules.json` → `orders` (schema `data/schema/combat_rules.schema.json`). Background and
+sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#115)", that is its state.*
+
+Design aim: **few orders, each a clear trade.** Every order the player has is a choice between speed,
+being seen and shooting back; none is free. Out of scope: buildings and garrisons, vehicle crew orders,
+abilities (smoke, grenades), queued waypoints (§8).
+
+## 1. Terms
+| Term | Meaning |
+| --- | --- |
+| tick | 1/20 s; "N s" in data means `round(N × 20)` ticks |
+| squad | the unit the player orders (infantry squad, or a one-member vehicle squad) |
+| centroid | mean position of the squad's living members |
+| pace | how a squad moves: `normal`, `fast` or `careful` (§3) |
+| fire mode | when a squad's members may pick targets: fire at will, return fire, hold fire (§4) |
+| focus | an enemy squad the player told this squad to shoot first (§4.3) |
+| contact | a member *could* engage someone: a living enemy ground soldier is spotted by its side, within the member's weapon range, and `opacity < 1` (`combat.md` §2.3), whatever the fire mode |
+| broken, pinned, suppressed | suppression states, `combat.md` §4 (designed; built by #85) |
+| `OrderDropped` | new output event (squad, command type): a valid order for the player's own squad that a rule refused. Same channel as `SquadBroken`; never read by the sim |
+
+## 2. The order set
+| Order | `Command` (sim) | Input (Unreal) | What it does |
+| --- | --- | --- | --- |
+| Move (built) | `Move`, `pace = Normal` | right click on ground | walk to the point (§3) |
+| Move fast | `Move`, `pace = Fast` | double right click on ground | sprint, no shooting on the move (§3) |
+| Move careful | `Move`, `pace = Careful` | Ctrl + right click on ground | half speed, hard to see, halts on contact (§3) |
+| Stop (built) | `Stop` | X | halt where everyone stands |
+| Engage | `Engage`, `targetSquad` | right click on an enemy soldier | shoot that squad first; does not move (§4.3) |
+| Fire at will | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
+| Return fire | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
+| Hold fire | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
+| Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
+| Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
+
+- Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
+  three paces. Engage and Face send the same target to each selected squad.
+- **WASD pans, X stops: kept.** All keys live in `Config/DefaultGame.ini`
+  `[/Script/Contention.ContentionOrderSettings]`; the existing `Validate()` must also reject a clash
+  between the new keys and the camera or each other. R, V, Z, C, G and Ctrl are free today.
+- Double right click: the first click already sends a normal Move; the second, within the settings'
+  double-click time (0.3 s suggested), sends `Move` with `pace = Fast` to the second click's point.
+  The later command simply replaces the earlier one.
+- Right click on an enemy soldier (picked like selection: nearest soldier of an enemy squad within
+  `ClickRadiusPixels`) is **Engage**, not a move there. #94's PR noted this gap.
+- Shift + right click: in M1 the same as right click (no queue, §8).
+
+## 3. Move paces (`orders.pace`)
+| Pace | `speed_mult` | `posture_mult` | `fire_on_move` | `halt_on_contact` | Infantry speed |
+| --- | --- | --- | --- | --- | --- |
+| normal | 1.0 | 1.0 | yes | no | 1.6 m/s (built) |
+| fast | 1.5 | 1.2 | **no** | no | 2.4 m/s |
+| careful | 0.5 | 0.6 | yes | **yes** | 0.8 m/s |
+
+Rules (each applies while the squad is moving under that pace; a squad's pace is stored on the squad and
+set by every `Move`, `Face` sets `normal`, `FallBack` sets `fast`):
+
+1. **Speed.** An infantry member's step per tick is
+   `soldierSpeed × pace.speed_mult × follower pace factor (formations.md §4.3) × state.speed_mult (combat.md §4.3) / 20`.
+   The formation's look-ahead uses the paced speed too: `ahead = min(soldierSpeed × pace.speed_mult × lead_s, remaining)`.
+   A **vehicle**'s target speed is `chassis max speed × min(pace.speed_mult, 1)`: fast is the same as
+   normal (a vehicle already drives at its chassis maximum, `vehicles.md`), careful is half.
+2. **Being seen.** In `combat.md` §2.1, the `moving` posture becomes `posture.moving × pace.posture_mult`
+   of T's squad. Firing and pinned postures are unchanged (they come first). So a careful mover is as hard
+   to see as a man standing still (1.0 × 0.6 = 0.6), and a sprinter is easier (1.2).
+3. **Shooting on the move.** If `fire_on_move` is false, members of a *moving* squad pick no target and
+   drop the one they had (cooldowns still count down). The tick after the move ends they pick targets
+   again by their fire mode.
+4. **Halting on contact.** If `halt_on_contact` is true, then in step 4 of the tick (§7), after targets are
+   picked, a moving squad any of whose living members has **contact** stops as if it got `Stop`. Contact
+   ignores the fire mode, so a careful squad on hold fire halts silently: an ambush advance. A careful
+   move ordered while already in contact halts the same tick; to reposition under fire, use normal or fast.
+
+**Realism vs fun:** 2.4 m/s is a loaded soldier's sustained run; real rushes are faster but short. No
+fatigue in M1, so fast's price is not shooting and being seen; fun first. Careful at half speed is a
+crouched advance (Combat Mission's Hunt), and its halt-on-contact is the feature: the player can creep
+toward a hedgerow without walking into the open.
+
+### 3.1 Worked examples (pace)
+- A lone soldier walks 100 m east. Step per tick: normal 0.08 m, fast 0.12 m, careful 0.04 m. It is
+  within the 0.25 m arrive radius after `ceil(99.75 / step)` steps: **1,247 / 832 / 2,494 ticks**
+  (62 s / 42 s / 125 s).
+- A pinned soldier ordered to move fast: 1.6 × 1.5 × 0.2 = **0.48 m/s**. Pinned men do not sprint; fall
+  back (§6) is how to get them out.
+- An enemy rifleman 300 m away in the open sees a careful mover at R = 400 × 1.0 × 0.6 = **240 m** (not
+  spotted), a normal one at 400 m, and a sprinter at 480 m.
+
+## 4. Fire control
+Each squad has a `fireMode` (default `FireAtWill`) and an optional `focusSquad`. Both are sim state.
+
+### 4.1 Which targets a member may pick
+In `combat.md` §2.3, a shooter S of squad Q may pick target T only if **all** of these hold (first
+failing rule wins; checked in this order):
+1. Q is not broken (`combat.md` §4.4).
+2. Q is not moving with a pace whose `fire_on_move` is false, and Q is not falling back (§6).
+3. Q's fire mode is not `HoldFire`.
+4. If Q's fire mode is `ReturnFire`: `lastShotSquad[T] == Q` and `tick − lastShotTick[T] ≤ round(return_fire_s × 20)`
+   (5 s = 100 ticks). `lastShotSquad[T]` is new per-soldier state: the squad of the target of T's most
+   recent shot, written in the shots step (step 5) whenever T fires.
+5. The built rule: living non-air enemy, within range, spotted by S's side, `opacity < 1`.
+
+When a rule fails for S's current target, S drops it. Return fire is **per squad**: an enemy shooting
+at the squad next door does not count. (Using `lastShotSquad` from the shots step means the check does
+not depend on the order soldiers are processed in.)
+
+### 4.2 What the modes are for
+| Mode | Use | Cost |
+| --- | --- | --- |
+| Fire at will (default) | the built behaviour | fires at the first thing it can, and firing reveals it (posture 2.0) |
+| Return fire | hold a position without starting fights; answer whoever opens up | gives the enemy the first shot |
+| Hold fire | ambush, scouting, sneaking past | does not shoot back at all |
+
+### 4.3 Engage (target priority)
+`Engage(targetSquad)` sets `focusSquad = targetSquad` **and** `fireMode = FireAtWill` (the player
+clearly wants fire). Valid only if `targetSquad` is a squad index that exists, is owned by another
+player, and has a living member; otherwise the order is dropped with `OrderDropped`.
+
+With a focus, target picking (§4.1 rules 1–5 still apply) becomes:
+- among the allowed targets, the **nearest member of the focus squad** wins (tie: lower soldier index);
+- if no member of the focus squad is allowed (out of range, not spotted, behind a building), the nearest
+  allowed target of any squad, as built;
+- when S is ready to fire (cooldown 0) and its current target is not in the focus squad, it picks again,
+  so it switches as soon as a focus member becomes allowed.
+
+The focus is cleared when the focus squad has no living members (checked in step 4), by `Stop`,
+`FallBack`, a new `Engage` (replaces it), and when Q breaks. `Move` and `SetFireMode` keep it (move
+while still shooting that squad; hold fire pauses it). An Engage on a squad that is not spotted is
+accepted: the focus applies once it is.
+
+M1 has no class-based priority (anti-tank weapons choosing tanks): every weapon still prefers the
+nearest allowed target. A later issue, once weapons can choose.
+
+## 5. Face (`Face`, target point P)
+Turns the squad to face P where it stands. P must be finite and inside the map.
+- **Infantry squad:** `destination = leader position`, `heading = normalise(P − leader)`, `moving = true`,
+  pace normal. The built heading rule only turns the heading while the leader is more than `arriveRadius`
+  from its destination (`formations.md` §4.1), and the leader is already there, so the heading stays as
+  set while the followers walk to their new slots. A moving squad given Face halts with its leader where
+  it is. If P is within `arriveRadius` of the leader: `OrderDropped`, nothing changes.
+- **Tracked vehicle** (`pivot_angle_deg > 0` for its mobility, `vehicles.md`): `moving = false`, target
+  speed 0, and the hull yaws toward P at `turn_rate_degs` (as a pivot; it may still be rolling to a stop)
+  until the remaining angle is no more than one tick's turn, then snaps to face P exactly.
+- **Wheeled vehicle** (cannot pivot): `OrderDropped`. Drive it round instead.
+
+Facing does nothing to combat yet (no armour facing, no firing arcs); it sets the formation's shape on
+the ground, which matters for cover (a line facing a hedge puts every man behind it).
+
+## 6. Fall back (`FallBack`, no target)
+Run directly away from what is hurting the squad. One key, no aiming: the moment you need it is the
+moment you have no time to click.
+
+**Threat point**, the first that applies:
+1. *(once #85 is built)* the `lastThreat` of the living member with the highest suppression value that
+   has one (tie: lower index);
+2. the position of the enemy ground soldier spotted by the squad's side that is nearest the centroid
+   (squared distance; tie: lower soldier index);
+3. none.
+
+**Destination** = `centroid + normalise(centroid − threat) × fallback_m` (50 m); with no threat, or
+if the threat is exactly at the centroid, `centroid − heading × fallback_m`. `fallback_m` is
+`suppression.broken.fallback_m`, the one distance for both the order and a broken squad's run (no
+separate key, so they cannot drift). Clamped into the map the same way as the broken fall-back
+(`combat.md` §4.4). The squad moves there as a `Move` does, in its current formation, with
+**pace fast** and `fallingBack = true`; the focus is cleared.
+
+While `fallingBack`:
+- members pick no targets (§4.1 rule 2);
+- members **ignore `speed_mult`** of their suppression state, so a pinned squad runs at 2.4 m/s;
+- it ends (`fallingBack = false`) when the move ends, or on `Stop`, `Move`, `Face` or another `FallBack`
+  (which recomputes the destination from the current centroid).
+
+The fire mode is kept, so a squad on return fire fights again on arrival.
+
+**Fun first:** pinned soldiers getting up and running is not what pinned means. But without it, a
+squad caught in the open by a machine gun can only wait to die, and the player's best move would be to
+do nothing. Fall back costs the position and all fire, and the squad keeps gaining suppression while it
+runs (it is still being shot at). This is the order that saves a squad, as Company of Heroes' retreat is.
+
+### 6.1 Worked example (fall back)
+Squad centroid (100, 100); nearest spotted enemy at (100, 200) (no suppression yet). Destination =
+(100, 100) + (0, −1) × 50 = **(100, 50)**. Leader runs 50 m at 2.4 m/s: about 21 s (417 ticks), not
+shooting. With #85, a pinned member keeps 2.4 m/s; a pinned member given `Move` fast instead crawls at 0.48.
+
+### 6.2 Broken squads and orders: the open taste call
+`combat.md` §4.4 (designed, #85) says: *while broken, the player's orders to the squad are dropped.* The
+PO has not decided whether that is right. Options:
+
+| | Rule while broken | For | Against |
+| --- | --- | --- | --- |
+| A | Drop every order (current text) | Most realistic; breaking really hurts | The squad ignores clicks; feels like a bug unless the UI shouts. The player may watch it run 50 m into open ground |
+| **B (recommended)** | Accept only orders that keep it running away: `FallBack`, and a `Move` whose destination is **no closer** to the threat than the centroid is. `SetFireMode` is stored for after the rally. Drop `Stop`, `Engage`, `Face` and moves toward the threat (`OrderDropped`) | Keeps what breaking means (no fire, no advance, no holding ground) but the player chooses *where* to run: into the wood, not across the field | One more rule to learn; needs the refusal shown |
+| C | Accept every order; broken only stops fire | Simplest, most control (Company of Heroes has no broken state) | Breaking stops meaning much; "push the broken squad back in" becomes a tactic |
+
+**Recommended default: B**, until the PO decides after a playtest. Why: the frustration in A comes from
+a unit ignoring the player with no visible reason; B keeps the consequence (the squad is out of the
+fight until it rallies) and removes the helplessness. C makes suppression's top state toothless.
+Changing to A or C later is a small change in one filter.
+
+Rule B exactly (step 1 of the tick, for a broken squad Q):
+- On breaking (`combat.md` §4.4) Q also stores `runFrom` = the `lastThreat` it fell back from
+  (`hasRunFrom = false` if it had none), sets `fallingBack = true`, pace fast, and clears its focus. The
+  automatic fall-back is the §6 run: a broken squad now runs at 2.4 m/s, not 1.6 (it already ignored
+  `speed_mult`).
+- `FallBack`: accepted (§6 recomputes from the current centroid; while broken it uses `runFrom` as the
+  threat if set).
+- `Move` to D: accepted if `!hasRunFrom` or `|D − runFrom|² ≥ |centroid − runFrom|²`. It becomes a run:
+  `pace = fast` whatever the command said, `fallingBack = true`, formation as ordered. Otherwise dropped.
+- `SetFireMode`: accepted and stored; it has no effect until the rally (broken squads never fire).
+- `Stop`, `Engage`, `Face`: dropped.
+- On rallying (built rule: stops where it is) `fallingBack = false`, `hasRunFrom = false`.
+
+Unreal shows a broken squad with a clear marker and shows each `OrderDropped` at the squad (§9 U2).
+
+## 7. Order of a tick (adds to `combat.md` §5)
+1. **Commands.** Ownership check (built: other players' squads are ignored silently). Then the broken
+   filter (§6.2), then validity (Engage target, Face point, wheeled Face), each refusal emitting
+   `OrderDropped`. A command with an out-of-range enum value (pace, fire mode, type) is ignored silently,
+   like an unknown unit type.
+2. Spotting (uses `posture_mult`, §3 rule 2).
+3. Cooldowns.
+4. **Targets** with §4.1 and §4.3; then focus cleanup; then **halt on contact** (§3 rule 4).
+5. Shots; record `lastShotSquad`.
+6. Apply. 7. Decay, states, broken/rallied.
+8. Movement with the pace speed (§3 rule 1) and fall-back's speed exemption.
+
+New sim state, all in `World::stateHash()`: per squad `pace`, `fireMode`, `focusSquad`, `fallingBack`,
+and (with §6.2) `runFrom` + `hasRunFrom`; per soldier `lastShotSquad`. Adding them to the hash changes
+the reference hashes once, in the first sim PR; with no new commands sent, behaviour is unchanged
+(defaults: normal, fire at will, no focus).
+
+### Command layout (sim)
+```
+enum class MovePace : std::uint8_t { Normal = 0, Fast = 1, Careful = 2 };            // append only
+enum class FireMode : std::uint8_t { FireAtWill = 0, ReturnFire = 1, HoldFire = 2 }; // append only
+enum class CommandType : std::uint8_t {
+    SpawnSquad = 0, Move = 1, Stop = 2,          // built
+    SetFireMode = 3, Engage = 4, Face = 5, FallBack = 6,
+};
+// new Command fields (defaults keep old replays identical):
+MovePace pace = MovePace::Normal;      // Move only
+FireMode fireMode = FireMode::FireAtWill; // SetFireMode only
+std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
+// Face uses the existing `target`; FallBack uses no fields.
+```
+
+## 8. Not in M1
+- **Queued orders (Shift + right click): no.** It needs a per-squad order list in sim state, rules for
+  what each queued order does on arrival, and UI to draw and edit the queue. Squads are few and maps
+  small in the grey-box; queueing is a later issue once playtests ask for it. Shift + right click is a
+  plain move until then.
+- Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs and armour facing;
+  class-based target priority; attack-move; garrison; smoke and grenades; vehicle crew orders; area fire
+  at a point (needs indirect fire or suppressive fire rules).
+
+## 9. Build order
+Sim (each with its T-ORD tests, all `role:sim`):
+1. **#118 S1: paces.** `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
+   (`speed_mult`, `posture_mult`, `fire_on_move`, `halt_on_contact`), §3 rules 1–4. Tests T-ORD-1 to 4.
+   Needs #83 (built). Hashes change.
+2. **#119 S2: fire control.** `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
+   T-ORD-5 to 7. After S1 (same files).
+3. **#120 S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
+   joins with #85). Tests T-ORD-8, 9. After S2.
+4. **#121 S4 (in or after #85): broken and orders**, §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
+
+Unreal (`role:unreal`):
+- **#122 U1** (after S1 + S2): pace inputs, Engage on right click at an enemy, fire mode keys, settings and
+  `Validate()`; HUD: per selected squad a short tag (`FAST`, `CAREFUL`, `HOLD`, `RETURN`), a red line from
+  the squad to its focus squad.
+- **#123 U2** (after S3; S4 when it lands): Face (V) and Fall back (R); a broken marker; an `OrderDropped`
+  red flash at the squad's leader.
+
+No validator change: the schema covers `orders` (required keys, ranges, booleans), and
+`validate.py` already checks `combat_rules.json` against it.
+
+## 10. Tests the sim must pass (T-ORD)
+Open 256 × 256 grid (512 m) unless stated; "soldier" = a rifle (`rifle_556`, range 400 m, 60 rpm)
+infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for float accumulation.
+
+- **T-ORD-1 (pace speed):** a one-soldier squad at (10, 50) m ordered to (110, 50) m. The move ends
+  (`moving` false) after **1,247** movement ticks at normal, **832** at fast, **2,494** at careful. A
+  tracked MBT ordered 300 m: its speed never exceeds `maxSpeed × 0.5` at careful, and never exceeds
+  `maxSpeed` at fast (same top speed as normal).
+- **T-ORD-2 (being seen):** observer soldier O (unarmed) at (0, 0) m; enemy soldier T (unarmed) walks north
+  from (300, 0) to (300, 100) m. Careful: T is never spotted in 200 ticks (R = 240 < 300). Normal: spotted
+  at tick 5. Fast from (450, 0) to (450, 100): spotted at tick 5 (R = 480); normal on that path: never
+  (R = 400 < 450).
+- **T-ORD-3 (fast holds fire):** soldier A at (0, 0) m; enemy unarmed soldier B stationary at (0, 100) m
+  (spotted by A's side throughout: R = 240 ≥ 224). A moves fast to (200, 0): no `Shot` by A while
+  moving; A's first `Shot` is on the tick after the move ends. Same at normal pace: A shoots during the move.
+- **T-ORD-4 (careful halts):** soldier A at (0, 0) m ordered careful to (200, 0) m toward stationary enemy
+  unarmed soldier B at (300, 0). A halts (`moving` false, position then constant for 100 ticks) at a distance
+  from B between **239.75 and 240.01 m** (B is spotted at R = 240 on a multiple-of-5 tick; A moves 0.2 m
+  between spotting ticks; the 0.01 allows the float tie at exactly 240 m). With A on hold fire: same halt, no `Shot`. At normal pace: A does not halt and
+  reaches (200, 0).
+- **T-ORD-5 (hold fire):** squads A and B, 4 soldiers each, 150 m apart, enemies. A on hold fire from
+  tick 0: no `Shot` from A in 400 ticks; B fires.
+- **T-ORD-6 (return fire):** as T-ORD-5, A on return fire, B on hold fire: no `Shot` in 200 ticks. At
+  tick 200 B → fire at will: A's first `Shot` is after B's first, and every A `Shot` targets a B soldier
+  whose `lastShotSquad` is A and whose last shot was ≤ 100 ticks before. At tick 400 B → hold fire: no
+  A `Shot` after tick 520 (100 + one 20-tick cooldown). Add squad C on A's side 20 m from A; B engages C
+  only: A never fires (return fire is per squad).
+- **T-ORD-7 (engage):** soldier A at (0, 0) m; enemy one-soldier squads B at (100, 0) and C at (0, 200),
+  both stationary and spotted. A shoots B (nearest). `Engage C` at tick 100: from A's next ready tick every
+  A `Shot` targets C. Give C 1 hp: after C dies A shoots B again and its focus is none. `Engage` on A's own
+  squad, on index 99, and on the dead C: `OrderDropped` each, state unchanged. `Engage` sets fire mode:
+  A on hold fire, then `Engage B`, fires.
+- **T-ORD-8 (face):** 5-soldier line squad halted, leader at (100, 100) m, heading north. `Face (200, 100)`:
+  heading becomes exactly (1, 0); the leader does not move (± 1e-4 m); within 200 ticks followers stand at
+  (100, 95), (100, 105), (100, 90), (100, 110) (± 0.25 m) and `moving` is false. `Face` at a point 0.1 m from
+  the leader: `OrderDropped`. A halted tracked MBT faced 90° to its right turns to within 1e-3 rad of the
+  bearing in `ceil(90 / turn_rate_degs × 20)` ticks (+ 1) and moves less than 0.05 m. A wheeled vehicle:
+  `OrderDropped`, heading unchanged.
+- **T-ORD-9 (fall back):** 4-soldier squad A, centroid (100, 100) m, heading north, fire at will; enemy unarmed
+  soldier spotted at (100, 200). `FallBack`: destination (100, 50), pace fast, no A `Shot` while falling
+  back, `fallingBack` false on arrival and A shoots again the tick after. With no enemy spotted: same
+  destination (−heading). Then `FallBack` again mid-run recomputes from the current centroid. `Stop` mid-run:
+  halts and `fallingBack` false.
+- **T-ORD-10 (broken, rule B; with #85):** T-SUP-3's squad (4 soldiers, values 85, `lastThreat` 100 m
+  east, broken on the first tick). `Move` to 100 m west: accepted, pace fast, still no `Shot`. `Move` to
+  30 m east of the centroid: `OrderDropped`, destination unchanged. `Stop`, `Engage`, `Face`: `OrderDropped`
+  each. `SetFireMode HoldFire`: accepted; after the rally the squad fires no `Shot` with a target in range.
+  Every member is pinned, yet the leader moves 0.12 m a tick (2.4 m/s) while the squad runs.
+- **T-ORD-11 (ownership, replay):** every new command for another player's squad does nothing and emits
+  no `OrderDropped`; a command with `pace = 7` or `fireMode = 9` is ignored. A replay using every command
+  type gives the same hash run twice and on Linux and Windows (CI cross-platform check).
