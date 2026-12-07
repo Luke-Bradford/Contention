@@ -93,9 +93,17 @@ do not apply to indirect fire: a mission is an explicit order, so `HoldFire` doe
 (the tube moved). Breaking (`combat.md` §4.4) ends it and resets ranging. The last round launched ends it
 (`FireMissionComplete` event, ranging kept). Rounds already in flight always land.
 
+**Face** (`orders.md` §5) does **not** end a mission, and ranging is kept (the tube turns, it does not
+move). While the squad re-slots (`moving` true) the tube does not launch; the end of the turn is a
+halt, so it restarts set-up (§3.2). Turning a mortar squad costs one set-up, not the mission. (#186)
+
 ### 3.2 Set-up and rate of fire
-- `setUpTick`: the tick the squad last halted (arrival, `Stop`, `FireMission`'s halt, `MoveFailed`,
-  rallying; spawn counts as a halt). Taking-cover steps (`formations.md` §11) do not reset it.
+- `setUpTick`: the tick the squad last went from **moving to halted** (arrival, including the end of a
+  `Face`; `Stop` or `FireMission` given to a moving squad; `MoveFailed`; rallying), or its spawn tick.
+  Only a real transition counts: `Stop` or a new `FireMission` to a squad already halted does **not**
+  restart it, so shifting fire needs no new set-up (only the adjust wait of §3.3). Taking-cover steps
+  (`formations.md` §11) do not reset it. (#186)
+- The tube does not launch while the squad is `moving` (a `Face` re-slot included).
 - The tube may launch when: the mission is active, `tick ≥ setUpTick + round(setup_s × 20)`, the tube's
   cooldown is 0 (built cooldown, step 3), and the **adjust wait** (§3.3) does not hold it.
 - After a launch, the next launch is no earlier than `max(1, round(1200 / rof_per_min × m))` ticks later
@@ -337,9 +345,12 @@ allow ± 1 for float accumulation; rates use 20,000 trials and the tolerance giv
   P outside the map → dropped; a rifle squad's `FireMission` → dropped; a broken mortar squad's → dropped.
   An accepted mission halts a moving squad the same tick.
 - **T-HE-6 (shift fire and resets):** after §6.3 completes (k = 2), a new mission 30 m from P launches
-  its first round with s = 12 and no adjust wait; one 60 m away starts with s = 50 and waits. After a
+  its first round with s = 12 and no adjust wait, on the first tick its cooldown allows (no new set-up:
+  the squad was already halted; same after a `Stop` to the halted squad); one 60 m away starts with s = 50 and waits. After a
   `Move`, a mission at the old P starts at s = 50. `Stop` mid-mission: no further `RoundLaunched`; the
-  rounds already in flight still produce their `Impact`.
+  rounds already in flight still produce their `Impact`. `Face` mid-mission (§3.1): the mission stays
+  active, no `RoundLaunched` while `moving`, and the next launch is no earlier than the halt tick +
+  `round(setup_s × 20)`.
 - **T-HE-7 (suppression):** §6.2's column, all halted, one impact at (20, 1): suppression values 19.43,
   17.09, 14.26, 11.41, 8.56 at the five distances (± 0.01, by symmetry the pairs equal); every member's
   `lastThreat` = I. Same with a direct-HE shot: `lastThreat` = the shooter.

@@ -154,6 +154,8 @@ Turns the squad to face P where it stands. P must be finite and inside the map.
 - **Cover** (`formations.md` §11.2, §11.5): Face releases its men's cover cells like any move; the end of
   the turn (the move ending) is a halt, so the men re-pick cover there, and a guessed threat Q now lies
   along the new facing. No special rule: Face is a move of zero length for the leader.
+- **Fire mission** (`indirect-fire.md` §3.1): Face does not end it; the tube waits while the squad
+  re-slots, and the halt at the end restarts set-up.
 - **Tracked vehicle** (`pivot_angle_deg > 0` for its mobility, `vehicles.md`): `moving = false`, target
   speed 0, and the hull yaws toward P at `turn_rate_degs` (as a pivot; it may still be rolling to a stop)
   until the remaining angle is no more than one tick's turn, then snaps to face P exactly.
