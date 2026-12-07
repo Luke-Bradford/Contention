@@ -16,7 +16,7 @@ public class Contention : ModuleRules
 		// build-time cost of turning unity off is negligible.
 		bUseUnity = false;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "DeveloperSettings" });
 
 		string SimcoreRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "simcore"));
 		string SimcoreInclude = Path.Combine(SimcoreRoot, "include");

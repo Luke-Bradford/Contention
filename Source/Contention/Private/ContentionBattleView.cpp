@@ -1,8 +1,6 @@
 #include "ContentionBattleView.h"
 
 #include "Animation/AnimSequence.h"
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
@@ -11,8 +9,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "GameFramework/PlayerController.h"
-#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -99,26 +95,9 @@ void AContentionBattleView::BeginPlay()
 				 "Copy the template mannequins into Content/Characters (STATUS.md)."));
 	}
 
-	Camera = GetWorld()->SpawnActor<ACameraActor>();
-	Camera->GetCameraComponent()->SetFieldOfView(50.f);
-	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
-	{
-		PC->SetViewTarget(Camera);
-	}
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCapture="), CaptureDir);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
 	StartTime = GetWorld()->GetTimeSeconds();
-}
-
-void AContentionBattleView::EndPlay(const EEndPlayReason::Type Reason)
-{
-	// The camera is a separate actor: take it with us when a restarted battle replaces this view.
-	if (Camera)
-	{
-		Camera->Destroy();
-		Camera = nullptr;
-	}
-	Super::EndPlay(Reason);
 }
 
 void AContentionBattleView::CreateViews()
@@ -318,44 +297,46 @@ void AContentionBattleView::DrawEvents(float Now)
 	}
 }
 
-void AContentionBattleView::UpdateCamera(float Now)
+bool AContentionBattleView::GetActionFocus(FVector& Out) const
 {
-	// Look where the shooting is (last few seconds of shots); before contact, the middle of the advancing
-	// ADC line. Eased, so it never jerks, from close RTS height, slowly orbiting.
+	if (RecentShots.Num() > 0)
+	{
+		FVector Sum = FVector::ZeroVector;
+		for (const FShotMark& M : RecentShots)
+		{
+			Sum += M.Where;
+		}
+		Out = Sum / RecentShots.Num();
+		return true;
+	}
+	return GetSideCentre(0, Out);
+}
+
+bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
+{
+	if (!Subsystem || !Subsystem->IsRunning())
+	{
+		return false;
+	}
 	const simcore::World* Sim = Subsystem->GetSim();
-	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; });
 	FVector Sum = FVector::ZeroVector;
 	int32 N = 0;
-	for (const FShotMark& M : RecentShots)
+	for (int32 I = 0; I < Views.Num(); ++I)
 	{
-		Sum += M.Where;
-		++N;
-	}
-	if (N == 0)
-	{
-		for (int32 I = 0; I < Views.Num(); ++I)
+		const uint32 S = static_cast<uint32>(I);
+		if (Sim->soldierAlive(S) && static_cast<int32>(Sim->soldierOwner(S)) == Side)
 		{
-			const uint32 S = static_cast<uint32>(I);
-			if (Sim->soldierAlive(S) && Sim->soldierOwner(S) == 0)
-			{
-				const simcore::Vec2 P = Sim->soldierPosition(S);
-				Sum += FVector(P.x * CmPerMetre, P.y * CmPerMetre, Views[I].GroundZ);
-				++N;
-			}
+			const simcore::Vec2 P = Sim->soldierPosition(S);
+			Sum += FVector(P.x * CmPerMetre, P.y * CmPerMetre, Views[I].GroundZ);
+			++N;
 		}
 	}
 	if (N == 0)
 	{
-		return;
+		return false;
 	}
-	const FVector Target = Sum / N;
-	CamFocus = bCamFocusSet ? FMath::VInterpTo(CamFocus, Target, GetWorld()->GetDeltaSeconds(), 0.6f) : Target;
-	bCamFocusSet = true;
-	const float T = Now - StartTime;
-	const float Orbit = FMath::DegreesToRadians(-150.f + T * 1.5f); // 1.5 deg/s around the focus
-	const float Range = 60.f * CmPerMetre;
-	const FVector Eye = CamFocus + FVector(FMath::Cos(Orbit) * Range, FMath::Sin(Orbit) * Range, 24.f * CmPerMetre);
-	Camera->SetActorLocationAndRotation(Eye, (CamFocus - Eye).Rotation());
+	Out = Sum / N;
+	return true;
 }
 
 void AContentionBattleView::Tick(float DeltaSeconds)
@@ -372,7 +353,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	{
 		UpdateSoldier(I, Now, DeltaSeconds);
 	}
-	UpdateCamera(Now);
+	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; }); // the last few seconds
 
 	// -ContentionSeconds=N runs for N game seconds then quits; with -ContentionCapture=DIR each frame is saved
 	// as a PNG (slow: the game clock waits for every save). Logs real frame rate either way.
