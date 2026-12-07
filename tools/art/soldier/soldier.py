@@ -680,7 +680,7 @@ def add_clothes(human_service, path: pathlib.Path, body):
                                   material_type="GAMEENGINE")
     new = [o for o in set(bpy.context.scene.objects) - before if o.type == "MESH"]
     if len(new) != 1:
-        raise SystemExit(f"expected one new mesh from {path.name}, got {[o.name for o in new]}")
+        raise SystemExit(f"expected one new mesh from {path.name}, got {sorted(o.name for o in new)}")
     return new[0]
 
 
@@ -820,7 +820,7 @@ def main() -> None:
                                                                           x_off=x)
         record.append({"faction": fid, "x": x, "kit": KIT[fid], "gear": [g.name for g in gear]})
         bpy.ops.object.select_all(action="DESELECT")
-        for o in {rig, body, suit, boots, *gear, *rig.children_recursive}:  # this soldier only
+        for o in dict.fromkeys([rig, body, suit, boots, *gear, *rig.children_recursive]):  # ordered, deduped
             o.select_set(True)
         bpy.context.view_layer.objects.active = rig
         bpy.ops.export_scene.fbx(filepath=str(out / f"soldier_{fid}.fbx"), use_selection=True,
