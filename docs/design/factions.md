@@ -11,6 +11,7 @@ weathered and believable: no powered armour, lasers, glowing surfaces or exagger
 Northern Federation → **EDP**; Meridian Concord → **PSA**; **SCU**, **DSA** and **IOF** are new.
 Valdorian Defence Forces and Sable Line Security are no longer playable; they stay in the setting as the
 home nation's territorial defence and a contractor force (`setting.non_playable`).
+
 ## Design rules
 - **Different to play, not just to look at.** Each faction has a doctrine that changes how you win
   (column "Playstyle"). Shared roles (rifle squad, MG, AT, engineers, mortar, IFV, MBT, truck) exist for
@@ -51,11 +52,13 @@ the roster pass (`data/units.csv` holds placeholders only).
 - **DSA:** rapid-deployment ATGM team (fast in, fast out), armed pickup swarm, shoulder-fired air defence team.
 - **IOF:** mechanised combined-arms company HQ (buffs nearby mixed units), tracked self-propelled howitzer,
   short-range air defence vehicle.
+
 ## Vehicle families (shared silhouettes, faction-specific details)
 Main battle tank, tracked IFV, wheeled APC (8x8), utility 4x4, logistics truck, self-propelled
-artillery or rocket launcher, air defence vehicle, recon UAV, attack or utility helicopter, plus civilian\nvehicles pressed into service (pickups, SUVs, minibuses) for SCU, DSA and the non-playable forces. Faction variants differ in turret and hull details, paint,
-markings, add-on armour (slat, ERA blocks, cope cages) and stowage. One base mesh per family
-keeps the work bounded.
+artillery or rocket launcher, air defence vehicle, recon UAV, attack or utility helicopter, plus civilian
+vehicles pressed into service (pickups, SUVs, minibuses) for SCU, DSA and the non-playable forces. Faction
+variants differ in turret and hull details, paint, markings, add-on armour (slat, ERA blocks, cope cages)
+and stowage. One base mesh per family keeps the work bounded.
 
 ## Pipeline (see ADR-0010)
 1. **Bodies:** realistic human base meshes and rigs; variation in face, build and skin.
