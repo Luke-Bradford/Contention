@@ -1,8 +1,9 @@
-# Player orders (v1: #115 designed; Move and Stop built in #94)
+# Player orders (v1: #115 designed; Move and Stop built in #94; paces built in #118)
 
 *The order set for M1 squads and vehicles in the playable grey-box. Move (right click) and Stop (X) are
-built (#94, `CommandType::Move` / `Stop` in `simcore/include/simcore/command.h`). Everything else on this
-page is **designed, not built**; the sim and Unreal issues that build it are in §9. Numbers are in
+built (#94, `CommandType::Move` / `Stop` in `simcore/include/simcore/command.h`); the paces of §3 are
+built in the sim (#118, PR #169). Fire control (§4) is being built (#119, PR #176). Everything else on
+this page is **designed, not built**; the sim and Unreal issues that build it are in §9. Numbers are in
 `data/combat_rules.json` → `orders` (schema `data/schema/combat_rules.schema.json`). Background and
 sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#115)", that is its state.*
 
@@ -49,7 +50,7 @@ abilities (smoke, grenades), queued waypoints (§8).
   `ClickRadiusPixels`) is **Engage**, not a move there. #94's PR noted this gap.
 - Shift + right click: in M1 the same as right click (no queue, §8).
 
-## 3. Move paces (`orders.pace`)
+## 3. Move paces (`orders.pace`) (built in the sim, #118 / PR #169)
 | Pace | `speed_mult` | `posture_mult` | `fire_on_move` | `halt_on_contact` | Infantry speed |
 | --- | --- | --- | --- | --- | --- |
 | normal | 1.0 | 1.0 | yes | no | 1.6 m/s (built) |
@@ -128,7 +129,11 @@ With a focus, target picking (§4.1 rules 1–5 still apply) becomes:
 
 The focus is cleared when the focus squad has no living members (checked in step 4), by `Stop`,
 `FallBack`, a new `Engage` (replaces it), and when Q breaks. `Move` and `SetFireMode` keep it (move
-while still shooting that squad; hold fire pauses it). An Engage on a squad that is not spotted is
+while still shooting that squad; hold fire pauses it). **Only the player's `Stop` command clears it, not
+a halt:** a careful move that halts on contact (§3 rule 4, "stops as if it got `Stop`") stops moving but
+keeps `focusSquad` (ruling, lead, 2026-12-07). The halt is the squad reacting to the enemy, so it must not
+undo the player's choice of whom to shoot. Example: Q moves careful with focus F, a member gains contact
+with squad G; Q halts, focus stays F, and Q shoots an F member as soon as one is allowed, G only until then. An Engage on a squad that is not spotted is
 accepted: the focus applies once it is.
 
 M1 has no class-based priority (anti-tank weapons choosing tanks): every weapon still prefers the
@@ -258,10 +263,10 @@ std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
 
 ## 9. Build order
 Sim (each with its T-ORD tests, all `role:sim`):
-1. **#118 S1: paces.** `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
+1. **#118 S1: paces** (built, PR #169). `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
    (`speed_mult`, `posture_mult`, `fire_on_move`, `halt_on_contact`), §3 rules 1–4. Tests T-ORD-1 to 4.
    Needs #83 (built). Hashes change.
-2. **#119 S2: fire control.** `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
+2. **#119 S2: fire control** (in progress, PR #176). `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
    T-ORD-5 to 7. After S1 (same files).
 3. **#120 S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
    joins with #85). Tests T-ORD-8, 9. After S2.
@@ -310,6 +315,10 @@ infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for floa
   A `Shot` targets C. Give C 1 hp: after C dies A shoots B again and its focus is none. `Engage` on A's own
   squad, on index 99, and on the dead C: `OrderDropped` each, state unchanged. `Engage` sets fire mode:
   A on hold fire, then `Engage B`, fires.
+- **T-ORD-7b (a halt keeps the focus, §4.3 ruling):** T-ORD-4's setup (A careful from (0, 0) to (200, 0),
+  enemy B stationary at (300, 0)) plus an enemy one-soldier squad C stationary at (0, 500). `Engage C` at
+  tick 0, then the careful `Move`. A halts on contact with B as in T-ORD-4; after the halt `focusSquad` is
+  still C, and A shoots B (C, about 503 m away, is out of range). Then `Stop`: `focusSquad` is none.
 - **T-ORD-8 (face):** 5-soldier line squad halted, leader at (100, 100) m, heading north. `Face (200, 100)`:
   heading becomes exactly (1, 0); the leader does not move (± 1e-4 m); within 200 ticks followers stand at
   (100, 95), (100, 105), (100, 90), (100, 110) (± 0.25 m) and `moving` is false. `Face` at a point 0.1 m from
