@@ -63,6 +63,9 @@ public:
 
 	// Combat events from every tick stepped since the last call, in order.
 	TArray<simcore::CombatEvent> ConsumeEvents();
+	// The last sim tick on which a Shot event targeted this soldier, or simcore::kNeverTick. Presentation memory, built
+	// from the events as they are stepped (the HUD's "under fire" brackets, docs/design/hud.md 7.1).
+	simcore::Tick GetLastShotAtTick(uint32 Soldier) const;
 
 	// The view drawing the current battle, if any (the RTS camera follows it).
 	AContentionBattleView* GetBattleView() const;
@@ -87,5 +90,6 @@ private:
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
+	TArray<simcore::Tick> LastShotAt; // by soldier index
 	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};
 };

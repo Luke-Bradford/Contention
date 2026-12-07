@@ -1,0 +1,88 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+
+#include "ContentionHudSettings.generated.h"
+
+// Player HUD sizes, colours and timings (docs/design/hud.md, #138). The values live in Config/DefaultGame.ini,
+// [/Script/Contention.ContentionHudSettings], and nowhere else: C++ has no fallback copy. If the section is missing or
+// invalid the HUD logs why and draws no player HUD (the debug overlays still draw).
+//
+// Sizes are pixels at the reference viewport height ReferenceHeightPixels (900, i.e. 1600 x 900) and scale with the
+// real viewport height. Colours are sRGB bytes, as written in hud.md (#E8C547 = (R=232,G=197,B=71,A=255)).
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Contention HUD"))
+class CONTENTION_API UContentionHudSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(Config, EditAnywhere, Category = "Scale") float ReferenceHeightPixels = 0.f;
+
+	// Status colours (hud.md section 1); OK has none.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor SuppressedColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor PinnedColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor BrokenColour = FColor::Transparent;
+	// Move lines by pace (hud.md section 7.2). Normal pace uses the selection green.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor FastColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor CarefulColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor FallBackColour = FColor::Transparent;
+	// Fire-mode words (hud.md section 5.1): FIRE AT WILL is white.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor ReturnFireColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor HoldFireColour = FColor::Transparent;
+	// A squad that cannot be told apart by faction (no faction colour in data/factions.json).
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor NoFactionColour = FColor::Transparent;
+	// Panel and button backgrounds.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor PanelColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") FColor DisabledColour = FColor::Transparent;
+	// Icon frame fill opacity over the faction colour, 0..1.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") float FrameOpacity = 0.f;
+	// Move lines of unselected squads while Alt is held, 0..1.
+	UPROPERTY(Config, EditAnywhere, Category = "Colours") float AllLinesOpacity = 0.f;
+
+	// Squad icon (hud.md section 7.1).
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") FVector2D IconFramePixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") FVector2D PipPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float PipGapPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") FVector2D HpBarPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float StateGlyphPixels = 0.f;
+	// More members than this: a bar instead of pips.
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 MaxPips = 0;
+	// Anchor: the leader's drawn position, this far up (metres).
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float AnchorUpMetres = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float VehicleAnchorUpMetres = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float DeclutterGapPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 DeclutterMaxMoves = 0;
+	// "Under fire" brackets: a Shot at a member within this many sim steps.
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 UnderFireTicks = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float BrokenFlashHz = 0.f;
+
+	// Text heights (hud.md section 3).
+	UPROPERTY(Config, EditAnywhere, Category = "Text") float TextPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Text") float NamePixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Text") float CardTitlePixels = 0.f;
+
+	// Selection panel (hud.md section 5).
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") float MarginPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") FVector2D BigCardPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") FVector2D SmallCardPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SmallCardGapPixels = 0.f;
+	// Up to this many squads selected: small cards; more: one summary line per unit type.
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 MaxSmallCards = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SummaryLinePixels = 0.f;
+	// "Halted: contact" shows for this many sim steps after the event (hud.md 5.3).
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 ContactHaltTicks = 0;
+	// Two clicks on the same card within this many seconds: centre the camera on its leader.
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") float DoubleClickSeconds = 0.f;
+
+	// Order bar (hud.md section 6.1).
+	UPROPERTY(Config, EditAnywhere, Category = "Order bar") float ButtonHeightPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Order bar") float ButtonPaddingPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Order bar") float ButtonGapPixels = 0.f;
+
+	// Cursor text offset from the hotspot (hud.md section 6.3).
+	UPROPERTY(Config, EditAnywhere, Category = "Cursor") float CursorTextOffsetPixels = 0.f;
+
+	// Empty if the settings are usable; otherwise what is wrong with them.
+	FString Validate() const;
+};

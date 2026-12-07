@@ -149,6 +149,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
+	LastShotAt.Reset();
 	StepTiming.Reset();
 	++BattleSerial;
 	if (Map.IsValid())
@@ -197,6 +198,19 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		Sim->step();
 		StepTiming.Add((FPlatformTime::Seconds() - StepStart) * 1000.0);
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
+		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
+		const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount()); // after the step: it may have spawned some
+		while (LastShotAt.Num() < static_cast<int32>(Soldiers))
+		{
+			LastShotAt.Add(simcore::kNeverTick); // soldiers spawned since: never shot at
+		}
+		for (const simcore::CombatEvent& E : Sim->events())
+		{
+			if (E.type == simcore::CombatEventType::Shot && E.target < Soldiers)
+			{
+				LastShotAt[E.target] = Stepped;
+			}
+		}
 		Accumulator -= TickSeconds;
 		++Steps;
 	}
@@ -233,6 +247,11 @@ FVector2f UContentionSimSubsystem::GetPrevPosition(uint32 Soldier) const
 	}
 	const simcore::Vec2 P = Sim->soldierPosition(Soldier);
 	return FVector2f(P.x, P.y);
+}
+
+simcore::Tick UContentionSimSubsystem::GetLastShotAtTick(uint32 Soldier) const
+{
+	return LastShotAt.IsValidIndex(static_cast<int32>(Soldier)) ? LastShotAt[Soldier] : simcore::kNeverTick;
 }
 
 TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents()
