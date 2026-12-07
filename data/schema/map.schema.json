@@ -90,7 +90,7 @@
               "id": {"$ref": "#/$defs/id"},
               "type": {"const": "building"},
               "polygon": {"$ref": "#/$defs/polygon"},
-              "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Block height for drawing; later for height LOS."},
+              "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Block height for drawing; also gives the building's floors and garrison capacity (docs/design/buildings.md section 3, #201)."},
               "kind": {"enum": ["house", "shop", "church", "barn", "shed"], "description": "Presentation only (block colour, label); no rule reads it."}
             }
           }

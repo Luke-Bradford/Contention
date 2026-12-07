@@ -180,7 +180,7 @@ First that applies (state from the `Squad` fields of `orders.md` §7):
    #159, #210). A man who stayed where he halted never counts;
 6. otherwise `Holding`.
 
-Cover pip and the `· N in cover` card count: `formations.md` §11.7 (#159).
+Cover pip and the `· N in cover` card count: `formations.md` §11.7 (#159). Garrison labels (`Entering 3/9`, `Garrisoned`, `Exiting 5 inside`) go after rule 2: `buildings.md` §13 (#201).
 
 ### 5.4 Panel size and the order bar (#170)
 Small cards wrap **4 per row**, rows filled in squad index order left to right, first row on top; the

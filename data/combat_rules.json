@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. garrison (#201): docs/design/buildings.md. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -140,6 +140,19 @@
       "mortar_81":  {"mission_rounds": 3, "radius_m": 16, "build_s": 6, "life_s": 120, "fade_s": 20},
       "mortar_120": {"mission_rounds": 3, "radius_m": 20, "build_s": 6, "life_s": 150, "fade_s": 20}
     }
+  },
+  "garrison": {
+    "floor_height_m": 3.5,
+    "max_floors": 3,
+    "m2_per_soldier": 40,
+    "max_capacity": 24,
+    "door_radius_m": 2.0,
+    "door_interval_s": 0.5,
+    "reslot_s": 5.0,
+    "reslot_hold_s": 2.0,
+    "elevated_spot_mult": 1.2,
+    "cover": {"hit_mult": 0.4, "block_chance": 0.6, "block_pen": 2, "supp_mult": 0.4, "recovery_mult": 2.5},
+    "he_exposure": {"inside": 0.6, "outside": 0.15}
   },
   "ai": {
     "default_level": "normal",
