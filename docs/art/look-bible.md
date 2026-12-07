@@ -67,7 +67,9 @@ believable in scale (a 30 mm hit is not a 152 mm hit).
 - **Silhouettes read at RTS height:** helmet, plate carrier, pack and weapon must be legible at
   150 m. Shape beats texture detail.
 - **Muted, functional palette.** Uniform camouflage sits slightly darker than the ground. No bright
-  team colours on the models; side colour lives in the UI (outlines and icons), not the uniforms.
+  team colours on the models. Each faction is identified by its camouflage family and a physical ID
+  marking in one distinct colour (tape, bands, patches, painted symbols), as real armies do. Side
+  colour for gameplay lives in the UI (outlines and icons). See `docs/design/factions.md`.
 - **Fictional equipment** (ADR-0008): no real manufacturer names, markings or logos. Vehicles and kit
   are plausible analogues.
 

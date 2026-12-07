@@ -68,8 +68,23 @@ def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
 
 def main() -> int:
     errors: list[str] = []
-    factions = json.loads((DATA / "factions.json").read_text())["factions"]
-    faction_ids = {f["id"] for f in factions}
+    factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
+    schema = json.loads((DATA / "schema" / "factions.schema.json").read_text(encoding="utf-8"))
+    schema_errors = [f"factions.json: {'/'.join(map(str, e.path))}: {e.message}"
+                     for e in Draft202012Validator(schema).iter_errors(factions_doc)]
+    errors.extend(schema_errors)
+    schema_ok = not schema_errors  # only the factions schema step decides whether cross-checks are safe
+    # Cross-checks assume the schema shape (dicts, string colours); skip them if the schema already failed,
+    # so a malformed file is reported instead of crashing the validator.
+    factions = factions_doc.get("factions", []) if schema_ok else []
+    ids = [f["id"] for f in factions]
+    for dup in {i for i in ids if ids.count(i) > 1}:
+        errors.append(f"factions.json: duplicate id '{dup}'")
+    for key, label in (("colour", "UI colour"), ("id_colour", "ID marking colour")):
+        colours = [(f["art"] if key == "id_colour" else f)[key].upper() for f in factions]
+        for dup in {c for c in colours if colours.count(c) > 1}:
+            errors.append(f"factions.json: two factions share {label} {dup}")
+    faction_ids = set(ids)
     for f in factions:
         if BANNED.search(f["name"]):
             errors.append(f"factions.json: '{f['name']}' uses a real name (ADR-0008)")
@@ -79,7 +94,7 @@ def main() -> int:
     weapon_ids = {w["id"] for w in weapons}
 
     for u in units:
-        if u.get("faction") not in faction_ids:
+        if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
             errors.append(f"units.csv: {u.get('id')}: unknown faction '{u.get('faction')}'")
         for w in u.get("weapons", []):
             if w not in weapon_ids:
