@@ -140,5 +140,38 @@
       "mortar_81":  {"mission_rounds": 3, "radius_m": 16, "build_s": 6, "life_s": 120, "fade_s": 20},
       "mortar_120": {"mission_rounds": 3, "radius_m": 20, "build_s": 6, "life_s": 150, "fade_s": 20}
     }
+  },
+  "ai": {
+    "default_level": "normal",
+    "aggression_curve": {"assault_ratio": [2.0, 1.0], "threat_cost_m": [80.0, 0.0]},
+    "levels": {
+      "normal": {
+        "think_s": 2.0,
+        "reaction_s": 1.0,
+        "aggression": 0.5,
+        "home_guard_squads": 1,
+        "holders_per_point": 1,
+        "reinforce_squads": 1,
+        "min_squads_enemy_point": 2,
+        "contact_memory_s": 120.0,
+        "fresh_s": 10.0,
+        "threat_radius_m": 150.0,
+        "retake_bonus_m": 300.0,
+        "switch_margin_m": 100.0,
+        "stage_m": 200.0,
+        "flank": 0.7,
+        "frontage_m": 40.0,
+        "slot_spacing_m": 10.0,
+        "regroup_s": 30.0,
+        "max_wait_s": 45.0,
+        "careful_within_m": 300.0,
+        "vehicle_standoff_m": 150.0,
+        "spent_frac": 0.34,
+        "rest_s": 15.0,
+        "smoke_throw_m": 20.0,
+        "face_min_cos": 0.7071,
+        "reissue_m": 10.0
+      }
+    }
   }
 }
