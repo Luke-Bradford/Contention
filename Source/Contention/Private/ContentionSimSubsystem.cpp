@@ -3,6 +3,7 @@
 #include "Contention.h"
 #include "ContentionBattleView.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -77,6 +78,7 @@ bool UContentionSimSubsystem::StartDemoBattle()
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
+	StepTiming.Reset();
 	++BattleSerial;
 	UE_LOG(LogContention, Display, TEXT("Demo battle started (seed 1, data hash %016llx)"),
 		static_cast<unsigned long long>(Sim->replay().dataHash));
@@ -113,7 +115,9 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			const simcore::Vec2 P = Sim->soldierPosition(I);
 			PrevPositions[I] = FVector2f(P.x, P.y);
 		}
+		const double StepStart = FPlatformTime::Seconds();
 		Sim->step();
+		StepTiming.Add((FPlatformTime::Seconds() - StepStart) * 1000.0);
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
 		Accumulator -= TickSeconds;
 		++Steps;
