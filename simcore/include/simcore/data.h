@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "simcore/command.h"
 #include "simcore/grid.h"
 #include "simcore/types.h"
 
@@ -158,6 +159,14 @@ struct SuppressionRules {
     Scalar fallbackM = 0;
 };
 
+// A move pace (combat_rules.json -> orders.pace, docs/design/orders.md 3).
+struct PaceRule {
+    Scalar speedMult = 1;   // infantry step; vehicles use min(speedMult, 1)
+    Scalar postureMult = 1; // on posture.moving while it moves
+    bool fireOnMove = true; // false: members of a moving squad pick no target
+    bool haltOnContact = false;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -176,7 +185,9 @@ struct CombatRules {
     std::array<FeatureSight, kFeatureCount> features{};     // by Feature; [None] stays all zero
     std::array<ClassSight, kUnitClassCount> classes{};      // by UnitClass
     SuppressionRules suppression{};
+    std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
 
+    const PaceRule& pace(MovePace p) const { return paces[static_cast<std::size_t>(p)]; }
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
     const TerrainSight& terrainSight(TerrainClass t) const { return terrain[static_cast<std::size_t>(t)]; }
     const FeatureSight& featureSight(Feature f) const { return features[static_cast<std::size_t>(f)]; }

@@ -138,13 +138,22 @@ void World::apply(const Command& cmd) {
                        cmd.unitType);
         break;
     case CommandType::Move:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
+        // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type.
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
+            static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
+            squads_[cmd.squad].pace = cmd.pace;
             orderMove(cmd.squad, cmd.target, cmd.formation);
+        }
         break;
     case CommandType::Stop:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) stopSquad(cmd.squad);
         break;
     }
+}
+
+const PaceRule* World::paceRule(const Squad& s) const {
+    if (!rules_) return nullptr;
+    return &rules_->pace(s.broken ? MovePace::Normal : s.pace);
 }
 
 void World::stopSquad(std::uint32_t squadIndex) {
@@ -426,7 +435,10 @@ void World::updateFormations() {
             remaining += length(s.path[k] - s.path[k - 1]);
         goalX_[s.leader] = aim.x;
         goalY_[s.leader] = aim.y;
-        const Scalar ahead = std::min(config_.soldierSpeed * config_.formationLeadSeconds, remaining);
+        // orders.md 3 rule 1: the look-ahead uses the paced speed.
+        const PaceRule* pace = paceRule(s);
+        const Scalar paced = config_.soldierSpeed * (pace ? pace->speedMult : Scalar(1));
+        const Scalar ahead = std::min(paced * config_.formationLeadSeconds, remaining);
         const Vec2 predicted = lead + s.heading * ahead;
         std::uint32_t slot = 1;
         for (auto m : s.members) {
@@ -482,9 +494,14 @@ void World::updateMovement() {
 void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a single
     // member, its leader.
-    if (const auto chassis = chassisFor(i)) {
+    Squad& s = squads_[squadOf_[i]];
+    const PaceRule* pace = paceRule(s);
+    if (auto chassis = chassisFor(i)) {
+        // orders.md 3 rule 1: a vehicle already drives at its chassis maximum, so fast is normal and careful
+        // halves it. Applied while stopping too: it only lowers the target speed, and the mover brakes down
+        // to it.
+        if (pace) chassis->maxSpeed *= std::min(pace->speedMult, Scalar(1));
         VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
-        Squad& s = squads_[squadOf_[i]];
         if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
             s.pathNext = static_cast<std::uint32_t>(
                 pursuePath(v, *chassis, s.path, s.pathNext,
@@ -499,10 +516,12 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         speed_[i] = v.speed;
         return;
     }
+    // orders.md 3 rule 1: soldierSpeed x pace x follower factor x suppression state. A halted squad's members
+    // stand at their goals, so the pace only shows while it moves.
     Scalar step = baseStep * speedFactor_[i];
+    if (pace) step *= pace->speedMult;
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running.
-    if (const SuppressionStateRule* st = stateRule(i); st && !squads_[squadOf_[i]].broken)
-        step *= st->speedMult;
+    if (const SuppressionStateRule* st = stateRule(i); st && !s.broken) step *= st->speedMult;
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
@@ -572,8 +591,8 @@ void World::updateSpotting() {
             posture = rules.postureFiring;
         else if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned))
             posture = rules.posturePinned;
-        else if (moved_[i])
-            posture = rules.postureMoving;
+        else if (moved_[i]) // orders.md 3 rule 2: the squad's pace scales the moving posture
+            posture = rules.postureMoving * paceRule(squads_[squadOf_[i]])->postureMult;
         spotSignature_[i] = hp_[i] > 0 && !cs.air ? cs.signature * posture : Scalar(0);
     }
     for (std::uint32_t o = 0; o < n; ++o) {
@@ -616,6 +635,15 @@ void World::updateCombat() {
     const std::size_t n = posX_.size();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0 || weapon_[i] == kNoWeapon) continue;
+        // orders.md 3 rule 3: a squad moving at a pace that does not fire on the move picks no target and
+        // drops the one it had; cooldowns still count down.
+        if (const Squad& s = squads_[squadOf_[i]]; s.moving) {
+            if (const PaceRule* pace = paceRule(s); pace && !pace->fireOnMove) {
+                target_[i] = kNoTarget;
+                if (cooldown_[i] > 0) --cooldown_[i];
+                continue;
+            }
+        }
         if (cooldown_[i] > 0) {
             --cooldown_[i];
             continue;
@@ -643,7 +671,45 @@ void World::updateCombat() {
         cooldown_[i] =
             shotTicks(w.roundsPerMinute, st ? st->cooldownMult : Scalar(1)) - 1; // this tick counts
     }
+    haltOnContact(); // end of step 4; shots so far only queued damage, so "living" is as of targeting
     applyDamage();
+}
+
+// orders.md 1 "contact": a living member with a direct-fire weapon has a living enemy ground soldier spotted
+// by its side, within its weapon range and with opacity < 1, whatever the fire mode. Unarmed members have
+// none. Reads only start-of-tick positions and this tick's spotting, so index order does not matter.
+bool World::inContact(const Squad& s) const {
+    const auto& units = config_.data->units;
+    for (const auto m : s.members) {
+        if (hp_[m] <= 0 || weapon_[m] == kNoWeapon) continue;
+        const WeaponDef& w = config_.data->weapons[weapon_[m]];
+        if (!isDirectFire(w.kind)) continue;
+        const Scalar rangeSq = Scalar(w.rangeM) * Scalar(w.rangeM);
+        const Vec2 from = soldierPosition(m);
+        for (std::uint32_t j = 0; j < posX_.size(); ++j) {
+            if (owner_[j] == owner_[m] || hp_[j] <= 0) continue;
+            if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
+            if (lengthSq(soldierPosition(j) - from) > rangeSq) continue;
+            if (canEngage(m, j)) return true; // spotted by the side, opacity < 1
+        }
+    }
+    return false;
+}
+
+// orders.md 3 rule 4, in squad order: a moving squad whose pace halts on contact stops as if it got Stop.
+// A broken squad runs at Normal (paceRule), so it never halts here.
+void World::haltOnContact() {
+    if (!rules_) return;
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        const Squad& s = squads_[si];
+        if (!s.moving || !paceRule(s)->haltOnContact || !inContact(s)) continue;
+        stopSquad(si);
+        events_.push_back({.type = CombatEventType::ContactHalt,
+                           .shooter = kNoSoldier,
+                           .target = kNoSoldier,
+                           .weapon = kNoWeapon,
+                           .squad = si});
+    }
 }
 
 // Tick step 6 (combat.md 5): damage, then the suppression this tick's shots gave (4.1 items 1-2, pending
@@ -974,6 +1040,8 @@ std::uint64_t World::stateHash() const {
             h.add(static_cast<std::uint8_t>(s.hasRunFrom));
             h.add(s.runFrom.x);
             h.add(s.runFrom.y);
+            // Pace (#118) has rules only with combat rules, so the movement-only benchmark keeps its hash.
+            h.add(static_cast<std::uint8_t>(s.pace));
         }
     }
     if (config_.grid) {
