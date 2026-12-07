@@ -6,6 +6,7 @@
 #include "CanvasItem.h"
 #include "ContentionBattleView.h"
 #include "ContentionHUD.h"
+#include "ContentionCoords.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionOverlay.h"
 #include "ContentionPlayerController.h"
@@ -19,7 +20,7 @@
 
 namespace
 {
-constexpr float CmPerMetre = 100.f;
+using ContentionCoords::CmPerMetre;
 constexpr float EyeHeightCm = 150.f;   // LOS lines run between chests, so they clear the ground rings
 constexpr float LabelHeightCm = 450.f; // squad labels float above the squad
 constexpr float MarkHeightCm = 230.f;  // spotting marks above the head
@@ -340,8 +341,8 @@ void AContentionHUD::DrawGridCells()
 	}
 	const float Z = static_cast<float>(Centre.Z) + GridLiftCm;
 	const simcore::GameplayGrid* Grid = C.Subsystem->GetGrid();
-	const simcore::CellXY Mid = simcore::cellOf(
-		simcore::Vec2{static_cast<float>(Centre.X) / CmPerMetre, static_cast<float>(Centre.Y) / CmPerMetre});
+	const FVector2f CentreM = ContentionCoords::ToSim(Centre);
+	const simcore::CellXY Mid = simcore::cellOf(simcore::Vec2{CentreM.X, CentreM.Y});
 	const float CellCm = static_cast<float>(simcore::kCellSizeM) * CmPerMetre;
 
 	// Project the lattice corners once: (2R + 2)^2 points for (2R + 1)^2 cells.
@@ -350,11 +351,14 @@ void AContentionHUD::DrawGridCells()
 	Corners.SetNumUninitialized(Side * Side);
 	const int32 X0 = Mid.x - GridRadiusCells;
 	const int32 Y0 = Mid.y - GridRadiusCells;
+	// Cell corner (I, J) is sim point (I, J) * cell size.
+	const float CellM = static_cast<float>(simcore::kCellSizeM);
+	auto CornerAt = [&](int32 I, int32 J) { return ContentionCoords::ToWorld(I * CellM, J * CellM, Z); };
 	for (int32 J = 0; J < Side; ++J)
 	{
 		for (int32 I = 0; I < Side; ++I)
 		{
-			Corners[J * Side + I] = Project(FVector((X0 + I) * CellCm, (Y0 + J) * CellCm, Z), false);
+			Corners[J * Side + I] = Project(CornerAt(X0 + I, Y0 + J), false);
 		}
 	}
 	auto Corner = [&](int32 I, int32 J) -> const FVector& { return Corners[J * Side + I]; };
@@ -410,9 +414,9 @@ void AContentionHUD::DrawGridCells()
 		// Cell edges as whole grid lines (a straight line stays straight in perspective), one per row and column.
 		for (int32 K = 0; K < Side; ++K)
 		{
-			DrawWorldLine(FVector(X0 * CellCm, (Y0 + K) * CellCm, Z), FVector((X0 + Side - 1) * CellCm, (Y0 + K) * CellCm, Z),
+			DrawWorldLine(CornerAt(X0, Y0 + K), CornerAt(X0 + Side - 1, Y0 + K),
 				LatticeColour);
-			DrawWorldLine(FVector((X0 + K) * CellCm, Y0 * CellCm, Z), FVector((X0 + K) * CellCm, (Y0 + Side - 1) * CellCm, Z),
+			DrawWorldLine(CornerAt(X0 + K, Y0), CornerAt(X0 + K, Y0 + Side - 1),
 				LatticeColour);
 		}
 	}

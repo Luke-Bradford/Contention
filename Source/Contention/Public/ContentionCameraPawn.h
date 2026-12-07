@@ -36,6 +36,8 @@ public:
 	void SetFollow(bool bOn);
 	// Jumps the zoom straight to this height (metres above the focus), clamped to the bands. For console/tests.
 	void SetHeight(float HeightMetres);
+	// Jumps the focus to a sim point (metres) and turns follow off; with a yaw, turns the view to it too. For console.
+	void LookAt(FVector2f SimMetres, TOptional<float> YawDegrees);
 
 private:
 	void BuildInput();

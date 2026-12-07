@@ -5,18 +5,21 @@
 #include "ContentionOverlay.h"
 #include "Templates/UniquePtr.h"
 #include "simcore/data.h"
+#include "simcore/map.h"
 #include "simcore/world.h"
 
 #include "ContentionSimSubsystem.generated.h"
 
 class AContentionBattleView;
+class AContentionMapView;
 
 // Owns the authoritative simcore::World for a game world and steps it at the sim's fixed rate
 // (20 Hz) on an accumulator, independent of frame rate (ADR-0002, ADR-0005). Presentation reads
 // positions and events from here; it never writes to the sim (CLAUDE.md rule 3).
 //
-// Start a battle with the console command `Contention.Battle`, or launch the game with
-// -ContentionBattle to start the demo skirmish on BeginPlay.
+// Start a battle with the console command `Contention.Battle [map] [scenario]`, or launch the game with -ContentionBattle
+// to start one on BeginPlay (-ContentionMap=<id> and -ContentionScenario=<name> choose; default greybox_01 / demo).
+// Map `plain` is simcore's endless open plain with its mirrored demo skirmish (simcore::submitDemoSkirmish).
 UCLASS()
 class CONTENTION_API UContentionSimSubsystem : public UTickableWorldSubsystem
 {
@@ -28,19 +31,26 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
-	// Loads data/ and starts simcore's mirrored demo skirmish (simcore::submitDemoSkirmish), seed 1.
-	// Returns false and logs why if the data does not load.
-	bool StartDemoBattle();
-	// StartDemoBattle, then replace any battle view in this world with a fresh one.
-	void StartAndShowDemoBattle(UWorld& World);
+	static constexpr const TCHAR* DefaultMap = TEXT("greybox_01");
+	static constexpr const TCHAR* DefaultScenario = TEXT("demo");
+	static constexpr const TCHAR* PlainMap = TEXT("plain");
+
+	// Loads data/ and, seed 1, either map data/maps/<MapId>/map.json with the forces of its scenario_<Scenario>.json
+	// (as `simcli --map-file ... --scenario ...`), or for MapId `plain` the demo skirmish (as `simcli --demo 1`).
+	// Returns false and logs why if anything does not load; the running battle, if any, is then left as it was.
+	bool StartBattle(const FString& MapId, const FString& ScenarioName);
+	// StartBattle, then replace the battle and map views in this world with fresh ones.
+	void StartAndShowBattle(UWorld& World, const FString& MapId, const FString& ScenarioName);
 
 	bool IsRunning() const { return Sim.IsValid(); }
 	const simcore::World* GetSim() const { return Sim.Get(); }
 	const simcore::DataTables* GetData() const { return Data.IsValid() ? &Data->tables : nullptr; }
-	// The gameplay grid the sim runs on (WorldConfig::grid), for overlays that must see what the sim sees. Null: the
-	// demo battle runs on simcore's endless open plain until the map loader (#90) feeds a grid; when it does, this
-	// must return that same grid.
-	const simcore::GameplayGrid* GetGrid() const { return nullptr; }
+	// The gameplay grid the sim runs on (the very object in WorldConfig::grid), for views and overlays that must see
+	// what the sim sees. Null on the open plain.
+	const simcore::GameplayGrid* GetGrid() const { return Map.IsValid() ? &Map->grid : nullptr; }
+	// The loaded map (grid plus building polygons for drawing) and scenario (start zones), or null on the open plain.
+	const simcore::LoadedMap* GetMap() const { return Map.Get(); }
+	const simcore::LoadedScenario* GetScenario() const { return Scenario.Get(); }
 	// Real time spent in simcore::World::step() (milliseconds, last second of ticks). Measured outside the sim;
 	// never feeds back into it.
 	const ContentionOverlay::FStepTiming& GetStepTiming() const { return StepTiming; }
@@ -67,8 +77,11 @@ public:
 
 private:
 	TUniquePtr<simcore::DataLoadResult> Data;
-	TUniquePtr<simcore::World> Sim; // points into Data: reset it before Data changes
+	TUniquePtr<simcore::LoadedMap> Map;
+	TUniquePtr<simcore::LoadedScenario> Scenario;
+	TUniquePtr<simcore::World> Sim; // points into Data and Map: reset it before they change
 	TWeakObjectPtr<AContentionBattleView> View;
+	TWeakObjectPtr<AContentionMapView> MapView;
 	double Accumulator = 0.0;
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;

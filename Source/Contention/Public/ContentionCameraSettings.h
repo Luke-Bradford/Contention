@@ -43,7 +43,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Pan") float BoundsHalfExtentMetres = 0.f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Rotate") float RotateDegreesPerSecond = 0.f;
-	// Initial heading: 90 looks along +Y, from the ADC start towards the EDP line in the demo battle.
+	// Initial heading: -90 looks north (sim +y is world -Y, ContentionCoords.h), from the ADC start towards the EDP line.
 	UPROPERTY(Config, EditAnywhere, Category = "Rotate") float StartYawDegrees = 0.f;
 
 	// How fast the focus height follows the ground under it, 1/s.

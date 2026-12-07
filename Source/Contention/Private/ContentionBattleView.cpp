@@ -4,6 +4,8 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
+#include "ContentionCoords.h"
+#include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -35,7 +37,7 @@ const TCHAR* const DeathPaths[] = {
 const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6E, 0xA5)),
 	FLinearColor::FromSRGBColor(FColor(0xA3, 0x3B, 0x3B))};
 
-constexpr float CmPerMetre = 100.f;
+using ContentionCoords::CmPerMetre;
 constexpr float WalkThresholdMps = 0.3f;
 constexpr float TurnDegPerSec = 360.f;
 
@@ -166,7 +168,12 @@ void AContentionBattleView::CreateViews()
 
 float AContentionBattleView::GroundAt(FVector2f Metres) const
 {
-	const FVector From(Metres.X * CmPerMetre, Metres.Y * CmPerMetre, 500000.0);
+	// On a map: the drawn ground's height, straight from the sim's grid (a trace would land on hedges and roofs).
+	if (const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr)
+	{
+		return ContentionMapMesh::GroundHeightM(*Grid, Metres.X, Metres.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+	}
+	const FVector From = ContentionCoords::ToWorld(Metres, 500000.0);
 	const FVector To(From.X, From.Y, -500000.0);
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ContentionGround"), false, this);
@@ -222,14 +229,14 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	if (Alive && Target != simcore::kNoTarget)
 	{
 		const simcore::Vec2 T = Sim->soldierPosition(Target);
-		WantYaw = FMath::RadiansToDegrees(FMath::Atan2(T.y - Cur.y, T.x - Cur.x));
+		WantYaw = ContentionCoords::YawOf(T.x - Cur.x, T.y - Cur.y);
 	}
 	else if (Alive && Speed > WalkThresholdMps)
 	{
-		WantYaw = FMath::RadiansToDegrees(FMath::Atan2(Cur.y - Prev.Y, Cur.x - Prev.X));
+		WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
 	}
 	V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
-	const FVector Location(P.X * CmPerMetre, P.Y * CmPerMetre, V.GroundZ);
+	const FVector Location = ContentionCoords::ToWorld(P, V.GroundZ);
 	V.Location = Location;
 	V.bPlaced = true;
 
@@ -277,8 +284,8 @@ void AContentionBattleView::DrawEvents(float Now)
 		const FSoldierView& To = Views[E.target];
 		const bool Heavy = Data->weapons[E.weapon].kind == simcore::WeaponKind::Cannon
 			|| Data->weapons[E.weapon].kind == simcore::WeaponKind::Atgm;
-		const FVector Muzzle(A.x * CmPerMetre, A.y * CmPerMetre, From.GroundZ + (From.Vehicle ? 210.f : 145.f));
-		const FVector Impact(B.x * CmPerMetre, B.y * CmPerMetre, To.GroundZ + (To.Vehicle ? 120.f : 110.f));
+		const FVector Muzzle = ContentionCoords::ToWorld(A.x, A.y, From.GroundZ + (From.Vehicle ? 210.f : 145.f));
+		const FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : 110.f));
 		if (E.type == simcore::CombatEventType::Shot)
 		{
 			DrawDebugLine(GetWorld(), Muzzle, Impact, Heavy ? FColor(255, 190, 90) : FColor(255, 230, 160), false,
@@ -329,7 +336,7 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 		if (Sim->soldierAlive(S) && static_cast<int32>(Sim->soldierOwner(S)) == Side)
 		{
 			const simcore::Vec2 P = Sim->soldierPosition(S);
-			Sum += FVector(P.x * CmPerMetre, P.y * CmPerMetre, Views[I].GroundZ);
+			Sum += ContentionCoords::ToWorld(P.x, P.y, Views[I].GroundZ);
 			++N;
 		}
 	}

@@ -19,6 +19,8 @@ public class Contention : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput", "DeveloperSettings" });
 		// GWhiteTexture for the grid overlay's filled cells (#14).
 		PrivateDependencyModuleNames.Add("RenderCore");
+		// Map grey box (#91): procedural ground and buildings, polygon triangulation, factions.json colours.
+		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "GeometryCore", "Json" });
 
 		string SimcoreRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "simcore"));
 		string SimcoreInclude = Path.Combine(SimcoreRoot, "include");

@@ -4,6 +4,7 @@
 #include "Contention.h"
 #include "ContentionOverlay.h"
 #include "ContentionBattleView.h"
+#include "ContentionCoords.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
 #include "Engine/Canvas.h"
@@ -13,7 +14,7 @@
 
 namespace
 {
-constexpr float CmPerMetre = 100.f;
+using ContentionCoords::CmPerMetre;
 constexpr float LinePixels = 2.f;
 constexpr int32 RingSegments = 20;
 constexpr float OrderFlashSeconds = 0.8f;
@@ -128,7 +129,7 @@ void AContentionHUD::DrawSelection()
 		FVector From;
 		if (S.moving && S.leader != simcore::kNoSoldier && View->GetSoldierLocation(S.leader, From))
 		{
-			const FVector To(S.destination.x * CmPerMetre, S.destination.y * CmPerMetre, From.Z);
+			const FVector To = ContentionCoords::ToWorld(S.destination.x, S.destination.y, From.Z);
 			DrawWorldLine(From, To, SelectedColour * FLinearColor(1.f, 1.f, 1.f, 0.6f));
 			DrawGroundRing(To, 5.f, 100.f, SelectedColour);
 		}

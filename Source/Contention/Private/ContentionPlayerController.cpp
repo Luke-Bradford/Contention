@@ -3,6 +3,7 @@
 #include "Contention.h"
 #include "ContentionBattleView.h"
 #include "ContentionCameraSettings.h"
+#include "ContentionCoords.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionSelection.h"
 #include "ContentionSimSubsystem.h"
@@ -19,7 +20,7 @@
 
 namespace
 {
-constexpr float CmPerMetre = 100.f;
+using ContentionCoords::CmPerMetre;
 
 UInputAction* MakeAction(UObject* Outer, const TCHAR* Name)
 {
@@ -332,7 +333,7 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	{
 		return;
 	}
-	if (OrderMove(FVector2f(Ground.X / CmPerMetre, Ground.Y / CmPerMetre)))
+	if (OrderMove(ContentionCoords::ToSim(Ground)))
 	{
 		LastOrderWhere = Ground; // flash only for an order that was actually given
 		LastOrderTime = GetWorld()->GetTimeSeconds();
