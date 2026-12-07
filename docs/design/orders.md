@@ -256,20 +256,20 @@ std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
 
 ## 9. Build order
 Sim (each with its T-ORD tests, all `role:sim`):
-1. **S1: paces.** `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
+1. **#118 S1: paces.** `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
    (`speed_mult`, `posture_mult`, `fire_on_move`, `halt_on_contact`), §3 rules 1–4. Tests T-ORD-1 to 4.
    Needs #83 (built). Hashes change.
-2. **S2: fire control.** `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
+2. **#119 S2: fire control.** `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
    T-ORD-5 to 7. After S1 (same files).
-3. **S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
+3. **#120 S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
    joins with #85). Tests T-ORD-8, 9. After S2.
-4. **S4 (in or after #85): broken and orders**, §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
+4. **#121 S4 (in or after #85): broken and orders**, §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
 
 Unreal (`role:unreal`):
-- **U1** (after S1 + S2): pace inputs, Engage on right click at an enemy, fire mode keys, settings and
+- **#122 U1** (after S1 + S2): pace inputs, Engage on right click at an enemy, fire mode keys, settings and
   `Validate()`; HUD: per selected squad a short tag (`FAST`, `CAREFUL`, `HOLD`, `RETURN`), a red line from
   the squad to its focus squad.
-- **U2** (after S3; S4 when it lands): Face (V) and Fall back (R); a broken marker; an `OrderDropped`
+- **#123 U2** (after S3; S4 when it lands): Face (V) and Fall back (R); a broken marker; an `OrderDropped`
   red flash at the squad's leader.
 
 No validator change: the schema covers `orders` (required keys, ranges, booleans), and
