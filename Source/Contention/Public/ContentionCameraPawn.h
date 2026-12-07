@@ -1,0 +1,68 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+
+#include "ContentionCameraPawn.generated.h"
+
+class UCameraComponent;
+class UInputAction;
+class UInputMappingContext;
+class UContentionCameraSettings;
+struct FInputActionValue;
+
+// The player's RTS camera (#10). Orbits a focus point on the ground: WASD/arrows or the screen edge pan it, Q/E
+// rotate around it, the mouse wheel zooms through height bands (close, tactical, operational: pitch eases
+// between them) and F toggles auto-follow of the fighting (any pan turns it off). The focus follows the terrain
+// and the eye stays above it. Presentation only: it reads the battle view, never the sim's rules (CLAUDE.md
+// rule 3). Tuning and keys: UContentionCameraSettings (Config/DefaultGame.ini).
+//
+// Input actions and the mapping context are built in C++ at runtime, not as assets (CLAUDE.md rule 5).
+// -ContentionFollow starts with auto-follow on and edge pan off (for unattended -ContentionSeconds / -ContentionCapture
+// runs).
+UCLASS()
+class CONTENTION_API AContentionCameraPawn : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AContentionCameraPawn();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void PossessedBy(AController* NewController) override;
+	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
+
+	bool IsFollowing() const { return bFollow; }
+	void SetFollow(bool bOn);
+	// Jumps the zoom straight to this height (metres above the focus), clamped to the bands. For console/tests.
+	void SetHeight(float HeightMetres);
+
+private:
+	void BuildInput();
+	void OnZoom(const FInputActionValue& Value);
+	void OnToggleFollow(const FInputActionValue& Value);
+	FVector2D GatherPan() const; // x = right, y = forward, each in [-1, 1]
+	bool TraceGround(const FVector& Where, float& OutZ) const; // false on a miss
+	void UpdateFocus(float DeltaSeconds, FVector2D Pan);
+	void PlaceEye();
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<UInputMappingContext> Mapping;
+	UPROPERTY() TObjectPtr<UInputAction> PanXAction;
+	UPROPERTY() TObjectPtr<UInputAction> PanYAction;
+	UPROPERTY() TObjectPtr<UInputAction> RotateAction;
+	UPROPERTY() TObjectPtr<UInputAction> ZoomAction;
+	UPROPERTY() TObjectPtr<UInputAction> FollowAction;
+
+	const UContentionCameraSettings* Settings = nullptr; // null if the config is invalid: the camera stays still
+	FVector Focus = FVector::ZeroVector; // cm, on the ground
+	float Yaw = 0.f;
+	float Height = 0.f;       // metres above the focus, eased towards TargetHeight
+	float TargetHeight = 0.f; // metres
+	int32 Band = INDEX_NONE;  // nearest zoom band, for the log line when it changes
+	bool bFollow = false;
+	bool bEdgePan = false;
+	bool bFocusPlaced = false; // jumped to the player's forces once the battle appears
+	bool bGroundKnown = false;
+	float LastEyeGround = -UE_BIG_NUMBER; // cm; until the first hit, no floor
+};

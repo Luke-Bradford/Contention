@@ -5,7 +5,6 @@
 
 #include "ContentionBattleView.generated.h"
 
-class ACameraActor;
 class UAnimSequence;
 class UMaterialInstanceDynamic;
 class USceneComponent;
@@ -21,6 +20,8 @@ class UContentionSimSubsystem;
 // target); nothing here feeds back into it (CLAUDE.md rule 3). Placeholder art: the engine's
 // template mannequins and basic shapes until the faction models (#43) exist.
 //
+// The camera is the player's (AContentionCameraPawn); this view tells it where the fighting is.
+//
 // -ContentionSeconds=<n> quits after n game seconds and logs the real frame rate (default: run until
 // closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
 // your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate).
@@ -32,8 +33,13 @@ class CONTENTION_API AContentionBattleView : public AActor
 public:
 	AContentionBattleView();
 	virtual void BeginPlay() override;
-	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
+
+	// Where the fighting is: the centre of where shots landed in the last few seconds; before contact, the
+	// centre of side 0's living soldiers. World space, cm. False if there is nothing to look at.
+	bool GetActionFocus(FVector& Out) const;
+	// Centre of a side's living soldiers (world space, cm). False if it has none (or the battle is not drawn).
+	bool GetSideCentre(int32 Side, FVector& Out) const;
 
 private:
 	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
@@ -55,10 +61,8 @@ private:
 	void SetPose(FSoldierView& View, EPose Pose, int32 Index);
 	float GroundAt(FVector2f Metres) const;
 	void DrawEvents(float Now);
-	void UpdateCamera(float Now);
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
-	UPROPERTY() TObjectPtr<ACameraActor> Camera;
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
 
 	USkeletalMesh* BodyMeshes[2] = {};
@@ -72,10 +76,8 @@ private:
 
 	TArray<FSoldierView> Views;
 	float StartTime = 0.f;
-	FVector CamFocus = FVector::ZeroVector;
 	struct FShotMark { float Time; FVector Where; };
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
-	bool bCamFocusSet = false;
 	FString CaptureDir;
 	float CaptureSeconds = 0.f; // 0 = run until closed
 	bool bAssetsReady = false;

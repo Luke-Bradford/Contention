@@ -8,6 +8,8 @@
 
 #include "ContentionSimSubsystem.generated.h"
 
+class AContentionBattleView;
+
 // Owns the authoritative simcore::World for a game world and steps it at the sim's fixed rate
 // (20 Hz) on an accumulator, independent of frame rate (ADR-0002, ADR-0005). Presentation reads
 // positions and events from here; it never writes to the sim (CLAUDE.md rule 3).
@@ -43,10 +45,13 @@ public:
 	// Combat events from every tick stepped since the last call, in order.
 	TArray<simcore::CombatEvent> ConsumeEvents();
 
+	// The view drawing the current battle, if any (the RTS camera follows it).
+	AContentionBattleView* GetBattleView() const;
+
 private:
 	TUniquePtr<simcore::DataLoadResult> Data;
 	TUniquePtr<simcore::World> Sim; // points into Data: reset it before Data changes
-	TWeakObjectPtr<AActor> View;
+	TWeakObjectPtr<AContentionBattleView> View;
 	double Accumulator = 0.0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;

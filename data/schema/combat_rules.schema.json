@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Line of sight, spotting, cover and suppression rules (data/combat_rules.json, #72). Every number is explained in docs/design/combat.md. Keys of terrain and unit_classes must cover every value of the matching enum in terrain.schema.json and units.schema.json.",
+  "type": "object",
+  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression"],
+  "additionalProperties": false,
+  "$defs": {
+    "coverClass": {"enum": ["none", "light", "heavy"]},
+    "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+    "positive": {"type": "number", "exclusiveMinimum": 0},
+    "coverRow": {
+      "type": "object",
+      "required": ["hit_mult", "block_chance", "block_pen", "supp_mult", "recovery_mult"],
+      "additionalProperties": false,
+      "properties": {
+        "hit_mult": {"$ref": "#/$defs/fraction", "description": "Multiplies the shooter's chance to hit a soldier in this cover."},
+        "block_chance": {"$ref": "#/$defs/fraction", "description": "Chance that a hit strikes the cover instead of the soldier."},
+        "block_pen": {"type": "integer", "minimum": 0, "description": "A round that strikes the cover stops if max(ke_pen, he_pen) <= block_pen, else passes through and hits."},
+        "supp_mult": {"$ref": "#/$defs/fraction", "description": "Multiplies suppression points received."},
+        "recovery_mult": {"type": "number", "minimum": 1, "description": "Multiplies suppression decay."}
+      }
+    },
+    "terrainRow": {
+      "type": "object",
+      "required": ["cover", "concealment", "opacity_per_m"],
+      "additionalProperties": false,
+      "properties": {
+        "cover": {"$ref": "#/$defs/coverClass", "description": "Cover for a soldier standing in a cell of this class."},
+        "concealment": {"$ref": "#/$defs/fraction", "description": "Spot range of a soldier in this class is multiplied by (1 - concealment)."},
+        "opacity_per_m": {"type": "number", "minimum": 0, "maximum": 1, "description": "Line-of-sight opacity added per metre of ray through this class; total >= 1 blocks."}
+      }
+    },
+    "featureRow": {
+      "type": "object",
+      "required": ["cover", "concealment", "opacity", "peek"],
+      "additionalProperties": false,
+      "properties": {
+        "cover": {"$ref": "#/$defs/coverClass"},
+        "concealment": {"$ref": "#/$defs/fraction"},
+        "opacity": {"$ref": "#/$defs/fraction", "description": "Opacity added per feature cell the ray crosses."},
+        "peek": {"type": "boolean", "description": "true: cells within los.peek_cells of either end of the ray add no opacity (you can see over/through it from right behind it)."}
+      }
+    },
+    "classRow": {
+      "type": "object",
+      "required": ["air", "spot_range_m", "signature", "suppressible", "uses_cover"],
+      "additionalProperties": false,
+      "properties": {
+        "air": {"type": "boolean", "description": "Air units are outside the 2D ground LOS model for now: they neither spot nor get spotted by it."},
+        "spot_range_m": {"type": "number", "minimum": 0, "maximum": 5000},
+        "signature": {"type": "number", "minimum": 0, "maximum": 5},
+        "suppressible": {"type": "boolean"},
+        "uses_cover": {"type": "boolean"}
+      }
+    },
+    "stateRow": {
+      "type": "object",
+      "required": ["enter", "exit", "acc_mult", "cooldown_mult", "speed_mult"],
+      "additionalProperties": false,
+      "properties": {
+        "enter": {"type": "number", "minimum": 0},
+        "exit": {"type": "number", "minimum": 0, "description": "Must be below enter (hysteresis)."},
+        "acc_mult": {"$ref": "#/$defs/fraction"},
+        "cooldown_mult": {"type": "number", "minimum": 1},
+        "speed_mult": {"$ref": "#/$defs/fraction"}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"type": "string"},
+    "los": {
+      "type": "object",
+      "required": ["peek_cells", "cover_reach_cells"],
+      "additionalProperties": false,
+      "properties": {
+        "peek_cells": {"type": "integer", "minimum": 0, "maximum": 8},
+        "cover_reach_cells": {"type": "integer", "minimum": 0, "maximum": 8}
+      }
+    },
+    "spotting": {
+      "type": "object",
+      "required": ["update_every_ticks", "memory_s", "fire_reveal_s"],
+      "additionalProperties": false,
+      "properties": {
+        "update_every_ticks": {"type": "integer", "minimum": 1, "maximum": 40},
+        "memory_s": {"type": "number", "minimum": 0},
+        "fire_reveal_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "posture": {
+      "type": "object",
+      "required": ["firing", "moving", "stationary", "pinned"],
+      "additionalProperties": false,
+      "properties": {
+        "firing": {"$ref": "#/$defs/positive"},
+        "moving": {"$ref": "#/$defs/positive"},
+        "stationary": {"$ref": "#/$defs/positive"},
+        "pinned": {"$ref": "#/$defs/positive"}
+      }
+    },
+    "cover": {
+      "type": "object",
+      "required": ["none", "light", "heavy"],
+      "additionalProperties": false,
+      "properties": {
+        "none": {"$ref": "#/$defs/coverRow"},
+        "light": {"$ref": "#/$defs/coverRow"},
+        "heavy": {"$ref": "#/$defs/coverRow"}
+      }
+    },
+    "terrain": {
+      "type": "object",
+      "required": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"],
+      "additionalProperties": {"$ref": "#/$defs/terrainRow"},
+      "propertyNames": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"]}
+    },
+    "features": {
+      "type": "object",
+      "required": ["hedge", "wall", "building", "hulk"],
+      "additionalProperties": {"$ref": "#/$defs/featureRow"},
+      "propertyNames": {"enum": ["hedge", "wall", "building", "hulk"]}
+    },
+    "unit_classes": {
+      "type": "object",
+      "required": ["infantry", "mbt", "ifv", "apc", "truck", "helicopter", "artillery", "aa", "drone", "engineer"],
+      "additionalProperties": {"$ref": "#/$defs/classRow"},
+      "propertyNames": {"enum": ["infantry", "mbt", "ifv", "apc", "truck", "helicopter", "artillery", "aa", "drone", "engineer"]}
+    },
+    "suppression": {
+      "type": "object",
+      "required": ["cap", "near_miss_radius_m", "near_miss_frac", "casualty_points", "casualty_radius_m", "quiet_s", "decay_per_s", "rally_s", "rally_mult", "states", "broken"],
+      "additionalProperties": false,
+      "properties": {
+        "cap": {"$ref": "#/$defs/positive"},
+        "near_miss_radius_m": {"$ref": "#/$defs/positive"},
+        "near_miss_frac": {"$ref": "#/$defs/fraction"},
+        "casualty_points": {"type": "number", "minimum": 0},
+        "casualty_radius_m": {"type": "number", "minimum": 0},
+        "quiet_s": {"type": "number", "minimum": 0},
+        "decay_per_s": {"$ref": "#/$defs/positive"},
+        "rally_s": {"type": "number", "minimum": 0},
+        "rally_mult": {"type": "number", "minimum": 1},
+        "states": {
+          "type": "object",
+          "required": ["suppressed", "pinned"],
+          "additionalProperties": false,
+          "properties": {
+            "suppressed": {"$ref": "#/$defs/stateRow"},
+            "pinned": {"$ref": "#/$defs/stateRow"}
+          }
+        },
+        "broken": {
+          "type": "object",
+          "required": ["enter_mean", "exit_mean", "fallback_m"],
+          "additionalProperties": false,
+          "properties": {
+            "enter_mean": {"type": "number", "minimum": 0},
+            "exit_mean": {"type": "number", "minimum": 0},
+            "fallback_m": {"type": "number", "minimum": 0}
+          }
+        }
+      }
+    }
+  }
+}
