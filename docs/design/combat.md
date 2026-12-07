@@ -346,7 +346,8 @@ broken). A squad that is not broken **breaks** when the mean ≥ `broken.enter_m
 **Fun first:** breaking takes sustained fire on most of a squad (a mean of 80); an MG alone usually
 pins its target and frightens its neighbours but leaves the mean near 50. Artillery and flanking fire
 break squads. Dropping every order while broken was the first draft; `orders.md` §6.2 softens it to
-"steer the run, don't stop it" until the PO decides after a playtest. A slower morale meter (casualties, leaders, isolation) is a later issue.
+"steer the run, don't stop it" until the PO decides after a playtest. A slower morale meter
+(casualties, leaders, isolation) is a later issue.
 
 ### 4.5 Worked examples (suppression)
 - **MG on a man in the open.** GPMG at 200 rounds/min: a shot every round(1200/200) = 6 ticks, 6 points

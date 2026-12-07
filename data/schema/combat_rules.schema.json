@@ -174,9 +174,9 @@
       }
     },
     "orders": {
-      "description": "Player orders (#115): move paces, return fire and fall back. Rules: docs/design/orders.md.",
+      "description": "Player orders (#115): move paces and return fire. Fall back runs suppression.broken.fallback_m (one distance for both). Rules: docs/design/orders.md.",
       "type": "object",
-      "required": ["pace", "return_fire_s", "fall_back_m"],
+      "required": ["pace", "return_fire_s"],
       "additionalProperties": false,
       "properties": {
         "pace": {
@@ -189,8 +189,7 @@
             "careful": {"$ref": "#/$defs/paceRow"}
           }
         },
-        "return_fire_s": {"type": "number", "minimum": 0, "maximum": 60},
-        "fall_back_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 500}
+        "return_fire_s": {"type": "number", "minimum": 0, "maximum": 60}
       }
     }
   }
