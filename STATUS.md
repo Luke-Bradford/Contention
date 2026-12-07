@@ -27,7 +27,7 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules (#2, #3) | Next, once the editor build finishes |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `4c59e0d04e3e3845`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `0459fdbbda33cd80` |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `4c59e0d04e3e3845`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `4439f3fe891fddd6` (since #20: the data hash covers terrain rules) |
 
 ## Log
 ### 2026-12-07 (session 5: art direction, hybrid pipeline proof)

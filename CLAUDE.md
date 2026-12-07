@@ -52,6 +52,7 @@ simcore/build/simcli --seed 1 --squads 250 --size 8 --ticks 1200   # benchmark +
 simcore/build/pathbench --size 1024 --queries 200                   # A* throughput + result hash
 
 python3 tools/data/validate.py   # check data files against schemas
+clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip clang-format==22.1.3); CI checks
 ```
 
 ## Workflow
