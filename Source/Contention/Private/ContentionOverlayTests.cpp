@@ -1,6 +1,8 @@
 #include "ContentionOverlay.h"
 #include "Misc/AutomationTest.h"
 
+#include <limits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // Run: UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.Overlay;Quit" -unattended
@@ -31,6 +33,26 @@ bool FContentionOverlayTokensTest::RunTest(const FString&)
 	TestFalse(TEXT("unknown name rejected"), Apply({TEXT("los"), TEXT("paths")}, None).IsSet());
 	TestTrue(TEXT("error names the token"), Error.Contains(TEXT("paths")));
 	TestFalse(TEXT("a lone sign is not a name"), Apply({TEXT("+")}, None).IsSet());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionOverlayStartupTest, "Contention.Overlay.StartupTokens",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionOverlayStartupTest::RunTest(const FString&)
+{
+	FString Error;
+	auto Start = [&](const TCHAR* Value, uint32 Current) {
+		return ApplyTokens(StartupTokens(Value), Current, Error);
+	};
+	TestEqual(TEXT("names turn on"), Start(TEXT("squads, los"), None).Get(99), static_cast<uint32>(Squads | Los));
+	TestEqual(TEXT("names never toggle off"), Start(TEXT("los"), Los).Get(99), static_cast<uint32>(Los));
+	TestEqual(TEXT("all"), Start(TEXT("all"), None).Get(99), static_cast<uint32>(All));
+	TestEqual(TEXT("ALL, any case"), Start(TEXT("ALL"), None).Get(99), static_cast<uint32>(All));
+	TestEqual(TEXT("none"), Start(TEXT("none"), All).Get(99), static_cast<uint32>(None));
+	TestEqual(TEXT("all then -grid"), Start(TEXT("all,-grid"), None).Get(99), static_cast<uint32>(All & ~Grid));
+	TestEqual(TEXT("empty entries skipped"), Start(TEXT(",los,,"), None).Get(99), static_cast<uint32>(Los));
+	TestFalse(TEXT("unknown name rejected"), Start(TEXT("paths"), None).IsSet());
 	return true;
 }
 
@@ -84,7 +106,7 @@ bool FContentionOverlayColourTest::RunTest(const FString&)
 	TestTrue(TEXT("clear is green"), Clear.G > Clear.R);
 	TestTrue(TEXT("blocked is red"), Blocked.R > Blocked.G);
 	TestTrue(TEXT("thick but clear is not red"), Thick.G > 0.5f);
-	TestEqual(TEXT("NaN counts as blocked"), LosColour(NAN), Blocked);
+	TestEqual(TEXT("NaN counts as blocked"), LosColour(std::numeric_limits<float>::quiet_NaN()), Blocked);
 	TestEqual(TEXT("over 1 counts as blocked"), LosColour(7.f), Blocked);
 	TestEqual(TEXT("no feature, nothing drawn"), FeatureColour(simcore::Feature::None).A, 0.f);
 	for (uint8 T = 0; T < simcore::kTerrainClassCount; ++T)

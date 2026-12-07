@@ -38,12 +38,7 @@ void AContentionHUD::BeginPlay()
 	FString Start;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionOverlay="), Start, false))
 	{
-		TArray<FString> Tokens;
-		Start.ParseIntoArray(Tokens, TEXT(","));
-		for (FString& Token : Tokens)
-		{
-			Token = TEXT("+") + Token.TrimStartAndEnd(); // on, never toggled off
-		}
+		const TArray<FString> Tokens = ContentionOverlay::StartupTokens(Start);
 		FString Error;
 		if (const TOptional<uint32> Mask = ContentionOverlay::ApplyTokens(Tokens, ContentionOverlay::GetMask(), Error))
 		{

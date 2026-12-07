@@ -88,6 +88,24 @@ TOptional<uint32> ApplyTokens(TConstArrayView<FString> Tokens, uint32 Current, F
 	return Mask;
 }
 
+TArray<FString> StartupTokens(const FString& CommandLineValue)
+{
+	TArray<FString> Tokens;
+	CommandLineValue.ParseIntoArray(Tokens, TEXT(","));
+	for (FString& Token : Tokens)
+	{
+		Token.TrimStartAndEndInline();
+		const bool bKeyword =
+			Token.Equals(TEXT("all"), ESearchCase::IgnoreCase) || Token.Equals(TEXT("none"), ESearchCase::IgnoreCase);
+		const bool bSigned = Token.StartsWith(TEXT("+")) || Token.StartsWith(TEXT("-"));
+		if (!Token.IsEmpty() && !bKeyword && !bSigned)
+		{
+			Token = TEXT("+") + Token; // on, never toggled off
+		}
+	}
+	return Tokens;
+}
+
 FString Describe(uint32 Mask)
 {
 	TArray<FString> Names;

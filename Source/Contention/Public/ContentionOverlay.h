@@ -41,6 +41,9 @@ inline bool IsOn(EOverlay Overlay) { return (GetMask() & Overlay) != 0; }
 // Applies console tokens to Current: `name` toggles, `+name` on, `-name` off, `all`, `none`, in order. Unknown
 // tokens: returns unset and says which in OutError (Current is not partly changed).
 CONTENTION_API TOptional<uint32> ApplyTokens(TConstArrayView<FString> Tokens, uint32 Current, FString& OutError);
+// The tokens for a -ContentionOverlay=a,b command-line value: comma-separated, each overlay name turned on (`+name`,
+// never toggled), `all` / `none` kept as they are.
+CONTENTION_API TArray<FString> StartupTokens(const FString& CommandLineValue);
 // "squads los" (the names of the overlays on, in display order), or "none".
 CONTENTION_API FString Describe(uint32 Mask);
 

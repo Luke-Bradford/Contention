@@ -26,7 +26,9 @@ constexpr float MarkHeightCm = 230.f;  // spotting marks above the head
 constexpr float GridLiftCm = 15.f;     // grid cells drawn just above the ground
 constexpr int32 GridRadiusCells = 48;  // cells drawn each way from the screen centre (97 x 97 = 2 m x 194 m)
 constexpr float MinCellPixels = 6.f;   // cell outlines drawn only while a cell is at least this big on screen
-constexpr int32 MaxLosRays = 4000;     // per frame: keeps a big selection from stalling the frame
+// LOS rays (losOpacity calls) per frame: keeps a big selection from stalling the frame. Only the rays are capped:
+// target lines and spot-range rings, one per selected soldier at most, are always drawn.
+constexpr int32 MaxLosRays = 4000;
 const FLinearColor OwnColour(0.35f, 0.9f, 0.47f, 1.f);
 const FLinearColor EnemyColour(1.f, 0.4f, 0.3f, 1.f);
 const FLinearColor TextColour(0.95f, 0.95f, 0.9f, 1.f);
