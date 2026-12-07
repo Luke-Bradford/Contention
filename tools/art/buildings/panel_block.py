@@ -477,14 +477,15 @@ def rebar(b: Builder, a: Vector, c: Vector, out: Vector, rng: random.Random, spa
         tip_dir = Matrix.Rotation(droop, 3, axis) @ out
         if tip_dir.z > 0:  # rotated the wrong way about this axis: the same bend the other way points down
             tip_dir = Matrix.Rotation(-droop, 3, axis) @ out
-        assert tip_dir.z <= 1e-9 and abs(tip_dir.angle(out) - droop) < 1e-6, "rebar must bend down by droop"
+        if not (tip_dir.z <= 1e-9 and abs(tip_dir.angle(out) - droop) < 1e-6):
+            raise ValueError("rebar must bend down by droop")
         start = len(b.bm.verts)
         r = 0.008
         b.box((-r, -r, 0.0), (r, r, length), REBAR)
         frame = tip_dir.to_track_quat("Z", "Y").to_matrix()
         b.bm.verts.ensure_lookup_table()  # index only this bar's verts: no full copy per bar
-        for i in range(start, len(b.bm.verts)):
-            v = b.bm.verts[i]
+        for vi in range(start, len(b.bm.verts)):
+            v = b.bm.verts[vi]
             v.co = root + frame @ v.co
 
 
