@@ -46,9 +46,10 @@ FString UContentionHudSettings::Validate() const
 			return TEXT("gaps, paddings, offsets and anchor heights must not be negative");
 		}
 	}
-	if (MaxPips < 1 || MaxSmallCards < 1 || DeclutterMaxMoves < 0 || UnderFireTicks < 1 || ContactHaltTicks < 1)
+	if (MaxPips < 1 || MaxSmallCards < 1 || SmallCardsPerRow < 1 || DeclutterMaxMoves < 0 || UnderFireTicks < 1
+		|| ContactHaltTicks < 1)
 	{
-		return TEXT("MaxPips, MaxSmallCards, UnderFireTicks and ContactHaltTicks must be at least 1; "
+		return TEXT("MaxPips, MaxSmallCards, SmallCardsPerRow, UnderFireTicks and ContactHaltTicks must be at least 1; "
 					"DeclutterMaxMoves must not be negative");
 	}
 	return FString();

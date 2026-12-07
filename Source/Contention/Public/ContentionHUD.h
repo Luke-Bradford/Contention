@@ -62,6 +62,7 @@ private:
 		float GapPixels = 0.f);
 	float CmPerPixelAt(const FVector& Where) const;
 	void DrawSelection();
+	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
 	void DrawDragBox();
 
 	// Player HUD (#138), ContentionHUDPlayer.cpp.

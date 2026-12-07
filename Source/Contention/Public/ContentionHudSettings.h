@@ -69,6 +69,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SmallCardGapPixels = 0.f;
 	// Up to this many squads selected: small cards; more: one summary line per unit type.
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 MaxSmallCards = 0;
+	// Small cards wrap after this many, so a full row stays clear of the centred order bar (8 x 100 px would not).
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 SmallCardsPerRow = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SummaryLinePixels = 0.f;
 	// "Halted: contact" shows for this many sim steps after the event (hud.md 5.3).
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 ContactHaltTicks = 0;

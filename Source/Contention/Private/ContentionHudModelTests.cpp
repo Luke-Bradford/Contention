@@ -186,7 +186,7 @@ bool FContentionHudDeclutterTest::RunTest(const FString&)
 	TArray<FIconBox> Two = {{FVector2D(400, 300), Size, false, 0}, {FVector2D(400, 305), Size, false, 1}};
 	At = Declutter(Two, 2.f, 3);
 	TestEqual(TEXT("lower on screen placed first"), At[1].Y, 305.0);
-	TestEqual(TEXT("the other moves"), At[0].Y, 285.0);
+	TestEqual(TEXT("the other moves up from its own anchor"), At[0].Y, 280.0);
 	TArray<FIconBox> Apart = {{FVector2D(100, 300), Size, false, 0}, {FVector2D(200, 300), Size, false, 1}};
 	At = Declutter(Apart, 2.f, 3);
 	TestEqual(TEXT("no overlap, no move"), At[1].Y, 300.0);

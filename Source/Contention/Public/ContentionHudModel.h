@@ -10,6 +10,9 @@
 // stated.
 namespace ContentionHud
 {
+// The selection green (#94): selection rings, drag box, selected outlines, normal-pace move lines (hud.md 1).
+inline const FLinearColor SelectionGreen(0.35f, 0.9f, 0.47f, 1.f);
+
 // --- Squad identity (hud.md section 4) ---------------------------------------------------------------------------
 
 // The unit glyph inside an icon frame (simplified APP-6).
@@ -104,7 +107,7 @@ struct FOrderInputs
 	bool bMoving = false;
 	bool bFallingBack = false; // TODO(#120): simcore::Squad::fallingBack
 	EPace Pace = EPace::Normal;
-	// Sim ticks since the squad's last ContactHalt event (TODO(#137): the event), or NoContactHalt.
+	// Sim ticks since the squad's last ContactHalt event (TODO(#118): the event, with careful pace), or NoContactHalt.
 	uint32 TicksSinceContactHalt = NoContactHalt;
 };
 

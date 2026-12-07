@@ -4,7 +4,7 @@
 // rule 3). The rules (names, states, labels, declutter) are in ContentionHudModel.h, tested on their own.
 //
 // Not built yet, drawn as their defaults until the sim exposes them (each TODO names the issue):
-// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#137). Enemy icons and fog
+// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118). Enemy icons and fog
 // of war are #139; toasts #140.
 
 #include "CanvasItem.h"
@@ -31,8 +31,6 @@ using ContentionCoords::CmPerMetre;
 const FLinearColor White(1.f, 1.f, 1.f, 1.f);
 const FLinearColor Shadow(0.f, 0.f, 0.f, 0.8f);
 const FLinearColor EmptyPip(0.15f, 0.15f, 0.15f, 0.9f);
-// The selection green of #94 (AContentionHUD's SelectedColour in ContentionHUD.cpp): hud.md 1 reuses it as built.
-const FLinearColor SelectionGreen(0.35f, 0.9f, 0.47f, 1.f);
 constexpr int32 OvalSegments = 16;
 
 FLinearColor Lin(const FColor& C)
@@ -191,7 +189,7 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
 		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
-		// TODO(#137): V.Order.TicksSinceContactHalt from the ContactHalt event.
+		// TODO(#118): V.Order.TicksSinceContactHalt from the ContactHalt event.
 		const float Up = V.bVehicle ? HudSettings->VehicleAnchorUpMetres : HudSettings->AnchorUpMetres;
 		V.Anchor = LeaderAt + FVector(0.f, 0.f, Up * CmPerMetre);
 		Out.Add(V);
@@ -512,11 +510,15 @@ void AContentionHUD::DrawPanel(const TArray<FSquadView>& Squads)
 	}
 	else if (Selected.Num() <= HudSettings->MaxSmallCards)
 	{
-		float X = M;
-		for (const FSquadView* Q : Selected)
+		// Rows of SmallCardsPerRow, first row on top, so the cards stay clear of the order bar in the middle.
+		const int32 PerRow = HudSettings->SmallCardsPerRow;
+		const int32 Rows = (Selected.Num() + PerRow - 1) / PerRow;
+		const float StepX = Px(HudSettings->SmallCardPixels.X + HudSettings->SmallCardGapPixels);
+		const float StepY = Px(HudSettings->SmallCardPixels.Y + HudSettings->SmallCardGapPixels);
+		const float Top = Bottom - Px(HudSettings->SmallCardPixels.Y) - (Rows - 1) * StepY;
+		for (int32 I = 0; I < Selected.Num(); ++I)
 		{
-			DrawSmallCard(*Q, FVector2D(X, Bottom - Px(HudSettings->SmallCardPixels.Y)));
-			X += Px(HudSettings->SmallCardPixels.X + HudSettings->SmallCardGapPixels);
+			DrawSmallCard(*Selected[I], FVector2D(M + (I % PerRow) * StepX, Top + (I / PerRow) * StepY));
 		}
 	}
 	else
@@ -726,7 +728,7 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 		const EFireMode Mode = B == EOrderButton::FireAtWill ? EFireMode::FireAtWill
 			: B == EOrderButton::ReturnFire				   ? EFireMode::ReturnFire
 														   : EFireMode::HoldFire;
-		return Selected.ContainsByPredicate([](const FSquadView*) { return true; })
+		return !Selected.IsEmpty()
 			&& !Selected.ContainsByPredicate([Mode](const FSquadView* Q) { return Q->FireMode != Mode; });
 	};
 	const TOptional<EPace> Armed = PC ? PC->GetArmedPace() : TOptional<EPace>();

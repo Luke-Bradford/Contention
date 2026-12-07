@@ -77,7 +77,6 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnStop(const FInputActionValue& Value);
 	void OnCancel(const FInputActionValue& Value);
-	void OnRightPressed(); // shared by the move key: blocked over the HUD
 	AContentionHUD* GetContentionHud() const;
 	bool HandleHudClick(const FContentionHudHit& Hit, bool bAdd); // true if the HUD took the click
 	void PressButton(ContentionHud::EOrderButton Button);
