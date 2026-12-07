@@ -223,6 +223,66 @@ class MapChecks(unittest.TestCase):
         self.assertFalse(self.mc.inside((2, 4), square))  # north edge is out
 
 
+class Formations(unittest.TestCase):
+    """data/formations.csv is checked against its schema, one row per shape (#102)."""
+
+    HEADER = "id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor"
+    ROWS = {"line": "line,5,0,2,2,1.25,0.75",
+            "wedge": "wedge,5,5,2,2,1.25,0.75",
+            "column": "column,0,4,2,2,1.25,0.75"}
+
+    def check(self, lines, header=HEADER):
+        """Errors for a formations.csv made of `lines`, as validate.main() would report them."""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "schema").mkdir()
+            schema = validate.DATA / "schema" / "formations.schema.json"
+            (Path(d) / "schema" / schema.name).write_text(schema.read_text(encoding="utf-8"), encoding="utf-8")
+            (Path(d) / "formations.csv").write_text("\n".join([header, *lines]) + "\n", encoding="utf-8")
+            old, validate.DATA = validate.DATA, Path(d)
+            try:
+                errors = []
+                rows = validate.load_rows("formations.csv", "formations.schema.json", errors, key="id")
+                allowed = validate.load_schema("formations.schema.json")["properties"]["id"]["enum"]
+                errors += [f"formations.csv: no row for id '{v}'"
+                           for v in validate.missing_keys(rows, "id", allowed)]
+                return errors
+            finally:
+                validate.DATA = old
+
+    def edited(self, shape, column, value):
+        names = self.HEADER.split(",")
+        cells = self.ROWS[shape].split(",")
+        cells[names.index(column)] = value
+        return [",".join(cells) if k == shape else r for k, r in self.ROWS.items()]
+
+    def test_repository_rows_are_clean(self):
+        self.assertEqual(self.check(self.ROWS.values()), [])
+
+    def test_missing_shape_fails(self):
+        errors = self.check([self.ROWS["line"], self.ROWS["wedge"]])
+        self.assertIn("formations.csv: no row for id 'column'", errors)
+
+    def test_duplicate_shape_fails(self):
+        errors = self.check([*self.ROWS.values(), self.ROWS["wedge"]])
+        self.assertTrue(any("duplicate" in e and "wedge" in e for e in errors), errors)
+
+    def test_line_with_depth_fails(self):
+        self.assertNotEqual(self.check(self.edited("line", "back_spacing_m", "2")), [])
+
+    def test_column_with_width_fails(self):
+        self.assertNotEqual(self.check(self.edited("column", "side_spacing_m", "3")), [])
+
+    def test_hurry_below_one_fails(self):
+        self.assertNotEqual(self.check(self.edited("wedge", "hurry_factor", "0.9")), [])
+
+    def test_ease_above_one_fails(self):
+        self.assertNotEqual(self.check(self.edited("wedge", "ease_factor", "1.2")), [])
+
+    def test_unknown_column_fails(self):
+        lines = [r + ",x" for r in self.ROWS.values()]
+        self.assertNotEqual(self.check(lines, header=self.HEADER + ",extra"), [])
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)

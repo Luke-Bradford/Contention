@@ -169,7 +169,9 @@ def main() -> int:
     # to a default it would have to hard-code.
     rule_counts: list[int] = []
     for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
-                                       ("mobility.csv", "mobility.schema.json", "id")):
+                                       ("mobility.csv", "mobility.schema.json", "id"),
+                                       # Formations (#76, #102): one row per shape; Auto has no row.
+                                       ("formations.csv", "formations.schema.json", "id")):
         rows = load_rows(csv_name, schema_name, errors, key=key)
         rule_counts.append(len(rows))
         allowed = load_schema(schema_name)["properties"][key]["enum"]
@@ -247,7 +249,7 @@ def main() -> int:
             print("  -", e)
         return 1
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
-          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, "
+          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, {rule_counts[2]} formations, "
           f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
           f"{map_count} map(s), {scenario_count} scenario(s).")
     return 0
