@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--map-file needs --data; --scenario needs --map-file\n");
         return 2;
     }
+    if (demo && !mapFile.empty()) {
+        std::fprintf(stderr,
+                     "--demo and --map-file are exclusive (use --scenario demo for the map's demo forces)\n");
+        return 2;
+    }
     MapLoadResult loadedMap;
     std::optional<LoadedScenario> scenario;
     if (!mapFile.empty()) {

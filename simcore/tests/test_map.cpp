@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "simcore/data.h"
+#include "simcore/los.h"
 #include "simcore/map.h"
 #include "simcore/world.h"
 
@@ -402,6 +403,42 @@ TEST_CASE("map loader: untrusted input gives errors, never a grid") {
         "unknown building kind");
 }
 
+TEST_CASE("map loader: hostile sizes are capped before any work is done") {
+    const TerrainRules& rules = realData().terrain;
+    // A crest with more points than any shape may have.
+    std::string crest = "[";
+    for (int i = 0; i < 1025; ++i)
+        crest += std::string(i ? "," : "") + "[" + std::to_string(i % 100) + ", 5]";
+    crest += "]";
+    auto r = parseMapJson(
+        smallMap("[]", "[]",
+                 R"([{"id": "g", "crest": )" + crest + R"(, "height_m": 5, "half_width_m": 10}])"),
+        "t.json", rules);
+    CHECK(hasError(r.errors, "more than 1024 points"));
+
+    // More entries than an array may hold.
+    std::string many = "[";
+    for (int i = 0; i < 4097; ++i)
+        many += std::string(i ? "," : "") + R"({"id": "h", "type": "hedge", "line": [[0, 0], [2, 0]]})";
+    many += "]";
+    r = parseMapJson(smallMap("[]", many), "t.json", rules);
+    CHECK(hasError(r.errors, "more than 4096 entries"));
+
+    // Each shape within limits, but the total work is too much: 1000-point wide ridges on a 4096 m map.
+    std::string wide = "[";
+    for (int i = 0; i < 1000; ++i)
+        wide += std::string(i ? "," : "") + "[" + std::to_string(i * 4) + ", 2000]";
+    wide += "]";
+    std::string ridges = "[";
+    for (int i = 0; i < 20; ++i)
+        ridges += std::string(i ? "," : "") + R"({"id": "g", "crest": )" + wide +
+                  R"(, "height_m": 5, "half_width_m": 2048})";
+    ridges += "]";
+    r = parseMapJson(smallMap("[]", "[]", ridges, "4096"), "t.json", rules);
+    CHECK_FALSE(r.map.has_value());
+    CHECK(hasError(r.errors, "too complex to rasterise"));
+}
+
 TEST_CASE("features.csv: every feature needs a row; feeds costs and the data hash") {
     DataLoadResult a;
     parseFeaturesCsv("id,mult_foot,mult_wheeled,mult_tracked,height_m\nhedge,4.0,0,2.0,2.0\n", "features.csv",
@@ -430,13 +467,21 @@ TEST_CASE("features.csv: every feature needs a row; feeds costs and the data has
     CHECK(hasError(dup.errors, "duplicate id 'hedge'"));
 }
 
-TEST_CASE("map loader: the loaded grid drives line of sight in the World") {
-    // The World hashes the grid it is given, so the same map and scenario give the same state hash.
+TEST_CASE("map loader: the loaded grid blocks line of sight and enters the World hash") {
     const DataTables& data = realData();
+    REQUIRE(data.combat);
     const auto map =
         loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", data.terrain);
     REQUIRE(map.ok());
-    World with({.seed = 1, .data = &data, .grid = &map.map->grid});
+    const GameplayGrid* grid = &map.map->grid;
+    // Across the farm building at (240, 230): blocked. Over open ground in the south-west corner: clear.
+    REQUIRE(grid->featureAt(240, 230) == Feature::Building);
+    CHECK(losOpacity(grid, *data.combat, {230, 230}, {250, 230}) >= Scalar(1));
+    CHECK(losOpacity(grid, *data.combat, {0, 0}, {10, 0}) == Scalar(0));
+    // Without a grid (the endless plain) the same ray is clear.
+    CHECK(losOpacity(nullptr, *data.combat, {230, 230}, {250, 230}) == Scalar(0));
+    // The World hashes the grid it is given.
+    World with({.seed = 1, .data = &data, .grid = grid});
     World without({.seed = 1, .data = &data});
     CHECK(with.stateHash() != without.stateHash());
 }

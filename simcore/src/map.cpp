@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
@@ -19,6 +20,12 @@ constexpr std::int64_t kMaxMapSizeM = 4096;
 constexpr std::int64_t kMaxHalfWidthCells = 8;
 constexpr std::int64_t kMinRidgeHalfWidthM = 2, kMaxRidgeHalfWidthM = 2048;
 constexpr double kMaxRidgeHeightM = 200, kMaxBuildingHeightM = 60;
+// Untrusted input caps (not in the schema): entries per array, points per shape, and a budget on the
+// rasterisation work (cells tested x edges), so a hostile file fails fast instead of hanging the loader.
+// Map 01 uses ~0.1% of the work budget.
+constexpr std::size_t kMaxEntries = 4096;
+constexpr std::size_t kMaxShapePoints = 1024;
+constexpr std::int64_t kMaxRasterWork = std::int64_t(1) << 28;
 
 constexpr std::string_view kBuildingKinds[] = {"house", "shop", "church", "barn", "shed"};
 
@@ -48,6 +55,16 @@ class Reader {
         const JsonValue* v = member(obj, key, path);
         if (v && v->kind != JsonValue::Kind::Array) {
             fail(join(path, key), "must be an array");
+            return nullptr;
+        }
+        return v;
+    }
+
+    // A top-level list of entries (terrain, relief, features, sides, forces), at most kMaxEntries long.
+    const JsonValue* entries(const JsonValue& obj, std::string_view key) {
+        const JsonValue* v = array(obj, key, "");
+        if (v && v->items.size() > kMaxEntries) {
+            fail(std::string(key), "has more than " + std::to_string(kMaxEntries) + " entries");
             return nullptr;
         }
         return v;
@@ -110,6 +127,10 @@ class Reader {
         const JsonValue* arr = array(obj, key, path);
         if (!arr) return std::nullopt;
         const std::string here = join(path, key);
+        if (arr->items.size() > kMaxShapePoints) {
+            fail(here, "has more than " + std::to_string(kMaxShapePoints) + " points");
+            return std::nullopt;
+        }
         if (arr->items.size() < minPoints) {
             fail(here, "needs at least " + std::to_string(minPoints) + " points");
             return std::nullopt;
@@ -228,6 +249,27 @@ bool cutsGaps(TerrainClass t) {
     return t == TerrainClass::Road || t == TerrainClass::Track;
 }
 
+// Cells in the bounding box of `pts` grown by `marginM` metres (an upper bound on the cells a shape tests).
+std::int64_t boxCells(const std::vector<MapPoint>& pts, std::int64_t marginM) {
+    std::int64_t minX = pts[0].x, maxX = minX, minY = pts[0].y, maxY = minY;
+    for (const MapPoint& p : pts) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    return ((maxX - minX + 2 * marginM) / 2 + 3) * ((maxY - minY + 2 * marginM) / 2 + 3);
+}
+
+// Upper bound on the cells the walk of a polyline visits (at most 3 per step, plus each start cell).
+std::int64_t walkCells(const std::vector<MapPoint>& line) {
+    std::int64_t n = 0;
+    for (std::size_t i = 0; i + 1 < line.size(); ++i)
+        n += 3 * (std::abs(line[i + 1].x / 2 - line[i].x / 2) + std::abs(line[i + 1].y / 2 - line[i].y / 2)) +
+             1;
+    return n;
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -327,7 +369,7 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     }
 
     std::vector<TerrainEntry> terrain;
-    if (const JsonValue* arr = r.array(*doc, "terrain", "")) {
+    if (const JsonValue* arr = r.entries(*doc, "terrain")) {
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string path = Reader::index("terrain", i);
@@ -360,7 +402,7 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     }
 
     std::vector<Ridge> ridges;
-    if (const JsonValue* arr = r.array(*doc, "relief", "")) {
+    if (const JsonValue* arr = r.entries(*doc, "relief")) {
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string path = Reader::index("relief", i);
@@ -379,7 +421,7 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     }
 
     std::vector<FeatureEntry> features;
-    if (const JsonValue* arr = r.array(*doc, "features", "")) {
+    if (const JsonValue* arr = r.entries(*doc, "features")) {
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string path = Reader::index("features", i);
@@ -415,6 +457,24 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
         }
     }
     if (!out.errors.empty()) return out;
+
+    // Bound the work before doing it. Every term is small (points < 4096 m, <= 1024 points, <= 4096
+    // entries), so the sum cannot overflow before the check stops it.
+    std::int64_t work = 0;
+    for (const TerrainEntry& t : terrain)
+        work += t.polygon.empty()
+                    ? walkCells(t.line) * (2 * t.halfWidthCells + 1) * (2 * t.halfWidthCells + 1)
+                    : boxCells(t.polygon, 2) * std::int64_t(t.polygon.size());
+    for (const Ridge& g : ridges)
+        work += boxCells(g.crest, g.halfWidthM) * std::int64_t(g.crest.size());
+    for (const FeatureEntry& f : features)
+        work += f.type == Feature::Building ? boxCells(f.shape, 2) * std::int64_t(f.shape.size())
+                                            : walkCells(f.shape);
+    if (work > kMaxRasterWork) {
+        r.fail("", "too complex to rasterise (" + std::to_string(work) + " steps, limit " +
+                       std::to_string(kMaxRasterWork) + "): fewer or simpler shapes");
+        return out;
+    }
 
     // 1. Terrain classes: default, then every entry in file order (later entries win).
     const std::uint32_t cells = map.sizeM / 2;
@@ -516,7 +576,7 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
     if (auto v = r.string(*doc, "id", "")) s.id = *v;
     if (auto v = r.string(*doc, "map", "")) s.map = *v;
 
-    if (const JsonValue* arr = r.array(*doc, "sides", "")) {
+    if (const JsonValue* arr = r.entries(*doc, "sides")) {
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string path = Reader::index("sides", i);
@@ -536,7 +596,7 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
         }
     }
 
-    if (const JsonValue* arr = r.array(*doc, "forces", "")) {
+    if (const JsonValue* arr = r.entries(*doc, "forces")) {
         for (std::size_t i = 0; i < arr->items.size(); ++i) {
             const JsonValue& e = arr->items[i];
             const std::string path = Reader::index("forces", i);
