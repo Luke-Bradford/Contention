@@ -162,7 +162,8 @@ Read-only, per tick:
 **Events** (output only, like `SquadBroken`; not hashed): `PointNeutralised` (point, previous owner),
 `PointCaptured` (point, new owner), `MatchEnded` (outcome).
 
-**HUD (Unreal, grey box):**
+**HUD (Unreal, grey box):** the full layout, sizes and the point chips that replace the per-side pips are
+in `hud.md` §7.5 and §9 (#135); this list is the summary.
 - each point as a ground circle of `radius_m` in the owner's faction colour (`factions.json` →
   `colour`), grey if none; a ring filling with `|m| / C` in the colour of the side the meter leans to; a
   flashing outline while contested (`a > 0 and b > 0`); its `name` above it;
