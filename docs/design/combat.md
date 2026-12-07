@@ -335,14 +335,18 @@ broken). A squad that is not broken **breaks** when the mean ≥ `broken.enter_m
   (none → no fall-back). The squad is ordered to move to
   `centroid + normalise(centroid − lastThreat) × fallback_m (50 m)`, clamped into the map, through the
   normal pathfinder. If centroid = lastThreat, no move.
-- While broken: members do not fire (they keep no target; cooldowns still count down), move at full
-  speed (ignore `speed_mult`), and the player's orders to the squad are dropped.
+- While broken: members do not fire (they keep no target; cooldowns still count down) and move at full
+  speed (ignore `speed_mult`). The fall-back is the player's Fall back order (`orders.md` §6), so it runs
+  at the fast pace (2.4 m/s).
+- Orders while broken (**PO taste call open**; recommended default, `orders.md` §6.2 rule B): the
+  player may steer the run (Fall back, or a Move no closer to the threat); Stop, Engage, Face and moves
+  toward the threat are dropped with an `OrderDropped` event; a fire-mode change is kept for the rally.
 - On rallying: the squad stops where it is, its members' states apply again, orders work again.
 
 **Fun first:** breaking takes sustained fire on most of a squad (a mean of 80); an MG alone usually
 pins its target and frightens its neighbours but leaves the mean near 50. Artillery and flanking fire
-break squads. Dropping orders while broken is the harshest rule here; the lead may soften it after a
-playtest. A slower morale meter (casualties, leaders, isolation) is a later issue.
+break squads. Dropping every order while broken was the first draft; `orders.md` §6.2 softens it to
+"steer the run, don't stop it" until the PO decides after a playtest. A slower morale meter (casualties, leaders, isolation) is a later issue.
 
 ### 4.5 Worked examples (suppression)
 - **MG on a man in the open.** GPMG at 200 rounds/min: a shot every round(1200/200) = 6 ticks, 6 points
@@ -374,13 +378,13 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
   hit rate over 20,000 shots is 0.3 × the calm rate (± 0.01 absolute). A 4-man squad with every value
   set to 85 and `lastThreat` 100 m east, with a spotted enemy in its weapons' range and LOS (so a pinned
   but unbroken squad would fire), breaks the same tick: it fires no `Shot` while broken, moves
-  west, and a player move order sent while it is broken has no effect; once the mean decays below 40
-  it rallies and stops where it is.
+  west, and a player move order toward the threat sent while it is broken has no effect (the full
+  order rules are T-ORD-10 in `orders.md`); once the mean decays below 40 it rallies and stops where it is.
 
 ---
 
 ## 5. Order of a tick (built + #72)
-1. Commands (built). Orders to broken squads are dropped.
+1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2).
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).
 4. **Targets**: keep or pick (2.3); broken squads pick none.
@@ -398,7 +402,8 @@ New state, all in `World::stateHash()`: suppression value, state, `lastSuppresse
 ## Events
 `World::events()` lists what happened in the last step: `Shot`, `Hit`, `Kill` (built), and
 `CoverHit` (#72), each with the shooter, target and weapon. #72 also adds `StateChanged` (soldier,
-new state) and `SquadBroken` / `SquadRallied` (squad). Presentation uses them for tracers, impacts,
+new state) and `SquadBroken` / `SquadRallied` (squad); `orders.md` (#115) adds `OrderDropped` (squad,
+command type). Presentation uses them for tracers, impacts,
 sounds, deaths and UI. They are output only, never read by the sim, and not part of the state hash.
 
 ## Which weapons fire directly (built)
