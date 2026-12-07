@@ -37,6 +37,66 @@ class MissingKeys(unittest.TestCase):
         self.assertEqual(validate.missing_keys([{"id": "foot"}], "id", ["foot"]), [])
 
 
+class CombatRules(unittest.TestCase):
+    """#82: cross-checks on data/combat_rules.json, on mutated copies of the real file."""
+
+    def setUp(self):
+        import copy
+        import json
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = copy.deepcopy(json.loads((data / "combat_rules.json").read_text(encoding="utf-8")))
+        self.terrain = validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]
+        self.classes = validate.load_schema("units.schema.json")["properties"]["class"]["enum"]
+
+    def check(self):
+        return validate.combat_rules_errors(self.doc, self.terrain, self.classes)
+
+    def test_repository_file_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_missing_terrain_class_fails(self):
+        del self.doc["terrain"]["marsh"]
+        self.assertIn("combat_rules.json: terrain has no entry for 'marsh'", self.check())
+
+    def test_new_unit_class_without_rules_fails(self):
+        self.classes = self.classes + ["tank"]
+        self.assertIn("combat_rules.json: unit_classes has no entry for 'tank'", self.check())
+
+    def test_unknown_class_in_rules_fails(self):
+        self.doc["unit_classes"]["tank"] = dict(self.doc["unit_classes"]["infantry"])
+        self.assertIn("combat_rules.json: unit_classes: 'tank' is not a known class", self.check())
+
+    def test_pinned_exit_above_enter_fails(self):
+        self.doc["suppression"]["states"]["pinned"]["exit"] = 70
+        self.assertIn("combat_rules.json: suppression.states.pinned: exit must be below enter", self.check())
+
+    def test_pinned_must_sit_above_suppressed(self):
+        st = self.doc["suppression"]["states"]
+        st["pinned"]["enter"] = st["suppressed"]["enter"]
+        self.assertIn("combat_rules.json: pinned.enter must be above suppressed.enter", self.check())
+
+    def test_broken_thresholds_must_be_ordered_under_cap(self):
+        self.doc["suppression"]["broken"]["enter_mean"] = self.doc["suppression"]["cap"] + 1
+        self.assertIn("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= cap", self.check())
+
+    def test_ground_class_needs_spotting(self):
+        self.doc["unit_classes"]["infantry"]["spot_range_m"] = 0
+        self.assertEqual(len(self.check()), 1)
+
+    def test_air_class_may_have_no_spotting(self):
+        air = [k for k, v in self.doc["unit_classes"].items() if v["air"]]
+        if not air:
+            self.skipTest("no air class in the data")
+        self.doc["unit_classes"][air[0]]["spot_range_m"] = 0
+        self.assertEqual(self.check(), [])
+
+    def test_hedge_cover_outside_enum_fails_schema(self):
+        from jsonschema import Draft202012Validator
+        self.doc["features"]["hedge"]["cover"] = "medium"
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertTrue(list(Draft202012Validator(schema).iter_errors(self.doc)))
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)
