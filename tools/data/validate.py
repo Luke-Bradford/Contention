@@ -147,6 +147,40 @@ def combat_rules_errors(doc: dict, terrain_classes: list[str], unit_classes: lis
     return errors
 
 
+DIRECT_FIRE_KINDS = ("small_arms", "mg", "cannon", "atgm")
+
+
+def vehicle_damage_errors(doc: dict, weapon_kind: dict[str, str], faction_ids: set[str] | None) -> list[str]:
+    """Cross-checks on combat_rules.json `vehicle_damage` (#136, vehicles.md §8; #148). `faction_ids` is
+    None when factions.json failed its schema: check 4a is skipped rather than reporting every faction."""
+    errors: list[str] = []
+    where = "combat_rules.json: vehicle_damage"
+    vd = doc["vehicle_damage"]
+    for facing, row in vd["outcomes"].items():                                           # 1
+        if sum(row.values()) != 100:
+            errors.append(f"{where}.outcomes.{facing}: weights sum to {sum(row.values())}, not 100")
+    for w in vd["top_attack_weapons"]:                                                   # 2
+        if w not in weapon_kind:
+            errors.append(f"{where}.top_attack_weapons: unknown weapon '{w}'")
+        elif weapon_kind[w] not in DIRECT_FIRE_KINDS:
+            errors.append(f"{where}.top_attack_weapons: '{w}' is kind '{weapon_kind[w]}', not direct fire")
+    crewed = {c for c, uc in doc["unit_classes"].items() if not uc["air"] and not uc["uses_cover"]}  # 3
+    for missing in sorted(crewed - set(vd["crew"])):
+        errors.append(f"{where}.crew has no entry for vehicle class '{missing}'")
+    for extra in sorted(set(vd["crew"]) - crewed):
+        errors.append(f"{where}.crew: '{extra}' is not a ground vehicle class")
+    if faction_ids is not None:                                                          # 4a
+        for missing in sorted(faction_ids - set(vd["crew_units"])):
+            errors.append(f"{where}.crew_units has no entry for faction '{missing}'")
+        for extra in sorted(set(vd["crew_units"]) - faction_ids):
+            errors.append(f"{where}.crew_units: '{extra}' is not a faction")
+    if not vd["front_half_arc_deg"] + vd["rear_half_arc_deg"] < 180:                     # 5
+        errors.append(f"{where}: front_half_arc_deg + rear_half_arc_deg must be below 180 (no side arc left)")
+    if not vd["bail_survive"]["brewed_up"] <= vd["bail_survive"]["knocked_out"]:          # 6
+        errors.append(f"{where}.bail_survive: brewed_up must not exceed knocked_out")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -210,6 +244,8 @@ def main() -> int:
             rules_doc,
             load_schema("terrain.schema.json")["properties"]["class"]["enum"],
             load_schema("units.schema.json")["properties"]["class"]["enum"]))
+        errors.extend(vehicle_damage_errors(rules_doc, {w["id"]: w.get("kind") for w in weapons},
+                                            faction_ids if schema_ok else None))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)

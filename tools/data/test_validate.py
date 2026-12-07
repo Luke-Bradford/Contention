@@ -110,6 +110,64 @@ class CombatRules(unittest.TestCase):
                       self.check())
 
 
+class VehicleDamage(unittest.TestCase):
+    """#148: cross-checks on combat_rules.json vehicle_damage (vehicles.md §8), exact error lists."""
+
+    W = "combat_rules.json: vehicle_damage"
+
+    def setUp(self):
+        import csv
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.vd = self.doc["vehicle_damage"]
+        with open(data / "weapons.csv", encoding="utf-8", newline="") as f:
+            self.kinds = {r["id"]: r["kind"] for r in csv.DictReader(f)}
+        self.factions = {f["id"] for f in json.loads((data / "factions.json").read_text(encoding="utf-8"))["factions"]}
+
+    def check(self, factions="repo"):
+        return validate.vehicle_damage_errors(self.doc, self.kinds, self.factions if factions == "repo" else factions)
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_outcome_weights_must_sum_to_100(self):
+        self.vd["outcomes"]["front"]["no_effect"] -= 1
+        self.assertEqual(self.check(), [f"{self.W}.outcomes.front: weights sum to 99, not 100"])
+
+    def test_top_attack_weapon_must_exist(self):
+        self.vd["top_attack_weapons"] = ["rifle_9999"]
+        self.assertEqual(self.check(), [f"{self.W}.top_attack_weapons: unknown weapon 'rifle_9999'"])
+
+    def test_top_attack_weapon_must_be_direct_fire(self):
+        self.vd["top_attack_weapons"] = ["mortar_81"]
+        self.assertEqual(self.check(), [f"{self.W}.top_attack_weapons: 'mortar_81' is kind 'he', not direct fire"])
+
+    def test_crew_must_cover_ground_vehicle_classes_exactly(self):
+        del self.vd["crew"]["aa"]
+        self.vd["crew"]["infantry"] = 1
+        self.assertEqual(self.check(), [f"{self.W}.crew has no entry for vehicle class 'aa'",
+                                        f"{self.W}.crew: 'infantry' is not a ground vehicle class"])
+
+    def test_crew_units_must_match_factions(self):
+        del self.vd["crew_units"]["iof"]
+        self.vd["crew_units"]["xyz"] = "xyz_vehicle_crew"
+        self.assertEqual(self.check(), [f"{self.W}.crew_units has no entry for faction 'iof'",
+                                        f"{self.W}.crew_units: 'xyz' is not a faction"])
+
+    def test_crew_units_skipped_when_factions_unknown(self):
+        del self.vd["crew_units"]["iof"]
+        self.assertEqual(self.check(factions=None), [])
+
+    def test_side_arc_must_not_be_empty(self):
+        self.vd["front_half_arc_deg"], self.vd["rear_half_arc_deg"] = 90, 90
+        self.assertEqual(self.check(),
+                         [f"{self.W}: front_half_arc_deg + rear_half_arc_deg must be below 180 (no side arc left)"])
+
+    def test_brewed_up_survival_not_above_knocked_out(self):
+        self.vd["bail_survive"]["brewed_up"] = 0.8
+        self.assertEqual(self.check(), [f"{self.W}.bail_survive: brewed_up must not exceed knocked_out"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
