@@ -218,6 +218,57 @@ def he_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
     return errors
 
 
+def smoke_errors(doc: dict, unit_class: dict[str, str]) -> list[str]:
+    """Cross-checks on combat_rules.json `smoke` (#181, combat.md §6; #194). `unit_class` maps each units.csv
+    id to its class."""
+    errors: list[str] = []
+    where = "combat_rules.json: smoke"
+    sm, classes = doc["smoke"], doc["unit_classes"]
+    crewed = set(doc["vehicle_damage"]["crew"])
+
+    def source_errors(label: str, cls: str | None, entry: dict) -> None:
+        src = entry["source"]
+        if cls is not None:                                                              # 2
+            if src == "grenade" and not classes[cls]["uses_cover"]:
+                errors.append(f"{label}: source 'grenade' needs a class that uses cover, not '{cls}'")
+            if src == "discharger" and cls not in crewed:
+                errors.append(f"{label}: source 'discharger' needs a crewed vehicle class, not '{cls}'")
+        if (src == "none") != (entry["charges"] == 0):                                   # 4
+            errors.append(f"{label}: source 'none' if and only if charges is 0")
+
+    for cls, entry in sm["carriers"].items():                                            # 1
+        label = f"{where}.carriers.{cls}"
+        if cls not in classes:
+            errors.append(f"{label}: not a unit class")
+            source_errors(label, None, entry)
+            continue
+        if classes[cls]["air"]:
+            errors.append(f"{label}: air classes cannot carry smoke")
+        source_errors(label, cls, entry)
+    for uid, entry in sm["unit_overrides"].items():                                      # 3
+        label = f"{where}.unit_overrides.{uid}"
+        if uid not in unit_class:
+            errors.append(f"{label}: not a units.csv id")
+            source_errors(label, None, entry)
+        else:
+            source_errors(label, unit_class[uid] if unit_class[uid] in classes else None, entry)
+    indirect = {w for w, r in doc["he"]["weapons"].items() if r["delivery"] == "indirect"}
+    for w in sm["shells"]:                                                               # 5
+        if w not in indirect:
+            errors.append(f"{where}.shells.{w}: not an indirect he weapon")
+    clouds = [(f"{where}.sources.{k}", v) for k, v in sm["sources"].items()] + \
+        [(f"{where}.shells.{k}", v) for k, v in sm["shells"].items()]
+    for label, c in clouds:                                                              # 6
+        if c["radius_m"] % 2 != 0:
+            errors.append(f"{label}: radius_m {c['radius_m']} must be even (whole 2 m cells)")
+        if not c["build_s"] + c["fade_s"] <= c["life_s"]:
+            errors.append(f"{label}: build_s + fade_s must not exceed life_s")
+    for i, off in enumerate(sm["sources"]["discharger"]["offsets_m"]):                   # 7
+        if not off[0] > 0:
+            errors.append(f"{where}.sources.discharger.offsets_m[{i}]: forward_m must be above 0")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -284,6 +335,7 @@ def main() -> int:
         errors.extend(vehicle_damage_errors(rules_doc, {w["id"]: w.get("kind") for w in weapons},
                                             faction_ids if schema_ok else None))
         errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
+        errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
