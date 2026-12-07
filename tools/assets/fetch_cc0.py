@@ -1,32 +1,42 @@
 #!/usr/bin/env python3
 """Fetch the CC0 photoscanned material set for Contention's look-dev and UE slice (#39).
 
-Source: ambientCG (https://ambientcg.com), all assets CC0 1.0. Assets go OUTSIDE the repo
-(default D:/Tools/cc0/ambientcg), never into git (ADR-0009). A manifest.json there records every asset id,
-source URL and licence so the provenance is auditable.
+Source: ambientCG (https://ambientcg.com), all assets CC0 1.0. Assets go into the folder given by the required
+--out argument, OUTSIDE the repo and never into git (ADR-0009). A manifest.json there records every asset
+id, source URL and licence so the provenance is auditable.
 
 Downloads honour HTTPS_PROXY (use the home server's throttle proxy, see STATUS.md):
     set HTTPS_PROXY=http://127.0.0.1:3128
     python -I tools/assets/fetch_cc0.py --out D:/Tools/cc0/ambientcg
 
-The API response and the archives are untrusted input: downloads are size-capped, API fields are read
-defensively, and extraction refuses absolute paths, '..' escapes and links.
+The API response and the archives are untrusted input:
+- every request, and the final URL after redirects, must be on https://ambientcg.com/;
+- API responses and archives are size-capped while reading; 4xx errors are not retried;
+- API fields are read defensively (bad entries are skipped, never crash the run);
+- extraction streams each member and counts the bytes actually written (zip-bomb guard), refuses absolute
+  paths, '..' escapes and links, and goes to a temporary folder renamed into place only on success, so an
+  interrupted run never leaves a half-extracted asset that a re-run would treat as done;
+- the manifest is written atomically (temp file + replace); a corrupt manifest is reported and rebuilt.
 
-Re-running skips assets already extracted.
+Re-running skips assets whose folder exists (only complete extractions are ever renamed into place).
 """
 from __future__ import annotations
 
 import argparse
 import io
 import json
+import os
 import pathlib
+import shutil
 import sys
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
 
 API = "https://ambientcg.com/api/v2/full_json"
+ALLOWED_PREFIX = "https://ambientcg.com/"
 
 # (search term, how many) chosen for a modern Eastern-European town in a war: streets, walls, roofs, ground.
 SHOPPING_LIST = [
@@ -50,31 +60,55 @@ SHOPPING_LIST = [
     ("tiles", 1),
 ]
 ATTRIBUTE = "2K-JPG"
+MAX_JSON_BYTES = 20 * 1024 * 1024        # an API page is ~100 KB
 MAX_ZIP_BYTES = 200 * 1024 * 1024        # a 2K material is ~10-40 MB; refuse anything far larger
-MAX_UNPACKED_BYTES = 600 * 1024 * 1024   # zip-bomb guard
+MAX_UNPACKED_BYTES = 600 * 1024 * 1024   # zip-bomb guard, counted on bytes actually written
+CHUNK = 1024 * 1024
 
 
-def get_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "contention-asset-fetch/1.0"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+def check_url(url: str) -> None:
+    if not url.startswith(ALLOWED_PREFIX):
+        raise RuntimeError(f"refusing URL outside {ALLOWED_PREFIX}: {url}")
 
 
-def get_bytes(url: str) -> bytes:
-    if not url.startswith("https://ambientcg.com/"):
-        raise RuntimeError(f"refusing download outside ambientcg.com: {url}")
+def fetch(url: str, cap: int) -> bytes:
+    """GET with an allowlisted host (also after redirects), a byte cap, and retries for network errors and
+    5xx only (a 4xx will not get better by retrying)."""
+    check_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "contention-asset-fetch/1.0"})
     for attempt in range(4):
         try:
             with urllib.request.urlopen(req, timeout=600) as r:
-                data = r.read(MAX_ZIP_BYTES + 1)
-                if len(data) > MAX_ZIP_BYTES:
-                    raise RuntimeError(f"download larger than {MAX_ZIP_BYTES} bytes: {url}")
+                check_url(r.geturl())  # a redirect must not leave the allowlisted host
+                data = r.read(cap + 1)
+                if len(data) > cap:
+                    raise RuntimeError(f"response larger than {cap} bytes: {url}")
                 return data
+        except urllib.error.HTTPError as e:
+            if 400 <= e.code < 500:
+                raise RuntimeError(f"HTTP {e.code} for {url}") from e
+            err: Exception = e
         except OSError as e:  # flaky line: back off and retry
-            print(f"  retry {attempt + 1}: {e}", flush=True)
-            time.sleep(10 * (attempt + 1))
+            err = e
+        print(f"  retry {attempt + 1}: {err}", flush=True)
+        time.sleep(10 * (attempt + 1))
     raise RuntimeError(f"download failed: {url}")
+
+
+def get_json(url: str) -> dict:
+    doc = json.loads(fetch(url, MAX_JSON_BYTES))
+    return doc if isinstance(doc, dict) else {}
+
+
+def get_bytes(url: str) -> bytes:
+    return fetch(url, MAX_ZIP_BYTES)
+
+
+def as_size(v: object) -> int:
+    try:
+        return max(0, int(v))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
 
 
 def pick(term: str, n: int, taken: set[str]) -> list[dict]:
@@ -83,16 +117,22 @@ def pick(term: str, n: int, taken: set[str]) -> list[dict]:
     found = get_json(f"{API}?{q}").get("foundAssets", [])
     out = []
     for a in found if isinstance(found, list) else []:
-        aid = a.get("assetId") if isinstance(a, dict) else None
+        if not isinstance(a, dict):
+            continue
+        aid = a.get("assetId")
         if not isinstance(aid, str) or not aid.isalnum() or aid in taken:  # id becomes a folder name
             continue
-        dls = (((a.get("downloadFolders") or {}).get("default") or {}).get("downloadFiletypeCategories") or {}) \
-            .get("zip", {}).get("downloads", [])
-        dl = next((d for d in dls if isinstance(d, dict) and d.get("attribute") == ATTRIBUTE), None)
+        node: object = a
+        for key in ("downloadFolders", "default", "downloadFiletypeCategories", "zip"):
+            node = node.get(key) if isinstance(node, dict) else None
+        dls = node.get("downloads") if isinstance(node, dict) else None
+        dl = next((d for d in dls if isinstance(d, dict) and d.get("attribute") == ATTRIBUTE), None) \
+            if isinstance(dls, list) else None
         url = dl.get("fullDownloadPath") if dl else None
-        if isinstance(url, str):
-            out.append({"id": aid, "term": term, "url": url, "size": int(dl.get("size") or 0),
-                        "tags": [x for x in a.get("tags", []) if isinstance(x, str)]})
+        if isinstance(url, str) and url.startswith(ALLOWED_PREFIX):
+            tags = a.get("tags")
+            out.append({"id": aid, "term": term, "url": url, "size": as_size(dl.get("size")),
+                        "tags": [x for x in tags if isinstance(x, str)] if isinstance(tags, list) else []})
             taken.add(aid)
         if len(out) == n:
             break
@@ -100,19 +140,57 @@ def pick(term: str, n: int, taken: set[str]) -> list[dict]:
 
 
 def safe_extract(z: zipfile.ZipFile, dest: pathlib.Path) -> None:
-    """Extract an untrusted archive: no absolute paths, no '..' escapes, no symlinks, bounded size."""
+    """Extract an untrusted archive into an empty `dest`: no absolute paths, no '..' escapes, no links, and at
+    most MAX_UNPACKED_BYTES actually written (headers can lie about sizes)."""
     root = dest.resolve()
-    total = 0
+    written = 0
     for m in z.infolist():
         target = (dest / m.filename).resolve()
         if root not in target.parents and target != root:  # zip-slip guard
             raise RuntimeError(f"unsafe path in archive: {m.filename}")
         if (m.external_attr >> 16) & 0o170000 == 0o120000:  # unix symlink entry
             raise RuntimeError(f"link in archive: {m.filename}")
-        total += m.file_size
-        if total > MAX_UNPACKED_BYTES:
-            raise RuntimeError("archive expands beyond the size cap")
-    z.extractall(dest)
+        if m.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with z.open(m) as src, open(target, "wb") as dst:
+            while chunk := src.read(CHUNK):
+                written += len(chunk)
+                if written > MAX_UNPACKED_BYTES:
+                    raise RuntimeError("archive expands beyond the size cap")
+                dst.write(chunk)
+
+
+def install(data: bytes, dest: pathlib.Path) -> None:
+    """Extract into a temporary sibling folder and rename it into place only when complete."""
+    tmp = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            safe_extract(z, tmp)
+        os.replace(tmp, dest)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def load_manifest(path: pathlib.Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        print(f"warning: {path} is corrupt; rebuilding it", flush=True)
+        return {}
+
+
+def save_manifest(path: pathlib.Path, manifest: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+    os.replace(tmp, path)  # atomic on the same volume
 
 
 def main() -> int:
@@ -133,20 +211,17 @@ def main() -> int:
         return 0
 
     manifest_path = out / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {}
+    manifest = load_manifest(manifest_path)
     for i, x in enumerate(plan, 1):
         dest = out / x["id"]
-        if dest.exists() and any(dest.iterdir()):
+        if dest.is_dir():
             print(f"[{i}/{len(plan)}] {x['id']} already present", flush=True)
         else:
             print(f"[{i}/{len(plan)}] {x['id']} ({x['size'] / 1e6:.0f} MB)", flush=True)
-            data = get_bytes(x["url"])
-            dest.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(io.BytesIO(data)) as z:
-                safe_extract(z, dest)
+            install(get_bytes(x["url"]), dest)
         manifest[x["id"]] = {"term": x["term"], "source": f"https://ambientcg.com/view?id={x['id']}",
                              "download": x["url"], "licence": "CC0-1.0", "tags": x["tags"]}
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+        save_manifest(manifest_path, manifest)
     print("done", flush=True)
     return 0
 
