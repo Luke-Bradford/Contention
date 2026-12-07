@@ -2,12 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Unit row (data/units.csv). Names are fictional (ADR-0008); values are placeholder balance.",
   "type": "object",
-  "required": ["id", "faction", "name", "class", "size", "hp", "speed_road_kmh", "speed_offroad_kmh", "armour_front", "armour_side", "armour_rear", "armour_top", "weapons", "cost", "reference_class"],
+  "required": ["id", "faction", "name", "class", "role", "size", "hp", "speed_road_kmh", "speed_offroad_kmh", "armour_front", "armour_side", "armour_rear", "armour_top", "weapons", "cost", "reference_class"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
     "faction": {"type": "string"},
     "name": {"type": "string", "minLength": 1},
     "class": {"enum": ["infantry", "mbt", "ifv", "apc", "truck", "helicopter", "artillery", "aa", "drone", "engineer"]},
+    "role": {"enum": ["rifle", "mg", "at", "recon", "mortar", "engineer", "ltv", "apc", "ifv", "mbt", "artillery", "air_defence", "uav", "logistics", "ew", "hq", "fire_support"], "description": "Battlefield job, independent of class. Must match kUnitRoles in simcore/src/data.cpp."},
     "size": {"type": "integer", "minimum": 1, "maximum": 16},
     "hp": {"type": "number", "exclusiveMinimum": 0},
     "speed_road_kmh": {"type": "number", "minimum": 0},
@@ -16,7 +17,7 @@
     "armour_side": {"type": "integer", "minimum": 0},
     "armour_rear": {"type": "integer", "minimum": 0},
     "armour_top": {"type": "integer", "minimum": 0},
-    "weapons": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "weapons": {"type": "array", "items": {"type": "string"}, "description": "Empty = deliberately unarmed (recon UAV, EW, supply)."},
     "cost": {"type": "integer", "minimum": 0},
     "reference_class": {"type": "string", "description": "Generic class only. Never a real product or trademark name."}
   },

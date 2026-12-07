@@ -13,7 +13,7 @@ constexpr const char* kWeaponsHeader =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n";
 constexpr const char* kUnitsHeader =
     "id,faction,name,class,size,hp,speed_road_kmh,speed_offroad_kmh,"
-    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n";
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,role\n";
 
 const std::string kWeapons = std::string(kWeaponsHeader) +
                              "rifle,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"
@@ -33,7 +33,7 @@ bool hasError(const DataLoadResult& r, const std::string& needle) {
 }
 
 std::string unitRow(const std::string& weapons) {
-    return "tank,atlantic,Test Tank,mbt,1,10,65,45,22,8,4,2," + weapons + ",700,western MBT\n";
+    return "tank,atlantic,Test Tank,mbt,1,10,65,45,22,8,4,2," + weapons + ",700,western MBT,mbt\n";
 }
 
 } // namespace
@@ -52,6 +52,7 @@ TEST_CASE("data: parses weapons and units with typed values") {
 
     const auto& tank = r.tables.units[0];
     CHECK(tank.unitClass == UnitClass::Mbt);
+    CHECK(tank.role == UnitRole::Mbt);
     CHECK(tank.armour[ArmourFront] == 22);
     CHECK(tank.armour[ArmourTop] == 2);
     // Weapons resolve to dense indices in file order.
@@ -71,6 +72,22 @@ TEST_CASE("data: columns are matched by name, not position") {
     REQUIRE(r.ok());
     CHECK(r.tables.weapons[0].id == "rifle");
     CHECK(r.tables.weapons[0].name == "Test Rifle");
+}
+
+TEST_CASE("data: unit columns are matched by name (role fifth, as in data/units.csv)") {
+    const std::string u = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+                          "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
+                          "tank,adc,Test Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,700,western MBT\n"
+                          "lorry,adc,Test Lorry,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 truck\n";
+    const auto r = load(kWeapons, u);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.units.size() == 2);
+    CHECK(r.tables.units[0].role == UnitRole::Mbt);
+    CHECK(r.tables.units[0].size == 1);
+    CHECK(r.tables.units[0].cost == 700);
+    CHECK(r.tables.units[0].referenceClass == "western MBT");
+    CHECK(r.tables.units[1].role == UnitRole::Logistics);
+    CHECK(r.tables.units[1].weapons.empty());
 }
 
 TEST_CASE("data: CRLF, BOM, blank lines and quoted fields") {
@@ -126,12 +143,38 @@ TEST_CASE("data: value errors are reported per field") {
 
 TEST_CASE("data: duplicate ids and unknown weapon references") {
     auto r = load(kWeapons + "rifle,Again,mg,1,1,0,0,0,0,0,0\n",
-                  std::string(kUnitsHeader) + unitRow("gun;plasma") + unitRow(";"));
+                  std::string(kUnitsHeader) + unitRow("gun;plasma"));
     CHECK(hasError(r, "weapons.csv:4: duplicate id 'rifle'"));
     CHECK(hasError(r, "units.csv:2: weapons: unknown weapon 'plasma'"));
-    CHECK(hasError(r, "units.csv:3: weapons: needs at least one weapon"));
     CHECK(r.tables.weapons.size() == 2);
     CHECK(r.tables.units.empty());
+}
+
+TEST_CASE("data: unarmed units, roles and surface-to-air weapons") {
+    const std::string w = kWeapons + "sam,Test SAM,sam,6000,4,0.7,0.5,2,0,10,6\n";
+    const std::string u = std::string(kUnitsHeader) +
+                          "uav,adc,Test UAV,drone,1,1,120,120,0,0,0,0,,120,small recon UAV,uav\n"
+                          "ad,adc,Test AD,aa,1,5,70,45,4,3,2,1,sam,450,SHORAD vehicle,air_defence\n"
+                          "ew,adc,Test EW,truck,1,3,90,50,1,1,1,0,;,200,EW truck,ew\n";
+    const auto r = load(w, u);
+    REQUIRE(r.ok());
+    CHECK(r.tables.weapons[2].kind == WeaponKind::SurfaceToAir);
+    REQUIRE(r.tables.units.size() == 3);
+    CHECK(r.tables.units[0].weapons.empty());
+    CHECK(r.tables.units[0].role == UnitRole::Uav);
+    CHECK(r.tables.units[1].role == UnitRole::AirDefence);
+    CHECK(r.tables.units[2].weapons.empty()); // only empty pieces: unarmed, not an error
+    CHECK(r.tables.units[2].role == UnitRole::ElectronicWarfare);
+
+    const auto bad = load(kWeapons, std::string(kUnitsHeader) +
+                                        "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank\n");
+    CHECK(hasError(bad, "units.csv:2: role: 'tank' is not one of"));
+    CHECK(bad.tables.units.empty());
+
+    // Role is a stat: changing it changes the content hash.
+    std::string swapped = u;
+    swapped.replace(swapped.find(",ew\n"), 4, ",hq\n");
+    CHECK(load(w, swapped).tables.contentHash() != r.tables.contentHash());
 }
 
 TEST_CASE("data: number parsing ignores the C locale") {
@@ -182,7 +225,6 @@ TEST_CASE("data: the repository's data/ directory loads cleanly") {
     CHECK(r.tables.weapons.size() >= 1);
     CHECK(r.tables.units.size() >= 1);
     for (const auto& u : r.tables.units) {
-        CHECK_FALSE(u.weapons.empty());
         for (auto wi : u.weapons)
             CHECK(wi < r.tables.weapons.size());
     }

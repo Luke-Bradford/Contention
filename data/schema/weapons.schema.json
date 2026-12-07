@@ -6,7 +6,7 @@
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
     "name": {"type": "string", "minLength": 1},
-    "kind": {"enum": ["small_arms", "mg", "cannon", "atgm", "he"]},
+    "kind": {"enum": ["small_arms", "mg", "cannon", "atgm", "he", "sam"]},
     "range_m": {"type": "integer", "minimum": 1, "maximum": 40000},
     "rof_per_min": {"type": "number", "exclusiveMinimum": 0},
     "acc_short": {"type": "number", "minimum": 0, "maximum": 1},

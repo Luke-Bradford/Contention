@@ -19,7 +19,27 @@ namespace {
 constexpr std::pair<std::string_view, WeaponKind> kWeaponKinds[] = {
     {"small_arms", WeaponKind::SmallArms}, {"mg", WeaponKind::MachineGun},
     {"cannon", WeaponKind::Cannon},        {"atgm", WeaponKind::Atgm},
-    {"he", WeaponKind::HighExplosive},
+    {"he", WeaponKind::HighExplosive},     {"sam", WeaponKind::SurfaceToAir},
+};
+
+constexpr std::pair<std::string_view, UnitRole> kUnitRoles[] = {
+    {"rifle", UnitRole::Rifle},
+    {"mg", UnitRole::MachineGun},
+    {"at", UnitRole::AntiTank},
+    {"recon", UnitRole::Recon},
+    {"mortar", UnitRole::Mortar},
+    {"engineer", UnitRole::Engineer},
+    {"ltv", UnitRole::Ltv},
+    {"apc", UnitRole::Apc},
+    {"ifv", UnitRole::Ifv},
+    {"mbt", UnitRole::Mbt},
+    {"artillery", UnitRole::Artillery},
+    {"air_defence", UnitRole::AirDefence},
+    {"uav", UnitRole::Uav},
+    {"logistics", UnitRole::Logistics},
+    {"ew", UnitRole::ElectronicWarfare},
+    {"hq", UnitRole::Headquarters},
+    {"fire_support", UnitRole::FireSupport},
 };
 
 constexpr std::pair<std::string_view, UnitClass> kUnitClasses[] = {
@@ -45,7 +65,7 @@ constexpr std::string_view kUnitColumns[] = {
     "id",           "faction",     "name",           "class",
     "size",         "hp",          "speed_road_kmh", "speed_offroad_kmh",
     "armour_front", "armour_side", "armour_rear",    "armour_top",
-    "weapons",      "cost",        "reference_class"};
+    "weapons",      "cost",        "reference_class", "role"};
 
 // ---------------------------------------------------------------------------
 // Minimal RFC 4180 CSV: comma separated, optional "quoted" fields with ""
@@ -313,6 +333,7 @@ void parseUnitsCsv(std::string_view text, std::string_view file, DataLoadResult&
         u.armour[ArmourRear] = row.integer(10);
         u.armour[ArmourTop] = row.integer(11);
         // ';'-separated weapon ids; empty pieces are ignored (matches validate.py).
+        // An empty list is a deliberately unarmed unit (recon UAV, EW, supply truck).
         std::string_view list = row.text(12);
         while (!list.empty()) {
             const auto semi = list.find(';');
@@ -324,9 +345,9 @@ void parseUnitsCsv(std::string_view text, std::string_view file, DataLoadResult&
             else
                 row.fail(12, "unknown weapon '" + std::string(piece) + "'");
         }
-        if (u.weapons.empty() && row.ok()) row.fail(12, "needs at least one weapon");
         u.cost = row.integer(13);
         u.referenceClass = row.text(14);
+        u.role = row.oneOf(15, kUnitRoles);
         if (!row.ok()) return;
         if (out.tables.unitIndex(u.id)) {
             out.errors.push_back(at(file, lineNo) + "duplicate id '" + u.id + "'");
@@ -372,6 +393,7 @@ std::uint64_t DataTables::contentHash() const {
         hashString(h, u.id);
         hashString(h, u.faction);
         h.add(static_cast<std::uint8_t>(u.unitClass));
+        h.add(static_cast<std::uint8_t>(u.role));
         h.add(u.size);
         h.add(u.hp);
         h.add(u.speedRoadKmh);
