@@ -258,6 +258,19 @@ TEST_CASE("world: a Stop brakes a vehicle to rest ahead, instead of stopping dea
     CHECK_FALSE(w.squads()[0].moving);
 }
 
+TEST_CASE("world: a vehicle with an invalid chassis stays put and its squad does not hang moving") {
+    WorldConfig cfg{.seed = 1, .data = &tables()};
+    cfg.tracked.turnRate = 0; // a tracked chassis that cannot steer
+    World w(cfg);
+    w.submit(spawn({0, 0}, TankT));
+    w.submit(order(CommandType::Move, 1, 0, {50, 50}));
+    w.stepN(5);
+    const std::uint32_t tank = w.squads()[0].members[0];
+    CHECK(w.soldierIsVehicle(tank));
+    CHECK(w.soldierSpeed(tank) == 0);
+    CHECK_FALSE(w.squads()[0].moving);
+}
+
 TEST_CASE("world: infantry keep walking as before, with no heading or speed") {
     World w({.seed = 1, .data = &tables()});
     w.submit(spawn({0, 0}, SquadT));

@@ -288,8 +288,12 @@ std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
 // Infantry are there within arriveRadius; a vehicle must also have stopped, within vehicleArriveRadius.
 bool World::atGoal(std::uint32_t i) const {
     const Scalar distSq = lengthSq(Vec2{goalX_[i], goalY_[i]} - soldierPosition(i));
-    if (chassisFor(i))
+    if (drives_[i]) {
+        // An invalid chassis (bad WorldConfig) never moves, so count it as there rather than keep its
+        // squad moving forever.
+        if (const auto chassis = chassisFor(i); !chassisValid(*chassis)) return true;
         return speed_[i] == 0 && distSq <= config_.vehicleArriveRadius * config_.vehicleArriveRadius;
+    }
     return distSq <= config_.arriveRadius * config_.arriveRadius;
 }
 
@@ -384,7 +388,7 @@ std::uint64_t World::stateHash() const {
         h.add(goalY_[i]);
         // Only vehicles ever change heading and speed (whether a soldier is one is fixed by its unit type,
         // hashed below), so infantry leave them out and the movement-only reference hash is unchanged.
-        if (chassisFor(static_cast<std::uint32_t>(i))) {
+        if (drives_[i]) {
             h.add(headX_[i]);
             h.add(headY_[i]);
             h.add(speed_[i]);

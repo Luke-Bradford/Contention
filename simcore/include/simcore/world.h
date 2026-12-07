@@ -99,7 +99,7 @@ class World {
     // y north) and soldierSpeed() is forward speed in m/s. Infantry keep their spawn heading and speed 0.
     Vec2 soldierHeading(std::uint32_t i) const { return {headX_[i], headY_[i]}; }
     Scalar soldierSpeed(std::uint32_t i) const { return speed_[i]; }
-    bool soldierIsVehicle(std::uint32_t i) const { return chassisFor(i).has_value(); }
+    bool soldierIsVehicle(std::uint32_t i) const { return drives_[i] != 0; }
     PlayerId soldierOwner(std::uint32_t i) const { return owner_[i]; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
     Scalar soldierHp(std::uint32_t i) const { return hp_[i]; }
