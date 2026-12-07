@@ -135,7 +135,6 @@ void AContentionMapView::BuildFeatures()
 	const simcore::DataTables& Data = *Sim->GetData();
 	const float CellCm = static_cast<float>(simcore::kCellSizeM) * CmPerMetre;
 	// One block per feature cell, height from features.csv. Building cells are drawn from their polygons instead.
-	TStaticArray<UInstancedStaticMeshComponent*, simcore::kFeatureCount> Blocks(InPlace, nullptr);
 	TStaticArray<TArray<FTransform>, simcore::kFeatureCount> Instances;
 	for (uint32 Y = 0; Y < Grid.height(); ++Y)
 	{
@@ -162,8 +161,8 @@ void AContentionMapView::BuildFeatures()
 		{
 			continue;
 		}
-		Blocks[Index] = NewBlocks(ContentionMapMesh::FeatureBlockColour(static_cast<simcore::Feature>(Index)));
-		Blocks[Index]->AddInstances(Instances[Index], false);
+		NewBlocks(ContentionMapMesh::FeatureBlockColour(static_cast<simcore::Feature>(Index)))
+			->AddInstances(Instances[Index], false);
 		UE_LOG(LogContention, Display, TEXT("Map view: %d feature %d blocks"), Instances[Index].Num(), Index);
 	}
 }
