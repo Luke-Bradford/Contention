@@ -69,6 +69,20 @@ World::World(const WorldConfig& config)
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
     if (config.grid) paths_.emplace(*config.grid);
+    // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
+    // which for a fixed `at` is the order of (dx^2 + dy^2, dy, dx).
+    if (rules_ && rules_->takeCoverRadiusCells > 0) {
+        const std::int32_t r = rules_->takeCoverRadiusCells;
+        for (std::int32_t dy = -r; dy <= r; ++dy)
+            for (std::int32_t dx = -r; dx <= r; ++dx)
+                if (dx != 0 || dy != 0) coverOffsets_.push_back({dx, dy});
+        std::sort(coverOffsets_.begin(), coverOffsets_.end(), [](CellXY a, CellXY b) {
+            const std::int32_t da = a.x * a.x + a.y * a.y, db = b.x * b.x + b.y * b.y;
+            if (da != db) return da < db;
+            if (a.y != b.y) return a.y < b.y;
+            return a.x < b.x;
+        });
+    }
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;
@@ -198,6 +212,7 @@ const PaceRule* World::paceRule(const Squad& s) const {
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
     s.moving = false;
+    halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
     if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
     s.pathTicket = 0;
     s.path.clear();
@@ -267,6 +282,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         threatX_.push_back(0);
         threatY_.push_back(0);
         hasThreat_.push_back(0);
+        coverX_.push_back(0);
+        coverY_.push_back(0);
+        hasCover_.push_back(0);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
         pendingSupp_.push_back(0);
@@ -277,6 +295,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         spotSignature_.push_back(0);
     }
     squads_.push_back(std::move(squad));
+    halted_.push_back(0);
     if (spottedUntil_.size() <= player) spottedUntil_.resize(std::size_t(player) + 1);
     for (auto& row : spottedUntil_)
         row.resize(posX_.size(), kNeverTick);
@@ -296,6 +315,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     Squad& s = squads_[squadIndex];
     s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
     s.moving = true;
+    releaseCover(s); // formations.md 11.5
     if (!paths_) {
         s.destination = target;
         // Goals and heading are set by updateFormations() later this same tick.
@@ -431,6 +451,136 @@ Vec2 World::blockedStep(std::uint32_t i, Vec2 from, Vec2 to) const {
     return from;
 }
 
+namespace {
+// A cell as a sortable key (cells off the grid are allowed: a soldier's own cell may be one).
+std::uint64_t cellKey(CellXY c) {
+    return (std::uint64_t(std::uint32_t(c.y)) << 32) | std::uint32_t(c.x);
+}
+} // namespace
+
+void World::releaseCover(const Squad& s) {
+    for (const auto m : s.members)
+        hasCover_[m] = 0;
+}
+
+// formations.md 11.1: 2 if heavy cover against Q or Q cannot see c ("hidden"), 1 if light cover, else 0.
+// Cover is read as for a class that uses cover; the opacity walk runs only when the cover is not heavy.
+std::uint32_t World::coverRank(CellXY c, CellXY q) const {
+    const CoverClass cover = coverAgainst(config_.grid, *rules_, c, q, true).cover;
+    if (cover == CoverClass::Heavy) return 2;
+    if (losOpacity(config_.grid, *rules_, c, q) >= Scalar(1)) return 2;
+    return cover == CoverClass::Light ? 1 : 0;
+}
+
+std::uint32_t World::soldierCoverRank(std::uint32_t i) const {
+    const Squad& s = squads_[squadOf_[i]];
+    if (!rules_ || !s.hasCoverThreat || !rules_->classSight(classOf(i)).usesCover) return 0;
+    return coverRank(cellOf(soldierPosition(i)), cellOf(s.coverThreat));
+}
+
+// formations.md 11.2: squads that halted this step take cover in squad index order, once movement is done (so
+// a squad that halted and was ordered on again in the same step, such as a Stop and then a break, is
+// skipped).
+void World::takeCoverAfterHalts() {
+    if (rules_ && config_.grid)
+        for (std::uint32_t si = 0; si < squads_.size(); ++si)
+            if (halted_[si] && !squads_[si].moving) takeCover(si);
+    std::fill(halted_.begin(), halted_.end(), std::uint8_t(0));
+}
+
+void World::takeCover(std::uint32_t si) {
+    Squad& s = squads_[si];
+    const CombatRules& rules = *rules_;
+    const GameplayGrid& grid = *config_.grid;
+    Vec2 sum{};
+    std::uint32_t count = 0, top = kNoSoldier;
+    for (const auto m : s.members) {
+        if (hp_[m] <= 0) continue;
+        sum = sum + soldierPosition(m);
+        ++count;
+        // 11.3 rule 1: the most suppressed living member (value > 0) with a lastThreat; ties the lower index.
+        if (supp_[m] > 0 && hasThreat_[m] && (top == kNoSoldier || supp_[m] > supp_[top])) top = m;
+    }
+    if (count == 0) return;
+    const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
+    bool guessed = false;
+    if (top != kNoSoldier) {
+        s.coverThreat = {threatX_[top], threatY_[top]};
+    } else {
+        // Rule 2: the living enemy ground soldier spotted by the side nearest the centroid; ties lower index.
+        std::uint32_t near = kNoSoldier;
+        Scalar nearSq = 0;
+        for (std::uint32_t j = 0; j < posX_.size(); ++j) {
+            if (owner_[j] == s.owner || hp_[j] <= 0 || rules.classSight(classOf(j)).air ||
+                !spottedBy(s.owner, j))
+                continue;
+            const Scalar dSq = lengthSq(soldierPosition(j) - centroid);
+            if (near == kNoSoldier || dSq < nearSq) {
+                near = j;
+                nearSq = dSq;
+            }
+        }
+        if (near != kNoSoldier) {
+            s.coverThreat = soldierPosition(near);
+        } else { // rule 3: a guess along the way the squad was going
+            s.coverThreat = centroid + s.heading * rules.takeCoverGuessAheadM;
+            guessed = true;
+        }
+    }
+    s.hasCoverThreat = true;
+    const CellXY q = cellOf(s.coverThreat);
+
+    // Reserved cells: every living soldier's cover cell, kept sorted; each seeker takes its own out first
+    // (11.5: a man counts his own reserved cell as free) and puts its new one in.
+    reserved_.clear();
+    for (std::uint32_t j = 0; j < posX_.size(); ++j)
+        if (hasCover_[j] && hp_[j] > 0) reserved_.push_back(cellKey({coverX_[j], coverY_[j]}));
+    std::sort(reserved_.begin(), reserved_.end());
+    const auto isReserved = [&](CellXY c) {
+        return std::binary_search(reserved_.begin(), reserved_.end(), cellKey(c));
+    };
+
+    for (const auto m : s.members) {
+        if (hp_[m] <= 0 || !rules.classSight(classOf(m)).usesCover) continue;
+        if (hasCover_[m])
+            reserved_.erase(
+                std::lower_bound(reserved_.begin(), reserved_.end(), cellKey({coverX_[m], coverY_[m]})));
+        const CellXY at = cellOf(soldierPosition(m));
+        const std::uint32_t here = coverRank(at, q);
+        CellXY chosen = at;
+        // 11.4 step 2: stay in heavy cover or hidden; with a guessed Q, in light cover too.
+        if (!(here == 2 || (guessed && here >= 1))) {
+            // Steps 3-5, in tie order: the first candidate of a strictly higher rank than the best so far
+            // wins its rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The
+            // straight-walk check runs last, only for a candidate that would win.
+            std::uint32_t bestRank = here;
+            for (const CellXY off : coverOffsets_) { // every offset within radius_cells (constructor)
+                const CellXY c{at.x + off.x, at.y + off.y};
+                if (!grid.inBounds(c.x, c.y) ||
+                    !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
+                    featureOfCell(config_.grid, c) != Feature::None || isReserved(c))
+                    continue;
+                const std::uint32_t rank = coverRank(c, q);
+                if (rank <= bestRank || !walkClear(grid, at, c, Mobility::Foot)) continue;
+                chosen = c;
+                bestRank = rank;
+                if (rank == 2) break;
+            }
+            if (!(chosen == at)) {
+                const Vec2 centre =
+                    GameplayGrid::cellCentre(std::uint32_t(chosen.x), std::uint32_t(chosen.y));
+                goalX_[m] = centre.x;
+                goalY_[m] = centre.y;
+            }
+        }
+        hasCover_[m] = 1;
+        coverX_[m] = chosen.x;
+        coverY_[m] = chosen.y;
+        const std::uint64_t key = cellKey(chosen);
+        reserved_.insert(std::upper_bound(reserved_.begin(), reserved_.end(), key), key);
+    }
+}
+
 // Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per
 // moving squad, in squad order:
 // - The leader (lowest living index) walks to the destination, straight without a grid or along its A*
@@ -515,7 +665,8 @@ void World::updateMovement() {
     // A move ends when every living member is at its goal. With a grid (#143) it also needs the path
     // found and its last waypoint reached, and a follower that blockedStep() kept from moving at all this
     // tick (stuck against a wall short of its goal) counts as there once the leader is.
-    for (auto& s : squads_) {
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        Squad& s = squads_[si];
         if (!s.moving) continue;
         if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         bool arrived = true;
@@ -526,8 +677,12 @@ void World::updateMovement() {
             }
         }
         if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
-        if (arrived) s.moving = false;
+        if (arrived) {
+            s.moving = false;
+            halted_[si] = 1; // formations.md 11.2 rule 1
+        }
     }
+    takeCoverAfterHalts();
 }
 
 // One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
@@ -556,10 +711,11 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         speed_[i] = v.speed;
         return;
     }
-    // orders.md 3 rule 1: soldierSpeed x pace x follower factor x suppression state. A halted squad's members
-    // stand at their goals, so the pace only shows while it moves.
+    // orders.md 3 rule 1: soldierSpeed x pace x follower factor x suppression state. The pace applies only
+    // while the squad moves: a halted squad's men walking to cover go at soldierSpeed x suppression
+    // (formations.md 11.4).
     Scalar step = baseStep * speedFactor_[i];
-    if (pace) step *= pace->speedMult;
+    if (pace && s.moving) step *= pace->speedMult;
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running.
     if (const SuppressionStateRule* st = stateRule(i); st && !s.broken) step *= st->speedMult;
     const Scalar dx = goalX_[i] - posX_[i];
@@ -793,6 +949,7 @@ void World::applyDamage() {
         if (wasAlive && hp_[j] <= 0) {
             hp_[j] = 0;
             target_[j] = kNoTarget;
+            hasCover_[j] = 0; // formations.md 11.5: the dead reserve nothing
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, weapon_[lastHitBy_[j]]});
             deaths_.push_back(j);
         }
@@ -1151,6 +1308,17 @@ std::uint64_t World::stateHash() const {
             }
         }
         paths_->hashInto(h);
+        // Taking cover (#173) happens only on a grid, so gridless worlds keep their hashes.
+        for (std::size_t i = 0; i < posX_.size(); ++i) {
+            h.add(hasCover_[i]);
+            h.add(coverX_[i]);
+            h.add(coverY_[i]);
+        }
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.hasCoverThreat));
+            h.add(s.coverThreat.x);
+            h.add(s.coverThreat.y);
+        }
     }
     if (config_.victory) {
         // Victory (#128) exists only with a victory config, so worlds without one keep their hashes.

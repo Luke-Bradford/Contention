@@ -87,6 +87,10 @@ static_assert(std::size(kFeatures) + 1 == kFeatureCount, "every Feature but None
 // lround and the tick additions stay well-defined whatever the file says.
 constexpr Scalar kMaxRuleSeconds = 3600;
 
+// take_cover bounds, the same as data/schema/combat_rules.schema.json (#173).
+constexpr std::int32_t kMaxTakeCoverRadiusCells = 16;
+constexpr Scalar kMaxTakeCoverGuessAheadM = 1000;
+
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
 // additionalProperties: false, so no extra columns either).
@@ -730,6 +734,18 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             },
             "orders");
     }
+    // take_cover (#173, formations.md 11.8). The schema holds the ranges; they are checked here too, since a
+    // huge radius would make every halt scan a vast square and a non-positive guess would put Q on the squad.
+    if (const JsonValue* tc = r.object(*doc, "take_cover", "")) {
+        c.takeCoverRadiusCells = r.integer(*tc, "radius_cells", "take_cover");
+        c.takeCoverGuessAheadM = r.number(*tc, "guess_ahead_m", "take_cover");
+        if (c.takeCoverRadiusCells < 0 || c.takeCoverRadiusCells > kMaxTakeCoverRadiusCells)
+            r.fail("take_cover.radius_cells",
+                   "must be between 0 and " + std::to_string(kMaxTakeCoverRadiusCells));
+        if (!(c.takeCoverGuessAheadM > 0 && c.takeCoverGuessAheadM <= kMaxTakeCoverGuessAheadM))
+            r.fail("take_cover.guess_ahead_m",
+                   "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverGuessAheadM)));
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -844,7 +860,9 @@ std::uint64_t DataTables::contentHash() const {
             h.add(static_cast<std::uint8_t>(p.fireOnMove));
             h.add(static_cast<std::uint8_t>(p.haltOnContact));
         }
-        h.add(c.returnFireS); // #119
+        h.add(c.returnFireS);          // #119
+        h.add(c.takeCoverRadiusCells); // #173
+        h.add(c.takeCoverGuessAheadM);
     }
     return h.value();
 }

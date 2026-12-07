@@ -65,6 +65,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_orders.cpp
         tests/test_spotting.cpp
         tests/test_suppression.cpp
+        tests/test_takecover.cpp
         tests/test_path.cpp
         tests/test_pathmove.cpp
         tests/test_rng.cpp
@@ -88,6 +89,11 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520" -DEXPECT_EXIT=0
             "-DEXPECT=shots [1-9][0-9]* kills" -P ${SIMCLI_CHECK})
+        # T-COV-12 (#173, formations.md 11.10): defenders halting by map 01's wall take cover, so rounds hit it.
+        string(REPLACE "|demo" "|hold_wall" SIMCLI_HOLD_WALL_ARGS "${SIMCLI_MAP_ARGS}")
+        add_test(NAME simcli_hold_wall COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_HOLD_WALL_ARGS}|--ticks|9600|--advance-to|620,428" -DEXPECT_EXIT=0
+            "-DEXPECT=cover hits [1-9][0-9]* " -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2
