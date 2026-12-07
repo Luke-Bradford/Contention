@@ -25,8 +25,9 @@ The engine on the home server also carries one local patch, needed only for 14.5
    on purpose so it is identical on every machine: open it with the script, not by double-clicking. If a
    double-click makes Unreal rewrite that line, do not commit the change.
 3. Check simcore runs inside Unreal: open the console (backtick key) and type `Contention.SimSelfTest`.
-   The Output Log shows `SimSelfTest seed 1 squads 250 size 8 ticks 2400: soldiers 2000, final hash
-   6c22d025bcad9a2d`. That hash must match `simcli --seed 1 --squads 250 --size 8 --ticks 2400` and CI.
+   The Output Log shows `SimSelfTest seed 1 squads 250 size 8 ticks 2400: soldiers 2000, final hash <h>`.
+   `<h>` must match `simcli --seed 1 --squads 250 --size 8 --ticks 2400` and the movement hash in STATUS.md's
+   determinism row (the one place reference hashes are kept; CI compares them across platforms).
 
 ## Headless check (what Claude runs)
 `pwsh tools/ue/editor.ps1 -SelfTest`: builds, loads the map headless (`-game -nullrhi`), runs
