@@ -77,9 +77,23 @@ bool UContentionSimSubsystem::StartDemoBattle()
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
+	++BattleSerial;
 	UE_LOG(LogContention, Display, TEXT("Demo battle started (seed 1, data hash %016llx)"),
 		static_cast<unsigned long long>(Sim->replay().dataHash));
 	return true;
+}
+
+simcore::Tick UContentionSimSubsystem::SubmitOrder(simcore::Command Cmd, int32 DelayTicks)
+{
+	if (!Sim.IsValid() || DelayTicks < 1)
+	{
+		return 0;
+	}
+	// tick() is the next tick step() will run; commands for it run at the start of that step. +DelayTicks >= 1 keeps
+	// the order clear of the tick in flight.
+	Cmd.tick = Sim->tick() + static_cast<simcore::Tick>(DelayTicks);
+	Sim->submit(Cmd);
+	return Cmd.tick;
 }
 
 void UContentionSimSubsystem::Tick(float DeltaTime)

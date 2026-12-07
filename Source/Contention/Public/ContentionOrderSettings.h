@@ -1,0 +1,43 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "InputCoreTypes.h"
+
+#include "ContentionOrderSettings.generated.h"
+
+class UContentionCameraSettings;
+
+// Selection and order tuning and key bindings (#11). The values live in Config/DefaultGame.ini,
+// [/Script/Contention.ContentionOrderSettings], and nowhere else: C++ has no fallback copy. If the section is
+// missing or invalid the player controller logs why and gives no orders.
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Contention Orders"))
+class CONTENTION_API UContentionOrderSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	// The sim player this machine commands (0 = ADC in the demo battle). Only its squads can be selected.
+	UPROPERTY(Config, EditAnywhere, Category = "Orders") int32 LocalPlayer = -1;
+	// Orders run this many sim ticks after the tick they are given on (>= 1: always a future tick, ADR-0003).
+	UPROPERTY(Config, EditAnywhere, Category = "Orders") int32 OrderDelayTicks = 0;
+	// Several squads ordered to one point keep their layout around it, squeezed to fit inside this radius.
+	UPROPERTY(Config, EditAnywhere, Category = "Orders") float GroupRadiusMetres = 0.f;
+
+	// A click picks the nearest own soldier within this many pixels of the cursor.
+	UPROPERTY(Config, EditAnywhere, Category = "Selection") float ClickRadiusPixels = 0.f;
+	// A press that moves further than this before release is a box drag, not a click.
+	UPROPERTY(Config, EditAnywhere, Category = "Selection") float DragThresholdPixels = 0.f;
+	// Soldiers are picked at this height above their feet (about the chest), so a click on the body counts.
+	UPROPERTY(Config, EditAnywhere, Category = "Selection") float PickHeightMetres = 0.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> SelectKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> MoveKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> StopKeys;
+	// Held while selecting: add to the selection (a click on a selected squad removes it) instead of replacing it.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> AddToSelectionKeys;
+
+	// Empty if the settings are usable; otherwise what is wrong with them. Also rejects a key bound both here and
+	// to the camera (Camera may be null: then only these settings are checked).
+	FString Validate(const UContentionCameraSettings* Camera) const;
+};

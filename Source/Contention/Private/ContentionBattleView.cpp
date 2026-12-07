@@ -230,6 +230,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	const FVector Location(P.X * CmPerMetre, P.Y * CmPerMetre, V.GroundZ);
+	V.Location = Location;
+	V.bPlaced = true;
 
 	if (V.Body)
 	{
@@ -336,6 +338,17 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 		return false;
 	}
 	Out = Sum / N;
+	return true;
+}
+
+bool AContentionBattleView::GetSoldierLocation(uint32 Soldier, FVector& Out) const
+{
+	const int32 I = static_cast<int32>(Soldier);
+	if (!Views.IsValidIndex(I) || !Views[I].bPlaced)
+	{
+		return false;
+	}
+	Out = Views[I].Location;
 	return true;
 }
 
