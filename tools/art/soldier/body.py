@@ -95,7 +95,7 @@ def clear_scene() -> None:
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def preview(path: pathlib.Path, objs: list) -> None:
+def preview(path: pathlib.Path) -> None:
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in \
         bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items.keys() else "BLENDER_EEVEE"
@@ -138,7 +138,7 @@ def main() -> None:
         bpy.ops.export_scene.fbx(filepath=str(out / f"{name}.fbx"), use_selection=True,
                                  add_leaf_bones=False, bake_anim=False, apply_scale_options="FBX_SCALE_UNITS")
         if a.preview:
-            preview(out / f"{name}.png", [body])
+            preview(out / f"{name}.png")
         records.append({"name": name, "female": female, "macros": macros, "rig": a.rig, "assets": used})
         print(f"[body] {name} female={female} height={macros['height']:.2f} muscle={macros['muscle']:.2f}", flush=True)
     (out / f"bodies_{a.seed}.json").write_text(json.dumps(records, indent=2), encoding="utf-8")

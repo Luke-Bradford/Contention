@@ -201,12 +201,10 @@ def retexture_clothes(obj, camo: pathlib.Path | None, solid: str | None, uv_scal
 
 
 def recolour(obj, col: str, rough=0.6):
+    retexture_clothes(obj, None, col, 1.0)  # once: it already walks every slot
     for slot in obj.material_slots:
-        m = slot.material
-        if m is None or not m.use_nodes:
-            continue
-        retexture_clothes(obj, None, col, 1.0)
-        _principled(m).inputs["Roughness"].default_value = rough
+        if slot.material is not None and slot.material.use_nodes:
+            _principled(slot.material).inputs["Roughness"].default_value = rough
 
 
 # ---------------------------------------------------------------------------------------------------- geometry
@@ -399,8 +397,6 @@ def helmet(fit: Fit, k: dict, mats: dict) -> list:
         r = math.hypot(v.co.x, v.co.y) or 1.0
         fy, fx = -v.co.y / r, abs(v.co.x) / r  # 1 at front / 1 at the sides
         rim = back + (front - back) * (fy + 1) / 2 + ears * max(0.0, fx - 0.35) ** 1.5
-        if style == "steel":  # flared skirt: push the lower band outwards
-            pass
         if v.co.z < rim:
             drop.append(v)
     bmesh.ops.delete(bm, geom=drop, context="VERTS")
@@ -527,7 +523,7 @@ def marking(fit: Fit, k: dict, mats: dict, helm: list) -> list:
         f = frame_along(c, axis)
         f.translation = c + outward(axis, -1) * (r + 0.004)
         p = box("id_patch_arm", (0.006, 0.05, 0.05), (0, 0, 0), mats["id"], bevel=0.001)
-        p.matrix_world = f @ Matrix.Rotation(math.radians(0), 4, "Z")
+        p.matrix_world = f
         out.append(p)
     elif kind == "chevron":
         for s in (-1, 1):
@@ -638,15 +634,18 @@ def place_low_ready(gun, kind: str, fit: Fit):
     return m @ Vector(grip), m @ Vector(support)
 
 
-def hold(rig, grip_w: Vector, support_w: Vector):
-    """IK both arms onto the rifle (render pose only; the exported FBX keeps the rest pose)."""
-    for side, target, pole in (("r", grip_w, Vector((-0.55, 0.25, 0.85))), ("l", support_w, Vector((0.6, 0.0, 0.8)))):
-        t = bpy.data.objects.new(f"ik_{side}", None); bpy.context.scene.collection.objects.link(t)
+def hold(rig, fid: str, grip_w: Vector, support_w: Vector):
+    """IK both arms onto the rifle. Render pose only: main() calls this after the FBX export, so the export
+    carries the rest pose and no constraints."""
+    x = rig.location.x
+    poles = {"r": Vector((x - 0.55, 0.25, 0.85)), "l": Vector((x + 0.6, 0.0, 0.8))}
+    for side, target in (("r", grip_w), ("l", support_w)):
+        t = bpy.data.objects.new(f"{fid}_ik_{side}", None); bpy.context.scene.collection.objects.link(t)
         t.location = target + Vector((0, 0.02, 0.03))  # wrist sits just above and behind the grip point
-        p = bpy.data.objects.new(f"pole_{side}", None); bpy.context.scene.collection.objects.link(p)
-        p.location = pole
+        p = bpy.data.objects.new(f"{fid}_pole_{side}", None); bpy.context.scene.collection.objects.link(p)
+        p.location = poles[side]
         c = rig.pose.bones[f"lowerarm_{side}"].constraints.new("IK")
-        c.target = t; c.pole_target = p; c.chain_count = 2; c.pole_angle = math.radians(-90 if side == "r" else -90)
+        c.target = t; c.pole_target = p; c.chain_count = 2; c.pole_angle = math.radians(-90)
     bpy.context.view_layer.update()
 
 
@@ -672,6 +671,19 @@ def bone_for(name: str) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------- scene
+def add_clothes(human_service, path: pathlib.Path, body):
+    """Fit one MakeHuman clothes asset to the body and return its mesh object."""
+    if not path.exists():
+        raise SystemExit(f"missing clothes asset {path}: install the MakeHuman system asset pack in MPFB")
+    before = set(bpy.context.scene.objects)
+    human_service.add_mhclo_asset(str(path), body, asset_type="Clothes", subdiv_levels=0,
+                                  material_type="GAMEENGINE")
+    new = [o for o in set(bpy.context.scene.objects) - before if o.type == "MESH"]
+    if len(new) != 1:
+        raise SystemExit(f"expected one new mesh from {path.name}, got {[o.name for o in new]}")
+    return new[0]
+
+
 def build_soldier(fid: str, faction: dict, a, rng: random.Random, camo_dir: pathlib.Path, x_off=0.0):
     k = KIT[fid]
     female = False  # the CC0 suit is cut for a male body; female soldiers wait for a fitted uniform
@@ -681,14 +693,8 @@ def build_soldier(fid: str, faction: dict, a, rng: random.Random, camo_dir: path
     rig = HumanService.add_builtin_rig(body, "game_engine")
     bodylib.dress_body(body, macros, female, rng)
     data = bodylib.mpfb_data()
-    before = set(bpy.context.scene.objects)
-    HumanService.add_mhclo_asset(str(data / "clothes" / SUIT / f"{SUIT}.mhclo"), body, asset_type="Clothes",
-                                 subdiv_levels=0, material_type="GAMEENGINE")
-    suit = next(iter(set(bpy.context.scene.objects) - before))
-    before = set(bpy.context.scene.objects)
-    HumanService.add_mhclo_asset(str(data / "clothes" / BOOTS / f"{BOOTS}.mhclo"), body, asset_type="Clothes",
-                                 subdiv_levels=0, material_type="GAMEENGINE")
-    boots = next(iter(set(bpy.context.scene.objects) - before))
+    suit = add_clothes(HumanService, data / "clothes" / SUIT / f"{SUIT}.mhclo", body)
+    boots = add_clothes(HumanService, data / "clothes" / BOOTS / f"{BOOTS}.mhclo", body)
     camo = camo_dir / f"{fid}_camo.png"
     if "uniform" in k:
         retexture_clothes(suit, None, k["uniform"], 1.0)
@@ -722,15 +728,11 @@ def build_soldier(fid: str, faction: dict, a, rng: random.Random, camo_dir: path
     bpy.context.view_layer.update()  # matrix_world of freshly placed objects is stale until an update
     for g in gear:
         parent_to_bone(g, rig, bone_for(g.name))
-    hold(rig, grip_w, support_w)
     rig.location.x += x_off
-    for n in ("ik_r", "ik_l", "pole_r", "pole_l"):  # targets move with the soldier
-        o = bpy.data.objects[n]
-        o.location.x += x_off
-        o.name = f"{fid}_{n}"
     for g in gear:
         g.name = f"{fid}_{g.name}"
-    return rig, body, suit, boots, gear
+    shift = Vector((x_off, 0, 0))
+    return rig, body, suit, boots, gear, (grip_w + shift, support_w + shift)
 
 
 def setup_scene(a):
@@ -814,15 +816,17 @@ def main() -> None:
     for i, fid in enumerate(ids):
         rng = random.Random(f"{a.seed}:{fid}")
         x = (i - (len(ids) - 1) / 2) * spacing
-        rig, body, suit, boots, gear = build_soldier(fid, factions[fid], a, rng, camo_dir, x_off=x)
+        rig, body, suit, boots, gear, (grip_w, support_w) = build_soldier(fid, factions[fid], a, rng, camo_dir,
+                                                                          x_off=x)
         record.append({"faction": fid, "x": x, "kit": KIT[fid], "gear": [g.name for g in gear]})
         bpy.ops.object.select_all(action="DESELECT")
-        for o in [rig, body, suit, boots, *gear] + [c for c in rig.children_recursive]:
+        for o in {rig, body, suit, boots, *gear, *rig.children_recursive}:  # this soldier only
             o.select_set(True)
         bpy.context.view_layer.objects.active = rig
         bpy.ops.export_scene.fbx(filepath=str(out / f"soldier_{fid}.fbx"), use_selection=True,
                                  add_leaf_bones=False, bake_anim=False, apply_scale_options="FBX_SCALE_UNITS",
                                  use_mesh_modifiers=True)
+        hold(rig, fid, grip_w, support_w)  # after export: the FBX keeps the rest pose, no constraints
     (out / "soldiers.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
     if a.no_render:
         return
