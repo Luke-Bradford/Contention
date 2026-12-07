@@ -289,6 +289,29 @@ class Smoke(unittest.TestCase):
         self.assertEqual(self.check(), [f"{self.W}.sources.discharger.offsets_m[1]: forward_m must be above 0"])
 
 
+class OpponentAi(unittest.TestCase):
+    """#206: combat_rules.json `ai.default_level` must name a level (opponent-ai.md §12), exact error lists."""
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.ai = self.doc["ai"]
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(validate.ai_errors(self.doc), [])
+
+    def test_default_level_must_be_a_level(self):
+        self.ai["levels"]["hard"] = self.ai["levels"]["normal"]
+        self.ai["default_level"] = "veteran"
+        self.assertEqual(validate.ai_errors(self.doc),
+                         ["combat_rules.json: ai.default_level 'veteran' is not a level (levels: ['hard', 'normal'])"])
+
+    def test_any_named_level_is_accepted(self):
+        self.ai["levels"]["hard"] = self.ai["levels"]["normal"]
+        self.ai["default_level"] = "hard"
+        self.assertEqual(validate.ai_errors(self.doc), [])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
