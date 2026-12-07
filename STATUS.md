@@ -43,6 +43,14 @@
   Facades read real at street level; the gap to the concept frame is scene density (cables, walls, smoke,
   clutter, haze, broken edges with rebar), which is UE-side work (#39).
 - Merged #47 (fetch_cc0 hardening), #49 (soldier prototype tooling + self-built decision), #51 (Poly Haven fetcher).
+- **Damage states (#58, #60 → #59, #61):** blown-out openings show a room backdrop; ruined blocks get ragged slab
+  edges, drooping rebar and a rust material. Follow-up nit #62.
+- **Faction roster pass 1 (#63, part of #43):** 96 units (14 core roles + signature units per faction), 27 weapons,
+  new `role` column, `sam` weapon kind, unarmed units allowed, and `validate.py` enforces core-role coverage.
+  Each faction has a naming theme (`docs/design/factions.md`). Stats are a first pass; #12 (direct fire) retunes them.
+  Not modelled yet: sensors, helicopter insertion, jamming radius, HQ aura, supply.
+- **Next:** #43 remaining (one soldier and one vehicle per faction in UE, art ADR), #39 UE street with haze, cables
+  and clutter, M1 sim work (#12 direct fire now has real data, #13, #9). Tech debt: #45, #46, #48, #53, #55, #57, #62.
 - **PO housekeeping:** stray test PNGs in `C:\build` can be deleted.
 ### 2026-12-06 (session 4: after the server crash)
 - **Server hard reset at 14:19, cause found.** BIOS 4003 flashed (microcode 0x10E -> 0x133, ME 16.1.40.2765),
