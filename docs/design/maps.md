@@ -134,6 +134,7 @@ vehicles keep to roads, tracks and gaps, tracked ones can cut across at a price.
 - `forces`: in file order, one `SpawnSquad` command on tick 0 each: `player`, `unitType` = the index
   of `unit` in `data/units.csv`, `target` = `at`. So squad index = position in the list (as
   `submitDemoSkirmish` does today). No orders are given; the player or a test gives them.
+- `victory` (optional, #116): capture points and how the match ends. Rules: `docs/design/scenarios.md`.
 
 ## Grey-box map 01: Brodek crossroads
 1024 × 1024 m (512 × 512 cells). Player 0 (ADC) starts along the south edge (y < 120), player 1 (EDP)
@@ -250,5 +251,5 @@ Schemas cover shapes and enums. Cross-checks the schemas can't express, listed o
 
 ## Not yet
 Height LOS from the ridge and building heights; garrisoning buildings; bridges, rivers and fords;
-destructible features (a tank through a wall leaves a gap); hulks placed by the sim; objectives and
-victory points; reinforcement entry points; maps from the terrain pipeline (CGRD + feature layer).
+destructible features (a tank through a wall leaves a gap); hulks placed by the sim; reinforcement
+entry points (objectives and victory: `scenarios.md`, #116); maps from the terrain pipeline (CGRD + feature layer).

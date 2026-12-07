@@ -2,11 +2,23 @@
   "version": 1,
   "id": "demo",
   "map": "greybox_01",
-  "doc": "Demo forces on grey-box 01 (#73): the submitDemoSkirmish mix per side (four rifle squads, an MG team, an AT team, an MBT), deployed in each side's start zone. No orders: the player (or a test) gives them.",
+  "doc": "Demo forces on grey-box 01 (#73): the submitDemoSkirmish mix per side (four rifle squads, an MG team, an AT team, an MBT), deployed in each side's start zone. No orders: the player (or a test) gives them. Victory (#116): control of farm, village and ridge, docs/design/scenarios.md.",
   "sides": [
     {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
     {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
   ],
+  "victory": {
+    "mode": "control",
+    "tickets": 300,
+    "bleed_interval_s": 2,
+    "capture_s": 30,
+    "time_limit_s": 1800,
+    "points": [
+      {"id": "farm", "name": "Farm", "at": [206, 385], "radius_m": 30, "owner": 0},
+      {"id": "village", "name": "Village", "at": [512, 520], "radius_m": 30, "owner": null},
+      {"id": "ridge", "name": "Ridge", "at": [690, 720], "radius_m": 30, "owner": 1}
+    ]
+  },
   "forces": [
     {"player": 0, "unit": "adc_rifle_squad", "at": [200, 60]},
     {"player": 0, "unit": "adc_rifle_squad", "at": [400, 60]},
