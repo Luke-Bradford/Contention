@@ -334,7 +334,7 @@ TEST_CASE("orders: a Move with an out-of-range pace is ignored") {
     CHECK(twin.stateHash() == w.stateHash());
 }
 
-TEST_CASE("orders: pace is state: in the hash, and a replay reproduces it") {
+TEST_CASE("orders: pace is state: in the hash") {
     World a = makeWorld({{0, {10, 50}, DummyT}});
     World b = makeWorld({{0, {10, 50}, DummyT}});
     a.submit(move(0, 0, a.tick(), {10, 50.1}, MovePace::Normal));
@@ -342,6 +342,29 @@ TEST_CASE("orders: pace is state: in the hash, and a replay reproduces it") {
     a.step();
     b.step();
     CHECK(a.stateHash() != b.stateHash());
+}
+
+TEST_CASE("orders: a replay with every pace and a contact halt reproduces the match") {
+    // Commands only (no test set-up), so the command log is the whole match.
+    const WorldConfig cfg{.seed = 7, .data = &tables(), .grid = &openGrid()};
+    World w(cfg);
+    w.submit(spawn(0, {20, 20}, SoldierT)); // squad 0: careful toward squad 2, halts on contact
+    w.submit(spawn(0, {20, 60}, DummyT));   // squad 1: fast, then normal
+    w.submit(spawn(1, {300, 20}, DummyT));  // squad 2: stationary target
+    w.submit(move(0, 0, 1, {250, 20}, MovePace::Careful));
+    w.submit(move(0, 1, 1, {120, 60}, MovePace::Fast));
+    w.submit(move(0, 1, 300, {120, 120}, MovePace::Normal));
+    w.submit(move(0, 1, 301, {0, 0}, static_cast<MovePace>(9))); // ignored, recorded all the same
+    int halts = 0;
+    for (int n = 0; n < 1500; ++n) {
+        w.step();
+        halts += count(w, CombatEventType::ContactHalt, 0);
+    }
+    REQUIRE(halts == 1);
+    const World r = World::fromReplay(w.replay(), w.tick(), cfg);
+    CHECK(r.stateHash() == w.stateHash());
+    CHECK(r.squads()[0].pace == MovePace::Careful);
+    CHECK(r.squads()[1].pace == MovePace::Normal);
 }
 
 // Lead ruling (#118): pace is sticky; a broken squad runs at Normal (1.6 m/s, never halts on contact) until

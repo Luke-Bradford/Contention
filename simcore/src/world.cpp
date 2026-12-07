@@ -138,7 +138,9 @@ void World::apply(const Command& cmd) {
                        cmd.unitType);
         break;
     case CommandType::Move:
-        // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type.
+        // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type. The pace is the
+        // player's choice and sticks even if orderMove() then halts the squad (no path: MoveFailed); it only
+        // matters once the squad moves, and the next Move sets it again.
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             squads_[cmd.squad].pace = cmd.pace;
