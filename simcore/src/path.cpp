@@ -194,8 +194,7 @@ std::uint32_t PathQueue::tick(std::uint32_t expansionBudget) {
             pending_.pop_front();
         }
         used += finder_.step(expansionBudget - used);
-        if (finder_.done())
-            completed_.push_back({activeTicket_, finder_.take()});
+        if (finder_.done()) completed_.push_back({activeTicket_, finder_.take()});
     }
     return used;
 }

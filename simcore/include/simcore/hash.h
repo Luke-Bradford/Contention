@@ -10,7 +10,7 @@
 namespace simcore {
 
 class StateHasher {
-public:
+  public:
     void addBytes(const void* data, std::size_t size) {
         const auto* p = static_cast<const unsigned char*>(data);
         for (std::size_t i = 0; i < size; ++i) {
@@ -19,8 +19,7 @@ public:
         }
     }
 
-    template <typename T>
-    void add(const T& value) {
+    template <typename T> void add(const T& value) {
         static_assert(std::is_trivially_copyable_v<T>, "hash only plain data");
         addBytes(&value, sizeof(T));
     }
@@ -35,7 +34,7 @@ public:
 
     std::uint64_t value() const { return h_; }
 
-private:
+  private:
     std::uint64_t h_ = 0xCBF29CE484222325ull; // FNV-1a offset basis
 };
 

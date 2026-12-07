@@ -27,14 +27,24 @@ int main(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; i += 2) {
         const char* k = argv[i];
         const auto v = std::strtoull(argv[i + 1], nullptr, 10);
-        if (!std::strcmp(k, "--data")) dataDir = argv[i + 1];
-        else if (!std::strcmp(k, "--map")) map = std::uint32_t(v);
-        else if (!std::strcmp(k, "--seed")) seed = v;
-        else if (!std::strcmp(k, "--squads")) squads = std::uint32_t(v);
-        else if (!std::strcmp(k, "--size")) size = std::uint32_t(v);
-        else if (!std::strcmp(k, "--ticks")) ticks = std::uint32_t(v);
-        else if (!std::strcmp(k, "--every")) every = std::uint32_t(v);
-        else { std::fprintf(stderr, "unknown option %s\n", k); return 2; }
+        if (!std::strcmp(k, "--data"))
+            dataDir = argv[i + 1];
+        else if (!std::strcmp(k, "--map"))
+            map = std::uint32_t(v);
+        else if (!std::strcmp(k, "--seed"))
+            seed = v;
+        else if (!std::strcmp(k, "--squads"))
+            squads = std::uint32_t(v);
+        else if (!std::strcmp(k, "--size"))
+            size = std::uint32_t(v);
+        else if (!std::strcmp(k, "--ticks"))
+            ticks = std::uint32_t(v);
+        else if (!std::strcmp(k, "--every"))
+            every = std::uint32_t(v);
+        else {
+            std::fprintf(stderr, "unknown option %s\n", k);
+            return 2;
+        }
     }
 
     DataLoadResult data;
@@ -46,7 +56,8 @@ int main(int argc, char** argv) {
     }
     const DataTables* tables = dataDir.empty() ? nullptr : &data.tables;
     World w({.seed = seed, .data = tables});
-    submitReferenceScenario(w, {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
+    submitReferenceScenario(
+        w, {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     std::size_t shots = 0, kills = 0;
 
     const auto start = std::chrono::steady_clock::now();
@@ -59,7 +70,8 @@ int main(int argc, char** argv) {
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
     }
-    const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    const auto ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     std::printf("soldiers %zu squads %zu ticks %u\n", w.soldierCount(), w.squads().size(), w.tick());
     if (tables) std::printf("shots %zu kills %zu\n", shots, kills);

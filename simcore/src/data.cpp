@@ -56,14 +56,9 @@ constexpr std::pair<std::string_view, UnitClass> kUnitClasses[] = {
 };
 
 constexpr std::pair<std::string_view, TerrainClass> kTerrainClasses[] = {
-    {"open", TerrainClass::Open},
-    {"road", TerrainClass::Road},
-    {"track", TerrainClass::Track},
-    {"field", TerrainClass::Field},
-    {"forest", TerrainClass::Forest},
-    {"urban", TerrainClass::Urban},
-    {"marsh", TerrainClass::Marsh},
-    {"water", TerrainClass::Water},
+    {"open", TerrainClass::Open},   {"road", TerrainClass::Road},     {"track", TerrainClass::Track},
+    {"field", TerrainClass::Field}, {"forest", TerrainClass::Forest}, {"urban", TerrainClass::Urban},
+    {"marsh", TerrainClass::Marsh}, {"water", TerrainClass::Water},
 };
 static_assert(std::size(kTerrainClasses) == kTerrainClassCount, "every TerrainClass needs a spelling");
 
@@ -77,11 +72,22 @@ static_assert(std::size(kMobilities) == kMobilityCount, "every Mobility needs a 
 constexpr std::string_view kWeaponColumns[] = {"id",          "name",      "kind",     "range_m",
                                                "rof_per_min", "acc_short", "acc_long", "suppression",
                                                "ke_pen",      "he_pen",    "damage"};
-constexpr std::string_view kUnitColumns[] = {
-    "id",           "faction",     "name",           "class",
-    "size",         "hp",          "speed_road_kmh", "speed_offroad_kmh",
-    "armour_front", "armour_side", "armour_rear",    "armour_top",
-    "weapons",      "cost",        "reference_class", "role"};
+constexpr std::string_view kUnitColumns[] = {"id",
+                                             "faction",
+                                             "name",
+                                             "class",
+                                             "size",
+                                             "hp",
+                                             "speed_road_kmh",
+                                             "speed_offroad_kmh",
+                                             "armour_front",
+                                             "armour_side",
+                                             "armour_rear",
+                                             "armour_top",
+                                             "weapons",
+                                             "cost",
+                                             "reference_class",
+                                             "role"};
 constexpr std::string_view kTerrainColumns[] = {"class", "mult_foot", "mult_wheeled", "mult_tracked"};
 constexpr std::string_view kMobilityColumns[] = {"id", "max_grade_pct"};
 

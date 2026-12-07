@@ -18,7 +18,9 @@ bool isDirectFire(WeaponKind k) {
 }
 
 // Air units are not valid targets for ground direct fire (they need SAMs or air defence guns, later).
-bool isAir(UnitClass c) { return c == UnitClass::Drone || c == UnitClass::Helicopter; }
+bool isAir(UnitClass c) {
+    return c == UnitClass::Drone || c == UnitClass::Helicopter;
+}
 
 // Ticks between shots for a rate of fire in rounds per minute; at least one tick.
 std::uint32_t shotTicks(Scalar roundsPerMinute) {
@@ -53,7 +55,8 @@ void World::step() {
 }
 
 void World::stepN(std::uint32_t ticks) {
-    for (std::uint32_t i = 0; i < ticks; ++i) step();
+    for (std::uint32_t i = 0; i < ticks; ++i)
+        step();
 }
 
 void World::applyCommands() {
@@ -72,7 +75,8 @@ void World::apply(const Command& cmd) {
         if (cmd.unitType == kNoUnitType)
             spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType);
         else if (config_.data && cmd.unitType < config_.data->units.size())
-            spawnSquad(cmd.player, cmd.target, std::uint32_t(config_.data->units[cmd.unitType].size), cmd.unitType);
+            spawnSquad(cmd.player, cmd.target, std::uint32_t(config_.data->units[cmd.unitType].size),
+                       cmd.unitType);
         break;
     case CommandType::Move:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
@@ -97,7 +101,8 @@ void World::apply(const Command& cmd) {
 void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType) {
     const UnitDef* def = unitType == kNoUnitType ? nullptr : &config_.data->units[unitType];
     const std::size_t nWeapons = def ? def->weapons.size() : 0;
-    const std::uint32_t extras = nWeapons > 1 && count > 1 ? std::min<std::uint32_t>(std::uint32_t(nWeapons - 1), count - 1) : 0;
+    const std::uint32_t extras =
+        nWeapons > 1 && count > 1 ? std::min<std::uint32_t>(std::uint32_t(nWeapons - 1), count - 1) : 0;
     Squad squad;
     squad.owner = player;
     squad.destination = centre;
@@ -108,8 +113,8 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         const Scalar jy = (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
         const auto idx = static_cast<std::uint32_t>(posX_.size());
         squad.members.push_back(idx);
-        const Vec2 slot = centre + Vec2{Scalar(i % 4) * config_.formationSpacing,
-                                        Scalar(i / 4) * config_.formationSpacing};
+        const Vec2 slot =
+            centre + Vec2{Scalar(i % 4) * config_.formationSpacing, Scalar(i / 4) * config_.formationSpacing};
         posX_.push_back(slot.x + jx);
         posY_.push_back(slot.y + jy);
         goalX_.push_back(slot.x + jx);
@@ -119,7 +124,8 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         unitType_.push_back(unitType);
         hp_.push_back(def ? def->hp : Scalar(1));
         std::uint32_t weapon = kNoWeapon;
-        if (nWeapons > 0) weapon = i + extras >= count ? def->weapons[1 + (i + extras - count)] : def->weapons[0];
+        if (nWeapons > 0)
+            weapon = i + extras >= count ? def->weapons[1 + (i + extras - count)] : def->weapons[0];
         weapon_.push_back(weapon);
         cooldown_.push_back(0);
         target_.push_back(kNoTarget);
@@ -175,7 +181,10 @@ void World::updateMovement() {
             if (hp_[m] <= 0) continue;
             const Scalar dx = goalX_[m] - posX_[m];
             const Scalar dy = goalY_[m] - posY_[m];
-            if (dx * dx + dy * dy > arriveSq) { arrived = false; break; }
+            if (dx * dx + dy * dy > arriveSq) {
+                arrived = false;
+                break;
+            }
         }
         if (arrived) s.moving = false;
     }
@@ -199,8 +208,7 @@ void World::updateCombat() {
         const Scalar range = Scalar(w.rangeM);
         const Scalar rangeSq = range * range;
         std::uint32_t t = target_[i];
-        if (t != kNoTarget &&
-            (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq))
+        if (t != kNoTarget && (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq))
             t = kNoTarget;
         if (t == kNoTarget) t = findTarget(i, rangeSq);
         target_[i] = t;
@@ -263,7 +271,8 @@ std::uint64_t World::stateHash() const {
     StateHasher h;
     h.add(tick_);
     h.add(replay_.dataHash);
-    for (auto w : std::span<const std::uint64_t, 4>(rng_.state(), 4)) h.add(w);
+    for (auto w : std::span<const std::uint64_t, 4>(rng_.state(), 4))
+        h.add(w);
     h.add(static_cast<std::uint64_t>(posX_.size()));
     for (std::size_t i = 0; i < posX_.size(); ++i) {
         h.add(posX_[i]);
@@ -292,8 +301,10 @@ World World::fromReplay(const Replay& replay, Tick untilTick, const WorldConfig&
     WorldConfig cfg = base;
     cfg.seed = replay.seed;
     World w(cfg);
-    for (const auto& c : replay.commands) w.submit(c);
-    while (w.tick() < untilTick) w.step();
+    for (const auto& c : replay.commands)
+        w.submit(c);
+    while (w.tick() < untilTick)
+        w.step();
     return w;
 }
 

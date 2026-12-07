@@ -12,7 +12,7 @@ namespace simcore {
 struct ReferenceScenario {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250;
-    std::uint32_t size = 8;    // soldiers per squad
+    std::uint32_t size = 8; // soldiers per squad
     std::uint32_t ticks = 1200;
     // Square battle map edge, metres (8 km: the reference recorded in STATUS.md). 0 is allowed and
     // well-defined (Rng::below(0) == 0): every spawn and move target is the origin.

@@ -29,8 +29,12 @@ struct Vec2 {
     friend constexpr bool operator==(Vec2 a, Vec2 b) = default;
 };
 
-inline Scalar lengthSq(Vec2 v) { return v.x * v.x + v.y * v.y; }
-inline Scalar length(Vec2 v) { return std::sqrt(lengthSq(v)); }
+inline Scalar lengthSq(Vec2 v) {
+    return v.x * v.x + v.y * v.y;
+}
+inline Scalar length(Vec2 v) {
+    return std::sqrt(lengthSq(v));
+}
 
 // Stable handle to an entity. `index` addresses the dense arrays; `generation`
 // detects stale handles after an entity is destroyed and its slot reused.

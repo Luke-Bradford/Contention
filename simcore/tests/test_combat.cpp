@@ -12,24 +12,25 @@ using namespace simcore;
 namespace {
 
 // Weapon and unit rows written for the tests, so each rule is checked in isolation from balance changes.
-const char* kWeapons = "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-                       "sure,Sure Rifle,small_arms,400,60,1.0,1.0,1,0,0,1\n"     // 0: always hits
-                       "blank,Blank Rifle,small_arms,400,60,0.0,0.0,1,0,0,1\n"   // 1: never hits
-                       "lmg,Test LMG,mg,600,180,1.0,1.0,4,0,0,1\n"                // 2
-                       "gun,Test Gun,cannon,3000,8,1.0,1.0,10,26,12,9\n"          // 3
-                       "mortar,Test Mortar,he,5000,15,0.0,0.0,20,0,3,6\n"         // 4: indirect
-                       "half,Half Rifle,small_arms,400,60,1.0,0.0,1,0,0,1\n";     // 5: 100% -> 0% over range
+const char* kWeapons =
+    "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
+    "sure,Sure Rifle,small_arms,400,60,1.0,1.0,1,0,0,1\n"   // 0: always hits
+    "blank,Blank Rifle,small_arms,400,60,0.0,0.0,1,0,0,1\n" // 1: never hits
+    "lmg,Test LMG,mg,600,180,1.0,1.0,4,0,0,1\n"             // 2
+    "gun,Test Gun,cannon,3000,8,1.0,1.0,10,26,12,9\n"       // 3
+    "mortar,Test Mortar,he,5000,15,0.0,0.0,20,0,3,6\n"      // 4: indirect
+    "half,Half Rifle,small_arms,400,60,1.0,0.0,1,0,0,1\n";  // 5: 100% -> 0% over range
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x\n"          // 0
-                     "blank1,a,Blank,infantry,rifle,1,1,6,5,0,0,0,0,blank,1,x\n"       // 1
-                     "squad,a,Squad,infantry,rifle,9,1,6,5,0,0,0,0,sure;lmg,1,x\n"     // 2
-                     "tank,a,Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,1,x\n"               // 3
-                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x\n"                  // 4
-                     "mortar,a,Mortar,infantry,mortar,1,1,5,4,0,0,0,0,mortar,1,x\n"    // 5
-                     "half1,a,Half,infantry,rifle,1,1,6,5,0,0,0,0,half,1,x\n"          // 6
-                     "target,a,Target,infantry,rifle,1,3,6,5,0,0,0,0,,1,x\n";          // 7: unarmed, 3 hp
+                     "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x\n"       // 0
+                     "blank1,a,Blank,infantry,rifle,1,1,6,5,0,0,0,0,blank,1,x\n"    // 1
+                     "squad,a,Squad,infantry,rifle,9,1,6,5,0,0,0,0,sure;lmg,1,x\n"  // 2
+                     "tank,a,Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,1,x\n"            // 3
+                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x\n"               // 4
+                     "mortar,a,Mortar,infantry,mortar,1,1,5,4,0,0,0,0,mortar,1,x\n" // 5
+                     "half1,a,Half,infantry,rifle,1,1,6,5,0,0,0,0,half,1,x\n"       // 6
+                     "target,a,Target,infantry,rifle,1,3,6,5,0,0,0,0,,1,x\n";       // 7: unarmed, 3 hp
 
 enum : std::uint32_t { Sure, Blank, SquadT, Tank, Uav, MortarT, Half, Target };
 
@@ -63,7 +64,9 @@ int countEvents(const World& w, CombatEventType type) {
 
 // Spawns place soldiers with up to 1 m of seeded jitter; tests place squads far enough apart that it
 // does not matter, and read positions back rather than assuming them.
-World world(std::uint64_t seed = 1) { return World({.seed = seed, .data = &tables()}); }
+World world(std::uint64_t seed = 1) {
+    return World({.seed = seed, .data = &tables()});
+}
 
 } // namespace
 
@@ -155,8 +158,8 @@ TEST_CASE("combat: damage adds up until hp runs out, then one kill event") {
 
 TEST_CASE("combat: armour stops weapons that cannot penetrate it") {
     World w = world();
-    w.submit(spawn(0, {0, 0}, Sure));      // rifle: 0 pen against 22 front armour
-    w.submit(spawn(1, {300, 0}, Tank));    // 26 KE pen against 0 armour
+    w.submit(spawn(0, {0, 0}, Sure));   // rifle: 0 pen against 22 front armour
+    w.submit(spawn(1, {300, 0}, Tank)); // 26 KE pen against 0 armour
     w.step();
     CHECK(countEvents(w, CombatEventType::Hit) == 2);
     CHECK(w.soldierHp(1) == doctest::Approx(10)); // the rifle hit bounced
