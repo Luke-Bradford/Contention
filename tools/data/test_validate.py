@@ -174,14 +174,13 @@ class HighExplosive(unittest.TestCase):
     W = "combat_rules.json: he"
 
     def setUp(self):
-        import copy
         data = Path(__file__).resolve().parents[2] / "data"
         self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
         self.he = self.doc["he"]
         errors = []
         rows = validate.load_rows("weapons.csv", "weapons.schema.json", errors)
         self.assertEqual(errors, [])
-        self.weapons = copy.deepcopy({w["id"]: w for w in rows})
+        self.weapons = {w["id"]: w for w in rows}  # fresh rows per test: safe to mutate
 
     def check(self):
         return validate.he_errors(self.doc, self.weapons)
