@@ -64,4 +64,5 @@ private:
 	bool bEdgePan = false;
 	bool bFocusPlaced = false; // jumped to the player's forces once the battle appears
 	bool bGroundKnown = false;
+	float LastEyeGround = -UE_BIG_NUMBER; // cm; until the first hit, no floor
 };

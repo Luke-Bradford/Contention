@@ -101,6 +101,8 @@ bool FContentionCameraValidateTest::RunTest(const FString&)
 		{TEXT("pitch too shallow"), [](UContentionCameraSettings& S) { S.Bands[0].PitchDegrees = -5.f; }},
 		{TEXT("pitch looking up"), [](UContentionCameraSettings& S) { S.Bands[0].PitchDegrees = 10.f; }},
 		{TEXT("pitch straight down"), [](UContentionCameraSettings& S) { S.Bands.Last().PitchDegrees = -90.f; }},
+		{TEXT("pitch just above -10"), [](UContentionCameraSettings& S) { S.Bands[0].PitchDegrees = -9.9f; }},
+		{TEXT("pitch just below -89"), [](UContentionCameraSettings& S) { S.Bands.Last().PitchDegrees = -89.1f; }},
 		{TEXT("zoom step 0"), [](UContentionCameraSettings& S) { S.ZoomStepFraction = 0.f; }},
 		{TEXT("zoom step 1"), [](UContentionCameraSettings& S) { S.ZoomStepFraction = 1.f; }},
 		{TEXT("zoom smoothing"), [](UContentionCameraSettings& S) { S.ZoomSmoothing = 0.f; }},
@@ -124,6 +126,12 @@ bool FContentionCameraValidateTest::RunTest(const FString&)
 		Case.Break(*S);
 		TestFalse(FString::Printf(TEXT("rejects: %s"), Case.Name), S->Validate().IsEmpty());
 	}
+
+	// The pitch limits themselves are allowed.
+	UContentionCameraSettings* Edge = NewObject<UContentionCameraSettings>();
+	Edge->Bands[0].PitchDegrees = -10.f;
+	Edge->Bands.Last().PitchDegrees = -89.f;
+	TestTrue(TEXT("accepts pitch -10 and -89"), Edge->Validate().IsEmpty());
 	return true;
 }
 

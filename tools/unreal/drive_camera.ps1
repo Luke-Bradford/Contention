@@ -4,6 +4,7 @@
   change can be checked in the running game without a person at the keyboard.
 
 .DESCRIPTION
+  Input goes through the Win32 SendInput call (keyboard and mouse-wheel events).
   Launches the demo battle windowed, brings the window to the front, parks the cursor in the middle (no edge
   pan), then: start view -> hold W (pan) -> hold Q (rotate) -> wheel in (close band) -> wheel out (operational
   band) -> F (auto-follow on) -> wait. Saves one PNG per step to -OutDir and prints the camera lines from the
@@ -27,13 +28,25 @@ using System;
 using System.Runtime.InteropServices;
 public static class ContentionInput {
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+    // INPUT for SendInput: a type tag, then the mouse/keyboard union (MOUSEINPUT is the largest member).
+    [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint data, flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+    [StructLayout(LayoutKind.Explicit)] struct UNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+    [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public UNION u; }
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
-    public static void Key(byte vk, bool down) { keybd_event(vk, 0, down ? 0u : 2u, UIntPtr.Zero); }
-    public static void Wheel(int notches) { mouse_event(0x0800, 0, 0, notches * 120, UIntPtr.Zero); }
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+    static void Send(INPUT i) {
+        if (SendInput(1, new[] { i }, Marshal.SizeOf(typeof(INPUT))) != 1)
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+    public static void Key(ushort vk, bool down) {
+        var i = new INPUT { type = 1 }; i.u.ki.vk = vk; i.u.ki.flags = down ? 0u : 2u; Send(i); // 2 = KEYEVENTF_KEYUP
+    }
+    public static void Wheel(int notches) {
+        var i = new INPUT { type = 0 }; i.u.mi.data = unchecked((uint)(notches * 120)); i.u.mi.flags = 0x0800; Send(i); // MOUSEEVENTF_WHEEL
+    }
 }
 "@
 
@@ -48,7 +61,7 @@ function Shot([IntPtr]$Hwnd, [string]$Name) {
     $g.Dispose(); $bmp.Dispose()
     Write-Host "shot $path"
 }
-function Hold([IntPtr]$Hwnd, [byte]$Vk, [double]$Seconds) {
+function Hold([IntPtr]$Hwnd, [uint16]$Vk, [double]$Seconds) {
     [ContentionInput]::SetForegroundWindow($Hwnd) | Out-Null
     [ContentionInput]::Key($Vk, $true); Start-Sleep -Milliseconds ([int]($Seconds * 1000)); [ContentionInput]::Key($Vk, $false)
 }
