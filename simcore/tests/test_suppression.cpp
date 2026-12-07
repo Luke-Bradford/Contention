@@ -390,3 +390,40 @@ TEST_CASE("suppression: a firefight with suppression replays exactly") {
     const World b = World::fromReplay(a.replay(), a.tick(), {.data = &tables(), .grid = &g});
     CHECK(a.stateHash() == b.stateHash());
 }
+
+// #143: the fall-back goes through the pathfinder. Walled in on every side, the breaking squad finds no way
+// out: it halts, and the MoveFailed event comes out in the same step() as SquadBroken (events() is cleared
+// only at the start of step(); the fall-back is ordered in tick step 7 and its path searched in step 8).
+TEST_CASE("suppression: a squad that breaks inside a closed ring halts with MoveFailed") {
+    auto grid = GameplayGrid::create(128, 128);
+    REQUIRE(grid);
+    for (std::uint32_t i = 54; i <= 74; ++i) {
+        grid->setFeature(i, 54, Feature::Building);
+        grid->setFeature(i, 74, Feature::Building);
+        grid->setFeature(54, i, Feature::Building);
+        grid->setFeature(74, i, Feature::Building);
+    }
+    TerrainRules rules = openRules();
+    rules.featureMultiplier[static_cast<std::size_t>(Feature::Building)].fill(Scalar(0));
+    grid->rebuildCosts(rules);
+    const GameplayGrid& g = *grid;
+    World w({.seed = 143, .data = &tables(), .grid = &g});
+    const Vec2 home = GameplayGrid::cellCentre(64, 64);
+    w.submit(spawn(0, home, FourMan)); // soldiers 0-3, squad 0
+    w.step();
+    for (std::uint32_t i = 0; i < 4; ++i)
+        WorldTestAccess::setSuppression(w, i, 85, SuppressionState::Pinned, w.tick(), home + Vec2{100, 0});
+    w.step();
+    bool broke = false, failed = false;
+    for (const auto& e : w.events()) {
+        broke |= e.type == CombatEventType::SquadBroken && e.squad == 0;
+        failed |= e.type == CombatEventType::MoveFailed && e.squad == 0;
+    }
+    CHECK(broke);
+    CHECK(failed);
+    CHECK(w.squads()[0].broken);
+    CHECK_FALSE(w.squads()[0].moving);
+    w.step();
+    for (const auto& e : w.events())
+        CHECK(e.type != CombatEventType::MoveFailed); // reported once
+}

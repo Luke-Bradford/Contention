@@ -497,7 +497,9 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     if (config_.grid) {
         const Vec2 from = soldierPosition(i);
         to = blockedStep(i, from, to);
-        blocked_[i] = to == from; // wanted to move (not within arriveRadius of its goal) but could not
+        // Wanted to move (we are past the arriveRadius early return above) but could not. Vehicles never
+        // set it: a vehicle squad is one vehicle, its leader, and the arrival rule reads it for followers.
+        blocked_[i] = to == from;
     }
     posX_[i] = to.x;
     posY_[i] = to.y;

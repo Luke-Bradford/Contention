@@ -152,7 +152,9 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
     const bool last = next + 1 == path.size();
     Vec2 carrot = path[next];
     if (next > 0 && lengthSq(path[next] - v.pos) >= l2) {
-        // Farthest point of segment A -> B on the circle |X - pos| = lookahead: |f + t d|^2 = l^2.
+        // Farthest point of segment A -> B on the circle |X - pos| = lookahead: |f + t d|^2 = l^2. Plain
+        // +, *, / and sqrt (exactly rounded); simcore builds with -ffp-contract=off (GCC/Clang) and
+        // /fp:precise (MSVC), so no fused multiply-adds change the result between platforms (ADR-0003).
         const Vec2 a = path[next - 1];
         const Vec2 d = path[next] - a, f = a - v.pos;
         const Scalar qa = dot(d, d), qb = Scalar(2) * dot(f, d), qc = dot(f, f) - l2;
