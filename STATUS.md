@@ -33,7 +33,7 @@
 ### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
 - **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
   **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
-  DSA, IOF); a faction re-baseline PR (data/factions.json, units.csv) is next.
+  DSA, IOF). **Re-baselined** (#43 part): `data/factions.json` v2, unit ids re-prefixed, `docs/design/factions.md` v2; Valdorian and Sable kept as non-playable forces in the setting.
 - **Image generation works from here:** `codex exec -m gpt-6.2-sol` on the PO's ChatGPT account (recipe in
   Claude's memory; Codex CLI >= 0.174). Generated images live in `D:\Tools\gen` and `D:\Tools\refs`, never in git.
 - **Hybrid pipeline proven (#52):** a facade spec draws an exact layout -> GPT repaints it photoreal on the same

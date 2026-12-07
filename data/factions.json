@@ -1,12 +1,22 @@
 {
-  "_note": "Fictional factions (ADR-0008). Names and art direction live here so they can change without code. See docs/design/factions.md.",
+  "_note": "Fictional factions (ADR-0008) after the PO's faction concept guide (2030-2035). Names and art direction live here so they can change without code. See docs/design/factions.md.",
+  "setting": {
+    "era": "2030-2035: near-future conflict grounded in contemporary military technology",
+    "interface": "live UAV-style battlefield view with free 3D camera (move, rotate, zoom, observe)",
+    "theatre": "Valdoria (fictional Eastern European republic)",
+    "first_map": "Krasnevo Valley: rolling farmland, forest belts, villages, river valley, small town",
+    "non_playable": {
+      "valdorian": "Valdorian Defence Forces: home-nation territorial defence and militia (art from v1: mismatched woodland and donated kit, lime-green ID tape)",
+      "sable": "Sable Line Security: private military contractor (no camo, black and charcoal, white armband with a black diamond)"
+    }
+  },
   "factions": [
     {
-      "id": "atlantic",
-      "name": "Atlantic Compact",
-      "analogue": "US-led western coalition",
-      "doctrine": "air-mobile, precision fires, strong logistics",
-      "playstyle": "expensive, few, deadly: call in precision fires and helicopters, win with information",
+      "id": "adc",
+      "name": "Atlantic Defence Coalition",
+      "analogue": "western transatlantic alliance (North American and Western European heritage)",
+      "doctrine": "precision fires, sensors and networking, air mobility, strong logistics and engineers",
+      "playstyle": "precision and technological superiority: few, expensive, deadly units that see first, strike first and breach with engineers",
       "colour": "#3B6EA5",
       "art": {
         "pattern": "organic",
@@ -25,33 +35,11 @@
       }
     },
     {
-      "id": "continental",
-      "name": "Continental Defence League",
-      "analogue": "European alliance",
-      "doctrine": "mechanised infantry, engineers, combined arms",
-      "playstyle": "solid all-rounder: dig in, breach, hold ground with IFVs and engineers",
-      "colour": "#4E8A4B",
-      "art": {
-        "pattern": "dots",
-        "camo_family": "fernwald: three-colour dot pattern on dark green",
-        "palette": [
-          "#3E4A32",
-          "#2A2E22",
-          "#6B6A45",
-          "#1C1E18"
-        ],
-        "kit": "dark olive load-bearing vests, covered full-cut helmets, rifles with optics and foregrips",
-        "vehicle_paint": "three-tone green, black and brown disruptive scheme",
-        "id_marking": "cyan chevron tape on helmet and vehicle hulls",
-        "id_colour": "#2BB3B3"
-      }
-    },
-    {
-      "id": "northern",
-      "name": "Northern Federation",
-      "analogue": "large eastern federation",
-      "doctrine": "massed artillery, armour, electronic warfare",
-      "playstyle": "heavy hammer: artillery and armour in mass, jam the enemy, accept losses",
+      "id": "edp",
+      "name": "Eurasian Defence Pact",
+      "analogue": "large eastern Eurasian pact (Soviet-heritage industry)",
+      "doctrine": "massed armour and artillery, electronic warfare, deep magazines",
+      "playstyle": "heavy armour and firepower: artillery and tanks in mass, jam the enemy, accept losses",
       "colour": "#A33B3B",
       "art": {
         "pattern": "digital",
@@ -69,11 +57,11 @@
       }
     },
     {
-      "id": "meridian",
-      "name": "Meridian Concord",
-      "analogue": "east-Asian power bloc",
-      "doctrine": "drones, rocket artillery, numbers",
-      "playstyle": "swarm and see: drones everywhere, rocket artillery on what they find",
+      "id": "psa",
+      "name": "Pacific Strategic Alliance",
+      "analogue": "east-Asian strategic bloc (high-volume modern industry)",
+      "doctrine": "drones and automation, wheeled mobility, rocket artillery, numbers",
+      "playstyle": "automation, mobility and numbers: drones everywhere, fast wheeled units, rockets on what the drones find",
       "colour": "#C08A2E",
       "art": {
         "pattern": "angular",
@@ -91,52 +79,70 @@
       }
     },
     {
-      "id": "valdorian",
-      "name": "Valdorian Defence Forces",
-      "analogue": "the home nation's army and territorial defence",
-      "doctrine": "territorial defence, improvisation, mixed old-eastern and donated western kit",
-      "playstyle": "home ground: cheap militia and ambushes, civilian vehicles pressed into service, know the terrain",
-      "colour": "#7A6A9C",
+      "id": "scu",
+      "name": "Southern Continental Union",
+      "analogue": "southern continental union (South American and African heritage, mixed-source equipment)",
+      "doctrine": "wheeled mobile warfare over long distances, light armour, improvisation and local knowledge",
+      "playstyle": "adaptability and mobile warfare: fast wheeled columns, raids and flanking, refit captured or mixed-source kit, never fight where the enemy expects",
+      "colour": "#3F9E6B",
       "art": {
         "pattern": "woodland",
-        "camo_family": "mixed: old woodland plus newer donated multi-terrain; militia in civilian jackets",
+        "camo_family": "veld: four-colour woodland in green, brown and tan for bush, savanna and forest edge",
         "palette": [
-          "#4B5136",
-          "#6A5B3E",
-          "#2F3426",
-          "#8C8468"
+          "#4F5A34",
+          "#6E5A3A",
+          "#A08E62",
+          "#2E3324"
         ],
-        "kit": "mismatched vests and helmets, older rifles alongside donated western weapons, personal kit",
-        "vehicle_paint": "faded olive with hand-painted numbers, cope cages, painted-over civilian vehicles",
-        "id_marking": "lime-green tape on arms and helmets; lime crosses painted on vehicles",
-        "id_colour": "#9BCB3B"
+        "kit": "lightweight chest rigs over plate carriers, full-cut helmets with covers, boonie hats in rear areas, mixed-origin rifles",
+        "vehicle_paint": "two-tone green and brown, sun-faded; wheeled vehicles with stowage racks and jerrycans",
+        "id_marking": "orange tape bands on helmet and right arm; orange triangles on vehicles",
+        "id_colour": "#E07A1F"
       }
     },
     {
-      "id": "sable",
-      "name": "Sable Line Security",
-      "analogue": "private military contractor",
-      "doctrine": "small elite teams, commercial vehicles, heavy drone and sensor use",
-      "playstyle": "contract war: tiny, expensive, highly trained teams that pay for objectives, not territory",
-      "colour": "#2DB7C4",
+      "id": "dsa",
+      "name": "Desert Sovereignty Alliance",
+      "analogue": "desert sovereignty alliance (Middle Eastern and North African heritage)",
+      "doctrine": "rapid deployment, light and fast forces, ATGM and drone ambushes, dispersed asymmetric warfare",
+      "playstyle": "rapid deployment and asymmetric warfare: arrive fast, strike from ambush with missiles and drones, melt away before the counter-attack",
+      "colour": "#B5651D",
       "art": {
-        "pattern": "solid",
-        "camo_family": "none: black, charcoal and ranger green; plate carriers over civilian softshells",
+        "pattern": "dots",
+        "camo_family": "dunefall: three-colour sand and khaki dot pattern on pale tan",
         "palette": [
-          "#1E1F1D",
-          "#3A3C38",
-          "#4D5440",
-          "#6B6658"
+          "#C2B08A",
+          "#9C8762",
+          "#6F6047",
+          "#D8CBA8"
         ],
-        "kit": "slick plate carriers, bump helmets or caps with headsets, suppressed carbines, commercial optics",
-        "vehicle_paint": "unmarked black or grey commercial armoured SUVs, technicals in mixed civilian colours",
-        "id_marking": "white armband with a black diamond",
+        "kit": "tan plate carriers, shemagh scarves, light high-cut helmets, long-barrel rifles and shoulder-fired missiles",
+        "vehicle_paint": "flat sand with dust weathering; light vehicles and armed pickups with roll cages",
+        "id_marking": "white bands on both arms and helmet; white chevrons on vehicles",
         "id_colour": "#F2F2F2"
       }
+    },
+    {
+      "id": "iof",
+      "name": "Indian Ocean Federation",
+      "analogue": "Indian Ocean federation (South Asian heritage, large domestic industry)",
+      "doctrine": "balanced combined arms: infantry, armour, artillery and air defence in fixed proportions",
+      "playstyle": "versatility and balanced combined arms: no single trick, every tool available, wins by combining them well",
+      "colour": "#9A5FB8",
+      "art": {
+        "pattern": "organic",
+        "camo_family": "monsoon: disruptive brushstroke in olive, brown and sand",
+        "palette": [
+          "#5A5A3A",
+          "#7A5E40",
+          "#B19B72",
+          "#33331F"
+        ],
+        "kit": "olive plate carriers with ballistic collars, full-cut helmets, rifles with optics, radio-heavy section leaders",
+        "vehicle_paint": "three-tone olive, brown and sand disruptive scheme",
+        "id_marking": "cyan tape chevrons on helmet and shoulders; cyan hull bands",
+        "id_colour": "#2BB3B3"
+      }
     }
-  ],
-  "setting": {
-    "theatre": "Valdoria (fictional Eastern European republic)",
-    "first_map": "Krasnevo Valley: rolling farmland, forest belts, villages, river valley, small town"
-  }
+  ]
 }
