@@ -114,9 +114,11 @@ void World::apply(const Command& cmd) {
             s.moving = false;
             for (auto m : s.members) {
                 // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
+                // stepVehicle() halts half an arrive radius short of a goal, so the goal is that far on.
                 Vec2 rest = soldierPosition(m);
-                if (const auto chassis = chassisFor(m))
-                    rest = rest + soldierHeading(m) * stoppingDistance(speed_[m], *chassis);
+                if (const auto chassis = chassisFor(m); chassis && speed_[m] > 0)
+                    rest = rest + soldierHeading(m) * (stoppingDistance(speed_[m], *chassis) +
+                                                       config_.vehicleArriveRadius * Scalar(0.5));
                 goalX_[m] = rest.x;
                 goalY_[m] = rest.y;
             }
@@ -153,6 +155,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         headX_.push_back(squad.heading.x);
         headY_.push_back(squad.heading.y);
         speed_.push_back(0);
+        drives_.push_back(def && vehicleMobility(def->unitClass) ? 1 : 0);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -232,6 +235,8 @@ void World::updateMovement() {
     const std::size_t n = posX_.size();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0) continue; // the dead stay where they fell
+        // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a
+        // single member, its leader.
         if (const auto chassis = chassisFor(i)) {
             VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
             stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
@@ -271,7 +276,7 @@ void World::updateMovement() {
 }
 
 std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
-    if (unitType_[i] == kNoUnitType) return std::nullopt;
+    if (!drives_[i]) return std::nullopt;
     const UnitDef& def = config_.data->units[unitType_[i]];
     const auto mobility = vehicleMobility(def.unitClass);
     if (!mobility) return std::nullopt;

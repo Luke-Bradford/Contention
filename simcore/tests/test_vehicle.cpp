@@ -117,6 +117,24 @@ TEST_CASE("vehicle: stopping distance is v^2 / 2a") {
     CHECK(stoppingDistance(0, wheeled()) == 0);
 }
 
+TEST_CASE("vehicle: an invalid chassis stands still instead of dividing by zero") {
+    CHECK(chassisValid(tracked()));
+    CHECK(chassisValid(wheeled()));
+    ChassisParams noBrakes = tracked();
+    noBrakes.decel = 0;
+    ChassisParams noTurn = wheeled();
+    noTurn.minTurnRadius = 0; // and turnRate 0: cannot steer at all
+    for (const ChassisParams& c : {ChassisParams{}, noBrakes, noTurn}) {
+        CHECK_FALSE(chassisValid(c));
+        CHECK(stoppingDistance(10, c) == 0);
+        VehicleState v{.pos = {1, 2}, .heading = {0, 1}, .speed = 5};
+        CHECK_FALSE(stepVehicle(v, c, {50, 50}, true, 1));
+        CHECK(v.pos == Vec2{1, 2});
+        CHECK(v.heading == Vec2{0, 1});
+        CHECK(v.speed == 0);
+    }
+}
+
 TEST_CASE("vehicle: a tracked vehicle pivots in place toward a goal behind it") {
     VehicleState v; // facing north at the origin, at rest
     const ChassisParams c = tracked();
@@ -235,7 +253,8 @@ TEST_CASE("world: a Stop brakes a vehicle to rest ahead, instead of stopping dea
     w.stepN(200);
     CHECK(w.soldierSpeed(truck) == 0);
     const Scalar rolled = length(w.soldierPosition(truck) - at);
-    CHECK(rolled == doctest::Approx(stoppingDistance(speed, WorldConfig{}.wheeled)).epsilon(0.15));
+    // Comes to rest where full braking from the Stop takes it (v^2 / 2a), give or take the first tick.
+    CHECK(std::abs(rolled - stoppingDistance(speed, WorldConfig{}.wheeled)) < Scalar(0.6));
     CHECK_FALSE(w.squads()[0].moving);
 }
 

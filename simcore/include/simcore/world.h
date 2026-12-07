@@ -135,6 +135,9 @@ class World {
     std::vector<Scalar> goalX_, goalY_;
     std::vector<Scalar> headX_, headY_; // facing, unit vector (vehicles turn it; infantry keep spawn's)
     std::vector<Scalar> speed_;         // forward speed, m/s (vehicles only; 0 for infantry)
+    // 1 if the unit type drives (vehicleMobility()). Derived from the hashed unit type at spawn, cached so
+    // the per-tick paths skip the data lookup for infantry; not separately hashed.
+    std::vector<std::uint8_t> drives_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
     std::vector<std::uint32_t> unitType_; // index into data units, or kNoUnitType

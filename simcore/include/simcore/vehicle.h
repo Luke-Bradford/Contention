@@ -15,6 +15,7 @@
 // Determinism (ADR-0003): headings are unit vectors and rotations use short polynomials for sin/cos of
 // the small per-tick angle (only +, *, / and sqrt, which are exactly rounded on every platform).
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -48,6 +49,12 @@ struct VehicleState {
 // engineers on foot, and air units, which get their own mover later). Interim mapping by class until
 // units.csv carries a mobility column (#79).
 std::optional<Mobility> vehicleMobility(UnitClass c);
+
+// Every rate and the radius used are positive: accel > 0, decel > 0, maxSpeed >= 0, and either
+// minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis standing
+// still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never put
+// inf or NaN into the state.
+bool chassisValid(const ChassisParams& chassis);
 
 // Distance needed to brake from `speed` to a stop.
 Scalar stoppingDistance(Scalar speed, const ChassisParams& chassis);

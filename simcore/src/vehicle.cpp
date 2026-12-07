@@ -64,11 +64,21 @@ std::optional<Mobility> vehicleMobility(UnitClass c) {
     return std::nullopt;
 }
 
+bool chassisValid(const ChassisParams& c) {
+    const bool turns = c.minTurnRadius > 0 || c.turnRate > 0; // wheeled radius, or tracked rate
+    return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && turns;
+}
+
 Scalar stoppingDistance(Scalar speed, const ChassisParams& c) {
+    if (!chassisValid(c)) return 0;
     return speed * speed / (Scalar(2) * c.decel);
 }
 
 bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAtGoal, Scalar arriveRadius) {
+    if (!chassisValid(c)) {
+        v.speed = 0; // never divide by a zero rate or radius: a broken chassis stands still
+        return false;
+    }
     const Vec2 to = goal - v.pos;
     const Scalar d = length(to);
     const bool there = stopAtGoal && d <= arriveRadius; // brake in a straight line
