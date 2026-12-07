@@ -20,6 +20,12 @@ class AContentionMapView;
 // Start a battle with the console command `Contention.Battle [map] [scenario]`, or launch the game with -ContentionBattle
 // to start one on BeginPlay (-ContentionMap=<id> and -ContentionScenario=<name> choose; default greybox_01 / demo).
 // Map `plain` is simcore's endless open plain with its mirrored demo skirmish (simcore::submitDemoSkirmish).
+//
+// A scenario with a `victory` block plays it (#128, scenarios.md): the World gets the block through
+// WorldConfig::victory, and once the outcome is set the sim is no longer stepped (the HUD shows the banner, #129).
+// -ContentionAdvanceTo=X,Y (whole metres, on a map) orders every squad of both sides to that point on tick 0, as
+// `simcli --advance-to X,Y`, so a capture and a match end can be watched unattended (developer switch; applies to
+// every battle of the run, restarts included).
 UCLASS()
 class CONTENTION_API UContentionSimSubsystem : public UTickableWorldSubsystem
 {
@@ -61,8 +67,17 @@ public:
 	// Soldier position at the previous tick (metres, sim space). Same indexing as the sim.
 	FVector2f GetPrevPosition(uint32 Soldier) const;
 
-	// Combat events from every tick stepped since the last call, in order.
+	// Combat events from every tick stepped since the last call, in order. One reader: the battle view.
 	TArray<simcore::CombatEvent> ConsumeEvents();
+	// The victory events (PointNeutralised, PointCaptured, MatchEnded) stepped since the last call, in order. One
+	// reader: the HUD (#129). Kept apart from ConsumeEvents so neither reader steals the other's events.
+	TArray<simcore::CombatEvent> ConsumeMatchEvents();
+
+	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
+	// presentation stops play). Always false without a victory block.
+	bool IsMatchOver() const;
+	// Start the running battle again from tick 0, same map, scenario and advance (hud.md 9.3: Enter).
+	void RestartBattle(UWorld& World);
 	// The last sim tick on which a Shot event targeted this soldier, or simcore::kNeverTick. Presentation memory, built
 	// from the events as they are stepped (the HUD's "under fire" brackets, docs/design/hud.md 7.1).
 	simcore::Tick GetLastShotAtTick(uint32 Soldier) const;
@@ -80,6 +95,8 @@ public:
 	simcore::Tick SubmitOrder(simcore::Command Cmd, int32 DelayTicks);
 
 private:
+	void LogMatchEnd() const;
+
 	TUniquePtr<simcore::DataLoadResult> Data;
 	TUniquePtr<simcore::LoadedMap> Map;
 	TUniquePtr<simcore::LoadedScenario> Scenario;
@@ -90,6 +107,11 @@ private:
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
+	TArray<simcore::CombatEvent> PendingMatchEvents;
+	FString BattleMap;      // what StartBattle last started, for RestartBattle
+	FString BattleScenario;
+	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)
+	uint32 PointsNeutralised = 0;
 	TArray<simcore::Tick> LastShotAt; // by soldier index
 	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};
 };

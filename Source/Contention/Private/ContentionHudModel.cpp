@@ -372,4 +372,112 @@ TArray<FVector2D> Declutter(TConstArrayView<FIconBox> Icons, float GapPixels, in
 	}
 	return Out;
 }
+// --- Victory -------------------------------------------------------------------------------------------------------
+
+namespace
+{
+FString MinutesSeconds(uint32 Seconds)
+{
+	return FString::Printf(TEXT("%u:%02u"), Seconds / 60, Seconds % 60);
+}
+} // namespace
+
+FString ClockText(uint32 TicksRemaining)
+{
+	const uint32 PerSecond = static_cast<uint32>(simcore::kTicksPerSecond);
+	return MinutesSeconds(TicksRemaining / PerSecond + (TicksRemaining % PerSecond != 0 ? 1 : 0)); // rounded up
+}
+
+FString ElapsedText(uint32 Tick)
+{
+	return MinutesSeconds(Tick / static_cast<uint32>(simcore::kTicksPerSecond)); // rounded down
+}
+
+bool IsClockRed(uint32 TicksRemaining, uint32 RedBelowTicks)
+{
+	return TicksRemaining < RedBelowTicks;
+}
+
+ELean MeterLean(int32 Meter)
+{
+	return Meter > 0 ? ELean::A : Meter < 0 ? ELean::B : ELean::None;
+}
+
+float MeterFill(int32 Meter, uint32 CaptureTicks)
+{
+	if (CaptureTicks == 0)
+	{
+		return 0.f;
+	}
+	const double Abs = FMath::Abs(static_cast<double>(Meter));
+	return static_cast<float>(FMath::Clamp(Abs / static_cast<double>(CaptureTicks), 0.0, 1.0));
+}
+
+FBleed BleedFor(uint32 OwnedByA, uint32 OwnedByB)
+{
+	// scenarios.md 4: only the side holding fewer points bleeds, by the difference.
+	if (OwnedByA > OwnedByB)
+	{
+		return {1, OwnedByA - OwnedByB};
+	}
+	if (OwnedByB > OwnedByA)
+	{
+		return {0, OwnedByB - OwnedByA};
+	}
+	return {};
+}
+
+FString BleedText(uint32 Rate, uint32 IntervalTicks)
+{
+	const uint32 PerSecond = static_cast<uint32>(simcore::kTicksPerSecond);
+	const FString Interval = IntervalTicks % PerSecond == 0
+		? FString::Printf(TEXT("%us"), IntervalTicks / PerSecond)
+		: FString::Printf(TEXT("%.2fs"), static_cast<double>(IntervalTicks) / PerSecond);
+	return FString::Printf(TEXT("▼-%u/%s"), Rate, *Interval);
+}
+
+FPointToast CapturedToast(const FString& PointName, bool bByUs)
+{
+	return bByUs ? FPointToast{PointName + TEXT(" captured"), true}
+				 : FPointToast{TEXT("Enemy captured ") + PointName, false};
+}
+
+FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs)
+{
+	return bWasOurs ? FPointToast{PointName + TEXT(" lost"), false}
+					: FPointToast{PointName + TEXT(" neutralised"), true};
+}
+
+TOptional<FBanner> BannerFor(const simcore::MatchOutcome& Outcome, uint32 LocalPlayer)
+{
+	using simcore::MatchEndReason;
+	using simcore::MatchState;
+	if (Outcome.state == MatchState::Running)
+	{
+		return {};
+	}
+	// Reason words by result: annihilation, tickets, else time. hud.md 9.3 gives the winner's; the others follow it.
+	auto Pick = [&Outcome](const TCHAR* Annihilation, const TCHAR* Tickets) -> FString {
+		switch (Outcome.reason)
+		{
+		case MatchEndReason::Annihilation:
+			return Annihilation;
+		case MatchEndReason::Tickets:
+			return Tickets;
+		case MatchEndReason::Time:
+		case MatchEndReason::None:
+			break;
+		}
+		return TEXT("Time");
+	};
+	if (Outcome.state == MatchState::Draw)
+	{
+		return FBanner{EBannerResult::Draw, TEXT("Draw"), Pick(TEXT("Both sides beaten"), TEXT("Both out of tickets"))};
+	}
+	if (Outcome.winner == LocalPlayer)
+	{
+		return FBanner{EBannerResult::Victory, TEXT("Victory"), Pick(TEXT("Enemy destroyed"), TEXT("Held more ground"))};
+	}
+	return FBanner{EBannerResult::Defeat, TEXT("Defeat"), Pick(TEXT("Our force destroyed"), TEXT("Enemy held more ground"))};
+}
 } // namespace ContentionHud

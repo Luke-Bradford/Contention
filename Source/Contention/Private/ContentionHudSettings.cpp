@@ -52,5 +52,39 @@ FString UContentionHudSettings::Validate() const
 		return TEXT("MaxPips, MaxSmallCards, SmallCardsPerRow, UnderFireTicks and ContactHaltTicks must be at least 1; "
 					"DeclutterMaxMoves must not be negative");
 	}
+
+	// Victory HUD (#129).
+	if (NeutralPointColour.A == 0)
+	{
+		return TEXT("NeutralPointColour needs a non-zero alpha");
+	}
+	if (!(PointFillOpacity >= 0.f && PointFillOpacity <= 1.f) || !(MeterRingInset >= 0.f && MeterRingInset < 1.f))
+	{
+		return TEXT("PointFillOpacity must be in [0, 1] and MeterRingInset in [0, 1)");
+	}
+	if (TicketBarPixels.X <= 0.0 || TicketBarPixels.Y <= 0.0 || ToastPixels.X <= 0.0 || ToastPixels.Y <= 0.0)
+	{
+		return TEXT("TicketBarPixels and ToastPixels must be positive");
+	}
+	const float VictoryPositive[] = {PointLinePixels, ContestedFlashHz, TopBarPixels, ChipRowPixels, ClockPixels,
+		ChipPixels, BleedPulseSeconds, ToastSeconds, BannerTitlePixels, BannerReasonPixels};
+	for (float V : VictoryPositive)
+	{
+		if (!(V > 0.f))
+		{
+			return TEXT("PointLinePixels, ContestedFlashHz, TopBarPixels, ChipRowPixels, ClockPixels, ChipPixels, "
+						"BleedPulseSeconds, ToastSeconds, BannerTitlePixels and BannerReasonPixels must be positive");
+		}
+	}
+	if (!(PointLabelUpMetres >= 0.f) || !(ChipGapPixels >= 0.f) || !(ToastTopPixels >= 0.f)
+		|| !(ToastFadeSeconds >= 0.f && ToastFadeSeconds <= ToastSeconds))
+	{
+		return TEXT("PointLabelUpMetres, ChipGapPixels and ToastTopPixels must not be negative; ToastFadeSeconds must be "
+					"in [0, ToastSeconds]");
+	}
+	if (ClockRedTicks < 0 || MaxToasts < 1)
+	{
+		return TEXT("ClockRedTicks must not be negative and MaxToasts must be at least 1");
+	}
 	return FString();
 }

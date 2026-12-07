@@ -53,8 +53,12 @@ public:
 	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
 	// selects in the world (SelectAt). bAdd: the add key is held.
 	void ClickAt(FVector2D Pixel, bool bAdd);
-	// Esc (hud.md 6.2): disarm an armed pace, else clear the selection.
+	// Esc (hud.md 6.2): disarm an armed pace, else clear the selection. Once the match is over: quit (hud.md 9.3).
 	void Cancel();
+	// Enter once the match is over (hud.md 9.3): start the same battle again. False (nothing done) mid-match.
+	bool Restart();
+	// The camera looks at capture point Point (a click on its top-bar chip, hud.md 9.1).
+	void CentreOnPoint(uint32 Point);
 	void SetForceShowAll(bool bOn) { bForceShowAll = bOn; }
 
 	// What the mouse and keys do, callable by console commands for unattended checks (viewport pixels). A press at
@@ -77,6 +81,8 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnStop(const FInputActionValue& Value);
 	void OnCancel(const FInputActionValue& Value);
+	void OnRestart(const FInputActionValue& Value);
+	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
 	AContentionHUD* GetContentionHud() const;
 	bool HandleHudClick(const FContentionHudHit& Hit, bool bAdd); // true if the HUD took the click
 	void PressButton(ContentionHud::EOrderButton Button);
@@ -99,6 +105,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
+	UPROPERTY() TObjectPtr<UInputAction> RestartAction;
 
 	const UContentionOrderSettings* Settings = nullptr; // null if the config is invalid: no keys, selection or orders
 	bool bSettingsChecked = false;

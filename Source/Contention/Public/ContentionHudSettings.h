@@ -85,6 +85,42 @@ public:
 	// Cursor text offset from the hotspot (hud.md section 6.3).
 	UPROPERTY(Config, EditAnywhere, Category = "Cursor") float CursorTextOffsetPixels = 0.f;
 
+	// Capture points on the ground (hud.md 7.5, #129). The circle is world size; the outline and meter ring are lines.
+	// A point nobody owns, and a meter leaning nowhere.
+	UPROPERTY(Config, EditAnywhere, Category = "Points") FColor NeutralPointColour = FColor::Transparent;
+	// Opacity of the owner's colour filling the circle, 0..1.
+	UPROPERTY(Config, EditAnywhere, Category = "Points") float PointFillOpacity = 0.f;
+	// The meter ring sits this fraction of the radius inside the outline.
+	UPROPERTY(Config, EditAnywhere, Category = "Points") float MeterRingInset = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Points") float PointLinePixels = 0.f;
+	// The outline flashes at this rate while the point is contested.
+	UPROPERTY(Config, EditAnywhere, Category = "Points") float ContestedFlashHz = 0.f;
+	// The point's chip and name (screen space) float this far above its centre (metres).
+	UPROPERTY(Config, EditAnywhere, Category = "Points") float PointLabelUpMetres = 0.f;
+
+	// Top bar (hud.md 9.1): full width, TopBarPixels tall, then a row of point chips.
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float TopBarPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float ChipRowPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") FVector2D TicketBarPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float ClockPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float ChipPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float ChipGapPixels = 0.f;
+	// The clock turns red (BrokenColour) while fewer than this many sim steps remain.
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") int32 ClockRedTicks = 0;
+	// A bleeding side's ticket bar brightens for this long each time it loses tickets (real seconds).
+	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float BleedPulseSeconds = 0.f;
+
+	// Point toasts (hud.md 9.2; the full feed is #140): left edge, under the top bar, newest on top.
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") FVector2D ToastPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastTopPixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") int32 MaxToasts = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastSeconds = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastFadeSeconds = 0.f;
+
+	// End-of-match banner (hud.md 9.3).
+	UPROPERTY(Config, EditAnywhere, Category = "Banner") float BannerTitlePixels = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Banner") float BannerReasonPixels = 0.f;
+
 	// Empty if the settings are usable; otherwise what is wrong with them.
 	FString Validate() const;
 };
