@@ -23,6 +23,7 @@
 namespace
 {
 constexpr float CmPerMetre = 100.f;
+constexpr float MaxStepSeconds = 0.1f; // longest frame the camera moves through in one step
 
 UInputAction* MakeAction(UObject* Outer, const TCHAR* Name, EInputActionValueType Type)
 {
@@ -208,7 +209,7 @@ FVector2D AContentionCameraPawn::GatherPan() const
 	return Pan.ClampAxes(-1.0, 1.0);
 }
 
-float AContentionCameraPawn::GroundAt(const FVector& Where) const
+bool AContentionCameraPawn::TraceGround(const FVector& Where, float& OutZ) const
 {
 	// Presentation only: the camera rides on the rendered ground. Nothing in the sim reads this (rule 3).
 	const FVector From(Where.X, Where.Y, 500000.0);
@@ -224,9 +225,10 @@ float AContentionCameraPawn::GroundAt(const FVector& Where) const
 	}
 	if (GetWorld()->LineTraceSingleByChannel(Hit, From, To, ECC_Visibility, Params))
 	{
-		return static_cast<float>(Hit.ImpactPoint.Z);
+		OutZ = static_cast<float>(Hit.ImpactPoint.Z);
+		return true;
 	}
-	return 0.f;
+	return false; // a hole or off the map: callers keep what they had
 }
 
 void AContentionCameraPawn::UpdateFocus(float DeltaSeconds, FVector2D Pan)
@@ -259,11 +261,16 @@ void AContentionCameraPawn::UpdateFocus(float DeltaSeconds, FVector2D Pan)
 	Focus.X = FMath::Clamp(Focus.X, -Bound, Bound);
 	Focus.Y = FMath::Clamp(Focus.Y, -Bound, Bound);
 
-	// Terrain following: the focus rides the ground, eased so bumps do not shake the view.
-	const float Ground = GroundAt(Focus);
-	Focus.Z = bGroundKnown ? FMath::Lerp(static_cast<float>(Focus.Z), Ground, Ease(Settings->GroundSmoothing, DeltaSeconds))
-						   : Ground;
-	bGroundKnown = true;
+	// Terrain following: the focus rides the ground, eased so bumps do not shake the view. A missed trace keeps the
+	// last height rather than diving to zero.
+	float Ground = 0.f;
+	if (TraceGround(Focus, Ground))
+	{
+		Focus.Z = bGroundKnown
+			? FMath::Lerp(static_cast<float>(Focus.Z), Ground, Ease(Settings->GroundSmoothing, DeltaSeconds))
+			: Ground;
+		bGroundKnown = true;
+	}
 }
 
 void AContentionCameraPawn::PlaceEye()
@@ -273,10 +280,10 @@ void AContentionCameraPawn::PlaceEye()
 	const float Distance = Height * CmPerMetre / FMath::Sin(FMath::DegreesToRadians(-Pitch));
 	FVector Eye = Focus - Dir * Distance;
 	// Never below the ground under the eye (a ridge between us and the focus): lift, keep looking at the focus.
-	const float Floor = GroundAt(Eye) + Settings->ClearanceMetres * CmPerMetre;
-	if (Eye.Z < Floor)
+	float EyeGround = 0.f;
+	if (TraceGround(Eye, EyeGround) && Eye.Z < EyeGround + Settings->ClearanceMetres * CmPerMetre)
 	{
-		Eye.Z = Floor;
+		Eye.Z = EyeGround + Settings->ClearanceMetres * CmPerMetre;
 	}
 	SetActorLocation(Eye);
 	Camera->SetWorldRotation((Focus - Eye).Rotation());
@@ -290,13 +297,15 @@ void AContentionCameraPawn::PlaceEye()
 	}
 }
 
-void AContentionCameraPawn::Tick(float DeltaSeconds)
+void AContentionCameraPawn::Tick(float RawDeltaSeconds)
 {
-	Super::Tick(DeltaSeconds);
+	Super::Tick(RawDeltaSeconds);
 	if (!Settings)
 	{
 		return;
 	}
+	// After a hitch, move as if it were one slow frame: no jump across the map at operational height.
+	const float DeltaSeconds = FMath::Min(RawDeltaSeconds, MaxStepSeconds);
 	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		const UEnhancedPlayerInput* PlayerInput = Cast<UEnhancedPlayerInput>(PC->PlayerInput);
@@ -324,18 +333,30 @@ AContentionCameraPawn* FindCamera(UWorld* World)
 FAutoConsoleCommandWithWorldAndArgs CameraHeightCommand(TEXT("Contention.CameraHeight"),
 	TEXT("Contention.CameraHeight <metres>: jump the RTS camera to this height above the ground."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
-		if (AContentionCameraPawn* Cam = FindCamera(World); Cam && Args.Num() == 1)
+		float Metres = 0.f;
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && Args.Num() == 1 && LexTryParseString(Metres, *Args[0]))
 		{
-			Cam->SetHeight(FCString::Atof(*Args[0]));
+			Cam->SetHeight(Metres);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraHeight <metres> (in a game with the RTS camera)"));
 		}
 	}));
 
 FAutoConsoleCommandWithWorldAndArgs CameraFollowCommand(TEXT("Contention.CameraFollow"),
 	TEXT("Contention.CameraFollow <0|1>: turn the RTS camera's auto-follow of the fighting off or on."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
-		if (AContentionCameraPawn* Cam = FindCamera(World); Cam && Args.Num() == 1)
+		int32 On = 0;
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && Args.Num() == 1 && LexTryParseString(On, *Args[0]) && (On == 0 || On == 1))
 		{
-			Cam->SetFollow(FCString::Atoi(*Args[0]) != 0);
+			Cam->SetFollow(On == 1);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraFollow <0|1> (in a game with the RTS camera)"));
 		}
 	}));
 } // namespace

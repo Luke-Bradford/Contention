@@ -42,7 +42,7 @@ private:
 	void OnZoom(const FInputActionValue& Value);
 	void OnToggleFollow(const FInputActionValue& Value);
 	FVector2D GatherPan() const; // x = right, y = forward, each in [-1, 1]
-	float GroundAt(const FVector& Where) const;
+	bool TraceGround(const FVector& Where, float& OutZ) const; // false on a miss
 	void UpdateFocus(float DeltaSeconds, FVector2D Pan);
 	void PlaceEye();
 

@@ -81,4 +81,50 @@ bool FContentionCameraConfigTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionCameraValidateTest, "Contention.Camera.Validate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionCameraValidateTest::RunTest(const FString&)
+{
+	// Each rejection branch of Validate(), on a copy of the shipped settings (NewObject copies the class defaults,
+	// which hold the ini values) with one thing broken.
+	struct FCase
+	{
+		const TCHAR* Name;
+		TFunction<void(UContentionCameraSettings&)> Break;
+	};
+	const FCase Cases[] = {
+		{TEXT("one band"), [](UContentionCameraSettings& S) { S.Bands.SetNum(1); }},
+		{TEXT("no bands"), [](UContentionCameraSettings& S) { S.Bands.Reset(); }},
+		{TEXT("zero height"), [](UContentionCameraSettings& S) { S.Bands[0].HeightMetres = 0.f; }},
+		{TEXT("not ascending"), [](UContentionCameraSettings& S) { S.Bands[1].HeightMetres = S.Bands[0].HeightMetres; }},
+		{TEXT("pitch too shallow"), [](UContentionCameraSettings& S) { S.Bands[0].PitchDegrees = -5.f; }},
+		{TEXT("pitch looking up"), [](UContentionCameraSettings& S) { S.Bands[0].PitchDegrees = 10.f; }},
+		{TEXT("pitch straight down"), [](UContentionCameraSettings& S) { S.Bands.Last().PitchDegrees = -90.f; }},
+		{TEXT("zoom step 0"), [](UContentionCameraSettings& S) { S.ZoomStepFraction = 0.f; }},
+		{TEXT("zoom step 1"), [](UContentionCameraSettings& S) { S.ZoomStepFraction = 1.f; }},
+		{TEXT("zoom smoothing"), [](UContentionCameraSettings& S) { S.ZoomSmoothing = 0.f; }},
+		{TEXT("pan speed"), [](UContentionCameraSettings& S) { S.PanSpeedPerHeight = -1.f; }},
+		{TEXT("rotate speed"), [](UContentionCameraSettings& S) { S.RotateDegreesPerSecond = 0.f; }},
+		{TEXT("ground smoothing"), [](UContentionCameraSettings& S) { S.GroundSmoothing = 0.f; }},
+		{TEXT("follow smoothing"), [](UContentionCameraSettings& S) { S.FollowSmoothing = 0.f; }},
+		{TEXT("bounds"), [](UContentionCameraSettings& S) { S.BoundsHalfExtentMetres = 0.f; }},
+		{TEXT("fov 0"), [](UContentionCameraSettings& S) { S.FieldOfView = 0.f; }},
+		{TEXT("fov 170"), [](UContentionCameraSettings& S) { S.FieldOfView = 170.f; }},
+		{TEXT("edge pan negative"), [](UContentionCameraSettings& S) { S.EdgePanPixels = -1.f; }},
+		{TEXT("clearance negative"), [](UContentionCameraSettings& S) { S.ClearanceMetres = -1.f; }},
+	};
+	for (const FCase& Case : Cases)
+	{
+		UContentionCameraSettings* S = NewObject<UContentionCameraSettings>();
+		if (!TestTrue(FString::Printf(TEXT("copy starts valid (%s)"), Case.Name), S->Validate().IsEmpty()))
+		{
+			return false;
+		}
+		Case.Break(*S);
+		TestFalse(FString::Printf(TEXT("rejects: %s"), Case.Name), S->Validate().IsEmpty());
+	}
+	return true;
+}
+
 #endif

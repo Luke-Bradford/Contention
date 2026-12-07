@@ -15,7 +15,7 @@ struct FContentionZoomBand
 
 	UPROPERTY(Config, EditAnywhere, Category = "Camera") FName Name;
 	UPROPERTY(Config, EditAnywhere, Category = "Camera") float HeightMetres = 0.f;
-	UPROPERTY(Config, EditAnywhere, Category = "Camera") float PitchDegrees = 0.f; // negative = looking down
+	UPROPERTY(Config, EditAnywhere, Category = "Camera") float PitchDegrees = 0.f; // [-89, -10]: looking down
 };
 
 // RTS camera tuning and key bindings (#10). The values live in Config/DefaultGame.ini,

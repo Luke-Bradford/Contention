@@ -12,9 +12,11 @@ FString UContentionCameraSettings::Validate() const
 		{
 			return TEXT("Bands must have positive, strictly ascending HeightMetres");
 		}
-		if (Bands[I].PitchDegrees >= -1.f || Bands[I].PitchDegrees < -90.f)
+		// Eye distance is height / sin(-pitch): -10 keeps it within ~6x the height; -89 avoids looking straight down
+		// (yaw would mean nothing).
+		if (Bands[I].PitchDegrees > -10.f || Bands[I].PitchDegrees < -89.f)
 		{
-			return TEXT("Bands PitchDegrees must be in [-90, -1) (looking down)");
+			return TEXT("Bands PitchDegrees must be in [-89, -10] (looking down)");
 		}
 	}
 	if (ZoomStepFraction <= 0.f || ZoomStepFraction >= 1.f)
