@@ -167,6 +167,32 @@ struct PaceRule {
     bool haltOnContact = false;
 };
 
+// HE and indirect fire (combat_rules.json -> he, docs/design/indirect-fire.md 2). Stored value; append only.
+enum class HeDelivery : std::uint8_t { Indirect = 0, Direct = 1, DirectSoft = 2 };
+
+// One he.weapons row. The fields a delivery does not use stay 0 (indirect: the spread_near/far pair; direct:
+// min range, set-up, time of flight, ranging and mission size). Seconds stay seconds here.
+struct HeWeaponRule {
+    std::string weapon; // weapons.csv id; the World resolves it against its weapons table
+    HeDelivery delivery = HeDelivery::Indirect;
+    Scalar minRangeM = 0, setupS = 0, tofBaseS = 0, tofPerKmS = 0;
+    Scalar spreadFirstM = 0, spreadFinalM = 0;
+    std::int32_t adjustRounds = 0, missionRounds = 0;
+    Scalar spreadNearM = 0, spreadFarM = 0;
+    Scalar innerM = 0, outerM = 0, suppRadiusM = 0, vehicleHitM = 0;
+};
+
+struct HeRules {
+    Scalar deflectionRatio = 0;
+    Scalar reuseRadiusM = 0;
+    std::int32_t shortCrewMinCrew = 0;
+    Scalar shortCrewCooldownMult = 1;
+    Scalar exposureMoving = 1, exposureHalted = 1, exposurePinned = 1; // posture_exposure (5.2)
+    std::array<Scalar, kCoverClassCount> coverExposure{};              // by CoverClass (5.2)
+    std::vector<std::string> notYet;
+    std::vector<HeWeaponRule> weapons; // file order
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -191,6 +217,7 @@ struct CombatRules {
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
+    HeRules he; // #186 (indirect-fire.md 2)
 
     const PaceRule& pace(MovePace p) const { return paces[static_cast<std::size_t>(p)]; }
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
@@ -236,7 +263,8 @@ void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoad
 void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 // features.csv (docs/design/maps.md 4): movement multiplier per mobility class and drawn height per feature.
 void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
-// Reads the los, spotting, posture, cover, terrain, features, unit_classes and suppression sections into
+// Reads the los, spotting, posture, cover, terrain, features, unit_classes, suppression, orders, take_cover
+// and he sections into
 // out.tables.combat (the orders section is read by the orders issues). Checks structure, types and that every
 // terrain class, feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets
 // nothing on error.

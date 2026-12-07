@@ -76,6 +76,9 @@ constexpr std::pair<std::string_view, MovePace> kMovePaces[] = {
     {"normal", MovePace::Normal}, {"fast", MovePace::Fast}, {"careful", MovePace::Careful}};
 static_assert(std::size(kMovePaces) == kMovePaceCount, "every MovePace needs a spelling");
 
+constexpr std::pair<std::string_view, HeDelivery> kHeDeliveries[] = {
+    {"indirect", HeDelivery::Indirect}, {"direct", HeDelivery::Direct}, {"direct_soft", HeDelivery::DirectSoft}};
+
 // Feature::None has no entry in the file: it is the absence of a feature.
 constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature::Hedge},
                                                               {"wall", Feature::Wall},
@@ -746,6 +749,89 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             r.fail("take_cover.guess_ahead_m",
                    "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverGuessAheadM)));
     }
+    // he (#186, indirect-fire.md 2). The schema and tools/data/validate.py hold the ranges and the cross-file
+    // checks (weapon ids and kinds); what is checked here is what would divide by zero, loop or overflow ticks.
+    if (const JsonValue* he = r.object(*doc, "he", "")) {
+        HeRules& h = c.he;
+        constexpr std::string_view p = "he";
+        h.deflectionRatio = r.number(*he, "deflection_ratio", p);
+        h.reuseRadiusM = r.number(*he, "reuse_radius_m", p);
+        if (const JsonValue* sc = r.object(*he, "short_crew", p)) {
+            h.shortCrewMinCrew = r.integer(*sc, "min_crew", "he.short_crew");
+            h.shortCrewCooldownMult = r.number(*sc, "cooldown_mult", "he.short_crew");
+            if (!(h.shortCrewCooldownMult >= 1 && h.shortCrewCooldownMult <= 10))
+                r.fail("he.short_crew.cooldown_mult", "must be between 1 and 10");
+        }
+        if (const JsonValue* pe = r.object(*he, "posture_exposure", p)) {
+            h.exposureMoving = r.number(*pe, "moving", "he.posture_exposure");
+            h.exposureHalted = r.number(*pe, "halted", "he.posture_exposure");
+            h.exposurePinned = r.number(*pe, "pinned", "he.posture_exposure");
+        }
+        if (const JsonValue* ce = r.object(*he, "cover_exposure", p)) {
+            for (const auto& member : ce->members)
+                if (std::none_of(std::begin(kCoverClasses), std::end(kCoverClasses),
+                                 [&](const auto& e) { return e.first == member.first; }))
+                    r.fail("he.cover_exposure", "unknown entry '" + member.first + "'");
+            for (const auto& [name, cls] : kCoverClasses)
+                h.coverExposure[static_cast<std::size_t>(cls)] = r.number(*ce, name, "he.cover_exposure");
+        }
+        if (const JsonValue* ny = r.member(*he, "not_yet", p)) {
+            if (ny->kind != JsonValue::Kind::Array)
+                r.fail("he.not_yet", "must be an array of weapon ids");
+            else
+                for (const JsonValue& id : ny->items) {
+                    if (id.kind == JsonValue::Kind::String)
+                        h.notYet.push_back(id.text);
+                    else
+                        r.fail("he.not_yet", "must be an array of weapon ids");
+                }
+        }
+        if (const JsonValue* ws = r.object(*he, "weapons", p)) {
+            for (const auto& [id, row] : ws->members) {
+                const std::string path = "he.weapons." + id;
+                if (row.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                HeWeaponRule w;
+                w.weapon = id;
+                w.delivery = r.oneOf(row, "delivery", path, kHeDeliveries);
+                if (w.delivery == HeDelivery::Indirect) {
+                    w.minRangeM = r.number(row, "min_range_m", path);
+                    w.setupS = r.number(row, "setup_s", path);
+                    w.tofBaseS = r.number(row, "tof_base_s", path);
+                    w.tofPerKmS = r.number(row, "tof_per_km_s", path);
+                    w.spreadFirstM = r.number(row, "spread_first_m", path);
+                    w.spreadFinalM = r.number(row, "spread_final_m", path);
+                    w.adjustRounds = r.integer(row, "adjust_rounds", path);
+                    w.missionRounds = r.integer(row, "mission_rounds", path);
+                    // 3.4 divides by distance(tube, P) >= min_range_m; set-up and flight become ticks.
+                    if (!(w.minRangeM > 0)) r.fail(path + ".min_range_m", "must be greater than 0");
+                    for (const auto& [name, v] : {std::pair{"setup_s", w.setupS}, std::pair{"tof_base_s", w.tofBaseS},
+                                                  std::pair{"tof_per_km_s", w.tofPerKmS}})
+                        if (!(v >= 0 && v <= kMaxRuleSeconds))
+                            r.fail(path + "." + name, "must be between 0 and " +
+                                                          std::to_string(int(kMaxRuleSeconds)) + " seconds");
+                    if (w.adjustRounds < 0 || w.adjustRounds > 10)
+                        r.fail(path + ".adjust_rounds", "must be between 0 and 10");
+                    if (w.missionRounds < 1 || w.missionRounds > 100)
+                        r.fail(path + ".mission_rounds", "must be between 1 and 100");
+                } else {
+                    w.spreadNearM = r.number(row, "spread_near_m", path);
+                    w.spreadFarM = r.number(row, "spread_far_m", path);
+                }
+                w.innerM = r.number(row, "inner_m", path);
+                w.outerM = r.number(row, "outer_m", path);
+                w.suppRadiusM = r.number(row, "supp_radius_m", path);
+                w.vehicleHitM = r.number(row, "vehicle_hit_m", path);
+                // 5.1 divides by outer_m - inner_m, 5.3 by supp_radius_m.
+                if (!(w.innerM >= 0 && w.outerM > w.innerM))
+                    r.fail(path + ".outer_m", "must be greater than inner_m (and inner_m not negative)");
+                if (!(w.suppRadiusM > 0)) r.fail(path + ".supp_radius_m", "must be greater than 0");
+                h.weapons.push_back(std::move(w));
+            }
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -863,6 +949,26 @@ std::uint64_t DataTables::contentHash() const {
         h.add(c.returnFireS);          // #119
         h.add(c.takeCoverRadiusCells); // #173
         h.add(c.takeCoverGuessAheadM);
+        const HeRules& he = c.he; // #186
+        for (Scalar v : {he.deflectionRatio, he.reuseRadiusM, he.shortCrewCooldownMult, he.exposureMoving,
+                         he.exposureHalted, he.exposurePinned})
+            h.add(v);
+        h.add(he.shortCrewMinCrew);
+        for (Scalar v : he.coverExposure)
+            h.add(v);
+        h.add(static_cast<std::uint64_t>(he.notYet.size()));
+        for (const auto& id : he.notYet)
+            hashString(h, id);
+        h.add(static_cast<std::uint64_t>(he.weapons.size()));
+        for (const HeWeaponRule& w : he.weapons) {
+            hashString(h, w.weapon);
+            h.add(static_cast<std::uint8_t>(w.delivery));
+            for (Scalar v : {w.minRangeM, w.setupS, w.tofBaseS, w.tofPerKmS, w.spreadFirstM, w.spreadFinalM,
+                             w.spreadNearM, w.spreadFarM, w.innerM, w.outerM, w.suppRadiusM, w.vehicleHitM})
+                h.add(v);
+            h.add(w.adjustRounds);
+            h.add(w.missionRounds);
+        }
     }
     return h.value();
 }

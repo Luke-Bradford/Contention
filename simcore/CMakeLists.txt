@@ -15,6 +15,7 @@ option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 add_library(simcore
     src/data.cpp
     src/grid.cpp
+    src/indirect.cpp
     src/json.cpp
     src/los.cpp
     src/map.cpp
@@ -59,6 +60,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_cover.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
+        tests/test_indirect.cpp
         tests/test_json.cpp
         tests/test_los.cpp
         tests/test_map.cpp

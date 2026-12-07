@@ -1,0 +1,281 @@
+// Indirect fire and HE blast (#186, docs/design/indirect-fire.md 1-3, 5, 7, 8): the FireMission order,
+// set-up, ranging, launches, rounds in flight and the blast of an impact. World members; the tick order and
+// the hooks into orders, halts and breaking are in world.cpp.
+
+#include <algorithm>
+#include <cmath>
+
+#include "simcore/los.h"
+#include "simcore/world.h"
+
+namespace simcore {
+
+namespace {
+
+// "N s" in data means round(N x 20) ticks (combat.md, Terms).
+Tick secondsToTicks(Scalar seconds) {
+    return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
+}
+
+} // namespace
+
+const HeWeaponRule* World::heRule(std::uint32_t weapon) const {
+    if (weapon >= heRuleOf_.size() || heRuleOf_[weapon] == kNoWeapon) return nullptr;
+    return &rules_->he.weapons[heRuleOf_[weapon]];
+}
+
+// 1 "indirect squad": the unit's first weapon (the leader's) has delivery indirect. Every member of such a
+// squad carries it (spawnSquad), so whoever is the tube after succession fires the same weapon.
+const HeWeaponRule* World::indirectRule(const Squad& s) const {
+    if (s.members.empty()) return nullptr;
+    const std::uint32_t type = unitType_[s.members.front()];
+    if (type == kNoUnitType || config_.data->units[type].weapons.empty()) return nullptr;
+    const HeWeaponRule* w = heRule(config_.data->units[type].weapons.front());
+    return w && w->delivery == HeDelivery::Indirect ? w : nullptr;
+}
+
+// 1 "observed": some living ground soldier o of the side has distance(o, P) <= spot_range_m of its class and
+// opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply.
+bool World::observed(PlayerId side, Vec2 p) const {
+    const CellXY pc = cellOf(p);
+    for (std::uint32_t o = 0; o < posX_.size(); ++o) {
+        if (owner_[o] != side || hp_[o] <= 0) continue;
+        const ClassSight& eye = rules_->classSight(classOf(o));
+        if (eye.air) continue;
+        const Vec2 at = soldierPosition(o);
+        if (lengthSq(p - at) > eye.spotRangeM * eye.spotRangeM) continue;
+        if (losOpacity(config_.grid, *rules_, cellOf(at), pc) < Scalar(1)) return true;
+    }
+    return false;
+}
+
+// 3.3 spread, n = adjust_rounds: n >= 1 narrows linearly with the observed impacts k; n = 0 (guided) is final
+// when P is observed at the launch, else first.
+Scalar World::spreadFor(const Squad& s, const HeWeaponRule& w, bool isObserved) const {
+    const auto n = static_cast<std::uint32_t>(w.adjustRounds);
+    if (n == 0) return isObserved ? w.spreadFinalM : w.spreadFirstM;
+    const std::uint32_t k = std::min(s.hasRanging ? s.rangedCount : 0u, n);
+    return w.spreadFirstM - (w.spreadFirstM - w.spreadFinalM) * static_cast<Scalar>(k) / static_cast<Scalar>(n);
+}
+
+Scalar World::missionSpread(std::uint32_t si) const {
+    if (!rules_ || si >= squads_.size()) return 0;
+    const Squad& s = squads_[si];
+    const HeWeaponRule* w = indirectRule(s);
+    if (!w || !s.missionActive) return 0;
+    return spreadFor(s, *w, observed(s.owner, s.missionPoint));
+}
+
+Vec2 World::clampToMap(Vec2 p) const {
+    if (!config_.grid) return p;
+    const Scalar half = kCellSizeM * Scalar(0.5);
+    p.x = std::clamp(p.x, half, static_cast<Scalar>(config_.grid->width()) * kCellSizeM - half);
+    p.y = std::clamp(p.y, half, static_cast<Scalar>(config_.grid->height()) * kCellSizeM - half);
+    return p;
+}
+
+// 3.4 steps 1-3. tri(s) = (u_a + u_b - 1) x s; the draws are always these four, in this order.
+Vec2 World::scatter(Vec2 from, Vec2 p, Scalar s) {
+    const Vec2 d = p - from;
+    const Scalar len = length(d);
+    const Vec2 u = len > 0 ? d * (Scalar(1) / len) : Vec2{1, 0}; // a FireMission has len >= min_range_m > 0
+    const Vec2 v{-u.y, u.x};
+    const Scalar ua = rng_.unit(), ub = rng_.unit();
+    const Scalar a = (ua + ub - Scalar(1)) * s;
+    const Scalar uc = rng_.unit(), ud = rng_.unit();
+    const Scalar b = (uc + ud - Scalar(1)) * (s * rules_->he.deflectionRatio);
+    return clampToMap(p + u * a + v * b);
+}
+
+void World::endMission(Squad& s, bool resetRanging) {
+    s.missionActive = false;
+    s.roundsLeft = 0;
+    if (resetRanging) {
+        s.hasRanging = false;
+        s.rangingPoint = {};
+        s.rangedCount = 0;
+    }
+}
+
+// 3.1, after the ownership check. A squad with no living member ignores it silently (like Face). Refused:
+// broken; not an indirect squad; P not finite, off the map, or distance(tube, P) outside [min_range_m,
+// range_m] (both inclusive). Accepted: the squad halts as for Stop (set-up restarts only if it was moving:
+// lead ruling #186), the mission starts with mission_rounds, and the ranging is kept within reuse_radius_m
+// of R ("shift fire") or restarts at P. A running mission is replaced.
+void World::orderFireMission(const Command& cmd) {
+    Squad& s = squads_[cmd.squad];
+    refreshLeader(s);
+    if (s.leader == kNoSoldier) return;
+    const HeWeaponRule* w = rules_ ? indirectRule(s) : nullptr;
+    if (s.broken || !w) return dropOrder(cmd);
+    const Vec2 p = cmd.target;
+    const Scalar dSq = lengthSq(p - soldierPosition(s.leader));
+    bool valid = std::isfinite(dSq);
+    if (valid && config_.grid)
+        valid = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
+                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+    const Scalar maxRange = static_cast<Scalar>(config_.data->weapons[weapon_[s.leader]].rangeM);
+    if (valid) valid = dSq >= w->minRangeM * w->minRangeM && dSq <= maxRange * maxRange;
+    if (!valid) return dropOrder(cmd);
+    stopSquad(cmd.squad);
+    s.missionActive = true;
+    s.missionPoint = p;
+    s.roundsLeft = static_cast<std::uint32_t>(w->missionRounds);
+    const Scalar reuse = rules_->he.reuseRadiusM;
+    if (!(s.hasRanging && lengthSq(s.rangingPoint - p) <= reuse * reuse)) s.rangedCount = 0;
+    s.hasRanging = true;
+    s.rangingPoint = p;
+}
+
+// Step 5b (3.6): every round due this tick lands, in list (launch) order, then leaves the list.
+void World::resolveImpacts() {
+    bool any = false;
+    for (const RoundInFlight& r : rounds_)
+        if (r.landTick <= tick_) {
+            landRound(r);
+            any = true;
+        }
+    if (any) std::erase_if(rounds_, [&](const RoundInFlight& r) { return r.landTick <= tick_; });
+}
+
+// 3.6: blast at I (5), the ranging count (3.3: the round was aimed at the squad's current R, and R is
+// observed by the firing side now, positions as at the start of the tick), then the Impact event. A round
+// lands even if its squad is gone; its firer keeps the kill credit.
+void World::landRound(const RoundInFlight& r) {
+    if (const HeWeaponRule* w = heRule(r.weapon)) blast(r.firer, r.weapon, *w, r.impact, r.impact);
+    if (r.squad < squads_.size()) {
+        Squad& s = squads_[r.squad];
+        if (s.hasRanging && s.rangingPoint == r.rangingPoint && observed(r.owner, s.rangingPoint)) ++s.rangedCount;
+    }
+    events_.push_back({.type = CombatEventType::Impact,
+                       .shooter = r.firer,
+                       .target = kNoSoldier,
+                       .weapon = r.weapon,
+                       .squad = r.squad,
+                       .at = r.impact,
+                       .indirect = true});
+}
+
+// Step 5c (3.2, 3.4), squads in index order. Only the tube (the leader) fires; the squad must be halted (a
+// Face re-slot keeps the mission but launches nothing until it ends: lead ruling #186).
+void World::launchRounds() {
+    if (!rules_) return;
+    const HeRules& he = rules_->he;
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        Squad& s = squads_[si];
+        if (!s.missionActive || s.moving) continue;
+        const HeWeaponRule* w = indirectRule(s);
+        refreshLeader(s);
+        const std::uint32_t tube = s.leader;
+        if (!w || tube == kNoSoldier) continue;
+        if (tick_ < s.setUpTick + secondsToTicks(w->setupS) || cooldown_[tube] != 0) continue;
+        const bool isObserved = observed(s.owner, s.missionPoint);
+        // Adjust wait (3.3): observed adjustment is one round at a time, each watched before the next.
+        if (s.rangedCount < static_cast<std::uint32_t>(w->adjustRounds) && isObserved &&
+            std::any_of(rounds_.begin(), rounds_.end(), [&](const RoundInFlight& r) { return r.squad == si; }))
+            continue;
+        const Vec2 from = soldierPosition(tube);
+        const Scalar dist = length(s.missionPoint - from);
+        const Vec2 impact = scatter(from, s.missionPoint, spreadFor(s, *w, isObserved));
+        const Scalar flight = (w->tofBaseS + w->tofPerKmS * dist / Scalar(1000)) * Scalar(kTicksPerSecond);
+        const Tick tof = std::max<Tick>(1, static_cast<Tick>(std::lround(flight)));
+        const std::uint32_t weapon = weapon_[tube];
+        rounds_.push_back({.id = nextRoundId_++,
+                           .owner = s.owner,
+                           .squad = si,
+                           .firer = tube,
+                           .weapon = weapon,
+                           .impact = impact,
+                           .landTick = tick_ + tof,
+                           .rangingPoint = s.rangingPoint});
+        --s.roundsLeft;
+        // 3.2: max(1, round(1200 / rof x m)), m = the tube's suppression cooldown_mult x the short-crew mult.
+        // Set to the full interval (not minus one as for a direct shot): the countdown runs in step 3 of the
+        // next ticks and the launch check comes after it, in 5c.
+        Scalar m = Scalar(1);
+        if (const SuppressionStateRule* st = stateRule(tube)) m *= st->cooldownMult;
+        const auto living = static_cast<std::int32_t>(
+            std::count_if(s.members.begin(), s.members.end(), [&](std::uint32_t k) { return hp_[k] > 0; }));
+        if (living < he.shortCrewMinCrew) m *= he.shortCrewCooldownMult;
+        const Scalar interval =
+            Scalar(60 * kTicksPerSecond) / config_.data->weapons[weapon].roundsPerMinute * m;
+        cooldown_[tube] = interval < Scalar(1) ? 1u : static_cast<std::uint32_t>(std::lround(interval));
+        lastShotTick_[tube] = tick_; // firing reveals the tube (combat.md 2.1 posture firing)
+        events_.push_back({.type = CombatEventType::RoundLaunched,
+                           .shooter = tube,
+                           .target = kNoSoldier,
+                           .weapon = weapon,
+                           .squad = si,
+                           .at = s.missionPoint});
+        if (s.roundsLeft == 0) {
+            endMission(s, false);
+            events_.push_back({.type = CombatEventType::FireMissionComplete,
+                               .shooter = kNoSoldier,
+                               .target = kNoSoldier,
+                               .weapon = kNoWeapon,
+                               .squad = si});
+        }
+    }
+}
+
+// 5.1-5.2: p = f(d) x posture_exposure x cover_exposure(cover of j against cell(I)).
+Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const {
+    const Scalar d = length(soldierPosition(j) - at);
+    if (d >= w.outerM) return 0;
+    const Scalar f = d <= w.innerM ? Scalar(1) : (w.outerM - d) / (w.outerM - w.innerM);
+    const HeRules& he = rules_->he;
+    Scalar posture = he.exposureHalted;
+    if (suppState_[j] == static_cast<std::uint8_t>(SuppressionState::Pinned))
+        posture = he.exposurePinned;
+    else if (moved_[j])
+        posture = he.exposureMoving;
+    const CoverClass c = coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), cellOf(at), true).cover;
+    return f * posture * he.coverExposure[static_cast<std::size_t>(c)];
+}
+
+// 5: every living ground soldier of either side, in index order, positions as at the start of the tick.
+// - Soft target (class uses cover): inside outer_m, exactly one rng.unit() draw; hit if < p (5.2).
+// - Armoured target (every other ground class: mbt, ifv, apc, truck, artillery, aa, the keys of
+//   vehicle_damage.crew): within vehicle_hit_m a roof hit. INTERIM (lead ruling #186): vehicle damage by facing
+//   (vehicles.md 8) is not built, so the hit takes the built armour step, he_pen against armour_top (no u3
+//   draw), and the shaken mark within inner_m waits for it (#149).
+// - Suppression (5.3) to every suppressible soldier inside supp_radius_m, lastThreat = `threat`.
+// Damage and suppression are pending until the apply step, as for shots.
+void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
+    const WeaponDef& wd = config_.data->weapons[weapon];
+    const CellXY atCell = cellOf(at);
+    for (std::uint32_t j = 0; j < posX_.size(); ++j) {
+        if (hp_[j] <= 0) continue;
+        const ClassSight& cs = rules_->classSight(classOf(j));
+        if (cs.air) continue;
+        const Scalar d = length(soldierPosition(j) - at);
+        bool hit = false, damages = false;
+        if (cs.usesCover) {
+            if (d < w.outerM) {
+                const Scalar p = blastHitChance(j, w, at);
+                hit = damages = rng_.unit() < p;
+            }
+        } else if (d <= w.vehicleHitM) {
+            hit = true;
+            const std::int32_t armour =
+                unitType_[j] == kNoUnitType ? 0 : config_.data->units[unitType_[j]].armour[ArmourTop];
+            damages = wd.hePen >= armour;
+        }
+        if (hit) events_.push_back({CombatEventType::Hit, firer, j, weapon});
+        if (damages) {
+            pendingDamage_[j] += wd.damage;
+            lastHitBy_[j] = firer;
+        }
+        if (suppressible(j) && d < w.suppRadiusM && wd.suppression > 0) {
+            const CoverClass c = coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), atCell,
+                                              cs.usesCover)
+                                     .cover;
+            gainSuppression(j,
+                            wd.suppression * (Scalar(1) - d / w.suppRadiusM) *
+                                rules_->cover[static_cast<std::size_t>(c)].suppMult,
+                            &threat);
+        }
+    }
+}
+
+} // namespace simcore
