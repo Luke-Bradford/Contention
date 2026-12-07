@@ -13,6 +13,7 @@
     "hp": {"type": "number", "exclusiveMinimum": 0},
     "speed_road_kmh": {"type": "number", "minimum": 0},
     "speed_offroad_kmh": {"type": "number", "minimum": 0},
+    "mobility": {"enum": ["foot", "wheeled", "tracked", "air"], "description": "How the unit moves (docs/design/vehicles.md). foot/wheeled/tracked use the grid and data/mobility.csv; air is not a ground mover."},
     "armour_front": {"type": "integer", "minimum": 0},
     "armour_side": {"type": "integer", "minimum": 0},
     "armour_rear": {"type": "integer", "minimum": 0},
@@ -21,5 +22,19 @@
     "cost": {"type": "integer", "minimum": 0},
     "reference_class": {"type": "string", "description": "Generic class only. Never a real product or trademark name."}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"class": {"enum": ["infantry", "engineer"]}}, "required": ["class"]},
+      "then": {"properties": {"mobility": {"const": "foot"}}}
+    },
+    {
+      "if": {"properties": {"class": {"enum": ["helicopter", "drone"]}}, "required": ["class"]},
+      "then": {"properties": {"mobility": {"const": "air"}}}
+    },
+    {
+      "if": {"properties": {"class": {"enum": ["mbt", "ifv", "apc", "truck", "artillery", "aa"]}}, "required": ["class"]},
+      "then": {"properties": {"mobility": {"enum": ["wheeled", "tracked"]}}}
+    }
+  ],
   "additionalProperties": false
 }
