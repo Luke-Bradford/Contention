@@ -10,8 +10,8 @@ built from it, and the painted texture is mapped panel by panel onto the joints 
 (tools/art/facade_grid.py), so the painted joints land exactly on the modelled ones even when the painting
 drifts a few pixels. Long facades repeat the painted section; the back facade reuses it.
 
-States: intact, or ruined (a corner collapse cut through the panels, exposed floor slabs and cross walls,
-and a rubble pile). Output: <out>/panel_block_<state>.fbx and, with --preview, a PNG.
+States: intact; damaged (shell holes through single panels opening into rooms, glazing blown out); or ruined
+(a stepped corner collapse with exposed and pancaked floor slabs, plastered cross walls and a rubble mound). Output: <out>/panel_block_<state>.fbx and, with --preview, a PNG.
 Nothing here writes asset files into the repo (ADR-0009).
 """
 from __future__ import annotations
@@ -48,7 +48,7 @@ def args() -> argparse.Namespace:
     ap.add_argument("--out", required=True)
     ap.add_argument("--sections", type=int, default=2)
     ap.add_argument("--depth", type=float, default=12.0)
-    ap.add_argument("--state", choices=("intact", "ruined"), default="intact")
+    ap.add_argument("--state", choices=("intact", "damaged", "ruined"), default="intact")
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--preview", action="store_true")
     return ap.parse_args(argv)
@@ -310,9 +310,10 @@ class Builder:
 WALL, GLASS, CONCRETE, PLINTH_SLOT, INTERIOR, DEBRIS = 0, 1, 2, 3, 4, 5
 
 
-def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Matrix, keep, z_base: float):
+def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Matrix, keep, z_base: float,
+           blown=lambda s, bay, f: False):
     """One long facade in its local frame: x along the wall, y into the building, z up, facing -y.
-    `keep(section, bay, floor)` says whether that panel still stands."""
+    `keep(section, bay, floor)` says whether that panel still stands; `blown(...)` whether its glazing is gone."""
     W = spec.width
 
     def P(x, y, z):
@@ -347,13 +348,16 @@ def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Ma
                                          (ex1, ez0, ex0, ez0)):
                     b.quad([P(ox + ax, 0, az), P(ox + bx, 0, bz), P(ox + bx, depth, bz), P(ox + ax, depth, az)],
                            [tm.uv(ax, az), tm.uv(bx, bz), tm.uv(bx, bz), tm.uv(ax, az)], CONCRETE)
+                glazed = not blown(s, bay, f)
                 if kind == WINDOW:
-                    wall(ex0, ez0, ex1, ez1, y=REVEAL, slot=GLASS)
+                    if glazed:
+                        wall(ex0, ez0, ex1, ez1, y=REVEAL, slot=GLASS)
                 else:
                     # loggia: parapet panel flush with the facade, glazing recessed above it
                     pz = ez0 + spec.parapet
                     wall(ex0, ez0, ex1, pz, y=-0.02)
-                    wall(ex0, pz, ex1, ez1, y=LOGGIA, slot=GLASS)
+                    if glazed:
+                        wall(ex0, pz, ex1, ez1, y=LOGGIA, slot=GLASS)
                     wall(ex0, ez0, ex1, pz, y=LOGGIA)  # back of the loggia below the glazing line
 
 
@@ -384,11 +388,24 @@ def block(spec: Facade, tm: TexMap, a, mats: list):
         k = column(a.sections - 1 - s, nb - 1 - bay)
         return not ruined or k >= COLLAPSE or f < stand_back[k]
 
+    # damaged: shell holes punched through single panels (each opens into a room), some glazing blown out
+    damaged = a.state == "damaged"
+    cells = [(side, s, bay, f) for side in (0, 1) for s in range(a.sections) for bay in range(nb)
+             for f in range(1, spec.floors)]
+    holes = {c for c in cells if damaged and rng.random() < 0.06}
+    blown = {c for c in cells if damaged and rng.random() < 0.18}
+
     b = Builder()
     front = Matrix.Identity(4)
     back = Matrix.Translation((L, D, 0)) @ Matrix.Rotation(math.pi, 4, "Z")
-    facade(b, spec, tm, a.sections, front, keep_front, PLINTH)
-    facade(b, spec, tm, a.sections, back, keep_back, PLINTH)
+    facade(b, spec, tm, a.sections, front, lambda s, bay, f: keep_front(s, bay, f) and (0, s, bay, f) not in holes,
+           PLINTH, lambda s, bay, f: (0, s, bay, f) in blown)
+    facade(b, spec, tm, a.sections, back, lambda s, bay, f: keep_back(s, bay, f) and (1, s, bay, f) not in holes,
+           PLINTH, lambda s, bay, f: (1, s, bay, f) in blown)
+    for side, s, bay, f in sorted(holes):
+        x0 = s * spec.width + bay * spec.bay_w
+        z0 = PLINTH + f * spec.floor_h
+        room(b, front if side == 0 else back, x0, x0 + spec.bay_w, z0, z0 + spec.floor_h, D / 2 - 0.1, rng)
     # plinth, roof slab and parapet, end walls
     b.box((0, -0.05, 0), (L, D + 0.05, PLINTH), PLINTH_SLOT)
     top = PLINTH + H
@@ -404,6 +421,23 @@ def block(spec: Facade, tm: TexMap, a, mats: list):
     if ruined:
         rubble(spec, L, D, stand, rng, mats)
     return ob
+
+
+def room(b: Builder, frame: Matrix, x0: float, x1: float, z0: float, z1: float, depth: float, rng: random.Random):
+    """The flat behind a panel blown out of a facade (local frame: y into the building): plaster walls, a
+    concrete floor and ceiling, and a broken stub of the panel along the floor."""
+    def q(pts, slot):
+        pw = [frame @ Vector(p) for p in pts]
+        b.quad(pw, [(0, 0), (1, 0), (1, 1), (0, 1)], slot)
+
+    q([(x0, depth, z0), (x1, depth, z0), (x1, depth, z1), (x0, depth, z1)], INTERIOR)        # back wall
+    q([(x0, 0, z0), (x0, depth, z0), (x0, depth, z1), (x0, 0, z1)], INTERIOR)                # side walls
+    q([(x1, depth, z0), (x1, 0, z0), (x1, 0, z1), (x1, depth, z1)], INTERIOR)
+    q([(x0, 0, z0 + 0.01), (x1, 0, z0 + 0.01), (x1, depth, z0 + 0.01), (x0, depth, z0 + 0.01)], CONCRETE)
+    q([(x0, depth, z1 - 0.01), (x1, depth, z1 - 0.01), (x1, 0, z1 - 0.01), (x0, 0, z1 - 0.01)], CONCRETE)
+    # what is left of the panel: a ragged sill, higher at one end
+    h0, h1 = rng.uniform(0.1, 0.7), rng.uniform(0.1, 0.7)
+    q([(x0, 0, z0), (x1, 0, z0), (x1, 0, z0 + h1), (x0, 0, z0 + h0)], CONCRETE)
 
 
 def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, rng: random.Random):

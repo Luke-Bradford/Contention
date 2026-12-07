@@ -200,7 +200,7 @@ def main():
     hdri = next((cc0 / "polyhaven" / "hdri" / a.hdri).glob("*.hdr"))
     world(hdri)
 
-    # --- blocks: an intact one north of the road, a ruined one south of it, facing each other
+    # --- blocks: a shelled one north of the road, a ruined one south of it, facing each other
     tm = pb.TexMap(spec, tex)
     amb = cc0 / "ambientcg"
     wall = tm.wall_rgb(spec, tex)
@@ -210,7 +210,7 @@ def main():
             pb.interior_material(), pbr("debris", amb / "Gravel043", 1.5, value=0.6)]
     L = 2 * spec.width
     # A block is built with its front facade on y=0 facing -y, extending to +y.
-    north = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="intact", seed=a.seed), mats)
+    north = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="damaged", seed=a.seed), mats)
     north.location = (-L / 2 - 6, 9.5, 0)
     before = set(bpy.data.objects)
     pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="ruined", seed=a.seed), mats)
