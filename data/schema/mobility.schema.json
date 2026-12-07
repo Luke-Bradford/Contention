@@ -11,7 +11,7 @@
     "turn_rate_degs": {"type": "number", "minimum": 0, "maximum": 180, "description": "Tracked: hull yaw rate in degrees per second at any speed. 0 for foot and wheeled."},
     "min_turn_radius_m": {"type": "number", "minimum": 0, "maximum": 100, "description": "Wheeled: tightest turn radius in metres. 0 for foot and tracked."},
     "pivot_angle_deg": {"type": "number", "minimum": 0, "maximum": 90, "description": "Tracked: pivot in place when the goal is more than this many degrees off the nose (10-90). 0 for foot and wheeled."},
-    "tight_cost_mult": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Path cost multiplier of a tight cell: passable, with a blocked cell (or the map edge) among its 8 neighbours (vehicles.md 9.3). 1 for foot (no effect)."},
+    "tight_cost_mult": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Path cost multiplier of a tight cell: passable, with a blocked cell (or the map edge) among its 8 neighbours (vehicles.md 9.3); the product is capped at 254, so large values saturate. 1 for foot (no effect)."},
     "manoeuvre_speed_ms": {"type": "number", "minimum": 0, "maximum": 5, "description": "Speed in m/s of K-turn legs and back-offs, forward or reverse (vehicles.md 9.6-9.7). 0 for foot."}
   },
   "allOf": [

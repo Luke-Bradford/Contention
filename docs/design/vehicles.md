@@ -498,7 +498,10 @@ that is the only way.
 | tight cell (for m) | a passable cell with at least one blocked cell (for m) among its 8 neighbours |
 | carrot | the look-ahead point `pursuePath` steers at (#156) |
 | reachable carrot | `d = 0`, or `dot(h, c) ≥ 0` and `2·|cross(h, c)| / d² ≤ 1 / min_turn_radius_m`, where `h` is the unit heading, `c` = carrot − position, `d = |c|` (the arc through the carrot is no tighter than the chassis can turn; the same test as `needed ≤ maxCurve` in `stepVehicle`) |
-| manoeuvre | a reversing or forward leg driven at walking pace outside normal path following: a K-turn leg (§9.5) or a back-off (§9.6) |
+| manoeuvre | a reversing or forward leg driven at walking pace outside normal path following: a K-turn leg (§9.6) or a back-off (§9.7) |
+| handedness | world x east, y north. Angles are counter-clockwise positive; `cross(a, b) > 0` means b is to the **left** of a; turning "clockwise" means to the right |
+
+The reachable test deliberately has **no** 5% slack: `stepVehicle`'s `1.05 / radius` band only decides how a *moving* vehicle steers (V2); the K-turn uses the strict circle, so a carrot in the band starts a K-turn only if it is also more than 45° off the nose.
 
 ### 9.2 Data: two new `mobility.csv` columns (build: #161 and #162)
 Placed after `max_lateral_accel_ms2` (#98), in this order:
@@ -526,7 +529,7 @@ cost'(cell) = min(cost(cell) × tight_cost_mult[m], 254)        # 254 = round(15
   Integer maths only. The foot layer never changes (`tight_cost_mult` = 1 for foot, and only wheeled and
   tracked are processed).
 - Only the **cost** changes: a tight cell stays passable. Everything that asks "can I enter this cell"
-  (`passable`, goal snapping, `walkClear`, the foot step rule of #156, §9.6) is unchanged.
+  (`passable`, goal snapping, `walkClear`, the foot step rule of #156, §9.7) is unchanged.
 - Effect: A* keeps vehicles one cell off walls, hedges (for wheels), buildings and the map edge where
   it can (a cell next to a wall costs as much as 8 open cells), so the path's centreline is at least
   3 m from any blocked cell. Through a gap 1 or 2 cells wide it still goes if there is no cheaper way.
@@ -574,7 +577,8 @@ L(v)  = max(vehicleLookaheadMinM, vehicleLookaheadS × v)          (the #156 loo
 cap_i = sqrt(v_c,i² + 2 × decel × max(s_i − L(v_c,i), 0))
 reach = maxSpeed² / (2 × decel) + L(maxSpeed)
 ```
-The target speed is also capped at `min cap_i` over every waypoint `i` with `max(next, 1) ≤ i ≤ n − 2`
+A path of fewer than 3 points has no interior waypoint and so no corner cap. The target speed is also
+capped at `min cap_i` over every waypoint `i` with `max(next, 1) ≤ i ≤ n − 2`
 and `s_i ≤ reach` (stop the scan at the first waypoint past `reach`). It is applied where
 `pursuePath` already caps `maxSpeed` for the end of the path. Why `s_i − L`: the vehicle starts turning
 when its carrot rounds the corner, one look-ahead before the waypoint, so that is where it must be
@@ -622,7 +626,9 @@ current position with the usual look-ahead, and `pathNext` still advances):
    which is how a three-point turn works); then `pos += heading × Δd`. Rotate with the existing
    small-angle polynomials (`sinSmall`/`cosSmall`), never `std::sin`.
 4. *Guard* (§9.7): if the new position is in a blocked cell, the move is undone, speed = 0 and the leg is
-   over (budget 0).
+   over (budget 0). In a K-turn leg this also adds 1 to `backoffs` and, if `backoffs > maxBackoffs`,
+   fails the move (`MoveFailed`) exactly as in §9.7; a back-off leg ended by the guard does not count
+   again (its block was already counted).
 5. Otherwise budget −= |Δd|.
 
 `speed` becomes signed: negative while reversing (`VehicleState::speed` comment changes). Normal driving
@@ -657,6 +663,8 @@ back-off), leg direction (reverse / forward), side `s`, leg budget (m), legs use
 may be negative. All of it goes into `stateHash()` **when the World has a grid** (gridless worlds never
 use paths, so the movement and armed reference hashes do not change). Corner radii are derived from the
 hashed path and are not hashed. No new event: a failed back-off reuses `MoveFailed`.
+**Invariant:** a manoeuvre (and so a negative speed) only happens on a path, and paths only exist when
+the World has a grid, so gridless worlds never hold any of this state (T-VPATH-13 checks it).
 
 ### 9.9 Map 01 gates (#161 applies it; also in `maps.md`)
 The farm track (`half_width_cells` 0) cut 1–3 cell gaps in the farm wall and the field_w hedges: foot
@@ -705,10 +713,12 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
 **#162 (V2–V5; on map 01 with the gates):**
 - **T-VPATH-5 (steering, V2):** wheeled chassis (accel 1.5, decel 5, radius 9, lateral 3.0, max
   19.44 m/s) at (0,0) heading (0,1), speed 5. One `stepVehicle` toward (4,3) with `stopAtGoal` false:
-  speed **5.075**, heading **(0.028191, 0.999603)** (turned 5.075 × 0.05 / 9 = 0.028194 rad clockwise),
+  speed **5.075**, heading **(0.028191, 0.999603)** (turned 5.075 × 0.05 / 9 = 0.028194 rad clockwise,
+  i.e. right, toward the carrot at (4,3)),
   position **(0.007153, 0.253649)** (± 1e-4). Same call with `stopAtGoal` true: heading stays (0, 1),
   position (0, 0.25375) (today's "drive past" rule).
-- **T-VPATH-6 (corner radius and speed, V3):** the table and approach caps of §9.5 (± 1e-3).
+- **T-VPATH-6 (corner radius and speed, V3):** the table and approach caps of §9.5 (± 1e-3); a 2-point
+  path (no interior waypoint) gives no corner cap.
 - **T-VPATH-7 (corner, behaviour):** 64 × 64 cells, all blocked except an L-shaped corridor 10 m wide:
   cells x 29..33 for y ≤ 51, and y 47..51 for x ≥ 29 (corner centre at (63, 99)). Order a truck
   (`adc_ltv`, 70 km/h) from (63, 3) facing north to (125, 99), and a tank (`adc_mbt`, 48 km/h) the same
@@ -742,7 +752,9 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
   (prototype: nothing blocked within 8 m on three trips; the tank into the village 2.4 m).
 - **T-VPATH-13 (determinism):** two runs of T-VPATH-11 case 1 give identical `stateHash()` every 50
   ticks, and a `fromReplay` copy matches; the hash differs from a run where the K-turn state is perturbed
-  (side flipped) at tick 5, so the new fields are hashed.
+  (side flipped) at tick 5, so the new fields are hashed. Perturbing each other new field (leg direction,
+  budget, legs used, backoffs, a negative speed) also changes the hash. The gridless movement, armed
+  and demo reference hashes are unchanged and no squad in them ever has a negative speed.
 
 ### 9.11 Edge cases
 - **Vehicle starts in a tight cell** (parked against a wall): A* leaves through tight cells at their
@@ -752,8 +764,9 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
 - **Only way is a 1-cell gap:** the path takes it (T-VPATH-3); a truck may then graze the gate posts
   visually (hull wider than 2 m). Map rule: **gaps meant for vehicles are at least 3 cells (6 m) wide**;
   narrower gaps are foot gaps.
-- **K-turn boxed in** (blocked both ways): each leg ends at the guard at once; after 4 legs normal driving
-  resumes, and the guard/back-off count ends it with `MoveFailed` if it really cannot move.
+- **K-turn boxed in** (blocked both ways): each leg ends at the guard at once, and every K-turn leg the
+  guard ends also adds 1 to `backoffs` (§9.6 step 4), so after the 4th block the move fails with
+  `MoveFailed`, whether the blocks came from K-turn legs, back-offs or normal driving.
 - **New order during a manoeuvre:** the manoeuvre is dropped (state reset to none, backoffs 0) and the
   vehicle waits for its new path as #156 says; it keeps its current (possibly negative) speed only until
   the next tick, when the normal plan or a new K-turn sets it (a K-turn starts by setting speed 0).
