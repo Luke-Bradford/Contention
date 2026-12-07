@@ -713,8 +713,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             s.fallbackM = r.number(*br, "fallback_m", "suppression.broken");
         }
     }
-    // orders (#118, orders.md 3): the pace rows. return_fire_s is read with fire control (#119).
+    // orders: the pace rows (#118, orders.md 3) and the return-fire window (#119, orders.md 4.1).
     if (const JsonValue* od = r.object(*doc, "orders", "")) {
+        c.returnFireS = r.number(*od, "return_fire_s", "orders");
         r.table(
             *od, "pace", kMovePaces,
             [&](const JsonValue& row, const std::string& path, MovePace p) {
@@ -843,6 +844,7 @@ std::uint64_t DataTables::contentHash() const {
             h.add(static_cast<std::uint8_t>(p.fireOnMove));
             h.add(static_cast<std::uint8_t>(p.haltOnContact));
         }
+        h.add(c.returnFireS); // #119
     }
     return h.value();
 }

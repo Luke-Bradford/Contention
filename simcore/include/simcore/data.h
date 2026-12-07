@@ -186,6 +186,7 @@ struct CombatRules {
     std::array<ClassSight, kUnitClassCount> classes{};      // by UnitClass
     SuppressionRules suppression{};
     std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
+    Scalar returnFireS = 0;                       // orders.return_fire_s (#119, orders.md 4.1 rule 4)
 
     const PaceRule& pace(MovePace p) const { return paces[static_cast<std::size_t>(p)]; }
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
