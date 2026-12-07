@@ -168,6 +168,62 @@ class VehicleDamage(unittest.TestCase):
         self.assertEqual(self.check(), [f"{self.W}.bail_survive: brewed_up must not exceed knocked_out"])
 
 
+class HighExplosive(unittest.TestCase):
+    """#184: cross-checks on combat_rules.json `he` (indirect-fire.md §2), exact error lists."""
+
+    W = "combat_rules.json: he"
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.he = self.doc["he"]
+        errors = []
+        rows = validate.load_rows("weapons.csv", "weapons.schema.json", errors)
+        self.assertEqual(errors, [])
+        self.weapons = {w["id"]: w for w in rows}  # fresh rows per test: safe to mutate
+
+    def check(self):
+        return validate.he_errors(self.doc, self.weapons)
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_unknown_weapon_and_both_lists_fail(self):                     # 1
+        self.he["not_yet"] = ["breach_charge", "mortar_81", "rifle_9999"]
+        self.assertEqual(self.check(), [f"{self.W}: unknown weapon 'rifle_9999'",
+                                        f"{self.W}: 'mortar_81' is in both weapons and not_yet"])
+
+    def test_every_he_weapon_is_listed(self):                              # 2
+        self.he["not_yet"] = []
+        self.assertEqual(self.check(), [f"{self.W}: kind-he weapon 'breach_charge' is in neither weapons nor not_yet"])
+
+    def test_delivery_must_match_kind(self):                               # 3
+        self.he["weapons"]["cannon_105"]["delivery"] = "direct"
+        self.weapons["agl_40"]["kind"] = "cannon"
+        self.assertEqual(self.check(), [f"{self.W}.weapons.agl_40: delivery 'direct' needs kind 'he', not 'cannon'",
+                                        f"{self.W}.weapons.cannon_105: delivery 'direct' needs kind 'he', not 'cannon'"])
+
+    def test_blast_radii_must_be_ordered(self):                            # 4
+        self.he["weapons"]["mortar_81"]["outer_m"] = 3  # == inner_m
+        self.assertEqual(self.check(),
+                         [f"{self.W}.weapons.mortar_81: needs vehicle_hit_m <= inner_m < outer_m <= supp_radius_m"])
+
+    def test_indirect_min_range_and_spread(self):                          # 5
+        self.he["weapons"]["mortar_81"]["min_range_m"] = 5000  # == range_m
+        self.he["weapons"]["mortar_120"]["spread_final_m"] = 61
+        self.assertEqual(self.check(), [f"{self.W}.weapons.mortar_81: min_range_m 5000 must be below range_m 5000",
+                                        f"{self.W}.weapons.mortar_120: spread_final_m must not exceed spread_first_m"])
+
+    def test_direct_spread_ordered(self):                                  # 6
+        self.he["weapons"]["agl_40"]["spread_near_m"] = 16
+        self.assertEqual(self.check(), [f"{self.W}.weapons.agl_40: spread_near_m must not exceed spread_far_m"])
+
+    def test_cover_exposure_keys_match_cover(self):                        # 7
+        del self.he["cover_exposure"]["light"]
+        self.assertEqual(self.check(), [f"{self.W}.cover_exposure keys ['heavy', 'none'] must equal cover keys "
+                                        "['heavy', 'light', 'none']"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
