@@ -173,9 +173,11 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
   spotting tick that saw it moving, and is not spotted after that.
 - **T-SPOT-2 (fire reveals):** the hedge setup of 2.4 (hedge at x = 50, O = (0, 50) unarmed,
   T = (51, 50) armed, both stationary). With nothing for T to shoot: T is never spotted in 200 ticks
-  (R = 96 m < 102 m). Add an unarmed 1,000 hp dummy on O's side at (60, 50) (18 m east of T, no hedge
-  between them): T spots it, fires, and T is spotted by O's side by the first spotting tick after its
-  first shot (R = 320 m).
+  (R = 96 m < 102 m). Add an unarmed, stationary 1,000 hp dummy on O's side at (151, 50): 200 m east of
+  T, with no hedge between them. T spots the dummy (R = 400 × 0.6 = 240 m ≥ 200 m), but the dummy cannot
+  spot T (R = 96 m < 200 m) and O has no LOS to the dummy (the hedge is far from both). So only T's
+  firing posture can reveal T: T fires, and O's side spots T at the first spotting tick after its
+  first shot (R = 320 m ≥ 102 m). With the firing posture set to 0.6 the same run never spots T.
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
   between them: no `Shot` events in 400 ticks. Remove the buildings: shots begin within 5 ticks.
 
@@ -354,7 +356,8 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
   A soldier at 50 that was never pinned stays suppressed (does not become pinned).
 - **T-SUP-3 (effects and breaking):** a pinned shooter's shots are 2× apart in ticks and its measured
   hit rate over 20,000 shots is 0.3 × the calm rate (± 0.01 absolute). A 4-man squad with every value
-  set to 85 and `lastThreat` 100 m east breaks the same tick: it fires no `Shot` while broken, moves
+  set to 85 and `lastThreat` 100 m east, with a spotted enemy in its weapons' range and LOS (so a pinned
+  but unbroken squad would fire), breaks the same tick: it fires no `Shot` while broken, moves
   west, and a player move order sent while it is broken has no effect; once the mean decays below 40
   it rallies and stops where it is.
 
