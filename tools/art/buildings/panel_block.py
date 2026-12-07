@@ -260,10 +260,21 @@ def interior_material(name: str = "interior"):
 
 
 def materials(texture: pathlib.Path, wall_rgb=(0.15, 0.15, 0.14)) -> list:
-    """Material slots in order: WALL, GLASS, CONCRETE, PLINTH_SLOT, INTERIOR, DEBRIS."""
+    """Material slots in order: WALL, GLASS, CONCRETE, PLINTH_SLOT, INTERIOR, DEBRIS, REBAR."""
     return [facade_material("facade", texture, glass=False), facade_material("facade_glass", texture, glass=True),
             concrete_material("concrete", wall_rgb), concrete_material("plinth", (0.09, 0.085, 0.08)),
-            interior_material(), concrete_material("debris", tuple(0.7 * v for v in wall_rgb))]
+            interior_material(), concrete_material("debris", tuple(0.7 * v for v in wall_rgb)), rust_material()]
+
+
+def rust_material(name: str = "rebar"):
+    """Rusted reinforcing steel: dark orange-brown, rough, partly metallic."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = principled(m)
+    b.inputs["Base Color"].default_value = (0.16, 0.07, 0.035, 1)
+    b.inputs["Metallic"].default_value = 0.5
+    b.inputs["Roughness"].default_value = 0.75
+    return m
 
 
 # ------------------------------------------------------------------------------------------------ geometry
@@ -313,7 +324,7 @@ class Builder:
         return ob
 
 
-WALL, GLASS, CONCRETE, PLINTH_SLOT, INTERIOR, DEBRIS = 0, 1, 2, 3, 4, 5
+WALL, GLASS, CONCRETE, PLINTH_SLOT, INTERIOR, DEBRIS, REBAR = 0, 1, 2, 3, 4, 5, 6
 
 
 def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Matrix, keep, z_base: float,
@@ -450,9 +461,47 @@ def room(b: Builder, frame: Matrix, x0: float, x1: float, z0: float, z1: float, 
     q([(x0, 0, z0), (x1, 0, z0), (x1, 0, z0 + h1), (x0, 0, z0 + h0)], CONCRETE)
 
 
+def rebar(b: Builder, a: Vector, c: Vector, out: Vector, rng: random.Random, spacing: float = 0.25):
+    """Reinforcing bars sticking out of a broken concrete edge from a to c, pointing along `out` and bent
+    down under their own weight, each a thin square bar of random length."""
+    edge = c - a
+    n = max(1, int(edge.length / spacing))
+    side = edge.normalized()
+    for i in range(n):
+        if rng.random() < 0.25:  # some bars snapped flush
+            continue
+        root = a + edge * ((i + rng.uniform(0.2, 0.8)) / n)
+        length, droop = rng.uniform(0.25, 1.0), rng.uniform(0.15, 1.1)
+        axis = out.cross(Vector((0, 0, 1)))
+        tip_dir = Matrix.Rotation(droop, 3, axis if axis.length > 1e-6 else side) @ out
+        if tip_dir.z > 0:
+            tip_dir = Matrix.Rotation(-2 * droop, 3, axis if axis.length > 1e-6 else side) @ out
+        start = len(b.bm.verts)
+        r = 0.008
+        b.box((-r, -r, 0.0), (r, r, length), REBAR)
+        frame = tip_dir.to_track_quat("Z", "Y").to_matrix()
+        for v in list(b.bm.verts)[start:]:
+            v.co = root + frame @ v.co
+
+
+def ragged_slab(b: Builder, x0: float, x1: float, y_edge: float, y_solid: float, z: float, rng: random.Random):
+    """A floor slab broken along one edge (y_edge; the slab runs to y_solid): strips of uneven reach, with
+    rebar out of each broken face."""
+    sign = 1.0 if y_solid > y_edge else -1.0
+    strips = 5
+    w = (x1 - x0) / strips
+    for i in range(strips):
+        sx0, sx1 = x0 + i * w, x0 + (i + 1) * w
+        ye = y_edge + sign * rng.uniform(0.0, 0.9)
+        lo, hi = (ye, y_solid) if sign > 0 else (y_solid, ye)
+        b.box((sx0, lo, z - SLAB), (sx1, hi, z), CONCRETE)
+        rebar(b, Vector((sx0, ye, z - SLAB / 2)), Vector((sx1, ye, z - SLAB / 2)), Vector((0, -sign, 0)), rng)
+
+
 def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, rng: random.Random):
-    """Exposed structure of the collapsed corner: floor slabs where the floors still stand, one pancaked slab
-    hanging from each broken edge, cross walls (plaster inside) stepping down, and a gable stump."""
+    """Exposed structure of the collapsed corner: floor slabs where the floors still stand (ragged, with
+    rebar, where they broke), one pancaked slab hanging from each broken edge, cross walls (plaster inside)
+    stepping down, and a gable stump."""
     fh, bw = spec.floor_h, spec.bay_w
     for k, (hf, hb) in enumerate(zip(stand, stand_back)):
         x0, x1 = L - (k + 1) * bw, L - k * bw
@@ -460,16 +509,20 @@ def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, 
         for f in range(1, hi + 1):  # floor slab at the top of each standing storey
             z = PLINTH + f * fh
             if f <= min(hf, hb):
-                b.box((x0, 0.0, z - SLAB), (x1, D, z), CONCRETE)
+                b.box((x0, 0.02, z - SLAB), (x1, D - 0.02, z), CONCRETE)  # set back: no z-fight with panels
+                if k == 0 and f > min(stand[0], stand_back[0]) - 1:  # end edge above the gable stump
+                    rebar(b, Vector((x1, 0.2, z - SLAB / 2)), Vector((x1, D - 0.2, z - SLAB / 2)),
+                          Vector((1, 0, 0)), rng)
             else:  # only the back still stands this high: the slab is broken off part way across
-                reach = D * rng.uniform(0.35, 0.7)
-                b.box((x0, D - reach, z - SLAB), (x1, D, z), CONCRETE)
+                ragged_slab(b, x0, x1, D - D * rng.uniform(0.35, 0.7), D, z, rng)
         # the slab that fell: hinged on the standing inner cross wall, tipped down to the rubble
         z = PLINTH + (hi + 1) * fh
         if hi + 1 <= spec.floors and rng.random() < 0.8:
             tilt = rng.uniform(0.35, 0.8)
             start = len(b.bm.verts)
             b.box((x0, 0.4, z - SLAB), (x1 - 0.2, D - 0.4, z), CONCRETE)
+            rebar(b, Vector((x1 - 0.2, 0.5, z - SLAB / 2)), Vector((x1 - 0.2, D - 0.5, z - SLAB / 2)),
+                  Vector((1, 0, 0)), rng)
             hinge = Vector((x0, D / 2, z))
             rot = Matrix.Rotation(tilt, 4, "Y") @ Matrix.Rotation(rng.uniform(-0.15, 0.15), 4, "X")
             for v in list(b.bm.verts)[start:]:
@@ -489,7 +542,6 @@ def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, 
     for i, y in enumerate((0.0, D / 3, 2 * D / 3)):
         zt = PLINTH + (h0 + (i if rng.random() < 0.5 else 0)) * fh
         b.box((L, y, PLINTH), (L + 0.25, y + D / 3, zt), CONCRETE)
-
 
 def rubble(spec: Facade, L: float, D: float, stand, rng: random.Random, mats: list):
     """The fallen corner: a mound of crushed concrete under the break, whole slabs and panels tipped on it,

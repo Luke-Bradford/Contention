@@ -205,7 +205,7 @@ def main():
     print(f"[street] painted wall colour (linear) {tuple(round(v, 3) for v in wall)}", flush=True)
     mats = [pb.facade_material("facade", tex, glass=False), pb.facade_material("facade_glass", tex, glass=True),
             pb.concrete_material("concrete", wall), pbr("plinth", amb / "Concrete042A", 2.0, value=0.3),
-            pb.interior_material(), pbr("debris", amb / "Gravel043", 1.5, value=0.6)]
+            pb.interior_material(), pbr("debris", amb / "Gravel043", 1.5, value=0.6), pb.rust_material()]
     L = 2 * spec.width
     # A block is built with its front facade on y=0 facing -y, extending to +y.
     north, _ = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="damaged", seed=a.seed), mats)
