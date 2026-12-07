@@ -58,3 +58,6 @@ __pycache__/
 .env
 *.local.*
 .vscode/settings.json
+
+# Lane session worktrees (claude --worktree), see CLAUDE.md 'Lanes'
+.claude/worktrees/

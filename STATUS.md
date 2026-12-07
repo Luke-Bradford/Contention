@@ -26,10 +26,28 @@
 | Home server Part B4: backups | **Done** (see #6 above). Offsite (B2) later |
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
-| Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules (#2, #3) | Next, once the editor build finishes |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `4c59e0d04e3e3845`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `4439f3fe891fddd6` (since #20: the data hash covers terrain rules) |
+| Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `26cf569c909b9dec`; demo (#3): `simcli --seed 1 --ticks 2400 --data data --demo 1` → `70da61e30c82958b`, same in UE (all since #77 formations) |
 
 ## Log
+### 2026-12-07 (session 5b: sim in Unreal, lanes)
+- **Sim bridge merged (#69, closes #3):** `UContentionSimSubsystem` steps simcore at 20 Hz; `AContentionBattleView`
+  draws it with placeholder mannequins, block tanks and debug tracers. Hash parity with simcli. Map built by script:
+  `tools/unreal/setup_battle_map.py` (needs `CONTENTION_CC0`). Template mannequins/weapons copied into `Content/`
+  (Perforce). `-ContentionSeconds=N` logs real fps; `-ContentionCapture=DIR` saves frames (slow: ~5 fps).
+- **PO feedback:** the visual is a placeholder grey-box with nothing to playtest yet; aim is a *playable grey-box*
+  (orders, cover, LOS, suppression on a blocked-out map) before more art. No abstract replay pages; show it in game.
+- **Lanes (#71, closes #70):** work now runs as parallel background sessions (sim, unreal, design) plus a lead;
+  rules in `CLAUDE.md` "Lanes", role files in `.claude/agents/`. Merged: #77 squad formations (closes #9; leader + slots, line/wedge/column; follow-ups #75, #76). Running: `design-72`
+  (#72 LOS/cover/suppression rules, PR #78), `unreal-10` (#10 RTS camera), `sim-13` (#13 vehicle movement).
+  Also merged: #78 LOS/spotting/cover/suppression rules (closes #72; `docs/design/combat.md` §1-5,
+  `data/combat_rules.json`; sim work queued as #83 LOS -> #84 cover -> #85 suppression after the validator #82),
+  #81 RTS camera (closes #10; WASD/QE/wheel/F). Open: #86 vehicle movement (#13; demo hash becomes
+  `ff35178d2133511d`), #88 combat-rules validator (#82). Running: `design-73` (#73 grey-box map),
+  `unreal-11` (#11 selection and orders; Stop = X, WASD pans).
+- **Lane incident:** all background sessions died at once around a `claude rm` call; restarted. Lessons in
+  `CLAUDE.md` "Lanes" (junction-safe worktree removal, role memory now user-scoped).
+- **PO taste call pending:** should broken squads ignore player orders while they fall back (`combat.md` §4.4)?
 ### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
 - **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
   **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
