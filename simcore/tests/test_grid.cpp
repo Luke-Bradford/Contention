@@ -78,8 +78,8 @@ TEST_CASE("grid: tiny and huge multipliers stay in range") {
     r.multiplier[std::size_t(TerrainClass::Open)] = {Scalar(0.001), Scalar(100), Scalar(15.9)};
     auto g = flat();
     g.rebuildCosts(r);
-    CHECK(g.costAt(0, 0, Mobility::Foot) == 1); // never rounds down to impassable
-    CHECK(g.costAt(0, 0, Mobility::Wheeled) == 255);
+    CHECK(g.costAt(0, 0, Mobility::Foot) == 1);      // never rounds down to impassable
+    CHECK(g.costAt(0, 0, Mobility::Wheeled) == 254); // capped at kMaxCostMultiplier 15.9 (maps.md 4)
     CHECK(g.costAt(0, 0, Mobility::Tracked) == 254);
 }
 

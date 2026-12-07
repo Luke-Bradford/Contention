@@ -1,5 +1,6 @@
 #include "simcore/grid.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -81,8 +82,16 @@ void GameplayGrid::rebuildCosts(const TerrainRules& rules) {
             if (y + 1 < height_) consider(x, y + 1);
 
             const auto cls = static_cast<std::size_t>(terrain_[i]);
+            const Feature feature = feature_[i];
             for (std::size_t m = 0; m < kMobilityCount; ++m) {
-                cost_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(rules.multiplier[cls][m]);
+                const Scalar terrainMult = rules.multiplier[cls][m];
+                const Scalar featureMult =
+                    feature == Feature::None ? Scalar(1)
+                                             : rules.featureMultiplier[static_cast<std::size_t>(feature)][m];
+                Scalar mult = 0; // impassable unless both factors allow it
+                if (terrainMult > 0 && featureMult > 0)
+                    mult = std::min(terrainMult * featureMult, kMaxCostMultiplier);
+                cost_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);
             }
         }
     }

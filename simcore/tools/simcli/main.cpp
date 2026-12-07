@@ -3,9 +3,12 @@
 // hash on Linux CI, the Windows server and the gaming PC).
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
+//          [--map-file PATH [--scenario NAME]]
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
+// --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
+// on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders).
 
 #include <chrono>
 #include <cstdint>
@@ -13,9 +16,12 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <filesystem>
+#include <optional>
 #include <string>
 
 #include "simcore/data.h"
+#include "simcore/map.h"
 #include "simcore/scenario.h"
 #include "simcore/world.h"
 
@@ -24,13 +30,17 @@ using namespace simcore;
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
-    std::string dataDir;
+    std::string dataDir, mapFile, scenarioName;
     bool demo = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         const char* k = argv[i];
         const auto v = std::strtoull(argv[i + 1], nullptr, 10);
         if (!std::strcmp(k, "--data"))
             dataDir = argv[i + 1];
+        else if (!std::strcmp(k, "--map-file"))
+            mapFile = argv[i + 1];
+        else if (!std::strcmp(k, "--scenario"))
+            scenarioName = argv[i + 1];
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--map"))
@@ -59,8 +69,38 @@ int main(int argc, char** argv) {
         if (!data.ok()) return 1;
     }
     const DataTables* tables = dataDir.empty() ? nullptr : &data.tables;
-    World w({.seed = seed, .data = tables});
-    if (demo) {
+    if ((!mapFile.empty() || !scenarioName.empty()) && (!tables || mapFile.empty())) {
+        std::fprintf(stderr, "--map-file needs --data; --scenario needs --map-file\n");
+        return 2;
+    }
+    if (demo && !mapFile.empty()) {
+        std::fprintf(stderr,
+                     "--demo and --map-file are exclusive (use --scenario demo for the map's demo forces)\n");
+        return 2;
+    }
+    MapLoadResult loadedMap;
+    std::optional<LoadedScenario> scenario;
+    if (!mapFile.empty()) {
+        loadedMap = loadMapFile(mapFile, tables->terrain);
+        for (const auto& e : loadedMap.errors)
+            std::fprintf(stderr, "%s\n", e.c_str());
+        if (!loadedMap.ok()) return 1;
+        std::printf("map %s cells %u grid hash %016llx\n", loadedMap.map->id.c_str(),
+                    loadedMap.map->grid.width(), (unsigned long long)loadedMap.map->grid.contentHash());
+        if (!scenarioName.empty()) {
+            const auto path =
+                std::filesystem::path(mapFile).parent_path() / ("scenario_" + scenarioName + ".json");
+            auto loaded = loadScenarioFile(path, *tables);
+            for (const auto& e : loaded.errors)
+                std::fprintf(stderr, "%s\n", e.c_str());
+            if (!loaded.ok()) return 1;
+            scenario = std::move(loaded.scenario);
+        }
+    }
+    World w({.seed = seed, .data = tables, .grid = loadedMap.map ? &loadedMap.map->grid : nullptr});
+    if (!mapFile.empty()) {
+        if (scenario) submitScenario(w, *scenario);
+    } else if (demo) {
         if (!tables || !submitDemoSkirmish(w, *tables)) {
             std::fprintf(stderr, "--demo needs --data with the demo skirmish units\n");
             return 1;

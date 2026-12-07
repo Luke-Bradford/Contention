@@ -17,6 +17,7 @@ add_library(simcore
     src/grid.cpp
     src/json.cpp
     src/los.cpp
+    src/map.cpp
     src/path.cpp
     src/scenario.cpp
     src/vehicle.cpp
@@ -58,6 +59,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_grid.cpp
         tests/test_json.cpp
         tests/test_los.cpp
+        tests/test_map.cpp
         tests/test_spotting.cpp
         tests/test_path.cpp
         tests/test_rng.cpp

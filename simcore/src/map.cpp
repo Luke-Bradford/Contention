@@ -1,0 +1,653 @@
+#include "simcore/map.h"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+
+#include "simcore/json.h"
+#include "simcore/world.h"
+
+namespace simcore {
+namespace {
+
+// maps.md "Coordinates": size_m is a multiple of 64 (whole 32-cell chunks), at most 4096.
+constexpr std::int64_t kMapSizeStepM = 64;
+constexpr std::int64_t kMaxMapSizeM = 4096;
+// Ranges from data/schema/map.schema.json that keep the loops and the 64-bit products bounded.
+constexpr std::int64_t kMaxHalfWidthCells = 8;
+constexpr std::int64_t kMinRidgeHalfWidthM = 2, kMaxRidgeHalfWidthM = 2048;
+constexpr double kMaxRidgeHeightM = 200, kMaxBuildingHeightM = 60;
+// Untrusted input caps (not in the schema): entries per array, points per shape, and a budget on the
+// rasterisation work (cells tested x edges), so a hostile file fails fast instead of hanging the loader.
+// Map 01 uses ~0.1% of the work budget.
+constexpr std::size_t kMaxEntries = 4096;
+constexpr std::size_t kMaxShapePoints = 1024;
+constexpr std::int64_t kMaxRasterWork = std::int64_t(1) << 28;
+
+constexpr std::string_view kBuildingKinds[] = {"house", "shop", "church", "barn", "shed"};
+
+// Typed access to a parsed JSON document, collecting "file: path: message" errors instead of throwing.
+class Reader {
+  public:
+    Reader(std::string_view file, std::vector<std::string>& errors) : file_(file), errors_(errors) {}
+
+    void fail(const std::string& path, const std::string& message) {
+        errors_.push_back(std::string(file_) + ": " + (path.empty() ? "(top level)" : path) + ": " + message);
+    }
+
+    static std::string join(const std::string& path, std::string_view key) {
+        return path.empty() ? std::string(key) : path + "." + std::string(key);
+    }
+    static std::string index(const std::string& path, std::size_t i) {
+        return path + "[" + std::to_string(i) + "]";
+    }
+
+    const JsonValue* member(const JsonValue& obj, std::string_view key, const std::string& path) {
+        const JsonValue* v = obj.find(key);
+        if (!v) fail(path, "missing '" + std::string(key) + "'");
+        return v;
+    }
+
+    const JsonValue* array(const JsonValue& obj, std::string_view key, const std::string& path) {
+        const JsonValue* v = member(obj, key, path);
+        if (v && v->kind != JsonValue::Kind::Array) {
+            fail(join(path, key), "must be an array");
+            return nullptr;
+        }
+        return v;
+    }
+
+    // A top-level list of entries (terrain, relief, features, sides, forces), at most kMaxEntries long.
+    const JsonValue* entries(const JsonValue& obj, std::string_view key) {
+        const JsonValue* v = array(obj, key, "");
+        if (v && v->items.size() > kMaxEntries) {
+            fail(std::string(key), "has more than " + std::to_string(kMaxEntries) + " entries");
+            return nullptr;
+        }
+        return v;
+    }
+
+    std::optional<std::string> string(const JsonValue& obj, std::string_view key, const std::string& path) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return std::nullopt;
+        if (v->kind != JsonValue::Kind::String) {
+            fail(join(path, key), "must be a string");
+            return std::nullopt;
+        }
+        return v->text;
+    }
+
+    // A whole number written as an integer literal (no fraction, no exponent: coordinates must be exact).
+    std::optional<std::int64_t> integer(const JsonValue& v, const std::string& path) {
+        std::int64_t out = 0;
+        if (v.kind == JsonValue::Kind::Number) {
+            const auto& t = v.text;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+            if (ec == std::errc{} && p == t.data() + t.size()) return out;
+        }
+        fail(path, "must be an integer");
+        return std::nullopt;
+    }
+
+    std::optional<std::int64_t> integer(const JsonValue& obj, std::string_view key, const std::string& path,
+                                        std::int64_t lo, std::int64_t hi) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return std::nullopt;
+        const auto out = integer(*v, join(path, key));
+        if (out && (*out < lo || *out > hi)) {
+            fail(join(path, key), "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+            return std::nullopt;
+        }
+        return out;
+    }
+
+    // A finite number in (0, hi].
+    std::optional<double> positive(const JsonValue& obj, std::string_view key, const std::string& path,
+                                   double hi) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return std::nullopt;
+        double out = 0;
+        if (v->kind == JsonValue::Kind::Number) {
+            const auto& t = v->text;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+            if (ec == std::errc{} && p == t.data() + t.size() && std::isfinite(out) && out > 0 && out <= hi)
+                return out;
+        }
+        fail(join(path, key), "must be a number above 0 and at most " + std::to_string(int(hi)));
+        return std::nullopt;
+    }
+
+    // An array of at least `minPoints` [x, y] points with 0 <= x, y < limit.
+    std::optional<std::vector<MapPoint>> points(const JsonValue& obj, std::string_view key,
+                                                const std::string& path, std::size_t minPoints,
+                                                std::int64_t limit) {
+        const JsonValue* arr = array(obj, key, path);
+        if (!arr) return std::nullopt;
+        const std::string here = join(path, key);
+        if (arr->items.size() > kMaxShapePoints) {
+            fail(here, "has more than " + std::to_string(kMaxShapePoints) + " points");
+            return std::nullopt;
+        }
+        if (arr->items.size() < minPoints) {
+            fail(here, "needs at least " + std::to_string(minPoints) + " points");
+            return std::nullopt;
+        }
+        std::vector<MapPoint> out;
+        bool ok = true;
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            if (auto p = point(arr->items[i], index(here, i), limit))
+                out.push_back(*p);
+            else
+                ok = false;
+        }
+        if (!ok) return std::nullopt;
+        return out;
+    }
+
+    // One [x, y] point with 0 <= x, y < limit.
+    std::optional<MapPoint> point(const JsonValue& p, const std::string& at, std::int64_t limit) {
+        if (p.kind != JsonValue::Kind::Array || p.items.size() != 2) {
+            fail(at, "must be an [x, y] pair");
+            return std::nullopt;
+        }
+        const auto x = integer(p.items[0], at + "[0]"), y = integer(p.items[1], at + "[1]");
+        if (!x || !y) return std::nullopt;
+        if (*x < 0 || *y < 0 || *x >= limit || *y >= limit) {
+            fail(at, "must lie in [0, " + std::to_string(limit) + ")");
+            return std::nullopt;
+        }
+        return MapPoint{*x, *y};
+    }
+
+  private:
+    std::string_view file_;
+    std::vector<std::string>& errors_;
+};
+
+bool readFile(const std::filesystem::path& path, std::string& out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    out = std::move(ss).str();
+    return true;
+}
+
+// The top-level object of a JSON document with "version": 1, or nullopt with an error.
+std::optional<JsonValue> parseDocument(std::string_view text, std::string_view file,
+                                       std::vector<std::string>& errors) {
+    std::string syntax;
+    auto doc = parseJson(text, syntax);
+    if (!doc) {
+        errors.push_back(std::string(file) + ": invalid JSON at " + syntax);
+        return std::nullopt;
+    }
+    if (doc->kind != JsonValue::Kind::Object) {
+        errors.push_back(std::string(file) + ": top level must be an object");
+        return std::nullopt;
+    }
+    const JsonValue* v = doc->find("version");
+    if (!v || v->kind != JsonValue::Kind::Number || v->text != "1") {
+        errors.push_back(std::string(file) + ": version: must be 1");
+        return std::nullopt;
+    }
+    return doc;
+}
+
+struct TerrainEntry {
+    TerrainClass cls = TerrainClass::Open;
+    std::vector<MapPoint> polygon; // either this...
+    std::vector<MapPoint> line;    // ...or this
+    std::int64_t halfWidthCells = 0;
+};
+
+struct Ridge {
+    std::vector<MapPoint> crest;
+    double heightM = 0;
+    std::int64_t halfWidthM = 0;
+};
+
+struct FeatureEntry {
+    std::string id;
+    Feature type = Feature::None;
+    std::vector<MapPoint> shape; // line for hedge/wall, polygon for building
+};
+
+// Rule P (maps.md 1): is the point (px, py) inside the polygon? Even-odd, half-open, no division.
+bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int64_t py) {
+    bool inside = false;
+    const std::size_t n = poly.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const MapPoint a = poly[i], b = poly[(i + 1) % n];
+        if ((a.y > py) != (b.y > py)) {
+            const std::int64_t lhs = (px - a.x) * (b.y - a.y);
+            const std::int64_t rhs = (py - a.y) * (b.x - a.x);
+            if (b.y > a.y ? lhs < rhs : lhs > rhs) inside = !inside;
+        }
+    }
+    return inside;
+}
+
+// One feature per cell: building > wall > hedge (combat.md "Map features").
+int featurePriority(Feature f) {
+    switch (f) {
+    case Feature::Hedge:
+        return 1;
+    case Feature::Wall:
+        return 2;
+    case Feature::Building:
+        return 3;
+    default:
+        return 0;
+    }
+}
+
+bool cutsGaps(TerrainClass t) {
+    return t == TerrainClass::Road || t == TerrainClass::Track;
+}
+
+// Cells in the bounding box of `pts` grown by `marginM` metres (an upper bound on the cells a shape tests).
+std::int64_t boxCells(const std::vector<MapPoint>& pts, std::int64_t marginM) {
+    std::int64_t minX = pts[0].x, maxX = minX, minY = pts[0].y, maxY = minY;
+    for (const MapPoint& p : pts) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    return ((maxX - minX + 2 * marginM) / 2 + 3) * ((maxY - minY + 2 * marginM) / 2 + 3);
+}
+
+// Upper bound on the cells the walk of a polyline visits (at most 3 per step, plus each start cell).
+std::int64_t walkCells(const std::vector<MapPoint>& line) {
+    std::int64_t n = 0;
+    for (std::size_t i = 0; i + 1 < line.size(); ++i)
+        n += 3 * (std::abs(line[i + 1].x / 2 - line[i].x / 2) + std::abs(line[i + 1].y / 2 - line[i].y / 2)) +
+             1;
+    return n;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Rasterisation primitives
+
+std::vector<CellXY> polygonCells(const std::vector<MapPoint>& polygon, std::uint32_t cells) {
+    std::vector<CellXY> out;
+    if (polygon.size() < 3 || cells == 0) return out;
+    std::int64_t minX = polygon[0].x, maxX = minX, minY = polygon[0].y, maxY = minY;
+    for (const MapPoint& p : polygon) {
+        minX = std::min(minX, p.x);
+        maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y);
+        maxY = std::max(maxY, p.y);
+    }
+    // Every cell whose centre could be inside, one cell of margin each way (floor division of metres).
+    const auto cellFloor = [](std::int64_t m) { return m >= 0 ? m / 2 : -((-m + 1) / 2); };
+    const std::int64_t last = std::int64_t(cells) - 1;
+    const std::int64_t x0 = std::max<std::int64_t>(0, cellFloor(minX) - 1);
+    const std::int64_t x1 = std::min<std::int64_t>(last, cellFloor(maxX) + 1);
+    const std::int64_t y0 = std::max<std::int64_t>(0, cellFloor(minY) - 1);
+    const std::int64_t y1 = std::min<std::int64_t>(last, cellFloor(maxY) + 1);
+    for (std::int64_t y = y0; y <= y1; ++y)
+        for (std::int64_t x = x0; x <= x1; ++x)
+            if (insidePolygon(polygon, 2 * x + 1, 2 * y + 1))
+                out.push_back({static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)});
+    return out;
+}
+
+std::vector<CellXY> lineCells(const std::vector<MapPoint>& line) {
+    std::vector<CellXY> out;
+    for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+        const CellXY a{static_cast<std::int32_t>(line[i].x / 2), static_cast<std::int32_t>(line[i].y / 2)};
+        const CellXY b{static_cast<std::int32_t>(line[i + 1].x / 2),
+                       static_cast<std::int32_t>(line[i + 1].y / 2)};
+        out.push_back(a); // the walk itself starts after a
+        walkRay(a, b, [&](CellXY c) {
+            out.push_back(c);
+            return true;
+        });
+    }
+    return out;
+}
+
+double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::int64_t halfWidthM,
+                     std::uint32_t x, std::uint32_t y) {
+    const std::int64_t px = 2 * std::int64_t(x) + 1, py = 2 * std::int64_t(y) + 1;
+    const std::int64_t w2 = halfWidthM * halfWidthM;
+    double best = 0;
+    for (std::size_t i = 0; i + 1 < crest.size(); ++i) {
+        const MapPoint a = crest[i], b = crest[i + 1];
+        const std::int64_t dx = b.x - a.x, dy = b.y - a.y;
+        const std::int64_t vx = px - a.x, vy = py - a.y;
+        const std::int64_t l2 = dx * dx + dy * dy, t = vx * dx + vy * dy;
+        std::int64_t num = 0, den = 1;
+        if (l2 == 0 || t <= 0) {
+            num = vx * vx + vy * vy; // nearest point is A
+        } else if (t >= l2) {
+            const std::int64_t ux = px - b.x, uy = py - b.y;
+            num = ux * ux + uy * uy; // nearest point is B
+        } else {
+            num = (vx * vx + vy * vy) * l2 - t * t; // = d^2 x L2, exact
+            den = l2;
+        }
+        if (num < w2 * den) {
+            // maps.md 2: exact integers to double, one multiply and one divide, left to right as written.
+            const double h = heightM * double(w2 * den - num) / double(w2 * den);
+            best = std::max(best, h);
+        }
+    }
+    return best;
+}
+
+// ---------------------------------------------------------------------------
+// Maps
+
+MapLoadResult parseMapJson(std::string_view text, std::string_view file, const TerrainRules& rules) {
+    MapLoadResult out;
+    const auto doc = parseDocument(text, file, out.errors);
+    if (!doc) return out;
+    Reader r(file, out.errors);
+
+    LoadedMap map;
+    if (auto v = r.string(*doc, "id", "")) map.id = *v;
+    if (auto v = r.string(*doc, "name", "")) map.name = *v;
+    const auto size = r.integer(*doc, "size_m", "", kMapSizeStepM, kMaxMapSizeM);
+    if (size && *size % kMapSizeStepM != 0) r.fail("size_m", "must be a multiple of 64");
+    // Without a valid size no point can be checked: stop here.
+    if (!out.errors.empty()) return out;
+    map.sizeM = static_cast<std::uint32_t>(*size);
+    const std::int64_t limit = *size;
+
+    std::optional<TerrainClass> defaultTerrain;
+    if (auto v = r.string(*doc, "default_terrain", "")) {
+        defaultTerrain = terrainClassFromName(*v);
+        if (!defaultTerrain) r.fail("default_terrain", "unknown terrain class '" + *v + "'");
+    }
+
+    std::vector<TerrainEntry> terrain;
+    if (const JsonValue* arr = r.entries(*doc, "terrain")) {
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string path = Reader::index("terrain", i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            TerrainEntry t;
+            r.string(e, "id", path);
+            if (auto v = r.string(e, "class", path)) {
+                if (const auto c = terrainClassFromName(*v))
+                    t.cls = *c;
+                else
+                    r.fail(Reader::join(path, "class"), "unknown terrain class '" + *v + "'");
+            }
+            const bool hasPolygon = e.find("polygon") != nullptr, hasLine = e.find("line") != nullptr;
+            if (hasPolygon == hasLine) {
+                r.fail(path, "needs exactly one of 'polygon' or 'line'");
+                continue;
+            }
+            if (hasPolygon) {
+                if (auto p = r.points(e, "polygon", path, 3, limit)) t.polygon = std::move(*p);
+            } else {
+                if (auto p = r.points(e, "line", path, 2, limit)) t.line = std::move(*p);
+                if (auto w = r.integer(e, "half_width_cells", path, 0, kMaxHalfWidthCells))
+                    t.halfWidthCells = *w;
+            }
+            terrain.push_back(std::move(t));
+        }
+    }
+
+    std::vector<Ridge> ridges;
+    if (const JsonValue* arr = r.entries(*doc, "relief")) {
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string path = Reader::index("relief", i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            Ridge g;
+            r.string(e, "id", path);
+            if (auto p = r.points(e, "crest", path, 2, limit)) g.crest = std::move(*p);
+            if (auto h = r.positive(e, "height_m", path, kMaxRidgeHeightM)) g.heightM = *h;
+            if (auto w = r.integer(e, "half_width_m", path, kMinRidgeHalfWidthM, kMaxRidgeHalfWidthM))
+                g.halfWidthM = *w;
+            ridges.push_back(std::move(g));
+        }
+    }
+
+    std::vector<FeatureEntry> features;
+    if (const JsonValue* arr = r.entries(*doc, "features")) {
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string path = Reader::index("features", i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            FeatureEntry f;
+            if (auto v = r.string(e, "id", path)) f.id = *v;
+            const auto type = r.string(e, "type", path);
+            if (!type) continue;
+            f.type = featureFromName(*type).value_or(Feature::None);
+            if (f.type == Feature::Hedge || f.type == Feature::Wall) {
+                if (auto p = r.points(e, "line", path, 2, limit)) f.shape = std::move(*p);
+            } else if (f.type == Feature::Building) {
+                if (auto p = r.points(e, "polygon", path, 3, limit)) f.shape = std::move(*p);
+                MapBuilding b;
+                b.id = f.id;
+                if (auto h = r.positive(e, "height_m", path, kMaxBuildingHeightM)) b.heightM = Scalar(*h);
+                if (auto k = r.string(e, "kind", path)) {
+                    if (std::find(std::begin(kBuildingKinds), std::end(kBuildingKinds), *k) ==
+                        std::end(kBuildingKinds))
+                        r.fail(Reader::join(path, "kind"), "unknown building kind '" + *k + "'");
+                    b.kind = *k;
+                }
+                b.polygon = f.shape;
+                map.buildings.push_back(std::move(b));
+            } else {
+                r.fail(Reader::join(path, "type"), "must be hedge, wall or building");
+                continue;
+            }
+            features.push_back(std::move(f));
+        }
+    }
+    if (!out.errors.empty()) return out;
+
+    // Bound the work before doing it. Every term is small (points < 4096 m, <= 1024 points, <= 4096
+    // entries), so the sum cannot overflow before the check stops it.
+    std::int64_t work = 0;
+    for (const TerrainEntry& t : terrain)
+        work += t.polygon.empty()
+                    ? walkCells(t.line) * (2 * t.halfWidthCells + 1) * (2 * t.halfWidthCells + 1)
+                    : boxCells(t.polygon, 2) * std::int64_t(t.polygon.size());
+    for (const Ridge& g : ridges)
+        work += boxCells(g.crest, g.halfWidthM) * std::int64_t(g.crest.size());
+    for (const FeatureEntry& f : features)
+        work += f.type == Feature::Building ? boxCells(f.shape, 2) * std::int64_t(f.shape.size())
+                                            : walkCells(f.shape);
+    if (work > kMaxRasterWork) {
+        r.fail("", "too complex to rasterise (" + std::to_string(work) + " steps, limit " +
+                       std::to_string(kMaxRasterWork) + "): fewer or simpler shapes");
+        return out;
+    }
+
+    // 1. Terrain classes: default, then every entry in file order (later entries win).
+    const std::uint32_t cells = map.sizeM / 2;
+    auto grid = GameplayGrid::create(cells, cells);
+    if (!grid) { // unreachable: size_m was checked to give whole chunks
+        r.fail("size_m", "gives no valid grid");
+        return out;
+    }
+    for (std::uint32_t y = 0; y < cells; ++y)
+        for (std::uint32_t x = 0; x < cells; ++x)
+            grid->setTerrain(x, y, *defaultTerrain);
+    for (const TerrainEntry& t : terrain) {
+        if (!t.polygon.empty()) {
+            for (const CellXY c : polygonCells(t.polygon, cells))
+                grid->setTerrain(std::uint32_t(c.x), std::uint32_t(c.y), t.cls);
+            continue;
+        }
+        const std::int64_t w = t.halfWidthCells;
+        for (const CellXY c : lineCells(t.line))
+            for (std::int64_t y = c.y - w; y <= c.y + w; ++y)
+                for (std::int64_t x = c.x - w; x <= c.x + w; ++x)
+                    if (grid->inBounds(x, y)) grid->setTerrain(std::uint32_t(x), std::uint32_t(y), t.cls);
+    }
+
+    // 2. Relief: the highest ridge contribution, or 0. Only cells whose centre lies within half_width_m of
+    // the crest's bounding box can be raised. Rounding to Scalar is monotonic, so comparing the stored
+    // Scalar keeps the maximum.
+    for (const Ridge& g : ridges) {
+        std::int64_t minX = g.crest[0].x, maxX = minX, minY = g.crest[0].y, maxY = minY;
+        for (const MapPoint& p : g.crest) {
+            minX = std::min(minX, p.x);
+            maxX = std::max(maxX, p.x);
+            minY = std::min(minY, p.y);
+            maxY = std::max(maxY, p.y);
+        }
+        // Cell centre 2c + 1 within [min - w, max + w]  <=>  c within [(min - w - 1) / 2, (max + w - 1) / 2].
+        const auto lo = [](std::int64_t m) { return std::max<std::int64_t>(0, (m - 1) / 2); };
+        const auto hi = [&](std::int64_t m) { return std::min<std::int64_t>(cells - 1, (m - 1) / 2); };
+        const std::int64_t x0 = lo(minX - g.halfWidthM), x1 = hi(maxX + g.halfWidthM);
+        const std::int64_t y0 = lo(minY - g.halfWidthM), y1 = hi(maxY + g.halfWidthM);
+        for (std::int64_t y = y0; y <= y1; ++y) {
+            for (std::int64_t x = x0; x <= x1; ++x) {
+                const auto ux = std::uint32_t(x), uy = std::uint32_t(y);
+                const auto h = Scalar(ridgeHeightAt(g.crest, g.heightM, g.halfWidthM, ux, uy));
+                if (h > grid->heightAt(ux, uy)) grid->setHeight(ux, uy, h);
+            }
+        }
+    }
+
+    // 3. Features: one per cell by precedence (so file order does not matter); roads and tracks cut gaps
+    // in hedges and walls. Buildings must not stand on road, track or water (lead ruling on #90: the
+    // validator only approximates this, so the loader is the authority).
+    for (const FeatureEntry& f : features) {
+        const bool building = f.type == Feature::Building;
+        const std::vector<CellXY> marked = building ? polygonCells(f.shape, cells) : lineCells(f.shape);
+        if (building && marked.empty()) r.fail("features", "building '" + f.id + "' covers no cell centre");
+        for (const CellXY c : marked) {
+            const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
+            const TerrainClass ground = grid->terrainAt(x, y);
+            if (building && (cutsGaps(ground) || ground == TerrainClass::Water)) {
+                r.fail("features", "building '" + f.id + "' covers cell (" + std::to_string(x) + ", " +
+                                       std::to_string(y) + "), which is road, track or water");
+                break; // one report per building is enough
+            }
+            if (!building && cutsGaps(ground)) continue;
+            if (featurePriority(f.type) > featurePriority(grid->featureAt(x, y)))
+                grid->setFeature(x, y, f.type);
+        }
+    }
+    if (!out.errors.empty()) return out;
+
+    // 4. Movement cost: terrain x feature, then slope and quantisation.
+    grid->rebuildCosts(rules);
+    map.grid = std::move(*grid);
+    out.map = std::move(map);
+    return out;
+}
+
+MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules) {
+    std::string text;
+    if (!readFile(file, text)) {
+        MapLoadResult out;
+        out.errors.push_back(file.generic_string() + ": cannot open file");
+        return out;
+    }
+    return parseMapJson(text, file.filename().generic_string(), rules);
+}
+
+// ---------------------------------------------------------------------------
+// Scenarios
+
+ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view file, const DataTables& data) {
+    ScenarioLoadResult out;
+    const auto doc = parseDocument(text, file, out.errors);
+    if (!doc) return out;
+    Reader r(file, out.errors);
+
+    LoadedScenario s;
+    if (auto v = r.string(*doc, "id", "")) s.id = *v;
+    if (auto v = r.string(*doc, "map", "")) s.map = *v;
+
+    if (const JsonValue* arr = r.entries(*doc, "sides")) {
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string path = Reader::index("sides", i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            ScenarioSide side;
+            if (auto p = r.integer(e, "player", path, 0, 255)) side.player = PlayerId(*p);
+            if (auto f = r.string(e, "faction", path)) side.faction = *f;
+            if (auto z = r.points(e, "start_zone", path, 3, kMaxMapSizeM)) side.startZone = std::move(*z);
+            for (const ScenarioSide& other : s.sides)
+                if (other.player == side.player)
+                    r.fail(Reader::join(path, "player"),
+                           "player " + std::to_string(side.player) + " listed twice");
+            s.sides.push_back(std::move(side));
+        }
+    }
+
+    if (const JsonValue* arr = r.entries(*doc, "forces")) {
+        for (std::size_t i = 0; i < arr->items.size(); ++i) {
+            const JsonValue& e = arr->items[i];
+            const std::string path = Reader::index("forces", i);
+            if (e.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            ScenarioForce f;
+            if (auto p = r.integer(e, "player", path, 0, 255)) {
+                f.player = PlayerId(*p);
+                const bool known = std::any_of(s.sides.begin(), s.sides.end(), [&](const ScenarioSide& side) {
+                    return side.player == f.player;
+                });
+                if (!known)
+                    r.fail(Reader::join(path, "player"), "player " + std::to_string(*p) + " has no side");
+            }
+            if (auto u = r.string(e, "unit", path)) {
+                if (const auto idx = data.unitIndex(*u))
+                    f.unitType = *idx;
+                else
+                    r.fail(Reader::join(path, "unit"), "unknown unit '" + *u + "'");
+            }
+            if (const JsonValue* at = r.member(e, "at", path))
+                if (auto p = r.point(*at, Reader::join(path, "at"), kMaxMapSizeM)) f.at = *p;
+            s.forces.push_back(f);
+        }
+    }
+    if (out.errors.empty()) out.scenario = std::move(s);
+    return out;
+}
+
+ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data) {
+    std::string text;
+    if (!readFile(file, text)) {
+        ScenarioLoadResult out;
+        out.errors.push_back(file.generic_string() + ": cannot open file");
+        return out;
+    }
+    return parseScenarioJson(text, file.filename().generic_string(), data);
+}
+
+void submitScenario(World& world, const LoadedScenario& scenario) {
+    for (const ScenarioForce& f : scenario.forces) {
+        Command spawn;
+        spawn.tick = 0;
+        spawn.player = f.player;
+        spawn.type = CommandType::SpawnSquad;
+        spawn.target = {Scalar(f.at.x), Scalar(f.at.y)};
+        spawn.unitType = f.unitType;
+        world.submit(spawn);
+    }
+}
+
+} // namespace simcore

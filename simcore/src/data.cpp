@@ -107,6 +107,8 @@ constexpr std::string_view kUnitColumns[] = {"id",
                                              "role"};
 constexpr std::string_view kTerrainColumns[] = {"class", "mult_foot", "mult_wheeled", "mult_tracked"};
 constexpr std::string_view kMobilityColumns[] = {"id", "max_grade_pct"};
+constexpr std::string_view kFeatureColumns[] = {"id", "mult_foot", "mult_wheeled", "mult_tracked",
+                                                "height_m"};
 
 // ---------------------------------------------------------------------------
 // Minimal RFC 4180 CSV: comma separated, optional "quoted" fields with ""
@@ -328,6 +330,18 @@ bool readFile(const std::filesystem::path& path, std::string& out) {
 
 // ---------------------------------------------------------------------------
 
+std::optional<TerrainClass> terrainClassFromName(std::string_view name) {
+    for (const auto& [spelling, value] : kTerrainClasses)
+        if (spelling == name) return value;
+    return std::nullopt;
+}
+
+std::optional<Feature> featureFromName(std::string_view name) {
+    for (const auto& [spelling, value] : kFeatures)
+        if (spelling == name) return value;
+    return std::nullopt;
+}
+
 std::optional<std::uint32_t> DataTables::weaponIndex(std::string_view id) const {
     return findById(weapons, id);
 }
@@ -444,6 +458,29 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         out.tables.terrain.maxGradePct[static_cast<std::size_t>(m)] = grade;
     });
     checkComplete(seen, kMobilities, file, "id", out.errors);
+}
+
+void parseFeaturesCsv(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::array<bool, kFeatureCount> seen{};
+    parseTable(text, file, kFeatureColumns, out.errors, [&](RowReader& row, std::size_t lineNo) {
+        const Feature f = row.oneOf(0, kFeatures);
+        std::array<Scalar, kMobilityCount> mult{};
+        for (std::size_t m = 0; m < kMobilityCount; ++m)
+            mult[m] = row.number(1 + m);
+        const Scalar height = row.number(1 + kMobilityCount);
+        if (!row.ok()) return;
+        auto& done = seen[static_cast<std::size_t>(f)];
+        if (done) {
+            out.errors.push_back(at(file, lineNo) + "duplicate id '" + row.text(0) + "'");
+            return;
+        }
+        done = true;
+        out.tables.terrain.featureMultiplier[static_cast<std::size_t>(f)] = mult;
+        out.tables.featureHeightM[static_cast<std::size_t>(f)] = height;
+    });
+    for (const auto& [name, f] : kFeatures)
+        if (!seen[static_cast<std::size_t>(f)])
+            out.errors.push_back(std::string(file) + ": no row for id '" + std::string(name) + "'");
 }
 
 namespace {
@@ -641,7 +678,8 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     std::string text;
     for (const auto& [name, parse] :
          {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
-          std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"mobility.csv", &parseMobilityCsv},
+          std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"features.csv", &parseFeaturesCsv},
+          std::pair{"mobility.csv", &parseMobilityCsv},
           std::pair{"combat_rules.json", &parseCombatRulesJson}}) {
         if (!readFile(dir / name, text)) {
             out.errors.push_back((dir / name).generic_string() + ": cannot open file");
@@ -691,6 +729,9 @@ std::uint64_t DataTables::contentHash() const {
             h.add(m);
     for (auto g : terrain.maxGradePct)
         h.add(g);
+    for (const auto& row : terrain.featureMultiplier) // #90; featureHeightM is presentation only
+        for (auto m : row)
+            h.add(m);
     // Tables without combat rules keep the hash they had before #83, so their replays stay valid.
     if (combat) {
         const CombatRules& c = *combat;

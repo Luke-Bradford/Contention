@@ -46,8 +46,8 @@ enum class TerrainClass : std::uint8_t {
 inline constexpr std::size_t kTerrainClassCount = 8;
 
 // A feature occupying a cell (docs/design/combat.md, "Map features"): at most one per cell. Stored values;
-// append only. Line of sight, cover and concealment read them through data/combat_rules.json -> features.
-// Movement does not see them yet (crossing costs belong to the map issue, #73).
+// append only. Line of sight, cover and concealment read them through data/combat_rules.json -> features;
+// movement through data/features.csv (TerrainRules::featureMultiplier, docs/design/maps.md 4).
 enum class Feature : std::uint8_t {
     None = 0,
     Hedge = 1,
@@ -63,11 +63,24 @@ using Cost = std::uint8_t;
 inline constexpr Cost kImpassable = 0;
 inline constexpr Scalar kCostScale = Scalar(16);
 
-// Balance inputs for building the cost layers. These come from data (never
-// hard-coded in production code; see follow-up issue for data/terrain.csv).
+// Highest travel-time multiplier a cell can have (docs/design/maps.md 4): keeps every passable cost
+// inside the quantised range (15.9 x 16 = 254.4 -> 254).
+inline constexpr Scalar kMaxCostMultiplier = Scalar(15.9);
+
+// Balance inputs for building the cost layers, from data/terrain.csv, data/features.csv and
+// data/mobility.csv (never hard-coded in production code).
 struct TerrainRules {
     // Travel-time multiplier per [terrain class][mobility]; <= 0 = impassable.
     std::array<std::array<Scalar, kMobilityCount>, kTerrainClassCount> multiplier{};
+    // Extra multiplier per [feature][mobility] for a cell holding that feature; <= 0 = impassable.
+    // [Feature::None] is never read. Starts at 1 (no effect) so rules built by hand without features.csv
+    // keep the costs they had before #90.
+    std::array<std::array<Scalar, kMobilityCount>, kFeatureCount> featureMultiplier = [] {
+        std::array<std::array<Scalar, kMobilityCount>, kFeatureCount> ones{};
+        for (auto& row : ones)
+            row.fill(Scalar(1));
+        return ones;
+    }();
     // Steepest grade (percent) each mobility class can climb.
     std::array<Scalar, kMobilityCount> maxGradePct{};
 };
@@ -102,12 +115,13 @@ class GameplayGrid {
 
     void setHeight(std::uint32_t x, std::uint32_t y, Scalar metres) { height_m_[index(x, y)] = metres; }
     void setTerrain(std::uint32_t x, std::uint32_t y, TerrainClass t) { terrain_[index(x, y)] = t; }
-    // Features start as None. Tests set them directly; the map loader (#90) fills them from a map file.
+    // Features start as None. Tests set them directly; the map loader (map.h) fills them from a map file.
     void setFeature(std::uint32_t x, std::uint32_t y, Feature f) { feature_[index(x, y)] = f; }
 
-    // Recompute every cost layer from terrain class and slope. A cell is
-    // impassable for a mobility class if its terrain multiplier is <= 0 or the
-    // grade to any 4-neighbour exceeds that class's limit.
+    // Recompute every cost layer from terrain class, feature and slope (docs/design/maps.md 4). The
+    // multiplier is terrain x feature (feature 1 if the cell has none), capped at kMaxCostMultiplier. A
+    // cell is impassable for a mobility class if either factor is <= 0 or the grade to any 4-neighbour
+    // exceeds that class's limit.
     void rebuildCosts(const TerrainRules& rules);
 
     // Which world cell a point falls in (nullopt if outside the map).
@@ -129,8 +143,8 @@ class GameplayGrid {
     //   u8[w*h]  TerrainClass, row-major
     // Cost layers are not stored: they are rebuilt from TerrainRules so a
     // balance change never needs the terrain pipeline to re-run. Features are
-    // not stored in v1 either (all None after loading); the map format of #73
-    // and its loader (#90) bring them.
+    // not stored in v1 either (all None after loading); vector maps bring them
+    // through the map loader (map.h).
     std::vector<std::uint8_t> serialize() const;
     // Returns nullopt and sets `error` on any malformed input.
     static std::optional<GameplayGrid> deserialize(const std::vector<std::uint8_t>& bytes,
