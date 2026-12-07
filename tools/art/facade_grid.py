@@ -35,23 +35,24 @@ def continuity(lum: np.ndarray, k: int = 8, delta: float = 0.03) -> np.ndarray:
 
 def peaks(score: np.ndarray, min_gap: int, level: float) -> list[int]:
     """Positions where `score` >= level; hits closer than `min_gap` merge (strongest wins). A joint line
-    several pixels wide scores about equally across its width: the hit is the centre of that plateau (the run
-    of pixels within 80% of the peak, up to min_gap/2 either side), not its first pixel. The tolerance keeps
-    a small dip inside a noisy line from splitting it."""
+    several pixels wide scores about equally across its width: the hit is the centre of that line (the run of
+    pixels within 80% of the peak), not its first pixel, and the whole run counts as one hit however wide it
+    is. The tolerance keeps a small dip inside a noisy line from splitting it."""
     out: list[int] = []
-    floor_of = 0.8
-    reach = max(1, min_gap // 2)
+    taken = np.zeros(len(score), dtype=bool)  # pixels already part of an accepted (or merged) line
     for i in sorted(np.flatnonzero(score >= level).tolist(), key=lambda i: -score[i]):
+        if taken[i]:
+            continue
         lo = hi = i
-        while lo > 0 and i - lo < reach and score[lo - 1] >= floor_of * score[i]:
+        while lo > 0 and score[lo - 1] >= 0.8 * score[i]:
             lo -= 1
-        while hi < len(score) - 1 and hi - i < reach and score[hi + 1] >= floor_of * score[i]:
+        while hi < len(score) - 1 and score[hi + 1] >= 0.8 * score[i]:
             hi += 1
+        taken[lo:hi + 1] = True
         c = (lo + hi) // 2
         if all(abs(c - j) >= min_gap for j in out):
             out.append(c)
     return sorted(out)
-
 
 def vertical_joints(lum: np.ndarray, min_gap: int, level: float = 0.5) -> list[int]:
     return peaks(continuity(lum), min_gap, level)

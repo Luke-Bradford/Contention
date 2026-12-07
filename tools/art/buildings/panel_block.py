@@ -367,7 +367,7 @@ def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Ma
 
 
 def block(spec: Facade, tm: TexMap, a, mats: list):
-    """The whole block. Returns the main mesh object (and builds rubble for the ruined state)."""
+    """The whole block. Returns (block mesh object, rubble mesh object or None when not ruined)."""
     rng = random.Random(a.seed)
     L = a.sections * spec.width
     D = a.depth
@@ -424,8 +424,8 @@ def block(spec: Facade, tm: TexMap, a, mats: list):
         broken_end(b, spec, L, D, stand, stand_back, rng)
     ob = b.to_object(f"panel_block_{a.state}", mats)
     if ruined:
-        rubble(spec, L, D, stand, rng, mats)
-    return ob
+        return ob, rubble(spec, L, D, stand, rng, mats)
+    return ob, None
 
 
 def room(b: Builder, frame: Matrix, x0: float, x1: float, z0: float, z1: float, depth: float, rng: random.Random):
@@ -580,12 +580,11 @@ def main():
     out = pathlib.Path(a.out).resolve(); out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     tm = TexMap(spec, tex)
-    ob = block(spec, tm, a, materials(tex, tm.wall_rgb(spec, tex)))
+    ob, rub = block(spec, tm, a, materials(tex, tm.wall_rgb(spec, tex)))
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.export_scene.fbx(filepath=str(out / f"panel_block_{a.state}.fbx"), use_selection=True,
                              apply_scale_options="FBX_SCALE_UNITS")
     print(f"[block] {ob.name}: {len(ob.data.polygons)} faces", flush=True)
-    rub = bpy.data.objects.get("panel_block_rubble")
     if rub is not None:
         print(f"[block] {rub.name}: {len(rub.data.polygons)} faces", flush=True)
     if a.preview:

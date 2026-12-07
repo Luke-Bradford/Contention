@@ -91,6 +91,16 @@ class Grid(unittest.TestCase):
         score[20:25] = [0.9, 0.95, 0.8, 0.9, 0.9]  # noise dips the middle of the line
         self.assertEqual(facade_grid.peaks(score, min_gap=10, level=0.5), [22])
 
+    def test_asymmetric_plateau_centres_on_the_line_not_its_shoulder(self):
+        score = np.zeros(60)
+        score[20:25] = [0.9, 0.9, 0.9, 0.85, 0.5]  # 20..23 is the line (>= 80% of peak); 24 is a shoulder
+        self.assertEqual(facade_grid.peaks(score, min_gap=10, level=0.5), [21])
+
+    def test_line_wider_than_min_gap_is_one_hit_at_its_centre(self):
+        score = np.zeros(80)
+        score[20:40] = 0.9  # a 20 px line with min_gap 8 must not split into several joints
+        self.assertEqual(facade_grid.peaks(score, min_gap=8, level=0.5), [29])
+
     def test_even_width_plateau_rounds_down(self):
         score = np.zeros(60)
         score[20:24] = 0.9

@@ -208,11 +208,10 @@ def main():
             pb.interior_material(), pbr("debris", amb / "Gravel043", 1.5, value=0.6)]
     L = 2 * spec.width
     # A block is built with its front facade on y=0 facing -y, extending to +y.
-    north = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="damaged", seed=a.seed), mats)
+    north, _ = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="damaged", seed=a.seed), mats)
     north.location = (-L / 2 - 6, 9.5, 0)
-    before = set(bpy.data.objects)
-    pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="ruined", seed=a.seed), mats)
-    for o in set(bpy.data.objects) - before:  # block and its rubble: turn to face the road from the south
+    south = pb.block(spec, tm, argparse.Namespace(sections=2, depth=12.0, state="ruined", seed=a.seed), mats)
+    for o in filter(None, south):  # block and its rubble: turn to face the road from the south
         o.rotation_euler = (0, 0, math.pi)
         o.location = (L / 2 + 4, -9.5, 0)
 
