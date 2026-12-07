@@ -208,7 +208,8 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		{
 			if (E.type == simcore::CombatEventType::Shot && E.target < Soldiers)
 			{
-				LastShotAt[E.target] = Stepped;			}
+				LastShotAt[E.target] = Stepped;
+			}
 		}
 		Accumulator -= TickSeconds;
 		++Steps;

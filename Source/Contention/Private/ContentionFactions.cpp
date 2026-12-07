@@ -49,7 +49,14 @@ TArray<FString> PlayerFactions(const simcore::World& World, const simcore::DataT
 {
 	TArray<FString> Out;
 	// First answer wins: the scenario's sides, then squads in index order.
+	// Player ids are simcore::PlayerId (8 bits); anything larger is not a player and is ignored, so the array never
+	// grows past 256 entries whatever the data says.
+	constexpr uint32 MaxPlayers = 1u << (8 * sizeof(simcore::PlayerId));
 	auto Set = [&Out](uint32 Player, const std::string& Faction) {
+		if (Player >= MaxPlayers)
+		{
+			return;
+		}
 		if (Out.Num() <= static_cast<int32>(Player))
 		{
 			Out.SetNum(Player + 1);

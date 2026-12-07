@@ -20,6 +20,7 @@ using ContentionCoords::CmPerMetre;
 constexpr float LinePixels = 2.f;
 constexpr int32 RingSegments = 20;
 constexpr float OrderFlashSeconds = 0.8f;
+constexpr float SelectedLineBrightness = 0.8f; // a selected squad's move line, a little darker than its ring (#94)
 const FLinearColor SelectedColour = ContentionHud::SelectionGreen;
 const FLinearColor OrderColour(0.95f, 0.86f, 0.35f, 1.f);
 
@@ -95,7 +96,18 @@ void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLi
 	const FVector2D To(SB.X, SB.Y);
 	const double Length = FVector2D::Distance(From, To);
 	const FVector2D Dir = Length > 0.0 ? (To - From) / Length : FVector2D::ZeroVector;
-	for (double T = 0.0; T < Length; T += DashPixels + GapPixels)
+	// Only the part on the canvas: a point just in front of the camera projects thousands of screens away, and
+	// dashing all of that would be millions of lines. The pattern stays anchored at From.
+	double Enter = 0.0;
+	double Leave = 0.0;
+	if (!Canvas || Length <= 0.0
+		|| !ContentionHud::ClipSegment(From, To, FBox2D(FVector2D::ZeroVector, FVector2D(Canvas->ClipX, Canvas->ClipY)),
+			Enter, Leave))
+	{
+		return;
+	}
+	const double Period = DashPixels + GapPixels;
+	for (double T = FMath::FloorToDouble(Enter * Length / Period) * Period; T < Leave * Length; T += Period)
 	{
 		const FVector2D P = From + Dir * T;
 		const FVector2D Q = From + Dir * FMath::Min(Length, T + DashPixels);
@@ -201,7 +213,7 @@ void AContentionHUD::DrawMoveLines(const AContentionPlayerController& PC, const 
 			break;
 		}
 		// Canvas lines ignore alpha (batched opaque): fade by darkening instead.
-		const float Fade = bSelected ? 0.8f : HudSettings->AllLinesOpacity;
+		const float Fade = bSelected ? SelectedLineBrightness : HudSettings->AllLinesOpacity;
 		const FLinearColor LineColour(Colour.R * Fade, Colour.G * Fade, Colour.B * Fade, 1.f);
 		const FVector To = ContentionCoords::ToWorld(S.destination.x, S.destination.y, From.Z);
 		const bool bDashed = ContentionHud::IsDashed(Kind);

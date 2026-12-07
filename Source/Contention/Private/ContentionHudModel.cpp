@@ -279,6 +279,43 @@ bool IsButtonAvailable(EOrderButton Button)
 	return false;
 }
 
+bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, double& OutEnter, double& OutLeave)
+{
+	double Enter = 0.0;
+	double Leave = 1.0;
+	const FVector2D D = B - A;
+	// Each edge: P * t <= Q keeps the point inside.
+	const double P[4] = {-D.X, D.X, -D.Y, D.Y};
+	const double Q[4] = {A.X - Box.Min.X, Box.Max.X - A.X, A.Y - Box.Min.Y, Box.Max.Y - A.Y};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (P[I] == 0.0)
+		{
+			if (Q[I] < 0.0)
+			{
+				return false; // parallel to this edge and outside it
+			}
+			continue;
+		}
+		const double T = Q[I] / P[I];
+		if (P[I] < 0.0)
+		{
+			Enter = FMath::Max(Enter, T);
+		}
+		else
+		{
+			Leave = FMath::Min(Leave, T);
+		}
+	}
+	if (Enter > Leave)
+	{
+		return false;
+	}
+	OutEnter = Enter;
+	OutLeave = Leave;
+	return true;
+}
+
 TArray<FVector2D> Declutter(TConstArrayView<FIconBox> Icons, float GapPixels, int32 MaxMoves)
 {
 	TArray<int32> Order;

@@ -32,6 +32,12 @@ const FLinearColor White(1.f, 1.f, 1.f, 1.f);
 const FLinearColor Shadow(0.f, 0.f, 0.f, 0.8f);
 const FLinearColor EmptyPip(0.15f, 0.15f, 0.15f, 0.9f);
 constexpr int32 OvalSegments = 16;
+// Spacing inside the cards and bar (reference px). The sizes hud.md fixes, and the ones worth tuning, are in
+// UContentionHudSettings; these and the stroke widths and glyph geometry below (1-5 px) only lay things out.
+constexpr float CardPadPixels = 8.f;   // card edge to content, and text after a frame or strength bar
+constexpr float CardRowPixels = 18.f;  // one text row on the big card
+constexpr float SmallPadPixels = 6.f;  // small-card and summary padding, key-label gap
+constexpr float ColumnGapPixels = 12.f; // between text columns on a line
 
 FLinearColor Lin(const FColor& C)
 {
@@ -534,7 +540,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	const FBox2D Card(TopLeft, TopLeft + Size);
 	DrawRect(Lin(HudSettings->PanelColour), Card.Min.X, Card.Min.Y, Size.X, Size.Y);
 	DrawBox(Card, WithAlpha(White, 0.35f), 1.f);
-	const float Pad = Px(8.f);
+	const float Pad = Px(CardPadPixels);
 	const float Left = Card.Min.X + Pad;
 	const FLinearColor Colour =
 		PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
@@ -544,14 +550,14 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	float Y = Card.Min.Y + Pad;
 	DrawUnitFrame(FBox2D(FVector2D(Left, Y), FVector2D(Left, Y) + Frame), Glyphs[Q.Index], Names[Q.Index].Short, Colour);
 	const float TitleY = Y + (Frame.Y - TextSizePx(TEXT("A"), HudSettings->CardTitlePixels).Y) * 0.5f;
-	DrawTextPx(Names[Q.Index].Name, Left + Frame.X + Px(8.f), TitleY, HudSettings->CardTitlePixels, White);
+	DrawTextPx(Names[Q.Index].Name, Left + Frame.X + Px(CardPadPixels), TitleY, HudSettings->CardTitlePixels, White);
 	if (PlayerShortIds.IsValidIndex(static_cast<int32>(Q.Owner)))
 	{
 		const FString& Id = PlayerShortIds[Q.Owner];
 		DrawTextPx(Id, Card.Max.X - Pad - TextSizePx(Id, HudSettings->TextPixels).X, TitleY, HudSettings->TextPixels,
 			Colour);
 	}
-	Y += Frame.Y + Px(6.f);
+	Y += Frame.Y + Px(SmallPadPixels);
 
 	// 2. strength: pips or hp bar, then the count.
 	const float PipScale = 2.f;
@@ -561,8 +567,8 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	DrawStrength(Q, Left + StrengthWidth * 0.5f, Y + Px(1.f), PipScale);
 	const FString Count = Q.bVehicle ? FString::Printf(TEXT("%d %%"), FMath::RoundToInt(Q.HpFraction * 100.f))
 									 : FString::Printf(TEXT("%d/%d"), Q.Living, Q.Total);
-	DrawTextPx(Count, Left + StrengthWidth + Px(8.f), Y - Px(1.f), HudSettings->TextPixels, White);
-	Y += Px(18.f);
+	DrawTextPx(Count, Left + StrengthWidth + Px(CardPadPixels), Y - Px(1.f), HudSettings->TextPixels, White);
+	Y += Px(CardRowPixels);
 
 	// 3. state word, then the members that are not OK.
 	const float StateWidth = DrawTextPx(StateWord(Q.State), Left, Y, HudSettings->TextPixels, StateColour(Q.State));
@@ -582,9 +588,9 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 			Parts.Add(FString::Printf(TEXT("%d suppressed"), Q.Counts.Suppressed));
 		}
 	}
-	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(10.f), Y, HudSettings->TextPixels,
+	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(ColumnGapPixels), Y, HudSettings->TextPixels,
 		WithAlpha(White, 0.8f));
-	Y += Px(18.f);
+	Y += Px(CardRowPixels);
 
 	// 4. order label, fire mode.
 	DrawTextPx(OrderLabel(Q.Order, HudSettings->ContactHaltTicks), Left, Y, HudSettings->TextPixels, White);
@@ -594,7 +600,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 																		 : White;
 	DrawTextPx(Mode, Card.Max.X - Pad - TextSizePx(Mode, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
 		ModeColour);
-	Y += Px(18.f);
+	Y += Px(CardRowPixels);
 
 	// 5. engaging (TODO(#119): lights up with the squad's focus).
 	if (Q.bEngaging)
@@ -616,7 +622,7 @@ void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
 	// The state on the border, in its colour (OK: a quiet outline).
 	DrawBox(Card, Q.State == ESquadState::Ok ? WithAlpha(White, 0.35f) : StateColour(Q.State),
 		Q.State == ESquadState::Ok ? 1.f : Px(2.f));
-	const float Pad = Px(6.f);
+	const float Pad = Px(SmallPadPixels);
 	const FLinearColor Colour =
 		PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
 	const FVector2D Frame = HudSettings->IconFramePixels * Scale;
@@ -648,7 +654,7 @@ void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVec
 		ByType.FindOrAdd(Q->UnitType).Add(Q);
 	}
 	const float LineH = Px(HudSettings->SummaryLinePixels);
-	const float Pad = Px(6.f);
+	const float Pad = Px(SmallPadPixels);
 	const float Width = Px(HudSettings->BigCardPixels.X) * 1.3f;
 	const float Height = LineH * Types.Num() + Pad * 2.f;
 	const FBox2D Panel(FVector2D(BottomLeft.X, BottomLeft.Y - Height), FVector2D(BottomLeft.X + Width, BottomLeft.Y));
@@ -698,10 +704,10 @@ void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVec
 			}
 		}
 		const float TextY = Y + (LineH - Px(HudSettings->TextPixels)) * 0.5f;
-		float TX = X + Frame.X + Px(8.f);
+		float TX = X + Frame.X + Px(CardPadPixels);
 		TX += DrawTextPx(FString::Printf(TEXT("%s × %d"), *TypeName, Group.Num()), TX, TextY, HudSettings->TextPixels,
-				  White) + Px(14.f);
-		TX += DrawTextPx(FString::Printf(TEXT("%d/%d"), Living, Total), TX, TextY, HudSettings->TextPixels, White) + Px(14.f);
+				  White) + Px(ColumnGapPixels);
+		TX += DrawTextPx(FString::Printf(TEXT("%d/%d"), Living, Total), TX, TextY, HudSettings->TextPixels, White) + Px(ColumnGapPixels);
 		DrawTextPx(FString::Join(States, TEXT(" · ")), TX, TextY, HudSettings->TextPixels, WithAlpha(White, 0.8f));
 		Hits.Add({FBox2D(FVector2D(Panel.Min.X, Y), FVector2D(Panel.Max.X, Y + LineH)), Hit});
 		Y += LineH;
@@ -749,7 +755,7 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 		float Total = 0.f;
 		for (EOrderButton B : Rows[Row])
 		{
-			const float KeyW = KeyText(B).IsEmpty() ? 0.f : TextSizePx(KeyText(B), KeyPx).X + Px(6.f);
+			const float KeyW = KeyText(B).IsEmpty() ? 0.f : TextSizePx(KeyText(B), KeyPx).X + Px(SmallPadPixels);
 			Widths.Add(TextSizePx(ButtonLabel(B), LabelPx).X + KeyW + Pad * 2.f);
 			Total += Widths.Last();
 		}

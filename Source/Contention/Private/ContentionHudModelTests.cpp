@@ -193,6 +193,28 @@ bool FContentionHudDeclutterTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudClipTest, "Contention.Hud.Clip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudClipTest::RunTest(const FString&)
+{
+	// Dashed move lines are clipped to the canvas first (a far projection must not become millions of dashes).
+	const FBox2D Screen(FVector2D(0, 0), FVector2D(1600, 900));
+	double Enter = -1.0;
+	double Leave = -1.0;
+	TestTrue(TEXT("inside: whole segment"), ClipSegment({100, 100}, {200, 200}, Screen, Enter, Leave));
+	TestEqual(TEXT("inside enter"), Enter, 0.0);
+	TestEqual(TEXT("inside leave"), Leave, 1.0);
+	TestTrue(TEXT("far end off screen"), ClipSegment({800, 450}, {800, 1.0e9}, Screen, Enter, Leave));
+	TestTrue(TEXT("leaves at the bottom edge"), FMath::IsNearlyEqual(Leave * 1.0e9, 450.0, 1.0));
+	TestTrue(TEXT("both ends off, crossing"), ClipSegment({-100, 450}, {1700, 450}, Screen, Enter, Leave));
+	TestTrue(TEXT("crossing enter"), FMath::IsNearlyEqual(Enter, 100.0 / 1800.0, 1e-9));
+	TestTrue(TEXT("crossing leave"), FMath::IsNearlyEqual(Leave, 1700.0 / 1800.0, 1e-9));
+	TestFalse(TEXT("all off screen"), ClipSegment({-100, -100}, {-50, 2000}, Screen, Enter, Leave));
+	TestFalse(TEXT("parallel outside"), ClipSegment({-10, 0}, {-10, 900}, Screen, Enter, Leave));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudButtonsTest, "Contention.Hud.Buttons",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -204,8 +226,8 @@ bool FContentionHudButtonsTest::RunTest(const FString&)
 	TestFalse(TEXT("fast (#118)"), IsButtonAvailable(EOrderButton::Fast));
 	TestFalse(TEXT("hold fire (#119)"), IsButtonAvailable(EOrderButton::HoldFire));
 	TestFalse(TEXT("fall back (#120)"), IsButtonAvailable(EOrderButton::FallBack));
-	TestEqual(TEXT("fall back is row 1"), ButtonRow(EOrderButton::FallBack), 0);
-	TestEqual(TEXT("fire modes are row 2"), ButtonRow(EOrderButton::FireAtWill), 1);
+	TestEqual(TEXT("fall back is in the first row (0)"), ButtonRow(EOrderButton::FallBack), 0);
+	TestEqual(TEXT("fire modes are in the second row (1)"), ButtonRow(EOrderButton::FireAtWill), 1);
 	return true;
 }
 

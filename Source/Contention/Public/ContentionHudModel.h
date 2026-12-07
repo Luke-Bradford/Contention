@@ -149,6 +149,10 @@ CONTENTION_API int32 ButtonRow(EOrderButton Button); // 0 or 1
 // Whether the sim has this order yet. The others draw disabled until their issue lands.
 CONTENTION_API bool IsButtonAvailable(EOrderButton Button);
 
+// The part of segment A..B inside Box, as fractions [OutEnter, OutLeave] of the way from A to B (Liang-Barsky).
+// False if none of it is inside.
+CONTENTION_API bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, double& OutEnter, double& OutLeave);
+
 // --- Icon declutter (hud.md section 7.1) -------------------------------------------------------------------------
 
 struct FIconBox
