@@ -1,10 +1,28 @@
 id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage
 rifle_556,AR-5 assault rifle,small_arms,400,60,0.35,0.08,1,0,0,1
-lmg_556,L-9 light machine gun,mg,600,180,0.25,0.06,4,0,0,1
-gpmg_762,M-60K general purpose MG,mg,900,200,0.25,0.07,6,1,0,1
+rifle_545,KR-12 assault rifle,small_arms,400,65,0.33,0.07,1,0,0,1
+rifle_bullpup,Type 31 bullpup rifle,small_arms,400,65,0.36,0.08,1,0,0,1
 dmr_762,Varga marksman rifle,small_arms,800,20,0.70,0.40,2,0,0,2
-atgm_light,Spear-2 ATGM,atgm,2500,2,0.85,0.75,8,0,28,8
+lmg_556,L-9 light machine gun,mg,600,180,0.25,0.06,4,0,0,1
+gpmg_762,GP-7 general-purpose machine gun,mg,900,200,0.25,0.07,6,1,0,1
+hmg_127,H-12 heavy machine gun,mg,1500,150,0.22,0.06,8,3,0,2
+at_rocket,RK-9 unguided anti-tank rocket,atgm,300,4,0.55,0.20,6,0,18,7
+atgm_light,LT-2 light ATGM,atgm,2500,2,0.85,0.75,8,0,28,8
+atgm_heavy,HT-5 heavy ATGM,atgm,5000,2,0.85,0.75,8,0,32,9
+loiter_munition,LM-7 loitering munition,atgm,15000,1,0.80,0.80,8,0,20,7
+cannon_105,105mm rifled gun,cannon,2500,8,0.75,0.45,9,20,10,8
 cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9
 cannon_125,125mm smoothbore,cannon,3000,7,0.75,0.50,10,24,12,9
+autocannon_23,23mm twin autocannon,cannon,2000,300,0.30,0.12,7,3,1,2
 autocannon_30,30mm autocannon,cannon,2000,200,0.45,0.20,8,5,2,3
+autocannon_35,35mm air defence gun,cannon,4000,550,0.40,0.20,8,6,2,3
+agl_40,G-40 automatic grenade launcher,he,1800,60,0.30,0.10,10,0,2,2
+breach_charge,linear breaching charge,he,50,1,0.95,0.95,10,0,15,10
 mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6
+mortar_120,120mm mortar,he,7000,10,0.00,0.00,30,0,4,8
+mortar_120_guided,GM-120 guided mortar,he,8000,4,0.80,0.70,25,0,6,9
+howitzer_152,152mm howitzer,he,28000,4,0.00,0.00,40,0,8,12
+howitzer_155,155mm howitzer,he,30000,4,0.00,0.00,40,0,8,12
+rocket_122,122mm rocket launcher,he,30000,40,0.00,0.00,50,0,5,8
+manpads,SP-3 shoulder-fired SAM,sam,5000,2,0.70,0.50,2,0,8,7
+sam_short,SR-8 short-range SAM,sam,8000,4,0.80,0.60,2,0,10,8

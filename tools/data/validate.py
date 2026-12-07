@@ -66,6 +66,14 @@ def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
     return rows
 
 
+def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) -> list[str]:
+    """One error per playable faction per core role it does not field (docs/design/factions.md:
+    shared roles everywhere so balance stays readable)."""
+    fielded = {(u.get("faction"), u.get("role")) for u in units}
+    return [f"units.csv: faction '{f}' has no unit in core role '{r}'"
+            for f in faction_ids for r in core_roles if (f, r) not in fielded]
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -101,6 +109,15 @@ def main() -> int:
                 errors.append(f"units.csv: {u.get('id')}: unknown weapon '{w}'")
         if u.get("speed_offroad_kmh", 0) > u.get("speed_road_kmh", 0):
             errors.append(f"units.csv: {u.get('id')}: off-road speed exceeds road speed")
+
+    if schema_ok:
+        core_roles = factions_doc["setting"]["core_roles"]
+        role_enum = json.loads((DATA / "schema" / "units.schema.json").read_text(encoding="utf-8"))[
+            "properties"]["role"]["enum"]
+        for r in core_roles:
+            if r not in role_enum:
+                errors.append(f"factions.json: setting.core_roles: '{r}' is not a unit role")
+        errors.extend(role_gaps(units, ids, core_roles))
 
     if errors:
         print("Data validation FAILED:")

@@ -26,7 +26,7 @@
 
 namespace simcore {
 
-enum class WeaponKind : std::uint8_t { SmallArms, MachineGun, Cannon, Atgm, HighExplosive };
+enum class WeaponKind : std::uint8_t { SmallArms, MachineGun, Cannon, Atgm, HighExplosive, SurfaceToAir };
 
 enum class UnitClass : std::uint8_t {
     Infantry,
@@ -39,6 +39,30 @@ enum class UnitClass : std::uint8_t {
     AirDefence,
     Drone,
     Engineer
+};
+
+// What a unit is for on the battlefield, independent of its physical class:
+// a technical is a Truck in the Ltv role, a tank destroyer an Ifv in the
+// FireSupport role. Every playable faction must field each role listed in
+// data/factions.json setting.core_roles (checked by tools/data/validate.py).
+enum class UnitRole : std::uint8_t {
+    Rifle,
+    MachineGun,
+    AntiTank,
+    Recon,
+    Mortar,
+    Engineer,
+    Ltv,
+    Apc,
+    Ifv,
+    Mbt,
+    Artillery,
+    AirDefence,
+    Uav,
+    Logistics,
+    ElectronicWarfare,
+    Headquarters,
+    FireSupport
 };
 
 // Armour facings, used as indices: unit.armour[ArmourFront].
@@ -63,12 +87,13 @@ struct UnitDef {
     std::string faction;
     std::string name;
     UnitClass unitClass = UnitClass::Infantry;
+    UnitRole role = UnitRole::Rifle;
     std::int32_t size = 0; // soldiers in the squad, or 1 for a vehicle
     Scalar hp = 0;
     Scalar speedRoadKmh = 0;
     Scalar speedOffroadKmh = 0;
     std::array<std::int32_t, 4> armour{}; // indexed by ArmourFacing
-    std::vector<std::uint32_t> weapons;   // indices into DataTables::weapons
+    std::vector<std::uint32_t> weapons;   // indices into DataTables::weapons; empty = unarmed (UAV, EW, supply)
     std::int32_t cost = 0;
     std::string referenceClass; // generic real-world class; documentation only
 };

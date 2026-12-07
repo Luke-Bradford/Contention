@@ -20,6 +20,8 @@ jobs:
           python-version: "3.12"
       - run: pip install jsonschema==4.23.0
       - run: python tools/data/validate.py
+      - name: Data validator tests (core-role coverage, #43)
+        run: python -m unittest discover -s tools/data -v
       - name: Terrain tool tests (offline, stdlib only)
         run: python -m unittest discover -s tools/terrain -v
       - name: simcore sources match the Unreal wrappers (#2)

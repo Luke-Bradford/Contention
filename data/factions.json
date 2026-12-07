@@ -5,6 +5,7 @@
     "interface": "live UAV-style battlefield view with free 3D camera (move, rotate, zoom, observe)",
     "theatre": "Valdoria (fictional Eastern European republic)",
     "first_map": "Krasnevo Valley: rolling farmland, forest belts, villages, river valley, small town",
+    "core_roles": ["rifle", "mg", "at", "recon", "mortar", "engineer", "ltv", "apc", "ifv", "mbt", "artillery", "air_defence", "uav", "logistics"],
     "non_playable": {
       "valdorian": "Valdorian Defence Forces: home-nation territorial defence and militia (art from v1: mismatched woodland and donated kit, lime-green ID tape)",
       "sable": "Sable Line Security: private military contractor (no camo, black and charcoal, white armband with a black diamond)"

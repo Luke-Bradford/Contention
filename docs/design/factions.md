@@ -39,8 +39,48 @@ home nation's territorial defence and a contractor force (`setting.non_playable`
 ## Core roster (every faction, per the concept guide)
 Infantry: **rifle, heavy (MG/AT), reconnaissance, support (mortar/engineer)**. Vehicles: **light tactical
 vehicle, APC, IFV, MBT, mobile artillery, air defence, recon UAV, logistics truck**. Same roles everywhere so
-balance stays readable; each faction differs in silhouette, kit, paint and 2–3 signature units. Stats come in
-the roster pass (`data/units.csv` holds placeholders only).
+balance stays readable; each faction differs in silhouette, kit, paint and 2–3 signature units.
+
+The 14 core roles are `setting.core_roles` in `data/factions.json`. Every unit row has a `role` (its battlefield
+job) as well as a `class` (its physical type): a technical is a `truck` in the `ltv` role, and a tank destroyer
+is an `ifv` in the `fire_support` role. `tools/data/validate.py` fails if a faction lacks a core role. Extra
+roles for signature units are `ew`, `hq` and `fire_support`. Units with an empty weapon list are unarmed on
+purpose: recon UAVs, the EW truck and supply trucks.
+
+## Roster pass 1 (2026-12-07)
+96 units. Stats are a first balance pass on shared chassis families (the same MBT, IFV, 8x8 or truck
+numbers, shifted per doctrine); the combat model (#12) will retune them. The full table is `data/units.csv`.
+
+**Naming.** Every name is invented or a common word, and each faction has its own theme. A theme means
+players can tell a unit's side from its name alone, and new names are easy to coin. No name copies a real
+weapon, vehicle or maker. The old "T-92 Strela" and "M-60K" are gone, because they echoed real designations.
+
+| Faction | Theme | MBT | IFV | APC | LTV | Artillery | Air defence | UAV | Truck |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ADC | oaths and virtues | Ardent | Warden | Bulwark | Vigil | Anvil | Rampart | Lookout | Packhorse |
+| EDP | coined Slavic words, TK- tanks | TK-9 Kordan, TK-11 Bronya | Drovna | Sevrin | Lisan | Gorev, Zhorna (rockets) | Shchit | Glaz | Tyagach |
+| PSA | faceless "Type" numbers | Type 35 | Type 34 | Type 33 | Type 32 | Type 37 (rockets) | Type 39 | Type 30 | Type 40 |
+| SCU | Portuguese trees and birds | Peroba | Aroeira | Jatoba | Seriema | Angico | Sucupira | Bentevi | Mula |
+| DSA | desert landforms | Erg | Barchan | Hamada | Wadi | Serir | Haboob | Oasis | Souk |
+| IOF | Indian Ocean places | Andaman | Nicobar | Mannar | Palk | Comorin | Kutch | Laccadive | Malabar |
+
+**Doctrine in the numbers.**
+- **ADC** costs about 10–15% more for the same role. It has the best tank front armour (24) and a guided
+  120 mm mortar in place of the plain one.
+- **EDP** fields the cheapest standard MBT and the heaviest tank, the TK-11 (26 front armour, slow, 860).
+  It also brings the 152 mm and rocket artillery and the Tishina jammer.
+- **PSA** has the cheapest infantry and drones. Its IFV and assault gun are wheeled (100 km/h on road), and
+  it adds a loitering-munition truck with 15 km reach.
+- **SCU** goes wheeled everywhere: a 120 km/h raid group, the Ipe 105 mm tank destroyer and the Carcara
+  technical. Its MBT is older (18 front, 560).
+- **DSA** is light and fast. It has the cheapest armed vehicle (the Sabkha pickup, 50), a rapid heavy-ATGM
+  team on foot, and a two-man shoulder-fired SAM team.
+- **IOF** is balanced, plus the Minicoy company HQ. Its howitzer and air defence are tracked to keep up
+  with the armour.
+
+**Not modelled yet** (needs sim columns): sensor and vision range (recon, UAV, drone team), helicopter
+insertion (air assault), jamming radius (EW), the HQ aura, slat and reactive armour (folded into
+armour values for now), and ammunition and supply.
 
 ## Signature units (first pass)
 - **ADC:** air-assault rifle squad (helicopter-inserted), precision-guided mortar, combat engineer section
