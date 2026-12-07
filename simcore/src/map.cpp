@@ -650,4 +650,33 @@ void submitScenario(World& world, const LoadedScenario& scenario) {
     }
 }
 
+void submitScenarioAdvance(World& world, const LoadedScenario& scenario, MapPoint to) {
+    const auto base = std::uint32_t(world.squads().size());
+    for (std::size_t i = 0; i < scenario.forces.size(); ++i) {
+        Command move;
+        move.tick = 0;
+        move.player = scenario.forces[i].player;
+        move.type = CommandType::Move;
+        move.squad = base + std::uint32_t(i);
+        move.target = {Scalar(to.x), Scalar(to.y)};
+        world.submit(move);
+    }
+}
+
+std::optional<MapPoint> parseMapPointArg(std::string_view text, std::uint32_t sizeM) {
+    const auto comma = text.find(',');
+    if (comma == std::string_view::npos) return std::nullopt;
+    const auto whole = [sizeM](std::string_view s) -> std::optional<std::int64_t> {
+        if (s.empty() || s.front() < '0' || s.front() > '9') return std::nullopt; // no sign, no space
+        std::int64_t v = 0;
+        const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
+        if (ec != std::errc() || end != s.data() + s.size() || v >= std::int64_t(sizeM)) return std::nullopt;
+        return v;
+    };
+    const auto x = whole(text.substr(0, comma));
+    const auto y = whole(text.substr(comma + 1));
+    if (!x || !y) return std::nullopt;
+    return MapPoint{*x, *y};
+}
+
 } // namespace simcore

@@ -114,4 +114,14 @@ ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const Dat
 // in the list, counting from the squads that exist when it is called. Gives no orders.
 void submitScenario(World& world, const LoadedScenario& scenario);
 
+// A scripted advance for reference runs (#131): queues one tick-0 Move per force, in file order, every
+// squad of every side to `to` in the default formation. Call it right after submitScenario on the same
+// world (same squad numbering: position in the list, counting from the squads that exist when called).
+// Commands on one tick run in submission order, so each squad exists before its order arrives.
+void submitScenarioAdvance(World& world, const LoadedScenario& scenario, MapPoint to);
+
+// Parses "X,Y" (two whole metres, no spaces, no signs) and checks the point lies on a square map of edge
+// `sizeM` (0 <= X, Y < sizeM). nullopt for anything else. simcli --advance-to uses it.
+std::optional<MapPoint> parseMapPointArg(std::string_view text, std::uint32_t sizeM);
+
 } // namespace simcore
