@@ -14,6 +14,8 @@ import re
 import sys
 from pathlib import Path
 
+import map_checks  # same folder: tools/data/ is on sys.path when this runs as a script
+
 try:
     from jsonschema import Draft202012Validator
 except ImportError:  # pragma: no cover
@@ -183,6 +185,37 @@ def main() -> int:
             load_schema("terrain.schema.json")["properties"]["class"]["enum"],
             load_schema("units.schema.json")["properties"]["class"]["enum"]))
 
+    # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
+    feature_rows = load_rows("features.csv", "features.schema.json", errors)
+    if not rules_schema_errors:
+        csv_ids, rule_ids = {r["id"] for r in feature_rows}, set(rules_doc["features"])
+        for missing in sorted(rule_ids - csv_ids):
+            errors.append(f"features.csv: no row for feature '{missing}' (combat_rules.json features)")
+        for extra in sorted(csv_ids - rule_ids):
+            errors.append(f"features.csv: '{extra}' is not a feature in combat_rules.json")
+
+    # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
+    map_count = scenario_count = 0
+    unit_faction = {u["id"]: u.get("faction") for u in units}
+    for folder in sorted(p for p in (DATA / "maps").iterdir() if p.is_dir()) if (DATA / "maps").is_dir() else []:
+        map_count += 1
+        m = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+        map_schema_errors = [f"maps/{folder.name}/map.json: {'/'.join(map(str, e.path))}: {e.message}"
+                             for e in Draft202012Validator(load_schema("map.schema.json")).iter_errors(m)]
+        errors.extend(map_schema_errors)
+        if map_schema_errors:
+            continue
+        errors.extend(map_checks.map_errors(m, folder.name))
+        for sfile in sorted(folder.glob("scenario_*.json")):
+            scenario_count += 1
+            s = json.loads(sfile.read_text(encoding="utf-8"))
+            s_errors = [f"maps/{folder.name}/{sfile.name}: {'/'.join(map(str, e.path))}: {e.message}"
+                        for e in Draft202012Validator(load_schema("scenario.schema.json")).iter_errors(s)]
+            errors.extend(s_errors)
+            if not s_errors:
+                errors.extend(map_checks.scenario_errors(
+                    s, sfile.stem.removeprefix("scenario_"), folder.name, m, faction_ids, unit_faction))
+
     if errors:
         print("Data validation FAILED:")
         for e in errors:
@@ -190,7 +223,8 @@ def main() -> int:
         return 1
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
           f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, "
-          f"combat rules v{rules_doc.get('version')}.")
+          f"combat rules v{rules_doc.get('version')}, {len(feature_rows)} map features, "
+          f"{map_count} map(s), {scenario_count} scenario(s).")
     return 0
 
 
