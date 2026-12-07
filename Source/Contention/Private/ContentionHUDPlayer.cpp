@@ -10,6 +10,7 @@
 #include "CanvasItem.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionHUD.h"
@@ -21,6 +22,7 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/World.h"
+#include "simcore/grid.h"
 #include "simcore/world.h"
 
 using namespace ContentionHud;
@@ -60,6 +62,17 @@ bool IsSuppressibleClass(const simcore::DataTables* Data, uint32 Type)
 	const simcore::UnitClass C = Data->units[Type].unitClass;
 	return C == simcore::UnitClass::Infantry || C == simcore::UnitClass::Engineer;
 }
+
+bool UsesCover(const simcore::DataTables* Data, uint32 Type)
+{
+	// formations.md 11.1: a seeker's class has uses_cover (generic soldiers count as infantry).
+	if (!Data || !Data->combat)
+	{
+		return false; // no combat rules: nobody takes cover
+	}
+	const simcore::UnitClass C = Type < Data->units.size() ? Data->units[Type].unitClass : simcore::UnitClass::Infantry;
+	return Data->combat->classSight(C).usesCover;
+}
 } // namespace
 
 // One own squad as the HUD shows it this frame.
@@ -80,6 +93,9 @@ struct AContentionHUD::FSquadView
 	EFireMode FireMode = EFireMode::FireAtWill; // TODO(#119): simcore::Squad::fireMode
 	bool bEngaging = false;                     // TODO(#119): simcore::Squad::focusSquad
 	bool bUnderFire = false;
+	ECoverPip CoverPip = ECoverPip::None;
+	int32 InCover = 0;        // living seekers at cover rank 2 (heavy or hidden), while halted with a cover threat
+	TArray<uint32> CoverDots; // those soldiers, for the close-band dots
 	FVector Anchor = FVector::ZeroVector; // world, cm: where the icon's bottom centre sits
 	uint32 UnitType = simcore::kNoUnitType;
 };
@@ -148,6 +164,8 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 	const simcore::DataTables* Data = Sim.GetData();
 	const simcore::Tick Now = World.tick();
 	const auto& Squads = World.squads();
+	// The arrive radius the subsystem's World uses (it keeps WorldConfig's default; formations.md 11.7).
+	const float ArriveRadius = static_cast<float>(simcore::WorldConfig{}.arriveRadius);
 	for (uint32 Q = 0; Q < Squads.size(); ++Q)
 	{
 		const simcore::Squad& S = Squads[Q];
@@ -166,6 +184,8 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		V.Total = static_cast<int32>(S.members.size());
 		V.UnitType = World.soldierUnitType(S.members[0]);
 		V.bVehicle = S.members.size() == 1 && World.soldierIsVehicle(S.members[0]);
+		const bool bHasCoverThreat = World.squadCoverThreat(Q).has_value();
+		FCoverCounts Cover;
 		for (uint32 M : S.members)
 		{
 			if (!World.soldierAlive(M))
@@ -185,7 +205,36 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 			{
 				V.bUnderFire = true;
 			}
+			// Taking cover (formations.md 11.7): a man still walking to his cover cell, and the ranks where they stand.
+			// Only a man the halt sent to a new cell walks to its centre (his goal is that centre); a man who stayed
+			// keeps the cell he stands in as his cover cell, anywhere inside it, and is not "taking cover".
+			if (const std::optional<simcore::CellXY> Cell = World.soldierCoverCell(M); Cell && !S.moving)
+			{
+				const simcore::Vec2 Centre =
+					simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell->x), static_cast<uint32>(Cell->y));
+				const simcore::Vec2 Goal = World.soldierGoal(M);
+				const simcore::Vec2 At = World.soldierPosition(M);
+				if (Goal.x == Centre.x && Goal.y == Centre.y
+					&& FVector2f(At.x - Centre.x, At.y - Centre.y).SizeSquared() > ArriveRadius * ArriveRadius)
+				{
+					V.Order.bTakingCover = true;
+				}
+			}
+			if (bHasCoverThreat && !S.moving && UsesCover(Data, World.soldierUnitType(M)))
+			{
+				++Cover.Seekers;
+				const uint32 Rank = World.soldierCoverRank(M);
+				Cover.Rank1 += Rank == 1 ? 1 : 0;
+				if (Rank >= 2)
+				{
+					++Cover.Rank2;
+					V.CoverDots.Add(M);
+				}
+			}
 		}
+		// Ranks against the last halt's threat mean nothing on the move: no pip, count or dots then.
+		V.CoverPip = CoverPip(S.moving, bHasCoverThreat, Cover);
+		V.InCover = Cover.Rank2;
 		if (V.bVehicle && Data && V.UnitType < Data->units.size() && Data->units[V.UnitType].hp > 0)
 		{
 			V.HpFraction = FMath::Clamp(static_cast<float>(World.soldierHp(S.members[0]))
@@ -228,6 +277,7 @@ void AContentionHUD::DrawPlayerHud()
 	DrawPointMarkers(*Sim); // on the ground: under the icons
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
+	DrawCoverDots(*Sim->GetBattleView(), Squads); // on the men: under the icons
 	DrawIcons(Squads);
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
@@ -480,6 +530,7 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 				DrawLine(X, Rect.Max.Y, X - Side * Arm, Rect.Max.Y, White, T);
 			}
 		}
+		DrawCoverPip(Q.CoverPip, FVector2D(Rect.Max.X + Px(7.f), Rect.GetCenter().Y)); // clear of the brackets
 		DrawStrength(Q, Bottom.X, Bottom.Y + Px(2.f), 1.f);
 		const float GlyphBottom = Rect.Min.Y - Px(3.f);
 		DrawStateGlyph(Q.State, FVector2D(Bottom.X, GlyphBottom));
@@ -495,6 +546,60 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		Hit.Kind = FContentionHudHit::EKind::Icon;
 		Hit.Squads = {Q.Index};
 		Hits.Add({Rect, Hit});
+	}
+}
+
+void AContentionHUD::DrawCoverPip(ECoverPip Pip, FVector2D LeftCentre)
+{
+	if (Pip == ECoverPip::None)
+	{
+		return;
+	}
+	// A shield: flat top, straight sides to just past half way, then a point at the bottom.
+	const FVector2D Size = HudSettings->CoverPipPixels * Scale;
+	const FVector2D TL(LeftCentre.X, LeftCentre.Y - Size.Y * 0.5);
+	const FVector2D Outline[] = {TL, TL + FVector2D(Size.X, 0.0), TL + FVector2D(Size.X, Size.Y * 0.55),
+		TL + FVector2D(Size.X * 0.5, Size.Y), TL + FVector2D(0.0, Size.Y * 0.55)};
+	constexpr int32 N = UE_ARRAY_COUNT(Outline);
+	if (Pip == ECoverPip::Filled)
+	{
+		const FVector2D Centre = TL + Size * FVector2D(0.5, 0.45);
+		for (int32 I = 0; I < N; ++I)
+		{
+			FCanvasTriangleItem Tri(Centre, Outline[I], Outline[(I + 1) % N], GWhiteTexture);
+			Tri.SetColor(White);
+			Canvas->DrawItem(Tri);
+		}
+	}
+	DrawPolyline(Outline, White, FMath::Max(1.f, Px(1.2f)), true);
+}
+
+void AContentionHUD::DrawCoverDots(const AContentionBattleView& View, const TArray<FSquadView>& Squads)
+{
+	// formations.md 11.7: only at the close band (the first band), where the player reads individual men.
+	const AContentionCameraPawn* Camera = PlayerOwner ? Cast<AContentionCameraPawn>(PlayerOwner->GetPawn()) : nullptr;
+	if (!Camera || Camera->GetBand() != 0)
+	{
+		return;
+	}
+	const float R = Px(HudSettings->CoverDotPixels) * 0.5f;
+	for (const FSquadView& Q : Squads)
+	{
+		for (uint32 M : Q.CoverDots)
+		{
+			FVector Feet;
+			if (!View.GetSoldierLocation(M, Feet))
+			{
+				continue;
+			}
+			const FVector S = Project(Feet, false);
+			if (S.Z <= 0.f) // behind the camera
+			{
+				continue;
+			}
+			FCanvasNGonItem Dot(FVector2D(S.X, S.Y), FVector2D(R, R), 12, White);
+			Canvas->DrawItem(Dot);
+		}
 	}
 }
 
@@ -596,6 +701,10 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		if (Q.Counts.Suppressed > 0)
 		{
 			Parts.Add(FString::Printf(TEXT("%d suppressed"), Q.Counts.Suppressed));
+		}
+		if (Q.InCover > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d in cover"), Q.InCover)); // formations.md 11.7
 		}
 	}
 	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(ColumnGapPixels), Y, HudSettings->TextPixels,

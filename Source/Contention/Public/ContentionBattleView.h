@@ -13,9 +13,27 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class USkeletalMesh;
 class UContentionSimSubsystem;
+namespace simcore
+{
+class GameplayGrid;
+struct CombatRules;
+} // namespace simcore
+
+namespace ContentionImpacts
+{
+// Where a round stopped by the target's hard cover (a CoverHit event, combat.md 3.3) strikes, in sim metres: on the
+// shot's line, level with the first cell holding a feature that gives the cover which stopped it (the target's own
+// cell, then the cells the walk from target to shooter visits within cover_reach_cells), the same cells
+// simcore::coverAgainst reads. If that cover came from the target cell's terrain instead (no such feature), just short
+// of the target: ShortOfTargetMetres back toward the shooter. Presentation only (#125).
+inline constexpr float ShortOfTargetMetres = 1.f;
+CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, const simcore::CombatRules& Rules,
+	FVector2f Shooter, FVector2f Target);
+} // namespace ContentionImpacts
 
 // Draws the battle in UContentionSimSubsystem: one animated mannequin with a rifle per soldier, a
-// placeholder hull, turret and gun per vehicle, and tracers from the sim's Shot events. Visual
+// placeholder hull, turret and gun per vehicle, and tracers from the sim's Shot events (a round its target's cover
+// stopped ends in a puff on that cover, not on the soldier: CoverHit, #125). Visual
 // state only follows the sim (positions interpolated between ticks, facing toward the current
 // target); nothing here feeds back into it (CLAUDE.md rule 3). Placeholder art: the engine's
 // template mannequins and basic shapes until the faction models (#43) exist.
@@ -88,5 +106,7 @@ private:
 	bool bAssetsReady = false;
 	int32 CaptureFrame = 0;
 	int32 FrameCount = 0;
+	int32 TracersDrawn = 0;    // Shot events drawn, for the -ContentionSeconds summary line
+	int32 CoverHitsDrawn = 0;  // CoverHit impacts drawn on the cover (#125)
 	double WallStart = 0.0;
 };

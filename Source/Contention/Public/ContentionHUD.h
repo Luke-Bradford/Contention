@@ -87,6 +87,8 @@ private:
 	// Pips (one per member, filled = alive) or, past MaxPips or for a vehicle, a bar; centred on CentreX, top at Top.
 	void DrawStrength(const FSquadView& Q, float CentreX, float Top, float PipScale);
 	void DrawStateGlyph(ContentionHud::ESquadState State, FVector2D BottomCentre);
+	void DrawCoverPip(ContentionHud::ECoverPip Pip, FVector2D LeftCentre);
+	void DrawCoverDots(const class AContentionBattleView& View, const TArray<FSquadView>& Squads);
 	void DrawBox(const FBox2D& Rect, const FLinearColor& Colour, float Thickness);
 	// Text Px reference pixels tall at (X, Y) = its top left; returns its width in screen pixels.
 	float DrawTextPx(const FString& Text, float X, float Y, float Px, const FLinearColor& Colour);

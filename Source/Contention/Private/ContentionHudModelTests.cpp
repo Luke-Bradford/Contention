@@ -133,7 +133,17 @@ bool FContentionHudOrderLabelTest::RunTest(const FString&)
 	TestEqual(TEXT("halt word"), OrderWord(In, Window), FString(TEXT("Halt")));
 	In.TicksSinceContactHalt = 101;
 	TestEqual(TEXT("gone 101 steps after"), OrderLabel(In, Window), FString(TEXT("Holding")));
+	// Taking cover (formations.md 11.7): after a contact halt, before holding.
+	In.bTakingCover = true;
+	In.TicksSinceContactHalt = 0;
+	TestEqual(TEXT("contact halt beats taking cover"), OrderLabel(In, Window), FString(TEXT("Halted: contact")));
 	In.TicksSinceContactHalt = NoContactHalt;
+	TestEqual(TEXT("taking cover"), OrderLabel(In, Window), FString(TEXT("Taking cover")));
+	TestEqual(TEXT("cover word"), OrderWord(In, Window), FString(TEXT("Cover")));
+	In.bMoving = true;
+	TestEqual(TEXT("moving beats taking cover"), OrderLabel(In, Window), FString(TEXT("Moving")));
+	In.bMoving = false;
+	In.bTakingCover = false;
 	TestEqual(TEXT("holding"), OrderLabel(In, Window), FString(TEXT("Holding")));
 	TestEqual(TEXT("hold word"), OrderWord(In, Window), FString(TEXT("Hold")));
 
@@ -147,6 +157,23 @@ bool FContentionHudOrderLabelTest::RunTest(const FString&)
 	TestTrue(TEXT("careful line dashed"), MoveLineFor(Line) == EMoveLine::Careful && IsDashed(EMoveLine::Careful));
 	Line.bBroken = true;
 	TestTrue(TEXT("broken run is a fall-back line"), MoveLineFor(Line) == EMoveLine::FallBack);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudCoverPipTest, "Contention.Hud.CoverPip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudCoverPipTest::RunTest(const FString&)
+{
+	// formations.md 11.7 / #175: nine seekers, thresholds at "half or more".
+	TestTrue(TEXT("5 at rank 2: filled"), CoverPip(false, true, {9, 5, 0}) == ECoverPip::Filled);
+	TestTrue(TEXT("4 at 2 + 1 at 1: outlined"), CoverPip(false, true, {9, 4, 1}) == ECoverPip::Outlined);
+	TestTrue(TEXT("4 at 2 + 0: none"), CoverPip(false, true, {9, 4, 0}) == ECoverPip::None);
+	TestTrue(TEXT("all at rank 1: outlined"), CoverPip(false, true, {9, 0, 9}) == ECoverPip::Outlined);
+	TestTrue(TEXT("team of 2, one at rank 2: filled"), CoverPip(false, true, {2, 1, 0}) == ECoverPip::Filled);
+	TestTrue(TEXT("moving squad: none"), CoverPip(true, true, {9, 9, 0}) == ECoverPip::None);
+	TestTrue(TEXT("no cover threat yet: none"), CoverPip(false, false, {9, 9, 0}) == ECoverPip::None);
+	TestTrue(TEXT("no seekers (a vehicle): none"), CoverPip(false, true, {0, 0, 0}) == ECoverPip::None);
 	return true;
 }
 
