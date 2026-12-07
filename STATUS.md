@@ -27,12 +27,27 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `593203f9c8c1dd1e`; demo (#3): `simcli --seed 1 --ticks 2400 --data data --demo 1` → `f63626009c13a486`, same in UE (all since #103 LOS + spotting) |
-| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103). Running: map 01 loader (#90). Queued: chassis loader #97 → #98, cover #84, suppression #85, formations loader #104, straggler pacing #105 |
-| M1 design data | Merged: combat rules (#78), grey-box map 01 (#89), chassis (#99); validators for both (#88, #93). Open: formations data (#107, closes #76) |
-| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94). Running: #87. Queued: debug overlays #14, map 01 draw #91 |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Six runs compared every push (#165). With `M="--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario demo"`: movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `72cfdd6748611779`; demo `simcli --seed 1 --ticks 2400 --data data --demo 1` → `85c81c7550191978` (same in UE); map 01 `simcli $M --ticks 2400` → `a7e34b23ae9e9c16`; map 01 battle `simcli $M --ticks 4800 --advance-to 512,520` → `a34b9ffac27c524f` (410 shots; map runs since #166 victory, others since #156) |
+| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166). Running: orders (#118). Queued: orders #119-#121, vehicle damage #149/#150, chassis loader #97 → #98 → #161/#162, formations loader #104, #105/#106 |
+| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163). Running: cover-seeking (#159) |
+| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147). Running: HUD part 1 (#138). Queued: fog of war #139, toasts #140, victory HUD #129, CoverHit impacts #125 |
 
 ## Log
+### 2026-12-07 (session 5d: combat core on map 01)
+- **Combat core built on map 01:** map loader (#114), directional cover (#124), suppression/pinned/broken (#142),
+  A* path following with MoveFailed (#156), HUD read API (#158). Unreal draws map 01 and the east-west mirror is
+  fixed (#147; farm SW, ridge NE checked on screenshots). Validators: formations (#110), victory (#134), vehicle
+  damage (#153). CI now compares six runs across platforms (#165).
+- **Finding (#131):** a 410-shot map-01 battle has **zero cover hits**: soldiers halt on their formation slot
+  and never seek cover, so walls and buildings barely matter. Design #159 (cover-seeking) running; this is the
+  biggest realism gap.
+- **Design added:** orders (normal/fast/careful, fire modes, Engage, Face, Fall back), control-mode victory
+  (farm/village/ridge, 300 tickets), player HUD, vehicle damage by facing, vehicle clearance in narrow gaps.
+- **Lead rulings:** broken squads default to option B "steer the run" (orders.md §6.2; PO may change);
+  #131's acceptance amended to CoverHit via unit tests until cover-seeking exists.
+- **PO taste calls pending:** broken-squad rule (default B above); tank pivot 20°/s; vehicle front arc ±40°;
+  brew-up crew survival 0.25; one penetrating 9-damage hit kills vehicles with hp ≤ 9; HUD tracer clip 40 m,
+  ghosts 120 s, squad state shown when half or more are in it.
 ### 2026-12-07 (session 5c: lanes running)
 - **Merged since #74:** #86 kinematic vehicle movement (closes #13), #89 grey-box map 01 as data (closes #73),
   #88 combat-rules validator (closes #82), #94 selection and orders (closes #11; WASD pans, X stops),

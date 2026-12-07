@@ -110,6 +110,9 @@ for an answer, keep working on what you can.
   junction only), *then* `git worktree remove --force`. A recursive delete through the junction would
   wipe the shared `Content/`. On 2026-12-07 all lane sessions died around a `claude rm` call (cause not
   confirmed): prefer `git worktree remove` for cleanup, and check `claude agents --json` after.
+  Order: `claude stop <id>` first (a live session keeps its folder locked). Unreal builds leave
+  UnrealBuildTool `dotnet` servers running (40 of them, 5.5 GB, by the end of 2026-12-07); after an unreal
+  lane finishes, stop `D:\UE\5.8\...\dotnet.exe` processes older than 30 min so no running build is hit.
 
 ## Machines
 - **Home server** (Windows, lots of CPU/RAM, RTX 2080 Ti): Perforce server, self-hosted
