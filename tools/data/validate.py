@@ -101,6 +101,15 @@ def missing_keys(rows: list[dict], key: str, allowed: list[str]) -> list[str]:
     return [v for v in allowed if v not in present]
 
 
+def load_complete_table(csv_name: str, schema_name: str, key: str, errors: list[str]) -> list[dict]:
+    """Rows of a table that must have exactly one row per value of its `key` enum: schema-checked,
+    duplicates rejected (load_rows), and one error per enum value with no row."""
+    rows = load_rows(csv_name, schema_name, errors, key=key)
+    allowed = load_schema(schema_name)["properties"][key]["enum"]
+    errors.extend(f"{csv_name}: no row for {key} '{v}'" for v in missing_keys(rows, key, allowed))
+    return rows
+
+
 def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) -> list[str]:
     """One error per playable faction per core role it does not field (docs/design/factions.md:
     shared roles everywhere so balance stays readable)."""
@@ -165,16 +174,12 @@ def main() -> int:
     units = load_rows("units.csv", "units.schema.json", errors)
     weapon_ids = {w["id"] for w in weapons}
 
-    # Terrain rules (#20): one row per terrain class and per mobility class, so the sim never falls back
-    # to a default it would have to hard-code.
-    rule_counts: list[int] = []
-    for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
-                                       ("mobility.csv", "mobility.schema.json", "id")):
-        rows = load_rows(csv_name, schema_name, errors, key=key)
-        rule_counts.append(len(rows))
-        allowed = load_schema(schema_name)["properties"][key]["enum"]
-        for v in missing_keys(rows, key, allowed):
-            errors.append(f"{csv_name}: no row for {key} '{v}'")
+    # Terrain rules (#20) and formations (#76, #102; Auto has no row): one row per enum value, so the
+    # sim never falls back to a default it would have to hard-code.
+    rule_counts = [len(load_complete_table(csv_name, schema_name, key, errors))
+                   for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
+                                                      ("mobility.csv", "mobility.schema.json", "id"),
+                                                      ("formations.csv", "formations.schema.json", "id"))]
 
     for u in units:
         if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
@@ -247,7 +252,7 @@ def main() -> int:
             print("  -", e)
         return 1
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
-          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, "
+          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, {rule_counts[2]} formations, "
           f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
           f"{map_count} map(s), {scenario_count} scenario(s).")
     return 0
