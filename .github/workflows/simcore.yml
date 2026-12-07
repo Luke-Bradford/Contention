@@ -47,6 +47,8 @@ jobs:
           # attack point given in PR #182), so take-cover and cover hits are compared too (formations.md §11).
           "$DIR/simcli" --seed 1 --ticks 9600 --data data --map-file data/maps/greybox_01/map.json --scenario hold_wall \
             --advance-to 620,428 | tee simcli-hold-wall.txt
+          # Mortar duel (#186): indirect fire missions and HE blast, 20 rounds launched and landed.
+          "$DIR/simcli" --seed 1 --data data --duel 1 --ticks 2400 | tee simcli-duel.txt
           # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
           # values (the compare job's ' $' check is a second guard).
           hash_line() {
@@ -62,6 +64,7 @@ jobs:
             hash_line simcli-map simcli-map.txt 'final hash'
             hash_line simcli-advance simcli-advance.txt 'final hash'
             hash_line simcli-hold-wall simcli-hold-wall.txt 'final hash'
+            hash_line simcli-duel simcli-duel.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
