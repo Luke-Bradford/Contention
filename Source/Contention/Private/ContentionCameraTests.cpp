@@ -115,6 +115,7 @@ bool FContentionCameraValidateTest::RunTest(const FString&)
 		{TEXT("fov 170"), [](UContentionCameraSettings& S) { S.FieldOfView = 170.f; }},
 		{TEXT("edge pan negative"), [](UContentionCameraSettings& S) { S.EdgePanPixels = -1.f; }},
 		{TEXT("clearance negative"), [](UContentionCameraSettings& S) { S.ClearanceMetres = -1.f; }},
+		{TEXT("eye ground forget 0"), [](UContentionCameraSettings& S) { S.EyeGroundForgetMetres = 0.f; }},
 	};
 	for (const FCase& Case : Cases)
 	{
@@ -132,6 +133,61 @@ bool FContentionCameraValidateTest::RunTest(const FString&)
 	Edge->Bands[0].PitchDegrees = -10.f;
 	Edge->Bands.Last().PitchDegrees = -89.f;
 	TestTrue(TEXT("accepts pitch -10 and -89"), Edge->Validate().IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionCameraEyeFloorTest, "Contention.Camera.EyeFloor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionCameraEyeFloorTest::RunTest(const FString&)
+{
+	using namespace ContentionCamera;
+	// A strip of map along X (cm): a 200 m high hill on [0, 100 m), a hole on [100 m, 300 m) where the trace
+	// misses, flat ground at 0 beyond. The focus ground is 0 throughout (the focus is down in the valley).
+	auto Trace = [](float X, float& OutZ) {
+		if (X < 10000.f)
+		{
+			OutZ = 20000.f;
+			return true;
+		}
+		if (X < 30000.f)
+		{
+			return false;
+		}
+		OutZ = 0.f;
+		return true;
+	};
+	const float Clearance = 300.f; // 3 m
+	const float Forget = 5000.f;   // 50 m
+	const float FocusGround = 0.f;
+	FEyeGroundMemory Memory;
+	auto Floor = [&](float X) {
+		float Z = 0.f;
+		const bool bHit = Trace(X, Z);
+		return EyeFloorZ(Memory, FVector2D(X, 0.f), bHit, Z, FocusGround, Clearance, Forget);
+	};
+
+	TestFalse(TEXT("nothing known at start"), Memory.bKnown);
+	TestEqual(TEXT("on the hill: hill + clearance"), Floor(9000.f), 20300.f);
+	// Just past the edge, within the forget distance: the hill is still the best guess.
+	TestEqual(TEXT("hole near the hill keeps the hill"), Floor(12000.f), 20300.f);
+	TestEqual(TEXT("hole within forget distance"), Floor(13900.f), 20300.f);
+	// Memory is where the ground was seen (9000), not where the eye last was: drifting on through the hole forgets.
+	TestEqual(TEXT("hole past forget distance: focus ground"), Floor(14100.f), 300.f);
+	TestFalse(TEXT("forgotten"), Memory.bKnown);
+	TestEqual(TEXT("stays forgotten back near the hill"), Floor(12000.f), 300.f);
+
+	// The bug in #87: a long jump (auto-follow) from the hill straight into the middle of the hole.
+	Memory = FEyeGroundMemory();
+	TestEqual(TEXT("on the hill again"), Floor(5000.f), 20300.f);
+	TestEqual(TEXT("long jump into the hole: no stale hill"), Floor(25000.f), 300.f);
+	TestEqual(TEXT("ground again past the hole"), Floor(35000.f), 300.f);
+	TestTrue(TEXT("known again"), Memory.bKnown);
+
+	// No ground ever seen and no focus ground: no floor.
+	Memory = FEyeGroundMemory();
+	TestTrue(TEXT("no floor before any ground"),
+		EyeFloorZ(Memory, FVector2D::ZeroVector, false, 0.f, -UE_BIG_NUMBER, Clearance, Forget) < -1e30f);
 	return true;
 }
 

@@ -33,6 +33,10 @@ FString UContentionCameraSettings::Validate() const
 	{
 		return TEXT("EdgePanPixels and ClearanceMetres must not be negative");
 	}
+	if (EyeGroundForgetMetres <= 0.f)
+	{
+		return TEXT("EyeGroundForgetMetres must be positive");
+	}
 	return FString();
 }
 
@@ -74,6 +78,20 @@ int32 NearestBand(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres
 		}
 	}
 	return Best;
+}
+
+float EyeFloorZ(FEyeGroundMemory& Memory, const FVector2D& EyeXY, bool bHit, float HitZ, float FocusGroundZ,
+	float ClearanceCm, float ForgetCm)
+{
+	if (bHit)
+	{
+		Memory = {EyeXY, HitZ, true};
+	}
+	else if (Memory.bKnown && FVector2D::DistSquared(Memory.Where, EyeXY) > FMath::Square(ForgetCm))
+	{
+		Memory.bKnown = false; // seen too far from here: says nothing about this place
+	}
+	return (Memory.bKnown ? Memory.Z : FocusGroundZ) + ClearanceCm;
 }
 
 float ZoomHeight(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres, float Notches, float StepFraction)
