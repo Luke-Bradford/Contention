@@ -175,7 +175,8 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
   T = (51, 50) armed, both stationary). With nothing for T to shoot: T is never spotted in 200 ticks
   (R = 96 m < 102 m). Add an unarmed, stationary 1,000 hp dummy on O's side at (151, 50): 200 m east of
   T, with no hedge between them. T spots the dummy (R = 400 × 0.6 = 240 m ≥ 200 m), but the dummy cannot
-  spot T (R = 96 m < 200 m) and O has no LOS to the dummy (the hedge is far from both). So only T's
+  spot T (R = 96 m < 200 m), and O has no LOS to the dummy, because the hedge at x = 50 blocks the
+  O→dummy ray (50 cells from O, 101 from the dummy, so no peek; keep it). So only T's
   firing posture can reveal T: T fires, and O's side spots T at the first spotting tick after its
   first shot (R = 320 m ≥ 102 m). With the firing posture set to 0.6 the same run never spots T.
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
