@@ -77,8 +77,36 @@ clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip cl
   ask the PO before building on it.
 - When the PO must do something in the editor, write numbered click-by-click steps.
 
+## Lanes (parallel sessions, #70)
+Work runs in lanes, each a separate Claude session, plus one **lead** session.
+1. **Issues are the board.** Each issue carries one `role:sim`, `role:unreal` or `role:design`
+   label; `ai-ready` means a lane may pick it up. Lead-only work is `role:lead`.
+2. **One issue = one fresh session = one PR.** Start in its own worktree with its role file:
+   `claude --bg --worktree <lane>-<issue#> --agent <lane> --name <lane>-<issue#> --permission-mode auto "Work on issue #N. Lead session: <name>"`.
+   The session follows the Workflow above to a merged PR (it may merge its own PR once
+   APPROVE + all checks green), then exits. Nothing lives long enough to go stale.
+3. **Lanes own folders.** sim: `simcore/` (incl. its tests and tools). unreal: `Source/`,
+   `Config/`, `tools/unreal/`, `Contention.uproject`. design: `data/` (incl. schemas),
+   `docs/design/`, `docs/research/`. Need a change outside your folders? File an issue with the
+   right `role:*` label or message the lead; don't edit it. **No lane edits** `.github/`,
+   `scripts/`, `tools/data/` (the validator must not change in the PR whose data it judges),
+   `STATUS.md`, `CLAUDE.md` or `.claude/`: those go through the lead.
+4. **The lead** (one long-running session in the main checkout) keeps ~3 `ai-ready` issues per
+   lane, starts a session when a lane is idle (one per lane at a time), answers lane messages,
+   resolves cross-lane conflicts, and alone edits `STATUS.md`, `CLAUDE.md` and `.claude/`.
+5. **Done** = PR merged. The lead records it in `STATUS.md`.
+6. **The PO is asked only for taste and priority** ("does this feel right?", "what next?").
+   Everything else the lead decides.
+
+Unreal worktrees have no `Content/` (Perforce, git-ignored): link the shared one with
+`cmd /c mklink /J <worktree>\Content <main checkout>\Content` (paths: "Machines"). Only the unreal lane runs
+the editor. The start prompt names the lead's session; message it with `SendMessage`.
+
 ## Machines
 - **Home server** (Windows, lots of CPU/RAM, RTX 2080 Ti): Perforce server, self-hosted
   CI runner (UE builds, soak tests), shared DDC, terrain pipeline, backups.
+  Paths: main checkout `D:\Repos\Contention`, engine `D:\UE\5.8` (UE build:
+  `D:\UE\5.8\Engine\Build\BatchFiles\Build.bat ContentionEditor Win64 Development "-Project=<checkout>\Contention.uproject" -WaitMutex`),
+  CC0 textures `D:\Tools\cc0\ambientcg` (`CONTENTION_CC0`).
 - **Gaming PC** (strong GPU): playtesting, performance measurement, visual tuning.
 - **Claude's sandbox** (Linux, no GPU): builds/tests `simcore`, data and docs only.
