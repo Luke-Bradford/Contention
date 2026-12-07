@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72). Rules and worked examples: docs/design/combat.md. Not read by simcore until the role:sim issues land.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. vehicle_damage (#136): docs/design/vehicles.md section 8. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -72,5 +72,29 @@
       "careful": {"speed_mult": 0.5, "posture_mult": 0.6, "fire_on_move": true,  "halt_on_contact": true}
     },
     "return_fire_s": 5.0
+  },
+  "vehicle_damage": {
+    "front_half_arc_deg": 40,
+    "rear_half_arc_deg": 30,
+    "pen_band": 3,
+    "top_attack_weapons": ["atgm_light", "loiter_munition"],
+    "shake_min_damage": 6,
+    "shaken": {"duration_s": 10.0, "acc_mult": 0.5, "cooldown_mult": 2.0},
+    "outcomes": {
+      "front": {"no_effect": 15, "shaken": 25, "mobility": 10, "firepower": 25, "knocked_out": 15, "brewed_up": 10},
+      "side":  {"no_effect": 10, "shaken": 15, "mobility": 25, "firepower": 10, "knocked_out": 25, "brewed_up": 15},
+      "rear":  {"no_effect": 5,  "shaken": 10, "mobility": 35, "firepower": 5,  "knocked_out": 25, "brewed_up": 20},
+      "top":   {"no_effect": 5,  "shaken": 15, "mobility": 10, "firepower": 15, "knocked_out": 30, "brewed_up": 25}
+    },
+    "crew": {"mbt": 4, "ifv": 3, "apc": 2, "truck": 2, "artillery": 4, "aa": 3},
+    "bail_survive": {"knocked_out": 0.75, "brewed_up": 0.25},
+    "crew_units": {
+      "adc": "adc_vehicle_crew",
+      "edp": "edp_vehicle_crew",
+      "psa": "psa_vehicle_crew",
+      "scu": "scu_vehicle_crew",
+      "dsa": "dsa_vehicle_crew",
+      "iof": "iof_vehicle_crew"
+    }
   }
 }
