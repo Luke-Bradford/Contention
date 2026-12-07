@@ -37,7 +37,8 @@ public:
 
 	// Loads data/ and, seed 1, either map data/maps/<MapId>/map.json with the forces of its scenario_<Scenario>.json
 	// (as `simcli --map-file ... --scenario ...`), or for MapId `plain` the demo skirmish (as `simcli --demo 1`).
-	// Returns false and logs why if anything does not load; the running battle, if any, is then left as it was.
+	// Returns false and logs why if anything does not load; the running battle, if any, is then left as it was. On
+	// success the old battle and map views are destroyed (they read the data being replaced).
 	bool StartBattle(const FString& MapId, const FString& ScenarioName);
 	// StartBattle, then replace the battle and map views in this world with fresh ones.
 	void StartAndShowBattle(UWorld& World, const FString& MapId, const FString& ScenarioName);

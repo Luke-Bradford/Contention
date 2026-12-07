@@ -125,6 +125,12 @@ bool FContentionMapGroundMergeTest::RunTest(const FString&)
 		}
 	}
 	{
+		// Sub-millimetre height noise does not split a flat area: flatness compares whole millimetres.
+		simcore::GameplayGrid Grid = FlatGrid(32, TerrainClass::Open);
+		Grid.setHeight(7, 7, 0.0001f);
+		TestEqual(TEXT("0.1 mm bump still merges to one quad"), BuildGround(Grid).Quads, 1);
+	}
+	{
 		// One raised cell: its neighbours' corners rise too, so they are drawn as single sloped quads.
 		simcore::GameplayGrid Grid = FlatGrid(32, TerrainClass::Open);
 		Grid.setHeight(10, 10, 4.f);

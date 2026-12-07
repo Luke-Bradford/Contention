@@ -87,21 +87,24 @@ FGround BuildGround(const simcore::GameplayGrid& Grid)
 	{
 		return Out;
 	}
-	// Corner heights once: (W + 1) x (H + 1).
+	// Corner heights once: (W + 1) x (H + 1), quantised to whole millimetres. Flatness and merging compare these
+	// integers, so they never hinge on float rounding, and a merged edge's vertices share the exact height of the
+	// cells beside it (no cracks). Drawn heights come from the same integers.
 	const uint32 CW = W + 1;
-	TArray<float> Corners;
-	Corners.SetNumUninitialized(CW * (H + 1));
+	TArray<int32> CornersMm;
+	CornersMm.SetNumUninitialized(CW * (H + 1));
 	for (uint32 J = 0; J <= H; ++J)
 	{
 		for (uint32 I = 0; I <= W; ++I)
 		{
-			Corners[J * CW + I] = CornerHeightM(Grid, I, J);
+			CornersMm[J * CW + I] = FMath::RoundToInt32(CornerHeightM(Grid, I, J) * 1000.f);
 		}
 	}
-	auto Corner = [&](uint32 I, uint32 J) { return Corners[J * CW + I]; };
+	auto CornerMm = [&](uint32 I, uint32 J) { return CornersMm[J * CW + I]; };
+	auto Corner = [&](uint32 I, uint32 J) { return CornerMm(I, J) / 1000.f; };
 	auto IsFlat = [&](uint32 X, uint32 Y) {
-		const float A = Corner(X, Y);
-		return Corner(X + 1, Y) == A && Corner(X, Y + 1) == A && Corner(X + 1, Y + 1) == A;
+		const int32 A = CornerMm(X, Y);
+		return CornerMm(X + 1, Y) == A && CornerMm(X, Y + 1) == A && CornerMm(X + 1, Y + 1) == A;
 	};
 	// Smooth shading on slopes: the normal at a corner from the height differences around it.
 	auto CornerNormal = [&](uint32 I, uint32 J) {
@@ -140,9 +143,10 @@ FGround BuildGround(const simcore::GameplayGrid& Grid)
 				Section.AddQuad(P, N, FVector::UpVector);
 				continue;
 			}
+			const int32 HeightMm = CornerMm(X, Y);
 			const float Height = Corner(X, Y);
 			auto Joins = [&](uint32 CX, uint32 CY) {
-				return Free(CX, CY) && Grid.terrainAt(CX, CY) == Class && IsFlat(CX, CY) && Corner(CX, CY) == Height;
+				return Free(CX, CY) && Grid.terrainAt(CX, CY) == Class && IsFlat(CX, CY) && CornerMm(CX, CY) == HeightMm;
 			};
 			uint32 RunW = 1;
 			while (X + RunW < W && Joins(X + RunW, Y))

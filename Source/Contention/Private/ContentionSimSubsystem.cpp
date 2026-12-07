@@ -45,14 +45,6 @@ void UContentionSimSubsystem::StartAndShowBattle(UWorld& InWorld, const FString&
 	{
 		return;
 	}
-	if (View.IsValid())
-	{
-		View->Destroy(); // its soldier views index the old world
-	}
-	if (MapView.IsValid())
-	{
-		MapView->Destroy();
-	}
 	if (Map.IsValid())
 	{
 		MapView = InWorld.SpawnActor<AContentionMapView>(); // before the soldiers: they stand on its ground
@@ -83,7 +75,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		return true;
 	};
 	const bool bPlain = MapId == PlainMap;
-	if (!IsName(MapId) || (!bPlain && !IsName(ScenarioName)))
+	if (!IsName(MapId) || !IsName(ScenarioName)) // both, always: ScenarioName is unused on the plain
 	{
 		UE_LOG(LogContention, Error, TEXT("Battle: bad map or scenario name '%s' / '%s' (letters, digits, _ and - only)"),
 			*MapId, *ScenarioName);
@@ -137,7 +129,19 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		UE_LOG(LogContention, Error, TEXT("Demo skirmish: a unit it needs is missing from data/units.csv"));
 		return false;
 	}
-	Sim.Reset(); // the old world points into the old tables and grid: drop it before them
+	// The views read the old world, tables and grid: destroy them before any of that goes (StartAndShowBattle spawns
+	// new ones). Then the old world, which points into the old tables and grid, before them.
+	if (View.IsValid())
+	{
+		View->Destroy();
+	}
+	if (MapView.IsValid())
+	{
+		MapView->Destroy();
+	}
+	View.Reset();
+	MapView.Reset();
+	Sim.Reset();
 	Data = MoveTemp(Loaded);
 	Map = MoveTemp(NewMap);
 	Scenario = MoveTemp(NewScenario);

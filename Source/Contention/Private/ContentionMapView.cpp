@@ -117,6 +117,10 @@ void AContentionMapView::BuildGround()
 	for (int32 Class = 0; Class < static_cast<int32>(simcore::kTerrainClassCount); ++Class)
 	{
 		ContentionMapMesh::FSection& S = Mesh.Sections[Class];
+		if (S.Triangles.IsEmpty())
+		{
+			continue; // no cell of this class
+		}
 		Triangles += S.Triangles.Num() / 3;
 		Ground->CreateMeshSection(Class, S.Vertices, S.Triangles, S.Normals, {}, {}, {}, /*bCreateCollision=*/true);
 		Ground->SetMaterial(Class, Tinted(ContentionMapMesh::GroundColour(static_cast<simcore::TerrainClass>(Class))));
@@ -142,8 +146,13 @@ void AContentionMapView::BuildFeatures()
 		{
 			const simcore::Feature F = Grid.featureAt(X, Y);
 			const int32 Index = static_cast<int32>(F);
+			if (F == simcore::Feature::None || F == simcore::Feature::Building || Index >= Instances.Num()
+				|| static_cast<size_t>(Index) >= Data.featureHeightM.size())
+			{
+				continue;
+			}
 			const float HeightCm = static_cast<float>(Data.featureHeightM[Index]) * CmPerMetre;
-			if (F == simcore::Feature::None || F == simcore::Feature::Building || HeightCm <= 0.f)
+			if (HeightCm <= 0.f)
 			{
 				continue;
 			}
@@ -178,6 +187,11 @@ void AContentionMapView::BuildBuildings()
 	int32 Section = 0;
 	for (const simcore::MapBuilding& B : Map.buildings)
 	{
+		if (B.polygon.size() < 3)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: building %hs has under 3 points; not drawn"), B.id.c_str());
+			continue;
+		}
 		TArray<FVector2f> Polygon;
 		float Base = TNumericLimits<float>::Max();
 		for (const simcore::MapPoint& P : B.polygon)
