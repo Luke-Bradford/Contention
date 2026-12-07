@@ -149,7 +149,10 @@ void World::apply(const Command& cmd) {
         break;
     case CommandType::Stop:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
-            squads_[cmd.squad].focusSquad = kNoSquad; // orders.md 4.3; a contact halt keeps it
+            // orders.md 4.3: the player's Stop clears the focus. A contact halt (3 rule 4, "as if it got
+            // Stop") calls stopSquad() only and keeps it: a careful squad halts to fight what it was told to
+            // engage (lead ruling, #119).
+            squads_[cmd.squad].focusSquad = kNoSquad;
             stopSquad(cmd.squad);
         }
         break;

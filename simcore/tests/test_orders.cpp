@@ -686,6 +686,21 @@ TEST_CASE("orders: SetFireMode and Move keep the focus; Stop and breaking clear 
     CHECK(w.squads()[0].focusSquad == kNoSquad);
 }
 
+// Lead ruling (#119): only the player's Stop clears the focus; a contact halt (orders.md 3 rule 4) keeps it.
+TEST_CASE("orders: a contact halt keeps the focus") {
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {300, 0}, DummyT}});
+    w.submit(engage(0, 0, w.tick(), 1));
+    w.submit(move(0, 0, w.tick(), {200, 0}, MovePace::Careful));
+    int halts = 0;
+    for (int n = 0; n < 2000 && halts == 0; ++n) {
+        w.step();
+        halts += count(w, CombatEventType::ContactHalt, 0);
+    }
+    REQUIRE(halts == 1);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(w.squads()[0].focusSquad == 1);
+}
+
 TEST_CASE("orders: T-ORD-11 fire orders for another player's squad, and out-of-range values, are ignored") {
     World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, DummyT}});
     World twin = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, DummyT}});
