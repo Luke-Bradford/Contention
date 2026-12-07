@@ -7,6 +7,7 @@
 #include "ContentionBattleView.h"
 #include "ContentionHUD.h"
 #include "ContentionCoords.h"
+#include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionOverlay.h"
 #include "ContentionPlayerController.h"
@@ -437,6 +438,11 @@ void AContentionHUD::DrawSimTime()
 	UFont* Font = GEngine->GetSmallFont();
 	float X = 12.f;
 	float Y = 12.f;
+	if (C.Sim && Canvas && LoadHudSettings())
+	{
+		// hud.md 2: under the player HUD's top bar (#129), pushed down by 64 reference px.
+		Y += 64.f * Canvas->ClipY / HudSettings->ReferenceHeightPixels;
+	}
 	float W = 0.f;
 	float H = 0.f;
 	TArray<FString> Lines;

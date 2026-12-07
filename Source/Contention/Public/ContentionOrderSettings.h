@@ -42,6 +42,11 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CancelKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ShowAllMoveLinesKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> JumpToToastKeys;
+	// End of match (hud.md 9.3, #129): restart the same battle; required. Quitting is CancelKeys (Esc) once it is over.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> RestartKeys;
+	// Restart and quit wait this long (real seconds) after the match ends, so an Esc or Enter already on its way (to
+	// clear a selection, say) does not quit or restart the game the instant the banner appears.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") float EndOfMatchKeyDelaySeconds = -1.f;
 
 	// Empty if the settings are usable; otherwise what is wrong with them. Also rejects a key bound both here and
 	// to the camera (Camera may be null: then only these settings are checked).

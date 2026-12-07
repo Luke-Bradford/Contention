@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "simcore/command.h"
 #include "simcore/data.h"
+#include "simcore/victory.h"
 
 // Pure rules of the player HUD (docs/design/hud.md, #138), kept apart from the canvas drawing so the automation tests
 // can check them (ContentionHudModelTests.cpp, T-HUD-1..4). Everything here is presentation: it reads values the sim
@@ -168,4 +169,64 @@ struct FIconBox
 // (a selected icon: only placed selected boxes) moves up by its own height + GapPixels, at most MaxMoves times, then
 // is placed anyway.
 CONTENTION_API TArray<FVector2D> Declutter(TConstArrayView<FIconBox> Icons, float GapPixels, int32 MaxMoves);
+
+// --- Victory: top bar, points, toasts, banner (hud.md 7.5, 9; scenarios.md 7; #129) ----------------------------
+// All of these format what the sim decided (simcore::World's victory API); none of them decides anything.
+
+// The countdown clock (hud.md 9.1): "m:ss" of TicksRemaining / 20, rounded up to the second ("30:00", "2:00", "0:01").
+CONTENTION_API FString ClockText(uint32 TicksRemaining);
+// The clock of a scenario with no win condition: elapsed time, floor(Tick / 20) seconds, counting up.
+CONTENTION_API FString ElapsedText(uint32 Tick);
+// Red while fewer than RedBelowTicks remain (hud.md 9.1: 2,400).
+CONTENTION_API bool IsClockRed(uint32 TicksRemaining, uint32 RedBelowTicks);
+
+// Which side of a point's meter leans to, and how far round its ring is filled (|m| / C, 0..1).
+enum class ELean : uint8
+{
+	None, // m == 0
+	A,
+	B,
+};
+CONTENTION_API ELean MeterLean(int32 Meter);
+CONTENTION_API float MeterFill(int32 Meter, uint32 CaptureTicks);
+// Both sides have a soldier on the point: the meter is frozen (scenarios.md 3.2).
+inline bool IsContested(uint32 PresentA, uint32 PresentB) { return PresentA > 0 && PresentB > 0; }
+
+// Who bleeds tickets and how fast (scenarios.md 4), shown as "-k/2s" next to that side (hud.md 9.1). Side 0 is A,
+// 1 is B; Side is INDEX_NONE (and Rate 0) when the owned counts are equal.
+struct FBleed
+{
+	int32 Side = INDEX_NONE;
+	uint32 Rate = 0; // tickets per interval: the owned-points difference
+};
+CONTENTION_API FBleed BleedFor(uint32 OwnedByA, uint32 OwnedByB);
+// "▼-1/2s": Rate tickets every IntervalTicks / 20 seconds.
+CONTENTION_API FString BleedText(uint32 Rate, uint32 IntervalTicks);
+
+// One line for a PointCaptured / PointNeutralised event, from the local player's view (hud.md 9.2).
+struct FPointToast
+{
+	FString Text;
+	bool bGoodForUs = false; // drawn in own colour if true, enemy colour if false
+};
+// PointCaptured: "Village captured" (we took it) / "Enemy captured Village".
+CONTENTION_API FPointToast CapturedToast(const FString& PointName, bool bByUs);
+// PointNeutralised: "Farm lost" (it was ours) / "Ridge neutralised" (it was theirs).
+CONTENTION_API FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs);
+
+// The end-of-match banner (hud.md 9.3), from the local player's view.
+enum class EBannerResult : uint8
+{
+	Victory,
+	Defeat,
+	Draw,
+};
+struct FBanner
+{
+	EBannerResult Result = EBannerResult::Draw;
+	FString Title;  // "Victory", "Defeat", "Draw"
+	FString Reason; // "Held more ground", "Enemy destroyed", "Time", ...
+};
+// Unset while the match is running. A win is Victory if LocalPlayer is the winner, else Defeat.
+CONTENTION_API TOptional<FBanner> BannerFor(const simcore::MatchOutcome& Outcome, uint32 LocalPlayer);
 } // namespace ContentionHud

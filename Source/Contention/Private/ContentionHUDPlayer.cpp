@@ -217,18 +217,24 @@ FContentionHudHit AContentionHUD::HitTest(FVector2D Pixel) const
 void AContentionHUD::DrawPlayerHud()
 {
 	Hits.Reset();
-	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	if (!Canvas || !Sim || !Sim->IsRunning() || !Sim->GetBattleView() || !LoadHudSettings())
 	{
 		return;
 	}
 	Scale = Canvas->ClipY / HudSettings->ReferenceHeightPixels;
 	RefreshIdentity(*Sim);
+	TakeMatchEvents(*Sim);
+	DrawPointMarkers(*Sim); // on the ground: under the icons
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
 	DrawIcons(Squads);
 	DrawPanel(Squads);
-	DrawCursorText();
+	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
+	if (!Sim->IsMatchOver())
+	{
+		DrawCursorText(); // hud.md 9.3: cursor orders go once the match is over
+	}
 }
 
 // --- Primitives ----------------------------------------------------------------------------------------------------
@@ -531,7 +537,11 @@ void AContentionHUD::DrawPanel(const TArray<FSquadView>& Squads)
 	{
 		DrawSummary(Selected, FVector2D(M, Bottom));
 	}
-	DrawOrderBar(Selected);
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	if (!Sim || !Sim->IsMatchOver())
+	{
+		DrawOrderBar(Selected); // hud.md 9.3: the order bar goes once the match is over
+	}
 }
 
 void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)

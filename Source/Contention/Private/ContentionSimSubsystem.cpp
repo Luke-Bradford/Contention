@@ -116,13 +116,36 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		NewMap = MakeUnique<simcore::LoadedMap>(MoveTemp(*MapResult.map));
 		NewScenario = MakeUnique<simcore::LoadedScenario>(MoveTemp(*ScenarioResult.scenario));
 	}
-	// Build the new world against the new tables and grid (heap-owned, so the pointers survive the moves below); only
-	// replace the running battle once it is ready.
-	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{
-		.seed = 1, .data = &Loaded->tables, .grid = NewMap.IsValid() ? &NewMap->grid : nullptr});
+	// -ContentionAdvanceTo=X,Y: the scripted advance of simcli --advance-to (#131), for watching a capture unattended.
+	TOptional<simcore::MapPoint> Advance;
+	FString AdvanceArg;
+	if (!bPlain && NewMap.IsValid() && FParse::Value(FCommandLine::Get(), TEXT("ContentionAdvanceTo="), AdvanceArg, false)) // keep the comma
+	{
+		const std::optional<simcore::MapPoint> Parsed =
+			simcore::parseMapPointArg(TCHAR_TO_UTF8(*AdvanceArg), NewMap->sizeM);
+		if (!Parsed)
+		{
+			UE_LOG(LogContention, Error, TEXT("-ContentionAdvanceTo=%s: want X,Y in whole metres on the %u m map"),
+				*AdvanceArg, NewMap->sizeM);
+			return false;
+		}
+		Advance = *Parsed;
+	}
+	// Build the new world against the new tables, grid and victory block (heap-owned, so the pointers survive the
+	// moves below); only replace the running battle once it is ready.
+	const simcore::VictoryConfig* Victory =
+		NewScenario.IsValid() && NewScenario->victory ? &*NewScenario->victory : nullptr;
+	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1,
+		.data = &Loaded->tables,
+		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
+		.victory = Victory});
 	if (NewScenario.IsValid())
 	{
 		simcore::submitScenario(*NewSim, *NewScenario);
+		if (Advance)
+		{
+			simcore::submitScenarioAdvance(*NewSim, *NewScenario, *Advance);
+		}
 	}
 	else if (!simcore::submitDemoSkirmish(*NewSim, Loaded->tables))
 	{
@@ -149,8 +172,13 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
+	PendingMatchEvents.Reset();
+	PointsCaptured = 0;
+	PointsNeutralised = 0;
 	LastShotAt.Reset();
 	StepTiming.Reset();
+	BattleMap = MapId;
+	BattleScenario = ScenarioName;
 	++BattleSerial;
 	if (Map.IsValid())
 	{
@@ -158,9 +186,12 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		UE_LOG(LogContention, Display, TEXT("map %hs cells %u grid hash %016llx"), Map->id.c_str(), Map->grid.width(),
 			static_cast<unsigned long long>(Map->grid.contentHash()));
 	}
-	UE_LOG(LogContention, Display, TEXT("Battle started on %s%s%s (seed 1, data hash %016llx)"), *MapId,
+	UE_LOG(LogContention, Display, TEXT("Battle started on %s%s%s (seed 1, data hash %016llx)%s%s"), *MapId,
 		bPlain ? TEXT("") : TEXT(", scenario "), bPlain ? TEXT("") : *ScenarioName,
-		static_cast<unsigned long long>(Sim->replay().dataHash));
+		static_cast<unsigned long long>(Sim->replay().dataHash), Victory ? TEXT(", victory: control") : TEXT(""),
+		Advance ? *FString::Printf(TEXT(", advance to %lld,%lld"), static_cast<long long>(Advance->x),
+					  static_cast<long long>(Advance->y))
+				: TEXT(""));
 	return true;
 }
 
@@ -179,13 +210,13 @@ simcore::Tick UContentionSimSubsystem::SubmitOrder(simcore::Command Cmd, int32 D
 
 void UContentionSimSubsystem::Tick(float DeltaTime)
 {
-	if (!Sim.IsValid())
+	if (!Sim.IsValid() || IsMatchOver())
 	{
-		return;
+		return; // scenarios.md 7: once the outcome is set the presentation stops play
 	}
 	Accumulator += DeltaTime;
 	int32 Steps = 0;
-	while (Accumulator >= TickSeconds && Steps < MaxStepsPerFrame)
+	while (Accumulator >= TickSeconds && Steps < MaxStepsPerFrame && !IsMatchOver())
 	{
 		const uint32 Count = static_cast<uint32>(Sim->soldierCount());
 		PrevPositions.SetNum(Count);
@@ -210,23 +241,95 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			{
 				LastShotAt[E.target] = Stepped;
 			}
+			switch (E.type)
+			{
+			case simcore::CombatEventType::PointCaptured:
+				++PointsCaptured;
+				AddMatchEvent(E);
+				break;
+			case simcore::CombatEventType::PointNeutralised:
+				++PointsNeutralised;
+				AddMatchEvent(E);
+				break;
+			case simcore::CombatEventType::MatchEnded:
+				AddMatchEvent(E);
+				LogMatchEnd();
+				break;
+			default:
+				break;
+			}
+		}
+		// Log the hash at fixed points so a run can be checked against simcli with the same map and scenario (or
+		// --demo 1; 4800 for the --advance-to reference run). Per step, so a frame that runs several cannot skip one.
+		const simcore::Tick T = Sim->tick();
+		if (T == 1200 || T == 2400 || T == 4800)
+		{
+			UE_LOG(LogContention, Display, TEXT("Battle tick %u hash %016llx"), T,
+				static_cast<unsigned long long>(Sim->stateHash()));
 		}
 		Accumulator -= TickSeconds;
 		++Steps;
 	}
-	if (Accumulator >= TickSeconds)
+	if (IsMatchOver())
+	{
+		Accumulator = TickSeconds; // drawn at the last tick (alpha 1) from now on
+	}
+	else if (Accumulator >= TickSeconds)
 	{
 		// Hit the step cap: drop the whole ticks we couldn't run (fall behind rather than freeze), but keep
 		// the fraction so interpolation doesn't snap.
 		Accumulator = FMath::Fmod(Accumulator, TickSeconds);
 	}
-	// Log the hash at fixed points so a run can be checked against simcli with the same map and scenario (or --demo 1).
-	const simcore::Tick T = Sim->tick();
-	if (Steps > 0 && (T == 1200 || T == 2400))
+}
+
+void UContentionSimSubsystem::AddMatchEvent(const simcore::CombatEvent& E)
+{
+	// Bounded: if nothing reads the queue (no HUD, or its config is invalid) it must not grow for the whole match. The
+	// HUD reads it every frame, and a match has only a handful of these, so the cap never drops one in play.
+	if (PendingMatchEvents.Num() >= MaxPendingMatchEvents)
 	{
-		UE_LOG(LogContention, Display, TEXT("Battle tick %u hash %016llx"), T,
-			static_cast<unsigned long long>(Sim->stateHash()));
+		PendingMatchEvents.RemoveAt(0);
 	}
+	PendingMatchEvents.Add(E);
+}
+
+bool UContentionSimSubsystem::IsMatchOver() const
+{
+	return Sim.IsValid() && Sim->matchOutcome().state != simcore::MatchState::Running;
+}
+
+void UContentionSimSubsystem::RestartBattle(UWorld& InWorld)
+{
+	if (!BattleMap.IsEmpty())
+	{
+		StartAndShowBattle(InWorld, FString(BattleMap), FString(BattleScenario)); // copies: StartBattle overwrites them
+	}
+}
+
+void UContentionSimSubsystem::LogMatchEnd() const
+{
+	// The same fields as simcli's "victory ..." line, so a run can be checked against it.
+	static constexpr const TCHAR* States[] = {TEXT("running"), TEXT("won"), TEXT("draw")};
+	static constexpr const TCHAR* Reasons[] = {TEXT("none"), TEXT("annihilation"), TEXT("tickets"), TEXT("time")};
+	const simcore::MatchOutcome& O = Sim->matchOutcome();
+	FString Line = FString::Printf(TEXT("victory %s"), States[static_cast<int32>(O.state)]);
+	if (O.state == simcore::MatchState::Won)
+	{
+		Line += FString::Printf(TEXT(" player %u"), static_cast<uint32>(O.winner));
+	}
+	Line += FString::Printf(TEXT(" reason %s tick %u tickets %u %u captured %u neutralised %u points"),
+		Reasons[static_cast<int32>(O.reason)], O.endTick, Sim->sideTickets(0), Sim->sideTickets(1), PointsCaptured,
+		PointsNeutralised);
+	const simcore::VictoryConfig* Victory = Sim->victory();
+	for (uint32 P = 0; Victory && P < Sim->pointStatus().size(); ++P)
+	{
+		const std::optional<simcore::PlayerId> Owner = Sim->pointOwnerPlayer(P);
+		const simcore::PointStatus& St = Sim->pointStatus()[P];
+		Line += FString::Printf(TEXT(" %hs:%s:%d:%u/%u"), Victory->points[P].id.c_str(),
+			Owner ? *FString::FromInt(*Owner) : TEXT("-"), St.meter, St.presentA, St.presentB);
+	}
+	UE_LOG(LogContention, Display, TEXT("Match ended: %s (hash %016llx)"), *Line,
+		static_cast<unsigned long long>(Sim->stateHash()));
 }
 
 TStatId UContentionSimSubsystem::GetStatId() const
@@ -258,6 +361,13 @@ TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents()
 {
 	TArray<simcore::CombatEvent> Out = MoveTemp(PendingEvents);
 	PendingEvents.Reset();
+	return Out;
+}
+
+TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeMatchEvents()
+{
+	TArray<simcore::CombatEvent> Out = MoveTemp(PendingMatchEvents);
+	PendingMatchEvents.Reset();
 	return Out;
 }
 

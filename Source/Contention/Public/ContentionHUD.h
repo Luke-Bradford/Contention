@@ -25,10 +25,12 @@ struct FContentionHudHit
 		SummaryLine, // a summary line of the selection panel: Squads has its squads
 		Button,      // an order bar button: Button
 		Panel,       // the panel or bar background: swallows the click, does nothing
+		PointChip,   // a capture point's chip on the top bar (#129): Point has the point
 	};
 	EKind Kind = EKind::None;
 	TArray<uint32> Squads;
 	ContentionHud::EOrderButton Button = ContentionHud::EOrderButton::Count;
+	uint32 Point = 0;
 };
 
 // Screen overlay for selection and orders (#11): a ring at the feet of every selected soldier, a line from each
@@ -91,6 +93,36 @@ private:
 	FVector2D TextSizePx(const FString& Text, float Px) const;
 	FLinearColor StateColour(ContentionHud::ESquadState State) const;
 	float Px(float ReferencePixels) const { return ReferencePixels * Scale; }
+
+	// Victory HUD (#129, hud.md 7.5 and 9), ContentionHUDVictory.cpp: capture points on the ground, the top bar with
+	// tickets, clock and point chips, point toasts, the end-of-match banner. Reads simcore's victory API only.
+	void DrawVictory(const UContentionSimSubsystem& Sim);
+	void TakeMatchEvents(UContentionSimSubsystem& Sim);
+	void DrawPointMarkers(const UContentionSimSubsystem& Sim);
+	void DrawTopBar(const simcore::World& World);
+	void DrawToasts();
+	void DrawBanner(const simcore::World& World);
+	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
+	// with its name to the right if bName. Returns the box it covers.
+	FBox2D DrawPointChip(const simcore::World& World, uint32 Point, FVector2D Centre, bool bName);
+	// Screen-space polygon pieces for the chips and the ground circles.
+	void FillPolygon(TConstArrayView<FVector2D> Ring, FVector2D Centre, const FLinearColor& Colour);
+	void DrawPolyline(TConstArrayView<FVector2D> Points, const FLinearColor& Colour, float Thickness, bool bClosed);
+	FLinearColor SideColour(const simcore::World& World, int32 Side) const; // 0 = A, 1 = B
+	FLinearColor PointColour(const simcore::World& World, simcore::PointOwner Holder) const; // grey if none
+	int32 LocalSide(const simcore::World& World) const;                    // 0, 1, or INDEX_NONE (a spectator)
+	bool IsContestedFlashOn() const;
+
+	struct FToast
+	{
+		FString Text;
+		FLinearColor Colour;
+		float BornSeconds = 0.f; // real time
+	};
+	int32 VictoryBattle = 0;     // battle serial the toasts and pulses below belong to
+	TArray<FToast> Toasts;       // newest first
+	uint32 SeenTickets[2] = {0, 0};
+	float PulseUntil[2] = {0.f, 0.f}; // real time a side's ticket bar stops pulsing
 
 	// Debug overlays (#14), ContentionHUDOverlays.cpp.
 	void DrawOverlays();

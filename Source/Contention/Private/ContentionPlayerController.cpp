@@ -18,6 +18,7 @@
 #include "HAL/IConsoleManager.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 
@@ -131,12 +132,14 @@ void AContentionPlayerController::BuildInput()
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
+	RestartAction = MakeAction(this, TEXT("Restart"));
 	MapKeys(Mapping, SelectAction, Config->SelectKeys);
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
+	MapKeys(Mapping, RestartAction, Config->RestartKeys);
 	// TODO(#140): JumpToToastKeys bind to the toast feed's jump; validated (Validate) but unbound until then.
 }
 
@@ -166,6 +169,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
+	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 }
 
 AContentionHUD* AContentionPlayerController::GetContentionHud() const
@@ -204,6 +208,17 @@ void AContentionPlayerController::OnCancel(const FInputActionValue&)
 
 void AContentionPlayerController::Cancel()
 {
+	if (IsMatchOver())
+	{
+		if (!AreEndKeysLive())
+		{
+			return; // just ended: this Esc was meant for something else
+		}
+		// hud.md 9.3: once the match is over, Esc quits.
+		UE_LOG(LogContention, Display, TEXT("Match over: quit"));
+		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+		return;
+	}
 	if (ArmedPace.IsSet())
 	{
 		ArmedPace.Reset();
@@ -211,6 +226,48 @@ void AContentionPlayerController::Cancel()
 		return;
 	}
 	SetSelection({});
+}
+
+void AContentionPlayerController::OnRestart(const FInputActionValue&)
+{
+	Restart();
+}
+
+bool AContentionPlayerController::Restart()
+{
+	// hud.md 9.3: Enter restarts, only once the match is over (mid-match it would throw the battle away).
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Sim->IsMatchOver() || !AreEndKeysLive())
+	{
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Match over: restart"));
+	Sim->RestartBattle(*GetWorld());
+	return true;
+}
+
+bool AContentionPlayerController::IsMatchOver() const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	return Sim && Sim->IsMatchOver();
+}
+
+bool AContentionPlayerController::AreEndKeysLive() const
+{
+	return Settings && MatchOverSince >= 0.f
+		&& GetWorld()->GetRealTimeSeconds() - MatchOverSince >= Settings->EndOfMatchKeyDelaySeconds;
+}
+
+void AContentionPlayerController::CentreOnPoint(uint32 Point)
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	AContentionCameraPawn* Camera = Cast<AContentionCameraPawn>(GetPawn());
+	const simcore::VictoryConfig* Victory = Sim ? Sim->GetSim()->victory() : nullptr;
+	if (Camera && Victory && Point < Victory->points.size())
+	{
+		const simcore::Vec2 C = Victory->points[Point].centre;
+		Camera->LookAt(FVector2f(C.x, C.y), {});
+	}
 }
 
 void AContentionPlayerController::ClickAt(FVector2D Pixel, bool bAdd)
@@ -230,6 +287,9 @@ bool AContentionPlayerController::HandleHudClick(const FContentionHudHit& Hit, b
 	case EKind::None:
 		return false;
 	case EKind::Panel:
+		return true;
+	case EKind::PointChip:
+		CentreOnPoint(Hit.Point); // hud.md 9.1
 		return true;
 	case EKind::Button:
 		PressButton(Hit.Button);
@@ -274,6 +334,10 @@ bool AContentionPlayerController::HandleHudClick(const FContentionHudHit& Hit, b
 
 void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button)
 {
+	if (IsMatchOver())
+	{
+		return; // hud.md 9.3: the order bar goes once the match is over
+	}
 	if (!ContentionHud::IsButtonAvailable(Button))
 	{
 		UE_LOG(LogContention, Display, TEXT("Orders: %s is not in the sim yet"), ContentionHud::ButtonLabel(Button));
@@ -558,9 +622,9 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 {
 	UContentionSimSubsystem* Sim = GetSim();
-	if (!Sim || !Settings)
+	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
-		return false;
+		return false; // no orders once the match is over (hud.md 9.3)
 	}
 	// Only finite points inside the playable area (the camera's bounds) become orders: a console typo ("nan") or a
 	// trace that hit something far off the map must not reach the sim.
@@ -619,7 +683,7 @@ void AContentionPlayerController::OnStop(const FInputActionValue&)
 void AContentionPlayerController::OrderStop()
 {
 	UContentionSimSubsystem* Sim = GetSim();
-	if (!Sim || !Settings)
+	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
 		return;
 	}
@@ -643,8 +707,19 @@ void AContentionPlayerController::OrderStop()
 void AContentionPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	RunScheduled();
 	const UContentionSimSubsystem* Sim = GetSim();
+	// When the match end was first seen, for the end keys' grace delay; before RunScheduled so a scheduled
+	// Contention.Restart sees it.
+	if (!Sim || !Sim->IsMatchOver())
+	{
+		MatchOverSince = -1.f;
+	}
+	else if (MatchOverSince < 0.f)
+	{
+		MatchOverSince = GetWorld()->GetRealTimeSeconds();
+	}
+	RunScheduled();
+	Sim = GetSim(); // a scheduled command may have started a new battle
 	if (!Sim)
 	{
 		Selection.Reset();
@@ -693,6 +768,16 @@ FAutoConsoleCommandWithWorldAndArgs SelectCommand(TEXT("Contention.Select"),
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Select <squad> [squad...] (in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld RestartCommand(TEXT("Contention.Restart"),
+	TEXT("Contention.Restart: what Enter does once the match is over (hud.md 9.3): start the same battle again."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		if (!PC || !PC->Restart())
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.Restart: only once a match is over and EndOfMatchKeyDelaySeconds have passed"));
 		}
 	}));
 

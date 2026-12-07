@@ -253,6 +253,95 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* NoCancel = DuplicateObject(Shipped, GetTransientPackage());
 	NoCancel->CancelKeys.Reset();
 	TestTrue(TEXT("Esc (cancel) needs a key"), !NoCancel->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
+	NoRestart->RestartKeys.Reset();
+	TestTrue(TEXT("Enter (restart) needs a key"), !NoRestart->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* NoDelay = DuplicateObject(Shipped, GetTransientPackage());
+	NoDelay->EndOfMatchKeyDelaySeconds = -1.f;
+	TestTrue(TEXT("end-of-match key delay must be set"), !NoDelay->Validate(Camera).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudClockTest, "Contention.Hud.Clock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudClockTest::RunTest(const FString&)
+{
+	// T-HUD-9: remaining time rounds up, elapsed rounds down; red below 2,400 ticks.
+	TestEqual(TEXT("36,000"), ClockText(36000), FString(TEXT("30:00")));
+	TestEqual(TEXT("35,999 rounds up"), ClockText(35999), FString(TEXT("30:00")));
+	TestEqual(TEXT("35,980"), ClockText(35980), FString(TEXT("29:59")));
+	TestEqual(TEXT("2,400"), ClockText(2400), FString(TEXT("2:00")));
+	TestFalse(TEXT("2,400 is white"), IsClockRed(2400, 2400));
+	TestEqual(TEXT("2,399"), ClockText(2399), FString(TEXT("2:00")));
+	TestTrue(TEXT("2,399 is red"), IsClockRed(2399, 2400));
+	TestEqual(TEXT("1"), ClockText(1), FString(TEXT("0:01")));
+	TestEqual(TEXT("0"), ClockText(0), FString(TEXT("0:00")));
+	TestEqual(TEXT("no victory: tick 1,250 counts up"), ElapsedText(1250), FString(TEXT("1:02")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudPointsTest, "Contention.Hud.Points",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudPointsTest::RunTest(const FString&)
+{
+	// Meter ring (scenarios.md 7): |m| / C toward the side it leans to.
+	TestTrue(TEXT("m > 0 leans A"), MeterLean(300) == ELean::A);
+	TestTrue(TEXT("m < 0 leans B"), MeterLean(-1) == ELean::B);
+	TestTrue(TEXT("m = 0 leans nowhere"), MeterLean(0) == ELean::None);
+	TestEqual(TEXT("half"), MeterFill(300, 600), 0.5f);
+	TestEqual(TEXT("full, B"), MeterFill(-600, 600), 1.f);
+	TestEqual(TEXT("empty"), MeterFill(0, 600), 0.f);
+	TestTrue(TEXT("contested needs both"), IsContested(1, 4) && !IsContested(0, 4) && !IsContested(3, 0));
+
+	// Bleed (scenarios.md 4): only the side holding fewer points, by the difference.
+	TestEqual(TEXT("1-1: nobody"), BleedFor(1, 1).Side, INDEX_NONE);
+	TestEqual(TEXT("2-1: B bleeds"), BleedFor(2, 1).Side, 1);
+	TestEqual(TEXT("2-1: by 1"), BleedFor(2, 1).Rate, 1u);
+	TestEqual(TEXT("0-3: A bleeds"), BleedFor(0, 3).Side, 0);
+	TestEqual(TEXT("0-3: by 3"), BleedFor(0, 3).Rate, 3u);
+	TestEqual(TEXT("bleed text"), BleedText(1, 40), FString(TEXT("▼-1/2s")));
+
+	// Toasts (hud.md 9.2).
+	TestEqual(TEXT("we capture"), CapturedToast(TEXT("Village"), true).Text, FString(TEXT("Village captured")));
+	TestTrue(TEXT("we capture: own colour"), CapturedToast(TEXT("Village"), true).bGoodForUs);
+	TestEqual(TEXT("they capture"), CapturedToast(TEXT("Village"), false).Text, FString(TEXT("Enemy captured Village")));
+	TestEqual(TEXT("ours neutralised"), NeutralisedToast(TEXT("Farm"), true).Text, FString(TEXT("Farm lost")));
+	TestFalse(TEXT("ours neutralised: enemy colour"), NeutralisedToast(TEXT("Farm"), true).bGoodForUs);
+	TestEqual(TEXT("theirs neutralised"), NeutralisedToast(TEXT("Ridge"), false).Text, FString(TEXT("Ridge neutralised")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudBannerTest, "Contention.Hud.Banner",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudBannerTest::RunTest(const FString&)
+{
+	// hud.md 9.3: Victory / Defeat / Draw from the local player's view, with the reason.
+	using simcore::MatchEndReason;
+	using simcore::MatchOutcome;
+	using simcore::MatchState;
+	TestFalse(TEXT("running: no banner"), BannerFor(MatchOutcome{}, 0).IsSet());
+
+	const MatchOutcome AdcByTickets{MatchState::Won, 0, MatchEndReason::Tickets, 16760};
+	const TOptional<FBanner> Won = BannerFor(AdcByTickets, 0);
+	TestTrue(TEXT("winner sees Victory"), Won.IsSet() && Won->Result == EBannerResult::Victory);
+	TestEqual(TEXT("victory title"), Won->Title, FString(TEXT("Victory")));
+	TestEqual(TEXT("tickets: held more ground"), Won->Reason, FString(TEXT("Held more ground")));
+	const TOptional<FBanner> Lost = BannerFor(AdcByTickets, 1);
+	TestTrue(TEXT("loser sees Defeat"), Lost.IsSet() && Lost->Result == EBannerResult::Defeat);
+	TestEqual(TEXT("defeat title"), Lost->Title, FString(TEXT("Defeat")));
+
+	const MatchOutcome Annihilation{MatchState::Won, 0, MatchEndReason::Annihilation, 6176};
+	TestEqual(TEXT("annihilation: enemy destroyed"), BannerFor(Annihilation, 0)->Reason, FString(TEXT("Enemy destroyed")));
+	const MatchOutcome Time{MatchState::Won, 1, MatchEndReason::Time, 36000};
+	TestEqual(TEXT("time"), BannerFor(Time, 1)->Reason, FString(TEXT("Time")));
+	const MatchOutcome Even{MatchState::Draw, 0, MatchEndReason::Time, 36000};
+	const TOptional<FBanner> Draw = BannerFor(Even, 0);
+	TestTrue(TEXT("draw"), Draw.IsSet() && Draw->Result == EBannerResult::Draw && Draw->Title == TEXT("Draw"));
 	return true;
 }
 
