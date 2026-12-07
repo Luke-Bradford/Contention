@@ -8,12 +8,14 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "simcore/command.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/path.h"
 #include "simcore/rng.h"
 #include "simcore/types.h"
 #include "simcore/vehicle.h"
@@ -40,6 +42,13 @@ struct Squad {
     bool broken = false;
     bool hasRunFrom = false;
     Vec2 runFrom{};
+    // Path following (#143), only on a World with a grid. While pathTicket != 0 the squad waits for its A*
+    // result and holds where it stands. Then `path` holds the waypoints (pathWaypoints(), the last one is
+    // `destination`) and path[pathNext] is the one the leader walks to now. Empty on gridless worlds,
+    // which keep the straight-line move.
+    std::vector<Vec2> path;
+    std::uint32_t pathNext = 0;
+    std::uint32_t pathTicket = 0;
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -52,6 +61,8 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // Suppression (#85, combat.md 4): StateChanged (`target` = the soldier, `state` = its new state),
 // SquadBroken and SquadRallied (`squad`). Those leave shooter, target and weapon unused (kNoSoldier /
 // kNoWeapon) unless stated.
+// MoveFailed (#143, `squad`): a move (order or fall-back) found no way to its destination, so the squad
+// halted where it stands (hud.md toast).
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -59,7 +70,8 @@ enum class CombatEventType : std::uint8_t {
     CoverHit,
     StateChanged,
     SquadBroken,
-    SquadRallied
+    SquadRallied,
+    MoveFailed
 };
 
 struct CombatEvent {
@@ -102,6 +114,17 @@ struct WorldConfig {
     ChassisParams tracked{.accel = Scalar(1.2), .decel = Scalar(4), .turnRate = Scalar(0.5236)};
     ChassisParams wheeled{.accel = Scalar(1.8), .decel = Scalar(5), .minTurnRadius = Scalar(9)};
     Scalar vehicleArriveRadius = Scalar(1); // metres; a vehicle halts within this of its goal
+    // Pathfinding (#143), used only with a grid. Engine budget, not balance: A* node expansions spent per
+    // tick over all queued requests (path.h), and a cap per request (0 = none: an unreachable goal then
+    // searches the start's whole connected area once, ~262k cells on a 512 x 512 map).
+    std::uint32_t pathExpansionsPerTick = 20000;
+    std::uint32_t pathMaxExpansions = 0;
+    // A destination on a cell the squad cannot enter moves to the nearest one it can, searched in rings
+    // of Chebyshev distance 1 .. this many cells (ties: lowest y, then lowest x).
+    std::uint32_t goalSnapCells = 16;
+    // A vehicle on a path steers at a point this far ahead along it (pursuePath()): max(min, speed x s).
+    Scalar vehicleLookaheadMinM = Scalar(6);
+    Scalar vehicleLookaheadS = Scalar(0.6);
 };
 
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
@@ -164,6 +187,11 @@ class World {
     }
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
+    // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
+    // overlay (#111). Empty without a grid, while the path is being searched, and once the move is over.
+    std::span<const Vec2> squadPath(std::uint32_t s) const;
+    // True while squad `s` waits for its path (it holds position meanwhile).
+    bool squadPathPending(std::uint32_t s) const { return squads_[s].pathTicket != 0; }
 
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
@@ -200,6 +228,16 @@ class World {
     void applyDamage();       // tick step 6: damage, then this tick's suppression gains and casualty points
     void updateSuppression(); // tick step 7: decay, states, broken / rallied
     void fallBack(std::uint32_t squad); // a breaking squad's run away from its runFrom (4.4)
+    // Path following (#143); all no-ops without a grid.
+    void refreshLeader(Squad& s);
+    void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
+    void failMove(std::uint32_t squad);               // halt + MoveFailed
+    void takePaths();                                 // spend the tick's budget, hand out results
+    Mobility mobilityOf(std::uint32_t soldier) const; // the cost layer its paths use
+    bool enterable(CellXY c, Mobility m) const;       // in the grid and passable
+    std::optional<CellXY> snapGoal(CellXY goal, Mobility m) const;
+    Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
+    Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
@@ -246,6 +284,9 @@ class World {
     std::vector<std::pair<Scalar, std::uint32_t>> candidates_;
 
     std::vector<Squad> squads_;
+    // A* request queue (#143) over config_.grid; empty without a grid. Hashed (with the squads' paths)
+    // only when there is a grid.
+    std::optional<PathQueue> paths_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

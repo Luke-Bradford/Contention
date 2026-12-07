@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 namespace simcore {
 namespace {
@@ -202,6 +203,72 @@ std::uint32_t PathQueue::tick(std::uint32_t expansionBudget) {
 std::vector<PathQueue::Completed> PathQueue::takeCompleted() {
     std::vector<Completed> out;
     out.swap(completed_);
+    return out;
+}
+
+bool PathQueue::cancel(std::uint32_t ticket) {
+    for (auto it = pending_.begin(); it != pending_.end(); ++it)
+        if (it->first == ticket) {
+            pending_.erase(it);
+            return true;
+        }
+    return false;
+}
+
+namespace {
+void hashRequest(StateHasher& h, const PathRequest& r) {
+    h.add(r.start.x);
+    h.add(r.start.y);
+    h.add(r.goal.x);
+    h.add(r.goal.y);
+    h.add(static_cast<std::uint8_t>(r.mobility));
+    h.add(r.maxExpansions);
+}
+} // namespace
+
+void PathQueue::hashInto(StateHasher& h) const {
+    h.add(nextTicket_);
+    h.add(static_cast<std::uint64_t>(pending_.size()));
+    for (const auto& [ticket, request] : pending_) {
+        h.add(ticket);
+        hashRequest(h, request);
+    }
+    h.add(static_cast<std::uint8_t>(finder_.active()));
+    if (finder_.active()) {
+        h.add(activeTicket_);
+        hashRequest(h, finder_.request());
+        h.add(finder_.expansions());
+    }
+    h.add(static_cast<std::uint64_t>(completed_.size()));
+    for (const auto& c : completed_) {
+        h.add(c.ticket);
+        h.add(static_cast<std::uint8_t>(c.result.status));
+        h.add(static_cast<std::uint64_t>(c.result.cells.size()));
+    }
+}
+
+bool walkClear(const GameplayGrid& grid, CellXY a, CellXY b, Mobility m) {
+    bool clear = true;
+    walkRay(a, b, [&](CellXY c) {
+        clear = grid.inBounds(c.x, c.y) && grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), m);
+        return clear;
+    });
+    return clear;
+}
+
+std::vector<Vec2> pathWaypoints(const std::vector<GridCell>& cells, Vec2 destination) {
+    std::vector<Vec2> out;
+    const std::size_t n = cells.size();
+    // Keep cell i (1 <= i <= n - 2) if it is the second cell, the second-to-last, or a turn.
+    for (std::size_t i = 1; i + 1 < n; ++i) {
+        const auto dir = [&](std::size_t from) {
+            return std::pair<std::int64_t, std::int64_t>{std::int64_t(cells[from + 1].x) - cells[from].x,
+                                                         std::int64_t(cells[from + 1].y) - cells[from].y};
+        };
+        if (i == 1 || i + 2 == n || dir(i - 1) != dir(i))
+            out.push_back(GameplayGrid::cellCentre(cells[i].x, cells[i].y));
+    }
+    out.push_back(destination);
     return out;
 }
 

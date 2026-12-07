@@ -68,6 +68,7 @@ World::World(const WorldConfig& config)
       gridHash_(config.grid ? config.grid->contentHash() : 0), rng_(config.seed) {
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
+    if (config.grid) paths_.emplace(*config.grid);
 }
 
 void World::submit(const Command& cmd) {
@@ -130,7 +131,15 @@ void World::apply(const Command& cmd) {
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
     s.moving = false;
-    for (auto m : s.members) {
+    if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
+    s.pathTicket = 0;
+    s.path.clear();
+    s.pathNext = 0;
+    holdGoals(squadIndex);
+}
+
+void World::holdGoals(std::uint32_t squadIndex) {
+    for (auto m : squads_[squadIndex].members) {
         // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
         // stepVehicle() halts half an arrive radius short of a goal, so the goal is that far on.
         Vec2 rest = soldierPosition(m);
@@ -205,17 +214,158 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
 }
 
 // Auto is a wedge until the sim can see terrain (column on roads, wedge in the open: follow-up issue).
+//
+// Without a grid the leader walks straight at the destination. With one (#143) the move asks the A* queue
+// for a path on the leader's mobility layer (rules agreed with the lead, to be folded into docs/design):
+// - The destination is clamped into the map (edge cell centres). If its cell is impassable for the
+//   squad, it moves to the centre of the nearest enterable cell within goalSnapCells (Chebyshev rings,
+//   ties lowest y then x). None, a leader outside the map, NoPath or ExpansionLimit: the squad halts
+//   where it stands and a MoveFailed event goes out.
+// - Until the path arrives the squad holds (every goal = where it comes to rest, as on Stop) and its
+//   move cannot end. Requests are answered in submission order, pathExpansionsPerTick per tick.
 void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
     Squad& s = squads_[squadIndex];
-    s.destination = target;
     s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
     s.moving = true;
-    // Goals and heading are set by updateFormations() later this same tick.
+    if (!paths_) {
+        s.destination = target;
+        // Goals and heading are set by updateFormations() later this same tick.
+        return;
+    }
+    if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
+    s.pathTicket = 0;
+    s.path.clear();
+    s.pathNext = 0;
+    const GameplayGrid& grid = *config_.grid;
+    const Scalar half = kCellSizeM * Scalar(0.5);
+    target.x = std::clamp(target.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
+    target.y = std::clamp(target.y, half, static_cast<Scalar>(grid.height()) * kCellSizeM - half);
+    s.destination = target;
+    refreshLeader(s);
+    if (s.leader == kNoSoldier) return; // nobody left to move; updateFormations() skips the squad
+    const Mobility mobility = mobilityOf(s.leader);
+    const CellXY start = cellOf(soldierPosition(s.leader));
+    CellXY goal = cellOf(target);
+    if (!enterable(goal, mobility)) {
+        const auto snapped = snapGoal(goal, mobility);
+        if (!snapped) return failMove(squadIndex);
+        goal = *snapped;
+        s.destination = GameplayGrid::cellCentre(std::uint32_t(goal.x), std::uint32_t(goal.y));
+    }
+    if (!grid.inBounds(start.x, start.y)) return failMove(squadIndex);
+    holdGoals(squadIndex);
+    s.pathTicket = paths_->submit({.start = {std::uint32_t(start.x), std::uint32_t(start.y)},
+                                   .goal = {std::uint32_t(goal.x), std::uint32_t(goal.y)},
+                                   .mobility = mobility,
+                                   .maxExpansions = config_.pathMaxExpansions});
+}
+
+void World::failMove(std::uint32_t squadIndex) {
+    stopSquad(squadIndex);
+    events_.push_back({.type = CombatEventType::MoveFailed,
+                       .shooter = kNoSoldier,
+                       .target = kNoSoldier,
+                       .weapon = kNoWeapon,
+                       .squad = squadIndex});
+}
+
+// The lowest-index living member leads (kNoSoldier once all are dead).
+void World::refreshLeader(Squad& s) {
+    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return;
+    s.leader = kNoSoldier;
+    for (auto m : s.members)
+        if (hp_[m] > 0) {
+            s.leader = m;
+            return;
+        }
+}
+
+Mobility World::mobilityOf(std::uint32_t i) const {
+    if (!drives_[i]) return Mobility::Foot;
+    return vehicleMobility(classOf(i)).value_or(Mobility::Foot);
+}
+
+bool World::enterable(CellXY c, Mobility m) const {
+    const GameplayGrid& grid = *config_.grid;
+    return grid.inBounds(c.x, c.y) && grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), m);
+}
+
+std::optional<CellXY> World::snapGoal(CellXY goal, Mobility m) const {
+    const auto reach = static_cast<std::int32_t>(config_.goalSnapCells);
+    for (std::int32_t r = 1; r <= reach; ++r)
+        for (std::int32_t y = goal.y - r; y <= goal.y + r; ++y)
+            for (std::int32_t x = goal.x - r; x <= goal.x + r; ++x) {
+                const CellXY c{x, y};
+                if (chebyshev(c, goal) == r && enterable(c, m)) return c;
+            }
+    return std::nullopt;
+}
+
+// Spend this tick's expansion budget, then give each finished path to the squad still waiting for it
+// (a result whose squad has had a newer order or a Stop since is dropped).
+void World::takePaths() {
+    paths_->tick(config_.pathExpansionsPerTick);
+    for (auto& done : paths_->takeCompleted()) {
+        for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+            Squad& s = squads_[si];
+            if (s.pathTicket != done.ticket) continue;
+            s.pathTicket = 0;
+            if (done.result.status == PathStatus::Found) {
+                s.path = pathWaypoints(done.result.cells, s.destination);
+                s.pathNext = 0;
+            } else {
+                failMove(si);
+            }
+            break;
+        }
+    }
+}
+
+std::span<const Vec2> World::squadPath(std::uint32_t si) const {
+    const Squad& s = squads_[si];
+    if (!s.moving || s.pathNext >= s.path.size()) return {};
+    return std::span<const Vec2>(s.path).subspan(s.pathNext);
+}
+
+// Breadcrumbs (lead, #143 rule a): followers keep their formation slots, but when the straight walk from a
+// follower to its slot crosses a cell it cannot enter, it heads for the latest of the leader's waypoints up
+// to the one the leader walks to now that it can see along an enterable line (a breadcrumb back through the
+// gap the leader used). No such waypoint: the slot goal stays (blockedStep() then keeps it out of the wall).
+Vec2 World::followerGoal(const Squad& s, std::uint32_t m, Vec2 slotGoal) const {
+    if (s.path.empty()) return slotGoal;
+    const GameplayGrid& grid = *config_.grid;
+    const Mobility mobility = mobilityOf(m);
+    const CellXY at = cellOf(soldierPosition(m));
+    if (walkClear(grid, at, cellOf(slotGoal), mobility)) return slotGoal;
+    const std::size_t last = std::min<std::size_t>(s.pathNext, s.path.size() - 1);
+    for (std::size_t k = last + 1; k-- > 0;)
+        if (walkClear(grid, at, cellOf(s.path[k]), mobility)) return s.path[k];
+    return slotGoal;
+}
+
+// Blocked steps (lead, #143): on a grid a soldier on foot never steps into another cell it cannot enter (or
+// off the map). The step is tried whole, then along x only, then along y only; otherwise it stays put. A
+// diagonal cell change also needs both side cells enterable (no squeezing between two blocked cells).
+Vec2 World::blockedStep(std::uint32_t i, Vec2 from, Vec2 to) const {
+    const Mobility m = mobilityOf(i);
+    const CellXY a = cellOf(from);
+    const auto ok = [&](Vec2 p) {
+        const CellXY b = cellOf(p);
+        if (b == a) return true;
+        if (!enterable(b, m)) return false;
+        if (b.x != a.x && b.y != a.y) return enterable(CellXY{b.x, a.y}, m) && enterable(CellXY{a.x, b.y}, m);
+        return true;
+    };
+    if (ok(to)) return to;
+    if (const Vec2 xOnly{to.x, from.y}; ok(xOnly)) return xOnly;
+    if (const Vec2 yOnly{from.x, to.y}; ok(yOnly)) return yOnly;
+    return from;
 }
 
 // Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per
 // moving squad, in squad order:
-// - The leader (lowest living index) walks straight to the destination; the squad faces that way.
+// - The leader (lowest living index) walks to the destination, straight without a grid or along its A*
+//   waypoints with one (#143); the squad faces the way the leader is walking.
 // - Each follower's goal is its slot around where the leader will be formationLeadSeconds from now (never
 //   past the destination), so the squad flows ahead instead of chasing the leader's back.
 // - Speed: a follower more than catchUpDistance behind its slot around the leader's *current* position
@@ -234,20 +384,34 @@ void World::updateFormations() {
                     break;
                 }
         }
-        if (!s.moving || s.leader == kNoSoldier) continue;
+        if (!s.moving || s.leader == kNoSoldier || s.pathTicket != 0) continue; // waiting: hold
         const Vec2 lead = soldierPosition(s.leader);
-        const Vec2 toGo = s.destination - lead;
-        const Scalar remaining = length(toGo);
+        // With a path (#143) the leader walks to path[pathNext]; on foot it moves on to the next waypoint
+        // once within arriveRadius (a vehicle's pursuePath() does that itself, in moveOne()). `remaining`
+        // runs along the rest of the path, so follower goals still stop at the destination.
+        Vec2 aim = s.destination;
+        if (!s.path.empty()) {
+            const auto size = static_cast<std::uint32_t>(s.path.size());
+            if (!drives_[s.leader])
+                while (s.pathNext + 1 < size &&
+                       lengthSq(s.path[s.pathNext] - lead) <= config_.arriveRadius * config_.arriveRadius)
+                    ++s.pathNext;
+            aim = s.path[std::min(s.pathNext, size - 1)];
+        }
+        const Vec2 toGo = aim - lead;
+        Scalar remaining = length(toGo);
         if (remaining > config_.arriveRadius) s.heading = toGo * (Scalar(1) / remaining);
-        goalX_[s.leader] = s.destination.x;
-        goalY_[s.leader] = s.destination.y;
+        for (std::size_t k = std::size_t(s.pathNext) + 1; k < s.path.size(); ++k)
+            remaining += length(s.path[k] - s.path[k - 1]);
+        goalX_[s.leader] = aim.x;
+        goalY_[s.leader] = aim.y;
         const Scalar ahead = std::min(config_.soldierSpeed * config_.formationLeadSeconds, remaining);
         const Vec2 predicted = lead + s.heading * ahead;
         std::uint32_t slot = 1;
         for (auto m : s.members) {
             if (m == s.leader || hp_[m] <= 0) continue;
             const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
-            const Vec2 goal = predicted + offset;
+            const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
             goalY_[m] = goal.y;
             const Scalar behind = dot(lead + offset - soldierPosition(m), s.heading);
@@ -260,6 +424,7 @@ void World::updateFormations() {
 }
 
 void World::updateMovement() {
+    if (paths_) takePaths();
     updateFormations();
     const Scalar baseStep = config_.soldierSpeed * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
@@ -273,15 +438,20 @@ void World::updateMovement() {
         moveOne(i, baseStep, arriveSq);
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
     }
+    // A move ends when every living member is at its goal. With a grid (#143) it also needs the path
+    // found and its last waypoint reached, and a follower that did not move this tick (blockedStep() kept
+    // it out of a wall) counts as there once the leader is.
     for (auto& s : squads_) {
         if (!s.moving) continue;
+        if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         bool arrived = true;
         for (auto m : s.members) {
-            if (hp_[m] > 0 && !atGoal(m)) {
+            if (hp_[m] > 0 && !atGoal(m) && !(config_.grid && m != s.leader && !moved_[m])) {
                 arrived = false;
                 break;
             }
         }
+        if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
         if (arrived) s.moving = false;
     }
 }
@@ -292,7 +462,14 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // member, its leader.
     if (const auto chassis = chassisFor(i)) {
         VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
-        stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
+        Squad& s = squads_[squadOf_[i]];
+        if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
+            s.pathNext = static_cast<std::uint32_t>(
+                pursuePath(v, *chassis, s.path, s.pathNext,
+                           std::max(config_.vehicleLookaheadMinM, v.speed * config_.vehicleLookaheadS),
+                           config_.vehicleArriveRadius));
+        else
+            stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
         posX_[i] = v.pos.x;
         posY_[i] = v.pos.y;
         headX_[i] = v.heading.x;
@@ -309,14 +486,14 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     const Scalar distSq = dx * dx + dy * dy;
     if (distSq <= arriveSq) return;
     const Scalar dist = std::sqrt(distSq);
-    if (dist <= step) {
-        posX_[i] = goalX_[i];
-        posY_[i] = goalY_[i];
-    } else {
+    Vec2 to{goalX_[i], goalY_[i]};
+    if (dist > step) {
         const Scalar k = step / dist;
-        posX_[i] += dx * k;
-        posY_[i] += dy * k;
+        to = {posX_[i] + dx * k, posY_[i] + dy * k};
     }
+    if (config_.grid) to = blockedStep(i, soldierPosition(i), to);
+    posX_[i] = to.x;
+    posY_[i] = to.y;
 }
 
 std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
@@ -629,8 +806,8 @@ void World::updateSuppression() {
 }
 
 // combat.md 4.4: on breaking, move fallback_m from the living members' centroid directly away from runFrom,
-// clamped into the map. No move if the centroid is on the threat. The World has no pathfinder in its move
-// orders yet, so this is the same straight formation move as a player Move order.
+// clamped into the map. No move if the centroid is on the threat. It is the same move as a player Move
+// order, so with a grid it follows an A* path (#143).
 void World::fallBack(std::uint32_t si) {
     const Squad& s = squads_[si];
     Vec2 sum{};
@@ -645,16 +822,8 @@ void World::fallBack(std::uint32_t si) {
     const Vec2 away = centroid - s.runFrom;
     const Scalar len = length(away);
     if (len <= 0) return;
-    Vec2 dest = centroid + away * (rules_->suppression.fallbackM / len);
-    if (config_.grid) {
-        // Into the edge cells' centres, so the destination lies inside a map cell.
-        const Scalar half = kCellSizeM * Scalar(0.5);
-        const Scalar maxX = static_cast<Scalar>(config_.grid->width()) * kCellSizeM - half;
-        const Scalar maxY = static_cast<Scalar>(config_.grid->height()) * kCellSizeM - half;
-        dest.x = std::clamp(dest.x, half, maxX);
-        dest.y = std::clamp(dest.y, half, maxY);
-    }
-    orderMove(si, dest, s.formation);
+    // orderMove() clamps the destination into the map's edge cell centres and paths it (#143).
+    orderMove(si, centroid + away * (rules_->suppression.fallbackM / len), s.formation);
 }
 
 // Nearest living enemy ground unit within range that the shooter may engage (spotted by its side, in its
@@ -779,7 +948,20 @@ std::uint64_t World::stateHash() const {
             h.add(s.runFrom.y);
         }
     }
-    if (config_.grid) h.add(gridHash_);
+    if (config_.grid) {
+        h.add(gridHash_);
+        // Paths (#143) exist only with a grid, so gridless worlds keep their hashes.
+        for (const auto& s : squads_) {
+            h.add(s.pathTicket);
+            h.add(s.pathNext);
+            h.add(static_cast<std::uint64_t>(s.path.size()));
+            for (const Vec2& p : s.path) {
+                h.add(p.x);
+                h.add(p.y);
+            }
+        }
+        paths_->hashInto(h);
+    }
     h.add(static_cast<std::uint64_t>(squads_.size()));
     for (const auto& s : squads_) {
         h.add(s.owner);

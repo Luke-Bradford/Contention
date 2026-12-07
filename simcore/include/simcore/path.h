@@ -22,6 +22,8 @@
 #include <vector>
 
 #include "simcore/grid.h"
+#include "simcore/hash.h"
+#include "simcore/los.h"
 
 namespace simcore {
 
@@ -73,6 +75,11 @@ class Pathfinder {
     std::uint32_t step(std::uint32_t budget);
     bool done() const { return result_.status != PathStatus::Pending; }
     bool active() const { return active_; }
+    // The request being searched (valid while active()) and the nodes expanded for it so far. Together
+    // they fix the whole search state (the search is a pure function of the two), which is what
+    // PathQueue::hashInto() records.
+    const PathRequest& request() const { return req_; }
+    std::uint32_t expansions() const { return result_.expansions; }
     // Moves the result out; the finder is idle afterwards.
     PathResult take();
 
@@ -122,6 +129,9 @@ class PathQueue {
 
     // Returns a ticket; tickets count up from 1 in submission order.
     std::uint32_t submit(const PathRequest& request);
+    // Drop a request that has not started yet (true if it was queued). A request already being searched
+    // runs on and its result still arrives; the caller ignores it.
+    bool cancel(std::uint32_t ticket);
     // Spend up to `expansionBudget` node expansions. Returns how many were used.
     std::uint32_t tick(std::uint32_t expansionBudget);
 
@@ -135,6 +145,10 @@ class PathQueue {
     std::size_t pending() const { return pending_.size() + (finder_.active() ? 1u : 0u); }
     Pathfinder& finder() { return finder_; }
 
+    // Adds everything that decides future results to a state hash: queued requests, the active request
+    // and its progress, results not yet taken, and the next ticket.
+    void hashInto(StateHasher& h) const;
+
   private:
     Pathfinder finder_;
     std::deque<std::pair<std::uint32_t, PathRequest>> pending_;
@@ -142,5 +156,19 @@ class PathQueue {
     std::uint32_t nextTicket_ = 1;
     std::vector<Completed> completed_;
 };
+
+// True if a walker may go in a straight line from the centre of cell `a` to the centre of cell `b`: every
+// cell the combat.md 1.1 walk visits after `a` (corner cells included, so a diagonal never squeezes
+// between two blocked cells) is inside the grid and passable for `m`. `a` itself is not checked: a unit
+// may stand on an impassable cell and walk off it.
+bool walkClear(const GameplayGrid& grid, CellXY a, CellXY b, Mobility m);
+
+// World-metre waypoints for a found path (#143). `cells` is start .. goal (PathResult::cells) and
+// `destination` a point inside the goal cell; the walker starts somewhere in the first cell. Keeps, as
+// cell centres, the second cell, every cell where the step direction changes (collinear runs collapse;
+// no string-pulling) and the second-to-last cell, then ends with `destination` itself. So each segment
+// is a hop to a neighbouring cell or one straight / diagonal run of path cells, and never leaves the
+// cells A* allowed. A one-cell path gives just {destination}.
+std::vector<Vec2> pathWaypoints(const std::vector<GridCell>& cells, Vec2 destination);
 
 } // namespace simcore

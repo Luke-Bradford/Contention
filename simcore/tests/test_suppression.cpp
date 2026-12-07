@@ -91,9 +91,19 @@ Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Tick tick = 0) {
     return c;
 }
 
+// Every terrain class at normal speed for every mobility, no slope limit.
+TerrainRules openRules() {
+    TerrainRules r;
+    for (auto& row : r.multiplier)
+        row.fill(Scalar(1));
+    r.maxGradePct.fill(Scalar(1000));
+    return r;
+}
+
 GameplayGrid openGrid() {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
+    g->rebuildCosts(openRules()); // walkable everywhere: moves follow A* paths on a grid (#143)
     return *g;
 }
 

@@ -64,6 +64,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_spotting.cpp
         tests/test_suppression.cpp
         tests/test_path.cpp
+        tests/test_pathmove.cpp
         tests/test_rng.cpp
         tests/test_scenario.cpp
         tests/test_world.cpp

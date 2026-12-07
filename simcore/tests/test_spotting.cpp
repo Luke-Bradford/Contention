@@ -50,9 +50,19 @@ const DataTables& tables() {
     return t;
 }
 
+// Every terrain class at normal speed for every mobility, no slope limit.
+TerrainRules openRules() {
+    TerrainRules r;
+    for (auto& row : r.multiplier)
+        row.fill(Scalar(1));
+    r.maxGradePct.fill(Scalar(1000));
+    return r;
+}
+
 GameplayGrid openGrid(std::uint32_t w = 256, std::uint32_t h = 128) {
     auto g = GameplayGrid::create(w, h);
     REQUIRE(g);
+    g->rebuildCosts(openRules()); // walkable everywhere: moves follow A* paths on a grid (#143)
     return *g;
 }
 
