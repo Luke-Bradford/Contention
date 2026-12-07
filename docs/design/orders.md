@@ -163,9 +163,9 @@ moment you have no time to click.
 **Destination** = `centroid + normalise(centroid − threat) × fallback_m` (50 m); with no threat, or
 if the threat is exactly at the centroid, `centroid − heading × fallback_m`. `fallback_m` is
 `suppression.broken.fallback_m`, the one distance for both the order and a broken squad's run (no
-separate key, so they cannot drift). Clamped into the map the
-same way as the broken fall-back (`combat.md` §4.4). The squad moves there as a `Move` does, in its
-current formation, with **pace fast** and `fallingBack = true`; the focus is cleared.
+separate key, so they cannot drift). Clamped into the map the same way as the broken fall-back
+(`combat.md` §4.4). The squad moves there as a `Move` does, in its current formation, with
+**pace fast** and `fallingBack = true`; the focus is cleared.
 
 While `fallingBack`:
 - members pick no targets (§4.1 rule 2);
