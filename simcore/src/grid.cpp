@@ -52,6 +52,7 @@ std::optional<GameplayGrid> GameplayGrid::create(std::uint32_t width, std::uint3
     const std::size_t n = std::size_t(width) * height;
     g.height_m_.assign(n, Scalar(0));
     g.terrain_.assign(n, TerrainClass::Open);
+    g.feature_.assign(n, Feature::None);
     for (auto& layer : g.cost_)
         layer.assign(n, kImpassable);
     return g;
@@ -104,6 +105,7 @@ std::uint64_t GameplayGrid::contentHash() const {
     for (Scalar v : height_m_)
         h.add(v);
     h.addBytes(terrain_.data(), terrain_.size());
+    h.addBytes(feature_.data(), feature_.size());
     for (const auto& layer : cost_)
         h.addBytes(layer.data(), layer.size());
     return h.value();

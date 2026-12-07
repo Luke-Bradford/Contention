@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "simcore/hash.h"
+#include "simcore/json.h"
 
 namespace simcore {
 namespace {
@@ -65,6 +66,18 @@ static_assert(std::size(kTerrainClasses) == kTerrainClassCount, "every TerrainCl
 constexpr std::pair<std::string_view, Mobility> kMobilities[] = {
     {"foot", Mobility::Foot}, {"wheeled", Mobility::Wheeled}, {"tracked", Mobility::Tracked}};
 static_assert(std::size(kMobilities) == kMobilityCount, "every Mobility needs a spelling");
+static_assert(std::size(kUnitClasses) == kUnitClassCount, "every UnitClass needs a spelling");
+
+constexpr std::pair<std::string_view, CoverClass> kCoverClasses[] = {
+    {"none", CoverClass::None}, {"light", CoverClass::Light}, {"heavy", CoverClass::Heavy}};
+static_assert(std::size(kCoverClasses) == kCoverClassCount, "every CoverClass needs a spelling");
+
+// Feature::None has no entry in the file: it is the absence of a feature.
+constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature::Hedge},
+                                                              {"wall", Feature::Wall},
+                                                              {"building", Feature::Building},
+                                                              {"hulk", Feature::Hulk}};
+static_assert(std::size(kFeatures) + 1 == kFeatureCount, "every Feature but None needs a spelling");
 
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
@@ -429,12 +442,190 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
     checkComplete(seen, kMobilities, file, "id", out.errors);
 }
 
+namespace {
+
+// Typed access to a parsed JSON document, collecting "file: path: message" errors instead of throwing.
+class JsonReader {
+  public:
+    JsonReader(std::string_view file, std::vector<std::string>& errors) : file_(file), errors_(errors) {}
+
+    bool ok() const { return ok_; }
+
+    void fail(std::string_view path, const std::string& message) {
+        errors_.push_back(std::string(file_) + ": " + std::string(path) + ": " + message);
+        ok_ = false;
+    }
+
+    // The member `key` of `obj` (which lives at `path`), reporting it if missing.
+    const JsonValue* member(const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = obj.find(key);
+        if (!v) fail(path.empty() ? "(top level)" : path, "missing '" + std::string(key) + "'");
+        return v;
+    }
+
+    // Like member(), and the member must be an object.
+    const JsonValue* object(const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = member(obj, key, path);
+        if (v && v->kind != JsonValue::Kind::Object) {
+            fail(join(path, key), "must be an object");
+            return nullptr;
+        }
+        return v;
+    }
+
+    Scalar number(const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return 0;
+        Scalar out = 0;
+        if (v->kind == JsonValue::Kind::Number) {
+            const auto& t = v->text;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+            if (ec == std::errc{} && p == t.data() + t.size() && std::isfinite(out)) return out;
+        }
+        fail(join(path, key), "must be a finite number");
+        return 0;
+    }
+
+    std::int32_t integer(const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return 0;
+        std::int32_t out = 0;
+        if (v->kind == JsonValue::Kind::Number) {
+            const auto& t = v->text;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
+            if (ec == std::errc{} && p == t.data() + t.size()) return out;
+        }
+        fail(join(path, key), "must be an integer");
+        return 0;
+    }
+
+    bool boolean(const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return false;
+        if (v->kind == JsonValue::Kind::Bool) return v->boolean;
+        fail(join(path, key), "must be true or false");
+        return false;
+    }
+
+    template <typename E, std::size_t N>
+    E oneOf(const JsonValue& obj, std::string_view key, std::string_view path,
+            const std::pair<std::string_view, E> (&table)[N]) {
+        const JsonValue* v = member(obj, key, path);
+        if (!v) return table[0].second;
+        if (v->kind == JsonValue::Kind::String)
+            for (const auto& [name, value] : table)
+                if (name == v->text) return value;
+        std::string allowed;
+        for (const auto& entry : table)
+            allowed += (allowed.empty() ? "" : ", ") + std::string(entry.first);
+        fail(join(path, key), "must be one of: " + allowed);
+        return table[0].second;
+    }
+
+    // A keyed table such as "terrain": every spelling in `names` must have an object entry (the sim has no
+    // defaults), and no other key may appear. readRow(row object, its path, enum value) reads each entry.
+    template <typename E, std::size_t N, typename ReadRow>
+    void table(const JsonValue& root, std::string_view key, const std::pair<std::string_view, E> (&names)[N],
+               ReadRow&& readRow) {
+        const JsonValue* t = object(root, key, "");
+        if (!t) return;
+        for (const auto& member : t->members) {
+            const bool known = std::any_of(std::begin(names), std::end(names),
+                                           [&](const auto& entry) { return entry.first == member.first; });
+            if (!known) fail(key, "unknown entry '" + member.first + "'");
+        }
+        for (const auto& [name, value] : names)
+            if (const JsonValue* row = object(*t, name, key)) readRow(*row, join(key, name), value);
+    }
+
+    static std::string join(std::string_view path, std::string_view key) {
+        return path.empty() ? std::string(key) : std::string(path) + "." + std::string(key);
+    }
+
+  private:
+    std::string_view file_;
+    std::vector<std::string>& errors_;
+    bool ok_ = true;
+};
+
+} // namespace
+
+void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::string syntax;
+    const auto doc = parseJson(text, syntax);
+    if (!doc) {
+        out.errors.push_back(std::string(file) + ": invalid JSON at " + syntax);
+        return;
+    }
+    if (doc->kind != JsonValue::Kind::Object) {
+        out.errors.push_back(std::string(file) + ": top level must be an object");
+        return;
+    }
+    JsonReader r(file, out.errors);
+    if (const JsonValue* v = r.member(*doc, "version", "");
+        v && !(v->kind == JsonValue::Kind::Number && v->text == "1"))
+        r.fail("version", "must be 1");
+
+    CombatRules c;
+    if (const JsonValue* los = r.object(*doc, "los", "")) {
+        c.peekCells = r.integer(*los, "peek_cells", "los");
+        c.coverReachCells = r.integer(*los, "cover_reach_cells", "los");
+    }
+    if (const JsonValue* sp = r.object(*doc, "spotting", "")) {
+        const std::int32_t every = r.integer(*sp, "update_every_ticks", "spotting");
+        // Ranges are the schema's job, but a zero here would divide by zero in the sim, so it is checked.
+        if (every < 1) r.fail("spotting.update_every_ticks", "must be at least 1");
+        c.spotEveryTicks = every < 1 ? 1u : std::uint32_t(every);
+        c.memoryS = r.number(*sp, "memory_s", "spotting");
+        c.fireRevealS = r.number(*sp, "fire_reveal_s", "spotting");
+    }
+    if (const JsonValue* po = r.object(*doc, "posture", "")) {
+        c.postureFiring = r.number(*po, "firing", "posture");
+        c.postureMoving = r.number(*po, "moving", "posture");
+        c.postureStationary = r.number(*po, "stationary", "posture");
+        c.posturePinned = r.number(*po, "pinned", "posture");
+    }
+    r.table(*doc, "cover", kCoverClasses, [&](const JsonValue& row, const std::string& path, CoverClass cls) {
+        CoverEffect& e = c.cover[static_cast<std::size_t>(cls)];
+        e.hitMult = r.number(row, "hit_mult", path);
+        e.blockChance = r.number(row, "block_chance", path);
+        e.blockPen = r.integer(row, "block_pen", path);
+        e.suppMult = r.number(row, "supp_mult", path);
+        e.recoveryMult = r.number(row, "recovery_mult", path);
+    });
+    r.table(*doc, "terrain", kTerrainClasses,
+            [&](const JsonValue& row, const std::string& path, TerrainClass t) {
+                TerrainSight& e = c.terrain[static_cast<std::size_t>(t)];
+                e.cover = r.oneOf(row, "cover", path, kCoverClasses);
+                e.concealment = r.number(row, "concealment", path);
+                e.opacityPerM = r.number(row, "opacity_per_m", path);
+            });
+    r.table(*doc, "features", kFeatures, [&](const JsonValue& row, const std::string& path, Feature f) {
+        FeatureSight& e = c.features[static_cast<std::size_t>(f)];
+        e.cover = r.oneOf(row, "cover", path, kCoverClasses);
+        e.concealment = r.number(row, "concealment", path);
+        e.opacity = r.number(row, "opacity", path);
+        e.peek = r.boolean(row, "peek", path);
+    });
+    r.table(*doc, "unit_classes", kUnitClasses,
+            [&](const JsonValue& row, const std::string& path, UnitClass u) {
+                ClassSight& e = c.classes[static_cast<std::size_t>(u)];
+                e.air = r.boolean(row, "air", path);
+                e.spotRangeM = r.number(row, "spot_range_m", path);
+                e.signature = r.number(row, "signature", path);
+                e.suppressible = r.boolean(row, "suppressible", path);
+                e.usesCover = r.boolean(row, "uses_cover", path);
+            });
+    if (r.ok()) out.tables.combat = c;
+}
+
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     DataLoadResult out;
     std::string text;
     for (const auto& [name, parse] :
          {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
-          std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"mobility.csv", &parseMobilityCsv}}) {
+          std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"mobility.csv", &parseMobilityCsv},
+          std::pair{"combat_rules.json", &parseCombatRulesJson}}) {
         if (!readFile(dir / name, text)) {
             out.errors.push_back((dir / name).generic_string() + ": cannot open file");
             continue;
@@ -483,6 +674,44 @@ std::uint64_t DataTables::contentHash() const {
             h.add(m);
     for (auto g : terrain.maxGradePct)
         h.add(g);
+    // Tables without combat rules keep the hash they had before #83, so their replays stay valid.
+    if (combat) {
+        const CombatRules& c = *combat;
+        h.add(c.peekCells);
+        h.add(c.coverReachCells);
+        h.add(c.spotEveryTicks);
+        h.add(c.memoryS);
+        h.add(c.fireRevealS);
+        h.add(c.postureFiring);
+        h.add(c.postureMoving);
+        h.add(c.postureStationary);
+        h.add(c.posturePinned);
+        for (const auto& e : c.cover) {
+            h.add(e.hitMult);
+            h.add(e.blockChance);
+            h.add(e.blockPen);
+            h.add(e.suppMult);
+            h.add(e.recoveryMult);
+        }
+        for (const auto& e : c.terrain) {
+            h.add(static_cast<std::uint8_t>(e.cover));
+            h.add(e.concealment);
+            h.add(e.opacityPerM);
+        }
+        for (const auto& e : c.features) {
+            h.add(static_cast<std::uint8_t>(e.cover));
+            h.add(e.concealment);
+            h.add(e.opacity);
+            h.add(static_cast<std::uint8_t>(e.peek));
+        }
+        for (const auto& e : c.classes) {
+            h.add(static_cast<std::uint8_t>(e.air));
+            h.add(e.spotRangeM);
+            h.add(e.signature);
+            h.add(static_cast<std::uint8_t>(e.suppressible));
+            h.add(static_cast<std::uint8_t>(e.usesCover));
+        }
+    }
     return h.value();
 }
 

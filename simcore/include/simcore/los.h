@@ -1,0 +1,99 @@
+#pragma once
+// Line of sight, cover cells and concealment on the gameplay grid (docs/design/combat.md sections 1 and
+// 3.1, #83).
+//
+// LOS is a pure function of the grid and two cells. It is 2D: heights are ignored for now. Everything
+// here is integer maths on cell coordinates plus one sum in Scalar per ray, so every platform visits the
+// same cells and gets the same bits (ADR-0003).
+//
+// The grid is optional: a null grid is an endless open plain (no forest, no features), which is what the
+// World uses until a map is loaded (#90). Cells outside a grid count as open ground with no feature, so a
+// ray may leave the map without special cases.
+
+#include <cstdint>
+#include <cstdlib>
+
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/types.h"
+
+namespace simcore {
+
+// A cell coordinate that may lie outside any grid (or there may be no grid at all).
+struct CellXY {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    friend constexpr bool operator==(CellXY, CellXY) = default;
+};
+
+// The cell a world point falls in: cell (x, y) covers metres [2x, 2x + 2) x [2y, 2y + 2).
+CellXY cellOf(Vec2 worldMetres);
+
+// Chebyshev distance max(|dx|, |dy|) in cells: what "within k cells" means in combat.md.
+inline std::int32_t chebyshev(CellXY a, CellXY b) {
+    const std::int32_t dx = std::abs(a.x - b.x), dy = std::abs(a.y - b.y);
+    return dx > dy ? dx : dy;
+}
+
+// The supercover ray walk of combat.md 1.1 from the centre of `a` to the centre of `b`. Calls
+// visit(CellXY) for every visited cell in order; `a` itself is not visited and `b` is the last call. At an
+// exact corner it visits the x-side cell, then the y-side cell, then the diagonal one. `visit` returns
+// false to stop the walk early. Returns the number of visit calls made (S, if the walk ran to the end).
+template <typename Visit> std::uint32_t walkRay(CellXY a, CellXY b, Visit&& visit) {
+    const std::int64_t dx = std::int64_t(b.x) - a.x, dy = std::int64_t(b.y) - a.y;
+    const std::int32_t sx = dx > 0 ? 1 : (dx < 0 ? -1 : 0), sy = dy > 0 ? 1 : (dy < 0 ? -1 : 0);
+    const std::int64_t nx = dx < 0 ? -dx : dx, ny = dy < 0 ? -dy : dy;
+    CellXY c = a;
+    std::int64_t ix = 0, iy = 0;
+    std::uint32_t visits = 0;
+    while (ix < nx || iy < ny) {
+        // Which cell edge the segment crosses next, both sides scaled by 2 * nx * ny (no division).
+        const std::int64_t toX = (2 * ix + 1) * ny, toY = (2 * iy + 1) * nx;
+        if (toX < toY) {
+            c.x += sx;
+            ++ix;
+            ++visits;
+            if (!visit(c)) return visits;
+        } else if (toX > toY) {
+            c.y += sy;
+            ++iy;
+            ++visits;
+            if (!visit(c)) return visits;
+        } else {
+            ++visits;
+            if (!visit(CellXY{c.x + sx, c.y})) return visits;
+            ++visits;
+            if (!visit(CellXY{c.x, c.y + sy})) return visits;
+            c.x += sx;
+            c.y += sy;
+            ++ix;
+            ++iy;
+            ++visits;
+            if (!visit(c)) return visits;
+        }
+    }
+    return visits;
+}
+
+// Terrain class and feature of a cell: open ground with no feature without a grid or outside it.
+TerrainClass terrainOfCell(const GameplayGrid* grid, CellXY c);
+Feature featureOfCell(const GameplayGrid* grid, CellXY c);
+
+// Opacity of the ray from cell a to cell b (combat.md 1.2): terrain opacity_per_m x l over the
+// intermediate cells, where l = (distance between the cell centres) / S, plus each feature's opacity
+// unless it peeks and lies within rules.peekCells of a or of b. 0 when a == b. Not clamped: LOS is clear
+// while the result is < 1. Symmetric: losOpacity(a, b) == losOpacity(b, a).
+Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b);
+
+// combat.md 3.1: the cover and concealment a target in cell `target` has against a threat in cell
+// `threat`. The cover cells are the target's cell plus the cells the walk from target to threat visits
+// within rules.coverReachCells of the target. Cover is the best of the target cell's terrain and the
+// features in the cover cells (None when !usesCover); concealment is the largest of the same.
+struct CoverResult {
+    CoverClass cover = CoverClass::None;
+    Scalar concealment = 0;
+};
+CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
+                         bool usesCover);
+
+} // namespace simcore
