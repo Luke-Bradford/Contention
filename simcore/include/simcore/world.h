@@ -151,6 +151,12 @@ class World {
     // Read-only views for the presentation layer and tests.
     std::size_t soldierCount() const { return posX_.size(); }
     Vec2 soldierPosition(std::uint32_t i) const { return {posX_[i], posY_[i]}; }
+    // Where soldier i is heading this tick (#111, formation-slot overlay): a moving leader's current
+    // waypoint or destination; a follower's formation slot around where the leader will be, or the path
+    // waypoint it cuts back to when the slot is out of walking reach; at rest, where it stops (a vehicle's
+    // full-braking rest point). Set during step() before soldiers move; the spawn position until a move.
+    // Meaningless for dead soldiers.
+    Vec2 soldierGoal(std::uint32_t i) const { return {goalX_[i], goalY_[i]}; }
     // Vehicles: hull centre is soldierPosition(), hull facing is soldierHeading() (unit vector, x east,
     // y north) and soldierSpeed() is forward speed in m/s. Infantry keep their spawn heading and speed 0.
     Vec2 soldierHeading(std::uint32_t i) const { return {headX_[i], headY_[i]}; }

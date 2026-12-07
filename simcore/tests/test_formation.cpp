@@ -118,6 +118,41 @@ TEST_CASE("formation: a column on the march strings out behind the leader") {
     }
 }
 
+TEST_CASE("formation: soldierGoal shows each member's slot (#111)") {
+    const WorldConfig cfg{};
+    World w({.seed = 3});
+    w.submit(spawn(0, {0, 0}, 4));
+    // Before any move the goal is where the soldier stands.
+    w.step();
+    for (std::uint32_t i = 0; i < 4; ++i)
+        checkAt(w.soldierGoal(i), w.soldierPosition(i));
+
+    w.submit(move(2, 0, {400, 0}, Formation::Wedge));
+    w.stepN(600); // 30 s: under way, far from the end
+    const Squad& s = w.squads()[0];
+    REQUIRE(s.moving);
+    // No grid: the leader aims straight at the destination.
+    checkAt(w.soldierGoal(s.leader), {400, 0});
+    // Followers: slot offsets (x right, y forward) turned onto the squad heading, around one shared point
+    // formationLeadSeconds ahead of the leader.
+    const Vec2 h = s.heading;
+    const auto toWorld = [&](Vec2 local) { return Vec2{h.y, -h.x} * local.x + h * local.y; };
+    const Vec2 ahead = w.soldierGoal(1) - toWorld(formationOffset(Formation::Wedge, 1, cfg));
+    for (std::uint32_t k = 2; k < 4; ++k)
+        checkAt(w.soldierGoal(k) - toWorld(formationOffset(Formation::Wedge, k, cfg)), ahead);
+    // The point was taken before this tick's step, so allow the leader one step of travel.
+    const Vec2 gap = ahead - w.soldierPosition(s.leader);
+    const Scalar lead = gap.x * h.x + gap.y * h.y; // along the heading
+    CHECK(lead == doctest::Approx(cfg.soldierSpeed * cfg.formationLeadSeconds).epsilon(0.05));
+
+    // Arrived: the goals are the halt slots (spawn jitter tilts the heading a hair).
+    const World done = marchEast(Formation::Wedge);
+    checkAt(done.soldierGoal(0), {100, 0}, kHalted);
+    checkAt(done.soldierGoal(1), {95, -5}, kHalted);
+    checkAt(done.soldierGoal(2), {95, 5}, kHalted);
+    checkAt(done.soldierGoal(3), {90, -10}, kHalted);
+}
+
 TEST_CASE("formation: followers behind their slot catch up, the leader keeps the base speed") {
     const WorldConfig cfg{};
     World w({.seed = 3});
