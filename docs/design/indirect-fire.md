@@ -76,7 +76,7 @@ replaces the hit roll); for `direct_soft` cannons they still drive the armour-pi
 ## 3. Indirect fire (mortars, howitzers, rockets)
 
 ### 3.1 The order: `FireMission`
-New command `FireMission` (squad, `target` = P). Unreal: `T` arms it, the next left click on ground sends
+New command `FireMission` (squad, `target` = P, `shell`: HE by default; smoke shells are `combat.md` §6.5, #181). Unreal: `T` arms it, the next left click on ground sends
 it (§9). Checked in step 1 of the tick (`orders.md` §7), after the ownership check and the broken filter;
 each refusal emits `OrderDropped` (squad, `FireMission`):
 1. the squad is broken: dropped (`orders.md` §6.2 rule B: it is not steering the run);
@@ -266,7 +266,7 @@ inner 3 m: halted in the open `p = 0.6`. A mate 5 m from I: `f = (15 − 5)/12 =
 Suppression 9 × (1 − d/30) to everyone within 30 m.
 
 ## 7. New state, events, commands
-- **Command:** `CommandType::FireMission = 7` (append only), uses the existing `target`.
+- **Command:** `CommandType::FireMission = 7` (append only), uses the existing `target`; `shell` (HE / Smoke) is added by `combat.md` §6.5 (#181).
 - **Squad:** `missionActive`, `missionPoint`, `roundsLeft`, `hasRanging`, `rangingPoint`, `rangedCount` (k),
   `setUpTick`.
 - **World:** the rounds-in-flight list (§3.6) and the next round id.
@@ -357,7 +357,7 @@ allow ± 1 for float accumulation; rates use 20,000 trials and the tolerance giv
 
 ## 11. Not in M1
 Off-map artillery and air support (call-ins on a timer; the only way artillery fits map 01), counter-battery
-fire and radar, smoke and illumination rounds, ammunition and resupply (rounds are **unlimited**: a
+fire and radar, illumination rounds (smoke rounds: `combat.md` §6.5, #181), ammunition and resupply (rounds are **unlimited**: a
 mission's `mission_rounds` is a sheaf, not a magazine), the player choosing the number of rounds or a
 sheaf shape (linear, open), airburst, tree bursts in woods (they would make forest *worse* than open under
 shellfire), trenches, foxholes and overhead cover, garrisoned buildings and building damage, craters as

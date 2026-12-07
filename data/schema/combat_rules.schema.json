@@ -2,9 +2,29 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Line of sight, spotting, cover and suppression rules (data/combat_rules.json, #72). Every number is explained in docs/design/combat.md. Keys of terrain and unit_classes must cover every value of the matching enum in terrain.schema.json and units.schema.json.",
   "type": "object",
-  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage", "he"],
+  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage", "he", "smoke"],
   "additionalProperties": false,
   "$defs": {
+    "smokeCarrier": {
+      "type": "object",
+      "required": ["source", "charges"],
+      "additionalProperties": false,
+      "properties": {
+        "source": {"enum": ["grenade", "discharger", "none"]},
+        "charges": {"type": "integer", "minimum": 0, "maximum": 20, "description": "Smoke uses per squad per battle (a discharger salvo is one use). 0 with source none."}
+      }
+    },
+    "smokeCloud": {
+      "type": "object",
+      "description": "Smoke cloud shape and life: docs/design/combat.md section 6.2. radius_m is a whole number of 2 m cells (even; validator); build_s + fade_s <= life_s (validator).",
+      "required": ["radius_m", "build_s", "life_s", "fade_s"],
+      "properties": {
+        "radius_m": {"type": "integer", "minimum": 2, "maximum": 100, "description": "Full radius in metres; the cloud covers cells within radius_m / 2 cells of its centre cell (Euclidean, in whole cells)."},
+        "build_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Seconds from start to full radius (grows in whole cells)."},
+        "life_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "Seconds from start until the cloud is removed."},
+        "fade_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 300, "description": "Last seconds of life_s over which density falls linearly from 1 to 0."}
+      }
+    },
     "heIndirect": {
       "type": "object",
       "description": "Indirect HE weapon (mortar, howitzer, rocket): docs/design/indirect-fire.md sections 2-3, 5.",
@@ -369,6 +389,77 @@
           "description": "Weapon id (weapons.csv) -> HE delivery and blast.",
           "propertyNames": {"pattern": "^[a-z0-9_]+$"},
           "additionalProperties": {"oneOf": [{"$ref": "#/$defs/heIndirect"}, {"$ref": "#/$defs/heDirect"}]}
+        }
+      }
+    },
+    "smoke": {
+      "description": "Smoke that blocks sight (#181). Rules, worked examples and tests: docs/design/combat.md section 6. Cross-file checks (class keys, unit ids, shell weapon ids, even radii, build + fade within life) are validator work, not schema.",
+      "type": "object",
+      "required": ["opacity_per_m", "max_clouds", "sources", "carriers", "unit_overrides", "shells"],
+      "additionalProperties": false,
+      "properties": {
+        "opacity_per_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "LOS opacity per metre of ray inside smoke of density 1 (forest is 0.02)."},
+        "max_clouds": {"type": "integer", "minimum": 1, "maximum": 4096, "description": "Most clouds alive at once; adding one more removes the oldest."},
+        "sources": {
+          "type": "object",
+          "required": ["grenade", "discharger"],
+          "additionalProperties": false,
+          "properties": {
+            "grenade": {
+              "allOf": [{"$ref": "#/$defs/smokeCloud"}],
+              "type": "object",
+              "description": "Hand-thrown smoke grenade (infantry): section 6.3.",
+              "required": ["throw_range_m", "delay_s", "cooldown_s"],
+              "unevaluatedProperties": false,
+              "properties": {
+                "throw_range_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "The throwing member must be at most this far from the target point."},
+                "delay_s": {"type": "number", "minimum": 0.05, "maximum": 30, "description": "Throw flight and fuze: the cloud starts this long after the order (at least 1 tick)."},
+                "cooldown_s": {"type": "number", "minimum": 0, "maximum": 600, "description": "The squad cannot use smoke again for this long."}
+              }
+            },
+            "discharger": {
+              "allOf": [{"$ref": "#/$defs/smokeCloud"}],
+              "type": "object",
+              "description": "Vehicle smoke grenade dischargers: one salvo makes one cloud per offset (section 6.4).",
+              "required": ["delay_s", "cooldown_s", "offsets_m"],
+              "unevaluatedProperties": false,
+              "properties": {
+                "delay_s": {"type": "number", "minimum": 0.05, "maximum": 30},
+                "cooldown_s": {"type": "number", "minimum": 0, "maximum": 600},
+                "offsets_m": {
+                  "type": "array", "minItems": 1, "maxItems": 16,
+                  "description": "[forward_m, left_m] from the vehicle, forward = toward the ordered point. forward_m > 0 (validator).",
+                  "items": {"type": "array", "prefixItems": [{"type": "number", "minimum": -200, "maximum": 200}, {"type": "number", "minimum": -200, "maximum": 200}], "minItems": 2, "maxItems": 2}
+                }
+              }
+            }
+          }
+        },
+        "carriers": {
+          "type": "object",
+          "description": "Unit class (unit_classes key) -> its smoke source and charges per squad. Classes not listed carry no smoke.",
+          "propertyNames": {"pattern": "^[a-z_]+$"},
+          "additionalProperties": {"$ref": "#/$defs/smokeCarrier"}
+        },
+        "unit_overrides": {
+          "type": "object",
+          "description": "units.csv id -> source and charges, replacing its class's entry. Source none: no smoke.",
+          "propertyNames": {"pattern": "^[a-z0-9_]+$"},
+          "additionalProperties": {"$ref": "#/$defs/smokeCarrier"}
+        },
+        "shells": {
+          "type": "object",
+          "description": "Indirect weapon id (he.weapons, delivery indirect) -> smoke round: FireMission with shell smoke (section 6.5).",
+          "propertyNames": {"pattern": "^[a-z0-9_]+$"},
+          "additionalProperties": {
+            "allOf": [{"$ref": "#/$defs/smokeCloud"}],
+            "type": "object",
+            "required": ["mission_rounds"],
+            "unevaluatedProperties": false,
+            "properties": {
+              "mission_rounds": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Rounds one smoke FireMission fires."}
+            }
+          }
         }
       }
     }
