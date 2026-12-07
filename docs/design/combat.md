@@ -1,11 +1,12 @@
-# Combat rules (v1: #12 and #83 built, #72 designed)
+# Combat rules (v1: #12, #83 and #84 built, #72 designed)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
 `data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
-(#83: `simcore/src/los.cpp`, `world.cpp`). Cover and suppression (sections 3 and 4) are
-**designed here but not built yet**. All #72 numbers are in `data/combat_rules.json` (schema
+(#83: `simcore/src/los.cpp`, `world.cpp`). Cover (section 3) is **built** (#84: `coverAgainst` in
+`los.cpp`, the hit and block rolls in `World::fire`, tests in `simcore/tests/test_cover.cpp`).
+Suppression (section 4) is **designed here but not built yet** (#85). All #72 numbers are in `data/combat_rules.json` (schema
 `data/schema/combat_rules.schema.json`), and the sim issues that build them are listed at the end.
-Where a rule says "(built)" or "(#72)", that is its state. Background and sources:
+Where a rule says "(built)" or "(#72)", that is its state: "(#72)" means designed, not built. Background and sources:
 `docs/research/09-los-cover-suppression.md`.*
 
 Design aim: **the fight is decided by position, not just range.** A squad that walks across an open
@@ -36,7 +37,7 @@ that was bent for fun says so).
 
 ---
 
-## 1. Line of sight (#72)
+## 1. Line of sight (built, #83)
 
 LOS is a pure function of the grid and two cells: `los(A, B) → opacity`. It is 2D (no height) for
 now: a later issue adds ridges and building heights.
@@ -116,7 +117,7 @@ Observer O in cell (10, 50), target T in cell (110, 50): a straight row, L = 200
 
 ---
 
-## 2. Spotting and engaging (#72)
+## 2. Spotting and engaging (built, #83)
 
 A soldier can only shoot what **its side has spotted** and what **it can see itself**.
 
@@ -199,7 +200,7 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
 
 ---
 
-## 3. Cover (#72)
+## 3. Cover (built, #84)
 
 ### 3.1 Which cover a soldier has against a shooter
 Cover is **directional**: it only counts if it lies between the soldier and the shooter, close to the
@@ -235,13 +236,14 @@ front of him does not either (he is not using it).
 heavy machine guns do, so the pen split is real. A real wall stops nearly everything that hits it; the
 0.5 is lower than reality so a long firefight still produces casualties.
 
-### 3.3 Hit chance (replaces the built step 3)
+### 3.3 Hit chance (built, #84; replaces the v0 step 3)
 ```
-p = lerp(acc_short, acc_long, distance / range_m)     # built
-  × (1 − min(opacity(S, T), 1))                       # shooting through 20 m of wood: × 0.6
-  × cover(T vs S).hit_mult
-  × state(S).acc_mult                                 # suppressed 0.6, pinned 0.3, else 1
+p = lerp(acc_short, acc_long, distance / range_m)     # built (#12)
+  × (1 − min(opacity(S, T), 1))                       # built (#84): through 20 m of wood: × 0.6
+  × cover(T vs S).hit_mult                            # built (#84)
+  × state(S).acc_mult                                 # #85: suppressed 0.6, pinned 0.3, else 1
 ```
+Until #85 builds suppression, `acc_mult` is 1 for every soldier.
 RNG draws per shot, in this order (the order is part of determinism):
 1. `u1` (always): hit if `u1 < p`.
 2. Only if hit **and** `block_chance > 0`: `u2`; the cover is struck if `u2 < block_chance`. Then the
@@ -262,6 +264,8 @@ behind a stone wall; 10 m of the ray crosses a wood edge (opacity 0.2); the gunn
   goes through the wall: **0.054** a shot. Walls do not save you from the .50.
 
 ### 3.5 Tests the sim must pass (cover)
+T-COV-1 is in `simcore/tests/test_los.cpp`; T-COV-2, T-COV-3 and the rest are in
+`simcore/tests/test_cover.cpp`.
 - **T-COV-1 (direction):** open grid, wall cell at (51, 50), T at (50, 50). Shooter at (100, 50): cover
   heavy. Shooter at (0, 50): none. Wall at (55, 50) instead (5 cells away), shooter at (100, 50): none.
   T at (50, 50) on a forest cell, no walls: light from any direction. Same T but class `mbt`: none.
@@ -389,7 +393,8 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).
 4. **Targets**: keep or pick (2.3); broken squads pick none.
-5. **Shots**: hit roll with cover, opacity and suppression (3.3); block roll; penetration (built).
+5. **Shots**: hit roll with cover and opacity (3.3, built) and suppression (#85); block roll (built);
+   penetration (built).
    Shots resolve against the state at the start of the tick.
 6. **Apply** damage (built), suppression gains (4.1), casualty suppression for this tick's deaths.
 7. **Decay** (4.2), **states** (4.3), **broken / rallied** (4.4).
@@ -397,12 +402,19 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
 
 New state, all in `World::stateHash()`: suppression value, state, `lastSuppressedTick`,
 `lastThreat`, last shot tick, moved-last-tick flag, `spottedUntil` per side, squad broken flag.
-`combat_rules.json` is part of the data hash. The extra RNG draw changes the armed reference hash in
-`simcli`; the sim PR updates it.
+`combat_rules.json` is part of the data hash.
+
+**Reference hashes and cover (#84).** The block roll `u2` is drawn only when a shot hits a target with
+`block_chance > 0`, that is, a target in heavy cover. Cover needs a map: a `simcli` run with no grid
+(the movement benchmark, the armed `--map 2000` run, the demo) is an open plain, so every target's
+cover is `none` (`hit_mult` 1.0, no `u2`) and opacity is 0. Those hashes did **not** change with #84.
+A run that fights on a map (map 01 with orders, later scenarios) does depend on cover: the extra draw
+and the multipliers change its hash, and the sim PR that adds such a run records it. Suppression (#85)
+changes state on every run with shots, so #85 does change the armed hash.
 
 ## Events
 `World::events()` lists what happened in the last step: `Shot`, `Hit`, `Kill` (built), and
-`CoverHit` (#72), each with the shooter, target and weapon. #72 also adds `StateChanged` (soldier,
+`CoverHit` (built, #84), each with the shooter, target and weapon. #72 also adds `StateChanged` (soldier,
 new state) and `SquadBroken` / `SquadRallied` (squad); `orders.md` (#115) adds `OrderDropped` (squad,
 command type). Presentation uses them for tracers, impacts,
 sounds, deaths and UI. They are output only, never read by the sim, and not part of the state hash.
