@@ -32,6 +32,7 @@ class CONTENTION_API AContentionBattleView : public AActor
 public:
 	AContentionBattleView();
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	virtual void Tick(float DeltaSeconds) override;
 
 private:

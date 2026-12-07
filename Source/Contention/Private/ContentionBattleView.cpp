@@ -110,6 +110,17 @@ void AContentionBattleView::BeginPlay()
 	StartTime = GetWorld()->GetTimeSeconds();
 }
 
+void AContentionBattleView::EndPlay(const EEndPlayReason::Type Reason)
+{
+	// The camera is a separate actor: take it with us when a restarted battle replaces this view.
+	if (Camera)
+	{
+		Camera->Destroy();
+		Camera = nullptr;
+	}
+	Super::EndPlay(Reason);
+}
+
 void AContentionBattleView::CreateViews()
 {
 	const simcore::World* Sim = Subsystem->GetSim();
@@ -120,7 +131,7 @@ void AContentionBattleView::CreateViews()
 		FSoldierView& V = Views.AddDefaulted_GetRef();
 		const uint32 Type = Sim->soldierUnitType(static_cast<uint32>(I));
 		const int32 Side = Sim->soldierOwner(static_cast<uint32>(I)) == 0 ? 0 : 1;
-		const bool Vehicle = Type != simcore::kNoUnitType && IsVehicle(Data->units[Type].unitClass);
+		const bool Vehicle = Type < Data->units.size() && IsVehicle(Data->units[Type].unitClass); // kNoUnitType fails
 		if (!Vehicle)
 		{
 			V.Body = NewObject<USkeletalMeshComponent>(this);
