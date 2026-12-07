@@ -55,6 +55,22 @@ constexpr std::pair<std::string_view, UnitClass> kUnitClasses[] = {
     {"engineer", UnitClass::Engineer},
 };
 
+constexpr std::pair<std::string_view, TerrainClass> kTerrainClasses[] = {
+    {"open", TerrainClass::Open},
+    {"road", TerrainClass::Road},
+    {"track", TerrainClass::Track},
+    {"field", TerrainClass::Field},
+    {"forest", TerrainClass::Forest},
+    {"urban", TerrainClass::Urban},
+    {"marsh", TerrainClass::Marsh},
+    {"water", TerrainClass::Water},
+};
+static_assert(std::size(kTerrainClasses) == kTerrainClassCount, "every TerrainClass needs a spelling");
+
+constexpr std::pair<std::string_view, Mobility> kMobilities[] = {
+    {"foot", Mobility::Foot}, {"wheeled", Mobility::Wheeled}, {"tracked", Mobility::Tracked}};
+static_assert(std::size(kMobilities) == kMobilityCount, "every Mobility needs a spelling");
+
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
 // additionalProperties: false, so no extra columns either).
@@ -66,6 +82,8 @@ constexpr std::string_view kUnitColumns[] = {
     "size",         "hp",          "speed_road_kmh", "speed_offroad_kmh",
     "armour_front", "armour_side", "armour_rear",    "armour_top",
     "weapons",      "cost",        "reference_class", "role"};
+constexpr std::string_view kTerrainColumns[] = {"class", "mult_foot", "mult_wheeled", "mult_tracked"};
+constexpr std::string_view kMobilityColumns[] = {"id", "max_grade_pct"};
 
 // ---------------------------------------------------------------------------
 // Minimal RFC 4180 CSV: comma separated, optional "quoted" fields with ""
@@ -357,11 +375,60 @@ void parseUnitsCsv(std::string_view text, std::string_view file, DataLoadResult&
     });
 }
 
+namespace {
+// Both rule tables must name every enum value exactly once: the sim has no defaults to fall back on.
+template <typename E, std::size_t N>
+void checkComplete(const std::array<bool, N>& seen, const std::pair<std::string_view, E> (&names)[N],
+                   std::string_view file, std::string_view column, std::vector<std::string>& errors) {
+    for (std::size_t i = 0; i < N; ++i)
+        if (!seen[static_cast<std::size_t>(names[i].second)])
+            errors.push_back(std::string(file) + ": no row for " + std::string(column) + " '" +
+                             std::string(names[i].first) + "'");
+}
+} // namespace
+
+void parseTerrainCsv(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::array<bool, kTerrainClassCount> seen{};
+    parseTable(text, file, kTerrainColumns, out.errors, [&](RowReader& row, std::size_t lineNo) {
+        const TerrainClass cls = row.oneOf(0, kTerrainClasses);
+        std::array<Scalar, kMobilityCount> mult{};
+        for (std::size_t m = 0; m < kMobilityCount; ++m)
+            mult[m] = row.number(1 + m);
+        if (!row.ok()) return;
+        auto& done = seen[static_cast<std::size_t>(cls)];
+        if (done) {
+            out.errors.push_back(at(file, lineNo) + "duplicate class '" + row.text(0) + "'");
+            return;
+        }
+        done = true;
+        out.tables.terrain.multiplier[static_cast<std::size_t>(cls)] = mult;
+    });
+    checkComplete(seen, kTerrainClasses, file, "class", out.errors);
+}
+
+void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::array<bool, kMobilityCount> seen{};
+    parseTable(text, file, kMobilityColumns, out.errors, [&](RowReader& row, std::size_t lineNo) {
+        const Mobility m = row.oneOf(0, kMobilities);
+        const Scalar grade = row.number(1);
+        if (!row.ok()) return;
+        auto& done = seen[static_cast<std::size_t>(m)];
+        if (done) {
+            out.errors.push_back(at(file, lineNo) + "duplicate id '" + row.text(0) + "'");
+            return;
+        }
+        done = true;
+        out.tables.terrain.maxGradePct[static_cast<std::size_t>(m)] = grade;
+    });
+    checkComplete(seen, kMobilities, file, "id", out.errors);
+}
+
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     DataLoadResult out;
     std::string text;
     for (const auto& [name, parse] :
-         {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv}}) {
+         {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
+          std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"mobility.csv", &parseMobilityCsv}}) {
         if (!readFile(dir / name, text)) {
             out.errors.push_back((dir / name).generic_string() + ": cannot open file");
             continue;
@@ -405,6 +472,11 @@ std::uint64_t DataTables::contentHash() const {
             h.add(wi);
         h.add(u.cost);
     }
+    for (const auto& row : terrain.multiplier)
+        for (auto m : row)
+            h.add(m);
+    for (auto g : terrain.maxGradePct)
+        h.add(g);
     return h.value();
 }
 

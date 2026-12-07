@@ -28,6 +28,15 @@ class RoleGaps(unittest.TestCase):
         self.assertEqual(validate.role_gaps(units, ["a"], ["rifle"]), [])
 
 
+class MissingKeys(unittest.TestCase):
+    def test_lists_absent_values_in_enum_order(self):
+        rows = [{"class": "road"}, {"class": "open"}]
+        self.assertEqual(validate.missing_keys(rows, "class", ["open", "road", "water", "marsh"]), ["water", "marsh"])
+
+    def test_complete_table_is_clean(self):
+        self.assertEqual(validate.missing_keys([{"id": "foot"}], "id", ["foot"]), [])
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)

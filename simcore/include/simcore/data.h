@@ -22,6 +22,7 @@
 #include <string_view>
 #include <vector>
 
+#include "simcore/grid.h"
 #include "simcore/types.h"
 
 namespace simcore {
@@ -101,6 +102,9 @@ struct UnitDef {
 struct DataTables {
     std::vector<WeaponDef> weapons;
     std::vector<UnitDef> units;
+    // From terrain.csv + mobility.csv; feeds GameplayGrid::rebuildCosts (#20). Every terrain class and
+    // mobility class must have exactly one row, so there are no hard-coded defaults.
+    TerrainRules terrain;
 
     std::optional<std::uint32_t> weaponIndex(std::string_view id) const;
     std::optional<std::uint32_t> unitIndex(std::string_view id) const;
@@ -122,8 +126,10 @@ struct DataLoadResult {
 // Weapons must be parsed first: units resolve weapon ids against them.
 void parseWeaponsCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 void parseUnitsCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
-// Load weapons.csv then units.csv from a data directory.
+// Load weapons.csv, units.csv, terrain.csv and mobility.csv from a data directory.
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir);
 
 } // namespace simcore

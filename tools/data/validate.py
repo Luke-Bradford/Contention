@@ -8,6 +8,7 @@ Exit code 1 on any problem. Run: python3 tools/data/validate.py
 from __future__ import annotations
 
 import csv
+import functools
 import json
 import re
 import sys
@@ -41,8 +42,14 @@ def coerce(value: str, spec: dict):
     return value
 
 
-def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
-    schema = json.loads((DATA / "schema" / schema_name).read_text())
+@functools.cache
+def load_schema(name: str) -> dict:
+    """Each schema is parsed once, however many checks read it."""
+    return json.loads((DATA / "schema" / name).read_text(encoding="utf-8"))
+
+
+def load_rows(csv_name: str, schema_name: str, errors: list[str], key: str = "id") -> list[dict]:
+    schema = load_schema(schema_name)
     validator = Draft202012Validator(schema)
     props = schema["properties"]
     rows = []
@@ -60,10 +67,16 @@ def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
                 if k != "reference_class" and BANNED.search(v or ""):
                     errors.append(f"{csv_name}:{line_no}: {k}: real trademark/product name '{v}' (ADR-0008)")
             rows.append(row)
-    ids = [r.get("id") for r in rows]
+    ids = [r.get(key) for r in rows]
     for dup in {i for i in ids if ids.count(i) > 1}:
-        errors.append(f"{csv_name}: duplicate id '{dup}'")
+        errors.append(f"{csv_name}: duplicate {key} '{dup}'")
     return rows
+
+
+def missing_keys(rows: list[dict], key: str, allowed: list[str]) -> list[str]:
+    """Enum values with no row, for tables that must list every value (terrain classes, mobility classes)."""
+    present = {r.get(key) for r in rows}
+    return [v for v in allowed if v not in present]
 
 
 def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) -> list[str]:
@@ -77,7 +90,7 @@ def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) 
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
-    schema = json.loads((DATA / "schema" / "factions.schema.json").read_text(encoding="utf-8"))
+    schema = load_schema("factions.schema.json")
     schema_errors = [f"factions.json: {'/'.join(map(str, e.path))}: {e.message}"
                      for e in Draft202012Validator(schema).iter_errors(factions_doc)]
     errors.extend(schema_errors)
@@ -101,6 +114,17 @@ def main() -> int:
     units = load_rows("units.csv", "units.schema.json", errors)
     weapon_ids = {w["id"] for w in weapons}
 
+    # Terrain rules (#20): one row per terrain class and per mobility class, so the sim never falls back
+    # to a default it would have to hard-code.
+    rule_counts: list[int] = []
+    for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
+                                       ("mobility.csv", "mobility.schema.json", "id")):
+        rows = load_rows(csv_name, schema_name, errors, key=key)
+        rule_counts.append(len(rows))
+        allowed = load_schema(schema_name)["properties"][key]["enum"]
+        for v in missing_keys(rows, key, allowed):
+            errors.append(f"{csv_name}: no row for {key} '{v}'")
+
     for u in units:
         if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
             errors.append(f"units.csv: {u.get('id')}: unknown faction '{u.get('faction')}'")
@@ -112,8 +136,7 @@ def main() -> int:
 
     if schema_ok:
         core_roles = factions_doc["setting"]["core_roles"]
-        role_enum = json.loads((DATA / "schema" / "units.schema.json").read_text(encoding="utf-8"))[
-            "properties"]["role"]["enum"]
+        role_enum = load_schema("units.schema.json")["properties"]["role"]["enum"]
         for r in core_roles:
             if r not in role_enum:
                 errors.append(f"factions.json: setting.core_roles: '{r}' is not a unit role")
@@ -124,7 +147,8 @@ def main() -> int:
         for e in errors:
             print("  -", e)
         return 1
-    print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units.")
+    print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
+          f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes.")
     return 0
 
 

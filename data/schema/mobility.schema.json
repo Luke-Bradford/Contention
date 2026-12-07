@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mobility row (data/mobility.csv): steepest grade a mobility class can climb, in percent (rise / run * 100; no trig, ADR-0003).",
+  "type": "object",
+  "required": ["id", "max_grade_pct"],
+  "properties": {
+    "id": {"enum": ["foot", "wheeled", "tracked"], "description": "Must match Mobility in simcore/include/simcore/grid.h. Every mobility class exactly once."},
+    "max_grade_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
+  },
+  "additionalProperties": false
+}
