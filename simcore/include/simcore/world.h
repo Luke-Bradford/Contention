@@ -54,6 +54,12 @@ struct Squad {
     // the HUD reads it. Its rules apply only with combat rules. While broken, the squad moves at Normal
     // whatever this says (until #121 makes a broken run Fast), and gets this pace back on rallying.
     MovePace pace = MovePace::Normal;
+    // Fire control (#119, orders.md 4): when members may pick targets, and the enemy squad they shoot first
+    // (kNoSquad = none). Engage sets both; SetFireMode keeps the focus. The focus is cleared by Stop, a new
+    // Engage, the squad breaking, and once the focus squad has no living member. Both act only with combat
+    // rules; the HUD reads them.
+    FireMode fireMode = FireMode::FireAtWill;
+    std::uint32_t focusSquad = kNoSquad;
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -73,6 +79,9 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // matchOutcome().state is Won; the full outcome is matchOutcome()).
 // ContactHalt (#118, `squad`): a moving squad whose pace halts on contact (careful) stopped this tick because
 // a member could engage an enemy (orders.md 3 rule 4). Not sent for Stop, arrival or a broken squad.
+// OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
+// squad that a rule refused (here: Engage on a squad that does not exist, is the player's own, or has no
+// living member). Orders for other players' squads and out-of-range enum values are ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -85,7 +94,8 @@ enum class CombatEventType : std::uint8_t {
     PointNeutralised,
     PointCaptured,
     MatchEnded,
-    ContactHalt
+    ContactHalt,
+    OrderDropped
 };
 
 struct CombatEvent {
@@ -97,6 +107,7 @@ struct CombatEvent {
     SuppressionState state = SuppressionState::None; // StateChanged: the new state
     std::uint32_t point = 0;                         // PointNeutralised / PointCaptured: index in file order
     PlayerId player = 0;                             // victory events: see above
+    CommandType order = CommandType::Move;           // OrderDropped: the refused command's type
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -199,6 +210,8 @@ class World {
     }
     // Tick of soldier i's last shot, or kNeverTick.
     Tick soldierLastShotTick(std::uint32_t i) const { return lastShotTick_[i]; }
+    // Squad of the target of soldier i's last shot, or kNoSquad (#119, orders.md 4.1 rule 4: return fire).
+    std::uint32_t soldierLastShotSquad(std::uint32_t i) const { return lastShotSquad_[i]; }
     // Suppression (#85, combat.md 4). Value 0..cap; always 0 / None for classes that are not suppressible
     // and in worlds without combat rules. lastSuppressedTick is kNeverTick until it first gains points;
     // lastThreat is the shooter position of the last shot that gave it points (nullopt if none yet).
@@ -251,7 +264,13 @@ class World {
     bool atGoal(std::uint32_t soldier) const;
     void updateSpotting();
     void updateCombat();
-    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq);
+    // `focus` is the shooter's squad's focusSquad (kNoSquad = none): its nearest allowed member wins.
+    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint32_t focus);
+    // orders.md 4.1 rule 4: under ReturnFire, T must have shot at the shooter's squad within return_fire_s.
+    bool returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const;
+    void clearDeadFocus();              // tick step 4, after targets (orders.md 4.3)
+    void dropOrder(const Command& cmd); // OrderDropped
+    bool hasLivingMember(const Squad& s) const;
     // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
     UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
@@ -302,13 +321,14 @@ class World {
     std::vector<std::uint8_t> drives_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
-    std::vector<std::uint32_t> unitType_; // index into data units, or kNoUnitType
-    std::vector<Scalar> hp_;              // <= 0 means dead
-    std::vector<std::uint32_t> weapon_;   // index into data weapons, or kNoWeapon
-    std::vector<std::uint32_t> cooldown_; // ticks until the weapon can fire again
-    std::vector<std::uint32_t> target_;   // soldier index, or kNoTarget
-    std::vector<Tick> lastShotTick_;      // kNeverTick until it fires (#83: the firing posture)
-    std::vector<std::uint8_t> moved_;     // 1 if its position changed in the previous tick's movement
+    std::vector<std::uint32_t> unitType_;      // index into data units, or kNoUnitType
+    std::vector<Scalar> hp_;                   // <= 0 means dead
+    std::vector<std::uint32_t> weapon_;        // index into data weapons, or kNoWeapon
+    std::vector<std::uint32_t> cooldown_;      // ticks until the weapon can fire again
+    std::vector<std::uint32_t> target_;        // soldier index, or kNoTarget
+    std::vector<Tick> lastShotTick_;           // kNeverTick until it fires (#83: the firing posture)
+    std::vector<std::uint32_t> lastShotSquad_; // squad of its last shot's target, or kNoSquad (#119)
+    std::vector<std::uint8_t> moved_;          // 1 if its position changed in the previous tick's movement
     // spottedUntil_[side][soldier] (combat.md 2.2): one row per PlayerId up to the highest squad owner.
     std::vector<std::vector<Tick>> spottedUntil_;
     // Suppression (#85, combat.md 4); hashed with the combat rules.
@@ -324,6 +344,9 @@ class World {
     std::vector<std::uint8_t> pendingHasThreat_; // 1 if a shot gave points this tick (then pendingThreat*)
     std::vector<Scalar> pendingThreatX_, pendingThreatY_;
     std::vector<std::uint32_t> deaths_; // soldiers killed this tick, ascending
+    // Soldiers that fired this tick, ascending. Their lastShotTick_ / lastShotSquad_ are written after every
+    // target is picked (orders.md 4.1: return fire reads them as of the start of the tick).
+    std::vector<std::uint32_t> shooters_;
     // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
     // 1 if blockedStep() kept the soldier where it was this tick although it wanted to move (#143).

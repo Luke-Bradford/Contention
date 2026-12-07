@@ -148,9 +148,46 @@ void World::apply(const Command& cmd) {
         }
         break;
     case CommandType::Stop:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) stopSquad(cmd.squad);
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            // orders.md 4.3: the player's Stop clears the focus. A contact halt (3 rule 4, "as if it got
+            // Stop") calls stopSquad() only and keeps it: a careful squad halts to fight what it was told to
+            // engage (lead ruling, #119).
+            squads_[cmd.squad].focusSquad = kNoSquad;
+            stopSquad(cmd.squad);
+        }
+        break;
+    case CommandType::SetFireMode: // orders.md 4: the focus is kept (hold fire pauses it)
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
+            static_cast<std::size_t>(cmd.fireMode) < kFireModeCount)
+            squads_[cmd.squad].fireMode = cmd.fireMode;
+        break;
+    case CommandType::Engage:
+        // orders.md 4.3: the target must be another player's squad with a living member, else OrderDropped.
+        // It need not be spotted: the focus applies once it is.
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            const std::uint32_t t = cmd.targetSquad;
+            if (t >= squads_.size() || squads_[t].owner == cmd.player || !hasLivingMember(squads_[t])) {
+                dropOrder(cmd);
+                break;
+            }
+            squads_[cmd.squad].focusSquad = t;
+            squads_[cmd.squad].fireMode = FireMode::FireAtWill;
+        }
         break;
     }
+}
+
+bool World::hasLivingMember(const Squad& s) const {
+    return std::any_of(s.members.begin(), s.members.end(), [&](std::uint32_t m) { return hp_[m] > 0; });
+}
+
+void World::dropOrder(const Command& cmd) {
+    events_.push_back({.type = CombatEventType::OrderDropped,
+                       .shooter = kNoSoldier,
+                       .target = kNoSoldier,
+                       .weapon = kNoWeapon,
+                       .squad = cmd.squad,
+                       .order = cmd.type});
 }
 
 const PaceRule* World::paceRule(const Squad& s) const {
@@ -221,6 +258,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         cooldown_.push_back(0);
         target_.push_back(kNoTarget);
         lastShotTick_.push_back(kNeverTick);
+        lastShotSquad_.push_back(kNoSquad);
         moved_.push_back(0);
         blocked_.push_back(0);
         supp_.push_back(0);
@@ -635,16 +673,19 @@ void World::updateCombat() {
     if (!config_.data) return;
     const auto& weapons = config_.data->weapons;
     const std::size_t n = posX_.size();
+    shooters_.clear();
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0 || weapon_[i] == kNoWeapon) continue;
-        // orders.md 3 rule 3: a squad moving at a pace that does not fire on the move picks no target and
-        // drops the one it had; cooldowns still count down.
-        if (const Squad& s = squads_[squadOf_[i]]; s.moving) {
-            if (const PaceRule* pace = paceRule(s); pace && !pace->fireOnMove) {
-                target_[i] = kNoTarget;
-                if (cooldown_[i] > 0) --cooldown_[i];
-                continue;
-            }
+        const std::uint32_t si = squadOf_[i];
+        const Squad& s = squads_[si];
+        // orders.md 4.1 rules 2-3: a squad moving at a pace that does not fire on the move (3 rule 3), or on
+        // hold fire, picks no target and drops the one it had; cooldowns still count down. (Rule 1, broken,
+        // is below; it has the same effect.)
+        const PaceRule* pace = paceRule(s);
+        if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire)) {
+            target_[i] = kNoTarget;
+            if (cooldown_[i] > 0) --cooldown_[i];
+            continue;
         }
         if (cooldown_[i] > 0) {
             --cooldown_[i];
@@ -659,13 +700,17 @@ void World::updateCombat() {
         }
         const Scalar range = Scalar(w.rangeM);
         const Scalar rangeSq = range * range;
-        // Keep the target while it lives and is in range; spotted and LOS are re-checked now, as the
-        // shooter is ready to fire (combat.md 2.3). Any failure: pick again this tick.
+        // Keep the target while it lives and is in range; spotted, LOS and return fire (orders.md 4.1 rule
+        // 4) are re-checked now, as the shooter is ready to fire (combat.md 2.3). With a focus (orders.md
+        // 4.3) a target outside the focus squad is picked again too, so the shooter switches as soon as a
+        // focus member is allowed. Any failure: pick again this tick.
+        const std::uint32_t focus = rules_ ? s.focusSquad : kNoSquad;
         std::uint32_t t = target_[i];
         if (t != kNoTarget &&
-            (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq || !canEngage(i, t)))
+            (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq || !canEngage(i, t) ||
+             !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus)))
             t = kNoTarget;
-        if (t == kNoTarget) t = findTarget(i, rangeSq);
+        if (t == kNoTarget) t = findTarget(i, rangeSq, focus);
         target_[i] = t;
         if (t == kNoTarget) continue;
         fire(i, t, length(soldierPosition(t) - soldierPosition(i)));
@@ -673,8 +718,28 @@ void World::updateCombat() {
         cooldown_[i] =
             shotTicks(w.roundsPerMinute, st ? st->cooldownMult : Scalar(1)) - 1; // this tick counts
     }
-    haltOnContact(); // end of step 4; shots so far only queued damage, so "living" is as of targeting
+    clearDeadFocus(); // end of step 4 (orders.md 7)
+    haltOnContact();  // shots so far only queued damage, so "living" is as of targeting
+    // Step 5's record (orders.md 4.1 rule 4): written only now, so every shooter above read the values from
+    // the start of the tick, whatever its index.
+    for (const auto i : shooters_) {
+        lastShotTick_[i] = tick_;
+        lastShotSquad_[i] = squadOf_[target_[i]];
+    }
     applyDamage();
+}
+
+bool World::returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const {
+    if (!rules_ || s.fireMode != FireMode::ReturnFire) return true;
+    return lastShotSquad_[target] == squadIndex && lastShotTick_[target] != kNeverTick &&
+           tick_ - lastShotTick_[target] <= secondsToTicks(rules_->returnFireS);
+}
+
+// orders.md 4.3: a focus whose squad has no living member left is cleared (damage from this tick's shots is
+// not applied yet, so a squad killed this tick is cleared next tick).
+void World::clearDeadFocus() {
+    for (Squad& s : squads_)
+        if (s.focusSquad != kNoSquad && !hasLivingMember(squads_[s.focusSquad])) s.focusSquad = kNoSquad;
 }
 
 // orders.md 1 "contact": a living member with a direct-fire weapon has a living enemy ground soldier spotted
@@ -879,6 +944,7 @@ void World::updateSuppression() {
             s.broken = true;
             s.hasRunFrom = hasThreat_[top] != 0;
             s.runFrom = s.hasRunFrom ? Vec2{threatX_[top], threatY_[top]} : Vec2{};
+            s.focusSquad = kNoSquad; // orders.md 4.3
             for (const auto m : s.members)
                 target_[m] = kNoTarget;
             events_.push_back({.type = CombatEventType::SquadBroken,
@@ -926,25 +992,46 @@ void World::fallBack(std::uint32_t si) {
 // LOS); ties go to the lower index. O(soldiers) per call, so a full re-acquire is O(n^2): fine for M1 box
 // battles, replaced by a spatial grid when numbers demand it. LOS is the costly check, so candidates are
 // sorted by distance first and walked only until one is clear.
-std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) {
+std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint32_t focus) {
     const auto& units = config_.data->units;
     const Vec2 from = soldierPosition(shooter);
     const PlayerId side = owner_[shooter];
+    const std::uint32_t si = squadOf_[shooter];
+    const Squad& s = squads_[si];
     candidates_.clear();
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
         if (owner_[j] == side || hp_[j] <= 0) continue;
         if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
         if (rules_ && !spottedBy(side, j)) continue;
+        if (!returnFireAllows(s, si, j)) continue; // orders.md 4.1 rule 4
         const Scalar dSq = lengthSq(soldierPosition(j) - from);
         if (dSq <= rangeSq) candidates_.emplace_back(dSq, j);
     }
     if (candidates_.empty()) return kNoTarget;
-    // Pairs compare by distance, then index: the nearest, ties to the lower index.
-    if (!rules_ || !config_.grid) return std::min_element(candidates_.begin(), candidates_.end())->second;
+    // Pairs compare by distance, then index: the nearest, ties to the lower index. With a focus (orders.md
+    // 4.3) the nearest allowed member of the focus squad wins; if there is none, the nearest allowed target.
+    const auto inFocus = [&](const std::pair<Scalar, std::uint32_t>& c) {
+        return squadOf_[c.second] == focus;
+    };
+    if (!rules_ || !config_.grid) {
+        if (focus != kNoSquad) {
+            const std::pair<Scalar, std::uint32_t>* best = nullptr;
+            for (const auto& c : candidates_)
+                if (inFocus(c) && (!best || c < *best)) best = &c;
+            if (best) return best->second;
+        }
+        return std::min_element(candidates_.begin(), candidates_.end())->second;
+    }
     std::sort(candidates_.begin(), candidates_.end());
     const CellXY fromCell = cellOf(from);
+    const auto clear = [&](std::uint32_t j) {
+        return losOpacity(config_.grid, *rules_, fromCell, cellOf(soldierPosition(j))) < Scalar(1);
+    };
+    if (focus != kNoSquad)
+        for (const auto& c : candidates_)
+            if (inFocus(c) && clear(c.second)) return c.second;
     for (const auto& [dSq, j] : candidates_)
-        if (losOpacity(config_.grid, *rules_, fromCell, cellOf(soldierPosition(j))) < Scalar(1)) return j;
+        if (clear(j)) return j;
     return kNoTarget;
 }
 
@@ -959,7 +1046,7 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const WeaponDef& w = config_.data->weapons[weapon_[shooter]];
     const std::uint32_t weapon = weapon_[shooter];
     events_.push_back({CombatEventType::Shot, shooter, target, weapon});
-    lastShotTick_[shooter] = tick_;
+    shooters_.push_back(shooter); // lastShotTick_ / lastShotSquad_ are written after targeting
     Scalar frac = distance / Scalar(w.rangeM);
     if (frac > Scalar(1)) frac = Scalar(1);
     Scalar p = w.accuracyShort + (w.accuracyLong - w.accuracyShort) * frac;
@@ -1044,7 +1131,12 @@ std::uint64_t World::stateHash() const {
             h.add(s.runFrom.y);
             // Pace (#118) has rules only with combat rules, so the movement-only benchmark keeps its hash.
             h.add(static_cast<std::uint8_t>(s.pace));
+            // Fire control (#119) likewise.
+            h.add(static_cast<std::uint8_t>(s.fireMode));
+            h.add(s.focusSquad);
         }
+        for (std::size_t i = 0; i < posX_.size(); ++i)
+            h.add(lastShotSquad_[i]); // #119
     }
     if (config_.grid) {
         h.add(gridHash_);

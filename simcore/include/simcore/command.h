@@ -33,10 +33,24 @@ enum class MovePace : std::uint8_t {
 };
 inline constexpr std::size_t kMovePaceCount = 3;
 
+// When a squad's members may pick targets (#119, docs/design/orders.md 4). Stored value; append only.
+enum class FireMode : std::uint8_t {
+    FireAtWill = 0, // default: anything allowed
+    ReturnFire = 1, // only enemies that shot at this squad in the last return_fire_s
+    HoldFire = 2,   // never
+};
+inline constexpr std::size_t kFireModeCount = 3;
+
+// "No squad" for squad-valued fields (Command::targetSquad, Squad::focusSquad, a soldier's lastShotSquad).
+inline constexpr std::uint32_t kNoSquad = UINT32_MAX;
+
+// Stored value (replays); append only. A value outside this list makes the command ignored (orders.md 7).
 enum class CommandType : std::uint8_t {
-    SpawnSquad = 0, // spawn `count` soldiers around `target` for `player`
-    Move = 1,       // squad moves to `target`
-    Stop = 2,       // squad halts
+    SpawnSquad = 0,  // spawn `count` soldiers around `target` for `player`
+    Move = 1,        // squad moves to `target`
+    Stop = 2,        // squad halts
+    SetFireMode = 3, // squad's fire mode = `fireMode` (orders.md 4)
+    Engage = 4,      // squad shoots `targetSquad` first, fire mode becomes FireAtWill (orders.md 4.3)
 };
 
 struct Command {
@@ -52,6 +66,10 @@ struct Command {
     Formation formation = Formation::Auto;
     // Move only: the pace (orders.md 3). A value outside MovePace makes the whole Move ignored (orders.md 7).
     MovePace pace = MovePace::Normal;
+    // SetFireMode only. A value outside FireMode makes the command ignored (orders.md 7).
+    FireMode fireMode = FireMode::FireAtWill;
+    // Engage only: the enemy squad to shoot first.
+    std::uint32_t targetSquad = kNoSquad;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

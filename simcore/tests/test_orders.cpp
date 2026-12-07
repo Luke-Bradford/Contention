@@ -1,11 +1,14 @@
 // Player orders (#115; docs/design/orders.md). T-ORD-* are the design's acceptance tests (section 10). Unit
 // and weapon rows are written here; the rules are the repository's combat_rules.json. S1 (#118): move paces.
+// S2 (#119): fire modes, Engage and OrderDropped.
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "simcore/data.h"
 #include "simcore/grid.h"
@@ -25,8 +28,10 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
                      "soldier,a,Soldier,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_556,1,x\n" // 0
                      "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x\n"              // 1: unarmed
-                     "tank,a,Tank,mbt,mbt,1,1000,65,36,22,8,4,2,,1,x\n";                   // 2: 10 m/s
-enum : std::uint32_t { SoldierT, DummyT, TankT };
+                     "tank,a,Tank,mbt,mbt,1,1000,65,36,22,8,4,2,,1,x\n"                    // 2: 10 m/s
+                     "squad4,a,Squad,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"    // 3: 4 soldiers
+                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x\n";                // 4: unarmed, 1 hp
+enum : std::uint32_t { SoldierT, DummyT, TankT, Squad4T, FrailT };
 
 std::string repoCombatRules() {
     std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
@@ -80,12 +85,58 @@ Command move(PlayerId p, std::uint32_t squad, Tick tick, Vec2 to, MovePace pace)
     return c;
 }
 
+Command setFireMode(PlayerId p, std::uint32_t squad, Tick tick, FireMode mode) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::SetFireMode;
+    c.squad = squad;
+    c.fireMode = mode;
+    return c;
+}
+
+Command engage(PlayerId p, std::uint32_t squad, Tick tick, std::uint32_t targetSquad) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::Engage;
+    c.squad = squad;
+    c.targetSquad = targetSquad;
+    return c;
+}
+
+Command stop(PlayerId p, std::uint32_t squad, Tick tick) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::Stop;
+    c.squad = squad;
+    return c;
+}
+
+// `who` is the squad for squad events (ContactHalt, OrderDropped) and the shooter otherwise.
 int count(const World& w, CombatEventType type, std::uint32_t who = kNoSoldier) {
     int n = 0;
     for (const auto& e : w.events())
-        if (e.type == type)
-            n += who == kNoSoldier || (type == CombatEventType::ContactHalt ? e.squad : e.shooter) == who;
+        if (e.type == type) {
+            const bool squadEvent =
+                type == CombatEventType::ContactHalt || type == CombatEventType::OrderDropped;
+            n += who == kNoSoldier || (squadEvent ? e.squad : e.shooter) == who;
+        }
     return n;
+}
+
+bool inSquad(const World& w, std::uint32_t squad, std::uint32_t soldier) {
+    const auto& m = w.squads()[squad].members;
+    return std::find(m.begin(), m.end(), soldier) != m.end();
+}
+
+// The Shot events of the last step fired by members of `squad`.
+std::vector<CombatEvent> shotsBy(const World& w, std::uint32_t squad) {
+    std::vector<CombatEvent> out;
+    for (const auto& e : w.events())
+        if (e.type == CombatEventType::Shot && inSquad(w, squad, e.shooter)) out.push_back(e);
+    return out;
 }
 
 // One-soldier squads (index = squad = soldier), spawned on tick 0 and then put at their exact positions
@@ -391,4 +442,328 @@ TEST_CASE("orders: a squad that breaks on a careful move runs at normal pace and
               doctest::Approx(1.6 / 20).epsilon(1e-4)); // normal, not 0.04
     }
     CHECK(halts == 0);
+}
+
+// ---- S2 (#119): fire control, orders.md 4 ----
+
+namespace {
+
+// T-ORD-5/6: two 4-soldier squads 150 m apart, spawned on tick 0 (a new world steps from tick 0).
+// `aFirst`: A is squad 0 (lower soldier indices) or squad 1.
+struct TwoSquads {
+    World w;
+    std::uint32_t a, b;
+};
+
+TwoSquads twoSquads(bool aFirst, FireMode aMode, FireMode bMode) {
+    TwoSquads s{World({.seed = 3, .data = &tables(), .grid = &openGrid()}), aFirst ? 0u : 1u,
+                aFirst ? 1u : 0u};
+    const Command sa = spawn(0, {100, 100}, Squad4T), sb = spawn(1, {100, 250}, Squad4T);
+    s.w.submit(aFirst ? sa : sb);
+    s.w.submit(aFirst ? sb : sa);
+    s.w.submit(setFireMode(0, s.a, 0, aMode));
+    s.w.submit(setFireMode(1, s.b, 0, bMode));
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("orders: return_fire_s loads from combat_rules.json and is in the content hash") {
+    CHECK(tables().combat->returnFireS == Scalar(5.0));
+    DataTables changed = tables();
+    changed.combat->returnFireS = Scalar(6);
+    CHECK(changed.contentHash() != tables().contentHash());
+
+    std::string text = repoCombatRules();
+    const auto at = text.find("\"return_fire_s\": 5.0");
+    REQUIRE(at != std::string::npos);
+    text.replace(at, 20, "\"return_fire_s\": \"5\"");
+    DataLoadResult r;
+    parseCombatRulesJson(text, "combat_rules.json", r);
+    CHECK_FALSE(r.ok());
+}
+
+TEST_CASE("orders: T-ORD-5 hold fire") {
+    TwoSquads s = twoSquads(true, FireMode::HoldFire, FireMode::FireAtWill);
+    int aShots = 0, bShots = 0;
+    for (int n = 0; n < 400; ++n) {
+        s.w.step();
+        aShots += int(shotsBy(s.w, s.a).size());
+        bShots += int(shotsBy(s.w, s.b).size());
+        for (const auto m : s.w.squads()[s.a].members)
+            CHECK(s.w.soldierTarget(m) == kNoTarget); // picks none
+    }
+    CHECK(aShots == 0);
+    CHECK(bShots > 0);
+    CHECK(s.w.squads()[s.a].fireMode == FireMode::HoldFire);
+}
+
+TEST_CASE("orders: T-ORD-6 return fire answers only fire at this squad") {
+    // Both spawn orders: lastShotSquad is read as of the start of the tick, so A answers exactly one tick
+    // after B's first shot whether A's soldiers come before or after B's in index order.
+    for (const bool aFirst : {true, false}) {
+        CAPTURE(aFirst);
+        TwoSquads s = twoSquads(aFirst, FireMode::ReturnFire, FireMode::HoldFire);
+        World& w = s.w;
+        w.submit(setFireMode(1, s.b, 200, FireMode::FireAtWill));
+        w.submit(setFireMode(1, s.b, 400, FireMode::HoldFire));
+        Tick aFirstShot = kNeverTick, bFirstShot = kNeverTick, aLastShot = kNeverTick;
+        int aShots = 0;
+        while (w.tick() < 800) {
+            // The record A's shots must match, as it stood at the start of this tick.
+            std::vector<std::uint32_t> lastSquad;
+            std::vector<Tick> lastTick;
+            for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+                lastSquad.push_back(w.soldierLastShotSquad(i));
+                lastTick.push_back(w.soldierLastShotTick(i));
+            }
+            const Tick now = w.tick();
+            w.step();
+            if (!shotsBy(w, s.b).empty() && bFirstShot == kNeverTick) bFirstShot = now;
+            for (const auto& e : shotsBy(w, s.a)) {
+                ++aShots;
+                if (aFirstShot == kNeverTick) aFirstShot = now;
+                aLastShot = now;
+                REQUIRE(inSquad(w, s.b, e.target));
+                CHECK(lastSquad[e.target] == s.a);
+                CHECK(lastTick[e.target] != kNeverTick);
+                CHECK(now - lastTick[e.target] <= 100);
+            }
+            if (now < 200) CHECK(aShots == 0);
+        }
+        REQUIRE(bFirstShot != kNeverTick);
+        REQUIRE(aFirstShot != kNeverTick);
+        CHECK(bFirstShot == 200);
+        CHECK(aFirstShot == bFirstShot + 1);
+        CHECK(aLastShot <= 520);
+        // The record: B's soldiers last shot at A.
+        for (const auto m : w.squads()[s.b].members)
+            if (w.soldierLastShotTick(m) != kNeverTick) CHECK(w.soldierLastShotSquad(m) == s.a);
+    }
+}
+
+TEST_CASE("orders: T-ORD-6 return fire is per squad") {
+    // A (return fire) and C (fire at will) are player 0, C 20 m east of A; B engages C only.
+    World w({.seed = 5, .data = &tables(), .grid = &openGrid()});
+    w.submit(spawn(0, {100, 100}, Squad4T)); // A = 0
+    w.submit(spawn(0, {120, 100}, Squad4T)); // C = 1
+    w.submit(spawn(1, {100, 250}, Squad4T)); // B = 2
+    w.submit(setFireMode(0, 0, 0, FireMode::ReturnFire));
+    w.submit(engage(1, 2, 0, 1));
+    int aShots = 0, bShots = 0;
+    for (int n = 0; n < 400; ++n) {
+        w.step();
+        aShots += int(shotsBy(w, 0).size());
+        for (const auto& e : shotsBy(w, 2)) {
+            ++bShots;
+            CHECK(inSquad(w, 1, e.target)); // B's focus
+        }
+    }
+    CHECK(bShots > 0);
+    CHECK(aShots == 0);
+}
+
+TEST_CASE("orders: T-ORD-7 engage") {
+    // A at (0, 0); enemy one-soldier squads B at (100, 0) and C at (0, 200) with 1 hp, unarmed, spotted.
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, FrailT}});
+    while (w.tick() < 100) {
+        w.step();
+        for (const auto& e : shotsBy(w, 0))
+            CHECK(e.target == 1); // nearest
+    }
+    REQUIRE(w.spottedBy(0, 2));
+    REQUIRE(w.soldierTarget(0) == 1);
+    w.submit(engage(0, 0, 100, 2));
+    w.step();
+    CHECK(w.squads()[0].focusSquad == 2);
+    CHECK(w.squads()[0].fireMode == FireMode::FireAtWill);
+    // From A's next ready tick every shot is at C, until C dies (it does on its first hit).
+    int atC = 0;
+    for (int n = 0; n < 2000 && w.soldierAlive(2); ++n) {
+        w.step();
+        for (const auto& e : shotsBy(w, 0)) {
+            CHECK(e.target == 2);
+            ++atC;
+        }
+    }
+    REQUIRE_FALSE(w.soldierAlive(2));
+    CHECK(atC > 0);
+    // C died in the last step's damage; the focus is cleared in the next step's targeting, and A goes back
+    // to B.
+    int atB = 0;
+    for (int n = 0; n < 40; ++n) {
+        w.step();
+        CHECK(w.squads()[0].focusSquad == kNoSquad);
+        for (const auto& e : shotsBy(w, 0)) {
+            CHECK(e.target == 1);
+            ++atB;
+        }
+    }
+    CHECK(atB > 0);
+
+    // Invalid targets: A's own squad, a squad that does not exist, the dead C. Each is dropped with
+    // OrderDropped and changes nothing (the fire mode stays ReturnFire, no focus).
+    w.submit(setFireMode(0, 0, w.tick(), FireMode::ReturnFire));
+    w.step();
+    for (const std::uint32_t bad : {0u, 99u, 2u, kNoSquad}) {
+        CAPTURE(bad);
+        w.submit(engage(0, 0, w.tick(), bad));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        for (const auto& e : w.events())
+            if (e.type == CombatEventType::OrderDropped) CHECK(e.order == CommandType::Engage);
+        CHECK(w.squads()[0].focusSquad == kNoSquad);
+        CHECK(w.squads()[0].fireMode == FireMode::ReturnFire);
+    }
+}
+
+TEST_CASE("orders: T-ORD-7 engage sets fire at will") {
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}});
+    w.submit(setFireMode(0, 0, w.tick(), FireMode::HoldFire));
+    int shots = 0;
+    for (int n = 0; n < 60; ++n) {
+        w.step();
+        shots += count(w, CombatEventType::Shot, 0);
+    }
+    REQUIRE(shots == 0);
+    w.submit(engage(0, 0, w.tick(), 1));
+    w.step();
+    CHECK(count(w, CombatEventType::Shot, 0) == 1); // cooldown 0 all along: fires on the same tick
+    CHECK(w.squads()[0].fireMode == FireMode::FireAtWill);
+    CHECK(w.squads()[0].focusSquad == 1);
+}
+
+TEST_CASE("orders: a focus out of reach is kept; the nearest allowed target is shot meanwhile") {
+    // C at 450 m is out of range and unspotted: Engage is accepted and A keeps shooting B.
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 450}, DummyT}});
+    REQUIRE_FALSE(w.spottedBy(0, 2));
+    w.submit(engage(0, 0, w.tick(), 2));
+    int shots = 0;
+    for (int n = 0; n < 60; ++n) {
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped) == 0);
+        for (const auto& e : shotsBy(w, 0)) {
+            CHECK(e.target == 1);
+            ++shots;
+        }
+        CHECK(w.squads()[0].focusSquad == 2);
+    }
+    CHECK(shots > 0);
+}
+
+TEST_CASE("orders: SetFireMode and Move keep the focus; Stop and breaking clear it") {
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, DummyT}});
+    w.submit(engage(0, 0, w.tick(), 2));
+    w.step();
+    REQUIRE(w.squads()[0].focusSquad == 2);
+
+    // Hold fire pauses the focus: no shots, focus kept. Fire at will resumes on C.
+    w.submit(setFireMode(0, 0, w.tick(), FireMode::HoldFire));
+    for (int n = 0; n < 40; ++n) {
+        w.step();
+        CHECK(count(w, CombatEventType::Shot, 0) == 0);
+    }
+    CHECK(w.squads()[0].focusSquad == 2);
+    w.submit(setFireMode(0, 0, w.tick(), FireMode::FireAtWill));
+    w.step();
+    REQUIRE(count(w, CombatEventType::Shot, 0) == 1);
+    CHECK(w.soldierTarget(0) == 2);
+
+    w.submit(move(0, 0, w.tick(), {0, 20}, MovePace::Normal));
+    w.step();
+    CHECK(w.squads()[0].focusSquad == 2);
+
+    w.submit(stop(0, 0, w.tick()));
+    w.step();
+    CHECK(w.squads()[0].focusSquad == kNoSquad);
+
+    w.submit(engage(0, 0, w.tick(), 2));
+    w.step();
+    REQUIRE(w.squads()[0].focusSquad == 2);
+    WorldTestAccess::setSuppression(w, 0, Scalar(85), SuppressionState::Pinned, w.tick(), Vec2{0, 200});
+    w.step();
+    REQUIRE(w.squads()[0].broken);
+    CHECK(w.squads()[0].focusSquad == kNoSquad);
+}
+
+// Lead ruling (#119): only the player's Stop clears the focus; a contact halt (orders.md 3 rule 4) keeps it.
+TEST_CASE("orders: a contact halt keeps the focus") {
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {300, 0}, DummyT}});
+    w.submit(engage(0, 0, w.tick(), 1));
+    w.submit(move(0, 0, w.tick(), {200, 0}, MovePace::Careful));
+    int halts = 0;
+    for (int n = 0; n < 2000 && halts == 0; ++n) {
+        w.step();
+        halts += count(w, CombatEventType::ContactHalt, 0);
+    }
+    REQUIRE(halts == 1);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(w.squads()[0].focusSquad == 1);
+}
+
+TEST_CASE("orders: T-ORD-11 fire orders for another player's squad, and out-of-range values, are ignored") {
+    World w = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, DummyT}});
+    World twin = makeWorld({{0, {0, 0}, SoldierT}, {1, {100, 0}, DummyT}, {1, {0, 200}, DummyT}});
+    // Player 1 orders player 0's squad (valid and invalid targets alike); player 0 sends bad enum values.
+    w.submit(setFireMode(1, 0, w.tick(), FireMode::HoldFire));
+    w.submit(engage(1, 0, w.tick(), 1));
+    w.submit(engage(1, 0, w.tick(), 99));
+    w.submit(setFireMode(0, 0, w.tick(), static_cast<FireMode>(9)));
+    Command badType = stop(0, 0, w.tick());
+    badType.type = static_cast<CommandType>(42);
+    w.submit(badType);
+    for (int n = 0; n < 60; ++n) {
+        w.step();
+        twin.step();
+        CHECK(count(w, CombatEventType::OrderDropped) == 0);
+        CHECK(w.stateHash() == twin.stateHash());
+    }
+    CHECK(w.squads()[0].fireMode == FireMode::FireAtWill);
+    CHECK(w.squads()[0].focusSquad == kNoSquad);
+}
+
+TEST_CASE("orders: fire mode and focus are state: in the hash") {
+    World a = makeWorld({{0, {0, 0}, DummyT}, {1, {300, 0}, DummyT}});
+    World b = makeWorld({{0, {0, 0}, DummyT}, {1, {300, 0}, DummyT}});
+    World c = makeWorld({{0, {0, 0}, DummyT}, {1, {300, 0}, DummyT}});
+    b.submit(setFireMode(0, 0, b.tick(), FireMode::ReturnFire));
+    c.submit(engage(0, 0, c.tick(), 1)); // fire mode stays FireAtWill, as in a: only the focus differs
+    a.step();
+    b.step();
+    c.step();
+    CHECK(a.stateHash() != b.stateHash());
+    CHECK(a.stateHash() != c.stateHash());
+}
+
+TEST_CASE("orders: T-ORD-11 a replay with every command type reproduces the match") {
+    // Commands only (no test set-up), so the command log is the whole match.
+    const WorldConfig cfg{.seed = 11, .data = &tables(), .grid = &openGrid()};
+    World w(cfg);
+    w.submit(spawn(0, {100, 100}, Squad4T));  // 0
+    w.submit(spawn(0, {140, 100}, Squad4T));  // 1
+    w.submit(spawn(1, {100, 250}, Squad4T));  // 2
+    w.submit(spawn(1, {200, 250}, SoldierT)); // 3
+    w.submit(setFireMode(0, 0, 0, FireMode::ReturnFire));
+    w.submit(setFireMode(1, 2, 0, FireMode::HoldFire));
+    w.submit(engage(0, 1, 50, 3));
+    w.submit(engage(0, 1, 60, 1)); // dropped: own squad
+    w.submit(setFireMode(1, 2, 150, FireMode::FireAtWill));
+    w.submit(move(0, 0, 200, {100, 60}, MovePace::Fast));
+    w.submit(stop(0, 1, 300));
+    w.submit(engage(1, 3, 320, 0));
+    int dropped = 0, shots = 0;
+    for (int n = 0; n < 600; ++n) {
+        w.step();
+        dropped += count(w, CombatEventType::OrderDropped);
+        shots += count(w, CombatEventType::Shot);
+    }
+    CHECK(dropped == 1);
+    CHECK(shots > 0);
+    const World r = World::fromReplay(w.replay(), w.tick(), cfg);
+    CHECK(r.stateHash() == w.stateHash());
+    CHECK(r.squads()[0].fireMode == FireMode::ReturnFire);
+    for (std::uint32_t s = 0; s < 4; ++s) {
+        CHECK(r.squads()[s].fireMode == w.squads()[s].fireMode);
+        CHECK(r.squads()[s].focusSquad == w.squads()[s].focusSquad);
+    }
 }
