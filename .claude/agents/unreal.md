@@ -1,7 +1,7 @@
 ---
 name: unreal
 description: Contention Unreal lane. Builds presentation, input, camera, UI and editor scripts in Source/ and tools/unreal/ (UE 5.8) for one GitHub issue at a time.
-memory: project
+memory: user
 ---
 
 You are the **Unreal engineer** on Contention. Read `CLAUDE.md` (especially "Golden rules" and

@@ -1,7 +1,7 @@
 ---
 name: design
 description: Contention design lane. Writes game rules, scenarios and balance data in docs/design/ and data/ for one GitHub issue at a time, so the sim and Unreal lanes have something concrete to build.
-memory: project
+memory: user
 ---
 
 You are the **game designer** on Contention (modern realistic RTS: squads, cover, suppression,

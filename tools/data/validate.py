@@ -44,6 +44,23 @@ def coerce(value: str, spec: dict):
     return value
 
 
+def load_json(path: Path, errors: list[str]) -> dict | None:
+    """A data JSON file, or None with the reason appended to errors (missing, unreadable, bad syntax)."""
+    label = path.relative_to(DATA).as_posix()
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        errors.append(f"{label}: cannot read ({e.strerror})")
+        return None
+    except json.JSONDecodeError as e:
+        errors.append(f"{label}: invalid JSON at line {e.lineno} column {e.colno}: {e.msg}")
+        return None
+    if not isinstance(doc, dict):
+        errors.append(f"{label}: top level must be an object")
+        return None
+    return doc
+
+
 @functools.cache
 def load_schema(name: str) -> dict:
     """Each schema is parsed once, however many checks read it."""
@@ -104,13 +121,13 @@ def combat_rules_errors(doc: dict, terrain_classes: list[str], unit_classes: lis
         if not st["exit"] < st["enter"]:
             errors.append(f"combat_rules.json: suppression.states.{name}: exit must be below enter")
     if not pin["enter"] > sup["enter"]:
-        errors.append("combat_rules.json: pinned.enter must be above suppressed.enter")
+        errors.append("combat_rules.json: suppression.states.pinned.enter must be above suppressed.enter")
     if not pin["exit"] > sup["exit"]:
-        errors.append("combat_rules.json: pinned.exit must be above suppressed.exit")
+        errors.append("combat_rules.json: suppression.states.pinned.exit must be above suppressed.exit")
     if not pin["enter"] <= cap:
-        errors.append("combat_rules.json: pinned.enter must not exceed the suppression cap")
+        errors.append("combat_rules.json: suppression.states.pinned.enter must not exceed suppression.cap")
     if not broken["exit_mean"] < broken["enter_mean"] <= cap:
-        errors.append("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= cap")
+        errors.append("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= suppression.cap")
     for name, uc in doc["unit_classes"].items():
         if not uc["air"] and not (uc["spot_range_m"] > 0 and uc["signature"] > 0):
             errors.append(f"combat_rules.json: unit_classes.{name}: ground classes need spot_range_m > 0 "
@@ -174,11 +191,12 @@ def main() -> int:
         errors.extend(role_gaps(units, ids, core_roles))
 
     # Combat rules (#72): LOS, spotting, cover, suppression. Cross-checks only run on a schema-valid file.
-    rules_doc = json.loads((DATA / "combat_rules.json").read_text(encoding="utf-8"))
-    rules_schema_errors = [f"combat_rules.json: {'/'.join(map(str, e.path))}: {e.message}"
-                           for e in Draft202012Validator(load_schema("combat_rules.schema.json"))
-                           .iter_errors(rules_doc)]
-    errors.extend(rules_schema_errors)
+    rules_doc = load_json(DATA / "combat_rules.json", errors)
+    rules_schema_errors = ["(not loaded)"] if rules_doc is None else [
+        f"combat_rules.json: {'/'.join(map(str, e.path))}: {e.message}"
+        for e in Draft202012Validator(load_schema("combat_rules.schema.json")).iter_errors(rules_doc)]
+    if rules_doc is not None:
+        errors.extend(rules_schema_errors)
     if not rules_schema_errors:
         errors.extend(combat_rules_errors(
             rules_doc,
@@ -199,7 +217,9 @@ def main() -> int:
     unit_faction = {u["id"]: u.get("faction") for u in units}
     for folder in sorted(p for p in (DATA / "maps").iterdir() if p.is_dir()) if (DATA / "maps").is_dir() else []:
         map_count += 1
-        m = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+        m = load_json(folder / "map.json", errors)
+        if m is None:
+            continue
         map_schema_errors = [f"maps/{folder.name}/map.json: {'/'.join(map(str, e.path))}: {e.message}"
                              for e in Draft202012Validator(load_schema("map.schema.json")).iter_errors(m)]
         errors.extend(map_schema_errors)
@@ -208,7 +228,9 @@ def main() -> int:
         errors.extend(map_checks.map_errors(m, folder.name))
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1
-            s = json.loads(sfile.read_text(encoding="utf-8"))
+            s = load_json(sfile, errors)
+            if s is None:
+                continue
             s_errors = [f"maps/{folder.name}/{sfile.name}: {'/'.join(map(str, e.path))}: {e.message}"
                         for e in Draft202012Validator(load_schema("scenario.schema.json")).iter_errors(s)]
             errors.extend(s_errors)
@@ -223,7 +245,7 @@ def main() -> int:
         return 1
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
           f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, "
-          f"combat rules v{rules_doc.get('version')}, {len(feature_rows)} map features, "
+          f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
           f"{map_count} map(s), {scenario_count} scenario(s).")
     return 0
 

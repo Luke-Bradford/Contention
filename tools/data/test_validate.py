@@ -1,5 +1,7 @@
 """Tests for tools/data/validate.py. Run: python -m unittest discover -s tools/data -v"""
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -41,10 +43,8 @@ class CombatRules(unittest.TestCase):
     """#82: cross-checks on data/combat_rules.json, on mutated copies of the real file."""
 
     def setUp(self):
-        import copy
-        import json
         data = Path(__file__).resolve().parents[2] / "data"
-        self.doc = copy.deepcopy(json.loads((data / "combat_rules.json").read_text(encoding="utf-8")))
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
         self.terrain = validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]
         self.classes = validate.load_schema("units.schema.json")["properties"]["class"]["enum"]
 
@@ -73,15 +73,16 @@ class CombatRules(unittest.TestCase):
     def test_pinned_must_sit_above_suppressed(self):
         st = self.doc["suppression"]["states"]
         st["pinned"]["enter"] = st["suppressed"]["enter"]
-        self.assertIn("combat_rules.json: pinned.enter must be above suppressed.enter", self.check())
+        self.assertIn("combat_rules.json: suppression.states.pinned.enter must be above suppressed.enter", self.check())
 
     def test_broken_thresholds_must_be_ordered_under_cap(self):
         self.doc["suppression"]["broken"]["enter_mean"] = self.doc["suppression"]["cap"] + 1
-        self.assertIn("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= cap", self.check())
+        self.assertIn("combat_rules.json: suppression.broken needs exit_mean < enter_mean <= suppression.cap", self.check())
 
     def test_ground_class_needs_spotting(self):
         self.doc["unit_classes"]["infantry"]["spot_range_m"] = 0
-        self.assertEqual(len(self.check()), 1)
+        self.assertEqual(self.check(), ["combat_rules.json: unit_classes.infantry: ground classes need "
+                                        "spot_range_m > 0 and signature > 0"])
 
     def test_air_class_may_have_no_spotting(self):
         air = [k for k, v in self.doc["unit_classes"].items() if v["air"]]
@@ -95,6 +96,50 @@ class CombatRules(unittest.TestCase):
         self.doc["features"]["hedge"]["cover"] = "medium"
         schema = validate.load_schema("combat_rules.schema.json")
         self.assertTrue(list(Draft202012Validator(schema).iter_errors(self.doc)))
+
+    def test_pinned_enter_above_cap_fails(self):
+        s = self.doc["suppression"]
+        s["states"]["pinned"]["enter"] = s["cap"] + 1
+        self.assertIn("combat_rules.json: suppression.states.pinned.enter must not exceed suppression.cap",
+                      self.check())
+
+    def test_pinned_exit_must_sit_above_suppressed_exit(self):
+        st = self.doc["suppression"]["states"]
+        st["pinned"]["exit"] = st["suppressed"]["exit"]
+        self.assertIn("combat_rules.json: suppression.states.pinned.exit must be above suppressed.exit",
+                      self.check())
+
+
+class LoadJson(unittest.TestCase):
+    """A missing or malformed data file is reported, not a crash (#88 review)."""
+
+    def load(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            old, validate.DATA = validate.DATA, Path(d)
+            try:
+                path = Path(d) / "x.json"
+                if text is not None:
+                    path.write_text(text, encoding="utf-8")
+                errors = []
+                return validate.load_json(path, errors), errors
+            finally:
+                validate.DATA = old
+
+    def test_missing_file_is_an_error(self):
+        doc, errors = self.load(None)
+        self.assertIsNone(doc)
+        self.assertTrue(errors[0].startswith("x.json: cannot read"))
+
+    def test_bad_syntax_names_the_line(self):
+        doc, errors = self.load('{\n  "a": 1,\n}')
+        self.assertIsNone(doc)
+        self.assertTrue(errors[0].startswith("x.json: invalid JSON at line "))
+
+    def test_top_level_must_be_an_object(self):
+        self.assertEqual(self.load("[1, 2]")[1], ["x.json: top level must be an object"])
+
+    def test_good_file_loads(self):
+        self.assertEqual(self.load('{"a": 1}'), ({"a": 1}, []))
 
 
 class MapChecks(unittest.TestCase):
@@ -168,6 +213,7 @@ class MapChecks(unittest.TestCase):
         self.assertTrue(self.mc.inside((0, 0), square))   # west/south edges are in
         self.assertFalse(self.mc.inside((4, 2), square))  # east edge is out
         self.assertFalse(self.mc.inside((2, 4), square))  # north edge is out
+
 
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
