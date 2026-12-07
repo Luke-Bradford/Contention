@@ -181,6 +181,43 @@ def vehicle_damage_errors(doc: dict, weapon_kind: dict[str, str], faction_ids: s
     return errors
 
 
+def he_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `he` (#180, indirect-fire.md §2; #184). `weapons` maps each
+    weapons.csv id to its row (schema-typed: range_m is a number)."""
+    errors: list[str] = []
+    where = "combat_rules.json: he"
+    he = doc["he"]
+    rows, not_yet = he["weapons"], he["not_yet"]
+    for w in [*rows, *not_yet]:                                                          # 1
+        if w not in weapons:
+            errors.append(f"{where}: unknown weapon '{w}'")
+    for w in sorted(set(rows) & set(not_yet)):
+        errors.append(f"{where}: '{w}' is in both weapons and not_yet")
+    for w, row in weapons.items():                                                       # 2
+        if row.get("kind") == "he" and w not in rows and w not in not_yet:
+            errors.append(f"{where}: kind-he weapon '{w}' is in neither weapons nor not_yet")
+    for w, r in rows.items():
+        label = f"{where}.weapons.{w}"
+        kind = weapons.get(w, {}).get("kind")
+        need = "cannon" if r["delivery"] == "direct_soft" else "he"                      # 3
+        if kind is not None and kind != need:
+            errors.append(f"{label}: delivery '{r['delivery']}' needs kind '{need}', not '{kind}'")
+        if not r["vehicle_hit_m"] <= r["inner_m"] < r["outer_m"] <= r["supp_radius_m"]:   # 4
+            errors.append(f"{label}: needs vehicle_hit_m <= inner_m < outer_m <= supp_radius_m")
+        if r["delivery"] == "indirect":                                                  # 5
+            rng = weapons.get(w, {}).get("range_m")
+            if rng is not None and not r["min_range_m"] < rng:
+                errors.append(f"{label}: min_range_m {r['min_range_m']} must be below range_m {rng}")
+            if not r["spread_final_m"] <= r["spread_first_m"]:
+                errors.append(f"{label}: spread_final_m must not exceed spread_first_m")
+        elif not r["spread_near_m"] <= r["spread_far_m"]:                                # 6
+            errors.append(f"{label}: spread_near_m must not exceed spread_far_m")
+    if set(he["cover_exposure"]) != set(doc["cover"]):                                   # 7
+        errors.append(f"{where}.cover_exposure keys {sorted(he['cover_exposure'])} must equal cover keys "
+                      f"{sorted(doc['cover'])}")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -246,6 +283,7 @@ def main() -> int:
             load_schema("units.schema.json")["properties"]["class"]["enum"]))
         errors.extend(vehicle_damage_errors(rules_doc, {w["id"]: w.get("kind") for w in weapons},
                                             faction_ids if schema_ok else None))
+        errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
