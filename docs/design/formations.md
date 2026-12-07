@@ -1,10 +1,12 @@
-# Squad formation rules (v1: #9 built, #76 designed)
+# Squad formation rules (v2: #9 and #143 built, #76 and #159 designed)
 
 *Formation movement is built (#9, PR #77, `World::updateFormations()` in `simcore/src/world.cpp`), but its
 numbers are placeholders in `WorldConfig`. This page moves them into `data/formations.csv` (#76) and fixes
-two behaviours found while writing it down (§3.4, §4.3). Background and sources:
-`docs/research/11-formations.md`; the model is Jurney's Company of Heroes squad formations
-(`docs/research/03-unit-ai-and-simulation.md` §3.2). Where a rule says "(built)" or "(#N)", that is its state.*
+two behaviours found while writing it down (§3.4, §4.3). Moving along A* paths on a map is built (#143,
+PR #156) and recorded in §10 (#145). Taking cover when a squad halts is designed in §11 (#159). Background
+and sources: `docs/research/11-formations.md`, `docs/research/17-taking-cover.md`; the model is Jurney's
+Company of Heroes squad formations (`docs/research/03-unit-ai-and-simulation.md` §3.2). Where a rule says
+"(built)" or "(#N)", that is its state.*
 
 Design aim: **a squad reads as a squad, not a blob and not a crowd.** Spread out enough that one burst
 or shell does not take the whole squad, close enough to fit a street, a hedge line or a building's
@@ -178,7 +180,8 @@ where they stand.
 - **Slot deformation:** a short step-limited A* to the nearest reachable point to each slot, so a wedge
   squeezes through a gap (Jurney). Today followers walk straight and terrain is not checked.
 - **Drift:** small per-soldier wander so lines do not look ruled.
-- **Arrival:** reserve final spots, face the threat, prefer cover in the facing.
+- **Arrival:** reserve final spots, face the threat, prefer cover in the facing. *Cover and reserved
+  spots are designed in §11 (#159); facing the threat on arrival is still later.*
 - **Reinforcements:** a new member joins the shorter side (#106 keeps that easy).
 - **Per-unit spacing** (e.g. a sniper pair tighter than a rifle squad): add an optional per-unit
   override only if playtests ask for it.
@@ -205,3 +208,251 @@ where they stand.
    rules: reference hashes unchanged.
 3. **#105** (role:sim) proportional pace (§4.3). Hashes change.
 4. **#106** (role:sim) followers keep their side (§3.3). Hashes change. Independent of #105.
+
+## 10. Moving on a map: paths (built, #143; recorded by #145)
+
+*Built in PR #156 (`orderMove`, `takePaths`, `followerGoal`, `blockedStep` in `simcore/src/world.cpp`;
+`pathWaypoints`, `walkClear` in `path.cpp`). These rules were agreed between the sim lane and the lead while
+building, and are recorded here as design. Only a World with a gameplay grid uses them; a gridless World
+(the benchmarks, the demo plain) keeps the straight-line move of §4. Vehicles on paths: `vehicles.md` §9.*
+
+### 10.1 The rules
+1. **Destination.** A `Move` (or a broken squad's fall-back, `combat.md` §4.4) clamps its point into the
+   map at the edge cell centres. If the point's cell cannot be entered with the leader's mobility (foot, or
+   the vehicle's), it moves to the centre of the nearest enterable cell within `goalSnapCells` (16)
+   Chebyshev rings; within a ring the lowest y, then the lowest x wins. No such cell, the leader off the
+   grid, or an A* result of `NoPath` / `ExpansionLimit` → the squad halts where it stands and the
+   `MoveFailed` event (squad) is emitted (`hud.md` toast).
+2. **Waiting.** The leader's path is an A* request (leader's cell → destination cell, leader's mobility).
+   While it is queued or searching, the squad holds where it stands (goals = where each member comes to
+   rest) and the move cannot end. A newer order or a Stop cancels a queued request; a request already
+   being searched finishes and its result is dropped.
+3. **Budget.** `WorldConfig::pathExpansionsPerTick` (20,000) A* node expansions per tick over all requests,
+   in submission order; `pathMaxExpansions` 0 (no cap per request). Engine settings, not balance data.
+4. **Waypoints.** `pathWaypoints()` keeps the second cell, every cell where the direction changes, the
+   second-to-last cell, and then the exact destination. Collinear runs are compressed; there is **no
+   string-pulling** (each segment is a hop to a neighbour or one straight or diagonal run of path cells).
+5. **Leader.** Walks to `path[pathNext]` and moves on to the next waypoint within `arriveRadius`; the
+   heading points at the current waypoint; `ahead` (§4.2) is clamped by the remaining *path* length, so
+   halt slots are right at the end. If the leader dies mid-path, the move is re-ordered from the new leader
+   (it waits for a fresh path).
+6. **Followers.** Slots hang off the leader as in §4.2. If the straight walk (`walkClear`, the ray walk of
+   `combat.md` §1.1 over passability) from a follower to its slot goal crosses a cell it cannot enter,
+   its goal this tick is the **latest** of the leader's waypoints `path[0..pathNext]` it *can* walk
+   straight to (a breadcrumb back through the gap the leader used); none → the slot goal stays.
+7. **Blocked steps.** On a grid a soldier on foot never steps into a cell it cannot enter, or off the map:
+   the step is tried whole, then along x only, then along y only, else it stays put. A diagonal cell
+   change also needs both side cells enterable (no squeezing between two blocked corners).
+8. **Arrival.** The move ends when the path is found, its last waypoint is reached, and every living
+   member is at its goal, where a follower that rule 7 kept from moving at all this tick counts as there
+   once the leader is.
+
+### 10.2 Review as design (#145)
+Read as a player would see them, rules 1–8 are sound except two cases, filed as sim follow-ups:
+
+| # | Rule | What the player sees | Proposed fix | Issue |
+| --- | --- | --- | --- | --- |
+| P1 | 1 (snap ties) | Click on a house: the squad goes to its **south-west** corner (lowest y, then x), even when it came from the north, and walks round the house to get there | Within a ring, the lowest squared distance to the **leader's cell** wins; then lowest y, then x | #174 |
+| P2 | 6 (breadcrumbs) | A follower whose slot falls inside a building can see none of the recent waypoints, and the oldest one it can see may be the start of the path: on map 01 (demo forces, everyone ordered to the farm at 206, 385), at tick 4,000 a follower at (210.3, 340.9) beside the farm wall had its goal at (201, 63), **278 m back** at the start | (a) a slot goal on a cell the follower cannot enter first snaps to the nearest enterable cell (rule 1's ring search, ties by distance to the follower); (b) breadcrumbs look back at most 4 waypoints before `pathNext`; none clear → the (snapped) slot goal, and rule 7 keeps the follower out of the wall | #174 |
+
+Neither changes a rule's shape, only its tie-break or reach; both change map-run hashes.
+
+## 11. Taking cover when halted (#159, designed)
+
+*Found by #131: in a 4,800-tick map 01 battle (410 shots) no shot met heavy cover, because soldiers
+halt where their slot falls and cover only counts within `cover_reach_cells` (4 m, `combat.md` §3.1).
+This section makes each soldier of a halting squad step to the nearest cell that protects it, if one is
+near. Numbers in `data/combat_rules.json` → `take_cover`. Research, prototype and the ablation behind
+every rule: `docs/research/17-taking-cover.md`.*
+
+Design aim: **a squad that stops uses the ground it stopped on.** Men who halt beside a wall get behind
+it; men who halt in a wood or a farmyard, or hidden behind a hedge, stay put. Nobody leaves cover or
+walks toward the enemy to find "better" cover, and nobody gets up under fire to shuffle (the player
+decides that with Move or Fall back). **Realism vs fun:** real infantry at a halt drop into the nearest
+cover facing the threat (research §1); the prototype showed that moving under fire, or leaving a spot
+the enemy cannot see, costs lives, so the rule only ever moves a man from worse to better.
+
+### 11.1 Terms
+| Term | Meaning |
+| --- | --- |
+| seeker | a living member whose class has `uses_cover: true` (infantry, engineers; generic soldiers count as infantry). Vehicles and every other class never take cover |
+| threat point Q | one point per squad per halt (§11.3); `Qc` = its cell |
+| rank(c) | how well cell c protects against Q: **2** if `coverAgainst(c, Qc).cover` is heavy **or** `losOpacity(c, Qc) ≥ 1` (Q cannot see c: "hidden"); **1** if the cover is light; **0** otherwise (`combat.md` §3.1 and §1.2, exactly as built, `uses_cover` true) |
+| cover cell | per soldier: the cell it has taken cover in, or none. Sim state |
+| reserved | a cell is reserved when it is the cover cell of any **living** soldier (any squad, either side) |
+
+### 11.2 When a squad takes cover
+A squad takes cover in the step where it **halts**: `moving` goes from true to false, or it gets a
+`Stop` (even when it was already halted: X is also "take cover here"). The reasons:
+1. arrival (§4.4, §10.1 rule 8), including a broken squad's fall-back run arriving;
+2. `Stop` (built), whether it was moving or not;
+3. rallying (`combat.md` §4.4: the built rule stops the squad where it is);
+4. `MoveFailed` (§10.1 rule 1);
+5. the careful pace's halt on contact (`orders.md` §3 rule 4, #118), once built: an ambush advance that
+   halts drops its men into the hedge line.
+
+It does **not** take cover on spawn, while moving, while waiting for a path, or because it comes under
+fire while halted (§11.6). Squads that halt in the same step take cover in **squad index order** (the
+order the step processes them), so reservations are deterministic.
+
+**Rallied squads do not resume their last order** (#159 asks). They hold where they rallied and take
+cover. Resuming would walk them back into the fire that broke them; the player gives the next order. The
+card says `Holding` / `Taking cover` (§11.7), so the squad does not look stuck.
+
+### 11.3 Threat point Q (per squad, at the halt)
+First that applies (the same order as `orders.md` §6's fall-back threat, plus a fall-through):
+1. the `lastThreat` of the living member with the **highest suppression value > 0** that has one (ties:
+   lower soldier index): who is shooting at us now;
+2. the position of the living enemy ground soldier **spotted by the squad's side** that is nearest the
+   centroid of the squad's living members (squared distance; ties: lower soldier index);
+3. **guessed:** `centroid + heading × guess_ahead_m` (100 m): the way the squad was going.
+
+Q is stored on the squad (`coverThreat`, sim state) for the HUD (§11.7). With rule 3, Q is a guess, so
+only seekers with rank 0 at their current cell may move (§11.4 step 2): a guessed threat never pulls a
+man out of light cover or out of a hidden spot.
+
+### 11.4 Each seeker's choice
+For each seeker m of the squad, **in member order** (reservations by earlier members apply to later ones):
+1. `at` = m's current cell. `here` = rank(at).
+2. If `here = 2`, or Q is guessed (rule 3) and `here ≥ 1`: m stays; its cover cell = `at`. Next member.
+3. **Candidates** = every cell c with Chebyshev distance ≤ `radius_cells` (8 cells = 16 m) from `at`
+   such that: c is in the grid; c is passable on foot; c has **no feature** (men take cover *behind* the
+   wall, not on it; standing on a feature cell would count that feature from every direction); c is not
+   reserved by another soldier; and the straight walk from `at` to c is clear (`walkClear(at, c, Foot)`,
+   the same check as breadcrumbs, §10.1 rule 6).
+4. **Best** = the candidate with the highest rank; ties: smallest `(c.x − at.x)² + (c.y − at.y)²`, then
+   lowest y, then lowest x.
+5. If best exists and rank(best) > `here`: m's cover cell = best, and m's goal = the centre of best. Else m
+   stays; its cover cell = `at`.
+
+`at` itself is never a candidate when it holds a feature or is reserved by someone else; a man standing
+on a wall cell keeps it (rule 2 or 5 "stays"). A soldier that stays still reserves its cell, so a later
+member does not pick the cell under a comrade.
+
+The seeker walks to its goal with the normal walk (built `moveOne`): `soldierSpeed` × its suppression
+`speed_mult` (a pinned man crawls at 0.32 m/s), blocked steps as §10.1 rule 7. The squad stays halted
+(`moving` false) the whole time; nothing waits for the seekers to arrive.
+
+**Cost.** Once per halt, not per tick: (2 × 8 + 1)² = 289 candidates per seeker, each a `coverAgainst`
+walk of at most 3 cells, plus `losOpacity` (up to ~200 cells to Q) only for candidates that are not
+already heavy. The sim may visit candidates in the tie order of step 4 and stop at the first one of rank
+2 that passes step 3 (no later candidate can beat it): the result is the same. Reserved cells: build a
+sorted list of the living soldiers' cover cells once per halting squad (O(n log n)), not a scan per
+candidate. Prototype: average tick time unchanged (`docs/research/17-taking-cover.md` §5).
+
+### 11.5 Giving cover up
+A soldier's cover cell is cleared (set to none):
+- by any order that makes its squad move: `Move`, a re-order from a new leader (§10.1 rule 5), a broken
+  squad's fall-back; later `Face` and `FallBack` (#120) the same way;
+- when the soldier dies (a dead soldier's cover cell no longer reserves anything; clear it at death).
+Nothing else clears it: a squad that halts again (a second `Stop`) runs §11.4 again from where its men
+are, and a man in cover counts his own reserved cell as `at` (it is not "reserved by another").
+
+### 11.6 What is deliberately not in it
+- **No re-seek under fire.** The prototype tried two versions, each at most every 5 s: only the men in
+  the open who were shot at (hedge scenario 84 dead vs 75 over 10 seeds, wall 81 vs 75), or the whole
+  squad (farm 95 vs 42). A man who stands up to move is seen (posture `moving`) and crosses open ground.
+  The player moves a squad that is caught badly. Revisit with stance (prone) and a "flanked" rule.
+- **No facing on arrival**, no choice of a *firing* position over a hidden one (rank 2 treats "behind a
+  building" and "behind a wall" alike). Later, with firing arcs and garrisons.
+- **No line-of-sight from the soldier to Q as a requirement**: a man may take cover where he cannot shoot
+  back. Fun first: survival over firepower, which the player can override with a Move.
+
+### 11.7 What the player sees (adds to `hud.md`)
+- **Order label** (`hud.md` §5.3): new rule between 4 and 5: `Taking cover` while the squad is halted and
+  any living member with a cover cell is more than `arriveRadius` from that cell's centre. Small card word:
+  `Cover`.
+- **Cover pip** on own squad icons (`hud.md` §7.1), right of the frame, 8 × 10 px: a **filled shield**
+  when the squad is halted and at least half of its living seekers stand at rank 2 against the squad's
+  `coverThreat`; an **outlined shield** when at least half stand at rank ≥ 1; nothing otherwise, and
+  nothing for a moving squad or a squad with no `coverThreat` yet. Big card line 3 appends
+  `· 6 in cover` (count of rank 2).
+- **Close band** (`hud.md` §3, 12 m): a 4 px white dot under each own soldier at rank 2.
+- Enemy squads show no cover pip (the player does not know).
+
+### 11.8 New sim state and accessors
+- Per soldier `coverCell` (cell index or none); per squad `coverThreat` (`Vec2`) and `hasCoverThreat`.
+  All in `World::stateHash()`.
+- `data/combat_rules.json` → `take_cover` `{radius_cells, guess_ahead_m}` loaded with the combat rules
+  (already validated by the schema; `validate.py` checks the file). `radius_cells` 0 turns taking cover off
+  (tests use it for isolation).
+- Read-only for Unreal: `World::soldierCoverCell(i)` (`std::optional<CellXY>`), `squadCoverThreat(s)`
+  (`std::optional<Vec2>`), and `World::soldierCoverRank(i)` → 0, 1, 2 (rank of the soldier's current cell
+  against its squad's `coverThreat`; 0 when there is none or the class does not use cover). Pure reads.
+- No new event, no new RNG draw.
+
+### 11.9 Worked example (T-COV-4's map)
+128 × 128 open grid; wall cells (x, 60) for x = 40..60. A one-man infantry squad at (101, 101) m is ordered
+to (101, 111) m (cell (50, 55)); no enemies.
+- Halt at (101, 111). Q is guessed: (101, 111) + (0, 1) × 100 = (101, 211), Qc = (50, 105).
+- rank(50, 55): the walk north visits (50, 56), (50, 57) within 2 cells, no feature; open terrain; walls do
+  not block sight → **0**. Guessed, but rank 0, so he may move.
+- Candidate (50, 58): the walk visits (50, 59), (50, 60); (50, 60) is a wall 2 cells away → heavy, **rank 2**,
+  distance² 9. Nothing nearer is rank 2: (50, 57) reaches only (50, 59); (49, 57) and (51, 57) (distance² 5)
+  reach y = 59 only; the y = 58 cells other than x = 50 have distance² ≥ 10.
+- He walks 6 m to (101, 117): 75 ticks at 1.6 m/s. Every shot from the north now has `hit_mult` 0.6 and half
+  of the hits stop in the wall (`combat.md` §3.4: about 7× safer against a GPMG).
+
+### 11.10 Tests the sim must pass (T-COV, continuing `combat.md` §3.5)
+Unless stated: 128 × 128 grid (256 m), open terrain, wall cells (x, 60) for x = 40..60; generic soldiers
+(infantry, unarmed); one-man squads of player 0 spawned at (101, 101) m and ordered on tick 0; combat rules
+loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 400 and still there at tick 600.
+- **T-COV-4 (halt beside a wall):** ordered to (101, 111): the move ends, then the soldier ends at (101, 117)
+  with cover cell (50, 58), and `moving` stays false after the halt. Isolation: with `radius_cells` 0, or 2
+  (y = 58 is 3 cells away), he ends at (101, 111) with cover cell (50, 55).
+- **T-COV-5 (known threat; already in cover):** add an enemy (player 1) soldier at (101, 201) m, stationary
+  (100 m away at tick 0, 90 m at the halt; R = 400 × 0.6 = 240 m, so spotted from tick 0 on). Ordered to (101, 111): ends at (101, 117) as T-COV-4, and
+  `squadCoverThreat` = (101, 201) (rule 2, not the guess). Ordered instead to (101, 117): it does not move
+  after the halt; cover cell (50, 58).
+- **T-COV-6 (reservation):** two one-man squads A (index 0) and B (index 1), both spawned at (101, 101), both
+  ordered to (101, 111) on tick 0: they halt on the same tick. A ends at (101, 117), cover cell (50, 58);
+  B ends at (99, 117), cover cell (49, 58) (distance² 10; (49, 58) and (51, 58) tie, lower x wins; its
+  walk north reaches the wall at (49, 60)).
+- **T-COV-7 (hidden counts as cover):** hedge cells instead of walls at (x, 60), x = 40..60. Ordered to
+  (101, 111): he stays at (101, 111) (the hedge is 5 cells from him and 45 from Qc: not peeked, opacity 1,
+  rank 2). Isolation: if rank ignored line of sight, he would move to (101, 117) (light cover, rank 1).
+- **T-COV-8 (guessed threat keeps light cover):** every cell urban (light cover), walls as above. Ordered
+  to (101, 111): he stays (rank 1, Q guessed). Add the enemy soldier of T-COV-5 (spotted: R = 400 × 0.6 ×
+  (1 − 0.25) = 180 m ≥ 100 m): he moves to (101, 117) (known threat, heavy beats light).
+- **T-COV-9 (walk must be clear):** walls only at (x, 60) for x = 54..60, and water cells (52, y) for
+  y = 53..59. Ordered to (101, 111): he stays at (101, 111) (every rank-2 cell is east of the water and the
+  straight walk crosses it). Isolation: without the water he ends at (109, 117), cover cell (54, 58)
+  (distance² 25; its walk to Qc = (50, 105) visits (54, 59), (54, 60) first).
+- **T-COV-10 (who, and giving it up):** after T-COV-4 settles, order a Move to (101, 101): its cover cell is
+  none at once and it walks back. A vehicle squad (`adc_mbt`) ordered to (101, 111) gets no cover cell and
+  `soldierCoverRank` 0. Kill the soldier of T-COV-6 A after it settles, then halt a third squad C the same
+  way: C takes (50, 58) (a dead man reserves nothing).
+- **T-COV-11 (Stop, feature cells, rally):** a soldier spawned on a wall cell, at (101, 121) m (cell
+  (50, 60)), never ordered to move, then told `Stop`: it stays, cover cell (50, 60) (its own cell is rank 2
+  although wall cells are never candidates). A squad of 4 generic soldiers spawned at (101, 111) m with
+  every value set to 85 and `lastThreat` (101, 211) (the T-SUP-3 set-up of `combat.md` §4.6, threat to the
+  north): it breaks and runs south; on the tick it rallies, every living member has a cover cell and
+  `squadCoverThreat` = (101, 211) (§11.3 rule 1).
+- **T-COV-12 (battle, the #131 gap):** `simcli --seed 1 --ticks 9600 --data data --map-file
+  data/maps/greybox_01/map.json --scenario hold_wall --advance-to 620,428` prints `cover hits` > 0 (prototype: 8, from 531 shots;
+  0 with `radius_cells` 0). The sim PR records the hash and reruns the 10-seed table of
+  `docs/research/17-taking-cover.md` §3 for this scenario: ADC dead with taking cover must stay below
+  without (prototype 75 vs 109). The #131 run (`--scenario demo --advance-to 512,520`, 4,800 ticks) is
+  fought on the move in open fields: the prototype moved 3 men and kept its counts (410 shots, 41 kills,
+  51 hits, 0 cover hits); the sim PR records its new hash.
+- **T-COV-13 (determinism):** T-COV-6 and T-COV-12 run twice give the same hash; `fromReplay` matches.
+
+### 11.11 Edge cases
+| Case | Rule |
+| --- | --- |
+| Squad of vehicles only | Nothing happens (no seekers). Q is still stored |
+| Mixed squad (none today) | Only seekers move |
+| No grid (gridless World), or no combat rules | Nothing happens: no cells, no cover (`coverThreat` not set) |
+| Q (or Qc) off the map (a guess near the edge) | Used as is, not clamped: cells outside the grid are open ground with no feature (`terrainOfCell`, `featureOfCell`, built) |
+| Centroid exactly at Q (rule 2) | Q is still that point; rank uses cells, so nothing special |
+| Every candidate reserved | The man stays; his own cell is his cover cell |
+| Cover cell becomes reserved by someone else | Cannot happen: a reserved cell is never chosen by another |
+| A halt while the squad's leader waits for a path | Cannot happen: the move cannot end while waiting (§10.1 rule 2); a `Stop` while waiting is a halt (rule 2 of §11.2) |
+| Broken squad halts (fall-back arrived, still broken) | Takes cover (rule 1 of §11.2) against Q rule 1; it still does not fire until it rallies |
+
+## 12. Build order for §10.2 and §11 (sim and Unreal issues)
+1. **#173 S-COVER** (role:sim): §11.2–11.8 and T-COV-4..13. Loads `take_cover`; new state hashed, so every
+   gridded reference hash changes (map-file and #131 runs); gridless hashes do not.
+2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
+3. **#175 U-COVER** (role:unreal, after #173): §11.7 label, pip, card count, close-band dots.
+4. When #118 (careful pace) lands, its `ContactHalt` is a halt (§11.2 rule 5): one line, in #118 or after.

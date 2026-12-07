@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Line of sight, spotting, cover and suppression rules (data/combat_rules.json, #72). Every number is explained in docs/design/combat.md. Keys of terrain and unit_classes must cover every value of the matching enum in terrain.schema.json and units.schema.json.",
   "type": "object",
-  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "vehicle_damage"],
+  "required": ["version", "doc", "los", "spotting", "posture", "cover", "terrain", "features", "unit_classes", "suppression", "orders", "take_cover", "vehicle_damage"],
   "additionalProperties": false,
   "$defs": {
     "paceRow": {
@@ -205,6 +205,16 @@
           }
         },
         "return_fire_s": {"type": "number", "minimum": 0, "maximum": 60}
+      }
+    },
+    "take_cover": {
+      "description": "Taking cover when a squad halts (#159). Rules and tests: docs/design/formations.md section 11.",
+      "type": "object",
+      "required": ["radius_cells", "guess_ahead_m"],
+      "additionalProperties": false,
+      "properties": {
+        "radius_cells": {"type": "integer", "minimum": 0, "maximum": 16, "description": "Chebyshev search radius around a soldier's cell (8 = 16 m); 0 turns taking cover off"},
+        "guess_ahead_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "description": "no known threat: the threat point is this far ahead of the centroid along the squad's heading"}
       }
     },
     "vehicle_damage": {

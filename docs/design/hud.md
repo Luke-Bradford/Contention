@@ -170,7 +170,11 @@ First that applies (state from the `Squad` fields of `orders.md` §7):
 2. `fallingBack` → `Falling back`;
 3. `moving` → `Moving` (pace normal), `Moving fast`, `Moving careful`;
 4. a `ContactHalt` event for Q (§10, new) within the last 100 steps (5 s) → `Halted: contact`;
-5. otherwise `Holding`.
+5. halted, and a living member with a cover cell is more than `arriveRadius` from its centre →
+   `Taking cover` (small card `Cover`; `formations.md` §11.7, #159);
+6. otherwise `Holding`.
+
+Cover pip and the `· N in cover` card count: `formations.md` §11.7 (#159).
 
 ## 6. Orders: bar, keys, cursor
 ### 6.1 Order bar
@@ -401,6 +405,7 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | Dropped flash (§7.4) | `OrderDropped` event | **#119** |
 | Move lines (§7.2) | `Squad::destination`, `moving`, `leader`, pace, `fallingBack` | built + #118 / #120 |
 | Face arrow | `Squad::heading` | built |
+| `Taking cover`, cover pip, `N in cover` (`formations.md` §11.7) | `soldierCoverCell(i)`, `soldierCoverRank(i)`, `squadCoverThreat(s)` | **missing: new**, #173 (designed in #159) |
 | Under fire (§7.1), toasts | `events()` `Shot` (target), `Kill` | built |
 | Fog of war, ghosts (§8) | `spottedBy(local, i)`, `soldierPosition`, `Shot` shooter, `Kill` target | built |
 | Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | built (#85) |

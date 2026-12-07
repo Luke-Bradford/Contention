@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "hold_wall",
+  "map": "greybox_01",
+  "doc": "Cover test (#159): ADC (two rifle squads and an MG team) holds open ground just south of the east-field wall (y 440); EDP (three rifle squads and an MG team) attacks from the north. Run with --advance-to 620,428: the defenders halt beside the wall and take cover (docs/design/formations.md section 11), the attackers walk into them. No vehicles, so the fire lands on infantry. Reference numbers: formations.md T-COV-12.",
+  "sides": [
+    {"player": 0, "faction": "adc", "start_zone": [[560, 400], [700, 400], [700, 439], [560, 439]]},
+    {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
+  ],
+  "victory": {
+    "mode": "control",
+    "tickets": 300,
+    "bleed_interval_s": 2,
+    "capture_s": 30,
+    "time_limit_s": 1800,
+    "points": [
+      {"id": "wall", "name": "Wall", "at": [620, 428], "radius_m": 30, "owner": 0}
+    ]
+  },
+  "forces": [
+    {"player": 0, "unit": "adc_rifle_squad", "at": [600, 425]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [640, 425]},
+    {"player": 0, "unit": "adc_mg_team", "at": [620, 420]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [150, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [250, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [350, 964]},
+    {"player": 1, "unit": "edp_mg_team", "at": [250, 985]}
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. vehicle_damage (#136): docs/design/vehicles.md section 8. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -72,6 +72,10 @@
       "careful": {"speed_mult": 0.5, "posture_mult": 0.6, "fire_on_move": true,  "halt_on_contact": true}
     },
     "return_fire_s": 5.0
+  },
+  "take_cover": {
+    "radius_cells": 8,
+    "guess_ahead_m": 100.0
   },
   "vehicle_damage": {
     "front_half_arc_deg": 40,
