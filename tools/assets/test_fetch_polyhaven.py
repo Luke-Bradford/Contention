@@ -94,7 +94,6 @@ class Main(unittest.TestCase):
         self.assertEqual(sorted(manifest), ["Good"])
         self.assertEqual(manifest["Good"]["licence"], "CC0-1.0")
 
-
     def test_planning_failure_drops_entry_only_if_not_on_disk(self):
         out = tmpdir()
         (out / "models" / "Kept").mkdir(parents=True)

@@ -212,7 +212,9 @@ def main() -> int:
 
     def drop(aid: str, kind: str) -> None:
         """Forget a failed asset unless a complete copy is already on disk (its provenance is still true)."""
-        if not installed(asset_dir(out, kind, aid)) and manifest.pop(aid, None) is not None and not a.dry_run:
+        if a.dry_run or installed(asset_dir(out, kind, aid)):
+            return
+        if manifest.pop(aid, None) is not None:
             save_manifest(manifest_path, manifest)
 
     failed: list[str] = []
@@ -251,6 +253,8 @@ def main() -> int:
         else:
             print(f"[{i}/{len(plan)}] {aid} ({sum(e['size'] for e in es) / 1e6:.0f} MB)", flush=True)
             try:
+                if dest.is_symlink() or (dest.exists() and not dest.is_dir()):
+                    raise RuntimeError(f"{dest} is a link or file, not an asset folder; remove it by hand")
                 if dest.is_dir():
                     shutil.rmtree(dest)  # holds no files (installed() was false), so nothing is lost
                 install(es, dest)
