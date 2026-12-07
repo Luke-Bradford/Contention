@@ -43,6 +43,10 @@ jobs:
           "$DIR/simcli" "${MAP[@]}" --ticks 2400 | tee simcli-map.txt
           # 512,520 = map 01's Village capture point (data/maps/greybox_01/scenario_demo.json, scenarios.md §9).
           "$DIR/simcli" "${MAP[@]}" --ticks 4800 --advance-to 512,520 | tee simcli-advance.txt
+          # hold_wall (#173): a squad holds behind a wall while the other side advances on it (620,428 is the
+          # attack point given in PR #182), so take-cover and cover hits are compared too (formations.md §11).
+          "$DIR/simcli" --seed 1 --ticks 9600 --data data --map-file data/maps/greybox_01/map.json --scenario hold_wall \
+            --advance-to 620,428 | tee simcli-hold-wall.txt
           # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
           # values (the compare job's ' $' check is a second guard).
           hash_line() {
@@ -57,6 +61,7 @@ jobs:
             hash_line simcli-demo simcli-demo.txt 'final hash'
             hash_line simcli-map simcli-map.txt 'final hash'
             hash_line simcli-advance simcli-advance.txt 'final hash'
+            hash_line simcli-hold-wall simcli-hold-wall.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
