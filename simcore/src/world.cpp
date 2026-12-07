@@ -69,6 +69,24 @@ World::World(const WorldConfig& config)
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
     if (config.grid) paths_.emplace(*config.grid);
+    if (config.victory) {
+        // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
+        const VictoryConfig& v = *config.victory;
+        victoryHash_ = v.contentHash();
+        tickets_[0] = tickets_[1] = v.tickets;
+        const auto c = static_cast<std::int32_t>(v.captureTicks);
+        for (const VictoryPointConfig& p : v.points) {
+            PointStatus st;
+            if (p.owner && *p.owner == v.sideA) {
+                st.owner = PointOwner::A;
+                st.meter = c;
+            } else if (p.owner && *p.owner == v.sideB) {
+                st.owner = PointOwner::B;
+                st.meter = -c;
+            }
+            points_.push_back(st);
+        }
+    }
 }
 
 void World::submit(const Command& cmd) {
@@ -92,6 +110,7 @@ void World::step() {
     updateSuppression();
     updateMovement();
     ++tick_;
+    updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
 }
 
 void World::stepN(std::uint32_t ticks) {
@@ -970,6 +989,22 @@ std::uint64_t World::stateHash() const {
             }
         }
         paths_->hashInto(h);
+    }
+    if (config_.victory) {
+        // Victory (#128) exists only with a victory config, so worlds without one keep their hashes.
+        h.add(victoryHash_);
+        for (const PointStatus& p : points_) {
+            h.add(p.meter);
+            h.add(static_cast<std::uint8_t>(p.owner));
+            h.add(p.presentA);
+            h.add(p.presentB);
+        }
+        h.add(tickets_[0]);
+        h.add(tickets_[1]);
+        h.add(static_cast<std::uint8_t>(outcome_.state));
+        h.add(outcome_.winner);
+        h.add(static_cast<std::uint8_t>(outcome_.reason));
+        h.add(outcome_.endTick);
     }
     h.add(static_cast<std::uint64_t>(squads_.size()));
     for (const auto& s : squads_) {

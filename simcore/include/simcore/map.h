@@ -23,6 +23,7 @@
 #include "simcore/grid.h"
 #include "simcore/los.h"
 #include "simcore/types.h"
+#include "simcore/victory.h"
 
 namespace simcore {
 
@@ -95,6 +96,9 @@ struct LoadedScenario {
     std::string map; // map id
     std::vector<ScenarioSide> sides;
     std::vector<ScenarioForce> forces; // file order = squad order
+    // The optional `victory` block (#128, scenarios.md 2); nullopt = no win condition. Feed it to the
+    // World through WorldConfig::victory.
+    std::optional<VictoryConfig> victory;
 };
 
 struct ScenarioLoadResult {
@@ -104,8 +108,11 @@ struct ScenarioLoadResult {
 };
 
 // Resolves unit ids against `data`: an unknown unit fails the load. Each force's player must be one of
-// the sides. Points are checked against nothing but being non-negative integers (the map's validator
-// checks they sit in their start zone).
+// the sides. A `victory` block fails the load unless there are exactly two sides, `mode` is "control",
+// its numbers are in the schema's ranges, point ids are unique and each point `owner` is null or a side's
+// player (scenarios.md 2, 10; the data validator checks the rest, e.g. circles inside the map). Points are
+// checked against nothing but being non-negative integers (the map's validator checks they sit in their start
+// zone).
 ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fileLabel,
                                      const DataTables& data);
 ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);

@@ -19,6 +19,7 @@
 #include "simcore/rng.h"
 #include "simcore/types.h"
 #include "simcore/vehicle.h"
+#include "simcore/victory.h"
 
 namespace simcore {
 
@@ -63,6 +64,9 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // kNoWeapon) unless stated.
 // MoveFailed (#143, `squad`): a move (order or fall-back) found no way to its destination, so the squad
 // halted where it stands (hud.md toast).
+// Victory (#128, scenarios.md 7), only with WorldConfig::victory: PointNeutralised (`point`, `player` = the
+// previous owner), PointCaptured (`point`, `player` = the new owner), MatchEnded (`player` = the winner when
+// matchOutcome().state is Won; the full outcome is matchOutcome()).
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -71,7 +75,10 @@ enum class CombatEventType : std::uint8_t {
     StateChanged,
     SquadBroken,
     SquadRallied,
-    MoveFailed
+    MoveFailed,
+    PointNeutralised,
+    PointCaptured,
+    MatchEnded
 };
 
 struct CombatEvent {
@@ -81,6 +88,8 @@ struct CombatEvent {
     std::uint32_t weapon = 0;                        // index into DataTables::weapons
     std::uint32_t squad = 0;                         // SquadBroken / SquadRallied: squad index
     SuppressionState state = SuppressionState::None; // StateChanged: the new state
+    std::uint32_t point = 0;                         // PointNeutralised / PointCaptured: index in file order
+    PlayerId player = 0;                             // victory events: see above
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -96,6 +105,9 @@ struct WorldConfig {
     // Null = an endless open plain (no forest, no features): until the map loader (#90) feeds a real
     // grid, that is every World. Soldiers outside the grid stand on open ground.
     const GameplayGrid* grid = nullptr;
+    // The win condition (#128, scenarios.md): capture points, tickets, match end. Not owned: must outlive
+    // the World. Null = a sandbox with no win condition (tests, benchmarks), hashed as before.
+    const VictoryConfig* victory = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
@@ -199,6 +211,19 @@ class World {
     // True while squad `s` waits for its path (it holds position meanwhile).
     bool squadPathPending(std::uint32_t s) const { return squads_[s].pathTicket != 0; }
 
+    // Victory (#128, scenarios.md 7): read-only, for the HUD. victory() is WorldConfig::victory (null =
+    // no win condition; then pointStatus() is empty and the rest are zero / Running). Point centre,
+    // radius, id, name and starting owner are in victory()->points, in the same order as pointStatus().
+    // Side 0 is A (victory()->sideA), side 1 is B.
+    const VictoryConfig* victory() const { return config_.victory; }
+    std::span<const PointStatus> pointStatus() const { return points_; }
+    // The owning player of point p, or nullopt if none.
+    std::optional<PlayerId> pointOwnerPlayer(std::uint32_t p) const;
+    std::uint32_t sideTickets(std::uint32_t side) const { return tickets_[side]; }
+    // time_limit - tick() while the match runs; 0 once it is over (matchOutcome().endTick has when).
+    Tick ticksRemaining() const;
+    const MatchOutcome& matchOutcome() const { return outcome_; }
+
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
@@ -244,6 +269,9 @@ class World {
     std::optional<CellXY> snapGoal(CellXY goal, Mobility m) const;
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
+    // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
+    // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
+    void updateVictory();
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
@@ -295,6 +323,12 @@ class World {
     // A* request queue (#143) over config_.grid; empty without a grid. Hashed (with the squads' paths)
     // only when there is a grid.
     std::optional<PathQueue> paths_;
+
+    // Victory (#128); all hashed only with WorldConfig::victory, so worlds without it keep their hashes.
+    std::uint64_t victoryHash_ = 0; // config_.victory->contentHash(), taken once at construction
+    std::vector<PointStatus> points_;
+    std::uint32_t tickets_[2] = {0, 0}; // side A, side B
+    MatchOutcome outcome_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;
