@@ -15,6 +15,8 @@ option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 add_library(simcore
     src/data.cpp
     src/grid.cpp
+    src/json.cpp
+    src/los.cpp
     src/path.cpp
     src/scenario.cpp
     src/vehicle.cpp
@@ -54,6 +56,9 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_combat.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
+        tests/test_json.cpp
+        tests/test_los.cpp
+        tests/test_spotting.cpp
         tests/test_path.cpp
         tests/test_rng.cpp
         tests/test_scenario.cpp

@@ -45,6 +45,18 @@ enum class TerrainClass : std::uint8_t {
 };
 inline constexpr std::size_t kTerrainClassCount = 8;
 
+// A feature occupying a cell (docs/design/combat.md, "Map features"): at most one per cell. Stored values;
+// append only. Line of sight, cover and concealment read them through data/combat_rules.json -> features.
+// Movement does not see them yet (crossing costs belong to the map issue, #73).
+enum class Feature : std::uint8_t {
+    None = 0,
+    Hedge = 1,
+    Wall = 2,
+    Building = 3,
+    Hulk = 4, // vehicle wreck (later)
+};
+inline constexpr std::size_t kFeatureCount = 5; // including None
+
 // Movement cost, quantised: travel time multiplier * kCostScale, so 16 means
 // "normal speed", 32 "half speed". kImpassable blocks the cell.
 using Cost = std::uint8_t;
@@ -80,6 +92,7 @@ class GameplayGrid {
     // Precondition for all accessors: inBounds(x, y).
     Scalar heightAt(std::uint32_t x, std::uint32_t y) const { return height_m_[index(x, y)]; }
     TerrainClass terrainAt(std::uint32_t x, std::uint32_t y) const { return terrain_[index(x, y)]; }
+    Feature featureAt(std::uint32_t x, std::uint32_t y) const { return feature_[index(x, y)]; }
     Cost costAt(std::uint32_t x, std::uint32_t y, Mobility m) const {
         return cost_[static_cast<std::size_t>(m)][index(x, y)];
     }
@@ -89,6 +102,8 @@ class GameplayGrid {
 
     void setHeight(std::uint32_t x, std::uint32_t y, Scalar metres) { height_m_[index(x, y)] = metres; }
     void setTerrain(std::uint32_t x, std::uint32_t y, TerrainClass t) { terrain_[index(x, y)] = t; }
+    // Features start as None. Tests set them directly; the map loader (#90) fills them from a map file.
+    void setFeature(std::uint32_t x, std::uint32_t y, Feature f) { feature_[index(x, y)] = f; }
 
     // Recompute every cost layer from terrain class and slope. A cell is
     // impassable for a mobility class if its terrain multiplier is <= 0 or the
@@ -102,7 +117,7 @@ class GameplayGrid {
         return {(Scalar(x) + Scalar(0.5)) * kCellSizeM, (Scalar(y) + Scalar(0.5)) * kCellSizeM};
     }
 
-    // Fingerprint of everything the sim reads (heights, classes, costs).
+    // Fingerprint of everything the sim reads (heights, classes, features, costs).
     std::uint64_t contentHash() const;
 
     // --- Binary format ("CGRD", version 1), all little-endian ---------------
@@ -113,7 +128,9 @@ class GameplayGrid {
     //   f32[w*h] height in metres, row-major (y outer, x inner)
     //   u8[w*h]  TerrainClass, row-major
     // Cost layers are not stored: they are rebuilt from TerrainRules so a
-    // balance change never needs the terrain pipeline to re-run.
+    // balance change never needs the terrain pipeline to re-run. Features are
+    // not stored in v1 either (all None after loading); the map format of #73
+    // and its loader (#90) bring them.
     std::vector<std::uint8_t> serialize() const;
     // Returns nullopt and sets `error` on any malformed input.
     static std::optional<GameplayGrid> deserialize(const std::vector<std::uint8_t>& bytes,
@@ -130,6 +147,7 @@ class GameplayGrid {
     std::uint32_t width_ = 0, height_ = 0;
     std::vector<Scalar> height_m_;
     std::vector<TerrainClass> terrain_;
+    std::vector<Feature> feature_;
     std::array<std::vector<Cost>, kMobilityCount> cost_;
 };
 

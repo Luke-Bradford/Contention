@@ -5,6 +5,7 @@
 #include <span>
 
 #include "simcore/hash.h"
+#include "simcore/los.h"
 
 namespace simcore {
 
@@ -38,6 +39,11 @@ Scalar dot(Vec2 a, Vec2 b) {
     return a.x * b.x + a.y * b.y;
 }
 
+// "N s" in data means round(N x 20) ticks (combat.md, Terms).
+Tick secondsToTicks(Scalar seconds) {
+    return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
+}
+
 } // namespace
 
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& c) {
@@ -56,7 +62,9 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig&
     return {side * c.wedgeSpacingSide, -rank * c.wedgeSpacingBack};
 }
 
-World::World(const WorldConfig& config) : config_(config), rng_(config.seed) {
+World::World(const WorldConfig& config)
+    : config_(config), rules_(config.data && config.data->combat ? &*config.data->combat : nullptr),
+      gridHash_(config.grid ? config.grid->contentHash() : 0), rng_(config.seed) {
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
 }
@@ -74,9 +82,12 @@ void World::submit(const Command& cmd) {
 
 void World::step() {
     events_.clear();
+    // Order of a tick: combat.md section 5. Movement comes last, so shots resolve against the positions
+    // at the start of the tick and "moved during the previous tick" is what spotting sees.
     applyCommands();
-    updateMovement();
+    updateSpotting();
     updateCombat();
+    updateMovement();
     ++tick_;
 }
 
@@ -166,11 +177,17 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         weapon_.push_back(weapon);
         cooldown_.push_back(0);
         target_.push_back(kNoTarget);
+        lastShotTick_.push_back(kNeverTick);
+        moved_.push_back(0);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
         speedFactor_.push_back(Scalar(1));
+        spotSignature_.push_back(0);
     }
     squads_.push_back(std::move(squad));
+    if (spottedUntil_.size() <= player) spottedUntil_.resize(std::size_t(player) + 1);
+    for (auto& row : spottedUntil_)
+        row.resize(posX_.size(), kNeverTick);
 }
 
 // Auto is a wedge until the sim can see terrain (column on roads, wedge in the open: follow-up issue).
@@ -233,34 +250,14 @@ void World::updateMovement() {
     const Scalar baseStep = config_.soldierSpeed * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     const std::size_t n = posX_.size();
+    // moved_ (spotting's "moving" posture) is whether the position changed in this pass.
+    for (std::uint32_t i = 0; i < n; ++i)
+        moved_[i] = 0;
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0) continue; // the dead stay where they fell
-        // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a
-        // single member, its leader.
-        if (const auto chassis = chassisFor(i)) {
-            VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
-            stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
-            posX_[i] = v.pos.x;
-            posY_[i] = v.pos.y;
-            headX_[i] = v.heading.x;
-            headY_[i] = v.heading.y;
-            speed_[i] = v.speed;
-            continue;
-        }
-        const Scalar step = baseStep * speedFactor_[i];
-        const Scalar dx = goalX_[i] - posX_[i];
-        const Scalar dy = goalY_[i] - posY_[i];
-        const Scalar distSq = dx * dx + dy * dy;
-        if (distSq <= arriveSq) continue;
-        const Scalar dist = std::sqrt(distSq);
-        if (dist <= step) {
-            posX_[i] = goalX_[i];
-            posY_[i] = goalY_[i];
-        } else {
-            const Scalar k = step / dist;
-            posX_[i] += dx * k;
-            posY_[i] += dy * k;
-        }
+        const Scalar wasX = posX_[i], wasY = posY_[i];
+        moveOne(i, baseStep, arriveSq);
+        moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
     }
     for (auto& s : squads_) {
         if (!s.moving) continue;
@@ -272,6 +269,36 @@ void World::updateMovement() {
             }
         }
         if (arrived) s.moving = false;
+    }
+}
+
+// One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
+void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
+    // Vehicles ignore speedFactor_: it only paces formation followers, and a vehicle squad has a single
+    // member, its leader.
+    if (const auto chassis = chassisFor(i)) {
+        VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
+        stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
+        posX_[i] = v.pos.x;
+        posY_[i] = v.pos.y;
+        headX_[i] = v.heading.x;
+        headY_[i] = v.heading.y;
+        speed_[i] = v.speed;
+        return;
+    }
+    const Scalar step = baseStep * speedFactor_[i];
+    const Scalar dx = goalX_[i] - posX_[i];
+    const Scalar dy = goalY_[i] - posY_[i];
+    const Scalar distSq = dx * dx + dy * dy;
+    if (distSq <= arriveSq) return;
+    const Scalar dist = std::sqrt(distSq);
+    if (dist <= step) {
+        posX_[i] = goalX_[i];
+        posY_[i] = goalY_[i];
+    } else {
+        const Scalar k = step / dist;
+        posX_[i] += dx * k;
+        posY_[i] += dy * k;
     }
 }
 
@@ -297,9 +324,68 @@ bool World::atGoal(std::uint32_t i) const {
     return distSq <= config_.arriveRadius * config_.arriveRadius;
 }
 
-// Basic direct fire (#12). Two phases so the result does not depend on soldier index order: every armed
-// soldier fires at the state as it was at the start of the phase, then all damage lands at once. Hit rolls
-// use the world Rng in index order, which keeps it deterministic.
+UnitClass World::classOf(std::uint32_t i) const {
+    return unitType_[i] == kNoUnitType ? UnitClass::Infantry : config_.data->units[unitType_[i]].unitClass;
+}
+
+// Spotting (#83, combat.md 2.1-2.2). Every spotEveryTicks ticks, every living ground soldier O looks at
+// every living enemy ground soldier T; if O spots T, T stays spotted by O's whole side for memory_s. Only
+// state from before this tick's shots and movement is read, so the result does not depend on index order.
+//
+// Spot range R = spot_range(O) x signature(T) x posture(T) x (1 - concealment(T vs O)) x (1 - opacity).
+// The checks run cheapest first (distance against the range before concealment, then before LOS), and a
+// pair another member of O's side has already spotted this tick is skipped: neither changes the result.
+void World::updateSpotting() {
+    if (!rules_ || tick_ % rules_->spotEveryTicks != 0) return;
+    const CombatRules& rules = *rules_;
+    const Tick until = tick_ + secondsToTicks(rules.memoryS);
+    const Tick reveal = secondsToTicks(rules.fireRevealS);
+    const std::size_t n = posX_.size();
+    // signature x posture per soldier; 0 for the dead and air units, which are outside ground spotting.
+    // Posture, first that applies: firing, pinned (suppression, #85), moving, stationary.
+    for (std::uint32_t i = 0; i < n; ++i) {
+        const ClassSight& cs = rules.classSight(classOf(i));
+        Scalar posture = rules.postureStationary;
+        if (lastShotTick_[i] != kNeverTick && tick_ - lastShotTick_[i] <= reveal)
+            posture = rules.postureFiring;
+        else if (moved_[i])
+            posture = rules.postureMoving;
+        spotSignature_[i] = hp_[i] > 0 && !cs.air ? cs.signature * posture : Scalar(0);
+    }
+    for (std::uint32_t o = 0; o < n; ++o) {
+        if (hp_[o] <= 0) continue;
+        const ClassSight& eye = rules.classSight(classOf(o));
+        if (eye.air) continue;
+        std::vector<Tick>& row = spottedUntil_[owner_[o]];
+        const Vec2 from = soldierPosition(o);
+        const CellXY fromCell = cellOf(from);
+        for (std::uint32_t t = 0; t < n; ++t) {
+            if (spotSignature_[t] <= 0 || owner_[t] == owner_[o] || row[t] == until) continue;
+            const Vec2 at = soldierPosition(t);
+            const Scalar dSq = lengthSq(at - from);
+            Scalar range = eye.spotRangeM * spotSignature_[t];
+            if (dSq > range * range) continue;
+            const CellXY atCell = cellOf(at);
+            range *= Scalar(1) - coverAgainst(config_.grid, rules, atCell, fromCell, false).concealment;
+            if (dSq > range * range) continue;
+            const Scalar opacity = losOpacity(config_.grid, rules, fromCell, atCell);
+            if (opacity >= Scalar(1)) continue;
+            range *= Scalar(1) - opacity;
+            if (dSq <= range * range) row[t] = until;
+        }
+    }
+}
+
+bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
+    if (!rules_) return true;
+    if (!spottedBy(owner_[shooter], target)) return false;
+    return losOpacity(config_.grid, *rules_, cellOf(soldierPosition(shooter)),
+                      cellOf(soldierPosition(target))) < Scalar(1);
+}
+
+// Basic direct fire (#12) with spotting (#83). Two phases so the result does not depend on soldier index
+// order: every armed soldier fires at the state as it was at the start of the phase, then all damage lands
+// at once. Hit rolls use the world Rng in index order, which keeps it deterministic.
 void World::updateCombat() {
     if (!config_.data) return;
     const auto& weapons = config_.data->weapons;
@@ -314,8 +400,11 @@ void World::updateCombat() {
         if (!isDirectFire(w.kind)) continue;
         const Scalar range = Scalar(w.rangeM);
         const Scalar rangeSq = range * range;
+        // Keep the target while it lives and is in range; spotted and LOS are re-checked now, as the
+        // shooter is ready to fire (combat.md 2.3). Any failure: pick again this tick.
         std::uint32_t t = target_[i];
-        if (t != kNoTarget && (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq))
+        if (t != kNoTarget &&
+            (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq || !canEngage(i, t)))
             t = kNoTarget;
         if (t == kNoTarget) t = findTarget(i, rangeSq);
         target_[i] = t;
@@ -337,23 +426,30 @@ void World::updateCombat() {
     }
 }
 
-// Nearest living enemy ground unit within range; ties go to the lower index. O(soldiers) per call, so a
-// full re-acquire is O(n^2): fine for M1 box battles, replaced by a spatial grid when numbers demand it.
-std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) const {
+// Nearest living enemy ground unit within range that the shooter may engage (spotted by its side, in its
+// LOS); ties go to the lower index. O(soldiers) per call, so a full re-acquire is O(n^2): fine for M1 box
+// battles, replaced by a spatial grid when numbers demand it. LOS is the costly check, so candidates are
+// sorted by distance first and walked only until one is clear.
+std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) {
     const auto& units = config_.data->units;
-    std::uint32_t best = kNoTarget;
-    Scalar bestSq = rangeSq;
     const Vec2 from = soldierPosition(shooter);
+    const PlayerId side = owner_[shooter];
+    candidates_.clear();
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-        if (owner_[j] == owner_[shooter] || hp_[j] <= 0) continue;
+        if (owner_[j] == side || hp_[j] <= 0) continue;
         if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
+        if (rules_ && !spottedBy(side, j)) continue;
         const Scalar dSq = lengthSq(soldierPosition(j) - from);
-        if (dSq < bestSq || (dSq == bestSq && best == kNoTarget)) {
-            bestSq = dSq;
-            best = j;
-        }
+        if (dSq <= rangeSq) candidates_.emplace_back(dSq, j);
     }
-    return best;
+    if (candidates_.empty()) return kNoTarget;
+    // Pairs compare by distance, then index: the nearest, ties to the lower index.
+    if (!rules_ || !config_.grid) return std::min_element(candidates_.begin(), candidates_.end())->second;
+    std::sort(candidates_.begin(), candidates_.end());
+    const CellXY fromCell = cellOf(from);
+    for (const auto& [dSq, j] : candidates_)
+        if (losOpacity(config_.grid, *rules_, fromCell, cellOf(soldierPosition(j))) < Scalar(1)) return j;
+    return kNoTarget;
 }
 
 // One shot: hit chance falls linearly from acc_short at point blank to acc_long at maximum range. A hit
@@ -362,6 +458,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) const {
 void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const WeaponDef& w = config_.data->weapons[weapon_[shooter]];
     events_.push_back({CombatEventType::Shot, shooter, target, weapon_[shooter]});
+    lastShotTick_[shooter] = tick_;
     Scalar frac = distance / Scalar(w.rangeM);
     if (frac > Scalar(1)) frac = Scalar(1);
     const Scalar p = w.accuracyShort + (w.accuracyLong - w.accuracyShort) * frac;
@@ -401,6 +498,19 @@ std::uint64_t World::stateHash() const {
         h.add(cooldown_[i]);
         h.add(target_[i]);
     }
+    // Spotting state (#83) only exists to be read with combat rules, so worlds without them (the unarmed
+    // movement benchmark) keep their hash. The same goes for the map.
+    if (rules_) {
+        for (std::size_t i = 0; i < posX_.size(); ++i) {
+            h.add(lastShotTick_[i]);
+            h.add(moved_[i]);
+        }
+        h.add(static_cast<std::uint64_t>(spottedUntil_.size()));
+        for (const auto& row : spottedUntil_)
+            for (Tick until : row)
+                h.add(until);
+    }
+    if (config_.grid) h.add(gridHash_);
     h.add(static_cast<std::uint64_t>(squads_.size()));
     for (const auto& s : squads_) {
         h.add(s.owner);

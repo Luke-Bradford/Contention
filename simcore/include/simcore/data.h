@@ -41,6 +41,7 @@ enum class UnitClass : std::uint8_t {
     Drone,
     Engineer
 };
+inline constexpr std::size_t kUnitClassCount = 10;
 
 // What a unit is for on the battlefield, independent of its physical class:
 // a technical is a Truck in the Ltv role, a tank destroyer an Ifv in the
@@ -99,12 +100,72 @@ struct UnitDef {
     std::string referenceClass; // generic real-world class; documentation only
 };
 
+// --- Line of sight, spotting and cover (data/combat_rules.json, docs/design/combat.md sections 1-3) ---
+
+enum class CoverClass : std::uint8_t { None = 0, Light = 1, Heavy = 2 }; // ordered: better cover is larger
+inline constexpr std::size_t kCoverClassCount = 3;
+
+struct CoverEffect {
+    Scalar hitMult = 1;
+    Scalar blockChance = 0;
+    std::int32_t blockPen = 0;
+    Scalar suppMult = 1;
+    Scalar recoveryMult = 1;
+};
+
+struct TerrainSight {
+    CoverClass cover = CoverClass::None;
+    Scalar concealment = 0;
+    Scalar opacityPerM = 0;
+};
+
+struct FeatureSight {
+    CoverClass cover = CoverClass::None;
+    Scalar concealment = 0;
+    Scalar opacity = 0;
+    bool peek = false;
+};
+
+struct ClassSight {
+    bool air = false;
+    Scalar spotRangeM = 0;
+    Scalar signature = 0;
+    bool suppressible = false;
+    bool usesCover = false;
+};
+
+struct CombatRules {
+    // los
+    std::int32_t peekCells = 0;
+    std::int32_t coverReachCells = 0;
+    // spotting
+    std::uint32_t spotEveryTicks = 1;
+    Scalar memoryS = 0;
+    Scalar fireRevealS = 0;
+    // posture multipliers on the target's signature
+    Scalar postureFiring = 0;
+    Scalar postureMoving = 0;
+    Scalar postureStationary = 0;
+    Scalar posturePinned = 0;
+    std::array<CoverEffect, kCoverClassCount> cover{};      // by CoverClass
+    std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
+    std::array<FeatureSight, kFeatureCount> features{};     // by Feature; [None] stays all zero
+    std::array<ClassSight, kUnitClassCount> classes{};      // by UnitClass
+
+    const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
+    const TerrainSight& terrainSight(TerrainClass t) const { return terrain[static_cast<std::size_t>(t)]; }
+    const FeatureSight& featureSight(Feature f) const { return features[static_cast<std::size_t>(f)]; }
+};
+
 struct DataTables {
     std::vector<WeaponDef> weapons;
     std::vector<UnitDef> units;
     // From terrain.csv + mobility.csv; feeds GameplayGrid::rebuildCosts (#20). Every terrain class and
     // mobility class must have exactly one row, so there are no hard-coded defaults.
     TerrainRules terrain;
+    // From combat_rules.json (#83). loadDataDirectory() always fills it. Tables built by hand without it
+    // fight by the v0 rules of #12: no spotting, no line of sight (everyone is visible).
+    std::optional<CombatRules> combat;
 
     std::optional<std::uint32_t> weaponIndex(std::string_view id) const;
     std::optional<std::uint32_t> unitIndex(std::string_view id) const;
@@ -128,8 +189,12 @@ void parseWeaponsCsv(std::string_view text, std::string_view fileLabel, DataLoad
 void parseUnitsCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+// Reads the los, spotting, posture, cover, terrain, features and unit_classes sections into
+// out.tables.combat (suppression is read by #85). Checks structure, types and that every terrain class,
+// feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets nothing on error.
+void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
-// Load weapons.csv, units.csv, terrain.csv and mobility.csv from a data directory.
+// Load weapons.csv, units.csv, terrain.csv, mobility.csv and combat_rules.json from a data directory.
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir);
 
 } // namespace simcore

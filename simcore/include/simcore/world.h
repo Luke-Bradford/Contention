@@ -7,10 +7,12 @@
 // it reads snapshots/events and sends Commands (ADR-0002, ADR-0005).
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "simcore/command.h"
 #include "simcore/data.h"
+#include "simcore/grid.h"
 #include "simcore/rng.h"
 #include "simcore/types.h"
 #include "simcore/vehicle.h"
@@ -45,12 +47,17 @@ struct CombatEvent {
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
+inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
 
 struct WorldConfig {
     std::uint64_t seed = 0;
     // Balance tables for typed spawns and direct fire. Not owned: must outlive the World. Null = no
     // unit types (every spawn is a generic unarmed soldier).
     const DataTables* data = nullptr;
+    // The battlefield for line of sight, cover and concealment (#83). Not owned: must outlive the World.
+    // Null = an endless open plain (no forest, no features): until the map loader (#90) feeds a real
+    // grid, that is every World. Soldiers outside the grid stand on open ground.
+    const GameplayGrid* grid = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
@@ -106,6 +113,18 @@ class World {
     std::uint32_t soldierUnitType(std::uint32_t i) const { return unitType_[i]; }
     std::uint32_t soldierWeapon(std::uint32_t i) const { return weapon_[i]; }
     std::uint32_t soldierTarget(std::uint32_t i) const { return target_[i]; }
+    // Spotting (#83, combat.md 2.2): soldier i is spotted by side p while spottedUntil(p, i) >= tick().
+    // kNeverTick if p has never spotted it (or p has no squads). Without combat rules nothing is tracked
+    // and every enemy counts as visible.
+    Tick spottedUntil(PlayerId p, std::uint32_t i) const {
+        return p < spottedUntil_.size() ? spottedUntil_[p][i] : kNeverTick;
+    }
+    bool spottedBy(PlayerId p, std::uint32_t i) const {
+        const Tick until = spottedUntil(p, i);
+        return until != kNeverTick && until >= tick_;
+    }
+    // Tick of soldier i's last shot, or kNeverTick.
+    Tick soldierLastShotTick(std::uint32_t i) const { return lastShotTick_[i]; }
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
 
@@ -119,14 +138,21 @@ class World {
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void updateFormations();
     void updateMovement();
+    void moveOne(std::uint32_t soldier, Scalar baseStep, Scalar arriveSq);
     // Chassis for a driving unit (maxSpeed filled from its data row), or nullopt on foot or in the air.
     std::optional<ChassisParams> chassisFor(std::uint32_t soldier) const;
     bool atGoal(std::uint32_t soldier) const;
+    void updateSpotting();
     void updateCombat();
-    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq) const;
+    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq);
+    // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
+    bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
+    UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
 
     WorldConfig config_;
+    const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
+    std::uint64_t gridHash_ = 0;         // config_.grid->contentHash(), taken once at construction
     Rng rng_;
     Tick tick_ = 0;
 
@@ -145,11 +171,18 @@ class World {
     std::vector<std::uint32_t> weapon_;   // index into data weapons, or kNoWeapon
     std::vector<std::uint32_t> cooldown_; // ticks until the weapon can fire again
     std::vector<std::uint32_t> target_;   // soldier index, or kNoTarget
+    std::vector<Tick> lastShotTick_;      // kNeverTick until it fires (#83: the firing posture)
+    std::vector<std::uint8_t> moved_;     // 1 if its position changed in the previous tick's movement
+    // spottedUntil_[side][soldier] (combat.md 2.2): one row per PlayerId up to the highest squad owner.
+    std::vector<std::vector<Tick>> spottedUntil_;
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;
     // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
+    // Spotting and targeting scratch: rebuilt every use, so not part of the state hash.
+    std::vector<Scalar> spotSignature_; // signature x posture per soldier, 0 = cannot be spotted
+    std::vector<std::pair<Scalar, std::uint32_t>> candidates_;
 
     std::vector<Squad> squads_;
 
