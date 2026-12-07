@@ -265,15 +265,15 @@ TEST_CASE("data: every terrain class and mobility class needs exactly one row") 
 
 TEST_CASE("data: out-of-range multipliers load but quantise safely") {
     // Ranges are the schema's job (validate.py, CI). If a hand edit slips past it, the grid still
-    // cannot overflow: rebuildCosts clamps to the uint8 cost range and treats <= 0 as impassable.
+    // cannot overflow: rebuildCosts caps the multiplier at 15.9 and treats <= 0 as impassable.
     const auto r = loadRules(kTerrainHeader + "open,1000,-3,15.9\n" +
                                  kTerrainRows.substr(kTerrainRows.find("road")) + "water,0,0,0\n",
                              kMobility);
     REQUIRE(r.ok());
     auto grid = GameplayGrid::create(kChunkCells, kChunkCells);
     REQUIRE(grid);
-    grid->rebuildCosts(r.tables.terrain); // every cell is Open
-    CHECK(grid->costAt(3, 3, Mobility::Foot) == 255);
+    grid->rebuildCosts(r.tables.terrain);             // every cell is Open
+    CHECK(grid->costAt(3, 3, Mobility::Foot) == 254); // capped at 15.9 (maps.md 4)
     CHECK_FALSE(grid->passable(3, 3, Mobility::Wheeled));
     CHECK(grid->costAt(3, 3, Mobility::Tracked) == 254); // 15.9 * 16 = 254.4
     CHECK(hasError(loadRules(kTerrainHeader + "open,inf,1,1\n", kMobility),

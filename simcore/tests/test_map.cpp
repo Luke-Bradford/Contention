@@ -1,0 +1,442 @@
+// Map loader tests: docs/design/maps.md "Tests the sim must pass (maps)", T-MAP-1 .. T-MAP-7 (#90).
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "simcore/data.h"
+#include "simcore/map.h"
+#include "simcore/world.h"
+
+using namespace simcore;
+
+namespace {
+
+std::vector<CellXY> sorted(std::vector<CellXY> v) {
+    std::sort(v.begin(), v.end(), [](CellXY a, CellXY b) { return a.y != b.y ? a.y < b.y : a.x < b.x; });
+    v.erase(std::unique(v.begin(), v.end()), v.end());
+    return v;
+}
+
+std::vector<CellXY> cellsOf(std::initializer_list<std::array<int, 2>> list) {
+    std::vector<CellXY> v;
+    for (const auto& c : list)
+        v.push_back({c[0], c[1]});
+    return sorted(v);
+}
+
+// The real balance tables (terrain.csv, features.csv, mobility.csv, units.csv ...).
+const DataTables& realData() {
+    static const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    return r.tables;
+}
+
+// A 128 m (64-cell) map with the given terrain and features JSON arrays.
+std::string smallMap(const std::string& terrain, const std::string& features,
+                     const std::string& relief = "[]", const std::string& size = "128") {
+    return R"({"version": 1, "id": "t", "name": "T", "doc": "", "size_m": )" + size +
+           R"(, "default_terrain": "open", "terrain": )" + terrain + R"(, "relief": )" + relief +
+           R"(, "features": )" + features + "}";
+}
+
+bool hasError(const std::vector<std::string>& errors, const std::string& needle) {
+    for (const auto& e : errors)
+        if (e.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("T-MAP-1: rule P gives the cells of maps.md section 5") {
+    CHECK(sorted(polygonCells({{0, 0}, {4, 0}, {4, 4}, {0, 4}}, 64)) ==
+          cellsOf({{0, 0}, {1, 0}, {0, 1}, {1, 1}}));
+    // Edges through cell centres: in on the west/south edges, out on the east/north ones.
+    CHECK(sorted(polygonCells({{1, 1}, {5, 1}, {5, 5}, {1, 5}}, 64)) ==
+          cellsOf({{0, 0}, {1, 0}, {0, 1}, {1, 1}}));
+    const auto tri = cellsOf({{0, 0}, {1, 0}, {2, 0}, {0, 1}, {1, 1}, {0, 2}});
+    CHECK(sorted(polygonCells({{0, 0}, {8, 0}, {0, 8}}, 64)) == tri);
+    CHECK(sorted(polygonCells({{0, 8}, {8, 0}, {0, 0}}, 64)) == tri); // winding does not matter
+}
+
+TEST_CASE("T-MAP-2: lines walk combat.md 1.1 and widen by Chebyshev distance") {
+    CHECK(sorted(lineCells({{1, 1}, {9, 1}})) == cellsOf({{0, 0}, {1, 0}, {2, 0}, {3, 0}, {4, 0}}));
+    // Widened by 1 on a 64-cell map: x 0..5, y 0..1 (x -1 and y -1 clipped) = 12 cells.
+    const auto r = parseMapJson(
+        smallMap(R"([{"id": "r", "class": "road", "line": [[1, 1], [9, 1]], "half_width_cells": 1}])", "[]"),
+        "t.json", realData().terrain);
+    REQUIRE(r.ok());
+    std::vector<CellXY> roads;
+    for (std::int32_t y = 0; y < 64; ++y)
+        for (std::int32_t x = 0; x < 64; ++x)
+            if (r.map->grid.terrainAt(x, y) == TerrainClass::Road) roads.push_back({x, y});
+    CHECK(roads.size() == 12);
+    CHECK(std::all_of(roads.begin(), roads.end(), [](CellXY c) { return c.x <= 5 && c.y <= 1; }));
+
+    // Diagonal (1,1) -> (9,9): the 5 diagonal cells plus both side cells at each of the 4 corners.
+    const auto diag = sorted(lineCells({{1, 1}, {9, 9}}));
+    CHECK(diag.size() == 13);
+    CHECK(diag == cellsOf({{0, 0},
+                           {1, 0},
+                           {0, 1},
+                           {1, 1},
+                           {2, 1},
+                           {1, 2},
+                           {2, 2},
+                           {3, 2},
+                           {2, 3},
+                           {3, 3},
+                           {4, 3},
+                           {3, 4},
+                           {4, 4}}));
+}
+
+TEST_CASE("T-MAP-3: ridge heights") {
+    const std::vector<MapPoint> crest{{11, 51}, {91, 51}};
+    CHECK(ridgeHeightAt(crest, 8, 10, 25, 25) == doctest::Approx(8.0).epsilon(1e-6));
+    CHECK(ridgeHeightAt(crest, 8, 10, 25, 28) == doctest::Approx(5.12).epsilon(1e-6));
+    CHECK(ridgeHeightAt(crest, 8, 10, 3, 25) == doctest::Approx(6.72).epsilon(1e-6));
+    CHECK(ridgeHeightAt(crest, 8, 10, 25, 30) == 0.0);
+    // Through the loader: stored as Scalar.
+    const auto r = parseMapJson(
+        smallMap("[]", "[]",
+                 R"([{"id": "g", "crest": [[11, 51], [91, 51]], "height_m": 8, "half_width_m": 10}])"),
+        "t.json", realData().terrain);
+    REQUIRE(r.ok());
+    CHECK(std::fabs(r.map->grid.heightAt(25, 28) - 5.12f) < 1e-4f);
+    CHECK(r.map->grid.heightAt(25, 30) == 0.0f);
+}
+
+TEST_CASE("T-MAP-4: track gaps and feature precedence, whatever the file order") {
+    const std::string terrain =
+        R"([{"id": "trk", "class": "track", "line": [[0, 21], [127, 21]], "half_width_cells": 0}])";
+    const std::string hedge = R"({"id": "h", "type": "hedge", "line": [[21, 0], [21, 127]]})";
+    const std::string wall = R"({"id": "w", "type": "wall", "line": [[21, 41], [21, 61]]})";
+    const std::string building =
+        R"({"id": "b", "type": "building", "polygon": [[18, 30], [24, 30], [24, 34], [18, 34]], "height_m": 7, "kind": "house"})";
+    for (const std::string& features :
+         {"[" + hedge + "," + wall + "," + building + "]", "[" + building + "," + wall + "," + hedge + "]",
+          "[" + wall + "," + building + "," + hedge + "]"}) {
+        CAPTURE(features);
+        const auto r = parseMapJson(smallMap(terrain, features), "t.json", realData().terrain);
+        REQUIRE(r.ok());
+        const GameplayGrid& g = r.map->grid;
+        CHECK(g.featureAt(10, 10) == Feature::None); // track gap
+        for (std::uint32_t y = 0; y < 64; ++y) {
+            CAPTURE(y);
+            if (y == 10) continue;
+            if (y >= 15 && y <= 16) {
+                for (std::uint32_t x = 9; x <= 11; ++x)
+                    CHECK(g.featureAt(x, y) == Feature::Building);
+            } else if (y >= 20 && y <= 30) {
+                CHECK(g.featureAt(10, y) == Feature::Wall);
+            } else {
+                CHECK(g.featureAt(10, y) == Feature::Hedge);
+            }
+        }
+        REQUIRE(r.map->buildings.size() == 1);
+        CHECK(r.map->buildings[0].id == "b");
+        CHECK(r.map->buildings[0].heightM == 7.0f);
+        CHECK(r.map->buildings[0].kind == "house");
+    }
+}
+
+TEST_CASE("T-MAP-5: movement cost is terrain x feature") {
+    const std::string terrain =
+        R"([{"id": "f", "class": "forest", "polygon": [[0, 40], [127, 40], [127, 60], [0, 60]]},
+        {"id": "m", "class": "marsh", "polygon": [[0, 80], [127, 80], [127, 100], [0, 100]]}])";
+    const std::string features = R"([{"id": "h", "type": "hedge", "line": [[1, 1], [1, 30]]},
+        {"id": "w", "type": "wall", "line": [[11, 41], [11, 99]]}])";
+    const auto r = parseMapJson(smallMap(terrain, features), "t.json", realData().terrain);
+    REQUIRE(r.ok());
+    const GameplayGrid& g = r.map->grid;
+    REQUIRE(g.terrainAt(0, 5) == TerrainClass::Open);
+    REQUIRE(g.featureAt(0, 5) == Feature::Hedge);
+    CHECK(g.costAt(0, 5, Mobility::Foot) == 77);
+    CHECK(g.costAt(0, 5, Mobility::Wheeled) == kImpassable);
+    CHECK(g.costAt(0, 5, Mobility::Tracked) == 45);
+    REQUIRE(g.terrainAt(5, 25) == TerrainClass::Forest);
+    REQUIRE(g.featureAt(5, 25) == Feature::Wall);
+    CHECK(g.costAt(5, 25, Mobility::Foot) == 86);
+    REQUIRE(g.terrainAt(5, 45) == TerrainClass::Marsh);
+    REQUIRE(g.featureAt(5, 45) == Feature::Wall);
+    CHECK(g.costAt(5, 45, Mobility::Tracked) == 160);
+    // A cell without a feature costs its terrain alone; a building blocks everything.
+    CHECK(g.costAt(20, 5, Mobility::Foot) == 19); // open 1.2 x 16 = 19.2
+}
+
+TEST_CASE("rebuildCosts caps the multiplier at 15.9") {
+    auto g = GameplayGrid::create(32, 32);
+    REQUIRE(g);
+    TerrainRules rules;
+    for (auto& row : rules.multiplier)
+        row.fill(Scalar(10));
+    rules.maxGradePct.fill(Scalar(100));
+    rules.featureMultiplier[static_cast<std::size_t>(Feature::Hedge)] = {Scalar(10), Scalar(0), Scalar(1)};
+    g->setFeature(1, 1, Feature::Hedge);
+    g->rebuildCosts(rules);
+    CHECK(g->costAt(1, 1, Mobility::Foot) == 254); // 100 -> 15.9 x 16 = 254.4
+    CHECK(g->costAt(1, 1, Mobility::Wheeled) == kImpassable);
+    CHECK(g->costAt(1, 1, Mobility::Tracked) == 160);
+    CHECK(g->costAt(0, 0, Mobility::Foot) == 160);
+}
+
+TEST_CASE("T-MAP-6: map 01 matches the reference rasteriser") {
+    const auto r = loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json",
+                               realData().terrain);
+    for (const auto& e : r.errors)
+        MESSAGE(e);
+    REQUIRE(r.ok());
+    const GameplayGrid& g = r.map->grid;
+    CHECK(r.map->id == "greybox_01");
+    CHECK(r.map->sizeM == 1024);
+    REQUIRE(g.width() == 512);
+    REQUIRE(g.height() == 512);
+
+    std::array<std::size_t, kTerrainClassCount> terrain{};
+    std::array<std::size_t, kFeatureCount> features{};
+    Scalar highest = 0, steepestRise = 0;
+    for (std::uint32_t y = 0; y < 512; ++y) {
+        for (std::uint32_t x = 0; x < 512; ++x) {
+            ++terrain[static_cast<std::size_t>(g.terrainAt(x, y))];
+            ++features[static_cast<std::size_t>(g.featureAt(x, y))];
+            highest = std::max(highest, g.heightAt(x, y));
+            if (x + 1 < 512)
+                steepestRise = std::max(steepestRise, std::fabs(g.heightAt(x + 1, y) - g.heightAt(x, y)));
+            if (y + 1 < 512)
+                steepestRise = std::max(steepestRise, std::fabs(g.heightAt(x, y + 1) - g.heightAt(x, y)));
+        }
+    }
+    const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
+    const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
+    CHECK(t(TerrainClass::Open) == 191300);
+    CHECK(t(TerrainClass::Field) == 37391);
+    CHECK(t(TerrainClass::Forest) == 22910);
+    CHECK(t(TerrainClass::Urban) == 6300);
+    CHECK(t(TerrainClass::Marsh) == 2210);
+    CHECK(t(TerrainClass::Road) == 1573);
+    CHECK(t(TerrainClass::Track) == 380);
+    CHECK(t(TerrainClass::Water) == 80);
+    CHECK(f(Feature::Building) == 959);
+    CHECK(f(Feature::Hedge) == 1048);
+    CHECK(f(Feature::Wall) == 360);
+    CHECK(f(Feature::Hulk) == 0);
+
+    struct Probe {
+        std::uint32_t x, y;
+        TerrainClass terrain;
+        Feature feature;
+        float height; // < 0: not checked
+    };
+    const Probe probes[] = {
+        {0, 0, TerrainClass::Open, Feature::None, 0},
+        {255, 256, TerrainClass::Road, Feature::None, 0},
+        {250, 150, TerrainClass::Open, Feature::Hedge, -1},
+        {240, 230, TerrainClass::Urban, Feature::Building, -1},
+        {115, 175, TerrainClass::Urban, Feature::Wall, -1},
+        {100, 380, TerrainClass::Forest, Feature::None, -1},
+        {420, 150, TerrainClass::Forest, Feature::None, -1},
+        {70, 154, TerrainClass::Water, Feature::None, -1},
+        {322, 300, TerrainClass::Marsh, Feature::None, 0.6016f},
+        {320, 360, TerrainClass::Open, Feature::None, 7.6031f},
+        {380, 370, TerrainClass::Track, Feature::None, 7.9996f},
+        {450, 370, TerrainClass::Open, Feature::None, 7.8631f},
+    };
+    for (const Probe& p : probes) {
+        CAPTURE(p.x);
+        CAPTURE(p.y);
+        CHECK(g.terrainAt(p.x, p.y) == p.terrain);
+        CHECK(g.featureAt(p.x, p.y) == p.feature);
+        if (p.height >= 0) CHECK(std::fabs(g.heightAt(p.x, p.y) - p.height) < 1e-3f);
+    }
+    // Gaps cut by tracks.
+    for (std::uint32_t x = 144; x <= 146; ++x)
+        CHECK(g.featureAt(x, 220) == Feature::None);
+    CHECK(g.featureAt(220, 253) == Feature::None);
+    CHECK(g.featureAt(123, 206) == Feature::None);
+
+    CHECK(std::fabs(highest - 8.0f) < 1e-3f);
+    // Grade per 2 m cell: 9.875% = 0.1975 m rise.
+    CHECK(std::fabs(steepestRise * 50 - 9.875f) < 1e-3f);
+    // All mobility classes pass the slope: every non-water, non-building, non-forest-wheeled cell is
+    // passable.
+    CHECK(g.passable(320, 360, Mobility::Wheeled));
+
+    // Buildings keep their shape for drawing.
+    CHECK(r.map->buildings.size() >= 8);
+    for (const MapBuilding& b : r.map->buildings) {
+        CHECK(b.heightM > 0);
+        CHECK(b.polygon.size() >= 3);
+    }
+
+    // The same file gives the same grid (and so the same World hash) every time.
+    const auto again = loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json",
+                                   realData().terrain);
+    REQUIRE(again.ok());
+    CHECK(again.map->grid.contentHash() == g.contentHash());
+}
+
+TEST_CASE("T-MAP-7: scenario_demo queues 14 spawns in file order") {
+    const DataTables& data = realData();
+    const auto map =
+        loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", data.terrain);
+    REQUIRE(map.ok());
+    const auto r = loadScenarioFile(
+        std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/scenario_demo.json", data);
+    for (const auto& e : r.errors)
+        MESSAGE(e);
+    REQUIRE(r.ok());
+    CHECK(r.scenario->map == "greybox_01");
+    REQUIRE(r.scenario->sides.size() == 2);
+
+    World w({.seed = 1, .data = &data, .grid = &map.map->grid});
+    submitScenario(w, *r.scenario);
+    REQUIRE(w.replay().commands.size() == 14);
+    for (const Command& c : w.replay().commands) {
+        CHECK(c.type == CommandType::SpawnSquad);
+        CHECK(c.tick == 0);
+    }
+    w.step();
+    REQUIRE(w.squads().size() == 14);
+    const char* units[] = {"rifle_squad", "rifle_squad", "rifle_squad", "rifle_squad",
+                           "mg_team",     "at_team",     "mbt"};
+    for (std::uint32_t i = 0; i < 14; ++i) {
+        CAPTURE(i);
+        const PlayerId owner = i < 7 ? 0 : 1;
+        CHECK(w.squads()[i].owner == owner);
+        const std::string expected = std::string(owner == 0 ? "adc_" : "edp_") + units[i % 7];
+        const std::uint32_t soldier = w.squads()[i].members.front();
+        CHECK(data.units[w.soldierUnitType(soldier)].id == expected);
+    }
+
+    // An unknown unit fails the load: nothing to submit.
+    const std::string bad = R"({"version": 1, "id": "x", "map": "t", "doc": "",
+        "sides": [{"player": 0, "faction": "adc", "start_zone": [[0, 0], [10, 0], [10, 10]]}],
+        "forces": [{"player": 0, "unit": "adc_rifle_squad", "at": [1, 1]},
+                   {"player": 0, "unit": "no_such_unit", "at": [2, 2]}]})";
+    const auto failed = parseScenarioJson(bad, "bad.json", data);
+    CHECK_FALSE(failed.ok());
+    CHECK_FALSE(failed.scenario.has_value());
+    CHECK(hasError(failed.errors, "no_such_unit"));
+}
+
+TEST_CASE("scenario: a force's player needs a side, sides are unique") {
+    const std::string text = R"({"version": 1, "id": "x", "map": "t", "doc": "",
+        "sides": [{"player": 0, "faction": "adc", "start_zone": [[0, 0], [10, 0], [10, 10]]},
+                  {"player": 0, "faction": "edp", "start_zone": [[0, 0], [10, 0], [10, 10]]}],
+        "forces": [{"player": 3, "unit": "adc_rifle_squad", "at": [1, 1]}]})";
+    const auto r = parseScenarioJson(text, "s.json", realData());
+    CHECK(hasError(r.errors, "listed twice"));
+    CHECK(hasError(r.errors, "has no side"));
+}
+
+TEST_CASE("map loader: buildings on road, track or water are rejected (lead ruling, #90)") {
+    const std::string building =
+        R"([{"id": "b", "type": "building", "polygon": [[0, 0], [8, 0], [8, 8], [0, 8]], "height_m": 7, "kind": "shed"}])";
+    for (const char* cls : {"road", "track", "water"}) {
+        CAPTURE(cls);
+        const std::string terrain = std::string(R"([{"id": "x", "class": ")") + cls +
+                                    R"(", "polygon": [[4, 4], [20, 4], [20, 20], [4, 20]]}])";
+        const auto r = parseMapJson(smallMap(terrain, building), "t.json", realData().terrain);
+        CHECK_FALSE(r.ok());
+        CHECK_FALSE(r.map.has_value());
+        CHECK(hasError(r.errors, "building 'b' covers cell (2, 2)"));
+    }
+    // A building too small to hold a cell centre blocks nothing: also an error.
+    const auto tiny = parseMapJson(
+        smallMap(
+            "[]",
+            R"([{"id": "s", "type": "building", "polygon": [[2, 2], [3, 2], [3, 3]], "height_m": 3, "kind": "shed"}])"),
+        "t.json", realData().terrain);
+    CHECK(hasError(tiny.errors, "covers no cell centre"));
+}
+
+TEST_CASE("map loader: untrusted input gives errors, never a grid") {
+    const TerrainRules& rules = realData().terrain;
+    const auto bad = [&](const std::string& text, const std::string& needle) {
+        CAPTURE(text);
+        const auto r = parseMapJson(text, "t.json", rules);
+        CHECK_FALSE(r.ok());
+        CHECK_FALSE(r.map.has_value());
+        CHECK(hasError(r.errors, needle));
+    };
+    bad("not json", "invalid JSON");
+    bad("[]", "top level must be an object");
+    bad(R"({"version": 2})", "version");
+    bad(smallMap("[]", "[]", "[]", "100"), "multiple of 64");
+    bad(smallMap("[]", "[]", "[]", "8192"), "between 64 and 4096");
+    bad(smallMap("[]", "[]", "[]", "0"), "between 64 and 4096");
+    bad(smallMap("[]", "[]", "[]", "128.0"), "size_m: must be an integer");
+    bad(smallMap(R"([{"id": "a", "class": "field", "polygon": [[0, 0], [128, 0], [0, 10]]}])", "[]"),
+        "must lie in [0, 128)");
+    bad(smallMap(R"([{"id": "a", "class": "field", "polygon": [[0, 0], [-1, 0], [0, 10]]}])", "[]"),
+        "must lie in [0, 128)");
+    bad(smallMap(R"([{"id": "a", "class": "field", "polygon": [[0, 0], [1.5, 0], [0, 10]]}])", "[]"),
+        "must be an integer");
+    bad(smallMap(R"([{"id": "a", "class": "field", "polygon": [[0, 0], [1, 0]]}])", "[]"),
+        "at least 3 points");
+    bad(smallMap(R"([{"id": "a", "class": "lava", "polygon": [[0, 0], [9, 0], [0, 9]]}])", "[]"),
+        "unknown terrain class 'lava'");
+    bad(smallMap(R"([{"id": "a", "class": "road", "line": [[0, 0], [9, 0]], "half_width_cells": 99}])", "[]"),
+        "half_width_cells: must be between 0 and 8");
+    bad(smallMap(
+            R"([{"id": "a", "class": "road", "line": [[0, 0], [9, 0]], "polygon": [[0, 0], [9, 0], [0, 9]]}])",
+            "[]"),
+        "exactly one of");
+    bad(smallMap("[]", R"([{"id": "h", "type": "hulk", "line": [[0, 0], [9, 0]]}])"),
+        "must be hedge, wall or building");
+    bad(smallMap("[]", R"([{"id": "h", "type": "hedge", "line": [[0, 0], [99999999999999999999, 0]]}])"),
+        "must be an integer");
+    bad(smallMap("[]", "[]",
+                 R"([{"id": "g", "crest": [[0, 0], [9, 0]], "height_m": 1e400, "half_width_m": 10}])"),
+        "height_m");
+    bad(smallMap("[]", "[]", R"([{"id": "g", "crest": [[0, 0], [9, 0]], "height_m": 5, "half_width_m": 1}])"),
+        "half_width_m");
+    bad(smallMap(
+            "[]",
+            R"([{"id": "b", "type": "building", "polygon": [[0, 0], [9, 0], [0, 9]], "height_m": 5, "kind": "castle"}])"),
+        "unknown building kind");
+}
+
+TEST_CASE("features.csv: every feature needs a row; feeds costs and the data hash") {
+    DataLoadResult a;
+    parseFeaturesCsv("id,mult_foot,mult_wheeled,mult_tracked,height_m\nhedge,4.0,0,2.0,2.0\n", "features.csv",
+                     a);
+    CHECK(hasError(a.errors, "no row for id 'wall'"));
+    CHECK(hasError(a.errors, "no row for id 'hulk'"));
+
+    const DataTables& real = realData();
+    const auto hedge = static_cast<std::size_t>(Feature::Hedge);
+    CHECK(real.terrain.featureMultiplier[hedge][0] == 4.0f);
+    CHECK(real.terrain.featureMultiplier[hedge][1] == 0.0f);
+    CHECK(real.featureHeightM[hedge] == 2.0f);
+    CHECK(real.featureHeightM[static_cast<std::size_t>(Feature::Building)] == 7.0f);
+
+    DataTables changed = real;
+    changed.terrain.featureMultiplier[hedge][0] = 5.0f;
+    CHECK(changed.contentHash() != real.contentHash());
+    DataTables redrawn = real;
+    redrawn.featureHeightM[hedge] = 3.0f; // presentation only
+    CHECK(redrawn.contentHash() == real.contentHash());
+
+    DataLoadResult dup;
+    parseFeaturesCsv("id,mult_foot,mult_wheeled,mult_tracked,height_m\nhedge,4,0,2,2\nhedge,4,0,2,2\n"
+                     "wall,3,0,2.5,1.2\nbuilding,0,0,0,7\nhulk,2,0,0,2.5\n",
+                     "features.csv", dup);
+    CHECK(hasError(dup.errors, "duplicate id 'hedge'"));
+}
+
+TEST_CASE("map loader: the loaded grid drives line of sight in the World") {
+    // The World hashes the grid it is given, so the same map and scenario give the same state hash.
+    const DataTables& data = realData();
+    const auto map =
+        loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", data.terrain);
+    REQUIRE(map.ok());
+    World with({.seed = 1, .data = &data, .grid = &map.map->grid});
+    World without({.seed = 1, .data = &data});
+    CHECK(with.stateHash() != without.stateHash());
+}

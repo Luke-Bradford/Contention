@@ -160,9 +160,13 @@ struct CombatRules {
 struct DataTables {
     std::vector<WeaponDef> weapons;
     std::vector<UnitDef> units;
-    // From terrain.csv + mobility.csv; feeds GameplayGrid::rebuildCosts (#20). Every terrain class and
-    // mobility class must have exactly one row, so there are no hard-coded defaults.
+    // From terrain.csv + features.csv + mobility.csv; feeds GameplayGrid::rebuildCosts (#20, #90). Every
+    // terrain class, feature and mobility class must have exactly one row, so there are no hard-coded
+    // defaults (tables built by hand without features.csv keep feature multipliers of 1).
     TerrainRules terrain;
+    // features.csv height_m: how tall Unreal draws each feature (map buildings carry their own height).
+    // Presentation only: no rule reads it, so it is not in contentHash(). [Feature::None] is 0.
+    std::array<Scalar, kFeatureCount> featureHeightM{};
     // From combat_rules.json (#83). loadDataDirectory() always fills it. Tables built by hand without it
     // fight by the v0 rules of #12: no spotting, no line of sight (everyone is visible).
     std::optional<CombatRules> combat;
@@ -189,12 +193,20 @@ void parseWeaponsCsv(std::string_view text, std::string_view fileLabel, DataLoad
 void parseUnitsCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+// features.csv (docs/design/maps.md 4): movement multiplier per mobility class and drawn height per feature.
+void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 // Reads the los, spotting, posture, cover, terrain, features and unit_classes sections into
 // out.tables.combat (suppression is read by #85). Checks structure, types and that every terrain class,
 // feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets nothing on error.
 void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
-// Load weapons.csv, units.csv, terrain.csv, mobility.csv and combat_rules.json from a data directory.
+// Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ...). nullopt if
+// unknown. Feature::None has no spelling.
+std::optional<TerrainClass> terrainClassFromName(std::string_view name);
+std::optional<Feature> featureFromName(std::string_view name);
+
+// Load weapons.csv, units.csv, terrain.csv, features.csv, mobility.csv and combat_rules.json from a data
+// directory. Maps (data/maps/) are loaded separately: map.h.
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir);
 
 } // namespace simcore

@@ -1,0 +1,117 @@
+#pragma once
+// Vector maps and scenarios (docs/design/maps.md, #90).
+//
+// A map file (data/maps/<id>/map.json) is a handful of shapes: terrain areas and routes, ridges and
+// features. The loader rasterises them onto a GameplayGrid in the order maps.md fixes (terrain, relief,
+// features, movement cost), so every number on a cell comes from integer maths and the same file gives
+// the same grid, bit for bit, on every platform (ADR-0003). Feed the result to the World through
+// WorldConfig::grid; Unreal reads the same grid (terrainAt, heightAt, featureAt) to draw it, plus the
+// building list below for the extruded blocks, and never re-parses the file (CLAUDE.md rule 3).
+//
+// Input is untrusted: every shape is checked (integer coordinates, inside the map, sane sizes) and a bad
+// file gives errors, never undefined behaviour. Rasterisation maths is 64-bit integer; only the ridge
+// height ends in one floating divide and one multiply (maps.md 2).
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
+#include "simcore/types.h"
+
+namespace simcore {
+
+class World;
+
+// A map point in whole metres, x east, y north (the same frame as world positions).
+struct MapPoint {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+    friend constexpr bool operator==(MapPoint, MapPoint) = default;
+};
+
+// A building as the map file gives it: the cells it blocks are in the grid's feature layer; the polygon,
+// height and kind are kept for drawing it as one extruded block (maps.md 3.4). No rule reads them yet.
+struct MapBuilding {
+    std::string id;
+    std::string kind; // house, shop, church, barn, shed
+    Scalar heightM = 0;
+    std::vector<MapPoint> polygon; // file order
+};
+
+struct LoadedMap {
+    std::string id;
+    std::string name;
+    std::uint32_t sizeM = 0; // square edge in metres; the grid is sizeM / 2 cells a side
+    GameplayGrid grid;       // terrain, heights, features and cost layers, ready for WorldConfig::grid
+    std::vector<MapBuilding> buildings; // file order
+};
+
+struct MapLoadResult {
+    std::optional<LoadedMap> map; // set only when there are no errors
+    std::vector<std::string> errors;
+    bool ok() const { return errors.empty(); }
+};
+
+// Parse and rasterise a map. `rules` builds the cost layers (DataTables::terrain). `fileLabel` only
+// prefixes error messages. Besides the shape checks, a building cell on road, track or water after
+// terrain painting, or a building that covers no cell, is an error.
+MapLoadResult parseMapJson(std::string_view text, std::string_view fileLabel, const TerrainRules& rules);
+MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules);
+
+// --- Rasterisation primitives (maps.md 1-2), exposed for tests and tools ---------------------------
+// `cells` is the grid's edge in cells; results are clipped to [0, cells).
+
+// Rule P: every cell whose centre is inside the polygon, in row order (y outer, x inner).
+std::vector<CellXY> polygonCells(const std::vector<MapPoint>& polygon, std::uint32_t cells);
+// A polyline's cells: the walk of combat.md 1.1 from each point's cell to the next, both ends included,
+// in walk order (a cell where two segments meet appears twice). Not clipped: map points are in bounds.
+std::vector<CellXY> lineCells(const std::vector<MapPoint>& line);
+// Height of the ridge at cell (x, y), or 0 outside its reach (maps.md 2).
+double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::int64_t halfWidthM,
+                     std::uint32_t x, std::uint32_t y);
+
+// --- Scenarios (data/maps/<id>/scenario_<name>.json) ------------------------------------------------
+
+struct ScenarioSide {
+    PlayerId player = 0;
+    std::string faction;
+    std::vector<MapPoint> startZone; // for deployment UI; no rule reads it yet
+};
+
+struct ScenarioForce {
+    PlayerId player = 0;
+    std::uint32_t unitType = 0; // index into DataTables::units
+    MapPoint at;
+};
+
+struct LoadedScenario {
+    std::string id;
+    std::string map; // map id
+    std::vector<ScenarioSide> sides;
+    std::vector<ScenarioForce> forces; // file order = squad order
+};
+
+struct ScenarioLoadResult {
+    std::optional<LoadedScenario> scenario; // set only when there are no errors
+    std::vector<std::string> errors;
+    bool ok() const { return errors.empty(); }
+};
+
+// Resolves unit ids against `data`: an unknown unit fails the load. Each force's player must be one of
+// the sides. Points are checked against nothing but being non-negative integers (the map's validator
+// checks they sit in their start zone).
+ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fileLabel,
+                                     const DataTables& data);
+ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);
+
+// Queues one SpawnSquad per force on tick 0, in file order (maps.md "Scenarios"): squad index = position
+// in the list, counting from the squads that exist when it is called. Gives no orders.
+void submitScenario(World& world, const LoadedScenario& scenario);
+
+} // namespace simcore
