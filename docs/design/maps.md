@@ -175,6 +175,14 @@ along the north edge (y > 904). A road runs north–south through the village in
 | **Ridge track** | village ↔ ridge | The second wheeled route, leading north-east around the marsh. |
 | **field_n and field_ne hedges** | EDP side: hedges at y 840 and y 800, 64–104 m from its start zone | EDP's own firing lines, the mirror of ADC's y 300 hedge line. field_n's west hedge also screens the gap between it and wood_nw. |
 
+**Gateways (#155, designed; lands with #161, `vehicles.md` §9.9).**
+The 2 m farm track cuts 1–3 cell gaps where it crosses the farm wall and the field_w hedges: foot gaps,
+too narrow for a truck. Three short `track` entries with `half_width_cells` 1, listed right after
+`track_farm`, widen them into gateways: `gate_farm` `[[260,420],[236,406]]` (farm wall, 5 cells),
+`gate_field_w_east` `[[446,506],[434,505]]` (4 cells), `gate_field_w_south` `[[296,444],[284,436]]`
+(7 cells; the track crosses at a slant). **Map rule:** a gap meant for vehicles is at least 3 cells
+(6 m) wide, so its middle cell is not next to a wall (`vehicles.md` §9.3); narrower gaps are for feet.
+
 **Balance:** the layout is mirrored in kind, not in shape: each side has a hedge line, a wood on one
 flank and a strong point (ADC the walled farm, EDP the ridge). Both reach the village in about the same
 time on foot. This is a test map for the combat rules; a playtest will move things.
@@ -219,6 +227,10 @@ squads never land in a hedge.
   0.6016 · (320,360) open, –, 7.6031 · (380,370) track, –, 7.9996 · (450,370) open, –, 7.8631.
   Gaps cut by tracks: hedge_w_south at (144..146, 220), hedge_w_east at (220, 253), wall_farmyard at
   (123, 206): no feature there. Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
+
+  **After the gateways (#161):** open 191,252 · field 37,369 · urban 6,284 · track 466 ·
+  hedge 1,041 · wall 356 (everything else, the probes, height and grade unchanged). Gaps: hedge_w_south
+  at (142..148, 220), hedge_w_east at (220, 251..254), wall_farmyard at (123, 204..208).
 - **T-MAP-7 (scenario):** loading `scenario_demo.json` queues 14 `SpawnSquad` commands on tick 0 in
   file order; after one step there are 14 squads, squads 0–6 owned by player 0 with unit types
   `adc_rifle_squad` ×4, `adc_mg_team`, `adc_at_team`, `adc_mbt`, squads 7–13 by player 1, mirrored.
