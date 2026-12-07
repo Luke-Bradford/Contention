@@ -30,6 +30,20 @@
 | Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `6c22d025bcad9a2d` |
 
 ## Log
+### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
+- **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
+  **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
+  DSA, IOF); a faction re-baseline PR (data/factions.json, units.csv) is next.
+- **Image generation works from here:** `codex exec -m gpt-6.2-sol` on the PO's ChatGPT account (recipe in
+  Claude's memory; Codex CLI >= 0.174). Generated images live in `D:\Tools\gen` and `D:\Tools\refs`, never in git.
+- **Hybrid pipeline proven (#52):** a facade spec draws an exact layout -> GPT repaints it photoreal on the same
+  grid -> `facade_grid.check` confirms the painted joints (1-2 px off) -> Blender builds the block from the spec
+  and maps the painting panel by panel. Street look-dev (`tools/art/buildings/street_scene.py`): intact + ruined
+  blocks, CC0 ground with puddles, Poly Haven props, self-grown bare trees (`tools/art/vegetation/bare_tree.py`).
+  Facades read real at street level; the gap to the concept frame is scene density (cables, walls, smoke,
+  clutter, haze, broken edges with rebar), which is UE-side work (#39).
+- Merged #47 (fetch_cc0 hardening), #49 (soldier prototype tooling + self-built decision), #51 (Poly Haven fetcher).
+- **PO housekeeping:** stray test PNGs in `C:\build` can be deleted.
 ### 2026-12-06 (session 4: after the server crash)
 - **Server hard reset at 14:19, cause found.** BIOS 4003 flashed (microcode 0x10E -> 0x133, ME 16.1.40.2765),
   verified from Windows. Separately: Cycles **GPU** rendering of volumes (smoke/fire) on the 2080 Ti fails with
