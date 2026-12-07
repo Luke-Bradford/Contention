@@ -147,6 +147,20 @@ TEST_CASE("data: combat rules need every terrain class, feature and unit class")
 TEST_CASE("data: combat rules report wrong types and values by path") {
     auto r = loadRules(edited("\"peek_cells\": 2", "\"peek_cells\": 2.5"));
     CHECK(hasError(r, "combat_rules.json: los.peek_cells: must be an integer"));
+    r = loadRules(edited("\"peek_cells\": 2", "\"peek_cells\": 2.0")); // JSON Schema integers allow this
+    REQUIRE(r.ok());
+    CHECK(r.tables.combat->peekCells == 2);
+    r = loadRules(edited("\"update_every_ticks\": 5", "\"update_every_ticks\": 5e0"));
+    REQUIRE(r.ok());
+    CHECK(r.tables.combat->spotEveryTicks == 5);
+    r = loadRules(edited("\"peek_cells\": 2", "\"peek_cells\": 3e9"));
+    CHECK(hasError(r, "los.peek_cells: must be an integer"));
+    r = loadRules(edited("\"cover_reach_cells\": 2", "\"cover_reach_cells\": -1"));
+    CHECK(hasError(r, "los.cover_reach_cells: must not be negative"));
+    r = loadRules(edited("\"memory_s\": 3.0", "\"memory_s\": -1"));
+    CHECK(hasError(r, "spotting.memory_s: must be between 0 and 3600 seconds"));
+    r = loadRules(edited("\"fire_reveal_s\": 3.0", "\"fire_reveal_s\": 1e9"));
+    CHECK(hasError(r, "spotting.fire_reveal_s: must be between 0 and 3600 seconds"));
     r = loadRules(edited("\"peek\": true", "\"peek\": 1"));
     CHECK(hasError(r, "features.hedge.peek: must be true or false"));
     r = loadRules(edited("\"cover\": \"light\"", "\"cover\": \"medium\""));

@@ -79,6 +79,10 @@ constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature:
                                                               {"hulk", Feature::Hulk}};
 static_assert(std::size(kFeatures) + 1 == kFeatureCount, "every Feature but None needs a spelling");
 
+// Upper bound on durations in combat_rules.json that the sim turns into ticks (an hour = 72,000 ticks), so
+// lround and the tick additions stay well-defined whatever the file says.
+constexpr Scalar kMaxRuleSeconds = 3600;
+
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
 // additionalProperties: false, so no extra columns either).
@@ -489,13 +493,17 @@ class JsonReader {
     std::int32_t integer(const JsonValue& obj, std::string_view key, std::string_view path) {
         const JsonValue* v = member(obj, key, path);
         if (!v) return 0;
-        std::int32_t out = 0;
+        // JSON Schema's "integer" is any number with no fractional part, so 2.0 and 1e1 count (as in
+        // validate.py). Parsed as a double, which holds every int32 exactly.
         if (v->kind == JsonValue::Kind::Number) {
             const auto& t = v->text;
-            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), out);
-            if (ec == std::errc{} && p == t.data() + t.size()) return out;
+            double d = 0;
+            const auto [p, ec] = std::from_chars(t.data(), t.data() + t.size(), d);
+            if (ec == std::errc{} && p == t.data() + t.size() && d == std::floor(d) && d >= -2147483648.0 &&
+                d <= 2147483647.0)
+                return static_cast<std::int32_t>(d);
         }
-        fail(join(path, key), "must be an integer");
+        fail(join(path, key), "must be an integer (32-bit)");
         return 0;
     }
 
@@ -570,6 +578,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* los = r.object(*doc, "los", "")) {
         c.peekCells = r.integer(*los, "peek_cells", "los");
         c.coverReachCells = r.integer(*los, "cover_reach_cells", "los");
+        if (c.peekCells < 0) r.fail("los.peek_cells", "must not be negative");
+        if (c.coverReachCells < 0) r.fail("los.cover_reach_cells", "must not be negative");
     }
     if (const JsonValue* sp = r.object(*doc, "spotting", "")) {
         const std::int32_t every = r.integer(*sp, "update_every_ticks", "spotting");
@@ -578,6 +588,13 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         c.spotEveryTicks = every < 1 ? 1u : std::uint32_t(every);
         c.memoryS = r.number(*sp, "memory_s", "spotting");
         c.fireRevealS = r.number(*sp, "fire_reveal_s", "spotting");
+        // Turned into ticks with lround and added to the tick counter: keep them in a range where both are
+        // well-defined (an hour of memory is far beyond any sensible value).
+        for (const auto& [name, seconds] :
+             {std::pair{"memory_s", c.memoryS}, std::pair{"fire_reveal_s", c.fireRevealS}})
+            if (!(seconds >= 0 && seconds <= kMaxRuleSeconds))
+                r.fail(std::string("spotting.") + name,
+                       "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
     }
     if (const JsonValue* po = r.object(*doc, "posture", "")) {
         c.postureFiring = r.number(*po, "firing", "posture");
