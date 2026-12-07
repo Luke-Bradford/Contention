@@ -241,10 +241,7 @@ class Formations(unittest.TestCase):
             old, validate.DATA = validate.DATA, Path(d)
             try:
                 errors = []
-                rows = validate.load_rows("formations.csv", "formations.schema.json", errors, key="id")
-                allowed = validate.load_schema("formations.schema.json")["properties"]["id"]["enum"]
-                errors += [f"formations.csv: no row for id '{v}'"
-                           for v in validate.missing_keys(rows, "id", allowed)]
+                validate.load_complete_table("formations.csv", "formations.schema.json", "id", errors)
                 return errors
             finally:
                 validate.DATA = old
@@ -255,32 +252,40 @@ class Formations(unittest.TestCase):
         cells[names.index(column)] = value
         return [",".join(cells) if k == shape else r for k, r in self.ROWS.items()]
 
-    def test_repository_rows_are_clean(self):
+    # Each failure case asserts the exact error list, so a test cannot pass on an unrelated error.
+
+    def test_fixture_rows_are_clean(self):
         self.assertEqual(self.check(self.ROWS.values()), [])
 
     def test_missing_shape_fails(self):
-        errors = self.check([self.ROWS["line"], self.ROWS["wedge"]])
-        self.assertIn("formations.csv: no row for id 'column'", errors)
+        self.assertEqual(self.check([self.ROWS["line"], self.ROWS["wedge"]]),
+                         ["formations.csv: no row for id 'column'"])
 
     def test_duplicate_shape_fails(self):
-        errors = self.check([*self.ROWS.values(), self.ROWS["wedge"]])
-        self.assertTrue(any("duplicate" in e and "wedge" in e for e in errors), errors)
+        self.assertEqual(self.check([*self.ROWS.values(), self.ROWS["wedge"]]),
+                         ["formations.csv: duplicate id 'wedge'"])
 
     def test_line_with_depth_fails(self):
-        self.assertNotEqual(self.check(self.edited("line", "back_spacing_m", "2")), [])
+        self.assertEqual(self.check(self.edited("line", "back_spacing_m", "2")),
+                         ["formations.csv:2: back_spacing_m: 0 was expected"])
 
     def test_column_with_width_fails(self):
-        self.assertNotEqual(self.check(self.edited("column", "side_spacing_m", "3")), [])
+        self.assertEqual(self.check(self.edited("column", "side_spacing_m", "3")),
+                         ["formations.csv:4: side_spacing_m: 0 was expected"])
 
     def test_hurry_below_one_fails(self):
-        self.assertNotEqual(self.check(self.edited("wedge", "hurry_factor", "0.9")), [])
+        self.assertEqual(self.check(self.edited("wedge", "hurry_factor", "0.9")),
+                         ["formations.csv:3: hurry_factor: 0.9 is less than the minimum of 1"])
 
     def test_ease_above_one_fails(self):
-        self.assertNotEqual(self.check(self.edited("wedge", "ease_factor", "1.2")), [])
+        self.assertEqual(self.check(self.edited("wedge", "ease_factor", "1.2")),
+                         ["formations.csv:3: ease_factor: 1.2 is greater than the maximum of 1"])
 
     def test_unknown_column_fails(self):
         lines = [r + ",x" for r in self.ROWS.values()]
-        self.assertNotEqual(self.check(lines, header=self.HEADER + ",extra"), [])
+        self.assertEqual(self.check(lines, header=self.HEADER + ",extra"),
+                         [f"formations.csv:{n}: (row): Additional properties are not allowed ('extra' was unexpected)"
+                          for n in (2, 3, 4)])
 
 
 class RepositoryData(unittest.TestCase):
