@@ -7,6 +7,7 @@
 // it reads snapshots/events and sends Commands (ADR-0002, ADR-0005).
 
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -32,19 +33,42 @@ struct Squad {
     std::uint32_t leader = kNoSoldier;
     Vec2 heading{0, 1};
     Formation formation = Formation::Wedge;
+    // Suppression (#85, combat.md 4.4). A broken squad does not fire and runs at full speed; it rallies
+    // when its members' mean suppression drops below broken.exit_mean. `runFrom` is the threat the squad
+    // broke from (its most suppressed member's lastThreat), valid while hasRunFrom: the fall-back runs away
+    // from it, and the orders filter of a broken squad (#121, orders.md 6.2) reads it. Cleared on rally.
+    bool broken = false;
+    bool hasRunFrom = false;
+    Vec2 runFrom{};
 };
+
+// A suppressible soldier's state (combat.md 4.3). Stored value; append only.
+enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 2 };
 
 // What happened during the last step, for presentation (tracers, sounds, death animations). Output
 // only: derived from state, rebuilt every step, never read by the sim and not part of stateHash().
 // CoverHit (#84, combat.md 3.3): the shot would have hit, but struck the target's hard cover and was stopped
 // by it (no damage). Presentation puts the impact on the cover, not on the soldier.
-enum class CombatEventType : std::uint8_t { Shot, Hit, Kill, CoverHit };
+// Suppression (#85, combat.md 4): StateChanged (`target` = the soldier, `state` = its new state),
+// SquadBroken and SquadRallied (`squad`). Those leave shooter, target and weapon unused (kNoSoldier /
+// kNoWeapon) unless stated.
+enum class CombatEventType : std::uint8_t {
+    Shot,
+    Hit,
+    Kill,
+    CoverHit,
+    StateChanged,
+    SquadBroken,
+    SquadRallied
+};
 
 struct CombatEvent {
     CombatEventType type = CombatEventType::Shot;
-    std::uint32_t shooter = 0; // soldier index
-    std::uint32_t target = 0;  // soldier index
-    std::uint32_t weapon = 0;  // index into DataTables::weapons
+    std::uint32_t shooter = 0;                       // soldier index
+    std::uint32_t target = 0;                        // soldier index
+    std::uint32_t weapon = 0;                        // index into DataTables::weapons
+    std::uint32_t squad = 0;                         // SquadBroken / SquadRallied: squad index
+    SuppressionState state = SuppressionState::None; // StateChanged: the new state
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -127,6 +151,17 @@ class World {
     }
     // Tick of soldier i's last shot, or kNeverTick.
     Tick soldierLastShotTick(std::uint32_t i) const { return lastShotTick_[i]; }
+    // Suppression (#85, combat.md 4). Value 0..cap; always 0 / None for classes that are not suppressible
+    // and in worlds without combat rules. lastSuppressedTick is kNeverTick until it first gains points;
+    // lastThreat is the shooter position of the last shot that gave it points (nullopt if none yet).
+    Scalar soldierSuppression(std::uint32_t i) const { return supp_[i]; }
+    SuppressionState soldierSuppressionState(std::uint32_t i) const {
+        return static_cast<SuppressionState>(suppState_[i]);
+    }
+    Tick soldierLastSuppressedTick(std::uint32_t i) const { return lastSuppressedTick_[i]; }
+    std::optional<Vec2> soldierLastThreat(std::uint32_t i) const {
+        return hasThreat_[i] ? std::optional<Vec2>(Vec2{threatX_[i], threatY_[i]}) : std::nullopt;
+    }
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
 
@@ -134,6 +169,10 @@ class World {
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
   private:
+    // Tests set up suppression scenarios (combat.md 4.6: "set a soldier's value to 70") through this; it
+    // is defined only in the test sources. Never use it from game code: state changes come from Commands.
+    friend struct WorldTestAccess;
+
     void applyCommands();
     void apply(const Command& cmd);
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType);
@@ -151,6 +190,16 @@ class World {
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
     UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
+    void stopSquad(std::uint32_t squad);
+    // Suppression (#85, combat.md 4). suppressible() is false without combat rules.
+    bool suppressible(std::uint32_t soldier) const;
+    const SuppressionStateRule* stateRule(std::uint32_t soldier) const; // nullptr for None
+    // 4.1: the points one shot gives its target and the target's neighbours (pending until applyDamage).
+    void addShotSuppression(std::uint32_t shooter, std::uint32_t target, Scalar targetSuppMult);
+    void gainSuppression(std::uint32_t soldier, Scalar points, const Vec2* threat);
+    void applyDamage();       // tick step 6: damage, then this tick's suppression gains and casualty points
+    void updateSuppression(); // tick step 7: decay, states, broken / rallied
+    void fallBack(std::uint32_t squad); // a breaking squad's run away from its runFrom (4.4)
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
@@ -177,9 +226,19 @@ class World {
     std::vector<std::uint8_t> moved_;     // 1 if its position changed in the previous tick's movement
     // spottedUntil_[side][soldier] (combat.md 2.2): one row per PlayerId up to the highest squad owner.
     std::vector<std::vector<Tick>> spottedUntil_;
+    // Suppression (#85, combat.md 4); hashed with the combat rules.
+    std::vector<Scalar> supp_;              // 0..cap
+    std::vector<std::uint8_t> suppState_;   // SuppressionState
+    std::vector<Tick> lastSuppressedTick_;  // kNeverTick until the first points
+    std::vector<Scalar> threatX_, threatY_; // lastThreat, valid while hasThreat_
+    std::vector<std::uint8_t> hasThreat_;
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;
+    std::vector<Scalar> pendingSupp_;            // points gained this tick
+    std::vector<std::uint8_t> pendingHasThreat_; // 1 if a shot gave points this tick (then pendingThreat*)
+    std::vector<Scalar> pendingThreatX_, pendingThreatY_;
+    std::vector<std::uint32_t> deaths_; // soldiers killed this tick, ascending
     // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
     // Spotting and targeting scratch: rebuilt every use, so not part of the state hash.
