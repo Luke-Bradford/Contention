@@ -57,6 +57,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_rng.cpp
         tests/test_scenario.cpp
         tests/test_world.cpp
+        tests/test_formation.cpp
         tests/test_determinism.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)

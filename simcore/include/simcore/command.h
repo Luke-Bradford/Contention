@@ -13,6 +13,15 @@ namespace simcore {
 // SpawnSquad without a unit type: generic unarmed soldiers (movement-only scenarios and benchmarks).
 inline constexpr std::uint32_t kNoUnitType = UINT32_MAX;
 
+// Squad formation shapes (#9; slot layout: formationOffset() in world.h). Stored values; append only.
+// Auto lets the sim pick: a wedge for now; later by terrain (column on roads, wedge in the open).
+enum class Formation : std::uint8_t {
+    Auto = 0,
+    Line = 1,   // abreast, leader in the centre
+    Wedge = 2,  // V with the leader at the point
+    Column = 3, // single file behind the leader
+};
+
 enum class CommandType : std::uint8_t {
     SpawnSquad = 0, // spawn `count` soldiers around `target` for `player`
     Move = 1,       // squad moves to `target`
@@ -28,6 +37,8 @@ struct Command {
     std::uint32_t count = 0; // SpawnSquad without a unit type only (a typed squad uses the unit's size)
     // SpawnSquad only: index into DataTables::units of the World's data, or kNoUnitType.
     std::uint32_t unitType = kNoUnitType;
+    // Move only: the shape the squad marches and halts in.
+    Formation formation = Formation::Auto;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

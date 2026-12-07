@@ -28,7 +28,33 @@ std::uint32_t shotTicks(Scalar roundsPerMinute) {
     return ticks < Scalar(1) ? 1u : static_cast<std::uint32_t>(ticks + Scalar(0.5));
 }
 
+// A formation-frame offset (x right, y forward) turned into world metres for a unit heading. Right of
+// heading h is (h.y, -h.x): heading north {0, 1} has east {1, 0} on its right. No trigonometry.
+Vec2 toWorld(Vec2 local, Vec2 heading) {
+    return Vec2{heading.y, -heading.x} * local.x + heading * local.y;
+}
+
+Scalar dot(Vec2 a, Vec2 b) {
+    return a.x * b.x + a.y * b.y;
+}
+
 } // namespace
+
+Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& c) {
+    if (slot == 0) return {};
+    const auto rank = static_cast<Scalar>((slot + 1) / 2);
+    const Scalar side = slot % 2 == 1 ? rank : -rank; // right, left, further right, ...
+    switch (formation) {
+    case Formation::Line:
+        return {side * c.lineSpacing, 0};
+    case Formation::Column:
+        return {0, -static_cast<Scalar>(slot) * c.columnSpacing};
+    case Formation::Auto:
+    case Formation::Wedge:
+        break;
+    }
+    return {side * c.wedgeSpacingSide, -rank * c.wedgeSpacingBack};
+}
 
 World::World(const WorldConfig& config) : config_(config), rng_(config.seed) {
     replay_.seed = config.seed;
@@ -80,7 +106,7 @@ void World::apply(const Command& cmd) {
         break;
     case CommandType::Move:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
-            orderMove(cmd.squad, cmd.target);
+            orderMove(cmd.squad, cmd.target, cmd.formation);
         break;
     case CommandType::Stop:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
@@ -106,6 +132,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     Squad squad;
     squad.owner = player;
     squad.destination = centre;
+    squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
         // Small seeded jitter so squads don't spawn on a perfect grid.
@@ -113,8 +140,8 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         const Scalar jy = (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
         const auto idx = static_cast<std::uint32_t>(posX_.size());
         squad.members.push_back(idx);
-        const Vec2 slot =
-            centre + Vec2{Scalar(i % 4) * config_.formationSpacing, Scalar(i / 4) * config_.formationSpacing};
+        // Spawn in the squad's default formation, leader on `centre`.
+        const Vec2 slot = centre + toWorld(formationOffset(squad.formation, i, config_), squad.heading);
         posX_.push_back(slot.x + jx);
         posY_.push_back(slot.y + jy);
         goalX_.push_back(slot.x + jx);
@@ -131,35 +158,74 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         target_.push_back(kNoTarget);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
+        speedFactor_.push_back(Scalar(1));
     }
     squads_.push_back(std::move(squad));
 }
 
-// M0 formation: a simple line abreast behind the destination point. Real
-// formations (wedge, column, terrain-adaptive, leader + slots) come in M1.
-Vec2 World::formationSlot(const Squad& squad, std::size_t slot) const {
-    const auto n = static_cast<Scalar>(squad.members.size());
-    const Scalar offset = (static_cast<Scalar>(slot) - (n - 1) * Scalar(0.5)) * config_.formationSpacing;
-    return squad.destination + Vec2{offset, 0};
-}
-
-void World::orderMove(std::uint32_t squadIndex, Vec2 target) {
+// Auto is a wedge until the sim can see terrain (column on roads, wedge in the open: follow-up issue).
+void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
     Squad& s = squads_[squadIndex];
     s.destination = target;
+    s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
     s.moving = true;
-    for (std::size_t i = 0; i < s.members.size(); ++i) {
-        const Vec2 g = formationSlot(s, i);
-        goalX_[s.members[i]] = g.x;
-        goalY_[s.members[i]] = g.y;
+    // Goals and heading are set by updateFormations() later this same tick.
+}
+
+// Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per
+// moving squad, in squad order:
+// - The leader (lowest living index) walks straight to the destination; the squad faces that way.
+// - Each follower's goal is its slot around where the leader will be formationLeadSeconds from now (never
+//   past the destination), so the squad flows ahead instead of chasing the leader's back.
+// - Speed: a follower more than catchUpDistance behind its slot around the leader's *current* position
+//   hurries (catchUpSpeedFactor); one ahead of it eases off (slowDownSpeedFactor). Measured along the
+//   heading only, so sideways shuffling never changes pace.
+// Dead members drop out of the slot order, so the formation closes up. Once the leader is at the
+// destination, the slots are the halt positions.
+void World::updateFormations() {
+    std::fill(speedFactor_.begin(), speedFactor_.end(), Scalar(1));
+    for (auto& s : squads_) {
+        if (s.leader == kNoSoldier || hp_[s.leader] <= 0) {
+            s.leader = kNoSoldier;
+            for (auto m : s.members)
+                if (hp_[m] > 0) {
+                    s.leader = m;
+                    break;
+                }
+        }
+        if (!s.moving || s.leader == kNoSoldier) continue;
+        const Vec2 lead = soldierPosition(s.leader);
+        const Vec2 toGo = s.destination - lead;
+        const Scalar remaining = length(toGo);
+        if (remaining > config_.arriveRadius) s.heading = toGo * (Scalar(1) / remaining);
+        goalX_[s.leader] = s.destination.x;
+        goalY_[s.leader] = s.destination.y;
+        const Scalar ahead = std::min(config_.soldierSpeed * config_.formationLeadSeconds, remaining);
+        const Vec2 predicted = lead + s.heading * ahead;
+        std::uint32_t slot = 1;
+        for (auto m : s.members) {
+            if (m == s.leader || hp_[m] <= 0) continue;
+            const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
+            const Vec2 goal = predicted + offset;
+            goalX_[m] = goal.x;
+            goalY_[m] = goal.y;
+            const Scalar behind = dot(lead + offset - soldierPosition(m), s.heading);
+            if (behind > config_.catchUpDistance)
+                speedFactor_[m] = config_.catchUpSpeedFactor;
+            else if (behind < 0)
+                speedFactor_[m] = config_.slowDownSpeedFactor;
+        }
     }
 }
 
 void World::updateMovement() {
-    const Scalar step = config_.soldierSpeed * kTickSeconds;
+    updateFormations();
+    const Scalar baseStep = config_.soldierSpeed * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     const std::size_t n = posX_.size();
     for (std::size_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0) continue; // the dead stay where they fell
+        const Scalar step = baseStep * speedFactor_[i];
         const Scalar dx = goalX_[i] - posX_[i];
         const Scalar dy = goalY_[i] - posY_[i];
         const Scalar distSq = dx * dx + dy * dy;
@@ -293,6 +359,10 @@ std::uint64_t World::stateHash() const {
         h.add(s.destination.x);
         h.add(s.destination.y);
         h.add(static_cast<std::uint8_t>(s.moving));
+        h.add(s.leader);
+        h.add(s.heading.x);
+        h.add(s.heading.y);
+        h.add(static_cast<std::uint8_t>(s.formation));
     }
     return h.value();
 }
