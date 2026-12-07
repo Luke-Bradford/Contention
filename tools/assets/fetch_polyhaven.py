@@ -16,7 +16,9 @@ The API response and the downloads are untrusted input, handled like tools/asset
 - glTF include paths are checked: relative, no '..', no drive letters or backslashes;
 - an asset is written to <id>.partial and renamed into place only when every file has been verified, so an
   interrupted run never leaves a half-installed asset;
-- one failing asset or search is skipped and reported (exit code 1 at the end), never aborting the run.
+- one failing asset or search is skipped and reported (exit code 1 at the end), never aborting the run; its manifest
+  entry is dropped unless a complete copy is already on disk;
+- asset ids (hard-coded or from the API) must match [A-Za-z0-9_]{1,80} before use in a URL or path.
 """
 from __future__ import annotations
 
@@ -25,6 +27,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import sys
 import time
@@ -33,7 +36,7 @@ import urllib.request
 from pathlib import PurePosixPath
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # sibling helpers, also under python -I
-from fetch_cc0 import as_size, is_installed, load_manifest, save_manifest  # noqa: E402
+from fetch_cc0 import as_size, load_manifest, save_manifest  # noqa: E402
 
 API = "https://api.polyhaven.com"
 ALLOWED_PREFIXES = ("https://api.polyhaven.com/", "https://dl.polyhaven.org/")
@@ -66,7 +69,7 @@ def fetch(url: str, cap: int) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "contention-asset-fetch/1.0"})
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(req, timeout=600) as r:
+            with urllib.request.urlopen(req, timeout=120) as r:
                 check_url(r.geturl())
                 data = r.read(cap + 1)
                 if len(data) > cap:
@@ -164,22 +167,53 @@ def install(entries: list[dict], dest: pathlib.Path, get=None) -> None:
         raise
 
 
+ID_RE = re.compile(r"[A-Za-z0-9_]{1,80}")
+
+
+def valid_id(aid: object) -> bool:
+    """Asset ids become URL path segments and folder names: letters, digits and underscores only."""
+    return isinstance(aid, str) and ID_RE.fullmatch(aid) is not None
+
+
+def installed(dest: pathlib.Path) -> bool:
+    """Only a folder holding at least one file counts (install() renames only complete, verified sets)."""
+    return dest.is_dir() and any(p.is_file() for p in dest.rglob("*"))
+
+
+def asset_dir(out: pathlib.Path, kind: str, aid: str) -> pathlib.Path:
+    return out / ("hdri" if kind == "hdri" else "models") / aid
+
+
 def pick_hdris(n: int) -> list[str]:
     """The n most-downloaded overcast skies (dull, diffuse light suits the war-torn town)."""
     found = get_json(f"{API}/assets?t=hdris&c=overcast")
     ranked = sorted(((as_size(v.get("download_count")), k) for k, v in found.items()
-                     if isinstance(v, dict) and isinstance(k, str) and k.replace("_", "").isalnum()), reverse=True)
+                     if isinstance(v, dict) and valid_id(k)), reverse=True)
     return [k for _, k in ranked[:n]]
+
+
+def non_negative(v: str) -> int:
+    n = int(v)
+    if n < 0:
+        raise argparse.ArgumentTypeError("must be 0 or more")
+    return n
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, help="folder outside the repo, e.g. D:/Tools/cc0/polyhaven")
-    ap.add_argument("--hdris", type=int, default=8)
+    ap.add_argument("--hdris", type=non_negative, default=8)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     out = pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    manifest_path = out / "manifest.json"
+    manifest = load_manifest(manifest_path)
+
+    def drop(aid: str, kind: str) -> None:
+        """Forget a failed asset unless a complete copy is already on disk (its provenance is still true)."""
+        if not installed(asset_dir(out, kind, aid)) and manifest.pop(aid, None) is not None and not a.dry_run:
+            save_manifest(manifest_path, manifest)
 
     failed: list[str] = []
     wanted: list[tuple[str, str]] = [("model", m) for m in MODELS]
@@ -191,12 +225,17 @@ def main() -> int:
 
     plan: list[tuple[str, str, list[dict]]] = []
     for kind, aid in wanted:
+        if not valid_id(aid):
+            print(f"  invalid asset id skipped: {aid!r}", flush=True)
+            failed.append(repr(aid))
+            continue
         try:
             files = get_json(f"{API}/files/{aid}")
             plan.append((kind, aid, plan_model(aid, files) if kind == "model" else plan_hdri(aid, files)))
         except (OSError, RuntimeError) as e:
             print(f"  {aid} skipped: {e}", flush=True)
             failed.append(aid)
+            drop(aid, kind)
     total = sum(e["size"] for _, _, es in plan for e in es)
     print(f"{len(plan)} assets, {total / 1e6:.0f} MB", flush=True)
     if a.dry_run:
@@ -204,24 +243,21 @@ def main() -> int:
             print(f"  {kind:<5} {aid:<34} {sum(e['size'] for e in es) / 1e6:6.1f} MB")
         return 1 if failed else 0
 
-    manifest_path = out / "manifest.json"
-    manifest = load_manifest(manifest_path)
     for i, (kind, aid, es) in enumerate(plan, 1):
-        dest = out / ("hdri" if kind == "hdri" else "models") / aid
+        dest = asset_dir(out, kind, aid)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if is_installed(dest):
+        if installed(dest):
             print(f"[{i}/{len(plan)}] {aid} already present", flush=True)
         else:
             print(f"[{i}/{len(plan)}] {aid} ({sum(e['size'] for e in es) / 1e6:.0f} MB)", flush=True)
             try:
                 if dest.is_dir():
-                    dest.rmdir()  # empty, so nothing is lost
+                    shutil.rmtree(dest)  # holds no files (installed() was false), so nothing is lost
                 install(es, dest)
             except (OSError, RuntimeError) as e:
                 print(f"  skipped {aid}: {e}", flush=True)
                 failed.append(aid)
-                if manifest.pop(aid, None) is not None:
-                    save_manifest(manifest_path, manifest)
+                drop(aid, kind)
                 continue
         manifest[aid] = {"type": kind, "source": f"https://polyhaven.com/a/{aid}", "licence": "CC0-1.0",
                          "files": [e["rel"] for e in es]}

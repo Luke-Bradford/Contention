@@ -10,7 +10,7 @@ URL = "https://dl.polyhaven.org/file/ph-assets/Models/x"
 
 
 def md5(b):
-    return hashlib.md5(b).hexdigest()
+    return hashlib.md5(b, usedforsecurity=False).hexdigest()
 
 
 def tmpdir():
@@ -93,6 +93,42 @@ class Main(unittest.TestCase):
         manifest = ph.load_manifest(out / "manifest.json")
         self.assertEqual(sorted(manifest), ["Good"])
         self.assertEqual(manifest["Good"]["licence"], "CC0-1.0")
+
+
+    def test_planning_failure_drops_entry_only_if_not_on_disk(self):
+        out = tmpdir()
+        (out / "models" / "Kept").mkdir(parents=True)
+        (out / "models" / "Kept" / "Kept.gltf").write_bytes(b"g")
+        (out / "models" / "Hollow" / "sub").mkdir(parents=True)  # folders but no files: not installed
+        ph.save_manifest(out / "manifest.json", {"Kept": {"licence": "CC0-1.0"}, "Hollow": {"licence": "CC0-1.0"}})
+        with mock.patch.object(ph, "MODELS", ["Kept", "Hollow"]), \
+                mock.patch.object(ph, "pick_hdris", return_value=[]), \
+                mock.patch.object(ph, "get_json", return_value={}), \
+                mock.patch("sys.argv", ["fetch_polyhaven", "--out", str(out)]):
+            self.assertEqual(ph.main(), 1)
+        self.assertEqual(sorted(ph.load_manifest(out / "manifest.json")), ["Kept"])
+
+    def test_hollow_folder_is_replaced(self):
+        out = tmpdir()
+        (out / "models" / "Good" / "empty").mkdir(parents=True)
+        good = {"gltf": {"2k": {"gltf": {"url": URL, "md5": md5(b"g")}}}}
+        with mock.patch.object(ph, "MODELS", ["Good"]), \
+                mock.patch.object(ph, "pick_hdris", return_value=[]), \
+                mock.patch.object(ph, "get_json", return_value=good), \
+                mock.patch.object(ph, "fetch", return_value=b"g"), \
+                mock.patch("sys.argv", ["fetch_polyhaven", "--out", str(out)]):
+            self.assertEqual(ph.main(), 0)
+        self.assertTrue((out / "models" / "Good" / "Good.gltf").exists())
+
+    def test_invalid_ids_rejected(self):
+        for bad in ("../x", "a/b", "a b", "", "x" * 81, None):
+            self.assertFalse(ph.valid_id(bad), repr(bad))
+        self.assertTrue(ph.valid_id("concrete_road_barrier_02"))
+
+    def test_negative_hdris_rejected(self):
+        with mock.patch("sys.argv", ["fetch_polyhaven", "--out", str(tmpdir()), "--hdris", "-1"]), \
+                self.assertRaises(SystemExit):
+            ph.main()
 
 
 if __name__ == "__main__":
