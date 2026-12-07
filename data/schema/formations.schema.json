@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Formation row (data/formations.csv): slot spacing and follower pacing for one squad formation shape. Rules and worked examples: docs/design/formations.md.",
+  "type": "object",
+  "required": ["id", "side_spacing_m", "back_spacing_m", "lead_s", "pace_band_m", "hurry_factor", "ease_factor"],
+  "properties": {
+    "id": {"enum": ["line", "wedge", "column"], "description": "Must match Formation in simcore/include/simcore/command.h (lower case). Auto has no row: it resolves to wedge. Every shape exactly once: a cross-row rule, checked by tools/data/validate.py (#102) and the simcore loader (#104), not by this per-row schema."},
+    "side_spacing_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Metres sideways per rank (line, wedge). 0 for column."},
+    "back_spacing_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Metres behind the leader per rank (wedge) or per file position (column). 0 for line."},
+    "lead_s": {"type": "number", "minimum": 0, "maximum": 5, "description": "Follower goals are slots around where the leader will be this many seconds ahead (never past the destination). 0 = slots around the leader's current position."},
+    "pace_band_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "Metres along the heading over which a follower's speed factor goes from 1 to its limit (formations.md section 4.3)."},
+    "hurry_factor": {"type": "number", "minimum": 1, "maximum": 2, "description": "Speed multiplier for a follower well behind its slot."},
+    "ease_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Speed multiplier for a follower well ahead of its slot."}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"id": {"const": "line"}}, "required": ["id"]},
+      "then": {"properties": {"side_spacing_m": {"exclusiveMinimum": 0}, "back_spacing_m": {"const": 0}}}
+    },
+    {
+      "if": {"properties": {"id": {"const": "wedge"}}, "required": ["id"]},
+      "then": {"properties": {"side_spacing_m": {"exclusiveMinimum": 0}, "back_spacing_m": {"exclusiveMinimum": 0}}}
+    },
+    {
+      "if": {"properties": {"id": {"const": "column"}}, "required": ["id"]},
+      "then": {"properties": {"side_spacing_m": {"const": 0}, "back_spacing_m": {"exclusiveMinimum": 0}}}
+    }
+  ],
+  "additionalProperties": false
+}
