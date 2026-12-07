@@ -11,6 +11,9 @@
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders).
 // --advance-to X,Y (whole metres, with --scenario) orders every squad of both sides to that point on tick 0,
 // so the sides meet and fight (#131). With --data, the combat event counts over the run are printed.
+// A scenario with a `victory` block plays it (#128): a "victory ..." line gives the outcome, both sides'
+// tickets, the point captures and neutralisations over the run, and each point as id:owner:meter:a/b
+// (owner "-" = none; a/b = soldiers of side A/B present on the last tick).
 
 #include <chrono>
 #include <cstdint>
@@ -119,7 +122,11 @@ int main(int argc, char** argv) {
             scenario = std::move(loaded.scenario);
         }
     }
-    World w({.seed = seed, .data = tables, .grid = loadedMap.map ? &loadedMap.map->grid : nullptr});
+    const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
+    World w({.seed = seed,
+             .data = tables,
+             .grid = loadedMap.map ? &loadedMap.map->grid : nullptr,
+             .victory = victory});
     if (!mapFile.empty()) {
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);
@@ -133,7 +140,8 @@ int main(int argc, char** argv) {
             w,
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
-    std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0;
+    std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
+                neutralised = 0;
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
@@ -144,6 +152,8 @@ int main(int argc, char** argv) {
             kills += e.type == CombatEventType::Kill;
             coverHits += e.type == CombatEventType::CoverHit;
             stateChanges += e.type == CombatEventType::StateChanged;
+            captured += e.type == CombatEventType::PointCaptured;
+            neutralised += e.type == CombatEventType::PointNeutralised;
         }
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
@@ -155,6 +165,25 @@ int main(int argc, char** argv) {
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
+    }
+    if (victory) {
+        static constexpr const char* kState[] = {"running", "won", "draw"};
+        static constexpr const char* kReason[] = {"none", "annihilation", "tickets", "time"};
+        const MatchOutcome& o = w.matchOutcome();
+        std::printf("victory %s", kState[std::size_t(o.state)]);
+        if (o.state == MatchState::Won) std::printf(" player %u", unsigned(o.winner));
+        if (o.state != MatchState::Running)
+            std::printf(" reason %s tick %u", kReason[std::size_t(o.reason)], o.endTick);
+        std::printf(" tickets %u %u captured %zu neutralised %zu points", w.sideTickets(0), w.sideTickets(1),
+                    captured, neutralised);
+        for (std::uint32_t p = 0; p < w.pointStatus().size(); ++p) {
+            const auto owner = w.pointOwnerPlayer(p);
+            const std::string who = owner ? std::to_string(*owner) : "-";
+            const PointStatus& st = w.pointStatus()[p];
+            std::printf(" %s:%s:%d:%u/%u", victory->points[p].id.c_str(), who.c_str(), int(st.meter),
+                        st.presentA, st.presentB);
+        }
+        std::printf("\n");
     }
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);

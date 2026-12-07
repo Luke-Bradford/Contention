@@ -26,6 +26,10 @@ struct WorldTestAccess {
         w.posY_[i] = w.goalY_[i] = at.y;
     }
     static void kill(World& w, std::uint32_t i) { w.hp_[i] = 0; }
+    static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
+    static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
+        w.points_[point].meter = meter;
+    }
 };
 
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default

@@ -21,6 +21,7 @@ add_library(simcore
     src/path.cpp
     src/scenario.cpp
     src/vehicle.cpp
+    src/victory.cpp
     src/world.cpp
 )
 target_include_directories(simcore PUBLIC include)
@@ -70,6 +71,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_world.cpp
         tests/test_formation.cpp
         tests/test_vehicle.cpp
+        tests/test_victory.cpp
         tests/test_determinism.cpp
     )
     target_link_libraries(simcore_tests PRIVATE simcore doctest::doctest)
