@@ -39,6 +39,7 @@ PARAPET = 0.6     # roof parapet above the top joint
 REVEAL = 0.18     # window recess depth
 LOGGIA = 0.14     # loggia glazing recess behind the parapet panel
 SLAB = 0.22       # floor slab thickness (seen where the block is broken open)
+ROOM = 1.6        # how far behind a blown-out opening the room's back wall stands
 
 
 def args() -> argparse.Namespace:
@@ -364,6 +365,10 @@ def facade(b: Builder, spec: Facade, tm: TexMap, length_sections: int, frame: Ma
                     if glazed:
                         wall(ex0, pz, ex1, ez1, y=LOGGIA, slot=GLASS)
                     wall(ex0, ez0, ex1, pz, y=LOGGIA)  # back of the loggia below the glazing line
+                if not glazed:
+                    # the room behind a blown-out opening: a plaster backdrop, so a blown window lined up with
+                    # one on the far facade does not show sky straight through the block
+                    wall(ex0 - 0.3, ez0 - 0.3, ex1 + 0.3, ez1 + 0.3, y=depth + ROOM, slot=INTERIOR)
 
 
 def block(spec: Facade, tm: TexMap, a, mats: list):
