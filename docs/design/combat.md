@@ -251,7 +251,8 @@ RNG draws per shot, in this order (the order is part of determinism):
 
 A stopped round emits a new event `CoverHit` (shooter, target, weapon) instead of `Hit`, so the
 presentation can put the impact on the wall. A shot that hits then goes through the penetration and
-damage steps exactly as built.
+damage steps exactly as built. Against armoured targets (vehicles), those steps are replaced by facing,
+a penetration roll and subsystem outcomes: `vehicles.md` §8 (#136, designed).
 
 ### 3.4 Worked example (cover)
 GPMG (`acc_short` 0.25, `acc_long` 0.07, `range_m` 900, `ke_pen` 1) fires at 300 m at a rifleman
@@ -459,9 +460,10 @@ format, rasterisation rules and the movement cost of crossing features (`data/fe
 
 ## Not yet
 Height (ridges, building heights, hull-down), stance chosen by the soldier, garrisoned buildings,
-smoke, night, optics per unit, detection that builds over time, armour facing, hit locations, crew and
-component damage, vehicles firing all their weapons, vehicle "shaken", indirect fire and its
-suppression, air defence, a slow morale meter.
+smoke, night, optics per unit, detection that builds over time, hit locations, vehicles firing all
+their weapons, indirect fire and its suppression, air defence, a slow morale meter. Armour facing,
+penetration roll, subsystem damage, vehicle "shaken" and crew bail-out are designed in
+`vehicles.md` §8 (#136, not built).
 
 ## Implementation issues
 Filed after this page merges: LOS and spotting, cover in the hit roll, suppression and broken squads
