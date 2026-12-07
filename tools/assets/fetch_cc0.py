@@ -111,6 +111,8 @@ def get_bytes(url: str) -> bytes:
 
 
 def as_size(v: object) -> int:
+    if isinstance(v, bool):  # bool is an int subclass; True is not a size
+        return 0
     try:
         return max(0, int(v))  # type: ignore[arg-type]
     except (TypeError, ValueError, OverflowError):  # OverflowError: JSON 1e999 parses as inf
@@ -214,17 +216,23 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     taken: set[str] = set()
-    plan = [x for term, n in SHOPPING_LIST for x in pick(term, n, taken)]
+    plan: list[dict] = []
+    failed: list[str] = []
+    for term, n in SHOPPING_LIST:
+        try:
+            plan += pick(term, n, taken)
+        except (OSError, RuntimeError) as e:  # one bad search must not stop the run
+            print(f"  search '{term}' skipped: {e}", flush=True)
+            failed.append(f"search:{term}")
     total = sum(x["size"] for x in plan)
     print(f"{len(plan)} materials, {total / 1e6:.0f} MB", flush=True)
     if a.dry_run:
         for x in plan:
             print(f"  {x['id']:<16} {x['term']:<14} {x['size'] / 1e6:5.1f} MB")
-        return 0
+        return 1 if failed else 0
 
     manifest_path = out / "manifest.json"
     manifest = load_manifest(manifest_path)
-    failed: list[str] = []
     for i, x in enumerate(plan, 1):
         dest = out / x["id"]
         if is_installed(dest):
@@ -238,6 +246,8 @@ def main() -> int:
             except (OSError, RuntimeError, zipfile.BadZipFile) as e:  # one bad asset must not stop the run
                 print(f"  skipped {x['id']}: {e}", flush=True)
                 failed.append(x["id"])
+                if manifest.pop(x["id"], None) is not None:  # never leave a missing asset recorded as present
+                    save_manifest(manifest_path, manifest)
                 continue
         manifest[x["id"]] = {"term": x["term"], "source": f"https://ambientcg.com/view?id={x['id']}",
                              "download": x["url"], "licence": "CC0-1.0", "tags": x["tags"]}

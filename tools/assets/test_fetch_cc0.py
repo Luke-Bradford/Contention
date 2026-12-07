@@ -169,6 +169,20 @@ class Robustness(unittest.TestCase):
         self.assertFalse((out / "Bad001").exists())
         self.assertEqual(sorted(fetch_cc0.load_manifest(out / "manifest.json")), ["Good001"])
 
+    def test_failed_search_skipped_and_stale_entry_dropped(self):
+        out = tmpdir()
+        fetch_cc0.save_manifest(out / "manifest.json", {"Bad001": {"licence": "CC0-1.0"}})  # from an earlier run
+        plan = [{"id": "Bad001", "term": "t", "url": "https://ambientcg.com/a", "size": 1, "tags": []}]
+        searches = [RuntimeError("HTTP 404"), plan] + [[]] * 99
+        with mock.patch.object(fetch_cc0, "pick", side_effect=searches), \
+                mock.patch.object(fetch_cc0, "get_bytes", return_value=b"not a zip"), \
+                mock.patch("sys.argv", ["fetch_cc0", "--out", str(out)]):
+            self.assertEqual(fetch_cc0.main(), 1)
+        self.assertEqual(fetch_cc0.load_manifest(out / "manifest.json"), {})
+
+    def test_as_size_bool(self):
+        self.assertEqual(fetch_cc0.as_size(True), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
