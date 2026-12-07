@@ -11,12 +11,16 @@ class AContentionBattleView;
 // moving selected squad to where it is going, a flash where the last move order pointed, and the box being dragged.
 // Drawn on the canvas (not debug lines) so it shows in every build and keeps the same size on screen at any zoom.
 // Reads AContentionPlayerController and the sim; draws only (CLAUDE.md rule 3).
+//
+// Also draws the debug overlays (#14, ContentionOverlay.h; drawing in ContentionHUDOverlays.cpp), toggled with the
+// console command Contention.Overlay or started with -ContentionOverlay=squads,los.
 UCLASS()
 class CONTENTION_API AContentionHUD : public AHUD
 {
 	GENERATED_BODY()
 
 public:
+	virtual void BeginPlay() override;
 	virtual void DrawHUD() override;
 
 private:
@@ -27,4 +31,14 @@ private:
 	float CmPerPixelAt(const FVector& Where) const;
 	void DrawSelection();
 	void DrawDragBox();
+
+	// Debug overlays (#14), ContentionHUDOverlays.cpp.
+	void DrawOverlays();
+	void DrawSquadLabels();
+	void DrawSpotting();
+	void DrawLineOfSight();
+	void DrawGridCells();
+	void DrawSimTime();
+	// Text centred on a world point; skipped if it is behind the camera.
+	void DrawWorldText(const FString& Text, const FVector& Where, const FLinearColor& Colour);
 };

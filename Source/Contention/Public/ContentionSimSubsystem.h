@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ContentionOverlay.h"
 #include "Templates/UniquePtr.h"
 #include "simcore/data.h"
 #include "simcore/world.h"
@@ -36,6 +37,13 @@ public:
 	bool IsRunning() const { return Sim.IsValid(); }
 	const simcore::World* GetSim() const { return Sim.Get(); }
 	const simcore::DataTables* GetData() const { return Data.IsValid() ? &Data->tables : nullptr; }
+	// The gameplay grid the sim runs on (WorldConfig::grid), for overlays that must see what the sim sees. Null: the
+	// demo battle runs on simcore's endless open plain until the map loader (#90) feeds a grid; when it does, this
+	// must return that same grid.
+	const simcore::GameplayGrid* GetGrid() const { return nullptr; }
+	// Real time spent in simcore::World::step() (milliseconds, last second of ticks). Measured outside the sim;
+	// never feeds back into it.
+	const ContentionOverlay::FStepTiming& GetStepTiming() const { return StepTiming; }
 
 	// Fraction of the way from the previous sim tick to the current one, for interpolation.
 	float GetAlpha() const;
@@ -65,4 +73,5 @@ private:
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
+	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};
 };

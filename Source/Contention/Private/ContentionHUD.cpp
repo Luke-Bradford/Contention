@@ -1,11 +1,15 @@
 #include "ContentionHUD.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Contention.h"
+#include "ContentionOverlay.h"
 #include "ContentionBattleView.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -28,9 +32,36 @@ bool IsVehicleSoldier(const simcore::World& Sim, const simcore::DataTables* Data
 }
 } // namespace
 
+void AContentionHUD::BeginPlay()
+{
+	Super::BeginPlay();
+	FString Start;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionOverlay="), Start, false))
+	{
+		TArray<FString> Tokens;
+		Start.ParseIntoArray(Tokens, TEXT(","));
+		for (FString& Token : Tokens)
+		{
+			Token = TEXT("+") + Token.TrimStartAndEnd(); // on, never toggled off
+		}
+		FString Error;
+		if (const TOptional<uint32> Mask = ContentionOverlay::ApplyTokens(Tokens, ContentionOverlay::GetMask(), Error))
+		{
+			ContentionOverlay::SetMask(*Mask);
+			UE_LOG(LogContention, Display, TEXT("Overlays: %s"), *ContentionOverlay::Describe(*Mask));
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("-ContentionOverlay: %s (names: %s)"), *Error,
+				*ContentionOverlay::Describe(ContentionOverlay::All));
+		}
+	}
+}
+
 void AContentionHUD::DrawHUD()
 {
 	Super::DrawHUD();
+	DrawOverlays(); // under the selection, so the rings stay readable
 	DrawSelection();
 	DrawDragBox();
 }

@@ -64,13 +64,5 @@
       "pinned":     {"enter": 60, "exit": 45, "acc_mult": 0.3, "cooldown_mult": 2.0, "speed_mult": 0.2}
     },
     "broken": {"enter_mean": 80, "exit_mean": 40, "fallback_m": 50.0}
-  },
-  "orders": {
-    "pace": {
-      "normal":  {"speed_mult": 1.0, "posture_mult": 1.0, "fire_on_move": true,  "halt_on_contact": false},
-      "fast":    {"speed_mult": 1.5, "posture_mult": 1.2, "fire_on_move": false, "halt_on_contact": false},
-      "careful": {"speed_mult": 0.5, "posture_mult": 0.6, "fire_on_move": true,  "halt_on_contact": true}
-    },
-    "return_fire_s": 5.0
   }
 }
