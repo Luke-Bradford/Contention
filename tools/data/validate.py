@@ -41,7 +41,7 @@ def coerce(value: str, spec: dict):
     return value
 
 
-def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
+def load_rows(csv_name: str, schema_name: str, errors: list[str], key: str = "id") -> list[dict]:
     schema = json.loads((DATA / "schema" / schema_name).read_text())
     validator = Draft202012Validator(schema)
     props = schema["properties"]
@@ -60,10 +60,16 @@ def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
                 if k != "reference_class" and BANNED.search(v or ""):
                     errors.append(f"{csv_name}:{line_no}: {k}: real trademark/product name '{v}' (ADR-0008)")
             rows.append(row)
-    ids = [r.get("id") for r in rows]
+    ids = [r.get(key) for r in rows]
     for dup in {i for i in ids if ids.count(i) > 1}:
-        errors.append(f"{csv_name}: duplicate id '{dup}'")
+        errors.append(f"{csv_name}: duplicate {key} '{dup}'")
     return rows
+
+
+def missing_keys(rows: list[dict], key: str, allowed: list[str]) -> list[str]:
+    """Enum values with no row, for tables that must list every value (terrain classes, mobility classes)."""
+    present = {r.get(key) for r in rows}
+    return [v for v in allowed if v not in present]
 
 
 def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) -> list[str]:
@@ -101,6 +107,16 @@ def main() -> int:
     units = load_rows("units.csv", "units.schema.json", errors)
     weapon_ids = {w["id"] for w in weapons}
 
+    # Terrain rules (#20): one row per terrain class and per mobility class, so the sim never falls back
+    # to a default it would have to hard-code.
+    for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
+                                       ("mobility.csv", "mobility.schema.json", "id")):
+        rows = load_rows(csv_name, schema_name, errors, key=key)
+        allowed = json.loads((DATA / "schema" / schema_name).read_text(encoding="utf-8"))[
+            "properties"][key]["enum"]
+        for v in missing_keys(rows, key, allowed):
+            errors.append(f"{csv_name}: no row for {key} '{v}'")
+
     for u in units:
         if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
             errors.append(f"units.csv: {u.get('id')}: unknown faction '{u.get('faction')}'")
@@ -124,7 +140,7 @@ def main() -> int:
         for e in errors:
             print("  -", e)
         return 1
-    print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units.")
+    print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, terrain rules.")
     return 0
 
 

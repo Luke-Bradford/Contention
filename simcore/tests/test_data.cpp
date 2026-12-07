@@ -216,7 +216,84 @@ TEST_CASE("data: content hash tracks stats, not display names") {
           base.tables.contentHash());
 }
 
+namespace {
+const std::string kTerrainHeader = "class,mult_foot,mult_wheeled,mult_tracked\n";
+const std::string kTerrainRows = "open,1.0,1.6,1.3\nroad,1,1,1\ntrack,1,1.25,1.1\nfield,1.2,2,1.4\n"
+                                 "forest,1.5,0,3\nurban,1.1,1.3,1.5\nmarsh,2.5,0,4\n";
+const std::string kMobility = "id,max_grade_pct\nfoot,100\nwheeled,40\ntracked,60\n";
+
+DataLoadResult loadRules(const std::string& terrain, const std::string& mobility) {
+    DataLoadResult r;
+    parseTerrainCsv(terrain, "terrain.csv", r);
+    parseMobilityCsv(mobility, "mobility.csv", r);
+    return r;
+}
+} // namespace
+
+TEST_CASE("data: terrain and mobility rules load into TerrainRules") {
+    const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", kMobility);
+    REQUIRE(r.ok());
+    const auto& t = r.tables.terrain;
+    CHECK(t.multiplier[std::size_t(TerrainClass::Open)][std::size_t(Mobility::Wheeled)] == doctest::Approx(1.6));
+    CHECK(t.multiplier[std::size_t(TerrainClass::Forest)][std::size_t(Mobility::Tracked)] == doctest::Approx(3));
+    CHECK(t.maxGradePct[std::size_t(Mobility::Wheeled)] == doctest::Approx(40));
+}
+
+TEST_CASE("data: every terrain class and mobility class needs exactly one row") {
+    SUBCASE("missing") {
+        const auto r = loadRules(kTerrainHeader + kTerrainRows, "id,max_grade_pct\nfoot,100\n");
+        CHECK(hasError(r, "terrain.csv: no row for class 'water'"));
+        CHECK(hasError(r, "mobility.csv: no row for id 'wheeled'"));
+        CHECK(hasError(r, "mobility.csv: no row for id 'tracked'"));
+    }
+    SUBCASE("duplicate") {
+        const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n", kMobility + "foot,50\n");
+        CHECK(hasError(r, "terrain.csv:10: duplicate class 'road'"));
+        CHECK(hasError(r, "mobility.csv:5: duplicate id 'foot'"));
+        // The first row wins; the duplicate is not applied.
+        CHECK(r.tables.terrain.multiplier[std::size_t(TerrainClass::Road)][0] == doctest::Approx(1));
+    }
+    SUBCASE("unknown") {
+        const auto r = loadRules(kTerrainHeader + kTerrainRows + "lava,0,0,0\n", kMobility + "hover,10\n");
+        CHECK(hasError(r, "terrain.csv:9: class: 'lava' is not one of"));
+        CHECK(hasError(r, "mobility.csv:5: id: 'hover' is not one of"));
+    }
+}
+
+TEST_CASE("data: content hash tracks terrain rules") {
+    const auto a = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", kMobility);
+    const auto b = loadRules(kTerrainHeader + kTerrainRows + "water,0,0.5,0\n", kMobility);
+    std::string steeper = kMobility;
+    steeper.replace(steeper.find("40"), 2, "45");
+    const auto c = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", steeper);
+    CHECK(a.tables.contentHash() != b.tables.contentHash());
+    CHECK(a.tables.contentHash() != c.tables.contentHash());
+}
+
 #ifdef CONTENTION_DATA_DIR
+TEST_CASE("data: grid costs build from the repository's terrain rules") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    auto grid = GameplayGrid::create(kChunkCells, kChunkCells);
+    REQUIRE(grid);
+    grid->setTerrain(0, 0, TerrainClass::Road);
+    grid->setTerrain(1, 0, TerrainClass::Forest);
+    grid->setTerrain(2, 0, TerrainClass::Water);
+    grid->rebuildCosts(r.tables.terrain);
+    CHECK(grid->costAt(0, 0, Mobility::Wheeled) == 16); // road = normal speed
+    CHECK(grid->passable(1, 0, Mobility::Foot));
+    CHECK(grid->passable(1, 0, Mobility::Tracked));
+    CHECK_FALSE(grid->passable(1, 0, Mobility::Wheeled)); // no wheels through forest
+    for (auto m : {Mobility::Foot, Mobility::Wheeled, Mobility::Tracked})
+        CHECK_FALSE(grid->passable(2, 0, m));
+    // A 1.5 m rise over one 2 m cell is a 75% grade: too steep for wheels (40%), fine on foot (100%).
+    grid->setHeight(5, 5, Scalar(1.5));
+    grid->rebuildCosts(r.tables.terrain);
+    CHECK_FALSE(grid->passable(5, 5, Mobility::Wheeled));
+    CHECK_FALSE(grid->passable(5, 5, Mobility::Tracked)); // 60%
+    CHECK(grid->passable(5, 5, Mobility::Foot));
+}
+
 TEST_CASE("data: the repository's data/ directory loads cleanly") {
     const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
     for (const auto& e : r.errors)
@@ -234,5 +311,7 @@ TEST_CASE("data: missing directory reports which file") {
     const auto r = loadDataDirectory(std::filesystem::path(CONTENTION_DATA_DIR) / "does-not-exist");
     CHECK(hasError(r, "weapons.csv: cannot open file"));
     CHECK(hasError(r, "units.csv: cannot open file"));
+    CHECK(hasError(r, "terrain.csv: cannot open file"));
+    CHECK(hasError(r, "mobility.csv: cannot open file"));
 }
 #endif

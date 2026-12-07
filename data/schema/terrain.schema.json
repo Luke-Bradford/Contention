@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Terrain row (data/terrain.csv): travel-time multiplier per mobility class on this ground cover. 1.0 = road speed, 2.0 = twice as long; 0 = impassable. Quantised to 1/16 steps, at most 15.9 (simcore grid.h).",
+  "type": "object",
+  "required": ["class", "mult_foot", "mult_wheeled", "mult_tracked"],
+  "properties": {
+    "class": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"], "description": "Must match TerrainClass in simcore/include/simcore/grid.h. Every class exactly once."},
+    "mult_foot": {"type": "number", "minimum": 0, "maximum": 15.9},
+    "mult_wheeled": {"type": "number", "minimum": 0, "maximum": 15.9},
+    "mult_tracked": {"type": "number", "minimum": 0, "maximum": 15.9}
+  },
+  "additionalProperties": false
+}
