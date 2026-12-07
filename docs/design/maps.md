@@ -1,0 +1,254 @@
+# Maps (v1: format and grey-box map 01, #73)
+
+*Designed here, not built yet. The sim issue "load map 01 into World" and the Unreal issue "draw map 01
+as grey-box blocks" build it; both read the same files, so the rules below are the single truth for
+which cell is what. Combat rules that use the result (LOS, cover, concealment): `docs/design/combat.md`.*
+
+A map is **data, not art** (CLAUDE.md rule 3): a handful of vector shapes in JSON that the sim
+rasterises onto its 2 m gameplay grid. Unreal draws the same shapes as blocks; it never decides
+anything. Later, real-terrain maps from the terrain pipeline (M2) arrive as a CGRD grid instead of
+shapes, and carry the same feature layer.
+
+## Files
+| File | What | Schema |
+| --- | --- | --- |
+| `data/maps/<id>/map.json` | size, terrain areas and routes, relief, features | `data/schema/map.schema.json` |
+| `data/maps/<id>/scenario_<name>.json` | sides, start zones, forces placed at tick 0 | `data/schema/scenario.schema.json` |
+| `data/features.csv` | movement multiplier and drawn height per feature type | `data/schema/features.schema.json` |
+| `data/combat_rules.json` → `features` | sight and cover per feature type (#72) | `combat_rules.schema.json` |
+
+Feature types are exactly the keys of `combat_rules.json` → `features`: `hedge`, `wall`, `building`,
+`hulk`. Maps place `hedge`, `wall` and `building`; hulks come from destroyed vehicles later, but have a
+`features.csv` row now so every key has one.
+
+## Coordinates
+- Whole metres, **x east, y north**, origin at the south-west corner: the same frame as sim world
+  positions (`Vec2`), so map point (x, y) is world position (x, y).
+- `size_m` is the square edge: a multiple of 64 (whole 32-cell chunks), at most 4096. The grid is
+  `size_m / 2` cells a side. Every point must satisfy `0 ≤ x, y < size_m`.
+- Cell (cx, cy) covers metres `[2cx, 2cx + 2) × [2cy, 2cy + 2)`; its **centre** is `(2cx + 1, 2cy + 1)`:
+  whole metres, so every test below is exact integer maths (64-bit), identical on every platform.
+- A **line point** (x, y) is in cell `(x div 2, y div 2)` (integer floor division).
+
+## Loading a map: rasterisation (sim)
+Steps run in this order. Every number on a cell comes from them, so the sim and any tool that
+draws the grid get the same cells.
+
+### 1. Terrain classes
+1. Every cell gets `default_terrain`.
+2. Each `terrain` entry, **in file order**, paints its class over its cells (later entries win):
+   - **polygon** entry: every cell whose centre is inside the polygon (rule P below);
+   - **line** entry (roads, tracks): the cells the walk of combat.md 1.1 visits from each point's cell
+     to the next, both end cells included, then every cell within Chebyshev distance
+     `half_width_cells` of one of them (clipped to the map). `half_width_cells` 0 = 1 cell (2 m),
+     1 = 3 cells (6 m).
+
+Map files list fields and woods first, then built-up ground, then marsh and water, then tracks, then
+roads, so a road always runs through what it crosses.
+
+**Rule P (cell centre inside a polygon).** Even-odd crossing test with a half-open rule, for centre
+(px, py) and polygon vertices v0..vn−1 (closed: vn−1 joins v0):
+```
+inside = false
+for each edge (xi, yi) → (xj, yj):
+    if (yi > py) != (yj > py):                      # edge spans the centre's row (half-open)
+        lhs = (px − xi) × (yj − yi)
+        rhs = (py − yi) × (xj − xi)
+        crosses = lhs < rhs if yj > yi else lhs > rhs    # px is left of the edge at height py
+        if crosses: inside = !inside
+```
+No division, so no rounding. A centre exactly on an edge is in on the west/south edges and out on
+the east/north edges of a rectangle; on a sloping edge it is decided by the same test, the same way
+everywhere. Polygons must not self-intersect (winding does not matter).
+
+### 2. Height (relief)
+Every cell starts at 0 m. Each ridge raises cells near its `crest` polyline with a parabolic profile:
+```
+h(cell) = height_m × (1 − d² / w²)   if d < w, else 0      (w = half_width_m, d = distance from the
+cell height = max(0, h over every ridge and every crest segment)                centre to the crest)
+```
+Exact form per crest segment A→B, centre P (all integers; D = B − A, V = P − A):
+```
+L2 = D·D, t = V·D
+if L2 == 0 or t ≤ 0:  num = V·V,          den = 1          # nearest point is A
+elif t ≥ L2:          num = |P − B|²,     den = 1          # nearest point is B
+else:                 num = (V·V)·L2 − t², den = L2        # = d² × L2, exact
+if num < w²·den:  h = height_m × double(w²·den − num) / double(w²·den)   else h = 0
+```
+Every product fits in a signed 64-bit integer for maps up to 4096 m; the two conversions to double are
+exact (< 2⁵³); one IEEE division and one multiply, then store as `Scalar`. No `sqrt`.
+
+**Why a parabola:** it is smooth at the crest (a rounded ridge, not a roof), it needs no square
+root, and its steepest grade is at the foot: `2 × height_m / half_width_m` (map 01: 2 × 8 / 160 = 10%),
+easy to check against `data/mobility.csv`.
+
+### 3. Features
+1. Each `features` entry marks cells:
+   - **hedge / wall** (`line`): the walked cells of each segment, both end cells included (as roads,
+     with no widening);
+   - **building** (`polygon`): rule P.
+2. **One feature per cell**: if two mark the same cell, building > wall > hedge (combat.md "Map
+   features"). The result does not depend on file order.
+3. **Roads and tracks cut gaps:** a hedge or wall cell whose terrain (after step 1) is `road` or
+   `track` is left empty. Gates and gaps therefore never need drawing by hand, and a vehicle on a road
+   is never blocked by a hedge drawn across it. Buildings are never placed on road, track or water
+   (validator check, below).
+4. A building's `height_m` and `kind` are kept per building for drawing; no rule reads them yet.
+
+### 4. Movement cost
+For each cell and mobility class m:
+```
+mult = terrain.csv[class].mult_m × (features.csv[feature].mult_m if the cell has a feature else 1)
+mult = 0 (impassable) if either factor is 0; else min(mult, 15.9)
+```
+then the grid's existing slope rule (`rebuildCosts`: grade to any 4-neighbour above
+`mobility.csv` → impassable) and quantisation (× 16, rounded) apply unchanged.
+
+| Feature | foot | wheeled | tracked | height (drawn) | Why |
+| --- | --- | --- | --- | --- | --- |
+| hedge | 4.0 | 0 | 2.0 | 2.0 m | a man forces a thick hedge in ~7 s (2 m at walking pace × 1.2 open × 4.0); a wheeled vehicle cannot; a tank shoulders through |
+| wall | 3.0 | 0 | 2.5 | 1.2 m | climbing a 1.2 m wall in kit, ~5 s; a tank breaks a dry-stone wall; wheels cannot |
+| building | 0 | 0 | 0 | 7.0 m | impassable until garrisoning (combat.md 1.2); maps give each building its own height |
+| hulk | 2.0 | 0 | 0 | 2.5 m | climb over or round a wreck; vehicles go round |
+
+**Realism vs fun:** real hedgerows vary from a step-over to Normandy bocage that stopped tanks; one
+middle value keeps the rule readable. Blocking wheels at every hedge and wall is the point: wheeled
+vehicles keep to roads, tracks and gaps, tracked ones can cut across at a price.
+
+### 5. Worked examples (rasterisation)
+- Square `[[0,0],[4,0],[4,4],[0,4]]` → cells (0,0), (1,0), (0,1), (1,1).
+- Square `[[1,1],[5,1],[5,5],[1,5]]` (edges pass through centres) → the same four cells: centre (1, 1)
+  is on the west and south edges (in), centres with x = 5 or y = 5 are on the east/north edges (out).
+- Triangle `[[0,0],[8,0],[0,8]]` → (0,0), (1,0), (2,0), (0,1), (1,1), (0,2): the centres (7,1), (5,3),
+  (3,5), (1,7) lie on the hypotenuse and are out. Listing the vertices the other way round gives the same.
+- Line `[[1,1],[9,1]]`, `half_width_cells` 1, on a 64-cell map → walked cells (0,0)..(4,0), widened
+  to x 0..5, y 0..1 (x −1 and y −1 are clipped): 12 cells.
+- Ridge crest `[[11,51],[91,51]]`, height 8, half width 10: cell (25,25) (centre (51,51), on the crest)
+  → 8.0; cell (25,28) (centre (51,57), d = 6) → 8 × (1 − 36/100) = 5.12; cell (3,25) (centre (7,51),
+  4 m before A) → 6.72; cell (25,30) (centre (51,61), d = 10) → 0.
+
+## Scenarios
+- `sides`: each `player` (the `PlayerId` that owns its squads) plays a `faction` and has a
+  `start_zone` polygon. Zones are for deployment UI and later rules (reinforcements); no rule reads
+  them yet.
+- `forces`: in file order, one `SpawnSquad` command on tick 0 each: `player`, `unitType` = the index
+  of `unit` in `data/units.csv`, `target` = `at`. So squad index = position in the list (as
+  `submitDemoSkirmish` does today). No orders are given; the player or a test gives them.
+
+## Grey-box map 01: Brodek crossroads
+1024 × 1024 m (512 × 512 cells). Player 0 (ADC) starts along the south edge (y < 120), player 1 (EDP)
+along the north edge (y > 904). A road runs north–south through the village in the middle.
+
+```
+ N  EDP start zone (y 904–1023)                       MBT on the road
+    ┌──────────┐            ┌───────────────┐
+    │          │ hedged     │ field_ne,     │  ← ridge_ne (8 m) under it,
+    │ wood_nw  │ field_n    │ hedge on south│     crest y ≈ 720–760, x 620–900
+    │ (200 m   │            └───────────────┘
+    │  deep)   │      road  ╲ track_ridge
+    └──────────┘   ┌─village─┐   marsh_e
+     field_w  hedge│ church  │
+       hedged  ←track walls  │ ── wall_east_field (y 440)
+   farm (walled) ╱ └─────────┘
+      pond       hedge line y 300 ── gap at road ── hedge line
+          field_sw         field_se         wood_se
+ S  ADC start zone (y 0–120)                          MBT on the road
+```
+
+### Why each feature is there
+| Feature | Where | Tactical choice it creates |
+| --- | --- | --- |
+| **Village** (8 buildings, urban ground, garden walls) | centre, x 450–580, y 440–600 | The obvious objective, equal distance from both starts (~310 m). Buildings block sight completely, so whoever holds it sees little *through* it; walls on its south and north edges are hard cover facing each attacker. The one street is the 6 m main road between the two rows of houses: a vehicle in it is within 15 m of infantry with rockets. |
+| **Churchyard wall** around the 12 m church | west side of the village | A ready-made strongpoint: heavy cover on all four sides, 2 cells from the church so a squad can line it. Later the tallest building is the natural observation post (height LOS). |
+| **Main road** | north–south, 6 m | Fast for wheels (×1.0) and the only way for them past the hedges and walls. Predictable: the MG that covers the road covers every truck. |
+| **Hedge line at y 300** (two halves, gap at the road) | ADC side, 180 m from its start | ADC's first firing line: soldiers right behind it see out (peek) but cannot be seen while still (concealment 0.6, combat.md 2.4). It also blocks EDP's view of anything moving behind it. The 30 m gap at the road is the only wheeled crossing. |
+| **Fields** (crops) | between hedges | Concealment 0.25 and slower going (×1.4 on foot): a field slows an advance and hides it a little, unlike the open meadow, which is fast and naked. |
+| **Walled farm** (farmhouse, barn, shed, pond) | west, 160 m short of the village on ADC's side | ADC's forward bastion: walls all round, one gap where the farm track comes in. Taking it gives a covered start for the attack on the village's west side. The pond is a small water obstacle that stops vehicles hugging the west wall. |
+| **Farm track** | farm ↔ village through field_w | A 2 m covered route for foot and a slow route for vehicles; it cuts gaps in the field_w hedges, so the gaps are where an MG should be aimed. |
+| **Hedged field west** (field_w) | between farm and village | A box of hedges: a squad inside is hidden from the open ground on both sides, and its east hedge looks into the village 30 m away. Whoever owns it owns the west approach. |
+| **wood_nw** (~200 m deep) | north-west, EDP's flank | EDP's covered approach: through 50 m of wood nothing sees through, so infantry can reach the wood's south edge (y 600) unseen, 180 m from the farm. Vehicles can't enter on wheels and crawl on tracks (×3.0). |
+| **wood_se** | south-east, ADC's flank | ADC's mirror of wood_nw: a covered approach up the east side to 200 m south-east of the village. |
+| **Marsh** | east of the village | Wheels can't cross it, tracks crawl (×4.0), infantry slow (×3.0). It splits the east side and funnels vehicles onto the road or the ridge track. |
+| **wall_east_field** (140 m, y 440) | east of the village | A contested line in no-man's land: heavy cover from the south *or* the north, so whoever reaches it first holds it against the other. |
+| **Ridge** (8 m, crest y ≈ 720–760) | north-east, EDP's side | Not yet a rule (LOS is 2D). Drawn now so the Unreal map has shape; once height LOS lands, EDP gets overwatch of the village and marsh from the crest, and ADC gets dead ground behind its south slope. It balances ADC's farm. |
+| **Ridge track** | village ↔ ridge | The second wheeled route, leading north-east around the marsh. |
+| **field_n and field_ne hedges** | EDP side: hedges at y 840 and y 800, 64–104 m from its start zone | EDP's own firing lines, the mirror of ADC's y 300 hedge line. field_n's west hedge also screens the gap between it and wood_nw. |
+
+**Balance:** the layout is mirrored in kind, not in shape: each side has a hedge line, a wood on one
+flank and a strong point (ADC the walled farm, EDP the ridge). Both reach the village in about the same
+time on foot. This is a test map for the combat rules; a playtest will move things.
+
+### Demo scenario (`scenario_demo.json`)
+Per side, the `submitDemoSkirmish` mix: four rifle squads spread across the start zone, an MG team and
+an AT team behind them, and the MBT on the road. ADC is player 0 (south), EDP player 1 (north). Every
+spawn point is on open ground or road, at least 100 m (Chebyshev) from any feature cell, so spawned
+squads never land in a hedge.
+
+## Tests the sim must pass (maps)
+- **T-MAP-1 (rule P):** the three polygon examples of section 5 give exactly those cells.
+- **T-MAP-2 (lines):** the line example gives exactly those 12 cells; a 1-cell line from (1,1) to
+  (9,9) metres gives the walk of combat.md 1.1 from (0,0) to (4,4) (13 cells: the 5 diagonal cells and
+  both side cells at each of the 4 corners).
+- **T-MAP-3 (relief):** the ridge example gives 8.0, 5.12, 6.72 and 0 (± 1e-4).
+- **T-MAP-4 (gaps and precedence):** 64 × 64-cell map, a track line from (0,21) to (127,21) metres
+  (row 10), a hedge from (21,0) to (21,127) (column 10) and a wall over the same cells as the hedge from
+  y 41 to 61: cell (10,10) has no feature (track gap); cells (10, 20..30) are wall; the rest of
+  column 10 is hedge. Add a building `[[18,30],[24,30],[24,34],[18,34]]` (cells (9..11, 15..16)): those
+  cells are building whatever the file order.
+- **T-MAP-5 (movement):** an open cell with a hedge costs `round(1.2 × 4.0 × 16)` = 77 on foot, is
+  impassable on wheels, and costs `round(1.4 × 2.0 × 16)` = 45 tracked; a forest cell with a wall
+  (1.8 × 3.0 = 5.4 foot) costs 86 on foot; a marsh cell with a wall tracked (4.0 × 2.5 = 10) costs 160.
+- **T-MAP-6 (map 01 oracle):** loading `data/maps/greybox_01/map.json` gives a 512 × 512 grid with
+  exactly these cell counts (from an independent Python rasteriser of these rules):
+
+  | terrain | cells | | feature | cells |
+  | --- | --- | --- | --- | --- |
+  | open | 191,300 | | building | 959 |
+  | field | 37,391 | | hedge | 1,048 |
+  | forest | 22,910 | | wall | 360 |
+  | urban | 6,300 | | | |
+  | marsh | 2,210 | | | |
+  | road | 1,573 | | | |
+  | track | 380 | | | |
+  | water | 80 | | | |
+
+  and these probes (cell → terrain, feature, height ± 1e-3 m):
+  (0,0) open, –, 0 · (255,256) road, –, 0 · (250,150) open, hedge · (240,230) urban, building ·
+  (115,175) urban, wall · (100,380) forest · (420,150) forest · (70,154) water · (322,300) marsh, –,
+  0.6016 · (320,360) open, –, 7.6031 · (380,370) track, –, 7.9996 · (450,370) open, –, 7.8631.
+  Gaps cut by tracks: hedge_w_south at (144..146, 220), hedge_w_east at (220, 253), wall_farmyard at
+  (123, 206): no feature there. Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
+- **T-MAP-7 (scenario):** loading `scenario_demo.json` queues 14 `SpawnSquad` commands on tick 0 in
+  file order; after one step there are 14 squads, squads 0–6 owned by player 0 with unit types
+  `adc_rifle_squad` ×4, `adc_mg_team`, `adc_at_team`, `adc_mbt`, squads 7–13 by player 1, mirrored.
+  An unknown unit id fails the load (no squads spawned), as `submitDemoSkirmish` does.
+
+## Drawing it (Unreal, grey box)
+Presentation only; nothing here feeds back into rules.
+- Ground: one tile per cell (or merged runs) coloured by terrain class, at the cell's height.
+  Suggested colours: open light green, field yellow, forest dark green, urban grey, road dark grey,
+  track brown, marsh grey-green, water blue.
+- Features from the **rasterised cells**, not from the polylines, so what you see is exactly what the
+  sim uses (gaps included): hedge cells as 2 m × 2 m × 2.0 m dark-green blocks, wall cells as 1.2 m
+  light-grey blocks.
+- Buildings from their **polygon** extruded to `height_m` (a clean block reads better than its cells),
+  coloured by `kind`; their cells are what the sim blocks.
+- Start zones as outlined areas in the side's faction colour (`factions.json` → `colour`).
+
+## Validator checks wanted (#82)
+Schemas cover shapes and enums. Cross-checks the schemas can't express, listed on #82:
+1. Schema-validate `features.csv`, every `data/maps/*/map.json` and every `scenario_*.json`.
+2. `features.csv` ids equal the keys of `combat_rules.json` → `features`.
+3. Map: `id` equals its folder name; every point `< size_m`; ids unique within the map; no polygon
+   with zero area; polygons do not self-intersect.
+4. Map: no building cell (rule P) on a road, track or water cell (after terrain painting). This needs
+   the rasteriser in the validator; if that is too much, check that no building polygon overlaps a
+   road/track line's bounding box widened by its half width.
+5. Scenario: `map` matches a map in the same folder; `player`s unique in `sides`; each `faction` exists;
+   each force's `player` is in `sides`, its `unit` exists in `units.csv` with that side's faction, and
+   its `at` is inside its side's `start_zone` (rule P with the point in place of a cell centre).
+
+## Not yet
+Height LOS from the ridge and building heights; garrisoning buildings; bridges, rivers and fords;
+destructible features (a tank through a wall leaves a gap); hulks placed by the sim; objectives and
+victory points; reinforcement entry points; maps from the terrain pipeline (CGRD + feature layer).

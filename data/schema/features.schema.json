@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Map feature row (data/features.csv, #73): movement and drawn size of a feature cell. A cell's travel-time multiplier is terrain.csv's multiplier for its class times this one (0 if either is 0), capped at 15.9. Sight and cover of the same features are in combat_rules.json -> features. Rules: docs/design/maps.md.",
+  "type": "object",
+  "required": ["id", "mult_foot", "mult_wheeled", "mult_tracked", "height_m"],
+  "properties": {
+    "id": {"enum": ["hedge", "wall", "building", "hulk"], "description": "Must equal the keys of combat_rules.json -> features. Every feature exactly once."},
+    "mult_foot": {"type": "number", "minimum": 0, "maximum": 15.9, "description": "0 = impassable on foot."},
+    "mult_wheeled": {"type": "number", "minimum": 0, "maximum": 15.9},
+    "mult_tracked": {"type": "number", "minimum": 0, "maximum": 15.9},
+    "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Drawn height. Buildings in a map carry their own height_m. No rule reads it yet (LOS is 2D)."}
+  },
+  "additionalProperties": false
+}

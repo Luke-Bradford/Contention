@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "demo",
+  "map": "greybox_01",
+  "doc": "Demo forces on grey-box 01 (#73): the submitDemoSkirmish mix per side (four rifle squads, an MG team, an AT team, an MBT), deployed in each side's start zone. No orders: the player (or a test) gives them.",
+  "sides": [
+    {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
+    {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
+  ],
+  "forces": [
+    {"player": 0, "unit": "adc_rifle_squad", "at": [200, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [400, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [620, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [820, 60]},
+    {"player": 0, "unit": "adc_mg_team", "at": [440, 40]},
+    {"player": 0, "unit": "adc_at_team", "at": [580, 40]},
+    {"player": 0, "unit": "adc_mbt", "at": [502, 30]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [180, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [400, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [640, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [860, 964]},
+    {"player": 1, "unit": "edp_mg_team", "at": [440, 985]},
+    {"player": 1, "unit": "edp_at_team", "at": [600, 985]},
+    {"player": 1, "unit": "edp_mbt", "at": [522, 990]}
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Map (data/maps/<id>/map.json, #73): terrain classes, relief and features as vector shapes that the sim rasterises onto its 2 m grid and Unreal draws as grey-box blocks. Coordinates are whole metres, x east and y north, origin at the south-west corner. Rasterisation rules: docs/design/maps.md.",
+  "type": "object",
+  "required": ["version", "id", "name", "doc", "size_m", "default_terrain", "terrain", "relief", "features"],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {
+      "type": "array",
+      "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
+      "items": false,
+      "minItems": 2,
+      "description": "[x, y] in whole metres; each must be < size_m (validator check, not expressible here)."
+    },
+    "polygon": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "description": "Closed implicitly (the last vertex joins the first). Any winding; must not self-intersect."},
+    "line": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 2, "description": "Open polyline."},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "terrainClass": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"], "description": "Classes of data/terrain.csv."}
+  },
+  "properties": {
+    "version": {"const": 1},
+    "id": {"$ref": "#/$defs/id", "description": "Equals the folder name."},
+    "name": {"type": "string", "minLength": 1, "description": "Fictional (ADR-0008)."},
+    "doc": {"type": "string"},
+    "size_m": {"type": "integer", "minimum": 64, "maximum": 4096, "multipleOf": 64, "description": "Square edge in metres. The grid is size_m / 2 cells a side: a whole number of 32-cell chunks."},
+    "default_terrain": {"$ref": "#/$defs/terrainClass"},
+    "terrain": {
+      "type": "array",
+      "description": "Painted in file order over default_terrain; later entries win.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["id", "class", "polygon"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "class": {"$ref": "#/$defs/terrainClass"},
+              "polygon": {"$ref": "#/$defs/polygon"}
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "class", "line", "half_width_cells"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "class": {"$ref": "#/$defs/terrainClass"},
+              "line": {"$ref": "#/$defs/line"},
+              "half_width_cells": {"type": "integer", "minimum": 0, "maximum": 8, "description": "Cells painted on each side of the walked centre line (Chebyshev): 0 = 1 cell (2 m) wide, 1 = 3 cells (6 m)."}
+            }
+          }
+        ]
+      }
+    },
+    "relief": {
+      "type": "array",
+      "description": "Ridges. A cell's height is the largest ridge contribution, or 0.",
+      "items": {
+        "type": "object",
+        "required": ["id", "crest", "height_m", "half_width_m"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "crest": {"$ref": "#/$defs/line"},
+          "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 200},
+          "half_width_m": {"type": "integer", "minimum": 2, "maximum": 2048, "description": "Distance from the crest at which the parabolic profile reaches 0."}
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["id", "type", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "type": {"enum": ["hedge", "wall"], "description": "Keys of combat_rules.json -> features and data/features.csv."},
+              "line": {"$ref": "#/$defs/line"}
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "type", "polygon", "height_m", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "type": {"const": "building"},
+              "polygon": {"$ref": "#/$defs/polygon"},
+              "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Block height for drawing; later for height LOS."},
+              "kind": {"enum": ["house", "shop", "church", "barn", "shed"], "description": "Presentation only (block colour, label); no rule reads it."}
+            }
+          }
+        ]
+      }
+    }
+  }
+}

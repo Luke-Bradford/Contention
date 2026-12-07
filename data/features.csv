@@ -1,0 +1,5 @@
+id,mult_foot,mult_wheeled,mult_tracked,height_m
+hedge,4.0,0,2.0,2.0
+wall,3.0,0,2.5,1.2
+building,0,0,0,7.0
+hulk,2.0,0,0,2.5

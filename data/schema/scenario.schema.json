@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Scenario (data/maps/<map>/scenario_<id>.json, #73): which sides play on a map, where each starts, and the forces placed at the start. Rules: docs/design/maps.md.",
+  "type": "object",
+  "required": ["version", "id", "map", "doc", "sides", "forces"],
+  "additionalProperties": false,
+  "$defs": {
+    "point": {
+      "type": "array",
+      "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
+      "items": false,
+      "minItems": 2
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Equals the file name without scenario_ and .json."},
+    "map": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "id of the map.json in the same folder."},
+    "doc": {"type": "string"},
+    "sides": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "required": ["player", "faction", "start_zone"],
+        "additionalProperties": false,
+        "properties": {
+          "player": {"type": "integer", "minimum": 0, "maximum": 7, "description": "PlayerId: the owner of this side's squads. Unique within the scenario."},
+          "faction": {"type": "string", "description": "id in data/factions.json."},
+          "start_zone": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "description": "Polygon in map metres where the side's forces start."}
+        }
+      }
+    },
+    "forces": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One SpawnSquad each, submitted in file order on tick 0, so a squad's index is its position in this list.",
+      "items": {
+        "type": "object",
+        "required": ["player", "unit", "at"],
+        "additionalProperties": false,
+        "properties": {
+          "player": {"type": "integer", "minimum": 0, "maximum": 7},
+          "unit": {"type": "string", "description": "id in data/units.csv whose faction is the side's faction."},
+          "at": {"$ref": "#/$defs/point", "description": "SpawnSquad target in map metres; inside the side's start zone."}
+        }
+      }
+    }
+  }
+}
