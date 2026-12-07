@@ -1,0 +1,18 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "{CC0C3B2C-41F9-8C83-10D2-7BB08357F717}",
+	"Category": "",
+	"Description": "Contention: modern-era realistic RTS. Simulation in simcore/, presentation in Unreal.",
+	"Modules": [
+		{
+			"Name": "Contention",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ContentionEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}
