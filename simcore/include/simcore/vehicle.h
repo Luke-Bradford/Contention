@@ -71,4 +71,15 @@ bool stepVehicle(VehicleState& v, const ChassisParams& chassis, Vec2 goal, bool 
 std::size_t followPath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
                        std::size_t next, Scalar switchRadius, Scalar arriveRadius);
 
+// Pure pursuit along a polyline with a look-ahead "carrot" (#143), for A* paths whose waypoints can be a
+// cell apart: chasing each one in turn makes a fast vehicle overshoot and weave. path[next] is the first
+// waypoint not yet passed; it moves on while path[next] is nearer than `lookahead` (and is not the last).
+// The carrot is where the circle of radius `lookahead` round the vehicle leaves the segment
+// path[next - 1] -> path[next] (path[next] itself when next is 0, when that waypoint is beyond the circle
+// with no crossing, or when it is the last and inside it). The vehicle steers at the carrot and brakes to
+// halt on the last waypoint. Returns the new `next`; path.size() once stopped within `arriveRadius` of the
+// last point.
+std::size_t pursuePath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
+                       std::size_t next, Scalar lookahead, Scalar arriveRadius);
+
 } // namespace simcore

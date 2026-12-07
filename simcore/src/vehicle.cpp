@@ -143,4 +143,39 @@ std::size_t followPath(VehicleState& v, const ChassisParams& c, std::span<const 
     return next;
 }
 
+std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
+                       Scalar lookahead, Scalar arriveRadius) {
+    if (next >= path.size()) return path.size();
+    const Scalar l2 = lookahead * lookahead;
+    while (next + 1 < path.size() && lengthSq(path[next] - v.pos) < l2)
+        ++next;
+    const bool last = next + 1 == path.size();
+    Vec2 carrot = path[next];
+    if (next > 0 && lengthSq(path[next] - v.pos) >= l2) {
+        // Farthest point of segment A -> B on the circle |X - pos| = lookahead: |f + t d|^2 = l^2. Plain
+        // +, *, / and sqrt (exactly rounded); simcore builds with -ffp-contract=off (GCC/Clang) and
+        // /fp:precise (MSVC), so no fused multiply-adds change the result between platforms (ADR-0003).
+        const Vec2 a = path[next - 1];
+        const Vec2 d = path[next] - a, f = a - v.pos;
+        const Scalar qa = dot(d, d), qb = Scalar(2) * dot(f, d), qc = dot(f, f) - l2;
+        const Scalar disc = qb * qb - Scalar(4) * qa * qc;
+        if (qa > 0 && disc >= 0) {
+            const Scalar t = std::clamp((std::sqrt(disc) - qb) / (Scalar(2) * qa), Scalar(0), Scalar(1));
+            carrot = a + d * t;
+        }
+    }
+    // Brake for the end of the path, not just for the carrot: cap the speed so the vehicle can still stop
+    // within the path length left (to path[next], then along the rest), as stepVehicle() does for a goal.
+    Scalar left = length(path[next] - v.pos);
+    for (std::size_t k = next + 1; k < path.size(); ++k)
+        left += length(path[k] - path[k - 1]);
+    ChassisParams capped = c;
+    if (chassisValid(c))
+        capped.maxSpeed =
+            std::min(c.maxSpeed,
+                     std::sqrt(Scalar(2) * c.decel * std::max(left - arriveRadius * Scalar(0.5), Scalar(0))));
+    if (stepVehicle(v, capped, carrot, last, arriveRadius) && last) return path.size();
+    return next;
+}
+
 } // namespace simcore

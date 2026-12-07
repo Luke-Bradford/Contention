@@ -14,28 +14,7 @@
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
-
-namespace simcore {
-
-// Test-only set-up for states the design's tests start from ("set a soldier's value to 70"). Declared a
-// friend in world.h; never used by game code.
-struct WorldTestAccess {
-    static void setSuppression(World& w, std::uint32_t i, Scalar value, SuppressionState state, Tick last,
-                               std::optional<Vec2> threat) {
-        w.supp_[i] = value;
-        w.suppState_[i] = static_cast<std::uint8_t>(state);
-        w.lastSuppressedTick_[i] = last;
-        w.hasThreat_[i] = threat ? 1 : 0;
-        w.threatX_[i] = threat ? threat->x : 0;
-        w.threatY_[i] = threat ? threat->y : 0;
-    }
-    static void place(World& w, std::uint32_t i, Vec2 at) {
-        w.posX_[i] = w.goalX_[i] = at.x;
-        w.posY_[i] = w.goalY_[i] = at.y;
-    }
-};
-
-} // namespace simcore
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -94,6 +73,7 @@ Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Tick tick = 0) {
 GameplayGrid openGrid() {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
+    g->rebuildCosts(openRules()); // walkable everywhere: moves follow A* paths on a grid (#143)
     return *g;
 }
 
@@ -409,4 +389,41 @@ TEST_CASE("suppression: a firefight with suppression replays exactly") {
     CHECK(anySuppressed);
     const World b = World::fromReplay(a.replay(), a.tick(), {.data = &tables(), .grid = &g});
     CHECK(a.stateHash() == b.stateHash());
+}
+
+// #143: the fall-back goes through the pathfinder. Walled in on every side, the breaking squad finds no way
+// out: it halts, and the MoveFailed event comes out in the same step() as SquadBroken (events() is cleared
+// only at the start of step(); the fall-back is ordered in tick step 7 and its path searched in step 8).
+TEST_CASE("suppression: a squad that breaks inside a closed ring halts with MoveFailed") {
+    auto grid = GameplayGrid::create(128, 128);
+    REQUIRE(grid);
+    for (std::uint32_t i = 54; i <= 74; ++i) {
+        grid->setFeature(i, 54, Feature::Building);
+        grid->setFeature(i, 74, Feature::Building);
+        grid->setFeature(54, i, Feature::Building);
+        grid->setFeature(74, i, Feature::Building);
+    }
+    TerrainRules rules = openRules();
+    rules.featureMultiplier[static_cast<std::size_t>(Feature::Building)].fill(Scalar(0));
+    grid->rebuildCosts(rules);
+    const GameplayGrid& g = *grid;
+    World w({.seed = 143, .data = &tables(), .grid = &g});
+    const Vec2 home = GameplayGrid::cellCentre(64, 64);
+    w.submit(spawn(0, home, FourMan)); // soldiers 0-3, squad 0
+    w.step();
+    for (std::uint32_t i = 0; i < 4; ++i)
+        WorldTestAccess::setSuppression(w, i, 85, SuppressionState::Pinned, w.tick(), home + Vec2{100, 0});
+    w.step();
+    bool broke = false, failed = false;
+    for (const auto& e : w.events()) {
+        broke |= e.type == CombatEventType::SquadBroken && e.squad == 0;
+        failed |= e.type == CombatEventType::MoveFailed && e.squad == 0;
+    }
+    CHECK(broke);
+    CHECK(failed);
+    CHECK(w.squads()[0].broken);
+    CHECK_FALSE(w.squads()[0].moving);
+    w.step();
+    for (const auto& e : w.events())
+        CHECK(e.type != CombatEventType::MoveFailed); // reported once
 }

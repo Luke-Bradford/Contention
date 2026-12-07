@@ -10,6 +10,7 @@
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -53,6 +54,7 @@ const DataTables& tables() {
 GameplayGrid openGrid(std::uint32_t w = 256, std::uint32_t h = 128) {
     auto g = GameplayGrid::create(w, h);
     REQUIRE(g);
+    g->rebuildCosts(openRules()); // walkable everywhere: moves follow A* paths on a grid (#143)
     return *g;
 }
 
