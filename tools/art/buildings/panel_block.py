@@ -473,14 +473,18 @@ def rebar(b: Builder, a: Vector, c: Vector, out: Vector, rng: random.Random, spa
         root = a + edge * ((i + rng.uniform(0.2, 0.8)) / n)
         length, droop = rng.uniform(0.25, 1.0), rng.uniform(0.15, 1.1)
         axis = out.cross(Vector((0, 0, 1)))
-        tip_dir = Matrix.Rotation(droop, 3, axis if axis.length > 1e-6 else side) @ out
-        if tip_dir.z > 0:
-            tip_dir = Matrix.Rotation(-2 * droop, 3, axis if axis.length > 1e-6 else side) @ out
+        axis = axis if axis.length > 1e-6 else side
+        tip_dir = Matrix.Rotation(droop, 3, axis) @ out
+        if tip_dir.z > 0:  # rotated the wrong way about this axis: the same bend the other way points down
+            tip_dir = Matrix.Rotation(-droop, 3, axis) @ out
+        assert tip_dir.z <= 1e-9 and abs(tip_dir.angle(out) - droop) < 1e-6, "rebar must bend down by droop"
         start = len(b.bm.verts)
         r = 0.008
         b.box((-r, -r, 0.0), (r, r, length), REBAR)
         frame = tip_dir.to_track_quat("Z", "Y").to_matrix()
-        for v in list(b.bm.verts)[start:]:
+        b.bm.verts.ensure_lookup_table()  # index only this bar's verts: no full copy per bar
+        for i in range(start, len(b.bm.verts)):
+            v = b.bm.verts[i]
             v.co = root + frame @ v.co
 
 
@@ -514,7 +518,7 @@ def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, 
                     rebar(b, Vector((x1, 0.2, z - SLAB / 2)), Vector((x1, D - 0.2, z - SLAB / 2)),
                           Vector((1, 0, 0)), rng)
             else:  # only the back still stands this high: the slab is broken off part way across
-                ragged_slab(b, x0, x1, D - D * rng.uniform(0.35, 0.7), D, z, rng)
+                ragged_slab(b, x0, x1, D - D * rng.uniform(0.35, 0.7), D - 0.02, z, rng)  # set back from back panels
         # the slab that fell: hinged on the standing inner cross wall, tipped down to the rubble
         z = PLINTH + (hi + 1) * fh
         if hi + 1 <= spec.floors and rng.random() < 0.8:
@@ -542,6 +546,7 @@ def broken_end(b: Builder, spec: Facade, L: float, D: float, stand, stand_back, 
     for i, y in enumerate((0.0, D / 3, 2 * D / 3)):
         zt = PLINTH + (h0 + (i if rng.random() < 0.5 else 0)) * fh
         b.box((L, y, PLINTH), (L + 0.25, y + D / 3, zt), CONCRETE)
+
 
 def rubble(spec: Facade, L: float, D: float, stand, rng: random.Random, mats: list):
     """The fallen corner: a mound of crushed concrete under the break, whole slabs and panels tipped on it,
