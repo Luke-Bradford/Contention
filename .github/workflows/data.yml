@@ -24,7 +24,7 @@ jobs:
         run: python -m unittest discover -s tools/terrain -v
       - name: simcore sources match the Unreal wrappers (#2)
         run: python tools/ci/check_simcore_wrappers.py && python -m unittest discover -s tools/ci -v
-      - name: Camouflage generator tests (#43)
+      - name: Art tool tests (camouflage #43, facade spec + joint check #52)
         run: pip install numpy==2.5.5 pillow==13.0.0 && python -m unittest discover -s tools/art -v
       - name: CC0 asset fetcher tests (#39, offline)
         run: python -m unittest discover -s tools/assets -v
