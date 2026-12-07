@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -99,6 +99,26 @@
       "scu": "scu_vehicle_crew",
       "dsa": "dsa_vehicle_crew",
       "iof": "iof_vehicle_crew"
+    }
+  },
+  "he": {
+    "deflection_ratio": 0.5,
+    "reuse_radius_m": 50,
+    "short_crew": {"min_crew": 2, "cooldown_mult": 2},
+    "posture_exposure": {"moving": 1.0, "halted": 0.6, "pinned": 0.35},
+    "cover_exposure": {"none": 1.0, "light": 0.85, "heavy": 0.4},
+    "not_yet": ["breach_charge"],
+    "weapons": {
+      "mortar_81": {"delivery": "indirect", "min_range_m": 80, "setup_s": 8, "tof_base_s": 6, "tof_per_km_s": 3, "spread_first_m": 50, "spread_final_m": 12, "adjust_rounds": 2, "mission_rounds": 10, "inner_m": 3, "outer_m": 18, "supp_radius_m": 35, "vehicle_hit_m": 2},
+      "mortar_120": {"delivery": "indirect", "min_range_m": 200, "setup_s": 15, "tof_base_s": 7, "tof_per_km_s": 3, "spread_first_m": 60, "spread_final_m": 15, "adjust_rounds": 2, "mission_rounds": 8, "inner_m": 5, "outer_m": 28, "supp_radius_m": 50, "vehicle_hit_m": 3},
+      "mortar_120_guided": {"delivery": "indirect", "min_range_m": 200, "setup_s": 15, "tof_base_s": 7, "tof_per_km_s": 3, "spread_first_m": 60, "spread_final_m": 4, "adjust_rounds": 0, "mission_rounds": 4, "inner_m": 5, "outer_m": 28, "supp_radius_m": 50, "vehicle_hit_m": 3},
+      "howitzer_152": {"delivery": "indirect", "min_range_m": 1500, "setup_s": 30, "tof_base_s": 10, "tof_per_km_s": 2, "spread_first_m": 100, "spread_final_m": 25, "adjust_rounds": 2, "mission_rounds": 6, "inner_m": 8, "outer_m": 40, "supp_radius_m": 70, "vehicle_hit_m": 4},
+      "howitzer_155": {"delivery": "indirect", "min_range_m": 1500, "setup_s": 30, "tof_base_s": 10, "tof_per_km_s": 2, "spread_first_m": 100, "spread_final_m": 25, "adjust_rounds": 2, "mission_rounds": 6, "inner_m": 8, "outer_m": 40, "supp_radius_m": 70, "vehicle_hit_m": 4},
+      "rocket_122": {"delivery": "indirect", "min_range_m": 3000, "setup_s": 30, "tof_base_s": 12, "tof_per_km_s": 2, "spread_first_m": 150, "spread_final_m": 60, "adjust_rounds": 1, "mission_rounds": 12, "inner_m": 5, "outer_m": 30, "supp_radius_m": 55, "vehicle_hit_m": 3},
+      "agl_40": {"delivery": "direct", "spread_near_m": 2, "spread_far_m": 15, "inner_m": 1, "outer_m": 6, "supp_radius_m": 12, "vehicle_hit_m": 0.5},
+      "cannon_105": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1},
+      "cannon_120": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1},
+      "cannon_125": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1}
     }
   }
 }

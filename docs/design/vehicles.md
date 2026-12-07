@@ -211,7 +211,8 @@ else:                            facing = side
 - Front and rear arcs: front 80° total, rear 60°, each side 110°. **Fun first:** real tanks protect
   about ±30° frontally; ±40° makes "face the enemy" forgiving, and wide sides reward flanking.
 - Only weapons in `top_attack_weapons` ever strike `top` for now (`atgm_light`, the fire-and-forget
-  light ATGM; `loiter_munition`). Artillery hitting the roof comes with indirect fire.
+  light ATGM; `loiter_munition`). Artillery hitting the roof comes with indirect fire
+  (`indirect-fire.md` §5.4, #180: a round within `vehicle_hit_m` strikes `top` with `he_pen`).
 
 ### 8.3 Penetration roll
 ```

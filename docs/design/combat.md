@@ -454,7 +454,8 @@ sounds, deaths and UI. They are output only, never read by the sim, and not part
 ## Which weapons fire directly (built)
 Kinds `small_arms`, `mg`, `cannon` and `atgm` fire directly. Kind `he` (mortars, howitzers, rockets,
 grenade launcher, breaching charge) and kind `sam` need their own systems: indirect fire, air defence
-and demolition.
+and demolition. HE and indirect fire (and tank guns firing HE at infantry) are designed in
+`indirect-fire.md` (#180, not built); air defence and demolition are later issues.
 
 ## Replays (built)
 `Replay::dataHash` records `DataTables::contentHash()`, because unit types in commands are indices
@@ -492,7 +493,7 @@ format, rasterisation rules and the movement cost of crossing features (`data/fe
 ## Not yet
 Height (ridges, building heights, hull-down), stance chosen by the soldier, garrisoned buildings,
 smoke, night, optics per unit, detection that builds over time, hit locations, vehicles firing all
-their weapons, indirect fire and its suppression, air defence, a slow morale meter. Armour facing,
+their weapons, indirect fire and its suppression (designed: `indirect-fire.md`, #180), air defence, a slow morale meter. Armour facing,
 penetration roll, subsystem damage, vehicle "shaken" and crew bail-out are designed in
 `vehicles.md` §8 (#136, not built).
 
