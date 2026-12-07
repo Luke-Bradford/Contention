@@ -13,6 +13,7 @@
 #include "simcore/data.h"
 #include "simcore/rng.h"
 #include "simcore/types.h"
+#include "simcore/vehicle.h"
 
 namespace simcore {
 
@@ -62,6 +63,12 @@ struct WorldConfig {
     Scalar catchUpDistance = Scalar(2);      // further behind the slot than this: hurry
     Scalar catchUpSpeedFactor = Scalar(1.25);
     Scalar slowDownSpeedFactor = Scalar(0.75); // ahead of the slot: ease off
+    // Vehicles (#13): units whose class drives (vehicleMobility()) use the kinematic mover in vehicle.h.
+    // PLACEHOLDER chassis numbers until they move to data (#79). maxSpeed is not set here: it comes per
+    // unit from speed_offroad_kmh (the World has no terrain yet). Turn rate 30 deg/s = 0.5236 rad/s.
+    ChassisParams tracked{.accel = Scalar(1.2), .decel = Scalar(4), .turnRate = Scalar(0.5236)};
+    ChassisParams wheeled{.accel = Scalar(1.8), .decel = Scalar(5), .minTurnRadius = Scalar(9)};
+    Scalar vehicleArriveRadius = Scalar(1); // metres; a vehicle halts within this of its goal
 };
 
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
@@ -88,6 +95,11 @@ class World {
     // Read-only views for the presentation layer and tests.
     std::size_t soldierCount() const { return posX_.size(); }
     Vec2 soldierPosition(std::uint32_t i) const { return {posX_[i], posY_[i]}; }
+    // Vehicles: hull centre is soldierPosition(), hull facing is soldierHeading() (unit vector, x east,
+    // y north) and soldierSpeed() is forward speed in m/s. Infantry keep their spawn heading and speed 0.
+    Vec2 soldierHeading(std::uint32_t i) const { return {headX_[i], headY_[i]}; }
+    Scalar soldierSpeed(std::uint32_t i) const { return speed_[i]; }
+    bool soldierIsVehicle(std::uint32_t i) const { return drives_[i] != 0; }
     PlayerId soldierOwner(std::uint32_t i) const { return owner_[i]; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
     Scalar soldierHp(std::uint32_t i) const { return hp_[i]; }
@@ -107,6 +119,9 @@ class World {
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void updateFormations();
     void updateMovement();
+    // Chassis for a driving unit (maxSpeed filled from its data row), or nullopt on foot or in the air.
+    std::optional<ChassisParams> chassisFor(std::uint32_t soldier) const;
+    bool atGoal(std::uint32_t soldier) const;
     void updateCombat();
     std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq) const;
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
@@ -118,6 +133,11 @@ class World {
     // Soldiers (structure of arrays).
     std::vector<Scalar> posX_, posY_;
     std::vector<Scalar> goalX_, goalY_;
+    std::vector<Scalar> headX_, headY_; // facing, unit vector (vehicles turn it; infantry keep spawn's)
+    std::vector<Scalar> speed_;         // forward speed, m/s (vehicles only; 0 for infantry)
+    // 1 if the unit type drives (vehicleMobility()). Derived from the hashed unit type at spawn, cached so
+    // the per-tick paths skip the data lookup for infantry; not separately hashed.
+    std::vector<std::uint8_t> drives_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
     std::vector<std::uint32_t> unitType_; // index into data units, or kNoUnitType

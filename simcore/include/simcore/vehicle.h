@@ -1,0 +1,74 @@
+#pragma once
+// Kinematic ground-vehicle movement (#13, research 05 §2.2). No physics: a vehicle is a point on the
+// map with a heading and a forward speed. Each tick it steers toward a goal point, limited by its
+// chassis (acceleration, braking, turn rate, and for wheeled vehicles a minimum turn radius), then moves.
+// The engine only visualises the result (hull pitch/roll, wheels, track scroll).
+//
+// Steering is pure pursuit: the circular arc that leaves along the current heading and passes through
+// the goal has curvature k = 2 * sin(a) / d (a = angle to the goal, d = distance to it). The turn plan
+// is how each chassis copes when that arc is too tight:
+// - Tracked: pivot in place when the goal is more than the pivot angle off the nose; otherwise slow
+//   down until the arc fits the turn rate (radius = speed / turn rate), so a tank never orbits its goal.
+// - Wheeled: cannot turn without moving and never tighter than its minimum radius. A goal inside the
+//   turning circle is driven past and looped back to, like a car making a U-turn. No reversing yet.
+//
+// Determinism (ADR-0003): headings are unit vectors and rotations use short polynomials for sin/cos of
+// the small per-tick angle (only +, *, / and sqrt, which are exactly rounded on every platform).
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/types.h"
+
+namespace simcore {
+
+// How a chassis drives. Placeholder numbers live in WorldConfig until they move to data (#79).
+struct ChassisParams {
+    Scalar maxSpeed = 0;      // metres per second, forward
+    Scalar accel = 0;         // metres per second squared
+    Scalar decel = 0;         // metres per second squared (braking)
+    Scalar turnRate = 0;      // tracked: radians per second the hull yaws, at any speed including 0
+    Scalar minTurnRadius = 0; // wheeled: metres, yaw rate = speed / radius. 0 = tracked (uses turnRate)
+    // Tracked only: pivot in place when the cosine of the angle to the goal is below this
+    // (0.7071 = more than 45 degrees off the nose).
+    Scalar pivotCos = Scalar(0.7071);
+};
+
+// Kinematic state of one vehicle. `heading` is a unit vector.
+struct VehicleState {
+    Vec2 pos{};
+    Vec2 heading{0, 1};
+    Scalar speed = 0; // metres per second along the heading, never negative (no reversing yet)
+};
+
+// Which ground mobility class a unit class moves as, or nullopt for units that do not drive (infantry,
+// engineers on foot, and air units, which get their own mover later). Interim mapping by class until
+// units.csv carries a mobility column (#79).
+std::optional<Mobility> vehicleMobility(UnitClass c);
+
+// Every rate and the radius used are positive: accel > 0, decel > 0, maxSpeed >= 0, and either
+// minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis standing
+// still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never put
+// inf or NaN into the state.
+bool chassisValid(const ChassisParams& chassis);
+
+// Distance needed to brake from `speed` to a stop.
+Scalar stoppingDistance(Scalar speed, const ChassisParams& chassis);
+
+// Advance one tick toward `goal`. With `stopAtGoal` the vehicle brakes to halt on the goal; without it
+// it keeps its speed through (an intermediate path waypoint). Returns true once the vehicle has stopped
+// within `arriveRadius` of the goal (always false without stopAtGoal).
+bool stepVehicle(VehicleState& v, const ChassisParams& chassis, Vec2 goal, bool stopAtGoal,
+                 Scalar arriveRadius);
+
+// Follow a polyline: aims for path[next], moving on to the next waypoint once within `switchRadius`, and
+// stops on the last one. Returns the updated `next`; the path is done when stepVehicle reported arrival
+// at the last point, which this signals by returning path.size().
+std::size_t followPath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
+                       std::size_t next, Scalar switchRadius, Scalar arriveRadius);
+
+} // namespace simcore
