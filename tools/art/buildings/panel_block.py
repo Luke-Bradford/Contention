@@ -11,7 +11,8 @@ built from it, and the painted texture is mapped panel by panel onto the joints 
 drifts a few pixels. Long facades repeat the painted section; the back facade reuses it.
 
 States: intact; damaged (shell holes through single panels opening into rooms, glazing blown out); or ruined
-(a stepped corner collapse with exposed and pancaked floor slabs, plastered cross walls and a rubble mound). Output: <out>/panel_block_<state>.fbx and, with --preview, a PNG.
+(a stepped corner collapse with exposed and pancaked floor slabs, plastered cross walls and a rubble mound).
+Output: <out>/panel_block_<state>.fbx (block and, when ruined, its rubble) and, with --preview, a PNG.
 Nothing here writes asset files into the repo (ADR-0009).
 """
 from __future__ import annotations
@@ -120,7 +121,11 @@ class TexMap:
             (u0, v0), (u1, v1) = self.uv(x0, z1), self.uv(x1, z0)  # v counts up from the image bottom
             c0, c1 = int(u0 * self.w_px), int(u1 * self.w_px)
             r0, r1 = int((1 - v0) * self.h_px), int((1 - v1) * self.h_px)
-            samples.append(rgb[r0:r1, c0:c1].reshape(-1, 3))
+            patch = rgb[r0:r1, c0:c1].reshape(-1, 3)
+            if len(patch):
+                samples.append(patch)
+        if not samples:
+            raise SystemExit(f"{texture}: no wall area under the sills to sample; check the spec against the image")
         med = np.median(np.concatenate(samples), axis=0)
         return tuple(float(v) for v in srgb_to_linear(med))
 
@@ -580,6 +585,9 @@ def main():
     bpy.ops.export_scene.fbx(filepath=str(out / f"panel_block_{a.state}.fbx"), use_selection=True,
                              apply_scale_options="FBX_SCALE_UNITS")
     print(f"[block] {ob.name}: {len(ob.data.polygons)} faces", flush=True)
+    rub = bpy.data.objects.get("panel_block_rubble")
+    if rub is not None:
+        print(f"[block] {rub.name}: {len(rub.data.polygons)} faces", flush=True)
     if a.preview:
         preview(out / f"panel_block_{a.state}.png", a.sections * spec.width, a.depth, spec.height + PLINTH)
 

@@ -79,7 +79,22 @@ class Grid(unittest.TestCase):
     def test_peaks_merge_close_hits(self):
         score = np.zeros(100)
         score[[10, 12, 50]] = [0.9, 0.95, 0.8]
-        self.assertEqual(facade_grid.peaks(score, min_gap=5, level=0.5), [12, 50])
+        self.assertEqual(facade_grid.peaks(score, min_gap=5, level=0.5), [12, 50])  # 10 merges into the stronger 12
+
+    def test_peak_is_plateau_centre(self):
+        score = np.zeros(60)
+        score[20:25] = 0.9  # a 5 px joint line
+        self.assertEqual(facade_grid.peaks(score, min_gap=10, level=0.5), [22])
+
+    def test_plateau_with_inner_dip_keeps_its_centre(self):
+        score = np.zeros(60)
+        score[20:25] = [0.9, 0.95, 0.8, 0.9, 0.9]  # noise dips the middle of the line
+        self.assertEqual(facade_grid.peaks(score, min_gap=10, level=0.5), [22])
+
+    def test_even_width_plateau_rounds_down(self):
+        score = np.zeros(60)
+        score[20:24] = 0.9
+        self.assertEqual(facade_grid.peaks(score, min_gap=10, level=0.5), [21])
 
 
 if __name__ == "__main__":

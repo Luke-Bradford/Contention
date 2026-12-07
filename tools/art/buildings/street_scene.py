@@ -21,12 +21,10 @@ import bpy
 from mathutils import Vector
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-sys.path.insert(0, str(HERE.parent))
-import panel_block as pb  # noqa: E402
-
-sys.path.insert(0, str(HERE.parent / "vegetation"))
+for p in (HERE, HERE.parent, HERE.parent / "vegetation"):  # panel_block, facade_spec, bare_tree
+    sys.path.insert(0, str(p))
 import bare_tree  # noqa: E402
+import panel_block as pb  # noqa: E402
 from facade_spec import Facade  # noqa: E402
 
 
@@ -263,7 +261,9 @@ def main():
     # ~11 m past its broken (west) end. Boxes are x0, y0, x1, y1.
     keep_out = [(-L / 2 - 9, 6.5, L / 2 - 3, 24.5), (-L / 2 - 10, -24.5, L / 2 + 7, -6.5)]
     planted = 0
-    while planted < 40:
+    for _ in range(10_000):  # rejection sampling, capped in case the keep-out boxes ever cover the area
+        if planted == 40:
+            break
         x, y = rng.uniform(-90, 90), rng.choice((-1, 1)) * rng.uniform(9, 60)
         if any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in keep_out):
             continue
@@ -274,6 +274,8 @@ def main():
         dup.rotation_euler = (rng.gauss(0, 0.03), rng.gauss(0, 0.03), rng.uniform(0, 2 * math.pi))
         dup.scale = (rng.uniform(0.85, 1.25),) * 3
         planted += 1
+    if planted < 40:
+        print(f"[street] only {planted} trees fit outside the keep-out boxes", flush=True)
 
     # --- render
     sc.render.engine = "CYCLES"
@@ -294,7 +296,7 @@ def main():
         sc.render.filepath = str(out / f"{name}.png")
         bpy.ops.render.render(write_still=True)
 
-    # gameplay camera: ~120 m from the focus, pitched 45 degrees, looking north-east over the street
+    # gameplay camera: ~85 m from the focus, pitched ~30 degrees (the target frame's angle), looking north-east
     shoot("street_rts", (-62, -48, 44), (4, 2, 4), 32)
     shoot("street_ground", (-34, 1.0, 1.7), (10, 1, 6), 24)
 
