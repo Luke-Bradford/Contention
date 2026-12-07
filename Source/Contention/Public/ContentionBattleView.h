@@ -21,10 +21,10 @@ struct CombatRules;
 
 namespace ContentionImpacts
 {
-// Where a round stopped by the target's hard cover (a CoverHit event, combat.md 3.3) strikes, in sim metres: on the
-// shot's line, level with the first cell holding a feature that gives the cover which stopped it (the target's own
-// cell, then the cells the walk from target to shooter visits within cover_reach_cells), the same cells
-// simcore::coverAgainst reads. If that cover came from the target cell's terrain instead (no such feature), just short
+// Where a round stopped by the target's hard cover (a CoverHit event, combat.md 3.3) strikes, in sim metres: where the
+// shot's line, coming from the shooter, enters the first cell holding a feature that gives the cover which stopped it
+// (the target's own cell, then the cells the walk from target to shooter visits within cover_reach_cells: the same
+// cells simcore::coverAgainst reads). If that cover came from the target cell's terrain instead (no such feature), just short
 // of the target: ShortOfTargetMetres back toward the shooter. Presentation only (#125).
 inline constexpr float ShortOfTargetMetres = 1.f;
 CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, const simcore::CombatRules& Rules,

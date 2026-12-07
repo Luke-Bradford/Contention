@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionHudModel.h"
 #include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
 #include "DrawDebugHelpers.h"
@@ -296,10 +297,19 @@ FVector2f ContentionImpacts::CoverImpactPoint(const simcore::GameplayGrid* Grid,
 	{
 		return Short;
 	}
-	// The point on the shot's line nearest that cell's centre (kept between the two men).
+	// The face the round strikes: where the shot's line, coming from the shooter, enters that cell. The sim's walk runs
+	// cell centre to cell centre, so the men's own line can just miss the cell's corner: then the point on the line
+	// nearest the cell's centre.
 	const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Found->x), static_cast<uint32>(Found->y));
-	const FVector2f Centre(C.x, C.y); // a feature cell, so inside the grid
-	const float T = FMath::Clamp(FVector2f::DotProduct(Centre - Target, Line) / (Length * Length), 0.f, 1.f);
+	const FVector2D Centre(C.x, C.y); // a feature cell, so inside the grid
+	const double Half = static_cast<double>(simcore::kCellSizeM) * 0.5;
+	double Enter = 0.0;
+	double Leave = 0.0;
+	if (ContentionHud::ClipSegment(FVector2D(Shooter), FVector2D(Target), FBox2D(Centre - Half, Centre + Half), Enter, Leave))
+	{
+		return Shooter + (Target - Shooter) * static_cast<float>(Enter);
+	}
+	const float T = FMath::Clamp(FVector2f::DotProduct(FVector2f(Centre) - Target, Line) / (Length * Length), 0.f, 1.f);
 	return Target + Line * T;
 }
 

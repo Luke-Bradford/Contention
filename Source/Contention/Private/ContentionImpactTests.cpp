@@ -36,12 +36,12 @@ bool FContentionCoverImpactTest::RunTest(const FString&)
 	const FVector2f Target(101.f, 117.f);
 	const FVector2f North(101.f, 201.f);
 	const FVector2f AtWall = ContentionImpacts::CoverImpactPoint(&*Grid, Rules, North, Target);
-	TestTrue(TEXT("on the wall cell's line (y = 121)"), AtWall.Equals(FVector2f(101.f, 121.f), 1e-3f));
+	TestTrue(TEXT("on the wall's north face (y = 122)"), AtWall.Equals(FVector2f(101.f, 122.f), 1e-3f));
 
 	// A hedge nearer the man is light cover: the heavy wall stopped the round, so the impact is still on the wall.
 	Grid->setFeature(50, 59, simcore::Feature::Hedge);
 	TestTrue(TEXT("the feature that gave the stopping cover"),
-		ContentionImpacts::CoverImpactPoint(&*Grid, Rules, North, Target).Equals(FVector2f(101.f, 121.f), 1e-3f));
+		ContentionImpacts::CoverImpactPoint(&*Grid, Rules, North, Target).Equals(FVector2f(101.f, 122.f), 1e-3f));
 
 	// From the south the wall is behind him: no feature gives the cover, so just short of the target.
 	const FVector2f South(101.f, 17.f);
@@ -49,13 +49,14 @@ bool FContentionCoverImpactTest::RunTest(const FString&)
 		ContentionImpacts::CoverImpactPoint(&*Grid, Rules, South, Target)
 			.Equals(FVector2f(101.f, 117.f - ContentionImpacts::ShortOfTargetMetres), 1e-3f));
 
-	// A diagonal shot from the north-east: the point on the line nearest the wall cell's centre, between the men.
+	// A diagonal shot from the north-east: on the line, between the men, on the wall row (y 120..122).
 	const FVector2f NorthEast(141.f, 157.f);
 	const FVector2f Diagonal = ContentionImpacts::CoverImpactPoint(&*Grid, Rules, NorthEast, Target);
 	const FVector2f Dir = (NorthEast - Target).GetSafeNormal();
 	TestTrue(TEXT("on the shot's line"), FMath::Abs(Dir.X * (Diagonal.Y - Target.Y) - Dir.Y * (Diagonal.X - Target.X)) < 1e-3f);
 	TestTrue(TEXT("toward the shooter, within reach"),
 		FVector2f::DotProduct(Diagonal - Target, Dir) > 0.f && FVector2f::Distance(Diagonal, Target) <= 6.f);
+	TestTrue(TEXT("on the wall row"), Diagonal.Y >= 120.f - 1e-3f && Diagonal.Y <= 122.f + 1e-3f);
 	return true;
 }
 
