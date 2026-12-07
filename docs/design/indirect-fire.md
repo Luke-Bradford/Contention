@@ -200,7 +200,7 @@ p = f(d) × posture_exposure[posture] × cover_exposure[cover class of it vs cel
 
 **Realism vs fun:** lying flat cuts the risk to about a third (WWII field manuals: standing 1, lying 1/3;
 research §3), hence `pinned` 0.35. `halted` 0.6 is a crouch/kneel: a halted squad is lower than a walking
-one. A wall stops fragments from its side (0.4); hedges and woods stop few (0.85). Garrisoned soldiers use `buildings.md` §8 instead (#201). **No overhead cover
+one. A wall stops fragments from its side (0.4); hedges and woods stop few (0.85). Garrisoned soldiers use `buildings.md` §8 instead (#201). **Apart from garrisons, no overhead cover
 exists in M1**: building cells are impassable and there are no trenches; a round on a building cell bursts
 there like anywhere else (walls of that building still shield men beside it, by the cover rule).
 

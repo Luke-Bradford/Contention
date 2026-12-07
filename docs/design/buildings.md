@@ -4,7 +4,7 @@
 (schema `data/schema/combat_rules.schema.json`). Background, sources and why each number:
 `docs/research/21-garrisoning.md`. Rules this page changes are marked "changes `combat.md` §x" (or
 `indirect-fire.md`, `formations.md`, `orders.md`, `hud.md`); everything else there applies unchanged to
-garrisoned soldiers. Nothing here is built; the sim and Unreal issues are in §17.*
+garrisoned soldiers. Nothing here is built; the sim and Unreal issues are in §18.*
 
 Design aim: **a building is a strongpoint you must work to take.** A squad in a house is hard to hit with
 rifles and machine guns, sees over hedges from upstairs, and can only shoot out of the sides that face the
@@ -19,7 +19,7 @@ door; capacity from the footprint; whole squads only; **buildings are indestruct
 | --- | --- |
 | tick | 1/20 s; "N s" in data means `round(N × 20)` ticks |
 | building b | a `building` feature of the map, numbered `b = 0, 1, …` in **map file order** among buildings |
-| cells(b) | the cells rule P gives b's polygon (`maps.md` §1). Buildings never share a cell (validator, §17) |
+| cells(b) | the cells rule P gives b's polygon (`maps.md` §1). Buildings never share a cell (validator, §18 item 1) |
 | facade cell | a cell of b with at least one 4-neighbour (E, W, N, S) that is not a cell of b |
 | door cell | a cell that is not a building cell of any building, is in the grid, is passable on foot, has no feature, and is a 4-neighbour of a cell of b. Every door cell of b is a door; there is no door data (fun first) |
 | floors(b) | `clamp(floor(height_m / floor_height_m), 1, max_floors)` |
@@ -141,7 +141,7 @@ The **slot order** of squad s in b: every slot of b sorted by
 3. cell y, then x, ascending.
 
 A slot is **free for s** when no living soldier of another squad holds it. An entering man takes the
-first slot in the order that **no living soldier** holds. Validator (§17) guarantees slots ≥ capacity,
+first slot in the order that **no living soldier** holds. Validator (§18 item 3) guarantees slots ≥ capacity,
 so there is always one.
 
 ### 6.3 Re-picking windows (reslot)
@@ -217,7 +217,7 @@ as built (I for indirect rounds, the shooter for direct HE).
   centre; its scatter along the line of fire lands some rounds in the building (inside) and some short of
   the wall (outside). Tanks are good at emptying houses, as in reality.
 - **Buildings are indestructible in M1**: no damage state, no collapse, no rubble, no holes. The rule above
-  is the whole effect of HE on a garrison. (Building damage is §16.)
+  is the whole effect of HE on a garrison. (Building damage is §17.)
 - **Vehicles** cannot enter buildings (building cells stay impassable to every mobility class).
 
 **Realism vs fun:** a mortar round on a roof bursts in the top floor; outside, walls stop nearly all
@@ -315,7 +315,7 @@ costly, which is the point.
 ## 14. Worked examples
 ### 14.1 A rifle squad takes village_house_1 (b 3, capacity 13)
 9 men approach from the south at normal pace; D = the door cell south of the house nearest their
-centroid. The leader is within 2 m of D's centre first: nobody EDP inside, `0 + 0 + 9 ≤ 13`: `Entering`.
+centroid. The leader is within 2 m of D's centre first: no EDP soldier inside, `0 + 0 + 9 ≤ 13`: `Entering`.
 Q: no suppression, no spotted enemy, so the guess straight ahead (north). The leader takes the north
 facade slot nearest Qc, upper floor. The other 8 converge on D and go in at 10-tick intervals: the last man
 is in **4 s** after the leader (if he is close enough by then), and `GarrisonEntered` fires. The 9 hold
