@@ -16,6 +16,7 @@ add_library(simcore
     src/data.cpp
     src/grid.cpp
     src/path.cpp
+    src/scenario.cpp
     src/world.cpp
 )
 target_include_directories(simcore PUBLIC include)
@@ -53,6 +54,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_grid.cpp
         tests/test_path.cpp
         tests/test_rng.cpp
+        tests/test_scenario.cpp
         tests/test_world.cpp
         tests/test_determinism.cpp
     )

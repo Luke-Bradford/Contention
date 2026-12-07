@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "simcore/scenario.h"
 #include "simcore/world.h"
 
 using namespace simcore;
@@ -29,27 +30,7 @@ int main(int argc, char** argv) {
     }
 
     World w({.seed = seed});
-    Rng script(seed ^ 0xC0FFEEull);
-    const Scalar mapSize = 8000; // 8 km battle map
-    for (std::uint32_t s = 0; s < squads; ++s) {
-        Command c;
-        c.player = PlayerId(s % 2);
-        c.type = CommandType::SpawnSquad;
-        c.target = {Scalar(script.below(8000)), Scalar(script.below(8000))};
-        c.count = size;
-        w.submit(c);
-    }
-    for (Tick t = 20; t < ticks; t += 20) {
-        for (std::uint32_t k = 0; k < squads / 10 + 1; ++k) {
-            Command c;
-            c.tick = t;
-            c.squad = script.below(squads);
-            c.player = PlayerId(c.squad % 2);
-            c.type = CommandType::Move;
-            c.target = {Scalar(script.unit() * mapSize), Scalar(script.unit() * mapSize)};
-            w.submit(c);
-        }
-    }
+    submitReferenceScenario(w, {.seed = seed, .squads = squads, .size = size, .ticks = ticks});
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
