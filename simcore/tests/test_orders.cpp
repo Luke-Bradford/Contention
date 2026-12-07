@@ -1,11 +1,13 @@
 // Player orders (#115; docs/design/orders.md). T-ORD-* are the design's acceptance tests (section 10). Unit
 // and weapon rows are written here; the rules are the repository's combat_rules.json. S1 (#118): move paces.
-// S2 (#119): fire modes, Engage and OrderDropped.
+// S2 (#119): fire modes, Engage and OrderDropped. S3 (#120): Face and Fall back.
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -30,8 +32,9 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x\n"              // 1: unarmed
                      "tank,a,Tank,mbt,mbt,1,1000,65,36,22,8,4,2,,1,x\n"                    // 2: 10 m/s
                      "squad4,a,Squad,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"    // 3: 4 soldiers
-                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x\n";                // 4: unarmed, 1 hp
-enum : std::uint32_t { SoldierT, DummyT, TankT, Squad4T, FrailT };
+                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x\n"                 // 4: unarmed, 1 hp
+                     "truck,a,Truck,truck,logistics,1,1000,90,54,0,0,0,0,,1,x\n";          // 5: wheeled
+enum : std::uint32_t { SoldierT, DummyT, TankT, Squad4T, FrailT, TruckT };
 
 std::string repoCombatRules() {
     std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
@@ -102,6 +105,25 @@ Command engage(PlayerId p, std::uint32_t squad, Tick tick, std::uint32_t targetS
     c.type = CommandType::Engage;
     c.squad = squad;
     c.targetSquad = targetSquad;
+    return c;
+}
+
+Command face(PlayerId p, std::uint32_t squad, Tick tick, Vec2 at) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::Face;
+    c.squad = squad;
+    c.target = at;
+    return c;
+}
+
+Command fallBack(PlayerId p, std::uint32_t squad, Tick tick) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::FallBack;
+    c.squad = squad;
     return c;
 }
 
@@ -708,6 +730,8 @@ TEST_CASE("orders: T-ORD-11 fire orders for another player's squad, and out-of-r
     w.submit(setFireMode(1, 0, w.tick(), FireMode::HoldFire));
     w.submit(engage(1, 0, w.tick(), 1));
     w.submit(engage(1, 0, w.tick(), 99));
+    w.submit(face(1, 0, w.tick(), {0, 50}));
+    w.submit(fallBack(1, 0, w.tick()));
     w.submit(setFireMode(0, 0, w.tick(), static_cast<FireMode>(9)));
     Command badType = stop(0, 0, w.tick());
     badType.type = static_cast<CommandType>(42);
@@ -751,19 +775,343 @@ TEST_CASE("orders: T-ORD-11 a replay with every command type reproduces the matc
     w.submit(move(0, 0, 200, {100, 60}, MovePace::Fast));
     w.submit(stop(0, 1, 300));
     w.submit(engage(1, 3, 320, 0));
+    // S3 (#120): Face (infantry, tracked, and a wheeled one that is dropped) and Fall back.
+    w.submit(spawn(0, {300, 100}, TankT));  // 4
+    w.submit(spawn(0, {300, 160}, TruckT)); // 5
+    w.submit(face(0, 4, 100, {400, 100}));
+    w.submit(face(0, 5, 110, {400, 160})); // dropped: wheeled
+    w.submit(face(0, 1, 350, {200, 100}));
+    w.submit(fallBack(0, 0, 400));
+    w.submit(fallBack(0, 1, 450));
+    w.submit(stop(0, 1, 500));
     int dropped = 0, shots = 0;
     for (int n = 0; n < 600; ++n) {
         w.step();
         dropped += count(w, CombatEventType::OrderDropped);
         shots += count(w, CombatEventType::Shot);
     }
-    CHECK(dropped == 1);
+    CHECK(dropped == 2);
     CHECK(shots > 0);
     const World r = World::fromReplay(w.replay(), w.tick(), cfg);
     CHECK(r.stateHash() == w.stateHash());
     CHECK(r.squads()[0].fireMode == FireMode::ReturnFire);
-    for (std::uint32_t s = 0; s < 4; ++s) {
+    for (std::uint32_t s = 0; s < 6; ++s) {
         CHECK(r.squads()[s].fireMode == w.squads()[s].fireMode);
         CHECK(r.squads()[s].focusSquad == w.squads()[s].focusSquad);
+        CHECK(r.squads()[s].fallingBack == w.squads()[s].fallingBack);
+        CHECK(r.squads()[s].heading == w.squads()[s].heading);
     }
+    // The tank turned to face (400, 100) from where it spawned (jittered), so about east.
+    CHECK(w.soldierHeading(w.squads()[4].members[0]).x > Scalar(0.999));
+}
+
+// ---- S3 (#120): Face (orders.md 5) ----
+
+namespace {
+
+// Angle in radians between soldier i's heading and the bearing from it to `p`.
+double angleTo(const World& w, std::uint32_t i, Vec2 p) {
+    const Vec2 h = w.soldierHeading(i);
+    const Vec2 d = p - w.soldierPosition(i);
+    return std::abs(std::atan2(double(h.x) * d.y - double(h.y) * d.x, double(h.x) * d.x + double(h.y) * d.y));
+}
+
+} // namespace
+
+TEST_CASE("orders: T-ORD-8 face, infantry line squad") {
+    // A 5-man generic squad marches north in line to (101, 101) (a cell centre, so the A* path is straight),
+    // then everyone is put exactly on the line's slots for a north heading.
+    World w({.seed = 1, .data = &tables(), .grid = &openGrid()});
+    Command sp;
+    sp.type = CommandType::SpawnSquad;
+    sp.target = {101, 81};
+    sp.count = 5;
+    w.submit(sp);
+    Command mv = move(0, 0, 0, {101, 101}, MovePace::Normal);
+    mv.formation = Formation::Line;
+    w.submit(mv);
+    w.step();
+    for (int n = 0; n < 1000 && w.squads()[0].moving; ++n)
+        w.step();
+    REQUIRE_FALSE(w.squads()[0].moving);
+    REQUIRE(w.squads()[0].heading.y > Scalar(0.999));
+    const Vec2 northSlots[5] = {{101, 101}, {106, 101}, {96, 101}, {111, 101}, {91, 101}};
+    for (std::uint32_t i = 0; i < 5; ++i)
+        WorldTestAccess::place(w, i, northSlots[i]);
+
+    w.submit(face(0, 0, w.tick(), {201, 101}));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped) == 0);
+    CHECK(w.squads()[0].heading == Vec2{1, 0});
+    const Vec2 eastSlots[5] = {{101, 101}, {101, 96}, {101, 106}, {101, 91}, {101, 111}};
+    // T-ORD-8 says 200 ticks, but every follower is ahead of its new slot along the new heading, so the built
+    // formation pace eases it off to 0.75 x 1.6 m/s (formations.md 4.3): the farthest man walks 14.1 m in
+    // ~236 ticks. 250 tests the intent (reported to design to fix the number).
+    for (int n = 0; n < 250 && w.squads()[0].moving; ++n) {
+        w.step();
+        CHECK(length(w.soldierPosition(0) - eastSlots[0]) <= Scalar(1e-4));
+        CHECK(w.squads()[0].heading == Vec2{1, 0});
+    }
+    CHECK_FALSE(w.squads()[0].moving);
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        CAPTURE(i);
+        CHECK(length(w.soldierPosition(i) - eastSlots[i]) <= Scalar(0.25));
+    }
+    // The halt at the end of the turn takes cover against the new facing: Q is guessed 100 m east.
+    REQUIRE(w.squadCoverThreat(0).has_value());
+    CHECK(w.squadCoverThreat(0)->x > Scalar(190));
+
+    // A point within arriveRadius of the leader: OrderDropped, nothing changes.
+    w.submit(face(0, 0, w.tick(), {101, Scalar(101.1)}));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+    for (const auto& e : w.events())
+        if (e.type == CombatEventType::OrderDropped) CHECK(e.order == CommandType::Face);
+    CHECK(w.squads()[0].heading == Vec2{1, 0});
+    CHECK_FALSE(w.squads()[0].moving);
+    for (std::uint32_t i = 0; i < 5; ++i)
+        CHECK(length(w.soldierPosition(i) - eastSlots[i]) <= Scalar(0.25));
+}
+
+TEST_CASE("orders: T-ORD-8 face, a tracked vehicle pivots in place and a wheeled one refuses") {
+    World w = makeWorld({{0, {101, 101}, TankT}, {0, {201, 201}, TruckT}});
+    REQUIRE(w.soldierHeading(0) == Vec2{0, 1});
+    const Vec2 start = w.soldierPosition(0);
+    const Vec2 east{301, 101}; // 90 degrees to its right
+    w.submit(face(0, 0, w.tick(), east));
+    const WorldConfig cfg{};
+    const int limit = int(std::ceil(1.5707963 / double(cfg.tracked.turnRate) * 20)) + 1;
+    int took = 0;
+    for (int n = 1; n <= limit + 20 && took == 0; ++n) {
+        w.step();
+        if (angleTo(w, 0, east) <= 1e-3) took = n;
+    }
+    CAPTURE(limit);
+    REQUIRE(took > 0);
+    CHECK(took <= limit);
+    CHECK(took >= limit - 2);
+    CHECK(length(w.soldierPosition(0) - start) < Scalar(0.05));
+    CHECK(w.squads()[0].heading == Vec2{1, 0});
+    // Done: it holds that heading and does not steer back to its old rest point.
+    const Vec2 faced = w.soldierHeading(0);
+    for (int n = 0; n < 100; ++n)
+        w.step();
+    CHECK(w.soldierHeading(0) == faced);
+    CHECK(length(w.soldierPosition(0) - start) < Scalar(0.05));
+
+    // Wheeled: OrderDropped, heading unchanged.
+    w.submit(face(0, 1, w.tick(), {201, 301}));
+    w.submit(face(0, 1, w.tick(), {301, 201}));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 1) == 2);
+    CHECK(w.soldierHeading(1) == Vec2{0, 1});
+}
+
+TEST_CASE("orders: Stop ends a pivot; a Move after Face drives normally") {
+    World w = makeWorld({{0, {101, 101}, TankT}});
+    w.submit(face(0, 0, w.tick(), {301, 101}));
+    for (int n = 0; n < 10; ++n)
+        w.step();
+    const Vec2 part = w.soldierHeading(0);
+    REQUIRE(part.x > Scalar(0.1));
+    REQUIRE(part.x < Scalar(0.9));
+    w.submit(stop(0, 0, w.tick()));
+    for (int n = 0; n < 40; ++n)
+        w.step();
+    CHECK(w.soldierHeading(0) == part);
+
+    w.submit(face(0, 0, w.tick(), {301, 101}));
+    w.step();
+    w.submit(move(0, 0, w.tick(), {101, 201}, MovePace::Normal));
+    for (int n = 0; n < 1200 && (n == 0 || w.squads()[0].moving); ++n)
+        w.step();
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(length(w.soldierPosition(0) - Vec2{101, 201}) < Scalar(2));
+}
+
+TEST_CASE("orders: Face halts a moving squad where it stands") {
+    World w = makeWorld({{0, {101, 101}, DummyT}});
+    w.submit(move(0, 0, w.tick(), {101, 201}, MovePace::Normal));
+    for (int n = 0; n < 40; ++n)
+        w.step();
+    REQUIRE(w.squads()[0].moving);
+    const Vec2 at = w.soldierPosition(0);
+    w.submit(face(0, 0, w.tick(), at + Vec2{-50, 0}));
+    w.step();
+    CHECK_FALSE(w.squads()[0].moving); // a one-man squad is on its slot at once
+    CHECK(w.soldierPosition(0) == at);
+    CHECK(w.squads()[0].heading == Vec2{-1, 0});
+    CHECK(w.squads()[0].destination == at);
+}
+
+TEST_CASE("orders: Face at a point off the map or not finite is dropped") {
+    World w = makeWorld({{0, {101, 101}, DummyT}});
+    const Scalar inf = std::numeric_limits<Scalar>::infinity();
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+    for (const Vec2 p : {Vec2{-5, 101}, Vec2{101, 512}, Vec2{inf, 101}, Vec2{101, nan}}) {
+        CAPTURE(p.x);
+        CAPTURE(p.y);
+        w.submit(face(0, 0, w.tick(), p));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        CHECK(w.squads()[0].heading == Vec2{0, 1});
+        CHECK_FALSE(w.squads()[0].moving);
+    }
+}
+
+// ---- S3 (#120): Fall back (orders.md 6) ----
+
+namespace {
+
+// T-ORD-9's squad A: four rifle soldiers (0-3) with centroid (100, 100), heading north, and optionally an
+// enemy unarmed soldier (4) at (100, 200). After this the world is at tick 1.
+World makeFallBackWorld(bool enemy) {
+    World w({.seed = 1, .data = &tables(), .grid = &openGrid()});
+    w.submit(spawn(0, {100, 100}, Squad4T));
+    if (enemy) w.submit(spawn(1, {100, 200}, DummyT));
+    w.step();
+    const Vec2 at[5] = {{95, 100}, {105, 100}, {100, 95}, {100, 105}, {100, 200}};
+    for (std::uint32_t i = 0; i < (enemy ? 5u : 4u); ++i)
+        WorldTestAccess::place(w, i, at[i]);
+    return w;
+}
+
+Vec2 centroid(const World& w, std::uint32_t squad) {
+    Vec2 sum{};
+    Scalar n = 0;
+    for (const auto m : w.squads()[squad].members)
+        if (w.soldierAlive(m)) {
+            sum = sum + w.soldierPosition(m);
+            n += 1;
+        }
+    return sum * (Scalar(1) / n);
+}
+
+} // namespace
+
+TEST_CASE("orders: T-ORD-9 fall back") {
+    World w = makeFallBackWorld(true);
+    w.step(); // the enemy is spotted
+    REQUIRE(w.spottedBy(0, 4));
+    w.submit(engage(0, 0, w.tick(), 1));
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    const Squad& a = w.squads()[0];
+    CHECK(a.destination == Vec2{100, 50});
+    CHECK(a.pace == MovePace::Fast);
+    CHECK(a.fallingBack);
+    CHECK(a.moving);
+    CHECK(a.focusSquad == kNoSquad);
+    CHECK(a.fireMode == FireMode::FireAtWill);
+    CHECK(shotsBy(w, 0).empty());
+    int ticks = 0;
+    while (w.squads()[0].fallingBack && ticks < 1000) {
+        w.step();
+        ++ticks;
+        CHECK(shotsBy(w, 0).empty());
+    }
+    REQUIRE_FALSE(w.squads()[0].fallingBack);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(length(w.soldierPosition(0) - Vec2{100, 50}) < Scalar(5)); // the leader's wedge point
+    // ~50 m at 2.4 m/s is ~417 ticks; formation followers take a little longer.
+    CHECK(ticks > 400);
+    CHECK(ticks < 520);
+    w.step();
+    CHECK_FALSE(shotsBy(w, 0).empty()); // fights again the tick after
+}
+
+TEST_CASE("orders: T-ORD-9 fall back with no enemy spotted runs against the heading") {
+    World w = makeFallBackWorld(false);
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    CHECK(w.squads()[0].destination == Vec2{100, 50});
+    CHECK(w.squads()[0].fallingBack);
+}
+
+TEST_CASE("orders: T-ORD-9 FallBack again recomputes; Stop and Move end the run") {
+    World w = makeFallBackWorld(true);
+    w.step();
+    w.submit(fallBack(0, 0, w.tick()));
+    for (int n = 0; n < 100; ++n)
+        w.step();
+    REQUIRE(w.squads()[0].fallingBack);
+    // Push the threat sideways so the recomputed run points somewhere new.
+    WorldTestAccess::place(w, 4, {200, 100});
+    for (int n = 0; n < 6; ++n) // spotting refreshes every 5 ticks
+        w.step();
+    REQUIRE(w.spottedBy(0, 4));
+    const Vec2 c = centroid(w, 0);
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    const Vec2 away = c - Vec2{200, 100};
+    const Vec2 expect = c + away * (Scalar(50) / length(away));
+    CHECK(w.squads()[0].destination.x == doctest::Approx(expect.x).epsilon(1e-5));
+    CHECK(w.squads()[0].destination.y == doctest::Approx(expect.y).epsilon(1e-5));
+    CHECK(w.squads()[0].fallingBack);
+
+    w.submit(stop(0, 0, w.tick()));
+    w.step();
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK_FALSE(w.squads()[0].fallingBack);
+
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    REQUIRE(w.squads()[0].fallingBack);
+    w.submit(move(0, 0, w.tick(), {100, 150}, MovePace::Normal));
+    w.step();
+    CHECK(w.squads()[0].moving);
+    CHECK_FALSE(w.squads()[0].fallingBack);
+    CHECK(w.squads()[0].pace == MovePace::Normal);
+
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    REQUIRE(w.squads()[0].fallingBack);
+    w.submit(face(0, 0, w.tick(), w.soldierPosition(0) + Vec2{0, 50}));
+    w.step();
+    CHECK_FALSE(w.squads()[0].fallingBack);
+}
+
+TEST_CASE("orders: a pinned soldier falling back runs at the fast pace") {
+    // One unarmed soldier at a cell centre, pinned (value 70: pinned, not broken). Fall back (no enemy) runs
+    // south at 1.6 x 1.5 = 2.4 m/s; a fast Move instead crawls at 2.4 x 0.2.
+    for (const bool fallingBack : {true, false}) {
+        CAPTURE(fallingBack);
+        World w = makeWorld({{0, {101, 101}, DummyT}});
+        WorldTestAccess::setSuppression(w, 0, Scalar(70), SuppressionState::Pinned, w.tick(), std::nullopt);
+        w.submit(fallingBack ? fallBack(0, 0, w.tick()) : move(0, 0, w.tick(), {101, 51}, MovePace::Fast));
+        for (int n = 0; n < 5; ++n)
+            w.step();
+        REQUIRE(w.soldierSuppressionState(0) == SuppressionState::Pinned);
+        const Vec2 was = w.soldierPosition(0);
+        w.step();
+        const Scalar step = length(w.soldierPosition(0) - was);
+        CHECK(step == doctest::Approx(fallingBack ? 0.12 : 0.024).epsilon(1e-3));
+    }
+}
+
+TEST_CASE("orders: FallBack without combat rules is dropped") {
+    World w({.seed = 1});
+    Command sp;
+    sp.type = CommandType::SpawnSquad;
+    sp.target = {100, 100};
+    sp.count = 3;
+    w.submit(sp);
+    w.submit(fallBack(0, 0, 1));
+    w.step();
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK_FALSE(w.squads()[0].fallingBack);
+}
+
+TEST_CASE("orders: fallingBack is state: in the hash") {
+    // Same destination, pace and formation: only fallingBack differs.
+    World a = makeWorld({{0, {101, 101}, DummyT}});
+    World b = makeWorld({{0, {101, 101}, DummyT}});
+    a.submit(fallBack(0, 0, a.tick()));
+    b.submit(move(0, 0, b.tick(), {101, 51}, MovePace::Fast));
+    a.step();
+    b.step();
+    REQUIRE(a.squads()[0].destination == b.squads()[0].destination);
+    CHECK(a.stateHash() != b.stateHash());
 }

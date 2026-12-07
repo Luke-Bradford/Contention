@@ -158,6 +158,7 @@ void World::apply(const Command& cmd) {
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             squads_[cmd.squad].pace = cmd.pace;
+            squads_[cmd.squad].fallingBack = false; // orders.md 6: a Move ends a fall-back
             orderMove(cmd.squad, cmd.target, cmd.formation);
         }
         break;
@@ -188,7 +189,100 @@ void World::apply(const Command& cmd) {
             squads_[cmd.squad].fireMode = FireMode::FireAtWill;
         }
         break;
+    case CommandType::Face:
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFace(cmd);
+        break;
+    case CommandType::FallBack:
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFallBack(cmd);
+        break;
     }
+}
+
+// orders.md 5. Validity first (OrderDropped): a finite point inside the map (any finite point without a
+// grid) more than arriveRadius from the leader, and not for a wheeled vehicle. Then the squad halts where it
+// stands (Stop's halt: a fall-back ends, a vehicle starts braking) and turns:
+// - a tracked vehicle (a chassis with no minimum turn radius pivots in place: vehicles.md's pivot_angle_deg
+//   > 0, once chassis data loads, #97) yaws toward P in moveOne() until it faces it;
+// - anything else re-slots on foot: the leader's position becomes the destination and the heading points at
+//   P. updateFormations() only turns the heading while the leader is more than arriveRadius from the
+//   destination, so it stays as set while the followers walk to their new slots; the walk ends as a halt,
+//   so the men take cover against the new facing (formations.md 11.2 rule 1, 11.5). No path: the leader
+//   does not move, and blockedStep() keeps followers out of walls as on any move.
+void World::orderFace(const Command& cmd) {
+    Squad& s = squads_[cmd.squad];
+    refreshLeader(s);
+    if (s.leader == kNoSoldier) return; // nobody left to turn: ignored, like a Move
+    const Vec2 p = cmd.target;
+    const Vec2 lead = soldierPosition(s.leader);
+    // A non-finite point, or one so far off that the squared distance overflows, gives a non-finite dSq.
+    const Scalar dSq = lengthSq(p - lead);
+    bool valid = std::isfinite(dSq) && dSq > config_.arriveRadius * config_.arriveRadius;
+    if (valid && config_.grid)
+        valid = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
+                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+    const std::optional<ChassisParams> chassis = chassisFor(s.leader);
+    if (valid && chassis && chassis->minTurnRadius > 0) valid = false; // wheeled: cannot pivot
+    if (!valid) return dropOrder(cmd);
+    stopSquad(cmd.squad);
+    s.heading = (p - lead) * (Scalar(1) / std::sqrt(dSq));
+    if (chassis) {
+        facing_[s.leader] = 1;
+        faceX_[s.leader] = p.x;
+        faceY_[s.leader] = p.y;
+        return;
+    }
+    releaseCover(s); // formations.md 11.5
+    s.destination = lead;
+    s.moving = true;
+    s.pace = MovePace::Normal;
+}
+
+// orders.md 6: run fallback_m (the broken fall-back's distance) from the centroid directly away from the
+// threat, as a Move in the current formation at pace fast, with the focus cleared. Threat rule 2 (the
+// nearest spotted enemy ground soldier); with none, or one exactly on the centroid, away from the heading.
+// Rule 1 (the most suppressed member's lastThreat) joins with #121. orderMove() clamps the destination into
+// the map and paths it; if that fails (MoveFailed), stopSquad() clears fallingBack again.
+void World::orderFallBack(const Command& cmd) {
+    Squad& s = squads_[cmd.squad];
+    const std::optional<Vec2> centroid = centroidOf(s);
+    if (!centroid) return; // nobody left to run
+    if (!rules_) return dropOrder(cmd);
+    Vec2 away = s.heading * Scalar(-1);
+    if (const std::uint32_t t = nearestSpottedEnemy(s.owner, *centroid); t != kNoSoldier) {
+        const Vec2 d = *centroid - soldierPosition(t);
+        if (const Scalar len = length(d); len > 0) away = d * (Scalar(1) / len);
+    }
+    s.pace = MovePace::Fast;
+    s.focusSquad = kNoSquad;
+    s.fallingBack = true;
+    orderMove(cmd.squad, *centroid + away * rules_->suppression.fallbackM, s.formation);
+}
+
+std::optional<Vec2> World::centroidOf(const Squad& s) const {
+    Vec2 sum{};
+    std::uint32_t count = 0;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) {
+            sum = sum + soldierPosition(m);
+            ++count;
+        }
+    if (count == 0) return std::nullopt;
+    return sum * (Scalar(1) / static_cast<Scalar>(count));
+}
+
+std::uint32_t World::nearestSpottedEnemy(PlayerId side, Vec2 from) const {
+    std::uint32_t near = kNoSoldier;
+    Scalar nearSq = 0;
+    for (std::uint32_t j = 0; j < posX_.size(); ++j) {
+        if (owner_[j] == side || hp_[j] <= 0 || rules_->classSight(classOf(j)).air || !spottedBy(side, j))
+            continue;
+        const Scalar dSq = lengthSq(soldierPosition(j) - from);
+        if (near == kNoSoldier || dSq < nearSq) {
+            near = j;
+            nearSq = dSq;
+        }
+    }
+    return near;
 }
 
 bool World::hasLivingMember(const Squad& s) const {
@@ -212,7 +306,10 @@ const PaceRule* World::paceRule(const Squad& s) const {
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
     s.moving = false;
+    s.fallingBack = false;   // orders.md 6: the run ends with the move
     halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
+    for (const auto m : s.members)
+        facing_[m] = 0; // a Stop also ends a vehicle's Face pivot (orders.md 5)
     if (s.pathTicket != 0) paths_->cancel(s.pathTicket);
     s.pathTicket = 0;
     s.path.clear();
@@ -222,15 +319,20 @@ void World::stopSquad(std::uint32_t squadIndex) {
 
 void World::holdGoals(std::uint32_t squadIndex) {
     for (auto m : squads_[squadIndex].members) {
-        // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
-        // stepVehicle() halts half an arrive radius short of a goal, so the goal is that far on.
-        Vec2 rest = soldierPosition(m);
-        if (const auto chassis = chassisFor(m); chassis && speed_[m] > 0)
-            rest = rest + soldierHeading(m) * (stoppingDistance(speed_[m], *chassis) +
-                                               config_.vehicleArriveRadius * Scalar(0.5));
+        const Vec2 rest = restPoint(m);
         goalX_[m] = rest.x;
         goalY_[m] = rest.y;
     }
+}
+
+// A vehicle cannot stop dead: its rest point is where it comes to rest under full braking. stepVehicle()
+// halts half an arrive radius short of a goal, so the point is that far on.
+Vec2 World::restPoint(std::uint32_t i) const {
+    Vec2 rest = soldierPosition(i);
+    if (const auto chassis = chassisFor(i); chassis && speed_[i] > 0)
+        rest = rest + soldierHeading(i) *
+                          (stoppingDistance(speed_[i], *chassis) + config_.vehicleArriveRadius * Scalar(0.5));
+    return rest;
 }
 
 // Typed squads take hp and weapons from the unit row. Everyone carries the first weapon; each further
@@ -261,6 +363,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         headX_.push_back(squad.heading.x);
         headY_.push_back(squad.heading.y);
         speed_.push_back(0);
+        faceX_.push_back(0);
+        faceY_.push_back(0);
+        facing_.push_back(0);
         drives_.push_back(def && vehicleMobility(def->unitClass) ? 1 : 0);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
@@ -316,6 +421,8 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     s.formation = formation == Formation::Auto ? Formation::Wedge : formation;
     s.moving = true;
     releaseCover(s); // formations.md 11.5
+    for (const auto m : s.members)
+        facing_[m] = 0; // a move ends a vehicle's Face pivot (orders.md 5)
     if (!paths_) {
         s.destination = target;
         // Goals and heading are set by updateFormations() later this same tick.
@@ -508,19 +615,7 @@ void World::takeCover(std::uint32_t si) {
         s.coverThreat = {threatX_[top], threatY_[top]};
     } else {
         // Rule 2: the living enemy ground soldier spotted by the side nearest the centroid; ties lower index.
-        std::uint32_t near = kNoSoldier;
-        Scalar nearSq = 0;
-        for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-            if (owner_[j] == s.owner || hp_[j] <= 0 || rules.classSight(classOf(j)).air ||
-                !spottedBy(s.owner, j))
-                continue;
-            const Scalar dSq = lengthSq(soldierPosition(j) - centroid);
-            if (near == kNoSoldier || dSq < nearSq) {
-                near = j;
-                nearSq = dSq;
-            }
-        }
-        if (near != kNoSoldier) {
+        if (const std::uint32_t near = nearestSpottedEnemy(s.owner, centroid); near != kNoSoldier) {
             s.coverThreat = soldierPosition(near);
         } else { // rule 3: a guess along the way the squad was going
             s.coverThreat = centroid + s.heading * rules.takeCoverGuessAheadM;
@@ -684,7 +779,8 @@ void World::updateMovement() {
         if (arrived && config_.grid && s.leader != kNoSoldier && !atGoal(s.leader)) arrived = false;
         if (arrived) {
             s.moving = false;
-            halted_[si] = 1; // formations.md 11.2 rule 1
+            s.fallingBack = false; // orders.md 6: the run ends on arrival
+            halted_[si] = 1;       // formations.md 11.2 rule 1
         }
     }
     takeCoverAfterHalts();
@@ -702,7 +798,10 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         // to it.
         if (pace) chassis->maxSpeed *= std::min(pace->speedMult, Scalar(1));
         VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
-        if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
+        const bool pivoting = facing_[i] != 0;
+        if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
+            if (pivotVehicle(v, *chassis, {faceX_[i], faceY_[i]})) facing_[i] = 0;
+        } else if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
             s.pathNext = static_cast<std::uint32_t>(
                 pursuePath(v, *chassis, s.path, s.pathNext,
                            std::max(config_.vehicleLookaheadMinM, v.speed * config_.vehicleLookaheadS),
@@ -714,6 +813,13 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         headX_[i] = v.heading.x;
         headY_[i] = v.heading.y;
         speed_[i] = v.speed;
+        if (pivoting) {
+            // Hold where the hull comes to rest along its new heading, so once the pivot is done the halted
+            // vehicle does not steer back toward the rest point it had before it turned.
+            const Vec2 rest = restPoint(i);
+            goalX_[i] = rest.x;
+            goalY_[i] = rest.y;
+        }
         return;
     }
     // orders.md 3 rule 1: soldierSpeed x pace x follower factor x suppression state. The pace applies only
@@ -721,8 +827,10 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // (formations.md 11.4).
     Scalar step = baseStep * speedFactor_[i];
     if (pace && s.moving) step *= pace->speedMult;
-    // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running.
-    if (const SuppressionStateRule* st = stateRule(i); st && !s.broken) step *= st->speedMult;
+    // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running or falling
+    // back (orders.md 6).
+    if (const SuppressionStateRule* st = stateRule(i); st && !s.broken && !s.fallingBack)
+        step *= st->speedMult;
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
@@ -839,11 +947,12 @@ void World::updateCombat() {
         if (hp_[i] <= 0 || weapon_[i] == kNoWeapon) continue;
         const std::uint32_t si = squadOf_[i];
         const Squad& s = squads_[si];
-        // orders.md 4.1 rules 2-3: a squad moving at a pace that does not fire on the move (3 rule 3), or on
-        // hold fire, picks no target and drops the one it had; cooldowns still count down. (Rule 1, broken,
-        // is below; it has the same effect.)
+        // orders.md 4.1 rules 2-3: a squad moving at a pace that does not fire on the move (3 rule 3),
+        // falling back (6), or on hold fire, picks no target and drops the one it had; cooldowns still count
+        // down. (Rule 1, broken, is below; it has the same effect.)
         const PaceRule* pace = paceRule(s);
-        if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire)) {
+        if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
+            s.fallingBack) {
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
             continue;
@@ -1134,15 +1243,9 @@ void World::updateSuppression() {
 // order, so with a grid it follows an A* path (#143).
 void World::fallBack(std::uint32_t si) {
     const Squad& s = squads_[si];
-    Vec2 sum{};
-    std::uint32_t count = 0;
-    for (const auto m : s.members)
-        if (hp_[m] > 0) {
-            sum = sum + soldierPosition(m);
-            ++count;
-        }
-    if (count == 0) return;
-    const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
+    const std::optional<Vec2> c = centroidOf(s);
+    if (!c) return;
+    const Vec2 centroid = *c;
     const Vec2 away = centroid - s.runFrom;
     const Scalar len = length(away);
     if (len <= 0) return;
@@ -1257,6 +1360,9 @@ std::uint64_t World::stateHash() const {
             h.add(headX_[i]);
             h.add(headY_[i]);
             h.add(speed_[i]);
+            h.add(facing_[i]); // Face pivot (#120): vehicles only, like the heading
+            h.add(faceX_[i]);
+            h.add(faceY_[i]);
         }
         h.add(owner_[i]);
         h.add(squadOf_[i]);
@@ -1296,6 +1402,8 @@ std::uint64_t World::stateHash() const {
             // Fire control (#119) likewise.
             h.add(static_cast<std::uint8_t>(s.fireMode));
             h.add(s.focusSquad);
+            // Fall back (#120) needs combat rules (its distance is theirs).
+            h.add(static_cast<std::uint8_t>(s.fallingBack));
         }
         for (std::size_t i = 0; i < posX_.size(); ++i)
             h.add(lastShotSquad_[i]); // #119

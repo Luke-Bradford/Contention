@@ -60,6 +60,10 @@ struct Squad {
     // rules; the HUD reads them.
     FireMode fireMode = FireMode::FireAtWill;
     std::uint32_t focusSquad = kNoSquad;
+    // Fall back (#120, orders.md 6): set by the FallBack order (pace fast, focus cleared). While set, members
+    // pick no targets and ignore their suppression speed_mult. Cleared when the move ends (arrival, Stop,
+    // MoveFailed, rally) and by Move and Face; another FallBack recomputes the run. Only with combat rules.
+    bool fallingBack = false;
     // Taking cover (#173, formations.md 11.3): the threat point Q of the squad's last halt, valid while
     // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
     bool hasCoverThreat = false;
@@ -84,8 +88,11 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // ContactHalt (#118, `squad`): a moving squad whose pace halts on contact (careful) stopped this tick because
 // a member could engage an enemy (orders.md 3 rule 4). Not sent for Stop, arrival or a broken squad.
 // OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
-// squad that a rule refused (here: Engage on a squad that does not exist, is the player's own, or has no
-// living member). Orders for other players' squads and out-of-range enum values are ignored silently.
+// squad that a rule refused: Engage on a squad that does not exist, is the player's own, or has no living
+// member; Face at a point that is not finite, is off the map or within arriveRadius of the leader, or for a
+// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance). Orders for
+// other players' squads, for squads with no living member (Face, FallBack) and out-of-range enum values are
+// ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -272,6 +279,14 @@ class World {
     void apply(const Command& cmd);
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType);
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
+    // Face and Fall back (#120, orders.md 5-6), after the ownership check.
+    void orderFace(const Command& cmd);
+    void orderFallBack(const Command& cmd);
+    // Mean position of the squad's living members; nullopt if none is alive.
+    std::optional<Vec2> centroidOf(const Squad& s) const;
+    // The living enemy ground soldier spotted by `side` nearest `from` (squared distance; ties the lower
+    // index), or kNoSoldier: orders.md 6 threat rule 2 and formations.md 11.3 rule 2. Needs combat rules.
+    std::uint32_t nearestSpottedEnemy(PlayerId side, Vec2 from) const;
     void updateFormations();
     void updateMovement();
     void moveOne(std::uint32_t soldier, Scalar baseStep, Scalar arriveSq);
@@ -310,6 +325,7 @@ class World {
     // Path following (#143); all no-ops without a grid.
     void refreshLeader(Squad& s);
     void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
+    Vec2 restPoint(std::uint32_t soldier) const;      // where it comes to rest (a vehicle brakes to it)
     void failMove(std::uint32_t squad);               // halt + MoveFailed
     void takePaths();                                 // spend the tick's budget, hand out results
     Mobility mobilityOf(std::uint32_t soldier) const; // the cost layer its paths use
@@ -337,6 +353,11 @@ class World {
     std::vector<Scalar> goalX_, goalY_;
     std::vector<Scalar> headX_, headY_; // facing, unit vector (vehicles turn it; infantry keep spawn's)
     std::vector<Scalar> speed_;         // forward speed, m/s (vehicles only; 0 for infantry)
+    // Face (#120, orders.md 5): a tracked vehicle pivoting to face (faceX_, faceY_) while facing_ is 1. Set
+    // only on vehicles; cleared when the hull faces the point, and by Stop and every move. Hashed with the
+    // vehicle's heading and speed.
+    std::vector<Scalar> faceX_, faceY_;
+    std::vector<std::uint8_t> facing_;
     // 1 if the unit type drives (vehicleMobility()). Derived from the hashed unit type at spawn, cached so
     // the per-tick paths skip the data lookup for infantry; not separately hashed.
     std::vector<std::uint8_t> drives_;

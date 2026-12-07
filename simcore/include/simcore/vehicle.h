@@ -65,6 +65,12 @@ Scalar stoppingDistance(Scalar speed, const ChassisParams& chassis);
 bool stepVehicle(VehicleState& v, const ChassisParams& chassis, Vec2 goal, bool stopAtGoal,
                  Scalar arriveRadius);
 
+// Pivot to face `point` (#120, orders.md 5): brake toward a stop while the hull yaws toward the point at the
+// tracked turn rate (rolling on along the heading meanwhile), and snap to face it exactly once the angle left
+// is no more than one tick's turn. Returns true once it faces the point (also when the point is where the
+// vehicle stands, and for an invalid chassis, which only stops: nothing left to do).
+bool pivotVehicle(VehicleState& v, const ChassisParams& chassis, Vec2 point);
+
 // Follow a polyline: aims for path[next], moving on to the next waypoint once within `switchRadius`, and
 // stops on the last one. Returns the updated `next`; the path is done when stepVehicle reported arrival
 // at the last point, which this signals by returning path.size().
