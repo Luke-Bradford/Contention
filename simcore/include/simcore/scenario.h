@@ -14,7 +14,9 @@ struct ReferenceScenario {
     std::uint32_t squads = 250;
     std::uint32_t size = 8;    // soldiers per squad
     std::uint32_t ticks = 1200;
-    std::uint32_t mapSizeM = 8000; // square battle map edge, metres (8 km: the reference recorded in STATUS.md)
+    // Square battle map edge, metres (8 km: the reference recorded in STATUS.md). 0 is allowed and
+    // well-defined (Rng::below(0) == 0): every spawn and move target is the origin.
+    std::uint32_t mapSizeM = 8000;
 };
 
 // Queues the scenario's commands (spawns, then a move order wave every 20 ticks) into a fresh world

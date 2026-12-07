@@ -28,6 +28,11 @@ class WrapperCheck(unittest.TestCase):
     def test_wrong_include(self):
         self.assertIn("does not include", problems(*self.make(["a"], {"a": "b"}))[0])
 
+    def test_commented_include(self):
+        src, w = self.make(["a"], {"a": "a"})
+        (w / "SimCore_a.cpp").write_text('// #include "../../../../simcore/src/a.cpp"\n')
+        self.assertIn("does not include", problems(src, w)[0])
+
     def test_real_repo(self):
         self.assertEqual(problems(), [])
 

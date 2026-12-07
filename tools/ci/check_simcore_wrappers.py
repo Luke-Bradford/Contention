@@ -22,7 +22,8 @@ def problems(src: pathlib.Path = SRC, wrappers: pathlib.Path = WRAPPERS) -> list
            for s in sorted(sources - wrapped.keys())]
     out += [f"wrapper without source: {p.name}" for s, p in sorted(wrapped.items()) if s not in sources]
     for s, p in sorted(wrapped.items()):
-        if s in sources and f'simcore/src/{s}.cpp"' not in p.read_text(encoding="utf-8"):
+        includes = [ln.strip() for ln in p.read_text(encoding="utf-8").splitlines() if ln.strip().startswith("#include")]
+        if s in sources and not any(ln.endswith(f'simcore/src/{s}.cpp"') for ln in includes):
             out.append(f"{p.name} does not include simcore/src/{s}.cpp")
     return out
 
