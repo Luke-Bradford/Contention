@@ -10,6 +10,7 @@
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -48,15 +49,6 @@ DataTables makeTables() {
 const DataTables& tables() {
     static const DataTables t = makeTables();
     return t;
-}
-
-// Every terrain class at normal speed for every mobility, no slope limit.
-TerrainRules openRules() {
-    TerrainRules r;
-    for (auto& row : r.multiplier)
-        row.fill(Scalar(1));
-    r.maxGradePct.fill(Scalar(1000));
-    return r;
 }
 
 GameplayGrid openGrid(std::uint32_t w = 256, std::uint32_t h = 128) {

@@ -192,6 +192,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         target_.push_back(kNoTarget);
         lastShotTick_.push_back(kNeverTick);
         moved_.push_back(0);
+        blocked_.push_back(0);
         supp_.push_back(0);
         suppState_.push_back(static_cast<std::uint8_t>(SuppressionState::None));
         lastSuppressedTick_.push_back(kNeverTick);
@@ -375,15 +376,16 @@ Vec2 World::blockedStep(std::uint32_t i, Vec2 from, Vec2 to) const {
 // destination, the slots are the halt positions.
 void World::updateFormations() {
     std::fill(speedFactor_.begin(), speedFactor_.end(), Scalar(1));
-    for (auto& s : squads_) {
-        if (s.leader == kNoSoldier || hp_[s.leader] <= 0) {
-            s.leader = kNoSoldier;
-            for (auto m : s.members)
-                if (hp_[m] > 0) {
-                    s.leader = m;
-                    break;
-                }
-        }
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        Squad& s = squads_[si];
+        const std::uint32_t was = s.leader;
+        refreshLeader(s);
+        // A new leader on a path move (#143) may stand where the old path is no straight walk away (behind
+        // a wall the old leader had already passed): the move is re-ordered from the new leader, so it
+        // waits for a fresh path. Gridless moves need nothing (the leader walks straight anyway).
+        if (paths_ && s.moving && s.leader != was && s.leader != kNoSoldier &&
+            (!s.path.empty() || s.pathTicket != 0))
+            orderMove(si, s.destination, s.formation);
         if (!s.moving || s.leader == kNoSoldier || s.pathTicket != 0) continue; // waiting: hold
         const Vec2 lead = soldierPosition(s.leader);
         // With a path (#143) the leader walks to path[pathNext]; on foot it moves on to the next waypoint
@@ -432,6 +434,7 @@ void World::updateMovement() {
     // moved_ (spotting's "moving" posture) is whether the position changed in this pass.
     for (std::uint32_t i = 0; i < n; ++i)
         moved_[i] = 0;
+    std::fill(blocked_.begin(), blocked_.end(), std::uint8_t(0));
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0) continue; // the dead stay where they fell
         const Scalar wasX = posX_[i], wasY = posY_[i];
@@ -439,14 +442,14 @@ void World::updateMovement() {
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
     }
     // A move ends when every living member is at its goal. With a grid (#143) it also needs the path
-    // found and its last waypoint reached, and a follower that did not move this tick (blockedStep() kept
-    // it out of a wall) counts as there once the leader is.
+    // found and its last waypoint reached, and a follower that blockedStep() kept from moving at all this
+    // tick (stuck against a wall short of its goal) counts as there once the leader is.
     for (auto& s : squads_) {
         if (!s.moving) continue;
         if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         bool arrived = true;
         for (auto m : s.members) {
-            if (hp_[m] > 0 && !atGoal(m) && !(config_.grid && m != s.leader && !moved_[m])) {
+            if (hp_[m] > 0 && !atGoal(m) && !(m != s.leader && blocked_[m])) {
                 arrived = false;
                 break;
             }
@@ -491,7 +494,11 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         const Scalar k = step / dist;
         to = {posX_[i] + dx * k, posY_[i] + dy * k};
     }
-    if (config_.grid) to = blockedStep(i, soldierPosition(i), to);
+    if (config_.grid) {
+        const Vec2 from = soldierPosition(i);
+        to = blockedStep(i, from, to);
+        blocked_[i] = to == from; // wanted to move (not within arriveRadius of its goal) but could not
+    }
     posX_[i] = to.x;
     posY_[i] = to.y;
 }

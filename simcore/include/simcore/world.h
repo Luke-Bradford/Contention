@@ -279,6 +279,8 @@ class World {
     std::vector<std::uint32_t> deaths_; // soldiers killed this tick, ascending
     // Movement scratch: rebuilt at the start of every movement update, so not part of the state hash.
     std::vector<Scalar> speedFactor_;
+    // 1 if blockedStep() kept the soldier where it was this tick although it wanted to move (#143).
+    std::vector<std::uint8_t> blocked_;
     // Spotting and targeting scratch: rebuilt every use, so not part of the state hash.
     std::vector<Scalar> spotSignature_; // signature x posture per soldier, 0 = cannot be spotted
     std::vector<std::pair<Scalar, std::uint32_t>> candidates_;

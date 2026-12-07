@@ -8,6 +8,7 @@
 #include "simcore/map.h"
 #include "simcore/path.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -28,12 +29,9 @@ const GameplayGrid& map01() {
 }
 
 // Open ground everywhere, buildings impassable for every mobility.
-TerrainRules openRules() {
-    TerrainRules r;
-    for (auto& row : r.multiplier)
-        row.fill(Scalar(1));
+TerrainRules blockRules() {
+    TerrainRules r = openRules();
     r.featureMultiplier[static_cast<std::size_t>(Feature::Building)].fill(Scalar(0));
-    r.maxGradePct.fill(Scalar(1000));
     return r;
 }
 
@@ -48,7 +46,7 @@ GameplayGrid ringGrid(std::uint32_t lo, std::uint32_t hi, std::uint32_t gapLo, s
         g->setFeature(lo, i, Feature::Building);
         if (i < gapLo || i > gapHi) g->setFeature(hi, i, Feature::Building);
     }
-    g->rebuildCosts(openRules());
+    g->rebuildCosts(blockRules());
     return *g;
 }
 
@@ -240,7 +238,7 @@ TEST_CASE("pathmove: no way in halts the squad with MoveFailed") {
         for (std::uint32_t y = 40; y <= 80; ++y)
             for (std::uint32_t x = 40; x <= 80; ++x)
                 g->setFeature(x, y, Feature::Building);
-        g->rebuildCosts(openRules());
+        g->rebuildCosts(blockRules());
         World w({.seed = 6, .grid = &*g, .goalSnapCells = 3});
         w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 60), 4));
         w.submit(move(0, GameplayGrid::cellCentre(60, 60)));
@@ -371,4 +369,47 @@ TEST_CASE("pathmove: a gridless world keeps the straight-line move and has no pa
     CHECK_FALSE(w.squadPathPending(0));
     w.stepN(200);
     CHECK(length(w.soldierPosition(0) - Vec2{10, 0}) <= 0.25);
+}
+
+TEST_CASE("pathmove: when the leader dies mid-path the next member re-paths from where it stands") {
+    const GameplayGrid& g = map01();
+    World w({.seed = 12, .grid = &g});
+    w.submit(spawnGeneric({320, 403}, 9));
+    const Vec2 dest{120, 403};
+    w.submit(move(0, dest));
+    w.stepN(400);
+    REQUIRE(w.squads()[0].moving);
+    REQUIRE(w.squads()[0].leader == 0);
+    WorldTestAccess::kill(w, 0);
+    w.step();
+    CHECK(w.squads()[0].leader == 1);
+    CHECK(w.squadPathPending(0)); // re-ordered from the new leader
+    runUntilHalted(w, g, 20 * 400);
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(length(w.soldierPosition(1) - dest) <= 0.25);
+}
+
+TEST_CASE("pathmove: a follower far behind its slot keeps the move going until it gets there") {
+    auto grid = GameplayGrid::create(128, 128);
+    REQUIRE(grid);
+    grid->rebuildCosts(openRules());
+    const GameplayGrid& g = *grid;
+    World w({.seed = 13, .grid = &g});
+    w.submit(spawnGeneric(GameplayGrid::cellCentre(60, 60), 3));
+    w.step();
+    WorldTestAccess::place(w, 2, GameplayGrid::cellCentre(60, 30)); // 60 m south of the leader
+    const Vec2 dest = GameplayGrid::cellCentre(60, 64);             // 8 m north
+    w.submit(move(0, dest, w.tick()));
+    std::uint32_t t = 0;
+    bool leaderThere = false;
+    do {
+        w.step();
+        ++t;
+        leaderThere |= length(w.soldierPosition(0) - dest) <= 0.25;
+    } while (w.squads()[0].moving && t < 20 * 200);
+    CHECK(leaderThere);
+    CHECK_FALSE(w.squads()[0].moving);
+    // The leader was there after ~5 s; the follower needed ~40 s to close 60 m, and the move waited for it.
+    CHECK(t > 20 * 25);
+    CHECK(length(w.soldierPosition(2) - dest) < 15);
 }

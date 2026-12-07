@@ -14,28 +14,7 @@
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
-
-namespace simcore {
-
-// Test-only set-up for states the design's tests start from ("set a soldier's value to 70"). Declared a
-// friend in world.h; never used by game code.
-struct WorldTestAccess {
-    static void setSuppression(World& w, std::uint32_t i, Scalar value, SuppressionState state, Tick last,
-                               std::optional<Vec2> threat) {
-        w.supp_[i] = value;
-        w.suppState_[i] = static_cast<std::uint8_t>(state);
-        w.lastSuppressedTick_[i] = last;
-        w.hasThreat_[i] = threat ? 1 : 0;
-        w.threatX_[i] = threat ? threat->x : 0;
-        w.threatY_[i] = threat ? threat->y : 0;
-    }
-    static void place(World& w, std::uint32_t i, Vec2 at) {
-        w.posX_[i] = w.goalX_[i] = at.x;
-        w.posY_[i] = w.goalY_[i] = at.y;
-    }
-};
-
-} // namespace simcore
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -89,15 +68,6 @@ Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Tick tick = 0) {
     c.target = at;
     c.unitType = unitType;
     return c;
-}
-
-// Every terrain class at normal speed for every mobility, no slope limit.
-TerrainRules openRules() {
-    TerrainRules r;
-    for (auto& row : r.multiplier)
-        row.fill(Scalar(1));
-    r.maxGradePct.fill(Scalar(1000));
-    return r;
 }
 
 GameplayGrid openGrid() {
