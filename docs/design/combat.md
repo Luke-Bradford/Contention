@@ -1,12 +1,14 @@
-# Combat rules (v1: #12, #83 and #84 built, #72 designed)
+# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
 `data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
 (#83: `simcore/src/los.cpp`, `world.cpp`). Cover (section 3) is **built** (#84: `coverAgainst` in
 `los.cpp`, the hit and block rolls in `World::fire`, tests in `simcore/tests/test_cover.cpp`).
-Suppression (section 4) is **designed here but not built yet** (#85). All #72 numbers are in `data/combat_rules.json` (schema
-`data/schema/combat_rules.schema.json`), and the sim issues that build them are listed at the end.
-Where a rule says "(built)" or "(#72)", that is its state: "(#72)" means designed, not built. Background and sources:
+Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
+in `simcore/tests/test_suppression.cpp`), with three parts deferred (4.7). All #72 numbers are in
+`data/combat_rules.json` (schema `data/schema/combat_rules.schema.json`), and the sim issues that build
+them are listed at the end. Where a rule says "(built)", it is in the sim; what is still to build is in
+4.7 and "Not yet". Background and sources:
 `docs/research/09-los-cover-suppression.md`.*
 
 Design aim: **the fight is decided by position, not just range.** A squad that walks across an open
@@ -241,9 +243,8 @@ heavy machine guns do, so the pen split is real. A real wall stops nearly everyt
 p = lerp(acc_short, acc_long, distance / range_m)     # built (#12)
   × (1 − min(opacity(S, T), 1))                       # built (#84): through 20 m of wood: × 0.6
   × cover(T vs S).hit_mult                            # built (#84)
-  × state(S).acc_mult                                 # #85: suppressed 0.6, pinned 0.3, else 1
+  × state(S).acc_mult                                 # built (#85): suppressed 0.6, pinned 0.3, else 1
 ```
-Until #85 builds suppression, `acc_mult` is 1 for every soldier.
 RNG draws per shot, in this order (the order is part of determinism):
 1. `u1` (always): hit if `u1 < p`.
 2. Only if hit **and** `block_chance > 0`: `u2`; the cover is struck if `u2 < block_chance`. Then the
@@ -279,7 +280,7 @@ T-COV-1 is in `simcore/tests/test_los.cpp`; T-COV-2, T-COV-3 and the rest are in
 
 ---
 
-## 4. Suppression (#72)
+## 4. Suppression (built, #85)
 
 Every ground soldier whose class is `suppressible` (infantry, engineers) has a **suppression value**
 0..`cap` (100) and a **state**: none, suppressed or pinned. A squad can also be **broken**. Vehicles are
@@ -352,7 +353,7 @@ broken). A squad that is not broken **breaks** when the mean ≥ `broken.enter_m
 pins its target and frightens its neighbours but leaves the mean near 50. Artillery and flanking fire
 break squads. Dropping every order while broken was the first draft; `orders.md` §6.2 softens it to
 "steer the run, don't stop it" until the PO decides after a playtest. A slower morale meter
-(casualties, leaders, isolation) is a later issue.
+(casualties, leaders, isolation) is a later issue. What #85 left for later is in 4.7.
 
 ### 4.5 Worked examples (suppression)
 - **MG on a man in the open.** GPMG at 200 rounds/min: a shot every round(1200/200) = 6 ticks, 6 points
@@ -386,15 +387,30 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
   but unbroken squad would fire), breaks the same tick: it fires no `Shot` while broken, moves
   west, and a player move order toward the threat sent while it is broken has no effect (the full
   order rules are T-ORD-10 in `orders.md`); once the mean decays below 40 it rallies and stops where it is.
+  Built (#85) except the "move order toward the threat" clause, which is #121's T-ORD-10 (4.7).
+
+### 4.7 Built and deferred (#85)
+Everything in 4.1 to 4.6 is built (#85, PR #142), read from `combat_rules.json` → `suppression`, with
+these three exceptions. Each is a rule above that the sim does differently **for now**; the issue named
+brings it in line, and nothing else needs to change.
+
+| Rule (section) | Designed | Built now | Brought in line by |
+| --- | --- | --- | --- |
+| Orders while broken (4.4; T-SUP-3's move-toward-threat clause) | `orders.md` §6.2 rule B: steer the run, drop Stop, Engage, Face and moves toward the threat with `OrderDropped` | not filtered: every player order applies to a broken squad as normal. The sim stores `Squad::broken`, `runFrom`, `hasRunFrom` for the filter | #121 (T-ORD-10) |
+| Fall-back pace (4.4) | fast pace, 2.4 m/s | "full speed" = 1.6 m/s, the one built foot speed (ignores `speed_mult`) | #118 (paces), then #121 |
+| Fall-back path (4.4) | through the normal pathfinder | straight line, like every World move order today; clamped into the map at the edge cell centres | when World move orders use A* paths (the fall-back is a normal move, so it gains pathing with Move) |
+
+Testing note: a weapon with `suppression` 0 gives no points, so a hit-rate test that must not see its
+target break and run uses such a weapon (`test_cover.cpp` does).
 
 ---
 
-## 5. Order of a tick (built + #72)
-1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2).
+## 5. Order of a tick (built)
+1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2; #121, not built, 4.7).
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).
 4. **Targets**: keep or pick (2.3); broken squads pick none.
-5. **Shots**: hit roll with cover and opacity (3.3, built) and suppression (#85); block roll (built);
+5. **Shots**: hit roll with cover and opacity (3.3, built) and suppression (built, #85); block roll (built);
    penetration (built).
    Shots resolve against the state at the start of the tick.
 6. **Apply** damage (built), suppression gains (4.1), casualty suppression for this tick's deaths.
@@ -411,12 +427,23 @@ New state, all in `World::stateHash()`: suppression value, state, `lastSuppresse
 cover is `none` (`hit_mult` 1.0, no `u2`) and opacity is 0. Those hashes did **not** change with #84.
 A run that fights on a map (map 01 with orders, later scenarios) does depend on cover: the extra draw
 and the multipliers change its hash, and the sim PR that adds such a run records it. Suppression (#85)
-changes state on every run with shots, so #85 does change the armed hash.
+changes state on every run with shots, so #85 changed the armed hash.
+
+**Reference hashes after suppression (#85, PR #142;** Windows MSVC, same on every CI platform**):**
+
+| Run | Before #85 | After #85 | Why |
+| --- | --- | --- | --- |
+| movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `76cda54d73d1205f` | `76cda54d73d1205f` | no combat rules: unchanged |
+| armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `7757853fa0eed708` | `72cfdd6748611779` | suppression changes the fight |
+| demo `simcli --seed 1 --ticks 2400 --data data --demo 1` | `1774d081b18083fc` | `85c81c7550191978` | same |
+| map-file `simcli --seed 1 --ticks 2400 --data data --map-file data/maps/greybox_01/map.json --scenario demo` | `81b26a64452fca69` | `d140409713bd47f1` | no shots; only the new hash inputs (suppression rules in the data hash, new state in the state hash) |
+
+`STATUS.md` holds the current hashes; this table records what #85 changed and why.
 
 ## Events
 `World::events()` lists what happened in the last step: `Shot`, `Hit`, `Kill` (built), and
-`CoverHit` (built, #84), each with the shooter, target and weapon. #72 also adds `StateChanged` (soldier,
-new state) and `SquadBroken` / `SquadRallied` (squad); `orders.md` (#115) adds `OrderDropped` (squad,
+`CoverHit` (built, #84), each with the shooter, target and weapon; `StateChanged` (soldier, new state)
+and `SquadBroken` / `SquadRallied` (squad) (built, #85); `orders.md` (#115) adds `OrderDropped` (squad,
 command type). Presentation uses them for tracers, impacts,
 sounds, deaths and UI. They are output only, never read by the sim, and not part of the state hash.
 

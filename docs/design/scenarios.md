@@ -44,7 +44,7 @@ Soldier `i` is **present** on point P this tick if all hold:
 1. alive (`hp > 0`);
 2. on foot: its unit class is `infantry` or `engineer`, or it is a generic soldier (no unit type).
    Vehicles, helicopters and drones never count, for either side, even to contest;
-3. its squad is not broken (`combat.md` §4.4; until #85 is built no squad is broken);
+3. its squad is not broken (`combat.md` §4.4, built by #85);
 4. its owner is side A's or side B's player;
 5. `(x − Px)² + (y − Py)² ≤ radius_m²`, with the soldier's position after this tick's movement, in
    `Scalar`. On the circle counts.

@@ -20,7 +20,7 @@ abilities (smoke, grenades), queued waypoints (§8).
 | fire mode | when a squad's members may pick targets: fire at will, return fire, hold fire (§4) |
 | focus | an enemy squad the player told this squad to shoot first (§4.3) |
 | contact | a member *could* engage someone: a living enemy ground soldier is spotted by its side, within the member's weapon range, and `opacity < 1` (`combat.md` §2.3), whatever the fire mode |
-| broken, pinned, suppressed | suppression states, `combat.md` §4 (designed; built by #85) |
+| broken, pinned, suppressed | suppression states, `combat.md` §4 (built, #85; orders while broken are #121) |
 | `OrderDropped` | new output event (squad, command type): a valid order for the player's own squad that a rule refused. Same channel as `SquadBroken`; never read by the sim |
 
 ## 2. The order set
@@ -186,7 +186,7 @@ Squad centroid (100, 100); nearest spotted enemy at (100, 200) (no suppression y
 shooting. With #85, a pinned member keeps 2.4 m/s; a pinned member given `Move` fast instead crawls at 0.48.
 
 ### 6.2 Broken squads and orders: the open taste call
-`combat.md` §4.4 (designed, #85) says: *while broken, the player's orders to the squad are dropped.* The
+`combat.md` §4.4 (built, #85; the orders filter is #121) says: *while broken, the player's orders to the squad are dropped.* The
 PO has not decided whether that is right. Options:
 
 | | Rule while broken | For | Against |
