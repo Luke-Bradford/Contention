@@ -50,6 +50,7 @@ if(SIMCORE_BUILD_TESTS)
 
     add_executable(simcore_tests
         tests/test_main.cpp
+        tests/test_combat.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
         tests/test_path.cpp

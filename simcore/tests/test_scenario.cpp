@@ -51,3 +51,25 @@ TEST_CASE("reference scenario: zero map size is well-defined") {
     CHECK(a.soldierCount() == 12);
     CHECK(a.stateHash() == runReferenceScenario(s).stateHash());
 }
+
+#ifdef CONTENTION_DATA_DIR
+#include "simcore/data.h"
+
+TEST_CASE("reference scenario: with data, squads are rifle-role units and they fight") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    const ReferenceScenario s{.seed = 2, .squads = 40, .size = 4, .ticks = 600, .mapSizeM = 600, .data = &r.tables};
+    const World a = runReferenceScenario(s);
+    CHECK(a.stateHash() == runReferenceScenario(s).stateHash());
+    REQUIRE(a.soldierCount() > 40 * 4); // sizes come from the units (7-9), not s.size
+    int dead = 0;
+    for (std::uint32_t i = 0; i < a.soldierCount(); ++i) {
+        CHECK(r.tables.units[a.soldierUnitType(i)].role == UnitRole::Rifle);
+        dead += !a.soldierAlive(i);
+    }
+    CHECK(dead > 0);
+    ReferenceScenario unarmed = s;
+    unarmed.data = nullptr;
+    CHECK(runReferenceScenario(unarmed).stateHash() != a.stateHash());
+}
+#endif
