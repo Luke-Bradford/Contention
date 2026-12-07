@@ -216,6 +216,52 @@ class MapChecks(unittest.TestCase):
         self.assertIn("maps/greybox_01/scenario_demo.json: force 0 (adc_rifle_squad): (200, 500) is outside "
                       "player 0's start zone", self.scenario_errors())
 
+    # Victory block, scenarios.md §10 (#132). Each test asserts the exact error list.
+    W = "maps/greybox_01/scenario_demo.json"
+
+    def point(self, pid):
+        return next(p for p in self.scn["victory"]["points"] if p["id"] == pid)
+
+    def test_victory_needs_two_sides_with_forces(self):
+        self.scn["sides"].append({"player": 2, "faction": "adc", "start_zone": [[0, 0], [10, 0], [10, 10]]})
+        self.assertEqual(self.scenario_errors(),
+                         [f"{self.W}: victory needs exactly two sides, found 3",
+                          f"{self.W}: victory: player 2 has no forces (annihilated on tick 0)"])
+
+    def test_side_without_forces_fails(self):
+        self.scn["forces"] = [f for f in self.scn["forces"] if f["player"] != 1]
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: victory: player 1 has no forces (annihilated on tick 0)"])
+
+    def test_duplicate_point_id_fails(self):
+        self.point("village")["id"] = "farm"
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'farm': duplicate id"])
+
+    def test_circle_must_stay_inside_the_map(self):
+        self.point("farm")["at"] = [30, 385]  # touches x = 0: allowed (radius_m <= x)
+        self.assertEqual(self.scenario_errors(), [])
+        self.point("farm")["at"] = [29, 385]
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'farm': circle of radius 30 at (29, 385) leaves the map"])
+        self.point("farm")["at"] = [994, 385]  # 994 + 30 = size_m: out (x + radius_m < size_m)
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'farm': circle of radius 30 at (994, 385) leaves the map"])
+
+    def test_owner_must_be_a_side(self):
+        self.point("village")["owner"] = 5
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'village': owner 5 is not a side's player"])
+
+    def test_centre_in_building_fails(self):
+        self.point("farm")["at"] = [186, 400]  # farmhouse spans (176..196, 396..410)
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'farm': centre is inside building 'farmhouse'"])
+
+    def test_centre_on_water_cell_fails(self):
+        self.point("farm")["at"] = [149, 308]  # cell centre (149, 309): inside farm_pond (130..150, 300..316)
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: point 'farm': centre is on water 'farm_pond'"])
+        self.point("farm")["at"] = [150, 308]  # cell centre (151, 309): east of the pond's half-open edge
+        self.assertEqual(self.scenario_errors(), [])
+
+    def test_touching_circles_overlap(self):
+        self.point("village")["at"] = [266, 385]  # 60 m from the farm = r1 + r2: must be strictly more
+        self.assertEqual(self.scenario_errors(), [f"{self.W}: points 'farm' and 'village' overlap"])
+
     def test_rule_p_half_open_edges(self):
         square = [(0, 0), (4, 0), (4, 4), (0, 4)]
         self.assertTrue(self.mc.inside((0, 0), square))   # west/south edges are in
