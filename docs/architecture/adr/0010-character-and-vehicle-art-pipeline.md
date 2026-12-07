@@ -55,3 +55,20 @@ instanced vertex-animation meshes (AnimToTexture), so 2,000 soldiers fit the bud
 - All source assets stay out of git (ADR-0009). Only the scripts that build or modify them are
   committed. A licence manifest sits next to each downloaded set.
 - The PO's only remaining action for art is the one-time Epic sign-in (recorded in STATUS.md).
+
+## Addendum 2026-12-07: self-built, free only
+PO decision: no paid assets, and we build our own rather than lean on shelf content. **Track A is the
+plan; Track B (Epic account) is optional and nothing waits on it.** The PO no longer has an art action.
+
+The primitive-mesh kit (`tools/art/soldier/soldier.py`) proved the faction reads: colour, camo and ID
+markings are distinct at RTS distance. It also showed that its quality ceiling is a prototype. It stays as
+tooling for markings and variants. Realism comes from:
+- **Uniforms:** scripted garment patterns sewn onto the MPFB bodies with cloth simulation, and wrinkles
+  baked to normal maps.
+- **Gear and vehicles:** higher-fidelity scripted hard-surface modelling with high-to-low bakes and
+  wear/dirt masks.
+- **Surfaces:** CC0 scans (ambientCG; Poly Haven models, textures and skies).
+- **AI generators:** local image-to-3D and texture generators only after a licence check (Hunyuan3D is
+  excluded).
+
+Order: the environment (a ruined street at RTS height) first, because it carries most of the image.
