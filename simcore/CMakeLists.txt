@@ -21,6 +21,7 @@ add_library(simcore
     src/map.cpp
     src/path.cpp
     src/scenario.cpp
+    src/smoke.cpp
     src/vehicle.cpp
     src/victory.cpp
     src/world.cpp
@@ -72,6 +73,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_pathmove.cpp
         tests/test_rng.cpp
         tests/test_scenario.cpp
+        tests/test_smoke.cpp
         tests/test_world.cpp
         tests/test_formation.cpp
         tests/test_vehicle.cpp
@@ -100,6 +102,14 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_duel COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--duel|1|--ticks|2400" -DEXPECT_EXIT=0
             "-DEXPECT=launches [1-9][0-9]* impacts [1-9][0-9]*" -P ${SIMCLI_CHECK})
+        # T-SMK-10 (#195, combat.md 6.10): map 01's advance with every carrier using smoke at contact; the
+        # grenades and salvos go out (the counts and the hash are in the PR that added it).
+        add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DEXPECT_EXIT=0
+            "-DEXPECT=smoke [1-9][0-9]* dropped" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
+            "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2

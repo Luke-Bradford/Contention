@@ -81,6 +81,36 @@ struct Squad {
     Vec2 rangingPoint{};
     std::uint32_t rangedCount = 0;
     Tick setUpTick = 0;
+    // Smoke (#195, combat.md 6.1, 6.3): the squad's source and uses left, fixed at spawn from its unit type
+    // (smoke.unit_overrides first, then smoke.carriers by class; a generic spawn or a World without combat
+    // rules carries none), and the first tick it may use smoke again. Hashed with combat rules.
+    SmokeSource smokeSource = SmokeSource::None;
+    std::uint32_t smokeCharges = 0;
+    Tick smokeReadyTick = 0;
+};
+
+// One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
+// only in a World without one, where clouds cover nothing). rc, buildTicks, lifeTicks and fadeTicks come from
+// the source's data when the cloud is made (build, life and fade at least 1 tick).
+struct SmokeCloud {
+    std::uint32_t id = 0; // world counter, +1 per cloud
+    SmokeSource source = SmokeSource::None;
+    CellXY centre{};
+    Tick startTick = 0; // active from this tick on
+    std::uint32_t rc = 0;
+    Tick buildTicks = 1, lifeTicks = 1, fadeTicks = 1;
+};
+
+// A cloud as the presentation reads it (smokeClouds()): `radius` r(a) in cells and `density` d(a) at the
+// World's tick(); both 0 while the cloud waits to start.
+struct SmokeCloudView {
+    std::uint32_t id = 0;
+    SmokeSource source = SmokeSource::None;
+    CellXY centre{};
+    Tick startTick = 0;
+    Tick lifeTicks = 0;
+    std::uint32_t radius = 0;
+    Scalar density = 0;
 };
 
 // One indirect round between launch and impact (indirect-fire.md 3.6). Sim state, hashed.
@@ -138,7 +168,11 @@ enum class CombatEventType : std::uint8_t {
     // built. OrderDropped also covers a refused FireMission (3.1).
     RoundLaunched,
     Impact,
-    FireMissionComplete
+    FireMissionComplete,
+    // Smoke (#195, combat.md 6.3-6.4): SmokeLaunched (`squad`, `shooter` = the thrower or the vehicle,
+    // `smokeSource`, `at` = the ordered point P). OrderDropped also covers a refused Smoke. A cloud starting
+    // or ending emits nothing: the presentation reads smokeClouds().
+    SmokeLaunched
 };
 
 struct CombatEvent {
@@ -151,8 +185,9 @@ struct CombatEvent {
     std::uint32_t point = 0;                         // PointNeutralised / PointCaptured: index in file order
     PlayerId player = 0;                             // victory events: see above
     CommandType order = CommandType::Move;           // OrderDropped: the refused command's type
-    Vec2 at{};                                       // RoundLaunched: P; Impact: I
+    Vec2 at{};                                       // RoundLaunched, SmokeLaunched: P; Impact: I
     bool indirect = false;                           // Impact: true for an indirect round
+    SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -309,6 +344,14 @@ class World {
     // The he.weapons row for weapon index w, or nullptr (no combat rules, or no HE rule for that weapon).
     const HeWeaponRule* heRule(std::uint32_t weapon) const;
 
+    // Smoke (#195, combat.md 6.7), pure reads for the presentation, evaluated at tick(): what the next step's
+    // line of sight will read (step 1b cannot add a cloud active this tick, and drops exactly the expired
+    // ones). smokeClouds(): every cloud not yet expired, in id order, waiting ones included (radius and
+    // density 0). smokeDensity(c): the largest d of the active clouds covering cell c, 0 if none, outside the
+    // map or without a grid. The squad fields are on squads().
+    std::vector<SmokeCloudView> smokeClouds() const;
+    Scalar smokeDensity(CellXY c) const;
+
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
@@ -400,6 +443,15 @@ class World {
     void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat);
     // 5.2's p for soldier j (a soft target) against a burst at I; 0 at or beyond outer_m.
     Scalar blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const;
+    // Smoke (#195, combat.md 6); in smoke.cpp.
+    void orderSmoke(const Command& cmd); // 6.3-6.4, after the ownership check
+    // 6.2: append a cloud of `source` centred on cell `centre`, active from `startTick`; a full list first
+    // drops its lowest id. The one way clouds are made (orders and the test hook).
+    void addCloud(SmokeSource source, CellXY centre, Tick startTick);
+    void updateSmoke(); // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
+    // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and
+    // calls losOpacity() without the layer.
+    Scalar sightOpacity(CellXY a, CellXY b) const;
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
@@ -482,6 +534,17 @@ class World {
     std::vector<RoundInFlight> rounds_;
     std::uint32_t nextRoundId_ = 0;
     std::vector<std::uint32_t> heRuleOf_;
+
+    // Smoke (#195). Clouds in id order and the next id: hashed with combat rules. smokeLayer_ is smoke(c) per
+    // grid cell (y * width + x) for the current tick, rebuilt in step 1b from the clouds; smokeSet_ lists the
+    // cells it set last time (cleared on the next rebuild). Both derived, not hashed; empty without a grid or
+    // combat rules. smokeOverride_[unit] is the smoke.unit_overrides carrier of a unit index, if any
+    // (resolved from the hashed data at construction).
+    std::vector<SmokeCloud> clouds_;
+    std::uint32_t nextCloudId_ = 0;
+    std::vector<Scalar> smokeLayer_;
+    std::vector<std::uint32_t> smokeSet_;
+    std::vector<std::optional<SmokeCarrier>> smokeOverride_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;
