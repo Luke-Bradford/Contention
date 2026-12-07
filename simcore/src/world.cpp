@@ -467,18 +467,20 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     Scalar frac = distance / Scalar(w.rangeM);
     if (frac > Scalar(1)) frac = Scalar(1);
     Scalar p = w.accuracyShort + (w.accuracyLong - w.accuracyShort) * frac;
-    const CoverEffect* cover = nullptr;
+    CoverEffect cover{}; // without combat rules: no cover (hit_mult 1, never blocks)
     if (rules_) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
         const Scalar opacity = losOpacity(config_.grid, *rules_, from, at);
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
-        cover = &rules_->cover[static_cast<std::size_t>(
+        cover = rules_->cover[static_cast<std::size_t>(
             coverAgainst(config_.grid, *rules_, at, from, usesCover).cover)];
-        p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover->hitMult;
+        p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
     }
     if (!rng_.chance(p)) return;
+    // u2 is drawn whenever the cover can be struck, before the pen test: a round the cover cannot stop
+    // still uses it (combat.md 3.3), so the RNG stream does not depend on the weapon's penetration.
     const std::int32_t pen = std::max(w.kineticPen, w.hePen);
-    if (cover && cover->blockChance > 0 && rng_.chance(cover->blockChance) && pen <= cover->blockPen) {
+    if (cover.blockChance > 0 && rng_.chance(cover.blockChance) && pen <= cover.blockPen) {
         events_.push_back({CombatEventType::CoverHit, shooter, target, weapon});
         return;
     }

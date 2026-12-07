@@ -41,16 +41,17 @@ std::string repoCombatRules() {
     return ss.str();
 }
 
+// Built once without asserting inside the static initialiser; every caller checks the result.
 const DataTables& tables() {
-    static const DataTables t = [] {
-        DataLoadResult r;
-        parseWeaponsCsv(kWeapons, "w", r);
-        parseUnitsCsv(kUnits, "u", r);
-        parseCombatRulesJson(repoCombatRules(), "combat_rules.json", r);
-        REQUIRE(r.ok());
-        return r.tables;
+    static const DataLoadResult r = [] {
+        DataLoadResult out;
+        parseWeaponsCsv(kWeapons, "w", out);
+        parseUnitsCsv(kUnits, "u", out);
+        parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
+        return out;
     }();
-    return t;
+    REQUIRE(r.ok());
+    return r.tables;
 }
 
 Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType) {
@@ -178,7 +179,8 @@ TEST_CASE("cover: map 01's walls give heavy cover from the loaded feature layer"
         }
     REQUIRE(wall.x >= 0);
     const CellXY target{wall.x - 1, wall.y}, east{wall.x + 1, wall.y}, west{wall.x - 3, wall.y};
-    const CombatRules& rules = *tables().combat;
+    REQUIRE(real.tables.combat);
+    const CombatRules& rules = *real.tables.combat; // the same data the grid was loaded with
     CHECK(coverAgainst(&g, rules, target, east, true).cover == CoverClass::Heavy);
     CHECK(coverAgainst(&g, rules, target, west, true).cover != CoverClass::Heavy);
 
