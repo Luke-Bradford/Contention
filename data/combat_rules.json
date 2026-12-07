@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "doc": "Line of sight, spotting, cover and suppression (#72). Rules and worked examples: docs/design/combat.md. Not read by simcore until the role:sim issues land.",
+  "los": {
+    "peek_cells": 2,
+    "cover_reach_cells": 2
+  },
+  "spotting": {
+    "update_every_ticks": 5,
+    "memory_s": 3.0,
+    "fire_reveal_s": 3.0
+  },
+  "posture": {
+    "firing": 2.0,
+    "moving": 1.0,
+    "stationary": 0.6,
+    "pinned": 0.4
+  },
+  "cover": {
+    "none":  {"hit_mult": 1.0, "block_chance": 0.0, "block_pen": 0, "supp_mult": 1.0, "recovery_mult": 1.0},
+    "light": {"hit_mult": 0.7, "block_chance": 0.0, "block_pen": 0, "supp_mult": 0.8, "recovery_mult": 1.5},
+    "heavy": {"hit_mult": 0.6, "block_chance": 0.5, "block_pen": 2, "supp_mult": 0.5, "recovery_mult": 2.0}
+  },
+  "terrain": {
+    "open":   {"cover": "none",  "concealment": 0.0,  "opacity_per_m": 0.0},
+    "road":   {"cover": "none",  "concealment": 0.0,  "opacity_per_m": 0.0},
+    "track":  {"cover": "none",  "concealment": 0.0,  "opacity_per_m": 0.0},
+    "field":  {"cover": "none",  "concealment": 0.25, "opacity_per_m": 0.0},
+    "forest": {"cover": "light", "concealment": 0.5,  "opacity_per_m": 0.02},
+    "urban":  {"cover": "light", "concealment": 0.25, "opacity_per_m": 0.0},
+    "marsh":  {"cover": "none",  "concealment": 0.25, "opacity_per_m": 0.0},
+    "water":  {"cover": "none",  "concealment": 0.0,  "opacity_per_m": 0.0}
+  },
+  "features": {
+    "hedge":    {"cover": "light", "concealment": 0.6, "opacity": 1.0, "peek": true},
+    "wall":     {"cover": "heavy", "concealment": 0.3, "opacity": 0.0, "peek": true},
+    "building": {"cover": "heavy", "concealment": 0.5, "opacity": 1.0, "peek": false},
+    "hulk":     {"cover": "heavy", "concealment": 0.3, "opacity": 1.0, "peek": true}
+  },
+  "unit_classes": {
+    "infantry":   {"air": false, "spot_range_m": 400, "signature": 1.0, "suppressible": true,  "uses_cover": true},
+    "engineer":   {"air": false, "spot_range_m": 400, "signature": 1.0, "suppressible": true,  "uses_cover": true},
+    "mbt":        {"air": false, "spot_range_m": 600, "signature": 2.5, "suppressible": false, "uses_cover": false},
+    "ifv":        {"air": false, "spot_range_m": 600, "signature": 2.2, "suppressible": false, "uses_cover": false},
+    "apc":        {"air": false, "spot_range_m": 500, "signature": 2.0, "suppressible": false, "uses_cover": false},
+    "truck":      {"air": false, "spot_range_m": 300, "signature": 2.0, "suppressible": false, "uses_cover": false},
+    "artillery":  {"air": false, "spot_range_m": 300, "signature": 2.5, "suppressible": false, "uses_cover": false},
+    "aa":         {"air": false, "spot_range_m": 500, "signature": 2.2, "suppressible": false, "uses_cover": false},
+    "helicopter": {"air": true,  "spot_range_m": 0,   "signature": 0.0, "suppressible": false, "uses_cover": false},
+    "drone":      {"air": true,  "spot_range_m": 0,   "signature": 0.0, "suppressible": false, "uses_cover": false}
+  },
+  "suppression": {
+    "cap": 100,
+    "near_miss_radius_m": 6.0,
+    "near_miss_frac": 0.5,
+    "casualty_points": 10,
+    "casualty_radius_m": 15.0,
+    "quiet_s": 2.0,
+    "decay_per_s": 4.0,
+    "rally_s": 8.0,
+    "rally_mult": 2.0,
+    "states": {
+      "suppressed": {"enter": 25, "exit": 15, "acc_mult": 0.6, "cooldown_mult": 1.0, "speed_mult": 0.75},
+      "pinned":     {"enter": 60, "exit": 45, "acc_mult": 0.3, "cooldown_mult": 2.0, "speed_mult": 0.2}
+    },
+    "broken": {"enter_mean": 80, "exit_mean": 40, "fallback_m": 50.0}
+  }
+}
