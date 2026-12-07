@@ -340,8 +340,8 @@ data (0.78 casualties per non-burning tank). **Fun first:** 0.25 for a brew-up i
   weapon); `VehicleDamaged` (vehicle, outcome); `CrewBailed` (vehicle, squad or none, count). `Hit` and
   `Kill` stay as built.
 - **Hashes:** the design PR changes none: the loader reads only named keys of `combat_rules.json`, so
-  the new `vehicle_damage` block is ignored until sim A reads it (checked on the home server: demo
-  `1774d081b18083fc` and armed `--map 2000` `7757853fa0eed708`, same as `main`). Sim A changes the demo
+  the new `vehicle_damage` block is ignored until sim A reads it (checked on the home server: demo and
+  armed `--map 2000` hashes same as `main`; current values in `STATUS.md`'s determinism row). Sim A changes the demo
   hash (tanks fight there: `u3`/`u4` draws, outcomes). Sim B changes every `--data` hash (six new
   `units.csv` rows are new data content) and the demo again (bail-out draws, new squads). Each PR records
   its new reference hashes.

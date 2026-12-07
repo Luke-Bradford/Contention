@@ -431,16 +431,18 @@ A run that fights on a map (map 01 with orders, later scenarios) does depend on 
 and the multipliers change its hash, and the sim PR that adds such a run records it. Suppression (#85)
 changes state on every run with shots, so #85 changed the armed hash.
 
-**Reference hashes after suppression (#85, PR #142;** Windows MSVC, same on every CI platform**):**
+**What suppression (#85, PR #142) changed in the reference runs:**
 
-| Run | Before #85 | After #85 | Why |
-| --- | --- | --- | --- |
-| movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `76cda54d73d1205f` | `76cda54d73d1205f` | no combat rules: unchanged |
-| armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `7757853fa0eed708` | `72cfdd6748611779` | suppression changes the fight |
-| demo `simcli --seed 1 --ticks 2400 --data data --demo 1` | `1774d081b18083fc` | `85c81c7550191978` | same |
-| map-file `simcli --seed 1 --ticks 2400 --data data --map-file data/maps/greybox_01/map.json --scenario demo` | `81b26a64452fca69` | `d140409713bd47f1` | no shots; only the new hash inputs (suppression rules in the data hash, new state in the state hash) |
+| Run | Changed by #85? | Why |
+| --- | --- | --- |
+| movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | no | no combat rules |
+| armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | yes | suppression changes the fight |
+| demo `simcli --seed 1 --ticks 2400 --data data --demo 1` | yes | same |
+| map-file `simcli --seed 1 --ticks 2400 --data data --map-file data/maps/greybox_01/map.json --scenario demo` | yes | no shots; only the new hash inputs (suppression rules in the data hash, new state in the state hash) |
 
-`STATUS.md` holds the current hashes; this table records what #85 changed and why.
+**Current hash values: `STATUS.md`, determinism row** (CI's `cross-platform-determinism` log shows
+the same). Design docs give command lines and say whether a rule changes them, never the values:
+every sim change would make a copied value stale.
 
 ## Events
 `World::events()` lists what happened in the last step: `Shot`, `Hit`, `Kill` (built), and
