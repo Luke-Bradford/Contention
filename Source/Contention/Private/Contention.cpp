@@ -10,9 +10,9 @@ DEFINE_LOG_CATEGORY(LogContention);
 namespace
 {
 // Bounds for Contention.SimSelfTest arguments, so a typo cannot hang the editor or exhaust memory.
-constexpr int32 MaxSquads = 10000;
-constexpr int32 MaxSquadSize = 64;
-constexpr int32 MaxTicks = 200000; // ~3 h of game time at 20 Hz
+constexpr uint64 MaxSquads = 10000;
+constexpr uint64 MaxSquadSize = 64;
+constexpr uint64 MaxTicks = 200000; // ~3 h of game time at 20 Hz
 
 // Strict parse of a console argument: decimal digits only (no sign, no trailing text), at most 18 of
 // them so the value always fits, and within [Min, Max]. Returns false on anything else.
@@ -51,7 +51,7 @@ void RunSimSelfTest(const TArray<FString>& Args)
 		if (!ParseBounded(Args[0], 0, 999999999999999999ull, Seed) || !ParseBounded(Args[1], 1, MaxSquads, Squads)
 			|| !ParseBounded(Args[2], 1, MaxSquadSize, Size) || !ParseBounded(Args[3], 1, MaxTicks, Ticks))
 		{
-			UE_LOG(LogContention, Warning, TEXT("SimSelfTest: whole numbers only; seed 0-999999999999999999, squads 1-%d, size 1-%d, ticks 1-%d"),
+			UE_LOG(LogContention, Warning, TEXT("SimSelfTest: whole numbers only; seed 0-999999999999999999, squads 1-%llu, size 1-%llu, ticks 1-%llu"),
 				MaxSquads, MaxSquadSize, MaxTicks);
 			return;
 		}

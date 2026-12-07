@@ -6,12 +6,12 @@ namespace simcore {
 
 void submitReferenceScenario(World& world, const ReferenceScenario& s) {
     Rng script(s.seed ^ 0xC0FFEEull);
-    const Scalar mapSize = 8000; // 8 km battle map
+    const Scalar mapSize = Scalar(s.mapSizeM);
     for (std::uint32_t q = 0; q < s.squads; ++q) {
         Command c;
         c.player = PlayerId(q % 2);
         c.type = CommandType::SpawnSquad;
-        c.target = {Scalar(script.below(8000)), Scalar(script.below(8000))};
+        c.target = {Scalar(script.below(s.mapSizeM)), Scalar(script.below(s.mapSizeM))};
         c.count = s.size;
         world.submit(c);
     }
