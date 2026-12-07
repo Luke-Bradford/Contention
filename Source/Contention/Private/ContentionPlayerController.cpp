@@ -73,17 +73,36 @@ void AContentionPlayerController::BeginPlay()
 		Schedule.StableSort([](const FScheduled& A, const FScheduled& B) { return A.Seconds < B.Seconds; });
 	}
 	StartSeconds = GetWorld()->GetTimeSeconds();
+	LoadSettings();
+}
 
-	const UContentionOrderSettings* Config = GetDefault<UContentionOrderSettings>();
-	const FString Problem = Config->Validate(GetDefault<UContentionCameraSettings>());
-	if (!Problem.IsEmpty())
+bool AContentionPlayerController::LoadSettings()
+{
+	// SetupInputComponent runs before BeginPlay, so whichever comes first validates; the answer is kept.
+	if (!bSettingsChecked)
 	{
-		UE_LOG(LogContention, Error, TEXT("Orders: [/Script/Contention.ContentionOrderSettings] in "
-										  "Config/DefaultGame.ini is unusable (%s); no selection or orders."),
-			*Problem);
-		return;
+		bSettingsChecked = true;
+		const UContentionOrderSettings* Config = GetDefault<UContentionOrderSettings>();
+		const UContentionCameraSettings* CameraConfig = GetDefault<UContentionCameraSettings>();
+		const FString Problem = Config->Validate(CameraConfig);
+		if (!Problem.IsEmpty())
+		{
+			UE_LOG(LogContention, Error, TEXT("Orders: [/Script/Contention.ContentionOrderSettings] in "
+											  "Config/DefaultGame.ini is unusable (%s); no selection or orders."),
+				*Problem);
+		}
+		else if (CameraConfig->BoundsHalfExtentMetres <= 0.f)
+		{
+			UE_LOG(LogContention, Error, TEXT("Orders: the camera's BoundsHalfExtentMetres (the playable area) must be "
+											  "positive; no selection or orders."));
+		}
+		else
+		{
+			Settings = Config;
+			BoundsHalfExtentMetres = CameraConfig->BoundsHalfExtentMetres;
+		}
 	}
-	Settings = Config;
+	return Settings != nullptr;
 }
 
 void AContentionPlayerController::RunScheduled()
@@ -100,7 +119,7 @@ void AContentionPlayerController::RunScheduled()
 
 void AContentionPlayerController::BuildInput()
 {
-	const UContentionOrderSettings* Config = GetDefault<UContentionOrderSettings>();
+	const UContentionOrderSettings* Config = Settings; // validated (LoadSettings)
 	Mapping = NewObject<UInputMappingContext>(this, TEXT("OrdersMapping"));
 	SelectAction = MakeAction(this, TEXT("Select"));
 	MoveAction = MakeAction(this, TEXT("Move"));
@@ -115,6 +134,10 @@ void AContentionPlayerController::BuildInput()
 void AContentionPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
+	if (!LoadSettings())
+	{
+		return; // invalid config (logged): bind no keys at all, so nothing is swallowed
+	}
 	UEnhancedInputComponent* Input = Cast<UEnhancedInputComponent>(InputComponent);
 	UEnhancedInputLocalPlayerSubsystem* Subsystem =
 		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
@@ -246,7 +269,8 @@ void AContentionPlayerController::SelectAt(FVector2D From, FVector2D To, bool bA
 			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
 				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
 			{
-				Marks.Add({Pixel, Q});			}
+				Marks.Add({Pixel, Q});
+			}
 		}
 	}
 
@@ -308,18 +332,33 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	{
 		return;
 	}
-	OrderMove(FVector2f(Ground.X / CmPerMetre, Ground.Y / CmPerMetre));
-	LastOrderWhere = Ground;
-	LastOrderTime = GetWorld()->GetTimeSeconds();
+	if (OrderMove(FVector2f(Ground.X / CmPerMetre, Ground.Y / CmPerMetre)))
+	{
+		LastOrderWhere = Ground; // flash only for an order that was actually given
+		LastOrderTime = GetWorld()->GetTimeSeconds();
+	}
 }
 
-void AContentionPlayerController::OrderMove(FVector2f TargetMetres)
+bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 {
 	UContentionSimSubsystem* Sim = GetSim();
-	SetSelection(Selection); // drop squads that died since they were selected
-	if (!Sim || !Settings || Selection.IsEmpty())
+	if (!Sim || !Settings)
 	{
-		return;
+		return false;
+	}
+	// Only finite points inside the playable area (the camera's bounds) become orders: a console typo ("nan") or a
+	// trace that hit something far off the map must not reach the sim.
+	if (!FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
+		|| FMath::Abs(TargetMetres.X) > BoundsHalfExtentMetres || FMath::Abs(TargetMetres.Y) > BoundsHalfExtentMetres)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: (%.1f, %.1f) m is outside the map (+-%.0f m); no order"),
+			TargetMetres.X, TargetMetres.Y, BoundsHalfExtentMetres);
+		return false;
+	}
+	SetSelection(Selection); // drop squads that died since they were selected
+	if (Selection.IsEmpty())
+	{
+		return false;
 	}
 	const simcore::World& World = *Sim->GetSim();
 	TArray<FVector2f> Centres;
@@ -353,6 +392,7 @@ void AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 	}
 	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m on tick %u"), *SquadList(Selection),
 		TargetMetres.X, TargetMetres.Y, RunsOn);
+	return true;
 }
 
 void AContentionPlayerController::OnStop(const FInputActionValue&)
@@ -363,8 +403,12 @@ void AContentionPlayerController::OnStop(const FInputActionValue&)
 void AContentionPlayerController::OrderStop()
 {
 	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings)
+	{
+		return;
+	}
 	SetSelection(Selection);
-	if (!Sim || !Settings || Selection.IsEmpty())
+	if (Selection.IsEmpty())
 	{
 		return;
 	}
@@ -441,7 +485,8 @@ FAutoConsoleCommandWithWorldAndArgs MoveCommand(TEXT("Contention.Move"),
 		AContentionPlayerController* PC = FindController(World);
 		float X = 0.f;
 		float Y = 0.f;
-		if (PC && Args.Num() == 2 && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1]))
+		if (PC && Args.Num() == 2 && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1])
+			&& FMath::IsFinite(X) && FMath::IsFinite(Y))
 		{
 			PC->OrderMove(FVector2f(X, Y));
 		}
@@ -462,7 +507,7 @@ bool ParsePixels(const TArray<FString>& Args, int32 Count, TArray<float>& Out, b
 	Out.SetNum(Count);
 	for (int32 I = 0; I < Count; ++I)
 	{
-		if (!LexTryParseString(Out[I], *Args[I]))
+		if (!LexTryParseString(Out[I], *Args[I]) || !FMath::IsFinite(Out[I]))
 		{
 			return false;
 		}

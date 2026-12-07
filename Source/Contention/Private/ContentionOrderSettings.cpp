@@ -48,6 +48,7 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 	};
 	TArray<FNamedKeys> All = {{TEXT("SelectKeys"), &SelectKeys}, {TEXT("MoveKeys"), &MoveKeys},
 		{TEXT("StopKeys"), &StopKeys}, {TEXT("AddToSelectionKeys"), &AddToSelectionKeys}};
+	const int32 OrderLists = All.Num(); // the camera's lists are appended after these
 	if (Camera)
 	{
 		All.Append({{TEXT("camera PanForwardKeys"), &Camera->PanForwardKeys},
@@ -57,7 +58,7 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 			{TEXT("camera RotateRightKeys"), &Camera->RotateRightKeys},
 			{TEXT("camera ToggleFollowKeys"), &Camera->ToggleFollowKeys}});
 	}
-	for (int32 I = 0; I < 4; ++I) // each order list against every list after it (camera lists among themselves: #10)
+	for (int32 I = 0; I < OrderLists; ++I) // each order list against every list after it (camera vs camera: #10)
 	{
 		for (int32 J = I + 1; J < All.Num(); ++J)
 		{

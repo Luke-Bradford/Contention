@@ -46,10 +46,12 @@ public:
 	// The same orders without the screen. Squads that are not the local player's, or have nobody left alive, are
 	// dropped from a selection.
 	void SelectSquads(TConstArrayView<uint32> Squads);
-	void OrderMove(FVector2f TargetMetres);
+	// False (nothing sent) if there is no battle or selection, or the point is not finite or is off the map.
+	bool OrderMove(FVector2f TargetMetres);
 	void OrderStop();
 
 private:
+	bool LoadSettings(); // validates the config once; false (logged) if unusable
 	void BuildInput();
 	void OnSelectPressed(const FInputActionValue& Value);
 	void OnSelectReleased(const FInputActionValue& Value);
@@ -69,7 +71,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> StopAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 
-	const UContentionOrderSettings* Settings = nullptr; // null if the config is invalid: no selection, no orders
+	const UContentionOrderSettings* Settings = nullptr; // null if the config is invalid: no keys, selection or orders
+	bool bSettingsChecked = false;
+	float BoundsHalfExtentMetres = 0.f; // playable area, from the camera settings: orders outside it are dropped
 	TArray<uint32> Selection; // squad indices, ascending
 	int32 SelectionBattle = 0; // UContentionSimSubsystem::GetBattleSerial() the selection belongs to
 	FVector2D PressPixel = FVector2D::ZeroVector;
