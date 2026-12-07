@@ -192,9 +192,10 @@ categories, real crew-loss rates), fun first in the numbers (each one bent for f
 ### 8.2 Facing
 For shooter S at position Ps hitting target T at Pt with heading h:
 ```
-if weapon id is in vehicle_damage.top_attack_weapons:  facing = top
 d = Ps − Pt;  dist = |d|;  c = dot(h, d)
-if dist == 0:                    facing = front
+if weapon id is in vehicle_damage.top_attack_weapons:
+                                 facing = top       # checked first; nothing below overrides it
+elif dist == 0:                  facing = front
 elif c ≥ cosF × dist:            facing = front     # within front_half_arc_deg (40°) of the nose
 elif c ≤ −cosR × dist:           facing = rear      # within rear_half_arc_deg (30°) of the tail
 else:                            facing = side
@@ -329,7 +330,8 @@ data (0.78 casualties per non-burning tank). **Fun first:** 0.25 for a brew-up i
 
 ### 8.7 New state, events, hash
 - Per soldier, only for armoured targets: `immobilised` (bool), `disarmed` (bool), `shakenUntil` (tick).
-  All in `World::stateHash()`, hashed inside the existing `drives_` block (§ built hash) so infantry-only
+  All in `World::stateHash()`, hashed inside the existing `if (drives_[i])` block of `World::stateHash()` (where heading and speed
+  are hashed) so infantry-only
   runs keep their hash. Per-tick marks are cleared every tick and need not be hashed.
 - Events (output only, never read by the sim, not hashed): `Bounce`, `Penetration` (shooter, target,
   weapon); `VehicleDamaged` (vehicle, outcome); `CrewBailed` (vehicle, squad or none, count). `Hit` and

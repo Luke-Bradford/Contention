@@ -72,7 +72,7 @@ change.
   K-kill definitions.
 - [weaponsandwarfare.com: anti-tank warfare](https://weaponsandwarfare.com/?p=4054): firepower kill =
   gun or fire control; partial kills.
-- [Main battle tank (Wikipedia)](https://Www.Wikipedia.org/wiki/Battle_tank): frontal 60° arc weighting.
+- [Main battle tank (Wikipedia)](https://en.wikipedia.org/wiki/Main_battle_tank): frontal 60° arc weighting.
 - [Dupuy Institute: U.S. tank losses and crew casualties in WWII](https://dupuyinstitute.org/2016/08/26/u-s-tank-losses-and-crew-casualties-in-world-war-ii/):
   0.78 vs 1.28 casualties per tank.
 - [Military Machine: Tiger vs Sherman](https://militarymachine.com/tiger-vs-sherman-tank): summary of
