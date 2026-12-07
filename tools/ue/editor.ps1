@@ -17,10 +17,15 @@ if ($BuildOnly) { exit 0 }
 
 if ($SelfTest) {
     $log = Join-Path (Split-Path $project) "Saved\Logs\selftest.log"
+    Remove-Item $log -ErrorAction Ignore   # never read a previous run's result
     & "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $project /Engine/Maps/Templates/OpenWorld -game -nullrhi `
         -unattended -nosplash -nosound "-ExecCmds=Contention.SimSelfTest,quit" -log "-abslog=$log" | Out-Null
-    $line = Select-String -Path $log -Pattern "SimSelfTest seed" | Select-Object -Last 1
-    if (-not $line) { Write-Error "SimSelfTest did not run; see $log" -ErrorAction Continue; exit 1 }
+    $code = $LASTEXITCODE
+    $line = if (Test-Path $log) { Select-String -Path $log -Pattern "SimSelfTest seed" | Select-Object -Last 1 }
+    if ($code -ne 0 -or -not $line) {
+        Write-Error "SimSelfTest failed (editor exit $code); see $log" -ErrorAction Continue
+        exit 1
+    }
     Write-Output $line.Line
     exit 0
 }

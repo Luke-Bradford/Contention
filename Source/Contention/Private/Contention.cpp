@@ -9,9 +9,30 @@ DEFINE_LOG_CATEGORY(LogContention);
 
 namespace
 {
+// Bounds for Contention.SimSelfTest arguments, so a typo cannot hang the editor or exhaust memory.
 constexpr int32 MaxSquads = 10000;
 constexpr int32 MaxSquadSize = 64;
 constexpr int32 MaxTicks = 200000; // ~3 h of game time at 20 Hz
+
+// Strict parse of a console argument: decimal digits only (no sign, no trailing text), at most 18 of
+// them so the value always fits, and within [Min, Max]. Returns false on anything else.
+bool ParseBounded(const FString& Arg, uint64 Min, uint64 Max, uint64& Out)
+{
+	if (Arg.IsEmpty() || Arg.Len() > 18)
+	{
+		return false;
+	}
+	for (const TCHAR C : Arg)
+	{
+		if (!FChar::IsDigit(C))
+		{
+			return false;
+		}
+	}
+	Out = FCString::Strtoui64(*Arg, nullptr, 10);
+	return Out >= Min && Out <= Max;
+}
+
 // Contention.SimSelfTest [seed squads size ticks]
 // Runs simcore's reference scenario inside Unreal and logs the final state hash. It must equal
 // `simcli --seed S --squads Q --size N --ticks T` from the CMake build (ADR-0003); the default
@@ -26,16 +47,15 @@ void RunSimSelfTest(const TArray<FString>& Args)
 	}
 	if (Args.Num() == 4)
 	{
-		// Bounded so a typo cannot hang the editor or exhaust memory (input is from the dev console).
-		const int64 Squads = FCString::Atoi64(*Args[1]);
-		const int64 Size = FCString::Atoi64(*Args[2]);
-		const int64 Ticks = FCString::Atoi64(*Args[3]);
-		if (Squads < 1 || Squads > MaxSquads || Size < 1 || Size > MaxSquadSize || Ticks < 1 || Ticks > MaxTicks)
+		uint64 Seed = 0, Squads = 0, Size = 0, Ticks = 0;
+		if (!ParseBounded(Args[0], 0, 999999999999999999ull, Seed) || !ParseBounded(Args[1], 1, MaxSquads, Squads)
+			|| !ParseBounded(Args[2], 1, MaxSquadSize, Size) || !ParseBounded(Args[3], 1, MaxTicks, Ticks))
 		{
-			UE_LOG(LogContention, Warning, TEXT("SimSelfTest: squads 1-%d, size 1-%d, ticks 1-%d"), MaxSquads, MaxSquadSize, MaxTicks);
+			UE_LOG(LogContention, Warning, TEXT("SimSelfTest: whole numbers only; seed 0-999999999999999999, squads 1-%d, size 1-%d, ticks 1-%d"),
+				MaxSquads, MaxSquadSize, MaxTicks);
 			return;
 		}
-		Scenario.seed = FCString::Strtoui64(*Args[0], nullptr, 10);
+		Scenario.seed = Seed;
 		Scenario.squads = static_cast<uint32>(Squads);
 		Scenario.size = static_cast<uint32>(Size);
 		Scenario.ticks = static_cast<uint32>(Ticks);
