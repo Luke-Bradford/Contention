@@ -9,6 +9,7 @@
       "playstyle": "expensive, few, deadly: call in precision fires and helicopters, win with information",
       "colour": "#3B6EA5",
       "art": {
+        "pattern": "organic",
         "camo_family": "tidewater: five-colour multi-terrain (coyote, olive, khaki, brown, pale sand)",
         "palette": [
           "#8A7A5C",
@@ -31,6 +32,7 @@
       "playstyle": "solid all-rounder: dig in, breach, hold ground with IFVs and engineers",
       "colour": "#4E8A4B",
       "art": {
+        "pattern": "dots",
         "camo_family": "fernwald: three-colour dot pattern on dark green",
         "palette": [
           "#3E4A32",
@@ -52,6 +54,7 @@
       "playstyle": "heavy hammer: artillery and armour in mass, jam the enemy, accept losses",
       "colour": "#A33B3B",
       "art": {
+        "pattern": "digital",
         "camo_family": "taiga: small grey-green digital",
         "palette": [
           "#5B6352",
@@ -73,6 +76,7 @@
       "playstyle": "swarm and see: drones everywhere, rocket artillery on what they find",
       "colour": "#C08A2E",
       "art": {
+        "pattern": "angular",
         "camo_family": "lattice: blue-green angular digital",
         "palette": [
           "#4F5B4D",
@@ -94,6 +98,7 @@
       "playstyle": "home ground: cheap militia and ambushes, civilian vehicles pressed into service, know the terrain",
       "colour": "#7A6A9C",
       "art": {
+        "pattern": "woodland",
         "camo_family": "mixed: old woodland plus newer donated multi-terrain; militia in civilian jackets",
         "palette": [
           "#4B5136",
@@ -113,8 +118,9 @@
       "analogue": "private military contractor",
       "doctrine": "small elite teams, commercial vehicles, heavy drone and sensor use",
       "playstyle": "contract war: tiny, expensive, highly trained teams that pay for objectives, not territory",
-      "colour": "#3A3A3A",
+      "colour": "#2DB7C4",
       "art": {
+        "pattern": "solid",
         "camo_family": "none: black, charcoal and ranger green; plate carriers over civilian softshells",
         "palette": [
           "#1E1F1D",

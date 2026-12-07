@@ -2,43 +2,120 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Contention factions (ADR-0008; art direction: docs/design/factions.md)",
   "type": "object",
-  "required": ["factions", "setting"],
+  "required": [
+    "factions",
+    "setting"
+  ],
   "properties": {
-    "_note": {"type": "string"},
+    "_note": {
+      "type": "string"
+    },
     "factions": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "analogue", "doctrine", "playstyle", "colour", "art"],
+        "required": [
+          "id",
+          "name",
+          "analogue",
+          "doctrine",
+          "playstyle",
+          "colour",
+          "art"
+        ],
         "properties": {
-          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-          "name": {"type": "string", "minLength": 1},
-          "analogue": {"type": "string"},
-          "doctrine": {"type": "string"},
-          "playstyle": {"type": "string"},
-          "colour": {"$ref": "#/$defs/hex", "description": "UI side colour (outlines, icons, minimap)"},
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "analogue": {
+            "type": "string",
+            "minLength": 1
+          },
+          "doctrine": {
+            "type": "string",
+            "minLength": 1
+          },
+          "playstyle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "colour": {
+            "$ref": "#/$defs/hex",
+            "description": "UI side colour (outlines, icons, minimap)"
+          },
           "art": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["camo_family", "palette", "kit", "vehicle_paint", "id_marking", "id_colour"],
+            "required": [
+              "pattern",
+              "camo_family",
+              "palette",
+              "kit",
+              "vehicle_paint",
+              "id_marking",
+              "id_colour"
+            ],
             "properties": {
-              "camo_family": {"type": "string"},
-              "palette": {"type": "array", "minItems": 2, "maxItems": 6, "items": {"$ref": "#/$defs/hex"},
-                          "description": "uniform/camo base colours, used by the camo material generator"},
-              "kit": {"type": "string"},
-              "vehicle_paint": {"type": "string"},
-              "id_marking": {"type": "string"},
-              "id_colour": {"$ref": "#/$defs/hex", "description": "physical ID tape/band colour on models"}
+              "pattern": {
+                "enum": [
+                  "organic",
+                  "dots",
+                  "digital",
+                  "angular",
+                  "woodland",
+                  "solid"
+                ],
+                "description": "camo generator style (tools/art/camo.py)"
+              },
+              "camo_family": {
+                "type": "string",
+                "minLength": 1
+              },
+              "palette": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 6,
+                "items": {
+                  "$ref": "#/$defs/hex"
+                },
+                "description": "uniform/camo base colours, used by the camo material generator"
+              },
+              "kit": {
+                "type": "string",
+                "minLength": 1
+              },
+              "vehicle_paint": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id_marking": {
+                "type": "string",
+                "minLength": 1
+              },
+              "id_colour": {
+                "$ref": "#/$defs/hex",
+                "description": "physical ID tape/band colour on models"
+              }
             }
           }
         }
       }
     },
-    "setting": {"type": "object"}
+    "setting": {
+      "type": "object"
+    }
   },
   "$defs": {
-    "hex": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"}
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    }
   }
 }
