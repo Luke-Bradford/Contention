@@ -392,9 +392,9 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | --- | --- | --- |
 | Display names, glyphs (§4) | `squads()[q].members`, `soldierUnitType`, `DataTables` units `name`, `class`, `role` | built |
 | Strength, hp (§5, §7.1) | `soldierAlive`, `soldierHp`, `units.csv` hp, `soldierIsVehicle` | built |
-| Squad state (§5.2), state glyphs | per soldier suppression **state** (none/suppressed/pinned); per squad **broken** | **#85** (designed in `combat.md` §4); needs public accessors, below |
-| Card counts | as above | **#85** |
-| Order label (§5.3) | `Squad::moving`, `pace`, `fallingBack`, broken | built (`moving`); **#118** (pace), **#120** (fallingBack), **#85** |
+| Squad state (§5.2), state glyphs | per soldier suppression **state** (none/suppressed/pinned); per squad **broken** | built (#85): `soldierSuppressionState(i)`, `squads()[q].broken` |
+| Card counts | as above | built (#85) |
+| Order label (§5.3) | `Squad::moving`, `pace`, `fallingBack`, broken | built (`moving`, broken); **#118** (pace), **#120** (fallingBack) |
 | `Halted: contact`, `!` flash | `ContactHalt` event | **missing: new**, #137 (#118's careful halt) |
 | Fire mode (§5.1, §6.1) | `Squad::fireMode` | **#119** |
 | Engage line, `Engaging enemy` | `Squad::focusSquad` | **#119** |
@@ -403,14 +403,14 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | Face arrow | `Squad::heading` | built |
 | Under fire (§7.1), toasts | `events()` `Shot` (target), `Kill` | built |
 | Fog of war, ghosts (§8) | `spottedBy(local, i)`, `soldierPosition`, `Shot` shooter, `Kill` target | built |
-| Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | **#85** (designed) |
+| Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | built (#85) |
 | Points, top bar, chips, banner (§7.5, §9) | per point owner, `m`, `C`, `a`/`b`; per side tickets; ticks remaining; outcome; `PointCaptured`, `PointNeutralised`, `MatchEnded` | **#128** (designed, `scenarios.md` §7) |
 | Positions to draw at | `AContentionBattleView::GetSoldierLocation` (Unreal, built) | built |
 
 **Missing, for the sim lane** (#137, §12):
-1. **Accessors for suppression** (with #85): `SuppressionState soldierSuppressionState(i)` and
-   `bool squadBroken(q)` (or `broken` on the public `Squad`), so the HUD never re-derives states from values.
-   The value itself (`soldierSuppression(i)`) is useful for the debug overlay; the HUD does not show it.
+1. **Accessors for suppression**: **done by #85** (`soldierSuppressionState(i)`, `broken` on the public
+   `Squad`, `soldierSuppression(i)` for the debug overlay; the HUD does not show the value). Nothing left
+   for #137 here.
 2. **Readable order state** (with #118–#120): `pace`, `fireMode`, `focusSquad`, `fallingBack` on the
    public `Squad` struct (or accessors). `orders.md` §7 already lists them as sim state; this asks only that
    they are readable through `squads()`.
@@ -435,7 +435,7 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 
 ## 12. Build order
 Sim (`role:sim`):
-- **#137 S-HUD**: §10 items 1–3. Item 1 lands with or after #85, item 2 with #118–#120 (whichever
+- **#137 S-HUD**: §10 items 1–3. Item 1 is done (#85), item 2 with #118–#120 (whichever
   are merged by then), item 3 after #118. Small.
 
 Unreal (`role:unreal`), each reading this page; until a sim accessor exists, the item that needs it draws
