@@ -280,13 +280,14 @@ void AContentionCameraPawn::PlaceEye()
 	const float Distance = Height * CmPerMetre / FMath::Sin(FMath::DegreesToRadians(-Pitch));
 	FVector Eye = Focus - Dir * Distance;
 	// Never below the ground under the eye (a ridge between us and the focus): lift, keep looking at the focus.
-	// A missed trace (a hole, off the map) keeps the last ground seen under the eye, so clearance still applies.
-	float EyeGround = 0.f;
-	if (TraceGround(Eye, EyeGround))
-	{
-		LastEyeGround = EyeGround;
-	}
-	Eye.Z = FMath::Max(Eye.Z, static_cast<double>(LastEyeGround + Settings->ClearanceMetres * CmPerMetre));
+	// A missed trace (a hole, off the map) keeps the last ground seen under the eye while the eye is near where it
+	// was seen; after a long jump (follow, a big pan step) that height is stale and the focus ground is used (#87).
+	float HitZ = 0.f;
+	const bool bHit = TraceGround(Eye, HitZ);
+	const float FocusGround = bGroundKnown ? static_cast<float>(Focus.Z) : -UE_BIG_NUMBER; // no ground yet: no floor
+	const float Floor = ContentionCamera::EyeFloorZ(EyeGround, FVector2D(Eye), bHit, HitZ, FocusGround,
+		Settings->ClearanceMetres * CmPerMetre, Settings->EyeGroundForgetMetres * CmPerMetre);
+	Eye.Z = FMath::Max(Eye.Z, static_cast<double>(Floor));
 	SetActorLocation(Eye);
 	Camera->SetWorldRotation((Focus - Eye).Rotation());
 

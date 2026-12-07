@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionCameraSettings.h"
 #include "GameFramework/Pawn.h"
 
 #include "ContentionCameraPawn.generated.h"
@@ -8,7 +9,6 @@
 class UCameraComponent;
 class UInputAction;
 class UInputMappingContext;
-class UContentionCameraSettings;
 struct FInputActionValue;
 
 // The player's RTS camera (#10). Orbits a focus point on the ground: WASD/arrows or the screen edge pan it, Q/E
@@ -64,5 +64,5 @@ private:
 	bool bEdgePan = false;
 	bool bFocusPlaced = false; // jumped to the player's forces once the battle appears
 	bool bGroundKnown = false;
-	float LastEyeGround = -UE_BIG_NUMBER; // cm; until the first hit, no floor
+	ContentionCamera::FEyeGroundMemory EyeGround; // last ground seen under the eye, for the clearance floor
 };

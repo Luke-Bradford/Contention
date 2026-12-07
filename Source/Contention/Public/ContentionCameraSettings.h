@@ -50,6 +50,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Terrain") float GroundSmoothing = 0.f;
 	// The eye never goes lower than this above the ground under it.
 	UPROPERTY(Config, EditAnywhere, Category = "Terrain") float ClearanceMetres = 0.f;
+	// Over a hole (the ground trace under the eye misses) the clearance floor keeps the last ground seen under the
+	// eye, but only while the eye is within this many metres of where that ground was seen; further away it is stale
+	// (another hill, another valley) and the floor falls back to the ground at the focus.
+	UPROPERTY(Config, EditAnywhere, Category = "Terrain") float EyeGroundForgetMetres = 0.f;
 
 	// Auto-follow eases the focus towards the fighting at this rate, 1/s. Any pan turns it off.
 	UPROPERTY(Config, EditAnywhere, Category = "Follow") float FollowSmoothing = 0.f;
@@ -77,6 +81,18 @@ namespace ContentionCamera
 CONTENTION_API float PitchForHeight(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres);
 // Index of the band whose height is nearest in log scale (zoom is multiplicative); for logs and UI.
 CONTENTION_API int32 NearestBand(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres);
+// What the eye remembers of the ground under it, for the clearance floor over a hole.
+struct FEyeGroundMemory
+{
+	FVector2D Where = FVector2D::ZeroVector; // cm, where the ground under the eye was last seen
+	float Z = 0.f;                           // cm
+	bool bKnown = false;
+};
+// Lowest Z (cm) the eye may take. bHit/HitZ: the ground trace under the eye this frame. A hit is remembered. On a
+// miss, the remembered ground is used if it was seen within ForgetCm of EyeXY; otherwise it is forgotten and the
+// ground at the focus (FocusGroundZ) is used. Clearance is added on top.
+CONTENTION_API float EyeFloorZ(FEyeGroundMemory& Memory, const FVector2D& EyeXY, bool bHit, float HitZ,
+	float FocusGroundZ, float ClearanceCm, float ForgetCm);
 // Target height after Notches wheel notches (positive = zoom in), clamped to the first and last band.
 CONTENTION_API float ZoomHeight(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres, float Notches,
 	float StepFraction);
