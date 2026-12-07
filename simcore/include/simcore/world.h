@@ -36,7 +36,9 @@ struct Squad {
 
 // What happened during the last step, for presentation (tracers, sounds, death animations). Output
 // only: derived from state, rebuilt every step, never read by the sim and not part of stateHash().
-enum class CombatEventType : std::uint8_t { Shot, Hit, Kill };
+// CoverHit (#84, combat.md 3.3): the shot would have hit, but struck the target's hard cover and was stopped
+// by it (no damage). Presentation puts the impact on the cover, not on the soldier.
+enum class CombatEventType : std::uint8_t { Shot, Hit, Kill, CoverHit };
 
 struct CombatEvent {
     CombatEventType type = CombatEventType::Shot;

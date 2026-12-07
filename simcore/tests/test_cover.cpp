@@ -1,0 +1,211 @@
+// Cover in the hit roll (#84; docs/design/combat.md 3.3). T-COV-2 and T-COV-3 are the design's acceptance
+// tests (T-COV-1, which cover class a target gets, is in test_los.cpp). Weapon rows copy the accuracy, range
+// and penetration of data/weapons.csv's rifle_556 and hmg_127, with a fast rate of fire so the test needs
+// fewer ticks; the cover rules are the repository's combat_rules.json.
+
+#include <doctest/doctest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
+#include "simcore/map.h"
+#include "simcore/world.h"
+
+using namespace simcore;
+
+namespace {
+
+const char* kWeapons =
+    "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
+    "rifle_556,Test Rifle,small_arms,400,1200,0.35,0.08,1,0,0,1\n" // 0: pen 0
+    "hmg_127,Test HMG,mg,1500,1200,0.22,0.06,8,3,0,1\n";           // 1: pen 3
+
+const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
+                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle_556,1,x\n" // 0
+                     "gunner,a,Gunner,infantry,rifle,1,1,6,5,0,0,0,0,hmg_127,1,x\n"       // 1
+                     "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"          // 2: tough target
+                     "softtank,a,Soft Tank,mbt,mbt,1,1000000,60,40,0,0,0,0,,1,x\n";       // 3: no cover use
+
+enum : std::uint32_t { Rifleman, Gunner, Dummy, SoftTank };
+
+std::string repoCombatRules() {
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+// Built once without asserting inside the static initialiser; every caller checks the result.
+const DataTables& tables() {
+    static const DataLoadResult r = [] {
+        DataLoadResult out;
+        parseWeaponsCsv(kWeapons, "w", out);
+        parseUnitsCsv(kUnits, "u", out);
+        parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
+        return out;
+    }();
+    REQUIRE(r.ok());
+    return r.tables;
+}
+
+Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType) {
+    Command c;
+    c.player = p;
+    c.type = CommandType::SpawnSquad;
+    c.target = at;
+    c.unitType = unitType;
+    return c;
+}
+
+struct Tally {
+    int shots = 0, hits = 0, coverHits = 0;
+    double damage = 0; // hp the target lost
+    double hitRate() const { return double(hits + coverHits) / shots; }
+    double throughRate() const { return double(hits) / shots; }
+};
+
+// Target (soldier 0) at cell (50, 50), shooter (soldier 1) at cell (shooterX, 50), `shots` shots.
+Tally shootAt(const GameplayGrid& g, std::uint32_t shooterType, std::uint32_t targetType,
+              std::uint32_t shooterX, int shots, std::uint64_t seed = 84) {
+    World w({.seed = seed, .data = &tables(), .grid = &g});
+    w.submit(spawn(0, GameplayGrid::cellCentre(50, 50), targetType));
+    w.submit(spawn(1, GameplayGrid::cellCentre(shooterX, 50), shooterType));
+    w.step();
+    const Scalar hp0 = w.soldierHp(0);
+    Tally t;
+    while (t.shots < shots) {
+        w.step();
+        for (const auto& e : w.events()) {
+            t.shots += e.type == CombatEventType::Shot;
+            t.hits += e.type == CombatEventType::Hit;
+            t.coverHits += e.type == CombatEventType::CoverHit;
+        }
+    }
+    t.damage = double(hp0 - w.soldierHp(0));
+    return t;
+}
+
+// |actual - expected| <= tol: the design states its tolerances as absolute rates.
+bool within(double actual, double expected, double tol) {
+    return actual >= expected - tol && actual <= expected + tol;
+}
+
+GameplayGrid gridWith(std::uint32_t featureX, Feature f) {
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    if (f != Feature::None) g->setFeature(featureX, 50, f);
+    return *g;
+}
+
+} // namespace
+
+TEST_CASE("cover: T-COV-2 a wall halves the hits that land and stops every rifle round it takes") {
+    const auto g = gridWith(51, Feature::Wall);
+    const Tally t = shootAt(g, Rifleman, Dummy, 52, 20000);
+    const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0; // 0.3473
+    CHECK(within(t.hitRate(), base * 0.6, 0.01));
+    CHECK(within(double(t.coverHits) / (t.hits + t.coverHits), 0.5, 0.02));
+    CHECK(t.damage == doctest::Approx(t.hits)); // 1 damage per Hit; no CoverHit does damage
+}
+
+TEST_CASE("cover: T-COV-3 a round with pen above block_pen goes through the wall") {
+    const auto g = gridWith(51, Feature::Wall);
+    const Tally t = shootAt(g, Gunner, Dummy, 52, 20000);
+    const double base = 0.22 + (0.06 - 0.22) * 4.0 / 1500.0; // 0.2196
+    CHECK(t.coverHits == 0);
+    CHECK(within(t.throughRate(), base * 0.6, 0.01));
+    CHECK(t.damage == doctest::Approx(t.hits));
+}
+
+TEST_CASE("cover: soft cover lowers the hit chance but stops nothing") {
+    const auto g = gridWith(51, Feature::Hedge); // within peek reach of both ends: LOS clear
+    const Tally t = shootAt(g, Rifleman, Dummy, 52, 20000);
+    const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0;
+    CHECK(t.coverHits == 0);
+    CHECK(within(t.throughRate(), base * 0.7, 0.01));
+}
+
+TEST_CASE("cover: the wall counts only on the shooter's side, and only for classes that use cover") {
+    const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0;
+    // Wall behind the target (west), shooter east: no cover.
+    const auto behind = gridWith(49, Feature::Wall);
+    const Tally t = shootAt(behind, Rifleman, Dummy, 52, 10000);
+    CHECK(t.coverHits == 0);
+    CHECK(within(t.throughRate(), base, 0.015));
+    // A tank behind the same wall as T-COV-2 gets no cover from it.
+    const auto front = gridWith(51, Feature::Wall);
+    const Tally tank = shootAt(front, Rifleman, SoftTank, 52, 10000);
+    CHECK(tank.coverHits == 0);
+    CHECK(within(tank.throughRate(), base, 0.015));
+}
+
+TEST_CASE("cover: opacity along the ray scales the hit chance") {
+    // 10 forest cells (20 m) between: opacity 0.4, hits x 0.6. Shooter 30 cells (60 m) east of the target.
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    for (std::uint32_t x = 60; x < 70; ++x)
+        g->setTerrain(x, 50, TerrainClass::Forest);
+    const Tally t = shootAt(*g, Rifleman, Dummy, 80, 20000);
+    const double base = 0.35 + (0.08 - 0.35) * 60.0 / 400.0;
+    CHECK(t.coverHits == 0);
+    CHECK(within(t.throughRate(), base * 0.6, 0.01));
+}
+
+TEST_CASE("cover: map 01's walls give heavy cover from the loaded feature layer") {
+    // Cover comes from the grid the map loader built (combat_rules.json features), not from anything drawn.
+    const DataLoadResult real = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(real.ok());
+    const auto map = loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json",
+                                 real.tables.terrain);
+    REQUIRE(map.ok());
+    const GameplayGrid& g = map.map->grid;
+    // The first wall cell (row-major) with clear cells on both sides along its row: a north-south wall run.
+    const auto clear = [&](std::int32_t x, std::int32_t y) {
+        return featureOfCell(&g, {x, y}) == Feature::None;
+    };
+    CellXY wall{-1, -1};
+    for (std::uint32_t y = 0; y < g.height() && wall.x < 0; ++y)
+        for (std::uint32_t x = 3; x + 3 < g.width() && wall.x < 0; ++x) {
+            const auto xi = std::int32_t(x), yi = std::int32_t(y);
+            if (g.featureAt(x, y) == Feature::Wall && clear(xi - 3, yi) && clear(xi - 2, yi) &&
+                clear(xi - 1, yi) && clear(xi + 1, yi) && clear(xi + 2, yi))
+                wall = {xi, yi};
+        }
+    REQUIRE(wall.x >= 0);
+    const CellXY target{wall.x - 1, wall.y}, east{wall.x + 1, wall.y}, west{wall.x - 3, wall.y};
+    REQUIRE(real.tables.combat);
+    const CombatRules& rules = *real.tables.combat; // the same data the grid was loaded with
+    CHECK(coverAgainst(&g, rules, target, east, true).cover == CoverClass::Heavy);
+    CHECK(coverAgainst(&g, rules, target, west, true).cover != CoverClass::Heavy);
+
+    // And a rifleman firing across it from the east has rounds stopped by it.
+    World w({.seed = 84, .data = &tables(), .grid = &g});
+    w.submit(spawn(0, GameplayGrid::cellCentre(std::uint32_t(target.x), std::uint32_t(target.y)), Dummy));
+    w.submit(spawn(1, GameplayGrid::cellCentre(std::uint32_t(east.x), std::uint32_t(east.y)), Rifleman));
+    w.step();
+    const Scalar hp0 = w.soldierHp(0);
+    int hits = 0, coverHits = 0;
+    for (int i = 0; i < 2000; ++i) {
+        w.step();
+        for (const auto& e : w.events()) {
+            hits += e.type == CombatEventType::Hit;
+            coverHits += e.type == CombatEventType::CoverHit;
+        }
+    }
+    CHECK(coverHits > 0);
+    CHECK(double(hp0 - w.soldierHp(0)) == doctest::Approx(hits));
+}
+
+TEST_CASE("cover: shots behind cover replay exactly") {
+    const auto g = gridWith(51, Feature::Wall);
+    const Tally a = shootAt(g, Rifleman, Dummy, 52, 2000, 7);
+    const Tally b = shootAt(g, Rifleman, Dummy, 52, 2000, 7);
+    CHECK(a.hits == b.hits);
+    CHECK(a.coverHits == b.coverHits);
+}
