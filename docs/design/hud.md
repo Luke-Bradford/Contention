@@ -175,8 +175,9 @@ First that applies (state from the `Squad` fields of `orders.md` §7):
 2. `fallingBack` → `Falling back`;
 3. `moving` → `Moving` (pace normal), `Moving fast`, `Moving careful`;
 4. a `ContactHalt` event for Q (§10, new) within the last 100 steps (5 s) → `Halted: contact`;
-5. halted, and a living member with a cover cell is more than `arriveRadius` from its centre →
-   `Taking cover` (small card `Cover`; `formations.md` §11.7, #159);
+5. halted, and a living member is walking to cover: his goal is his cover cell's centre (within 0.01 m)
+   and he is more than `arriveRadius` from it → `Taking cover` (small card `Cover`; `formations.md` §11.7,
+   #159, #210). A man who stayed where he halted never counts;
 6. otherwise `Holding`.
 
 Cover pip and the `· N in cover` card count: `formations.md` §11.7 (#159).

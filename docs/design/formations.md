@@ -360,8 +360,16 @@ are, and a man in cover counts his own reserved cell as `at` (it is not "reserve
 
 ### 11.7 What the player sees (adds to `hud.md`)
 - **Order label** (`hud.md` §5.3): new rule between 4 and 5: `Taking cover` while the squad is halted and
-  any living member with a cover cell is more than `arriveRadius` from that cell's centre. Small card word:
-  `Cover`.
+  any living member is **walking to cover**: he has a cover cell, his goal is that cell's centre (within
+  0.01 m, so float noise does not matter), and he is more than `arriveRadius` (0.25 m) from it. Small card
+  word: `Cover`. Only men §11.4 rule 5 *sent* to a new cell qualify: a man who stays (rules 2 and 5
+  "stays") keeps the cell he stands in as his cover cell but not its centre as his goal, so he never counts
+  (reading only the distance would leave nearly every halted squad on `Cover` for good: PR #204, #210).
+  Examples: sent to a cell 6 m away → `Taking cover` until he is within 0.25 m of its centre, then
+  `Holding`; stayed at (100.4, 116.5) in a cell centred (101, 117) → never; arrived, then a second `Stop`
+  keeps him there (goal still the centre, distance ≤ 0.25 m) → not walking. A man that §10.1 rule 7 keeps
+  from moving counts as walking until he gets there or the squad gets an order (§11.5): the label is honest
+  about a man still trying.
 - **Cover pip** on own squad icons (`hud.md` §7.1), right of the frame, 8 × 10 px: a **filled shield**
   when the squad is halted and at least half of its living seekers stand at rank 2 against the squad's
   `coverThreat`; an **outlined shield** when at least half stand at rank ≥ 1; nothing otherwise, and
