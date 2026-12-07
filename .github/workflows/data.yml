@@ -20,6 +20,10 @@ jobs:
           python-version: "3.12"
       - run: pip install jsonschema==4.23.0
       - run: python tools/data/validate.py
+      - name: simcore C++ formatting (#18; clang-format pinned to match VS 2026's bundled 22.1.3)
+        run: |
+          pip install clang-format==22.1.3
+          git ls-files 'simcore/*.cpp' 'simcore/*.h' | xargs clang-format --dry-run --Werror
       - name: Data validator tests (core-role coverage, #43)
         run: python -m unittest discover -s tools/data -v
       - name: Terrain tool tests (offline, stdlib only)

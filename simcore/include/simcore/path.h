@@ -34,9 +34,9 @@ inline constexpr std::uint32_t kStraightStep = 10;
 inline constexpr std::uint32_t kDiagonalStep = 14; // ~ 10 * sqrt(2)
 
 enum class PathStatus : std::uint8_t {
-    Pending = 0,      // queued or still searching
+    Pending = 0, // queued or still searching
     Found = 1,
-    NoPath = 2,       // goal unreachable from start
+    NoPath = 2,           // goal unreachable from start
     InvalidEndpoints = 3, // out of bounds, or goal impassable for this mobility
     ExpansionLimit = 4,   // gave up after maxExpansions (request's own cap)
 };

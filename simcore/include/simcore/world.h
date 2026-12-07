@@ -48,7 +48,7 @@ struct WorldConfig {
 };
 
 class World {
-public:
+  public:
     explicit World(const WorldConfig& config = {});
 
     // Queue a command. It runs at the start of `cmd.tick` (or the next tick
@@ -78,7 +78,7 @@ public:
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
-private:
+  private:
     void applyCommands();
     void apply(const Command& cmd);
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType);

@@ -18,7 +18,8 @@ TEST_CASE("reference scenario: run == submit + manual stepping (what simcli does
     const ReferenceScenario s{.seed = 9, .squads = 12, .size = 3, .ticks = 120};
     World manual({.seed = s.seed});
     submitReferenceScenario(manual, s);
-    for (std::uint32_t t = 0; t < s.ticks; ++t) manual.step();
+    for (std::uint32_t t = 0; t < s.ticks; ++t)
+        manual.step();
     CHECK(manual.stateHash() == runReferenceScenario(s).stateHash());
 }
 
@@ -58,7 +59,8 @@ TEST_CASE("reference scenario: zero map size is well-defined") {
 TEST_CASE("reference scenario: with data, squads are rifle-role units and they fight") {
     const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
-    const ReferenceScenario s{.seed = 2, .squads = 40, .size = 4, .ticks = 600, .mapSizeM = 600, .data = &r.tables};
+    const ReferenceScenario s{
+        .seed = 2, .squads = 40, .size = 4, .ticks = 600, .mapSizeM = 600, .data = &r.tables};
     const World a = runReferenceScenario(s);
     CHECK(a.stateHash() == runReferenceScenario(s).stateHash());
     REQUIRE(a.soldierCount() > 40 * 4); // sizes come from the units (7-9), not s.size

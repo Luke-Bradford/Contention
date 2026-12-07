@@ -20,7 +20,7 @@ enum class CommandType : std::uint8_t {
 };
 
 struct Command {
-    Tick tick = 0;          // tick on which the command executes
+    Tick tick = 0; // tick on which the command executes
     PlayerId player = 0;
     CommandType type = CommandType::Move;
     std::uint32_t squad = 0; // squad index (Move/Stop); ignored for SpawnSquad

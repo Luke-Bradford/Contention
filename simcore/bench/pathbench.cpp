@@ -47,9 +47,12 @@ GameplayGrid buildMap(std::uint32_t size, std::uint64_t seed) {
     auto g = *GameplayGrid::create(size, size);
     Rng rng(seed);
     const std::uint32_t area = size / 64;
-    for (std::uint32_t i = 0; i < area * area * 3; ++i) blob(g, rng, TerrainClass::Forest, 24);
-    for (std::uint32_t i = 0; i < area * area / 2 + 1; ++i) blob(g, rng, TerrainClass::Water, 16);
-    for (std::uint32_t i = 0; i < area * area / 2 + 1; ++i) blob(g, rng, TerrainClass::Marsh, 10);
+    for (std::uint32_t i = 0; i < area * area * 3; ++i)
+        blob(g, rng, TerrainClass::Forest, 24);
+    for (std::uint32_t i = 0; i < area * area / 2 + 1; ++i)
+        blob(g, rng, TerrainClass::Water, 16);
+    for (std::uint32_t i = 0; i < area * area / 2 + 1; ++i)
+        blob(g, rng, TerrainClass::Marsh, 10);
     for (std::uint32_t k = 0; k < size; k += 128) // road grid every 256 m
         for (std::uint32_t i = 0; i < size; ++i) {
             g.setTerrain(i, k, TerrainClass::Road);
@@ -115,11 +118,20 @@ int main(int argc, char** argv) {
                 hash.add(cell.y);
             }
             switch (r.status) {
-                case PathStatus::Found: ++found; break;
-                case PathStatus::NoPath: ++noPath; break;
-                case PathStatus::InvalidEndpoints: ++invalid; break;
-                case PathStatus::ExpansionLimit: ++limited; break;
-                case PathStatus::Pending: break;
+            case PathStatus::Found:
+                ++found;
+                break;
+            case PathStatus::NoPath:
+                ++noPath;
+                break;
+            case PathStatus::InvalidEndpoints:
+                ++invalid;
+                break;
+            case PathStatus::ExpansionLimit:
+                ++limited;
+                break;
+            case PathStatus::Pending:
+                break;
             }
         }
     }
@@ -127,10 +139,13 @@ int main(int argc, char** argv) {
     const double buildMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
     const double runMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
 
-    std::printf("map %ux%u cells (%.1f km), seed %u, build %.0f ms\n", size, size, size * 2 / 1000.0, seed, buildMs);
-    std::printf("queries %u: found %u, no path %u, invalid %u, capped %u\n", queries, found, noPath, invalid, limited);
-    std::printf("expansions %llu (%.0f per query), %.0f per ms\n", static_cast<unsigned long long>(expansions),
-                double(expansions) / queries, double(expansions) / (runMs > 0 ? runMs : 1));
+    std::printf("map %ux%u cells (%.1f km), seed %u, build %.0f ms\n", size, size, size * 2 / 1000.0, seed,
+                buildMs);
+    std::printf("queries %u: found %u, no path %u, invalid %u, capped %u\n", queries, found, noPath, invalid,
+                limited);
+    std::printf("expansions %llu (%.0f per query), %.0f per ms\n",
+                static_cast<unsigned long long>(expansions), double(expansions) / queries,
+                double(expansions) / (runMs > 0 ? runMs : 1));
     std::printf("total %.1f ms, %.2f ms per query; %llu ticks at budget %u, worst tick %.2f ms\n", runMs,
                 runMs / queries, static_cast<unsigned long long>(ticks), budget, worstTickMs);
     std::printf("result hash %016llx\n", static_cast<unsigned long long>(hash.value()));

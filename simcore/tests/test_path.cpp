@@ -32,7 +32,8 @@ GameplayGrid makeGrid(std::uint32_t w, std::uint32_t h) {
     return *g;
 }
 
-void wall(GameplayGrid& g, std::uint32_t x, std::uint32_t y0, std::uint32_t y1, TerrainClass t = TerrainClass::Water) {
+void wall(GameplayGrid& g, std::uint32_t x, std::uint32_t y0, std::uint32_t y1,
+          TerrainClass t = TerrainClass::Water) {
     for (std::uint32_t y = y0; y <= y1; ++y)
         g.setTerrain(x, y, t);
 }
@@ -79,7 +80,8 @@ std::uint64_t dijkstra(const GameplayGrid& g, GridCell s, GridCell t, Mobility m
             const std::int64_t nx = std::int64_t(x) + dxs[k], ny = std::int64_t(y) + dys[k];
             if (!g.inBounds(nx, ny) || !g.passable(std::uint32_t(nx), std::uint32_t(ny), m)) continue;
             const bool diag = k >= 4;
-            if (diag && (!g.passable(std::uint32_t(nx), y, m) || !g.passable(x, std::uint32_t(ny), m))) continue;
+            if (diag && (!g.passable(std::uint32_t(nx), y, m) || !g.passable(x, std::uint32_t(ny), m)))
+                continue;
             const std::uint64_t nd = d + std::uint64_t(g.costAt(std::uint32_t(nx), std::uint32_t(ny), m)) *
                                              (diag ? kDiagonalStep : kStraightStep);
             const std::uint32_t nid = std::uint32_t(ny) * w + std::uint32_t(nx);
@@ -99,8 +101,11 @@ GameplayGrid randomGrid(std::uint64_t seed, std::uint32_t size) {
     for (std::uint32_t y = 0; y < size; ++y)
         for (std::uint32_t x = 0; x < size; ++x) {
             const std::uint32_t r = rng.below(100);
-            g->setTerrain(x, y, r < 20 ? TerrainClass::Water : r < 35 ? TerrainClass::Forest
-                                : r < 45 ? TerrainClass::Road : TerrainClass::Open);
+            g->setTerrain(x, y,
+                          r < 20   ? TerrainClass::Water
+                          : r < 35 ? TerrainClass::Forest
+                          : r < 45 ? TerrainClass::Road
+                                   : TerrainClass::Open);
         }
     g->rebuildCosts(testRules());
     return *g;
@@ -171,8 +176,8 @@ TEST_CASE("path: prefers a cheaper road even when it is longer") {
         forest += t == TerrainClass::Forest;
     }
     CHECK(forest == 0);
-    CHECK(road * 4 >= (r.cells.size() - 1) * 3); // mostly on the road
-    CHECK(r.cells.size() > 21);                  // longer than the straight line
+    CHECK(road * 4 >= (r.cells.size() - 1) * 3);        // mostly on the road
+    CHECK(r.cells.size() > 21);                         // longer than the straight line
     CHECK(r.cost < (16u + 17u * 32u + 2u * 16u) * 10u); // cheaper than the forest crossing
 }
 
@@ -218,12 +223,14 @@ TEST_CASE("path: A* cost equals an independent Dijkstra on random terrain") {
         Pathfinder pf(g);
         Rng rng(seed * 7919);
         for (int i = 0; i < 5; ++i) {
-            const PathRequest q{{rng.below(64), rng.below(64)}, {rng.below(64), rng.below(64)},
-                                static_cast<Mobility>(rng.below(3)), 0};
+            const PathRequest q{{rng.below(64), rng.below(64)},
+                                {rng.below(64), rng.below(64)},
+                                static_cast<Mobility>(rng.below(3)),
+                                0};
             const auto r = pf.find(q);
             const bool goalOk = g.passable(q.goal.x, q.goal.y, q.mobility);
-            const auto ref = goalOk ? dijkstra(g, q.start, q.goal, q.mobility)
-                                    : std::numeric_limits<std::uint64_t>::max();
+            const auto ref =
+                goalOk ? dijkstra(g, q.start, q.goal, q.mobility) : std::numeric_limits<std::uint64_t>::max();
             if (r.status == PathStatus::Found) {
                 ++found;
                 checkValidPath(g, r, q);
@@ -314,7 +321,8 @@ TEST_CASE("path queue: respects the per-tick budget and finishes in submission o
     for (std::size_t i = 0; i < done.size(); ++i) {
         sameAsDirect = sameAsDirect && done[i].ticket == i + 1;
         const auto ref = direct.find(reqs[i]);
-        sameAsDirect = sameAsDirect && ref.status == done[i].result.status && ref.cells == done[i].result.cells;
+        sameAsDirect =
+            sameAsDirect && ref.status == done[i].result.status && ref.cells == done[i].result.cells;
     }
     CHECK(sameAsDirect);
     CHECK(queue.tick(100) == 0); // idle

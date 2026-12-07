@@ -6,13 +6,15 @@ using simcore::Rng;
 
 TEST_CASE("rng: same seed gives same sequence") {
     Rng a(1234), b(1234);
-    for (int i = 0; i < 1000; ++i) CHECK(a.next() == b.next());
+    for (int i = 0; i < 1000; ++i)
+        CHECK(a.next() == b.next());
 }
 
 TEST_CASE("rng: different seeds diverge") {
     Rng a(1), b(2);
     int same = 0;
-    for (int i = 0; i < 100; ++i) same += (a.next() == b.next());
+    for (int i = 0; i < 100; ++i)
+        same += (a.next() == b.next());
     CHECK(same == 0);
 }
 
@@ -42,7 +44,8 @@ TEST_CASE("rng: below() is roughly uniform") {
     Rng r(99);
     int buckets[6] = {};
     const int n = 60000;
-    for (int i = 0; i < n; ++i) ++buckets[r.below(6)];
+    for (int i = 0; i < n; ++i)
+        ++buckets[r.below(6)];
     for (int b : buckets) {
         CHECK(b > 9500);
         CHECK(b < 10500);

@@ -94,7 +94,7 @@ struct UnitDef {
     Scalar speedRoadKmh = 0;
     Scalar speedOffroadKmh = 0;
     std::array<std::int32_t, 4> armour{}; // indexed by ArmourFacing
-    std::vector<std::uint32_t> weapons;   // indices into DataTables::weapons; empty = unarmed (UAV, EW, supply)
+    std::vector<std::uint32_t> weapons; // indices into DataTables::weapons; empty = unarmed (UAV, EW, supply)
     std::int32_t cost = 0;
     std::string referenceClass; // generic real-world class; documentation only
 };

@@ -166,8 +166,8 @@ TEST_CASE("data: unarmed units, roles and surface-to-air weapons") {
     CHECK(r.tables.units[2].weapons.empty()); // only empty pieces: unarmed, not an error
     CHECK(r.tables.units[2].role == UnitRole::ElectronicWarfare);
 
-    const auto bad = load(kWeapons, std::string(kUnitsHeader) +
-                                        "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank\n");
+    const auto bad =
+        load(kWeapons, std::string(kUnitsHeader) + "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank\n");
     CHECK(hasError(bad, "units.csv:2: role: 'tank' is not one of"));
     CHECK(bad.tables.units.empty());
 
@@ -234,8 +234,10 @@ TEST_CASE("data: terrain and mobility rules load into TerrainRules") {
     const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", kMobility);
     REQUIRE(r.ok());
     const auto& t = r.tables.terrain;
-    CHECK(t.multiplier[std::size_t(TerrainClass::Open)][std::size_t(Mobility::Wheeled)] == doctest::Approx(1.6));
-    CHECK(t.multiplier[std::size_t(TerrainClass::Forest)][std::size_t(Mobility::Tracked)] == doctest::Approx(3));
+    CHECK(t.multiplier[std::size_t(TerrainClass::Open)][std::size_t(Mobility::Wheeled)] ==
+          doctest::Approx(1.6));
+    CHECK(t.multiplier[std::size_t(TerrainClass::Forest)][std::size_t(Mobility::Tracked)] ==
+          doctest::Approx(3));
     CHECK(t.maxGradePct[std::size_t(Mobility::Wheeled)] == doctest::Approx(40));
 }
 
@@ -247,7 +249,8 @@ TEST_CASE("data: every terrain class and mobility class needs exactly one row") 
         CHECK(hasError(r, "mobility.csv: no row for id 'tracked'"));
     }
     SUBCASE("duplicate") {
-        const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n", kMobility + "foot,50\n");
+        const auto r =
+            loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n", kMobility + "foot,50\n");
         CHECK(hasError(r, "terrain.csv:10: duplicate class 'road'"));
         CHECK(hasError(r, "mobility.csv:5: duplicate id 'foot'"));
         // The first row wins; the duplicate is not applied.
@@ -263,8 +266,8 @@ TEST_CASE("data: every terrain class and mobility class needs exactly one row") 
 TEST_CASE("data: out-of-range multipliers load but quantise safely") {
     // Ranges are the schema's job (validate.py, CI). If a hand edit slips past it, the grid still
     // cannot overflow: rebuildCosts clamps to the uint8 cost range and treats <= 0 as impassable.
-    const auto r = loadRules(kTerrainHeader + "open,1000,-3,15.9\n" + kTerrainRows.substr(kTerrainRows.find("road")) +
-                                 "water,0,0,0\n",
+    const auto r = loadRules(kTerrainHeader + "open,1000,-3,15.9\n" +
+                                 kTerrainRows.substr(kTerrainRows.find("road")) + "water,0,0,0\n",
                              kMobility);
     REQUIRE(r.ok());
     auto grid = GameplayGrid::create(kChunkCells, kChunkCells);
@@ -273,7 +276,8 @@ TEST_CASE("data: out-of-range multipliers load but quantise safely") {
     CHECK(grid->costAt(3, 3, Mobility::Foot) == 255);
     CHECK_FALSE(grid->passable(3, 3, Mobility::Wheeled));
     CHECK(grid->costAt(3, 3, Mobility::Tracked) == 254); // 15.9 * 16 = 254.4
-    CHECK(hasError(loadRules(kTerrainHeader + "open,inf,1,1\n", kMobility), "terrain.csv:2: mult_foot: 'inf' is not a finite number"));
+    CHECK(hasError(loadRules(kTerrainHeader + "open,inf,1,1\n", kMobility),
+                   "terrain.csv:2: mult_foot: 'inf' is not a finite number"));
 }
 
 TEST_CASE("data: content hash tracks terrain rules") {

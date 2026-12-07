@@ -9,12 +9,13 @@
 namespace simcore {
 
 class Rng {
-public:
+  public:
     explicit Rng(std::uint64_t seed = 0) { reseed(seed); }
 
     void reseed(std::uint64_t seed) {
         std::uint64_t x = seed;
-        for (auto& word : s_) word = splitmix64(x);
+        for (auto& word : s_)
+            word = splitmix64(x);
     }
 
     std::uint64_t next() {
@@ -52,7 +53,7 @@ public:
 
     const std::uint64_t* state() const { return s_; }
 
-private:
+  private:
     static std::uint64_t rotl(std::uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
     static std::uint64_t splitmix64(std::uint64_t& x) {
         std::uint64_t z = (x += 0x9E3779B97F4A7C15ull);
