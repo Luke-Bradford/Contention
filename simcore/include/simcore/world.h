@@ -60,6 +60,10 @@ struct Squad {
     // rules; the HUD reads them.
     FireMode fireMode = FireMode::FireAtWill;
     std::uint32_t focusSquad = kNoSquad;
+    // Taking cover (#173, formations.md 11.3): the threat point Q of the squad's last halt, valid while
+    // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
+    bool hasCoverThreat = false;
+    Vec2 coverThreat{};
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -223,6 +227,18 @@ class World {
     std::optional<Vec2> soldierLastThreat(std::uint32_t i) const {
         return hasThreat_[i] ? std::optional<Vec2>(Vec2{threatX_[i], threatY_[i]}) : std::nullopt;
     }
+    // Taking cover (#173, formations.md 11.8), pure reads for the HUD. The cell soldier i took cover in at
+    // its squad's last halt (nullopt: none, or released by a move order or death); squad s's threat point Q
+    // (nullopt until its first halt on a grid with combat rules); and how well soldier i's current cell
+    // protects it against that Q: 2 heavy cover or hidden, 1 light cover, 0 otherwise (also 0 without a Q or
+    // for a class that does not use cover).
+    std::optional<CellXY> soldierCoverCell(std::uint32_t i) const {
+        return hasCover_[i] ? std::optional<CellXY>(CellXY{coverX_[i], coverY_[i]}) : std::nullopt;
+    }
+    std::optional<Vec2> squadCoverThreat(std::uint32_t s) const {
+        return squads_[s].hasCoverThreat ? std::optional<Vec2>(squads_[s].coverThreat) : std::nullopt;
+    }
+    std::uint32_t soldierCoverRank(std::uint32_t i) const;
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
     // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
@@ -301,6 +317,11 @@ class World {
     std::optional<CellXY> snapGoal(CellXY goal, Mobility m) const;
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
+    // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
+    void takeCoverAfterHalts();                        // end of movement: halted squads, in index order
+    void takeCover(std::uint32_t squad);               // 11.3 Q, then 11.4 per seeker
+    std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
+    void releaseCover(const Squad& s);                 // 11.5: a move order gives cover up
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
@@ -337,6 +358,15 @@ class World {
     std::vector<Tick> lastSuppressedTick_;  // kNeverTick until the first points
     std::vector<Scalar> threatX_, threatY_; // lastThreat, valid while hasThreat_
     std::vector<std::uint8_t> hasThreat_;
+    // Taking cover (#173): the soldier's cover cell, valid while hasCover_; hashed with the grid.
+    std::vector<std::int32_t> coverX_, coverY_;
+    std::vector<std::uint8_t> hasCover_;
+    // Cover scratch, empty or zero between steps (not hashed): 1 per squad that halted this step (stopSquad
+    // or arrival), the reserved cover cells of one halt (sorted keys), and the candidate offsets within
+    // take_cover.radius_cells in tie order (dx^2 + dy^2, then dy, then dx), built once from the rules.
+    std::vector<std::uint8_t> halted_;
+    std::vector<std::uint64_t> reserved_;
+    std::vector<CellXY> coverOffsets_;
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;

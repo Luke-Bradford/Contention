@@ -24,6 +24,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "simcore/data.h"
 #include "simcore/map.h"
@@ -165,6 +166,17 @@ int main(int argc, char** argv) {
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
+        // Losses per player (#173: the take-cover ablation counts the defenders' dead).
+        std::vector<std::size_t> dead;
+        for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+            const PlayerId p = w.soldierOwner(i);
+            if (dead.size() <= p) dead.resize(std::size_t(p) + 1, 0);
+            dead[p] += !w.soldierAlive(i);
+        }
+        std::printf("dead by player");
+        for (std::size_t p = 0; p < dead.size(); ++p)
+            std::printf(" %zu:%zu", p, dead[p]);
+        std::printf("\n");
     }
     if (victory) {
         static constexpr const char* kState[] = {"running", "won", "draw"};
