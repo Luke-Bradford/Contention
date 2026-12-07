@@ -4,7 +4,7 @@
   "type": "object",
   "required": ["id", "side_spacing_m", "back_spacing_m", "lead_s", "pace_band_m", "hurry_factor", "ease_factor"],
   "properties": {
-    "id": {"enum": ["line", "wedge", "column"], "description": "Must match Formation in simcore/include/simcore/command.h (lower case). Auto has no row: it resolves to wedge. Every shape exactly once."},
+    "id": {"enum": ["line", "wedge", "column"], "description": "Must match Formation in simcore/include/simcore/command.h (lower case). Auto has no row: it resolves to wedge. Every shape exactly once: a cross-row rule, checked by tools/data/validate.py (#102) and the simcore loader (#104), not by this per-row schema."},
     "side_spacing_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Metres sideways per rank (line, wedge). 0 for column."},
     "back_spacing_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Metres behind the leader per rank (wedge) or per file position (column). 0 for line."},
     "lead_s": {"type": "number", "minimum": 0, "maximum": 5, "description": "Follower goals are slots around where the leader will be this many seconds ahead (never past the destination). 0 = slots around the leader's current position."},

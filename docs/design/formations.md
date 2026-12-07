@@ -155,7 +155,7 @@ where they stand.
    behind = 1 → built 1.0, #105 1.125. Follower at (96, 45): behind = −1 → built 0.75, #105 0.875.
 5. **Leader dies (#106).** Members m0–m8; m0 dies, m1 (at (5, −5) from m0) leads. Right = m3, m5, m7 →
    slots 1, 3, 5: relative to m1 they already stand there (0 m). Left = m2, m4, m6, m8 → slots 2, 4, 6, 8
-   around m1: each moves (+5, −5), 7.07 m. (Built rule: m2 takes slot 1, and everyone crosses.)
+   around m1: each moves (+5, −5) in the formation frame, 7.07 m. (Built rule: m2 takes slot 1, and everyone crosses.)
 6. **Column, m3 dies.** Followers m1, m2, m4, m5, … take slots 1, 2, 3, 4, …: m4 onwards each close up
    4 m. Same in both rules.
 
