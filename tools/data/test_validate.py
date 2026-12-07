@@ -138,6 +138,14 @@ class LoadJson(unittest.TestCase):
     def test_top_level_must_be_an_object(self):
         self.assertEqual(self.load("[1, 2]")[1], ["x.json: top level must be an object"])
 
+    def test_non_utf8_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.json"
+            path.write_bytes(b'{"a": "\xff"}')
+            errors = []
+            self.assertIsNone(validate.load_json(path, errors))
+            self.assertEqual(errors, ["x.json: not UTF-8 text"])
+
     def test_good_file_loads(self):
         self.assertEqual(self.load('{"a": 1}'), ({"a": 1}, []))
 

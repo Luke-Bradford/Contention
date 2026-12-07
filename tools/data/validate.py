@@ -46,7 +46,7 @@ def coerce(value: str, spec: dict):
 
 def load_json(path: Path, errors: list[str]) -> dict | None:
     """A data JSON file, or None with the reason appended to errors (missing, unreadable, bad syntax)."""
-    label = path.relative_to(DATA).as_posix()
+    label = path.relative_to(DATA).as_posix() if path.is_relative_to(DATA) else path.name
     try:
         doc = json.loads(path.read_text(encoding="utf-8"))
     except OSError as e:
@@ -54,6 +54,9 @@ def load_json(path: Path, errors: list[str]) -> dict | None:
         return None
     except json.JSONDecodeError as e:
         errors.append(f"{label}: invalid JSON at line {e.lineno} column {e.colno}: {e.msg}")
+        return None
+    except UnicodeDecodeError:
+        errors.append(f"{label}: not UTF-8 text")
         return None
     if not isinstance(doc, dict):
         errors.append(f"{label}: top level must be an object")
