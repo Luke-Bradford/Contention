@@ -264,7 +264,7 @@
       }
     },
     "ai": {
-      "description": "Opponent commander AI (#200). Rules, every key and tests: docs/design/opponent-ai.md (section 8). default_level must name an entry of levels (validator).",
+      "description": "Opponent commander AI (#200). Rules, every key and tests: docs/design/opponent-ai.md (section 8). default_level must name an entry of levels (planned validator check, #206).",
       "type": "object",
       "required": ["default_level", "aggression_curve", "levels"],
       "additionalProperties": false,

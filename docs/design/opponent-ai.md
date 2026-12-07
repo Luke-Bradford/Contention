@@ -314,6 +314,7 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
 | `rest_s` | 15.0 | after a fall-back or a rally, let suppression drain before the next order (`combat.md` §4.2: decay starts after 2 s, doubles after 8 s) |
 | `smoke_throw_m` | 20.0 | grenade point toward the threat (inside the 30 m throw range) |
 | `face_min_cos` | 0.7071 | Face only when more than 45° off |
+| `reissue_m` | 10.0 | no-churn (§4.3): a new goal within 10 m of the last one is not re-sent; well inside a formation's own spread (5 m spacing), so the squad would stand in the same place anyway |
 
 **Note on `vehicle_standoff_m`:** 150 m is inside the unguided `at_rocket` range (300 m) but outside the
 village's buildings and streets, where an AT team can reach a tank unseen. It keeps the tank from driving
@@ -358,7 +359,7 @@ farm; village neutral.
   goals 40 m apart along `v` = (0.997, 0.072): squad 7 at (457.7, 716.6), 8 at (497.6, 719.5), 10 at
   (537.5, 722.4). MG and AT go to S; the MBT's goal S is 200 m from the village (≥ 150): it goes to S too.
   AT: no vehicle in range → `SetFireMode HoldFire`. All orders run at tick 40.
-- Legs (straight line, 1.6 m/s): squad 8, 263 m, arrives first at ≈ 165 s; squad 7, 361 m; squad 10,
+- Legs (straight line, 1.6 m/s): squad 8, 263 m, arrives first at ≈ 165 s; squad 7, 372 m; squad 10,
   403 m (≈ 250 s). Paths round the hedges at y 800–840 and slower fields add to that. The assault starts
   at most 30 s after the first arrival (≈ 195 s, before squad 10 is in: it goes straight on to its slot);
   slots (502.0, 519.3), (512, 520), (522.0, 520.7); the 200 m from the stage line take ≈ 125 s; the
