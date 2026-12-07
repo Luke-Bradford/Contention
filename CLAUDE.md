@@ -100,7 +100,16 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
 
 Unreal worktrees have no `Content/` (Perforce, git-ignored): link the shared one with
 `cmd /c mklink /J <worktree>\Content <main checkout>\Content` (paths: "Machines"). Only the unreal lane runs
-the editor. The start prompt names the lead's session; message it with `SendMessage`.
+the editor. The start prompt names the lead's session; message it with `SendMessage`. While waiting
+for an answer, keep working on what you can.
+
+- `Source/Contention/Private/SimCore/SimCore_*.cpp` (one wrapper per `simcore/src` file, enforced by
+  `tools/ci/check_simcore_wrappers.py`) belong to the **sim** lane: add one with every new simcore source.
+- Role memory is `memory: user` (`~/.claude/agent-memory/<lane>/`), so it outlives worktrees.
+- **Removing a finished lane's worktree** (lead): first `cmd /c rmdir <worktree>\Content` (removes the
+  junction only), *then* `git worktree remove --force`. A recursive delete through the junction would
+  wipe the shared `Content/`. On 2026-12-07 all lane sessions died around a `claude rm` call (cause not
+  confirmed): prefer `git worktree remove` for cleanup, and check `claude agents --json` after.
 
 ## Machines
 - **Home server** (Windows, lots of CPU/RAM, RTX 2080 Ti): Perforce server, self-hosted

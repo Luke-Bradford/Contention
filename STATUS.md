@@ -40,7 +40,14 @@
 - **Lanes (#71, closes #70):** work now runs as parallel background sessions (sim, unreal, design) plus a lead;
   rules in `CLAUDE.md` "Lanes", role files in `.claude/agents/`. Merged: #77 squad formations (closes #9; leader + slots, line/wedge/column; follow-ups #75, #76). Running: `design-72`
   (#72 LOS/cover/suppression rules, PR #78), `unreal-10` (#10 RTS camera), `sim-13` (#13 vehicle movement).
-  Queue: #73 grey-box map and #76 formation data (design), #11 selection and orders (unreal).
+  Also merged: #78 LOS/spotting/cover/suppression rules (closes #72; `docs/design/combat.md` §1-5,
+  `data/combat_rules.json`; sim work queued as #83 LOS -> #84 cover -> #85 suppression after the validator #82),
+  #81 RTS camera (closes #10; WASD/QE/wheel/F). Open: #86 vehicle movement (#13; demo hash becomes
+  `ff35178d2133511d`), #88 combat-rules validator (#82). Running: `design-73` (#73 grey-box map),
+  `unreal-11` (#11 selection and orders; Stop = X, WASD pans).
+- **Lane incident:** all background sessions died at once around a `claude rm` call; restarted. Lessons in
+  `CLAUDE.md` "Lanes" (junction-safe worktree removal, role memory now user-scoped).
+- **PO taste call pending:** should broken squads ignore player orders while they fall back (`combat.md` §4.4)?
 ### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
 - **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
   **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
