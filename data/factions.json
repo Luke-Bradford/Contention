@@ -1,10 +1,133 @@
 {
-  "_note": "Placeholder fictional factions (ADR-0008). Names are temporary: PO to review.",
+  "_note": "Fictional factions (ADR-0008). Names and art direction live here so they can change without code. See docs/design/factions.md.",
   "factions": [
-    {"id": "atlantic", "name": "Atlantic Compact", "analogue": "US-led western coalition", "doctrine": "air-mobile, precision fires, strong logistics", "colour": "#3B6EA5"},
-    {"id": "continental", "name": "Continental Defence League", "analogue": "European alliance", "doctrine": "mechanised infantry, engineers, combined arms", "colour": "#4E8A4B"},
-    {"id": "northern", "name": "Northern Federation", "analogue": "large eastern federation", "doctrine": "massed artillery, armour, electronic warfare", "colour": "#A33B3B"},
-    {"id": "meridian", "name": "Meridian Concord", "analogue": "east-Asian power bloc", "doctrine": "drones, rocket artillery, numbers", "colour": "#C08A2E"}
+    {
+      "id": "atlantic",
+      "name": "Atlantic Compact",
+      "analogue": "US-led western coalition",
+      "doctrine": "air-mobile, precision fires, strong logistics",
+      "playstyle": "expensive, few, deadly: call in precision fires and helicopters, win with information",
+      "colour": "#3B6EA5",
+      "art": {
+        "camo_family": "tidewater: five-colour multi-terrain (coyote, olive, khaki, brown, pale sand)",
+        "palette": [
+          "#8A7A5C",
+          "#5E6247",
+          "#B3A684",
+          "#4A3F31",
+          "#C9BC9A"
+        ],
+        "kit": "coyote plate carriers, high-cut helmets with NVG mount and comms headset, compact 5.56 carbines",
+        "vehicle_paint": "flat tan or olive drab with low-contrast tactical markings",
+        "id_marking": "blue square IR-reflective patch on helmet and shoulder",
+        "id_colour": "#2F6FD0"
+      }
+    },
+    {
+      "id": "continental",
+      "name": "Continental Defence League",
+      "analogue": "European alliance",
+      "doctrine": "mechanised infantry, engineers, combined arms",
+      "playstyle": "solid all-rounder: dig in, breach, hold ground with IFVs and engineers",
+      "colour": "#4E8A4B",
+      "art": {
+        "camo_family": "fernwald: three-colour dot pattern on dark green",
+        "palette": [
+          "#3E4A32",
+          "#2A2E22",
+          "#6B6A45",
+          "#1C1E18"
+        ],
+        "kit": "dark olive load-bearing vests, covered full-cut helmets, rifles with optics and foregrips",
+        "vehicle_paint": "three-tone green, black and brown disruptive scheme",
+        "id_marking": "cyan chevron tape on helmet and vehicle hulls",
+        "id_colour": "#2BB3B3"
+      }
+    },
+    {
+      "id": "northern",
+      "name": "Northern Federation",
+      "analogue": "large eastern federation",
+      "doctrine": "massed artillery, armour, electronic warfare",
+      "playstyle": "heavy hammer: artillery and armour in mass, jam the enemy, accept losses",
+      "colour": "#A33B3B",
+      "art": {
+        "camo_family": "taiga: small grey-green digital",
+        "palette": [
+          "#5B6352",
+          "#3F4538",
+          "#7C8070",
+          "#2C2F27"
+        ],
+        "kit": "heavy armoured vests with collar protection, older steel and newer composite helmets, 7.62 and 5.45 rifles",
+        "vehicle_paint": "four-tone khaki, olive and brown; slat cages and improvised top armour",
+        "id_marking": "red tape bands on arms and legs; red painted hull stripes",
+        "id_colour": "#C23A2E"
+      }
+    },
+    {
+      "id": "meridian",
+      "name": "Meridian Concord",
+      "analogue": "east-Asian power bloc",
+      "doctrine": "drones, rocket artillery, numbers",
+      "playstyle": "swarm and see: drones everywhere, rocket artillery on what they find",
+      "colour": "#C08A2E",
+      "art": {
+        "camo_family": "lattice: blue-green angular digital",
+        "palette": [
+          "#4F5B4D",
+          "#38433F",
+          "#6E7A66",
+          "#25302D"
+        ],
+        "kit": "lightweight modular vests, bullpup rifles, drone-operator tablets and backpacks",
+        "vehicle_paint": "angular two-tone olive and blue-grey digital",
+        "id_marking": "yellow band on helmet and left arm",
+        "id_colour": "#E8D21E"
+      }
+    },
+    {
+      "id": "valdorian",
+      "name": "Valdorian Defence Forces",
+      "analogue": "the home nation's army and territorial defence",
+      "doctrine": "territorial defence, improvisation, mixed old-eastern and donated western kit",
+      "playstyle": "home ground: cheap militia and ambushes, civilian vehicles pressed into service, know the terrain",
+      "colour": "#7A6A9C",
+      "art": {
+        "camo_family": "mixed: old woodland plus newer donated multi-terrain; militia in civilian jackets",
+        "palette": [
+          "#4B5136",
+          "#6A5B3E",
+          "#2F3426",
+          "#8C8468"
+        ],
+        "kit": "mismatched vests and helmets, older rifles alongside donated western weapons, personal kit",
+        "vehicle_paint": "faded olive with hand-painted numbers, cope cages, painted-over civilian vehicles",
+        "id_marking": "lime-green tape on arms and helmets; lime crosses painted on vehicles",
+        "id_colour": "#9BCB3B"
+      }
+    },
+    {
+      "id": "sable",
+      "name": "Sable Line Security",
+      "analogue": "private military contractor",
+      "doctrine": "small elite teams, commercial vehicles, heavy drone and sensor use",
+      "playstyle": "contract war: tiny, expensive, highly trained teams that pay for objectives, not territory",
+      "colour": "#3A3A3A",
+      "art": {
+        "camo_family": "none: black, charcoal and ranger green; plate carriers over civilian softshells",
+        "palette": [
+          "#1E1F1D",
+          "#3A3C38",
+          "#4D5440",
+          "#6B6658"
+        ],
+        "kit": "slick plate carriers, bump helmets or caps with headsets, suppressed carbines, commercial optics",
+        "vehicle_paint": "unmarked black or grey commercial armoured SUVs, technicals in mixed civilian colours",
+        "id_marking": "white armband with a black diamond",
+        "id_colour": "#F2F2F2"
+      }
+    }
   ],
   "setting": {
     "theatre": "Valdoria (fictional Eastern European republic)",

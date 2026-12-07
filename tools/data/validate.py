@@ -68,10 +68,20 @@ def load_rows(csv_name: str, schema_name: str, errors: list[str]) -> list[dict]:
 
 def main() -> int:
     errors: list[str] = []
-    factions = json.loads((DATA / "factions.json").read_text())["factions"]
-    faction_ids = {f["id"] for f in factions}
+    factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
+    schema = json.loads((DATA / "schema" / "factions.schema.json").read_text(encoding="utf-8"))
+    for err in Draft202012Validator(schema).iter_errors(factions_doc):
+        errors.append(f"factions.json: {'/'.join(map(str, err.path))}: {err.message}")
+    factions = factions_doc.get("factions", [])
+    ids = [f.get("id") for f in factions]
+    for dup in {i for i in ids if ids.count(i) > 1}:
+        errors.append(f"factions.json: duplicate id '{dup}'")
+    id_colours = [f.get("art", {}).get("id_colour", "").upper() for f in factions]
+    for dup in {c for c in id_colours if c and id_colours.count(c) > 1}:
+        errors.append(f"factions.json: two factions share ID marking colour {dup}")
+    faction_ids = {f.get("id") for f in factions}
     for f in factions:
-        if BANNED.search(f["name"]):
+        if BANNED.search(f.get("name", "")):
             errors.append(f"factions.json: '{f['name']}' uses a real name (ADR-0008)")
 
     weapons = load_rows("weapons.csv", "weapons.schema.json", errors)
