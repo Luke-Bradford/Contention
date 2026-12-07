@@ -452,21 +452,40 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq) {
     return kNoTarget;
 }
 
-// One shot: hit chance falls linearly from acc_short at point blank to acc_long at maximum range. A hit
-// damages the target only if the weapon's best penetration (kinetic or HE) reaches its armour. Facing is
-// not modelled yet (no heading in the sim), so front armour is used.
+// One shot (combat.md 3.3): hit chance falls linearly from acc_short at point blank to acc_long at maximum
+// range, then is scaled by how clear the ray is and by the target's cover against the shooter (with
+// combat rules loaded). RNG order is part of determinism: u1 always (the hit roll); u2 only on a hit when
+// the cover has a block chance (the cover is struck if u2 < block_chance, and stops the round unless the
+// weapon's best penetration beats block_pen). A hit damages the target only if that penetration reaches
+// its armour. Facing is not modelled yet (no heading in the sim), so front armour is used.
+// TODO(#85): × the shooter's suppression state acc_mult (1 until suppression lands).
 void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const WeaponDef& w = config_.data->weapons[weapon_[shooter]];
-    events_.push_back({CombatEventType::Shot, shooter, target, weapon_[shooter]});
+    const std::uint32_t weapon = weapon_[shooter];
+    events_.push_back({CombatEventType::Shot, shooter, target, weapon});
     lastShotTick_[shooter] = tick_;
     Scalar frac = distance / Scalar(w.rangeM);
     if (frac > Scalar(1)) frac = Scalar(1);
-    const Scalar p = w.accuracyShort + (w.accuracyLong - w.accuracyShort) * frac;
+    Scalar p = w.accuracyShort + (w.accuracyLong - w.accuracyShort) * frac;
+    const CoverEffect* cover = nullptr;
+    if (rules_) {
+        const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
+        const Scalar opacity = losOpacity(config_.grid, *rules_, from, at);
+        const bool usesCover = rules_->classSight(classOf(target)).usesCover;
+        cover = &rules_->cover[static_cast<std::size_t>(
+            coverAgainst(config_.grid, *rules_, at, from, usesCover).cover)];
+        p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover->hitMult;
+    }
     if (!rng_.chance(p)) return;
-    events_.push_back({CombatEventType::Hit, shooter, target, weapon_[shooter]});
+    const std::int32_t pen = std::max(w.kineticPen, w.hePen);
+    if (cover && cover->blockChance > 0 && rng_.chance(cover->blockChance) && pen <= cover->blockPen) {
+        events_.push_back({CombatEventType::CoverHit, shooter, target, weapon});
+        return;
+    }
+    events_.push_back({CombatEventType::Hit, shooter, target, weapon});
     const std::int32_t armour =
         unitType_[target] == kNoUnitType ? 0 : config_.data->units[unitType_[target]].armour[ArmourFront];
-    if (std::max(w.kineticPen, w.hePen) < armour) return;
+    if (pen < armour) return;
     pendingDamage_[target] += w.damage;
     lastHitBy_[target] = shooter;
 }
