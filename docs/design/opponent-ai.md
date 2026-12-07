@@ -1,0 +1,466 @@
+# Opponent commander AI for skirmish, control mode (v1: #200 designed)
+
+*Designed here, not built yet; the sim and Unreal issues that build it are in §12 (#206–#209). Numbers:
+`data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
+`docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
+order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
+`formations.md` §10–11 (paths, taking cover).*
+
+Design aim: **a sparring partner for the grey-box, not a genius.** On map 01 it takes the village, keeps a
+squad on its home point, masses its squads before it assaults, pulls pinned squads back, keeps its tank out
+of the village streets and its anti-tank team quiet until a tank shows up. It plays by the player's rules:
+it knows only what its side has spotted, and everything it does is an ordinary `Command`. **Fun first**: a
+predictable-enough opponent you can read and beat, with a little randomness in its approach so it is not
+the same every time. Realism comes from the order set and the combat rules it uses, not from cleverness.
+
+## 1. Terms
+| Term | Meaning |
+| --- | --- |
+| tick | 1/20 s; "N s" in data means `round(N × 20)` ticks |
+| commander | one AI controller for one player (`PlayerId` P). A match may have 0, 1 or 2 |
+| think | one decision pass of a commander (§4.1). Commands are only made in a think |
+| me / enemy | the commander's player P / every other player that owns squads |
+| living squad | a squad of P with at least one living member |
+| line squad | a living squad of P whose unit `role` is `rifle`, `recon` or `engineer`, or a generic (no unit type) squad: the squads that capture |
+| team | a living squad of P with role `mg` (support) or `at` (anti-tank) |
+| mortar | a living indirect squad of P (`indirect-fire.md` §1) |
+| fighting vehicle | a living squad of P whose class is `mbt`, `ifv`, `apc`, or `truck` with a weapon |
+| spent | a line squad or team with `living / size ≤ spent_frac` (`size` = the unit's size; generic squads: their spawn count) |
+| home point | a point whose `owner` at tick 0 (scenario) is P. **Enemy home**: owner at tick 0 is another player |
+| centroid | mean position of a squad's living members |
+| contact | the commander's memory of one enemy squad (§3.2) |
+| mean suppression | mean `soldierSuppression` over a squad's living suppressible members (`combat.md` §4.4; none → 0) |
+| arrived | a squad is `moving == false`, has no path pending, and the tick of its last command from this commander is `< tick()` (the order has run). A careful halt on contact and a `MoveFailed` count as arrived |
+
+## 2. Where it lives (determinism)
+- `simcore::Commander` (new `simcore/include/simcore/commander.h`, `simcore/src/commander.cpp`): plain C++,
+  no engine headers. Built from `(PlayerId P, const AiLevel&, std::uint64_t seed)`.
+- It is **outside `World`**. Each tick the host (simcli, the Unreal subsystem, a test) does, in this order:
+  1. submit the human player's commands for this tick;
+  2. for each commander in ascending `P`: `commander.update(world)` (reads `const World&`, submits commands
+     with `world.submit`);
+  3. `world.step()`.
+- **Output is only `Command`s**, through `World::submit`, so they land in `World::replay()` like a
+  player's. `World::fromReplay` reproduces an AI match **without running the commander**. The world cannot
+  tell an AI command from a player's: the same ownership check, validity rules and `OrderDropped`.
+- **Commander state is not in `World::stateHash()`** (the world does not own it). `Commander::stateHash()`
+  covers all of it (jobs, plan, contacts, last orders, RNG state, level numbers) for tests.
+- Randomness only from the commander's own `simcore::Rng`, seeded
+  `seed ^ (0x9E3779B97F4A7C15 × (P + 1))` (uint64 wrap-around), where `seed` is the match seed
+  (`WorldConfig::seed`). It never touches the world's RNG, so a commander that thinks but draws nothing
+  leaves combat rolls unchanged. One draw per new attack plan (§5.3), nothing else.
+- Maths in `Scalar`; squads, points and soldiers in index order; ties go to the lower index; no
+  unordered containers, no wall clock. Angles are never computed with trig: flanking uses a vector blend
+  (§5.3).
+- Cost: a think is O(soldiers + squads × points), every 40 ticks; negligible next to spotting.
+
+## 3. What it knows (no cheating)
+### 3.1 Reads allowed
+| Read | Why it is fair |
+| --- | --- |
+| everything about P's own squads and soldiers (positions, hp, suppression, state, `lastThreat`, pace, fire mode, focus, broken, falling back, path pending, smoke charges, mission state) | the player sees and knows all of its own units |
+| enemy soldier i **only while `spottedBy(P, i)`**: position, alive, squad index, unit type (so its role and class), `soldierIsVehicle` | the player's fog shows exactly these (`hud.md` §8.1: body, icon, type) |
+| point list (centre, radius, starting owner, name), each point's `owner` and meter `m`, tickets, ticks left, outcome | public: both bars and the point rings are always on the HUD (`hud.md` §8.4, §9) |
+| **contested** flag of a point: `presentA > 0 and presentB > 0` | the HUD's deliberate leak (`hud.md` §8.4). Only this boolean, never the counts |
+| the map's size; `units.csv`, `weapons.csv` and `combat_rules.json` numbers | public rules |
+
+### 3.2 Contacts (its own memory, like the HUD's ghosts)
+At each think, for each enemy squad E with at least one living member spotted by P (in squad order):
+`pos` = mean position of those spotted members, `men` = how many, `vehicle` = any of them is a vehicle,
+`seen` = now. A contact not updated for more than `contact_memory_s` (120 s, the HUD ghost's life) is
+forgotten. A contact is **fresh** while `now − seen ≤ fresh_s` (10 s).
+
+`known(Q, r)` = Σ `men` over remembered contacts with `|pos − Q| ≤ r`. `knownFresh(Q, r)` is the same over
+fresh contacts only.
+
+### 3.3 Forbidden
+Unspotted enemy soldiers (position, existence, hp), enemy squad counts and compositions it has not seen,
+enemy suppression, orders, fire modes and destinations, `presentA`/`presentB` counts, `spottedUntil` of
+other players, `World` events, the world RNG, and anything of the grid beyond the map size (no terrain
+analysis in M1: the pathfinder picks routes, §10).
+
+### 3.4 Deliberately granted (said here so nobody calls it a bug)
+- **`lastThreat` of its own soldiers** is the exact position of the shooter, while the player only gets a
+  bearing (the tracer's last 40 m, `hud.md` §8.3). The sim already uses it for the player's own squads
+  (fall-back direction, cover). The commander uses it **only as a direction** (fall back, smoke toward it,
+  §6.2); never as an Engage target, a mortar point or a contact.
+- **The contested flag** (above), and **the enemy home points** (starting owners are in the scenario file
+  and shown on the HUD from tick 0).
+
+## 4. Cadence and reaction
+### 4.1 When it thinks
+`think_ticks` = `round(think_s × 20)` (2 s → 40). Commander P thinks on ticks where
+`tick() % think_ticks == (P % 2) × floor(think_ticks / 2)`: player 0 on 0, 40, 80 …; player 1 on 20, 60,
+100 … (two commanders never think on the same tick). Nothing happens on other ticks. Once the match
+outcome is not `running`, it never issues a command again.
+
+### 4.2 Reaction delay
+Every command a think makes gets `tick = thinkTick + reaction_ticks` (`round(reaction_s × 20)`, 1 s → 20,
+at least 1). So a commander sees the world as it was at the start of the think tick and its order runs
+1 s later: its reaction to a new event is 1–3 s (cadence plus delay), about a human's. Commands are
+submitted in squad index order, at most **two per squad per think** (§6 lists the pairs).
+
+### 4.3 No churn
+Per squad the commander remembers `lastGoal`, `lastPace` and the tick of its last command. A `Move` is
+sent only when the goal differs from `lastGoal` by more than `reissue_m` (10 m) or the pace differs, or
+the squad's last order was not a `Move` (a `FallBack`, `Face` or a rally since). A Move re-plans the path
+and restarts set-up and cover, so sending it every think would freeze squads.
+
+## 5. Strategy: jobs and the attack plan
+Each think, after contacts (§3.2), the commander updates jobs, in this order. **Jobs are sticky**: a squad
+keeps its job until a rule below changes it; new jobs only fill gaps.
+
+### 5.1 Jobs
+| Job | Who | Goal |
+| --- | --- | --- |
+| `Guard(H)` | `home_guard_squads` (1) line squads per home point H, not spent | centre of H |
+| `Hold(Q)` | `holders_per_point` (1) line squads per non-home point Q owned by P | centre of Q |
+| `Reinforce(H)` | up to `reinforce_squads` (1) line squads while home point H is threatened (§5.4) | centre of H |
+| `Spent` | spent line squads and teams | centre of the point owned by P nearest the centroid (ties: file order); none → where it stands |
+| `Attack` | every other line squad: **the group** | the plan's stage or slot (§5.3) |
+| `Support` | teams (MG, AT) not spent | §5.5 |
+| `Vehicle` | fighting vehicles | §5.5 |
+| `Mortar` | mortars | stays where it is; fires (§7, S2) |
+| `Idle` | everything else (artillery, AA, drones, unarmed trucks, crews) | none: never ordered in M1 |
+
+Filling, each think, in this order:
+1. A squad that died, became spent, or has a job whose point no longer qualifies (a `Hold` point lost)
+   loses that job; spent squads get `Spent`.
+2. `Guard`: for each home point in file order, while it has fewer guards than `home_guard_squads`, take
+   the line squad (not spent; job `Attack` or none) whose centroid is nearest the point centre.
+3. `Hold`: for each owned non-home point in file order, while short, take first `Attack` squads whose
+   centroid is inside its circle, nearest first, then any `Attack` squad, nearest first.
+4. `Reinforce` (§5.4).
+5. Remaining line squads without a job: `Attack`. Teams: `Support`; vehicles: `Vehicle`; mortars: `Mortar`.
+
+"Nearest" is squared distance; ties go to the lower squad index. A scenario without `victory` has no
+points: line squads get `Attack` with no target (they hold where they stand), and only §6 applies.
+
+### 5.2 Target choice
+Only if the group (`Attack` squads) is not empty. Candidates: every point not owned by P, except an
+enemy-owned point when the group has fewer than `min_squads_enemy_point` (2) squads. With `G` = the
+group's centroid (mean of its squads' centroids) and `a` = `aggression`:
+```
+threat_cost_m = lerp(aggression_curve.threat_cost_m[0], [1], a)      # normal: lerp(80, 0, 0.5) = 40
+cost(Q) = |G − Q| + threat_cost_m × known(Q, threat_radius_m)
+        − (retake_bonus_m if Q is a home point of P, else 0)         # lost home: 300 m closer
+```
+The lowest cost wins (ties: file order). **Hysteresis:** the current target is kept unless it is no
+longer a candidate (captured, or the group got too small) or another candidate costs less than
+`cost(current) − switch_margin_m` (100 m). A new target starts a new plan (§5.3).
+
+### 5.3 The attack plan: stage, then assault
+On a new target Q:
+- `u` = `normalise(Q − G)`, `v` = `(−u.y, u.x)`. **Flank draw** (the only RNG use): `x = rng.unit()`;
+  `f = −flank` if `x < 1/3`, `0` if `x < 2/3`, else `+flank` (`flank` 0.7, about 35°). `u' = normalise(u +
+  f·v)`, `v' = (−u'.y, u'.x)`.
+- **Stage point** `S = Q − u' × stage_m` (200 m), clamped into the map (edge cell centres, like a Move).
+- Phase = `Stage`. With the group's squads in index order, `k` = 0..n−1:
+  - squad k's stage goal = `S + (k − (n−1)/2) × frontage_m × v'` (40 m apart), clamped;
+  - squad k's slot = `Q + (k − (n−1)/2) × slot_spacing_m × v'` (10 m apart, so up to 5 squads stay
+    within a 30 m point circle).
+  When the group changes size, goals are recomputed with the new `n` (§4.3 decides if a Move is sent).
+- **Pace in `Stage`:** `careful` if `knownFresh(stage goal, careful_within_m)` > 0 (300 m), else `normal`.
+  A careful move halts on contact (`orders.md` §3 rule 4) and that counts as arrived: the squad fights
+  from where it found the enemy, in cover (`formations.md` §11.2 reason 5).
+- **Stage → Assault** at the first think where both hold:
+  1. every group squad has arrived at its stage goal, or `regroup_s` (30 s) have passed since the first
+     one arrived;
+  2. `groupMen ≥ assault_ratio × known(Q, threat_radius_m)` (living members of the group;
+     `assault_ratio = lerp(aggression_curve.assault_ratio[0], [1], a)`, normal 1.5), **or** `max_wait_s`
+     (45 s) have passed since the first arrival.
+  Rule 2's time-out is **fun first**: an AI that waits forever for odds it never gets is boring, and the
+  bleed (`scenarios.md` §4) punishes the side holding fewer points anyway.
+- **In `Assault`:** each squad's goal is its slot, pace `normal` (shoots on the move). The plan ends when
+  Q's owner becomes P: §5.1 rule 3 turns the nearest squads into holders, the rest choose the next target.
+
+### 5.4 Home under threat
+A home point H is **threatened** at a think if any of: it is contested (§3.1); its owner is not P; its
+owner is P and `m` moved toward the enemy since the last think (side A: `m` fell; side B: `m` rose);
+`knownFresh(H, threat_radius_m)` > 0. While threatened, up to `reinforce_squads` line squads with job
+`Attack` (nearest to H first) get `Reinforce(H)`; pace `fast` if the squad's centroid is more than
+`threat_radius_m` from H, else `normal`. A reinforcement returns to `Attack` after H has been not
+threatened for `regroup_s` (30 s). A home point lost while the group exists is pulled into target choice
+by `retake_bonus_m`.
+
+### 5.5 Supports and vehicles
+- **`Support` (MG and AT teams):** goal = the plan's stage point `S` while a plan exists; else the centre
+  of the point owned by P nearest the group's centroid; else where it stands. They do not assault: the MG
+  shoots from the stage line while the group goes in.
+- **`Vehicle`:** goal as `Support`, then **stand-off**: if the goal is within `vehicle_standoff_m` (150 m)
+  of the centre C of any point not owned by P, the goal becomes `C + normalise(goal − C) × vehicle_standoff_m`
+  (first such point in file order; goal = C exactly → `C − u' × vehicle_standoff_m`). **Realism and fun:**
+  a tank in the village street dies to the first rocket (`maps.md`: within 15 m of infantry); one 150 m back
+  supports with its gun and is the player's problem to flank.
+
+## 6. Tactics: per squad, each think
+In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
+
+| # | When | Does |
+| --- | --- | --- |
+| R1 | the squad is broken or falling back | nothing (the sim runs it; `orders.md` §6.2). When it stops being either, `restUntil = now + rest_s` (15 s) |
+| R2 | mean suppression ≥ `suppression.states.pinned.enter` (60), not broken | §6.2 |
+| R3 | `Support` AT team, or `Vehicle` | §6.3 (Engage / hold fire), then R5 |
+| R4 | `now < restUntil` | nothing: it holds and takes cover where it stopped |
+| R5 | the squad has a goal | `Move` per §4.3, then once per arrival `Face` (§6.4) |
+
+### 6.1 Commands per think
+At most two per squad: `Engage` or `SetFireMode` (R3) plus `Move` or `Face` (R5); or `Smoke` plus nothing
+(§6.2). In the order listed.
+
+### 6.2 Pinned squads (R2)
+`T` = the threat point, first that applies: the `lastThreat` of the living member with the highest
+suppression that has one (ties: lower index); the `pos` of the nearest fresh contact to the centroid;
+none.
+- **On its point:** a `Guard`, `Hold`, `Reinforce` or `Spent` squad whose centroid is inside its point's
+  circle **stays** (pinned men still hold the point, `scenarios.md` §3.1). With smoke (S2, after #195):
+  `Smoke` at `centroid + normalise(T − centroid) × smoke_throw_m` (20 m) if T exists, it has charges and
+  `tick ≥ smokeReadyTick`.
+- **Everyone else:** with smoke available as above (S2), `Smoke` first; at the next think, if still
+  pinned, `FallBack`. Without smoke (S1, or none left): `FallBack` at once. After the run, R1's rest.
+
+**Realism:** a pinned attack squad that stays is shot to pieces (`combat.md` §4.5); this is what the
+player is taught to do with R and B. The commander uses the same keys.
+
+### 6.3 Anti-tank fire control and engaging vehicles (R3)
+- `E` = the enemy squads with a living member spotted by P **now** that are vehicles (`soldierIsVehicle`),
+  whose nearest spotted member is within the squad's longest weapon `range_m` of its leader.
+- **AT team:** if E is not empty: `Engage` the one whose nearest spotted member is nearest the leader
+  (squared distance; ties: lower squad index), unless it is already the focus. If E is empty and the
+  fire mode is not `HoldFire`: `SetFireMode HoldFire`. So an AT team never wastes missiles on riflemen nor
+  gives itself away; it opens up when armour is in range.
+- **Vehicle:** the same `Engage` rule against E (tank against tank first); never hold fire.
+- **Never Engage the unseen:** the target always has a member spotted by P at the think tick. (The sim
+  accepts an Engage on an unseen squad, `orders.md` §4.3; the commander never sends one.)
+
+### 6.4 Face on arrival (R5)
+Only at a think where R5 sends no `Move`. Once after each arrival (a per-squad `faced` flag, cleared each
+time the commander sends that squad a `Move`; a `Face` re-slot is not a new arrival) of a squad with job `Guard`, `Hold`, `Reinforce`, `Spent`, `Support`, or `Attack`
+in phase `Stage` (infantry only; vehicles keep their hull pointed by the drive): the facing point `F` =
+the `pos` of the nearest fresh contact to the centroid; else the nearest enemy home point's centre; else
+none. If F exists and `dot(heading, normalise(F − leader)) < face_min_cos` (0.7071, 45°), send
+`Face(F)`. A `Face` re-slots the squad and its men re-pick cover facing F (`orders.md` §5).
+
+### 6.5 Fire modes, paces, orders used
+| Order | When the commander uses it |
+| --- | --- |
+| Move normal | most legs; the assault (fires on the move) |
+| Move careful | a stage leg toward fresh contacts (§5.3) |
+| Move fast | a reinforcement from more than 150 m (§5.4) |
+| Stop | never (arrival and careful halts already take cover) |
+| Engage | AT teams and vehicles against spotted vehicles (§6.3) |
+| Fire at will | default; nothing to send |
+| Hold fire | AT teams without an armour target (§6.3) |
+| Return fire | not in M1: the AI has no ambush or scouting job yet |
+| Face | once per arrival (§6.4) |
+| Fall back | pinned squads not holding a point (§6.2) |
+| Smoke | pinned squads, S2 (§6.2); vehicle dischargers, S2 (§7) |
+| Fire mission | mortars, S2 (§7) |
+
+## 7. Smoke and mortars (S2: after #186, #195, #196)
+Rules that need commands not built yet. The S1 commander leaves them out; nothing else changes.
+- **Grenades:** §6.2.
+- **Vehicle dischargers:** a `Vehicle` with charges and `tick ≥ smokeReadyTick` fires them when either
+  (a) its hp fell since the last think (it was hit), or (b) a spotted enemy soldier whose unit role is `at`
+  is within 400 m of it. The threat point T: in (b), that soldier's position (nearest one; ties lower
+  index); in (a), the nearest fresh contact's `pos`, else `leader + heading × 50 m` (vehicles are not
+  suppressible, so they have no `lastThreat`). Commands, at that think: `Smoke(T)`, then a `Move` to
+  `leader − normalise(T − leader) × 100 m` (back off behind the screen, pace normal); then
+  `restUntil = now + rest_s`, so R5 does not send it forward again for 15 s. This is the one think where a
+  squad gets `Smoke` and `Move` together.
+- **Mortar HE:** a `Mortar` with no mission active (and not broken) picks the remembered contact with the
+  most `men` whose `pos` is within its weapon's `[min_range_m, range_m]` of the tube and was seen within
+  `fresh_s` (ties: nearest the tube, then lower squad index). **Danger close:** skip a contact with any
+  living soldier of P within `spread_first_m + outer_m` of its `pos` (`he.weapons`; `mortar_120`: 60 + 28 =
+  88 m). Send `FireMission(pos, HE)`. Only spotted-then-remembered contacts: never a `lastThreat`.
+- **Mortar smoke:** at the think a plan goes `Stage → Assault`, a mortar with a smoke shell (`smoke.shells`)
+  fires `FireMission(pos, Smoke)` at the contact with the most `men` within `threat_radius_m` of the target
+  (no danger-close rule: smoke hurts no one). That think it sends no HE. **"Smoke the enemy's eyes"**
+  (`combat.md` §6.5).
+
+## 8. Data: `combat_rules.json` → `ai`
+```json
+"ai": {
+  "default_level": "normal",
+  "aggression_curve": {"assault_ratio": [2.0, 1.0], "threat_cost_m": [80.0, 0.0]},
+  "levels": {"normal": { ...the keys below... }}
+}
+```
+`aggression_curve.*` = `[value at aggression 0, value at aggression 1]`, linear between.
+
+| Key (`levels.normal`) | Value | Meaning, and why this number |
+| --- | --- | --- |
+| `think_s` | 2.0 | decision cadence (`03` research: commander 0.1–1 Hz; 0.5 Hz is responsive enough for squads that take 5–10 s to do anything) |
+| `reaction_s` | 1.0 | command delay (§4.2): with the cadence, 1–3 s from event to order, a human's reaction |
+| `aggression` | 0.5 | 0 cautious … 1 reckless: drives `assault_ratio` (1.5) and `threat_cost_m` (40 m per known enemy) |
+| `home_guard_squads` | 1 | one squad per home point: enough to contest (any enemy present freezes the meter) |
+| `holders_per_point` | 1 | same reason for captured points |
+| `reinforce_squads` | 1 | one extra squad answers a threat to home; more would strip the attack |
+| `min_squads_enemy_point` | 2 | never attack an enemy-owned point with one squad (needs neutralise + capture, 60 s, under fire) |
+| `contact_memory_s` | 120.0 | as the HUD's ghost life (`hud.md` §8.2): the AI forgets no faster or slower than the player's screen |
+| `fresh_s` | 10.0 | "just seen": what reacts (careful pace, home threat, facing) |
+| `threat_radius_m` | 150.0 | contacts counted at a point: rifle squads within 150 m of it fight for it |
+| `retake_bonus_m` | 300.0 | a lost home point is worth 300 m of walking more than another point |
+| `switch_margin_m` | 100.0 | hysteresis: no flip-flopping between targets |
+| `stage_m` | 200.0 | stage line distance, half the rifle range (400 m): the assault walk is ≈ 2 min at 1.6 m/s, and rifles at 200 m hit at 0.22 against 0.35 close in (`weapons.csv`), so the group gathers where the defenders' fire is weaker. Not out of sight: a still or careful man is seen at 240 m in the open |
+| `flank` | 0.7 | flank blend: about 35° off the direct line |
+| `frontage_m` | 40.0 | stage spacing between squads: two squads 40 m apart are not caught by one MG burst (near-miss radius 6 m) yet support each other |
+| `slot_spacing_m` | 10.0 | assault slots, 5 squads fit in a 30 m circle |
+| `regroup_s` | 30.0 | wait for stragglers at the stage line; also how long a threat must be gone before a reinforcement returns |
+| `max_wait_s` | 45.0 | assault anyway after this (§5.3, fun first) |
+| `careful_within_m` | 300.0 | slow down when fresh contacts are within 300 m of where you are going (inside rifle range 400 m) |
+| `vehicle_standoff_m` | 150.0 | vehicles stay 150 m from the centre of points they do not own (see the note below) |
+| `spent_frac` | 0.34 | a rifle squad of 8 is spent at 2 men; a 3-man team at 1 |
+| `rest_s` | 15.0 | after a fall-back or a rally, let suppression drain before the next order (`combat.md` §4.2: decay starts after 2 s, doubles after 8 s) |
+| `smoke_throw_m` | 20.0 | grenade point toward the threat (inside the 30 m throw range) |
+| `face_min_cos` | 0.7071 | Face only when more than 45° off |
+| `reissue_m` | 10.0 | no-churn (§4.3): a new goal within 10 m of the last one is not re-sent; well inside a formation's own spread (5 m spacing), so the squad would stand in the same place anyway |
+
+**Note on `vehicle_standoff_m`:** 150 m is inside the unguided `at_rocket` range (300 m) but outside the
+village's buildings and streets, where an AT team can reach a tank unseen. It keeps the tank from driving
+into the point and keeps it close enough to support. A playtest may move it to 300 m; it is data.
+
+Only one level, `normal`, in M1. Easier/harder levels are more entries in `levels` (slower `think_s` and
+`reaction_s`, lower `aggression`); the host picks one by name, else `default_level`. **The AI never gets
+extra units, vision or resources at any level** (no cheating, research §3).
+
+The `ai` block does **not** join `DataTables::contentHash()`: the world never reads it, and replays carry
+the AI's commands, not its settings. `Commander::stateHash()` includes the level's numbers.
+
+## 9. What the player sees
+- **Nothing special.** Enemy squads move, fight and take points by the same rules and the same fog as the
+  player's. No AI-only markers in a normal match.
+- **Debug overlay** (Unreal, for us): `Contention.Debug AI 1` draws, for every commander, ignoring fog:
+  a line from each squad's leader to its goal; a label with its job and phase (`GUARD Ridge`,
+  `ATTACK Village STAGE`, `ASSAULT`, `REINFORCE`, `SPENT`, `SUPPORT`, `VEHICLE`, `REST`); the plan's stage
+  point S and target ring; each contact as a small cross at `pos` with `men`, faded by age. Read API:
+  `Commander::intent()` → per squad {job, point index or none, phase, goal, has goal}, plan {target,
+  phase, S, `u'`, first-arrival tick}, contacts {squad, pos, men, vehicle, seen}.
+- **Who is AI:** in `-ContentionBattle` with a scenario that has `victory`, every side other than the
+  local player's is AI by default; `-ContentionNoAI` turns it off (sandbox); `-ContentionAI=0,1` makes
+  both sides AI (spectate an AI-vs-AI match). `-ContentionAILevel=NAME` picks a level.
+
+## 10. Not in M1
+Terrain analysis and influence maps (safest approach, choosing hedges and walls to stand behind: cover at
+halts already does the last few metres); more than one attack group; recon and scout jobs; return-fire
+ambushes; buildings; reinforcements and resources; using tickets and the clock (a losing AI does not get
+more desperate except through `max_wait_s`); difficulty levels other than `normal`; personalities. Each
+is data or one more job later.
+
+## 11. Worked example: map 01, AI as EDP (player 1), passive ADC
+Demo forces (`scenario_demo.json`): EDP squads 7–10 rifle at (180, 964), (400, 964), (640, 964),
+(860, 964); 11 MG (440, 985); 12 AT (600, 985); 13 MBT (522, 990). Home point ridge (690, 720); enemy home
+farm; village neutral.
+- **Think at tick 20.** Guard of the ridge = the rifle squad nearest it: squad 9 (|(640, 964) − (690, 720)| =
+  249 m; squad 10 297 m, 8 380 m). Group = 7, 8, 10, centroid G ≈ (480, 964). Costs (no contacts):
+  village |G − (512, 520)| = 445 m; farm is enemy-owned and the group has 3 ≥ 2 squads, cost
+  |G − (206, 385)| = 641 m. **Target: village.**
+- `u` = (32, −444)/445 = (0.072, −0.997). Straight draw: S = (512, 520) − 200u = (497.6, 719.5); stage
+  goals 40 m apart along `v` = (0.997, 0.072): squad 7 at (457.7, 716.6), 8 at (497.6, 719.5), 10 at
+  (537.5, 722.4). MG and AT go to S; the MBT's goal S is 200 m from the village (≥ 150): it goes to S too.
+  AT: no vehicle in range → `SetFireMode HoldFire`. All orders run at tick 40.
+- Legs (straight line, 1.6 m/s): squad 8, 263 m, arrives first at ≈ 165 s; squad 7, 372 m; squad 10,
+  403 m (≈ 250 s). Paths round the hedges at y 800–840 and slower fields add to that. The assault starts
+  at most 30 s after the first arrival (≈ 195 s, before squad 10 is in: it goes straight on to its slot);
+  slots (502.0, 519.3), (512, 520), (522.0, 520.7); the 200 m from the stage line take ≈ 125 s; the
+  capture takes 30 s from the first man in the circle. So the village is EDP's at ≈ 6–8 min
+  (≈ 7,000–9,600 ticks) with detours. T-AI-2 allows 12,000.
+- The ADC MBT at (502, 30) is seen by EDP infantry in the village (400 × 2.5 × 0.6 = 600 m ≥ 490 m): a
+  contact far from every point, so it changes no cost. EDP's AT team at S has it in `atgm_light` range
+  (2,500 m) only if it spots it, which it does not from S (690 m > 600 m).
+
+## 12. Build order
+- **#207 S1 `role:sim`: commander core.** §2–6 and §8 without §7. Needs (all built): map loader, victory (#128),
+  orders incl. Face/FallBack (#120). Adds a `World` read accessor `soldierSquad(i)` (the private
+  `squadOf_`). Loads `ai` from `combat_rules.json`. simcli: `--ai P[,P]`, `--ai-level NAME`,
+  `--passive P` (sends `SetFireMode HoldFire` to all of P's squads at tick 0; used by T-AI-1, 2). Tests
+  T-AI-1 to 8. No reference hash changes (no reference run uses `--ai`).
+- **#208 S2 `role:sim`: smoke and mortars** (§7). After #186 (fire missions), #195 (smoke), #196 (mortar smoke).
+  Tests T-AI-9, 10.
+- **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
+  of §9. After S1.
+- **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
+  checks the rest); add an AI-vs-AI run to the CI cross-platform hash comparison (T-AI-11). The validator
+  check merges before S1 reads the data.
+
+## 13. Tests the sim must pass (T-AI)
+"Open grid" = 256 × 256 cells (512 m), no features. Points use the scenario rules with `C` = 600, tickets
+300, time limit 36,000, `bleed_ticks` 40 (`scenarios.md` §11). The commander is player 1 (thinks on ticks
+20 + 40k, its commands run on 40 + 40k), level `normal`, seed 1, unless stated. "Rifle squad" =
+`edp_rifle_squad` (8 men, rifles and a GPMG). Squad indices follow spawn order as listed.
+
+- **T-AI-1 (determinism, replay):** map 01 demo scenario, commander on player 1, `--passive 0`, 6,000
+  ticks. Run twice: identical command logs (every field) and identical `World::stateHash()` and
+  `Commander::stateHash()` at the end. `World::fromReplay(world.replay(), 6000)` (no commander) gives the
+  same `World::stateHash()`. Same with commanders on both players and no passive side (AI vs AI), 6,000
+  ticks. Seed 2 instead of 1 may differ (the flank draw).
+- **T-AI-2 (takes the village, keeps home):** map 01 demo, commander on player 1, `--passive 0`. For
+  seeds 1–10: the village's owner is player 1 by tick **12,000** (§11: ≈ 9,000 expected); the ridge's owner
+  is player 1 at every tick; at tick 12,000 one player-1 line squad has job `Guard` with its centroid
+  inside the ridge circle; the EDP MBT's leader is never within 150 m − 1 m of the village centre while
+  the village is not owned by player 1. The PR reports the capture tick for each seed.
+- **T-AI-3 (answers a threat to home):** open grid, points H (100, 100) r 20 owner player 1 and N (400,
+  400) r 20 owner none. Squads: 0 rifle (player 1) at (100, 60); 1 rifle (player 1) at (140, 60); 2 a
+  generic 1-soldier squad (player 0) at (10, 500), stationary, never ordered. Expect at tick 40: a `Move`
+  for squad 0 to exactly (100, 100) (guard: 40 m from H against 56.6 m for squad 1), and a `Move` for
+  squad 1 to its stage point. At tick 1,000 the test spawns a generic 1-soldier squad 3 of player 0 at
+  (100, 100) with 1,000 hp: H is contested from step 1,000. The think at tick 1,020 sends a `Move` for
+  squad 1 to exactly (100, 100) at tick 1,040, pace `normal` (its leader is at most 56.6 + 76.8 = 133.4 m
+  from H: 960 ticks × 0.08 m from its start; its centroid, a wedge of 8 behind the leader, is within a few
+  metres of that and under 150 m). Squad 0 gets no command between ticks 41 and
+  1,100. Isolation: without the spawn at tick 1,000, squad 1 gets no `Move` to H before tick 2,000.
+  (Squad 2 at (10, 500) is never within 240 m, a stationary infantryman's spot range, of any player-1
+  position on these legs: from the three possible stage points (278.5, 241.1), (391.6, 200.2),
+  (209.4, 339.6) it is 373, 486 and 256 m away, so no contact disturbs the test.)
+- **T-AI-4 (AT fire control, never Engage the unseen):** open grid, no `victory`. Squad 0: `adc_mbt`
+  (player 0) at (100, 400); the test sends it `SetFireMode HoldFire` at tick 0. Squad 1: `edp_at_team`
+  (player 1) at (100, 100). A row of building cells across the map at y = 125 (metres 250–252).
+  (a) With the row: the commander's only command in 2,000 ticks is `SetFireMode HoldFire` for squad 1
+  at tick 40; no `Engage` (the building blocks LOS, so the MBT is never spotted). (b) Without the row: the
+  MBT is spotted from tick 0 (R = 400 × 2.5 × 0.6 = 600 m ≥ 300 m), so at tick 40 `Engage(0)` for squad 1
+  and no `SetFireMode`. (c) In every T-AI run, each `Engage` the commander sends targets a squad with a
+  living member spotted by player 1 at the think tick.
+- **T-AI-5 (knowledge firewall):** open grid with a forest block on cells x 0–59, y 196–255 (metres x
+  0–120, y 392–512). Points H (100, 100) r 20 owner player 1, N (400, 400) r 20 none. Squads: 0 a generic
+  1-soldier squad (player 0) at (20, 500) (in the forest: keeps player 0 alive); 1 rifle (player 1) at
+  (100, 60); 2 rifle (player 1) at (140, 60); 3 a generic 4-soldier squad of player 0, in world X at
+  (40, 470), in world Y at (60, 450), absent in world Z. Squads 0 and 3 never move or fire. Over 6,000
+  ticks the commander's command logs are identical in X, Y and Z, and so is `Commander::stateHash()` at
+  every think. (Every hidden position has ≥ 58 m of forest toward the forest's east and south edges:
+  opacity ≥ 58 × 0.02 = 1.16 ≥ 1, never spotted from outside; no player-1 goal is inside the forest.)
+  Isolation: world W puts squad 3 at (300, 300) in the open, 63 m from the straight stage point
+  (278.5, 241.1) and 141 m from N: `Commander::stateHash()` differs from X's at some think (a contact).
+- **T-AI-6 (cadence, no churn):** open grid, one point N (100, 400) r 20 owner none. Squads: 0 a generic
+  1-soldier squad (player 0) at (480, 20), stationary; 1 rifle (player 1) at (100, 100). Over 6,000 ticks
+  the commander sends **exactly two** commands, both `Move` for squad 1: the first at tick 40 to its stage
+  point (`(100, 200)`, `(214.7, 236.2)` or the clamped `(1, 236.2)`, by the flank draw), the second, after
+  it arrives, to exactly (100, 400) (one squad: slot offset 0). Every command tick is a multiple of 40.
+  N's owner is player 1 by tick 6,000: the longest route is the right flank, 178.1 m to the stage point
+  plus 200 m to N = 378 m, 4,725 ticks at 0.08 m a tick, from tick 40 plus at most 60 ticks of think and
+  reaction at the stage line; the meter starts when the first man is within 20 m of N, and runs 600 ticks:
+  ≈ 5,200–5,450 in all. (Squad 0 is ≥ 342 m from every player-1 position: no contact, no Face.)
+- **T-AI-7 (pinned: fall back, except on a point):** open grid, point N (400, 100) r 20 owner none, a
+  generic player-0 squad at (480, 480) stationary. Squad 1 rifle (player 1) at (100, 100). Before tick 0
+  the test sets each member's suppression to 70, state pinned, `lastSuppressedTick` 0, `lastThreat`
+  (200, 100). Mean 70 ≥ 60, < 80 (not broken); decay starts only at tick 40, so at the tick-20 think it is
+  70. Expect at tick 40 a `FallBack` for squad 1 and no other command; its next `Move` is no earlier than
+  the end of its run + 300 ticks (`rest_s`). Second case: N owned by player 1 (home) and squad 1 spawned at
+  (400, 100) with the same values: no `FallBack` in 400 ticks (a guard on its point stays).
+- **T-AI-8 (Face on arrival):** open grid, points H (100, 100) r 20 owner player 1 and E (400, 100) r 20
+  owner player 0. Squads: 0 a generic player-0 squad at (480, 480) stationary; 1 rifle (player 1) at
+  (100, 140). Tick 40: `Move` squad 1 to (100, 100) (guard; it walks south, heading (0, −1)). At the first
+  think after it has arrived: `Face(400, 100)` (enemy home; dot((0, −1), (1, 0)) = 0 < 0.7071). No further
+  command in 4,000 ticks. Isolation: with E owned by none (no enemy home), no `Face`.
+- **T-AI-9 (S2, mortar):** open grid, no `victory`. Squad 0 rifle (player 0) at (100, 400), on
+  `HoldFire`, stationary; squad 1 `edp_mortar_team` (player 1) at (100, 100); squad 2 `edp_rifle_squad`
+  (player 1) at (100, 200) (the observer: 200 m from squad 0, spot R = 240 ≥ 200). At tick 40:
+  `FireMission(HE)` for squad 1 at squad 0's mean spotted position (≈ 300 m from the tube: beyond
+  `mortar_120`'s 200 m minimum, inside its 7,000 m range; squad 2 is 200 m from it, more than 88 m). Move squad 2 to (100, 360) (40 m from the contact, < 88 m):
+  no `FireMission` while it is there. Without squad 2 (nobody sees squad 0): no `FireMission`.
+- **T-AI-10 (S2, smoke):** T-AI-7's first case with the squad carrying 2 grenades: tick 40 `Smoke` at
+  (120, 100) (20 m toward `lastThreat`); tick 80 `FallBack` (still pinned). With 0 charges: `FallBack` at
+  tick 40. An `edp_mbt` commander squad whose hp drops between two thinks: `Smoke` and a back-off `Move`
+  at the next think.
+- **T-AI-11 (soak, reported):** map 01 demo, AI vs AI, seeds 1–10, 36,000 ticks: every match ends with an
+  outcome (no hang, no crash); the PR tables winner, reason and end tick per seed and the village's owner
+  changes. Seed 1's final hash joins the CI cross-platform comparison (lead).
