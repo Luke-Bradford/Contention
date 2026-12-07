@@ -48,6 +48,15 @@ class Camo(unittest.TestCase):
         with self.assertRaises(ValueError):
             quantise(np.zeros((self.N, self.N)), 7)
 
+    def test_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            generate("organic", 1, self.N, 1)   # one colour
+        with self.assertRaises(ValueError):
+            generate("angular", 4, 1000, 1)     # not a power of two
+
+    def test_dots_use_every_colour(self):
+        self.assertEqual(len(np.unique(generate("dots", 5, 512, 2))), 5)
+
     def test_unknown_pattern(self):
         with self.assertRaises(ValueError):
             generate("tartan", 4, self.N, 1)

@@ -60,6 +60,10 @@ def generate(pattern: str, k: int, n: int, seed: int) -> np.ndarray:
     """Palette-index image (values 0..k-1) of size n x n."""
     if pattern not in PATTERNS:
         raise ValueError(f"unknown camo pattern '{pattern}' (expected one of {PATTERNS})")
+    if k < 2:
+        raise ValueError(f"camo needs at least 2 palette colours, got {k}")
+    if n < 256 or n & (n - 1):
+        raise ValueError(f"tile size must be a power of two >= 256 (block grids must divide it), got {n}")
     rng = np.random.default_rng(seed)
     s = n / 1024.0  # pattern scale is defined at 1024 px per tile (~1.2 m of fabric)
     m = k - 1
@@ -81,7 +85,8 @@ def generate(pattern: str, k: int, n: int, seed: int) -> np.ndarray:
         idx = np.zeros((n, n), dtype=np.uint8)
         blot = field(rng, n, 90 * s)
         idx[blot >= np.quantile(blot, 0.80)] = m
-        for i, cover in zip(range(1, m), (0.16, 0.10)):
+        covers = [0.16, 0.10, 0.07, 0.05]  # dot layers use every colour between base and blotch
+        for i, cover in zip(range(1, m), covers):
             dots = field(rng, n, 9 * s) * (0.35 + cluster)
             idx[dots >= np.quantile(dots, 1.0 - cover)] = i
         return idx

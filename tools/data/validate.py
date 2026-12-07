@@ -70,9 +70,10 @@ def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
     schema = json.loads((DATA / "schema" / "factions.schema.json").read_text(encoding="utf-8"))
-    for err in Draft202012Validator(schema).iter_errors(factions_doc):
-        errors.append(f"factions.json: {'/'.join(map(str, err.path))}: {err.message}")
-    schema_ok = not errors
+    schema_errors = [f"factions.json: {'/'.join(map(str, e.path))}: {e.message}"
+                     for e in Draft202012Validator(schema).iter_errors(factions_doc)]
+    errors.extend(schema_errors)
+    schema_ok = not schema_errors  # only the factions schema step decides whether cross-checks are safe
     # Cross-checks assume the schema shape (dicts, string colours); skip them if the schema already failed,
     # so a malformed file is reported instead of crashing the validator.
     factions = factions_doc.get("factions", []) if schema_ok else []
