@@ -68,6 +68,31 @@ struct Squad {
     // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
     bool hasCoverThreat = false;
     Vec2 coverThreat{};
+    // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
+    // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
+    // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
+    // real moving -> halted transition: arrival, Stop, a FireMission's halt, MoveFailed, rally, contact halt;
+    // lead ruling #186: a Stop or FireMission to a squad already halted does not restart set-up). All need
+    // combat rules to matter and are hashed with them.
+    bool missionActive = false;
+    Vec2 missionPoint{};
+    std::uint32_t roundsLeft = 0;
+    bool hasRanging = false;
+    Vec2 rangingPoint{};
+    std::uint32_t rangedCount = 0;
+    Tick setUpTick = 0;
+};
+
+// One indirect round between launch and impact (indirect-fire.md 3.6). Sim state, hashed.
+struct RoundInFlight {
+    std::uint32_t id = 0;     // world counter, +1 per launch
+    PlayerId owner = 0;       // the firing side
+    std::uint32_t squad = 0;  // the firing squad (the round lands even if the squad is gone)
+    std::uint32_t firer = 0;  // soldier index of the tube at launch (kill credit)
+    std::uint32_t weapon = 0; // index into DataTables::weapons
+    Vec2 impact{};            // I
+    Tick landTick = 0;        // lands in step 5b of this tick
+    Vec2 rangingPoint{};      // the squad's R at launch
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -106,7 +131,14 @@ enum class CombatEventType : std::uint8_t {
     PointCaptured,
     MatchEnded,
     ContactHalt,
-    OrderDropped
+    OrderDropped,
+    // Indirect fire (#186, indirect-fire.md 7): RoundLaunched (`squad`, `shooter` = the tube, `weapon`, `at`
+    // = the mission point P), Impact (`shooter` = the firer, `weapon`, `at` = the impact point I,
+    // `indirect`), FireMissionComplete (`squad`, after its last launch). Blast victims get Hit and Kill as
+    // built. OrderDropped also covers a refused FireMission (3.1).
+    RoundLaunched,
+    Impact,
+    FireMissionComplete
 };
 
 struct CombatEvent {
@@ -119,6 +151,8 @@ struct CombatEvent {
     std::uint32_t point = 0;                         // PointNeutralised / PointCaptured: index in file order
     PlayerId player = 0;                             // victory events: see above
     CommandType order = CommandType::Move;           // OrderDropped: the refused command's type
+    Vec2 at{};                                       // RoundLaunched: P; Impact: I
+    bool indirect = false;                           // Impact: true for an indirect round
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -267,6 +301,14 @@ class World {
     Tick ticksRemaining() const;
     const MatchOutcome& matchOutcome() const { return outcome_; }
 
+    // Indirect fire (#186, indirect-fire.md 7), pure reads for the HUD. The mission fields are on squads().
+    // missionSpread(s): the scatter s (metres) the squad's next launch would use now (3.3), 0 if the squad is
+    // not an indirect squad or has no mission. roundsInFlight(): every round not yet landed, in launch order.
+    Scalar missionSpread(std::uint32_t s) const;
+    const std::vector<RoundInFlight>& roundsInFlight() const { return rounds_; }
+    // The he.weapons row for weapon index w, or nullptr (no combat rules, or no HE rule for that weapon).
+    const HeWeaponRule* heRule(std::uint32_t weapon) const;
+
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
@@ -341,6 +383,23 @@ class World {
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
+    // Indirect fire (#186, indirect-fire.md 3, 5); in indirect.cpp.
+    void orderFireMission(const Command& cmd); // 3.1, after the ownership check
+    void endMission(Squad& s, bool resetRanging);
+    // The squad's indirect rule (its unit's first weapon, indirect delivery), or nullptr.
+    const HeWeaponRule* indirectRule(const Squad& s) const;
+    bool observed(PlayerId side, Vec2 p) const;                                     // 1 "observed"
+    Scalar spreadFor(const Squad& s, const HeWeaponRule& w, bool isObserved) const; // 3.3
+    Vec2 clampToMap(Vec2 p) const; // into the edge cell centres; unchanged without a grid
+    // 3.4 steps 1-3: four rng.unit() draws, I clamped into the map.
+    Vec2 scatter(Vec2 from, Vec2 p, Scalar s);
+    void resolveImpacts();                  // step 5b
+    void launchRounds();                    // step 5c
+    void landRound(const RoundInFlight& r); // 3.6: blast, ranging count, Impact event
+    // 5: the blast of weapon `weapon` at I for `firer`; `threat` is lastThreat for the suppression it gives.
+    void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat);
+    // 5.2's p for soldier j (a soft target) against a burst at I; 0 at or beyond outer_m.
+    Scalar blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const;
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
@@ -416,6 +475,13 @@ class World {
     std::vector<PointStatus> points_;
     std::uint32_t tickets_[2] = {0, 0}; // side A, side B
     MatchOutcome outcome_;
+
+    // Indirect fire (#186). Rounds in flight in launch order and the next round id; hashed with combat rules.
+    // heRuleOf_[weapon] indexes rules_->he.weapons (kNoWeapon = none): derived from the hashed data at
+    // construction, not hashed itself.
+    std::vector<RoundInFlight> rounds_;
+    std::uint32_t nextRoundId_ = 0;
+    std::vector<std::uint32_t> heRuleOf_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

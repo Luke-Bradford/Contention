@@ -15,6 +15,7 @@ option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 add_library(simcore
     src/data.cpp
     src/grid.cpp
+    src/indirect.cpp
     src/json.cpp
     src/los.cpp
     src/map.cpp
@@ -59,6 +60,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_cover.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
+        tests/test_indirect.cpp
         tests/test_json.cpp
         tests/test_los.cpp
         tests/test_map.cpp
@@ -94,6 +96,10 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_hold_wall COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|hold_wall|--ticks|9600|--advance-to|620,428" -DEXPECT_EXIT=0
             "-DEXPECT=cover hits [1-9][0-9]* " -P ${SIMCLI_CHECK})
+        # T-HE-11 (#186, indirect-fire.md 10): the mortar duel launches and lands rounds.
+        add_test(NAME simcli_duel COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--duel|1|--ticks|2400" -DEXPECT_EXIT=0
+            "-DEXPECT=launches [1-9][0-9]* impacts [1-9][0-9]*" -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2

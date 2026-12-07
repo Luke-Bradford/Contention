@@ -30,6 +30,28 @@ struct WorldTestAccess {
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }
+    // Indirect fire (#186, indirect-fire.md 10): put a round of `weapon` fired by `firer` (its squad and
+    // side) into the rounds in flight, landing at I on the next step. It then lands through the real step 5b
+    // path (landRound: blast, ranging count, Impact), like any launched round.
+    static void queueRound(World& w, std::uint32_t firer, std::uint32_t weapon, Vec2 at) {
+        const std::uint32_t squad = w.squadOf_[firer];
+        w.rounds_.push_back({.id = w.nextRoundId_++,
+                             .owner = w.owner_[firer],
+                             .squad = squad,
+                             .firer = firer,
+                             .weapon = weapon,
+                             .impact = at,
+                             .landTick = w.tick_,
+                             .rangingPoint = at});
+    }
+    static void setMoved(World& w, std::uint32_t i, bool moved) { w.moved_[i] = moved ? 1 : 0; }
+    // 5.2's p, the same function the blast draws against.
+    static Scalar blastChance(const World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at) {
+        return w.blastHitChance(j, *w.heRule(weapon), at);
+    }
+    // 3.4's scatter, the same function a launch uses (four draws from the world Rng).
+    static Vec2 scatter(World& w, Vec2 from, Vec2 p, Scalar s) { return w.scatter(from, p, s); }
+    static Rng rng(const World& w) { return w.rng_; }
 };
 
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default

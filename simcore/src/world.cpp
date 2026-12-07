@@ -69,6 +69,15 @@ World::World(const WorldConfig& config)
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
     if (config.grid) paths_.emplace(*config.grid);
+    // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
+    // table does not have is the validator's error and is ignored here).
+    if (rules_ && config.data) {
+        heRuleOf_.assign(config.data->weapons.size(), kNoWeapon);
+        for (std::uint32_t k = 0; k < rules_->he.weapons.size(); ++k)
+            if (const auto w = config.data->weaponIndex(rules_->he.weapons[k].weapon);
+                w && heRuleOf_[*w] == kNoWeapon)
+                heRuleOf_[*w] = k;
+    }
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
     // which for a fixed `at` is the order of (dx^2 + dy^2, dy, dx).
     if (rules_ && rules_->takeCoverRadiusCells > 0) {
@@ -159,6 +168,7 @@ void World::apply(const Command& cmd) {
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             squads_[cmd.squad].pace = cmd.pace;
             squads_[cmd.squad].fallingBack = false; // orders.md 6: a Move ends a fall-back
+            endMission(squads_[cmd.squad], true);   // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
         }
         break;
@@ -168,6 +178,7 @@ void World::apply(const Command& cmd) {
             // Stop") calls stopSquad() only and keeps it: a careful squad halts to fight what it was told to
             // engage (lead ruling, #119).
             squads_[cmd.squad].focusSquad = kNoSquad;
+            endMission(squads_[cmd.squad], false); // indirect-fire.md 3.1: ranging kept
             stopSquad(cmd.squad);
         }
         break;
@@ -193,7 +204,13 @@ void World::apply(const Command& cmd) {
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFace(cmd);
         break;
     case CommandType::FallBack:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFallBack(cmd);
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1
+            orderFallBack(cmd);
+        }
+        break;
+    case CommandType::FireMission:
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFireMission(cmd);
         break;
     }
 }
@@ -305,6 +322,7 @@ const PaceRule* World::paceRule(const Squad& s) const {
 
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
+    if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
     s.fallingBack = false;   // orders.md 6: the run ends with the move
     halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
@@ -346,6 +364,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     Squad squad;
     squad.owner = player;
     squad.destination = centre;
+    squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
     squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -781,6 +800,7 @@ void World::updateMovement() {
             s.moving = false;
             s.fallingBack = false; // orders.md 6: the run ends on arrival
             halted_[si] = 1;       // formations.md 11.2 rule 1
+            s.setUpTick = tick_;   // indirect-fire.md 3.2
         }
     }
     takeCoverAfterHalts();
@@ -996,6 +1016,8 @@ void World::updateCombat() {
         lastShotTick_[i] = tick_;
         lastShotSquad_[i] = squadOf_[target_[i]];
     }
+    resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
+    launchRounds();   // step 5c
     applyDamage();
 }
 
@@ -1216,6 +1238,7 @@ void World::updateSuppression() {
             s.hasRunFrom = hasThreat_[top] != 0;
             s.runFrom = s.hasRunFrom ? Vec2{threatX_[top], threatY_[top]} : Vec2{};
             s.focusSquad = kNoSquad; // orders.md 4.3
+            endMission(s, true);     // indirect-fire.md 3.1: breaking ends the mission and resets ranging
             for (const auto m : s.members)
                 target_[m] = kNoTarget;
             events_.push_back({.type = CombatEventType::SquadBroken,
@@ -1407,6 +1430,32 @@ std::uint64_t World::stateHash() const {
         }
         for (std::size_t i = 0; i < posX_.size(); ++i)
             h.add(lastShotSquad_[i]); // #119
+        // Indirect fire (#186) needs the he rules, so worlds without combat rules keep their hashes.
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.missionActive));
+            h.add(s.missionPoint.x);
+            h.add(s.missionPoint.y);
+            h.add(s.roundsLeft);
+            h.add(static_cast<std::uint8_t>(s.hasRanging));
+            h.add(s.rangingPoint.x);
+            h.add(s.rangingPoint.y);
+            h.add(s.rangedCount);
+            h.add(s.setUpTick);
+        }
+        h.add(nextRoundId_);
+        h.add(static_cast<std::uint64_t>(rounds_.size()));
+        for (const RoundInFlight& r : rounds_) {
+            h.add(r.id);
+            h.add(r.owner);
+            h.add(r.squad);
+            h.add(r.firer);
+            h.add(r.weapon);
+            h.add(r.impact.x);
+            h.add(r.impact.y);
+            h.add(r.landTick);
+            h.add(r.rangingPoint.x);
+            h.add(r.rangingPoint.y);
+        }
     }
     if (config_.grid) {
         h.add(gridHash_);

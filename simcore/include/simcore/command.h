@@ -53,6 +53,7 @@ enum class CommandType : std::uint8_t {
     Engage = 4,      // squad shoots `targetSquad` first, fire mode becomes FireAtWill (orders.md 4.3)
     Face = 5,        // squad turns to face `target` where it stands (orders.md 5)
     FallBack = 6,    // squad runs fallback_m away from the threat, pace fast, no fire (orders.md 6)
+    FireMission = 7, // indirect squad shells the point `target` (indirect-fire.md 3.1)
 };
 
 struct Command {
@@ -60,7 +61,7 @@ struct Command {
     PlayerId player = 0;
     CommandType type = CommandType::Move;
     std::uint32_t squad = 0; // squad index; ignored for SpawnSquad
-    Vec2 target{};           // SpawnSquad: centre; Move: destination; Face: the point to face
+    Vec2 target{}; // SpawnSquad: centre; Move: destination; Face: the point to face; FireMission: the point P
     std::uint32_t count = 0; // SpawnSquad without a unit type only (a typed squad uses the unit's size)
     // SpawnSquad only: index into DataTables::units of the World's data, or kNoUnitType.
     std::uint32_t unitType = kNoUnitType;
