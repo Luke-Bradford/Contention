@@ -46,7 +46,7 @@ jobs:
           # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
           # values (the compare job's ' $' check is a second guard).
           hash_line() {
-            local h; h=$(grep "$3" "$2" | awk '{print $3}' || true)
+            local h; h=$(grep -m1 -F -- "$3" "$2" | awk '{print $3}' || true)
             [ -n "$h" ] || { echo "::error::$2 has no '$3' line" >&2; exit 1; }
             echo "$1 $h"
           }
