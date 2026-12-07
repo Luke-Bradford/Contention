@@ -84,15 +84,15 @@ if(SIMCORE_BUILD_TESTS)
     if(SIMCORE_BUILD_TOOLS)
         # simcli --advance-to (#131): the map 01 reference run exits 0 and fires; a bad point exits 2 with
         # the --advance-to message (not a crash or a load failure). Arguments travel |-separated.
-        set(SIMCLI_MAP_ARGS "--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--map-file|${CMAKE_CURRENT_SOURCE_DIR}/../data/maps/greybox_01/map.json|--scenario|demo")
+        set(SIMCLI_MAP01_ARGS "--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--map-file|${CMAKE_CURRENT_SOURCE_DIR}/../data/maps/greybox_01/map.json")
+        set(SIMCLI_MAP_ARGS "${SIMCLI_MAP01_ARGS}|--scenario|demo")
         set(SIMCLI_CHECK ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_check.cmake)
         add_test(NAME simcli_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520" -DEXPECT_EXIT=0
             "-DEXPECT=shots [1-9][0-9]* kills" -P ${SIMCLI_CHECK})
         # T-COV-12 (#173, formations.md 11.10): defenders halting by map 01's wall take cover, so rounds hit it.
-        string(REPLACE "|demo" "|hold_wall" SIMCLI_HOLD_WALL_ARGS "${SIMCLI_MAP_ARGS}")
         add_test(NAME simcli_hold_wall COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
-            "-DARGS=${SIMCLI_HOLD_WALL_ARGS}|--ticks|9600|--advance-to|620,428" -DEXPECT_EXIT=0
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|hold_wall|--ticks|9600|--advance-to|620,428" -DEXPECT_EXIT=0
             "-DEXPECT=cover hits [1-9][0-9]* " -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
