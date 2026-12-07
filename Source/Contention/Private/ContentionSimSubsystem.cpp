@@ -119,7 +119,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	// -ContentionAdvanceTo=X,Y: the scripted advance of simcli --advance-to (#131), for watching a capture unattended.
 	TOptional<simcore::MapPoint> Advance;
 	FString AdvanceArg;
-	if (!bPlain && FParse::Value(FCommandLine::Get(), TEXT("ContentionAdvanceTo="), AdvanceArg, false)) // keep the comma
+	if (!bPlain && NewMap.IsValid() && FParse::Value(FCommandLine::Get(), TEXT("ContentionAdvanceTo="), AdvanceArg, false)) // keep the comma
 	{
 		const std::optional<simcore::MapPoint> Parsed =
 			simcore::parseMapPointArg(TCHAR_TO_UTF8(*AdvanceArg), NewMap->sizeM);
@@ -245,14 +245,14 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			{
 			case simcore::CombatEventType::PointCaptured:
 				++PointsCaptured;
-				PendingMatchEvents.Add(E);
+				AddMatchEvent(E);
 				break;
 			case simcore::CombatEventType::PointNeutralised:
 				++PointsNeutralised;
-				PendingMatchEvents.Add(E);
+				AddMatchEvent(E);
 				break;
 			case simcore::CombatEventType::MatchEnded:
-				PendingMatchEvents.Add(E);
+				AddMatchEvent(E);
 				LogMatchEnd();
 				break;
 			default:
@@ -280,6 +280,17 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		// the fraction so interpolation doesn't snap.
 		Accumulator = FMath::Fmod(Accumulator, TickSeconds);
 	}
+}
+
+void UContentionSimSubsystem::AddMatchEvent(const simcore::CombatEvent& E)
+{
+	// Bounded: if nothing reads the queue (no HUD, or its config is invalid) it must not grow for the whole match. The
+	// HUD reads it every frame, and a match has only a handful of these, so the cap never drops one in play.
+	if (PendingMatchEvents.Num() >= MaxPendingMatchEvents)
+	{
+		PendingMatchEvents.RemoveAt(0);
+	}
+	PendingMatchEvents.Add(E);
 }
 
 bool UContentionSimSubsystem::IsMatchOver() const

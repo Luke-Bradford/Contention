@@ -210,6 +210,10 @@ void AContentionPlayerController::Cancel()
 {
 	if (IsMatchOver())
 	{
+		if (!AreEndKeysLive())
+		{
+			return; // just ended: this Esc was meant for something else
+		}
 		// hud.md 9.3: once the match is over, Esc quits.
 		UE_LOG(LogContention, Display, TEXT("Match over: quit"));
 		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
@@ -233,7 +237,7 @@ bool AContentionPlayerController::Restart()
 {
 	// hud.md 9.3: Enter restarts, only once the match is over (mid-match it would throw the battle away).
 	UContentionSimSubsystem* Sim = GetSim();
-	if (!Sim || !Sim->IsMatchOver())
+	if (!Sim || !Sim->IsMatchOver() || !AreEndKeysLive())
 	{
 		return false;
 	}
@@ -246,6 +250,12 @@ bool AContentionPlayerController::IsMatchOver() const
 {
 	const UContentionSimSubsystem* Sim = GetSim();
 	return Sim && Sim->IsMatchOver();
+}
+
+bool AContentionPlayerController::AreEndKeysLive() const
+{
+	return Settings && MatchOverSince >= 0.f
+		&& GetWorld()->GetRealTimeSeconds() - MatchOverSince >= Settings->EndOfMatchKeyDelaySeconds;
 }
 
 void AContentionPlayerController::CentreOnPoint(uint32 Point)
@@ -697,8 +707,19 @@ void AContentionPlayerController::OrderStop()
 void AContentionPlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	RunScheduled();
 	const UContentionSimSubsystem* Sim = GetSim();
+	// When the match end was first seen, for the end keys' grace delay; before RunScheduled so a scheduled
+	// Contention.Restart sees it.
+	if (!Sim || !Sim->IsMatchOver())
+	{
+		MatchOverSince = -1.f;
+	}
+	else if (MatchOverSince < 0.f)
+	{
+		MatchOverSince = GetWorld()->GetRealTimeSeconds();
+	}
+	RunScheduled();
+	Sim = GetSim(); // a scheduled command may have started a new battle
 	if (!Sim)
 	{
 		Selection.Reset();
@@ -756,7 +777,7 @@ FAutoConsoleCommandWithWorld RestartCommand(TEXT("Contention.Restart"),
 		AContentionPlayerController* PC = FindController(World);
 		if (!PC || !PC->Restart())
 		{
-			UE_LOG(LogContention, Warning, TEXT("Contention.Restart: only once a match is over"));
+			UE_LOG(LogContention, Warning, TEXT("Contention.Restart: only once a match is over and EndOfMatchKeyDelaySeconds have passed"));
 		}
 	}));
 

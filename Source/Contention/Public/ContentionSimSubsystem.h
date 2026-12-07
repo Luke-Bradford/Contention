@@ -96,6 +96,8 @@ public:
 
 private:
 	void LogMatchEnd() const;
+	void AddMatchEvent(const simcore::CombatEvent& E);
+	static constexpr int32 MaxPendingMatchEvents = 64;
 
 	TUniquePtr<simcore::DataLoadResult> Data;
 	TUniquePtr<simcore::LoadedMap> Map;

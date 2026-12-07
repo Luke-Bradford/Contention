@@ -257,6 +257,10 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
 	NoRestart->RestartKeys.Reset();
 	TestTrue(TEXT("Enter (restart) needs a key"), !NoRestart->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* NoDelay = DuplicateObject(Shipped, GetTransientPackage());
+	NoDelay->EndOfMatchKeyDelaySeconds = -1.f;
+	TestTrue(TEXT("end-of-match key delay must be set"), !NoDelay->Validate(Camera).IsEmpty());
 	return true;
 }
 

@@ -83,6 +83,8 @@ private:
 	void OnCancel(const FInputActionValue& Value);
 	void OnRestart(const FInputActionValue& Value);
 	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
+	// The match is over and EndOfMatchKeyDelaySeconds have passed since: Enter and Esc restart and quit.
+	bool AreEndKeysLive() const;
 	AContentionHUD* GetContentionHud() const;
 	bool HandleHudClick(const FContentionHudHit& Hit, bool bAdd); // true if the HUD took the click
 	void PressButton(ContentionHud::EOrderButton Button);
@@ -122,6 +124,7 @@ private:
 	bool bForceShowAll = false;
 	int32 LastCardSquad = INDEX_NONE; // for double clicks on a card
 	float LastCardTime = -1.f;
+	float MatchOverSince = -1.f; // real time this controller first saw the match over; -1 while it runs
 
 	// -ContentionAt="<seconds>=<console command>;...": run console commands at these game times (unattended checks).
 	struct FScheduled

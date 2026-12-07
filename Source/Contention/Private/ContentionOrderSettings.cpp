@@ -32,6 +32,10 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 	{
 		return TEXT("GroupRadiusMetres, ClickRadiusPixels and DragThresholdPixels must be positive");
 	}
+	if (!(EndOfMatchKeyDelaySeconds >= 0.f))
+	{
+		return TEXT("EndOfMatchKeyDelaySeconds must not be negative");
+	}
 	if (PickHeightMetres < 0.f)
 	{
 		return TEXT("PickHeightMetres must not be negative");
