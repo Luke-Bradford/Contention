@@ -224,6 +224,71 @@ class HighExplosive(unittest.TestCase):
                                         "['heavy', 'light', 'none']"])
 
 
+class Smoke(unittest.TestCase):
+    """#194: cross-checks on combat_rules.json `smoke` (combat.md §6), exact error lists."""
+
+    W = "combat_rules.json: smoke"
+
+    def setUp(self):
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.sm = self.doc["smoke"]
+        errors = []
+        units = validate.load_rows("units.csv", "units.schema.json", errors)
+        self.assertEqual(errors, [])
+        self.units = {u["id"]: u["class"] for u in units}
+
+    def check(self):
+        return validate.smoke_errors(self.doc, self.units)
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_carrier_must_be_a_ground_class(self):                         # 1
+        self.sm["carriers"]["drone"] = {"source": "none", "charges": 0}
+        self.sm["carriers"]["boat"] = {"source": "none", "charges": 0}
+        self.assertEqual(self.check(), [f"{self.W}.carriers.drone: air classes cannot carry smoke",
+                                        f"{self.W}.carriers.boat: not a unit class"])
+
+    def test_source_must_fit_the_class(self):                              # 2
+        self.sm["carriers"]["mbt"]["source"] = "grenade"
+        self.sm["carriers"]["infantry"]["source"] = "discharger"
+        self.assertEqual(self.check(),
+                         [f"{self.W}.carriers.infantry: source 'discharger' needs a crewed vehicle class, not 'infantry'",
+                          f"{self.W}.carriers.mbt: source 'grenade' needs a class that uses cover, not 'mbt'"])
+
+    def test_override_uses_the_unit_class(self):                           # 2 via overrides
+        self.sm["unit_overrides"]["adc_ltv"] = {"source": "discharger", "charges": 1}  # truck: crewed
+        self.sm["unit_overrides"]["adc_mbt"] = {"source": "grenade", "charges": 1}
+        self.assertEqual(self.check(),
+                         [f"{self.W}.unit_overrides.adc_mbt: source 'grenade' needs a class that uses cover, not 'mbt'"])
+
+    def test_override_must_be_a_unit(self):                                # 3
+        self.sm["unit_overrides"]["adc_nothing"] = {"source": "none", "charges": 0}
+        self.assertEqual(self.check(), [f"{self.W}.unit_overrides.adc_nothing: not a units.csv id"])
+
+    def test_none_iff_zero_charges(self):                                  # 4
+        self.sm["carriers"]["engineer"] = {"source": "none", "charges": 2}
+        self.sm["carriers"]["apc"]["charges"] = 0
+        self.assertEqual(self.check(), [f"{self.W}.carriers.engineer: source 'none' if and only if charges is 0",
+                                        f"{self.W}.carriers.apc: source 'none' if and only if charges is 0"])
+
+    def test_shells_are_indirect_he(self):                                 # 5
+        self.sm["shells"]["agl_40"] = dict(self.sm["shells"]["mortar_81"])
+        self.assertEqual(self.check(), [f"{self.W}.shells.agl_40: not an indirect he weapon"])
+
+    def test_cloud_radius_and_timing(self):                                # 6
+        self.sm["sources"]["grenade"]["radius_m"] = 7
+        self.sm["shells"]["mortar_81"]["fade_s"] = 115  # 6 + 115 > 120
+        self.assertEqual(self.check(),
+                         [f"{self.W}.sources.grenade: radius_m 7 must be even (whole 2 m cells)",
+                          f"{self.W}.shells.mortar_81: build_s + fade_s must not exceed life_s"])
+
+    def test_discharger_offsets_point_forward(self):                       # 7
+        self.sm["sources"]["discharger"]["offsets_m"][1] = [0, 15]
+        self.assertEqual(self.check(), [f"{self.W}.sources.discharger.offsets_m[1]: forward_m must be above 0"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
