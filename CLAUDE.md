@@ -85,9 +85,12 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
    `claude --bg --worktree <lane>-<issue#> --agent <lane> --name <lane>-<issue#> --permission-mode auto "Work on issue #N. Lead session: <name>"`.
    The session follows the Workflow above to a merged PR (it may merge its own PR once
    APPROVE + all checks green), then exits. Nothing lives long enough to go stale.
-3. **Lanes own folders.** sim: `simcore/`. unreal: `Source/`, `Config/`, `tools/unreal/`,
-   `Contention.uproject`. design: `data/`, `docs/design/`, `tools/data/`. Need a change outside
-   your folders? File an issue with the right `role:*` label or message the lead; don't edit it.
+3. **Lanes own folders.** sim: `simcore/` (incl. its tests and tools). unreal: `Source/`,
+   `Config/`, `tools/unreal/`, `Contention.uproject`. design: `data/` (incl. schemas),
+   `docs/design/`, `docs/research/`. Need a change outside your folders? File an issue with the
+   right `role:*` label or message the lead; don't edit it. **No lane edits** `.github/`,
+   `scripts/`, `tools/data/` (the validator must not change in the PR whose data it judges),
+   `STATUS.md`, `CLAUDE.md` or `.claude/`: those go through the lead.
 4. **The lead** (one long-running session in the main checkout) keeps ~3 `ai-ready` issues per
    lane, starts a session when a lane is idle (one per lane at a time), answers lane messages,
    resolves cross-lane conflicts, and alone edits `STATUS.md`, `CLAUDE.md` and `.claude/`.
@@ -96,11 +99,14 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
    Everything else the lead decides.
 
 Unreal worktrees have no `Content/` (Perforce, git-ignored): link the shared one with
-`cmd /c mklink /J <worktree>\Content D:\Repos\Contention\Content`. Only the unreal lane runs
+`cmd /c mklink /J <worktree>\Content <main checkout>\Content` (paths: "Machines"). Only the unreal lane runs
 the editor. The start prompt names the lead's session; message it with `SendMessage`.
 
 ## Machines
 - **Home server** (Windows, lots of CPU/RAM, RTX 2080 Ti): Perforce server, self-hosted
   CI runner (UE builds, soak tests), shared DDC, terrain pipeline, backups.
+  Paths: main checkout `D:\Repos\Contention`, engine `D:\UE\5.8` (UE build:
+  `D:\UE\5.8\Engine\Build\BatchFiles\Build.bat ContentionEditor Win64 Development "-Project=<checkout>\Contention.uproject" -WaitMutex`),
+  CC0 textures `D:\Tools\cc0\ambientcg` (`CONTENTION_CC0`).
 - **Gaming PC** (strong GPU): playtesting, performance measurement, visual tuning.
 - **Claude's sandbox** (Linux, no GPU): builds/tests `simcore`, data and docs only.

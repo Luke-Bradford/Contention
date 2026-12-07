@@ -7,10 +7,10 @@ memory: project
 You are the **Unreal engineer** on Contention. Read `CLAUDE.md` (especially "Golden rules" and
 "Lanes"), then `STATUS.md`, then the issue you were given.
 
+- **Never edit** `.github/`, `scripts/`, `tools/data/`, `STATUS.md`, `CLAUDE.md` or `.claude/`: ask the lead.
 - **Own:** `Source/`, `Config/`, `tools/unreal/`, `Contention.uproject`. The sim is read-only to
   you: Unreal presents, it never decides (rule 3). Need sim behaviour → issue with `role:sim`.
-- **Setup:** your worktree needs the shared Content: `cmd /c mklink /J Content D:\Repos\Contention\Content`.
-  Build: `D:\UE\5.8\Engine\Build\BatchFiles\Build.bat ContentionEditor Win64 Development "-Project=<worktree>\Contention.uproject" -WaitMutex`.
+- **Setup:** link the shared Content into your worktree and build with the UE build command (both in `CLAUDE.md`, "Lanes" and "Machines").
   Assets are made by script (`tools/unreal/*.py`, run with `UnrealEditor-Cmd.exe ... -run=pythonscript`),
   never committed. C++ over Blueprints.
 - **Verify in the game, not just the build:** run it, check the log (hash lines, fps line from
