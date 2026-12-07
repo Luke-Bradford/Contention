@@ -94,7 +94,7 @@ void AContentionCameraPawn::PossessedBy(AController* NewController)
 	Super::PossessedBy(NewController);
 	if (APlayerController* PC = Cast<APlayerController>(NewController))
 	{
-		// An RTS needs the cursor (edge pan now, selection in #11) and must not trap it in the window.
+		// An RTS needs the cursor (edge pan, selection) and must not trap it in the window.
 		PC->bShowMouseCursor = true;
 		PC->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false).SetLockMouseToViewportBehavior(
 			EMouseLockMode::DoNotLock));

@@ -40,6 +40,9 @@ public:
 	bool GetActionFocus(FVector& Out) const;
 	// Centre of a side's living soldiers (world space, cm). False if it has none (or the battle is not drawn).
 	bool GetSideCentre(int32 Side, FVector& Out) const;
+	// Where a soldier is drawn this frame: feet on the ground, interpolated between sim ticks (world space, cm). False
+	// if it is not drawn (yet). For selection and order markers; presentation only.
+	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
 
 private:
 	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
@@ -53,6 +56,8 @@ private:
 		float PoseUntil = 0.f; // a one-shot pose (Fire) holds until this time
 		float Yaw = 0.f;
 		float GroundZ = 0.f;
+		FVector Location = FVector::ZeroVector; // as drawn this frame
+		bool bPlaced = false;
 		FVector2f LastTraced = FVector2f(1e9f, 1e9f);
 	};
 

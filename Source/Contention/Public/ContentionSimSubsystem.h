@@ -48,11 +48,21 @@ public:
 	// The view drawing the current battle, if any (the RTS camera follows it).
 	AContentionBattleView* GetBattleView() const;
 
+	// Counts battles started in this world; changes whenever squad and soldier indices start meaning something else
+	// (a selection made in an older battle must be dropped).
+	int32 GetBattleSerial() const { return BattleSerial; }
+
+	// The only way the player changes the sim (#11, ADR-0003): queue an order to run DelayTicks (>= 1) after the
+	// sim's current tick, so it always lands on a future tick and is recorded in the replay. Overwrites Cmd.tick.
+	// Returns the tick it will run on, or 0 (and queues nothing) if no battle is running or DelayTicks < 1.
+	simcore::Tick SubmitOrder(simcore::Command Cmd, int32 DelayTicks);
+
 private:
 	TUniquePtr<simcore::DataLoadResult> Data;
 	TUniquePtr<simcore::World> Sim; // points into Data: reset it before Data changes
 	TWeakObjectPtr<AContentionBattleView> View;
 	double Accumulator = 0.0;
+	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
 };
