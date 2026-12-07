@@ -61,8 +61,13 @@ Status colours (one set, used everywhere; shape and text always come with them, 
 ```
 - **Top bar**: full width, 40 px tall, plus a 22 px point-chip row under the clock.
 - **Toasts**: left edge, 16 px in, starting 80 px from the top; each 360 × 24 px.
-- **Selection panel**: bottom left, 16 px in from the left and bottom; 300 × 120 px for one squad (§5.1).
-- **Order bar**: bottom centre, 16 px up; two rows of 32 px buttons; only shown with a selection.
+- **Selection panel**: bottom left, 16 px in from the left and bottom; 300 × 120 px for one squad, at most
+  396 × 132 px for small cards (§5.1, §5.4).
+- **Order bar**: bottom centre, 16 px up; two rows of 32 px buttons; only shown with a selection; each row
+  at most 560 px wide (§5.4).
+- **Minimum screen**: aspect 16:10 (viewport width ≥ 1.6 × height, 1,440 px wide at the reference
+  height); 16:9 and wider are the target. Narrower screens (4:3, 5:4) are not supported yet: the panel may
+  touch the order bar. Derivation in §5.4.
 - Nothing else is fixed on screen. The debug overlay text (top left, #127) draws under the top bar and is
   pushed down by 64 px when both are on.
 
@@ -123,7 +128,7 @@ class glyph, never nothing.
 | --- | --- |
 | none | nothing |
 | 1 squad | one **big card**, 300 × 120 px |
-| 2–8 squads | a row of **small cards**, 96 × 64 px each, 4 px apart, in squad index order |
+| 2–8 squads | **small cards**, 96 × 64 px each, 4 px apart, in squad index order, **4 per row** (§5.4) |
 | 9+ squads | one **summary line per unit type**: `[✕] Rifle Squad × 5   38/45   2 pinned · 1 broken` |
 
 Big card, top to bottom:
@@ -175,6 +180,33 @@ First that applies (state from the `Squad` fields of `orders.md` §7):
 6. otherwise `Holding`.
 
 Cover pip and the `· N in cover` card count: `formations.md` §11.7 (#159).
+
+### 5.4 Panel size and the order bar (#170)
+Small cards wrap **4 per row**, rows filled in squad index order left to right, first row on top; the
+bottom row sits on the 16 px bottom margin and extra rows grow the panel upward. Card `i` (0-based) of `N`
+has its top-left at
+
+`x = 16 + (i mod 4) × 100`, `y = H − 16 − 64 − (rows − 1 − ⌊i / 4⌋) × 68`, with `rows = ⌈N / 4⌉`
+
+(100 = card 96 + gap 4; 68 = card 64 + gap 4; `H` = screen height in reference px, 900). Example, 5
+squads at 1,600 × 900: cards 0–3 at y = 752, x = 16, 116, 216, 316; card 4 at x = 16, y = 820.
+Summary lines (9+ squads) are at most 396 px wide; a longer line ends in `…` (the counts are cut, never the
+name).
+
+**Why 4 per row.** In reference px, with screen width `W = viewport width × 900 / viewport height` and
+order bar rows at most `B` = 560 px wide (centred, so the bar's left edge is `(W − B) / 2`), the panel's right
+edge `R` must leave a 16 px gap: `(W − B) / 2 ≥ R + 16`, so `W ≥ 2R + 32 + B`.
+
+| Panel | `R` | Needs `W` ≥ | Fits |
+| --- | --- | --- | --- |
+| big card (300) | 316 | 1,224 | 4:3 (1,200) no; 16:10 and wider yes |
+| 4 small cards per row (396) | 412 | 1,416 | 16:10 (1,440) yes, gap 28 px; 16:9 (1,600) gap 108 px |
+| 8 small cards in one row (796) | 812 | 2,216 | nothing up to 21:9 (2,100): the #138 collision |
+
+So 4 per row is the widest panel that fits 16:10, the minimum screen (§2); two rows are 132 px tall, 12 px
+more than the big card. If the order bar ever needs more than 560 px a row, shorten its labels or split a
+row; do not move the panel. All of these are `ContentionHudSettings` values (`SmallCardsPerRow`=4 is built,
+#168); the numbers here are the reference for them.
 
 ## 6. Orders: bar, keys, cursor
 ### 6.1 Order bar
@@ -485,3 +517,7 @@ No data or validator change: the HUD reads `units.csv` (`name`, `class`, `role`,
   No `victory`: tick 1,250 → `1:02` counting up (elapsed rounds down).
 - **T-HUD-10 (keys):** the shipped ini passes `Validate()`; binding Space to a camera action or Alt to an
   order fails it.
+- **T-HUD-11 (panel layout, §5.4):** at 1,600 × 900, 5 small cards have top-lefts (16, 752), (116, 752),
+  (216, 752), (316, 752), (16, 820); 4 cards are one row at y = 820; 8 cards are two full rows. At 1,440 ×
+  900 with 8 cards selected, the panel's right edge (412) is at least 16 px left of each order bar row's
+  left edge; at 1,920 × 1,080 every value is × 1.2.
