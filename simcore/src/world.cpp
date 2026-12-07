@@ -113,8 +113,12 @@ void World::apply(const Command& cmd) {
             Squad& s = squads_[cmd.squad];
             s.moving = false;
             for (auto m : s.members) {
-                goalX_[m] = posX_[m];
-                goalY_[m] = posY_[m];
+                // A vehicle cannot stop dead: its goal is where it comes to rest under full braking.
+                Vec2 rest = soldierPosition(m);
+                if (const auto chassis = chassisFor(m))
+                    rest = rest + soldierHeading(m) * stoppingDistance(speed_[m], *chassis);
+                goalX_[m] = rest.x;
+                goalY_[m] = rest.y;
             }
         }
         break;
@@ -146,6 +150,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         posY_.push_back(slot.y + jy);
         goalX_.push_back(slot.x + jx);
         goalY_.push_back(slot.y + jy);
+        headX_.push_back(squad.heading.x);
+        headY_.push_back(squad.heading.y);
+        speed_.push_back(0);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -223,8 +230,18 @@ void World::updateMovement() {
     const Scalar baseStep = config_.soldierSpeed * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     const std::size_t n = posX_.size();
-    for (std::size_t i = 0; i < n; ++i) {
+    for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0) continue; // the dead stay where they fell
+        if (const auto chassis = chassisFor(i)) {
+            VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
+            stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
+            posX_[i] = v.pos.x;
+            posY_[i] = v.pos.y;
+            headX_[i] = v.heading.x;
+            headY_[i] = v.heading.y;
+            speed_[i] = v.speed;
+            continue;
+        }
         const Scalar step = baseStep * speedFactor_[i];
         const Scalar dx = goalX_[i] - posX_[i];
         const Scalar dy = goalY_[i] - posY_[i];
@@ -244,16 +261,31 @@ void World::updateMovement() {
         if (!s.moving) continue;
         bool arrived = true;
         for (auto m : s.members) {
-            if (hp_[m] <= 0) continue;
-            const Scalar dx = goalX_[m] - posX_[m];
-            const Scalar dy = goalY_[m] - posY_[m];
-            if (dx * dx + dy * dy > arriveSq) {
+            if (hp_[m] > 0 && !atGoal(m)) {
                 arrived = false;
                 break;
             }
         }
         if (arrived) s.moving = false;
     }
+}
+
+std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
+    if (unitType_[i] == kNoUnitType) return std::nullopt;
+    const UnitDef& def = config_.data->units[unitType_[i]];
+    const auto mobility = vehicleMobility(def.unitClass);
+    if (!mobility) return std::nullopt;
+    ChassisParams c = *mobility == Mobility::Tracked ? config_.tracked : config_.wheeled;
+    c.maxSpeed = def.speedOffroadKmh / Scalar(3.6);
+    return c;
+}
+
+// Infantry are there within arriveRadius; a vehicle must also have stopped, within vehicleArriveRadius.
+bool World::atGoal(std::uint32_t i) const {
+    const Scalar distSq = lengthSq(Vec2{goalX_[i], goalY_[i]} - soldierPosition(i));
+    if (chassisFor(i))
+        return speed_[i] == 0 && distSq <= config_.vehicleArriveRadius * config_.vehicleArriveRadius;
+    return distSq <= config_.arriveRadius * config_.arriveRadius;
 }
 
 // Basic direct fire (#12). Two phases so the result does not depend on soldier index order: every armed
@@ -345,6 +377,13 @@ std::uint64_t World::stateHash() const {
         h.add(posY_[i]);
         h.add(goalX_[i]);
         h.add(goalY_[i]);
+        // Only vehicles ever change heading and speed (whether a soldier is one is fixed by its unit type,
+        // hashed below), so infantry leave them out and the movement-only reference hash is unchanged.
+        if (chassisFor(static_cast<std::uint32_t>(i))) {
+            h.add(headX_[i]);
+            h.add(headY_[i]);
+            h.add(speed_[i]);
+        }
         h.add(owner_[i]);
         h.add(squadOf_[i]);
         h.add(unitType_[i]);
