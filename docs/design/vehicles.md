@@ -654,7 +654,9 @@ blocked cell: undo the tick's move (position **and** heading back), speed = 0, `
   tracked does not turn (heading unchanged). It ends on budget or guard; at standstill it returns to
   normal driving (no next leg, no "done" check).
 
-`backoffs` resets to 0 when the squad gets a new path. The guard is a safety net: with V1–V4 the map 01
+`backoffs` counts every block on the current path (normal driving, K-turn legs) and resets to 0 **only**
+when the squad gets a new path: ending a K-turn (done or after leg 4) or a back-off leaves it as it is,
+so a later block in normal driving adds to the same count. The guard is a safety net: with V1–V4 the map 01
 runs below never trigger it.
 
 ### 9.8 New state, events, hash
