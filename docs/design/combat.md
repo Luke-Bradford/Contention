@@ -218,7 +218,9 @@ soldier. For target T and shooter (or threat position) Q:
   everything else is always `none`.
 
 So a wall on the shooter's side protects; the same wall behind the soldier does not; a wall 10 m in
-front of him does not either (he is not using it).
+front of him does not either (he is not using it). Getting soldiers *to* the wall: when a squad halts,
+each infantry soldier steps to the nearest cell within 16 m that protects it better (`formations.md`
+§11, #159; T-COV-4 onwards are there).
 
 ### 3.2 What cover does (`combat_rules.json` → `cover`)
 | Class | Examples | `hit_mult` | `block_chance` | `block_pen` | `supp_mult` | `recovery_mult` |
