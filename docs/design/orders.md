@@ -267,7 +267,8 @@ Sim (each with its T-ORD tests, all `role:sim`):
    joins with #85). Tests T-ORD-8, 9. After S2.
 4. **#121 S4 (in or after #85): broken and orders**, §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
 
-Unreal (`role:unreal`):
+Unreal (`role:unreal`); how each of these looks on screen (card, order bar, cursor, lines, flashes) is
+specified in `hud.md` §5–7 (#135):
 - **#122 U1** (after S1 + S2): pace inputs, Engage on right click at an enemy, fire mode keys, settings and
   `Validate()`; HUD: per selected squad a short tag (`FAST`, `CAREFUL`, `HOLD`, `RETURN`), a red line from
   the squad to its focus squad.
