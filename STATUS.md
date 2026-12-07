@@ -49,8 +49,13 @@
   new `role` column, `sam` weapon kind, unarmed units allowed, and `validate.py` enforces core-role coverage.
   Each faction has a naming theme (`docs/design/factions.md`). Stats are a first pass; #12 (direct fire) retunes them.
   Not modelled yet: sensors, helicopter insertion, jamming radius, HQ aura, supply.
+- **M1 sim:** basic direct fire from data (#65, closes #12): typed spawns, target acquisition, range-based hit rolls,
+  penetration vs armour, two-phase damage, Shot/Hit/Kill events; armed reference battle in simcli and in the CI
+  cross-platform hash check (2,073 armed soldiers: 1.25 ms/tick worst case). Rules: `docs/design/combat.md`.
+  Terrain rules from `data/terrain.csv` + `data/mobility.csv` (#66, closes #20). clang-format 22.1.3 enforced on
+  simcore in CI (#67, closes #18).
 - **Next:** #43 remaining (one soldier and one vehicle per faction in UE, art ADR), #39 UE street with haze, cables
-  and clutter, M1 sim work (#12 direct fire now has real data, #13, #9). Tech debt: #45, #46, #48, #53, #55, #57, #62.
+  and clutter, M1 sim work (#13 vehicle movement, #9 formations, #27 HPA*; suppression and LOS after that). Tech debt: #45, #46, #48, #53, #55, #57, #62.
 - **PO housekeeping:** stray test PNGs in `C:\build` can be deleted.
 ### 2026-12-06 (session 4: after the server crash)
 - **Server hard reset at 14:19, cause found.** BIOS 4003 flashed (microcode 0x10E -> 0x133, ME 16.1.40.2765),
