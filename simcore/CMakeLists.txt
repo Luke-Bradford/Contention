@@ -78,14 +78,21 @@ if(SIMCORE_BUILD_TESTS)
         CONTENTION_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
     add_test(NAME simcore_tests COMMAND simcore_tests)
     if(SIMCORE_BUILD_TOOLS)
-        # simcli --advance-to (#131): the map 01 reference run fights, and bad points exit non-zero.
-        set(SIMCLI_MAP_ARGS --seed 1 --data ${CMAKE_CURRENT_SOURCE_DIR}/../data
-            --map-file ${CMAKE_CURRENT_SOURCE_DIR}/../data/maps/greybox_01/map.json --scenario demo)
-        add_test(NAME simcli_advance COMMAND simcli ${SIMCLI_MAP_ARGS} --ticks 4800 --advance-to 512,520)
-        set_tests_properties(simcli_advance PROPERTIES PASS_REGULAR_EXPRESSION "shots [1-9][0-9]* kills")
+        # simcli --advance-to (#131): the map 01 reference run exits 0 and fires; a bad point exits 2 with
+        # the --advance-to message (not a crash or a load failure). Arguments travel |-separated.
+        set(SIMCLI_MAP_ARGS "--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--map-file|${CMAKE_CURRENT_SOURCE_DIR}/../data/maps/greybox_01/map.json|--scenario|demo")
+        set(SIMCLI_CHECK ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_check.cmake)
+        add_test(NAME simcli_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520" -DEXPECT_EXIT=0
+            "-DEXPECT=shots [1-9][0-9]* kills" -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
-            add_test(NAME simcli_advance_rejects_${bad} COMMAND simcli ${SIMCLI_MAP_ARGS} --ticks 1 --advance-to ${bad})
-            set_tests_properties(simcli_advance_rejects_${bad} PROPERTIES WILL_FAIL TRUE)
+            add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+                "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2
+                "-DEXPECT=--advance-to [^\n]*: need X,Y" -P ${SIMCLI_CHECK})
         endforeach()
+        # A trailing option without its value is an error, not silently dropped.
+        add_test(NAME simcli_option_needs_value COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--advance-to" -DEXPECT_EXIT=2
+            "-DEXPECT=option --advance-to needs a value" -P ${SIMCLI_CHECK})
     endif()
 endif()

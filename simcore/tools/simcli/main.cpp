@@ -32,8 +32,13 @@ using namespace simcore;
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
-    std::string dataDir, mapFile, scenarioName, advanceTo;
+    std::string dataDir, mapFile, scenarioName;
+    std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     bool demo = false;
+    if (argc % 2 == 0) {
+        std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
+        return 2;
+    }
     for (int i = 1; i + 1 < argc; i += 2) {
         const char* k = argv[i];
         const auto v = std::strtoull(argv[i + 1], nullptr, 10);
@@ -77,7 +82,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--map-file needs --data; --scenario needs --map-file\n");
         return 2;
     }
-    if (!advanceTo.empty() && scenarioName.empty()) {
+    if (advanceTo && scenarioName.empty()) {
         std::fprintf(stderr, "--advance-to needs --map-file and --scenario\n");
         return 2;
     }
@@ -94,11 +99,11 @@ int main(int argc, char** argv) {
         for (const auto& e : loadedMap.errors)
             std::fprintf(stderr, "%s\n", e.c_str());
         if (!loadedMap.ok()) return 1;
-        if (!advanceTo.empty()) {
-            advance = parseMapPointArg(advanceTo, loadedMap.map->sizeM);
+        if (advanceTo) {
+            advance = parseMapPointArg(*advanceTo, loadedMap.map->sizeM);
             if (!advance) {
                 std::fprintf(stderr, "--advance-to %s: need X,Y in whole metres inside the %u m map\n",
-                             advanceTo.c_str(), loadedMap.map->sizeM);
+                             advanceTo->c_str(), loadedMap.map->sizeM);
                 return 2;
             }
         }
