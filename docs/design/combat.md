@@ -1,8 +1,9 @@
-# Combat rules (v1: #12 built, #72 designed)
+# Combat rules (v1: #12 and #83 built, #72 designed)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
-`data/weapons.csv` and `data/units.csv`. Line of sight, spotting, cover and suppression (#72) are
-**designed here but not built yet**: their numbers are in `data/combat_rules.json` (schema
+`data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
+(#83: `simcore/src/los.cpp`, `world.cpp`). Cover and suppression (sections 3 and 4) are
+**designed here but not built yet**. All #72 numbers are in `data/combat_rules.json` (schema
 `data/schema/combat_rules.schema.json`), and the sim issues that build them are listed at the end.
 Where a rule says "(built)" or "(#72)", that is its state. Background and sources:
 `docs/research/09-los-cover-suppression.md`.*
@@ -171,14 +172,28 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
   stationary. After 10 ticks T is not spotted (R = 240 m). Order T to move east: spotted by the next
   multiple-of-5 tick (R = 400). Stop T again: it stays spotted until 60 ticks after the last
   spotting tick that saw it moving, and is not spotted after that.
-- **T-SPOT-2 (fire reveals):** the hedge setup of 2.4 (hedge at x = 50, O = (0, 50) unarmed,
-  T = (51, 50) armed, both stationary). With nothing for T to shoot: T is never spotted in 200 ticks
-  (R = 96 m < 102 m). Add an unarmed, stationary 1,000 hp dummy on O's side at (151, 50): 200 m east of
-  T, with no hedge between them. T spots the dummy (R = 400 × 0.6 = 240 m ≥ 200 m), but the dummy cannot
-  spot T (R = 96 m < 200 m), and O has no LOS to the dummy, because the hedge at x = 50 blocks the
-  O→dummy ray (50 cells from O, 101 from the dummy, so no peek; keep it). So only T's
-  firing posture can reveal T: T fires, and O's side spots T at the first spotting tick after its
-  first shot (R = 320 m ≥ 102 m). With the firing posture set to 0.6 the same run never spots T.
+- **T-SPOT-2 (fire reveals):** the hedge setup of 2.4: a hedge line at x = 50, O at (0, 50) unarmed,
+  T at (51, 50), both infantry, both stationary, no other soldiers. O is O's side's only observer and T's
+  only possible target. Three runs of 200 ticks each:
+  1. **T unarmed** (holding fire): T is never spotted. R = 400 × 1.0 × 0.6 × (1 − 0.6) = 96 m < 102 m.
+  2. **T armed** with a rifle (range ≥ 102 m): T fires its first shot at **tick 0**, and O's side first
+     spots T at **tick 5**.
+  3. **T armed, `posture.firing` set to 0.6** (same as stationary): T still fires at tick 0 but is
+     never spotted. This proves that only the firing posture reveals T.
+
+  Derivation of run 2 (tick order of section 5: spotting, then combat):
+  - Tick 0, spotting: T spots O. O is in the open (concealment 0), and the hedge is 1 cell from T, inside
+    the 2-cell peek of 1.2, so opacity(T, O) = 0: R = 400 × 0.6 = 240 m ≥ 102 m. O does not spot T yet:
+    T has not fired, so it is stationary, R = 96 m.
+  - Tick 0, combat: T's cooldown is 0, O is spotted by T's side and in LOS, so T fires.
+  - Tick 5 (next `tick % 5 == 0`): T's last shot was 5 ticks ago, within `fire_reveal_s` (60 ticks), so
+    posture is firing: R = 400 × 2.0 × (1 − 0.6) = 320 m ≥ 102 m. Spotted.
+  - O must still be alive at tick 5. The tick-0 shot hits with p ≈ 0.28 (rifle at 102 m) and the next
+    one is not due before tick 20, so give O at least 2 hp, or use a seed whose tick-0 shot misses.
+
+  An earlier draft added a dummy on O's side at (151, 50) as T's target. That cannot work: an armed T
+  already sees O and shoots it at tick 0, and the dummy spots T itself, because from the east the hedge
+  is *behind* T and gives no concealment (3.1 is directional): R = 240 m ≥ 200 m. Found in #83.
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
   between them: no `Shot` events in 400 ticks. Remove the buildings: shots begin within 5 ticks.
 
@@ -400,14 +415,20 @@ different hash.
 Built target picking scans every soldier, so the worst case grows with the square of the soldier
 count. Armed reference battle with 2,073 soldiers (`simcli --data data`):
 
-| Map | Cost per tick | Share of the 50 ms tick budget |
-| --- | --- | --- |
-| 8 km, few contacts, many searches | 1.25 ms | 2.5% |
-| 2 km | 0.43 ms | under 1% |
+| Map | Before LOS/spotting | With LOS/spotting (#83) | Share of the 50 ms tick budget |
+| --- | --- | --- | --- |
+| 8 km, few contacts, many searches (1,200 ticks) | 1.36 ms | 2.96 ms | ~6% |
+| 2 km (2,400 ticks) | 0.45 ms | 1.03 ms | ~2% |
 
-Spotting (#72) adds a pair scan with a ray walk every 5 ticks; a 1 km ray is at most ~1,000 cells.
-Measure it in the sim PR; a spatial grid and LOS caching come when numbers demand them (results must
-not change).
+Measured on the Windows home server, average per tick, **no gameplay grid** (an endless open plain:
+without a grid `losOpacity` returns 0 without walking any cells). Spotting is an O(n²) pair scan every
+5th tick, cheapest checks first (distance vs range, then concealment, then the LOS walk; pairs the side
+already spotted this tick are skipped). The added cost all lands on the spotting tick, so that tick
+costs about 5× the added average: 1.36 + 5 × 1.6 ≈ 9 ms on the 8 km map, still under 20% of the budget.
+
+**Not measured yet:** LOS over a real grid. Once maps load (#90) every ray walks up to ~1,000 cells
+(1 km); that cost comes on top of the numbers above and must be measured in that PR. A spatial grid and
+LOS caching come when numbers demand them (results must not change).
 
 ## Map features (for #73)
 The grey-box map format (#73) must use the feature ids `hedge`, `wall`, `building` (and later `hulk`)
