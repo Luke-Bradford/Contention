@@ -252,8 +252,8 @@ Read as a player would see them, rules 1–8 are sound except two cases, filed a
 
 | # | Rule | What the player sees | Proposed fix | Issue |
 | --- | --- | --- | --- | --- |
-| P1 | 1 (snap ties) | Click on a house: the squad goes to its **south-west** corner (lowest y, then x), even when it came from the north, and walks round the house to get there | Within a ring, the lowest squared distance to the **leader's cell** wins; then lowest y, then x | filed with this PR |
-| P2 | 6 (breadcrumbs) | A follower whose slot falls inside a building can see none of the recent waypoints, and the oldest one it can see may be the start of the path: on map 01 (demo forces, everyone ordered to the farm at 206, 385), at tick 4,000 a follower at (210.3, 340.9) beside the farm wall had its goal at (201, 63), **278 m back** at the start | (a) a slot goal on a cell the follower cannot enter first snaps to the nearest enterable cell (rule 1's ring search, ties by distance to the follower); (b) breadcrumbs look back at most 4 waypoints before `pathNext`; none clear → the (snapped) slot goal, and rule 7 keeps the follower out of the wall | filed with this PR |
+| P1 | 1 (snap ties) | Click on a house: the squad goes to its **south-west** corner (lowest y, then x), even when it came from the north, and walks round the house to get there | Within a ring, the lowest squared distance to the **leader's cell** wins; then lowest y, then x | #174 |
+| P2 | 6 (breadcrumbs) | A follower whose slot falls inside a building can see none of the recent waypoints, and the oldest one it can see may be the start of the path: on map 01 (demo forces, everyone ordered to the farm at 206, 385), at tick 4,000 a follower at (210.3, 340.9) beside the farm wall had its goal at (201, 63), **278 m back** at the start | (a) a slot goal on a cell the follower cannot enter first snaps to the nearest enterable cell (rule 1's ring search, ties by distance to the follower); (b) breadcrumbs look back at most 4 waypoints before `pathNext`; none clear → the (snapped) slot goal, and rule 7 keeps the follower out of the wall | #174 |
 
 Neither changes a rule's shape, only its tie-break or reach; both change map-run hashes.
 
@@ -450,9 +450,9 @@ loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 40
 | A halt while the squad's leader waits for a path | Cannot happen: the move cannot end while waiting (§10.1 rule 2); a `Stop` while waiting is a halt (rule 2 of §11.2) |
 | Broken squad halts (fall-back arrived, still broken) | Takes cover (rule 1 of §11.2) against Q rule 1; it still does not fire until it rallies |
 
-## 12. Build order for §10.2 and §11 (sim and Unreal issues, filed with this PR)
-1. **S-COVER** (role:sim): §11.2–11.8 and T-COV-4..13. Loads `take_cover`; new state hashed, so every
+## 12. Build order for §10.2 and §11 (sim and Unreal issues)
+1. **#173 S-COVER** (role:sim): §11.2–11.8 and T-COV-4..13. Loads `take_cover`; new state hashed, so every
    gridded reference hash changes (map-file and #131 runs); gridless hashes do not.
-2. **S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
-3. **U-COVER** (role:unreal, after S-COVER): §11.7 label, pip, card count, close-band dots.
+2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
+3. **#175 U-COVER** (role:unreal, after #173): §11.7 label, pip, card count, close-band dots.
 4. When #118 (careful pace) lands, its `ContactHalt` is a halt (§11.2 rule 5): one line, in #118 or after.

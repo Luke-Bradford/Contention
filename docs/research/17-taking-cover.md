@@ -88,4 +88,4 @@ worst case.
 Reading the prototype's dumps of map 01 runs showed the breadcrumb flaw of `formations.md` §10.2 P2: with
 the demo forces all ordered to the farm, at tick 4,000 a follower at (210.3, 340.9), outside the farm wall,
 had its goal at (201, 63), the start of the leader's path, 278 m back: its slot fell inside the barn, so it
-could walk straight to none of the recent waypoints. Filed as a sim follow-up with the snap-goal tie (P1).
+could walk straight to none of the recent waypoints. Filed as #174 with the snap-goal tie (P1).

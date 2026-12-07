@@ -405,7 +405,7 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | Dropped flash (§7.4) | `OrderDropped` event | **#119** |
 | Move lines (§7.2) | `Squad::destination`, `moving`, `leader`, pace, `fallingBack` | built + #118 / #120 |
 | Face arrow | `Squad::heading` | built |
-| `Taking cover`, cover pip, `N in cover` (`formations.md` §11.7) | `soldierCoverCell(i)`, `soldierCoverRank(i)`, `squadCoverThreat(s)` | **missing: new**, S-COVER (#159) |
+| `Taking cover`, cover pip, `N in cover` (`formations.md` §11.7) | `soldierCoverCell(i)`, `soldierCoverRank(i)`, `squadCoverThreat(s)` | **missing: new**, #173 (designed in #159) |
 | Under fire (§7.1), toasts | `events()` `Shot` (target), `Kill` | built |
 | Fog of war, ghosts (§8) | `spottedBy(local, i)`, `soldierPosition`, `Shot` shooter, `Kill` target | built |
 | Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | built (#85) |
