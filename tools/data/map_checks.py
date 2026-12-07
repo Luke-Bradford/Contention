@@ -162,4 +162,47 @@ def scenario_errors(s: dict, file_stem: str, folder: str, m: dict, faction_ids: 
             errors.append(f"{label}: ({x}, {y}) is outside the map")
         elif not inside((x, y), [tuple(p) for p in side["start_zone"]]):
             errors.append(f"{label}: ({x}, {y}) is outside player {f['player']}'s start zone")
+    if "victory" in s:
+        errors += victory_errors(s, where, m)
+    return errors
+
+
+def victory_errors(s: dict, where: str, m: dict) -> list[str]:
+    """docs/design/scenarios.md §10 on a scenario's schema-valid `victory` block. Whole metres, so every
+    comparison is exact integer maths."""
+    errors: list[str] = []
+    size = m["size_m"]
+    players = [side["player"] for side in s["sides"]]
+    if len(players) != 2:                                                           # 1
+        errors.append(f"{where}: victory needs exactly two sides, found {len(players)}")
+    for p in players:                                                               # 7
+        if not any(f["player"] == p for f in s["forces"]):
+            errors.append(f"{where}: victory: player {p} has no forces (annihilated on tick 0)")
+    buildings = [(f["id"], [tuple(q) for q in f["polygon"]]) for f in m["features"] if f["type"] == "building"]
+    water = [(t["id"], [tuple(q) for q in t["polygon"]]) for t in m["terrain"]
+             if t["class"] == "water" and "polygon" in t]
+    points = s["victory"]["points"]
+    seen: set[str] = set()
+    for pt in points:
+        label = f"{where}: point '{pt['id']}'"
+        (x, y), r = pt["at"], pt["radius_m"]
+        if pt["id"] in seen:                                                        # 2
+            errors.append(f"{label}: duplicate id")
+        seen.add(pt["id"])
+        if not (r <= x and x + r < size and r <= y and y + r < size):               # 3
+            errors.append(f"{label}: circle of radius {r} at ({x}, {y}) leaves the map")
+        if pt["owner"] is not None and pt["owner"] not in players:                  # 5
+            errors.append(f"{label}: owner {pt['owner']} is not a side's player")
+        for bid, poly in buildings:                                                 # 6
+            if inside((x, y), poly):
+                errors.append(f"{label}: centre is inside building '{bid}'")
+        cell_centre = (2 * (x // 2) + 1, 2 * (y // 2) + 1)
+        for wid, poly in water:
+            if inside(cell_centre, poly):
+                errors.append(f"{label}: centre is on water '{wid}'")
+    for i, a in enumerate(points):                                                  # 4
+        for b in points[i + 1:]:
+            dx, dy, rr = a["at"][0] - b["at"][0], a["at"][1] - b["at"][1], a["radius_m"] + b["radius_m"]
+            if dx * dx + dy * dy <= rr * rr:
+                errors.append(f"{where}: points '{a['id']}' and '{b['id']}' overlap")
     return errors
