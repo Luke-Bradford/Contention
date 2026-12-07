@@ -59,6 +59,15 @@ float CornerHeightM(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
 	return N > 0 ? Sum / N : 0.f;
 }
 
+namespace
+{
+// A corner's height in whole millimetres: what the ground is drawn at and what flatness compares.
+int32 CornerMmAt(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
+{
+	return FMath::RoundToInt32(CornerHeightM(Grid, I, J) * 1000.f);
+}
+} // namespace
+
 float GroundHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres)
 {
 	if (Grid.width() == 0 || Grid.height() == 0)
@@ -71,10 +80,12 @@ float GroundHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMet
 	const uint32 J = FMath::Min(static_cast<uint32>(FY), Grid.height() - 1);
 	const float U = FX - I;
 	const float V = FY - J;
-	const float H00 = CornerHeightM(Grid, I, J);
-	const float H10 = CornerHeightM(Grid, I + 1, J);
-	const float H01 = CornerHeightM(Grid, I, J + 1);
-	const float H11 = CornerHeightM(Grid, I + 1, J + 1);
+	// The same whole-millimetre corners BuildGround draws, so what stands on the ground meets it exactly.
+	auto Corner = [&](uint32 CI, uint32 CJ) { return CornerMmAt(Grid, CI, CJ) / 1000.f; };
+	const float H00 = Corner(I, J);
+	const float H10 = Corner(I + 1, J);
+	const float H01 = Corner(I, J + 1);
+	const float H11 = Corner(I + 1, J + 1);
 	return FMath::Lerp(FMath::Lerp(H00, H10, U), FMath::Lerp(H01, H11, U), V);
 }
 
@@ -97,7 +108,7 @@ FGround BuildGround(const simcore::GameplayGrid& Grid)
 	{
 		for (uint32 I = 0; I <= W; ++I)
 		{
-			CornersMm[J * CW + I] = FMath::RoundToInt32(CornerHeightM(Grid, I, J) * 1000.f);
+			CornersMm[J * CW + I] = CornerMmAt(Grid, I, J);
 		}
 	}
 	auto CornerMm = [&](uint32 I, uint32 J) { return CornersMm[J * CW + I]; };

@@ -74,13 +74,13 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		}
 		return true;
 	};
-	const bool bPlain = MapId == PlainMap;
 	if (!IsName(MapId) || !IsName(ScenarioName)) // both, always: ScenarioName is unused on the plain
 	{
 		UE_LOG(LogContention, Error, TEXT("Battle: bad map or scenario name '%s' / '%s' (letters, digits, _ and - only)"),
 			*MapId, *ScenarioName);
 		return false;
 	}
+	const bool bPlain = MapId == PlainMap;
 	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
 	auto Loaded = MakeUnique<simcore::DataLoadResult>(simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir)));
 	auto LogErrors = [](const TCHAR* What, const std::vector<std::string>& Errors) {
