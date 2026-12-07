@@ -27,12 +27,34 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Six runs compared every push (#165). With `M="--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario demo"`: movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `72cfdd6748611779`; demo `simcli --seed 1 --ticks 2400 --data data --demo 1` → `85c81c7550191978` (same in UE); map 01 `simcli $M --ticks 2400` → `a7e34b23ae9e9c16`; map 01 battle `simcli $M --ticks 4800 --advance-to 512,520` → `a34b9ffac27c524f` (410 shots; map runs since #166 victory, others since #156) |
-| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166). Running: orders (#118). Queued: orders #119-#121, vehicle damage #149/#150, chassis loader #97 → #98 → #161/#162, formations loader #104, #105/#106 |
-| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163). Running: cover-seeking (#159) |
-| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147). Running: HUD part 1 (#138). Queued: fog of war #139, toasts #140, victory HUD #129, CoverHit impacts #125 |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Nine runs compared every push (#165, #190, #203, #217). With `M="--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario"`: movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `f6af70be1f8a476b`; demo `simcli --seed 1 --ticks 2400 --data data --demo 1` → `c8a2427be37510c4` (same in UE); map 01 `simcli $M demo --ticks 2400` → `f67beec1e132db23`; map 01 battle `simcli $M demo --ticks 4800 --advance-to 512,520` → `177e799846904389`; hold_wall `simcli $M hold_wall --ticks 9600 --advance-to 620,428` → `e9dcfe616e030d1e`; mortar duel `simcli --seed 1 --data data --duel 1 --ticks 2400` → `c2ecb8fb0bfe23ba`; smoke `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` → `4f7247741730e483`; pathbench compared too. All values since #216 (smoke state hashed), re-run on the home server |
+| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216). Running: hold_wall wall bug (#211). Queued: opponent AI core #207 → #208, mortar smoke #196, direct HE #187, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
+| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215). Running: garrisoning buildings (#201) |
+| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147), squad icons/cards/order bar (#168), victory HUD (#185), taking-cover HUD + CoverHit impacts (#204). Running: fog of war (#139). Queued: toasts #140, smoke draw #197, HE UI #188, vehicle damage view #151, order bar budget #178, AI switches #209 |
+| Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), victory zones, formations; 78 tests |
 
 ## Log
+### 2026-12-07 (session 5e: playable grey-box, M1 reached)
+- **M1 playable grey-box reached:** map 01 in Unreal with selection, orders (paces, fire modes, Engage, Face,
+  Fall back), A* paths, cover, suppression, soldiers taking cover when their squad halts (#182), mortar fire
+  missions with HE blast (#202), smoke that blocks sight (#216), and the victory HUD (tickets, points, clock).
+  Launch: `UnrealEditor.exe Contention.uproject /Game/Maps/Battle -game -windowed -ContentionBattle`
+  (`-ContentionAdvanceTo=512,520` starts the fight; `slomo 5`; `Contention.Overlay`).
+- **Cover finding resolved:** hold_wall now shows cover hits (8 on seed 1; over 10 seeds 75 vs 109 dead).
+- **Found in play (#211):** in hold_wall some squads stay "moving" long after advance-to, and some men take
+  cover on the enemy side of the wall. Sim lane triaging.
+- **Designed:** opponent commander AI (`docs/design/opponent-ai.md`): reads only its side's spotted knowledge,
+  emits ordinary commands, own RNG. Sim core #207 next, then Unreal switches #209.
+- **Lead rulings:** broken run uses Normal pace; sticky pace kept after rally; ContactHalt keeps Engage focus;
+  `take_cover` in contentHash; T-ORD-8 = 250 ticks; Face keeps a fire mission and resets set-up; interim HE vs
+  vehicle armour step until vehicle damage §8 (#149).
+- **Housekeeping:** lane cleanup stops ~40 leftover UnrealBuildTool `dotnet` servers per Unreal lane. One old
+  worktree folder (`.claude/worktrees/sim-120`) stays locked by no visible process (likely antivirus); harmless.
+- **PO taste calls pending:** broken-squad rule (default B); tank pivot 20°/s; vehicle front arc ±40°; brew-up
+  crew survival 0.25; 9-damage one-hit vehicle kills; HUD tracer 40 m, ghosts 120 s, half-squad rule;
+  defeat/draw banner wording; fire mission ~30 s; friendly fire on; artillery minimum range 1.5 km; broken
+  squads cannot throw smoke; AI village-capture bound 12,000 ticks (hand estimate, #207 will measure);
+  antivirus exclusions for `simcore\build` and `.claude\worktrees` (not changed without your OK).
 ### 2026-12-07 (session 5d: combat core on map 01)
 - **Combat core built on map 01:** map loader (#114), directional cover (#124), suppression/pinned/broken (#142),
   A* path following with MoveFailed (#156), HUD read API (#158). Unreal draws map 01 and the east-west mirror is
