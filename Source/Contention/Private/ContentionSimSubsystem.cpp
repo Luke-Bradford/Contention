@@ -46,6 +46,11 @@ void UContentionSimSubsystem::StartAndShowDemoBattle(UWorld& InWorld)
 	View = InWorld.SpawnActor<AContentionBattleView>();
 }
 
+AContentionBattleView* UContentionSimSubsystem::GetBattleView() const
+{
+	return View.Get();
+}
+
 bool UContentionSimSubsystem::StartDemoBattle()
 {
 	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
