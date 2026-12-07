@@ -74,6 +74,22 @@ TEST_CASE("data: columns are matched by name, not position") {
     CHECK(r.tables.weapons[0].name == "Test Rifle");
 }
 
+TEST_CASE("data: unit columns are matched by name (role fifth, as in data/units.csv)") {
+    const std::string u = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+                          "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
+                          "tank,adc,Test Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,700,western MBT\n"
+                          "lorry,adc,Test Lorry,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 truck\n";
+    const auto r = load(kWeapons, u);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.units.size() == 2);
+    CHECK(r.tables.units[0].role == UnitRole::Mbt);
+    CHECK(r.tables.units[0].size == 1);
+    CHECK(r.tables.units[0].cost == 700);
+    CHECK(r.tables.units[0].referenceClass == "western MBT");
+    CHECK(r.tables.units[1].role == UnitRole::Logistics);
+    CHECK(r.tables.units[1].weapons.empty());
+}
+
 TEST_CASE("data: CRLF, BOM, blank lines and quoted fields") {
     const std::string w = "\xEF\xBB\xBF" + std::string(kWeaponsHeader) +
                           "\r\nrifle,\"Rifle, \"\"Mk 2\"\"\",small_arms,400,60,0.35,0.08,1,0,0,1\r\n\r\n";

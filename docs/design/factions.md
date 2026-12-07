@@ -65,7 +65,9 @@ weapon, vehicle or maker. The old "T-92 Strela" and "M-60K" are gone, because th
 | IOF | Indian Ocean places | Andaman | Nicobar | Mannar | Palk | Comorin | Kutch | Laccadive | Malabar |
 
 **Doctrine in the numbers.**
-- **ADC** costs about 10–15% more for the same role. It has the best tank front armour (24) and a guided
+
+- **ADC** costs about 10–20% more than the other factions' average for the same role (rifle squad +13%,
+  IFV +18%, MBT +20%). It has the best tank front armour (24) and a guided
   120 mm mortar in place of the plain one.
 - **EDP** fields the cheapest standard MBT and the heaviest tank, the TK-11 (26 front armour, slow, 860).
   It also brings the 152 mm and rocket artillery and the Tishina jammer.
