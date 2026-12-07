@@ -120,7 +120,7 @@
       "cannon_120": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1},
       "cannon_125": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1}
     }
-    },
+  },
   "smoke": {
     "opacity_per_m": 0.25,
     "max_clouds": 128,

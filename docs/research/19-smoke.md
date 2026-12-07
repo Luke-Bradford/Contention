@@ -10,12 +10,12 @@ can be built deterministically on the 2 m gameplay grid, and fit M1 (2D LOS, one
 | Hand smoke grenade burn time | 50–90 s (US M18 coloured smoke; HC grenades similar) | 60 s total, of which the last 15 s thin out | Wikipedia "M18 smoke grenade"; FAS "M18 Colored Smoke Grenade"; Warrior Lodge (US Army description) |
 | Hand smoke grenade build-up | a few seconds of fuze delay (~1–2 s), then several seconds to a usable cloud | 1 s throw + fuze, 4 s to full size | M18 fuze delay 0.7–2 s (FAS); cloud build-up is our estimate |
 | Throwing range | ~30–35 m for a hand grenade | 30 m | US Army grenade training (common figure, FM 3-23.30) |
-| Vehicle smoke dischargers | a salvo of 66–81 mm grenades makes a curtain some tens of metres in front of the vehicle within ~2–3 s; screens last tens of seconds to ~1.5 min (one US test: 37 s vs 87 s for two grenade types) | 3 clouds 26–30 m ahead, 2 s to full, 45 s | Army Guide L8 entry (cover in ~2 s); DTIC ADA474314 test report; Rheinmetall smoke protection systems (product pages) |
+| Vehicle smoke dischargers | a salvo of 66–81 mm grenades makes a curtain some tens of metres in front of the vehicle within ~2–3 s; screens last tens of seconds to ~1.5 min (one US test: 37 s vs 87 s for two grenade types) | 3 clouds 26–30 m ahead, 2 s to full, 45 s | Army Guide L8 entry (cover in ~2 s); DTIC ADA474314 test report; manufacturers' vehicle smoke-system product pages (not named: ADR-0008) |
 | Vehicle dischargers: loads | typically 2 × 4 to 2 × 6 tubes, i.e. one or two salvos before the crew reloads outside | 2 salvos per battle | Product pages above |
 | 81 mm mortar smoke (red phosphorus, M819) | a three-round volley builds a screen; one listing gives 90–150 m by 30–40 m for 2–3 min | one round = a 32 m-wide cloud for 2 min; a smoke mission is 3 rounds | FAS "M819"; FAS *Weapon Systems* handbook; US Army FM 23-90 (via GlobalSecurity) |
 | 120 mm mortar smoke | larger and longer than 81 mm | 40 m wide, 2.5 min | scaled from the 81 mm; no primary figure found |
 | Inside a dense smoke cloud | visibility a few metres | you see the next cell (≤ 2–3 m) and nothing further | common description; the 2D model's 2 m cells set the floor |
-| Thermal sights | see through ordinary (white / HC) smoke; multispectral (red phosphorus, IR-blocking) smoke defeats them | **all smoke blocks all sight in M1** | Nammo 81 mm IR smoke page; Rheinmetall multispectral smoke |
+| Thermal sights | see through ordinary (white / HC) smoke; multispectral (red phosphorus, IR-blocking) smoke defeats them | **all smoke blocks all sight in M1** | manufacturers' 81 mm IR-smoke and multispectral smoke product pages (not named: ADR-0008) |
 
 Bent for fun, and called out in the design page:
 - **No wind in M1.** Real smoke drifts downwind and stretches into a plume; ours is a disc that stays

@@ -600,7 +600,7 @@ ignores it. **Fun first:** all smoke blocks all sight, vehicle thermals included
 
 ### 6.7 Order of a tick, state, events, read API
 Order (adds to §5, `orders.md` §7 and `indirect-fire.md` §8):
-1. Commands: `Smoke` validity and salvo/throw (§6.3–6.4); `FireMission` rule 4 (§6.5). New clouds get
+1. Commands: `Smoke` validity and salvo/throw (§6.3–6.4); `FireMission` rule 2b (§6.5). New clouds get
    `startTick ≥ tick + 1`, so nothing created this tick is active this tick.
 1b. **Smoke:** remove clouds with `a ≥ lifeTicks` (id order), then rebuild `smoke(c)` from the active
    clouds (§6.2).
