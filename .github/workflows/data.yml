@@ -22,3 +22,5 @@ jobs:
       - run: python tools/data/validate.py
       - name: Terrain tool tests (offline, stdlib only)
         run: python -m unittest discover -s tools/terrain -v
+      - name: simcore sources match the Unreal wrappers (#2)
+        run: python tools/ci/check_simcore_wrappers.py && python -m unittest discover -s tools/ci -v
