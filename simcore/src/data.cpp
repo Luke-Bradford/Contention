@@ -76,8 +76,9 @@ constexpr std::pair<std::string_view, MovePace> kMovePaces[] = {
     {"normal", MovePace::Normal}, {"fast", MovePace::Fast}, {"careful", MovePace::Careful}};
 static_assert(std::size(kMovePaces) == kMovePaceCount, "every MovePace needs a spelling");
 
-constexpr std::pair<std::string_view, HeDelivery> kHeDeliveries[] = {
-    {"indirect", HeDelivery::Indirect}, {"direct", HeDelivery::Direct}, {"direct_soft", HeDelivery::DirectSoft}};
+constexpr std::pair<std::string_view, HeDelivery> kHeDeliveries[] = {{"indirect", HeDelivery::Indirect},
+                                                                     {"direct", HeDelivery::Direct},
+                                                                     {"direct_soft", HeDelivery::DirectSoft}};
 
 // Feature::None has no entry in the file: it is the absence of a feature.
 constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature::Hedge},
@@ -750,7 +751,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                    "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverGuessAheadM)));
     }
     // he (#186, indirect-fire.md 2). The schema and tools/data/validate.py hold the ranges and the cross-file
-    // checks (weapon ids and kinds); what is checked here is what would divide by zero, loop or overflow ticks.
+    // checks (weapon ids and kinds); what is checked here is what would divide by zero, loop or overflow
+    // ticks.
     if (const JsonValue* he = r.object(*doc, "he", "")) {
         HeRules& h = c.he;
         constexpr std::string_view p = "he";
@@ -807,8 +809,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                     w.missionRounds = r.integer(row, "mission_rounds", path);
                     // 3.4 divides by distance(tube, P) >= min_range_m; set-up and flight become ticks.
                     if (!(w.minRangeM > 0)) r.fail(path + ".min_range_m", "must be greater than 0");
-                    for (const auto& [name, v] : {std::pair{"setup_s", w.setupS}, std::pair{"tof_base_s", w.tofBaseS},
-                                                  std::pair{"tof_per_km_s", w.tofPerKmS}})
+                    for (const auto& [name, v] :
+                         {std::pair{"setup_s", w.setupS}, std::pair{"tof_base_s", w.tofBaseS},
+                          std::pair{"tof_per_km_s", w.tofPerKmS}})
                         if (!(v >= 0 && v <= kMaxRuleSeconds))
                             r.fail(path + "." + name, "must be between 0 and " +
                                                           std::to_string(int(kMaxRuleSeconds)) + " seconds");

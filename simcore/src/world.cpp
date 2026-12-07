@@ -74,7 +74,8 @@ World::World(const WorldConfig& config)
     if (rules_ && config.data) {
         heRuleOf_.assign(config.data->weapons.size(), kNoWeapon);
         for (std::uint32_t k = 0; k < rules_->he.weapons.size(); ++k)
-            if (const auto w = config.data->weaponIndex(rules_->he.weapons[k].weapon); w && heRuleOf_[*w] == kNoWeapon)
+            if (const auto w = config.data->weaponIndex(rules_->he.weapons[k].weapon);
+                w && heRuleOf_[*w] == kNoWeapon)
                 heRuleOf_[*w] = k;
     }
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),

@@ -78,6 +78,44 @@ bool submitDemoSkirmish(World& world, const DataTables& data) {
     return true;
 }
 
+bool submitMortarDuel(World& world, const DataTables& data) {
+    struct Placement {
+        PlayerId player;
+        const char* unit;
+        Vec2 at;
+    };
+    // Squads first + 0..3 in this order; mortar k fires at the enemy rifle squad's spawn point.
+    static constexpr Placement kForces[] = {{0, "psa_mortar_team", {100, 100}},
+                                            {0, "adc_rifle_squad", {550, 300}},
+                                            {1, "scu_mortar_team", {900, 900}},
+                                            {1, "edp_rifle_squad", {900, 300}}};
+    std::uint32_t types[std::size(kForces)];
+    for (std::size_t i = 0; i < std::size(kForces); ++i) {
+        const auto idx = data.unitIndex(kForces[i].unit);
+        if (!idx) return false;
+        types[i] = *idx;
+    }
+    const auto first = static_cast<std::uint32_t>(world.squads().size());
+    for (std::size_t i = 0; i < std::size(kForces); ++i) {
+        Command spawn;
+        spawn.player = kForces[i].player;
+        spawn.type = CommandType::SpawnSquad;
+        spawn.target = kForces[i].at;
+        spawn.unitType = types[i];
+        world.submit(spawn);
+    }
+    for (const auto& [mortar, target] : {std::pair{0u, 3u}, std::pair{2u, 1u}}) {
+        Command fire;
+        fire.tick = 1;
+        fire.player = kForces[mortar].player;
+        fire.type = CommandType::FireMission;
+        fire.squad = first + mortar;
+        fire.target = kForces[target].at;
+        world.submit(fire);
+    }
+    return true;
+}
+
 World runReferenceScenario(const ReferenceScenario& s) {
     World world({.seed = s.seed, .data = s.data});
     submitReferenceScenario(world, s);

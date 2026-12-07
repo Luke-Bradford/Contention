@@ -69,11 +69,11 @@ struct Squad {
     bool hasCoverThreat = false;
     Vec2 coverThreat{};
     // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
-    // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k (observed
-    // impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a real
-    // moving -> halted transition: arrival, Stop, a FireMission's halt, MoveFailed, rally, contact halt; lead
-    // ruling #186: a Stop or FireMission to a squad already halted does not restart set-up). All need combat
-    // rules to matter and are hashed with them.
+    // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
+    // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
+    // real moving -> halted transition: arrival, Stop, a FireMission's halt, MoveFailed, rally, contact halt;
+    // lead ruling #186: a Stop or FireMission to a squad already halted does not restart set-up). All need
+    // combat rules to matter and are hashed with them.
     bool missionActive = false;
     Vec2 missionPoint{};
     std::uint32_t roundsLeft = 0;
@@ -85,14 +85,14 @@ struct Squad {
 
 // One indirect round between launch and impact (indirect-fire.md 3.6). Sim state, hashed.
 struct RoundInFlight {
-    std::uint32_t id = 0;        // world counter, +1 per launch
-    PlayerId owner = 0;          // the firing side
-    std::uint32_t squad = 0;     // the firing squad (the round lands even if the squad is gone)
-    std::uint32_t firer = 0;     // soldier index of the tube at launch (kill credit)
-    std::uint32_t weapon = 0;    // index into DataTables::weapons
-    Vec2 impact{};               // I
-    Tick landTick = 0;           // lands in step 5b of this tick
-    Vec2 rangingPoint{};         // the squad's R at launch
+    std::uint32_t id = 0;     // world counter, +1 per launch
+    PlayerId owner = 0;       // the firing side
+    std::uint32_t squad = 0;  // the firing squad (the round lands even if the squad is gone)
+    std::uint32_t firer = 0;  // soldier index of the tube at launch (kill credit)
+    std::uint32_t weapon = 0; // index into DataTables::weapons
+    Vec2 impact{};            // I
+    Tick landTick = 0;        // lands in step 5b of this tick
+    Vec2 rangingPoint{};      // the squad's R at launch
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -132,10 +132,10 @@ enum class CombatEventType : std::uint8_t {
     MatchEnded,
     ContactHalt,
     OrderDropped,
-    // Indirect fire (#186, indirect-fire.md 7): RoundLaunched (`squad`, `shooter` = the tube, `weapon`, `at` =
-    // the mission point P), Impact (`shooter` = the firer, `weapon`, `at` = the impact point I, `indirect`),
-    // FireMissionComplete (`squad`, after its last launch). Blast victims get Hit and Kill as built.
-    // OrderDropped also covers a refused FireMission (3.1).
+    // Indirect fire (#186, indirect-fire.md 7): RoundLaunched (`squad`, `shooter` = the tube, `weapon`, `at`
+    // = the mission point P), Impact (`shooter` = the firer, `weapon`, `at` = the impact point I,
+    // `indirect`), FireMissionComplete (`squad`, after its last launch). Blast victims get Hit and Kill as
+    // built. OrderDropped also covers a refused FireMission (3.1).
     RoundLaunched,
     Impact,
     FireMissionComplete
@@ -388,13 +388,13 @@ class World {
     void endMission(Squad& s, bool resetRanging);
     // The squad's indirect rule (its unit's first weapon, indirect delivery), or nullptr.
     const HeWeaponRule* indirectRule(const Squad& s) const;
-    bool observed(PlayerId side, Vec2 p) const; // 1 "observed"
+    bool observed(PlayerId side, Vec2 p) const;                                     // 1 "observed"
     Scalar spreadFor(const Squad& s, const HeWeaponRule& w, bool isObserved) const; // 3.3
     Vec2 clampToMap(Vec2 p) const; // into the edge cell centres; unchanged without a grid
     // 3.4 steps 1-3: four rng.unit() draws, I clamped into the map.
     Vec2 scatter(Vec2 from, Vec2 p, Scalar s);
-    void resolveImpacts(); // step 5b
-    void launchRounds();   // step 5c
+    void resolveImpacts();                  // step 5b
+    void launchRounds();                    // step 5c
     void landRound(const RoundInFlight& r); // 3.6: blast, ranging count, Impact event
     // 5: the blast of weapon `weapon` at I for `firer`; `threat` is lastThreat for the suppression it gives.
     void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat);

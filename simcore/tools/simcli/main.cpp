@@ -3,10 +3,13 @@
 // hash on Linux CI, the Windows server and the gaming PC).
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
+//          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y]]]
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
+// --duel 1 (with --data) runs the mortar duel (#186, submitMortarDuel) on an open 1,024 m grid: indirect
+// fire, ranging and blasts; "launches" and "impacts" count its rounds.
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders).
 // --advance-to X,Y (whole metres, with --scenario) orders every squad of both sides to that point on tick 0,
@@ -38,7 +41,7 @@ int main(int argc, char** argv) {
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
-    bool demo = false;
+    bool demo = false, duel = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
         return 2;
@@ -56,6 +59,8 @@ int main(int argc, char** argv) {
             advanceTo = argv[i + 1];
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
+        else if (!std::strcmp(k, "--duel"))
+            duel = v != 0;
         else if (!std::strcmp(k, "--map"))
             map = std::uint32_t(v);
         else if (!std::strcmp(k, "--seed"))
@@ -95,6 +100,16 @@ int main(int argc, char** argv) {
                      "--demo and --map-file are exclusive (use --scenario demo for the map's demo forces)\n");
         return 2;
     }
+    if (duel && (!tables || demo || !mapFile.empty())) {
+        std::fprintf(stderr, "--duel needs --data and excludes --demo and --map-file\n");
+        return 2;
+    }
+    // --duel: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain rules.
+    std::optional<GameplayGrid> openGrid;
+    if (duel) {
+        openGrid = GameplayGrid::create(512, 512);
+        openGrid->rebuildCosts(tables->terrain);
+    }
     MapLoadResult loadedMap;
     std::optional<LoadedScenario> scenario;
     std::optional<MapPoint> advance;
@@ -126,11 +141,16 @@ int main(int argc, char** argv) {
     const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
     World w({.seed = seed,
              .data = tables,
-             .grid = loadedMap.map ? &loadedMap.map->grid : nullptr,
+             .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
              .victory = victory});
     if (!mapFile.empty()) {
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);
+    } else if (duel) {
+        if (!submitMortarDuel(w, *tables)) {
+            std::fprintf(stderr, "--duel needs --data with the duel's units\n");
+            return 1;
+        }
     } else if (demo) {
         if (!tables || !submitDemoSkirmish(w, *tables)) {
             std::fprintf(stderr, "--demo needs --data with the demo skirmish units\n");
@@ -142,7 +162,7 @@ int main(int argc, char** argv) {
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
-                neutralised = 0;
+                neutralised = 0, launches = 0, impacts = 0;
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
@@ -155,6 +175,8 @@ int main(int argc, char** argv) {
             stateChanges += e.type == CombatEventType::StateChanged;
             captured += e.type == CombatEventType::PointCaptured;
             neutralised += e.type == CombatEventType::PointNeutralised;
+            launches += e.type == CombatEventType::RoundLaunched;
+            impacts += e.type == CombatEventType::Impact;
         }
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
@@ -166,6 +188,7 @@ int main(int argc, char** argv) {
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
+        std::printf("launches %zu impacts %zu\n", launches, impacts); // #186
         // Losses per player (#173: the take-cover ablation counts the defenders' dead).
         std::vector<std::size_t> dead;
         for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {

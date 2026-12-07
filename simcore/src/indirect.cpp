@@ -55,7 +55,8 @@ Scalar World::spreadFor(const Squad& s, const HeWeaponRule& w, bool isObserved) 
     const auto n = static_cast<std::uint32_t>(w.adjustRounds);
     if (n == 0) return isObserved ? w.spreadFinalM : w.spreadFirstM;
     const std::uint32_t k = std::min(s.hasRanging ? s.rangedCount : 0u, n);
-    return w.spreadFirstM - (w.spreadFirstM - w.spreadFinalM) * static_cast<Scalar>(k) / static_cast<Scalar>(n);
+    return w.spreadFirstM -
+           (w.spreadFirstM - w.spreadFinalM) * static_cast<Scalar>(k) / static_cast<Scalar>(n);
 }
 
 Scalar World::missionSpread(std::uint32_t si) const {
@@ -145,7 +146,8 @@ void World::landRound(const RoundInFlight& r) {
     if (const HeWeaponRule* w = heRule(r.weapon)) blast(r.firer, r.weapon, *w, r.impact, r.impact);
     if (r.squad < squads_.size()) {
         Squad& s = squads_[r.squad];
-        if (s.hasRanging && s.rangingPoint == r.rangingPoint && observed(r.owner, s.rangingPoint)) ++s.rangedCount;
+        if (s.hasRanging && s.rangingPoint == r.rangingPoint && observed(r.owner, s.rangingPoint))
+            ++s.rangedCount;
     }
     events_.push_back({.type = CombatEventType::Impact,
                        .shooter = r.firer,
@@ -172,7 +174,8 @@ void World::launchRounds() {
         const bool isObserved = observed(s.owner, s.missionPoint);
         // Adjust wait (3.3): observed adjustment is one round at a time, each watched before the next.
         if (s.rangedCount < static_cast<std::uint32_t>(w->adjustRounds) && isObserved &&
-            std::any_of(rounds_.begin(), rounds_.end(), [&](const RoundInFlight& r) { return r.squad == si; }))
+            std::any_of(
+                rounds_.begin(), rounds_.end(), [&](const RoundInFlight& r) { return r.squad == si; }))
             continue;
         const Vec2 from = soldierPosition(tube);
         const Scalar dist = length(s.missionPoint - from);
@@ -229,16 +232,17 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
         posture = he.exposurePinned;
     else if (moved_[j])
         posture = he.exposureMoving;
-    const CoverClass c = coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), cellOf(at), true).cover;
+    const CoverClass c =
+        coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), cellOf(at), true).cover;
     return f * posture * he.coverExposure[static_cast<std::size_t>(c)];
 }
 
 // 5: every living ground soldier of either side, in index order, positions as at the start of the tick.
 // - Soft target (class uses cover): inside outer_m, exactly one rng.unit() draw; hit if < p (5.2).
 // - Armoured target (every other ground class: mbt, ifv, apc, truck, artillery, aa, the keys of
-//   vehicle_damage.crew): within vehicle_hit_m a roof hit. INTERIM (lead ruling #186): vehicle damage by facing
-//   (vehicles.md 8) is not built, so the hit takes the built armour step, he_pen against armour_top (no u3
-//   draw), and the shaken mark within inner_m waits for it (#149).
+//   vehicle_damage.crew): within vehicle_hit_m a roof hit. INTERIM (lead ruling #186): vehicle damage by
+//   facing (vehicles.md 8) is not built, so the hit takes the built armour step, he_pen against armour_top
+//   (no u3 draw), and the shaken mark within inner_m waits for it (#149).
 // - Suppression (5.3) to every suppressible soldier inside supp_radius_m, lastThreat = `threat`.
 // Damage and suppression are pending until the apply step, as for shots.
 void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
@@ -267,9 +271,8 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
             lastHitBy_[j] = firer;
         }
         if (suppressible(j) && d < w.suppRadiusM && wd.suppression > 0) {
-            const CoverClass c = coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), atCell,
-                                              cs.usesCover)
-                                     .cover;
+            const CoverClass c =
+                coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), atCell, cs.usesCover).cover;
             gainSuppression(j,
                             wd.suppression * (Scalar(1) - d / w.suppRadiusM) *
                                 rules_->cover[static_cast<std::size_t>(c)].suppMult,

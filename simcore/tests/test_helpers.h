@@ -30,9 +30,9 @@ struct WorldTestAccess {
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }
-    // Indirect fire (#186, indirect-fire.md 10): put a round of `weapon` fired by `firer` (its squad and side)
-    // into the rounds in flight, landing at I on the next step. It then lands through the real step 5b path
-    // (landRound: blast, ranging count, Impact), like any launched round.
+    // Indirect fire (#186, indirect-fire.md 10): put a round of `weapon` fired by `firer` (its squad and
+    // side) into the rounds in flight, landing at I on the next step. It then lands through the real step 5b
+    // path (landRound: blast, ranging count, Impact), like any launched round.
     static void queueRound(World& w, std::uint32_t firer, std::uint32_t weapon, Vec2 at) {
         const std::uint32_t squad = w.squadOf_[firer];
         w.rounds_.push_back({.id = w.nextRoundId_++,

@@ -35,6 +35,14 @@ void submitReferenceScenario(World& world, const ReferenceScenario& s);
 // battle view run this same function, so their hashes can be compared (ADR-0003).
 bool submitDemoSkirmish(World& world, const DataTables& data);
 
+// The indirect-fire reference (#186, indirect-fire.md T-HE-11): on an open map of at least 1,000 m (the World
+// must have a grid), per side an 81 mm mortar section and a rifle squad. The rifle squads face each other
+// 350 m apart and each mortar fires a FireMission (tick 1) at the enemy rifle squad's spawn point, which its
+// own rifle squad observes, so both missions range in. PSA (mortar) + ADC (rifles) are player 0, SCU (mortar)
+// + EDP (rifles) player 1. Needs data; returns false, queuing nothing, if a unit is missing. Call it on a
+// fresh world. simcli --duel runs it, so Linux and Windows hashes can be compared.
+bool submitMortarDuel(World& world, const DataTables& data);
+
 // Creates the world, queues the scenario and steps it s.ticks times. Returns the final world.
 World runReferenceScenario(const ReferenceScenario& s);
 

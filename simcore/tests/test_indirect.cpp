@@ -1,8 +1,8 @@
 // Indirect fire and HE blast (#186; docs/design/indirect-fire.md). T-HE-1..8, 10 and 11 are the design's
 // acceptance tests (10); T-HE-9 (direct HE) is S2. Ticks allow +-1 for float accumulation. Weapon rows copy
 // data/weapons.csv (mortar_81 exactly, so the repository's he.weapons.mortar_81 row applies); the rules are
-// the repository's combat_rules.json. Rounds that must land at an exact point use WorldTestAccess::queueRound,
-// which lands them through the same step-5b code as a launched round.
+// the repository's combat_rules.json. Rounds that must land at an exact point use
+// WorldTestAccess::queueRound, which lands them through the same step-5b code as a launched round.
 
 #include <doctest/doctest.h>
 
@@ -23,19 +23,20 @@ using namespace simcore;
 
 namespace {
 
-const char* kWeapons = "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-                       "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n" // 0: as data/weapons.csv
-                       "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // 1
+const char* kWeapons =
+    "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
+    "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n"       // 0: as data/weapons.csv
+    "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // 1
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n"   // 0
-                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"               // 1
-                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"                // 2
-                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"   // 3
-                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                     // 4: top 2
-                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                  // 5: top 4
-                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n";       // 6
+                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n" // 0
+                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"              // 1
+                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"               // 2
+                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"  // 3
+                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                    // 4: top 2
+                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                 // 5: top 4
+                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n";      // 6
 
 enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar };
 constexpr std::uint32_t kMortar81 = 0;
@@ -78,7 +79,11 @@ struct Field {
     // Spawns a squad now and steps once; returns its first soldier. Squads are numbered in spawn order.
     std::uint32_t spawn(PlayerId p, Vec2 at, std::uint32_t unitType) {
         const auto first = static_cast<std::uint32_t>(w.soldierCount());
-        w.submit({.tick = w.tick(), .player = p, .type = CommandType::SpawnSquad, .target = at, .unitType = unitType});
+        w.submit({.tick = w.tick(),
+                  .player = p,
+                  .type = CommandType::SpawnSquad,
+                  .target = at,
+                  .unitType = unitType});
         w.step();
         return first;
     }
@@ -98,14 +103,22 @@ bool near(long actual, long expected) {
 }
 
 // indirect-fire.md 6.3: a mortar squad (squad 0, tube soldier 0) at (100, 500) halts at tick 0; with
-// `observer`, a friendly man 50 m from P = (800, 500), out of the blast (|b| <= 25 m across the line of fire).
+// `observer`, a friendly man 50 m from P = (800, 500), out of the blast (|b| <= 25 m across the line of
+// fire).
 struct Mission {
     Field f;
     explicit Mission(bool observer, std::uint64_t seed = 1) : f(seed) {
-        f.w.submit({.tick = 0, .player = 0, .type = CommandType::SpawnSquad, .target = {100, 500}, .unitType = Mortar});
+        f.w.submit({.tick = 0,
+                    .player = 0,
+                    .type = CommandType::SpawnSquad,
+                    .target = {100, 500},
+                    .unitType = Mortar});
         if (observer)
-            f.w.submit(
-                {.tick = 0, .player = 0, .type = CommandType::SpawnSquad, .target = {800, 550}, .unitType = Man});
+            f.w.submit({.tick = 0,
+                        .player = 0,
+                        .type = CommandType::SpawnSquad,
+                        .target = {800, 550},
+                        .unitType = Man});
         f.w.step();
         WorldTestAccess::place(f.w, 0, {100, 500});
         if (observer) WorldTestAccess::place(f.w, 4, {800, 550});
@@ -180,13 +193,15 @@ TEST_CASE("T-HE-1: blast falloff, posture and directional cover are exact") {
     const std::uint32_t a = front.spawn(0, {201, 201}, Man);
     WorldTestAccess::place(front.w, a, {201, 201});
     WorldTestAccess::setMoved(front.w, a, false);
-    CHECK(WorldTestAccess::blastChance(front.w, a, kMortar81, {207, 201}) == doctest::Approx(0.192).epsilon(1e-5));
+    CHECK(WorldTestAccess::blastChance(front.w, a, kMortar81, {207, 201}) ==
+          doctest::Approx(0.192).epsilon(1e-5));
 
     Field behind(1, {{99, 100}});
     const std::uint32_t b = behind.spawn(0, {201, 201}, Man);
     WorldTestAccess::place(behind.w, b, {201, 201});
     WorldTestAccess::setMoved(behind.w, b, false);
-    CHECK(WorldTestAccess::blastChance(behind.w, b, kMortar81, {207, 201}) == doctest::Approx(0.48).epsilon(1e-5));
+    CHECK(WorldTestAccess::blastChance(behind.w, b, kMortar81, {207, 201}) ==
+          doctest::Approx(0.48).epsilon(1e-5));
 }
 
 namespace {
@@ -258,12 +273,14 @@ TEST_CASE("T-HE-3: launch scatter is triangular, half as wide across, and draws 
 
 namespace {
 // Steps until the mission's last round has landed (or `until`); returns the launches and the impact ticks.
-void runMission(World& w, std::vector<Launch>& launches, std::vector<Tick>& impacts, Tick& complete, Tick until) {
+void runMission(World& w, std::vector<Launch>& launches, std::vector<Tick>& impacts, Tick& complete,
+                Tick until) {
     while (w.tick() < until) {
         const Tick t = w.tick();
         w.step();
         for (const auto& e : w.events()) {
-            if (e.type == CombatEventType::RoundLaunched && e.squad == 0) launches.push_back({t, w.missionSpread(0)});
+            if (e.type == CombatEventType::RoundLaunched && e.squad == 0)
+                launches.push_back({t, w.missionSpread(0)});
             if (e.type == CombatEventType::Impact && e.squad == 0) impacts.push_back(t);
             if (e.type == CombatEventType::FireMissionComplete && e.squad == 0) complete = t;
         }
@@ -281,9 +298,11 @@ TEST_CASE("T-HE-4: an observed 81 mm mission ranges in as in 6.3") {
     const Scalar spread[] = {50, 31, 12, 12, 12, 12, 12, 12, 12};
     REQUIRE(launches.size() == 10);
     REQUIRE(impacts.size() == 10);
+    // Exact, not +-1: the tube stands exactly 700 m from P, so no float is near a rounding edge, and an exact
+    // 322 / 484 is what shows impacts (5b) resolving before launches (5c) in the same tick.
     for (std::size_t k = 0; k < 10; ++k) {
-        CHECK(near(long(launches[k].tick), want[k]));
-        CHECK(near(long(impacts[k]), long(launches[k].tick) + 162));
+        CHECK(long(launches[k].tick) == want[k]);
+        CHECK(long(impacts[k]) == long(launches[k].tick) + 162);
         if (k < 9) CHECK(launches[k].spread == doctest::Approx(spread[k]));
     }
     CHECK(near(long(complete), 1044));
@@ -309,27 +328,28 @@ TEST_CASE("T-HE-4: unobserved, the mission never waits and never improves") {
 
 TEST_CASE("T-HE-5: FireMission validity, and an accepted mission halts the squad") {
     Field f;
-    f.spawn(0, {100, 500}, Mortar);         // squad 0, soldiers 0-3
-    f.spawn(0, {100, 300}, Rifles);         // squad 1
+    f.spawn(0, {100, 500}, Mortar); // squad 0, soldiers 0-3
+    f.spawn(0, {100, 300}, Rifles); // squad 1
     WorldTestAccess::place(f.w, 0, {100, 500});
     const auto dropped = [&](std::uint32_t squad, Vec2 p) {
         f.order(0, CommandType::FireMission, squad, p);
         f.w.step();
         for (const auto& e : f.w.events())
-            if (e.type == CombatEventType::OrderDropped && e.squad == squad && e.order == CommandType::FireMission)
+            if (e.type == CombatEventType::OrderDropped && e.squad == squad &&
+                e.order == CommandType::FireMission)
                 return true;
         return false;
     };
-    CHECK(dropped(0, {179, 500}));  // 79 m
+    CHECK(dropped(0, {179, 500})); // 79 m
     CHECK_FALSE(f.w.squads()[0].missionActive);
     CHECK_FALSE(dropped(0, {180, 500})); // 80 m: inclusive
     CHECK(f.w.squads()[0].missionActive);
     CHECK(f.w.squads()[0].roundsLeft == 10);
-    CHECK(dropped(0, {-10, 500}));   // off the map
+    CHECK(dropped(0, {-10, 500}));        // off the map
     CHECK(f.w.squads()[0].missionActive); // a refused order leaves the running mission alone
-    CHECK(dropped(1, {500, 300}));   // a rifle squad
+    CHECK(dropped(1, {500, 300}));        // a rifle squad
     WorldTestAccess::setBroken(f.w, 0, true);
-    CHECK(dropped(0, {500, 500}));   // broken
+    CHECK(dropped(0, {500, 500})); // broken
     WorldTestAccess::setBroken(f.w, 0, false);
 
     // A moving squad halts the same tick; that halt restarts set-up.
@@ -407,13 +427,15 @@ TEST_CASE("T-HE-6: shift fire keeps the ranging; a Move resets it; Stop ends the
     }
 }
 
-TEST_CASE("indirect: breaking ends the mission and resets ranging; Face keeps it but holds fire while moving") {
+TEST_CASE(
+    "indirect: breaking ends the mission and resets ranging; Face keeps it but holds fire while moving") {
     SUBCASE("break") {
         Mission m(false);
         m.f.w.step();
         REQUIRE(m.f.w.squads()[0].missionActive);
         for (std::uint32_t i = 0; i < 4; ++i)
-            WorldTestAccess::setSuppression(m.f.w, i, 95, SuppressionState::Pinned, m.f.w.tick(), Vec2{800, 500});
+            WorldTestAccess::setSuppression(m.f.w, i, 95, SuppressionState::Pinned, m.f.w.tick(),
+                                            Vec2{800, 500});
         m.f.w.step();
         REQUIRE(m.f.w.squads()[0].broken);
         CHECK_FALSE(m.f.w.squads()[0].missionActive);
@@ -436,7 +458,8 @@ TEST_CASE("indirect: breaking ends the mission and resets ranging; Face keeps it
         CHECK(m.f.w.squads()[0].missionActive);
         CHECK_FALSE(launchedWhileMoving);
         REQUIRE_FALSE(launches.empty());
-        CHECK(launches[0].tick >= m.f.w.squads()[0].setUpTick + 160); // the re-slot's arrival restarted set-up
+        CHECK(launches[0].tick >=
+              m.f.w.squads()[0].setUpTick + 160); // the re-slot's arrival restarted set-up
     }
 }
 
@@ -504,8 +527,13 @@ TEST_CASE("T-HE-10: friendly fire hurts, and firing reveals the tube") {
     }
     SUBCASE("an enemy 500 m away spots the tube only after its first launch") {
         Field f;
-        f.w.submit({.tick = 0, .player = 0, .type = CommandType::SpawnSquad, .target = {100, 500}, .unitType = Mortar});
-        f.w.submit({.tick = 0, .player = 1, .type = CommandType::SpawnSquad, .target = {600, 500}, .unitType = Man});
+        f.w.submit({.tick = 0,
+                    .player = 0,
+                    .type = CommandType::SpawnSquad,
+                    .target = {100, 500},
+                    .unitType = Mortar});
+        f.w.submit(
+            {.tick = 0, .player = 1, .type = CommandType::SpawnSquad, .target = {600, 500}, .unitType = Man});
         f.w.step();
         WorldTestAccess::place(f.w, 0, {100, 500});
         WorldTestAccess::place(f.w, 4, {600, 500});
@@ -531,10 +559,9 @@ std::uint64_t duel(std::uint64_t seed, int* impacts = nullptr) {
     Field f(seed);
     // Side 0: mortar (squad 0) and rifles (1); side 1: mortar (2) and rifles (3). Rifle squads are 894 m
     // apart, out of rifle range, so only the mortars fight.
-    for (const auto& [p, at, type] : {std::tuple{PlayerId(0), Vec2{100, 100}, Mortar},
-                                      std::tuple{PlayerId(0), Vec2{100, 700}, Rifles},
-                                      std::tuple{PlayerId(1), Vec2{900, 900}, Mortar},
-                                      std::tuple{PlayerId(1), Vec2{900, 300}, Rifles}})
+    for (const auto& [p, at, type] :
+         {std::tuple{PlayerId(0), Vec2{100, 100}, Mortar}, std::tuple{PlayerId(0), Vec2{100, 700}, Rifles},
+          std::tuple{PlayerId(1), Vec2{900, 900}, Mortar}, std::tuple{PlayerId(1), Vec2{900, 300}, Rifles}})
         f.w.submit({.tick = 0, .player = p, .type = CommandType::SpawnSquad, .target = at, .unitType = type});
     f.w.submit({.tick = 1, .player = 0, .type = CommandType::FireMission, .squad = 0, .target = {900, 300}});
     f.w.submit({.tick = 1, .player = 1, .type = CommandType::FireMission, .squad = 2, .target = {100, 700}});
@@ -545,7 +572,8 @@ std::uint64_t duel(std::uint64_t seed, int* impacts = nullptr) {
             n += e.type == CombatEventType::Impact ? 1 : 0;
     }
     if (impacts) *impacts = n;
-    const World replay = World::fromReplay(f.w.replay(), ticks, WorldConfig{.data = &tables(), .grid = &f.grid});
+    const World replay =
+        World::fromReplay(f.w.replay(), ticks, WorldConfig{.data = &tables(), .grid = &f.grid});
     CHECK(replay.stateHash() == f.w.stateHash());
     return f.w.stateHash();
 }
@@ -558,4 +586,3 @@ TEST_CASE("T-HE-11: a mortar duel is deterministic and replays") {
     CHECK(duel(42) == a);
     CHECK(duel(43) != a); // the scatter and the blast rolls follow the seed
 }
-
