@@ -542,9 +542,14 @@ void World::takeCover(std::uint32_t si) {
 
     for (const auto m : s.members) {
         if (hp_[m] <= 0 || !rules.classSight(classOf(m)).usesCover) continue;
-        if (hasCover_[m])
-            reserved_.erase(
-                std::lower_bound(reserved_.begin(), reserved_.end(), cellKey({coverX_[m], coverY_[m]})));
+        // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
+        // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
+        // Checked anyway: erasing end() or a different key would be undefined or wrong.
+        if (hasCover_[m]) {
+            const std::uint64_t own = cellKey({coverX_[m], coverY_[m]});
+            const auto it = std::lower_bound(reserved_.begin(), reserved_.end(), own);
+            if (it != reserved_.end() && *it == own) reserved_.erase(it);
+        }
         const CellXY at = cellOf(soldierPosition(m));
         const std::uint32_t here = coverRank(at, q);
         CellXY chosen = at;
