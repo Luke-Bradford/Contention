@@ -52,6 +52,18 @@ struct WorldTestAccess {
     // 3.4's scatter, the same function a launch uses (four draws from the world Rng).
     static Vec2 scatter(World& w, Vec2 from, Vec2 p, Scalar s) { return w.scatter(from, p, s); }
     static Rng rng(const World& w) { return w.rng_; }
+    // Smoke (#195, combat.md 6.10): add a cloud of `source` centred on `cell`, active from `start`, through
+    // the same World::addCloud the Smoke order uses (cap included); step 1b then drops and layers it as any
+    // cloud.
+    static void addCloud(World& w, SmokeSource source, CellXY cell, Tick start) {
+        w.addCloud(source, cell, start);
+    }
+    // The smoke layer and the opacity gameplay reads, as built by the last step (for tick() - 1).
+    static Scalar layer(const World& w, CellXY c) {
+        return w.smokeLayer_[std::size_t(c.y) * w.config_.grid->width() + std::size_t(c.x)];
+    }
+    static Scalar sight(const World& w, CellXY a, CellXY b) { return w.sightOpacity(a, b); }
+    static std::size_t cloudCount(const World& w) { return w.clouds_.size(); }
 };
 
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default

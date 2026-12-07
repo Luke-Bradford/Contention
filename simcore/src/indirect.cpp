@@ -44,7 +44,7 @@ bool World::observed(PlayerId side, Vec2 p) const {
         if (eye.air) continue;
         const Vec2 at = soldierPosition(o);
         if (lengthSq(p - at) > eye.spotRangeM * eye.spotRangeM) continue;
-        if (losOpacity(config_.grid, *rules_, cellOf(at), pc) < Scalar(1)) return true;
+        if (sightOpacity(cellOf(at), pc) < Scalar(1)) return true;
     }
     return false;
 }

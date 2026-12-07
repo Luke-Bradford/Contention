@@ -20,18 +20,25 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c) {
     return grid->featureAt(std::uint32_t(c.x), std::uint32_t(c.y));
 }
 
-Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b) {
-    // Without a grid every cell is open ground with no feature: nothing to sum.
+Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
+                  std::span<const Scalar> smoke) {
+    // Without a grid every cell is open ground with no feature (and no smoke): nothing to sum.
     if (!grid || a == b) return 0;
     // The walk visits the same cells from either end, but float sums depend on order: always walk from the
     // lexicographically smaller end so los(a, b) and los(b, a) are the same bits.
     if (b.x < a.x || (b.x == a.x && b.y < a.y)) std::swap(a, b);
-    // Terrain opacity per metre is summed over the cells first and multiplied by l once at the end, since
-    // l needs S, the visit count, which is only known when the walk is done.
-    Scalar perMetre = 0, features = 0;
+    // Smoke density of a cell: 0 outside the map or without a layer.
+    const auto smokeAt = [&](CellXY c) -> Scalar {
+        if (smoke.empty() || !grid->inBounds(c.x, c.y)) return 0;
+        return smoke[std::size_t(c.y) * grid->width() + std::size_t(c.x)];
+    };
+    // Terrain opacity per metre (and smoke density) is summed over the cells first and multiplied by l once
+    // at the end, since l needs S, the visit count, which is only known when the walk is done.
+    Scalar perMetre = 0, features = 0, smokeSum = 0;
     const std::uint32_t visits = walkRay(a, b, [&](CellXY c) {
         if (c == b) return true; // b is the last visit and never an intermediate cell
         perMetre += rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
+        smokeSum += smokeAt(c);
         if (const Feature f = featureOfCell(grid, c); f != Feature::None) {
             const FeatureSight& fs = rules.featureSight(f);
             const bool peeked =
@@ -40,10 +47,15 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
         }
         return true;
     });
-    if (perMetre == 0) return features;
+    // combat.md 6.6: the end cells count half (the share of the ray inside them).
+    const Scalar ends = smokeAt(a) + smokeAt(b);
+    if (perMetre == 0 && smokeSum == 0 && ends == 0) return features;
     const std::int64_t dx = std::int64_t(b.x) - a.x, dy = std::int64_t(b.y) - a.y;
     const Scalar distance = kCellSizeM * std::sqrt(static_cast<Scalar>(dx * dx + dy * dy));
-    return perMetre * (distance / static_cast<Scalar>(visits)) + features;
+    const Scalar l = distance / static_cast<Scalar>(visits);
+    const Scalar sight = perMetre * l + features;
+    if (smokeSum == 0 && ends == 0) return sight; // the built bits when the ray meets no smoke
+    return sight + rules.smoke.opacityPerM * l * (smokeSum + ends * Scalar(0.5));
 }
 
 CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,

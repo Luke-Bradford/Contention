@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "simcore/command.h"
@@ -193,6 +194,37 @@ struct HeRules {
     std::vector<HeWeaponRule> weapons; // file order
 };
 
+// Smoke (combat_rules.json -> smoke, docs/design/combat.md 6). What makes a cloud. Stored value; append only.
+// None is "carries no smoke" (a class not in smoke.carriers, an override with source none, a generic spawn).
+enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2 };
+inline constexpr std::size_t kSmokeSourceCount = 3;
+
+// One smoke.sources row (6.1). Seconds stay seconds here; the World turns them into ticks. throwRangeM is the
+// grenade's only (0 for the discharger); offsetsM ([forward, side] metres, 6.4) the discharger's only.
+struct SmokeSourceRule {
+    Scalar throwRangeM = 0;
+    Scalar delayS = 0, cooldownS = 0;
+    Scalar radiusM = 0, buildS = 0, lifeS = 0, fadeS = 0;
+    std::vector<Vec2> offsetsM; // x = forward along u, y = to the side along v
+};
+
+// A carrier entry: the smoke a squad has at spawn (6.1).
+struct SmokeCarrier {
+    SmokeSource source = SmokeSource::None;
+    std::int32_t charges = 0;
+};
+
+struct SmokeRules {
+    Scalar opacityPerM = 0; // LOS opacity per metre of ray in density-1 smoke (6.6)
+    std::int32_t maxClouds = 0;
+    std::array<SmokeSourceRule, kSmokeSourceCount> sources{}; // by SmokeSource; [None] stays all zero
+    std::array<SmokeCarrier, kUnitClassCount> carriers{};     // by UnitClass; classes not listed carry none
+    // unit id -> carrier, replacing its class's entry (file order). The World resolves ids to unit indices.
+    std::vector<std::pair<std::string, SmokeCarrier>> unitOverrides;
+
+    const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -217,7 +249,8 @@ struct CombatRules {
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
-    HeRules he; // #186 (indirect-fire.md 2)
+    HeRules he;       // #186 (indirect-fire.md 2)
+    SmokeRules smoke; // #195 (combat.md 6); smoke.shells joins with mortar smoke (S2)
 
     const PaceRule& pace(MovePace p) const { return paces[static_cast<std::size_t>(p)]; }
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
@@ -263,8 +296,8 @@ void parseTerrainCsv(std::string_view text, std::string_view fileLabel, DataLoad
 void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 // features.csv (docs/design/maps.md 4): movement multiplier per mobility class and drawn height per feature.
 void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
-// Reads the los, spotting, posture, cover, terrain, features, unit_classes, suppression, orders, take_cover
-// and he sections into
+// Reads the los, spotting, posture, cover, terrain, features, unit_classes, suppression, orders, take_cover,
+// he and smoke sections into
 // out.tables.combat (the orders section is read by the orders issues). Checks structure, types and that every
 // terrain class, feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets
 // nothing on error.
