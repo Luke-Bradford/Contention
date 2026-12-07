@@ -74,4 +74,38 @@ TEST_CASE("reference scenario: with data, squads are rifle-role units and they f
     unarmed.data = nullptr;
     CHECK(runReferenceScenario(unarmed).stateHash() != a.stateHash());
 }
+
+TEST_CASE("demo skirmish: mirrored forces close, fight, and replay identically") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    auto run = [&](std::uint32_t ticks) {
+        World w({.seed = 1, .data = &r.tables});
+        REQUIRE(submitDemoSkirmish(w, r.tables));
+        w.stepN(ticks);
+        return w;
+    };
+    const World start = run(1);
+    REQUIRE(start.squads().size() == 14);
+    std::uint32_t perSide[2] = {0, 0};
+    for (std::uint32_t i = 0; i < start.soldierCount(); ++i)
+        ++perSide[start.soldierOwner(i) == 0 ? 0 : 1];
+    // Same order of battle (7 squads each); head counts differ because squad sizes come from data.
+    CHECK(perSide[0] > 0);
+    CHECK(perSide[1] > 0);
+
+    const World end = run(2400); // the length simcli --demo and the Unreal view use
+    CHECK(end.stateHash() == run(2400).stateHash());
+    std::uint32_t dead[2] = {0, 0};
+    for (std::uint32_t i = 0; i < end.soldierCount(); ++i)
+        dead[end.soldierOwner(i) == 0 ? 0 : 1] += !end.soldierAlive(i);
+    CHECK(dead[0] > 0); // both sides take losses: neither line is out of range of the other
+    CHECK(dead[1] > 0);
+}
+
+TEST_CASE("demo skirmish: refuses data without its units and queues nothing") {
+    World w({.seed = 1});
+    CHECK_FALSE(submitDemoSkirmish(w, DataTables{}));
+    w.step();
+    CHECK(w.soldierCount() == 0);
+}
 #endif

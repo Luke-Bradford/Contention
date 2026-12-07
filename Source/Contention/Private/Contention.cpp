@@ -36,7 +36,7 @@ bool ParseBounded(const FString& Arg, uint64 Min, uint64 Max, uint64& Out)
 // Contention.SimSelfTest [seed squads size ticks]
 // Runs simcore's reference scenario inside Unreal and logs the final state hash. It must equal
 // `simcli --seed S --squads Q --size N --ticks T` from the CMake build (ADR-0003); the default
-// arguments match the reference recorded in STATUS.md (expect 6c22d025bcad9a2d).
+// arguments match the reference recorded in STATUS.md (expect 4c59e0d04e3e3845).
 void RunSimSelfTest(const TArray<FString>& Args)
 {
 	simcore::ReferenceScenario Scenario{.seed = 1, .squads = 250, .size = 8, .ticks = 2400};
