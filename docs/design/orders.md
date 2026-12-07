@@ -1,9 +1,10 @@
-# Player orders (v1: #115 designed; Move and Stop built in #94; paces built in #118)
+# Player orders (v1: #115 designed; Move and Stop built in #94; paces #118 and fire control #119 built)
 
 *The order set for M1 squads and vehicles in the playable grey-box. Move (right click) and Stop (X) are
 built (#94, `CommandType::Move` / `Stop` in `simcore/include/simcore/command.h`); the paces of §3 are
-built in the sim (#118, PR #169). Fire control (§4) is being built (#119, PR #176). Everything else on
-this page is **designed, not built**; the sim and Unreal issues that build it are in §9. Numbers are in
+built in the sim (#118, PR #169), and fire control (§4: fire modes, Engage, `OrderDropped`) too (#119,
+PR #176). Everything else on this page is **designed, not built**; the sim and Unreal issues that build it
+are in §9. Numbers are in
 `data/combat_rules.json` → `orders` (schema `data/schema/combat_rules.schema.json`). Background and
 sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#115)", that is its state.*
 
@@ -90,7 +91,7 @@ toward a hedgerow without walking into the open.
 - An enemy rifleman 300 m away in the open sees a careful mover at R = 400 × 1.0 × 0.6 = **240 m** (not
   spotted), a normal one at 400 m, and a sprinter at 480 m.
 
-## 4. Fire control
+## 4. Fire control (built in the sim, #119 / PR #176)
 Each squad has a `fireMode` (default `FireAtWill`) and an optional `focusSquad`. Both are sim state.
 
 ### 4.1 Which targets a member may pick
@@ -131,7 +132,8 @@ The focus is cleared when the focus squad has no living members (checked in step
 `FallBack`, a new `Engage` (replaces it), and when Q breaks. `Move` and `SetFireMode` keep it (move
 while still shooting that squad; hold fire pauses it). **Only the player's `Stop` command clears it, not
 a halt:** a careful move that halts on contact (§3 rule 4, "stops as if it got `Stop`") stops moving but
-keeps `focusSquad` (ruling, lead, 2026-12-07). The halt is the squad reacting to the enemy, so it must not
+keeps `focusSquad` (ruling, lead, 2026-12-07; built in #119: `World::stopSquad` leaves the focus, only
+the `Stop` command clears it). The halt is the squad reacting to the enemy, so it must not
 undo the player's choice of whom to shoot. Example: Q moves careful with focus F, a member gains contact
 with squad G; Q halts, focus stays F, and Q shoots an F member as soon as one is allowed, G only until then. An Engage on a squad that is not spotted is
 accepted: the focus applies once it is.
@@ -243,7 +245,8 @@ enum class MovePace : std::uint8_t { Normal = 0, Fast = 1, Careful = 2 };       
 enum class FireMode : std::uint8_t { FireAtWill = 0, ReturnFire = 1, HoldFire = 2 }; // append only
 enum class CommandType : std::uint8_t {
     SpawnSquad = 0, Move = 1, Stop = 2,          // built
-    SetFireMode = 3, Engage = 4, Face = 5, FallBack = 6,
+    SetFireMode = 3, Engage = 4,                  // built (#119)
+    Face = 5, FallBack = 6,
 };
 // new Command fields (defaults keep old replays identical):
 MovePace pace = MovePace::Normal;      // Move only
@@ -266,7 +269,7 @@ Sim (each with its T-ORD tests, all `role:sim`):
 1. **#118 S1: paces** (built, PR #169). `MovePace` on `Command` and `Squad`, `orders` block loaded from `combat_rules.json`
    (`speed_mult`, `posture_mult`, `fire_on_move`, `halt_on_contact`), §3 rules 1–4. Tests T-ORD-1 to 4.
    Needs #83 (built). Hashes change.
-2. **#119 S2: fire control** (in progress, PR #176). `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
+2. **#119 S2: fire control** (built, PR #176). `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
    T-ORD-5 to 7. After S1 (same files).
 3. **#120 S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
    joins with #85). Tests T-ORD-8, 9. After S2.
@@ -315,7 +318,7 @@ infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for floa
   A `Shot` targets C. Give C 1 hp: after C dies A shoots B again and its focus is none. `Engage` on A's own
   squad, on index 99, and on the dead C: `OrderDropped` each, state unchanged. `Engage` sets fire mode:
   A on hold fire, then `Engage B`, fires.
-- **T-ORD-7b (a halt keeps the focus, §4.3 ruling):** T-ORD-4's setup (A careful from (0, 0) to (200, 0),
+- **T-ORD-7b (a halt keeps the focus, §4.3 ruling; built in #119 as `orders: a contact halt keeps the focus`):** T-ORD-4's setup (A careful from (0, 0) to (200, 0),
   enemy B stationary at (300, 0)) plus an enemy one-soldier squad C stationary at (0, 500). `Engage C` at
   tick 0, then the careful `Move`. A halts on contact with B as in T-ORD-4; after the halt `focusSquad` is
   still C, and A shoots B (C, about 503 m away, is out of range). Then `Stop`: `focusSquad` is none.
