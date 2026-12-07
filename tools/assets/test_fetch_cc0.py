@@ -131,6 +131,44 @@ class Pick(unittest.TestCase):
             got = fetch_cc0.pick("x", 9, set())
         self.assertEqual([(g["id"], g["size"]) for g in got], [("Size004", 0), ("Good002", 5)])
 
+    def test_as_size_inf_nan(self):
+        self.assertEqual(fetch_cc0.as_size(float("inf")), 0)
+        self.assertEqual(fetch_cc0.as_size(float("nan")), 0)
+
+    def test_non_json_response_is_empty(self):
+        resp = FakeResponse(b"<html>down</html>", "https://ambientcg.com/api/v2/full_json")
+        with mock.patch("urllib.request.urlopen", return_value=resp):
+            self.assertEqual(fetch_cc0.get_json("https://ambientcg.com/api/v2/full_json"), {})
+
+
+class Robustness(unittest.TestCase):
+    def test_file_dir_collision_raises_oserror(self):
+        # main() skips an asset on OSError; this checks the collision surfaces as one and leaves nothing behind.
+        d = tmpdir() / "Mat003"
+        with self.assertRaises(OSError):
+            fetch_cc0.install(zip_bytes([("a", b"x", 0), ("a/b.jpg", b"x", 0)]), d)
+        self.assertFalse(d.exists())
+
+    def test_empty_folder_is_not_installed(self):
+        d = tmpdir() / "Mat004"
+        d.mkdir()
+        self.assertFalse(fetch_cc0.is_installed(d))
+        (d / "t.jpg").write_bytes(b"x")
+        self.assertTrue(fetch_cc0.is_installed(d))
+
+    def test_main_skips_failed_asset_and_continues(self):
+        out = tmpdir()
+        plan = [{"id": "Bad001", "term": "t", "url": "https://ambientcg.com/a", "size": 1, "tags": []},
+                {"id": "Good001", "term": "t", "url": "https://ambientcg.com/b", "size": 1, "tags": []}]
+        data = {"https://ambientcg.com/a": b"not a zip", "https://ambientcg.com/b": zip_bytes([("t.jpg", b"x", 0)])}
+        with mock.patch.object(fetch_cc0, "pick", side_effect=[plan] + [[]] * 99), \
+                mock.patch.object(fetch_cc0, "get_bytes", side_effect=lambda u: data[u]), \
+                mock.patch("sys.argv", ["fetch_cc0", "--out", str(out)]):
+            self.assertEqual(fetch_cc0.main(), 1)
+        self.assertTrue((out / "Good001" / "t.jpg").exists())
+        self.assertFalse((out / "Bad001").exists())
+        self.assertEqual(sorted(fetch_cc0.load_manifest(out / "manifest.json")), ["Good001"])
+
 
 if __name__ == "__main__":
     unittest.main()

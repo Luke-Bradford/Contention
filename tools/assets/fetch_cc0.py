@@ -18,7 +18,8 @@ The API response and the archives are untrusted input:
   interrupted run never leaves a half-extracted asset that a re-run would treat as done;
 - the manifest is written atomically (temp file + replace); a corrupt manifest is reported and rebuilt.
 
-Re-running skips assets whose folder exists (only complete extractions are ever renamed into place).
+Re-running skips assets whose folder exists and is non-empty (only complete extractions are ever renamed into place).
+An asset that fails (bad archive, path collision, network) is skipped and reported; the exit code is then 1.
 """
 from __future__ import annotations
 
@@ -96,7 +97,12 @@ def fetch(url: str, cap: int) -> bytes:
 
 
 def get_json(url: str) -> dict:
-    doc = json.loads(fetch(url, MAX_JSON_BYTES))
+    """Parse an API response; anything that is not a JSON object counts as an empty result."""
+    try:
+        doc = json.loads(fetch(url, MAX_JSON_BYTES))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        print(f"warning: non-JSON response from {url}", flush=True)
+        return {}
     return doc if isinstance(doc, dict) else {}
 
 
@@ -107,7 +113,7 @@ def get_bytes(url: str) -> bytes:
 def as_size(v: object) -> int:
     try:
         return max(0, int(v))  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):  # OverflowError: JSON 1e999 parses as inf
         return 0
 
 
@@ -176,6 +182,12 @@ def install(data: bytes, dest: pathlib.Path) -> None:
         raise
 
 
+def is_installed(dest: pathlib.Path) -> bool:
+    """Only a non-empty folder counts as installed (install() renames complete extractions into place; an empty
+    folder made by hand or by another tool does not count)."""
+    return dest.is_dir() and any(dest.iterdir())
+
+
 def load_manifest(path: pathlib.Path) -> dict:
     if not path.exists():
         return {}
@@ -212,16 +224,27 @@ def main() -> int:
 
     manifest_path = out / "manifest.json"
     manifest = load_manifest(manifest_path)
+    failed: list[str] = []
     for i, x in enumerate(plan, 1):
         dest = out / x["id"]
-        if dest.is_dir():
+        if is_installed(dest):
             print(f"[{i}/{len(plan)}] {x['id']} already present", flush=True)
         else:
             print(f"[{i}/{len(plan)}] {x['id']} ({x['size'] / 1e6:.0f} MB)", flush=True)
-            install(get_bytes(x["url"]), dest)
+            try:
+                if dest.is_dir():
+                    dest.rmdir()  # empty (is_installed was false), so this cannot lose data
+                install(get_bytes(x["url"]), dest)
+            except (OSError, RuntimeError, zipfile.BadZipFile) as e:  # one bad asset must not stop the run
+                print(f"  skipped {x['id']}: {e}", flush=True)
+                failed.append(x["id"])
+                continue
         manifest[x["id"]] = {"term": x["term"], "source": f"https://ambientcg.com/view?id={x['id']}",
                              "download": x["url"], "licence": "CC0-1.0", "tags": x["tags"]}
         save_manifest(manifest_path, manifest)
+    if failed:
+        print(f"done; {len(failed)} skipped: {', '.join(failed)}", flush=True)
+        return 1
     print("done", flush=True)
     return 0
 
