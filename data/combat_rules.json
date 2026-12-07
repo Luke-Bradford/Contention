@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -119,6 +119,26 @@
       "cannon_105": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1},
       "cannon_120": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1},
       "cannon_125": {"delivery": "direct_soft", "spread_near_m": 1, "spread_far_m": 6, "inner_m": 3, "outer_m": 15, "supp_radius_m": 30, "vehicle_hit_m": 1}
+    }
+  },
+  "smoke": {
+    "opacity_per_m": 0.25,
+    "max_clouds": 128,
+    "sources": {
+      "grenade":    {"throw_range_m": 30, "delay_s": 1.0,  "cooldown_s": 10, "radius_m": 8, "build_s": 4, "life_s": 60, "fade_s": 15},
+      "discharger": {"delay_s": 0.05, "cooldown_s": 5, "offsets_m": [[30, 0], [26, 15], [26, -15]], "radius_m": 8, "build_s": 2, "life_s": 45, "fade_s": 10}
+    },
+    "carriers": {
+      "infantry": {"source": "grenade",    "charges": 2},
+      "engineer": {"source": "grenade",    "charges": 2},
+      "mbt":      {"source": "discharger", "charges": 2},
+      "ifv":      {"source": "discharger", "charges": 2},
+      "apc":      {"source": "discharger", "charges": 2}
+    },
+    "unit_overrides": {},
+    "shells": {
+      "mortar_81":  {"mission_rounds": 3, "radius_m": 16, "build_s": 6, "life_s": 120, "fade_s": 20},
+      "mortar_120": {"mission_rounds": 3, "radius_m": 20, "build_s": 6, "life_s": 150, "fade_s": 20}
     }
   }
 }

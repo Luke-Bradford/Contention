@@ -10,7 +10,7 @@ sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#
 
 Design aim: **few orders, each a clear trade.** Every order the player has is a choice between speed,
 being seen and shooting back; none is free. Out of scope: buildings and garrisons, vehicle crew orders,
-abilities (smoke, grenades), queued waypoints (§8).
+abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 
 ## 1. Terms
 | Term | Meaning |
@@ -39,6 +39,7 @@ abilities (smoke, grenades), queued waypoints (§8).
 | Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
 | Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
 | Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
+| Smoke | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
   three paces. Engage and Face send the same target to each selected squad.
@@ -218,7 +219,7 @@ Rule B exactly (step 1 of the tick, for a broken squad Q):
 - `Move` to D: accepted if `!hasRunFrom` or `|D − runFrom|² ≥ |centroid − runFrom|²`. It becomes a run:
   `pace = fast` whatever the command said, `fallingBack = true`, formation as ordered. Otherwise dropped.
 - `SetFireMode`: accepted and stored; it has no effect until the rally (broken squads never fire).
-- `Stop`, `Engage`, `Face`: dropped.
+- `Stop`, `Engage`, `Face`, `Smoke` (`combat.md` §6.3): dropped.
 - On rallying (built rule: stops where it is) `fallingBack = false`, `hasRunFrom = false`.
 
 Unreal shows a broken squad with a clear marker and shows each `OrderDropped` at the squad (§9 U2).
@@ -249,12 +250,15 @@ enum class CommandType : std::uint8_t {
     SetFireMode = 3, Engage = 4,                  // built (#119)
     Face = 5, FallBack = 6,
     FireMission = 7,                              // indirect-fire.md §3.1 (#180)
+    Smoke = 8,                                    // combat.md §6.3 (#181)
 };
+enum class Shell : std::uint8_t { HE = 0, Smoke = 1 };                         // append only (#181)
 // new Command fields (defaults keep old replays identical):
 MovePace pace = MovePace::Normal;      // Move only
 FireMode fireMode = FireMode::FireAtWill; // SetFireMode only
 std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
-// Face uses the existing `target`; FallBack uses no fields.
+Shell shell = Shell::HE;                  // FireMission only (combat.md §6.5)
+// Face and Smoke use the existing `target`; FallBack uses no fields.
 ```
 
 ## 8. Not in M1
@@ -263,7 +267,7 @@ std::uint32_t targetSquad = UINT32_MAX;   // Engage only (kNoSquad)
   small in the grey-box; queueing is a later issue once playtests ask for it. Shift + right click is a
   plain move until then.
 - Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs and armour facing;
-  class-based target priority; attack-move; garrison; smoke and grenades; vehicle crew orders; area fire
+  class-based target priority; attack-move; garrison; grenades (smoke: `combat.md` §6, #181); vehicle crew orders; area fire
   at a point with direct-fire weapons (suppressive fire rules). Indirect fire at a point is `FireMission`
   (`indirect-fire.md`, #180).
 

@@ -216,7 +216,7 @@ it does exactly what the key does (one code path).
 | Row | Buttons (key) |
 | --- | --- |
 | 1 | `MOVE` (right click), `FAST` (double right click), `CAREFUL` (Ctrl + right click) · `STOP` (X) · `FACE` (V) · `FALL BACK` (R) |
-| 2 | `FIRE AT WILL` (Z) · `RETURN FIRE` (C) · `HOLD FIRE` (G) |
+| 2 | `FIRE AT WILL` (Z) · `RETURN FIRE` (C) · `HOLD FIRE` (G) · `SMOKE` (B; only when a selected squad has smoke, `combat.md` §6.8, #181) |
 
 - The three move buttons are **labels, not actions** (a move needs a point): clicking one arms that pace
   for the next right click on ground, shown by the cursor (§6.3), and disarms after that click, Esc, or a
@@ -239,7 +239,8 @@ checked by the same `Validate()` (no clash with camera or order keys):
 | --- | --- |
 | Space | centre the camera on the newest toast's location (§9.2) |
 | Alt (held) | show move lines for **all** own squads, not just the selected (§7.2) |
-| Esc | disarm a move pace or face from the order bar (§6.1); else clear the selection |
+| Esc | disarm a move pace, face or smoke from the order bar (§6.1); else clear the selection |
+| B | arm smoke: the next left click on ground sends it (`combat.md` §6.8, #181) |
 
 ### 6.3 Cursor
 Decided every frame from what is under it (the built picking of #94: nearest soldier within
@@ -442,6 +443,7 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | Fog of war, ghosts (§8) | `spottedBy(local, i)`, `soldierPosition`, `Shot` shooter, `Kill` target | built |
 | Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | built (#85) |
 | Points, top bar, chips, banner (§7.5, §9) | per point owner, `m`, `C`, `a`/`b`; per side tickets; ticks remaining; outcome; `PointCaptured`, `PointNeutralised`, `MatchEnded` | **#128** (designed, `scenarios.md` §7) |
+| Smoke clouds, charges, previews (`combat.md` §6.8) | `smokeClouds()`, `smokeDensity(cell)`, `Squad::smokeSource`, `smokeCharges`, `smokeReadyTick`; `SmokeLaunched`, `Impact.shell` | **missing: new**, #181 sim S1/S2 |
 | Positions to draw at | `AContentionBattleView::GetSoldierLocation` (Unreal, built) | built |
 
 **Missing, for the sim lane** (#137, §12):

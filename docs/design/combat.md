@@ -1,10 +1,10 @@
-# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built)
+# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built; smoke designed in #181)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
 `data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
 (#83: `simcore/src/los.cpp`, `world.cpp`). Cover (section 3) is **built** (#84: `coverAgainst` in
 `los.cpp`, the hit and block rolls in `World::fire`, tests in `simcore/tests/test_cover.cpp`).
-Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
+Smoke (section 6, #181) is **designed, not built**. Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
 in `simcore/tests/test_suppression.cpp`), with three parts deferred (4.7). All #72 numbers are in
 `data/combat_rules.json` (schema `data/schema/combat_rules.schema.json`), and the sim issues that build
 them are listed at the end. Where a rule says "(built)", it is in the sim; what is still to build is in
@@ -41,7 +41,8 @@ that was bent for fun says so).
 
 ## 1. Line of sight (built, #83)
 
-LOS is a pure function of the grid and two cells: `los(A, B) → opacity`. It is 2D (no height) for
+LOS is a pure function of the grid, the smoke layer of the current tick (section 6.6) and two cells:
+`los(A, B) → opacity`. It is 2D (no height) for
 now: a later issue adds ridges and building heights.
 
 ### 1.1 The ray walk
@@ -78,7 +79,7 @@ opacity = Σ over intermediate cells c of:
 ```
 
 "Within k cells" always means **Chebyshev distance** `max(|cx − ex|, |cy − ey|) ≤ k`.
-LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
+Smoke adds one more term (section 6.6, #181, not built). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
 `clear = 1 − min(opacity, 1)`.
 
 What blocks and what does not (values in `combat_rules.json`):
@@ -409,6 +410,7 @@ target break and run uses such a weapon (`test_cover.cpp` does).
 
 ## 5. Order of a tick (built)
 1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2; #121, not built, 4.7).
+   1b. **Smoke** (section 6.7, #181, not built): expired clouds removed, the smoke layer rebuilt.
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).
 4. **Targets**: keep or pick (2.3); broken squads pick none.
@@ -444,11 +446,332 @@ changes state on every run with shots, so #85 changed the armed hash.
 the same). Design docs give command lines and say whether a rule changes them, never the values:
 every sim change would make a copied value stale.
 
+## 6. Smoke (#181, designed; not built)
+
+Design aim: **smoke buys a crossing.** A squad that must cross an open road under a machine gun throws
+smoke and runs; a tank caught by an anti-tank team pops its dischargers and backs off; a mortar lays a
+screen so an assault can close. Smoke is short, limited and visible to everyone, so using it is a
+decision, and it blinds both sides. Numbers: `combat_rules.json` → `smoke` (schema
+`data/schema/combat_rules.schema.json`). Background, sources and why each number:
+`docs/research/19-smoke.md`. **Realistic in shape** (grenade ~1 min, discharger screen in seconds, mortar
+screen ~2 min, dense smoke blinds), **fun first** in four places, each called out below: no wind, a
+uniform disc, the grenade lands where you click, and no thermal sights.
+
+### 6.1 Terms and data
+| Term | Meaning |
+| --- | --- |
+| source | what makes a cloud: `grenade` (thrown by infantry), `discharger` (vehicle salvo), or a **smoke shell** of an indirect weapon (`smoke.shells.<weapon id>`) |
+| cloud | one disc of smoke on the grid: sim state (§6.2) |
+| `rc` | a cloud's full radius in **cells** = `radius_m / 2` (the validator keeps `radius_m` even) |
+| density `d` | how thick a cloud is now, 0..1 (§6.2) |
+| `smoke(c)` | the smoke density of cell c this tick: the largest `d` of the active clouds covering c, else 0 |
+| carrier | a squad whose unit has a smoke source with charges (`smoke.carriers` by class, `smoke.unit_overrides` by unit id) |
+
+`combat_rules.json` → `smoke`:
+
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `opacity_per_m` | 0.25 | LOS opacity per metre of ray in density-1 smoke. **4 m of smoke blocks sight** (forest: 50 m) |
+| `max_clouds` | 128 | clouds alive (or waiting to start) at once; one more removes the oldest (lowest id) |
+| `sources.grenade` | `throw_range_m` 30, `delay_s` 1, `cooldown_s` 10, `radius_m` 8, `build_s` 4, `life_s` 60, `fade_s` 15 | §6.3 |
+| `sources.discharger` | `delay_s` 0.05 (1 tick), `cooldown_s` 5, `offsets_m` [[30, 0], [26, 15], [26, −15]], `radius_m` 8, `build_s` 2, `life_s` 45, `fade_s` 10 | §6.4 |
+| `carriers` | infantry, engineer: `grenade` × 2; mbt, ifv, apc: `discharger` × 2 | uses per squad per battle (a salvo is one use). Classes not listed carry none |
+| `unit_overrides` | `{}` (none yet) | unit id → `{source, charges}`, replacing its class's entry; `source: none` takes smoke away |
+| `shells.mortar_81` | `mission_rounds` 3, `radius_m` 16, `build_s` 6, `life_s` 120, `fade_s` 20 | §6.5 |
+| `shells.mortar_120` | `mission_rounds` 3, `radius_m` 20, `build_s` 6, `life_s` 150, `fade_s` 20 | §6.5 |
+
+Seconds become ticks as everywhere (`round(s × 20)`); `build`, `fade` and `delay` are at least 1 tick.
+A squad's source and charges are fixed at spawn from its unit type (overrides first, then class). A
+spawn without a unit type (the generic soldier) carries no smoke. With today's `units.csv` classes this
+gives every infantry and engineer squad two grenades
+(including mortar sections and bailed-out crews) and every MBT, IFV and APC two salvos. Trucks,
+artillery, AA and air carry none.
+
+### 6.2 Clouds (sim state)
+A list in creation order. Each cloud: `id` (world counter, +1 per cloud), `source`, centre cell
+`(x0, y0)`, `startTick`, and from its source's data `rc`, `buildTicks`, `lifeTicks`, `fadeTicks`.
+The centre is the cell the source's point falls in, after clamping the point into the map like an
+impact point (`indirect-fire.md` §3.4 step 3).
+
+A cloud is **active** at tick t when `startTick ≤ t`; its age is `a = t − startTick`. Then:
+
+```
+r(a) = floor(rc × min(a + 1, buildTicks) / buildTicks)      # integer maths: whole cells, grows in steps
+d(a) = min(fadeTicks, lifeTicks − a) / fadeTicks             # Scalar: 1, then falls linearly to 1/fadeTicks
+covers cell (cx, cy)  ⇔  (cx − x0)² + (cy − y0)² ≤ r(a)²     # integers; cells outside the map ignored
+smoke(c) = max over active clouds covering c of d(a)          # 0 if none; overlapping clouds do not add up
+```
+
+A cloud is **removed** in step 1b of the first tick with `a ≥ lifeTicks`. A new cloud that would make
+the list longer than `max_clouds` first removes the cloud with the lowest id (waiting clouds count).
+
+Cells covered at full radius: `rc` = 4 (grenade, discharger) → **49 cells** (a disc ~18 m across),
+`rc` = 8 (81 mm) → 197 cells, `rc` = 10 (120 mm) → 317 cells.
+
+**Fun first:** no wind. Real smoke drifts downwind and stretches into a plume with a thin edge; ours is a
+uniform disc that stays where it lands, so what the player sees is exactly what blocks. Wind is a
+later issue: it would move `(x0, y0)` a whole cell at a time, keeping everything else.
+
+### 6.3 Hand smoke grenades: the `Smoke` order
+New command `Smoke` (squad, `target` = P). Unreal: `B` arms it, the next left click on ground sends it
+(§6.8). Checked in step 1 (`orders.md` §7), after the ownership check; each refusal emits `OrderDropped`
+(squad, `Smoke`). First failing rule wins:
+1. the squad is broken: dropped (`orders.md` §6.2 rule B: smoke is not running away);
+2. the squad's source is none, or its charges are 0: dropped;
+3. `tick < smokeReadyTick` (cooldown): dropped;
+4. P is outside the map: dropped;
+5. source `grenade`: no living member within `throw_range_m` of P (distance ≤ 30 m, inclusive): dropped.
+   Source `discharger`: `distance(leader, P) < 1 m` (no direction): dropped.
+
+Accepted (grenade): the **thrower** is the living member nearest P (tie: lower soldier index).
+`charges −= 1`, `smokeReadyTick = tick + round(cooldown_s × 20)`, one cloud is added with centre cell(P)
+and `startTick = tick + round(delay_s × 20)` (20 ticks: the throw and the fuze), and the event
+`SmokeLaunched` (squad, thrower, source, P) is emitted. Nothing else changes: the squad keeps moving or
+holding, its fire mode and focus stay. Throwing does not reveal the thrower (no last-shot tick).
+
+- **Pinned squads may throw.** Smoke is what a pinned squad is taught to do; only broken squads cannot.
+- **Fun first:** the grenade lands exactly at P: no throw scatter, no RNG draw. The player places a
+  screen; it would be frustrating to miss with it.
+
+### 6.4 Vehicle smoke dischargers
+The same `Smoke` order to a squad whose source is `discharger` (MBT, IFV, APC). The leader (the vehicle)
+fires one salvo toward P: with `u = normalise(P − leader)`, `v = (−u.y, u.x)`, one cloud per entry
+`[f, s]` of `offsets_m`, in list order, centred on the cell of `leader + f·u + s·v` (clamped into the map),
+`startTick = tick + 1`. Charges, cooldown (100 ticks) and `SmokeLaunched` (squad, leader, source, P) as
+in §6.3. P's distance only gives the direction.
+
+The three default offsets put a screen ~46 m wide 26–30 m in front of the vehicle on the line to P. It
+blocks a straight line through its middle 10 ticks (0.5 s) after the order (§6.9.3). Any living vehicle
+can fire its dischargers, whatever its damage (`vehicles.md` §8: a firepower kill does not stop them).
+
+**Realism:** real dischargers make a curtain in about 2–3 s; ours is faster to read and to use under an
+ATGM's flight time. Real vehicles carry 8–12 grenades, one or two salvos: 2 salvos.
+
+### 6.5 Mortar smoke: `FireMission` with a smoke shell
+`FireMission` (`indirect-fire.md` §3.1) gets a field `shell`: `HE` (0, default: old replays unchanged)
+or `Smoke` (1). An out-of-range value is ignored silently (`orders.md` §7). Validity gains one rule,
+**2b**, checked after rule 2 (indirect squad) and before the range rule: `shell = Smoke` and the tube's weapon has no entry in
+`smoke.shells`: dropped (today `mortar_81` and `mortar_120`; the guided mortar and the howitzers have none).
+
+A smoke mission is a fire mission in every way (set-up, ranging and shift fire, adjust wait, scatter,
+the four launch draws, time of flight, Stop/Move/break end it), except:
+- `roundsLeft = smoke.shells[weapon].mission_rounds` (3: the doctrinal three-round volley);
+- the squad stores the mission's `shell`, and each round in flight stores it; `RoundLaunched` and
+  `Impact` carry it;
+- **landing** (step 5b): the ranging count as built; then, instead of a blast, one cloud with centre
+  cell(I) and `startTick = tick + 1`. No `Hit`, no damage, no suppression, no vehicle effect.
+
+A new `FireMission` replaces a running one whatever the two shells are (switch from smoke to HE by
+ordering again). Ranging belongs to the squad, not the shell: smoke rounds adjust it like HE.
+
+**Realism:** one 81 mm red-phosphorus round gives a screen of 30–40 m for 2–3 min (FAS); ours is
+32 m for 2 min. Smoke on the aim point also blinds the squad's own observers (§6.6), so HE ranging on a
+smoked point is unobserved: **smoke the enemy's eyes, not your target.**
+
+### 6.6 Smoke in the LOS walk (changes §1.2)
+`los(A, B)` now reads the smoke layer of the current tick as well as the grid. For A ≠ B, with `ℓ` as
+in §1.2:
+
+```
+opacity = (built §1.2 terms)
+        + smoke.opacity_per_m × ℓ × ( Σ over intermediate cells c of smoke(c)
+                                      + (smoke(A) + smoke(B)) / 2 )
+```
+
+- **Endpoint cells count half** (the share of the ray inside them): a man standing in smoke is harder to
+  see and sees less, which the built walk could not express. A = B is still opacity 0.
+- In density-1 smoke each intermediate cell adds 0.5 on a straight row, so **two cells (4 m) block**. A
+  man inside a cloud sees the next cell (0.5) and nothing beyond (1.0 at 4 m).
+- Still symmetric: `los(A, B) = los(B, A)`.
+
+Everything that reads opacity reads smoke, with no other change:
+
+| Rule | Effect of smoke |
+| --- | --- |
+| spotting (§2.1) | `R × (1 − min(opacity, 1))`; blocked ⇒ never spotted. Memory (3 s) still runs out as built |
+| engaging (§2.3) | a target behind smoke is dropped when the shooter is ready to fire |
+| hit chance (§3.3) | partial smoke on the ray lowers hit chance by the same factor (a cloud's thin edge halves it) |
+| observed point (`indirect-fire.md` §1) | smoke between the observer and P (or on P) makes fire unobserved: no adjustment |
+| return fire, Engage, halt on contact (`orders.md`) | through spotting and engaging above |
+
+Smoke is **not cover**: it does not change cover class, concealment or blast exposure (a man in smoke
+is just as likely to be hit by a shell landing next to him), and taking cover (`formations.md` §11)
+ignores it. **Fun first:** all smoke blocks all sight, vehicle thermals included (research §1).
+
+### 6.7 Order of a tick, state, events, read API
+Order (adds to §5, `orders.md` §7 and `indirect-fire.md` §8):
+1. Commands: `Smoke` validity and salvo/throw (§6.3–6.4); `FireMission` rule 2b (§6.5). New clouds get
+   `startTick ≥ tick + 1`, so nothing created this tick is active this tick.
+1b. **Smoke:** remove clouds with `a ≥ lifeTicks` (id order), then rebuild `smoke(c)` from the active
+   clouds (§6.2).
+2.–4. Spotting, cooldowns, targets: read opacity with smoke (§6.6).
+5. b. Impacts: smoke shells add their clouds (`startTick = tick + 1`).
+
+New sim state, all in `World::stateHash()`: the cloud list (every field) and the next cloud id; per
+squad `smokeSource`, `smokeCharges`, `smokeReadyTick`, the mission's `shell`; per round in flight its
+`shell`. `smoke(c)` is derived from the clouds each tick and is **not** hashed (it is rebuilt from hashed
+state). The `smoke` block joins `DataTables::contentHash()` once the sim reads it. Adding these changes
+the reference hashes once; behaviour does not change (no reference run sends `Smoke`).
+
+Command layout (`orders.md` §7): `CommandType::Smoke = 8` (append only) uses `target`;
+`enum class Shell : std::uint8_t { HE = 0, Smoke = 1 }` and a `Command` field `Shell shell = Shell::HE`
+(FireMission only).
+
+Events (output only, not hashed): `SmokeLaunched` (squad, soldier, source, P); `RoundLaunched` and
+`Impact` gain `shell`. A cloud starting or ending emits nothing: the presentation reads the list.
+
+Read API (const, `hud.md` §10 style): `smokeClouds()` → per cloud `id`, `source`, centre cell,
+`startTick`, `lifeTicks`, current `r` and `d` (0 for a waiting cloud, which is listed so the presentation
+can show a grenade in the air); `smokeDensity(cell)`; per squad `smokeSource`, `smokeCharges`,
+`smokeReadyTick`; the mission and round `shell`.
+
+Cost: rebuilding the layer touches at most `max_clouds` discs (≤ 317 cells each); the LOS walk reads one
+more value per cell. Clearing the whole layer every tick is not needed (clear the cells set last tick);
+results must be the same either way.
+
+### 6.8 What the player sees (adds to `hud.md`)
+- **Order bar** row 2 gets `SMOKE` (B) after `HOLD FIRE`, shown when a selected squad has smoke charges or
+  is an indirect squad with a smoke shell. `B` or the button arms it; the next left click on ground sends,
+  to each selected squad: an indirect squad with a smoke shell → `FireMission (P, shell Smoke)`; any other
+  squad with a source → `Smoke (P)`; others nothing. Esc or right click cancels; the click disarms it.
+  `B` joins the order-key `Validate()` (free today: camera uses WASD, arrows, Q, E, F).
+- **Cursor while armed:** for each selected squad that would get an order, a preview at the click point:
+  a grenade's full disc (radius 9 m, §6.8 last bullet), a vehicle's three discs placed by §6.4 from that
+  vehicle, or a mortar's full disc ringed by its current spread (`missionSpread`). White when at least one
+  selected squad would accept; otherwise red with the first reason that applies to all of them:
+  `NO SMOKE LEFT`, `RELOADING` (seconds left), `OUT OF RANGE` (a hint only: the sim decides, and a refusal
+  is the `OrderDropped` flash, `hud.md` §7.4).
+- **Card** (`hud.md` §5): `Smoke 2` on big cards, a small `S2` on small cards; nothing for squads with
+  no source. Mortar mission labels add `smoke` (`Firing smoke 2 left`, `Ranging smoke 1/2`).
+- **Launch:** on `SmokeLaunched`, a grenade arc from the thrower to P over `delay_s` (20 steps), or
+  pops at the vehicle with streaks to each disc; only when the launching soldier is own or spotted
+  (`hud.md` §8.1). Mortar smoke uses the HE launch and incoming rules of `indirect-fire.md` §9, with a
+  softer impact (`Impact.shell = Smoke`: a pop and white burst, no crater, no shellfire toast).
+- **Clouds are drawn for every player, fog or not.** Smoke is seen from far away and gives away nothing
+  hidden: a waiting cloud is not drawn, and the thrower is shown only by the launch rule above.
+- **Matching the sim (rule 3):** each active cloud is drawn as one smoke volume centred on its centre
+  cell's centre, footprint radius `2·r + 1` m with the current `r`, opacity proportional to `d`. The
+  presentation may ease the radius between whole-cell steps over at most 10 steps (0.5 s) and add
+  cosmetic wisps above the cloud, but never draw dense smoke outside the footprint nor leave a covered cell
+  visibly clear. Debug overlay (#127): `Contention.Debug Smoke 1` tints every cell with `smoke(c) > 0`,
+  alpha = `smoke(c)`; it must sit inside the drawn volume.
+
+### 6.9 Worked examples
+**6.9.1 A grenade's life** (`rc` 4, build 80, life 1,200, fade 300 ticks; ages from `startTick`, which is
+20 ticks after the order):
+
+| Age (ticks) | `r` (cells) | Cells | `d` | Ray straight through the middle |
+| --- | --- | --- | --- | --- |
+| 0–18 | 0 | 1 | 1 | 0.5: visible, accuracy and spot range halved |
+| 19–38 | 1 | 5 | 1 | 1.5: **blocked** (1 s after the cloud starts, 2 s after the order) |
+| 39 / 59 / 79 | 2 / 3 / 4 | 13 / 29 / 49 | 1 | 2.5 / 3.5 / 4.5 |
+| 900 | 4 | 49 | 1 | 4.5 (fade starts) |
+| 1,050 | 4 | 49 | 0.5 | 2.25 |
+| 1,134 | 4 | 49 | 0.2200 | 0.99: clear again, spot range × 0.01 |
+| 1,200 | removed | 0 | – | 0 |
+
+A grenade screens a straight line from 2 s to 58 s after the order: about a minute of cover for one use.
+
+**6.9.2 Crossing a road under a machine gun.** Enemy MG at cell (100, 250); a road along rows y = 95..104;
+our squad at y = 90 must cross north to y = 110, 300 m from the MG. The thrower at (100, 92) throws at
+P = cell (100, 106) (28 m: allowed). At full size the cloud is a disc 9 cells across: x = 96..104 on row 106, y = 102..110 on column 100. A man
+crossing at (100, 100) looks up column x = 100 at the MG: intermediate smoked cells y = 102..110, 9 cells,
+opacity 4.5: **invisible**. A man at (106, 100), outside the disc's 9-cell width, is seen. Lesson: the
+screen is 18 m wide; cross through its shadow, and throw it on the enemy's side of the road.
+
+**6.9.3 A tank pops smoke at an ATGM.** MBT at (200, 200) m, an enemy ATGM team 500 m east at (700, 200).
+`Smoke` toward the team: u = (1, 0), v = (0, 1); clouds at (230, 200), (226, 215), (226, 185) m = cells
+(115, 100), (113, 107), (113, 92), starting next tick. The ray from the team to the tank runs along
+row 100 through (115, 100): age 0 adds 0.5 (`r` 0), age 9 adds 1.5 (`r` = floor(4 × 10 / 40) = 1): the
+team loses sight 10 ticks after the order, and its side's spotting memory runs out 60 ticks after the
+last spotting tick that saw the tank. The tank then has ~44 s to reverse out of the line of fire.
+
+**6.9.4 Mortar smoke, unobserved.** `mortar_81` 700 m from P with nobody watching: launches at 160, 240
+and 320, each with 50 m of scatter (`indirect-fire.md` §6.3), landing 162 ticks later. Three 32 m
+discs within ~50 m of P: a ragged screen ~100 m wide for 2 min, with gaps. Observed, the second and
+third rounds land closer (31 m, 12 m), a tighter screen but slower to lay.
+
+### 6.10 Tests the sim must pass (T-SMK)
+Open grid 256 × 256 cells unless stated; `combat_rules.json` as shipped. Where a test needs a cloud at an
+exact place and tick, the sim lane adds a test-only way to add a cloud of source S with centre cell c and
+`startTick` t (any form; it must use the same list and layer code as the orders). "Soldier" = infantry
+with 1,000 hp and a weapon with `suppression` 0 (as `test_cover.cpp`), range 400 m, unless stated.
+
+- **T-SMK-1 (growth and fade, exact):** grenade cloud at (100, 100), `startTick` 0. Cells covered at ticks
+  0, 18, 19, 38, 39, 59, 79, 899: 1, 1, 5, 5, 13, 29, 49, 49; `smokeDensity(100, 100)` = 1 at tick 900;
+  0.5 at 1,050; 1/300 at 1,199 (each ± 1e-6); at 1,200 the cloud is gone and every cell is 0. At tick 79,
+  (104, 100) is covered and (104, 101) is not (16 ≤ 16; 17 > 16).
+- **T-SMK-2 (LOS through a cloud):** full grenade cloud at (100, 100) (age 100). O = (10, 100), T = (190, 100):
+  opacity 4.5 (± 1e-4), blocked; along row 104, O = (10, 104), T = (190, 104): 0.5, clear; row 103: 2.5;
+  row 105: 0. `los(O, T) = los(T, O)` in each case. Row 100 at age 1,140 (d = 0.2): 0.9, clear; at age 1,130
+  (d = 7/30): 1.05, blocked.
+- **T-SMK-3 (inside and at the edge):** the same full cloud. (a) O = (100, 100), T = (101, 100): 0.5, clear.
+  (b) T = (102, 100): 1.0, blocked. (c) O = (10, 100) in the open, stationary infantry T = (96, 100), just
+  inside: opacity 0.25, R = 400 × 0.6 × 0.75 = 180 m ≥ 172 m: T is spotted. Move T to (97, 100): 0.75,
+  R = 60 m < 174 m: never spotted. (d) O = T = (100, 100): 0.
+- **T-SMK-4 (no fire through smoke, and back):** soldiers O at (50, 100) and T at (150, 100), enemies, 200 m
+  apart, stationary; both shoot from tick 0 (R = 240 m). Add a grenade cloud at (100, 100) with
+  `startTick` 1,000. There is **no `Shot` on ticks 1,019 to 2,189** (from age 19 the row is blocked; in the
+  fade it clears at age 1,134, but R = 240 × (1 − 4.5 d) reaches 200 m only at age 1,189, and spotting runs
+  on multiples of 5); both fire again at **tick 2,190** (d = 1/30, R = 204 m). The cloud is gone at 2,200.
+- **T-SMK-5 (the Smoke order, grenade):** a one-soldier rifle squad at (100, 100) m, halted. `Smoke` at
+  (129, 100) at tick t: accepted, `SmokeLaunched` with this soldier, charges 2 → 1, a cloud with centre
+  (64, 50) and `startTick` t + 20; at t + 20 exactly cell (64, 50) has smoke. `Smoke` again at t + 100:
+  `OrderDropped` (cooldown); at t + 200: accepted, charges 0; at t + 400: `OrderDropped` (no charges). A
+  fresh squad: P at (131, 100) (31 m) → dropped; P outside the map → dropped; the squad broken → dropped;
+  the squad pinned → accepted. A truck squad (no source) → dropped. Thrower choice: a two-soldier squad
+  with members at (100, 100) and (100, 140) m, P = (100, 165): accepted, the thrower is the second member
+  (25 m; the first is 65 m away).
+- **T-SMK-6 (dischargers):** MBT at (200, 200) m, `Smoke` toward (300, 200) at tick t: three clouds, ids in
+  offset order, centres (115, 100), (113, 107), (113, 92), `startTick` t + 1. An enemy soldier at (700, 200) m:
+  `losOpacity` between its cell and the MBT's is 0.5 on ticks t + 1 to t + 9 and ≥ 1 from t + 10. `Smoke`
+  again at t + 50: dropped (cooldown 100); at t + 100: accepted; at t + 200: dropped (2 salvos used).
+  `Smoke` at a point 0.5 m from the MBT: dropped.
+- **T-SMK-7 (mortar smoke):** `mortar_81` squad at (100, 500) m on a 512 × 512 grid, no other soldier on its
+  side; an unarmed enemy soldier (suppressible) stands at P = (800, 500). `FireMission (P, Smoke)` at tick 0:
+  `RoundLaunched` (shell Smoke) at 160, 240, 320, each with spread 50; `FireMissionComplete` at 320; `Impact`
+  (shell Smoke) at 322, 402, 482; after each, one cloud (`rc` 8) with centre cell(I) and `startTick` =
+  impact + 1. The enemy soldier gets no `Hit` and its suppression stays 0. The launches draw the same four
+  values as HE (same seed, same I as an HE mission). `FireMission (P, Smoke)` from a `mortar_120_guided`
+  squad: `OrderDropped`. `shell = 7`: ignored, no event. T-HE-4 still passes (default shell HE).
+- **T-SMK-8 (smoke blinds the observer):** `indirect-fire.md` T-HE-4's observed setup (observer at
+  (750, 500) m, P = (800, 500), 512 × 512 grid) plus a grenade cloud at cell(P) = (400, 250) with `startTick` 0:
+  the ray from the observer's cell (375, 250) has opacity 4 × 0.5 + 0.25 = 2.25, so P is not observed. HE
+  launches are at 160, 240, …, 880, all with spread 50 and no adjust wait (the cloud is at d ≥ 0.52 until the
+  last round lands at 1,042, opacity ≥ 1.18). Without the cloud: T-HE-4's observed timeline.
+- **T-SMK-9 (cap and overlap):** with `max_clouds` 128, adding 129 clouds leaves 128, the lowest id gone.
+  Cloud A at (100, 100) aged 1,050 (d 0.5) and cloud B full at (103, 100): `smokeDensity` is 1 at (100, 100)
+  (max, not 1.5), 0.5 at (96, 100) (A only), 1 at (107, 100) (B only).
+- **T-SMK-10 (determinism):** a replay with grenade, discharger and mortar smoke gives the same hash on two
+  runs and on Linux and Windows (the existing CI compare). Adding the smoke state changes the reference
+  hashes once; behaviour of the reference runs does not change (none sends `Smoke`).
+
+### 6.11 Not in M1
+Wind and drift; plumes, thin edges and smoke rising over buildings; thermal sights that see through plain
+smoke (per-source `blocks_thermal` and per-unit optics); smoke from burning vehicles and buildings (a
+brewed-up hulk would be a natural source: `vehicles.md` §8, later); white phosphorus burning effects;
+artillery smoke (howitzers have no `shells` entry; they cannot fire on map 01 anyway); smoke rounds from
+tank guns or grenade launchers; resupply of charges; AI or automatic smoke (vehicles popping smoke on
+a laser warning, squads smoking a fall-back): every smoke is a player order in M1.
+
+### 6.12 Build order
+Sim (`role:sim`), after the validator checks (lead) merge:
+1. **S1 clouds, LOS and the Smoke order:** load `smoke`; carriers at spawn; the cloud list and layer
+   (§6.2); the LOS term (§6.6); `Smoke` for grenades and dischargers (§6.3–6.4); events; read API.
+   Tests T-SMK-1 to 6, 9, 10. Hashes change once.
+2. **S2 mortar smoke:** `shell` on `FireMission`, rounds and events (§6.5). Tests T-SMK-7, 8. Needs
+   `indirect-fire.md` S1 (fire missions) first.
+
+Unreal (`role:unreal`), after sim S1: `B` and the order bar button, cursor previews and reasons, card
+charges, launch arcs, cloud volumes matching §6.8, the debug overlay; mortar smoke presentation after S2.
+
+---
+
 ## Events
 `World::events()` lists what happened in the last step: `Shot`, `Hit`, `Kill` (built), and
 `CoverHit` (built, #84), each with the shooter, target and weapon; `StateChanged` (soldier, new state)
 and `SquadBroken` / `SquadRallied` (squad) (built, #85); `orders.md` (#115) adds `OrderDropped` (squad,
-command type). Presentation uses them for tracers, impacts,
+command type); smoke (section 6.7) adds `SmokeLaunched`. Presentation uses them for tracers, impacts,
 sounds, deaths and UI. They are output only, never read by the sim, and not part of the state hash.
 
 ## Which weapons fire directly (built)
@@ -492,7 +815,7 @@ format, rasterisation rules and the movement cost of crossing features (`data/fe
 
 ## Not yet
 Height (ridges, building heights, hull-down), stance chosen by the soldier, garrisoned buildings,
-smoke, night, optics per unit, detection that builds over time, hit locations, vehicles firing all
+night, optics per unit, detection that builds over time, hit locations, vehicles firing all
 their weapons, indirect fire and its suppression (designed: `indirect-fire.md`, #180), air defence, a slow morale meter. Armour facing,
 penetration roll, subsystem damage, vehicle "shaken" and crew bail-out are designed in
 `vehicles.md` §8 (#136, not built).
