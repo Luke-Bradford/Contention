@@ -149,11 +149,16 @@ Turns the squad to face P where it stands. P must be finite and inside the map.
   pace normal. The built heading rule only turns the heading while the leader is more than `arriveRadius`
   from its destination (`formations.md` §4.1), and the leader is already there, so the heading stays as
   set while the followers walk to their new slots. A moving squad given Face halts with its leader where
-  it is. If P is within `arriveRadius` of the leader: `OrderDropped`, nothing changes.
+  it is. If P is within `arriveRadius` of the leader: `OrderDropped`, nothing changes (vehicles too:
+  the same check, with the vehicle as its squad's leader).
+- **Cover** (`formations.md` §11.2, §11.5): Face releases its men's cover cells like any move; the end of
+  the turn (the move ending) is a halt, so the men re-pick cover there, and a guessed threat Q now lies
+  along the new facing. No special rule: Face is a move of zero length for the leader.
 - **Tracked vehicle** (`pivot_angle_deg > 0` for its mobility, `vehicles.md`): `moving = false`, target
   speed 0, and the hull yaws toward P at `turn_rate_degs` (as a pivot; it may still be rolling to a stop)
   until the remaining angle is no more than one tick's turn, then snaps to face P exactly.
 - **Wheeled vehicle** (cannot pivot): `OrderDropped`. Drive it round instead.
+- **No living member:** ignored silently, no `OrderDropped` (as `Move`; there is no one to show it at).
 
 Facing does nothing to combat yet (no armour facing, no firing arcs); it sets the formation's shape on
 the ground, which matters for cover (a line facing a hedge puts every man behind it).
@@ -183,6 +188,10 @@ While `fallingBack`:
   (which recomputes the destination from the current centroid).
 
 The fire mode is kept, so a squad on return fire fights again on arrival.
+
+Edge rulings (#120, agreed with the lead):
+- A squad with no living member: ignored silently (as `Move` and `Face`).
+- A World with no combat rules loaded: `OrderDropped` (there is no `fallback_m` to run).
 
 **Fun first:** pinned soldiers getting up and running is not what pinned means. But without it, a
 squad caught in the open by a machine gun can only wait to die, and the player's best move would be to
@@ -330,8 +339,13 @@ infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for floa
   tick 0, then the careful `Move`. A halts on contact with B as in T-ORD-4; after the halt `focusSquad` is
   still C, and A shoots B (C, about 503 m away, is out of range). Then `Stop`: `focusSquad` is none.
 - **T-ORD-8 (face):** 5-soldier line squad halted, leader at (100, 100) m, heading north. `Face (200, 100)`:
-  heading becomes exactly (1, 0); the leader does not move (± 1e-4 m); within 200 ticks followers stand at
-  (100, 95), (100, 105), (100, 90), (100, 110) (± 0.25 m) and `moving` is false. `Face` at a point 0.1 m from
+  heading becomes exactly (1, 0); the leader does not move (± 1e-4 m); within **250** ticks followers stand at
+  (100, 95), (100, 105), (100, 90), (100, 110) (± 0.25 m) and `moving` is false. Why 250 (#192): the
+  line's slots turn from (105, 100), (95, 100), (110, 100), (90, 100) to the four above, in slot order.
+  Slot 3's man walks (110, 100) → (100, 90), 14.14 m; along the new heading (east) he is 10 m *ahead* of
+  his slot the whole way, so he eases (`formations.md` §4.3: 0.75 × 1.6 m/s = 0.06 m a tick) and stops
+  once within `arriveRadius` (0.25 m): `ceil((14.142 − 0.25) / 0.06)` = **232** ticks. Slot 4's man (10 m
+  behind) hurries and is there first. 250 leaves margin; #105's proportional pace only shortens it. `Face` at a point 0.1 m from
   the leader: `OrderDropped`. A halted tracked MBT faced 90° to its right turns to within 1e-3 rad of the
   bearing in `ceil(90 / turn_rate_degs × 20)` ticks (+ 1) and moves less than 0.05 m. A wheeled vehicle:
   `OrderDropped`, heading unchanged.
