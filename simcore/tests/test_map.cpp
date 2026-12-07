@@ -474,12 +474,27 @@ TEST_CASE("map loader: the loaded grid blocks line of sight and enters the World
         loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", data.terrain);
     REQUIRE(map.ok());
     const GameplayGrid* grid = &map.map->grid;
-    // Across the farm building at (240, 230): blocked. Over open ground in the south-west corner: clear.
-    REQUIRE(grid->featureAt(240, 230) == Feature::Building);
-    CHECK(losOpacity(grid, *data.combat, {230, 230}, {250, 230}) >= Scalar(1));
-    CHECK(losOpacity(grid, *data.combat, {0, 0}, {10, 0}) == Scalar(0));
+    // losOpacity takes cells (CellXY), not metres. Build the endpoints from world points so the units are
+    // explicit: x 461 m / 501 m -> cells 230 / 250, y 461 m -> row 230. The ray runs along row 230 through
+    // the village building cell (240, 230) (village: x 450-580 m, y 440-600 m).
+    const CellXY building{240, 230};
+    REQUIRE(grid->featureAt(std::uint32_t(building.x), std::uint32_t(building.y)) == Feature::Building);
+    const CellXY west = cellOf({Scalar(2 * 230 + 1), Scalar(2 * 230 + 1)});
+    const CellXY east = cellOf({Scalar(2 * 250 + 1), Scalar(2 * 230 + 1)});
+    REQUIRE(west == CellXY{230, 230});
+    REQUIRE(east == CellXY{250, 230});
+    bool crossesBuilding = false;
+    walkRay(west, east, [&](CellXY c) {
+        crossesBuilding |= c == building;
+        return true;
+    });
+    REQUIRE(crossesBuilding);
+    CHECK(losOpacity(grid, *data.combat, west, east) >= Scalar(1));
+    // Over open ground in the south-west corner (cells (0, 0) -> (10, 0)): clear.
+    REQUIRE(grid->terrainAt(5, 0) == TerrainClass::Open);
+    CHECK(losOpacity(grid, *data.combat, CellXY{0, 0}, CellXY{10, 0}) == Scalar(0));
     // Without a grid (the endless plain) the same ray is clear.
-    CHECK(losOpacity(nullptr, *data.combat, {230, 230}, {250, 230}) == Scalar(0));
+    CHECK(losOpacity(nullptr, *data.combat, west, east) == Scalar(0));
     // The World hashes the grid it is given.
     World with({.seed = 1, .data = &data, .grid = grid});
     World without({.seed = 1, .data = &data});
