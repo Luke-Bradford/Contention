@@ -26,11 +26,21 @@
 | Home server Part B4: backups | **Done** (see #6 above). Offsite (B2) later |
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
-| Unreal 5.8 C++ project + `USimSubsystem` bridge drawing capsules (#2, #3) | Next, once the editor build finishes |
+| Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash `76d0f02f4163c948` = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**). 149 fps on the server (2080 Ti) |
 | Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `4c59e0d04e3e3845`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `4439f3fe891fddd6` (since #20: the data hash covers terrain rules) |
 
 ## Log
-### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
+### 2026-12-07 (session 5b: sim in Unreal, lanes)
+- **Sim bridge merged (#69, closes #3):** `UContentionSimSubsystem` steps simcore at 20 Hz; `AContentionBattleView`
+  draws it with placeholder mannequins, block tanks and debug tracers. Hash parity with simcli. Map built by script:
+  `tools/unreal/setup_battle_map.py` (needs `CONTENTION_CC0`). Template mannequins/weapons copied into `Content/`
+  (Perforce). `-ContentionSeconds=N` logs real fps; `-ContentionCapture=DIR` saves frames (slow: ~5 fps).
+- **PO feedback:** the visual is a placeholder grey-box with nothing to playtest yet; aim is a *playable grey-box*
+  (orders, cover, LOS, suppression on a blocked-out map) before more art. No abstract replay pages; show it in game.
+- **Lanes (#71, closes #70):** work now runs as parallel background sessions (sim, unreal, design) plus a lead;
+  rules in `CLAUDE.md` "Lanes", role files in `.claude/agents/`. Started: `sim-9` (#9 formations), `design-72`
+  (#72 LOS/cover/suppression rules), `unreal-10` (#10 RTS camera). Queue: #73 grey-box map (design), #13 vehicles
+  (sim), #11 selection and orders (unreal).### 2026-12-07 (session 5: art direction, hybrid pipeline proof)
 - **PO direction:** the GPT concept frames set the *realism level* only (not HUD, economy or objectives);
   **free only**; build our own models, textures and sounds. Six factions from the PO's guide (ADC, EDP, PSA, SCU,
   DSA, IOF). **Re-baselined** (#43 part): `data/factions.json` v2, unit ids re-prefixed, `docs/design/factions.md` v2; Valdorian and Sable kept as non-playable forces in the setting.
