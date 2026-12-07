@@ -273,7 +273,7 @@ TEST_CASE("data: out-of-range multipliers load but quantise safely") {
     CHECK(grid->costAt(3, 3, Mobility::Foot) == 255);
     CHECK_FALSE(grid->passable(3, 3, Mobility::Wheeled));
     CHECK(grid->costAt(3, 3, Mobility::Tracked) == 254); // 15.9 * 16 = 254.4
-    CHECK_FALSE(loadRules(kTerrainHeader + "open,inf,1,1\n", kMobility).ok());
+    CHECK(hasError(loadRules(kTerrainHeader + "open,inf,1,1\n", kMobility), "terrain.csv:2: mult_foot: 'inf' is not a finite number"));
 }
 
 TEST_CASE("data: content hash tracks terrain rules") {
