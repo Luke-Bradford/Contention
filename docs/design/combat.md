@@ -103,9 +103,12 @@ Observer O in cell (10, 50), target T in cell (110, 50): a straight row, L = 200
 ### 1.4 Tests the sim must pass (LOS)
 - **T-LOS-1 (forest depth):** 128 × 128 open grid, O = (10, 50), T = (110, 50). With forest at x = 60..79
   opacity is 0.8 (± 1e-4) and LOS is clear; with x = 60..89, 1.2 and blocked. `los(O,T) = los(T,O)`.
-- **T-LOS-2 (hedge peek):** open grid, hedge cells at x = 100 for all y. O = (10, 50).
-  T = (101, 50) → clear (hedge 1 cell from T). T = (110, 50) → blocked. O = (99, 50), T = (10, 50) → clear.
-  Replace the hedge with a building: all three blocked.
+- **T-LOS-2 (hedge peek):** 256 × 128 open grid, hedge cells at x = 100 for all y. In every case the
+  hedge lies strictly between O and T:
+  (a) O = (10, 50), T = (101, 50) → clear (hedge 1 cell from T);
+  (b) O = (10, 50), T = (110, 50) → blocked (hedge 10 cells from T, 90 from O);
+  (c) O = (99, 50), T = (190, 50) → clear (hedge 1 cell from O).
+  Replace the hedge with a building: (a), (b) and (c) all blocked (no peek).
 - **T-LOS-3 (diagonal leak):** a diagonal line of hedge cells (k, 100 − k) for k = 0..100, O = (40, 40),
   T = (70, 70), both far (> 2 cells) from the line: blocked. The walk's visited cells for
   A = (0,0), B = (2,2) are exactly (1,0), (0,1), (1,1), (2,1), (1,2), (2,2) in that order, S = 6.
@@ -168,9 +171,11 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
   stationary. After 10 ticks T is not spotted (R = 240 m). Order T to move east: spotted by the next
   multiple-of-5 tick (R = 400). Stop T again: it stays spotted until 60 ticks after the last
   spotting tick that saw it moving, and is not spotted after that.
-- **T-SPOT-2 (fire reveals):** the hedge setup of 2.4. Unarmed O; T armed, holding fire: never spotted
-  in 200 ticks. Give O's side a target dummy in T's range so T fires: T is spotted within 5 ticks of its
-  first shot.
+- **T-SPOT-2 (fire reveals):** the hedge setup of 2.4 (hedge at x = 50, O = (0, 50) unarmed,
+  T = (51, 50) armed, both stationary). With nothing for T to shoot: T is never spotted in 200 ticks
+  (R = 96 m < 102 m). Add an unarmed 1,000 hp dummy on O's side at (60, 50) (18 m east of T, no hedge
+  between them): T spots it, fires, and T is spotted by O's side by the first spotting tick after its
+  first shot (R = 320 m).
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
   between them: no `Shot` events in 400 ticks. Remove the buildings: shots begin within 5 ticks.
 
@@ -242,11 +247,12 @@ behind a stone wall; 10 m of the ray crosses a wood edge (opacity 0.2); the gunn
 - **T-COV-1 (direction):** open grid, wall cell at (51, 50), T at (50, 50). Shooter at (100, 50): cover
   heavy. Shooter at (0, 50): none. Wall at (55, 50) instead (5 cells away), shooter at (100, 50): none.
   T at (50, 50) on a forest cell, no walls: light from any direction. Same T but class `mbt`: none.
-- **T-COV-2 (hit and block rates):** fixed seed, 20,000 shots from a rifle (`acc_short` 0.35 at 0 m, so
-  base p = 0.35) at an infantry target behind a wall: `Hit`+`CoverHit` share = 0.35 × 0.6 = 0.21
-  (± 0.01); `CoverHit` share of those = 0.5 (± 0.02); every `CoverHit` did no damage.
-- **T-COV-3 (pen goes through):** as T-COV-2 with an `hmg_127`-like weapon (pen 3): no `CoverHit`
-  events; hit share 0.21 (± 0.01) of shots.
+- **T-COV-2 (hit and block rates):** fixed seed, open grid, infantry target T = (50, 50), wall cell
+  (51, 50), `rifle_556` shooter at (52, 50) (4 m, calm, opacity 0). Base p = 0.35 + (0.08 − 0.35) × 4/400
+  = 0.3473. Over 20,000 shots: (`Hit` + `CoverHit`) / shots = 0.3473 × 0.6 = 0.208 (± 0.01);
+  `CoverHit` / (`Hit` + `CoverHit`) = 0.5 (± 0.02); no `CoverHit` does damage.
+- **T-COV-3 (pen goes through):** as T-COV-2 with `hmg_127` (pen 3): base p = 0.22 + (0.06 − 0.22) × 4/1500
+  = 0.2196; no `CoverHit` events; `Hit` / shots = 0.2196 × 0.6 = 0.132 (± 0.01).
 
 ---
 
@@ -335,17 +341,22 @@ playtest. A slower morale meter (casualties, leaders, isolation) is a later issu
 
 ### 4.6 Tests the sim must pass (suppression)
 Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
-- **T-SUP-1 (build-up):** one enemy GPMG fires at a lone infantry target in the open at 100 m (hit rate
-  irrelevant: give the target 1,000 hp). Target state: suppressed from the tick of the 5th shot (tick 24),
-  pinned from the tick of the 10th (tick 54); a soldier 3 m away has 1.5 × shots; one 7 m away has 0.
-  Behind a wall (shooter on the wall side): pinned at the 20th shot (tick 114).
-- **T-SUP-2 (hysteresis and recovery):** set a soldier's value to 70 (pinned) with no fire. In the
-  open it becomes suppressed at tick 162 and none at tick 237; in heavy cover, suppressed at tick 102.
+- **T-SUP-1 (build-up):** open grid. GPMG shooter at (0, 0) m; infantry target T at (100, 0) m, and two
+  unarmed squadmates at (100, 3) and (100, 7) m (both further from the shooter than T, so T stays the
+  nearest target); all 1,000 hp so hits do not matter. Counting ticks from the first shot (tick 0):
+  T is suppressed from tick 24 (5th shot) and pinned from tick 54 (10th shot). The mate at 3 m has
+  1.5 × shots fired; the one at 7 m has 0. Put a wall in the cell west of T's cell (between T and the
+  shooter): T is pinned at tick 114 (20th shot).
+- **T-SUP-2 (hysteresis and recovery):** set a soldier's value to 70, state pinned,
+  `lastSuppressedTick` 0, `lastThreat` 100 m west, then step with no fire. In the open it becomes
+  suppressed at tick 162 and none at tick 237. With a wall cell as its west neighbour (heavy cover
+  against `lastThreat`): suppressed at tick 102, none at tick 168.
   A soldier at 50 that was never pinned stays suppressed (does not become pinned).
 - **T-SUP-3 (effects and breaking):** a pinned shooter's shots are 2× apart in ticks and its measured
   hit rate over 20,000 shots is 0.3 × the calm rate (± 0.01 absolute). A 4-man squad with every value
-  set to 85 and `lastThreat` 100 m east breaks: no `Shot` events from it, and it moves west; it is
-  ordered nowhere else by a player command; after it rallies (values decay below a mean of 40) it stops.
+  set to 85 and `lastThreat` 100 m east breaks the same tick: it fires no `Shot` while broken, moves
+  west, and a player move order sent while it is broken has no effect; once the mean decays below 40
+  it rallies and stops where it is.
 
 ---
 
