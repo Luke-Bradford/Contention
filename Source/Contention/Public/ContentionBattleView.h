@@ -21,8 +21,9 @@ class UContentionSimSubsystem;
 // target); nothing here feeds back into it (CLAUDE.md rule 3). Placeholder art: the engine's
 // template mannequins and basic shapes until the faction models (#43) exist.
 //
-// -ContentionCapture=<dir> writes one PNG per frame (run with -UseFixedTimeStep -FPS=30 for an
-// even frame rate) and quits after -ContentionSeconds=<n> (default 60).
+// -ContentionSeconds=<n> quits after n game seconds and logs the real frame rate (default: run until
+// closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
+// your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate).
 UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
@@ -75,7 +76,8 @@ private:
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
 	bool bCamFocusSet = false;
 	FString CaptureDir;
-	float CaptureSeconds = 60.f;
+	float CaptureSeconds = 0.f; // 0 = run until closed
+	bool bAssetsReady = false;
 	int32 CaptureFrame = 0;
 	int32 FrameCount = 0;
 	double WallStart = 0.0;

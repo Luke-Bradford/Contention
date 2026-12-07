@@ -89,6 +89,15 @@ void AContentionBattleView::BeginPlay()
 	Cube = LoadAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cube.Cube"), Loaded);
 	Cylinder = LoadAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), Loaded);
 	ShapeMaterial = LoadAsset<UMaterialInterface>(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), Loaded);
+	// The mannequins live in Content/ (Perforce), so a fresh git clone has none: draw nothing rather than crash.
+	// The rifle and death animations are optional.
+	bAssetsReady = BodyMeshes[0] && BodyMeshes[1] && IdleAnim && WalkAnim && Cube && Cylinder && ShapeMaterial;
+	if (!bAssetsReady)
+	{
+		UE_LOG(LogContention, Error,
+			TEXT("Battle view: placeholder assets missing (see warnings above); the sim runs but nothing is drawn. "
+				 "Copy the template mannequins into Content/Characters (STATUS.md)."));
+	}
 
 	Camera = GetWorld()->SpawnActor<ACameraActor>();
 	Camera->GetCameraComponent()->SetFieldOfView(50.f);
@@ -125,11 +134,14 @@ void AContentionBattleView::CreateViews()
 				MID->SetVectorParameterValue(TEXT("Paint Tint"), SideColour[Side]); // M_Mannequin's paint colour
 				V.Paint.Add(MID);
 			}
-			UStaticMeshComponent* Rifle = NewObject<UStaticMeshComponent>(this);
-			Rifle->SetStaticMesh(RifleMesh);
-			Rifle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Rifle->SetupAttachment(V.Body, TEXT("HandGrip_R")); // grip socket on SKM_Manny/Quinn_Simple
-			Rifle->RegisterComponent();
+			if (RifleMesh)
+			{
+				UStaticMeshComponent* Rifle = NewObject<UStaticMeshComponent>(this);
+				Rifle->SetStaticMesh(RifleMesh);
+				Rifle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Rifle->SetupAttachment(V.Body, TEXT("HandGrip_R")); // grip socket on SKM_Manny/Quinn_Simple
+				Rifle->RegisterComponent();
+			}
 			continue;
 		}
 		// Placeholder vehicle: hull, turret and gun from engine basic shapes (1 m cubes and cylinders).
@@ -237,10 +249,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			SetPose(V, EPose::Dead, I);
 		}
-		else if (V.Pose == EPose::Fire && Now < V.PoseUntil)
-		{
-		}
-		else
+		else if (V.Pose != EPose::Fire || Now >= V.PoseUntil) // a firing soldier holds the pose a moment
 		{
 			SetPose(V, Speed > WalkThresholdMps ? EPose::Walk : EPose::Idle, I);
 		}
@@ -265,7 +274,8 @@ void AContentionBattleView::DrawEvents(float Now)
 	const simcore::DataTables* Data = Subsystem->GetData();
 	for (const simcore::CombatEvent& E : Subsystem->ConsumeEvents())
 	{
-		if (!Views.IsValidIndex(static_cast<int32>(E.shooter)) || !Views.IsValidIndex(static_cast<int32>(E.target)))
+		if (!Views.IsValidIndex(static_cast<int32>(E.shooter)) || !Views.IsValidIndex(static_cast<int32>(E.target))
+			|| E.weapon >= Data->weapons.size())
 		{
 			continue;
 		}
@@ -340,7 +350,7 @@ void AContentionBattleView::UpdateCamera(float Now)
 void AContentionBattleView::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!Subsystem || !Subsystem->IsRunning())
+	if (!Subsystem || !Subsystem->IsRunning() || !bAssetsReady)
 	{
 		return;
 	}

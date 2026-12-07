@@ -28,6 +28,8 @@ public:
 	// Loads data/ and starts simcore's mirrored demo skirmish (simcore::submitDemoSkirmish), seed 1.
 	// Returns false and logs why if the data does not load.
 	bool StartDemoBattle();
+	// StartDemoBattle, then replace any battle view in this world with a fresh one.
+	void StartAndShowDemoBattle(UWorld& World);
 
 	bool IsRunning() const { return Sim.IsValid(); }
 	const simcore::World* GetSim() const { return Sim.Get(); }
@@ -43,7 +45,8 @@ public:
 
 private:
 	TUniquePtr<simcore::DataLoadResult> Data;
-	TUniquePtr<simcore::World> Sim;
+	TUniquePtr<simcore::World> Sim; // points into Data: reset it before Data changes
+	TWeakObjectPtr<AActor> View;
 	double Accumulator = 0.0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;

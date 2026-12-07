@@ -26,10 +26,24 @@ bool UContentionSimSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 void UContentionSimSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
-	if (FParse::Param(FCommandLine::Get(), TEXT("ContentionBattle")) && StartDemoBattle())
+	if (FParse::Param(FCommandLine::Get(), TEXT("ContentionBattle")))
 	{
-		InWorld.SpawnActor<AContentionBattleView>();
+		StartAndShowDemoBattle(InWorld);
 	}
+}
+
+void UContentionSimSubsystem::StartAndShowDemoBattle(UWorld& InWorld)
+{
+	// On failure the old battle (if any) keeps running and keeps its view.
+	if (!StartDemoBattle())
+	{
+		return;
+	}
+	if (View.IsValid())
+	{
+		View->Destroy(); // its soldier views index the old world
+	}
+	View = InWorld.SpawnActor<AContentionBattleView>();
 }
 
 bool UContentionSimSubsystem::StartDemoBattle()
@@ -44,14 +58,17 @@ bool UContentionSimSubsystem::StartDemoBattle()
 		}
 		return false;
 	}
-	Data = MoveTemp(Loaded);
-	Sim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1, .data = &Data->tables});
-	if (!simcore::submitDemoSkirmish(*Sim, Data->tables))
+	// Build the new world against the new tables (heap-owned by Loaded, so the pointer survives the move
+	// below); only replace the running battle once it is ready.
+	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1, .data = &Loaded->tables});
+	if (!simcore::submitDemoSkirmish(*NewSim, Loaded->tables))
 	{
 		UE_LOG(LogContention, Error, TEXT("Demo skirmish: a unit it needs is missing from data/units.csv"));
-		Sim.Reset();
 		return false;
 	}
+	Sim.Reset(); // the old world points into the old tables: drop it before them
+	Data = MoveTemp(Loaded);
+	Sim = MoveTemp(NewSim);
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
@@ -82,9 +99,11 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		Accumulator -= TickSeconds;
 		++Steps;
 	}
-	if (Steps == MaxStepsPerFrame)
+	if (Accumulator >= TickSeconds)
 	{
-		Accumulator = 0.0;
+		// Hit the step cap: drop the whole ticks we couldn't run (fall behind rather than freeze), but keep
+		// the fraction so interpolation doesn't snap.
+		Accumulator = FMath::Fmod(Accumulator, TickSeconds);
 	}
 	// Log the hash at fixed points so a run can be checked against `simcli --demo 1 --ticks N`.
 	const simcore::Tick T = Sim->tick();
@@ -134,9 +153,6 @@ FAutoConsoleCommandWithWorld BattleCommand(TEXT("Contention.Battle"),
 			UE_LOG(LogContention, Warning, TEXT("Contention.Battle: run it in a game or PIE world"));
 			return;
 		}
-		if (Subsystem->StartDemoBattle())
-		{
-			World->SpawnActor<AContentionBattleView>();
-		}
+		Subsystem->StartAndShowDemoBattle(*World);
 	}));
 } // namespace

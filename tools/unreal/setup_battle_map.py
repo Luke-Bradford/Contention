@@ -9,14 +9,16 @@ Creates, under /Game (Content/ lives in Perforce, never git):
   /Game/Maps/Battle           a 4 km flat field with sun, sky atmosphere, sky light, clouds and fog
 
 Also prints the mannequin material's parameters and skeleton sockets (used by ContentionBattleView).
-Textures come from D:/Tools/cc0/ambientcg (CC0, fetched by tools/assets/fetch_cc0.py); override with
-CONTENTION_CC0.
+Textures come from the ambientCG folder that tools/assets/fetch_cc0.py fills (CC0). Set CONTENTION_CC0 to
+it first, e.g. on the home server: set CONTENTION_CC0=D:/Tools/cc0/ambientcg
 """
 import os
 
 import unreal
 
-CC0 = os.environ.get("CONTENTION_CC0", "D:/Tools/cc0/ambientcg")
+CC0 = os.environ.get("CONTENTION_CC0")
+if not CC0 or not os.path.isdir(CC0):
+    raise SystemExit("set CONTENTION_CC0 to the ambientCG folder from tools/assets/fetch_cc0.py")
 GROUND_DIR = "/Game/Environment/Ground"
 MAP_PATH = "/Game/Maps/Battle"
 SETS = {"Grass004": "grass", "Ground054": "earth"}  # ambientCG id -> role
