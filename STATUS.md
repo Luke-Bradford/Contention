@@ -27,9 +27,26 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `26cf569c909b9dec`; demo (#3): `simcli --seed 1 --ticks 2400 --data data --demo 1` → `70da61e30c82958b`, same in UE (all since #77 formations) |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Reference: `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed (#12): `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `593203f9c8c1dd1e`; demo (#3): `simcli --seed 1 --ticks 2400 --data data --demo 1` → `f63626009c13a486`, same in UE (all since #103 LOS + spotting) |
+| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103). Running: map 01 loader (#90). Queued: chassis loader #97 → #98, cover #84, suppression #85, formations loader #104, straggler pacing #105 |
+| M1 design data | Merged: combat rules (#78), grey-box map 01 (#89), chassis (#99); validators for both (#88, #93). Open: formations data (#107, closes #76) |
+| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94). Running: #87. Queued: debug overlays #14, map 01 draw #91 |
 
 ## Log
+### 2026-12-07 (session 5c: lanes running)
+- **Merged since #74:** #86 kinematic vehicle movement (closes #13), #89 grey-box map 01 as data (closes #73),
+  #88 combat-rules validator (closes #82), #94 selection and orders (closes #11; WASD pans, X stops),
+  #93 map 01 validator (closes #92), #99 vehicle chassis data (closes #79; placeholder values),
+  #100 AndroidFileServer plugin off (closes #80; no more SecurityToken in `DefaultEngine.ini`),
+  #103 LOS + spotting on the gameplay grid (closes #83). Hashes in the determinism row.
+- **Lead rulings:** formation spacing 5/5/4 m; design data may merge before its validator, but the validator
+  merges before any sim code reads that data (#102 for `formations.csv`); T-SPOT-2 tests the intent and design
+  fixes the spec (#101); the sim lane owns the `SimCore_*.cpp` wrappers.
+- **GitHub Actions outage** lost some PR events; close + reopen re-triggers the checks.
+- **Housekeeping:** finished lane sessions are stopped with `claude stop <id>` before their worktree folders are
+  removed (the folders stay locked while the session lives).
+- **PO taste calls pending:** broken squads ignoring orders while they fall back (`combat.md` §4.4); tank pivot
+  slowed from 30 to 20°/s.
 ### 2026-12-07 (session 5b: sim in Unreal, lanes)
 - **Sim bridge merged (#69, closes #3):** `UContentionSimSubsystem` steps simcore at 20 Hz; `AContentionBattleView`
   draws it with placeholder mannequins, block tanks and debug tracers. Hash parity with simcli. Map built by script:
@@ -129,6 +146,8 @@
 - Created simcore skeleton with determinism + replay tests and `simcli` benchmark.
 
 ## Next up
+0. Lanes (see the M1 rows above): playable grey-box first (map 01 in sim and UE, LOS/cover/suppression,
+   orders, debug overlays), then art. The list below predates the lanes and is kept for the art track.
 1. Claude: **#39 photoreal look-dev in UE 5.8.** First check the current Fab/Megascans licence terms (ADR-0009
    addendum), then write the PO's asset-claim steps, then scaffold the UE project (#2) with a scripted street
    importer. Sim bridge (#3) and UE build workflow + runner design (#5) follow.
