@@ -1,11 +1,38 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Mobility row (data/mobility.csv): steepest grade a mobility class can climb, in percent (rise / run * 100; no trig, ADR-0003).",
+  "title": "Mobility row (data/mobility.csv): one row per ground mobility type. Grade limit for pathfinding plus the chassis numbers for the vehicle mover. Rules: docs/design/vehicles.md.",
   "type": "object",
   "required": ["id", "max_grade_pct"],
   "properties": {
     "id": {"enum": ["foot", "wheeled", "tracked"], "description": "Must match Mobility in simcore/include/simcore/grid.h. Every mobility class exactly once."},
-    "max_grade_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000}
+    "max_grade_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "description": "Steepest grade it can climb, in percent (rise / run * 100; no trig, ADR-0003)."},
+    "accel_ms2": {"type": "number", "minimum": 0, "maximum": 20, "description": "m/s^2 gained while below target speed. 0 only for foot."},
+    "decel_ms2": {"type": "number", "minimum": 0, "maximum": 20, "description": "m/s^2 lost while braking. 0 only for foot."},
+    "turn_rate_degs": {"type": "number", "minimum": 0, "maximum": 180, "description": "Tracked: hull yaw rate in degrees per second at any speed. 0 for foot and wheeled."},
+    "min_turn_radius_m": {"type": "number", "minimum": 0, "maximum": 100, "description": "Wheeled: tightest turn radius in metres. 0 for foot and tracked."},
+    "pivot_angle_deg": {"type": "number", "minimum": 0, "maximum": 90, "description": "Tracked: pivot in place when the goal is more than this many degrees off the nose (10-90). 0 for foot and wheeled."}
   },
+  "allOf": [
+    {
+      "if": {"properties": {"id": {"const": "foot"}}, "required": ["id"]},
+      "then": {"properties": {
+        "accel_ms2": {"const": 0}, "decel_ms2": {"const": 0}, "turn_rate_degs": {"const": 0},
+        "min_turn_radius_m": {"const": 0}, "pivot_angle_deg": {"const": 0}}}
+    },
+    {
+      "if": {"properties": {"id": {"const": "wheeled"}}, "required": ["id"]},
+      "then": {"properties": {
+        "accel_ms2": {"exclusiveMinimum": 0}, "decel_ms2": {"exclusiveMinimum": 0},
+        "turn_rate_degs": {"const": 0}, "min_turn_radius_m": {"exclusiveMinimum": 0},
+        "pivot_angle_deg": {"const": 0}}}
+    },
+    {
+      "if": {"properties": {"id": {"const": "tracked"}}, "required": ["id"]},
+      "then": {"properties": {
+        "accel_ms2": {"exclusiveMinimum": 0}, "decel_ms2": {"exclusiveMinimum": 0},
+        "turn_rate_degs": {"exclusiveMinimum": 0}, "min_turn_radius_m": {"const": 0},
+        "pivot_angle_deg": {"minimum": 10}}}
+    }
+  ],
   "additionalProperties": false
 }
