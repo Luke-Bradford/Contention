@@ -1,0 +1,259 @@
+#include "ContentionCameraSettings.h"
+#include "ContentionHudModel.h"
+#include "ContentionHudSettings.h"
+#include "ContentionOrderSettings.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "simcore/map.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// docs/design/hud.md section 13 (T-HUD-1, 2, 3, 4, 10). Run:
+// UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.Hud;Quit" -unattended -nullrhi
+// -nosplash -log
+
+using namespace ContentionHud;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudNamesTest, "Contention.Hud.Names",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudNamesTest::RunTest(const FString&)
+{
+	// T-HUD-1 on the real data: map 01's demo forces, in file order (= squad order).
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	if (!TestTrue(TEXT("data loads"), Data.ok()))
+	{
+		return false;
+	}
+	const FString ScenarioFile = FPaths::Combine(DataDir, TEXT("maps"), TEXT("greybox_01"), TEXT("scenario_demo.json"));
+	const simcore::ScenarioLoadResult Scenario = simcore::loadScenarioFile(TCHAR_TO_UTF8(*ScenarioFile), Data.tables);
+	if (!TestTrue(TEXT("scenario loads"), Scenario.ok()))
+	{
+		return false;
+	}
+	TArray<FSquadKey> Keys;
+	for (const simcore::ScenarioForce& Force : Scenario.scenario->forces)
+	{
+		Keys.Add({Force.player, Force.unitType});
+	}
+	const auto UnitName = [&Data](uint32 Type) { return FString(UTF8_TO_TCHAR(Data.tables.units[Type].name.c_str())); };
+	const TArray<FSquadName> Names = DisplayNames(Keys, UnitName);
+	const TCHAR* Expected[] = {TEXT("Rifle Squad 1"), TEXT("Rifle Squad 2"), TEXT("Rifle Squad 3"), TEXT("Rifle Squad 4"),
+		TEXT("Weapons Team"), TEXT("Anti-Armour Team"), TEXT("Ardent")};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Expected); ++I)
+	{
+		TestEqual(FString::Printf(TEXT("ADC squad %d"), I), Names[I].Name, FString(Expected[I]));
+	}
+	TestEqual(TEXT("short label is the ordinal"), Names[1].Short, FString(TEXT("2")));
+	TestEqual(TEXT("no ordinal, no short label"), Names[4].Short, FString());
+	TestEqual(TEXT("ordinals count per owner"), Names[7].Name, FString(TEXT("Motor Rifle Squad 1")));
+
+	// A generic squad at index 5.
+	TArray<FSquadKey> Mixed = {{0, 0}, {0, 0}, {1, 0}, {0, 1}, {0, 2}, {0, simcore::kNoUnitType}};
+	const TArray<FSquadName> MixedNames = DisplayNames(Mixed, [](uint32 Type) { return FString::Printf(TEXT("T%u"), Type); });
+	TestEqual(TEXT("generic squad"), MixedNames[5].Name, FString(TEXT("Squad 5")));
+	TestEqual(TEXT("other owner's single squad has no number"), MixedNames[2].Name, FString(TEXT("T0")));
+	TestEqual(TEXT("own pair numbered"), MixedNames[1].Name, FString(TEXT("T0 2")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudGlyphTest, "Contention.Hud.Glyphs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudGlyphTest::RunTest(const FString&)
+{
+	using simcore::UnitClass;
+	using simcore::UnitRole;
+	TestTrue(TEXT("rifle"), GlyphFor(UnitClass::Infantry, UnitRole::Rifle).Kind == EGlyph::Infantry);
+	TestTrue(TEXT("mg"), GlyphFor(UnitClass::Infantry, UnitRole::MachineGun).Kind == EGlyph::MachineGun);
+	TestTrue(TEXT("at"), GlyphFor(UnitClass::Infantry, UnitRole::AntiTank).Kind == EGlyph::AntiTank);
+	TestTrue(TEXT("role the table lacks draws the class glyph"),
+		GlyphFor(UnitClass::Infantry, UnitRole::Logistics).Kind == EGlyph::Infantry);
+	TestTrue(TEXT("engineer"), GlyphFor(UnitClass::Engineer, UnitRole::Engineer).Kind == EGlyph::Engineer);
+	TestTrue(TEXT("mbt"), GlyphFor(UnitClass::Mbt, UnitRole::Mbt).Kind == EGlyph::Tracked);
+	TestTrue(TEXT("ifv"), GlyphFor(UnitClass::Ifv, UnitRole::Ifv).Kind == EGlyph::Armoured);
+	TestTrue(TEXT("apc"), GlyphFor(UnitClass::Apc, UnitRole::Apc).Kind == EGlyph::Armoured);
+	const FGlyph Truck = GlyphFor(UnitClass::Truck, UnitRole::Logistics);
+	TestTrue(TEXT("truck is a letter"), Truck.Kind == EGlyph::Letter && Truck.Letter == TEXT('T'));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudStateTest, "Contention.Hud.State",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudStateTest::RunTest(const FString&)
+{
+	// T-HUD-2: hud.md section 5.2's worked examples.
+	TestTrue(TEXT("9 living, 5 pinned, 2 suppressed"), SquadState(false, {9, 5, 2}) == ESquadState::Pinned);
+	TestTrue(TEXT("8 living, 3 pinned, 1 suppressed"), SquadState(false, {8, 3, 1}) == ESquadState::Suppressed);
+	TestTrue(TEXT("MG team, 3 living, 1 pinned"), SquadState(false, {3, 1, 0}) == ESquadState::Ok);
+	TestTrue(TEXT("MG team, 2 living, 1 pinned"), SquadState(false, {2, 1, 0}) == ESquadState::Pinned);
+	TestTrue(TEXT("broken wins over everything"), SquadState(true, {9, 9, 0}) == ESquadState::Broken);
+	TestTrue(TEXT("broken with nothing else"), SquadState(true, {9, 0, 0}) == ESquadState::Broken);
+	TestTrue(TEXT("a vehicle squad is OK"), SquadState(false, {0, 0, 0}) == ESquadState::Ok);
+	TestTrue(TEXT("nobody suppressed"), SquadState(false, {9, 0, 0}) == ESquadState::Ok);
+	// "An all-dead squad is not drawn": the HUD skips squads with no living member (leader == kNoSoldier), checked in
+	// game; the controller already drops them from the selection (#94).
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudOrderLabelTest, "Contention.Hud.OrderLabel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudOrderLabelTest::RunTest(const FString&)
+{
+	// T-HUD-3: each rule of hud.md section 5.3 in precedence order.
+	constexpr uint32 Window = 100;
+	FOrderInputs In;
+	In.bBroken = true;
+	In.bMoving = true;
+	In.bFallingBack = true;
+	In.Pace = EPace::Fast;
+	In.TicksSinceContactHalt = 0;
+	TestEqual(TEXT("broken and moving"), OrderLabel(In, Window), FString(TEXT("Broken: running")));
+	TestEqual(TEXT("broken word"), OrderWord(In, Window), FString(TEXT("Broken")));
+	In.bMoving = false;
+	TestEqual(TEXT("broken, still"), OrderLabel(In, Window), FString(TEXT("Broken")));
+	In.bBroken = false;
+	In.bMoving = true;
+	TestEqual(TEXT("falling back beats moving"), OrderLabel(In, Window), FString(TEXT("Falling back")));
+	TestEqual(TEXT("falling back word"), OrderWord(In, Window), FString(TEXT("Back")));
+	In.bFallingBack = false;
+	TestEqual(TEXT("moving fast"), OrderLabel(In, Window), FString(TEXT("Moving fast")));
+	In.Pace = EPace::Careful;
+	TestEqual(TEXT("moving careful"), OrderLabel(In, Window), FString(TEXT("Moving careful")));
+	TestEqual(TEXT("careful word"), OrderWord(In, Window), FString(TEXT("Careful")));
+	In.Pace = EPace::Normal;
+	TestEqual(TEXT("moving"), OrderLabel(In, Window), FString(TEXT("Moving")));
+	In.bMoving = false;
+	TestEqual(TEXT("contact halt just now"), OrderLabel(In, Window), FString(TEXT("Halted: contact")));
+	In.TicksSinceContactHalt = 100;
+	TestEqual(TEXT("contact halt 100 steps ago"), OrderLabel(In, Window), FString(TEXT("Halted: contact")));
+	TestEqual(TEXT("halt word"), OrderWord(In, Window), FString(TEXT("Halt")));
+	In.TicksSinceContactHalt = 101;
+	TestEqual(TEXT("gone 101 steps after"), OrderLabel(In, Window), FString(TEXT("Holding")));
+	In.TicksSinceContactHalt = NoContactHalt;
+	TestEqual(TEXT("holding"), OrderLabel(In, Window), FString(TEXT("Holding")));
+	TestEqual(TEXT("hold word"), OrderWord(In, Window), FString(TEXT("Hold")));
+
+	// Move-line colours (hud.md 7.2).
+	FOrderInputs Line;
+	Line.bMoving = true;
+	TestTrue(TEXT("normal line"), MoveLineFor(Line) == EMoveLine::Normal);
+	Line.Pace = EPace::Fast;
+	TestTrue(TEXT("fast line"), MoveLineFor(Line) == EMoveLine::Fast && !IsDashed(EMoveLine::Fast));
+	Line.Pace = EPace::Careful;
+	TestTrue(TEXT("careful line dashed"), MoveLineFor(Line) == EMoveLine::Careful && IsDashed(EMoveLine::Careful));
+	Line.bBroken = true;
+	TestTrue(TEXT("broken run is a fall-back line"), MoveLineFor(Line) == EMoveLine::FallBack);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudDeclutterTest, "Contention.Hud.Declutter",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudDeclutterTest::RunTest(const FString&)
+{
+	// T-HUD-4: own icons 28 x 18 px, gap 2 px, at most 3 moves.
+	const FVector2D Size(28, 18);
+	const FVector2D Anchor(400, 300);
+	TArray<FIconBox> Icons;
+	for (uint32 Q = 0; Q < 4; ++Q)
+	{
+		Icons.Add({Anchor, Size, false, Q});
+	}
+	TArray<FVector2D> At = Declutter(Icons, 2.f, 3);
+	TestEqual(TEXT("first stays"), At[0].Y, 300.0);
+	TestEqual(TEXT("second up one"), At[1].Y, 280.0);
+	TestEqual(TEXT("third up two"), At[2].Y, 260.0);
+	TestEqual(TEXT("fourth up three"), At[3].Y, 240.0);
+	TestEqual(TEXT("x untouched"), At[3].X, 400.0);
+
+	Icons.Add({Anchor, Size, false, 4});
+	At = Declutter(Icons, 2.f, 3);
+	TestEqual(TEXT("fifth: three moves, then placed anyway"), At[4].Y, 240.0);
+	Icons.Pop();
+
+	Icons[3].bSelected = true;
+	At = Declutter(Icons, 2.f, 3);
+	TestEqual(TEXT("selected placed first"), At[3].Y, 300.0);
+	TestEqual(TEXT("then squad 0"), At[0].Y, 280.0);
+	TestEqual(TEXT("then squad 1"), At[1].Y, 260.0);
+	TestEqual(TEXT("then squad 2"), At[2].Y, 240.0);
+
+	// Nearest the camera (largest y) first; a selected icon only moves for another selected icon.
+	TArray<FIconBox> Two = {{FVector2D(400, 300), Size, false, 0}, {FVector2D(400, 305), Size, false, 1}};
+	At = Declutter(Two, 2.f, 3);
+	TestEqual(TEXT("lower on screen placed first"), At[1].Y, 305.0);
+	TestEqual(TEXT("the other moves up from its own anchor"), At[0].Y, 280.0);
+	TArray<FIconBox> Apart = {{FVector2D(100, 300), Size, false, 0}, {FVector2D(200, 300), Size, false, 1}};
+	At = Declutter(Apart, 2.f, 3);
+	TestEqual(TEXT("no overlap, no move"), At[1].Y, 300.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudClipTest, "Contention.Hud.Clip",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudClipTest::RunTest(const FString&)
+{
+	// Dashed move lines are clipped to the canvas first (a far projection must not become millions of dashes).
+	const FBox2D Screen(FVector2D(0, 0), FVector2D(1600, 900));
+	double Enter = -1.0;
+	double Leave = -1.0;
+	TestTrue(TEXT("inside: whole segment"), ClipSegment({100, 100}, {200, 200}, Screen, Enter, Leave));
+	TestEqual(TEXT("inside enter"), Enter, 0.0);
+	TestEqual(TEXT("inside leave"), Leave, 1.0);
+	TestTrue(TEXT("far end off screen"), ClipSegment({800, 450}, {800, 1.0e9}, Screen, Enter, Leave));
+	TestTrue(TEXT("leaves at the bottom edge"), FMath::IsNearlyEqual(Leave * 1.0e9, 450.0, 1.0));
+	TestTrue(TEXT("both ends off, crossing"), ClipSegment({-100, 450}, {1700, 450}, Screen, Enter, Leave));
+	TestTrue(TEXT("crossing enter"), FMath::IsNearlyEqual(Enter, 100.0 / 1800.0, 1e-9));
+	TestTrue(TEXT("crossing leave"), FMath::IsNearlyEqual(Leave, 1700.0 / 1800.0, 1e-9));
+	TestFalse(TEXT("all off screen"), ClipSegment({-100, -100}, {-50, 2000}, Screen, Enter, Leave));
+	TestFalse(TEXT("parallel outside"), ClipSegment({-10, 0}, {-10, 900}, Screen, Enter, Leave));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudButtonsTest, "Contention.Hud.Buttons",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudButtonsTest::RunTest(const FString&)
+{
+	// Orders the sim has today: Move and Stop. The rest light up with #118-#120.
+	TestTrue(TEXT("move"), IsButtonAvailable(EOrderButton::Move));
+	TestTrue(TEXT("stop"), IsButtonAvailable(EOrderButton::Stop));
+	TestFalse(TEXT("fast (#118)"), IsButtonAvailable(EOrderButton::Fast));
+	TestFalse(TEXT("hold fire (#119)"), IsButtonAvailable(EOrderButton::HoldFire));
+	TestFalse(TEXT("fall back (#120)"), IsButtonAvailable(EOrderButton::FallBack));
+	TestEqual(TEXT("fall back is in the first row (0)"), ButtonRow(EOrderButton::FallBack), 0);
+	TestEqual(TEXT("fire modes are in the second row (1)"), ButtonRow(EOrderButton::FireAtWill), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudKeysTest, "Contention.Hud.Keys",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudKeysTest::RunTest(const FString&)
+{
+	// T-HUD-10: the shipped ini passes; Space on a camera action or Alt on an order fails.
+	const UContentionOrderSettings* Shipped = GetDefault<UContentionOrderSettings>();
+	const UContentionCameraSettings* Camera = GetDefault<UContentionCameraSettings>();
+	TestEqual(TEXT("shipped order settings"), Shipped->Validate(Camera), FString());
+	TestEqual(TEXT("shipped HUD settings"), GetDefault<UContentionHudSettings>()->Validate(), FString());
+
+	UContentionCameraSettings* BadCamera = DuplicateObject(Camera, GetTransientPackage());
+	BadCamera->ToggleFollowKeys.Add(EKeys::SpaceBar);
+	TestTrue(TEXT("Space on a camera action"), !Shipped->Validate(BadCamera).IsEmpty());
+
+	UContentionOrderSettings* BadOrders = DuplicateObject(Shipped, GetTransientPackage());
+	BadOrders->StopKeys.Add(EKeys::LeftAlt);
+	TestTrue(TEXT("Alt on an order"), !BadOrders->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* NoCancel = DuplicateObject(Shipped, GetTransientPackage());
+	NoCancel->CancelKeys.Reset();
+	TestTrue(TEXT("Esc (cancel) needs a key"), !NoCancel->Validate(Camera).IsEmpty());
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

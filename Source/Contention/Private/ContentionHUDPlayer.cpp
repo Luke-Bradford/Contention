@@ -1,0 +1,816 @@
+// Player HUD, part 1 (#138, docs/design/hud.md "U-HUD1"): squad icons, the selection panel, the order bar and the cursor
+// text. Everything drawn here is read from simcore (positions only through the battle view) and the player
+// controller's presentation state; nothing is sent back to the sim except through the controller's orders (CLAUDE.md
+// rule 3). The rules (names, states, labels, declutter) are in ContentionHudModel.h, tested on their own.
+//
+// Not built yet, drawn as their defaults until the sim exposes them (each TODO names the issue):
+// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118). Enemy icons and fog
+// of war are #139; toasts #140.
+
+#include "CanvasItem.h"
+#include "Contention.h"
+#include "ContentionBattleView.h"
+#include "ContentionCoords.h"
+#include "ContentionFactions.h"
+#include "ContentionHUD.h"
+#include "ContentionHudSettings.h"
+#include "ContentionOrderSettings.h"
+#include "ContentionPlayerController.h"
+#include "ContentionSimSubsystem.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/World.h"
+#include "simcore/world.h"
+
+using namespace ContentionHud;
+
+namespace
+{
+using ContentionCoords::CmPerMetre;
+const FLinearColor White(1.f, 1.f, 1.f, 1.f);
+const FLinearColor Shadow(0.f, 0.f, 0.f, 0.8f);
+const FLinearColor EmptyPip(0.15f, 0.15f, 0.15f, 0.9f);
+constexpr int32 OvalSegments = 16;
+// Spacing inside the cards and bar (reference px). The sizes hud.md fixes, and the ones worth tuning, are in
+// UContentionHudSettings; these and the stroke widths and glyph geometry below (1-5 px) only lay things out.
+constexpr float CardPadPixels = 8.f;   // card edge to content, and text after a frame or strength bar
+constexpr float CardRowPixels = 18.f;  // one text row on the big card
+constexpr float SmallPadPixels = 6.f;  // small-card and summary padding, key-label gap
+constexpr float ColumnGapPixels = 12.f; // between text columns on a line
+
+FLinearColor Lin(const FColor& C)
+{
+	return FLinearColor::FromSRGBColor(C);
+}
+
+FLinearColor WithAlpha(FLinearColor C, float A)
+{
+	C.A *= A;
+	return C;
+}
+
+bool IsSuppressibleClass(const simcore::DataTables* Data, uint32 Type)
+{
+	// combat.md 4: infantry and engineers (and generic soldiers, which count as infantry) can be suppressed.
+	if (!Data || Type >= Data->units.size())
+	{
+		return true;
+	}
+	const simcore::UnitClass C = Data->units[Type].unitClass;
+	return C == simcore::UnitClass::Infantry || C == simcore::UnitClass::Engineer;
+}
+} // namespace
+
+// One own squad as the HUD shows it this frame.
+struct AContentionHUD::FSquadView
+{
+	uint32 Index = 0;
+	uint32 Owner = 0;
+	uint32 Leader = simcore::kNoSoldier;
+	bool bSelected = false;
+	bool bHover = false;
+	bool bVehicle = false;   // a one-member squad of a driving class: hp bar instead of pips
+	int32 Living = 0;
+	int32 Total = 0;
+	float HpFraction = 1.f;  // vehicles: soldierHp / units.csv hp
+	FStateCounts Counts;
+	ESquadState State = ESquadState::Ok;
+	FOrderInputs Order;
+	EFireMode FireMode = EFireMode::FireAtWill; // TODO(#119): simcore::Squad::fireMode
+	bool bEngaging = false;                     // TODO(#119): simcore::Squad::focusSquad
+	bool bUnderFire = false;
+	FVector Anchor = FVector::ZeroVector; // world, cm: where the icon's bottom centre sits
+	uint32 UnitType = simcore::kNoUnitType;
+};
+
+bool AContentionHUD::LoadHudSettings()
+{
+	if (!bHudSettingsChecked)
+	{
+		bHudSettingsChecked = true;
+		const UContentionHudSettings* Config = GetDefault<UContentionHudSettings>();
+		const FString Problem = Config->Validate();
+		if (Problem.IsEmpty())
+		{
+			HudSettings = Config;
+		}
+		else
+		{
+			UE_LOG(LogContention, Error, TEXT("HUD: [/Script/Contention.ContentionHudSettings] in Config/DefaultGame.ini "
+											  "is unusable (%s); no player HUD."),
+				*Problem);
+		}
+	}
+	return HudSettings != nullptr;
+}
+
+void AContentionHUD::RefreshIdentity(const UContentionSimSubsystem& Sim)
+{
+	if (IdentityBattle == Sim.GetBattleSerial() && Names.Num() == static_cast<int32>(Sim.GetSim()->squads().size()))
+	{
+		return;
+	}
+	// Once per battle (and again if squads were added): names in squad index order (hud.md 4).
+	IdentityBattle = Sim.GetBattleSerial();
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	TArray<FSquadKey> Keys;
+	Glyphs.Reset();
+	for (const simcore::Squad& S : World.squads())
+	{
+		const uint32 Type = S.members.empty() ? simcore::kNoUnitType : World.soldierUnitType(S.members[0]);
+		const bool bTyped = Data && Type < Data->units.size();
+		Keys.Add({S.owner, bTyped ? Type : simcore::kNoUnitType});
+		Glyphs.Add(bTyped ? GlyphFor(Data->units[Type].unitClass, Data->units[Type].role)
+						  : GlyphFor(simcore::UnitClass::Infantry, simcore::UnitRole::Rifle));
+	}
+	Names = DisplayNames(Keys, [Data](uint32 Type) { return FString(UTF8_TO_TCHAR(Data->units[Type].name.c_str())); });
+
+	const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
+	const TArray<FString> Factions = ContentionFactions::PlayerFactions(World, Data, Sim.GetScenario());
+	PlayerColours.Reset();
+	PlayerShortIds.Reset();
+	for (const FString& Faction : Factions)
+	{
+		const FLinearColor* Colour = Colours.Find(Faction);
+		PlayerColours.Add(Colour ? *Colour : Lin(HudSettings->NoFactionColour));
+		PlayerShortIds.Add(Faction.ToUpper());
+	}
+}
+
+void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<FSquadView>& Out) const
+{
+	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
+	const AContentionBattleView* View = Sim.GetBattleView();
+	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	const simcore::Tick Now = World.tick();
+	const auto& Squads = World.squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		const simcore::Squad& S = Squads[Q];
+		FVector LeaderAt;
+		if (static_cast<int32>(S.owner) != Orders->LocalPlayer || S.leader == simcore::kNoSoldier || !View
+			|| !View->GetSoldierLocation(S.leader, LeaderAt))
+		{
+			continue; // enemy icons are #139; an all-dead squad is not drawn (T-HUD-2)
+		}
+		FSquadView V;
+		V.Index = Q;
+		V.Owner = S.owner;
+		V.Leader = S.leader;
+		V.bSelected = PC && PC->GetSelection().Contains(Q);
+		V.bHover = PC && PC->GetHoverSquad() == static_cast<int32>(Q);
+		V.Total = static_cast<int32>(S.members.size());
+		V.UnitType = World.soldierUnitType(S.members[0]);
+		V.bVehicle = S.members.size() == 1 && World.soldierIsVehicle(S.members[0]);
+		for (uint32 M : S.members)
+		{
+			if (!World.soldierAlive(M))
+			{
+				continue;
+			}
+			++V.Living;
+			if (IsSuppressibleClass(Data, World.soldierUnitType(M)))
+			{
+				++V.Counts.Living;
+				const simcore::SuppressionState St = World.soldierSuppressionState(M);
+				V.Counts.Pinned += St == simcore::SuppressionState::Pinned ? 1 : 0;
+				V.Counts.Suppressed += St == simcore::SuppressionState::Suppressed ? 1 : 0;
+			}
+			const simcore::Tick ShotAt = Sim.GetLastShotAtTick(M);
+			if (ShotAt != simcore::kNeverTick && Now - ShotAt <= static_cast<simcore::Tick>(HudSettings->UnderFireTicks))
+			{
+				V.bUnderFire = true;
+			}
+		}
+		if (V.bVehicle && Data && V.UnitType < Data->units.size() && Data->units[V.UnitType].hp > 0)
+		{
+			V.HpFraction = FMath::Clamp(static_cast<float>(World.soldierHp(S.members[0]))
+					/ static_cast<float>(Data->units[V.UnitType].hp), 0.f, 1.f);
+		}
+		V.State = SquadState(S.broken, V.Counts);
+		V.Order.bBroken = S.broken;
+		V.Order.bMoving = S.moving;
+		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
+		// TODO(#118): V.Order.TicksSinceContactHalt from the ContactHalt event.
+		const float Up = V.bVehicle ? HudSettings->VehicleAnchorUpMetres : HudSettings->AnchorUpMetres;
+		V.Anchor = LeaderAt + FVector(0.f, 0.f, Up * CmPerMetre);
+		Out.Add(V);
+	}
+}
+
+FContentionHudHit AContentionHUD::HitTest(FVector2D Pixel) const
+{
+	for (int32 I = Hits.Num() - 1; I >= 0; --I)
+	{
+		if (Hits[I].Rect.IsInside(Pixel))
+		{
+			return Hits[I].Hit;
+		}
+	}
+	return {};
+}
+
+void AContentionHUD::DrawPlayerHud()
+{
+	Hits.Reset();
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	if (!Canvas || !Sim || !Sim->IsRunning() || !Sim->GetBattleView() || !LoadHudSettings())
+	{
+		return;
+	}
+	Scale = Canvas->ClipY / HudSettings->ReferenceHeightPixels;
+	RefreshIdentity(*Sim);
+	TArray<FSquadView> Squads;
+	BuildSquadViews(*Sim, Squads);
+	DrawIcons(Squads);
+	DrawPanel(Squads);
+	DrawCursorText();
+}
+
+// --- Primitives ----------------------------------------------------------------------------------------------------
+
+FVector2D AContentionHUD::TextSizePx(const FString& Text, float PxRef) const
+{
+	UFont* Font = GEngine->GetSmallFont();
+	const float TextScale = Px(PxRef) / FMath::Max(1.f, Font->GetMaxCharHeight());
+	float W = 0.f;
+	float H = 0.f;
+	const_cast<AContentionHUD*>(this)->GetTextSize(Text, W, H, Font, TextScale);
+	return FVector2D(W, H);
+}
+
+float AContentionHUD::DrawTextPx(const FString& Text, float X, float Y, float PxRef, const FLinearColor& Colour)
+{
+	UFont* Font = GEngine->GetSmallFont();
+	const float TextScale = Px(PxRef) / FMath::Max(1.f, Font->GetMaxCharHeight());
+	DrawText(Text, WithAlpha(Shadow, Colour.A), X + 1.f, Y + 1.f, Font, TextScale); // readable over any ground
+	DrawText(Text, Colour, X, Y, Font, TextScale);
+	return TextSizePx(Text, PxRef).X;
+}
+
+void AContentionHUD::DrawBox(const FBox2D& R, const FLinearColor& Colour, float Thickness)
+{
+	DrawLine(R.Min.X, R.Min.Y, R.Max.X, R.Min.Y, Colour, Thickness);
+	DrawLine(R.Max.X, R.Min.Y, R.Max.X, R.Max.Y, Colour, Thickness);
+	DrawLine(R.Max.X, R.Max.Y, R.Min.X, R.Max.Y, Colour, Thickness);
+	DrawLine(R.Min.X, R.Max.Y, R.Min.X, R.Min.Y, Colour, Thickness);
+}
+
+FLinearColor AContentionHUD::StateColour(ESquadState State) const
+{
+	switch (State)
+	{
+	case ESquadState::Suppressed:
+		return Lin(HudSettings->SuppressedColour);
+	case ESquadState::Pinned:
+		return Lin(HudSettings->PinnedColour);
+	case ESquadState::Broken:
+		return Lin(HudSettings->BrokenColour);
+	case ESquadState::Ok:
+		break;
+	}
+	return White;
+}
+
+void AContentionHUD::DrawGlyph(const FGlyph& Glyph, const FBox2D& R, const FLinearColor& Colour)
+{
+	const float T = FMath::Max(1.f, Px(1.2f));
+	const FVector2D C = R.GetCenter();
+	const FVector2D E = R.GetExtent();
+	auto Cross = [&](const FBox2D& B) {
+		DrawLine(B.Min.X, B.Min.Y, B.Max.X, B.Max.Y, Colour, T);
+		DrawLine(B.Min.X, B.Max.Y, B.Max.X, B.Min.Y, Colour, T);
+	};
+	auto Oval = [&](FVector2D Radius) {
+		FVector2D Prev = C + FVector2D(Radius.X, 0.0);
+		for (int32 I = 1; I <= OvalSegments; ++I)
+		{
+			const double A = 2.0 * PI * I / OvalSegments;
+			const FVector2D Next = C + FVector2D(Radius.X * FMath::Cos(A), Radius.Y * FMath::Sin(A));
+			DrawLine(Prev.X, Prev.Y, Next.X, Next.Y, Colour, T);
+			Prev = Next;
+		}
+	};
+	switch (Glyph.Kind)
+	{
+	case EGlyph::Infantry:
+		Cross(R);
+		break;
+	case EGlyph::MachineGun:
+	{
+		Cross(R);
+		const float D = Px(3.f);
+		DrawRect(Colour, C.X - D * 0.5f, C.Y + E.Y * 0.45f - D * 0.5f, D, D);
+		break;
+	}
+	case EGlyph::AntiTank:
+		DrawLine(R.Min.X, R.Max.Y, C.X, R.Min.Y, Colour, T);
+		DrawLine(C.X, R.Min.Y, R.Max.X, R.Max.Y, Colour, T);
+		break;
+	case EGlyph::Engineer:
+		Cross(R);
+		DrawLine(R.Min.X, R.Min.Y + Px(2.f), R.Max.X, R.Min.Y + Px(2.f), Colour, T);
+		break;
+	case EGlyph::Tracked:
+		Oval(E * FVector2D(0.85, 0.6));
+		break;
+	case EGlyph::Armoured:
+		Oval(E * FVector2D(0.85, 0.6));
+		Cross(FBox2D(C - E * FVector2D(0.5, 0.4), C + E * FVector2D(0.5, 0.4)));
+		break;
+	case EGlyph::Letter:
+	{
+		const FString Letter = FString::Chr(Glyph.Letter);
+		const FVector2D Size = TextSizePx(Letter, HudSettings->TextPixels);
+		DrawTextPx(Letter, C.X - Size.X * 0.5f, C.Y - Size.Y * 0.5f, HudSettings->TextPixels, Colour);
+		break;
+	}
+	}
+}
+
+void AContentionHUD::DrawUnitFrame(const FBox2D& R, const FGlyph& Glyph, const FString& Short, const FLinearColor& Colour)
+{
+	const FVector2D Size = R.GetSize();
+	DrawRect(WithAlpha(Colour, HudSettings->FrameOpacity), R.Min.X, R.Min.Y, Size.X, Size.Y);
+	DrawBox(R, White, FMath::Max(1.f, Px(1.f)));
+	const float Inset = Px(2.f);
+	if (Short.IsEmpty())
+	{
+		DrawGlyph(Glyph, FBox2D(R.Min + Inset, R.Max - Inset), White);
+		return;
+	}
+	// Glyph in the left square, the short label to its right (hud.md 7.1: "✕ 2").
+	const float Square = Size.Y;
+	DrawGlyph(Glyph, FBox2D(R.Min + Inset, FVector2D(R.Min.X + Square - Inset, R.Max.Y - Inset)), White);
+	const FVector2D TextSize = TextSizePx(Short, HudSettings->TextPixels);
+	const float LabelX = R.Min.X + Square + (Size.X - Square - TextSize.X) * 0.5f;
+	DrawTextPx(Short, LabelX, R.Min.Y + (Size.Y - TextSize.Y) * 0.5f, HudSettings->TextPixels, White);
+}
+
+void AContentionHUD::DrawStrength(const FSquadView& Q, float CentreX, float Top, float PipScale)
+{
+	const FVector2D Bar = HudSettings->HpBarPixels * PipScale;
+	auto DrawBar = [&](float Fraction) {
+		const float W = Px(Bar.X);
+		const float H = Px(Bar.Y);
+		DrawRect(EmptyPip, CentreX - W * 0.5f, Top, W, H);
+		DrawRect(White, CentreX - W * 0.5f, Top, W * Fraction, H);
+	};
+	if (Q.bVehicle)
+	{
+		DrawBar(Q.HpFraction);
+		return;
+	}
+	if (Q.Total > HudSettings->MaxPips)
+	{
+		DrawBar(Q.Total > 0 ? static_cast<float>(Q.Living) / static_cast<float>(Q.Total) : 0.f);
+		return;
+	}
+	const float W = Px(HudSettings->PipPixels.X * PipScale);
+	const float H = Px(HudSettings->PipPixels.Y * PipScale);
+	const float Gap = Px(HudSettings->PipGapPixels * PipScale);
+	const float Span = Q.Total * W + FMath::Max(0, Q.Total - 1) * Gap;
+	float X = CentreX - Span * 0.5f;
+	// Filled first: which member died does not matter to the player, how many are left does.
+	for (int32 I = 0; I < Q.Total; ++I)
+	{
+		DrawRect(I < Q.Living ? White : EmptyPip, X, Top, W, H);
+		X += W + Gap;
+	}
+}
+
+void AContentionHUD::DrawStateGlyph(ESquadState State, FVector2D BottomCentre)
+{
+	const float Size = Px(HudSettings->StateGlyphPixels);
+	const FLinearColor Colour = StateColour(State);
+	const float T = FMath::Max(1.5f, Px(2.f));
+	auto Chevron = [&](float Bottom) {
+		const float H = Size * 0.4f;
+		DrawLine(BottomCentre.X - Size * 0.5f, Bottom - H, BottomCentre.X, Bottom, Colour, T);
+		DrawLine(BottomCentre.X, Bottom, BottomCentre.X + Size * 0.5f, Bottom - H, Colour, T);
+	};
+	switch (State)
+	{
+	case ESquadState::Ok:
+		return;
+	case ESquadState::Suppressed:
+		Chevron(BottomCentre.Y);
+		return;
+	case ESquadState::Pinned:
+		Chevron(BottomCentre.Y);
+		Chevron(BottomCentre.Y - Size * 0.45f);
+		return;
+	case ESquadState::Broken:
+	{
+		// Flashes at BrokenFlashHz: on for the first half of each period.
+		const float Phase = FMath::Frac(GetWorld()->GetRealTimeSeconds() * HudSettings->BrokenFlashHz);
+		if (Phase >= 0.5f)
+		{
+			return;
+		}
+		FCanvasTriangleItem Tri(FVector2D(BottomCentre.X - Size * 0.6f, BottomCentre.Y),
+			FVector2D(BottomCentre.X + Size * 0.6f, BottomCentre.Y), FVector2D(BottomCentre.X, BottomCentre.Y - Size * 1.1f),
+			GWhiteTexture);
+		Tri.SetColor(Colour);
+		Canvas->DrawItem(Tri);
+		const FVector2D Bang = TextSizePx(TEXT("!"), HudSettings->TextPixels);
+		DrawTextPx(TEXT("!"), BottomCentre.X - Bang.X * 0.5f, BottomCentre.Y - Size * 0.95f, HudSettings->TextPixels,
+			White);
+		return;
+	}
+	}
+}
+
+// --- Icons (hud.md 7.1) --------------------------------------------------------------------------------------------
+
+void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
+{
+	const FVector2D Frame = HudSettings->IconFramePixels * Scale;
+	TArray<FIconBox> Boxes;
+	TArray<const FSquadView*> Shown;
+	for (const FSquadView& Q : Squads)
+	{
+		const FVector S = Project(Q.Anchor, false);
+		if (S.Z <= 0.f) // behind the camera
+		{
+			continue;
+		}
+		Boxes.Add({FVector2D(S.X, S.Y), Frame, Q.bSelected, Q.Index});
+		Shown.Add(&Q);
+	}
+	const TArray<FVector2D> At = Declutter(Boxes, Px(HudSettings->DeclutterGapPixels), HudSettings->DeclutterMaxMoves);
+	for (int32 I = 0; I < Shown.Num(); ++I)
+	{
+		const FSquadView& Q = *Shown[I];
+		const FVector2D Bottom = At[I];
+		const FBox2D Rect(Bottom - FVector2D(Frame.X * 0.5, Frame.Y), Bottom + FVector2D(Frame.X * 0.5, 0.0));
+		if (!Bottom.Equals(Boxes[I].Anchor, 0.5))
+		{
+			DrawLine(Bottom.X, Bottom.Y, Boxes[I].Anchor.X, Boxes[I].Anchor.Y, White, 1.f); // moved: tie it to its squad
+		}
+		const FLinearColor Colour =
+			PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
+		DrawUnitFrame(Rect, Glyphs[Q.Index], Names[Q.Index].Short, Colour);
+		if (Q.bSelected)
+		{
+			const float O = Px(2.f);
+			DrawBox(FBox2D(Rect.Min - O, Rect.Max + O), SelectionGreen, Px(2.f));
+		}
+		if (Q.bUnderFire)
+		{
+			// Brackets either side of the frame: this squad is being shot at.
+			const float Gap = Px(4.f);
+			const float Arm = Px(3.f);
+			const float T = FMath::Max(1.f, Px(1.5f));
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const float X = Side < 0 ? Rect.Min.X - Gap : Rect.Max.X + Gap;
+				DrawLine(X, Rect.Min.Y, X, Rect.Max.Y, White, T);
+				DrawLine(X, Rect.Min.Y, X - Side * Arm, Rect.Min.Y, White, T);
+				DrawLine(X, Rect.Max.Y, X - Side * Arm, Rect.Max.Y, White, T);
+			}
+		}
+		DrawStrength(Q, Bottom.X, Bottom.Y + Px(2.f), 1.f);
+		const float GlyphBottom = Rect.Min.Y - Px(3.f);
+		DrawStateGlyph(Q.State, FVector2D(Bottom.X, GlyphBottom));
+		if (Q.bHover)
+		{
+			DrawBox(FBox2D(Rect.Min - 1.f, Rect.Max + 1.f), White, 1.f);
+			const FString& Name = Names[Q.Index].Name;
+			const FVector2D Size = TextSizePx(Name, HudSettings->NamePixels);
+			const float NameBottom = GlyphBottom - (Q.State == ESquadState::Ok ? 0.f : Px(HudSettings->StateGlyphPixels + 2.f));
+			DrawTextPx(Name, Bottom.X - Size.X * 0.5f, NameBottom - Size.Y, HudSettings->NamePixels, White);
+		}
+		FContentionHudHit Hit;
+		Hit.Kind = FContentionHudHit::EKind::Icon;
+		Hit.Squads = {Q.Index};
+		Hits.Add({Rect, Hit});
+	}
+}
+
+// --- Selection panel (hud.md 5) and order bar (6.1) ------------------------------------------------------------------
+
+void AContentionHUD::DrawPanel(const TArray<FSquadView>& Squads)
+{
+	TArray<const FSquadView*> Selected;
+	for (const FSquadView& Q : Squads)
+	{
+		if (Q.bSelected)
+		{
+			Selected.Add(&Q); // squad index order: Squads is
+		}
+	}
+	if (Selected.IsEmpty())
+	{
+		return;
+	}
+	const float M = Px(HudSettings->MarginPixels);
+	const float Bottom = Canvas->ClipY - M;
+	if (Selected.Num() == 1)
+	{
+		DrawBigCard(*Selected[0], FVector2D(M, Bottom - Px(HudSettings->BigCardPixels.Y)));
+	}
+	else if (Selected.Num() <= HudSettings->MaxSmallCards)
+	{
+		// Rows of SmallCardsPerRow, first row on top, so the cards stay clear of the order bar in the middle.
+		const int32 PerRow = HudSettings->SmallCardsPerRow;
+		const int32 Rows = (Selected.Num() + PerRow - 1) / PerRow;
+		const float StepX = Px(HudSettings->SmallCardPixels.X + HudSettings->SmallCardGapPixels);
+		const float StepY = Px(HudSettings->SmallCardPixels.Y + HudSettings->SmallCardGapPixels);
+		const float Top = Bottom - Px(HudSettings->SmallCardPixels.Y) - (Rows - 1) * StepY;
+		for (int32 I = 0; I < Selected.Num(); ++I)
+		{
+			DrawSmallCard(*Selected[I], FVector2D(M + (I % PerRow) * StepX, Top + (I / PerRow) * StepY));
+		}
+	}
+	else
+	{
+		DrawSummary(Selected, FVector2D(M, Bottom));
+	}
+	DrawOrderBar(Selected);
+}
+
+void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
+{
+	const FVector2D Size = HudSettings->BigCardPixels * Scale;
+	const FBox2D Card(TopLeft, TopLeft + Size);
+	DrawRect(Lin(HudSettings->PanelColour), Card.Min.X, Card.Min.Y, Size.X, Size.Y);
+	DrawBox(Card, WithAlpha(White, 0.35f), 1.f);
+	const float Pad = Px(CardPadPixels);
+	const float Left = Card.Min.X + Pad;
+	const FLinearColor Colour =
+		PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
+
+	// 1. glyph, name, faction short id.
+	const FVector2D Frame = HudSettings->IconFramePixels * Scale;
+	float Y = Card.Min.Y + Pad;
+	DrawUnitFrame(FBox2D(FVector2D(Left, Y), FVector2D(Left, Y) + Frame), Glyphs[Q.Index], Names[Q.Index].Short, Colour);
+	const float TitleY = Y + (Frame.Y - TextSizePx(TEXT("A"), HudSettings->CardTitlePixels).Y) * 0.5f;
+	DrawTextPx(Names[Q.Index].Name, Left + Frame.X + Px(CardPadPixels), TitleY, HudSettings->CardTitlePixels, White);
+	if (PlayerShortIds.IsValidIndex(static_cast<int32>(Q.Owner)))
+	{
+		const FString& Id = PlayerShortIds[Q.Owner];
+		DrawTextPx(Id, Card.Max.X - Pad - TextSizePx(Id, HudSettings->TextPixels).X, TitleY, HudSettings->TextPixels,
+			Colour);
+	}
+	Y += Frame.Y + Px(SmallPadPixels);
+
+	// 2. strength: pips or hp bar, then the count.
+	const float PipScale = 2.f;
+	const float StrengthWidth = Q.bVehicle || Q.Total > HudSettings->MaxPips
+		? Px(HudSettings->HpBarPixels.X * PipScale)
+		: Px((HudSettings->PipPixels.X + HudSettings->PipGapPixels) * PipScale) * Q.Total;
+	DrawStrength(Q, Left + StrengthWidth * 0.5f, Y + Px(1.f), PipScale);
+	const FString Count = Q.bVehicle ? FString::Printf(TEXT("%d %%"), FMath::RoundToInt(Q.HpFraction * 100.f))
+									 : FString::Printf(TEXT("%d/%d"), Q.Living, Q.Total);
+	DrawTextPx(Count, Left + StrengthWidth + Px(CardPadPixels), Y - Px(1.f), HudSettings->TextPixels, White);
+	Y += Px(CardRowPixels);
+
+	// 3. state word, then the members that are not OK.
+	const float StateWidth = DrawTextPx(StateWord(Q.State), Left, Y, HudSettings->TextPixels, StateColour(Q.State));
+	TArray<FString> Parts;
+	if (Q.bVehicle)
+	{
+		Parts.Add(TEXT("—")); // vehicles are not suppressible (combat.md 4)
+	}
+	else
+	{
+		if (Q.Counts.Pinned > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d pinned"), Q.Counts.Pinned));
+		}
+		if (Q.Counts.Suppressed > 0)
+		{
+			Parts.Add(FString::Printf(TEXT("%d suppressed"), Q.Counts.Suppressed));
+		}
+	}
+	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(ColumnGapPixels), Y, HudSettings->TextPixels,
+		WithAlpha(White, 0.8f));
+	Y += Px(CardRowPixels);
+
+	// 4. order label, fire mode.
+	DrawTextPx(OrderLabel(Q.Order, HudSettings->ContactHaltTicks), Left, Y, HudSettings->TextPixels, White);
+	const FString Mode = FireModeWord(Q.FireMode);
+	const FLinearColor ModeColour = Q.FireMode == EFireMode::ReturnFire ? Lin(HudSettings->ReturnFireColour)
+		: Q.FireMode == EFireMode::HoldFire								 ? Lin(HudSettings->HoldFireColour)
+																		 : White;
+	DrawTextPx(Mode, Card.Max.X - Pad - TextSizePx(Mode, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
+		ModeColour);
+	Y += Px(CardRowPixels);
+
+	// 5. engaging (TODO(#119): lights up with the squad's focus).
+	if (Q.bEngaging)
+	{
+		DrawTextPx(TEXT("Engaging enemy"), Left, Y, HudSettings->TextPixels, Lin(HudSettings->BrokenColour));
+	}
+
+	FContentionHudHit Hit;
+	Hit.Kind = FContentionHudHit::EKind::Card;
+	Hit.Squads = {Q.Index};
+	Hits.Add({Card, Hit});
+}
+
+void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
+{
+	const FVector2D Size = HudSettings->SmallCardPixels * Scale;
+	const FBox2D Card(TopLeft, TopLeft + Size);
+	DrawRect(Lin(HudSettings->PanelColour), Card.Min.X, Card.Min.Y, Size.X, Size.Y);
+	// The state on the border, in its colour (OK: a quiet outline).
+	DrawBox(Card, Q.State == ESquadState::Ok ? WithAlpha(White, 0.35f) : StateColour(Q.State),
+		Q.State == ESquadState::Ok ? 1.f : Px(2.f));
+	const float Pad = Px(SmallPadPixels);
+	const FLinearColor Colour =
+		PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
+	const FVector2D Frame = HudSettings->IconFramePixels * Scale;
+	const FVector2D FrameAt(Card.Min.X + Pad, Card.Min.Y + Pad);
+	DrawUnitFrame(FBox2D(FrameAt, FrameAt + Frame), Glyphs[Q.Index], Names[Q.Index].Short, Colour);
+	DrawStateGlyph(Q.State, FVector2D(Card.Max.X - Pad - Px(HudSettings->StateGlyphPixels * 0.6f),
+								 Card.Min.Y + Pad + Px(HudSettings->StateGlyphPixels)));
+	DrawStrength(Q, Card.GetCenter().X, FrameAt.Y + Frame.Y + Px(5.f), 1.f);
+	const FString Word = OrderWord(Q.Order, HudSettings->ContactHaltTicks);
+	DrawTextPx(Word, Card.Min.X + Pad, Card.Max.Y - Pad - Px(HudSettings->TextPixels), HudSettings->TextPixels, White);
+
+	FContentionHudHit Hit;
+	Hit.Kind = FContentionHudHit::EKind::Card;
+	Hit.Squads = {Q.Index};
+	Hits.Add({Card, Hit});
+}
+
+void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVector2D BottomLeft)
+{
+	// One line per unit type, in order of first appearance (squad index order).
+	TArray<uint32> Types;
+	TMap<uint32, TArray<const FSquadView*>> ByType;
+	for (const FSquadView* Q : Selected)
+	{
+		if (!ByType.Contains(Q->UnitType))
+		{
+			Types.Add(Q->UnitType);
+		}
+		ByType.FindOrAdd(Q->UnitType).Add(Q);
+	}
+	const float LineH = Px(HudSettings->SummaryLinePixels);
+	const float Pad = Px(SmallPadPixels);
+	const float Width = Px(HudSettings->BigCardPixels.X) * 1.3f;
+	const float Height = LineH * Types.Num() + Pad * 2.f;
+	const FBox2D Panel(FVector2D(BottomLeft.X, BottomLeft.Y - Height), FVector2D(BottomLeft.X + Width, BottomLeft.Y));
+	DrawRect(Lin(HudSettings->PanelColour), Panel.Min.X, Panel.Min.Y, Width, Height);
+	DrawBox(Panel, WithAlpha(White, 0.35f), 1.f);
+	FContentionHudHit PanelHit;
+	PanelHit.Kind = FContentionHudHit::EKind::Panel;
+	Hits.Add({Panel, PanelHit});
+
+	float Y = Panel.Min.Y + Pad;
+	const FVector2D Frame = HudSettings->IconFramePixels * Scale * 0.8f;
+	for (uint32 Type : Types)
+	{
+		const TArray<const FSquadView*>& Group = ByType[Type];
+		const FSquadView& First = *Group[0];
+		int32 Living = 0;
+		int32 Total = 0;
+		int32 PerState[4] = {};
+		FContentionHudHit Hit;
+		Hit.Kind = FContentionHudHit::EKind::SummaryLine;
+		for (const FSquadView* Q : Group)
+		{
+			Living += Q->Living;
+			Total += Q->Total;
+			++PerState[static_cast<int32>(Q->State)];
+			Hit.Squads.Add(Q->Index);
+		}
+		const FLinearColor Colour = PlayerColours.IsValidIndex(static_cast<int32>(First.Owner))
+			? PlayerColours[First.Owner]
+			: Lin(HudSettings->NoFactionColour);
+		const float X = Panel.Min.X + Pad;
+		const float FrameY = Y + (LineH - Frame.Y) * 0.5f;
+		DrawUnitFrame(FBox2D(FVector2D(X, FrameY), FVector2D(X, FrameY) + Frame), Glyphs[First.Index], FString(), Colour);
+		// The type's name without the ordinal: the first squad's name if it had none, else the units.csv name.
+		FString TypeName = Names[First.Index].Name;
+		if (!Names[First.Index].Short.IsEmpty())
+		{
+			TypeName.LeftChopInline(Names[First.Index].Short.Len() + 1);
+		}
+		TArray<FString> States;
+		const ESquadState Order[] = {ESquadState::Suppressed, ESquadState::Pinned, ESquadState::Broken};
+		for (ESquadState St : Order)
+		{
+			if (PerState[static_cast<int32>(St)] > 0)
+			{
+				States.Add(FString::Printf(TEXT("%d %s"), PerState[static_cast<int32>(St)], *FString(StateWord(St)).ToLower()));
+			}
+		}
+		const float TextY = Y + (LineH - Px(HudSettings->TextPixels)) * 0.5f;
+		float TX = X + Frame.X + Px(CardPadPixels);
+		TX += DrawTextPx(FString::Printf(TEXT("%s × %d"), *TypeName, Group.Num()), TX, TextY, HudSettings->TextPixels,
+				  White) + Px(ColumnGapPixels);
+		TX += DrawTextPx(FString::Printf(TEXT("%d/%d"), Living, Total), TX, TextY, HudSettings->TextPixels, White) + Px(ColumnGapPixels);
+		DrawTextPx(FString::Join(States, TEXT(" · ")), TX, TextY, HudSettings->TextPixels, WithAlpha(White, 0.8f));
+		Hits.Add({FBox2D(FVector2D(Panel.Min.X, Y), FVector2D(Panel.Max.X, Y + LineH)), Hit});
+		Y += LineH;
+	}
+}
+
+void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
+{
+	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
+	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
+	const float H = Px(HudSettings->ButtonHeightPixels);
+	const float Pad = Px(HudSettings->ButtonPaddingPixels);
+	const float Gap = Px(HudSettings->ButtonGapPixels);
+	const float KeyPx = HudSettings->TextPixels * 0.85f;
+	const float LabelPx = HudSettings->TextPixels;
+
+	// The key a button stands for, shown in its corner; only for orders the sim has (the rest get theirs with #118-#120).
+	auto KeyText = [Orders](EOrderButton B) -> FString {
+		const TArray<FKey>* Keys = B == EOrderButton::Move ? &Orders->MoveKeys : B == EOrderButton::Stop ? &Orders->StopKeys : nullptr;
+		return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
+	};
+	// Fire mode shown lit when every selected squad has it (TODO(#119): every squad fires at will until then).
+	auto IsLit = [&Selected](EOrderButton B) {
+		const EFireMode Mode = B == EOrderButton::FireAtWill ? EFireMode::FireAtWill
+			: B == EOrderButton::ReturnFire				   ? EFireMode::ReturnFire
+														   : EFireMode::HoldFire;
+		return !Selected.IsEmpty()
+			&& !Selected.ContainsByPredicate([Mode](const FSquadView* Q) { return Q->FireMode != Mode; });
+	};
+	const TOptional<EPace> Armed = PC ? PC->GetArmedPace() : TOptional<EPace>();
+
+	// Two rows, each centred; row 0 on top.
+	TArray<EOrderButton> Rows[2];
+	for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
+	{
+		const EOrderButton B = static_cast<EOrderButton>(I);
+		Rows[ButtonRow(B)].Add(B);
+	}
+	const float BarBottom = Canvas->ClipY - Px(HudSettings->MarginPixels);
+	const float BarTop = BarBottom - 2.f * H - Gap;
+	FBox2D BarRect(ForceInit);
+	for (int32 Row = 0; Row < 2; ++Row)
+	{
+		TArray<float> Widths;
+		float Total = 0.f;
+		for (EOrderButton B : Rows[Row])
+		{
+			const float KeyW = KeyText(B).IsEmpty() ? 0.f : TextSizePx(KeyText(B), KeyPx).X + Px(SmallPadPixels);
+			Widths.Add(TextSizePx(ButtonLabel(B), LabelPx).X + KeyW + Pad * 2.f);
+			Total += Widths.Last();
+		}
+		Total += Gap * (Rows[Row].Num() - 1);
+		float X = (Canvas->ClipX - Total) * 0.5f;
+		const float Y = BarTop + Row * (H + Gap);
+		for (int32 I = 0; I < Rows[Row].Num(); ++I)
+		{
+			const EOrderButton B = Rows[Row][I];
+			const FBox2D Rect(FVector2D(X, Y), FVector2D(X + Widths[I], Y + H));
+			BarRect += Rect;
+			const bool bAvailable = IsButtonAvailable(B);
+			const bool bLit = (ButtonRow(B) == 1 && IsLit(B)) || (B == EOrderButton::Move && Armed.IsSet()
+				&& Armed.GetValue() == EPace::Normal);
+			DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Widths[I], H);
+			FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
+			if (B == EOrderButton::FallBack)
+			{
+				Edge = Lin(HudSettings->BrokenColour); // always red-outlined: found in a hurry (hud.md 6.1)
+			}
+			DrawBox(Rect, Edge, bLit || B == EOrderButton::FallBack ? Px(2.f) : 1.f);
+			const FLinearColor TextColour = bAvailable || bLit ? White : Lin(HudSettings->DisabledColour);
+			DrawTextPx(ButtonLabel(B), Rect.Min.X + Pad, Y + (H - Px(LabelPx)) * 0.5f, LabelPx, TextColour);
+			const FString Key = KeyText(B);
+			if (!Key.IsEmpty())
+			{
+				const FVector2D KS = TextSizePx(Key, KeyPx);
+				DrawTextPx(Key, Rect.Max.X - Px(3.f) - KS.X, Rect.Max.Y - Px(2.f) - KS.Y, KeyPx, WithAlpha(White, 0.6f));
+			}
+			FContentionHudHit Hit;
+			Hit.Kind = FContentionHudHit::EKind::Button;
+			Hit.Button = B;
+			Hits.Add({Rect, Hit});
+			X += Widths[I] + Gap;
+		}
+	}
+	// Clicks in the gaps between buttons are swallowed too (added first: buttons are on top).
+	FContentionHudHit BarHit;
+	BarHit.Kind = FContentionHudHit::EKind::Panel;
+	Hits.Insert({BarRect, BarHit}, 0);
+}
+
+void AContentionHUD::DrawCursorText()
+{
+	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
+	float X = 0.f;
+	float Y = 0.f;
+	if (!PC || !PC->GetMousePosition(X, Y))
+	{
+		return;
+	}
+	const FString Text = PC->GetCursorText();
+	if (!Text.IsEmpty())
+	{
+		const float O = Px(HudSettings->CursorTextOffsetPixels);
+		DrawTextPx(Text, X + O, Y + O, HudSettings->TextPixels, White);
+	}
+}

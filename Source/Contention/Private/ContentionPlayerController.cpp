@@ -2,8 +2,11 @@
 
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionCameraPawn.h"
 #include "ContentionCameraSettings.h"
 #include "ContentionCoords.h"
+#include "ContentionHUD.h"
+#include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionSelection.h"
 #include "ContentionSimSubsystem.h"
@@ -126,10 +129,15 @@ void AContentionPlayerController::BuildInput()
 	MoveAction = MakeAction(this, TEXT("Move"));
 	StopAction = MakeAction(this, TEXT("Stop"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
+	CancelAction = MakeAction(this, TEXT("Cancel"));
+	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
 	MapKeys(Mapping, SelectAction, Config->SelectKeys);
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
+	MapKeys(Mapping, CancelAction, Config->CancelKeys);
+	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
+	// TODO(#140): JumpToToastKeys bind to the toast feed's jump; validated (Validate) but unbound until then.
 }
 
 void AContentionPlayerController::SetupInputComponent()
@@ -157,6 +165,219 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(SelectAction, ETriggerEvent::Completed, this, &AContentionPlayerController::OnSelectReleased);
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
+	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
+}
+
+AContentionHUD* AContentionPlayerController::GetContentionHud() const
+{
+	return Cast<AContentionHUD>(GetHUD());
+}
+
+bool AContentionPlayerController::IsShowAllHeld() const
+{
+	const UEnhancedPlayerInput* Input = Cast<UEnhancedPlayerInput>(PlayerInput);
+	return bForceShowAll || (Input && ShowAllAction && Input->GetActionValue(ShowAllAction).Get<bool>());
+}
+
+FString AContentionPlayerController::GetCursorText() const
+{
+	if (!ArmedPace.IsSet() || Selection.IsEmpty())
+	{
+		return FString();
+	}
+	switch (ArmedPace.GetValue())
+	{
+	case ContentionHud::EPace::Fast:
+		return TEXT("FAST");
+	case ContentionHud::EPace::Careful:
+		return TEXT("CAREFUL");
+	case ContentionHud::EPace::Normal:
+		break;
+	}
+	return FString();
+}
+
+void AContentionPlayerController::OnCancel(const FInputActionValue&)
+{
+	Cancel();
+}
+
+void AContentionPlayerController::Cancel()
+{
+	if (ArmedPace.IsSet())
+	{
+		ArmedPace.Reset();
+		UE_LOG(LogContention, Display, TEXT("Orders: pace disarmed"));
+		return;
+	}
+	SetSelection({});
+}
+
+void AContentionPlayerController::ClickAt(FVector2D Pixel, bool bAdd)
+{
+	const AContentionHUD* Hud = GetContentionHud();
+	if (!Hud || !HandleHudClick(Hud->HitTest(Pixel), bAdd))
+	{
+		SelectAt(Pixel, Pixel, bAdd);
+	}
+}
+
+bool AContentionPlayerController::HandleHudClick(const FContentionHudHit& Hit, bool bAdd)
+{
+	using EKind = FContentionHudHit::EKind;
+	switch (Hit.Kind)
+	{
+	case EKind::None:
+		return false;
+	case EKind::Panel:
+		return true;
+	case EKind::Button:
+		PressButton(Hit.Button);
+		return true;
+	case EKind::Icon:
+	case EKind::Card:
+	{
+		// hud.md 5.1: a click selects only that squad, Shift + click takes it out (an icon: toggles), a second click on
+		// the same card soon after centres the camera on it.
+		const uint32 Squad = Hit.Squads[0];
+		const float Now = GetWorld()->GetRealTimeSeconds();
+		const float DoubleClick = GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
+		if (!bAdd && LastCardSquad == static_cast<int32>(Squad) && Now - LastCardTime <= DoubleClick)
+		{
+			CentreOnSquad(Squad);
+			LastCardSquad = INDEX_NONE;
+			return true;
+		}
+		LastCardSquad = static_cast<int32>(Squad);
+		LastCardTime = Now;
+		const uint32 One[] = {Squad};
+		if (bAdd && Hit.Kind == EKind::Card)
+		{
+			TArray<uint32> Rest = Selection;
+			Rest.Remove(Squad);
+			SetSelection(MoveTemp(Rest));
+		}
+		else
+		{
+			SetSelection(ContentionSelection::Combine(Selection, One, bAdd, true));
+		}
+		ArmedPace.Reset(); // a new selection disarms (hud.md 6.1)
+		return true;
+	}
+	case EKind::SummaryLine:
+		SetSelection(Hit.Squads);
+		ArmedPace.Reset();
+		return true;
+	}
+	return false;
+}
+
+void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button)
+{
+	if (!ContentionHud::IsButtonAvailable(Button))
+	{
+		UE_LOG(LogContention, Display, TEXT("Orders: %s is not in the sim yet"), ContentionHud::ButtonLabel(Button));
+		return;
+	}
+	switch (Button)
+	{
+	case ContentionHud::EOrderButton::Move:
+		// A move needs a point: the button arms the pace for the next right click on ground (hud.md 6.1).
+		ArmedPace = ContentionHud::EPace::Normal;
+		UE_LOG(LogContention, Display, TEXT("Orders: move armed"));
+		break;
+	case ContentionHud::EOrderButton::Stop:
+		OrderStop();
+		break;
+	default:
+		// TODO(#118, #119, #120): Fast/Careful arm their pace; Face arms a face point; Fall back and the fire modes
+		// send their command. IsButtonAvailable keeps them from getting here until then.
+		break;
+	}
+}
+
+void AContentionPlayerController::CentreOnSquad(uint32 Squad)
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	AContentionCameraPawn* Camera = Cast<AContentionCameraPawn>(GetPawn());
+	if (!Sim || !Camera || Squad >= Sim->GetSim()->squads().size())
+	{
+		return;
+	}
+	const uint32 Leader = Sim->GetSim()->squads()[Squad].leader;
+	if (Leader != simcore::kNoSoldier)
+	{
+		const simcore::Vec2 P = Sim->GetSim()->soldierPosition(Leader);
+		Camera->LookAt(FVector2f(P.x, P.y), {});
+	}
+}
+
+TArray<ContentionSelection::FScreenMark> AContentionPlayerController::BuildOwnMarks() const
+{
+	TArray<ContentionSelection::FScreenMark> Marks;
+	const UContentionSimSubsystem* Sim = GetSim();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	if (!View || !Settings)
+	{
+		return Marks;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	const auto& Squads = World.squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		if (static_cast<int32>(Squads[Q].owner) != Settings->LocalPlayer)
+		{
+			continue;
+		}
+		for (uint32 M : Squads[Q].members)
+		{
+			FVector Where;
+			FVector2D Pixel;
+			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
+				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
+			{
+				Marks.Add({Pixel, Q});
+			}
+		}
+	}
+	return Marks;
+}
+
+void AContentionPlayerController::UpdateHoverAndCursor()
+{
+	// hud.md 6.3, first that applies. TODO(#119): a spotted enemy under the cursor with a selection shows the red
+	// ENGAGE crosshair once Engage exists; until then a right click there is a move, so the cursor says move.
+	// TODO(#139): enemy ghosts.
+	HoverSquad = INDEX_NONE;
+	EMouseCursor::Type Cursor = EMouseCursor::Default;
+	float X = 0.f;
+	float Y = 0.f;
+	if (Settings && GetSim() && GetMousePosition(X, Y))
+	{
+		const FVector2D Pixel(X, Y);
+		const AContentionHUD* Hud = GetContentionHud();
+		const FContentionHudHit Hit = Hud ? Hud->HitTest(Pixel) : FContentionHudHit();
+		if (Hit.Kind == FContentionHudHit::EKind::Icon || Hit.Kind == FContentionHudHit::EKind::Card)
+		{
+			HoverSquad = static_cast<int32>(Hit.Squads[0]);
+			Cursor = EMouseCursor::Hand;
+		}
+		else if (Hit.Kind == FContentionHudHit::EKind::None)
+		{
+			const int32 Picked = ContentionSelection::PickSquad(BuildOwnMarks(), Pixel, Settings->ClickRadiusPixels);
+			FVector Ground;
+			if (Picked != INDEX_NONE)
+			{
+				HoverSquad = Picked;
+				Cursor = EMouseCursor::Hand;
+			}
+			else if (!Selection.IsEmpty() && !PixelToGround(Pixel, Ground))
+			{
+				Cursor = EMouseCursor::SlashedCircle; // nothing traced: a right click here gives no order
+			}
+		}
+	}
+	CurrentMouseCursor = Cursor;
 }
 
 UContentionSimSubsystem* AContentionPlayerController::GetSim() const
@@ -188,6 +409,7 @@ void AContentionPlayerController::SetSelection(TArray<uint32> Squads)
 	if (Squads != Selection)
 	{
 		Selection = MoveTemp(Squads);
+		ArmedPace.Reset(); // a new selection disarms the order bar (hud.md 6.1)
 		UE_LOG(LogContention, Display, TEXT("Selection: squads %s"), *SquadList(Selection));
 	}
 	if (const UContentionSimSubsystem* Sim = GetSim())
@@ -231,6 +453,14 @@ void AContentionPlayerController::OnSelectPressed(const FInputActionValue&)
 	float Y = 0.f;
 	bPressed = Settings && GetMousePosition(X, Y);
 	PressPixel = FVector2D(X, Y);
+	bPressOnHud = false;
+	const AContentionHUD* Hud = GetContentionHud();
+	if (bPressed && Hud)
+	{
+		// The HUD acts on the press, and the release then selects nothing (no box starts on a card or button).
+		bPressOnHud = HandleHudClick(Hud->HitTest(PressPixel), IsAddHeld());
+		bPressed = !bPressOnHud;
+	}
 }
 
 void AContentionPlayerController::OnSelectReleased(const FInputActionValue&)
@@ -248,33 +478,11 @@ void AContentionPlayerController::OnSelectReleased(const FInputActionValue&)
 void AContentionPlayerController::SelectAt(FVector2D From, FVector2D To, bool bAdd)
 {
 	const UContentionSimSubsystem* Sim = GetSim();
-	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
-	if (!View || !Settings)
+	if (!Sim || !Sim->GetBattleView() || !Settings)
 	{
 		return;
 	}
-	// One mark per living own soldier, where it is drawn (chest height), in squad then member order.
-	TArray<ContentionSelection::FScreenMark> Marks;
-	const simcore::World& World = *Sim->GetSim();
-	const auto& Squads = World.squads();
-	for (uint32 Q = 0; Q < Squads.size(); ++Q)
-	{
-		if (static_cast<int32>(Squads[Q].owner) != Settings->LocalPlayer)
-		{
-			continue;
-		}
-		for (uint32 M : Squads[Q].members)
-		{
-			FVector Where;
-			FVector2D Pixel;
-			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
-				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
-			{
-				Marks.Add({Pixel, Q});
-			}
-		}
-	}
-
+	const TArray<ContentionSelection::FScreenMark> Marks = BuildOwnMarks();
 	const bool bBox = FVector2D::Distance(From, To) > Settings->DragThresholdPixels;
 	TArray<uint32> Picked;
 	if (bBox)
@@ -328,11 +536,18 @@ void AContentionPlayerController::OnMove(const FInputActionValue&)
 
 void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 {
+	const AContentionHUD* Hud = GetContentionHud();
+	if (Hud && Hud->HitTest(Pixel).Kind != FContentionHudHit::EKind::None)
+	{
+		return; // a right click on the panel or bar is not a point on the ground
+	}
 	FVector Ground;
 	if (Selection.IsEmpty() || !PixelToGround(Pixel, Ground))
 	{
 		return;
 	}
+	// An armed pace is spent by this click (hud.md 6.1). TODO(#118): send it with the Move once paces exist.
+	ArmedPace.Reset();
 	if (OrderMove(ContentionCoords::ToSim(Ground)))
 	{
 		LastOrderWhere = Ground; // flash only for an order that was actually given
@@ -445,6 +660,7 @@ void AContentionPlayerController::PlayerTick(float DeltaTime)
 	{
 		SetSelection(Selection); // squads wiped out since leave the selection
 	}
+	UpdateHoverAndCursor();
 }
 
 namespace
@@ -524,7 +740,7 @@ FAutoConsoleCommandWithWorldAndArgs ClickCommand(TEXT("Contention.Click"),
 		bool bAdd = false;
 		if (PC && ParsePixels(Args, 2, P, bAdd))
 		{
-			PC->SelectAt(FVector2D(P[0], P[1]), FVector2D(P[0], P[1]), bAdd);
+			PC->ClickAt(FVector2D(P[0], P[1]), bAdd); // the HUD first (cards, buttons, icons), then the world
 		}
 		else
 		{
@@ -562,6 +778,29 @@ FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClic
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightClick <x> <y> (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld CancelCommand(TEXT("Contention.Cancel"),
+	TEXT("Contention.Cancel: what Esc does (disarm the order bar's pace, else clear the selection)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->Cancel();
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs ShowAllLinesCommand(TEXT("Contention.ShowAllLines"),
+	TEXT("Contention.ShowAllLines 0|1: hold (1) or release (0) the show-all-move-lines key (Alt), for unattended checks."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		if (PC && Args.Num() == 1 && (Args[0] == TEXT("0") || Args[0] == TEXT("1")))
+		{
+			PC->SetForceShowAll(Args[0] == TEXT("1"));
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.ShowAllLines 0|1 (in a game)"));
 		}
 	}));
 

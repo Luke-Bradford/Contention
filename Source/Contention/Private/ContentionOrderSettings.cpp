@@ -36,9 +36,9 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 	{
 		return TEXT("PickHeightMetres must not be negative");
 	}
-	if (SelectKeys.IsEmpty() || MoveKeys.IsEmpty() || StopKeys.IsEmpty())
+	if (SelectKeys.IsEmpty() || MoveKeys.IsEmpty() || StopKeys.IsEmpty() || CancelKeys.IsEmpty())
 	{
-		return TEXT("SelectKeys, MoveKeys and StopKeys need at least one key each");
+		return TEXT("SelectKeys, MoveKeys, StopKeys and CancelKeys need at least one key each");
 	}
 	// One key, one meaning: a key that both pans the camera and stops a squad would do both at once.
 	struct FNamedKeys
@@ -47,7 +47,9 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 		const TArray<FKey>* Keys;
 	};
 	TArray<FNamedKeys> All = {{TEXT("SelectKeys"), &SelectKeys}, {TEXT("MoveKeys"), &MoveKeys},
-		{TEXT("StopKeys"), &StopKeys}, {TEXT("AddToSelectionKeys"), &AddToSelectionKeys}};
+		{TEXT("StopKeys"), &StopKeys}, {TEXT("AddToSelectionKeys"), &AddToSelectionKeys},
+		{TEXT("CancelKeys"), &CancelKeys}, {TEXT("ShowAllMoveLinesKeys"), &ShowAllMoveLinesKeys},
+		{TEXT("JumpToToastKeys"), &JumpToToastKeys}};
 	const int32 OrderLists = All.Num(); // the camera's lists are appended after these
 	if (Camera)
 	{

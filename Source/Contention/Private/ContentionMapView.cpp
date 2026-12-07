@@ -3,17 +3,13 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionFactions.h"
 #include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
-#include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Misc/FileHelper.h"
-#include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
 
 namespace
 {
@@ -22,38 +18,6 @@ using ContentionCoords::CmPerMetre;
 // Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
-
-// data/factions.json -> id: colour. Presentation only (the sim has no use for colours): read here, not by simcore.
-TMap<FString, FLinearColor> LoadFactionColours()
-{
-	TMap<FString, FLinearColor> Out;
-	const FString File = FPaths::Combine(FPaths::ProjectDir(), TEXT("data"), TEXT("factions.json"));
-	FString Text;
-	TSharedPtr<FJsonObject> Root;
-	if (!FFileHelper::LoadFileToString(Text, *File)
-		|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
-	{
-		UE_LOG(LogContention, Warning, TEXT("Map view: could not read %s; start zones drawn white"), *File);
-		return Out;
-	}
-	const TArray<TSharedPtr<FJsonValue>>* Factions = nullptr;
-	if (Root->TryGetArrayField(TEXT("factions"), Factions))
-	{
-		for (const TSharedPtr<FJsonValue>& Value : *Factions)
-		{
-			const TSharedPtr<FJsonObject>* Faction = nullptr;
-			FString Id;
-			FString Hex;
-			FLinearColor Colour;
-			if (Value->TryGetObject(Faction) && (*Faction)->TryGetStringField(TEXT("id"), Id)
-				&& (*Faction)->TryGetStringField(TEXT("colour"), Hex) && ContentionMapMesh::ParseHexColour(Hex, Colour))
-			{
-				Out.Add(Id, Colour);
-			}
-		}
-	}
-	return Out;
-}
 } // namespace
 
 AContentionMapView::AContentionMapView()
@@ -222,7 +186,7 @@ void AContentionMapView::BuildStartZones()
 		return;
 	}
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
-	const TMap<FString, FLinearColor> Colours = LoadFactionColours();
+	const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
 	for (const simcore::ScenarioSide& Side : Scenario->sides)
 	{
 		const int32 Num = static_cast<int32>(Side.startZone.size());

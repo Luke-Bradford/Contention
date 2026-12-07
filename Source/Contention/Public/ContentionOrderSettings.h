@@ -36,6 +36,12 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> StopKeys;
 	// Held while selecting: add to the selection (a click on a selected squad removes it) instead of replacing it.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> AddToSelectionKeys;
+	// HUD keys (docs/design/hud.md 6.2, #138). Cancel (Esc): disarm a pace or face armed from the order bar, else clear
+	// the selection; required. Held: show the move lines of every own squad. Jump: centre the camera on the newest
+	// toast (the toast feed is #140; bound and checked here so nothing else can take the key).
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CancelKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ShowAllMoveLinesKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> JumpToToastKeys;
 
 	// Empty if the settings are usable; otherwise what is wrong with them. Also rejects a key bound both here and
 	// to the camera (Camera may be null: then only these settings are checked).

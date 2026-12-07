@@ -5,6 +5,8 @@
 #include "ContentionOverlay.h"
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
+#include "ContentionHudSettings.h"
+#include "ContentionOrderSettings.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
 #include "Engine/Canvas.h"
@@ -18,7 +20,8 @@ using ContentionCoords::CmPerMetre;
 constexpr float LinePixels = 2.f;
 constexpr int32 RingSegments = 20;
 constexpr float OrderFlashSeconds = 0.8f;
-const FLinearColor SelectedColour(0.35f, 0.9f, 0.47f, 1.f);
+constexpr float SelectedLineBrightness = 0.8f; // a selected squad's move line, a little darker than its ring (#94)
+const FLinearColor SelectedColour = ContentionHud::SelectionGreen;
 const FLinearColor OrderColour(0.95f, 0.86f, 0.35f, 1.f);
 
 bool IsVehicleSoldier(const simcore::World& Sim, const simcore::DataTables* Data, uint32 Soldier)
@@ -59,6 +62,7 @@ void AContentionHUD::DrawHUD()
 	Super::DrawHUD();
 	DrawOverlays(); // under the selection, so the rings stay readable
 	DrawSelection();
+	DrawPlayerHud(); // icons, panel, order bar (#138): over the rings and lines
 	DrawDragBox();
 }
 
@@ -73,13 +77,41 @@ float AContentionHUD::CmPerPixelAt(const FVector& Where) const
 	return 2.f * Distance * FMath::Tan(FMath::DegreesToRadians(Camera->GetFOVAngle() * 0.5f)) / Canvas->ClipX;
 }
 
-void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLinearColor& Colour)
+void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLinearColor& Colour, float DashPixels,
+	float GapPixels)
 {
 	const FVector SA = Project(A, false);
 	const FVector SB = Project(B, false);
-	if (SA.Z > 0.f && SB.Z > 0.f) // Z <= 0: behind the camera
+	if (SA.Z <= 0.f || SB.Z <= 0.f) // behind the camera
+	{
+		return;
+	}
+	if (DashPixels <= 0.f)
 	{
 		DrawLine(SA.X, SA.Y, SB.X, SB.Y, Colour, LinePixels);
+		return;
+	}
+	// Dashed in screen space, so the pattern keeps its size at every zoom.
+	const FVector2D From(SA.X, SA.Y);
+	const FVector2D To(SB.X, SB.Y);
+	const double Length = FVector2D::Distance(From, To);
+	const FVector2D Dir = Length > 0.0 ? (To - From) / Length : FVector2D::ZeroVector;
+	// Only the part on the canvas: a point just in front of the camera projects thousands of screens away, and
+	// dashing all of that would be millions of lines. The pattern stays anchored at From.
+	double Enter = 0.0;
+	double Leave = 0.0;
+	if (!Canvas || Length <= 0.0
+		|| !ContentionHud::ClipSegment(From, To, FBox2D(FVector2D::ZeroVector, FVector2D(Canvas->ClipX, Canvas->ClipY)),
+			Enter, Leave))
+	{
+		return;
+	}
+	const double Period = DashPixels + GapPixels;
+	for (double T = FMath::FloorToDouble(Enter * Length / Period) * Period; T < Leave * Length; T += Period)
+	{
+		const FVector2D P = From + Dir * T;
+		const FVector2D Q = From + Dir * FMath::Min(Length, T + DashPixels);
+		DrawLine(P.X, P.Y, Q.X, Q.Y, Colour, LinePixels);
 	}
 }
 
@@ -124,16 +156,8 @@ void AContentionHUD::DrawSelection()
 				DrawGroundRing(Where, bVehicle ? 22.f : 8.f, bVehicle ? 420.f : 60.f, SelectedColour);
 			}
 		}
-		// Where the squad is going: the sim's destination, drawn at the leader's ground height (no ground is drawn
-		// there to trace yet).
-		FVector From;
-		if (S.moving && S.leader != simcore::kNoSoldier && View->GetSoldierLocation(S.leader, From))
-		{
-			const FVector To = ContentionCoords::ToWorld(S.destination.x, S.destination.y, From.Z);
-			DrawWorldLine(From, To, SelectedColour * FLinearColor(1.f, 1.f, 1.f, 0.6f));
-			DrawGroundRing(To, 5.f, 100.f, SelectedColour);
-		}
 	}
+	DrawMoveLines(*PC, World);
 	FVector OrderWhere;
 	float Age = 0.f;
 	if (PC->GetLastOrder(OrderWhere, Age) && Age < OrderFlashSeconds)
@@ -141,6 +165,68 @@ void AContentionHUD::DrawSelection()
 		// The order flash grows and fades.
 		const float T = Age / OrderFlashSeconds;
 		DrawGroundRing(OrderWhere, FMath::Lerp(10.f, 22.f, T), 100.f, OrderColour * FLinearColor(1.f, 1.f, 1.f, 1.f - T));
+	}
+}
+
+void AContentionHUD::DrawMoveLines(const AContentionPlayerController& PC, const simcore::World& World)
+{
+	// Where each squad is going (hud.md 7.2): the sim's destination, drawn at the leader's ground height. Selected
+	// squads always; with the show-all key (Alt) held, every own squad, fainter.
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	if (!View || !Canvas || !LoadHudSettings())
+	{
+		return;
+	}
+	const bool bAll = PC.IsShowAllHeld();
+	const int32 Local = GetDefault<UContentionOrderSettings>()->LocalPlayer;
+	const float Scaled = Canvas->ClipY / HudSettings->ReferenceHeightPixels;
+	const auto& Squads = World.squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		const simcore::Squad& S = Squads[Q];
+		const bool bSelected = PC.GetSelection().Contains(Q);
+		FVector From;
+		if ((!bSelected && !(bAll && static_cast<int32>(S.owner) == Local)) || !S.moving
+			|| S.leader == simcore::kNoSoldier || !View->GetSoldierLocation(S.leader, From))
+		{
+			continue;
+		}
+		ContentionHud::FOrderInputs In;
+		In.bBroken = S.broken;
+		In.bMoving = S.moving;
+		// TODO(#118): In.Pace from the squad's pace. TODO(#120): In.bFallingBack from fallingBack.
+		const ContentionHud::EMoveLine Kind = ContentionHud::MoveLineFor(In);
+		FLinearColor Colour = SelectedColour;
+		switch (Kind)
+		{
+		case ContentionHud::EMoveLine::Fast:
+			Colour = FLinearColor::FromSRGBColor(HudSettings->FastColour);
+			break;
+		case ContentionHud::EMoveLine::Careful:
+			Colour = FLinearColor::FromSRGBColor(HudSettings->CarefulColour);
+			break;
+		case ContentionHud::EMoveLine::FallBack:
+			Colour = FLinearColor::FromSRGBColor(HudSettings->FallBackColour);
+			break;
+		case ContentionHud::EMoveLine::Normal:
+			break;
+		}
+		// Canvas lines ignore alpha (batched opaque): fade by darkening instead.
+		const float Fade = bSelected ? SelectedLineBrightness : HudSettings->AllLinesOpacity;
+		const FLinearColor LineColour(Colour.R * Fade, Colour.G * Fade, Colour.B * Fade, 1.f);
+		const FVector To = ContentionCoords::ToWorld(S.destination.x, S.destination.y, From.Z);
+		const bool bDashed = ContentionHud::IsDashed(Kind);
+		DrawWorldLine(From, To, LineColour, bDashed ? 6.f * Scaled : 0.f, bDashed ? 4.f * Scaled : 0.f);
+		DrawGroundRing(To, 5.f, 100.f, LineColour);
+		if (Kind == ContentionHud::EMoveLine::Fast)
+		{
+			const FVector Mark = Project(To, false);
+			if (Mark.Z > 0.f)
+			{
+				DrawText(TEXT("»"), LineColour, Mark.X + 8.f * Scaled, Mark.Y - 8.f * Scaled);
+			}
+		}
 	}
 }
 

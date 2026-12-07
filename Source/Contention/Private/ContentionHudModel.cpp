@@ -1,0 +1,375 @@
+#include "ContentionHudModel.h"
+
+namespace ContentionHud
+{
+FGlyph GlyphFor(simcore::UnitClass Class, simcore::UnitRole Role)
+{
+	using simcore::UnitClass;
+	using simcore::UnitRole;
+	switch (Class)
+	{
+	case UnitClass::Infantry:
+		if (Role == UnitRole::MachineGun)
+		{
+			return {EGlyph::MachineGun};
+		}
+		if (Role == UnitRole::AntiTank)
+		{
+			return {EGlyph::AntiTank};
+		}
+		return {EGlyph::Infantry}; // rifle, recon, mortar, air defence, and any role the table lacks
+	case UnitClass::Engineer:
+		return {EGlyph::Engineer};
+	case UnitClass::Mbt:
+		return {EGlyph::Tracked};
+	case UnitClass::Ifv:
+	case UnitClass::Apc:
+		return {EGlyph::Armoured};
+	case UnitClass::Truck:
+		return {EGlyph::Letter, TEXT('T')};
+	case UnitClass::Artillery:
+		return {EGlyph::Letter, TEXT('A')};
+	case UnitClass::AirDefence:
+		return {EGlyph::Letter, TEXT('A')}; // class id "air_defence"
+	case UnitClass::Helicopter:
+		return {EGlyph::Letter, TEXT('H')};
+	case UnitClass::Drone:
+		return {EGlyph::Letter, TEXT('D')};
+	}
+	return {EGlyph::Infantry};
+}
+
+TArray<FSquadName> DisplayNames(TConstArrayView<FSquadKey> Squads, TFunctionRef<FString(uint32 UnitType)> UnitName)
+{
+	// How many squads each owner has of each type, then hand out ordinals in index order.
+	TMap<TPair<uint32, uint32>, int32> Total;
+	for (const FSquadKey& Key : Squads)
+	{
+		if (Key.UnitType != simcore::kNoUnitType)
+		{
+			++Total.FindOrAdd({Key.Owner, Key.UnitType});
+		}
+	}
+	TMap<TPair<uint32, uint32>, int32> Seen;
+	TArray<FSquadName> Out;
+	Out.Reserve(Squads.Num());
+	for (int32 Q = 0; Q < Squads.Num(); ++Q)
+	{
+		const FSquadKey& Key = Squads[Q];
+		if (Key.UnitType == simcore::kNoUnitType)
+		{
+			Out.Add({FString::Printf(TEXT("Squad %d"), Q), FString()});
+			continue;
+		}
+		const TPair<uint32, uint32> Pair(Key.Owner, Key.UnitType);
+		const FString Name = UnitName(Key.UnitType);
+		if (Total[Pair] > 1)
+		{
+			const int32 Ordinal = ++Seen.FindOrAdd(Pair);
+			Out.Add({FString::Printf(TEXT("%s %d"), *Name, Ordinal), FString::FromInt(Ordinal)});
+		}
+		else
+		{
+			Out.Add({Name, FString()});
+		}
+	}
+	return Out;
+}
+
+ESquadState SquadState(bool bBroken, const FStateCounts& Counts)
+{
+	if (bBroken)
+	{
+		return ESquadState::Broken;
+	}
+	if (Counts.Living <= 0)
+	{
+		return ESquadState::Ok; // a vehicle: not suppressible
+	}
+	if (2 * Counts.Pinned >= Counts.Living)
+	{
+		return ESquadState::Pinned;
+	}
+	if (2 * (Counts.Pinned + Counts.Suppressed) >= Counts.Living)
+	{
+		return ESquadState::Suppressed;
+	}
+	return ESquadState::Ok;
+}
+
+const TCHAR* StateWord(ESquadState State)
+{
+	switch (State)
+	{
+	case ESquadState::Suppressed:
+		return TEXT("SUPPRESSED");
+	case ESquadState::Pinned:
+		return TEXT("PINNED");
+	case ESquadState::Broken:
+		return TEXT("BROKEN");
+	case ESquadState::Ok:
+		break;
+	}
+	return TEXT("OK");
+}
+
+const TCHAR* FireModeWord(EFireMode Mode)
+{
+	switch (Mode)
+	{
+	case EFireMode::ReturnFire:
+		return TEXT("RETURN FIRE");
+	case EFireMode::HoldFire:
+		return TEXT("HOLD FIRE");
+	case EFireMode::FireAtWill:
+		break;
+	}
+	return TEXT("FIRE AT WILL");
+}
+
+namespace
+{
+enum class ELabel : uint8
+{
+	BrokenRunning,
+	Broken,
+	FallingBack,
+	Moving,
+	ContactHalt,
+	Holding
+};
+
+ELabel Classify(const FOrderInputs& In, uint32 ContactHaltTicks)
+{
+	if (In.bBroken)
+	{
+		return In.bMoving ? ELabel::BrokenRunning : ELabel::Broken;
+	}
+	if (In.bFallingBack)
+	{
+		return ELabel::FallingBack;
+	}
+	if (In.bMoving)
+	{
+		return ELabel::Moving;
+	}
+	if (In.TicksSinceContactHalt != NoContactHalt && In.TicksSinceContactHalt <= ContactHaltTicks)
+	{
+		return ELabel::ContactHalt;
+	}
+	return ELabel::Holding;
+}
+} // namespace
+
+FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks)
+{
+	switch (Classify(In, ContactHaltTicks))
+	{
+	case ELabel::BrokenRunning:
+		return TEXT("Broken: running");
+	case ELabel::Broken:
+		return TEXT("Broken");
+	case ELabel::FallingBack:
+		return TEXT("Falling back");
+	case ELabel::Moving:
+		return In.Pace == EPace::Fast ? TEXT("Moving fast") : In.Pace == EPace::Careful ? TEXT("Moving careful") : TEXT("Moving");
+	case ELabel::ContactHalt:
+		return TEXT("Halted: contact");
+	case ELabel::Holding:
+		break;
+	}
+	return TEXT("Holding");
+}
+
+FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
+{
+	switch (Classify(In, ContactHaltTicks))
+	{
+	case ELabel::BrokenRunning:
+	case ELabel::Broken:
+		return TEXT("Broken");
+	case ELabel::FallingBack:
+		return TEXT("Back");
+	case ELabel::Moving:
+		return In.Pace == EPace::Fast ? TEXT("Fast") : In.Pace == EPace::Careful ? TEXT("Careful") : TEXT("Move");
+	case ELabel::ContactHalt:
+		return TEXT("Halt");
+	case ELabel::Holding:
+		break;
+	}
+	return TEXT("Hold");
+}
+
+EMoveLine MoveLineFor(const FOrderInputs& In)
+{
+	if (In.bFallingBack || In.bBroken)
+	{
+		return EMoveLine::FallBack;
+	}
+	switch (In.Pace)
+	{
+	case EPace::Fast:
+		return EMoveLine::Fast;
+	case EPace::Careful:
+		return EMoveLine::Careful;
+	case EPace::Normal:
+		break;
+	}
+	return EMoveLine::Normal;
+}
+
+bool IsDashed(EMoveLine Line)
+{
+	return Line == EMoveLine::Careful || Line == EMoveLine::FallBack;
+}
+
+const TCHAR* ButtonLabel(EOrderButton Button)
+{
+	switch (Button)
+	{
+	case EOrderButton::Move:
+		return TEXT("MOVE");
+	case EOrderButton::Fast:
+		return TEXT("FAST");
+	case EOrderButton::Careful:
+		return TEXT("CAREFUL");
+	case EOrderButton::Stop:
+		return TEXT("STOP");
+	case EOrderButton::Face:
+		return TEXT("FACE");
+	case EOrderButton::FallBack:
+		return TEXT("FALL BACK");
+	case EOrderButton::FireAtWill:
+		return TEXT("FIRE AT WILL");
+	case EOrderButton::ReturnFire:
+		return TEXT("RETURN FIRE");
+	case EOrderButton::HoldFire:
+		return TEXT("HOLD FIRE");
+	case EOrderButton::Count:
+		break;
+	}
+	return TEXT("");
+}
+
+int32 ButtonRow(EOrderButton Button)
+{
+	return Button >= EOrderButton::FireAtWill ? 1 : 0;
+}
+
+bool IsButtonAvailable(EOrderButton Button)
+{
+	switch (Button)
+	{
+	case EOrderButton::Move:
+	case EOrderButton::Stop:
+		return true;
+	case EOrderButton::Fast:
+	case EOrderButton::Careful:
+		return false; // TODO(#118): move paces
+	case EOrderButton::Face:
+	case EOrderButton::FallBack:
+		return false; // TODO(#120): Face and Fall back orders
+	case EOrderButton::FireAtWill:
+	case EOrderButton::ReturnFire:
+	case EOrderButton::HoldFire:
+		return false; // TODO(#119): fire modes
+	case EOrderButton::Count:
+		break;
+	}
+	return false;
+}
+
+bool ClipSegment(FVector2D A, FVector2D B, const FBox2D& Box, double& OutEnter, double& OutLeave)
+{
+	double Enter = 0.0;
+	double Leave = 1.0;
+	const FVector2D D = B - A;
+	// Each edge: P * t <= Q keeps the point inside.
+	const double P[4] = {-D.X, D.X, -D.Y, D.Y};
+	const double Q[4] = {A.X - Box.Min.X, Box.Max.X - A.X, A.Y - Box.Min.Y, Box.Max.Y - A.Y};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (P[I] == 0.0)
+		{
+			if (Q[I] < 0.0)
+			{
+				return false; // parallel to this edge and outside it
+			}
+			continue;
+		}
+		const double T = Q[I] / P[I];
+		if (P[I] < 0.0)
+		{
+			Enter = FMath::Max(Enter, T);
+		}
+		else
+		{
+			Leave = FMath::Min(Leave, T);
+		}
+	}
+	if (Enter > Leave)
+	{
+		return false;
+	}
+	OutEnter = Enter;
+	OutLeave = Leave;
+	return true;
+}
+
+TArray<FVector2D> Declutter(TConstArrayView<FIconBox> Icons, float GapPixels, int32 MaxMoves)
+{
+	TArray<int32> Order;
+	Order.Reserve(Icons.Num());
+	for (int32 I = 0; I < Icons.Num(); ++I)
+	{
+		Order.Add(I);
+	}
+	Order.StableSort([&Icons](int32 A, int32 B) {
+		const FIconBox& IA = Icons[A];
+		const FIconBox& IB = Icons[B];
+		if (IA.bSelected != IB.bSelected)
+		{
+			return IA.bSelected;
+		}
+		if (IA.Anchor.Y != IB.Anchor.Y)
+		{
+			return IA.Anchor.Y > IB.Anchor.Y;
+		}
+		return IA.Squad < IB.Squad;
+	});
+
+	// A box from its bottom centre and size.
+	auto BoxAt = [](FVector2D BottomCentre, FVector2D Size) {
+		return FBox2D(FVector2D(BottomCentre.X - Size.X * 0.5, BottomCentre.Y - Size.Y),
+			FVector2D(BottomCentre.X + Size.X * 0.5, BottomCentre.Y));
+	};
+	// Strict overlap: boxes that only touch do not collide.
+	auto Overlaps = [](const FBox2D& A, const FBox2D& B) {
+		return A.Min.X < B.Max.X && B.Min.X < A.Max.X && A.Min.Y < B.Max.Y && B.Min.Y < A.Max.Y;
+	};
+
+	TArray<FVector2D> Out;
+	Out.SetNum(Icons.Num());
+	TArray<TPair<FBox2D, bool>> Placed; // box, selected
+	for (int32 I : Order)
+	{
+		const FIconBox& Icon = Icons[I];
+		FVector2D At = Icon.Anchor;
+		for (int32 Move = 0;; ++Move)
+		{
+			const FBox2D Box = BoxAt(At, Icon.Size);
+			const bool bHit = Placed.ContainsByPredicate([&](const TPair<FBox2D, bool>& P) {
+				return (!Icon.bSelected || P.Value) && Overlaps(Box, P.Key);
+			});
+			if (!bHit || Move >= MaxMoves)
+			{
+				Placed.Add({Box, Icon.bSelected});
+				break;
+			}
+			At.Y -= Icon.Size.Y + GapPixels;
+		}
+		Out[I] = At;
+	}
+	return Out;
+}
+} // namespace ContentionHud

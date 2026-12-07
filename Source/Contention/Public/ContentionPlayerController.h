@@ -1,12 +1,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionHudModel.h"
+#include "ContentionSelection.h"
 #include "GameFramework/PlayerController.h"
 
 #include "ContentionPlayerController.generated.h"
 
 class UInputAction;
 class UInputMappingContext;
+class AContentionHUD;
+struct FContentionHudHit;
 class UContentionOrderSettings;
 class UContentionSimSubsystem;
 struct FInputActionValue;
@@ -37,6 +41,21 @@ public:
 	bool GetDragBox(FVector2D& OutA, FVector2D& OutB) const;
 	// Where the last right-click move order pointed (world, cm) and how long ago; false before the first.
 	bool GetLastOrder(FVector& OutWhere, float& OutAgeSeconds) const;
+	// The own squad under the cursor (a soldier within ClickRadiusPixels, or its icon), or INDEX_NONE (#138).
+	int32 GetHoverSquad() const { return HoverSquad; }
+	// The show-all-move-lines key (Alt) is held, or Contention.ShowAllLines 1 forces it.
+	bool IsShowAllHeld() const;
+	// Text beside the cursor (hud.md 6.3): the armed pace if not normal; empty otherwise.
+	FString GetCursorText() const;
+	// The move pace armed from the order bar for the next right click, if any.
+	TOptional<ContentionHud::EPace> GetArmedPace() const { return ArmedPace; }
+
+	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
+	// selects in the world (SelectAt). bAdd: the add key is held.
+	void ClickAt(FVector2D Pixel, bool bAdd);
+	// Esc (hud.md 6.2): disarm an armed pace, else clear the selection.
+	void Cancel();
+	void SetForceShowAll(bool bOn) { bForceShowAll = bOn; }
 
 	// What the mouse and keys do, callable by console commands for unattended checks (viewport pixels). A press at
 	// From released at To: a click if they are within DragThresholdPixels, else a box. bAdd: the add key is held.
@@ -57,6 +76,14 @@ private:
 	void OnSelectReleased(const FInputActionValue& Value);
 	void OnMove(const FInputActionValue& Value);
 	void OnStop(const FInputActionValue& Value);
+	void OnCancel(const FInputActionValue& Value);
+	AContentionHUD* GetContentionHud() const;
+	bool HandleHudClick(const FContentionHudHit& Hit, bool bAdd); // true if the HUD took the click
+	void PressButton(ContentionHud::EOrderButton Button);
+	void CentreOnSquad(uint32 Squad);
+	void UpdateHoverAndCursor();
+	// One mark per living own soldier, where it is drawn (chest height), in squad then member order.
+	TArray<ContentionSelection::FScreenMark> BuildOwnMarks() const;
 
 	UContentionSimSubsystem* GetSim() const; // null unless a battle is running
 	bool IsAddHeld() const;
@@ -70,6 +97,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> StopAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
+	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
+	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
 
 	const UContentionOrderSettings* Settings = nullptr; // null if the config is invalid: no keys, selection or orders
 	bool bSettingsChecked = false;
@@ -80,6 +109,12 @@ private:
 	bool bPressed = false;
 	FVector LastOrderWhere = FVector::ZeroVector;
 	float LastOrderTime = -1.f;
+	bool bPressOnHud = false; // the left press landed on the HUD: its release selects nothing
+	int32 HoverSquad = INDEX_NONE;
+	TOptional<ContentionHud::EPace> ArmedPace;
+	bool bForceShowAll = false;
+	int32 LastCardSquad = INDEX_NONE; // for double clicks on a card
+	float LastCardTime = -1.f;
 
 	// -ContentionAt="<seconds>=<console command>;...": run console commands at these game times (unattended checks).
 	struct FScheduled
