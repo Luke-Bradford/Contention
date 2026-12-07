@@ -4,6 +4,7 @@
 #include "Contention.h"
 #include "ContentionBattleView.h"
 #include "ContentionCameraSettings.h"
+#include "ContentionCoords.h"
 #include "ContentionSimSubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -22,7 +23,7 @@
 
 namespace
 {
-constexpr float CmPerMetre = 100.f;
+using ContentionCoords::CmPerMetre;
 constexpr float MaxStepSeconds = 0.1f; // longest frame the camera moves through in one step
 
 UInputAction* MakeAction(UObject* Outer, const TCHAR* Name, EInputActionValueType Type)
@@ -163,6 +164,19 @@ void AContentionCameraPawn::SetFollow(bool bOn)
 	{
 		bFollow = bOn;
 		UE_LOG(LogContention, Display, TEXT("Camera: auto-follow %s"), bOn ? TEXT("on") : TEXT("off"));
+	}
+}
+
+void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegrees)
+{
+	SetFollow(false);
+	const FVector Where = ContentionCoords::ToWorld(SimMetres);
+	Focus.X = Where.X;
+	Focus.Y = Where.Y;
+	bFocusPlaced = true; // do not jump back to the player's forces
+	if (YawDegrees.IsSet())
+	{
+		Yaw = FRotator::NormalizeAxis(YawDegrees.GetValue());
 	}
 }
 
@@ -345,6 +359,24 @@ FAutoConsoleCommandWithWorldAndArgs CameraHeightCommand(TEXT("Contention.CameraH
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraHeight <metres> (in a game with the RTS camera)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CameraLookCommand(TEXT("Contention.CameraLook"),
+	TEXT("Contention.CameraLook <x> <y> [yaw]: centre the RTS camera on this sim point (metres; follow off). Yaw -90 "
+		 "looks north."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		FVector2f At;
+		float Yaw = 0.f;
+		AContentionCameraPawn* Cam = FindCamera(World);
+		const bool bYaw = Args.Num() == 3 && LexTryParseString(Yaw, *Args[2]);
+		if (Cam && (Args.Num() == 2 || bYaw) && LexTryParseString(At.X, *Args[0]) && LexTryParseString(At.Y, *Args[1]))
+		{
+			Cam->LookAt(At, bYaw ? TOptional<float>(Yaw) : TOptional<float>());
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraLook <x> <y> [yaw] (in a game with the RTS camera)"));
 		}
 	}));
 

@@ -2,6 +2,7 @@
 
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionMapView.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
@@ -29,20 +30,24 @@ void UContentionSimSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	Super::OnWorldBeginPlay(InWorld);
 	if (FParse::Param(FCommandLine::Get(), TEXT("ContentionBattle")))
 	{
-		StartAndShowDemoBattle(InWorld);
+		FString MapId = DefaultMap;
+		FString ScenarioName = DefaultScenario;
+		FParse::Value(FCommandLine::Get(), TEXT("ContentionMap="), MapId);
+		FParse::Value(FCommandLine::Get(), TEXT("ContentionScenario="), ScenarioName);
+		StartAndShowBattle(InWorld, MapId, ScenarioName);
 	}
 }
 
-void UContentionSimSubsystem::StartAndShowDemoBattle(UWorld& InWorld)
+void UContentionSimSubsystem::StartAndShowBattle(UWorld& InWorld, const FString& MapId, const FString& ScenarioName)
 {
-	// On failure the old battle (if any) keeps running and keeps its view.
-	if (!StartDemoBattle())
+	// On failure the old battle (if any) keeps running and keeps its views.
+	if (!StartBattle(MapId, ScenarioName))
 	{
 		return;
 	}
-	if (View.IsValid())
+	if (Map.IsValid())
 	{
-		View->Destroy(); // its soldier views index the old world
+		MapView = InWorld.SpawnActor<AContentionMapView>(); // before the soldiers: they stand on its ground
 	}
 	View = InWorld.SpawnActor<AContentionBattleView>();
 }
@@ -52,35 +57,108 @@ AContentionBattleView* UContentionSimSubsystem::GetBattleView() const
 	return View.Get();
 }
 
-bool UContentionSimSubsystem::StartDemoBattle()
+bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& ScenarioName)
 {
-	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
-	auto Loaded = MakeUnique<simcore::DataLoadResult>(simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir)));
-	if (!Loaded->ok())
-	{
-		for (const std::string& Error : Loaded->errors)
+	// Both names become path segments: letters, digits, '_' and '-' only, so a console argument cannot leave data/.
+	auto IsName = [](const FString& Name) {
+		if (Name.IsEmpty() || Name.Len() > 64)
 		{
-			UE_LOG(LogContention, Error, TEXT("Data: %hs"), Error.c_str());
+			return false;
 		}
+		for (TCHAR C : Name)
+		{
+			if (!FChar::IsAlnum(C) && C != TEXT('_') && C != TEXT('-'))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!IsName(MapId) || !IsName(ScenarioName)) // both, always: ScenarioName is unused on the plain
+	{
+		UE_LOG(LogContention, Error, TEXT("Battle: bad map or scenario name '%s' / '%s' (letters, digits, _ and - only)"),
+			*MapId, *ScenarioName);
 		return false;
 	}
-	// Build the new world against the new tables (heap-owned by Loaded, so the pointer survives the move
-	// below); only replace the running battle once it is ready.
-	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1, .data = &Loaded->tables});
-	if (!simcore::submitDemoSkirmish(*NewSim, Loaded->tables))
+	const bool bPlain = MapId == PlainMap;
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	auto Loaded = MakeUnique<simcore::DataLoadResult>(simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir)));
+	auto LogErrors = [](const TCHAR* What, const std::vector<std::string>& Errors) {
+		for (const std::string& Error : Errors)
+		{
+			UE_LOG(LogContention, Error, TEXT("%s: %hs"), What, Error.c_str());
+		}
+	};
+	if (!Loaded->ok())
+	{
+		LogErrors(TEXT("Data"), Loaded->errors);
+		return false;
+	}
+	TUniquePtr<simcore::LoadedMap> NewMap;
+	TUniquePtr<simcore::LoadedScenario> NewScenario;
+	if (!bPlain)
+	{
+		const FString MapDir = FPaths::Combine(DataDir, TEXT("maps"), MapId);
+		simcore::MapLoadResult MapResult =
+			simcore::loadMapFile(TCHAR_TO_UTF8(*FPaths::Combine(MapDir, TEXT("map.json"))), Loaded->tables.terrain);
+		if (!MapResult.ok())
+		{
+			LogErrors(TEXT("Map"), MapResult.errors);
+			return false;
+		}
+		const FString ScenarioFile = FPaths::Combine(MapDir, FString::Printf(TEXT("scenario_%s.json"), *ScenarioName));
+		simcore::ScenarioLoadResult ScenarioResult = simcore::loadScenarioFile(TCHAR_TO_UTF8(*ScenarioFile), Loaded->tables);
+		if (!ScenarioResult.ok())
+		{
+			LogErrors(TEXT("Scenario"), ScenarioResult.errors);
+			return false;
+		}
+		NewMap = MakeUnique<simcore::LoadedMap>(MoveTemp(*MapResult.map));
+		NewScenario = MakeUnique<simcore::LoadedScenario>(MoveTemp(*ScenarioResult.scenario));
+	}
+	// Build the new world against the new tables and grid (heap-owned, so the pointers survive the moves below); only
+	// replace the running battle once it is ready.
+	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{
+		.seed = 1, .data = &Loaded->tables, .grid = NewMap.IsValid() ? &NewMap->grid : nullptr});
+	if (NewScenario.IsValid())
+	{
+		simcore::submitScenario(*NewSim, *NewScenario);
+	}
+	else if (!simcore::submitDemoSkirmish(*NewSim, Loaded->tables))
 	{
 		UE_LOG(LogContention, Error, TEXT("Demo skirmish: a unit it needs is missing from data/units.csv"));
 		return false;
 	}
-	Sim.Reset(); // the old world points into the old tables: drop it before them
+	// The views read the old world, tables and grid: destroy them before any of that goes (StartAndShowBattle spawns
+	// new ones). Then the old world, which points into the old tables and grid, before them.
+	if (View.IsValid())
+	{
+		View->Destroy();
+	}
+	if (MapView.IsValid())
+	{
+		MapView->Destroy();
+	}
+	View.Reset();
+	MapView.Reset();
+	Sim.Reset();
 	Data = MoveTemp(Loaded);
+	Map = MoveTemp(NewMap);
+	Scenario = MoveTemp(NewScenario);
 	Sim = MoveTemp(NewSim);
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
 	StepTiming.Reset();
 	++BattleSerial;
-	UE_LOG(LogContention, Display, TEXT("Demo battle started (seed 1, data hash %016llx)"),
+	if (Map.IsValid())
+	{
+		// Same line as simcli prints, so the two can be compared.
+		UE_LOG(LogContention, Display, TEXT("map %hs cells %u grid hash %016llx"), Map->id.c_str(), Map->grid.width(),
+			static_cast<unsigned long long>(Map->grid.contentHash()));
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle started on %s%s%s (seed 1, data hash %016llx)"), *MapId,
+		bPlain ? TEXT("") : TEXT(", scenario "), bPlain ? TEXT("") : *ScenarioName,
 		static_cast<unsigned long long>(Sim->replay().dataHash));
 	return true;
 }
@@ -128,11 +206,11 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		// the fraction so interpolation doesn't snap.
 		Accumulator = FMath::Fmod(Accumulator, TickSeconds);
 	}
-	// Log the hash at fixed points so a run can be checked against `simcli --demo 1 --ticks N`.
+	// Log the hash at fixed points so a run can be checked against simcli with the same map and scenario (or --demo 1).
 	const simcore::Tick T = Sim->tick();
 	if (Steps > 0 && (T == 1200 || T == 2400))
 	{
-		UE_LOG(LogContention, Display, TEXT("Demo battle tick %u hash %016llx"), T,
+		UE_LOG(LogContention, Display, TEXT("Battle tick %u hash %016llx"), T,
 			static_cast<unsigned long long>(Sim->stateHash()));
 	}
 }
@@ -166,16 +244,18 @@ TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents()
 
 namespace
 {
-// Contention.Battle: start the demo skirmish in the current game world and show it.
-FAutoConsoleCommandWithWorld BattleCommand(TEXT("Contention.Battle"),
-	TEXT("Start simcore's demo skirmish in this game world and spawn the battle view."),
-	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+// Contention.Battle [map] [scenario]: start a battle in the current game world and show it.
+FAutoConsoleCommandWithWorldAndArgs BattleCommand(TEXT("Contention.Battle"),
+	TEXT("Contention.Battle [map] [scenario]: start a battle in this game world (default greybox_01 demo; map `plain` "
+		 "is the open-plain demo skirmish) and spawn its views."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		UContentionSimSubsystem* Subsystem = World ? World->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 		if (!Subsystem)
 		{
 			UE_LOG(LogContention, Warning, TEXT("Contention.Battle: run it in a game or PIE world"));
 			return;
 		}
-		Subsystem->StartAndShowDemoBattle(*World);
+		Subsystem->StartAndShowBattle(*World, Args.IsValidIndex(0) ? Args[0] : UContentionSimSubsystem::DefaultMap,
+			Args.IsValidIndex(1) ? Args[1] : UContentionSimSubsystem::DefaultScenario);
 	}));
 } // namespace

@@ -1,0 +1,42 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+
+#include "ContentionMapView.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UProceduralMeshComponent;
+class UStaticMesh;
+
+// Draws the map the sim is running on as a grey box (#91, docs/design/maps.md "Drawing it"):
+// - ground: the sim's grid, coloured by terrain class at each cell's height (ContentionMapMesh::BuildGround);
+// - hedges and walls: one block per feature cell of the sim's grid, so gaps are exactly where the sim has them;
+// - buildings: each map polygon extruded to its height, coloured by kind;
+// - start zones: outlines in the side's faction colour (data/factions.json "colour").
+// Everything is read from UContentionSimSubsystem (grid, building list, scenario sides) when the actor begins play; no
+// map file is parsed here, and nothing here feeds back into the sim (CLAUDE.md rule 3). Only the ground has collision,
+// for camera height and the player's clicks.
+UCLASS()
+class CONTENTION_API AContentionMapView : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AContentionMapView();
+	virtual void BeginPlay() override;
+
+private:
+	void BuildGround();
+	void BuildFeatures();
+	void BuildBuildings();
+	void BuildStartZones();
+	UMaterialInterface* Tinted(const FLinearColor& Colour);
+	UInstancedStaticMeshComponent* NewBlocks(const FLinearColor& Colour);
+
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Buildings;
+	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
+};
