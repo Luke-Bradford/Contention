@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "{CC0C3B2C-41F9-8C83-10D2-7BB08357F717}",
+	"EngineAssociation": "",
 	"Category": "",
 	"Description": "Contention: modern-era realistic RTS. Simulation in simcore/, presentation in Unreal.",
 	"Modules": [

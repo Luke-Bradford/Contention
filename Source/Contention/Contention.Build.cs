@@ -1,9 +1,9 @@
 using System.IO;
 using UnrealBuildTool;
 
-// Game module. Also compiles the engine-agnostic simulation in simcore/ (ADR-0002) via
-// Private/SimCoreSources.cpp, so CMake and Unreal build the same files and simcore stays the single
-// source of truth.
+// Game module. Also compiles the engine-agnostic simulation in simcore/ (ADR-0002): one wrapper per
+// simcore .cpp under Private/SimCore, each its own translation unit, so CMake and Unreal build the same
+// files the same way and simcore stays the single source of truth.
 public class Contention : ModuleRules
 {
 	public Contention(ReadOnlyTargetRules Target) : base(Target)
@@ -11,19 +11,30 @@ public class Contention : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		CppStandard = CppStandardVersion.Cpp20;
 
+		// simcore's .cpp files use anonymous namespaces; a unity build would merge them into one
+		// translation unit (name clashes, and not what CMake compiles). This module is small, so the
+		// build-time cost of turning unity off is negligible.
+		bUseUnity = false;
+
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput" });
 
 		string SimcoreRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "simcore"));
-		PublicIncludePaths.Add(Path.Combine(SimcoreRoot, "include"));
+		string SimcoreInclude = Path.Combine(SimcoreRoot, "include");
+		string SimcoreSrc = Path.Combine(SimcoreRoot, "src");
+		if (!Directory.Exists(SimcoreInclude) || !Directory.Exists(SimcoreSrc))
+		{
+			throw new BuildException($"simcore not found at {SimcoreRoot}: the Unreal project must sit at the repo root next to simcore/.");
+		}
+		PublicIncludePaths.Add(SimcoreInclude);
 
 		// Determinism (ADR-0003): match simcore's CMake build (/fp:precise). Unreal's MSVC default is
 		// /fp:fast, which lets the compiler reorder float maths and would change results between builds.
 		FPSemantics = FPSemanticsMode.Precise;
 
 		// Rebuild when simcore changes, although its files live outside this module's folder.
-		foreach (string Dir in new string[] { "src", "include" })
+		foreach (string Dir in new string[] { SimcoreSrc, SimcoreInclude })
 		{
-			foreach (string File in Directory.EnumerateFiles(Path.Combine(SimcoreRoot, Dir), "*.*", SearchOption.AllDirectories))
+			foreach (string File in Directory.EnumerateFiles(Dir, "*.*", SearchOption.AllDirectories))
 			{
 				ExternalDependencies.Add(File);
 			}

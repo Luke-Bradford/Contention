@@ -18,18 +18,16 @@ The engine on the home server also carries one local patch, needed only for 14.5
 `<hash_map>`.
 
 ## Build and open (home server, or the gaming PC once the engine is installed there)
-1. Build the editor target from a terminal in the repo root:
-   `D:\UE\5.8\Engine\Build\BatchFiles\Build.bat ContentionEditor Win64 Development -Project="D:\Repos\Contention\Contention.uproject" -WaitMutex`
-   It should end with `Result: Succeeded`.
-2. Double-click `Contention.uproject`. If Windows asks which engine to use, pick the source build at
-   `D:\UE\5.8`. (`EngineAssociation` holds the home server's registration id; another machine
-   re-associates once and Unreal may rewrite that line locally: do not commit that change.)
-3. The editor opens on the OpenWorld template map.
-4. Check simcore runs inside Unreal: open the console (backtick key) and type `Contention.SimSelfTest`.
+1. From a terminal in the repo root run `pwsh tools/ue/editor.ps1`. It builds the `ContentionEditor`
+   target (ends with `Result: Succeeded`) and opens the editor. Pass `-Engine <path>` if the engine is not
+   at `D:\UE\5.8`.
+2. The editor opens on the OpenWorld template map. `Contention.uproject` keeps `EngineAssociation` empty
+   on purpose so it is identical on every machine: open it with the script, not by double-clicking. If a
+   double-click makes Unreal rewrite that line, do not commit the change.
+3. Check simcore runs inside Unreal: open the console (backtick key) and type `Contention.SimSelfTest`.
    The Output Log shows `SimSelfTest seed 1 squads 250 size 8 ticks 2400: soldiers 2000, final hash
    6c22d025bcad9a2d`. That hash must match `simcli --seed 1 --squads 250 --size 8 --ticks 2400` and CI.
 
 ## Headless check (what Claude runs)
-```
-UnrealEditor-Cmd.exe D:\Repos\Contention\Contention.uproject /Engine/Maps/Templates/OpenWorld -game -nullrhi -unattended -nosplash -nosound -ExecCmds="Contention.SimSelfTest,quit" -log
-```
+`pwsh tools/ue/editor.ps1 -SelfTest`: builds, loads the map headless (`-game -nullrhi`), runs
+`Contention.SimSelfTest`, prints its log line, and exits 1 if it did not run.
