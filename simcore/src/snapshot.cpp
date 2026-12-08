@@ -245,10 +245,11 @@ PathResult readResult(SnapshotReader& in) {
 // content hashes). A snapshot loads only under the same numbers.
 std::uint64_t configFingerprint(const WorldConfig& c) {
     StateHasher h;
-    for (const Scalar x : {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide,
-                           c.wedgeSpacingBack, c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance,
-                           c.catchUpSpeedFactor, c.slowDownSpeedFactor, c.vehicleArriveRadius,
-                           c.vehicleLookaheadMinM, c.vehicleLookaheadS, c.formationTurnRate})
+    for (const Scalar x :
+         {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
+          c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
+          c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS,
+          c.formationTurnRate, c.formationReslotCos})
         h.add(x);
     for (const ChassisParams& p : {c.tracked, c.wheeled})
         for (const Scalar x : {p.maxSpeed, p.accel, p.decel, p.turnRate, p.minTurnRadius, p.pivotCos})
@@ -500,6 +501,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u32(s.leader);
         out.vec2(s.heading);
         out.u8(static_cast<std::uint8_t>(s.formation));
+        out.array(s.slotOrder); // #420 (version 5)
         out.boolean(s.broken);
         out.boolean(s.hasRunFrom);
         out.vec2(s.runFrom);
@@ -681,6 +683,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.leader = in.u32();
         s.heading = in.vec2();
         s.formation = in.enumU8<Formation>(static_cast<std::uint8_t>(Formation::Column));
+        in.array(s.slotOrder);
         s.broken = in.boolean();
         s.hasRunFrom = in.boolean();
         s.runFrom = in.vec2();
@@ -718,6 +721,19 @@ bool World::readSnapshot(SnapshotReader& in) {
         // Indices the step follows without checks.
         for (const auto m : s.members)
             in.require(m < n);
+        // slotOrder: empty or a permutation of members (updateFormations walks it unchecked). Each entry is a
+        // valid soldier index on its own, and the sorted copies must match element for element (the same
+        // multiset), so the check holds whatever `members` holds; `members` must also be strictly ascending
+        // (as every spawn makes it), so neither list can repeat a soldier.
+        for (std::size_t k = 1; k < s.members.size(); ++k)
+            in.require(s.members[k - 1] < s.members[k]);
+        if (!s.slotOrder.empty()) {
+            for (const auto m : s.slotOrder)
+                in.require(m < n);
+            std::vector<std::uint32_t> sorted = s.slotOrder;
+            std::sort(sorted.begin(), sorted.end());
+            in.require(sorted == s.members);
+        }
         in.require(s.leader < n || s.leader == kNoSoldier);
         in.require(s.pathNext <= s.path.size());
         in.require(s.garrisonBuilding < buildings_.count() || s.garrisonBuilding == kNoBuilding);
