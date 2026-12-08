@@ -327,10 +327,13 @@ def build(bays: int, storeys: int, seed: int, burnt: float, collapse: int = 0, w
                 if state == "whole" and rng.random() < 0.10:
                     ac_unit(f, o[0] + 0.1, z0 + 0.20)
             if standing == storeys:   # parapet and coping, one length per bay; some coping has blown off
-                f.box(u0, u0 + BAY, 0.0, 0.20, top, top + PARAPET - (rng.uniform(0.05, 0.25) if rng.random() < 0.12 else 0.0), "concrete_panel")
+                e0 = 0.0 if i == 0 else u0                     # the end bays also cover the gable-wide end posts
+                e1 = length if i == bays - 1 else u0 + BAY
+                f.box(e0, e1, 0.0, 0.20, top, top + PARAPET - (rng.uniform(0.05, 0.25) if rng.random() < 0.12 else 0.0), "concrete_panel")
                 if rng.random() > 0.15:
                     lift = rng.uniform(0.0, 0.02)
-                    f.box(u0, u0 + BAY - rng.uniform(0.0, 0.03), -0.03, 0.23, top + PARAPET + lift, top + PARAPET + 0.03 + lift, "metal_sill")
+                    f.box(e0 - (0.03 if i == 0 else 0.0), e1 + 0.03 - rng.uniform(0.0, 0.03), -0.03, 0.23,
+                          top + PARAPET + lift, top + PARAPET + 0.03 + lift, "metal_sill")
         for u, h in ((0.16, top if is_front else end_top), (length - 0.16, end_top if is_front else top)):   # drainpipes
             f.tube((u, 0.25, -0.09), (u, h + 0.2, -0.09), 0.055, "metal_dark")
             for z in range(2, int(h), 3):
