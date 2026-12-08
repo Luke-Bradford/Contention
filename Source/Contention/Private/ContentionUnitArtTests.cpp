@@ -1,3 +1,5 @@
+#include "ContentionBattleView.h"
+#include "ContentionHudSettings.h"
 #include "ContentionUnitArt.h"
 #include "Misc/AutomationTest.h"
 
@@ -25,6 +27,51 @@ bool FContentionUnitArtPathsTest::RunTest(const FString&)
 	TestTrue(TEXT("negative variant, no path"), SoldierMeshPath(TEXT("adc"), -1).IsEmpty());
 	TestTrue(TEXT("anim names are plain words"), SoldierAnimPath(TEXT("adc"), 0, TEXT("../x")).IsEmpty());
 	TestTrue(TEXT("empty unit id"), VehiclePartPath(TEXT(""), TEXT("Hull")).IsEmpty());
+	TestEqual(TEXT("side tint"), FString(SoldierSideTintPath),
+		FString(TEXT("/Game/Units/Materials/M_SoldierSideTint.M_SoldierSideTint")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSideTintTest, "Contention.Units.SideTint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtSideTintTest::RunTest(const FString&)
+{
+	// The soldier side tint's settings (#380): each rejection, on a copy of the shipped HUD settings (NewObject copies
+	// the class defaults, which hold the ini values) with one thing broken.
+	struct FCase
+	{
+		const TCHAR* Name;
+		TFunction<void(UContentionHudSettings&)> Break;
+	};
+	const FCase Cases[] = {
+		{TEXT("near negative"), [](UContentionHudSettings& S) { S.SoldierTintNearMetres = -1.f; }},
+		{TEXT("far at near"), [](UContentionHudSettings& S) { S.SoldierTintFarMetres = S.SoldierTintNearMetres; }},
+		{TEXT("opacity above 1"), [](UContentionHudSettings& S) { S.SoldierTintOpacity = 1.1f; }},
+		{TEXT("opacity negative"), [](UContentionHudSettings& S) { S.SoldierTintOpacity = -0.1f; }},
+		{TEXT("rim above 1"), [](UContentionHudSettings& S) { S.SoldierTintRimOpacity = 1.1f; }},
+		{TEXT("no glow"), [](UContentionHudSettings& S) { S.SoldierTintGlow = 0.f; }},
+		{TEXT("not a number"), [](UContentionHudSettings& S) { S.SoldierTintFarMetres = NAN; }},
+	};
+	for (const FCase& Case : Cases)
+	{
+		UContentionHudSettings* S = NewObject<UContentionHudSettings>();
+		if (!TestTrue(FString::Printf(TEXT("copy starts valid (%s)"), Case.Name), S->Validate().IsEmpty()))
+		{
+			return false;
+		}
+		Case.Break(*S);
+		TestFalse(FString::Printf(TEXT("rejects: %s"), Case.Name), S->Validate().IsEmpty());
+	}
+	// The shipped tint is invisible close up and full by the reference (100 m) camera.
+	const UContentionHudSettings* Shipped = GetDefault<UContentionHudSettings>();
+	TestTrue(TEXT("none close up"), Shipped->SoldierTintNearMetres >= 20.f);
+	TestTrue(TEXT("full by 100 m"), Shipped->SoldierTintFarMetres <= 100.f);
+	// No sim yet (the class default has no subsystem): no tint, and nothing marked tried, so a later soldier retries.
+	AContentionBattleView* NoSim = GetMutableDefault<AContentionBattleView>();
+	TestNull(TEXT("no tint without a sim"), NoSim->SideTintFor(0));
+	TestFalse(TEXT("retries once the sim runs"), NoSim->bSideTintTried);
+	TestNull(TEXT("nothing built without a sim"), NoSim->SideTints[0]);
 	return true;
 }
 
