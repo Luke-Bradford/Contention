@@ -66,6 +66,8 @@ struct WorldTestAccess {
         return w.smokeLayer_[std::size_t(c.y) * w.config_.grid->width() + std::size_t(c.x)];
     }
     static Scalar sight(const World& w, CellXY a, CellXY b) { return w.sightOpacity(a, b); }
+    // indirect-fire.md 1 "observed" for `side` at P (#227: elevated observers, buildings.md 7.2).
+    static bool observed(const World& w, PlayerId side, Vec2 p) { return w.observed(side, p); }
     static std::size_t cloudCount(const World& w) { return w.clouds_.size(); }
 };
 
