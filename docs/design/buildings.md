@@ -1,10 +1,12 @@
-# Buildings: infantry garrisons (v1: #201 designed; not built)
+# Buildings: infantry garrisons (v1: #201; S1 built #247, S2 built #259, S3 #227)
 
 *Infantry entering, fighting from and leaving buildings. Numbers: `data/combat_rules.json` → `garrison`
 (schema `data/schema/combat_rules.schema.json`). Background, sources and why each number:
 `docs/research/21-garrisoning.md`. Rules this page changes are marked "changes `combat.md` §x" (or
 `indirect-fire.md`, `formations.md`, `orders.md`, `hud.md`); everything else there applies unchanged to
-garrisoned soldiers. Nothing here is built; the sim and Unreal issues are in §18.*
+garrisoned soldiers. S1 (buildings in World) and S2 (the garrison lifecycle) are built; S3 (fighting
+from inside, §7–8) and the Unreal side are not. The sim and Unreal issues are in §18; rulings made while
+building S2 are marked (#257).*
 
 Design aim: **a building is a strongpoint you must work to take.** A squad in a house is hard to hit with
 rifles and machine guns, sees over hedges from upstairs, and can only shoot out of the sides that face the
@@ -123,6 +125,16 @@ into the building and beyond; the tests below have no zones, so they use rule 4,
 takes cover); every living member still outside gets the centre of D as its goal and walks there as a
 cover seeker walks (`formations.md` §11.4: `soldierSpeed` × its suppression `speed_mult`).
 
+**Stragglers that cannot see the door (#257).** A straight walk to D can run into a building (in the
+village run of #226, a man behind the church walked into its wall forever, so the squad never left
+`Entering`). So the squad **keeps its approach path** (the waypoints it walked to D) until it is
+`Garrisoned`; it is not walked any more (`moving` stays false, so `squadPath()` is empty and the HUD draws
+no path line). Each tick, a straggler whose straight walk to D is not clear (`walkClear`, `formations.md`
+§10.1 rule 6) gets as its goal the **latest** waypoint of that path it *can* walk straight to (the #143
+breadcrumb rule, `followerGoal`, with D in place of the slot goal); none → D stays, and the blocked-step
+rule (`formations.md` §10.1 rule 7) keeps him out of the wall. The path is dropped when the state leaves `Entering`
+(`Garrisoned`, an exit, a refusal).
+
 **Realism vs fun:** stacking at the door is real and is the risk; the 0.5 s interval keeps a 9-man
 squad's entry to 4 s once the first man is at the door.
 
@@ -229,6 +241,25 @@ stored order: the fall-back point is computed as built at the break, from the ce
 members (inside men at their slots) and the threat. Broken men do not fire (built), inside or out. This
 is how a garrison falls: suppress it (HMG, HE) until it breaks, then it runs out into the open.
 
+**No `lastThreat`, no run (#257; intended, not a gap).** If the member with the highest value has no
+`lastThreat` (`combat.md` §4.4: casualty points set none), the break has no fall-back, so there is no exit:
+the squad stays in its state, does not fire, and rallies inside (garrison `recovery_mult` 2.5). An
+`Entering` squad keeps entering (its stragglers keep walking to D: the door step does not look at broken).
+Why: it is the same rule as in the open (broken with no threat → no run, it goes to ground where it is),
+and a building is the best ground to go to; running out in a guessed direction would be the opposite of
+what shaken men do when they cannot tell where the fire comes from. It is rare: casualty points are 10
+per death within 15 m, so the squad must lose about eight men without one round passing near a survivor.
+Fun: the garrison is still out of the fight (no fire, and broken men do not hold capture points,
+`scenarios.md` §3.1); fire that lands after the break does not start a run (built: a squad breaks once);
+the player can still order it out (`orders.md` §6.2 rule B accepts any `Move` when `hasRunFrom` is false;
+it becomes the exit's stored order). *For #121 (rule B, not built yet):* a `Move` that the broken filter
+turns into a run is stored **as a run** (pace fast, `fallingBack` true when it starts, §10.2), not as the
+plain Move the player sent.
+
+**Rallying during the exit.** A squad that rallies while `Exiting` with the fall-back stored finishes the
+exit, but the stored order becomes `Stop` (the run ends at the rally, as built): once the last man is out it
+halts by the door and takes cover. If the leader is already out and running, it halts as a rally does.
+
 ## 10. Getting out
 ### 10.1 Starting the exit
 When an exit starts (an order of §6.4, or breaking), state `Exiting` and:
@@ -248,10 +279,18 @@ slot, is placed at the centre of X, and `nextDoorTick = tick + 10`. He walks fro
 **The stored order starts** on the first tick the leader is outside (at once if he already was): it is
 given to the squad as if just commanded (the broken filter does not run again). Men still inside are
 skipped by movement and formation until they are out; each then follows as a normal formation member.
-A Garrison stored order begins its own `Approaching` (§4) from there.
+
+**A stored `Garrison` is the exception (#257):** a squad has one garrison state, so the approach to the
+other building begins (§4, from the squad's centroid then) only on the tick the **last** man is out, after
+`GarrisonExited`. Until then the men already out hold at X.
 
 When no living member is inside: state `None`, emit `GarrisonExited` (squad, b). If the stored order was
-Stop, the squad halts now (take cover, `formations.md` §11.2 rule 2).
+Stop, the squad halts now (take cover, `formations.md` §11.2 rule 2); if it was Garrison, its approach
+starts now.
+
+**One man per door interval, in or out:** `nextDoorTick` is shared, so an exit ordered less than 10 ticks
+after the last entry waits for it (tests that say "out at tick t" order the exit at least 10 ticks after
+the last man went in).
 
 ### 10.3 Under fire
 Men still inside keep the garrison cover and keep firing from their windows (unless broken); men already
@@ -400,8 +439,8 @@ rates use 20,000 trials. Where a test needs an impact at an exact point it uses 
   `GarrisonExited` at t + 30. `Stop` to a garrisoned squad: nothing changes, no event.
 - **T-BLD-9 (breaking inside):** the 4-man squad of T-BLD-2 garrisoned; set every value to 85,
   `lastThreat` (111, 211). It breaks that tick. Its men are on row y = 55, so the centroid is (cx, 111)
-  with 108 ≤ cx ≤ 114, the fall-back point F is 50 m from it directly away from the threat (within 1.5 m
-  of (cx, 61), cell row 30), and X = (fx, 49) with fx = F's cell x (the door straight above F's cell,
+  with 108 ≤ cx ≤ 115, the fall-back point F is 50 m from it directly away from the threat (within 2 m
+  of (cx, 61), cell row 30; the test computes F by `combat.md` §4.4 and checks X against it), and X = (fx, 49) with fx = F's cell x (the door straight above F's cell,
   squared distance 361; fx is in 50..59). Men are placed at X's centre at 10-tick intervals,
   leader first; no `Shot` from any member while broken; it runs
   south. A garrisoned squad that is pinned but not broken stays inside.
@@ -426,6 +465,10 @@ rates use 20,000 trials. Where a test needs an impact at an exact point it uses 
 | Every man inside dies while `Exiting` | `None` + `GarrisonExited` at the next door step |
 | Squad breaks while `Approaching` (nobody inside) | garrison cleared, the built fall-back runs |
 | Leader dies inside | built succession; the new leader leads the exit |
+| Straggler with a building between him and D | heads for the latest approach waypoint he can walk straight to (§5.2, #257); the squad reaches `Garrisoned` |
+| Breaks inside, highest member has no `lastThreat` | no exit; stays inside, holds no point, rallies there (§9, #257) |
+| `Garrison` (another building) while `Exiting` | stored; the approach starts when the last man is out (§10.2, #257) |
+| Rallies while `Exiting` with the fall-back stored | stored order becomes Stop: out, then halt and take cover by the door (§9) |
 | A door cell becomes occupied by soldiers | nothing: soldiers do not block cells |
 | Smoke on the building | as built: smoke adds opacity on the ray (`combat.md` §6.6), elevated or not |
 | Two buildings 1 cell apart | each has its own doors; a cell can be a door of both |
