@@ -12,7 +12,8 @@
 // --duel 1 (with --data) runs the mortar duel (#186, submitMortarDuel) on an open 1,024 m grid: indirect
 // fire, ranging and blasts; "launches" and "impacts" count its rounds.
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
-// on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders).
+// on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders) and gives
+// the World its sides' start zones (taking cover guesses the enemy from them, #233).
 // --advance-to X,Y (whole metres, with --scenario) orders every squad of both sides to that point on tick 0,
 // so the sides meet and fight (#131). With --data, the combat event counts over the run are printed.
 // --smoke-at TICK (with --advance-to) on that tick orders every squad that still has smoke to use it 20 m
@@ -204,7 +205,8 @@ int main(int argc, char** argv) {
     World w({.seed = seed,
              .data = tables,
              .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
-             .victory = victory});
+             .victory = victory,
+             .sides = scenario ? &scenario->sides : nullptr});
     if (!mapFile.empty()) {
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);

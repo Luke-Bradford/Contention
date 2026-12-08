@@ -25,6 +25,8 @@ namespace simcore {
 
 inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
 
+struct ScenarioSide; // map.h
+
 struct Squad {
     PlayerId owner = 0;
     std::vector<std::uint32_t> members; // soldier indices, ascending
@@ -206,6 +208,11 @@ struct WorldConfig {
     // The win condition (#128, scenarios.md): capture points, tickets, match end. Not owned: must outlive
     // the World. Null = a sandbox with no win condition (tests, benchmarks), hashed as before.
     const VictoryConfig* victory = nullptr;
+    // The scenario's sides (#233, formations.md 11.8): each side's `player` and `start_zone`, which taking
+    // cover reads to guess where the enemy is (11.3 rule 3). Not owned; read only while the World is
+    // constructed (pass &LoadedScenario::sides). Null or empty = no zones (tests, --demo, benchmarks), hashed
+    // as before.
+    const std::vector<ScenarioSide>* sides = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
@@ -429,7 +436,11 @@ class World {
     void takeCoverAfterHalts();                        // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad);               // 11.3 Q, then 11.4 per seeker
     std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
-    void releaseCover(const Squad& s);                 // 11.5: a move order gives cover up
+    // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
+    std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
+    // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
+    bool coverWalkClear(CellXY at, CellXY c) const;
+    void releaseCover(const Squad& s); // 11.5: a move order gives cover up
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
@@ -533,7 +544,20 @@ class World {
     std::uint64_t victoryHash_ = 0; // config_.victory->contentHash(), taken once at construction
     std::vector<PointStatus> points_;
     std::uint32_t tickets_[2] = {0, 0}; // side A, side B
+
     MatchOutcome outcome_;
+
+    // Start zones (#233, formations.md 11.8): per scenario side with a zone, its player and its zone cells
+    // (maps.md rule P, row order), sorted by player (stable, so file order breaks ties). Derived once at
+    // construction from WorldConfig::sides and the grid (no grid = no cells). zonesHash_ hashes the input
+    // (each side's player, then its points in file order) and joins stateHash() only when hasZones_.
+    struct ZoneSide {
+        PlayerId player = 0;
+        std::vector<CellXY> cells;
+    };
+    std::vector<ZoneSide> zones_;
+    std::uint64_t zonesHash_ = 0;
+    bool hasZones_ = false;
 
     // Indirect fire (#186). Rounds in flight in launch order and the next round id; hashed with combat rules.
     // heRuleOf_[weapon] indexes rules_->he.weapons (kNoWeapon = none): derived from the hashed data at

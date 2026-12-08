@@ -82,7 +82,8 @@ double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::in
 struct ScenarioSide {
     PlayerId player = 0;
     std::string faction;
-    std::vector<MapPoint> startZone; // for deployment UI; no rule reads it yet
+    // For the deployment UI; taking cover guesses the enemy's direction from it (formations.md 11.3 rule 3).
+    std::vector<MapPoint> startZone;
 };
 
 struct ScenarioForce {

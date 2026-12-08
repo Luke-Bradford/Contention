@@ -433,7 +433,11 @@ const HoldWall& holdWall() {
 
 WorldConfig holdWallConfig(const DataTables& d) {
     const HoldWall& h = holdWall();
-    return {.seed = 1, .data = &d, .grid = &h.map.map->grid, .victory = &*h.scenario.scenario->victory};
+    return {.seed = 1,
+            .data = &d,
+            .grid = &h.map.map->grid,
+            .victory = &*h.scenario.scenario->victory,
+            .sides = &h.scenario.scenario->sides}; // as simcli --scenario (#233)
 }
 
 // T-COV-12's run: simcli --seed 1 --ticks 9600 ... --scenario hold_wall --advance-to 620,428.
@@ -448,6 +452,37 @@ World runHoldWall(const DataTables& d, std::size_t& coverHits) {
             coverHits += e.type == CombatEventType::CoverHit;
     }
     return w;
+}
+
+// #233 (formations.md 11.3 rule 3, 11.8): scenario sides with a rectangular start zone, metres.
+ScenarioSide zoneSide(PlayerId player, std::int64_t x0, std::int64_t y0, std::int64_t x1, std::int64_t y1) {
+    return {.player = player, .faction = "test", .startZone = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}}};
+}
+// T-COV-15's zones: player 0 the south band, player 1 the north band.
+std::vector<ScenarioSide> tcov15Sides() {
+    return {zoneSide(0, 0, 0, 256, 40), zoneSide(1, 0, 200, 256, 256)};
+}
+
+// T-COV-14's set-up: one soldier of `player` spawned and pinned at (101, 117) m (cell (50, 58)), ordered on
+// tick 1 to (101, 111) (cell (50, 55)), so his last leg heads south; `sides` null = no zones.
+World tcov14(const GameplayGrid& g, const std::vector<ScenarioSide>* sides, PlayerId player = 0) {
+    World w({.seed = 173, .data = &realData(), .grid = &g, .sides = sides});
+    w.submit(spawnGeneric({101, 117}, 1, player));
+    w.step();
+    pin(w, 0, {101, 117});
+    Command c = move(0, {101, 111}, 1);
+    c.player = player;
+    w.submit(c);
+    return w;
+}
+
+// T-COV-14's outcome: he stays where he halted, in the open, with the threat guessed south (rule 4).
+void endsAsTcov14(World& w) {
+    CHECK(endsAt(w, 0, {101, 111}));
+    CHECK(coverCellIs(w, 0, {50, 55}));
+    CHECK(w.soldierCoverRank(0) == 0);
+    REQUIRE(w.squadCoverThreat(0));
+    CHECK(length(*w.squadCoverThreat(0) - Vec2{101, 11}) <= Scalar(0.5));
 }
 
 } // namespace
@@ -481,6 +516,27 @@ TEST_CASE("take cover: T-COV-13 taking cover is deterministic and replays") {
         CHECK(a.soldierCoverCell(1));
     }
 
+    SUBCASE("T-COV-15 twice, and from its replay") {
+        const GameplayGrid g = testGrid();
+        const std::vector<ScenarioSide> sides = tcov15Sides();
+        // Not pinned (a test-only placement is not in the replay): the spawn jitter stays in the run.
+        const auto run = [&] {
+            World w({.seed = 173, .data = &realData(), .grid = &g, .sides = &sides});
+            w.submit(spawnGeneric({101, 117}));
+            w.submit(move(0, {101, 111}, 1));
+            w.stepN(600);
+            return w;
+        };
+        const World a = run(), b = run();
+        CHECK(a.stateHash() == b.stateHash());
+        const World r =
+            World::fromReplay(a.replay(), 600, {.data = &realData(), .grid = &g, .sides = &sides});
+        CHECK(r.stateHash() == a.stateHash());
+        CHECK(a.soldierCoverRank(0) == 2); // behind the wall against the zone guess, as T-COV-15
+        const World noZones = World::fromReplay(a.replay(), 600, {.data = &realData(), .grid = &g});
+        CHECK(noZones.stateHash() != a.stateHash());
+    }
+
     SUBCASE("T-COV-12 twice, and from its replay") {
         std::size_t h1 = 0, h2 = 0;
         const World a = runHoldWall(realData(), h1);
@@ -489,5 +545,166 @@ TEST_CASE("take cover: T-COV-13 taking cover is deterministic and replays") {
         CHECK(a.stateHash() == b.stateHash());
         const World r = World::fromReplay(a.replay(), 9600, holdWallConfig(realData()));
         CHECK(r.stateHash() == a.stateHash());
+    }
+}
+
+// #233 (#219): formations.md 11.3 rule 3 and 11.4 step 3's feature check, T-COV-14 .. T-COV-17.
+
+TEST_CASE("take cover: T-COV-14 a man never walks over the wall to take cover behind it") {
+    const GameplayGrid g = testGrid();
+    World w = tcov14(g, nullptr);
+    endsAsTcov14(w);
+
+    SUBCASE(
+        "isolation: the rank-2 cell (50, 61) is free and walkClear on foot; only its wall cell stops him") {
+        // Without the feature check he would end at (101, 123), cover cell (50, 61): the straight walk from
+        // (50, 55) is passable on foot (walls are), but it visits the wall cell (50, 60).
+        CHECK(walkClear(g, {50, 55}, {50, 61}, Mobility::Foot));
+        CHECK(featureOfCell(&g, {50, 60}) == Feature::Wall);
+        // (50, 61) ranks 2 against the southern guess: a man standing there is behind the wall.
+        World there({.seed = 173, .data = &realData(), .grid = &g});
+        there.submit(spawnGeneric({101, 129}));
+        there.step();
+        pin(there, 0, {101, 129});
+        there.submit(move(0, {101, 123}, 1)); // a leg south, so the guess points south as in T-COV-14
+        runToHalt(there, 0);
+        REQUIRE(there.squadCoverThreat(0));
+        CHECK(cellOf(*there.squadCoverThreat(0)).y < 60);
+        CHECK(coverCellIs(there, 0, {50, 61})); // he stays: his own cell already ranks 2
+        CHECK(there.soldierCoverRank(0) == 2);
+    }
+}
+
+TEST_CASE("take cover: T-COV-15 the threat is guessed toward the nearest enemy start zone") {
+    const GameplayGrid g = testGrid();
+    const std::vector<ScenarioSide> sides = tcov15Sides();
+    World w = tcov14(g, &sides);
+    const Tick halted = runToHalt(w, 0);
+    CHECK(halted < 200);
+    // Player 1's nearest zone cell is (50, 100), centre (101, 201): Q is 100 m from the centroid toward it.
+    REQUIRE(w.squadCoverThreat(0));
+    CHECK(length(*w.squadCoverThreat(0) - Vec2{101, 211}) <= Scalar(0.5));
+    CHECK(endsAt(w, 0, {101, 117})); // from there on it is T-COV-4
+    CHECK(coverCellIs(w, 0, {50, 58}));
+    CHECK(w.soldierCoverRank(0) == 2);
+
+    SUBCASE("isolation: the same zones seen by player 1 guess south (only the other side's zone counts)") {
+        // Player 1's enemy is player 0, whose nearest zone cell is (50, 19), centre (101, 39): south, so he
+        // stays as T-COV-14. A rule that used any side's zone would pick that cell for player 0 too.
+        World p1 = tcov14(g, &sides, 1);
+        endsAsTcov14(p1);
+    }
+}
+
+TEST_CASE("take cover: T-COV-16 zones that give nothing fall back to the heading guess") {
+    const GameplayGrid g = testGrid();
+    SUBCASE("(a) the centroid stands in the enemy zone") {
+        const std::vector<ScenarioSide> sides = {zoneSide(0, 0, 0, 256, 40), zoneSide(1, 0, 0, 256, 256)};
+        World w = tcov14(g, &sides);
+        endsAsTcov14(w);
+    }
+    SUBCASE("(a) with the nearest zone cell's centre off the heading: still the heading guess") {
+        // Pinned at (101.5, 111.5) and told Stop: the nearest cell of the whole-map zone is his own, centre
+        // (101, 111), to his south-west. Rule 3 gives nothing, so Q is the default heading (north) guess.
+        const std::vector<ScenarioSide> sides = {zoneSide(1, 0, 0, 256, 256)};
+        World w({.seed = 173, .data = &realData(), .grid = &g, .sides = &sides});
+        w.submit(spawnGeneric({101.5f, 111.5f}));
+        w.step();
+        pin(w, 0, {101.5f, 111.5f});
+        w.submit(stop(0, 1));
+        w.step();
+        REQUIRE(w.squadCoverThreat(0));
+        CHECK(length(*w.squadCoverThreat(0) - Vec2{101.5f, 211.5f}) <= Scalar(0.01));
+    }
+    SUBCASE("(b) only the squad's own side has a zone") {
+        const std::vector<ScenarioSide> sides = {zoneSide(0, 0, 200, 256, 256)};
+        World w = tcov14(g, &sides);
+        endsAsTcov14(w);
+    }
+    SUBCASE("an enemy zone too thin to hold a cell centre gives nothing") {
+        // y 200..200.9 m holds no centre (centres are odd metres): rule P gives no cell.
+        const std::vector<ScenarioSide> sides = {
+            {.player = 1, .faction = "test", .startZone = {{0, 200}, {256, 200}, {256, 201}, {0, 201}}}};
+        World w = tcov14(g, &sides);
+        endsAsTcov14(w);
+    }
+}
+
+TEST_CASE("take cover: rule 3 ties between enemy sides go to the lower player") {
+    // Players 1 and 2 are both enemies of player 0, with zone cells exactly 90 m from his centroid: player 2
+    // north (nearest centre (101, 201)), player 1 south (nearest centre (101, 21)). He is pinned on (101,
+    // 111) and told Stop, so the centroid is exact. The lower player (1) wins the tie, whichever is listed
+    // first.
+    const GameplayGrid g = testGrid();
+    const auto threatY = [&](std::vector<ScenarioSide> sides) {
+        World w({.seed = 173, .data = &realData(), .grid = &g, .sides = &sides});
+        w.submit(spawnGeneric({101, 111}));
+        w.step();
+        pin(w, 0, {101, 111});
+        w.submit(stop(0, 1));
+        w.step();
+        REQUIRE(w.squadCoverThreat(0));
+        return w.squadCoverThreat(0)->y;
+    };
+    const ScenarioSide north2 = zoneSide(2, 0, 200, 256, 256), south1 = zoneSide(1, 0, 0, 256, 22);
+    CHECK(threatY({north2, south1}) == doctest::Approx(11));
+    CHECK(threatY({south1, north2}) == doctest::Approx(11));
+    // Isolation: the same zones with the players swapped go north.
+    CHECK(threatY({zoneSide(1, 0, 200, 256, 256), zoneSide(2, 0, 0, 256, 22)}) == doctest::Approx(211));
+}
+
+TEST_CASE("take cover: start zones are hashed only when present") {
+    const GameplayGrid g = testGrid();
+    const std::vector<ScenarioSide> none, a = tcov15Sides();
+    std::vector<ScenarioSide> moved = a;
+    moved[1].startZone[0].x = 1;
+    std::vector<ScenarioSide> swapped = a;
+    swapped[0].player = 2;
+    const auto hashOf = [&](const std::vector<ScenarioSide>* sides) {
+        return World({.seed = 1, .data = &realData(), .grid = &g, .sides = sides}).stateHash();
+    };
+    CHECK(hashOf(&none) == hashOf(nullptr)); // empty = absent
+    CHECK(hashOf(&a) != hashOf(nullptr));
+    CHECK(hashOf(&moved) != hashOf(&a));
+    CHECK(hashOf(&swapped) != hashOf(&a));
+    CHECK(hashOf(&a) == hashOf(&a));
+    // Gridless worlds hash the zones the same way (no cells are derived, but the input is still input).
+    CHECK(World({.seed = 1, .sides = &a}).stateHash() != World({.seed = 1}).stateHash());
+}
+
+TEST_CASE("take cover: T-COV-17 the #219 repro: the ADC Weapons Team stays south of the hold_wall wall") {
+    // Seed 1, hold_wall, advance to 620,428 (T-COV-12), and on tick 600 squad 2 (ADC Weapons Team) is
+    // ordered to (610, 434). At tick 1200 no player-0 soldier has a cover cell on row >= 221 (north of the
+    // wall on row 220).
+    const auto run = [](const WorldConfig& cfg) {
+        World w(cfg);
+        submitScenario(w, *holdWall().scenario.scenario);
+        submitScenarioAdvance(w, *holdWall().scenario.scenario, {620, 428});
+        w.submit(move(2, {610, 434}, 600));
+        w.stepN(1200);
+        return w;
+    };
+    const auto northOfWall = [](const World& w) {
+        std::uint32_t n = 0;
+        for (const Squad& s : w.squads())
+            if (s.owner == 0)
+                for (const auto m : s.members)
+                    if (const auto c = w.soldierCoverCell(m); c && c->y >= 221) ++n;
+        return n;
+    };
+    const World w = run(holdWallConfig(realData()));
+    CHECK(northOfWall(w) == 0);
+    REQUIRE(w.squadCoverThreat(2));
+    CHECK(w.squadCoverThreat(2)->y > Scalar(500)); // rule 3: toward EDP's zone, due north (~536)
+
+    SUBCASE(
+        "isolation: without zones the guess is the heading (south-west), and the feature check alone keeps "
+        "the men south of the wall") {
+        WorldConfig cfg = holdWallConfig(realData());
+        cfg.sides = nullptr;
+        const World h = run(cfg);
+        REQUIRE(h.squadCoverThreat(2));
+        CHECK(h.squadCoverThreat(2)->y < Scalar(436)); // behind the squad (before #219 two men crossed here)
+        CHECK(northOfWall(h) == 0);
     }
 }

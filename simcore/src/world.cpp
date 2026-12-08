@@ -6,6 +6,7 @@
 
 #include "simcore/hash.h"
 #include "simcore/los.h"
+#include "simcore/map.h"
 
 namespace simcore {
 
@@ -102,6 +103,30 @@ World::World(const WorldConfig& config)
             if (a.y != b.y) return a.y < b.y;
             return a.x < b.x;
         });
+    }
+    // formations.md 11.8 (#233): start zones. Hashed by their input (player, then points in file order), so
+    // the hash does not depend on the grid; cells are derived from it with the grid's edge.
+    if (config.sides && !config.sides->empty()) {
+        hasZones_ = true;
+        StateHasher zh;
+        zh.add(static_cast<std::uint64_t>(config.sides->size()));
+        for (const ScenarioSide& side : *config.sides) {
+            zh.add(side.player);
+            zh.add(static_cast<std::uint64_t>(side.startZone.size()));
+            for (const MapPoint& p : side.startZone) {
+                zh.add(p.x);
+                zh.add(p.y);
+            }
+            if (!config.grid) continue;
+            // polygonCells clips to a square edge; a non-square test grid keeps only its own cells.
+            const GameplayGrid& g = *config.grid;
+            ZoneSide z{side.player, polygonCells(side.startZone, std::max(g.width(), g.height()))};
+            std::erase_if(z.cells, [&](CellXY c) { return !g.inBounds(c.x, c.y); });
+            zones_.push_back(std::move(z));
+        }
+        zonesHash_ = zh.value();
+        std::stable_sort(zones_.begin(), zones_.end(),
+                         [](const ZoneSide& a, const ZoneSide& b) { return a.player < b.player; });
     }
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
@@ -622,6 +647,48 @@ std::uint32_t World::coverRank(CellXY c, CellXY q) const {
     return cover == CoverClass::Light ? 1 : 0;
 }
 
+// formations.md 11.3 rule 3 (#219): over every enemy side (lower player first) and its zone cells in rule P
+// order, the cell centre nearest the centroid (squared distance, strict <: ties keep the first). Nothing when
+// no enemy side has a zone cell or the centroid's cell is a zone cell of any enemy side (zone cells are in
+// row order, so membership is a binary search).
+std::optional<Vec2> World::zoneThreat(PlayerId owner, Vec2 centroid) const {
+    const CellXY here = cellOf(centroid);
+    const auto rowOrder = [](CellXY a, CellXY b) { return a.y != b.y ? a.y < b.y : a.x < b.x; };
+    bool found = false;
+    Scalar bestD2 = 0;
+    Vec2 best{};
+    for (const ZoneSide& z : zones_) {
+        if (z.player == owner) continue;
+        if (std::binary_search(z.cells.begin(), z.cells.end(), here, rowOrder)) return std::nullopt;
+        for (const CellXY c : z.cells) {
+            const Vec2 zc = GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
+            const Scalar d2 = lengthSq(zc - centroid);
+            if (!found || d2 < bestD2) {
+                found = true;
+                bestD2 = d2;
+                best = zc;
+            }
+        }
+    }
+    if (!found) return std::nullopt;
+    // |zc - centroid| >= 1 m: the centroid's cell is not z, so z's centre is at least half a cell away.
+    return centroid + (best - centroid) * (rules_->takeCoverGuessAheadM / std::sqrt(bestD2));
+}
+
+// formations.md 11.4 step 3: walkClear on foot, and (#219) no visited cell holds a feature (`at` is not
+// visited; the end cell and both side cells at an exact corner are), so men never cross a wall to cover.
+bool World::coverWalkClear(CellXY at, CellXY c) const {
+    const GameplayGrid& grid = *config_.grid;
+    bool clear = true;
+    walkRay(at, c, [&](CellXY v) {
+        clear = grid.inBounds(v.x, v.y) &&
+                grid.passable(std::uint32_t(v.x), std::uint32_t(v.y), Mobility::Foot) &&
+                featureOfCell(config_.grid, v) == Feature::None;
+        return clear;
+    });
+    return clear;
+}
+
 std::uint32_t World::soldierCoverRank(std::uint32_t i) const {
     const Squad& s = squads_[squadOf_[i]];
     if (!rules_ || !s.hasCoverThreat || !rules_->classSight(classOf(i)).usesCover) return 0;
@@ -660,7 +727,10 @@ void World::takeCover(std::uint32_t si) {
         // Rule 2: the living enemy ground soldier spotted by the side nearest the centroid; ties lower index.
         if (const std::uint32_t near = nearestSpottedEnemy(s.owner, centroid); near != kNoSoldier) {
             s.coverThreat = soldierPosition(near);
-        } else { // rule 3: a guess along the way the squad was going
+        } else if (const auto zone = zoneThreat(s.owner, centroid)) { // rule 3: toward the enemy's start zone
+            s.coverThreat = *zone;
+            guessed = true;
+        } else { // rule 4: a guess along the way the squad was going
             s.coverThreat = centroid + s.heading * rules.takeCoverGuessAheadM;
             guessed = true;
         }
@@ -704,7 +774,7 @@ void World::takeCover(std::uint32_t si) {
                     featureOfCell(config_.grid, c) != Feature::None || isReserved(c))
                     continue;
                 const std::uint32_t rank = coverRank(c, q);
-                if (rank <= bestRank || !walkClear(grid, at, c, Mobility::Foot)) continue;
+                if (rank <= bestRank || !coverWalkClear(at, c)) continue;
                 chosen = c;
                 bestRank = rank;
                 if (rank == 2) break;
@@ -1525,6 +1595,9 @@ std::uint64_t World::stateHash() const {
             h.add(s.coverThreat.y);
         }
     }
+    // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds
+    // without a scenario keep their hashes.
+    if (hasZones_) h.add(zonesHash_);
     if (config_.victory) {
         // Victory (#128) exists only with a victory config, so worlds without one keep their hashes.
         h.add(victoryHash_);
