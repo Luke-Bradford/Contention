@@ -51,8 +51,9 @@ The block joins `DataTables::contentHash()` when the sim reads it (§11).
 
 ## 3. Seats
 One rider squad of the carrier's own faction fits whole: `seats = max(real passengers, the faction's
-largest rider squad)` (§1; today that is the rifle squad in every faction). Where that is more than the real vehicle, the row says so (**fun first**: a
-squad split over two carriers would need half-squad orders the game does not have; research §1).
+largest rider squad)` (§1; today that is the rifle squad in every faction). Where that is more than the
+real vehicle, the row says so (**fun first**: a squad split over two carriers would need half-squad
+orders the game does not have; research §1).
 
 | Unit | Name | Real class (passengers) | seats | Bent? |
 | --- | --- | --- | --- | --- |
@@ -534,6 +535,7 @@ Validator checks (JSON Schema covers types, ranges and unknown keys: `seats` val
 required, so a dropped key fails; `seats` needs at least one entry):
 1. Every `seats` key is a `units.csv` id whose class is `apc` or `ifv`. (The IOF command post
    `iof_company_hq` is class `apc` and so would pass: leaving it out of `seats` is a data choice, §3.)
-2. `seats[u]` ≥ the `size` of every rider unit of u's faction (a class with `uses_cover` and not `air`,
-   §1; one squad fits whole, §3). Today every faction's largest rider is its rifle squad.
+2. `seats[u]` ≥ the `size` of every rider unit of u's faction (infantry or engineer class, which §1
+   defines as a `unit_classes` entry with `uses_cover: true` and `air: false`, the test the validator
+   runs; one squad fits whole, §3). Today every faction's largest rider is its rifle squad.
 3. `board_radius_m` < `ramp_offset_m` (a man at the ramp is behind the hull, not on it).
