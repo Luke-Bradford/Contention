@@ -690,6 +690,264 @@ class Formations(unittest.TestCase):
                           for n in (2, 3, 4)])
 
 
+# props.md §5: the 26 map 01 prop entries (110 cells), verbatim. Not in map.json until the props loader (#248).
+PROPS_MAP01 = json.loads("""[
+{"id": "farm_tractor", "type": "vehicle", "asset": "tractor", "polygon": [[216, 386], [220, 386], [220, 390], [216, 390]]},
+{"id": "farm_trailer", "type": "vehicle", "asset": "trailer", "polygon": [[224, 386], [230, 386], [230, 388], [224, 388]]},
+{"id": "farm_car", "type": "vehicle", "asset": "car_parked", "polygon": [[200, 400], [202, 400], [202, 404], [200, 404]]},
+{"id": "farm_woodpile_w", "type": "pile", "asset": "woodpile", "polygon": [[170, 400], [172, 400], [172, 404], [170, 404]]},
+{"id": "farm_woodpile_e", "type": "pile", "asset": "woodpile", "polygon": [[170, 380], [172, 380], [172, 384], [170, 384]]},
+{"id": "farm_manure", "type": "pile", "asset": "manure_heap", "polygon": [[198, 354], [202, 354], [202, 358], [198, 358]]},
+{"id": "village_bus_shelter", "type": "shed", "asset": "bus_shelter", "polygon": [[506, 454], [508, 454], [508, 458], [506, 458]]},
+{"id": "village_car_burnt", "type": "vehicle", "asset": "car_burnt", "polygon": [[520, 456], [522, 456], [522, 460], [520, 460]]},
+{"id": "village_car_street", "type": "vehicle", "asset": "car_parked", "polygon": [[520, 484], [522, 484], [522, 488], [520, 488]]},
+{"id": "village_car_drive", "type": "vehicle", "asset": "car_parked", "polygon": [[500, 476], [504, 476], [504, 478], [500, 478]]},
+{"id": "village_car_yard", "type": "vehicle", "asset": "car_parked", "polygon": [[566, 566], [568, 566], [568, 570], [566, 570]]},
+{"id": "village_woodpile_1", "type": "pile", "asset": "woodpile", "polygon": [[466, 464], [470, 464], [470, 466], [466, 466]]},
+{"id": "village_woodpile_2", "type": "pile", "asset": "woodpile", "polygon": [[466, 560], [470, 560], [470, 562], [466, 562]]},
+{"id": "village_woodpile_3", "type": "pile", "asset": "woodpile", "polygon": [[564, 500], [568, 500], [568, 502], [564, 502]]},
+{"id": "village_shed_1", "type": "shed", "asset": "garden_shed", "polygon": [[466, 492], [468, 492], [468, 494], [466, 494]]},
+{"id": "village_shed_2", "type": "shed", "asset": "garden_shed", "polygon": [[554, 472], [556, 472], [556, 474], [554, 474]]},
+{"id": "village_shed_3", "type": "shed", "asset": "garden_shed", "polygon": [[562, 532], [564, 532], [564, 534], [562, 534]]},
+{"id": "village_fence_w1", "type": "fence", "asset": "fence_garden", "line": [[453, 481], [473, 481]]},
+{"id": "village_fence_w2", "type": "fence", "asset": "fence_garden", "line": [[453, 551], [473, 551]]},
+{"id": "village_fence_w3", "type": "fence", "asset": "fence_garden", "line": [[453, 581], [473, 581]]},
+{"id": "village_fence_e1", "type": "fence", "asset": "fence_garden", "line": [[553, 487], [577, 487]]},
+{"id": "village_fence_e2", "type": "fence", "asset": "fence_garden", "line": [[557, 515], [577, 515]]},
+{"id": "village_fence_e3", "type": "fence", "asset": "fence_garden", "line": [[557, 551], [577, 551]]},
+{"id": "field_sw_bales", "type": "bales", "asset": "hay_bales", "polygon": [[360, 240], [364, 240], [364, 242], [360, 242]]},
+{"id": "field_se_bales", "type": "bales", "asset": "hay_bales", "polygon": [[640, 220], [644, 220], [644, 222], [640, 222]]},
+{"id": "field_w_bales", "type": "bales", "asset": "hay_bales", "polygon": [[320, 564], [324, 564], [324, 566], [320, 566]]}
+]""")
+
+
+def cell_rect(x0, y0, x1, y1):
+    """props.md §5: the polygon covering cells x0..x1, y0..y1 (inclusive)."""
+    return [[2 * x0, 2 * y0], [2 * x1 + 2, 2 * y0], [2 * x1 + 2, 2 * y1 + 2], [2 * x0, 2 * y1 + 2]]
+
+
+class Props(unittest.TestCase):
+    """#273: map props (props.md §2, §4) on map 01 with the 26 section 5 entries, exact error lists."""
+
+    W = "maps/greybox_01/map.json"
+
+    def setUp(self):
+        import copy
+        import map_checks
+        self.mc = map_checks
+        data = Path(__file__).resolve().parents[2] / "data"
+        folder = data / "maps" / "greybox_01"
+        self.map = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+        self.map["features"] += copy.deepcopy(PROPS_MAP01)
+        self.d = json.loads((folder / "dressing.json").read_text(encoding="utf-8"))
+        self.props = json.loads((data / "props.json").read_text(encoding="utf-8"))
+        self.scn = {s: json.loads((folder / f"scenario_{s}.json").read_text(encoding="utf-8"))
+                    for s in ("demo", "hold_wall")}
+
+    def prop(self, pid):
+        return next(f for f in self.map["features"] if f["id"] == pid)
+
+    def map_check(self):
+        return self.mc.props_map_errors(self.map, "greybox_01", self.props)
+
+    def asset_check(self):
+        return self.mc.props_asset_errors(self.map, "greybox_01", self.d)
+
+    def spawn_check(self, s):
+        return self.mc.spawn_feature_errors(self.scn[s], s, "greybox_01", self.mc.feature_cells(self.map))
+
+    def test_section5_oracle_is_clean(self):
+        from jsonschema import Draft202012Validator
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("props.schema.json")).iter_errors(self.props)), [])
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("map.schema.json")).iter_errors(self.map)), [])
+        self.assertEqual(self.mc.map_errors(self.map, "greybox_01"), [])
+        self.assertEqual(self.map_check(), [])
+        self.assertEqual(self.asset_check(), [])
+        self.assertEqual(self.spawn_check("demo"), [])
+        self.assertEqual(self.spawn_check("hold_wall"), [])
+
+    def test_section5_cell_counts_and_doors(self):
+        """T-PROP-6's counts (vehicle 17, pile 14, shed 5, fence 68, bales 6) and every building keeps its
+        door cells and dressing entrances with the props in place."""
+        counts = {}
+        for f, cells in self.mc.feature_cells(self.map):
+            if self.mc.is_prop(f):
+                counts[f["type"]] = counts.get(f["type"], 0) + len(cells)
+        self.assertEqual(counts, {"vehicle": 17, "pile": 14, "shed": 5, "fence": 68, "bales": 6})
+        errors = []
+        mult_foot = {r["class"]: r["mult_foot"]
+                     for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+        rules = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        bare = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.mc.building_table(self.map, rules["garrison"], mult_foot),
+                         self.mc.building_table(bare, rules["garrison"], mult_foot))
+        self.assertEqual(self.mc.dressing_errors(self.d, "greybox_01", self.map, mult_foot), [])
+
+    def test_map_without_props_skips_counts(self):
+        self.map["features"] = [f for f in self.map["features"] if not self.mc.is_prop(f)]
+        self.assertEqual(self.map_check(), [])
+        self.assertEqual(self.asset_check(), [])
+
+    def test_type_not_in_props_json(self):
+        del self.props["props"]["bales"]
+        self.assertEqual(self.map_check(), [
+            f"{self.W}: prop '{p}': type 'bales' is not in props.json"
+            for p in ("field_sw_bales", "field_se_bales", "field_w_bales")])
+
+    def test_shape_must_match_type(self):
+        self.props["props"]["shed"]["shape"] = "line"
+        self.assertEqual(self.map_check(), [
+            f"{self.W}: prop '{p}': type 'shed' needs a line, not a polygon"
+            for p in ("village_bus_shelter", "village_shed_1", "village_shed_2", "village_shed_3")])
+
+    def test_polygon_prop_covering_no_cell(self):
+        self.prop("farm_car")["polygon"] = [[218, 388], [219, 388], [219, 389], [218, 389]]
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'farm_car' covers 0 cells, needs 1 to 8"])
+
+    def test_polygon_prop_over_max_cells(self):
+        self.prop("field_sw_bales")["polygon"] = cell_rect(180, 120, 182, 122)
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'field_sw_bales' covers 9 cells, needs 1 to 8"])
+
+    def test_ring_road(self):
+        self.prop("field_sw_bales")["polygon"] = cell_rect(257, 150, 257, 150)
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'field_sw_bales': cell (257, 150) is within 1 cell of "
+                                            "road terrain at (256, 149) (clear ring: 2 cells)"])
+
+    def test_ring_track_on_the_prop_itself(self):
+        self.prop("field_sw_bales")["polygon"] = cell_rect(190, 250, 190, 250)
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'field_sw_bales': cell (190, 250) is within 1 cell of "
+                                            "track terrain at (189, 249) (clear ring: 2 cells)"])
+
+    def test_ring_water(self):
+        self.prop("field_w_bales")["polygon"] = cell_rect(75, 150, 75, 150)
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'field_w_bales': cell (75, 150) is within 1 cell of "
+                                            "water terrain at (74, 150) (clear ring: 2 cells)"])
+
+    def test_ring_keeps_two_cells_clear(self):
+        self.prop("field_w_bales")["polygon"] = cell_rect(76, 150, 76, 150)  # 2 cells from the pond
+        self.assertEqual(self.map_check(), [])
+
+    def test_ring_building(self):
+        cells = sorted(self.mc.polygon_cells([tuple(p) for p in next(
+            f for f in self.map["features"] if f["id"] == "village_house_1")["polygon"]], 512))
+        x, y = cells[0]
+        self.prop("village_shed_1")["polygon"] = cell_rect(x - 1, y, x - 1, y)
+        self.assertIn(f"{self.W}: prop 'village_shed_1': cell ({x - 1}, {y}) is within 1 cell of 'village_house_1' "
+                      f"at ({x}, {y}) (clear ring: 2 cells)", self.map_check())
+
+    def test_ring_other_prop(self):
+        self.prop("farm_trailer")["polygon"] = cell_rect(111, 193, 112, 193)  # tractor 108..109: 2 cells, fine
+        self.assertEqual(self.map_check(), [])
+        self.prop("farm_trailer")["polygon"] = cell_rect(110, 193, 111, 193)  # 1 cell: both props report it
+        self.assertEqual(self.map_check(), [
+            f"{self.W}: prop 'farm_tractor': cell (109, 193) is within 1 cell of 'farm_trailer' at (110, 193) "
+            "(clear ring: 2 cells)",
+            f"{self.W}: prop 'farm_trailer': cell (110, 193) is within 1 cell of 'farm_tractor' at (109, 193) "
+            "(clear ring: 2 cells)"])
+
+    def test_ring_hedge(self):
+        self.prop("field_sw_bales")["polygon"] = cell_rect(140, 151, 140, 151)  # hedge_s_west runs along row 150
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'field_sw_bales': cell (140, 151) is within 1 cell of "
+                                            "'hedge_s_west' at (140, 150) (clear ring: 2 cells)"])
+
+    def test_ring_gap_cell(self):
+        """A fence across the main road: its gap cells are road cells, so the fence is within 0 cells of road."""
+        self.prop("village_fence_w1")["line"] = [[480, 600], [540, 600]]
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'village_fence_w1': cell (254, 300) is within 1 cell "
+                                            "of road terrain at (255, 299) (clear ring: 2 cells)"])
+        cells = dict((f["id"], c) for f, c in self.mc.feature_cells(self.map))["village_fence_w1"]
+        self.assertNotIn((255, 300), cells)  # the gap: a road cell is no fence cell
+
+    def test_asset_unknown(self):
+        self.prop("farm_car")["asset"] = "car_flying"
+        self.assertEqual(self.asset_check(), [
+            f"{self.W}: prop 'farm_car': asset 'car_flying' is not in dressing.json assets",
+            f"{self.W}: bulky asset 'car_parked': dressing.json areas count 4, map entries draw 3"])
+
+    def test_asset_not_bulky(self):
+        self.prop("farm_car")["asset"] = "hedge_mass"
+        self.assertIn(f"{self.W}: prop 'farm_car': asset 'hedge_mass' is class 'sim', not 'bulky'", self.asset_check())
+
+    def test_asset_of_another_prop_type(self):
+        self.prop("farm_car")["asset"] = "woodpile"
+        self.assertEqual(self.asset_check(), [
+            f"{self.W}: prop 'farm_car': asset 'woodpile' draws prop 'pile', not 'vehicle'",
+            f"{self.W}: bulky asset 'car_parked': dressing.json areas count 4, map entries draw 3",
+            f"{self.W}: bulky asset 'woodpile': dressing.json areas count 5, map entries draw 6"])
+
+    def test_bulky_count_mismatch(self):
+        self.map["features"] = [f for f in self.map["features"] if f["id"] != "village_fence_e3"]
+        self.assertEqual(self.asset_check(), [
+            f"{self.W}: bulky asset 'fence_garden': dressing.json areas count 6, map entries draw 5"])
+
+    def test_props_without_dressing(self):
+        self.assertEqual(self.mc.props_asset_errors(self.map, "greybox_01", None),
+                         [f"{self.W}: 26 prop entries name assets, but there is no dressing.json"])
+
+    def test_spawn_near_prop(self):
+        self.scn["hold_wall"]["forces"][0]["at"] = [590, 435]  # village_shed_2 cell (277, 236), centre (555, 473)
+        self.assertEqual(self.spawn_check("hold_wall"), [
+            "maps/greybox_01/scenario_hold_wall.json: force 0 (adc_rifle_squad): (590, 435) is 38 m from prop "
+            "'village_shed_2' cell (277, 236), needs 40 m"])
+
+    def test_demo_spawn_near_feature(self):
+        self.scn["demo"]["forces"][1]["at"] = [398, 60]
+        self.assertEqual(self.spawn_check("demo"), [
+            "maps/greybox_01/scenario_demo.json: force 1 (adc_rifle_squad): (398, 60) is 98 m from feature "
+            "'hedge_sw_side' cell (150, 70), needs 100 m (demo spawn clearance)"])
+
+    def test_demo_spawn_near_prop(self):
+        self.prop("field_se_bales")["polygon"] = cell_rect(310, 70, 311, 70)  # 40 cells north of (620, 60)
+        errs = self.spawn_check("demo")
+        self.assertIn("maps/greybox_01/scenario_demo.json: force 2 (adc_rifle_squad): (620, 60) is 80 m from feature "
+                      "'field_se_bales' cell (310, 70), needs 100 m (demo spawn clearance)", errs)
+
+    def run_main(self, edit):
+        """validate.main() on a copy of data/ changed by edit(folder): (exit code, printed lines)."""
+        import contextlib
+        import io
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            shutil.copytree(validate.DATA, Path(d) / "data")
+            edit(Path(d) / "data")
+            old, validate.DATA = validate.DATA, Path(d) / "data"
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = validate.main()
+            finally:
+                validate.DATA = old
+        return code, out.getvalue().splitlines()
+
+    def test_main_accepts_map01_with_section5_props(self):
+        def add_props(data):
+            path = data / "maps" / "greybox_01" / "map.json"
+            m = json.loads(path.read_text(encoding="utf-8"))
+            m["features"] += PROPS_MAP01
+            path.write_text(json.dumps(m), encoding="utf-8")
+        code, lines = self.run_main(add_props)
+        self.assertEqual(code, 0, lines)
+
+    def test_main_reports_props_json_schema_errors(self):
+        def drop_fence(data):
+            doc = json.loads((data / "props.json").read_text(encoding="utf-8"))
+            del doc["props"]["fence"]
+            (data / "props.json").write_text(json.dumps(doc), encoding="utf-8")
+        code, lines = self.run_main(drop_fence)
+        self.assertEqual((code, lines), (1, ["Data validation FAILED:",
+                                             "  - props.json: props: 'fence' is a required property"]))
+
+    def test_fence_cell_is_not_a_door(self):
+        """#273 item 6: a fence is a linear feature, so the cell it takes beside a building is no door."""
+        m = {"size_m": 40, "default_terrain": "open", "terrain": [], "features": [
+            {"id": "b", "type": "building", "height_m": 4, "kind": "house", "polygon": cell_rect(5, 5, 6, 6)},
+            {"id": "f", "type": "fence", "asset": "fence_garden", "line": [[9, 11], [9, 13]]}]}
+        (_, _, _, doors), = self.mc.building_footprints(m, {"open": 1.2})
+        self.assertNotIn((4, 5), doors)
+        self.assertNotIn((4, 6), doors)
+        self.assertIn((7, 5), doors)
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)
