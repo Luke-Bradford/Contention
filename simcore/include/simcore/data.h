@@ -407,6 +407,33 @@ struct BreachRules {
     std::int32_t buildingPoints = 0;
 };
 
+// Anti-tank missiles in flight (combat_rules.json -> missiles, docs/design/vehicles.md 10.5-10.6; #384).
+// How a missile is steered. Stored value; append only.
+enum class MissileGuidance : std::uint8_t {
+    FireAndForget = 0, // the seeker flies on alone; lost in smoke with chance smoke_lost_ff
+    Command = 1,       // the shooter steers it to impact: lost if he dies or loses the line
+};
+
+// One missiles.weapons row. `weapon` is a weapons.csv id; the World resolves it (an id the weapons table does
+// not have is the validator's error and is ignored there).
+struct MissileWeaponRule {
+    std::string weapon;
+    MissileGuidance guidance = MissileGuidance::FireAndForget;
+    Scalar speedMps = 0;  // mean flight speed; above 0
+    Scalar minRangeM = 0; // arming distance: no shot at a nearer target (a target exactly at it may be shot)
+};
+
+// The block is optional: tables without it (built by hand, older data) have no missiles, every weapon
+// resolves at once and they hash as before. Seconds stay seconds here; the World turns them into ticks.
+// warningClasses and warningReactS are loaded, range-checked and hashed now and read by #385 (10.6).
+struct MissileRules {
+    bool enabled = false;                   // the block was loaded
+    std::vector<MissileWeaponRule> weapons; // file order
+    Scalar smokeLostFf = 0;
+    std::array<bool, kUnitClassCount> warningClasses{}; // by UnitClass
+    Scalar warningReactS = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -439,6 +466,7 @@ struct CombatRules {
     TransportRules transport;           // #400 (transport.md 2)
     OpticsRules optics;                 // #423 (combat.md 2.6); empty = every unit uses its class values
     BreachRules breach;                 // #448 (engineers.md 2.1); not enabled = no breaching
+    MissileRules missiles;              // #384 (vehicles.md 10.5); not enabled = every weapon is instant
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;

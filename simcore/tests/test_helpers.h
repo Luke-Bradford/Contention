@@ -152,6 +152,17 @@ struct WorldTestAccess {
         w.posX_[i] = at.x;
         w.posY_[i] = at.y;
     }
+    // Missiles (#384, vehicles.md 10.8). launchMissile: one missile of the shooter's weapon at `target` with
+    // hit chance p, through the same World::launchMissile a shot uses (launch point, flight time, launch
+    // order), without the Shot, the targeting checks or the cooldown: "N launches into a blocked line".
+    // missile: missile k in flight, to change one field alone (hash and snapshot tests). board: soldier i
+    // counts as aboard carrier squad `carrier` (only the flag: enough for the impact step's check).
+    static void launchMissile(World& w, std::uint32_t shooter, std::uint32_t target, Scalar p) {
+        w.launchMissile(shooter, target, w.weapon_[shooter],
+                        length(w.soldierPosition(target) - w.soldierPosition(shooter)), p);
+    }
+    static MissileInFlight& missile(World& w, std::size_t k) { return w.missiles_[k]; }
+    static void board(World& w, std::uint32_t i, std::uint32_t carrier) { w.aboard_[i] = carrier; }
     static void unboard(World& w, std::uint32_t i) {
         w.aboard_[i] = kNoSquad;
         Squad& s = w.squads_[w.squadOf_[i]];
