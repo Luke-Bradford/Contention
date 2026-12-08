@@ -1,0 +1,67 @@
+{
+ "version": 1,
+ "doc": "Map props (#248): objects bigger than a man that a map places as small features, so the picture and the rules agree. Per type: sight and cover (as combat_rules.json -> features), movement multipliers and drawn height (as features.csv). Rules, placement and tests: docs/design/props.md. Not read by the sim until the props loader issue lands.",
+ "max_cells": 8,
+ "props": {
+  "vehicle": {
+   "shape": "polygon",
+   "what": "Parked or burnt-out car, tractor, farm trailer",
+   "cover": "heavy",
+   "concealment": 0.3,
+   "opacity": 0.5,
+   "peek": true,
+   "mult_foot": 2.0,
+   "mult_wheeled": 0,
+   "mult_tracked": 2.0,
+   "height_m": 1.5
+  },
+  "shed": {
+   "shape": "polygon",
+   "what": "Garden shed, outhouse, bus shelter",
+   "cover": "light",
+   "concealment": 0.5,
+   "opacity": 1.0,
+   "peek": false,
+   "mult_foot": 0,
+   "mult_wheeled": 0,
+   "mult_tracked": 3.0,
+   "height_m": 2.4
+  },
+  "pile": {
+   "shape": "polygon",
+   "what": "Stacked firewood, manure heap",
+   "cover": "heavy",
+   "concealment": 0.4,
+   "opacity": 0.5,
+   "peek": true,
+   "mult_foot": 2.5,
+   "mult_wheeled": 0,
+   "mult_tracked": 1.5,
+   "height_m": 1.4
+  },
+  "bales": {
+   "shape": "polygon",
+   "what": "Stack of round hay bales, hay rick",
+   "cover": "light",
+   "concealment": 0.6,
+   "opacity": 1.0,
+   "peek": true,
+   "mult_foot": 3.0,
+   "mult_wheeled": 0,
+   "mult_tracked": 1.5,
+   "height_m": 2.4
+  },
+  "fence": {
+   "shape": "line",
+   "what": "Picket or mesh garden fence",
+   "cover": "none",
+   "concealment": 0.1,
+   "opacity": 0.0,
+   "peek": false,
+   "mult_foot": 2.0,
+   "mult_wheeled": 0,
+   "mult_tracked": 1.0,
+   "height_m": 1.2
+  }
+ }
+}

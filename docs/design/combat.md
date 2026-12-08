@@ -809,7 +809,9 @@ The grey-box map format (#73) must use the feature ids `hedge`, `wall`, `buildin
 and the terrain classes of `data/terrain.csv`, so `combat_rules.json` covers every value. When a map is
 loaded, features become a per-cell layer: a line feature (hedge, wall) marks every cell the walk of
 1.1 visits along each segment, including both end cells; a building marks every cell whose centre is
-inside its footprint. One feature per cell; if two overlap, building > wall > hedge. The full map
+inside its footprint. One feature per cell; if two overlap, building > wall > hedge. Map props (cars,
+sheds, woodpiles, bales, garden fences) are small features with their own sight, cover and movement
+numbers in `data/props.json`: `docs/design/props.md` (#248, designed). The full map
 format, rasterisation rules and the movement cost of crossing features (`data/features.csv`) are in
 `docs/design/maps.md` (#73).
 

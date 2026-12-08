@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Map prop types (data/props.json, #248): sight, cover, movement and drawn height of each prop type a map may place as a small feature. Rules: docs/design/props.md.",
+  "type": "object",
+  "required": ["version", "doc", "max_cells", "props"],
+  "additionalProperties": false,
+  "$defs": {
+    "propType": {
+      "type": "object",
+      "required": ["shape", "what", "cover", "concealment", "opacity", "peek", "mult_foot", "mult_wheeled", "mult_tracked", "height_m"],
+      "additionalProperties": false,
+      "properties": {
+        "shape": {"enum": ["polygon", "line"], "description": "How a map places it: polygon = the cells whose centre is inside (maps.md rule P), at most max_cells; line = the walked cells of each segment, with gaps cut by roads and tracks (as hedge and wall)."},
+        "what": {"type": "string", "minLength": 1, "description": "What it stands for. Presentation assets name their prop type in dressing.json (asset field 'prop')."},
+        "cover": {"enum": ["none", "light", "heavy"], "description": "Cover class (combat_rules.json -> cover), as combat_rules.json -> features."},
+        "concealment": {"type": "number", "minimum": 0, "maximum": 1},
+        "opacity": {"type": "number", "minimum": 0, "maximum": 1, "description": "Added to a line of sight for each intermediate prop cell (combat.md 1.2)."},
+        "peek": {"type": "boolean", "description": "true: the opacity does not count within los.peek_cells of either end of the ray (combat.md 1.2)."},
+        "mult_foot": {"type": "number", "minimum": 0, "maximum": 15.9, "description": "Travel-time multiplier on a prop cell, times the terrain's (maps.md 4). 0 = impassable."},
+        "mult_wheeled": {"type": "number", "minimum": 0, "maximum": 15.9},
+        "mult_tracked": {"type": "number", "minimum": 0, "maximum": 15.9},
+        "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "Grey-box block height. Presentation only (LOS is 2D); the dressed asset carries its own height."}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"type": "string"},
+    "max_cells": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Most cells one polygon prop may cover. Anything bigger is a building."},
+    "props": {
+      "type": "object",
+      "description": "Exactly these five types. Fence is the only line type.",
+      "required": ["vehicle", "shed", "pile", "bales", "fence"],
+      "additionalProperties": false,
+      "properties": {
+        "vehicle": {"allOf": [{"$ref": "#/$defs/propType"}, {"properties": {"shape": {"const": "polygon"}}}]},
+        "shed": {"allOf": [{"$ref": "#/$defs/propType"}, {"properties": {"shape": {"const": "polygon"}}}]},
+        "pile": {"allOf": [{"$ref": "#/$defs/propType"}, {"properties": {"shape": {"const": "polygon"}}}]},
+        "bales": {"allOf": [{"$ref": "#/$defs/propType"}, {"properties": {"shape": {"const": "polygon"}}}]},
+        "fence": {"allOf": [{"$ref": "#/$defs/propType"}, {"properties": {"shape": {"const": "line"}}}]}
+      }
+    }
+  }
+}

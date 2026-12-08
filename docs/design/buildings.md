@@ -191,8 +191,8 @@ shoot at.
 
 ### 7.2 Elevated soldiers see over hedges (changes `combat.md` §1.2)
 `los(A, B)` gains one input: **elevated**, true when the soldier at A or the soldier at B is elevated
-(§1). When elevated, **hedge and hulk** cells add no opacity anywhere on the ray (they are low; walls
-already add none). Forest, buildings, smoke and everything else count as now. Ground-to-ground LOS is
+(§1). When elevated, **hedge and hulk** cells, and map props of every type (`props.md` §2.1, #248), add
+no opacity anywhere on the ray (they are low; walls already add none). Forest, buildings, smoke and everything else count as now. Ground-to-ground LOS is
 unchanged. Elevated is a property of the pair, so LOS stays symmetric: the man upstairs who sees over the
 hedge can be seen over it.
 
