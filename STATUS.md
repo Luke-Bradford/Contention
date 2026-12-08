@@ -34,8 +34,12 @@
 | Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), garrisons: shared cells, doors, window slots (#236), map dressing plans (#254), map props (#277), vfx.json (#279), building damage (#298), victory zones, formations; 141 tests; pyflakes over tools/ in CI (#302). georeference with pyproj 3.8.0 (#365), vfx readability keys (#375). Queued: CI dead-code lint #373, campaign files #281 |
 
 ### Determinism reference runs
+`main` requires PR branches to be up to date before merging (strict status checks, set 2026-12-08 after two green PRs combined into a red main, #404). A PR whose base moved must update and pass review and CI again.
+
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #419 formation heading follows the route, turns at most 90 deg/s (PO saw troops walk back and forth): every run with a moving squad (slice 100 seeds 37/63 to 42/58). Lead re-ran all 13 at 5028c1c: all match.
+- #407 spawn heading toward the enemy: map runs, AI, slice, delegate (snapshot format version 4).
 - #389 one launcher per AT team, SACLOS light ATGM, softer top row: every `--data` run (100-seed slice: MBT survival 446 to 592 s, wins 39/61 to 47/53). Lead re-ran all 13: all match.
 - #366 vehicle damage by facing: every run except movement and pathbench (vehicle_damage joins contentHash; snapshot format version 3). Lead re-ran all 13 on the home server: all match.
 - #357 AI second wave: AI vs AI and slice (it also bumped the snapshot format to version 2; see Saves).
@@ -46,26 +50,26 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
 - #306 map props: every map run.
 
 Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and must end on the same hash; the
-`simcli_snapshot_*` ctests check this. Snapshot format version 3 (#366).
+`simcli_snapshot_*` ctests check this. Snapshot format version 4 (#407).
 
 `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
 
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
-| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `09213a9bedf5e5e7` | #335 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `3e0ecc8bacb5704a` | #389 |
+| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `1073096e9925c2dc` | #419 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `a9f93ad38a715c60` | #419 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `2f94e31b1d4aeb34` | #389 |
-| map 01 | `simcli $M demo --ticks 2400` | `a75170b19040fb9f` | #389 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `a16e22d55a649a9c` | #389 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `b43c49d2b69993c0` | #389 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `dd5c8e98bcd34c7b` | #419 |
+| map 01 | `simcli $M demo --ticks 2400` | `e8fe618e7e7523cd` | #407 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `d6746c33a97352e6` | #419 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `3bfeaa60a188ba71` | #419 |
 | mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `c233ade8b37474df` | #389 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `9bdf6f4d75c34d9d` | #389 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `593ffd3293c894db` | #389 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `e55ef9a94bdf7f2c` | #389 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `e19a747421e5cdfe` | #389 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `68c2fe867f483d8a` | #389 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `b351eea8ba3af558` | #419 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `c7c043910d0781b0` | #419 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `37a44917b9c133e5` | #419 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `206ca4babed903d4` | #419 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `32a0bbe5f3a26eca` | #419 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
