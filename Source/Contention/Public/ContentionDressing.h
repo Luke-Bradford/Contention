@@ -14,6 +14,10 @@
 // one per cell, and trees in the open at least 2 cells from any building; "bulky" props are not placed (section 4).
 namespace ContentionDressing
 {
+// A seed from text that is the same on every platform and engine version (FNV-1a), for presentation layouts that
+// must come out the same run to run.
+uint32 StableHash(const FString& Text, uint32 Seed);
+
 struct FItem
 {
 	FString Asset;

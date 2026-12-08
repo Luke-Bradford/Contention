@@ -192,6 +192,43 @@ bool FContentionBuildingShapesTest::RunTest(const FString&)
 	Spec.Entrances.Reset();
 	TestTrue(TEXT("other footprints build"), BuildBuilding(Spec, R));
 	TestNearlyEqual(TEXT("flat roof at the eaves"), R.RidgeM, 7.f, 1e-3f);
+	// A four-sided footprint that is not a rectangle gets a flat roof too, not a gable that misses its walls.
+	Spec.Polygon = {{0, 0}, {20, 0}, {16, 10}, {4, 10}};
+	TestTrue(TEXT("trapezoid builds"), BuildBuilding(Spec, R));
+	TestNearlyEqual(TEXT("trapezoid: flat roof"), R.RidgeM, 7.f, 1e-3f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionDressingUntrustedTest, "Contention.Dressing.Untrusted",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionDressingUntrustedTest::RunTest(const FString&)
+{
+	// Bad files fail the parse (the map view then keeps the greybox look); they never crash.
+	ContentionDressing::FPlan Plan;
+	FString Error;
+	TestFalse(TEXT("not JSON"), ContentionDressing::ParsePlan(TEXT("{"), Plan, Error));
+	TestFalse(TEXT("item not an object"),
+		ContentionDressing::ParsePlan(TEXT(R"({"areas":[{"id":"a","where":{},"items":[3]}]})"), Plan, Error));
+	TestFalse(TEXT("entrance not an object"), ContentionDressing::ParsePlan(
+		TEXT(R"({"areas":[],"buildings":[{"id":"b","look":"shed","entrances":["n"]}]})"), Plan, Error));
+	TestFalse(TEXT("entrance cell not whole"), ContentionDressing::ParsePlan(
+		TEXT(R"({"areas":[],"buildings":[{"id":"b","look":"shed","entrances":[{"side":"N","kind":"door","cell":[1.5,2]}]}]})"),
+		Plan, Error));
+	TestTrue(TEXT("good entrance"), ContentionDressing::ParsePlan(
+		TEXT(R"({"areas":[],"buildings":[{"id":"b","look":"shed","entrances":[{"side":"N","kind":"door","cell":[1,2]}]}]})"),
+		Plan, Error));
+	// Coordinates must be whole numbers, as simcore's map loader requires: a fractional shape draws nothing.
+	ContentionDressing::FMapLayout Layout;
+	TestTrue(TEXT("layout parses"), ContentionDressing::ParseMapLayout(
+		TEXT(R"({"features":[{"id":"w1","type":"wall","line":[[0,0],[10.5,0]]},{"id":"w2","type":"wall","line":[[0,4],[10,4]]}]})"),
+		Cells, Layout, Error));
+	TestFalse(TEXT("fractional line skipped"), Layout.Cells.Contains(TEXT("w1")));
+	TestTrue(TEXT("whole line kept"), Layout.Cells.Contains(TEXT("w2")));
+	// Seeds are a fixed function of the text: FNV-1a, so layouts repeat on every platform.
+	TestEqual(TEXT("stable hash"), ContentionDressing::StableHash(TEXT("a"), 0), ContentionDressing::StableHash(TEXT("a"), 0));
+	TestNotEqual(TEXT("seed matters"), ContentionDressing::StableHash(TEXT("a"), 0), ContentionDressing::StableHash(TEXT("a"), 1));
+	TestNotEqual(TEXT("case matters"), ContentionDressing::StableHash(TEXT("a"), 0), ContentionDressing::StableHash(TEXT("A"), 0));
 	return true;
 }
 

@@ -477,7 +477,13 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 	// Roof.
 	float Ridge = H;
 	const float Tan = FMath::Tan(FMath::DegreesToRadians(L.PitchDeg));
-	if (Edges.Num() == 4)
+	// A gable needs a rectangle (every corner square): on any other quad the ridge and eaves would not meet the walls.
+	bool bRectangle = Edges.Num() == 4;
+	for (int32 I = 0; bRectangle && I < 4; ++I)
+	{
+		bRectangle = FMath::Abs(FVector2f::DotProduct(Edges[I].U, Edges[(I + 1) % 4].U)) < 0.02f; // within ~1 degree
+	}
+	if (bRectangle)
 	{
 		// Gable, ridge on the long axis: E0 and E2 are the eaves.
 		int32 First = (Edges[0].Length + Edges[2].Length >= Edges[1].Length + Edges[3].Length) ? 0 : 1;

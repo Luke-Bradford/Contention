@@ -60,6 +60,30 @@ const FDraw* DrawFor(const FString& Asset)
 	return nullptr;
 }
 
+// Typed JSON access for untrusted files: the wrong type gives nothing (never a null object to call through).
+TSharedPtr<FJsonObject> ObjectOf(const TSharedPtr<FJsonValue>& V)
+{
+	return V.IsValid() && V->Type == EJson::Object ? V->AsObject() : nullptr;
+}
+
+bool NumberOf(const TSharedPtr<FJsonValue>& V, double& Out)
+{
+	return V.IsValid() && V->Type == EJson::Number && V->TryGetNumber(Out);
+}
+
+// A whole number, as simcore's map loader requires for coordinates (maps.md: integers only, no fractions).
+bool IntegerOf(const TSharedPtr<FJsonValue>& V, std::int64_t& Out)
+{
+	constexpr double Limit = 9007199254740992.0; // 2^53: every integer below is exact in a double
+	double D = 0;
+	if (!NumberOf(V, D) || D != FMath::FloorToDouble(D) || FMath::Abs(D) >= Limit)
+	{
+		return false;
+	}
+	Out = static_cast<std::int64_t>(D);
+	return true;
+}
+
 TArray<FString> Strings(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)
 {
 	TArray<FString> Out;
@@ -68,7 +92,11 @@ TArray<FString> Strings(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)
 	{
 		for (const TSharedPtr<FJsonValue>& V : *Arr)
 		{
-			Out.Add(V->AsString());
+			FString S;
+			if (V.IsValid() && V->TryGetString(S))
+			{
+				Out.Add(S);
+			}
 		}
 	}
 	return Out;
@@ -83,12 +111,14 @@ bool Points(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field, std::vector<
 	}
 	for (const TSharedPtr<FJsonValue>& V : *Arr)
 	{
-		const TArray<TSharedPtr<FJsonValue>>& P = V->AsArray();
-		if (P.Num() != 2)
+		const TArray<TSharedPtr<FJsonValue>>* P = nullptr;
+		simcore::MapPoint Point{};
+		if (!V.IsValid() || !V->TryGetArray(P) || P->Num() != 2 || !IntegerOf((*P)[0], Point.x)
+			|| !IntegerOf((*P)[1], Point.y))
 		{
-			return false;
+			return false; // not a shape simcore would have loaded: draw nothing rather than the wrong cells
 		}
-		Out.push_back({static_cast<std::int64_t>(P[0]->AsNumber()), static_cast<std::int64_t>(P[1]->AsNumber())});
+		Out.push_back(Point);
 	}
 	return Out.size() >= 2;
 }
@@ -301,7 +331,7 @@ private:
 			}
 			return;
 		}
-		FRandomStream R(static_cast<int32>(HashCombineFast(GetTypeHash(Area.Id), GetTypeHash(Item.Asset)) ^ static_cast<uint32>(Plan.Seed)));
+		FRandomStream R(static_cast<int32>(StableHash(Area.Id + TEXT("/") + Item.Asset, static_cast<uint32>(Plan.Seed))));
 		auto InBand = [&](const FIntPoint& C) {
 			const float Dm = Depth[C.Y * W + C.X] - CellM / 2;
 			return Dm >= Item.BandFrom && (Item.BandTo < 0.f || Dm < Item.BandTo);
@@ -521,7 +551,7 @@ private:
 				}
 			}
 		}
-		FRandomStream R(static_cast<int32>(GetTypeHash(FString(TEXT("hedge_mass"))) ^ static_cast<uint32>(Plan.Seed)));
+		FRandomStream R(static_cast<int32>(StableHash(TEXT("hedge_mass"), static_cast<uint32>(Plan.Seed))));
 		const FDraw* Tree = DrawFor(TEXT("hedge_standard"));
 		const int32 Every = Standard && Standard->SpacingM > 0.f ? FMath::Max(1, FMath::RoundToInt(Standard->SpacingM / CellM)) : 0;
 		int32 Count = 0;
@@ -564,6 +594,28 @@ private:
 };
 } // namespace
 
+uint32 StableHash(const FString& Text, uint32 Seed)
+{
+	// FNV-1a over the UTF-16 code units, seed mixed in first: the same text and seed give the same number on every
+	// platform and engine version.
+	uint32 H = 2166136261u;
+	auto Mix = [&H](uint32 Byte) {
+		H ^= Byte;
+		H *= 16777619u;
+	};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Mix((Seed >> (8 * I)) & 0xFF);
+	}
+	for (const TCHAR C : Text)
+	{
+		const uint32 U = static_cast<uint16>(C);
+		Mix(U & 0xFF);
+		Mix(U >> 8);
+	}
+	return H;
+}
+
 bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 {
 	Out = FPlan();
@@ -596,7 +648,7 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 	}
 	for (const TSharedPtr<FJsonValue>& V : *Areas)
 	{
-		const TSharedPtr<FJsonObject> A = V->AsObject();
+		const TSharedPtr<FJsonObject> A = ObjectOf(V);
 		const TSharedPtr<FJsonObject>* Where = nullptr;
 		if (!A.IsValid() || !A->TryGetObjectField(TEXT("where"), Where))
 		{
@@ -613,8 +665,13 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 		{
 			for (const TSharedPtr<FJsonValue>& IV : *Items)
 			{
-				const TSharedPtr<FJsonObject> I = IV->AsObject();
+				const TSharedPtr<FJsonObject> I = ObjectOf(IV);
 				FItem Item;
+				if (!I.IsValid() || !I->TryGetStringField(TEXT("asset"), Item.Asset))
+				{
+					Error = FString::Printf(TEXT("area %s: item without asset"), *Area.Id);
+					return false;
+				}
 				I->TryGetStringField(TEXT("asset"), Item.Asset);
 				I->TryGetNumberField(TEXT("per_ha"), Item.PerHa);
 				I->TryGetNumberField(TEXT("spacing_m"), Item.SpacingM);
@@ -623,8 +680,11 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 				const TArray<TSharedPtr<FJsonValue>>* Band = nullptr;
 				if (I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2)
 				{
-					Item.BandFrom = static_cast<float>((*Band)[0]->AsNumber());
-					Item.BandTo = (*Band)[1]->IsNull() ? -1.f : static_cast<float>((*Band)[1]->AsNumber());
+					double From = 0, To = -1;
+					NumberOf((*Band)[0], From);
+					NumberOf((*Band)[1], To); // null: no far edge
+					Item.BandFrom = static_cast<float>(From);
+					Item.BandTo = static_cast<float>(To);
 				}
 				Area.Items.Add(Item);
 			}
@@ -636,7 +696,7 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 	{
 		for (const TSharedPtr<FJsonValue>& V : *Buildings)
 		{
-			const TSharedPtr<FJsonObject> B = V->AsObject();
+			const TSharedPtr<FJsonObject> B = ObjectOf(V);
 			FString Id;
 			FBuildingPlan Plan;
 			if (!B.IsValid() || !B->TryGetStringField(TEXT("id"), Id) || !B->TryGetStringField(TEXT("look"), Plan.Look))
@@ -649,18 +709,21 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 			{
 				for (const TSharedPtr<FJsonValue>& EV : *Entrances)
 				{
-					const TSharedPtr<FJsonObject> E = EV->AsObject();
+					const TSharedPtr<FJsonObject> E = ObjectOf(EV);
 					FString Side, Kind;
 					const TArray<TSharedPtr<FJsonValue>>* Cell = nullptr;
+					std::int64_t CellX = 0, CellY = 0;
 					ContentionBuildingMesh::FEntrance En;
-					if (!E->TryGetStringField(TEXT("side"), Side) || !ContentionBuildingMesh::ParseSide(Side, En.Side)
-						|| !E->TryGetStringField(TEXT("kind"), Kind) || !E->TryGetArrayField(TEXT("cell"), Cell) || Cell->Num() != 2)
+					if (!E.IsValid() || !E->TryGetStringField(TEXT("side"), Side) || !ContentionBuildingMesh::ParseSide(Side, En.Side)
+						|| !E->TryGetStringField(TEXT("kind"), Kind) || !E->TryGetArrayField(TEXT("cell"), Cell) || Cell->Num() != 2
+						|| !IntegerOf((*Cell)[0], CellX) || !IntegerOf((*Cell)[1], CellY) || CellX < 0 || CellY < 0
+						|| CellX > MAX_int32 || CellY > MAX_int32)
 					{
 						Error = FString::Printf(TEXT("building %s: bad entrance"), *Id);
 						return false;
 					}
 					En.Kind = FName(*Kind);
-					En.Cell = FIntPoint(static_cast<int32>((*Cell)[0]->AsNumber()), static_cast<int32>((*Cell)[1]->AsNumber()));
+					En.Cell = FIntPoint(static_cast<int32>(CellX), static_cast<int32>(CellY));
 					Plan.Entrances.Add(En);
 				}
 			}
@@ -687,7 +750,7 @@ bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FStr
 		}
 		for (const TSharedPtr<FJsonValue>& V : *Arr)
 		{
-			const TSharedPtr<FJsonObject> O = V->AsObject();
+			const TSharedPtr<FJsonObject> O = ObjectOf(V);
 			FString Id;
 			if (!O.IsValid() || !O->TryGetStringField(TEXT("id"), Id))
 			{

@@ -1,5 +1,6 @@
 # Runs the battle map in -game, takes the standard set of look screenshots, and copies them to an output folder.
 # Usage (from the repo root):  pwsh tools/unreal/run_shots.ps1 -Out D:\build\222\before [-Extra "-ContentionOverlay=cells"]
+# (-Extra is extra game arguments, one array element each; this is a local developer tool.)
 # Screenshots land in Saved/Screenshots/WindowsEditor first; only the ones newer than the launch are copied, in order,
 # as shot_<n>.png. The game's log is copied as game.log (look for "fps" on the summary line and the hash lines).
 # The views (seconds of game time; the first ~45 s are shader preparation):
@@ -8,7 +9,7 @@
 #   5 edge of the north-west wood, 40 m                6 stat unit over the village (frame and GPU ms)
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$Extra = "",
+    [string[]]$Extra = @(),
     [int]$Seconds = 82,
     [string]$Engine = "D:\UE\5.8"
 )
@@ -27,9 +28,9 @@ $at = @(
 New-Item -ItemType Directory -Force $Out | Out-Null
 $shots = Join-Path $repo "Saved\Screenshots\WindowsEditor"
 $start = Get-Date
-$args = @("$repo\Contention.uproject", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=1920", "-ResY=1080",
-    "-ContentionBattle", "-ContentionSeconds=$Seconds", "-ContentionAt=`"$at`"", "-log") + ($Extra -split " " | Where-Object { $_ })
-Start-Process -Wait -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $args
+$gameArgs = @("$repo\Contention.uproject", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=1920", "-ResY=1080",
+    "-ContentionBattle", "-ContentionSeconds=$Seconds", "-ContentionAt=`"$at`"", "-log") + $Extra
+Start-Process -Wait -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $gameArgs
 $i = 1
 Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } |
     Sort-Object LastWriteTime | ForEach-Object { Copy-Item $_.FullName (Join-Path $Out "shot_$i.png"); $i++ }

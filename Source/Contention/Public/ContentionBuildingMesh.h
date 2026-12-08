@@ -24,7 +24,6 @@ namespace Surface
 inline const FName Plaster(TEXT("Plaster"));
 inline const FName PlasterOld(TEXT("PlasterOld"));
 inline const FName Whitewash(TEXT("Whitewash"));
-inline const FName Brick(TEXT("Brick"));
 inline const FName BrickRed(TEXT("BrickRed"));
 inline const FName Fieldstone(TEXT("Fieldstone"));
 inline const FName RoofTiles(TEXT("RoofTiles"));

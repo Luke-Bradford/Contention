@@ -38,7 +38,7 @@ void AContentionMapView::BeginPlay()
 {
 	Super::BeginPlay();
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
-	if (!Sim || !Sim->GetMap())
+	if (!Sim || !Sim->GetMap() || !Sim->GetGrid() || !Sim->GetData())
 	{
 		return;
 	}
@@ -255,7 +255,7 @@ void AContentionMapView::BuildBuildings()
 			{
 				Spec.Entrances = Look->Entrances;
 			}
-			Spec.Seed = HashCombineFast(static_cast<uint32>(Plan.Seed), GetTypeHash(Spec.Id));
+			Spec.Seed = ContentionDressing::StableHash(Spec.Id, static_cast<uint32>(Plan.Seed));
 			Spec.Variant = LookCount.FindOrAdd(Spec.Look)++;
 			ContentionBuildingMesh::FBuildingResult Built;
 			if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
