@@ -208,9 +208,27 @@
         "reissue_m": 10.0,
         "second_wave_min_squads": 1,
         "press_spent_min_men": 2,
-        "stalemate_after_s": 600.0
+        "stalemate_after_s": 600.0,
+        "ride_max_m": 150.0,
+        "ride_min_m": 200.0,
+        "ride_wait_s": 30.0
       }
     }
+  },
+  "transport": {
+    "seats": {
+      "adc_apc": 9, "adc_ifv": 9,
+      "edp_apc": 8, "edp_ifv": 8,
+      "psa_apc": 9, "psa_ifv": 9,
+      "scu_apc": 8, "scu_ifv": 8,
+      "dsa_apc": 8, "dsa_ifv": 7,
+      "iof_apc": 8, "iof_ifv": 8
+    },
+    "ramp_offset_m": 4.0,
+    "board_radius_m": 3.0,
+    "ramp_max_speed_mps": 0.5,
+    "ramp_s": 1.0,
+    "interval_s": 0.5
   },
   "missiles": {
     "weapons": {

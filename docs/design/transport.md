@@ -5,8 +5,8 @@ unhurt while the carrier lives, and gets out at the ramp (`Dismount`, or any mov
 killed with men aboard kills some of them; the rest bail out. The opponent AI rides its line squads to
 the stage line. Background and sources: `docs/research/33-infantry-transport.md`. Builds on the garrison
 rules (`buildings.md` §4–§12): the same shape of order, step, stored order and refusals, with a carrier
-in place of a building. Numbers: `data/combat_rules.json` → `transport` and `ai.levels.*` (§2; added
-after the validator issue, §18).*
+in place of a building. Numbers: `data/combat_rules.json` → `transport` and `ai.levels.*` (§2; in the
+data since #399, read by the sim from #400/#401, §18).*
 
 Design aim: **the carrier is the race and the risk.** Riding gets a squad to the stage line in a third of
 the time and keeps it safe from small arms on the way; a carrier that drives into a rocket team's range
@@ -29,7 +29,7 @@ lives in the ramp (men only get in and out of a stopped carrier, one at a time) 
 | stopped | `speed(c) ≤ ramp_max_speed_mps`. An immobilised carrier is always stopped |
 | leader | as built (`formations.md`): member 0 if alive, else the lowest living member index |
 
-## 2. Data: `combat_rules.json` → `transport` (added by #399 after the validator issue)
+## 2. Data: `combat_rules.json` → `transport` (added by #399)
 | Key | Value | Meaning |
 | --- | --- | --- |
 | `seats` | object, unit id → integer (§3) | passengers each carrier type takes; unit ids not listed have 0 |
@@ -51,8 +51,9 @@ The block joins `DataTables::contentHash()` when the sim reads it (§11).
 
 ## 3. Seats
 One rider squad of the carrier's own faction fits whole: `seats = max(real passengers, the faction's
-largest rifle-role squad)`. Where that is more than the real vehicle, the row says so (**fun first**: a
-squad split over two carriers would need half-squad orders the game does not have; research §1).
+largest rider squad)` (§1; today that is the rifle squad in every faction). Where that is more than the
+real vehicle, the row says so (**fun first**: a squad split over two carriers would need half-squad
+orders the game does not have; research §1).
 
 | Unit | Name | Real class (passengers) | seats | Bent? |
 | --- | --- | --- | --- | --- |
@@ -530,7 +531,11 @@ moving carrier ("hop on"); loading time per man that depends on kit; the enemy g
 
 Validator checks (JSON Schema covers types, ranges and unknown keys: `seats` values 1–12; `ramp_offset_m`
 0–10; `board_radius_m` 0.5–10; `ramp_max_speed_mps` 0–5; `ramp_s` 0–10; `interval_s` 0.05–5; `ride_max_m`
-≥ 0; `ride_min_m` ≥ 0; `ride_wait_s` > 0):
-1. Every `seats` key is a `units.csv` id whose class is `apc` or `ifv`.
-2. `seats[u]` ≥ the `size` of every role-`rifle` unit of u's faction (one squad fits whole, §3).
+0–2000; `ride_min_m` 0–5000; `ride_wait_s` > 0 and ≤ 600; all six `transport` keys and the three `ai` keys
+required, so a dropped key fails; `seats` needs at least one entry):
+1. Every `seats` key is a `units.csv` id whose class is `apc` or `ifv`. (The IOF command post
+   `iof_company_hq` is class `apc` and so would pass: leaving it out of `seats` is a data choice, §3.)
+2. `seats[u]` ≥ the `size` of every rider unit of u's faction (infantry or engineer class, which §1
+   defines as a `unit_classes` entry with `uses_cover: true` and `air: false`, the test the validator
+   runs; one squad fits whole, §3). Today every faction's largest rider is its rifle squad.
 3. `board_radius_m` < `ramp_offset_m` (a man at the ramp is behind the hull, not on it).
