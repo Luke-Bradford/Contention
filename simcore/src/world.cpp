@@ -54,6 +54,20 @@ Scalar dot(Vec2 a, Vec2 b) {
     return a.x * b.x + a.y * b.y;
 }
 
+// The point `ahead` metres along a route (#411): from `from` to `aim` (= path[next], or the destination
+// without a path), then on along path[next + 1 ..]. Stops at the route's last point.
+Vec2 alongRoute(const std::vector<Vec2>& path, std::uint32_t next, Vec2 from, Vec2 aim, Scalar ahead) {
+    Vec2 to = aim;
+    for (std::size_t k = next;;) {
+        const Scalar len = length(to - from);
+        if (len >= ahead) return len > 0 ? from + (to - from) * (ahead / len) : to;
+        ahead -= len;
+        from = to;
+        if (++k >= path.size()) return to;
+        to = path[k];
+    }
+}
+
 // "N s" in data means round(N x 20) ticks (combat.md, Terms).
 Tick secondsToTicks(Scalar seconds) {
     return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
@@ -902,9 +916,10 @@ void World::takeCover(std::uint32_t si) {
 // Formation movement (#9, after Jurney's Company of Heroes squad formations, research 03 §3.2). Per
 // moving squad, in squad order:
 // - The leader (lowest living index) walks to the destination, straight without a grid or along its A*
-//   waypoints with one (#143); the squad faces the way the leader is walking.
-// - Each follower's goal is its slot around where the leader will be formationLeadSeconds from now (never
-//   past the destination), so the squad flows ahead instead of chasing the leader's back.
+//   waypoints with one (#143).
+// - Each follower's goal is its slot around where the leader will be formationLeadSeconds from now, along
+//   his route (never past the destination), so the squad flows ahead instead of chasing the leader's back.
+//   The squad faces that point, turning at most formationTurnRate (#411).
 // - Speed: a follower more than catchUpDistance behind its slot around the leader's *current* position
 //   hurries (catchUpSpeedFactor); one ahead of it eases off (slowDownSpeedFactor). Measured along the
 //   heading only, so sideways shuffling never changes pace.
@@ -952,9 +967,7 @@ void World::updateFormations() {
                     ++s.pathNext;
             aim = s.path[std::min(s.pathNext, size - 1)];
         }
-        const Vec2 toGo = aim - lead;
-        Scalar remaining = length(toGo);
-        if (remaining > config_.arriveRadius) s.heading = toGo * (Scalar(1) / remaining);
+        Scalar remaining = length(aim - lead);
         for (std::size_t k = std::size_t(s.pathNext) + 1; k < s.path.size(); ++k)
             remaining += length(s.path[k] - s.path[k - 1]);
         goalX_[s.leader] = aim.x;
@@ -963,7 +976,15 @@ void World::updateFormations() {
         const PaceRule* pace = paceRule(s);
         const Scalar paced = config_.soldierSpeed * (pace ? pace->speedMult : Scalar(1));
         const Scalar ahead = std::min(paced * config_.formationLeadSeconds, remaining);
-        const Vec2 predicted = lead + s.heading * ahead;
+        // #411: `predicted` is `ahead` metres along the leader's route (round the waypoints' corners, not
+        // straight on along the current leg), and the formation turns toward it at no more than
+        // formationTurnRate. So a path's corners turn the wedge gradually and early, instead of swinging
+        // every follower's slot at once (which walked the men on the arms backwards).
+        const Vec2 predicted = alongRoute(s.path, s.pathNext, lead, aim, ahead);
+        const Vec2 look = predicted - lead;
+        if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
+            s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
+                                   std::min(config_.formationTurnRate * kTickSeconds, Scalar(0.5)));
         std::uint32_t slot = 1;
         for (auto m : s.members) {
             if (m == s.leader || hp_[m] <= 0 || inside(m))

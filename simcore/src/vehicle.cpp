@@ -31,7 +31,8 @@ Vec2 normalised(Vec2 v) {
     return v * (Scalar(1) / length(v));
 }
 
-// Turn unit vector `h` toward unit vector `dir` by at most `maxAngle` radians (0 <= maxAngle <= 0.5).
+} // namespace
+
 Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle) {
     if (maxAngle <= 0) return h;
     const Scalar c = cosSmall(maxAngle);
@@ -39,6 +40,8 @@ Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle) {
     const Scalar s = cross(h, dir) >= 0 ? sinSmall(maxAngle) : -sinSmall(maxAngle);
     return normalised({h.x * c - h.y * s, h.x * s + h.y * c});
 }
+
+namespace {
 
 // The per-tick yaw limit must stay inside sinSmall/cosSmall's range.
 constexpr Scalar kMaxTickAngle = Scalar(0.5);

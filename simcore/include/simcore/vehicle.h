@@ -50,6 +50,11 @@ struct VehicleState {
 // units.csv carries a mobility column (#79).
 std::optional<Mobility> vehicleMobility(UnitClass c);
 
+// Turn unit vector `h` toward unit vector `dir` by at most `maxAngle` radians (0 <= maxAngle <= 0.5; <= 0
+// leaves `h` alone). Within one step it returns `dir` exactly. Vehicle hulls use it, and so does a
+// formation's heading (#411).
+Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle);
+
 // Every rate and the radius used are positive: accel > 0, decel > 0, maxSpeed >= 0, and either
 // minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis standing
 // still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never put
