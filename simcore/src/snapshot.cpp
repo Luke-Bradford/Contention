@@ -475,6 +475,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(slotX_);
     out.array(slotY_);
     out.array(slotFloor_);
+    out.array(aboard_); // #400 (version 6)
     // Scratch that is zero / empty between steps today; carried anyway, so a step that starts to read one
     // across ticks cannot break a loaded game silently.
     out.array(halted_);
@@ -535,6 +536,16 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u8(static_cast<std::uint8_t>(s.exitPace));
         out.u8(static_cast<std::uint8_t>(s.exitFormation));
         out.boolean(s.exitStarted);
+        out.u32(s.exitCarrier); // #400 (version 6)
+        out.u8(static_cast<std::uint8_t>(s.mountState));
+        out.u32(s.mountCarrier);
+        out.u8(static_cast<std::uint8_t>(s.mountOrder));
+        out.vec2(s.mountTarget);
+        out.u8(static_cast<std::uint8_t>(s.mountPace));
+        out.u8(static_cast<std::uint8_t>(s.mountFormation));
+        out.u32(s.mountNextCarrier);
+        out.boolean(s.mountStarted);
+        out.u32(s.nextRampTick);
     }
 
     writeCommands(out, pending_);
@@ -657,6 +668,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(slotX_, n);
     in.arrayOf(slotY_, n);
     in.arrayOf(slotFloor_, n);
+    in.arrayOf(aboard_, n);
     in.array(halted_);
     in.array(reserved_);
     in.arrayOf(pendingDamage_, n);
@@ -712,11 +724,21 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.door = readCell(in);
         s.nextDoorTick = in.u32();
         s.garrisonStartTick = in.u32();
-        s.exitOrder = in.enumU8<ExitOrder>(static_cast<std::uint8_t>(ExitOrder::Garrison));
+        s.exitOrder = in.enumU8<ExitOrder>(static_cast<std::uint8_t>(ExitOrder::Mount));
         s.exitTarget = in.vec2();
         s.exitPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
         s.exitFormation = in.enumU8<Formation>(static_cast<std::uint8_t>(Formation::Column));
         s.exitStarted = in.boolean();
+        s.exitCarrier = in.u32();
+        s.mountState = in.enumU8<MountState>(static_cast<std::uint8_t>(MountState::Dismounting));
+        s.mountCarrier = in.u32();
+        s.mountOrder = in.enumU8<ExitOrder>(static_cast<std::uint8_t>(ExitOrder::Mount));
+        s.mountTarget = in.vec2();
+        s.mountPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
+        s.mountFormation = in.enumU8<Formation>(static_cast<std::uint8_t>(Formation::Column));
+        s.mountNextCarrier = in.u32();
+        s.mountStarted = in.boolean();
+        s.nextRampTick = in.u32();
         if (!in.ok()) return false;
         // Indices the step follows without checks.
         for (const auto m : s.members)
@@ -738,8 +760,13 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.pathNext <= s.path.size());
         in.require(s.garrisonBuilding < buildings_.count() || s.garrisonBuilding == kNoBuilding);
     }
-    for (const Squad& s : squads_)
+    for (const Squad& s : squads_) {
         in.require(s.focusSquad < nSquads || s.focusSquad == kNoSquad);
+        // Transport (#400): every carrier index the step follows without checks names a one-soldier squad.
+        for (const std::uint32_t c : {s.exitCarrier, s.mountCarrier, s.mountNextCarrier})
+            in.require(c == kNoSquad || (c < nSquads && squads_[c].members.size() == 1));
+        in.require((s.mountState == MountState::None) == (s.mountCarrier == kNoSquad));
+    }
     in.require(halted_.size() == nSquads);
     const std::size_t nUnits = config_.data ? config_.data->units.size() : 0;
     const std::size_t nWeapons = config_.data ? config_.data->weapons.size() : 0;
@@ -752,6 +779,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(slotBuilding_[i] < buildings_.count() || slotBuilding_[i] == kNoBuilding);
         in.require(lastShotSquad_[i] < nSquads || lastShotSquad_[i] == kNoSquad);
         in.require(lastHitBy_[i] < n || lastHitBy_[i] == kNoTarget);
+        in.require(aboard_[i] == kNoSquad || (aboard_[i] < nSquads && squadOf_[i] < nSquads &&
+                                              squads_[aboard_[i]].members.size() == 1 &&
+                                              squads_[squadOf_[i]].mountCarrier == aboard_[i]));
     }
     for (const auto* v : {&deaths_, &shooters_})
         for (const auto i : *v)

@@ -40,7 +40,7 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
-        if (owner_[o] != side || hp_[o] <= 0) continue;
+        if (owner_[o] != side || hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: passengers see nothing
         const ClassSight& eye = rules_->classSight(classOf(o));
         if (eye.air) continue;
         const Vec2 at = soldierPosition(o);
@@ -331,7 +331,7 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
         if (const std::optional<std::uint32_t> b = buildingAt(atCell))
             addBuildingDamage(*b, structurePerHit_[weapon], firer, weapon);
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-        if (hp_[j] <= 0) continue;
+        if (hp_[j] <= 0 || aboard(j)) continue; // transport.md 6: a passenger is never hit or suppressed
         const ClassSight& cs = rules_->classSight(classOf(j));
         if (cs.air) continue;
         const Scalar d = length(soldierPosition(j) - at);

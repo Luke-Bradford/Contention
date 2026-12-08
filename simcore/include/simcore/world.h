@@ -48,6 +48,16 @@ enum class ExitOrder : std::uint8_t {
     FallBack = 2, // the player's FallBack, its point fixed when ordered (orders.md 6)
     Run = 3,      // the broken fall-back of a squad that broke inside (buildings.md 9)
     Garrison = 4, // Garrison to another building (point, pace): its own approach from the door
+    Mount = 5,    // Mount a carrier (transport.md 4.1, #400): its own approach once the last man is out
+};
+
+// A squad's mount state (transport.md 1). Stored value; append only.
+enum class MountState : std::uint8_t {
+    None = 0,
+    Approaching = 1, // Mount accepted, walking to the carrier's ramp, nobody aboard yet
+    Boarding = 2,    // some living members aboard, some outside
+    Aboard = 3,      // every living member aboard
+    Dismounting = 4, // leaving by the ramp, one man per ramp interval
 };
 
 struct Squad {
@@ -134,6 +144,22 @@ struct Squad {
     MovePace exitPace = MovePace::Normal;
     Formation exitFormation = Formation::Auto;
     bool exitStarted = false;
+    // Garrison exit with a stored Mount (transport.md 4.1): the carrier squad it then approaches.
+    std::uint32_t exitCarrier = kNoSquad;
+    // Infantry transport (#400, transport.md 4-11). mountCarrier is the carrier of every state but None
+    // (kNoSquad then). While Dismounting, mountOrder (with mountTarget, mountPace, mountFormation and, for a
+    // stored Mount, mountNextCarrier) is what the squad does once its leader is out; mountStarted says it has
+    // begun. nextRampTick: on a carrier squad, the first tick a man may pass its ramp (in or out). Hashed
+    // unconditionally.
+    MountState mountState = MountState::None;
+    std::uint32_t mountCarrier = kNoSquad;
+    ExitOrder mountOrder = ExitOrder::Stop;
+    Vec2 mountTarget{};
+    MovePace mountPace = MovePace::Normal;
+    Formation mountFormation = Formation::Auto;
+    std::uint32_t mountNextCarrier = kNoSquad;
+    bool mountStarted = false;
+    Tick nextRampTick = 0;
 
     // Every field: a save game round-trips squads exactly (#265). A new field also goes in
     // World::saveSnapshot / readSnapshot (snapshot.cpp); the round-trip test compares squads with this.
@@ -152,6 +178,12 @@ struct SquadGarrison {
     GarrisonState state = GarrisonState::None;
     std::uint32_t building = kNoBuilding;
     CellXY door{};
+};
+
+// squadMount(s) (transport.md 11): state and carrier squad (kNoSquad with None).
+struct SquadMount {
+    MountState state = MountState::None;
+    std::uint32_t carrier = kNoSquad;
 };
 
 // One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
@@ -258,7 +290,14 @@ enum class CombatEventType : std::uint8_t {
     // shaken (each the first time; shaken every time it is refreshed). Output only, never read by the sim.
     Bounce,
     Penetration,
-    VehicleDamaged
+    VehicleDamaged,
+    // Infantry transport (#400, transport.md 11): Mounted (`squad`, `carrier`) when every living member is
+    // aboard; Dismounted (`squad`, `carrier`) when the last one is out; PassengersHit (`carrier`, `squad`,
+    // `killed`, `survived`) for each squad that had men aboard a carrier that died. OrderDropped also covers
+    // a refused Mount or Dismount.
+    Mounted,
+    Dismounted,
+    PassengersHit
 };
 
 struct CombatEvent {
@@ -278,6 +317,8 @@ struct CombatEvent {
     std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited / BuildingDamaged
     std::int32_t buildingState = 0;                  // BuildingDamaged: the new state (buildings.md 19.1)
     VehicleOutcome outcome = VehicleOutcome::NoEffect; // VehicleDamaged (#149)
+    std::uint32_t carrier = kNoSquad;                  // Mounted, Dismounted, PassengersHit: carrier squad
+    std::uint32_t killed = 0, survived = 0;            // PassengersHit
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -515,6 +556,20 @@ class World {
         const Squad& q = squads_[s];
         return {q.garrisonState, q.garrisonBuilding, q.door};
     }
+    // Infantry transport (#400, transport.md 11), pure reads. carrierSeats(s): seats of squad s if it is a
+    // carrier (a one-soldier squad whose unit has transport.seats; 0 otherwise, and without combat rules);
+    // carrierPassengers(s): living soldiers aboard it; squadMount(s): mount state and carrier;
+    // soldierAboard(i): the carrier squad soldier i rides in, nullopt when not aboard (the dead ride
+    // nothing).
+    std::uint32_t carrierSeats(std::uint32_t s) const;
+    std::uint32_t carrierPassengers(std::uint32_t s) const;
+    SquadMount squadMount(std::uint32_t s) const {
+        const Squad& q = squads_[s];
+        return {q.mountState, q.mountCarrier};
+    }
+    std::optional<std::uint32_t> soldierAboard(std::uint32_t i) const {
+        return aboard_[i] == kNoSquad ? std::nullopt : std::optional<std::uint32_t>(aboard_[i]);
+    }
 
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
@@ -546,6 +601,9 @@ class World {
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);
     void orderFallBack(const Command& cmd);
+    // orders.md 6's run point: fallback_m from `centroid`, away from `threat` if given, else from the nearest
+    // spotted enemy ground soldier, else away from the heading. Needs combat rules.
+    Vec2 fallBackPoint(const Squad& s, Vec2 centroid, std::optional<Vec2> threat) const;
     // Mean position of the squad's living members; nullopt if none is alive.
     std::optional<Vec2> centroidOf(const Squad& s) const;
     // The living enemy ground soldier spotted by `side` nearest `from` (squared distance; ties the lower
@@ -670,6 +728,41 @@ class World {
     // 10.2's end of an exit (nobody living inside): state None, GarrisonExited, then a Stop halts and a
     // stored Garrison starts its approach. Shared by exitStep and the ruin (19.6).
     void finishExit(std::uint32_t squad);
+    // Infantry transport (#400, transport.md 4-11); in transport.cpp.
+    bool aboard(std::uint32_t i) const { return aboard_[i] != kNoSquad; }
+    // A squad with a living member aboard a carrier (states Boarding, Aboard, Dismounting).
+    static bool hasAboard(const Squad& s) {
+        return s.mountState == MountState::Boarding || s.mountState == MountState::Aboard ||
+               s.mountState == MountState::Dismounting;
+    }
+    // Every living member is infantry or engineer class (uses cover, not air), or generic (1 "rider").
+    bool isRider(const Squad& s) const;
+    std::uint32_t livingCount(const Squad& s) const;
+    Vec2 rampPoint(std::uint32_t carrier) const;      // R(c) (1), from this tick's position and heading
+    bool carrierStopped(std::uint32_t carrier) const; // 1 "stopped"
+    // The order table of 4.3 for a squad with a mount state: true when it handled `cmd` (the caller then does
+    // nothing more), false when the order runs as built (after the mount was cancelled if the table says so).
+    bool transportOrder(const Command& cmd);
+    void orderMount(const Command& cmd);    // 4.1, after the ownership check
+    void orderDismount(const Command& cmd); // 4.2, after the ownership check
+    void beginMount(std::uint32_t squad, std::uint32_t carrier, MovePace pace); // 4.1: walk to R(c)
+    void cancelMount(Squad& s); // an Approaching squad given another order, halted or broken: state None
+    void dropSquadOrder(std::uint32_t squad, CommandType order); // OrderDropped (squad, order), no command
+    // 7.1: start (or re-aim) the dismount with `order` stored; the order starts at once if the leader is out.
+    void startDismount(std::uint32_t squad, ExitOrder order, Vec2 target, MovePace pace, Formation formation,
+                       std::uint32_t nextCarrier);
+    void beginMountOrder(std::uint32_t squad); // 7.2: the leader is out, the stored order starts
+    void finishDismount(std::uint32_t squad);  // 7.2: nobody aboard: state None, Dismounted, Stop / approach
+    void updateTransport();                    // 10 step 8b-c, after the garrison step
+    void dismountStep(std::uint32_t squad);    // 7.2
+    void boardStep(std::uint32_t squad);       // 5.1-5.2
+    // 8: carrier soldier `c` dies in this apply step with `fate`: its passengers draw, its squads reset.
+    void carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t killer);
+    // orders.md 6 for squad `si` from its centroid, away from `threat` (nullopt: 6's own threat rules).
+    void fallBackFrom(std::uint32_t squad, std::optional<Vec2> threat);
+    bool firstBoardingRefused(std::uint32_t squad) const; // 5.2
+    void haltAsStop(std::uint32_t squad); // "halts as a Stop": focus cleared, ranging kept, halt
+
     // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
     // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
     bool damageOn() const { return buildings_.count() > 0 && rules_ && rules_->buildingDamage.enabled(); }
@@ -767,6 +860,11 @@ class World {
     // dead hold none). Hashed unconditionally.
     std::vector<std::uint32_t> slotBuilding_;
     std::vector<std::int32_t> slotX_, slotY_, slotFloor_;
+    // Transport (#400, transport.md 11): the carrier squad a soldier rides in (kNoSquad = not aboard; the
+    // dead ride nothing). Hashed unconditionally. seatsOf_[unit] = transport.seats by unit index, resolved
+    // once from the hashed data (not hashed itself).
+    std::vector<std::uint32_t> aboard_;
+    std::vector<std::uint32_t> seatsOf_;
     // Slot scratch (not hashed): one building's slots in a squad's slot order (6.2), rebuilt on every use.
     struct SlotRef {
         CellXY cell{};

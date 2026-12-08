@@ -188,6 +188,7 @@ void World::beginExitOrder(std::uint32_t si) {
         orderMove(si, s.exitTarget, s.formation);
         break;
     case ExitOrder::Garrison:
+    case ExitOrder::Mount: // transport.md 4.1: the approach to the carrier starts once the last man is out
         break;
     }
 }
@@ -301,6 +302,17 @@ void World::finishExit(std::uint32_t si) {
             stopSquad(si);
         else if (target && hasLivingMember(s))
             beginApproach(si, *target, s.exitPace);
+    } else if (s.exitOrder == ExitOrder::Mount) {
+        // transport.md 4.1 (#400): the Mount as if just ordered (its checks again: the carrier may have died
+        // or filled since), from the centroid now.
+        Command mount;
+        mount.tick = tick_;
+        mount.player = s.owner;
+        mount.type = CommandType::Mount;
+        mount.squad = si;
+        mount.targetSquad = s.exitCarrier;
+        mount.pace = s.exitPace;
+        orderMount(mount);
     }
 }
 

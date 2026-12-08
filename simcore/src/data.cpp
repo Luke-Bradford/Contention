@@ -784,12 +784,20 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     }
     // vehicle_damage (#149, vehicles.md 8). The schema and tools/data/validate.py hold the ranges, the row
     // sums and the cross-file checks; what is checked here is what the walk and the arcs need to make sense
-    // (a row that sums to 100 always picks an outcome; arcs inside the Taylor series' range). bail_survive
-    // and crew_units belong to sim issue B and are not read yet.
+    // (a row that sums to 100 always picks an outcome; arcs inside the Taylor series' range). crew_units
+    // belongs to sim issue B and is not read yet; bail_survive is read since #400 (transport.md 8).
     if (const JsonValue* vd = r.object(*doc, "vehicle_damage", "")) {
         VehicleDamageRules& v = c.vehicleDamage;
         constexpr std::string_view p = "vehicle_damage";
         v.enabled = true;
+        if (const JsonValue* bs = r.object(*vd, "bail_survive", p)) {
+            v.bailSurviveKnockedOut = r.number(*bs, "knocked_out", "vehicle_damage.bail_survive");
+            v.bailSurviveBrewedUp = r.number(*bs, "brewed_up", "vehicle_damage.bail_survive");
+            for (const auto& [name, pr] : {std::pair{"knocked_out", v.bailSurviveKnockedOut},
+                                           std::pair{"brewed_up", v.bailSurviveBrewedUp}})
+                if (!(pr >= 0 && pr <= 1))
+                    r.fail(std::string("vehicle_damage.bail_survive.") + name, "must be between 0 and 1");
+        }
         v.frontHalfArcDeg = r.number(*vd, "front_half_arc_deg", p);
         v.rearHalfArcDeg = r.number(*vd, "rear_half_arc_deg", p);
         for (const auto& [name, deg] : {std::pair{"front_half_arc_deg", v.frontHalfArcDeg},
@@ -1113,6 +1121,35 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             range("garrison.he_exposure.inside", g.heExposureInside, 0, 1, "between 0 and 1");
             range("garrison.he_exposure.outside", g.heExposureOutside, 0, 1, "between 0 and 1");
         }
+    }
+    // transport (#400, transport.md 2, 18). The schema's ranges are checked here too: the World divides
+    // nothing by them, but turns seconds into ticks and compares distances. The cross-file checks (seats keys
+    // are apc / ifv units, seats >= the faction's largest rider, board_radius_m < ramp_offset_m) are the
+    // validator's.
+    if (const JsonValue* tr = r.object(*doc, "transport", "")) {
+        TransportRules& t = c.transport;
+        constexpr std::string_view p = "transport";
+        const auto range = [&](const std::string& path, Scalar v, Scalar lo, Scalar hi, const char* bounds) {
+            if (!(v >= lo && v <= hi)) r.fail(path, std::string("must be between ") + bounds);
+        };
+        if (const JsonValue* se = r.object(*tr, "seats", p)) {
+            if (se->members.empty()) r.fail("transport.seats", "needs at least one entry");
+            for (const auto& [id, value] : se->members) {
+                const std::int32_t n = r.integer(*se, id, "transport.seats");
+                if (n < 1 || n > 12) r.fail("transport.seats." + id, "must be between 1 and 12");
+                t.seats.emplace_back(id, n);
+            }
+        }
+        t.rampOffsetM = r.number(*tr, "ramp_offset_m", p);
+        range("transport.ramp_offset_m", t.rampOffsetM, 0, 10, "0 and 10");
+        t.boardRadiusM = r.number(*tr, "board_radius_m", p);
+        range("transport.board_radius_m", t.boardRadiusM, Scalar(0.5), 10, "0.5 and 10");
+        t.rampMaxSpeedMps = r.number(*tr, "ramp_max_speed_mps", p);
+        range("transport.ramp_max_speed_mps", t.rampMaxSpeedMps, 0, 5, "0 and 5");
+        t.rampS = r.number(*tr, "ramp_s", p);
+        range("transport.ramp_s", t.rampS, 0, 10, "0 and 10");
+        t.intervalS = r.number(*tr, "interval_s", p);
+        range("transport.interval_s", t.intervalS, Scalar(0.05), 5, "0.05 and 5");
     }
     // building_damage (#295, buildings.md 19.2). The schema's ranges and shape are checked here too: the
     // World multiplies and divides by these numbers, rolls against the chances and indexes states by number.
@@ -1642,6 +1679,17 @@ std::uint64_t DataTables::contentHash() const {
             if (e.heInside) h.add(*e.heInside);
         }
         for (Scalar v : bd.ruinMult)
+            h.add(v);
+        // #400 (transport.md 11): the World reads transport and vehicle_damage.bail_survive. Every --data
+        // reference hash moves with them.
+        const TransportRules& tr = c.transport;
+        h.add(static_cast<std::uint64_t>(tr.seats.size()));
+        for (const auto& [id, n] : tr.seats) {
+            hashString(h, id);
+            h.add(n);
+        }
+        for (Scalar v : {tr.rampOffsetM, tr.boardRadiusM, tr.rampMaxSpeedMps, tr.rampS, tr.intervalS,
+                         vd.bailSurviveKnockedOut, vd.bailSurviveBrewedUp})
             h.add(v);
     }
     return h.value();

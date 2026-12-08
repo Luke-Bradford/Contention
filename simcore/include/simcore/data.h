@@ -255,10 +255,13 @@ inline constexpr std::size_t kArmourFacingCount = 4;
 // every platform (std::cos is not). Accurate to better than 1e-6 for 0..90 degrees, the schema's range.
 Scalar cosDegreesSeries(Scalar degrees);
 
-// Seconds stay seconds here; the World turns them into ticks. bail_survive and crew_units are sim issue B's
-// (8.6) and are not read yet. Tables without the block (built by hand) keep the built armour step.
+// Seconds stay seconds here; the World turns them into ticks. crew_units is sim issue B's (8.6) and is not
+// read yet; bail_survive is read since #400 (transport.md 8: the passengers of a dying carrier). Tables
+// without the block (built by hand) keep the built armour step.
 struct VehicleDamageRules {
     bool enabled = false; // the block was loaded
+    // bail_survive by fate (8.6): the chance one man inside survives a knocked_out / brewed_up vehicle.
+    Scalar bailSurviveKnockedOut = 0, bailSurviveBrewedUp = 0;
     Scalar frontHalfArcDeg = 0, rearHalfArcDeg = 0;
     Scalar cosF = 1, cosR = 1; // cosines of the two half arcs, computed once at load (8.2)
     std::int32_t penBand = 1;
@@ -359,6 +362,14 @@ struct AiRules {
     const AiLevel* level(std::string_view name = {}) const;
 };
 
+// Infantry transport (combat_rules.json -> transport, docs/design/transport.md 2; #400). Seconds stay seconds
+// here; the World turns them into ticks. `seats` keeps the file's order (unit id, passengers); the World
+// resolves the ids (an unknown id is the validator's error and is ignored).
+struct TransportRules {
+    std::vector<std::pair<std::string, std::int32_t>> seats;
+    Scalar rampOffsetM = 0, boardRadiusM = 0, rampMaxSpeedMps = 0, rampS = 0, intervalS = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -388,6 +399,7 @@ struct CombatRules {
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
+    TransportRules transport;           // #400 (transport.md 2)
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
