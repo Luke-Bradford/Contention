@@ -1267,7 +1267,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                                                       {"fresh_s", &AiLevel::freshS},
                                                       {"regroup_s", &AiLevel::regroupS},
                                                       {"max_wait_s", &AiLevel::maxWaitS},
-                                                      {"rest_s", &AiLevel::restS}};
+                                                      {"rest_s", &AiLevel::restS},
+                                                      {"stalemate_after_s", &AiLevel::stalemateAfterS}};
             static constexpr std::pair<const char*, Scalar AiLevel::*> kNumbers[] = {
                 {"aggression", &AiLevel::aggression},
                 {"threat_radius_m", &AiLevel::threatRadiusM},
