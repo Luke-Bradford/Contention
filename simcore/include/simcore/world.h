@@ -392,7 +392,11 @@ enum class CombatEventType : std::uint8_t {
     // Launch warning (#385, vehicles.md 10.6): MissileWarning (`target` = the warned vehicle, `shooter`,
     // `weapon`) on the tick a command missile is launched at a vehicle whose class is in
     // missiles.warning_classes. The crew's smoke reflex, if it comes, is a SmokeLaunched like an ordered one.
-    MissileWarning
+    MissileWarning,
+    // Crew bail-out (#150, vehicles.md 8.6): CrewBailed (`target` = the dead vehicle, `squad` = the new crew
+    // squad or kNoSquad, `survived` = its members) once for every armoured target that dies, after the
+    // apply loop's events; `survived` 0 with no squad means the crew was lost.
+    CrewBailed
 };
 
 struct CombatEvent {
@@ -413,7 +417,7 @@ struct CombatEvent {
     std::int32_t buildingState = 0;                  // BuildingDamaged: the new state (buildings.md 19.1)
     VehicleOutcome outcome = VehicleOutcome::NoEffect; // VehicleDamaged (#149)
     std::uint32_t carrier = kNoSquad;                  // Mounted, Dismounted, PassengersHit: carrier squad
-    std::uint32_t killed = 0, survived = 0;            // PassengersHit
+    std::uint32_t killed = 0, survived = 0;            // PassengersHit; CrewBailed: survived
     CellXY cell{};                                     // ChargePlaced, Breached: the aim cell A
     std::uint32_t cells = 0;                           // Breached: gap cells
     Tick blastTick = 0;                                // ChargePlaced
@@ -734,7 +738,9 @@ class World {
 
     void applyCommands();
     void apply(const Command& cmd);
-    void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading);
+    // `stacked` (a bailed-out crew, vehicles.md 8.6): every member exactly on `centre`, no jitter draws.
+    void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading,
+                    bool stacked = false);
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void assignSlots(Squad& s, Vec2 target);
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
@@ -811,6 +817,9 @@ class World {
     void applyVehicleMarks(std::uint32_t soldier, std::uint8_t marks);
     // A living member of the squad is immobilised: Move, FallBack and Face are dropped (8.5).
     bool hasImmobilised(const Squad& s) const;
+    // 8.6, at the end of the apply step: each vehicle that died in it, in index order, draws for its crew,
+    // the survivors spawn as a squad that falls back from the killer, and CrewBailed goes out.
+    void crewBailOuts();
     // Whether `weapon` fires direct (picks targets, combat.md 2.3): the built direct-fire kinds, plus an he
     // weapon whose he.weapons row has delivery direct (agl_40, indirect-fire.md 4, #187).
     bool firesDirect(std::uint32_t weapon) const;
@@ -1087,6 +1096,14 @@ class World {
     std::vector<std::uint8_t> pendingHasThreat_; // 1 if a shot gave points this tick (then pendingThreat*)
     std::vector<Scalar> pendingThreatX_, pendingThreatY_;
     std::vector<std::uint32_t> deaths_; // soldiers killed this tick, ascending
+    // Vehicles that died in this apply step, ascending (vehicles.md 8.5 step 1): the fate, and the killer's
+    // position read before lastHitBy_ is reset. Empty outside applyDamage(), so neither hashed nor saved.
+    struct BailOut {
+        std::uint32_t vehicle = 0;
+        VehicleOutcome fate = VehicleOutcome::KnockedOut;
+        std::optional<Vec2> killerAt;
+    };
+    std::vector<BailOut> bailOuts_;
     // Soldiers that fired this tick, ascending. Their lastShotTick_ / lastShotSquad_ are written after every
     // target is picked (orders.md 4.1: return fire reads them as of the start of the tick).
     std::vector<std::uint32_t> shooters_;
@@ -1148,6 +1165,9 @@ class World {
     std::vector<std::uint32_t> smokeShellOf_;
     // topAttack_[weapon] = 1 for a vehicle_damage.top_attack_weapons id (#149), resolved like heRuleOf_.
     std::vector<std::uint8_t> topAttack_;
+    // crewUnitOf_[unit] = the unit a bailed-out crew of `unit` becomes (vehicle_damage.crew_units by the
+    // unit's faction, #150), or kNoUnitType: no entry, an unknown id, or a row that is not foot infantry.
+    std::vector<std::uint32_t> crewUnitOf_;
 
     // Smoke (#195). Clouds in id order and the next id: hashed with combat rules. smokeLayer_ is smoke(c) per
     // grid cell (y * width + x) for the current tick, rebuilt in step 1b from the clouds; smokeSet_ lists the
