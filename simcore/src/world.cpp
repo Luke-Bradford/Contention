@@ -91,6 +91,10 @@ World::World(const WorldConfig& config)
             if (const auto w = config.data->weaponIndex(rules_->smoke.shells[k].weapon);
                 w && smokeShellOf_[*w] == kNoWeapon)
                 smokeShellOf_[*w] = k;
+        // vehicles.md 8.2: top-attack weapons by weapon index (an unknown id is the validator's error).
+        topAttack_.assign(config.data->weapons.size(), 0);
+        for (const auto& id : rules_->vehicleDamage.topAttackWeapons)
+            if (const auto w = config.data->weaponIndex(id)) topAttack_[*w] = 1;
     }
     // combat.md 6.1: smoke.unit_overrides by unit index (an id the units table does not have is the
     // validator's error and is ignored here; the first entry for an id wins). 6.7: one layer cell per grid
@@ -224,7 +228,8 @@ void World::apply(const Command& cmd) {
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
             Squad& s = squads_[cmd.squad];
-            if (hasInside(s)) { // buildings.md 6.4: out first, then the Move
+            if (hasImmobilised(s)) return dropOrder(cmd); // vehicles.md 8.5
+            if (hasInside(s)) {                           // buildings.md 6.4: out first, then the Move
                 endMission(s, true);
                 startExit(cmd.squad, ExitOrder::Move, cmd.target, cmd.pace, cmd.formation);
                 break;
@@ -273,11 +278,15 @@ void World::apply(const Command& cmd) {
         }
         break;
     case CommandType::Face:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFace(cmd);
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            if (hasImmobilised(squads_[cmd.squad])) return dropOrder(cmd); // vehicles.md 8.5
+            orderFace(cmd);
+        }
         break;
     case CommandType::FallBack:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
-            endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1
+            if (hasImmobilised(squads_[cmd.squad])) return dropOrder(cmd); // vehicles.md 8.5
+            endMission(squads_[cmd.squad], true);                          // indirect-fire.md 3.1
             orderFallBack(cmd);
         }
         break;
@@ -523,6 +532,10 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         slotFloor_.push_back(0);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
+        vdMarks_.push_back(0);
+        immobilised_.push_back(0);
+        disarmed_.push_back(0);
+        shakenUntil_.push_back(0);
         pendingSupp_.push_back(0);
         pendingHasThreat_.push_back(0);
         pendingThreatX_.push_back(0);
@@ -964,7 +977,9 @@ void World::updateMovement() {
         moved_[i] = 0;
     std::fill(blocked_.begin(), blocked_.end(), std::uint8_t(0));
     for (std::uint32_t i = 0; i < n; ++i) {
-        if (hp_[i] <= 0 || inside(i)) continue; // the dead stay where they fell; buildings.md 6.1
+        // The dead stay where they fell; buildings.md 6.1; vehicles.md 8.5: an immobilised vehicle never
+        // moves or turns again.
+        if (hp_[i] <= 0 || inside(i) || immobilised_[i]) continue;
         const Scalar wasX = posX_[i], wasY = posY_[i];
         moveOne(i, baseStep, arriveSq);
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
@@ -1074,6 +1089,7 @@ std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
 bool World::atGoal(std::uint32_t i) const {
     const Scalar distSq = lengthSq(Vec2{goalX_[i], goalY_[i]} - soldierPosition(i));
     if (drives_[i]) {
+        if (immobilised_[i]) return true; // vehicles.md 8.5: it never moves again, so it is where it stays
         // An invalid chassis (bad WorldConfig) never moves, so count it as there rather than keep its
         // squad moving forever.
         if (const auto chassis = chassisFor(i); !chassisValid(*chassis)) return true;
@@ -1163,7 +1179,8 @@ void World::updateCombat() {
     const std::size_t n = posX_.size();
     shooters_.clear();
     for (std::uint32_t i = 0; i < n; ++i) {
-        if (hp_[i] <= 0 || weapon_[i] == kNoWeapon) continue;
+        // vehicles.md 8.5: a disarmed vehicle is skipped as if it had no weapon.
+        if (hp_[i] <= 0 || weapon_[i] == kNoWeapon || disarmed_[i]) continue;
         const std::uint32_t si = squadOf_[i];
         const Squad& s = squads_[si];
         // orders.md 4.1 rules 2-3: a squad moving at a pace that does not fire on the move (3 rule 3),
@@ -1211,8 +1228,10 @@ void World::updateCombat() {
         else
             fire(i, t, dist);
         const SuppressionStateRule* st = stateRule(i);
-        cooldown_[i] =
-            shotTicks(w.roundsPerMinute, st ? st->cooldownMult : Scalar(1)) - 1; // this tick counts
+        Scalar mult = st ? st->cooldownMult : Scalar(1);
+        // vehicles.md 8.5: a shaken crew reloads slower (vehicles are never suppressed, so st is null there).
+        if (shaken(i)) mult *= rules_->vehicleDamage.shakenCooldownMult;
+        cooldown_[i] = shotTicks(w.roundsPerMinute, mult) - 1; // this tick counts
     }
     clearDeadFocus(); // end of step 4 (orders.md 7)
     haltOnContact();  // shots so far only queued damage, so "living" is as of targeting
@@ -1247,7 +1266,7 @@ void World::clearDeadFocus() {
 bool World::inContact(const Squad& s) const {
     const auto& units = config_.data->units;
     for (const auto m : s.members) {
-        if (hp_[m] <= 0 || weapon_[m] == kNoWeapon) continue;
+        if (hp_[m] <= 0 || weapon_[m] == kNoWeapon || disarmed_[m]) continue; // disarmed: as unarmed (#149)
         const WeaponDef& w = config_.data->weapons[weapon_[m]];
         if (!firesDirect(weapon_[m])) continue;
         const Scalar rangeSq = Scalar(w.rangeM) * Scalar(w.rangeM);
@@ -1285,16 +1304,36 @@ void World::applyDamage() {
     const std::size_t n = posX_.size();
     deaths_.clear();
     for (std::uint32_t j = 0; j < n; ++j) {
-        if (pendingDamage_[j] <= 0) continue;
+        if (pendingDamage_[j] <= 0 && vdMarks_[j] == 0) continue;
         const bool wasAlive = hp_[j] > 0;
         hp_[j] -= pendingDamage_[j];
         pendingDamage_[j] = 0;
-        if (wasAlive && hp_[j] <= 0) {
+        // vehicles.md 8.5 (#149): only armoured targets carry marks. One dies by hp or by a knocked_out /
+        // brewed_up mark (fate brewed_up if marked so, else knocked_out: hp running out is a knock-out), and
+        // its other marks are ignored; one that lives on takes its marks in order. Each vehicle touches only
+        // its own state, so doing it here, in index order with the hp step, is the spec's second loop.
+        const std::uint8_t marks = vdMarks_[j];
+        vdMarks_[j] = 0;
+        const auto marked = [&](VehicleOutcome o) { return (marks >> static_cast<unsigned>(o)) & 1u; };
+        bool dies = wasAlive && hp_[j] <= 0;
+        VehicleOutcome fate = VehicleOutcome::KnockedOut;
+        if (wasAlive && armoured(j)) {
+            if (marked(VehicleOutcome::BrewedUp)) fate = VehicleOutcome::BrewedUp;
+            dies = dies || marked(VehicleOutcome::KnockedOut) || marked(VehicleOutcome::BrewedUp);
+            if (!dies) applyVehicleMarks(j, marks);
+        }
+        if (dies) {
             hp_[j] = 0;
             target_[j] = kNoTarget;
             hasCover_[j] = 0; // formations.md 11.5: the dead reserve nothing
             leaveSlot(j);     // buildings.md 1: occupants are living soldiers
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, weapon_[lastHitBy_[j]]});
+            if (armoured(j))
+                events_.push_back({.type = CombatEventType::VehicleDamaged,
+                                   .shooter = kNoSoldier,
+                                   .target = j,
+                                   .weapon = kNoWeapon,
+                                   .outcome = fate});
             deaths_.push_back(j);
         }
         lastHitBy_[j] = kNoTarget;
@@ -1566,6 +1605,7 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         cover = coverRow(target, from, usesCover); // buildings.md 7.3: the garrison row for a man inside
         p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
         if (const SuppressionStateRule* st = stateRule(shooter)) p *= st->accMult;
+        if (shaken(shooter)) p *= rules_->vehicleDamage.shakenAccMult; // vehicles.md 8.5
         addShotSuppression(shooter, target, cover.suppMult);
     }
     if (!rng_.chance(p)) return;
@@ -1577,11 +1617,80 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         return;
     }
     events_.push_back({CombatEventType::Hit, shooter, target, weapon});
+    if (armoured(target)) { // vehicles.md 8.2-8.4 (#149)
+        const ArmourFacing facing =
+            facingOf(soldierHeading(target), soldierPosition(target), soldierPosition(shooter),
+                     topAttack_[weapon] != 0, rules_->vehicleDamage);
+        armourHit(shooter, target, weapon, facing, pen);
+        return;
+    }
     const std::int32_t armour =
         unitType_[target] == kNoUnitType ? 0 : config_.data->units[unitType_[target]].armour[ArmourFront];
     if (pen < armour) return;
     pendingDamage_[target] += w.damage;
     lastHitBy_[target] = shooter;
+}
+
+// vehicles.md 8.5 step 2: mobility, firepower, shaken, in that order (no_effect does nothing). The caller has
+// already cleared the marks (step 3). An immobilised vehicle stops at once (no braking) and its squad's move
+// or Face pivot ends, so the squad does not stay "moving" toward a goal it can never reach (a vehicle squad
+// is one vehicle).
+void World::applyVehicleMarks(std::uint32_t j, std::uint8_t marks) {
+    const auto marked = [&](VehicleOutcome o) { return (marks >> static_cast<unsigned>(o)) & 1u; };
+    const auto emit = [&](VehicleOutcome o) {
+        events_.push_back({.type = CombatEventType::VehicleDamaged,
+                           .shooter = kNoSoldier,
+                           .target = j,
+                           .weapon = kNoWeapon,
+                           .outcome = o});
+    };
+    if (marked(VehicleOutcome::Mobility) && !immobilised_[j]) {
+        immobilised_[j] = 1;
+        speed_[j] = 0;
+        facing_[j] = 0;
+        const std::uint32_t si = squadOf_[j];
+        if (squads_[si].moving) stopSquad(si);
+        goalX_[j] = posX_[j]; // stands where it was hit
+        goalY_[j] = posY_[j];
+        emit(VehicleOutcome::Mobility);
+    }
+    if (marked(VehicleOutcome::Firepower) && !disarmed_[j]) {
+        disarmed_[j] = 1;
+        target_[j] = kNoTarget;
+        emit(VehicleOutcome::Firepower);
+    }
+    if (marked(VehicleOutcome::Shaken)) {
+        shakenUntil_[j] = tick_ + secondsToTicks(rules_->vehicleDamage.shakenDurationS);
+        emit(VehicleOutcome::Shaken);
+    }
+}
+
+bool World::armoured(std::uint32_t soldier) const {
+    return rules_ && unitType_[soldier] != kNoUnitType && rules_->vehicleDamage.armoured(classOf(soldier));
+}
+
+bool World::hasImmobilised(const Squad& s) const {
+    return std::any_of(s.members.begin(), s.members.end(),
+                       [&](std::uint32_t m) { return hp_[m] > 0 && immobilised_[m]; });
+}
+
+// vehicles.md 8.4 steps 3-6 (the Hit is already out). u3 is drawn on every hit, even when P is 0 or 1, so the
+// stream does not depend on armour or penetration values; u4 only on a penetration.
+void World::armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, ArmourFacing facing,
+                      std::int32_t pen) {
+    const VehicleDamageRules& vd = rules_->vehicleDamage;
+    const WeaponDef& w = config_.data->weapons[weapon];
+    const std::int32_t armour = config_.data->units[unitType_[target]].armour[facing];
+    const Scalar p = penetrationChance(pen - armour, vd.penBand);
+    if (!rng_.chance(p)) {
+        events_.push_back({CombatEventType::Bounce, firer, target, weapon});
+        if (w.damage >= Scalar(vd.shakeMinDamage)) markVehicle(target, VehicleOutcome::Shaken);
+        return;
+    }
+    events_.push_back({CombatEventType::Penetration, firer, target, weapon});
+    pendingDamage_[target] += w.damage;
+    lastHitBy_[target] = firer;
+    markVehicle(target, pickOutcome(vd.outcomes[facing], rng_.below(100)));
 }
 
 std::uint64_t World::stateHash() const {
@@ -1605,6 +1714,9 @@ std::uint64_t World::stateHash() const {
             h.add(facing_[i]); // Face pivot (#120): vehicles only, like the heading
             h.add(faceX_[i]);
             h.add(faceY_[i]);
+            h.add(immobilised_[i]); // vehicle damage (#149, vehicles.md 8.7)
+            h.add(disarmed_[i]);
+            h.add(shakenUntil_[i]);
         }
         h.add(owner_[i]);
         h.add(squadOf_[i]);

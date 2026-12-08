@@ -36,6 +36,22 @@ struct WorldTestAccess {
         w.squads_[squad].smokeCharges = n;
     }
     static void setHp(World& w, std::uint32_t i, Scalar hp) { w.hp_[i] = hp; }
+    // Vehicle damage (#149, vehicles.md 8.9): a hull heading (unit vector), a soldier's weapon (kNoWeapon
+    // "removes the shooter's weapon"), and the three damage states directly (hash and snapshot tests).
+    static void setHeading(World& w, std::uint32_t i, Vec2 h) {
+        w.headX_[i] = h.x;
+        w.headY_[i] = h.y;
+    }
+    static void setWeapon(World& w, std::uint32_t i, std::uint32_t weapon) {
+        w.weapon_[i] = weapon;
+        w.target_[i] = kNoTarget;
+    }
+    static void setVehicleDamage(World& w, std::uint32_t i, bool immobilised, bool disarmed,
+                                 Tick shakenUntil) {
+        w.immobilised_[i] = immobilised ? 1 : 0;
+        w.disarmed_[i] = disarmed ? 1 : 0;
+        w.shakenUntil_[i] = shakenUntil;
+    }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }

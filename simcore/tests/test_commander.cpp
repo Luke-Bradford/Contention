@@ -50,6 +50,22 @@ const DataTables& tables() {
     return t;
 }
 
+// tables() with every vehicle_damage outcome row set to no_effect 100 (vehicles.md 8.9 "outcomes off").
+// T-AI-4 uses it: edp_at_team's first weapon is atgm_light, a top-attack weapon, and since vehicle damage
+// (#149) its first roof hit on the MBT has a 55% chance to knock it out before the tick-40 think the test
+// is about. With outcomes off the hit only takes hp (10 - 8), as before #149.
+const DataTables& outcomesOff() {
+    static const DataTables t = [] {
+        DataTables out = tables();
+        for (auto& row : out.combat->vehicleDamage.outcomes) {
+            row.fill(0);
+            row[static_cast<std::size_t>(VehicleOutcome::NoEffect)] = 100;
+        }
+        return out;
+    }();
+    return t;
+}
+
 std::uint32_t unit(const char* id) {
     const auto u = tables().unitIndex(id);
     REQUIRE(u);
@@ -439,7 +455,8 @@ namespace {
 
 // T-AI-4: an AT team facing an MBT on HoldFire, with or without a row of buildings between them.
 Match atTeam(const GameplayGrid& grid) {
-    Match m({.seed = 1, .data = &tables(), .grid = &grid});
+    Match m({.seed = 1, .data = &outcomesOff(), .grid = &grid}); // unit indices are tables()'s
+
     m.world.submit(spawn(0, {100, 400}, unit("adc_mbt")));
     m.world.submit(spawn(1, {100, 100}, unit("edp_at_team")));
     m.world.submit({.tick = 0,

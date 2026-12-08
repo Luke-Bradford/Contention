@@ -237,6 +237,42 @@ struct SmokeRules {
     const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
 };
 
+// Vehicle damage by facing and subsystem (combat_rules.json -> vehicle_damage, docs/design/vehicles.md 8,
+// #149). A hit's facing is an ArmourFacing (front, side, rear, top: the armour it strikes, and the order of
+// the outcome rows). What a penetration does, in the fixed walk order of 8.4. Stored value; append only.
+enum class VehicleOutcome : std::uint8_t {
+    NoEffect = 0,
+    Shaken = 1,
+    Mobility = 2,
+    Firepower = 3,
+    KnockedOut = 4,
+    BrewedUp = 5
+};
+inline constexpr std::size_t kVehicleOutcomeCount = 6;
+inline constexpr std::size_t kArmourFacingCount = 4;
+
+// cos(deg) by the Taylor series 1 - x^2/2! + ... + x^12/12! (vehicles.md 4.6): only + and *, so the same on
+// every platform (std::cos is not). Accurate to better than 1e-6 for 0..90 degrees, the schema's range.
+Scalar cosDegreesSeries(Scalar degrees);
+
+// Seconds stay seconds here; the World turns them into ticks. bail_survive and crew_units are sim issue B's
+// (8.6) and are not read yet. Tables without the block (built by hand) keep the built armour step.
+struct VehicleDamageRules {
+    bool enabled = false; // the block was loaded
+    Scalar frontHalfArcDeg = 0, rearHalfArcDeg = 0;
+    Scalar cosF = 1, cosR = 1; // cosines of the two half arcs, computed once at load (8.2)
+    std::int32_t penBand = 1;
+    std::vector<std::string> topAttackWeapons; // weapons.csv ids; the World resolves them
+    std::int32_t shakeMinDamage = 0;
+    Scalar shakenDurationS = 0, shakenAccMult = 1, shakenCooldownMult = 1;
+    // outcomes[facing][outcome]: percent weights, each row summing to 100 (validator).
+    std::array<std::array<std::int32_t, kVehicleOutcomeCount>, kArmourFacingCount> outcomes{};
+    // crew[class] > 0: the class is armoured (a key of vehicle_damage.crew, 8.1).
+    std::array<std::int32_t, kUnitClassCount> crew{};
+
+    bool armoured(UnitClass c) const { return enabled && crew[static_cast<std::size_t>(c)] > 0; }
+};
+
 // Garrisoning buildings (combat_rules.json -> garrison, docs/design/buildings.md 2). Seconds stay seconds
 // here; the World turns them into ticks. S1 (#225) reads floorHeightM, maxFloors, m2PerSoldier and
 // maxCapacity (buildings.md 3); the rest is loaded, range-checked and hashed now and read by S2/S3.
@@ -344,6 +380,7 @@ struct CombatRules {
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
+    VehicleDamageRules vehicleDamage;   // #149 (vehicles.md 8)
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
     GarrisonRules garrison;             // #225 (buildings.md 2)

@@ -38,18 +38,31 @@ const char* kWeapons =
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n"          // 0
-                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"                       // 1
-                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"                        // 2
-                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"           // 3
-                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                             // 4: top 2
-                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                          // 5: top 4
-                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"                // 6
-                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"                  // 7
-                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n"              // 8
-                     "guided,a,Guided,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_120_guided,1,x\n"; // 9
+                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n"         // 0
+                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"                      // 1
+                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"                       // 2
+                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"          // 3
+                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                            // 4: top 2
+                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                         // 5: top 4
+                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"               // 6
+                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"                 // 7
+                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n"             // 8
+                     "guided,a,Guided,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_120_guided,1,x\n" // 9
+                     "tough,a,Tough,mbt,mbt,1,1000000,60,40,10,6,4,2,,1,x\n";                     // 10: top 2
 
-enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar, Tank120, Grenadiers, Guided };
+enum : std::uint32_t {
+    Mortar,
+    Man,
+    Nine,
+    Rifles,
+    Mbt,
+    Heavy,
+    FrailMortar,
+    Tank120,
+    Grenadiers,
+    Guided,
+    Tough
+};
 constexpr std::uint32_t kMortar81 = 0;
 
 std::string repoCombatRules() {
@@ -71,6 +84,20 @@ const DataTables& tables() {
     return r.tables;
 }
 
+// The same tables with every vehicle_damage outcome row set to no_effect 100 ("outcomes off",
+// vehicles.md 8.9), so a roof-hit count is not cut short by a knock-out.
+const DataTables& outcomesOff() {
+    static const DataTables t = [] {
+        DataTables out = tables();
+        for (auto& row : out.combat->vehicleDamage.outcomes) {
+            row.fill(0);
+            row[static_cast<std::size_t>(VehicleOutcome::NoEffect)] = 100;
+        }
+        return out;
+    }();
+    return t;
+}
+
 GameplayGrid openGrid(std::vector<CellXY> walls = {}) {
     auto g = GameplayGrid::create(512, 512); // 1,024 m (indirect-fire.md 10)
     REQUIRE(g);
@@ -84,8 +111,9 @@ GameplayGrid openGrid(std::vector<CellXY> walls = {}) {
 struct Field {
     GameplayGrid grid;
     World w;
-    explicit Field(std::uint64_t seed = 1, std::vector<CellXY> walls = {})
-        : grid(openGrid(std::move(walls))), w(WorldConfig{.seed = seed, .data = &tables(), .grid = &grid}) {}
+    explicit Field(std::uint64_t seed = 1, std::vector<CellXY> walls = {}, const DataTables* data = nullptr)
+        : grid(openGrid(std::move(walls))),
+          w(WorldConfig{.seed = seed, .data = data ? data : &tables(), .grid = &grid}) {}
 
     // Spawns a squad now and steps once; returns its first soldier. Squads are numbered in spawn order.
     std::uint32_t spawn(PlayerId p, Vec2 at, std::uint32_t unitType) {
@@ -499,29 +527,58 @@ TEST_CASE("T-HE-7: blast suppression falls off with distance and sets lastThreat
     }
 }
 
-TEST_CASE("T-HE-8: armoured targets take a roof hit only within vehicle_hit_m (interim armour step)") {
-    Field f;
-    const std::uint32_t tank = f.spawn(0, {300, 300}, Mbt);
-    const std::uint32_t heavy = f.spawn(0, {300, 600}, Heavy);
+TEST_CASE("T-HE-8: a roof hit within vehicle_hit_m takes the penetration roll; within inner_m it shakes") {
+    // 5.4 with vehicle damage (#149): facing top, pen = he_pen (3) against armour_top, u3 on every hit.
+    Field f(1, {}, &outcomesOff());
+    const std::uint32_t tank = f.spawn(0, {300, 300}, Tough);  // top 2: m = 1, P = 0.5
+    const std::uint32_t heavy = f.spawn(0, {300, 600}, Heavy); // top 4: m = -1, P = 0
     const std::uint32_t firer = f.spawn(1, {900, 900}, Mortar);
     WorldTestAccess::place(f.w, tank, {300, 300});
     WorldTestAccess::place(f.w, heavy, {300, 600});
-    const auto hits = [&](std::uint32_t target, Vec2 at, int rounds) {
+    struct Tally {
+        int hits = 0, pens = 0, bounces = 0, shaken = 0;
+    };
+    const auto fire = [&](std::uint32_t target, Vec2 at, int rounds) {
+        Tally t;
         for (int k = 0; k < rounds; ++k)
             WorldTestAccess::queueRound(f.w, firer, kMortar81, at);
         f.w.step();
-        int n = 0;
-        for (const auto& e : f.w.events())
-            n += e.type == CombatEventType::Hit && e.target == target ? 1 : 0;
-        return n;
+        for (const auto& e : f.w.events()) {
+            if (e.target != target) continue;
+            t.hits += e.type == CombatEventType::Hit ? 1 : 0;
+            t.pens += e.type == CombatEventType::Penetration ? 1 : 0;
+            t.bounces += e.type == CombatEventType::Bounce ? 1 : 0;
+            t.shaken +=
+                e.type == CombatEventType::VehicleDamaged && e.outcome == VehicleOutcome::Shaken ? 1 : 0;
+        }
+        return t;
     };
-    // he_pen 3 >= top 2: every roof hit damages (vehicles.md 8's penetration roll replaces this, #149).
-    CHECK(hits(tank, {300, 300}, 10) == 10);
-    CHECK(f.w.soldierHp(tank) == doctest::Approx(1000 - 60));
-    CHECK(hits(tank, {302.5f, 300}, 10) == 0); // within inner_m: shaken waits for vehicles.md 8
-    CHECK(hits(tank, {304, 300}, 10) == 0);
-    CHECK(f.w.soldierHp(tank) == doctest::Approx(1000 - 60));
-    CHECK(hits(heavy, {300, 600}, 10) == 10); // top 4 > he_pen 3: hit, no damage
+    int hits = 0, pens = 0, bounces = 0;
+    for (int k = 0; k < 200; ++k) { // 20,000 impacts on the roof
+        const Tally t = fire(tank, {300, 300}, 100);
+        hits += t.hits;
+        pens += t.pens;
+        bounces += t.bounces;
+    }
+    CHECK(hits == 20000);
+    CHECK(pens + bounces == hits);
+    CHECK(double(pens) / hits == doctest::Approx(0.5).epsilon(0.01 / 0.5));
+    CHECK(f.w.soldierHp(tank) == doctest::Approx(1000000 - 6 * pens));
+    // 2.5 m: inside inner_m (3), outside vehicle_hit_m (2): no Hit, shaken every impact (refreshed).
+    for (int k = 0; k < 10; ++k) {
+        const Tally t = fire(tank, {302.5f, 300}, 1);
+        CHECK(t.hits == 0);
+        CHECK(t.shaken == 1);
+        CHECK(f.w.soldierShakenUntil(tank) == f.w.tick() - 1 + 200);
+    }
+    const Tally far = fire(tank, {304, 300}, 10); // 4 m: nothing
+    CHECK(far.hits == 0);
+    CHECK(far.shaken == 0);
+    const Tally h = fire(heavy, {300, 600}, 10); // top 4 > he_pen 3: every roof hit bounces, and shakes
+    CHECK(h.hits == 10);
+    CHECK(h.bounces == 10);
+    CHECK(h.pens == 0);
+    CHECK(h.shaken == 1); // one mark a tick
     CHECK(f.w.soldierHp(heavy) == doctest::Approx(1000));
     CHECK(f.w.soldierSuppression(tank) == 0); // vehicles are not suppressed
 }
@@ -659,24 +716,29 @@ TEST_CASE("T-HE-9: an MBT fires HE at infantry: scatter, Shot + Impact, blast su
 }
 
 TEST_CASE("T-HE-9: an MBT against an MBT keeps the built armour-piercing shot") {
-    Field f;
+    // Outcomes off (#149): the AP shot now rolls vehicles.md 8.4's outcomes, and a knock-out would end it.
+    Field f(1, {}, &outcomesOff());
     const std::uint32_t tank = f.spawn(0, {101, 501}, Tank120);
-    const std::uint32_t enemy = f.spawn(1, {701, 501}, Mbt); // front 10 < ke_pen 26
+    const std::uint32_t enemy = f.spawn(1, {701, 501}, Mbt); // side 6 < ke_pen 26: P = 1
     WorldTestAccess::place(f.w, tank, {101, 501});
     WorldTestAccess::place(f.w, enemy, {701, 501});
-    int shots = 0, hits = 0, impacts = 0;
+    int shots = 0, hits = 0, pens = 0, bounces = 0, impacts = 0;
     while (f.w.tick() < 1500) {
         f.w.step();
         for (const auto& e : f.w.events()) {
             shots += e.type == CombatEventType::Shot && e.shooter == tank ? 1 : 0;
             hits += e.type == CombatEventType::Hit && e.target == enemy ? 1 : 0;
+            pens += e.type == CombatEventType::Penetration && e.target == enemy ? 1 : 0;
+            bounces += e.type == CombatEventType::Bounce && e.target == enemy ? 1 : 0;
             impacts += e.type == CombatEventType::Impact ? 1 : 0;
         }
     }
     CHECK(shots > 0);
     CHECK(hits > 0);
     CHECK(impacts == 0);
-    CHECK(f.w.soldierHp(enemy) == doctest::Approx(1000 - 9 * hits));
+    CHECK(pens == hits);
+    CHECK(bounces == 0);
+    CHECK(f.w.soldierHp(enemy) == doctest::Approx(1000 - 9 * pens));
 }
 
 TEST_CASE("Direct HE: agl_40 (delivery direct) fires, and the spread grows by 1 / acc_mult") {

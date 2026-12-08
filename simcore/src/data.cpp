@@ -109,6 +109,16 @@ constexpr std::int32_t kMaxSmokeRadiusM = 100;
 constexpr std::int32_t kMaxSmokeCharges = 20;
 constexpr std::size_t kMaxDischargerOffsets = 16;
 
+// vehicle_damage (#149, vehicles.md 8): the outcome rows by facing and the outcomes in walk order.
+constexpr std::pair<std::string_view, ArmourFacing> kArmourFacings[] = {
+    {"front", ArmourFront}, {"side", ArmourSide}, {"rear", ArmourRear}, {"top", ArmourTop}};
+constexpr std::pair<std::string_view, VehicleOutcome> kVehicleOutcomes[] = {
+    {"no_effect", VehicleOutcome::NoEffect},     {"shaken", VehicleOutcome::Shaken},
+    {"mobility", VehicleOutcome::Mobility},      {"firepower", VehicleOutcome::Firepower},
+    {"knocked_out", VehicleOutcome::KnockedOut}, {"brewed_up", VehicleOutcome::BrewedUp}};
+static_assert(std::size(kArmourFacings) == kArmourFacingCount, "every facing needs a row");
+static_assert(std::size(kVehicleOutcomes) == kVehicleOutcomeCount, "every outcome needs a spelling");
+
 // take_cover bounds, the same as data/schema/combat_rules.schema.json (#173).
 constexpr std::int32_t kMaxTakeCoverRadiusCells = 16;
 constexpr Scalar kMaxTakeCoverGuessAheadM = 1000;
@@ -772,6 +782,77 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             r.fail("take_cover.guess_ahead_m",
                    "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverGuessAheadM)));
     }
+    // vehicle_damage (#149, vehicles.md 8). The schema and tools/data/validate.py hold the ranges, the row
+    // sums and the cross-file checks; what is checked here is what the walk and the arcs need to make sense
+    // (a row that sums to 100 always picks an outcome; arcs inside the Taylor series' range). bail_survive
+    // and crew_units belong to sim issue B and are not read yet.
+    if (const JsonValue* vd = r.object(*doc, "vehicle_damage", "")) {
+        VehicleDamageRules& v = c.vehicleDamage;
+        constexpr std::string_view p = "vehicle_damage";
+        v.enabled = true;
+        v.frontHalfArcDeg = r.number(*vd, "front_half_arc_deg", p);
+        v.rearHalfArcDeg = r.number(*vd, "rear_half_arc_deg", p);
+        for (const auto& [name, deg] : {std::pair{"front_half_arc_deg", v.frontHalfArcDeg},
+                                        std::pair{"rear_half_arc_deg", v.rearHalfArcDeg}})
+            if (!(deg >= 10 && deg <= 90)) r.fail(std::string(p) + "." + name, "must be between 10 and 90");
+        v.cosF = cosDegreesSeries(v.frontHalfArcDeg);
+        v.cosR = cosDegreesSeries(v.rearHalfArcDeg);
+        v.penBand = r.integer(*vd, "pen_band", p);
+        if (v.penBand < 1 || v.penBand > 10) r.fail("vehicle_damage.pen_band", "must be between 1 and 10");
+        if (const JsonValue* ta = r.member(*vd, "top_attack_weapons", p)) {
+            if (ta->kind != JsonValue::Kind::Array)
+                r.fail("vehicle_damage.top_attack_weapons", "must be an array of weapon ids");
+            else
+                for (const JsonValue& id : ta->items) {
+                    if (id.kind == JsonValue::Kind::String)
+                        v.topAttackWeapons.push_back(id.text);
+                    else
+                        r.fail("vehicle_damage.top_attack_weapons", "must be an array of weapon ids");
+                }
+        }
+        v.shakeMinDamage = r.integer(*vd, "shake_min_damage", p);
+        if (const JsonValue* sh = r.object(*vd, "shaken", p)) {
+            v.shakenDurationS = r.number(*sh, "duration_s", "vehicle_damage.shaken");
+            v.shakenAccMult = r.number(*sh, "acc_mult", "vehicle_damage.shaken");
+            v.shakenCooldownMult = r.number(*sh, "cooldown_mult", "vehicle_damage.shaken");
+            if (!(v.shakenDurationS > 0 && v.shakenDurationS <= 120))
+                r.fail("vehicle_damage.shaken.duration_s", "must be greater than 0 and at most 120");
+            if (!(v.shakenCooldownMult >= 1 && v.shakenCooldownMult <= 10))
+                r.fail("vehicle_damage.shaken.cooldown_mult", "must be between 1 and 10");
+        }
+        r.table(
+            *vd, "outcomes", kArmourFacings,
+            [&](const JsonValue& row, const std::string& path, ArmourFacing f) {
+                auto& weights = v.outcomes[f];
+                for (const auto& member : row.members)
+                    if (std::none_of(std::begin(kVehicleOutcomes), std::end(kVehicleOutcomes),
+                                     [&](const auto& e) { return e.first == member.first; }))
+                        r.fail(path, "unknown entry '" + member.first + "'");
+                std::int32_t sum = 0;
+                for (const auto& [name, o] : kVehicleOutcomes) {
+                    const std::int32_t wgt = r.integer(row, name, path);
+                    if (wgt < 0 || wgt > 100)
+                        r.fail(path + "." + std::string(name), "must be between 0 and 100");
+                    weights[static_cast<std::size_t>(o)] = wgt;
+                    sum += std::clamp(wgt, 0, 100);
+                }
+                if (sum != 100) r.fail(path, "weights must sum to 100");
+            },
+            p);
+        if (const JsonValue* cr = r.object(*vd, "crew", p)) {
+            for (const auto& [name, value] : cr->members) {
+                const auto* e = std::find_if(std::begin(kUnitClasses), std::end(kUnitClasses),
+                                             [&](const auto& k) { return k.first == name; });
+                if (e == std::end(kUnitClasses)) {
+                    r.fail("vehicle_damage.crew", "unknown class '" + name + "'");
+                    continue;
+                }
+                const std::int32_t n = r.integer(*cr, name, "vehicle_damage.crew");
+                if (n < 1 || n > 20) r.fail("vehicle_damage.crew." + name, "must be between 1 and 20");
+                v.crew[static_cast<std::size_t>(e->second)] = n;
+            }
+        }
+    }
     // he (#186, indirect-fire.md 2). The schema and tools/data/validate.py hold the ranges and the cross-file
     // checks (weapon ids and kinds); what is checked here is what would divide by zero, loop or overflow
     // ticks.
@@ -1348,6 +1429,18 @@ const AiLevel* AiRules::level(std::string_view name) const {
     return nullptr;
 }
 
+Scalar cosDegreesSeries(Scalar degrees) {
+    const Scalar x = degrees * (Scalar(3.14159265358979) / Scalar(180));
+    const Scalar x2 = x * x;
+    // Horner form of 1 - x^2/2! + x^4/4! - ... + x^12/12!: each factor divides by the next two integers.
+    Scalar s = Scalar(1) - x2 / Scalar(132);
+    s = Scalar(1) - x2 / Scalar(90) * s;
+    s = Scalar(1) - x2 / Scalar(56) * s;
+    s = Scalar(1) - x2 / Scalar(30) * s;
+    s = Scalar(1) - x2 / Scalar(12) * s;
+    return Scalar(1) - x2 / Scalar(2) * s;
+}
+
 std::uint64_t DataTables::contentHash() const {
     StateHasher h;
     h.add(static_cast<std::uint64_t>(weapons.size()));
@@ -1446,6 +1539,24 @@ std::uint64_t DataTables::contentHash() const {
         h.add(c.returnFireS);          // #119
         h.add(c.takeCoverRadiusCells); // #173
         h.add(c.takeCoverGuessAheadM);
+        // #149 (vehicles.md 8). cosF / cosR follow from the arcs, so the arcs alone are hashed. Every --data
+        // reference hash moves with this block even where no vehicle fights (lead ruling, #149).
+        const VehicleDamageRules& vd = c.vehicleDamage;
+        h.add(static_cast<std::uint8_t>(vd.enabled));
+        h.add(vd.frontHalfArcDeg);
+        h.add(vd.rearHalfArcDeg);
+        h.add(vd.penBand);
+        h.add(static_cast<std::uint64_t>(vd.topAttackWeapons.size()));
+        for (const auto& id : vd.topAttackWeapons)
+            hashString(h, id);
+        h.add(vd.shakeMinDamage);
+        for (Scalar v : {vd.shakenDurationS, vd.shakenAccMult, vd.shakenCooldownMult})
+            h.add(v);
+        for (const auto& row : vd.outcomes)
+            for (std::int32_t wgt : row)
+                h.add(wgt);
+        for (std::int32_t n : vd.crew)
+            h.add(n);
         const HeRules& he = c.he; // #186
         for (Scalar v : {he.deflectionRatio, he.reuseRadiusM, he.shortCrewCooldownMult, he.exposureMoving,
                          he.exposureHalted, he.exposurePinned})

@@ -187,7 +187,8 @@ void World::launchRounds() {
         const HeWeaponRule* w = indirectRule(s);
         refreshLeader(s);
         const std::uint32_t tube = s.leader;
-        if (!w || tube == kNoSoldier) continue;
+        if (!w || tube == kNoSoldier || disarmed_[tube])
+            continue; // vehicles.md 8.5: a disarmed gun never fires
         if (tick_ < s.setUpTick + secondsToTicks(w->setupS) || cooldown_[tube] != 0) continue;
         const bool isObserved = observed(s.owner, s.missionPoint);
         // Adjust wait (3.3): observed adjustment is one round at a time, each watched before the next.
@@ -254,8 +255,8 @@ const HeWeaponRule* World::directHeRule(std::uint32_t shooter, std::uint32_t tar
 
 // 4 steps 1-4, in place of the built hit roll, block roll and damage step (combat.md 3.3). Targeting and the
 // cooldown stay as built (updateCombat). s = lerp(spread_near_m, spread_far_m, d / range_m) / acc_mult, where
-// acc_mult is the shooter's suppression acc_mult (1 for vehicles: they are never suppressed). INTERIM: the
-// vehicles.md 8.5 shaken acc_mult joins it with vehicle damage (#149). scatter draws the four tri() draws (a
+// acc_mult is the shooter's suppression acc_mult (1 for vehicles: they are never suppressed) x the
+// vehicles.md 8.5 shaken acc_mult while the shooter is shaken (#149). scatter draws the four tri() draws (a
 // along the line of fire, b = tri(s x deflection_ratio) across it) and clamps I into the map. No "fired at"
 // or near-miss suppression (combat.md 4.1 rules 1-2): the blast's suppression is the only one, lastThreat =
 // the shooter's position (5.3: you saw the tank).
@@ -268,6 +269,7 @@ void World::fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance,
     const Scalar frac = std::min(distance / Scalar(wd.rangeM), Scalar(1));
     Scalar s = w.spreadNearM + (w.spreadFarM - w.spreadNearM) * frac;
     if (const SuppressionStateRule* st = stateRule(shooter)) s /= st->accMult;
+    if (shaken(shooter)) s /= rules_->vehicleDamage.shakenAccMult; // vehicles.md 8.5 (#149)
     const Vec2 from = soldierPosition(shooter);
     const Vec2 impact = scatter(from, soldierPosition(target), s);
     events_.push_back({.type = CombatEventType::Impact,
@@ -312,10 +314,11 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
 
 // 5: every living ground soldier of either side, in index order, positions as at the start of the tick.
 // - Soft target (class uses cover): inside outer_m, exactly one rng.unit() draw; hit if < p (5.2).
-// - Armoured target (every other ground class: mbt, ifv, apc, truck, artillery, aa, the keys of
-//   vehicle_damage.crew): within vehicle_hit_m a roof hit. INTERIM (lead ruling #186): vehicle damage by
-//   facing (vehicles.md 8) is not built, so the hit takes the built armour step, he_pen against armour_top
-//   (no u3 draw), and the shaken mark within inner_m waits for it (#149).
+// - Armoured target (5.4; a key of vehicle_damage.crew, #149): within vehicle_hit_m a roof hit: Hit, then
+//   vehicles.md 8.4 steps 3-6 with facing top and pen = he_pen (u3 always, u4 on a penetration); further
+//   out but within inner_m, a shaken mark if damage >= shake_min_damage (no hit, no draw). Tables without
+//   vehicle_damage keep the interim step of #186 for every other ground class: he_pen against armour_top,
+//   no draw, no shaken mark.
 // - Suppression (5.3) to every suppressible soldier inside supp_radius_m, lastThreat = `threat`.
 // Damage and suppression are pending until the apply step, as for shots.
 // - Building damage (buildings.md 19.3, #295): a burst whose cell is a cell of building b adds
@@ -333,7 +336,14 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
         if (cs.air) continue;
         const Scalar d = length(soldierPosition(j) - at);
         bool hit = false, damages = false;
-        if (cs.usesCover) {
+        if (armoured(j)) { // 5.4 with vehicle damage (#149)
+            if (d <= w.vehicleHitM) {
+                events_.push_back({CombatEventType::Hit, firer, j, weapon});
+                armourHit(firer, j, weapon, ArmourTop, wd.hePen);
+            } else if (d <= w.innerM && wd.damage >= Scalar(rules_->vehicleDamage.shakeMinDamage)) {
+                markVehicle(j, VehicleOutcome::Shaken);
+            }
+        } else if (cs.usesCover) {
             if (d < w.outerM) {
                 const Scalar p = blastHitChance(j, w, at);
                 hit = damages = rng_.unit() < p;

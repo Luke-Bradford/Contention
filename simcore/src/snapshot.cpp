@@ -442,6 +442,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.array(*v);
     out.array(facing_);
     out.array(drives_);
+    out.array(immobilised_); // #149
+    out.array(disarmed_);
+    out.array(shakenUntil_);
     out.array(owner_);
     out.array(squadOf_);
     out.array(unitType_);
@@ -474,6 +477,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(reserved_);
     out.array(pendingDamage_);
     out.array(lastHitBy_);
+    out.array(vdMarks_);
     out.array(pendingSupp_);
     out.array(pendingHasThreat_);
     out.array(pendingThreatX_);
@@ -618,6 +622,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.arrayOf(*v, n);
     in.arrayOf(facing_, n);
     in.arrayOf(drives_, n);
+    in.arrayOf(immobilised_, n); // #149
+    in.arrayOf(disarmed_, n);
+    in.arrayOf(shakenUntil_, n);
     in.arrayOf(owner_, n);
     in.arrayOf(squadOf_, n);
     in.arrayOf(unitType_, n);
@@ -649,6 +656,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.array(reserved_);
     in.arrayOf(pendingDamage_, n);
     in.arrayOf(lastHitBy_, n);
+    in.arrayOf(vdMarks_, n);
     in.arrayOf(pendingSupp_, n);
     in.arrayOf(pendingHasThreat_, n);
     in.arrayOf(pendingThreatX_, n);
