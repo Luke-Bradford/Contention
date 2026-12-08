@@ -893,6 +893,10 @@ void Commander::rideStep(World& world) {
                 if (view_[r].alive && (ms == MountState::Boarding || ms == MountState::Aboard)) {
                     submit(world, {.type = CommandType::Dismount}, r); // stored Stop
                     memo_[r].hasLastMove = false; // 4.3: R5's Move goes out once it is out
+                } else if (view_[r].alive && ms == MountState::Approaching) {
+                    // #455: an Approaching rider is stopped (its Mount cancelled) and forgets its last goal.
+                    submit(world, {.type = CommandType::Stop}, r);
+                    memo_[r].hasLastMove = false;
                 }
             }
         }
@@ -929,6 +933,11 @@ void Commander::rideStep(World& world) {
                     submit(world, {.type = CommandType::Mount, .pace = MovePace::Fast, .targetSquad = c},
                            best);
                     memo_[best].hasLastMove = false; // 4.3: the Mount, not our Move, now places it
+                    // #455: a carrier driving faster than the ramp allows is stopped to wait for its rider.
+                    if (w.soldierSpeed(csq.leader) > w.data()->combat->transport.rampMaxSpeedMps) {
+                        submit(world, {.type = CommandType::Stop}, c);
+                        cm.hasLastMove = false; // 4.3: our Move no longer places it
+                    }
                 }
             }
         }

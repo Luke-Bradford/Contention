@@ -1868,13 +1868,21 @@ TEST_CASE("ai: T-AI-TRN-4 a pinned rider falls back and the pair is released; a 
 
 TEST_CASE("ai: transport.md 12 release after ride_wait_s, immobilised and no-plan dismounts") {
     SUBCASE("ride_wait_s: a squad still Approaching after the wait is released, one inside it boards") {
-        // 130 m from the carrier (inside ride_max_m 150): about 60 s on foot at fast pace.
-        auto r = ride({500, 700}, {500, -130});
+        // 130 m from the carrier (inside ride_max_m 150): about 60 s on foot at fast pace. Fixture levels
+        // with ride_wait_s 30 (released on the walk) and 120 (boards), whatever the data's value.
+        AiLevel lv = normal();
+        lv.rideWaitS = 30;
+        auto r = ride({500, 700}, {500, -130}, lv);
         r->run(3000);
         const auto mounts = r->sent(Ride::kRider, CommandType::Mount);
         REQUIRE(mounts.size() == 1);
         CHECK(r->mounts == 0);
-        // The release think (pairing + 600 ticks): R5 sends it its stage Move, which cancels the Mount.
+        // #455: the release think (the first at or after pairing + 600 ticks) sends it Stop, which cancels
+        // the Mount, and R5 its stage Move.
+        const auto stops = r->sent(Ride::kRider, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think >= mounts[0].think + 600);
+        CHECK(stops[0].think < mounts[0].think + 640);
         bool walked = false;
         for (const auto& l : r->sent(Ride::kRider, CommandType::Move)) {
             CHECK(l.think >= mounts[0].think + 600);
@@ -1882,7 +1890,6 @@ TEST_CASE("ai: transport.md 12 release after ride_wait_s, immobilised and no-pla
         }
         CHECK(walked);
         // The same with ride_wait_s 120: it boards and rides.
-        AiLevel lv = normal();
         lv.rideWaitS = 120;
         auto r2 = ride({500, 700}, {500, -130}, lv);
         r2->run(3000);
@@ -1964,11 +1971,34 @@ TEST_CASE("ai: transport.md 12 release after ride_wait_s, immobilised and no-pla
         for (std::size_t k = 0; k < 6; ++k) // 2 of 8 left: spent (spent_frac 0.34)
             WorldTestAccess::kill(m.world, men[k]);
         r->run(2000);
-        // Released at the next think (job Spent); the carrier is never paired again. The release sends an
-        // Approaching rider nothing (transport.md 12: only Boarding / Aboard get Dismount), and a spent squad
-        // with no owned point has no goal, so it finishes boarding: the 2 men sit in the carrier, which has
-        // no goal.
+        // Released at the next think (job Spent): #455's Stop cancels the Mount (it does not board) and the
+        // carrier is never paired again.
+        const auto stops = r->sent(Ride::kRider, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think == 60);
         CHECK(r->sent(Ride::kRider, CommandType::Mount).size() == 1);
-        CHECK(r->sent(Ride::kCarrier, CommandType::Move).empty());
+        CHECK(r->mounts == 0);
+        CHECK(r->state() == MountState::None);
+    }
+    SUBCASE("#455: a carrier paired while driving is stopped; a stopped one is sent nothing") {
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(1);
+        // The test plays player 1's hand: drive the carrier north from tick 1 (no AI order yet).
+        m.world.submit({.tick = 1,
+                        .player = 1,
+                        .type = CommandType::Move,
+                        .squad = Ride::kCarrier,
+                        .target = {500, 400}});
+        r->run(20);
+        REQUIRE(m.world.soldierSpeed(m.world.squads()[Ride::kCarrier].members.front()) >
+                tables().combat->transport.rampMaxSpeedMps);
+        r->run(3000);
+        const auto stops = r->sent(Ride::kCarrier, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think == 20);
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).front().think == 20);
+        CHECK(r->mounts == 1); // it then boards
+        // T-AI-TRN-1's carrier was stopped at pairing: no Stop there (its first order is the ride Move).
     }
 }
