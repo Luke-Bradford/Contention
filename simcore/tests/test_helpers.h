@@ -42,7 +42,8 @@ struct WorldTestAccess {
     // Indirect fire (#186, indirect-fire.md 10): put a round of `weapon` fired by `firer` (its squad and
     // side) into the rounds in flight, landing at I on the next step. It then lands through the real step 5b
     // path (landRound: blast, ranging count, Impact), like any launched round.
-    static void queueRound(World& w, std::uint32_t firer, std::uint32_t weapon, Vec2 at) {
+    static void queueRound(World& w, std::uint32_t firer, std::uint32_t weapon, Vec2 at,
+                           Shell shell = Shell::HE) {
         const std::uint32_t squad = w.squadOf_[firer];
         w.rounds_.push_back({.id = w.nextRoundId_++,
                              .owner = w.owner_[firer],
@@ -51,7 +52,16 @@ struct WorldTestAccess {
                              .weapon = weapon,
                              .impact = at,
                              .landTick = w.tick_,
-                             .rangingPoint = at});
+                             .rangingPoint = at,
+                             .shell = shell});
+    }
+    // Mortar smoke (#196): a squad's mission shell, or the shell of round k in flight, alone (hash tests).
+    static void setMissionShell(World& w, std::uint32_t squad, Shell s) { w.squads_[squad].missionShell = s; }
+    static void setRoundShell(World& w, std::size_t k, Shell s) { w.rounds_[k].shell = s; }
+    // A smoke round's cloud through the same World::addShellCloud a landing round uses.
+    static void addShellCloud(World& w, std::uint32_t weapon, const SmokeShellRule& r, CellXY cell,
+                              Tick start) {
+        w.addShellCloud(weapon, r, cell, start);
     }
     static void setMoved(World& w, std::uint32_t i, bool moved) { w.moved_[i] = moved ? 1 : 0; }
     // 5.2's p, the same function the blast draws against.

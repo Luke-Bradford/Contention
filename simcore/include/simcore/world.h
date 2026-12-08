@@ -25,6 +25,7 @@
 namespace simcore {
 
 inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
+inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 
 struct ScenarioSide; // map.h
 struct MapBuilding;  // map.h
@@ -99,6 +100,8 @@ struct Squad {
     bool missionActive = false;
     Vec2 missionPoint{};
     std::uint32_t roundsLeft = 0;
+    // The running (or last) mission's shell (#196, combat.md 6.5); its rounds carry it too.
+    Shell missionShell = Shell::HE;
     bool hasRanging = false;
     Vec2 rangingPoint{};
     std::uint32_t rangedCount = 0;
@@ -146,6 +149,7 @@ struct SquadGarrison {
 struct SmokeCloud {
     std::uint32_t id = 0; // world counter, +1 per cloud
     SmokeSource source = SmokeSource::None;
+    std::uint32_t weapon = kNoWeapon; // source Shell: the weapon index that fired the round (#196)
     CellXY centre{};
     Tick startTick = 0; // active from this tick on
     std::uint32_t rc = 0;
@@ -157,6 +161,7 @@ struct SmokeCloud {
 struct SmokeCloudView {
     std::uint32_t id = 0;
     SmokeSource source = SmokeSource::None;
+    std::uint32_t weapon = kNoWeapon; // source Shell: the weapon index (mortar_81 or mortar_120 today)
     CellXY centre{};
     Tick startTick = 0;
     Tick lifeTicks = 0;
@@ -174,6 +179,7 @@ struct RoundInFlight {
     Vec2 impact{};            // I
     Tick landTick = 0;        // lands in step 5b of this tick
     Vec2 rangingPoint{};      // the squad's R at launch
+    Shell shell = Shell::HE;  // the mission's shell at launch (#196)
 };
 
 // A suppressible soldier's state (combat.md 4.3). Stored value; append only.
@@ -216,7 +222,8 @@ enum class CombatEventType : std::uint8_t {
     // Indirect fire (#186, indirect-fire.md 7): RoundLaunched (`squad`, `shooter` = the tube, `weapon`, `at`
     // = the mission point P), Impact (`shooter` = the firer, `weapon`, `at` = the impact point I,
     // `indirect`), FireMissionComplete (`squad`, after its last launch). Blast victims get Hit and Kill as
-    // built. OrderDropped also covers a refused FireMission (3.1).
+    // built. OrderDropped also covers a refused FireMission (3.1). Both carry the round's `shell` (#196): a
+    // smoke round's Impact has no blast, no Hit, and makes a cloud (combat.md 6.5).
     RoundLaunched,
     Impact,
     FireMissionComplete,
@@ -243,11 +250,11 @@ struct CombatEvent {
     CommandType order = CommandType::Move;           // OrderDropped: the refused command's type
     Vec2 at{};                                       // RoundLaunched, SmokeLaunched: P; Impact: I
     bool indirect = false;                           // Impact: true for an indirect round
+    Shell shell = Shell::HE;                         // RoundLaunched, Impact (#196); HE for direct HE
     SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
     std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited
 };
 
-inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
 inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
 
@@ -591,10 +598,15 @@ class World {
     bool burstInHisBuilding(std::uint32_t j, CellXY atCell) const;
     // Smoke (#195, combat.md 6); in smoke.cpp.
     void orderSmoke(const Command& cmd); // 6.3-6.4, after the ownership check
-    // 6.2: append a cloud of `source` centred on cell `centre`, active from `startTick`; a full list first
-    // drops its lowest id. The one way clouds are made (orders and the test hook).
+    // 6.2: append a cloud of `source` (Grenade or Discharger) centred on cell `centre`, active from
+    // `startTick`; a full list first drops its lowest id. Used by the Smoke order and the test hook.
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);
-    void updateSmoke(); // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
+    // 6.5: the cloud of a smoke round of `weapon` (rule `r`), source Shell.
+    void addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick);
+    // The smoke.shells row for weapon index w, or nullptr (no combat rules, or no smoke round for it).
+    const SmokeShellRule* smokeShellRule(std::uint32_t weapon) const;
+    void pushCloud(SmokeCloud c); // 6.2's cap, then append with the next id (addCloud and addShellCloud)
+    void updateSmoke();           // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
     // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and
     // calls losOpacity() without the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
     Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
@@ -703,6 +715,8 @@ class World {
     std::vector<RoundInFlight> rounds_;
     std::uint32_t nextRoundId_ = 0;
     std::vector<std::uint32_t> heRuleOf_;
+    // smokeShellOf_[weapon] indexes rules_->smoke.shells (kNoWeapon = none), like heRuleOf_ (#196).
+    std::vector<std::uint32_t> smokeShellOf_;
 
     // Smoke (#195). Clouds in id order and the next id: hashed with combat rules. smokeLayer_ is smoke(c) per
     // grid cell (y * width + x) for the current tick, rebuilt in step 1b from the clouds; smokeSet_ lists the

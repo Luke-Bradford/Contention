@@ -196,7 +196,10 @@ struct HeRules {
 
 // Smoke (combat_rules.json -> smoke, docs/design/combat.md 6). What makes a cloud. Stored value; append only.
 // None is "carries no smoke" (a class not in smoke.carriers, an override with source none, a generic spawn).
-enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2 };
+// Shell (#196, 6.5) is a cloud's source only: a mortar smoke round. It has no smoke.sources row and no
+// carrier spelling (its numbers are smoke.shells, by weapon), so kSmokeSourceCount counts None..Discharger:
+// the sources that index SmokeRules::sources and that a squad can carry.
+enum class SmokeSource : std::uint8_t { None = 0, Grenade = 1, Discharger = 2, Shell = 3 };
 inline constexpr std::size_t kSmokeSourceCount = 3;
 
 // One smoke.sources row (6.1). Seconds stay seconds here; the World turns them into ticks. throwRangeM is the
@@ -214,6 +217,13 @@ struct SmokeCarrier {
     std::int32_t charges = 0;
 };
 
+// One smoke.shells row (6.5): the smoke round of an indirect weapon. Seconds stay seconds here.
+struct SmokeShellRule {
+    std::string weapon; // weapons.csv id; the World resolves it against its weapons table
+    std::int32_t missionRounds = 0;
+    Scalar radiusM = 0, buildS = 0, lifeS = 0, fadeS = 0;
+};
+
 struct SmokeRules {
     Scalar opacityPerM = 0; // LOS opacity per metre of ray in density-1 smoke (6.6)
     std::int32_t maxClouds = 0;
@@ -221,7 +231,9 @@ struct SmokeRules {
     std::array<SmokeCarrier, kUnitClassCount> carriers{};     // by UnitClass; classes not listed carry none
     // unit id -> carrier, replacing its class's entry (file order). The World resolves ids to unit indices.
     std::vector<std::pair<std::string, SmokeCarrier>> unitOverrides;
+    std::vector<SmokeShellRule> shells; // file order (#196)
 
+    // s is None, Grenade or Discharger (Shell has no row: see SmokeSource).
     const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
 };
 
@@ -289,7 +301,7 @@ struct CombatRules {
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
     HeRules he;             // #186 (indirect-fire.md 2)
-    SmokeRules smoke;       // #195 (combat.md 6); smoke.shells joins with mortar smoke (S2)
+    SmokeRules smoke;       // #195, #196 (combat.md 6)
     GarrisonRules garrison; // #225 (buildings.md 2)
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.

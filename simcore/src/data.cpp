@@ -859,8 +859,7 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     }
     // smoke (#195, combat.md 6). The schema and tools/data/validate.py hold the ranges and cross-checks (even
     // radii, build + fade within life, class and unit ids, sources that fit the class); what is checked here
-    // is what would divide by zero, overflow ticks or make the per-tick layer rebuild unbounded. `shells` is
-    // read by mortar smoke (S2).
+    // is what would divide by zero, overflow ticks or make the per-tick layer rebuild unbounded.
     if (const JsonValue* sm = r.object(*doc, "smoke", "")) {
         SmokeRules& s = c.smoke;
         constexpr std::string_view p = "smoke";
@@ -952,6 +951,36 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         if (const JsonValue* uo = r.object(*sm, "unit_overrides", p))
             for (const auto& [id, row] : uo->members)
                 s.unitOverrides.emplace_back(id, carrier(row, "smoke.unit_overrides." + id));
+        // shells (#196, 6.5): weapon id -> {mission_rounds, radius_m, build_s, life_s, fade_s}. That the id
+        // is an indirect he.weapons row is the validator's cross-check; a row for a weapon with none is never
+        // read (FireMission rule 2 refuses the squad first).
+        if (const JsonValue* sh = r.object(*sm, "shells", p)) {
+            for (const auto& [id, row] : sh->members) {
+                const std::string path = "smoke.shells." + id;
+                if (row.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                SmokeShellRule e;
+                e.weapon = id;
+                e.missionRounds = r.integer(row, "mission_rounds", path);
+                const std::int32_t radius = r.integer(row, "radius_m", path);
+                e.radiusM = static_cast<Scalar>(radius);
+                e.buildS = r.number(row, "build_s", path);
+                e.lifeS = r.number(row, "life_s", path);
+                e.fadeS = r.number(row, "fade_s", path);
+                if (e.missionRounds < 1 || e.missionRounds > 100)
+                    r.fail(path + ".mission_rounds", "must be between 1 and 100");
+                if (radius < 2 || radius > kMaxSmokeRadiusM)
+                    r.fail(path + ".radius_m", "must be between 2 and " + std::to_string(kMaxSmokeRadiusM));
+                for (const auto& [key, v] : {std::pair{"build_s", e.buildS}, std::pair{"life_s", e.lifeS},
+                                             std::pair{"fade_s", e.fadeS}})
+                    if (!(v >= 0 && v <= kMaxRuleSeconds))
+                        r.fail(path + "." + key,
+                               "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
+                s.shells.push_back(std::move(e));
+            }
+        }
     }
     // garrison (#225, buildings.md 2). Every key, with the schema's ranges: buildings are computed from them
     // at map load (a zero floor height or area per soldier would divide by zero) and S2/S3 turn the seconds
@@ -1337,6 +1366,13 @@ std::uint64_t DataTables::contentHash() const {
             hashString(h, id);
             h.add(static_cast<std::uint8_t>(e.source));
             h.add(e.charges);
+        }
+        h.add(static_cast<std::uint64_t>(sm.shells.size())); // #196
+        for (const SmokeShellRule& e : sm.shells) {
+            hashString(h, e.weapon);
+            h.add(e.missionRounds);
+            for (Scalar v : {e.radiusM, e.buildS, e.lifeS, e.fadeS})
+                h.add(v);
         }
         const GarrisonRules& g = c.garrison; // #225 (buildings.md 2): the World reads it from S1
         h.add(g.floorHeightM);
