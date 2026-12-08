@@ -58,7 +58,8 @@ campaign *meeting engagement*, where posts start neutral (`campaign-battles.md` 
 **Question:** v1 and v2 parked each side's four vehicles in a box astride the main road. Is that where a
 real unit, or a good scenario, puts them?
 
-**Real practice.** A road is the fastest way forward and the most watched ground on the map: a straight
+**General practice (from search excerpts of the two sources below; not checked against the manuals' full
+text).** A road is the fastest way forward and the most watched ground on the map: a straight
 one is a ready-made field of fire for every long-range weapon that can see along it. Vehicles waiting to
 advance sit in an assembly area or attack position that has cover and concealment from the objective and
 is off the obvious avenue of approach, and they take a covered route forward. In a platoon attack the

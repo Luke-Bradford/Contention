@@ -117,7 +117,12 @@ the rule for this battle is line squads matched, points not (ADC pays 7 % more f
 map 01 cap of 100 soldiers (`campaign_rules.json` → `side_cap`), so the campaign can write the same battle (§5).
 
 **Placement:** rifle squads spread across the zone (they head for different points); support teams and the
-mortar behind them; the four vehicles in a box **off the main road, on the side of the point their side takes first** (#492, §9.7): ADC's west of it (x 264–332, toward the farm), EDP's east (x 670–710, toward the ridge), 180–248 m and 158–198 m from the road's x 512. In each box the LTV and the APC are in the front row and the IFV and the MBT 40 m behind them, and every vehicle is at least 30 m from every other spawn. v1 and v2 had both boxes astride the road (x 480–544), looking at each other down it.
+mortar behind them; the four vehicles in a box **off the main road, on the side of the point their side
+takes first** (#492, §9.7). ADC's box is west of the road, toward the farm: x 264–332, 68 m wide, its
+centre 214 m from the road's x 512 (its vehicles 180–248 m). EDP's is east, toward the ridge: x 670–710,
+40 m wide, its centre 178 m from x 512 (its vehicles 158–198 m). In each box the LTV and the APC are in
+the front row and the IFV and the MBT 40 m behind them, and every vehicle is at least 30 m from every
+other spawn. v1 and v2 had both boxes astride the road (x 480–544), looking at each other down it.
 Every spawn is in its side's start zone and at least 40 m from every prop (validator); they are not held to
 the demo's 100 m clearance from features, which only the demo scenario needs (`maps.md` "Demo scenario").
 
@@ -607,8 +612,8 @@ scenario that moves the near points moves the boxes with them.
   against 328 / 287 m. The tanks stay in their boxes until the first squad reaches the stage line
   (`opponent-ai.md` §5.5) and nothing can see them there.
 - *Riding is worth it:* yes. Rides rise from 701 / 723 to 1,002 / 867 in 600 matches, because the carriers
-  live to make them; ADC loses 0.06 men a match aboard a carrier (2.41 before). Which squads ride depends
-  on the flank draw (`transport.md` §14.3).
+  live to make them; ADC loses 0.06 men a match aboard a carrier (2.41 before). Which squads ride is in
+  `transport.md` §14.3 (ADC's squad 0 in every match).
 - *Vehicles in support, not the main killers:* better. Vehicles make 26 % of the kills in the first 120 s
   (59 % before) and 24 % in the first 300 s (42 %); the tanks meet around the village after minute 5
   (MBT survival medians 1,026 s and 660 s).

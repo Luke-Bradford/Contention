@@ -406,19 +406,14 @@ think (centroids ≈ spawn points): 0 (200, 60), 1 (400, 60), 2 (620, 60), 3 (82
 71, scouts 18 (220, 930) → 450: squads 16 and 17. To the Drovna: 16 → 70, 17 → 42, the rest 291 or more:
 squads 17 and 16.
 
-**Who rides depends on the flank draw**, because a candidate's stage goal must also be 200 m or more
-(`ride_min_m`) from it (§12 step 2), and the stage line turns with the draw (`opponent-ai.md` §5.3).
-ADC's first target is the farm, EDP's the ridge:
-
-| Flank draw | ADC stage point S | Bulwark picks up | Warden picks up | EDP stage point S | Sevrin picks up | Drovna picks up |
-| --- | --- | --- | --- | --- | --- | --- |
-| −flank | (237, 187) | nobody (every goal in reach is under 200 m away) | nobody | (635, 912) | nobody | nobody |
-| none | (345, 241) | squad 1 (79 m; its goal (388, 283)) | squad 0 (64 m; goal (417, 311)) | (534, 846) | nobody | nobody |
-| +flank | (402, 347) | engineers 4 (34 m; goal (391, 288)) | squad 0 (64 m; goal (421, 445)) | (490, 734) | squad 16 (53 m; goal (492, 754)) | sappers 17 (42 m; goal (495, 794)) |
-
-(Stage points and goals computed from the spawn points with §5.3's formula, 6 line squads, `frontage_m`
-40; the built commander's centroids differ by a few metres. Before #492 the boxes stood astride the road
-at x 480–544 and the pairs were Bulwark ← 2, Warden ← 1, Sevrin ← 15, Drovna ← 16.)
+**Who rides (measured, `slice.md` §9.7: 600 seeds, squads seen aboard a carrier in the first 300 s).** ADC:
+squad 0 in 600 matches, the engineers (4) in 211, squad 1 in 196. EDP: squad 16 in 211, the sappers (17)
+in 211, the scouts (18) in 148, squads 13, 14 and 15 in 68, 60 and 26. A candidate's stage goal must also
+be 200 m or more (`ride_min_m`) from it (§12 step 2), and the stage line turns with the flank draw
+(`opponent-ai.md` §5.3), so the pairs differ from match to match; and a carrier that found nobody at the
+first think pairs at a later one, with whichever line squad is then within 150 m of it, which is how
+squads that start 250 m or more from both carriers (13, 14, 15, 18) come to ride. Before #492 the boxes
+stood astride the road at x 480–544 and the nearest squads were 2 and 1 (ADC), 15 and 16 (EDP).
 
 **Timing of one ride.** Squad 1 to the Bulwark's ramp R ≈ (332, 96) (heading (0, 1); #386's spawn heading
 turns the hull toward the enemy zone's centre, about 12° here, moving R by under 1 m): ≈ 77 m at fast pace
