@@ -88,8 +88,16 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c);
 // Smoke (#195, combat.md 6.6): `smoke` is the smoke density of every grid cell (row-major, y * width + x;
 // empty = no smoke). It adds rules.smoke.opacity_per_m x l x (the intermediate cells' densities + half of
 // each end cell's). A ray with no smoke on it gets the same bits as without the layer.
+//
+// Elevated (#227, buildings.md 7.2): when either end is a soldier upstairs in a building, the low features
+// (hedge, hulk) add no opacity anywhere on the ray. It is a property of the pair, so LOS stays symmetric.
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
-                  std::span<const Scalar> smoke = {});
+                  std::span<const Scalar> smoke = {}, bool elevated = false);
+
+// buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity).
+constexpr bool isLowFeature(Feature f) {
+    return f == Feature::Hedge || f == Feature::Hulk;
+}
 
 // combat.md 3.1: the cover and concealment a target in cell `target` has against a threat in cell
 // `threat`. The cover cells are the target's cell plus the cells the walk from target to threat visits

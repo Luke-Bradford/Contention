@@ -9,8 +9,10 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "simcore/data.h"
@@ -36,6 +38,26 @@ const DataTables& tables() {
         u.size = 1;
         u.weapons = {*d.weaponIndex("rifle_556")};
         d.units.push_back(u);
+        // S3 (#227): T-BLD-5/6's "target 1,000 hp, unarmed", and shooters whose weapons copy rifle_556 and
+        // hmg_127 but fire once a tick, so 20,000 trials take 20,000 ticks.
+        UnitDef dummy = u;
+        dummy.id = "test_dummy";
+        dummy.hp = 1000000; // survives 20,000 trials
+        dummy.weapons = {};
+        d.units.push_back(dummy);
+        dummy.id = "test_dummy_pair"; // two of them in one squad
+        dummy.size = 2;
+        d.units.push_back(dummy);
+        for (const char* base : {"rifle_556", "hmg_127"}) {
+            WeaponDef fast = d.weapons[*d.weaponIndex(base)];
+            fast.id = std::string("fast_") + base;
+            fast.roundsPerMinute = 1200;
+            d.weapons.push_back(fast);
+            UnitDef shooter = u;
+            shooter.id = std::string("test_fast_") + base;
+            shooter.weapons = {static_cast<std::uint32_t>(d.weapons.size() - 1)};
+            d.units.push_back(shooter);
+        }
         return d;
     }();
     return t;
@@ -64,12 +86,15 @@ struct Rig {
     WorldConfig config;
 };
 
-std::unique_ptr<Rig> rig(std::vector<MapBuilding> buildings = {b0()}, std::uint32_t size = 128) {
+// `dress` adds other features (S3's hedges) before the costs are built.
+std::unique_ptr<Rig> rig(std::vector<MapBuilding> buildings = {b0()}, std::uint32_t size = 128,
+                         const std::function<void(GameplayGrid&)>& dress = {}) {
     auto g = GameplayGrid::create(size, size);
     REQUIRE(g);
     for (const MapBuilding& b : buildings)
         for (const CellXY c : polygonCells(b.polygon, size))
             g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    if (dress) dress(*g);
     g->rebuildCosts(openRules());
     auto r = std::make_unique<Rig>(Rig{*g, std::move(buildings), nullptr, {}});
     r->config = {.seed = 7, .data = &tables(), .grid = &r->grid, .buildings = &r->buildings};
@@ -707,4 +732,265 @@ TEST_CASE("garrison: after a death the survivors keep their windows unless a bet
         }
         CHECK(worst);
     }
+}
+
+// --- S3 (#227): fighting from inside (buildings.md 7-8). T-BLD-3 to 6, then the paths the design names but
+// does not pin with a number (near-miss, recovery, fire-mission "observed").
+
+namespace {
+
+const CombatRules& rules() {
+    REQUIRE(tables().combat);
+    return *tables().combat;
+}
+
+// T-BLD-4's hedge cells (x, 60) for x = 40..70.
+void hedgeRow(GameplayGrid& g) {
+    for (std::uint32_t x = 40; x <= 70; ++x)
+        g.setFeature(x, 60, Feature::Hedge);
+}
+
+std::uint32_t weaponIndexOf(const char* id) {
+    for (std::uint32_t k = 0; k < tables().weapons.size(); ++k)
+        if (tables().weapons[k].id == id) return k;
+    FAIL("no weapon " << id);
+    return 0;
+}
+
+// Resets soldier i to no suppression, so a long trial never pins, breaks or empties the house.
+void calm(World& w, std::uint32_t i) {
+    WorldTestAccess::setSuppression(w, i, 0, SuppressionState::None, kNeverTick, std::nullopt);
+}
+
+struct ShotTally {
+    long shots = 0, hits = 0, coverHits = 0;
+};
+
+// T-BLD-5: an enemy shooter of `shooterType` at (111, 115), 4 m north of the man of T-BLD-2 (a test_dummy at
+// (111, 111), floor 1), until `shots` shots. Both are held in place and the target calm, every tick.
+ShotTally shootAtGarrison(const char* shooterType, long shots, Scalar* firstShotPoints = nullptr) {
+    auto r = rig();
+    World& w = *r->world;
+    garrisonOneMan(w, unit("test_dummy"));
+    REQUIRE(sameSlot(w.soldierSlot(0), 0, {55, 55}, 1));
+    w.submit(spawn(1, {111, 115}, 1, w.tick(), unit(shooterType)));
+    w.step();
+    const Scalar hp0 = w.soldierHp(0);
+    ShotTally t;
+    for (long k = 0; k < 10 * shots && t.shots < shots; ++k) {
+        WorldTestAccess::place(w, 1, {111, 115});
+        calm(w, 0);
+        w.step();
+        long tickShots = 0;
+        for (const CombatEvent& e : w.events()) {
+            if (e.shooter != 1) continue;
+            tickShots += e.type == CombatEventType::Shot;
+            t.hits += e.type == CombatEventType::Hit;
+            t.coverHits += e.type == CombatEventType::CoverHit;
+        }
+        if (firstShotPoints && t.shots == 0 && tickShots == 1) *firstShotPoints = w.soldierSuppression(0);
+        t.shots += tickShots;
+    }
+    REQUIRE(t.shots >= shots);
+    REQUIRE(w.soldierSlot(0)); // still at his window
+    // No CoverHit does damage: the hp lost is the Hits' damage exactly.
+    const Scalar damage = tables().weapons[w.soldierWeapon(1)].damage;
+    CHECK(double(hp0 - w.soldierHp(0)) == doctest::Approx(double(t.hits) * damage));
+    return t;
+}
+
+} // namespace
+
+TEST_CASE("T-BLD-3: a man at a window sees only out of the walls his cell faces") {
+    auto r = rig();
+    const auto los = [&](CellXY a, CellXY b) { return losOpacity(&r->grid, rules(), a, b); };
+    CHECK(los({55, 55}, {55, 75}) == 0);
+    CHECK(los({55, 55}, {55, 40}) >= 1); // cells (55, 54..50) are B0
+    CHECK(los({55, 55}, {75, 55}) >= 1);
+    CHECK(los({59, 55}, {75, 55}) == 0); // the corner sees two sides
+    CHECK(los({59, 55}, {59, 75}) == 0);
+    for (const auto& [a, b] : {std::pair<CellXY, CellXY>{{55, 55}, {55, 75}},
+                               {{55, 55}, {55, 40}},
+                               {{55, 55}, {75, 55}},
+                               {{59, 55}, {75, 55}},
+                               {{59, 55}, {59, 75}}})
+        CHECK(los(a, b) == los(b, a));
+}
+
+TEST_CASE("T-BLD-4: an elevated soldier sees over the hedge, and is seen over it") {
+    SUBCASE("the ray") {
+        auto r = rig({b0()}, 128, hedgeRow);
+        const CombatRules& c = rules();
+        CHECK(losOpacity(&r->grid, c, {55, 55}, {55, 70}) >= 1); // hedge 5 cells from A, 10 from B
+        CHECK(losOpacity(&r->grid, c, {55, 55}, {55, 70}, {}, true) == 0);
+        CHECK(losOpacity(&r->grid, c, {55, 70}, {55, 55}, {}, true) == 0);
+        // Only low features: the house itself still blocks an elevated ray.
+        CHECK(losOpacity(&r->grid, c, {55, 55}, {55, 40}, {}, true) >= 1);
+    }
+    // After T-BLD-2, an enemy stationary in the open at (111, 141), cell (55, 70).
+    const auto spotting = [](Scalar heightM, Vec2 enemyAt, Tick& firstSeen, Tick& firstSeenBy,
+                             bool hedges = true) {
+        auto r = rig({building({{100, 100}, {120, 100}, {120, 112}, {100, 112}}, heightM)}, 256,
+                     hedges ? hedgeRow : std::function<void(GameplayGrid&)>{});
+        World& w = *r->world;
+        garrisonOneMan(w);
+        w.submit(spawn(1, enemyAt, 1, w.tick()));
+        w.step();
+        const Tick start = w.tick();
+        firstSeen = firstSeenBy = kNeverTick;
+        for (int k = 0; k < 200; ++k) {
+            WorldTestAccess::place(w, 1, enemyAt);
+            WorldTestAccess::setMoved(w, 1, false);
+            w.step();
+            if (firstSeen == kNeverTick && w.spottedBy(0, 1)) firstSeen = w.tick() - 1 - start;
+            if (firstSeenBy == kNeverTick && w.spottedBy(1, 0)) firstSeenBy = w.tick() - 1 - start;
+        }
+        return w.soldierSlot(0);
+    };
+    const Tick every = rules().spotEveryTicks;
+    Tick seen = 0, seenBy = 0;
+    SUBCASE("upstairs: both spot at the first spotting tick (R 288 m and 120 m >= 30 m)") {
+        const auto slot = spotting(7, {111, 141}, seen, seenBy);
+        REQUIRE(sameSlot(slot, 0, {55, 55}, 1));
+        CHECK(seen < every);
+        CHECK(seenBy < every);
+    }
+    SUBCASE("height 3.5 m: one floor, he is on the ground floor, and neither ever spots the other") {
+        const auto slot = spotting(3.5, {111, 141}, seen, seenBy);
+        REQUIRE(sameSlot(slot, 0, {55, 55}, 0));
+        CHECK(seen == kNeverTick);
+        CHECK(seenBy == kNeverTick);
+    }
+    SUBCASE("no hedge, 260 m out: upstairs spots (400 x 1.2 x 0.6 = 288), the ground floor does not (240)") {
+        spotting(7, {111, 371}, seen, seenBy, false);
+        CHECK(seen < every);
+        spotting(3.5, {111, 371}, seen, seenBy, false);
+        CHECK(seen == kNeverTick);
+    }
+}
+
+TEST_CASE("T-BLD-5: the garrison cover row in the hit and block rolls") {
+    SUBCASE("rifle_556: hits 0.3473 x 0.4, 60% of them stopped by the wall, 0.4 points a shot") {
+        Scalar firstPoints = -1;
+        const ShotTally t = shootAtGarrison("test_fast_rifle_556", 20000, &firstPoints);
+        CHECK(double(t.hits + t.coverHits) / double(t.shots) ==
+              doctest::Approx(0.3473 * 0.4).epsilon(0.01 / 0.139));
+        CHECK(double(t.coverHits) / double(t.hits + t.coverHits) == doctest::Approx(0.6).epsilon(0.02 / 0.6));
+        CHECK(firstPoints == doctest::Approx(1 * 0.4));
+    }
+    SUBCASE("hmg_127 (pen 3 > block_pen 2): no CoverHit, hits 0.2196 x 0.4") {
+        const ShotTally t = shootAtGarrison("test_fast_hmg_127", 20000);
+        CHECK(t.coverHits == 0);
+        CHECK(double(t.hits) / double(t.shots) == doctest::Approx(0.2196 * 0.4).epsilon(0.01 / 0.0878));
+    }
+}
+
+TEST_CASE("T-BLD-6: HE against a garrison: exposure inside and outside his building, no posture") {
+    auto r = rig({b0(), building({{100, 120}, {120, 120}, {120, 130}, {100, 130}}, 7)});
+    World& w = *r->world;
+    garrisonOneMan(w, unit("test_dummy"));
+    REQUIRE(sameSlot(w.soldierSlot(0), 0, {55, 55}, 1));
+    w.submit(spawn(1, {240, 240}, 1, w.tick(), unit("psa_mortar_team")));
+    w.step();
+    const std::uint32_t firer = 1;
+    const std::uint32_t mortar = weaponIndexOf("mortar_81");
+    const auto p = [&](Vec2 at) { return WorldTestAccess::blastChance(w, 0, mortar, at); };
+    CHECK(p({111, 107}) == doctest::Approx(0.56).epsilon(1e-4)); // in B0, d = 4: 14/15 x 0.6
+    CHECK(p({111, 117}) == doctest::Approx(0.12).epsilon(1e-4)); // outside, d = 6: 0.8 x 0.15
+    CHECK(p({111, 123}) == doctest::Approx(0.06).epsilon(1e-4)); // in B1, not his: 6/15 x 0.15
+    WorldTestAccess::setSuppression(w, 0, 70, SuppressionState::Pinned, w.tick(), std::nullopt);
+    CHECK(p({111, 107}) == doctest::Approx(0.56).epsilon(1e-4)); // no posture factor
+    WorldTestAccess::setMoved(w, 0, true);
+    CHECK(p({111, 117}) == doctest::Approx(0.12).epsilon(1e-4));
+
+    const auto pointsFrom = [&](Vec2 at) {
+        calm(w, 0);
+        WorldTestAccess::queueRound(w, firer, mortar, at);
+        w.step();
+        REQUIRE(hadEvent(w, CombatEventType::Impact, w.soldierSquad(firer)));
+        return w.soldierSuppression(0);
+    };
+    CHECK(pointsFrom({111, 107}) == doctest::Approx(17.7143).epsilon(1e-4 / 17.7143)); // m = 1
+    CHECK(pointsFrom({111, 117}) == doctest::Approx(6.6286).epsilon(1e-4 / 6.6286));   // m = 0.4
+    REQUIRE(w.soldierLastThreat(0));
+    CHECK(*w.soldierLastThreat(0) == Vec2{111, 117});
+
+    calm(w, 0);
+    for (int k = 0; k < 20000; ++k)
+        WorldTestAccess::queueRound(w, firer, mortar, {111, 107});
+    w.step();
+    long hits = 0, impacts = 0;
+    for (const CombatEvent& e : w.events()) {
+        hits += e.type == CombatEventType::Hit && e.target == 0;
+        impacts += e.type == CombatEventType::Impact;
+    }
+    REQUIRE(impacts == 20000);
+    CHECK(double(hits) / 20000.0 == doctest::Approx(0.56).epsilon(0.01 / 0.56));
+}
+
+TEST_CASE("garrison S3: near-miss suppression and recovery use the garrison row") {
+    auto r = rig();
+    World& w = *r->world;
+    // Two dummies of one squad in the house; a fast rifle shooter 4 m north fires at one of them.
+    w.submit(spawn(0, {111, 79}, 0, 0, unit("test_dummy_pair")));
+    w.submit(order(CommandType::Garrison, 0, {110, 106}, 1));
+    runUntilGarrisoned(w, 0);
+    REQUIRE(w.soldierSlot(0));
+    REQUIRE(w.soldierSlot(1));
+    const Vec2 at = w.soldierPosition(0) + Vec2{0, 4}; // north of their (north-facade) window
+    w.submit(spawn(1, at, 1, w.tick(), unit("test_fast_rifle_556")));
+    w.step();
+    const SuppressionRules& sr = rules().suppression;
+    const GarrisonRules& g = rules().garrison;
+    bool checked = false;
+    for (int k = 0; k < 400 && !checked; ++k) {
+        WorldTestAccess::place(w, 2, at);
+        calm(w, 0);
+        calm(w, 1);
+        w.step();
+        std::uint32_t target = kNoSoldier;
+        int shots = 0;
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::Shot && e.shooter == 2) {
+                ++shots;
+                target = e.target;
+            }
+        if (shots != 1) continue;
+        const std::uint32_t other = 1 - target;
+        const Scalar d = length(w.soldierPosition(other) - w.soldierPosition(target));
+        if (!(d < sr.nearMissRadiusM)) continue;
+        const Scalar want = Scalar(1) * sr.nearMissFrac * (1 - d / sr.nearMissRadiusM) * g.cover.suppMult;
+        CHECK(w.soldierSuppression(other) == doctest::Approx(double(want)));
+        checked = true;
+    }
+    CHECK(checked);
+
+    // Recovery: after quiet_s, decay_per_s x garrison recovery_mult a second, whatever the threat.
+    w.submit({.tick = w.tick(),
+              .player = 1,
+              .type = CommandType::SetFireMode,
+              .squad = 1,
+              .fireMode = FireMode::HoldFire});
+    w.step();
+    WorldTestAccess::setSuppression(w, 0, 30, SuppressionState::Suppressed, w.tick() - 1000, Vec2{111, 211});
+    const Scalar before = w.soldierSuppression(0);
+    w.step();
+    const Scalar perTick = sr.decayPerS * g.cover.recoveryMult * sr.rallyMult / Scalar(kTicksPerSecond);
+    CHECK(double(before - w.soldierSuppression(0)) == doctest::Approx(double(perTick)));
+}
+
+TEST_CASE(
+    "garrison S3: an elevated observer counts for a fire mission out to spot_range_m x 1.2, over hedges") {
+    const auto observedFrom = [](Scalar heightM, Vec2 p) {
+        auto r = rig({building({{100, 100}, {120, 100}, {120, 112}, {100, 112}}, heightM)}, 512, hedgeRow);
+        World& w = *r->world;
+        garrisonOneMan(w);
+        return WorldTestAccess::observed(w, 0, p);
+    };
+    const Scalar spot = rules().classSight(UnitClass::Infantry).spotRangeM;
+    const Vec2 far{111, 111 + spot * Scalar(1.1)}; // beyond spot_range_m, within x 1.2
+    CHECK(observedFrom(7, far));
+    CHECK_FALSE(observedFrom(3.5, far));
+    CHECK(observedFrom(7, {111, 141})); // over the hedge
+    CHECK_FALSE(observedFrom(3.5, {111, 141}));
 }

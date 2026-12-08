@@ -35,7 +35,8 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
 }
 
 // 1 "observed": some living ground soldier o of the side has distance(o, P) <= spot_range_m of its class and
-// opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply.
+// opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply. An elevated
+// observer (buildings.md 7.2) counts out to spot_range_m x elevated_spot_mult with elevated LOS.
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
@@ -43,8 +44,10 @@ bool World::observed(PlayerId side, Vec2 p) const {
         const ClassSight& eye = rules_->classSight(classOf(o));
         if (eye.air) continue;
         const Vec2 at = soldierPosition(o);
-        if (lengthSq(p - at) > eye.spotRangeM * eye.spotRangeM) continue;
-        if (sightOpacity(cellOf(at), pc) < Scalar(1)) return true;
+        const bool up = elevated(o);
+        const Scalar range = up ? eye.spotRangeM * rules_->garrison.elevatedSpotMult : eye.spotRangeM;
+        if (lengthSq(p - at) > range * range) continue;
+        if (sightOpacity(cellOf(at), pc, up) < Scalar(1)) return true;
     }
     return false;
 }
@@ -260,11 +263,25 @@ void World::fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance,
     blast(shooter, weapon, w, impact, from);
 }
 
-// 5.1-5.2: p = f(d) x posture_exposure x cover_exposure(cover of j against cell(I)).
+// buildings.md 8: the burst is in soldier j's own building (j is inside and cell(I) is a cell of his
+// building).
+bool World::burstInHisBuilding(std::uint32_t j, CellXY atCell) const {
+    if (!inside(j)) return false;
+    const std::optional<std::uint32_t> b = buildingAt(atCell);
+    return b && *b == slotBuilding_[j];
+}
+
+// 5.1-5.2: p = f(d) x posture_exposure x cover_exposure(cover of j against cell(I)). A man inside a building
+// (buildings.md 8): p = f(d) x he_exposure.inside for a burst in his building, else x he_exposure.outside; no
+// posture factor and no directional cover.
 Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const {
     const Scalar d = length(soldierPosition(j) - at);
     if (d >= w.outerM) return 0;
     const Scalar f = d <= w.innerM ? Scalar(1) : (w.outerM - d) / (w.outerM - w.innerM);
+    if (inside(j)) {
+        const GarrisonRules& g = rules_->garrison;
+        return f * (burstInHisBuilding(j, cellOf(at)) ? g.heExposureInside : g.heExposureOutside);
+    }
     const HeRules& he = rules_->he;
     Scalar posture = he.exposureHalted;
     if (suppState_[j] == static_cast<std::uint8_t>(SuppressionState::Pinned))
@@ -310,12 +327,11 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
             lastHitBy_[j] = firer;
         }
         if (suppressible(j) && d < w.suppRadiusM && wd.suppression > 0) {
-            const CoverClass c =
-                coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), atCell, cs.usesCover).cover;
-            gainSuppression(j,
-                            wd.suppression * (Scalar(1) - d / w.suppRadiusM) *
-                                rules_->cover[static_cast<std::size_t>(c)].suppMult,
-                            &threat);
+            // buildings.md 8: a man inside takes m = 1 from a burst in his building, else the garrison
+            // row's supp_mult; everyone else the cover class against cell(I) (5.3).
+            Scalar m = 1;
+            if (!burstInHisBuilding(j, atCell)) m = coverRow(j, atCell, cs.usesCover).suppMult;
+            gainSuppression(j, wd.suppression * (Scalar(1) - d / w.suppRadiusM) * m, &threat);
         }
     }
 }

@@ -21,7 +21,7 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c) {
 }
 
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
-                  std::span<const Scalar> smoke) {
+                  std::span<const Scalar> smoke, bool elevated) {
     // Without a grid every cell is open ground with no feature (and no smoke): nothing to sum.
     if (!grid || a == b) return 0;
     // The walk visits the same cells from either end, but float sums depend on order: always walk from the
@@ -39,7 +39,7 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
         if (c == b) return true; // b is the last visit and never an intermediate cell
         perMetre += rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
         smokeSum += smokeAt(c);
-        if (const Feature f = featureOfCell(grid, c); f != Feature::None) {
+        if (const Feature f = featureOfCell(grid, c); f != Feature::None && !(elevated && isLowFeature(f))) {
             const FeatureSight& fs = rules.featureSight(f);
             const bool peeked =
                 fs.peek && (chebyshev(c, a) <= rules.peekCells || chebyshev(c, b) <= rules.peekCells);

@@ -1,7 +1,9 @@
 // Garrisoning buildings, S2 (#226, docs/design/buildings.md 4-6, 9-12): the Garrison order, the approach to a
 // door, the door step (one man per door interval, exits before entries), slots and reslots, orders while
-// inside, the exit and breaking inside. Fighting from inside (elevated LOS, the garrison cover row, HE
-// exposure) is S3 (#227): until then a man inside fights as built from his slot cell's centre.
+// inside, the exit and breaking inside. Fighting from inside, S3 (#227, 7-8): a man inside fights from his
+// slot cell's centre with the garrison cover row (coverRow, here); elevated LOS and spot range are applied
+// where LOS is read (world.cpp spotting and targets, indirect.cpp "observed"), HE exposure in
+// indirect.cpp's blast.
 //
 // Everything here is integer cell maths, squad and member index order, and no RNG draw (buildings.md 12).
 
@@ -33,6 +35,15 @@ Vec2 centreOf(CellXY c) {
 }
 
 } // namespace
+
+// 7.3: a man inside has the garrison row against every shooter or threat; directional cover cells do not
+// apply to him (the walls are already in his row).
+const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
+    if (inside(i)) return rules_->garrison.cover;
+    const CoverClass c =
+        coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(i)), threat, usesCover).cover;
+    return rules_->cover[static_cast<std::size_t>(c)];
+}
 
 std::uint32_t World::buildingOccupants(std::uint32_t b) const {
     std::uint32_t n = 0;
