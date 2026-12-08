@@ -383,6 +383,34 @@ def transport_errors(doc: dict, units: dict[str, dict]) -> list[str]:
     return errors
 
 
+def optics_errors(doc: dict, units: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `optics` (#421, combat.md §2.6). The block is optional until the
+    data lands (#422 adds it and its schema): absent, nothing is checked. The schema owns each entry's shape
+    (spot_range_m required, > 0, <= 2000; stationary_posture optional, > 0, <= 1; no other keys). `units`
+    maps each units.csv id to its row.
+
+    1. every key of optics.units is a units.csv id;
+    2. that unit's class is not air (air units are outside ground spotting, combat.md §2.1). Stricter
+       reading: a class that is not a unit_classes key cannot be shown to be ground, so it is an error too
+       (unreachable on a valid data set: the units schema class enum = unit_classes keys)."""
+    if "optics" not in doc:
+        return []
+    where = "combat_rules.json: optics.units"
+    classes = doc["unit_classes"]  # schema $defs/classRow requires `air`
+    errors: list[str] = []
+    for u in doc["optics"]["units"]:
+        label = f"{where}.{u}"
+        if u not in units:                                                               # 1
+            errors.append(f"{label}: not a units.csv id")
+            continue
+        cls = units[u].get("class")  # load_rows keeps schema-invalid rows too: never a KeyError here
+        if cls not in classes:                                                           # 2
+            errors.append(f"{label}: class '{cls}' is not a unit class")
+        elif classes[cls]["air"]:
+            errors.append(f"{label}: is class '{cls}', an air class (outside ground spotting)")
+    return errors
+
+
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
@@ -632,6 +660,7 @@ def main() -> int:
         errors.extend(building_damage_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
+        errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
