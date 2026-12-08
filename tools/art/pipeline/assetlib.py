@@ -84,6 +84,49 @@ class MeshBuilder:
              for sz in (-1, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         self._faces(v, ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7)), layer)
 
+    def sheet(self, nu: int, nv: int, cell_u: float, cell_v: float, keep, at, thickness: float, layer: str):
+        """A skin of nu by nv cells with some cells missing (fallen plaster, a roof with holes).
+
+        `keep(i, j)` says which cells exist; `at(u, w, d)` places a point (d = 0 is the outer face, d =
+        thickness the inner). Cells share vertices, so the skin is one smooth surface with edges only where
+        it is broken, and every connected patch is a closed solid."""
+        if nu < 1 or nv < 1 or thickness <= 0:
+            raise ValueError("sheet needs at least one cell and a positive thickness")
+        cells = {(i, j) for i in range(nu) for j in range(nv) if keep(i, j)}
+        verts = {}
+
+        def v(i, j, inner):
+            key = (i, j, inner)
+            if key not in verts:
+                verts[key] = self.bm.verts.new(at(i * cell_u, j * cell_v, thickness if inner else 0.0))
+            return verts[key]
+        m = self.slot(layer)
+
+        def quad(*vs):
+            self.bm.faces.new(vs).material_index = m
+        for i, j in cells:
+            quad(v(i, j, 0), v(i + 1, j, 0), v(i + 1, j + 1, 0), v(i, j + 1, 0))
+            quad(v(i, j, 1), v(i, j + 1, 1), v(i + 1, j + 1, 1), v(i + 1, j, 1))
+            for (di, dj), (a, b) in (((0, -1), ((i, j), (i + 1, j))), ((1, 0), ((i + 1, j), (i + 1, j + 1))),
+                                     ((0, 1), ((i + 1, j + 1), (i, j + 1))), ((-1, 0), ((i, j + 1), (i, j)))):
+                if (i + di, j + dj) not in cells:   # an edge of the skin: close it
+                    quad(v(*a, 0), v(*a, 1), v(*b, 1), v(*b, 0))
+        return len(cells)
+
+    def extrude(self, points, offset, layer: str):
+        """A prism: the polygon `points` (3D, in order) swept by the vector `offset` (gable triangles)."""
+        if len(points) < 3:
+            raise ValueError("extrude needs at least three points")
+        off = Vector(offset)
+        low = [self.bm.verts.new(Vector(p)) for p in points]
+        high = [self.bm.verts.new(Vector(p) + off) for p in points]
+        m = self.slot(layer)
+        self.bm.faces.new(list(reversed(low))).material_index = m
+        self.bm.faces.new(high).material_index = m
+        for k in range(len(points)):
+            n = (k + 1) % len(points)
+            self.bm.faces.new((low[k], low[n], high[n], high[k])).material_index = m
+
     def mound(self, x0, y0, nx: int, ny: int, cell: float, height, layer: str, floor_z: float = -0.3):
         """A closed lump over an nx by ny grid of `cell` metres whose top is `height(x, y)` (a rubble heap)."""
         if nx < 1 or ny < 1 or cell <= 0:

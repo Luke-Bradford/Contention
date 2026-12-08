@@ -13,18 +13,14 @@ Fictional and generic: no real building series is copied (ADR-0008). Nothing is 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import math
 import pathlib
 import random
 import sys
 
-import bpy
-
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import assetlib  # noqa: E402
 import blockplan  # noqa: E402
-import handoff  # noqa: E402
+import kitrun  # noqa: E402
 from assetlib import Layer, MeshBuilder  # noqa: E402
 
 BAY = 3.2          # panel width, m
@@ -36,18 +32,19 @@ PANEL_T = 0.25     # facade panel thickness
 JOINT = 0.012      # half the open joint between panels
 RECESS = 1.2       # loggia depth
 PARAPET = 0.6
+ROOM_DEPTH = 4.2    # how far back a torn flat's back wall stands: shallow, so daylight reaches it
 
 CONCRETE_WEAR = (0.46, 0.44, 0.40)
 LAYERS = [
-    Layer("concrete_panel", "Concrete034", (0.80, 0.77, 0.71), 2.5, dirt=0.80, wear=0.30),
-    Layer("concrete_panel_b", "Concrete034", (0.60, 0.59, 0.56), 2.5, dirt=0.85, wear=0.30),   # panels were cast in
-    Layer("concrete_panel_c", "Concrete034", (0.86, 0.81, 0.72), 2.5, dirt=0.75, wear=0.30),  # batches: none match
+    Layer("concrete_panel", "Concrete034", (0.68, 0.66, 0.61), 2.5, dirt=0.80, wear=0.30),
+    Layer("concrete_panel_b", "Concrete034", (0.52, 0.51, 0.49), 2.5, dirt=0.85, wear=0.30),   # panels were cast in
+    Layer("concrete_panel_c", "Concrete034", (0.74, 0.70, 0.62), 2.5, dirt=0.75, wear=0.30),  # batches: none match
     Layer("concrete_raw", "Concrete042A", (0.70, 0.69, 0.66), 2.0, dirt=0.80, wear=0.35),
     Layer("plinth", "Concrete046", (0.50, 0.49, 0.47), 2.0, dirt=0.90, wear=0.40),
     Layer("plaster", "Plaster001", (0.80, 0.76, 0.68), 1.5, dirt=0.70, wear=0.25),
-    Layer("parapet_a", "PaintedPlaster017", (0.33, 0.47, 0.60), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
-    Layer("parapet_b", "PaintedPlaster017", (0.66, 0.54, 0.30), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
-    Layer("parapet_c", "PaintedPlaster017", (0.40, 0.52, 0.43), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
+    Layer("parapet_a", "PaintedPlaster017", (0.37, 0.47, 0.56), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
+    Layer("parapet_b", "PaintedPlaster017", (0.61, 0.53, 0.36), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
+    Layer("parapet_c", "PaintedPlaster017", (0.42, 0.50, 0.44), 1.5, dirt=0.70, wear=0.65, wear_rgb=CONCRETE_WEAR),
     Layer("bitumen", "Asphalt031", (0.45, 0.45, 0.46), 3.0, dirt=0.60, wear=0.10),
     Layer("frame_wood", "Wood098", (0.42, 0.28, 0.18), 0.8, dirt=0.60, wear=0.45, wear_rgb=(0.50, 0.44, 0.36)),
     Layer("frame_white", tint=(0.78, 0.78, 0.75), roughness=0.45, dirt=0.55, wear=0.15),
@@ -60,9 +57,9 @@ LAYERS = [
     Layer("metal_door", tint=(0.24, 0.11, 0.07), roughness=0.60, dirt=0.60, wear=0.55, wear_rgb=(0.28, 0.27, 0.26)),
     Layer("ac_white", tint=(0.74, 0.74, 0.72), roughness=0.40, dirt=0.70, wear=0.20),
     Layer("board", "Wood098", (0.52, 0.43, 0.31), 0.9, dirt=0.60, wear=0.20),
-    Layer("room_a", "Plaster002", (0.47, 0.56, 0.46), 1.5, dirt=0.80, wear=0.50, wear_rgb=CONCRETE_WEAR),   # wallpaper
-    Layer("room_b", "Plaster002", (0.68, 0.55, 0.38), 1.5, dirt=0.80, wear=0.50, wear_rgb=CONCRETE_WEAR),
-    Layer("room_c", "Plaster002", (0.48, 0.55, 0.64), 1.5, dirt=0.80, wear=0.50, wear_rgb=CONCRETE_WEAR),
+    Layer("room_a", "Plaster002", (0.60, 0.70, 0.58), 1.5, dirt=0.35, wear=0.50, wear_rgb=CONCRETE_WEAR),   # wallpaper
+    Layer("room_b", "Plaster002", (0.80, 0.68, 0.50), 1.5, dirt=0.35, wear=0.50, wear_rgb=CONCRETE_WEAR),
+    Layer("room_c", "Plaster002", (0.62, 0.70, 0.78), 1.5, dirt=0.35, wear=0.50, wear_rgb=CONCRETE_WEAR),
     Layer("rubble", "Concrete042A", (0.42, 0.40, 0.37), 1.2, dirt=0.90, wear=0.10),
     Layer("rebar", tint=(0.15, 0.07, 0.04), roughness=0.75, metallic=0.3, dirt=0.30, wear=0.0),
     Layer("cloth_a", tint=(0.62, 0.60, 0.56), roughness=0.95, dirt=0.30, wear=0.0),
@@ -212,15 +209,15 @@ def open_room(b: MeshBuilder, x0, z0, rng, has_floor_above: bool):
             b.tube((x, edge + 0.05, z0 - 0.08), (x + rng.uniform(-0.2, 0.2), edge - rng.uniform(0.2, 0.6), z0 - 0.08 - drop),
                    0.012, "rebar", segments=6)
     for x in (x0, x1):   # cross walls stand almost to the facade line, so no void shows beside the room
-        b.box((x - 0.08, rng.uniform(0.3, 1.3), z0), (x + 0.08, 6.0, z0 + STOREY - 0.16), paper)
-    b.box((x0, 6.0, z0), (x1, 6.15, z0 + STOREY - 0.16), paper)
-    b.box((x0 + 0.5, 5.97, z0), (x0 + 1.35, 6.0, z0 + 2.05), rng.choice(("frame_wood", "interior")))   # a door
+        b.box((x - 0.08, rng.uniform(0.3, 1.3), z0), (x + 0.08, ROOM_DEPTH, z0 + STOREY - 0.16), paper)
+    b.box((x0, ROOM_DEPTH, z0), (x1, ROOM_DEPTH + 0.15, z0 + STOREY - 0.16), paper)
+    b.box((x0 + 0.5, ROOM_DEPTH - 0.03, z0), (x0 + 1.35, ROOM_DEPTH, z0 + 2.05), rng.choice(("frame_wood", "interior")))   # a door
     if rng.random() < 0.4:   # a slab that folded down and still hangs
         w = rng.uniform(1.2, 2.4)
         b.box_rot((x0 + BAY / 2 + rng.uniform(-0.4, 0.4), 0.9, z0 - 1.0), (w, 0.16, 2.2),
                   (rng.uniform(0.25, 0.6), 0.0, rng.uniform(-0.15, 0.15)), "concrete_raw")
     if not has_floor_above:   # the roof over the surviving back rooms
-        b.box((x0, rng.uniform(4.5, 6.0), z0 + STOREY - 0.2), (x1, DEPTH - 0.05, z0 + STOREY), "bitumen")
+        b.box((x0, rng.uniform(3.2, ROOM_DEPTH), z0 + STOREY - 0.2), (x1, DEPTH - 0.05, z0 + STOREY), "bitumen")
 
 
 def rubble(b: MeshBuilder, cx, cy, radius, height, rng):
@@ -385,145 +382,23 @@ def build(bays: int, storeys: int, seed: int, burnt: float, collapse: int = 0, w
     return b, (length, DEPTH, top + PARAPET)
 
 
-def bake_textures(obj, folder: pathlib.Path, mask_png: pathlib.Path, size: int):
-    """Hand-off textures on the mask UV: bc (albedo with dirt and wear), n (tangent, OpenGL), orm, masks."""
-    scene = bpy.context.scene
-    scene.cycles.samples = 4
-    assetlib.select_only(obj)
-    images = {}
-    for key in ("bc", "n", "rough"):
-        img = bpy.data.images.new(key, size, size, alpha=False)
-        if key != "bc":
-            img.colorspace_settings.name = "Non-Color"
-        for slot in obj.material_slots:
-            nt = slot.material.node_tree
-            node = nt.nodes.get("bake_target") or nt.nodes.new("ShaderNodeTexImage")
-            node.name, node.image = "bake_target", img
-            nt.nodes.active = node
-        if key == "bc":
-            bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"}, use_clear=True)
-        else:
-            bpy.ops.object.bake(type="NORMAL" if key == "n" else "ROUGHNESS", use_clear=True)
-        images[key] = img
-    for slot in obj.material_slots:
-        nt = slot.material.node_tree
-        nt.nodes.remove(nt.nodes["bake_target"])
-    import numpy as np
-    aeg = bpy.data.images.load(str(mask_png))
-    aeg.colorspace_settings.name = "Non-Color"
-    aeg.scale(size, size)
-    m = assetlib._pixels(aeg)
-    rough = assetlib._pixels(images["rough"])
-
-    def save(name, rgba, data=True):
-        img = bpy.data.images.new(name, size, size, alpha=False)
-        if data:
-            img.colorspace_settings.name = "Non-Color"
-        img.pixels.foreach_set(rgba.astype(np.float32).ravel())
-        img.filepath_raw, img.file_format = str(folder / f"{name}.png"), "PNG"
-        img.save()
-    orm = np.ones_like(m)
-    orm[:, :, 0], orm[:, :, 1], orm[:, :, 2] = m[:, :, 0], rough[:, :, 0], 0.0
-    save("orm", orm)
-    masks = np.ones_like(m)   # hand-off convention: R = wear, G = dirt, B = wetness (none yet)
-    masks[:, :, 0] = m[:, :, 1]
-    masks[:, :, 1] = np.clip((1.0 - m[:, :, 0]) * 1.5 + m[:, :, 2], 0.0, 1.0)
-    masks[:, :, 2] = 0.0
-    save("masks", masks)
-    for key, name in (("bc", "bc"), ("n", "n")):
-        images[key].filepath_raw, images[key].file_format = str(folder / f"{name}.png"), "PNG"
-        images[key].save()
-
-
-def export_fbx(obj, path: pathlib.Path):
-    assetlib.select_only(obj)
-    bpy.ops.export_scene.fbx(filepath=str(path), use_selection=True, axis_forward="-Y", axis_up="Z",
-                             apply_unit_scale=True, mesh_smooth_type="FACE", bake_anim=False)
-
-
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--id", default="panel_block_a")
-    ap.add_argument("--out", type=pathlib.Path, required=True)
+    kitrun.add_common_args(ap, "panel_block_a")
     ap.add_argument("--bays", type=int, default=14)
     ap.add_argument("--storeys", type=int, default=9)
-    ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--burnt", type=float, default=0.0, help="share of flats burnt out, 0..1")
     ap.add_argument("--collapse", type=int, default=0, help="bays at the +X end whose front has come down")
     ap.add_argument("--wear", type=float, default=0.25, help="share of other windows broken, open or boarded")
-    ap.add_argument("--place", default="")
-    ap.add_argument("--mask-size", type=int, default=4096, choices=(1024, 2048, 4096, 8192))
-    ap.add_argument("--no-bake", action="store_true", help="geometry and previews only (fast iteration)")
-    ap.add_argument("--preview", type=pathlib.Path)
-    ap.add_argument("--cc0", type=pathlib.Path, default=pathlib.Path("D:/Tools/cc0/ambientcg"))
-    ap.add_argument("--hdri", type=pathlib.Path,
-                    default=pathlib.Path("D:/Tools/cc0/polyhaven/hdri/overcast_soil_puresky/overcast_soil_puresky_2k.hdr"))
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     if not (1 <= a.bays <= 40 and 1 <= a.storeys <= 16 and 0.0 <= a.burnt <= 1.0 and 0.0 <= a.wear <= 1.0
             and 0 <= a.collapse < a.bays):
         raise SystemExit("--bays 1..40, --storeys 1..16, --burnt 0..1, --wear 0..1, --collapse 0..bays-1")
-    handoff.check_id(a.id)
-    place = handoff.parse_place(a.place)
-
-    assetlib.reset_scene()
-    clock = assetlib.Timer()
-    b, size = build(a.bays, a.storeys, a.seed, a.burnt, a.collapse, a.wear)
-    obj = b.finish(a.id)
-    folder = a.out / a.id
-    folder.mkdir(parents=True, exist_ok=True)
-    mask_png = None
-    if not a.no_bake:
-        assetlib.unwrap_mask_uv(obj, skip_layers=("interior",))
-        clock.lap("unwrap")
-    assetlib.bevel(obj)
-    clock.lap("build + bevel")
-    if not a.no_bake:
-        mask_png = assetlib.bake_masks(obj, folder / "masks_aeg.png", size=a.mask_size)
-        clock.lap("mask bake")
-    for layer in LAYERS:
-        assetlib.layer_material(layer, mask_png, a.cc0)
-    tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)
-    print(f"[kit] {a.id}: {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f} m, {tris} triangles, "
-          f"{len(obj.material_slots)} layers")
-
-    if a.preview:
-        assetlib.setup_look(a.hdri, GROUND, a.cc0)
-        h = size[2]
-        assetlib.render(a.preview / f"{a.id}_rts.png", (55.0, -105.0, 95.0), (0.0, 0.0, h * 0.45), lens_mm=60.0)
-        assetlib.render(a.preview / f"{a.id}_close.png", (9.0, -16.0, 5.0), (-2.0, 0.0, 7.5), lens_mm=24.0)
-        bpy.data.objects.remove(bpy.data.objects["ground"])
-        clock.lap("previews")
-
-    if a.no_bake:
-        return
-    bake_textures(obj, folder, mask_png, a.mask_size)
-    clock.lap("texture bake")
-    export_fbx(obj, folder / f"{a.id}.fbx")
-    assetlib.export(obj, LAYERS, mask_png, folder, extra={"front": "-Y (entrances)", "pivot": "base_centre"})
-    lod = obj.copy()
-    lod.data = obj.data.copy()
-    lod.name = f"{a.id}_lod1"
-    bpy.context.scene.collection.objects.link(lod)
-    dec = lod.modifiers.new("lod", "DECIMATE")
-    dec.ratio = 0.25
-    assetlib.select_only(lod)
-    bpy.ops.object.modifier_apply(modifier=dec.name)
-    export_fbx(lod, folder / f"{a.id}_lod1.fbx")
-
-    rel = lambda n: f"{a.id}/{n}"
-    files = [f"{a.id}.fbx", f"{a.id}_lod1.fbx", "bc.png", "n.png", "orm.png", "masks.png"]
-    entry = {
-        "id": a.id, "mesh": rel(files[0]), "lods": [rel(files[1])], "units": "m", "up": "Z", "forward": "+X",
-        "pivot": "base_centre", "size_m": [round(v, 2) for v in size], "long_side": "x", "entrances_face": "-Y",
-        "textures": {"base_color": rel("bc.png"), "normal": rel("n.png"), "orm": rel("orm.png"),
-                     "masks": rel("masks.png")},
-        "layers_manifest": rel(f"{a.id}.json"), "collision": "box", "place": [],
-        "sha256": {rel(n): hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in files},
-    }
-    if place:
-        entry["place"] = [place]
-    handoff.update_manifest(a.out, entry)
-    print(f"[kit] wrote {folder} and {a.out / 'manifest.json'}")
+    h = PLINTH + a.storeys * STOREY
+    kitrun.produce(a, lambda: build(a.bays, a.storeys, a.seed, a.burnt, a.collapse, a.wear), LAYERS, GROUND,
+                   [("rts", (55.0, -105.0, 95.0), (0.0, 0.0, h * 0.45), 60.0),
+                    ("close", (9.0, -16.0, 5.0), (-2.0, 0.0, 7.5), 24.0)],
+                   {"front": "-Y (entrances)", "entrances_face": "-Y"})
 
 
 if __name__ == "__main__":

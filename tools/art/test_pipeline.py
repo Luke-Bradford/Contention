@@ -142,5 +142,48 @@ class CollapseProfile(unittest.TestCase):
                 blockplan.collapse_profile(*args, random.Random(1))
 
 
+class Patches(unittest.TestCase):
+    def share_gone(self, share, seed=4, bias=0.0):
+        gone = blockplan.patches(random.Random(seed), share)
+        n = 80
+        return sum(gone(i * 0.4, j * 0.4, bias) for i in range(n) for j in range(n)) / (n * n)
+
+    def test_zero_share_leaves_everything(self):
+        self.assertEqual(self.share_gone(0.0), 0.0)
+        self.assertEqual(self.share_gone(0.0, bias=0.5), 0.0)
+
+    def test_more_share_means_more_holes(self):
+        low, mid, high = (self.share_gone(s) for s in (0.1, 0.3, 0.6))
+        self.assertLess(low, mid)
+        self.assertLess(mid, high)
+
+    def test_the_share_gone_is_near_the_share_asked_for(self):
+        for seed in range(8):
+            self.assertAlmostEqual(self.share_gone(0.3, seed), 0.3, delta=0.15, msg=seed)
+
+    def test_bias_adds_holes(self):
+        self.assertGreater(self.share_gone(0.2, bias=0.2), self.share_gone(0.2))
+
+    def test_holes_come_in_patches_not_single_cells(self):
+        gone = blockplan.patches(random.Random(4), 0.3)
+        lonely = total = 0
+        for i in range(1, 60):
+            for j in range(1, 60):
+                if gone(i * 0.4, j * 0.4):
+                    total += 1
+                    lonely += not any(gone((i + a) * 0.4, (j + c) * 0.4) for a, c in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        self.assertGreater(total, 0)
+        self.assertLess(lonely / total, 0.05)
+
+    def test_same_seed_same_field(self):
+        a, c = blockplan.patches(random.Random(9), 0.4), blockplan.patches(random.Random(9), 0.4)
+        self.assertEqual([a(i * 0.7, i * 0.3) for i in range(50)], [c(i * 0.7, i * 0.3) for i in range(50)])
+
+    def test_share_out_of_range_is_refused(self):
+        for bad in (-0.1, 0.95):
+            with self.assertRaises(ValueError, msg=bad):
+                blockplan.patches(random.Random(1), bad)
+
+
 if __name__ == "__main__":
     unittest.main()
