@@ -458,6 +458,11 @@ class World {
         const Tick until = spottedUntil(p, i);
         return until != kNeverTick && until >= tick_;
     }
+    // Recon optics (#423, combat.md 2.6): how far soldier i sees as an observer, in metres: its unit's listed
+    // optics.units spot_range_m, else its class's spot_range_m, times garrison.elevated_spot_mult while it
+    // holds an upper-storey slot. The same value spotting and the mortar's observed check use, so the HUD's
+    // sight ring can draw it. 0 for an air unit and without combat rules. Pure read.
+    Scalar soldierEye(std::uint32_t i) const;
     // Tick of soldier i's last shot, or kNeverTick.
     Tick soldierLastShotTick(std::uint32_t i) const { return lastShotTick_[i]; }
     // Squad of the target of soldier i's last shot, or kNoSquad (#119, orders.md 4.1 rule 4: return fire).
@@ -629,7 +634,8 @@ class World {
     bool hasLivingMember(const Squad& s) const;
     // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
-    UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
+    UnitClass classOf(std::uint32_t soldier) const;  // a generic soldier counts as infantry
+    Scalar spotPosture(std::uint32_t soldier) const; // combat.md 2.1, 2.6 posture(T); needs rules_
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
     // Vehicle damage (#149, vehicles.md 8). armoured(): the target's class is a key of vehicle_damage.crew
     // (false without the rules: the built armour step). shaken(): tick() < shakenUntil_.
@@ -868,6 +874,10 @@ class World {
     // once from the hashed data (not hashed itself).
     std::vector<std::uint32_t> aboard_;
     std::vector<std::uint32_t> seatsOf_;
+    // Recon optics (#423, combat.md 2.6) by unit index, resolved once from the hashed data (not hashed
+    // themselves): a unit's listed spot range and stationary posture, 0 = not listed. Both empty when no
+    // unit is listed.
+    std::vector<Scalar> opticsEye_, opticsStill_;
     // Slot scratch (not hashed): one building's slots in a squad's slot order (6.2), rebuilt on every use.
     struct SlotRef {
         CellXY cell{};

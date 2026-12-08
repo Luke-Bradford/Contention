@@ -223,6 +223,17 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(id); u && seatsOf_[*u] == 0)
                 seatsOf_[*u] = static_cast<std::uint32_t>(n);
     }
+    // combat.md 2.6 (#423): optics by unit index; 0 = not listed, the class value applies (an id the units
+    // table does not have is checkOpticsUnits()'s error and is ignored here; the first entry for an id wins).
+    if (rules_ && config.data && !rules_->optics.units.empty()) {
+        opticsEye_.assign(config.data->units.size(), Scalar(0));
+        opticsStill_.assign(config.data->units.size(), Scalar(0));
+        for (const OpticsUnit& o : rules_->optics.units)
+            if (const auto u = config.data->unitIndex(o.id); u && opticsEye_[*u] == 0) {
+                opticsEye_[*u] = o.spotRangeM;
+                if (o.stationaryPosture) opticsStill_[*u] = *o.stationaryPosture;
+            }
+    }
     if (rules_ && config.grid)
         smokeLayer_.assign(std::size_t(config.grid->width()) * config.grid->height(), Scalar(0));
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
@@ -1315,6 +1326,32 @@ UnitClass World::classOf(std::uint32_t i) const {
     return unitType_[i] == kNoUnitType ? UnitClass::Infantry : config_.data->units[unitType_[i]].unitClass;
 }
 
+// combat.md 2.6 eye(O): the unit's listed spot range, else its class's; buildings.md 7.2: an elevated
+// observer sees elevated_spot_mult further.
+Scalar World::soldierEye(std::uint32_t i) const {
+    if (!rules_) return 0;
+    const ClassSight& cs = rules_->classSight(classOf(i));
+    if (cs.air) return 0;
+    const std::uint32_t type = unitType_[i];
+    const Scalar listed = type != kNoUnitType && !opticsEye_.empty() ? opticsEye_[type] : Scalar(0);
+    const Scalar eye = listed > 0 ? listed : cs.spotRangeM;
+    return elevated(i) ? eye * rules_->garrison.elevatedSpotMult : eye;
+}
+
+// combat.md 2.1 posture(T), first that applies: firing, pinned (suppression, #85), moving, stationary. 2.6:
+// a unit's listed stationary_posture replaces posture.stationary, and only that.
+Scalar World::spotPosture(std::uint32_t i) const {
+    const CombatRules& rules = *rules_;
+    if (lastShotTick_[i] != kNeverTick && tick_ - lastShotTick_[i] <= secondsToTicks(rules.fireRevealS))
+        return rules.postureFiring;
+    if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned)) return rules.posturePinned;
+    // orders.md 3 rule 2: the squad's pace scales the moving posture.
+    if (moved_[i]) return rules.postureMoving * paceRule(squads_[squadOf_[i]])->postureMult;
+    const std::uint32_t type = unitType_[i];
+    const Scalar listed = type != kNoUnitType && !opticsStill_.empty() ? opticsStill_[type] : Scalar(0);
+    return listed > 0 ? listed : rules.postureStationary;
+}
+
 // Spotting (#83, combat.md 2.1-2.2). Every spotEveryTicks ticks, every living ground soldier O looks at
 // every living enemy ground soldier T; if O spots T, T stays spotted by O's whole side for memory_s. Only
 // state from before this tick's shots and movement is read, so the result does not depend on index order.
@@ -1326,32 +1363,20 @@ void World::updateSpotting() {
     if (!rules_ || tick_ % rules_->spotEveryTicks != 0) return;
     const CombatRules& rules = *rules_;
     const Tick until = tick_ + secondsToTicks(rules.memoryS);
-    const Tick reveal = secondsToTicks(rules.fireRevealS);
     const std::size_t n = posX_.size();
     // signature x posture per soldier; 0 for the dead and air units, which are outside ground spotting.
-    // Posture, first that applies: firing, pinned (suppression, #85), moving, stationary.
     for (std::uint32_t i = 0; i < n; ++i) {
         const ClassSight& cs = rules.classSight(classOf(i));
-        Scalar posture = rules.postureStationary;
-        if (lastShotTick_[i] != kNeverTick && tick_ - lastShotTick_[i] <= reveal)
-            posture = rules.postureFiring;
-        else if (suppState_[i] == static_cast<std::uint8_t>(SuppressionState::Pinned))
-            posture = rules.posturePinned;
-        else if (moved_[i]) // orders.md 3 rule 2: the squad's pace scales the moving posture
-            posture = rules.postureMoving * paceRule(squads_[squadOf_[i]])->postureMult;
         // transport.md 6: a passenger is never spotted.
-        spotSignature_[i] = hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * posture : Scalar(0);
+        spotSignature_[i] = hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * spotPosture(i) : Scalar(0);
     }
     for (std::uint32_t o = 0; o < n; ++o) {
         if (hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: a passenger never spots
-        const ClassSight& eye = rules.classSight(classOf(o));
-        if (eye.air) continue;
+        if (rules.classSight(classOf(o)).air) continue;
         std::vector<Tick>& row = spottedUntil_[owner_[o]];
         const Vec2 from = soldierPosition(o);
         const CellXY fromCell = cellOf(from);
-        // buildings.md 7.2: an elevated observer sees elevated_spot_mult further.
-        const Scalar spotRange =
-            elevated(o) ? eye.spotRangeM * rules.garrison.elevatedSpotMult : eye.spotRangeM;
+        const Scalar spotRange = soldierEye(o); // 2.6: the unit's optics, further when elevated
         for (std::uint32_t t = 0; t < n; ++t) {
             if (spotSignature_[t] <= 0 || owner_[t] == owner_[o] || row[t] == until) continue;
             const Vec2 at = soldierPosition(t);
