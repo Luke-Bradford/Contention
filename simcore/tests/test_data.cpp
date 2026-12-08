@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <clocale>
 #include <string>
 
@@ -165,6 +166,11 @@ TEST_CASE("data: unarmed units, roles and surface-to-air weapons") {
     CHECK(r.tables.units[1].role == UnitRole::AirDefence);
     CHECK(r.tables.units[2].weapons.empty()); // only empty pieces: unarmed, not an error
     CHECK(r.tables.units[2].role == UnitRole::ElectronicWarfare);
+    // #150 (vehicles.md 8.6): the bailed-out crew's role.
+    const auto crew = load(w, std::string(kUnitsHeader) +
+                                  "crew,adc,Vehicle Crew,infantry,4,1,6,5,0,0,0,0,rifle,0,crew,crew\n");
+    REQUIRE(crew.ok());
+    CHECK(crew.tables.units[0].role == UnitRole::Crew);
 
     const auto bad =
         load(kWeapons, std::string(kUnitsHeader) + "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank\n");
@@ -325,6 +331,41 @@ TEST_CASE("data: the repository's data/ directory loads cleanly") {
         for (auto wi : u.weapons)
             CHECK(wi < r.tables.weapons.size());
     }
+}
+
+// vehicles.md 8.6 / 8.12 check 4b, as far as the sim relies on it: every faction that fields an armoured
+// unit has a crew_units entry naming an infantry row of that faction with role crew, armed, and big enough
+// for the largest crew.
+TEST_CASE("data: every faction with a vehicle has a crew unit (crew_units, role crew)") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.combat);
+    const VehicleDamageRules& vd = r.tables.combat->vehicleDamage;
+    std::int32_t maxCrew = 0;
+    for (std::int32_t n : vd.crew)
+        maxCrew = std::max(maxCrew, n);
+    std::size_t vehicles = 0;
+    for (const auto& u : r.tables.units) {
+        if (!vd.armoured(u.unitClass)) continue;
+        ++vehicles;
+        CAPTURE(u.id);
+        const auto e = std::find_if(vd.crewUnits.begin(), vd.crewUnits.end(),
+                                    [&](const auto& p) { return p.first == u.faction; });
+        REQUIRE(e != vd.crewUnits.end());
+        const auto c = r.tables.unitIndex(e->second);
+        REQUIRE(c);
+        const UnitDef& crew = r.tables.units[*c];
+        CHECK(crew.faction == u.faction);
+        CHECK(crew.unitClass == UnitClass::Infantry);
+        CHECK(crew.role == UnitRole::Crew);
+        CHECK(crew.size >= maxCrew);
+        CHECK_FALSE(crew.weapons.empty());
+    }
+    CHECK(vehicles > 0);
+    // crew_units is data the World reads: it is in the content hash.
+    DataTables other = r.tables;
+    other.combat->vehicleDamage.crewUnits[0].second = "x";
+    CHECK(other.contentHash() != r.tables.contentHash());
 }
 
 TEST_CASE("data: missing directory reports which file") {
