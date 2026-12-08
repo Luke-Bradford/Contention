@@ -26,6 +26,22 @@ void UContentionSoldierAnimInstance::Play(const UAnimSequence* Sequence, bool bL
 	}
 }
 
+void UContentionSoldierAnimInstance::Restart(float InBlendSeconds)
+{
+	if (!Current.Sequence)
+	{
+		return;
+	}
+	Previous = Current;
+	Current.Time = 0.f;
+	BlendSeconds = InBlendSeconds;
+	CurrentWeight = BlendSeconds > 0.f ? 0.f : 1.f;
+	if (CurrentWeight >= 1.f)
+	{
+		Previous = FContentionSoldierClip();
+	}
+}
+
 void UContentionSoldierAnimInstance::Advance(FContentionSoldierClip& Clip, float DeltaSeconds)
 {
 	if (!Clip.Sequence)

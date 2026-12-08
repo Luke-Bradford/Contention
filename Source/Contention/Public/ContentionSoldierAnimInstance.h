@@ -44,6 +44,8 @@ public:
 	// updates the rate. Non-looping clips hold their last frame.
 	void Play(const UAnimSequence* Sequence, bool bLoop, float BlendSeconds, float Rate = 1.f);
 	void SetRate(float Rate) { Current.Rate = Rate; }
+	// Start the current clip over, blending from where it was over BlendSeconds (a second hit mid-flinch).
+	void Restart(float BlendSeconds);
 	const UAnimSequence* GetSequence() const { return Current.Sequence; }
 	// Seconds into the current clip.
 	float GetTime() const { return Current.Time; }

@@ -764,6 +764,7 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	}
 	const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
 	View.Pose = EPose::Dead;
+	View.DeadAs = bLying ? ESoldierAnim::Prone : ESoldierAnim::Kneel;
 	View.Anim = ESoldierAnim::Count; // no clip of the living (a look-dev man made to stand again starts afresh)
 	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
 	ApplySideTint(View);
@@ -782,16 +783,28 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	}
 }
 
+AContentionBattleView::ESoldierAnim AContentionBattleView::DrawnStance(uint32 Soldier) const
+{
+	if (!Views.IsValidIndex(static_cast<int32>(Soldier)))
+	{
+		return ESoldierAnim::Idle;
+	}
+	const FSoldierView& V = Views[Soldier];
+	if (V.Pose == EPose::Dead)
+	{
+		return V.DeadAs; // a round into a body ends where the body lies
+	}
+	return V.Anim == ESoldierAnim::Count ? ESoldierAnim::Idle : V.Anim;
+}
+
 float AContentionBattleView::GetSoldierMuzzleCm(uint32 Soldier) const
 {
-	const ESoldierAnim Anim = Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].Anim : ESoldierAnim::Idle;
-	return ContentionUnitArt::SoldierMuzzleCm(Anim == ESoldierAnim::Count ? ESoldierAnim::Idle : Anim);
+	return ContentionUnitArt::SoldierMuzzleCm(DrawnStance(Soldier));
 }
 
 float AContentionBattleView::GetSoldierChestCm(uint32 Soldier) const
 {
-	const ESoldierAnim Anim = Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].Anim : ESoldierAnim::Idle;
-	return ContentionUnitArt::SoldierChestCm(Anim == ESoldierAnim::Count ? ESoldierAnim::Idle : Anim);
+	return ContentionUnitArt::SoldierChestCm(DrawnStance(Soldier));
 }
 
 void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds)
@@ -896,7 +909,17 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.StillSeconds = Now - V.StillSince;
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
+			const ESoldierAnim Was = V.Anim;
 			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), Speed);
+			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
+			{
+				// Hit again mid-flinch: the flinch starts over (a new clip, chosen above, already starts at 0).
+				if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
+				{
+					Instance->Restart(0.1f);
+				}
+			}
+			V.bHitAgain = false;
 		}
 	}
 	else if (V.Vehicle)
@@ -1129,6 +1152,7 @@ void AContentionBattleView::DrawEvents(float Now)
 			FSoldierView& Target = Views[E.target];
 			if (Target.Body && Sim->soldierAlive(E.target))
 			{
+				Target.bHitAgain |= Now < Target.HitUntil;
 				Target.HitUntil = Now + ContentionUnitArt::HitHoldSeconds;
 			}
 			if (Heavy && bDebugShots)

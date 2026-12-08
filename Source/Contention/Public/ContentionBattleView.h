@@ -124,6 +124,9 @@ private:
 		ESoldierAnim Anim = ESoldierAnim::Count; // infantry: the clip playing (Count: none yet)
 		float FireUntil = 0.f;  // infantry: fired; holds the firing clip until this time
 		float HitUntil = 0.f;   // infantry: hit and alive; flinches until this time
+		bool bHitAgain = false; // infantry: hit again while still flinching: the flinch starts over
+		ESoldierAnim DeadAs = ESoldierAnim::Kneel; // dead infantry: the stance his body ends in (impact heights); the
+		                                           // template deaths end bent over at about kneeling height
 		float StillSince = 0.f; // infantry: when he last moved
 		uint32 LastSuppressedTick = UINT32_MAX; // infantry: the sim's lastSuppressedTick last read (UINT32_MAX = kNeverTick);
 		                                        // a new one (a near miss) makes him flinch
@@ -147,6 +150,8 @@ private:
 	void PlaceRifle(FSoldierView& V) const;
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
 	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
+	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
+	ESoldierAnim DrawnStance(uint32 Soldier) const;
 	// Infantry: fall dead (death clip Index % the deaths there are).
 	void PlayDeath(FSoldierView& View, int32 Index);
 	void DrawEvents(float Now);
