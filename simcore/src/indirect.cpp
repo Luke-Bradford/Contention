@@ -1,6 +1,6 @@
-// Indirect fire and HE blast (#186, docs/design/indirect-fire.md 1-3, 5, 7, 8): the FireMission order,
-// set-up, ranging, launches, rounds in flight and the blast of an impact. World members; the tick order and
-// the hooks into orders, halts and breaking are in world.cpp.
+// Indirect fire, direct HE and HE blast (#186, #187, docs/design/indirect-fire.md 1-5, 7, 8): the FireMission
+// order, set-up, ranging, launches, rounds in flight, direct HE shots and the blast of an impact. World
+// members; the tick order and the hooks into orders, halts and breaking are in world.cpp.
 
 #include <algorithm>
 #include <cmath>
@@ -219,6 +219,45 @@ void World::launchRounds() {
                                .squad = si});
         }
     }
+}
+
+// 4: `direct` always fires HE; `direct_soft` only at a soft target (a class that uses cover), else the built
+// armour-piercing shot. Without combat rules there is no he block: every shot is the built one.
+const HeWeaponRule* World::directHeRule(std::uint32_t shooter, std::uint32_t target) const {
+    if (!rules_) return nullptr;
+    const HeWeaponRule* w = heRule(weapon_[shooter]);
+    if (!w || w->delivery == HeDelivery::Indirect) return nullptr;
+    if (w->delivery == HeDelivery::DirectSoft && !rules_->classSight(classOf(target)).usesCover)
+        return nullptr;
+    return w;
+}
+
+// 4 steps 1-4, in place of the built hit roll, block roll and damage step (combat.md 3.3). Targeting and the
+// cooldown stay as built (updateCombat). s = lerp(spread_near_m, spread_far_m, d / range_m) / acc_mult, where
+// acc_mult is the shooter's suppression acc_mult (1 for vehicles: they are never suppressed). INTERIM: the
+// vehicles.md 8.5 shaken acc_mult joins it with vehicle damage (#149). scatter draws the four tri() draws (a
+// along the line of fire, b = tri(s x deflection_ratio) across it) and clamps I into the map. No "fired at"
+// or near-miss suppression (combat.md 4.1 rules 1-2): the blast's suppression is the only one, lastThreat =
+// the shooter's position (5.3: you saw the tank).
+void World::fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance, const HeWeaponRule& w) {
+    const std::uint32_t weapon = weapon_[shooter];
+    const WeaponDef& wd = config_.data->weapons[weapon];
+    events_.push_back({CombatEventType::Shot, shooter, target, weapon});
+    shooters_.push_back(shooter); // lastShotTick_ / lastShotSquad_ are written after targeting, as built
+    // range_m >= 1 (weapons.schema.json), as for the built shot's d / range_m in fire().
+    const Scalar frac = std::min(distance / Scalar(wd.rangeM), Scalar(1));
+    Scalar s = w.spreadNearM + (w.spreadFarM - w.spreadNearM) * frac;
+    if (const SuppressionStateRule* st = stateRule(shooter)) s /= st->accMult;
+    const Vec2 from = soldierPosition(shooter);
+    const Vec2 impact = scatter(from, soldierPosition(target), s);
+    events_.push_back({.type = CombatEventType::Impact,
+                       .shooter = shooter,
+                       .target = kNoSoldier,
+                       .weapon = weapon,
+                       .squad = squadOf_[shooter],
+                       .at = impact,
+                       .indirect = false});
+    blast(shooter, weapon, w, impact, from);
 }
 
 // 5.1-5.2: p = f(d) x posture_exposure x cover_exposure(cover of j against cell(I)).

@@ -1048,6 +1048,12 @@ bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
     return sightOpacity(cellOf(soldierPosition(shooter)), cellOf(soldierPosition(target))) < Scalar(1);
 }
 
+bool World::firesDirect(std::uint32_t weapon) const {
+    if (isDirectFire(config_.data->weapons[weapon].kind)) return true;
+    const HeWeaponRule* w = heRule(weapon);
+    return w && w->delivery == HeDelivery::Direct;
+}
+
 // Basic direct fire (#12) with spotting (#83). Two phases so the result does not depend on soldier index
 // order: every armed soldier fires at the state as it was at the start of the phase, then all damage lands
 // at once. Hit rolls use the world Rng in index order, which keeps it deterministic.
@@ -1075,7 +1081,7 @@ void World::updateCombat() {
             continue;
         }
         const WeaponDef& w = weapons[weapon_[i]];
-        if (!isDirectFire(w.kind)) continue;
+        if (!firesDirect(weapon_[i])) continue;
         // combat.md 4.4: a broken squad keeps no target and does not fire (its cooldowns still count down).
         if (squads_[squadOf_[i]].broken) {
             target_[i] = kNoTarget;
@@ -1096,7 +1102,14 @@ void World::updateCombat() {
         if (t == kNoTarget) t = findTarget(i, rangeSq, focus);
         target_[i] = t;
         if (t == kNoTarget) continue;
-        fire(i, t, length(soldierPosition(t) - soldierPosition(i)));
+        // indirect-fire.md 4: the target is picked exactly as built, whatever the delivery; only then does
+        // the target's class choose the round (direct_soft: HE at a soft target, the built AP shot at
+        // armour).
+        const Scalar dist = length(soldierPosition(t) - soldierPosition(i));
+        if (const HeWeaponRule* he = directHeRule(i, t))
+            fireHe(i, t, dist, *he);
+        else
+            fire(i, t, dist);
         const SuppressionStateRule* st = stateRule(i);
         cooldown_[i] =
             shotTicks(w.roundsPerMinute, st ? st->cooldownMult : Scalar(1)) - 1; // this tick counts
@@ -1135,7 +1148,7 @@ bool World::inContact(const Squad& s) const {
     for (const auto m : s.members) {
         if (hp_[m] <= 0 || weapon_[m] == kNoWeapon) continue;
         const WeaponDef& w = config_.data->weapons[weapon_[m]];
-        if (!isDirectFire(w.kind)) continue;
+        if (!firesDirect(weapon_[m])) continue;
         const Scalar rangeSq = Scalar(w.rangeM) * Scalar(w.rangeM);
         const Vec2 from = soldierPosition(m);
         for (std::uint32_t j = 0; j < posX_.size(); ++j) {

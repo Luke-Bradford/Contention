@@ -1,8 +1,9 @@
-// Indirect fire and HE blast (#186; docs/design/indirect-fire.md). T-HE-1..8, 10 and 11 are the design's
-// acceptance tests (10); T-HE-9 (direct HE) is S2. Ticks allow +-1 for float accumulation. Weapon rows copy
-// data/weapons.csv (mortar_81 exactly, so the repository's he.weapons.mortar_81 row applies); the rules are
-// the repository's combat_rules.json. Rounds that must land at an exact point use
-// WorldTestAccess::queueRound, which lands them through the same step-5b code as a launched round.
+// Indirect fire, direct HE and HE blast (#186, #187; docs/design/indirect-fire.md). T-HE-1..11 are the
+// design's acceptance tests (10; T-HE-7's direct-HE half is in T-HE-9). Ticks allow +-1 for float
+// accumulation. Weapon rows copy data/weapons.csv (mortar_81 exactly, so the repository's
+// he.weapons.mortar_81 row applies); the rules are the repository's combat_rules.json. Rounds that must land
+// at an exact point use WorldTestAccess::queueRound, which lands them through the same step-5b code as a
+// launched round.
 
 #include <doctest/doctest.h>
 
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -25,8 +27,10 @@ namespace {
 
 const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-    "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n"       // 0: as data/weapons.csv
-    "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // 1
+    "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n"            // 0: as data/weapons.csv
+    "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"       // 1
+    "cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9\n" // 2: as data/weapons.csv
+    "agl_40,G-40 grenade launcher,he,1800,60,0.30,0.10,10,0,2,2\n";    // 3: as data/weapons.csv
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
@@ -36,9 +40,11 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"  // 3
                      "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                    // 4: top 2
                      "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                 // 5: top 4
-                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n";      // 6
+                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"       // 6
+                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"         // 7
+                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n";    // 8
 
-enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar };
+enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar, Tank120, Grenadiers };
 constexpr std::uint32_t kMortar81 = 0;
 
 std::string repoCombatRules() {
@@ -585,4 +591,164 @@ TEST_CASE("T-HE-11: a mortar duel is deterministic and replays") {
     CHECK(impacts == 20);
     CHECK(duel(42) == a);
     CHECK(duel(43) != a); // the scatter and the blast rolls follow the seed
+}
+
+// ---- Direct HE (#187, indirect-fire.md 4) ----
+
+namespace {
+constexpr std::uint32_t kCannon120 = 2;
+constexpr std::uint32_t kAgl40 = 3;
+
+// Impact point I relative to the target T, split into a (along the line of fire S -> T) and b (across it).
+std::pair<Scalar, Scalar> alongAcross(Vec2 s, Vec2 t, Vec2 i) {
+    const Vec2 d = t - s;
+    const Vec2 u = d * (Scalar(1) / length(d));
+    const Vec2 v{-u.y, u.x};
+    const Vec2 r = i - t;
+    return {r.x * u.x + r.y * u.y, r.x * v.x + r.y * v.y};
+}
+} // namespace
+
+TEST_CASE("T-HE-9: an MBT fires HE at infantry: scatter, Shot + Impact, blast suppression only") {
+    Field f;
+    const std::uint32_t tank = f.spawn(0, {101, 501}, Tank120);
+    const std::uint32_t man = f.spawn(1, {701, 501}, Man); // 600 m east, unarmed
+    const std::uint32_t eye = f.spawn(0, {701, 601}, Man); // spots the man for side 0 (the tank's R is 360 m)
+    const Vec2 s{101, 501}, t{701, 501};
+    WorldTestAccess::place(f.w, tank, s);
+    WorldTestAccess::place(f.w, man, t);
+    WorldTestAccess::place(f.w, eye, {701, 601});
+    int shots = 0, impacts = 0, coverHits = 0;
+    while (f.w.tick() < 3000) {
+        WorldTestAccess::setSuppression(f.w, man, 0, SuppressionState::None, 0, std::nullopt);
+        f.w.step();
+        for (const auto& e : f.w.events()) {
+            shots += e.type == CombatEventType::Shot && e.shooter == tank ? 1 : 0;
+            coverHits += e.type == CombatEventType::CoverHit ? 1 : 0;
+            if (e.type != CombatEventType::Impact) continue;
+            ++impacts;
+            CHECK_FALSE(e.indirect);
+            CHECK(e.shooter == tank);
+            CHECK(e.weapon == kCannon120);
+            // 6.4: s = 1 + 5 x 600 / 3000 = 2 m along, 2 x deflection_ratio 0.5 = 1 m across.
+            CHECK(std::abs(e.at.x - t.x) <= 2.0f);
+            CHECK(std::abs(e.at.y - t.y) <= 1.0f);
+            // 5.3 only: 10 x (1 - d / 30) x supp_mult(none) 1, no "fired at" points (combat.md 4.1 rule 1),
+            // lastThreat = the shooter.
+            const Scalar d = length(e.at - t);
+            CHECK(f.w.soldierSuppression(man) == doctest::Approx(10 * (1 - d / 30)).epsilon(1e-4));
+            REQUIRE(f.w.soldierLastThreat(man));
+            CHECK(*f.w.soldierLastThreat(man) == s);
+        }
+    }
+    // 8 rounds a minute = one per 150 ticks: 20 in 3,000 ticks, 19 if the first shot slips past tick 150.
+    CHECK(shots >= 19);
+    CHECK(shots <= 20);
+    CHECK(impacts == shots);
+    CHECK(coverHits == 0);
+}
+
+TEST_CASE("T-HE-9: an MBT against an MBT keeps the built armour-piercing shot") {
+    Field f;
+    const std::uint32_t tank = f.spawn(0, {101, 501}, Tank120);
+    const std::uint32_t enemy = f.spawn(1, {701, 501}, Mbt); // front 10 < ke_pen 26
+    WorldTestAccess::place(f.w, tank, {101, 501});
+    WorldTestAccess::place(f.w, enemy, {701, 501});
+    int shots = 0, hits = 0, impacts = 0;
+    while (f.w.tick() < 1500) {
+        f.w.step();
+        for (const auto& e : f.w.events()) {
+            shots += e.type == CombatEventType::Shot && e.shooter == tank ? 1 : 0;
+            hits += e.type == CombatEventType::Hit && e.target == enemy ? 1 : 0;
+            impacts += e.type == CombatEventType::Impact ? 1 : 0;
+        }
+    }
+    CHECK(shots > 0);
+    CHECK(hits > 0);
+    CHECK(impacts == 0);
+    CHECK(f.w.soldierHp(enemy) == doctest::Approx(1000 - 9 * hits));
+}
+
+TEST_CASE("Direct HE: agl_40 (delivery direct) fires, and the spread grows by 1 / acc_mult") {
+    // Grenadiers (side 0, soldiers 0-3) 200 m west of an unarmed man: calm s = 2 + 13 x 200 / 1800.
+    const auto run = [](bool pinned, Scalar& maxAlong) {
+        Field f;
+        const std::uint32_t gl = f.spawn(0, {101, 501}, Grenadiers);
+        const std::uint32_t man = f.spawn(1, {301, 501}, Man);
+        Vec2 at[4];
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            at[k] = {101, Scalar(495 + 4 * k)};
+            WorldTestAccess::place(f.w, gl + k, at[k]);
+        }
+        const Vec2 t{301, 501};
+        WorldTestAccess::place(f.w, man, t);
+        const Scalar calm = 2 + 13 * Scalar(200) / 1800; // d differs by < 0.1 m between the four men
+        const Scalar s = pinned ? calm / Scalar(0.3) : calm;
+        int impacts = 0;
+        maxAlong = 0;
+        while (f.w.tick() < 2000) {
+            // Held in place (a squad taking cover would walk off), so S and T are known at every shot.
+            for (std::uint32_t k = 0; k < 4; ++k) {
+                WorldTestAccess::place(f.w, gl + k, at[k]);
+                if (pinned)
+                    WorldTestAccess::setSuppression(f.w, gl + k, 70, SuppressionState::Pinned, f.w.tick(),
+                                                    std::nullopt);
+            }
+            WorldTestAccess::place(f.w, man, t);
+            f.w.step();
+            for (const auto& e : f.w.events()) {
+                CHECK(e.type != CombatEventType::CoverHit);
+                if (e.type != CombatEventType::Impact) continue;
+                REQUIRE(e.shooter >= gl);
+                REQUIRE(e.shooter < gl + 4);
+                ++impacts;
+                CHECK_FALSE(e.indirect);
+                CHECK(e.weapon == kAgl40);
+                const auto [a, b] = alongAcross(at[e.shooter - gl], t, e.at);
+                CHECK(std::abs(a) <= s * 1.001f);
+                CHECK(std::abs(b) <= s * 0.5f * 1.001f);
+                maxAlong = std::max(maxAlong, std::abs(a));
+            }
+        }
+        CHECK(impacts > 50);
+        return calm;
+    };
+    Scalar calmMax = 0, pinnedMax = 0;
+    const Scalar calm = run(false, calmMax);
+    run(true, pinnedMax);
+    CHECK(pinnedMax > calm); // P(|a| <= calm) per shot is 1 - 0.7^2 = 0.51 when pinned
+}
+
+TEST_CASE("Direct HE: agl_40 at an armoured target bursts as HE (no armour-piercing shot)") {
+    Field f;
+    const std::uint32_t gl = f.spawn(0, {101, 501}, Grenadiers);
+    const std::uint32_t enemy = f.spawn(1, {301, 501}, Mbt);
+    for (std::uint32_t k = 0; k < 4; ++k)
+        WorldTestAccess::place(f.w, gl + k, {101, Scalar(495 + 4 * k)});
+    WorldTestAccess::place(f.w, enemy, {301, 501});
+    int impacts = 0, hits = 0, roof = 0;
+    while (f.w.tick() < 1000) {
+        f.w.step();
+        for (const auto& e : f.w.events()) {
+            if (e.type == CombatEventType::Impact) {
+                ++impacts;
+                roof += length(e.at - Vec2{301, 501}) <= 0.5f ? 1 : 0; // vehicle_hit_m
+            }
+            hits += e.type == CombatEventType::Hit && e.target == enemy ? 1 : 0;
+        }
+    }
+    CHECK(impacts > 20);
+    CHECK(hits == roof); // a roof hit only within vehicle_hit_m (5.4)
+    CHECK(f.w.soldierSuppression(enemy) == 0);
+}
+
+TEST_CASE("Combat rules: a suppression state's acc_mult must be greater than 0") {
+    std::string text = repoCombatRules();
+    constexpr std::string_view pinned = "\"acc_mult\": 0.3,";
+    const auto at = text.find(pinned);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, pinned.size(), "\"acc_mult\": 0.0,");
+    DataLoadResult r;
+    parseCombatRulesJson(text, "combat_rules.json", r);
+    CHECK_FALSE(r.ok());
 }
