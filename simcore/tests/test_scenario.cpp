@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "simcore/map.h"
@@ -258,6 +259,32 @@ TEST_CASE("demo skirmish: mirrored forces close, fight, and replay identically")
         dead[end.soldierOwner(i) == 0 ? 0 : 1] += !end.soldierAlive(i);
     CHECK(dead[0] > 0); // both sides take losses: neither line is out of range of the other
     CHECK(dead[1] > 0);
+}
+
+TEST_CASE("T-DEMO-1: toy demo, seeds 1-40: no Shot before the advance at tick 40 (vehicles.md 10.7)") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        CAPTURE(seed);
+        World w({.seed = seed, .data = &r.tables});
+        REQUIRE(submitDemoSkirmish(w, r.tables));
+        std::uint32_t shots = 0;
+        while (w.tick() < 40) {
+            w.step();
+            for (const auto& e : w.events())
+                shots += e.type == CombatEventType::Shot;
+        }
+        CHECK(shots == 0);
+        if (seed == 1) { // the MBTs start 1,120 m apart (spawn jitter +-1 m per axis)
+            std::optional<Vec2> mbt[2];
+            for (const Squad& s : w.squads())
+                if (r.tables.units[w.soldierUnitType(s.members[0])].unitClass == UnitClass::Mbt)
+                    mbt[s.owner] = s.destination; // the spawn centre until the tick-40 Move
+            REQUIRE(mbt[0]);
+            REQUIRE(mbt[1]);
+            CHECK(double(mbt[1]->y - mbt[0]->y) == doctest::Approx(1120.0));
+        }
+    }
 }
 
 TEST_CASE("demo skirmish: refuses data without its units and queues nothing") {
