@@ -90,7 +90,7 @@ lies in [2, 14.8] m; `side` in ±(0.5 + 2.5 × 0.5) = ±1.75 m. The puff lands u
 | rocket | `at_rocket` | every Shot, with smoke trail | 1 | 3 m × 15 cm | 150 | 2.0 |
 | missile | ATGMs, `loiter_munition`, SAMs | every Shot, with smoke trail | 1 | 2 m × 15 cm | 250 | 2.0 |
 | mortar, howitzer, mlrs | indirect `he` weapons | none (they use `RoundLaunched` / `Impact`) | 1 | – | – | – |
-| none | `breach_charge` | draws nothing (not built) | | | | |
+| none | `breach_charge` | none: the class draws **nothing at all** (no tracer, flash, impact puff or hit look; a `none` Shot is skipped after pairing). Not built in the sim | | | | |
 
 ### 3.2 Which Shots draw a tracer
 Each soldier keeps a **shot counter** n (presentation memory, 0 at the start of the battle, +1 for each
@@ -136,8 +136,8 @@ On a Shot from a shown shooter, at the muzzle, pointing along the shot line:
 | autocannon | 1.2 m | 0.05 s × 2 | 1.5 m | yes | yes |
 | tank_gun | 4.0 m | 0.08 s × 1 | 8 m dust ring on the ground around the vehicle | yes | yes |
 | agl | 0.6 m | 0.05 s × 1 | 0.8 m | no | no |
-| rocket | 1.5 m + backblast | 0.08 s × 1 | 3 m behind the firer | yes | yes |
-| missile | 1.5 m | 0.1 s × 1 | 4 m launch cloud | yes | yes |
+| rocket | 1.5 m | 0.08 s × 1 | `smoke_m` 3 m, drawn as a backblast cloud behind the firer | yes | yes |
+| missile | 1.5 m | 0.1 s × 1 | `smoke_m` 4 m, drawn as a launch cloud around the firer | yes | yes |
 
 - The flash is a star-shaped emissive sprite of `flash_m` across, random roll per flash. With
   `visual_rounds` > 1 the flashes repeat 0.07 s apart (a burst).
@@ -237,7 +237,7 @@ column at 0.7 × `column_m`, decal kept.
 For each blast, with D = distance from I to the focus:
 ```
 A = shake × max(0, 1 − D / shake_radius_m)² × H(h)
-H(h) = 1 for h ≤ 100 m, 0 for h ≥ 600 m, (600 − h) / 500 between      # vfx.json → camera
+H(h) = 1 for h ≤ F, 0 for h ≥ N, (N − h) / (N − F) between   # F = camera.shake_full_below_m (100), N = camera.shake_none_above_m (600)
 ```
 The shake decays linearly from A to 0 over `shake_s`. Several at once: the camera uses the **largest**
 current amplitude, never the sum. A = 1 means ±0.5° pitch and yaw at 12 Hz plus ±0.3 m vertical.
@@ -364,7 +364,7 @@ Step 4,210. An ADC `gpmg_762` gunner S (shown, shot counter n = 6) fires at an E
 in the same step an EDP rifleman R, hidden in a wood, fires at an ADC rifleman Q 250 m away, and an ADC
 `mortar_81` round lands 20 m from three EDP men, catching one. Events (in list order):
 `Shot(S→T, gpmg)`, `Shot(R→Q, rifle)`, `Hit(R→Q, rifle)`, `Hit(tube→U, mortar_81)`, `Impact(tube,
-mortar_81, I, indirect)`, then in the apply step `Kill(R→Q)`, `Kill(tube→U)`.
+mortar_81, I, indirect)`, then, in the apply step of the **same** step (same `events()` list, `combat.md` §5 step 6), `Kill(R→Q)`, `Kill(tube→U)`.
 - `Shot(S→T)`: no CoverHit, no direct Impact, no Hit for (S, T) → **miss**. n = 6, 6 mod 2 = 0 → **tracer**,
   red-orange, 6 m × 4 cm. d to M ≈ 300 + over. t_f = min(≈ 306 / 850, 0.6) ≈ 0.36 s. Muzzle: 3 flashes
   0.07 s apart, light (if within the 16 nearest). After 0.36 s a soil puff at M of 0.6 m (0.5 × 1.2).
@@ -397,7 +397,7 @@ them with `vfx.json` loaded:
   (ke_pen 5) on `edp_mbt` (front 20) → bounce; `cannon_120` (ke_pen 26) on `adc_ifv` (front 8) →
   penetration; `cannon_120` on `adc_mbt` (26 ≥ 24) → penetration (the sim's rule is `pen < armour` = no
   damage).
-- **T-VFX-7 camera shake.** The three numbers of §5.2: 0.1, 0.05, 0.567 (± 0.001); D ≥ radius → 0;
+- **T-VFX-7 camera shake.** The three numbers of §5.2 (0.1, 0.05, 0.567) and the `mortar_81` one of §9 (0.015625) (± 0.001); D ≥ radius → 0;
   h = 1,500 → 0; two shakes 0.1 and 0.3 → 0.3.
 - **T-VFX-8 drop ladder.** With `impacts_live` full of miss puffs, a new cover hit spawns and a miss puff
   goes; with it full of cover puffs, a new miss puff is dropped; a blast always spawns.

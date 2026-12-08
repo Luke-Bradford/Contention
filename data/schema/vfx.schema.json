@@ -14,8 +14,10 @@
       "type": "object",
       "required": ["tracer_every", "visual_rounds", "tracer", "speed_mps", "max_flight_s", "muzzle", "impact_scale"],
       "additionalProperties": false,
+      "if": {"properties": {"tracer_every": {"minimum": 1}}},
+      "then": {"properties": {"tracer": {"type": "object"}}},
       "properties": {
-        "tracer_every": {"type": "integer", "minimum": 0, "description": "Every Nth Shot event of a shooter draws a tracer (combat-vfx.md 3.2); 0 = never. Needs tracer non-null when > 0."},
+        "tracer_every": {"type": "integer", "minimum": 0, "description": "Every Nth Shot event of a shooter draws a tracer (combat-vfx.md 3.2); 0 = never. When > 0, tracer must be an object (enforced by the if/then above)."},
         "visual_rounds": {"type": "integer", "minimum": 1, "maximum": 5, "description": "Muzzle flashes per Shot event (a burst look, 3.3)."},
         "tracer": {
           "oneOf": [

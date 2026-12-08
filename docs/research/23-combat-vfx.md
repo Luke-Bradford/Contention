@@ -45,7 +45,7 @@ look the numbers start from, and how sure we are of each.
 - [Tracer ammunition (Wikipedia)](https://en.wikipedia.org/wiki/Tracer_ammunition)
 - [army.ca: how common are tracer rounds](https://army.ca/forums/threads/how-common-are-tracer-rounds.145365/page-2)
 - [accuratereloading.com .50 cal forum (burn-out, anecdotal)](https://forums.accuratereloading.com/eve/forums/a/tpc/f/619104082/m/9581001652)
-- [7.62×54mmR (Wikipedia)](https://wikipedia.com/wiki/7.62x54mmR)
+- [7.62×54mmR (Wikipedia)](https://en.wikipedia.org/wiki/7.62%C3%9754mmR)
 - [RUAG tracer ammunition catalogue](https://issuu.com/ruagcom/docs/tracer_ammunition_en_low)
 - [Nammo 7.62 mm NATO tracer, non-toxic (green)](https://www.nammo.com/products/ammunition/small-caliber-ammunition/7-62mm-series/7-62-mm-x-51-nato-tracer-non-toxic-9/)
 - [Soviet 7.62×54R headstamps (T-46 green tip)](https://sks-files.com/Pictures/Russian/FAQ/Russian_Soviet_7_62x54r_headstamps.pdf)
