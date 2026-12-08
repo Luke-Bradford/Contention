@@ -144,7 +144,8 @@ O spots T  ⇔  opacity(O, T) < 1  and  distance(O, T) ≤ R
 
 Spot ranges (`unit_classes`): infantry and engineers 400 m by eye; MBT and IFV 600 m (sights),
 APC and AA 500 m, trucks and artillery 300 m. Signatures: infantry 1.0, trucks and APCs 2.0, IFVs and
-AA 2.2, MBTs and artillery 2.5. Units with better optics (recon) need a per-unit column; a later issue.
+AA 2.2, MBTs and artillery 2.5. Units with better optics (recon teams, snipers) override the spot range
+and the stationary posture per unit: §2.6 (#325).
 
 ### 2.2 When it runs
 - Every `spotting.update_every_ticks` (5) ticks, on ticks where `tick % 5 == 0`, every living ground
@@ -200,6 +201,144 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
   is *behind* T and gives no concealment (3.1 is directional): R = 240 m ≥ 200 m. Found in #83.
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
   between them: no `Shot` events in 400 ticks. Remove the buildings: shots begin within 5 ticks.
+
+### 2.6 Recon optics: per-unit spot range and stationary posture (#325, designed)
+Spot range and signature are per **class** (§2.1), so a recon team spots like a rifleman. Recon teams and
+snipers carry binoculars, spotting scopes, laser rangefinders and hand-held thermals, and are trained to sit
+still and unseen; that is their whole job in the slice ("see first: sit in a hedge, spot for the mortar",
+`slice.md` §2.1). Research: `docs/research/34-recon-optics.md`.
+
+**Data** (`combat_rules.json` → `optics`; a new block, so the validator learns it first, #421):
+```json
+"optics": {
+  "doc": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (combat.md 2.6, #325).",
+  "units": {
+    "adc_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+    "...": {}
+  }
+}
+```
+Each entry has `spot_range_m` (> 0, ≤ 2,000) and may have `stationary_posture` (> 0, ≤ 1; absent = `posture.stationary`). A key of
+`units` must be a `units.csv` id whose class is not air (air units are outside ground spotting, §2.1). A unit
+not in `units` uses its class's values, exactly as today; so does a generic squad (no unit type).
+
+**Rules** (only these two lines of §2.1 change):
+```
+eye(O)     = optics.units[type(O)].spot_range_m       if type(O) is listed, else unit_classes[class(O)].spot_range_m
+stationary(T) = optics.units[type(T)].stationary_posture if type(T) is listed with that key, else posture.stationary
+R = eye(O) × signature(class(T)) × posture(T) × (1 − concealment(T vs O)) × (1 − min(opacity(O, T), 1))
+```
+- `eye(O)` replaces the class spot range **everywhere the class spot range is read for an observer**: §2.2
+  spotting, the elevated observer (`buildings.md` §7.2: `eye(O) × elevated_spot_mult`), and an indirect
+  squad's **observed** check (`indirect-fire.md` §3.3: some living soldier of the side within `eye(o)` of the
+  point with opacity < 1). So a recon team is a forward observer for the side's mortar: a guided round is
+  final when the point is observed at launch, an adjusting tube narrows on observed impacts.
+- `stationary(T)` replaces `posture.stationary` (0.6) only. Firing (2.0), pinned (0.4) and moving (1.0, times
+  the pace's `posture_mult`) are unchanged and keep their order (§2.1: first that applies). A pinned recon
+  soldier (0.4) is a little easier to see than a still one (0.35): he is reacting to fire the enemy already
+  knows about. Accepted.
+- Signature (class) is not overridden: a recon team is four men, as visible as four riflemen once it moves.
+- Spotting stays shared by the side (§2.2): what the recon team sees, every shooter and the commander see.
+
+**Values:**
+
+| Unit | Class | `spot_range_m` | `stationary_posture` | Why |
+| --- | --- | --- | --- | --- |
+| `adc_recon_team` Pathfinder Team | infantry | 600 | 0.35 | binoculars, rangefinder, thermal; fieldcraft |
+| `edp_recon_team` Scout Team | infantry | 600 | 0.35 | the same |
+| `dsa_recon_team`, `iof_recon_team` | infantry | 600 | 0.35 | the same |
+| `psa_drone_team` Drone Recon Team | infantry | 600 | 0.35 | the same optics; its quadcopters are a later system (air spotting) |
+| `edp_sniper` Sniper Pair | infantry | 600 | 0.30 | spotting scope; two men in ghillie suits hide better than four |
+| `scu_raid_group` Raid Group | truck | 600 | – (absent: `posture.stationary`) | mast optics; a vehicle does not hide like a man |
+
+Vehicle sights stay class values (MBT and IFV 600, APC and AA 500): their thermal sights already see as
+far as recon here, and the lone-tank overwatch problem (`opponent-ai.md` §14.4) says not to make tanks see
+further. UAVs are air units and outside ground spotting; drones are M6+.
+
+**Why 600 and 0.35. Realism:** magnified optics multiply the range at which a man-sized target resolves
+several times over the naked eye (Johnson's criteria; our estimate for 7–10× optics is 2–3× the eye's range, research §2).
+**Fun first wins:** map 01 is about 1 km across and the game's eye is already compressed (400 m); 600 m
+(1.5×) equals a tank's sights and reaches from the hedge line at y 300 (§2.7) to the farm (318 m) and the ridge (456 m).
+Measured on the slice (AI vs AI, 100 seeds, scratch prototype of this rule on main `e7922b7`, research §4):
+400 (today) ADC 37 / EDP 63; **600: 41 / 59**; 700: 39 / 61; 800: 31 / 69; 500: 33 / 67 (on `543987d`,
+before #407: 46 / 54 today, 600 → 46 / 53, 700 → 32 / 68, 800 → 39 / 61). 600 moves neither build toward
+EDP (550 and 650, measured on `543987d` only, are as neutral there) (85 of 100 hashes change and 26 winners flip on `e7922b7`, so it is a real
+change that nets out, not an inert one). Above it EDP gains through its adjusting heavy mortar: on
+`543987d`, 800 m for EDP's scouts alone gives EDP 61 wins, and 54 when the mortar's observed check keeps
+400 m. Quiet tails (`opponent-ai.md` §14.6's metric) fall too: 28 → 24 of 100 at 600. **0.35** makes a still recon team in a hedge invisible to a rifleman beyond 56 m
+(96 m at 0.6) and in the open beyond 140 m (240 m): it sees a still enemy squad in the open at 360 m and is
+seen at 140 m. The enemy finds it by walking into it, or when it fires (firing posture 2.0 is unchanged:
+320 m from a hedge).
+
+**What the AI does with it** (`opponent-ai.md` §5.5): nothing new. Recon stays a line squad in the group,
+and its eye helps the group and the mortar. The stationary posture alone barely touches AI vs AI (100 slice
+seeds on `e7922b7`: 5 hashes change, 37 / 63 → 38 / 62; on `543987d` none): the AI's recon team is almost
+always moving or firing when it matters. It is the player's tool: park the team in a hedge and watch.
+Taking recon out of the group (a `Support`-like job at the stage line) was measured and rejected: research §4.
+
+### 2.7 Worked examples (optics, map 01 slice)
+Positions in metres. Pathfinder Team (`adc_recon_team`) still in a hedge at (512 m, 300 m), 220 m south of
+the village centre (512 m, 520 m); an EDP Motor Rifle Squad still on the village's urban ground
+(concealment 0.25) at least 3 cells (6 m) from any building or hedge, so no feature adds concealment; clear
+rays (opacity 0) unless said.
+- **Pathfinders see the squad:** R = 600 × 1.0 × 0.6 × (1 − 0.25) = **270 m** ≥ 220 m → spotted. An ADC
+  rifle squad in the same hedge: 400 × 0.6 × 0.75 = **180 m** → not spotted. (Were the squad next to a
+  building, concealment 0.5: 600 × 0.6 × 0.5 = 180 m → not spotted either.)
+- **The squad does not see the Pathfinders:** hedge concealment 0.6 (the hedge is within 2 cells of them,
+  on the ray toward the village): R = 400 × 1.0 × 0.35 × (1 − 0.6) = **56 m** (without #325: 96 m) → not
+  spotted. If the Pathfinders fire: 400 × 2.0 × 0.4 = **320 m** → spotted at the next spotting tick. If they
+  get up and move: 400 × 1.0 × 0.4 = 160 m → still unseen at 220 m.
+- **The mortar:** the ridge centre (690 m, 720 m) is √(178² + 420²) = **456 m** from the Pathfinders. If
+  the ray's opacity is < 1, the ridge is **observed** (456 ≤ 600; today 456 > 400 is not): ADC's guided
+  rounds on the ridge land at `spread_final_m`.
+- **Upstairs:** the Pathfinders garrisoned in an upper storey (elevated, `buildings.md` §7.2): eye =
+  600 × 1.2 = **720 m**.
+- **A Sniper Pair still in the open** seen by a rifleman: 400 × 1.0 × 0.30 = **120 m**; moving 400 m.
+
+### 2.8 Tests the sim must pass (optics)
+Open 512 × 128 grid (2 m cells; positions below in cells), no features unless said, `combat_rules.json` as
+shipped plus the §2.6 rows; spotting every 5 ticks. **Every listed unit is armed** (`units.csv`), and a
+soldier that fires takes the firing posture: at tick 0 every typed squad in these tests gets `SetFireMode`
+`HoldFire` (`orders.md` §2, §4), so nobody fires. Distances are to the **nearest member** of a squad; a typed
+squad spawns in formation around its spawn point, so each case keeps at least 15 m of margin.
+- **T-OPT-1 (eye):** ADC `adc_recon_team` spawned at (10, 64), heading (1, 0); EDP generic infantry squad,
+  one soldier, stationary at (260, 64) (500 m). R = 600 × 0.6 = 360 m < 500: not spotted after 20 ticks.
+  A fresh run with the target at (175, 64) (330 m): spotted by tick 5 (R 360 ≥ 330). Isolation: the same
+  two runs with `adc_rifle_squad` in place of the recon team: at 330 m **not** spotted in 20 ticks
+  (R = 240 m); a third run at (110, 64) (200 m): spotted by tick 5.
+- **T-OPT-2 (stationary posture):** EDP `edp_recon_team` spawned at (10, 64) with heading (1, 0) (facing the observer), so its
+  formation trails away from the observer and every member is at least 160 m from it; ADC generic infantry
+  squad, one soldier, at (90, 64) (160 m from the spawn point). R = 400 × 1.0 × 0.35 = 140 m < 160: never
+  spotted in 200 ticks. Isolation 1: the same with `edp_rifle_squad` in place of the recon team (R = 400 ×
+  0.6 = 240 m): spotted by tick 5. Isolation 2: at tick 100 order the recon team to move east toward the
+  observer at normal pace (`posture_mult` 1.0): spotted at the first spotting tick after its members have
+  moved (R = 400 m).
+- **T-OPT-3 (pinned and firing unchanged):** unit test on the posture value for a listed unit: stationary
+  → 0.35, pinned → 0.4, firing → 2.0, moving → 1.0 × the pace's `posture_mult`; for an unlisted unit and a
+  generic squad → 0.6, 0.4, 2.0, 1.0 × pace.
+- **T-OPT-4 (observed):** ADC `adc_guided_mortar` at (10, 20), ADC `adc_recon_team` at (10, 64), fire
+  mission at (260, 64): 500 m from the recon team, √(250² + 44²) × 2 ≈ 508 m from the mortar (inside its
+  range band, and beyond its own crew's 400 m eye). `observed` is true at launch (500 ≤ 600) and the round
+  uses `spread_final_m`. Isolation: `adc_rifle_squad` in place of the recon team: not observed (500 > 400,
+  and the crew is 508 m away), `spread_first_m`. Elevated: one assert that an upper-storey recon soldier's
+  eye is 600 × 1.2 = 720 (`buildings.md` §7.2's tests cover the multiplier).
+- **T-OPT-5 (data):** `optics` is optional; absent = no unit listed. In an entry `spot_range_m` is required
+  and `stationary_posture` optional (absent = `posture.stationary`, so it follows that value if it
+  changes). Load errors: an unknown key in an entry; `spot_range_m` missing, 0 or 2,001;
+  `stationary_posture` 0 or 1.01. The unit-id checks are cross-file and run after `units.csv` and
+  `combat_rules.json` are both loaded (as the validator does, #421): an id that is not a `units.csv` id, or
+  an air-class unit, is a load error. **Hash:** the entries go into `DataTables::contentHash` only when at
+  least one unit is listed (nothing is added for an absent or empty block), so a data set without entries
+  gives every reference hash bit for bit as a build without §2.6.
+
+**Hashes:** with the shipped rows the content hash changes, so every `--data` run's hash moves once. Only
+runs with a listed unit behave differently: the slice (both recon teams) and the map 01 battle file
+(`battle_assault_example.json`, an `adc_recon_team`). Demo, armed, AI vs AI, mortar duel and the others
+have no listed unit: same outcomes, only the hash differs.
+
+**Readers of the eye outside the sim.** The HUD's sight ring (Unreal
+`ContentionHUDOverlays.cpp` draws it from the class spot range today) must show `eye(O)`: the sim exposes
+it per soldier (a public accessor on `World`), and the Unreal lane switches the ring to it (#425).
 
 ---
 
