@@ -1,0 +1,32 @@
+# Unit models: sources and licences (#360, ADR-0009)
+
+The slice unit models are **made by script on the build machine and never committed**: only the scripts
+below are in git. The generated files (`Saved/Units/*.fbx`, camo PNGs) and the Unreal assets
+(`Content/Units/**`) live outside git (`Content/` is Perforce).
+
+| Output | Made by | Inputs | Licence of inputs |
+|---|---|---|---|
+| `SK_Soldier_<faction>_<n>` (body, uniform, boots, helmet, vest, pouches, ID marks) | `tools/unreal/soldier_meshes.py` (Blender) reusing `tools/art/soldier/soldier.py` | MPFB 2 body (MakeHuman base mesh), MakeHuman system asset pack: `male_casualsuit05`, `shoes03`; helmet, vest, pouches, tape built from primitives in script | MakeHuman / MPFB assets: **CC0**. Script-built parts: self-made (project licence) |
+| `SM_Rifle_<faction>` | same script (split out of the soldier) | primitives in `soldier.py` | self-made |
+| Soldier camouflage textures | `tools/art/camo.py` | procedural (seeded noise) | self-made |
+| `SM_<unit>_Hull`, `SM_<unit>_Turret` (MBT, IFV, APC 8x8, LTV per faction) | `tools/unreal/vehicle_meshes.py` (Blender) | primitives only; fictional shapes (ADR-0008, no real vehicle copied) | self-made |
+| `T_VehicleCamo_edp` | `tools/unreal/vehicle_camo.py` → `tools/art/camo.py` | procedural | self-made |
+| `M_Unit`, `MI_*` | `tools/unreal/setup_units.py` (Unreal Python) | engine material expressions, engine `WhiteSquareTexture` | engine content |
+| `Anims_<faction>_<n>/A_Idle`, `A_Walk`, `A_Death0..4` | `setup_units.py` (IK retarget batch) | the template mannequin animations already in the project's `Content/` (`MF_Rifle_Idle_ADS`, `MF_Rifle_Walk_Fwd`, `MM_Death_*`) | Epic Games content, licensed for use in Unreal Engine projects; retargeted copies stay in `Content/` (Perforce), never in git |
+
+No marketplace/Fab assets, Megascans, real trademarks or logos are used. Faction names and markings come
+from `data/factions.json` (fictional, ADR-0008).
+
+## Rebuild
+
+```powershell
+python tools/art/camo.py --out Saved/Units/camo
+python tools/unreal/vehicle_camo.py --out Saved/Units/camo
+blender -b -P tools/unreal/soldier_meshes.py -- --out Saved/Units --camo Saved/Units/camo
+blender -b -P tools/unreal/vehicle_meshes.py -- --out Saved/Units
+D:\UE\5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe <checkout>\Contention.uproject -run=pythonscript `
+    -script="<checkout>\tools\unreal\setup_units.py" -unattended -nosplash
+```
+
+The game falls back to the template mannequins and box placeholders for any faction or vehicle whose
+assets are missing, so a checkout without them still runs.

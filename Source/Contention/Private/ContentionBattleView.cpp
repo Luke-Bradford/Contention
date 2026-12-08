@@ -12,6 +12,7 @@
 #include "ContentionMapView.h"
 #include "ContentionOverlay.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionUnitArt.h"
 #include "ContentionVfxComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -69,6 +70,56 @@ bool IsVehicle(simcore::UnitClass C)
 	return C != simcore::UnitClass::Infantry && C != simcore::UnitClass::Engineer;
 }
 
+// The model rifle in the hand bone's frame (#360): cm and degrees, tuned by eye on the retargeted rifle idle (a
+// Contention.LookDev side view: muzzle forward, magazine down). Contention.RifleInHand changes it live (look-dev only),
+// bumping the generation so drawn rifles move.
+FTransform GRifleInHand(FRotator(0.f, -90.f, 0.f), FVector(0.f, 0.f, 0.f));
+int32 GRifleTuning = 1;
+
+constexpr float VehicleTurnDegPerSec = 120.f; // hull: follows the sim's heading, smoothed between ticks
+constexpr float TurretDegPerSec = 60.f;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice RifleInHandCommand(TEXT("Contention.RifleInHand"),
+	TEXT("Contention.RifleInHand <x> <y> <z> <pitch> <yaw> <roll>: place the model soldiers' rifles in the hand bone's "
+		 "frame (cm, degrees). Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		float V[6] = {};
+		bool bOk = Args.Num() == 6;
+		for (int32 I = 0; bOk && I < 6; ++I)
+		{
+			bOk = LexTryParseString(V[I], *Args[I]) && FMath::IsFinite(V[I]) && FMath::Abs(V[I]) <= 360.f;
+		}
+		if (!bOk)
+		{
+			Out.Log(TEXT("usage: Contention.RifleInHand <x> <y> <z> <pitch> <yaw> <roll> (each within +-360)"));
+			return;
+		}
+		GRifleInHand = FTransform(FRotator(V[3], V[4], V[5]), FVector(V[0], V[1], V[2]));
+		++GRifleTuning;
+	}));
+#endif
+
+// A look-dev lineup (#360): every faction's soldier variants and every vehicle model, standing still in rows at a sim
+// point, outside the sim (they are not soldiers: no hash, no orders). Set by Contention.LookDev, built on the next tick.
+TOptional<FVector2f> GLookDevAt;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevCommand(TEXT("Contention.LookDev"),
+	TEXT("Contention.LookDev <x> <y>: stand every unit model in rows facing south at this sim point (metres): soldiers "
+		 "3 m apart, then vehicles 12 m apart 8 m north. Look-dev only; the sim never sees them."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FVector2f At;
+		if (Args.Num() != 2 || !LexTryParseString(At.X, *Args[0]) || !LexTryParseString(At.Y, *Args[1])
+			|| !FMath::IsFinite(At.X) || !FMath::IsFinite(At.Y) || FMath::Abs(At.X) > 1e5f || FMath::Abs(At.Y) > 1e5f)
+		{
+			Out.Log(TEXT("usage: Contention.LookDev <x> <y> (sim metres)"));
+			return;
+		}
+		GLookDevAt = At;
+	}));
+#endif
+
 // A burst of consecutive frames (#341): proof that a short-lived effect is drawn, where one still rarely catches it.
 FString GBurstDir;
 int32 GBurstLeft = 0;
@@ -117,28 +168,43 @@ void AContentionBattleView::BeginPlay()
 {
 	Super::BeginPlay();
 	Subsystem = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
-	BodyMeshes[0] = LoadAsset<USkeletalMesh>(ManneyPath, Loaded);
-	BodyMeshes[1] = LoadAsset<USkeletalMesh>(QuinnPath, Loaded);
-	RifleMesh = LoadAsset<UStaticMesh>(RiflePath, Loaded);
-	IdleAnim = LoadAsset<UAnimSequence>(IdlePath, Loaded);
-	WalkAnim = LoadAsset<UAnimSequence>(WalkPath, Loaded);
+	// Placeholder soldiers for factions with no model yet: the template mannequins, tinted by side.
+	UStaticMesh* PlaceholderRifle = LoadAsset<UStaticMesh>(RiflePath, Loaded);
+	UAnimSequence* PlaceholderIdle = LoadAsset<UAnimSequence>(IdlePath, Loaded);
+	UAnimSequence* PlaceholderWalk = LoadAsset<UAnimSequence>(WalkPath, Loaded);
+	TArray<UAnimSequence*> PlaceholderDeaths;
 	for (const TCHAR* Path : DeathPaths)
 	{
 		if (UAnimSequence* Anim = LoadAsset<UAnimSequence>(Path, Loaded))
 		{
-			DeathAnims.Add(Anim);
+			PlaceholderDeaths.Add(Anim);
+		}
+	}
+	for (const TCHAR* Path : {ManneyPath, QuinnPath})
+	{
+		USkeletalMesh* Mesh = LoadAsset<USkeletalMesh>(Path, Loaded);
+		if (Mesh && PlaceholderIdle && PlaceholderWalk) // the rifle and death animations are optional
+		{
+			FSoldierArt& Art = Placeholders.AddDefaulted_GetRef();
+			Art.Mesh = Mesh;
+			Art.Rifle = PlaceholderRifle;
+			Art.RifleBone = TEXT("HandGrip_R"); // grip socket on SKM_Manny/Quinn_Simple
+			Art.Idle = PlaceholderIdle;
+			Art.Walk = PlaceholderWalk;
+			Art.Deaths = PlaceholderDeaths;
+			Art.bTinted = true;
 		}
 	}
 	Cube = LoadAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cube.Cube"), Loaded);
 	Cylinder = LoadAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), Loaded);
 	ShapeMaterial = LoadAsset<UMaterialInterface>(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"), Loaded);
-	// The mannequins live in Content/ (Perforce), so a fresh git clone has none: draw nothing rather than crash.
-	// The rifle and death animations are optional.
-	bAssetsReady = BodyMeshes[0] && BodyMeshes[1] && IdleAnim && WalkAnim && Cube && Cylinder && ShapeMaterial;
-	if (!bAssetsReady)
+	// Models and mannequins live in Content/ (Perforce), so a fresh git clone has none: draw what there is rather than
+	// crash (soldiers with neither a model nor a mannequin are not drawn).
+	bAssetsReady = Cube && Cylinder && ShapeMaterial;
+	if (!bAssetsReady || Placeholders.Num() == 0)
 	{
 		UE_LOG(LogContention, Error,
-			TEXT("Battle view: placeholder assets missing (see warnings above); the sim runs but nothing is drawn. "
+			TEXT("Battle view: placeholder assets missing (see warnings above); factions without a model are not drawn. "
 				 "Copy the template mannequins into Content/Characters (STATUS.md)."));
 	}
 
@@ -146,6 +212,282 @@ void AContentionBattleView::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCaptureFrom="), CaptureFrom);
 	StartTime = GetWorld()->GetTimeSeconds();
+}
+
+const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::SoldierArtFor(const FString& Faction)
+{
+	if (const TArray<FSoldierArt>* Found = SoldierArts.Find(Faction))
+	{
+		return *Found;
+	}
+	TArray<FSoldierArt>& Arts = SoldierArts.Add(Faction);
+	UStaticMesh* Rifle = nullptr;
+	// The faction's M_Unit instance (camo), set on the component too: the mesh asset's own slot can be the importer's.
+	const FString MaterialPath = ContentionUnitArt::SoldierMaterialPath(Faction);
+	UMaterialInterface* Material =
+		MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *MaterialPath, nullptr, LOAD_NoWarn);
+	if (Material)
+	{
+		Loaded.Add(Material);
+	}
+	for (int32 N = 0; N < ContentionUnitArt::MaxSoldierVariants; ++N)
+	{
+		const FString MeshPath = ContentionUnitArt::SoldierMeshPath(Faction, N);
+		USkeletalMesh* Mesh = MeshPath.IsEmpty() ? nullptr : LoadObject<USkeletalMesh>(nullptr, *MeshPath, nullptr, LOAD_NoWarn);
+		if (!Mesh)
+		{
+			break; // variants are numbered from 0 without gaps
+		}
+		auto Anim = [&](const FString& Name) {
+			return LoadObject<UAnimSequence>(nullptr, *ContentionUnitArt::SoldierAnimPath(Faction, N, Name), nullptr, LOAD_NoWarn);
+		};
+		FSoldierArt Art;
+		Art.Mesh = Mesh;
+		Art.Idle = Anim(ContentionUnitArt::IdleAnim);
+		Art.Walk = Anim(ContentionUnitArt::WalkAnim);
+		for (int32 D = 0; D < ContentionUnitArt::DeathAnimCount; ++D)
+		{
+			if (UAnimSequence* Death = Anim(FString::Printf(TEXT("Death%d"), D)))
+			{
+				Art.Deaths.Add(Death);
+			}
+		}
+		if (!Art.Idle || !Art.Walk)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: %s has no retargeted idle/walk (run tools/unreal/setup_units.py)"),
+				*MeshPath);
+			continue;
+		}
+		if (!Rifle)
+		{
+			Rifle = LoadObject<UStaticMesh>(nullptr, *ContentionUnitArt::RiflePath(Faction), nullptr, LOAD_NoWarn);
+		}
+		Art.Rifle = Rifle;
+		Art.RifleBone = ContentionUnitArt::RifleBone;
+		Art.Material = Material;
+		Loaded.Add(Mesh);
+		Loaded.Add(Art.Idle);
+		Loaded.Add(Art.Walk);
+		for (UAnimSequence* Death : Art.Deaths)
+		{
+			Loaded.Add(Death);
+		}
+		if (Rifle)
+		{
+			Loaded.Add(Rifle);
+		}
+		Arts.Add(MoveTemp(Art));
+	}
+	if (Arts.Num() == 0)
+	{
+		Arts = Placeholders; // no model for this faction (yet): tinted mannequins
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: faction %s drawn with %d %s"), *Faction, Arts.Num(),
+		Arts.Num() > 0 && !Arts[0].bTinted ? TEXT("soldier model variant(s)") : TEXT("placeholder mannequin(s)"));
+	return Arts;
+}
+
+const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(const FString& UnitId)
+{
+	if (const FVehicleArt* Found = VehicleArts.Find(UnitId))
+	{
+		return *Found;
+	}
+	FVehicleArt& Art = VehicleArts.Add(UnitId);
+	const FString HullPath = ContentionUnitArt::VehiclePartPath(UnitId, TEXT("Hull"));
+	const FString TurretPath = ContentionUnitArt::VehiclePartPath(UnitId, TEXT("Turret"));
+	Art.Hull = HullPath.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *HullPath, nullptr, LOAD_NoWarn);
+	Art.Turret = Art.Hull ? LoadObject<UStaticMesh>(nullptr, *TurretPath, nullptr, LOAD_NoWarn) : nullptr; // optional
+	if (Art.Hull)
+	{
+		Loaded.Add(Art.Hull);
+	}
+	if (Art.Turret)
+	{
+		Loaded.Add(Art.Turret);
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s"), *UnitId,
+		Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"));
+	return Art;
+}
+
+void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction)
+{
+	const TArray<FSoldierArt>& Arts = SoldierArtFor(Faction);
+	if (Arts.Num() == 0)
+	{
+		return; // nothing to draw him with
+	}
+	// Placeholders: Manny twice, Quinn once (as before #360); models: variants in turn.
+	const int32 Pick = Arts[0].bTinted && Arts.Num() == 2 ? (Index % 3 == 2 ? 1 : 0) : Index % Arts.Num();
+	const FSoldierArt& Art = Arts[Pick];
+	V.Art = &Art;
+	V.Body = NewObject<USkeletalMeshComponent>(this);
+	V.Body->SetSkeletalMesh(Art.Mesh);
+	V.Body->SetupAttachment(RootComponent);
+	V.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Hundreds of men: pose only those on screen, and animate distant ones at a lower rate.
+	V.Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	V.Body->bEnableUpdateRateOptimizations = true;
+	V.Body->RegisterComponent();
+	if (Art.Material)
+	{
+		for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
+		{
+			V.Body->SetMaterial(M, Art.Material);
+		}
+	}
+	if (Art.bTinted)
+	{
+		for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
+		{
+			UMaterialInstanceDynamic* MID = V.Body->CreateDynamicMaterialInstance(M);
+			MID->SetVectorParameterValue(TEXT("Paint Tint"), SideColour[Side]); // M_Mannequin's paint colour
+			V.Paint.Add(MID);
+		}
+	}
+	if (Art.Rifle)
+	{
+		V.Rifle = NewObject<UStaticMeshComponent>(this);
+		V.Rifle->SetStaticMesh(Art.Rifle);
+		V.Rifle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		V.Rifle->SetupAttachment(V.Body, Art.RifleBone);
+		V.Rifle->RegisterComponent();
+	}
+}
+
+void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId)
+{
+	V.Vehicle = NewObject<USceneComponent>(this);
+	V.Vehicle->SetupAttachment(RootComponent);
+	V.Vehicle->RegisterComponent();
+	const FVehicleArt& Art = VehicleArtFor(UnitId);
+	if (Art.Hull)
+	{
+		// The model (#360): the hull follows the sim's heading, the turret turns toward the target on its own.
+		UStaticMeshComponent* Hull = NewObject<UStaticMeshComponent>(this);
+		Hull->SetStaticMesh(Art.Hull);
+		Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Hull->SetupAttachment(V.Vehicle);
+		Hull->RegisterComponent();
+		V.bModelPaint = true;
+		for (int32 M = 0; M < Hull->GetNumMaterials(); ++M)
+		{
+			V.Paint.Add(Hull->CreateDynamicMaterialInstance(M));
+		}
+		if (Art.Turret)
+		{
+			UStaticMeshComponent* Turret = NewObject<UStaticMeshComponent>(this);
+			Turret->SetStaticMesh(Art.Turret);
+			Turret->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			// The turret ring: the hull's socket if the model has one, else the hull's origin.
+			Turret->SetupAttachment(Hull, Art.Hull->FindSocket(ContentionUnitArt::TurretSocket) ? ContentionUnitArt::TurretSocket : NAME_None);
+			Turret->RegisterComponent();
+			for (int32 M = 0; M < Turret->GetNumMaterials(); ++M)
+			{
+				V.Paint.Add(Turret->CreateDynamicMaterialInstance(M));
+			}
+			V.Turret = Turret;
+		}
+		return;
+	}
+	// Placeholder vehicle: hull, turret and gun from engine basic shapes (1 m cubes and cylinders).
+	struct FPart { UStaticMesh* Mesh; FVector Offset; FVector Scale; FRotator Rot; };
+	const FPart Parts[] = {
+		{Cube, FVector(0, 0, 90), FVector(7.0, 3.6, 1.2), FRotator::ZeroRotator},
+		{Cube, FVector(-40, 0, 205), FVector(3.4, 2.6, 0.9), FRotator::ZeroRotator},
+		{Cylinder, FVector(330, 0, 210), FVector(0.16, 0.16, 4.6), FRotator(-90, 0, 0)},
+		{Cube, FVector(0, 190, 60), FVector(7.2, 0.5, 0.9), FRotator::ZeroRotator},
+		{Cube, FVector(0, -190, 60), FVector(7.2, 0.5, 0.9), FRotator::ZeroRotator},
+	};
+	for (const FPart& Part : Parts)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Part.Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetupAttachment(V.Vehicle);
+		C->SetRelativeLocation(Part.Offset);
+		C->SetRelativeRotation(Part.Rot);
+		C->SetRelativeScale3D(Part.Scale);
+		C->RegisterComponent();
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ShapeMaterial, this);
+		MID->SetVectorParameterValue(TEXT("Color"), SideColour[Side] * 0.45f + FLinearColor(0.08f, 0.09f, 0.06f));
+		C->SetMaterial(0, MID);
+		V.Paint.Add(MID);
+	}
+}
+
+void AContentionBattleView::PlaceRifle(FSoldierView& V) const
+{
+	if (V.Rifle && V.Art && !V.Art->bTinted && V.RifleTuning != GRifleTuning)
+	{
+		V.Rifle->SetRelativeTransform(GRifleInHand);
+		V.RifleTuning = GRifleTuning;
+	}
+}
+
+void AContentionBattleView::BuildLookDev(FVector2f At)
+{
+	for (FSoldierView& V : LookDev)
+	{
+		for (USceneComponent* C : {static_cast<USceneComponent*>(V.Body), V.Vehicle})
+		{
+			if (C)
+			{
+				TArray<USceneComponent*> Attached;
+				C->GetChildrenComponents(true, Attached);
+				for (USceneComponent* Child : Attached)
+				{
+					Child->DestroyComponent();
+				}
+				C->DestroyComponent();
+			}
+		}
+	}
+	LookDev.Reset();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	TArray<FString> Factions;
+	for (const simcore::UnitDef& U : Data->units)
+	{
+		Factions.AddUnique(UTF8_TO_TCHAR(U.faction.c_str()));
+	}
+	const float South = ContentionCoords::YawOf(0.f, -1.f);
+	int32 Column = 0;
+	for (const FString& Faction : Factions)
+	{
+		const TArray<FSoldierArt>& Arts = SoldierArtFor(Faction);
+		for (int32 N = 0; N < Arts.Num() && !Arts[N].bTinted; ++N)
+		{
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeSoldier(V, N, 0, Faction);
+			const FVector2f P(At.X + 3.f * Column++, At.Y);
+			V.Yaw = South;
+			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
+			SetPose(V, EPose::Idle, N);
+			PlaceRifle(V);
+		}
+	}
+	for (int32 Row = 0; Row < Factions.Num(); ++Row)
+	{
+		Column = 0;
+		for (const simcore::UnitDef& U : Data->units)
+		{
+			const FString Id = UTF8_TO_TCHAR(U.id.c_str());
+			if (!IsVehicle(U.unitClass) || Factions[Row] != UTF8_TO_TCHAR(U.faction.c_str()) || !VehicleArtFor(Id).Hull)
+			{
+				continue;
+			}
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeVehicle(V, Row == 0 ? 0 : 1, Id);
+			const FVector2f P(At.X + 12.f * Column++, At.Y + 10.f + 14.f * Row);
+			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			if (V.Turret)
+			{
+				V.Turret->SetWorldRotation(FRotator(0, South + 30.f * Column, 0)); // turrets slewed, to show they turn
+			}
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: look-dev lineup of %d models at (%.0f, %.0f)"), LookDev.Num(), At.X, At.Y);
 }
 
 void AContentionBattleView::CreateViews()
@@ -156,58 +498,20 @@ void AContentionBattleView::CreateViews()
 	for (int32 I = Views.Num(); I < Count; ++I)
 	{
 		FSoldierView& V = Views.AddDefaulted_GetRef();
-		const uint32 Type = Sim->soldierUnitType(static_cast<uint32>(I));
-		const int32 Side = Sim->soldierOwner(static_cast<uint32>(I)) == 0 ? 0 : 1;
-		const bool Vehicle = Type < Data->units.size() && IsVehicle(Data->units[Type].unitClass); // kNoUnitType fails
-		if (!Vehicle)
+		const uint32 S = static_cast<uint32>(I);
+		const uint32 Type = Sim->soldierUnitType(S);
+		const int32 Side = Sim->soldierOwner(S) == 0 ? 0 : 1;
+		const simcore::UnitDef* Unit = Type < Data->units.size() ? &Data->units[Type] : nullptr; // kNoUnitType fails
+		const FString Faction = Unit ? UTF8_TO_TCHAR(Unit->faction.c_str()) : FString();
+		if (Unit && IsVehicle(Unit->unitClass))
 		{
-			V.Body = NewObject<USkeletalMeshComponent>(this);
-			V.Body->SetSkeletalMesh(BodyMeshes[I % 3 == 2 ? 1 : 0]);
-			V.Body->SetupAttachment(RootComponent);
-			V.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			V.Body->RegisterComponent();
-			for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
-			{
-				UMaterialInstanceDynamic* MID = V.Body->CreateDynamicMaterialInstance(M);
-				MID->SetVectorParameterValue(TEXT("Paint Tint"), SideColour[Side]); // M_Mannequin's paint colour
-				V.Paint.Add(MID);
-			}
-			if (RifleMesh)
-			{
-				UStaticMeshComponent* Rifle = NewObject<UStaticMeshComponent>(this);
-				Rifle->SetStaticMesh(RifleMesh);
-				Rifle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-				Rifle->SetupAttachment(V.Body, TEXT("HandGrip_R")); // grip socket on SKM_Manny/Quinn_Simple
-				Rifle->RegisterComponent();
-			}
-			continue;
+			MakeVehicle(V, Side, UTF8_TO_TCHAR(Unit->id.c_str()));
+			const simcore::Vec2 H = Sim->soldierHeading(S);
+			V.Yaw = V.TurretYaw = ContentionCoords::YawOf(H.x, H.y);
 		}
-		// Placeholder vehicle: hull, turret and gun from engine basic shapes (1 m cubes and cylinders).
-		V.Vehicle = NewObject<USceneComponent>(this);
-		V.Vehicle->SetupAttachment(RootComponent);
-		V.Vehicle->RegisterComponent();
-		struct FPart { UStaticMesh* Mesh; FVector Offset; FVector Scale; FRotator Rot; };
-		const FPart Parts[] = {
-			{Cube, FVector(0, 0, 90), FVector(7.0, 3.6, 1.2), FRotator::ZeroRotator},
-			{Cube, FVector(-40, 0, 205), FVector(3.4, 2.6, 0.9), FRotator::ZeroRotator},
-			{Cylinder, FVector(330, 0, 210), FVector(0.16, 0.16, 4.6), FRotator(-90, 0, 0)},
-			{Cube, FVector(0, 190, 60), FVector(7.2, 0.5, 0.9), FRotator::ZeroRotator},
-			{Cube, FVector(0, -190, 60), FVector(7.2, 0.5, 0.9), FRotator::ZeroRotator},
-		};
-		for (const FPart& Part : Parts)
+		else
 		{
-			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
-			C->SetStaticMesh(Part.Mesh);
-			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			C->SetupAttachment(V.Vehicle);
-			C->SetRelativeLocation(Part.Offset);
-			C->SetRelativeRotation(Part.Rot);
-			C->SetRelativeScale3D(Part.Scale);
-			C->RegisterComponent();
-			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(ShapeMaterial, this);
-			MID->SetVectorParameterValue(TEXT("Color"), SideColour[Side] * 0.45f + FLinearColor(0.08f, 0.09f, 0.06f));
-			C->SetMaterial(0, MID);
-			V.Paint.Add(MID);
+			MakeSoldier(V, I, Side, Faction);
 		}
 	}
 }
@@ -236,20 +540,21 @@ float AContentionBattleView::GroundAt(FVector2f Metres) const
 
 void AContentionBattleView::SetPose(FSoldierView& View, EPose Pose, int32 Index)
 {
-	if (View.Pose == Pose || !View.Body)
+	if (View.Pose == Pose || !View.Body || !View.Art)
 	{
 		return;
 	}
 	View.Pose = Pose;
+	const FSoldierArt& Art = *View.Art;
 	switch (Pose)
 	{
-	case EPose::Idle: View.Body->PlayAnimation(IdleAnim, true); break;
-	case EPose::Walk: View.Body->PlayAnimation(WalkAnim, true); break;
-	case EPose::Fire: View.Body->PlayAnimation(IdleAnim, true); break;
+	case EPose::Idle: View.Body->PlayAnimation(Art.Idle, true); break;
+	case EPose::Walk: View.Body->PlayAnimation(Art.Walk, true); break;
+	case EPose::Fire: View.Body->PlayAnimation(Art.Idle, true); break;
 	case EPose::Dead:
-		if (DeathAnims.Num() > 0)
+		if (Art.Deaths.Num() > 0)
 		{
-			View.Body->PlayAnimation(DeathAnims[Index % DeathAnims.Num()], false);
+			View.Body->PlayAnimation(Art.Deaths[Index % Art.Deaths.Num()], false);
 		}
 		break;
 	default: break;
@@ -273,19 +578,37 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	const bool Alive = Sim->soldierAlive(S);
 	const float Speed = FVector2f::Distance(Prev, FVector2f(Cur.x, Cur.y)) / simcore::kTickSeconds;
 
-	// Face the current target; otherwise the way we are walking.
+	// Face the current target; otherwise the way we are walking. A vehicle with a model: the hull keeps the sim's
+	// heading and only the turret looks at the target.
 	float WantYaw = V.Yaw;
+	TOptional<float> TargetYaw;
 	const uint32 Target = Sim->soldierTarget(S);
 	if (Alive && Target != simcore::kNoTarget)
 	{
 		const simcore::Vec2 T = Sim->soldierPosition(Target);
-		WantYaw = ContentionCoords::YawOf(T.x - Cur.x, T.y - Cur.y);
+		TargetYaw = ContentionCoords::YawOf(T.x - Cur.x, T.y - Cur.y);
 	}
-	else if (Alive && Speed > WalkThresholdMps)
+	if (V.Turret)
 	{
-		WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
+		const simcore::Vec2 H = Sim->soldierHeading(S);
+		V.Yaw = FMath::FixedTurn(V.Yaw, ContentionCoords::YawOf(H.x, H.y), VehicleTurnDegPerSec * DeltaSeconds);
+		if (Alive) // a dead turret stays where it was
+		{
+			V.TurretYaw = ContentionUnitArt::TurretYaw(V.TurretYaw, V.Yaw, TargetYaw, TurretDegPerSec * DeltaSeconds);
+		}
 	}
-	V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
+	else
+	{
+		if (TargetYaw.IsSet())
+		{
+			WantYaw = *TargetYaw;
+		}
+		else if (Alive && Speed > WalkThresholdMps)
+		{
+			WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
+		}
+		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
+	}
 	const FVector Location = ContentionCoords::ToWorld(P, V.GroundZ);
 	V.Location = Location;
 	V.bPlaced = true;
@@ -308,8 +631,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 
 	if (V.Body)
 	{
-		// Template mannequins face +Y, so turn them -90 degrees to face along the yaw.
-		V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - 90.f, 0));
+		// Template mannequins and the MPFB soldiers face +Y, so turn them -90 degrees to face along the yaw.
+		V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - (V.Art && V.Art->bFacesY ? 90.f : 0.f), 0));
+		PlaceRifle(V);
 		if (!Alive && Now >= V.DieAt)
 		{
 			SetPose(V, EPose::Dead, I);
@@ -322,12 +646,23 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	else if (V.Vehicle)
 	{
 		V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
+		if (V.Turret)
+		{
+			V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
+		}
 		if (!Alive && Now >= V.DieAt && V.Pose != EPose::Dead)
 		{
 			V.Pose = EPose::Dead;
 			for (UMaterialInstanceDynamic* MID : V.Paint)
 			{
-				MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
+				if (V.bModelPaint)
+				{
+					MID->SetScalarParameterValue(TEXT("Brightness"), 0.12f); // M_Unit: burnt out
+				}
+				else
+				{
+					MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
+				}
 			}
 		}
 	}
@@ -579,6 +914,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Vfx->Init(Subsystem, this); // logs and draws nothing if data/vfx.json or the /Game/Vfx assets are missing
 	}
 	DrawEvents(Now);
+	if (GLookDevAt.IsSet())
+	{
+		const FVector2f At = *GLookDevAt;
+		GLookDevAt.Reset();
+		BuildLookDev(At);
+	}
+	for (FSoldierView& V : LookDev)
+	{
+		PlaceRifle(V);
+	}
 	int32 Hidden = 0;
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{

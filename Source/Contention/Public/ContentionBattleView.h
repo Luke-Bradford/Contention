@@ -37,12 +37,12 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 	FVector2f Shooter, FVector2f Target);
 } // namespace ContentionImpacts
 
-// Draws the battle in UContentionSimSubsystem: one animated mannequin with a rifle per soldier, a
-// placeholder hull, turret and gun per vehicle, and the combat effects of the sim's events (UContentionVfxComponent,
+// Draws the battle in UContentionSimSubsystem: one animated soldier with a rifle per soldier, a hull
+// and turret per vehicle, and the combat effects of the sim's events (UContentionVfxComponent,
 // #223: tracers, muzzle flashes, impacts, blasts, smoke; the old debug lines stay behind `Contention.Overlay shots`). Visual
 // state only follows the sim (positions interpolated between ticks, facing toward the current
-// target); nothing here feeds back into it (CLAUDE.md rule 3). Placeholder art: the engine's
-// template mannequins and basic shapes until the faction models (#43) exist.
+// target); nothing here feeds back into it (CLAUDE.md rule 3). Art: the faction models made by
+// tools/unreal/setup_units.py (#360); where they are missing, the engine's template mannequins and basic shapes.
 //
 // The camera is the player's (AContentionCameraPawn); this view tells it where the fighting is.
 //
@@ -76,11 +76,38 @@ public:
 private:
 	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
 
+	// One soldier look: a faction model (#360) or the template mannequin placeholder, with the animations for its
+	// skeleton.
+	struct FSoldierArt
+	{
+		USkeletalMesh* Mesh = nullptr;
+		UMaterialInterface* Material = nullptr; // models: the faction's camo instance on every slot
+		UStaticMesh* Rifle = nullptr;
+		FName RifleBone;
+		UAnimSequence* Idle = nullptr;
+		UAnimSequence* Walk = nullptr;
+		TArray<UAnimSequence*> Deaths;
+		bool bTinted = false; // the placeholder's paint takes the side colour
+		bool bFacesY = true;  // modelled facing +Y (both the mannequin and the MPFB soldiers): turned -90 to face the yaw
+	};
+	// A vehicle model (#360): hull and turret meshes, or none (placeholder boxes).
+	struct FVehicleArt
+	{
+		UStaticMesh* Hull = nullptr;
+		UStaticMesh* Turret = nullptr;
+	};
+
 	struct FSoldierView
 	{
 		USkeletalMeshComponent* Body = nullptr; // infantry
+		const FSoldierArt* Art = nullptr;       // infantry: the look it was made with
+		UStaticMeshComponent* Rifle = nullptr;  // infantry
+		int32 RifleTuning = 0;                  // Contention.RifleInHand generation the rifle was placed with
 		USceneComponent* Vehicle = nullptr;     // vehicles: hull, turret and gun under this
+		USceneComponent* Turret = nullptr;      // vehicles with a model: the turret, yawed on its own
+		float TurretYaw = 0.f;                  // world degrees
 		TArray<UMaterialInstanceDynamic*> Paint;
+		bool bModelPaint = false;               // Paint is M_Unit instances (darkened by Brightness), not BasicShapeMaterial
 		EPose Pose = EPose::None;
 		float PoseUntil = 0.f; // a one-shot pose (Fire) holds until this time
 		float Yaw = 0.f;
@@ -93,7 +120,14 @@ private:
 	};
 
 	void CreateViews();
+	// The looks for a faction (loaded once): its model variants, or the mannequin placeholders if it has none.
+	const TArray<FSoldierArt>& SoldierArtFor(const FString& Faction);
+	const FVehicleArt& VehicleArtFor(const FString& UnitId);
+	void MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction);
+	void MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId);
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
+	void BuildLookDev(FVector2f At); // Contention.LookDev
+	void PlaceRifle(FSoldierView& V) const;
 	void SetPose(FSoldierView& View, EPose Pose, int32 Index);
 	void DrawEvents(float Now);
 
@@ -101,16 +135,15 @@ private:
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
 
-	USkeletalMesh* BodyMeshes[2] = {};
-	UStaticMesh* RifleMesh = nullptr;
+	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side
+	TMap<FString, TArray<FSoldierArt>> SoldierArts; // by faction id
+	TMap<FString, FVehicleArt> VehicleArts;          // by unit id
 	UStaticMesh* Cube = nullptr;
 	UStaticMesh* Cylinder = nullptr;
 	UMaterialInterface* ShapeMaterial = nullptr;
-	UAnimSequence* IdleAnim = nullptr;
-	UAnimSequence* WalkAnim = nullptr;
-	TArray<UAnimSequence*> DeathAnims;
 
 	TArray<FSoldierView> Views;
+	TArray<FSoldierView> LookDev; // Contention.LookDev's lineup: models only, not sim soldiers
 	float StartTime = 0.f;
 	struct FShotMark { float Time; FVector Where; };
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
