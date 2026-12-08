@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "doc": "Campaign battle rules (#270): how a battle is set up from campaign state, how it ends, and what is written back. Rules and worked examples: docs/design/campaign-battles.md (section numbers in each block's doc). Not read by any code yet.",
+  "deploy": {
+    "doc": "Section 4.1-4.2: entry band depth D and defender gap G, both from the map size S.",
+    "entry_depth_frac": 0.06,
+    "entry_depth_min_m": 120,
+    "entry_depth_max_m": 500,
+    "gap_frac": 0.25,
+    "gap_min_m": 250,
+    "gap_max_m": 2500
+  },
+  "prep": {
+    "doc": "Section 4.3: defender tiers from prep_turns, and sandbag lines in the fortified tier.",
+    "prepared_turns": 1,
+    "fortified_turns": 3,
+    "works_m_per_engineer": 150,
+    "supply_per_m": 1
+  },
+  "intel": {
+    "doc": "Section 4.4: chance the attacker starts with a ghost of each defender unit, halved if garrisoned or dug in.",
+    "base": 0.2,
+    "per_recon": 0.2,
+    "per_uav": 0.3,
+    "cap": 0.8,
+    "error_m": 150
+  },
+  "end": {
+    "doc": "Section 5.1: a side whose strength falls below rout_ratio x start strength loses; the HUD warns below rout_warn_ratio.",
+    "rout_ratio": 0.25,
+    "rout_warn_ratio": 0.4
+  },
+  "types": {
+    "doc": "Section 5.2: per battle type, time limit by map size (the first row whose max_size_m >= the map size), and objective numbers.",
+    "assault": {"time_limit_s": [{"max_size_m": 2048, "s": 1800}, {"max_size_m": 32768, "s": 3600}], "hold_s": 120},
+    "meeting": {"time_limit_s": [{"max_size_m": 2048, "s": 1800}, {"max_size_m": 32768, "s": 3600}], "tickets": 300, "bleed_interval_s": 2, "capture_s": 30},
+    "relief": {"time_limit_s": [{"max_size_m": 2048, "s": 1800}, {"max_size_m": 32768, "s": 3600}], "hold_s": 120, "linkup_squads": 2, "linkup_m": 150},
+    "raid": {"time_limit_s": [{"max_size_m": 2048, "s": 900}, {"max_size_m": 32768, "s": 1800}]}
+  },
+  "withdraw": {
+    "doc": "Section 5.4: a withdrawing (or broken) squad leaves when every living member is within exit_band_m of an exit edge.",
+    "exit_band_m": 20
+  },
+  "reinforce": {
+    "doc": "Section 6: who joins from adjacent regions, when they arrive and how fast they enter.",
+    "max_reinforcing_armies": 2,
+    "march_base_s": 120,
+    "march_mps_foot": 1.0,
+    "march_mps_vehicle": 4.0,
+    "entry_interval_s": 5,
+    "arrival_clear_m": 150
+  },
+  "side_cap": {
+    "doc": "Section 6.3: most living soldiers one side may have on the map at once, by map size (first row whose max_size_m >= the map size).",
+    "soldiers": [{"max_size_m": 2048, "n": 100}, {"max_size_m": 32768, "n": 400}]
+  },
+  "support": {
+    "doc": "Section 7: off-map assets fire from standoff_m behind their edge; ready call_delay_s after the start.",
+    "call_delay_s": 30,
+    "standoff_m": {"howitzer_152": 4000, "howitzer_155": 4000, "rocket_122": 6000}
+  },
+  "supply": {
+    "doc": "Section 8: basic load in shots per man by the unit's first weapon's kind (weapon overrides first), low-ammo threshold, vehicle fuel range by class.",
+    "basic_load": {"small_arms": 210, "mg": 1000, "cannon": 40, "atgm": 6, "he": 30, "sam": 4},
+    "basic_load_weapon": {"autocannon_23": 500, "autocannon_30": 400, "autocannon_35": 500},
+    "low_ammo": 0.25,
+    "range_km": {"mbt": 400, "ifv": 500, "apc": 600, "truck": 700, "artillery": 400, "aa": 500}
+  },
+  "writeback": {
+    "doc": "Section 9.1-9.2: pursuit losses after a decisive defeat, killed share of casualties, wounded recovery and return. All whole percents, rounded with pct().",
+    "pursuit_pct": 20,
+    "kia_pct": 25,
+    "loser_wounded_captured_pct": 50,
+    "wounded_return_turns": 2,
+    "wounded_return_pct": 50
+  },
+  "grade": {
+    "doc": "Section 9.4: decisive if the loser's loss exceeds the winner's by decisive_margin (or it routed, was destroyed or encircled); pyrrhic label at pyrrhic_loss.",
+    "decisive_margin": 0.2,
+    "pyrrhic_loss": 0.5
+  },
+  "autoresolve": {
+    "doc": "Section 10: placeholder strength comparison for battles the player does not fight.",
+    "prep_mult": {"hasty": 1.25, "prepared": 1.75, "fortified": 2.25},
+    "reinforce_mult": 0.75,
+    "asset_full_rounds": 30,
+    "luck_min": 0.8,
+    "luck_span": 0.4,
+    "loser_loss_base": 0.3,
+    "loser_loss_span": 0.4,
+    "winner_loss_coeff": 0.35,
+    "ammo_spent": {"winner": 0.3, "loser": 0.5},
+    "asset_rounds_spent": 12,
+    "raid_targets_pct": 50
+  }
+}

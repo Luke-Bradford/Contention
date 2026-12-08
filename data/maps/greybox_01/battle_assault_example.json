@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "id": "assault_example",
+  "map": "greybox_01",
+  "doc": "Worked example of docs/design/campaign-battles.md (#270) sections 3-7: ADC army adc_a1 from Haldov (south) assaults Brodek, held by EDP army edp_a1 for 2 turns (prepared: garrisons and foxholes). EDP army edp_a2 in Vresk (north, 600 m from the border) reinforces at 720 s. One ADC 155 mm gun fires from 4 km south of the map. The two intel ghosts stand for one possible draw of section 4.4.",
+  "type": "assault",
+  "time_limit_s": 1800,
+  "side_cap_soldiers": 100,
+  "sides": [
+    {"player": 0, "faction": "adc", "role": "attacker", "prep": "none", "entry": ["s"], "exit": ["s"], "zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
+    {"player": 1, "faction": "edp", "role": "defender", "prep": "prepared", "entry": [], "exit": ["n", "e"], "zone": [[0, 376], [1023, 376], [1023, 1023], [0, 1023]]}
+  ],
+  "posts": [
+    {"id": "farm", "name": "Farm", "at": [206, 385], "radius_m": 30, "owner": 1, "key": false},
+    {"id": "village", "name": "Village", "at": [512, 520], "radius_m": 30, "owner": 1, "key": true},
+    {"id": "ridge", "name": "Ridge", "at": [690, 720], "radius_m": 30, "owner": 1, "key": true}
+  ],
+  "forces": [
+    {"uid": 1001, "player": 0, "unit": "adc_rifle_squad", "men": 9, "at": [200, 60], "ammo": 1.0},
+    {"uid": 1002, "player": 0, "unit": "adc_rifle_squad", "men": 9, "at": [400, 60], "ammo": 1.0},
+    {"uid": 1003, "player": 0, "unit": "adc_rifle_squad", "men": 9, "at": [620, 60], "ammo": 1.0},
+    {"uid": 1004, "player": 0, "unit": "adc_rifle_squad", "men": 9, "at": [820, 60], "ammo": 1.0},
+    {"uid": 1005, "player": 0, "unit": "adc_mg_team", "men": 3, "at": [440, 40], "ammo": 1.0},
+    {"uid": 1006, "player": 0, "unit": "adc_at_team", "men": 3, "at": [580, 40], "ammo": 1.0},
+    {"uid": 1007, "player": 0, "unit": "adc_mbt", "men": 1, "at": [502, 30], "ammo": 1.0},
+    {"uid": 1008, "player": 0, "unit": "adc_recon_team", "men": 4, "at": [300, 40], "ammo": 1.0},
+    {"uid": 1101, "player": 1, "unit": "edp_rifle_squad", "men": 8, "at": [512, 520], "ammo": 1.0, "garrison": "village_house_1"},
+    {"uid": 1102, "player": 1, "unit": "edp_rifle_squad", "men": 8, "at": [206, 385], "ammo": 1.0, "garrison": "farmhouse"},
+    {"uid": 1103, "player": 1, "unit": "edp_rifle_squad", "men": 8, "at": [690, 720], "ammo": 1.0, "dug_in": true},
+    {"uid": 1104, "player": 1, "unit": "edp_mg_team", "men": 3, "at": [600, 470], "ammo": 1.0, "dug_in": true},
+    {"uid": 1105, "player": 1, "unit": "edp_at_team", "men": 3, "at": [512, 520], "ammo": 1.0, "garrison": "village_house_1"},
+    {"uid": 1106, "player": 1, "unit": "edp_mbt", "men": 1, "at": [640, 520], "ammo": 1.0},
+    {"uid": 1107, "player": 1, "unit": "edp_mortar_team", "men": 4, "at": [512, 800], "ammo": 1.0}
+  ],
+  "reinforcements": [
+    {"army": "edp_a2", "player": 1, "edge": "n", "arrive_at": [512, 963], "arrive_s": 720, "units": [
+      {"uid": 1111, "unit": "edp_rifle_squad", "men": 8, "ammo": 1.0},
+      {"uid": 1112, "unit": "edp_rifle_squad", "men": 8, "ammo": 1.0},
+      {"uid": 1113, "unit": "edp_ifv", "men": 1, "ammo": 1.0}
+    ]}
+  ],
+  "support": [
+    {"uid": 1009, "player": 0, "unit": "adc_artillery", "rounds": 30, "fire_from": [512, -4000]}
+  ],
+  "works": [],
+  "positions": [],
+  "intel": [
+    {"uid": 1106, "at": [588, 571]},
+    {"uid": 1107, "at": [455, 902]}
+  ]
+}

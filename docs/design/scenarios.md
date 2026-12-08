@@ -245,7 +245,8 @@ side has a far soldier at (400, 400) / (450, 450) so no one is annihilated. "Aft
   (nothing spawned). The demo scenario without its `victory` block loads with no win condition.
 
 ## 12. Not in M1
-Other modes (assault/defend with one attacker, annihilation-only, hold-all sudden win); points that give
+Other modes (assault/defend with one attacker, annihilation-only, hold-all sudden win: campaign battles use
+assault, meeting, relief and raid, `campaign-battles.md` §5, #270); points that give
 resources or reinforcements; capture rate by number of men; vehicles contesting; points that need a
 specific unit type; per-point ticket values; a "last stand" rule when tickets are low. Each is a data
 field or a mode later, once playtests ask for it.

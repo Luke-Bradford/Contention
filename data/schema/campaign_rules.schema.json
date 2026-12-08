@@ -1,0 +1,264 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Campaign battle rules (data/campaign_rules.json, #270). Rules: docs/design/campaign-battles.md.",
+  "type": "object",
+  "required": ["version", "doc", "deploy", "prep", "intel", "end", "types", "withdraw", "reinforce", "side_cap", "support", "supply", "writeback", "grade", "autoresolve"],
+  "additionalProperties": false,
+  "$defs": {
+    "frac": {"type": "number", "minimum": 0, "maximum": 1},
+    "pct": {"type": "integer", "minimum": 0, "maximum": 100},
+    "doc": {"type": "string"},
+    "by_size_s": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Rows by map size: the first row whose max_size_m >= the map's size_m applies. Ascending max_size_m (validator).",
+      "items": {
+        "type": "object",
+        "required": ["max_size_m", "s"],
+        "additionalProperties": false,
+        "properties": {
+          "max_size_m": {"type": "integer", "minimum": 64},
+          "s": {"type": "integer", "minimum": 60, "maximum": 14400}
+        }
+      }
+    },
+    "pos_map": {
+      "type": "object",
+      "additionalProperties": {"type": "number", "exclusiveMinimum": 0}
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"$ref": "#/$defs/doc"},
+    "deploy": {
+      "type": "object",
+      "required": ["doc", "entry_depth_frac", "entry_depth_min_m", "entry_depth_max_m", "gap_frac", "gap_min_m", "gap_max_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "entry_depth_frac": {"type": "number", "exclusiveMinimum": 0, "maximum": 0.25},
+        "entry_depth_min_m": {"type": "integer", "minimum": 20},
+        "entry_depth_max_m": {"type": "integer", "minimum": 20, "description": ">= entry_depth_min_m (validator)."},
+        "gap_frac": {"type": "number", "minimum": 0, "maximum": 0.5},
+        "gap_min_m": {"type": "integer", "minimum": 0},
+        "gap_max_m": {"type": "integer", "minimum": 0, "description": ">= gap_min_m (validator)."}
+      }
+    },
+    "prep": {
+      "type": "object",
+      "required": ["doc", "prepared_turns", "fortified_turns", "works_m_per_engineer", "supply_per_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "prepared_turns": {"type": "integer", "minimum": 0},
+        "fortified_turns": {"type": "integer", "minimum": 1, "description": "> prepared_turns (validator)."},
+        "works_m_per_engineer": {"type": "integer", "minimum": 0},
+        "supply_per_m": {"type": "number", "minimum": 0}
+      }
+    },
+    "intel": {
+      "type": "object",
+      "required": ["doc", "base", "per_recon", "per_uav", "cap", "error_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "base": {"$ref": "#/$defs/frac"},
+        "per_recon": {"$ref": "#/$defs/frac"},
+        "per_uav": {"$ref": "#/$defs/frac"},
+        "cap": {"$ref": "#/$defs/frac"},
+        "error_m": {"type": "integer", "minimum": 0}
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": ["doc", "rout_ratio", "rout_warn_ratio"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "rout_ratio": {"$ref": "#/$defs/frac"},
+        "rout_warn_ratio": {"$ref": "#/$defs/frac", "description": "> rout_ratio (validator)."}
+      }
+    },
+    "types": {
+      "type": "object",
+      "required": ["doc", "assault", "meeting", "relief", "raid"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "assault": {
+          "type": "object",
+          "required": ["time_limit_s", "hold_s"],
+          "additionalProperties": false,
+          "properties": {
+            "time_limit_s": {"$ref": "#/$defs/by_size_s"},
+            "hold_s": {"type": "integer", "minimum": 1, "maximum": 600}
+          }
+        },
+        "meeting": {
+          "type": "object",
+          "required": ["time_limit_s", "tickets", "bleed_interval_s", "capture_s"],
+          "additionalProperties": false,
+          "properties": {
+            "time_limit_s": {"$ref": "#/$defs/by_size_s"},
+            "tickets": {"type": "integer", "minimum": 1, "maximum": 10000},
+            "bleed_interval_s": {"type": "integer", "minimum": 1, "maximum": 60},
+            "capture_s": {"type": "integer", "minimum": 1, "maximum": 600}
+          }
+        },
+        "relief": {
+          "type": "object",
+          "required": ["time_limit_s", "hold_s", "linkup_squads", "linkup_m"],
+          "additionalProperties": false,
+          "properties": {
+            "time_limit_s": {"$ref": "#/$defs/by_size_s"},
+            "hold_s": {"type": "integer", "minimum": 1, "maximum": 600},
+            "linkup_squads": {"type": "integer", "minimum": 1},
+            "linkup_m": {"type": "integer", "minimum": 1}
+          }
+        },
+        "raid": {
+          "type": "object",
+          "required": ["time_limit_s"],
+          "additionalProperties": false,
+          "properties": {
+            "time_limit_s": {"$ref": "#/$defs/by_size_s"}
+          }
+        }
+      }
+    },
+    "withdraw": {
+      "type": "object",
+      "required": ["doc", "exit_band_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "exit_band_m": {"type": "integer", "minimum": 2, "maximum": 200}
+      }
+    },
+    "reinforce": {
+      "type": "object",
+      "required": ["doc", "max_reinforcing_armies", "march_base_s", "march_mps_foot", "march_mps_vehicle", "entry_interval_s", "arrival_clear_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "max_reinforcing_armies": {"type": "integer", "minimum": 0},
+        "march_base_s": {"type": "integer", "minimum": 0},
+        "march_mps_foot": {"type": "number", "exclusiveMinimum": 0},
+        "march_mps_vehicle": {"type": "number", "exclusiveMinimum": 0},
+        "entry_interval_s": {"type": "integer", "minimum": 1},
+        "arrival_clear_m": {"type": "integer", "minimum": 0}
+      }
+    },
+    "side_cap": {
+      "type": "object",
+      "required": ["doc", "soldiers"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "soldiers": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["max_size_m", "n"],
+            "additionalProperties": false,
+            "properties": {
+              "max_size_m": {"type": "integer", "minimum": 64},
+              "n": {"type": "integer", "minimum": 1, "maximum": 2000}
+            }
+          }
+        }
+      }
+    },
+    "support": {
+      "type": "object",
+      "required": ["doc", "call_delay_s", "standoff_m"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "call_delay_s": {"type": "integer", "minimum": 0},
+        "standoff_m": {"$ref": "#/$defs/pos_map", "description": "Per indirect weapon id of an artillery-class unit (weapons.csv, validator)."}
+      }
+    },
+    "supply": {
+      "type": "object",
+      "required": ["doc", "basic_load", "basic_load_weapon", "low_ammo", "range_km"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "basic_load": {
+          "type": "object",
+          "required": ["small_arms", "mg", "cannon", "atgm", "he", "sam"],
+          "additionalProperties": false,
+          "properties": {
+            "small_arms": {"type": "integer", "minimum": 1},
+            "mg": {"type": "integer", "minimum": 1},
+            "cannon": {"type": "integer", "minimum": 1},
+            "atgm": {"type": "integer", "minimum": 1},
+            "he": {"type": "integer", "minimum": 1},
+            "sam": {"type": "integer", "minimum": 1}
+          }
+        },
+        "basic_load_weapon": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}, "description": "Per weapon id overrides (weapons.csv ids, validator)."},
+        "low_ammo": {"$ref": "#/$defs/frac"},
+        "range_km": {"$ref": "#/$defs/pos_map", "description": "Per vehicle unit class (units.schema.json class enum, validator)."}
+      }
+    },
+    "writeback": {
+      "type": "object",
+      "required": ["doc", "pursuit_pct", "kia_pct", "loser_wounded_captured_pct", "wounded_return_turns", "wounded_return_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "pursuit_pct": {"$ref": "#/$defs/pct"},
+        "kia_pct": {"$ref": "#/$defs/pct"},
+        "loser_wounded_captured_pct": {"$ref": "#/$defs/pct"},
+        "wounded_return_turns": {"type": "integer", "minimum": 0},
+        "wounded_return_pct": {"$ref": "#/$defs/pct"}
+      }
+    },
+    "grade": {
+      "type": "object",
+      "required": ["doc", "decisive_margin", "pyrrhic_loss"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "decisive_margin": {"$ref": "#/$defs/frac"},
+        "pyrrhic_loss": {"$ref": "#/$defs/frac"}
+      }
+    },
+    "autoresolve": {
+      "type": "object",
+      "required": ["doc", "prep_mult", "reinforce_mult", "asset_full_rounds", "luck_min", "luck_span", "loser_loss_base", "loser_loss_span", "winner_loss_coeff", "ammo_spent", "asset_rounds_spent", "raid_targets_pct"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"$ref": "#/$defs/doc"},
+        "prep_mult": {
+          "type": "object",
+          "required": ["hasty", "prepared", "fortified"],
+          "additionalProperties": false,
+          "properties": {
+            "hasty": {"type": "number", "minimum": 1},
+            "prepared": {"type": "number", "minimum": 1},
+            "fortified": {"type": "number", "minimum": 1}
+          }
+        },
+        "reinforce_mult": {"type": "number", "minimum": 0, "maximum": 1},
+        "asset_full_rounds": {"type": "integer", "minimum": 1},
+        "luck_min": {"type": "number", "exclusiveMinimum": 0},
+        "luck_span": {"type": "number", "minimum": 0},
+        "loser_loss_base": {"$ref": "#/$defs/frac"},
+        "loser_loss_span": {"$ref": "#/$defs/frac", "description": "loser_loss_base + loser_loss_span <= 1 (validator)."},
+        "winner_loss_coeff": {"$ref": "#/$defs/frac"},
+        "ammo_spent": {
+          "type": "object",
+          "required": ["winner", "loser"],
+          "additionalProperties": false,
+          "properties": {"winner": {"$ref": "#/$defs/frac"}, "loser": {"$ref": "#/$defs/frac"}}
+        },
+        "asset_rounds_spent": {"type": "integer", "minimum": 0},
+        "raid_targets_pct": {"$ref": "#/$defs/pct"}
+      }
+    }
+  }
+}
