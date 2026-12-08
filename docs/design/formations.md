@@ -555,7 +555,7 @@ zones. Common set-up as above, with no zones unless stated; zones are given as `
 2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
 3. **#175 U-COVER** (role:unreal, after #173): §11.7 label, pip, card count, close-band dots.
 4. When #118 (careful pace) lands, its `ContactHalt` is a halt (§11.2 rule 5): one line, in #118 or after.
-5. **#219 follow-ups:** S-COVER-2 (role:sim): §11.3 rule 3, §11.4 step 3's feature check, §11.8 zones and
-   their hash, T-COV-14..17; simcli passes the scenario's sides. U-ZONES (role:unreal, after S-COVER-2):
+5. **#219 follow-ups:** #233 S-COVER-2 (role:sim): §11.3 rule 3, §11.4 step 3's feature check, §11.8 zones and
+   their hash, T-COV-14..17; simcli passes the scenario's sides. #234 U-ZONES (role:unreal, after #233):
    the battle set-up passes the scenario's sides into `WorldConfig`, so UE and simcli stay on the same
    hash for scenario runs. No data or validator change.
