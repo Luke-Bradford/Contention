@@ -620,37 +620,71 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
         CHECK(vd.armoured(UnitClass::Truck));
         CHECK_FALSE(vd.armoured(UnitClass::Helicopter));
     }
+    // Edits address keys, not text, so reformatting or retuning combat_rules.json does not break them: the
+    // file is minified (whitespace outside strings dropped), `path` is a chain of keys searched in order from
+    // the start of the vehicle_damage block, and the edit replaces the value after the last key (or, for
+    // Rename, the key itself; for Insert, it adds a member at the start of that object).
+    std::string mini;
+    bool inString = false;
+    for (std::size_t k = 0; k < repo.size(); ++k) {
+        const char ch = repo[k];
+        if (inString) {
+            mini += ch;
+            if (ch == '\\' && k + 1 < repo.size())
+                mini += repo[++k];
+            else if (ch == '"')
+                inString = false;
+        } else if (ch == '"') {
+            inString = true;
+            mini += ch;
+        } else if (ch != ' ' && ch != '\n' && ch != '\r' && ch != '\t') {
+            mini += ch;
+        }
+    }
+    enum class Edit { Value, Rename, Insert };
     struct Case {
-        const char* from;
+        std::vector<std::string> path;
+        Edit edit;
         const char* to;
         const char* error; // substring of the expected error
     };
     const Case cases[] = {
-        {"\"front_half_arc_deg\": 40", "\"front_half_arc_deg\": 95",
-         "front_half_arc_deg: must be between 10 and 90"},
-        {"\"rear_half_arc_deg\": 30", "\"rear_half_arc_deg\": 5",
-         "rear_half_arc_deg: must be between 10 and 90"},
-        {"\"pen_band\": 3", "\"pen_band\": 0", "pen_band: must be between 1 and 10"},
-        {"\"duration_s\": 10.0", "\"duration_s\": 0", "shaken.duration_s: must be greater than 0"},
-        {"\"cooldown_mult\": 2.0}", "\"cooldown_mult\": 0.5}",
-         "shaken.cooldown_mult: must be between 1 and 10"},
-        {"\"front\": {\"no_effect\": 15", "\"front\": {\"no_effect\": 14",
-         "outcomes.front: weights must sum to 100"},
-        {"\"rear\":  {\"no_effect\": 5", "\"rear\":  {\"no_effect\": -5",
-         "outcomes.rear.no_effect: must be between 0"},
-        {"\"top\":   {\"no_effect\": 5,", "\"top\":   {\"no_effect\": 5, \"stunned\": 0,",
-         "outcomes.top: unknown entry 'stunned'"},
-        {"\"crew\": {\"mbt\": 4", "\"crew\": {\"mbt\": 0", "crew.mbt: must be between 1 and 20"},
-        {"\"crew\": {\"mbt\": 4", "\"crew\": {\"tank\": 4", "vehicle_damage.crew: unknown class 'tank'"},
-        {"\"top_attack_weapons\": [\"atgm_light\"", "\"top_attack_weapons\": [7",
-         "top_attack_weapons: must be an array of weapon ids"},
+        {{"front_half_arc_deg"}, Edit::Value, "95", "front_half_arc_deg: must be between 10 and 90"},
+        {{"rear_half_arc_deg"}, Edit::Value, "5", "rear_half_arc_deg: must be between 10 and 90"},
+        {{"pen_band"}, Edit::Value, "0", "pen_band: must be between 1 and 10"},
+        {{"shaken", "duration_s"}, Edit::Value, "0", "shaken.duration_s: must be greater than 0"},
+        {{"shaken", "cooldown_mult"}, Edit::Value, "0.5", "shaken.cooldown_mult: must be between 1 and 10"},
+        {{"outcomes", "front", "no_effect"},
+         Edit::Value,
+         "-1",
+         "outcomes.front.no_effect: must be between 0"},
+        {{"outcomes", "side", "brewed_up"}, Edit::Value, "0", "outcomes.side: weights must sum to 100"},
+        {{"outcomes", "top"}, Edit::Insert, "\"stunned\":0,", "outcomes.top: unknown entry 'stunned'"},
+        {{"crew", "mbt"}, Edit::Value, "0", "crew.mbt: must be between 1 and 20"},
+        {{"crew", "mbt"}, Edit::Rename, "\"tank\":", "vehicle_damage.crew: unknown class 'tank'"},
+        {{"top_attack_weapons"}, Edit::Value, "[7]", "top_attack_weapons: must be an array of weapon ids"},
     };
     for (const Case& c : cases) {
         CAPTURE(c.to);
-        std::string text = repo;
-        const auto at = text.find(c.from);
+        CAPTURE(c.path.back());
+        std::string text = mini;
+        std::size_t at = text.find("\"vehicle_damage\":");
         REQUIRE(at != std::string::npos);
-        text.replace(at, std::string(c.from).size(), c.to);
+        std::size_t keyAt = at;
+        for (const std::string& key : c.path) {
+            keyAt = text.find("\"" + key + "\":", at);
+            REQUIRE(keyAt != std::string::npos);
+            at = keyAt + key.size() + 3; // the first character of the value
+        }
+        if (c.edit == Edit::Rename) {
+            text.replace(keyAt, at - keyAt, c.to);
+        } else if (c.edit == Edit::Insert) {
+            REQUIRE(text[at] == '{');
+            text.insert(at + 1, c.to);
+        } else {
+            const std::size_t end = text[at] == '[' ? text.find(']', at) + 1 : text.find_first_of(",}", at);
+            text.replace(at, end - at, c.to);
+        }
         DataLoadResult r;
         parseCombatRulesJson(text, "combat_rules.json", r);
         bool found = false;
