@@ -55,6 +55,8 @@ jobs:
           # Opponent AI (#207, T-AI-11): both sides commanded by the AI for a whole 30-minute match, so the
           # commander's own RNG, spotted-knowledge reads and Command stream are compared too (opponent-ai.md).
           "$DIR/simcli" "${MAP[@]}" --ticks 36000 --ai 0,1 | tee simcli-ai.txt
+          # M5 slice battle (#322, slice.md): the ten-role armies on scenario_slice, both sides AI-commanded.
+          "$DIR/simcli" --seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario slice --ticks 36000 --ai 0,1 | tee simcli-slice.txt
           # Garrison (#226, PR #259): the village scenario sends Garrison, so enter/exit, occupancy and firing from
           # buildings are compared too (buildings.md).
           "$DIR/simcli" --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600 | tee simcli-village.txt
@@ -76,6 +78,7 @@ jobs:
             hash_line simcli-duel simcli-duel.txt 'final hash'
             hash_line simcli-smoke simcli-smoke.txt 'final hash'
             hash_line simcli-ai simcli-ai.txt 'final hash'
+            hash_line simcli-slice simcli-slice.txt 'final hash'
             hash_line simcli-village simcli-village.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

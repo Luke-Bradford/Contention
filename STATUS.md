@@ -27,7 +27,7 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Eleven runs compared every push (#165, #190, #203, #217, #206, #259); commands and current hashes in **Determinism reference runs** below |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Twelve runs compared every push (#165, #190, #203, #217, #206, #259, #328); commands and current hashes in **Determinism reference runs** below |
 | M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216), opponent AI core (#229), direct HE (#239), take-cover zone guess + no walking over features (#241), buildings in World (#247), garrison S2 enter/exit/fire from buildings (#259), AI vs AI balance soak T-AI-12 (#264), garrison S3 elevated LOS + cover + HE (#276), AI grenades/dischargers (AT trigger only)/mortar HE (#294), map props loader (#306), AI vehicle waits for its infantry (#319). Running: mortar smoke shell #196. Queued: #208 mortar-smoke part, discharger data read #300, building damage #295, #121, #174, #149/#150, AI smoke/mortars #208, mortar smoke #196, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
 | M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215), garrisoning buildings (#220), cover threat guess (#235), AI vs AI balance (#243), AI wording (#246), map 01 dressing plan (#249), combat VFX spec (#256), garrison S2 rulings (#262), map props (#272), campaign battles (#280, ADR-0011), building damage states (#290), discharger rule (#301), map georeference (#304), AI vs lone MBT overwatch (#312). Running: player delegation #268. Queued: props.json doc line #313. Campaign build #281-#287 waits for the slice (ADR-0011) |
 | M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147), squad icons/cards/order bar (#168), victory HUD (#185), taking-cover HUD + CoverHit impacts (#204), fog of war + ghosts + right-click Engage (#232). **Visual track (PO priority 2026-12-08):** lit landscape, sky and haze (#250), map dressing (#278), dressing pass 2 + 100 m camera (#310, 78 fps). Running: combat effects #223; then props draw #307, building damage draw #297, crown fade #309; then, combat effects #223, models #43. Also queued: pass scenario sides to the sim #234 (until then UE scenario runs differ from simcli), toasts #140, smoke draw #197, HE UI #188, AI switches #209 |
@@ -35,23 +35,24 @@
 
 ### Determinism reference runs
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
-re-runs them on the home server after hash-changing merges (last: #319, AI vehicle waits for its infantry:
-only AI vs AI moved; #306, map props, moved every map run; ablations restore the old hashes). `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
+re-runs them on the home server after hash-changing merges (last: #323, mortar smoke: new hash inputs moved
+every --data run once; ablation restores them; #319 moved only AI vs AI; #306, map props, moved every map run; ablations restore the old hashes). `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
 
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `c25f120efc14ff07` | #259 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `18e182cc38f985f6` | #306 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `fb4f6b414239c0ff` | #323 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `41319d8283d3e439` | #306 |
-| map 01 | `simcli $M demo --ticks 2400` | `5bb4282de978259c` | #306 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `9d16742ad41c36b7` | #306 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `980beda86fe3e4ad` | #306 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `e91261a235f23e5f` | #306 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `b5120dee26d484ef` | #306 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` (ADC wins on tickets, tick 20,200) | `7041998d8fb9503f` | #319 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `7c58da0bfba016e3` | #306 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `512f76d85c3ec7bc` | #323 |
+| map 01 | `simcli $M demo --ticks 2400` | `62de6d09095413d3` | #323 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `6f92b17bec2c0918` | #323 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `a88347b686be3c98` | #323 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `24c0cc56144cbda6` | #323 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `d7a781dee7a0649c` | #323 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` (ADC wins on tickets, tick 20,200) | `04c9b3f3bd9030e8` | #323 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `ec162ca6c851ccc8` | #323 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `522fbc244b5dff26` | #333 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
