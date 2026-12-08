@@ -280,10 +280,52 @@ TEST_CASE("snapshot: the slice, AI vs AI, saved with everything in flight, steps
         roundTripRun(make, cfg, 36000, {{0, 400}, {1, 400}, {40, 400}, {41, 400}, {20000, 16000}}, 1200);
     for (const auto& name : hit)
         MESSAGE("save point: " << name);
-    // The slice must reach these, or the test proves less than it says.
+    // The slice must reach these, or the test proves less than it says. A stalemate (#361) depends on the
+    // balance of the whole battle (seed 1 stopped reaching one after #389, #404): it has its own test below,
+    // from T-AI-16's set-up, which stalls by construction; it is still a save point here if the slice gets
+    // one.
     for (const char* need : {"round in flight", "smoke cloud", "broken squad", "fire mission",
-                             "suppressed soldier", "commander behind or ahead", "commander at stalemate"})
-        CHECK_MESSAGE(std::find(hit.begin(), hit.end(), need) != hit.end(), "never saw: " << need);
+                             "suppressed soldier", "commander behind or ahead"})
+        CHECK_MESSAGE(std::find(hit.begin(), hit.end(), need) != hit.end(),
+                      "never saw: " << std::string(need));
+}
+
+TEST_CASE(
+    "snapshot: a commander at stalemate (T-AI-16's holder) saves and steps on identically (#361, #404)") {
+    // opponent-ai.md 5.6 via T-AI-16 (a, b): an open 512 m grid; N (100, 400) and M (400, 350) neutral, E
+    // (450, 50) player 0's; player 0 one unarmed man far off, player 1 one AI rifle squad. The AI takes N and
+    // holds it, level at 1-1 with M neutral, so from tick 12,000 (stalemate_after_s 600) it reads stalemate.
+    auto grid = GameplayGrid::create(256, 256);
+    REQUIRE(grid);
+    grid->rebuildCosts(tables().terrain);
+    VictoryConfig vc;
+    vc.sideA = 0;
+    vc.sideB = 1;
+    vc.tickets = 100000; // no ticket end inside the run (T-AI-16's manyTickets)
+    vc.captureTicks = 600;
+    vc.bleedTicks = 40;
+    vc.timeLimitTicks = 36000;
+    const auto point = [](const char* id, Vec2 at, std::optional<PlayerId> owner) {
+        return VictoryPointConfig{.id = id, .name = id, .centre = at, .radius = 20, .owner = owner};
+    };
+    vc.points = {point("N", {100, 400}, std::nullopt), point("M", {400, 350}, std::nullopt),
+                 point("E", {450, 50}, PlayerId(0))};
+    REQUIRE(level().stalemateAfterS == Scalar(600));
+    const WorldConfig cfg{.seed = 1, .data = &tables(), .grid = &*grid, .victory = &vc};
+    const auto rifle = tables().unitIndex("edp_rifle_squad");
+    REQUIRE(rifle);
+    const auto make = [&] {
+        Host h{World(cfg), {}, std::nullopt};
+        h.world.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {480, 20}, .count = 1});
+        h.world.submit(
+            {.player = 1, .type = CommandType::SpawnSquad, .target = {100, 100}, .unitType = *rifle});
+        h.ai.emplace_back(PlayerId(1), level(), cfg.seed);
+        return h;
+    };
+    // Around the stalemate's first think (12,020) and the commands it queues; the probe adds its first tick.
+    const auto hit = roundTripRun(make, cfg, 14000, {{11990, 400}, {12020, 400}, {12021, 400}}, 1200);
+    CHECK_MESSAGE(std::find(hit.begin(), hit.end(), std::string("commander at stalemate")) != hit.end(),
+                  "never saw: commander at stalemate");
 }
 
 TEST_CASE("snapshot: a Delegation's groups, commanders and held commands resume (delegation.md 3.4)") {
