@@ -352,6 +352,8 @@ Per frame, in this order:
    `total_db ≥ never_drop_db` (−20). They may exceed the per-frame start limit; if a category is full of
    never-drop voices, the oldest of them is replaced.
 5. Loops (§8, §9) are virtualised, not dropped: UE keeps their time and they return when louder ones end.
+   The ambience loops (wind, birds, battle bed, four terrain beds) are 7 for 6 `ambience` voices: when all
+   are audible the quietest (usually a terrain bed at a low share) is virtual. Intended; beds are faint.
 
 Every dropped Shot still counts for the battle bed (§9). Nothing dropped changes the sim. Ties (equal
 `total_db`) break by step, then event index, so the same replay sounds the same.
