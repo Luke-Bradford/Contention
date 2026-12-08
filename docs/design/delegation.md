@@ -186,8 +186,9 @@ Moves for small shifts.
   behind it. **Fun:** the tank does not park in the village street (`opponent-ai.md` §5.5's reason).
 
 ### 4.3 What the group commander never sends
-`Stop`, `SetFireMode ReturnFire`, `Garrison`, `SpawnSquad`, campaign `Withdraw` and `SupportMission`
-(`campaign-battles.md` §5.4, §7): §6 lists them as the player's.
+`Stop`, `SetFireMode ReturnFire`, `Garrison`, `Breach`, `SpawnSquad`, campaign `Withdraw` and
+`SupportMission` (`campaign-battles.md` §5.4, §7): §6 lists them as the player's. `Mount` and `Dismount`
+too: as built (#401), only the opponent commander runs the ride step of `transport.md` §12.
 
 ## 5. Taking back
 A squad goes back under player control, at once, when:
@@ -215,6 +216,7 @@ over again. Listed as a taste call (§14).
 | `Withdraw`, "Withdraw all" (`campaign-battles.md` §5.4) | leaving a battle changes the campaign: survivors, the region |
 | off-map support `SupportMission` (`campaign-battles.md` §7) | scarce campaign shells, counted in write-back |
 | `Garrison` (entering buildings) | not in the AI (`opponent-ai.md` §10) |
+| `Breach` (engineers' charges) | three charges a squad for the whole battle; where they go is the player's plan. The opponent AI breaches held houses in an assault (R4b), a delegated `Take` group does not: ruling #482, `engineers.md` §11 "As built" 3 |
 | `Return fire` ambushes, `Stop` | the AI has no ambush job (`opponent-ai.md` §6.5) |
 | squads of kind `Idle` (artillery, AA, unarmed trucks, crews) | the AI has no job for them |
 | mortars **not** in a group | a mortar in a group fires on the group's commander's contacts (§7 there); one left out is the player's |
@@ -388,3 +390,6 @@ section said tick 0, 0 and 20).
 4. **Delegated groups react as fast as the opponent** (2 s think, 1 s delay) and hear orders instantly: no
    radio delay or command range in v1.
 5. **Up to 9 groups**, shown as `A1`–`A9` badges and a groups list (§7).
+6. **A delegated group never uses the engineers' charges** (§6, #482): the opponent AI blows a charge on a
+   house the enemy holds, your own delegated engineers do not, they attack as riflemen. The other answer,
+   if delegated attacks stall on held houses: a per-group "may use charges" switch (`Post-slice`).

@@ -566,7 +566,7 @@ lastDamager(b) = (firer, W)                           (transient, this tick only
 A burst outside the footprint, even against the wall, adds nothing (the wall shields the house as it
 shields the men, `indirect-fire.md` §5.2). Small arms, MGs, autocannon, ATGMs and AP shot add nothing
 (holes, not structure; fun first: only HE knocks houses down). The breaching charge adds its own
-`breach.building_points` (30) through this code (`engineers.md` §6, #326; not built). **No RNG draw**: points are fixed per hit.
+`breach.building_points` (30) through this code (`engineers.md` §6, #326; built in #448). **No RNG draw**: points are fixed per hit.
 
 **The state** is recomputed only in the damage step (§19.5): `state(D)` = the highest k with
 `100 × D ≥ min_pct_k × SP` (integers; exact). It never goes down in a battle. So every rule in step 5 of a
