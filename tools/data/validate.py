@@ -4,6 +4,7 @@
 Checks every CSV row against its JSON schema, then cross-references
 (units -> factions, units -> weapons) and a banned-words list (ADR-0008).
 Exit code 1 on any problem. Run: python3 tools/data/validate.py
+Needs jsonschema; a real (nominal false) map's georeference also needs pyproj==3.8.0 (#303).
 """
 from __future__ import annotations
 
@@ -579,6 +580,7 @@ def main() -> int:
         if map_schema_errors:
             continue
         errors.extend(map_checks.map_errors(m, folder.name))
+        errors.extend(map_checks.geo_errors(m, folder.name))  # georeference (#303)
         if not rules_schema_errors and mult_foot is not None:  # garrison rules give floors and capacity
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
         if props_ok:

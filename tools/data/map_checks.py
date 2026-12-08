@@ -564,3 +564,59 @@ def spawn_feature_errors(s: dict, file_stem: str, folder: str, cells: list[tuple
                     errors.append(f"{where}: force {i} ({force['unit']}): ({x}, {y}) is {d} m from {what} "
                                   f"'{f['id']}' cell ({cx}, {cy}), needs {need} m{why}")
     return errors
+
+
+# Georeference (#303; docs/design/maps.md "Georeference"). The schema already enforces shape, ranges, the
+# EPSG:NNNN pattern and which keys real and nominal maps carry; these are the checks it cannot make.
+GEO_DECIMALS = {"origin_lat": 7, "origin_lon": 7, "north_deg": 4}  # maps.md field table
+GEO_LATLON_TOL_DEG = 1e-6   # origin_lat/lon vs PROJ inverse of origin_en (7-decimal rounding is 5e-8)
+GEO_NORTH_TOL_DEG = 0.001   # north_deg vs meridian convergence at the centre (4-decimal rounding is 5e-5)
+PYPROJ_PIN = "pyproj==3.8.0"  # keep equal to the pin in .github/workflows/data.yml
+
+
+def geo_errors(m: dict, folder: str) -> list[str]:
+    """Georeference checks on one schema-valid map.json (#303).
+
+    1. Every map with `geo`: origin_lat and origin_lon have at most 7 decimals, north_deg at most 4, judged on the
+       JSON number as written (round(v, n) == v).
+    2. Real maps (nominal false), through pyproj:
+       a. crs is projected, with two axes in metres pointing east and north (in either order);
+       b. origin_lat/lon equal the PROJ inverse of origin_en (always_xy: origin_en is [easting, northing] even
+          where the CRS declares north first, as EPSG:2180 does) within GEO_LATLON_TOL_DEG;
+       c. north_deg equals pyproj's meridian convergence at the map centre within GEO_NORTH_TOL_DEG.
+       b and c run only when a passes. pyproj is imported only for a real map; without it a real map is an
+       error, never a silent pass."""
+    geo = m.get("geo")
+    if geo is None:
+        return []
+    where = f"maps/{folder}/map.json: geo"
+    errors = [f"{where}.{k}: {geo[k]} has more than {n} decimals"
+              for k, n in GEO_DECIMALS.items() if round(geo[k], n) != geo[k]]
+    if geo["nominal"]:
+        return errors
+    try:
+        from pyproj import CRS, Proj, Transformer
+        from pyproj.exceptions import CRSError
+    except ImportError:
+        return errors + [f"{where}: a real map needs pyproj to check its crs ({PYPROJ_PIN})"]
+    try:
+        crs = CRS(geo["crs"])
+    except CRSError:
+        return errors + [f"{where}.crs: '{geo['crs']}' is not a CRS pyproj knows"]
+    axes = crs.axis_info
+    if not crs.is_projected or len(axes) != 2 or any(a.unit_name != "metre" for a in axes) \
+            or sorted(a.direction for a in axes) != ["east", "north"]:
+        return errors + [f"{where}.crs: {geo['crs']} is not a projected CRS with east and north axes in metres"]
+    inverse = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+    e0, n0 = geo["origin_en"]
+    lon0, lat0 = inverse.transform(e0, n0)
+    if not (abs(lon0 - geo["origin_lon"]) <= GEO_LATLON_TOL_DEG and abs(lat0 - geo["origin_lat"]) <= GEO_LATLON_TOL_DEG):
+        errors.append(f"{where}: origin_lat/lon ({geo['origin_lat']}, {geo['origin_lon']}) differ from origin_en "
+                      f"through {geo['crs']} ({lat0:.7f}, {lon0:.7f}) by more than {GEO_LATLON_TOL_DEG} degrees")
+    half = m["size_m"] / 2
+    lon_c, lat_c = inverse.transform(e0 + half, n0 + half)
+    gamma = Proj(crs).get_factors(lon_c, lat_c).meridian_convergence
+    if not abs(gamma - geo["north_deg"]) <= GEO_NORTH_TOL_DEG:
+        errors.append(f"{where}.north_deg: {geo['north_deg']} differs from the meridian convergence at the map "
+                      f"centre ({gamma:.4f}) by more than {GEO_NORTH_TOL_DEG} degrees")
+    return errors
