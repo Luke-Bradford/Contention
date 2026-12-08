@@ -566,7 +566,7 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   2. **each side wins at least 35% of the decided matches**: integer form `20 × wins ≥ 7 × decided` for
      each side (a run with no decided match passes bound 2). Measured on main `fea7ce9`: ADC 14, EDP 22,
      4 draws; decided 36, 7 × 36 = 252 ≤ 20 × 14 = 280 (ADC 39%). History, seeds 1–20 under v1's "at least
-     7 of 20": e2a2d87 ADC 10, EDP 9, 1 draw; PR #294 ADC 8, EDP 9, 3; #305 / `fea7ce9` ADC 7, EDP 12, 1;
+     7 of 20": e2a2d87 ADC 10, EDP 9, 1 draw; PR #294 ADC 8, EDP 9, 3; #305 / `fea7ce9` ADC 7, EDP 12, 1.
   3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 16** of the 40
      (measured on `fea7ce9`: 27);
   4. **in at most 2 of the 40 matches does a single squad have more than 2/3 of that match's kills**
