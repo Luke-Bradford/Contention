@@ -8,7 +8,9 @@
     ],
     "deny": [
       "Edit(.claude/settings.json)",
-      "Edit(scripts/merge_pr.sh)"
+      "Write(.claude/settings.json)",
+      "Edit(scripts/merge_pr.sh)",
+      "Write(scripts/merge_pr.sh)"
     ]
   }
 }
