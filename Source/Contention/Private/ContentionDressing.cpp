@@ -538,10 +538,10 @@ private:
 				continue;
 			}
 			const FIntPoint From = CellOf(I.AtM);
-			const float Move = Need - D + 0.01f;
+			const float Move = Need - D; // the 2 m limit applies to what it lacks; the move adds 1 cm so it lands past the line
 			if (Move <= WireMoveM && D > 1e-3f)
 			{
-				const FVector2f To = I.AtM + Away / D * Move;
+				const FVector2f To = I.AtM + Away / D * (Move + 0.01f);
 				const FIntPoint C = CellOf(To);
 				const bool bCellOk = C == From
 					|| (I.Asset == TEXT("hedge_standard") ? In(C.X, C.Y) && !Taken[C.Y * W + C.X] && Feat(C.X, C.Y) == Feature::Hedge
