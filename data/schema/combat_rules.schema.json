@@ -329,7 +329,7 @@
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
             "type": "object",
-            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men", "stalemate_after_s"],
+            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men", "stalemate_after_s", "ride_max_m", "ride_min_m", "ride_wait_s"],
             "additionalProperties": false,
             "properties": {
               "think_s": {"type": "number", "minimum": 0.1, "maximum": 30, "description": "decision cadence"},
@@ -361,10 +361,27 @@
               "reissue_m": {"type": "number", "minimum": 0, "maximum": 500},
               "second_wave_min_squads": {"type": "integer", "minimum": 1, "maximum": 10, "description": "while behind, ahead or at stalemate (opponent-ai.md 5.6), the smallest group that may go for an enemy-owned point; replaces min_squads_enemy_point then"},
               "press_spent_min_men": {"type": "integer", "minimum": 0, "maximum": 100, "description": "while ahead or at stalemate (opponent-ai.md 5.6), a rested spent line squad with at least this many living men rejoins the attack group; 0 = never"},
-              "stalemate_after_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "from this match time on, a standing of even with at least one neutral point counts as stalemate (opponent-ai.md 5.6): rules 1-3 of the second wave apply; 0 = never. Required now so data and design agree; the sim reads it from #361 (until then the loader ignores it), as second_wave_min_squads did before #347"}
+              "stalemate_after_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "from this match time on, a standing of even with at least one neutral point counts as stalemate (opponent-ai.md 5.6): rules 1-3 of the second wave apply; 0 = never. Required now so data and design agree; the sim reads it from #361 (until then the loader ignores it), as second_wave_min_squads did before #347"},
+              "ride_max_m": {"type": "number", "minimum": 0, "maximum": 2000, "description": "the AI pairs a line squad with a carrier only if the squad centroid is within this of the carrier (transport.md 12); 0 turns AI riding off. Read by the sim from #401"},
+              "ride_min_m": {"type": "number", "minimum": 0, "maximum": 5000, "description": "...and only if the squad's stage goal is at least this far from its centroid (transport.md 12). Read by the sim from #401"},
+              "ride_wait_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 600, "description": "a paired squad that has not started boarding this long after pairing is released (transport.md 12). Read by the sim from #401"}
             }
           }
         }
+      }
+    },
+    "transport": {
+      "description": "Infantry riding in carriers (#324). Rules, worked examples and tests: docs/design/transport.md (sections 2, 3, 18). Validator cross-checks (#398): every seats key is an apc or ifv units.csv id; seats fit every rider unit of the faction whole; board_radius_m < ramp_offset_m. Read by the sim from #400; optional until then.",
+      "type": "object",
+      "required": ["seats", "ramp_offset_m", "board_radius_m", "ramp_max_speed_mps", "ramp_s", "interval_s"],
+      "additionalProperties": false,
+      "properties": {
+        "seats": {"type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"}, "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 12}, "description": "unit id -> passengers that carrier type takes (transport.md 3); unit ids not listed have 0"},
+        "ramp_offset_m": {"type": "number", "minimum": 0, "maximum": 10, "description": "the ramp point is this far behind the hull centre"},
+        "board_radius_m": {"type": "number", "minimum": 0.5, "maximum": 10, "description": "a man this close to the ramp point can get in"},
+        "ramp_max_speed_mps": {"type": "number", "minimum": 0, "maximum": 5, "description": "nobody gets in or out above this carrier speed"},
+        "ramp_s": {"type": "number", "minimum": 0, "maximum": 10, "description": "after a dismount starts, the first man is out no earlier than this"},
+        "interval_s": {"type": "number", "minimum": 0.05, "maximum": 5, "description": "one man through the ramp per this many seconds, per carrier, in or out"}
       }
     },
     "garrison": {

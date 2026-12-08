@@ -16,7 +16,11 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
   Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle, walk and deaths retargeted to that soldier's skeleton
   Weapons/SM_Rifle_<f>        the faction rifle (static, hung on the hand bone by the game)
-  Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin
+  Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin,
+                              4 LODs (#379)
+  Materials/M_Vehicle, MI_Vehicle_<f>   the vehicle master (#379): paint or camo, grime, chipped edges, dust and the
+                              burnt-out wreck state from CC0 ambientCG textures (CONTENTION_CC0), wheels and gun moved
+                              by world position offset (see build_vehicle_master)
 """
 import json
 import os
@@ -45,6 +49,10 @@ ANIMS = {
     "Death4": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Right_01",
 }
 SOLDIER_LODS = 5  # LOD n keeps ~0.5^n of the triangles (engine default reduction)
+# Vehicle LODs (#379): (share of LOD0 triangles, screen size it starts at). A 7 m hull is ~0.1 of the screen from the
+# 100 m reference camera and ~0.06 from the 150 m RTS camera.
+VEHICLE_LODS = [(1.0, 1.0), (0.45, 0.3), (0.2, 0.12), (0.08, 0.045)]
+CC0 = os.environ.get("CONTENTION_CC0", r"D:\Tools\cc0\ambientcg")  # ambientCG set (tools/assets/fetch_cc0.py)
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -309,12 +317,248 @@ def soldiers(master):
         log(f"soldier {tag}: {rec['tris']} tris")
 
 
-def vehicles(master):
+def cc0_texture(aid, suffix, kind):
+    """One map of an ambientCG CC0 set (tools/assets/fetch_cc0.py) as /Game/Units/Textures/T_<id>_<suffix>."""
+    path = os.path.join(CC0, aid, f"{aid}_2K-JPG_{suffix}.jpg")
+    if not os.path.exists(path):
+        raise RuntimeError(f"missing CC0 texture {path} (set CONTENTION_CC0 or run tools/assets/fetch_cc0.py)")
+    tex = import_file(path, TEX_DIR, f"T_{aid}_{suffix}")
+    if kind == "normal":
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb", False)
+    tex.set_editor_property("never_stream", True)
+    eal.save_loaded_asset(tex)
+    return tex
+
+
+# M_Vehicle's surface (#379), in one Custom node so the layering reads as code. Inputs: VC/VA vertex colour and alpha
+# (sRGB bytes; alpha 1 = camo), Camo (the faction camo), AOE (UV1: AO, edge), Anim (UV3: spin, surface class), Piv
+# (UV2: pivot x, z in metres), UV0 (metres), LP (local position, cm), NZ (world normal z), five CC0 samples (Mottle:
+# Concrete034, Streak: MetalPlates013, Chip: Metal064 at a finer scale, Dust: Ground054, Rust: Metal064) and the
+# parameters. Returns base colour and roughness; METAL_HLSL gives metallic from the same classes and wear.
+SURFACE_HLSL = r"""
+float3 w = float3(0.3, 0.59, 0.11);
+float3 vc = pow(saturate(VC.rgb), 2.2);
+float3 col = lerp(vc, Camo.rgb * CamoTint.rgb, saturate(VA.x));
+float cls = round(Anim.y);
+float ao = saturate(AOE.x);
+float edge = saturate(AOE.y);
+float lz = LP.z / 100.0;
+// The CC0 maps are low in contrast: centre and scale each to about -1..1 (5th..95th percentile).
+float nM = clamp((Mottle.r - 0.485) * 20.0, -1.5, 1.5);
+float nS = saturate((0.095 - dot(Streak.rgb, w)) * 22.0);
+float nC = clamp((dot(Chip.rgb, w) - 0.121) * 28.0, -1.5, 1.5);
+float nD = clamp((Dust.g - 0.258) * 30.0, -1.5, 1.5);
+float rough = 0.55 + 0.06 * nM;
+float wearable = 1.0;
+float dustTake = 1.0;
+if (cls == 1) { rough = 0.9; wearable = 0.0; dustTake = 1.1; }
+else if (cls == 2) {
+    float dir = lz > Piv.y ? 1.0 : -1.0;
+    float p = frac((UV0.x + dir * Dist) / 0.16);
+    float link = smoothstep(0.0, 0.1, p) * (1.0 - smoothstep(0.6, 0.72, p));
+    col = col * lerp(0.35, 1.3, link);
+    rough = lerp(0.85, 0.45, link); wearable = 0.0; dustTake = 1.5;
+}
+else if (cls == 3) { rough = 0.05; wearable = 0.0; dustTake = 0.3; }
+else if (cls == 4) { rough = 0.4; wearable = 0.0; dustTake = 0.5; }
+else if (cls == 5) { rough = 0.95; wearable = 0.0; col *= 1.0 + 0.14 * nC; }
+else { col *= 1.0 + 0.1 * nM; }
+float vertical = 1.0 - abs(NZ.z);
+col = lerp(col, col * float3(0.5, 0.45, 0.37), nS * vertical * Grime);
+col *= lerp(1.0, lerp(0.3, 1.0, ao), Grime);
+float chip = saturate((edge * 1.4 + nC * 0.35 - 0.95) * 5.0) * wearable * Wear;
+col = lerp(col, float3(0.04, 0.038, 0.034), chip);
+rough = lerp(rough, 0.35, chip);
+float low = saturate(1.0 - lz / DustHeight);
+float dustMask = (low * low * dustTake + saturate(NZ.z) * 0.18) * DustAmount;
+float d = saturate((dustMask + nD * 0.18 + nM * 0.1 - 0.35) * 2.5);
+col = lerp(col, Dust.rgb * 0.45, d * 0.85);
+rough = lerp(rough, 0.95, d);
+// Burnt out: soot black, grey ash in patches, rust where the paint burnt off (edges and streaks).
+float3 soot = lerp(float3(0.014, 0.013, 0.012), float3(0.06, 0.058, 0.055), saturate(0.3 + nM * 0.5));
+float rustMix = saturate(nC * 0.45 + nS * 0.5 + edge * 0.5 - 0.35);
+float3 burnt = lerp(soot, Rust.rgb * 0.4, rustMix) * lerp(0.5, 1.0, ao);
+col = lerp(col, burnt, saturate(Burnt));
+rough = lerp(rough, 0.92, saturate(Burnt));
+return float4(col * Brightness, rough);
+"""
+METAL_HLSL = r"""
+float cls = round(Anim.y);
+float m = cls == 2 ? 0.35 : (cls == 4 ? 0.6 : 0.0);
+float nC = clamp((dot(Chip.rgb, float3(0.3, 0.59, 0.11)) - 0.121) * 28.0, -1.5, 1.5);
+float wearable = cls == 0 ? 1.0 : 0.0;
+float chip = saturate((saturate(AOE.y) * 1.4 + nC * 0.35 - 0.95) * 5.0) * wearable * Wear;
+return lerp(max(m, chip * 0.7), 0.0, saturate(Burnt));
+"""
+# World position offset (local cm): wheels (UV3.x = radius > 0) turn about their axle (UV2) by the distance travelled,
+# top forward; the gun (UV3.x < 0) pitches about its trunnion by GunPitch degrees (up positive).
+SPIN_HLSL = r"""
+float r = Anim.x;
+float a = 0.0;
+if (r > 0.01) a = Dist / r;
+else if (r < -0.5) a = -GunPitch * 0.01745329;
+float2 d = float2(LP.x / 100.0 - Piv.x, LP.z / 100.0 - Piv.y);
+float s = sin(a), c = cos(a);
+float2 n = float2(d.x * c + d.y * s, -d.x * s + d.y * c);
+return float3((n.x - d.x) * 100.0, 0.0, (n.y - d.y) * 100.0);
+"""
+
+
+def custom_node(m, code, inputs, out_type, x, y, desc):
+    e = node(m, unreal.MaterialExpressionCustom, x, y, code=code, output_type=out_type, description=desc)
+    ins = []
+    for name in inputs:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", name)
+        ins.append(ci)
+    e.set_editor_property("inputs", ins)
+    return e
+
+
+def build_vehicle_master():
+    """M_Vehicle (#379): vertex-colour paint or camo, then paint mottling, streaked grime down vertical faces, cavity
+    grime from the baked AO, chipped paint on edges, dust on the lower hull and upward faces (CC0 ambientCG textures),
+    and a burnt-out state (Burnt 0..1) for wrecks; a CC0 metal normal map for surface relief; wheels turned and the gun
+    pitched by world position offset (Dist metres, GunPitch degrees, set per vehicle by the battle view)."""
+    m = fresh("M_Vehicle", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    tex = {
+        "Mottle": cc0_texture("Concrete034", "Color", "color"),
+        "Streak": cc0_texture("MetalPlates013", "Color", "color"),
+        "Rust": cc0_texture("Metal064", "Color", "color"),
+        "Dust": cc0_texture("Ground054", "Color", "color"),
+        "Normal": cc0_texture("Metal027", "NormalDX", "normal"),
+    }
+
+    def scalar(name, default, x, y):
+        return node(m, unreal.MaterialExpressionScalarParameter, x, y, parameter_name=name, default_value=default)
+
+    def uv(index, x, y):
+        return node(m, unreal.MaterialExpressionTextureCoordinate, x, y, coordinate_index=index)
+
+    def sample(t, uvs, x, y, sampler=None):
+        props = {"texture": t}
+        if sampler is not None:
+            props["sampler_type"] = sampler
+        e = node(m, unreal.MaterialExpressionTextureSample, x, y, **props)
+        link(uvs, "", e, "UVs")
+        return e
+
+    def scaled(base, k, x, y):
+        c = node(m, unreal.MaterialExpressionConstant, x - 150, y + 60, r=k)
+        e = node(m, unreal.MaterialExpressionMultiply, x, y)
+        link(base, "", e, "A")
+        link(c, "", e, "B")
+        return e
+
+    uv0 = uv(0, -2600, 0)
+    rep = scalar("CamoRepeatsPerMetre", 0.25, -2600, 120)
+    camo_uv = node(m, unreal.MaterialExpressionMultiply, -2400, 60)
+    link(uv0, "", camo_uv, "A")
+    link(rep, "", camo_uv, "B")
+    camo = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -2200, 60, parameter_name="Camo",
+                texture=unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture"))
+    link(camo_uv, "", camo, "UVs")
+    mottle = sample(tex["Mottle"], scaled(uv0, 0.22, -2400, 260), -2200, 260)
+    streak = sample(tex["Streak"], scaled(uv0, 0.35, -2400, 460), -2200, 460)
+    chip = sample(tex["Rust"], scaled(uv0, 0.9, -2400, 660), -2200, 660)
+    dust = sample(tex["Dust"], scaled(uv0, 0.45, -2400, 860), -2200, 860)
+    rust = sample(tex["Rust"], scaled(uv0, 0.4, -2400, 1060), -2200, 1060)
+    vc = node(m, unreal.MaterialExpressionVertexColor, -2200, -300)
+    lp = node(m, unreal.MaterialExpressionLocalPosition, -2200, -150)
+    nz = node(m, unreal.MaterialExpressionVertexNormalWS, -2200, -80)
+    uv1, uv2, uv3 = uv(1, -2200, 1260), uv(2, -2200, 1360), uv(3, -2200, 1460)
+    params = {
+        "CamoTint": node(m, unreal.MaterialExpressionVectorParameter, -1900, 1300, parameter_name="CamoTint",
+                         default_value=unreal.LinearColor(1, 1, 1, 1)),
+        "Grime": scalar("Grime", 0.75, -1900, 1450), "Wear": scalar("Wear", 1.0, -1900, 1550),
+        "DustAmount": scalar("DustAmount", 1.0, -1900, 1650), "DustHeight": scalar("DustHeight", 1.3, -1900, 1750),
+        "Burnt": scalar("Burnt", 0.0, -1900, 1850), "Brightness": scalar("Brightness", 1.0, -1900, 1950),
+        "Dist": scalar("Dist", 0.0, -1900, 2050), "GunPitch": scalar("GunPitch", 0.0, -1900, 2150),
+    }
+    feeds = {"VC": (vc, ""), "VA": (vc, "A"), "Camo": (camo, "RGB"), "AOE": (uv1, ""), "Anim": (uv3, ""),
+             "Piv": (uv2, ""), "UV0": (uv0, ""), "LP": (lp, ""), "NZ": (nz, ""), "Mottle": (mottle, "RGB"),
+             "Streak": (streak, "RGB"), "Chip": (chip, "RGB"), "Dust": (dust, "RGB"), "Rust": (rust, "RGB")}
+    feeds.update({k: (v, "") for k, v in params.items()})
+
+    def wire(code, names, out_type, x, y, desc):
+        e = custom_node(m, code, names, out_type, x, y, desc)
+        for n in names:
+            src, out = feeds[n]
+            link(src, out, e, n)
+        return e
+
+    surface_in = ["VC", "VA", "Camo", "AOE", "Anim", "Piv", "UV0", "LP", "NZ", "Mottle", "Streak", "Chip", "Dust",
+                  "Rust", "CamoTint", "Grime", "Wear", "DustAmount", "DustHeight", "Burnt", "Brightness", "Dist"]
+    surface = wire(SURFACE_HLSL, surface_in, unreal.CustomMaterialOutputType.CMOT_FLOAT4, -1400, 0, "Vehicle surface")
+    metal = wire(METAL_HLSL, ["Anim", "AOE", "Chip", "Wear", "Burnt"], unreal.CustomMaterialOutputType.CMOT_FLOAT1,
+                 -1400, 500, "Vehicle metallic")
+    spin = wire(SPIN_HLSL, ["Anim", "Piv", "LP", "Dist", "GunPitch"], unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                -1400, 900, "Wheel spin and gun pitch (local cm)")
+    rgb = node(m, unreal.MaterialExpressionComponentMask, -1100, 0, r=True, g=True, b=True, a=False)
+    link(surface, "", rgb, "")
+    alpha = node(m, unreal.MaterialExpressionComponentMask, -1100, 150, r=False, g=False, b=False, a=True)
+    link(surface, "", alpha, "")
+    mel.connect_material_property(rgb, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(alpha, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
+    to_world = node(m, unreal.MaterialExpressionTransform, -1100, 900,
+                    transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                    transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    link(spin, "", to_world, "")
+    mel.connect_material_property(to_world, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    # Normal: the CC0 metal relief, flattened to NormalStrength.
+    nrm = sample(tex["Normal"], scaled(uv0, 0.8, -1600, 1250), -1400, 1250,
+                 unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    flat = node(m, unreal.MaterialExpressionConstant3Vector, -1400, 1450, constant=unreal.LinearColor(0, 0, 1, 1))
+    strength = scalar("NormalStrength", 0.45, -1400, 1550)
+    blend = node(m, unreal.MaterialExpressionLinearInterpolate, -1100, 1300)
+    link(flat, "", blend, "A")
+    link(nrm, "RGB", blend, "B")
+    link(strength, "", blend, "Alpha")
+    mel.connect_material_property(blend, "", unreal.MaterialProperty.MP_NORMAL)
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    log("built M_Vehicle")
+    return m
+
+
+def vehicle_mesh_settings(mesh):
+    """Keep the baked UV1..3 (no lightmap UVs written over them, full precision for the pivots), keep the exported
+    normals, no Nanite (the wheels turn by world position offset), and three LODs below the full mesh."""
+    # get_editor_subsystem returns None in the pythonscript commandlet; a fresh instance works (no state needed).
+    sub = unreal.new_object(unreal.StaticMeshEditorSubsystem)
+    nanite = mesh.get_editor_property("nanite_settings")
+    nanite.set_editor_property("enabled", False)
+    mesh.set_editor_property("nanite_settings", nanite)
+    opts = unreal.StaticMeshReductionOptions()
+    opts.set_editor_property("auto_compute_lod_screen_size", False)
+    lods = []
+    for share, screen in VEHICLE_LODS:
+        s = unreal.StaticMeshReductionSettings()
+        s.set_editor_property("percent_triangles", share)
+        s.set_editor_property("screen_size", screen)
+        lods.append(s)
+    opts.set_editor_property("reduction_settings", lods)
+    sub.set_lods(mesh, opts)
+    for lod in range(sub.get_lod_count(mesh)):
+        b = sub.get_lod_build_settings(mesh, lod)
+        b.set_editor_property("generate_lightmap_u_vs", False)
+        b.set_editor_property("use_full_precision_u_vs", True)
+        b.set_editor_property("recompute_normals", False)
+        b.set_editor_property("recompute_tangents", True)
+        sub.set_lod_build_settings(mesh, lod, b)
+    log(f"{mesh.get_name()}: {sub.get_lod_count(mesh)} LODs, LOD0 {sub.get_number_verts(mesh, 0)} verts, "
+        f"UV channels {sub.get_num_uv_channels(mesh, 0)}")
+
+
+def vehicles():
     path = os.path.join(SRC, "vehicles.json")
     if not os.path.exists(path):
         log("no vehicles.json: skipping vehicles (run tools/unreal/vehicle_meshes.py)")
         return
     manifest = json.load(open(path, encoding="utf-8"))
+    master = build_vehicle_master()
     mats = {}
     for uid, rec in sorted(manifest.items()):
         fid = rec["faction"]
@@ -326,10 +570,11 @@ def vehicles(master):
                 camo.set_editor_property("never_stream", True)
                 eal.save_loaded_asset(camo)
             # Vehicle camo patches are metres across: ~4 m per tile.
-            mats[fid] = instance(f"MI_Vehicle_{fid}", master, camo, {"CamoRepeatsPerMetre": 0.25, "Roughness": 0.7})
+            mats[fid] = instance(f"MI_Vehicle_{fid}", master, camo, {"CamoRepeatsPerMetre": 0.25})
         hull = import_file(os.path.join(SRC, f"{uid}_hull.fbx"), VEHICLE_DIR, f"SM_{uid}_Hull")
         turret = import_file(os.path.join(SRC, f"{uid}_turret.fbx"), VEHICLE_DIR, f"SM_{uid}_Turret")
         for mesh in (hull, turret):
+            vehicle_mesh_settings(mesh)
             for i in range(len(mesh.static_materials)):
                 mesh.set_material(i, mats[fid])
         # The turret ring, Blender (x forward, y left, z up, metres) -> Unreal (x forward, y right, z up, cm).
@@ -363,7 +608,7 @@ def main():
     if only in ("", "soldiers"):
         soldiers(master)
     if only in ("", "vehicles"):
-        vehicles(master)
+        vehicles()
     eal.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     log("done")
 

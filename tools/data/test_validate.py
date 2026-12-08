@@ -2011,6 +2011,71 @@ class Optics(unittest.TestCase):
         self.assertEqual((code, lines[1:] if code else []), (0, []), lines)
 
 
+class DuplicateKeys(unittest.TestCase):
+    """#434: json.loads keeps the last of two equal keys silently; the validator names each repeat by path."""
+
+    def read(self, text):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.json"
+            path.write_text(text, encoding="utf-8")
+            return validate.read_json(path)
+
+    def paths(self, text):
+        with self.assertRaises(validate.DuplicateKeyError) as caught:
+            self.read(text)
+        return caught.exception.paths
+
+    def test_clean_file_parses_as_json_loads_does(self):
+        text = '{"a": [1, {"b": 2}], "c": {"d": null}, "e": 1.5}'
+        self.assertEqual(self.read(text), json.loads(text))
+
+    def test_top_level_repeat_is_named(self):
+        self.assertEqual(self.paths('{"a": 1, "b": 2, "a": 3}'), ["a"])
+
+    def test_nested_repeat_gets_a_key_path_with_array_indices(self):
+        self.assertEqual(self.paths('{"x": [{}, {"y": {"z": 1, "z": 1}}]}'), ["x/1/y/z"])
+
+    def test_slash_and_tilde_in_a_key_are_escaped_not_read_as_nesting(self):
+        # #435 review: "a/b" as one key must not read like key "b" inside key "a".
+        self.assertEqual(self.paths('{"a/b": {"x~y": 1, "x~y": 2}, "a": {"b": {}}}'), ["a~1b/x~0y"])
+
+    def test_every_repeat_is_named_outer_object_first(self):
+        self.assertEqual(self.paths('{"a": {"k": 1, "k": 2, "k": 3}, "b": [{"m": 0, "m": 0}], "n": 0, "n": 1}'),
+                         ["n", "a/k", "a/k", "b/0/m"])
+
+    def test_repeat_inside_an_overwritten_value_waits_for_the_outer_fix(self):
+        # The first "a" (with its own repeat) is dropped by the second: only the outer repeat is reachable.
+        self.assertEqual(self.paths('{"a": {"k": 1, "k": 2}, "a": 0}'), ["a"])
+
+    def test_equal_keys_in_sibling_objects_are_not_repeats(self):
+        self.assertEqual(self.read('[{"k": 1}, {"k": 1}]'), [{"k": 1}, {"k": 1}])
+
+    def test_every_repository_json_file_has_no_repeats(self):
+        files = sorted(validate.DATA.rglob("*.json"))
+        self.assertTrue(files)
+        for path in files:
+            with self.subTest(path=path.relative_to(validate.DATA).as_posix()):
+                validate.read_json(path)  # raises DuplicateKeyError on a repeat
+
+    def test_main_reports_a_repeat_instead_of_using_the_last_value(self):
+        def edit(data):
+            path = data / "combat_rules.json"
+            path.write_text(path.read_text(encoding="utf-8").replace("{", '{"dup": 1, "dup": 2, ', 1),
+                            encoding="utf-8")
+        self.assertEqual(run_main_on_copy(edit), (1, [
+            "Data validation FAILED:",
+            "  - combat_rules.json: duplicate key 'dup' (JSON keeps only the last one)"]))
+
+    def test_main_reports_a_repeat_in_factions_without_crashing(self):
+        def edit(data):
+            path = data / "factions.json"
+            path.write_text(path.read_text(encoding="utf-8").replace("{", '{"setting": 0, "setting": 0, ', 1),
+                            encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn("  - factions.json: duplicate key 'setting' (JSON keeps only the last one)", lines)
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)

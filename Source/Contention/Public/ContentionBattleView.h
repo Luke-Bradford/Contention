@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionUnitArt.h"
 
 #include "ContentionBattleView.generated.h"
 
@@ -108,7 +109,11 @@ private:
 		USceneComponent* Turret = nullptr;      // vehicles with a model: the turret, yawed on its own
 		float TurretYaw = 0.f;                  // world degrees
 		TArray<UMaterialInstanceDynamic*> Paint;
-		bool bModelPaint = false;               // Paint is M_Unit instances (darkened by Brightness), not BasicShapeMaterial
+		bool bModelPaint = false;               // Paint is M_Vehicle instances (#379), not BasicShapeMaterial
+		float Driven = 0.f;                     // vehicles: metres driven forward (minus reversed), turns the wheels
+		float GunPitch = 0.f;                   // vehicles: degrees, up positive
+		FVector2f LastDrawn = FVector2f::ZeroVector; // vehicles: last frame's drawn position (sim metres)
+		ContentionUnitArt::FWreckPose Wreck;    // vehicles: how the turret sits once destroyed
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		EPose Pose = EPose::None;
 		float PoseUntil = 0.f; // a one-shot pose (Fire) holds until this time
@@ -136,6 +141,9 @@ private:
 	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
 	UMaterialInstanceDynamic* SideTintFor(int32 Side);
 	void ApplySideTint(FSoldierView& V) const;
+	// A destroyed vehicle (#379): the model burnt out (M_Vehicle Burnt), its turret knocked askew and gun drooped
+	// (WreckPose by Seed); a placeholder goes black.
+	void Wreck(FSoldierView& V, uint32 Seed) const;
 
 	UMaterialInstanceDynamic* SideTints[2] = {};
 	bool bSideTintTried = false;
