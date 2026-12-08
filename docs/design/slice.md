@@ -334,6 +334,32 @@ both commanders send unthreatened holders and rested remnants of 2 or more men. 
 #347's branch with it: ADC 52 / EDP 48, **none of 100 reaches 30:00**, quiet tails 28 → 23, end median 18:00
 (`opponent-ai.md` §14.7; sim build #361). Seed 1 keeps its outcome.
 
+### 9.4 Spawn heading (#386) and formation heading (#411), main `5028c1c` (#412)
+#386 (PR #407) spawns every force facing the enemy start zone. Before it, EDP spawned facing north, away
+from ADC, and the v2 balance partly relied on that: the sim lane measured 46 / 54 → 37 / 63 (100 seeds).
+#411 (PR #419) makes a moving squad's heading follow its route and turn at a capped rate (no rubber-banding).
+Both measured here with one tool on two builds (data `5028c1c`, seeds 1–100, the §9 command): main before
+#419 (`ad3933b`, slice hash `072520df47db3f43`) and main with it (`5028c1c`, `206ca4babed903d4`).
+"MBT dead ≤ 60 s" counts MBT deaths by tick 1,200; survival is per MBT (2 a match), death tick or match end.
+
+| Build | ADC / EDP / draw | Seeds 1–50 / 51–100 (ADC wins) | End median | Annihilation / tickets / time | MBT survival median | MBTs dead (≤ 60 s) | MBT share of all kills | MBT killers: MBT / AT team / mortar (guided) / IFV |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ad3933b` (#407, no #419) | 37 / 63 / 0 | 20 / 17 | 16:56 | 30 / 69 / 1 | 682 s | 113 (9) | 19 % | 53 / 29 / 13 (12) / 6 |
+| **`5028c1c` (#407 + #419)** | **42 / 58 / 0** | 20 / 22 | 17:17 | 20 / 77 / 3 | 638 s | 111 (9) | 21 % | 50 / 29 / 13 (17) / 2 |
+
+For reference, #389's 100-seed figures (`vehicles.md` §10.4, before #407): wins 47 / 53, MBT survival
+median 592 s.
+
+**Decision: no data change.** 42 / 58 is inside the 40/60 bar and EDP wins 58 % of decided matches, ADC 42 %
+(both ≥ 35 %, §9.1). One binomial standard deviation at 100 seeds is about 5 wins, so 42 and 46 are not
+told apart, and the move from 37 is the heading fix, not noise in one direction (the two halves agree). The
+only lever known to move the slice is the line-squad count (§9.1: one squad ≈ 14 wins), far too coarse
+for a 4–8 win nudge, and tuning weapons or timings for it would cost realism for a difference this
+measurement cannot see (#412: don't chase 50/50). Seed 1 now goes to ADC by annihilation at tick 13,421
+(EDP on tickets at 21,480 before #419). **Re-measure** when transport lands (#400/#401 move the slice;
+#336 re-measures on 100 seeds); if ADC then falls below 40, the lever to try first is EDP's line-squad
+count, as in #327.
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
