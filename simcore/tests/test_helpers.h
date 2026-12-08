@@ -30,6 +30,12 @@ struct WorldTestAccess {
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
+    // Opponent AI S2 (#208, opponent-ai.md 13 T-AI-10): a squad's smoke uses left, and a soldier's hp
+    // (overwritten directly: no event, no shooter; used to show an hp drop alone makes no discharger smoke).
+    static void setSmokeCharges(World& w, std::uint32_t squad, std::uint32_t n) {
+        w.squads_[squad].smokeCharges = n;
+    }
+    static void setHp(World& w, std::uint32_t i, Scalar hp) { w.hp_[i] = hp; }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }

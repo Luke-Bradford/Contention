@@ -1,6 +1,6 @@
-// The opponent commander AI (#207): docs/design/opponent-ai.md sections 2-6 and 8. Section numbers below
-// refer to that document. Smoke and mortar fire (section 7) are S2 (#208): a Mortar squad gets its job and no
-// orders, and a pinned squad falls back at once (6.2 without smoke).
+// The opponent commander AI (#207): docs/design/opponent-ai.md sections 2-6 and 8, plus S2 (#208): smoke
+// grenades for pinned squads (6.2), vehicle dischargers and mortar HE (7). Section numbers below refer to
+// that document. Mortar smoke (7, the Stage -> Assault smoke mission) needs the Smoke shell of #196: not yet.
 
 #include "simcore/commander.h"
 
@@ -16,6 +16,12 @@ namespace simcore {
 namespace {
 
 constexpr Tick kNever = UINT32_MAX;
+
+// Section 7, vehicle dischargers. Rule numbers written in the design text, not in the ai data block (yet):
+// an enemy AT soldier spotted within this range of the leader makes a vehicle smoke,
+constexpr Scalar kDischargerAtRangeM = 400;
+// and the vehicle backs off this far from that soldier, behind its screen.
+constexpr Scalar kDischargerBackOffM = 100;
 
 Tick ticksOf(Scalar seconds) {
     return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
@@ -573,6 +579,7 @@ void Commander::tactics(World& world) {
         if (sq.broken || sq.fallingBack) {
             m.running = true;
             m.hasLastMove = false; // 4.3: the squad left its Move behind
+            m.smoked = false;
             continue;
         }
         if (m.running) {
@@ -599,15 +606,38 @@ void Commander::tactics(World& world) {
                                         m.point != kNoPoint &&
                                         lengthSq(v.centroid - vc->points[m.point].centre) <=
                                             vc->points[m.point].radius * vc->points[m.point].radius;
-                if (!holdsPoint) {
-                    // 6.2 without smoke (S1): fall back at once; R1's rest follows the run.
+                // 6.2 smoke: toward T, with charges and the cooldown over (checked at the think tick).
+                Vec2 T{};
+                const bool canSmoke = threatPoint(w, s, T) && sq.smokeSource != SmokeSource::None &&
+                                      sq.smokeCharges > 0 && now_ >= sq.smokeReadyTick;
+                const auto smokeAt = [&] { // only called when canSmoke (T is set)
+                    return v.centroid + normalise(T - v.centroid, Vec2{}) * level_.smokeThrowM;
+                };
+                if (holdsPoint) {
+                    // It stays (pinned men still hold the point), screened if it can be.
+                    if (canSmoke) submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
+                } else if (canSmoke && !m.smoked) {
+                    // Smoke first; the next think falls back if the squad is still pinned.
+                    submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
+                    m.smoked = true;
+                } else {
+                    // Fall back (at once without smoke); R1's rest follows the run.
                     submit(world, {.type = CommandType::FallBack}, s);
                     m.running = true;
                     m.hasLastMove = false;
+                    m.smoked = false;
                 }
                 continue;
             }
         }
+        m.smoked = false; // not pinned: a later pin smokes first again
+        // Section 7: a Mortar only fires (no goal, no R3-R5); a Vehicle may fire its dischargers and back
+        // off, which is its one pair of commands this think (Smoke, Move).
+        if (m.job == AiJob::Mortar) {
+            mortarFire(world, s);
+            continue;
+        }
+        if (m.job == AiJob::Vehicle && dischargers(world, s)) continue;
         // R3: anti-tank fire control and vehicles engaging vehicles (6.3).
         const bool r3 = (m.job == AiJob::Support && v.antiTank) || m.job == AiJob::Vehicle;
         if (r3 && sq.leader != kNoSoldier) {
@@ -634,8 +664,10 @@ void Commander::tactics(World& world) {
                 submit(world, {.type = CommandType::SetFireMode, .fireMode = FireMode::HoldFire}, s);
             }
         }
-        // R4: resting after a run (R3 squads skip it: their fire control already ran, R5 follows).
-        if (!r3 && now_ < m.restUntil) continue;
+        // R4: resting after a run. AT teams skip it (their fire control already ran, R5 follows); a Vehicle's
+        // rest comes only from its dischargers (vehicles are not suppressible, so never broken or pinned),
+        // and section 7 keeps R5 from sending it forward again until the rest is over.
+        if ((!r3 || m.job == AiJob::Vehicle) && now_ < m.restUntil) continue;
         // R5: Move per 4.3, else once per arrival Face (6.4).
         if (!v.hasGoal) continue;
         const bool reissue = !m.hasLastMove || m.lastPace != v.pace ||
@@ -689,6 +721,110 @@ void Commander::tactics(World& world) {
     }
 }
 
+// 6.2: the lastThreat of the living member with the highest suppression that has one (ties: the lower index),
+// else the pos of the fresh contact nearest the centroid (ties: the lower squad index), else none.
+bool Commander::threatPoint(const World& w, std::uint32_t s, Vec2& out) const {
+    bool found = false;
+    Scalar top = 0;
+    for (const auto i : w.squads()[s].members) {
+        if (!w.soldierAlive(i)) continue;
+        const auto t = w.soldierLastThreat(i);
+        if (!t || (found && !(w.soldierSuppression(i) > top))) continue;
+        found = true;
+        top = w.soldierSuppression(i);
+        out = *t;
+    }
+    if (found) return true;
+    Scalar bestSq = 0;
+    for (const auto& c : contacts_) {
+        if (now_ - c.seen > freshTicks_) continue;
+        const Scalar d = lengthSq(c.pos - view_[s].centroid);
+        if (!found || d < bestSq) {
+            found = true;
+            bestSq = d;
+            out = c.pos;
+        }
+    }
+    return found;
+}
+
+// Section 7, vehicle dischargers, trigger (b) only (lead ruling on #208, PR body): with charges and the
+// cooldown over, smoke when a spotted enemy soldier whose unit role is at is within kDischargerAtRangeM of
+// the leader; T = the nearest such soldier (ties: the lower index). Then a Move kDischargerBackOffM back from
+// T (pace normal) and rest_s of rest. Returns true when it fired. Trigger (a), "hp fell since the last
+// think", is not built: on map 01 it fired in the opening 950 m tank duel, where the screen blinded the tank
+// that had already won it (T-AI-12 failed its kill-share bound); opponent-ai.md 7 is to be updated by the
+// design lane.
+bool Commander::dischargers(World& world, std::uint32_t s) {
+    const World& w = world;
+    Memo& m = memo_[s];
+    const Squad& sq = w.squads()[s];
+    if (sq.leader == kNoSoldier || sq.smokeSource != SmokeSource::Discharger || sq.smokeCharges == 0 ||
+        now_ < sq.smokeReadyTick)
+        return false;
+    const DataTables* data = w.data();
+    const Vec2 lead = w.soldierPosition(sq.leader);
+    bool found = false;
+    Vec2 T{};
+    Scalar bestSq = 0;
+    for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+        if (w.soldierOwner(j) == player_ || !w.soldierAlive(j) || !w.spottedBy(player_, j)) continue;
+        const std::uint32_t type = w.soldierUnitType(j);
+        if (!data || type >= data->units.size() || data->units[type].role != UnitRole::AntiTank) continue;
+        const Scalar d = lengthSq(w.soldierPosition(j) - lead);
+        if (d > kDischargerAtRangeM * kDischargerAtRangeM || (found && !(d < bestSq))) continue;
+        found = true;
+        bestSq = d;
+        T = w.soldierPosition(j);
+    }
+    if (!found) return false;
+    const Vec2 back = clampToMap(lead - normalise(T - lead, sq.heading) * kDischargerBackOffM);
+    submit(world, {.type = CommandType::Smoke, .target = T}, s);
+    submit(world, {.type = CommandType::Move, .target = back, .pace = MovePace::Normal}, s);
+    m.hasLastMove = true;
+    m.lastGoal = back;
+    m.lastPace = MovePace::Normal;
+    m.faced = false;
+    m.restUntil = now_ + restTicks_;
+    return true;
+}
+
+// Section 7, mortar HE: with no mission running, the fresh contact with the most men whose pos is within the
+// tube weapon's [min_range_m, range_m] of the leader (ties: nearest the tube, then the lower squad index),
+// skipping any with a living soldier of P within spread_first_m + outer_m of it (danger close). Contacts
+// only: never a lastThreat. Broken squads never get here (R1).
+void Commander::mortarFire(World& world, std::uint32_t s) {
+    const World& w = world;
+    const Squad& sq = w.squads()[s];
+    const DataTables* data = w.data();
+    if (sq.missionActive || sq.leader == kNoSoldier || !data) return;
+    const std::uint32_t type = w.soldierUnitType(sq.leader);
+    if (type >= data->units.size() || data->units[type].weapons.empty()) return;
+    const std::uint32_t weapon = data->units[type].weapons.front();
+    const HeWeaponRule* he = w.heRule(weapon);
+    if (!he || he->delivery != HeDelivery::Indirect) return;
+    const Scalar minR = he->minRangeM;
+    const Scalar maxR = Scalar(data->weapons[weapon].rangeM);
+    const Scalar danger = he->spreadFirstM + he->outerM;
+    const Vec2 tube = w.soldierPosition(sq.leader);
+    const AiContact* best = nullptr;
+    Scalar bestSq = 0;
+    for (const auto& c : contacts_) {
+        if (now_ - c.seen > freshTicks_) continue;
+        const Scalar d = lengthSq(c.pos - tube);
+        if (d < minR * minR || d > maxR * maxR) continue;
+        if (best && (c.men < best->men || (c.men == best->men && !(d < bestSq)))) continue;
+        bool close = false;
+        for (std::uint32_t j = 0; j < w.soldierCount() && !close; ++j)
+            close = w.soldierOwner(j) == player_ && w.soldierAlive(j) &&
+                    lengthSq(w.soldierPosition(j) - c.pos) <= danger * danger;
+        if (close) continue;
+        best = &c;
+        bestSq = d;
+    }
+    if (best) submit(world, {.type = CommandType::FireMission, .target = best->pos}, s);
+}
+
 std::uint64_t Commander::stateHash() const {
     StateHasher h;
     h.add(player_);
@@ -738,6 +874,7 @@ std::uint64_t Commander::stateHash() const {
         h.add(static_cast<std::uint8_t>(m.faced));
         h.add(static_cast<std::uint8_t>(m.running));
         h.add(m.restUntil);
+        h.add(static_cast<std::uint8_t>(m.smoked));
     }
     h.add(static_cast<std::uint64_t>(points_.size()));
     for (const auto& p : points_) {
