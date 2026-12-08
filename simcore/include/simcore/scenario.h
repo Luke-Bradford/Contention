@@ -28,7 +28,8 @@ struct ReferenceScenario {
 void submitReferenceScenario(World& world, const ReferenceScenario& s);
 
 // A small mirrored infantry-and-armour skirmish used for in-engine look-dev and demos: per side four
-// rifle squads, a machine gun team, an anti-tank team and an MBT, about 500 m apart, both advancing.
+// rifle squads, a machine gun team, an anti-tank team and an MBT. The infantry start about 500 m apart and
+// advance at tick 40; the MBTs start 1,120 m apart and hold until tick 1,200 (vehicles.md 10.7).
 // ADC is player 0 (south, y = 0), EDP player 1 (north). Needs data (unit ids from data/units.csv);
 // returns false, queuing nothing, if any unit is missing. Call it on a fresh world (move orders address
 // squads by index, counting from the squads that exist when it is called). simcli --demo and the Unreal

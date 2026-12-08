@@ -40,20 +40,24 @@ bool submitDemoSkirmish(World& world, const DataTables& data) {
     struct Placement {
         PlayerId player;
         const char* unit;
-        Scalar x, y;     // spawn point, metres
-        Scalar advanceY; // move order target (same x)
+        Scalar x, y;        // spawn point, metres
+        Scalar advanceY;    // move order target (same x)
+        std::uint32_t move; // tick the Move is queued for
     };
-    // vehicles.md 10.7 (#387): player 0 spawns 250 m further south and player 1 250 m further north than
-    // before (advance targets unchanged), so the MBTs start 1,120 m apart, beyond the 900 m at which a
-    // stationary MBT is seen: nobody fires before the advance at tick 40.
+    // vehicles.md 10.7 (#387, revised by #416): the infantry keep their lines 500 m apart; only the MBTs
+    // start 250 m further back, 1,120 m apart, beyond the 900 m at which a stationary MBT is seen, so nobody
+    // fires before the advance at tick 40. The MBTs hold in overwatch until tick 1,200 (60 s), then advance,
+    // so they join the infantry fight instead of deciding it alone in a tank duel.
+    static constexpr std::uint32_t kAdvance = 2 * kTicksPerSecond; // a short pause, then both sides advance
+    static constexpr std::uint32_t kMbtAdvance = 60 * kTicksPerSecond;
     static constexpr Placement kForces[] = {
-        {0, "adc_rifle_squad", -90, -250, 260}, {0, "adc_rifle_squad", -30, -250, 260},
-        {0, "adc_rifle_squad", 30, -250, 260},  {0, "adc_rifle_squad", 90, -250, 260},
-        {0, "adc_mg_team", -60, -275, 230},     {0, "adc_at_team", 60, -275, 230},
-        {0, "adc_mbt", 0, -310, 200},           {1, "edp_rifle_squad", -90, 750, 240},
-        {1, "edp_rifle_squad", -30, 750, 240},  {1, "edp_rifle_squad", 30, 750, 240},
-        {1, "edp_rifle_squad", 90, 750, 240},   {1, "edp_mg_team", -60, 775, 270},
-        {1, "edp_at_team", 60, 775, 270},       {1, "edp_mbt", 0, 810, 300},
+        {0, "adc_rifle_squad", -90, 0, 260, kAdvance},   {0, "adc_rifle_squad", -30, 0, 260, kAdvance},
+        {0, "adc_rifle_squad", 30, 0, 260, kAdvance},    {0, "adc_rifle_squad", 90, 0, 260, kAdvance},
+        {0, "adc_mg_team", -60, -25, 230, kAdvance},     {0, "adc_at_team", 60, -25, 230, kAdvance},
+        {0, "adc_mbt", 0, -310, 200, kMbtAdvance},       {1, "edp_rifle_squad", -90, 500, 240, kAdvance},
+        {1, "edp_rifle_squad", -30, 500, 240, kAdvance}, {1, "edp_rifle_squad", 30, 500, 240, kAdvance},
+        {1, "edp_rifle_squad", 90, 500, 240, kAdvance},  {1, "edp_mg_team", -60, 525, 270, kAdvance},
+        {1, "edp_at_team", 60, 525, 270, kAdvance},      {1, "edp_mbt", 0, 810, 300, kMbtAdvance},
     };
     std::uint32_t types[std::size(kForces)];
     for (std::size_t i = 0; i < std::size(kForces); ++i) {
@@ -73,7 +77,7 @@ bool submitDemoSkirmish(World& world, const DataTables& data) {
         if (f.player == 1) spawn.heading = {0, -1};
         world.submit(spawn);
         Command move;
-        move.tick = 2 * kTicksPerSecond; // a short pause, then both sides advance
+        move.tick = f.move;
         move.player = f.player;
         move.type = CommandType::Move;
         move.squad = first + static_cast<std::uint32_t>(i);

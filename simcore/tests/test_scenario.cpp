@@ -289,7 +289,57 @@ TEST_CASE("T-DEMO-1: toy demo, seeds 1-40: no Shot before the advance at tick 40
         REQUIRE(mbt[1]);
         CHECK(std::abs(double(mbt[1]->y - mbt[0]->y) - 1120.0) <= 2.0);
         CHECK(double(mbt[1]->y - mbt[0]->y) > 900.0); // beyond the 900 m a stationary MBT is seen at
+
+        // #416: the MBTs hold in overwatch until their Moves at tick 1,200. Before that step runs, each
+        // living MBT is within 2 m of its spawn point (jitter is at most 1 m per axis, so 1.42 m).
+        while (w.tick() < 1200)
+            w.step();
+        REQUIRE(w.tick() == 1200);
+        const Vec2 spawn[2] = {{0, -310}, {0, 810}};
+        for (const Squad& s : w.squads()) {
+            const std::uint32_t m = s.members[0];
+            if (r.tables.units[w.soldierUnitType(m)].unitClass != UnitClass::Mbt || !w.soldierAlive(m))
+                continue;
+            const Vec2 p = w.soldierPosition(m);
+            CAPTURE(s.owner);
+            CHECK(std::hypot(double(p.x - spawn[s.owner].x), double(p.y - spawn[s.owner].y)) <= 2.0);
+        }
     }
+}
+
+TEST_CASE("T-DEMO-2: toy demo balance, seeds 1-40: both sides lose, dead split 40-60, no early MBT kill "
+          "(vehicles.md 10.8, #416)") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    std::uint32_t bothLose = 0;
+    std::uint64_t dead[2] = {0, 0};
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        CAPTURE(seed);
+        World w({.seed = seed, .data = &r.tables});
+        REQUIRE(submitDemoSkirmish(w, r.tables));
+        std::uint32_t earlyMbtKills = 0;
+        while (w.tick() < 2400) {
+            w.step();
+            if (w.tick() > 600) continue; // events of the step that ran tick() - 1
+            for (const auto& e : w.events())
+                earlyMbtKills += e.type == CombatEventType::Kill &&
+                                 r.tables.units[w.soldierUnitType(e.target)].unitClass == UnitClass::Mbt;
+        }
+        CHECK(earlyMbtKills == 0); // (c) no MBT is killed before tick 600
+        std::uint32_t d[2] = {0, 0};
+        for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+            d[w.soldierOwner(i) == 0 ? 0 : 1] += !w.soldierAlive(i);
+        bothLose += d[0] > 0 && d[1] > 0;
+        dead[0] += d[0];
+        dead[1] += d[1];
+    }
+    CHECK(bothLose >= 30); // (a) both players have a dead in at least 30 of 40 seeds
+    REQUIRE(dead[0] + dead[1] > 0);
+    const double share = double(dead[0]) / double(dead[0] + dead[1]);
+    CAPTURE(dead[0]);
+    CAPTURE(dead[1]);
+    CHECK(share >= 0.40); // (b) player 0's share of all dead
+    CHECK(share <= 0.60);
 }
 
 TEST_CASE("demo skirmish: refuses data without its units and queues nothing") {
