@@ -36,7 +36,7 @@
 ### Determinism reference runs
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
-- #357 AI second wave: AI vs AI and slice.
+- #357 AI second wave: AI vs AI and slice (it also bumped the snapshot format to version 2; see Saves).
 - #339 slice balance pass: only the slice run.
 - #335 building damage states: every run (new hashed state and data).
 - #323 mortar smoke shell: every `--data` run (new hash inputs).
@@ -63,7 +63,7 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `ac22f5e2768683bc` | #357 |
 | village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `2be1cffd6ebe21c5` | #335 |
 | slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `371c06a560cb4b8f` | #357 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317) | `c9a5353729775839` | #346 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `c9a5353729775839` | #346 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
