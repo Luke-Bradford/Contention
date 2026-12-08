@@ -31,7 +31,7 @@ Realistic expectation: **9–15 months part-time to a vertical slice**, meaning 
 
 **Not in v1 (deliberately):**
 - multiplayer
-- a continent-scale campaign map
+- the campaign map (ADR-0011: a Total War-style campaign layer above the battle maps, built after the M5 slice)
 - terrain you can deform as the game plays
 - fixed-wing aircraft flown on the map
 - drones and electronic warfare
@@ -86,7 +86,7 @@ Each becomes an Architecture Decision Record (ADR) in `docs/architecture/adr/`.
   - about 100–200 fully animated soldiers near the camera
   - cheaper instanced soldiers with animation baked into textures at mid range
   - impostors, then NATO symbols, at strategic zoom
-- **Strategic zoom:** a smooth camera from soldier level to a "map table" view of the whole battle map. The continent view comes later as a separate campaign scene, using a camera transition rather than one continuous world.
+- **Strategic zoom:** a smooth camera from soldier level to a "map table" view of the whole battle map. The campaign map comes later as a separate scene (ADR-0011): armies move and recruit there, and battles are fought on the battle maps with only the forces that entered, plus off-map support from nearby regions.
 
 ---
 

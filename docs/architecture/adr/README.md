@@ -14,3 +14,4 @@ One file per decision. To change a decision, add a new ADR that supersedes the o
 | [0008](0008-fictionalised-factions-and-equipment.md) | Fictionalised factions and equipment |
 | [0009](0009-public-repository.md) | Public GitHub repository |
 | [0010](0010-character-and-vehicle-art-pipeline.md) | Character and vehicle art: CC0/scripted track now, Epic-account upgrades later |
+| [0011](0011-campaign-map-and-battle-maps.md) | Campaign map plus battle maps (Total War model); no production in battle; objectives and support from the campaign |
