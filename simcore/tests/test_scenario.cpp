@@ -275,15 +275,20 @@ TEST_CASE("T-DEMO-1: toy demo, seeds 1-40: no Shot before the advance at tick 40
                 shots += e.type == CombatEventType::Shot;
         }
         CHECK(shots == 0);
-        if (seed == 1) { // the MBTs start 1,120 m apart (spawn jitter +-1 m per axis)
-            std::optional<Vec2> mbt[2];
-            for (const Squad& s : w.squads())
-                if (r.tables.units[w.soldierUnitType(s.members[0])].unitClass == UnitClass::Mbt)
-                    mbt[s.owner] = s.destination; // the spawn centre until the tick-40 Move
-            REQUIRE(mbt[0]);
-            REQUIRE(mbt[1]);
-            CHECK(double(mbt[1]->y - mbt[0]->y) == doctest::Approx(1120.0));
-        }
+        // The MBT hulls (one-crew squads, so the hull is the spawn centre plus jitter of at most 1 m per
+        // axis) start 1,120 m apart and have not moved: no order reaches anyone before the Moves queued for
+        // tick 40, and the loop above stops with tick() == 40, before that step runs.
+        REQUIRE(w.tick() == 40);
+        std::optional<Vec2> mbt[2];
+        for (const Squad& s : w.squads())
+            if (r.tables.units[w.soldierUnitType(s.members[0])].unitClass == UnitClass::Mbt) {
+                REQUIRE(s.members.size() == 1);
+                mbt[s.owner] = w.soldierPosition(s.members[0]);
+            }
+        REQUIRE(mbt[0]);
+        REQUIRE(mbt[1]);
+        CHECK(std::abs(double(mbt[1]->y - mbt[0]->y) - 1120.0) <= 2.0);
+        CHECK(double(mbt[1]->y - mbt[0]->y) > 900.0); // beyond the 900 m a stationary MBT is seen at
     }
 }
 
