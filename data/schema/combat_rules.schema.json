@@ -303,7 +303,7 @@
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
             "type": "object",
-            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men"],
+            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m", "second_wave_min_squads", "press_spent_min_men", "stalemate_after_s"],
             "additionalProperties": false,
             "properties": {
               "think_s": {"type": "number", "minimum": 0.1, "maximum": 30, "description": "decision cadence"},
@@ -334,7 +334,8 @@
               "face_min_cos": {"type": "number", "minimum": -1, "maximum": 1},
               "reissue_m": {"type": "number", "minimum": 0, "maximum": 500},
               "second_wave_min_squads": {"type": "integer", "minimum": 1, "maximum": 10, "description": "while behind or ahead on points (opponent-ai.md 5.6), the smallest group that may go for an enemy-owned point; replaces min_squads_enemy_point then"},
-              "press_spent_min_men": {"type": "integer", "minimum": 0, "maximum": 100, "description": "while ahead on points (opponent-ai.md 5.6), a rested spent line squad with at least this many living men rejoins the attack group; 0 = never"}
+              "press_spent_min_men": {"type": "integer", "minimum": 0, "maximum": 100, "description": "while ahead on points (opponent-ai.md 5.6), a rested spent line squad with at least this many living men rejoins the attack group; 0 = never"},
+              "stalemate_after_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "from this match time on, a standing of even with at least one neutral point counts as stalemate (opponent-ai.md 5.6): rules 1-3 of the second wave apply; 0 = never"}
             }
           }
         }

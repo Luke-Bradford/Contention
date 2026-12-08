@@ -329,7 +329,10 @@ any variant in `opponent-ai.md` §14.6). Seed 1 turns into a comeback: ADC retak
 and wins on tickets at 28,480 (`opponent-ai.md` §5.6's worked example; on main, EDP wins on tickets at
 21,600). §6's "match ends" row stays as measured on main until the sim change lands (#347); with it the
 median is 17:58 and 13 of 100 matches reach 30:00, all at even standing (1–1 for their last 15–22 minutes,
-`opponent-ai.md` §14.6), which §5.6 leaves alone (#348).
+`opponent-ai.md` §14.6). #348 adds the **stalemate** to §5.6: from 10:00, at 1–1 with the village neutral,
+both commanders send unthreatened holders and rested remnants of 2 or more men. Measured on a scratch build of
+#347's branch with it: ADC 52 / EDP 48, **none of 100 reaches 30:00**, quiet tails 28 → 23, end median 18:00
+(`opponent-ai.md` §14.7; sim build #361). Seed 1 keeps its outcome.
 
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,

@@ -207,7 +207,8 @@
         "face_min_cos": 0.7071,
         "reissue_m": 10.0,
         "second_wave_min_squads": 1,
-        "press_spent_min_men": 2
+        "press_spent_min_men": 2,
+        "stalemate_after_s": 600.0
       }
     }
   }
