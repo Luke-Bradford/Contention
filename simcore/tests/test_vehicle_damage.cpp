@@ -670,10 +670,33 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
         std::string text = mini;
         std::size_t at = text.find("\"vehicle_damage\":");
         REQUIRE(at != std::string::npos);
+        // End of the vehicle_damage object (brace-matched, strings skipped), so a key missing from the
+        // block can't match a same-named key in a later block.
+        const std::size_t open = at + 17;
+        REQUIRE(text[open] == '{');
+        std::size_t blockEnd = std::string::npos;
+        int depth = 0;
+        bool inString = false;
+        for (std::size_t k = open; k < text.size() && blockEnd == std::string::npos; ++k) {
+            const char ch = text[k];
+            if (inString) {
+                if (ch == '\\')
+                    ++k;
+                else if (ch == '"')
+                    inString = false;
+            } else if (ch == '"') {
+                inString = true;
+            } else if (ch == '{') {
+                ++depth;
+            } else if (ch == '}' && --depth == 0) {
+                blockEnd = k;
+            }
+        }
+        REQUIRE(blockEnd != std::string::npos);
         std::size_t keyAt = at;
         for (const std::string& key : c.path) {
             keyAt = text.find("\"" + key + "\":", at);
-            REQUIRE(keyAt != std::string::npos);
+            REQUIRE(keyAt < blockEnd);
             at = keyAt + key.size() + 3; // the first character of the value
         }
         if (c.edit == Edit::Rename) {
@@ -682,7 +705,9 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
             REQUIRE(text[at] == '{');
             text.insert(at + 1, c.to);
         } else {
-            const std::size_t end = text[at] == '[' ? text.find(']', at) + 1 : text.find_first_of(",}", at);
+            const std::size_t close = text[at] == '[' ? text.find(']', at) : text.find_first_of(",}", at);
+            REQUIRE(close <= blockEnd);
+            const std::size_t end = text[at] == '[' ? close + 1 : close;
             text.replace(at, end - at, c.to);
         }
         DataLoadResult r;
