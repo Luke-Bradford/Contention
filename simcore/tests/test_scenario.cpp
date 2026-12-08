@@ -165,6 +165,31 @@ TEST_CASE("T-SPAWN-1: scenario forces face the nearest other side's start-zone c
     CHECK(scenarioSpawnHeading(LoadedScenario{}, {.player = 0, .unitType = 0, .at = {5, 5}}) == Vec2{0, 1});
 }
 
+// T-SPAWN-1's first clause (vehicles.md 10.7, #406): `face` overrides the start-zone default.
+TEST_CASE("T-SPAWN-1: a force's face point sets its heading, face == at gives (0, 1)") {
+    LoadedScenario sc;
+    sc.sides.push_back({.player = 0, .startZone = {{0, 0}, {200, 0}, {200, 200}, {0, 200}}});
+    sc.sides.push_back({.player = 1, .startZone = {{0, 800}, {200, 800}, {200, 1000}, {0, 1000}}});
+    // Without face this force would head (0, 800) toward player 1's zone.
+    sc.forces.push_back({.player = 0, .unitType = 0, .at = {100, 100}, .face = MapPoint{400, 100}});
+    sc.forces.push_back({.player = 0, .unitType = 0, .at = {100, 100}, .face = MapPoint{100, 100}});
+    sc.forces.push_back({.player = 0, .unitType = 0, .at = {100, 100}});
+    CHECK(scenarioSpawnHeading(sc, sc.forces[0]) == Vec2{300, 0});
+    CHECK(scenarioSpawnHeading(sc, sc.forces[1]) == Vec2{0, 1});
+    CHECK(scenarioSpawnHeading(sc, sc.forces[2]) == Vec2{0, 800});
+    // face is used even with no sides at all.
+    CHECK(scenarioSpawnHeading(LoadedScenario{}, sc.forces[0]) == Vec2{300, 0});
+
+    // submitScenario carries it onto the SpawnSquad (the World normalises it: first T-SPAWN-1 case).
+    World w({.seed = 1});
+    submitScenario(w, sc);
+    const auto& cmds = w.replay().commands;
+    REQUIRE(cmds.size() == 3);
+    CHECK(cmds[0].heading == Vec2{300, 0});
+    CHECK(cmds[1].heading == Vec2{0, 1});
+    CHECK(cmds[2].heading == Vec2{0, 800});
+}
+
 TEST_CASE("T-SPAWN-1: submitScenario puts the heading on each SpawnSquad") {
     LoadedScenario sc;
     sc.sides.push_back({.player = 0, .startZone = {{0, 0}, {200, 0}, {200, 200}, {0, 200}}});

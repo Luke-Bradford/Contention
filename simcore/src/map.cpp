@@ -786,6 +786,8 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
             }
             if (const JsonValue* at = r.member(e, "at", path))
                 if (auto p = r.point(*at, Reader::join(path, "at"), kMaxMapSizeM)) f.at = *p;
+            if (const JsonValue* face = e.find("face")) // optional (vehicles.md 10.7, #406)
+                if (auto p = r.point(*face, Reader::join(path, "face"), kMaxMapSizeM)) f.face = *p;
             s.forces.push_back(f);
         }
     }
@@ -806,6 +808,10 @@ ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const Dat
 
 Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& force) {
     const Vec2 at{Scalar(force.at.x), Scalar(force.at.y)};
+    if (force.face) {
+        if (*force.face == force.at) return {0, 1};
+        return Vec2{Scalar(force.face->x), Scalar(force.face->y)} - at;
+    }
     bool found = false;
     PlayerId bestPlayer = 0;
     Scalar bestDistSq = 0;
