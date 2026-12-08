@@ -351,6 +351,10 @@ struct AiLevel {
     // Section 5.6 stalemate (#361): from this match time on, level on points with a point still neutral is
     // stalemate (0 = never).
     Scalar stalemateAfterS = 0;
+    // Infantry transport (transport.md 2, 12; #401): a line squad within ride_max_m of a carrier whose stage
+    // goal is at least ride_min_m away rides (ride_max_m 0 = never); a pair not boarding after ride_wait_s is
+    // released.
+    Scalar rideMaxM = 0, rideMinM = 0, rideWaitS = 0;
     std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
 };
