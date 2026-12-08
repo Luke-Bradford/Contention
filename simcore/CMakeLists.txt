@@ -24,6 +24,7 @@ add_library(simcore
     src/json.cpp
     src/los.cpp
     src/map.cpp
+    src/missile.cpp
     src/path.cpp
     src/scenario.cpp
     src/smoke.cpp
@@ -76,6 +77,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_json.cpp
         tests/test_los.cpp
         tests/test_map.cpp
+        tests/test_missile.cpp
         tests/test_orders.cpp
         tests/test_spotting.cpp
         tests/test_optics.cpp
