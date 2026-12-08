@@ -380,7 +380,13 @@ int main(int argc, char** argv) {
             impacts += e.type == CombatEventType::Impact;
             smokes += e.type == CombatEventType::SmokeLaunched;
             smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
-            if (village && w.squads()[e.squad].owner == 0) { // #226: player 0's garrisons
+            // #226: player 0's garrisons. Only these three event types carry a squad index (the field
+            // defaults to 0 on the others), and the bounds check keeps a bad index from reading past
+            // squads().
+            const bool squadEvent = e.type == CombatEventType::GarrisonEntered ||
+                                    e.type == CombatEventType::GarrisonExited ||
+                                    e.type == CombatEventType::SquadBroken;
+            if (village && squadEvent && e.squad < w.squads().size() && w.squads()[e.squad].owner == 0) {
                 gEntered += e.type == CombatEventType::GarrisonEntered;
                 gExited += e.type == CombatEventType::GarrisonExited;
                 gBroken += e.type == CombatEventType::SquadBroken;
