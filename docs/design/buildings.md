@@ -182,6 +182,7 @@ better one freed up.
 | `SetFireMode`, `Engage` | as built (`orders.md` §4); inside men pick targets from their windows |
 | `Face` | `Entering`/`Garrisoned`: Q = the point, reslot now (§6.3): the player turns the garrison toward a threat. `Exiting`: refused |
 | `FireMission`, `Smoke` | refused (`OrderDropped`): no mortars under a roof, no grenades from windows in M1 |
+| `Mount` (a carrier) | exit (§10) with it as the stored order; the approach to the carrier starts when the last man is out (`transport.md` §4.1, #324) |
 
 ## 7. Fighting from inside
 ### 7.1 Arcs come from the walls (no new rule)

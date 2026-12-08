@@ -133,7 +133,7 @@ keeps its job until a rule below changes it; new jobs only fill gaps.
 | `Spent` | spent line squads and teams (ahead or at stalemate, a rested spent line squad with `press_spent_min_men` (2) or more living men rejoins the group instead, §5.6) | centre of the point owned by P nearest the centroid (ties: file order); none → where it stands |
 | `Attack` | every other line squad: **the group** | the plan's stage or slot (§5.3) |
 | `Support` | teams (MG, AT) not spent | §5.5 |
-| `Vehicle` | fighting vehicles | §5.5 |
+| `Vehicle` | fighting vehicles | §5.5; a carrier with a rider takes its goal from the ride step instead (`transport.md` §12, #324) |
 | `Mortar` | mortars | stays where it is; fires (§7, S2) |
 | `Idle` | everything else (artillery, AA, drones, unarmed trucks, crews) | none: never ordered in M1 |
 
