@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -1737,6 +1738,127 @@ class Missiles(unittest.TestCase):
             code, lines = run_main_on_copy(edit)
         self.assertEqual(code, 1)
         self.assertIn(f"{self.W}.warning_classes: 'helicopter' is an air class", "\n".join(lines))
+
+
+class Transport(unittest.TestCase):
+    """#398: cross-checks on combat_rules.json `transport` (transport.md §18), on the §2-§3 block as a
+    fixture until #399 adds it to the repository; one negative test per check; exact error lists."""
+
+    W = "combat_rules.json: transport"
+    BLOCK = {
+        "seats": {"adc_apc": 9, "adc_ifv": 9, "edp_apc": 8, "edp_ifv": 8, "psa_apc": 9, "psa_ifv": 9,
+                  "scu_apc": 8, "scu_ifv": 8, "dsa_apc": 8, "dsa_ifv": 7, "iof_apc": 8, "iof_ifv": 8},
+        "ramp_offset_m": 4.0, "board_radius_m": 3.0, "ramp_max_speed_mps": 0.5, "ramp_s": 1.0, "interval_s": 0.5,
+    }
+
+    def setUp(self):
+        import csv
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        with open(data / "units.csv", encoding="utf-8", newline="") as f:
+            self.units = {r["id"]: {**r, "size": int(r["size"])} for r in csv.DictReader(f)}
+        self.doc["transport"] = copy.deepcopy(self.BLOCK)
+        self.tr = self.doc["transport"]
+
+    def check(self):
+        return validate.transport_errors(self.doc, self.units)
+
+    def test_spec_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["transport"]
+        self.assertEqual(self.check(), [])
+
+    def test_seat_key_must_be_a_unit(self):                                # 1
+        self.tr["seats"]["adc_hovercraft"] = 9
+        self.assertEqual(self.check(), [f"{self.W}.seats.adc_hovercraft: not a units.csv id"])
+
+    def test_seat_key_must_be_apc_or_ifv_class(self):                      # 1
+        self.tr["seats"]["adc_mbt"] = 9
+        self.assertEqual(self.check(), [f"{self.W}.seats.adc_mbt: is class 'mbt', not one of ['apc', 'ifv']"])
+
+    def test_seats_must_fit_every_nine_man_adc_squad(self):                # 2
+        self.tr["seats"]["adc_ifv"] = 8  # ADC rifle and air assault squads are 9
+        self.assertEqual(self.check(), [
+            f"{self.W}.seats.adc_ifv: 8 seats cannot carry adc_rifle_squad whole (size 9)",
+            f"{self.W}.seats.adc_ifv: 8 seats cannot carry adc_air_assault_squad whole (size 9)"])
+
+    def test_seats_must_fit_every_rider_not_only_rifle(self):              # 2, stricter reading
+        # transport.md §1: engineers are riders too. ADC engineers are 8, every ADC rifle squad 9: with the
+        # rifle squads cut to 7 only the engineers break the 7-seat carrier.
+        for u in ("adc_rifle_squad", "adc_air_assault_squad"):
+            self.units[u]["size"] = 7
+        self.tr["seats"]["adc_apc"] = 7
+        self.assertEqual(self.check(),
+                         [f"{self.W}.seats.adc_apc: 7 seats cannot carry adc_combat_engineers whole (size 8)"])
+
+    def test_seats_ignore_other_factions_and_vehicles(self):               # 2
+        # DSA's largest rider is 7: a 7-seat DSA carrier is fine although ADC squads are 9 and its MBT is 1.
+        self.assertEqual(self.tr["seats"]["dsa_ifv"], 7)
+        self.assertEqual(self.check(), [])
+
+    def test_board_radius_must_be_below_ramp_offset(self):                 # 3
+        self.tr["board_radius_m"] = 5.0
+        self.assertEqual(self.check(),
+                         [f"{self.W}.board_radius_m 5.0 must be below ramp_offset_m 4.0"])
+
+    def test_board_radius_equal_to_ramp_offset_fails(self):                # 3, strict <
+        self.tr["board_radius_m"] = 4.0
+        self.assertEqual(self.check(),
+                         [f"{self.W}.board_radius_m 4.0 must be below ramp_offset_m 4.0"])
+
+    def test_schema_requires_rider_flags(self):
+        # transport_errors reads unit_classes[c]["uses_cover"] and ["air"] unguarded: safe only on a
+        # schema-valid file. Pin that, so a schema change can't make it a KeyError.
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertEqual(schema["properties"]["unit_classes"]["additionalProperties"], {"$ref": "#/$defs/classRow"})
+        self.assertTrue({"uses_cover", "air"} <= set(schema["$defs"]["classRow"]["required"]))
+
+    def test_block_without_schema_is_a_schema_error_not_a_crash(self):
+        # transport_errors reads seats, board_radius_m and ramp_offset_m unguarded: main() runs it only on a
+        # schema-valid file, so a malformed block is a schema error, never a KeyError. Holds on either schema:
+        # today the top-level additionalProperties: false rejects the whole block; once #399 adds a
+        # `transport` schema, it rejects seats of the wrong type and the missing ramp keys.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["transport"] = {"seats": "nine"}  # no ramp keys, seats of the wrong type
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        def uncached(name):
+            return json.loads((validate.DATA / "schema" / name).read_text(encoding="utf-8"))
+        with mock.patch.object(validate, "load_schema", uncached):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "Data validation FAILED:")
+        errors = lines[1:]
+        self.assertTrue(errors, lines)
+        schema_error = re.compile(r"^  - combat_rules\.json: (transport(/\S+)?: |Additional properties .*'transport')")
+        for line in errors:  # every error is a schema error about the block; none is a transport_errors line
+            self.assertRegex(line, schema_error)
+            self.assertNotIn(f"{self.W}.", line)
+
+    def test_main_runs_the_check(self):
+        # End to end on a copy of data/: the schema has no `transport` until #399, so the copy's schema gets
+        # a permissive one, and load_schema (cached on the real data/) is swapped for an uncached reader.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["transport"] = copy.deepcopy(self.BLOCK)
+            doc["transport"]["seats"]["adc_mbt"] = 9
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            spath = data / "schema" / "combat_rules.schema.json"
+            schema = json.loads(spath.read_text(encoding="utf-8"))
+            schema["properties"].setdefault("transport", {"type": "object"})
+            spath.write_text(json.dumps(schema), encoding="utf-8")
+
+        def uncached(name):
+            return json.loads((validate.DATA / "schema" / name).read_text(encoding="utf-8"))
+        with mock.patch.object(validate, "load_schema", uncached):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.W}.seats.adc_mbt: is class 'mbt', not one of ['apc', 'ifv']", "\n".join(lines))
 
 
 class RepositoryData(unittest.TestCase):
