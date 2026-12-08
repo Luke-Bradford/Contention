@@ -1,4 +1,4 @@
-# Engineers: breaching walls, hedges and buildings (v1: #326 designed, not built)
+# Engineers: breaching walls, hedges and buildings (v1: #326; sim built #448, AI built #449; Unreal #450 not built)
 
 *Each faction's engineer squad carries breaching charges. A `Breach` order sends the squad to a wall, hedge
 or building; one man places a charge; the squad pulls back; the charge goes off. On a wall or a hedge it
@@ -6,7 +6,10 @@ blows a gap 3 cells (6 m) wide that wheeled vehicles can drive through and that 
 cover behind any more. On a building it damages the house (`buildings.md` §19) and hurts the men inside.
 Background, sources and why each number: `docs/research/35-engineer-breaching.md`. Numbers:
 `data/combat_rules.json` → `breach` and `ai.levels.*.breach_max_m` (§2; added by data issue #447 after
-validator #446, §18).*
+validator #446, §18). **Status:** the order, the charge, the blast and the gap are in the sim (#448, PR #481);
+the opponent AI breaches held houses (#449, PR #483); the player's order key, card, charge prop and gap
+cut-out (§13) wait for Unreal #450. Where the sim PRs decided something this page left open, it is marked
+**as built**.*
 
 Design aim: **engineers open the way.** The map's walls and hedges decide where vehicles can go (wheels
 cross neither, `maps.md` §4) and where infantry can hide. The engineer is the one unit that can change
@@ -53,10 +56,11 @@ friend or foe.
 | `vehicle_hit_m` | 1.0 | as `indirect-fire.md` §5.4 (a vehicle parked against the charge) |
 | `building_points` | 30 | damage points a charge on a building adds to D(b) (`buildings.md` §19.3) |
 
-`he.not_yet` loses `breach_charge` in the **sim** PR (#448), not the data PR: `DataTables::contentHash()`
-hashes `he.not_yet`, so that edit moves every `--data` hash and belongs with the code that gives the charge
-its rules. The block joins
-`DataTables::contentHash()` when the sim reads it (§12).
+`he.not_yet` lost `breach_charge` in the **sim** PR (#448; it is `[]` now), not the data PR:
+`DataTables::contentHash()` hashes `he.not_yet`, so that edit moved every `--data` hash and went with the
+code that gives the charge its rules. The block is in `DataTables::contentHash()` since the sim reads it
+(§12). **As built:** the loader treats the block as optional (as `optics`): tables without it load, hash and
+behave as before #448, and no squad has charges.
 
 ### 2.2 `combat_rules.json` → `ai.levels.<level>`
 | Key | `normal` | Meaning |
@@ -99,6 +103,8 @@ P = (200, 149) (south side), S = (401, 279) (§14.1).
 - **Command:** `CommandType::Breach = 12` (append only; `Mount` 10 and `Dismount` 11 are taken by
   `transport.md`). Uses the existing `target` and `pace` (as `Move`, `orders.md` §3; default normal).
 - **Refused at the command step** (`OrderDropped` (squad, Breach)), checked in this order:
+  0. (**as built**) a `Breach` with an out-of-range pace, or to a squad with no living member, is ignored
+     outright: no event, nothing changes (as `Garrison` and `Mount`);
   1. the squad is not an engineer squad, or `charges(s) = 0`;
   2. the squad is broken (its own check: the `orders.md` §6.2 broken filter is not built);
   3. the World has no grid, or cell(target) is not a breachable cell;
@@ -119,7 +125,10 @@ P = (200, 149) (south side), S = (401, 279) (§14.1).
 
 ### 4.1 Other orders to a squad with a breach state (`orders.md` §2)
 `Move`, `FallBack`, `Stop`, `Garrison`, `Mount`, `Face` and a new `Breach` **cancel the breach** (state
-`None`; no charge spent; no event) and then run as built. **Breaking** cancels it too, at the moment the
+`None`; no charge spent; no event) and then run as built. **As built:** "then run" includes being refused:
+a `Garrison` at open ground, a `Mount` on a full carrier or a new `Breach` on an open cell cancels the
+running breach and is then dropped (as `transport.md` §4.3 cancels a mount approach); only an order ignored
+outright (§4 rule 0) leaves it running. **Breaking** cancels it too, at the moment the
 squad breaks (whether or not it has a threat to run from), so a later rally never restarts it. `SetFireMode`, `Engage`, `Smoke` run as built and leave the breach running (a squad can shoot
 while one man works). **A charge already placed** (§6) is not the squad's any more: no order recalls it.
 
@@ -168,8 +177,9 @@ resolved exactly as `indirect-fire.md` §5 (one blast, every delivery) with thes
 - suppression §5.3 with `breach.supp_radius_m`; `lastThreat` = I (as an indirect round: nobody saw a
   shooter);
 - vehicles §5.4 with `breach.vehicle_hit_m`;
-- `Hit` and `Kill` events from the blast name weapon `breach_charge` (today `Kill` takes the firer's carried
-  weapon, which would say `rifle_556`: the sim keeps the hit's weapon per victim for the kill).
+- `Hit` and `Kill` events from the blast name weapon `breach_charge` (before #448 `Kill` took the firer's
+  carried weapon, which would say `rifle_556`; since #448 the sim keeps the weapon of the killing hit per
+  victim).
 Then, if b is set and `state(b) < 4`: `breach.building_points` damage points are added to D(b) by the same
 code as an HE impact's points (`buildings.md` §19.3: `D(b) = min(SP(b), D(b) + points)`, `lastDamager` =
 (firer, `breach_charge`)); the blast's own `structure_per_hit` lookup adds 0, since `breach_charge` is not in
@@ -177,8 +187,8 @@ that table (validator, §18 item 7, keeps it out so the points are never counted
 (§9).
 
 ## 7. The gap (step 6, after the apply and the building damage step)
-**The World owns its grid.** Today the World copies the caller's grid only when the map has buildings and
-building damage is on (else it reads the shared, const grid). From the sim issue it also keeps its own copy
+**The World owns its grid.** Before #448 the World copied the caller's grid only when the map had buildings
+and building damage was on (else it read the shared, const grid). Since #448 it also keeps its own copy
 whenever the `breach` rules are loaded, so a gap never writes to a grid another World shares.
 
 For each charge that went off this tick with b none, in list order: the **gap cells** = every cell within
@@ -209,10 +219,13 @@ soldiers already cross walls and hedges (slowly); for them the gap saves 3–6 s
 defender his cover in those 6 m.
 
 ## 8. The charge carrier fires a rifle
-Today the first-weapon rule (`combat.md` "Units in the world") gives `breach_charge` to the engineer squad's last member as
-his only weapon, so he never fires (an 8-man section has 7 rifles). From the sim issue: **a member whose
-weapon is `breach.weapon` fires the unit's first weapon** (he carries a rifle and the charges; realism:
-every sapper is a rifleman). Charges belong to the squad (§1), not to him: his death costs no charges.
+Before #448 the first-weapon rule (`combat.md` "Units in the world") gave `breach_charge` to the engineer
+squad's last member as his only weapon, so he never fired (an 8-man section had 7 rifles). Since #448: **a
+member whose weapon is `breach.weapon` fires the unit's first weapon** (he carries a rifle and the charges;
+realism: every sapper is a rifleman). Charges belong to the squad (§1), not to him: his death costs no
+charges. **As built:** done at spawn: that member's weapon *is* the unit's first weapon from then on
+(`soldierWeapon()` reports the rifle), and nothing in the fire code knows about charges. This is the one
+part of breaching that changes a match nobody breaches in (§11 "Measured").
 
 ## 9. Buildings: why no hole
 A building's door cells are already every free cell along its walls (`buildings.md` §1: there is no door
@@ -251,7 +264,8 @@ this order (every step waits until the tick of the commander's last command to t
    list, and `charges = sentCharges` (refused, path failed, gave up, or a pinned fall-back cancelled it):
    `noBreachUntil = now + round(regroup_s × 20)` (30 s); `breachSent = false`. If a charge was placed
    (`charges < sentCharges`) and it has gone off: `breachSent = false`, and the squad's `lastGoal` is
-   forgotten so R5's `Move` goes out at once. Then go on to 3.
+   forgotten so R5's `Move` goes out at once. Then go on to 3. (**As built** the goal is forgotten earlier,
+   when the `Breach` is sent: see "As built" below, note 2.)
 3. **Try:** if `breachSent` is false, `breach_max_m > 0`, `charges > 0`, the plan's phase is `Assault`, and
    `now ≥ noBreachUntil`: the **candidate buildings** are the buildings b with `state(b) < 4` such that some
    enemy soldier spotted by P now stands on a cell of b (a garrisoned man's position is his slot cell, which
@@ -266,9 +280,46 @@ this order (every step waits until the tick of the commander's last command to t
 Commander state per squad: `breachSent`, `sentCharges`, `noBreachUntil`, in `Commander::stateHash()` and in
 `Commander::save`/`load` (snapshots). `breach_max_m` joins the `AiLevel` parse list and `levelFingerprint`.
 
-**Expected effect (reasoned, not measured):** none in AI vs AI. The AI never garrisons (`buildings.md` §17),
-so in the slice soak (`slice.md` §9) no building ever holds an enemy and R4b never fires. The only change
-there is §8's extra rifle per engineer squad. Against a human, an engineer squad goes for the house the
+**As built (#449, PR #483): three things the steps above left open, all accepted.**
+1. **No back-off after a success.** Step 2 sets `noBreachUntil` only when no charge was spent. After a blast
+   the squad goes on to step 3 in the same think, so if the house is still a candidate (a spotted enemy in
+   it, not ruined, in reach, no friend within `outer_m`) and it has a charge left, the next command is a
+   second `Breach`, not R5's `Move`. That is §14.4's "two charges and a minute of work", and it is wanted
+   (**fun first:** the AI finishes the job it started; **realism:** a section that has just blown a wall and
+   still takes fire from the house goes again). A squad can therefore spend all three charges on one house:
+   a village house is `structural` after two (§9); three are 90 points, which leaves `village_house_1`
+   (SP 132, `partial_collapse` from 93) `structural` and takes `village_house_2` (SP 126, from 89) to
+   `partial_collapse` (`buildings.md` §19.4 table). R5's `Move` follows the blast only when step 3 sends no
+   `Breach` (the house is no longer a candidate, or no charge is left).
+2. **`hasLastMove` is cleared when the `Breach` is sent**, not only after a successful blast: the `Breach`
+   has replaced the commander's `Move` as the order that placed the squad (`opponent-ai.md` §4.3). So after a
+   **failed** breach too (refused, no path, gave up, cancelled by a fall-back) R5's `Move` goes out at the
+   next think and the squad walks on to its assault slot, instead of standing where the failure left it for
+   the 30 s back-off. The back-off stops a new `Breach`, not the attack.
+3. **R4b is the opponent commander's only.** A delegation's group commander (`delegation.md`) runs `Take`
+   with the same plan and `Assault` phase, but never sends `Breach`. **Design ruling (#482): keep it so.**
+   A delegated group never spends the player's charges, because:
+   - a squad has three charges for the whole battle and they are what the engineer is for (the design aim
+     at the top of this page).
+     Where they go (a lane for the APCs, an MG's wall, a held house) is the player's plan, like "which
+     point" (`delegation.md` §6);
+   - R4b only knows one use, a charge on a held house. A group that spent them there would take away the
+     two uses the AI cannot judge (§11 "What it does"), and the player would find out from an empty card;
+   - a charge on a house damages a building the player may want to garrison next (`buildings.md` §19), and
+     in a campaign battle that damage is kept (§16);
+   - it costs the player nothing to do it himself: `Breach` is one order, and any order takes the squad
+     back (`delegation.md` §5 rule 1).
+   The delegated engineers still assault as a line squad, every man firing a rifle (§8). **Taste call for the PO**
+   (`delegation.md` §14 item 6): if delegated attacks stall on garrisoned houses in playtests, the other
+   answer is an opt-in ("this group may use charges"), which is `Post-slice` work, not a default.
+   Pinned by T-AI-ENG-1's group-commander case (§15). No sim change, so no issue is filed.
+
+**Measured (as expected: none in AI vs AI).** The AI never garrisons (`buildings.md` §17), so in the slice
+soak (`slice.md` §9) no building ever holds an enemy and R4b never fires: PR #483 gives main `50e2495`'s
+hash on all 13 reference runs and the same 100-seed slice result (46 / 54), and T-AI-ENG-3 checks seeds 1–5
+command by command. The only change breaching brought to AI vs AI is §8's extra rifle per engineer squad,
+which PR #481 measured on the slice: 50 / 50 on main `9806d21` → 46 / 54 (seeds 1–100; inside the ±5 wins
+a 100-seed split swings by, `slice.md` §9.5). Against a human, an engineer squad goes for the house the
 player holds on the point, which is what a player who garrisons the village church should fear.
 
 ## 12. New state, events, read API, hash
@@ -277,7 +328,11 @@ player holds on the point, which is what a player who garrisons the village chur
 - **World:** the charge list (§6) and the breach list (§7).
 - All in `World::stateHash()` and in snapshots (`saveSnapshot`/load; version bump). Loading a snapshot
   re-applies the breach list to the World's own grid copy (§7; each gap cell: feature none, costs rebuilt; one
-  cost refresh) before anything else reads it. The `breach` block (and `ai` key) join `DataTables::contentHash()`.
+  cost refresh) before anything else reads it. The `breach` block joins `DataTables::contentHash()`.
+  **As built:** the World's breach state is hashed only when the block is loaded (§2.1); snapshot version 8
+  (#448), 9 with the commander's memo (#449). `breach_max_m` is **not** in the content hash: AI levels never
+  were; it is in the commander's `levelFingerprint` and hash (§11), and a commander snapshot saved under
+  another `breach_max_m` is refused.
 - **Events** (output only): `ChargePlaced` (squad, A, blastTick), `Breached` (A, gap cells); the blast is an
   `Impact` (weapon `breach_charge`) with its `Hit`s and `Kill`s as built; refusals are `OrderDropped`
   (squad, Breach).
@@ -286,11 +341,15 @@ player holds on the point, which is what a player who garrisons the village chur
 - **Read API (const, for Unreal):** `squadCharges(s)`, `squadBreach(s)` ({state, A, P, progress,
   `round(place_s × 20)`}), `charges()` (list: A, owner, squad, firer, blastTick; the commander's Busy check reads the squad), `breaches()` (list: A, gap cells),
   `isBreachedCell(cell)`.
-- **Reference hashes:** this design PR changes none (docs only). The sim PR moves every `--data` hash once
-  (new content hash, new state; and §8's rifle in every run with an engineer squad: the slice). It must show
-  by ablation that runs without `Breach` commands change only through those inputs: with the new fields out
-  of `stateHash()`, the block out of the content hash and §8 off, every reference run gives its `main` hash
-  (pathbench never moves). Then §8 alone: only runs that spawn engineer squads move (the slice).
+- **Reference hashes (as built, PR #481 on main `9806d21`):** every `--data` run moved once (new content
+  hash, new state); the movement run (no data) and pathbench did not. The ablation asked for here was run:
+  with the new fields out of `stateHash()`, the block out of the content hash, main's `he.not_yet` and §8
+  off, all 13 reference runs gave main's hash; with §8 on, only the slice moved (the one run that spawns
+  engineer squads). #449 (PR #483) moved none. A breach run for the cross-platform list:
+  `simcli … --scenario slice --breach 400,301 --ticks 4800` (§14.1; `--breach X,Y` gives player 0's engineer
+  squads the order on tick 1).
+- **A path search in progress when a gap opens** keeps running on the changed costs, as for a ruin
+  (**as built**; deterministic; §16 "paths are not re-planned").
 
 ## 13. What the player sees (adds to `hud.md`; Unreal)
 - **Order:** with engineer squads selected, key `N` (free today; add to `ContentionOrderSettings`, checked by
@@ -342,7 +401,7 @@ and reslot, everyone +20 (`buildings.md` §19.5). Two charges and a minute of wo
 house that sees the street: a strong move that costs a squad if the house sees the engineers coming.
 
 ### 14.5 Timeline of one breach (§5, ticks)
-Order on tick 0 accepted; first man within 2.5 m of centre(P) on tick t₀ (Placing, progress 1 on t₀);
+Order accepted (on any tick from 1, §15); first man within 2.5 m of centre(P) on tick t₀ (Placing, progress 1 on t₀);
 placed on **t₀ + 299** (progress 300), `ChargePlaced`, blastTick = t₀ + 599; the blast and the gap on tick
 **t₀ + 599** (step 5, then step 6). If he is pinned for 40 ticks in between: placed on t₀ + 339.
 
@@ -353,13 +412,21 @@ as shipped plus the `breach` block of §2; ticks allow ± 2 (a path request and 
 use 20,000 trials with a test hook that **sets off a charge** at A for firer F in step 5 by the same code as
 a placed charge's blast and gap ("hook A").
 
+**Ticks (as built, `simcore/tests/test_breach.cpp`).** A squad is spawned by a `SpawnSquad` command, which
+runs in the step of the tick it is given on, so a squad spawned on tick 0 exists **from tick 1**, and tick 1
+is the first tick an order can name it. Every "the order" below is therefore given **on tick 1** (an
+earlier version of this page said tick 0, which no order to a spawned squad can be); `simcli --breach` does
+the same. Nothing else depends on it: every time below is counted from t₀, not from the order. The rate
+tests use an unarmed one-man infantry dummy with 1,000,000 hp where this page said "a 1 hp generic soldier":
+same class, posture and cover, and it survives 20,000 trials.
+
 - **T-ENG-1 (refusals):** `OrderDropped` (squad, Breach) and nothing else changes for: a `Breach` from an
   `adc_rifle_squad`; from the engineers with charges 0; from the engineers broken; at (101, 81) (open
   cell); on B0 of `buildings.md` §15 added to the grid: at B0's cell after it is ruined (hook), and with a
   member garrisoned in B0; at a wall cell whose four neighbours are all
   wall or building cells. A `Breach` at (101, 101) is accepted: A = (50, 50), P = (50, 49), S = (101, 79),
   state `Approaching`.
-- **T-ENG-2 (placing and timing):** the accepted order of T-ENG-1 on tick 0, pace normal. Let t₀ be the
+- **T-ENG-2 (placing and timing):** the accepted order of T-ENG-1 on tick 1, pace normal. Let t₀ be the
   first tick a member is within 2.5 m of (101, 99). Then: state `Placing` on t₀; `ChargePlaced` (0,
   (50, 50), t₀ + 599) on **t₀ + 299**; `squadCharges` 2; state `None`; the squad's move goal is (101, 79)
   with pace fast; the blast (`Impact` at (101, 101), weapon `breach_charge`) and `Breached` ((50, 50), 3) on
@@ -376,7 +443,7 @@ a placed charge's blast and gap ("hook A").
   start: `OrderDropped` (squad, Breach) on `placeStart + 900`; charges 3; the squad halted.
 - **T-ENG-5 (the charge outlives its squad):** kill every engineer (hook) on the tick after `ChargePlaced`:
   the blast and the gap still happen on blastTick; the `Impact` names the dead placer as firer.
-- **T-ENG-6 (blast rates):** hook (50, 50) with a player-1 generic soldier (1 hp), halted, at (101, 107)
+- **T-ENG-6 (blast rates):** hook (50, 50) with a player-1 dummy soldier (above), halted, at (101, 107)
   (d = 6; no wall cell within 2 cells of him on the ray to I): `Hit` / trials = 2/6 × 0.6 = **0.200 ± 0.01**;
   pinned (held): 2/6 × 0.35 = **0.117 ± 0.01**; at (101, 117) (d = 16): no draw; suppression gained at
   d = 6, halted: 10 × (1 − 6/25) = **7.6** (× 1, no cover); `lastThreat` = (101, 101).
@@ -408,9 +475,21 @@ a placed charge's blast and gap ("hook A").
   B0; a spotted player-1 soldier garrisoned in B0, 60 m from the engineers' centroid: the engineers get
   `Breach` at the centre of his cell; while `Approaching`/`Placing` and until the blast, the commander sends
   them no `Move`; after the blast R5's `Move` goes out at the next think. With `breach_max_m` 0: no `Breach`.
-- **T-AI-ENG-2 (no friendly fire, no spam):** as T-AI-ENG-1 with a player-0 rifle squad standing within
+  **As built:** the test kills the garrisoned man with the blast (hook), because with him alive the next
+  command is a second `Breach`, not the `Move` (§11 "As built" 1). It also checks: `breach_max_m` 30 waits
+  until he is within 30 m; a stage point in sight and reach of the house sends no `Breach` before `Assault`;
+  with a reaction longer than a think the commander does not read the squad before its own order has run;
+  the commander saves and loads mid-breach to the same hash; and **a group commander with the same squad
+  and `Take` of the point reaches `Assault` with the man spotted and in reach and sends no `Breach`,
+  charges still 3** (§11 "As built" 3).
+- **T-AI-ENG-2 (no friendly fire, no spam):** as T-AI-ENG-1 with a player-0 soldier standing within
   8 m of the target soldier: no `Breach`. With the engineers unable to reach P (walled in): one `Breach`,
-  `OrderDropped`, then no other `Breach` for 30 s.
+  `OrderDropped`, then no other `Breach` for 30 s. **As built:** the friendly soldier is a one-man support
+  team at 6 m (a line squad standing on the point would become its holder and there would be no assault),
+  with a control at 12 m that does get the `Breach`; "walled in" is a house with no free cell at any wall,
+  so the `Breach` is refused (§4 rule 5), and every later `Breach` comes at least 600 ticks after the one
+  before. Not pinned by a test yet: that R5's `Move` goes out after the refusal (§11 "As built" 2; noted
+  on #486, the open issue for this test file).
 - **T-AI-ENG-3 (AI vs AI unchanged):** `--scenario slice --ai 0,1` seeds 1–5: no `Breach` command is ever
   sent (no garrisons).
 
@@ -437,6 +516,8 @@ rubble (state 5, `buildings.md` §19.1); repairs; the AI breaching for routes; h
 on vehicles; gaps kept between campaign battles; defusing or shooting a placed charge. Obstacles: #451.
 
 ## 18. Build order and validator checks
+Done: 1 (PR #458), 2 (PR #465), 3 (PR #481), 4 (PR #483). Open: 5 (`M5 Slice`), 6 (`Post-slice`).
+
 1. **`role:lead`, #446:** validator for `breach` and `ai.levels.*.breach_max_m` (below). Merges first.
 2. **`role:design`, #447, after 1:** the `breach` block and `breach_max_m` in `combat_rules.json` with the schema;
    `blasts.breach_charge` in `vfx.json` and `audio.json`. `he.not_yet` is **not** touched here (it is
@@ -454,7 +535,7 @@ Validator checks (JSON Schema: `weapon` a string; `charges` 1–10; `reach_m` 1�
 `supp_radius_m` ≥ 0; `vehicle_hit_m` ≥ 0; `building_points` 0–1000; `breach_max_m` 0–2000; all keys
 required):
 1. `breach.weapon` is a `weapons.csv` id of kind `he` and is not a key of `he.weapons` (it has no
-   delivery). It may still be in `he.not_yet` until #448 removes it there.
+   delivery). It may be in `he.not_yet` (it was until #448 took it out).
 2. `inner_m < outer_m`; `outer_m ≤ supp_radius_m`; `vehicle_hit_m ≤ inner_m` (as `he.weapons`).
 3. `standoff_m > outer_m` (a squad at S is out of its own blast).
 4. `give_up_s > place_s`; `reach_m ≥ garrison.door_radius_m` (a man walking to a cell centre gets within it).
