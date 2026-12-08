@@ -21,8 +21,8 @@ Creates, under /Game (Content/ lives in Perforce, never git):
   /Game/Environment/Street/   CC0 ambientCG textures (CC0 1.0, ambientcg.com) and one world-aligned material per
                               surface (M_Street_<name>): top-projected for ground, triplanar for walls and volumes.
                               T_StreetClouds and M_Street_Sky: the cloud deck (self-made, no source but this file).
-  /Game/Maps/Street           the shell, the backdrop and the graded lighting. The level belongs to this script: every run removes
-                              all its actors and respawns them.
+  /Game/Maps/Street           the shell, the backdrop and the graded lighting. The level belongs to this script:
+                              every run removes all its actors and respawns them.
 
 Positions are sim metres (x east, y north, as ContentionCoords): the street runs north along x = 0 from y = -60 to
 y = 180; the cameras of run_street_shots.ps1 look north up it.
@@ -319,8 +319,8 @@ def build_cloud_texture():
             rgba.extend((g, g, g, 1.0))
     vfx_textures.write_png(source, size, size, rgba)
     task = unreal.AssetImportTask()
-    level_rig.setp(task, filename=source, destination_path=STREET_DIR, destination_name="T_StreetClouds", automated=True,
-                   replace_existing=True, save=False)
+    level_rig.setp(task, filename=source, destination_path=STREET_DIR, destination_name="T_StreetClouds",
+                   automated=True, replace_existing=True, save=False)
     assets.import_asset_tasks([task])
     tex = unreal.load_asset(f"{STREET_DIR}/T_StreetClouds")
     if tex is None:
@@ -354,12 +354,13 @@ def build_sky():
         ci = unreal.CustomInput()
         ci.set_editor_property("input_name", name)
         inputs.append(ci)
-    level_rig.setp(deck, description="OvercastDeck", output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs=inputs,
-                   code=(
+    level_rig.setp(deck, description="OvercastDeck", output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+                   inputs=inputs, code=(
                        "float3 d = normalize(-V);\n"  # V points from the pixel to the camera
                        "float up = max(d.z, 0.0);\n"
                        "float2 uv = d.xy / (up + 0.10);\n"
-                       f"float a = Texture2DSample(Tex, TexSampler, uv * {SKY['scale'][0]:.4f} + float2(0.13, 0.37)).r;\n"
+                       f"float a = Texture2DSample(Tex, TexSampler, uv * {SKY['scale'][0]:.4f}"
+                       " + float2(0.13, 0.37)).r;\n"
                        f"float b = Texture2DSample(Tex, TexSampler, uv * {SKY['scale'][1]:.4f}).r;\n"
                        "float c = saturate(a * 0.55 + b * 0.75 - 0.15);\n"
                        f"float3 cloud = lerp({vec(SKY['dark'])}, {vec(SKY['light'])}, c);\n"
@@ -369,7 +370,8 @@ def build_sky():
             raise RuntimeError(f"M_Street_Sky: cannot connect {a.get_name()} -> OvercastDeck.{inp}")
     inverse = mel.create_material_expression(mat, unreal.MaterialExpressionEyeAdaptationInverse, -600, 300)
     out = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 100)
-    if not (mel.connect_material_expressions(deck, "", out, "A") and mel.connect_material_expressions(inverse, "", out, "B")):
+    if not (mel.connect_material_expressions(deck, "", out, "A")
+            and mel.connect_material_expressions(inverse, "", out, "B")):
         raise RuntimeError("M_Street_Sky: cannot connect the emissive")
     mel.connect_material_property(out, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     mel.recompile_material(mat)
@@ -425,8 +427,8 @@ def build_backdrop(materials, sky):
             t = rng.random()
             x = x0 + (x1 - x0) * t + rng.uniform(-depth, depth) * 0.5
             y = y0 + (y1 - y0) * t + rng.uniform(-depth, depth) * 0.5
-            place(rng.choice(bare), f"Street_belt{b}_{count}", x, y, 0, size * rng.uniform(0.8, 1.25), rng.uniform(0, 360),
-                  shadow=size <= 1.2)  # far belts sit in the haze: their shadows would cost and show nothing
+            place(rng.choice(bare), f"Street_belt{b}_{count}", x, y, 0, size * rng.uniform(0.8, 1.25),
+                  rng.uniform(0, 360), shadow=size <= 1.2)  # far belts sit in the haze: their shadows would cost and show nothing
             count += 1
 
     def clear(x, y):

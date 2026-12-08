@@ -86,7 +86,7 @@ def spawn_lighting(L):
     setp(skc, real_time_capture=True, mobility=unreal.ComponentMobility.MOVABLE, intensity=L["sky_light_intensity"])
     if "sky_light_colour" in L:
         # By keyword: unreal.Color's positional order is b, g, r, a.
-        r, g, b = (int(c * 255) for c in L["sky_light_colour"])
+        r, g, b = (round(c * 255) for c in L["sky_light_colour"])
         setp(skc, light_color=unreal.Color(r=r, g=g, b=b, a=255))
 
     fog = spawn(unreal.ExponentialHeightFog, (0, 0, 0))
