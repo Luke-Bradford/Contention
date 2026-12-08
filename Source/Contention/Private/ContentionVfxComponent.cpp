@@ -56,6 +56,7 @@ constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim poin
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
 // Reading at RTS distance (#341): soldier-scale effects are drawn larger with camera distance (ContentionVfx::ReadScale,
 // real size within the close band, up to MaxReadScale x), tracers leave a fading afterglow, muzzles a lingering haze.
+// Renderer constants for now; #355 (design lane) decides whether they move into data/vfx.json and the spec.
 constexpr float MaxReadScale = 5.f;
 constexpr float TracerTailS = 0.15f;   // after arriving, a tracer's tail drains into its end point over this
 constexpr float TracerGhostLen = 3.f;  // the afterglow behind the bright streak, x the streak's length
@@ -1342,6 +1343,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		};
 		if (T.bStatic)
 		{
+			// The unseen streak (3.4) keeps its spec size, not ReadScale: it is meant as a faint hint of hidden fire (35 %
+			// alpha, 2 cm), and the vfx.json px floor already keeps it on screen at any height.
 			const float Fade = 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f);
 			const FVector Mid = (T.From + T.To) * 0.5;
 			Streak(T.From, T.To, FMath::Max(T.WidthCm, PxToCm(Mid, Config.TracerMinWidthPx)), T.Colour * (GlowScale * Fade));
