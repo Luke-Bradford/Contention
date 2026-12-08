@@ -27,13 +27,54 @@
 | Part D: protect `main` | **Done** (see PR process). $0 budgets: **PO** (billing UI only) |
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
-| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Ten runs compared every push (#165, #190, #203, #217, #206). With `M="--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario"`: movement `simcli --seed 1 --squads 250 --size 8 --ticks 2400` → `76cda54d73d1205f`; armed `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` → `f6af70be1f8a476b`; demo `simcli --seed 1 --ticks 2400 --data data --demo 1` → `c8a2427be37510c4` (same in UE); map 01 `simcli $M demo --ticks 2400` → `f67beec1e132db23`; map 01 battle `simcli $M demo --ticks 4800 --advance-to 512,520` → `177e799846904389`; hold_wall `simcli $M hold_wall --ticks 9600 --advance-to 620,428` → `e9dcfe616e030d1e`; mortar duel `simcli --seed 1 --data data --duel 1 --ticks 2400` → `c2ecb8fb0bfe23ba`; smoke `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` → `4f7247741730e483`; pathbench `pathbench --size 512 --queries 50 --seed 1` → `19d95e23d212954e` (result hash); AI vs AI `simcli $M demo --ticks 36000 --ai 0,1` → `99519001bbcc5bd7` (player 1 wins on tickets at tick 19,400). `$M` ends in `--scenario`, so `$M demo` is exactly the workflow's `MAP` array. Dates: the AI value from #229, every other value from #216 (smoke state hashed); all re-run on the home server |
-| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216). Running: hold_wall wall bug (#211). Queued: opponent AI core #207 → #208, mortar smoke #196, direct HE #187, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
-| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215). Running: garrisoning buildings (#201) |
-| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147), squad icons/cards/order bar (#168), victory HUD (#185), taking-cover HUD + CoverHit impacts (#204). Running: fog of war (#139). Queued: toasts #140, smoke draw #197, HE UI #188, vehicle damage view #151, order bar budget #178, AI switches #209 |
-| Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), victory zones, formations; 78 tests |
+| Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Ten runs compared every push (#165, #190, #203, #217, #206); commands and current hashes in **Determinism reference runs** below |
+| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216), opponent AI core (#229), direct HE (#239), take-cover zone guess + no walking over features (#241), buildings in World (#247). Running: garrison S2 (#226). Queued: AI balance test #242, garrison S3 #227, AI smoke/mortars #208, mortar smoke #196, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
+| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215), garrisoning buildings (#220), cover threat guess (#235), AI vs AI balance (#243), AI wording (#246). Running: map 01 dressing plan (#244). Queued: combat VFX spec #245 |
+| M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147), squad icons/cards/order bar (#168), victory HUD (#185), taking-cover HUD + CoverHit impacts (#204), fog of war + ghosts + right-click Engage (#232). **Visual track (PO priority 2026-12-08):** running lit landscape, sky and haze (#221); then map dressing #222, combat effects #223, models #43. Also queued: pass scenario sides to the sim #234 (until then UE scenario runs differ from simcli), toasts #140, smoke draw #197, HE UI #188, AI switches #209 |
+| Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), garrisons: shared cells, doors, window slots (#236), victory zones, formations; 86 tests |
+
+### Determinism reference runs
+CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
+re-runs them on the home server after hash-changing merges (last: #247, which hashes the new `garrison`
+rules block). `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
+`$M demo` is the workflow's `MAP` array).
+
+| Run | Command | Hash | Since |
+| --- | --- | --- | --- |
+| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `76cda54d73d1205f` | #156 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `e775cf7d346970ec` | #247 |
+| pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `7af7e49db405d3af` | #247 |
+| map 01 | `simcli $M demo --ticks 2400` | `d88bd9392a4da771` | #247 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `cb5fa7739d7c74d5` | #247 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `d7e6f01c3108a1f0` | #247 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `147a844ce53b1dd9` | #247 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `c87bb6fcccb06b51` | #247 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` (player 1 wins on tickets, tick 19,400) | `a23c7fde96290b34` | #247 |
 
 ## Log
+### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
+- **PO direction:** the game still looks like a debug view (flat ground, no lighting, mannequins, debug shot
+  lines). The Unreal lane now works visuals back to back: lit landscape, sky, haze (#221) -> map dressing (#222)
+  -> combat effects (#223) -> models (#43). Design writes the specs that feed them (#244 dressing, #245 VFX).
+  The Unreal lane builds terrain as a runtime mesh from the sim grid (not a baked Landscape), so heights always
+  match the sim; Lumen support on that mesh is to be verified in #221.
+- **Merged:** smoke S1 (#216), opponent commander AI (#229) with AI vs AI in CI (#238), direct HE for tank guns
+  and grenade launchers (#239), take-cover guess toward the enemy start zone and no walking over walls/hedges to
+  reach cover (#241, fixes the men-over-the-wall seen in #211), fog of war (#232), garrison design (#220) and its
+  validator (#236), buildings in World (#247; hashes the `garrison` rules, so eight reference hashes
+  moved), AI balance review (#243: 20 seeds ADC 10 / EDP 9 / 1 draw; tank support-by-fire intended).
+- **Fab/Megascans licence (#39):** summary terms allow commercial use and sharing via a private repository; still
+  unconfirmed whether Megascans stay free. CC0 only until checked.
+- **Lane permission note:** a design lane's session was refused `gh pr merge` on a doc-only PR; the PO approved the
+  lead merging it (#246), and standing: the lead merges any lane PR a lane cannot (APPROVE or doc-only skip,
+  all checks green).
+- **Lead config changes pending (need the PO present):** PR #251 adds a committed `.claude/settings.json` so lanes
+  can self-merge, plus a CLAUDE.md note. Editing `.claude/**` or `CLAUDE.md` always raises a permission prompt,
+  so the review's last fix (also deny `gh pr merge -R`) waits until the PO is at the keyboard. Never edit these
+  files in an unattended session.
+- **PO taste calls added:** garrison capacity 40 m²/man (house ~ squad + MG team), garrison cover hit 0.4 /
+  block 0.6 (HMG goes through), 0.5 s per man at the door.
 ### 2026-12-07 (session 5e: playable grey-box, M1 reached)
 - **M1 playable grey-box reached:** map 01 in Unreal with selection, orders (paces, fire modes, Engage, Face,
   Fall back), A* paths, cover, suppression, soldiers taking cover when their squad halts (#182), mortar fire
