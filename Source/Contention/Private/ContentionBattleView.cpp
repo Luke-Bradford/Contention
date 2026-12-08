@@ -56,6 +56,7 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 
 using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
+constexpr float DeathBlendSeconds = 0.2f; // a death clip blends in from the pose he was in
 
 template <typename T>
 T* LoadAsset(const TCHAR* Path, TArray<TObjectPtr<UObject>>& Keep)
@@ -803,7 +804,14 @@ void AContentionBattleView::RaiseRifle(FSoldierView& V) const
 	{
 		V.bRifleDown = false;
 		V.Rifle->AttachToComponent(V.Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, V.Art->RifleBone);
-		V.RifleTuning = GRifleTuning - 1; // PlaceRifle puts it back in the hand grip
+		if (V.Art->bTinted)
+		{
+			V.Rifle->SetRelativeTransform(FTransform::Identity); // placeholders hold it at the grip socket itself
+		}
+		else
+		{
+			V.RifleTuning = GRifleTuning - 1; // PlaceRifle puts it back in the hand grip (GRifleInHand)
+		}
 	}
 }
 
@@ -832,8 +840,9 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 	{
 		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
 		UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()];
-		Instance->Play(Death, false, 0.2f);
-		View.RifleDownAt = Now + Death->GetPlayLength(); // lying still by then (#443)
+		Instance->Play(Death, false, DeathBlendSeconds);
+		// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
+		View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
 	}
 }
 
