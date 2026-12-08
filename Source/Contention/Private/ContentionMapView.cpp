@@ -10,6 +10,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
@@ -19,6 +21,9 @@ using ContentionCoords::CmPerMetre;
 // Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
+
+// Map dressing assets (#222), made by tools/unreal/setup_dressing.py.
+const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 } // namespace
 
 const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environment/Ground/M_Terrain.M_Terrain");
@@ -33,7 +38,7 @@ void AContentionMapView::BeginPlay()
 {
 	Super::BeginPlay();
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
-	if (!Sim || !Sim->GetMap())
+	if (!Sim || !Sim->GetMap() || !Sim->GetGrid() || !Sim->GetData())
 	{
 		return;
 	}
@@ -48,8 +53,14 @@ void AContentionMapView::BeginPlay()
 	// The lit ground's material (#221), made by tools/unreal/setup_battle_map.py. Without it: the grey box.
 	TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const double Start = FPlatformTime::Seconds();
+	bDressed = TerrainMaterial && LoadDressing();
 	BuildGround();
 	BuildFeatures();
+	if (bDressed)
+	{
+		BuildWalls();
+		BuildScatter();
+	}
 	BuildBuildings();
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
@@ -166,7 +177,9 @@ void AContentionMapView::BuildFeatures()
 		{
 			const simcore::Feature F = Grid.featureAt(X, Y);
 			const int32 Index = static_cast<int32>(F);
-			if (F == simcore::Feature::None || F == simcore::Feature::Building || Index >= Instances.Num()
+			// Dressed maps draw hedges and walls as real objects on the same cells (BuildWalls, BuildScatter).
+			const bool bDrawnElsewhere = bDressed && (F == simcore::Feature::Hedge || F == simcore::Feature::Wall);
+			if (F == simcore::Feature::None || F == simcore::Feature::Building || bDrawnElsewhere || Index >= Instances.Num()
 				|| static_cast<size_t>(Index) >= Data.featureHeightM.size())
 			{
 				continue;
@@ -205,6 +218,7 @@ void AContentionMapView::BuildBuildings()
 	Buildings->SetupAttachment(RootComponent);
 	Buildings->RegisterComponent();
 	int32 Section = 0;
+	TMap<FString, int32> LookCount; // index among buildings of the same look: neighbours differ in colour
 	for (const simcore::MapBuilding& B : Map.buildings)
 	{
 		if (B.polygon.size() < 3)
@@ -218,6 +232,41 @@ void AContentionMapView::BuildBuildings()
 		{
 			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
 			Base = FMath::Min(Base, GroundM(Map.grid, P.x, P.y)); // sits into a slope
+		}
+		if (bDressed)
+		{
+			// The real building (map01-dressing.md 2.4-2.5, 6) on the same polygon: storeys, windows and entrances.
+			ContentionBuildingMesh::FBuildingSpec Spec;
+			Spec.Id = UTF8_TO_TCHAR(B.id.c_str());
+			const ContentionDressing::FBuildingPlan* Look = Plan.Buildings.Find(Spec.Id);
+			Spec.Look = Look ? Look->Look : FString(TEXT("house_rendered"));
+			Spec.Polygon = Polygon;
+			Spec.HeightM = static_cast<float>(B.heightM);
+			const simcore::DataTables& Data = *Sim->GetData();
+			if (Data.combat && Data.combat->garrison.floorHeightM > 0)
+			{
+				// The sim's floors(b) (buildings.md 3): clamp(floor(height / floor height), 1, max floors).
+				Spec.StoreyM = static_cast<float>(Data.combat->garrison.floorHeightM);
+				Spec.Floors = FMath::Clamp(FMath::FloorToInt(Spec.HeightM / Spec.StoreyM), 1,
+					FMath::Max(1, Data.combat->garrison.maxFloors));
+			}
+			Spec.BaseM = Base;
+			if (Look)
+			{
+				Spec.Entrances = Look->Entrances;
+			}
+			Spec.Seed = ContentionDressing::StableHash(Spec.Id, static_cast<uint32>(Plan.Seed));
+			Spec.Variant = LookCount.FindOrAdd(Spec.Look)++;
+			ContentionBuildingMesh::FBuildingResult Built;
+			if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
+			{
+				UE_LOG(LogContention, Warning, TEXT("Map view: building %s has no area; not drawn"), *Spec.Id);
+				continue;
+			}
+			NewSurfaceMesh(*FString::Printf(TEXT("Building_%s"), *Spec.Id), Built.Surfaces, Built.WallSurface, Built.WallTint);
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors): %d windows, %d entrances, top %.1f m"),
+				*Spec.Id, *Spec.Look, Spec.Floors, Built.Windows, Built.Entrances, Built.RidgeM);
+			continue;
 		}
 		const float BaseCm = Base * CmPerMetre;
 		ContentionMapMesh::FSection Mesh;
@@ -272,5 +321,161 @@ void AContentionMapView::BuildStartZones()
 			Lines->AddInstance(FTransform(Yaw, ContentionCoords::ToWorld(Mid, GroundCm + ZoneLineHeightCm * 0.5f),
 				FVector(LengthCm + ZoneLineWidthCm, ZoneLineWidthCm, ZoneLineHeightCm) / 100.0));
 		}
+	}
+}
+
+bool AContentionMapView::LoadDressing()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const simcore::LoadedMap& Map = *Sim->GetMap();
+	if (!SurfaceMaterial(ContentionBuildingMesh::Surface::Plaster))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: %s missing (run tools/unreal/setup_dressing.py); grey-box features"),
+			DressingDir);
+		return false;
+	}
+	// The map id passed the sim subsystem's name check (letters, digits, _ and -), so this stays inside data/maps.
+	const FString MapDir = FPaths::Combine(FPaths::ProjectDir(), TEXT("data"), TEXT("maps"), UTF8_TO_TCHAR(Map.id.c_str()));
+	FString PlanText, MapText, Error;
+	if (!FFileHelper::LoadFileToString(PlanText, *FPaths::Combine(MapDir, TEXT("dressing.json"))))
+	{
+		UE_LOG(LogContention, Display, TEXT("Map view: no dressing.json for %hs; grey-box features"), Map.id.c_str());
+		return false;
+	}
+	if (!ContentionDressing::ParsePlan(PlanText, Plan, Error)
+		|| !FFileHelper::LoadFileToString(MapText, *FPaths::Combine(MapDir, TEXT("map.json")))
+		|| !ContentionDressing::ParseMapLayout(MapText, Map.grid.width(), Layout, Error))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: dressing for %hs unreadable (%s); grey-box features"), Map.id.c_str(),
+			*Error);
+		return false;
+	}
+	return true;
+}
+
+UMaterialInterface* AContentionMapView::SurfaceMaterial(FName SurfaceName)
+{
+	if (TObjectPtr<UMaterialInterface>* Found = SurfaceMaterials.Find(SurfaceName))
+	{
+		return *Found;
+	}
+	const FString Path = FString::Printf(TEXT("%s/MI_%s.MI_%s"), DressingDir, *SurfaceName.ToString(), *SurfaceName.ToString());
+	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (M)
+	{
+		SurfaceMaterials.Add(SurfaceName, M);
+	}
+	return M;
+}
+
+UProceduralMeshComponent* AContentionMapView::NewSurfaceMesh(const TCHAR* Name,
+	const ContentionBuildingMesh::FSurfaces& Surfaces, FName TintSurface, const FLinearColor& Tint)
+{
+	UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, Name);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
+	Mesh->SetupAttachment(RootComponent);
+	int32 Section = 0;
+	for (const TPair<FName, ContentionBuildingMesh::FSurfaceMesh>& S : Surfaces)
+	{
+		const ContentionBuildingMesh::FSurfaceMesh& M = S.Value;
+		if (M.Triangles.IsEmpty())
+		{
+			continue;
+		}
+		Mesh->CreateMeshSection_LinearColor(Section, M.Vertices, M.Triangles, M.Normals, M.Uvs, M.Colours, {}, false);
+		UMaterialInterface* Material = SurfaceMaterial(S.Key);
+		if (Material && S.Key == TintSurface && !Tint.Equals(FLinearColor::White))
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Material, this);
+			MID->SetVectorParameterValue(TEXT("Tint"), Tint);
+			Material = MID;
+		}
+		Mesh->SetMaterial(Section, Material ? Material : Tinted(FLinearColor(1.f, 0.f, 1.f))); // magenta = missing
+		++Section;
+	}
+	Mesh->RegisterComponent();
+	DressingMeshes.Add(Mesh);
+	return Mesh;
+}
+
+void AContentionMapView::BuildWalls()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
+	const simcore::DataTables& Data = *Sim->GetData();
+	// Each wall cell takes the look of the wall feature it was rasterised from (map.json walked by simcore's own line
+	// rule); the grid's wall cells alone decide where walls stand.
+	TMap<FIntPoint, ContentionBuildingMesh::FWallStyle> Styles;
+	for (const TPair<FString, FString>& W : ContentionDressing::WallAssets(Plan, Layout))
+	{
+		if (const TArray<FIntPoint>* Cells = Layout.Cells.Find(W.Key))
+		{
+			for (const FIntPoint& C : *Cells)
+			{
+				Styles.Add(C, ContentionBuildingMesh::WallStyleFor(W.Value));
+			}
+		}
+	}
+	const ContentionBuildingMesh::FWallStyle Default = ContentionBuildingMesh::WallStyleFor(TEXT("wall_fieldstone"));
+	const float HeightM = static_cast<float>(Data.featureHeightM[static_cast<size_t>(simcore::Feature::Wall)]);
+	const ContentionBuildingMesh::FWallResult Walls = ContentionBuildingMesh::BuildWalls(
+		Grid, HeightM,
+		[&](FIntPoint C) {
+			const ContentionBuildingMesh::FWallStyle* S = Styles.Find(C);
+			return S ? *S : Default;
+		},
+		[&](float X, float Y) { return GroundM(Grid, X, Y); });
+	NewSurfaceMesh(TEXT("Walls"), Walls.Surfaces);
+	UE_LOG(LogContention, Display, TEXT("Map view: walls on %d cells, %d piers"), Walls.Cells, Walls.Piers);
+}
+
+void AContentionMapView::BuildScatter()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
+	const ContentionDressing::FScatter Scatter = ContentionDressing::Scatter(Plan, Layout, Grid);
+	TMap<FName, TArray<FTransform>> ByMesh;
+	for (const ContentionDressing::FInstance& I : Scatter.Instances)
+	{
+		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
+		// so trunks and hedge feet never float on a slope.
+		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f),
+			FVector(I.Scale, I.Scale, I.Scale * I.ScaleZ));
+	}
+	int32 Drawn = 0;
+	TArray<FName> Missing;
+	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
+	{
+		const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *M.Key.ToString(), *M.Key.ToString());
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh)
+		{
+			Missing.Add(M.Key);
+			continue;
+		}
+		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
+		Ism->SetStaticMesh(Mesh);
+		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
+		Ism->SetupAttachment(RootComponent);
+		Ism->RegisterComponent();
+		Ism->AddInstances(M.Value, false);
+		Drawn += M.Value.Num();
+	}
+	TArray<FString> Keys;
+	Scatter.Placed.GetKeys(Keys);
+	Keys.Sort();
+	FString Counts;
+	for (const FString& K : Keys)
+	{
+		Counts += FString::Printf(TEXT(" %s %d"), *K, Scatter.Placed[K]);
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
+	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
+	for (const FName& M : Missing)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: dressing mesh %s missing (run tools/unreal/setup_dressing.py)"),
+			*M.ToString());
 	}
 }
