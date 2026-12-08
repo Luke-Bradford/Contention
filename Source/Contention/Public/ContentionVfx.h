@@ -99,8 +99,8 @@ struct FConfig
 	float FarMinM = 400.f;
 	float ShakeFullBelowM = 100.f;
 	float ShakeNoneAboveM = 600.f;
-	// readability
-	float TracerMinWidthPx = 1.5f;
+	// readability (3.3-3.5, 4.1, 5.1, 7.5). Defaults are the shipped values.
+	float TracerMinWidthPx = 3.f;
 	float TracerMinLengthPx = 8.f;
 	float FlashMinPx = 3.f;
 	float BlastFlashMinPx = 6.f;
@@ -109,6 +109,28 @@ struct FConfig
 	float UnseenAlpha = 0.35f;
 	float UnseenWidthCm = 2.f;
 	float UnseenLifeS = 0.08f;
+	float UnseenMinWidthPx = 1.5f;
+	float MaxReadScale = 5.f;       // distance.max_scale
+	float ReadPrimary = 1.f;        // distance.weight.*: how much of the read scale an effect takes (7.5 table)
+	float ReadSecondary = 0.5f;
+	float ReadBlast = 0.3f;
+	float TracerHaloWidthX = 3.f;   // tracer_halo
+	float TracerHaloGlow = 0.35f;
+	float TracerAfterglowLengthX = 3.f; // tracer_afterglow
+	float TracerAfterglowWidthX = 1.5f;
+	float TracerAfterglowGlow = 0.35f;
+	float TracerDrainS = 0.15f;
+	float MuzzleAfterglowS = 0.12f;
+	float HazeLifeS = 5.f;          // muzzle_haze
+	float HazeAlpha = 0.2f;
+	float HazeGrowX = 1.8f;
+	float LingerLifeX = 3.f;        // impact_linger
+	float LingerAlpha = 0.4f;
+	float LingerGrowX = 2.2f;
+	FLinearColor PaleDust = FLinearColor(0.552f, 0.503f, 0.418f); // pale_dust (linear, from #C4BCAD)
+	float PaleDustMix = 0.5f;
+	float ColumnShade = 0.9f;
+	float BuildingColumnShade = 0.8f;
 	// budget (7.4)
 	int32 TracersLive = 600;
 	int32 MuzzleFlashesLive = 400;
@@ -195,6 +217,12 @@ CONTENTION_API float ReadScale(float CameraDistanceM, float CloseMaxM, float Max
 // A size enlarged by Weight (0 = real size, 1 = the full ReadScale): blasts and smoke clouds, already sized to read, take
 // little or none of it.
 CONTENTION_API float ReadSize(float SizeCm, float Scale, float Weight);
+
+// --- 4.1 / 5.1 / 7.5: pale dust (#341, #355) ---
+// An impact puff's dust: the surface colour lifted toward readability.pale_dust by pale_dust.mix.
+CONTENTION_API FLinearColor ImpactDust(const FLinearColor& SurfaceColour, const FConfig& Config);
+// A blast column's soil: the impact dust shaded by pale_dust.column_shade (a building: its colour x building_column_shade).
+CONTENTION_API FLinearColor ColumnSoil(const FLinearColor& SurfaceColour, bool bBuilding, const FConfig& Config);
 
 // --- 7.4: drop ladder (first dropped first) ---
 enum class ERung : uint8
