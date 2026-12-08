@@ -552,7 +552,6 @@ class World {
     std::uint64_t victoryHash_ = 0; // config_.victory->contentHash(), taken once at construction
     std::vector<PointStatus> points_;
     std::uint32_t tickets_[2] = {0, 0}; // side A, side B
-
     MatchOutcome outcome_;
 
     // Start zones (#233, formations.md 11.8): per scenario side with a zone, its player and its zone cells
