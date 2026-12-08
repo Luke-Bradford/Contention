@@ -150,14 +150,102 @@ screen in front of your own gun mostly helps the enemy. That is the rule kept fo
 trigger (only ATGM hits, or hits from within 400 m) is written down as a candidate in `opponent-ai.md`
 §7.1; it needs per-vehicle "last hit" state in the World and a re-run of T-AI-12.
 
+## 6. A lone MBT on HE overwatch (#305, after map props #274)
+With map 01's props (#274, not yet merged when measured), T-AI-12 bound 4 (no squad over 2/3 of a
+match's kills) failed in seed 13 at every `stage_m` from 175 to 225 m. The lead's ruling (in #274): bound
+4 allows at most 1 of the 20 seeds over 2/3. This section is the AI answer to the pattern.
+
+**Measured on:** main at 92e175d (no simcore change since 826ebbf) plus the #274 props loader and map 01
+props, from the sim-274 working tree on 2026-12-08, built in a scratch copy with environment switches
+for each variant (not in the repo). Seeds 1–20 unless a row says 40. Every number below is measured in
+that build; none is derived.
+
+### 6.1 What happens
+- The Ardent (ADC, squad 6) kills the Kordan at tick 71 or 221 from 909–962 m in 20 of 20 matches, then
+  drives to ADC's stage point, about (659, 384), at its own speed and is there by tick ≈ 900. ADC's
+  rifle squads get there 2–3 minutes later.
+- From there it fires HE at EDP's squads walking to their own stage line, 415–700 m away: one round
+  every 7.5 s (`cannon_120`, 8 a minute), 1–3 dead a round. Seed 13: EDP squad 8 loses all 8 men at
+  (445, 915) between ticks 786 and 1,236 while walking at normal pace (mean suppression 1–16, never
+  pinned); squads 9, 10 and 7 die the same way on or near their stage line, 414–457 m from it (all but
+  four of those kills are the tank's; the rest are ADC's MG team and a rifle squad).
+- EDP's only answer is its AT team. It has the tank spotted by its side from tick 800 and is on `Engage`,
+  but it is still walking from its start zone and has no line of sight of its own (one shot in 1,500
+  ticks). When it reaches its stage point alive it kills the Ardent from 426–484 m (7 of 20 matches, at
+  tick ≈ 2,300). In seed 13 an ADC MG team kills two of its men from 809 m and the tank the third.
+- The tank sits just south of `wall_east_field` (y = 440), so EDP fire from the north crosses the wall.
+- Seeds over 2/3 at each `stage_m`: 175: three (9, 10, 12); 200: one (13, 33 of 39 = 0.85); 225: three
+  (2, 10, 13). Over seeds 1–40 at 200: only seed 13.
+
+### 6.2 Variants (each a scratch switch on the commander)
+| Variant | ADC / EDP / draw | Village captured | Top share | Seeds > 2/3 |
+| --- | --- | --- | --- | --- |
+| main + props, `stage_m` 200 | 9 / 11 / 0 | 12 | 0.85 | 1 |
+| **A1** AT team at careful pace while an enemy vehicle contact is fresh | 12 / 8 / 0 | ≥ 8 | 0.82 | not counted |
+| **A2** AT team always careful | 12 / 8 / 0 | ≥ 8 | 0.94 | not counted |
+| **A3** AT team halts where it is (and engages) once an enemy vehicle contact is fresh | 12 / 8 / 0 | ≥ 8 | 0.85 | not counted |
+| **A4** AT team at fast pace while a vehicle contact is fresh | 12 / 8 / 0 | ≥ 8 | 0.92 | not counted |
+| **I1** stage squads careful while a fresh vehicle contact is within 800 m of their goal | 10 / 10 / 0 | ≥ 10 | 0.78 | not counted |
+| **I2** as I1 at fast pace (800 m or 1,200 m) | 14 / 5 / 1 | ≥ 5 | 0.69 | not counted |
+| **S1** a squad shot at since the last think whose threat lies within 14° of a fresh vehicle contact throws smoke 20 m toward it (S2: and rests 15 s) | 11 / 9 / 0 | ≥ 9 | 0.90 (S2: 0.85) | not counted |
+| **W** a vehicle contact counts as 4, 8 or 16 men in `known()` | 9 / 11 / 0 | 12 | 0.85 | 1 |
+| **L1** (§3's VLEASH) the vehicle's goal is the group centroid until the first group squad reaches its stage goal | 13 / 5 / 2 | ≥ 5 | 0.47 | 0 |
+| **L2** the vehicle's goal is 100 m ahead of the group centroid toward S until then | 9 / 10 / 1 | ≥ 10 | 0.66 | 0 |
+| **L3, chosen:** the vehicle gets no goal until then (it holds where it is) | **7 / 12 / 1** | **14** | **0.47** | **0** |
+
+"Village captured" is the number of matches with a capture by either side where the run listed it; "≥ n"
+rows give only the larger side's count (one side's captures; the other's may add). "Not counted" rows fail
+on wins or share before the count matters.
+
+Every AT-team and infantry variant made EDP worse: the 7 matches where its AT team kills the Ardent come
+from reaching the stage point, and any change to how it gets there loses some of them. Smoke grenades
+(8 m cloud, 20 m out) do not hide a squad that keeps walking from a gun 500 m away. W changes nothing: the
+target is picked at tick 20, before any contact exists.
+
+L3 across `stage_m` (seeds 1–20, then 1–40):
+
+| `stage_m` | 1–20: ADC / EDP / draw | top share | 1–40: ADC / EDP / draw | top share |
+| --- | --- | --- | --- | --- |
+| 165 | 12 / 7 / 1 | 0.36 | | |
+| 170 | 7 / 11 / 2 | 0.40 | | |
+| 175 | 10 / 9 / 1 | 0.48 | 23 / 15 / 2 | 0.56 |
+| 180 | 5 / 13 / 2 | 0.44 | | |
+| 185 | 7 / 13 / 0 | 0.36 | | |
+| 190 | 8 / 9 / 3 (village 9) | 0.44 | 16 / 18 / 6 | 0.44 |
+| 200 | 7 / 12 / 1 (village 14) | 0.47 | 14 / 22 / 4 | 0.47 |
+| 225 | 12 / 8 / 0 | 0.71 | 28 / 12 / 0 | 0.71 |
+| main + props, 200 (no L3) | 9 / 11 / 0 | 0.85 | 22 / 16 / 2 | 0.85 |
+| main + props, 175 (no L3) | | | 29 / 9 / 2 | 0.85 |
+
+The 20-seed win split swings by 5 matches between neighbouring `stage_m` values, so it is mostly noise;
+the 40-seed runs show the trend: L3 moves about 8 of 40 matches from ADC to EDP at 200, and 190 puts it
+back near even. The top share is at most 0.48 from 165 to 200 m in every run, against 0.85 without L3.
+
+### 6.3 Why L3 is realistic
+A tank alone in front of its infantry is the textbook way to lose it to anti-tank teams; in an infantry
+attack the tanks join the support-by-fire element, which moves into position as the assault element closes
+on the objective (ATP 3-21.8, support by fire; ATP 3-20.15, tank platoon in support of infantry). Holding
+the tank in its start area, still engaging what it sees from there (the opening duel is unchanged), and
+moving it up when the first squad is on the stage line is that drill. VLEASH (L1) drags the tank across
+the open field beside the riflemen, which made ADC stronger, not weaker. **Fun:** the opponent's tank no
+longer runs up the kills alone for two minutes before its infantry show up; it arrives with the attack, as
+the player would expect, and its arrival is a readable signal that the assault is coming.
+
+Not chosen, and why (also in `opponent-ai.md` §14.4):
+- **Staging out of HE reach:** `cannon_120` reaches 3,000 m, three times map 01's width; dead ground or
+  cover needs terrain analysis, which M1 does not have (`opponent-ai.md` §10).
+- **Smoke from mortars on the tank:** the demo forces have no mortars, so this cannot help on map 01; the
+  mortar-smoke rule already queued in §7 is the general answer in a scenario that has them.
+
 ## Sources
 - AUSA, "An Ode to the Sagger Drill: Addressing the Modern Anti-Tank Guided Missile Problem Set",
   https://ausa.org/publications/ode-sagger-drill-addressing-modern-anti-tank-guided-missile-problem-set
 - US Army ATP 3-20.15, *Tank Platoon* (2012), battle and action drills,
   https://irp.fas.org/doddir/army/atp3-20-15.pdf
 - PR #294 (sim lane, #208): the (a) / (b) runs above, measured on the home server.
-- `simcli` runs listed above; per-kill logs and the scratch switches (VLEASH, ALLIN, ARRIVE, LOSSGO) were in
-  a scratch copy of simcore and are not in the repo (the measured outcomes are the record).
+- `simcli` runs listed above; per-kill logs and the scratch switches (VLEASH, ALLIN, ARRIVE, LOSSGO; for
+  §6 A1–A4, I1–I2, S1–S2, W, L1–L3 and a per-tick AT-team trace) were in a scratch copy of simcore and are
+  not in the repo (the measured outcomes are the record).
 - US Army ATP 3-21.8, *Infantry Platoon and Squad* (2016): the attack's support-by-fire and assault
   elements.
 - `docs/design/vehicles.md` §8 (penetration and the Ardent–Kordan worked example), `data/weapons.csv`,
