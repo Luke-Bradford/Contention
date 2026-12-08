@@ -12,6 +12,10 @@
   "haze": "light, 300 m visibility softening",
   "foliage": "deciduous bare except oaks (dry brown leaves); pines evergreen; grass dull yellow-green; no snow"
  },
+ "power_lines": {
+  "wire_clear_m": 2.0,
+  "woods_corridor_m": 10.0
+ },
  "assets": {
   "hedge_mass": {
    "class": "sim",
@@ -670,6 +674,7 @@
     20
    ],
    "footprint_m": 0.35,
+   "crown_radius_m": 3.0,
    "sources": [
     {
      "kind": "own",
@@ -686,6 +691,7 @@
     24
    ],
    "footprint_m": 0.6,
+   "crown_radius_m": 6.0,
    "sources": [
     {
      "kind": "own",
@@ -702,6 +708,7 @@
     16
    ],
    "footprint_m": 0.35,
+   "crown_radius_m": 4.0,
    "sources": [
     {
      "kind": "own",
@@ -718,6 +725,7 @@
     25
    ],
    "footprint_m": 0.45,
+   "crown_radius_m": 3.0,
    "sources": [
     {
      "kind": "tbd",
@@ -734,6 +742,7 @@
     15
    ],
    "footprint_m": 0.35,
+   "crown_radius_m": 3.0,
    "sources": [
     {
      "kind": "own",
@@ -750,6 +759,7 @@
     10
    ],
    "footprint_m": 0.6,
+   "crown_radius_m": 3.0,
    "sources": [
     {
      "kind": "own",
@@ -766,6 +776,7 @@
     18
    ],
    "footprint_m": 0.5,
+   "crown_radius_m": 4.0,
    "sources": [
     {
      "kind": "own",
@@ -782,6 +793,7 @@
     14
    ],
    "footprint_m": 0.5,
+   "crown_radius_m": 5.0,
    "sources": [
     {
      "kind": "own",
@@ -798,6 +810,7 @@
     6
    ],
    "footprint_m": 0.3,
+   "crown_radius_m": 2.5,
    "sources": [
     {
      "kind": "own",
@@ -814,6 +827,7 @@
     12
    ],
    "footprint_m": 0.4,
+   "crown_radius_m": 1.5,
    "sources": [
     {
      "kind": "own",
@@ -830,6 +844,7 @@
     20
    ],
    "footprint_m": 0.6,
+   "crown_radius_m": 5.0,
    "sources": [
     {
      "kind": "own",
@@ -2023,7 +2038,7 @@
     {
      "asset": "tree_lime_avenue",
      "spacing_m": 15,
-     "rule": "both sides, trunk centre 4 m outside the road cells; skipped in the village, on feature cells, on track cells and within 1 cell of a gap"
+     "rule": "east side only (the power line runs on the west, map01-dressing.md 2.6.1), trunk centre 4 m outside the road cells; skipped in the village, on feature cells, on track cells and within 1 cell of a gap"
     },
     {
      "asset": "marker_post",
@@ -2038,7 +2053,7 @@
     {
      "asset": "power_wire",
      "spacing_m": 40,
-     "rule": "pole to pole; a service drop from the nearest pole to each house and the shop"
+     "rule": "pole to pole; a service drop from the nearest pole to each house and the shop; trees keep clear of every span and drop (2.6.1)"
     }
    ]
   },
@@ -2077,7 +2092,7 @@
     {
      "asset": "power_wire",
      "spacing_m": 40,
-     "rule": "track_farm only"
+     "rule": "track_farm only; trees keep clear of every span (2.6.1)"
     }
    ]
   }
