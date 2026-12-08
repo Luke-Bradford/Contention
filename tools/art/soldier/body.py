@@ -128,7 +128,7 @@ def main() -> None:
         female = rng.random() < a.female_share
         macros = soldier_macros(rng, female)
         body = HumanService.create_human(macro_detail_dict=macros, scale=0.1)
-        rig = HumanService.add_builtin_rig(body, a.rig)
+        HumanService.add_builtin_rig(body, a.rig)  # the armature joins the scene; exported with the body below
         used = dress_body(body, macros, female, rng)
         name = f"body_{a.seed}_{i}"
         bpy.ops.object.select_all(action="DESELECT")
