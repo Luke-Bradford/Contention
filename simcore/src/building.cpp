@@ -39,10 +39,13 @@ BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, co
     for (std::uint32_t b = 0; b < buildings.size(); ++b) {
         BuildingInfo& info = t.buildings_[b];
         // 1: floors = clamp(floor(height_m / floor_height_m), 1, max_floors); capacity in integers.
+        // The clamp runs on the float, before the cast: a NaN, infinite or huge height from hand-built input
+        // (the map loader caps height_m) must not reach an out-of-range float-to-int conversion.
         if (rules) {
-            const auto floors =
-                static_cast<std::int64_t>(std::floor(buildings[b].heightM / rules->floorHeightM));
-            info.floors = static_cast<std::int32_t>(std::clamp<std::int64_t>(floors, 1, rules->maxFloors));
+            const Scalar q = std::floor(buildings[b].heightM / rules->floorHeightM);
+            info.floors = !(q >= 1)                       ? 1 // also NaN
+                          : q >= Scalar(rules->maxFloors) ? rules->maxFloors
+                                                          : static_cast<std::int32_t>(q);
             const std::int64_t room = std::int64_t(info.cells.size()) * 4 * info.floors / rules->m2PerSoldier;
             info.capacity = static_cast<std::int32_t>(std::min<std::int64_t>(rules->maxCapacity, room));
         }

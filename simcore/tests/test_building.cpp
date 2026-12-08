@@ -7,6 +7,7 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -170,6 +171,22 @@ TEST_CASE("buildings: floors and capacity clamp to max_floors and max_capacity")
     for (const CellXY d : w.buildingInfo(1).doors)
         CHECK(d.x >= 0);
     CHECK(w.buildingInfo(1).doors.size() == 4 + 5 + 4); // south row, east column, north row
+
+    // Hand-built heights the map loader would refuse: clamped on the float, before any cast.
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN(),
+                 inf = std::numeric_limits<Scalar>::infinity();
+    const std::vector<MapBuilding> odd{
+        building({{20, 20}, {40, 20}, {40, 40}, {20, 40}}, nan, "nan"),
+        building({{0, 50}, {8, 50}, {8, 60}, {0, 60}}, inf, "inf"),
+        building({{50, 50}, {60, 50}, {60, 60}, {50, 60}}, Scalar(1e30), "huge"),
+        building({{50, 0}, {60, 0}, {60, 10}, {50, 10}}, -inf, "neg")};
+    const GameplayGrid g2 = gridWith(odd);
+    const World w2({.seed = 1, .data = &realData(), .grid = &g2, .buildings = &odd});
+    REQUIRE(w2.buildingCount() == 4);
+    CHECK(w2.buildingFloors(0) == 1);
+    CHECK(w2.buildingFloors(1) == 3);
+    CHECK(w2.buildingFloors(2) == 3);
+    CHECK(w2.buildingFloors(3) == 1);
 }
 
 TEST_CASE("buildings: a door is in the grid, in no building, featureless and passable on foot") {
