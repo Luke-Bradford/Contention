@@ -1,6 +1,8 @@
 // World moves follow A* paths on a loaded grid (#143).
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <vector>
 
@@ -109,6 +111,80 @@ TEST_CASE("pathmove: waypoints keep the 2nd cell, turns, the 2nd-to-last cell an
     CHECK(wp[3] == dest);
     CHECK(pathWaypoints({{5, 5}}, dest) == std::vector<Vec2>{dest});
     CHECK(pathWaypoints({{5, 5}, {6, 5}}, dest) == std::vector<Vec2>{dest});
+}
+
+TEST_CASE("pathmove: a formation's heading turns at most formationTurnRate per second (#411)") {
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    g->rebuildCosts(openRules());
+    World w({.seed = 5, .grid = &*g});
+    w.submit(spawnGeneric({121, 121}, 5));
+    w.step();                               // spawns face north
+    w.submit(move(0, {121, 21}, w.tick())); // due south: an about-turn
+    const Scalar maxStep = WorldConfig{}.formationTurnRate * kTickSeconds;
+    Vec2 was = w.squads()[0].heading;
+    int turning = 0;
+    for (int t = 0; t < 20 * 10; ++t) {
+        w.step();
+        const Vec2 h = w.squads()[0].heading;
+        const Scalar c = std::clamp(h.x * was.x + h.y * was.y, Scalar(-1), Scalar(1));
+        CHECK(std::acos(c) <= maxStep + Scalar(1e-3));
+        turning += h.x != was.x || h.y != was.y;
+        was = h;
+    }
+    CHECK(was.y == doctest::Approx(-1)); // faces south in the end
+    // 180 degrees at 90 deg/s: about 40 ticks of turning (the path request takes a tick or two first).
+    CHECK(turning >= 38);
+    CHECK(turning <= 42);
+}
+
+// #411 acceptance: a squad ordered along a diagonal that is not 45 degrees on an open grid. Each tick, the
+// squad's mean direction is the sum of its members' steps; a follower whose step points against it
+// (dot < 0) walks backwards. Before #411 the formation faced the next A* waypoint, so the staircase swung the
+// wedge at every zig and the arms walked back and forth; now it faces a point formationLeadSeconds along
+// the route and turns at most formationTurnRate, and no follower walks back on more than one tick.
+TEST_CASE("pathmove: on a diagonal move no follower walks against the squad for more than one tick") {
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    g->rebuildCosts(openRules());
+    for (const Vec2 dest : {Vec2{201, 121}, Vec2{121, 201}, Vec2{201, 81}}) {
+        CAPTURE(dest.x);
+        CAPTURE(dest.y);
+        World w({.seed = 5, .grid = &*g});
+        w.submit(spawnGeneric({41, 41}, 9));
+        w.step(); // spawn
+        // Face the destination and settle into the wedge first (spawns face north), so the count covers
+        // the walk itself.
+        Command face = move(0, dest, w.tick());
+        face.type = CommandType::Face;
+        w.submit(face);
+        w.step();
+        for (int t = 0; w.squads()[0].moving && t < 20 * 120; ++t)
+            w.step();
+        REQUIRE_FALSE(w.squads()[0].moving);
+        w.submit(move(0, dest, w.tick()));
+        const std::size_t n = w.soldierCount();
+        std::vector<Vec2> was(n);
+        std::vector<std::uint32_t> against(n, 0);
+        std::uint32_t ticks = 0;
+        do {
+            for (std::uint32_t i = 0; i < n; ++i)
+                was[i] = w.soldierPosition(i);
+            w.step();
+            Vec2 mean{0, 0};
+            for (std::uint32_t i = 0; i < n; ++i)
+                mean = mean + (w.soldierPosition(i) - was[i]);
+            for (std::uint32_t i = 0; i < n; ++i) {
+                const Vec2 d = w.soldierPosition(i) - was[i];
+                against[i] += d.x * mean.x + d.y * mean.y < 0;
+            }
+        } while (w.squads()[0].moving && ++ticks < 20 * 300);
+        REQUIRE_FALSE(w.squads()[0].moving);
+        for (std::uint32_t i = 0; i < n; ++i) {
+            CAPTURE(i);
+            CHECK(against[i] <= 1);
+        }
+    }
 }
 
 TEST_CASE("pathmove: on map 01 every waypoint segment walks only cells the mobility can enter") {

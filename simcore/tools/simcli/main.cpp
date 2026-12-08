@@ -6,7 +6,13 @@
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
-//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK]
+//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS]
+//
+// --reversals TICKS (#411) counts walk-backs over the first TICKS ticks: a living soldier's step (position
+// change over one tick) is a reversal step when its dot product with the mean of his previous 10 steps is
+// below 0, and a walk-back is a run of reversal steps (one starts on a reversal step with none in his 3
+// ticks before). It prints "reversals steps N walkbacks W soldiers-3plus M": M soldiers had 3 or more
+// walk-backs. Read-only: the final hash is the same with or without it.
 //
 // --snapshot-at TICK (#265) saves the World, every commander and every Delegation between two steps when the
 // World reaches TICK, loads them back and runs on with the loaded ones. It prints "snapshot at T bytes N same
@@ -51,6 +57,7 @@
 // failed:Q>R or Q>-, GroupDestroyed destroyed) with their ticks, the groups left and the Delegation hash.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -195,7 +202,7 @@ int main(int argc, char** argv) {
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
-    std::optional<std::uint32_t> smokeAt, snapshotAt;
+    std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
     std::optional<std::string> aiArg, aiLevel;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
@@ -219,6 +226,8 @@ int main(int argc, char** argv) {
             smokeAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--snapshot-at"))
             snapshotAt = std::uint32_t(v);
+        else if (!std::strcmp(k, "--reversals"))
+            reversalTicks = std::uint32_t(v);
         else if (!std::strcmp(k, "--ai"))
             aiArg = argv[i + 1];
         else if (!std::strcmp(k, "--ai-level"))
@@ -441,6 +450,15 @@ int main(int argc, char** argv) {
         return k;
     };
 
+    // --reversals (#411): per soldier, the last kWindow steps (ring buffer), his position before this step,
+    // his walk-back count and the tick of his last reversal step.
+    constexpr std::size_t kWindow = 10;
+    constexpr Tick kWalkbackGap = 3;
+    std::vector<std::array<Vec2, kWindow>> steps;
+    std::vector<std::size_t> stepCount, walkbacks;
+    std::vector<Tick> lastReversal;
+    std::vector<Vec2> lastPos;
+    std::size_t reversalSteps = 0;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
         // --snapshot-at (#265): save the World, the commanders and the Delegations between two steps and run
@@ -520,7 +538,35 @@ int main(int argc, char** argv) {
                 delegateLog[k] += text + "@" + std::to_string(w.tick());
             }
         }
+        if (reversalTicks && w.tick() < *reversalTicks && w.tick() > 0) {
+            const std::size_t n = w.soldierCount();
+            steps.resize(n);
+            stepCount.resize(n, 0);
+            walkbacks.resize(n, 0);
+            lastReversal.resize(n, kNeverTick);
+            lastPos.resize(n);
+            for (std::uint32_t i = 0; i < n; ++i)
+                lastPos[i] = w.soldierPosition(i);
+        }
         w.step();
+        if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
+            for (std::uint32_t i = 0; i < w.soldierCount() && i < lastPos.size(); ++i) {
+                if (!w.soldierAlive(i)) continue;
+                const Vec2 d = w.soldierPosition(i) - lastPos[i];
+                if (stepCount[i] >= kWindow && (d.x != 0 || d.y != 0)) {
+                    Vec2 mean{0, 0};
+                    for (const Vec2& q : steps[i])
+                        mean = mean + q;
+                    if (d.x * mean.x + d.y * mean.y < 0) {
+                        ++reversalSteps;
+                        if (lastReversal[i] == kNeverTick || w.tick() - lastReversal[i] > kWalkbackGap)
+                            ++walkbacks[i];
+                        lastReversal[i] = w.tick();
+                    }
+                }
+                steps[i][stepCount[i] % kWindow] = d;
+                ++stepCount[i];
+            }
         for (const auto& e : w.events()) {
             if (victory && !commanders.empty() &&
                 (e.type == CombatEventType::PointCaptured || e.type == CombatEventType::PointNeutralised))
@@ -557,6 +603,14 @@ int main(int argc, char** argv) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     std::printf("soldiers %zu squads %zu ticks %u\n", w.soldierCount(), w.squads().size(), w.tick());
+    if (reversalTicks) {
+        std::size_t all = 0, three = 0;
+        for (const std::size_t r : walkbacks) {
+            all += r;
+            three += r >= 3;
+        }
+        std::printf("reversals steps %zu walkbacks %zu soldiers-3plus %zu\n", reversalSteps, all, three);
+    }
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
