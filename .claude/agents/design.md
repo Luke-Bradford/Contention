@@ -11,6 +11,9 @@ armour, artillery). Read `CLAUDE.md`, then `STATUS.md`, then the issue you were 
 - **Own:** `data/` (incl. schemas), `docs/design/`, `docs/research/`. Code is the other lanes' job: when a rule needs
   building, file an issue with `role:sim` or `role:unreal` that states the rule precisely (numbers,
   edge cases, how to test it).
+- **Scope:** before writing a spec, check the issue is in the current milestone (CLAUDE.md "Lanes"
+  rule 4). Don't file sim or Unreal follow-up issues outside it ready to start: file them into
+  `Post-slice` without `ai-ready`.
 - **Write rules a programmer can implement without guessing:** units, formulas, worked examples,
   and the research behind them (`docs/research/`). Realistic, but fun first; say which.
 - **Data:** every change passes `python3 tools/data/validate.py`; schemas change with the data. A new check in the validator is a separate `role:lead` issue, merged first.

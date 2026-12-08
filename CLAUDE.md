@@ -11,6 +11,7 @@ zoom from strategic map to close combat). Solo project.
 - Product owner (PO): Luke. Sets priorities, playtests, accepts work, does editor-only tasks.
 - Developer: Claude. Writes code, tests, data tools, docs; manages the backlog.
 - Plan: `docs/00-master-plan.md`. Research: `docs/research/`. Decisions: `docs/architecture/adr/`.
+- Art: ADR-0012 (self-built, no spend; depth before breadth).
 
 ## Golden rules
 1. **Simulation lives in `simcore/`** — plain C++20, **no Unreal or other engine headers, ever**.
@@ -36,8 +37,10 @@ zoom from strategic map to close combat). Solo project.
 ```
 simcore/        engine-agnostic sim library (CMake), tests, tools/simcli
 data/           balance data + schemas + test scenarios
-docs/           plan, research, ADRs, setup guides, playtest notes
+docs/           plan, research, ADRs, setup guides
+docs/playtests/ PO playtest notes (a milestone closes on one)
 tools/          python + powershell tooling (data validation, terrain pipeline, builds)
+tools/playtest/play.ps1  start the game for a playtest
 Source/ Config/ Unreal project (added in M0, once UE 5.8 is installed)
 Content/        NOT in git (Perforce)
 ```
@@ -76,14 +79,25 @@ clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip cl
 - Big or uncertain choices → write an ADR (`docs/architecture/adr/NNNN-title.md`) and
   ask the PO before building on it.
 - When the PO must do something in the editor, write numbered click-by-click steps.
+- **Visual work is done when the PO accepts it**, not when the PR merges: in-engine shots beside the
+  reference (ADR-0012). Depth before breadth: no roster-wide or map-wide art pass until the look
+  proof (#462) is accepted.
+- **Engine runs are quiet:** capture runs use the shared launcher from #461 (off-screen, below-normal
+  priority, small look-dev map, a named shot list). The slice map is loaded only when the change is
+  about the battle.
+- **Playtest gate:** a milestone closes on a note in `docs/playtests/`. Start the game with
+  `tools/playtest/play.ps1`.
 
 ## Lanes (parallel sessions, #70)
 Work runs in lanes, each a separate Claude session, plus one **lead** session.
 1. **Issues are the board.** Each issue carries one `role:sim`, `role:unreal` or `role:design`
    label; `ai-ready` means a lane may pick it up. Lead-only work is `role:lead`.
-2. **One issue = one fresh session = one PR.** Start in its own worktree with its role file:
-   `claude --bg --worktree <lane>-<issue#> --agent <lane> --name <lane>-<issue#> --permission-mode auto "Work on issue #N. Lead session: <name>"`.
-   The session follows the Workflow above to a merged PR (it may merge its own PR once
+2. **One issue = one fresh session = one PR.** The lead starts it headless as a background task,
+   in its own worktree with its role file, logging to `D:/build/lanes/`:
+   `claude -p --worktree <lane>-<issue#> --agent <lane> --permission-mode auto "Work on issue #N. Lead session: <name>" > D:/build/lanes/<lane>-<issue#>.log 2>&1`.
+   Never `claude --bg`: it can sit blocked for hours on a permission prompt; `-p` can't wait for
+   one. The exit notifies the lead, which reviews, merges or rules, and starts the next issue.
+   Lanes merge with `scripts/merge_pr.sh <number>`. The session follows the Workflow above to a merged PR (it may merge its own PR once
    APPROVE + all checks green), then exits. Nothing lives long enough to go stale.
 3. **Lanes own folders.** sim: `simcore/` (incl. its tests and tools). unreal: `Source/`,
    `Config/`, `tools/unreal/`, `Contention.uproject`. design: `data/` (incl. schemas),
@@ -91,9 +105,12 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
    right `role:*` label or message the lead; don't edit it. **No lane edits** `.github/`,
    `scripts/`, `tools/data/` (the validator must not change in the PR whose data it judges),
    `STATUS.md`, `CLAUDE.md` or `.claude/`: those go through the lead.
-4. **The lead** (one long-running session in the main checkout) keeps ~3 `ai-ready` issues per
-   lane, starts a session when a lane is idle (one per lane at a time), answers lane messages,
-   resolves cross-lane conflicts, and alone edits `STATUS.md`, `CLAUDE.md` and `.claude/`.
+4. **The lead** (one long-running session in the main checkout) starts a lane only for an issue in
+   the **current milestone** (now: `M5 Slice`), one session per lane at a time. An idle lane is
+   fine. `ai-ready` is set only on current-milestone issues. Work for later goes to the
+   `Post-slice` milestone and is not started until the PO's playtest note for the current
+   milestone exists in `docs/playtests/`. The lead also answers lane messages, resolves cross-lane
+   conflicts, and alone edits `STATUS.md`, `CLAUDE.md` and `.claude/`.
 5. **Done** = PR merged. The lead records it in `STATUS.md`.
 6. **The PO is asked only for taste and priority** ("does this feel right?", "what next?").
    Everything else the lead decides.
