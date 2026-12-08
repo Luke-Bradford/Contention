@@ -942,6 +942,98 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             for (const auto& [id, row] : uo->members)
                 s.unitOverrides.emplace_back(id, carrier(row, "smoke.unit_overrides." + id));
     }
+    // ai (#207, opponent-ai.md 8). The schema holds the ranges; checked here is what the Commander divides by
+    // or turns into ticks (think_s must give at least one tick, seconds within kMaxRuleSeconds), counts that
+    // drive loops, and that default_level names a level (also the validator's, #206).
+    if (const JsonValue* ai = r.object(*doc, "ai", "")) {
+        AiRules& a = c.ai;
+        if (const JsonValue* d = r.member(*ai, "default_level", "ai")) {
+            if (d->kind == JsonValue::Kind::String)
+                a.defaultLevel = d->text;
+            else
+                r.fail("ai.default_level", "must be a string");
+        }
+        std::array<Scalar, 2> assault{}, threat{};
+        if (const JsonValue* curve = r.object(*ai, "aggression_curve", "ai")) {
+            for (const auto& [key, dst] :
+                 {std::pair{"assault_ratio", &assault}, std::pair{"threat_cost_m", &threat}}) {
+                const std::string path = std::string("ai.aggression_curve.") + key;
+                const JsonValue* arr = r.member(*curve, key, "ai.aggression_curve");
+                if (!arr) continue;
+                bool good = arr->kind == JsonValue::Kind::Array && arr->items.size() == 2;
+                for (std::size_t k = 0; good && k < 2; ++k) {
+                    const auto& t = arr->items[k].text;
+                    const auto [end, ec] = std::from_chars(t.data(), t.data() + t.size(), (*dst)[k]);
+                    good = arr->items[k].kind == JsonValue::Kind::Number && ec == std::errc{} &&
+                           end == t.data() + t.size() && std::isfinite((*dst)[k]) && (*dst)[k] >= 0 &&
+                           (*dst)[k] <= 1000;
+                }
+                if (!good) r.fail(path, "must be two numbers between 0 and 1000");
+            }
+        }
+        if (const JsonValue* levels = r.object(*ai, "levels", "ai")) {
+            if (levels->members.empty()) r.fail("ai.levels", "must have at least one level");
+            using SecondsKey = std::pair<const char*, Scalar AiLevel::*>;
+            static constexpr SecondsKey kSeconds[] = {{"think_s", &AiLevel::thinkS},
+                                                      {"reaction_s", &AiLevel::reactionS},
+                                                      {"contact_memory_s", &AiLevel::contactMemoryS},
+                                                      {"fresh_s", &AiLevel::freshS},
+                                                      {"regroup_s", &AiLevel::regroupS},
+                                                      {"max_wait_s", &AiLevel::maxWaitS},
+                                                      {"rest_s", &AiLevel::restS}};
+            static constexpr std::pair<const char*, Scalar AiLevel::*> kNumbers[] = {
+                {"aggression", &AiLevel::aggression},
+                {"threat_radius_m", &AiLevel::threatRadiusM},
+                {"retake_bonus_m", &AiLevel::retakeBonusM},
+                {"switch_margin_m", &AiLevel::switchMarginM},
+                {"stage_m", &AiLevel::stageM},
+                {"flank", &AiLevel::flank},
+                {"frontage_m", &AiLevel::frontageM},
+                {"slot_spacing_m", &AiLevel::slotSpacingM},
+                {"careful_within_m", &AiLevel::carefulWithinM},
+                {"vehicle_standoff_m", &AiLevel::vehicleStandoffM},
+                {"spent_frac", &AiLevel::spentFrac},
+                {"smoke_throw_m", &AiLevel::smokeThrowM},
+                {"face_min_cos", &AiLevel::faceMinCos},
+                {"reissue_m", &AiLevel::reissueM}};
+            static constexpr std::pair<const char*, std::int32_t AiLevel::*> kCounts[] = {
+                {"home_guard_squads", &AiLevel::homeGuardSquads},
+                {"holders_per_point", &AiLevel::holdersPerPoint},
+                {"reinforce_squads", &AiLevel::reinforceSquads},
+                {"min_squads_enemy_point", &AiLevel::minSquadsEnemyPoint}};
+            for (const auto& [name, row] : levels->members) {
+                const std::string path = "ai.levels." + name;
+                if (row.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                AiLevel lv;
+                for (const auto& [key, field] : kSeconds) {
+                    lv.*field = r.number(row, key, path);
+                    if (!(lv.*field >= 0 && lv.*field <= kMaxRuleSeconds))
+                        r.fail(path + "." + key,
+                               "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
+                }
+                if (std::lround(lv.thinkS * Scalar(kTicksPerSecond)) < 1)
+                    r.fail(path + ".think_s", "must be at least one tick");
+                for (const auto& [key, field] : kNumbers) {
+                    lv.*field = r.number(row, key, path);
+                    if (!(lv.*field >= 0 && lv.*field <= 100000))
+                        r.fail(path + "." + key, "must be between 0 and 100000");
+                }
+                for (const auto& [key, field] : kCounts) {
+                    lv.*field = r.integer(row, key, path);
+                    if (lv.*field < 0 || lv.*field > 100)
+                        r.fail(path + "." + key, "must be between 0 and 100");
+                }
+                lv.assaultRatioCurve = assault;
+                lv.threatCostCurve = threat;
+                a.levels.emplace_back(name, lv);
+            }
+        }
+        if (!a.defaultLevel.empty() && !a.level(a.defaultLevel))
+            r.fail("ai.default_level", "'" + a.defaultLevel + "' is not an entry of ai.levels");
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -960,6 +1052,13 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
         parse(text, name, out);
     }
     return out;
+}
+
+const AiLevel* AiRules::level(std::string_view name) const {
+    if (name.empty()) name = defaultLevel;
+    for (const auto& [id, lv] : levels)
+        if (id == name) return &lv;
+    return nullptr;
 }
 
 std::uint64_t DataTables::contentHash() const {

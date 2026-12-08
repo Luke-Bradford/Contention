@@ -5,6 +5,7 @@
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
+//          [--ai P[,P] [--ai-level NAME]] [--passive P]
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
@@ -20,7 +21,14 @@
 // A scenario with a `victory` block plays it (#128): a "victory ..." line gives the outcome, both sides'
 // tickets, the point captures and neutralisations over the run, and each point as id:owner:meter:a/b
 // (owner "-" = none; a/b = soldiers of side A/B present on the last tick).
+// --ai P[,P] (with --data) runs an opponent commander (#207, docs/design/opponent-ai.md) for each listed
+// player, in ascending player order after any scripted commands of the tick and before the step;
+// --ai-level NAME picks combat_rules.json ai.levels entry (default: ai.default_level). Prints "ai commands"
+// per commander and, with a victory scenario, "ai points": every capture (id:player@tick) and neutralisation
+// (id:-@tick) in order. --passive P (with --scenario) sends SetFireMode HoldFire to all of P's scenario
+// squads on tick 0 (opponent-ai.md T-AI-1, T-AI-2).
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +40,7 @@
 #include <string>
 #include <vector>
 
+#include "simcore/commander.h"
 #include "simcore/data.h"
 #include "simcore/map.h"
 #include "simcore/scenario.h"
@@ -45,6 +54,8 @@ int main(int argc, char** argv) {
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::uint32_t> smokeAt;
+    std::optional<std::string> aiArg, aiLevel;
+    std::optional<std::uint32_t> passive;
     bool demo = false, duel = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
@@ -63,6 +74,12 @@ int main(int argc, char** argv) {
             advanceTo = argv[i + 1];
         else if (!std::strcmp(k, "--smoke-at"))
             smokeAt = std::uint32_t(v);
+        else if (!std::strcmp(k, "--ai"))
+            aiArg = argv[i + 1];
+        else if (!std::strcmp(k, "--ai-level"))
+            aiLevel = argv[i + 1];
+        else if (!std::strcmp(k, "--passive"))
+            passive = std::uint32_t(v);
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--duel"))
@@ -148,6 +165,41 @@ int main(int argc, char** argv) {
             scenario = std::move(loaded.scenario);
         }
     }
+    if (passive && (!scenario || *passive > 255)) {
+        std::fprintf(stderr, "--passive needs --scenario and a player id\n");
+        return 2;
+    }
+    if (aiLevel && !aiArg) {
+        std::fprintf(stderr, "--ai-level needs --ai\n");
+        return 2;
+    }
+    // --ai: "P" or "P,P", whole player ids 0..255, listed once each; commanders run in ascending order.
+    std::vector<PlayerId> aiPlayers;
+    if (aiArg) {
+        const std::string& a = *aiArg;
+        bool good = !a.empty() && tables && tables->combat;
+        std::size_t pos = 0;
+        while (good && pos <= a.size()) {
+            const std::size_t comma = std::min(a.find(',', pos), a.size());
+            const std::string part = a.substr(pos, comma - pos);
+            good = !part.empty() && part.size() <= 3 &&
+                   part.find_first_not_of("0123456789") == std::string::npos && std::stoul(part) <= 255;
+            if (good) aiPlayers.push_back(PlayerId(std::stoul(part)));
+            pos = comma + 1;
+        }
+        std::sort(aiPlayers.begin(), aiPlayers.end());
+        good = good && std::adjacent_find(aiPlayers.begin(), aiPlayers.end()) == aiPlayers.end();
+        if (!good) {
+            std::fprintf(stderr, "--ai %s: need --data and P or P,P (player ids 0-255, each once)\n",
+                         a.c_str());
+            return 2;
+        }
+        if (!tables->combat->ai.level(aiLevel.value_or(""))) {
+            std::fprintf(stderr, "--ai-level %s: no such level in combat_rules.json ai.levels\n",
+                         aiLevel.value_or(tables->combat->ai.defaultLevel).c_str());
+            return 2;
+        }
+    }
     const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
     World w({.seed = seed,
              .data = tables,
@@ -156,6 +208,14 @@ int main(int argc, char** argv) {
     if (!mapFile.empty()) {
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);
+        if (passive)
+            for (std::uint32_t k = 0; k < scenario->forces.size(); ++k)
+                if (scenario->forces[k].player == *passive)
+                    w.submit({.tick = 0,
+                              .player = PlayerId(*passive),
+                              .type = CommandType::SetFireMode,
+                              .squad = k,
+                              .fireMode = FireMode::HoldFire});
     } else if (duel) {
         if (!submitMortarDuel(w, *tables)) {
             std::fprintf(stderr, "--duel needs --data with the duel's units\n");
@@ -173,6 +233,10 @@ int main(int argc, char** argv) {
     }
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0;
+    std::vector<Commander> commanders;
+    for (const PlayerId p : aiPlayers)
+        commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
+    std::string pointLog; // --ai with victory: captures and neutralisations in order
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
@@ -193,8 +257,15 @@ int main(int argc, char** argv) {
                           .target = p});
             }
         }
+        for (Commander& c : commanders) // opponent-ai.md 2: after scripted commands, ascending player id
+            c.update(w);
         w.step();
         for (const auto& e : w.events()) {
+            if (victory && !commanders.empty() &&
+                (e.type == CombatEventType::PointCaptured || e.type == CombatEventType::PointNeutralised))
+                pointLog += " " + victory->points[e.point].id + ":" +
+                            (e.type == CombatEventType::PointCaptured ? std::to_string(e.player) : "-") +
+                            "@" + std::to_string(w.tick());
             shots += e.type == CombatEventType::Shot;
             hits += e.type == CombatEventType::Hit;
             kills += e.type == CombatEventType::Kill;
@@ -249,6 +320,13 @@ int main(int argc, char** argv) {
                         st.presentA, st.presentB);
         }
         std::printf("\n");
+    }
+    if (!commanders.empty()) {
+        std::printf("ai commands");
+        for (const Commander& c : commanders)
+            std::printf(" %u:%llu", unsigned(c.player()), (unsigned long long)c.commandsIssued());
+        std::printf("\n");
+        if (victory) std::printf("ai points%s\n", pointLog.c_str());
     }
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);

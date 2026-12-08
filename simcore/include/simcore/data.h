@@ -225,6 +225,28 @@ struct SmokeRules {
     const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
 };
 
+// Opponent commander AI (combat_rules.json -> ai, docs/design/opponent-ai.md 8). One level's numbers, read by
+// simcore::Commander (commander.h), never by the World. Seconds stay seconds here; the Commander turns them
+// into ticks. The two aggression curves are ai.aggression_curve, copied into every level at load so a
+// Commander needs nothing else.
+struct AiLevel {
+    Scalar thinkS = 0, reactionS = 0, aggression = 0;
+    std::int32_t homeGuardSquads = 0, holdersPerPoint = 0, reinforceSquads = 0, minSquadsEnemyPoint = 0;
+    Scalar contactMemoryS = 0, freshS = 0, threatRadiusM = 0, retakeBonusM = 0, switchMarginM = 0;
+    Scalar stageM = 0, flank = 0, frontageM = 0, slotSpacingM = 0, regroupS = 0, maxWaitS = 0;
+    Scalar carefulWithinM = 0, vehicleStandoffM = 0, spentFrac = 0, restS = 0, smokeThrowM = 0;
+    Scalar faceMinCos = 0, reissueM = 0;
+    std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
+    std::array<Scalar, 2> threatCostCurve{};
+};
+
+struct AiRules {
+    std::string defaultLevel;
+    std::vector<std::pair<std::string, AiLevel>> levels; // file order
+    // The level called `name` (the default level for an empty name), or nullptr.
+    const AiLevel* level(std::string_view name = {}) const;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -251,6 +273,9 @@ struct CombatRules {
     Scalar takeCoverGuessAheadM = 0;
     HeRules he;       // #186 (indirect-fire.md 2)
     SmokeRules smoke; // #195 (combat.md 6); smoke.shells joins with mortar smoke (S2)
+    // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
+    // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
+    AiRules ai;
 
     const PaceRule& pace(MovePace p) const { return paces[static_cast<std::size_t>(p)]; }
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }

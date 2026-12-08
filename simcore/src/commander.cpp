@@ -1,0 +1,769 @@
+// The opponent commander AI (#207): docs/design/opponent-ai.md sections 2-6 and 8. Section numbers below
+// refer to that document. Smoke and mortar fire (section 7) are S2 (#208): a Mortar squad gets its job and no
+// orders, and a pinned squad falls back at once (6.2 without smoke).
+
+#include "simcore/commander.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "simcore/grid.h"
+#include "simcore/hash.h"
+#include "simcore/world.h"
+
+namespace simcore {
+
+namespace {
+
+constexpr Tick kNever = UINT32_MAX;
+
+Tick ticksOf(Scalar seconds) {
+    return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
+}
+
+Scalar lerp(const std::array<Scalar, 2>& curve, Scalar a) {
+    return curve[0] + (curve[1] - curve[0]) * a;
+}
+
+Scalar dot(Vec2 a, Vec2 b) {
+    return a.x * b.x + a.y * b.y;
+}
+
+// Unit vector along v, or `fallback` for a zero vector.
+Vec2 normalise(Vec2 v, Vec2 fallback) {
+    const Scalar len = length(v);
+    return len > 0 ? v * (Scalar(1) / len) : fallback;
+}
+
+bool isLineRole(UnitRole r) {
+    return r == UnitRole::Rifle || r == UnitRole::Recon || r == UnitRole::Engineer;
+}
+
+} // namespace
+
+Commander::Commander(PlayerId player, const AiLevel& level, std::uint64_t seed)
+    : player_(player), level_(level), rng_(seed ^ (0x9E3779B97F4A7C15ull * (std::uint64_t(player) + 1))) {
+    thinkTicks_ = std::max<Tick>(1, ticksOf(level_.thinkS));
+    thinkOffset_ = (player_ % 2) * (thinkTicks_ / 2);
+    reactionTicks_ = std::max<Tick>(1, ticksOf(level_.reactionS));
+    memoryTicks_ = ticksOf(level_.contactMemoryS);
+    freshTicks_ = ticksOf(level_.freshS);
+    regroupTicks_ = ticksOf(level_.regroupS);
+    maxWaitTicks_ = ticksOf(level_.maxWaitS);
+    restTicks_ = ticksOf(level_.restS);
+    assaultRatio_ = lerp(level_.assaultRatioCurve, level_.aggression);
+    threatCostM_ = lerp(level_.threatCostCurve, level_.aggression);
+}
+
+void Commander::update(World& world) {
+    if (done_) return;
+    if (world.matchOutcome().state != MatchState::Running) {
+        done_ = true; // 4.1: once the match is over it never orders again
+        return;
+    }
+    if (world.tick() % thinkTicks_ != thinkOffset_) return;
+    think(world);
+}
+
+void Commander::think(World& world) {
+    const World& w = world;
+    now_ = w.tick();
+    if (const GameplayGrid* g = w.grid()) {
+        mapM_ = Scalar(g->width()) * kCellSizeM;
+        mapH_ = Scalar(g->height()) * kCellSizeM;
+    }
+    readSquads(w);
+    updateContacts(w);
+    updatePoints(w);
+    assignJobs(w);
+    choosePlan(w);
+    computeGoals(w);
+    updatePhase(w);
+    tactics(world);
+
+    // Read API (section 9).
+    intent_.squads.clear();
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        if (!memo_[s].owned || !view_[s].alive) continue;
+        const Memo& m = memo_[s];
+        intent_.squads.push_back({.squad = s,
+                                  .job = m.job,
+                                  .point = m.point,
+                                  .phase = m.job == AiJob::Attack ? plan_.phase : AiPhase::None,
+                                  .hasGoal = view_[s].hasGoal,
+                                  .goal = view_[s].goal,
+                                  .resting = now_ < m.restUntil});
+    }
+    intent_.plan = {.active = plan_.active,
+                    .target = plan_.target,
+                    .phase = plan_.phase,
+                    .stage = plan_.stage,
+                    .dir = plan_.u,
+                    .firstArrival = plan_.firstArrival};
+    intent_.contacts = contacts_;
+}
+
+// Section 1: classify P's squads (line, team, mortar, fighting vehicle, idle), living count, spent, centroid.
+void Commander::readSquads(const World& w) {
+    const auto& squads = w.squads();
+    const DataTables* data = w.data();
+    if (memo_.size() < squads.size()) memo_.resize(squads.size());
+    view_.assign(squads.size(), View{});
+    for (std::uint32_t s = 0; s < squads.size(); ++s) {
+        const Squad& sq = squads[s];
+        if (sq.owner != player_ || sq.members.empty()) continue;
+        memo_[s].owned = true;
+        View& v = view_[s];
+        Vec2 sum{};
+        for (const auto m : sq.members)
+            if (w.soldierAlive(m)) {
+                sum = sum + w.soldierPosition(m);
+                ++v.living;
+            }
+        v.alive = v.living > 0;
+        if (v.alive) v.centroid = sum * (Scalar(1) / Scalar(v.living));
+        const std::uint32_t type = w.soldierUnitType(sq.members.front());
+        const UnitDef* def = data && type < data->units.size() ? &data->units[type] : nullptr;
+        std::uint32_t size = static_cast<std::uint32_t>(sq.members.size()); // generic: its spawn count
+        if (!def) {
+            v.kind = Kind::Line;
+        } else {
+            size = std::uint32_t(std::max(def->size, 1));
+            for (const auto wi : def->weapons)
+                v.rangeM = std::max(v.rangeM, Scalar(data->weapons[wi].rangeM));
+            const bool indirect = !def->weapons.empty() && w.heRule(def->weapons.front()) &&
+                                  w.heRule(def->weapons.front())->delivery == HeDelivery::Indirect;
+            const UnitClass c = def->unitClass;
+            if (isLineRole(def->role))
+                v.kind = Kind::Line;
+            else if (def->role == UnitRole::MachineGun || def->role == UnitRole::AntiTank)
+                v.kind = Kind::Team;
+            else if (indirect)
+                v.kind = Kind::Mortar;
+            else if (c == UnitClass::Mbt || c == UnitClass::Ifv || c == UnitClass::Apc ||
+                     (c == UnitClass::Truck && !def->weapons.empty()))
+                v.kind = Kind::Vehicle;
+            v.antiTank = def->role == UnitRole::AntiTank;
+        }
+        v.spent = (v.kind == Kind::Line || v.kind == Kind::Team) &&
+                  Scalar(v.living) <= level_.spentFrac * Scalar(size);
+    }
+}
+
+// 3.2: one contact per enemy squad with a living member spotted by P, at the mean of those members.
+void Commander::updateContacts(const World& w) {
+    const auto& squads = w.squads();
+    struct Seen {
+        Vec2 sum{};
+        std::uint32_t men = 0;
+        bool vehicle = false;
+    };
+    std::vector<Seen> seen(squads.size());
+    for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+        if (w.soldierOwner(j) == player_ || !w.soldierAlive(j) || !w.spottedBy(player_, j)) continue;
+        Seen& e = seen[w.soldierSquad(j)];
+        e.sum = e.sum + w.soldierPosition(j);
+        ++e.men;
+        e.vehicle = e.vehicle || w.soldierIsVehicle(j);
+    }
+    for (std::uint32_t s = 0; s < seen.size(); ++s) {
+        if (seen[s].men == 0) continue;
+        const AiContact c{.squad = s,
+                          .pos = seen[s].sum * (Scalar(1) / Scalar(seen[s].men)),
+                          .men = seen[s].men,
+                          .vehicle = seen[s].vehicle,
+                          .seen = now_};
+        const auto it = std::lower_bound(contacts_.begin(), contacts_.end(), s,
+                                         [](const AiContact& a, std::uint32_t q) { return a.squad < q; });
+        if (it != contacts_.end() && it->squad == s)
+            *it = c;
+        else
+            contacts_.insert(it, c);
+    }
+    std::erase_if(contacts_, [&](const AiContact& c) { return now_ - c.seen > memoryTicks_; });
+}
+
+Scalar Commander::known(Vec2 q, Scalar r, bool freshOnly) const {
+    std::uint32_t men = 0;
+    for (const auto& c : contacts_) {
+        if (freshOnly && now_ - c.seen > freshTicks_) continue;
+        if (lengthSq(c.pos - q) <= r * r) men += c.men;
+    }
+    return Scalar(men);
+}
+
+bool Commander::ownedByMe(const World& w, std::uint32_t p) const {
+    const auto owner = w.pointOwnerPlayer(p);
+    return owner && *owner == player_;
+}
+
+// 5.4: which home points are threatened this think.
+void Commander::updatePoints(const World& w) {
+    const VictoryConfig* vc = w.victory();
+    if (!vc) return;
+    const auto status = w.pointStatus();
+    if (points_.size() < status.size()) points_.resize(status.size());
+    const bool sideA = player_ != vc->sideB;
+    for (std::uint32_t p = 0; p < status.size(); ++p) {
+        PointMemo& pm = points_[p];
+        const PointStatus& st = status[p];
+        const bool home = vc->points[p].owner && *vc->points[p].owner == player_;
+        bool threatened = false;
+        if (home) {
+            const bool contested = st.presentA > 0 && st.presentB > 0; // the one boolean the HUD shows
+            const bool mine = ownedByMe(w, p);
+            const bool slipping =
+                mine && pm.seen && (sideA ? st.meter < pm.lastMeter : st.meter > pm.lastMeter);
+            threatened =
+                contested || !mine || slipping || known(vc->points[p].centre, level_.threatRadiusM, true) > 0;
+        }
+        pm.threatened = threatened;
+        if (threatened)
+            pm.clearSince = kNever;
+        else if (pm.clearSince == kNever)
+            pm.clearSince = now_;
+        pm.seen = true;
+        pm.lastMeter = st.meter;
+    }
+}
+
+std::vector<std::uint32_t> Commander::group() const {
+    std::vector<std::uint32_t> g;
+    for (std::uint32_t s = 0; s < view_.size(); ++s)
+        if (view_[s].alive && memo_[s].job == AiJob::Attack) g.push_back(s);
+    return g;
+}
+
+// 5.1: jobs are sticky; new jobs only fill gaps.
+void Commander::assignJobs(const World& w) {
+    const VictoryConfig* vc = w.victory();
+    const std::uint32_t nPoints = vc ? std::uint32_t(vc->points.size()) : 0;
+    const auto homeOf = [&](std::uint32_t p) {
+        return vc->points[p].owner && *vc->points[p].owner == player_;
+    };
+    // Rule 1: the dead, the spent and jobs whose point no longer qualifies.
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        if (!memo_[s].owned) continue;
+        Memo& m = memo_[s];
+        const View& v = view_[s];
+        if (!v.alive) {
+            m.job = AiJob::None;
+            m.point = kNoPoint;
+        } else if (v.spent) {
+            m.job = AiJob::Spent;
+        } else if (m.job == AiJob::Hold && !ownedByMe(w, m.point)) {
+            m.job = AiJob::Attack; // the point was lost: back to the group
+            m.point = kNoPoint;
+        }
+    }
+    const auto takeNearest = [&](Vec2 c, auto&& eligible) {
+        std::uint32_t best = UINT32_MAX;
+        Scalar bestSq = 0;
+        for (std::uint32_t s = 0; s < view_.size(); ++s) {
+            if (!memo_[s].owned || !view_[s].alive || !eligible(s)) continue;
+            const Scalar d = lengthSq(view_[s].centroid - c);
+            if (best == UINT32_MAX || d < bestSq) {
+                best = s;
+                bestSq = d;
+            }
+        }
+        return best;
+    };
+    const auto count = [&](AiJob job, std::uint32_t p) {
+        std::int32_t n = 0;
+        for (std::uint32_t s = 0; s < view_.size(); ++s)
+            n += memo_[s].owned && view_[s].alive && memo_[s].job == job && memo_[s].point == p;
+        return n;
+    };
+    // Rule 2: guards for each home point.
+    for (std::uint32_t p = 0; p < nPoints; ++p) {
+        if (!homeOf(p)) continue;
+        while (count(AiJob::Guard, p) < level_.homeGuardSquads) {
+            const std::uint32_t s = takeNearest(vc->points[p].centre, [&](std::uint32_t q) {
+                return view_[q].kind == Kind::Line && !view_[q].spent &&
+                       (memo_[q].job == AiJob::Attack || memo_[q].job == AiJob::None);
+            });
+            if (s == UINT32_MAX) break;
+            memo_[s].job = AiJob::Guard;
+            memo_[s].point = p;
+        }
+    }
+    // Rule 3: holders for each owned non-home point: Attack squads inside its circle first, then any.
+    for (std::uint32_t p = 0; p < nPoints; ++p) {
+        if (homeOf(p) || !ownedByMe(w, p)) continue;
+        const VictoryPointConfig& pc = vc->points[p];
+        while (count(AiJob::Hold, p) < level_.holdersPerPoint) {
+            std::uint32_t s = takeNearest(pc.centre, [&](std::uint32_t q) {
+                return memo_[q].job == AiJob::Attack &&
+                       lengthSq(view_[q].centroid - pc.centre) <= pc.radius * pc.radius;
+            });
+            if (s == UINT32_MAX)
+                s = takeNearest(pc.centre, [&](std::uint32_t q) { return memo_[q].job == AiJob::Attack; });
+            if (s == UINT32_MAX) break;
+            memo_[s].job = AiJob::Hold;
+            memo_[s].point = p;
+        }
+    }
+    // Rule 4 (5.4): reinforce threatened home points; release reinforcements regroup_s after the threat.
+    for (std::uint32_t p = 0; p < nPoints; ++p) {
+        if (!homeOf(p)) continue;
+        const PointMemo& pm = points_[p];
+        if (pm.threatened) {
+            while (count(AiJob::Reinforce, p) < level_.reinforceSquads) {
+                const std::uint32_t s = takeNearest(
+                    vc->points[p].centre, [&](std::uint32_t q) { return memo_[q].job == AiJob::Attack; });
+                if (s == UINT32_MAX) break;
+                memo_[s].job = AiJob::Reinforce;
+                memo_[s].point = p;
+            }
+        } else if (pm.clearSince != kNever && now_ - pm.clearSince >= regroupTicks_) {
+            for (std::uint32_t s = 0; s < view_.size(); ++s)
+                if (memo_[s].owned && memo_[s].job == AiJob::Reinforce && memo_[s].point == p) {
+                    memo_[s].job = AiJob::Attack;
+                    memo_[s].point = kNoPoint;
+                }
+        }
+    }
+    // Rule 5: everyone else.
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        if (!memo_[s].owned || !view_[s].alive || memo_[s].job != AiJob::None) continue;
+        switch (view_[s].kind) {
+        case Kind::Line:
+            memo_[s].job = AiJob::Attack;
+            break;
+        case Kind::Team:
+            memo_[s].job = AiJob::Support;
+            break;
+        case Kind::Vehicle:
+            memo_[s].job = AiJob::Vehicle;
+            break;
+        case Kind::Mortar:
+            memo_[s].job = AiJob::Mortar;
+            break;
+        case Kind::Idle:
+            memo_[s].job = AiJob::Idle;
+            break;
+        }
+    }
+    // Spent squads: the point owned by P nearest the centroid (ties file order), or none (5.1).
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        if (!memo_[s].owned || memo_[s].job != AiJob::Spent) continue;
+        std::uint32_t best = kNoPoint;
+        Scalar bestSq = 0;
+        for (std::uint32_t p = 0; p < nPoints; ++p) {
+            if (!ownedByMe(w, p)) continue;
+            const Scalar d = lengthSq(vc->points[p].centre - view_[s].centroid);
+            if (best == kNoPoint || d < bestSq) {
+                best = p;
+                bestSq = d;
+            }
+        }
+        memo_[s].point = best;
+    }
+}
+
+// 5.2 target choice with hysteresis; 5.3 a new target draws the flank and places the stage point.
+void Commander::choosePlan(const World& w) {
+    const VictoryConfig* vc = w.victory();
+    const std::vector<std::uint32_t> g = group();
+    if (g.empty() || !vc) {
+        plan_ = Plan{};
+        return;
+    }
+    Vec2 sum{};
+    for (const auto s : g)
+        sum = sum + view_[s].centroid;
+    const Vec2 G = sum * (Scalar(1) / Scalar(g.size()));
+    const auto candidate = [&](std::uint32_t p) {
+        const auto owner = w.pointOwnerPlayer(p);
+        if (owner && *owner == player_) return false;
+        if (owner && std::int32_t(g.size()) < level_.minSquadsEnemyPoint) return false; // enemy-owned
+        return true;
+    };
+    const auto cost = [&](std::uint32_t p) {
+        const VictoryPointConfig& pc = vc->points[p];
+        Scalar c = length(G - pc.centre) + threatCostM_ * known(pc.centre, level_.threatRadiusM, false);
+        if (pc.owner && *pc.owner == player_) c -= level_.retakeBonusM;
+        return c;
+    };
+    std::uint32_t best = kNoPoint;
+    Scalar bestCost = 0;
+    for (std::uint32_t p = 0; p < vc->points.size(); ++p) {
+        if (!candidate(p)) continue;
+        const Scalar c = cost(p);
+        if (best == kNoPoint || c < bestCost) {
+            best = p;
+            bestCost = c;
+        }
+    }
+    if (best == kNoPoint) {
+        plan_ = Plan{};
+        return;
+    }
+    if (plan_.active && candidate(plan_.target) && !(bestCost < cost(plan_.target) - level_.switchMarginM))
+        return; // hysteresis: keep the current target
+    if (plan_.active && plan_.target == best) return;
+    // New plan.
+    const Vec2 Q = vc->points[best].centre;
+    const Vec2 u = normalise(Q - G, Vec2{0, 1});
+    const Vec2 v{-u.y, u.x};
+    const Scalar x = rng_.unit(); // the only draw (2): flank left, straight or right
+    const Scalar f = x < Scalar(1) / Scalar(3)   ? -level_.flank
+                     : x < Scalar(2) / Scalar(3) ? Scalar(0)
+                                                 : level_.flank;
+    const Vec2 u2 = normalise(u + v * f, u);
+    plan_ = Plan{.active = true,
+                 .target = best,
+                 .phase = AiPhase::Stage,
+                 .stage = clampToMap(Q - u2 * level_.stageM),
+                 .u = u2,
+                 .v = Vec2{-u2.y, u2.x},
+                 .firstArrival = kNever};
+}
+
+Vec2 Commander::clampToMap(Vec2 p) const {
+    if (mapM_ <= 0) return p;
+    const Scalar half = kCellSizeM * Scalar(0.5);
+    return {std::clamp(p.x, half, mapM_ - half), std::clamp(p.y, half, mapH_ - half)};
+}
+
+// Goals and paces per squad (5.1, 5.3-5.5).
+void Commander::computeGoals(const World& w) {
+    const VictoryConfig* vc = w.victory();
+    const std::vector<std::uint32_t> g = group();
+    Vec2 G{};
+    for (const auto s : g)
+        G = G + view_[s].centroid;
+    if (!g.empty()) G = G * (Scalar(1) / Scalar(g.size()));
+    const Scalar mid = (Scalar(g.size()) - Scalar(1)) * Scalar(0.5);
+    // The point owned by P nearest `from` (ties file order), or kNoPoint.
+    const auto nearestOwned = [&](Vec2 from) {
+        std::uint32_t best = kNoPoint;
+        Scalar bestSq = 0;
+        for (std::uint32_t p = 0; vc && p < vc->points.size(); ++p) {
+            if (!ownedByMe(w, p)) continue;
+            const Scalar d = lengthSq(vc->points[p].centre - from);
+            if (best == kNoPoint || d < bestSq) {
+                best = p;
+                bestSq = d;
+            }
+        }
+        return best;
+    };
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        View& v = view_[s];
+        const Memo& m = memo_[s];
+        if (!m.owned || !v.alive) continue;
+        v.hasGoal = false;
+        v.pace = MovePace::Normal;
+        switch (m.job) {
+        case AiJob::Guard:
+        case AiJob::Hold:
+        case AiJob::Spent:
+            if (m.point != kNoPoint) {
+                v.hasGoal = true;
+                v.goal = vc->points[m.point].centre;
+            }
+            break;
+        case AiJob::Reinforce: {
+            const Vec2 h = vc->points[m.point].centre;
+            v.hasGoal = true;
+            v.goal = h;
+            if (lengthSq(v.centroid - h) > level_.threatRadiusM * level_.threatRadiusM)
+                v.pace = MovePace::Fast;
+            break;
+        }
+        case AiJob::Attack: {
+            if (!plan_.active) break;
+            const auto k = Scalar(std::find(g.begin(), g.end(), s) - g.begin());
+            v.hasGoal = true;
+            if (plan_.phase == AiPhase::Stage) {
+                v.goal = clampToMap(plan_.stage + plan_.v * ((k - mid) * level_.frontageM));
+                if (known(v.goal, level_.carefulWithinM, true) > 0) v.pace = MovePace::Careful;
+            } else {
+                v.goal =
+                    clampToMap(vc->points[plan_.target].centre + plan_.v * ((k - mid) * level_.slotSpacingM));
+            }
+            break;
+        }
+        case AiJob::Support:
+        case AiJob::Vehicle: {
+            if (plan_.active) {
+                v.hasGoal = true;
+                v.goal = plan_.stage;
+            } else if (const std::uint32_t p = nearestOwned(g.empty() ? v.centroid : G); p != kNoPoint) {
+                v.hasGoal = true;
+                v.goal = vc->points[p].centre;
+            }
+            if (m.job != AiJob::Vehicle || !v.hasGoal || !vc) break;
+            // Stand-off: keep vehicle_standoff_m from the first point not owned by P that the goal is near.
+            for (std::uint32_t p = 0; p < vc->points.size(); ++p) {
+                if (ownedByMe(w, p)) continue;
+                const Vec2 c = vc->points[p].centre;
+                const Scalar r = level_.vehicleStandoffM;
+                if (!(lengthSq(v.goal - c) < r * r)) continue;
+                const Vec2 back = plan_.active ? plan_.u * Scalar(-1) : Vec2{0, -1};
+                v.goal = clampToMap(c + normalise(v.goal - c, back) * r);
+                break;
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+// Arrived (section 1): halted, no path pending, and our last command to it has run.
+bool Commander::arrived(const World& w, std::uint32_t s) const {
+    const Squad& sq = w.squads()[s];
+    return !sq.moving && !w.squadPathPending(s) && memo_[s].lastCmdTick != kNever &&
+           memo_[s].lastCmdTick < now_;
+}
+
+// 5.3: Stage -> Assault.
+void Commander::updatePhase(const World& w) {
+    if (!plan_.active || plan_.phase != AiPhase::Stage) return;
+    const std::vector<std::uint32_t> g = group();
+    bool all = true;
+    std::uint32_t men = 0;
+    for (const auto s : g) {
+        men += view_[s].living;
+        // At its stage goal: arrived after our Move to (within reissue_m of) that goal. A careful halt and a
+        // MoveFailed on the way count (section 1).
+        const Memo& m = memo_[s];
+        const bool at = arrived(w, s) && m.hasLastMove &&
+                        lengthSq(m.lastGoal - view_[s].goal) <= level_.reissueM * level_.reissueM;
+        if (at && plan_.firstArrival == kNever) plan_.firstArrival = now_;
+        all = all && at;
+    }
+    if (plan_.firstArrival == kNever) return;
+    const Tick since = now_ - plan_.firstArrival;
+    const VictoryConfig* vc = w.victory();
+    const bool gathered = all || since >= regroupTicks_;
+    const bool odds =
+        Scalar(men) >= assaultRatio_ * known(vc->points[plan_.target].centre, level_.threatRadiusM, false) ||
+        since >= maxWaitTicks_;
+    if (!(gathered && odds)) return;
+    plan_.phase = AiPhase::Assault;
+    computeGoals(w); // slots replace stage goals this think
+}
+
+void Commander::submit(World& world, Command c, std::uint32_t squad) {
+    c.tick = now_ + reactionTicks_;
+    c.player = player_;
+    c.squad = squad;
+    world.submit(c);
+    memo_[squad].lastCmdTick = c.tick;
+    ++commandsIssued_;
+}
+
+// Section 6: per squad, in index order.
+void Commander::tactics(World& world) {
+    const World& w = world;
+    const VictoryConfig* vc = w.victory();
+    const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
+    const DataTables* data = w.data();
+    for (std::uint32_t s = 0; s < view_.size(); ++s) {
+        Memo& m = memo_[s];
+        const View& v = view_[s];
+        if (!m.owned || !v.alive) continue;
+        const Squad& sq = w.squads()[s];
+        // R1: the sim runs a broken squad or a fall-back. Rest once it is over.
+        if (sq.broken || sq.fallingBack) {
+            m.running = true;
+            m.hasLastMove = false; // 4.3: the squad left its Move behind
+            continue;
+        }
+        if (m.running) {
+            m.running = false;
+            m.restUntil = now_ + restTicks_;
+        }
+        // R2: pinned (mean suppression over living suppressible members).
+        if (rules) {
+            Scalar sum = 0;
+            std::uint32_t n = 0;
+            for (const auto i : sq.members) {
+                if (!w.soldierAlive(i)) continue;
+                const std::uint32_t type = w.soldierUnitType(i);
+                const UnitClass c =
+                    type < data->units.size() ? data->units[type].unitClass : UnitClass::Infantry;
+                if (!rules->classSight(c).suppressible) continue;
+                sum += w.soldierSuppression(i);
+                ++n;
+            }
+            const Scalar mean = n ? sum / Scalar(n) : Scalar(0);
+            if (mean >= rules->suppression.pinned.enter) {
+                const bool holdsPoint = (m.job == AiJob::Guard || m.job == AiJob::Hold ||
+                                         m.job == AiJob::Reinforce || m.job == AiJob::Spent) &&
+                                        m.point != kNoPoint &&
+                                        lengthSq(v.centroid - vc->points[m.point].centre) <=
+                                            vc->points[m.point].radius * vc->points[m.point].radius;
+                if (!holdsPoint) {
+                    // 6.2 without smoke (S1): fall back at once; R1's rest follows the run.
+                    submit(world, {.type = CommandType::FallBack}, s);
+                    m.running = true;
+                    m.hasLastMove = false;
+                }
+                continue;
+            }
+        }
+        // R3: anti-tank fire control and vehicles engaging vehicles (6.3).
+        const bool r3 = (m.job == AiJob::Support && v.antiTank) || m.job == AiJob::Vehicle;
+        if (r3 && sq.leader != kNoSoldier) {
+            const Vec2 lead = w.soldierPosition(sq.leader);
+            std::vector<Scalar> nearSq(w.squads().size(), Scalar(-1));
+            for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+                if (w.soldierOwner(j) == player_ || !w.soldierAlive(j) || !w.soldierIsVehicle(j) ||
+                    !w.spottedBy(player_, j))
+                    continue;
+                const Scalar d = lengthSq(w.soldierPosition(j) - lead);
+                Scalar& e = nearSq[w.soldierSquad(j)];
+                if (e < 0 || d < e) e = d;
+            }
+            std::uint32_t target = kNoSquad;
+            for (std::uint32_t e = 0; e < nearSq.size(); ++e) {
+                if (nearSq[e] < 0 || nearSq[e] > v.rangeM * v.rangeM) continue;
+                if (target == kNoSquad || nearSq[e] < nearSq[target]) target = e;
+            }
+            if (target != kNoSquad) {
+                // Also re-sent when the squad sits on HoldFire with the same focus (SetFireMode keeps it).
+                if (sq.focusSquad != target || sq.fireMode == FireMode::HoldFire)
+                    submit(world, {.type = CommandType::Engage, .targetSquad = target}, s);
+            } else if (m.job == AiJob::Support && sq.fireMode != FireMode::HoldFire) {
+                submit(world, {.type = CommandType::SetFireMode, .fireMode = FireMode::HoldFire}, s);
+            }
+        }
+        // R4: resting after a run (R3 squads skip it: their fire control already ran, R5 follows).
+        if (!r3 && now_ < m.restUntil) continue;
+        // R5: Move per 4.3, else once per arrival Face (6.4).
+        if (!v.hasGoal) continue;
+        const bool reissue = !m.hasLastMove || m.lastPace != v.pace ||
+                             lengthSq(v.goal - m.lastGoal) > level_.reissueM * level_.reissueM;
+        if (reissue) {
+            submit(world, {.type = CommandType::Move, .target = v.goal, .pace = v.pace}, s);
+            m.hasLastMove = true;
+            m.lastGoal = v.goal;
+            m.lastPace = v.pace;
+            m.faced = false;
+            continue;
+        }
+        if (m.faced || !arrived(w, s)) continue;
+        const bool faces = m.job == AiJob::Guard || m.job == AiJob::Hold || m.job == AiJob::Reinforce ||
+                           m.job == AiJob::Spent || m.job == AiJob::Support ||
+                           (m.job == AiJob::Attack && plan_.phase == AiPhase::Stage);
+        if (!faces || sq.leader == kNoSoldier || w.soldierIsVehicle(sq.leader)) continue;
+        m.faced = true; // once per arrival, whether or not a Face goes out
+        // F: the nearest fresh contact, else the nearest enemy home point, else none.
+        bool hasF = false;
+        Vec2 F{};
+        Scalar bestSq = 0;
+        for (const auto& c : contacts_) {
+            if (now_ - c.seen > freshTicks_) continue;
+            const Scalar d = lengthSq(c.pos - v.centroid);
+            if (!hasF || d < bestSq) {
+                hasF = true;
+                F = c.pos;
+                bestSq = d;
+            }
+        }
+        if (!hasF && vc) {
+            for (std::uint32_t p = 0; p < vc->points.size(); ++p) {
+                const auto& owner = vc->points[p].owner;
+                if (!owner || *owner == player_) continue; // enemy home: owner at tick 0 is another player
+                const Scalar d = lengthSq(vc->points[p].centre - v.centroid);
+                if (!hasF || d < bestSq) {
+                    hasF = true;
+                    F = vc->points[p].centre;
+                    bestSq = d;
+                }
+            }
+        }
+        if (!hasF) continue;
+        const Vec2 lead = w.soldierPosition(sq.leader);
+        const Vec2 to = F - lead;
+        const Scalar len = length(to);
+        if (!(len > Scalar(1))) continue; // too close to turn toward (Face would be dropped)
+        if (dot(sq.heading, to * (Scalar(1) / len)) < level_.faceMinCos)
+            submit(world, {.type = CommandType::Face, .target = F}, s);
+    }
+}
+
+std::uint64_t Commander::stateHash() const {
+    StateHasher h;
+    h.add(player_);
+    for (const Scalar x : {level_.thinkS,
+                           level_.reactionS,
+                           level_.aggression,
+                           level_.contactMemoryS,
+                           level_.freshS,
+                           level_.threatRadiusM,
+                           level_.retakeBonusM,
+                           level_.switchMarginM,
+                           level_.stageM,
+                           level_.flank,
+                           level_.frontageM,
+                           level_.slotSpacingM,
+                           level_.regroupS,
+                           level_.maxWaitS,
+                           level_.carefulWithinM,
+                           level_.vehicleStandoffM,
+                           level_.spentFrac,
+                           level_.restS,
+                           level_.smokeThrowM,
+                           level_.faceMinCos,
+                           level_.reissueM,
+                           level_.assaultRatioCurve[0],
+                           level_.assaultRatioCurve[1],
+                           level_.threatCostCurve[0],
+                           level_.threatCostCurve[1]})
+        h.add(x);
+    for (const std::int32_t x :
+         {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint})
+        h.add(x);
+    for (int k = 0; k < 4; ++k)
+        h.add(rng_.state()[k]);
+    // Only P's own squads: another player's squads (present or not) leave no trace (3.3, T-AI-5).
+    for (std::uint32_t s = 0; s < memo_.size(); ++s) {
+        const Memo& m = memo_[s];
+        if (!m.owned) continue;
+        h.add(s);
+        h.add(static_cast<std::uint8_t>(m.job));
+        h.add(m.point);
+        h.add(static_cast<std::uint8_t>(m.hasLastMove));
+        h.add(m.lastGoal.x);
+        h.add(m.lastGoal.y);
+        h.add(static_cast<std::uint8_t>(m.lastPace));
+        h.add(m.lastCmdTick);
+        h.add(static_cast<std::uint8_t>(m.faced));
+        h.add(static_cast<std::uint8_t>(m.running));
+        h.add(m.restUntil);
+    }
+    h.add(static_cast<std::uint64_t>(points_.size()));
+    for (const auto& p : points_) {
+        h.add(static_cast<std::uint8_t>(p.seen));
+        h.add(p.lastMeter);
+        h.add(static_cast<std::uint8_t>(p.threatened));
+        h.add(p.clearSince);
+    }
+    h.add(static_cast<std::uint8_t>(plan_.active));
+    h.add(plan_.target);
+    h.add(static_cast<std::uint8_t>(plan_.phase));
+    for (const Scalar x : {plan_.stage.x, plan_.stage.y, plan_.u.x, plan_.u.y, plan_.v.x, plan_.v.y})
+        h.add(x);
+    h.add(plan_.firstArrival);
+    h.add(static_cast<std::uint64_t>(contacts_.size()));
+    for (const auto& c : contacts_) {
+        h.add(c.squad);
+        h.add(c.pos.x);
+        h.add(c.pos.y);
+        h.add(c.men);
+        h.add(static_cast<std::uint8_t>(c.vehicle));
+        h.add(c.seen);
+    }
+    h.add(commandsIssued_);
+    h.add(static_cast<std::uint8_t>(done_));
+    return h.value();
+}
+
+} // namespace simcore

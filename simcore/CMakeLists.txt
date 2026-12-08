@@ -13,6 +13,7 @@ option(SIMCORE_BUILD_TESTS "Build simcore unit tests" ON)
 option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 
 add_library(simcore
+    src/commander.cpp
     src/data.cpp
     src/grid.cpp
     src/indirect.cpp
@@ -58,6 +59,7 @@ if(SIMCORE_BUILD_TESTS)
     add_executable(simcore_tests
         tests/test_main.cpp
         tests/test_combat.cpp
+        tests/test_commander.cpp
         tests/test_cover.cpp
         tests/test_data.cpp
         tests/test_grid.cpp
@@ -110,6 +112,19 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})
+        # T-AI-2 on seed 1 through simcli (#207, opponent-ai.md 13): the EDP commander against a passive ADC takes
+        # the village (about 7,400 ticks). Bad --ai lists and levels exit 2.
+        add_test(NAME simcli_ai COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|9000|--ai|1|--passive|0" -DEXPECT_EXIT=0
+            "-DEXPECT=ai points village:1@[0-9]+" -P ${SIMCLI_CHECK})
+        foreach(bad 0,0 x 1, 256)
+            add_test(NAME simcli_ai_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+                "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|${bad}" -DEXPECT_EXIT=2
+                "-DEXPECT=--ai [^\n]*: need --data and P or P,P" -P ${SIMCLI_CHECK})
+        endforeach()
+        add_test(NAME simcli_ai_level_rejects COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|1|--ai-level|hard" -DEXPECT_EXIT=2
+            "-DEXPECT=--ai-level hard: no such level" -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2
