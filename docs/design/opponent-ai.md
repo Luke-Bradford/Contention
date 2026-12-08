@@ -312,15 +312,46 @@ press dies on the way; ADC neutralises the village at 15,895 and captures it at 
 tickets at 28,480, 143 to 0. On main (no §5.6) both commanders sit still after the village fight from
 about tick 12,000 and EDP wins on tickets at 21,600, with fewer men alive than ADC.
 
-**Worked example, stalemate (slice, seed 58; scratch build of #347's branch `d073991` with the stalemate
-rule).** ADC takes the farm (tick 5,133), EDP the ridge (5,317); the village fight leaves the village
-neutral and EDP with only its mortar section (4 men). ADC has squad 4 (8 men) holding the farm and spent
-pairs (squads 1, 2), and from about tick 9,000 nobody moves: 1–1, even. At ADC's think at 12,000 the
-standing becomes stalemate: no EDP soldier has been seen near the farm, so squad 4 leaves its `Hold`, and
-squads 1 and 2 (2 men each, rested) rejoin; the group goes for the village (§5.2: the neutral village is
-nearer than the ridge). ADC captures it at 16,254 and is now ahead: it presses to the ridge, neutralises it
-at 20,571, captures it at 21,171 and wins on tickets at 23,280, 300 to 0. Without the stalemate rule
-(#347 alone) the match runs to 30:00 and ADC wins on time, 300 to 296.
+**Worked example, stalemate (slice, seed 86; main `e7922b7`, after vehicle damage #366, the ATGM balance
+#389 and spawn facing #407; #397).** Squad numbers are `slice.md` §4's. ADC takes the farm (tick 5,429),
+EDP the ridge (6,673); ADC held one point to none in between, so EDP is on 269 tickets to ADC's 300. **What
+makes the stalemate:** the village race (ticks 9,061–10,629) shoots both assault groups to pieces at the
+village's edges (ADC's guided mortar and EDP's Drovna and Kordan do most of the killing), and nobody
+stands in the village long enough to take it; both plans end (ADC 10,080, EDP 10,540). At 10,640:
+- **ADC:** rifle squad 0 (9 men) `Hold`s the farm; rifle squad 1 (2 men) and the recon team (5, 1 man)
+  `Spent`; MG team (3) and AT team (2) on `Support`; the guided mortar; the Warden (11), its only vehicle.
+- **EDP:** rifle squad 16 (3 men) `Hold`s the ridge; remnants 14 (2 men), 13, 17, 18 and an MG and an AT
+  teams (1 man each) `Spent`; the mortar section (4 men); no vehicles.
+
+1–1 with the village neutral is even (§5.6), so nobody moves for 1,360 ticks (68 s). Then:
+
+| Tick | What happens |
+| --- | --- |
+| 12,000 | ADC's think: **stalemate** (1–1, village neutral, `now` ≥ 12,000). No EDP soldier is fresh near the farm, so squad 0 leaves its `Hold` (rule 1); squad 1 has 2 men and is rested, so it presses (rule 3); the recon team (1 man) stays `Spent`. Target: the village (§5.2, nearest), plan stage; the Warden waits for the infantry (§5.5). |
+| 12,020 | EDP's think: stalemate too. Squad 16 (3 men) leaves the ridge, squad 14 (2) presses; target the village. |
+| 13,838–13,874 | ADC's Warden kills all 5 of EDP's group east of the village (about (715, 595)); EDP's plan ends at 13,860, and from 13,900 EDP has five 1-man remnants and its mortar. |
+| 13,840 | ADC's group goes from stage to assault (§5.3). |
+| 14,544–14,784 | EDP's mortar lands on ADC's group on its way in, about (395, 365): 3 of squad 0 (9 → 6), the MG and AT teams, then the Warden. |
+| 16,752 | ADC captures the village. Next thinks: ADC (16,760) **ahead**, target the ridge; EDP (16,780) **behind**, with nothing that can go. |
+| 17,081–17,460 | EDP's MG gunner and a sapper kill 2 of squad 0 in the village; ADC's mortar and squad 1 kill EDP's 5 remnants at the ridge. From 17,460 EDP has only its mortar. |
+| 22,672 | ADC neutralises the ridge: 2 points to 0 with one neutral, so ADC's standing is **stalemate** again (not ahead: EDP holds nothing), which changes nothing (rules 1–3 apply as when ahead). |
+| 23,272 | ADC captures the ridge: 3 to 0, nothing neutral, so **even**; the plan ends. |
+| 24,480 | ADC wins on tickets, 300 to 0 (20:24). EDP's 269 bleed at 1 per 2 s (40 ticks) at 2 to 1 from 16,752, 2 per 2 s from 22,672, 3 per 2 s from 23,272. |
+
+Hash `c47d718d3a94d1c2`. **Without the stalemate rule** (a data copy with `stalemate_after_s` = 0, the
+ablation of T-AI-16) nothing happens after 10,640: ADC wins on time at 30:00, 300 to 269 (`2408645edb15deba`).
+Across slice seeds 1–100 on the same build: 10 matches reach 30:00 without the rule, all 1–1 with one point
+neutral (in 5 the village was never taken; in 3 it was taken and neutralised again; in 2 EDP holds the
+village and ADC has neutralised the ridge); with it, 1 does (seed 66: both groups go at 10:00 and are shot
+down, leaving 1-man remnants that no rule moves). The old example (seed 58, pinned to #347's branch) no
+longer stalls after #366: it ends on tickets at 22,760 with or without the rule (PR #394).
+
+**This example is illustrative.** Its ticks, seed and hashes are those of main `e7922b7` and move with any
+later sim change that touches movement or combat (path smoothing, #411, is next). What it shows is the
+rule's behaviour, which does not depend on the seed: 1–1 with a point neutral is even until 10:00, then both
+commanders release unthreatened holders and press with rested remnants toward the cheapest point. T-AI-16
+(§13) is the proof of the rule; a later refresh only needs a seed that sits 1–1 with a point neutral at
+tick 12,000.
 
 ## 6. Tactics: per squad, each think
 In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
