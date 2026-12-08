@@ -360,6 +360,51 @@ measurement cannot see (#412: don't chase 50/50). Seed 1 now goes to ADC by anni
 #336 re-measures on 100 seeds); if ADC then falls below 40, the lever to try first is EDP's line-squad
 count, as in #327.
 
+### 9.5 Re-measure after the walk-back fixes (#336), main `6cc66b0`
+After #419 and #436 (formation heading and nearest-man slots: walk-backs fixed) and #445 (transport built,
+but the AI does not ride yet, #401), with the §9 command on **600 seeds** (100-seed splits swing ±5 wins;
+the 300-seed variants below swing about ±3). The slice hash of seed 1 is the reference value
+`85351d60901a33b4`; the same data on `19e1000` (before #445) gave the same totals (118 + 114 = 232).
+
+| Measure | Value |
+| --- | --- |
+| wins ADC / EDP / draw (1–600) | **232 / 368 / 0** (38.7 %); seeds 1–300: 118 / 182, 301–600: 114 / 186 |
+| village first taken by | EDP 412, ADC 181, never 7 |
+| first village taker wins | ADC 159 / 181 (88 %), EDP 342 / 412 (83 %) |
+| first point taken | seeds 1–100: ADC the farm in 100 (median 272 s), EDP the ridge in 100 (264 s) |
+| kills by the side's mortar | ADC guided mortar 42 % of ADC's kills; EDP mortar 40 % |
+| largest share of a match's kills by one unit type of one side | 0.47 at most (bound 3 needs ≤ 2/3 per squad: passes) |
+
+**Why EDP wins: the village race.** Both sides take their near point at about 4.5 minutes; then EDP reaches
+the village first in 69 % of matches, and whoever takes it first wins 85 % of the time. A roster swap
+(rosters exchanged between the edges, y mirrored; 300 seeds) splits the 61 % into **EDP's roster ≈ +7.5**
+and **the north edge ≈ +3**: EDP wins 61 % from the north and 54 % from the south.
+
+**Variants** (seeds 1–300, `19e1000` data plus one change; ADC wins of 300, base 118):
+
+| Change | ADC wins | Note |
+| --- | --- | --- |
+| ADC rifle squads carry two LMGs (one per fire team) | 130 | on seeds 301–600: 111 against base 114: noise |
+| ADC rifle squads carry a GPMG instead of the LMG | 127 | |
+| guided mortar mission 6 rounds (from 4) | 113 | |
+| both of the first and third | 124 | |
+| village point at (512, 512) | 120 | |
+| ridge point at (660, 700) / (720, 750) | 128 / 101 | moving it does not shorten EDP's race in any steady way |
+| ridge (720, 750) and farm (230, 400): equal distances to the village | 90 | |
+| ADC line squads 20 m / 40 m further east | 114 / 96 | at +40 ADC goes for the village first, and 29 draws |
+| EDP without its second MG team / AT team / both | 128 / 130 / 139 | against EDP's doctrine ("mass"); points even further apart |
+| ADC + one rifle squad (7 line squads) | 138 | 46 %: breaks the six-line-squads rule (§4) |
+| EDP − one rifle squad (5 line squads) | 151 | 50 %: breaks the same rule |
+
+**Decision (lead ruling): no data change.** ADC wins 38.7 % of decided matches, above #336's 35 % bound, and
+the village is taken in 593 of 600 matches. Weapons, mortar rounds, point positions and spawn shifts do not
+move the race; only the line-squad count does, and both versions break the rule of §4 that keeps the slice
+readable. The next change to the race is the AI riding to the stage line (#401: the carrier is the race,
+`transport.md` §12), then recon optics (#423) and engineers (#448/#449). **Re-measure (#336 stays open)**
+after #401 and #423, 600 seeds; if ADC is still below 40 %, the first lever is the line-squad count.
+Scratch recipe: `D:\Tools\scratch\design-336\` (`race.py` wins and race, `order.py` first points,
+`share.py` bound 3, `gen.py` / `sweep.py` variants, `swap.py` in `design-327`).
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
