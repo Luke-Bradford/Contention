@@ -66,6 +66,8 @@ bool submitDemoSkirmish(World& world, const DataTables& data) {
         spawn.type = CommandType::SpawnSquad;
         spawn.target = {f.x, f.y};
         spawn.unitType = types[i];
+        // vehicles.md 10.7 (#386): player 1 spawns north of player 0, so it faces south toward it.
+        if (f.player == 1) spawn.heading = {0, -1};
         world.submit(spawn);
         Command move;
         move.tick = 2 * kTicksPerSecond; // a short pause, then both sides advance
