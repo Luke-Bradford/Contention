@@ -63,10 +63,19 @@ its rules. The block joins
 | --- | --- | --- |
 | `breach_max_m` | 150.0 | the AI sends a `Breach` against a held building only if the target soldier is this close to the engineer squad's centroid (§11). **0 turns AI breaching off** |
 
-### 2.3 Presentation data (same data follow-up)
+### 2.3 Presentation data (in the data since #447)
 `vfx.json` → `blasts.breach_charge` and `audio.json` → `blasts.breach_charge`: a blast between `agl_40` and
-`mortar_81` in size (suggested: flash 2.5 m, column 6 m for 2.5 s, ring 8 m, decal 2 m for 300 s, shake
-0.2 within 150 m; sound set `blast_medium`). `weapon_classes` stays `none` for it: there is no shot, tracer
+`mortar_81` in size.
+
+| File | Values |
+| --- | --- |
+| `vfx.json` (`combat-vfx.md` §5) | flash 2.5 m; column 6 m for 2.5 s; ring 8 m; decal 2 m for 300 s; shake 0.2 within 150 m for 0.5 s |
+| `audio.json` (`combat-audio.md` §7.1) | set `blast_medium`, +8 dB (2 dB under `mortar_81`), layers 80 / 500 / 2,000 m, `max_m` 6,000 |
+
+The ring equals `outer_m` (8 m) here; for shells it is smaller (`combat-vfx.md` §5.1). The decal is larger
+and longer-lived than a shell of this size leaves: it marks where the gap was blown. The sound keeps the
+set's layer distances and differs only in level, as `rocket_122` and the howitzers share `blast_heavy`.
+`weapon_classes` stays `none` for it: there is no shot, tracer
 or muzzle (`combat-vfx.md` §2). The charge itself is drawn as a prop (§13).
 
 ## 3. Where the charge goes (computed when the order is accepted)

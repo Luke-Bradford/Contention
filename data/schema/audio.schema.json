@@ -148,7 +148,7 @@
         "armour_pen": {"$ref": "#/$defs/simple_sound"}
       }
     },
-    "blasts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/layered_sound"}, "description": "Keys = vfx.json blasts keys (combat_rules.json he weapons; validator)."},
+    "blasts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/layered_sound"}, "description": "Keys = vfx.json blasts keys (combat_rules.json he weapons and breach.weapon; validator)."},
     "debris": {
       "type": "object", "required": ["set", "level_db", "max_m", "delay_s"], "additionalProperties": false,
       "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}, "max_m": {"$ref": "#/$defs/pos"}, "delay_s": {"$ref": "#/$defs/nonneg"}}

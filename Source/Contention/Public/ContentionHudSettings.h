@@ -137,6 +137,8 @@ public:
 	// The ENGAGE cursor text (hud.md 6.3): this colour over a spotted enemy, dimmed to EngageDimOpacity over a ghost.
 	UPROPERTY(Config, EditAnywhere, Category = "Fog") FColor EngageColour = FColor::Transparent;
 	UPROPERTY(Config, EditAnywhere, Category = "Fog") float EngageDimOpacity = 0.f;
+	// A squad card while every living man rides a carrier (transport.md 13): the panel colour laid over it at this opacity.
+	UPROPERTY(Config, EditAnywhere, Category = "Transport") float AboardCardDim = 0.f;
 
 	ContentionFog::FGhostRules GetGhostRules() const
 	{

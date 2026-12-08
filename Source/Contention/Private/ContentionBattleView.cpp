@@ -841,10 +841,12 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 	else if (Instance && Art.Deaths.Num() > 0)
 	{
 		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
-		UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()];
-		Instance->Play(Death, false, DeathBlendSeconds);
-		// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
-		View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
+		if (UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()]) // the loaders add only clips that loaded
+		{
+			Instance->Play(Death, false, DeathBlendSeconds);
+			// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
+			View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
+		}
 	}
 }
 
@@ -920,13 +922,54 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		}
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
-	const FVector Location = ContentionCoords::ToWorld(P, V.GroundZ);
+	// Transport (transport.md 13): a passenger is not drawn; a man who just got out walks from the hull to the ramp
+	// point (the sim puts him there in one tick) over RampExitSeconds.
+	const std::optional<uint32> Aboard = Sim->soldierAboard(S);
+	FVector2f Drawn = P;
+	float DrawnSpeed = Speed;
+	if (Aboard)
+	{
+		// The hull centre while he rides: World::updateTransport sets a passenger's position to his carrier's every tick
+		// (simcore/src/transport.cpp, transport.md 6). RampFrom is read only after a frame like this one (bWasAboard),
+		// fog or not, so its zero default is never used.
+		V.RampFrom = P;
+		V.RampExitAt = -1.f;
+	}
+	else if (V.bWasAboard && Alive)
+	{
+		V.RampExitAt = Now;
+	}
+	V.bWasAboard = Aboard.has_value();
+	if (!Aboard && V.RampExitAt >= 0.f)
+	{
+		const float T = (Now - V.RampExitAt) / ContentionUnitArt::RampExitSeconds;
+		if (T >= 1.f || !Alive)
+		{
+			V.RampExitAt = -1.f;
+		}
+		else
+		{
+			Drawn = FMath::Lerp(V.RampFrom, P, T);
+			DrawnSpeed = FVector2f::Distance(V.RampFrom, P) / ContentionUnitArt::RampExitSeconds;
+			if (!TargetYaw.IsSet() && !V.Turret)
+			{
+				V.Yaw = ContentionCoords::YawOf(P.X - V.RampFrom.X, P.Y - V.RampFrom.Y);
+			}
+			if (FVector2f::DistSquared(Drawn, V.LastTraced) > 0.25f)
+			{
+				V.GroundZ = GroundAt(Drawn);
+				V.LastTraced = Drawn;
+			}
+		}
+	}
+	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ);
 	V.Location = Location;
 	V.bPlaced = true;
 
-	// Fog of war (hud.md 8.1): an enemy the local side does not spot is not drawn, nor one that died out of sight.
+	// Fog of war (hud.md 8.1): an enemy the local side does not spot is not drawn, nor one that died out of sight; nor a
+	// passenger (bShown is "drawn").
 	const bool bShown =
-		ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), S);
+		!Aboard && ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), S);
 	if (bShown != V.bShown)
 	{
 		V.bShown = bShown;
@@ -958,7 +1001,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			// The clip from what the sim says he is doing (#378): pinned men lie flat, halted men kneel, firing and hits
 			// play their stance's own clip (presentation only, CLAUDE.md rule 3).
-			if (Speed > ContentionUnitArt::MovingMps)
+			if (DrawnSpeed > ContentionUnitArt::MovingMps)
 			{
 				V.StillSince = Now;
 			}
@@ -974,13 +1017,13 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				V.LastSuppressedTick = Suppressed;
 			}
 			ContentionUnitArt::FSoldierAnimInput In;
-			In.SpeedMps = Speed;
+			In.SpeedMps = DrawnSpeed;
 			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
 			In.StillSeconds = Now - V.StillSince;
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
 			const ESoldierAnim Was = V.Anim;
-			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), Speed);
+			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), DrawnSpeed);
 			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
 			{
 				// Hit again mid-flinch: the flinch starts over (a new clip, chosen above, already starts at 0).

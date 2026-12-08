@@ -34,6 +34,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> SelectKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> MoveKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> StopKeys;
+	// Get the selected carriers' passengers, or the selected passenger squads, out (transport.md 13, #402); required.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> DismountKeys;
 	// Held while selecting: add to the selection (a click on a selected squad removes it) instead of replacing it.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> AddToSelectionKeys;
 	// HUD keys (docs/design/hud.md 6.2, #138). Cancel (Esc): disarm a pace or face armed from the order bar, else clear
