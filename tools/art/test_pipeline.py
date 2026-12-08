@@ -1,6 +1,7 @@
 """Tests for the parts of tools/art/pipeline that run without Blender (the compare sheet)."""
 import json
 import pathlib
+import random
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ from PIL import Image
 
 PIPELINE = pathlib.Path(__file__).resolve().parent / "pipeline"
 sys.path.insert(0, str(PIPELINE))
+import blockplan  # noqa: E402
 import compare_sheet  # noqa: E402
 import handoff  # noqa: E402
 
@@ -105,6 +107,39 @@ class Manifest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 handoff.update_manifest(root, {"id": "b", "size_m": [float("nan")]})
             self.assertEqual(path.read_text(encoding="utf-8"), before)
+
+
+class CollapseProfile(unittest.TestCase):
+    def test_no_collapse_keeps_every_storey(self):
+        self.assertEqual(blockplan.collapse_profile(6, 9, 0, random.Random(1)), [9] * 6)
+
+    def test_collapsed_bays_are_the_last_ones_and_each_keeps_one_and_loses_one(self):
+        for seed in range(50):
+            keep = blockplan.collapse_profile(14, 9, 3, random.Random(seed))
+            self.assertEqual(keep[:11], [9] * 11, seed)
+            for k in keep[11:]:
+                self.assertTrue(1 <= k <= 8, (seed, keep))
+
+    def test_the_corner_bay_is_never_taller_than_the_bay_three_in(self):
+        for seed in range(50):
+            keep = blockplan.collapse_profile(14, 9, 3, random.Random(seed))
+            self.assertLessEqual(keep[-1], keep[-3], (seed, keep))
+
+    def test_the_first_bay_never_collapses(self):
+        self.assertEqual(blockplan.collapse_profile(3, 9, 10, random.Random(2))[0], 9)
+        self.assertEqual(blockplan.collapse_profile(1, 9, 5, random.Random(2)), [9])
+
+    def test_one_storey_block_cannot_collapse(self):
+        self.assertEqual(blockplan.collapse_profile(4, 1, 2, random.Random(3)), [1, 1, 1, 1])
+
+    def test_same_seed_same_profile(self):
+        self.assertEqual(blockplan.collapse_profile(14, 9, 3, random.Random(7)),
+                         blockplan.collapse_profile(14, 9, 3, random.Random(7)))
+
+    def test_bad_sizes_are_refused(self):
+        for args in ((0, 9, 1), (4, 0, 1), (4, 9, -1)):
+            with self.assertRaises(ValueError, msg=args):
+                blockplan.collapse_profile(*args, random.Random(1))
 
 
 if __name__ == "__main__":

@@ -66,13 +66,27 @@ full texel density at the close camera, where one baked albedo for a 45 m block 
 - An argument that starts with a minus needs the `--place=-42,78,0` form.
 - Check a baked mask by looking at it before tuning any shader that reads it.
 
-## Gaps on the panel block (v7), biggest first
-1. Intact only. The reference is a fought-over street: no shell holes, collapsed corners, burnt-out flats
-   with soot above the openings, rubble. This is the next piece of work (damage states as geometry, soot as a
-   proximity bake into the dirt mask).
-2. Too bright and too grey against the reference (luminance +0.16 at RTS distance, saturation -0.10): part
-   lighting and grade (the Unreal lane's), part albedo. Needs warmer, darker concrete and rust runs.
-3. Glass is one flat reflector. Needs broken panes, boarded windows, and depth behind the glass.
-4. No ground contact: no kerb, apron, cellar steps, bins, cables to the next block.
-5. Texels are spent on hidden faces (panel backs): cull them before the unwrap.
-6. One block shape. The street also needs `panel_block_b` (a different seed and bay pattern) and the corner house.
+## Panel block v2 (2026-12-08, #491)
+`--collapse N` brings down the front of the last N bays in steps to the +X corner (rule and tests:
+`blockplan.collapse_profile`). Torn flats show ragged floor slabs, papered cross and back walls, a door,
+hanging slabs and rebar; a rubble heap (fines, slab and panel pieces, wall pieces, blocks, rebar) lies at the
+foot and reaches about 11 m beyond the footprint. `--wear` sets the share of other windows that are open,
+broken or boarded (more near the collapse). Loggias get cupboards and washing lines; some coping is missing.
+Streaks, ledge drips and dirt are stronger, tuned at the 150 m camera.
+
+Measured against the street concept (`D:/Tools/refs/2026-12-07_codex_street_rts.png`, crop 60,20,760,560):
+close camera luminance +0.00, saturation +0.01; RTS camera luminance +0.09, saturation -0.02 (the preview
+has no fog or grade). Full run 11 min at 4K (530,000 triangles; the mask bake is 400 s of it).
+
+## Gaps on the panel block (v2), biggest first
+1. The break is too clean: straight vertical edges, no half-hanging panels, no torn window frames. The
+   reference's edge is ragged and steps unevenly.
+2. Torn rooms read as dark boxes at 150 m. They need lighter walls catching the sky, furniture, fallen
+   ceilings; and no soot yet (proximity bake into the dirt mask).
+3. The rubble heap is a tidy disc beside the block. It should pile against the wall, spill unevenly, and
+   carry brick and plaster tones.
+4. Streaks are too regular ("combed"). Stains should gather under balconies, sills and joints and leave
+   other panels almost clean.
+5. No ground contact: kerb, apron, bins, cables to the next block.
+6. Texels are spent on hidden faces (panel backs): cull them before the unwrap; it will also cut the bake time.
+7. `corner_house` is not built.

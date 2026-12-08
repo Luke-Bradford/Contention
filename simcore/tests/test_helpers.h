@@ -58,6 +58,8 @@ struct WorldTestAccess {
         w.disarmed_[i] = disarmed ? 1 : 0;
         w.shakenUntil_[i] = shakenUntil;
     }
+    // #150 (vehicles.md 8.6): an outcome mark for the next apply step, with no shot behind it (no killer).
+    static void markVehicle(World& w, std::uint32_t i, VehicleOutcome o) { w.markVehicle(i, o); }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;
     }

@@ -454,6 +454,8 @@ int main(int argc, char** argv) {
     std::size_t missileShots = 0, missileHits = 0, mbtKills = 0;
     // #385 (vehicles.md 10.6): launch warnings, and discharger salvos (ordered ones and crew reflexes alike).
     std::size_t missileWarnings = 0, dischargerSalvos = 0;
+    // #150 (vehicles.md 8.6): vehicles whose crew drew a bail-out, crew squads made and the men in them.
+    std::size_t crewBails = 0, crewSquads = 0, crewMen = 0;
     std::array<std::size_t, kMissileLostReasonCount> missileLost{};
     std::vector<std::pair<Tick, std::uint32_t>> mbtDeaths;
     const auto isMbt = [&](std::uint32_t soldier) {
@@ -640,6 +642,11 @@ int main(int argc, char** argv) {
             if (e.type == CombatEventType::MissileLost && std::size_t(e.missileLost) < missileLost.size())
                 ++missileLost[std::size_t(e.missileLost)];
             missileWarnings += e.type == CombatEventType::MissileWarning;
+            if (e.type == CombatEventType::CrewBailed) {
+                ++crewBails;
+                crewSquads += e.squad != kNoSquad;
+                crewMen += e.survived;
+            }
             dischargerSalvos +=
                 e.type == CombatEventType::SmokeLaunched && e.smokeSource == SmokeSource::Discharger;
             if (e.type == CombatEventType::Kill) {
@@ -736,6 +743,9 @@ int main(int argc, char** argv) {
                         missileLost[std::size_t(MissileLostReason::Guidance)],
                         missileLost[std::size_t(MissileLostReason::Smoke)], w.missiles().size(),
                         missileWarnings, dischargerSalvos);
+        // #150: only when a vehicle died, so runs without one print what they did before.
+        if (crewBails > 0)
+            std::printf("crew bail-outs %zu squads %zu men %zu\n", crewBails, crewSquads, crewMen);
         if (mbts > 0) {
             std::printf("mbt %zu dead %zu kills by mbt %zu deaths", mbts, mbtDeaths.size(), mbtKills);
             for (const auto& [t, weapon] : mbtDeaths)
