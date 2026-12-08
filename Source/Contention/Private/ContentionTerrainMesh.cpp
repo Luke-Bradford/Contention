@@ -1,0 +1,333 @@
+#include "ContentionTerrainMesh.h"
+
+#include "ContentionCoords.h"
+#include "ContentionMapMesh.h"
+
+namespace ContentionTerrain
+{
+namespace
+{
+using ContentionCoords::CmPerMetre;
+using simcore::TerrainClass;
+const float CellM = static_cast<float>(simcore::kCellSizeM);
+using FWeights = TStaticArray<float, simcore::kTerrainClassCount>;
+
+// Integer lattice hash to [0, 1]: presentation-only noise, a pure function of position (no state, no Rng).
+float Lattice(int32 X, int32 Y, uint32 Seed)
+{
+	uint32 H = static_cast<uint32>(X) * 0x8DA6B343u ^ static_cast<uint32>(Y) * 0xD8163841u ^ Seed * 0xCB1AB31Fu;
+	H ^= H >> 13;
+	H *= 0x5BD1E995u;
+	H ^= H >> 15;
+	return static_cast<float>(H & 0xFFFFFFu) / static_cast<float>(0xFFFFFFu);
+}
+
+// Smooth value noise in [0, 1] with features about WavelengthM across.
+float ValueNoise(float X, float Y, float WavelengthM, uint32 Seed)
+{
+	const float FX = X / WavelengthM;
+	const float FY = Y / WavelengthM;
+	const int32 IX = FMath::FloorToInt32(FX);
+	const int32 IY = FMath::FloorToInt32(FY);
+	const float U = FMath::SmoothStep(0.f, 1.f, FX - IX);
+	const float V = FMath::SmoothStep(0.f, 1.f, FY - IY);
+	const float A = FMath::Lerp(Lattice(IX, IY, Seed), Lattice(IX + 1, IY, Seed), U);
+	const float B = FMath::Lerp(Lattice(IX, IY + 1, Seed), Lattice(IX + 1, IY + 1, Seed), U);
+	return FMath::Lerp(A, B, V);
+}
+
+// Low rolling hills far outside the map (m): nothing inside the playable area uses this.
+float FarHillsM(float X, float Y)
+{
+	return 22.f * ValueNoise(X, Y, 1400.f, 3u) + 8.f * ValueNoise(X, Y, 450.f, 4u);
+}
+
+FVector At(float XMetres, float YMetres, float HeightM)
+{
+	return ContentionCoords::ToWorld(XMetres, YMetres, HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm);
+}
+
+// Packs the weights into the vertex streams the material reads (see the header).
+void PushWeights(FChunk& Out, const FWeights& W)
+{
+	auto Get = [&](TerrainClass C) { return W[static_cast<int32>(C)]; };
+	Out.Colours.Emplace(Get(TerrainClass::Field), Get(TerrainClass::Forest), Get(TerrainClass::Marsh),
+		Get(TerrainClass::Urban));
+	Out.Uv0.Emplace(Get(TerrainClass::Road), Get(TerrainClass::Track));
+	Out.Uv1.Emplace(Get(TerrainClass::Water), 0.0);
+}
+
+// Two triangles per grid quad with corners A (i, j), B (i + 1, j), C (i + 1, j + 1), D (i, j + 1) in sim order, split
+// on A-C. With world Y = -sim y these orders face up.
+void PushQuad(FChunk& Out, int32 A, int32 B, int32 C, int32 D)
+{
+	Out.Triangles.Append({A, B, C, A, C, D});
+}
+
+// Smooth vertex normals from the triangles (area-weighted face normals).
+void AccumulateNormals(FChunk& Out)
+{
+	Out.Normals.Init(FVector::ZeroVector, Out.Vertices.Num());
+	for (int32 T = 0; T + 2 < Out.Triangles.Num(); T += 3)
+	{
+		const int32 IA = Out.Triangles[T];
+		const int32 IB = Out.Triangles[T + 1];
+		const int32 IC = Out.Triangles[T + 2];
+		const FVector Face = FVector::CrossProduct(Out.Vertices[IC] - Out.Vertices[IA], Out.Vertices[IB] - Out.Vertices[IA]);
+		Out.Normals[IA] += Face;
+		Out.Normals[IB] += Face;
+		Out.Normals[IC] += Face;
+	}
+	for (FVector& N : Out.Normals)
+	{
+		N = N.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	}
+}
+} // namespace
+
+FWeights CornerWeights(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
+{
+	FWeights W;
+	for (float& V : W)
+	{
+		V = 0.f;
+	}
+	int32 N = 0;
+	for (int32 DY = -1; DY <= 0; ++DY)
+	{
+		for (int32 DX = -1; DX <= 0; ++DX)
+		{
+			const int64 X = static_cast<int64>(I) + DX;
+			const int64 Y = static_cast<int64>(J) + DY;
+			if (Grid.inBounds(X, Y))
+			{
+				W[static_cast<int32>(Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y)))] += 1.f;
+				++N;
+			}
+		}
+	}
+	if (N == 0)
+	{
+		W[static_cast<int32>(TerrainClass::Open)] = 1.f;
+		return W;
+	}
+	for (float& V : W)
+	{
+		V /= static_cast<float>(N);
+	}
+	return W;
+}
+
+float UndulationM(float XMetres, float YMetres)
+{
+	return 0.34f * ValueNoise(XMetres, YMetres, 45.f, 1u) + 0.16f * ValueNoise(XMetres, YMetres, 13.f, 2u);
+}
+
+float UndulationMask(const FWeights& Weights)
+{
+	const float Hard = Weights[static_cast<int32>(TerrainClass::Road)] + Weights[static_cast<int32>(TerrainClass::Urban)]
+		+ Weights[static_cast<int32>(TerrainClass::Water)];
+	return Hard > 0.f ? 0.f : 1.f;
+}
+
+float CornerSurfaceM(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
+{
+	return ContentionMapMesh::CornerHeightM(Grid, I, J)
+		+ UndulationM(I * CellM, J * CellM) * UndulationMask(CornerWeights(Grid, I, J));
+}
+
+float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres)
+{
+	if (Grid.width() == 0 || Grid.height() == 0)
+	{
+		return 0.f;
+	}
+	const float FX = FMath::Clamp(XMetres / CellM, 0.f, static_cast<float>(Grid.width()));
+	const float FY = FMath::Clamp(YMetres / CellM, 0.f, static_cast<float>(Grid.height()));
+	const uint32 I = FMath::Min(static_cast<uint32>(FX), Grid.width() - 1);
+	const uint32 J = FMath::Min(static_cast<uint32>(FY), Grid.height() - 1);
+	const float U = FX - I;
+	const float V = FY - J;
+	const float H00 = CornerSurfaceM(Grid, I, J);
+	const float H11 = CornerSurfaceM(Grid, I + 1, J + 1);
+	if (U >= V) // triangle A (I, J), B (I + 1, J), C (I + 1, J + 1)
+	{
+		const float H10 = CornerSurfaceM(Grid, I + 1, J);
+		return H00 + U * (H10 - H00) + V * (H11 - H10);
+	}
+	const float H01 = CornerSurfaceM(Grid, I, J + 1); // triangle A, C, D (I, J + 1)
+	return H00 + V * (H01 - H00) + U * (H11 - H01);
+}
+
+TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells)
+{
+	TArray<FChunk> Out;
+	const uint32 W = Grid.width();
+	const uint32 H = Grid.height();
+	if (W == 0 || H == 0 || ChunkCells == 0)
+	{
+		return Out;
+	}
+	// Every corner once: (W + 1) x (H + 1) heights and weights, shared by the chunks on either side of an edge.
+	const uint32 CW = W + 1;
+	TArray<float> Heights;
+	TArray<FWeights> Weights;
+	Heights.SetNumUninitialized(CW * (H + 1));
+	Weights.SetNum(CW * (H + 1));
+	for (uint32 J = 0; J <= H; ++J)
+	{
+		for (uint32 I = 0; I <= W; ++I)
+		{
+			const FWeights Wt = CornerWeights(Grid, I, J);
+			Weights[J * CW + I] = Wt;
+			Heights[J * CW + I] =
+				ContentionMapMesh::CornerHeightM(Grid, I, J) + UndulationM(I * CellM, J * CellM) * UndulationMask(Wt);
+		}
+	}
+	auto Height = [&](int64 I, int64 J) {
+		return Heights[FMath::Clamp<int64>(J, 0, H) * CW + FMath::Clamp<int64>(I, 0, W)];
+	};
+	for (uint32 Y0 = 0; Y0 < H; Y0 += ChunkCells)
+	{
+		for (uint32 X0 = 0; X0 < W; X0 += ChunkCells)
+		{
+			const uint32 X1 = FMath::Min(X0 + ChunkCells, W);
+			const uint32 Y1 = FMath::Min(Y0 + ChunkCells, H);
+			const int32 RowVerts = static_cast<int32>(X1 - X0 + 1);
+			FChunk& C = Out.AddDefaulted_GetRef();
+			for (uint32 J = Y0; J <= Y1; ++J)
+			{
+				for (uint32 I = X0; I <= X1; ++I)
+				{
+					C.Vertices.Add(At(I * CellM, J * CellM, Height(I, J)));
+					// Normal from the surrounding corners, across chunk edges too, so shading has no seams.
+					const float DX = (Height(int64(I) + 1, J) - Height(int64(I) - 1, J)) / (2.f * CellM);
+					const float DY = (Height(I, int64(J) + 1) - Height(I, int64(J) - 1)) / (2.f * CellM);
+					C.Normals.Add(FVector(-DX, DY, 1.f).GetSafeNormal()); // sim y north is world -Y
+					PushWeights(C, Weights[J * CW + I]);
+				}
+			}
+			for (uint32 J = 0; J < Y1 - Y0; ++J)
+			{
+				for (uint32 I = 0; I < X1 - X0; ++I)
+				{
+					const int32 A = static_cast<int32>(J) * RowVerts + static_cast<int32>(I);
+					PushQuad(C, A, A + 1, A + 1 + RowVerts, A + RowVerts);
+				}
+			}
+		}
+	}
+	return Out;
+}
+
+FChunk BuildSkirt(const simcore::GameplayGrid& Grid)
+{
+	FChunk Out;
+	const uint32 W = Grid.width();
+	const uint32 H = Grid.height();
+	if (W == 0 || H == 0)
+	{
+		return Out;
+	}
+	// Distances out from an edge: fine near the map (where the camera usually is), coarse far out.
+	TArray<float> Offsets = {2.f, 4.f, 8.f, 16.f, 32.f, 64.f, 128.f};
+	for (float D = 250.f; D <= SkirtReachM; D += 250.f)
+	{
+		Offsets.Add(D);
+	}
+	// Lines along each axis: out past the low edge, every map corner, out past the high edge.
+	auto Lines = [&](uint32 Cells) {
+		TArray<float> L;
+		for (int32 K = Offsets.Num() - 1; K >= 0; --K)
+		{
+			L.Add(-Offsets[K]);
+		}
+		for (uint32 I = 0; I <= Cells; ++I)
+		{
+			L.Add(I * CellM);
+		}
+		for (const float D : Offsets)
+		{
+			L.Add(Cells * CellM + D);
+		}
+		return L;
+	};
+	const TArray<float> Xs = Lines(W);
+	const TArray<float> Ys = Lines(H);
+	const float MapW = W * CellM;
+	const float MapH = H * CellM;
+	const int32 First = Offsets.Num(); // index of line 0 m
+	const int32 LastX = First + static_cast<int32>(W); // index of line MapW
+	const int32 LastY = First + static_cast<int32>(H);
+	// Quad (I, J) spans lines I..I+1 and J..J+1; the ones inside the map are BuildChunks' job.
+	auto QuadOutside = [&](int32 I, int32 J) {
+		return I >= 0 && J >= 0 && I + 1 < Xs.Num() && J + 1 < Ys.Num()
+			&& !(I >= First && I < LastX && J >= First && J < LastY);
+	};
+	TArray<int32> Index;
+	Index.Init(INDEX_NONE, Xs.Num() * Ys.Num());
+	for (int32 J = 0; J < Ys.Num(); ++J)
+	{
+		for (int32 I = 0; I < Xs.Num(); ++I)
+		{
+			if (!QuadOutside(I, J) && !QuadOutside(I - 1, J) && !QuadOutside(I, J - 1) && !QuadOutside(I - 1, J - 1))
+			{
+				continue; // only inside the map
+			}
+			Index[J * Xs.Num() + I] = Out.Vertices.Num();
+			const float X = Xs[I];
+			const float Y = Ys[J];
+			// The nearest map corner: on the map edge this is the vertex itself, so the skirt meets the map exactly.
+			const uint32 CI = static_cast<uint32>(FMath::Clamp(I - First, 0, static_cast<int32>(W)));
+			const uint32 CJ = static_cast<uint32>(FMath::Clamp(J - First, 0, static_cast<int32>(H)));
+			const float Out2 = FMath::Square(FMath::Max(0.f, FMath::Max(-X, X - MapW)))
+				+ FMath::Square(FMath::Max(0.f, FMath::Max(-Y, Y - MapH)));
+			const float Dist = FMath::Sqrt(Out2); // metres outside the map, 0 on its edge
+			FWeights Wt = CornerWeights(Grid, CI, CJ);
+			float Height;
+			if (Dist <= 0.f)
+			{
+				Height = CornerSurfaceM(Grid, CI, CJ);
+			}
+			else
+			{
+				const float Hills = FMath::SmoothStep(150.f, 1500.f, Dist) * FarHillsM(X, Y);
+				Height = ContentionMapMesh::CornerHeightM(Grid, CI, CJ) + UndulationM(X, Y) * UndulationMask(Wt) + Hills;
+				// Roads and tracks run on out of the map; everything else becomes open country within ~40 m.
+				const float Keep = 1.f - FMath::SmoothStep(0.f, 40.f, Dist);
+				float Open = 1.f;
+				for (int32 K = 0; K < Wt.Num(); ++K)
+				{
+					const TerrainClass Class = static_cast<TerrainClass>(K);
+					if (Class == TerrainClass::Open)
+					{
+						continue;
+					}
+					if (Class != TerrainClass::Road && Class != TerrainClass::Track)
+					{
+						Wt[K] *= Keep;
+					}
+					Open -= Wt[K];
+				}
+				Wt[static_cast<int32>(TerrainClass::Open)] = FMath::Max(0.f, Open);
+			}
+			Out.Vertices.Add(At(X, Y, Height));
+			PushWeights(Out, Wt);
+		}
+	}
+	const int32 Row = Xs.Num();
+	for (int32 J = 0; J + 1 < Ys.Num(); ++J)
+	{
+		for (int32 I = 0; I + 1 < Xs.Num(); ++I)
+		{
+			if (QuadOutside(I, J))
+			{
+				const int32 A = J * Row + I;
+				PushQuad(Out, Index[A], Index[A + 1], Index[A + 1 + Row], Index[A + Row]);
+			}
+		}
+	}
+	AccumulateNormals(Out);
+	return Out;
+}
+} // namespace ContentionTerrain

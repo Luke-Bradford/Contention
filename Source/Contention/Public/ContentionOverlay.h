@@ -21,7 +21,8 @@ enum EOverlay : uint32
 	Los = 1 << 2,      // selected squads: line of sight to every enemy in spotting range, current targets
 	Grid = 1 << 3,     // gameplay grid cells around the screen centre: terrain class, features, foot-impassable
 	SimTime = 1 << 4,  // sim tick, cost of a sim step (last / average / worst over the last second)
-	All = Squads | Spotting | Los | Grid | SimTime,
+	Shots = 1 << 5,    // debug tracer lines and impact markers (off by default: the game view has none, #221)
+	All = Squads | Spotting | Los | Grid | SimTime | Shots,
 };
 
 // Name and one-line description of each overlay, in display order.

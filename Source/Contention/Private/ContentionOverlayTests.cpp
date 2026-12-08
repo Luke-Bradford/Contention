@@ -63,7 +63,7 @@ bool FContentionOverlayDescribeTest::RunTest(const FString&)
 {
 	TestEqual(TEXT("none"), Describe(None), FString(TEXT("none")));
 	TestEqual(TEXT("display order"), Describe(SimTime | Squads | Los), FString(TEXT("squads los simtime")));
-	TestEqual(TEXT("all"), Describe(All), FString(TEXT("squads spotting los grid simtime")));
+	TestEqual(TEXT("all"), Describe(All), FString(TEXT("squads spotting los grid simtime shots")));
 	uint32 Every = 0;
 	for (const FOverlayInfo& Info : GetOverlays())
 	{

@@ -9,6 +9,8 @@
 #include "ContentionHudModel.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
+#include "ContentionMapView.h"
+#include "ContentionOverlay.h"
 #include "ContentionSimSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -172,10 +174,14 @@ void AContentionBattleView::CreateViews()
 
 float AContentionBattleView::GroundAt(FVector2f Metres) const
 {
-	// On a map: the drawn ground's height, straight from the sim's grid (a trace would land on hedges and roofs).
+	// On a map: the drawn ground's height, from the sim's grid as the map view draws it (a trace would land on hedges
+	// and roofs). The lit terrain (#221) adds a small undulation to the sim's heights, so ask the map view.
 	if (const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr)
 	{
-		return ContentionMapMesh::GroundHeightM(*Grid, Metres.X, Metres.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		const AContentionMapView* MapView = Subsystem->GetMapView();
+		const float HeightM = MapView ? MapView->DrawnGroundM(Metres.X, Metres.Y)
+									  : ContentionMapMesh::GroundHeightM(*Grid, Metres.X, Metres.Y);
+		return HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 	}
 	const FVector From = ContentionCoords::ToWorld(Metres, 500000.0);
 	const FVector To(From.X, From.Y, -500000.0);
@@ -388,6 +394,9 @@ void AContentionBattleView::DrawEvents(float Now)
 			const float T = Along > 0.f ? 1.f - FVector2f(B.x - P.X, B.y - P.Y).Size() / Along : 1.f;
 			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ, To.GroundZ, T) + 100.f);
 		}
+		// Debug lines and markers are an overlay (`Contention.Overlay shots`), off by default: the game view stays clean
+		// until real tracers and impact effects land (#223).
+		const bool bDebugShots = ContentionOverlay::IsOn(ContentionOverlay::Shots);
 		if (E.type == simcore::CombatEventType::Shot)
 		{
 			// A shooter the player cannot see (hud.md 8.3): only the last stretch before the target, so the player sees
@@ -407,13 +416,13 @@ void AContentionBattleView::DrawEvents(float Now)
 				Start = FMath::Lerp(Muzzle, Impact, T);
 				++TracersClipped;
 			}
-			if (!Start.Equals(Impact, 1.f))
+			if (bDebugShots && !Start.Equals(Impact, 1.f))
 			{
 				DrawDebugLine(GetWorld(), Start, Impact, Heavy ? FColor(255, 190, 90) : FColor(255, 230, 160), false,
 					Heavy ? 0.12f : 0.05f, 0, Heavy ? 6.f : 1.5f);
 			}
 			RecentShots.Add({Now, Impact}); // the receiving end: shots span hundreds of metres of empty ground
-			++TracersDrawn;
+			++TracersDrawn; // counted with the overlay off too: the run summary tallies shots presented
 			FSoldierView& Shooter = Views[E.shooter];
 			if (Shooter.Body && Sim->soldierAlive(E.shooter))
 			{
@@ -422,15 +431,18 @@ void AContentionBattleView::DrawEvents(float Now)
 				Shooter.PoseUntil = Now + 1.5f;
 			}
 		}
-		else if (E.type == simcore::CombatEventType::Hit && Heavy)
+		else if (E.type == simcore::CombatEventType::Hit && Heavy && bDebugShots)
 		{
 			DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
 		}
 		else if (E.type == simcore::CombatEventType::CoverHit)
 		{
 			// Placeholder dust and sparks on the cover (#125); no hit reaction on the soldier.
-			DrawDebugSphere(GetWorld(), Impact, Heavy ? 120.f : 35.f, 8, FColor(200, 180, 140), false, 0.3f, 0, 2.f);
-			DrawDebugPoint(GetWorld(), Impact, Heavy ? 14.f : 8.f, FColor(255, 220, 120), false, 0.15f);
+			if (bDebugShots)
+			{
+				DrawDebugSphere(GetWorld(), Impact, Heavy ? 120.f : 35.f, 8, FColor(200, 180, 140), false, 0.3f, 0, 2.f);
+				DrawDebugPoint(GetWorld(), Impact, Heavy ? 14.f : 8.f, FColor(255, 220, 120), false, 0.15f);
+			}
 			++CoverHitsDrawn;
 		}
 	}
