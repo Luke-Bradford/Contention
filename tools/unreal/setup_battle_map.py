@@ -36,9 +36,8 @@ MAP_PATH = "/Game/Maps/Battle"
 LAYERS = [
     {"name": "open", "set": "Grass004", "tile": 3.0, "tint": (0.62, 0.62, 0.46), "rough": 0.8, "weight": None},
     {"name": "field", "set": "Ground106", "tile": 4.5, "tint": (0.62, 0.55, 0.48), "rough": 0.75, "weight": ("vc", "R")},
-    # No trees until #222: the wood is dark undergrowth for now, so it still reads as a wood from above. #222 swaps in
-    # the leaf-litter floor (ScatteredLeaves009) under real trees.
-    {"name": "forest", "set": "Grass001", "tile": 3.5, "tint": (0.40, 0.44, 0.34), "rough": 0.85,
+    # Wet leaf litter and needles under the trees (#222, dressing.json woods -> leaf_litter).
+    {"name": "forest", "set": "ScatteredLeaves009", "tile": 3.0, "tint": (0.30, 0.28, 0.26), "rough": 0.8,
      "weight": ("vc", "G")},
     {"name": "marsh", "set": "Ground109", "tile": 4.0, "tint": (0.36, 0.40, 0.30), "rough": 0.35, "weight": ("vc", "B")},
     {"name": "urban", "set": "Concrete047A", "tile": 4.0, "tint": (0.62, 0.60, 0.56), "rough": 0.65, "weight": ("vc", "A")},
@@ -56,9 +55,12 @@ LOOK = {
     "dry_patch_gain": 3.0,        # lower = softer edges to those stretches
     "specular": 0.35,
     "far_tile_scale": 5.3,        # second, larger sample of each layer to break up repeats
-    "sun_pitch": -32.0, "sun_yaw": 145.0, "sun_lux": 3.5, "sun_source_angle": 20.0,
+    # Overcast (#222 review of #221: shadows read as hard sun): a weak sun with a very wide source, so shadows are only
+    # soft darkening near what casts them; the sky light carries the scene.
+    "sun_pitch": -40.0, "sun_yaw": 145.0, "sun_lux": 1.0, "sun_source_angle": 60.0,
     "sun_colour": (0.92, 0.95, 1.0),
-    "sky_light_intensity": 1.4,
+    "sun_shadow_amount": 0.4,
+    "sky_light_intensity": 2.6,
     "fog_density": 0.008, "fog_falloff": 0.15, "fog_inscatter": (0.50, 0.55, 0.62),
     "fog_start_cm": 2000.0, "volumetric_fog_extinction": 0.6,
     "cloud_layer_bottom_km": 1.2, "cloud_layer_height_km": 4.0,
@@ -321,6 +323,8 @@ def build_map():
     setp(sc, intensity=L["sun_lux"], light_source_angle=L["sun_source_angle"], atmosphere_sun_light=True,
          light_color=unreal.Color(*[int(c * 255) for c in L["sun_colour"]], a=255),
          mobility=unreal.ComponentMobility.MOVABLE, cast_cloud_shadows=True)
+    # Lighter shadows than a clear day: under cloud the sky fills them in.
+    setp(sc, shadow_amount=L["sun_shadow_amount"])
     spawn(unreal.SkyAtmosphere)
     sky = spawn(unreal.SkyLight, (0, 0, 2000))
     skc = sky.get_component_by_class(unreal.SkyLightComponent)

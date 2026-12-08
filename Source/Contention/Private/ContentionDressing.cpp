@@ -1,0 +1,768 @@
+#include "ContentionDressing.h"
+
+#include "Dom/JsonObject.h"
+#include "Math/RandomStream.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "simcore/map.h"
+
+namespace ContentionDressing
+{
+namespace
+{
+using simcore::Feature;
+using simcore::TerrainClass;
+
+constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+constexpr float CellAreaM2 = CellM * CellM;
+
+// How each plan asset this pass draws is drawn: mesh name, variants (<mesh>_0..), scale range. Presentation constants.
+struct FDraw
+{
+	const TCHAR* Asset;
+	const TCHAR* Mesh;
+	int32 Variants;
+	float ScaleMin;
+	float ScaleMax;
+	bool bTree; // a tree in the open keeps 2 cells from buildings
+};
+const FDraw Draws[] = {
+	{TEXT("tree_birch"), TEXT("tree_birch"), 3, 1.05f, 1.45f, true},
+	{TEXT("tree_oak"), TEXT("tree_oak"), 2, 1.1f, 1.4f, true},
+	{TEXT("tree_hornbeam"), TEXT("tree_hornbeam"), 2, 1.0f, 1.3f, true},
+	{TEXT("tree_pine"), TEXT("tree_pine"), 3, 0.85f, 1.1f, true},
+	{TEXT("tree_alder"), TEXT("tree_alder"), 1, 1.0f, 1.3f, true},
+	{TEXT("tree_willow"), TEXT("tree_willow"), 1, 1.1f, 1.3f, true},
+	{TEXT("tree_lime_avenue"), TEXT("tree_lime"), 2, 1.1f, 1.3f, true},
+	{TEXT("tree_yard"), TEXT("tree_lime"), 2, 0.9f, 1.1f, true},
+	{TEXT("tree_fruit"), TEXT("tree_fruit"), 2, 0.9f, 1.2f, true},
+	{TEXT("snag_dead"), TEXT("snag"), 2, 0.8f, 1.2f, true},
+	{TEXT("shrub_understorey"), TEXT("shrub"), 3, 0.9f, 1.1f, false},
+	{TEXT("hedge_standard"), TEXT("tree_oak"), 2, 1.1f, 1.3f, false},
+	{TEXT("gravestone"), TEXT("gravestone"), 2, 0.9f, 1.1f, false},
+	{TEXT("power_pole"), TEXT("pole"), 1, 1.3f, 1.4f, false},
+	{TEXT("street_lamp"), TEXT("lamp"), 1, 1.6f, 1.7f, false},
+	{TEXT("barrel"), TEXT("barrel"), 1, 0.95f, 1.05f, false},
+	{TEXT("tyre"), TEXT("tyre"), 1, 0.9f, 1.1f, false},
+	{TEXT("bin"), TEXT("bin"), 1, 0.95f, 1.05f, false},
+	{TEXT("utility_box"), TEXT("utility_box"), 1, 0.95f, 1.05f, false},
+};
+
+const FDraw* DrawFor(const FString& Asset)
+{
+	for (const FDraw& D : Draws)
+	{
+		if (Asset == D.Asset)
+		{
+			return &D;
+		}
+	}
+	return nullptr;
+}
+
+TArray<FString> Strings(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)
+{
+	TArray<FString> Out;
+	const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+	if (Obj->TryGetArrayField(Field, Arr))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Arr)
+		{
+			Out.Add(V->AsString());
+		}
+	}
+	return Out;
+}
+
+bool Points(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field, std::vector<simcore::MapPoint>& Out)
+{
+	const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+	if (!Obj->TryGetArrayField(Field, Arr))
+	{
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& V : *Arr)
+	{
+		const TArray<TSharedPtr<FJsonValue>>& P = V->AsArray();
+		if (P.Num() != 2)
+		{
+			return false;
+		}
+		Out.push_back({static_cast<std::int64_t>(P[0]->AsNumber()), static_cast<std::int64_t>(P[1]->AsNumber())});
+	}
+	return Out.size() >= 2;
+}
+
+TArray<FIntPoint> ToCells(const std::vector<simcore::CellXY>& In, uint32 GridCells)
+{
+	TArray<FIntPoint> Out;
+	for (const simcore::CellXY& C : In)
+	{
+		if (C.x >= 0 && C.y >= 0 && static_cast<uint32>(C.x) < GridCells && static_cast<uint32>(C.y) < GridCells)
+		{
+			Out.AddUnique(FIntPoint(C.x, C.y));
+		}
+	}
+	return Out;
+}
+
+// Smooth value noise in [0, 1] (presentation only): clumps of pines.
+float Hash01(int32 X, int32 Y, uint32 Seed)
+{
+	uint32 H = static_cast<uint32>(X) * 73856093u ^ static_cast<uint32>(Y) * 19349663u ^ Seed * 83492791u;
+	H ^= H >> 13;
+	H *= 0x5bd1e995u;
+	H ^= H >> 15;
+	return static_cast<float>(H & 0xFFFFFF) / static_cast<float>(0xFFFFFF);
+}
+float ValueNoise(float X, float Y, uint32 Seed)
+{
+	const int32 X0 = FMath::FloorToInt(X), Y0 = FMath::FloorToInt(Y);
+	const float Fx = FMath::SmoothStep(0.f, 1.f, X - X0), Fy = FMath::SmoothStep(0.f, 1.f, Y - Y0);
+	const float A = FMath::Lerp(Hash01(X0, Y0, Seed), Hash01(X0 + 1, Y0, Seed), Fx);
+	const float B = FMath::Lerp(Hash01(X0, Y0 + 1, Seed), Hash01(X0 + 1, Y0 + 1, Seed), Fx);
+	return FMath::Lerp(A, B, Fy);
+}
+
+class FScatterer
+{
+public:
+	FScatterer(const FPlan& InPlan, const FMapLayout& InLayout, const simcore::GameplayGrid& InGrid)
+		: Plan(InPlan), Layout(InLayout), Grid(InGrid), W(static_cast<int32>(InGrid.width())), H(static_cast<int32>(InGrid.height()))
+	{
+		Taken.Init(false, W * H);
+		BuildingDistance = Distance([&](int32 X, int32 Y) { return Feat(X, Y) == Feature::Building; }, 3);
+	}
+
+	FScatter Run()
+	{
+		for (const FArea& Area : Plan.Areas)
+		{
+			const TArray<FIntPoint> Cells = AreaCells(Area);
+			TArray<bool> InArea;
+			InArea.Init(false, W * H);
+			for (const FIntPoint& C : Cells)
+			{
+				InArea[C.Y * W + C.X] = true;
+			}
+			// Metres from the area's edge (to the nearest cell outside it), for band_m.
+			const TArray<float> Depth = Distance([&](int32 X, int32 Y) { return !InArea[Y * W + X]; }, 200);
+			for (const FItem& Item : Area.Items)
+			{
+				PlaceItem(Area, Item, Cells, Depth);
+			}
+		}
+		PlaceHedges();
+		Out.NotDrawn.Sort();
+		return MoveTemp(Out);
+	}
+
+private:
+	Feature Feat(int32 X, int32 Y) const { return Grid.featureAt(static_cast<uint32>(X), static_cast<uint32>(Y)); }
+	TerrainClass Terr(int32 X, int32 Y) const { return Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y)); }
+	bool In(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < W && Y < H; }
+
+	// Chamfer distance (m) from every cell to the nearest cell where Source holds, capped at MaxCells.
+	template <typename F> TArray<float> Distance(F Source, int32 MaxCells) const
+	{
+		const float Inf = (MaxCells + 1) * CellM;
+		TArray<float> D;
+		D.Init(Inf, W * H);
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				if (Source(X, Y))
+				{
+					D[Y * W + X] = 0.f;
+				}
+			}
+		}
+		const float Diag = CellM * UE_SQRT_2;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const int32 Step = Pass == 0 ? 1 : -1;
+			for (int32 Y = Pass == 0 ? 0 : H - 1; Y >= 0 && Y < H; Y += Step)
+			{
+				for (int32 X = Pass == 0 ? 0 : W - 1; X >= 0 && X < W; X += Step)
+				{
+					float& V = D[Y * W + X];
+					for (const FIntPoint N : {FIntPoint(-Step, 0), FIntPoint(0, -Step), FIntPoint(-Step, -Step), FIntPoint(Step, -Step)})
+					{
+						const int32 Nx = X + N.X, Ny = Y + N.Y;
+						if (In(Nx, Ny))
+						{
+							V = FMath::Min(V, D[Ny * W + Nx] + (N.X != 0 && N.Y != 0 ? Diag : CellM));
+						}
+					}
+				}
+			}
+		}
+		return D;
+	}
+
+	TArray<FIntPoint> AreaCells(const FArea& Area) const
+	{
+		TArray<FIntPoint> Cells;
+		TSet<FIntPoint> Seen;
+		auto AddAll = [&](const TArray<FIntPoint>& From) {
+			for (const FIntPoint& C : From)
+			{
+				if (!Seen.Contains(C))
+				{
+					Seen.Add(C);
+					Cells.Add(C);
+				}
+			}
+		};
+		for (const FString& Id : Area.TerrainIds)
+		{
+			if (const TArray<FIntPoint>* C = Layout.Cells.Find(Id))
+			{
+				AddAll(*C);
+			}
+		}
+		for (const FString& Id : Area.FeatureIds)
+		{
+			if (const TArray<FIntPoint>* C = Layout.Cells.Find(Id))
+			{
+				AddAll(*C);
+			}
+		}
+		for (const FString& Class : Area.TerrainClasses)
+		{
+			TArray<FIntPoint> Match;
+			for (int32 Y = 0; Y < H; ++Y)
+			{
+				for (int32 X = 0; X < W; ++X)
+				{
+					if (Class == TEXT("open") && Terr(X, Y) == TerrainClass::Open && Feat(X, Y) == Feature::None)
+					{
+						Match.Add(FIntPoint(X, Y));
+					}
+				}
+			}
+			AddAll(Match);
+		}
+		Cells.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; });
+		return Cells;
+	}
+
+	// Keep-clear rules for rigid objects (map01-dressing.md 2.6): no road, track, water, feature or building cell; one
+	// per cell; trees in the open 2 cells from buildings.
+	bool Clear(int32 X, int32 Y, bool bTree) const
+	{
+		if (!In(X, Y) || Taken[Y * W + X] || Feat(X, Y) != Feature::None)
+		{
+			return false;
+		}
+		const TerrainClass T = Terr(X, Y);
+		if (T == TerrainClass::Road || T == TerrainClass::Track || T == TerrainClass::Water)
+		{
+			return false;
+		}
+		return !bTree || BuildingDistance[Y * W + X] > 2.f * CellM;
+	}
+
+	void Emit(const FDraw& D, FRandomStream& R, int32 X, int32 Y, float ScaleMul = 1.f, float Jitter = 0.8f)
+	{
+		Emit(D, R, FVector2f((X + 0.5f) * CellM + R.FRandRange(-Jitter, Jitter), (Y + 0.5f) * CellM + R.FRandRange(-Jitter, Jitter)),
+			ScaleMul);
+		Taken[Y * W + X] = true;
+	}
+
+	void Emit(const FDraw& D, FRandomStream& R, FVector2f At, float ScaleMul = 1.f)
+	{
+		FInstance I;
+		I.Asset = D.Asset;
+		I.Mesh = FName(*FString::Printf(TEXT("%s_%d"), D.Mesh, R.RandRange(0, D.Variants - 1)));
+		I.AtM = At;
+		I.YawDeg = R.FRandRange(0.f, 360.f);
+		I.Scale = R.FRandRange(D.ScaleMin, D.ScaleMax) * ScaleMul;
+		Out.Instances.Add(I);
+		Out.Placed.FindOrAdd(D.Asset)++;
+	}
+
+	void NotDrawn(const FString& Asset)
+	{
+		Out.NotDrawn.AddUnique(Asset);
+	}
+
+	void PlaceItem(const FArea& Area, const FItem& Item, const TArray<FIntPoint>& Cells, const TArray<float>& Depth)
+	{
+		const FDraw* D = DrawFor(Item.Asset);
+		const FString* Class = Plan.AssetClass.Find(Item.Asset);
+		if (!D || (Class && *Class == TEXT("bulky")))
+		{
+			// Ground cover, decals, walls (drawn from the grid) and bulky props (map01-dressing.md 4) are not scattered.
+			if (!Item.Asset.StartsWith(TEXT("wall_")) && Item.Asset != TEXT("hedge_mass"))
+			{
+				NotDrawn(Item.Asset);
+			}
+			return;
+		}
+		FRandomStream R(static_cast<int32>(HashCombineFast(GetTypeHash(Area.Id), GetTypeHash(Item.Asset)) ^ static_cast<uint32>(Plan.Seed)));
+		auto InBand = [&](const FIntPoint& C) {
+			const float Dm = Depth[C.Y * W + C.X] - CellM / 2;
+			return Dm >= Item.BandFrom && (Item.BandTo < 0.f || Dm < Item.BandTo);
+		};
+		if (Item.PerHa > 0.f || (Item.CoverPct > 0.f && Item.Asset == TEXT("shrub_understorey")))
+		{
+			// Density: each cell in band draws its chance from its own share of a hectare.
+			float P = Item.PerHa > 0.f ? Item.PerHa * CellAreaM2 / 10000.f : Item.CoverPct / 100.f * CellAreaM2 / 4.9f;
+			// Shrub height grows with depth (map01-dressing.md 2.3: <= 1.0 m, <= 1.5 m, up to 2.5 m on a ~1.7 m mesh).
+			const float ShrubScale = Item.BandTo < 0.f ? 1.25f : (Item.BandTo <= 10.f ? 0.6f : 0.85f);
+			for (const FIntPoint& C : Cells)
+			{
+				if (!InBand(C) || !Clear(C.X, C.Y, D->bTree))
+				{
+					continue;
+				}
+				float Pc = P;
+				if (Item.Asset == TEXT("tree_pine"))
+				{
+					Pc *= ValueNoise(C.X * CellM / 28.f, C.Y * CellM / 28.f, Plan.Seed) > 0.45f ? 1.8f : 0.15f; // clumps
+				}
+				else if (Item.Asset == TEXT("tree_birch") && Item.PerHa > 1.f)
+				{
+					Pc *= Depth[C.Y * W + C.X] < 12.f ? 1.8f : 0.7f; // favours the edge
+				}
+				if (R.FRand() < Pc)
+				{
+					Emit(*D, R, C.X, C.Y, Item.Asset == TEXT("shrub_understorey") ? ShrubScale : 1.f);
+				}
+			}
+			return;
+		}
+		if (Item.Count > 0)
+		{
+			TArray<FIntPoint> Pool;
+			for (const FIntPoint& C : SpecialPool(Area, Item, Cells, Depth))
+			{
+				if (InBand(C) && Clear(C.X, C.Y, D->bTree))
+				{
+					Pool.Add(C);
+				}
+			}
+			for (int32 N = 0; N < Item.Count && Pool.Num() > 0; ++N)
+			{
+				const int32 Pick = R.RandRange(0, Pool.Num() - 1);
+				const FIntPoint C = Pool[Pick];
+				Pool.RemoveAtSwap(Pick);
+				if (Clear(C.X, C.Y, D->bTree))
+				{
+					Emit(*D, R, C.X, C.Y, 1.f, Item.Asset == TEXT("gravestone") ? 0.2f : 0.8f);
+				}
+			}
+			return;
+		}
+		if (Item.SpacingM > 0.f)
+		{
+			PlaceAlongLines(Area, Item, *D, R);
+			return;
+		}
+		NotDrawn(Item.Asset);
+	}
+
+	// Cells a counted item may go in, by the plan's rule for it.
+	TArray<FIntPoint> SpecialPool(const FArea& Area, const FItem& Item, const TArray<FIntPoint>& Cells, const TArray<float>& Depth) const
+	{
+		TArray<FIntPoint> Pool;
+		if (Item.Asset == TEXT("gravestone") || (Item.Asset == TEXT("tree_lime_avenue")))
+		{
+			// The churchyard, between its wall and the church.
+			for (const TPair<FString, TArray<FIntPoint>>& P : Layout.Cells)
+			{
+				if (P.Key.EndsWith(TEXT("#inside")) && P.Key.Contains(TEXT("church")))
+				{
+					Pool.Append(P.Value);
+				}
+			}
+			return Pool;
+		}
+		for (const FIntPoint& C : Cells)
+		{
+			const TerrainClass T = Terr(C.X, C.Y);
+			bool bNearWater = false;
+			for (int32 Dy = -2; Dy <= 2; ++Dy)
+			{
+				for (int32 Dx = -2; Dx <= 2; ++Dx)
+				{
+					bNearWater |= In(C.X + Dx, C.Y + Dy) && Terr(C.X + Dx, C.Y + Dy) == TerrainClass::Water;
+				}
+			}
+			if (Item.Asset == TEXT("tree_willow") && !bNearWater)
+			{
+				continue; // pond bank
+			}
+			if (Item.Asset == TEXT("tree_alder") && Depth[C.Y * W + C.X] > 6.f)
+			{
+				continue; // along the edge
+			}
+			if (Area.Id == TEXT("village") && T != TerrainClass::Urban)
+			{
+				continue;
+			}
+			Pool.Add(C);
+		}
+		return Pool;
+	}
+
+	void PlaceAlongLines(const FArea& Area, const FItem& Item, const FDraw& D, FRandomStream& R)
+	{
+		for (const FString& Id : Area.TerrainIds)
+		{
+			const TArray<FVector2f>* Line = Layout.Lines.Find(Id);
+			if (!Line || Line->Num() < 2 || (Id == TEXT("track_ridge") && Item.Asset == TEXT("power_pole")))
+			{
+				continue; // track_ridge has no pole line (dressing.json tracks: track_farm only)
+			}
+			const float HalfRoadM = (Layout.HalfWidthCells.FindRef(Id) + 0.5f) * CellM;
+			TArray<float> Offsets;
+			if (Item.Asset == TEXT("tree_lime_avenue"))
+			{
+				Offsets = {HalfRoadM + 4.f, -(HalfRoadM + 4.f)}; // both sides, 4 m outside the road cells
+			}
+			else if (Item.Asset == TEXT("power_pole"))
+			{
+				Offsets = {Id.StartsWith(TEXT("track")) ? 4.f : 8.f}; // west of the road (left going north) / north of the track
+			}
+			else
+			{
+				NotDrawn(Item.Asset);
+				return;
+			}
+			float Carry = Item.SpacingM * 0.5f;
+			for (int32 I = 0; I + 1 < Line->Num(); ++I)
+			{
+				const FVector2f A = (*Line)[I], B = (*Line)[I + 1];
+				const float Len = FVector2f::Distance(A, B);
+				const FVector2f U = (B - A) / FMath::Max(Len, 1e-3f);
+				FVector2f Left(-U.Y, U.X);
+				for (float S = Carry; S < Len; S += Item.SpacingM)
+				{
+					for (float Off : Offsets)
+					{
+						FVector2f Side = Left;
+						if (Item.Asset == TEXT("power_pole") && Id.StartsWith(TEXT("track")) && Left.Y < 0.f)
+						{
+							Side = -Left; // north of the track
+						}
+						if (Item.Asset == TEXT("power_pole") && !Id.StartsWith(TEXT("track")) && Left.X > 0.f)
+						{
+							Side = -Left; // west of the road
+						}
+						const FVector2f P = A + U * S + Side * Off;
+						const int32 X = FMath::FloorToInt(P.X / CellM), Y = FMath::FloorToInt(P.Y / CellM);
+						if (!Clear(X, Y, false) || NearGapOrVillage(X, Y, Item.Asset))
+						{
+							continue;
+						}
+						Emit(D, R, P);
+						Taken[Y * W + X] = true;
+						if (Item.Asset == TEXT("power_pole") && Terr(X, Y) == TerrainClass::Urban)
+						{
+							// Street lamps hang on the west-side poles in the village (dressing.json village).
+							if (const FDraw* Lamp = DrawFor(TEXT("street_lamp")))
+							{
+								Emit(*Lamp, R, P + Side * -0.4f);
+								Out.Instances.Last().YawDeg = FMath::RadiansToDegrees(FMath::Atan2(-Side.Y, -Side.X));
+							}
+						}
+					}
+				}
+				Carry = FMath::Fmod(Carry - Len, Item.SpacingM);
+				if (Carry < 0.f)
+				{
+					Carry += Item.SpacingM;
+				}
+			}
+		}
+	}
+
+	// Avenue trees skip the village and the cell either side of a hedge or wall gap (map01-dressing.md 2.6).
+	bool NearGapOrVillage(int32 X, int32 Y, const FString& Asset) const
+	{
+		if (Asset != TEXT("tree_lime_avenue"))
+		{
+			return false;
+		}
+		for (int32 Dy = -2; Dy <= 2; ++Dy)
+		{
+			for (int32 Dx = -2; Dx <= 2; ++Dx)
+			{
+				if (!In(X + Dx, Y + Dy))
+				{
+					continue;
+				}
+				const Feature F = Feat(X + Dx, Y + Dy);
+				if (F == Feature::Hedge || F == Feature::Wall || Terr(X + Dx, Y + Dy) == TerrainClass::Urban
+					|| Terr(X + Dx, Y + Dy) == TerrainClass::Track)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// Hedge mass on every hedge cell and nowhere else (map01-dressing.md 2.1), laid along its line; a standard tree
+	// about every 40 m inside the hedge cells.
+	void PlaceHedges()
+	{
+		const FItem* Standard = nullptr;
+		for (const FArea& A : Plan.Areas)
+		{
+			for (const FItem& I : A.Items)
+			{
+				if (I.Asset == TEXT("hedge_standard"))
+				{
+					Standard = &I;
+				}
+			}
+		}
+		FRandomStream R(static_cast<int32>(GetTypeHash(FString(TEXT("hedge_mass"))) ^ static_cast<uint32>(Plan.Seed)));
+		const FDraw* Tree = DrawFor(TEXT("hedge_standard"));
+		const int32 Every = Standard && Standard->SpacingM > 0.f ? FMath::Max(1, FMath::RoundToInt(Standard->SpacingM / CellM)) : 0;
+		int32 Count = 0;
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				if (Feat(X, Y) != Feature::Hedge)
+				{
+					continue;
+				}
+				const bool bAlongX = (In(X + 1, Y) && Feat(X + 1, Y) == Feature::Hedge) || (In(X - 1, Y) && Feat(X - 1, Y) == Feature::Hedge);
+				FInstance I;
+				I.Asset = TEXT("hedge_mass");
+				I.Mesh = FName(*FString::Printf(TEXT("hedge_%d"), R.RandRange(0, 3)));
+				I.AtM = FVector2f((X + 0.5f) * CellM + R.FRandRange(-0.15f, 0.15f), (Y + 0.5f) * CellM + R.FRandRange(-0.15f, 0.15f));
+				I.YawDeg = (bAlongX ? 0.f : 90.f) + (R.FRand() < 0.5f ? 180.f : 0.f);
+				I.Scale = R.FRandRange(0.95f, 1.05f);
+				I.ScaleZ = R.FRandRange(0.88f, 1.0f); // mass top 1.8-2.2 m (features.csv 2.0 m)
+				I.bSim = true;
+				Out.Instances.Add(I);
+				Out.Placed.FindOrAdd(TEXT("hedge_mass"))++;
+				if (Every > 0 && Tree && (Count++ % Every) == Every / 2 && !Taken[Y * W + X])
+				{
+					Emit(*Tree, R, I.AtM);
+					Taken[Y * W + X] = true;
+				}
+			}
+		}
+	}
+
+	const FPlan& Plan;
+	const FMapLayout& Layout;
+	const simcore::GameplayGrid& Grid;
+	const int32 W;
+	const int32 H;
+	TArray<bool> Taken;
+	TArray<float> BuildingDistance;
+	FScatter Out;
+};
+} // namespace
+
+bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
+{
+	Out = FPlan();
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid())
+	{
+		Error = TEXT("not JSON");
+		return false;
+	}
+	Root->TryGetStringField(TEXT("map"), Out.Map);
+	Root->TryGetNumberField(TEXT("seed"), Out.Seed);
+	const TSharedPtr<FJsonObject>* Assets = nullptr;
+	if (Root->TryGetObjectField(TEXT("assets"), Assets))
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& A : (*Assets)->Values)
+		{
+			FString Class;
+			const TSharedPtr<FJsonObject>* Obj = nullptr;
+			if (A.Value->TryGetObject(Obj) && (*Obj)->TryGetStringField(TEXT("class"), Class))
+			{
+				Out.AssetClass.Add(A.Key, Class);
+			}
+		}
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Areas = nullptr;
+	if (!Root->TryGetArrayField(TEXT("areas"), Areas))
+	{
+		Error = TEXT("no areas");
+		return false;
+	}
+	for (const TSharedPtr<FJsonValue>& V : *Areas)
+	{
+		const TSharedPtr<FJsonObject> A = V->AsObject();
+		const TSharedPtr<FJsonObject>* Where = nullptr;
+		if (!A.IsValid() || !A->TryGetObjectField(TEXT("where"), Where))
+		{
+			Error = TEXT("area without where");
+			return false;
+		}
+		FArea Area;
+		A->TryGetStringField(TEXT("id"), Area.Id);
+		Area.TerrainIds = Strings(*Where, TEXT("terrain_ids"));
+		Area.FeatureIds = Strings(*Where, TEXT("feature_ids"));
+		Area.TerrainClasses = Strings(*Where, TEXT("terrain_classes"));
+		const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+		if (A->TryGetArrayField(TEXT("items"), Items))
+		{
+			for (const TSharedPtr<FJsonValue>& IV : *Items)
+			{
+				const TSharedPtr<FJsonObject> I = IV->AsObject();
+				FItem Item;
+				I->TryGetStringField(TEXT("asset"), Item.Asset);
+				I->TryGetNumberField(TEXT("per_ha"), Item.PerHa);
+				I->TryGetNumberField(TEXT("spacing_m"), Item.SpacingM);
+				I->TryGetNumberField(TEXT("cover_pct"), Item.CoverPct);
+				I->TryGetNumberField(TEXT("count"), Item.Count);
+				const TArray<TSharedPtr<FJsonValue>>* Band = nullptr;
+				if (I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2)
+				{
+					Item.BandFrom = static_cast<float>((*Band)[0]->AsNumber());
+					Item.BandTo = (*Band)[1]->IsNull() ? -1.f : static_cast<float>((*Band)[1]->AsNumber());
+				}
+				Area.Items.Add(Item);
+			}
+		}
+		Out.Areas.Add(MoveTemp(Area));
+	}
+	const TArray<TSharedPtr<FJsonValue>>* Buildings = nullptr;
+	if (Root->TryGetArrayField(TEXT("buildings"), Buildings))
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Buildings)
+		{
+			const TSharedPtr<FJsonObject> B = V->AsObject();
+			FString Id;
+			FBuildingPlan Plan;
+			if (!B.IsValid() || !B->TryGetStringField(TEXT("id"), Id) || !B->TryGetStringField(TEXT("look"), Plan.Look))
+			{
+				Error = TEXT("building without id or look");
+				return false;
+			}
+			const TArray<TSharedPtr<FJsonValue>>* Entrances = nullptr;
+			if (B->TryGetArrayField(TEXT("entrances"), Entrances))
+			{
+				for (const TSharedPtr<FJsonValue>& EV : *Entrances)
+				{
+					const TSharedPtr<FJsonObject> E = EV->AsObject();
+					FString Side, Kind;
+					const TArray<TSharedPtr<FJsonValue>>* Cell = nullptr;
+					ContentionBuildingMesh::FEntrance En;
+					if (!E->TryGetStringField(TEXT("side"), Side) || !ContentionBuildingMesh::ParseSide(Side, En.Side)
+						|| !E->TryGetStringField(TEXT("kind"), Kind) || !E->TryGetArrayField(TEXT("cell"), Cell) || Cell->Num() != 2)
+					{
+						Error = FString::Printf(TEXT("building %s: bad entrance"), *Id);
+						return false;
+					}
+					En.Kind = FName(*Kind);
+					En.Cell = FIntPoint(static_cast<int32>((*Cell)[0]->AsNumber()), static_cast<int32>((*Cell)[1]->AsNumber()));
+					Plan.Entrances.Add(En);
+				}
+			}
+			Out.Buildings.Add(Id, MoveTemp(Plan));
+		}
+	}
+	return true;
+}
+
+bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FString& Error)
+{
+	Out = FMapLayout();
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid())
+	{
+		Error = TEXT("not JSON");
+		return false;
+	}
+	auto Read = [&](const TCHAR* Field, bool bFeatures) {
+		const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+		if (!Root->TryGetArrayField(Field, Arr))
+		{
+			return;
+		}
+		for (const TSharedPtr<FJsonValue>& V : *Arr)
+		{
+			const TSharedPtr<FJsonObject> O = V->AsObject();
+			FString Id;
+			if (!O.IsValid() || !O->TryGetStringField(TEXT("id"), Id))
+			{
+				continue;
+			}
+			if (bFeatures)
+			{
+				FString Type;
+				O->TryGetStringField(TEXT("type"), Type);
+				Out.FeatureType.Add(Id, Type);
+			}
+			std::vector<simcore::MapPoint> Pts;
+			if (Points(O, TEXT("polygon"), Pts))
+			{
+				Out.Cells.Add(Id, ToCells(simcore::polygonCells(Pts, GridCells), GridCells));
+				continue;
+			}
+			Pts.clear();
+			if (Points(O, TEXT("line"), Pts))
+			{
+				Out.Cells.Add(Id, ToCells(simcore::lineCells(Pts), GridCells));
+				TArray<FVector2f>& L = Out.Lines.Add(Id);
+				for (const simcore::MapPoint& P : Pts)
+				{
+					L.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
+				}
+				double Half = 0.0;
+				if (O->TryGetNumberField(TEXT("half_width_cells"), Half))
+				{
+					Out.HalfWidthCells.Add(Id, static_cast<float>(Half));
+				}
+				if (Pts.size() >= 4 && Pts.front().x == Pts.back().x && Pts.front().y == Pts.back().y)
+				{
+					Out.Cells.Add(Id + TEXT("#inside"), ToCells(simcore::polygonCells(Pts, GridCells), GridCells));
+				}
+			}
+		}
+	};
+	Read(TEXT("terrain"), false);
+	Read(TEXT("features"), true);
+	return true;
+}
+
+FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid)
+{
+	return FScatterer(Plan, Layout, Grid).Run();
+}
+
+TMap<FString, FString> WallAssets(const FPlan& Plan, const FMapLayout& Layout)
+{
+	TMap<FString, FString> Out;
+	for (const TPair<FString, FString>& F : Layout.FeatureType)
+	{
+		if (F.Value != TEXT("wall"))
+		{
+			continue;
+		}
+		FString Asset = Plan.AssetClass.Contains(F.Key) ? F.Key : FString();
+		for (const FArea& A : Plan.Areas)
+		{
+			if (!Asset.IsEmpty() || !A.FeatureIds.Contains(F.Key))
+			{
+				continue;
+			}
+			for (const FItem& I : A.Items)
+			{
+				// The area's wall asset that is not itself a wall's own (wall_churchyard is the churchyard's).
+				if (I.Asset.StartsWith(TEXT("wall_")) && I.Asset != TEXT("wall_pier") && !Layout.FeatureType.Contains(I.Asset))
+				{
+					Asset = I.Asset;
+				}
+			}
+		}
+		Out.Add(F.Key, Asset.IsEmpty() ? FString(TEXT("wall_fieldstone")) : Asset);
+	}
+	return Out;
+}
+} // namespace ContentionDressing

@@ -41,6 +41,9 @@ public:
 	void SetHeight(float HeightMetres);
 	// Jumps the focus to a sim point (metres) and turns follow off; with a yaw, turns the view to it too. For console.
 	void LookAt(FVector2f SimMetres, TOptional<float> YawDegrees);
+	// Overrides the band's pitch (degrees, -89..-2), e.g. for a low-angle horizon screenshot; unset = the bands' pitch.
+	// For console checks only: the player's zoom never sets it.
+	void SetPitchOverride(TOptional<float> PitchDegrees) { PitchOverride = PitchDegrees; }
 
 private:
 	void BuildInput();
@@ -64,6 +67,7 @@ private:
 	float Yaw = 0.f;
 	float Height = 0.f;       // metres above the focus, eased towards TargetHeight
 	float TargetHeight = 0.f; // metres
+	TOptional<float> PitchOverride; // Contention.CameraPitch
 	int32 Band = INDEX_NONE;  // nearest zoom band, for the log line when it changes
 	bool bFollow = false;
 	bool bEdgePan = false;

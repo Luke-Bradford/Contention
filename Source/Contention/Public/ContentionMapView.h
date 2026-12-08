@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionBuildingMesh.h"
+#include "ContentionDressing.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
 
@@ -17,6 +19,9 @@ class UStaticMesh;
 // - hedges and walls: one block per feature cell of the sim's grid, so gaps are exactly where the sim has them;
 // - buildings: each map polygon extruded to its height, coloured by kind;
 // - start zones: outlines in the side's faction colour (data/factions.json "colour").
+// With the dressing assets (#222, tools/unreal/setup_dressing.py) and data/maps/<map>/dressing.json, hedges, walls and
+// buildings are drawn as real objects on exactly the same cells (ContentionBuildingMesh, ContentionDressing), and trees,
+// poles and props are scattered by the plan's rules. Without them: the grey box above.
 // Everything is read from UContentionSimSubsystem (grid, building list, scenario sides) when the actor begins play; no
 // map file is parsed here, and nothing here feeds back into the sim (CLAUDE.md rule 3). Only the ground has collision,
 // for camera height and the player's clicks.
@@ -43,6 +48,12 @@ private:
 	void BuildFeatures();
 	void BuildBuildings();
 	void BuildStartZones();
+	bool LoadDressing();     // plan, map layout and materials; false = grey box
+	void BuildWalls();
+	void BuildScatter();     // hedge mass, trees, poles, props
+	UMaterialInterface* SurfaceMaterial(FName SurfaceName);
+	UProceduralMeshComponent* NewSurfaceMesh(const TCHAR* Name, const ContentionBuildingMesh::FSurfaces& Surfaces,
+		FName TintSurface = NAME_None, const FLinearColor& Tint = FLinearColor::White);
 	UMaterialInterface* Tinted(const FLinearColor& Colour);
 	UInstancedStaticMeshComponent* NewBlocks(const FLinearColor& Colour);
 
@@ -53,4 +64,9 @@ private:
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
+	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> SurfaceMaterials;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> DressingMeshes;
+	bool bDressed = false;
+	ContentionDressing::FPlan Plan;
+	ContentionDressing::FMapLayout Layout;
 };

@@ -289,7 +289,8 @@ void AContentionCameraPawn::UpdateFocus(float DeltaSeconds, FVector2D Pan)
 
 void AContentionCameraPawn::PlaceEye()
 {
-	const float Pitch = ContentionCamera::PitchForHeight(Settings->Bands, Height);
+	const float Pitch = PitchOverride.IsSet() ? PitchOverride.GetValue()
+											  : ContentionCamera::PitchForHeight(Settings->Bands, Height);
 	const FVector Dir = FRotator(Pitch, Yaw, 0.f).Vector();
 	const float Distance = Height * CmPerMetre / FMath::Sin(FMath::DegreesToRadians(-Pitch));
 	FVector Eye = Focus - Dir * Distance;
@@ -392,6 +393,25 @@ FAutoConsoleCommandWithWorldAndArgs CameraFollowCommand(TEXT("Contention.CameraF
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraFollow <0|1> (in a game with the RTS camera)"));
+		}
+	}));
+FAutoConsoleCommandWithWorldAndArgs CameraPitchCommand(TEXT("Contention.CameraPitch"),
+	TEXT("Contention.CameraPitch <degrees|off>: hold the RTS camera at this pitch (-89..-2, e.g. -6 for a horizon "
+		 "shot) instead of its zoom band's; off returns to the bands."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		float Pitch = 0.f;
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			Cam->SetPitchOverride({});
+		}
+		else if (Cam && Args.Num() == 1 && LexTryParseString(Pitch, *Args[0]) && Pitch >= -89.f && Pitch <= -2.f)
+		{
+			Cam->SetPitchOverride(Pitch);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraPitch <-89..-2|off> (in a game with the RTS camera)"));
 		}
 	}));
 } // namespace

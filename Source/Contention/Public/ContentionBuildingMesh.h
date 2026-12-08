@@ -1,0 +1,139 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "simcore/grid.h"
+
+// Geometry for map 01's buildings and walls as real objects (#222, docs/design/map01-dressing.md 2.2, 2.4, 2.5, 6).
+//
+// Pure functions of the sim's building polygons and wall cells plus the dressing plan's look and entrance data: no file
+// is read here and nothing feeds back into the sim (CLAUDE.md rule 3). AContentionMapView turns each FSurfaces into one
+// procedural mesh, one section per surface, with the material instance /Game/Environment/Dressing/MI_<surface> made by
+// tools/unreal/setup_dressing.py. ContentionBuildingMeshTests.cpp checks the rules below.
+//
+// What matches the sim exactly:
+// - building walls stand on the polygon; the eaves are at height_m, the roof is extra; only eaves and gutters reach
+//   past the polygon (at most EavesOverhangM, and only above 2.5 m), steps and sills at the ground at most 0.3 m;
+// - windows on every facade and every storey (storey = the sim's garrison floor height), about one per 4 m;
+// - one entrance per side, centred on the dressing plan's door cell for that side;
+// - walls: a wall body on every wall cell of the grid and nowhere else, piers at the wall's ends.
+namespace ContentionBuildingMesh
+{
+// Surface names: the C++ side of setup_dressing.py's SURFACES table (material instance MI_<name>).
+namespace Surface
+{
+inline const FName Plaster(TEXT("Plaster"));
+inline const FName PlasterOld(TEXT("PlasterOld"));
+inline const FName Whitewash(TEXT("Whitewash"));
+inline const FName Brick(TEXT("Brick"));
+inline const FName BrickRed(TEXT("BrickRed"));
+inline const FName Fieldstone(TEXT("Fieldstone"));
+inline const FName RoofTiles(TEXT("RoofTiles"));
+inline const FName RoofSheet(TEXT("RoofSheet"));
+inline const FName RoofRust(TEXT("RoofRust"));
+inline const FName ChurchRoof(TEXT("ChurchRoof"));
+inline const FName Boards(TEXT("Boards"));
+inline const FName Door(TEXT("Door"));
+inline const FName Concrete(TEXT("Concrete"));
+inline const FName Frame(TEXT("Frame"));
+inline const FName Glass(TEXT("Glass"));
+inline const FName Opening(TEXT("Opening"));
+} // namespace Surface
+
+inline constexpr float EavesOverhangM = 0.4f;  // past the polygon, above 2.5 m (map01-dressing.md 2.4: up to 0.5)
+inline constexpr float GroundOverhangMaxM = 0.3f; // steps and sills
+inline constexpr float WindowSpacingM = 4.f;   // about every 2 cells
+inline constexpr float SinkM = 0.3f;           // walls start this far below the ground so slopes never show a gap
+
+// One material's triangles. Positions are Unreal world space (cm, lifted by ContentionMapMesh::GroundLiftCm);
+// UVs are metres along the surface (the materials tile in metres); vertex colour red is a shade (1 = clean,
+// lower = grime at the foot of walls, the underside of eaves).
+struct FSurfaceMesh
+{
+	TArray<FVector> Vertices;
+	TArray<FVector> Normals;
+	TArray<FVector2D> Uvs;
+	TArray<FLinearColor> Colours;
+	TArray<int32> Triangles;
+
+	// A quad with corners P (sim metres: x east, y north, z up from the sim's ground), in order around its edge,
+	// facing Facing (sim). Flat-shaded.
+	void AddQuad(const FVector (&P)[4], const FVector2D (&Uv)[4], const FVector& Facing, const float (&Shade)[4]);
+	void AddTriangle(const FVector (&P)[3], const FVector2D (&Uv)[3], const FVector& Facing, float Shade);
+};
+using FSurfaces = TMap<FName, FSurfaceMesh>;
+
+// A box (sim metres) on the ground: base centre BaseCentre, length along Yaw (radians from +x toward +y), width,
+// height; 5 faces (no bottom), metric UVs. Shade darkens its foot.
+void AddBox(FSurfaces& Out, FName SurfaceName, const FVector& BaseCentre, float YawRad, float Length, float Width,
+	float Height, float FootShade = 1.f);
+
+enum class ESide : uint8
+{
+	N,
+	E,
+	S,
+	W
+};
+bool ParseSide(const FString& Text, ESide& Out);
+FVector2f SideNormal(ESide Side); // sim: N = +y
+
+struct FEntrance
+{
+	ESide Side = ESide::N;
+	FName Kind;       // door, big_door, shopfront, entry_window
+	FIntPoint Cell;   // the side's middle door cell (dressing.json buildings -> entrances)
+};
+
+struct FBuildingSpec
+{
+	FString Id;
+	FString Look;              // dressing.json looks key: house_rendered, shop, church, barn_farm, workshop, shed
+	TArray<FVector2f> Polygon; // sim metres, either winding
+	float HeightM = 0.f;       // eaves (map.json height_m)
+	int32 Floors = 1;          // the sim's floors(b)
+	float StoreyM = 3.5f;      // the sim's garrison.floor_height_m
+	float BaseM = 0.f;         // ground height under the lowest corner (m)
+	TArray<FEntrance> Entrances;
+	uint32 Seed = 0;           // from the dressing plan's seed and the building's index: colours, roof, broken glass
+	int32 Variant = 0;         // index among buildings of its look: neighbours get different colours
+};
+
+struct FBuildingResult
+{
+	FSurfaces Surfaces;
+	FName WallSurface;             // takes WallTint
+	FLinearColor WallTint = FLinearColor::White;
+	int32 Windows = 0;             // window openings drawn (entry windows not counted)
+	int32 Entrances = 0;           // entrances drawn
+	float RidgeM = 0.f;            // highest roof point above BaseM
+	FVector2f MinM = FVector2f(TNumericLimits<float>::Max());   // footprint of everything drawn below 2.5 m
+	FVector2f MaxM = FVector2f(-TNumericLimits<float>::Max());
+};
+
+// Builds one building. False (nothing built) if the polygon has fewer than 3 points or no area.
+bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out);
+
+// Wall looks (map01-dressing.md 2.2 table): the dressing plan's wall asset for each wall feature.
+struct FWallStyle
+{
+	FName Body;
+	FName Cap;
+	float ThickM = 0.6f;
+};
+// The style for a dressing.json wall asset key (wall_fieldstone, wall_brick_garden, wall_churchyard); fieldstone for
+// anything else.
+FWallStyle WallStyleFor(const FString& Asset);
+
+struct FWallResult
+{
+	FSurfaces Surfaces;
+	int32 Cells = 0;
+	int32 Piers = 0;
+};
+
+// Walls on every Feature::Wall cell of the grid (nothing elsewhere): a body along each wall neighbour (4-way; a
+// diagonal neighbour only when no shared 4-neighbour is a wall), a cap, and a pier on each end cell (a cell with one
+// wall 4-neighbour), so gaps read as ways through. HeightM is features.csv's wall height.
+FWallResult BuildWalls(const simcore::GameplayGrid& Grid, float HeightM, TFunctionRef<FWallStyle(FIntPoint)> StyleOf,
+	TFunctionRef<float(float, float)> GroundM);
+} // namespace ContentionBuildingMesh
