@@ -290,6 +290,45 @@ def garrison_errors(doc: dict) -> list[str]:
     return errors
 
 
+def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
+    """One error per expected key that is missing and per key that is not expected, both sorted."""
+    keys = set(keys)
+    return [f"{where} has no entry for {what} '{k}'" for k in sorted(expected - keys)] +         [f"{where}: '{k}' is not {what}" for k in sorted(keys - expected)]
+
+
+def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
+               smoke_keys: set[str] | None, faction_ids: set[str] | None) -> list[str]:
+    """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
+    is the terrain classes plus the features.csv ids. `he_weapons` and `smoke_keys` (combat_rules.json
+    he.weapons keys; smoke.sources plus smoke.shells keys) are None when combat_rules.json failed its schema,
+    and `faction_ids` when factions.json did: those checks are skipped rather than report every key."""
+    errors: list[str] = []
+    w = "vfx.json"
+    errors += key_set_errors(f"{w}: weapons", doc["weapons"], weapon_ids, "a weapons.csv id")         # 2
+    for wid, cls in doc["weapons"].items():                                                           # 3
+        if cls not in doc["weapon_classes"]:
+            errors.append(f"{w}: weapons.{wid}: '{cls}' is not a weapon_classes key")
+    for cls, row in doc["weapon_classes"].items():                                                    # 4
+        if row["tracer_every"] > 0 and row["tracer"] is None:
+            errors.append(f"{w}: weapon_classes.{cls}: tracer_every {row['tracer_every']} needs a tracer")
+    errors += key_set_errors(f"{w}: surfaces", doc["surfaces"], surface_ids,                          # 5
+                             "a terrain class or features.csv id")
+    if he_weapons is not None:                                                                        # 6
+        errors += key_set_errors(f"{w}: blasts", doc["blasts"], he_weapons, "a combat_rules.json he weapon")
+    if smoke_keys is not None:                                                                        # 7
+        errors += key_set_errors(f"{w}: smoke", doc["smoke"], smoke_keys,
+                                 "a combat_rules.json smoke source or shell")
+    if faction_ids is not None:                                                                       # 8
+        errors += key_set_errors(f"{w}: tracer_colours", doc["tracer_colours"], faction_ids, "a faction")
+    cam = doc["camera"]                                                                               # 9
+    if not cam["close_max_m"] < cam["far_min_m"]:
+        errors.append(f"{w}: camera.close_max_m {cam['close_max_m']} must be below far_min_m {cam['far_min_m']}")
+    if not cam["shake_full_below_m"] < cam["shake_none_above_m"]:
+        errors.append(f"{w}: camera.shake_full_below_m {cam['shake_full_below_m']} must be below "
+                      f"shake_none_above_m {cam['shake_none_above_m']}")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -412,6 +451,22 @@ def main() -> int:
             if not s_errors:
                 errors.extend(map_checks.scenario_errors(
                     s, sfile.stem.removeprefix("scenario_"), folder.name, m, faction_ids, unit_faction))
+
+    # Combat effects (#245, #255): presentation only (Unreal reads it, simcore never does), but every key
+    # must name a real weapon, surface, blast, smoke and faction so no effect silently falls back.
+    vfx_doc = load_json(DATA / "vfx.json", errors)
+    if vfx_doc is not None:
+        vfx_schema_errors = [f"vfx.json: {'/'.join(map(str, e.path))}: {e.message}"
+                             for e in Draft202012Validator(load_schema("vfx.schema.json")).iter_errors(vfx_doc)]
+        errors.extend(vfx_schema_errors)
+        if not vfx_schema_errors:
+            rules_ok = not rules_schema_errors
+            errors.extend(vfx_errors(
+                vfx_doc, weapon_ids,
+                set(load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | {r["id"] for r in feature_rows},
+                set(rules_doc["he"]["weapons"]) if rules_ok else None,
+                set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
+                faction_ids if schema_ok else None))
 
     if errors:
         print("Data validation FAILED:")
