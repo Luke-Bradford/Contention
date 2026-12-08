@@ -104,8 +104,11 @@ def texture_set(aid):
         return _TEXTURES[aid]
     out = {}
     for key, suffix, kind in (("color", "Color", "color"), ("normal", "NormalDX", "normal"), ("rough", "Roughness", "mask")):
+        source = f"{CC0}/{aid}/{aid}_2K-JPG_{suffix}.jpg"
+        if not os.path.isfile(source):
+            raise SystemExit(f"missing CC0 texture {source}: fetch the set with tools/assets/fetch_cc0.py")
         task = unreal.AssetImportTask()
-        task.filename = f"{CC0}/{aid}/{aid}_2K-JPG_{suffix}.jpg"
+        task.filename = source
         task.destination_path = STREET_DIR
         task.destination_name = f"T_{aid}_{suffix}"
         task.automated = True
@@ -113,6 +116,8 @@ def texture_set(aid):
         task.save = False
         assets.import_asset_tasks([task])
         tex = unreal.load_asset(f"{STREET_DIR}/T_{aid}_{suffix}")
+        if tex is None:
+            raise SystemExit(f"import of {source} made no texture at {STREET_DIR}/T_{aid}_{suffix}")
         if kind == "normal":
             level_rig.setp(tex, compression_settings=unreal.TextureCompressionSettings.TC_NORMALMAP, srgb=False)
         elif kind == "mask":
@@ -214,6 +219,8 @@ def build_map(materials):
     level_rig.open_empty_level(MAP_PATH)
     level_rig.spawn_lighting(STREET_LOOK)
     cube = unreal.load_asset("/Engine/BasicShapes/Cube")  # 1 m, with collision: the camera rides the ground by a trace
+    if cube is None:
+        raise SystemExit("cannot load /Engine/BasicShapes/Cube")
     for i, (surface, cx, cy, sx, sy, height, base) in enumerate(BOXES):
         # Sim metres to world centimetres: north is -Y (ContentionCoords).
         actor = level_rig.spawn(unreal.StaticMeshActor, (cx * 100.0, -cy * 100.0, (base + height / 2.0) * 100.0))

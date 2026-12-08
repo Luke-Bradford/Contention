@@ -12,7 +12,8 @@ Per zone, on display values (sRGB 0..1, as the eye sees the screenshot):
   shadow_rb / light_rb   the same cast in the darkest and the brightest quarter of the zone (split toning)
 A metric passes when the shot is within the tolerance of the reference (TOLERANCE below). The two frames never show
 the same things, so a zone can legitimately differ where its content does (a red roof in one, none in the other):
-the table says where, the reader says why. Exit code 0 when everything passes, 1 otherwise.
+the table says where, the reader says why. Exit code 0 when everything passes, 1 when a metric is off, 2 when an image
+cannot be measured (unreadable, or too small to have zones).
 
 --side writes both images side by side at the same height (reference left) for the visible-gap review.
 --crop-top drops that many pixel rows from the top of the shot first (a HUD bar).
@@ -30,10 +31,24 @@ TOLERANCE = {"luma": 0.04, "p05": 0.04, "p50": 0.05, "p95": 0.06, "sat": 0.035, 
              "shadow_rb": 0.025, "light_rb": 0.025}
 
 
+MIN_SIDE = 64  # pixels: below this a zone has too few rows for percentiles to mean anything
+
+
 def load(path, crop_top=0):
-    img = Image.open(path).convert("RGB")
+    try:
+        img = Image.open(path).convert("RGB")
+    except OSError as e:
+        print(f"grade_compare: cannot read {path}: {e}", file=sys.stderr)
+        sys.exit(2)
+    if crop_top < 0 or crop_top >= img.height:
+        print(f"grade_compare: --crop-top {crop_top} leaves nothing of {path} ({img.height} rows)", file=sys.stderr)
+        sys.exit(2)
     if crop_top:
         img = img.crop((0, crop_top, img.width, img.height))
+    if img.width < MIN_SIDE or img.height < MIN_SIDE:
+        print(f"grade_compare: {path} is {img.width}x{img.height} after cropping; need at least {MIN_SIDE}x{MIN_SIDE}",
+              file=sys.stderr)
+        sys.exit(2)
     return img
 
 

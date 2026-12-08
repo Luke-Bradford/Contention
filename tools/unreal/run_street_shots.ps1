@@ -9,6 +9,7 @@
 #   3 close5    5 m up behind where the lead fireteam will be: visual-target shot 2's camera
 # Then tools/unreal/grade_compare.py prints the per-zone table for view 1 against -Ref and writes, for each view,
 # <view>_vs_concept.png (concept left, game right) for the visible-gap review; grade.json keeps the numbers.
+# Exit code: 0 when view 1's grade is within tolerance in every zone, 1 when the table marks a metric OFF.
 # The concept image is not in git (D:\Tools\refs, generated on the PO's account): without it the shots are still taken.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
@@ -35,5 +36,9 @@ if (-not (Test-Path $Ref)) {
 $tool = Join-Path $PSScriptRoot "grade_compare.py"
 for ($i = 1; $i -lt $views.Count; $i++) {
     python $tool --ref $Ref --shot $run.Stills[$i] --side (Join-Path $Out "$($views[$i])_vs_concept.png") | Out-Null
+    # 0 = within tolerance, 1 = some metric off (expected for these two views: only the sheet is wanted), else a failure.
+    if ($LASTEXITCODE -gt 1) { throw "grade_compare.py failed on $($run.Stills[$i]) (exit $LASTEXITCODE): is numpy and Pillow installed?" }
 }
 python $tool --ref $Ref --shot $run.Stills[0] --side (Join-Path $Out "concept_vs_concept.png") --json (Join-Path $Out "grade.json")
+if ($LASTEXITCODE -gt 1) { throw "grade_compare.py failed on $($run.Stills[0]) (exit $LASTEXITCODE)" }
+exit $LASTEXITCODE  # 0: the concept view's grade is within tolerance everywhere; 1: the table shows where it is not

@@ -72,6 +72,12 @@ function Invoke-ContentionCapture {
 
     if ($Level -ne "") { $LookDev = $true }
     $map = if ($Level -ne "") { "/Game/Maps/$Level" } elseif ($LookDev) { "/Game/Maps/LookDev" } else { "/Game/Maps/Battle" }
+    # The level must have been built (they are made by script, never committed): a missing one would only show as a
+    # run on the engine's default map, a minute later.
+    $mapFile = Join-Path $repo ("Content" + ($map -replace '^/Game', '' -replace '/', '\') + ".umap")
+    if (-not (Test-Path $mapFile)) {
+        throw "capture '$Name': level $map is not built ($mapFile missing); run its tools/unreal/setup_*_map.py first"
+    }
     $launch = @("`"$repo\Contention.uproject`"", $map, "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ContentionBattle",
         "-ContentionSeconds=$Seconds", "-ContentionAt=`"$($Schedule -join ';')`"", "-log")
     if ($LookDev) { $launch += "-ContentionMap=lookdev" }
