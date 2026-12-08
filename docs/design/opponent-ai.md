@@ -28,7 +28,7 @@ the same every time. Realism comes from the order set and the combat rules it us
 | think | one decision pass of a commander (§4.1). Commands are only made in a think |
 | me / enemy | the commander's player P / every other player that owns squads |
 | living squad | a squad of P with at least one living member |
-| line squad | a living squad of P whose unit `role` is `rifle`, `recon` or `engineer`, or a generic (no unit type) squad: the squads that capture. Engineers also breach held houses in an assault (R4b, `engineers.md` §11, #326; not built) |
+| line squad | a living squad of P whose unit `role` is `rifle`, `recon` or `engineer`, or a generic (no unit type) squad: the squads that capture. Engineers also breach held houses in an assault (R4b, `engineers.md` §11, #326; built in #449, opponent commander only: a delegated group never breaches) |
 | team | a living squad of P with role `mg` (support) or `at` (anti-tank) |
 | mortar | a living indirect squad of P (`indirect-fire.md` §1) |
 | fighting vehicle | a living squad of P whose class is `mbt`, `ifv`, `apc`, or `truck` with a weapon |

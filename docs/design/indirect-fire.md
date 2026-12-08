@@ -39,7 +39,7 @@ Shared numbers:
 | `short_crew.cooldown_mult` | 2 | ...fires this many times slower |
 | `posture_exposure` | moving 1.0, halted 0.6, pinned 0.35 | §5.2 |
 | `cover_exposure` | none 1.0, light 0.85, heavy 0.4 | §5.2 |
-| `not_yet` | `["breach_charge"]` | kind-`he` weapons with no rules yet; the engineer who carries one keeps not firing it. `breach_charge` leaves it when its rules land: placed charges, `engineers.md` (#326, data #447) |
+| `not_yet` | `[]` | kind-`he` weapons with no rules yet; a soldier who carries one keeps not firing it. Empty since #448: `breach_charge` was its one entry until placed charges were built (`engineers.md`, #326) |
 
 Per weapon (`he.weapons.<id>`). Indirect:
 
