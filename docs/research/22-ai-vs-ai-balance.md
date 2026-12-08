@@ -116,7 +116,46 @@ that moves in under that fire (US ATP 3-21.8, *Infantry Platoon and Squad*, offe
 and its killing infantry crossing open ground in front of it is what it is for. The real attacker's answer
 is to approach through cover (EDP's wood_nw) or blind it (smoke, S2 #208), not to forbid it.
 
+## 5. Dischargers: "when hit" against "AT soldier close" (#208, PR #294; ruling #291)
+`opponent-ai.md` §7 v1 fired a vehicle's smoke dischargers on (a) "hp fell since the last think" or
+(b) "a spotted enemy AT soldier within 400 m". The sim lane built both and ran T-AI-12 (seeds 1–20):
+
+| Variant | ADC / EDP / draw | Village | Kill-share bound (≤ 2/3) |
+| --- | --- | --- | --- |
+| main at #294's base (no dischargers) | 9 / 9 / 2 (derived) | — | pass: T-AI-12 asserts it and is green in main's CI |
+| (a) + (b), `stage_m` 200 | 9 / 9 / 2 | — | **fails** seeds 9 (32/44) and 14 (35/45) |
+| (a) + (b), `stage_m` 150 | 13 / 5 / 2 | — | not reported (the sweep was judged on wins) |
+| (a) + (b), `stage_m` 175 | 13 / 6 / 1 | — | not reported (the sweep was judged on wins) |
+| (a) + (b), `stage_m` 225 | 12 / 8 / 0 | — | fails one seed |
+| (a) + (b), `stage_m` 250 | 6 / 14 / 0 | — | fails one seed |
+| **(b) only**, `stage_m` 200 | **8 / 9 / 3** | 11 | pass (top 0.57); only seed 17 differs from the base |
+
+The base row is derived, not separately reported: PR #294 states that only seed 17 (an ADC win on the
+base) changed under (b) only, so the base is (b)-only's 8 / 9 / 3 with that one draw back as an ADC win.
+It differs from §1's 10 / 9 / 1 (measured on e2a2d87) because other merges moved main in between.
+Draws are 20 minus the two win counts; PR #294 gave only wins for the `stage_m` sweep. The 150 and
+175 runs fail the each-side-wins-7 bound (EDP 5 and 6). No `stage_m` passes every bound with (a) in.
+
+Why (a) misfires: only ADC's Ardent ever smoked, in 13 of 20 matches at tick ≈ 80, after the Kordan's
+first hit in the ≈ 950 m opening duel. No fresh contact, so T = 50 m ahead of its own hull: the screen
+went up between the two tanks and blocked the Ardent's own next shot (seed 14), or the back-off pulled it
+off its stage point while it was winning (seed 9). Under (b) only, seed 17's Ardent smoked twice at EDP's
+AT team (398 m) and backed off: a draw on time instead of an ADC annihilation.
+
+**Practice.** Armour doctrine treats contact with anti-tank weapons as a drill of its own (the tank
+platoon's contact and action drills, ATP 3-20.15: orient on the threat, move to cover); the old
+"Sagger drill" (AUSA) is a reaction to a seen missile launch at a known point. Both answer a located
+AT threat, not a hit from a distant tank gun, where the gunnery exchange is decided in a few rounds and a
+screen in front of your own gun mostly helps the enemy. That is the rule kept for M1. A refined hit
+trigger (only ATGM hits, or hits from within 400 m) is written down as a candidate in `opponent-ai.md`
+§7.1; it needs per-vehicle "last hit" state in the World and a re-run of T-AI-12.
+
 ## Sources
+- AUSA, "An Ode to the Sagger Drill: Addressing the Modern Anti-Tank Guided Missile Problem Set",
+  https://ausa.org/publications/ode-sagger-drill-addressing-modern-anti-tank-guided-missile-problem-set
+- US Army ATP 3-20.15, *Tank Platoon* (2012), battle and action drills,
+  https://irp.fas.org/doddir/army/atp3-20-15.pdf
+- PR #294 (sim lane, #208): the (a) / (b) runs above, measured on the home server.
 - `simcli` runs listed above; per-kill logs and the scratch switches (VLEASH, ALLIN, ARRIVE, LOSSGO) were in
   a scratch copy of simcore and are not in the repo (the measured outcomes are the record).
 - US Army ATP 3-21.8, *Infantry Platoon and Squad* (2016): the attack's support-by-fire and assault
