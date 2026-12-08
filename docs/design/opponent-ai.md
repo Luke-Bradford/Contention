@@ -9,7 +9,8 @@ are still to build (§12); vehicle dischargers fire on a close AT threat only, n
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
 `formations.md` §10–11 (paths, taking cover). AI vs AI balance on map 01, measured: §14 (#231).
-The player hands groups of their own squads to this commander with a Take or Hold task: `delegation.md` (#268).*
+The player hands groups of their own squads to this commander with a Take or Hold task: `delegation.md` (#268).
+A commander behind or ahead on points sends a second wave (§5.6, #337; build #347).*
 
 Design aim: **a sparring partner for the grey-box, not a genius.** On map 01 it takes the village, keeps a
 squad on its home point, masses its squads before it assaults, pulls pinned squads back, keeps its tank out
@@ -35,6 +36,7 @@ the same every time. Realism comes from the order set and the combat rules it us
 | centroid | mean position of a squad's living members |
 | contact | the commander's memory of one enemy squad (§3.2) |
 | mean suppression | mean `soldierSuppression` over a squad's living suppressible members (`combat.md` §4.4; none → 0) |
+| standing | **behind**, **ahead** or **even** on points, from the point owners at the think (§5.6) |
 | arrived | a squad is `moving == false`, has no path pending, and the tick of its last command from this commander is `< tick()` (the order has run). A careful halt on contact and a `MoveFailed` count as arrived |
 
 ## 2. Where it lives (determinism)
@@ -125,9 +127,9 @@ keeps its job until a rule below changes it; new jobs only fill gaps.
 | Job | Who | Goal |
 | --- | --- | --- |
 | `Guard(H)` | `home_guard_squads` (1) line squads per home point H, not spent | centre of H |
-| `Hold(Q)` | `holders_per_point` (1) line squads per non-home point Q owned by P | centre of Q |
+| `Hold(Q)` | `holders_per_point` (1) line squads per non-home point Q owned by P (behind or ahead on points: only while a fresh contact is near Q, §5.6) | centre of Q |
 | `Reinforce(H)` | up to `reinforce_squads` (1) line squads while home point H is threatened (§5.4) | centre of H |
-| `Spent` | spent line squads and teams | centre of the point owned by P nearest the centroid (ties: file order); none → where it stands |
+| `Spent` | spent line squads and teams (ahead on points, a rested spent line squad with `press_spent_min_men` (2) or more living men rejoins the group instead, §5.6) | centre of the point owned by P nearest the centroid (ties: file order); none → where it stands |
 | `Attack` | every other line squad: **the group** | the plan's stage or slot (§5.3) |
 | `Support` | teams (MG, AT) not spent | §5.5 |
 | `Vehicle` | fighting vehicles | §5.5 |
@@ -136,11 +138,13 @@ keeps its job until a rule below changes it; new jobs only fill gaps.
 
 Filling, each think, in this order:
 1. A squad that died, became spent, or has a job whose point no longer qualifies (a `Hold` point lost)
-   loses that job; spent squads get `Spent`.
+   loses that job; spent squads get `Spent`. Behind or ahead on points, §5.6 changes this rule for spent
+   line squads (ahead only) and for unthreatened `Hold` squads.
 2. `Guard`: for each home point in file order, while it has fewer guards than `home_guard_squads`, take
    the line squad (not spent; job `Attack` or none) whose centroid is nearest the point centre.
 3. `Hold`: for each owned non-home point in file order, while short, take first `Attack` squads whose
-   centroid is inside its circle, nearest first, then any `Attack` squad, nearest first.
+   centroid is inside its circle, nearest first, then any `Attack` squad, nearest first. Behind or ahead
+   on points, a point with no fresh contact near it gets no holder (§5.6).
 4. `Reinforce` (§5.4).
 5. Remaining line squads without a job: `Attack`. Teams: `Support`; vehicles: `Vehicle`; mortars: `Mortar`.
 
@@ -149,7 +153,8 @@ points: line squads get `Attack` with no target (they hold where they stand), an
 
 ### 5.2 Target choice
 Only if the group (`Attack` squads) is not empty. Candidates: every point not owned by P, except an
-enemy-owned point when the group has fewer than `min_squads_enemy_point` (2) squads. With `G` = the
+enemy-owned point when the group has fewer than `min_squads_enemy_point` (2) squads (behind or ahead on
+points: fewer than `second_wave_min_squads` (1), §5.6). With `G` = the
 group's centroid (mean of its squads' centroids) and `a` = `aggression`:
 ```
 threat_cost_m = lerp(aggression_curve.threat_cost_m[0], [1], a)      # normal: lerp(80, 0, 0.5) = 40
@@ -217,6 +222,67 @@ by `retake_bonus_m`.
   **Fun:** without it the Ardent sat alone at ADC's stage point from tick ≈ 900, 2–3 minutes before ADC's
   infantry, and shelled EDP squads walking in the open 415–700 m away; in one seed of 20 it made 33 of the
   match's 39 kills (§14.4).
+
+### 5.6 Second wave: behind or ahead on points (#337)
+**Standing**, worked out at each think before §5.1's rule 1: `mine` = points whose `owner` is P, `theirs`
+= points whose `owner` is another player (neutral points count for nobody; owners are public, §3.1).
+- **behind:** `mine < theirs`;
+- **ahead:** `mine > theirs` and `theirs ≥ 1`;
+- **even:** anything else, including a scenario without `victory`. Nothing below applies.
+
+Tickets and the clock are not read: the point count is what makes tickets bleed (`scenarios.md` §4), so it is
+what the commander answers.
+
+**While behind or ahead:**
+1. **Unthreatened holders join the group.** In rule 1 (§5.1), a `Hold(Q)` squad goes back to `Attack`
+   (point none) when `knownFresh(centre of Q, threat_radius_m)` = 0: no fresh contact within 150 m of Q. In
+   rule 3, a point Q with `knownFresh(centre of Q, threat_radius_m)` = 0 gets no holder. A point with a fresh
+   contact near it keeps its holder, or gets one, exactly as before. `Guard` (home points) and `Reinforce`
+   do not change.
+2. **One squad may go for an enemy point:** in target choice (§5.2), `second_wave_min_squads` (1) replaces
+   `min_squads_enemy_point` (2).
+
+**While ahead only:**
+3. **Spent squads press.** In rule 1, a spent **line** squad with `living ≥ press_spent_min_men` (2) and
+   `now ≥ restUntil` (§6, R1/R4) gets `Attack` (point none) instead of `Spent`. Spent teams stay `Spent`.
+   Checked every think, so the squad is `Spent` again at the first think where P is no longer ahead.
+   `press_spent_min_men` = 0 turns this off.
+
+**Rule 1 with §5.6, per squad in index order, the first that applies:** no living member → no job; spent →
+`Attack` under 3, else `Spent`; `Hold(Q)` and Q's owner is not P → `Attack`; `Hold(Q)` released under 1 →
+`Attack`. Rules 2–5 then run as before (rule 3 with 1's exception). Released squads are in the group at once,
+so the same think's target choice (§5.2) and plan (§5.3) count them; a new target is a new plan with its one
+flank draw (§2).
+
+**What it does.** *Behind*, the commander counter-attacks: the squads it kept on quiet points walk to the
+enemy point that costs least (§5.2: distance, plus 40 m per known enemy man near it), alone if need be, and the
+supports and vehicles follow the plan as always (§5.5). *Ahead*, it presses: the same, plus its rested
+remnants of two or more men, toward the enemy's last points; 3 points to 0 bleeds the loser three times as
+fast (`scenarios.md` §4). *Even* (1–1, or all neutral), nothing changes.
+
+**Why.** **Fun first:** `slice.md` §7 promises minutes 15–30 a comeback window, and a side that has lost the
+village fight must try something; and a player who is ahead must not watch eight minutes of an AI that has
+given up (#337: no kill in the last 5 minutes of 96 slice matches in 100, both commanders sitting still). The
+press gives a player who is behind fights to win at their own point, then an enemy whose squads have left
+theirs. **Realism:** economy of force: a point with no enemy seen near it for 10 s needs no garrison while
+the reserve is needed elsewhere. **The risk is the player's opening:** an unguarded point can be raided by
+squads the AI has not seen; the meter needs 30 s to neutralise it (`scenarios.md` §3), and the AI names a
+holder again once it sees enemies within 150 m of the point (rule 3, a fresh contact). Spent squads of the
+side *behind* do not rejoin: 2–3 man remnants walking into the guns die for nothing (ALLIN, §14.3) and the
+balance moves (§14.6).
+
+**Not for delegation** (`delegation.md`): a group commander's task is the player's order; §5.6 is the
+opponent commander's only.
+
+**Worked example (slice, seed 1; scratch build of main `f1a4942`, `slice.md` §9.3).** EDP takes the
+ridge (tick 5,357), ADC the farm (5,901); ADC's squad 1 (9 men) holds the farm. EDP takes the village at
+10,164: ADC is behind (1 point against 2). No EDP soldier has been seen near the farm, so at the next think
+squad 1 leaves its `Hold` and joins ADC's group, which goes for the village. EDP is now ahead and presses
+toward the farm with what it has left (squad 16, 6–8 men), while its vehicles hold back (§5.5). EDP's
+press dies on the way; ADC neutralises the village at 15,895 and captures it at 16,495. Now ADC is ahead
+(2 against 1): its rested remnants of 2–3 men (squads 0, 3, 4) rejoin and go for the ridge. ADC wins on
+tickets at 28,480, 143 to 0. On main (no §5.6) both commanders sit still after the village fight from
+about tick 12,000 and EDP wins on tickets at 21,600, with fewer men alive than ADC.
 
 ## 6. Tactics: per squad, each think
 In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
@@ -384,6 +450,8 @@ which is the point. Measure it with T-AI-12 before merging.
 | `discharger_back_m` | 100.0 | back-off distance behind the screen (§7): the salvo's screen sits 26–30 m in front of the vehicle on the line to T (`combat.md` §6.4), so 100 m puts the tank about 130 m behind it, and a rocket team that was more than 200 m away is then out of its 300 m range |
 | `face_min_cos` | 0.7071 | Face only when more than 45° off |
 | `reissue_m` | 10.0 | no-churn (§4.3): a new goal within 10 m of the last one is not re-sent; well inside a formation's own spread (5 m spacing), so the squad would stand in the same place anyway |
+| `second_wave_min_squads` | 1 | behind or ahead on points (§5.6), the smallest group that may go for an enemy-owned point. 1: the side behind often has one fresh squad left, and a raid by it is the counter-attack (§14.6: with 2, quiet endings rise from 28 to 42 in 100) |
+| `press_spent_min_men` | 2 | ahead on points (§5.6), a rested spent line squad with at least this many men rejoins the group; 0 = never. 2, a pair, not a lone man: 1 and 2 measure the same (§14.6) |
 
 **Note on `vehicle_standoff_m`:** 150 m is inside the unguided `at_rocket` range (300 m) but outside the
 village's buildings and streets, where an AT team can reach a tank unseen. It keeps the tank from driving
@@ -404,7 +472,8 @@ the AI's commands, not its settings. `Commander::stateHash()` includes the level
   `ATTACK Village STAGE`, `ASSAULT`, `REINFORCE`, `SPENT`, `SUPPORT`, `VEHICLE`, `REST`); the plan's stage
   point S and target ring; each contact as a small cross at `pos` with `men`, faded by age. Read API:
   `Commander::intent()` → per squad {job, point index or none, phase, goal, has goal}, plan {target,
-  phase, S, `u'`, first-arrival tick}, contacts {squad, pos, men, vehicle, seen}.
+  phase, S, `u'`, first-arrival tick}, contacts {squad, pos, men, vehicle, seen}, and `standing` (even,
+  behind, ahead; §5.6). The label adds `BEHIND` or `AHEAD` after the plan's phase while not even.
 - **Who is AI:** in `-ContentionBattle` with a scenario that has `victory`, every side other than the
   local player's is AI by default; `-ContentionNoAI` turns it off (sandbox); `-ContentionAI=0,1` makes
   both sides AI (spectate an AI-vs-AI match). `-ContentionAILevel=NAME` picks a level.
@@ -412,9 +481,9 @@ the AI's commands, not its settings. `Commander::stateHash()` includes the level
 ## 10. Not in M1
 Terrain analysis and influence maps (safest approach, choosing hedges and walls to stand behind: cover at
 halts already does the last few metres); more than one attack group; recon and scout jobs; return-fire
-ambushes; buildings; reinforcements and resources; using tickets and the clock (a losing AI does not get
-more desperate except through `max_wait_s`); difficulty levels other than `normal`; personalities. Each
-is data or one more job later.
+ambushes; buildings; reinforcements and resources; using tickets and the clock (the AI reads the point
+count, §5.6, but not the ticket bars or the time left: at 1–1 with fewer tickets it does not attack);
+difficulty levels other than `normal`; personalities. Each is data or one more job later.
 
 ## 11. Worked example: map 01, AI as EDP (player 1), passive ADC
 Demo forces (`scenario_demo.json`): EDP squads 7–10 rifle at (180, 964), (400, 964), (640, 964),
@@ -453,6 +522,11 @@ farm; village neutral.
   T-AI-13; T-AI-12 with bound 4's new wording. Moves the AI vs AI reference hash (commands change), no
   World change. `stage_m` stays 200 m; re-centring to 190 m was a design follow-up after it merged (§14.4), closed by
   #327: 200 m stays (§14.5).
+- **#347 `role:sim`: second wave** (§5.6, #337). Reads `second_wave_min_squads` and
+  `press_spent_min_men` (both in `Commander::stateHash()` with the other level numbers), adds
+  `intent().standing`. Tests T-AI-14, T-AI-15; T-AI-12 must stay green (measured on the scratch build: it
+  does, §14.6). Moves the AI vs AI reference hash (commands change); no `World` change, no other reference
+  hash moves.
 - **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
 - **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
@@ -577,8 +651,8 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
      (§14.4). On `fea7ce9`, seeds 1–40 and 1–100: none over, highest 32 of 63 = 0.51 (seed 2).
   Bounds 2–4 are v1's ratios over twice the seeds. Bound 4's allowance stays one match in 20: one
   squad's share can hang on a few ticks (seed 13 with props was a 4-tick race between an MG burst and an
-  AT team's shot, #274), so one match in 20 is noise; more is a pattern. Runtime about 50 s in Release
-  (v1: about 25 s for 20 seeds).
+  AT team's shot, #274), so one match in 20 is noise; more is a pattern. Runtime about 26 s in Release
+  (measured by #338, PR #342).
   If a change in another lane (#233 take-cover, #208 smoke and mortars) moves a result past a bound, the
   design lane re-measures on 100 seeds first (§14.5): a real shift is re-tuned (`stage_m` first, §14.2);
   the bound is not loosened to fit.
@@ -599,6 +673,50 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   for formation offsets; so no contact, no Engage and no annihilation.) Isolation: the same run with
   squad 1 removed (no group, no plan, no owned point) sends squad 2 nothing, so (b)'s Move comes from the
   arrival, not from the clock.
+- **T-AI-14 (behind: the holder of a quiet point counter-attacks, §5.6):** T-AI-6's open grid, squads and
+  point N (100, 400) r 20 owner none, plus two points owned by player 0 at tick 0: **E1** (450, 450) r 20
+  and **E2** (40, 480) r 20. Squad 0 (generic, player 0, (480, 20), stationary) and squad 1 (rifle, player
+  1, (100, 100)) as T-AI-6.
+  (a) Tick 20: `intent().standing` = behind (0 points against 2). Candidates are N, E2 and E1 (one squad is
+  enough, `second_wave_min_squads` 1); costs from G ≈ (100, 100): N 300 m, E2 √(60² + 380²) = 384.7 m, E1
+  495.0 m, so the target is N and the tick-40 `Move` is T-AI-6's (same seed, same one flank draw).
+  (b) N's owner becomes player 1 as in T-AI-6 (by tick 6,000). Let k be the first think at which N's owner
+  is player 1. Standing at k: behind (1 against 2); no contact within 150 m of N (none anywhere: squad 0 is
+  never within 240 m of a player-1 soldier, T-AI-6), so rule 3 names no holder and squad 1 keeps job
+  `Attack`. The plan's target becomes E2 (from G ≈ N's centre: E2 √(60² + 80²) = 100 m, E1 √(350² + 50²) =
+  353.6 m) and at think k a `Move` for squad 1 to the new stage point, pace `normal`, running at k + 20. From
+  the spawn-point guide G = (100, 400), u = (−0.6, 0.8): straight S = (160, 320); flank +0.7 S ≈ (230.1,
+  417.7); flank −0.7 S ≈ (46.6, 280.1) (all inside the map; the test recomputes S from the measured G, as
+  "Spawn point ≠ G" above).
+  Isolation 1 (even): the same run **without E1**. Tick 20 is behind (0 against 1) and goes to N as in (a);
+  at k it is even (1 against 1), squad 1 gets `Hold(N)`, and between k and tick 8,000 it gets **no `Move`**
+  (its last Move was to N's centre, slot offset 0; a `Face` is allowed).
+  Isolation 2 (a threat keeps the holder): the run with E1 and E2 plus squad 2, a generic 1-soldier squad of
+  player 0 at **(100, 505)**, stationary, with 1,000,000 hp (never killed in the test), spawned at tick 0
+  after squad 1. It is ≈ 105 m from N (inside `threat_radius_m` 150), 65 m from E2's centre (outside its
+  20 m circle), and ≥ 286 m from all three stage points of N (≈ (100, 200), (214.7, 236.2), (1, 236.2)), so
+  it is first seen on the assault walk, where the pace is `normal` and does not halt: N is still captured by
+  tick 6,000. From k to tick 8,000 squad 1 has job `Hold(N)` at every think and gets no `Move`.
+- **T-AI-15 (ahead: a spent squad presses, §5.6):** open grid; points **H1** (100, 100) and **H2** (100, 400)
+  r 20 owner player 1, **E** (400, 400) r 20 owner player 0. Squads: 0 a generic 1-soldier squad (player 0)
+  at (480, 20), stationary; 1 rifle (player 1) at (100, 100); 2 rifle (player 1) at (100, 400); 3 rifle
+  (player 1) at **(100, 230)**, of which the test kills 6 of 8 members (indices 2–7 of the squad; hp 0,
+  through `WorldTestAccess`, adding a setter if there is none) before tick 0: 2 living ≤ 0.34 × 8 = 2.72,
+  spent; 2 ≥ `press_spent_min_men` 2; never broken or falling back, so `restUntil` is 0.
+  Expect at the tick-20 think: `standing` = ahead (2 points against 1); guards squad 1 (H1) and squad 2 (H2);
+  squad 3 has job `Attack`, the plan's target is E (a group of one may go for it) and at tick 40 a `Move`
+  for squad 3 to E's stage point, pace `normal`. Guide values from G = (100, 230), u = (0.870, 0.493):
+  straight S ≈ (226.0, 301.4); flank +0.7 S ≈ (314.0, 219.4); flank −0.7 S ≈ (200.9, 419.0) (recomputed from
+  the measured G). Only tick 40 is checked: squad 0 is ≥ 259 m from all three, more than the 240 m a
+  rifleman sees a still man.
+  Isolation (each run 1,000 ticks; in each, squad 3 gets a `Move` to exactly H1's centre (100, 100) at
+  tick 40, its `Spent` goal: H1 is 130 m from it, H2 170 m, and no other `Move` before tick 1,000. 1,000
+  ticks is too short for any point to change hands: a capture or neutralisation needs 600 ticks with
+  someone on the point, and squad 2 leaves H2 for a stage point 200 m away in run 3):
+  1. the test kills 7 of 8 instead (1 living < 2);
+  2. **without H2** (1 point against 1: even; squad 2 is then an `Attack` group of one with no candidate,
+     E being enemy-owned and the group under `min_squads_enemy_point`);
+  3. **H2 owned by player 0** (1 against 2: behind; spent squads of a side behind do not rejoin).
 
 ## 14. Balance on map 01 (#231)
 Measured with seeds 1–20 (data and ablation: `docs/research/22-ai-vs-ai-balance.md`).
@@ -731,3 +849,69 @@ on 100 seeds (slice.md §9), and T-AI-12 is the tripwire, not the measurement.
 **`stage_m` stays 200 m** (closes §14.4's "190 m in a follow-up"). On 100 seeds the demo is even at every
 value tried: 180 m 53 / 42 / 5, 190 m 51 / 39 / 10, **200 m 46 / 42 / 12**, 210 m 54 / 34 / 12. 200 m is
 the most even, so no reference hash moves.
+
+### 14.6 The second wave (#337)
+Measured on a scratch build of main `f1a4942` with §5.6 as switches in a copy of the commander (`simcli --ai 0,1`, 36,000 ticks,
+seeds 1–100; research `22-ai-vs-ai-balance.md` §7). Two tails per match: **no-kill tail** = end − last
+`Kill` (the issue's measure); **quiet tail** = end − the latest of the last `Kill`, the last capture or
+neutralisation, and the last tick either commander had a plan. A quiet tail of 5 minutes or more means both
+commanders sat still with nothing happening for the last 5 minutes.
+
+**Slice** (`slice.md` §9.3):
+
+| Build | ADC / EDP / draw | no kill ≥ 5 min | quiet ≥ 5 min (median) | village retaken | end median |
+| --- | --- | --- | --- | --- | --- |
+| main | 45 / 55 / 0 | 96 | 92 (8:30) | 8 | 18:18 |
+| **§5.6 (chosen)** | **53 / 47 / 0** | **52** | **28 (3:26)** | **14** | **17:58** |
+| without 1 (holders stay) | 47 / 53 / 0 | 79 | 67 (6:21) | 8 | 18:12 |
+| without 2 (`second_wave_min_squads` = 2) | 45 / 55 / 0 | 58 | 42 (4:47) | 10 | 18:04 |
+| without 3 (`press_spent_min_men` 0) | 49 / 51 / 0 | 54 | 37 (4:28) | 13 | 18:18 |
+| 3 with 1 man (`press_spent_min_men` 1) | 51 / 49 / 0 | 49 | 27 (2:04) | 12 | 17:16 |
+| behind only (no press) | 49 / 51 / 0 | 91 | 86 (7:17) | 16 | 18:32 |
+| ahead only (no counter-attack) | 44 / 56 / 0 | 41 | 23 (3:43) | 5 | 17:28 |
+| + spent squads of the side behind (≥ 2 men) rejoin | 51 / 49 / 0 | 52 | 32 (2:58) | 12 | 17:44 |
+| + MG teams join the assault | 52 / 48 / 0 | 53 | 32 (3:04) | 14 | 18:06 |
+| + even (1–1) counts as ahead for both | 58 / 42 / 0 | 78 | 58 (6:15) | 8 | 17:28 |
+
+"Village retaken" = matches where the village was captured twice or more. No squad has more than 2/3 of a
+match's kills in any row (highest 0.48, "without 1"; the chosen rule 0.42). The chosen rule's split on
+seeds 1–20 / 21–40 is 13 / 7 and 11 / 9. "Main" is a run of `f1a4942` itself: seed 1 there is EDP on
+tickets at 21,600, the same as on `fea7ce9` (`slice.md` §9.1).
+
+**Reading.** Each half does one job. The counter-attack (behind) makes the village change hands again (8 →
+16) but alone barely shortens the quiet tail (92 → 86): the side behind attacks once with its holders and
+then has nothing left. The press (ahead) ends the quiet tails (92 → 23) without moving the wins (44 / 56,
+main 45 / 55): the side ahead finishes a match it was winning anyway. Together: comebacks and no empty
+endings. Removing either part of the counter-attack (1 or 2) brings the tails back; 1 man or 2 for the press
+measure the same, so 2 (a pair, not a lone man). The split moves from 45 / 55 to 53 / 47: in a match that is
+not over after the village fight, the side with more men alive gets a second chance, and that is usually ADC
+(9-man squads; #327 found EDP wins the village race). Both are inside #327's bound (each side ≥ 35% of
+decided matches) and no number is re-tuned for it.
+
+**What is left** (the 28 quiet tails of the chosen rule, each looked at; 15 + 13 = 28):
+- **15 end on tickets.** At the start of the tail, in 11 of them neither side has a line squad of 2 or more
+  men, only 1-man remnants, mortars and vehicles, which cannot take a point (`scenarios.md` §3.1); in the
+  other 4 one side has one or two such squads. That is the end of the fight, not an AI that gave up.
+- **13 run to the 30-minute limit** (all 13 of the chosen rule's time-limit matches), each quiet for its
+  last 15–22 minutes. A side behind on points bleeds 300 tickets in at most 10 minutes (`scenarios.md` §4),
+  so a match that stays unchanged that long and still reaches 30:00 is at **even** standing: 1–1, both sides
+  holding their near point, the village never taken or neutral again (seed 58: farm ADC, ridge EDP, village
+  neutral from 5:00 to 30:00, ADC wins on time 300 to 296).
+
+**Even standing is left alone** (§5.6, by design); two forms were measured and not adopted: "even with a
+neutral point left" releases holders too (39 / 61, quiet tails 52: both sides strip their near points
+during the opening race), and the same only while the attack group is empty (51 / 49, quiet tails 22,
+time-limit matches 11: inside the noise for a third case in the rule). The stalemates go to a follow-up
+(#348), with the demo's 12 draws, which are the same 1–1 case.
+
+**Rejected:** the side behind sending its spent squads (ALLIN of §14.3 again: no better, more draws at 30
+minutes, 17); MG teams in the assault (no gain); counting 1–1 as ahead (tilts to ADC, 58 / 42, and the tails
+come back: both sides strip their points in the opening); `Guard`s leaving home points (no effect on the
+slice, which has none; on the demo it tilts the split to 57 / 31 / 12 on 100 seeds and ends matches at
+10:43 median, a different demo).
+
+**Demo and T-AI-12.** The demo has home points with `Guard`s, which §5.6 leaves in place, so it changes
+little there: seeds 1–40 ADC 14 / EDP 22 / 4 draws (main: the same), village 27 (27), top share 0.51
+(0.51): T-AI-12 v2 passes (20 × 14 = 280 ≥ 7 × 36 = 252). Seeds 1–100: 46 / 42 / 12 (the same), quiet
+tails 56 → 52. Demo matches still end quiet when the side ahead has only its home `Guard` left; the 12 draws
+are 1–1 stalemates (even, §5.6 does nothing), as before.
