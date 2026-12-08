@@ -148,6 +148,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Banner") float BannerTitlePixels = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Banner") float BannerReasonPixels = 0.f;
 
+	// Soldier side tint (#380): the model soldiers' camouflage melts into the ground at RTS distance, so a living
+	// soldier wears an overlay of his side's colour (data/factions.json) that fades in with camera depth, from nothing
+	// at SoldierTintNearMetres to full at SoldierTintFarMetres: SoldierTintOpacity over the body plus up to
+	// SoldierTintRimOpacity toward the silhouette's edge, at SoldierTintGlow screen brightness (1 ~ the colour at full
+	// brightness, whatever the lighting). Close up he is the plain model.
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintNearMetres = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintFarMetres = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintOpacity = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintRimOpacity = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintGlow = 0.f;
+
 	// Empty if the settings are usable; otherwise what is wrong with them.
 	FString Validate() const;
 };
