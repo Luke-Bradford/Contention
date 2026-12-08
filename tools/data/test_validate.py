@@ -1,5 +1,6 @@
 """Tests for tools/data/validate.py. Run: python -m unittest discover -s tools/data -v"""
 import contextlib
+import copy
 import io
 import json
 import shutil
@@ -846,6 +847,14 @@ PROPS_MAP01 = json.loads("""[
 ]""")
 
 
+def add_map01_props(features: list) -> None:
+    """Append props.md §5's entries that the map does not already hold (by id), so the tests work both
+    before and after the sim lane puts them in map.json (#274)."""
+    have = {f["id"] for f in features}
+    features += [copy.deepcopy(p) for p in PROPS_MAP01 if p["id"] not in have]
+
+
+
 def cell_rect(x0, y0, x1, y1):
     """props.md §5: the polygon covering cells x0..x1, y0..y1 (inclusive)."""
     return [[2 * x0, 2 * y0], [2 * x1 + 2, 2 * y0], [2 * x1 + 2, 2 * y1 + 2], [2 * x0, 2 * y1 + 2]]
@@ -857,13 +866,12 @@ class Props(unittest.TestCase):
     W = "maps/greybox_01/map.json"
 
     def setUp(self):
-        import copy
         import map_checks
         self.mc = map_checks
         data = Path(__file__).resolve().parents[2] / "data"
         folder = data / "maps" / "greybox_01"
         self.map = json.loads((folder / "map.json").read_text(encoding="utf-8"))
-        self.map["features"] += copy.deepcopy(PROPS_MAP01)
+        add_map01_props(self.map["features"])
         self.d = json.loads((folder / "dressing.json").read_text(encoding="utf-8"))
         self.props = json.loads((data / "props.json").read_text(encoding="utf-8"))
         self.scn = {s: json.loads((folder / f"scenario_{s}.json").read_text(encoding="utf-8"))
@@ -1034,7 +1042,7 @@ class Props(unittest.TestCase):
         def add_props(data):
             path = data / "maps" / "greybox_01" / "map.json"
             m = json.loads(path.read_text(encoding="utf-8"))
-            m["features"] += PROPS_MAP01
+            add_map01_props(m["features"])
             path.write_text(json.dumps(m), encoding="utf-8")
         code, lines = self.run_main(add_props)
         self.assertEqual(code, 0, lines)
