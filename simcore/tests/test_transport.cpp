@@ -741,7 +741,6 @@ TEST_CASE("T-TRN-8: the carrier dies as men board") {
         Rig r = rig(*d);
         World& w = *r.w;
         const std::uint32_t enemy = spawn(w, 1, "test_rocketeer", {600, 600});
-        order(w, CommandType::SetFireMode, enemy, 1);
         w.submit({.tick = w.tick(),
                   .player = 1,
                   .type = CommandType::SetFireMode,

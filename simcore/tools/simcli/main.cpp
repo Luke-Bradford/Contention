@@ -429,6 +429,7 @@ int main(int argc, char** argv) {
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
                 gExited = 0, gBroken = 0;
+    std::vector<std::size_t> mounted, dismounted; // #401: per player
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -584,6 +585,14 @@ int main(int argc, char** argv) {
             impacts += e.type == CombatEventType::Impact;
             smokes += e.type == CombatEventType::SmokeLaunched;
             smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
+            // #401: Mounted / Dismounted per owner of the riding squad (both events carry `squad`).
+            if ((e.type == CombatEventType::Mounted || e.type == CombatEventType::Dismounted) &&
+                e.squad < w.squads().size()) {
+                auto& n = e.type == CombatEventType::Mounted ? mounted : dismounted;
+                const PlayerId p = w.squads()[e.squad].owner;
+                if (n.size() <= p) n.resize(std::size_t(p) + 1, 0);
+                ++n[p];
+            }
             // #226: player 0's garrisons. Only these three event types carry a squad index (the field
             // defaults to 0 on the others), and the bounds check keeps a bad index from reading past
             // squads().
@@ -616,7 +625,19 @@ int main(int argc, char** argv) {
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
         std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
         if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
-        if (village) {                                                             // #226
+        if (!mounted.empty() || !dismounted.empty()) {                             // #401: only with rides
+            const std::size_t players = std::max(mounted.size(), dismounted.size());
+            mounted.resize(players, 0);
+            dismounted.resize(players, 0);
+            std::printf("transport mounted");
+            for (std::size_t p = 0; p < players; ++p)
+                std::printf(" %zu:%zu", p, mounted[p]);
+            std::printf(" dismounted");
+            for (std::size_t p = 0; p < players; ++p)
+                std::printf(" %zu:%zu", p, dismounted[p]);
+            std::printf("\n");
+        }
+        if (village) { // #226
             std::size_t inside = 0;
             for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
                 inside += w.soldierSlot(i).has_value() && w.soldierOwner(i) == 0;
