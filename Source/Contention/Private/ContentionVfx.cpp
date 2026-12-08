@@ -476,6 +476,20 @@ float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, 
 	return Blast.Shake * Near * Near * H;
 }
 
+float ReadScale(float CameraDistanceM, float CloseMaxM, float MaxScale)
+{
+	if (!(CameraDistanceM > 0.f) || !(CloseMaxM > 0.f))
+	{
+		return 1.f;
+	}
+	return FMath::Clamp(CameraDistanceM / CloseMaxM, 1.f, FMath::Max(1.f, MaxScale));
+}
+
+float ReadSize(float SizeCm, float Scale, float Weight)
+{
+	return SizeCm * FMath::Lerp(1.f, FMath::Max(1.f, Scale), FMath::Clamp(Weight, 0.f, 1.f));
+}
+
 int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)
 {
 	int32 Best = INDEX_NONE;

@@ -67,6 +67,7 @@ private:
 		float Gravity = 0.f; // cm/s^2, down
 		float Drag = 0.f;    // 1/s
 		float MinPx = 0.f;   // never smaller on screen (7.1)
+		float Read = 0.f;    // 0..1: how much of the distance ReadScale its size takes (#341)
 		uint32 Effect = 0;   // budget record, 0 = none
 		EKind Kind = EKind::Puff;
 		uint8 Cell = 0; // puff atlas cell 0..3
@@ -78,7 +79,7 @@ private:
 		FVector To = FVector::ZeroVector;
 		float Born = 0.f;
 		float Arrive = 0.f; // the head reaches To
-		float Linger = 0.f; // drawn this long after arriving (the unseen streak)
+		float Linger = 0.f; // drawn this long after arriving: the unseen streak, or a tracer's tail draining into its end
 		float LengthCm = 600.f;
 		float WidthCm = 4.f;
 		FLinearColor Colour = FLinearColor::White;
@@ -154,6 +155,8 @@ private:
 
 	void UpdateView();
 	float PxToCm(const FVector& At, float Px) const;
+	// ContentionVfx::ReadScale for a point at this frame's camera distance (#341).
+	float ReadScaleAt(const FVector& At) const;
 	bool OnScreen(const FVector& At) const;
 	bool IsFar() const { return CameraView.HeightM >= Config.FarMinM; }
 	void DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data, TArray<float>& Dist);
