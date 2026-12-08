@@ -11,10 +11,10 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 ## Now
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
-| sim | #448 breach order, then #449 AI engineers breach | missiles #384, #385; crew bail-out #150; #174, #212, #95, #96, #97 | #98 (needs #97), #162 |
-| unreal | #461 off-screen capture, then #462 look proof (look-dev street) | #388 missiles, #425 sight ring (eye from #423), #450 breach UI | #209 (needs #234) |
-| design | none (idle is fine) | #336 slice balance re-measure, after engineers (#448/#449) | |
-| lead | #474 rules and STATUS, #251 lane merge wrapper | #470 merge queue, CI hash summary (#474 item 3) | |
+| sim | #448 breach order (PR #481), then #449 AI engineers breach | missiles #384, #385; crew bail-out #150; #174, #212, #95, #96, #97 | #98 (needs #97), #162 |
+| unreal | #462 look proof: horizon, sky, ground, wet street, asset importer (street shell and #461 merged) | #388 missiles, #425 sight ring (eye from #423), #450 breach UI | #209 (needs #234) |
+| design | none (idle is fine); art pipeline #479 runs in session contention-2a | #336 slice balance re-measure, after engineers (#448/#449) | |
+| lead | #474 rules and STATUS (#251 merge wrapper merged) | #470 merge queue, CI hash summary (#474 item 3) | |
 
 ## Review rounds
 2026-12-08 baseline: 121 PRs, 299 reviews (27 needed four or more). Target: median 1, none above 3.
