@@ -280,6 +280,32 @@
         "return_fire_s": {"type": "number", "minimum": 0, "maximum": 60}
       }
     },
+    "missiles": {
+      "description": "Anti-tank missiles in flight (#367). Rules, worked examples and tests: docs/design/vehicles.md sections 10.5-10.6. A weapon with a row here hits ceil(distance x 20 / speed_mps) ticks after launch instead of at once. Optional until the sim reads it (#384). Cross-file checks (validator, #382): every weapons key a weapons.csv id of kind atgm with min_range_m below its range_m; every warning_classes entry a non-air unit class.",
+      "type": "object",
+      "required": ["weapons", "smoke_lost_ff", "warning_classes", "warning_react_s"],
+      "additionalProperties": false,
+      "properties": {
+        "weapons": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "weapons.csv id -> how its missile flies.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["guidance", "speed_mps", "min_range_m"],
+            "additionalProperties": false,
+            "properties": {
+              "guidance": {"enum": ["command", "fire_and_forget"], "description": "command: the shooter steers it to impact, so it is lost if the shooter dies or loses sight (smoke). fire_and_forget: the seeker flies on alone; lost in smoke with chance smoke_lost_ff."},
+              "speed_mps": {"type": "number", "exclusiveMinimum": 0, "description": "Mean flight speed, m/s."},
+              "min_range_m": {"type": "number", "minimum": 0, "description": "Arming distance, metres: no shot at a nearer target (a target exactly at it may be shot)."}
+            }
+          }
+        },
+        "smoke_lost_ff": {"type": "number", "minimum": 0, "maximum": 1, "description": "Chance a fire-and-forget missile is lost when the line from its launch point to the target is blocked at impact."},
+        "warning_classes": {"type": "array", "uniqueItems": true, "items": {"type": "string"}, "description": "Unit classes (unit_classes keys, not air) whose crews get a launch warning from command missiles."},
+        "warning_react_s": {"type": "number", "minimum": 0, "description": "Seconds from the warning to the crew firing its smoke dischargers."}
+      }
+    },
     "ai": {
       "description": "Opponent commander AI (#200). Rules, every key and tests: docs/design/opponent-ai.md (section 8). default_level must name an entry of levels (planned validator check, #206).",
       "type": "object",

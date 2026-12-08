@@ -924,7 +924,9 @@ can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is
   `normalise(face − at)`. Without it, a force faces the centre (vertex mean) of the **nearest other side's
   `start_zone`** (nearest by distance from `at` to that centre; ties: lower player). With no sides (toy
   demo, tests, reference battle) the built (0, 1) stays, except the toy demo, which gives player 1 (0, −1).
-  `SpawnSquad` gains an optional heading; absent = (0, 1). If `face` equals `at`: (0, 1).
+  `SpawnSquad` gains an optional heading; absent = (0, 1). `face` is a point like `at` (whole metres,
+  inside the map; `data/schema/scenario.schema.json`, #383). **`face` equal to `at` is an authoring error:
+  the validator rejects it** (#382, lead ruling); the sim's fallback for it, (0, 1), stays as a safety net.
 - **Toy demo spacing.** `submitDemoSkirmish` moves every player-0 spawn 250 m south (y − 250) and every
   player-1 spawn 250 m north (y + 250); advance targets unchanged. MBTs start 1,120 m apart, beyond the
   900 m at which a stationary MBT is seen, so nobody fires before the advance (tick 40). Prototype, 40
