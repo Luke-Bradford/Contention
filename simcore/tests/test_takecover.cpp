@@ -243,6 +243,39 @@ TEST_CASE("take cover: T-COV-6 two men halting together do not pick the same cel
     CHECK(coverCellIs(w, 1, {49, 58}));
 }
 
+// #420 (lead ruling): taking cover after a move that re-slots the squad, by construction (T-COV-12 runs with
+// re-slotting off). A 3-man wedge spawned facing south is ordered 10 m north: an about-turn, so the men take
+// the nearest slots and the formation faces north at once; it halts 9 m short of the wall, threat guessed
+// ahead (rule 3), and every man steps into a cell behind the wall.
+TEST_CASE("take cover: after a re-slotting about-turn every man still takes cover (#420)") {
+    const GameplayGrid g = testGrid();
+    const auto run = [&](const DataTables& d) {
+        World w({.seed = 173, .data = &d, .grid = &g});
+        Command c = spawnGeneric(kHome, 3);
+        c.heading = {0, -1};
+        w.submit(c);
+        w.step();
+        pin(w, 0, kHome);
+        pin(w, 1, {96, 106}); // slot 1 facing south (west, behind = north)
+        pin(w, 2, {106, 106});
+        w.submit(move(0, {101, 111}, 1));
+        w.step();
+        CHECK(w.squads()[0].slotOrder == std::vector<std::uint32_t>{2, 1, 0}); // re-slotted
+        CHECK(w.squads()[0].heading == Vec2{0, 1});
+        runToHalt(w, 0);
+        w.stepN(200); // time to walk into cover
+        int covered = 0;
+        for (std::uint32_t i = 0; i < 3; ++i) {
+            CAPTURE(i);
+            const auto cell = w.soldierCoverCell(i);
+            if (cell && cell->y == 58 && w.soldierCoverRank(i) > 0) ++covered;
+        }
+        return covered;
+    };
+    CHECK(run(realData()) == 3);
+    CHECK(run(withRadius(0)) == 0); // isolation: without taking cover nobody is behind the wall
+}
+
 TEST_CASE("take cover: T-COV-7 a spot the threat cannot see counts as cover") {
     const GameplayGrid g = testGrid(Feature::Hedge);
     World w = oneMan(g, realData(), {101, 111});
@@ -440,9 +473,21 @@ WorldConfig holdWallConfig(const DataTables& d) {
             .sides = &h.scenario.scenario->sides}; // as simcli --scenario (#233)
 }
 
+// T-COV-12's config: hold_wall with nearest-man re-slotting off (formationReslotCos -2, the run the check
+// was tuned on; lead ruling on #420). The advance turns the defenders ~80 degrees, so with re-slotting on
+// other men end by the wall, and at these counts the geometry is chaotic. Cover hits, taking cover on /
+// radius 0, by re-slot threshold (PR #420): off 12/3, 90 deg 2/4, 60 deg (default) 8/4, 45 deg 8/4,
+// always 7/2. Taking cover after a re-slot is checked by construction in "after a re-slotting about-turn"
+// above.
+WorldConfig tcov12Config(const DataTables& d) {
+    WorldConfig c = holdWallConfig(d);
+    c.formationReslotCos = Scalar(-2);
+    return c;
+}
+
 // T-COV-12's run: simcli --seed 1 --ticks 9600 ... --scenario hold_wall --advance-to 620,428.
 World runHoldWall(const DataTables& d, std::size_t& coverHits) {
-    World w(holdWallConfig(d));
+    World w(tcov12Config(d));
     submitScenario(w, *holdWall().scenario.scenario);
     submitScenarioAdvance(w, *holdWall().scenario.scenario, {620, 428});
     coverHits = 0;
@@ -547,7 +592,7 @@ TEST_CASE("take cover: T-COV-13 taking cover is deterministic and replays") {
         const World b = runHoldWall(realData(), h2);
         CHECK(h1 == h2);
         CHECK(a.stateHash() == b.stateHash());
-        const World r = World::fromReplay(a.replay(), 9600, holdWallConfig(realData()));
+        const World r = World::fromReplay(a.replay(), 9600, tcov12Config(realData()));
         CHECK(r.stateHash() == a.stateHash());
     }
 }

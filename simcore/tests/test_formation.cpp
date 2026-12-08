@@ -3,21 +3,24 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <vector>
 
 #include "simcore/data.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
 namespace {
 
-Command spawn(PlayerId p, Vec2 at, std::uint32_t count, Tick t = 0) {
+Command spawn(PlayerId p, Vec2 at, std::uint32_t count, Tick t = 0, Vec2 heading = {0, 1}) {
     Command c;
     c.tick = t;
     c.player = p;
     c.type = CommandType::SpawnSquad;
     c.target = at;
     c.count = count;
+    c.heading = heading;
     return c;
 }
 
@@ -41,9 +44,10 @@ void checkAt(Vec2 actual, Vec2 expected, Scalar tolerance = Scalar(0.001)) {
 constexpr Scalar kHalted = Scalar(0.26);
 
 // Runs a 4-man squad from the origin to (100, 0), heading east, and returns the world once it has arrived.
+// It spawns facing east, so the move is no turn and the slots stay in member order (#420).
 World marchEast(Formation f) {
     World w({.seed = 3});
-    w.submit(spawn(0, {0, 0}, 4));
+    w.submit(spawn(0, {0, 0}, 4, 0, {1, 0}));
     w.submit(move(1, 0, {100, 0}, f));
     w.stepN(3000);
     REQUIRE_FALSE(w.squads()[0].moving);
@@ -89,7 +93,8 @@ TEST_CASE("formation: a wedge ends behind the destination, facing the way it mar
     checkAt(w.soldierPosition(s.members[0]), {100, 0}, kHalted);
     checkAt(w.soldierPosition(s.members[1]), {95, -5}, kHalted);
     checkAt(w.soldierPosition(s.members[2]), {95, 5}, kHalted);
-    checkAt(w.soldierPosition(s.members[3]), {90, -10}, kHalted);
+    // 10 m out to the right: the 0.01 heading tilt allowed above moves the slot up to 0.1 m.
+    checkAt(w.soldierPosition(s.members[3]), {90, -10}, kHalted + Scalar(0.1));
 }
 
 TEST_CASE("formation: line and column arrive in their own shapes") {
@@ -121,7 +126,7 @@ TEST_CASE("formation: a column on the march strings out behind the leader") {
 TEST_CASE("formation: soldierGoal shows each member's slot (#111)") {
     const WorldConfig cfg{};
     World w({.seed = 3});
-    w.submit(spawn(0, {0, 0}, 4));
+    w.submit(spawn(0, {0, 0}, 4, 0, {1, 0})); // facing the march: slots in member order (#420)
     // Before any move the goal is where the soldier stands.
     w.step();
     for (std::uint32_t i = 0; i < 4; ++i)
@@ -229,5 +234,130 @@ TEST_CASE("formation: the formation is part of the state hash") {
     b.submit(move(1, 0, {100, 0}, Formation::Column));
     a.stepN(2);
     b.stepN(2);
+    CHECK(a.stateHash() != b.stateHash());
+}
+
+// --- #420: on a move that turns the formation, followers take the nearest slots --------------------------
+
+namespace {
+
+// A 3-man wedge facing north with the leader exactly at (100, 100) and the men at exact points (spawn
+// jitter removed), ready for an order on tick 1.
+World wedgeAt(Vec2 man1, Vec2 man2) {
+    World w({.seed = 7});
+    w.submit(spawn(0, {100, 100}, 3));
+    w.step();
+    WorldTestAccess::place(w, 0, {100, 100});
+    WorldTestAccess::place(w, 1, man1);
+    WorldTestAccess::place(w, 2, man2);
+    return w;
+}
+
+} // namespace
+
+TEST_CASE("formation: an about-turn gives each follower the nearest slot, and nobody crosses over (#420)") {
+    // Man 1 stands at slot 1 of the north wedge (5 m right = east), man 2 at slot 2 (west). Facing south,
+    // slot 1 is the west one: by index man 1 would cross behind the leader to the west; nearest, he stays.
+    World w = wedgeAt({105, 95}, {95, 95});
+    w.submit(move(1, 0, {100, -200}));
+    w.step();
+    const Squad& s = w.squads()[0];
+    REQUIRE(s.slotOrder.size() == 3);
+    CHECK(s.slotOrder[0] == 2);      // slot 1 (west, facing south)
+    CHECK(s.slotOrder[1] == 1);      // slot 2 (east)
+    CHECK(s.slotOrder[2] == 0);      // the leader, skipped
+    CHECK(s.heading == Vec2{0, -1}); // and it faces the new way at once (no capped sweep)
+    for (int t = 0; t < 600 && w.squads()[0].moving; ++t) {
+        w.step();
+        CHECK(w.soldierPosition(1).x > w.soldierPosition(0).x); // man 1 stays east of the leader
+        CHECK(w.soldierPosition(2).x < w.soldierPosition(0).x);
+    }
+}
+
+TEST_CASE("formation: a small turn keeps the slot order; the order holds until the next big turn (#420)") {
+    World w = wedgeAt({105, 95}, {95, 95});
+    w.submit(move(1, 0, {120, 300})); // ~6 degrees off north
+    w.step();
+    CHECK(w.squads()[0].slotOrder.empty());
+
+    // The threshold is 60 degrees (formationReslotCos 0.5): 50 degrees keeps the order and turns at the
+    // capped rate; 70 degrees re-slots and faces the new way at once.
+    const auto turnBy = [](double degrees) {
+        World t = wedgeAt({105, 95}, {95, 95});
+        const double r = degrees * 3.14159265358979 / 180.0;
+        t.submit(move(1, 0, {Scalar(100 + 200 * std::sin(r)), Scalar(100 + 200 * std::cos(r))}));
+        t.step();
+        return t;
+    };
+    const World fifty = turnBy(50);
+    CHECK(fifty.squads()[0].slotOrder.empty());
+    CHECK(fifty.squads()[0].heading.y > Scalar(0.99)); // one tick of a 90 deg/s turn
+    const World seventy = turnBy(70);
+    CHECK_FALSE(seventy.squads()[0].slotOrder.empty());
+    CHECK(seventy.squads()[0].heading.y ==
+          doctest::Approx(std::cos(70 * 3.14159265358979 / 180.0)).epsilon(1e-4));
+
+    World v = wedgeAt({105, 95}, {95, 95});
+    v.submit(move(1, 0, {100, -200})); // about-turn: re-slots
+    v.step();
+    const std::vector<std::uint32_t> turned = v.squads()[0].slotOrder;
+    REQUIRE_FALSE(turned.empty());
+    v.stepN(40); // marching south
+    REQUIRE(v.squads()[0].heading.y < Scalar(-0.99));
+    const Vec2 lead = v.soldierPosition(0);
+    v.submit(move(v.tick(), 0, {lead.x + 20, lead.y - 300})); // small turn from south: the order holds
+    v.step();
+    CHECK(v.squads()[0].slotOrder == turned);
+}
+
+TEST_CASE("formation: re-slotting ties go to the lower member index, whatever the previous order (#420)") {
+    // Both men exactly on the leader's line, so every assignment costs the same (exact on every platform:
+    // whole metres, unit directions). The lower index takes the lower slot.
+    const auto tieOrder = [](World& w) {
+        WorldTestAccess::place(w, 0, {100, 100});
+        WorldTestAccess::place(w, 1, {90, 100});
+        WorldTestAccess::place(w, 2, {90, 100});
+        w.submit(move(w.tick(), 0, {300, 100})); // due east: a big turn from north
+        w.step();
+        return w.squads()[0].slotOrder;
+    };
+    World fresh = wedgeAt({105, 95}, {95, 95});
+    const std::vector<std::uint32_t> a = tieOrder(fresh);
+    CHECK(a == std::vector<std::uint32_t>{1, 2, 0});
+
+    // Facing east the two slots are (95, 95) and (95, 105), and swapping two men changes the total by
+    // 2 (m1 - m2) . (0, 10): any two men level with each other tie exactly, whichever slot each is nearer.
+    for (const Vec2 m1 : {Vec2{90, 103}, Vec2{80, 97}, Vec2{96, 110}, Vec2{120, 90}}) {
+        for (const Scalar dx : {Scalar(-7), Scalar(4)}) {
+            CAPTURE(m1.x);
+            CAPTURE(m1.y);
+            CAPTURE(dx);
+            World w = wedgeAt({105, 95}, {95, 95});
+            WorldTestAccess::place(w, 1, m1);
+            WorldTestAccess::place(w, 2, {m1.x + dx, m1.y});
+            w.submit(move(1, 0, {300, 100}));
+            w.step();
+            CHECK(w.squads()[0].slotOrder == std::vector<std::uint32_t>{1, 2, 0});
+        }
+    }
+
+    // Same placement, but the squad already holds the reversed order from an about-turn a tick earlier.
+    World turned = wedgeAt({105, 95}, {95, 95});
+    turned.submit(move(1, 0, {100, -200}));
+    turned.step();
+    REQUIRE(turned.squads()[0].slotOrder == std::vector<std::uint32_t>{2, 1, 0});
+    CHECK(tieOrder(turned) == a);
+}
+
+TEST_CASE("formation: the slot order is in the state hash (#420)") {
+    World a = wedgeAt({105, 95}, {95, 95});
+    World b = wedgeAt({105, 95}, {95, 95});
+    a.submit(move(1, 0, {100, -200}));
+    b.submit(move(1, 0, {100, -200}));
+    a.step();
+    b.step();
+    REQUIRE(a.stateHash() == b.stateHash());
+    REQUIRE(a.squads()[0].slotOrder == std::vector<std::uint32_t>{2, 1, 0});
+    WorldTestAccess::setSlotOrder(b, 0, {1, 2, 0});
     CHECK(a.stateHash() != b.stateHash());
 }

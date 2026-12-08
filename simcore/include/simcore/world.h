@@ -52,7 +52,7 @@ enum class ExitOrder : std::uint8_t {
 
 struct Squad {
     PlayerId owner = 0;
-    std::vector<std::uint32_t> members; // soldier indices, ascending
+    std::vector<std::uint32_t> members; // soldier indices, ascending; fixed at spawn (never added or removed)
     Vec2 destination{};
     bool moving = false;
     // Formation movement (#9). The leader walks to the destination; everyone else aims for a slot placed
@@ -61,6 +61,11 @@ struct Squad {
     std::uint32_t leader = kNoSoldier;
     Vec2 heading{0, 1};
     Formation formation = Formation::Wedge;
+    // Slot order (#420): the order in which members take formation slots 1, 2, ... (leader, dead and men
+    // inside skipped). Empty = `members` order. A move order that turns the formation by more than
+    // WorldConfig::formationReslotCos sets it to the nearest-man assignment for the new heading (and snaps
+    // `heading` to it); it holds until the next such order. Always empty or a permutation of `members`.
+    std::vector<std::uint32_t> slotOrder;
     // Suppression (#85, combat.md 4.4). A broken squad does not fire and runs at full speed; it rallies
     // when its members' mean suppression drops below broken.exit_mean. `runFrom` is the threat the squad
     // broke from (its most suppressed member's lastThreat), valid while hasRunFrom: the fall-back runs away
@@ -324,6 +329,11 @@ struct WorldConfig {
     // corner turns the wedge over a second or so instead of swinging every slot in one tick. Placeholder
     // until it moves to formations data (follow-up issue).
     Scalar formationTurnRate = Scalar(1.5708);
+    // A move order whose direction (leader to target) is more than this far from the squad's heading
+    // re-assigns follower slots by nearest man and turns the formation to it at once (#420), as the cosine
+    // of the angle. PLACEHOLDER: 60 deg (lead ruling; 0/45/60/90 measured in the #420 PR); moves to
+    // formations data with #417.
+    Scalar formationReslotCos = Scalar(0.5);
     // Vehicles (#13): units whose class drives (vehicleMobility()) use the kinematic mover in vehicle.h.
     // PLACEHOLDER chassis numbers until they move to data (#79). maxSpeed is not set here: it comes per
     // unit from speed_offroad_kmh (the World has no terrain yet). Turn rate 30 deg/s = 0.5236 rad/s.
@@ -532,6 +542,7 @@ class World {
     void apply(const Command& cmd);
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading);
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
+    void assignSlots(Squad& s, Vec2 target);
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);
     void orderFallBack(const Command& cmd);
