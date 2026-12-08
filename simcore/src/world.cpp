@@ -44,8 +44,8 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
 Vec2 spawnHeading(Vec2 h) {
     const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
     if (!std::isfinite(m) || !(m >= std::numeric_limits<Scalar>::min()))
-        return {0, 1}; // NaN, inf, 0, denormal
-    const Vec2 s = h * (Scalar(1) / m);
+        return {0, 1};              // NaN, inf, 0, denormal
+    const Vec2 s{h.x / m, h.y / m}; // divide, not multiply by 1 / m: no reciprocal to overflow
     return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
 

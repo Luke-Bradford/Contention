@@ -77,7 +77,9 @@ TEST_CASE("T-SPAWN-1: SpawnSquad faces its heading, normalised; absent, zero or 
                  {{1e-30f, 0}, {1, 0}},
                  {{1e30f, 1e30f}, {0.70710678f, 0.70710678f}},
                  {{-3e38f, 0}, {-1, 0}},
-                 {{1e-40f, 0}, {0, 1}}};
+                 {{1e-40f, 0}, {0, 1}},
+                 {{1.2e-38f, 0}, {1, 0}},
+                 {{1.2e-38f, -1.2e-38f}, {0.70710678f, -0.70710678f}}};
     for (const auto& c : cases) {
         CAPTURE(c.given.x);
         CAPTURE(c.given.y);

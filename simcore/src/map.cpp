@@ -812,7 +812,7 @@ Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& f
     Vec2 best{};
     for (const ScenarioSide& side : scenario.sides) {
         if (side.player == force.player || side.startZone.empty()) continue;
-        // Integer sums are exact (points are bounded by kMaxMapSizeM); one division per axis.
+        // Integer sums (exact), each rounded once to Scalar, then one division per axis: deterministic.
         std::int64_t sx = 0, sy = 0;
         for (const MapPoint& p : side.startZone) {
             sx += p.x;
