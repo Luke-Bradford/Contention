@@ -411,7 +411,7 @@ def running_gear(k: Kit, L, W, tw, n, r, rollers=3, dual=True):
     return top + 0.04
 
 
-def hatch(k: Kit, x, y, z, r=0.34, open_deg=0.0):
+def hatch(k: Kit, x, y, z, r=0.34):
     k.cyl(r + 0.06, 0.06, (x, y, z + 0.03), "Z", "dark", segs=16)          # ring
     k.cyl(r, 0.07, (x, y, z + 0.08), "Z", "paint", segs=16, bevel=0.02)  # lid
     k.box((0.22, 0.03, 0.03), (x, y, z + 0.13), "metal", bevel=0.006)    # handle
