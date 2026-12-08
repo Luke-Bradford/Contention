@@ -507,6 +507,31 @@ TEST_CASE("snapshot: a queued SpawnSquad keeps its heading through a save (versi
     CHECK(loaded->stateHash() == w.stateHash());
 }
 
+TEST_CASE("snapshot: a squad's slot order round-trips; one that is not a permutation is refused (v5, #420)") {
+    const WorldConfig cfg{.seed = 2};
+    const auto make = [&](std::vector<std::uint32_t> order) {
+        World w(cfg);
+        w.submit({.type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3});
+        w.step();
+        WorldTestAccess::setSlotOrder(w, 0, std::move(order));
+        return w;
+    };
+    World ok = make({2, 0, 1});
+    auto loaded = World::loadSnapshot(ok.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->squads()[0].slotOrder == std::vector<std::uint32_t>{2, 0, 1});
+    CHECK(loaded->stateHash() == ok.stateHash());
+    ok.stepN(20);
+    loaded->stepN(20);
+    CHECK(loaded->stateHash() == ok.stateHash());
+    // Wrong size, a repeat, a soldier from outside the squad, an index past the soldiers.
+    for (const auto& bad : {std::vector<std::uint32_t>{2, 0}, std::vector<std::uint32_t>{2, 2, 0},
+                            std::vector<std::uint32_t>{2, 0, 1, 1}, std::vector<std::uint32_t>{0, 1, 7}}) {
+        CAPTURE(bad.size());
+        CHECK_FALSE(World::loadSnapshot(make(bad).saveSnapshot(), cfg));
+    }
+}
+
 TEST_CASE("snapshot: the config's seed is ignored; the snapshot's is used") {
     WorldConfig cfg = sliceConfig();
     World w(cfg);

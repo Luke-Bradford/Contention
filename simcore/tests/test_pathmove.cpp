@@ -117,7 +117,11 @@ TEST_CASE("pathmove: a formation's heading turns at most formationTurnRate per s
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
     g->rebuildCosts(openRules());
-    World w({.seed = 5, .grid = &*g});
+    // An order's big turn snaps the heading instead (#420): switched off here to time the capped turn
+    // itself, which is what a path's corners get.
+    WorldConfig cfg{.seed = 5, .grid = &*g};
+    cfg.formationReslotCos = Scalar(-2);
+    World w(cfg);
     w.submit(spawnGeneric({121, 121}, 5));
     w.step();                               // spawns face north
     w.submit(move(0, {121, 21}, w.tick())); // due south: an about-turn
