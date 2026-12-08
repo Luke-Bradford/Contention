@@ -88,7 +88,7 @@
       "front": {"no_effect": 15, "shaken": 25, "mobility": 10, "firepower": 25, "knocked_out": 15, "brewed_up": 10},
       "side":  {"no_effect": 10, "shaken": 15, "mobility": 25, "firepower": 10, "knocked_out": 25, "brewed_up": 15},
       "rear":  {"no_effect": 5,  "shaken": 10, "mobility": 35, "firepower": 5,  "knocked_out": 25, "brewed_up": 20},
-      "top":   {"no_effect": 5,  "shaken": 15, "mobility": 10, "firepower": 15, "knocked_out": 30, "brewed_up": 25}
+      "top":   {"no_effect": 10, "shaken": 20, "mobility": 15, "firepower": 20, "knocked_out": 25, "brewed_up": 10}
     },
     "crew": {"mbt": 4, "ifv": 3, "apc": 2, "truck": 2, "artillery": 4, "aa": 3},
     "bail_survive": {"knocked_out": 0.75, "brewed_up": 0.25},

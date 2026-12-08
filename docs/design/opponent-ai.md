@@ -540,8 +540,8 @@ farm; village neutral.
   capture takes 30 s from the first man in the circle. So the village is EDP's at ≈ 6–8 min
   (≈ 7,000–9,600 ticks) with detours. T-AI-2 allows 12,000.
 - The ADC MBT at (502, 30) is seen by EDP infantry in the village (400 × 2.5 × 0.6 = 600 m ≥ 490 m): a
-  contact far from every point, so it changes no cost. EDP's AT team at S has it in `atgm_light` range
-  (2,500 m) only if it spots it, which it does not from S (690 m > 600 m).
+  contact far from every point, so it changes no cost. EDP's AT team at S has it in `atgm_command` range
+  (2,000 m; `atgm_light` 2,500 m before #367) only if it spots it, which it does not from S (690 m > 600 m).
 
 ## 12. Build order
 - **#207 S1 `role:sim`: commander core.** §2–6 and §8 without §7. Needs (all built): map loader, victory (#128),

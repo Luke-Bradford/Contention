@@ -29,7 +29,7 @@
   "weapons": {
     "rifle_556": "rifle", "rifle_545": "rifle", "rifle_bullpup": "rifle", "dmr_762": "rifle",
     "lmg_556": "mg", "gpmg_762": "mg", "hmg_127": "hmg",
-    "at_rocket": "rocket", "atgm_light": "missile", "atgm_heavy": "missile", "loiter_munition": "missile",
+    "at_rocket": "rocket", "atgm_light": "missile", "atgm_command": "missile", "atgm_heavy": "missile", "loiter_munition": "missile",
     "cannon_105": "tank_gun", "cannon_120": "tank_gun", "cannon_125": "tank_gun",
     "autocannon_23": "autocannon", "autocannon_30": "autocannon", "autocannon_35": "autocannon",
     "agl_40": "agl", "breach_charge": "none",
