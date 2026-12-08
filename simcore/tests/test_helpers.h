@@ -130,9 +130,7 @@ struct WorldTestAccess {
     // step). unboard: soldier i is no longer aboard and his squad has no mount state (T-TRN-12's "the same
     // squad standing at the carrier's position").
     static void queueDamage(World& w, std::uint32_t i, Scalar damage, std::uint32_t shooter) {
-        w.pendingDamage_[i] += damage;
-        w.lastHitBy_[i] = shooter;
-        w.lastHitWeapon_[i] = w.weapon_[shooter];
+        w.queueHit(i, damage, shooter, w.weapon_[shooter]);
     }
     // Breaching (#448, engineers.md 15 "hook A"): a charge on cell A for firer F (his squad and side), due in
     // step 5 of the next step. It then goes off through the same blast and gap code as a placed charge. The

@@ -354,11 +354,7 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
             damages = wd.hePen >= armour;
         }
         if (hit) events_.push_back({CombatEventType::Hit, firer, j, weapon});
-        if (damages) {
-            pendingDamage_[j] += wd.damage;
-            lastHitBy_[j] = firer;
-            lastHitWeapon_[j] = weapon;
-        }
+        if (damages) queueHit(j, wd.damage, firer, weapon);
         if (suppressible(j) && d < w.suppRadiusM && wd.suppression > 0) {
             // buildings.md 8: a man inside takes m = 1 from a burst in his building, else the garrison
             // row's supp_mult; everyone else the cover class against cell(I) (5.3).

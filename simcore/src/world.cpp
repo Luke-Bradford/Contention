@@ -1993,9 +1993,7 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const std::int32_t armour =
         unitType_[target] == kNoUnitType ? 0 : config_.data->units[unitType_[target]].armour[ArmourFront];
     if (pen < armour) return;
-    pendingDamage_[target] += w.damage;
-    lastHitBy_[target] = shooter;
-    lastHitWeapon_[target] = weapon;
+    queueHit(target, w.damage, shooter, weapon);
 }
 
 // vehicles.md 8.5 step 2: mobility, firepower, shaken, in that order (no_effect does nothing). The caller has
@@ -2055,9 +2053,7 @@ void World::armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t w
         return;
     }
     events_.push_back({CombatEventType::Penetration, firer, target, weapon});
-    pendingDamage_[target] += w.damage;
-    lastHitBy_[target] = firer;
-    lastHitWeapon_[target] = weapon;
+    queueHit(target, w.damage, firer, weapon);
     markVehicle(target, pickOutcome(vd.outcomes[facing], rng_.below(100)));
 }
 

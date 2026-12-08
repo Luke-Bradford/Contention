@@ -728,6 +728,13 @@ class World {
     // mark).
     void armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, ArmourFacing facing,
                    std::int32_t pen);
+    // The one place a hit's damage is queued for the apply step (#448): the damage, who gets the kill and the
+    // weapon the Kill will name are always set together, so a Kill never reads a weapon no hit set.
+    void queueHit(std::uint32_t target, Scalar damage, std::uint32_t firer, std::uint32_t weapon) {
+        pendingDamage_[target] += damage;
+        lastHitBy_[target] = firer;
+        lastHitWeapon_[target] = weapon;
+    }
     void markVehicle(std::uint32_t soldier, VehicleOutcome o) {
         vdMarks_[soldier] |= std::uint8_t(1u << static_cast<unsigned>(o));
     }
