@@ -411,7 +411,7 @@ heights on map 01, and a short capture of the map 01 battle (`-ContentionAdvance
 on the 2080 Ti; plus a mortar mission and a smoke grenade on screen.
 
 ## 11. Not in M1
-Sound (crack/thump delay, aggregation: spike 04 §7; an audio issue later), burning wrecks and brew-ups
+Sound (designed in `combat-audio.md`, #321), burning wrecks and brew-ups
 (#151), helicopter and air-defence effects, illumination rounds and night, wind-blown smoke, craters that
 change the ground, weather. The sim's ATGM and grenade flight time (a sim rule, not a look) is a later
 design question.

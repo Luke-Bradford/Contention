@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "doc": "Combat audio (#321): docs/design/combat-audio.md. Presentation only: Unreal reads this file, simcore never does (not in contentHash, no hash changes). Every sound is started from a sim event or read API, never the reverse (golden rule 3). Weapon ids map to classes through vfx.json `weapons` (one map for both). Source files and their licences: data/audio_sources.json.",
+  "propagation": {
+    "speed_of_sound_mps": 343,
+    "camera_height_frac": 0.1,
+    "max_delay_s": 4.0,
+    "unseen_min_m": 300,
+    "ref_m": 10,
+    "rolloff": 0.8,
+    "cutoff_db": -40,
+    "xfade_frac": 0.4,
+    "lowpass": {"full_m": 100, "exponent": 0.7, "min_hz": 600, "max_hz": 20000}
+  },
+  "weapon_classes": {
+    "none":       null,
+    "rifle":      {"set": "shot_rifle",      "level_db": 0,  "layers_m": [50, 300, 1000],   "max_m": 2500,  "volley": true,  "crack": {"set": "crack_small", "radius_m": 20}},
+    "mg":         {"set": "shot_mg",         "level_db": 1,  "layers_m": [50, 300, 1000],   "max_m": 2500,  "volley": true,  "crack": {"set": "crack_small", "radius_m": 20}},
+    "hmg":        {"set": "shot_hmg",        "level_db": 4,  "layers_m": [80, 500, 1500],   "max_m": 4000,  "volley": true,  "crack": {"set": "crack_large", "radius_m": 30}},
+    "autocannon": {"set": "shot_autocannon", "level_db": 6,  "layers_m": [80, 500, 1500],   "max_m": 4000,  "volley": false, "crack": {"set": "crack_large", "radius_m": 35}},
+    "tank_gun":   {"set": "shot_tank_gun",   "level_db": 12, "layers_m": [150, 800, 3000],  "max_m": 8000,  "volley": false, "crack": {"set": "crack_large", "radius_m": 40}},
+    "agl":        {"set": "shot_agl",        "level_db": -2, "layers_m": [40, 200, 600],    "max_m": 1500,  "volley": false, "crack": null},
+    "rocket":     {"set": "launch_rocket",   "level_db": 6,  "layers_m": [60, 300, 1000],   "max_m": 2000,  "volley": false, "crack": null},
+    "missile":    {"set": "launch_missile",  "level_db": 4,  "layers_m": [60, 300, 1000],   "max_m": 2000,  "volley": false, "crack": null},
+    "mortar":     {"set": "launch_mortar",   "level_db": 4,  "layers_m": [60, 400, 1500],   "max_m": 4000,  "volley": false, "crack": null},
+    "howitzer":   {"set": "launch_howitzer", "level_db": 14, "layers_m": [200, 1500, 6000], "max_m": 20000, "volley": false, "crack": null},
+    "mlrs":       {"set": "launch_mlrs",     "level_db": 12, "layers_m": [200, 1500, 6000], "max_m": 20000, "volley": false, "crack": null}
+  },
+  "volley": {
+    "cell_m": 40,
+    "window_steps": 3,
+    "min_distance_m": 60,
+    "group_min": 3,
+    "boost_db_per_decade": 5,
+    "boost_max_db": 6
+  },
+  "surfaces": {
+    "open": "impact_soil", "field": "impact_soil", "track": "impact_soil",
+    "road": "impact_asphalt",
+    "forest": "impact_foliage", "hedge": "impact_foliage",
+    "urban": "impact_concrete",
+    "marsh": "impact_mud",
+    "water": "impact_water",
+    "wall": "impact_stone",
+    "building": "impact_plaster",
+    "hulk": "impact_metal"
+  },
+  "impacts": {"level_db": -6, "max_m": 150},
+  "hits": {
+    "soft":          {"set": "hit_soft",   "level_db": -10, "max_m": 60},
+    "armour_bounce": {"set": "hit_bounce", "level_db": 0,   "max_m": 400},
+    "armour_pen":    {"set": "hit_pen",    "level_db": 6,   "max_m": 1500}
+  },
+  "blasts": {
+    "agl_40":            {"set": "blast_small",  "level_db": 4,  "layers_m": [40, 250, 800],    "max_m": 2000},
+    "cannon_105":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
+    "cannon_120":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
+    "cannon_125":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
+    "mortar_81":         {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
+    "mortar_120":        {"set": "blast_large",  "level_db": 13, "layers_m": [100, 700, 2500],  "max_m": 8000},
+    "mortar_120_guided": {"set": "blast_large",  "level_db": 13, "layers_m": [100, 700, 2500],  "max_m": 8000},
+    "rocket_122":        {"set": "blast_heavy",  "level_db": 15, "layers_m": [150, 1000, 4000], "max_m": 12000},
+    "howitzer_152":      {"set": "blast_heavy",  "level_db": 16, "layers_m": [150, 1000, 4000], "max_m": 12000},
+    "howitzer_155":      {"set": "blast_heavy",  "level_db": 16, "layers_m": [150, 1000, 4000], "max_m": 12000}
+  },
+  "debris": {"set": "blast_debris", "level_db": -4, "max_m": 200, "delay_s": 0.6},
+  "smoke": {
+    "grenade":    {"set": "smoke_pop_hiss",   "level_db": -6, "max_m": 200},
+    "discharger": {"set": "smoke_discharger", "level_db": 2,  "max_m": 800},
+    "mortar_81":  {"set": "smoke_shell",      "level_db": 0,  "max_m": 1000},
+    "mortar_120": {"set": "smoke_shell",      "level_db": 2,  "max_m": 1200}
+  },
+  "incoming": {
+    "mortar":   {"set": "incoming_mortar", "level_db": 0},
+    "howitzer": {"set": "incoming_heavy",  "level_db": 2},
+    "mlrs":     {"set": "incoming_heavy",  "level_db": 2}
+  },
+  "vehicles": {
+    "chassis": {
+      "tracked_heavy":  {"engine": "engine_tracked_heavy",  "tracks": "tracks_heavy",  "idle_db": -6,  "full_db": 4,  "load_db": 3, "idle_pitch": 0.85, "full_pitch": 1.35, "tracks_db": 0,  "tracks_full_mps": 8, "max_m": 600},
+      "tracked_medium": {"engine": "engine_tracked_medium", "tracks": "tracks_medium", "idle_db": -8,  "full_db": 2,  "load_db": 3, "idle_pitch": 0.9,  "full_pitch": 1.4,  "tracks_db": -2, "tracks_full_mps": 8, "max_m": 500},
+      "wheeled_heavy":  {"engine": "engine_wheeled_heavy",  "tracks": null,            "idle_db": -10, "full_db": 0,  "load_db": 3, "idle_pitch": 0.9,  "full_pitch": 1.5,  "tracks_db": 0,  "tracks_full_mps": 1, "max_m": 400},
+      "wheeled_light":  {"engine": "engine_wheeled_light",  "tracks": null,            "idle_db": -14, "full_db": -4, "load_db": 2, "idle_pitch": 0.9,  "full_pitch": 1.6,  "tracks_db": 0,  "tracks_full_mps": 1, "max_m": 250}
+    },
+    "by_class": {
+      "mbt":       {"tracked": "tracked_heavy",  "wheeled": "wheeled_heavy"},
+      "ifv":       {"tracked": "tracked_medium", "wheeled": "wheeled_heavy"},
+      "apc":       {"tracked": "tracked_medium", "wheeled": "wheeled_heavy"},
+      "artillery": {"tracked": "tracked_medium", "wheeled": "wheeled_heavy"},
+      "aa":        {"tracked": "tracked_medium", "wheeled": "wheeled_heavy"},
+      "truck":     {"tracked": "tracked_medium", "wheeled": "wheeled_light"}
+    },
+    "load_window_s": 0.5,
+    "load_min_dv_mps": 0.2
+  },
+  "ambience": {
+    "wind": {"set": "amb_wind", "level_db": -6},
+    "birds": {"set": "amb_birds", "level_db": -8, "shot_radius_m": 250, "impact_radius_m": 400, "fade_out_s": 1.0, "hold_s": 20, "recover_s": 30},
+    "battle_bed": {"set": "amb_battle_bed", "level_db": -4, "window_s": 2.0, "full_per_s": 40, "impact_weight": 5},
+    "beds": {
+      "open":    {"set": "amb_open",    "level_db": -10, "surfaces": ["open", "field", "track", "road"]},
+      "forest":  {"set": "amb_forest",  "level_db": -8,  "surfaces": ["forest", "hedge"]},
+      "village": {"set": "amb_village", "level_db": -12, "surfaces": ["urban", "wall", "building", "hulk"]},
+      "water":   {"set": "amb_water",   "level_db": -12, "surfaces": ["water", "marsh"]}
+    },
+    "sample_radius_m": 100,
+    "update_s": 1.0,
+    "xfade_s": 2.0
+  },
+  "mix": {
+    "anchors_m": [12, 90, 1500],
+    "categories": {
+      "shots":      [0, 0, -6],
+      "cracks":     [0, -3, -60],
+      "impacts":    [0, -3, -60],
+      "blasts":     [0, 0, -3],
+      "launches":   [0, 0, -4],
+      "incoming":   [0, 0, -3],
+      "vehicles":   [0, -2, -12],
+      "ambience":   [0, -3, -20],
+      "wind":       [-18, -12, -3],
+      "battle_bed": [-30, -18, -6]
+    }
+  },
+  "variation": {"pitch_pct": 4, "gain_db": 1.5, "no_repeat": 2},
+  "budget": {
+    "real_voices": 64,
+    "starts_per_frame": 16,
+    "replace_margin_db": 3,
+    "never_drop_db": -20,
+    "voices": {"shots": 20, "cracks": 6, "impacts": 8, "blasts": 8, "launches": 4, "incoming": 4, "vehicles": 8, "ambience": 6}
+  },
+  "sets": {
+    "shot_rifle":            {"category": "shots",      "layered": true,  "loop": false, "about": "assault rifle / DMR report; close = mechanism + full report, distant = low thump"},
+    "shot_mg":               {"category": "shots",      "layered": true,  "loop": false, "about": "a 3-round MG burst (one Shot = ~3 rounds, combat-vfx.md 3.2)"},
+    "shot_hmg":              {"category": "shots",      "layered": true,  "loop": false, "about": "a 3-round 12.7 mm burst, heavier and slower than mg"},
+    "shot_autocannon":       {"category": "shots",      "layered": true,  "loop": false, "about": "a 2-round 23-35 mm burst"},
+    "shot_tank_gun":         {"category": "shots",      "layered": true,  "loop": false, "about": "105-125 mm main gun: sharp blast close, rolling boom far"},
+    "shot_agl":              {"category": "shots",      "layered": true,  "loop": false, "about": "40 mm grenade launcher thunk"},
+    "launch_rocket":         {"category": "launches",   "layered": true,  "loop": false, "about": "shoulder rocket: bang + backblast whoosh"},
+    "launch_missile":        {"category": "launches",   "layered": true,  "loop": false, "about": "ATGM / SAM: pop, motor roar"},
+    "launch_mortar":         {"category": "launches",   "layered": true,  "loop": false, "about": "mortar tube thoomp"},
+    "launch_howitzer":       {"category": "launches",   "layered": true,  "loop": false, "about": "howitzer boom, long tail"},
+    "launch_mlrs":           {"category": "launches",   "layered": true,  "loop": false, "about": "a rocket leaving the rail: roar, whoosh"},
+    "crack_small":           {"category": "cracks",     "layered": false, "loop": false, "about": "supersonic crack/snap of a 5.45-7.62 mm round passing close"},
+    "crack_large":           {"category": "cracks",     "layered": false, "loop": false, "about": "heavier crack of a 12.7 mm+ round or shell passing close"},
+    "impact_soil":           {"category": "impacts",    "layered": false, "loop": false, "about": "bullet into earth: thud, dirt spray"},
+    "impact_asphalt":        {"category": "impacts",    "layered": false, "loop": false, "about": "bullet on asphalt: hard smack, whine"},
+    "impact_foliage":        {"category": "impacts",    "layered": false, "loop": false, "about": "bullet through leaves and branches"},
+    "impact_concrete":       {"category": "impacts",    "layered": false, "loop": false, "about": "bullet on concrete: crack, crumble"},
+    "impact_mud":            {"category": "impacts",    "layered": false, "loop": false, "about": "bullet into mud: wet slap"},
+    "impact_water":          {"category": "impacts",    "layered": false, "loop": false, "about": "bullet into water: plip, splash"},
+    "impact_stone":          {"category": "impacts",    "layered": false, "loop": false, "about": "bullet on stone wall: chip, ricochet tail"},
+    "impact_plaster":        {"category": "impacts",    "layered": false, "loop": false, "about": "bullet into plaster/brick: dull crunch"},
+    "impact_metal":          {"category": "impacts",    "layered": false, "loop": false, "about": "bullet on a hulk: clang, ping"},
+    "hit_soft":              {"category": "impacts",    "layered": false, "loop": false, "about": "a man hit: muffled thud through cloth and kit (no cries)"},
+    "hit_bounce":            {"category": "impacts",    "layered": false, "loop": false, "about": "round glancing off armour: bright clang + ricochet whine"},
+    "hit_pen":               {"category": "blasts",     "layered": false, "loop": false, "about": "armour penetrated: heavy metallic slam"},
+    "blast_small":           {"category": "blasts",     "layered": true,  "loop": false, "about": "40 mm grenade burst"},
+    "blast_medium":          {"category": "blasts",     "layered": true,  "loop": false, "about": "81 mm mortar / tank HE burst"},
+    "blast_large":           {"category": "blasts",     "layered": true,  "loop": false, "about": "120 mm mortar burst"},
+    "blast_heavy":           {"category": "blasts",     "layered": true,  "loop": false, "about": "122 mm rocket / 152-155 mm shell burst"},
+    "blast_debris":          {"category": "blasts",     "layered": false, "loop": false, "about": "earth and stones falling back after a blast"},
+    "smoke_pop_hiss":        {"category": "launches",   "layered": false, "loop": false, "about": "smoke grenade: pop, then hiss of the burning canister"},
+    "smoke_discharger":      {"category": "launches",   "layered": false, "loop": false, "about": "vehicle smoke dischargers: a ripple of dull pops"},
+    "smoke_shell":           {"category": "blasts",     "layered": false, "loop": false, "about": "smoke shell bursting: muffled crack, no blast"},
+    "incoming_mortar":       {"category": "incoming",   "layered": false, "loop": false, "about": "falling mortar bomb whistle, 2 s, ending at impact"},
+    "incoming_heavy":        {"category": "incoming",   "layered": false, "loop": false, "about": "incoming heavy shell / rocket rush, 2 s, ending at impact"},
+    "engine_tracked_heavy":  {"category": "vehicles",   "layered": false, "loop": true,  "about": "MBT power pack, loop pitched by speed"},
+    "engine_tracked_medium": {"category": "vehicles",   "layered": false, "loop": true,  "about": "IFV / SP gun diesel, loop"},
+    "engine_wheeled_heavy":  {"category": "vehicles",   "layered": false, "loop": true,  "about": "8x8 / 6x6 armoured vehicle diesel, loop"},
+    "engine_wheeled_light":  {"category": "vehicles",   "layered": false, "loop": true,  "about": "light truck / utility vehicle diesel, loop"},
+    "tracks_heavy":          {"category": "vehicles",   "layered": false, "loop": true,  "about": "heavy track clank and squeal, loop"},
+    "tracks_medium":         {"category": "vehicles",   "layered": false, "loop": true,  "about": "lighter track clatter, loop"},
+    "amb_wind":              {"category": "wind",       "layered": false, "loop": true,  "about": "open-country wind, no gusts that sound like engines"},
+    "amb_birds":             {"category": "ambience",   "layered": false, "loop": true,  "about": "countryside birdsong, temperate, daytime"},
+    "amb_battle_bed":        {"category": "battle_bed", "layered": false, "loop": true,  "about": "distant battle: far gunfire and blasts, no near detail"},
+    "amb_open":              {"category": "ambience",   "layered": false, "loop": true,  "about": "fields: grass, insects"},
+    "amb_forest":            {"category": "ambience",   "layered": false, "loop": true,  "about": "wood: leaves, creaks"},
+    "amb_village":           {"category": "ambience",   "layered": false, "loop": true,  "about": "empty village: loose shutter, distant dog, no people"},
+    "amb_water":             {"category": "ambience",   "layered": false, "loop": true,  "about": "stream / reeds"}
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audio licence manifest (data/audio_sources.json, #321): one entry per source sound file, with its licence. Rules: docs/design/combat-audio.md section 12.",
+  "type": "object",
+  "required": ["version", "doc", "licences", "files"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"type": "string"},
+    "licences": {
+      "type": "object",
+      "description": "The only licences allowed (12.1). Adding one is a lead/PO decision.",
+      "propertyNames": {"enum": ["CC0-1.0", "sonniss-gdc", "own"]},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "url", "attribution", "redistribute_raw"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"},
+          "url": {"type": "string", "pattern": "^https://"},
+          "attribution": {"type": "boolean"},
+          "redistribute_raw": {"type": "boolean", "description": "false = the raw file may never be committed to git (public repo) or shared outside the team."}
+        }
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["set", "status", "licence", "source", "url", "author", "title", "content_path", "notes"],
+        "additionalProperties": false,
+        "properties": {
+          "set": {"$ref": "#/$defs/id", "description": "An audio.json sets key (validator)."},
+          "status": {"enum": ["candidate", "imported", "rejected"]},
+          "licence": {"enum": ["CC0-1.0", "sonniss-gdc", "own"]},
+          "source": {"enum": ["freesound", "sonniss", "metasound", "recording"]},
+          "url": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^https://"}]},
+          "author": {"type": "string", "minLength": 1},
+          "title": {"type": "string", "minLength": 1},
+          "content_path": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^/Game/Audio/"}]},
+          "notes": {"type": "string"}
+        },
+        "allOf": [
+          {"if": {"properties": {"status": {"const": "imported"}}}, "then": {"properties": {"content_path": {"type": "string"}}}},
+          {"if": {"properties": {"source": {"const": "freesound"}}}, "then": {"properties": {"licence": {"const": "CC0-1.0"}, "url": {"type": "string", "pattern": "^https://freesound\\.org/people/"}}}},
+          {"if": {"properties": {"source": {"const": "sonniss"}}}, "then": {"properties": {"licence": {"const": "sonniss-gdc"}}}},
+          {"if": {"properties": {"source": {"enum": ["metasound", "recording"]}}}, "then": {"properties": {"licence": {"const": "own"}}}}
+        ]
+      }
+    }
+  }
+}

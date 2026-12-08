@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Combat audio (data/audio.json, #321): how Unreal plays gunfire, cracks, impacts, blasts, smoke, engines and ambience from sim events. Presentation only; no rule reads it. Rules and formulas: docs/design/combat-audio.md.",
+  "type": "object",
+  "required": ["version", "doc", "propagation", "weapon_classes", "volley", "surfaces", "impacts", "hits", "blasts", "debris", "smoke", "incoming", "vehicles", "ambience", "mix", "variation", "budget", "sets"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "pos": {"type": "number", "exclusiveMinimum": 0},
+    "nonneg": {"type": "number", "minimum": 0},
+    "db": {"type": "number", "minimum": -60, "maximum": 24, "description": "Mix level in dB relative to a rifle shot at ref_m (combat-audio.md 3.2). Not a real SPL."},
+    "layers_m": {
+      "type": "array", "items": {"$ref": "#/$defs/pos"}, "minItems": 3, "maxItems": 3,
+      "description": "Distances (m) where close->mid, mid->far and far->distant cross over (3.3). Must rise (validator)."
+    },
+    "simple_sound": {
+      "type": "object",
+      "required": ["set", "level_db", "max_m"],
+      "additionalProperties": false,
+      "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}, "max_m": {"$ref": "#/$defs/pos"}}
+    },
+    "layered_sound": {
+      "type": "object",
+      "required": ["set", "level_db", "layers_m", "max_m"],
+      "additionalProperties": false,
+      "properties": {
+        "set": {"$ref": "#/$defs/id"},
+        "level_db": {"$ref": "#/$defs/db"},
+        "layers_m": {"$ref": "#/$defs/layers_m"},
+        "max_m": {"$ref": "#/$defs/pos"}
+      }
+    },
+    "weapon_class": {
+      "oneOf": [
+        {"type": "null", "description": "Silent class (none: breach_charge)."},
+        {
+          "type": "object",
+          "required": ["set", "level_db", "layers_m", "max_m", "volley", "crack"],
+          "additionalProperties": false,
+          "properties": {
+            "set": {"$ref": "#/$defs/id"},
+            "level_db": {"$ref": "#/$defs/db"},
+            "layers_m": {"$ref": "#/$defs/layers_m"},
+            "max_m": {"$ref": "#/$defs/pos"},
+            "volley": {"type": "boolean", "description": "Shots of this class are grouped into volleys beyond volley.min_distance_m (5)."},
+            "crack": {
+              "oneOf": [
+                {"type": "null"},
+                {
+                  "type": "object",
+                  "required": ["set", "radius_m"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "set": {"$ref": "#/$defs/id"},
+                    "radius_m": {"$ref": "#/$defs/pos", "description": "Crack heard only when the round's path passes this close to the focus (4.4)."}
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "mix_curve": {
+      "type": "array", "items": {"$ref": "#/$defs/db"}, "minItems": 3, "maxItems": 3,
+      "description": "Gain (dB) at mix.anchors_m: close, tactical, operational (10)."
+    },
+    "chassis": {
+      "type": "object",
+      "required": ["engine", "tracks", "idle_db", "full_db", "load_db", "idle_pitch", "full_pitch", "tracks_db", "tracks_full_mps", "max_m"],
+      "additionalProperties": false,
+      "properties": {
+        "engine": {"$ref": "#/$defs/id"},
+        "tracks": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}]},
+        "idle_db": {"$ref": "#/$defs/db"},
+        "full_db": {"$ref": "#/$defs/db"},
+        "load_db": {"type": "number", "minimum": 0, "maximum": 12},
+        "idle_pitch": {"type": "number", "minimum": 0.25, "maximum": 4},
+        "full_pitch": {"type": "number", "minimum": 0.25, "maximum": 4},
+        "tracks_db": {"$ref": "#/$defs/db"},
+        "tracks_full_mps": {"$ref": "#/$defs/pos"},
+        "max_m": {"$ref": "#/$defs/pos"}
+      }
+    },
+    "mobility_pick": {
+      "type": "object",
+      "required": ["tracked", "wheeled"],
+      "additionalProperties": false,
+      "properties": {"tracked": {"$ref": "#/$defs/id"}, "wheeled": {"$ref": "#/$defs/id"}}
+    },
+    "category": {"enum": ["shots", "cracks", "impacts", "blasts", "launches", "incoming", "vehicles", "ambience", "wind", "battle_bed"]}
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"type": "string"},
+    "propagation": {
+      "type": "object",
+      "required": ["speed_of_sound_mps", "camera_height_frac", "max_delay_s", "unseen_min_m", "ref_m", "rolloff", "cutoff_db", "xfade_frac", "lowpass"],
+      "additionalProperties": false,
+      "properties": {
+        "speed_of_sound_mps": {"type": "number", "minimum": 300, "maximum": 360},
+        "camera_height_frac": {"$ref": "#/$defs/nonneg"},
+        "max_delay_s": {"$ref": "#/$defs/pos"},
+        "unseen_min_m": {"$ref": "#/$defs/nonneg", "description": "An unseen shooter's report is played as if at least this far away (4.2)."},
+        "ref_m": {"$ref": "#/$defs/pos"},
+        "rolloff": {"type": "number", "exclusiveMinimum": 0, "maximum": 2},
+        "cutoff_db": {"type": "number", "maximum": 0},
+        "xfade_frac": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "lowpass": {
+          "type": "object",
+          "required": ["full_m", "exponent", "min_hz", "max_hz"],
+          "additionalProperties": false,
+          "properties": {
+            "full_m": {"$ref": "#/$defs/pos"},
+            "exponent": {"$ref": "#/$defs/nonneg"},
+            "min_hz": {"$ref": "#/$defs/pos"},
+            "max_hz": {"$ref": "#/$defs/pos"}
+          }
+        }
+      }
+    },
+    "weapon_classes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/weapon_class"}, "description": "Keys = vfx.json weapon_classes keys (validator)."},
+    "volley": {
+      "type": "object",
+      "required": ["cell_m", "window_steps", "min_distance_m", "group_min", "boost_db_per_decade", "boost_max_db"],
+      "additionalProperties": false,
+      "properties": {
+        "cell_m": {"$ref": "#/$defs/pos"},
+        "window_steps": {"type": "integer", "minimum": 1, "maximum": 20},
+        "min_distance_m": {"$ref": "#/$defs/nonneg"},
+        "group_min": {"type": "integer", "minimum": 2},
+        "boost_db_per_decade": {"$ref": "#/$defs/nonneg"},
+        "boost_max_db": {"$ref": "#/$defs/nonneg"}
+      }
+    },
+    "surfaces": {"type": "object", "additionalProperties": {"$ref": "#/$defs/id"}, "description": "Keys = vfx.json surfaces keys; values = impact sets (validator)."},
+    "impacts": {
+      "type": "object", "required": ["level_db", "max_m"], "additionalProperties": false,
+      "properties": {"level_db": {"$ref": "#/$defs/db"}, "max_m": {"$ref": "#/$defs/pos"}}
+    },
+    "hits": {
+      "type": "object",
+      "required": ["soft", "armour_bounce", "armour_pen"],
+      "additionalProperties": false,
+      "properties": {
+        "soft": {"$ref": "#/$defs/simple_sound"},
+        "armour_bounce": {"$ref": "#/$defs/simple_sound"},
+        "armour_pen": {"$ref": "#/$defs/simple_sound"}
+      }
+    },
+    "blasts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/layered_sound"}, "description": "Keys = vfx.json blasts keys (combat_rules.json he weapons; validator)."},
+    "debris": {
+      "type": "object", "required": ["set", "level_db", "max_m", "delay_s"], "additionalProperties": false,
+      "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}, "max_m": {"$ref": "#/$defs/pos"}, "delay_s": {"$ref": "#/$defs/nonneg"}}
+    },
+    "smoke": {"type": "object", "additionalProperties": {"$ref": "#/$defs/simple_sound"}, "description": "Keys = vfx.json smoke keys (validator)."},
+    "incoming": {
+      "type": "object",
+      "required": ["mortar", "howitzer", "mlrs"],
+      "additionalProperties": false,
+      "properties": {
+        "mortar":   {"type": "object", "required": ["set", "level_db"], "additionalProperties": false, "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}}},
+        "howitzer": {"type": "object", "required": ["set", "level_db"], "additionalProperties": false, "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}}},
+        "mlrs":     {"type": "object", "required": ["set", "level_db"], "additionalProperties": false, "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}}}
+      }
+    },
+    "vehicles": {
+      "type": "object",
+      "required": ["chassis", "by_class", "load_window_s", "load_min_dv_mps"],
+      "additionalProperties": false,
+      "properties": {
+        "chassis": {"type": "object", "additionalProperties": {"$ref": "#/$defs/chassis"}, "minProperties": 1},
+        "by_class": {
+          "type": "object",
+          "required": ["mbt", "ifv", "apc", "artillery", "aa", "truck"],
+          "additionalProperties": false,
+          "properties": {
+            "mbt": {"$ref": "#/$defs/mobility_pick"}, "ifv": {"$ref": "#/$defs/mobility_pick"},
+            "apc": {"$ref": "#/$defs/mobility_pick"}, "artillery": {"$ref": "#/$defs/mobility_pick"},
+            "aa": {"$ref": "#/$defs/mobility_pick"}, "truck": {"$ref": "#/$defs/mobility_pick"}
+          }
+        },
+        "load_window_s": {"$ref": "#/$defs/pos"},
+        "load_min_dv_mps": {"$ref": "#/$defs/nonneg"}
+      }
+    },
+    "ambience": {
+      "type": "object",
+      "required": ["wind", "birds", "battle_bed", "beds", "sample_radius_m", "update_s", "xfade_s"],
+      "additionalProperties": false,
+      "properties": {
+        "wind": {"type": "object", "required": ["set", "level_db"], "additionalProperties": false, "properties": {"set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"}}},
+        "birds": {
+          "type": "object",
+          "required": ["set", "level_db", "shot_radius_m", "impact_radius_m", "fade_out_s", "hold_s", "recover_s"],
+          "additionalProperties": false,
+          "properties": {
+            "set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"},
+            "shot_radius_m": {"$ref": "#/$defs/pos"}, "impact_radius_m": {"$ref": "#/$defs/pos"},
+            "fade_out_s": {"$ref": "#/$defs/pos"}, "hold_s": {"$ref": "#/$defs/nonneg"}, "recover_s": {"$ref": "#/$defs/pos"}
+          }
+        },
+        "battle_bed": {
+          "type": "object",
+          "required": ["set", "level_db", "window_s", "full_per_s", "impact_weight"],
+          "additionalProperties": false,
+          "properties": {
+            "set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"},
+            "window_s": {"$ref": "#/$defs/pos"}, "full_per_s": {"$ref": "#/$defs/pos"}, "impact_weight": {"$ref": "#/$defs/nonneg"}
+          }
+        },
+        "beds": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": ["set", "level_db", "surfaces"],
+            "additionalProperties": false,
+            "properties": {
+              "set": {"$ref": "#/$defs/id"}, "level_db": {"$ref": "#/$defs/db"},
+              "surfaces": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true, "description": "vfx.json surfaces keys; each surface in at most one bed (validator)."}
+            }
+          }
+        },
+        "sample_radius_m": {"$ref": "#/$defs/pos"},
+        "update_s": {"$ref": "#/$defs/pos"},
+        "xfade_s": {"$ref": "#/$defs/nonneg"}
+      }
+    },
+    "mix": {
+      "type": "object",
+      "required": ["anchors_m", "categories"],
+      "additionalProperties": false,
+      "properties": {
+        "anchors_m": {"type": "array", "items": {"$ref": "#/$defs/pos"}, "minItems": 3, "maxItems": 3, "description": "Camera heights close, tactical, operational (hud.md 3); must rise (validator)."},
+        "categories": {
+          "type": "object",
+          "required": ["shots", "cracks", "impacts", "blasts", "launches", "incoming", "vehicles", "ambience", "wind", "battle_bed"],
+          "additionalProperties": false,
+          "properties": {
+            "shots": {"$ref": "#/$defs/mix_curve"}, "cracks": {"$ref": "#/$defs/mix_curve"},
+            "impacts": {"$ref": "#/$defs/mix_curve"}, "blasts": {"$ref": "#/$defs/mix_curve"},
+            "launches": {"$ref": "#/$defs/mix_curve"}, "incoming": {"$ref": "#/$defs/mix_curve"},
+            "vehicles": {"$ref": "#/$defs/mix_curve"}, "ambience": {"$ref": "#/$defs/mix_curve"},
+            "wind": {"$ref": "#/$defs/mix_curve"}, "battle_bed": {"$ref": "#/$defs/mix_curve"}
+          }
+        }
+      }
+    },
+    "variation": {
+      "type": "object",
+      "required": ["pitch_pct", "gain_db", "no_repeat"],
+      "additionalProperties": false,
+      "properties": {
+        "pitch_pct": {"type": "number", "minimum": 0, "maximum": 25},
+        "gain_db": {"type": "number", "minimum": 0, "maximum": 6},
+        "no_repeat": {"type": "integer", "minimum": 0, "maximum": 8}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["real_voices", "starts_per_frame", "replace_margin_db", "never_drop_db", "voices"],
+      "additionalProperties": false,
+      "properties": {
+        "real_voices": {"type": "integer", "minimum": 16, "maximum": 256},
+        "starts_per_frame": {"type": "integer", "minimum": 1},
+        "replace_margin_db": {"$ref": "#/$defs/nonneg"},
+        "never_drop_db": {"type": "number", "maximum": 0},
+        "voices": {
+          "type": "object",
+          "required": ["shots", "cracks", "impacts", "blasts", "launches", "incoming", "vehicles", "ambience"],
+          "additionalProperties": false,
+          "description": "Concurrent real voices per category; ambience covers ambience, wind and battle_bed. Sum must not exceed real_voices (validator).",
+          "properties": {
+            "shots": {"type": "integer", "minimum": 1}, "cracks": {"type": "integer", "minimum": 1},
+            "impacts": {"type": "integer", "minimum": 1}, "blasts": {"type": "integer", "minimum": 1},
+            "launches": {"type": "integer", "minimum": 1}, "incoming": {"type": "integer", "minimum": 1},
+            "vehicles": {"type": "integer", "minimum": 1}, "ambience": {"type": "integer", "minimum": 1}
+          }
+        }
+      }
+    },
+    "sets": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["category", "layered", "loop", "about"],
+        "additionalProperties": false,
+        "properties": {
+          "category": {"$ref": "#/$defs/category"},
+          "layered": {"type": "boolean", "description": "Has close/mid/far/distant sub-folders (3.3)."},
+          "loop": {"type": "boolean"},
+          "about": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}
