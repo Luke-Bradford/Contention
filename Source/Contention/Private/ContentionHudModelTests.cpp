@@ -267,6 +267,29 @@ bool FContentionHudButtonsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudTransportTest, "Contention.Hud.Transport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudTransportTest::RunTest(const FString&)
+{
+	// transport.md 13: card labels, the seats badge and the FULL hint.
+	TestEqual(TEXT("no mount state: no label"), MountLabel(EMount::None, 0, 9, TEXT("Bulwark"), false), FString());
+	TestEqual(TEXT("aboard"), MountLabel(EMount::Aboard, 9, 9, TEXT("Bulwark"), false), FString(TEXT("Aboard Bulwark")));
+	TestEqual(TEXT("aboard, small"), MountLabel(EMount::Aboard, 9, 9, TEXT("Bulwark"), true), FString(TEXT("Abrd")));
+	TestEqual(TEXT("mounting"), MountLabel(EMount::Mounting, 3, 9, TEXT("Bulwark"), false), FString(TEXT("Mounting 3/9")));
+	TestEqual(TEXT("mounting, small"), MountLabel(EMount::Mounting, 3, 9, TEXT("Bulwark"), true), FString(TEXT("Mount")));
+	TestEqual(TEXT("dismounting"), MountLabel(EMount::Dismounting, 5, 9, TEXT("Bulwark"), false),
+		FString(TEXT("Dismounting 5 aboard")));
+	TestEqual(TEXT("dismounting, small"), MountLabel(EMount::Dismounting, 5, 9, TEXT("Bulwark"), true), FString(TEXT("Dism")));
+	TestEqual(TEXT("seats badge"), SeatsBadge(3, 9), FString(TEXT("3/9")));
+	TestFalse(TEXT("9 men into an empty 9-seat carrier fit"), MountFull(9, 0, 9));
+	TestTrue(TEXT("9 men into a carrier with 3 aboard do not"), MountFull(9, 3, 9));
+	TestFalse(TEXT("an MG team (3) and an AT team (3) fit beside 3"), MountFull(6, 3, 9));
+	TestTrue(TEXT("anyone into a full carrier"), MountFull(1, 9, 9));
+	TestFalse(TEXT("nobody never overflows"), MountFull(0, 9, 9));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudKeysTest, "Contention.Hud.Keys",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -289,6 +312,14 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* NoCancel = DuplicateObject(Shipped, GetTransientPackage());
 	NoCancel->CancelKeys.Reset();
 	TestTrue(TEXT("Esc (cancel) needs a key"), !NoCancel->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* NoDismount = DuplicateObject(Shipped, GetTransientPackage());
+	NoDismount->DismountKeys.Reset();
+	TestTrue(TEXT("U (dismount) needs a key"), !NoDismount->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* DismountOnStop = DuplicateObject(Shipped, GetTransientPackage());
+	DismountOnStop->DismountKeys = {EKeys::X};
+	TestTrue(TEXT("dismount on the stop key"), !DismountOnStop->Validate(Camera).IsEmpty());
 
 	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
 	NoRestart->RestartKeys.Reset();
