@@ -45,7 +45,7 @@ And three keys in every level of `ai.levels` (§12):
 | --- | --- | --- |
 | `ride_max_m` | 150.0 | the AI pairs a line squad with a carrier only if its centroid is within this of the carrier. **0 turns AI riding off** |
 | `ride_min_m` | 200.0 | …and only if the squad's stage goal is at least this far from its centroid (a short walk is not worth the ride: walking to the carrier, boarding and the ramp cost about 60 s, §14.3) |
-| `ride_wait_s` | 30.0 | a paired squad that has not started boarding this long after pairing is released |
+| `ride_wait_s` | 90.0 | a paired squad that has not started boarding this long after pairing is released. 90, not 30 (#455): the walk to the carrier at `ride_max_m` (150 m at the fast 2.4 m/s ≈ 63 s) plus formation start-up, turning and the path request (on map 01 squads covered only 30–70 m in the first 30 s); at 30 no ADC squad ever boarded |
 
 The block joins `DataTables::contentHash()` when the sim reads it (§11).
 
@@ -325,7 +325,9 @@ order:
    state `None`, not another carrier's rider, `living ≤ seats`,
    `|centroid − pos(carrier)| ≤ ride_max_m`, and `|stage goal − centroid| ≥ ride_min_m`. The nearest wins
    (squared distance; ties lower index). `rider`, `pairedAt = now`; send `Mount` (rider → carrier, pace
-   `fast`).
+   `fast`). If the carrier is moving (speed above `transport.ramp_max_speed_mps`), also send it `Stop`
+   (#455): "no goal" only means no new order, and a carrier still driving its last `Move` would leave the
+   squad chasing a ramp it cannot use.
 3. **Ride:** for a carrier with a rider:
    - rider `Approaching` or `Boarding`: the carrier has **no goal** (it waits where it is);
    - rider `Aboard`: send `Dismount` to the carrier at the first think where any holds: (a) the carrier
@@ -336,7 +338,10 @@ order:
    - rider `Dismounting`: nothing.
 
 **On release**, if the rider is `Boarding` or `Aboard`, send it `Dismount` (stored `Stop`), and forget its
-`lastGoal` (§4.3) so R5's Move goes out once it is out.
+`lastGoal` (§4.3) so R5's Move goes out once it is out. If it is still `Approaching`, send it `Stop` (which
+cancels the mount, §4.3) and forget its `lastGoal` (#455): otherwise a released squad with no goal (spent,
+no owned point) keeps its `Mount`, boards anyway, and the carrier sits with men aboard it no longer
+expects.
 
 **Changes to the other rules:**
 - A carrier with a rider takes its goal from the ride step only: §5.5's `Vehicle` goal and its wait for the
@@ -406,6 +411,23 @@ boarding until the last straggler is in ≈ 18 s (§14.1); a 300 m drive at 60 k
 wheeled 1.8 m/s² start (9.3 s, 77 m; `mobility.csv`'s 1.5 once #97 lands adds about 1 s) and 5 m/s² brake
 (3.3 s, 28 m) ≈ 9.3 + 195 / 16.7 + 3.3 ≈ 24 s; the ramp 5 s: at a stage goal 300 m away ≈ 80 s after the
 first think, against 300 / 1.6 ≈ 190 s on foot at the AI's normal stage pace.
+
+**The wait (#455).** The 35 s walk above is the best case: measured on the #401 build, squads cover only
+30–70 m in the first 30 s after the `Mount` (formation start-up, turning, the path request). With the first
+value, `ride_wait_s` 30, every ADC pairing on seed 1 was released before anyone boarded. Slice, 100 seeds,
+data copies differing only in `ride_wait_s` (measured by the sim lane on the #401 build, issue #455):
+
+| `ride_wait_s` | wins ADC / EDP | `Mounted` ADC / EDP |
+| --- | --- | --- |
+| no riding (`ride_max_m` 0) | 40 / 60 | 0 / 0 |
+| 30 (first value) | 37 / 63 | 0 / 49 |
+| 60 | 44 / 56 | 86 / 97 |
+| **90 (chosen)** | **46 / 54** | 103 / 103 |
+
+**A fixed wait, not one from distance:** the overhead that broke 30 s is start-up, not metres, and 90 s
+covers the longest pairing `ride_max_m` allows (150 m at 2.4 m/s ≈ 63 s, plus about 25 s of start-up). One
+number stays readable; if `ride_max_m` grows, raise this with it (`ride_wait_s ≥ ride_max_m / 2.4 + 25`).
+#336 re-measures the slice on 600 seeds once #401 is in.
 
 ### 14.4 Dismounting
 Bulwark with 9 aboard, stopped at (100, 150); `Dismount` at tick t. R = (100, 146). The first man (the
