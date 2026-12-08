@@ -130,6 +130,47 @@ A `small` object is dropped or moved if its footprint touches:
 6. another `small` object's cell (at most one per cell).
 Trees in the open (`tree_birch`, `tree_lime_avenue`, `tree_yard`, `tree_fruit`) also stay 2 cells clear of buildings.
 
+#### 2.6.1 Tree clearance under power lines (#371)
+Real networks keep wires out of trees: a tree in the line is a fault, a fire or a dead lineman, so
+distribution companies cut a clear space around every span (`docs/research/32-power-line-clearance.md`).
+Numbers: `dressing.json` → `power_lines` and each tree asset's `crown_radius_m`.
+
+**Terms.** A **span** is the straight line, seen from above, between two consecutive poles of a line, or a
+**service drop** from a pole to the point where it meets a house or the shop (the middle of the facade
+nearest the pole, at the eave). A **tree** is any asset with `crown_radius_m` (every `tree_*`,
+`snag_dead`, `hedge_standard`; the schema enforces this). Distance `d` = the horizontal distance from the
+trunk centre to the nearest point of the span segment.
+
+**Rules** (applied with section 2.6, before a tree is placed; a tree that fails is moved up to 2 m to pass, or
+dropped, never squeezed in):
+1. **Crown clear of every span:** `d ≥ crown_radius_m + wire_clear_m` (2 m). This holds for every span,
+   service drops included, so a yard or fruit tree next to a drop moves or goes.
+2. **Avenue on the far side:** along `main_road` the avenue (`tree_lime_avenue`) is planted on the **east
+   side only**; the pole line keeps the west side. Rule 1 would drop the west row anyway (below); saying it
+   in the area rule keeps the placement script simple and the road reads as planned, not gap-toothed.
+3. **Woods corridor:** where a span crosses forest cells, the strip `woods_corridor_m` (10 m) wide,
+   centred on the span, has no tree and no shrub taller than 2 m; ground cover (`soft`) stays, so the cut
+   reads as a grassy ride. Rule 1 still applies at the corridor's edge: a pine (crown 3 m) may stand at
+   `d` = 5 m, the edge itself; an oak (crown 6 m) stands 8 m back, as real cut edges are ragged. Map 01 has no line through a
+   wood (both woods are ≥ 200 m from `main_road` and `track_farm`), so this is for later maps.
+4. Poles themselves keep section 2.6 (they are `small`), and hedge masses (2 m, `sim`) stay under the wires:
+   only their standards (`hedge_standard`) must clear.
+
+**Worked examples (map 01).** Road cells are ±3 m from the `main_road` centre line (`half_width_cells` 1),
+the poles stand 8 m west of it, avenue trunks 4 m outside the road cells (7 m from the centre).
+- West avenue tree: 7 m west of the centre, 1 m from the span → `d` = 1 < 4 + 2 = 6: **dropped** (it was the
+  tree in the wires the PO saw). East avenue tree: 7 m east, 15 m from the span → kept.
+- `hedge_standard` (crown 5 m) in a hedge whose cell is 3 m from the `track_farm` span: needs `d ≥ 7`;
+  moved 2 m it reaches 5: **dropped**.
+- `tree_fruit` (crown 2.5 m) in a garden 3 m from a service drop: needs 4.5 m; a 2 m move along the garden
+  away from the drop passes (5 m), so it is **moved**.
+- Lone `tree_birch` (crown 3 m) on pasture 12 m from any span: passes.
+
+**Realism vs fun.** Real low-voltage minimums are 1 m or less from the crown; 2 m is generous so the wires
+read as clearly clear at the camera's distance, with winter crowns swaying. **Taste call:** the line could
+instead run behind the west avenue (field side); the east-only avenue was chosen because it keeps the
+pole line where the dressing plan and the street lamps (village area) already put it.
+
 ### 2.7 The camera must still see the men
 - Outside the woods, deciduous trees are bare (late autumn): seen from the side, their crowns hide little.
 - Pines keep a dense crown, oaks keep dry leaves, and even bare broad crowns (yard trees, the avenue) thicken
@@ -239,6 +280,8 @@ From the game camera (RTS, ~45–50° pitch, 120–150 m) with `Contention.Overl
    prop cells (one per prop entry) and nowhere else.
 4. A squad in the open next to clutter stays fully visible; a squad in a field shows above the crop.
 5. At close zoom, you can see 10–20 m into a wood and not through it.
+6. Along `main_road`, `track_farm` and every service drop, no crown touches or comes near a wire
+   (§2.6.1): the avenue stands on the east side only.
 
 **Validator checks wanted (lead, separate `role:lead` issue).** The schema checks shapes and enums.
 Cross-checks it cannot express: (1) schema-validate every `data/maps/*/dressing.json`; (2) `map` equals the
