@@ -82,12 +82,19 @@
     "shake_none_above_m": 600
   },
   "readability": {
-    "tracer_min_width_px": 1.5,
+    "tracer_min_width_px": 3,
     "tracer_min_length_px": 8,
     "flash_min_px": 3,
     "blast_flash_min_px": 6,
     "blast_column_min_px": 12,
-    "unseen_streak": {"colour": "#FFFFFF", "alpha": 0.35, "width_cm": 2, "life_s": 0.08}
+    "unseen_streak": {"colour": "#FFFFFF", "alpha": 0.35, "width_cm": 2, "life_s": 0.08, "min_width_px": 1.5},
+    "distance": {"max_scale": 5, "weight": {"primary": 1.0, "secondary": 0.5, "blast": 0.3}},
+    "tracer_halo": {"width_x": 3, "glow": 0.35},
+    "tracer_afterglow": {"length_x": 3, "width_x": 1.5, "glow": 0.35, "drain_s": 0.15},
+    "muzzle_afterglow_s": 0.12,
+    "muzzle_haze": {"life_s": 5, "alpha": 0.2, "grow_x": 1.8},
+    "impact_linger": {"life_x": 3, "alpha": 0.4, "grow_x": 2.2},
+    "pale_dust": {"colour": "#C4BCAD", "mix": 0.5, "column_shade": 0.9, "building_column_shade": 0.8}
   },
   "budget": {
     "tracers_live": 600,
