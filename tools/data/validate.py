@@ -315,6 +315,33 @@ def building_damage_errors(doc: dict) -> list[str]:
     return errors
 
 
+def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `missiles` (#382, vehicles.md §10.5). The block is optional until
+    the sim reads it (#383 adds it and its schema): absent, nothing is checked. `weapons` maps each
+    weapons.csv id to its row (schema-typed: range_m is a number)."""
+    if "missiles" not in doc:
+        return []
+    ms, where = doc["missiles"], "combat_rules.json: missiles"
+    errors: list[str] = []
+    for w, row in ms["weapons"].items():
+        label = f"{where}.weapons.{w}"
+        if w not in weapons:                                                             # 1
+            errors.append(f"{label}: not a weapons.csv id")
+            continue
+        if weapons[w]["kind"] != "atgm":                                                 # 2
+            errors.append(f"{label}: is kind '{weapons[w]['kind']}', not 'atgm'")
+        rng = weapons[w]["range_m"]  # load_rows keeps a row only once range_m has coerced to a number
+        if not row["min_range_m"] < rng:                                                 # 3
+            errors.append(f"{label}: min_range_m {row['min_range_m']} must be below range_m {rng}")
+    classes = doc["unit_classes"]  # schema $defs/classRow requires `air` (test: Missiles.test_schema_requires_air)
+    for cls in ms["warning_classes"]:                                                    # 4
+        if cls not in classes:
+            errors.append(f"{where}.warning_classes: '{cls}' is not a unit class")
+        elif classes[cls]["air"]:
+            errors.append(f"{where}.warning_classes: '{cls}' is an air class")
+    return errors
+
+
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
@@ -562,6 +589,7 @@ def main() -> int:
         errors.extend(ai_errors(rules_doc))
         errors.extend(garrison_errors(rules_doc))
         errors.extend(building_damage_errors(rules_doc))
+        errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
