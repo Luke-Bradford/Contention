@@ -211,7 +211,7 @@
         "stalemate_after_s": 600.0,
         "ride_max_m": 150.0,
         "ride_min_m": 200.0,
-        "ride_wait_s": 30.0
+        "ride_wait_s": 90.0
       }
     }
   },
