@@ -106,6 +106,8 @@ struct ScenarioForce {
     PlayerId player = 0;
     std::uint32_t unitType = 0; // index into DataTables::units
     MapPoint at;
+    // vehicles.md 10.7 (#406): the optional point the squad spawns facing; same point rules as `at`.
+    std::optional<MapPoint> face;
 };
 
 struct LoadedScenario {
@@ -134,10 +136,11 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
                                      const DataTables& data);
 ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);
 
-// vehicles.md 10.7 (#386): the heading a force spawns with: toward the centre (vertex mean) of the nearest
-// other side's start zone, nearest by distance from `at` to that centre (ties: lower player). (0, 1) when no
-// other side has a start zone or the centre is `at` itself. Not normalised (the World normalises spawns).
-// The scenario key `face` (#383) comes in a follow-up.
+// vehicles.md 10.7 (#386, #406): the heading a force spawns with. With `face`: face - at ((0, 1) when
+// face == at, which the data validator rejects; a safety net). Without: toward the centre (vertex mean) of
+// the nearest other side's start zone, nearest by distance from `at` to that centre (ties: lower player).
+// (0, 1) when no other side has a start zone or the centre is `at` itself. Not normalised (the World
+// normalises spawns).
 Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& force);
 
 // Queues one SpawnSquad per force on tick 0, in file order (maps.md "Scenarios"): squad index = position
