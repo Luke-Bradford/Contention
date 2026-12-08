@@ -27,3 +27,5 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
     test per rule (#487).
 13. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
 14. A tool that replaces earlier output validates the new output first, then deletes the old (#490).
+15. When a tolerance or other constant changes, grep the docstrings and the PR description for the old number (#490).
+16. A loop that replaces several outputs validates all of them before it replaces any (#490).

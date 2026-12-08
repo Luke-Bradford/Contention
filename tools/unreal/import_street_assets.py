@@ -9,9 +9,10 @@ The manifest's format and its checks are street_manifest.py (version 1). A manif
 before anything is imported; a checksum mismatch is logged as a warning and the file is imported all the same.
 For a test without the pipeline: tools/unreal/make_street_test_assets.py writes a folder of grey boxes.
 
-Per asset, under /Game/Environment/Street/Assets/<id>/ (Content/ lives in Perforce, never git). An asset is imported
-and checked in Assets/_incoming/<id> and replaces the folder of its earlier import only when every check has passed,
-so a run that stops leaves the earlier import as it was and nothing of an older import stays behind a new one:
+Per asset, under /Game/Environment/Street/Assets/<id>/ (Content/ lives in Perforce, never git). Every asset of the
+manifest is first imported and checked in Assets/_incoming/<id>; only when all of them have passed do they replace the
+folders of their earlier imports, and then they are placed. So a run that stops on any asset leaves every earlier
+import, and the level, as they were, and nothing of an older import stays behind a new one:
   SM_<id>             the mesh, with its lods[] as LOD 1, 2, ... (a glTF mesh keeps its node's name instead of SM_<id>).
                       Nanite is turned on above NANITE_TRIANGLES source triangles. Collision as the manifest says:
                       box (one box around the mesh), mesh (the render mesh is the collision), none.
@@ -29,13 +30,9 @@ at each place: sim metres to world through the same rule as ContentionCoords (no
 sim = clockwise in Unreal. Running setup_street_map.py again rebuilds the level with the stand-ins; run this after it.
 
 Checks on the imported mesh, against the manifest:
-  size_m     each axis of the imported bounds must be SIZE_RATIO[0]..SIZE_RATIO[1] times the manifest's, or the run
-             stops: a mesh that came in a hundred times too small, or turned a quarter, must not be stood on the
-             street. The range is wide, upward most of all, because size_m is the pipeline's nominal size: the
-             first panel block's is its 45.4 x 12.4 x 26.7 m body; whole, with balconies and roof plant, its bounds
-             are 45.5 x 14.2 x 32.3 m, and with a fallen corner and its rubble heap 51.5 x 26.2 x 32.6 m. The lower
-             bound is the one that catches a quarter turn (a long building's short side lands on its long axis)
-             and both bounds catch a factor of 100.
+  size_m     each axis of the imported bounds must be within street_manifest.SIZE_RATIO times the manifest's, or
+             the run stops: a mesh that came in a hundred times too small, or turned a quarter, must not be stood
+             on the street (street_manifest.size_problem has the rule, what it catches and what it cannot).
   pivot      a mesh whose bounds are not centred on its origin (a pivot off centre, or a mesh that spreads to one
              side, as rubble does), or do not start at z = 0, is logged as a warning.
 """
@@ -52,7 +49,6 @@ SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/build/462-assets")
 ASSET_ROOT = "/Game/Environment/Street/Assets"
 MAP_PATH = "/Game/Maps/Street"
 NANITE_TRIANGLES = 20000   # above this a mesh is a Nanite mesh (the first panel block is 398 thousand)
-SIZE_RATIO = (0.8, 3.0)    # imported bounds / size_m, per axis
 STAGING = "_incoming"      # folder under ASSET_ROOT where an asset is imported and checked before it replaces the last
 WET_DARKEN, WET_ROUGHNESS = 0.6, 0.3   # base colour and roughness multipliers where masks.B is 1
 
@@ -155,14 +151,9 @@ def check_bounds(asset, mesh):
     centre = [(box.max.x + box.min.x) / 200.0, (box.max.y + box.min.y) / 200.0]
     unreal.log(f"CONTENTION street asset {asset['id']}: imported size {size[0]:.2f} x {size[1]:.2f} x {size[2]:.2f} m, "
                f"bounds centre ({centre[0]:.2f}, {centre[1]:.2f}), base z {box.min.z / 100.0:.2f} m")
-    want = asset["size_m"]
-    if want is not None:
-        for axis, got, expected in zip("xyz", size, want):
-            if not SIZE_RATIO[0] * expected <= got <= SIZE_RATIO[1] * expected:
-                raise SystemExit(
-                    f"asset {asset['id']}: imported size is {size[0]:.2f} x {size[1]:.2f} x {size[2]:.2f} m but the "
-                    f"manifest's size_m is {want[0]:.2f} x {want[1]:.2f} x {want[2]:.2f} ({axis} is off): wrong units "
-                    "(a factor of 100) or a turned mesh. Nothing was placed.")
+    problem = street_manifest.size_problem(asset["size_m"], size)
+    if problem is not None:
+        raise SystemExit(f"asset {asset['id']}: {problem}. Nothing was replaced or placed.")
     if abs(box.min.z) > 10.0:
         warn(f"asset {asset['id']}: the mesh's base is at z = {box.min.z / 100.0:.2f} m, not 0 (pivot not at the base)")
     for axis, c, s in zip("xy", centre, size):
@@ -247,30 +238,31 @@ def main():
         raise SystemExit(f"CONTENTION street assets: manifest rejected: {e}") from e
     for w in warnings:
         warn(w)
+    # Stage every asset first (import and check it in a staging folder), then swap them all in, then place them: a
+    # run that stops on any asset (a mesh of the wrong size, a failed import) has replaced nothing and placed
+    # nothing. No asset id can be "_incoming": ids start with a letter.
+    staging_root = f"{ASSET_ROOT}/{STAGING}"
+    if eal.does_directory_exist(staging_root) and not eal.delete_directory(staging_root):
+        raise SystemExit(f"cannot clear {staging_root} before importing")
     placed = []
-    for asset in manifest:
-        folder = f"{ASSET_ROOT}/{asset['id']}"
-        # Import into a staging folder and swap it in only when every check has passed: a run that stops (a mesh of
-        # the wrong size, a failed import) leaves the earlier import of the asset as it was. No asset id can be
-        # "_incoming": ids start with a letter.
-        staging = f"{ASSET_ROOT}/{STAGING}/{asset['id']}"
-        if eal.does_directory_exist(staging) and not eal.delete_directory(staging):
-            raise SystemExit(f"cannot clear {staging} before importing {asset['id']}")
-        try:
+    try:
+        for asset in manifest:
+            staging = f"{staging_root}/{asset['id']}"
             textures = import_textures(asset, staging)
-            mesh = import_mesh(asset, staging, build_material(asset, staging, textures))
+            placed.append((asset, import_mesh(asset, staging, build_material(asset, staging, textures))))
             # The importer makes material and texture assets of its own for the file's slots, unsaved: save the
             # folder, or the mesh points at packages that are not on disk.
             eal.save_directory(staging, only_if_is_dirty=False, recursive=True)
-        except BaseException:  # SystemExit too: whatever stopped the import, do not leave half of it behind
-            eal.delete_directory(staging)
-            raise
+    except BaseException:  # SystemExit too: whatever stopped the run, leave nothing half imported behind
+        eal.delete_directory(staging_root)
+        raise
+    for asset, _mesh in placed:
+        folder, staging = f"{ASSET_ROOT}/{asset['id']}", f"{staging_root}/{asset['id']}"
         if eal.does_directory_exist(folder) and not eal.delete_directory(folder):
             raise SystemExit(f"cannot clear {folder} to take the new import of {asset['id']} (it is in {staging})")
         if not eal.rename_directory(staging, folder):
             raise SystemExit(f"cannot move {staging} to {folder}")
         eal.save_directory(folder, only_if_is_dirty=False, recursive=True)
-        placed.append((asset, mesh))
     place(placed)
     print(f"CONTENTION street assets ready: {len(placed)} from {SOURCE}, {len(_warnings)} warnings")
 

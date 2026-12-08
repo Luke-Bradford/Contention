@@ -15,7 +15,7 @@ The manifest is `manifest.json` in the asset folder (default D:/build/462-assets
       "collision": "box",                    box | mesh | none
       "place": [{"x": -42.0, "y": 78.0, "yaw_deg": 0.0}],   required, may be empty (import only); sim metres (x east,
                                              y north), yaw anticlockwise from east
-      "size_m": [45.4, 12.4, 26.7],          optional: nominal size along x, y, z; the import must be near it
+      "size_m": [45.4, 12.4, 26.7],          optional: nominal size along x, y, z (size_problem checks the import)
       "sha256": {"panel_block_a/a.fbx": "<hex>"}}]}          optional: a mismatch is a warning, not an error
 
 Every path is relative to the manifest's folder and must stay inside it. Keys this file does not name are ignored (the
@@ -35,6 +35,7 @@ TEXTURE_TYPES = (".png", ".tga", ".jpg", ".jpeg")
 TEXTURES = {"base_color": True, "normal": True, "orm": True, "masks": False}  # name -> required
 COLLISION = ("box", "mesh", "none")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+SIZE_RATIO = (0.8, 3.0)  # an imported mesh's bounds / size_m, per axis (size_problem)
 
 
 class ManifestError(Exception):
@@ -117,6 +118,27 @@ def _asset(root, raw, index):
         raise ManifestError(f"{where}: sha256: expected an object of path -> hex digest")
     out["sha256"] = sums
     return out
+
+
+def size_problem(size_m, imported):
+    """None when an imported mesh's bounds (x, y, z in metres) fit the manifest's size_m, else what is wrong.
+
+    size_m is the pipeline's nominal size, not the bounds: the first panel block's is its 45.4 x 12.4 x 26.7 m body;
+    whole, with balconies and roof plant, its bounds are 45.5 x 14.2 x 32.3 m, and with a fallen corner and its
+    rubble heap 51.5 x 26.2 x 32.6 m. So each axis may be SIZE_RATIO[0] to SIZE_RATIO[1] times size_m: a mesh may
+    spread well beyond its nominal body, but not shrink much below it. What that catches:
+      a factor of 100 in units, either way;
+      a quarter turn of anything whose footprint is longer than 1.25 times its width (its short side lands on the
+      long axis, under the lower bound). A squarer footprint turned a quarter cannot be told by size at all.
+    No size_m, nothing to check."""
+    if size_m is None:
+        return None
+    for axis, got, expected in zip("xyz", imported, size_m):
+        if not SIZE_RATIO[0] * expected <= got <= SIZE_RATIO[1] * expected:
+            return (f"imported size is {imported[0]:.2f} x {imported[1]:.2f} x {imported[2]:.2f} m but the manifest's "
+                    f"size_m is {size_m[0]:.2f} x {size_m[1]:.2f} x {size_m[2]:.2f} ({axis} is outside "
+                    f"{SIZE_RATIO[0]}-{SIZE_RATIO[1]} times it): wrong units (a factor of 100) or a turned mesh")
+    return None
 
 
 def _sha256(path):

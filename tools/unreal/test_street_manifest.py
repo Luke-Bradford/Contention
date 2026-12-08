@@ -159,6 +159,39 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(street_manifest.load(self.root)[1], [])
 
 
+class SizeCheckTest(unittest.TestCase):
+    BODY = [45.4, 12.4, 26.7]   # the first panel block's size_m
+
+    def test_no_size_m_is_not_checked(self):
+        self.assertIsNone(street_manifest.size_problem(None, (1.0, 2.0, 3.0)))
+
+    def test_accepts_the_body_with_balconies_roof_plant_and_rubble(self):
+        self.assertIsNone(street_manifest.size_problem(self.BODY, self.BODY))
+        self.assertIsNone(street_manifest.size_problem(self.BODY, (45.46, 14.24, 32.30)))   # whole
+        self.assertIsNone(street_manifest.size_problem(self.BODY, (51.53, 26.15, 32.60)))   # fallen corner, rubble
+
+    def test_rejects_a_factor_of_100_either_way(self):
+        self.assertIn("x is outside", street_manifest.size_problem(self.BODY, (0.454, 0.124, 0.267)))
+        self.assertIn("x is outside", street_manifest.size_problem(self.BODY, (4540.0, 1240.0, 2670.0)))
+
+    def test_rejects_a_quarter_turn_of_a_long_footprint(self):
+        self.assertIn("x is outside", street_manifest.size_problem(self.BODY, (14.24, 45.46, 32.30)))
+        # The 26 x 13 m house: its short side on the long axis is half of it.
+        self.assertIn("x is outside", street_manifest.size_problem([26.0, 13.0, 9.9], (13.0, 26.0, 9.9)))
+        # 1.3 to 1: just long enough to tell (10 / 13 is under the lower bound).
+        self.assertIn("x is outside", street_manifest.size_problem([13.0, 10.0, 5.0], (10.0, 13.0, 5.0)))
+
+    def test_cannot_tell_a_quarter_turn_of_a_squarish_footprint(self):
+        # Documented limit: 1.2 to 1 turned a quarter is within the range on both axes.
+        self.assertIsNone(street_manifest.size_problem([12.0, 10.0, 5.0], (10.0, 12.0, 5.0)))
+
+    def test_bounds_are_inclusive_and_each_axis_counts(self):
+        low, high = street_manifest.SIZE_RATIO
+        self.assertIsNone(street_manifest.size_problem([10.0, 10.0, 10.0], (10.0 * low, 10.0 * high, 10.0)))
+        self.assertIn("y is outside", street_manifest.size_problem([10.0, 10.0, 10.0], (10.0, 10.0 * high + 0.1, 10.0)))
+        self.assertIn("z is outside", street_manifest.size_problem([10.0, 10.0, 10.0], (10.0, 10.0, 10.0 * low - 0.1)))
+
+
 class TestAssetsTest(unittest.TestCase):
     def test_glb_is_well_formed_and_sized(self):
         root = tempfile.mkdtemp()
