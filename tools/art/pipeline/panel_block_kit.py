@@ -14,18 +14,15 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
-import math
-import os
 import pathlib
 import random
-import re
 import sys
 
 import bpy
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import assetlib  # noqa: E402
+import handoff  # noqa: E402
 from assetlib import Layer, MeshBuilder  # noqa: E402
 
 BAY = 3.2          # panel width, m
@@ -307,29 +304,6 @@ def export_fbx(obj, path: pathlib.Path):
                              apply_unit_scale=True, mesh_smooth_type="FACE", bake_anim=False)
 
 
-def update_manifest(root: pathlib.Path, entry: dict):
-    path = root / "manifest.json"
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "assets": []}
-    data["assets"] = [a for a in data["assets"] if a.get("id") != entry["id"]] + [entry]
-    tmp = path.with_suffix(".json.tmp")   # the Unreal importer reads this file: never leave it half written
-    tmp.write_text(json.dumps(data, indent=1, allow_nan=False), encoding="utf-8")
-    os.replace(tmp, path)
-
-
-def parse_place(text: str):
-    """'x,y,yaw_deg' in sim metres and degrees, or '' for no placement. Checked before anything is built."""
-    if not text:
-        return None
-    parts = text.split(",")
-    try:
-        values = [float(v) for v in parts]
-    except ValueError:
-        values = []
-    if len(parts) != 3 or len(values) != 3 or not all(math.isfinite(v) for v in values):
-        raise SystemExit(f"--place {text!r}: want three finite numbers, x,y,yaw_deg")
-    return {"x": values[0], "y": values[1], "yaw_deg": values[2]}
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--id", default="panel_block_a")
@@ -348,9 +322,8 @@ def main():
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     if not (1 <= a.bays <= 40 and 1 <= a.storeys <= 16 and 0.0 <= a.burnt <= 1.0):
         raise SystemExit("--bays 1..40, --storeys 1..16, --burnt 0..1")
-    if not re.fullmatch(r"[A-Za-z0-9_]+", a.id):
-        raise SystemExit("--id: ASCII letters, digits and _ only (it becomes a folder name)")
-    place = parse_place(a.place)
+    handoff.check_id(a.id)
+    place = handoff.parse_place(a.place)
 
     assetlib.reset_scene()
     clock = assetlib.Timer()
@@ -409,7 +382,7 @@ def main():
     }
     if place:
         entry["place"] = [place]
-    update_manifest(a.out, entry)
+    handoff.update_manifest(a.out, entry)
     print(f"[kit] wrote {folder} and {a.out / 'manifest.json'}")
 
 

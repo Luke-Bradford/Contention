@@ -1,4 +1,5 @@
 """Tests for the parts of tools/art/pipeline that run without Blender (the compare sheet)."""
+import json
 import pathlib
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from PIL import Image
 PIPELINE = pathlib.Path(__file__).resolve().parent / "pipeline"
 sys.path.insert(0, str(PIPELINE))
 import compare_sheet  # noqa: E402
+import handoff  # noqa: E402
 
 
 class Stats(unittest.TestCase):
@@ -56,6 +58,53 @@ class Sheet(unittest.TestCase):
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("--crop", done.stderr)
             self.assertFalse(out.exists())
+
+
+class Arguments(unittest.TestCase):
+    def test_place_is_three_finite_numbers(self):
+        self.assertEqual(handoff.parse_place("-42,78,0"), {"x": -42.0, "y": 78.0, "yaw_deg": 0.0})
+        self.assertEqual(handoff.parse_place("1.5,-2,90")["yaw_deg"], 90.0)
+
+    def test_empty_place_means_no_placement(self):
+        self.assertIsNone(handoff.parse_place(""))
+
+    def test_place_with_the_wrong_count_is_refused(self):
+        for bad in ("1,2", "1,2,3,4", "1"):
+            with self.assertRaises(SystemExit, msg=bad):
+                handoff.parse_place(bad)
+
+    def test_place_that_is_not_finite_or_not_a_number_is_refused(self):
+        for bad in ("nan,inf,0", "1,2,inf", "1e999,0,0", "a,b,c", "1,,3"):
+            with self.assertRaises(SystemExit, msg=bad):
+                handoff.parse_place(bad)
+
+    def test_id_is_ascii_letters_digits_underscore(self):
+        self.assertEqual(handoff.check_id("panel_block_a2"), "panel_block_a2")
+        for bad in ("", "a/b", "..", "a b", "ünï", "a-b", "a.b"):
+            with self.assertRaises(SystemExit, msg=bad):
+                handoff.check_id(bad)
+
+
+class Manifest(unittest.TestCase):
+    def test_new_manifest_then_replace_and_append(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            handoff.update_manifest(root, {"id": "a", "mesh": "a/a.fbx"})
+            handoff.update_manifest(root, {"id": "b", "mesh": "b/b.fbx"})
+            path = handoff.update_manifest(root, {"id": "a", "mesh": "a/a2.fbx"})
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["version"], 1)
+            self.assertEqual([(e["id"], e["mesh"]) for e in data["assets"]], [("b", "b/b.fbx"), ("a", "a/a2.fbx")])
+            self.assertEqual([p.name for p in root.iterdir()], ["manifest.json"])   # no temp file left behind
+
+    def test_non_finite_value_is_refused_and_the_old_manifest_survives(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            path = handoff.update_manifest(root, {"id": "a", "mesh": "a/a.fbx"})
+            before = path.read_text(encoding="utf-8")
+            with self.assertRaises(ValueError):
+                handoff.update_manifest(root, {"id": "b", "size_m": [float("nan")]})
+            self.assertEqual(path.read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

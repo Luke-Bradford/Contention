@@ -23,3 +23,5 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
 10. Parse and validate every argument before the first long-running stage, so a typo does not fail after
     the four-minute bake (#487).
 11. A file another lane reads is written to a temp file and moved into place with `os.replace` (#487).
+12. Argument checks and file-format helpers live in a module CI can import (no `bpy`, no `unreal`), with a
+    test per rule (#487).
