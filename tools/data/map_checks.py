@@ -130,6 +130,123 @@ def map_errors(m: dict, folder: str) -> list[str]:
     return errors
 
 
+Cell = tuple[int, int]
+FOUR = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+
+def walk(a: Cell, b: Cell) -> list[Cell]:
+    """The supercover ray walk of combat.md §1.1 from cell a to cell b, both included."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    sx, sy, nx, ny = (dx > 0) - (dx < 0), (dy > 0) - (dy < 0), abs(dx), abs(dy)
+    x, y = a
+    ix = iy = 0
+    cells = [a]
+    while ix < nx or iy < ny:
+        p, q = (2 * ix + 1) * ny, (2 * iy + 1) * nx
+        if p < q:
+            x += sx
+            ix += 1
+        elif p > q:
+            y += sy
+            iy += 1
+        else:
+            cells += [(x + sx, y), (x, y + sy)]
+            x += sx
+            y += sy
+            ix += 1
+            iy += 1
+        cells.append((x, y))
+    return cells
+
+
+def line_cells(line: list[Point], half_width: int, n: int) -> set[Cell]:
+    """maps.md §1 line entry: walked cells of each segment (point (x, y) is in cell (x div 2, y div 2)),
+    widened by Chebyshev distance `half_width` and clipped to the n x n grid."""
+    walked: set[Cell] = set()
+    for (ax, ay), (bx, by) in zip(line, line[1:]):
+        walked.update(walk((int(ax) // 2, int(ay) // 2), (int(bx) // 2, int(by) // 2)))
+    return {(x + i, y + j) for x, y in walked for i in range(-half_width, half_width + 1)
+            for j in range(-half_width, half_width + 1) if 0 <= x + i < n and 0 <= y + j < n}
+
+
+def polygon_cells(poly: list[Point], n: int) -> set[Cell]:
+    """Rule P over the polygon's bounding box: cells whose centre (2x + 1, 2y + 1) is inside."""
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    return {(x, y) for x in range(max(0, int(min(xs)) // 2), min(n, int(max(xs)) // 2 + 1))
+            for y in range(max(0, int(min(ys)) // 2), min(n, int(max(ys)) // 2 + 1))
+            if inside((2 * x + 1, 2 * y + 1), poly)}
+
+
+def building_table(m: dict, g: dict, mult_foot: dict[str, float]) -> list[dict]:
+    """Per building, in file order, the numbers of buildings.md §3: cells, floors, capacity, facade
+    cells, window slots and door cells. `g` is combat_rules.json `garrison`; `mult_foot` maps each terrain
+    class to its terrain.csv `mult_foot`. Terrain and features are looked up only where a door could be
+    (maps.md §1 and §3, the same rules the sim rasterises with)."""
+    n = m["size_m"] // 2
+    buildings = [(f["id"], f["height_m"], polygon_cells([tuple(p) for p in f["polygon"]], n))
+                 for f in m["features"] if f["type"] == "building"]
+    owned = set().union(*(cells for _, _, cells in buildings)) if buildings else set()
+    # Terrain, later entries win: walk the entries backwards and take the first that covers the cell.
+    painted = [(t["class"], line_cells([tuple(p) for p in t["line"]], t.get("half_width_cells", 0), n)
+                if "line" in t else None, [tuple(p) for p in t["polygon"]] if "polygon" in t else None)
+               for t in m["terrain"]]
+
+    def terrain(c: Cell) -> str:
+        for cls, cells, poly in reversed(painted):
+            if (c in cells) if cells is not None else inside((2 * c[0] + 1, 2 * c[1] + 1), poly):
+                return cls
+        return m["default_terrain"]
+
+    linear = set().union(*(line_cells([tuple(p) for p in f["line"]], 0, n) for f in m["features"]
+                           if "line" in f)) if any("line" in f for f in m["features"]) else set()
+    rows = []
+    for bid, height, cells in buildings:
+        floors = max(1, min(g["max_floors"], int(height // g["floor_height_m"])))
+        facade = sum(1 for x, y in cells if any((x + i, y + j) not in cells for i, j in FOUR))
+        doors = set()
+        for x, y in cells:
+            for i, j in FOUR:
+                c = (x + i, y + j)
+                if c in owned or not (0 <= c[0] < n and 0 <= c[1] < n):
+                    continue
+                cls = terrain(c)
+                if mult_foot.get(cls, 0) > 0 and (c not in linear or cls in ("road", "track")):
+                    doors.add(c)
+        rows.append({"id": bid, "cells": len(cells), "floors": floors,
+                     "capacity": min(g["max_capacity"], len(cells) * 4 * floors // g["m2_per_soldier"]),
+                     "facade": facade, "slots": facade * floors, "doors": len(doors)})
+    return rows
+
+
+def garrison_map_errors(m: dict, folder: str, g: dict, mult_foot: dict[str, float]) -> list[str]:
+    """buildings.md §18 checks 1-3 (#224) on one schema-valid map: no cell in two buildings, a door cell per
+    building, and window slots >= capacity."""
+    where = f"maps/{folder}/map.json"
+    n = m["size_m"] // 2
+    errors: list[str] = []
+    owner: dict[Cell, str] = {}
+    shared: dict[tuple[str, str], Cell] = {}
+    for f in m["features"]:
+        if f["type"] != "building":
+            continue
+        for c in sorted(polygon_cells([tuple(p) for p in f["polygon"]], n), key=lambda c: (c[1], c[0])):
+            if c in owner:
+                shared.setdefault((owner[c], f["id"]), c)
+            else:
+                owner[c] = f["id"]
+    for (a, b), (x, y) in shared.items():                                               # 1
+        errors.append(f"{where}: buildings '{a}' and '{b}' share cell ({x}, {y})")
+    if shared:
+        return errors  # doors and slots assume disjoint footprints
+    for row in building_table(m, g, mult_foot):
+        if row["doors"] == 0:                                                           # 2
+            errors.append(f"{where}: building '{row['id']}' has no door cell")
+        if row["slots"] < row["capacity"]:                                              # 3
+            errors.append(f"{where}: building '{row['id']}': {row['slots']} window slots < capacity "
+                          f"{row['capacity']}")
+    return errors
+
+
 def scenario_errors(s: dict, file_stem: str, folder: str, m: dict, faction_ids: set[str],
                     unit_faction: dict[str, str]) -> list[str]:
     """Check 5 of #92 on one schema-valid scenario_<id>.json next to its map."""
