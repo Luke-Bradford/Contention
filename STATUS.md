@@ -35,24 +35,30 @@
 
 ### Determinism reference runs
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
-re-runs them on the home server after hash-changing merges (last: #323, mortar smoke: new hash inputs moved
-every --data run once; ablation restores them; #319 moved only AI vs AI; #306, map props, moved every map run; ablations restore the old hashes). `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
+re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #339 slice balance pass: only the slice run.
+- #335 building damage states: every run (new hashed state and data).
+- #323 mortar smoke shell: every `--data` run (new hash inputs).
+- #319 AI vehicle waits for its infantry: only AI vs AI.
+- #306 map props: every map run.
+
+`M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
 
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
-| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `c25f120efc14ff07` | #259 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `fb4f6b414239c0ff` | #323 |
+| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `09213a9bedf5e5e7` | #335 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `f077448705a5ba9c` | #335 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `512f76d85c3ec7bc` | #323 |
-| map 01 | `simcli $M demo --ticks 2400` | `62de6d09095413d3` | #323 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `6f92b17bec2c0918` | #323 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `a88347b686be3c98` | #323 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `24c0cc56144cbda6` | #323 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `d7a781dee7a0649c` | #323 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` (ADC wins on tickets, tick 20,200) | `04c9b3f3bd9030e8` | #323 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `ec162ca6c851ccc8` | #323 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `522fbc244b5dff26` | #333 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `b55c49088b91cac3` | #335 |
+| map 01 | `simcli $M demo --ticks 2400` | `bd0ef1096ae565d9` | #335 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `601e7a00d7612ede` | #335 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `162b5e17fd5ed162` | #335 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `60afb159fa7f10dd` | #335 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `1141200af181fa76` | #335 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `5a1cf6c5e83b8aa6` | #335 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `2be1cffd6ebe21c5` | #335 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `ee6a7f0ab984c21a` | #339 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
@@ -71,6 +77,12 @@ every --data run once; ablation restores them; #319 moved only AI vs AI; #306, m
 - **Lane permission note:** a design lane's session was refused `gh pr merge` on a doc-only PR; the PO approved the
   lead merging it (#246), and standing: the lead merges any lane PR a lane cannot (APPROVE or doc-only skip,
   all checks green).
+- **Lanes run headless from 2026-12-08 (PO request):** `claude -p --worktree <lane>-<N> --agent <lane>
+  --permission-mode auto "<prompt>"`, started by the lead as a background task, logging to `D:uild\lanes\`. Each
+  exit notifies the lead, which reviews, merges or rules, and launches the next issue. A `claude --bg` lane sat
+  blocked for 6 h on a permission prompt; `-p` cannot wait for one. **PO actions:** (1) update CLAUDE.md's lane
+  command from `claude --bg` to the line above (lead may not edit CLAUDE.md); (2) run `claude setup-token` before
+  the sign-in expires (2026-12-11..14), or the headless lanes stop.
 - **Lead config changes pending (need the PO present):** PR #251 adds a committed `.claude/settings.json` so lanes
   can self-merge, plus a CLAUDE.md note. Editing `.claude/**` or `CLAUDE.md` always raises a permission prompt,
   so the review's last fix (also deny `gh pr merge -R`) waits until the PO is at the keyboard. Never edit these
