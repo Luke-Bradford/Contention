@@ -12,6 +12,7 @@
 #include "ContentionMapView.h"
 #include "ContentionOverlay.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionVfxComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -72,6 +73,13 @@ AContentionBattleView::AContentionBattleView()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Vfx = CreateDefaultSubobject<UContentionVfxComponent>(TEXT("CombatEffects"));
+	Vfx->SetupAttachment(RootComponent);
+}
+
+float AContentionBattleView::GetCameraShake() const
+{
+	return Vfx && GetWorld() ? Vfx->GetShake(GetWorld()->GetTimeSeconds()) : 0.f;
 }
 
 void AContentionBattleView::BeginPlay()
@@ -105,6 +113,7 @@ void AContentionBattleView::BeginPlay()
 
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCapture="), CaptureDir);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
+	FParse::Value(FCommandLine::Get(), TEXT("ContentionCaptureFrom="), CaptureFrom);
 	StartTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -270,7 +279,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	{
 		// Template mannequins face +Y, so turn them -90 degrees to face along the yaw.
 		V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - 90.f, 0));
-		if (!Alive)
+		if (!Alive && Now >= V.DieAt)
 		{
 			SetPose(V, EPose::Dead, I);
 		}
@@ -282,7 +291,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	else if (V.Vehicle)
 	{
 		V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
-		if (!Alive && V.Pose != EPose::Dead)
+		if (!Alive && Now >= V.DieAt && V.Pose != EPose::Dead)
 		{
 			V.Pose = EPose::Dead;
 			for (UMaterialInstanceDynamic* MID : V.Paint)
@@ -364,7 +373,30 @@ void AContentionBattleView::DrawEvents(float Now)
 	const simcore::World* Sim = Subsystem->GetSim();
 	const simcore::DataTables* Data = Subsystem->GetData();
 	TArray<bool> ShooterSeen;
-	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents(&ShooterSeen);
+	TArray<simcore::Tick> Ticks;
+	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents(&ShooterSeen, &Ticks);
+	// The combat effects (#223) read one step at a time: a Shot is paired with its outcome inside its own step.
+	for (int32 First = 0; First < Events.Num() && Ticks.Num() == Events.Num();)
+	{
+		int32 Last = First;
+		while (Last + 1 < Events.Num() && Ticks[Last + 1] == Ticks[First])
+		{
+			++Last;
+		}
+		const int32 Count = Last - First + 1;
+		TMap<uint32, float> DeathDelay;
+		Vfx->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
+			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
+			static_cast<uint32>(Ticks[First]), Now, DeathDelay);
+		for (const TPair<uint32, float>& D : DeathDelay)
+		{
+			if (Views.IsValidIndex(static_cast<int32>(D.Key)))
+			{
+				Views[D.Key].DieAt = Now + D.Value;
+			}
+		}
+		First = Last + 1;
+	}
 	// A round its target's cover stopped: the Shot's tracer ends on the cover.
 	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
 	for (int32 EventIndex = 0; EventIndex < Events.Num(); ++EventIndex)
@@ -510,6 +542,11 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
 	CreateViews();
+	if (!bVfxTried)
+	{
+		bVfxTried = true;
+		Vfx->Init(Subsystem, this); // logs and draws nothing if data/vfx.json or the /Game/Vfx assets are missing
+	}
 	DrawEvents(Now);
 	int32 Hidden = 0;
 	for (int32 I = 0; I < Views.Num(); ++I)
@@ -518,6 +555,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
+	Vfx->Render(Now, DeltaSeconds);
 	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; }); // the last few seconds
 
 	// -ContentionSeconds=N runs for N game seconds then quits; with -ContentionCapture=DIR each frame is saved
@@ -527,7 +565,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		WallStart = FPlatformTime::Seconds();
 	}
 	++FrameCount;
-	if (!CaptureDir.IsEmpty())
+	if (!CaptureDir.IsEmpty() && Now - StartTime >= CaptureFrom)
 	{
 		FScreenshotRequest::RequestScreenshot(
 			FPaths::Combine(CaptureDir, FString::Printf(TEXT("frame_%05d.png"), CaptureFrame++)), false, false);
@@ -541,6 +579,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			FrameCount, Wall, FrameCount / Wall, TracersDrawn, CoverHitsDrawn, TracersClipped,
 			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
+		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}
 }

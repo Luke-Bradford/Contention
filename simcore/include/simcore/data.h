@@ -254,6 +254,45 @@ struct GarrisonRules {
     Scalar heExposureInside = 0, heExposureOutside = 0; // he_exposure (8)
 };
 
+// Building damage (combat_rules.json -> building_damage, docs/design/buildings.md 19; #295). States are a
+// fixed enum: index = state number (19.1). Stored value; append only.
+enum class BuildingDamageState : std::uint8_t {
+    Intact = 0,
+    Light = 1,
+    Structural = 2,
+    PartialCollapse = 3,
+    Ruined = 4,
+};
+inline constexpr std::size_t kBuildingDamageStateCount = 5;
+
+// One states[k] row (19.2). State 4 (ruined) has only minPct, collapseKill and collapseSupp; its other fields
+// stay at these defaults and are never read.
+struct BuildingStateRule {
+    std::int32_t minPct = 0;
+    std::int32_t floorsLost = 0;
+    std::int32_t floorsCap = 0; // 0 = no cap (floors_cap absent)
+    std::int32_t capacityPct = 100;
+    Scalar collapseKill = 0;
+    std::int32_t collapseSupp = 0;
+    std::optional<CoverEffect> cover; // absent = garrison.cover
+    std::optional<Scalar> heInside;   // absent = garrison.he_exposure.inside
+};
+
+struct BuildingDamageRules {
+    std::int32_t pointsPerCellFloor = 0;
+    // weapon id -> damage points per HE impact (19.3), file order; the World resolves ids to weapon indices.
+    std::vector<std::pair<std::string, std::int32_t>> structurePerHit;
+    // Empty in tables built by hand without the block: buildings are then indestructible (as before #295).
+    std::vector<BuildingStateRule> states;
+    // ruin (19.7): the sight row is also CombatRules::features[Feature::Ruin]; movement multipliers by
+    // Mobility.
+    FeatureSight ruinSight{};
+    std::array<Scalar, kMobilityCount> ruinMult{};
+
+    bool enabled() const { return states.size() == kBuildingDamageStateCount; }
+    const BuildingStateRule& state(std::size_t s) const { return states[s]; }
+};
+
 // Opponent commander AI (combat_rules.json -> ai, docs/design/opponent-ai.md 8). One level's numbers, read by
 // simcore::Commander (commander.h), never by the World. Seconds stay seconds here; the Commander turns them
 // into ticks. The two aggression curves are ai.aggression_curve, copied into every level at load so a
@@ -265,7 +304,8 @@ struct AiLevel {
     Scalar stageM = 0, flank = 0, frontageM = 0, slotSpacingM = 0, regroupS = 0, maxWaitS = 0;
     Scalar carefulWithinM = 0, vehicleStandoffM = 0, spentFrac = 0, restS = 0, smokeThrowM = 0;
     Scalar faceMinCos = 0, reissueM = 0;
-    std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
+    Scalar dischargerAtM = 0, dischargerBackM = 0; // section 7 vehicle dischargers (#300)
+    std::array<Scalar, 2> assaultRatioCurve{};     // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
 };
 
@@ -300,9 +340,10 @@ struct CombatRules {
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
-    HeRules he;             // #186 (indirect-fire.md 2)
-    SmokeRules smoke;       // #195, #196 (combat.md 6)
-    GarrisonRules garrison; // #225 (buildings.md 2)
+    HeRules he;                         // #186 (indirect-fire.md 2)
+    SmokeRules smoke;                   // #195, #196 (combat.md 6)
+    GarrisonRules garrison;             // #225 (buildings.md 2)
+    BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;

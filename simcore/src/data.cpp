@@ -92,8 +92,8 @@ constexpr std::pair<std::string_view, Feature> kPropTypes[] = {{"vehicle", Featu
                                                                {"pile", Feature::Pile},
                                                                {"bales", Feature::Bales},
                                                                {"fence", Feature::Fence}};
-static_assert(std::size(kFeatures) + std::size(kPropTypes) + 1 == kFeatureCount,
-              "every Feature but None needs a spelling");
+static_assert(std::size(kFeatures) + std::size(kPropTypes) + 2 == kFeatureCount, // None, Ruin (#295)
+              "every Feature but None and Ruin needs a spelling");
 
 // Upper bound on durations in combat_rules.json that the sim turns into ticks (an hour = 72,000 ticks), so
 // lround and the tick additions stay well-defined whatever the file says.
@@ -1033,6 +1033,121 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             range("garrison.he_exposure.outside", g.heExposureOutside, 0, 1, "between 0 and 1");
         }
     }
+    // building_damage (#295, buildings.md 19.2). The schema's ranges and shape are checked here too: the
+    // World multiplies and divides by these numbers, rolls against the chances and indexes states by number.
+    // The cross-checks (structure_per_hit keys are he.weapons keys, every map's facade >= capacity) are the
+    // validator's (19.15).
+    if (const JsonValue* bd = r.object(*doc, "building_damage", "")) {
+        BuildingDamageRules& d = c.buildingDamage;
+        constexpr std::string_view p = "building_damage";
+        const auto range = [&](const std::string& path, Scalar v, Scalar lo, Scalar hi) {
+            if (!(v >= lo && v <= hi))
+                r.fail(path,
+                       "must be between " + std::to_string(int(lo)) + " and " + std::to_string(int(hi)));
+        };
+        d.pointsPerCellFloor = r.integer(*bd, "points_per_cell_floor", p);
+        range("building_damage.points_per_cell_floor", Scalar(d.pointsPerCellFloor), 1, 100);
+        if (const JsonValue* sp = r.object(*bd, "structure_per_hit", p)) {
+            if (sp->members.empty())
+                r.fail("building_damage.structure_per_hit", "must have at least one entry");
+            for (const auto& [id, v] : sp->members) {
+                const std::int32_t points = r.integer(*sp, id, "building_damage.structure_per_hit");
+                range("building_damage.structure_per_hit." + id, Scalar(points), 0, 1000);
+                d.structurePerHit.emplace_back(id, points);
+            }
+        }
+        static constexpr std::string_view kStateIds[] = {"intact", "light", "structural", "partial_collapse",
+                                                         "ruined"};
+        static_assert(std::size(kStateIds) == kBuildingDamageStateCount);
+        if (const JsonValue* st = r.member(*bd, "states", p)) {
+            if (st->kind != JsonValue::Kind::Array || st->items.size() != kBuildingDamageStateCount) {
+                r.fail("building_damage.states", "must be an array of exactly 5 states");
+            } else {
+                for (std::size_t k = 0; k < kBuildingDamageStateCount; ++k) {
+                    const JsonValue& row = st->items[k];
+                    const std::string path = "building_damage.states[" + std::to_string(k) + "]";
+                    BuildingStateRule e;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        d.states.push_back(e);
+                        continue;
+                    }
+                    if (const JsonValue* id = r.member(row, "id", path);
+                        id && !(id->kind == JsonValue::Kind::String && id->text == kStateIds[k]))
+                        r.fail(path + ".id", "must be \"" + std::string(kStateIds[k]) + "\"");
+                    e.minPct = r.integer(row, "min_pct", path);
+                    e.collapseKill = r.number(row, "collapse_kill", path);
+                    e.collapseSupp = r.integer(row, "collapse_supp", path);
+                    range(path + ".collapse_kill", e.collapseKill, 0, 1);
+                    range(path + ".collapse_supp", Scalar(e.collapseSupp), 0, 100);
+                    if (k + 1 < kBuildingDamageStateCount) { // 0..3: the states that can still be garrisoned
+                        range(path + ".min_pct", Scalar(e.minPct), 0, 99);
+                        e.floorsLost = r.integer(row, "floors_lost", path);
+                        range(path + ".floors_lost", Scalar(e.floorsLost), 0, 10);
+                        if (row.find("floors_cap")) {
+                            e.floorsCap = r.integer(row, "floors_cap", path);
+                            range(path + ".floors_cap", Scalar(e.floorsCap), 1, 10);
+                        }
+                        e.capacityPct = r.integer(row, "capacity_pct", path);
+                        range(path + ".capacity_pct", Scalar(e.capacityPct), 1, 100);
+                        if (row.find("cover")) {
+                            if (const JsonValue* co = r.object(row, "cover", path)) {
+                                const std::string cp = path + ".cover";
+                                CoverEffect ce;
+                                ce.hitMult = r.number(*co, "hit_mult", cp);
+                                ce.blockChance = r.number(*co, "block_chance", cp);
+                                ce.blockPen = r.integer(*co, "block_pen", cp);
+                                ce.suppMult = r.number(*co, "supp_mult", cp);
+                                ce.recoveryMult = r.number(*co, "recovery_mult", cp);
+                                range(cp + ".hit_mult", ce.hitMult, 0, 1);
+                                range(cp + ".block_chance", ce.blockChance, 0, 1);
+                                if (ce.blockPen < 0) r.fail(cp + ".block_pen", "must not be negative");
+                                range(cp + ".supp_mult", ce.suppMult, 0, 1);
+                                if (!(ce.recoveryMult >= 1))
+                                    r.fail(cp + ".recovery_mult", "must be at least 1");
+                                e.cover = ce;
+                            }
+                        }
+                        if (row.find("he_inside")) {
+                            e.heInside = r.number(row, "he_inside", path);
+                            range(path + ".he_inside", *e.heInside, 0, 1);
+                        }
+                    } else if (e.minPct != 100) {
+                        r.fail(path + ".min_pct", "must be 100");
+                    }
+                    d.states.push_back(e);
+                }
+                // 19.1: state 0 is the identity, and the thresholds rise (the schema fixes 0 and 100).
+                const BuildingStateRule& s0 = d.states[0];
+                if (s0.minPct != 0 || s0.floorsLost != 0 || s0.floorsCap != 0 || s0.capacityPct != 100 ||
+                    s0.collapseKill != 0 || s0.collapseSupp != 0 || s0.cover || s0.heInside)
+                    r.fail("building_damage.states[0]", "must be the identity (min_pct 0, nothing lost)");
+                for (std::size_t k = 1; k < kBuildingDamageStateCount; ++k)
+                    if (d.states[k].minPct <= d.states[k - 1].minPct)
+                        r.fail("building_damage.states[" + std::to_string(k) + "].min_pct",
+                               "must be greater than the previous state's");
+            }
+        }
+        if (const JsonValue* ru = r.object(*bd, "ruin", p)) {
+            constexpr std::string_view rp = "building_damage.ruin";
+            FeatureSight& s = d.ruinSight;
+            s.cover = r.oneOf(*ru, "cover", rp, kCoverClasses);
+            s.concealment = r.number(*ru, "concealment", rp);
+            s.opacity = r.number(*ru, "opacity", rp);
+            s.peek = r.boolean(*ru, "peek", rp);
+            range("building_damage.ruin.concealment", s.concealment, 0, 1);
+            range("building_damage.ruin.opacity", s.opacity, 0, 2);
+            for (const auto& [mobility, m] : kMobilities) {
+                const std::string key = "mult_" + std::string(mobility);
+                Scalar& v = d.ruinMult[static_cast<std::size_t>(m)];
+                v = r.number(*ru, key, rp);
+                if (!(v >= 0 && v <= kMaxCostMultiplier))
+                    r.fail("building_damage.ruin." + key, "must be between 0 and 15.9");
+            }
+            c.features[static_cast<std::size_t>(Feature::Ruin)] =
+                s; // 19.7: LOS and cover read the feature row
+        }
+    }
     // ai (#207, opponent-ai.md 8). The schema holds the ranges; checked here is what the Commander divides by
     // or turns into ticks (think_s must give at least one tick, seconds within kMaxRuleSeconds), counts that
     // drive loops, and that default_level names a level (also the validator's, #206).
@@ -1086,7 +1201,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 {"spent_frac", &AiLevel::spentFrac},
                 {"smoke_throw_m", &AiLevel::smokeThrowM},
                 {"face_min_cos", &AiLevel::faceMinCos},
-                {"reissue_m", &AiLevel::reissueM}};
+                {"reissue_m", &AiLevel::reissueM},
+                {"discharger_at_m", &AiLevel::dischargerAtM},
+                {"discharger_back_m", &AiLevel::dischargerBackM}};
             static constexpr std::pair<const char*, std::int32_t AiLevel::*> kCounts[] = {
                 {"home_guard_squads", &AiLevel::homeGuardSquads},
                 {"holders_per_point", &AiLevel::holdersPerPoint},
@@ -1384,6 +1501,32 @@ std::uint64_t DataTables::contentHash() const {
                          g.heExposureInside, g.heExposureOutside})
             h.add(v);
         h.add(g.cover.blockPen);
+        // #295 (buildings.md 19.9): the World reads building_damage (the ruin sight row is in features
+        // above).
+        const BuildingDamageRules& bd = c.buildingDamage;
+        h.add(bd.pointsPerCellFloor);
+        h.add(static_cast<std::uint64_t>(bd.structurePerHit.size()));
+        for (const auto& [id, points] : bd.structurePerHit) {
+            hashString(h, id);
+            h.add(points);
+        }
+        h.add(static_cast<std::uint64_t>(bd.states.size()));
+        for (const BuildingStateRule& e : bd.states) {
+            for (std::int32_t v : {e.minPct, e.floorsLost, e.floorsCap, e.capacityPct, e.collapseSupp})
+                h.add(v);
+            h.add(e.collapseKill);
+            h.add(static_cast<std::uint8_t>(e.cover.has_value()));
+            if (e.cover) {
+                for (Scalar v :
+                     {e.cover->hitMult, e.cover->blockChance, e.cover->suppMult, e.cover->recoveryMult})
+                    h.add(v);
+                h.add(e.cover->blockPen);
+            }
+            h.add(static_cast<std::uint8_t>(e.heInside.has_value()));
+            if (e.heInside) h.add(*e.heInside);
+        }
+        for (Scalar v : bd.ruinMult)
+            h.add(v);
     }
     return h.value();
 }

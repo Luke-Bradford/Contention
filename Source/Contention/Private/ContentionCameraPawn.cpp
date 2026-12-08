@@ -303,8 +303,20 @@ void AContentionCameraPawn::PlaceEye()
 	const float Floor = ContentionCamera::EyeFloorZ(EyeGround, FVector2D(Eye), bHit, HitZ, FocusGround,
 		Settings->ClearanceMetres * CmPerMetre, Settings->EyeGroundForgetMetres * CmPerMetre);
 	Eye.Z = FMath::Max(Eye.Z, static_cast<double>(Floor));
+	// Camera shake from HE blasts (combat-vfx.md 5.2): A = 1 is +-0.5 degrees of pitch and yaw at 12 Hz and +-0.3 m up and
+	// down. The focus does not move, so the shake never drifts the view.
+	FRotator Look = (Focus - Eye).Rotation();
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	if (const float Shake = View ? View->GetCameraShake() : 0.f; Shake > 0.f)
+	{
+		const float Phase = UE_TWO_PI * 12.f * GetWorld()->GetTimeSeconds();
+		Eye.Z += Shake * 30.f * FMath::Sin(Phase);
+		Look.Pitch += Shake * 0.5f * FMath::Sin(Phase * 1.07f + 1.3f);
+		Look.Yaw += Shake * 0.5f * FMath::Sin(Phase * 0.93f + 2.1f);
+	}
 	SetActorLocation(Eye);
-	Camera->SetWorldRotation((Focus - Eye).Rotation());
+	Camera->SetWorldRotation(Look);
 
 	const int32 Nearest = ContentionCamera::NearestBand(Settings->Bands, Height);
 	if (Nearest != Band)

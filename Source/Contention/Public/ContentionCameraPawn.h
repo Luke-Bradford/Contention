@@ -44,6 +44,10 @@ public:
 	// Overrides the band's pitch (degrees, -89..-2), e.g. for a low-angle horizon screenshot; unset = the bands' pitch.
 	// For console checks only: the player's zoom never sets it.
 	void SetPitchOverride(TOptional<float> PitchDegrees) { PitchOverride = PitchDegrees; }
+	// The camera's height above the ground under the screen centre (metres) and that ground point (world cm): the
+	// combat effects' camera bands, shake distance and drop-ladder distances (combat-vfx.md 1).
+	float GetHeightMetres() const { return Height; }
+	const FVector& GetFocus() const { return Focus; }
 
 private:
 	void BuildInput();

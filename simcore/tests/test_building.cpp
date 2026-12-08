@@ -228,8 +228,9 @@ TEST_CASE("buildings: none without a grid or a building list; no garrison rules 
     CHECK_FALSE(bare.buildingAt({0, 0}));
 }
 
-TEST_CASE("buildings: static map data, not state: the hash and behaviour do not change") {
-    // Map 01's demo forces for 200 ticks, with and without the building table: same hash every tick.
+TEST_CASE("buildings: the static table changes no behaviour; only their damage state joins the hash") {
+    // Map 01's demo forces for 200 ticks, with and without the building table: every soldier the same every
+    // tick. Since #295 (buildings.md 19.9) each building's damage and state are hashed, so the hashes differ.
     const LoadedMap& m = map01();
     const auto scenario = loadScenarioFile(
         std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/scenario_demo.json", realData());
@@ -243,9 +244,16 @@ TEST_CASE("buildings: static map data, not state: the hash and behaviour do not 
     for (int t = 0; t < 200; ++t) {
         with.step();
         without.step();
-        REQUIRE(with.stateHash() == without.stateHash());
+        REQUIRE(with.soldierCount() == without.soldierCount());
+        for (std::uint32_t i = 0; i < with.soldierCount(); ++i) {
+            REQUIRE(with.soldierPosition(i) == without.soldierPosition(i));
+            REQUIRE(with.soldierHp(i) == without.soldierHp(i));
+            REQUIRE(with.soldierSuppression(i) == without.soldierSuppression(i));
+        }
+        REQUIRE(with.events().size() == without.events().size());
     }
     CHECK(with.buildingCount() == 11);
+    CHECK(with.stateHash() != without.stateHash());
 }
 
 TEST_CASE("buildings: the map loader refuses buildings that share a cell") {

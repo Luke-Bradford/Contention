@@ -263,6 +263,7 @@ int featurePriority(Feature f) {
         return 8;
     case Feature::None:
     case Feature::Hulk:
+    case Feature::Ruin: // never placed by a map: only a World's own grid holds it (#295)
         return 0;
     }
     return 0;

@@ -2,7 +2,7 @@
   "version": 1,
   "id": "slice",
   "map": "greybox_01",
-  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side, about 2,600 cost points each. Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
+  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side, six line squads each (balance pass #327, slice.md 4 and 9). Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
   "sides": [
     {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
     {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
@@ -37,7 +37,6 @@
     {"player": 1, "unit": "edp_rifle_squad", "at": [300, 964]},
     {"player": 1, "unit": "edp_rifle_squad", "at": [420, 940]},
     {"player": 1, "unit": "edp_rifle_squad", "at": [640, 964]},
-    {"player": 1, "unit": "edp_rifle_squad", "at": [860, 964]},
     {"player": 1, "unit": "edp_engineers", "at": [740, 930]},
     {"player": 1, "unit": "edp_recon_team", "at": [220, 930]},
     {"player": 1, "unit": "edp_mg_team", "at": [380, 990]},

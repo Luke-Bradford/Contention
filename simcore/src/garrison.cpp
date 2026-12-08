@@ -40,7 +40,7 @@ Vec2 centreOf(CellXY c) {
 // apply to him (the walls are already in his row). Needs combat rules: every caller runs only with rules_
 // set (fire, near-miss and recovery are inside `if (rules_)` paths; blast needs the he rules).
 const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
-    if (inside(i)) return rules_->garrison.cover;
+    if (inside(i)) return garrisonCover(slotBuilding_[i]); // 19.4: the row of b's current state
     const CoverClass c =
         coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(i)), threat, usesCover).cover;
     return rules_->cover[static_cast<std::size_t>(c)];
@@ -97,8 +97,9 @@ void World::orderGarrison(const Command& cmd) {
         b = buildings_.at(cellOf(p));
     if (!b) return dropOrder(cmd);
     const BuildingInfo& info = buildings_[*b];
-    if (info.capacity <= 0 || info.doors.empty()) return dropOrder(cmd); // 2 (no rules: capacity 0)
-    for (const auto m : s.members)                                       // 3: vehicles cannot go in
+    // 2 (no rules: capacity 0; a ruin, 19.6: capacity 0)
+    if (bldCapacity_[*b] <= 0 || info.doors.empty()) return dropOrder(cmd);
+    for (const auto m : s.members) // 3: vehicles cannot go in
         if (hp_[m] > 0 && !rules_->classSight(classOf(m)).usesCover) return dropOrder(cmd);
     if (s.broken) return dropOrder(cmd); // 4
     // 5, and 6.4's "Garrison (the same building)": inside it, entering it, approaching it or leaving it.
@@ -207,12 +208,13 @@ void World::leaveSlot(std::uint32_t i) {
     slotX_[i] = slotY_[i] = slotFloor_[i] = 0;
 }
 
-// 6.2: every slot of b sorted by squared cell distance to Qc, then floor descending, then y, then x.
+// 6.2: every slot of b sorted by squared cell distance to Qc, then floor descending, then y, then x. Only the
+// floors b has in its current state (19.4).
 void World::buildSlotOrder(std::uint32_t b, CellXY qc) {
     const BuildingInfo& info = buildings_[b];
     slotOrder_.clear();
     for (const CellXY c : info.facade)
-        for (std::int32_t f = 0; f < info.floors; ++f)
+        for (std::int32_t f = 0; f < bldFloors_[b]; ++f)
             slotOrder_.push_back({c, f});
     std::sort(slotOrder_.begin(), slotOrder_.end(), [&](const SlotRef& a, const SlotRef& z) {
         const std::int64_t da = cellDistSq(a.cell, qc), dz = cellDistSq(z.cell, qc);
@@ -242,7 +244,7 @@ bool World::firstEntryRefused(std::uint32_t si) const {
     }
     for (const auto m : s.members)
         need += hp_[m] > 0;
-    return need > buildings_[b].capacity;
+    return need > bldCapacity_[b]; // the current state's capacity (19.4)
 }
 
 // 10.2, one Exiting squad: the stored order starts on the first tick the leader is out; then, if the door is
@@ -251,7 +253,6 @@ bool World::firstEntryRefused(std::uint32_t si) const {
 // (a Garrison starts its approach).
 void World::exitStep(std::uint32_t si) {
     Squad& s = squads_[si];
-    const std::uint32_t b = s.garrisonBuilding;
     refreshLeader(s);
     if (!s.exitStarted && s.leader != kNoSoldier && !inside(s.leader)) beginExitOrder(si);
     if (tick_ >= s.nextDoorTick) {
@@ -280,14 +281,25 @@ void World::exitStep(std::uint32_t si) {
     }
     for (const auto m : s.members)
         if (hp_[m] > 0 && inside(m)) return;
+    finishExit(si);
+}
+
+void World::finishExit(std::uint32_t si) {
+    Squad& s = squads_[si];
+    const std::uint32_t b = s.garrisonBuilding;
     s.garrisonState = GarrisonState::None;
     s.garrisonBuilding = kNoBuilding;
     emitGarrison(CombatEventType::GarrisonExited, si, b);
     if (s.exitOrder == ExitOrder::Stop) {
         stopSquad(si); // take cover (formations.md 11.2 rule 2)
     } else if (s.exitOrder == ExitOrder::Garrison) {
-        // Validated when ordered (a building cell of a building that can hold this squad's kind).
-        if (const auto target = buildings_.at(cellOf(s.exitTarget)); target && hasLivingMember(s))
+        // Validated when ordered (a building cell of a building that can hold this squad's kind). A target
+        // ruined since (19.6) has no room: the squad halts instead (as the first-entry check would refuse
+        // it).
+        const auto target = buildings_.at(cellOf(s.exitTarget));
+        if (target && bldCapacity_[*target] <= 0)
+            stopSquad(si);
+        else if (target && hasLivingMember(s))
             beginApproach(si, *target, s.exitPace);
     }
 }
@@ -359,7 +371,8 @@ void World::entryStep(std::uint32_t si) {
 
 // 6.3 steps 2-4 against the squad's current Q: T = the first k slots of the slot order free for the squad (no
 // living soldier of another squad holds them); members whose slot is in T keep it, the others in member order
-// take T's untaken slots in slot order, are placed there and hold fire for reslot_hold_s.
+// take T's untaken slots in slot order, are placed there and hold fire for reslot_hold_s. Two members holding
+// the same slot of T (after a floor is lost, 19.5 step 4): the lower member index keeps it.
 void World::reslot(std::uint32_t si) {
     Squad& s = squads_[si];
     const std::uint32_t b = s.garrisonBuilding;
@@ -374,27 +387,28 @@ void World::reslot(std::uint32_t si) {
                 return true;
         return false;
     };
-    // T in slot order, with whether one of the squad already holds it.
-    std::vector<std::pair<SlotRef, bool>> t;
+    // T in slot order, with the member of the squad that keeps it (kNoSoldier: nobody yet).
+    std::vector<std::pair<SlotRef, std::uint32_t>> t;
     for (const SlotRef& slot : slotOrder_) {
         if (t.size() == k) break;
-        if (!heldByOther(slot)) t.push_back({slot, false});
+        if (!heldByOther(slot)) t.push_back({slot, kNoSoldier});
     }
-    const auto inT = [&](std::uint32_t m) -> std::pair<SlotRef, bool>* {
+    const auto inT = [&](std::uint32_t m) -> std::pair<SlotRef, std::uint32_t>* {
         for (auto& e : t)
             if (e.first.cell.x == slotX_[m] && e.first.cell.y == slotY_[m] && e.first.floor == slotFloor_[m])
                 return &e;
         return nullptr;
     };
-    for (const auto m : s.members)
+    for (const auto m : s.members) // ascending: the lower index keeps a shared slot
         if (hp_[m] > 0 && inside(m))
-            if (auto* e = inT(m)) e->second = true;
+            if (auto* e = inT(m); e && e->second == kNoSoldier) e->second = m;
     const auto hold = static_cast<std::uint32_t>(ticksOf(rules_->garrison.reslotHoldS));
     for (const auto m : s.members) {
-        if (hp_[m] <= 0 || !inside(m) || inT(m)) continue;
+        if (hp_[m] <= 0 || !inside(m)) continue;
+        if (const auto* e = inT(m); e && e->second == m) continue;
         for (auto& e : t)
-            if (!e.second) {
-                e.second = true;
+            if (e.second == kNoSoldier) {
+                e.second = m;
                 takeSlot(m, b, e.first.cell, e.first.floor);
                 cooldown_[m] = std::max(cooldown_[m], hold);
                 break;
@@ -422,6 +436,215 @@ void World::updateGarrisons() {
         // 6.3 step 1: rules 1-2 (who shoots at us, the nearest spotted enemy); otherwise Q is kept.
         if (const auto seen = seenThreat(s, *centroid)) s.coverThreat = *seen;
         reslot(si);
+    }
+}
+
+// --- Building damage S4 (#295, buildings.md 19). D(b) and state(b) are integers; the only RNG draws are the
+// collapse rolls (19.5 step 2, 19.9).
+
+bool World::isRuinCell(CellXY c) const {
+    const std::optional<std::uint32_t> b = buildings_.at(c);
+    return b && bldState_[*b] == static_cast<std::int32_t>(BuildingDamageState::Ruined);
+}
+
+// 19.4: states[s].cover / he_inside if present, else the garrison rows. Without building damage every
+// building stays in state 0, whose row has neither.
+const CoverEffect& World::garrisonCover(std::uint32_t b) const {
+    if (damageOn())
+        if (const auto& row = rules_->buildingDamage.state(std::size_t(bldState_[b])).cover) return *row;
+    return rules_->garrison.cover;
+}
+
+Scalar World::heInside(std::uint32_t b) const {
+    if (damageOn())
+        if (const auto& v = rules_->buildingDamage.state(std::size_t(bldState_[b])).heInside) return *v;
+    return rules_->garrison.heExposureInside;
+}
+
+// Construction: every building intact with its static floors and capacity; with building damage, SP(b) =
+// |cells| x intact floors x points_per_cell_floor, the weapons' points by index, and the battle file's damage
+// (19.10: state derived, no event, no roll, no points; a ruin's cells change now).
+void World::initBuildingDamage() {
+    const std::uint32_t n = buildings_.count();
+    bldDamage_.assign(n, 0);
+    bldState_.assign(n, 0);
+    bldSP_.assign(n, 0);
+    bldFloors_.resize(n);
+    bldCapacity_.resize(n);
+    lastFirer_.assign(n, kNoSoldier);
+    lastWeapon_.assign(n, kNoWeapon);
+    for (std::uint32_t b = 0; b < n; ++b) {
+        bldFloors_[b] = buildings_[b].floors;
+        bldCapacity_[b] = buildings_[b].capacity;
+    }
+    if (!damageOn()) return;
+    const BuildingDamageRules& d = rules_->buildingDamage;
+    structurePerHit_.assign(config_.data->weapons.size(), 0);
+    // The first entry for an id wins; an id the weapons table does not have is the validator's error.
+    std::vector<std::uint8_t> seen(config_.data->weapons.size(), 0);
+    for (const auto& [id, points] : d.structurePerHit)
+        if (const auto w = config_.data->weaponIndex(id); w && !seen[*w]) {
+            seen[*w] = 1;
+            structurePerHit_[*w] = points;
+        }
+    ruinTerrain_ = config_.data->terrain;
+    ruinTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
+    for (std::uint32_t b = 0; b < n; ++b) {
+        const std::int64_t sp =
+            std::int64_t(buildings_[b].cells.size()) * buildings_[b].floors * d.pointsPerCellFloor;
+        bldSP_[b] = static_cast<std::int32_t>(std::min<std::int64_t>(sp, INT32_MAX));
+        if (config_.buildingDamage && b < config_.buildingDamage->size()) {
+            bldDamage_[b] = std::clamp((*config_.buildingDamage)[b], 0, bldSP_[b]);
+            setBuildingState(b, stateFor(b, bldDamage_[b]));
+        }
+    }
+}
+
+// 19.3: the highest k with 100 x D >= min_pct_k x SP (integers, exact). State 0's min_pct is 0.
+std::int32_t World::stateFor(std::uint32_t b, std::int32_t damage) const {
+    const auto& states = rules_->buildingDamage.states;
+    std::int32_t s = 0;
+    for (std::size_t k = 1; k < states.size(); ++k)
+        if (std::int64_t(100) * damage >= std::int64_t(states[k].minPct) * bldSP_[b]) s = std::int32_t(k);
+    return s;
+}
+
+// 19.4 for s <= 3: floors_s = min(floors_cap_s, max(1, floors - floors_lost_s)), capacity_s =
+// min(max_capacity, floor(|cells| x 4 x floors_s x capacity_pct_s / (100 x m2_per_soldier))). 19.6 for s = 4:
+// floors 0, capacity 0 and every cell of b becomes a ruin cell (the World's grid: Feature::Ruin with the ruin
+// row's movement costs), then the path finder rescans its cheapest costs.
+void World::setBuildingState(std::uint32_t b, std::int32_t s) {
+    bldState_[b] = s;
+    const BuildingInfo& info = buildings_[b];
+    if (s == static_cast<std::int32_t>(BuildingDamageState::Ruined)) {
+        bldFloors_[b] = bldCapacity_[b] = 0;
+        for (const CellXY c : info.cells) {
+            ownGrid_->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Ruin);
+            ownGrid_->rebuildCostsAt(std::uint32_t(c.x), std::uint32_t(c.y), ruinTerrain_);
+        }
+        paths_->finder().refreshCosts();
+        return;
+    }
+    const BuildingStateRule& r = rules_->buildingDamage.state(std::size_t(s));
+    std::int32_t floors = std::max(1, info.floors - r.floorsLost);
+    if (r.floorsCap > 0) floors = std::min(floors, r.floorsCap);
+    bldFloors_[b] = floors;
+    const GarrisonRules& g = rules_->garrison;
+    const std::int64_t room = std::int64_t(info.cells.size()) * 4 * floors * r.capacityPct /
+                              (std::int64_t(100) * std::max(1, g.m2PerSoldier));
+    bldCapacity_[b] = static_cast<std::int32_t>(std::min<std::int64_t>(g.maxCapacity, room));
+}
+
+void World::addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer,
+                              std::uint32_t weapon) {
+    if (bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined)) return;
+    bldDamage_[b] =
+        static_cast<std::int32_t>(std::min<std::int64_t>(bldSP_[b], std::int64_t(bldDamage_[b]) + points));
+    lastFirer_[b] = firer;
+    lastWeapon_[b] = weapon;
+}
+
+// 19.5, buildings in index order, for each whose damage reached a higher state this tick: the event, the
+// collapse roll, the shock, then the floors lost (drop and reslot) or the ruin (19.6). lastDamager is reset
+// for every building at the end (it never outlives the tick).
+void World::updateBuildingDamage() {
+    if (!damageOn()) return;
+    const BuildingDamageRules& d = rules_->buildingDamage;
+    const std::size_t n = posX_.size();
+    for (std::uint32_t b = 0; b < buildings_.count(); ++b) {
+        const std::int32_t s = stateFor(b, bldDamage_[b]);
+        if (s <= bldState_[b]) {
+            lastFirer_[b] = kNoSoldier;
+            lastWeapon_[b] = kNoWeapon;
+            continue;
+        }
+        const BuildingStateRule& rule = d.state(std::size_t(s));
+        // 1. The new state (floors and capacity; a ruin's cells change after the men are out of their slots,
+        // which is the same: nothing reads the grid in between).
+        events_.push_back({.type = CombatEventType::BuildingDamaged,
+                           .shooter = kNoSoldier,
+                           .target = kNoSoldier,
+                           .weapon = kNoWeapon,
+                           .building = b,
+                           .buildingState = s});
+        // 2. Collapse roll: one draw per living man inside, in soldier index order (the dead hold no slot).
+        if (rule.collapseKill > 0)
+            for (std::uint32_t j = 0; j < n; ++j) {
+                if (slotBuilding_[j] != b) continue;
+                if (rng_.unit() < rule.collapseKill) {
+                    hp_[j] = 0;
+                    target_[j] = kNoTarget;
+                    hasCover_[j] = 0;
+                    leaveSlot(j);
+                    events_.push_back({CombatEventType::Kill, lastFirer_[b], j, lastWeapon_[b]});
+                }
+            }
+        // 3. The shock: an apply-step gain, capped; no supp_mult, lastThreat unchanged.
+        if (rule.collapseSupp > 0)
+            for (std::uint32_t j = 0; j < n; ++j)
+                if (slotBuilding_[j] == b && suppressible(j)) {
+                    supp_[j] = std::min(supp_[j] + Scalar(rule.collapseSupp), rules_->suppression.cap);
+                    lastSuppressedTick_[j] = tick_;
+                }
+        setBuildingState(b, s);
+        if (s == static_cast<std::int32_t>(BuildingDamageState::Ruined)) {
+            ruinSquads(b); // 5. the ruin (19.6)
+        } else {
+            // 4. Floors lost: men above the top floor drop to it (same cell), then every Entering or
+            // Garrisoned squad of b reslots now with its Q, in squad index order.
+            const auto hold = static_cast<std::uint32_t>(ticksOf(rules_->garrison.reslotHoldS)); // as reslot
+            for (std::uint32_t j = 0; j < n; ++j)
+                if (slotBuilding_[j] == b && slotFloor_[j] >= bldFloors_[b]) {
+                    slotFloor_[j] = bldFloors_[b] - 1;
+                    cooldown_[j] = std::max(cooldown_[j], hold);
+                }
+            for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+                const Squad& q = squads_[si];
+                if (q.garrisonBuilding == b && (q.garrisonState == GarrisonState::Entering ||
+                                                q.garrisonState == GarrisonState::Garrisoned))
+                    reslot(si);
+            }
+        }
+        lastFirer_[b] = kNoSoldier;
+        lastWeapon_[b] = kNoWeapon;
+    }
+}
+
+// 19.6, after the collapse roll and the points: every living man inside leaves his slot where he stands (his
+// slot cell's centre, now a walkable ruin cell); then the squads of b, in index order: Approaching -> the
+// Garrison is dropped and the squad halts; Entering / Garrisoned -> out (GarrisonExited) and halt; Exiting ->
+// out, and the stored order starts now as if the last man were out (10.2).
+void World::ruinSquads(std::uint32_t b) {
+    for (std::uint32_t j = 0; j < slotBuilding_.size(); ++j)
+        if (slotBuilding_[j] == b) leaveSlot(j);
+    for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+        Squad& s = squads_[si];
+        if (s.garrisonBuilding != b) continue;
+        switch (s.garrisonState) {
+        case GarrisonState::Approaching:
+            events_.push_back({.type = CombatEventType::OrderDropped,
+                               .shooter = kNoSoldier,
+                               .target = kNoSoldier,
+                               .weapon = kNoWeapon,
+                               .squad = si,
+                               .order = CommandType::Garrison});
+            stopSquad(si); // cancelApproach clears the state; the halt takes cover
+            break;
+        case GarrisonState::Entering:
+        case GarrisonState::Garrisoned:
+            s.garrisonState = GarrisonState::None;
+            s.garrisonBuilding = kNoBuilding;
+            emitGarrison(CombatEventType::GarrisonExited, si, b);
+            stopSquad(si); // stragglers stop walking to D; everyone takes cover where he stands
+            break;
+        case GarrisonState::Exiting:
+            refreshLeader(s);
+            if (!s.exitStarted) beginExitOrder(si);
+            finishExit(si);
+            break;
+        case GarrisonState::None:
+            break;
+        }
     }
 }
 

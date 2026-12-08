@@ -59,41 +59,54 @@ std::optional<GameplayGrid> GameplayGrid::create(std::uint32_t width, std::uint3
     return g;
 }
 
-void GameplayGrid::rebuildCosts(const TerrainRules& rules) {
-    // Grade check without division or trig:
-    //   rise / run * 100 > maxGradePct   <=>   rise * 100 > maxGradePct * run
+namespace {
+// Grade check without division or trig:
+//   rise / run * 100 > maxGradePct   <=>   rise * 100 > maxGradePct * run
+std::array<Scalar, kMobilityCount> riseLimits(const TerrainRules& rules) {
     std::array<Scalar, kMobilityCount> riseLimit{};
     for (std::size_t m = 0; m < kMobilityCount; ++m)
         riseLimit[m] = rules.maxGradePct[m] * kCellSizeM;
+    return riseLimit;
+}
+} // namespace
 
-    for (std::uint32_t y = 0; y < height_; ++y) {
-        for (std::uint32_t x = 0; x < width_; ++x) {
-            const std::size_t i = index(x, y);
-            const Scalar h = height_m_[i];
-            // Steepest rise to a 4-neighbour, in metres * 100.
-            Scalar steepest = 0;
-            const auto consider = [&](std::uint32_t nx, std::uint32_t ny) {
-                const Scalar rise = std::fabs(height_m_[index(nx, ny)] - h) * Scalar(100);
-                if (rise > steepest) steepest = rise;
-            };
-            if (x > 0) consider(x - 1, y);
-            if (x + 1 < width_) consider(x + 1, y);
-            if (y > 0) consider(x, y - 1);
-            if (y + 1 < height_) consider(x, y + 1);
+void GameplayGrid::rebuildCosts(const TerrainRules& rules) {
+    const std::array<Scalar, kMobilityCount> riseLimit = riseLimits(rules);
+    for (std::uint32_t y = 0; y < height_; ++y)
+        for (std::uint32_t x = 0; x < width_; ++x)
+            costCell(x, y, rules, riseLimit);
+}
 
-            const auto cls = static_cast<std::size_t>(terrain_[i]);
-            const Feature feature = feature_[i];
-            for (std::size_t m = 0; m < kMobilityCount; ++m) {
-                const Scalar terrainMult = rules.multiplier[cls][m];
-                const Scalar featureMult =
-                    feature == Feature::None ? Scalar(1)
-                                             : rules.featureMultiplier[static_cast<std::size_t>(feature)][m];
-                Scalar mult = 0; // impassable unless both factors allow it
-                if (terrainMult > 0 && featureMult > 0)
-                    mult = std::min(terrainMult * featureMult, kMaxCostMultiplier);
-                cost_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);
-            }
-        }
+void GameplayGrid::rebuildCostsAt(std::uint32_t x, std::uint32_t y, const TerrainRules& rules) {
+    costCell(x, y, rules, riseLimits(rules));
+}
+
+void GameplayGrid::costCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules,
+                            const std::array<Scalar, kMobilityCount>& riseLimit) {
+    const std::size_t i = index(x, y);
+    const Scalar h = height_m_[i];
+    // Steepest rise to a 4-neighbour, in metres * 100.
+    Scalar steepest = 0;
+    const auto consider = [&](std::uint32_t nx, std::uint32_t ny) {
+        const Scalar rise = std::fabs(height_m_[index(nx, ny)] - h) * Scalar(100);
+        if (rise > steepest) steepest = rise;
+    };
+    if (x > 0) consider(x - 1, y);
+    if (x + 1 < width_) consider(x + 1, y);
+    if (y > 0) consider(x, y - 1);
+    if (y + 1 < height_) consider(x, y + 1);
+
+    const auto cls = static_cast<std::size_t>(terrain_[i]);
+    const Feature feature = feature_[i];
+    for (std::size_t m = 0; m < kMobilityCount; ++m) {
+        const Scalar terrainMult = rules.multiplier[cls][m];
+        const Scalar featureMult = feature == Feature::None
+                                       ? Scalar(1)
+                                       : rules.featureMultiplier[static_cast<std::size_t>(feature)][m];
+        Scalar mult = 0; // impassable unless both factors allow it
+        if (terrainMult > 0 && featureMult > 0)
+            mult = std::min(terrainMult * featureMult, kMaxCostMultiplier);
+        cost_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);
     }
 }
 

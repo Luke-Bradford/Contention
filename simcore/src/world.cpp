@@ -69,7 +69,14 @@ World::World(const WorldConfig& config)
       gridHash_(config.grid ? config.grid->contentHash() : 0), rng_(config.seed) {
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
-    if (config.grid) paths_.emplace(*config.grid);
+    // buildings.md 19.6 (#295): buildings that can be ruined change grid cells, so the World reads its own
+    // copy of the grid. Built before anything keeps a reference to the grid (the path queue).
+    if (config.grid && config.buildings && !config.buildings->empty() && rules_ &&
+        rules_->buildingDamage.enabled()) {
+        ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
+        config_.grid = ownGrid_.get();
+    }
+    if (config_.grid) paths_.emplace(*config_.grid);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
     if (rules_ && config.data) {
@@ -138,6 +145,7 @@ World::World(const WorldConfig& config)
     if (config.grid && config.buildings)
         buildings_ =
             BuildingTable::build(*config.buildings, *config.grid, rules_ ? &rules_->garrison : nullptr);
+    initBuildingDamage(); // #295 (buildings.md 19.3, 19.10), after the table
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;
@@ -1217,6 +1225,7 @@ void World::updateCombat() {
     resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
     launchRounds();   // step 5c
     applyDamage();
+    updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
 }
 
 bool World::returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const {
@@ -1385,7 +1394,7 @@ void World::updateSuppression() {
         if (supp_[i] > 0 && sinceLast >= quiet) {
             Scalar recoveryMult = 1;
             if (inside(i)) {
-                recoveryMult = rules_->garrison.cover.recoveryMult;
+                recoveryMult = garrisonCover(slotBuilding_[i]).recoveryMult; // 19.4: by state
             } else {
                 const bool usesCover = rules_->classSight(classOf(i)).usesCover;
                 const CellXY at = cellOf(soldierPosition(i));
@@ -1765,6 +1774,13 @@ std::uint64_t World::stateHash() const {
         h.add(static_cast<std::uint8_t>(s.exitPace));
         h.add(static_cast<std::uint8_t>(s.exitFormation));
         h.add(static_cast<std::uint8_t>(s.exitStarted));
+    }
+    // Building damage (#295, buildings.md 19.9): hashed unconditionally, so every reference hash moves once.
+    // The ruin cells of the World's grid follow from the states, so the grid is not hashed again.
+    h.add(static_cast<std::uint64_t>(bldDamage_.size()));
+    for (std::size_t b = 0; b < bldDamage_.size(); ++b) {
+        h.add(bldDamage_[b]);
+        h.add(bldState_[b]);
     }
     return h.value();
 }

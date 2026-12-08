@@ -1,0 +1,495 @@
+#include "ContentionVfx.h"
+
+#include "Contention.h"
+#include "ContentionMapMesh.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
+#include "simcore/world.h"
+
+namespace ContentionVfx
+{
+namespace
+{
+using simcore::CombatEventType;
+
+float Num(const FJsonObject& O, const TCHAR* Key, float Default)
+{
+	double V = Default;
+	O.TryGetNumberField(Key, V);
+	return static_cast<float>(V);
+}
+
+int32 Int(const FJsonObject& O, const TCHAR* Key, int32 Default)
+{
+	int32 V = Default;
+	O.TryGetNumberField(Key, V);
+	return V;
+}
+
+bool Bool(const FJsonObject& O, const TCHAR* Key, bool Default)
+{
+	bool V = Default;
+	O.TryGetBoolField(Key, V);
+	return V;
+}
+
+FLinearColor Colour(const FJsonObject& O, const TCHAR* Key, const FLinearColor& Default)
+{
+	FString Hex;
+	FLinearColor C = Default;
+	if (O.TryGetStringField(Key, Hex) && !ContentionMapMesh::ParseHexColour(Hex, C))
+	{
+		C = Default;
+	}
+	return C;
+}
+
+TSharedPtr<FJsonObject> Obj(const FJsonObject& O, const TCHAR* Key)
+{
+	const TSharedPtr<FJsonObject>* Out = nullptr;
+	return O.TryGetObjectField(Key, Out) && Out ? *Out : nullptr;
+}
+
+FPuffLook ParsePuff(const FJsonObject& O)
+{
+	FPuffLook P;
+	O.TryGetStringField(TEXT("look"), P.Look);
+	P.Colour = Colour(O, TEXT("colour"), P.Colour);
+	P.PuffM = Num(O, TEXT("puff_m"), P.PuffM);
+	P.LifeS = Num(O, TEXT("life_s"), P.LifeS);
+	P.Sparks = Num(O, TEXT("sparks"), P.Sparks);
+	P.Ricochet = Num(O, TEXT("ricochet"), P.Ricochet);
+	P.SmokeS = Num(O, TEXT("smoke_s"), P.SmokeS);
+	return P;
+}
+
+// Ordered "a goes before b" for the drop ladder: lower rung, then off screen, then farther from the focus.
+bool MoreDroppable(const FLiveKey& A, const FLiveKey& B)
+{
+	if (A.Rung != B.Rung)
+	{
+		return A.Rung < B.Rung;
+	}
+	if (A.bOnScreen != B.bOnScreen)
+	{
+		return !A.bOnScreen;
+	}
+	return A.DistanceM > B.DistanceM;
+}
+} // namespace
+
+const FWeaponClass& FConfig::ClassOf(const FString& WeaponId) const
+{
+	const FString* Name = Weapons.Find(WeaponId);
+	const FWeaponClass* Class = Name ? Classes.Find(*Name) : nullptr;
+	if (Class)
+	{
+		return *Class;
+	}
+	const FWeaponClass* None = Classes.Find(TEXT("none"));
+	return None ? *None : NoneClass;
+}
+
+const FBlast& FConfig::BlastOf(const FString& WeaponId) const
+{
+	if (const FBlast* B = Blasts.Find(WeaponId))
+	{
+		return *B;
+	}
+	const FBlast* Mortar = Blasts.Find(TEXT("mortar_81"));
+	return Mortar ? *Mortar : DefaultBlast;
+}
+
+const FPuffLook& FConfig::SurfaceOf(const FString& Name) const
+{
+	if (const FPuffLook* S = Surfaces.Find(Name))
+	{
+		return *S;
+	}
+	const FPuffLook* Open = Surfaces.Find(TEXT("open"));
+	return Open ? *Open : DefaultSurface;
+}
+
+bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
+{
+	TSharedPtr<FJsonObject> Root;
+	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JsonText), Root) || !Root.IsValid())
+	{
+		OutError = TEXT("not JSON");
+		return false;
+	}
+	Out = FConfig();
+	const TSharedPtr<FJsonObject> Classes = Obj(*Root, TEXT("weapon_classes"));
+	const TSharedPtr<FJsonObject> Weapons = Obj(*Root, TEXT("weapons"));
+	if (!Classes || !Weapons)
+	{
+		OutError = TEXT("weapon_classes or weapons missing");
+		return false;
+	}
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Classes->Values)
+	{
+		const TSharedPtr<FJsonObject>* C = nullptr;
+		if (!Pair.Value->TryGetObject(C))
+		{
+			OutError = FString::Printf(TEXT("weapon_classes.%s is not an object"), *Pair.Key);
+			return false;
+		}
+		FWeaponClass W;
+		W.Name = Pair.Key;
+		W.TracerEvery = FMath::Max(0, Int(**C, TEXT("tracer_every"), 0));
+		W.VisualRounds = FMath::Max(1, Int(**C, TEXT("visual_rounds"), 1));
+		W.SpeedMps = FMath::Max(1.f, Num(**C, TEXT("speed_mps"), W.SpeedMps));
+		W.MaxFlightS = FMath::Max(0.f, Num(**C, TEXT("max_flight_s"), W.MaxFlightS));
+		W.ImpactScale = Num(**C, TEXT("impact_scale"), W.ImpactScale);
+		if (const TSharedPtr<FJsonObject> T = Obj(**C, TEXT("tracer")))
+		{
+			W.Tracer = FTracerSpec{Num(*T, TEXT("length_m"), 6.f), Num(*T, TEXT("width_cm"), 4.f), Bool(*T, TEXT("trail"), false)};
+		}
+		if (const TSharedPtr<FJsonObject> M = Obj(**C, TEXT("muzzle")))
+		{
+			W.Muzzle = FMuzzleSpec{Num(*M, TEXT("flash_m"), 0.5f), Num(*M, TEXT("flash_s"), 0.05f), Num(*M, TEXT("smoke_m"), 0.5f),
+				Bool(*M, TEXT("light"), false), Bool(*M, TEXT("far"), false)};
+		}
+		Out.Classes.Add(Pair.Key, MoveTemp(W));
+	}
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : Weapons->Values)
+	{
+		FString Class;
+		if (!Pair.Value->TryGetString(Class) || !Out.Classes.Contains(Class))
+		{
+			OutError = FString::Printf(TEXT("weapons.%s names no weapon class"), *Pair.Key);
+			return false;
+		}
+		Out.Weapons.Add(Pair.Key, Class);
+	}
+	if (const TSharedPtr<FJsonObject> T = Obj(*Root, TEXT("tracer_colours")))
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : T->Values)
+		{
+			FLinearColor C;
+			FString Hex;
+			if (Pair.Value->TryGetString(Hex) && ContentionMapMesh::ParseHexColour(Hex, C))
+			{
+				Out.TracerColours.Add(Pair.Key, C);
+			}
+		}
+	}
+	if (const TSharedPtr<FJsonObject> S = Obj(*Root, TEXT("surfaces")))
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : S->Values)
+		{
+			const TSharedPtr<FJsonObject>* P = nullptr;
+			if (Pair.Value->TryGetObject(P))
+			{
+				Out.Surfaces.Add(Pair.Key, ParsePuff(**P));
+			}
+		}
+	}
+	if (const TSharedPtr<FJsonObject> H = Obj(*Root, TEXT("hits")))
+	{
+		if (const TSharedPtr<FJsonObject> P = Obj(*H, TEXT("soft")))
+		{
+			Out.Soft = ParsePuff(*P);
+		}
+		if (const TSharedPtr<FJsonObject> P = Obj(*H, TEXT("armour_bounce")))
+		{
+			Out.Bounce = ParsePuff(*P);
+		}
+		if (const TSharedPtr<FJsonObject> P = Obj(*H, TEXT("armour_pen")))
+		{
+			Out.Penetration = ParsePuff(*P);
+		}
+	}
+	if (const TSharedPtr<FJsonObject> B = Obj(*Root, TEXT("blasts")))
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : B->Values)
+		{
+			const TSharedPtr<FJsonObject>* P = nullptr;
+			if (!Pair.Value->TryGetObject(P))
+			{
+				continue;
+			}
+			const FJsonObject& O = **P;
+			FBlast Blast;
+			Blast.FlashM = Num(O, TEXT("flash_m"), Blast.FlashM);
+			Blast.ColumnM = Num(O, TEXT("column_m"), Blast.ColumnM);
+			Blast.ColumnS = FMath::Max(0.1f, Num(O, TEXT("column_s"), Blast.ColumnS));
+			Blast.RingM = Num(O, TEXT("ring_m"), Blast.RingM);
+			Blast.DecalM = Num(O, TEXT("decal_m"), Blast.DecalM);
+			Blast.DecalS = Num(O, TEXT("decal_s"), Blast.DecalS);
+			Blast.Shake = Num(O, TEXT("shake"), Blast.Shake);
+			Blast.ShakeRadiusM = FMath::Max(1.f, Num(O, TEXT("shake_radius_m"), Blast.ShakeRadiusM));
+			Blast.ShakeS = FMath::Max(0.05f, Num(O, TEXT("shake_s"), Blast.ShakeS));
+			Out.Blasts.Add(Pair.Key, Blast);
+		}
+	}
+	if (const TSharedPtr<FJsonObject> S = Obj(*Root, TEXT("smoke")))
+	{
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : S->Values)
+		{
+			const TSharedPtr<FJsonObject>* P = nullptr;
+			if (!Pair.Value->TryGetObject(P))
+			{
+				continue;
+			}
+			FSmokeLook L;
+			L.Colour = Colour(**P, TEXT("colour"), L.Colour);
+			L.TopM = Num(**P, TEXT("top_m"), L.TopM);
+			L.MaxAlpha = Num(**P, TEXT("max_alpha"), L.MaxAlpha);
+			(*P)->TryGetStringField(TEXT("burst"), L.Burst);
+			Out.Smoke.Add(Pair.Key, L);
+		}
+	}
+	if (const TSharedPtr<FJsonObject> C = Obj(*Root, TEXT("camera")))
+	{
+		Out.CloseMaxM = Num(*C, TEXT("close_max_m"), Out.CloseMaxM);
+		Out.FarMinM = Num(*C, TEXT("far_min_m"), Out.FarMinM);
+		Out.ShakeFullBelowM = Num(*C, TEXT("shake_full_below_m"), Out.ShakeFullBelowM);
+		Out.ShakeNoneAboveM = Num(*C, TEXT("shake_none_above_m"), Out.ShakeNoneAboveM);
+	}
+	if (const TSharedPtr<FJsonObject> R = Obj(*Root, TEXT("readability")))
+	{
+		Out.TracerMinWidthPx = Num(*R, TEXT("tracer_min_width_px"), Out.TracerMinWidthPx);
+		Out.TracerMinLengthPx = Num(*R, TEXT("tracer_min_length_px"), Out.TracerMinLengthPx);
+		Out.FlashMinPx = Num(*R, TEXT("flash_min_px"), Out.FlashMinPx);
+		Out.BlastFlashMinPx = Num(*R, TEXT("blast_flash_min_px"), Out.BlastFlashMinPx);
+		Out.BlastColumnMinPx = Num(*R, TEXT("blast_column_min_px"), Out.BlastColumnMinPx);
+		if (const TSharedPtr<FJsonObject> U = Obj(*R, TEXT("unseen_streak")))
+		{
+			Out.UnseenColour = Colour(*U, TEXT("colour"), Out.UnseenColour);
+			Out.UnseenAlpha = Num(*U, TEXT("alpha"), Out.UnseenAlpha);
+			Out.UnseenWidthCm = Num(*U, TEXT("width_cm"), Out.UnseenWidthCm);
+			Out.UnseenLifeS = Num(*U, TEXT("life_s"), Out.UnseenLifeS);
+		}
+	}
+	if (const TSharedPtr<FJsonObject> B = Obj(*Root, TEXT("budget")))
+	{
+		Out.TracersLive = Int(*B, TEXT("tracers_live"), Out.TracersLive);
+		Out.MuzzleFlashesLive = Int(*B, TEXT("muzzle_flashes_live"), Out.MuzzleFlashesLive);
+		Out.MuzzleLights = Int(*B, TEXT("muzzle_lights"), Out.MuzzleLights);
+		Out.ImpactsPerS = Int(*B, TEXT("impacts_per_s"), Out.ImpactsPerS);
+		Out.ImpactsLive = Int(*B, TEXT("impacts_live"), Out.ImpactsLive);
+		Out.DecalsLive = Int(*B, TEXT("decals_live"), Out.DecalsLive);
+		Out.BlastsLive = Int(*B, TEXT("blasts_live"), Out.BlastsLive);
+		Out.SmokeSpritesPerCloud = Int(*B, TEXT("smoke_sprites_per_cloud"), Out.SmokeSpritesPerCloud);
+	}
+	return true;
+}
+
+bool LoadConfig(FConfig& Out)
+{
+	const FString File = FPaths::Combine(FPaths::ProjectDir(), TEXT("data"), TEXT("vfx.json"));
+	FString Text;
+	FString Error = TEXT("cannot read the file");
+	if (FFileHelper::LoadFileToString(Text, *File) && ParseConfig(Text, Out, Error))
+	{
+		return true;
+	}
+	UE_LOG(LogContention, Error, TEXT("Combat effects: %s: %s; no effects are drawn"), *File, *Error);
+	return false;
+}
+
+TArray<FString> UnmappedWeapons(const FConfig& Config, const simcore::DataTables& Data)
+{
+	TArray<FString> Out;
+	for (const simcore::WeaponDef& W : Data.weapons)
+	{
+		const FString Id = UTF8_TO_TCHAR(W.id.c_str());
+		if (!Config.Weapons.Contains(Id))
+		{
+			Out.Add(Id);
+		}
+	}
+	return Out;
+}
+
+FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events)
+{
+	const int32 N = Events.Num();
+	FStepPairing P;
+	P.Outcome.Init(EOutcome::NotAShot, N);
+	P.End.Init(INDEX_NONE, N);
+	P.BlastVictim.Init(false, N);
+	// Blast victims first (2): a Hit with an Impact of the same shooter and weapon anywhere in the step.
+	for (int32 I = 0; I < N; ++I)
+	{
+		if (Events[I].type != CombatEventType::Hit)
+		{
+			continue;
+		}
+		for (int32 J = 0; J < N; ++J)
+		{
+			if (Events[J].type == CombatEventType::Impact && Events[J].shooter == Events[I].shooter
+				&& Events[J].weapon == Events[I].weapon)
+			{
+				P.BlastVictim[I] = true;
+				break;
+			}
+		}
+	}
+	TArray<bool> Claimed;
+	Claimed.Init(false, N);
+	auto Claim = [&](int32 Shot, int32 From, auto&& Matches) {
+		for (int32 J = From; J < N; ++J)
+		{
+			if (!Claimed[J] && Matches(Events[J], J))
+			{
+				Claimed[J] = true;
+				P.End[Shot] = J;
+				return true;
+			}
+		}
+		return false;
+	};
+	for (int32 I = 0; I < N; ++I)
+	{
+		const simcore::CombatEvent& S = Events[I];
+		if (S.type != CombatEventType::Shot)
+		{
+			continue;
+		}
+		// Cover: the first unclaimed CoverHit after the Shot (simcore pushes it right after its Shot).
+		if (Claim(I, I + 1, [&](const simcore::CombatEvent& E, int32) {
+				return E.type == CombatEventType::CoverHit && E.shooter == S.shooter && E.target == S.target;
+			}))
+		{
+			P.Outcome[I] = EOutcome::Cover;
+		}
+		else if (Claim(I, 0, [&](const simcore::CombatEvent& E, int32) {
+					 return E.type == CombatEventType::Impact && !E.indirect && E.shooter == S.shooter && E.weapon == S.weapon;
+				 }))
+		{
+			P.Outcome[I] = EOutcome::DirectHe;
+		}
+		else if (Claim(I, 0, [&](const simcore::CombatEvent& E, int32 J) {
+					 return E.type == CombatEventType::Hit && !P.BlastVictim[J] && E.shooter == S.shooter
+						 && E.target == S.target && E.weapon == S.weapon;
+				 }))
+		{
+			P.Outcome[I] = EOutcome::Hit;
+		}
+		else
+		{
+			P.Outcome[I] = EOutcome::Miss;
+		}
+	}
+	return P;
+}
+
+FRandomStream CosmeticStream(uint32 Step, int32 EventIndex)
+{
+	return FRandomStream(static_cast<int32>(HashCombine(Step, static_cast<uint32>(EventIndex))));
+}
+
+bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter)
+{
+	return Class.Tracer.IsSet() && Class.TracerEvery > 0 && ShotCounter % Class.TracerEvery == 0;
+}
+
+float ArrivalTime(const FWeaponClass& Class, float DistanceM)
+{
+	return FMath::Max(0.f, FMath::Min(DistanceM / FMath::Max(1.f, Class.SpeedMps), Class.MaxFlightS));
+}
+
+FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM)
+{
+	const FVector2f Line = Target - Shooter;
+	const float DT = Line.Size();
+	const FVector2f U = DT > UE_KINDA_SMALL_NUMBER ? Line / DT : FVector2f(1.f, 0.f);
+	const FVector2f V(-U.Y, U.X);
+	const float Over = Random.FRandRange(2.f, 10.f + 4.f * ImpactScale);
+	const float Spread = 0.5f + 2.5f * FMath::Min(RangeM > 0.f ? DT / RangeM : 1.f, 1.f);
+	const float Side = Random.FRandRange(-1.f, 1.f) * Spread;
+	return Target + U * Over + V * Side;
+}
+
+FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres)
+{
+	if (!Grid)
+	{
+		return TEXT("open");
+	}
+	const simcore::CellXY C = simcore::cellOf({Metres.X, Metres.Y});
+	if (!Grid->inBounds(C.x, C.y))
+	{
+		return FString();
+	}
+	using simcore::Feature;
+	switch (simcore::featureOfCell(Grid, C))
+	{
+	case Feature::Hedge: return TEXT("hedge");
+	case Feature::Wall: return TEXT("wall");
+	case Feature::Building: return TEXT("building");
+	case Feature::Hulk: return TEXT("hulk");
+	// Map props (#274) have no surface row of their own: the nearest look (taste call, #223 PR).
+	case Feature::Vehicle: return TEXT("hulk");
+	case Feature::Shed: return TEXT("building");
+	case Feature::Pile: return TEXT("wall");
+	case Feature::Bales: return TEXT("field");
+	case Feature::Fence: return TEXT("hedge");
+	default: break;
+	}
+	using simcore::TerrainClass;
+	switch (Grid->terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)))
+	{
+	case TerrainClass::Road: return TEXT("road");
+	case TerrainClass::Track: return TEXT("track");
+	case TerrainClass::Field: return TEXT("field");
+	case TerrainClass::Forest: return TEXT("forest");
+	case TerrainClass::Urban: return TEXT("urban");
+	case TerrainClass::Marsh: return TEXT("marsh");
+	case TerrainClass::Water: return TEXT("water");
+	default: return TEXT("open");
+	}
+}
+
+EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore::UnitDef* Target)
+{
+	const int32 Armour = Target ? Target->armour[simcore::ArmourFront] : 0;
+	if (Armour <= 0)
+	{
+		return EHitLook::Soft;
+	}
+	return FMath::Max(Weapon.kineticPen, Weapon.hePen) < Armour ? EHitLook::Bounce : EHitLook::Penetration;
+}
+
+float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, const FConfig& Config)
+{
+	const float Near = FMath::Max(0.f, 1.f - DistanceM / FMath::Max(1.f, Blast.ShakeRadiusM));
+	const float F = Config.ShakeFullBelowM;
+	const float N = Config.ShakeNoneAboveM;
+	float H = 1.f;
+	if (CameraHeightM >= N)
+	{
+		H = 0.f;
+	}
+	else if (CameraHeightM > F && N > F)
+	{
+		H = (N - CameraHeightM) / (N - F);
+	}
+	return Blast.Shake * Near * Near * H;
+}
+
+int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)
+{
+	int32 Best = INDEX_NONE;
+	for (int32 I = 0; I < Live.Num(); ++I)
+	{
+		if (Best == INDEX_NONE || MoreDroppable(Live[I], Live[Best]))
+		{
+			Best = I;
+		}
+	}
+	if (New.Rung == ERung::Never)
+	{
+		return Best == INDEX_NONE || Live[Best].Rung == ERung::Never ? SpawnOverCap : Best;
+	}
+	return Best != INDEX_NONE && MoreDroppable(Live[Best], New) ? Best : INDEX_NONE;
+}
+} // namespace ContentionVfx
