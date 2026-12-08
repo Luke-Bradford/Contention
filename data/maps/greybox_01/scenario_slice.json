@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "id": "slice",
+  "map": "greybox_01",
+  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side, about 2,600 cost points each. Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
+  "sides": [
+    {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
+    {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
+  ],
+  "victory": {
+    "mode": "control",
+    "tickets": 300,
+    "bleed_interval_s": 2,
+    "capture_s": 30,
+    "time_limit_s": 1800,
+    "points": [
+      {"id": "farm", "name": "Farm", "at": [206, 385], "radius_m": 30, "owner": null},
+      {"id": "village", "name": "Village", "at": [512, 520], "radius_m": 30, "owner": null},
+      {"id": "ridge", "name": "Ridge", "at": [690, 720], "radius_m": 30, "owner": null}
+    ]
+  },
+  "forces": [
+    {"player": 0, "unit": "adc_rifle_squad", "at": [200, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [400, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [620, 60]},
+    {"player": 0, "unit": "adc_rifle_squad", "at": [820, 60]},
+    {"player": 0, "unit": "adc_combat_engineers", "at": [300, 90]},
+    {"player": 0, "unit": "adc_recon_team", "at": [720, 90]},
+    {"player": 0, "unit": "adc_mg_team", "at": [440, 30]},
+    {"player": 0, "unit": "adc_at_team", "at": [580, 30]},
+    {"player": 0, "unit": "adc_guided_mortar", "at": [300, 20]},
+    {"player": 0, "unit": "adc_ltv", "at": [480, 100]},
+    {"player": 0, "unit": "adc_apc", "at": [544, 100]},
+    {"player": 0, "unit": "adc_ifv", "at": [480, 60]},
+    {"player": 0, "unit": "adc_mbt", "at": [544, 60]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [120, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [300, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [420, 940]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [640, 964]},
+    {"player": 1, "unit": "edp_rifle_squad", "at": [860, 964]},
+    {"player": 1, "unit": "edp_engineers", "at": [740, 930]},
+    {"player": 1, "unit": "edp_recon_team", "at": [220, 930]},
+    {"player": 1, "unit": "edp_mg_team", "at": [380, 990]},
+    {"player": 1, "unit": "edp_mg_team", "at": [760, 990]},
+    {"player": 1, "unit": "edp_at_team", "at": [440, 1000]},
+    {"player": 1, "unit": "edp_at_team", "at": [600, 1000]},
+    {"player": 1, "unit": "edp_mortar_team", "at": [700, 1010]},
+    {"player": 1, "unit": "edp_ltv", "at": [544, 920]},
+    {"player": 1, "unit": "edp_apc", "at": [480, 920]},
+    {"player": 1, "unit": "edp_ifv", "at": [544, 960]},
+    {"player": 1, "unit": "edp_mbt", "at": [480, 960]}
+  ]
+}

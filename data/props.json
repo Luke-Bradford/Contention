@@ -1,6 +1,6 @@
 {
  "version": 1,
- "doc": "Map props (#248): objects bigger than a man that a map places as small features, so the picture and the rules agree. Per type: sight and cover (as combat_rules.json -> features), movement multipliers and drawn height (as features.csv). Rules, placement and tests: docs/design/props.md. Not read by the sim until the props loader issue lands.",
+ "doc": "Map props (#248): objects bigger than a man that a map places as small features, so the picture and the rules agree. Per type: sight and cover (as combat_rules.json -> features), movement multipliers and drawn height (as features.csv). Rules, placement and tests: docs/design/props.md.",
  "max_cells": 8,
  "props": {
   "vehicle": {
