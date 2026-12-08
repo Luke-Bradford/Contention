@@ -42,9 +42,10 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
 // player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1). Scaled by
 // its largest component first, so huge or tiny finite headings neither overflow nor underflow the square.
 Vec2 spawnHeading(Vec2 h) {
+    // Each component is checked: std::max(1, NaN) returns 1, so checking only the max would let {1, NaN} in.
+    if (!std::isfinite(h.x) || !std::isfinite(h.y)) return {0, 1};
     const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
-    if (!std::isfinite(m) || !(m >= std::numeric_limits<Scalar>::min()))
-        return {0, 1};              // NaN, inf, 0, denormal
+    if (!(m >= std::numeric_limits<Scalar>::min())) return {0, 1}; // zero or denormal
     const Vec2 s{h.x / m, h.y / m}; // divide, not multiply by 1 / m: no reciprocal to overflow
     return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
