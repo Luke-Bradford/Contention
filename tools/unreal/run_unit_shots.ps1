@@ -11,7 +11,7 @@
 # -Set poses (#378, not part of "both"): the Contention.LookDev soldier lineup on map 01 in each combat clip
 #   (Contention.LookDevPose), seen ~20 m wide (a long lens: the RTS camera keeps its height, fov 12), side tint off; two
 #   shots per clip, 0.7 s apart: Idle Kneel KneelFire Prone ProneFire Crawl Walk Run Hit Dead from the front quarter, then
-#   Prone ProneFire Crawl Kneel side on.
+#   Prone ProneFire Crawl Dead (killed lying) Kneel side on.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet("slice", "fight", "both", "poses")][string]$Set = "both",
@@ -46,21 +46,21 @@ if ($At -ne "") {
     exit 0
 }
 if ($Set -eq "poses") {
-    $at = @("45=Contention.LookDev 420 150", "45.5=Contention.SoldierTint 0", "46=Contention.CameraLook 424.5 150 -60",
+    $list = @("45=Contention.LookDev 420 150", "45.5=Contention.SoldierTint 0", "46=Contention.CameraLook 424.5 150 -60",
         "46.5=Contention.CameraHeight 4", "47=Contention.CameraPitch -12", "47.5=fov 12")
     $t = 50
     $views = @(
         @("-60", @("Idle", "Kneel", "KneelFire", "Prone", "ProneFire", "Crawl", "Walk", "Run", "Hit", "Dead")),
-        @("-25", @("Prone", "ProneFire", "Crawl", "Kneel"))
+        @("-25", @("Prone", "ProneFire", "Crawl", "Dead", "Kneel"))
     )
     foreach ($v in $views) {
-        $at += "$($t - 0.5)=Contention.CameraLook 424.5 150 $($v[0])"
+        $list += "$($t - 0.5)=Contention.CameraLook 424.5 150 $($v[0])"
         foreach ($p in $v[1]) {
-            $at += @("$t=Contention.LookDevPose $p", "$($t + 2.6)=Shot showui", "$($t + 3.3)=Shot showui")
+            $list += @("$t=Contention.LookDevPose $p", "$($t + 2.6)=Shot showui", "$($t + 3.3)=Shot showui")
             $t += 4
         }
     }
-    Invoke-Run "poses" @("-ContentionScenario=slice", "-ContentionNoFog") ($at -join ";") ($t + 2)
+    Invoke-Run "poses" @("-ContentionScenario=slice", "-ContentionNoFog") ($list -join ";") ($t + 2)
     exit 0
 }
 if ($Set -ne "fight") {

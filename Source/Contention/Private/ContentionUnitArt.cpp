@@ -221,6 +221,11 @@ bool ContentionUnitArt::SoldierAnimLoops(ESoldierAnim Anim)
 	return Anim != ESoldierAnim::Hit && Anim != ESoldierAnim::KneelHit && Anim != ESoldierAnim::ProneHit;
 }
 
+bool ContentionUnitArt::SoldierDiesLying(ESoldierAnim Anim)
+{
+	return StanceOf(Anim) == 2;
+}
+
 // Hand heights logged by soldier_anims.py on the mannequin (kneeling ~98 cm, prone ~25 cm), rounded up to the muzzle.
 float ContentionUnitArt::SoldierMuzzleCm(ESoldierAnim Anim)
 {

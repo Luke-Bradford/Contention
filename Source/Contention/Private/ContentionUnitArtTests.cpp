@@ -167,6 +167,10 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 			> SoldierAnimBlendSeconds(ESoldierAnim::Kneel, ESoldierAnim::KneelFire));
 	TestFalse(TEXT("hits play once"), SoldierAnimLoops(ESoldierAnim::ProneHit));
 	TestTrue(TEXT("crawl loops"), SoldierAnimLoops(ESoldierAnim::Crawl));
+	TestTrue(TEXT("a crawling man dies lying"), SoldierDiesLying(ESoldierAnim::Crawl));
+	TestTrue(TEXT("a prone man dies lying"), SoldierDiesLying(ESoldierAnim::ProneFire));
+	TestFalse(TEXT("a kneeling man falls"), SoldierDiesLying(ESoldierAnim::KneelHit));
+	TestFalse(TEXT("a running man falls"), SoldierDiesLying(ESoldierAnim::Run));
 	TestEqual(TEXT("standing muzzle as before #378"), SoldierMuzzleCm(ESoldierAnim::Fire), 145.f);
 	TestTrue(TEXT("prone muzzle lowest"), SoldierMuzzleCm(ESoldierAnim::ProneFire) < SoldierMuzzleCm(ESoldierAnim::KneelFire));
 	TestTrue(TEXT("kneeling chest below standing"), SoldierChestCm(ESoldierAnim::Kneel) < SoldierChestCm(ESoldierAnim::Idle));

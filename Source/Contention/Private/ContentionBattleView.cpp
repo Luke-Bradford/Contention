@@ -762,13 +762,20 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	{
 		return;
 	}
+	const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
 	View.Pose = EPose::Dead;
 	View.Anim = ESoldierAnim::Count; // no clip of the living (a look-dev man made to stand again starts afresh)
 	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
 	ApplySideTint(View);
 	const FSoldierArt& Art = *View.Art;
 	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
-	if (Instance && Art.Deaths.Num() > 0)
+	ESoldierAnim Played = ESoldierAnim::Count;
+	UAnimSequence* ProneHit = bLying ? Art.Get(ESoldierAnim::ProneHit, Played) : nullptr;
+	if (Instance && ProneHit && ContentionUnitArt::SoldierDiesLying(Played))
+	{
+		Instance->Play(ProneHit, false, 0.15f); // shot where he lay: one jerk, then still
+	}
+	else if (Instance && Art.Deaths.Num() > 0)
 	{
 		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
 		Instance->Play(Art.Deaths[Index % Art.Deaths.Num()], false, 0.2f);

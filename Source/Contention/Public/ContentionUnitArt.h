@@ -58,6 +58,9 @@ CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
 CONTENTION_API float SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim To);
 // Hit reactions play once; every other clip loops.
 CONTENTION_API bool SoldierAnimLoops(ESoldierAnim Anim);
+// A man killed while on the ground (prone, crawling) stays there: the template death clips start standing, so he would
+// rise to fall. He plays his prone hit once instead and holds its last (prone) frame.
+CONTENTION_API bool SoldierDiesLying(ESoldierAnim Anim);
 // Above his feet, in the pose Anim draws: his rifle's muzzle (where tracers and flashes start) and his chest (where
 // rounds that hit him end). Standing 145 / 110 cm (the heights before #378), kneeling and prone lower.
 CONTENTION_API float SoldierMuzzleCm(ESoldierAnim Anim);
