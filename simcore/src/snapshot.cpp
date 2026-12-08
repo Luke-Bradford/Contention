@@ -293,7 +293,8 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
                            l.stalemateAfterS,
                            l.rideMaxM,
                            l.rideMinM,
-                           l.rideWaitS})
+                           l.rideWaitS,
+                           l.breachMaxM})
         h.add(x);
     for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
                                  l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
@@ -485,6 +486,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(reserved_);
     out.array(pendingDamage_);
     out.array(lastHitBy_);
+    out.array(lastHitWeapon_); // #448 (version 8)
     out.array(vdMarks_);
     out.array(pendingSupp_);
     out.array(pendingHasThreat_);
@@ -549,6 +551,14 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u32(s.mountNextCarrier);
         out.boolean(s.mountStarted);
         out.u32(s.nextRampTick);
+        out.u32(s.breachCharges); // #448 (version 8)
+        out.u8(static_cast<std::uint8_t>(s.breachState));
+        writeCell(out, s.breachA);
+        writeCell(out, s.breachP);
+        out.vec2(s.breachS);
+        out.u32(s.placeStart);
+        out.u32(s.breachProgress);
+        out.u32(s.breachPlacer);
     }
 
     writeCommands(out, pending_);
@@ -559,6 +569,23 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(bldState_);
     out.array(lastFirer_);
     out.array(lastWeapon_);
+    // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
+    out.count(charges_.size());
+    for (const PlacedCharge& c : charges_) {
+        writeCell(out, c.aim);
+        out.u32(c.building);
+        out.u8(c.owner);
+        out.u32(c.firer);
+        out.u32(c.squad);
+        out.u32(c.blastTick);
+    }
+    out.count(breaches_.size());
+    for (const BreachGap& g : breaches_) {
+        writeCell(out, g.aim);
+        out.count(g.cells.size());
+        for (const CellXY c : g.cells)
+            writeCell(out, c);
+    }
     out.boolean(paths_.has_value());
     if (paths_) paths_->save(out);
 
@@ -676,6 +703,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.array(reserved_);
     in.arrayOf(pendingDamage_, n);
     in.arrayOf(lastHitBy_, n);
+    in.arrayOf(lastHitWeapon_, n);
     in.arrayOf(vdMarks_, n);
     in.arrayOf(pendingSupp_, n);
     in.arrayOf(pendingHasThreat_, n);
@@ -742,6 +770,14 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.mountNextCarrier = in.u32();
         s.mountStarted = in.boolean();
         s.nextRampTick = in.u32();
+        s.breachCharges = in.u32();
+        s.breachState = in.enumU8<BreachState>(static_cast<std::uint8_t>(BreachState::Placing));
+        s.breachA = readCell(in);
+        s.breachP = readCell(in);
+        s.breachS = in.vec2();
+        s.placeStart = in.u32();
+        s.breachProgress = in.u32();
+        s.breachPlacer = in.u32();
         if (!in.ok()) return false;
         // Indices the step follows without checks.
         for (const auto m : s.members)
@@ -762,6 +798,15 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.leader < n || s.leader == kNoSoldier);
         in.require(s.pathNext <= s.path.size());
         in.require(s.garrisonBuilding < buildings_.count() || s.garrisonBuilding == kNoBuilding);
+        // Breaching (#448): the step follows the placer's index unchecked while Placing, and reads P's cell
+        // centre (so P is a grid cell); a breach state exists only with breaching on (and so a grid).
+        in.require(s.breachState == BreachState::None ||
+                   (breachOn() && config_.grid && config_.grid->inBounds(s.breachP.x, s.breachP.y) &&
+                    config_.grid->inBounds(s.breachA.x, s.breachA.y)));
+        in.require(s.breachState == BreachState::Placing
+                       ? s.breachPlacer < n &&
+                             std::binary_search(s.members.begin(), s.members.end(), s.breachPlacer)
+                       : s.breachPlacer == kNoSoldier);
     }
     for (const Squad& s : squads_) {
         in.require(s.focusSquad < nSquads || s.focusSquad == kNoSquad);
@@ -782,6 +827,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(slotBuilding_[i] < buildings_.count() || slotBuilding_[i] == kNoBuilding);
         in.require(lastShotSquad_[i] < nSquads || lastShotSquad_[i] == kNoSquad);
         in.require(lastHitBy_[i] < n || lastHitBy_[i] == kNoTarget);
+        in.require(lastHitWeapon_[i] < nWeapons || lastHitWeapon_[i] == kNoWeapon);
         in.require(aboard_[i] == kNoSquad || (aboard_[i] < nSquads && squadOf_[i] < nSquads &&
                                               squads_[aboard_[i]].members.size() == 1 &&
                                               squads_[squadOf_[i]].mountCarrier == aboard_[i]));
@@ -814,6 +860,44 @@ bool World::readSnapshot(SnapshotReader& in) {
         setBuildingState(static_cast<std::uint32_t>(b), state[b]);
     }
     bldDamage_ = std::move(damage);
+
+    // Breaching (#448, engineers.md 12): the charge list, then the breach list, whose gaps are re-applied to
+    // the World's own grid (each gap cell: no feature, costs from its terrain; one cost refresh) before the
+    // path queue or anything else reads it. A gap cell must still be a wall or a hedge of the map as built:
+    // no two gaps share a cell, and a ruin's cells are never one.
+    const std::size_t nCharges = in.count(8 + 4 + 1 + 4 + 4 + 4);
+    if (!in.require(nCharges == 0 || breachOn())) return false;
+    charges_.assign(nCharges, PlacedCharge{});
+    for (PlacedCharge& c : charges_) {
+        c.aim = readCell(in);
+        c.building = in.u32();
+        c.owner = in.u8();
+        c.firer = in.u32();
+        c.squad = in.u32();
+        c.blastTick = in.u32();
+        in.require(c.firer < n && c.squad < nSquads &&
+                   (c.building < buildings_.count() || c.building == kNoBuilding) && config_.grid &&
+                   config_.grid->inBounds(c.aim.x, c.aim.y));
+    }
+    const std::size_t nGaps = in.count(8 + 8);
+    if (!in.require(nGaps == 0 || (breachOn() && ownGrid_))) return false;
+    breaches_.assign(nGaps, BreachGap{});
+    for (BreachGap& g : breaches_) {
+        g.aim = readCell(in);
+        const std::size_t nCells = in.count(8);
+        g.cells.assign(nCells, CellXY{});
+        for (CellXY& c : g.cells)
+            c = readCell(in);
+        if (!in.require(nCells > 0)) return false;
+        for (const CellXY c : g.cells) {
+            const Feature f = ownGrid_->inBounds(c.x, c.y)
+                                  ? ownGrid_->featureAt(std::uint32_t(c.x), std::uint32_t(c.y))
+                                  : Feature::None;
+            if (!in.require(f == Feature::Wall || f == Feature::Hedge)) return false;
+            clearGapCell(c);
+        }
+    }
+    if (nGaps > 0) paths_->finder().refreshCosts();
 
     if (!in.require(in.boolean() == paths_.has_value())) return false;
     if (paths_ && !paths_->load(in)) return false;
@@ -894,6 +978,9 @@ void Commander::save(SnapshotWriter& out) const {
         out.u32(m.rider);
         out.u32(m.pairedAt);
         out.boolean(m.rideDone);
+        out.boolean(m.breachSent); // #449 (version 9)
+        out.u32(m.sentCharges);
+        out.u32(m.noBreachUntil);
     }
     out.count(points_.size());
     for (const PointMemo& p : points_) {
@@ -978,6 +1065,9 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.rider = in.u32();
         m.pairedAt = in.u32();
         m.rideDone = in.boolean();
+        m.breachSent = in.boolean();
+        m.sentCharges = in.u32();
+        m.noBreachUntil = in.u32();
     }
     for (const Memo& m : c.memo_) // a rider is one of the commander's own squads
         in.require(m.rider == kNoSquad || (m.rider < c.memo_.size() && c.memo_[m.rider].owned));

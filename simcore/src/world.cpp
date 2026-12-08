@@ -198,10 +198,33 @@ World::World(const WorldConfig& config)
       gridHash_(config.grid ? config.grid->contentHash() : 0), rng_(config.seed) {
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
+    // engineers.md 1, 2.1 (#448): breaching is on when the breach block is loaded and its weapon is a weapons
+    // row (an unknown id is the validator's error). Engineer units are those whose weapons list holds it.
+    if (rules_ && rules_->breach.enabled)
+        if (const auto w = config.data->weaponIndex(rules_->breach.weapon)) {
+            const BreachRules& b = rules_->breach;
+            breachWeapon_ = *w;
+            engineerUnit_.assign(config.data->units.size(), 0);
+            for (std::size_t u = 0; u < config.data->units.size(); ++u) {
+                const auto& carried = config.data->units[u].weapons;
+                engineerUnit_[u] = std::find(carried.begin(), carried.end(), *w) != carried.end();
+            }
+            breachBlast_.weapon = b.weapon;
+            breachBlast_.innerM = b.innerM;
+            breachBlast_.outerM = b.outerM;
+            breachBlast_.suppRadiusM = b.suppRadiusM;
+            breachBlast_.vehicleHitM = b.vehicleHitM;
+            placeTicks_ = std::max<Tick>(1, secondsToTicks(b.placeS));
+            fuseTicks_ = secondsToTicks(b.fuseS);
+            giveUpTicks_ = secondsToTicks(b.giveUpS);
+        }
     // buildings.md 19.6 (#295): buildings that can be ruined change grid cells, so the World reads its own
-    // copy of the grid. Built before anything keeps a reference to the grid (the path queue).
-    if (config.grid && config.buildings && !config.buildings->empty() && rules_ &&
-        rules_->buildingDamage.enabled()) {
+    // copy of the grid. engineers.md 7 (#448): so does a gap, so with breaching on the World always owns its
+    // grid and never writes to one another World shares. Built before anything keeps a reference to the grid
+    // (the path queue).
+    if (config.grid &&
+        ((config.buildings && !config.buildings->empty() && rules_ && rules_->buildingDamage.enabled()) ||
+         breachOn())) {
         ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
         config_.grid = ownGrid_.get();
     }
@@ -353,6 +376,7 @@ void World::step() {
     updateMovement();
     updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
     updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
+    updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
     takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
@@ -375,6 +399,26 @@ void World::applyCommands() {
 void World::apply(const Command& cmd) {
     // transport.md 4.3 (#400): orders to a squad that is mounting, aboard or dismounting.
     if (transportOrder(cmd)) return;
+    // engineers.md 4.1 (#448): these orders cancel a running breach (no event, no charge spent) and then run
+    // as built, refused or not; a command ignored for an out-of-range pace changes nothing. SetFireMode,
+    // Engage, Smoke and the rest leave the breach running. A charge already placed is nobody's to recall.
+    if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
+        squads_[cmd.squad].breachState != BreachState::None)
+        switch (cmd.type) {
+        case CommandType::Move:
+        case CommandType::Garrison:
+        case CommandType::Mount:
+        case CommandType::Breach:
+            if (static_cast<std::size_t>(cmd.pace) >= kMovePaceCount) break;
+            [[fallthrough]];
+        case CommandType::FallBack:
+        case CommandType::Stop:
+        case CommandType::Face:
+            cancelBreach(squads_[cmd.squad]);
+            break;
+        default:
+            break;
+        }
     switch (cmd.type) {
     case CommandType::SpawnSquad:
         // A unit type the data does not have is ignored, like an order for another player's squad.
@@ -476,6 +520,9 @@ void World::apply(const Command& cmd) {
         break;
     case CommandType::Dismount: // transport.md 4.2
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderDismount(cmd);
+        break;
+    case CommandType::Breach: // engineers.md 4
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderBreach(cmd);
         break;
     }
 }
@@ -608,6 +655,13 @@ void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
     cancelApproach(s); // buildings.md 4, 16: any halt (Stop, Face, FireMission, MoveFailed, contact) ends it
     cancelMount(s);    // transport.md 4.1: the same for a mount's approach (#400)
+    // engineers.md 4 (#448): a breach still Approaching whose move fails or is halted by anything but
+    // arriving (MoveFailed, a contact halt) is dropped. Orders that halt the squad cancelled it before they
+    // got here (4.1, no event), and a Placing squad's halt is the rest of the squad waiting.
+    if (s.breachState == BreachState::Approaching) {
+        cancelBreach(s);
+        dropSquadOrder(squadIndex, CommandType::Breach);
+    }
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
     s.fallingBack = false;   // orders.md 6: the run ends with the move
@@ -661,6 +715,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         squad.smokeSource = carrier.source;
         squad.smokeCharges = static_cast<std::uint32_t>(carrier.charges); // 0..20 (the loader checks)
     }
+    // engineers.md 1: an engineer squad (its unit carries breach.weapon) starts with breach.charges.
+    const bool engineers = def && breachOn() && engineerUnit_[unitType];
+    if (engineers) squad.breachCharges = static_cast<std::uint32_t>(rules_->breach.charges);
     squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -690,6 +747,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         std::uint32_t weapon = kNoWeapon;
         if (nWeapons > 0)
             weapon = i + extras >= count ? def->weapons[1 + (i + extras - count)] : def->weapons[0];
+        // engineers.md 8 (#448): the member the list gives the charge carries the unit's first weapon and
+        // fires it (every sapper is a rifleman); the charges are the squad's, not his.
+        if (engineers && weapon == breachWeapon_) weapon = def->weapons[0];
         weapon_.push_back(weapon);
         cooldown_.push_back(0);
         target_.push_back(kNoTarget);
@@ -713,6 +773,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         aboard_.push_back(kNoSquad);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
+        lastHitWeapon_.push_back(kNoWeapon);
         vdMarks_.push_back(0);
         immobilised_.push_back(0);
         disarmed_.push_back(0);
@@ -1076,7 +1137,10 @@ void World::takeCover(std::uint32_t si) {
 
     for (const auto m : s.members) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
-        if (hp_[m] <= 0 || inside(m) || aboard(m) || !rules.classSight(classOf(m)).usesCover) continue;
+        // engineers.md 5 step 2: nor is the placer (his cover cell was cleared when he became it).
+        if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer ||
+            !rules.classSight(classOf(m)).usesCover)
+            continue;
         // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
         // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
         // Checked anyway: erasing end() or a different key would be undefined or wrong.
@@ -1209,8 +1273,9 @@ void World::updateFormations() {
                                    formationTurnStep_[formationIndex(s.formation)]);
         std::uint32_t slot = 1;
         for (auto m : s.slotOrder.empty() ? s.members : s.slotOrder) { // #420
-            if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m))
-                continue; // men inside or aboard: skipped (buildings.md 10.2, transport.md 7.2)
+            // Men inside or aboard: skipped (buildings.md 10.2, transport.md 7.2); so is the placer, who
+            // walks to P (engineers.md 5 step 2).
+            if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer) continue;
             const Vec2 offset = toWorld(formationOffset(s.formation, slot++, form), s.heading);
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
@@ -1252,6 +1317,9 @@ void World::updateMovement() {
         bool arrived = true;
         for (auto m : s.members) {
             // buildings.md 10.2: an exiting squad's move cannot end while a man is still inside.
+            // engineers.md 5 step 1: the rest of the squad arrives and halts as built while the placer (not
+            // the leader) walks to P and works, so he does not hold the move open.
+            if (m == s.breachPlacer && m != s.leader) continue;
             if (hp_[m] > 0 && (inside(m) || aboard(m) || (!atGoal(m) && !(m != s.leader && blocked_[m])))) {
                 arrived = false;
                 break;
@@ -1306,8 +1374,9 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // orders.md 3 rule 1: soldierSpeed x pace x follower factor x suppression state. The pace applies only
     // while the squad moves: a halted squad's men walking to cover go at soldierSpeed x suppression
     // (formations.md 11.4).
+    // engineers.md 5 step 2: the placer walks to P as a cover seeker does, whatever his squad is doing.
     Scalar step = baseStep * speedFactor_[i];
-    if (pace && s.moving) step *= pace->speedMult;
+    if (pace && s.moving && i != s.breachPlacer) step *= pace->speedMult;
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running or falling
     // back (orders.md 6).
     if (const SuppressionStateRule* st = stateRule(i); st && !s.broken && !s.fallingBack)
@@ -1516,9 +1585,11 @@ void World::updateCombat() {
         lastShotSquad_[i] = squadOf_[target_[i]];
     }
     resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
+    blastCharges();   // engineers.md 10 step 5: charge blasts with the tick's impacts
     launchRounds();   // step 5c
     applyDamage();
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
+    openGaps();             // engineers.md 7: then the gaps of this tick's blasts
 }
 
 bool World::returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const {
@@ -1602,7 +1673,8 @@ void World::applyDamage() {
             target_[j] = kNoTarget;
             hasCover_[j] = 0; // formations.md 11.5: the dead reserve nothing
             leaveSlot(j);     // buildings.md 1: occupants are living soldiers
-            events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, weapon_[lastHitBy_[j]]});
+            // The weapon of the killing hit, not the firer's carried one (engineers.md 6: a charge's blast).
+            events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, lastHitWeapon_[j]});
             if (armoured(j))
                 events_.push_back({.type = CombatEventType::VehicleDamaged,
                                    .shooter = kNoSoldier,
@@ -1612,9 +1684,10 @@ void World::applyDamage() {
             deaths_.push_back(j);
             // transport.md 8 (#400): its passengers, before casualty points (they follow below). A carrier
             // with nobody aboard and no squad mounting it draws nothing.
-            if (carrierSeats(squadOf_[j]) > 0) carrierKilled(j, fate, lastHitBy_[j]);
+            if (carrierSeats(squadOf_[j]) > 0) carrierKilled(j, fate, lastHitBy_[j], lastHitWeapon_[j]);
         }
         lastHitBy_[j] = kNoTarget;
+        lastHitWeapon_[j] = kNoWeapon;
     }
     if (!rules_) return;
     const SuppressionRules& sr = rules_->suppression;
@@ -1778,6 +1851,7 @@ void World::updateSuppression() {
                                .squad = si});
             cancelApproach(s); // buildings.md 16: the built fall-back runs
             cancelMount(s);    // transport.md 9: likewise for a mount's approach
+            cancelBreach(s);   // engineers.md 4.1: breaking ends the breach, so a rally never restarts it
             // transport.md 9: a squad breaking while Boarding keeps boarding (runFrom is stored, no run).
             if (s.hasRunFrom && s.mountState != MountState::Boarding && s.mountState != MountState::Aboard)
                 fallBack(si);
@@ -1919,8 +1993,7 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     const std::int32_t armour =
         unitType_[target] == kNoUnitType ? 0 : config_.data->units[unitType_[target]].armour[ArmourFront];
     if (pen < armour) return;
-    pendingDamage_[target] += w.damage;
-    lastHitBy_[target] = shooter;
+    queueHit(target, w.damage, shooter, weapon);
 }
 
 // vehicles.md 8.5 step 2: mobility, firepower, shaken, in that order (no_effect does nothing). The caller has
@@ -1980,8 +2053,7 @@ void World::armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t w
         return;
     }
     events_.push_back({CombatEventType::Penetration, firer, target, weapon});
-    pendingDamage_[target] += w.damage;
-    lastHitBy_[target] = firer;
+    queueHit(target, w.damage, firer, weapon);
     markVehicle(target, pickOutcome(vd.outcomes[facing], rng_.below(100)));
 }
 
@@ -2204,6 +2276,44 @@ std::uint64_t World::stateHash() const {
     for (std::size_t b = 0; b < bldDamage_.size(); ++b) {
         h.add(bldDamage_[b]);
         h.add(bldState_[b]);
+    }
+    // Breaching (#448, engineers.md 12): hashed with the breach rules, so every --data hash moves once and
+    // worlds without them keep theirs. The gap cells of the World's grid follow from the breach list, so the
+    // grid is not hashed again.
+    if (breachOn()) {
+        for (const auto& s : squads_) {
+            h.add(s.breachCharges);
+            h.add(static_cast<std::uint8_t>(s.breachState));
+            h.add(s.breachA.x);
+            h.add(s.breachA.y);
+            h.add(s.breachP.x);
+            h.add(s.breachP.y);
+            h.add(s.breachS.x);
+            h.add(s.breachS.y);
+            h.add(s.placeStart);
+            h.add(s.breachProgress);
+            h.add(s.breachPlacer);
+        }
+        h.add(static_cast<std::uint64_t>(charges_.size()));
+        for (const PlacedCharge& c : charges_) {
+            h.add(c.aim.x);
+            h.add(c.aim.y);
+            h.add(c.building);
+            h.add(c.owner);
+            h.add(c.firer);
+            h.add(c.squad);
+            h.add(c.blastTick);
+        }
+        h.add(static_cast<std::uint64_t>(breaches_.size()));
+        for (const BreachGap& g : breaches_) {
+            h.add(g.aim.x);
+            h.add(g.aim.y);
+            h.add(static_cast<std::uint64_t>(g.cells.size()));
+            for (const CellXY c : g.cells) {
+                h.add(c.x);
+                h.add(c.y);
+            }
+        }
     }
     return h.value();
 }

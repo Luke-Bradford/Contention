@@ -474,8 +474,9 @@ void World::updateTransport() {
 }
 
 // 8, inside the apply step's death branch of carrier soldier `c` (after its Kill and VehicleDamaged, before
-// casualty points). `killer` is c's lastHitBy (kNoTarget: none).
-void World::carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t killer) {
+// casualty points). `killer` is c's lastHitBy (kNoTarget: none) and `killerWeapon` the weapon of that hit.
+void World::carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t killer,
+                          std::uint32_t killerWeapon) {
     const std::uint32_t cs = squadOf_[c];
     const VehicleDamageRules& vd = rules_->vehicleDamage;
     const Scalar p = fate == VehicleOutcome::BrewedUp ? vd.bailSurviveBrewedUp : vd.bailSurviveKnockedOut;
@@ -490,7 +491,7 @@ void World::carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t ki
             hp_[j] = 0;
             target_[j] = kNoTarget;
             hasCover_[j] = 0;
-            events_.push_back({CombatEventType::Kill, killer, j, hasKiller ? weapon_[killer] : kNoWeapon});
+            events_.push_back({CombatEventType::Kill, killer, j, hasKiller ? killerWeapon : kNoWeapon});
             deaths_.push_back(j);
             ++killed[squadOf_[j]];
         } else {
