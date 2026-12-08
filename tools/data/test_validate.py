@@ -1115,6 +1115,12 @@ class Georeference(unittest.TestCase):
         self.assertEqual(self.errors(), [
             f"{self.WHERE}.crs: EPSG:4326 is not a projected CRS with east and north axes in metres"])
 
+    def test_metre_factor_is_exact(self):  # #374: geo_errors compares unit_conversion_factor to 1.0 exactly
+        from pyproj import CRS
+        for code in ("EPSG:2180", "EPSG:32634", "EPSG:27700", "EPSG:3857"):
+            with self.subTest(code=code):
+                self.assertEqual([a.unit_conversion_factor for a in CRS(code).axis_info], [1.0, 1.0])
+
     def test_feet_crs_fails(self):  # projected, but in US survey feet
         self.map["geo"]["crs"] = "EPSG:2263"
         self.assertEqual(self.errors(), [
