@@ -202,7 +202,7 @@ Distance 102 m. The hedge is within 2 cells of T, so opacity is 0, and it gives 
 - **T-SPOT-3 (no shooting the unseen):** two armed infantry squads 150 m apart with a building row
   between them: no `Shot` events in 400 ticks. Remove the buildings: shots begin within 5 ticks.
 
-### 2.6 Recon optics: per-unit spot range and stationary posture (#325, designed)
+### 2.6 Recon optics: per-unit spot range and stationary posture (#325; data #422, sim #423)
 Spot range and signature are per **class** (§2.1), so a recon team spots like a rifleman. Recon teams and
 snipers carry binoculars, spotting scopes, laser rangefinders and hand-held thermals, and are trained to sit
 still and unseen; that is their whole job in the slice ("see first: sit in a hedge, spot for the mortar",
@@ -221,6 +221,25 @@ still and unseen; that is their whole job in the slice ("see first: sit in a hed
 Each entry has `spot_range_m` (> 0, ≤ 2,000) and may have `stationary_posture` (> 0, ≤ 1; absent = `posture.stationary`). A key of
 `units` must be a `units.csv` id whose class is not air (air units are outside ground spotting, §2.1). A unit
 not in `units` uses its class's values, exactly as today; so does a generic squad (no unit type).
+
+**What the data may and may not say** (asked by the validator's author, #421; answered in #422). These are the
+only constraints; none of the three below becomes a validator check:
+1. **An override `spot_range_m` may be below its class's value.** An override *replaces* the class eye, it is
+   not a bonus on top. Every shipped row is at or above (600 vs 400, and 600 vs 300 for the truck-class Raid
+   Group), but a unit with worse eyes than its class is a legitimate design: a conscript squad, a crew
+   buttoned up without a commander's sight. Refusing it would force a new class for each such unit.
+2. **An override `stationary_posture` may be above `posture.stationary`.** Same reason: it replaces. A unit
+   that cannot hide (a squad hauling a heavy weapon, a bright uniform) could say 0.8. Nor is it bounded by the
+   other postures: §2.1's order is "first that applies", not by size, so a still recon man at 0.35 being harder
+   to see than a pinned one (0.4) is already accepted above.
+3. **`stationary_posture` is allowed on vehicle units.** The Raid Group omits it because a truck does not hide
+   like a man; that is this row's call, not a law. A camouflage-netted vehicle sitting in a hull-down scrape is
+   real and a later unit may want it (with signature, which stays per class, carrying most of the vehicle's
+   visibility). The schema bound (> 0, ≤ 1) holds for every unit.
+
+The checks that do exist: the schema owns each entry's shape (`spot_range_m` required, > 0, ≤ 2,000;
+`stationary_posture` optional, > 0, ≤ 1; no other key), and the validator (#421) checks that every key is a
+`units.csv` id whose class is not air.
 
 **Rules** (only these two lines of §2.1 change):
 ```
