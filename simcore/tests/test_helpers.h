@@ -25,7 +25,10 @@ struct WorldTestAccess {
         w.posX_[i] = w.goalX_[i] = at.x;
         w.posY_[i] = w.goalY_[i] = at.y;
     }
-    static void kill(World& w, std::uint32_t i) { w.hp_[i] = 0; }
+    static void kill(World& w, std::uint32_t i) {
+        w.hp_[i] = 0;
+        w.leaveSlot(i); // as applyDamage: the dead hold no slot
+    }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
         w.points_[point].meter = meter;

@@ -16,6 +16,7 @@ add_library(simcore
     src/building.cpp
     src/commander.cpp
     src/data.cpp
+    src/garrison.cpp
     src/grid.cpp
     src/indirect.cpp
     src/json.cpp
@@ -80,6 +81,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_smoke.cpp
         tests/test_world.cpp
         tests/test_formation.cpp
+        tests/test_garrison.cpp
         tests/test_vehicle.cpp
         tests/test_victory.cpp
         tests/test_determinism.cpp
