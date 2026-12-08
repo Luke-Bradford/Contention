@@ -244,7 +244,7 @@ current amplitude, never the sum. A = 1 means ±0.5° pitch and yaw at 12 Hz plu
 
 Worked example: a `mortar_120` lands 150 m from the focus, camera at the tactical start height 90 m:
 `0.4 × (1 − 150/300)² × 1 = 0.4 × 0.25 = 0.1`, a light 0.8 s tremor. The same round seen from 350 m up:
-H = 250/500 = 0.5, A = 0.05. A `howitzer_155` 50 m from the focus at 90 m: `0.7 × (0.9)² = 0.567`. At the
+H = (600 − 350) / (600 − 100) = 0.5, A = 0.05. A `howitzer_155` 50 m from the focus at 90 m: `0.7 × (0.9)² = 0.567`. At the
 operational height (1,500 m) nothing shakes.
 
 ### 5.3 Blast victims
@@ -397,7 +397,7 @@ them with `vfx.json` loaded:
   (ke_pen 5) on `edp_mbt` (front 20) → bounce; `cannon_120` (ke_pen 26) on `adc_ifv` (front 8) →
   penetration; `cannon_120` on `adc_mbt` (26 ≥ 24) → penetration (the sim's rule is `pen < armour` = no
   damage).
-- **T-VFX-7 camera shake.** The three numbers of §5.2 (0.1, 0.05, 0.567) and the `mortar_81` one of §9 (0.015625) (± 0.001); D ≥ radius → 0;
+- **T-VFX-7 camera shake.** Each within ± 0.001: the three numbers of §5.2 (0.1, 0.05, 0.567) and the `mortar_81` one of §9 (0.015625); D ≥ radius → 0;
   h = 1,500 → 0; two shakes 0.1 and 0.3 → 0.3.
 - **T-VFX-8 drop ladder.** With `impacts_live` full of miss puffs, a new cover hit spawns and a miss puff
   goes; with it full of cover puffs, a new miss puff is dropped; a blast always spawns.
