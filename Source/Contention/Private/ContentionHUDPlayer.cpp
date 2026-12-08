@@ -4,8 +4,8 @@
 // rule 3). The rules (names, states, labels, declutter) are in ContentionHudModel.h, tested on their own.
 //
 // Not built yet, drawn as their defaults until the sim exposes them (each TODO names the issue):
-// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118). Enemy icons and fog
-// of war are #139; toasts #140.
+// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118). Toasts are #140.
+// Fog of war (#139, hud.md 8): enemy icons over spotted members only, and ghosts where lost squads were last seen.
 
 #include "CanvasItem.h"
 #include "Contention.h"
@@ -13,6 +13,7 @@
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
+#include "ContentionFog.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
@@ -103,6 +104,7 @@ struct AContentionHUD::FSquadView
 	TArray<uint32> CoverDots; // those soldiers, for the close-band dots
 	FVector Anchor = FVector::ZeroVector; // world, cm: where the icon's bottom centre sits
 	uint32 UnitType = simcore::kNoUnitType;
+	bool bEnemy = false; // an enemy squad with a spotted member: diamond, glyph and state only (hud.md 7.1)
 };
 
 bool AContentionHUD::LoadHudSettings()
@@ -178,7 +180,7 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		if (static_cast<int32>(S.owner) != Orders->LocalPlayer || S.leader == simcore::kNoSoldier || !View
 			|| !View->GetSoldierLocation(S.leader, LeaderAt))
 		{
-			continue; // enemy icons are #139; an all-dead squad is not drawn (T-HUD-2)
+			continue; // enemy icons: BuildEnemyViews; an all-dead squad is not drawn (T-HUD-2)
 		}
 		FSquadView V;
 		V.Index = Q;
@@ -254,6 +256,87 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 	}
 }
 
+void AContentionHUD::BuildEnemyViews(const UContentionSimSubsystem& Sim, TArray<FSquadView>& Out) const
+{
+	// hud.md 7.1 and 8.1: one icon per enemy squad with a spotted living member, placed at, and stating, only what is
+	// spotted. With fog off (Contention.Fog 0) every living enemy counts as spotted.
+	const AContentionBattleView* View = Sim.GetBattleView();
+	if (!View)
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const bool bFog = ContentionFog::IsFogOn();
+	const auto& Squads = World.squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		const simcore::Squad& S = Squads[Q];
+		if (S.owner == Local || S.members.empty())
+		{
+			continue;
+		}
+		FSquadView V;
+		V.Index = Q;
+		V.Owner = S.owner;
+		V.Leader = S.leader;
+		V.bEnemy = true;
+		V.UnitType = World.soldierUnitType(S.members[0]);
+		V.bVehicle = S.members.size() == 1 && World.soldierIsVehicle(S.members[0]);
+		FVector Sum = FVector::ZeroVector;
+		int32 Seen = 0;
+		for (uint32 M : S.members)
+		{
+			FVector Where;
+			if (!World.soldierAlive(M) || (bFog && !World.spottedBy(Local, M)) || !View->GetSoldierLocation(M, Where))
+			{
+				continue;
+			}
+			Sum += Where;
+			++Seen;
+			if (IsSuppressibleClass(Data, World.soldierUnitType(M)))
+			{
+				++V.Counts.Living;
+				const simcore::SuppressionState St = World.soldierSuppressionState(M);
+				V.Counts.Pinned += St == simcore::SuppressionState::Pinned ? 1 : 0;
+				V.Counts.Suppressed += St == simcore::SuppressionState::Suppressed ? 1 : 0;
+			}
+		}
+		if (Seen == 0)
+		{
+			continue; // a ghost, if the side has seen it before (DrawGhosts)
+		}
+		V.Living = Seen;
+		V.State = SquadState(S.broken, V.Counts);
+		const float Up = V.bVehicle ? HudSettings->VehicleAnchorUpMetres : HudSettings->AnchorUpMetres;
+		V.Anchor = Sum / static_cast<double>(Seen) + FVector(0.f, 0.f, Up * CmPerMetre);
+		Out.Add(V);
+	}
+}
+
+int32 AContentionHUD::PickEnemyIcon(FVector2D Pixel) const
+{
+	for (int32 I = EnemyIconHits.Num() - 1; I >= 0; --I)
+	{
+		if (EnemyIconHits[I].Rect.IsInside(Pixel))
+		{
+			return static_cast<int32>(EnemyIconHits[I].Hit.Squads[0]);
+		}
+	}
+	return INDEX_NONE;
+}
+
+int32 AContentionHUD::PickGhost(FVector2D Pixel) const
+{
+	if (!HudSettings)
+	{
+		return INDEX_NONE;
+	}
+	// hud.md 6.3: within GhostPickPixels of a ghost's centre; the nearest wins, ties to the earlier (lower squad).
+	return ContentionSelection::PickSquad(GhostHits, Pixel, Px(HudSettings->GhostPickPixels));
+}
+
 FContentionHudHit AContentionHUD::HitTest(FVector2D Pixel) const
 {
 	for (int32 I = Hits.Num() - 1; I >= 0; --I)
@@ -269,6 +352,8 @@ FContentionHudHit AContentionHUD::HitTest(FVector2D Pixel) const
 void AContentionHUD::DrawPlayerHud()
 {
 	Hits.Reset();
+	EnemyIconHits.Reset();
+	GhostHits.Reset();
 	UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	if (!Canvas || !Sim || !Sim->IsRunning() || !Sim->GetBattleView() || !LoadHudSettings())
 	{
@@ -281,7 +366,12 @@ void AContentionHUD::DrawPlayerHud()
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
 	DrawCoverDots(*Sim->GetBattleView(), Squads); // on the men: under the icons
-	DrawIcons(Squads);
+	// Enemy views go only to the icons (declutter places own and enemy icons together); the panel and every other
+	// consumer of Squads see own squads only.
+	TArray<FSquadView> Icons = Squads;
+	BuildEnemyViews(*Sim, Icons);
+	DrawGhosts(*Sim); // faded, under the live icons
+	DrawIcons(Icons);
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
 	if (!Sim->IsMatchOver())
@@ -486,9 +576,80 @@ void AContentionHUD::DrawStateGlyph(ESquadState State, FVector2D BottomCentre)
 
 // --- Icons (hud.md 7.1) --------------------------------------------------------------------------------------------
 
+void AContentionHUD::DrawDiamond(const FBox2D& R, const FLinearColor& Fill, const FLinearColor& Line, float Thickness)
+{
+	const FVector2D C = R.GetCenter();
+	const FVector2D Top(C.X, R.Min.Y);
+	const FVector2D Right(R.Max.X, C.Y);
+	const FVector2D Bottom(C.X, R.Max.Y);
+	const FVector2D Left(R.Min.X, C.Y);
+	if (Fill.A > 0.f)
+	{
+		for (const FVector2D& Tip : {Top, Bottom})
+		{
+			FCanvasTriangleItem Tri(Left, Right, Tip, GWhiteTexture);
+			Tri.SetColor(Fill);
+			Tri.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Tri);
+		}
+	}
+	// Each edge as a thin quad of translucent triangles: canvas lines draw opaque, and a ghost's outline must fade.
+	const FVector2D Ring[] = {Top, Right, Bottom, Left, Top};
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FVector2D A = Ring[I];
+		const FVector2D B = Ring[I + 1];
+		const FVector2D Side = (B - A).GetSafeNormal().GetRotated(90.0) * (Thickness * 0.5);
+		for (const auto& [P0, P1, P2] : {TTuple<FVector2D, FVector2D, FVector2D>(A - Side, B - Side, B + Side),
+				 TTuple<FVector2D, FVector2D, FVector2D>(A - Side, B + Side, A + Side)})
+		{
+			FCanvasTriangleItem Tri(P0, P1, P2, GWhiteTexture);
+			Tri.SetColor(Line);
+			Tri.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Tri);
+		}
+	}
+}
+
+void AContentionHUD::DrawGhosts(const UContentionSimSubsystem& Sim)
+{
+	// hud.md 8.2: where each enemy squad the side has lost sight of was last seen, outline only, with "?", fading.
+	// None with fog off: every living enemy has its icon then (the memory is still kept, for when fog comes back on).
+	const AContentionBattleView* View = Sim.GetBattleView();
+	const simcore::World& World = *Sim.GetSim();
+	if (!View || !ContentionFog::IsFogOn())
+	{
+		return;
+	}
+	const ContentionFog::FGhostRules Rules = HudSettings->GetGhostRules();
+	const FVector2D Frame = HudSettings->EnemyFramePixels * Scale;
+	const float Up = HudSettings->AnchorUpMetres * CmPerMetre;
+	for (const ContentionFog::FGhost& G : Sim.GetFog().GetGhosts().GhostsAt(World.tick(), Rules))
+	{
+		const TOptional<float> Opacity = ContentionFog::GhostOpacity(World.tick() - G.LastSeenTick, Rules);
+		const FVector S = Project(ContentionCoords::ToWorld(G.Where, View->GroundAt(G.Where) + Up), false);
+		if (!Opacity.IsSet() || S.Z <= 0.f)
+		{
+			continue;
+		}
+		const FVector2D Bottom(S.X, S.Y);
+		const FBox2D Rect(Bottom - FVector2D(Frame.X * 0.5, Frame.Y), Bottom + FVector2D(Frame.X * 0.5, 0.0));
+		const FLinearColor Colour = PlayerColours.IsValidIndex(static_cast<int32>(World.squads()[G.Squad].owner))
+			? PlayerColours[World.squads()[G.Squad].owner]
+			: Lin(HudSettings->NoFactionColour);
+		const FLinearColor Line = WithAlpha(Colour, *Opacity);
+		DrawDiamond(Rect, FLinearColor::Transparent, Line, FMath::Max(1.f, Px(1.5f)));
+		const FVector2D Size = TextSizePx(TEXT("?"), HudSettings->TextPixels);
+		const FVector2D C = Rect.GetCenter();
+		DrawTextPx(TEXT("?"), C.X - Size.X * 0.5f, C.Y - Size.Y * 0.5f, HudSettings->TextPixels, WithAlpha(White, *Opacity));
+		GhostHits.Add({C, G.Squad});
+	}
+}
+
 void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 {
-	const FVector2D Frame = HudSettings->IconFramePixels * Scale;
+	const FVector2D OwnFrame = HudSettings->IconFramePixels * Scale;
+	const FVector2D EnemyFrame = HudSettings->EnemyFramePixels * Scale;
 	TArray<FIconBox> Boxes;
 	TArray<const FSquadView*> Shown;
 	for (const FSquadView& Q : Squads)
@@ -498,13 +659,14 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		{
 			continue;
 		}
-		Boxes.Add({FVector2D(S.X, S.Y), Frame, Q.bSelected, Q.Index});
+		Boxes.Add({FVector2D(S.X, S.Y), Q.bEnemy ? EnemyFrame : OwnFrame, Q.bSelected, Q.Index});
 		Shown.Add(&Q);
 	}
 	const TArray<FVector2D> At = Declutter(Boxes, Px(HudSettings->DeclutterGapPixels), HudSettings->DeclutterMaxMoves);
 	for (int32 I = 0; I < Shown.Num(); ++I)
 	{
 		const FSquadView& Q = *Shown[I];
+		const FVector2D Frame = Boxes[I].Size;
 		const FVector2D Bottom = At[I];
 		const FBox2D Rect(Bottom - FVector2D(Frame.X * 0.5, Frame.Y), Bottom + FVector2D(Frame.X * 0.5, 0.0));
 		if (!Bottom.Equals(Boxes[I].Anchor, 0.5))
@@ -513,6 +675,20 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		}
 		const FLinearColor Colour =
 			PlayerColours.IsValidIndex(static_cast<int32>(Q.Owner)) ? PlayerColours[Q.Owner] : Lin(HudSettings->NoFactionColour);
+		if (Q.bEnemy)
+		{
+			// hud.md 7.1: diamond, glyph only (no number, no strength), state over the spotted members.
+			DrawDiamond(Rect, WithAlpha(Colour, HudSettings->FrameOpacity), White, FMath::Max(1.f, Px(1.f)));
+			const FVector2D C = Rect.GetCenter();
+			const FVector2D E = Rect.GetExtent() * 0.45;
+			DrawGlyph(Glyphs[Q.Index], FBox2D(C - E, C + E), White);
+			DrawStateGlyph(Q.State, FVector2D(Bottom.X, Rect.Min.Y - Px(3.f)));
+			FContentionHudHit Hit;
+			Hit.Kind = FContentionHudHit::EKind::Icon;
+			Hit.Squads = {Q.Index};
+			EnemyIconHits.Add({Rect, Hit});
+			continue;
+		}
 		DrawUnitFrame(Rect, Glyphs[Q.Index], Names[Q.Index].Short, Colour);
 		if (Q.bSelected)
 		{
@@ -932,7 +1108,13 @@ void AContentionHUD::DrawCursorText()
 	const FString Text = PC->GetCursorText();
 	if (!Text.IsEmpty())
 	{
+		// ENGAGE is red over a spotted enemy, dim red over a ghost (hud.md 6.3).
+		const AContentionPlayerController::EEngageHover Engage = PC->GetEngageHover();
+		const FLinearColor Colour = Engage == AContentionPlayerController::EEngageHover::None
+			? White
+			: WithAlpha(Lin(HudSettings->EngageColour),
+				  Engage == AContentionPlayerController::EEngageHover::Ghost ? HudSettings->EngageDimOpacity : 1.f);
 		const float O = Px(HudSettings->CursorTextOffsetPixels);
-		DrawTextPx(Text, X + O, Y + O, HudSettings->TextPixels, White);
+		DrawTextPx(Text, X + O, Y + O, HudSettings->TextPixels, Colour);
 	}
 }

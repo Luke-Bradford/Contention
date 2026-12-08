@@ -66,6 +66,8 @@ public:
 	// Where a soldier is drawn this frame: feet on the ground, interpolated between sim ticks (world space, cm). False
 	// if it is not drawn (yet). For selection and order markers; presentation only.
 	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
+	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
+	float GroundAt(FVector2f Metres) const;
 
 private:
 	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
@@ -81,13 +83,13 @@ private:
 		float GroundZ = 0.f;
 		FVector Location = FVector::ZeroVector; // as drawn this frame
 		bool bPlaced = false;
+		bool bShown = true; // fog of war (hud.md 8.1): an enemy the local side has not spotted is not drawn
 		FVector2f LastTraced = FVector2f(1e9f, 1e9f);
 	};
 
 	void CreateViews();
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	void SetPose(FSoldierView& View, EPose Pose, int32 Index);
-	float GroundAt(FVector2f Metres) const;
 	void DrawEvents(float Now);
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
@@ -113,5 +115,7 @@ private:
 	int32 FrameCount = 0;
 	int32 TracersDrawn = 0; // Shot events drawn, for the -ContentionSeconds summary line
 	int32 CoverHitsDrawn = 0; // CoverHit impacts drawn on the cover (#125)
+	int32 TracersClipped = 0; // tracers from shooters the player cannot see, drawn short (hud.md 8.3)
+	int32 MaxHidden = 0;      // most enemy soldiers hidden by fog in one frame, for the summary line
 	double WallStart = 0.0;
 };

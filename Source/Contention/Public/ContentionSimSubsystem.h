@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ContentionFog.h"
 #include "ContentionOverlay.h"
 #include "Templates/UniquePtr.h"
 #include "simcore/data.h"
@@ -68,7 +69,9 @@ public:
 	FVector2f GetPrevPosition(uint32 Soldier) const;
 
 	// Combat events from every tick stepped since the last call, in order. One reader: the battle view.
-	TArray<simcore::CombatEvent> ConsumeEvents();
+	// OutShooterSeen, if given, gets one entry per event: the local side saw its shooter during the step that fired it
+	// (own, or spotted before or after that step), for the fog of war's tracer clip (hud.md 8.3).
+	TArray<simcore::CombatEvent> ConsumeEvents(TArray<bool>* OutShooterSeen = nullptr);
 	// The victory events (PointNeutralised, PointCaptured, MatchEnded) stepped since the last call, in order. One
 	// reader: the HUD (#129). Kept apart from ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
@@ -81,6 +84,11 @@ public:
 	// The last sim tick on which a Shot event targeted this soldier, or simcore::kNeverTick. Presentation memory, built
 	// from the events as they are stepped (the HUD's "under fire" brackets, docs/design/hud.md 7.1).
 	simcore::Tick GetLastShotAtTick(uint32 Soldier) const;
+	// Fog of war memory for the local player (hud.md 8, #139): bodies the player saw fall and last-known enemy squad
+	// positions, built step by step from what the sim decided.
+	const ContentionFog::FFogMemory& GetFog() const { return Fog; }
+	// The player this machine shows the battle to (UContentionOrderSettings::LocalPlayer).
+	static simcore::PlayerId GetLocalPlayer();
 
 	// The view drawing the current battle, if any (the RTS camera follows it).
 	AContentionBattleView* GetBattleView() const;
@@ -109,11 +117,13 @@ private:
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
+	TArray<bool> PendingShooterSeen; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;
 	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)
 	uint32 PointsNeutralised = 0;
 	TArray<simcore::Tick> LastShotAt; // by soldier index
+	ContentionFog::FFogMemory Fog;
 	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};
 };

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentionHudModel.h"
+#include "ContentionSelection.h"
 #include "GameFramework/HUD.h"
 
 #include "ContentionHUD.generated.h"
@@ -53,8 +54,14 @@ public:
 	virtual void BeginPlay() override;
 	virtual void DrawHUD() override;
 
-	// What the player HUD drew at this viewport pixel on the last frame (topmost first: bar, panel, icons).
+	// What the player HUD drew at this viewport pixel on the last frame (topmost first: bar, panel, icons). Enemy icons
+	// and ghosts are not in it (a left click there selects in the world as if they were not drawn): see below.
 	FContentionHudHit HitTest(FVector2D Pixel) const;
+	// The enemy squad whose icon (a spotted squad, hud.md 7.1) was drawn at this pixel on the last frame, or INDEX_NONE.
+	int32 PickEnemyIcon(FVector2D Pixel) const;
+	// The enemy squad whose ghost (hud.md 8.2) was drawn within GhostPickPixels of this pixel on the last frame (the
+	// nearest), or INDEX_NONE.
+	int32 PickGhost(FVector2D Pixel) const;
 
 private:
 	// A ground ring around Where (world, cm), seen in perspective: RadiusPixels wide on screen, at least MinRadiusCm.
@@ -72,6 +79,11 @@ private:
 	bool LoadHudSettings();
 	void RefreshIdentity(const UContentionSimSubsystem& Sim);
 	void BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<FSquadView>& Out) const;
+	// Fog of war (#139, hud.md 7.1 and 8): enemy squads with a spotted member, and ghosts where the others were last seen.
+	void BuildEnemyViews(const UContentionSimSubsystem& Sim, TArray<FSquadView>& Out) const;
+	void DrawGhosts(const UContentionSimSubsystem& Sim);
+	// A diamond (APP-6 hostile) inscribed in Rect: filled in Fill unless its alpha is 0, outlined in Line.
+	void DrawDiamond(const FBox2D& Rect, const FLinearColor& Fill, const FLinearColor& Line, float Thickness);
 	void DrawPlayerHud();
 	void DrawIcons(const TArray<FSquadView>& Squads);
 	void DrawPanel(const TArray<FSquadView>& Squads);
@@ -154,4 +166,6 @@ private:
 		FContentionHudHit Hit;
 	};
 	TArray<FHitArea> Hits;
+	TArray<FHitArea> EnemyIconHits;                   // enemy icons drawn this frame
+	TArray<ContentionSelection::FScreenMark> GhostHits; // ghost centres drawn this frame, in squad order
 };

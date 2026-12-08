@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionFog.h"
 #include "Engine/DeveloperSettings.h"
 
 #include "ContentionHudSettings.generated.h"
@@ -120,6 +121,28 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") int32 MaxToasts = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastSeconds = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastFadeSeconds = 0.f;
+
+	// Fog of war (hud.md 8, #139). Ghosts: an enemy squad's last known position, at GhostStartOpacity when just lost,
+	// fading by GhostFadeOpacity over GhostFadeTicks sim steps, gone at GhostLifeTicks. A right click within
+	// GhostPickPixels of one engages that squad.
+	// An enemy squad's icon and ghost: a diamond in this box (hud.md 7.1: 22 x 22).
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") FVector2D EnemyFramePixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") float GhostStartOpacity = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") float GhostFadeOpacity = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") int32 GhostFadeTicks = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") int32 GhostLifeTicks = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") float GhostPickPixels = 0.f;
+	// A tracer from a shooter the player cannot see is drawn only over this last stretch before its target (hud.md 8.3).
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") float TracerClipMetres = 0.f;
+	// The ENGAGE cursor text (hud.md 6.3): this colour over a spotted enemy, dimmed to EngageDimOpacity over a ghost.
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") FColor EngageColour = FColor::Transparent;
+	UPROPERTY(Config, EditAnywhere, Category = "Fog") float EngageDimOpacity = 0.f;
+
+	ContentionFog::FGhostRules GetGhostRules() const
+	{
+		return {GhostStartOpacity, GhostFadeOpacity, static_cast<uint32>(FMath::Max(0, GhostFadeTicks)),
+			static_cast<uint32>(FMath::Max(0, GhostLifeTicks))};
+	}
 
 	// End-of-match banner (hud.md 9.3).
 	UPROPERTY(Config, EditAnywhere, Category = "Banner") float BannerTitlePixels = 0.f;
