@@ -73,3 +73,39 @@ float ContentionUnitArt::TurretYaw(float Current, float HullYaw, TOptional<float
 {
 	return FMath::FixedTurn(Current, TargetYaw.Get(HullYaw), FMath::Max(0.f, MaxDegrees));
 }
+
+float ContentionUnitArt::GunPitchToward(float Rise, float Range)
+{
+	if (Range <= 0.f)
+	{
+		return 0.f;
+	}
+	return FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(Rise, Range)), MinGunPitch, MaxGunPitch);
+}
+
+float ContentionUnitArt::GunPitch(float Current, TOptional<float> Target, float MaxDegrees)
+{
+	const float Want = FMath::Clamp(Target.Get(0.f), MinGunPitch, MaxGunPitch);
+	const float Step = FMath::Max(0.f, MaxDegrees);
+	return Current + FMath::Clamp(Want - Current, -Step, Step);
+}
+
+ContentionUnitArt::FWreckPose ContentionUnitArt::WreckPose(uint32 Seed)
+{
+	// A small integer hash (not FRandomStream: presentation should not share any random sequence) to four 0..1 values.
+	auto Unit = [Seed](uint32 Salt)
+	{
+		uint32 H = Seed * 0x9E3779B1u + Salt * 0x85EBCA77u;
+		H ^= H >> 15;
+		H *= 0x2C1B3C6Du;
+		H ^= H >> 12;
+		return static_cast<float>(H & 0xFFFF) / 65535.f;
+	};
+	FWreckPose P;
+	P.Pitch = FMath::Lerp(-4.f, 7.f, Unit(1));
+	P.Roll = FMath::Lerp(-9.f, 9.f, Unit(2));
+	P.Yaw = FMath::Lerp(-35.f, 35.f, Unit(3));
+	P.LiftCm = FMath::Lerp(4.f, 22.f, Unit(4));
+	P.GunPitch = FMath::Lerp(MinGunPitch, -4.f, Unit(5));
+	return P;
+}
