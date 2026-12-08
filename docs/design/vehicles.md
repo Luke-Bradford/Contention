@@ -948,7 +948,8 @@ can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is
   Squad order (and so squad indices) is the table's, as built. Against PR #408's table, only the 12
   infantry spawn rows (back to the pre-#387 values) and the MBTs' Move tick change.
 
-  **Why (measured on main `ad3933b` + #386's heading, 40 seeds, 2,400 ticks, #416).** #387 moved *every*
+  **Why (measured on main `ad3933b`, with #386's heading, 40 seeds, 2,400 ticks, #416; re-run on `5028c1c`
+  with #419's formation heading: every count below identical).** #387 moved *every*
   spawn back 250 m. That cured the tick-0 MBT deaths but made the demo one-sided: at 1.4 m/s (5 km/h off
   road) the infantry lines, now 1,010 m apart, cannot close in 120 s, so the only fight is the tank duel
   as both MBTs advance at tick 40 (an MBT dies before tick 600 in 40 of 40 seeds, the first at tick 46).
