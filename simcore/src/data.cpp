@@ -112,6 +112,8 @@ constexpr std::size_t kMaxDischargerOffsets = 16;
 // vehicle_damage (#149, vehicles.md 8): the outcome rows by facing and the outcomes in walk order.
 constexpr std::pair<std::string_view, ArmourFacing> kArmourFacings[] = {
     {"front", ArmourFront}, {"side", ArmourSide}, {"rear", ArmourRear}, {"top", ArmourTop}};
+constexpr std::pair<std::string_view, MissileGuidance> kMissileGuidances[] = {
+    {"fire_and_forget", MissileGuidance::FireAndForget}, {"command", MissileGuidance::Command}};
 constexpr std::pair<std::string_view, VehicleOutcome> kVehicleOutcomes[] = {
     {"no_effect", VehicleOutcome::NoEffect},     {"shaken", VehicleOutcome::Shaken},
     {"mobility", VehicleOutcome::Mobility},      {"firepower", VehicleOutcome::Firepower},
@@ -1506,6 +1508,77 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             if (!(b.innerM < b.outerM)) r.fail("breach.inner_m", "must be below outer_m");
         }
     }
+    // missiles (#384, vehicles.md 10.5-10.6). The block is optional: absent = no missiles. Exactly the
+    // schema's keys, and its ranges are checked here too: the World divides a distance by speed_mps and turns
+    // the result into a tick count (capped there, so a tiny speed cannot overflow it), and draws against
+    // smoke_lost_ff. The cap on warning_react_s is this loader's own (kMaxRuleSeconds). The cross-file checks
+    // (each key a kind-atgm weapons.csv id with min_range_m below its range; warning classes not air) are the
+    // validator's (#382).
+    if (const JsonValue* ms = doc->find("missiles")) {
+        MissileRules& m = c.missiles;
+        constexpr std::string_view p = "missiles";
+        if (ms->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            m.enabled = true;
+            for (const auto& member : ms->members)
+                if (member.first != "weapons" && member.first != "smoke_lost_ff" &&
+                    member.first != "warning_classes" && member.first != "warning_react_s")
+                    r.fail(p, "unknown key '" + member.first + "'");
+            if (const JsonValue* ws = r.object(*ms, "weapons", p)) {
+                if (ws->members.empty()) r.fail("missiles.weapons", "must have at least one weapon");
+                for (const auto& [id, row] : ws->members) {
+                    const std::string path = "missiles.weapons." + id;
+                    if (row.kind != JsonValue::Kind::Object) {
+                        r.fail(path, "must be an object");
+                        continue;
+                    }
+                    for (const auto& member : row.members)
+                        if (member.first != "guidance" && member.first != "speed_mps" &&
+                            member.first != "min_range_m")
+                            r.fail(path, "unknown key '" + member.first + "'");
+                    MissileWeaponRule w{.weapon = id,
+                                        .guidance = r.oneOf(row, "guidance", path, kMissileGuidances),
+                                        .speedMps = r.number(row, "speed_mps", path),
+                                        .minRangeM = r.number(row, "min_range_m", path)};
+                    // Written as !(inside) so that a NaN fails too.
+                    if (row.find("speed_mps") && !(w.speedMps > 0))
+                        r.fail(path + ".speed_mps", "must be above 0");
+                    if (!(w.minRangeM >= 0)) r.fail(path + ".min_range_m", "must be 0 or more");
+                    m.weapons.push_back(std::move(w));
+                }
+            }
+            m.smokeLostFf = r.number(*ms, "smoke_lost_ff", p);
+            if (!(m.smokeLostFf >= 0 && m.smokeLostFf <= 1))
+                r.fail("missiles.smoke_lost_ff", "must be between 0 and 1");
+            if (const JsonValue* wc = r.member(*ms, "warning_classes", p)) {
+                if (wc->kind != JsonValue::Kind::Array)
+                    r.fail("missiles.warning_classes", "must be an array of unit classes");
+                else
+                    for (const JsonValue& name : wc->items) {
+                        const auto* e =
+                            name.kind == JsonValue::Kind::String
+                                ? std::find_if(std::begin(kUnitClasses), std::end(kUnitClasses),
+                                               [&](const auto& k) { return k.first == name.text; })
+                                : std::end(kUnitClasses);
+                        if (e == std::end(kUnitClasses)) {
+                            r.fail("missiles.warning_classes",
+                                   name.kind == JsonValue::Kind::String
+                                       ? "unknown class '" + name.text + "'"
+                                       : std::string("must be an array of unit classes"));
+                            continue;
+                        }
+                        bool& listed = m.warningClasses[static_cast<std::size_t>(e->second)];
+                        if (listed) r.fail("missiles.warning_classes", "lists '" + name.text + "' twice");
+                        listed = true;
+                    }
+            }
+            m.warningReactS = r.number(*ms, "warning_react_s", p);
+            if (!(m.warningReactS >= 0 && m.warningReactS <= kMaxRuleSeconds))
+                r.fail("missiles.warning_react_s",
+                       "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -1869,6 +1942,22 @@ std::uint64_t DataTables::contentHash() const {
             for (Scalar v : {b.reachM, b.placeS, b.fuseS, b.giveUpS, b.standoffM, b.innerM, b.outerM,
                              b.suppRadiusM, b.vehicleHitM})
                 h.add(v);
+        }
+        // #384 (vehicles.md 10.5): the World reads the missiles block. The whole block is hashed now, the
+        // two warning values of 10.6 (#385) included, so the data hash moves once. Nothing at all for tables
+        // without it, so they hash exactly as they did before the block existed.
+        if (const MissileRules& m = c.missiles; m.enabled) {
+            h.add(static_cast<std::uint64_t>(m.weapons.size()));
+            for (const MissileWeaponRule& w : m.weapons) {
+                hashString(h, w.weapon);
+                h.add(static_cast<std::uint8_t>(w.guidance));
+                h.add(w.speedMps);
+                h.add(w.minRangeM);
+            }
+            h.add(m.smokeLostFf);
+            for (const bool listed : m.warningClasses)
+                h.add(static_cast<std::uint8_t>(listed));
+            h.add(m.warningReactS);
         }
     }
     // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).

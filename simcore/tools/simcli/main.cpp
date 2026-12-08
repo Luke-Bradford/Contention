@@ -449,6 +449,15 @@ int main(int argc, char** argv) {
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
                 gExited = 0, gBroken = 0, breachDropped = 0, chargesPlaced = 0, chargeBlasts = 0, gaps = 0;
+    // #384 (vehicles.md 10.4's table): missile launches, strikes and losses by reason; kills by an MBT; and
+    // each MBT death (its tick and the weapon of the killing hit, kNoWeapon when nobody is credited).
+    std::size_t missileShots = 0, missileHits = 0, mbtKills = 0;
+    std::array<std::size_t, kMissileLostReasonCount> missileLost{};
+    std::vector<std::pair<Tick, std::uint32_t>> mbtDeaths;
+    const auto isMbt = [&](std::uint32_t soldier) {
+        return tables && soldier < w.soldierCount() && w.soldierUnitType(soldier) != kNoUnitType &&
+               tables->units[w.soldierUnitType(soldier)].unitClass == UnitClass::Mbt;
+    };
     std::vector<std::size_t> mounted, dismounted; // #401: per player
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
@@ -620,6 +629,19 @@ int main(int argc, char** argv) {
             chargeBlasts += e.type == CombatEventType::Impact && tables->combat &&
                             tables->weapons[e.weapon].id == tables->combat->breach.weapon;
             gaps += e.type == CombatEventType::Breached;
+            // #384: a Shot or Hit by a weapon with a missiles row (weaponMissile is nullptr for any other
+            // index). A Kill's shooter is kNoTarget when nobody is credited (isMbt checks the range).
+            const bool byMissile = (e.type == CombatEventType::Shot || e.type == CombatEventType::Hit) &&
+                                   w.weaponMissile(e.weapon) != nullptr;
+            missileShots += e.type == CombatEventType::Shot && byMissile;
+            missileHits += e.type == CombatEventType::Hit && byMissile;
+            if (e.type == CombatEventType::MissileLost && std::size_t(e.missileLost) < missileLost.size())
+                ++missileLost[std::size_t(e.missileLost)];
+            if (e.type == CombatEventType::Kill) {
+                mbtKills += isMbt(e.shooter);
+                // The tick of the step that just ran.
+                if (isMbt(e.target)) mbtDeaths.emplace_back(w.tick() - 1, e.weapon);
+            }
             // #401: Mounted / Dismounted per owner of the riding squad (both events carry `squad`).
             if ((e.type == CombatEventType::Mounted || e.type == CombatEventType::Dismounted) &&
                 e.squad < w.squads().size()) {
@@ -697,6 +719,24 @@ int main(int argc, char** argv) {
         for (std::size_t p = 0; p < dead.size(); ++p)
             std::printf(" %zu:%zu", p, dead[p]);
         std::printf("\n");
+        // #384: the missile line only when one was launched, the MBT line only when the run has an MBT, so
+        // runs without either print what they did before.
+        std::size_t mbts = 0;
+        for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+            mbts += isMbt(i);
+        if (missileShots > 0)
+            std::printf(
+                "missiles launched %zu hits %zu lost target %zu guidance %zu smoke %zu in flight %zu\n",
+                missileShots, missileHits, missileLost[std::size_t(MissileLostReason::Target)],
+                missileLost[std::size_t(MissileLostReason::Guidance)],
+                missileLost[std::size_t(MissileLostReason::Smoke)], w.missiles().size());
+        if (mbts > 0) {
+            std::printf("mbt %zu dead %zu kills by mbt %zu deaths", mbts, mbtDeaths.size(), mbtKills);
+            for (const auto& [t, weapon] : mbtDeaths)
+                std::printf(" %u:%s", t,
+                            weapon < tables->weapons.size() ? tables->weapons[weapon].id.c_str() : "-");
+            std::printf("\n");
+        }
     }
     if (victory) {
         static constexpr const char* kState[] = {"running", "won", "draw"};
