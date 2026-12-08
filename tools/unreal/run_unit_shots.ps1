@@ -8,9 +8,13 @@
 #   5 ADC rifle squad close (~20 m)    6 ADC vehicles close (~25 m)    7 EDP rifle squad close    8 EDP vehicles close
 #   9-11 (after #360 only) Contention.LookDev lineup: soldiers, ADC vehicles, EDP vehicles, each ~20 m
 # fight views: the plain demo's infantry clash at ~41-47 s (reference framing twice, then ~30 m) and the summary line.
+# -Set poses (#378, not part of "both"): the Contention.LookDev soldier lineup on map 01 in each combat clip
+#   (Contention.LookDevPose), seen ~20 m wide (a long lens: the RTS camera keeps its height, fov 12), side tint off; two
+#   shots per clip, 0.7 s apart: Idle Kneel KneelFire Prone ProneFire Crawl Walk Run Hit Dead from the front quarter, then
+#   Prone ProneFire Crawl Kneel side on.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("slice", "fight", "both")][string]$Set = "both",
+    [ValidateSet("slice", "fight", "both", "poses")][string]$Set = "both",
     [string[]]$Extra = @(),
     [string]$At = "",      # replaces the set's -ContentionAt list (one set only), for quick look-dev framings
     [int]$Seconds = 0,     # with -At: game seconds to run
@@ -39,6 +43,24 @@ function Invoke-Run([string]$Name, [string[]]$RunArgs, [string]$At, [int]$Second
 if ($At -ne "") {
     $runArgs = if ($Set -eq "fight") { @("-ContentionMap=plain") } else { @("-ContentionScenario=slice", "-ContentionNoFog") }
     Invoke-Run "custom" $runArgs $At ($(if ($Seconds -gt 0) { $Seconds } else { 60 }))
+    exit 0
+}
+if ($Set -eq "poses") {
+    $at = @("45=Contention.LookDev 420 150", "45.5=Contention.SoldierTint 0", "46=Contention.CameraLook 424.5 150 -60",
+        "46.5=Contention.CameraHeight 4", "47=Contention.CameraPitch -12", "47.5=fov 12")
+    $t = 50
+    $views = @(
+        @("-60", @("Idle", "Kneel", "KneelFire", "Prone", "ProneFire", "Crawl", "Walk", "Run", "Hit", "Dead")),
+        @("-25", @("Prone", "ProneFire", "Crawl", "Kneel"))
+    )
+    foreach ($v in $views) {
+        $at += "$($t - 0.5)=Contention.CameraLook 424.5 150 $($v[0])"
+        foreach ($p in $v[1]) {
+            $at += @("$t=Contention.LookDevPose $p", "$($t + 2.6)=Shot showui", "$($t + 3.3)=Shot showui")
+            $t += 4
+        }
+    }
+    Invoke-Run "poses" @("-ContentionScenario=slice", "-ContentionNoFog") ($at -join ";") ($t + 2)
     exit 0
 }
 if ($Set -ne "fight") {

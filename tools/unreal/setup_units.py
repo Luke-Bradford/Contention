@@ -14,7 +14,9 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
   Materials/M_SoldierSideTint  the side-coloured overlay that fades in with distance (#380; CONTENTION_UNITS_ONLY=tint)
   Textures/T_Camo_<f>         the faction camo from tools/art/camo.py (palette colours only, ADR-0008)
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
-  Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle, walk and deaths retargeted to that soldier's skeleton
+  Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle and deaths and the combat clips tools/unreal/soldier_anims.py
+                              authors (run it first: walk, run, fire, hit, kneel, prone, crawl; #378), retargeted to that
+                              soldier's skeleton (CONTENTION_UNITS_ONLY=anims redoes only these)
   Weapons/SM_Rifle_<f>        the faction rifle (static, hung on the hand bone by the game)
   Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin,
                               4 LODs (#379)
@@ -37,11 +39,23 @@ WEAPON_DIR = f"{ROOT}/Weapons"
 VEHICLE_DIR = f"{ROOT}/Vehicles"
 RETARGET_DIR = f"{ROOT}/Retarget"
 
-# Retarget source: the template mannequin and the animations the battle view plays (ContentionUnitArt.h: IdleAnim, WalkAnim, DeathAnimCount).
+# Retarget source: the template mannequin and the animations the battle view plays (ContentionUnitArt.h: the anim names,
+# DeathAnimCount). SRC_* are the combat poses tools/unreal/soldier_anims.py authors on the mannequin (#378).
 MANNY = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
+SRC_ANIMS = "/Game/Units/SourceAnims"
 ANIMS = {
     "Idle": "/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS",
-    "Walk": "/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Fwd",
+    "Walk": f"{SRC_ANIMS}/SRC_Walk",
+    "Run": f"{SRC_ANIMS}/SRC_Run",
+    "Fire": f"{SRC_ANIMS}/SRC_Fire",
+    "Hit": f"{SRC_ANIMS}/SRC_Hit",
+    "Kneel": f"{SRC_ANIMS}/SRC_Kneel",
+    "KneelFire": f"{SRC_ANIMS}/SRC_KneelFire",
+    "KneelHit": f"{SRC_ANIMS}/SRC_KneelHit",
+    "Prone": f"{SRC_ANIMS}/SRC_Prone",
+    "ProneFire": f"{SRC_ANIMS}/SRC_ProneFire",
+    "ProneHit": f"{SRC_ANIMS}/SRC_ProneHit",
+    "Crawl": f"{SRC_ANIMS}/SRC_Crawl",
     "Death0": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01",
     "Death1": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_02",
     "Death2": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01",
@@ -315,6 +329,26 @@ def soldiers(master):
         rtg = retargeter(f"RTG_Manny_to_{tag}", src_rig, tgt_rig, manny, mesh)
         retarget_anims(rtg, manny, mesh, f"{SOLDIER_DIR}/Anims_{tag}", tag)
         log(f"soldier {tag}: {rec['tris']} tris")
+
+
+def soldier_anims_only():
+    """Retarget ANIMS again onto the soldier meshes already built, with their retargeters (CONTENTION_UNITS_ONLY=anims:
+    after tools/unreal/soldier_anims.py changes a pose; needs no FBX files)."""
+    manny = unreal.load_asset(MANNY)
+    done = 0
+    for path in sorted(eal.list_assets(SOLDIER_DIR, recursive=False, include_folder=False)):
+        name = path.rsplit("/", 1)[1].split(".")[0]
+        if not name.startswith("SK_Soldier_") or name.endswith(("_Skeleton", "_PhysicsAsset")):
+            continue
+        tag = name[len("SK_Soldier_"):]
+        mesh = unreal.load_asset(f"{SOLDIER_DIR}/{name}")
+        rtg = unreal.load_asset(f"{RETARGET_DIR}/RTG_Manny_to_{tag}")
+        if mesh is None or rtg is None:
+            raise RuntimeError(f"soldier {tag}: missing mesh or retargeter (run setup_units.py in full first)")
+        retarget_anims(rtg, manny, mesh, f"{SOLDIER_DIR}/Anims_{tag}", tag)
+        done += 1
+    if done == 0:
+        raise RuntimeError(f"no soldier meshes under {SOLDIER_DIR}")
 
 
 def cc0_texture(aid, suffix, kind):
@@ -593,8 +627,13 @@ def vehicles():
 
 def main():
     # CONTENTION_UNITS_ONLY=vehicles (or soldiers) rebuilds just that half on the existing M_Unit, for look-dev turns;
-    # =tint rebuilds only the soldiers' side-tint overlay (needs no FBX files).
+    # =tint rebuilds only the soldiers' side-tint overlay, =anims only the soldiers' animations (neither needs FBX files).
     only = os.environ.get("CONTENTION_UNITS_ONLY", "")
+    if only == "anims":
+        soldier_anims_only()
+        eal.save_directory(SOLDIER_DIR, only_if_is_dirty=False, recursive=True)
+        log("done")
+        return
     if only in ("", "tint"):
         build_side_tint()
     if only == "tint":

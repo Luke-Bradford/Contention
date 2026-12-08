@@ -1,0 +1,66 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimInstanceProxy.h"
+
+#include "ContentionSoldierAnimInstance.generated.h"
+
+class UAnimSequence;
+
+// One clip playing on a soldier: the sequence, where it is and how fast it runs.
+struct FContentionSoldierClip
+{
+	const UAnimSequence* Sequence = nullptr;
+	float Time = 0.f;
+	float Rate = 1.f;
+	bool bLoop = true;
+};
+
+// The proxy samples the current clip and, while a change of clip blends in, the previous one (worker thread).
+struct CONTENTION_API FContentionSoldierAnimProxy : public FAnimInstanceProxy
+{
+	FContentionSoldierAnimProxy() = default;
+	explicit FContentionSoldierAnimProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
+
+	virtual void PreUpdate(UAnimInstance* InAnimInstance, float DeltaSeconds) override;
+	virtual bool Evaluate(FPoseContext& Output) override;
+
+	FContentionSoldierClip Current;
+	FContentionSoldierClip Previous;
+	float CurrentWeight = 1.f; // 1: only Current
+};
+
+// The battle view's soldier animation (#378): plays one sequence at a time like a single-node instance, but cross-fades
+// from the last one, so a man kneels, drops prone or gets up instead of popping between poses. No Blueprint: the battle
+// view picks the clip from sim state each frame (presentation only, CLAUDE.md rule 3) and calls Play.
+UCLASS(Transient, NotBlueprintable)
+class CONTENTION_API UContentionSoldierAnimInstance : public UAnimInstance
+{
+	GENERATED_BODY()
+
+public:
+	// Switch to Sequence, blending from what plays now over BlendSeconds (0: cut). Playing the clip already playing only
+	// updates the rate. Non-looping clips hold their last frame.
+	void Play(const UAnimSequence* Sequence, bool bLoop, float BlendSeconds, float Rate = 1.f);
+	void SetRate(float Rate) { Current.Rate = Rate; }
+	const UAnimSequence* GetSequence() const { return Current.Sequence; }
+	// Seconds into the current clip.
+	float GetTime() const { return Current.Time; }
+
+	// Moves the clip times on: Clip by DeltaSeconds (looping or holding the end), blend weight toward 1.
+	static void Advance(FContentionSoldierClip& Clip, float DeltaSeconds);
+
+protected:
+	virtual FAnimInstanceProxy* CreateAnimInstanceProxy() override;
+	virtual void DestroyAnimInstanceProxy(FAnimInstanceProxy* InProxy) override;
+
+private:
+	friend struct FContentionSoldierAnimProxy;
+	// Both clips' times and the blend weight on by DeltaSeconds (the proxy's PreUpdate calls it, on the game thread).
+	void AdvanceClips(float DeltaSeconds);
+	FContentionSoldierClip Current;
+	FContentionSoldierClip Previous;
+	float BlendSeconds = 0.f;
+	float CurrentWeight = 1.f;
+};

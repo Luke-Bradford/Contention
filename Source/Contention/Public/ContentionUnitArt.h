@@ -10,10 +10,58 @@ namespace ContentionUnitArt
 {
 // Soldier variants per faction the battle view looks for (_0, _1, ...; it stops at the first missing one).
 inline constexpr int32 MaxSoldierVariants = 4;
-// The animations setup_units.py retargets to every soldier skeleton (A_<name> in its Anims folder).
-inline constexpr const TCHAR* IdleAnim = TEXT("Idle");
-inline constexpr const TCHAR* WalkAnim = TEXT("Walk");
+// The animations setup_units.py retargets to every soldier skeleton (A_<name> in its Anims folder; the combat ones are
+// authored by tools/unreal/soldier_anims.py on the template mannequin as SRC_<name>, #378).
+enum class ESoldierAnim : uint8
+{
+	Idle,      // standing, rifle up (a man who has just stopped)
+	Walk,
+	Run,
+	Fire,      // standing, firing
+	Hit,       // standing, flinching from a hit (one-shot)
+	Kneel,     // halted: kneeling, rifle up (the sim's stationary posture is a crouch)
+	KneelFire,
+	KneelHit,
+	Prone,     // pinned: lying flat (combat.md 4.4)
+	ProneFire,
+	ProneHit,
+	Crawl,     // pinned and moving
+	Count
+};
+// The asset name part (A_<name>, SRC_<name>).
+CONTENTION_API const TCHAR* SoldierAnimName(ESoldierAnim Anim);
+// What to play when a skeleton lacks Anim (older Content/): the nearest pose it may have, ending at Idle.
+CONTENTION_API ESoldierAnim SoldierAnimFallback(ESoldierAnim Anim);
 inline constexpr int32 DeathAnimCount = 5; // Death0..Death4
+
+// What a soldier is doing, read from the sim each frame by the battle view (presentation only, CLAUDE.md rule 3).
+struct FSoldierAnimInput
+{
+	float SpeedMps = 0.f;       // drawn speed: his move over the last tick
+	bool bPinned = false;       // suppression state pinned: lying flat, crawls when he moves
+	float StillSeconds = 0.f;   // how long he has stood still (0 while moving)
+	bool bFiring = false;       // fired within the last FireHoldSeconds
+	bool bHit = false;          // hit and alive, or a near miss (gained suppression), within the last HitHoldSeconds
+};
+inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
+inline constexpr float RunMps = 1.9f;        // faster than this runs: a fast pace or catching up (pace normal ~1.4-1.7)
+inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels
+inline constexpr float FireHoldSeconds = 1.5f;
+inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
+inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch at most once in this long after one
+// The clip for that state: pinned -> prone (crawl if moving); moving -> walk or run; still -> stand, then kneel; firing
+// and hits use the stance's own fire / hit clip (a moving man keeps walking).
+CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
+// Play rate: walking, running and crawling clips follow his speed (so feet do not slide much), others 1.
+CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
+// Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone.
+CONTENTION_API float SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim To);
+// Hit reactions play once; every other clip loops.
+CONTENTION_API bool SoldierAnimLoops(ESoldierAnim Anim);
+// Above his feet, in the pose Anim draws: his rifle's muzzle (where tracers and flashes start) and his chest (where
+// rounds that hit him end). Standing 145 / 110 cm (the heights before #378), kneeling and prone lower.
+CONTENTION_API float SoldierMuzzleCm(ESoldierAnim Anim);
+CONTENTION_API float SoldierChestCm(ESoldierAnim Anim);
 // The hull mesh's socket the turret hangs on (setup_units.py adds it from vehicle_meshes.py's turret ring).
 inline const FName TurretSocket(TEXT("Turret"));
 // The skeleton bone the rifle hangs on. The rifle FBX has its firing-hand grip at the origin and its muzzle along +X
