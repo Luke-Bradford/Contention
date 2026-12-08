@@ -105,7 +105,33 @@ struct AContentionHUD::FSquadView
 	FVector Anchor = FVector::ZeroVector; // world, cm: where the icon's bottom centre sits
 	uint32 UnitType = simcore::kNoUnitType;
 	bool bEnemy = false; // an enemy squad with a spotted member: diamond, glyph and state only (hud.md 7.1)
+	// Transport (transport.md 13, #402): a rider's mount state, carrier and men aboard; a carrier's seats and passengers.
+	EMount Mount = EMount::None;
+	uint32 Carrier = simcore::kNoSquad;
+	int32 Aboard = 0;
+	int32 Seats = 0;
+	int32 Passengers = 0;
 };
+
+namespace
+{
+EMount MountOf(simcore::MountState State)
+{
+	switch (State)
+	{
+	case simcore::MountState::Approaching:
+	case simcore::MountState::Boarding:
+		return EMount::Mounting;
+	case simcore::MountState::Aboard:
+		return EMount::Aboard;
+	case simcore::MountState::Dismounting:
+		return EMount::Dismounting;
+	case simcore::MountState::None:
+		break;
+	}
+	return EMount::None;
+}
+} // namespace
 
 bool AContentionHUD::LoadHudSettings()
 {
@@ -200,6 +226,7 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 				continue;
 			}
 			++V.Living;
+			V.Aboard += World.soldierAboard(M) ? 1 : 0;
 			if (IsSuppressibleClass(Data, World.soldierUnitType(M)))
 			{
 				++V.Counts.Living;
@@ -246,6 +273,11 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 					/ static_cast<float>(Data->units[V.UnitType].hp), 0.f, 1.f);
 		}
 		V.State = SquadState(S.broken, V.Counts);
+		const simcore::SquadMount Mount = World.squadMount(Q);
+		V.Mount = MountOf(Mount.state);
+		V.Carrier = Mount.carrier;
+		V.Seats = static_cast<int32>(World.carrierSeats(Q));
+		V.Passengers = V.Seats > 0 ? static_cast<int32>(World.carrierPassengers(Q)) : 0;
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
 		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
@@ -654,6 +686,10 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 	TArray<const FSquadView*> Shown;
 	for (const FSquadView& Q : Squads)
 	{
+		if (Q.Mount == EMount::Aboard)
+		{
+			continue; // passengers are not drawn (transport.md 13): the card is how to reach them
+		}
 		const FVector S = Project(Q.Anchor, false);
 		if (S.Z <= 0.f) // behind the camera
 		{
@@ -710,6 +746,17 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 			}
 		}
 		DrawCoverPip(Q.CoverPip, FVector2D(Rect.Max.X + Px(7.f), Rect.GetCenter().Y)); // clear of the brackets
+		if (Q.Seats > 0)
+		{
+			// Own carriers only (enemy views never get here): aboard / seats on a chip of the owner's colour, left of the
+			// frame and clear of the under-fire brackets.
+			const FString Badge = SeatsBadge(Q.Passengers, Q.Seats);
+			const FVector2D Size = TextSizePx(Badge, HudSettings->TextPixels);
+			const float Pad = Px(2.f);
+			const FVector2D Min(Rect.Min.X - Px(9.f) - Size.X - 2.f * Pad, Rect.GetCenter().Y - Size.Y * 0.5f - Pad);
+			DrawRect(WithAlpha(Colour, HudSettings->FrameOpacity), Min.X, Min.Y, Size.X + 2.f * Pad, Size.Y + 2.f * Pad);
+			DrawTextPx(Badge, Min.X + Pad, Min.Y + Pad, HudSettings->TextPixels, White);
+		}
 		DrawStrength(Q, Bottom.X, Bottom.Y + Px(2.f), 1.f);
 		const float GlyphBottom = Rect.Min.Y - Px(3.f);
 		DrawStateGlyph(Q.State, FVector2D(Bottom.X, GlyphBottom));
@@ -890,8 +937,10 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		WithAlpha(White, 0.8f));
 	Y += Px(CardRowPixels);
 
-	// 4. order label, fire mode.
-	DrawTextPx(OrderLabel(Q.Order, HudSettings->ContactHaltTicks), Left, Y, HudSettings->TextPixels, White);
+	// 4. order label (or the mount label, transport.md 13), fire mode.
+	const FString MountText = MountLabel(Q.Mount, Q.Aboard, Q.Living, CarrierName(Q.Carrier), false);
+	DrawTextPx(MountText.IsEmpty() ? OrderLabel(Q.Order, HudSettings->ContactHaltTicks) : MountText, Left, Y,
+		HudSettings->TextPixels, White);
 	const FString Mode = FireModeWord(Q.FireMode);
 	const FLinearColor ModeColour = Q.FireMode == EFireMode::ReturnFire ? Lin(HudSettings->ReturnFireColour)
 		: Q.FireMode == EFireMode::HoldFire								 ? Lin(HudSettings->HoldFireColour)
@@ -905,11 +954,28 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	{
 		DrawTextPx(TEXT("Engaging enemy"), Left, Y, HudSettings->TextPixels, Lin(HudSettings->BrokenColour));
 	}
+	GreyIfAboard(Q, Card);
 
 	FContentionHudHit Hit;
 	Hit.Kind = FContentionHudHit::EKind::Card;
 	Hit.Squads = {Q.Index};
 	Hits.Add({Card, Hit});
+}
+
+FString AContentionHUD::CarrierName(uint32 Carrier) const
+{
+	return Names.IsValidIndex(static_cast<int32>(Carrier)) ? Names[Carrier].Name : FString();
+}
+
+void AContentionHUD::GreyIfAboard(const FSquadView& Q, const FBox2D& Card)
+{
+	if (Q.Mount == EMount::Aboard)
+	{
+		// transport.md 13: the card stays (and selects the squad, to order it out), greyed while everyone rides.
+		const FVector2D Size = Card.GetSize();
+		DrawRect(WithAlpha(Lin(HudSettings->PanelColour), HudSettings->AboardCardDim), Card.Min.X, Card.Min.Y, Size.X,
+			Size.Y);
+	}
 }
 
 void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
@@ -929,8 +995,10 @@ void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
 	DrawStateGlyph(Q.State, FVector2D(Card.Max.X - Pad - Px(HudSettings->StateGlyphPixels * 0.6f),
 								 Card.Min.Y + Pad + Px(HudSettings->StateGlyphPixels)));
 	DrawStrength(Q, Card.GetCenter().X, FrameAt.Y + Frame.Y + Px(5.f), 1.f);
-	const FString Word = OrderWord(Q.Order, HudSettings->ContactHaltTicks);
+	const FString MountWord = MountLabel(Q.Mount, Q.Aboard, Q.Living, FString(), true);
+	const FString Word = MountWord.IsEmpty() ? OrderWord(Q.Order, HudSettings->ContactHaltTicks) : MountWord;
 	DrawTextPx(Word, Card.Min.X + Pad, Card.Max.Y - Pad - Px(HudSettings->TextPixels), HudSettings->TextPixels, White);
+	GreyIfAboard(Q, Card);
 
 	FContentionHudHit Hit;
 	Hit.Kind = FContentionHudHit::EKind::Card;
@@ -1103,6 +1171,20 @@ void AContentionHUD::DrawCursorText()
 	float Y = 0.f;
 	if (!PC || !PC->GetMousePosition(X, Y))
 	{
+		return;
+	}
+	const float Offset = Px(HudSettings->CursorTextOffsetPixels);
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	if (const int32 Carrier = PC->GetMountHover(); Carrier != INDEX_NONE && Sim && Sim->GetSim())
+	{
+		// transport.md 13: over an own carrier with riders selected, aboard / seats; red FULL when the selected riders'
+		// living men exceed the free seats (a hint: the sim decides at the ramp).
+		const simcore::World& World = *Sim->GetSim();
+		const int32 Seats = static_cast<int32>(World.carrierSeats(static_cast<uint32>(Carrier)));
+		const int32 Aboard = static_cast<int32>(World.carrierPassengers(static_cast<uint32>(Carrier)));
+		const bool bFull = MountFull(PC->SelectedRidersLiving(static_cast<uint32>(Carrier)), Aboard, Seats);
+		const FString Badge = SeatsBadge(Aboard, Seats) + (bFull ? TEXT(" FULL") : TEXT(""));
+		DrawTextPx(Badge, X + Offset, Y + Offset, HudSettings->TextPixels, bFull ? Lin(HudSettings->EngageColour) : White);
 		return;
 	}
 	const FString Text = PC->GetCursorText();

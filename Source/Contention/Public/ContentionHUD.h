@@ -89,6 +89,8 @@ private:
 	void DrawPanel(const TArray<FSquadView>& Squads);
 	void DrawBigCard(const FSquadView& Q, FVector2D TopLeft);
 	void DrawSmallCard(const FSquadView& Q, FVector2D TopLeft);
+	void GreyIfAboard(const FSquadView& Q, const FBox2D& Card); // transport.md 13
+	FString CarrierName(uint32 Carrier) const;
 	void DrawSummary(const TArray<const FSquadView*>& Selected, FVector2D BottomLeft);
 	void DrawOrderBar(const TArray<const FSquadView*>& Selected);
 	void DrawCursorText();

@@ -409,7 +409,8 @@ TArray<ContentionSelection::FScreenMark> AContentionPlayerController::BuildOwnMa
 		{
 			FVector Where;
 			FVector2D Pixel;
-			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
+			// Passengers are not drawn (transport.md 13): a click on the carrier picks the carrier.
+			if (World.soldierAlive(M) && !World.soldierAboard(M) && View->GetSoldierLocation(M, Where)
 				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
 			{
 				Marks.Add({Pixel, Q});
@@ -483,6 +484,7 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 	// hud.md 6.3, first that applies: own soldier (select hand), then with a selection a spotted enemy or a ghost
 	// (crosshair + ENGAGE), the ground, nothing traced (crossed out). Hidden enemies are not there at all (hud.md 8.1).
 	HoverSquad = INDEX_NONE;
+	MountHover = INDEX_NONE;
 	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
 	float X = 0.f;
@@ -496,6 +498,10 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 		{
 			HoverSquad = static_cast<int32>(Hit.Squads[0]);
 			Cursor = EMouseCursor::Hand;
+			if (Hit.Kind == FContentionHudHit::EKind::Icon && !GetSim()->IsMatchOver())
+			{
+				MountHover = CarrierTargetAt(Pixel); // the cursor shows its seats (transport.md 13)
+			}
 		}
 		else if (Hit.Kind == FContentionHudHit::EKind::None)
 		{
@@ -506,6 +512,7 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 			{
 				HoverSquad = Picked;
 				Cursor = EMouseCursor::Hand;
+				MountHover = GetSim()->IsMatchOver() ? INDEX_NONE : CarrierTargetAt(Pixel);
 			}
 			else if (!Selection.IsEmpty() && !GetSim()->IsMatchOver() && EnemyTargetAt(Pixel, bGhost) != INDEX_NONE)
 			{
@@ -694,6 +701,13 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	{
 		ArmedPace.Reset();
 		OrderEngage(static_cast<uint32>(Enemy));
+		return;
+	}
+	// An own carrier with riders selected: they mount it (transport.md 13).
+	if (const int32 Carrier = CarrierTargetAt(Pixel); Carrier != INDEX_NONE)
+	{
+		ArmedPace.Reset();
+		OrderMount(static_cast<uint32>(Carrier));
 		return;
 	}
 	FVector Ground;
@@ -1166,6 +1180,27 @@ FAutoConsoleCommandWithWorld StopCommand(TEXT("Contention.Stop"), TEXT("Contenti
 		if (AContentionPlayerController* PC = FindController(World))
 		{
 			PC->OrderStop();
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs MountCommand(TEXT("Contention.Mount"),
+	TEXT("Contention.Mount <carrier squad>: the selected rider squads board that own carrier (as a right click on it)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		int32 Carrier = INDEX_NONE;
+		if (!PC || Args.Num() != 1 || !LexTryParseString(Carrier, *Args[0]) || Carrier < 0
+			|| !PC->OrderMount(static_cast<uint32>(Carrier)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.Mount: no order (needs an own carrier squad and riders selected)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld DismountCommand(TEXT("Contention.Dismount"),
+	TEXT("Contention.Dismount: the selected carriers or passenger squads get out (as the U key)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->OrderDismount();
 		}
 	}));
 } // namespace

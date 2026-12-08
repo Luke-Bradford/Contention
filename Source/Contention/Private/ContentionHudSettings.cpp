@@ -108,6 +108,10 @@ FString UContentionHudSettings::Validate() const
 	{
 		return TEXT("EngageColour needs a non-zero alpha and EngageDimOpacity must be in (0, 1]");
 	}
+	if (!(AboardCardDim > 0.f && AboardCardDim < 1.f))
+	{
+		return TEXT("AboardCardDim must be in (0, 1): an aboard squad's card is greyed, not hidden");
+	}
 
 	// Soldier side tint (#380).
 	if (!(SoldierTintNearMetres >= 0.f) || !(SoldierTintFarMetres > SoldierTintNearMetres)

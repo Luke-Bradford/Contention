@@ -134,7 +134,10 @@ private:
 		float GroundZ = 0.f;
 		FVector Location = FVector::ZeroVector; // as drawn this frame
 		bool bPlaced = false;
-		bool bShown = true; // fog of war (hud.md 8.1): an enemy the local side has not spotted is not drawn
+		bool bShown = true; // drawn: fog of war (hud.md 8.1, an enemy the local side has not spotted) and not a passenger
+		bool bWasAboard = false;           // infantry: rode a carrier last frame (transport.md 13)
+		FVector2f RampFrom = FVector2f::ZeroVector; // infantry: where he rode (the hull centre), sim metres
+		float RampExitAt = -1.f;           // infantry: when he got out (< 0: not walking off the ramp)
 		float DieAt = 0.f;  // a man killed by a round still in flight falls when it arrives (combat-vfx.md 4.5)
 		FVector2f LastTraced = FVector2f(1e9f, 1e9f);
 	};

@@ -150,7 +150,7 @@ void AContentionHUD::DrawSelection()
 		for (uint32 M : S.members)
 		{
 			FVector Where;
-			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where))
+			if (World.soldierAlive(M) && !World.soldierAboard(M) && View->GetSoldierLocation(M, Where)) // passengers: not drawn
 			{
 				const bool bVehicle = IsVehicleSoldier(World, Data, M);
 				DrawGroundRing(Where, bVehicle ? 22.f : 8.f, bVehicle ? 420.f : 60.f, SelectedColour);

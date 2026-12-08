@@ -45,6 +45,8 @@ struct FSoldierAnimInput
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 inline constexpr float RunMps = 1.9f;        // faster than this runs: a fast pace or catching up (pace normal ~1.4-1.7)
+// A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
+inline constexpr float RampExitSeconds = 1.2f;
 inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels
 inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length

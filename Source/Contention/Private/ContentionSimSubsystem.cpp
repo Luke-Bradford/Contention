@@ -273,6 +273,19 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				AddMatchEvent(E);
 				LogMatchEnd();
 				break;
+			// Transport (transport.md 11): logged until the toast feed (#140) shows PassengersHit.
+			case simcore::CombatEventType::Mounted:
+				UE_LOG(LogContention, Display, TEXT("Transport: squad %u is aboard carrier %u (tick %u)"), E.squad,
+					E.carrier, Stepped);
+				break;
+			case simcore::CombatEventType::Dismounted:
+				UE_LOG(LogContention, Display, TEXT("Transport: squad %u is out of carrier %u (tick %u)"), E.squad,
+					E.carrier, Stepped);
+				break;
+			case simcore::CombatEventType::PassengersHit:
+				UE_LOG(LogContention, Display, TEXT("Transport: carrier %u lost with squad %u aboard: %u killed, %u got out"),
+					E.carrier, E.squad, E.killed, E.survived);
+				break;
 			default:
 				break;
 			}
