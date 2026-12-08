@@ -215,6 +215,14 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(id); u && !smokeOverride_[*u])
                 smokeOverride_[*u] = carrier;
     }
+    // transport.md 3 (#400): seats by unit index (an id the units table does not have is the validator's
+    // error and is ignored here; the first entry for an id wins).
+    if (rules_ && config.data) {
+        seatsOf_.assign(config.data->units.size(), 0);
+        for (const auto& [id, n] : rules_->transport.seats)
+            if (const auto u = config.data->unitIndex(id); u && seatsOf_[*u] == 0)
+                seatsOf_[*u] = static_cast<std::uint32_t>(n);
+    }
     if (rules_ && config.grid)
         smokeLayer_.assign(std::size_t(config.grid->width()) * config.grid->height(), Scalar(0));
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
@@ -302,6 +310,7 @@ void World::step() {
     updateSuppression();
     updateMovement();
     updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
+    updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
     takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
@@ -322,6 +331,8 @@ void World::applyCommands() {
 }
 
 void World::apply(const Command& cmd) {
+    // transport.md 4.3 (#400): orders to a squad that is mounting, aboard or dismounting.
+    if (transportOrder(cmd)) return;
     switch (cmd.type) {
     case CommandType::SpawnSquad:
         // A unit type the data does not have is ignored, like an order for another player's squad.
@@ -418,6 +429,12 @@ void World::apply(const Command& cmd) {
     case CommandType::Garrison:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderGarrison(cmd);
         break;
+    case CommandType::Mount: // transport.md 4.1
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderMount(cmd);
+        break;
+    case CommandType::Dismount: // transport.md 4.2
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderDismount(cmd);
+        break;
     }
 }
 
@@ -478,12 +495,7 @@ void World::orderFallBack(const Command& cmd) {
     const std::optional<Vec2> centroid = centroidOf(s);
     if (!centroid) return; // nobody left to run
     if (!rules_) return dropOrder(cmd);
-    Vec2 away = s.heading * Scalar(-1);
-    if (const std::uint32_t t = nearestSpottedEnemy(s.owner, *centroid); t != kNoSoldier) {
-        const Vec2 d = *centroid - soldierPosition(t);
-        if (const Scalar len = length(d); len > 0) away = d * (Scalar(1) / len);
-    }
-    const Vec2 point = *centroid + away * rules_->suppression.fallbackM;
+    const Vec2 point = fallBackPoint(s, *centroid, std::nullopt);
     if (hasInside(s)) // buildings.md 6.4: out first; the run's point is fixed now
         return startExit(cmd.squad, ExitOrder::FallBack, clampToMap(point), MovePace::Fast, s.formation);
     cancelApproach(s);
@@ -491,6 +503,18 @@ void World::orderFallBack(const Command& cmd) {
     s.focusSquad = kNoSquad;
     s.fallingBack = true;
     orderMove(cmd.squad, point, s.formation);
+}
+
+Vec2 World::fallBackPoint(const Squad& s, Vec2 centroid, std::optional<Vec2> threat) const {
+    Vec2 away = s.heading * Scalar(-1);
+    if (!threat)
+        if (const std::uint32_t t = nearestSpottedEnemy(s.owner, centroid); t != kNoSoldier)
+            threat = soldierPosition(t);
+    if (threat) {
+        const Vec2 d = centroid - *threat;
+        if (const Scalar len = length(d); len > 0) away = d * (Scalar(1) / len);
+    }
+    return centroid + away * rules_->suppression.fallbackM;
 }
 
 std::optional<Vec2> World::centroidOf(const Squad& s) const {
@@ -541,6 +565,7 @@ const PaceRule* World::paceRule(const Squad& s) const {
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
     cancelApproach(s); // buildings.md 4, 16: any halt (Stop, Face, FireMission, MoveFailed, contact) ends it
+    cancelMount(s);    // transport.md 4.1: the same for a mount's approach (#400)
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
     s.fallingBack = false;   // orders.md 6: the run ends with the move
@@ -642,6 +667,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         slotX_.push_back(0);
         slotY_.push_back(0);
         slotFloor_.push_back(0);
+        aboard_.push_back(kNoSquad);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
         vdMarks_.push_back(0);
@@ -735,7 +761,7 @@ void World::assignSlots(Squad& s, Vec2 target) {
     std::vector<std::uint32_t> men;
     for (const auto m : s.members) {
         if (m == s.leader || hp_[m] <= 0) continue;
-        if (inside(m)) return;
+        if (inside(m) || aboard(m)) return;
         men.push_back(m);
     }
     const auto n = static_cast<std::uint32_t>(men.size());
@@ -762,6 +788,9 @@ void World::assignSlots(Squad& s, Vec2 target) {
 }
 
 void World::failMove(std::uint32_t squadIndex) {
+    // transport.md 4.1: a mount whose approach finds no way is cancelled (stopSquad clears the state).
+    if (squads_[squadIndex].mountState == MountState::Approaching)
+        dropSquadOrder(squadIndex, CommandType::Mount);
     stopSquad(squadIndex);
     events_.push_back({.type = CombatEventType::MoveFailed,
                        .shooter = kNoSoldier,
@@ -943,7 +972,10 @@ void World::takeCoverAfterHalts() {
     if (rules_ && config_.grid)
         for (std::uint32_t si = 0; si < squads_.size(); ++si)
             if (halted_[si] && !squads_[si].moving && squads_[si].garrisonState != GarrisonState::Entering &&
-                squads_[si].garrisonState != GarrisonState::Garrisoned)
+                squads_[si].garrisonState != GarrisonState::Garrisoned &&
+                (squads_[si].mountState == MountState::None ||
+                 squads_[si].mountState ==
+                     MountState::Dismounting)) // transport.md 5.2: at the ramp, no cover
                 takeCover(si);
     std::fill(halted_.begin(), halted_.end(), std::uint8_t(0));
 }
@@ -1000,7 +1032,7 @@ void World::takeCover(std::uint32_t si) {
 
     for (const auto m : s.members) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
-        if (hp_[m] <= 0 || inside(m) || !rules.classSight(classOf(m)).usesCover) continue;
+        if (hp_[m] <= 0 || inside(m) || aboard(m) || !rules.classSight(classOf(m)).usesCover) continue;
         // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
         // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
         // Checked anyway: erasing end() or a different key would be undefined or wrong.
@@ -1076,9 +1108,22 @@ void World::updateFormations() {
                 }
             continue;
         }
+        // transport.md 5.2 (#400): a Boarding squad's men outside walk to the ramp R(c) of this tick, with
+        // the approach path's breadcrumbs as at a door; nobody of an Aboard squad walks.
+        if (s.mountState == MountState::Boarding) {
+            const Vec2 r = rampPoint(s.mountCarrier);
+            for (const auto m : s.members)
+                if (hp_[m] > 0 && !aboard(m)) {
+                    const Vec2 goal = followerGoal(s, m, r);
+                    goalX_[m] = goal.x;
+                    goalY_[m] = goal.y;
+                }
+            continue;
+        }
+        if (s.mountState == MountState::Aboard) continue;
         // buildings.md 10.2: an exiting squad whose leader is still inside holds (exitStep paths from him
-        // once he is out).
-        if (s.leader != kNoSoldier && inside(s.leader)) continue;
+        // once he is out); transport.md 7.2 the same for a leader still aboard.
+        if (s.leader != kNoSoldier && (inside(s.leader) || aboard(s.leader))) continue;
         // A new leader on a path move (#143) may stand where the old path is no straight walk away (behind
         // a wall the old leader had already passed): the move is re-ordered from the new leader, so it
         // waits for a fresh path. Gridless moves need nothing (the leader walks straight anyway).
@@ -1119,8 +1164,8 @@ void World::updateFormations() {
                                    std::min(config_.formationTurnRate * kTickSeconds, Scalar(0.5)));
         std::uint32_t slot = 1;
         for (auto m : s.slotOrder.empty() ? s.members : s.slotOrder) { // #420
-            if (m == s.leader || hp_[m] <= 0 || inside(m))
-                continue; // men inside: skipped (buildings.md 10.2)
+            if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m))
+                continue; // men inside or aboard: skipped (buildings.md 10.2, transport.md 7.2)
             const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
@@ -1147,7 +1192,7 @@ void World::updateMovement() {
     for (std::uint32_t i = 0; i < n; ++i) {
         // The dead stay where they fell; buildings.md 6.1; vehicles.md 8.5: an immobilised vehicle never
         // moves or turns again.
-        if (hp_[i] <= 0 || inside(i) || immobilised_[i]) continue;
+        if (hp_[i] <= 0 || inside(i) || aboard(i) || immobilised_[i]) continue; // transport.md 6: rides
         const Scalar wasX = posX_[i], wasY = posY_[i];
         moveOne(i, baseStep, arriveSq);
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
@@ -1162,7 +1207,7 @@ void World::updateMovement() {
         bool arrived = true;
         for (auto m : s.members) {
             // buildings.md 10.2: an exiting squad's move cannot end while a man is still inside.
-            if (hp_[m] > 0 && (inside(m) || (!atGoal(m) && !(m != s.leader && blocked_[m])))) {
+            if (hp_[m] > 0 && (inside(m) || aboard(m) || (!atGoal(m) && !(m != s.leader && blocked_[m])))) {
                 arrived = false;
                 break;
             }
@@ -1294,10 +1339,11 @@ void World::updateSpotting() {
             posture = rules.posturePinned;
         else if (moved_[i]) // orders.md 3 rule 2: the squad's pace scales the moving posture
             posture = rules.postureMoving * paceRule(squads_[squadOf_[i]])->postureMult;
-        spotSignature_[i] = hp_[i] > 0 && !cs.air ? cs.signature * posture : Scalar(0);
+        // transport.md 6: a passenger is never spotted.
+        spotSignature_[i] = hp_[i] > 0 && !cs.air && !aboard(i) ? cs.signature * posture : Scalar(0);
     }
     for (std::uint32_t o = 0; o < n; ++o) {
-        if (hp_[o] <= 0) continue;
+        if (hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: a passenger never spots
         const ClassSight& eye = rules.classSight(classOf(o));
         if (eye.air) continue;
         std::vector<Tick>& row = spottedUntil_[owner_[o]];
@@ -1348,7 +1394,8 @@ void World::updateCombat() {
     shooters_.clear();
     for (std::uint32_t i = 0; i < n; ++i) {
         // vehicles.md 8.5: a disarmed vehicle is skipped as if it had no weapon.
-        if (hp_[i] <= 0 || weapon_[i] == kNoWeapon || disarmed_[i]) continue;
+        // transport.md 6: a passenger never fires (no cooldown, no target).
+        if (hp_[i] <= 0 || weapon_[i] == kNoWeapon || disarmed_[i] || aboard(i)) continue;
         const std::uint32_t si = squadOf_[i];
         const Squad& s = squads_[si];
         // orders.md 4.1 rules 2-3: a squad moving at a pace that does not fire on the move (3 rule 3),
@@ -1381,8 +1428,8 @@ void World::updateCombat() {
         const std::uint32_t focus = rules_ ? s.focusSquad : kNoSquad;
         std::uint32_t t = target_[i];
         if (t != kNoTarget &&
-            (hp_[t] <= 0 || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq || !canEngage(i, t) ||
-             !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus)))
+            (hp_[t] <= 0 || aboard(t) || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq ||
+             !canEngage(i, t) || !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus)))
             t = kNoTarget;
         if (t == kNoTarget) t = findTarget(i, rangeSq, focus);
         target_[i] = t;
@@ -1434,13 +1481,14 @@ void World::clearDeadFocus() {
 bool World::inContact(const Squad& s) const {
     const auto& units = config_.data->units;
     for (const auto m : s.members) {
-        if (hp_[m] <= 0 || weapon_[m] == kNoWeapon || disarmed_[m]) continue; // disarmed: as unarmed (#149)
+        if (hp_[m] <= 0 || weapon_[m] == kNoWeapon || disarmed_[m] || aboard(m))
+            continue; // disarmed: as unarmed (#149); a passenger fights nobody (transport.md 6)
         const WeaponDef& w = config_.data->weapons[weapon_[m]];
         if (!firesDirect(weapon_[m])) continue;
         const Scalar rangeSq = Scalar(w.rangeM) * Scalar(w.rangeM);
         const Vec2 from = soldierPosition(m);
         for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-            if (owner_[j] == owner_[m] || hp_[j] <= 0) continue;
+            if (owner_[j] == owner_[m] || hp_[j] <= 0 || aboard(j)) continue;
             if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
             if (lengthSq(soldierPosition(j) - from) > rangeSq) continue;
             if (canEngage(m, j)) return true; // spotted by the side, opacity < 1
@@ -1503,6 +1551,9 @@ void World::applyDamage() {
                                    .weapon = kNoWeapon,
                                    .outcome = fate});
             deaths_.push_back(j);
+            // transport.md 8 (#400): its passengers, before casualty points (they follow below). A carrier
+            // with nobody aboard and no squad mounting it draws nothing.
+            if (carrierSeats(squadOf_[j]) > 0) carrierKilled(j, fate, lastHitBy_[j]);
         }
         lastHitBy_[j] = kNoTarget;
     }
@@ -1512,7 +1563,7 @@ void World::applyDamage() {
     for (const std::uint32_t d : deaths_) {
         const Vec2 at = soldierPosition(d);
         for (std::uint32_t j = 0; j < n; ++j)
-            if (owner_[j] == owner_[d] && hp_[j] > 0 && suppressible(j) &&
+            if (owner_[j] == owner_[d] && hp_[j] > 0 && suppressible(j) && !aboard(j) &&
                 lengthSq(soldierPosition(j) - at) <= casualtyRadiusSq)
                 pendingSupp_[j] += sr.casualtyPoints;
     }
@@ -1574,7 +1625,8 @@ void World::addShotSuppression(std::uint32_t shooter, std::uint32_t target, Scal
     const Scalar radiusSq = sr.nearMissRadiusM * sr.nearMissRadiusM;
     const CellXY fromCell = cellOf(from);
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-        if (j == target || owner_[j] != owner_[target] || hp_[j] <= 0 || !suppressible(j)) continue;
+        if (j == target || owner_[j] != owner_[target] || hp_[j] <= 0 || !suppressible(j) || aboard(j))
+            continue;
         const Scalar dSq = lengthSq(soldierPosition(j) - at);
         if (dSq >= radiusSq) continue;
         const bool usesCover = rules_->classSight(classOf(j)).usesCover;
@@ -1666,7 +1718,10 @@ void World::updateSuppression() {
                                .weapon = kNoWeapon,
                                .squad = si});
             cancelApproach(s); // buildings.md 16: the built fall-back runs
-            if (s.hasRunFrom) fallBack(si);
+            cancelMount(s);    // transport.md 9: likewise for a mount's approach
+            // transport.md 9: a squad breaking while Boarding keeps boarding (runFrom is stored, no run).
+            if (s.hasRunFrom && s.mountState != MountState::Boarding && s.mountState != MountState::Aboard)
+                fallBack(si);
         } else if (s.broken && mean < sr.brokenExitMean) {
             s.broken = false;
             s.hasRunFrom = false;
@@ -1674,7 +1729,13 @@ void World::updateSuppression() {
             // buildings.md 9: a squad that rallies while still running out of a building finishes the exit
             // and then halts by the door (its run ends now, as for any rally).
             if (s.garrisonState == GarrisonState::Exiting) s.exitOrder = ExitOrder::Stop;
-            stopSquad(si);
+            // transport.md 9: likewise while dismounting; while Boarding or Aboard only the broken state ends
+            // (no rally halt: stragglers keep walking to the ramp, passengers stay aboard).
+            if (s.mountState == MountState::Dismounting) s.mountOrder = ExitOrder::Stop;
+            if (s.mountState == MountState::Boarding || s.mountState == MountState::Aboard)
+                s.fallingBack = false;
+            else
+                stopSquad(si);
             events_.push_back({.type = CombatEventType::SquadRallied,
                                .shooter = kNoSoldier,
                                .target = kNoSoldier,
@@ -1699,6 +1760,10 @@ void World::fallBack(std::uint32_t si) {
     // buildings.md 9: a squad that breaks with men inside runs out first: the fall-back is its stored order
     // (computed now, from the centroid of every living member, the men inside at their slots).
     if (hasInside(s)) return startExit(si, ExitOrder::Run, clampToMap(point), s.pace, s.formation);
+    // transport.md 9: likewise while dismounting (passengers counted at their carrier); the men aboard keep
+    // coming out.
+    if (s.mountState == MountState::Dismounting)
+        return startDismount(si, ExitOrder::Run, clampToMap(point), s.pace, s.formation, kNoSquad);
     // orderMove() clamps the destination into the map's edge cell centres and paths it (#143).
     orderMove(si, point, s.formation);
 }
@@ -1715,7 +1780,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint
     const Squad& s = squads_[si];
     candidates_.clear();
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
-        if (owner_[j] == side || hp_[j] <= 0) continue;
+        if (owner_[j] == side || hp_[j] <= 0 || aboard(j)) continue; // transport.md 6: never a target
         if (unitType_[j] != kNoUnitType && isAir(units[unitType_[j]].unitClass)) continue;
         if (rules_ && !spottedBy(side, j)) continue;
         if (!returnFireAllows(s, si, j)) continue; // orders.md 4.1 rule 4
@@ -2057,6 +2122,22 @@ std::uint64_t World::stateHash() const {
         h.add(static_cast<std::uint8_t>(s.exitPace));
         h.add(static_cast<std::uint8_t>(s.exitFormation));
         h.add(static_cast<std::uint8_t>(s.exitStarted));
+    }
+    // Transport (#400, transport.md 11): hashed unconditionally, so every reference hash moves once.
+    for (std::size_t i = 0; i < posX_.size(); ++i)
+        h.add(aboard_[i]);
+    for (const auto& s : squads_) {
+        h.add(s.exitCarrier);
+        h.add(static_cast<std::uint8_t>(s.mountState));
+        h.add(s.mountCarrier);
+        h.add(static_cast<std::uint8_t>(s.mountOrder));
+        h.add(s.mountTarget.x);
+        h.add(s.mountTarget.y);
+        h.add(static_cast<std::uint8_t>(s.mountPace));
+        h.add(static_cast<std::uint8_t>(s.mountFormation));
+        h.add(s.mountNextCarrier);
+        h.add(static_cast<std::uint8_t>(s.mountStarted));
+        h.add(s.nextRampTick);
     }
     // Building damage (#295, buildings.md 19.9): hashed unconditionally, so every reference hash moves once.
     // The ruin cells of the World's grid follow from the states, so the grid is not hashed again.

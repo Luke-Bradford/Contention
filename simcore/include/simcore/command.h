@@ -64,7 +64,9 @@ enum class CommandType : std::uint8_t {
     FireMission = 7, // indirect squad shells the point `target` (indirect-fire.md 3.1)
     Smoke =
         8, // squad throws a smoke grenade at, or fires its dischargers toward, `target` (combat.md 6.3-6.4)
-    Garrison = 9, // squad enters the building whose cell holds `target`, at `pace` (buildings.md 4)
+    Garrison = 9,  // squad enters the building whose cell holds `target`, at `pace` (buildings.md 4)
+    Mount = 10,    // rider squad boards the carrier squad `targetSquad`, walking at `pace` (transport.md 4.1)
+    Dismount = 11, // passenger squad, or every squad of carrier `squad`, gets out (transport.md 4.2)
 };
 
 struct Command {
@@ -83,12 +85,12 @@ struct Command {
     Vec2 heading{0, 1};
     // Move only: the shape the squad marches and halts in.
     Formation formation = Formation::Auto;
-    // Move and Garrison: the pace (orders.md 3). A value outside MovePace makes the whole command ignored
-    // (orders.md 7).
+    // Move, Garrison and Mount: the pace (orders.md 3). A value outside MovePace makes the whole command
+    // ignored (orders.md 7).
     MovePace pace = MovePace::Normal;
     // SetFireMode only. A value outside FireMode makes the command ignored (orders.md 7).
     FireMode fireMode = FireMode::FireAtWill;
-    // Engage only: the enemy squad to shoot first.
+    // Engage: the enemy squad to shoot first; Mount: the carrier squad.
     std::uint32_t targetSquad = kNoSquad;
     // FireMission only: the shell (combat.md 6.5). A value outside Shell makes the command ignored.
     Shell shell = Shell::HE;

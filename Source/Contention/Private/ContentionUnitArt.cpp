@@ -109,3 +109,132 @@ ContentionUnitArt::FWreckPose ContentionUnitArt::WreckPose(uint32 Seed)
 	P.GunPitch = FMath::Lerp(MinGunPitch, -4.f, Unit(5));
 	return P;
 }
+
+namespace
+{
+using ContentionUnitArt::ESoldierAnim;
+
+// The speed each moving clip was made for (its feet stay planted at this speed): the template walk and jog measured from
+// their root motion by tools/unreal/soldier_anims.py (2.98 and 6.09 m/s); the crawl by eye.
+constexpr float WalkClipMps = 2.98f;
+constexpr float RunClipMps = 6.09f;
+constexpr float CrawlClipMps = 0.3f;
+
+// 0 standing, 1 kneeling, 2 on the ground.
+int32 StanceOf(ESoldierAnim A)
+{
+	switch (A)
+	{
+	case ESoldierAnim::Kneel:
+	case ESoldierAnim::KneelFire:
+	case ESoldierAnim::KneelHit: return 1;
+	case ESoldierAnim::Prone:
+	case ESoldierAnim::ProneFire:
+	case ESoldierAnim::ProneHit:
+	case ESoldierAnim::Crawl: return 2;
+	default: return 0;
+	}
+}
+} // namespace
+
+const TCHAR* ContentionUnitArt::SoldierAnimName(ESoldierAnim Anim)
+{
+	switch (Anim)
+	{
+	case ESoldierAnim::Idle: return TEXT("Idle");
+	case ESoldierAnim::Walk: return TEXT("Walk");
+	case ESoldierAnim::Run: return TEXT("Run");
+	case ESoldierAnim::Fire: return TEXT("Fire");
+	case ESoldierAnim::Hit: return TEXT("Hit");
+	case ESoldierAnim::Kneel: return TEXT("Kneel");
+	case ESoldierAnim::KneelFire: return TEXT("KneelFire");
+	case ESoldierAnim::KneelHit: return TEXT("KneelHit");
+	case ESoldierAnim::Prone: return TEXT("Prone");
+	case ESoldierAnim::ProneFire: return TEXT("ProneFire");
+	case ESoldierAnim::ProneHit: return TEXT("ProneHit");
+	case ESoldierAnim::Crawl: return TEXT("Crawl");
+	default: return TEXT("");
+	}
+}
+
+ESoldierAnim ContentionUnitArt::SoldierAnimFallback(ESoldierAnim Anim)
+{
+	switch (Anim)
+	{
+	case ESoldierAnim::Run: return ESoldierAnim::Walk;
+	case ESoldierAnim::KneelFire:
+	case ESoldierAnim::KneelHit:
+	case ESoldierAnim::Prone: return ESoldierAnim::Kneel;
+	case ESoldierAnim::ProneFire:
+	case ESoldierAnim::ProneHit:
+	case ESoldierAnim::Crawl: return ESoldierAnim::Prone;
+	default: return ESoldierAnim::Idle; // Fire, Hit, Kneel; Idle and Walk have no fallback (every skeleton has them)
+	}
+}
+
+ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
+{
+	const bool bMoving = In.SpeedMps > MovingMps;
+	if (In.bPinned)
+	{
+		if (bMoving)
+		{
+			return ESoldierAnim::Crawl;
+		}
+		return In.bHit ? ESoldierAnim::ProneHit : In.bFiring ? ESoldierAnim::ProneFire : ESoldierAnim::Prone;
+	}
+	if (bMoving)
+	{
+		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
+	}
+	if (In.StillSeconds < KneelAfterSeconds)
+	{
+		return In.bHit ? ESoldierAnim::Hit : In.bFiring ? ESoldierAnim::Fire : ESoldierAnim::Idle;
+	}
+	return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
+}
+
+float ContentionUnitArt::SoldierAnimRate(ESoldierAnim Anim, float SpeedMps)
+{
+	switch (Anim)
+	{
+	case ESoldierAnim::Walk: return FMath::Clamp(SpeedMps / WalkClipMps, 0.6f, 1.2f);
+	case ESoldierAnim::Run: return FMath::Clamp(SpeedMps / RunClipMps, 0.55f, 1.2f);
+	case ESoldierAnim::Crawl: return FMath::Clamp(SpeedMps / CrawlClipMps, 0.6f, 1.5f);
+	default: return 1.f;
+	}
+}
+
+float ContentionUnitArt::SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim To)
+{
+	const int32 A = StanceOf(From);
+	const int32 B = StanceOf(To);
+	if (A == B)
+	{
+		return 0.15f; // firing, a hit, walk to run: the same stance
+	}
+	return A == 2 || B == 2 ? 0.6f : 0.35f; // going down to (or getting up from) the ground takes longest
+}
+
+bool ContentionUnitArt::SoldierAnimLoops(ESoldierAnim Anim)
+{
+	return Anim != ESoldierAnim::Hit && Anim != ESoldierAnim::KneelHit && Anim != ESoldierAnim::ProneHit;
+}
+
+bool ContentionUnitArt::SoldierDiesLying(ESoldierAnim Anim)
+{
+	return StanceOf(Anim) == 2;
+}
+
+// Hand heights logged by soldier_anims.py on the mannequin (kneeling ~98 cm, prone ~25 cm), rounded up to the muzzle.
+float ContentionUnitArt::SoldierMuzzleCm(ESoldierAnim Anim)
+{
+	constexpr float Muzzle[3] = {145.f, 100.f, 25.f};
+	return Muzzle[StanceOf(Anim)];
+}
+
+float ContentionUnitArt::SoldierChestCm(ESoldierAnim Anim)
+{
+	constexpr float Chest[3] = {110.f, 75.f, 20.f};
+	return Chest[StanceOf(Anim)];
+}

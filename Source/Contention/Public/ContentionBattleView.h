@@ -74,9 +74,13 @@ public:
 	float GroundAt(FVector2f Metres) const;
 	// The camera shake HE blasts cause now (combat-vfx.md 5.2), 0 when none. The RTS camera applies it.
 	float GetCameraShake() const;
+	// Height above his feet of a soldier's muzzle and chest in the pose he is drawn in (#378), for tracers and impacts.
+	float GetSoldierMuzzleCm(uint32 Soldier) const;
+	float GetSoldierChestCm(uint32 Soldier) const;
 
 private:
-	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
+	enum class EPose : uint8 { None, Alive, Dead };
+	using ESoldierAnim = ContentionUnitArt::ESoldierAnim;
 
 	// One soldier look: a faction model (#360) or the template mannequin placeholder, with the animations for its
 	// skeleton.
@@ -86,9 +90,10 @@ private:
 		UMaterialInterface* Material = nullptr; // models: the faction's camo instance on every slot
 		UStaticMesh* Rifle = nullptr;
 		FName RifleBone;
-		UAnimSequence* Idle = nullptr;
-		UAnimSequence* Walk = nullptr;
+		UAnimSequence* Anims[static_cast<int32>(ESoldierAnim::Count)] = {}; // Idle and Walk always set
 		TArray<UAnimSequence*> Deaths;
+		// Anim, or the nearest one this skeleton has (SoldierAnimFallback); OutPlayed says which.
+		UAnimSequence* Get(ESoldierAnim Anim, ESoldierAnim& OutPlayed) const;
 		bool bTinted = false; // the placeholder's paint takes the side colour
 		bool bFacesY = true;  // modelled facing +Y (both the mannequin and the MPFB soldiers): turned -90 to face the yaw
 	};
@@ -116,7 +121,15 @@ private:
 		ContentionUnitArt::FWreckPose Wreck;    // vehicles: how the turret sits once destroyed
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		EPose Pose = EPose::None;
-		float PoseUntil = 0.f; // a one-shot pose (Fire) holds until this time
+		ESoldierAnim Anim = ESoldierAnim::Count; // infantry: the clip playing (Count: none yet)
+		float FireUntil = 0.f;  // infantry: fired; holds the firing clip until this time
+		float HitUntil = 0.f;   // infantry: hit and alive; flinches until this time
+		bool bHitAgain = false; // infantry: hit again while still flinching: the flinch starts over
+		ESoldierAnim DeadAs = ESoldierAnim::Kneel; // dead infantry: the stance his body ends in (impact heights); the
+		                                           // template deaths end bent over at about kneeling height
+		float StillSince = 0.f; // infantry: when he last moved
+		uint32 LastSuppressedTick = UINT32_MAX; // infantry: the sim's lastSuppressedTick last read (UINT32_MAX = kNeverTick);
+		                                        // a new one (a near miss) makes him flinch
 		float Yaw = 0.f;
 		float GroundZ = 0.f;
 		FVector Location = FVector::ZeroVector; // as drawn this frame
@@ -135,7 +148,12 @@ private:
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	void BuildLookDev(FVector2f At); // Contention.LookDev
 	void PlaceRifle(FSoldierView& V) const;
-	void SetPose(FSoldierView& View, EPose Pose, int32 Index);
+	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
+	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
+	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
+	ESoldierAnim DrawnStance(uint32 Soldier) const;
+	// Infantry: fall dead (death clip Index % the deaths there are).
+	void PlayDeath(FSoldierView& View, int32 Index);
 	void DrawEvents(float Now);
 	// The side-tint overlay (#380) for a side's model soldiers: one instance per side, made on first use; null if
 	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
