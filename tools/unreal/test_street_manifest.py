@@ -116,6 +116,32 @@ class ManifestTest(unittest.TestCase):
                      "textures.orm is missing")
         self.rejects(lambda m: m.update(assets={}), "assets: expected a list")
 
+    def test_place_is_required_but_may_be_empty(self):
+        self.rewrite(lambda m: m["assets"][0].update(place=[]))
+        self.assertEqual(street_manifest.load(self.root)[0][0]["place"], [])
+        self.rejects(lambda m: m["assets"][0].pop("place"), "place: expected a list")
+
+    def test_optional_keys_may_be_left_out(self):
+        def change(m):
+            for asset in m["assets"]:
+                for key in ("lods", "size_m", "sha256"):
+                    asset.pop(key, None)
+                asset["textures"].pop("masks", None)
+        self.rewrite(change)
+        assets, warnings = street_manifest.load(self.root)
+        self.assertEqual(warnings, [])
+        for asset in assets:
+            self.assertEqual((asset["lods"], asset["size_m"], asset["sha256"]), ([], None, {}))
+            self.assertNotIn("masks", asset["textures"])
+
+    def test_required_keys_may_not_be_left_out(self):
+        for key in ("id", "mesh", "textures", "collision", "place"):
+            with self.subTest(key=key):
+                self.setUp()
+                self.rewrite(lambda m, key=key: m["assets"][1].pop(key))
+                with self.assertRaises(street_manifest.ManifestError):
+                    street_manifest.load(self.root)
+
     def test_checksum_mismatch_is_a_warning(self):
         path = os.path.join(self.root, "panel_block_a", "orm.png")
         with open(path, "ab") as f:
@@ -152,6 +178,14 @@ class TestAssetsTest(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=4)
         self.assertAlmostEqual(position["min"][1], 0.0, places=4)  # pivot at the base
         self.assertEqual(document["accessors"][3]["count"], 72)   # two boxes
+
+    def test_glb_writer_refuses_more_vertices_than_its_indices_can_name(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        boxes = [((0.0, 0.0, 0.5), (1.0, 1.0, 1.0))] * 2731   # 24 vertices each: 65544, one box too many
+        with self.assertRaises(ValueError):
+            make_street_test_assets.write_glb(os.path.join(root, "big.glb"), boxes)
+        make_street_test_assets.write_glb(os.path.join(root, "fits.glb"), boxes[:-1])
 
 
 if __name__ == "__main__":

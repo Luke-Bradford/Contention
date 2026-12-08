@@ -19,6 +19,8 @@ import struct
 
 import vfx_textures
 
+MAX_VERTICES = 65536  # indices are written as unsigned 16 bit
+
 FACES = [  # outward normal, then the two in-plane axes u, v with u x v = normal
     ((1, 0, 0), (0, 1, 0), (0, 0, 1)), ((-1, 0, 0), (0, 0, 1), (0, 1, 0)),
     ((0, 1, 0), (0, 0, 1), (1, 0, 0)), ((0, -1, 0), (1, 0, 0), (0, 0, 1)),
@@ -49,6 +51,9 @@ def write_glb(path, boxes):
         positions += p
         normals += n
         uvs += t
+
+    if len(positions) > MAX_VERTICES:
+        raise ValueError(f"{path}: {len(positions)} vertices, but the indices are 16 bit ({MAX_VERTICES} at most)")
 
     def y_up(v):
         return (v[0], v[2], -v[1])

@@ -9,8 +9,9 @@ The manifest's format and its checks are street_manifest.py (version 1). A manif
 before anything is imported; a checksum mismatch is logged as a warning and the file is imported all the same.
 For a test without the pipeline: tools/unreal/make_street_test_assets.py writes a folder of grey boxes.
 
-Per asset, under /Game/Environment/Street/Assets/<id>/ (Content/ lives in Perforce, never git; the folder is emptied
-first, so nothing of an earlier import stays behind):
+Per asset, under /Game/Environment/Street/Assets/<id>/ (Content/ lives in Perforce, never git). An asset is imported
+and checked in Assets/_incoming/<id> and replaces the folder of its earlier import only when every check has passed,
+so a run that stops leaves the earlier import as it was and nothing of an older import stays behind a new one:
   SM_<id>             the mesh, with its lods[] as LOD 1, 2, ... (a glTF mesh keeps its node's name instead of SM_<id>).
                       Nanite is turned on above NANITE_TRIANGLES source triangles. Collision as the manifest says:
                       box (one box around the mesh), mesh (the render mesh is the collision), none.
@@ -21,7 +22,8 @@ first, so nothing of an earlier import stays behind):
                       masks' B (wetness) is set, the surface is darker and smoother. Masks R (wear) and G (dirt) are
                       imported and not read yet.
 
-Then, in /Game/Maps/Street: for each asset with a place[], the stand-in actors tagged with its id (tags "StandIn" +
+Then, in /Game/Maps/Street: for each asset whose place[] is not empty (the key is required; an empty list means
+"import only"), the stand-in actors tagged with its id (tags "StandIn" +
 id, setup_street_map.py) and any earlier import of it (tags "StreetAsset" + id) are removed, and the mesh is placed
 at each place: sim metres to world through the same rule as ContentionCoords (north is -Y), yaw anticlockwise in the
 sim = clockwise in Unreal. Running setup_street_map.py again rebuilds the level with the stand-ins; run this after it.
@@ -47,6 +49,7 @@ ASSET_ROOT = "/Game/Environment/Street/Assets"
 MAP_PATH = "/Game/Maps/Street"
 NANITE_TRIANGLES = 20000   # above this a mesh is a Nanite mesh (the first panel block is 398 thousand)
 SIZE_RATIO = (0.8, 1.3)    # imported bounds / size_m, per axis
+STAGING = "_incoming"      # folder under ASSET_ROOT where an asset is imported and checked before it replaces the last
 WET_DARKEN, WET_ROUGHNESS = 0.6, 0.3   # base colour and roughness multipliers where masks.B is 1
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -243,14 +246,27 @@ def main():
     placed = []
     for asset in manifest:
         folder = f"{ASSET_ROOT}/{asset['id']}"
-        # Start from an empty folder: an earlier import's mesh may have had another name, and would stay behind.
+        # Import into a staging folder and swap it in only when every check has passed: a run that stops (a mesh of
+        # the wrong size, a failed import) leaves the earlier import of the asset as it was. No asset id can be
+        # "_incoming": ids start with a letter.
+        staging = f"{ASSET_ROOT}/{STAGING}/{asset['id']}"
+        if eal.does_directory_exist(staging) and not eal.delete_directory(staging):
+            raise SystemExit(f"cannot clear {staging} before importing {asset['id']}")
+        try:
+            textures = import_textures(asset, staging)
+            mesh = import_mesh(asset, staging, build_material(asset, staging, textures))
+            # The importer makes material and texture assets of its own for the file's slots, unsaved: save the
+            # folder, or the mesh points at packages that are not on disk.
+            eal.save_directory(staging, only_if_is_dirty=False, recursive=True)
+        except BaseException:  # SystemExit too: whatever stopped the import, do not leave half of it behind
+            eal.delete_directory(staging)
+            raise
         if eal.does_directory_exist(folder) and not eal.delete_directory(folder):
-            raise SystemExit(f"cannot clear {folder} before importing {asset['id']}")
-        textures = import_textures(asset, folder)
-        placed.append((asset, import_mesh(asset, folder, build_material(asset, folder, textures))))
-        # The importer makes material and texture assets of its own for the file's slots, unsaved: save the folder,
-        # or the mesh points at packages that are not on disk.
+            raise SystemExit(f"cannot clear {folder} to take the new import of {asset['id']} (it is in {staging})")
+        if not eal.rename_directory(staging, folder):
+            raise SystemExit(f"cannot move {staging} to {folder}")
         eal.save_directory(folder, only_if_is_dirty=False, recursive=True)
+        placed.append((asset, mesh))
     place(placed)
     print(f"CONTENTION street assets ready: {len(placed)} from {SOURCE}, {len(_warnings)} warnings")
 

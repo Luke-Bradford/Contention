@@ -18,3 +18,5 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
    any file. Say so, and rely on server-side checks (#251).
 7. Every path a doc names exists (`git ls-files <path>`) or says "arrives in #N" where it is mentioned (#478).
 8. Recount every "N runs" / "N rows" claim in prose against the table in the same file (#478).
+9. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
+10. A tool that replaces earlier output validates the new output first, then deletes the old (#490).

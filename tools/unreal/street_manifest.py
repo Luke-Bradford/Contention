@@ -13,7 +13,8 @@ The manifest is `manifest.json` in the asset folder (default D:/build/462-assets
                    "orm": "...",             R ambient occlusion, G roughness, B metallic
                    "masks": "..."},          optional: R wear, G dirt, B wetness
       "collision": "box",                    box | mesh | none
-      "place": [{"x": -42.0, "y": 78.0, "yaw_deg": 0.0}],   sim metres (x east, y north), yaw anticlockwise from east
+      "place": [{"x": -42.0, "y": 78.0, "yaw_deg": 0.0}],   required, may be empty (import only); sim metres (x east,
+                                             y north), yaw anticlockwise from east
       "size_m": [45.4, 12.4, 26.7],          optional: nominal size along x, y, z; the import must be near it
       "sha256": {"panel_block_a/a.fbx": "<hex>"}}]}          optional: a mismatch is a warning, not an error
 
