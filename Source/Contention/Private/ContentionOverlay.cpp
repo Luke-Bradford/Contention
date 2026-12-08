@@ -14,6 +14,7 @@ const FOverlayInfo GOverlays[] = {
 	{Los, TEXT("los"), TEXT("selected squads: line of sight to enemies in spotting range, targets (yellow)")},
 	{Grid, TEXT("grid"), TEXT("gameplay grid around the screen centre: terrain, features, impassable on foot")},
 	{SimTime, TEXT("simtime"), TEXT("sim tick and step cost (ms: last / average / worst over the last second)")},
+	{Shots, TEXT("shots"), TEXT("debug tracer lines and impact markers for every shot")},
 };
 
 const FOverlayInfo* FindOverlay(const FString& Name)

@@ -56,6 +56,8 @@ public:
 	// The gameplay grid the sim runs on (the very object in WorldConfig::grid), for views and overlays that must see
 	// what the sim sees. Null on the open plain.
 	const simcore::GameplayGrid* GetGrid() const { return Map.IsValid() ? &Map->grid : nullptr; }
+	// The actor drawing the map's ground, buildings and features; null on the open plain or once the battle ends.
+	const AContentionMapView* GetMapView() const { return MapView.Get(); }
 	// The loaded map (grid plus building polygons for drawing) and scenario (start zones), or null on the open plain.
 	const simcore::LoadedMap* GetMap() const { return Map.Get(); }
 	const simcore::LoadedScenario* GetScenario() const { return Scenario.Get(); }

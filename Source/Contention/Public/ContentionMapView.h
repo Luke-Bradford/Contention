@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionTerrainMesh.h"
+#include "simcore/grid.h"
 
 #include "ContentionMapView.generated.h"
 
@@ -27,8 +29,17 @@ public:
 	AContentionMapView();
 	virtual void BeginPlay() override;
 
+	// Layered ground material for the lit terrain (#221). If it is missing the ground is drawn as the grey box.
+	static const TCHAR* const TerrainMaterialPath;
+
+	// Height (m, not lifted) of the ground as drawn under sim point (X, Y): the lit terrain's surface (with its cosmetic
+	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
+	float DrawnGroundM(float XMetres, float YMetres) const;
+
 private:
 	void BuildGround();
+	void BuildTerrain(const simcore::GameplayGrid& Grid);
+	float GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
 	void BuildFeatures();
 	void BuildBuildings();
 	void BuildStartZones();
@@ -37,6 +48,9 @@ private:
 
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Buildings;
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
+	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
+	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
 };

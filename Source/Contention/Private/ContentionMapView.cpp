@@ -6,6 +6,7 @@
 #include "ContentionFactions.h"
 #include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -19,6 +20,8 @@ using ContentionCoords::CmPerMetre;
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
 } // namespace
+
+const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environment/Ground/M_Terrain.M_Terrain");
 
 AContentionMapView::AContentionMapView()
 {
@@ -42,6 +45,8 @@ void AContentionMapView::BeginPlay()
 		UE_LOG(LogContention, Error, TEXT("Map view: engine basic shapes missing; map not drawn"));
 		return;
 	}
+	// The lit ground's material (#221), made by tools/unreal/setup_battle_map.py. Without it: the grey box.
+	TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const double Start = FPlatformTime::Seconds();
 	BuildGround();
 	BuildFeatures();
@@ -69,9 +74,34 @@ UInstancedStaticMeshComponent* AContentionMapView::NewBlocks(const FLinearColor&
 	return Blocks;
 }
 
+float AContentionMapView::GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const
+{
+	if (!TerrainMaterial)
+	{
+		return ContentionMapMesh::GroundHeightM(Grid, XMetres, YMetres);
+	}
+	// Soldiers ask every frame: use the cached corners once built (BuildTerrain), the grid itself before that.
+	return Surface.Corners.IsEmpty() ? ContentionTerrain::SurfaceHeightM(Grid, XMetres, YMetres)
+									 : Surface.At(XMetres, YMetres);
+}
+
+float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
+{
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	const simcore::GameplayGrid* Grid = Sim ? Sim->GetGrid() : nullptr;
+	return Grid ? GroundM(*Grid, XMetres, YMetres) : 0.f;
+}
+
 void AContentionMapView::BuildGround()
 {
 	const simcore::GameplayGrid& Grid = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetGrid();
+	if (TerrainMaterial)
+	{
+		BuildTerrain(Grid);
+		return;
+	}
+	UE_LOG(LogContention, Warning, TEXT("Map view: %s missing (run tools/unreal/setup_battle_map.py); grey-box ground"),
+		TerrainMaterialPath);
 	ContentionMapMesh::FGround Mesh = ContentionMapMesh::BuildGround(Grid);
 	Ground = NewObject<UProceduralMeshComponent>(this, TEXT("Ground"));
 	Ground->bUseAsyncCooking = true;
@@ -94,6 +124,32 @@ void AContentionMapView::BuildGround()
 	Ground->SetCollisionResponseToAllChannels(ECR_Block);
 	UE_LOG(LogContention, Display, TEXT("Map view: ground %ux%u cells as %d quads (%d triangles)"), Grid.width(),
 		Grid.height(), Mesh.Quads, Triangles);
+}
+
+void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
+{
+	Surface = ContentionTerrain::FSurfaceHeights::Build(Grid);
+	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid);
+	Chunks.Add(ContentionTerrain::BuildSkirt(Grid));
+	int32 Triangles = 0;
+	for (int32 Index = 0; Index < Chunks.Num(); ++Index)
+	{
+		const ContentionTerrain::FChunk& C = Chunks[Index];
+		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Terrain%d"), Index));
+		Mesh->bUseAsyncCooking = true;
+		Mesh->SetupAttachment(RootComponent);
+		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, {}, {}, C.Colours, {},
+			/*bCreateCollision=*/true);
+		Mesh->SetMaterial(0, TerrainMaterial);
+		// Only the ground blocks the visibility channel: the camera rides it, clicks and soldiers' feet land on it.
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Mesh->SetCollisionResponseToAllChannels(ECR_Block);
+		Mesh->RegisterComponent();
+		Terrain.Add(Mesh);
+		Triangles += C.Triangles.Num() / 3;
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: terrain %ux%u cells in %d chunks + skirt, %d triangles"), Grid.width(),
+		Grid.height(), Chunks.Num() - 1, Triangles);
 }
 
 void AContentionMapView::BuildFeatures()
@@ -121,7 +177,7 @@ void AContentionMapView::BuildFeatures()
 				continue;
 			}
 			const simcore::Vec2 C = simcore::GameplayGrid::cellCentre(X, Y);
-			const float GroundCm = ContentionMapMesh::GroundHeightM(Grid, C.x, C.y) * CmPerMetre
+			const float GroundCm = GroundM(Grid, C.x, C.y) * CmPerMetre
 				+ ContentionMapMesh::GroundLiftCm;
 			// The basic cube is 1 m, centred on its origin.
 			Instances[Index].Emplace(FRotator::ZeroRotator, ContentionCoords::ToWorld(C.x, C.y, GroundCm + HeightCm * 0.5f),
@@ -161,7 +217,7 @@ void AContentionMapView::BuildBuildings()
 		for (const simcore::MapPoint& P : B.polygon)
 		{
 			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
-			Base = FMath::Min(Base, ContentionMapMesh::GroundHeightM(Map.grid, P.x, P.y)); // sits into a slope
+			Base = FMath::Min(Base, GroundM(Map.grid, P.x, P.y)); // sits into a slope
 		}
 		const float BaseCm = Base * CmPerMetre;
 		ContentionMapMesh::FSection Mesh;
@@ -208,8 +264,8 @@ void AContentionMapView::BuildStartZones()
 				continue;
 			}
 			// Drawn flat at the higher end's ground: zones are a few metres of relief at most.
-			const float GroundCm = FMath::Max(ContentionMapMesh::GroundHeightM(Grid, From.X, From.Y),
-									   ContentionMapMesh::GroundHeightM(Grid, To.X, To.Y))
+			const float GroundCm = FMath::Max(GroundM(Grid, From.X, From.Y),
+									   GroundM(Grid, To.X, To.Y))
 				* CmPerMetre + ContentionMapMesh::GroundLiftCm;
 			const FVector2f Mid = (From + To) * 0.5f;
 			const FRotator Yaw(0.f, ContentionCoords::YawOf(To.X - From.X, To.Y - From.Y), 0.f);
