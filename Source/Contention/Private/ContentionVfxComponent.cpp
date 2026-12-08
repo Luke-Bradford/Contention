@@ -370,6 +370,8 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	{
 		const FVector Start = bBack ? At - Dir * (50.f + 60.f * K) : Tip;
 		// Small-arms smoke hangs (muzzle_haze.life_s) and spreads: a squad that keeps firing sits in a thin haze (#341).
+		// Rocket and missile clouds are combat-vfx.md 3.5's fixed exception (5 puffs, 55 % alpha, full smoke_m, 1.5 s),
+		// not readability data.
 		const float Life = Count > 1 ? 1.5f : Config.HazeLifeS;
 		FParticle& P = Add(EKind::Puff, Start, Time, Life * R.FRandRange(0.8f, 1.2f), Smoke * 0.3f, Smoke * (Count > 1 ? 1.f : Config.HazeGrowX),
 			MuzzleSmoke, Id);
@@ -557,6 +559,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	++NumBlasts;
 	FRandomStream R(static_cast<int32>(Seed));
 	const FString Surface = SurfaceAt(Subsystem->GetGrid(), ContentionCoords::ToSim(At));
+	const FPuffLook& Ground = Config.SurfaceOf(Surface.IsEmpty() ? FString(TEXT("open")) : Surface); // off the map: open
 	const bool bWater = Surface == TEXT("water");
 	const bool bBuilding = Surface == TEXT("building");
 	const float ColumnMul = Surface == TEXT("marsh") ? 0.7f : 1.f;
@@ -577,7 +580,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	// coloured from the surface lifted toward pale dust (#341: the spec's darkened soil vanished against the grass at 100 m).
 	// Water: a white spout. Buildings: grey plaster dust.
 	const FLinearColor Soil = bWater ? Config.SurfaceOf(TEXT("water")).Colour
-		: ColumnSoil(Config.SurfaceOf(bBuilding ? TEXT("building") : Surface.IsEmpty() ? TEXT("open") : *Surface).Colour, bBuilding, Config);
+		: ColumnSoil(Ground.Colour, bBuilding, Config); // a building cell's surface is `building`
 	const int32 Column = 24;
 	for (int32 K = 0; K < Column; ++K)
 	{
@@ -628,7 +631,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 			}
 		}
 		// 3. Dust ring: low and spreading to ring_m over 1 s, fading by column_s. None on water.
-		const FLinearColor Dust = ImpactDust(Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : *Surface).Colour, Config);
+		const FLinearColor Dust = ImpactDust(Ground.Colour, Config);
 		const int32 Ring = 18; // #341: overlapping, so the ring reads as one skirt of dust rather than separate blobs
 		for (int32 K = 0; K < Ring; ++K)
 		{

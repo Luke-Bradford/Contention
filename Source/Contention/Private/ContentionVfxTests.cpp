@@ -329,6 +329,19 @@ bool FContentionVfxReadScaleTest::RunTest(const FString&)
 	TestEqual(TEXT("tracer_afterglow.drain_s"), C.TracerDrainS, 0.15f, 1e-6f);
 	TestEqual(TEXT("muzzle_haze.grow_x"), C.HazeGrowX, 1.8f, 1e-6f);
 	TestEqual(TEXT("impact_linger.grow_x"), C.LingerGrowX, 2.2f, 1e-6f);
+	// A file without the readability block keeps the defaults, which are the shipped values (the #341 look).
+	FConfig Bare;
+	FString Error;
+	if (TestTrue(TEXT("a bare file parses"), ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}}"), Bare, Error)))
+	{
+		TestEqual(TEXT("default max_scale"), Bare.MaxReadScale, C.MaxReadScale);
+		TestEqual(TEXT("default blast weight"), Bare.ReadBlast, C.ReadBlast);
+		TestEqual(TEXT("default tracer floor"), Bare.TracerMinWidthPx, C.TracerMinWidthPx);
+		TestEqual(TEXT("default unseen floor"), Bare.UnseenMinWidthPx, C.UnseenMinWidthPx);
+		TestEqual(TEXT("default haze life"), Bare.HazeLifeS, C.HazeLifeS);
+		TestEqual(TEXT("default linger life"), Bare.LingerLifeX, C.LingerLifeX);
+		TestTrue(TEXT("default pale dust"), Bare.PaleDust.Equals(C.PaleDust, 0.002f));
+	}
 	return true;
 }
 
