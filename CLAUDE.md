@@ -112,8 +112,9 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
    `claude -p --worktree <lane>-<issue#> --agent <lane> --permission-mode auto "Work on issue #N. Lead session: <name>" > D:/build/lanes/<lane>-<issue#>.log 2>&1`.
    Never `claude --bg`: it can sit blocked for hours on a permission prompt; `-p` can't wait for
    one. The exit notifies the lead, which reviews, merges or rules, and starts the next issue.
-   Lanes merge with `scripts/merge_pr.sh <number>`. The session follows the Workflow above to a merged PR (it may merge its own PR once
-   APPROVE + all checks green), then exits. Nothing lives long enough to go stale.
+   The session follows the Workflow above to a merged PR (it may merge its own PR with
+   `scripts/merge_pr.sh <number>` once APPROVE + all checks green), then exits. Nothing lives long
+   enough to go stale.
 3. **Lanes own folders.** sim: `simcore/` (incl. its tests and tools). unreal: `Source/`,
    `Config/`, `tools/unreal/`, `Contention.uproject`. design: `data/` (incl. schemas),
    `docs/design/`, `docs/research/`. Need a change outside your folders? File an issue with the
