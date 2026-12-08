@@ -8,6 +8,7 @@ gpmg_762,GP-7 general-purpose machine gun,mg,900,200,0.25,0.07,6,1,0,1
 hmg_127,H-12 heavy machine gun,mg,1500,150,0.22,0.06,8,3,0,2
 at_rocket,RK-9 unguided anti-tank rocket,atgm,300,4,0.55,0.20,6,0,18,7
 atgm_light,LT-2 light ATGM,atgm,2500,2,0.85,0.75,8,0,28,8
+atgm_command,LT-3 wire-guided light ATGM,atgm,2000,2,0.80,0.65,8,0,24,8
 atgm_heavy,HT-5 heavy ATGM,atgm,5000,2,0.85,0.75,8,0,32,9
 loiter_munition,LM-7 loitering munition,atgm,15000,1,0.80,0.80,8,0,20,7
 cannon_105,105mm rifled gun,cannon,2500,8,0.75,0.45,9,20,10,8

@@ -211,7 +211,8 @@ else:                            facing = side
 - Front and rear arcs: front 80° total, rear 60°, each side 110°. **Fun first:** real tanks protect
   about ±30° frontally; ±40° makes "face the enemy" forgiving, and wide sides reward flanking.
 - Only weapons in `top_attack_weapons` ever strike `top` for now (`atgm_light`, the fire-and-forget
-  light ATGM; `loiter_munition`). Artillery hitting the roof comes with indirect fire
+  light ATGM; `loiter_munition`). The command-guided `atgm_command` and `atgm_heavy` strike the facing
+  they see (#367, §10.2). Artillery hitting the roof comes with indirect fire
   (`indirect-fire.md` §5.4, #180: a round within `vehicle_hit_m` strikes `top` with `he_pen`).
 
 ### 8.3 Penetration roll
@@ -254,12 +255,14 @@ Outcome weights (percent; each row sums to 100):
 | front | 15 | 25 | 10 | 25 | 15 | 10 |
 | side | 10 | 15 | 25 | 10 | 25 | 15 |
 | rear | 5 | 10 | 35 | 5 | 25 | 20 |
-| top | 5 | 15 | 10 | 15 | 30 | 25 |
+| top | 10 | 20 | 15 | 20 | 25 | 10 |
 
 Why these shapes: a frontal penetration most often hits the turret front (gun, optics: firepower) or
 stuns the crew; side and rear hits find running gear and engine (mobility) and fuel and ammunition
-(brew-up); top attack strikes the crew compartment and ammunition from above (deadliest). Kill shares:
-front 25%, side 40%, rear 45%, top 55%. **Fun first:** the spread is wider than reality so the player
+(brew-up); top attack strikes the turret roof and engine deck from above, and since it penetrates every
+roof its kill share is kept below side and rear (§10.3: one top-attack missile should cripple, not
+always kill). Kill shares:
+front 25%, side 40%, rear 45%, top 35% (55% until #367, §10.3). **Fun first:** the spread is wider than reality so the player
 learns "flank it" from what they see.
 
 ### 8.5 Applying outcomes (the apply phase, `combat.md` §5 step 6)
@@ -787,3 +790,185 @@ forward); road speed; vehicles avoiding each other.
    the map 01 gates (§9.9) with T-MAP-6, T-VPATH-1 … 4.
 2. **#162 (`role:sim`, sim B, after #161 and #98):** V2–V5 (§9.4–9.8) with `manoeuvre_speed_ms`, T-VPATH-5 … 13.
 3. No validator change: the schema covers both columns.
+
+---
+
+## 10. Anti-tank missiles: launchers, guidance, flight, smoke (#367, data built here; rules designed)
+
+*Follows §8 (#149). Background, sources and every measured number: `docs/research/31-anti-tank-missiles.md`.
+§10.1–10.3 are data (this PR, measured in §10.4); §10.5–10.7 are rules for the sim lane (one issue each, §10.9).*
+
+Design aim: **a missile team is a threat a tank can answer.** One team, one launcher; a guided missile takes
+seconds to arrive, and a tank that sees it coming can hide in its own smoke. Top attack is the expensive
+exception that ignores where the tank faces, but no longer kills by itself every time.
+
+### 10.1 One launcher per team (data, built rule)
+`combat.md` "Units in the world" gives every member the first weapon and each further weapon to one of the
+last members. An AT team whose only weapon was a missile was therefore three launchers. Each team now
+lists a personal weapon first, so exactly one member (the last) carries the missile:
+
+| unit | before | now (members 1, 2, 3) |
+| --- | --- | --- |
+| `adc_at_team` | `atgm_light` (3 launchers) | `rifle_556;atgm_light`: rifle, rifle, LT-2 |
+| `edp_at_team` | `atgm_light;at_rocket` (2 + RPG) | `rifle_545;at_rocket;atgm_command`: rifle, RPG, LT-3 |
+| `psa_at_team` | `atgm_light` | `rifle_bullpup;atgm_light` |
+| `scu_at_team` | `at_rocket;atgm_light` | `at_rocket;atgm_command` (2 RPG + 1 LT-3, as before but command guided) |
+| `iof_at_team` | `atgm_light` | `rifle_556;atgm_command` |
+| `dsa_atgm_team` | `atgm_heavy` | `rifle_556;atgm_heavy` |
+
+`scu_raid_group` and `scu_ifv` swap their second weapon to `atgm_command` too (inert today: a vehicle fires
+only its first weapon). **Realism:** a real team is a gunner plus an assistant with reloads. The riflemen
+hold fire with the team (`opponent-ai.md` §6.3) and keep the team alive when infantry close in. Killing the
+gunner (last member) disarms the team: aim for him is not modelled, so it happens when he is the casualty.
+
+### 10.2 Two kinds of light ATGM (data)
+New `weapons.csv` row (and `vfx.json` `weapons` → `missile`):
+```csv
+atgm_command,LT-3 wire-guided light ATGM,atgm,2000,2,0.80,0.65,8,0,24,8
+```
+| weapon | guidance (§10.4) | attack | range | pen | carried by |
+| --- | --- | --- | --- | --- | --- |
+| `atgm_light` LT-2 | fire-and-forget | **top** (in `top_attack_weapons`) | 2,500 m | 28 | ADC, PSA teams |
+| `atgm_command` LT-3 | command (wire) | facing seen (§8.2) | 2,000 m | 24 | EDP, SCU, IOF teams |
+| `atgm_heavy` HT-5 | command (beam) | facing seen | 5,000 m | 32 | IFVs, DSA team |
+
+LT-3 against an Ardent (24/8/4): front m = 0, P = 0.25; side and rear always. Against a Kordan (20/7/3):
+always. So an EDP team must flank an Ardent, or catch it side-on, as an RPG must; an ADC team with LT-2 can
+hit a Kordan from anywhere. **Taste call (lead):** which factions get top attack (western-style ADC and PSA
+here) is flavour, not realism; it lives in `units.csv`, one cell per team.
+
+### 10.3 Softer top-attack row (data)
+`vehicle_damage.outcomes.top`: `no_effect 10, shaken 20, mobility 15, firepower 20, knocked_out 25,
+brewed_up 10` (was 5/15/10/15/30/25). Kill share 35% (was 55%). Every top-attack hit penetrates an MBT roof
+(top 2–3 vs pen 28), so the row alone decides: at 55% one missile killed more often than not, and with hp
+(damage 8 vs hp 9–11) a second penetration always kills anyway. **Fun first:** one top-attack missile now
+usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn to react; the second one
+kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out panels often mean a
+mission kill with the crew alive; carousel tanks burn).
+
+### 10.4 Measured result (§10.1–10.3 together, on PR #366's code)
+100 seeds each, `docs/research/31-anti-tank-missiles.md` §3 for every variant:
+
+| run | `main` before #149 | PR #366 | PR #366 + §10.1–10.3 |
+| --- | --- | --- | --- |
+| slice: MBT survival (median) | 523 s | 446 s | **592 s** |
+| slice: MBTs killed by missiles | 61 | 68 | **29** |
+| slice: MBT kill share | 19% | 16% | **19%** |
+| slice: wins ADC / EDP | 53 / 47 | 39 / 61 | **47 / 53** |
+| AI demo: MBT survival / kill share | 239 s / 27% | 242 s / 26% | **255 s / 28%** |
+
+Tanks live longer than before #149 and kill as large a share. The toy demo's first-second deaths are a
+spawn problem, not a missile one (§10.7).
+
+### 10.5 Missile flight (rule, `role:sim`)
+New block `combat_rules.json` → `missiles` (added by #383, §10.9, after its validator
+check):
+```json
+"missiles": {
+  "weapons": {
+    "atgm_light":   {"guidance": "fire_and_forget", "speed_mps": 140, "min_range_m": 150},
+    "atgm_command": {"guidance": "command",         "speed_mps": 200, "min_range_m": 80},
+    "atgm_heavy":   {"guidance": "command",         "speed_mps": 300, "min_range_m": 100}
+  },
+  "smoke_lost_ff": 0.5,
+  "warning_classes": ["mbt", "ifv"],
+  "warning_react_s": 1.0
+}
+```
+A weapon with a `missiles.weapons` row is a **missile**; everything else (rifles, guns, `at_rocket`,
+`loiter_munition` for now) keeps instant resolution.
+1. **Min range.** A missile shooter may pick target T only if `distance ≥ min_range_m` (inclusive), on top
+   of §2.3 of `combat.md`. (Real arming distances; top attack needs room to climb.)
+2. **Launch** (when the shot would be fired, cooldown as built): emit `Shot` as built. Draw **nothing**.
+   Store a pending missile {shooter, target, weapon, launch position L = shooter's position, hit chance p
+   = the built hit chance at this tick (range, posture, suppression, shaken, cover: everything `combat.md`
+   §3.3 multiplies), impact tick = `tick + max(1, ceil(distance × 20 / speed_mps))`}. Pending missiles are
+   kept in launch order (ties: shooter index).
+3. **Impact**, at the start of the shooting step of the impact tick, each due missile in launch order:
+   - target dead → emit `MissileLost` (reason `target`). No draws.
+   - `command`: shooter dead, or `opacity(shooter now, target now) ≥ 1` (smoke, a building in the way)
+     → `MissileLost` (reason `guidance`). No draws.
+   - `fire_and_forget`: if `opacity(L, target now) ≥ 1`: **`u0 = rng.chance(smoke_lost_ff)`**; true →
+     `MissileLost` (reason `smoke`). The seeker flies on without the shooter.
+   - otherwise: §8.4 from step 1 with hit chance p (`u1`), and for an armoured target facing from L to the
+     target's position and heading **now** (top for top attack, as built). `Hit`, `Bounce`,
+     `Penetration`, damage and marks as built; marks land in this tick's apply phase.
+4. Pending missiles are state: hashed in `World::stateHash()` (only when the list is not empty, so runs
+   without missiles keep their hash) and saved in snapshots (version bump).
+
+Worked example: LT-3 at an Ardent 1,000 m away, launched tick 500 → impact `500 + ceil(1000 × 20 / 200)`
+= tick **600** (5 s). LT-2 at 1,000 m: `ceil(20000 / 140)` = 143 ticks (7.1 s; real Javelin 4.6 s at
+1,000 m, 14.5 s at 2,000 m: one average speed, **fun first**, so the flight is long enough to see).
+HT-5 at 3,000 m: 200 ticks.
+
+### 10.6 Launch warning and the smoke reflex (rule, `role:sim`, after §10.5)
+1. When a **command** missile is launched at a living target whose class is in `warning_classes`, emit
+   `MissileWarning` (target, shooter). (A laser warner, or a crew that sees the launch; fire-and-forget
+   missiles are passive and give no warning.)
+2. If the target's squad has discharger charges and could fire them now (`combat.md` §6.4: charges > 0,
+   cooldown over) and no reflex is already pending for that squad, schedule a **smoke reflex** at
+   `tick + round(warning_react_s × 20)` (20 ticks).
+3. On that tick, before orders are applied, the squad fires its dischargers toward the missile's launch
+   point L exactly as a `Smoke` order would (same checks, same charge use, same cooldown, same
+   `SmokeLaunched` with source `discharger`). If a check fails then (charges gone, squad dead), nothing
+   happens. It is a crew reflex, like taking cover (`formations.md` §11), so it is not a logged command:
+   it follows from state.
+4. Pending reflexes are state (hashed when non-empty, saved).
+
+What it does: discharger smoke builds in 2 s (`combat.md` §6.4), so a command missile with more than about
+3 s to fly (≥ 600 m for LT-3, ≥ 900 m for HT-5) is lost if the screen covers the line; inside that it
+strikes. Two charges per battle = two saves. **Fun first:** automatic for every player's tanks (a toggle
+can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is.
+
+### 10.7 Spawn heading and toy-demo spacing (rules, `role:sim`, #363)
+- **Heading.** A scenario force may give `"face": [x, y]` (metres); its squad spawns with heading
+  `normalise(face − at)`. Without it, a force faces the centre (vertex mean) of the **nearest other side's
+  `start_zone`** (nearest by distance from `at` to that centre; ties: lower player). With no sides (toy
+  demo, tests, reference battle) the built (0, 1) stays, except the toy demo, which gives player 1 (0, −1).
+  `SpawnSquad` gains an optional heading; absent = (0, 1). If `face` equals `at`: (0, 1).
+- **Toy demo spacing.** `submitDemoSkirmish` moves every player-0 spawn 250 m south (y − 250) and every
+  player-1 spawn 250 m north (y + 250); advance targets unchanged. MBTs start 1,120 m apart, beyond the
+  900 m at which a stationary MBT is seen, so nobody fires before the advance (tick 40). Prototype, 40
+  seeds: MBT deaths in the first second 32 → 0.
+
+### 10.8 Tests the sim must pass
+Open plain unless said; outcomes off and hp 1,000,000 targets where a test needs survivors (§8.9 terms).
+- **T-ATGM-1 (flight time):** `atgm_command` shooter at (0, 0), stationary `adc_mbt` at (1000, 0): first
+  `Shot` at tick t, its `Hit` (or nothing on a miss) at t + 100, no `Hit` in between. `atgm_light`: t + 143.
+- **T-ATGM-2 (min range):** target at 79 m: no `Shot` from `atgm_command` in 600 ticks; at 80 m: shots.
+- **T-ATGM-3 (command loses in smoke):** as T-ATGM-1; on the launch tick a third squad drops discharger smoke
+  midway so the line is blocked (opacity ≥ 1) by t + 100: `MissileLost`(guidance), no `Hit`, and the Rng
+  state after the tick equals a run where the missile was lost to a dead shooter (no draw). Without the
+  smoke: a hit roll happens (isolation).
+- **T-ATGM-4 (fire-and-forget through smoke):** 1,000 `atgm_light` launches into a blocked line: lost share
+  0.5 ± 0.05; `atgm_command` the same: lost 1.0.
+- **T-ATGM-5 (shooter dies in flight):** shooter killed on t + 50: command → `MissileLost`(guidance);
+  fire-and-forget → resolves.
+- **T-ATGM-6 (warning and reflex):** `adc_mbt` squad with 2 charges, `atgm_command` from 1,000 m:
+  `MissileWarning` on t, `SmokeLaunched`(discharger) on t + 20, charges 1, `MissileLost` on t + 100.
+  `atgm_light`: no warning, no smoke. From 300 m (impact t + 30): smoke still fires, the missile resolves
+  if the line is still clear at t + 30 (check with the built opacity).
+- **T-ATGM-7 (state):** hash differs with one missile in flight vs none; a snapshot mid-flight round-trips
+  to the same final hash; replay determinism.
+- **T-SPAWN-1:** a force with `face` east of `at` spawns heading (1, 0); slice forces face their enemy zone
+  centre; toy demo player 1 faces (0, −1); reference battle unchanged (armed hash moves only through data).
+- **T-DEMO-1:** toy demo, seeds 1–40: no `Shot` before tick 40.
+Every sim PR re-measures T-AI-12, T-SLICE and the §10.4 table (100 seeds) and reports moved hashes.
+
+### 10.9 Build order
+1. **This PR (#367):** §10.1–10.3 data. Merges after PR #366. Moves every `--data` hash (data content).
+2. **#382 (`role:lead`):** validator checks for `missiles`: every key a `weapons.csv` id of kind `atgm`;
+   `warning_classes` are `unit_classes` keys with `air: false`.
+3. **#383 (`role:design`), after 2:** the `missiles` block and its schema (no hash change: unread).
+4. **#384 (`role:sim`), after 3:** §10.5, T-ATGM-1 … 5, 7.
+5. **#385 (`role:sim`), after #384:** §10.6, T-ATGM-6.
+6. **#386 (`role:sim`, #363):** §10.7 heading, T-SPAWN-1, with `face`, which #383 adds to the scenario schema.
+7. **#387 (`role:sim`):** §10.7 spacing, T-DEMO-1.
+8. **#388 (`role:unreal`), after #384/#385:** a missile you can watch fly (launch flash, smoke
+   trail, flight from `Shot` to the impact tick), `MissileLost` (missile veers and hits the ground),
+   `MissileWarning` (HUD warning on the vehicle card).
+
+### 10.10 Not yet
+APS (hard kill); gunner suppression during command flight; loitering munition flight (`loiter_munition`
+stays instant); reload/ammunition count; per-unit warners; player toggle for the smoke reflex; ATGMs
+choosing a weapon by range (a team with RPG and LT-3 fires each member's own weapon, as built).
