@@ -1,13 +1,29 @@
 """Tests for tools/data/validate.py. Run: python -m unittest discover -s tools/data -v"""
+import contextlib
+import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate  # noqa: E402
+
+
+def run_main_on_copy(edit):
+    """validate.main() on a temporary copy of data/ changed by edit(folder): (exit code, printed lines)."""
+    with tempfile.TemporaryDirectory() as d:
+        data = Path(d) / "data"
+        shutil.copytree(validate.DATA, data)
+        edit(data)
+        out = io.StringIO()
+        with mock.patch.object(validate, "DATA", data), contextlib.redirect_stdout(out):
+            code = validate.main()
+    return code, out.getvalue().splitlines()
 
 
 class RoleGaps(unittest.TestCase):
@@ -466,20 +482,127 @@ class Dressing(unittest.TestCase):
         self.assertEqual(self.check(), [f"{self.W}: area 'marsh': duplicate id"])
 
 
+class Vfx(unittest.TestCase):
+    """#255: data/vfx.json cross-checks (combat-vfx.md), on a mutated copy of the repository file."""
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "vfx.json").read_text(encoding="utf-8"))
+        rules = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        factions = json.loads((validate.DATA / "factions.json").read_text(encoding="utf-8"))
+        errors = []
+        self.weapons = {w["id"] for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        features = {r["id"] for r in validate.load_rows("features.csv", "features.schema.json", errors)}
+        self.assertEqual(errors, [])
+        self.surfaces = set(validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | features
+        self.he = set(rules["he"]["weapons"])
+        self.smoke = set(rules["smoke"]["sources"]) | set(rules["smoke"]["shells"])
+        self.factions = {f["id"] for f in factions["factions"]}
+
+    def check(self, he=True, smoke=True, factions=True):
+        return validate.vfx_errors(self.doc, self.weapons, self.surfaces, self.he if he else None,
+                                   self.smoke if smoke else None, self.factions if factions else None)
+
+    def test_repository_vfx_is_clean_and_schema_valid(self):
+        from jsonschema import Draft202012Validator
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("vfx.schema.json")).iter_errors(self.doc)), [])
+        self.assertEqual(self.check(), [])
+
+    def test_schema_rejects_a_missing_section(self):
+        from jsonschema import Draft202012Validator
+        del self.doc["camera"]
+        self.assertEqual([e.message for e in Draft202012Validator(validate.load_schema("vfx.schema.json"))
+                          .iter_errors(self.doc)], ["'camera' is a required property"])
+
+    def test_weapons_missing_and_extra(self):
+        del self.doc["weapons"]["hmg_127"]
+        self.doc["weapons"]["laser_9000"] = "rifle"
+        self.assertEqual(self.check(), ["vfx.json: weapons has no entry for a weapons.csv id 'hmg_127'",
+                                        "vfx.json: weapons: 'laser_9000' is not a weapons.csv id"])
+
+    def test_weapon_class_unknown(self):
+        self.doc["weapons"]["hmg_127"] = "railgun"
+        self.assertEqual(self.check(), ["vfx.json: weapons.hmg_127: 'railgun' is not a weapon_classes key"])
+
+    def test_tracer_every_needs_a_tracer(self):
+        self.doc["weapon_classes"]["mg"]["tracer"] = None
+        every = self.doc["weapon_classes"]["mg"]["tracer_every"]
+        self.assertEqual(self.check(), [f"vfx.json: weapon_classes.mg: tracer_every {every} needs a tracer"])
+
+    def test_no_tracer_is_fine_when_never_drawn(self):
+        self.doc["weapon_classes"]["mg"]["tracer_every"] = 0
+        self.doc["weapon_classes"]["mg"]["tracer"] = None
+        self.assertEqual(self.check(), [])
+
+    def test_surfaces_missing_and_extra(self):
+        del self.doc["surfaces"]["marsh"]
+        self.doc["surfaces"]["lava"] = self.doc["surfaces"]["open"]
+        self.assertEqual(self.check(), [
+            "vfx.json: surfaces has no entry for a terrain class or features.csv id 'marsh'",
+            "vfx.json: surfaces: 'lava' is not a terrain class or features.csv id"])
+
+    def test_surfaces_need_features_too(self):
+        del self.doc["surfaces"]["hulk"]
+        self.assertEqual(self.check(), ["vfx.json: surfaces has no entry for a terrain class or features.csv id 'hulk'"])
+
+    def test_blasts_missing_and_extra(self):
+        del self.doc["blasts"]["mortar_81"]
+        self.doc["blasts"]["hmg_127"] = self.doc["blasts"]["mortar_120"]
+        self.assertEqual(self.check(), [
+            "vfx.json: blasts has no entry for a combat_rules.json he weapon 'mortar_81'",
+            "vfx.json: blasts: 'hmg_127' is not a combat_rules.json he weapon"])
+        self.assertEqual(self.check(he=False), [])
+
+    def test_smoke_missing_and_extra(self):
+        del self.doc["smoke"]["discharger"]
+        self.doc["smoke"]["howitzer_155"] = self.doc["smoke"]["mortar_120"]
+        self.assertEqual(self.check(), [
+            "vfx.json: smoke has no entry for a combat_rules.json smoke source or shell 'discharger'",
+            "vfx.json: smoke: 'howitzer_155' is not a combat_rules.json smoke source or shell"])
+        self.assertEqual(self.check(smoke=False), [])
+
+    def test_tracer_colours_missing_and_extra(self):
+        del self.doc["tracer_colours"]["edp"]
+        self.doc["tracer_colours"]["xyz"] = "#FF0000"
+        self.assertEqual(self.check(), ["vfx.json: tracer_colours has no entry for a faction 'edp'",
+                                        "vfx.json: tracer_colours: 'xyz' is not a faction"])
+        self.assertEqual(self.check(factions=False), [])
+
+    def test_main_reports_vfx_errors(self):
+        """validate.main() wiring, on a copy of data/: a schema error (root level: no empty path segment),
+        then a cross-check error."""
+        def run(edit):
+            def edit_vfx(data):
+                doc = json.loads((data / "vfx.json").read_text(encoding="utf-8"))
+                edit(doc)
+                (data / "vfx.json").write_text(json.dumps(doc), encoding="utf-8")
+            return run_main_on_copy(edit_vfx)
+
+        self.assertEqual(run(lambda doc: doc.pop("budget")),
+                         (1, ["Data validation FAILED:", "  - vfx.json: 'budget' is a required property"]))
+        self.assertEqual(run(lambda doc: doc["weapons"].pop("agl_40")),
+                         (1, ["Data validation FAILED:",
+                              "  - vfx.json: weapons has no entry for a weapons.csv id 'agl_40'"]))
+
+    def test_camera_bands_ordered(self):
+        cam = self.doc["camera"]
+        cam["close_max_m"], cam["shake_full_below_m"] = cam["far_min_m"], cam["shake_none_above_m"]
+        self.assertEqual(self.check(), [
+            f"vfx.json: camera.close_max_m {cam['far_min_m']} must be below far_min_m {cam['far_min_m']}",
+            f"vfx.json: camera.shake_full_below_m {cam['shake_none_above_m']} must be below "
+            f"shake_none_above_m {cam['shake_none_above_m']}"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
     def load(self, text):
         with tempfile.TemporaryDirectory() as d:
-            old, validate.DATA = validate.DATA, Path(d)
-            try:
+            with mock.patch.object(validate, "DATA", Path(d)):
                 path = Path(d) / "x.json"
                 if text is not None:
                     path.write_text(text, encoding="utf-8")
                 errors = []
                 return validate.load_json(path, errors), errors
-            finally:
-                validate.DATA = old
 
     def test_missing_file_is_an_error(self):
         doc, errors = self.load(None)
@@ -640,13 +763,10 @@ class Formations(unittest.TestCase):
             schema = validate.DATA / "schema" / "formations.schema.json"
             (Path(d) / "schema" / schema.name).write_text(schema.read_text(encoding="utf-8"), encoding="utf-8")
             (Path(d) / "formations.csv").write_text("\n".join([header, *lines]) + "\n", encoding="utf-8")
-            old, validate.DATA = validate.DATA, Path(d)
-            try:
+            with mock.patch.object(validate, "DATA", Path(d)):
                 errors = []
                 validate.load_complete_table("formations.csv", "formations.schema.json", "id", errors)
                 return errors
-            finally:
-                validate.DATA = old
 
     def edited(self, shape, column, value):
         names = self.HEADER.split(",")
@@ -903,21 +1023,7 @@ class Props(unittest.TestCase):
                       "'field_se_bales' cell (310, 70), needs 100 m (demo spawn clearance)", errs)
 
     def run_main(self, edit):
-        """validate.main() on a copy of data/ changed by edit(folder): (exit code, printed lines)."""
-        import contextlib
-        import io
-        import shutil
-        with tempfile.TemporaryDirectory() as d:
-            shutil.copytree(validate.DATA, Path(d) / "data")
-            edit(Path(d) / "data")
-            old, validate.DATA = validate.DATA, Path(d) / "data"
-            out = io.StringIO()
-            try:
-                with contextlib.redirect_stdout(out):
-                    code = validate.main()
-            finally:
-                validate.DATA = old
-        return code, out.getvalue().splitlines()
+        return run_main_on_copy(edit)
 
     def test_main_accepts_map01_with_section5_props(self):
         def add_props(data):
