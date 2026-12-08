@@ -107,13 +107,17 @@ def missing_keys(rows: list[dict], key: str, allowed: list[str]) -> list[str]:
     return [v for v in allowed if v not in present]
 
 
-def load_complete_table(csv_name: str, schema_name: str, key: str, errors: list[str]) -> list[dict]:
-    """Rows of a table that must have exactly one row per value of its `key` enum: schema-checked,
-    duplicates rejected (load_rows), and one error per enum value with no row."""
-    rows = load_rows(csv_name, schema_name, errors, key=key)
+def load_complete_table(csv_name: str, schema_name: str, key: str,
+                        errors: list[str]) -> tuple[list[dict], bool]:
+    """(rows, ok) for a table that must have exactly one row per value of its `key` enum: schema-checked,
+    duplicates rejected (load_rows), and one error per enum value with no row. `ok` is True when this table
+    produced no error, judged on its own errors rather than on the length of the shared list (#258)."""
+    own: list[str] = []
+    rows = load_rows(csv_name, schema_name, own, key=key)
     allowed = load_schema(schema_name)["properties"][key]["enum"]
-    errors.extend(f"{csv_name}: no row for {key} '{v}'" for v in missing_keys(rows, key, allowed))
-    return rows
+    own.extend(f"{csv_name}: no row for {key} '{v}'" for v in missing_keys(rows, key, allowed))
+    errors.extend(own)
+    return rows, not own
 
 
 def role_gaps(units: list[dict], faction_ids: list[str], core_roles: list[str]) -> list[str]:
@@ -505,9 +509,9 @@ def main() -> int:
     for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
                                        ("mobility.csv", "mobility.schema.json", "id"),
                                        ("formations.csv", "formations.schema.json", "id")):
-        before = len(errors)
-        rule_tables.append(load_complete_table(csv_name, schema_name, key, errors))
-        table_ok.append(len(errors) == before)
+        rows, ok = load_complete_table(csv_name, schema_name, key, errors)
+        rule_tables.append(rows)
+        table_ok.append(ok)
     rule_counts = [len(t) for t in rule_tables]
     # Door cells (garrison and dressing checks) need every terrain class's mult_foot: with a partial table they
     # would report doors that are not wrong, so those checks wait for a clean terrain.csv (#254 review).
