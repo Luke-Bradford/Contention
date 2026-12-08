@@ -1050,6 +1050,115 @@ class MapChecks(unittest.TestCase):
         self.assertFalse(self.mc.inside((2, 4), square))  # north edge is out
 
 
+class Georeference(unittest.TestCase):
+    """#303: map.json `geo` checks the schema cannot make (maps.md "Georeference"). Fixture map dicts, plus the
+    committed map 01 and one validate.main() run. Needs pyproj (pinned in .github/workflows/data.yml)."""
+
+    WHERE = "maps/real_test/map.json: geo"
+
+    def setUp(self):
+        import map_checks
+        from pyproj import Proj, Transformer
+        self.mc = map_checks
+        # The issue's fixture: a 4,096 m EPSG:2180 cut whose centre is (570677, 461829).
+        lon_c, lat_c = Transformer.from_crs("EPSG:2180", "EPSG:4326", always_xy=True).transform(570677, 461829)
+        self.north = round(Proj("EPSG:2180").get_factors(lon_c, lat_c).meridian_convergence, 4)
+        self.map = {"size_m": 4096, "geo": {
+            "nominal": False, "origin_lat": 51.9999985, "origin_lon": 19.9999985, "north_deg": self.north,
+            "crs": "EPSG:2180", "origin_en": [568629, 459781], "source": "test fixture"}}
+
+    def errors(self, m=None):
+        return self.mc.geo_errors(m or self.map, "real_test")
+
+    def nominal(self, **geo):
+        return {"size_m": 1024, "geo": {"nominal": True, "origin_lat": 52.0, "origin_lon": 20.0, "north_deg": 0,
+                                        "source": "test fixture", **geo}}
+
+    def test_real_map_passes(self):  # T1
+        self.assertTrue(0.81 <= self.north <= 0.82, self.north)
+        self.assertEqual(self.errors(), [])
+
+    def test_origin_off_origin_en_fails(self):  # T2: about 11 m north
+        self.map["geo"]["origin_lat"] = 52.0001
+        self.assertEqual(self.errors(), [
+            f"{self.WHERE}: origin_lat/lon (52.0001, 19.9999985) differ from origin_en through EPSG:2180 "
+            f"(51.9999985, 19.9999985) by more than 1e-06 degrees"])
+
+    def test_north_not_convergence_fails(self):  # T3
+        self.map["geo"]["north_deg"] = 0
+        self.assertEqual(self.errors(), [
+            f"{self.WHERE}.north_deg: 0 differs from the meridian convergence at the map centre "
+            f"({self.north:.4f}) by more than 0.001 degrees"])
+
+    def test_geographic_crs_fails(self):  # T4: degrees, not a projection
+        self.map["geo"]["crs"] = "EPSG:4326"
+        self.assertEqual(self.errors(), [
+            f"{self.WHERE}.crs: EPSG:4326 is not a projected CRS with east and north axes in metres"])
+
+    def test_feet_crs_fails(self):  # projected, but in US survey feet
+        self.map["geo"]["crs"] = "EPSG:2263"
+        self.assertEqual(self.errors(), [
+            f"{self.WHERE}.crs: EPSG:2263 is not a projected CRS with east and north axes in metres"])
+
+    def test_proj_failure_is_reported_not_raised(self):
+        from pyproj.exceptions import ProjError
+        with mock.patch("pyproj.Transformer.transform", side_effect=ProjError("boom")) as transform:
+            errors = self.errors()
+        transform.assert_called_once()  # the patch reached the Transformer from_crs returned
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(f"{self.WHERE}: PROJ could not transform origin_en through EPSG:2180: "),
+                        errors[0])
+
+    def test_max_decimals_pass(self):  # exactly 7 / 7 / 4 decimals are legal
+        self.assertEqual(self.errors(self.nominal(origin_lat=52.1234567, origin_lon=20.7654321, north_deg=1.2345)), [])
+
+    def test_unknown_crs_fails(self):
+        self.map["geo"]["crs"] = "EPSG:99999"
+        self.assertEqual(self.errors(), [f"{self.WHERE}.crs: 'EPSG:99999' is not a CRS pyproj knows"])
+
+    def test_nominal_lat_decimals_fail(self):  # T5
+        self.assertEqual(self.errors(self.nominal(origin_lat=52.00000001)),
+                         [f"{self.WHERE}.origin_lat: 52.00000001 has more than 7 decimals"])
+
+    def test_lon_and_north_decimals_fail(self):
+        self.assertEqual(self.errors(self.nominal(origin_lon=20.00000001, north_deg=1.00001)),
+                         [f"{self.WHERE}.origin_lon: 20.00000001 has more than 7 decimals",
+                          f"{self.WHERE}.north_deg: 1.00001 has more than 4 decimals"])
+
+    def test_nominal_map_needs_no_pyproj(self):
+        with mock.patch.dict(sys.modules, {"pyproj": None}):
+            self.assertEqual(self.errors(self.nominal()), [])
+
+    def test_real_map_without_pyproj_fails(self):  # never a silent pass
+        with mock.patch.dict(sys.modules, {"pyproj": None}):
+            self.assertEqual(self.errors(),
+                             [f"{self.WHERE}: a real map needs pyproj to check its crs (pyproj==3.8.0)"])
+
+    def test_ci_installs_the_pinned_pyproj(self):  # the pin lives in two places; keep them equal
+        workflow = (validate.ROOT / ".github" / "workflows" / "data.yml").read_text(encoding="utf-8")
+        self.assertIn(self.mc.PYPROJ_PIN, workflow)
+
+    def test_map_without_geo_passes(self):
+        self.assertEqual(self.errors({"size_m": 1024}), [])
+
+    def test_committed_map01_passes(self):  # T6
+        m = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
+        self.assertEqual((m["geo"]["nominal"], m["geo"]["origin_lat"], m["geo"]["origin_lon"], m["geo"]["north_deg"]),
+                         (True, 52.0, 20.0, 0))
+        self.assertEqual(self.mc.geo_errors(m, "greybox_01"), [])
+
+    def test_validate_main_reports_geo_errors(self):
+        def edit(data):
+            path = data / "maps" / "greybox_01" / "map.json"
+            m = json.loads(path.read_text(encoding="utf-8"))
+            m["geo"]["origin_lat"] = 52.000000001
+            path.write_text(json.dumps(m), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines, ["Data validation FAILED:",
+                                 "  - maps/greybox_01/map.json: geo.origin_lat: 52.000000001 has more than 7 decimals"])
+
+
 class Formations(unittest.TestCase):
     """data/formations.csv is checked against its schema, one row per shape (#102)."""
 
