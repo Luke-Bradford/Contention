@@ -45,8 +45,8 @@ editor symbols).
   ctest --test-dir simcore/build -C Release --output-on-failure
   simcore\build\Release\simcli.exe --seed 1 --squads 250 --size 8 --ticks 2400
   ```
-  [ ] The last line shows `final hash <h>`: `<h>` must equal the movement hash in STATUS.md's
-  determinism row (the value Linux and Windows CI produce). A different value means a determinism problem (ADR-0003): tell Claude.
+  [ ] The last line shows `final hash <h>`: `<h>` must equal the movement hash in
+  `docs/determinism-runs.md` (the value Linux and Windows CI produce). A different value means a determinism problem (ADR-0003): tell Claude.
 
 ---
 
