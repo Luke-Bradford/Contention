@@ -145,7 +145,7 @@
     },
     "blasts": {
       "type": "object",
-      "description": "One entry per combat_rules.json he.weapons key (validator cross-check).",
+      "description": "One entry per combat_rules.json he.weapons key, plus breach.weapon (validator cross-check).",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {"$ref": "#/$defs/blast"}
     },
