@@ -80,10 +80,15 @@ struct AiContact {
     Tick seen = 0;
 };
 
+// Section 5.6: P's standing on points at the last think (mine vs theirs; neutral counts for nobody).
+// Stored value (snapshot); append only.
+enum class AiStanding : std::uint8_t { Even = 0, Behind = 1, Ahead = 2 };
+
 struct AiIntent {
     std::vector<AiSquadIntent> squads; // P's living squads, index order
     AiPlanIntent plan;
     std::vector<AiContact> contacts; // squad order
+    AiStanding standing = AiStanding::Even;
 };
 
 // Section 1's squad classes. Shared with Delegation's hand-over filter (delegation.md 2).
@@ -227,6 +232,8 @@ class Commander {
     void readSquads(const World& w);
     void updateContacts(const World& w);
     void updatePoints(const World& w);
+    // 5.6: behind / ahead / even from the points' owners now (no victory: even).
+    AiStanding computeStanding(const World& w) const;
     void assignJobs(const World& w);
     void choosePlan(const World& w);
     // Sets plan_ to a new plan on `target` from G, with its one draw (5.3).
@@ -290,6 +297,7 @@ class Commander {
     Tick now_ = 0;
     Scalar mapM_ = 0; // map edge in metres; 0 = no grid (no clamping)
     Scalar mapH_ = 0;
+    AiStanding standing_ = AiStanding::Even; // 5.6, recomputed from the World at each think
     AiIntent intent_;
 };
 

@@ -1208,7 +1208,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 {"home_guard_squads", &AiLevel::homeGuardSquads},
                 {"holders_per_point", &AiLevel::holdersPerPoint},
                 {"reinforce_squads", &AiLevel::reinforceSquads},
-                {"min_squads_enemy_point", &AiLevel::minSquadsEnemyPoint}};
+                {"min_squads_enemy_point", &AiLevel::minSquadsEnemyPoint},
+                {"second_wave_min_squads", &AiLevel::secondWaveMinSquads},
+                {"press_spent_min_men", &AiLevel::pressSpentMinMen}};
             for (const auto& [name, row] : levels->members) {
                 const std::string path = "ai.levels." + name;
                 if (row.kind != JsonValue::Kind::Object) {
@@ -1234,6 +1236,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                     if (lv.*field < 0 || lv.*field > 100)
                         r.fail(path + "." + key, "must be between 0 and 100");
                 }
+                if (lv.secondWaveMinSquads < 1 || lv.secondWaveMinSquads > 10)
+                    r.fail(path + ".second_wave_min_squads", "must be between 1 and 10");
                 lv.assaultRatioCurve = assault;
                 lv.threatCostCurve = threat;
                 a.levels.emplace_back(name, lv);
