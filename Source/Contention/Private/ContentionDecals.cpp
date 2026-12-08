@@ -36,7 +36,7 @@ public:
 					static_cast<uint32>(Plan.Seed))));
 				if (Item.Asset == TEXT("crater_decal") && Item.Count > 0)
 				{
-					Scatter(TEXT("crater"), Item.Count, Cells, FVector2f(3.f, 6.f), R, [&](int32 X, int32 Y) { return true; });
+					Scatter(TEXT("crater"), Item.Count, Cells, FVector2f(3.f, 6.f), R, [](int32, int32) { return true; });
 				}
 				else if (Item.Asset == TEXT("scorch_decal") && Item.Count > 0)
 				{

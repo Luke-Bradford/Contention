@@ -468,7 +468,8 @@ bool FContentionDressingGroundTest::RunTest(const FString&)
 	bool bCoverClear = true, bCulled = true;
 	for (const ContentionDressing::FInstance& I : Cover.Instances)
 	{
-		const int32 X = FMath::FloorToInt(I.AtM.X / 2.f), Y = FMath::FloorToInt(I.AtM.Y / 2.f);
+		constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+		const int32 X = FMath::FloorToInt(I.AtM.X / CellM), Y = FMath::FloorToInt(I.AtM.Y / CellM);
 		const TerrainClass T = Grid.terrainAt(X, Y);
 		// Reeds stand in the pond's edge (within 2 cells of land); nothing else goes on water.
 		bCoverClear &= Grid.featureAt(X, Y) == Feature::None && T != TerrainClass::Road && T != TerrainClass::Track

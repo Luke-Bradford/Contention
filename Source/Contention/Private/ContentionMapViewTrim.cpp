@@ -200,7 +200,9 @@ void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 		float TopCm;
 		float YawDeg;
 	};
-	TMap<int32, TArray<FPole>> Lines;
+	// By line number; within a line, in Scatter's emit order, which walks the line from its start (one offset per
+	// pole line), so consecutive entries are neighbouring poles. A skipped pole leaves a gap that MaxSpanM drops.
+	TArray<TArray<FPole>> Lines;
 	TArray<FPole> All;
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
@@ -210,7 +212,11 @@ void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 		}
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FPole P{I.AtM, GroundCm - 5.f + PoleMeshM * CrossarmAt * I.Scale * CmPerMetre, I.YawDeg};
-		Lines.FindOrAdd(I.Line).Add(P);
+		if (Lines.Num() <= I.Line)
+		{
+			Lines.SetNum(I.Line + 1);
+		}
+		Lines[I.Line].Add(P);
 		All.Add(P);
 	}
 	ContentionMapMesh::FSection Mesh;
@@ -240,12 +246,12 @@ void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 			}
 		}
 	};
-	for (TPair<int32, TArray<FPole>>& L : Lines)
+	for (const TArray<FPole>& L : Lines)
 	{
-		for (int32 K = 0; K + 1 < L.Value.Num(); ++K)
+		for (int32 K = 0; K + 1 < L.Num(); ++K)
 		{
-			const FPole& A = L.Value[K];
-			const FPole& B = L.Value[K + 1];
+			const FPole& A = L[K];
+			const FPole& B = L[K + 1];
 			if (FVector2f::Distance(A.AtM, B.AtM) > MaxSpanM)
 			{
 				continue;

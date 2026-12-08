@@ -101,7 +101,10 @@ public:
 				{
 					continue;
 				}
-				Once.Add(Item.Asset);
+				if (Item.Asset == TEXT("grass_verge"))
+				{
+					Once.Add(Item.Asset);
+				}
 				FRandomStream R(static_cast<int32>(StableHash(TEXT("cover/") + Area.Id + TEXT("/") + Item.Asset,
 					static_cast<uint32>(Plan.Seed))));
 				const TArray<FIntPoint> Pool = Item.Asset == TEXT("grass_verge") ? VergeCells()

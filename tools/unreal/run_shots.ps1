@@ -12,7 +12,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string[]]$Extra = @(),
-    [int]$Seconds = 92,
+    [int]$Seconds = 92,  # 82 s before #269 added shots 7 and 8 (5 s each)
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
