@@ -177,11 +177,10 @@ def polygon_cells(poly: list[Point], n: int) -> set[Cell]:
             if inside((2 * x + 1, 2 * y + 1), poly)}
 
 
-def building_table(m: dict, g: dict, mult_foot: dict[str, float]) -> list[dict]:
-    """Per building, in file order, the numbers of buildings.md §3: cells, floors, capacity, facade
-    cells, window slots and door cells. `g` is combat_rules.json `garrison`; `mult_foot` maps each terrain
-    class to its terrain.csv `mult_foot`. Terrain and features are looked up only where a door could be
-    (maps.md §1 and §3, the same rules the sim rasterises with)."""
+def building_footprints(m: dict, mult_foot: dict[str, float]) -> list[tuple[str, float, set[Cell], set[Cell]]]:
+    """Per building, in file order: (id, height_m, cells, door cells) (buildings.md §1). `mult_foot` maps
+    each terrain class to its terrain.csv `mult_foot`. Terrain and features are looked up only where a door
+    could be (maps.md §1 and §3, the same rules the sim rasterises with)."""
     n = m["size_m"] // 2
     buildings = [(f["id"], f["height_m"], polygon_cells([tuple(p) for p in f["polygon"]], n))
                  for f in m["features"] if f["type"] == "building"]
@@ -199,10 +198,8 @@ def building_table(m: dict, g: dict, mult_foot: dict[str, float]) -> list[dict]:
 
     linear = set().union(*(line_cells([tuple(p) for p in f["line"]], 0, n) for f in m["features"]
                            if "line" in f)) if any("line" in f for f in m["features"]) else set()
-    rows = []
+    result = []
     for bid, height, cells in buildings:
-        floors = max(1, min(g["max_floors"], int(height // g["floor_height_m"])))
-        facade = sum(1 for x, y in cells if any((x + i, y + j) not in cells for i, j in FOUR))
         doors = set()
         for x, y in cells:
             for i, j in FOUR:
@@ -212,10 +209,78 @@ def building_table(m: dict, g: dict, mult_foot: dict[str, float]) -> list[dict]:
                 cls = terrain(c)
                 if mult_foot.get(cls, 0) > 0 and (c not in linear or cls in ("road", "track")):
                     doors.add(c)
+        result.append((bid, height, cells, doors))
+    return result
+
+
+def building_table(m: dict, g: dict, mult_foot: dict[str, float]) -> list[dict]:
+    """Per building, in file order, the numbers of buildings.md §3: cells, floors, capacity, facade
+    cells, window slots and door cells. `g` is combat_rules.json `garrison`."""
+    rows = []
+    for bid, height, cells, doors in building_footprints(m, mult_foot):
+        floors = max(1, min(g["max_floors"], int(height // g["floor_height_m"])))
+        facade = sum(1 for x, y in cells if any((x + i, y + j) not in cells for i, j in FOUR))
         rows.append({"id": bid, "cells": len(cells), "floors": floors,
                      "capacity": min(g["max_capacity"], len(cells) * 4 * floors // g["m2_per_soldier"]),
                      "facade": facade, "slots": facade * floors, "doors": len(doors)})
     return rows
+
+
+# A door cell on side S of a building has a building cell on the side away from S (buildings.md §1).
+SIDE_STEP = {"E": (-1, 0), "W": (1, 0), "N": (0, -1), "S": (0, 1)}
+
+
+def dressing_errors(d: dict, folder: str, m: dict, mult_foot: dict[str, float]) -> list[str]:
+    """#252 checks 2-7 on one schema-valid data/maps/<folder>/dressing.json against its map.json
+    (docs/design/map01-dressing.md)."""
+    where = f"maps/{folder}/dressing.json"
+    errors: list[str] = []
+    if d["map"] != folder:                                                              # 2
+        errors.append(f"{where}: map '{d['map']}' is not this folder's map '{folder}'")
+    ids = {"terrain_ids": {t["id"] for t in m["terrain"]}, "feature_ids": {f["id"] for f in m["features"]},
+           "relief_ids": {r["id"] for r in m.get("relief", [])}}
+    seen: set[str] = set()
+    for area in d["areas"]:
+        label = f"{where}: area '{area['id']}'"
+        if area["id"] in seen:
+            errors.append(f"{label}: duplicate id")
+        seen.add(area["id"])
+        for key, known in ids.items():                                                  # 3
+            for i in area["where"].get(key, []):
+                if i not in known:
+                    errors.append(f"{label}: {key} '{i}' is not in map.json")
+        for item in area["items"]:
+            if item["asset"] not in d["assets"]:                                        # 4
+                errors.append(f"{label}: asset '{item['asset']}' is not in assets")
+            band = item.get("band_m")
+            if band is not None and band[1] is not None and not band[1] > band[0]:      # 7
+                errors.append(f"{label}: {item['asset']} band_m to {band[1]} must exceed from {band[0]}")
+    footprints = {bid: (cells, doors) for bid, _, cells, doors in building_footprints(m, mult_foot)}
+    listed = [b["id"] for b in d["buildings"]]
+    for bid in sorted(set(footprints) - set(listed)):                                   # 5
+        errors.append(f"{where}: building '{bid}' has no entry in buildings")
+    for bid in sorted({b for b in listed if listed.count(b) > 1}):
+        errors.append(f"{where}: building '{bid}' is listed more than once")
+    for b in d["buildings"]:
+        label = f"{where}: building '{b['id']}'"
+        if b["look"] not in d["looks"]:                                                 # 4
+            errors.append(f"{label}: look '{b['look']}' is not in looks")
+        if b["id"] not in footprints:                                                   # 5
+            errors.append(f"{label}: not a building feature in map.json")
+            continue
+        cells, doors = footprints[b["id"]]
+        sides = [e["side"] for e in b["entrances"]]
+        for s in sorted({s for s in sides if sides.count(s) > 1}):                      # 6
+            errors.append(f"{label}: two entrances on side {s}")
+        for e in b["entrances"]:
+            x, y = e["cell"]
+            i, j = SIDE_STEP[e["side"]]
+            if (x, y) not in doors:
+                errors.append(f"{label}: {e['side']} entrance cell ({x}, {y}) is not a door cell")
+            elif (x + i, y + j) not in cells:
+                errors.append(f"{label}: {e['side']} entrance cell ({x}, {y}) is not on the building's "
+                              f"{e['side']} side")
+    return errors
 
 
 def garrison_map_errors(m: dict, folder: str, g: dict, mult_foot: dict[str, float]) -> list[str]:

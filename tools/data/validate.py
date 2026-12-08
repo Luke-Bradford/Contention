@@ -387,6 +387,15 @@ def main() -> int:
         errors.extend(map_checks.map_errors(m, folder.name))
         if not rules_schema_errors:  # garrison rules give floors and capacity (buildings.md §3)
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
+        # Dressing plan (#244, #252): optional, presentation only, but it must name real map entries and doors.
+        if (folder / "dressing.json").is_file():
+            dressing = load_json(folder / "dressing.json", errors)
+            if dressing is not None:
+                d_errors = [f"maps/{folder.name}/dressing.json: {'/'.join(map(str, e.path))}: {e.message}"
+                            for e in Draft202012Validator(load_schema("dressing.schema.json")).iter_errors(dressing)]
+                errors.extend(d_errors)
+                if not d_errors:
+                    errors.extend(map_checks.dressing_errors(dressing, folder.name, m, mult_foot))
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1
             s = load_json(sfile, errors)

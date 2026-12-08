@@ -389,6 +389,83 @@ class Garrison(unittest.TestCase):
                           "combat_rules.json: garrison.reslot_hold_s 5.0 must be below reslot_s 5.0"])
 
 
+class Dressing(unittest.TestCase):
+    """#252: data/maps/greybox_01/dressing.json against its map (map01-dressing.md), exact error lists."""
+
+    W = "maps/greybox_01/dressing.json"
+
+    def setUp(self):
+        import map_checks
+        self.mc = map_checks
+        folder = Path(__file__).resolve().parents[2] / "data" / "maps" / "greybox_01"
+        self.map = json.loads((folder / "map.json").read_text(encoding="utf-8"))
+        self.d = json.loads((folder / "dressing.json").read_text(encoding="utf-8"))
+        errors = []
+        self.mult_foot = {r["class"]: r["mult_foot"]
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+        self.assertEqual(errors, [])
+
+    def check(self):
+        return self.mc.dressing_errors(self.d, "greybox_01", self.map, self.mult_foot)
+
+    def area(self, aid):
+        return next(a for a in self.d["areas"] if a["id"] == aid)
+
+    def building(self, bid):
+        return next(b for b in self.d["buildings"] if b["id"] == bid)
+
+    def test_repository_dressing_is_clean_and_schema_valid(self):
+        from jsonschema import Draft202012Validator
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("dressing.schema.json")).iter_errors(self.d)), [])
+        self.assertEqual(self.check(), [])
+
+    def test_map_must_match_folder(self):                                  # 2
+        self.d["map"] = "greybox_02"
+        self.assertEqual(self.check(), [f"{self.W}: map 'greybox_02' is not this folder's map 'greybox_01'"])
+
+    def test_where_ids_must_exist_in_the_map(self):                        # 3
+        self.area("woods")["where"]["terrain_ids"].append("wood_x")
+        self.area("hedges")["where"]["feature_ids"].append("hedge_x")
+        self.area("ridge")["where"]["relief_ids"] = ["ridge_x"]
+        self.assertEqual(self.check(), [f"{self.W}: area 'woods': terrain_ids 'wood_x' is not in map.json",
+                                        f"{self.W}: area 'hedges': feature_ids 'hedge_x' is not in map.json",
+                                        f"{self.W}: area 'ridge': relief_ids 'ridge_x' is not in map.json"])
+
+    def test_assets_and_looks_must_exist(self):                            # 4
+        self.area("woods")["items"][1]["asset"] = "tree_palm"
+        self.building("farmhouse")["look"] = "castle"
+        self.assertEqual(self.check(), [f"{self.W}: area 'woods': asset 'tree_palm' is not in assets",
+                                        f"{self.W}: building 'farmhouse': look 'castle' is not in looks"])
+
+    def test_buildings_listed_once_and_only_map_buildings(self):           # 5
+        self.d["buildings"] = [b for b in self.d["buildings"] if b["id"] != "farm_shed"]
+        self.d["buildings"].append(dict(self.building("farmhouse")))
+        self.d["buildings"].append(dict(self.building("farm_barn"), id="wall_farmyard"))
+        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed' has no entry in buildings",
+                                        f"{self.W}: building 'farmhouse' is listed more than once",
+                                        f"{self.W}: building 'wall_farmyard': not a building feature in map.json"])
+
+    def test_entrances_unique_sides_on_door_cells_of_their_side(self):     # 6
+        e = self.building("farmhouse")["entrances"]
+        e[1]["side"] = "S"                       # N door relabelled S: two on S, and S is the wrong side
+        e[0]["side"], e[2]["side"] = "W", "E"    # east and west labels swapped
+        e[3]["cell"] = [93, 200]                 # inside the farmhouse, not a door cell
+        self.assertEqual(self.check(), [
+            f"{self.W}: building 'farmhouse': two entrances on side S",
+            f"{self.W}: building 'farmhouse': W entrance cell (98, 201) is not on the building's W side",
+            f"{self.W}: building 'farmhouse': S entrance cell (93, 205) is not on the building's S side",
+            f"{self.W}: building 'farmhouse': E entrance cell (87, 201) is not on the building's E side",
+            f"{self.W}: building 'farmhouse': S entrance cell (93, 200) is not a door cell"])
+
+    def test_band_must_widen(self):                                        # 7
+        self.area("woods")["items"][0]["band_m"] = [6, 6]
+        self.assertEqual(self.check(), [f"{self.W}: area 'woods': tree_pine band_m to 6 must exceed from 6"])
+
+    def test_area_ids_are_unique(self):
+        self.d["areas"].append(dict(self.area("marsh")))
+        self.assertEqual(self.check(), [f"{self.W}: area 'marsh': duplicate id"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
