@@ -283,9 +283,10 @@ TEST_CASE("snapshot: the slice, AI vs AI, saved with everything in flight, steps
     // The slice must reach these, or the test proves less than it says. A stalemate (#361) depends on the
     // balance of the whole battle (seed 1 stopped reaching one after #389, #404): it has its own test below,
     // from T-AI-16's set-up, which stalls by construction; it is still a save point here if the slice gets
-    // one.
-    for (const char* need : {"round in flight", "smoke cloud", "broken squad", "fire mission",
-                             "suppressed soldier", "commander behind or ahead"})
+    // one. The same goes for a broken squad (seed 1 stopped having one with #448, when every engineer
+    // section got its eighth rifle): its own test below breaks a squad by construction.
+    for (const char* need : {"round in flight", "smoke cloud", "fire mission", "suppressed soldier",
+                             "commander behind or ahead"})
         CHECK_MESSAGE(std::find(hit.begin(), hit.end(), need) != hit.end(),
                       "never saw: " << std::string(need));
 }
@@ -326,6 +327,49 @@ TEST_CASE(
     const auto hit = roundTripRun(make, cfg, 14000, {{11990, 400}, {12020, 400}, {12021, 400}}, 1200);
     CHECK_MESSAGE(std::find(hit.begin(), hit.end(), std::string("commander at stalemate")) != hit.end(),
                   "never saw: commander at stalemate");
+}
+
+TEST_CASE("snapshot: a broken squad on its fall-back run saves and steps on identically (#448)") {
+    // combat.md 4.4 by construction: a rifle squad on an open grid whose every man is at the suppression cap
+    // with a threat to the north (test hook) breaks in the next step and runs fallback_m south along an A*
+    // path, then rallies. Saved while broken (the probe's tick), on its first tick, mid-run and after.
+    auto grid = GameplayGrid::create(128, 128);
+    REQUIRE(grid);
+    grid->rebuildCosts(tables().terrain);
+    const WorldConfig cfg{.seed = 1, .data = &tables(), .grid = &*grid};
+    const auto rifle = tables().unitIndex("adc_rifle_squad");
+    REQUIRE(rifle);
+    const Tick hooked = 2;
+    const auto make = [&] {
+        Host h{World(cfg), {}, std::nullopt};
+        h.world.submit(
+            {.player = 0, .type = CommandType::SpawnSquad, .target = {128, 128}, .unitType = *rifle});
+        while (h.world.tick() < hooked)
+            h.step();
+        for (const auto m : h.world.squads()[0].members)
+            WorldTestAccess::setSuppression(h.world, m, 100, SuppressionState::Pinned, h.world.tick(),
+                                            Vec2{128, 168});
+        return h;
+    };
+    {
+        Host h = make();
+        const Vec2 before = h.world.soldierPosition(h.world.squads()[0].members[0]);
+        h.step();
+        REQUIRE(h.world.squads()[0].broken); // by construction, not by balance
+        REQUIRE(h.world.squads()[0].hasRunFrom);
+        bool rallied = false;
+        while (h.world.tick() < 1200) {
+            h.step();
+            rallied = rallied || !h.world.squads()[0].broken;
+        }
+        CHECK(rallied);
+        // It ran south until it rallied (the rally halts the run, so less than fallback_m).
+        CHECK(h.world.soldierPosition(h.world.squads()[0].members[0]).y < before.y - 10);
+    }
+    const auto hit =
+        roundTripRun(make, cfg, 1200, {{hooked, 400}, {hooked + 1, 400}, {100, 400}, {900, 300}}, 600);
+    CHECK_MESSAGE(std::find(hit.begin(), hit.end(), std::string("broken squad")) != hit.end(),
+                  "never saw: broken squad");
 }
 
 TEST_CASE("snapshot: a Delegation's groups, commanders and held commands resume (delegation.md 3.4)") {

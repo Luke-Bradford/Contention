@@ -388,6 +388,21 @@ struct OpticsRules {
     std::vector<OpticsUnit> units;
 };
 
+// Engineers' breaching charges (combat_rules.json -> breach, docs/design/engineers.md 2.1; #448). Seconds
+// stay seconds here; the World turns them into ticks. `weapon` is the weapons.csv row that marks an engineer
+// squad and gives the blast its damage, suppression and he_pen; the World resolves it (an id the weapons
+// table does not have is the validator's error: breaching is then off). The block is optional: tables
+// without it (built by hand, older data) have no engineer squads, no Breach order and hash as before.
+struct BreachRules {
+    bool enabled = false; // the block was loaded
+    std::string weapon;
+    std::int32_t charges = 0;
+    Scalar reachM = 0, placeS = 0, fuseS = 0, giveUpS = 0, standoffM = 0;
+    std::int32_t gapHalfCells = 0;
+    Scalar innerM = 0, outerM = 0, suppRadiusM = 0, vehicleHitM = 0;
+    std::int32_t buildingPoints = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -419,6 +434,7 @@ struct CombatRules {
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     TransportRules transport;           // #400 (transport.md 2)
     OpticsRules optics;                 // #423 (combat.md 2.6); empty = every unit uses its class values
+    BreachRules breach;                 // #448 (engineers.md 2.1); not enabled = no breaching
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;

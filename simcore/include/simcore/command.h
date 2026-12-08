@@ -67,6 +67,8 @@ enum class CommandType : std::uint8_t {
     Garrison = 9,  // squad enters the building whose cell holds `target`, at `pace` (buildings.md 4)
     Mount = 10,    // rider squad boards the carrier squad `targetSquad`, walking at `pace` (transport.md 4.1)
     Dismount = 11, // passenger squad, or every squad of carrier `squad`, gets out (transport.md 4.2)
+    Breach = 12,   // engineer squad places a charge on the wall, hedge or building at `target`, walking at
+                   // `pace` (engineers.md 4)
 };
 
 struct Command {
@@ -75,7 +77,7 @@ struct Command {
     CommandType type = CommandType::Move;
     std::uint32_t squad = 0; // squad index; ignored for SpawnSquad
     // SpawnSquad: centre; Move: destination; Face: the point to face; FireMission and Smoke: the point P;
-    // Garrison: a point on the building.
+    // Garrison: a point on the building; Breach: a point on the wall, hedge or building.
     Vec2 target{};
     std::uint32_t count = 0; // SpawnSquad without a unit type only (a typed squad uses the unit's size)
     // SpawnSquad only: index into DataTables::units of the World's data, or kNoUnitType.
@@ -85,8 +87,8 @@ struct Command {
     Vec2 heading{0, 1};
     // Move only: the shape the squad marches and halts in.
     Formation formation = Formation::Auto;
-    // Move, Garrison and Mount: the pace (orders.md 3). A value outside MovePace makes the whole command
-    // ignored (orders.md 7).
+    // Move, Garrison, Mount and Breach: the pace (orders.md 3). A value outside MovePace makes the whole
+    // command ignored (orders.md 7).
     MovePace pace = MovePace::Normal;
     // SetFireMode only. A value outside FireMode makes the command ignored (orders.md 7).
     FireMode fireMode = FireMode::FireAtWill;
