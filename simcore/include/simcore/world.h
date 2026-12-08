@@ -52,7 +52,7 @@ enum class ExitOrder : std::uint8_t {
 
 struct Squad {
     PlayerId owner = 0;
-    std::vector<std::uint32_t> members; // soldier indices, ascending
+    std::vector<std::uint32_t> members; // soldier indices, ascending; fixed at spawn (never added or removed)
     Vec2 destination{};
     bool moving = false;
     // Formation movement (#9). The leader walks to the destination; everyone else aims for a slot placed

@@ -119,7 +119,11 @@ std::vector<std::uint32_t> minCostAssignment(const std::vector<Scalar>& cost, st
     for (std::uint32_t j = 1; j <= n; ++j)
         column[p[j] - 1] = j - 1;
     // Ties (lead ruling, #420): wherever two rows could swap columns at exactly the same total cost, the
-    // lower row takes the lower column. Each swap removes an inversion, so this ends.
+    // lower row takes the lower column. Each swap removes an inversion, so this ends. The float `==` is
+    // bit-exact across platforms because simcore builds without FP contraction (CMakeLists: -ffp-contract=off
+    // on GCC/Clang, /fp:precise on MSVC, which emits no FMA unless /fp:contract is given), so each cost and
+    // each two-term sum rounds the same everywhere (ADR-0003; cross-platform-determinism compares the
+    // results). A near-tie that differs in the last bit is not a tie on any platform: same answer everywhere.
     for (bool swapped = true; swapped;) {
         swapped = false;
         for (std::uint32_t a = 0; a < n; ++a)
@@ -708,6 +712,8 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
 // positions and indices, never on the previous order. A squad with a man inside a building keeps its
 // order and heading (buildings.md 10.2 exits). Path corners never come here: they keep the #411 capped turn.
 void World::assignSlots(Squad& s, Vec2 target) {
+    // Same leader rule orderMove() and updateFormations() apply this tick anyway (lowest living member), so
+    // refreshing it early changes nothing they would not.
     refreshLeader(s);
     if (s.leader == kNoSoldier) return;
     const Vec2 lead = soldierPosition(s.leader);

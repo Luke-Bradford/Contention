@@ -721,14 +721,18 @@ bool World::readSnapshot(SnapshotReader& in) {
         // Indices the step follows without checks.
         for (const auto m : s.members)
             in.require(m < n);
-        // slotOrder: empty or a permutation of members (updateFormations walks it unchecked).
+        // slotOrder: empty or a permutation of members (updateFormations walks it unchecked). Each entry is a
+        // valid soldier index on its own, and the sorted copies must match element for element (the same
+        // multiset), so the check holds whatever `members` holds; `members` must also be strictly ascending
+        // (as every spawn makes it), so neither list can repeat a soldier.
+        for (std::size_t k = 1; k < s.members.size(); ++k)
+            in.require(s.members[k - 1] < s.members[k]);
         if (!s.slotOrder.empty()) {
-            in.require(s.slotOrder.size() == s.members.size());
             for (const auto m : s.slotOrder)
-                in.require(std::find(s.members.begin(), s.members.end(), m) != s.members.end());
-            for (std::size_t a = 0; a < s.slotOrder.size(); ++a)
-                for (std::size_t b = a + 1; b < s.slotOrder.size(); ++b)
-                    in.require(s.slotOrder[a] != s.slotOrder[b]);
+                in.require(m < n);
+            std::vector<std::uint32_t> sorted = s.slotOrder;
+            std::sort(sorted.begin(), sorted.end());
+            in.require(sorted == s.members);
         }
         in.require(s.leader < n || s.leader == kNoSoldier);
         in.require(s.pathNext <= s.path.size());
