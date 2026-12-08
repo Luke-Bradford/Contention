@@ -44,7 +44,7 @@ And three keys in every level of `ai.levels` (§12):
 | Key | `normal` | Meaning |
 | --- | --- | --- |
 | `ride_max_m` | 150.0 | the AI pairs a line squad with a carrier only if its centroid is within this of the carrier. **0 turns AI riding off** |
-| `ride_min_m` | 200.0 | …and only if the squad's stage goal is at least this far from its centroid (a short walk is not worth the ride: walking to the carrier, boarding and the ramp cost about 45 s, §14.3) |
+| `ride_min_m` | 200.0 | …and only if the squad's stage goal is at least this far from its centroid (a short walk is not worth the ride: walking to the carrier, boarding and the ramp cost about 60 s, §14.3) |
 | `ride_wait_s` | 30.0 | a paired squad that has not started boarding this long after pairing is released |
 
 The block joins `DataTables::contentHash()` when the sim reads it (§11).
@@ -86,12 +86,14 @@ carrier while their living men fit (an MG team and an AT team, 6 of 9).
   Room taken by other squads is **not** checked here; it is checked at the ramp (§5.2), as the garrison
   door does.
 - **Accepted:**
-  - s in state `None` (or `Approaching` another carrier), and no member inside a building: s's cover cells
-    are cleared (`formations.md` §11.5) and it gets a normal move to R(c) with the command's pace, through
-    the pathfinder. State `Approaching`, carrier c.
-  - s with a member inside a building (garrison state not `None`): it exits (`buildings.md` §10) with the
-    Mount as its stored order; the approach starts on the tick the last man is out (as a stored
-    `Garrison`, `buildings.md` §10.2), from the centroid then.
+  - s in state `None` (or `Approaching` another carrier), and no member inside a building: a garrison
+    `Approaching` is cancelled first, as a `Move` cancels it (built); s's cover cells are cleared
+    (`formations.md` §11.5) and it gets a normal move to R(c) with the command's pace, through the
+    pathfinder. State `Approaching`, carrier c. If that path fails (`MoveFailed`), the mount is cancelled:
+    `OrderDropped` (s, Mount), state `None`, it halts as a `Stop`; the same for §5.3's re-walk.
+  - s with a member inside a building (garrison state `Entering`, `Garrisoned` or `Exiting`): it exits
+    (`buildings.md` §10) with the Mount as its stored order; the approach starts on the tick the last man
+    is out (as a stored `Garrison`, `buildings.md` §10.2), from the centroid then.
   - s `Boarding`, `Aboard` or `Dismounting` another carrier: it dismounts (§7) with the Mount as its
     stored order; the approach starts on the tick the last man is out.
 
@@ -181,8 +183,9 @@ immobilised still lets them out (always stopped).
 ## 7. Getting out
 ### 7.1 Starting a dismount
 When a dismount starts (`Dismount`, or an order of §4.3) for squad s on carrier c:
-1. c is halted: it receives a `Stop` exactly as if commanded (`orders.md` §2; the built brake), unless it
-   is immobilised. Its fire mode and target are untouched.
+1. c is halted with the built halt that halt-on-contact uses (`stopSquad`: the move ends and the mover
+   brakes), not the player's `Stop`: its focus (`Engage`), fire mode and target are kept. An immobilised
+   carrier is already stopped.
 2. State `Dismounting`; **stored order** = the order (Move with its pace, target and formation, FallBack,
    Garrison with its target and pace, Mount with its carrier and pace, or Stop).
 3. `c.nextRampTick = max(c.nextRampTick, tick + round(ramp_s × 20))`: the ramp drops (20 ticks).
@@ -199,6 +202,10 @@ the squad as if just commanded (the broken filter does not run again). Men still
 movement and formation until they are out; each then follows as a normal formation member. **A stored
 `Garrison` or `Mount` waits** for the last man (one mount state, one garrison state per squad): the approach
 starts on the tick the last man is out, after `Dismounted`; until then the men already out hold at R(c).
+
+**Replacing the stored order** (an order of §4.3, or a break, §9) while `Dismounting`: if the leader is
+already out, the new order starts at once (as the garrison's exit does, `buildings.md` §10.1–10.2; a new
+`Garrison` or `Mount` still waits for the last man); otherwise it waits for the leader as above.
 
 When no living member is aboard: state `None`, carrier none, emit `Dismounted` (s, c). If the stored order
 was `Stop`, s halts now (take cover, `formations.md` §11.2 rule 2; Q by the built threat guess, §11.3).
@@ -219,7 +226,8 @@ casualty points are given out:
    - Fail: hp = 0, `aboard = none`, emit `Kill` (killer = c's `lastHitBy`, read before it is reset;
      weapon = that shooter's weapon, as built), and he joins this tick's deaths.
    - Success: `aboard = none`, placed at R(c) (c's position and heading at the start of the apply step,
-     which movement has not changed yet).
+     which movement has not changed yet). If c has a killer, his `lastThreat` = the killer's position (so
+     a break in step 7 runs away from the killer, not from a threat remembered from before he boarded).
    One draw per living passenger, so the stream depends only on how many rode. A carrier with nobody
    aboard draws nothing (runs without passengers keep their RNG stream).
 2. For each squad s with mount carrier c, in squad index order: emit `PassengersHit` (c, s, killed,
@@ -242,13 +250,21 @@ casualty points are given out:
 
 ## 9. Broken squads and garrisons
 - **Mount while broken:** refused (§4.1 rule 4). `Dismount` to a broken squad is always accepted.
-- **Breaking while `Approaching`:** the mount is cancelled (state `None`, carrier none) and the fall-back
-  runs as built.
-- **Breaking while `Boarding`:** the boarding continues (the ramp step does not look at broken; stragglers
-  keep walking to the ramp): the carrier is the nearest shelter, and the squad rallies aboard (§6: no
-  suppression gained, decay as built). Same reasoning as a broken garrison with no run (`buildings.md` §9).
+- **Breaking while `Approaching`:** the mount is cancelled first (state `None`, carrier none), then the
+  break runs as built: a run away from `lastThreat` if it has one, else it goes to ground where it is.
+- **Breaking while `Boarding`:** the built fall-back run is **not started** (`runFrom` / `hasRunFrom` are
+  stored as built, `fallingBack` stays false); the boarding continues (the ramp step does not look at
+  broken; stragglers keep walking to the ramp) and the squad rallies aboard (§6: no suppression gained, decay
+  as built). Why: the carrier, a few metres away, is better shelter than open ground 50 m back; a garrison
+  differs because its door men must run back out through the fire.
 - **Breaking while `Aboard`:** cannot happen (no suppression aboard). A squad that boarded broken (it broke
   while `Boarding`) stays broken until it rallies aboard; a `Dismount` or move order then works by §4.
+- **Rallying while `Boarding` or `Aboard`:** only the broken state ends (`fallingBack` false, `hasRunFrom`
+  false, as built); the built rally halt (`stopSquad`, take cover) is **skipped**, so stragglers keep
+  walking to the ramp and passengers stay aboard.
+- **Rallying while `Dismounting`** (`buildings.md` §9 "Rallying during the exit", with the carrier for the
+  building): the exit finishes, the stored fall-back becomes `Stop`; if the leader is already out and
+  running, the squad halts as a rally does.
 - **Breaking while `Dismounting`** (men outside were hit): the stored order becomes the fall-back computed
   as built at the break (centroid of all living members, passengers at `pos(c)`); the men aboard keep coming
   out, as a breaking garrison does (`buildings.md` §9).
@@ -282,8 +298,8 @@ casualty points are given out:
   `squadMount(s)` ({state, carrier}), `soldierAboard(i)` (optional carrier squad).
 - **Hashes:** this design PR changes none (docs only). The sim PR moves every `--data` hash (new hash
   inputs: content hash, new state) and must show with an ablation that runs without `Mount` commands change
-  only through those inputs (hash the new fields with the block removed from the content hash and no mount
-  sent: every reference run except movement and pathbench equals main, or the PR names the difference).
+  only through those inputs: a build with the new fields left out of `stateHash()` and the block left out
+  of the content hash gives every reference run's `main` hash (pathbench never moves; it has no World).
   The AI PR (§12) moves only the slice run: no other reference scenario has a carrier.
 
 ## 12. The opponent AI (adds to `opponent-ai.md` §5)
@@ -302,12 +318,13 @@ order:
    `now > pairedAt + reaction_ticks` (its Mount was refused or cancelled, or it has dismounted: the ride is
    over); the rider is still `Approaching` and `now − pairedAt ≥ round(ride_wait_s × 20)`.
 2. **Pair** a carrier with no rider and not `rideDone` (job `Vehicle`, `seats > 0`, not immobilised, nobody
-   aboard) while a plan exists in phase `Stage` and `ride_max_m > 0`. Candidates: line squads with job
+   aboard) while a plan exists in phase `Stage` and `ride_max_m > 0`. Candidates: riders (§1: so not a
+   line squad that is a vehicle, such as `scu_raid_group`) that are line squads with job
    `Attack`, not spent, not broken, mean suppression below `suppression.states.pinned.enter` (60), mount
    state `None`, not another carrier's rider, `living ≤ seats`,
    `|centroid − pos(carrier)| ≤ ride_max_m`, and `|stage goal − centroid| ≥ ride_min_m`. The nearest wins
    (squared distance; ties lower index). `rider`, `pairedAt = now`; send `Mount` (rider → carrier, pace
-   `fast`); forget the rider's `lastGoal` (§4.3), so its first Move after the ride is sent.
+   `fast`).
 3. **Ride:** for a carrier with a rider:
    - rider `Approaching` or `Boarding`: the carrier has **no goal** (it waits where it is);
    - rider `Aboard`: send `Dismount` to the carrier at the first think where any holds: (a) the carrier
@@ -317,18 +334,23 @@ order:
      with the stand-off of §5.5 applied, sent as a `Move` per §4.3 (pace normal);
    - rider `Dismounting`: nothing.
 
+**On release**, if the rider is `Boarding` or `Aboard`, send it `Dismount` (stored `Stop`), and forget its
+`lastGoal` (§4.3) so R5's Move goes out once it is out.
+
 **Changes to the other rules:**
 - A carrier with a rider takes its goal from the ride step only: §5.5's `Vehicle` goal and its wait for the
   infantry do not apply to it. R3 (Engage, hold fire) and the dischargers (§7) still do: it fights on the way.
-- A rider with mount state not `None` is not **arrived** (§1) and gets nothing from R2, R4 or R5 (it rides).
-  While `Approaching` it is treated as any squad by R1 and R2 (a pinned squad falls back; that cancels the
-  Mount, §4.3, and step 1 releases it).
+- A squad that is some carrier's `rider` (from the pairing think until its release) gets nothing from R4 or
+  R5: its goal is the carrier, then the ride (otherwise R5's Move on the pairing think would run on the same
+  tick as the Mount and cancel it, §4.3). R1 and R2 apply to it only while its mount state is `None` or
+  `Approaching` (a squad pinned on the walk falls back; that cancels the Mount, §4.3, and step 1 releases
+  it). A squad with mount state not `None` is not **arrived** (§1).
 - After `Dismounted`, the squad is an ordinary `Attack` squad: R5 sends its Move to its stage goal or slot.
 
 **Expected effect (reasoned, not measured: the mechanics are not built).** In the slice each carrier has
-one line squad within 150 m at the start (§14.3). Whether it rides depends on the first plan: a stage goal
+at least one line squad within 150 m at the start (§14.3; the Bulwark two). Whether it rides depends on the first plan: a stage goal
 200 m short of the near point (farm or ridge) is often only 150–330 m from the start, so some of the four
-pairs walk; a plan on the village rides. A rider reaches a stage goal 300 m away in about 70 s instead of
+pairs walk; a plan on the village rides. A rider reaches a stage goal 300 m away in about 80 s instead of
 about 190 s (§14.3). Riders reaching the stage first set `firstArrival` earlier, so the walkers' regroup and
 the vehicles' wait start sooner: the first assault comes earlier and with fewer squads on the line. This is
 the race `slice.md` §7 asks for; #336 re-measures the slice with the built AI (100 seeds) and tunes
@@ -356,8 +378,10 @@ Open plain unless said; carrier heading (0, 1) (north), so R = pos − (0, 4).
 ### 14.1 Boarding
 Bulwark at (100, 100), stopped; ADC rifle squad (9) at (100, 60), `Mount` at tick 0 (pace normal). R =
 (100, 96). The squad walks 36 m at 1.6 m/s (`soldierSpeed`) in formation; the first man within 3 m of R
-boards at tick t₁ (≈ 33 m / 1.6 m/s ≈ 410 ticks after the order runs; formation spread decides), then one man every 10 ticks: the ninth at
-t₁ + 80, `Mounted` that tick. Squad 3/9 at t₁ + 20.
+boards at tick t₁ (≈ 33 m / 1.6 m/s ≈ 410 ticks after the order runs). The others are still in their wedge
+slots, up to about 28 m behind (`formations.md` §3.2); from t₁ they walk to R at 1.6 m/s and board as they
+arrive, at least 10 ticks apart: the last at about t₁ + 350 (28 m / 1.6 m/s ≈ 17.5 s), `Mounted` that tick.
+The garrison door behaves the same (`buildings.md` §14.1).
 
 ### 14.2 Seats
 The Bulwark (9) holds that squad: 9/9. An ADC MG team (3) sent `Mount` to it: accepted at the command step
@@ -377,16 +401,18 @@ more away (§12, "Expected effect").
 
 **Timing of one ride.** Squad 2 to the Bulwark's ramp R = (544, 96) (heading (0, 1); #386's spawn heading
 turns the hull by about 2°, moving R by under 0.2 m): ≈ 84 m at fast pace (1.6 × 1.5 = 2.4 m/s) ≈ 35 s;
-boarding 9 men 4 s; a 300 m drive at 60 km/h (16.7 m/s) with the wheeled 1.5 m/s² start (11.1 s, 93 m) and 5
-m/s² brake (3.3 s, 28 m) ≈ 11.1 + 179 / 16.7 + 3.3 ≈ 25 s; the ramp 5 s: at a stage goal 300 m away ≈ 70 s
-after the first think, against 300 / 1.6 ≈ 190 s on foot at the AI's normal stage pace.
+boarding until the last straggler is in ≈ 18 s (§14.1); a 300 m drive at 60 km/h (16.7 m/s) with the built
+wheeled 1.8 m/s² start (9.3 s, 77 m; `mobility.csv`'s 1.5 once #97 lands adds about 1 s) and 5 m/s² brake
+(3.3 s, 28 m) ≈ 9.3 + 195 / 16.7 + 3.3 ≈ 24 s; the ramp 5 s: at a stage goal 300 m away ≈ 80 s after the
+first think, against 300 / 1.6 ≈ 190 s on foot at the AI's normal stage pace.
 
 ### 14.4 Dismounting
 Bulwark with 9 aboard, stopped at (100, 150); `Dismount` at tick t. R = (100, 146). The first man (the
 leader) is out at t + 20 (the ramp), then t + 30 … t + 100 for the ninth; `Dismounted` at t + 100; the squad
 halts and takes cover around R. Same order while the Bulwark drives north at 16.7 m/s (60 km/h): it brakes
-at 5 m/s² (wheeled `decel_ms2`) to 0.5 m/s in ⌈(16.7 − 0.5) / 5 × 20⌉ = 65 ticks; the first man is out at
-the first ramp step with speed ≤ 0.5 and tick ≥ t + 20, i.e. ≈ t + 65.
+at 5 m/s² (wheeled `decel_ms2`, 0.25 m/s a tick, the first on tick t) to 0.5 m/s after ⌈(16.7 − 0.5) /
+0.25⌉ = 65 ticks of braking, i.e. on tick t + 64; the first man is out at the first ramp step with speed ≤ 0.5
+and tick ≥ t + 20, i.e. ≈ t + 64.
 
 A `Move` to (100, 300) sent to the passenger squad instead: the same dismount (the Bulwark is halted); the
 leader starts walking to (100, 300) at t + 21; the others follow as they come out.
@@ -400,9 +426,10 @@ nine draws at 0.25, expected 2.25 survivors (none 7.5%); with 2 alive, 8 deaths 
 ## 15. Tests the sim must pass (T-TRN)
 Open plain, no grid, unless said; test data gives seats where a test needs them. "Carrier" = `adc_apc`
 (9 seats, hp 1,000,000 where it must survive), heading (0, 1), stopped unless said.
-- **T-TRN-1 (boarding):** §14.1: the first boarding at some t₁, the k-th at t₁ + 10(k − 1), `Mounted` at
-  t₁ + 80; each boarded man's position equals the carrier's on every later tick; no two boardings on one
-  tick.
+- **T-TRN-1 (boarding):** §14.1: nine boardings, consecutive ones at least 10 ticks apart, `Mounted` on the
+  tick of the ninth, before t₁ + 600; each boarded man's position equals the carrier's on every later tick.
+  With the squad's men placed exactly at R before the order (test setup): boardings at t₁, t₁ + 10 … t₁ +
+  80 (the ramp interval alone).
 - **T-TRN-2 (seats):** §14.2's four cases, with their events (`OrderDropped` at the command step for the
   9-into-8 case; at the first boarding for the MG team; none for the 3 + 3 case).
 - **T-TRN-3 (moving carrier):** as T-TRN-1, but the carrier gets a `Move` 200 m north on the tick of the
@@ -470,7 +497,9 @@ AI (T-AI-TRN; open plain, one point Q, AI player 1):
   put a man at the ramp claims the seats (squad index order on the same tick).
 - **Carrier moving:** nobody gets in or out above 0.5 m/s; walkers follow R(c).
 - **A carrier dying the tick men board:** the kill (step 6) comes before the ramp step (8c): §8 resolves
-  who was aboard, and the ramp step cancels the rest (§5.1 first rule). Nobody boards a dead carrier.
+  who was aboard and clears every squad's mount state for that carrier (§8 step 2), so the ramp step never
+  sees it. §5.1's first rule is a guard only (no other way for a carrier to die exists). Nobody boards a
+  dead carrier.
 - **The carrier changes owner:** cannot happen (no capture of vehicles).
 - **A passenger squad with no living member** (all killed in §8): it is dead, as any squad.
 - **Engage on a passenger squad by its enemy:** valid (fog of war: the enemy cannot see it anyway, so in
