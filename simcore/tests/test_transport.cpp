@@ -643,7 +643,6 @@ TEST_CASE("T-TRN-7: a carrier killed with men aboard") {
         k.d = variant(o, ko, bu);
         k.r = rig(*k.d, "adc_rifle_squad", false, seed, carrierId);
         World& w = *k.r.w;
-        order(w, CommandType::SetFireMode, k.r.squad, 0, {}, kNoSquad);
         w.submit({.tick = w.tick(),
                   .player = 0,
                   .type = CommandType::SetFireMode,
@@ -878,19 +877,22 @@ TEST_CASE("T-TRN-10 and T-TRN-13: garrison interplay and the ramp point on map 0
         order(w, CommandType::Dismount, squad);
         std::vector<bool> was(3, true);
         RampLog log;
+        const Vec2 pos = w.soldierPosition(hull(w, carrier));
+        const auto& members = w.squads()[squad].members;
         for (int k = 0; k < 60; ++k) {
             w.step();
-            const std::size_t before = log.exit.size();
+            // Each man out this tick stands at pos(c) itself (R would be inside the building), off the
+            // building.
+            for (std::size_t e = 0; e < members.size(); ++e)
+                if (was[e] && !w.soldierAboard(members[e])) {
+                    CHECK(w.soldierPosition(members[e]).x == pos.x);
+                    CHECK(w.soldierPosition(members[e]).y == pos.y);
+                    CHECK_FALSE(w.buildingAt(cellOf(w.soldierPosition(members[e]))));
+                }
             logRamp(w, squad, was, log);
-            for (std::size_t e = before; e < log.exit.size(); ++e)
-                for (const auto mm : w.squads()[squad].members)
-                    if (!w.soldierAboard(mm) && w.squads()[squad].moving == false) {
-                        CHECK_FALSE(w.buildingAt(cellOf(w.soldierPosition(mm))));
-                    }
         }
         REQUIRE(log.exit.size() == 3);
-        CHECK(log.exit[0] == log.exit[0]); // placed where checked above
-        for (const auto mm : w.squads()[squad].members)
+        for (const auto mm : members)
             CHECK_FALSE(w.buildingAt(cellOf(w.soldierPosition(mm))));
     }
 }
@@ -1026,12 +1028,10 @@ TEST_CASE("transport: the order table of 4.3 and 4.2's refusals") {
         World& w = *r.w;
         mountAll(r);
         const std::uint32_t enemy = spawn(w, 1, "adc_mg_team", {900, 900});
-        const std::uint64_t before = w.stateHash();
         order(w, CommandType::Stop, r.squad);
         w.step();
         CHECK(w.events().empty());
         CHECK(w.squadMount(r.squad).state == MountState::Aboard);
-        (void)before;
         for (const CommandType t :
              {CommandType::Engage, CommandType::Face, CommandType::Smoke, CommandType::FireMission}) {
             order(w, t, r.squad, 0, {100, 200}, enemy);
