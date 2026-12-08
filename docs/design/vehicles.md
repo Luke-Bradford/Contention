@@ -833,7 +833,7 @@ atgm_command,LT-3 wire-guided light ATGM,atgm,2000,2,0.80,0.65,8,0,24,8
 | `atgm_heavy` HT-5 | command (beam) | facing seen | 5,000 m | 32 | IFVs, DSA team |
 
 LT-3 against an Ardent (24/8/4): front m = 0, P = 0.25; side and rear always. Against a Kordan (20/7/3):
-always. So an EDP team must flank an Ardent, or catch it side-on, as an RPG must; an ADC team with LT-2 can
+always. (The front case is a tie, pen 24 = armour 24: retuning either number moves it to 0 or 0.5, so re-check this table when Ardent armour or LT-3 pen changes.) So an EDP team must flank an Ardent, or catch it side-on, as an RPG must; an ADC team with LT-2 can
 hit a Kordan from anywhere. **Taste call (lead):** which factions get top attack (western-style ADC and PSA
 here) is flavour, not realism; it lives in `units.csv`, one cell per team.
 
@@ -933,8 +933,8 @@ can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is
 
 ### 10.8 Tests the sim must pass
 Open plain unless said; outcomes off and hp 1,000,000 targets where a test needs survivors (§8.9 terms).
-- **T-ATGM-1 (flight time):** `atgm_command` shooter at (0, 0), stationary `adc_mbt` at (1000, 0): first
-  `Shot` at tick t, its `Hit` (or nothing on a miss) at t + 100, no `Hit` in between. `atgm_light`: t + 143.
+- **T-ATGM-1 (flight time):** a one-member unit armed only with `atgm_command` (test data, as T-VDM-4) placed exactly at (0, 0), stationary `adc_mbt` exactly at (1000, 0), so distance = 1,000.0 m (no squad spread): first
+  `Shot` at tick t, its `Hit` (or nothing on a miss) at t + 100, no `Hit` in between. `atgm_light`: t + 143 (`ceil(142.86)`; the test must not use a multi-member team, whose spread changes the distance).
 - **T-ATGM-2 (min range):** target at 79 m: no `Shot` from `atgm_command` in 600 ticks; at 80 m: shots.
 - **T-ATGM-3 (command loses in smoke):** as T-ATGM-1; on the launch tick a third squad drops discharger smoke
   midway so the line is blocked (opacity ≥ 1) by t + 100: `MissileLost`(guidance), no `Hit`, and the Rng
