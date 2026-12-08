@@ -765,6 +765,7 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
 	View.Pose = EPose::Dead;
 	View.DeadAs = bLying ? ESoldierAnim::Prone : ESoldierAnim::Kneel;
+	View.bHitAgain = false; // no stale flinch restart if a look-dev man is stood up again
 	View.Anim = ESoldierAnim::Count; // no clip of the living (a look-dev man made to stand again starts afresh)
 	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
 	ApplySideTint(View);
