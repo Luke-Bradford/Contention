@@ -14,7 +14,8 @@ enemy. The answer is the heavy machine gun, HE (mortars, tank guns) and suppress
 and has to run out into the open. Getting in and out is the risky moment: one man through the door every
 half second. Realistic in shape (doctrine: a squad per house, upper floors for observation, rifles do not
 go through masonry, the .50 does); fun first in the simplifications (no door data: any outside cell is a
-door; capacity from the footprint; whole squads only; **buildings are indestructible in M1**).
+door; capacity from the footprint; whole squads only; **buildings are indestructible in M1**; damage
+states 0–4 are designed in §19, #267, not built).
 
 ## 1. Terms
 | Term | Meaning |
@@ -54,7 +55,8 @@ only. Squad garrison state per squad: `None`, `Approaching` (order accepted, nob
 `Entering` (some inside, some outside), `Garrisoned` (every living member inside), `Exiting`.
 
 ## 3. Buildings on the map
-Computed once at map load, in integer maths; never changes in M1 (buildings are indestructible).
+Computed once at map load, in integer maths; never changes in M1 (buildings are indestructible). With
+building damage (§19, not built) floors and capacity follow the damage state (§19.4).
 
 **Map 01** (from an independent Python rasteriser of these rules; `T-BLD-1`):
 
@@ -229,7 +231,7 @@ as built (I for indirect rounds, the shooter for direct HE).
   centre; its scatter along the line of fire lands some rounds in the building (inside) and some short of
   the wall (outside). Tanks are good at emptying houses, as in reality.
 - **Buildings are indestructible in M1**: no damage state, no collapse, no rubble, no holes. The rule above
-  is the whole effect of HE on a garrison. (Building damage is §17.)
+  is the whole effect of HE on a garrison. (Building damage is designed in §19, #267; not built.)
 - **Vehicles** cannot enter buildings (building cells stay impassable to every mobility class).
 
 **Realism vs fun:** a mortar round on a roof bursts in the top floor; outside, walls stop nearly all
@@ -477,7 +479,8 @@ rates use 20,000 trials. Where a test needs an impact at an exact point it uses 
 | Reference runs | no reference run sends `Garrison`: behaviour unchanged; the new state changes every reference hash once (S2) and the `garrison` block the data hash (S1) |
 
 ## 17. Not in M1 (later issues)
-Building damage, collapse and rubble; holes blown by HE or breaching charges; door data in maps; clearing
+Building damage, collapse and rubble (designed in §19, #267: built after S3); holes blown by breaching
+charges (they join §19.3 when built); repair and clearing rubble (engineers; state 5); door data in maps; clearing
 a building room by room (assault, grenades, flamethrowers); enemy squads inside the same building;
 spawning a scenario force inside a building (a `garrison` field on `forces`, design follow-up); the
 opponent AI using buildings (`opponent-ai.md` follow-up); vehicles parking inside or behind buildings
@@ -502,3 +505,299 @@ Sim (role:sim):
    (§8; needs `indirect-fire.md` S1). T-BLD-3–6.
 
 Unreal (role:unreal, after S2): §13 (right-click order, cursor, men at windows, badge, labels, toasts).
+
+Building damage (S4 and its validator and Unreal issues): §19.15.
+
+## 19. Building damage (#267: designed, not built)
+*Hedge H3 of the global-warfare reconciliation (#260): a fixed data enum of damage states before any damage
+code exists. Until the sim issue (§19.15) lands, buildings stay indestructible and §1–18 hold as written.
+Numbers: `combat_rules.json` → `building_damage`. Background, sources and why each number:
+`docs/research/26-building-damage.md`.*
+
+Design aim: **HE wears a strongpoint down; it does not delete it in one shot.** Each hit on a house adds
+damage points; at fixed fractions the house moves to the next state, swapping its model (research 02 §4.3:
+state-swapped models are the truth, Chaos is cosmetic). Each state takes something away: first nothing but
+the look (a warning), then the upper floor, then most of the room and cover, then the house itself, which
+becomes a rubble field that infantry fight from as from a wall. Men already inside are never pushed out by
+lack of room: they crowd in (fun first); they are hurt only when part of the house comes down on them.
+Damage stays on the map between campaign battles (`campaign-battles.md` §2 `map_state`).
+
+### 19.1 States (a data enum; index = state number)
+| # | `id` | Reached at | What it means (presentation) | Rules (§19.4) |
+| --- | --- | --- | --- | --- |
+| 0 | `intact` | 0 % | as built | §1–18 unchanged |
+| 1 | `light` | 15 % | windows out, holes in the roof, scorched walls | none: a warning state |
+| 2 | `structural` | 40 % | roof or upper floor gone, big holes in the walls | one floor lost; weaker cover; HE inside worse |
+| 3 | `partial_collapse` | 70 % | half the house down, one storey of walls left | ground floor only, half the room; weaker cover again; a collapse roll for the men inside |
+| 4 | `ruined` | 100 % | a rubble field with wall stubs | not a building: its cells become walkable `ruin` cells (§19.7); a collapse roll; survivors are outside |
+| 5 | `cleared` | — | rubble bulldozed flat | **deferred to engineers**: not in the enum yet; ruin cells become open ground |
+
+The enum is append-only: ids and order are fixed by the schema, numbers are data.
+
+### 19.2 Data: `combat_rules.json` → `building_damage`
+| Key | Value | Meaning |
+| --- | --- | --- |
+| `points_per_cell_floor` | 1 | structure points SP(b) = `|cells(b)| × floors(b) × points_per_cell_floor` (intact floors, §1) |
+| `structure_per_hit` | `mortar_81` 8, `mortar_120` 24, `mortar_120_guided` 24, `howitzer_152` 45, `howitzer_155` 45, `rocket_122` 40, `cannon_105/120/125` 20, `agl_40` 0 | damage points one HE impact of that weapon adds (§19.3). A weapon not listed adds 0 |
+| `states[k].min_pct` | 0, 15, 40, 70, 100 | state k is reached when `100 × D(b) ≥ min_pct_k × SP(b)` |
+| `states[k].floors_lost` | 0, 0, 1, 0 | floors in state k (§19.4) |
+| `states[k].floors_cap` | —, —, —, 1 | optional cap on floors in state k |
+| `states[k].capacity_pct` | 100, 100, 100, 50 | share of the floor area still usable |
+| `states[k].cover` | —, —, `0.45 / 0.5 / 2 / 0.45 / 2.5`, `0.5 / 0.4 / 2 / 0.5 / 2.0` | garrison cover row (`hit_mult / block_chance / block_pen / supp_mult / recovery_mult`); absent = `garrison.cover` |
+| `states[k].he_inside` | —, —, 0.7, 0.8 | blast exposure for a burst in the man's own building; absent = `garrison.he_exposure.inside` (0.6) |
+| `states[k].collapse_kill` | 0, 0, 0, 0.2, 0.5 | chance each man inside is killed when b **reaches** state k |
+| `states[k].collapse_supp` | 0, 0, 20, 40, 60 | suppression points each surviving man inside gains when b reaches state k |
+| `ruin` | cover `heavy`, concealment 0.5, opacity 0.5, peek, foot ×3.0, wheeled —, tracked ×3.0 | the feature row of every cell of a ruined building (§19.7) |
+
+State 4 (`ruined`) has only `min_pct` (always 100), `collapse_kill` and `collapse_supp`; state 0 must be
+the identity (schema: no `cover`, no `he_inside`, `capacity_pct` 100, `floors_lost` 0, no collapse).
+
+### 19.3 Damage points
+Per building b: **D(b)**, an integer `0 ≤ D(b) ≤ SP(b)`, and **state(b)**, 0..4. Both start at 0 (or from
+the battle file, §19.10).
+
+**What adds points** (step 5, as each impact resolves): an HE blast at I (`indirect-fire.md` §3.6 indirect
+rounds, §4 direct HE: every `Impact` event) of weapon W, when `cell(I)` is a cell of b and `state(b) < 4`:
+```
+D(b) = min(SP(b), D(b) + structure_per_hit[W])        (0 if W is not listed)
+lastDamager(b) = (firer, W)                           (transient, this tick only: kill credit, §19.5)
+```
+A burst outside the footprint, even against the wall, adds nothing (the wall shields the house as it
+shields the men, `indirect-fire.md` §5.2). Small arms, MGs, autocannon, ATGMs and AP shot add nothing
+(holes, not structure; fun first: only HE knocks houses down). The breaching charge (`he.not_yet`) joins
+`structure_per_hit` when it is built. **No RNG draw**: points are fixed per hit.
+
+**The state** is recomputed only in the damage step (§19.5): `state(D)` = the highest k with
+`100 × D ≥ min_pct_k × SP` (integers; exact). It never goes down in a battle. So every rule in step 5 of a
+tick (shots, blasts, exposures) uses the state the building had at the start of the tick: the round that
+brings the roof down still meets the old roof.
+
+### 19.4 What each state does
+For state s of b (s ≤ 3; state 4 is §19.6):
+```
+floors_s(b)   = min(floors_cap_s, max(1, floors(b) − floors_lost_s))        (no cap if absent)
+capacity_s(b) = min(max_capacity, floor(|cells(b)| × 4 × floors_s(b) × capacity_pct_s / (100 × m2_per_soldier)))
+slots_s(b)    = |facade(b)| × floors_s(b)                                    (slots on floors 0..floors_s − 1)
+```
+| Rule | Where | In state s |
+| --- | --- | --- |
+| floors, slots, elevated | §1, §6.2, §7.2 | `floors_s`; only floors below it exist; elevated = floor ≥ 1 as before (a house that lost its upper floor has nobody elevated) |
+| capacity | §3, §4 rule 2, §5.2 | `capacity_s`, used by the first-entry check and the read API. **Only entries check it**: men already inside stay when it falls below occupants (they crowd in; §19.5 puts them on the floors left) |
+| cover row | §7.3 | `states[s].cover` if present, else `garrison.cover` |
+| HE inside | §8 | `states[s].he_inside` if present, else `garrison.he_exposure.inside`; outside unchanged (0.15), suppression `m` unchanged (1 inside, else the state's cover `supp_mult`) |
+| door cells, facade | §1 | unchanged (a door is any outside cell; a ruin has none, §19.6) |
+| walkability, LOS, concealment | `maps.md` §4, `combat.md` §1.2, §3.1 | unchanged: building cells stay impassable, opacity 1, concealment 0.5 |
+
+**Map 01** (from the independent oracle in `docs/research/26-building-damage.md` §4; SP, the damage points that reach states 1–4, and
+capacity / floors / slots in states 0–3):
+
+| b | id | SP | D for 1 / 2 / 3 / 4 | state 0 | state 1 | state 2 | state 3 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | farmhouse | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
+| 1 | farm_barn | 300 | 45 / 120 / 210 / 300 | 24 / 2 / 92 | 24 / 2 / 92 | 15 / 1 / 46 | 7 / 1 / 46 |
+| 2 | farm_shed | 48 | 8 / 20 / 34 / 48 | 4 / 1 / 24 | 4 / 1 / 24 | 4 / 1 / 24 | 2 / 1 / 24 |
+| 3 | village_house_1 | 132 | 20 / 53 / 93 / 132 | 13 / 2 / 60 | 13 / 2 / 60 | 6 / 1 / 30 | 3 / 1 / 30 |
+| 4 | village_house_2 | 126 | 19 / 51 / 89 / 126 | 12 / 2 / 56 | 12 / 2 / 56 | 6 / 1 / 28 | 3 / 1 / 28 |
+| 5 | village_church | 384 | 58 / 154 / 269 / 384 | 24 / 3 / 132 | 24 / 3 / 132 | 24 / 2 / 88 | 6 / 1 / 44 |
+| 6 | village_house_3 | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
+| 7 | village_house_4 | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
+| 8 | village_shop | 168 | 26 / 68 / 118 / 168 | 16 / 2 / 68 | 16 / 2 / 68 | 8 / 1 / 34 | 4 / 1 / 34 |
+| 9 | village_house_5 | 150 | 23 / 60 / 105 / 150 | 15 / 2 / 56 | 15 / 2 / 56 | 7 / 1 / 28 | 3 / 1 / 28 |
+| 10 | village_workshop | 135 | 21 / 54 / 95 / 135 | 13 / 1 / 44 | 13 / 1 / 44 | 13 / 1 / 44 | 6 / 1 / 44 |
+
+The church keeps two floors (and its observers) through `structural`: it is the last post in the village
+to lose its view. Every map 01 building has facade cells ≥ its intact capacity, so a full garrison always
+fits on the ground floor (validator, §19.15).
+
+### 19.5 The damage step (step 6, after the tick's hits and casualty points are applied)
+For each building b in index order with `state(D(b)) > state(b)`; let s = state(D(b)):
+1. `state(b) = s`; emit **`BuildingDamaged`** (b, s). One event even if states were skipped (0 → 3).
+2. **Collapse roll**, if `collapse_kill_s > 0`: for each living soldier inside b, in soldier index order,
+   one draw `rng.unit()`; `< collapse_kill_s` → he is killed outright (hp 0 whatever his hp), emit `Kill`
+   (firer, victim, W) from `lastDamager(b)`. Only state s's chance is used, even when states were skipped (a
+   house that goes 0 → 4 in one tick rolls 0.5 once, not 0.2 and then 0.5). These deaths give no casualty
+   points (step 3 is the shock instead).
+3. Every surviving soldier inside gains `collapse_supp_s` points (as an apply-step gain: then capped at
+   `suppression.cap`; no `supp_mult`; `lastThreat` unchanged). States and breaking follow in step 7 as
+   built, so a squad shaken by a collapse can break and run out (§9).
+4. If s ≤ 3 (**floors lost**): every soldier inside whose `slotFloor ≥ floors_s(b)` gets
+   `slotFloor = floors_s(b) − 1`, same cell (he drops to the floor below; two men may now hold one slot).
+   Then every squad in `Entering` or `Garrisoned` in b, in squad index order, **reslots now** by §6.3
+   steps 2–4 with Q unchanged, with one addition to step 3: when two members hold the same slot of T, the
+   lower member index keeps it. Every man whose slot changed in this step (by the drop or the reslot) gets
+   `cooldown = max(cooldown, round(reslot_hold_s × 20))` (40). `Exiting` squads are not reslotted: their
+   men keep their (maybe shared) slots until they are out.
+5. If s = 4: **the ruin** (§19.6).
+
+`slots_s ≥ facade ≥ intact capacity ≥ occupants` (validator), so the reslot always has a slot per man.
+
+### 19.6 Ruined (state 4)
+In the damage step, after the collapse roll and the points:
+- Every cell of b becomes a **ruin cell** (§19.7) for LOS, cover, concealment and movement; the grid's
+  movement costs for those cells are rebuilt (`maps.md` §4 with the `ruin` row; path data that caches
+  costs is refreshed). The map's feature stays `building`: ruin is a property of the building's state.
+- Every living soldier inside: slot cleared (`slotBuilding` none); he stays where he is (his slot cell
+  centre, now a walkable ruin cell) and is an ordinary soldier from now on.
+- Every squad whose `garrisonBuilding` is b, in squad index order:
+  - `Approaching`: emit `OrderDropped` (squad, Garrison); state `None`; it halts (takes cover,
+    `formations.md` §11.2 rule 2, as a `Stop`).
+  - `Entering` or `Garrisoned`: state `None`; emit `GarrisonExited` (squad, b); it halts (takes cover); its
+    stragglers stop walking to D. Men in the ruin find cover where they stand (a ruin cell is heavy cover).
+  - `Exiting`: state `None`; emit `GarrisonExited` (squad, b); the stored order starts now as if the last
+    man were out (§10.2): a move or fall-back runs; a stored Garrison starts its approach; Stop halts.
+- From now on b has floors 0, capacity 0 and no doors: a `Garrison` on it is refused at the command step
+  (§4 rule 2). `buildingAt(cell)` still returns b (it is still that building, ruined).
+
+### 19.7 The `ruin` cell
+A ruin cell uses `building_damage.ruin` in place of the `building` feature row everywhere a feature row is
+read: **cover heavy** (`combat.md` §3.1, as a wall: the man behind a wall stub), **concealment 0.5**,
+**opacity 0.5 with peek** (two ruin cells block sight; a man in the rubble sees out and is seen, like a
+hedge), movement **foot ×3.0** (climbing over rubble), **wheeled impassable**, **tracked ×3.0** (a tank
+can crawl over a ruin, slowly). Not elevated (no floors). A cover seeker may pick ruin cells as cover cells
+(`formations.md` §11.4: a feature cell). Smoke, terrain under the cell and everything else as built.
+
+**Realism vs fun:** real ruins are among the best infantry positions there are (Stalingrad, Cassino), and
+CoH players expect them to be. Heavy cover in rubble keeps a ruined village worth fighting for; losing the
+roof, the upper floor and the garrison's protection is the price.
+
+### 19.8 Order of a tick (adds to §11)
+5. Shots and impacts: HE impacts add damage points to D(b) (§19.3); exposures use `state(b)` as it was at
+   the start of the tick.
+6. Apply (as built); then **the damage step** (§19.5) for each building in index order.
+7. Decay, states, broken/rallied as built (collapse points included).
+
+### 19.9 State, events, read API, hash
+- **Per building (state, hashed in `World::stateHash()`):** `damage` D(b) and `state` (b). SP(b) and the
+  per-state floors and capacity are derived (static map data + `building_damage`), not stored.
+  `lastDamager` is transient (set and used inside one tick), not hashed.
+- **Events** (output only): `BuildingDamaged` (b, new state). Collapse deaths are `Kill`; ruin exits are
+  `GarrisonExited` / `OrderDropped` as above.
+- **RNG:** one draw per man inside, only on reaching a state with `collapse_kill > 0`. Nothing else.
+- **Read API:** `buildingState(b)` (0..4), `buildingDamage(b)` (D), `buildingStructure(b)` (SP);
+  `buildingFloors(b)` and `buildingCapacity(b)` return the current state's values (0 when ruined);
+  `isRuinCell(cell)` for the drawing and the debug overlay.
+- **Data hash:** the `building_damage` block joins `DataTables::contentHash()` when the sim reads it.
+- **Reference hashes:** the new per-building state is hashed unconditionally, so every World hash moves
+  once (as garrison S2 did). Runs where HE lands in a building also play out differently from then on
+  (the map 01 runs with mortars and tank HE: `map 01 battle`, `hold_wall`, `AI vs AI`, `village garrison`
+  probably; the lead re-records them).
+
+### 19.10 Damage between battles (campaign, `campaign-battles.md` §2, §9.1, §12.2)
+- **Battle file:** optional `buildings[]` of `{id, damage}` (`battle.schema.json`): the `map_state` damage
+  of each building that has any. At load: `D(b) = min(damage, SP(b))`, `state(b) = state(D)`, with **no
+  event, no collapse roll, no points**; a building loaded ruined has ruin cells from tick 0 and cannot be
+  garrisoned (a `forces[].garrison` naming it is a load error, as an unknown building). An id that is not a
+  building of the map is a load error.
+- **Battle result:** `buildings[]` = every building with `D(b) > 0`, `{id, damage: D(b)}`. The campaign
+  stores it back in the region's `map_state`.
+- **No repair in v1.** Damage only grows. Repair (engineers, supply points, turns) and `cleared` (state 5)
+  are later engineer work; until then a ruined village stays ruined for the rest of the campaign. That is
+  the point of fighting over the same map: the third battle for Brodek is fought in the rubble of the first
+  two.
+
+### 19.11 What the player sees (adds to §13; Unreal)
+- **Model swap** on `BuildingDamaged`: one mesh per state per building asset (intact, light, structural,
+  partial collapse, ruined); at the swap a dust burst and falling debris (cosmetic Chaos allowed for state 3
+  and 4 only, then the static mesh; research 02 §4.3). The ruin draws as rubble with wall stubs over exactly
+  the building's cells. State at load is drawn without the burst.
+- **Building badge** gains a damage pip for any building the player can see (own or enemy): none, then 1–3
+  cracks for states 1–3; ruins have no badge. The `9/14` count uses the current capacity, so a damaged
+  house shows `9/6` (over room: in red).
+- **Cursor:** `6 room` from the current capacity; a ruin shows no enter cursor (it is ground).
+- **Toasts:** `village_house_1 collapsed` (yellow) when an own garrison's building reaches state 3 or 4;
+  `Rifle Squad 2 lost 3 men in the collapse` (red) when collapse kills hit an own squad.
+- **Debug overlay:** D / SP and the state number per building.
+
+### 19.12 Worked examples (map 01, village_house_1: SP 132, states at 20 / 53 / 93 / 132)
+- **An 81 mm mission:** 10 rounds at the house, final spread 12 m on a 16 × 8 m house: if 3 land in the
+  footprint (24 points, `light`). The garrison is suppressed, the house looks hit, nothing else changes.
+  Seven hits in the footprint make it `structural`, 12 `partial_collapse`, 17 `ruined`: the 81 mm is a
+  suppressor, not a demolisher.
+- **A tank firing HE:** 20 points a round: round 1 `light`, round 3 (60) `structural`, round 5 (100)
+  `partial_collapse`, round 7 (140 → 132) `ruined`. A tank empties a house in about a minute of firing.
+- **A 155 mm battery:** 45 a hit: hit 1 `light`, hit 2 (90) `structural`, hit 3 (135 → 132) `ruined`
+  (it skips state 3; one 0.5 collapse roll).
+- **The garrison of §14.1 (9 men) when the house goes `structural`:** upper floor gone; the men on floor 1
+  drop to floor 0 and the squad reslots on the 30 ground-floor slots; each man +20 points and 2 s without
+  firing if his slot changed. Capacity is now 6: the MG team of §14.1 can no longer come in, but nobody is
+  pushed out. GPMG at 300 m: 0.19 × 0.45 × 0.5 = **0.043** to hurt per shot (was 0.030). Nobody upstairs:
+  the hedge the garrison saw over now blocks.
+- **…then `partial_collapse`:** expected 9 × 0.2 = 1.8 dead; survivors +40 (a man already at 25 is pinned
+  at 65). Capacity 3. GPMG: 0.19 × 0.5 × 0.6 = **0.057**: no better than a wall.
+- **…then `ruined`:** expected half the survivors dead; the rest +60 (pinned), standing in rubble with heavy
+  cover, `GarrisonExited`. The house is now a rubble field infantry can walk into and fight from, a tank can
+  crawl over and a truck cannot cross.
+
+### 19.13 Tests the sim must pass (T-BLD, damage)
+B0 of §15: 60 cells, floors 2, **SP 120**; states at D = **18 / 48 / 84 / 120**; capacity / floors / slots
+12 / 2 / 56, 12 / 2 / 56, **6 / 1 / 28**, **3 / 1 / 28**. Impacts use the T-HE hook (`indirect-fire.md`
+§10), one per tick unless stated. The sim lane also adds a test-only way to add P damage points to b in
+step 5 for firer F and weapon W (it must use the same code as an impact's points, §19.3): "hook P".
+- **T-BLD-13 (points and states):** empty B0. `mortar_81` impacts at (111, 107) (cell (55, 53), in B0):
+  D after 1, 2, 3, 5, 6, 10, 11, 14, 15 impacts = 8, 16, 24, 40, 48, 80, 88, 112, 120; state 0, 0, 1, 1,
+  2, 2, 3, 3, 4; one `BuildingDamaged` at impacts 3 (state 1), 6 (2), 11 (3), 15 (4). A 16th impact: D
+  stays 120, no event. An impact at (111, 117) (outside) or any number of `agl_40` impacts in B0: D
+  unchanged. `howitzer_155`: 1 impact → D 45, state 1; 2 → D 90, state 3 with one event (state 3);
+  3 → D 120, state 4. Two `howitzer_155` impacts **on the same tick** from 0: one event, state 3.
+- **T-BLD-14 (capacity and floors):** B0 at hook 48 (state 2): `buildingFloors(0)` = 1,
+  `buildingCapacity(0)` = 6; T-BLD-4's hedge LOS from (55, 55) to (55, 70) is blocked for a man inside
+  (no one elevated). A 9-man squad's `Garrison` is dropped at the door (9 > 6); a 6-man squad enters, its
+  slots all floor 0. At hook 84 (state 3): capacity 3.
+- **T-BLD-15 (floor lost with a man inside):** the man of T-BLD-2 (slot (55, 55) floor 1), hook 48 on tick
+  t: `BuildingDamaged` (0, 2) on tick t; his slot is (55, 55) floor 0, position (111, 111) unchanged; his
+  suppression rises by exactly 20; `cooldown ≥ 40`; the RNG is not advanced (a twin run without the hook
+  has the same RNG state after tick t). With the 4-man squad of T-BLD-2: after the hook its four slots are
+  the first four of the slot order on floor 0 only (the test computes them from `squadCoverThreat`).
+- **T-BLD-16 (collapse rates):** 20,000 trials, each the T-BLD-2 man (1,000 hp) garrisoned in a fresh B0:
+  hook 84 → `Kill` / trials = 0.2 ± 0.01 and survivors +40 points; hook 120 from 0 → 0.5 ± 0.01 (one draw
+  per man, not two); hook 48 → no `Kill`, no draw. Kill credit: the `Kill` names the hook's firer F.
+- **T-BLD-17 (ruin):** with `states[4].collapse_kill` set to 0 in the test's rules, the 4-man squad of
+  T-BLD-2 garrisoned; hook 120 on tick t: state 4; on tick t all 4 alive, `soldierSlot` none, positions
+  unchanged, squad garrison state `None`, `GarrisonExited` (squad, 0), suppression +60 each (pinned); the
+  squad has halted (`moving` false). B0's cells: foot cost `round(1.2 × 3.0 × 16)` = 58, tracked
+  `round(1.4 × 3.0 × 16)` = 67, wheeled impassable. `los((45, 52), (65, 52))` = 10 × 0.5 = **5.0**
+  (blocked); `los((55, 52), (55, 70))` = **0.5** (clear: (55, 53) and (55, 54) are within 2 cells of the
+  end and peek; (55, 55) adds 0.5). `Garrison` at (110, 106) → `OrderDropped` at the command step;
+  `buildingCapacity(0)` = 0, `buildingFloors(0)` = 0, `buildingState(0)` = 4, `isRuinCell((55, 53))`.
+  A squad `Approaching` B0 at tick t gets `OrderDropped` (squad, Garrison) and halts; an `Exiting` squad
+  with a stored `Move` has every man out and starts the move on tick t (movement runs after the damage step).
+- **T-BLD-18 (persistence):** a battle (or test) load with B0 damage 90: state 3 at tick 0, no event, no
+  draw, capacity 3; damage 500: D = 120, state 4, ruin cells at tick 0, a force with `garrison` B0 is a load
+  error. After T-BLD-13's 6 impacts, the result's `buildings` is `[{id of B0, damage: 48}]`; an undamaged
+  building is not listed.
+- **T-BLD-19 (exposures and cover by state):** the T-BLD-2 man in B0 loaded at damage 48 (state 2, he is on
+  floor 0): a `mortar_81` impact at (111, 107), d = 4: p = 14/15 × 0.7 = **0.6533**; the T-BLD-5 rifle:
+  (`Hit` + `CoverHit`) / shots = 0.3473 × 0.45 = **0.1563** ± 0.01, `CoverHit` share 0.5 ± 0.02. Loaded at
+  84 (state 3): p = 14/15 × 0.8 = **0.7467**; rifle 0.3473 × 0.5 = **0.1737** ± 0.01, share 0.4 ± 0.02.
+  Loaded at 112 (state 3): the impact that brings D to 120 still uses p = 0.7467, then the ruin.
+- **T-BLD-20 (determinism):** T-BLD-12's scenario with B0 loaded at damage 100, so the mortar ruins it
+  mid-fight: two runs give the same hash; `fromReplay` matches; Linux = Windows.
+
+### 19.14 Edge cases
+| Case | Rule |
+| --- | --- |
+| Building reaches a state while a squad is `Entering` | inside men drop floors and reslot (§19.5 step 4); stragglers keep coming in (the room check was made at the first entry, §5.2) |
+| Occupants above the new capacity | nobody leaves; new squads are refused at the door until occupants fall below |
+| Two impacts in two buildings on one tick | each building's D grows; damage step in building index order |
+| One impact cell in two buildings | impossible: buildings never share a cell (§1) |
+| A man killed by the blast and by the collapse | the blast kill (step 6 apply) comes first; dead men get no collapse draw |
+| Exiting man on a lost floor | drops to the floor below (may share a slot), leaves by the door step as built |
+| Ruin while the squad is broken inside (§9, no `lastThreat`) | out in the rubble, still broken; it rallies as in the open |
+| Ruin cells and capture points | as any cell: men in the rubble hold a point as usual (no slot positions any more) |
+| Tank on ruin cells | allowed (tracked ×3.0): it is not inside a building; nothing else changes |
+| Smoke over a ruin | adds its opacity as built |
+| Reference runs | §19.9 |
+
+### 19.15 Build order
+**Validator (role:lead):** `structure_per_hit` keys are `he.weapons` keys; `min_pct` strictly ascending
+(the schema fixes 0 and 100); every building of every map has `|facade| ≥` its intact capacity (§19.5);
+battle files: `buildings[].id` is a building of the map, at most once.
+
+**Sim (role:sim), after S3 (#227):** S4 building damage: D and state, points from impacts, damage step,
+collapse rolls, floor drop and reslot, ruin cells (LOS, cover, concealment, costs), read API, hash, battle
+file `buildings` in and out (with the campaign loader, #282–#285, whichever lands second does the
+wiring). T-BLD-13–20.
+
+**Unreal (role:unreal), after S4:** §19.11 (model per state, swap burst, rubble, badge pips, cursor,
+toasts, overlay). Until a dressed building has five meshes, the grey box draws states 1–3 as the block
+with the top floor (and for state 3 half the block) cut away, and the ruin as a low rubble slab.

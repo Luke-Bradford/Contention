@@ -159,6 +159,19 @@
       "items": {"$ref": "#/$defs/point"},
       "description": "Fighting positions kept in the region's map_state from earlier battles (cell = point div 2)."
     },
+    "buildings": {
+      "type": "array",
+      "description": "Building damage kept in the region's map_state from earlier battles (#267, buildings.md section 19.10). Optional; a building not listed is undamaged. Validator (planned): each id is a building feature of the map, at most once.",
+      "items": {
+        "type": "object",
+        "required": ["id", "damage"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "A building feature id of the map."},
+          "damage": {"type": "integer", "minimum": 1, "description": "Damage points D(b); clamped to the building's structure points at load."}
+        }
+      }
+    },
     "intel": {
       "type": "array",
       "items": {
