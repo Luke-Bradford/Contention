@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <span>
 
 #include "simcore/hash.h"
@@ -35,6 +36,18 @@ std::uint32_t shotTicks(Scalar roundsPerMinute, Scalar cooldownMult) {
 // heading h is (h.y, -h.x): heading north {0, 1} has east {1, 0} on its right. No trigonometry.
 Vec2 toWorld(Vec2 local, Vec2 heading) {
     return Vec2{heading.y, -heading.x} * local.x + heading * local.y;
+}
+
+// vehicles.md 10.7 (#386): a SpawnSquad's heading, normalised. Commands are a boundary (they may come from a
+// player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1). Scaled by
+// its largest component first, so huge or tiny finite headings neither overflow nor underflow the square.
+Vec2 spawnHeading(Vec2 h) {
+    // Each component is checked: std::max(1, NaN) returns 1, so checking only the max would let {1, NaN} in.
+    if (!std::isfinite(h.x) || !std::isfinite(h.y)) return {0, 1};
+    const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
+    if (!(m >= std::numeric_limits<Scalar>::min())) return {0, 1}; // zero or denormal
+    const Vec2 s{h.x / m, h.y / m}; // divide, not multiply by 1 / m: no reciprocal to overflow
+    return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
 
 Scalar dot(Vec2 a, Vec2 b) {
@@ -216,10 +229,10 @@ void World::apply(const Command& cmd) {
     case CommandType::SpawnSquad:
         // A unit type the data does not have is ignored, like an order for another player's squad.
         if (cmd.unitType == kNoUnitType)
-            spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType);
+            spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
         else if (config_.data && cmd.unitType < config_.data->units.size())
             spawnSquad(cmd.player, cmd.target, std::uint32_t(config_.data->units[cmd.unitType].size),
-                       cmd.unitType);
+                       cmd.unitType, spawnHeading(cmd.heading));
         break;
     case CommandType::Move:
         // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type. The pace is the
@@ -465,13 +478,15 @@ Vec2 World::restPoint(std::uint32_t i) const {
 // Typed squads take hp and weapons from the unit row. Everyone carries the first weapon; each further
 // weapon goes to one of the last members (a 9-man squad with rifle;lmg is 8 rifles and 1 LMG). A
 // one-crew vehicle uses only its first (main) weapon for now.
-void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType) {
+void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType,
+                       Vec2 heading) {
     const UnitDef* def = unitType == kNoUnitType ? nullptr : &config_.data->units[unitType];
     const std::size_t nWeapons = def ? def->weapons.size() : 0;
     const std::uint32_t extras =
         nWeapons > 1 && count > 1 ? std::min<std::uint32_t>(std::uint32_t(nWeapons - 1), count - 1) : 0;
     Squad squad;
     squad.owner = player;
+    squad.heading = heading; // vehicles.md 10.7: formation slots and vehicle hulls face it from tick 0
     squad.destination = centre;
     squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
     // combat.md 6.1: smoke from the unit type, its override first, then its class; generic spawns carry none.
