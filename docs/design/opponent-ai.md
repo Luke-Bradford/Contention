@@ -482,8 +482,8 @@ the AI's commands, not its settings. `Commander::stateHash()` includes the level
 Terrain analysis and influence maps (safest approach, choosing hedges and walls to stand behind: cover at
 halts already does the last few metres); more than one attack group; recon and scout jobs; return-fire
 ambushes; buildings; reinforcements and resources; using tickets and the clock (the AI reads the point
-count, §5.6, but not the ticket bars or the time left: at 1–1 with fewer tickets it does not attack); difficulty levels other than `normal`; personalities. Each
-is data or one more job later.
+count, §5.6, but not the ticket bars or the time left: at 1–1 with fewer tickets it does not attack);
+difficulty levels other than `normal`; personalities. Each is data or one more job later.
 
 ## 11. Worked example: map 01, AI as EDP (player 1), passive ADC
 Demo forces (`scenario_demo.json`): EDP squads 7–10 rifle at (180, 964), (400, 964), (640, 964),
@@ -874,7 +874,9 @@ commanders sat still with nothing happening for the last 5 minutes.
 | + even (1–1) counts as ahead for both | 58 / 42 / 0 | 78 | 58 (6:15) | 8 | 17:28 |
 
 "Village retaken" = matches where the village was captured twice or more. No squad has more than 2/3 of a
-match's kills in any row (highest 0.48). The chosen rule's split on seeds 1–20 / 21–40 is 13 / 7 and 11 / 9.
+match's kills in any row (highest 0.48, "without 1"; the chosen rule 0.42). The chosen rule's split on
+seeds 1–20 / 21–40 is 13 / 7 and 11 / 9. "Main" is a run of `f1a4942` itself: seed 1 there is EDP on
+tickets at 21,600, the same as on `fea7ce9` (`slice.md` §9.1).
 
 **Reading.** Each half does one job. The counter-attack (behind) makes the village change hands again (8 →
 16) but alone barely shortens the quiet tail (92 → 86): the side behind attacks once with its holders and
@@ -886,12 +888,17 @@ not over after the village fight, the side with more men alive gets a second cha
 (9-man squads; #327 found EDP wins the village race). Both are inside #327's bound (each side ≥ 35% of
 decided matches) and no number is re-tuned for it.
 
-**What is left** (the 28 quiet tails of the chosen rule, each looked at): **15** end on tickets with the
-side behind spent: at the start of the tail, in 13 of the 28 neither side has a line squad of 2 or more men,
-only 1-man remnants, mortars and vehicles, which cannot take a point (`scenarios.md` §3.1). That is the end
-of the fight, not an AI that gave up. **13** run to the 30-minute limit at **even** standing, 1–1 with
-the village never taken or neutral again, both sides holding their near point (seed 58: farm ADC, ridge EDP,
-village neutral from 5:00 to 30:00, ADC wins on time 300 to 296). §5.6 does nothing at even standing by
+**What is left** (the 28 quiet tails of the chosen rule, each looked at; 15 + 13 = 28):
+- **15 end on tickets.** At the start of the tail, in 11 of them neither side has a line squad of 2 or more
+  men, only 1-man remnants, mortars and vehicles, which cannot take a point (`scenarios.md` §3.1); in the
+  other 4 one side has one or two such squads. That is the end of the fight, not an AI that gave up.
+- **13 run to the 30-minute limit** (all 13 of the chosen rule's time-limit matches), each quiet for its
+  last 15–22 minutes. A side behind on points bleeds 300 tickets in at most 10 minutes (`scenarios.md` §4),
+  so a match that stays unchanged that long and still reaches 30:00 is at **even** standing: 1–1, both sides
+  holding their near point, the village never taken or neutral again (seed 58: farm ADC, ridge EDP, village
+  neutral from 5:00 to 30:00, ADC wins on time 300 to 296).
+
+ §5.6 does nothing at even standing by
 design; two forms were measured and not adopted: "even with a neutral point left" releases holders too
 (39 / 61, quiet tails 52: both sides strip their near points during the opening race), and the same only
 while the attack group is empty (51 / 49, quiet tails 22, time-limit matches 11: inside the noise for a

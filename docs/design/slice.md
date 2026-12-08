@@ -324,10 +324,12 @@ Measured on a scratch build with the rule (full ablation: `opponent-ai.md` §14.
 | **with §5.6** | **53 / 47 / 0** | **52** | **28** | **14** | **17:58** | **18 / 69 / 13** |
 
 Seeds 1–20 / 21–40 with §5.6: 13 / 7 and 11 / 9. Each side still wins at least 35% of decided matches
-(EDP 47%), no squad has more than 2/3 of a match's kills (highest 0.42). Seed 1 turns into a comeback: ADC
-retakes the village at 16,495 and wins on tickets at 28,480 (`opponent-ai.md` §5.6's worked example). §6's
-"match ends" row stays as measured on main until the sim change lands (#347); with it the median is 17:58
-and 13 of 100 matches reach 30:00, all 1–1 stalemates that §5.6 leaves alone (#348).
+(EDP 47%), no squad has more than 2/3 of a match's kills (highest 0.42 with §5.6; 0.48 is the highest of
+any variant in `opponent-ai.md` §14.6). Seed 1 turns into a comeback: ADC retakes the village at 16,495
+and wins on tickets at 28,480 (`opponent-ai.md` §5.6's worked example; on main, EDP wins on tickets at
+21,600). §6's "match ends" row stays as measured on main until the sim change lands (#347); with it the
+median is 17:58 and 13 of 100 matches reach 30:00, all at even standing (1–1 for their last 15–22 minutes,
+`opponent-ai.md` §14.6), which §5.6 leaves alone (#348).
 
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,
