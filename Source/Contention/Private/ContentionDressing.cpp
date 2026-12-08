@@ -192,90 +192,14 @@ private:
 	TerrainClass Terr(int32 X, int32 Y) const { return Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y)); }
 	bool In(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < W && Y < H; }
 
-	// Chamfer distance (m) from every cell to the nearest cell where Source holds, capped at MaxCells.
 	template <typename F> TArray<float> Distance(F Source, int32 MaxCells) const
 	{
-		const float Inf = (MaxCells + 1) * CellM;
-		TArray<float> D;
-		D.Init(Inf, W * H);
-		for (int32 Y = 0; Y < H; ++Y)
-		{
-			for (int32 X = 0; X < W; ++X)
-			{
-				if (Source(X, Y))
-				{
-					D[Y * W + X] = 0.f;
-				}
-			}
-		}
-		const float Diag = CellM * UE_SQRT_2;
-		for (int32 Pass = 0; Pass < 2; ++Pass)
-		{
-			const int32 Step = Pass == 0 ? 1 : -1;
-			for (int32 Y = Pass == 0 ? 0 : H - 1; Y >= 0 && Y < H; Y += Step)
-			{
-				for (int32 X = Pass == 0 ? 0 : W - 1; X >= 0 && X < W; X += Step)
-				{
-					float& V = D[Y * W + X];
-					for (const FIntPoint N : {FIntPoint(-Step, 0), FIntPoint(0, -Step), FIntPoint(-Step, -Step), FIntPoint(Step, -Step)})
-					{
-						const int32 Nx = X + N.X, Ny = Y + N.Y;
-						if (In(Nx, Ny))
-						{
-							V = FMath::Min(V, D[Ny * W + Nx] + (N.X != 0 && N.Y != 0 ? Diag : CellM));
-						}
-					}
-				}
-			}
-		}
-		return D;
+		return DistanceField(W, H, Source, MaxCells);
 	}
 
 	TArray<FIntPoint> AreaCells(const FArea& Area) const
 	{
-		TArray<FIntPoint> Cells;
-		TSet<FIntPoint> Seen;
-		auto AddAll = [&](const TArray<FIntPoint>& From) {
-			for (const FIntPoint& C : From)
-			{
-				if (!Seen.Contains(C))
-				{
-					Seen.Add(C);
-					Cells.Add(C);
-				}
-			}
-		};
-		for (const FString& Id : Area.TerrainIds)
-		{
-			if (const TArray<FIntPoint>* C = Layout.Cells.Find(Id))
-			{
-				AddAll(*C);
-			}
-		}
-		for (const FString& Id : Area.FeatureIds)
-		{
-			if (const TArray<FIntPoint>* C = Layout.Cells.Find(Id))
-			{
-				AddAll(*C);
-			}
-		}
-		for (const FString& Class : Area.TerrainClasses)
-		{
-			TArray<FIntPoint> Match;
-			for (int32 Y = 0; Y < H; ++Y)
-			{
-				for (int32 X = 0; X < W; ++X)
-				{
-					if (Class == TEXT("open") && Terr(X, Y) == TerrainClass::Open && Feat(X, Y) == Feature::None)
-					{
-						Match.Add(FIntPoint(X, Y));
-					}
-				}
-			}
-			AddAll(Match);
-		}
-		Cells.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; });
-		return Cells;
+		return ContentionDressing::AreaCells(Area, Layout, Grid);
 	}
 
 	// Keep-clear rules for rigid objects (map01-dressing.md 2.6): no road, track, water, feature or building cell; one
@@ -448,6 +372,7 @@ private:
 				continue; // track_ridge has no pole line (dressing.json tracks: track_farm only)
 			}
 			const float HalfRoadM = (Layout.HalfWidthCells.FindRef(Id) + 0.5f) * CellM;
+			const int32 PoleLine = NextPoleLine++;
 			TArray<float> Offsets;
 			if (Item.Asset == TEXT("tree_lime_avenue"))
 			{
@@ -490,6 +415,12 @@ private:
 						}
 						Emit(D, R, P);
 						Taken[Y * W + X] = true;
+						if (Item.Asset == TEXT("power_pole"))
+						{
+							// Wires run pole to pole along this line (#293): number the line, and turn the crossarm across it.
+							Out.Instances.Last().Line = PoleLine;
+							Out.Instances.Last().YawDeg = FMath::RadiansToDegrees(FMath::Atan2(U.Y, U.X)) + 90.f;
+						}
 						if (Item.Asset == TEXT("power_pole") && Terr(X, Y) == TerrainClass::Urban)
 						{
 							// Street lamps hang on the west-side poles in the village (dressing.json village).
@@ -590,9 +521,94 @@ private:
 	const int32 H;
 	TArray<bool> Taken;
 	TArray<float> BuildingDistance;
+	int32 NextPoleLine = 0;
 	FScatter Out;
 };
 } // namespace
+
+TArray<FIntPoint> AreaCells(const FArea& Area, const FMapLayout& Layout, const simcore::GameplayGrid& Grid)
+{
+	const int32 W = static_cast<int32>(Grid.width()), H = static_cast<int32>(Grid.height());
+	TArray<FIntPoint> Cells;
+	TSet<FIntPoint> Seen;
+	auto AddAll = [&](const TArray<FIntPoint>& From) {
+		for (const FIntPoint& C : From)
+		{
+			if (!Seen.Contains(C))
+			{
+				Seen.Add(C);
+				Cells.Add(C);
+			}
+		}
+	};
+	for (const TArray<FString>* Ids : {&Area.TerrainIds, &Area.FeatureIds})
+	{
+		for (const FString& Id : *Ids)
+		{
+			if (const TArray<FIntPoint>* C = Layout.Cells.Find(Id))
+			{
+				AddAll(*C);
+			}
+		}
+	}
+	for (const FString& Class : Area.TerrainClasses)
+	{
+		TArray<FIntPoint> Match;
+		for (int32 Y = 0; Y < H && Class == TEXT("open"); ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				const uint32 UX = static_cast<uint32>(X), UY = static_cast<uint32>(Y);
+				if (Grid.terrainAt(UX, UY) == TerrainClass::Open && Grid.featureAt(UX, UY) == Feature::None)
+				{
+					Match.Add(FIntPoint(X, Y));
+				}
+			}
+		}
+		AddAll(Match);
+	}
+	Cells.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y != B.Y ? A.Y < B.Y : A.X < B.X; });
+	return Cells;
+}
+
+TArray<float> DistanceField(int32 W, int32 H, TFunctionRef<bool(int32, int32)> Source, int32 MaxCells)
+{
+	const float Inf = (MaxCells + 1) * CellM;
+	TArray<float> D;
+	D.Init(Inf, FMath::Max(W * H, 0));
+	auto In = [&](int32 X, int32 Y) { return X >= 0 && Y >= 0 && X < W && Y < H; };
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		for (int32 X = 0; X < W; ++X)
+		{
+			if (Source(X, Y))
+			{
+				D[Y * W + X] = 0.f;
+			}
+		}
+	}
+	const float Diag = CellM * UE_SQRT_2;
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		const int32 Step = Pass == 0 ? 1 : -1;
+		for (int32 Y = Pass == 0 ? 0 : H - 1; Y >= 0 && Y < H; Y += Step)
+		{
+			for (int32 X = Pass == 0 ? 0 : W - 1; X >= 0 && X < W; X += Step)
+			{
+				float& V = D[Y * W + X];
+				for (const FIntPoint N : {FIntPoint(-Step, 0), FIntPoint(0, -Step), FIntPoint(-Step, -Step), FIntPoint(Step, -Step)})
+				{
+					const int32 Nx = X + N.X, Ny = Y + N.Y;
+					if (In(Nx, Ny))
+					{
+						V = FMath::Min(V, D[Ny * W + Nx] + (N.X != 0 && N.Y != 0 ? Diag : CellM));
+					}
+				}
+			}
+		}
+	}
+	return D;
+}
 
 uint32 StableHash(const FString& Text, uint32 Seed)
 {
@@ -634,7 +650,7 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 		{
 			FString Class;
 			const TSharedPtr<FJsonObject>* Obj = nullptr;
-			if (A.Value.IsValid() && A.Value->TryGetObject(Obj) && (*Obj)->TryGetStringField(TEXT("class"), Class))
+			if (A.Value.IsValid() && A.Value->TryGetObject(Obj) && Obj->IsValid() && (*Obj)->TryGetStringField(TEXT("class"), Class))
 			{
 				Out.AssetClass.Add(A.Key, Class);
 			}
@@ -681,9 +697,9 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 				{
 					// [from, to] metres in from the area's edge; to may be null (no far edge). Anything else is an error.
 					double From = 0, To = -1;
-					const bool bOpen = I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2 && (*Band)[1].IsValid()
-						&& (*Band)[1]->IsNull();
-					if (!Band || Band->Num() != 2 || !NumberOf((*Band)[0], From) || (!bOpen && !NumberOf((*Band)[1], To)))
+					const bool bPair = I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2;
+					const bool bOpen = bPair && (*Band)[1].IsValid() && (*Band)[1]->IsNull();
+					if (!bPair || !NumberOf((*Band)[0], From) || (!bOpen && !NumberOf((*Band)[1], To)))
 					{
 						Error = FString::Printf(TEXT("area %s: item %s: bad band_m"), *Area.Id, *Item.Asset);
 						return false;

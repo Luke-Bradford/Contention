@@ -212,9 +212,19 @@ struct Ridge {
 
 struct FeatureEntry {
     std::string id;
+    std::string typeName; // as the file spells it, for error messages
     Feature type = Feature::None;
-    std::vector<MapPoint> shape; // line for hedge/wall, polygon for building
+    std::vector<MapPoint> shape; // line for hedge/wall/fence, polygon for building and the polygon props
+    std::size_t prop = SIZE_MAX; // index into LoadedMap::props, or SIZE_MAX
 };
+
+// props.md 2: the polygon prop types (fence is the line one).
+bool isPolygonProp(Feature f) {
+    return f == Feature::Vehicle || f == Feature::Shed || f == Feature::Pile || f == Feature::Bales;
+}
+bool isPolygonShape(Feature f) {
+    return f == Feature::Building || isPolygonProp(f);
+}
 
 // Rule P (maps.md 1): is the point (px, py) inside the polygon? Even-odd, half-open, no division.
 bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int64_t py) {
@@ -231,18 +241,31 @@ bool insidePolygon(const std::vector<MapPoint>& poly, std::int64_t px, std::int6
     return inside;
 }
 
-// One feature per cell: building > wall > hedge (combat.md "Map features").
+// One feature per cell (combat.md "Map features", props.md 2.1 item 3):
+// building > shed > vehicle > pile > bales > wall > hedge > fence. Hulk is never placed by a map.
 int featurePriority(Feature f) {
     switch (f) {
-    case Feature::Hedge:
+    case Feature::Fence:
         return 1;
-    case Feature::Wall:
+    case Feature::Hedge:
         return 2;
-    case Feature::Building:
+    case Feature::Wall:
         return 3;
-    default:
+    case Feature::Bales:
+        return 4;
+    case Feature::Pile:
+        return 5;
+    case Feature::Vehicle:
+        return 6;
+    case Feature::Shed:
+        return 7;
+    case Feature::Building:
+        return 8;
+    case Feature::None:
+    case Feature::Hulk:
         return 0;
     }
+    return 0;
 }
 
 bool cutsGaps(TerrainClass t) {
@@ -433,8 +456,28 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
             if (auto v = r.string(e, "id", path)) f.id = *v;
             const auto type = r.string(e, "type", path);
             if (!type) continue;
+            f.typeName = *type;
             f.type = featureFromName(*type).value_or(Feature::None);
-            if (f.type == Feature::Hedge || f.type == Feature::Wall) {
+            if (isPolygonProp(f.type) || f.type == Feature::Fence) {
+                // props.md 2: polygon types with `polygon`, fence with `line`, both with `asset`.
+                const bool line = f.type == Feature::Fence;
+                const std::string_view want = line ? "line" : "polygon", other = line ? "polygon" : "line";
+                if (e.find(other)) {
+                    r.fail(path, f.typeName + " '" + f.id + "' needs a '" + std::string(want) + "', not a '" +
+                                     std::string(other) + "'");
+                    continue;
+                }
+                if (auto p = r.points(e, want, path, line ? 2 : 3, limit)) f.shape = std::move(*p);
+                MapProp prop;
+                prop.id = f.id;
+                prop.type = f.type;
+                if (auto a = r.string(e, "asset", path)) {
+                    if (a->empty()) r.fail(Reader::join(path, "asset"), "must not be empty");
+                    prop.asset = *a;
+                }
+                f.prop = map.props.size();
+                map.props.push_back(std::move(prop));
+            } else if (f.type == Feature::Hedge || f.type == Feature::Wall) {
                 if (auto p = r.points(e, "line", path, 2, limit)) f.shape = std::move(*p);
             } else if (f.type == Feature::Building) {
                 if (auto p = r.points(e, "polygon", path, 3, limit)) f.shape = std::move(*p);
@@ -450,7 +493,9 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
                 b.polygon = f.shape;
                 map.buildings.push_back(std::move(b));
             } else {
-                r.fail(Reader::join(path, "type"), "must be hedge, wall or building");
+                r.fail(Reader::join(path, "type"),
+                       "must be hedge, wall, building, vehicle, shed, pile, bales or fence (not '" + *type +
+                           "')");
                 continue;
             }
             features.push_back(std::move(f));
@@ -468,8 +513,9 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     for (const Ridge& g : ridges)
         work += boxCells(g.crest, g.halfWidthM) * std::int64_t(g.crest.size());
     for (const FeatureEntry& f : features)
-        work += f.type == Feature::Building ? boxCells(f.shape, 2) * std::int64_t(f.shape.size())
-                                            : walkCells(f.shape);
+        work += isPolygonShape(f.type)
+                    ? boxCells(f.shape, 2) * std::int64_t(f.shape.size())
+                    : walkCells(f.shape); // props count as buildings / lines (props.md 2.2)
     if (work > kMaxRasterWork) {
         r.fail("", "too complex to rasterise (" + std::to_string(work) + " steps, limit " +
                        std::to_string(kMaxRasterWork) + "): fewer or simpler shapes");
@@ -528,27 +574,54 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     // in hedges and walls. Buildings must not stand on road, track or water (lead ruling on #90: the
     // validator only approximates this, so the loader is the authority), nor share a cell (buildings.md 1,
     // 18 item 1: a cell belongs to at most one building).
+    // Polygon props (props.md 2.1) follow the building rules, plus a size cap of props.json max_cells.
     std::vector<std::pair<std::uint64_t, std::uint32_t>> buildingCells; // (y * cells + x, feature index)
+    std::vector<std::vector<CellXY>> propCells(map.props.size());       // candidate cells, before precedence
     for (std::uint32_t k = 0; k < features.size(); ++k) {
         const FeatureEntry& f = features[k];
         const bool building = f.type == Feature::Building;
-        const std::vector<CellXY> marked = building ? polygonCells(f.shape, cells) : lineCells(f.shape);
-        if (building && marked.empty()) r.fail("features", "building '" + f.id + "' covers no cell centre");
+        const bool polygon = isPolygonShape(f.type);
+        const std::vector<CellXY> marked = polygon ? polygonCells(f.shape, cells) : lineCells(f.shape);
+        if (polygon && marked.empty())
+            r.fail("features", f.typeName + " '" + f.id + "' covers no cell centre");
+        if (isPolygonProp(f.type) && marked.size() > rules.propMaxCells)
+            r.fail("features", f.typeName + " '" + f.id + "' covers " + std::to_string(marked.size()) +
+                                   " cells, more than props.json max_cells (" +
+                                   std::to_string(rules.propMaxCells) + ")");
         if (building)
             for (const CellXY c : marked)
                 buildingCells.emplace_back(std::uint64_t(c.y) * cells + std::uint64_t(c.x), k);
         for (const CellXY c : marked) {
             const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
             const TerrainClass ground = grid->terrainAt(x, y);
-            if (building && (cutsGaps(ground) || ground == TerrainClass::Water)) {
-                r.fail("features", "building '" + f.id + "' covers cell (" + std::to_string(x) + ", " +
+            if (polygon && (cutsGaps(ground) || ground == TerrainClass::Water)) {
+                r.fail("features", f.typeName + " '" + f.id + "' covers cell (" + std::to_string(x) + ", " +
                                        std::to_string(y) + "), which is road, track or water");
-                break; // one report per building is enough
+                break; // one report per shape is enough
             }
-            if (!building && cutsGaps(ground)) continue;
+            if (!polygon && cutsGaps(ground)) continue;
+            if (f.prop != SIZE_MAX) propCells[f.prop].push_back(c);
             if (featurePriority(f.type) > featurePriority(grid->featureAt(x, y)))
                 grid->setFeature(x, y, f.type);
         }
+    }
+    // Each prop keeps the cells it won (props.md 2.2: for drawing), each once, in walk / row order (a fence
+    // walk lists the cell where two segments meet twice). Sorting (cell, position) keeps the first visit of
+    // each cell in O(n log n), so a hostile fence within kMaxRasterWork stays cheap.
+    for (std::size_t p = 0; p < map.props.size(); ++p) {
+        MapProp& prop = map.props[p];
+        const std::vector<CellXY>& list = propCells[p];
+        std::vector<std::pair<std::uint64_t, std::uint32_t>> order; // (y * cells + x, position in list)
+        order.reserve(list.size());
+        for (std::uint32_t i = 0; i < list.size(); ++i)
+            order.emplace_back(std::uint64_t(list[i].y) * cells + std::uint64_t(list[i].x), i);
+        std::sort(order.begin(), order.end());
+        std::vector<bool> first(list.size(), false);
+        for (std::size_t i = 0; i < order.size(); ++i)
+            if (i == 0 || order[i].first != order[i - 1].first) first[order[i].second] = true;
+        for (std::uint32_t i = 0; i < list.size(); ++i)
+            if (first[i] && grid->featureAt(std::uint32_t(list[i].x), std::uint32_t(list[i].y)) == prop.type)
+                prop.cells.push_back(list[i]);
     }
     // Sorted by cell, then feature index: a shared cell is two neighbours. One report per pair of buildings,
     // at its first shared cell in row order (y, then x), as tools/data/map_checks.py words it. The cell list

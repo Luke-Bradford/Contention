@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
 
 // Map dressing (#222): what stands on map 01 besides the sim's own features, read from the design's plan
@@ -53,6 +54,10 @@ struct FPlan
 	TMap<FString, FBuildingPlan> Buildings;   // building id -> look and entrances
 };
 
+// Chamfer distance (m) from every cell of a W x H cell grid to the nearest cell where Source(X, Y) holds, capped a little
+// past MaxCells. Row by row.
+TArray<float> DistanceField(int32 W, int32 H, TFunctionRef<bool(int32, int32)> Source, int32 MaxCells);
+
 // Parses dressing.json (shape: data/schema/dressing.schema.json; the lead's validator checks it in CI).
 bool ParsePlan(const FString& Json, FPlan& Out, FString& Error);
 
@@ -67,6 +72,10 @@ struct FMapLayout
 };
 bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FString& Error);
 
+// An area's cells: its terrain and feature ids' cells and its terrain classes' cells (only "open": open ground with no
+// feature), each once, sorted by row then column.
+TArray<FIntPoint> AreaCells(const FArea& Area, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
+
 struct FInstance
 {
 	FString Asset;       // the plan asset it draws (tree_pine, hedge_mass, ...)
@@ -76,6 +85,7 @@ struct FInstance
 	float Scale = 1.f;   // uniform
 	float ScaleZ = 1.f;  // extra vertical scale (hedges)
 	bool bSim = false;   // draws a sim feature (hedge mass)
+	int32 Line = -1;     // power poles: which pole line (wires join consecutive poles of one line, in order)
 };
 
 struct FScatter
@@ -83,10 +93,47 @@ struct FScatter
 	TArray<FInstance> Instances;
 	TMap<FString, int32> Placed;   // per plan asset
 	TArray<FString> NotDrawn;      // plan assets this pass does not draw yet (ground cover, decals, bulky props)
+	TMap<FName, FVector2f> CullM;  // ground cover: per mesh, where its distance fade starts and where it is gone (m)
 };
 
 // Places every object of the plan this pass draws. Pure and deterministic.
 FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
+
+// Ground cover (#293): the plan's soft items that have a mesh (grass_rough, grass_verge, sedge_tussock, field_fallow
+// weeds, bracken_dead, reeds_low, log_fallen, stump, molehill, rock_low), scattered per cell with the plan's seed. Never
+// on a road, track or feature cell; built-up ground only where Paint has garden lawn; verge grass where Paint has
+// verge; reeds in marsh and round the pond's edge. Pure and deterministic. Drawn near the camera only (CullM).
+FScatter ScatterCover(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
+	const ContentionTerrain::FPaint& Paint);
+
+// A flat mark projected onto the ground (#293).
+struct FDecal
+{
+	FName Kind;        // crater, scorch, ruts, mud, plot: material /Game/Environment/Dressing/M_Decal_<Kind>
+	FVector2f AtM;     // centre, sim metres
+	float YawDeg = 0.f; // sim yaw of the decal's length (SizeM.X)
+	FVector2f SizeM;   // length and width
+};
+
+// Ground decals from the plan's soft decal items: crater_decal and scorch_decal counts (scorch next to buildings or on the
+// road), tyre ruts every 5 m along each track (track_dirt), a dug plot behind each garden door (garden_plot), and mud
+// where a track passes a hedge or wall. Pure and deterministic.
+TArray<FDecal> PlaceDecals(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
+	const ContentionTerrain::FPaint& Paint);
+
+// Ground paint for the terrain material (#293, ContentionTerrain::FPaint), from the plan's ground items on the sim's grid.
+// Pure and deterministic. Rules (map01-dressing.md 5):
+// - field kind: each field area's field_* item (fallow, stubble, ploughed, winter wheat), spread 2 cells past the
+//   field so the kind never changes inside a field's blend edge;
+// - garden lawn: built-up cells of an area with grass_rough (the village gardens and the churchyard), except paving,
+//   gravel and a 1-cell bare yard round each building; an area with mud_yard keeps its built-up cells as yard;
+// - paving: an area with "pavement" paves its built-up cells next to road cells, and with "paving_path" lays a path
+//   from each building's entrance nearest the road straight to the road;
+// - gravel: an area with "gravel" gravels the built-up cells within 2 cells of its shop and workshop;
+// - shoulder: the edge corners of road cells, outside areas with "pavement" (asphalt_patched's gravel shoulder);
+// - verge: around the cells of each area with grass_verge, out to its band_m (2 m hedges and roads, 1 m tracks), on
+//   cells that are not built-up, road, track or water, with a little noise in the width.
+ContentionTerrain::FPaint PaintGround(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
 
 // The wall asset (wall_fieldstone, wall_brick_garden, wall_churchyard) the plan gives each wall feature id: a wall
 // whose id is an asset key takes it, else the wall asset of the area that lists the wall, else wall_fieldstone.

@@ -49,6 +49,11 @@ const DataTables& tables() {
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
+        // Map props (#274): their sight rows extend combat_rules.json -> features.
+        std::ifstream props(std::string(CONTENTION_DATA_DIR) + "/props.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << props.rdbuf();
+        parsePropsJson(ss.str(), "props.json", out);
         return out;
     }();
     REQUIRE(r.ok());
@@ -113,6 +118,20 @@ TEST_CASE("cover: T-COV-2 a wall halves the hits that land and stops every rifle
     CHECK(within(t.hitRate(), base * 0.6, 0.01));
     CHECK(within(double(t.coverHits) / (t.hits + t.coverHits), 0.5, 0.02));
     CHECK(t.damage == doctest::Approx(t.hits)); // 1 damage per Hit; no CoverHit does damage
+}
+
+// T-PROP-4 (props.md 7): a car is heavy cover like the wall (same rates as T-COV-2); bales are light cover
+// that stops nothing. Both are within peek reach of both ends here, so their opacity does not count.
+TEST_CASE("cover: T-PROP-4 a parked car stops rounds like a wall, bales only hide") {
+    const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0; // 0.3473
+    const Tally car = shootAt(gridWith(51, Feature::Vehicle), Rifleman, Dummy, 52, 20000);
+    CHECK(within(car.hitRate(), base * 0.6, 0.01)); // 0.208
+    CHECK(within(double(car.coverHits) / (car.hits + car.coverHits), 0.5, 0.02));
+    CHECK(car.damage == doctest::Approx(car.hits));
+
+    const Tally bales = shootAt(gridWith(51, Feature::Bales), Rifleman, Dummy, 52, 20000);
+    CHECK(bales.coverHits == 0);
+    CHECK(within(bales.throughRate(), base * 0.7, 0.01)); // 0.243
 }
 
 TEST_CASE("cover: T-COV-3 a round with pen above block_pen goes through the wall") {

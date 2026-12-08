@@ -47,14 +47,16 @@ FVector At(float XMetres, float YMetres, float HeightM)
 	return ContentionCoords::ToWorld(XMetres, YMetres, HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm);
 }
 
-// Packs the weights into the vertex streams the material reads (see the header).
-void PushWeights(FChunk& Out, const FWeights& W)
+// Packs the weights and the paint of one corner into the vertex streams the material reads (see the header).
+void PushWeights(FChunk& Out, const FWeights& W, float FieldKind = 0.f, const FVector4f& Layers = FVector4f::Zero())
 {
 	auto Get = [&](TerrainClass C) { return W[static_cast<int32>(C)]; };
 	Out.Colours.Emplace(Get(TerrainClass::Field), Get(TerrainClass::Forest), Get(TerrainClass::Marsh),
 		Get(TerrainClass::Urban));
 	Out.Uv0.Emplace(Get(TerrainClass::Road), Get(TerrainClass::Track));
-	Out.Uv1.Emplace(Get(TerrainClass::Water), 0.0);
+	Out.Uv1.Emplace(Get(TerrainClass::Water), FieldKind);
+	Out.Uv2.Emplace(Layers.X, Layers.Y);
+	Out.Uv3.Emplace(Layers.Z, Layers.W);
 }
 
 // Two triangles per grid quad with corners A (i, j), B (i + 1, j), C (i + 1, j + 1), D (i, j + 1) in sim order, split
@@ -196,8 +198,12 @@ float FSurfaceHeights::At(float XMetres, float YMetres) const
 		[&](uint32 I, uint32 J) { return Corners[static_cast<int32>(J * (Width + 1) + I)]; });
 }
 
-TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells)
+TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells, const FPaint* Paint)
 {
+	if (Paint && !Paint->Fits(Grid))
+	{
+		Paint = nullptr; // made for another grid: draw unpainted rather than read past its arrays
+	}
 	TArray<FChunk> Out;
 	const uint32 W = Grid.width();
 	const uint32 H = Grid.height();
@@ -241,7 +247,15 @@ TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells)
 					const float DX = (Height(int64(I) + 1, J) - Height(int64(I) - 1, J)) / (2.f * CellM);
 					const float DY = (Height(I, int64(J) + 1) - Height(I, int64(J) - 1)) / (2.f * CellM);
 					C.Normals.Add(FVector(-DX, DY, 1.f).GetSafeNormal()); // sim y north is world -Y
-					PushWeights(C, Weights[J * CW + I]);
+					const int32 K = static_cast<int32>(J * CW + I);
+					if (Paint)
+					{
+						PushWeights(C, Weights[K], Paint->FieldKind[K], Paint->Layers[K]);
+					}
+					else
+					{
+						PushWeights(C, Weights[K]);
+					}
 				}
 			}
 			for (uint32 J = 0; J < Y1 - Y0; ++J)
@@ -257,9 +271,13 @@ TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells)
 	return Out;
 }
 
-FChunk BuildSkirt(const simcore::GameplayGrid& Grid)
+FChunk BuildSkirt(const simcore::GameplayGrid& Grid, const FPaint* Paint)
 {
 	FChunk Out;
+	if (Paint && !Paint->Fits(Grid))
+	{
+		Paint = nullptr;
+	}
 	const uint32 W = Grid.width();
 	const uint32 H = Grid.height();
 	if (W == 0 || H == 0)
@@ -321,6 +339,9 @@ FChunk BuildSkirt(const simcore::GameplayGrid& Grid)
 				+ FMath::Square(FMath::Max(0.f, FMath::Max(-Y, Y - MapH)));
 			const float Dist = FMath::Sqrt(OutsideSq); // metres outside the map, 0 on its edge
 			FWeights Wt = CornerWeights(Grid, CI, CJ);
+			const int32 PK = static_cast<int32>(CJ * (W + 1) + CI);
+			float FieldKind = Paint ? Paint->FieldKind[PK] : 0.f;
+			FVector4f Layers = Paint ? Paint->Layers[PK] : FVector4f::Zero();
 			float Height;
 			if (Dist <= 0.f)
 			{
@@ -347,9 +368,11 @@ FChunk BuildSkirt(const simcore::GameplayGrid& Grid)
 					Open -= Wt[K];
 				}
 				Wt[static_cast<int32>(TerrainClass::Open)] = FMath::Max(0.f, Open);
+				Layers.X *= Keep; // gardens and paving belong to the built-up share, which fades out
+				Layers.Y *= Keep;
 			}
 			Out.Vertices.Add(At(X, Y, Height));
-			PushWeights(Out, Wt);
+			PushWeights(Out, Wt, FieldKind, Layers);
 		}
 	}
 	const int32 Row = Xs.Num();

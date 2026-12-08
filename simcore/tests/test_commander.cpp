@@ -510,6 +510,69 @@ TEST_CASE("ai: T-AI-6 cadence, no churn") {
     CHECK((owner && *owner == 1));
 }
 
+TEST_CASE("ai: T-AI-13 the vehicle waits for its infantry") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc = points({point("N", {100, 400}, std::nullopt)});
+    const auto play = [&](bool infantry) {
+        auto m =
+            std::make_unique<Match>(WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m->world.submit(spawn(0, {500, 500}, kNoUnitType)); // squad 0: unarmed, never spotted (design notes)
+        if (infantry) m->world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m->world.submit(spawn(1, {100, 60}, unit("edp_mbt")));
+        m->addCommander(1);
+        return m;
+    };
+
+    SUBCASE("holds until the first arrival, then one think later goes to S") {
+        auto m = play(true);
+        const std::uint32_t kInf = 1, kTank = 2;
+        constexpr Tick kNever = UINT32_MAX;
+        Tick k = kNever, captured = kNever;
+        Vec2 S{};
+        while (m->world.tick() < 6000) {
+            m->step();
+            const AiPlanIntent& p = m->commanders[0].intent().plan;
+            if (k == kNever && p.firstArrival != kNever) {
+                k = p.firstArrival;
+                S = p.stage;
+            }
+            const auto owner = m->world.pointOwnerPlayer(0);
+            if (captured == kNever && owner && *owner == 1) captured = m->world.tick();
+        }
+        REQUIRE(k != kNever);
+        REQUIRE(captured != kNever);
+        // (a) tick 40: the riflemen's stage Move, nothing for the tank.
+        const auto inf = m->commandsFor(kInf);
+        REQUIRE_FALSE(inf.empty());
+        CHECK(inf[0].cmd.type == CommandType::Move);
+        CHECK(inf[0].cmd.tick == 40);
+        const auto tank = m->commandsFor(kTank);
+        for (const auto& l : tank)
+            CHECK(l.cmd.tick > 40);
+        // (b) nothing before think k + 40, then a normal-pace Move to exactly S as it was at k.
+        REQUIRE_FALSE(tank.empty());
+        for (const auto& l : tank)
+            CHECK(l.think >= k + 40);
+        CHECK(tank[0].think == k + 40);
+        CHECK(tank[0].cmd.type == CommandType::Move);
+        CHECK(tank[0].cmd.pace == MovePace::Normal);
+        CHECK(tank[0].cmd.target == S);
+        CHECK(tank[0].cmd.tick == k + 60);
+        // (c) at most one more: a Move to exactly N after N became player 1's.
+        CHECK(tank.size() <= 2);
+        if (tank.size() == 2) {
+            CHECK(tank[1].cmd.type == CommandType::Move);
+            CHECK(tank[1].cmd.target == Vec2{100, 400});
+            CHECK(tank[1].think >= captured);
+        }
+    }
+    SUBCASE("isolation: no infantry, no plan, no owned point -> the tank gets nothing") {
+        auto m = play(false);
+        m->run(6000);
+        CHECK(m->commandsFor(1).empty()); // the tank is squad 1 here
+    }
+}
+
 TEST_CASE("ai: T-AI-7 pinned: fall back, except on a point") {
     const GameplayGrid grid = openGrid();
     const std::uint32_t rifle = unit("edp_rifle_squad");
@@ -775,8 +838,8 @@ TEST_CASE("ai: T-AI-10 smoke") {
 // T-AI-12 (#242, opponent-ai.md 13 and 14): the AI vs AI balance soak. Map 01 demo, commanders on both
 // players at level normal, seeds 1-20, up to 36,000 ticks each (a match stops once it has an outcome). The
 // bounds are the design's and are not loosened to fit a change: a failure goes to the design lane (re-tune
-// stage_m, 14.2). About 25 s in Release on the home server; CI builds and tests Release only, so no
-// Debug-only label.
+// stage_m, 14.2). The one exception is the lead's ruling on #274 for condition 4 (see its check below). About
+// 25 s in Release on the home server; CI builds and tests Release only, so no Debug-only label.
 TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
     const VictoryConfig& vc = *map01().scenario.victory;
     std::optional<std::uint32_t> village;
@@ -787,7 +850,7 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
     constexpr std::uint64_t kSeeds = 20;
     constexpr Tick kLimit = 36000;
     static constexpr const char* kReason[] = {"none", "annihilation", "tickets", "time"};
-    std::uint32_t wins[2] = {0, 0}, draws = 0, villageCaptured = 0, unfinished = 0;
+    std::uint32_t wins[2] = {0, 0}, draws = 0, villageCaptured = 0, unfinished = 0, overShare = 0;
     std::string table;
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
         CAPTURE(seed);
@@ -819,10 +882,13 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
                 top = killsBySquad[s];
                 topSquad = s;
             }
-        // Condition 4, per match: no squad over 2/3 of the match's kills (integer form of top/kills > 2/3; a
-        // match with no kills passes).
-        CHECK_MESSAGE(3 * top <= 2 * kills, "seed " << seed << ": squad " << topSquad << " has " << top
-                                                    << " of " << kills << " kills");
+        // Condition 4: a squad over 2/3 of the match's kills (integer form of top/kills > 2/3; a match with
+        // no kills passes) is counted, and at most one such match of the 20 is allowed (below).
+        if (3 * top > 2 * kills) {
+            ++overShare;
+            MESSAGE("seed " << seed << ": squad " << topSquad << " has " << top << " of " << kills
+                            << " kills");
+        }
         unfinished += o.state == MatchState::Running;
         draws += o.state == MatchState::Draw;
         if (o.state == MatchState::Won) ++wins[o.winner == 0 ? 0 : 1];
@@ -846,4 +912,10 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
     CHECK(wins[0] >= 7);    // 2. each side wins at least 7 of 20
     CHECK(wins[1] >= 7);
     CHECK(villageCaptured >= 8); // 3. the village is captured in at least 8 of 20
+    // 4. at most 1 of the 20 matches has a squad over 2/3 of its kills. Lead ruling on #274 (was: none):
+    // with the map 01 props, seed 13 crosses it on a 4-tick AT-vs-MG race (EDP's AT team dies before its shot
+    // at ADC's MBT, which then takes 33 of 39 kills), not a systemic shift; the real regressions measured
+    // so far (stage_m 150, #208 dischargers variant (a)) each fail 2 or more seeds, so 1 of 20 still catches
+    // them.
+    CHECK(overShare <= 1);
 }
