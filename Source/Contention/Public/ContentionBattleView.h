@@ -13,6 +13,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 class USkeletalMesh;
 class UContentionSimSubsystem;
+class UContentionVfxComponent;
 namespace simcore
 {
 class GameplayGrid;
@@ -37,8 +38,8 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 } // namespace ContentionImpacts
 
 // Draws the battle in UContentionSimSubsystem: one animated mannequin with a rifle per soldier, a
-// placeholder hull, turret and gun per vehicle, and tracers from the sim's Shot events (a round its target's cover
-// stopped ends in a puff on that cover, not on the soldier: CoverHit, #125). Visual
+// placeholder hull, turret and gun per vehicle, and the combat effects of the sim's events (UContentionVfxComponent,
+// #223: tracers, muzzle flashes, impacts, blasts, smoke; the old debug lines stay behind `Contention.Overlay shots`). Visual
 // state only follows the sim (positions interpolated between ticks, facing toward the current
 // target); nothing here feeds back into it (CLAUDE.md rule 3). Placeholder art: the engine's
 // template mannequins and basic shapes until the faction models (#43) exist.
@@ -47,7 +48,8 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 //
 // -ContentionSeconds=<n> quits after n game seconds and logs the real frame rate (default: run until
 // closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
-// your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate).
+// your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate); -ContentionCaptureFrom=<s> starts
+// those frames only at s game seconds (a short capture of a fight, #223).
 UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
@@ -68,6 +70,8 @@ public:
 	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
+	// The camera shake HE blasts cause now (combat-vfx.md 5.2), 0 when none. The RTS camera applies it.
+	float GetCameraShake() const;
 
 private:
 	enum class EPose : uint8 { None, Idle, Walk, Fire, Dead };
@@ -84,6 +88,7 @@ private:
 		FVector Location = FVector::ZeroVector; // as drawn this frame
 		bool bPlaced = false;
 		bool bShown = true; // fog of war (hud.md 8.1): an enemy the local side has not spotted is not drawn
+		float DieAt = 0.f;  // a man killed by a round still in flight falls when it arrives (combat-vfx.md 4.5)
 		FVector2f LastTraced = FVector2f(1e9f, 1e9f);
 	};
 
@@ -93,6 +98,7 @@ private:
 	void DrawEvents(float Now);
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
+	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
 
 	USkeletalMesh* BodyMeshes[2] = {};
@@ -110,7 +116,9 @@ private:
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
 	FString CaptureDir;
 	float CaptureSeconds = 0.f; // 0 = run until closed
+	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames
 	bool bAssetsReady = false;
+	bool bVfxTried = false; // UContentionVfxComponent::Init runs once, when the battle first draws
 	int32 CaptureFrame = 0;
 	int32 FrameCount = 0;
 	int32 TracersDrawn = 0; // Shot events drawn, for the -ContentionSeconds summary line

@@ -1,0 +1,193 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "ContentionVfx.h"
+
+#include "ContentionVfxComponent.generated.h"
+
+class AContentionBattleView;
+class UContentionSimSubsystem;
+class UDecalComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UPointLightComponent;
+class UStaticMesh;
+namespace simcore
+{
+struct CombatEvent;
+}
+
+// Draws the combat effects of docs/design/combat-vfx.md (#223): tracers, muzzle flashes and lights, impact puffs,
+// HE blasts with scorch decals and camera shake, and smoke clouds. Every effect is spawned from a sim event of one
+// step (PresentStep) or a sim read (smokeClouds()), never the reverse (CLAUDE.md rule 3); the rules are
+// ContentionVfx (pure, tested). The look is a CPU particle list drawn as camera-facing quads in four instanced static
+// meshes (lit puffs, round glows, star flashes, tracer streaks), rebuilt every frame: one draw per kind, never one
+// actor or component per round (spec 7.4). Materials and sprites are made by tools/unreal/setup_vfx.py.
+UCLASS()
+class CONTENTION_API UContentionVfxComponent : public USceneComponent
+{
+	GENERATED_BODY()
+
+public:
+	UContentionVfxComponent();
+
+	// Loads data/vfx.json and the /Game/Vfx assets. False (logged) if either is missing: nothing is drawn.
+	bool Init(UContentionSimSubsystem* InSubsystem, AContentionBattleView* InView);
+	// One sim step's events, in list order, with whether the local side saw each event's shooter during that step.
+	// OutDeathDelay gets, per soldier killed in this step, how long after now his death plays (4.5).
+	void PresentStep(TConstArrayView<simcore::CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
+		float Now, TMap<uint32, float>& OutDeathDelay);
+	// Advances and draws everything for this frame.
+	void Render(float Now, float DeltaSeconds);
+	// The camera shake now (5.2): the largest live amplitude, 0 when none.
+	float GetShake(float Now) const;
+	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
+	void DebugBurst(float Now);
+	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
+	FString Summary() const;
+
+private:
+	enum class EKind : uint8 { Puff, Glow, Flash, Streak };
+	enum class EPool : uint8 { Tracers, Flashes, Impacts, Blasts, None };
+
+	struct FParticle
+	{
+		FVector Pos = FVector::ZeroVector; // cm
+		FVector Vel = FVector::ZeroVector; // cm/s
+		float Born = 0.f;
+		float Life = 1.f;
+		float Size0 = 100.f; // cm across at birth
+		float Size1 = 100.f; // at death
+		FLinearColor Colour = FLinearColor::White; // glows: HDR emissive
+		float Alpha0 = 1.f;
+		float FadeIn = 0.f; // fraction of life spent fading in
+		float Roll = 0.f;   // degrees
+		float Spin = 0.f;   // degrees/s
+		float Gravity = 0.f; // cm/s^2, down
+		float Drag = 0.f;    // 1/s
+		float MinPx = 0.f;   // never smaller on screen (7.1)
+		uint32 Effect = 0;   // budget record, 0 = none
+		EKind Kind = EKind::Puff;
+		uint8 Cell = 0; // puff atlas cell 0..3
+	};
+
+	struct FTracer
+	{
+		FVector From = FVector::ZeroVector;
+		FVector To = FVector::ZeroVector;
+		float Born = 0.f;
+		float Arrive = 0.f; // the head reaches To
+		float Linger = 0.f; // drawn this long after arriving (the unseen streak)
+		float LengthCm = 600.f;
+		float WidthCm = 4.f;
+		FLinearColor Colour = FLinearColor::White;
+		bool bStatic = false; // the whole From-To segment at once (unseen streak)
+		uint32 Effect = 0;
+	};
+
+	struct FLight
+	{
+		FVector Pos = FVector::ZeroVector;
+		float Born = 0.f;
+		float Life = 0.1f;
+		float RadiusCm = 100.f;
+		float Intensity = 1.f;
+		bool bBlast = false;
+	};
+
+	struct FLive
+	{
+		uint32 Id = 0;
+		ContentionVfx::ERung Rung = ContentionVfx::ERung::MissPuff;
+		FVector At = FVector::ZeroVector;
+		float End = 0.f;
+	};
+
+	struct FShake
+	{
+		float Start = 0.f;
+		FVector At = FVector::ZeroVector;
+		ContentionVfx::FBlast Blast;
+	};
+
+	struct FScheduledDecal
+	{
+		float Time = 0.f;
+		FVector At = FVector::ZeroVector;
+		float RadiusM = 1.f;
+		float LifeS = 60.f;
+		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
+	};
+
+	struct FView
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Forward = FVector::ForwardVector;
+		FVector Right = FVector::RightVector;
+		FVector Up = FVector::UpVector;
+		float CmPerPxAt1Cm = 0.001f; // world size of one pixel at 1 cm distance
+		float CosHalfFov = 0.5f;
+		float HeightM = 90.f; // camera height above the ground (combat-vfx.md 1)
+		FVector Focus = FVector::ZeroVector;
+		bool bValid = false;
+	};
+
+	// Budget (7.4): a new effect in a pool; false = dropped. Evicted effects lose their particles.
+	uint32 Admit(EPool Pool, ContentionVfx::ERung Rung, const FVector& At, float End, float Now);
+	void Evict(uint32 Id);
+
+	// Spawners. Times are absolute (game seconds); a particle born later waits unseen.
+	// Seed: the event's cosmetic seed (HashCombine of step and event index), so a replay looks the same.
+	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed);
+	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
+	void SoftHit(const FVector& At, float Time, uint32 Seed);
+	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
+	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
+	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
+	void AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm, float WidthCm,
+		const FLinearColor& Colour, uint32 Effect);
+	FParticle& Add(EKind Kind, const FVector& Pos, float Born, float Life, float Size0, float Size1,
+		const FLinearColor& Colour, uint32 Effect);
+
+	void UpdateView();
+	float PxToCm(const FVector& At, float Px) const;
+	bool OnScreen(const FVector& At) const;
+	bool IsFar() const { return CameraView.HeightM >= Config.FarMinM; }
+	void DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data, TArray<float>& Dist);
+	void FlushInstances(UInstancedStaticMeshComponent* Ism, TArray<FTransform>& Xf, TArray<float>& Data, int32 Floats);
+	void UpdateLights(float Now);
+	void UpdateDecals(float Now);
+	FVector Ground(FVector2f Metres, float AboveCm = 0.f) const;
+	FTransform Billboard(const FVector& At, float SizeCm, float RollDeg) const;
+
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Puffs;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Glows;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Flashes;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Streaks;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lights;
+	UPROPERTY() TArray<TObjectPtr<UDecalComponent>> Decals;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ScorchMaterial;
+	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
+	UPROPERTY() TObjectPtr<AContentionBattleView> BattleView;
+
+	ContentionVfx::FConfig Config;
+	TArray<const ContentionVfx::FWeaponClass*> WeaponClass; // by weapon index
+	TArray<FLinearColor> PlayerTracer;                       // by player id
+	TArray<int32> ShotCounter;                               // by soldier (3.2)
+	TArray<FParticle> Particles;
+	TArray<FTracer> Tracers;
+	TArray<FLight> LightRequests;
+	TArray<FShake> Shakes;
+	TArray<FScheduledDecal> PendingDecals;
+	TArray<FLive> Live[static_cast<int32>(EPool::None)];
+	TMap<uint32, float> CloudRadius; // smoke cloud id -> drawn radius (m), eased (6)
+	TArray<float> ImpactTimes;       // spawn times in the last second (impacts_per_s)
+	FView CameraView;
+	uint32 NextEffect = 1;
+	bool bReady = false;
+	// Tallies for the summary line.
+	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
+};

@@ -1,0 +1,212 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Math/RandomStream.h"
+
+namespace simcore
+{
+class GameplayGrid;
+struct CombatEvent;
+struct UnitDef;
+struct WeaponDef;
+struct DataTables;
+} // namespace simcore
+
+// Combat effects (#223, docs/design/combat-vfx.md): the rules, as pure functions over data/vfx.json, so they can be
+// tested without a world (T-VFX, ContentionVfxTests.cpp). UContentionVfxComponent draws what these decide.
+// Presentation only (CLAUDE.md rule 3): everything here reads sim events and sim data, and nothing here is read by
+// the sim. The randomness is a cosmetic FRandomStream per event (CosmeticStream), never simcore::Rng.
+namespace ContentionVfx
+{
+// vfx.json -> weapon_classes.<class>.tracer
+struct FTracerSpec
+{
+	float LengthM = 0.f;
+	float WidthCm = 0.f;
+	bool bTrail = false;
+};
+
+// vfx.json -> weapon_classes.<class>.muzzle
+struct FMuzzleSpec
+{
+	float FlashM = 0.f;
+	float FlashS = 0.f;
+	float SmokeM = 0.f;
+	bool bLight = false;
+	bool bFar = false; // drawn at the far camera too (7.1)
+};
+
+// vfx.json -> weapon_classes.<class> (3.1)
+struct FWeaponClass
+{
+	FString Name;
+	int32 TracerEvery = 0; // 0 = never
+	int32 VisualRounds = 1;
+	TOptional<FTracerSpec> Tracer;
+	float SpeedMps = 900.f;
+	float MaxFlightS = 0.5f;
+	TOptional<FMuzzleSpec> Muzzle;
+	float ImpactScale = 1.f;
+	bool IsNone() const { return Name == TEXT("none"); }
+};
+
+// vfx.json -> surfaces.<surface> (4.1) and hits.<look> (4.2)
+struct FPuffLook
+{
+	FString Look;
+	FLinearColor Colour = FLinearColor::Gray; // linear (parsed from the sRGB hex)
+	float PuffM = 0.5f;
+	float LifeS = 1.f;
+	float Sparks = 0.f;   // surfaces: chance of sparks
+	float Ricochet = 0.f; // hits.armour_bounce
+	float SmokeS = 0.f;   // hits.armour_pen
+};
+
+// vfx.json -> blasts.<weapon id> (5)
+struct FBlast
+{
+	float FlashM = 3.f;
+	float ColumnM = 8.f;
+	float ColumnS = 3.f;
+	float RingM = 10.f;
+	float DecalM = 1.f;
+	float DecalS = 60.f;
+	float Shake = 0.f;
+	float ShakeRadiusM = 1.f;
+	float ShakeS = 0.5f;
+};
+
+// vfx.json -> smoke.<source> (6)
+struct FSmokeLook
+{
+	FLinearColor Colour = FLinearColor::White;
+	float TopM = 6.f;
+	float MaxAlpha = 0.95f;
+	FString Burst;
+};
+
+struct FConfig
+{
+	TMap<FString, FWeaponClass> Classes;
+	TMap<FString, FString> Weapons; // weapon id -> class name
+	TMap<FString, FLinearColor> TracerColours; // faction id -> colour
+	TMap<FString, FPuffLook> Surfaces;
+	FPuffLook Soft, Bounce, Penetration;
+	TMap<FString, FBlast> Blasts; // he weapon id -> blast
+	TMap<FString, FSmokeLook> Smoke; // grenade, discharger, mortar_81, mortar_120
+	// camera
+	float CloseMaxM = 40.f;
+	float FarMinM = 400.f;
+	float ShakeFullBelowM = 100.f;
+	float ShakeNoneAboveM = 600.f;
+	// readability
+	float TracerMinWidthPx = 1.5f;
+	float TracerMinLengthPx = 8.f;
+	float FlashMinPx = 3.f;
+	float BlastFlashMinPx = 6.f;
+	float BlastColumnMinPx = 12.f;
+	FLinearColor UnseenColour = FLinearColor::White;
+	float UnseenAlpha = 0.35f;
+	float UnseenWidthCm = 2.f;
+	float UnseenLifeS = 0.08f;
+	// budget (7.4)
+	int32 TracersLive = 600;
+	int32 MuzzleFlashesLive = 400;
+	int32 MuzzleLights = 16;
+	int32 ImpactsPerS = 400;
+	int32 ImpactsLive = 300;
+	int32 DecalsLive = 200;
+	int32 BlastsLive = 40;
+	int32 SmokeSpritesPerCloud = 24;
+
+	// The class of a weapon id; the `none` class (draws nothing) for an unmapped id.
+	const FWeaponClass& ClassOf(const FString& WeaponId) const;
+	// A blast for a he weapon id: its row, else the mortar_81 row (logged once by the caller), else defaults.
+	const FBlast& BlastOf(const FString& WeaponId) const;
+	// A surface by name, `open` if unknown.
+	const FPuffLook& SurfaceOf(const FString& Name) const;
+
+private:
+	FWeaponClass NoneClass;
+	FBlast DefaultBlast;
+	FPuffLook DefaultSurface;
+};
+
+// Parses vfx.json text. False with a reason on a malformed file (a missing optional block keeps the defaults above).
+CONTENTION_API bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError);
+// <project>/data/vfx.json. False (and logged) if it does not load: callers then draw nothing new.
+CONTENTION_API bool LoadConfig(FConfig& Out);
+// Every weapon in the data with no class in vfx.json (T-VFX-10): those draw as `none`.
+CONTENTION_API TArray<FString> UnmappedWeapons(const FConfig& Config, const simcore::DataTables& Data);
+
+// --- 2: reading a step's events ---
+enum class EOutcome : uint8
+{
+	NotAShot,
+	Cover,    // a CoverHit with the same shooter and target
+	DirectHe, // an Impact, not indirect, with the same shooter and weapon
+	Hit,      // a Hit with the same shooter, target and weapon that is not a blast victim
+	Miss,
+};
+
+struct FStepPairing
+{
+	TArray<EOutcome> Outcome; // per event; NotAShot for every event that is not a Shot
+	TArray<int32> End;        // per Shot: the CoverHit / Impact / Hit event that ends it, INDEX_NONE for a miss
+	TArray<bool> BlastVictim; // per event: a Hit caught by a blast of this step (same shooter and weapon as an Impact)
+};
+
+// Pairs every Shot of ONE step with its outcome, scanning the whole list (2: the order differs by delivery; an
+// indirect round's blast Hits come before its Impact). Each CoverHit, direct Impact and Hit ends at most one Shot.
+CONTENTION_API FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events);
+
+// The cosmetic randomness of one event: seeded with HashCombine(step, event index). The same replay looks the same.
+CONTENTION_API FRandomStream CosmeticStream(uint32 Step, int32 EventIndex);
+
+// --- 3: rounds in the air ---
+// A Shot draws a tracer when the class has one every n Shots and the shooter's counter (before this Shot) is a multiple.
+CONTENTION_API bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter);
+// t_f = min(d / speed, max_flight) (2.1). Never negative.
+CONTENTION_API float ArrivalTime(const FWeaponClass& Class, float DistanceM);
+// The miss point M of a Shot from S at T (2.2), 2D sim metres; RangeM is the weapon's range (weapons.csv).
+CONTENTION_API FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale,
+	float RangeM);
+
+// --- 4: impacts ---
+// The surface name at a 2D point (4.1): the cell's feature if it has one, else its terrain class. Empty when the
+// point is off the map (no impact is drawn). Without a grid (the open plain): `open`.
+CONTENTION_API FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
+
+enum class EHitLook : uint8 { Soft, Bounce, Penetration };
+// 4.2 until #149: a soldier with no front armour (or no unit) is soft; else pen = max(ke, he) < armour -> bounce.
+CONTENTION_API EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore::UnitDef* Target);
+
+// --- 5.2: camera shake ---
+// A = shake * max(0, 1 - D / radius)^2 * H(h), with H 1 at or below shake_full_below_m and 0 at or above
+// shake_none_above_m, linear between.
+CONTENTION_API float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, const FConfig& Config);
+
+// --- 7.4: drop ladder (first dropped first) ---
+enum class ERung : uint8
+{
+	MissPuff = 1,
+	LightFlash = 2, // rifle and AGL muzzle flashes
+	HitPuff = 3,    // soft hit and cover hit puffs
+	OtherFlash = 4,
+	Tracer = 5,
+	Never = 6, // blasts, penetrations, smoke, the unseen streak
+};
+
+struct FLiveKey
+{
+	ERung Rung = ERung::MissPuff;
+	bool bOnScreen = true;
+	float DistanceM = 0.f; // from the focus
+};
+
+// What to do when a full pool gets a new effect. Returns the index in Live of the effect to evict for it, or
+// INDEX_NONE to drop the new one. ERung::Never is always spawned: evicts the most droppable live effect, or (all of
+// them Never too) returns SpawnOverCap.
+inline constexpr int32 SpawnOverCap = -2;
+CONTENTION_API int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New);
+} // namespace ContentionVfx

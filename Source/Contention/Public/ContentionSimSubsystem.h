@@ -72,8 +72,9 @@ public:
 
 	// Combat events from every tick stepped since the last call, in order. One reader: the battle view.
 	// OutShooterSeen, if given, gets one entry per event: the local side saw its shooter during the step that fired it
-	// (own, or spotted before or after that step), for the fog of war's tracer clip (hud.md 8.3).
-	TArray<simcore::CombatEvent> ConsumeEvents(TArray<bool>* OutShooterSeen = nullptr);
+	// (own, or spotted before or after that step), for the fog of war's tracer clip (hud.md 8.3). OutTicks, if given,
+	// gets the sim tick each event was stepped on (combat effects pair a step's events, combat-vfx.md 2).
+	TArray<simcore::CombatEvent> ConsumeEvents(TArray<bool>* OutShooterSeen = nullptr, TArray<simcore::Tick>* OutTicks = nullptr);
 	// The victory events (PointNeutralised, PointCaptured, MatchEnded) stepped since the last call, in order. One
 	// reader: the HUD (#129). Kept apart from ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
@@ -120,6 +121,7 @@ private:
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
 	TArray<bool> PendingShooterSeen; // parallel to PendingEvents
+	TArray<simcore::Tick> PendingEventTicks; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;

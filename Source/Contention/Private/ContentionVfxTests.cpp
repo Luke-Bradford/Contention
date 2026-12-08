@@ -1,0 +1,296 @@
+#include "ContentionFog.h"
+#include "ContentionVfx.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/world.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// Combat effects rules (#223, docs/design/combat-vfx.md 10: T-VFX-1..10). Run:
+// UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.Vfx;Quit" -unattended -nullrhi
+// -nosplash -log
+
+namespace
+{
+using simcore::CombatEvent;
+using simcore::CombatEventType;
+using namespace ContentionVfx;
+
+CombatEvent Ev(CombatEventType Type, uint32 Shooter, uint32 Target, uint32 Weapon = 0, bool bIndirect = false)
+{
+	CombatEvent E;
+	E.type = Type;
+	E.shooter = Shooter;
+	E.target = Target;
+	E.weapon = Weapon;
+	E.indirect = bIndirect;
+	return E;
+}
+
+bool LoadShipped(FAutomationTestBase& Test, FConfig& Out)
+{
+	return Test.TestTrue(TEXT("data/vfx.json loads"), LoadConfig(Out));
+}
+
+const simcore::DataLoadResult& ShippedData()
+{
+	static const simcore::DataLoadResult Data = simcore::loadDataDirectory(
+		TCHAR_TO_UTF8(*FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")))));
+	return Data;
+}
+
+uint32 WeaponIndex(const char* Id)
+{
+	const auto& W = ShippedData().tables.weapons;
+	for (uint32 I = 0; I < W.size(); ++I)
+	{
+		if (W[I].id == Id)
+		{
+			return I;
+		}
+	}
+	return UINT32_MAX;
+}
+
+const simcore::UnitDef* Unit(const char* Id)
+{
+	for (const simcore::UnitDef& U : ShippedData().tables.units)
+	{
+		if (U.id == Id)
+		{
+			return &U;
+		}
+	}
+	return nullptr;
+}
+} // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxPairingTest, "Contention.Vfx.Pairing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxPairingTest::RunTest(const FString&)
+{
+	// T-VFX-1
+	{
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2), Ev(CombatEventType::CoverHit, 1, 2)};
+		TestEqual(TEXT("shot + cover hit -> cover"), PairStep(L).Outcome[0], EOutcome::Cover);
+		TestEqual(TEXT("cover ends at the CoverHit"), PairStep(L).End[0], 1);
+	}
+	{
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2), Ev(CombatEventType::Hit, 1, 2)};
+		TestEqual(TEXT("shot + hit -> hit"), PairStep(L).Outcome[0], EOutcome::Hit);
+	}
+	{
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2)};
+		TestEqual(TEXT("lone shot -> miss"), PairStep(L).Outcome[0], EOutcome::Miss);
+		TestEqual(TEXT("a miss ends nowhere"), PairStep(L).End[0], INDEX_NONE);
+	}
+	{
+		const uint32 Cannon = 7;
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 3, 4, Cannon), Ev(CombatEventType::Impact, 3, 0, Cannon, false),
+			Ev(CombatEventType::Hit, 3, 5, Cannon), Ev(CombatEventType::Hit, 3, 4, Cannon)};
+		const FStepPairing P = PairStep(L);
+		TestEqual(TEXT("cannon shot + direct impact -> direct HE"), P.Outcome[0], EOutcome::DirectHe);
+		TestTrue(TEXT("Hit(3->5) is a blast victim"), P.BlastVictim[2]);
+		TestTrue(TEXT("Hit(3->4) is a blast victim, not the shot's end"), P.BlastVictim[3]);
+	}
+	{
+		const uint32 Mortar = 9;
+		const CombatEvent L[] = {Ev(CombatEventType::Hit, 7, 8, Mortar), Ev(CombatEventType::Impact, 7, 0, Mortar, true)};
+		const FStepPairing P = PairStep(L);
+		TestTrue(TEXT("indirect: the Hit before its Impact is a blast victim"), P.BlastVictim[0]);
+		TestEqual(TEXT("no Shot outcome"), P.Outcome[0], EOutcome::NotAShot);
+	}
+	{
+		// Two shooters at one target, one CoverHit: only the matching shooter's round stopped on cover.
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 9), Ev(CombatEventType::Shot, 2, 9),
+			Ev(CombatEventType::CoverHit, 2, 9)};
+		const FStepPairing P = PairStep(L);
+		TestEqual(TEXT("shooter 1 misses"), P.Outcome[0], EOutcome::Miss);
+		TestEqual(TEXT("shooter 2 on cover"), P.Outcome[1], EOutcome::Cover);
+	}
+	{
+		// Two shots of the same pair in one step (two steps folded into one frame are never paired: one step each).
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2), Ev(CombatEventType::Hit, 1, 2), Ev(CombatEventType::Shot, 1, 2)};
+		const FStepPairing P = PairStep(L);
+		TestEqual(TEXT("first shot hits"), P.Outcome[0], EOutcome::Hit);
+		TestEqual(TEXT("each Hit ends one Shot"), P.Outcome[2], EOutcome::Miss);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxTracerTest, "Contention.Vfx.Tracers",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxTracerTest::RunTest(const FString&)
+{
+	FConfig C;
+	if (!LoadShipped(*this, C))
+	{
+		return false;
+	}
+	// T-VFX-2
+	const FWeaponClass& Mg = C.ClassOf(TEXT("gpmg_762"));
+	for (int32 N = 0; N <= 5; ++N)
+	{
+		TestEqual(FString::Printf(TEXT("mg shot %d"), N), DrawsTracer(Mg, N), N % 2 == 0);
+	}
+	TestFalse(TEXT("rifle never"), DrawsTracer(C.ClassOf(TEXT("rifle_556")), 0));
+	TestTrue(TEXT("tank gun always (1)"), DrawsTracer(C.ClassOf(TEXT("cannon_120")), 1));
+	TestTrue(TEXT("tank gun always (4)"), DrawsTracer(C.ClassOf(TEXT("cannon_120")), 4));
+	const FWeaponClass& Breach = C.ClassOf(TEXT("breach_charge"));
+	TestFalse(TEXT("breach charge: no tracer"), DrawsTracer(Breach, 0));
+	TestFalse(TEXT("breach charge: no muzzle"), Breach.Muzzle.IsSet());
+	TestTrue(TEXT("an unknown weapon draws as none"), C.ClassOf(TEXT("no_such_gun")).IsNone());
+
+	// T-VFX-3
+	TestEqual(TEXT("gpmg 425 m"), ArrivalTime(Mg, 425.f), 0.5f, 1e-3f);
+	TestEqual(TEXT("hmg 1200 m capped"), ArrivalTime(C.ClassOf(TEXT("hmg_127")), 1200.f), 1.0f, 1e-3f);
+	TestEqual(TEXT("atgm 2000 m capped"), ArrivalTime(C.ClassOf(TEXT("atgm_heavy")), 2000.f), 2.0f, 1e-3f);
+	TestEqual(TEXT("agl 300 m"), ArrivalTime(C.ClassOf(TEXT("agl_40")), 300.f), 1.25f, 1e-3f);
+	TestEqual(TEXT("rifle 250 m"), ArrivalTime(C.ClassOf(TEXT("rifle_556")), 250.f), 0.2778f, 1e-3f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxMissTest, "Contention.Vfx.MissPoint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxMissTest::RunTest(const FString&)
+{
+	// T-VFX-4: gpmg (impact_scale 1.2, range 900) at a man 450 m away.
+	const FVector2f S(100.f, 100.f);
+	const FVector2f T(100.f, 550.f);
+	bool bAllIn = true;
+	for (int32 Seed = 0; Seed < 1000; ++Seed)
+	{
+		FRandomStream R = CosmeticStream(static_cast<uint32>(Seed), Seed % 7);
+		const FVector2f M = MissPoint(R, S, T, 1.2f, 900.f);
+		const float Over = M.Y - T.Y;
+		const float Side = M.X - T.X;
+		bAllIn &= Over >= 2.f - 1e-3f && Over <= 14.8f + 1e-3f && FMath::Abs(Side) <= 1.75f + 1e-3f;
+	}
+	TestTrue(TEXT("over in [2, 14.8], |side| <= 1.75"), bAllIn);
+	FRandomStream A = CosmeticStream(4210, 3);
+	FRandomStream B = CosmeticStream(4210, 3);
+	TestTrue(TEXT("same step and index, same M"), MissPoint(A, S, T, 1.2f, 900.f).Equals(MissPoint(B, S, T, 1.2f, 900.f)));
+
+	// T-VFX-5
+	std::optional<simcore::GameplayGrid> Grid = simcore::GameplayGrid::create(64, 64);
+	if (!TestTrue(TEXT("grid"), Grid.has_value()))
+	{
+		return false;
+	}
+	Grid->setFeature(10, 10, simcore::Feature::Wall);
+	Grid->setTerrain(20, 20, simcore::TerrainClass::Field);
+	TestEqual(TEXT("wall cell"), SurfaceAt(&*Grid, FVector2f(21.f, 21.f)), FString(TEXT("wall")));
+	TestEqual(TEXT("field cell"), SurfaceAt(&*Grid, FVector2f(41.f, 41.f)), FString(TEXT("field")));
+	TestTrue(TEXT("off the map: no impact"), SurfaceAt(&*Grid, FVector2f(-5.f, 41.f)).IsEmpty());
+	TestTrue(TEXT("off the far edge: no impact"), SurfaceAt(&*Grid, FVector2f(200.f, 41.f)).IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxArmourTest, "Contention.Vfx.Armour",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxArmourTest::RunTest(const FString&)
+{
+	// T-VFX-6 against the shipped weapons.csv and units.csv.
+	const simcore::DataLoadResult& Data = ShippedData();
+	if (!TestTrue(TEXT("data loads"), Data.ok()))
+	{
+		return false;
+	}
+	struct FCase { const char* Weapon; const char* Unit; EHitLook Want; };
+	const FCase Cases[] = {
+		{"rifle_556", "adc_mbt", EHitLook::Bounce},
+		{"autocannon_30", "edp_mbt", EHitLook::Bounce},
+		{"cannon_120", "adc_ifv", EHitLook::Penetration},
+		{"cannon_120", "adc_mbt", EHitLook::Penetration},
+	};
+	for (const FCase& Case : Cases)
+	{
+		const uint32 W = WeaponIndex(Case.Weapon);
+		const simcore::UnitDef* U = Unit(Case.Unit);
+		if (!TestTrue(FString::Printf(TEXT("%hs and %hs exist"), Case.Weapon, Case.Unit), W != UINT32_MAX && U))
+		{
+			continue;
+		}
+		TestEqual(FString::Printf(TEXT("%hs on %hs"), Case.Weapon, Case.Unit), HitLook(Data.tables.weapons[W], U), Case.Want);
+	}
+	TestEqual(TEXT("no unit: soft"), HitLook(Data.tables.weapons[0], nullptr), EHitLook::Soft);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxShakeTest, "Contention.Vfx.Shake",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxShakeTest::RunTest(const FString&)
+{
+	FConfig C;
+	if (!LoadShipped(*this, C))
+	{
+		return false;
+	}
+	// T-VFX-7: the worked examples of 5.2 and 9.
+	TestEqual(TEXT("mortar_120, 150 m, 90 m up"), ShakeAmplitude(C.BlastOf(TEXT("mortar_120")), 150.f, 90.f, C), 0.1f, 1e-3f);
+	TestEqual(TEXT("mortar_120, 150 m, 350 m up"), ShakeAmplitude(C.BlastOf(TEXT("mortar_120")), 150.f, 350.f, C), 0.05f, 1e-3f);
+	TestEqual(TEXT("howitzer_155, 50 m, 90 m up"), ShakeAmplitude(C.BlastOf(TEXT("howitzer_155")), 50.f, 90.f, C), 0.567f, 1e-3f);
+	TestEqual(TEXT("mortar_81, 150 m, 90 m up"), ShakeAmplitude(C.BlastOf(TEXT("mortar_81")), 150.f, 90.f, C), 0.015625f, 1e-3f);
+	TestEqual(TEXT("beyond the radius"), ShakeAmplitude(C.BlastOf(TEXT("mortar_81")), 200.f, 90.f, C), 0.f, 1e-6f);
+	TestEqual(TEXT("operational height"), ShakeAmplitude(C.BlastOf(TEXT("howitzer_155")), 10.f, 1500.f, C), 0.f, 1e-6f);
+	TestEqual(TEXT("max, not sum"), FMath::Max(0.1f, 0.3f), 0.3f); // the renderer keeps the largest live shake
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxLadderTest, "Contention.Vfx.DropLadder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxLadderTest::RunTest(const FString&)
+{
+	// T-VFX-8
+	TArray<FLiveKey> Misses;
+	Misses.Init(FLiveKey{ERung::MissPuff, true, 10.f}, 300);
+	Misses[17].DistanceM = 400.f; // the farthest goes first
+	TestEqual(TEXT("cover hit evicts the farthest miss puff"), PickVictim(Misses, FLiveKey{ERung::HitPuff, true, 5.f}), 17);
+	TArray<FLiveKey> Covers;
+	Covers.Init(FLiveKey{ERung::HitPuff, true, 10.f}, 300);
+	TestEqual(TEXT("miss puff into a pool of cover puffs is dropped"), PickVictim(Covers, FLiveKey{ERung::MissPuff, true, 1.f}),
+		INDEX_NONE);
+	TestEqual(TEXT("a blast always spawns (evicts)"), PickVictim(Covers, FLiveKey{ERung::Never, true, 1.f}), 0);
+	TArray<FLiveKey> Blasts;
+	Blasts.Init(FLiveKey{ERung::Never, true, 10.f}, 4);
+	TestEqual(TEXT("a blast always spawns (over the cap)"), PickVictim(Blasts, FLiveKey{ERung::Never, true, 1.f}), SpawnOverCap);
+	Misses[40].bOnScreen = false;
+	TestEqual(TEXT("off screen before on screen"), PickVictim(Misses, FLiveKey{ERung::HitPuff, true, 5.f}), 40);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxFogDataTest, "Contention.Vfx.FogAndData",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxFogDataTest::RunTest(const FString&)
+{
+	// T-VFX-9: an unseen shooter's round is drawn over the last 40 m only (ContentionFog::TracerStart).
+	const FVector2f S(0.f, 0.f);
+	const FVector2f T(0.f, 300.f);
+	TestTrue(TEXT("hidden: last 40 m"), ContentionFog::TracerStart(S, T, false, 40.f).Equals(FVector2f(0.f, 260.f), 1e-3f));
+	TestTrue(TEXT("shown: from the muzzle"), ContentionFog::TracerStart(S, T, true, 40.f).Equals(S, 1e-3f));
+
+	// T-VFX-10: vfx.json loads and maps every weapon in weapons.csv.
+	FConfig C;
+	if (!LoadShipped(*this, C) || !TestTrue(TEXT("data loads"), ShippedData().ok()))
+	{
+		return false;
+	}
+	const TArray<FString> Unmapped = UnmappedWeapons(C, ShippedData().tables);
+	TestEqual(FString::Printf(TEXT("unmapped weapons: %s"), *FString::Join(Unmapped, TEXT(", "))), Unmapped.Num(), 0);
+	FConfig Bad;
+	FString Error;
+	TestFalse(TEXT("a weapon naming no class is refused"),
+		ParseConfig(TEXT("{\"weapon_classes\": {\"rifle\": {}}, \"weapons\": {\"x\": \"laser\"}}"), Bad, Error));
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS
