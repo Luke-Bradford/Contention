@@ -38,18 +38,20 @@ const char* kWeapons =
 
 enum : std::uint32_t { kLt3, kLt2, kHt5, kRocket };
 
-const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x\n"        // 0: unarmed
-                     "cmd,edp,Lt3,infantry,at,1,1000000,6,5,0,0,0,0,atgm_command,1,x\n"    // 1
-                     "ff,adc,Lt2,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x\n"       // 2
-                     "heavy,dsa,Ht5,infantry,at,1,1000000,6,5,0,0,0,0,atgm_heavy,1,x\n"    // 3
-                     "rocket,edp,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x\n" // 4
-                     "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"         // 5: unarmed
-                     "wallmbt,adc,Wall,mbt,mbt,1,1000000,68,48,99,8,4,2,,1,x\n"            // 6: front 99
-                     "soft,adc,Soft,infantry,rifle,1,100,6,5,0,0,0,0,,1,x\n";              // 7: hp 100
+const char* kUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
+    "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x\n"        // 0: unarmed
+    "cmd,edp,Lt3,infantry,at,1,1000000,6,5,0,0,0,0,atgm_command,1,x\n"    // 1
+    "ff,adc,Lt2,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x\n"       // 2
+    "heavy,dsa,Ht5,infantry,at,1,1000000,6,5,0,0,0,0,atgm_heavy,1,x\n"    // 3
+    "rocket,edp,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x\n" // 4
+    "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"         // 5: unarmed
+    "wallmbt,adc,Wall,mbt,mbt,1,1000000,68,48,99,8,4,2,,1,x\n"            // 6: front 99
+    "soft,adc,Soft,infantry,rifle,1,100,6,5,0,0,0,0,,1,x\n"               // 7: hp 100
+    "apc,adc,Apc,apc,apc,1,1000000,68,48,6,4,3,2,,1,x\n"; // 8: dischargers, not a warned class
 
-enum : std::uint32_t { AdcMbt, Cmd, Ff, Heavy, Rocket, Dummy, WallMbt, Soft };
+enum : std::uint32_t { AdcMbt, Cmd, Ff, Heavy, Rocket, Dummy, WallMbt, Soft, Apc };
 
 std::string repoCombatRules() {
     std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
@@ -115,7 +117,10 @@ struct Rig {
 
     // Spawns a one-man squad of `unitType` for player p exactly at `at`, facing `heading`, on hold fire (so
     // nothing is launched while the spawn jitter still decides the distance); returns the soldier (= squad).
-    std::uint32_t spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Vec2 heading = {0, 1}) {
+    // It gets `smokeCharges` discharger salvos, 0 unless the test is about smoke: a warned tank with charges
+    // screens itself (10.6), which is T-ATGM-6's subject and would decide every other command-missile test.
+    std::uint32_t spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Vec2 heading = {0, 1},
+                        std::uint32_t smokeCharges = 0) {
         const auto i = static_cast<std::uint32_t>(w.soldierCount());
         w.submit({.tick = w.tick(),
                   .player = p,
@@ -132,6 +137,7 @@ struct Rig {
         REQUIRE(w.squads().size() == i + 1);
         WorldTestAccess::place(w, i, at);
         WorldTestAccess::setHeading(w, i, heading);
+        WorldTestAccess::setSmokeCharges(w, i, smokeCharges);
         return i;
     }
     void fireAtWill(std::uint32_t squad) {
@@ -190,7 +196,9 @@ bool impactEvents(const Rig& r) {
            0;
 }
 
-constexpr int kLaunches = 1000; // T-ATGM-4
+constexpr int kLaunches = 1000;       // T-ATGM-4
+constexpr std::uint32_t kCharges = 2; // smoke.carriers mbt: discharger salvos (T-ATGM-6)
+constexpr Tick kReactTicks = 20;      // missiles.warning_react_s 1.0 (10.6 rule 2)
 
 // 10.8 T-ATGM-4's tolerance: a share of 0.5 +- 0.05 of kLaunches (also the heavy cover block chance, 0.5).
 bool aboutHalf(int n) {
@@ -494,7 +502,7 @@ TEST_CASE("T-ATGM-3: a command missile is lost when smoke blocks the shooter's l
         const std::uint32_t tank = r.spawn(0, at, AdcMbt);
         const std::uint32_t man = r.spawn(1, from, Cmd);
         // The third squad: the shooter's own tank, midway, with dischargers (clouds 30 m ahead of it).
-        const std::uint32_t smoker = r.spawn(1, {571, kRowY}, AdcMbt);
+        const std::uint32_t smoker = r.spawn(1, {571, kRowY}, AdcMbt, {0, 1}, kCharges);
         r.fireAtWill(man);
         Rng launch(0);
         const std::optional<Tick> t = r.runToShot(man, 700, &launch);
@@ -845,7 +853,7 @@ TEST_CASE("missiles: the stored hit chance is the launch's (a shot through thin 
     // Launch through a thin cloud (opacity < 1 scales p, combat.md 3.3); the cloud is gone before impact.
     Rig r(true);
     const Vec2 from{101, kRowY}, at{1101, kRowY};
-    const std::uint32_t tank = r.spawn(0, at, AdcMbt);
+    r.spawn(0, at, AdcMbt);
     const std::uint32_t man = r.spawn(1, from, Cmd);
     WorldTestAccess::addCloud(r.w, SmokeSource::Discharger, cellOf({601, kRowY}), r.w.tick());
     r.w.step();
@@ -860,7 +868,6 @@ TEST_CASE("missiles: the stored hit chance is the launch's (a shot through thin 
     const Scalar p = r.w.missiles()[0].hitChance;
     CHECK(p > 0);
     CHECK(p < Scalar(0.725) * Scalar(0.999)); // below the clear-line 0.725
-    (void)tank;
 }
 
 TEST_CASE("T-ATGM-7: missiles in flight are hashed, saved and replayed") {
@@ -898,7 +905,7 @@ TEST_CASE("T-ATGM-7: missiles in flight are hashed, saved and replayed") {
         for (const std::uint32_t unit : {Cmd, Ff}) {
             CAPTURE(unit);
             Rig r(true);
-            const std::uint32_t tank = r.spawn(0, {1101, kRowY}, AdcMbt);
+            r.spawn(0, {1101, kRowY}, AdcMbt);
             const std::uint32_t man = r.spawn(1, {101, kRowY}, unit);
             r.fireAtWill(man);
             const std::optional<Tick> t = r.runToShot(man);
@@ -923,15 +930,13 @@ TEST_CASE("T-ATGM-7: missiles in flight are hashed, saved and replayed") {
                 REQUIRE(loaded->events().size() == r.w.events().size());
             }
             CHECK(r.w.missiles().empty());
-            (void)tank;
         }
     }
     SUBCASE("a snapshot whose missile names no soldier, no missile weapon or no number is refused") {
         Rig r;
         const std::uint32_t tank = r.spawn(0, {1000, 0}, AdcMbt);
         const std::uint32_t man = r.spawn(1, {0, 0}, Cmd);
-        const std::uint32_t rocket = r.spawn(1, {0, 50}, Rocket);
-        (void)rocket;
+        r.spawn(1, {0, 50}, Rocket);
         WorldTestAccess::launchMissile(r.w, man, tank, Scalar(0.5));
         const WorldConfig cfg{.seed = 1, .data = r.tables.get()};
         REQUIRE(World::loadSnapshot(r.w.saveSnapshot(), cfg));
@@ -1016,4 +1021,426 @@ TEST_CASE("missiles: a fight with no missile weapon runs the same with and witho
     }
     CHECK(shots > 0);
     CHECK(a.missiles().empty());
+}
+
+// ---- Launch warning and the smoke reflex (#385; vehicles.md 10.6) ----
+
+namespace {
+
+const CombatEvent* anyEvent(const Rig& r, CombatEventType type) {
+    for (const auto& e : r.w.events())
+        if (e.type == type) return &e;
+    return nullptr;
+}
+
+bool smokeDropped(const Rig& r) {
+    for (const auto& e : r.w.events())
+        if (e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke) return true;
+    return false;
+}
+
+// The grid row of the smoke tests: a shooter and, `distance` metres east of him, a tank with dischargers.
+constexpr Vec2 kFrom{101, kRowY};
+Vec2 tankAt(Scalar distance) {
+    return {kFrom.x + distance, kRowY};
+}
+
+} // namespace
+
+TEST_CASE(
+    "T-ATGM-6: a command launch warns the tank, its dischargers fire a second later, the missile is lost") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(1000), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+    const std::size_t commands = r.w.replay().commands.size();
+    r.fireAtWill(man);
+    const std::optional<Tick> t = r.runToShot(man);
+    REQUIRE(t);
+    // Rule 1: the warning, on the launch tick.
+    const CombatEvent* warning = anyEvent(r, CombatEventType::MissileWarning);
+    REQUIRE(warning);
+    CHECK(warning->target == tank);
+    CHECK(warning->shooter == man);
+    CHECK(warning->weapon == kLt3);
+    CHECK(r.count(CombatEventType::MissileWarning) == 1);
+    // Rule 2: one reflex, toward the launch point, a second later.
+    REQUIRE(r.w.smokeReflexes().size() == 1);
+    CHECK(r.w.smokeReflexes()[0] == SmokeReflex{.squad = tank, .toward = kFrom, .tick = *t + kReactTicks});
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 0);
+    for (Tick k = *t + 1; k < *t + kReactTicks; ++k) {
+        r.w.step();
+        REQUIRE(r.count(CombatEventType::SmokeLaunched) == 0);
+        REQUIRE(r.w.smokeReflexes().size() == 1);
+    }
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges);
+    // Rule 3: the salvo, exactly as a Smoke order toward L.
+    r.w.step(); // tick t + 20
+    const CombatEvent* smoke = anyEvent(r, CombatEventType::SmokeLaunched);
+    REQUIRE(smoke);
+    CHECK(smoke->smokeSource == SmokeSource::Discharger);
+    CHECK(smoke->squad == tank);
+    CHECK(smoke->shooter == tank);
+    CHECK(smoke->at == kFrom);
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 1);
+    CHECK_FALSE(smokeDropped(r));
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges - 1);
+    CHECK(r.w.squads()[tank].smokeReadyTick == *t + kReactTicks + 100); // cooldown 5 s, as an order
+    CHECK(r.w.smokeReflexes().empty());
+    // Three clouds 26-30 m from the tank toward L (west), active from the next tick (combat.md 6.4).
+    const auto clouds = r.w.smokeClouds();
+    REQUIRE(clouds.size() == 3);
+    CHECK(clouds[0].centre == cellOf(tankAt(1000) + Vec2{-30, 0}));
+    CHECK(clouds[1].centre == cellOf(tankAt(1000) + Vec2{-26, -15}));
+    CHECK(clouds[2].centre == cellOf(tankAt(1000) + Vec2{-26, 15}));
+    for (const auto& c : clouds)
+        CHECK(c.startTick == *t + kReactTicks + 1);
+    // A reflex is not a command: the replay gained only the test's own SetFireMode.
+    CHECK(r.w.replay().commands.size() == commands + 1);
+    // The screen is up long before impact: the missile is lost.
+    r.runThrough(*t + 100);
+    const CombatEvent* lost = r.event(CombatEventType::MissileLost, man);
+    REQUIRE(lost);
+    CHECK(lost->missileLost == MissileLostReason::Guidance);
+    CHECK(r.count(CombatEventType::Hit) == 0);
+}
+
+TEST_CASE("T-ATGM-6: a fire-and-forget launch gives no warning and no smoke") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(1000), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t man = r.spawn(1, kFrom, Ff);
+    r.fireAtWill(man);
+    const std::optional<Tick> t = r.runToShot(man);
+    REQUIRE(t);
+    CHECK(r.count(CombatEventType::MissileWarning) == 0);
+    CHECK(r.w.smokeReflexes().empty());
+    const Tick impact = r.w.missiles()[0].impactTick;
+    int smokes = 0, lost = 0;
+    while (r.w.tick() <= impact) {
+        r.w.step();
+        smokes += r.count(CombatEventType::SmokeLaunched);
+        lost += r.count(CombatEventType::MissileLost);
+        REQUIRE(r.count(CombatEventType::MissileWarning) == 0);
+    }
+    CHECK(smokes == 0);
+    CHECK(lost == 0); // it resolves
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges);
+}
+
+TEST_CASE("T-ATGM-6: from 300 m the smoke still fires, and the missile resolves if its line is still clear") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(300), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+    r.fireAtWill(man);
+    Rng launch(0);
+    const std::optional<Tick> t = r.runToShot(man, 700, &launch);
+    REQUIRE(t);
+    REQUIRE(r.w.missiles()[0].impactTick == *t + 30); // 6,000 / 200
+    r.runThrough(*t + kReactTicks);
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 1);
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges - 1);
+    r.runThrough(*t + 30);
+    // The layer the impact step itself read (step 1b of tick t + 30): the built opacity decides.
+    const Scalar opacity = WorldTestAccess::sight(r.w, cellOf(kFrom), cellOf(tankAt(300)));
+    const bool lost = r.event(CombatEventType::MissileLost, man) != nullptr;
+    CHECK(lost == (opacity >= Scalar(1)));
+    CHECK(sameRng(launch, r.rng()) == lost); // lost: no draw; resolved: the hit roll
+    // Measured: the screen closes a line through its middle 10 ticks after the salvo (combat.md 6.4), and
+    // the salvo was at t + 20, so at t + 30 the line is just closed and the 300 m missile is lost. (10.6's
+    // "about 3 s" is a looser estimate; the rule is the opacity.)
+    CHECK(lost);
+}
+
+TEST_CASE(
+    "T-ATGM-6: from 200 m the missile strikes before the screen is up (the salvo is on its impact tick)") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(200), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+    r.fireAtWill(man);
+    Rng launch(0);
+    const std::optional<Tick> t = r.runToShot(man, 700, &launch);
+    REQUIRE(t);
+    REQUIRE(r.w.missiles()[0].impactTick == *t + kReactTicks); // 4,000 / 200
+    r.runThrough(*t + kReactTicks);
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 1); // fired at the start of this tick
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges - 1);
+    CHECK(WorldTestAccess::sight(r.w, cellOf(kFrom), cellOf(tankAt(200))) ==
+          Scalar(0)); // clouds start next tick
+    CHECK(r.count(CombatEventType::MissileLost) == 0);
+    CHECK_FALSE(sameRng(launch, r.rng())); // the hit roll
+}
+
+TEST_CASE("smoke reflex: only a warned class is warned; no charge or a running cooldown schedules none") {
+    enum class Variant { Apc, NoCharges, Cooldown, GrenadeSource, Ready };
+    for (const Variant v :
+         {Variant::Apc, Variant::NoCharges, Variant::Cooldown, Variant::GrenadeSource, Variant::Ready}) {
+        CAPTURE(static_cast<int>(v));
+        // GrenadeSource: a warned class whose smoke is hand grenades (data could say so): warned, but the
+        // reflex is the dischargers' alone.
+        auto data = testTables();
+        if (v == Variant::GrenadeSource)
+            data->combat->smoke.carriers[static_cast<std::size_t>(UnitClass::Mbt)].source =
+                SmokeSource::Grenade;
+        Rig r(true, 1, std::move(data));
+        // An APC carries dischargers (smoke.carriers) but is not in missiles.warning_classes.
+        const std::uint32_t tank = r.spawn(0, tankAt(500), v == Variant::Apc ? Apc : AdcMbt, {0, 1},
+                                           v == Variant::NoCharges ? 0 : kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        if (v == Variant::Cooldown) {
+            // The player's own salvo: one charge left, and 100 ticks before the next.
+            r.w.submit({.tick = r.w.tick(),
+                        .player = 0,
+                        .type = CommandType::Smoke,
+                        .squad = tank,
+                        .target = tankAt(700)});
+            r.w.step();
+            REQUIRE(r.count(CombatEventType::SmokeLaunched) == 1);
+            REQUIRE(r.w.squads()[tank].smokeCharges == kCharges - 1);
+        }
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);
+        // The hook runs between steps, so its events are appended to the last step's.
+        CHECK(r.count(CombatEventType::MissileWarning) == (v == Variant::Apc ? 0 : 1));
+        CHECK(r.w.smokeReflexes().size() == (v == Variant::Ready ? 1u : 0u));
+        int smokes = 0;
+        for (Tick k = 0; k < kReactTicks + 5; ++k) {
+            r.w.step();
+            smokes += r.count(CombatEventType::SmokeLaunched);
+            REQUIRE_FALSE(smokeDropped(r));
+        }
+        CHECK(smokes == (v == Variant::Ready ? 1 : 0));
+    }
+}
+
+TEST_CASE("smoke reflex: one pending reflex per squad, whatever the number of missiles") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(1000), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t tank2 = r.spawn(0, tankAt(1000) + Vec2{0, 40}, AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t a = r.spawn(1, kFrom, Cmd);
+    const std::uint32_t b = r.spawn(1, kFrom + Vec2{0, 20}, Heavy);
+    const Tick t = r.w.tick();
+    WorldTestAccess::launchMissile(r.w, a, tank, 1);
+    r.w.step();
+    r.w.step();
+    WorldTestAccess::launchMissile(r.w, b, tank, 1);  // the same squad again: no second reflex
+    WorldTestAccess::launchMissile(r.w, b, tank2, 1); // another squad: its own
+    CHECK(r.count(CombatEventType::MissileWarning) == 2);
+    REQUIRE(r.w.smokeReflexes().size() == 2);
+    CHECK(r.w.smokeReflexes()[0] == SmokeReflex{.squad = tank, .toward = kFrom, .tick = t + kReactTicks});
+    CHECK(r.w.smokeReflexes()[1] ==
+          SmokeReflex{.squad = tank2, .toward = kFrom + Vec2{0, 20}, .tick = t + 2 + kReactTicks});
+    r.runThrough(t + kReactTicks);
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 1);
+    CHECK(anyEvent(r, CombatEventType::SmokeLaunched)->squad == tank);
+    CHECK(r.w.smokeReflexes().size() == 1); // tank2's is still waiting, in its place
+    r.w.step();
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 0);
+    r.w.step(); // tick t + 22
+    CHECK(r.count(CombatEventType::SmokeLaunched) == 1);
+    CHECK(anyEvent(r, CombatEventType::SmokeLaunched)->squad == tank2);
+    CHECK(r.w.smokeReflexes().empty());
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges - 1);
+    CHECK(r.w.squads()[tank2].smokeCharges == kCharges - 1);
+    // Once it has fired, a new launch may schedule the next (here the cooldown still runs: none).
+    WorldTestAccess::launchMissile(r.w, a, tank, 1);
+    CHECK(r.w.smokeReflexes().empty());
+    r.runTo(r.w.squads()[tank].smokeReadyTick);
+    WorldTestAccess::launchMissile(r.w, a, tank, 1);
+    CHECK(r.w.smokeReflexes().size() == 1);
+}
+
+TEST_CASE("smoke reflex: a check that fails on the reflex tick means nothing happens, and no OrderDropped") {
+    enum class Variant { Works, ChargesGone, CooldownRunning, Dead, OnTopOfL };
+    for (const Variant v :
+         {Variant::Works, Variant::ChargesGone, Variant::CooldownRunning, Variant::Dead, Variant::OnTopOfL}) {
+        CAPTURE(static_cast<int>(v));
+        Rig r(true);
+        const std::uint32_t tank = r.spawn(0, tankAt(500), AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        const Tick t = r.w.tick();
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);
+        REQUIRE(r.w.smokeReflexes().size() == 1);
+        r.runTo(t + kReactTicks - 5);
+        if (v == Variant::ChargesGone) WorldTestAccess::setSmokeCharges(r.w, tank, 0);
+        if (v == Variant::CooldownRunning) // the player fires a salvo himself, 5 ticks before the reflex
+            r.w.submit({.tick = r.w.tick(),
+                        .player = 0,
+                        .type = CommandType::Smoke,
+                        .squad = tank,
+                        .target = tankAt(700)});
+        if (v == Variant::Dead) WorldTestAccess::kill(r.w, tank);
+        if (v == Variant::OnTopOfL) WorldTestAccess::place(r.w, tank, kFrom + Vec2{0.5f, 0}); // no direction
+        r.runTo(t + kReactTicks);
+        const std::uint32_t before = r.w.squads()[tank].smokeCharges;
+        r.w.step(); // the reflex tick
+        CHECK(r.w.smokeReflexes().empty());
+        CHECK_FALSE(smokeDropped(r));
+        CHECK(r.count(CombatEventType::SmokeLaunched) == (v == Variant::Works ? 1 : 0));
+        CHECK(r.w.squads()[tank].smokeCharges == (v == Variant::Works ? before - 1 : before));
+    }
+}
+
+TEST_CASE("smoke reflex: it fires before the tick's orders") {
+    Rig r(true);
+    const std::uint32_t tank = r.spawn(0, tankAt(500), AdcMbt, {0, 1}, kCharges);
+    const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+    const Tick t = r.w.tick();
+    WorldTestAccess::launchMissile(r.w, man, tank, 1);
+    // The player's Smoke for the reflex tick itself: the reflex has already fired, so the order meets the
+    // cooldown and is dropped; the one salvo of the tick goes toward L, not toward the order's point.
+    r.w.submit({.tick = t + kReactTicks,
+                .player = 0,
+                .type = CommandType::Smoke,
+                .squad = tank,
+                .target = tankAt(700)});
+    r.runThrough(t + kReactTicks);
+    REQUIRE(r.count(CombatEventType::SmokeLaunched) == 1);
+    CHECK(anyEvent(r, CombatEventType::SmokeLaunched)->at == kFrom);
+    CHECK(smokeDropped(r));
+    CHECK(r.w.squads()[tank].smokeCharges == kCharges - 1);
+}
+
+TEST_CASE("smoke reflex: the delay is missiles.warning_react_s (2 s: 40 ticks; 0: the next tick)") {
+    for (const Scalar seconds : {Scalar(2), Scalar(0)}) {
+        CAPTURE(seconds);
+        auto data = testTables();
+        data->combat->missiles.warningReactS = seconds;
+        Rig r(true, 1, std::move(data));
+        r.spawn(0, tankAt(500), AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        r.fireAtWill(man);
+        const std::optional<Tick> t = r.runToShot(man);
+        REQUIRE(t);
+        const Tick due = seconds > 0 ? *t + 40 : *t + 1; // launched in step t's shooting: not before t + 1
+        REQUIRE(r.w.smokeReflexes().size() == 1);
+        CHECK(r.w.smokeReflexes()[0].tick == (seconds > 0 ? *t + 40 : *t));
+        while (r.w.tick() < due) {
+            r.w.step();
+            REQUIRE(r.count(CombatEventType::SmokeLaunched) == 0);
+        }
+        r.w.step();
+        CHECK(r.count(CombatEventType::SmokeLaunched) == 1);
+    }
+}
+
+TEST_CASE("smoke reflex: pending reflexes are hashed, saved and replayed") {
+    SUBCASE("every field is in the hash, and nothing is hashed without one") {
+        Rig r(true);
+        const std::uint32_t tank = r.spawn(0, tankAt(500), AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);
+        REQUIRE(r.w.smokeReflexes().size() == 1);
+        const std::uint64_t one = r.w.stateHash();
+        const SmokeReflex base = r.w.smokeReflexes()[0];
+        const auto changed = [&](auto&& edit) {
+            SmokeReflex& x = WorldTestAccess::reflex(r.w, 0);
+            x = base;
+            edit(x);
+            const std::uint64_t h = r.w.stateHash();
+            x = base;
+            return h != one;
+        };
+        CHECK(changed([&](SmokeReflex& x) { x.squad = man; }));
+        CHECK(changed([&](SmokeReflex& x) { x.toward.x += 1; }));
+        CHECK(changed([&](SmokeReflex& x) { x.toward.y += 1; }));
+        CHECK(changed([&](SmokeReflex& x) { x.tick += 1; }));
+        // The same world with the missile but no reflex (no charges at launch) hashes differently only by
+        // the reflex and the charges: take the charges out of the comparison.
+        Rig q(true);
+        const std::uint32_t tank2 = q.spawn(0, tankAt(500), AdcMbt, {0, 1}, 0);
+        const std::uint32_t man2 = q.spawn(1, kFrom, Cmd);
+        WorldTestAccess::launchMissile(q.w, man2, tank2, 1);
+        REQUIRE(q.w.smokeReflexes().empty());
+        WorldTestAccess::setSmokeCharges(q.w, tank2, kCharges);
+        CHECK(q.w.stateHash() != one);
+        WorldTestAccess::launchMissile(q.w, man2, tank2, 1); // now it schedules
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);   // the same second missile, no second reflex
+        CHECK(q.w.stateHash() == r.w.stateHash());
+    }
+    SUBCASE("a snapshot with a reflex pending steps on to the same hashes") {
+        Rig r(true);
+        r.spawn(0, tankAt(1000), AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        r.fireAtWill(man);
+        const std::optional<Tick> t = r.runToShot(man);
+        REQUIRE(t);
+        r.runTo(*t + 10);
+        REQUIRE(r.w.smokeReflexes().size() == 1);
+        std::optional<World> loaded = World::loadSnapshot(
+            r.w.saveSnapshot(), WorldConfig{.seed = 1, .data = r.tables.get(), .grid = &*r.grid});
+        REQUIRE(loaded);
+        CHECK(loaded->stateHash() == r.w.stateHash());
+        CHECK(loaded->smokeReflexes() == r.w.smokeReflexes());
+        int smokes = 0, lost = 0;
+        for (int k = 0; k < 150; ++k) { // through the salvo and the impact
+            r.w.step();
+            loaded->step();
+            REQUIRE(loaded->stateHash() == r.w.stateHash());
+            for (const auto& e : loaded->events()) {
+                smokes += e.type == CombatEventType::SmokeLaunched;
+                lost += e.type == CombatEventType::MissileLost;
+            }
+        }
+        CHECK(smokes == 1);
+        CHECK(lost == 1);
+    }
+    SUBCASE("a snapshot whose reflex names no squad, no number or a squad twice is refused") {
+        Rig r(true);
+        const std::uint32_t tank = r.spawn(0, tankAt(500), AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t tank2 = r.spawn(0, tankAt(500) + Vec2{0, 40}, AdcMbt, {0, 1}, kCharges);
+        const std::uint32_t man = r.spawn(1, kFrom, Cmd);
+        WorldTestAccess::launchMissile(r.w, man, tank, 1);
+        WorldTestAccess::launchMissile(r.w, man, tank2, 1);
+        REQUIRE(r.w.smokeReflexes().size() == 2);
+        const WorldConfig cfg{.seed = 1, .data = r.tables.get(), .grid = &*r.grid};
+        REQUIRE(World::loadSnapshot(r.w.saveSnapshot(), cfg));
+        const SmokeReflex base = r.w.smokeReflexes()[1];
+        const auto refused = [&](auto&& edit) {
+            SmokeReflex& x = WorldTestAccess::reflex(r.w, 1);
+            x = base;
+            edit(x);
+            const bool bad = !World::loadSnapshot(r.w.saveSnapshot(), cfg);
+            x = base;
+            return bad;
+        };
+        const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+        CHECK(refused([&](SmokeReflex& x) { x.squad = static_cast<std::uint32_t>(r.w.squads().size()); }));
+        CHECK(refused([&](SmokeReflex& x) { x.squad = tank; })); // twice
+        CHECK(refused([&](SmokeReflex& x) { x.toward.x = nan; }));
+        CHECK(refused([&](SmokeReflex& x) { x.toward.y = std::numeric_limits<Scalar>::infinity(); }));
+        // Tables without the missiles block are other data (another data hash): refused like any other.
+        auto none = testTables();
+        none->combat->missiles = {};
+        CHECK_FALSE(World::loadSnapshot(r.w.saveSnapshot(),
+                                        WorldConfig{.seed = 1, .data = none.get(), .grid = &*r.grid}));
+    }
+    SUBCASE("replay: the reflex follows from state, so the same commands give the same hash") {
+        const auto data = testTables();
+        auto g = Rig::openGrid();
+        const WorldConfig cfg{.seed = 7, .data = data.get(), .grid = &*g};
+        World live(cfg);
+        live.submit({.tick = 0,
+                     .player = 0,
+                     .type = CommandType::SpawnSquad,
+                     .target = tankAt(1000),
+                     .unitType = AdcMbt});
+        live.submit(
+            {.tick = 0, .player = 1, .type = CommandType::SpawnSquad, .target = kFrom, .unitType = Cmd});
+        int smokes = 0, warnings = 0;
+        bool pending = false;
+        for (int k = 0; k < 400; ++k) {
+            live.step();
+            for (const auto& e : live.events()) {
+                smokes += e.type == CombatEventType::SmokeLaunched;
+                warnings += e.type == CombatEventType::MissileWarning;
+            }
+            if (!pending && !live.smokeReflexes().empty()) {
+                pending = true;
+                CHECK(World::fromReplay(live.replay(), live.tick(), cfg).stateHash() == live.stateHash());
+            }
+        }
+        CHECK(pending);
+        CHECK(warnings >= 1);
+        CHECK(smokes >= 1);
+        CHECK(live.replay().commands.size() == 2);
+        CHECK(World::fromReplay(live.replay(), live.tick(), cfg).stateHash() == live.stateHash());
+    }
 }

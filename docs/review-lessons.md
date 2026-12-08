@@ -25,7 +25,9 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
 11. A file another lane reads is written to a temp file and moved into place with `os.replace` (#487).
 12. Argument checks and file-format helpers live in a module CI can import (no `bpy`, no `unreal`), with a
     test per rule (#487).
-13. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
-14. A tool that replaces earlier output validates the new output first, then deletes the old (#490).
-15. When a tolerance or other constant changes, grep the docstrings and the PR description for the old number (#490).
-16. A loop that replaces several outputs validates all of them before it replaces any (#490).
+13. When one full-length element becomes a loop of segments, check the segments still cover the whole
+    span (end posts, gables) and compare an unchanged-options run against the previous version (#497).
+14. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
+15. A tool that replaces earlier output validates the new output first, then deletes the old (#490).
+16. When a tolerance or other constant changes, grep the docstrings and the PR description for the old number (#490).
+17. A loop that replaces several outputs validates all of them before it replaces any (#490).
