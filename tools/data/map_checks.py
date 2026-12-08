@@ -605,7 +605,9 @@ def geo_errors(m: dict, folder: str) -> list[str]:
         return errors + [f"{where}.crs: '{geo['crs']}' is not a CRS pyproj knows"]
     axes = crs.axis_info
     # Metres by conversion factor (1.0 to the metre), not by unit name, which PROJ may spell differently across
-    # versions and definitions; is_projected guarantees linear axes.
+    # versions and definitions; is_projected guarantees linear axes. The compare is exact on purpose (#374):
+    # PROJ defines the metre with factor exactly 1.0 (pinned by Georeference.test_metre_factor_is_exact), and
+    # the schema allows only EPSG:NNNN codes. Use math.isclose if custom (non-EPSG) definitions are ever allowed.
     if not crs.is_projected or len(axes) != 2 or any(a.unit_conversion_factor != 1.0 for a in axes) \
             or sorted(a.direction for a in axes) != ["east", "north"]:
         return errors + [f"{where}.crs: {geo['crs']} is not a projected CRS with east and north axes in metres"]
