@@ -93,7 +93,7 @@ easy to check against `data/mobility.csv`.
    `track` is left empty. Gates and gaps therefore never need drawing by hand, and a vehicle on a road
    is never blocked by a hedge drawn across it. Buildings are never placed on road, track or water
    (validator check, below).
-4. A building's `height_m` and `kind` are kept per building for drawing; no rule reads them yet.
+4. A building's `height_m` and `kind` are kept per building for drawing; `height_m` also gives its floors and capacity for garrisons (`buildings.md` §3, #201). `kind` stays presentation only.
 
 ### 4. Movement cost
 For each cell and mobility class m:
@@ -108,7 +108,7 @@ then the grid's existing slope rule (`rebuildCosts`: grade to any 4-neighbour ab
 | --- | --- | --- | --- | --- | --- |
 | hedge | 4.0 | 0 | 2.0 | 2.0 m | a man forces a thick hedge in ~7 s (2 m at walking pace × 1.2 open × 4.0); a wheeled vehicle cannot; a tank shoulders through |
 | wall | 3.0 | 0 | 2.5 | 1.2 m | climbing a 1.2 m wall in kit, ~5 s; a tank breaks a dry-stone wall; wheels cannot |
-| building | 0 | 0 | 0 | 7.0 m | impassable until garrisoning (combat.md 1.2); maps give each building its own height |
+| building | 0 | 0 | 0 | 7.0 m | impassable to every mobility class; infantry enter only by garrisoning (`buildings.md`, #201); maps give each building its own height |
 | hulk | 2.0 | 0 | 0 | 2.5 m | climb over or round a wreck; vehicles go round |
 
 **Realism vs fun:** real hedgerows vary from a step-over to Normandy bocage that stopped tanks; one
@@ -262,6 +262,6 @@ Schemas cover shapes and enums. Cross-checks the schemas can't express, listed o
    its `at` is inside its side's `start_zone` (rule P with the point in place of a cell centre).
 
 ## Not yet
-Height LOS from the ridge and building heights; garrisoning buildings; bridges, rivers and fords;
+Height LOS from the ridge and building heights (garrisons: `buildings.md`, #201); bridges, rivers and fords;
 destructible features (a tank through a wall leaves a gap); hulks placed by the sim; reinforcement
 entry points (objectives and victory: `scenarios.md`, #116); maps from the terrain pipeline (CGRD + feature layer).

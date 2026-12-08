@@ -90,7 +90,7 @@ What blocks and what does not (values in `combat_rules.json`):
 | Forest | `opacity_per_m` 0.02 | each metre of wood adds 0.02: **50 m of forest blocks sight**; 25 m halves visibility |
 | Hedge | `opacity` 1.0, `peek` | blocks sight across it, **unless the hedge is within 2 cells (4 m) of either end**: a man right behind a hedge sees out and can be seen |
 | Wall (stone/brick, ~1.2 m) | `opacity` 0 | low: does not block sight. It is cover, not a screen |
-| Building | `opacity` 1.0, no peek | always blocks. (Firing from inside buildings is garrisoning, a later issue; building cells are impassable until then.) |
+| Building | `opacity` 1.0, no peek | always blocks. Building cells stay impassable; infantry inside a building fire from its facade cells, and upper floors see over hedges (garrisons: `buildings.md`, #201, designed) |
 | Hulk (vehicle wreck, later) | `opacity` 1.0, `peek` | like a hedge you can also hide behind |
 
 **Realism vs fun:** 50 m of forest is a summer European mixed wood (real sight lines vary 20–100 m).
@@ -814,7 +814,7 @@ format, rasterisation rules and the movement cost of crossing features (`data/fe
 `docs/design/maps.md` (#73).
 
 ## Not yet
-Height (ridges, building heights, hull-down), stance chosen by the soldier, garrisoned buildings,
+Height (ridges, building heights, hull-down), stance chosen by the soldier (garrisoned buildings: `buildings.md`, #201),
 night, optics per unit, detection that builds over time, hit locations, vehicles firing all
 their weapons, indirect fire and its suppression (designed: `indirect-fire.md`, #180), air defence, a slow morale meter. Armour facing,
 penetration roll, subsystem damage, vehicle "shaken" and crew bail-out are designed in
