@@ -15,8 +15,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
+import os
 import pathlib
 import random
+import re
 import sys
 
 import bpy
@@ -148,8 +151,8 @@ def entrance(f: Facade, uc, z0):
     f.box(uc - 1.35, uc + 1.35, -1.50, 0.0, z0 + 2.32, z0 + 2.44, "concrete_raw")     # canopy
     for u in (uc - 1.25, uc + 1.25):
         f.tube((u, 0.0, -1.40), (u, z0 + 2.32, -1.40), 0.04, "metal_dark")
-    steps = 5
-    for k in range(steps):   # a flight up to the raised ground floor
+    steps = 5   # a flight up to the raised ground floor: the top tread is level with it (z0), 4 cm under the sill
+    for k in range(steps):
         top = z0 * (steps - k) / steps
         f.box(uc - 1.10, uc + 1.10, -0.30 * (k + 1), -0.30 * k, 0.0, top, "concrete_raw")
 
@@ -308,7 +311,23 @@ def update_manifest(root: pathlib.Path, entry: dict):
     path = root / "manifest.json"
     data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "assets": []}
     data["assets"] = [a for a in data["assets"] if a.get("id") != entry["id"]] + [entry]
-    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    tmp = path.with_suffix(".json.tmp")   # the Unreal importer reads this file: never leave it half written
+    tmp.write_text(json.dumps(data, indent=1, allow_nan=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def parse_place(text: str):
+    """'x,y,yaw_deg' in sim metres and degrees, or '' for no placement. Checked before anything is built."""
+    if not text:
+        return None
+    parts = text.split(",")
+    try:
+        values = [float(v) for v in parts]
+    except ValueError:
+        values = []
+    if len(parts) != 3 or len(values) != 3 or not all(math.isfinite(v) for v in values):
+        raise SystemExit(f"--place {text!r}: want three finite numbers, x,y,yaw_deg")
+    return {"x": values[0], "y": values[1], "yaw_deg": values[2]}
 
 
 def main():
@@ -329,8 +348,9 @@ def main():
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     if not (1 <= a.bays <= 40 and 1 <= a.storeys <= 16 and 0.0 <= a.burnt <= 1.0):
         raise SystemExit("--bays 1..40, --storeys 1..16, --burnt 0..1")
-    if not a.id.replace("_", "").isalnum():
-        raise SystemExit("--id: letters, digits and _ only (it becomes a folder name)")
+    if not re.fullmatch(r"[A-Za-z0-9_]+", a.id):
+        raise SystemExit("--id: ASCII letters, digits and _ only (it becomes a folder name)")
+    place = parse_place(a.place)
 
     assetlib.reset_scene()
     clock = assetlib.Timer()
@@ -387,9 +407,8 @@ def main():
         "layers_manifest": rel(f"{a.id}.json"), "collision": "box", "place": [],
         "sha256": {rel(n): hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in files},
     }
-    if a.place:
-        x, y, yaw = (float(v) for v in a.place.split(","))
-        entry["place"] = [{"x": x, "y": y, "yaw_deg": yaw}]
+    if place:
+        entry["place"] = [place]
     update_manifest(a.out, entry)
     print(f"[kit] wrote {folder} and {a.out / 'manifest.json'}")
 

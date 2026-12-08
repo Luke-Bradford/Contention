@@ -20,6 +20,7 @@ import dataclasses
 import json
 import math
 import pathlib
+import time
 
 import bmesh
 import bpy
@@ -189,7 +190,6 @@ class Timer:
     """Prints how long each stage took, so a slow step is visible in the log."""
 
     def __init__(self):
-        import time
         self._now, self._t = time.perf_counter, time.perf_counter()
 
     def lap(self, label: str):
@@ -292,18 +292,20 @@ def bake_masks(obj, out_png: pathlib.Path, size: int = 2048, samples: int = 12) 
     select_only(obj)
     originals = list(obj.data.materials)
     channels = []
-    for kind in ("ao", "edge", "grime"):
-        img = bpy.data.images.new(f"bake_{kind}", size, size, alpha=False, float_buffer=True)
-        img.colorspace_settings.name = "Non-Color"
-        mat = _bake_material(kind, img)
-        for i in range(len(originals)):
-            obj.data.materials[i] = mat
-        bpy.ops.object.bake(type="AO" if kind == "ao" else "EMIT", use_clear=True)
-        channels.append(_pixels(img)[:, :, 0].copy())
-        bpy.data.images.remove(img)
-        bpy.data.materials.remove(mat)
-    for i, m in enumerate(originals):
-        obj.data.materials[i] = m
+    try:
+        for kind in ("ao", "edge", "grime"):
+            img = bpy.data.images.new(f"bake_{kind}", size, size, alpha=False, float_buffer=True)
+            img.colorspace_settings.name = "Non-Color"
+            mat = _bake_material(kind, img)
+            for i in range(len(originals)):
+                obj.data.materials[i] = mat
+            bpy.ops.object.bake(type="AO" if kind == "ao" else "EMIT", use_clear=True)
+            channels.append(_pixels(img)[:, :, 0].copy())
+            bpy.data.images.remove(img)
+            bpy.data.materials.remove(mat)
+    finally:   # a failed bake must not leave the throwaway material on the object
+        for i, m in enumerate(originals):
+            obj.data.materials[i] = m
     packed = bpy.data.images.new("masks", size, size, alpha=False)
     packed.colorspace_settings.name = "Non-Color"
     rgba = np.ones((size, size, 4), dtype=np.float32)
@@ -412,7 +414,7 @@ def export(obj, layers: list[Layer], mask_png: pathlib.Path, out_dir: pathlib.Pa
     out_dir.mkdir(parents=True, exist_ok=True)
     select_only(obj)
     glb = out_dir / f"{obj.name}.glb"
-    bpy.ops.export_scene.gltf(filepath=str(glb), export_format="GLB", use_selection=True, export_apply=True,
+    bpy.ops.export_scene.gltf(filepath=str(glb), export_format="GLB", use_selection=True,
                               export_materials="PLACEHOLDER", export_yup=True)
     used = [s.name for s in obj.material_slots]
     tris = sum(len(p.vertices) - 2 for p in obj.data.polygons)

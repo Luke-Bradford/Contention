@@ -30,6 +30,10 @@ blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out 
 # fast look at geometry and layers only (about 45 s)
 blender -b -P tools/art/pipeline/panel_block_kit.py -- --out D:/build/462-assets --no-bake --preview D:/build/479/try
 
+# whole pipeline on a tiny block, as a smoke test after changing the library (about 15 s)
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --id smoke_block --out D:/build/479/smoke `
+    --bays 3 --storeys 2 --mask-size 1024
+
 python tools/art/pipeline/compare_sheet.py --ref D:/Tools/refs/2026-12-07_concept_overview.png `
     --crop 60,95,420,350 --render D:/build/479/v7/panel_block_a_rts.png --out D:/build/479/v7/compare.png
 ```

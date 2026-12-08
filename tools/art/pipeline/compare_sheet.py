@@ -33,7 +33,7 @@ def stats(img: Image.Image) -> dict:
 
 
 def fit(img: Image.Image) -> Image.Image:
-    return img.convert("RGB").resize((round(img.width * HEIGHT / img.height), HEIGHT), Image.LANCZOS)
+    return img.convert("RGB").resize((round(img.width * HEIGHT / img.height), HEIGHT), Image.Resampling.LANCZOS)
 
 
 def main():
