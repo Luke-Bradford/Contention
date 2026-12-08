@@ -20,6 +20,8 @@
 #   -LookDev   /Game/Maps/LookDev (setup_lookdev_map.py) with the empty sim world `lookdev`: a flat grey pad with a 1 m /
 #              10 m grid under the battle map's lighting. Model, pose and material checks go here: `Contention.LookDev 0 0`
 #              stands every unit model on the pad. No map, no dressing, no forces to load.
+#   -Level X   /Game/Maps/<X> with the same empty sim world, for a look-dev level of its own (Street: #462,
+#              setup_street_map.py).
 #
 # Shots are the `Shot` / `Shot showui` entries of -Schedule (the -ContentionAt list: "<game seconds>=<console command>").
 # They land in Saved/Screenshots/WindowsEditor; the ones this run wrote are copied to -Out in order as
@@ -42,6 +44,7 @@ function Invoke-ContentionCapture {
         [Parameter(Mandatory = $true)][string[]]$Schedule,
         [Parameter(Mandatory = $true)][int]$Seconds,
         [switch]$LookDev,
+        [ValidatePattern('^[A-Za-z0-9_]*$')][string]$Level = "",
         [string[]]$GameArgs = @(),
         [string[]]$ShotNames = @(),
         [int]$MaxFps = 60,       # 0: no cap (measuring the real frame rate)
@@ -67,7 +70,8 @@ function Invoke-ContentionCapture {
         throw "capture '$Name': -ShotNames has $($ShotNames.Count) names for $expected Shot entries"
     }
 
-    $map = if ($LookDev) { "/Game/Maps/LookDev" } else { "/Game/Maps/Battle" }
+    if ($Level -ne "") { $LookDev = $true }
+    $map = if ($Level -ne "") { "/Game/Maps/$Level" } elseif ($LookDev) { "/Game/Maps/LookDev" } else { "/Game/Maps/Battle" }
     $launch = @("`"$repo\Contention.uproject`"", $map, "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ContentionBattle",
         "-ContentionSeconds=$Seconds", "-ContentionAt=`"$($Schedule -join ';')`"", "-log")
     if ($LookDev) { $launch += "-ContentionMap=lookdev" }
