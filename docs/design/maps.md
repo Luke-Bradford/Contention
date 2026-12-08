@@ -272,4 +272,5 @@ Schemas cover shapes and enums. Cross-checks the schemas can't express, listed o
 Height LOS from the ridge and building heights (garrisons: `buildings.md`, #201); bridges, rivers and fords;
 destructible features (a tank through a wall leaves a gap); hulks placed by the sim; props the sim moves or
 destroys (`props.md` §9); reinforcement
-entry points (objectives and victory: `scenarios.md`, #116); maps from the terrain pipeline (CGRD + feature layer).
+entry points (designed for campaign battles: `campaign-battles.md` §6, #270; objectives and victory:
+`scenarios.md`, #116); maps from the terrain pipeline (CGRD + feature layer).
