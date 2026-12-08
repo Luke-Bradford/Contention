@@ -7,6 +7,7 @@
 // it reads snapshots/events and sends Commands (ADR-0002, ADR-0005).
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -235,7 +236,12 @@ enum class CombatEventType : std::uint8_t {
     // inside; GarrisonExited (`squad`, `building`) when the last one is out. OrderDropped also covers a
     // refused Garrison (4, 5.2) and FireMission / Smoke / Face refused while inside (6.4).
     GarrisonEntered,
-    GarrisonExited
+    GarrisonExited,
+    // Building damage (#295, buildings.md 19.5): BuildingDamaged (`building`, `buildingState` = the new
+    // state, 1..4) once when a building's state rises in the damage step, even if states were skipped.
+    // Collapse deaths are Kill (`shooter` = the last damaging firer, `weapon` = its weapon); a ruin's squads
+    // get GarrisonExited or OrderDropped (Garrison). Not sent for damage loaded from a battle file.
+    BuildingDamaged
 };
 
 struct CombatEvent {
@@ -252,7 +258,8 @@ struct CombatEvent {
     bool indirect = false;                           // Impact: true for an indirect round
     Shell shell = Shell::HE;                         // RoundLaunched, Impact (#196); HE for direct HE
     SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
-    std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited
+    std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited / BuildingDamaged
+    std::int32_t buildingState = 0;                  // BuildingDamaged: the new state (buildings.md 19.1)
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -279,6 +286,12 @@ struct WorldConfig {
     // read only while the World is constructed (the table it builds is static map data, not hashed state).
     // Ignored without a grid. Null or empty = no buildings (tests, --demo, benchmarks).
     const std::vector<MapBuilding>* buildings = nullptr;
+    // Damage carried in from earlier battles (#295, buildings.md 19.10): entry b is building b's damage
+    // points (the battle file's buildings[] mapped to building indices by its loader, which also refuses
+    // unknown ids and a garrison in a ruin). D(b) = clamp(entry, 0, SP(b)), the state follows, with no event,
+    // no collapse roll and no points; a ruin has ruin cells from tick 0. Missing entries are 0. Not owned;
+    // read only while the World is constructed. Ignored without combat rules (building_damage) or buildings.
+    const std::vector<std::int32_t>* buildingDamage = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
@@ -349,8 +362,9 @@ class World {
     // The squad soldier i belongs to (index into squads()); fixed at spawn (#207: a commander groups the
     // enemy soldiers it has spotted by squad, opponent-ai.md 3.2).
     std::uint32_t soldierSquad(std::uint32_t i) const { return squadOf_[i]; }
-    // WorldConfig::data and ::grid as given (may be null). A commander reads unit rows and the map's size
-    // only (opponent-ai.md 3.1).
+    // WorldConfig::data as given and the grid the rules read (may be null). A commander reads unit rows and
+    // the map's size only (opponent-ai.md 3.1). With buildings that can be damaged (#295) the grid is the
+    // World's own copy of WorldConfig::grid, whose ruined buildings' cells hold Feature::Ruin.
     const DataTables* data() const { return config_.data; }
     const GameplayGrid* grid() const { return config_.grid; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
@@ -437,14 +451,23 @@ class World {
 
     // Buildings (#225, buildings.md 3 and 12), pure reads. Buildings b = 0 .. buildingCount() - 1 in map file
     // order; none without a grid or WorldConfig::buildings. buildingAt(c): the building whose cell c is, or
-    // nullopt. Floors and capacity are static (buildings.md 1); buildingInfo(b) also has b's cells, facade
-    // and door cells. buildingOccupants(b): living soldiers inside b; buildingOwner(b): their player, or
-    // nullopt when b is empty (one side per building, buildings.md 5.2).
+    // nullopt (a ruined building still owns its cells). buildingFloors / buildingCapacity are those of b's
+    // current damage state (buildings.md 19.4; 0 when ruined); buildingInfo(b) is the static table: b's
+    // cells, facade, door cells and its intact floors and capacity. buildingOccupants(b): living soldiers
+    // inside b; buildingOwner(b): their player, or nullopt when b is empty (one side per building, 5.2).
     std::uint32_t buildingCount() const { return buildings_.count(); }
     std::optional<std::uint32_t> buildingAt(CellXY c) const { return buildings_.at(c); }
-    std::int32_t buildingFloors(std::uint32_t b) const { return buildings_[b].floors; }
-    std::int32_t buildingCapacity(std::uint32_t b) const { return buildings_[b].capacity; }
+    std::int32_t buildingFloors(std::uint32_t b) const { return bldFloors_[b]; }
+    std::int32_t buildingCapacity(std::uint32_t b) const { return bldCapacity_[b]; }
     const BuildingInfo& buildingInfo(std::uint32_t b) const { return buildings_[b]; }
+    // Building damage (#295, buildings.md 19.9). buildingState(b): 0 intact .. 4 ruined
+    // (BuildingDamageState); buildingDamage(b): D(b), the damage points (a battle result's buildings[] is
+    // every b with D > 0); buildingStructure(b): SP(b). All 0 without combat rules' building_damage
+    // (buildings never take damage). isRuinCell(c): c is a cell of a ruined building.
+    std::int32_t buildingState(std::uint32_t b) const { return bldState_[b]; }
+    std::int32_t buildingDamage(std::uint32_t b) const { return bldDamage_[b]; }
+    std::int32_t buildingStructure(std::uint32_t b) const { return bldSP_[b]; }
+    bool isRuinCell(CellXY c) const;
     std::uint32_t buildingOccupants(std::uint32_t b) const;
     std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
     // Garrisons (#226, buildings.md 12), pure reads. soldierSlot(i): the slot soldier i holds, nullopt when
@@ -577,6 +600,22 @@ class World {
     void buildSlotOrder(std::uint32_t b, CellXY qc);
     void reslot(std::uint32_t squad); // 6.3 steps 2-4 against the squad's current Q
     void emitGarrison(CombatEventType type, std::uint32_t squad, std::uint32_t b);
+    // 10.2's end of an exit (nobody living inside): state None, GarrisonExited, then a Stop halts and a
+    // stored Garrison starts its approach. Shared by exitStep and the ruin (19.6).
+    void finishExit(std::uint32_t squad);
+    // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
+    // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
+    bool damageOn() const { return buildings_.count() > 0 && rules_ && rules_->buildingDamage.enabled(); }
+    const CoverEffect& garrisonCover(std::uint32_t b) const;
+    Scalar heInside(std::uint32_t b) const;
+    void initBuildingDamage(); // construction: SP, states 0, the battle file's damage (19.10)
+    std::int32_t stateFor(std::uint32_t b, std::int32_t damage) const; // 19.3: the highest k reached
+    void setBuildingState(std::uint32_t b, std::int32_t s);            // state, floors, capacity; ruin cells
+    // 19.3: D(b) += points (capped at SP) and lastDamager(b) = (firer, weapon), if b is not ruined. The one
+    // path for impacts (blast) and the test hook.
+    void addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon);
+    void updateBuildingDamage();      // 19.5, end of step 6
+    void ruinSquads(std::uint32_t b); // 19.6: slots cleared, squads of b out
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
@@ -707,6 +746,21 @@ class World {
     };
     std::vector<ZoneSide> zones_;
     BuildingTable buildings_; // #225: static, built once from WorldConfig::buildings
+    // Building damage (#295, buildings.md 19.9), per building b, all empty without buildings. bldDamage_ D(b)
+    // and bldState_ are state, hashed unconditionally. bldSP_, bldFloors_ and bldCapacity_ (the current
+    // state's) are derived from static data and the state. lastFirer_/lastWeapon_ are lastDamager(b): set by
+    // this tick's impacts, read and reset (kNoSoldier / kNoWeapon) by the damage step, so never set between
+    // steps. structurePerHit_[weapon] is building_damage.structure_per_hit by weapon index (resolved once).
+    std::vector<std::int32_t> bldDamage_, bldState_;
+    std::vector<std::int32_t> bldSP_, bldFloors_, bldCapacity_;
+    std::vector<std::uint32_t> lastFirer_, lastWeapon_;
+    std::vector<std::int32_t> structurePerHit_;
+    // The grid the rules read when buildings can be damaged: a copy of WorldConfig::grid (config_.grid then
+    // points here), so a ruin can change its cells (19.6-19.7). Heap-held so its address survives a move of
+    // the World (paths_ and config_.grid point at it). ruinTerrain_: data terrain rules plus the ruin row's
+    // movement multipliers, for rebuilding ruin cells. Both derived from the hashed states, not hashed.
+    std::unique_ptr<GameplayGrid> ownGrid_;
+    TerrainRules ruinTerrain_;
     std::uint64_t zonesHash_ = 0;
     bool hasZones_ = false;
 

@@ -109,6 +109,7 @@ constexpr bool isLowFeature(Feature f) {
     case Feature::None:
     case Feature::Wall:
     case Feature::Building:
+    case Feature::Ruin: // buildings.md 19.7 "everything else as built": 7.2's list does not name it
         return false;
     }
     return false;

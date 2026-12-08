@@ -85,6 +85,19 @@ struct WorldTestAccess {
     // indirect-fire.md 1 "observed" for `side` at P (#227: elevated observers, buildings.md 7.2).
     static bool observed(const World& w, PlayerId side, Vec2 p) { return w.observed(side, p); }
     static std::size_t cloudCount(const World& w) { return w.clouds_.size(); }
+    // Building damage (#295, buildings.md 19.13 "hook P"): add P damage points to building b for firer F and
+    // weapon W through the same World::addBuildingDamage an HE impact uses. Called between steps, it acts as
+    // an impact in step 5 of the next tick: the state changes only in that tick's damage step.
+    static void addBuildingDamage(World& w, std::uint32_t b, std::int32_t points, std::uint32_t firer,
+                                  std::uint32_t weapon) {
+        w.addBuildingDamage(b, points, firer, weapon);
+    }
+    static std::uint32_t cooldown(const World& w, std::uint32_t i) { return w.cooldown_[i]; }
+    // Puts soldier i straight into a slot of b (World::takeSlot), skipping the walk and the door (trial
+    // set-up).
+    static void takeSlot(World& w, std::uint32_t i, std::uint32_t b, CellXY cell, std::int32_t floor) {
+        w.takeSlot(i, b, cell, floor);
+    }
 };
 
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default

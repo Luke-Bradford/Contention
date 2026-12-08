@@ -60,8 +60,13 @@ enum class Feature : std::uint8_t {
     Pile = 7,
     Bales = 8,
     Fence = 9, // the only line prop
+    // A cell of a ruined building (#295, docs/design/buildings.md 19.7). Never in a map file: only a World's
+    // own grid copy holds it, set when one of its buildings reaches state 4. Its sight row is
+    // combat_rules.json -> building_damage.ruin (CombatRules::features[Ruin]); its movement multipliers are
+    // that row's mult_* (BuildingDamageRules::ruinMult), applied by the World when it rebuilds the cell.
+    Ruin = 10,
 };
-inline constexpr std::size_t kFeatureCount = 10; // including None
+inline constexpr std::size_t kFeatureCount = 11; // including None
 
 // Movement cost, quantised: travel time multiplier * kCostScale, so 16 means
 // "normal speed", 32 "half speed". kImpassable blocks the cell.
@@ -132,6 +137,9 @@ class GameplayGrid {
     // cell is impassable for a mobility class if either factor is <= 0 or the grade to any 4-neighbour
     // exceeds that class's limit.
     void rebuildCosts(const TerrainRules& rules);
+    // The same for one cell (x, y) only, every mobility class: what rebuildCosts() would give that cell. Its
+    // neighbours keep their costs (a cell's slope reads heights only, which a feature change leaves alone).
+    void rebuildCostsAt(std::uint32_t x, std::uint32_t y, const TerrainRules& rules);
 
     // Which world cell a point falls in (nullopt if outside the map).
     std::optional<std::array<std::uint32_t, 2>> cellAt(Vec2 worldMetres) const;
@@ -166,6 +174,9 @@ class GameplayGrid {
         const std::size_t chunk = std::size_t(cy) * chunksX() + cx;
         return chunk * (kChunkCells * kChunkCells) + std::size_t(ly) * kChunkCells + lx;
     }
+    // One cell of rebuildCosts(); riseLimit[m] = maxGradePct[m] x kCellSizeM.
+    void costCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules,
+                  const std::array<Scalar, kMobilityCount>& riseLimit);
 
     std::uint32_t width_ = 0, height_ = 0;
     std::vector<Scalar> height_m_;
