@@ -345,14 +345,21 @@ void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoa
 // terrain class, feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets
 // nothing on error.
 void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+// props.json (#274, docs/design/props.md 1): exactly the keys version, doc, max_cells and props, and props
+// exactly vehicle, shed, pile, bales and fence (each with exactly the schema's ten keys and its own shape).
+// Fills the prop rows of the same tables as features.csv (terrain.featureMultiplier, featureHeightM) and
+// combat_rules.json -> features (combat->features, only if combat rules are already loaded), plus
+// terrain.propMaxCells. Sets nothing on error.
+void parsePropsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
-// Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ...). nullopt if
-// unknown. Feature::None has no spelling.
+// Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
+// "fence"). nullopt if unknown. Feature::None has no spelling.
 std::optional<TerrainClass> terrainClassFromName(std::string_view name);
 std::optional<Feature> featureFromName(std::string_view name);
 
-// Load weapons.csv, units.csv, terrain.csv, features.csv, mobility.csv and combat_rules.json from a data
-// directory. Maps (data/maps/) are loaded separately: map.h.
+// Load weapons.csv, units.csv, terrain.csv, features.csv, mobility.csv, combat_rules.json and props.json
+// (after combat_rules.json, whose feature table it extends) from a data directory. Maps (data/maps/) are
+// loaded separately: map.h.
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir);
 
 } // namespace simcore

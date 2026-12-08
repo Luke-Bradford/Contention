@@ -389,7 +389,7 @@ TEST_CASE("map loader: untrusted input gives errors, never a grid") {
             "[]"),
         "exactly one of");
     bad(smallMap("[]", R"([{"id": "h", "type": "hulk", "line": [[0, 0], [9, 0]]}])"),
-        "must be hedge, wall or building");
+        "must be hedge, wall, building, vehicle, shed, pile, bales or fence (not 'hulk')");
     bad(smallMap("[]", R"([{"id": "h", "type": "hedge", "line": [[0, 0], [99999999999999999999, 0]]}])"),
         "must be an integer");
     bad(smallMap("[]", "[]",

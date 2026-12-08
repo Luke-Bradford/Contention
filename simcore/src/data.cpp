@@ -86,7 +86,14 @@ constexpr std::pair<std::string_view, Feature> kFeatures[] = {{"hedge", Feature:
                                                               {"wall", Feature::Wall},
                                                               {"building", Feature::Building},
                                                               {"hulk", Feature::Hulk}};
-static_assert(std::size(kFeatures) + 1 == kFeatureCount, "every Feature but None needs a spelling");
+// Map props (#274): rows of props.json, not of features.csv / combat_rules.json. Fence is the line type.
+constexpr std::pair<std::string_view, Feature> kPropTypes[] = {{"vehicle", Feature::Vehicle},
+                                                               {"shed", Feature::Shed},
+                                                               {"pile", Feature::Pile},
+                                                               {"bales", Feature::Bales},
+                                                               {"fence", Feature::Fence}};
+static_assert(std::size(kFeatures) + std::size(kPropTypes) + 1 == kFeatureCount,
+              "every Feature but None needs a spelling");
 
 // Upper bound on durations in combat_rules.json that the sim turns into ticks (an hour = 72,000 ticks), so
 // lround and the tick additions stay well-defined whatever the file says.
@@ -361,6 +368,8 @@ std::optional<TerrainClass> terrainClassFromName(std::string_view name) {
 
 std::optional<Feature> featureFromName(std::string_view name) {
     for (const auto& [spelling, value] : kFeatures)
+        if (spelling == name) return value;
+    for (const auto& [spelling, value] : kPropTypes)
         if (spelling == name) return value;
     return std::nullopt;
 }
@@ -1090,14 +1099,85 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (r.ok()) out.tables.combat = c;
 }
 
+void parsePropsJson(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::string syntax;
+    const auto doc = parseJson(text, syntax);
+    if (!doc) {
+        out.errors.push_back(std::string(file) + ": invalid JSON at " + syntax);
+        return;
+    }
+    if (doc->kind != JsonValue::Kind::Object) {
+        out.errors.push_back(std::string(file) + ": top level must be an object");
+        return;
+    }
+    JsonReader r(file, out.errors);
+    // Exactly the keys the design names (props.md 2.2): a typo must fail, not silently drop a number.
+    const auto exactKeys = [&](const JsonValue& obj, std::string_view path,
+                               std::initializer_list<std::string_view> keys) {
+        for (const auto& member : obj.members)
+            if (std::find(keys.begin(), keys.end(), member.first) == keys.end())
+                r.fail(path.empty() ? "(top level)" : path, "unknown key '" + member.first + "'");
+        for (const std::string_view key : keys)
+            r.member(obj, key, path);
+    };
+    exactKeys(*doc, "", {"version", "doc", "max_cells", "props"});
+    if (const JsonValue* v = doc->find("version");
+        v && !(v->kind == JsonValue::Kind::Number && v->text == "1"))
+        r.fail("version", "must be 1");
+    if (const JsonValue* v = doc->find("doc"); v && v->kind != JsonValue::Kind::String)
+        r.fail("doc", "must be a string");
+    // Schema range 1..16: the loader's per-prop cell budget, so it must be positive.
+    const std::int32_t maxCells = doc->find("max_cells") ? r.integer(*doc, "max_cells", "") : 0;
+    if (doc->find("max_cells") && (maxCells < 1 || maxCells > 16))
+        r.fail("max_cells", "must be between 1 and 16");
+
+    struct Row {
+        FeatureSight sight;
+        std::array<Scalar, kMobilityCount> mult{};
+        Scalar heightM = 0;
+    };
+    std::array<Row, kFeatureCount> rows{};
+    if (doc->find("props"))
+        r.table(*doc, "props", kPropTypes, [&](const JsonValue& row, const std::string& path, Feature f) {
+            exactKeys(row, path,
+                      {"shape", "what", "cover", "concealment", "opacity", "peek", "mult_foot",
+                       "mult_wheeled", "mult_tracked", "height_m"});
+            // The sim places fences as lines and every other type as polygons (props.md 2): the data must
+            // agree.
+            const std::string_view shape = f == Feature::Fence ? "line" : "polygon";
+            if (const JsonValue* s = row.find("shape");
+                s && !(s->kind == JsonValue::Kind::String && s->text == shape))
+                r.fail(JsonReader::join(path, "shape"), "must be \"" + std::string(shape) + "\"");
+            if (const JsonValue* w = row.find("what"); w && w->kind != JsonValue::Kind::String)
+                r.fail(JsonReader::join(path, "what"), "must be a string");
+            Row& e = rows[static_cast<std::size_t>(f)];
+            e.sight.cover = r.oneOf(row, "cover", path, kCoverClasses);
+            e.sight.concealment = r.number(row, "concealment", path);
+            e.sight.opacity = r.number(row, "opacity", path);
+            e.sight.peek = r.boolean(row, "peek", path);
+            for (const auto& [mobility, m] : kMobilities)
+                e.mult[static_cast<std::size_t>(m)] = r.number(row, "mult_" + std::string(mobility), path);
+            e.heightM = r.number(row, "height_m", path);
+        });
+    if (!r.ok()) return;
+
+    for (const auto& [name, f] : kPropTypes) {
+        const Row& e = rows[static_cast<std::size_t>(f)];
+        out.tables.terrain.featureMultiplier[static_cast<std::size_t>(f)] = e.mult;
+        out.tables.featureHeightM[static_cast<std::size_t>(f)] = e.heightM;
+        if (out.tables.combat) out.tables.combat->features[static_cast<std::size_t>(f)] = e.sight;
+    }
+    out.tables.terrain.propMaxCells = static_cast<std::uint32_t>(maxCells);
+}
+
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     DataLoadResult out;
     std::string text;
     for (const auto& [name, parse] :
          {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
           std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"features.csv", &parseFeaturesCsv},
-          std::pair{"mobility.csv", &parseMobilityCsv},
-          std::pair{"combat_rules.json", &parseCombatRulesJson}}) {
+          std::pair{"mobility.csv", &parseMobilityCsv}, std::pair{"combat_rules.json", &parseCombatRulesJson},
+          std::pair{"props.json", &parsePropsJson}}) { // after combat_rules.json: fills its feature rows
         if (!readFile(dir / name, text)) {
             out.errors.push_back((dir / name).generic_string() + ": cannot open file");
             continue;
@@ -1156,6 +1236,7 @@ std::uint64_t DataTables::contentHash() const {
     for (const auto& row : terrain.featureMultiplier) // #90; featureHeightM is presentation only
         for (auto m : row)
             h.add(m);
+    h.add(terrain.propMaxCells); // #274 (props.json; the prop rows are in the two feature tables)
     // Tables without combat rules keep the hash they had before #83, so their replays stay valid.
     if (combat) {
         const CombatRules& c = *combat;
