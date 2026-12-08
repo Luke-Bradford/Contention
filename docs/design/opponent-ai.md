@@ -451,7 +451,8 @@ farm; village neutral.
   follow-up sim issue (same numbers, so no match result changes). Mortar smoke waits for #196.
 - **#311 `role:sim`: the vehicle waits for its infantry** (§5.5, #305). After #274 (map props). Test
   T-AI-13; T-AI-12 with bound 4's new wording. Moves the AI vs AI reference hash (commands change), no
-  World change. `stage_m` stays 200 m; re-centring to 190 m is a design follow-up after it merges (§14.4).
+  World change. `stage_m` stays 200 m; re-centring to 190 m was a design follow-up after it merged (§14.4), closed by
+  #327: 200 m stays (§14.5).
 - **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
 - **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
@@ -557,28 +558,30 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
 - **T-AI-11 (soak, reported):** map 01 demo, AI vs AI, seeds 1–10, 36,000 ticks: every match ends with an
   outcome (no hang, no crash); the PR tables winner, reason and end tick per seed and the village's owner
   changes. Seed 1's final hash joins the CI cross-platform comparison (lead).
-- **T-AI-12 (soak, asserted; #231, built by #242):** map 01 demo, AI vs AI (`--ai 0,1`), level `normal`, seeds **1–20**,
-  36,000 ticks each. Count over the 20 matches, and per match the `Kill` events by the killer's squad
-  (`soldierSquad(shooter)`). Pass when all hold:
+- **T-AI-12 (soak, asserted; #231, built by #242; v2 #327, to build: #338):** map 01 demo, AI vs AI
+  (`--ai 0,1`), level `normal`, seeds **1–40** (v1: 1–20, §14.5 says why), 36,000 ticks each. Count over
+  the 40 matches, and per match the `Kill` events by the killer's squad (`soldierSquad(shooter)`). Let
+  `decided` = ADC wins + EDP wins (draws left out). Pass when all hold:
   1. every match ends with an outcome (won or draw) by tick 36,000;
-  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw. With #208's
-     dischargers, PR #294: ADC 8, EDP 9, 3 draws; against #294's own base, which had moved since e2a2d87
-     to ADC 9, EDP 9, 2 draws, only seed 17 changed, an ADC win becoming a draw. ADC is now one match
-     inside the bound: if a later change drops it below 7, re-tune `stage_m` first, §14.2);
-  3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 8** of the 20
-     (measured: 11);
-  4. **in at most 1 of the 20 matches does a single squad have more than 2/3 of that match's kills**
-     (lead ruling in #274; was "in every match"). A match's share = the most kills by one squad ÷ all
-     `Kill` events of that match (a match with no kills has share 0). Measured on e2a2d87: highest 25 of
-     44 = 0.57, seed 6, none over. With map 01's props (#274): seed 13 only, 33 of 39 = 0.85; with the
-     vehicle waiting for its infantry (§5.5, #305) none over, highest 0.47 (§14.4).
-  Bounds sit two or more matches (or 0.09 of share) inside what the build does today, and outside what
-  the rejected variants of §14.3 do, so they catch a real shift, not noise. Bound 4's one allowed match
-  is the exception: one squad's share can hang on a few ticks (seed 13 with props was a 4-tick race
-  between an MG burst and an AT team's shot, #274), so one match in 20 is noise; two or more is a
-  pattern. Runtime about 15 s in Release.
+  2. **each side wins at least 35% of the decided matches**: integer form `20 × wins ≥ 7 × decided` for
+     each side (a run with no decided match passes bound 2). Measured on main `fea7ce9`: ADC 14, EDP 22,
+     4 draws; decided 36, 7 × 36 = 252 ≤ 20 × 14 = 280 (ADC 39%). History, seeds 1–20 under v1's "at least
+     7 of 20": e2a2d87 ADC 10, EDP 9, 1 draw; PR #294 ADC 8, EDP 9, 3; #305 / `fea7ce9` ADC 7, EDP 12, 1.
+  3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 16** of the 40
+     (measured on `fea7ce9`: 27);
+  4. **in at most 2 of the 40 matches does a single squad have more than 2/3 of that match's kills**
+     (v1: 1 of 20, lead ruling in #274; before that "in every match"). A match's share = the most kills by
+     one squad ÷ all `Kill` events of that match (a match with no kills has share 0). Measured on e2a2d87
+     (seeds 1–20): highest 25 of 44 = 0.57, seed 6, none over. With map 01's props (#274): seed 13 only,
+     33 of 39 = 0.85; with the vehicle waiting for its infantry (§5.5, #305) none over, highest 0.47
+     (§14.4). On `fea7ce9`, seeds 1–40 and 1–100: none over, highest 32 of 63 = 0.51 (seed 2).
+  Bounds 2–4 are v1's ratios over twice the seeds. Bound 4's allowance stays one match in 20: one
+  squad's share can hang on a few ticks (seed 13 with props was a 4-tick race between an MG burst and an
+  AT team's shot, #274), so one match in 20 is noise; more is a pattern. Runtime about 50 s in Release
+  (v1: about 25 s for 20 seeds).
   If a change in another lane (#233 take-cover, #208 smoke and mortars) moves a result past a bound, the
-  design lane re-tunes (`stage_m` first, §14.2); the bound is not loosened to fit.
+  design lane re-measures on 100 seeds first (§14.5): a real shift is re-tuned (`stage_m` first, §14.2);
+  the bound is not loosened to fit.
 - **T-AI-13 (the vehicle waits for its infantry, §5.5, #305):** T-AI-6's open grid and point N (100, 400)
   r 20 owner none. Squads: 0 a generic 1-soldier squad (player 0) at (500, 500), stationary; 1 rifle
   (player 1) at (100, 100); 2 `edp_mbt` (player 1) at (100, 60). Over 6,000 ticks:
@@ -676,7 +679,8 @@ open field when it does not. Data and per-variant results: `docs/research/22-ai-
 The kill share falls to ≤ 0.48 at every `stage_m` from 165 to 200 m. Waiting moves about 8 of 40 matches
 from ADC to EDP (the Ardent no longer kills EDP's AT team and riflemen on their walk); 190 m re-centres
 the 40-seed split. **`stage_m` stays 200 m in this change:** the rule passes every T-AI-12 bound there
-(ADC's 7 wins sit exactly on bound 2), and the data moves to 190 m only in a follow-up after the sim PR,
+(ADC's 7 wins sit exactly on bound 2), and the data moves to 190 m only in a follow-up after the sim PR
+(measured on 100 seeds in #327: not needed, §14.5),
 re-measured on what it merged (the 20-seed split swings by up to 5 wins between neighbouring values,
 research §6.2, so one run decides nothing).
 
@@ -694,3 +698,36 @@ Options from the issue, measured or ruled out:
 - **The MBT not alone on overwatch:** chosen, as "hold until the infantry is on the stage line". The two
   other forms measured: the tank escorting the group (VLEASH) 13 / 5; the tank 100 m ahead of the group
   9 / 10 / 1 with a top share of 0.66, just under the bound.
+
+### 14.5 Twenty seeds are too few (#327)
+Measured on main `fea7ce9` (scratch soak, the `simcli` of the AI vs AI reference run, `--scenario demo`):
+
+| Seeds | ADC / EDP / draw | village captured |
+| --- | --- | --- |
+| 1–20 | 7 / 12 / 1 | 14 |
+| 21–40 | 7 / 10 / 3 | 13 |
+| **1–100** | **46 / 42 / 12** | 54 |
+
+The demo is even; its seeds 1–20 happen to lean EDP. With a true split of 46 / 42 / 12, v1's bound 2 ("each
+side at least 7 of 20") fails **31%** of the time on a fresh draw of outcomes, and AI vs AI outcomes are
+chaotic: any change that moves a hash re-draws them (the demo's 40-seed ADC wins move by 1 to 8 between
+`stage_m` values 10 m apart, 160–220 m, while every 100-seed split measured, 180–210 m, stays at 46–54 ADC
+wins). Probability that bound 2 fails, from the
+multinomial over the seeds (exact sum; scratch `falsefail.py`):
+
+| True split ADC / EDP / draw | v1: each ≥ 7 of 20 | each ≥ 35% of decided, 20 seeds | **40 seeds (v2)** | 60 seeds |
+| --- | --- | --- | --- | --- |
+| 46 / 42 / 12 (the demo today) | 0.31 | 0.20 | **0.08** | 0.04 |
+| 44 / 44 / 12 (even) | 0.30 | 0.19 | **0.07** | 0.03 |
+| 30 / 58 / 12 (a real lean) | 0.62 | 0.52 | **0.54** | 0.56 |
+| 25 / 63 / 12 (a strong lean) | 0.79 | 0.72 | **0.80** | 0.85 |
+
+**Decision (v2):** T-AI-12 runs seeds 1–40 with bound 2 as a share of decided matches (35%, the bound
+#327 set for the slice); bounds 3 and 4 keep v1's ratios. A false alarm drops from about 1 change in 3 to 1
+in 12, and a strong lean is still caught as often as before. 60 seeds would halve the false alarms again
+for another 25 s of CI; 40 is the trade. Neither size sees a mild lean reliably: balance itself is judged
+on 100 seeds (slice.md §9), and T-AI-12 is the tripwire, not the measurement.
+
+**`stage_m` stays 200 m** (closes §14.4's "190 m in a follow-up"). On 100 seeds the demo is even at every
+value tried: 180 m 53 / 42 / 5, 190 m 51 / 39 / 10, **200 m 46 / 42 / 12**, 210 m 54 / 34 / 12. 200 m is
+the most even, so no reference hash moves.
