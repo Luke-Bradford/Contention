@@ -2,6 +2,8 @@
 # Usage (from anywhere):  pwsh D:\Repos\Contention\tools\playtest\play.ps1 [-Scenario slice] [-NoBuild] [-NoFog]
 # Run it from the main checkout: a lane worktree has no Content/ unless its junction was made (CLAUDE.md "Lanes").
 # -WhatIf prints the build and game commands without running them.
+# PowerShell 7 (pwsh): Windows PowerShell 5.1 can split a -Project= path that has a space.
+#Requires -Version 7.0
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     # Both go onto the game's command line, so only identifier characters are accepted.
