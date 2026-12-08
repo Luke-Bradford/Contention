@@ -944,6 +944,57 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             for (const auto& [id, row] : uo->members)
                 s.unitOverrides.emplace_back(id, carrier(row, "smoke.unit_overrides." + id));
     }
+    // garrison (#225, buildings.md 2). Every key, with the schema's ranges: buildings are computed from them
+    // at map load (a zero floor height or area per soldier would divide by zero) and S2/S3 turn the seconds
+    // into ticks. The cross-checks door_radius_m >= 1 and reslot_hold_s < reslot_s are the validator's (18
+    // item 4).
+    if (const JsonValue* ga = r.object(*doc, "garrison", "")) {
+        GarrisonRules& g = c.garrison;
+        constexpr std::string_view p = "garrison";
+        // [lo, hi], or (lo, hi] when `open`; the message names the schema's bounds.
+        const auto range = [&](const std::string& path, Scalar v, Scalar lo, Scalar hi, const char* bounds,
+                               bool open = false) {
+            if (!((open ? v > lo : v >= lo) && v <= hi)) r.fail(path, std::string("must be ") + bounds);
+        };
+        g.floorHeightM = r.number(*ga, "floor_height_m", p);
+        range("garrison.floor_height_m", g.floorHeightM, 2, 10, "between 2 and 10");
+        g.maxFloors = r.integer(*ga, "max_floors", p);
+        range("garrison.max_floors", Scalar(g.maxFloors), 1, 10, "between 1 and 10");
+        g.m2PerSoldier = r.integer(*ga, "m2_per_soldier", p);
+        range("garrison.m2_per_soldier", Scalar(g.m2PerSoldier), 4, 400, "between 4 and 400");
+        g.maxCapacity = r.integer(*ga, "max_capacity", p);
+        range("garrison.max_capacity", Scalar(g.maxCapacity), 1, 100, "between 1 and 100");
+        g.doorRadiusM = r.number(*ga, "door_radius_m", p);
+        range("garrison.door_radius_m", g.doorRadiusM, 0, 10, "greater than 0 and at most 10", true);
+        g.doorIntervalS = r.number(*ga, "door_interval_s", p);
+        range("garrison.door_interval_s", g.doorIntervalS, Scalar(0.05), 10, "between 0.05 and 10");
+        g.reslotS = r.number(*ga, "reslot_s", p);
+        range("garrison.reslot_s", g.reslotS, Scalar(0.05), 60, "between 0.05 and 60");
+        g.reslotHoldS = r.number(*ga, "reslot_hold_s", p);
+        range("garrison.reslot_hold_s", g.reslotHoldS, 0, 60, "between 0 and 60");
+        g.elevatedSpotMult = r.number(*ga, "elevated_spot_mult", p);
+        range("garrison.elevated_spot_mult", g.elevatedSpotMult, 1, 3, "between 1 and 3");
+        if (const JsonValue* co = r.object(*ga, "cover", p)) {
+            constexpr std::string_view cp = "garrison.cover";
+            CoverEffect& e = g.cover;
+            e.hitMult = r.number(*co, "hit_mult", cp);
+            e.blockChance = r.number(*co, "block_chance", cp);
+            e.blockPen = r.integer(*co, "block_pen", cp);
+            e.suppMult = r.number(*co, "supp_mult", cp);
+            e.recoveryMult = r.number(*co, "recovery_mult", cp);
+            range("garrison.cover.hit_mult", e.hitMult, 0, 1, "between 0 and 1");
+            range("garrison.cover.block_chance", e.blockChance, 0, 1, "between 0 and 1");
+            if (e.blockPen < 0) r.fail("garrison.cover.block_pen", "must not be negative");
+            range("garrison.cover.supp_mult", e.suppMult, 0, 1, "between 0 and 1");
+            if (!(e.recoveryMult >= 1)) r.fail("garrison.cover.recovery_mult", "must be at least 1");
+        }
+        if (const JsonValue* he = r.object(*ga, "he_exposure", p)) {
+            g.heExposureInside = r.number(*he, "inside", "garrison.he_exposure");
+            g.heExposureOutside = r.number(*he, "outside", "garrison.he_exposure");
+            range("garrison.he_exposure.inside", g.heExposureInside, 0, 1, "between 0 and 1");
+            range("garrison.he_exposure.outside", g.heExposureOutside, 0, 1, "between 0 and 1");
+        }
+    }
     // ai (#207, opponent-ai.md 8). The schema holds the ranges; checked here is what the Commander divides by
     // or turns into ticks (think_s must give at least one tick, seconds within kMaxRuleSeconds), counts that
     // drive loops, and that default_level names a level (also the validator's, #206).
@@ -1202,6 +1253,16 @@ std::uint64_t DataTables::contentHash() const {
             h.add(static_cast<std::uint8_t>(e.source));
             h.add(e.charges);
         }
+        const GarrisonRules& g = c.garrison; // #225 (buildings.md 2): the World reads it from S1
+        h.add(g.floorHeightM);
+        h.add(g.maxFloors);
+        h.add(g.m2PerSoldier);
+        h.add(g.maxCapacity);
+        for (Scalar v : {g.doorRadiusM, g.doorIntervalS, g.reslotS, g.reslotHoldS, g.elevatedSpotMult,
+                         g.cover.hitMult, g.cover.blockChance, g.cover.suppMult, g.cover.recoveryMult,
+                         g.heExposureInside, g.heExposureOutside})
+            h.add(v);
+        h.add(g.cover.blockPen);
     }
     return h.value();
 }

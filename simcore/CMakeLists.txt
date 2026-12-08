@@ -13,6 +13,7 @@ option(SIMCORE_BUILD_TESTS "Build simcore unit tests" ON)
 option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 
 add_library(simcore
+    src/building.cpp
     src/commander.cpp
     src/data.cpp
     src/grid.cpp
@@ -58,6 +59,7 @@ if(SIMCORE_BUILD_TESTS)
 
     add_executable(simcore_tests
         tests/test_main.cpp
+        tests/test_building.cpp
         tests/test_combat.cpp
         tests/test_commander.cpp
         tests/test_cover.cpp

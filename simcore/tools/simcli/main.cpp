@@ -206,7 +206,8 @@ int main(int argc, char** argv) {
              .data = tables,
              .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
              .victory = victory,
-             .sides = scenario ? &scenario->sides : nullptr});
+             .sides = scenario ? &scenario->sides : nullptr,
+             .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr});
     if (!mapFile.empty()) {
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);

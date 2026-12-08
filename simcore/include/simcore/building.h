@@ -1,0 +1,57 @@
+#pragma once
+// Buildings as the sim sees them (docs/design/buildings.md 1, 3, 12; #225 = S1).
+//
+// Computed once from the map's building list, the grid and combat_rules.json -> garrison, in integer maths
+// (one float divide for floors), and never changed afterwards: buildings are indestructible in M1. It is
+// static map data, so it is not part of World::stateHash() (buildings.md 12); the grid's contentHash already
+// covers the feature layer it is drawn from, and the garrison numbers are in DataTables::contentHash().
+//
+// S1 only builds the table and its read API: no rule reads it yet (S2 adds the Garrison order).
+
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+#include "simcore/los.h"
+
+namespace simcore {
+
+class GameplayGrid;
+struct GarrisonRules;
+struct MapBuilding;
+
+inline constexpr std::uint32_t kNoBuilding = UINT32_MAX;
+
+struct BuildingInfo {
+    std::vector<CellXY> cells;  // rule P (maps.md 1), row order: y, then x
+    std::int32_t floors = 1;    // clamp(floor(height_m / floor_height_m), 1, max_floors)
+    std::int32_t capacity = 0;  // min(max_capacity, floor(|cells| x 4 x floors / m2_per_soldier))
+    std::vector<CellXY> facade; // cells of b with a 4-neighbour not in b; y, then x
+    std::vector<CellXY> doors;  // buildings.md 1; y, then x
+};
+
+class BuildingTable {
+  public:
+    BuildingTable() = default;
+
+    // Buildings b = 0.. in `buildings` order (the map file's order among buildings). A cell already claimed
+    // by an earlier building stays with it (the map loader refuses overlapping buildings, so this only
+    // matters for hand-built input); cells outside the grid are dropped. Without garrison rules every
+    // building has 1 floor and capacity 0 (cannot be garrisoned). Door cells read the grid's features and
+    // foot costs, so call it after rebuildCosts().
+    static BuildingTable build(const std::vector<MapBuilding>& buildings, const GameplayGrid& grid,
+                               const GarrisonRules* rules);
+
+    std::uint32_t count() const { return static_cast<std::uint32_t>(buildings_.size()); }
+    const BuildingInfo& operator[](std::uint32_t b) const { return buildings_[b]; }
+    // Building index of cell c, or nullopt (not a building cell, outside the grid, or no buildings).
+    std::optional<std::uint32_t> at(CellXY c) const;
+
+  private:
+    std::uint32_t width_ = 0, height_ = 0;
+    std::vector<BuildingInfo> buildings_;
+    // Per cell, row-major (y * width + x): building index or kNoBuilding. Empty when there are no buildings.
+    std::vector<std::uint32_t> index_;
+};
+
+} // namespace simcore
