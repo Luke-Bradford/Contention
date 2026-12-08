@@ -1861,6 +1861,156 @@ class Transport(unittest.TestCase):
         self.assertIn(f"{self.W}.seats.adc_mbt: is class 'mbt', not one of ['apc', 'ifv']", "\n".join(lines))
 
 
+def uncached_schema(name):
+    """load_schema without its cache, for main() runs on a copy of data/ whose schema a test edits."""
+    return json.loads((validate.DATA / "schema" / name).read_text(encoding="utf-8"))
+
+
+class Optics(unittest.TestCase):
+    """#421: cross-checks on combat_rules.json `optics` (combat.md §2.6), on the §2.6 block as a fixture
+    until #422 adds it to the repository; one negative test per check; exact error lists."""
+
+    W = "combat_rules.json: optics.units"
+    BLOCK = {
+        "doc": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (combat.md 2.6, #325).",
+        "units": {
+            "adc_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+            "edp_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+            "dsa_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+            "iof_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+            "psa_drone_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+            "edp_sniper": {"spot_range_m": 600, "stationary_posture": 0.30},
+            "scu_raid_group": {"spot_range_m": 600},
+        },
+    }
+
+    def setUp(self):
+        import csv
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        with open(data / "units.csv", encoding="utf-8", newline="") as f:
+            self.units = {r["id"]: r for r in csv.DictReader(f)}
+        self.doc["optics"] = copy.deepcopy(self.BLOCK)
+        self.ou = self.doc["optics"]["units"]
+
+    def check(self):
+        return validate.optics_errors(self.doc, self.units)
+
+    def test_spec_block_is_clean(self):                                    # (c)
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):                            # (d)
+        del self.doc["optics"]
+        self.assertEqual(self.check(), [])
+
+    def test_empty_units_is_clean(self):
+        self.doc["optics"]["units"] = {}
+        self.assertEqual(self.check(), [])
+
+    def test_key_must_be_a_unit(self):                                     # 1, (a)
+        self.ou["xyz_recon"] = {"spot_range_m": 600}
+        self.assertEqual(self.check(), [f"{self.W}.xyz_recon: not a units.csv id"])
+
+    def test_unit_must_not_be_air(self):                                   # 2, (b)
+        self.ou["adc_uav"] = {"spot_range_m": 600}
+        self.assertEqual(self.check(),
+                         [f"{self.W}.adc_uav: is class 'drone', an air class (outside ground spotting)"])
+
+    def test_unit_of_unknown_class_fails(self):                            # 2, stricter reading
+        # Unreachable on valid data (units schema class enum = unit_classes keys), but a unit whose class
+        # is not a unit class, or a row with no class at all, cannot be shown to be ground.
+        self.units["adc_recon_team"] = {**self.units["adc_recon_team"], "class": "hovercraft"}
+        del self.units["edp_sniper"]["class"]
+        self.assertEqual(self.check(), [f"{self.W}.adc_recon_team: class 'hovercraft' is not a unit class",
+                                        f"{self.W}.edp_sniper: class 'None' is not a unit class"])
+
+    def test_schema_requires_air(self):
+        # optics_errors reads unit_classes[c]["air"] unguarded: safe only on a schema-valid file.
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertEqual(schema["properties"]["unit_classes"]["additionalProperties"], {"$ref": "#/$defs/classRow"})
+        self.assertIn("air", schema["$defs"]["classRow"]["required"])
+
+    def test_schema_bounds_on_entries(self):
+        # combat.md §2.6 / T-OPT-5: the schema (#422) owns each entry's shape. Turns on once #422 adds an
+        # `optics` schema, and pins it to the spec: spot_range_m required, > 0, <= 2000; stationary_posture
+        # optional, > 0, <= 1; no other key in an entry.
+        schema = validate.load_schema("combat_rules.schema.json")
+        if "optics" not in schema["properties"]:
+            self.skipTest("no optics schema until #422")
+        doc = self.doc
+
+        def errs(entry):
+            doc["optics"]["units"] = {"adc_recon_team": entry}
+            return validate.schema_errors("combat_rules.json", doc, "combat_rules.schema.json")
+        self.assertEqual(errs({"spot_range_m": 2000, "stationary_posture": 1}), [])
+        self.assertEqual(errs({"spot_range_m": 0.5}), [])
+        for bad in ({}, {"stationary_posture": 0.35}, {"spot_range_m": 0}, {"spot_range_m": 2001},
+                    {"spot_range_m": "600"}, {"spot_range_m": 600, "stationary_posture": 0},
+                    {"spot_range_m": 600, "stationary_posture": 1.01},
+                    {"spot_range_m": 600, "signature": 0.5}):
+            with self.subTest(entry=bad):
+                self.assertTrue(errs(bad))
+
+    def test_block_without_schema_is_a_schema_error_not_a_crash(self):
+        # optics_errors reads optics.units unguarded: main() runs it only on a schema-valid file, so a
+        # malformed block is a schema error, never a KeyError or TypeError. Holds on either schema: today the
+        # top-level additionalProperties: false rejects the whole block; once #422 adds an `optics` schema,
+        # it rejects units of the wrong type.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["optics"] = {"units": ["adc_recon_team"]}
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "Data validation FAILED:")
+        errors = lines[1:]
+        self.assertTrue(errors, lines)
+        schema_error = re.compile(r"^  - combat_rules\.json: (optics(/\S+)?: |Additional properties .*'optics')")
+        for line in errors:  # every error is a schema error about the block; none is an optics_errors line
+            self.assertRegex(line, schema_error)
+            self.assertNotIn(f"{self.W}.", line)
+
+    def test_main_runs_the_check(self):
+        # End to end on a copy of data/: the schema has no `optics` until #422, so the copy's schema gets a
+        # permissive one, and load_schema (cached on the real data/) is swapped for an uncached reader.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["optics"] = copy.deepcopy(self.BLOCK)
+            doc["optics"]["units"]["xyz_recon"] = {"spot_range_m": 600}
+            doc["optics"]["units"]["adc_uav"] = {"spot_range_m": 600}
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            spath = data / "schema" / "combat_rules.schema.json"
+            schema = json.loads(spath.read_text(encoding="utf-8"))
+            schema["properties"].setdefault("optics", {"type": "object"})
+            spath.write_text(json.dumps(schema), encoding="utf-8")
+
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[1:], [
+            f"  - {self.W}.xyz_recon: not a units.csv id",
+            f"  - {self.W}.adc_uav: is class 'drone', an air class (outside ground spotting)"])
+
+    def test_main_accepts_the_spec_block(self):                            # (c) end to end
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["optics"] = copy.deepcopy(self.BLOCK)
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            spath = data / "schema" / "combat_rules.schema.json"
+            schema = json.loads(spath.read_text(encoding="utf-8"))
+            schema["properties"].setdefault("optics", {"type": "object"})
+            spath.write_text(json.dumps(schema), encoding="utf-8")
+
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual((code, lines[1:] if code else []), (0, []), lines)
+
+
 class RepositoryData(unittest.TestCase):
     def test_repository_data_validates(self):
         self.assertEqual(validate.main(), 0)
