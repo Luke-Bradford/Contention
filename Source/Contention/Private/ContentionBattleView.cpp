@@ -56,6 +56,7 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 
 using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
+constexpr float DeathBlendSeconds = 0.2f; // a death clip blends in from the pose he was in
 
 template <typename T>
 T* LoadAsset(const TCHAR* Path, TArray<TObjectPtr<UObject>>& Keep)
@@ -247,10 +248,21 @@ void AContentionBattleView::BeginPlay()
 	UStaticMesh* PlaceholderRifle = LoadAsset<UStaticMesh>(RiflePath, Loaded);
 	UAnimSequence* PlaceholderIdle = LoadAsset<UAnimSequence>(IdlePath, Loaded);
 	UAnimSequence* PlaceholderWalk = LoadAsset<UAnimSequence>(WalkPath, Loaded);
+	// Deaths: the lying versions soldier_anims.py authors (#443), else the template clips they are made from.
 	TArray<UAnimSequence*> PlaceholderDeaths;
-	for (const TCHAR* Path : DeathPaths)
+	for (int32 D = 0; D < UE_ARRAY_COUNT(DeathPaths); ++D)
 	{
-		if (UAnimSequence* Anim = LoadAsset<UAnimSequence>(Path, Loaded))
+		const FString Lying = SourceAnimPath(*FString::Printf(TEXT("Death%d"), D));
+		UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr, *Lying, nullptr, LOAD_NoWarn);
+		if (Anim)
+		{
+			Loaded.Add(Anim);
+		}
+		else
+		{
+			Anim = LoadAsset<UAnimSequence>(DeathPaths[D], Loaded);
+		}
+		if (Anim)
 		{
 			PlaceholderDeaths.Add(Anim);
 		}
@@ -579,7 +591,7 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 
 void AContentionBattleView::PlaceRifle(FSoldierView& V) const
 {
-	if (V.Rifle && V.Art && !V.Art->bTinted && V.RifleTuning != GRifleTuning)
+	if (V.Rifle && V.Art && !V.Art->bTinted && !V.bRifleDown && V.RifleTuning != GRifleTuning)
 	{
 		V.Rifle->SetRelativeTransform(GRifleInHand);
 		V.RifleTuning = GRifleTuning;
@@ -590,6 +602,12 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 {
 	for (FSoldierView& V : LookDev)
 	{
+		if (V.Rifle && V.bRifleDown)
+		{
+			V.Rifle->DestroyComponent(); // on the ground: no longer under the body
+			V.Rifle = nullptr;
+			V.bRifleDown = false;
+		}
 		for (USceneComponent* C : {static_cast<USceneComponent*>(V.Body), V.Vehicle})
 		{
 			if (C)
@@ -756,7 +774,50 @@ void AContentionBattleView::PlaySoldierAnim(FSoldierView& View, ESoldierAnim Ani
 	View.Pose = EPose::Alive;
 }
 
-void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
+void AContentionBattleView::DropRifle(FSoldierView& V, float Now) const
+{
+	if (V.Pose != EPose::Dead || V.bRifleDown || V.RifleDownAt < 0.f || Now < V.RifleDownAt || !V.Rifle || !V.Body)
+	{
+		return;
+	}
+	V.RifleDownAt = -1.f;
+	V.bRifleDown = true;
+	V.Rifle->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	V.Rifle->SetVisibility(V.bShown); // fog: as the body (later changes: UpdateSoldier sets it with the body)
+	// Lay the rifle's long axis flat where the hand left it, then lift it so its lowest point just touches the ground.
+	const FBoxSphereBounds Local = V.Rifle->CalcBounds(FTransform::Identity);
+	const FVector E = Local.BoxExtent;
+	const FVector LongLocal = E.X >= E.Y && E.X >= E.Z ? FVector::XAxisVector
+	                          : (E.Y >= E.Z ? FVector::YAxisVector : FVector::ZAxisVector);
+	const FQuat Rot = V.Rifle->GetComponentQuat();
+	const FVector Long = Rot.RotateVector(LongLocal);
+	const FVector Flat = FVector(Long.X, Long.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::XAxisVector);
+	V.Rifle->SetWorldRotation(FQuat::FindBetweenNormals(Long, Flat) * Rot);
+	const FBoxSphereBounds Laid = V.Rifle->CalcBounds(V.Rifle->GetComponentTransform());
+	const float Bottom = Laid.Origin.Z - Laid.BoxExtent.Z;
+	const float Ground = V.Body->GetComponentLocation().Z;
+	V.Rifle->AddWorldOffset(FVector(0.f, 0.f, Ground + 0.5f - Bottom));
+}
+
+void AContentionBattleView::RaiseRifle(FSoldierView& V) const
+{
+	V.RifleDownAt = -1.f;
+	if (V.bRifleDown && V.Rifle && V.Body && V.Art)
+	{
+		V.bRifleDown = false;
+		V.Rifle->AttachToComponent(V.Body, FAttachmentTransformRules::SnapToTargetNotIncludingScale, V.Art->RifleBone);
+		if (V.Art->bTinted)
+		{
+			V.Rifle->SetRelativeTransform(FTransform::Identity); // placeholders hold it at the grip socket itself
+		}
+		else
+		{
+			V.RifleTuning = GRifleTuning - 1; // PlaceRifle puts it back in the hand grip (GRifleInHand)
+		}
+	}
+}
+
+void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now)
 {
 	if (View.Pose == EPose::Dead || !View.Body || !View.Art)
 	{
@@ -764,7 +825,7 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	}
 	const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
 	View.Pose = EPose::Dead;
-	View.DeadAs = bLying ? ESoldierAnim::Prone : ESoldierAnim::Kneel;
+	View.DeadAs = ESoldierAnim::Prone; // every death ends lying (#443): SRC_Death*, or the prone hit
 	View.bHitAgain = false; // no stale flinch restart if a look-dev man is stood up again
 	View.Anim = ESoldierAnim::Count; // no clip of the living (a look-dev man made to stand again starts afresh)
 	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
@@ -780,7 +841,10 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
 	else if (Instance && Art.Deaths.Num() > 0)
 	{
 		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
-		Instance->Play(Art.Deaths[Index % Art.Deaths.Num()], false, 0.2f);
+		UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()];
+		Instance->Play(Death, false, DeathBlendSeconds);
+		// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
+		View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
 	}
 }
 
@@ -907,6 +971,10 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		if (V.Body)
 		{
 			V.Body->SetVisibility(bShown, true); // and the rifle
+			if (V.Rifle && V.bRifleDown)
+			{
+				V.Rifle->SetVisibility(bShown); // dropped: no longer attached
+			}
 		}
 		if (V.Vehicle)
 		{
@@ -921,7 +989,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		PlaceRifle(V);
 		if (!Alive && Now >= V.DieAt)
 		{
-			PlayDeath(V, I);
+			PlayDeath(V, I, Now);
+			DropRifle(V, Now);
 		}
 		else if (V.Pose != EPose::Dead)
 		{
@@ -1293,14 +1362,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		{
 			if (*GLookDevPose == ESoldierAnim::Count)
 			{
-				PlayDeath(V, LookDevDeath++);
+				PlayDeath(V, LookDevDeath++, Now);
 			}
 			else
 			{
 				V.Pose = EPose::Alive; // a dead look-dev man stands up again
+				RaiseRifle(V);
 				PlaySoldierAnim(V, *GLookDevPose, ContentionUnitArt::RunMps);
 			}
 		}
+		DropRifle(V, Now);
 		if (GLookDevDrive.IsSet() && V.bModelPaint && V.Pose != EPose::Dead)
 		{
 			for (UMaterialInstanceDynamic* MID : V.Paint)
