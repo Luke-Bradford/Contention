@@ -226,6 +226,7 @@ give away nothing the sim hides: the firer is not shown). Numbers per `he` weapo
 | Weapon | Flash | Dirt column (height, life) | Dust ring | Scorch decal (radius, life) | Shake (A0, radius, time) |
 | --- | --- | --- | --- | --- | --- |
 | `agl_40` | 1.5 m | 3 m, 1.5 s | 4 m | 0.8 m, 30 s | 0.05, 60 m, 0.4 s |
+| `breach_charge` (`combat_rules.json` → `breach.weapon`; `engineers.md` §2.3, sim #448) | 2.5 m | 6 m, 2.5 s | 8 m | 2 m, 300 s | 0.2, 150 m, 0.5 s |
 | `cannon_105/120/125` (HE) | 3 m | 8 m, 3 s | 10 m | 1.5 m, 90 s | 0.25, 200 m, 0.6 s |
 | `mortar_81` | 3 m | 8 m, 3 s | 12 m | 1.2 m, 120 s | 0.25, 200 m, 0.6 s |
 | `mortar_120`, `mortar_120_guided` | 4 m | 12 m, 4 s | 18 m | 1.8 m, 180 s | 0.4, 300 m, 0.8 s |

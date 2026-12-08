@@ -53,6 +53,7 @@
   },
   "blasts": {
     "agl_40":            {"set": "blast_small",  "level_db": 4,  "layers_m": [40, 250, 800],    "max_m": 2000},
+    "breach_charge":     {"set": "blast_medium", "level_db": 8,  "layers_m": [80, 500, 2000],   "max_m": 6000},
     "cannon_105":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
     "cannon_120":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
     "cannon_125":        {"set": "blast_medium", "level_db": 10, "layers_m": [80, 500, 2000],   "max_m": 6000},
