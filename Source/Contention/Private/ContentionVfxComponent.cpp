@@ -606,6 +606,29 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	(void)Id;
 }
 
+void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
+{
+	// A smoke shell bursting (vfx.json smoke.<weapon>.burst "streamers"): a dull pop and a few white streamers thrown
+	// out and falling, under the cloud the sim builds at the same point.
+	const FSmokeLook* Look = Config.Smoke.Find(WeaponId);
+	const FLinearColor Colour = Look ? Look->Colour : FLinearColor(0.85f, 0.85f, 0.82f);
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + 2.5f, Time);
+	FRandomStream R(static_cast<int32>(Seed));
+	const FVector Base = At + FVector(0, 0, 50.f);
+	Add(EKind::Glow, Base, Time, 0.08f, 150.f, 220.f, Fireball * (FireballGlow * 0.5f), Id);
+	for (int32 K = 0; K < 8; ++K)
+	{
+		const float A = (K + R.FRandRange(-0.3f, 0.3f)) * UE_TWO_PI / 8.f;
+		FParticle& P = Add(EKind::Puff, Base, Time, R.FRandRange(1.8f, 2.5f), 60.f, 260.f, Colour * R.FRandRange(0.8f, 0.95f), Id);
+		P.Vel = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R.FRandRange(700.f, 1100.f) + FVector(0, 0, R.FRandRange(600.f, 1000.f));
+		P.Gravity = 600.f;
+		P.Drag = 1.2f;
+		P.Alpha0 = 0.7f;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+	}
+}
+
 // --- Reading a step ---
 
 void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
@@ -809,7 +832,16 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			// Indirect rounds blast at once (the sim already flew the shell); a direct one no Shot claimed, too.
 			if (!Ended[I] && E.weapon < Data.weapons.size())
 			{
-				Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), Ground(FVector2f(E.at.x, E.at.y)), Now, Seed);
+				const FString Weapon = UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str());
+				const FVector At = Ground(FVector2f(E.at.x, E.at.y));
+				if (E.shell == simcore::Shell::Smoke)
+				{
+					SmokeRound(Weapon, At, Now, Seed); // no blast and no Hit (combat.md 6.5); the cloud comes from the sim
+				}
+				else
+				{
+					Blast(Weapon, At, Now, Seed);
+				}
 			}
 			break;
 		case CombatEventType::Hit:
@@ -962,13 +994,24 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	TArray<float>& Dist)
 {
 	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables& Tables = *Subsystem->GetData();
 	const std::vector<simcore::SmokeCloudView> Clouds = Sim.smokeClouds();
 	PeakClouds = FMath::Max(PeakClouds, static_cast<int32>(Clouds.size()));
 	TSet<uint32> Seen;
 	for (const simcore::SmokeCloudView& C : Clouds)
 	{
 		Seen.Add(C.id);
-		const FSmokeLook* Look = Config.Smoke.Find(C.source == simcore::SmokeSource::Discharger ? TEXT("discharger") : TEXT("grenade"));
+		// vfx.json smoke looks are keyed by source, and by weapon id for mortar shells (mortar_81, mortar_120).
+		FString Key = C.source == simcore::SmokeSource::Discharger ? TEXT("discharger") : TEXT("grenade");
+		if (C.source == simcore::SmokeSource::Shell && C.weapon < Tables.weapons.size())
+		{
+			Key = UTF8_TO_TCHAR(Tables.weapons[C.weapon].id.c_str());
+		}
+		const FSmokeLook* Look = Config.Smoke.Find(Key);
+		if (!Look)
+		{
+			Look = Config.Smoke.Find(TEXT("grenade"));
+		}
 		const FSmokeLook L = Look ? *Look : FSmokeLook();
 		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, C.centre.x)),
 			static_cast<uint32>(FMath::Max(0, C.centre.y)));

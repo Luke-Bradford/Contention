@@ -143,6 +143,7 @@ private:
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
 	void AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm, float WidthCm,
 		const FLinearColor& Colour, uint32 Effect);
