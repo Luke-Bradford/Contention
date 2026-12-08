@@ -134,8 +134,15 @@ ScenarioLoadResult parseScenarioJson(std::string_view text, std::string_view fil
                                      const DataTables& data);
 ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const DataTables& data);
 
+// vehicles.md 10.7 (#386): the heading a force spawns with: toward the centre (vertex mean) of the nearest
+// other side's start zone, nearest by distance from `at` to that centre (ties: lower player). (0, 1) when no
+// other side has a start zone or the centre is `at` itself. Not normalised (the World normalises spawns).
+// The scenario key `face` (#383) comes in a follow-up.
+Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& force);
+
 // Queues one SpawnSquad per force on tick 0, in file order (maps.md "Scenarios"): squad index = position
-// in the list, counting from the squads that exist when it is called. Gives no orders.
+// in the list, counting from the squads that exist when it is called. Gives no orders. Each spawn faces
+// scenarioSpawnHeading().
 void submitScenario(World& world, const LoadedScenario& scenario);
 
 // A scripted advance for reference runs (#131): queues one tick-0 Move per force, in file order, every

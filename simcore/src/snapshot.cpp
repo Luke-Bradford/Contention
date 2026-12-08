@@ -146,6 +146,7 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.vec2(c.target);
     out.u32(c.count);
     out.u32(c.unitType);
+    out.vec2(c.heading); // #386 (snapshot version 4)
     out.u8(static_cast<std::uint8_t>(c.formation));
     out.u8(static_cast<std::uint8_t>(c.pace));
     out.u8(static_cast<std::uint8_t>(c.fireMode));
@@ -164,6 +165,7 @@ Command readCommand(SnapshotReader& in) {
     c.target = in.vec2();
     c.count = in.u32();
     c.unitType = in.u32();
+    c.heading = in.vec2();
     c.formation = static_cast<Formation>(in.u8());
     c.pace = static_cast<MovePace>(in.u8());
     c.fireMode = static_cast<FireMode>(in.u8());
@@ -171,7 +173,7 @@ Command readCommand(SnapshotReader& in) {
     c.shell = static_cast<Shell>(in.u8());
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 1 + 1 + 1 + 4 + 1;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());

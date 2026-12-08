@@ -27,8 +27,8 @@
 namespace simcore {
 
 // Bump when the layout changes. Old snapshots are refused (no migration until there are saves to keep).
-// 2: AiIntent::standing (#347); 3: vehicle damage state and marks (#149).
-inline constexpr std::uint32_t kSnapshotVersion = 3;
+// 2: AiIntent::standing (#347); 3: vehicle damage state and marks (#149); 4: Command::heading (#386).
+inline constexpr std::uint32_t kSnapshotVersion = 4;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"
