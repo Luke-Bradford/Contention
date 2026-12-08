@@ -238,7 +238,8 @@ squads never land in a hedge.
   An unknown unit id fails the load (no squads spawned), as `submitDemoSkirmish` does.
 
 ## Drawing it (Unreal, grey box)
-Presentation only; nothing here feeds back into rules.
+Presentation only; nothing here feeds back into rules. Beyond the grey box (real objects, clutter, looks):
+`map01-dressing.md` and `data/maps/greybox_01/dressing.json` (#244).
 - Ground: one tile per cell (or merged runs) coloured by terrain class, at the cell's height.
   Suggested colours: open light green, field yellow, forest dark green, urban grey, road dark grey,
   track brown, marsh grey-green, water blue.
