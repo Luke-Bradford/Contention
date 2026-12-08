@@ -429,6 +429,35 @@ struct CombatRules {
     const FeatureSight& featureSight(Feature f) const { return features[static_cast<std::size_t>(f)]; }
 };
 
+// formations.csv (#104, docs/design/formations.md 2-5): slot spacing and follower pacing of one formation
+// shape, as the file gives them (degrees stay degrees; the World converts them once).
+struct FormationRow {
+    Scalar sideSpacingM = 0; // sideways per rank (line, wedge); 0 for column
+    Scalar backSpacingM = 0; // behind the leader per rank (wedge) or per file position (column); 0 for line
+    Scalar leadS = 0;        // slots sit around where the leader will be this many seconds ahead
+    Scalar paceBandM = 0;    // further behind the slot than this: hurry
+    Scalar hurryFactor = 1;
+    Scalar easeFactor = 1;   // ahead of the slot: ease off
+    Scalar turnRateDegS = 0; // a moving formation's heading turns at most this fast (#411, #417)
+    Scalar reslotDeg = 0;    // a move order turning the squad more than this re-assigns slots (#420)
+};
+inline constexpr std::size_t kFormationCount = 4; // Formation values, Auto included
+
+// The index of a formation's numbers in a per-Formation array. Auto has no numbers of its own and resolves
+// to Wedge, and so does a value outside the enum (a Move command carries the byte unchecked, and the slot
+// layout has always treated such a value as a wedge), so the result is always a valid index.
+inline std::size_t formationIndex(Formation f) {
+    const auto i = static_cast<std::size_t>(f);
+    return i == 0 || i >= kFormationCount ? static_cast<std::size_t>(Formation::Wedge) : i;
+}
+
+// One row per Formation value, by formationIndex() (the Auto entry is unused).
+struct FormationTable {
+    std::array<FormationRow, kFormationCount> rows{};
+    const FormationRow& row(Formation f) const { return rows[formationIndex(f)]; }
+    FormationRow& row(Formation f) { return rows[formationIndex(f)]; }
+};
+
 struct DataTables {
     std::vector<WeaponDef> weapons;
     std::vector<UnitDef> units;
@@ -442,6 +471,9 @@ struct DataTables {
     // From combat_rules.json (#83). loadDataDirectory() always fills it. Tables built by hand without it
     // fight by the v0 rules of #12: no spotting, no line of sight (everyone is visible).
     std::optional<CombatRules> combat;
+    // From formations.csv (#104). loadDataDirectory() always fills it. A World whose tables have none (tables
+    // built by hand, or no data at all) uses WorldConfig's fallback formation numbers (#469).
+    std::optional<FormationTable> formations;
 
     std::optional<std::uint32_t> weaponIndex(std::string_view id) const;
     std::optional<std::uint32_t> unitIndex(std::string_view id) const;
@@ -480,6 +512,11 @@ void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, Dat
 // first (parseCombatRulesJson replaces the whole feature table): without them it is an error. Sets nothing
 // on error.
 void parsePropsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+// formations.csv (#104, formations.md 2-5): exactly the schema's nine columns and exactly one row for each
+// of line, wedge and column. The schema's ranges and per-shape rules are checked here too (the World
+// divides nothing by them, but a zero band or a zero turn rate would freeze a squad). Sets
+// DataTables::formations only when the whole file is good.
+void parseFormationsCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // combat.md 2.8 T-OPT-5: the cross-file check of combat_rules.json -> optics.units, run once units.csv and
 // combat_rules.json are both parsed (loadDataDirectory does). Every key must be a units.csv id whose class
@@ -492,9 +529,9 @@ void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out);
 std::optional<TerrainClass> terrainClassFromName(std::string_view name);
 std::optional<Feature> featureFromName(std::string_view name);
 
-// Load weapons.csv, units.csv, terrain.csv, features.csv, mobility.csv, combat_rules.json and props.json
-// (after combat_rules.json, whose feature table it extends) from a data directory. Maps (data/maps/) are
-// loaded separately: map.h.
+// Load weapons.csv, units.csv, terrain.csv, features.csv, mobility.csv, formations.csv, combat_rules.json
+// and props.json (after combat_rules.json, whose feature table it extends) from a data directory. Maps
+// (data/maps/) are loaded separately: map.h.
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir);
 
 } // namespace simcore

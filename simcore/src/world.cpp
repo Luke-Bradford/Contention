@@ -158,20 +158,39 @@ Tick secondsToTicks(Scalar seconds) {
 
 } // namespace
 
-Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& c) {
+Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row) {
     if (slot == 0) return {};
     const auto rank = static_cast<Scalar>((slot + 1) / 2);
     const Scalar side = slot % 2 == 1 ? rank : -rank; // right, left, further right, ...
     switch (formation) {
     case Formation::Line:
-        return {side * c.lineSpacing, 0};
+        return {side * row.sideSpacingM, 0};
     case Formation::Column:
-        return {0, -static_cast<Scalar>(slot) * c.columnSpacing};
+        return {0, -static_cast<Scalar>(slot) * row.backSpacingM};
     case Formation::Auto:
     case Formation::Wedge:
         break;
     }
-    return {side * c.wedgeSpacingSide, -rank * c.wedgeSpacingBack};
+    return {side * row.sideSpacingM, -rank * row.backSpacingM};
+}
+
+FormationTable fallbackFormations(const WorldConfig& c) {
+    FormationTable t;
+    for (FormationRow& r : t.rows) {
+        r.leadS = c.formationLeadSeconds;
+        r.paceBandM = c.catchUpDistance;
+        r.hurryFactor = c.catchUpSpeedFactor;
+        r.easeFactor = c.slowDownSpeedFactor;
+    }
+    t.row(Formation::Line).sideSpacingM = c.lineSpacing;
+    t.row(Formation::Wedge).sideSpacingM = c.wedgeSpacingSide;
+    t.row(Formation::Wedge).backSpacingM = c.wedgeSpacingBack;
+    t.row(Formation::Column).backSpacingM = c.columnSpacing;
+    return t;
+}
+
+Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& c) {
+    return formationOffset(formation, slot, fallbackFormations(c).row(formation));
 }
 
 World::World(const WorldConfig& config)
@@ -222,6 +241,18 @@ World::World(const WorldConfig& config)
         for (const auto& [id, n] : rules_->transport.seats)
             if (const auto u = config.data->unitIndex(id); u && seatsOf_[*u] == 0)
                 seatsOf_[*u] = static_cast<std::uint32_t>(n);
+    }
+    // Formations (#104): the data's table when it has one, else WorldConfig's fallback (#469). The per-tick
+    // turn is capped at 0.5 rad as before; degrees become radians and a cosine (the + and * only series of
+    // vehicles.md 4.6) here, once.
+    const bool formationData = config.data && config.data->formations;
+    formations_ = formationData ? *config.data->formations : fallbackFormations(config);
+    for (std::size_t f = 0; f < kFormationCount; ++f) {
+        const FormationRow& r = formations_.rows[f];
+        const Scalar radS = formationData ? r.turnRateDegS * (Scalar(3.14159265358979) / Scalar(180))
+                                          : config.formationTurnRate;
+        formationTurnStep_[f] = std::min(radS * kTickSeconds, Scalar(0.5));
+        formationReslotCos_[f] = formationData ? cosDegreesSeries(r.reslotDeg) : config.formationReslotCos;
     }
     // combat.md 2.6 (#423): optics by unit index; 0 = not listed, the class value applies (an id the units
     // table does not have is checkOpticsUnits()'s error and is ignored here; the first entry for an id wins).
@@ -639,7 +670,8 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         const auto idx = static_cast<std::uint32_t>(posX_.size());
         squad.members.push_back(idx);
         // Spawn in the squad's default formation, leader on `centre`.
-        const Vec2 slot = centre + toWorld(formationOffset(squad.formation, i, config_), squad.heading);
+        const Vec2 slot =
+            centre + toWorld(formationOffset(squad.formation, i, formationRow(squad)), squad.heading);
         posX_.push_back(slot.x + jx);
         posY_.push_back(slot.y + jy);
         goalX_.push_back(slot.x + jx);
@@ -768,7 +800,8 @@ void World::assignSlots(Squad& s, Vec2 target) {
     const Scalar len = length(to);
     if (!(len > config_.arriveRadius)) return; // no direction to turn to
     const Vec2 dir{to.x / len, to.y / len};
-    if (dot(s.heading, dir) >= config_.formationReslotCos) return; // small turn: keep the slots
+    if (dot(s.heading, dir) >= formationReslotCos_[formationIndex(s.formation)])
+        return; // small turn: keep the slots
     std::vector<std::uint32_t> men;
     for (const auto m : s.members) {
         if (m == s.leader || hp_[m] <= 0) continue;
@@ -781,7 +814,7 @@ void World::assignSlots(Squad& s, Vec2 target) {
     for (std::uint32_t i = 0; i < n; ++i) {
         const Vec2 at = soldierPosition(men[i]);
         for (std::uint32_t j = 0; j < n; ++j) {
-            const Vec2 slot = lead + toWorld(formationOffset(s.formation, j + 1, config_), dir);
+            const Vec2 slot = lead + toWorld(formationOffset(s.formation, j + 1, formationRow(s)), dir);
             cost[std::size_t(i) * n + j] = lengthSq(at - slot);
         }
     }
@@ -1163,7 +1196,8 @@ void World::updateFormations() {
         // orders.md 3 rule 1: the look-ahead uses the paced speed.
         const PaceRule* pace = paceRule(s);
         const Scalar paced = config_.soldierSpeed * (pace ? pace->speedMult : Scalar(1));
-        const Scalar ahead = std::min(paced * config_.formationLeadSeconds, remaining);
+        const FormationRow& form = formationRow(s);
+        const Scalar ahead = std::min(paced * form.leadS, remaining);
         // #411: `predicted` is `ahead` metres along the leader's route (round the waypoints' corners, not
         // straight on along the current leg), and the formation turns toward it at no more than
         // formationTurnRate. So a path's corners turn the wedge gradually and early, instead of swinging
@@ -1172,20 +1206,20 @@ void World::updateFormations() {
         const Vec2 look = predicted - lead;
         if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
-                                   std::min(config_.formationTurnRate * kTickSeconds, Scalar(0.5)));
+                                   formationTurnStep_[formationIndex(s.formation)]);
         std::uint32_t slot = 1;
         for (auto m : s.slotOrder.empty() ? s.members : s.slotOrder) { // #420
             if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m))
                 continue; // men inside or aboard: skipped (buildings.md 10.2, transport.md 7.2)
-            const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
+            const Vec2 offset = toWorld(formationOffset(s.formation, slot++, form), s.heading);
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
             goalY_[m] = goal.y;
             const Scalar behind = dot(lead + offset - soldierPosition(m), s.heading);
-            if (behind > config_.catchUpDistance)
-                speedFactor_[m] = config_.catchUpSpeedFactor;
+            if (behind > form.paceBandM)
+                speedFactor_[m] = form.hurryFactor;
             else if (behind < 0)
-                speedFactor_[m] = config_.slowDownSpeedFactor;
+                speedFactor_[m] = form.easeFactor;
         }
     }
 }
