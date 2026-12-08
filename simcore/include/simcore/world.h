@@ -60,6 +60,13 @@ enum class MountState : std::uint8_t {
     Dismounting = 4, // leaving by the ramp, one man per ramp interval
 };
 
+// A squad's breach state (engineers.md 1). Stored value; append only.
+enum class BreachState : std::uint8_t {
+    None = 0,
+    Approaching = 1, // Breach accepted, walking to the placing cell P, nobody there yet
+    Placing = 2,     // the placer is at P or walking to it
+};
+
 struct Squad {
     PlayerId owner = 0;
     std::vector<std::uint32_t> members; // soldier indices, ascending; fixed at spawn (never added or removed)
@@ -160,6 +167,17 @@ struct Squad {
     std::uint32_t mountNextCarrier = kNoSquad;
     bool mountStarted = false;
     Tick nextRampTick = 0;
+    // Breaching (#448, engineers.md 3-5, 12). breachCharges: charges left (breach.charges at spawn for an
+    // engineer squad, 0 for every other). While breachState is not None: the aim cell A, the placing cell P
+    // and the stand point S, fixed when the order was accepted. While Placing: the tick Placing began, the
+    // work ticks done and the placer (a soldier index; kNoSoldier otherwise). Hashed with the breach rules.
+    std::uint32_t breachCharges = 0;
+    BreachState breachState = BreachState::None;
+    CellXY breachA{}, breachP{};
+    Vec2 breachS{};
+    Tick placeStart = 0;
+    std::uint32_t breachProgress = 0;
+    std::uint32_t breachPlacer = kNoSoldier;
 
     // Every field: a save game round-trips squads exactly (#265). A new field also goes in
     // World::saveSnapshot / readSnapshot (snapshot.cpp); the round-trip test compares squads with this.
@@ -184,6 +202,37 @@ struct SquadGarrison {
 struct SquadMount {
     MountState state = MountState::None;
     std::uint32_t carrier = kNoSquad;
+};
+
+// squadBreach(s) (engineers.md 12): state, A and P (meaningful unless None), the work ticks done and the
+// work ticks a charge takes (round(place_s x 20); 0 without the breach rules).
+struct SquadBreach {
+    BreachState state = BreachState::None;
+    CellXY aim{}, placing{};
+    std::uint32_t progress = 0;
+    std::uint32_t placeTicks = 0;
+};
+
+// A placed charge waiting for its fuse (engineers.md 6). Sim state, hashed. It never moves and outlives its
+// squad.
+struct PlacedCharge {
+    CellXY aim{};                         // A: the blast is at its centre
+    std::uint32_t building = kNoBuilding; // the building A was a cell of when the order was accepted
+    PlayerId owner = 0;
+    std::uint32_t firer = 0; // the placer (kill credit; he may be dead by the blast)
+    std::uint32_t squad = 0;
+    Tick blastTick = 0; // goes off in step 5 of this tick
+
+    friend bool operator==(const PlacedCharge&, const PlacedCharge&) = default;
+};
+
+// One gap blown in a wall or hedge (engineers.md 7). Sim state, hashed: the World's grid has no feature on
+// `cells` any more.
+struct BreachGap {
+    CellXY aim{};              // A
+    std::vector<CellXY> cells; // the gap cells, y then x
+
+    friend bool operator==(const BreachGap&, const BreachGap&) = default;
 };
 
 // One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
@@ -297,7 +346,13 @@ enum class CombatEventType : std::uint8_t {
     // a refused Mount or Dismount.
     Mounted,
     Dismounted,
-    PassengersHit
+    PassengersHit,
+    // Breaching (#448, engineers.md 12): ChargePlaced (`squad`, `shooter` = the placer, `cell` = A,
+    // `blastTick`) when a charge is set; Breached (`cell` = A, `cells` = the number of gap cells) when a
+    // blast opens a gap. The blast itself is an Impact (`weapon` = breach.weapon, `at` = A's centre, not
+    // `indirect`) with its Hits and Kills. OrderDropped also covers a refused or abandoned Breach.
+    ChargePlaced,
+    Breached
 };
 
 struct CombatEvent {
@@ -319,6 +374,9 @@ struct CombatEvent {
     VehicleOutcome outcome = VehicleOutcome::NoEffect; // VehicleDamaged (#149)
     std::uint32_t carrier = kNoSquad;                  // Mounted, Dismounted, PassengersHit: carrier squad
     std::uint32_t killed = 0, survived = 0;            // PassengersHit
+    CellXY cell{};                                     // ChargePlaced, Breached: the aim cell A
+    std::uint32_t cells = 0;                           // Breached: gap cells
+    Tick blastTick = 0;                                // ChargePlaced
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -442,8 +500,9 @@ class World {
     // enemy soldiers it has spotted by squad, opponent-ai.md 3.2).
     std::uint32_t soldierSquad(std::uint32_t i) const { return squadOf_[i]; }
     // WorldConfig::data as given and the grid the rules read (may be null). A commander reads unit rows and
-    // the map's size only (opponent-ai.md 3.1). With buildings that can be damaged (#295) the grid is the
-    // World's own copy of WorldConfig::grid, whose ruined buildings' cells hold Feature::Ruin.
+    // the map's size only (opponent-ai.md 3.1). With buildings that can be damaged (#295) or the breach rules
+    // (#448) the grid is the World's own copy of WorldConfig::grid, whose ruined buildings' cells hold
+    // Feature::Ruin and whose gap cells (breaches()) hold no feature.
     const DataTables* data() const { return config_.data; }
     const GameplayGrid* grid() const { return config_.grid; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
@@ -586,6 +645,20 @@ class World {
     std::optional<std::uint32_t> soldierAboard(std::uint32_t i) const {
         return aboard_[i] == kNoSquad ? std::nullopt : std::optional<std::uint32_t>(aboard_[i]);
     }
+
+    // Breaching (#448, engineers.md 12), pure reads. All empty / 0 / None without the breach rules.
+    // squadCharges(s): charges squad s has left (0 for a squad that is not an engineer squad).
+    // squadBreach(s): its breach state, A, P and the placing progress. charges(): placed charges not yet
+    // gone off, in the order they were placed. breaches(): every gap blown so far, in blast order.
+    // isBreachedCell(c): c is a gap cell.
+    std::uint32_t squadCharges(std::uint32_t s) const { return squads_[s].breachCharges; }
+    SquadBreach squadBreach(std::uint32_t s) const {
+        const Squad& q = squads_[s];
+        return {q.breachState, q.breachA, q.breachP, q.breachProgress, placeTicks_};
+    }
+    const std::vector<PlacedCharge>& charges() const { return charges_; }
+    const std::vector<BreachGap>& breaches() const { return breaches_; }
+    bool isBreachedCell(CellXY c) const;
 
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
@@ -775,11 +848,30 @@ class World {
     void dismountStep(std::uint32_t squad);    // 7.2
     void boardStep(std::uint32_t squad);       // 5.1-5.2
     // 8: carrier soldier `c` dies in this apply step with `fate`: its passengers draw, its squads reset.
-    void carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t killer);
+    void carrierKilled(std::uint32_t c, VehicleOutcome fate, std::uint32_t killer,
+                       std::uint32_t killerWeapon);
     // orders.md 6 for squad `si` from its centroid, away from `threat` (nullopt: 6's own threat rules).
     void fallBackFrom(std::uint32_t squad, std::optional<Vec2> threat);
     bool firstBoardingRefused(std::uint32_t squad) const; // 5.2
     void haltAsStop(std::uint32_t squad); // "halts as a Stop": focus cleared, ranging kept, halt
+
+    // Breaching (#448, engineers.md 3-8); in breach.cpp. breachOn(): the breach block is loaded and its
+    // weapon is a weapons row (false without combat rules).
+    bool breachOn() const { return breachWeapon_ != kNoWeapon; }
+    // 1 "free cell": in the grid, passable on foot, no feature, not a building cell.
+    bool freeCell(CellXY c) const;
+    void orderBreach(const Command& cmd); // 4, after the ownership check
+    // 4.1: the breach ends with no event and no charge spent (state None, no placer).
+    void cancelBreach(Squad& s);
+    void updateBreaches();                // 10 step 8d, before the take-cover step
+    void breachStep(std::uint32_t squad); // 5, one Approaching or Placing squad
+    // 5 steps 1 and 3: the first living member within reach_m of P's centre in member order, else the living
+    // member nearest it (squared distance; ties the lower index); kNoSoldier when nobody lives.
+    std::uint32_t pickPlacer(const Squad& s) const;
+    void blastCharges(); // 6, step 5: the charges due this tick, in list order, then off the list
+    void openGaps();     // 7, step 6: the gaps of this tick's blasts, then one cost refresh
+    // 7: the gap cells of a charge on A become open ground on the World's own grid (no cost refresh here).
+    void clearGapCell(CellXY c);
 
     // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
     // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
@@ -907,6 +999,9 @@ class World {
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;
+    // The weapon of the hit that set lastHitBy_ (#448, engineers.md 6): a Kill names it, so a man killed by
+    // a charge is not reported as shot with the placer's rifle. Meaningful only while lastHitBy_ is set.
+    std::vector<std::uint32_t> lastHitWeapon_;
     // Vehicle outcome marks of this tick (bit = VehicleOutcome), applied and cleared in applyDamage (#149).
     std::vector<std::uint8_t> vdMarks_;
     std::vector<Scalar> pendingSupp_;            // points gained this tick
@@ -954,8 +1049,9 @@ class World {
     std::vector<std::int32_t> bldSP_, bldFloors_, bldCapacity_;
     std::vector<std::uint32_t> lastFirer_, lastWeapon_;
     std::vector<std::int32_t> structurePerHit_;
-    // The grid the rules read when buildings can be damaged: a copy of WorldConfig::grid (config_.grid then
-    // points here), so a ruin can change its cells (19.6-19.7). Heap-held so its address survives a move of
+    // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
+    // WorldConfig::grid (config_.grid then points here), so a ruin can change its cells (19.6-19.7) and a
+    // charge can open a gap (engineers.md 7). Heap-held so its address survives a move of
     // the World (paths_ and config_.grid point at it). ruinTerrain_: data terrain rules plus the ruin row's
     // movement multipliers, for rebuilding ruin cells. Both derived from the hashed states, not hashed.
     std::unique_ptr<GameplayGrid> ownGrid_;
@@ -984,6 +1080,20 @@ class World {
     std::vector<Scalar> smokeLayer_;
     std::vector<std::uint32_t> smokeSet_;
     std::vector<std::optional<SmokeCarrier>> smokeOverride_;
+
+    // Breaching (#448, engineers.md 6-7, 12). charges_: placed charges in placing order; breaches_: the gaps
+    // blown, in blast order. Both hashed with the breach rules. Derived once from the hashed data, not hashed
+    // themselves: breachWeapon_ (breach.weapon's index; kNoWeapon = breaching off), engineerUnit_[unit] (1 if
+    // the unit's weapons list holds it), the blast's numbers as an HE rule, and the place / fuse / give-up
+    // times in ticks. blown_: the charges that went off this tick, for step 6's gaps (empty between steps).
+    std::vector<PlacedCharge> charges_;
+    std::vector<BreachGap> breaches_;
+    std::uint32_t breachWeapon_ = kNoWeapon;
+    std::vector<std::uint8_t> engineerUnit_;
+    HeWeaponRule breachBlast_;
+    std::uint32_t placeTicks_ = 0;
+    Tick fuseTicks_ = 0, giveUpTicks_ = 0;
+    std::vector<PlacedCharge> blown_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

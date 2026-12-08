@@ -359,14 +359,19 @@ std::string withOpticsUnits(const std::string& units) {
     return text;
 }
 
-// The same file with no optics block at all (it is the file's last block).
+// The same file with no optics block at all: the block (a top-level key, so it closes at "\n  }") and the
+// comma that follows it are cut out; the blocks after it (breach, #448) stay.
 std::string withoutOptics() {
     std::string text = repoCombatRules();
     const auto block = text.find("\"optics\": {");
     REQUIRE(block != std::string::npos);
-    const auto comma = text.rfind(',', block);
-    REQUIRE(comma != std::string::npos);
-    return text.substr(0, comma) + "\n}\n";
+    const auto close = text.find("\n  }", block);
+    REQUIRE(close != std::string::npos);
+    const std::size_t end = close + std::string("\n  }").size();
+    REQUIRE(end < text.size());
+    REQUIRE(text[end] == ','); // another block follows
+    text.erase(block, end + 1 - block);
+    return text;
 }
 
 // units.csv from the repository and `rules` as combat_rules.json, with the cross-file check, as

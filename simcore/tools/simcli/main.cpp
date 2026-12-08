@@ -6,7 +6,12 @@
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
-//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS]
+//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
+//
+// --breach X,Y (whole metres, with --scenario; #448, docs/design/engineers.md) on tick 1 gives a Breach at
+// that point to every squad of player 0 that has breaching charges (its engineer squads). It prints "breach
+// dropped D placed P blasts B gaps G cells C": refused or abandoned orders (OrderDropped for Breach), charges
+// placed, charge blasts, gaps opened and the gap cells on the World's grid at the end.
 //
 // --reversals TICKS (#411) counts walk-backs over the first TICKS ticks: a living soldier's step (position
 // change over one tick) is a reversal step when its dot product with the mean of his previous 10 steps is
@@ -202,6 +207,7 @@ int main(int argc, char** argv) {
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
+    std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
     std::optional<std::string> aiArg, aiLevel;
     std::optional<std::uint32_t> passive, village;
@@ -222,6 +228,8 @@ int main(int argc, char** argv) {
             scenarioName = argv[i + 1];
         else if (!std::strcmp(k, "--advance-to"))
             advanceTo = argv[i + 1];
+        else if (!std::strcmp(k, "--breach"))
+            breachArg = argv[i + 1];
         else if (!std::strcmp(k, "--smoke-at"))
             smokeAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--snapshot-at"))
@@ -280,6 +288,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--smoke-at needs --advance-to\n");
         return 2;
     }
+    if (breachArg && scenarioName.empty()) {
+        std::fprintf(stderr, "--breach needs --map-file and --scenario\n");
+        return 2;
+    }
     if (demo && !mapFile.empty()) {
         std::fprintf(stderr,
                      "--demo and --map-file are exclusive (use --scenario demo for the map's demo forces)\n");
@@ -297,7 +309,7 @@ int main(int argc, char** argv) {
     }
     MapLoadResult loadedMap;
     std::optional<LoadedScenario> scenario;
-    std::optional<MapPoint> advance;
+    std::optional<MapPoint> advance, breachAt;
     if (!mapFile.empty()) {
         loadedMap = loadMapFile(mapFile, tables->terrain);
         for (const auto& e : loadedMap.errors)
@@ -308,6 +320,14 @@ int main(int argc, char** argv) {
             if (!advance) {
                 std::fprintf(stderr, "--advance-to %s: need X,Y in whole metres inside the %u m map\n",
                              advanceTo->c_str(), loadedMap.map->sizeM);
+                return 2;
+            }
+        }
+        if (breachArg) {
+            breachAt = parseMapPointArg(*breachArg, loadedMap.map->sizeM);
+            if (!breachAt) {
+                std::fprintf(stderr, "--breach %s: need X,Y in whole metres inside the %u m map\n",
+                             breachArg->c_str(), loadedMap.map->sizeM);
                 return 2;
             }
         }
@@ -428,7 +448,7 @@ int main(int argc, char** argv) {
     }
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
-                gExited = 0, gBroken = 0;
+                gExited = 0, gBroken = 0, breachDropped = 0, chargesPlaced = 0, chargeBlasts = 0, gaps = 0;
     std::vector<std::size_t> mounted, dismounted; // #401: per player
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
@@ -511,6 +531,15 @@ int main(int argc, char** argv) {
                           .target = p});
             }
         }
+        // --breach: on tick 1 (the scenario's squads spawn during tick 0's step), from what the World shows.
+        if (breachAt && w.tick() == 1)
+            for (std::uint32_t s = 0; s < w.squads().size(); ++s)
+                if (w.squads()[s].owner == 0 && w.squadCharges(s) > 0)
+                    w.submit({.tick = w.tick(),
+                              .player = 0,
+                              .type = CommandType::Breach,
+                              .squad = s,
+                              .target = {Scalar(breachAt->x), Scalar(breachAt->y)}});
         // delegation.md 3.1 step 1: hand-overs (the human's input), in argument order.
         for (const Handover& h : handovers) {
             if (std::max<Tick>(h.arg.tick, 1) != w.tick()) continue;
@@ -585,6 +614,12 @@ int main(int argc, char** argv) {
             impacts += e.type == CombatEventType::Impact;
             smokes += e.type == CombatEventType::SmokeLaunched;
             smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
+            // #448: the weapon check needs `tables` (an Impact exists only with data).
+            breachDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Breach;
+            chargesPlaced += e.type == CombatEventType::ChargePlaced;
+            chargeBlasts += e.type == CombatEventType::Impact && tables->combat &&
+                            tables->weapons[e.weapon].id == tables->combat->breach.weapon;
+            gaps += e.type == CombatEventType::Breached;
             // #401: Mounted / Dismounted per owner of the riding squad (both events carry `squad`).
             if ((e.type == CombatEventType::Mounted || e.type == CombatEventType::Dismounted) &&
                 e.squad < w.squads().size()) {
@@ -625,7 +660,14 @@ int main(int argc, char** argv) {
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
         std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
         if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
-        if (!mounted.empty() || !dismounted.empty()) {                             // #401: only with rides
+        if (breachAt) {                                                            // #448
+            std::size_t cells = 0;
+            for (const BreachGap& g : w.breaches())
+                cells += g.cells.size();
+            std::printf("breach dropped %zu placed %zu blasts %zu gaps %zu cells %zu\n", breachDropped,
+                        chargesPlaced, chargeBlasts, gaps, cells);
+        }
+        if (!mounted.empty() || !dismounted.empty()) { // #401: only with rides
             const std::size_t players = std::max(mounted.size(), dismounted.size());
             mounted.resize(players, 0);
             dismounted.resize(players, 0);
