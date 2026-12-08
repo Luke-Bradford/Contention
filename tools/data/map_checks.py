@@ -584,8 +584,8 @@ def geo_errors(m: dict, folder: str) -> list[str]:
        b. origin_lat/lon equal the PROJ inverse of origin_en (always_xy: origin_en is [easting, northing] even
           where the CRS declares north first, as EPSG:2180 does) within GEO_LATLON_TOL_DEG;
        c. north_deg equals pyproj's meridian convergence at the map centre within GEO_NORTH_TOL_DEG.
-       b and c run only when a passes. pyproj is imported only for a real map; without it a real map is an
-       error, never a silent pass."""
+       b and c run only when a passes; a PROJ failure in them is an error, not a crash. pyproj is imported only
+       for a real map; without it a real map is an error, never a silent pass."""
     geo = m.get("geo")
     if geo is None:
         return []
@@ -594,6 +594,37 @@ def geo_errors(m: dict, folder: str) -> list[str]:
               for k, n in GEO_DECIMALS.items() if round(geo[k], n) != geo[k]]
     if geo["nominal"]:
         return errors
+    try:
+        from pyproj import CRS, Proj, Transformer
+        from pyproj.exceptions import CRSError, ProjError
+    except ImportError:
+        return errors + [f"{where}: a real map needs pyproj to check its crs ({PYPROJ_PIN})"]
+    try:
+        crs = CRS(geo["crs"])
+    except CRSError:
+        return errors + [f"{where}.crs: '{geo['crs']}' is not a CRS pyproj knows"]
+    axes = crs.axis_info
+    # Metres by conversion factor (1.0 to the metre), not by unit name, which PROJ may spell differently across
+    # versions and definitions; is_projected guarantees linear axes.
+    if not crs.is_projected or len(axes) != 2 or any(a.unit_conversion_factor != 1.0 for a in axes) \
+            or sorted(a.direction for a in axes) != ["east", "north"]:
+        return errors + [f"{where}.crs: {geo['crs']} is not a projected CRS with east and north axes in metres"]
+    try:  # errcheck: a point PROJ cannot transform raises instead of returning inf
+        inverse = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
+        e0, n0 = geo["origin_en"]
+        lon0, lat0 = inverse.transform(e0, n0, errcheck=True)
+        half = m["size_m"] / 2
+        lon_c, lat_c = inverse.transform(e0 + half, n0 + half, errcheck=True)
+        gamma = Proj(crs).get_factors(lon_c, lat_c, errcheck=True).meridian_convergence
+    except ProjError as e:
+        return errors + [f"{where}: PROJ could not transform origin_en through {geo['crs']}: {e}"]
+    if not (abs(lon0 - geo["origin_lon"]) <= GEO_LATLON_TOL_DEG and abs(lat0 - geo["origin_lat"]) <= GEO_LATLON_TOL_DEG):
+        errors.append(f"{where}: origin_lat/lon ({geo['origin_lat']}, {geo['origin_lon']}) differ from origin_en "
+                      f"through {geo['crs']} ({lat0:.7f}, {lon0:.7f}) by more than {GEO_LATLON_TOL_DEG} degrees")
+    if not abs(gamma - geo["north_deg"]) <= GEO_NORTH_TOL_DEG:
+        errors.append(f"{where}.north_deg: {geo['north_deg']} differs from the meridian convergence at the map "
+                      f"centre ({gamma:.4f}) by more than {GEO_NORTH_TOL_DEG} degrees")
+    return errors
     try:
         from pyproj import CRS, Proj, Transformer
         from pyproj.exceptions import CRSError

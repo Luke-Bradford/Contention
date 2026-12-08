@@ -1100,6 +1100,17 @@ class Georeference(unittest.TestCase):
         self.assertEqual(self.errors(), [
             f"{self.WHERE}.crs: EPSG:2263 is not a projected CRS with east and north axes in metres"])
 
+    def test_proj_failure_is_reported_not_raised(self):
+        from pyproj.exceptions import ProjError
+        with mock.patch("pyproj.Transformer.transform", side_effect=ProjError("boom")):
+            errors = self.errors()
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(f"{self.WHERE}: PROJ could not transform origin_en through EPSG:2180: "),
+                        errors[0])
+
+    def test_max_decimals_pass(self):  # exactly 7 / 7 / 4 decimals are legal
+        self.assertEqual(self.errors(self.nominal(origin_lat=52.1234567, origin_lon=20.7654321, north_deg=1.2345)), [])
+
     def test_unknown_crs_fails(self):
         self.map["geo"]["crs"] = "EPSG:99999"
         self.assertEqual(self.errors(), [f"{self.WHERE}.crs: 'EPSG:99999' is not a CRS pyproj knows"])
