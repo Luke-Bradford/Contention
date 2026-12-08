@@ -11,7 +11,7 @@
     "pace_band_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "Metres along the heading over which a follower's speed factor goes from 1 to its limit (formations.md section 4.3)."},
     "hurry_factor": {"type": "number", "minimum": 1, "maximum": 2, "description": "Speed multiplier for a follower well behind its slot."},
     "ease_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Speed multiplier for a follower well ahead of its slot."},
-    "turn_rate_deg_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 572, "description": "A moving formation's heading turns toward the point lead_s along the leader's route at no more than this, degrees per second (formations.md section 4.1, #411, #417). 572 is the largest whole number under the sim's per-tick cap of 0.5 rad (10 rad/s); above it every value would behave the same."},
+    "turn_rate_deg_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 572, "description": "A moving formation's heading turns toward the point lead_s along the leader's route at no more than this, degrees per second (formations.md section 4.1, #411, #417). 572 is the largest whole number under the sim's per-tick cap of 0.5 rad (10 rad/s); above it every value would behave the same."},
     "reslot_deg": {"type": "number", "minimum": 0, "maximum": 90, "description": "A move order whose direction (leader to target) is more than this many degrees off the squad heading re-assigns follower slots by nearest man and snaps the heading to it (formations.md section 3.3, #420). Smaller turns keep the slots and the capped turn. At most 90: the sim converts it with its 0..90 degree cosine series (vehicles.md 4.6)."}
   },
   "allOf": [

@@ -43,8 +43,9 @@ see terrain (§7). Validated by `data/schema/formations.schema.json` (wired into
 
 Per-row rules (schema): `line` has `back_spacing_m = 0`; `column` has `side_spacing_m = 0`; the other
 spacing is > 0; `wedge` needs both > 0. `hurry_factor` 1–2, `ease_factor` in (0, 1], `pace_band_m` > 0,
-`lead_s` 0–5, `turn_rate_deg_s` > 0 and ≤ 572 (above that the sim's per-tick cap of 0.5 rad binds, §4.1), `reslot_deg` 0–90 (§3.3). Pacing and turning are per row so a shape can be tuned on its own later (a column on a road may
-want a tighter band); today all three rows carry the same values.
+`lead_s` 0–5, `turn_rate_deg_s` > 0 and ≤ 572 (above that the sim's per-tick cap of 0.5 rad binds,
+§4.1), `reslot_deg` 0–90 (§3.3). Pacing and turning are per row so a shape can be tuned on its own later
+(a column on a road may want a tighter band); today all three rows carry the same values.
 
 These are the #77 placeholders unchanged (field mapping in #104), plus #411's turn rate and #420's re-slot angle (#417). Why they are what they are: §8.
 **Until #104 lands, simcore reads none of this file**: it uses the `WorldConfig` defaults, which equal these values
@@ -220,7 +221,7 @@ where they stand.
 | Vehicle squads | One member, its leader: formations do nothing; vehicles ignore the pace factor (built). |
 | Right side all dead (#106) | Left arm only; not rebalanced (echelon). |
 | `lead_s` = 0 | Slots around the leader's current position (allowed; followers then trail). |
-| `reslot_deg` = 0 | Every order not exactly straight ahead re-slots and snaps (measured in §8: fewest walk-backs, slice tilts to EDP). |
+| `reslot_deg` = 0 | cos = 1 exactly, so every order re-slots and snaps unless `dot(heading, dir)` comes out at exactly 1; a straight-ahead order whose float `dot` rounds to just under 1 re-slots too. That is harmless (the men take the nearest slots of a formation facing the way it already faces) and deterministic (same floats on every platform, ADR-0003). Measured in §8: fewest walk-backs, slice tilts to EDP. |
 | `reslot_deg` = 90 | Only orders more than 90° off re-slot. |
 | Casualty after the halt | Nobody moves (§4.4). Closing up at rest belongs with "Arrival" (§7). |
 
