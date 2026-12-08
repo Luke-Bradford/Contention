@@ -14,6 +14,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "simcore/data.h"
@@ -72,6 +73,12 @@ const DataTables& repoTables() {
     REQUIRE(r.ok());
     return r.tables;
 }
+
+// DataTables holds its combat rules by value (std::optional<CombatRules>), so copying the tables deep-copies
+// the rules: the variants below (and outcomesOff() in test_commander.cpp / test_indirect.cpp) never change
+// the shared tables they were copied from. Checked here, and at run time by the test below.
+static_assert(std::is_same_v<decltype(DataTables::combat), std::optional<CombatRules>>,
+              "a rules variant must be a deep copy");
 
 // The repository tables with every outcome row set to `outcome` 100 (NoEffect: "outcomes off").
 std::unique_ptr<DataTables> tablesWith(std::optional<VehicleOutcome> outcome, bool topAttack = true) {
@@ -579,5 +586,76 @@ TEST_CASE("vehicle damage state is hashed (in the drives_ block) and survives a 
         p.w.step();
         loaded->step();
         REQUIRE(loaded->stateHash() == p.w.stateHash());
+    }
+}
+
+TEST_CASE("a rules variant is a deep copy: the shared tables keep the repository's numbers") {
+    const VehicleDamageRules before = repoTables().combat->vehicleDamage;
+    {
+        const auto variant = tablesWith(VehicleOutcome::BrewedUp, false);
+        CHECK(variant->combat->vehicleDamage.outcomes[ArmourFront][5] == 100);
+        CHECK(variant->combat->vehicleDamage.topAttackWeapons.empty());
+    }
+    const VehicleDamageRules& after = repoTables().combat->vehicleDamage;
+    CHECK(after.outcomes == before.outcomes);
+    CHECK(after.outcomes[ArmourFront][0] == 15); // combat_rules.json front no_effect
+    CHECK(after.topAttackWeapons == before.topAttackWeapons);
+    CHECK_FALSE(after.topAttackWeapons.empty());
+}
+
+// The loader's own checks on vehicle_damage (data.cpp; the schema and validate.py check the same ranges
+// before data reaches the sim). Each case edits one value of the repository file and expects its error.
+TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are rejected") {
+    const std::string repo = repoCombatRules();
+    {
+        DataLoadResult ok;
+        parseCombatRulesJson(repo, "combat_rules.json", ok);
+        REQUIRE(ok.ok());
+        const VehicleDamageRules& vd = ok.tables.combat->vehicleDamage;
+        CHECK(vd.enabled);
+        CHECK(vd.penBand == 3);
+        CHECK(vd.shakeMinDamage == 6);
+        CHECK(vd.crew[static_cast<std::size_t>(UnitClass::Mbt)] == 4);
+        CHECK(vd.crew[static_cast<std::size_t>(UnitClass::Infantry)] == 0); // not armoured
+        CHECK(vd.armoured(UnitClass::Truck));
+        CHECK_FALSE(vd.armoured(UnitClass::Helicopter));
+    }
+    struct Case {
+        const char* from;
+        const char* to;
+        const char* error; // substring of the expected error
+    };
+    const Case cases[] = {
+        {"\"front_half_arc_deg\": 40", "\"front_half_arc_deg\": 95",
+         "front_half_arc_deg: must be between 10 and 90"},
+        {"\"rear_half_arc_deg\": 30", "\"rear_half_arc_deg\": 5",
+         "rear_half_arc_deg: must be between 10 and 90"},
+        {"\"pen_band\": 3", "\"pen_band\": 0", "pen_band: must be between 1 and 10"},
+        {"\"duration_s\": 10.0", "\"duration_s\": 0", "shaken.duration_s: must be greater than 0"},
+        {"\"cooldown_mult\": 2.0}", "\"cooldown_mult\": 0.5}",
+         "shaken.cooldown_mult: must be between 1 and 10"},
+        {"\"front\": {\"no_effect\": 15", "\"front\": {\"no_effect\": 14",
+         "outcomes.front: weights must sum to 100"},
+        {"\"rear\":  {\"no_effect\": 5", "\"rear\":  {\"no_effect\": -5",
+         "outcomes.rear.no_effect: must be between 0"},
+        {"\"top\":   {\"no_effect\": 5,", "\"top\":   {\"no_effect\": 5, \"stunned\": 0,",
+         "outcomes.top: unknown entry 'stunned'"},
+        {"\"crew\": {\"mbt\": 4", "\"crew\": {\"mbt\": 0", "crew.mbt: must be between 1 and 20"},
+        {"\"crew\": {\"mbt\": 4", "\"crew\": {\"tank\": 4", "vehicle_damage.crew: unknown class 'tank'"},
+        {"\"top_attack_weapons\": [\"atgm_light\"", "\"top_attack_weapons\": [7",
+         "top_attack_weapons: must be an array of weapon ids"},
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.to);
+        std::string text = repo;
+        const auto at = text.find(c.from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, std::string(c.from).size(), c.to);
+        DataLoadResult r;
+        parseCombatRulesJson(text, "combat_rules.json", r);
+        bool found = false;
+        for (const auto& e : r.errors)
+            found = found || e.find(c.error) != std::string::npos;
+        CHECK_MESSAGE(found, "expected an error containing: " << c.error);
     }
 }

@@ -456,7 +456,6 @@ namespace {
 // T-AI-4: an AT team facing an MBT on HoldFire, with or without a row of buildings between them.
 Match atTeam(const GameplayGrid& grid) {
     Match m({.seed = 1, .data = &outcomesOff(), .grid = &grid}); // unit indices are tables()'s
-
     m.world.submit(spawn(0, {100, 400}, unit("adc_mbt")));
     m.world.submit(spawn(1, {100, 100}, unit("edp_at_team")));
     m.world.submit({.tick = 0,
