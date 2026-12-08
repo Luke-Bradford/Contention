@@ -45,11 +45,62 @@ def coerce(value: str, spec: dict):
     return value
 
 
+class DuplicateKeyError(ValueError):
+    """A JSON object repeats a key. `paths` names each repeat as `a/0/b` (array indices as numbers)."""
+
+    def __init__(self, paths: list[str]):
+        super().__init__("duplicate key " + ", ".join(f"'{p}'" for p in paths))
+        self.paths = paths
+
+
+def read_json(path: Path):
+    """Parse a JSON file like json.loads, but raise DuplicateKeyError if any object repeats a key (#434).
+
+    json.loads silently keeps the last of two equal keys, so a copy-paste slip would override a value
+    with no error. The hook only sees one object's pairs, not where that object sits, so it records the
+    object itself and a walk over the finished document turns each into a key path. The recorded objects
+    are held (not just their id()), so a discarded one cannot free its id for a later object to reuse.
+    """
+    repeated: dict[int, tuple[dict, list[str]]] = {}
+
+    def keep_repeats(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                repeated.setdefault(id(obj), (obj, []))[1].append(k)
+            obj[k] = v
+        return obj
+
+    doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=keep_repeats)
+    if not repeated:
+        return doc
+    paths: list[str] = []
+
+    def walk(node, where: list[str]) -> None:
+        if isinstance(node, dict):
+            if (hit := repeated.get(id(node))) is not None and hit[0] is node:
+                paths.extend("/".join([*where, k]) for k in hit[1])
+            for k, v in node.items():
+                walk(v, [*where, k])
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, [*where, str(i)])
+
+    # A repeat inside a value that a later repeat overwrote is not reachable any more; the outer repeat that
+    # dropped it is, so at least one path is always named, and the inner one shows up once that is fixed.
+    walk(doc, [])
+    raise DuplicateKeyError(paths)
+
+
 def load_json(path: Path, errors: list[str]) -> dict | None:
-    """A data JSON file, or None with the reason appended to errors (missing, unreadable, bad syntax)."""
+    """A data JSON file, or None with the reason appended to errors (missing, unreadable, bad syntax,
+    repeated key)."""
     label = path.relative_to(DATA).as_posix() if path.is_relative_to(DATA) else path.name
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = read_json(path)
+    except DuplicateKeyError as e:
+        errors.extend(f"{label}: duplicate key '{p}' (JSON keeps only the last one)" for p in e.paths)
+        return None
     except OSError as e:
         errors.append(f"{label}: cannot read ({e.strerror})")
         return None
@@ -68,7 +119,7 @@ def load_json(path: Path, errors: list[str]) -> dict | None:
 @functools.cache
 def load_schema(name: str) -> dict:
     """Each schema is parsed once, however many checks read it."""
-    return json.loads((DATA / "schema" / name).read_text(encoding="utf-8"))
+    return read_json(DATA / "schema" / name)
 
 
 def schema_errors(label: str, doc, schema_name: str) -> list[str]:
@@ -586,10 +637,12 @@ def audio_sources_errors(doc: dict, set_names: set[str] | None) -> list[str]:
 
 def main() -> int:
     errors: list[str] = []
-    factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
-    faction_schema_errors = schema_errors("factions.json", factions_doc, "factions.schema.json")
+    factions_doc = load_json(DATA / "factions.json", errors)
+    faction_schema_errors = (schema_errors("factions.json", factions_doc, "factions.schema.json")
+                             if factions_doc is not None else [])
     errors.extend(faction_schema_errors)
-    factions_ok = not faction_schema_errors  # factions.json schema only: gates every faction cross-check below
+    # factions.json loaded and schema-clean: gates every faction cross-check below
+    factions_ok = factions_doc is not None and not faction_schema_errors
     # Cross-checks assume the schema shape (dicts, string colours); skip them if the schema already failed,
     # so a malformed file is reported instead of crashing the validator.
     factions = factions_doc.get("factions", []) if factions_ok else []
