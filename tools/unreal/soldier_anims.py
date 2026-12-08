@@ -16,6 +16,7 @@ Creates, under /Game/Units/SourceAnims (Content/ lives in Perforce, never git), 
   SRC_Fire, SRC_Hit                        standing: the rifle idle plus the template's recoil / a light hit reaction
   SRC_Walk, SRC_Run                        the template's rifle walk and jog with the root motion taken out (the sim moves
                                            the man; the battle view scales the play rate by his speed)
+  SRC_Death0..4                            the template deaths (MM_Death_*), then a fold to lying face down (#443)
 Fire and hit are the template's additive clips (MM_Rifle_Fire, MM_HitReact_Front_Lgt_01) baked onto each pose: their
 per-bone change from their own first frame, in each bone's frame, so recoil works lying down as well as standing.
 Kneeling and prone hits take only the upper body's part (the legs stay where they are).
@@ -119,8 +120,11 @@ def qbetween(u, v):
 class Pose:
     """An AnimPose with world-space edits: moving or turning a bone carries its children with it."""
 
-    def __init__(self, seq, frame):
-        self.p = APE.get_anim_pose_at_frame(seq, frame, OPTS)
+    def __init__(self, seq, frame, pose=None):
+        self.p = pose if pose is not None else APE.get_anim_pose_at_frame(seq, frame, OPTS)
+
+    def set_local(self, bone, t):
+        self.p = APE.set_bone_pose(self.p, t, bone, LS)
 
     def pos(self, bone):
         t = APE.get_bone_pose(self.p, bone, WS).translation
@@ -316,6 +320,116 @@ def prone(idle, f, crawl=None):
     return p
 
 
+# --- deaths (#443): the template's death clips end bent over at the waist (pelvis ~85 cm, made to hand over to a
+# ragdoll). Each SRC_Death<n> plays its template clip, then folds to lying face down on the ground and stays there.
+DEATH_DIR = f"{TEMPLATE}/Death"
+# (template clip, lying variant: head turned to the man's left (+1) or right (-1), arm up by the head (left, right),
+# knee drawn up to the side (left, right)): five different bodies on the ground.
+DEATHS = (
+    ("MM_Death_Front_01", 1, (True, False), (False, True)),
+    ("MM_Death_Front_02", -1, (False, True), (False, False)),
+    ("MM_Death_Back_01", 1, (False, False), (True, False)),
+    ("MM_Death_Left_01", 1, (True, True), (False, False)),
+    ("MM_Death_Right_01", -1, (False, True), (True, False)),
+)
+DEATH_SETTLE = 12     # frames (0.4 s) from the clip's last frame to lying: falling, so it speeds up (t squared)
+DEATH_HOLD = 6        # frames held still at the end (the clip does not loop: the last frame stays)
+LIE_PELVIS_Z = 13.0   # cm: the pelvis bone of a man lying face down
+LIE_FORWARD = 45.0    # cm the pelvis comes down ahead of where the clip left it (the knees fold, he falls forward)
+
+
+def slerp(a, b, t):
+    d = dot(a[:3], b[:3]) + a[3] * b[3]
+    if d < 0.0:
+        b, d = tuple(-e for e in b), -d
+    if d > 0.9995:
+        q = tuple(x + (y - x) * t for x, y in zip(a, b))
+    else:
+        th = math.acos(d)
+        s = math.sin(th)
+        wa, wb = math.sin((1 - t) * th) / s, math.sin(t * th) / s
+        q = tuple(wa * x + wb * y for x, y in zip(a, b))
+    n = math.sqrt(sum(e * e for e in q))
+    return tuple(e / n for e in q)
+
+
+def blend(a, b, t, names):
+    """a's bones moved toward b's by t (0..1), in each bone's local frame: translation lerped, rotation slerped."""
+    out = Pose(None, 0, a.p.copy())
+    for n in names:
+        ta, tb = a.local(n), b.local(n)
+        qa, qb = ta.rotation, tb.rotation
+        q = slerp((qa.x, qa.y, qa.z, qa.w), (qb.x, qb.y, qb.z, qb.w), t)
+        va, vb = ta.translation, tb.translation
+        r = unreal.Transform()
+        r.translation = unreal.Vector(va.x + (vb.x - va.x) * t, va.y + (vb.y - va.y) * t, va.z + (vb.z - va.z) * t)
+        r.rotation = unreal.Quat(*q)
+        r.scale3d = ta.scale3d
+        out.set_local(n, r)
+    return out
+
+
+def lying(skeleton, last, head_side, arms, knees):
+    """A man lying face down where the death clip's last frame (last, a Pose) leaves him bent over: built from the
+    skeleton's reference pose (straight spine, arms and legs), laid along the way he was falling, the pelvis LIE_FORWARD
+    ahead of where it was; the root bone stays where the clip left it."""
+    p = Pose(None, 0, APE.get_reference_pose(skeleton))
+    # Face down, head toward +Y (the mannequin faces +Y: forward goes to -Z, up to +Y, his left stays +X).
+    p.turn("pelvis", qaxis(X, -90.0))
+    p.set_world("pelvis", (0.0, 0.0, LIE_PELVIS_Z), p.rot("pelvis"))
+    pelvis_y = p.pos("pelvis")[1]
+    # Head turned to one side, cheek on the ground (a turn about the body's length, +Y; positive turns the face to -X).
+    p.turn("neck_01", qaxis(Y, -35.0 * head_side))
+    p.turn("head", qaxis(Y, -40.0 * head_side))
+    for side, s, up in (("l", 1.0, arms[0]), ("r", -1.0, arms[1])):
+        sh = p.pos(f"upperarm_{side}")
+        if up:  # bent up beside the head, elbow out on the ground
+            hand, pole = (sh[0] + s * 18.0, sh[1] + 28.0, 5.0), (s, -0.2, -0.1)
+        else:   # down along the side, the hand by the hip, elbow out
+            hand, pole = (s * 24.0, pelvis_y + 2.0, 5.0), (s, 0.0, 0.3)
+        p.ik(f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}", hand, pole)
+    for side, s, drawn in (("l", 1.0, knees[0]), ("r", -1.0, knees[1])):
+        if drawn:  # knee drawn up out to the side, lying on the ground
+            foot, pole = (s * 42.0, pelvis_y - 58.0, 9.0), (s, 0.4, 0.1)
+        else:      # straight back, a little apart, near straight
+            foot, pole = (s * 16.0, pelvis_y - 92.0, 9.0), (s * 0.2, 0.0, -1.0)
+        p.ik(f"thigh_{side}", f"calf_{side}", f"foot_{side}", foot, pole)
+        # Toes back along the ground, not dug into it.
+        p.turn(f"foot_{side}", qbetween(sub(p.pos(f"ball_{side}"), p.pos(f"foot_{side}")), (s * 0.25, -1.0, -0.35)))
+    # Lay him the way he was falling: the clip's last pelvis-to-head direction, flat.
+    lp, lh = last.pos("pelvis"), last.pos("head")
+    along = norm((lh[0] - lp[0], lh[1] - lp[1], 0.0))
+    p.turn("root", qbetween(Y, along), (0.0, 0.0, 0.0))
+    here = p.pos("pelvis")
+    to = add((lp[0], lp[1], here[2]), mul(along, LIE_FORWARD))
+    p.move("root", sub(to, here))
+    # The root goes back to where the clip left it, the body (under the pelvis) staying put.
+    pelvis_at, pelvis_rot = p.pos("pelvis"), p.rot("pelvis")
+    p.set_world("root", last.pos("root"), last.rot("root"))
+    p.set_world("pelvis", pelvis_at, pelvis_rot)
+    return p
+
+
+def deaths(idle):
+    skeleton = idle.get_editor_property("skeleton")
+    for d, (clip, head_side, arms, knees) in enumerate(DEATHS):
+        src = unreal.load_asset(f"{DEATH_DIR}/{clip}")
+        if src is None:
+            raise RuntimeError(f"missing template death {clip} under {DEATH_DIR}")
+        n = AL.get_num_frames(src)
+        names = tracks(src)
+        last = Pose(src, n - 1)
+        lie = lying(skeleton, last, head_side, arms, knees)
+        stats(f"Death{d} lying", lie)
+
+        def make(i, src=src, n=n, names=names, last=last, lie=lie):
+            if i < n:
+                return Pose(src, i)
+            t = min(1.0, (i - n + 1) / DEATH_SETTLE)
+            return blend(last, lie, t * t, names)
+        write(f"SRC_Death{d}", src, n + DEATH_SETTLE + DEATH_HOLD, make)
+
+
 def stats(name, p):
     parts = {b: p.pos(b) for b in ("pelvis", "head", "hand_r", "hand_l", "lowerarm_r", "lowerarm_l", "calf_l", "calf_r",
                                    "foot_l", "foot_r", "ball_l", "ball_r")}
@@ -373,6 +487,7 @@ def main():
     write("SRC_Crawl", idle, crawl_frames, lambda i: prone(idle, i % n_idle, crawl=i / crawl_frames))
     in_place(walk, "SRC_Walk")
     in_place(jog, "SRC_Run")
+    deaths(idle)
     eal.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     log("done")
 
