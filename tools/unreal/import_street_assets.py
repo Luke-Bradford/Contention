@@ -31,9 +31,13 @@ sim = clockwise in Unreal. Running setup_street_map.py again rebuilds the level 
 Checks on the imported mesh, against the manifest:
   size_m     each axis of the imported bounds must be SIZE_RATIO[0]..SIZE_RATIO[1] times the manifest's, or the run
              stops: a mesh that came in a hundred times too small, or turned a quarter, must not be stood on the
-             street. The range is wide because size_m is the pipeline's nominal size (the first panel block's is its
-             45.4 x 12.4 x 26.7 m body; with balconies and roof plant its bounds are 45.5 x 14.2 x 32.3 m).
-  pivot      a mesh whose bounds are not centred on its origin, or do not start at z = 0, is logged as a warning.
+             street. The range is wide, upward most of all, because size_m is the pipeline's nominal size: the
+             first panel block's is its 45.4 x 12.4 x 26.7 m body; whole, with balconies and roof plant, its bounds
+             are 45.5 x 14.2 x 32.3 m, and with a fallen corner and its rubble heap 51.5 x 26.2 x 32.6 m. The lower
+             bound is the one that catches a quarter turn (a long building's short side lands on its long axis)
+             and both bounds catch a factor of 100.
+  pivot      a mesh whose bounds are not centred on its origin (a pivot off centre, or a mesh that spreads to one
+             side, as rubble does), or do not start at z = 0, is logged as a warning.
 """
 import os
 import sys
@@ -48,7 +52,7 @@ SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/build/462-assets")
 ASSET_ROOT = "/Game/Environment/Street/Assets"
 MAP_PATH = "/Game/Maps/Street"
 NANITE_TRIANGLES = 20000   # above this a mesh is a Nanite mesh (the first panel block is 398 thousand)
-SIZE_RATIO = (0.8, 1.3)    # imported bounds / size_m, per axis
+SIZE_RATIO = (0.8, 3.0)    # imported bounds / size_m, per axis
 STAGING = "_incoming"      # folder under ASSET_ROOT where an asset is imported and checked before it replaces the last
 WET_DARKEN, WET_ROUGHNESS = 0.6, 0.3   # base colour and roughness multipliers where masks.B is 1
 
@@ -164,7 +168,7 @@ def check_bounds(asset, mesh):
     for axis, c, s in zip("xy", centre, size):
         if abs(c) > max(0.05 * s, 0.6):
             warn(f"asset {asset['id']}: the mesh's bounds are centred {c:.2f} m off its origin along {axis} "
-                 "(pivot not at the centre)")
+                 "(pivot off centre, or the mesh spreads to one side)")
 
 
 def import_mesh(asset, folder, material):
