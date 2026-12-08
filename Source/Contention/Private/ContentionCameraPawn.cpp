@@ -17,6 +17,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "InputModifiers.h"
+#include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
@@ -85,7 +86,11 @@ void AContentionCameraPawn::BeginPlay()
 	// window cannot pan the camera and switch follow off (keys still do).
 	const bool bFollowSwitch = FParse::Param(FCommandLine::Get(), TEXT("ContentionFollow"));
 	bFollow = Settings->bFollowAtStart || bFollowSwitch;
-	bEdgePan = Settings->EdgePanPixels > 0.f && !bFollowSwitch;
+	// Nor in a capture run (#461: -unattended, -RenderOffScreen): there is no window to point at, yet the hidden
+	// viewport still reports the desktop cursor, and wherever that happened to be panned the camera off its framing
+	// (a look-dev lineup was 180 m out of frame 6 s after Contention.CameraLook).
+	bEdgePan = ContentionCamera::EdgePanAllowed(Settings->EdgePanPixels, bFollowSwitch, FApp::IsUnattended(),
+		FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")));
 	Focus = FVector::ZeroVector;
 	PlaceEye();
 }
