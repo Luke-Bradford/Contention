@@ -590,10 +590,21 @@ void AContentionHUD::DrawDiamond(const FBox2D& R, const FLinearColor& Fill, cons
 			Canvas->DrawItem(Tri);
 		}
 	}
+	// Each edge as a thin quad of translucent triangles: canvas lines draw opaque, and a ghost's outline must fade.
 	const FVector2D Ring[] = {Top, Right, Bottom, Left, Top};
 	for (int32 I = 0; I < 4; ++I)
 	{
-		DrawLine(Ring[I].X, Ring[I].Y, Ring[I + 1].X, Ring[I + 1].Y, Line, Thickness);
+		const FVector2D A = Ring[I];
+		const FVector2D B = Ring[I + 1];
+		const FVector2D Side = (B - A).GetSafeNormal().GetRotated(90.0) * (Thickness * 0.5);
+		for (const auto& [P0, P1, P2] : {TTuple<FVector2D, FVector2D, FVector2D>(A - Side, B - Side, B + Side),
+				 TTuple<FVector2D, FVector2D, FVector2D>(A - Side, B + Side, A + Side)})
+		{
+			FCanvasTriangleItem Tri(P0, P1, P2, GWhiteTexture);
+			Tri.SetColor(Line);
+			Tri.BlendMode = SE_BLEND_Translucent;
+			Canvas->DrawItem(Tri);
+		}
 	}
 }
 
