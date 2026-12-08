@@ -1,0 +1,1032 @@
+// Save games (#265): the snapshot encoding (snapshot.h) and the save / load of World, PathQueue, Commander
+// and Delegation. One place for every field list, so a reviewer can hold it against the classes and against
+// World::stateHash() / Commander::stateHash().
+
+#include "simcore/snapshot.h"
+
+#include <algorithm>
+
+#include "simcore/commander.h"
+#include "simcore/delegation.h"
+#include "simcore/hash.h"
+#include "simcore/path.h"
+#include "simcore/world.h"
+
+namespace simcore {
+
+// ---- Encoding ------------------------------------------------------------------------------------------
+
+void SnapshotWriter::array(const std::vector<std::uint8_t>& v) {
+    count(v.size());
+    out_.insert(out_.end(), v.begin(), v.end());
+}
+void SnapshotWriter::array(const std::vector<std::uint32_t>& v) {
+    count(v.size());
+    for (const auto x : v)
+        u32(x);
+}
+void SnapshotWriter::array(const std::vector<std::int32_t>& v) {
+    count(v.size());
+    for (const auto x : v)
+        i32(x);
+}
+void SnapshotWriter::array(const std::vector<std::uint64_t>& v) {
+    count(v.size());
+    for (const auto x : v)
+        u64(x);
+}
+void SnapshotWriter::array(const std::vector<float>& v) {
+    count(v.size());
+    for (const auto x : v)
+        f32(x);
+}
+void SnapshotWriter::array(const std::vector<Vec2>& v) {
+    count(v.size());
+    for (const auto x : v)
+        vec2(x);
+}
+
+bool SnapshotReader::need(std::size_t n) {
+    if (!ok_ || in_.size() - pos_ < n) {
+        ok_ = false;
+        return false;
+    }
+    return true;
+}
+
+std::uint8_t SnapshotReader::u8() {
+    if (!need(1)) return 0;
+    return in_[pos_++];
+}
+
+bool SnapshotReader::boolean() {
+    const std::uint8_t v = u8();
+    require(v <= 1);
+    return v == 1;
+}
+
+std::uint32_t SnapshotReader::u32() {
+    if (!need(4)) return 0;
+    std::uint32_t v = 0;
+    for (int k = 0; k < 4; ++k)
+        v |= std::uint32_t(in_[pos_++]) << (8 * k);
+    return v;
+}
+
+std::uint64_t SnapshotReader::u64() {
+    if (!need(8)) return 0;
+    std::uint64_t v = 0;
+    for (int k = 0; k < 8; ++k)
+        v |= std::uint64_t(in_[pos_++]) << (8 * k);
+    return v;
+}
+
+std::size_t SnapshotReader::count(std::size_t minBytes) {
+    const std::uint64_t n = u64();
+    if (!ok_) return 0;
+    const std::size_t left = in_.size() - pos_;
+    if (minBytes > 0 ? n > left / minBytes : n > left) {
+        ok_ = false;
+        return 0;
+    }
+    return static_cast<std::size_t>(n);
+}
+
+void SnapshotReader::array(std::vector<std::uint8_t>& v) {
+    const std::size_t n = count(1);
+    v.assign(n, 0);
+    for (auto& x : v)
+        x = u8();
+}
+void SnapshotReader::array(std::vector<std::uint32_t>& v) {
+    const std::size_t n = count(4);
+    v.assign(n, 0);
+    for (auto& x : v)
+        x = u32();
+}
+void SnapshotReader::array(std::vector<std::int32_t>& v) {
+    const std::size_t n = count(4);
+    v.assign(n, 0);
+    for (auto& x : v)
+        x = i32();
+}
+void SnapshotReader::array(std::vector<std::uint64_t>& v) {
+    const std::size_t n = count(8);
+    v.assign(n, 0);
+    for (auto& x : v)
+        x = u64();
+}
+void SnapshotReader::array(std::vector<float>& v) {
+    const std::size_t n = count(4);
+    v.assign(n, 0);
+    for (auto& x : v)
+        x = f32();
+}
+void SnapshotReader::array(std::vector<Vec2>& v) {
+    const std::size_t n = count(8);
+    v.assign(n, Vec2{});
+    for (auto& x : v)
+        x = vec2();
+}
+
+void SnapshotReader::header(std::uint32_t magic) {
+    require(u32() == magic);
+    require(u32() == kSnapshotVersion);
+}
+
+namespace {
+
+// ---- Shared pieces -------------------------------------------------------------------------------------
+
+void writeCommand(SnapshotWriter& out, const Command& c) {
+    out.u32(c.tick);
+    out.u8(c.player);
+    out.u8(static_cast<std::uint8_t>(c.type));
+    out.u32(c.squad);
+    out.vec2(c.target);
+    out.u32(c.count);
+    out.u32(c.unitType);
+    out.u8(static_cast<std::uint8_t>(c.formation));
+    out.u8(static_cast<std::uint8_t>(c.pace));
+    out.u8(static_cast<std::uint8_t>(c.fireMode));
+    out.u32(c.targetSquad);
+    out.u8(static_cast<std::uint8_t>(c.shell));
+}
+
+// Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
+// so it must round-trip, and the enums are read as raw bytes.
+Command readCommand(SnapshotReader& in) {
+    Command c;
+    c.tick = in.u32();
+    c.player = in.u8();
+    c.type = static_cast<CommandType>(in.u8());
+    c.squad = in.u32();
+    c.target = in.vec2();
+    c.count = in.u32();
+    c.unitType = in.u32();
+    c.formation = static_cast<Formation>(in.u8());
+    c.pace = static_cast<MovePace>(in.u8());
+    c.fireMode = static_cast<FireMode>(in.u8());
+    c.targetSquad = in.u32();
+    c.shell = static_cast<Shell>(in.u8());
+    return c;
+}
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 1 + 1 + 1 + 4 + 1;
+
+void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
+    out.count(v.size());
+    for (const Command& c : v)
+        writeCommand(out, c);
+}
+void readCommands(SnapshotReader& in, std::vector<Command>& v) {
+    const std::size_t n = in.count(kCommandBytes);
+    v.clear();
+    v.reserve(n);
+    for (std::size_t k = 0; k < n && in.ok(); ++k)
+        v.push_back(readCommand(in));
+}
+
+void writeCell(SnapshotWriter& out, CellXY c) {
+    out.i32(c.x);
+    out.i32(c.y);
+}
+CellXY readCell(SnapshotReader& in) {
+    const std::int32_t x = in.i32();
+    return {x, in.i32()};
+}
+
+void writeRequest(SnapshotWriter& out, const PathRequest& r) {
+    out.u32(r.start.x);
+    out.u32(r.start.y);
+    out.u32(r.goal.x);
+    out.u32(r.goal.y);
+    out.u8(static_cast<std::uint8_t>(r.mobility));
+    out.u32(r.maxExpansions);
+}
+PathRequest readRequest(SnapshotReader& in) {
+    PathRequest r;
+    r.start.x = in.u32();
+    r.start.y = in.u32();
+    r.goal.x = in.u32();
+    r.goal.y = in.u32();
+    r.mobility = in.enumU8<Mobility>(static_cast<std::uint8_t>(kMobilityCount - 1));
+    r.maxExpansions = in.u32();
+    return r;
+}
+constexpr std::size_t kRequestBytes = 4 * 4 + 1 + 4;
+
+void writeResult(SnapshotWriter& out, const PathResult& r) {
+    out.u8(static_cast<std::uint8_t>(r.status));
+    out.count(r.cells.size());
+    for (const GridCell& c : r.cells) {
+        out.u32(c.x);
+        out.u32(c.y);
+    }
+    out.u64(r.cost);
+    out.u32(r.expansions);
+}
+PathResult readResult(SnapshotReader& in) {
+    PathResult r;
+    r.status = in.enumU8<PathStatus>(static_cast<std::uint8_t>(PathStatus::ExpansionLimit));
+    const std::size_t n = in.count(8);
+    r.cells.resize(n);
+    for (GridCell& c : r.cells) {
+        c.x = in.u32();
+        c.y = in.u32();
+    }
+    r.cost = in.u64();
+    r.expansions = in.u32();
+    return r;
+}
+
+// Every WorldConfig tunable that changes a step (not the pointers: those are checked through their own
+// content hashes). A snapshot loads only under the same numbers.
+std::uint64_t configFingerprint(const WorldConfig& c) {
+    StateHasher h;
+    for (const Scalar x :
+         {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
+          c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
+          c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS})
+        h.add(x);
+    for (const ChassisParams& p : {c.tracked, c.wheeled})
+        for (const Scalar x : {p.maxSpeed, p.accel, p.decel, p.turnRate, p.minTurnRadius, p.pivotCos})
+            h.add(x);
+    h.add(c.pathExpansionsPerTick);
+    h.add(c.pathMaxExpansions);
+    h.add(c.goalSnapCells);
+    return h.value();
+}
+
+// Every AiLevel number (the same list Commander::stateHash() covers).
+std::uint64_t levelFingerprint(const AiLevel& l) {
+    StateHasher h;
+    for (const Scalar x : {l.thinkS,
+                           l.reactionS,
+                           l.aggression,
+                           l.contactMemoryS,
+                           l.freshS,
+                           l.threatRadiusM,
+                           l.retakeBonusM,
+                           l.switchMarginM,
+                           l.stageM,
+                           l.flank,
+                           l.frontageM,
+                           l.slotSpacingM,
+                           l.regroupS,
+                           l.maxWaitS,
+                           l.carefulWithinM,
+                           l.vehicleStandoffM,
+                           l.spentFrac,
+                           l.restS,
+                           l.smokeThrowM,
+                           l.faceMinCos,
+                           l.reissueM,
+                           l.dischargerAtM,
+                           l.dischargerBackM,
+                           l.assaultRatioCurve[0],
+                           l.assaultRatioCurve[1],
+                           l.threatCostCurve[0],
+                           l.threatCostCurve[1]})
+        h.add(x);
+    for (const std::int32_t x :
+         {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads, l.minSquadsEnemyPoint})
+        h.add(x);
+    return h.value();
+}
+
+void writeRng(SnapshotWriter& out, const Rng& r) {
+    for (int k = 0; k < 4; ++k)
+        out.u64(r.state()[k]);
+}
+void readRng(SnapshotReader& in, Rng& r) {
+    std::uint64_t s[4];
+    for (auto& w : s)
+        w = in.u64();
+    r.setState(s);
+}
+
+} // namespace
+
+// ---- Path search ---------------------------------------------------------------------------------------
+
+void Pathfinder::save(SnapshotWriter& out) const {
+    out.boolean(active_);
+    if (!active_) return;
+    writeRequest(out, req_);
+    writeResult(out, result_);
+    for (const Cost c : minCost_)
+        out.u8(c);
+    out.count(open_.size());
+    for (const OpenEntry& e : open_) {
+        out.u64(e.f);
+        out.u64(e.h);
+        out.u32(e.id);
+    }
+    // The cells this search has seen, ascending id: g, parent and whether closed.
+    std::size_t seen = 0;
+    for (const auto s : seen_)
+        seen += s == gen_;
+    out.count(seen);
+    for (std::uint32_t id = 0; id < seen_.size(); ++id) {
+        if (seen_[id] != gen_) continue;
+        out.u32(id);
+        out.u64(g_[id]);
+        out.u32(parent_[id]);
+        out.boolean(closed_[id] == gen_);
+    }
+}
+
+bool Pathfinder::load(SnapshotReader& in) {
+    open_.clear();
+    result_ = PathResult{};
+    active_ = false;
+    if (!in.boolean()) return in.ok();
+    if (syncDimensions()) scanCosts();
+    req_ = readRequest(in);
+    result_ = readResult(in);
+    for (Cost& c : minCost_)
+        c = in.u8();
+    const std::size_t cells = g_.size();
+    const std::size_t nOpen = in.count(20);
+    open_.resize(nOpen);
+    for (OpenEntry& e : open_) {
+        e.f = in.u64();
+        e.h = in.u64();
+        e.id = in.u32();
+        in.require(e.id < cells);
+    }
+    newGeneration();
+    const std::size_t nSeen = in.count(17);
+    for (std::size_t k = 0; k < nSeen && in.ok(); ++k) {
+        const std::uint32_t id = in.u32();
+        const std::uint64_t g = in.u64();
+        const std::uint32_t parent = in.u32();
+        const bool closed = in.boolean();
+        if (!in.require(id < cells && (parent < cells || parent == UINT32_MAX))) break;
+        seen_[id] = gen_;
+        g_[id] = g;
+        parent_[id] = parent;
+        if (closed) closed_[id] = gen_;
+    }
+    in.require(result_.status == PathStatus::Pending && grid_->inBounds(req_.goal.x, req_.goal.y));
+    if (!in.ok()) {
+        open_.clear();
+        result_ = PathResult{};
+        newGeneration(); // forget the half-read stamps
+        return false;
+    }
+    active_ = true;
+    return true;
+}
+
+void PathQueue::save(SnapshotWriter& out) const {
+    out.u32(nextTicket_);
+    out.count(pending_.size());
+    for (const auto& [ticket, request] : pending_) {
+        out.u32(ticket);
+        writeRequest(out, request);
+    }
+    out.u32(activeTicket_);
+    finder_.save(out);
+    out.count(completed_.size());
+    for (const Completed& c : completed_) {
+        out.u32(c.ticket);
+        writeResult(out, c.result);
+    }
+}
+
+bool PathQueue::load(SnapshotReader& in) {
+    nextTicket_ = in.u32();
+    pending_.clear();
+    const std::size_t n = in.count(4 + kRequestBytes);
+    for (std::size_t k = 0; k < n && in.ok(); ++k) {
+        const std::uint32_t ticket = in.u32();
+        pending_.emplace_back(ticket, readRequest(in));
+    }
+    activeTicket_ = in.u32();
+    finder_.load(in);
+    completed_.clear();
+    const std::size_t nDone = in.count(4 + 1 + 8 + 8 + 4);
+    for (std::size_t k = 0; k < nDone && in.ok(); ++k) {
+        const std::uint32_t ticket = in.u32();
+        completed_.push_back({ticket, readResult(in)});
+    }
+    return in.ok();
+}
+
+// ---- World ---------------------------------------------------------------------------------------------
+
+std::vector<std::uint8_t> World::saveSnapshot() const {
+    SnapshotWriter out;
+    out.u32(kSnapshotMagicWorld);
+    out.u32(kSnapshotVersion);
+    out.u64(replay_.seed); // first: loadSnapshot() builds the World with it
+    // Fingerprints of the static input: loadSnapshot() must be given the same.
+    out.u64(replay_.dataHash);
+    out.boolean(config_.grid != nullptr);
+    out.u64(gridHash_);
+    out.boolean(config_.victory != nullptr);
+    out.u64(victoryHash_);
+    out.boolean(hasZones_);
+    out.u64(zonesHash_);
+    out.u32(buildings_.count());
+    out.u64(configFingerprint(config_));
+
+    out.u32(tick_);
+    writeRng(out, rng_);
+
+    // Soldiers: every per-soldier array, in declaration order.
+    const std::size_t n = posX_.size();
+    out.count(n);
+    for (const auto* v : {&posX_, &posY_, &goalX_, &goalY_, &headX_, &headY_, &speed_, &faceX_, &faceY_})
+        out.array(*v);
+    out.array(facing_);
+    out.array(drives_);
+    out.array(owner_);
+    out.array(squadOf_);
+    out.array(unitType_);
+    out.array(hp_);
+    out.array(weapon_);
+    out.array(cooldown_);
+    out.array(target_);
+    out.array(lastShotTick_);
+    out.array(lastShotSquad_);
+    out.array(moved_);
+    out.count(spottedUntil_.size());
+    for (const auto& row : spottedUntil_)
+        out.array(row);
+    out.array(supp_);
+    out.array(suppState_);
+    out.array(lastSuppressedTick_);
+    out.array(threatX_);
+    out.array(threatY_);
+    out.array(hasThreat_);
+    out.array(coverX_);
+    out.array(coverY_);
+    out.array(hasCover_);
+    out.array(slotBuilding_);
+    out.array(slotX_);
+    out.array(slotY_);
+    out.array(slotFloor_);
+    // Scratch that is zero / empty between steps today; carried anyway, so a step that starts to read one
+    // across ticks cannot break a loaded game silently.
+    out.array(halted_);
+    out.array(reserved_);
+    out.array(pendingDamage_);
+    out.array(lastHitBy_);
+    out.array(pendingSupp_);
+    out.array(pendingHasThreat_);
+    out.array(pendingThreatX_);
+    out.array(pendingThreatY_);
+    out.array(deaths_);
+    out.array(shooters_);
+    out.array(speedFactor_);
+    out.array(blocked_);
+    out.array(spotSignature_);
+
+    out.count(squads_.size());
+    for (const Squad& s : squads_) {
+        out.u8(s.owner);
+        out.array(s.members);
+        out.vec2(s.destination);
+        out.boolean(s.moving);
+        out.u32(s.leader);
+        out.vec2(s.heading);
+        out.u8(static_cast<std::uint8_t>(s.formation));
+        out.boolean(s.broken);
+        out.boolean(s.hasRunFrom);
+        out.vec2(s.runFrom);
+        out.array(s.path);
+        out.u32(s.pathNext);
+        out.u32(s.pathTicket);
+        out.u8(static_cast<std::uint8_t>(s.pace));
+        out.u8(static_cast<std::uint8_t>(s.fireMode));
+        out.u32(s.focusSquad);
+        out.boolean(s.fallingBack);
+        out.boolean(s.hasCoverThreat);
+        out.vec2(s.coverThreat);
+        out.boolean(s.missionActive);
+        out.vec2(s.missionPoint);
+        out.u32(s.roundsLeft);
+        out.u8(static_cast<std::uint8_t>(s.missionShell));
+        out.boolean(s.hasRanging);
+        out.vec2(s.rangingPoint);
+        out.u32(s.rangedCount);
+        out.u32(s.setUpTick);
+        out.u8(static_cast<std::uint8_t>(s.smokeSource));
+        out.u32(s.smokeCharges);
+        out.u32(s.smokeReadyTick);
+        out.u8(static_cast<std::uint8_t>(s.garrisonState));
+        out.u32(s.garrisonBuilding);
+        writeCell(out, s.door);
+        out.u32(s.nextDoorTick);
+        out.u32(s.garrisonStartTick);
+        out.u8(static_cast<std::uint8_t>(s.exitOrder));
+        out.vec2(s.exitTarget);
+        out.u8(static_cast<std::uint8_t>(s.exitPace));
+        out.u8(static_cast<std::uint8_t>(s.exitFormation));
+        out.boolean(s.exitStarted);
+    }
+
+    writeCommands(out, pending_);
+    writeCommands(out, replay_.commands);
+
+    // Buildings before paths: loading a ruin refreshes the path finder's costs.
+    out.array(bldDamage_);
+    out.array(bldState_);
+    out.array(lastFirer_);
+    out.array(lastWeapon_);
+    out.boolean(paths_.has_value());
+    if (paths_) paths_->save(out);
+
+    out.count(points_.size());
+    for (const PointStatus& p : points_) {
+        out.i32(p.meter);
+        out.u8(static_cast<std::uint8_t>(p.owner));
+        out.u32(p.presentA);
+        out.u32(p.presentB);
+    }
+    out.u32(tickets_[0]);
+    out.u32(tickets_[1]);
+    out.u8(static_cast<std::uint8_t>(outcome_.state));
+    out.u8(outcome_.winner);
+    out.u8(static_cast<std::uint8_t>(outcome_.reason));
+    out.u32(outcome_.endTick);
+
+    out.u32(nextRoundId_);
+    out.count(rounds_.size());
+    for (const RoundInFlight& r : rounds_) {
+        out.u32(r.id);
+        out.u8(r.owner);
+        out.u32(r.squad);
+        out.u32(r.firer);
+        out.u32(r.weapon);
+        out.vec2(r.impact);
+        out.u32(r.landTick);
+        out.vec2(r.rangingPoint);
+        out.u8(static_cast<std::uint8_t>(r.shell));
+    }
+    out.u32(nextCloudId_);
+    out.count(clouds_.size());
+    for (const SmokeCloud& c : clouds_) {
+        out.u32(c.id);
+        out.u8(static_cast<std::uint8_t>(c.source));
+        out.u32(c.weapon);
+        writeCell(out, c.centre);
+        out.u32(c.startTick);
+        out.u32(c.rc);
+        out.u32(c.buildTicks);
+        out.u32(c.lifeTicks);
+        out.u32(c.fadeTicks);
+    }
+    // The smoke layer is rebuilt from the clouds at the next step; carried (its set cells only) so the
+    // presentation's smokeDensity() reads the same right after a load.
+    out.array(smokeSet_);
+    for (const auto c : smokeSet_)
+        out.f32(smokeLayer_[c]);
+    return out.take();
+}
+
+std::optional<World> World::loadSnapshot(std::span<const std::uint8_t> bytes, const WorldConfig& config) {
+    SnapshotReader in(bytes);
+    in.header(kSnapshotMagicWorld);
+    // The seed comes first so the World is built with it (replay().seed); its rng state is overwritten.
+    WorldConfig cfg = config;
+    cfg.seed = in.u64();
+    if (!in.ok()) return std::nullopt;
+    std::optional<World> w(std::in_place, cfg);
+    if (!w->readSnapshot(in) || !in.ok() || !in.atEnd()) return std::nullopt;
+    return w;
+}
+
+bool World::readSnapshot(SnapshotReader& in) {
+    in.require(in.u64() == replay_.dataHash);
+    in.require(in.boolean() == (config_.grid != nullptr));
+    in.require(in.u64() == gridHash_);
+    in.require(in.boolean() == (config_.victory != nullptr));
+    in.require(in.u64() == victoryHash_);
+    in.require(in.boolean() == hasZones_);
+    in.require(in.u64() == zonesHash_);
+    in.require(in.u32() == buildings_.count());
+    in.require(in.u64() == configFingerprint(config_));
+    tick_ = in.u32();
+    readRng(in, rng_);
+    if (!in.ok()) return false;
+
+    const std::size_t n = in.count(1);
+    for (auto* v : {&posX_, &posY_, &goalX_, &goalY_, &headX_, &headY_, &speed_, &faceX_, &faceY_})
+        in.arrayOf(*v, n);
+    in.arrayOf(facing_, n);
+    in.arrayOf(drives_, n);
+    in.arrayOf(owner_, n);
+    in.arrayOf(squadOf_, n);
+    in.arrayOf(unitType_, n);
+    in.arrayOf(hp_, n);
+    in.arrayOf(weapon_, n);
+    in.arrayOf(cooldown_, n);
+    in.arrayOf(target_, n);
+    in.arrayOf(lastShotTick_, n);
+    in.arrayOf(lastShotSquad_, n);
+    in.arrayOf(moved_, n);
+    const std::size_t sides = in.count(8);
+    spottedUntil_.assign(sides, {});
+    for (auto& row : spottedUntil_)
+        in.arrayOf(row, n);
+    in.arrayOf(supp_, n);
+    in.arrayOf(suppState_, n);
+    in.arrayOf(lastSuppressedTick_, n);
+    in.arrayOf(threatX_, n);
+    in.arrayOf(threatY_, n);
+    in.arrayOf(hasThreat_, n);
+    in.arrayOf(coverX_, n);
+    in.arrayOf(coverY_, n);
+    in.arrayOf(hasCover_, n);
+    in.arrayOf(slotBuilding_, n);
+    in.arrayOf(slotX_, n);
+    in.arrayOf(slotY_, n);
+    in.arrayOf(slotFloor_, n);
+    in.array(halted_);
+    in.array(reserved_);
+    in.arrayOf(pendingDamage_, n);
+    in.arrayOf(lastHitBy_, n);
+    in.arrayOf(pendingSupp_, n);
+    in.arrayOf(pendingHasThreat_, n);
+    in.arrayOf(pendingThreatX_, n);
+    in.arrayOf(pendingThreatY_, n);
+    in.array(deaths_);
+    in.array(shooters_);
+    in.arrayOf(speedFactor_, n);
+    in.arrayOf(blocked_, n);
+    in.arrayOf(spotSignature_, n);
+    if (!in.ok()) return false;
+
+    const std::size_t nSquads = in.count(64);
+    squads_.assign(nSquads, Squad{});
+    for (Squad& s : squads_) {
+        s.owner = in.u8();
+        in.array(s.members);
+        s.destination = in.vec2();
+        s.moving = in.boolean();
+        s.leader = in.u32();
+        s.heading = in.vec2();
+        s.formation = in.enumU8<Formation>(static_cast<std::uint8_t>(Formation::Column));
+        s.broken = in.boolean();
+        s.hasRunFrom = in.boolean();
+        s.runFrom = in.vec2();
+        in.array(s.path);
+        s.pathNext = in.u32();
+        s.pathTicket = in.u32();
+        s.pace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
+        s.fireMode = in.enumU8<FireMode>(static_cast<std::uint8_t>(kFireModeCount - 1));
+        s.focusSquad = in.u32();
+        s.fallingBack = in.boolean();
+        s.hasCoverThreat = in.boolean();
+        s.coverThreat = in.vec2();
+        s.missionActive = in.boolean();
+        s.missionPoint = in.vec2();
+        s.roundsLeft = in.u32();
+        s.missionShell = in.enumU8<Shell>(static_cast<std::uint8_t>(kShellCount - 1));
+        s.hasRanging = in.boolean();
+        s.rangingPoint = in.vec2();
+        s.rangedCount = in.u32();
+        s.setUpTick = in.u32();
+        s.smokeSource = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Shell));
+        s.smokeCharges = in.u32();
+        s.smokeReadyTick = in.u32();
+        s.garrisonState = in.enumU8<GarrisonState>(static_cast<std::uint8_t>(GarrisonState::Exiting));
+        s.garrisonBuilding = in.u32();
+        s.door = readCell(in);
+        s.nextDoorTick = in.u32();
+        s.garrisonStartTick = in.u32();
+        s.exitOrder = in.enumU8<ExitOrder>(static_cast<std::uint8_t>(ExitOrder::Garrison));
+        s.exitTarget = in.vec2();
+        s.exitPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
+        s.exitFormation = in.enumU8<Formation>(static_cast<std::uint8_t>(Formation::Column));
+        s.exitStarted = in.boolean();
+        if (!in.ok()) return false;
+        // Indices the step follows without checks.
+        for (const auto m : s.members)
+            in.require(m < n);
+        in.require(s.leader < n || s.leader == kNoSoldier);
+        in.require(s.pathNext <= s.path.size());
+        in.require(s.garrisonBuilding < buildings_.count() || s.garrisonBuilding == kNoBuilding);
+    }
+    for (const Squad& s : squads_)
+        in.require(s.focusSquad < nSquads || s.focusSquad == kNoSquad);
+    in.require(halted_.size() == nSquads);
+    const std::size_t nUnits = config_.data ? config_.data->units.size() : 0;
+    const std::size_t nWeapons = config_.data ? config_.data->weapons.size() : 0;
+    for (std::size_t i = 0; i < n && in.ok(); ++i) {
+        in.require(squadOf_[i] < nSquads);
+        in.require(unitType_[i] < nUnits || unitType_[i] == kNoUnitType);
+        in.require(weapon_[i] < nWeapons || weapon_[i] == kNoWeapon);
+        in.require(target_[i] < n || target_[i] == kNoTarget);
+        in.require(suppState_[i] <= static_cast<std::uint8_t>(SuppressionState::Pinned));
+        in.require(slotBuilding_[i] < buildings_.count() || slotBuilding_[i] == kNoBuilding);
+        in.require(lastShotSquad_[i] < nSquads || lastShotSquad_[i] == kNoSquad);
+        in.require(lastHitBy_[i] < n || lastHitBy_[i] == kNoTarget);
+    }
+    for (const auto* v : {&deaths_, &shooters_})
+        for (const auto i : *v)
+            in.require(i < n);
+    in.require(spottedUntil_.size() <= 256); // one row per PlayerId at most
+    if (!in.ok()) return false;
+
+    readCommands(in, pending_);
+    readCommands(in, replay_.commands);
+
+    // Building damage: the states rebuild floors, capacity and ruin cells (19.4, 19.6). The World was built
+    // from the same config, so a saved state is never below the constructed one.
+    std::vector<std::int32_t> damage, state;
+    in.arrayOf(damage, bldDamage_.size());
+    in.arrayOf(state, bldState_.size());
+    in.arrayOf(lastFirer_, bldDamage_.size());
+    in.arrayOf(lastWeapon_, bldDamage_.size());
+    for (std::size_t b = 0; b < lastFirer_.size(); ++b)
+        in.require((lastFirer_[b] < n || lastFirer_[b] == kNoSoldier) &&
+                   (lastWeapon_[b] < nWeapons || lastWeapon_[b] == kNoWeapon));
+    if (!in.ok()) return false;
+    for (std::size_t b = 0; b < state.size(); ++b) {
+        if (state[b] == bldState_[b]) continue;
+        if (!in.require(damageOn() && state[b] > bldState_[b] &&
+                        state[b] <= static_cast<std::int32_t>(BuildingDamageState::Ruined)))
+            return false;
+        setBuildingState(static_cast<std::uint32_t>(b), state[b]);
+    }
+    bldDamage_ = std::move(damage);
+
+    if (!in.require(in.boolean() == paths_.has_value())) return false;
+    if (paths_ && !paths_->load(in)) return false;
+
+    const std::size_t nPoints = in.count(13);
+    if (!in.require(nPoints == points_.size())) return false;
+    for (PointStatus& p : points_) {
+        p.meter = in.i32();
+        p.owner = in.enumU8<PointOwner>(static_cast<std::uint8_t>(PointOwner::B));
+        p.presentA = in.u32();
+        p.presentB = in.u32();
+    }
+    tickets_[0] = in.u32();
+    tickets_[1] = in.u32();
+    outcome_.state = in.enumU8<MatchState>(static_cast<std::uint8_t>(MatchState::Draw));
+    outcome_.winner = in.u8();
+    outcome_.reason = in.enumU8<MatchEndReason>(static_cast<std::uint8_t>(MatchEndReason::Time));
+    outcome_.endTick = in.u32();
+
+    nextRoundId_ = in.u32();
+    const std::size_t nRounds = in.count(38);
+    rounds_.assign(nRounds, RoundInFlight{});
+    for (RoundInFlight& r : rounds_) {
+        r.id = in.u32();
+        r.owner = in.u8();
+        r.squad = in.u32();
+        r.firer = in.u32();
+        r.weapon = in.u32();
+        r.impact = in.vec2();
+        r.landTick = in.u32();
+        r.rangingPoint = in.vec2();
+        r.shell = in.enumU8<Shell>(static_cast<std::uint8_t>(kShellCount - 1));
+        in.require(r.weapon < nWeapons && r.firer < n && r.squad < nSquads);
+    }
+    nextCloudId_ = in.u32();
+    const std::size_t nClouds = in.count(37);
+    clouds_.assign(nClouds, SmokeCloud{});
+    for (SmokeCloud& c : clouds_) {
+        c.id = in.u32();
+        c.source = in.enumU8<SmokeSource>(static_cast<std::uint8_t>(SmokeSource::Shell));
+        c.weapon = in.u32();
+        c.centre = readCell(in);
+        c.startTick = in.u32();
+        c.rc = in.u32();
+        c.buildTicks = in.u32();
+        c.lifeTicks = in.u32();
+        c.fadeTicks = in.u32();
+    }
+    in.array(smokeSet_);
+    std::fill(smokeLayer_.begin(), smokeLayer_.end(), Scalar(0));
+    for (const auto c : smokeSet_) {
+        const Scalar d = in.f32();
+        if (!in.require(c < smokeLayer_.size())) return false;
+        smokeLayer_[c] = d;
+    }
+    return in.ok();
+}
+
+// ---- Commander -----------------------------------------------------------------------------------------
+
+void Commander::save(SnapshotWriter& out) const {
+    out.u8(player_);
+    out.u64(levelFingerprint(level_));
+    writeRng(out, rng_);
+    out.count(memo_.size());
+    for (const Memo& m : memo_) {
+        out.boolean(m.owned);
+        out.u8(static_cast<std::uint8_t>(m.job));
+        out.u32(m.point);
+        out.boolean(m.hasLastMove);
+        out.vec2(m.lastGoal);
+        out.u8(static_cast<std::uint8_t>(m.lastPace));
+        out.u32(m.lastCmdTick);
+        out.boolean(m.faced);
+        out.boolean(m.running);
+        out.u32(m.restUntil);
+        out.boolean(m.smoked);
+    }
+    out.count(points_.size());
+    for (const PointMemo& p : points_) {
+        out.boolean(p.seen);
+        out.i32(p.lastMeter);
+        out.boolean(p.threatened);
+        out.u32(p.clearSince);
+    }
+    const auto writeContacts = [&](const std::vector<AiContact>& v) {
+        out.count(v.size());
+        for (const AiContact& c : v) {
+            out.u32(c.squad);
+            out.vec2(c.pos);
+            out.u32(c.men);
+            out.boolean(c.vehicle);
+            out.u32(c.seen);
+        }
+    };
+    writeContacts(contacts_);
+    out.boolean(plan_.active);
+    out.u32(plan_.target);
+    out.u8(static_cast<std::uint8_t>(plan_.phase));
+    out.vec2(plan_.stage);
+    out.vec2(plan_.u);
+    out.vec2(plan_.v);
+    out.u32(plan_.firstArrival);
+    out.u64(commandsIssued_);
+    out.boolean(done_);
+    out.u32(number_);
+    out.u32(made_);
+    out.array(scope_);
+    out.u8(static_cast<std::uint8_t>(task_));
+    out.u32(taskPoint_);
+    out.vec2(g0_);
+    out.boolean(hasHoldDir_);
+    out.vec2(holdDir_);
+    out.boolean(dissolved_);
+    writeCommands(out, outbox_);
+    // The read API as of the last think (section 9), so the debug overlay is unchanged right after a load.
+    out.count(intent_.squads.size());
+    for (const AiSquadIntent& s : intent_.squads) {
+        out.u32(s.squad);
+        out.u8(static_cast<std::uint8_t>(s.job));
+        out.u32(s.point);
+        out.u8(static_cast<std::uint8_t>(s.phase));
+        out.boolean(s.hasGoal);
+        out.vec2(s.goal);
+        out.boolean(s.resting);
+    }
+    out.boolean(intent_.plan.active);
+    out.u32(intent_.plan.target);
+    out.u8(static_cast<std::uint8_t>(intent_.plan.phase));
+    out.vec2(intent_.plan.stage);
+    out.vec2(intent_.plan.dir);
+    out.u32(intent_.plan.firstArrival);
+    writeContacts(intent_.contacts);
+}
+
+std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& level) {
+    const PlayerId player = in.u8();
+    in.require(in.u64() == levelFingerprint(level));
+    if (!in.ok()) return std::nullopt;
+    Commander c(player, level, 0);
+    readRng(in, c.rng_);
+    constexpr auto kMaxJob = static_cast<std::uint8_t>(AiJob::Idle);
+    constexpr auto kMaxPhase = static_cast<std::uint8_t>(AiPhase::Assault);
+    c.memo_.assign(in.count(27), Memo{});
+    for (Memo& m : c.memo_) {
+        m.owned = in.boolean();
+        m.job = in.enumU8<AiJob>(kMaxJob);
+        m.point = in.u32();
+        m.hasLastMove = in.boolean();
+        m.lastGoal = in.vec2();
+        m.lastPace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
+        m.lastCmdTick = in.u32();
+        m.faced = in.boolean();
+        m.running = in.boolean();
+        m.restUntil = in.u32();
+        m.smoked = in.boolean();
+    }
+    c.points_.assign(in.count(10), PointMemo{});
+    for (PointMemo& p : c.points_) {
+        p.seen = in.boolean();
+        p.lastMeter = in.i32();
+        p.threatened = in.boolean();
+        p.clearSince = in.u32();
+    }
+    const auto readContacts = [&](std::vector<AiContact>& v) {
+        v.assign(in.count(21), AiContact{});
+        for (AiContact& k : v) {
+            k.squad = in.u32();
+            k.pos = in.vec2();
+            k.men = in.u32();
+            k.vehicle = in.boolean();
+            k.seen = in.u32();
+        }
+    };
+    readContacts(c.contacts_);
+    c.plan_.active = in.boolean();
+    c.plan_.target = in.u32();
+    c.plan_.phase = in.enumU8<AiPhase>(kMaxPhase);
+    c.plan_.stage = in.vec2();
+    c.plan_.u = in.vec2();
+    c.plan_.v = in.vec2();
+    c.plan_.firstArrival = in.u32();
+    c.commandsIssued_ = in.u64();
+    c.done_ = in.boolean();
+    c.number_ = in.u32();
+    c.made_ = in.u32();
+    in.array(c.scope_);
+    in.require(std::is_sorted(c.scope_.begin(), c.scope_.end()) &&
+               std::adjacent_find(c.scope_.begin(), c.scope_.end()) == c.scope_.end());
+    c.task_ = in.enumU8<AiTask>(static_cast<std::uint8_t>(AiTask::Hold));
+    c.taskPoint_ = in.u32();
+    c.g0_ = in.vec2();
+    c.hasHoldDir_ = in.boolean();
+    c.holdDir_ = in.vec2();
+    c.dissolved_ = in.boolean();
+    readCommands(in, c.outbox_);
+    c.intent_.squads.assign(in.count(17), AiSquadIntent{});
+    for (AiSquadIntent& s : c.intent_.squads) {
+        s.squad = in.u32();
+        s.job = in.enumU8<AiJob>(kMaxJob);
+        s.point = in.u32();
+        s.phase = in.enumU8<AiPhase>(kMaxPhase);
+        s.hasGoal = in.boolean();
+        s.goal = in.vec2();
+        s.resting = in.boolean();
+    }
+    c.intent_.plan.active = in.boolean();
+    c.intent_.plan.target = in.u32();
+    c.intent_.plan.phase = in.enumU8<AiPhase>(kMaxPhase);
+    c.intent_.plan.stage = in.vec2();
+    c.intent_.plan.dir = in.vec2();
+    c.intent_.plan.firstArrival = in.u32();
+    readContacts(c.intent_.contacts);
+    if (!in.ok()) return std::nullopt;
+    return c;
+}
+
+std::vector<std::uint8_t> Commander::saveSnapshot() const {
+    SnapshotWriter out;
+    out.u32(kSnapshotMagicCommander);
+    out.u32(kSnapshotVersion);
+    save(out);
+    return out.take();
+}
+
+std::optional<Commander> Commander::loadSnapshot(std::span<const std::uint8_t> bytes, const AiLevel& level) {
+    SnapshotReader in(bytes);
+    in.header(kSnapshotMagicCommander);
+    if (!in.ok()) return std::nullopt;
+    auto c = load(in, level);
+    if (!c || !in.ok() || !in.atEnd()) return std::nullopt;
+    return c;
+}
+
+// ---- Delegation ----------------------------------------------------------------------------------------
+
+std::vector<std::uint8_t> Delegation::saveSnapshot() const {
+    SnapshotWriter out;
+    out.u32(kSnapshotMagicDelegation);
+    out.u32(kSnapshotVersion);
+    out.u8(player_);
+    out.u64(seed_);
+    out.u64(levelFingerprint(level_));
+    out.count(groups_.size());
+    for (const Group& g : groups_) {
+        out.u32(g.number);
+        g.commander.save(out);
+    }
+    return out.take();
+}
+
+std::optional<Delegation> Delegation::loadSnapshot(std::span<const std::uint8_t> bytes,
+                                                   const AiLevel& level) {
+    SnapshotReader in(bytes);
+    in.header(kSnapshotMagicDelegation);
+    const PlayerId player = in.u8();
+    const std::uint64_t seed = in.u64();
+    in.require(in.u64() == levelFingerprint(level));
+    if (!in.ok()) return std::nullopt;
+    Delegation d(player, level, seed);
+    const std::size_t n = in.count(4);
+    for (std::size_t k = 0; k < n && in.ok(); ++k) {
+        const std::uint32_t number = in.u32();
+        auto c = Commander::load(in, level);
+        // Groups ascending in 1..9, each commander this player's group commander with that number.
+        if (!c || !in.require(number >= 1 && number <= kMaxDelegationGroups &&
+                              (d.groups_.empty() || d.groups_.back().number < number) &&
+                              c->number() == number && c->player() == player))
+            return std::nullopt;
+        d.groups_.push_back(Group{.number = number, .commander = std::move(*c)});
+    }
+    if (!in.ok() || !in.atEnd()) return std::nullopt;
+    return d;
+}
+
+} // namespace simcore

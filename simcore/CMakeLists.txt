@@ -26,6 +26,7 @@ add_library(simcore
     src/path.cpp
     src/scenario.cpp
     src/smoke.cpp
+    src/snapshot.cpp
     src/vehicle.cpp
     src/victory.cpp
     src/world.cpp
@@ -82,6 +83,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_rng.cpp
         tests/test_scenario.cpp
         tests/test_smoke.cpp
+        tests/test_snapshot.cpp
         tests/test_world.cpp
         tests/test_formation.cpp
         tests/test_garrison.cpp
@@ -118,6 +120,18 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DEXPECT_EXIT=0
             "-DEXPECT=smoke [1-9][0-9]* dropped" -P ${SIMCLI_CHECK})
+        # Save games (#265): a run saved and loaded back mid-way ends on the same hash as the plain run. The
+        # battle (paths, cover, suppression), the village garrison under mortar fire (garrisons, rounds,
+        # building damage) and AI vs a delegated player (commanders, Delegation groups and held commands).
+        set(SIMCLI_SNAPSHOT_CHECK ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_snapshot_check.cmake)
+        add_test(NAME simcli_snapshot_battle COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DAT=1500
+            -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_snapshot_village COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--village|2|--ticks|9600" -DAT=5000 -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_snapshot_delegate COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|6000|--ai|1|--delegate|0:1,2,4,6:village" -DAT=2410
+            -P ${SIMCLI_SNAPSHOT_CHECK})
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})

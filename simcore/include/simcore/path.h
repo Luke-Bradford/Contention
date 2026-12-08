@@ -27,6 +27,9 @@
 
 namespace simcore {
 
+class SnapshotWriter; // snapshot.h
+class SnapshotReader;
+
 struct GridCell {
     std::uint32_t x = 0, y = 0;
     friend bool operator==(const GridCell&, const GridCell&) = default;
@@ -85,6 +88,13 @@ class Pathfinder {
 
     // Convenience: begin + run to completion + take.
     PathResult find(const PathRequest& request);
+
+    // Save games (#265, snapshot.cpp): the search in progress exactly (request, result so far, heuristic
+    // floor, open list in heap order, and g / parent / closed of every cell it has seen), so a loaded
+    // search continues bit-identically even if the grid's costs changed under it (a ruin, buildings.md
+    // 19.6). load() needs the same grid dimensions; false (finder left idle) on a bad snapshot.
+    void save(SnapshotWriter& out) const;
+    bool load(SnapshotReader& in);
 
   private:
     struct OpenEntry {
@@ -148,6 +158,11 @@ class PathQueue {
     // Adds everything that decides future results to a state hash: queued requests, the active request
     // and its progress, results not yet taken, and the next ticket.
     void hashInto(StateHasher& h) const;
+
+    // Save games (#265, snapshot.cpp): queued requests, the active search (Pathfinder::save), results not
+    // yet taken and the next ticket. load() replaces this queue's state; false on a bad snapshot.
+    void save(SnapshotWriter& out) const;
+    bool load(SnapshotReader& in);
 
   private:
     Pathfinder finder_;
