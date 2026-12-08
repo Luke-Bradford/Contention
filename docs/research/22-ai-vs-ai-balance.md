@@ -287,9 +287,34 @@ a picket rather than nothing; the AI leaves nothing but names a holder again the
 within 150 m of the point, which is the player's opening to raid it unseen. **Fun:** the side behind gets a
 comeback window, and the side ahead ends the match instead of waiting out the ticket clock.
 
+## 8. The stalemate: 1–1 with a neutral point (#348, slice and demo)
+With the second wave built (#347), 13 slice matches in 100 still run to 30:00 and the demo has 12 draws in
+100: 1–1 on points, a point neutral, and neither commander moves, because §5.6 did nothing at even standing.
+Per-think job traces (slice, tick 19,300): in 7 both sides have a 4–9 man holder on their near point, in 5
+only one does (the other has no line squad of 2 or more men: a mortar, teams, vehicles, 1-man remnants), in
+1 there are only 2-man remnants on one side. On the demo the
+side with men left has its home `Guard` and 2–3 man remnants.
+
+**Variants** (scratch switches on #347's commander, seeds 1–100; full tables in `opponent-ai.md` §14.7):
+a match-time clock (8, 10, 12, 15 minutes) or a quiet clock (3 or 5 minutes since the last owner change),
+each with and without the remnant press, and for both sides or only the side with fewer or equal tickets.
+The 10-minute clock with the press, both sides, ends every slice stalemate (13 → 0) and 9 of the 12 demo
+draws, with the win split unchanged (slice 52 / 48, demo 51 / 46 / 3). Earlier (8 minutes) strips points
+during the opening race; later only waits longer; the quiet clock needs new hashed state for no gain; a
+ticket condition changes nothing measurable.
+
+**Realism, honestly.** No doctrine says "attack at minute 10". What doctrine does say is that a force holds
+the initiative by acting, not waiting: the principle of the offensive is to seize, retain and exploit the
+initiative (FM 3-0, appendix A), and an objective left open while the enemy has stopped contesting it is
+there to be taken. The clock stands for "the lull has lasted long enough to be noticed"; a human commander
+would notice sooner or later depending on what he can see. **Fun first:** 15–22 minutes of nothing at the
+end of a 30-minute match reads to the player as a broken AI, and a 1–1 standing with a point open is
+exactly when the player most wants an opponent who tries something.
+
 ## Sources
 - US Army ADP 3-90, *Offense and Defense* (2019): counterattack, exploitation.
-- US Army FM 3-0, *Operations* (2017), appendix A: the principles of war (economy of force).
+- US Army FM 3-0, *Operations* (2017), appendix A: the principles of war (economy of force; the offensive:
+  seize, retain and exploit the initiative).
 - AUSA, "An Ode to the Sagger Drill: Addressing the Modern Anti-Tank Guided Missile Problem Set",
   https://ausa.org/publications/ode-sagger-drill-addressing-modern-anti-tank-guided-missile-problem-set
 - US Army ATP 3-20.15, *Tank Platoon* (2012), battle and action drills,

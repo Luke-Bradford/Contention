@@ -45,11 +45,15 @@ request without comment. Broken and falling-back squads may be handed over (R1 w
 
 **Refused** (no group made, the cursor flashes `NO RIFLE SQUAD` at Q for 1 s, nothing else changes):
 `Take(Q)` when the request has no line squad that is not spent (nobody could capture); `NO SQUADS` when the
-request is empty after the `Idle` filter; `NO FREE GROUP` for a 10th group while 9 exist.
+request is empty after the `Idle` filter; `NO FREE GROUP` for a 10th group while 9 exist and the request
+would empty none of them (step 2 below).
 
 **Making the group:**
 1. Each requested squad already in another group leaves it first (§5 rule 3 applies to that old group).
-2. The group gets the **lowest free number** g in 1..9.
+2. The group gets the **lowest free number** g in 1..9. A group that step 1 empties (every one of its squads
+   is in the request) counts as free here: its number is freed before the lowest is picked, so a request
+   that moves a whole group's squads is accepted even while 9 groups exist, and may get that group's number
+   (#344, as built in #317).
 3. Its commander is built with the level `ai.default_level` (`normal`), P, the group's squads as scope, the
    task, and the seed of §3.2. It thinks first at P's next think tick (§3.1).
 
@@ -75,6 +79,12 @@ orders every squad of P). In Unreal: `-ContentionAI` naming the local player's s
 **Cadence:** every group of P thinks on P's think ticks (`opponent-ai.md` §4.1: player 0 on 0, 40, 80 …;
 player 1 on 20, 60 …), reaction `reaction_ticks` (20) as there. Groups of one player share the tick and
 run in ascending g; their scopes are disjoint, so no squad gets two commanders' commands.
+
+**Earliest hand-over: tick 1** (#344). A hand-over names squads, and a scenario's squads are made by tick-0
+`SpawnSquad` commands, so they exist only after tick 0's step: no hand-over can name them before the first
+`update`. The earliest is therefore between tick 0's step and tick 1's update. Player 0's first group think
+is then at tick 40 and its held commands first run at tick 60 (a hand-over during a match is the same: the
+group thinks first at P's next think tick). simcli `--delegate ...@0` hands over at tick 1.
 
 ### 3.2 Seed
 Group commander of P, number g, made at tick t0:
@@ -108,7 +118,11 @@ reference hash moves).
 A group commander runs `opponent-ai.md` §3 (knowledge: the side's spotting, no cheating), §4 (cadence,
 no churn), §6 (tactics R1–R5: pinned squads fall back, AT fire control, Face on arrival) and §7 (smoke,
 dischargers, mortar HE, as built) **on its scope only**. It never orders, and its rules never count, a
-squad outside its scope: "the group" (`G`, `groupMen`, slots) means its own line squads. Its **jobs and
+squad outside its scope: "the group" (`G`, `groupMen`, slots) means its own line squads. **One exception**
+(#344): a group's mortar keeps the danger-close check of `opponent-ai.md` §7 against **all** of P's living
+soldiers, not only its scope's: it never fires HE at a contact with any of P's men within `spread_first_m +
+outer_m` of it. Friendly-fire safety beats "never counts a squad outside its scope": the player's own squads
+next to the target must not be shelled by the player's own delegated mortar. Its **jobs and
 goals** (`opponent-ai.md` §5) are replaced by the task:
 
 ### 4.1 `Take(Q)`
@@ -131,7 +145,10 @@ goals** (`opponent-ai.md` §5) are replaced by the task:
 
 ### 4.2 `Hold(Q)`
 `C` = Q's centre. The **hold direction** `u_h` (unit vector, toward where the enemy is expected) is fixed
-when the task starts (and after a `Take`, taken from the plan):
+once per `Hold`: for a hand-over `Hold`, at the group's **first think** (not at the hand-over instant: rule 2
+needs the side's contacts, which the commander reads at its think; #344, as built); after a `Take` is done,
+taken from the plan (§4.1) at that think; after a failed `Take`, worked out by the rules below at that think.
+The rules:
 1. toward the centre of the nearest point (to C) whose owner is not P (ties: file order);
 2. else toward the `pos` of the remembered contact nearest C (ties: lower squad index);
 3. else `normalise(C − G0)`, G0 = the mean centroid of the group's living squads at hand-over (keep going
@@ -147,7 +164,7 @@ when the task starts (and after a `Take`, taken from the plan):
 | teams (MG, AT), not spent | `Support` | C |
 | vehicles | `Vehicle` | `C − u_h × vehicle_standoff_m` (150 m behind the point, away from the enemy), clamped into the map |
 | mortars | `Mortar` | none (stays, fires §7) |
-| a squad with a member inside a building (`World::hasInside`: Entering, Garrisoned, Exiting) | `Hold(Q)` | **none**: stays in its building and fights from it |
+| a squad with a member inside a building (`World::hasInside`: Entering, Garrisoned, Exiting) | `Hold(Q)` | **none**: stays in its building and fights from it; pinned, it counts as holding (no fall-back), wherever the building is |
 
 **Slots:** the n line-squad holders, sorted by `dot(centroid − C, v_h)` ascending (ties: lower squad
 index): the k-th gets `C + (k − (n − 1)/2) × slot_spacing_m × v_h` (10 m apart, as the assault's slots).
@@ -156,7 +173,9 @@ think (the sort and n can change); §4.3's `reissue_m` (10 m) of the opponent ru
 Moves for small shifts.
 
 - Pinned holders inside Q's circle stay (R2 "on its point", `opponent-ai.md` §6.2); outside it they fall
-  back, then walk back to their slot after the rest.
+  back, then walk back to their slot after the rest. **A squad with a member inside a building is treated as
+  holding whatever its distance from Q** (#344): pinned, it stays in the building, never falls back (a fall-
+  back would order it out of the building the player put it in).
 - **A lost point stays held:** if Q's owner stops being P, the task is still `Hold(Q)` and the goals do not
   change; the holders walking back to their slots are the counter-attack. No new plan, no stage line.
 - `Face` on arrival (§6.4 there) for `Hold`, `Spent` and `Support` squads: toward the nearest fresh contact,
@@ -266,15 +285,15 @@ soaks can run a half-delegated side.
   None of these needs anything below the `Delegation` interface to change.
 
 ## 10. Worked example: map 01 demo, ADC hands four squads the village
-ADC (player 0) at tick 0 selects Rifle Squad 2 (index 1, leader (400, 60)), Rifle Squad 3 (2, (620, 60)),
+ADC (player 0) at tick 1 (the first tick its squads exist, §3.1) selects Rifle Squad 2 (index 1, leader (400, 60)), Rifle Squad 3 (2, (620, 60)),
 the Weapons Team (4, MG, (440, 40)) and the Ardent (6, MBT, (502, 30)), presses H and clicks the village
 (512, 520), neutral → `Take(village)`, group **A1**. Squads 0, 3 and 5 stay with the player.
-- **Think at tick 0** (player 0's cadence). The group: line squads 1, 2; G ≈ mean of their centroids ≈ (510,
+- **Think at tick 40** (player 0's cadence). The group: line squads 1, 2; G ≈ mean of their centroids ≈ (510,
   60) (worked from the leaders; the build measures centroids, `opponent-ai.md` §13 "Spawn point ≠ G").
   `u` = normalise((512, 520) − (510, 60)) = (0.0043, 1.0000). Straight draw shown (the seed of §3.2 decides):
   S = (512, 520) − 200u = (511.1, 320.0); `v` = (−1.0000, 0.0043); stage goals for k = 0, 1 at ∓20 m along
   `v`: squad 1 → (531.1, 319.9), squad 2 → (491.1, 320.1). MG → S. The Ardent: no goal until the first
-  squad is on the stage line (§5.5 there). All three Moves are held (§3.3) and submitted at tick 20.
+  squad is on the stage line (§5.5 there). All three Moves are held (§3.3) and submitted at tick 60.
 - Squads 0, 3 and 5 get nothing from A1: the player is moving squad 0 on the farm and keeping 3 on the
   east.
 - **Tick ≈ 1,500 (illustrative):** squad 2 is pinned 60 m short of its stage goal. Not on a point: it
@@ -308,32 +327,34 @@ AI levels; command delay or radio range for orders to groups (all groups hear in
 ## 13. Tests the sim must pass (T-DEL)
 Open grid, point rules, rifle squad as `opponent-ai.md` §13, but the **delegating player is player 0**
 (thinks on ticks 40k, its commands run on 40k + 20), level `normal`, seed 1, unless stated. "Spawn point ≠ G"
-(there) applies to every stage point and slot below that is not exact. Squads are spawned at tick 0; a
-hand-over "at tick 0" is made before the first `update`.
+(there) applies to every stage point and slot below that is not exact. Squads are spawned by tick-0
+`SpawnSquad` commands and exist after tick 0's step, so every hand-over below is made at **tick 1** (§3.1):
+player 0's first group think is at tick 40 and its first held commands run at tick 60 (#344; v1 of this
+section said tick 0, 0 and 20).
 
 - **T-DEL-1 (Take, then Hold, no churn):** point N (100, 400) r 20 owner none. Squads: 0 rifle (player 0)
   at (100, 100); 1 rifle (player 0) at (300, 100), never delegated, never ordered; 2 a generic 1-soldier
-  squad (player 1) at (480, 480), stationary. Hand over {0} → N at tick 0: g = 1, task `Take`. Over 6,000
-  ticks: exactly **two** commands for squad 0, both `Move`: tick 20 to its stage point (as T-AI-6, from the
+  squad (player 1) at (480, 480), stationary. Hand over {0} → N at tick 1: g = 1, task `Take`. Over 6,000
+  ticks: exactly **two** commands for squad 0, both `Move`: tick 60 to its stage point (as T-AI-6, from the
   measured G and the group seed's draw), then after arrival to exactly (100, 400); every command tick ≡ 20
   (mod 40); **no command for squad 1**. N's owner is player 0 by tick 6,000, the task is then `Hold(N)` with
   `u_h` = the plan's `u'`, and no third command follows (the hold slot is the assault slot). (Squad 2 is at
   least ≈ 357 m from every player-0 position, the closest being on the right-flank leg from (214.7, 236.2)
   to N; beyond a rifleman's 240 m with room for formation offsets: no contact.)
-- **T-DEL-2 (take back cancels held commands):** T-DEL-1's setup. (a) At tick 10 (after the think at 0,
-  before the held Move runs at 20) the host calls `release(0)`: the replay has **no** command for squad 0,
-  its leader is within 1 m of (100, 100) at tick 2,000, and `groups()` is empty from tick 10. (b) Instead at
-  tick 10 the host gives squad 0 a player `Move` to (300, 300) for tick 12 through the release-then-submit
-  path: squad 0's only command in the replay is that Move. Isolation: without either, the tick-20 `Move` is in
+- **T-DEL-2 (take back cancels held commands):** T-DEL-1's setup. (a) At tick 50 (after the think at 40,
+  before the held Move runs at 60) the host calls `release(0)`: the replay has **no** command for squad 0,
+  its leader is within 1 m of (100, 100) at tick 2,000, and `groups()` is empty from tick 50. (b) Instead at
+  tick 50 the host gives squad 0 a player `Move` to (300, 300) for tick 52 through the release-then-submit
+  path: squad 0's only command in the replay is that Move. Isolation: without either, the tick-60 `Move` is in
   the replay.
 - **T-DEL-3 (Hold slots, sorted):** points H (100, 100) r 20 owner player 0, E (100, 400) r 20 owner player 1.
   Squads: 0, 1, 2 rifle (player 0) at (60, 60), (100, 60), (140, 60); 3 a generic 1-soldier squad (player 1)
-  at (480, 480), stationary. Hand over {0, 1, 2} → H at tick 0: task `Hold`, `u_h` = (0, 1) (toward E), `v_h`
-  = (−1, 0). At tick 20 exactly three `Move`s, in squad order: squad 0 → (90, 100), squad 1 → (100, 100),
+  at (480, 480), stationary. Hand over {0, 1, 2} → H at tick 1: task `Hold`, `u_h` = (0, 1) (toward E), `v_h`
+  = (−1, 0). At tick 60 exactly three `Move`s, in squad order: squad 0 → (90, 100), squad 1 → (100, 100),
   squad 2 → (110, 100) (sorted by `dot(centroid − H, v_h)`: squad 2 ≈ −40, 1 ≈ 0, 0 ≈ +40; so nobody
   crosses). Each then gets at most one `Face` and nothing else in 4,000 ticks.
 - **T-DEL-4 (vehicle and garrison in Hold):** (a) T-DEL-3 with an `adc_mbt` (player 0) squad 4 at (100, 20)
-  added to the group: its `Move` at tick 20 goes to (100, 100) − 150 × (0, 1) = (100, −50), clamped into
+  added to the group: its `Move` at tick 60 goes to (100, 100) − 150 × (0, 1) = (100, −50), clamped into
   the map as `opponent-ai.md` §5.3 does (edge cell centres): exactly (100, 1) on the 2 m grid.
   (b) Map 01 with the demo scenario's points, EDP passive (`--passive 1`); an ADC rifle squad spawned at
   (186, 385) is sent `Garrison` on the farmhouse at tick 0 (a player order). At the first tick its
@@ -342,7 +363,7 @@ hand-over "at tick 0" is made before the first `update`.
   (186, 385), gets a `Move` to (206, 385) (one holder: offset 0).
 - **T-DEL-5 (Take fails):** points H (100, 100) r 20 owner player 0, N (100, 400) r 20 owner none; squad 0
   rifle (player 0) at (100, 140); squad 1 generic (player 1) at (480, 480), stationary. Hand over {0} → N
-  at tick 0. Before the `update` of tick 200 the test sets 6 of squad 0's 8 members dead (hp 0, through the
+  at tick 1. Before the `update` of tick 200 the test sets 6 of squad 0's 8 members dead (hp 0, through the
   same hook T-AI-7 uses for suppression): 2 / 8 = 0.25 ≤ `spent_frac` 0.34, spent. The think at 200 makes
   the task `Hold(H)`, emits `TakeFailed(1, N, H)`, and sends at tick 220 a `Move` to exactly (100, 100).
   Second case: no point owned by player 0 (H owner none): the group is dissolved at tick 200 and squad 0
@@ -350,7 +371,7 @@ hand-over "at tick 0" is made before the first `update`.
 - **T-DEL-6 (refusals, membership):** `handOver` returns 0 for: {an MG team} → N (Take with no line squad);
   {} ; a 10th group. A squad handed to group 2 while in group 1 leaves group 1 (group 1 dissolved if it is
   empty). An `Idle`-kind squad in a request is left out of the group.
-- **T-DEL-7 (determinism, no cheating):** (a) map 01 demo, `--delegate 0:1,2,4,6:village@0`, EDP opponent
+- **T-DEL-7 (determinism, no cheating):** (a) map 01 demo, `--delegate 0:1,2,4,6:village@0` (made at tick 1), EDP opponent
   commander on (player 1), 6,000 ticks, run twice: identical replays, `World::stateHash()`,
   `Delegation::stateHash()` and `Commander::stateHash()`; `World::fromReplay(replay, 6000)` (no commanders)
   gives the same `World::stateHash()`; Linux = Windows (CI compare, lead). (b) T-AI-5's knowledge firewall

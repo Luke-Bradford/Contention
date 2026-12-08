@@ -344,7 +344,7 @@ class Garrison(unittest.TestCase):
         self.map = copy.deepcopy(json.loads((data / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8")))
         errors = []
         self.mult_foot = {r["class"]: r["mult_foot"]
-                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
         self.assertEqual(errors, [])
 
     def check(self):
@@ -424,7 +424,7 @@ class Dressing(unittest.TestCase):
         self.d = json.loads((folder / "dressing.json").read_text(encoding="utf-8"))
         errors = []
         self.mult_foot = {r["class"]: r["mult_foot"]
-                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
         self.assertEqual(errors, [])
 
     def check(self):
@@ -1220,6 +1220,41 @@ class Formations(unittest.TestCase):
                           for n in (2, 3, 4)])
 
 
+class CompleteTableOk(unittest.TestCase):
+    """load_complete_table reports its own table's status, not a diff of the shared error list (#258)."""
+
+    def load(self, lines, errors):
+        """(rows, ok) for a formations.csv made of `lines`, appending to `errors`."""
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "schema").mkdir()
+            schema = validate.DATA / "schema" / "formations.schema.json"
+            (Path(d) / "schema" / schema.name).write_text(schema.read_text(encoding="utf-8"), encoding="utf-8")
+            (Path(d) / "formations.csv").write_text("\n".join([Formations.HEADER, *lines]) + "\n", encoding="utf-8")
+            with mock.patch.object(validate, "DATA", Path(d)):
+                return validate.load_complete_table("formations.csv", "formations.schema.json", "id", errors)
+
+    def test_clean_table_is_ok_despite_earlier_errors(self):
+        errors = ["units.csv: an earlier, unrelated error"]
+        rows, ok = self.load(Formations.ROWS.values(), errors)
+        self.assertTrue(ok)
+        self.assertEqual([r["id"] for r in rows], ["line", "wedge", "column"])
+        self.assertEqual(errors, ["units.csv: an earlier, unrelated error"])
+
+    def test_missing_row_is_not_ok(self):
+        errors = ["units.csv: an earlier, unrelated error"]
+        rows, ok = self.load([Formations.ROWS["line"], Formations.ROWS["wedge"]], errors)
+        self.assertFalse(ok)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(errors, ["units.csv: an earlier, unrelated error",
+                                  "formations.csv: no row for id 'column'"])
+
+    def test_schema_error_is_not_ok(self):
+        errors = []
+        _, ok = self.load(Formations().edited("line", "back_spacing_m", "2"), errors)
+        self.assertFalse(ok)
+        self.assertEqual(errors, ["formations.csv:2: back_spacing_m: 0 was expected"])
+
+
 # props.md §5: the 26 map 01 prop entries (110 cells), verbatim. Not in map.json until the props loader (#248).
 PROPS_MAP01 = json.loads("""[
 {"id": "farm_tractor", "type": "vehicle", "asset": "tractor", "polygon": [[216, 386], [220, 386], [220, 390], [216, 390]]},
@@ -1313,7 +1348,7 @@ class Props(unittest.TestCase):
         self.assertEqual(counts, {"vehicle": 17, "pile": 14, "shed": 5, "fence": 68, "bales": 6})
         errors = []
         mult_foot = {r["class"]: r["mult_foot"]
-                     for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+                     for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
         rules = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
         bare = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
         self.assertEqual(self.mc.building_table(self.map, rules["garrison"], mult_foot),
@@ -1490,7 +1525,7 @@ class BuildingDamage(unittest.TestCase):
         self.battle = json.loads((data / "maps" / "greybox_01" / "battle_assault_example.json").read_text(encoding="utf-8"))
         errors = []
         self.mult_foot = {r["class"]: r["mult_foot"]
-                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
         self.assertEqual(errors, [])
 
     def battle_check(self):
