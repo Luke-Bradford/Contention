@@ -1,19 +1,14 @@
 {
   "permissions": {
     "allow": [
-      "Bash(gh pr merge:*)",
+      "Bash(scripts/merge_pr.sh:*)",
+      "Bash(bash scripts/merge_pr.sh:*)",
       "Bash(gh pr checks:*)",
       "Bash(gh pr view:*)"
     ],
     "deny": [
-      "Bash(gh pr merge * --admin*)",
-      "Bash(gh pr merge --admin*)",
-      "Bash(gh pr merge * --repo*)",
-      "Bash(gh pr merge --repo*)",
-      "Bash(gh pr merge * -R*)",
-      "Bash(gh pr merge -R*)",
-      "Bash(gh pr merge *github.com*)",
-      "Bash(gh pr merge http*)"
+      "Edit(.claude/settings.json)",
+      "Edit(scripts/merge_pr.sh)"
     ]
   }
 }
