@@ -69,7 +69,9 @@ public:
 	FVector2f GetPrevPosition(uint32 Soldier) const;
 
 	// Combat events from every tick stepped since the last call, in order. One reader: the battle view.
-	TArray<simcore::CombatEvent> ConsumeEvents();
+	// OutShooterSeen, if given, gets one entry per event: the local side saw its shooter during the step that fired it
+	// (own, or spotted before or after that step), for the fog of war's tracer clip (hud.md 8.3).
+	TArray<simcore::CombatEvent> ConsumeEvents(TArray<bool>* OutShooterSeen = nullptr);
 	// The victory events (PointNeutralised, PointCaptured, MatchEnded) stepped since the last call, in order. One
 	// reader: the HUD (#129). Kept apart from ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
@@ -115,6 +117,7 @@ private:
 	int32 BattleSerial = 0;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
+	TArray<bool> PendingShooterSeen; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;

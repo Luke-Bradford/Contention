@@ -79,6 +79,11 @@ public:
 	// The squads that have a ghost on Tick (seen before, not seen now, younger than Rules.LifeTicks, not seen dying),
 	// in squad order.
 	TArray<FGhost> GhostsAt(uint32 Tick, const FGhostRules& Rules) const;
+	// The side has seen the squad and not seen it die (it has an icon now, or had one): a squad the player may name.
+	bool IsKnown(uint32 Squad) const
+	{
+		return Entries.IsValidIndex(static_cast<int32>(Squad)) && Entries[Squad].bKnown;
+	}
 
 private:
 	struct FEntry
@@ -105,10 +110,16 @@ public:
 	// The soldier died while the local side saw it: its body stays drawn.
 	bool IsBodyKnown(uint32 Soldier) const { return BodyKnown.IsValidIndex(static_cast<int32>(Soldier)) && BodyKnown[Soldier]; }
 	const FGhostMemory& GetGhosts() const { return Ghosts; }
+	// After AfterStep: the soldier was own or spotted before the step just run, or is spotted after it.
+	bool SeenDuringStep(const simcore::World& World, simcore::PlayerId Local, uint32 Soldier) const;
 
 private:
 	TArray<bool> SeenBefore; // by soldier: spotted (or own) before the step
 	TArray<bool> BodyKnown;  // by soldier
+	// Scratch for AfterStep, kept to avoid allocating every sim step.
+	TArray<int32> SquadOf;
+	TArray<bool> KilledInSight;
+	TArray<FSighting> Sightings;
 	FGhostMemory Ghosts;
 };
 

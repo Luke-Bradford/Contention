@@ -366,9 +366,12 @@ void AContentionHUD::DrawPlayerHud()
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
 	DrawCoverDots(*Sim->GetBattleView(), Squads); // on the men: under the icons
-	BuildEnemyViews(*Sim, Squads);                // after the own squads: declutter places them together
-	DrawGhosts(*Sim);                             // faded, under the live icons
-	DrawIcons(Squads);
+	// Enemy views go only to the icons (declutter places own and enemy icons together); the panel and every other
+	// consumer of Squads see own squads only.
+	TArray<FSquadView> Icons = Squads;
+	BuildEnemyViews(*Sim, Icons);
+	DrawGhosts(*Sim); // faded, under the live icons
+	DrawIcons(Icons);
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
 	if (!Sim->IsMatchOver())

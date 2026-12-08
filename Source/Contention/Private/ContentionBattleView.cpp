@@ -357,7 +357,8 @@ void AContentionBattleView::DrawEvents(float Now)
 {
 	const simcore::World* Sim = Subsystem->GetSim();
 	const simcore::DataTables* Data = Subsystem->GetData();
-	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents();
+	TArray<bool> ShooterSeen;
+	const TArray<simcore::CombatEvent> Events = Subsystem->ConsumeEvents(&ShooterSeen);
 	// A round its target's cover stopped: the Shot's tracer ends on the cover.
 	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
 	for (int32 EventIndex = 0; EventIndex < Events.Num(); ++EventIndex)
@@ -392,8 +393,9 @@ void AContentionBattleView::DrawEvents(float Now)
 			// A shooter the player cannot see (hud.md 8.3): only the last stretch before the target, so the player sees
 			// where fire comes from, not who fires it. TracerClipMetres <= 0 (an unusable HUD config) draws none of it.
 			FVector Start = Muzzle;
-			const bool bShooterShown = ContentionFog::IsShown(*Sim, Subsystem->GetFog(),
-				UContentionSimSubsystem::GetLocalPlayer(), E.shooter);
+			// Decided at the step that fired it (the subsystem), not now: the shooter may have died or gone out of sight.
+			const bool bShooterShown =
+				!ContentionFog::IsFogOn() || (ShooterSeen.IsValidIndex(EventIndex) && ShooterSeen[EventIndex]);
 			if (!bShooterShown)
 			{
 				const float Clip = FMath::Max(0.f, GetDefault<UContentionHudSettings>()->TracerClipMetres);

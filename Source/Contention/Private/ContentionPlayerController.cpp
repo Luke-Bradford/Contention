@@ -902,11 +902,14 @@ FAutoConsoleCommandWithWorldAndArgs EngageCommand(TEXT("Contention.Engage"),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		AContentionPlayerController* PC = FindController(World);
 		int32 Squad = INDEX_NONE;
-		if (!PC || Args.Num() != 1 || !LexTryParseString(Squad, *Args[0]) || Squad < 0
+		const UContentionSimSubsystem* Sim = World ? World->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+		// With fog on, only a squad the side has seen (an icon or a ghost): the console must not name hidden squads.
+		if (!PC || !Sim || Args.Num() != 1 || !LexTryParseString(Squad, *Args[0]) || Squad < 0
+			|| (ContentionFog::IsFogOn() && !Sim->GetFog().GetGhosts().IsKnown(static_cast<uint32>(Squad)))
 			|| !PC->OrderEngage(static_cast<uint32>(Squad)))
 		{
 			UE_LOG(LogContention, Warning,
-				TEXT("usage: Contention.Engage <enemy squad> (in a game, with a selection; no order sent)"));
+				TEXT("usage: Contention.Engage <enemy squad> (in a game, with a selection, a squad your side has seen; no order sent)"));
 		}
 	}));
 

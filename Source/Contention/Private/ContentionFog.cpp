@@ -126,6 +126,12 @@ bool IsShown(const simcore::World& World, const FFogMemory& Memory, simcore::Pla
 		Memory.IsBodyKnown(Soldier), IsFogOn());
 }
 
+bool FFogMemory::SeenDuringStep(const simcore::World& World, simcore::PlayerId Local, uint32 Soldier) const
+{
+	return (SeenBefore.IsValidIndex(static_cast<int32>(Soldier)) && SeenBefore[Soldier])
+		|| IsSpotted(World, Local, Soldier);
+}
+
 void FFogMemory::Reset()
 {
 	SeenBefore.Reset();
@@ -150,7 +156,6 @@ void FFogMemory::AfterStep(const simcore::World& World, simcore::PlayerId Local,
 	SeenBefore.SetNum(Count); // soldiers spawned by the step were not seen before it
 	BodyKnown.SetNum(Count);
 	const auto& Squads = World.squads();
-	TArray<int32> SquadOf;
 	SquadOf.Init(INDEX_NONE, Count);
 	for (uint32 Q = 0; Q < Squads.size(); ++Q)
 	{
@@ -165,7 +170,6 @@ void FFogMemory::AfterStep(const simcore::World& World, simcore::PlayerId Local,
 
 	// A Kill the local side saw: spotted in the picture before the step, or spotted during it (spotting runs before
 	// fire in a sim step, and the dead keep their spotted-until time).
-	TArray<bool> KilledInSight;
 	KilledInSight.Init(false, static_cast<int32>(Squads.size()));
 	for (const simcore::CombatEvent& E : Events)
 	{
@@ -186,7 +190,7 @@ void FFogMemory::AfterStep(const simcore::World& World, simcore::PlayerId Local,
 		}
 	}
 
-	TArray<FSighting> Sightings;
+	Sightings.Reset();
 	Sightings.SetNum(static_cast<int32>(Squads.size()));
 	for (uint32 Q = 0; Q < Squads.size(); ++Q)
 	{

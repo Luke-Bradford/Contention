@@ -173,6 +173,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
+	PendingShooterSeen.Reset();
 	PendingMatchEvents.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
@@ -235,6 +236,12 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		Fog.AfterStep(*Sim, Local, TConstArrayView<simcore::CombatEvent>(Sim->events().data(),
 			static_cast<int32>(Sim->events().size())));
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
+		for (const simcore::CombatEvent& E : Sim->events())
+		{
+			// Whether the local side saw this event's shooter during the step that fired it (hud.md 8.3), decided now:
+			// the view may draw it a frame later, when the shooter is dead or out of sight.
+			PendingShooterSeen.Add(E.shooter < Sim->soldierCount() && Fog.SeenDuringStep(*Sim, Local, E.shooter));
+		}
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
 		const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount()); // after the step: it may have spawned some
 		while (LastShotAt.Num() < static_cast<int32>(Soldiers))
@@ -369,10 +376,15 @@ simcore::Tick UContentionSimSubsystem::GetLastShotAtTick(uint32 Soldier) const
 	return LastShotAt.IsValidIndex(static_cast<int32>(Soldier)) ? LastShotAt[Soldier] : simcore::kNeverTick;
 }
 
-TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents()
+TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents(TArray<bool>* OutShooterSeen)
 {
 	TArray<simcore::CombatEvent> Out = MoveTemp(PendingEvents);
 	PendingEvents.Reset();
+	if (OutShooterSeen)
+	{
+		*OutShooterSeen = MoveTemp(PendingShooterSeen);
+	}
+	PendingShooterSeen.Reset();
 	return Out;
 }
 
