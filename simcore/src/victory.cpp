@@ -64,6 +64,7 @@ void World::updateVictory() {
         const UnitClass cls = classOf(i); // a generic soldier counts as infantry
         if (cls != UnitClass::Infantry && cls != UnitClass::Engineer) continue;
         if (squads_[squadOf_[i]].broken) continue; // running away (combat.md 4.4); pinned still counts
+        if (aboard(i)) continue; // transport.md 6 (scenarios.md 3.1 rule 6): a passenger is not present
         for (std::size_t p = 0; p < points_.size(); ++p) {
             const VictoryPointConfig& pc = v.points[p];
             const Scalar dx = posX_[i] - pc.centre.x, dy = posY_[i] - pc.centre.y;

@@ -120,6 +120,20 @@ struct WorldTestAccess {
     static void takeSlot(World& w, std::uint32_t i, std::uint32_t b, CellXY cell, std::int32_t floor) {
         w.takeSlot(i, b, cell, floor);
     }
+    // Transport (#400, transport.md 15). queueDamage: `damage` points on soldier i from `shooter`, pending as
+    // a shot's are, so the next step's apply phase (step 6) lands them (and kills, with every rule of that
+    // step). unboard: soldier i is no longer aboard and his squad has no mount state (T-TRN-12's "the same
+    // squad standing at the carrier's position").
+    static void queueDamage(World& w, std::uint32_t i, Scalar damage, std::uint32_t shooter) {
+        w.pendingDamage_[i] += damage;
+        w.lastHitBy_[i] = shooter;
+    }
+    static void unboard(World& w, std::uint32_t i) {
+        w.aboard_[i] = kNoSquad;
+        Squad& s = w.squads_[w.squadOf_[i]];
+        s.mountState = MountState::None;
+        s.mountCarrier = kNoSquad;
+    }
 };
 
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default
