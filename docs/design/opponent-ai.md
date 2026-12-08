@@ -2,7 +2,8 @@
 
 *Core (§2–6, §8) built in #207 (PR #229); the sim's readings of ambiguous wording are now written into
 §4.3, §5.5, §6.3, §6.4 and T-AI-3, 5, 6 (#230). Smoke and mortars (§7, #208) and the Unreal side (#209)
-are still to build (§12). Numbers:
+are still to build (§12); vehicle dischargers fire on a close AT threat only, not on being hit (§7.1,
+#291). Numbers:
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
@@ -281,14 +282,18 @@ one look per arrival is predictable and readable.
 ## 7. Smoke and mortars (S2: after #186, #195, #196)
 Rules that need commands not built yet. The S1 commander leaves them out; nothing else changes.
 - **Grenades:** §6.2.
-- **Vehicle dischargers:** a `Vehicle` with charges and `tick ≥ smokeReadyTick` fires them when either
-  (a) its hp fell since the last think (it was hit), or (b) a spotted enemy soldier whose unit role is `at`
-  is within 400 m of it. The threat point T: in (b), that soldier's position (nearest one; ties lower
-  index); in (a), the nearest fresh contact's `pos`, else `leader + heading × 50 m` (vehicles are not
-  suppressible, so they have no `lastThreat`). Commands, at that think: `Smoke(T)`, then a `Move` to
-  `leader − normalise(T − leader) × 100 m` (back off behind the screen, pace normal); then
-  `restUntil = now + rest_s`, so R5 does not send it forward again for 15 s. This is the one think where a
-  squad gets `Smoke` and `Move` together.
+- **Vehicle dischargers (#291: anti-tank threat only):** a `Vehicle` with charges and
+  `tick ≥ smokeReadyTick` fires them when a living enemy soldier whose unit role is `at` is spotted by P
+  (`spottedBy(P)`) and at most `discharger_at_m` (400 m) from the vehicle's leader (exactly 400 m counts).
+  Being hit is **not** a trigger (§7.1). The threat point T is the nearest such soldier's position (ties:
+  lower soldier index). Commands, at that think: `Smoke(T)`, then a `Move` to `leader − normalise(T −
+  leader) × discharger_back_m` (100 m straight away from T, behind the screen, pace normal; if T is the
+  leader's own position, `normalise` falls back to the heading, so it backs off along −heading), clamped
+  to the map; then `restUntil = now + rest_s`, so R5 does not send it forward again for 15 s. A `Vehicle`
+  honours `restUntil` in R5 like any squad (only the dischargers set it: vehicles are not suppressible).
+  This is the one think where a squad gets `Smoke` and `Move` together. The rule is checked again at
+  every think: while an AT soldier is still spotted within 400 m, the vehicle smokes and backs off again as
+  soon as the discharger cooldown is over, until its charges are gone (2 per battle, `combat.md` §6).
 - **Mortar HE:** a `Mortar` with no mission active (and not broken) picks the remembered contact with the
   most `men` whose `pos` is within its weapon's `[min_range_m, range_m]` of the tube and was seen within
   `fresh_s` (ties: nearest the tube, then lower squad index). **Danger close:** skip a contact with any
@@ -298,6 +303,32 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
   fires `FireMission(pos, Smoke)` at the contact with the most `men` within `threat_radius_m` of the target
   (no danger-close rule: smoke hurts no one). That think it sends no HE. **"Smoke the enemy's eyes"**
   (`combat.md` §6.5).
+
+### 7.1 Why being hit does not pop smoke (#291, lead ruling during #208)
+v1 of this section also fired the dischargers when (a) the vehicle's hp fell since the last think, with T
+the nearest fresh contact, else 50 m ahead. Built that way (PR #294), T-AI-12 failed its kill-share bound
+in seeds 9 and 14 (`docs/research/22-ai-vs-ai-balance.md` §5):
+- only ADC's tank ever smoked, in 13 of 20 matches at tick ≈ 80, right after the Kordan's first hit in the
+  opening ≈ 950 m tank duel. With no fresh contact, T was 50 m ahead: **its own screen blinded its own duel
+  shot** (seed 14: the Kordan survived and took 35 of 45 kills), or it backed off from the fight it was
+  winning (seed 9: 32 of 44);
+- no `stage_m` from 150 to 250 m passed every bound with (a) in.
+
+**Realism:** real crews pop smoke against a missile launch or an ambush at short range, to break the
+gunner's sight; in a long-range gun duel the first hit decides it and a screen in front of your own gun
+only helps the enemy. **Fun:** a tank that hides behind smoke the moment it is scratched makes tank duels
+a coin toss and lets the other tank run up the kills. So for M1 the only trigger is a spotted AT soldier
+within 400 m: the case the player can see coming and plan around (a tank backing off from an AT team in a
+treeline is readable). Results with the AT trigger only: ADC 8, EDP 9, 3 draws, village 11, top share
+0.57, all bounds pass.
+
+**Candidate, not in M1 (PO taste call):** add back (a′): "its hp fell since the last think **and** the hit
+came from a weapon of kind `atgm` (fired by any unit), or from a shooter within `discharger_at_m`". T = the
+shooter's position. Needs one piece of `World` state the commander does not have today: per vehicle, the
+tick, shooter position and weapon kind of the last hit taken (the crew knows the direction and roughly
+the range of what hit it; not the shooter's identity unless it is spotted). Design note to write before
+building: a 950 m duel round from a tank gun (`kind` not `atgm`, beyond 400 m) still never triggers it,
+which is the point. Measure it with T-AI-12 before merging.
 
 ## 8. Data: `combat_rules.json` → `ai`
 ```json
@@ -334,6 +365,8 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
 | `spent_frac` | 0.34 | a rifle squad of 8 is spent at 2 men; a 3-man team at 1 |
 | `rest_s` | 15.0 | after a fall-back or a rally, let suppression drain before the next order (`combat.md` §4.2: decay starts after 2 s, doubles after 8 s) |
 | `smoke_throw_m` | 20.0 | grenade point toward the threat (inside the 30 m throw range) |
+| `discharger_at_m` | 400.0 | a spotted AT soldier this close makes a vehicle smoke (§7): beyond the unguided `at_rocket` (`weapons.csv` `range_m` 300) with a margin for the soldier closing in, and as far as a rifle reaches (`rifle_556` and the other assault rifles: `range_m` 400). Inclusive: exactly 400 m triggers. Not the ATGM's 2,500 m: a tank that smoked at every launcher it saw across the map would blind its own gun all match |
+| `discharger_back_m` | 100.0 | back-off distance behind the screen (§7): the salvo's screen sits 26–30 m in front of the vehicle on the line to T (`combat.md` §6.4), so 100 m puts the tank about 130 m behind it, and a rocket team that was more than 200 m away is then out of its 300 m range |
 | `face_min_cos` | 0.7071 | Face only when more than 45° off |
 | `reissue_m` | 10.0 | no-churn (§4.3): a new goal within 10 m of the last one is not re-sent; well inside a formation's own spread (5 m spacing), so the squad would stand in the same place anyway |
 
@@ -397,7 +430,9 @@ farm; village neutral.
   `--passive P` (sends `SetFireMode HoldFire` to all of P's squads at tick 0; used by T-AI-1, 2). Tests
   T-AI-1 to 8. No reference hash changes (no reference run uses `--ai`).
 - **#208 S2 `role:sim`: smoke and mortars** (§7). After #186 (fire missions), #195 (smoke), #196 (mortar smoke).
-  Tests T-AI-9, 10.
+  Tests T-AI-9, 10. PR #294 builds grenades, dischargers (AT trigger only, §7.1) and mortar HE, with
+  400 m and 100 m as constants; reading them from `discharger_at_m` / `discharger_back_m` (#291) is a
+  follow-up sim issue (same numbers, so no match result changes). Mortar smoke waits for #196.
 - **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
 - **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
@@ -493,8 +528,13 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   no `FireMission` while it is there. Without squad 2 (nobody sees squad 0): no `FireMission`.
 - **T-AI-10 (S2, smoke):** T-AI-7's first case with the squad carrying 2 grenades: tick 40 `Smoke` at
   (120, 100) (20 m toward `lastThreat`); tick 80 `FallBack` (still pinned). With 0 charges: `FallBack` at
-  tick 40. An `edp_mbt` commander squad whose hp drops between two thinks: `Smoke` and a back-off `Move`
-  at the next think.
+  tick 40. (The `Smoke` point is 20 m from the squad's **measured** centroid toward `lastThreat`; (120, 100)
+  is worked from the spawn point, the built test measures ≈ (122.6, 92.1): "Spawn point ≠ G" above.)
+  Dischargers (§7): an `edp_mbt` commander squad that spots an enemy AT team 200 m away (inside
+  `discharger_at_m`): `Smoke` at the nearest living spotted AT soldier and a `Move` 100 m
+  (`discharger_back_m`) straight away from it, at the same think. Isolation: the same MBT whose hp drops
+  between two thinks with no AT soldier spotted within 400 m sends **no** `Smoke` (§7.1); with an enemy
+  rifle squad in the AT team's place (spotted, 200 m, role `rifle`), no `Smoke`.
 - **T-AI-11 (soak, reported):** map 01 demo, AI vs AI, seeds 1–10, 36,000 ticks: every match ends with an
   outcome (no hang, no crash); the PR tables winner, reason and end tick per seed and the village's owner
   changes. Seed 1's final hash joins the CI cross-platform comparison (lead).
@@ -502,7 +542,10 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   36,000 ticks each. Count over the 20 matches, and per match the `Kill` events by the killer's squad
   (`soldierSquad(shooter)`). Pass when all hold:
   1. every match ends with an outcome (won or draw) by tick 36,000;
-  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw);
+  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw. With #208's
+     dischargers, PR #294: ADC 8, EDP 9, 3 draws; against #294's own base, which had moved since e2a2d87
+     to ADC 9, EDP 9, 2 draws, only seed 17 changed, an ADC win becoming a draw. ADC is now one match
+     inside the bound: if a later change drops it below 7, re-tune `stage_m` first, §14.2);
   3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 8** of the 20
      (measured: 11);
   4. **in every match, no single squad has more than 2/3 of that match's kills** (measured: highest

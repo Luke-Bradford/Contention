@@ -303,7 +303,7 @@
           "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
           "additionalProperties": {
             "type": "object",
-            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "face_min_cos", "reissue_m"],
+            "required": ["think_s", "reaction_s", "aggression", "home_guard_squads", "holders_per_point", "reinforce_squads", "min_squads_enemy_point", "contact_memory_s", "fresh_s", "threat_radius_m", "retake_bonus_m", "switch_margin_m", "stage_m", "flank", "frontage_m", "slot_spacing_m", "regroup_s", "max_wait_s", "careful_within_m", "vehicle_standoff_m", "spent_frac", "rest_s", "smoke_throw_m", "discharger_at_m", "discharger_back_m", "face_min_cos", "reissue_m"],
             "additionalProperties": false,
             "properties": {
               "think_s": {"type": "number", "minimum": 0.1, "maximum": 30, "description": "decision cadence"},
@@ -329,6 +329,8 @@
               "spent_frac": {"type": "number", "minimum": 0, "maximum": 1},
               "rest_s": {"type": "number", "minimum": 0, "maximum": 300},
               "smoke_throw_m": {"type": "number", "minimum": 0, "maximum": 100},
+              "discharger_at_m": {"type": "number", "minimum": 0, "maximum": 5000, "description": "a spotted enemy AT soldier at most this far (inclusive) from the leader makes a vehicle fire its dischargers (opponent-ai.md section 7)"},
+              "discharger_back_m": {"type": "number", "minimum": 0, "maximum": 1000, "description": "after the salvo the vehicle moves this far straight away from the AT soldier"},
               "face_min_cos": {"type": "number", "minimum": -1, "maximum": 1},
               "reissue_m": {"type": "number", "minimum": 0, "maximum": 500}
             }

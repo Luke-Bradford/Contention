@@ -202,6 +202,8 @@
         "spent_frac": 0.34,
         "rest_s": 15.0,
         "smoke_throw_m": 20.0,
+        "discharger_at_m": 400.0,
+        "discharger_back_m": 100.0,
         "face_min_cos": 0.7071,
         "reissue_m": 10.0
       }

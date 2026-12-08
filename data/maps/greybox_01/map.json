@@ -4,6 +4,14 @@
   "name": "Grey-box 01: Brodek crossroads",
   "doc": "1 km test map (#73): a village on a north-south road, a walled farm, two woods, a hedged field belt, a marsh and a low ridge. Why each feature is there: docs/design/maps.md. Player 0 starts south, player 1 north.",
   "size_m": 1024,
+  "geo": {
+    "nominal": true,
+    "origin_lat": 52.0,
+    "origin_lon": 20.0,
+    "north_deg": 0,
+    "elevation_m": 110,
+    "source": "Nominal (#266): fictional ground. Round-number point in the central Polish lowland of the terrain pipeline shortlist (tools/terrain/README.md), so a campaign mock can place it and sun angles are plausible. Not a depiction of the real place."
+  },
   "default_terrain": "open",
   "terrain": [
     {"id": "field_sw", "class": "field", "polygon": [[300, 140], [480, 140], [480, 300], [300, 300]]},

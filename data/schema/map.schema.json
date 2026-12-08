@@ -23,6 +23,31 @@
     "name": {"type": "string", "minLength": 1, "description": "Fictional (ADR-0008)."},
     "doc": {"type": "string"},
     "size_m": {"type": "integer", "minimum": 64, "maximum": 4096, "multipleOf": 64, "description": "Square edge in metres. The grid is size_m / 2 cells a side: a whole number of 32-cell chunks."},
+    "geo": {
+      "type": "object",
+      "description": "Optional georeference (#266, docs/design/maps.md 'Georeference'): where the map lies on Earth. Presentation and tools only; simcore does not read it. Nominal maps (fictional ground) give a placement only; real maps also give the projected CRS they were cut from.",
+      "required": ["nominal", "origin_lat", "origin_lon", "north_deg"],
+      "additionalProperties": false,
+      "properties": {
+        "nominal": {"type": "boolean", "description": "true: fictional ground placed at a chosen point (no crs, origin_en). false: cut from real data (crs, origin_en and source required)."},
+        "origin_lat": {"type": "number", "minimum": -80, "maximum": 84, "description": "WGS84 (EPSG:4326) latitude in degrees of map point (0, 0), the south-west corner. At most 7 decimals. Real maps: derived from crs + origin_en, not chosen."},
+        "origin_lon": {"type": "number", "minimum": -180, "exclusiveMaximum": 180, "description": "WGS84 longitude in degrees of map point (0, 0). At most 7 decimals."},
+        "north_deg": {"type": "number", "exclusiveMinimum": -180, "maximum": 180, "description": "True bearing of the map's +y axis at the map centre, degrees clockwise from true north. Real maps cut axis-aligned from a CRS: the meridian convergence there (pyproj get_factors().meridian_convergence), 4 decimals. Nominal maps: 0 unless rotated on purpose."},
+        "elevation_m": {"type": "number", "minimum": -500, "maximum": 9000, "description": "Height above mean sea level of map height 0 (the terrain pipeline subtracts it from the DEM). Default 0."},
+        "crs": {"type": "string", "pattern": "^EPSG:[0-9]{4,5}$", "description": "Projected CRS in metres, axes east and north (UTM, EPSG:2180, EPSG:27700...). Map x = easting - origin_en[0], y = northing - origin_en[1]."},
+        "origin_en": {
+          "type": "array",
+          "prefixItems": [{"type": "integer"}, {"type": "integer"}],
+          "items": false,
+          "minItems": 2,
+          "description": "[easting, northing] of map point (0, 0) in crs metres. Authoritative for real maps; whole metres because the pipeline cuts on the 2 m grid."
+        },
+        "source": {"type": "string", "minLength": 1, "description": "Datasets and dates the map was cut from, or for a nominal map why it sits where it does."}
+      },
+      "if": {"properties": {"nominal": {"const": false}}},
+      "then": {"required": ["crs", "origin_en", "source"]},
+      "else": {"not": {"anyOf": [{"required": ["crs"]}, {"required": ["origin_en"]}]}}
+    },
     "default_terrain": {"$ref": "#/$defs/terrainClass"},
     "terrain": {
       "type": "array",

@@ -1,5 +1,6 @@
 """Tests for tools/data/validate.py. Run: python -m unittest discover -s tools/data -v"""
 import contextlib
+import copy
 import io
 import json
 import shutil
@@ -395,7 +396,12 @@ class Garrison(unittest.TestCase):
 
     def test_window_slots_must_cover_capacity(self):                       # 3
         self.g["m2_per_soldier"], self.g["max_capacity"] = 4, 30
-        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed': 24 window slots < capacity 30"])
+        # slots = facade x floors, so too few slots always means too few facade cells too (#296, check 4).
+        floor = "(a full garrison must fit on the ground floor)"
+        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed': 24 window slots < capacity 30",
+                                        f"{self.W}: building 'farm_shed': 24 facade cells < capacity 30 {floor}",
+                                        f"{self.W}: building 'village_house_2': 28 facade cells < capacity 30 {floor}",
+                                        f"{self.W}: building 'village_house_5': 28 facade cells < capacity 30 {floor}"])
 
     def test_rules_door_radius_and_reslot_hold(self):                      # 4
         self.assertEqual(validate.garrison_errors(self.doc), [])
@@ -841,6 +847,14 @@ PROPS_MAP01 = json.loads("""[
 ]""")
 
 
+def add_map01_props(features: list) -> None:
+    """Append props.md §5's entries that the map does not already hold (by id), so the tests work both
+    before and after the sim lane puts them in map.json (#274)."""
+    have = {f["id"] for f in features}
+    features += [copy.deepcopy(p) for p in PROPS_MAP01 if p["id"] not in have]
+
+
+
 def cell_rect(x0, y0, x1, y1):
     """props.md §5: the polygon covering cells x0..x1, y0..y1 (inclusive)."""
     return [[2 * x0, 2 * y0], [2 * x1 + 2, 2 * y0], [2 * x1 + 2, 2 * y1 + 2], [2 * x0, 2 * y1 + 2]]
@@ -852,13 +866,12 @@ class Props(unittest.TestCase):
     W = "maps/greybox_01/map.json"
 
     def setUp(self):
-        import copy
         import map_checks
         self.mc = map_checks
         data = Path(__file__).resolve().parents[2] / "data"
         folder = data / "maps" / "greybox_01"
         self.map = json.loads((folder / "map.json").read_text(encoding="utf-8"))
-        self.map["features"] += copy.deepcopy(PROPS_MAP01)
+        add_map01_props(self.map["features"])
         self.d = json.loads((folder / "dressing.json").read_text(encoding="utf-8"))
         self.props = json.loads((data / "props.json").read_text(encoding="utf-8"))
         self.scn = {s: json.loads((folder / f"scenario_{s}.json").read_text(encoding="utf-8"))
@@ -1029,7 +1042,7 @@ class Props(unittest.TestCase):
         def add_props(data):
             path = data / "maps" / "greybox_01" / "map.json"
             m = json.loads(path.read_text(encoding="utf-8"))
-            m["features"] += PROPS_MAP01
+            add_map01_props(m["features"])
             path.write_text(json.dumps(m), encoding="utf-8")
         code, lines = self.run_main(add_props)
         self.assertEqual(code, 0, lines)
@@ -1052,6 +1065,102 @@ class Props(unittest.TestCase):
         self.assertNotIn((4, 5), doors)
         self.assertNotIn((4, 6), doors)
         self.assertIn((7, 5), doors)
+
+
+class BuildingDamage(unittest.TestCase):
+    """#296: buildings.md §19.15 checks on combat_rules.json `building_damage`, map buildings and battle files,
+    exact error lists."""
+
+    W = "combat_rules.json: building_damage"
+    M = "maps/greybox_01/map.json"
+    B = "maps/greybox_01/battle_assault_example.json"
+
+    def setUp(self):
+        import copy
+        import map_checks
+        self.mc = map_checks
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.bd, self.g = self.doc["building_damage"], self.doc["garrison"]
+        self.map = copy.deepcopy(json.loads((data / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8")))
+        self.battle = json.loads((data / "maps" / "greybox_01" / "battle_assault_example.json").read_text(encoding="utf-8"))
+        errors = []
+        self.mult_foot = {r["class"]: r["mult_foot"]
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+        self.assertEqual(errors, [])
+
+    def battle_check(self):
+        return self.mc.battle_building_errors(self.battle, "battle_assault_example.json", "greybox_01", self.map)
+
+    def test_repository_block_is_clean(self):
+        self.assertEqual(validate.building_damage_errors(self.doc), [])
+
+    def test_structure_per_hit_keys_are_he_weapons(self):                  # 1
+        self.bd["structure_per_hit"]["mortar_60"] = 6
+        self.assertEqual(validate.building_damage_errors(self.doc),
+                         [f"{self.W}.structure_per_hit: 'mortar_60' is not a he.weapons key"])
+
+    def test_min_pct_strictly_ascending(self):                             # 2
+        self.bd["states"][1]["min_pct"] = 40  # light == structural
+        self.assertEqual(validate.building_damage_errors(self.doc),
+                         [f"{self.W}.states.structural: min_pct 40 must be above light min_pct 40"])
+
+    def test_map_01_facades_hold_a_full_garrison(self):                    # 3, §19.4 table
+        rows = self.mc.building_table(self.map, self.g, self.mult_foot)
+        self.assertEqual(min(r["facade"] - r["capacity"] for r in rows), 13)  # village_house_5: 28 - 15
+        self.assertEqual(self.mc.garrison_map_errors(self.map, "greybox_01", self.g, self.mult_foot), [])
+
+    def test_facade_must_cover_capacity(self):                             # 3
+        # A 6 x 6-cell, 3-floor block at 20 m2 a man: capacity 36 x 4 x 3 // 20 = 21, facade 20, slots 60.
+        self.g["m2_per_soldier"] = 20
+        self.map["features"].append({"id": "tower_block", "type": "building", "height_m": 12,
+                                     "polygon": [[300, 300], [312, 300], [312, 312], [300, 312]]})
+        self.assertEqual(self.mc.garrison_map_errors(self.map, "greybox_01", self.g, self.mult_foot),
+                         [f"{self.M}: building 'tower_block': 20 facade cells < capacity 21 "
+                          "(a full garrison must fit on the ground floor)"])
+
+    def test_battle_buildings_are_map_buildings_once(self):                # 4
+        self.assertEqual(self.battle_check(), [])
+        self.battle["buildings"] = [{"id": "farmhouse", "damage": 30}, {"id": "farm_barn", "damage": 300}]
+        self.assertEqual(self.battle_check(), [])
+        self.battle["buildings"] += [{"id": "village_well", "damage": 5}, {"id": "farmhouse", "damage": 1}]
+        self.assertEqual(self.battle_check(),
+                         [f"{self.B}: buildings[2]: 'village_well' is not a building of map 'greybox_01'",
+                          f"{self.B}: building 'farmhouse' is listed more than once"])
+
+    def test_non_building_feature_is_not_a_building(self):                 # 4
+        wall = next(f["id"] for f in self.map["features"] if f["type"] != "building")
+        self.battle["buildings"] = [{"id": wall, "damage": 10}]
+        self.assertEqual(self.battle_check(),
+                         [f"{self.B}: buildings[0]: '{wall}' is not a building of map 'greybox_01'"])
+
+    def test_main_runs_battle_checks_after_the_schema(self):               # wiring
+        def edit(bad_id, damage):
+            def go(data):
+                path = data / "maps" / "greybox_01" / "battle_assault_example.json"
+                b = json.loads(path.read_text(encoding="utf-8"))
+                b["buildings"] = [{"id": bad_id, "damage": damage}]
+                path.write_text(json.dumps(b), encoding="utf-8")
+            return go
+        code, lines = run_main_on_copy(edit("no_such_house", 10))
+        self.assertEqual(code, 1)
+        self.assertEqual([ln for ln in lines if ln.startswith("  -")],
+                         [f"  - {self.B}: buildings[0]: 'no_such_house' is not a building of map 'greybox_01'"])
+
+        def bad_map(data):  # a schema-invalid map.json skips its battle files (no cross-check on a bad map)
+            edit("no_such_house", 10)(data)
+            path = data / "maps" / "greybox_01" / "map.json"
+            m = json.loads(path.read_text(encoding="utf-8"))
+            del m["features"]
+            path.write_text(json.dumps(m), encoding="utf-8")
+        code, lines = run_main_on_copy(bad_map)
+        self.assertEqual(code, 1)
+        self.assertEqual([ln for ln in lines if ln.startswith("  -")],
+                         [f"  - {self.M}: 'features' is a required property"])
+        code, lines = run_main_on_copy(edit("no_such_house", 0))  # schema: damage >= 1; no cross-check
+        self.assertEqual(code, 1)
+        self.assertEqual([ln for ln in lines if ln.startswith("  -")],
+                         [f"  - {self.B}: buildings/0/damage: 0 is less than the minimum of 1"])
 
 
 class RepositoryData(unittest.TestCase):
