@@ -90,16 +90,19 @@ def import_texture(path, dest_name, kind):
     return tex
 
 
-def texture_set(aid, cache={}):
-    if aid not in cache:
+_TEXTURE_SETS = {}  # ambientCG id -> imported textures, so a set used by two layers is imported once
+
+
+def texture_set(aid):
+    if aid not in _TEXTURE_SETS:
         base = f"{CC0}/{aid}/{aid}_2K-JPG_"
-        cache[aid] = {
+        _TEXTURE_SETS[aid] = {
             "color": import_texture(base + "Color.jpg", f"T_{aid}_Color", "color"),
             "normal": import_texture(base + "NormalDX.jpg", f"T_{aid}_Normal", "normal"),
             "rough": import_texture(base + "Roughness.jpg", f"T_{aid}_Roughness", "mask"),
             "height": import_texture(base + "Displacement.jpg", f"T_{aid}_Height", "mask"),
         }
-    return cache[aid]
+    return _TEXTURE_SETS[aid]
 
 
 class Graph:
@@ -218,7 +221,6 @@ def build_terrain_material():
     # Per-layer colour, normal, roughness and a blend height (the colour's brightness).
     luma = g.const3(6, (0.3, 0.59, 0.11))
     layers = {}
-    dry = None
     for layer in LAYERS:
         name = layer["name"]
         if layer["set"] is None:
