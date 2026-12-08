@@ -48,6 +48,7 @@ constexpr float MuzzleLightCandela = 0.06f;
 constexpr float BlastLightCandela = 2.f;
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
 constexpr int32 BlastLightPool = 8;
+constexpr uint32 MuzzleSalt = 0x4D5A4Cu; // a muzzle's cosmetic stream, apart from its event's other effects
 constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
 constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
@@ -732,7 +733,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector Dir = (End - MuzzleAt).GetSafeNormal();
 		if (bShown)
 		{
-			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Step, static_cast<uint32>(I) + 7919u));
+			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Seed, MuzzleSalt)); // own stream, apart from the impact's
 		}
 		// 3.4: from a hidden shooter only the last TracerClipMetres before the end point are drawn.
 		FVector From = MuzzleAt;
@@ -898,7 +899,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			// 3.6: the tube's flash and smoke, pointing up, from a shown tube.
 			if (Valid(E.shooter) && E.weapon < Data.weapons.size() && SeenShooter(I))
 			{
-				Muzzle(*WeaponClass[E.weapon], Ground(Pos(E.shooter), 100.f), FVector::UpVector, Now, Seed);
+				Muzzle(*WeaponClass[E.weapon], Ground(Pos(E.shooter), 100.f), FVector::UpVector, Now, HashCombine(Seed, MuzzleSalt));
 			}
 			break;
 		case CombatEventType::SmokeLaunched:
