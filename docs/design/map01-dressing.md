@@ -130,7 +130,7 @@ A `small` object is dropped or moved if its footprint touches:
 Trees in the open (`tree_birch`, `tree_lime_avenue`, `tree_yard`, `tree_fruit`) also stay 2 cells clear of buildings.
 
 ### 2.7 The camera must still see the men
-- Outside the woods, deciduous trees are bare (late autumn), so their crowns barely hide anything.
+- Outside the woods, deciduous trees are bare (late autumn): seen from the side, their crowns hide little.
 - Pines keep a dense crown, oaks keep dry leaves, and even bare broad crowns (yard trees, the avenue) thicken
   at a steep camera angle. Over a spotted unit **any** crown must not hide the
   unit or its icon at tactical zoom (crown fade or cut-out near units or under the cursor). Technique:
