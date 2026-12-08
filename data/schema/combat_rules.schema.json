@@ -329,7 +329,7 @@
               "spent_frac": {"type": "number", "minimum": 0, "maximum": 1},
               "rest_s": {"type": "number", "minimum": 0, "maximum": 300},
               "smoke_throw_m": {"type": "number", "minimum": 0, "maximum": 100},
-              "discharger_at_m": {"type": "number", "minimum": 0, "maximum": 5000, "description": "a spotted enemy AT soldier this close makes a vehicle fire its dischargers (opponent-ai.md section 7)"},
+              "discharger_at_m": {"type": "number", "minimum": 0, "maximum": 5000, "description": "a spotted enemy AT soldier at most this far (inclusive) from the leader makes a vehicle fire its dischargers (opponent-ai.md section 7)"},
               "discharger_back_m": {"type": "number", "minimum": 0, "maximum": 1000, "description": "after the salvo the vehicle moves this far straight away from the AT soldier"},
               "face_min_cos": {"type": "number", "minimum": -1, "maximum": 1},
               "reissue_m": {"type": "number", "minimum": 0, "maximum": 500}

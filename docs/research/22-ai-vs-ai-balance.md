@@ -122,10 +122,19 @@ is to approach through cover (EDP's wood_nw) or blind it (smoke, S2 #208), not t
 
 | Variant | ADC / EDP / draw | Village | Kill-share bound (≤ 2/3) |
 | --- | --- | --- | --- |
-| main (no dischargers) | 10 / 9 / 1 | 11 | pass (top 0.57) |
+| main at #294's base (no dischargers) | 9 / 9 / 2 | — | pass |
 | (a) + (b), `stage_m` 200 | 9 / 9 / 2 | — | **fails** seeds 9 (32/44) and 14 (35/45) |
-| (a) + (b), `stage_m` 150 / 175 / 225 / 250 | 13/5, 13/6, 12/8, 6/14 | — | tilts the wins; 225 and 250 also fail one seed |
-| **(b) only**, `stage_m` 200 | **8 / 9 / 3** | 11 | pass (top 0.57); only seed 17 differs from main |
+| (a) + (b), `stage_m` 150 | 13 / 5 / 2 | — | none reported |
+| (a) + (b), `stage_m` 175 | 13 / 6 / 1 | — | none reported |
+| (a) + (b), `stage_m` 225 | 12 / 8 / 0 | — | fails one seed |
+| (a) + (b), `stage_m` 250 | 6 / 14 / 0 | — | fails one seed |
+| **(b) only**, `stage_m` 200 | **8 / 9 / 3** | 11 | pass (top 0.57); only seed 17 differs from the base |
+
+The base row is derived, not separately reported: PR #294 states that only seed 17 (an ADC win on the
+base) changed under (b) only, so the base is (b)-only's 8 / 9 / 3 with that one draw back as an ADC win.
+It differs from §1's 10 / 9 / 1 (measured on e2a2d87) because other merges moved main in between.
+Draws are 20 minus the two win counts; PR #294 gave only wins for the `stage_m` sweep. The 150 and 175 runs fail the each-side-wins-7 bound
+(EDP 5 and 6). No `stage_m` passes every bound with (a) in.
 
 Why (a) misfires: only ADC's Ardent ever smoked, in 13 of 20 matches at tick ≈ 80, after the Kordan's
 first hit in the ≈ 950 m opening duel. No fresh contact, so T = 50 m ahead of its own hull: the screen

@@ -365,7 +365,7 @@ which is the point. Measure it with T-AI-12 before merging.
 | `spent_frac` | 0.34 | a rifle squad of 8 is spent at 2 men; a 3-man team at 1 |
 | `rest_s` | 15.0 | after a fall-back or a rally, let suppression drain before the next order (`combat.md` §4.2: decay starts after 2 s, doubles after 8 s) |
 | `smoke_throw_m` | 20.0 | grenade point toward the threat (inside the 30 m throw range) |
-| `discharger_at_m` | 400.0 | a spotted AT soldier this close makes a vehicle smoke (§7): beyond the unguided `at_rocket` (300 m) with a margin for the soldier closing in, and as far as a rifle reaches (400 m). Not the ATGM's 2,500 m: a tank that smoked at every launcher it saw across the map would blind its own gun all match |
+| `discharger_at_m` | 400.0 | a spotted AT soldier this close makes a vehicle smoke (§7): beyond the unguided `at_rocket` (`weapons.csv` `range_m` 300) with a margin for the soldier closing in, and as far as a rifle reaches (`rifle_556` and the other assault rifles: `range_m` 400). Inclusive: exactly 400 m triggers. Not the ATGM's 2,500 m: a tank that smoked at every launcher it saw across the map would blind its own gun all match |
 | `discharger_back_m` | 100.0 | back-off distance behind the screen (§7): the salvo's screen sits 26–30 m in front of the vehicle on the line to T (`combat.md` §6.4), so 100 m puts the tank about 130 m behind it, and a rocket team that was more than 200 m away is then out of its 300 m range |
 | `face_min_cos` | 0.7071 | Face only when more than 45° off |
 | `reissue_m` | 10.0 | no-churn (§4.3): a new goal within 10 m of the last one is not re-sent; well inside a formation's own spread (5 m spacing), so the squad would stand in the same place anyway |
@@ -542,9 +542,10 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   36,000 ticks each. Count over the 20 matches, and per match the `Kill` events by the killer's squad
   (`soldierSquad(shooter)`). Pass when all hold:
   1. every match ends with an outcome (won or draw) by tick 36,000;
-  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw; with #208's
-     dischargers, PR #294: ADC 8, EDP 9, 3 draws, only seed 17 changed. ADC is now one match inside the
-     bound: if a later change drops it below 7, re-tune `stage_m` first, §14.2);
+  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw. With #208's
+     dischargers, PR #294: ADC 8, EDP 9, 3 draws; against #294's own base, which had moved since e2a2d87
+     to ADC 9, EDP 9, 2 draws, only seed 17 changed, an ADC win becoming a draw. ADC is now one match
+     inside the bound: if a later change drops it below 7, re-tune `stage_m` first, §14.2);
   3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 8** of the 20
      (measured: 11);
   4. **in every match, no single squad has more than 2/3 of that match's kills** (measured: highest
