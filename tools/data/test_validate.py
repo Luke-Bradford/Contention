@@ -1777,7 +1777,7 @@ class Transport(unittest.TestCase):
         self.tr["seats"]["adc_mbt"] = 9
         self.assertEqual(self.check(), [f"{self.W}.seats.adc_mbt: is class 'mbt', not one of ['apc', 'ifv']"])
 
-    def test_seats_must_fit_every_rifle_squad(self):                       # 2
+    def test_seats_must_fit_every_nine_man_adc_squad(self):                # 2
         self.tr["seats"]["adc_ifv"] = 8  # ADC rifle and air assault squads are 9
         self.assertEqual(self.check(), [
             f"{self.W}.seats.adc_ifv: 8 seats cannot carry adc_rifle_squad whole (size 9)",
@@ -1813,6 +1813,23 @@ class Transport(unittest.TestCase):
         schema = validate.load_schema("combat_rules.schema.json")
         self.assertEqual(schema["properties"]["unit_classes"]["additionalProperties"], {"$ref": "#/$defs/classRow"})
         self.assertTrue({"uses_cover", "air"} <= set(schema["$defs"]["classRow"]["required"]))
+
+    def test_block_without_schema_is_a_schema_error_not_a_crash(self):
+        # transport_errors reads seats, board_radius_m and ramp_offset_m unguarded. Until #399 adds the
+        # schema, the top-level additionalProperties: false rejects any `transport` block, and main() runs
+        # the cross-checks only on a schema-valid file: a malformed block is reported, never a KeyError.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["transport"] = {"seats": "nine"}  # no ramp keys, seats of the wrong type
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        def uncached(name):
+            return json.loads((validate.DATA / "schema" / name).read_text(encoding="utf-8"))
+        with mock.patch.object(validate, "load_schema", uncached):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("combat_rules.json" in line and "transport" in line for line in lines), lines)
 
     def test_main_runs_the_check(self):
         # End to end on a copy of data/: the schema has no `transport` until #399, so the copy's schema gets

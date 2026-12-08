@@ -357,6 +357,11 @@ def transport_errors(doc: dict, units: dict[str, dict]) -> list[str]:
         return []
     tr, where = doc["transport"], "combat_rules.json: transport"
     classes = doc["unit_classes"]  # schema $defs/classRow requires uses_cover and air
+    riders: dict[str, list[tuple[str, int]]] = {}  # faction -> (unit id, size) of each rider unit, csv order
+    for rid, row in units.items():
+        rc = classes.get(row["class"])
+        if rc is not None and rc["uses_cover"] and not rc["air"]:
+            riders.setdefault(row["faction"], []).append((rid, row["size"]))
     errors: list[str] = []
     for u, seats in tr["seats"].items():
         label = f"{where}.seats.{u}"
@@ -367,13 +372,9 @@ def transport_errors(doc: dict, units: dict[str, dict]) -> list[str]:
         if cls not in CARRIER_CLASSES:
             errors.append(f"{label}: is class '{cls}', not one of {list(CARRIER_CLASSES)}")
             continue
-        faction = units[u]["faction"]
-        for rid, row in units.items():                                                   # 2
-            rc = classes.get(row["class"])
-            if row["faction"] != faction or rc is None or not rc["uses_cover"] or rc["air"]:
-                continue
-            if row["size"] > seats:
-                errors.append(f"{label}: {seats} seats cannot carry {rid} whole (size {row['size']})")
+        for rid, size in riders.get(units[u]["faction"], []):                             # 2
+            if size > seats:
+                errors.append(f"{label}: {seats} seats cannot carry {rid} whole (size {size})")
     if not tr["board_radius_m"] < tr["ramp_offset_m"]:                                    # 3
         errors.append(f"{where}.board_radius_m {tr['board_radius_m']} must be below "
                       f"ramp_offset_m {tr['ramp_offset_m']}")
