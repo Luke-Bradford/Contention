@@ -78,7 +78,7 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
   lead merging it (#246), and standing: the lead merges any lane PR a lane cannot (APPROVE or doc-only skip,
   all checks green).
 - **Lanes run headless from 2026-12-08 (PO request):** `claude -p --worktree <lane>-<N> --agent <lane>
-  --permission-mode auto "<prompt>"`, started by the lead as a background task, logging to `D:uild\lanes\`. Each
+  --permission-mode auto "<prompt>"`, started by the lead as a background task, logging to `D:/build/lanes/`. Each
   exit notifies the lead, which reviews, merges or rules, and launches the next issue. A `claude --bg` lane sat
   blocked for 6 h on a permission prompt; `-p` cannot wait for one. **PO actions:** (1) update CLAUDE.md's lane
   command from `claude --bg` to the line above (lead may not edit CLAUDE.md); (2) run `claude setup-token` before
