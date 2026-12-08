@@ -438,7 +438,8 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 		simcore::Command Cmd;
 		bool bOk = Sim && Args.Num() >= 4 && LexTryParseString(X, *Args[Args.Num() - 2])
 			&& LexTryParseString(Y, *Args[Args.Num() - 1]) && FMath::IsFinite(X) && FMath::IsFinite(Y);
-		if (bOk && Args[0] == TEXT("spawn") && Args.Num() == 5 && LexTryParseString(Index, *Args[2]) && Index >= 0)
+		// The battle has two sides, players 0 and 1.
+		if (bOk && Args[0] == TEXT("spawn") && Args.Num() == 5 && LexTryParseString(Index, *Args[2]) && Index >= 0 && Index <= 1)
 		{
 			const simcore::DataTables& Data = *Subsystem->GetData();
 			Cmd.type = simcore::CommandType::SpawnSquad;

@@ -117,6 +117,7 @@ private:
 		FVector At = FVector::ZeroVector;
 		float RadiusM = 1.f;
 		float LifeS = 60.f;
+		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
 	};
 
 	struct FView
@@ -137,7 +138,8 @@ private:
 	void Evict(uint32 Id);
 
 	// Spawners. Times are absolute (game seconds); a particle born later waits unseen.
-	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, bool bVehicle, float Time);
+	// Seed: the event's cosmetic seed (HashCombine of step and event index), so a replay looks the same.
+	void Muzzle(const ContentionVfx::FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed);
 	void ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ContentionVfx::ERung Rung, uint32 Seed);
 	void SoftHit(const FVector& At, float Time, uint32 Seed);
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);

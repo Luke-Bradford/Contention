@@ -292,7 +292,7 @@ void UContentionVfxComponent::Sparks(const FVector& At, int32 Count, float Speed
 	}
 }
 
-void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, bool bVehicle, float Time)
+void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, float Time, uint32 Seed)
 {
 	if (!Class.Muzzle.IsSet())
 	{
@@ -311,7 +311,7 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 		return;
 	}
 	++NumFlashes;
-	FRandomStream R(static_cast<int32>(HashCombine(GetTypeHash(At), static_cast<uint32>(Time * 1000.f))));
+	FRandomStream R(static_cast<int32>(Seed));
 	const FVector Tip = At + Dir * M.FlashM * 40.f;
 	for (int32 K = 0; K < Class.VisualRounds; ++K)
 	{
@@ -358,7 +358,6 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 		P.Roll = R.FRandRange(0.f, 360.f);
 	}
-	(void)bVehicle;
 }
 
 void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ERung Rung, uint32 Seed)
@@ -596,14 +595,13 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	// 4. Scorch decal (not on water or a building).
 	if (!bWater && !bBuilding)
 	{
-		PendingDecals.Add({Time, At, B.DecalM, B.DecalS});
+		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed});
 	}
 	// 5. Camera shake (5.2), its amplitude measured from wherever the camera is while it plays.
 	if (B.Shake > 0.f)
 	{
 		Shakes.Add({Time, At, B});
 	}
-	(void)Id;
 }
 
 void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
@@ -734,7 +732,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector Dir = (End - MuzzleAt).GetSafeNormal();
 		if (bShown)
 		{
-			Muzzle(Class, MuzzleAt, Dir, bShooterVehicle, Now);
+			Muzzle(Class, MuzzleAt, Dir, Now, HashCombine(Step, static_cast<uint32>(I) + 7919u));
 		}
 		// 3.4: from a hidden shooter only the last TracerClipMetres before the end point are drawn.
 		FVector From = MuzzleAt;
@@ -900,7 +898,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			// 3.6: the tube's flash and smoke, pointing up, from a shown tube.
 			if (Valid(E.shooter) && E.weapon < Data.weapons.size() && SeenShooter(I))
 			{
-				Muzzle(*WeaponClass[E.weapon], Ground(Pos(E.shooter), 100.f), FVector::UpVector, false, Now);
+				Muzzle(*WeaponClass[E.weapon], Ground(Pos(E.shooter), 100.f), FVector::UpVector, Now, Seed);
 			}
 			break;
 		case CombatEventType::SmokeLaunched:
@@ -1076,7 +1074,7 @@ void UContentionVfxComponent::DebugBurst(float Now)
 	ImpactPuff(TEXT("open"), 1.f, F - Side, Now, ContentionVfx::ERung::MissPuff, 2);
 	SoftHit(F - Side * 0.5, Now, 3);
 	const FVector Gun = F - Side + FVector(0, 0, 150);
-	Muzzle(Config.ClassOf(TEXT("rifle_556")), Gun, Side.GetSafeNormal(), false, Now);
+	Muzzle(Config.ClassOf(TEXT("rifle_556")), Gun, Side.GetSafeNormal(), Now, 4);
 	AddTracer(Gun, F + Side * 0.5 + FVector(0, 0, 100), Now, Now + 0.3f, 900.f, 6.f, FLinearColor(1.f, 0.25f, 0.1f) * TracerGlow, 0);
 }
 
@@ -1174,7 +1172,7 @@ void UContentionVfxComponent::UpdateDecals(float Now)
 		D->SetupAttachment(this);
 		D->SetUsingAbsoluteLocation(true);
 		D->SetUsingAbsoluteRotation(true);
-		D->SetWorldLocationAndRotation(S.At, FRotator(-90.f, static_cast<float>(GetTypeHash(S.At) % 360u), 0.f));
+		D->SetWorldLocationAndRotation(S.At, FRotator(-90.f, static_cast<float>(S.Seed % 360u), 0.f));
 		D->FadeScreenSize = 0.f;
 		D->RegisterComponent();
 		D->SetFadeOut(S.LifeS * 0.8f, S.LifeS * 0.2f, false); // fades over the last 20 % of decal_s, then goes
