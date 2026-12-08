@@ -1103,16 +1103,21 @@ void World::updateSpotting() {
         std::vector<Tick>& row = spottedUntil_[owner_[o]];
         const Vec2 from = soldierPosition(o);
         const CellXY fromCell = cellOf(from);
+        // buildings.md 7.2: an elevated observer sees elevated_spot_mult further.
+        const Scalar spotRange =
+            elevated(o) ? eye.spotRangeM * rules.garrison.elevatedSpotMult : eye.spotRangeM;
         for (std::uint32_t t = 0; t < n; ++t) {
             if (spotSignature_[t] <= 0 || owner_[t] == owner_[o] || row[t] == until) continue;
             const Vec2 at = soldierPosition(t);
             const Scalar dSq = lengthSq(at - from);
-            Scalar range = eye.spotRangeM * spotSignature_[t];
+            Scalar range = spotRange * spotSignature_[t];
             if (dSq > range * range) continue;
             const CellXY atCell = cellOf(at);
+            // Concealment is as built for an elevated pair too (buildings.md 7.3): a man behind a hedge is
+            // still hard to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
             range *= Scalar(1) - coverAgainst(config_.grid, rules, atCell, fromCell, false).concealment;
             if (dSq > range * range) continue;
-            const Scalar opacity = sightOpacity(fromCell, atCell);
+            const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t));
             if (opacity >= Scalar(1)) continue;
             range *= Scalar(1) - opacity;
             if (dSq <= range * range) row[t] = until;
@@ -1123,7 +1128,8 @@ void World::updateSpotting() {
 bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
     if (!rules_) return true;
     if (!spottedBy(owner_[shooter], target)) return false;
-    return sightOpacity(cellOf(soldierPosition(shooter)), cellOf(soldierPosition(target))) < Scalar(1);
+    return sightOpacity(cellOf(soldierPosition(shooter)), cellOf(soldierPosition(target)),
+                        elevatedPair(shooter, target)) < Scalar(1);
 }
 
 bool World::firesDirect(std::uint32_t weapon) const {
@@ -1348,12 +1354,9 @@ void World::addShotSuppression(std::uint32_t shooter, std::uint32_t target, Scal
         const Scalar dSq = lengthSq(soldierPosition(j) - at);
         if (dSq >= radiusSq) continue;
         const bool usesCover = rules_->classSight(classOf(j)).usesCover;
-        const CoverClass c =
-            coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(j)), fromCell, usesCover).cover;
+        const Scalar suppMult = coverRow(j, fromCell, usesCover).suppMult; // buildings.md 7.3 inside
         const Scalar falloff = Scalar(1) - std::sqrt(dSq) / sr.nearMissRadiusM;
-        gainSuppression(
-            j, points * sr.nearMissFrac * falloff * rules_->cover[static_cast<std::size_t>(c)].suppMult,
-            &from);
+        gainSuppression(j, points * sr.nearMissFrac * falloff * suppMult, &from);
     }
 }
 
@@ -1367,19 +1370,26 @@ void World::updateSuppression() {
     for (std::uint32_t i = 0; i < n; ++i) {
         if (hp_[i] <= 0 || !suppressible(i)) continue;
         // 4.2 decay: nothing for quiet_s after the last points, then decay_per_s x recovery_mult (cover
-        // against lastThreat; without one, the own cell's terrain), doubled after rally_s.
+        // against lastThreat; without one, the own cell's terrain; inside a building, the garrison row
+        // whatever the threat, buildings.md 7.3), doubled after rally_s.
         const Tick sinceLast =
             lastSuppressedTick_[i] == kNeverTick ? kNeverTick : tick_ - lastSuppressedTick_[i];
         if (supp_[i] > 0 && sinceLast >= quiet) {
-            const bool usesCover = rules_->classSight(classOf(i)).usesCover;
-            const CellXY at = cellOf(soldierPosition(i));
-            CoverClass c = CoverClass::None;
-            if (hasThreat_[i])
-                c = coverAgainst(config_.grid, *rules_, at, cellOf({threatX_[i], threatY_[i]}), usesCover)
-                        .cover;
-            else if (usesCover)
-                c = rules_->terrainSight(terrainOfCell(config_.grid, at)).cover;
-            Scalar loss = sr.decayPerS * rules_->cover[static_cast<std::size_t>(c)].recoveryMult;
+            Scalar recoveryMult = 1;
+            if (inside(i)) {
+                recoveryMult = rules_->garrison.cover.recoveryMult;
+            } else {
+                const bool usesCover = rules_->classSight(classOf(i)).usesCover;
+                const CellXY at = cellOf(soldierPosition(i));
+                CoverClass c = CoverClass::None;
+                if (hasThreat_[i])
+                    c = coverAgainst(config_.grid, *rules_, at, cellOf({threatX_[i], threatY_[i]}), usesCover)
+                            .cover;
+                else if (usesCover)
+                    c = rules_->terrainSight(terrainOfCell(config_.grid, at)).cover;
+                recoveryMult = rules_->cover[static_cast<std::size_t>(c)].recoveryMult;
+            }
+            Scalar loss = sr.decayPerS * recoveryMult;
             if (sinceLast >= rally) loss *= sr.rallyMult;
             loss /= Scalar(kTicksPerSecond);
             supp_[i] = std::max(supp_[i] - loss, Scalar(0));
@@ -1506,7 +1516,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint
     std::sort(candidates_.begin(), candidates_.end());
     const CellXY fromCell = cellOf(from);
     const auto clear = [&](std::uint32_t j) {
-        return sightOpacity(fromCell, cellOf(soldierPosition(j))) < Scalar(1);
+        return sightOpacity(fromCell, cellOf(soldierPosition(j)), elevatedPair(shooter, j)) < Scalar(1);
     };
     if (focus != kNoSquad)
         for (const auto& c : candidates_)
@@ -1534,10 +1544,9 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     CoverEffect cover{}; // without combat rules: no cover (hit_mult 1, never blocks)
     if (rules_) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
-        const Scalar opacity = sightOpacity(from, at);
+        const Scalar opacity = sightOpacity(from, at, elevatedPair(shooter, target));
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
-        cover = rules_->cover[static_cast<std::size_t>(
-            coverAgainst(config_.grid, *rules_, at, from, usesCover).cover)];
+        cover = coverRow(target, from, usesCover); // buildings.md 7.3: the garrison row for a man inside
         p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
         if (const SuppressionStateRule* st = stateRule(shooter)) p *= st->accMult;
         addShotSuppression(shooter, target, cover.suppMult);

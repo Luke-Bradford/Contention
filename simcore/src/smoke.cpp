@@ -39,8 +39,8 @@ Scalar densityAt(const SmokeCloud& c, Tick age) {
 
 } // namespace
 
-Scalar World::sightOpacity(CellXY a, CellXY b) const {
-    return losOpacity(config_.grid, *rules_, a, b, smokeLayer_);
+Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
+    return losOpacity(config_.grid, *rules_, a, b, smokeLayer_, elevated);
 }
 
 void World::addCloud(SmokeSource source, CellXY centre, Tick startTick) {

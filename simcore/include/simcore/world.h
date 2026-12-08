@@ -537,6 +537,13 @@ class World {
     Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const;
     // Garrisons (#226, buildings.md 4-11); in garrison.cpp.
     bool inside(std::uint32_t i) const { return slotBuilding_[i] != kNoBuilding; }
+    // Fighting from inside (#227, buildings.md 7-8). Elevated: inside on floor >= 1 (1). LOS between two
+    // soldiers is elevated when either one is (7.2), so it stays symmetric.
+    bool elevated(std::uint32_t i) const { return inside(i) && slotFloor_[i] >= 1; }
+    bool elevatedPair(std::uint32_t a, std::uint32_t b) const { return elevated(a) || elevated(b); }
+    // The cover row of soldier i against a threat in cell `threat` (7.3): garrison.cover for a man inside,
+    // else the combat.md 3.1 class of his cell and cover cells (None when !usesCover).
+    const CoverEffect& coverRow(std::uint32_t i, CellXY threat, bool usesCover) const;
     // Some member is inside a building (states Entering, Garrisoned, Exiting).
     static bool hasInside(const Squad& s) {
         return s.garrisonState == GarrisonState::Entering || s.garrisonState == GarrisonState::Garrisoned ||
@@ -580,6 +587,8 @@ class World {
     void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat);
     // 5.2's p for soldier j (a soft target) against a burst at I; 0 at or beyond outer_m.
     Scalar blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const;
+    // buildings.md 8: j is inside and the burst cell is a cell of his building.
+    bool burstInHisBuilding(std::uint32_t j, CellXY atCell) const;
     // Smoke (#195, combat.md 6); in smoke.cpp.
     void orderSmoke(const Command& cmd); // 6.3-6.4, after the ownership check
     // 6.2: append a cloud of `source` centred on cell `centre`, active from `startTick`; a full list first
@@ -587,8 +596,8 @@ class World {
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);
     void updateSmoke(); // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
     // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and
-    // calls losOpacity() without the layer.
-    Scalar sightOpacity(CellXY a, CellXY b) const;
+    // calls losOpacity() without the layer. `elevated`: buildings.md 7.2 (see elevatedPair).
+    Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
 
     WorldConfig config_;
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
