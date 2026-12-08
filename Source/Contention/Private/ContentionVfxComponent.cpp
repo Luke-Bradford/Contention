@@ -55,25 +55,12 @@ constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
 constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
 // Reading at RTS distance (#341): soldier-scale effects are drawn larger with camera distance (ContentionVfx::ReadScale,
-// real size within the close band, up to MaxReadScale x), tracers leave a fading afterglow, muzzles a lingering haze.
-// Renderer constants for now; #355 (design lane) decides whether they move into data/vfx.json and the spec.
-constexpr float MaxReadScale = 5.f;
-constexpr float TracerTailS = 0.15f;   // after arriving, a tracer's tail drains into its end point over this
-constexpr float TracerGhostLen = 3.f;  // the afterglow behind the bright streak, x the streak's length
-constexpr float TracerGhostGlow = 0.35f; // its brightness, x the streak's
-constexpr float TracerMinWidthPx = 3.f; // core at least this wide (vfx.json's 1.5 px is a floor; this reads at 150 m)
-constexpr float TracerHaloWidth = 3.f;  // the soft halo around the core, x the core's width
-constexpr float TracerHaloGlow = 0.35f;
+// real size within the close band, up to vfx.json distance.max_scale), tracers leave a fading afterglow, muzzles a
+// lingering haze. Sizes, weights and times are data (vfx.json readability, combat-vfx.md 7.5, #355); only the shading
+// below stays in the renderer (7.5 "Not in data").
 constexpr float TracerCoreWhite = 0.8f; // white added to the core (screen brightness), so it burns hot
-constexpr float FlashAfterglowS = 0.12f; // a dim glow after each muzzle flash, so a burst reads for more than 2 frames
-constexpr float HazeLifeS = 5.f;       // muzzle smoke hangs this long: a haze over positions that keep firing
-constexpr float HazeAlpha = 0.2f;
-constexpr float DustLinger = 3.f;      // an impact leaves thin dust hanging this many times its life_s
-constexpr float DustLighten = 0.5f;    // impact dust lifted toward pale dry dust, to read on the dark ground
 constexpr float ImpactAlpha = 1.3f;     // > 1 thickens the sprite's soft edge (opacity is clamped at 1)
 constexpr float ColumnAlpha = 1.4f;     // a blast's dirt column: dense enough to read as a solid plume
-constexpr float BlastRead = 0.3f;       // blasts are sized by the spec already: they take a little of ReadScale
-const FLinearColor PaleDust(0.55f, 0.5f, 0.42f);
 const FLinearColor WarmFlash(1.f, 0.55f, 0.22f);
 const FLinearColor Fireball(1.f, 0.62f, 0.3f);
 const FLinearColor SparkColour(1.f, 0.58f, 0.22f);
@@ -292,7 +279,7 @@ void UContentionVfxComponent::AddTracer(const FVector& From, const FVector& To, 
 	T.To = To;
 	T.Born = Born;
 	T.Arrive = FMath::Max(Arrive, Born + 0.02f);
-	T.Linger = TracerTailS;
+	T.Linger = Config.TracerDrainS;
 	T.LengthCm = LengthCm;
 	T.WidthCm = WidthCm;
 	T.Colour = Colour;
@@ -311,7 +298,7 @@ void UContentionVfxComponent::Sparks(const FVector& At, int32 Count, float Speed
 		P.Vel = Dir.GetSafeNormal() * SpeedCm * R.FRandRange(0.5f, 1.f);
 		P.Gravity = 980.f;
 		P.MinPx = 1.f;
-		P.Read = 0.5f;
+		P.Read = Config.ReadSecondary;
 	}
 }
 
@@ -343,17 +330,17 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 		FParticle& F = Add(EKind::Flash, Tip, T, M.FlashS, Size, Size * 0.7f, WarmFlash * FlashGlow, Id);
 		F.Roll = R.FRandRange(0.f, 360.f);
 		F.MinPx = Config.FlashMinPx;
-		F.Read = 1.f;
+		F.Read = Config.ReadPrimary;
 		FParticle& Core = Add(EKind::Glow, Tip, T, M.FlashS, Size * 0.6f, Size * 0.4f, WarmFlash * FlashGlow * 0.6f, Id);
 		Core.MinPx = Config.FlashMinPx * 0.6f;
-		Core.Read = 1.f;
+		Core.Read = Config.ReadPrimary;
 	}
 	// One dim glow over the whole burst and a moment after it (#341): a 0.05 s flash is 3 frames, the afterglow makes
 	// the firing position read in a still.
-	FParticle& After = Add(EKind::Glow, Tip, Time, BurstEnd - Time + FlashAfterglowS, M.FlashM * CmPerMetre * 0.8f,
+	FParticle& After = Add(EKind::Glow, Tip, Time, BurstEnd - Time + Config.MuzzleAfterglowS, M.FlashM * CmPerMetre * 0.8f,
 		M.FlashM * CmPerMetre * 0.5f, WarmFlash * (FlashGlow * 0.3f), Id);
 	After.MinPx = Config.FlashMinPx * 0.6f;
-	After.Read = 1.f;
+	After.Read = Config.ReadPrimary;
 	if (M.bLight && !IsFar())
 	{
 		LightRequests.Add({Tip, Time, BurstEnd - Time, 4.f * M.FlashM * CmPerMetre, MuzzleLightCandela * M.FlashM, false});
@@ -373,7 +360,7 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 			P.Alpha0 = 0.6f;
 			P.Cell = static_cast<uint8>(K % 4);
 			P.Roll = R.FRandRange(0.f, 360.f);
-			P.Read = 0.3f;
+			P.Read = Config.ReadBlast; // 7.5: the tank gun's dust ring is sized by 3.5 already
 		}
 		return;
 	}
@@ -382,18 +369,20 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	for (int32 K = 0; K < Count; ++K)
 	{
 		const FVector Start = bBack ? At - Dir * (50.f + 60.f * K) : Tip;
-		// Small-arms smoke hangs (HazeLifeS) and spreads: a squad that keeps firing sits in a thin haze (#341).
-		const float Life = Count > 1 ? 1.5f : HazeLifeS;
-		FParticle& P = Add(EKind::Puff, Start, Time, Life * R.FRandRange(0.8f, 1.2f), Smoke * 0.3f, Smoke * (Count > 1 ? 1.f : 1.8f),
+		// Small-arms smoke hangs (muzzle_haze.life_s) and spreads: a squad that keeps firing sits in a thin haze (#341).
+		// Rocket and missile clouds are combat-vfx.md 3.5's fixed exception (5 puffs, 55 % alpha, full smoke_m, 1.5 s),
+		// not readability data.
+		const float Life = Count > 1 ? 1.5f : Config.HazeLifeS;
+		FParticle& P = Add(EKind::Puff, Start, Time, Life * R.FRandRange(0.8f, 1.2f), Smoke * 0.3f, Smoke * (Count > 1 ? 1.f : Config.HazeGrowX),
 			MuzzleSmoke, Id);
 		P.Vel = (bBack ? -Dir * 600.f : Dir * 120.f) + RandomUnit(R) * 40.f + FVector(0, 0, 25.f);
 		P.Drag = 2.f;
-		P.Alpha0 = Count > 1 ? 0.55f : HazeAlpha;
+		P.Alpha0 = Count > 1 ? 0.55f : Config.HazeAlpha;
 		P.FadeIn = Count > 1 ? 0.05f : 0.02f;
 		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 		P.Roll = R.FRandRange(0.f, 360.f);
 		P.Spin = R.FRandRange(-8.f, 8.f);
-		P.Read = Count > 1 ? 0.5f : 1.f;
+		P.Read = Count > 1 ? Config.ReadSecondary : Config.ReadPrimary;
 	}
 }
 
@@ -427,13 +416,13 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 			P.Gravity = 980.f;
 			P.Alpha0 = 0.8f;
 			P.Cell = static_cast<uint8>(K);
-			P.Read = 1.f;
+			P.Read = Config.ReadPrimary;
 		}
 		return;
 	}
 	// The puff grows with its drawn size (ReadScale), so it is thrown up as far in proportion (#341).
 	const float Spread = FMath::Sqrt(ReadScaleAt(At));
-	const FLinearColor Dust = FMath::Lerp(S.Colour, PaleDust, DustLighten);
+	const FLinearColor Dust = ImpactDust(S.Colour, Config);
 	const int32 PuffCount = Scale >= 3.f ? 5 : 3;
 	for (int32 K = 0; K < PuffCount; ++K)
 	{
@@ -447,19 +436,19 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 		P.Roll = R.FRandRange(0.f, 360.f);
 		P.Spin = R.FRandRange(-30.f, 30.f);
-		P.Read = 1.f;
+		P.Read = Config.ReadPrimary;
 	}
 	// Thin dust left hanging where the rounds land, so a burst's fall of shot stays readable for a few seconds (#341).
 	{
-		FParticle& P = Add(EKind::Puff, At, Time + 0.1f, S.LifeS * DustLinger, Size * 0.8f, Size * 2.2f, Dust, Id);
+		FParticle& P = Add(EKind::Puff, At, Time + 0.1f, S.LifeS * Config.LingerLifeX, Size * 0.8f, Size * Config.LingerGrowX, Dust, Id);
 		P.Vel = FVector(R.FRandRange(-0.3f, 0.3f), R.FRandRange(-0.3f, 0.3f), 0.4f) * Size * Spread;
 		P.Drag = 1.f;
-		P.Alpha0 = 0.4f;
+		P.Alpha0 = Config.LingerAlpha;
 		P.FadeIn = 0.15f;
 		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 		P.Roll = R.FRandRange(0.f, 360.f);
 		P.Spin = R.FRandRange(-6.f, 6.f);
-		P.Read = 1.f;
+		P.Read = Config.ReadPrimary;
 	}
 	// Bits thrown out: soil clods, stone chips, leaves.
 	const bool bBits = S.Look == TEXT("soil") || S.Look == TEXT("mud") || S.Look == TEXT("stone") || S.Look == TEXT("plaster")
@@ -474,7 +463,7 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 			P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), R.FRandRange(1.2f, 2.2f)) * 220.f * FMath::Sqrt(Scale) * Spread;
 			P.Gravity = 980.f;
 			P.Cell = static_cast<uint8>(R.RandRange(0, 3));
-			P.Read = 1.f;
+			P.Read = Config.ReadPrimary;
 		}
 	}
 	if (S.Sparks > 0.f && R.FRand() < S.Sparks)
@@ -504,7 +493,7 @@ void UContentionVfxComponent::SoftHit(const FVector& At, float Time, uint32 Seed
 		P.Drag = 3.f;
 		P.Alpha0 = 0.6f;
 		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
-		P.Read = 1.f;
+		P.Read = Config.ReadPrimary;
 	}
 }
 
@@ -524,7 +513,7 @@ void UContentionVfxComponent::Bounce(const FVector& At, const FVector& ShotDir, 
 	const float Size = Config.Bounce.PuffM * Scale * CmPerMetre;
 	FParticle& Spark = Add(EKind::Glow, At, Time, Config.Bounce.LifeS, Size, Size * 0.3f, Config.Bounce.Colour * SparkGlow, Id);
 	Spark.MinPx = 2.f;
-	Spark.Read = 1.f;
+	Spark.Read = Config.ReadPrimary;
 	Sparks(At, 8, 900.f, 6.f, Time, Id, R);
 	if (R.FRand() < Config.Bounce.Ricochet)
 	{
@@ -545,7 +534,7 @@ void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float 
 	const float Size = Config.Penetration.PuffM * Scale * CmPerMetre;
 	FParticle& F = Add(EKind::Glow, At, Time, Config.Penetration.LifeS, Size, Size * 0.5f, Config.Penetration.Colour * FireballGlow, Id);
 	F.MinPx = Config.FlashMinPx * 2.f;
-	F.Read = 0.5f;
+	F.Read = Config.ReadSecondary;
 	Sparks(At, 10, 1200.f, 8.f, Time, Id, R);
 	// A wisp of dark smoke out of the hull for smoke_s (4.2).
 	for (int32 K = 0; K < 6; ++K)
@@ -558,7 +547,7 @@ void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float 
 		P.FadeIn = 0.1f;
 		P.Cell = static_cast<uint8>(K % 4);
 		P.Roll = R.FRandRange(0.f, 360.f);
-		P.Read = 0.5f;
+		P.Read = Config.ReadSecondary;
 	}
 	LightRequests.Add({At, Time, 0.2f, 6.f * Scale * CmPerMetre, BlastLightCandela * 0.3f, true});
 }
@@ -570,6 +559,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	++NumBlasts;
 	FRandomStream R(static_cast<int32>(Seed));
 	const FString Surface = SurfaceAt(Subsystem->GetGrid(), ContentionCoords::ToSim(At));
+	const FPuffLook& Ground = Config.SurfaceOf(Surface.IsEmpty() ? FString(TEXT("open")) : Surface); // off the map: open
 	const bool bWater = Surface == TEXT("water");
 	const bool bBuilding = Surface == TEXT("building");
 	const float ColumnMul = Surface == TEXT("marsh") ? 0.7f : 1.f;
@@ -589,9 +579,8 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	// 2. Dirt column: soil and smoke thrown up to column_m in the first 0.4 s, hanging and thinning over column_s,
 	// coloured from the surface lifted toward pale dust (#341: the spec's darkened soil vanished against the grass at 100 m).
 	// Water: a white spout. Buildings: grey plaster dust.
-	FLinearColor Soil = bWater ? Config.SurfaceOf(TEXT("water")).Colour
-		: bBuilding			   ? Config.SurfaceOf(TEXT("building")).Colour * 0.8f
-							   : FMath::Lerp(Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour, PaleDust, DustLighten) * 0.9f;
+	const FLinearColor Soil = bWater ? Config.SurfaceOf(TEXT("water")).Colour
+		: ColumnSoil(Ground.Colour, bBuilding, Config); // a building cell's surface is `building`
 	const int32 Column = 24;
 	for (int32 K = 0; K < Column; ++K)
 	{
@@ -605,7 +594,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		P.Drag = 2.5f;
 		P.Gravity = bWater ? 400.f : 30.f;
 		P.Alpha0 = ColumnAlpha;
-		P.Read = BlastRead;
+		P.Read = Config.ReadBlast;
 		P.FadeIn = 0.02f;
 		P.Cell = static_cast<uint8>(K % 4);
 		P.Roll = R.FRandRange(0.f, 360.f);
@@ -622,7 +611,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 			P.Vel = FVector(0, 0, 1.f) * ColumnCm * Grow * (0.3f + 0.2f * K) * 2.5f;
 			P.Drag = 2.5f;
 			P.Alpha0 = 0.7f;
-			P.Read = BlastRead;
+			P.Read = Config.ReadBlast;
 			P.Cell = static_cast<uint8>(K);
 			P.Roll = R.FRandRange(0.f, 360.f);
 		}
@@ -637,12 +626,12 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 				P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * 450.f + FVector(0, 0, Vz);
 				P.Gravity = 980.f;
 				P.Cell = static_cast<uint8>(K % 4);
-				P.Read = 1.f; // debris: a 20 cm clod is 3 px at 100 m
+				P.Read = Config.ReadPrimary; // debris: a 20 cm clod is 3 px at 100 m
 				P.Spin = R.FRandRange(-200.f, 200.f);
 			}
 		}
 		// 3. Dust ring: low and spreading to ring_m over 1 s, fading by column_s. None on water.
-		const FLinearColor Dust = FMath::Lerp(Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour, PaleDust, DustLighten);
+		const FLinearColor Dust = ImpactDust(Ground.Colour, Config);
 		const int32 Ring = 18; // #341: overlapping, so the ring reads as one skirt of dust rather than separate blobs
 		for (int32 K = 0; K < Ring; ++K)
 		{
@@ -653,7 +642,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 			P.Vel = Out * B.RingM * CmPerMetre * R.FRandRange(0.6f, 0.9f) * 2.5f * Grow + FVector(0, 0, 60.f);
 			P.Drag = 2.5f;
 			P.Alpha0 = 1.1f;
-			P.Read = BlastRead;
+			P.Read = Config.ReadBlast;
 			P.Cell = static_cast<uint8>(K % 4);
 			P.Roll = R.FRandRange(0.f, 360.f);
 		}
@@ -832,7 +821,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 							FLinearColor(0.5f, 0.5f, 0.48f), Id);
 						P.Alpha0 = 0.35f;
 						P.FadeIn = 0.05f;
-						P.Read = 0.5f;
+						P.Read = Config.ReadSecondary;
 						P.Cell = static_cast<uint8>(J % 4);
 						P.Roll = R.FRandRange(0.f, 360.f);
 					}
@@ -861,7 +850,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			{
 				FParticle& Chip = Add(EKind::Glow, End, Arrive, 0.15f, 30.f * Class.ImpactScale, 10.f, SparkColour * SparkGlow, 0);
 				Chip.MinPx = 1.5f;
-				Chip.Read = 1.f;
+				Chip.Read = Config.ReadPrimary;
 			}
 			break;
 		case EOutcome::DirectHe:
@@ -1045,7 +1034,7 @@ float UContentionVfxComponent::PxToCm(const FVector& At, float Px) const
 float UContentionVfxComponent::ReadScaleAt(const FVector& At) const
 {
 	return CameraView.bValid
-		? ReadScale(static_cast<float>(FVector::Dist(At, CameraView.Location) / CmPerMetre), Config.CloseMaxM, MaxReadScale)
+		? ReadScale(static_cast<float>(FVector::Dist(At, CameraView.Location) / CmPerMetre), Config.CloseMaxM, Config.MaxReadScale)
 		: 1.f;
 }
 
@@ -1344,10 +1333,10 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		if (T.bStatic)
 		{
 			// The unseen streak (3.4) keeps its spec size, not ReadScale: it is meant as a faint hint of hidden fire (35 %
-			// alpha, 2 cm), and the vfx.json px floor already keeps it on screen at any height.
+			// alpha, 2 cm), with its own px floor (unseen_streak.min_width_px) to keep it on screen at any height.
 			const float Fade = 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f);
 			const FVector Mid = (T.From + T.To) * 0.5;
-			Streak(T.From, T.To, FMath::Max(T.WidthCm, PxToCm(Mid, Config.TracerMinWidthPx)), T.Colour * (GlowScale * Fade));
+			Streak(T.From, T.To, FMath::Max(T.WidthCm, PxToCm(Mid, Config.UnseenMinWidthPx)), T.Colour * (GlowScale * Fade));
 			continue;
 		}
 		// The head flies from the muzzle to the end point; the streak behind it is enlarged with distance like the other
@@ -1366,17 +1355,17 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			Fade = 1.f - K;
 		}
 		const float Width = FMath::Max(T.WidthCm * Scale,
-			PxToCm((Head + Tail) * 0.5, FMath::Max(Config.TracerMinWidthPx, TracerMinWidthPx)));
+			PxToCm((Head + Tail) * 0.5, Config.TracerMinWidthPx));
 		// A wide soft halo in the tracer colour under a hot, whiter core: a burning tracer reads as a glowing line.
 		// The white scales with the tracer's own brightness, so a half-bright ricochet stays half bright.
 		const float White = TracerCoreWhite * FMath::Min(1.f, T.Colour.GetMax() / TracerGlow);
 		const FLinearColor Core = (T.Colour + FLinearColor(White, White, White)) * (GlowScale * Fade);
-		Streak(Tail, Head, Width * TracerHaloWidth, T.Colour * (GlowScale * Fade * TracerHaloGlow));
+		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow));
 		Streak(Tail, Head, Width, Core);
 		// The afterglow: a dimmer streak behind the bright one, as the eye (and a camera) smears a fast light.
 		const float Behind = static_cast<float>(FVector::Dist(T.From, Tail));
-		const FVector GhostTail = Tail - Dir * FMath::Min(Len * TracerGhostLen, Behind);
-		Streak(GhostTail, Tail, Width * 1.5f, T.Colour * (GlowScale * Fade * TracerGhostGlow));
+		const FVector GhostTail = Tail - Dir * FMath::Min(Len * Config.TracerAfterglowLengthX, Behind);
+		Streak(GhostTail, Tail, Width * Config.TracerAfterglowWidthX, T.Colour * (GlowScale * Fade * Config.TracerAfterglowGlow));
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
 	// Translucent puffs back to front.

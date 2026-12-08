@@ -266,6 +266,49 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 			Out.UnseenAlpha = Num(*U, TEXT("alpha"), Out.UnseenAlpha);
 			Out.UnseenWidthCm = Num(*U, TEXT("width_cm"), Out.UnseenWidthCm);
 			Out.UnseenLifeS = Num(*U, TEXT("life_s"), Out.UnseenLifeS);
+			Out.UnseenMinWidthPx = Num(*U, TEXT("min_width_px"), Out.UnseenMinWidthPx);
+		}
+		if (const TSharedPtr<FJsonObject> D = Obj(*R, TEXT("distance")))
+		{
+			Out.MaxReadScale = Num(*D, TEXT("max_scale"), Out.MaxReadScale);
+			if (const TSharedPtr<FJsonObject> W = Obj(*D, TEXT("weight")))
+			{
+				Out.ReadPrimary = Num(*W, TEXT("primary"), Out.ReadPrimary);
+				Out.ReadSecondary = Num(*W, TEXT("secondary"), Out.ReadSecondary);
+				Out.ReadBlast = Num(*W, TEXT("blast"), Out.ReadBlast);
+			}
+		}
+		if (const TSharedPtr<FJsonObject> H = Obj(*R, TEXT("tracer_halo")))
+		{
+			Out.TracerHaloWidthX = Num(*H, TEXT("width_x"), Out.TracerHaloWidthX);
+			Out.TracerHaloGlow = Num(*H, TEXT("glow"), Out.TracerHaloGlow);
+		}
+		if (const TSharedPtr<FJsonObject> A = Obj(*R, TEXT("tracer_afterglow")))
+		{
+			Out.TracerAfterglowLengthX = Num(*A, TEXT("length_x"), Out.TracerAfterglowLengthX);
+			Out.TracerAfterglowWidthX = Num(*A, TEXT("width_x"), Out.TracerAfterglowWidthX);
+			Out.TracerAfterglowGlow = Num(*A, TEXT("glow"), Out.TracerAfterglowGlow);
+			Out.TracerDrainS = Num(*A, TEXT("drain_s"), Out.TracerDrainS);
+		}
+		Out.MuzzleAfterglowS = Num(*R, TEXT("muzzle_afterglow_s"), Out.MuzzleAfterglowS);
+		if (const TSharedPtr<FJsonObject> M = Obj(*R, TEXT("muzzle_haze")))
+		{
+			Out.HazeLifeS = Num(*M, TEXT("life_s"), Out.HazeLifeS);
+			Out.HazeAlpha = Num(*M, TEXT("alpha"), Out.HazeAlpha);
+			Out.HazeGrowX = Num(*M, TEXT("grow_x"), Out.HazeGrowX);
+		}
+		if (const TSharedPtr<FJsonObject> L = Obj(*R, TEXT("impact_linger")))
+		{
+			Out.LingerLifeX = Num(*L, TEXT("life_x"), Out.LingerLifeX);
+			Out.LingerAlpha = Num(*L, TEXT("alpha"), Out.LingerAlpha);
+			Out.LingerGrowX = Num(*L, TEXT("grow_x"), Out.LingerGrowX);
+		}
+		if (const TSharedPtr<FJsonObject> P = Obj(*R, TEXT("pale_dust")))
+		{
+			Out.PaleDust = Colour(*P, TEXT("colour"), Out.PaleDust);
+			Out.PaleDustMix = Num(*P, TEXT("mix"), Out.PaleDustMix);
+			Out.ColumnShade = Num(*P, TEXT("column_shade"), Out.ColumnShade);
+			Out.BuildingColumnShade = Num(*P, TEXT("building_column_shade"), Out.BuildingColumnShade);
 		}
 	}
 	if (const TSharedPtr<FJsonObject> B = Obj(*Root, TEXT("budget")))
@@ -488,6 +531,16 @@ float ReadScale(float CameraDistanceM, float CloseMaxM, float MaxScale)
 float ReadSize(float SizeCm, float Scale, float Weight)
 {
 	return SizeCm * FMath::Lerp(1.f, FMath::Max(1.f, Scale), FMath::Clamp(Weight, 0.f, 1.f));
+}
+
+FLinearColor ImpactDust(const FLinearColor& SurfaceColour, const FConfig& Config)
+{
+	return FMath::Lerp(SurfaceColour, Config.PaleDust, Config.PaleDustMix);
+}
+
+FLinearColor ColumnSoil(const FLinearColor& SurfaceColour, bool bBuilding, const FConfig& Config)
+{
+	return bBuilding ? SurfaceColour * Config.BuildingColumnShade : ImpactDust(SurfaceColour, Config) * Config.ColumnShade;
 }
 
 int32 PickVictim(TConstArrayView<FLiveKey> Live, const FLiveKey& New)

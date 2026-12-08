@@ -10,7 +10,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// Combat effects rules (#223, docs/design/combat-vfx.md 10: T-VFX-1..10). Run:
+// Combat effects rules (#223, docs/design/combat-vfx.md 10: T-VFX-1..12). Run:
 // UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.Vfx;Quit" -unattended -nullrhi
 // -nosplash -log
 
@@ -300,19 +300,75 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxReadScaleTest, "Contention.Vfx.Re
 
 bool FContentionVfxReadScaleTest::RunTest(const FString&)
 {
-	// #341: real size in the close band, growing with camera distance past it, capped.
-	TestEqual(TEXT("inside the close band"), ReadScale(25.f, 40.f, 4.f), 1.f);
-	TestEqual(TEXT("at the band's edge"), ReadScale(40.f, 40.f, 4.f), 1.f);
-	TestEqual(TEXT("ref100 (141 m to the focus)"), ReadScale(141.f, 40.f, 4.f), 3.525f, 1e-4f);
-	TestEqual(TEXT("capped (rts150, far)"), ReadScale(600.f, 40.f, 4.f), 4.f);
-	TestEqual(TEXT("bad distance"), ReadScale(-5.f, 40.f, 4.f), 1.f);
-	TestEqual(TEXT("NaN distance"), ReadScale(std::numeric_limits<float>::quiet_NaN(), 40.f, 4.f), 1.f);
-	TestEqual(TEXT("no band"), ReadScale(100.f, 0.f, 4.f), 1.f);
+	// T-VFX-11 (#341, #355): real size in the close band, growing with camera distance past it, capped at max_scale.
+	FConfig C;
+	if (!LoadShipped(*this, C))
+	{
+		return false;
+	}
+	TestEqual(TEXT("shipped close_max_m"), C.CloseMaxM, 40.f);
+	TestEqual(TEXT("shipped max_scale"), C.MaxReadScale, 5.f);
+	const float Max = C.MaxReadScale;
+	TestEqual(TEXT("inside the close band"), ReadScale(25.f, C.CloseMaxM, Max), 1.f);
+	TestEqual(TEXT("at the band's edge"), ReadScale(40.f, C.CloseMaxM, Max), 1.f);
+	TestEqual(TEXT("ref100 (141 m to the focus)"), ReadScale(141.f, C.CloseMaxM, Max), 3.525f, 1e-4f);
+	TestEqual(TEXT("capped (rts150, far)"), ReadScale(600.f, C.CloseMaxM, Max), 5.f);
+	TestEqual(TEXT("bad distance"), ReadScale(-5.f, C.CloseMaxM, Max), 1.f);
+	TestEqual(TEXT("NaN distance"), ReadScale(std::numeric_limits<float>::quiet_NaN(), C.CloseMaxM, Max), 1.f);
+	TestEqual(TEXT("no band"), ReadScale(100.f, 0.f, Max), 1.f);
 	TestEqual(TEXT("cap below 1 never shrinks"), ReadScale(100.f, 40.f, 0.5f), 1.f);
 	TestEqual(TEXT("weight 0: real size"), ReadSize(50.f, 3.f, 0.f), 50.f);
-	TestEqual(TEXT("weight 1: full scale"), ReadSize(50.f, 3.f, 1.f), 150.f);
-	TestEqual(TEXT("weight 0.5: half way"), ReadSize(50.f, 3.f, 0.5f), 100.f);
+	TestEqual(TEXT("weight primary: full scale"), ReadSize(50.f, 3.f, C.ReadPrimary), 150.f, 1e-3f);
+	TestEqual(TEXT("weight secondary: half way"), ReadSize(50.f, 3.f, C.ReadSecondary), 100.f, 1e-3f);
+	TestEqual(TEXT("weight blast (0.3)"), ReadSize(50.f, 3.f, C.ReadBlast), 80.f, 1e-3f);
 	TestEqual(TEXT("weight clamped"), ReadSize(50.f, 3.f, 2.f), 150.f);
+	// The other readability keys load with their spec values (7.5).
+	TestEqual(TEXT("tracer_min_width_px"), C.TracerMinWidthPx, 3.f);
+	TestEqual(TEXT("unseen_streak.min_width_px"), C.UnseenMinWidthPx, 1.5f);
+	TestEqual(TEXT("tracer_halo.width_x"), C.TracerHaloWidthX, 3.f);
+	TestEqual(TEXT("tracer_afterglow.drain_s"), C.TracerDrainS, 0.15f, 1e-6f);
+	TestEqual(TEXT("muzzle_haze.grow_x"), C.HazeGrowX, 1.8f, 1e-6f);
+	TestEqual(TEXT("impact_linger.grow_x"), C.LingerGrowX, 2.2f, 1e-6f);
+	// A file without the readability block keeps the defaults, which are the shipped values (the #341 look).
+	FConfig Bare;
+	FString Error;
+	if (TestTrue(TEXT("a bare file parses"), ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}}"), Bare, Error)))
+	{
+		TestEqual(TEXT("default max_scale"), Bare.MaxReadScale, C.MaxReadScale);
+		TestEqual(TEXT("default blast weight"), Bare.ReadBlast, C.ReadBlast);
+		TestEqual(TEXT("default tracer floor"), Bare.TracerMinWidthPx, C.TracerMinWidthPx);
+		TestEqual(TEXT("default unseen floor"), Bare.UnseenMinWidthPx, C.UnseenMinWidthPx);
+		TestEqual(TEXT("default haze life"), Bare.HazeLifeS, C.HazeLifeS);
+		TestEqual(TEXT("default linger life"), Bare.LingerLifeX, C.LingerLifeX);
+		TestTrue(TEXT("default pale dust"), Bare.PaleDust.Equals(C.PaleDust, 0.002f));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxDustTest, "Contention.Vfx.DustColour",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxDustTest::RunTest(const FString&)
+{
+	// T-VFX-12: linear RGB, +- 0.002 per channel.
+	FConfig C;
+	if (!LoadShipped(*this, C))
+	{
+		return false;
+	}
+	const auto Near = [this](const TCHAR* What, const FLinearColor& Got, const FLinearColor& Want)
+	{
+		TestTrue(FString::Printf(TEXT("%s: got (%.4f, %.4f, %.4f)"), What, Got.R, Got.G, Got.B),
+			FMath::IsNearlyEqual(Got.R, Want.R, 0.002f) && FMath::IsNearlyEqual(Got.G, Want.G, 0.002f)
+				&& FMath::IsNearlyEqual(Got.B, Want.B, 0.002f));
+	};
+	const FLinearColor Open = C.SurfaceOf(TEXT("open")).Colour;
+	Near(TEXT("open #8A7458"), Open, FLinearColor(0.2542f, 0.1746f, 0.0976f));
+	Near(TEXT("pale_dust #C4BCAD"), C.PaleDust, FLinearColor(0.5520f, 0.5029f, 0.4179f));
+	Near(TEXT("open-ground puff, mix 0.5"), ImpactDust(Open, C), FLinearColor(0.4031f, 0.3388f, 0.2577f));
+	Near(TEXT("its blast column, x 0.9"), ColumnSoil(Open, false, C), FLinearColor(0.3628f, 0.3049f, 0.2320f));
+	const FLinearColor Building = C.SurfaceOf(TEXT("building")).Colour;
+	Near(TEXT("building column, x 0.8"), ColumnSoil(Building, true, C), Building * 0.8f);
 	return true;
 }
 
