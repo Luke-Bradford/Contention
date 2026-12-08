@@ -1706,6 +1706,13 @@ class Missiles(unittest.TestCase):
         self.ms["warning_classes"].append("hovercraft")
         self.assertEqual(self.check(), [f"{self.W}.warning_classes: 'hovercraft' is not a unit class"])
 
+    def test_schema_requires_air(self):
+        # missiles_errors reads unit_classes[c]["air"] unguarded: safe because it runs only on a schema-valid
+        # file, and every unit_classes row must have `air`. Pin that, so a schema change can't make it a KeyError.
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertEqual(schema["properties"]["unit_classes"]["additionalProperties"], {"$ref": "#/$defs/classRow"})
+        self.assertIn("air", schema["$defs"]["classRow"]["required"])
+
     def test_warning_class_must_not_be_air(self):
         self.ms["warning_classes"].append("helicopter")
         self.assertEqual(self.check(), [f"{self.W}.warning_classes: 'helicopter' is an air class"])

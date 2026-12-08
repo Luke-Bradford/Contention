@@ -333,7 +333,7 @@ def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
         rng = weapons[w]["range_m"]  # load_rows keeps a row only once range_m has coerced to a number
         if not row["min_range_m"] < rng:                                                 # 3
             errors.append(f"{label}: min_range_m {row['min_range_m']} must be below range_m {rng}")
-    classes = doc["unit_classes"]
+    classes = doc["unit_classes"]  # schema $defs/classRow requires `air` (test: Missiles.test_schema_requires_air)
     for cls in ms["warning_classes"]:                                                    # 4
         if cls not in classes:
             errors.append(f"{where}.warning_classes: '{cls}' is not a unit class")

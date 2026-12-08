@@ -375,11 +375,9 @@ def scenario_errors(s: dict, file_stem: str, folder: str, m: dict, faction_ids: 
             if not (isinstance(face, list) and len(face) == 2
                     and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in face)):
                 errors.append(f"{label}: face must be [x, y] in metres")
-                continue
-            fx, fy = face
-            if not (0 <= fx < size and 0 <= fy < size):
-                errors.append(f"{label}: face ({fx}, {fy}) is outside the map")
-            elif (fx, fy) == (x, y):
+            elif not (0 <= face[0] < size and 0 <= face[1] < size):
+                errors.append(f"{label}: face ({face[0]}, {face[1]}) is outside the map")
+            elif tuple(face) == (x, y):
                 errors.append(f"{label}: face equals at, so it gives no heading")
     if "victory" in s:
         errors += victory_errors(s, where, m)
