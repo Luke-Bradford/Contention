@@ -29,6 +29,24 @@ inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
 struct ScenarioSide; // map.h
 struct MapBuilding;  // map.h
 
+// A squad's garrison state (buildings.md 2). Stored value; append only.
+enum class GarrisonState : std::uint8_t {
+    None = 0,
+    Approaching = 1, // Garrison accepted, walking to door D, nobody inside yet
+    Entering = 2,    // some living members inside, some outside
+    Garrisoned = 3,  // every living member inside
+    Exiting = 4,     // leaving through door X, one man per door interval
+};
+
+// What an exiting squad does once its leader is out (buildings.md 10.1). Stored value; append only.
+enum class ExitOrder : std::uint8_t {
+    Stop = 0,     // hold by the door; halt (take cover) once the last man is out
+    Move = 1,     // the player's Move (point, pace, formation)
+    FallBack = 2, // the player's FallBack, its point fixed when ordered (orders.md 6)
+    Run = 3,      // the broken fall-back of a squad that broke inside (buildings.md 9)
+    Garrison = 4, // Garrison to another building (point, pace): its own approach from the door
+};
+
 struct Squad {
     PlayerId owner = 0;
     std::vector<std::uint32_t> members; // soldier indices, ascending
@@ -91,6 +109,35 @@ struct Squad {
     SmokeSource smokeSource = SmokeSource::None;
     std::uint32_t smokeCharges = 0;
     Tick smokeReadyTick = 0;
+    // Garrisoning (#226, buildings.md 4-10, 12). garrisonBuilding is the building of every state but None
+    // (kNoBuilding then); `door` is D while Approaching / Entering and X while Exiting. One man passes the
+    // door per door interval: not before nextDoorTick. garrisonStartTick: the first entry (reslots count from
+    // it). While Exiting, exitOrder (with exitTarget, exitPace, exitFormation) is what the squad does once
+    // its leader is out; exitStarted says it has begun. Q reuses coverThreat. Hashed unconditionally.
+    GarrisonState garrisonState = GarrisonState::None;
+    std::uint32_t garrisonBuilding = kNoBuilding;
+    CellXY door{};
+    Tick nextDoorTick = 0;
+    Tick garrisonStartTick = 0;
+    ExitOrder exitOrder = ExitOrder::Stop;
+    Vec2 exitTarget{};
+    MovePace exitPace = MovePace::Normal;
+    Formation exitFormation = Formation::Auto;
+    bool exitStarted = false;
+};
+
+// A garrisoned soldier's slot (buildings.md 1, 12): a facade cell of `building` on `floor` (0 = ground).
+struct SoldierSlot {
+    std::uint32_t building = 0;
+    CellXY cell{};
+    std::int32_t floor = 0;
+};
+
+// squadGarrison(s) (buildings.md 12): state, building (kNoBuilding with None) and door (D or X).
+struct SquadGarrison {
+    GarrisonState state = GarrisonState::None;
+    std::uint32_t building = kNoBuilding;
+    CellXY door{};
 };
 
 // One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
@@ -176,7 +223,12 @@ enum class CombatEventType : std::uint8_t {
     // Smoke (#195, combat.md 6.3-6.4): SmokeLaunched (`squad`, `shooter` = the thrower or the vehicle,
     // `smokeSource`, `at` = the ordered point P). OrderDropped also covers a refused Smoke. A cloud starting
     // or ending emits nothing: the presentation reads smokeClouds().
-    SmokeLaunched
+    SmokeLaunched,
+    // Garrisons (#226, buildings.md 12): GarrisonEntered (`squad`, `building`) when every living member is
+    // inside; GarrisonExited (`squad`, `building`) when the last one is out. OrderDropped also covers a
+    // refused Garrison (4, 5.2) and FireMission / Smoke / Face refused while inside (6.4).
+    GarrisonEntered,
+    GarrisonExited
 };
 
 struct CombatEvent {
@@ -192,6 +244,7 @@ struct CombatEvent {
     Vec2 at{};                                       // RoundLaunched, SmokeLaunched: P; Impact: I
     bool indirect = false;                           // Impact: true for an indirect round
     SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
+    std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited
 };
 
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
@@ -375,14 +428,25 @@ class World {
     // Buildings (#225, buildings.md 3 and 12), pure reads. Buildings b = 0 .. buildingCount() - 1 in map file
     // order; none without a grid or WorldConfig::buildings. buildingAt(c): the building whose cell c is, or
     // nullopt. Floors and capacity are static (buildings.md 1); buildingInfo(b) also has b's cells, facade
-    // and door cells. Occupants and owner are 0 / nullopt until the garrison order exists (S2, #201).
+    // and door cells. buildingOccupants(b): living soldiers inside b; buildingOwner(b): their player, or
+    // nullopt when b is empty (one side per building, buildings.md 5.2).
     std::uint32_t buildingCount() const { return buildings_.count(); }
     std::optional<std::uint32_t> buildingAt(CellXY c) const { return buildings_.at(c); }
     std::int32_t buildingFloors(std::uint32_t b) const { return buildings_[b].floors; }
     std::int32_t buildingCapacity(std::uint32_t b) const { return buildings_[b].capacity; }
     const BuildingInfo& buildingInfo(std::uint32_t b) const { return buildings_[b]; }
-    std::uint32_t buildingOccupants(std::uint32_t) const { return 0; }
-    std::optional<PlayerId> buildingOwner(std::uint32_t) const { return std::nullopt; }
+    std::uint32_t buildingOccupants(std::uint32_t b) const;
+    std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
+    // Garrisons (#226, buildings.md 12), pure reads. soldierSlot(i): the slot soldier i holds, nullopt when
+    // it is not inside a building (the dead hold none). A soldier inside stands at its slot cell's centre.
+    std::optional<SoldierSlot> soldierSlot(std::uint32_t i) const {
+        if (slotBuilding_[i] == kNoBuilding) return std::nullopt;
+        return SoldierSlot{slotBuilding_[i], {slotX_[i], slotY_[i]}, slotFloor_[i]};
+    }
+    SquadGarrison squadGarrison(std::uint32_t s) const {
+        const Squad& q = squads_[s];
+        return {q.garrisonState, q.garrisonBuilding, q.door};
+    }
 
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
@@ -467,6 +531,35 @@ class World {
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
     bool coverWalkClear(CellXY at, CellXY c) const;
     void releaseCover(const Squad& s); // 11.5: a move order gives cover up
+    // 11.3 rules 1-2 (the most suppressed member's lastThreat; the nearest spotted enemy), or nullopt.
+    std::optional<Vec2> seenThreat(const Squad& s, Vec2 centroid) const;
+    // 11.3 rules 1-4: seenThreat, else the start-zone guess, else the heading guess (`guessed` set for 3-4).
+    Vec2 threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const;
+    // Garrisons (#226, buildings.md 4-11); in garrison.cpp.
+    bool inside(std::uint32_t i) const { return slotBuilding_[i] != kNoBuilding; }
+    // Some member is inside a building (states Entering, Garrisoned, Exiting).
+    static bool hasInside(const Squad& s) {
+        return s.garrisonState == GarrisonState::Entering || s.garrisonState == GarrisonState::Garrisoned ||
+               s.garrisonState == GarrisonState::Exiting;
+    }
+    void orderGarrison(const Command& cmd); // 4, after the ownership check
+    // The door cell of b nearest `from` (squared cell distance; ties lower y, then lower x).
+    CellXY nearestDoor(std::uint32_t b, CellXY from) const;
+    void beginApproach(std::uint32_t squad, std::uint32_t b, MovePace pace); // 4: walk to D
+    void cancelApproach(Squad& s); // an Approaching squad given another order, halted or broken: state None
+    // 10.1: start (or re-aim) the exit with `order` stored; the order starts at once if the leader is out.
+    void startExit(std::uint32_t squad, ExitOrder order, Vec2 target, MovePace pace, Formation formation);
+    void beginExitOrder(std::uint32_t squad);          // 10.2: the leader is out, the stored order starts
+    void updateGarrisons();                            // 11 step 8a-c, after movement
+    void exitStep(std::uint32_t squad);                // 10.2
+    void entryStep(std::uint32_t squad);               // 5.1
+    bool firstEntryRefused(std::uint32_t squad) const; // 5.2
+    void takeSlot(std::uint32_t soldier, std::uint32_t b, CellXY cell, std::int32_t floor);
+    void leaveSlot(std::uint32_t soldier);
+    // 6.2: the slots of b in squad s's slot order against Qc, into slotOrder_.
+    void buildSlotOrder(std::uint32_t b, CellXY qc);
+    void reslot(std::uint32_t squad); // 6.3 steps 2-4 against the squad's current Q
+    void emitGarrison(CombatEventType type, std::uint32_t squad, std::uint32_t b);
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
     // counter. In victory.cpp; a no-op without WorldConfig::victory or once the outcome is set.
     void updateVictory();
@@ -537,6 +630,16 @@ class World {
     // Taking cover (#173): the soldier's cover cell, valid while hasCover_; hashed with the grid.
     std::vector<std::int32_t> coverX_, coverY_;
     std::vector<std::uint8_t> hasCover_;
+    // Garrisons (#226, buildings.md 12): the slot a soldier holds (building kNoBuilding = not inside; the
+    // dead hold none). Hashed unconditionally.
+    std::vector<std::uint32_t> slotBuilding_;
+    std::vector<std::int32_t> slotX_, slotY_, slotFloor_;
+    // Slot scratch (not hashed): one building's slots in a squad's slot order (6.2), rebuilt on every use.
+    struct SlotRef {
+        CellXY cell{};
+        std::int32_t floor = 0;
+    };
+    std::vector<SlotRef> slotOrder_;
     // Cover scratch, empty or zero between steps (not hashed): 1 per squad that halted this step (stopSquad
     // or arrival), the reserved cover cells of one halt (sorted keys), and the candidate offsets within
     // take_cover.radius_cells in tie order (dx^2 + dy^2, then dy, then dx), built once from the rules.

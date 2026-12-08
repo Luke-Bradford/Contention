@@ -5,7 +5,7 @@
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
-//          [--ai P[,P] [--ai-level NAME]] [--passive P]
+//          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE]
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
@@ -28,6 +28,14 @@
 // per commander and, with a victory scenario, "ai points": every capture (id:player@tick) and neutralisation
 // (id:-@tick) in order. --passive P (with --scenario) sends SetFireMode HoldFire to all of P's scenario
 // squads on tick 0 (opponent-ai.md T-AI-1, T-AI-2).
+// --village MODE (with --map-file data/maps/greybox_01/map.json, no --scenario; #226, buildings.md tuning
+// ask) garrisons three northern village buildings with player 0 (ADC: a rifle squad in village_house_3, one
+// in village_church, the weapons team in village_workshop; Garrison on tick 1) and attacks them from the
+// north with player 1 (EDP): MODE 1 two rifle squads; MODE 2 also an HMG vehicle and a heavy mortar section.
+// The garrisons walk in from the south (all in by about tick 2,400 on seed 1); the attackers wait at the
+// north edge on hold fire until tick 2400, then advance to y = 690 (about 100 m from the houses) firing at
+// will, and the mortar shells the three buildings in turn (ticks 3000, 4500, 6000). Prints a "village" line:
+// garrison entries, exits and breaks of player 0's squads, and its men still inside on the last tick.
 
 #include <algorithm>
 #include <chrono>
@@ -49,6 +57,87 @@
 
 using namespace simcore;
 
+namespace {
+
+// --village (see the header): false, queuing nothing, if a unit or building is missing.
+bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>& buildings,
+                   std::uint32_t mode) {
+    const auto centreOf = [&](const char* id) -> std::optional<Vec2> {
+        for (const MapBuilding& b : buildings)
+            if (b.id == id) {
+                Vec2 sum{};
+                for (const MapPoint& p : b.polygon)
+                    sum = sum + Vec2{Scalar(p.x), Scalar(p.y)};
+                return sum * (Scalar(1) / Scalar(b.polygon.size()));
+            }
+        return std::nullopt;
+    };
+    struct Force {
+        PlayerId player;
+        const char* unit;
+        Vec2 at;
+        bool heavy; // MODE 2 only
+    };
+    static constexpr Force kForces[] = {
+        {0, "adc_rifle_squad", {470, 410}, false},  {0, "adc_rifle_squad", {513, 410}, false},
+        {0, "adc_mg_team", {556, 410}, false},      {1, "edp_rifle_squad", {470, 1000}, false},
+        {1, "edp_rifle_squad", {530, 1000}, false}, {1, "edp_ltv", {500, 1005}, true},
+        {1, "edp_mortar_team", {500, 1015}, true},
+    };
+    const char* const homes[] = {"village_house_3", "village_church", "village_workshop"};
+    std::vector<Vec2> targets;
+    for (const char* h : homes) {
+        const auto c = centreOf(h);
+        if (!c) return false;
+        targets.push_back(*c);
+    }
+    std::vector<std::uint32_t> types;
+    for (const Force& f : kForces) {
+        const auto u = d.unitIndex(f.unit);
+        if (!u) return false;
+        types.push_back(*u);
+    }
+    auto squad = static_cast<std::uint32_t>(w.squads().size());
+    for (std::size_t k = 0; k < std::size(kForces); ++k) {
+        const Force& f = kForces[k];
+        if (f.heavy && mode < 2) continue;
+        w.submit({.player = f.player, .type = CommandType::SpawnSquad, .target = f.at, .unitType = types[k]});
+        if (f.player == 0) {
+            w.submit({.tick = 1,
+                      .player = 0,
+                      .type = CommandType::Garrison,
+                      .squad = squad,
+                      .target = targets[k]});
+        } else if (std::strcmp(f.unit, "edp_mortar_team") == 0) {
+            for (std::size_t t = 0; t < targets.size(); ++t)
+                w.submit({.tick = Tick(3000 + 1500 * t),
+                          .player = 1,
+                          .type = CommandType::FireMission,
+                          .squad = squad,
+                          .target = targets[t]});
+        } else {
+            w.submit({.player = 1,
+                      .type = CommandType::SetFireMode,
+                      .squad = squad,
+                      .fireMode = FireMode::HoldFire});
+            w.submit({.tick = 2400,
+                      .player = 1,
+                      .type = CommandType::Move,
+                      .squad = squad,
+                      .target = {f.at.x, 690}});
+            w.submit({.tick = 2400,
+                      .player = 1,
+                      .type = CommandType::SetFireMode,
+                      .squad = squad,
+                      .fireMode = FireMode::FireAtWill});
+        }
+        ++squad;
+    }
+    return true;
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
@@ -56,7 +145,7 @@ int main(int argc, char** argv) {
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::uint32_t> smokeAt;
     std::optional<std::string> aiArg, aiLevel;
-    std::optional<std::uint32_t> passive;
+    std::optional<std::uint32_t> passive, village;
     bool demo = false, duel = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
@@ -81,6 +170,8 @@ int main(int argc, char** argv) {
             aiLevel = argv[i + 1];
         else if (!std::strcmp(k, "--passive"))
             passive = std::uint32_t(v);
+        else if (!std::strcmp(k, "--village"))
+            village = std::uint32_t(v);
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--duel"))
@@ -166,6 +257,10 @@ int main(int argc, char** argv) {
             scenario = std::move(loaded.scenario);
         }
     }
+    if (village && (mapFile.empty() || scenario || *village < 1 || *village > 2)) {
+        std::fprintf(stderr, "--village needs --map-file, no --scenario, and MODE 1 or 2\n");
+        return 2;
+    }
     if (passive && (!scenario || *passive > 255)) {
         std::fprintf(stderr, "--passive needs --scenario and a player id\n");
         return 2;
@@ -209,6 +304,10 @@ int main(int argc, char** argv) {
              .sides = scenario ? &scenario->sides : nullptr,
              .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr});
     if (!mapFile.empty()) {
+        if (village && !submitVillage(w, *tables, loadedMap.map->buildings, *village)) {
+            std::fprintf(stderr, "--village needs map 01's village buildings and the ADC / EDP units\n");
+            return 1;
+        }
         if (scenario) submitScenario(w, *scenario);
         if (advance) submitScenarioAdvance(w, *scenario, *advance);
         if (passive)
@@ -235,7 +334,8 @@ int main(int argc, char** argv) {
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
-                neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0;
+                neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
+                gExited = 0, gBroken = 0;
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -280,6 +380,11 @@ int main(int argc, char** argv) {
             impacts += e.type == CombatEventType::Impact;
             smokes += e.type == CombatEventType::SmokeLaunched;
             smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
+            if (village && w.squads()[e.squad].owner == 0) { // #226: player 0's garrisons
+                gEntered += e.type == CombatEventType::GarrisonEntered;
+                gExited += e.type == CombatEventType::GarrisonExited;
+                gBroken += e.type == CombatEventType::SquadBroken;
+            }
         }
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
@@ -293,6 +398,13 @@ int main(int argc, char** argv) {
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
         std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
         if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
+        if (village) {                                                             // #226
+            std::size_t inside = 0;
+            for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+                inside += w.soldierSlot(i).has_value() && w.soldierOwner(i) == 0;
+            std::printf("village entered %zu exited %zu broken %zu inside %zu\n", gEntered, gExited, gBroken,
+                        inside);
+        }
         // Losses per player (#173: the take-cover ablation counts the defenders' dead).
         std::vector<std::size_t> dead;
         for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {

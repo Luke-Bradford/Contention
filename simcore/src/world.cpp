@@ -173,6 +173,8 @@ void World::step() {
     updateCombat(); // steps 3-6: cooldowns, targets, shots, damage and suppression gains
     updateSuppression();
     updateMovement();
+    updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
+    takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
 }
@@ -207,6 +209,13 @@ void World::apply(const Command& cmd) {
         // matters once the squad moves, and the next Move sets it again.
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
             static_cast<std::size_t>(cmd.pace) < kMovePaceCount) {
+            Squad& s = squads_[cmd.squad];
+            if (hasInside(s)) { // buildings.md 6.4: out first, then the Move
+                endMission(s, true);
+                startExit(cmd.squad, ExitOrder::Move, cmd.target, cmd.pace, cmd.formation);
+                break;
+            }
+            cancelApproach(s);
             squads_[cmd.squad].pace = cmd.pace;
             squads_[cmd.squad].fallingBack = false; // orders.md 6: a Move ends a fall-back
             endMission(squads_[cmd.squad], true);   // indirect-fire.md 3.1: the tube moved
@@ -215,6 +224,14 @@ void World::apply(const Command& cmd) {
         break;
     case CommandType::Stop:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            // buildings.md 6.4: a garrison is already "in cover" (no effect, no event); an exiting squad
+            // stores the Stop (it halts by the door once out).
+            const GarrisonState g = squads_[cmd.squad].garrisonState;
+            if (g == GarrisonState::Entering || g == GarrisonState::Garrisoned) break;
+            if (g == GarrisonState::Exiting) {
+                startExit(cmd.squad, ExitOrder::Stop, {}, MovePace::Normal, Formation::Auto);
+                break;
+            }
             // orders.md 4.3: the player's Stop clears the focus. A contact halt (3 rule 4, "as if it got
             // Stop") calls stopSquad() only and keeps it: a careful squad halts to fight what it was told to
             // engage (lead ruling, #119).
@@ -250,11 +267,21 @@ void World::apply(const Command& cmd) {
             orderFallBack(cmd);
         }
         break;
+    // buildings.md 6.4: no mortars under a roof, no grenades from windows (while any member is inside).
     case CommandType::FireMission:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFireMission(cmd);
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            if (hasInside(squads_[cmd.squad])) return dropOrder(cmd);
+            orderFireMission(cmd);
+        }
         break;
     case CommandType::Smoke:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderSmoke(cmd);
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+            if (hasInside(squads_[cmd.squad])) return dropOrder(cmd);
+            orderSmoke(cmd);
+        }
+        break;
+    case CommandType::Garrison:
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderGarrison(cmd);
         break;
     }
 }
@@ -283,7 +310,15 @@ void World::orderFace(const Command& cmd) {
                 p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
     const std::optional<ChassisParams> chassis = chassisFor(s.leader);
     if (valid && chassis && chassis->minTurnRadius > 0) valid = false; // wheeled: cannot pivot
+    // buildings.md 6.4: an exiting squad cannot turn; a garrison (Entering, Garrisoned) turns its windows:
+    // Q = the point, reslot now (6.3).
+    if (valid && s.garrisonState == GarrisonState::Exiting) valid = false;
     if (!valid) return dropOrder(cmd);
+    if (hasInside(s)) {
+        s.coverThreat = p;
+        s.hasCoverThreat = true;
+        return reslot(cmd.squad);
+    }
     stopSquad(cmd.squad);
     s.heading = (p - lead) * (Scalar(1) / std::sqrt(dSq));
     if (chassis) {
@@ -313,10 +348,14 @@ void World::orderFallBack(const Command& cmd) {
         const Vec2 d = *centroid - soldierPosition(t);
         if (const Scalar len = length(d); len > 0) away = d * (Scalar(1) / len);
     }
+    const Vec2 point = *centroid + away * rules_->suppression.fallbackM;
+    if (hasInside(s)) // buildings.md 6.4: out first; the run's point is fixed now
+        return startExit(cmd.squad, ExitOrder::FallBack, clampToMap(point), MovePace::Fast, s.formation);
+    cancelApproach(s);
     s.pace = MovePace::Fast;
     s.focusSquad = kNoSquad;
     s.fallingBack = true;
-    orderMove(cmd.squad, *centroid + away * rules_->suppression.fallbackM, s.formation);
+    orderMove(cmd.squad, point, s.formation);
 }
 
 std::optional<Vec2> World::centroidOf(const Squad& s) const {
@@ -366,6 +405,7 @@ const PaceRule* World::paceRule(const Squad& s) const {
 
 void World::stopSquad(std::uint32_t squadIndex) {
     Squad& s = squads_[squadIndex];
+    cancelApproach(s); // buildings.md 4, 16: any halt (Stop, Face, FireMission, MoveFailed, contact) ends it
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
     s.fallingBack = false;   // orders.md 6: the run ends with the move
@@ -461,6 +501,10 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         coverX_.push_back(0);
         coverY_.push_back(0);
         hasCover_.push_back(0);
+        slotBuilding_.push_back(kNoBuilding);
+        slotX_.push_back(0);
+        slotY_.push_back(0);
+        slotFloor_.push_back(0);
         pendingDamage_.push_back(0);
         lastHitBy_.push_back(kNoTarget);
         pendingSupp_.push_back(0);
@@ -702,11 +746,38 @@ std::uint32_t World::soldierCoverRank(std::uint32_t i) const {
 // formations.md 11.2: squads that halted this step take cover in squad index order, once movement is done (so
 // a squad that halted and was ordered on again in the same step, such as a Stop and then a break, is
 // skipped).
+// A squad with men inside a building that is Entering or Garrisoned never takes cover
+// (buildings.md 5.2, 7.3): its stragglers walk to the door, and a halt there (a rally) must not re-guess its
+// Q.
 void World::takeCoverAfterHalts() {
     if (rules_ && config_.grid)
         for (std::uint32_t si = 0; si < squads_.size(); ++si)
-            if (halted_[si] && !squads_[si].moving) takeCover(si);
+            if (halted_[si] && !squads_[si].moving && squads_[si].garrisonState != GarrisonState::Entering &&
+                squads_[si].garrisonState != GarrisonState::Garrisoned)
+                takeCover(si);
     std::fill(halted_.begin(), halted_.end(), std::uint8_t(0));
+}
+
+// formations.md 11.3 rule 1: the most suppressed living member (value > 0) with a lastThreat, ties the lower
+// index; rule 2: the living enemy ground soldier spotted by the side nearest the centroid, ties lower index.
+std::optional<Vec2> World::seenThreat(const Squad& s, Vec2 centroid) const {
+    std::uint32_t top = kNoSoldier;
+    for (const auto m : s.members)
+        if (hp_[m] > 0 && supp_[m] > 0 && hasThreat_[m] && (top == kNoSoldier || supp_[m] > supp_[top]))
+            top = m;
+    if (top != kNoSoldier) return Vec2{threatX_[top], threatY_[top]};
+    if (const std::uint32_t near = nearestSpottedEnemy(s.owner, centroid); near != kNoSoldier)
+        return soldierPosition(near);
+    return std::nullopt;
+}
+
+Vec2 World::threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
+    guessed = false;
+    if (const auto seen = seenThreat(s, centroid)) return *seen;
+    guessed = true;
+    if (const auto zone = zoneThreat(s.owner, centroid))
+        return *zone;                                           // rule 3: toward the enemy's start zone
+    return centroid + s.heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
 }
 
 void World::takeCover(std::uint32_t si) {
@@ -714,31 +785,16 @@ void World::takeCover(std::uint32_t si) {
     const CombatRules& rules = *rules_;
     const GameplayGrid& grid = *config_.grid;
     Vec2 sum{};
-    std::uint32_t count = 0, top = kNoSoldier;
+    std::uint32_t count = 0;
     for (const auto m : s.members) {
         if (hp_[m] <= 0) continue;
         sum = sum + soldierPosition(m);
         ++count;
-        // 11.3 rule 1: the most suppressed living member (value > 0) with a lastThreat; ties the lower index.
-        if (supp_[m] > 0 && hasThreat_[m] && (top == kNoSoldier || supp_[m] > supp_[top])) top = m;
     }
     if (count == 0) return;
     const Vec2 centroid = sum * (Scalar(1) / static_cast<Scalar>(count));
     bool guessed = false;
-    if (top != kNoSoldier) {
-        s.coverThreat = {threatX_[top], threatY_[top]};
-    } else {
-        // Rule 2: the living enemy ground soldier spotted by the side nearest the centroid; ties lower index.
-        if (const std::uint32_t near = nearestSpottedEnemy(s.owner, centroid); near != kNoSoldier) {
-            s.coverThreat = soldierPosition(near);
-        } else if (const auto zone = zoneThreat(s.owner, centroid)) { // rule 3: toward the enemy's start zone
-            s.coverThreat = *zone;
-            guessed = true;
-        } else { // rule 4: a guess along the way the squad was going
-            s.coverThreat = centroid + s.heading * rules.takeCoverGuessAheadM;
-            guessed = true;
-        }
-    }
+    s.coverThreat = threatPoint(s, centroid, guessed);
     s.hasCoverThreat = true;
     const CellXY q = cellOf(s.coverThreat);
 
@@ -753,7 +809,8 @@ void World::takeCover(std::uint32_t si) {
     };
 
     for (const auto m : s.members) {
-        if (hp_[m] <= 0 || !rules.classSight(classOf(m)).usesCover) continue;
+        // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
+        if (hp_[m] <= 0 || inside(m) || !rules.classSight(classOf(m)).usesCover) continue;
         // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
         // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
         // Checked anyway: erasing end() or a different key would be undefined or wrong.
@@ -815,6 +872,22 @@ void World::updateFormations() {
         Squad& s = squads_[si];
         const std::uint32_t was = s.leader;
         refreshLeader(s);
+        // buildings.md 5.2: an Entering squad's men outside walk to door D; one whose straight walk there is
+        // not clear follows the approach path's breadcrumbs instead (#143 rule a), so a building or wall
+        // between him and D cannot hold him outside for ever.
+        if (s.garrisonState == GarrisonState::Entering) {
+            const Vec2 d = GameplayGrid::cellCentre(std::uint32_t(s.door.x), std::uint32_t(s.door.y));
+            for (const auto m : s.members)
+                if (hp_[m] > 0 && !inside(m)) {
+                    const Vec2 goal = followerGoal(s, m, d);
+                    goalX_[m] = goal.x;
+                    goalY_[m] = goal.y;
+                }
+            continue;
+        }
+        // buildings.md 10.2: an exiting squad whose leader is still inside holds (exitStep paths from him
+        // once he is out).
+        if (s.leader != kNoSoldier && inside(s.leader)) continue;
         // A new leader on a path move (#143) may stand where the old path is no straight walk away (behind
         // a wall the old leader had already passed): the move is re-ordered from the new leader, so it
         // waits for a fresh path. Gridless moves need nothing (the leader walks straight anyway).
@@ -849,7 +922,8 @@ void World::updateFormations() {
         const Vec2 predicted = lead + s.heading * ahead;
         std::uint32_t slot = 1;
         for (auto m : s.members) {
-            if (m == s.leader || hp_[m] <= 0) continue;
+            if (m == s.leader || hp_[m] <= 0 || inside(m))
+                continue; // men inside: skipped (buildings.md 10.2)
             const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
@@ -874,7 +948,7 @@ void World::updateMovement() {
         moved_[i] = 0;
     std::fill(blocked_.begin(), blocked_.end(), std::uint8_t(0));
     for (std::uint32_t i = 0; i < n; ++i) {
-        if (hp_[i] <= 0) continue; // the dead stay where they fell
+        if (hp_[i] <= 0 || inside(i)) continue; // the dead stay where they fell; buildings.md 6.1
         const Scalar wasX = posX_[i], wasY = posY_[i];
         moveOne(i, baseStep, arriveSq);
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
@@ -888,7 +962,8 @@ void World::updateMovement() {
         if (s.pathTicket != 0 || s.pathNext + 1 < s.path.size()) continue;
         bool arrived = true;
         for (auto m : s.members) {
-            if (hp_[m] > 0 && !atGoal(m) && !(m != s.leader && blocked_[m])) {
+            // buildings.md 10.2: an exiting squad's move cannot end while a man is still inside.
+            if (hp_[m] > 0 && (inside(m) || (!atGoal(m) && !(m != s.leader && blocked_[m])))) {
                 arrived = false;
                 break;
             }
@@ -901,7 +976,6 @@ void World::updateMovement() {
             s.setUpTick = tick_;   // indirect-fire.md 3.2
         }
     }
-    takeCoverAfterHalts();
 }
 
 // One living soldier's movement for this tick: the vehicle mover, or a walk towards its goal.
@@ -1196,6 +1270,7 @@ void World::applyDamage() {
             hp_[j] = 0;
             target_[j] = kNoTarget;
             hasCover_[j] = 0; // formations.md 11.5: the dead reserve nothing
+            leaveSlot(j);     // buildings.md 1: occupants are living soldiers
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, weapon_[lastHitBy_[j]]});
             deaths_.push_back(j);
         }
@@ -1356,11 +1431,15 @@ void World::updateSuppression() {
                                .target = kNoSoldier,
                                .weapon = kNoWeapon,
                                .squad = si});
+            cancelApproach(s); // buildings.md 16: the built fall-back runs
             if (s.hasRunFrom) fallBack(si);
         } else if (s.broken && mean < sr.brokenExitMean) {
             s.broken = false;
             s.hasRunFrom = false;
             s.runFrom = {};
+            // buildings.md 9: a squad that rallies while still running out of a building finishes the exit
+            // and then halts by the door (its run ends now, as for any rally).
+            if (s.garrisonState == GarrisonState::Exiting) s.exitOrder = ExitOrder::Stop;
             stopSquad(si);
             events_.push_back({.type = CombatEventType::SquadRallied,
                                .shooter = kNoSoldier,
@@ -1382,8 +1461,12 @@ void World::fallBack(std::uint32_t si) {
     const Vec2 away = centroid - s.runFrom;
     const Scalar len = length(away);
     if (len <= 0) return;
+    const Vec2 point = centroid + away * (rules_->suppression.fallbackM / len);
+    // buildings.md 9: a squad that breaks with men inside runs out first: the fall-back is its stored order
+    // (computed now, from the centroid of every living member, the men inside at their slots).
+    if (hasInside(s)) return startExit(si, ExitOrder::Run, clampToMap(point), s.pace, s.formation);
     // orderMove() clamps the destination into the map's edge cell centres and paths it (#143).
-    orderMove(si, centroid + away * (rules_->suppression.fallbackM / len), s.formation);
+    orderMove(si, point, s.formation);
 }
 
 // Nearest living enemy ground unit within range that the shooter may engage (spotted by its side, in its
@@ -1641,6 +1724,27 @@ std::uint64_t World::stateHash() const {
         h.add(s.heading.x);
         h.add(s.heading.y);
         h.add(static_cast<std::uint8_t>(s.formation));
+    }
+    // Garrisons (#226, buildings.md 12): hashed unconditionally, so every reference hash moves once with S2.
+    for (std::size_t i = 0; i < posX_.size(); ++i) {
+        h.add(slotBuilding_[i]);
+        h.add(slotX_[i]);
+        h.add(slotY_[i]);
+        h.add(slotFloor_[i]);
+    }
+    for (const auto& s : squads_) {
+        h.add(static_cast<std::uint8_t>(s.garrisonState));
+        h.add(s.garrisonBuilding);
+        h.add(s.door.x);
+        h.add(s.door.y);
+        h.add(s.nextDoorTick);
+        h.add(s.garrisonStartTick);
+        h.add(static_cast<std::uint8_t>(s.exitOrder));
+        h.add(s.exitTarget.x);
+        h.add(s.exitTarget.y);
+        h.add(static_cast<std::uint8_t>(s.exitPace));
+        h.add(static_cast<std::uint8_t>(s.exitFormation));
+        h.add(static_cast<std::uint8_t>(s.exitStarted));
     }
     return h.value();
 }
