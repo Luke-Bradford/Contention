@@ -154,6 +154,26 @@
     "cover": {"hit_mult": 0.4, "block_chance": 0.6, "block_pen": 2, "supp_mult": 0.4, "recovery_mult": 2.5},
     "he_exposure": {"inside": 0.6, "outside": 0.15}
   },
+  "building_damage": {
+    "doc": "docs/design/buildings.md section 19 (#267). Designed, not built: buildings stay indestructible until the sim issue lands.",
+    "points_per_cell_floor": 1,
+    "structure_per_hit": {
+      "mortar_81": 8, "mortar_120": 24, "mortar_120_guided": 24, "howitzer_152": 45, "howitzer_155": 45,
+      "rocket_122": 40, "agl_40": 0, "cannon_105": 20, "cannon_120": 20, "cannon_125": 20
+    },
+    "states": [
+      {"id": "intact", "min_pct": 0, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},
+      {"id": "light", "min_pct": 15, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},
+      {"id": "structural", "min_pct": 40, "floors_lost": 1, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 20,
+       "cover": {"hit_mult": 0.45, "block_chance": 0.5, "block_pen": 2, "supp_mult": 0.45, "recovery_mult": 2.5},
+       "he_inside": 0.7},
+      {"id": "partial_collapse", "min_pct": 70, "floors_lost": 0, "floors_cap": 1, "capacity_pct": 50, "collapse_kill": 0.2, "collapse_supp": 40,
+       "cover": {"hit_mult": 0.5, "block_chance": 0.4, "block_pen": 2, "supp_mult": 0.5, "recovery_mult": 2.0},
+       "he_inside": 0.8},
+      {"id": "ruined", "min_pct": 100, "collapse_kill": 0.5, "collapse_supp": 60}
+    ],
+    "ruin": {"cover": "heavy", "concealment": 0.5, "opacity": 0.5, "peek": true, "mult_foot": 3.0, "mult_wheeled": 0, "mult_tracked": 3.0}
+  },
   "ai": {
     "default_level": "normal",
     "aggression_curve": {"assault_ratio": [2.0, 1.0], "threat_cost_m": [80.0, 0.0]},

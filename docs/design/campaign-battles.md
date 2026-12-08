@@ -44,7 +44,7 @@ Only these; everything else about the campaign is later work.
 | | `posts[]` | `id`, `name`, `at`, `radius_m`, `key` (bool): authored per map, like scenario points |
 | | `neighbours[]` | `region`, `edge` (the edge of this region's map that faces it), `border_at` (a point on that edge where the road crosses; default the edge midpoint) |
 | | `contested` | true after a stalemate (§9.3): both sides still have units in it |
-| | `map_state` | what persists on this map between battles: field works (§4.3), building damage (#267), post owners and meters |
+| | `map_state` | what persists on this map between battles: field works (§4.3), building damage points per building (`buildings.md` §19.10, #267), post owners and meters |
 | army | `id`, `owner`, `player`, `region` | |
 | | `prep_turns` | full turns this army has stood in this region without moving or fighting a battle it lost (§4.3) |
 | | `border_m` | when next to a battle: its road distance to the shared border, in metres (§6.2) |
@@ -318,7 +318,7 @@ Same model: an asset with `sorties` instead of rounds, a call delay and an attac
 | per unit `uid` | status: `on_map`, `withdrawn` (+ edge), `destroyed`, `captured`, `not_arrived`; men alive; `ammo` now; distance driven; vehicle state (hp, immobilised, the `vehicles.md` §8 flags); position (if on map) |
 | per asset `uid` | `rounds` left |
 | posts | owner and meter `m` of each |
-| map state | fighting positions (cells), sandbag lines, building damage (#267) |
+| map state | fighting positions (cells), sandbag lines, building damage: `buildings[]` of `{id, damage}` for every building with damage > 0 (`buildings.md` §19.10, #267) |
 
 **At the end, units still on the map:**
 - the winner's, and both sides' in a draw: stay, status `on_map`, keep their position as `pos`;
@@ -455,6 +455,7 @@ example `battle_assault_example.json` is §5.3's map 01 assault. Fields:
 | `support[]` | `uid`, `player`, `unit`, `rounds`, `fire_from` (F, may be outside the map) |
 | `works[]` | `player`, `kind` (`sandbag`), `line` |
 | `positions[]` | fighting-position points carried in `map_state` from earlier battles (cells: point div 2) |
+| `buildings[]` | optional: `id`, `damage` (points) of each damaged building, carried in `map_state` (`buildings.md` §19.10, #267) |
 | `intel[]` | attacker ghosts: `uid` of the defender unit, `at` |
 
 The sim never computes §4 or §6.2: the campaign writes their results into the file, so the sim side is a
