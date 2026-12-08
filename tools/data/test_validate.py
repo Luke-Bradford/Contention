@@ -1138,6 +1138,7 @@ class BuildingDamage(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([ln for ln in lines if ln.startswith("  -")],
                          [f"  - {self.B}: buildings[0]: 'no_such_house' is not a building of map 'greybox_01'"])
+
         def bad_map(data):  # a schema-invalid map.json skips its battle files (no cross-check on a bad map)
             edit("no_such_house", 10)(data)
             path = data / "maps" / "greybox_01" / "map.json"
