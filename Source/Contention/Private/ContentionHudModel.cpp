@@ -209,6 +209,32 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 	return TEXT("Hold");
 }
 
+FString MountLabel(EMount Mount, int32 Aboard, int32 Living, const FString& Carrier, bool bSmall)
+{
+	switch (Mount)
+	{
+	case EMount::Mounting:
+		return bSmall ? FString(TEXT("Mount")) : FString::Printf(TEXT("Mounting %d/%d"), Aboard, Living);
+	case EMount::Aboard:
+		return bSmall ? FString(TEXT("Abrd")) : FString::Printf(TEXT("Aboard %s"), *Carrier);
+	case EMount::Dismounting:
+		return bSmall ? FString(TEXT("Dism")) : FString::Printf(TEXT("Dismounting %d aboard"), Aboard);
+	case EMount::None:
+		break;
+	}
+	return FString();
+}
+
+FString SeatsBadge(int32 Aboard, int32 Seats)
+{
+	return FString::Printf(TEXT("%d/%d"), Aboard, Seats);
+}
+
+bool MountFull(int32 RidersLiving, int32 Aboard, int32 Seats)
+{
+	return RidersLiving > FMath::Max(0, Seats - Aboard);
+}
+
 EMoveLine MoveLineFor(const FOrderInputs& In)
 {
 	if (In.bFallingBack || In.bBroken)
