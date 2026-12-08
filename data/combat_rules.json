@@ -211,7 +211,8 @@
         "stalemate_after_s": 600.0,
         "ride_max_m": 150.0,
         "ride_min_m": 200.0,
-        "ride_wait_s": 90.0
+        "ride_wait_s": 90.0,
+        "breach_max_m": 150.0
       }
     }
   },
@@ -251,5 +252,20 @@
       "edp_sniper": {"spot_range_m": 600, "stationary_posture": 0.30},
       "scu_raid_group": {"spot_range_m": 600}
     }
+  },
+  "breach": {
+    "weapon": "breach_charge",
+    "charges": 3,
+    "reach_m": 2.5,
+    "place_s": 15.0,
+    "fuse_s": 15.0,
+    "give_up_s": 45.0,
+    "standoff_m": 20.0,
+    "gap_half_cells": 1,
+    "inner_m": 2.0,
+    "outer_m": 8.0,
+    "supp_radius_m": 25.0,
+    "vehicle_hit_m": 1.0,
+    "building_points": 30
   }
 }

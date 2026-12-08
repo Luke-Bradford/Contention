@@ -233,6 +233,7 @@ set at I. Direct HE at `t₀ + t_f + delay(I)`, indirect at `t₀ + delay(I)`. H
 | Weapons | Set | level_db | B₁ / B₂ / B₃ m | max_m |
 | --- | --- | --- | --- | --- |
 | `agl_40` | `blast_small` | +4 | 40 / 250 / 800 | 2,000 |
+| `breach_charge` (`engineers.md` §2.3; its blast event comes with sim #448) | `blast_medium` | +8 | 80 / 500 / 2,000 | 6,000 |
 | `cannon_105/120/125`, `mortar_81` | `blast_medium` | +10 | 80 / 500 / 2,000 | 6,000 |
 | `mortar_120`, `mortar_120_guided` | `blast_large` | +13 | 100 / 700 / 2,500 | 8,000 |
 | `rocket_122` | `blast_heavy` | +15 | 150 / 1,000 / 4,000 | 12,000 |

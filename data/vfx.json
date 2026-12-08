@@ -59,6 +59,7 @@
   },
   "blasts": {
     "agl_40":            {"flash_m": 1.5, "column_m": 3,  "column_s": 1.5, "ring_m": 4,  "decal_m": 0.8, "decal_s": 30,  "shake": 0.05, "shake_radius_m": 60,  "shake_s": 0.4},
+    "breach_charge":     {"flash_m": 2.5, "column_m": 6,  "column_s": 2.5, "ring_m": 8,  "decal_m": 2.0, "decal_s": 300, "shake": 0.2,  "shake_radius_m": 150, "shake_s": 0.5},
     "cannon_105":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
     "cannon_120":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
     "cannon_125":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
