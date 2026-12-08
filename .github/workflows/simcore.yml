@@ -62,6 +62,9 @@ jobs:
           # Garrison (#226, PR #259): the village scenario sends Garrison, so enter/exit, occupancy and firing from
           # buildings are compared too (buildings.md).
           "$DIR/simcli" --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600 | tee simcli-village.txt
+          # Breach (#448, engineers.md 14.1, T-ENG-12): ADC engineers blow a second crossing in the y 300 hedge, so
+          # charge placing, the blast and the gap cells are compared too.
+          "$DIR/simcli" --seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario slice --breach 400,301 --ticks 4800 | tee simcli-breach.txt
           # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
           # values (the compare job's ' $' check is a second guard).
           hash_line() {
@@ -83,6 +86,7 @@ jobs:
             hash_line simcli-slice simcli-slice.txt 'final hash'
             hash_line simcli-delegate simcli-delegate.txt 'final hash'
             hash_line simcli-village simcli-village.txt 'final hash'
+            hash_line simcli-breach simcli-breach.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
