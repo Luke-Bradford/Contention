@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "doc": "Combat effects (#245): docs/design/combat-vfx.md. Presentation only: Unreal reads this file, simcore never does (not in contentHash, no hash changes). Every effect is spawned from a sim event or read API, never the reverse (golden rule 3).",
+  "weapon_classes": {
+    "none":       {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 900, "max_flight_s": 0.5, "muzzle": null, "impact_scale": 1.0},
+    "rifle":      {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 900, "max_flight_s": 0.5,
+                   "muzzle": {"flash_m": 0.35, "flash_s": 0.05, "smoke_m": 0.4, "light": false, "far": false}, "impact_scale": 1.0},
+    "mg":         {"tracer_every": 2, "visual_rounds": 3, "tracer": {"length_m": 6, "width_cm": 4, "trail": false}, "speed_mps": 850, "max_flight_s": 0.6,
+                   "muzzle": {"flash_m": 0.5, "flash_s": 0.04, "smoke_m": 0.6, "light": true, "far": true}, "impact_scale": 1.2},
+    "hmg":        {"tracer_every": 2, "visual_rounds": 3, "tracer": {"length_m": 9, "width_cm": 7, "trail": false}, "speed_mps": 850, "max_flight_s": 1.0,
+                   "muzzle": {"flash_m": 0.9, "flash_s": 0.05, "smoke_m": 1.0, "light": true, "far": true}, "impact_scale": 2.0},
+    "autocannon": {"tracer_every": 1, "visual_rounds": 2, "tracer": {"length_m": 12, "width_cm": 12, "trail": false}, "speed_mps": 1100, "max_flight_s": 1.0,
+                   "muzzle": {"flash_m": 1.2, "flash_s": 0.05, "smoke_m": 1.5, "light": true, "far": true}, "impact_scale": 3.0},
+    "tank_gun":   {"tracer_every": 1, "visual_rounds": 1, "tracer": {"length_m": 15, "width_cm": 20, "trail": false}, "speed_mps": 1650, "max_flight_s": 1.0,
+                   "muzzle": {"flash_m": 4.0, "flash_s": 0.08, "smoke_m": 8.0, "light": true, "far": true}, "impact_scale": 6.0},
+    "agl":        {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 240, "max_flight_s": 1.5,
+                   "muzzle": {"flash_m": 0.6, "flash_s": 0.05, "smoke_m": 0.8, "light": false, "far": false}, "impact_scale": 1.0},
+    "rocket":     {"tracer_every": 1, "visual_rounds": 1, "tracer": {"length_m": 3, "width_cm": 15, "trail": true}, "speed_mps": 150, "max_flight_s": 2.0,
+                   "muzzle": {"flash_m": 1.5, "flash_s": 0.08, "smoke_m": 3.0, "light": true, "far": true}, "impact_scale": 5.0},
+    "missile":    {"tracer_every": 1, "visual_rounds": 1, "tracer": {"length_m": 2, "width_cm": 15, "trail": true}, "speed_mps": 250, "max_flight_s": 2.0,
+                   "muzzle": {"flash_m": 1.5, "flash_s": 0.1, "smoke_m": 4.0, "light": true, "far": true}, "impact_scale": 5.0},
+    "mortar":     {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 900, "max_flight_s": 0.5,
+                   "muzzle": {"flash_m": 1.0, "flash_s": 0.06, "smoke_m": 2.0, "light": true, "far": true}, "impact_scale": 1.0},
+    "howitzer":   {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 900, "max_flight_s": 0.5,
+                   "muzzle": {"flash_m": 5.0, "flash_s": 0.1, "smoke_m": 8.0, "light": true, "far": true}, "impact_scale": 1.0},
+    "mlrs":       {"tracer_every": 0, "visual_rounds": 1, "tracer": null, "speed_mps": 900, "max_flight_s": 0.5,
+                   "muzzle": {"flash_m": 3.0, "flash_s": 0.3, "smoke_m": 6.0, "light": true, "far": true}, "impact_scale": 1.0}
+  },
+  "weapons": {
+    "rifle_556": "rifle", "rifle_545": "rifle", "rifle_bullpup": "rifle", "dmr_762": "rifle",
+    "lmg_556": "mg", "gpmg_762": "mg", "hmg_127": "hmg",
+    "at_rocket": "rocket", "atgm_light": "missile", "atgm_heavy": "missile", "loiter_munition": "missile",
+    "cannon_105": "tank_gun", "cannon_120": "tank_gun", "cannon_125": "tank_gun",
+    "autocannon_23": "autocannon", "autocannon_30": "autocannon", "autocannon_35": "autocannon",
+    "agl_40": "agl", "breach_charge": "none",
+    "mortar_81": "mortar", "mortar_120": "mortar", "mortar_120_guided": "mortar",
+    "howitzer_152": "howitzer", "howitzer_155": "howitzer", "rocket_122": "mlrs",
+    "manpads": "missile", "sam_short": "missile"
+  },
+  "tracer_colours": {"adc": "#FF4A2A", "edp": "#7CFF5A", "psa": "#7CFF5A", "scu": "#FF4A2A", "dsa": "#7CFF5A", "iof": "#FF4A2A"},
+  "surfaces": {
+    "open":     {"look": "soil",     "colour": "#8A7458", "puff_m": 0.5, "life_s": 1.2, "sparks": 0.0},
+    "road":     {"look": "asphalt",  "colour": "#8C8C88", "puff_m": 0.4, "life_s": 0.8, "sparks": 0.2},
+    "track":    {"look": "dust",     "colour": "#A08F6E", "puff_m": 0.6, "life_s": 1.5, "sparks": 0.0},
+    "field":    {"look": "soil",     "colour": "#7A6A48", "puff_m": 0.5, "life_s": 1.0, "sparks": 0.0},
+    "forest":   {"look": "foliage",  "colour": "#5E5A3A", "puff_m": 0.4, "life_s": 1.5, "sparks": 0.0},
+    "urban":    {"look": "concrete", "colour": "#A7A39A", "puff_m": 0.5, "life_s": 1.4, "sparks": 0.1},
+    "marsh":    {"look": "mud",      "colour": "#4E4A36", "puff_m": 0.4, "life_s": 0.8, "sparks": 0.0},
+    "water":    {"look": "water",    "colour": "#C8D4D8", "puff_m": 0.3, "life_s": 0.9, "sparks": 0.0},
+    "hedge":    {"look": "foliage",  "colour": "#4F6B35", "puff_m": 0.4, "life_s": 1.0, "sparks": 0.0},
+    "wall":     {"look": "stone",    "colour": "#9E978A", "puff_m": 0.5, "life_s": 1.6, "sparks": 0.3},
+    "building": {"look": "plaster",  "colour": "#B9B2A4", "puff_m": 0.6, "life_s": 1.8, "sparks": 0.1},
+    "hulk":     {"look": "metal",    "colour": "#FFC060", "puff_m": 0.3, "life_s": 0.4, "sparks": 1.0}
+  },
+  "hits": {
+    "soft":          {"look": "cloth_dust", "colour": "#8A7F6A", "puff_m": 0.3, "life_s": 0.5},
+    "armour_bounce": {"look": "sparks", "colour": "#FFD080", "puff_m": 0.4, "life_s": 0.3, "ricochet": 0.3},
+    "armour_pen":    {"look": "spall", "colour": "#FFF0C0", "puff_m": 1.0, "life_s": 0.25, "smoke_s": 3.0}
+  },
+  "blasts": {
+    "agl_40":            {"flash_m": 1.5, "column_m": 3,  "column_s": 1.5, "ring_m": 4,  "decal_m": 0.8, "decal_s": 30,  "shake": 0.05, "shake_radius_m": 60,  "shake_s": 0.4},
+    "cannon_105":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
+    "cannon_120":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
+    "cannon_125":        {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 10, "decal_m": 1.5, "decal_s": 90,  "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
+    "mortar_81":         {"flash_m": 3.0, "column_m": 8,  "column_s": 3.0, "ring_m": 12, "decal_m": 1.2, "decal_s": 120, "shake": 0.25, "shake_radius_m": 200, "shake_s": 0.6},
+    "mortar_120":        {"flash_m": 4.0, "column_m": 12, "column_s": 4.0, "ring_m": 18, "decal_m": 1.8, "decal_s": 180, "shake": 0.4,  "shake_radius_m": 300, "shake_s": 0.8},
+    "mortar_120_guided": {"flash_m": 4.0, "column_m": 12, "column_s": 4.0, "ring_m": 18, "decal_m": 1.8, "decal_s": 180, "shake": 0.4,  "shake_radius_m": 300, "shake_s": 0.8},
+    "howitzer_152":      {"flash_m": 6.0, "column_m": 20, "column_s": 5.0, "ring_m": 26, "decal_m": 2.5, "decal_s": 300, "shake": 0.7,  "shake_radius_m": 500, "shake_s": 1.0},
+    "howitzer_155":      {"flash_m": 6.0, "column_m": 20, "column_s": 5.0, "ring_m": 26, "decal_m": 2.5, "decal_s": 300, "shake": 0.7,  "shake_radius_m": 500, "shake_s": 1.0},
+    "rocket_122":        {"flash_m": 5.0, "column_m": 15, "column_s": 4.0, "ring_m": 20, "decal_m": 2.0, "decal_s": 240, "shake": 0.55, "shake_radius_m": 400, "shake_s": 0.9}
+  },
+  "smoke": {
+    "grenade":    {"colour": "#D8D8D2", "top_m": 6,  "max_alpha": 0.95, "burst": "none"},
+    "discharger": {"colour": "#C9C9C4", "top_m": 7,  "max_alpha": 0.95, "burst": "pop"},
+    "mortar_81":  {"colour": "#F2F2EE", "top_m": 12, "max_alpha": 0.95, "burst": "streamers"},
+    "mortar_120": {"colour": "#F2F2EE", "top_m": 15, "max_alpha": 0.95, "burst": "streamers"}
+  },
+  "camera": {
+    "close_max_m": 40,
+    "far_min_m": 400,
+    "shake_full_below_m": 100,
+    "shake_none_above_m": 600
+  },
+  "readability": {
+    "tracer_min_width_px": 1.5,
+    "tracer_min_length_px": 8,
+    "flash_min_px": 3,
+    "blast_flash_min_px": 6,
+    "blast_column_min_px": 12,
+    "unseen_streak": {"colour": "#FFFFFF", "alpha": 0.35, "width_cm": 2, "life_s": 0.08}
+  },
+  "budget": {
+    "tracers_live": 600,
+    "muzzle_flashes_live": 400,
+    "muzzle_lights": 16,
+    "impacts_per_s": 400,
+    "impacts_live": 300,
+    "decals_live": 200,
+    "blasts_live": 40,
+    "smoke_sprites_per_cloud": 24,
+    "vfx_gpu_ms": 4.0
+  }
+}

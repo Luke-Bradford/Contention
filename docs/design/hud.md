@@ -367,6 +367,9 @@ A `Shot` event whose shooter is an enemy **not** spotted by the local side draws
 sees fire arrive and from which direction, not from where. Shots *at* an enemy are drawn whole (the
 shooter is own, and the target must be spotted for it to fire, `combat.md` §2.3).
 
+With combat effects (#245, `combat-vfx.md` §3.4): a Shot that is not a tracer round draws a faint
+"unseen streak" over the same 40 m instead, so hidden rifle fire also shows its bearing.
+
 Realism: soldiers under fire from a hidden position get a bearing from the crack and thump, not a range.
 Showing nothing would make "why is my squad pinned?" unanswerable.
 

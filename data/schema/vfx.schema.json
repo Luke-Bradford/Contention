@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Combat effects (data/vfx.json, #245): how Unreal draws tracers, muzzle flashes, impacts, blasts and smoke from sim events. Presentation only; no rule reads it. Rules and formulas: docs/design/combat-vfx.md.",
+  "type": "object",
+  "required": ["version", "doc", "weapon_classes", "weapons", "tracer_colours", "surfaces", "hits", "blasts", "smoke", "camera", "readability", "budget"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "colour": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+    "pos": {"type": "number", "exclusiveMinimum": 0},
+    "nonneg": {"type": "number", "minimum": 0},
+    "chance": {"type": "number", "minimum": 0, "maximum": 1},
+    "weapon_class": {
+      "type": "object",
+      "required": ["tracer_every", "visual_rounds", "tracer", "speed_mps", "max_flight_s", "muzzle", "impact_scale"],
+      "additionalProperties": false,
+      "if": {"properties": {"tracer_every": {"minimum": 1}}},
+      "then": {"properties": {"tracer": {"type": "object"}}},
+      "properties": {
+        "tracer_every": {"type": "integer", "minimum": 0, "description": "Every Nth Shot event of a shooter draws a tracer (combat-vfx.md 3.2); 0 = never. When > 0, tracer must be an object (enforced by the if/then above)."},
+        "visual_rounds": {"type": "integer", "minimum": 1, "maximum": 5, "description": "Muzzle flashes per Shot event (a burst look, 3.3)."},
+        "tracer": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["length_m", "width_cm", "trail"],
+              "additionalProperties": false,
+              "properties": {
+                "length_m": {"$ref": "#/$defs/pos"},
+                "width_cm": {"$ref": "#/$defs/pos"},
+                "trail": {"type": "boolean", "description": "Leaves a smoke trail (rocket motors)."}
+              }
+            }
+          ]
+        },
+        "speed_mps": {"$ref": "#/$defs/pos"},
+        "max_flight_s": {"$ref": "#/$defs/pos", "description": "Cap on the drawn flight time (3.4)."},
+        "muzzle": {
+          "oneOf": [
+            {"type": "null"},
+            {
+              "type": "object",
+              "required": ["flash_m", "flash_s", "smoke_m", "light", "far"],
+              "additionalProperties": false,
+              "properties": {
+                "flash_m": {"$ref": "#/$defs/pos"},
+                "flash_s": {"$ref": "#/$defs/pos"},
+                "smoke_m": {"$ref": "#/$defs/nonneg"},
+                "light": {"type": "boolean", "description": "May take one of budget.muzzle_lights."},
+                "far": {"type": "boolean", "description": "Still drawn when the camera is far (7.1)."}
+              }
+            }
+          ]
+        },
+        "impact_scale": {"$ref": "#/$defs/pos"}
+      }
+    },
+    "surface": {
+      "type": "object",
+      "required": ["look", "colour", "puff_m", "life_s", "sparks"],
+      "additionalProperties": false,
+      "properties": {
+        "look": {"enum": ["soil", "asphalt", "dust", "foliage", "concrete", "mud", "water", "stone", "plaster", "metal"]},
+        "colour": {"$ref": "#/$defs/colour"},
+        "puff_m": {"$ref": "#/$defs/pos"},
+        "life_s": {"$ref": "#/$defs/pos"},
+        "sparks": {"$ref": "#/$defs/chance"}
+      }
+    },
+    "blast": {
+      "type": "object",
+      "required": ["flash_m", "column_m", "column_s", "ring_m", "decal_m", "decal_s", "shake", "shake_radius_m", "shake_s"],
+      "additionalProperties": false,
+      "properties": {
+        "flash_m": {"$ref": "#/$defs/pos"},
+        "column_m": {"$ref": "#/$defs/pos"},
+        "column_s": {"$ref": "#/$defs/pos"},
+        "ring_m": {"$ref": "#/$defs/pos"},
+        "decal_m": {"$ref": "#/$defs/pos"},
+        "decal_s": {"$ref": "#/$defs/pos"},
+        "shake": {"type": "number", "minimum": 0, "maximum": 1},
+        "shake_radius_m": {"$ref": "#/$defs/pos"},
+        "shake_s": {"$ref": "#/$defs/pos"}
+      }
+    },
+    "smoke_look": {
+      "type": "object",
+      "required": ["colour", "top_m", "max_alpha", "burst"],
+      "additionalProperties": false,
+      "properties": {
+        "colour": {"$ref": "#/$defs/colour"},
+        "top_m": {"$ref": "#/$defs/pos"},
+        "max_alpha": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "burst": {"enum": ["none", "pop", "streamers"]}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"type": "string", "minLength": 1},
+    "weapon_classes": {
+      "type": "object",
+      "required": ["none"],
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/weapon_class"}
+    },
+    "weapons": {
+      "type": "object",
+      "description": "Every weapons.csv id to a weapon_classes key (validator cross-check).",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/id"}
+    },
+    "tracer_colours": {
+      "type": "object",
+      "description": "Per factions.json id. Cosmetic: never the only faction cue (combat-vfx.md 7.2).",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/colour"}
+    },
+    "surfaces": {
+      "type": "object",
+      "description": "One entry per terrain.csv class and per features.csv id (validator cross-check).",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/surface"}
+    },
+    "hits": {
+      "type": "object",
+      "required": ["soft", "armour_bounce", "armour_pen"],
+      "additionalProperties": false,
+      "properties": {
+        "soft": {
+          "type": "object", "required": ["look", "colour", "puff_m", "life_s"], "additionalProperties": false,
+          "properties": {"look": {"const": "cloth_dust"}, "colour": {"$ref": "#/$defs/colour"}, "puff_m": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"}}
+        },
+        "armour_bounce": {
+          "type": "object", "required": ["look", "colour", "puff_m", "life_s", "ricochet"], "additionalProperties": false,
+          "properties": {"look": {"const": "sparks"}, "colour": {"$ref": "#/$defs/colour"}, "puff_m": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"}, "ricochet": {"$ref": "#/$defs/chance"}}
+        },
+        "armour_pen": {
+          "type": "object", "required": ["look", "colour", "puff_m", "life_s", "smoke_s"], "additionalProperties": false,
+          "properties": {"look": {"const": "spall"}, "colour": {"$ref": "#/$defs/colour"}, "puff_m": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"}, "smoke_s": {"$ref": "#/$defs/nonneg"}}
+        }
+      }
+    },
+    "blasts": {
+      "type": "object",
+      "description": "One entry per combat_rules.json he.weapons key (validator cross-check).",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/blast"}
+    },
+    "smoke": {
+      "type": "object",
+      "description": "One entry per combat_rules.json smoke.sources key and smoke.shells key (validator cross-check).",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {"$ref": "#/$defs/smoke_look"}
+    },
+    "camera": {
+      "type": "object",
+      "required": ["close_max_m", "far_min_m", "shake_full_below_m", "shake_none_above_m"],
+      "additionalProperties": false,
+      "properties": {
+        "close_max_m": {"$ref": "#/$defs/pos"},
+        "far_min_m": {"$ref": "#/$defs/pos"},
+        "shake_full_below_m": {"$ref": "#/$defs/pos"},
+        "shake_none_above_m": {"$ref": "#/$defs/pos"}
+      }
+    },
+    "readability": {
+      "type": "object",
+      "required": ["tracer_min_width_px", "tracer_min_length_px", "flash_min_px", "blast_flash_min_px", "blast_column_min_px", "unseen_streak"],
+      "additionalProperties": false,
+      "properties": {
+        "tracer_min_width_px": {"$ref": "#/$defs/pos"},
+        "tracer_min_length_px": {"$ref": "#/$defs/pos"},
+        "flash_min_px": {"$ref": "#/$defs/pos"},
+        "blast_flash_min_px": {"$ref": "#/$defs/pos"},
+        "blast_column_min_px": {"$ref": "#/$defs/pos"},
+        "unseen_streak": {
+          "type": "object", "required": ["colour", "alpha", "width_cm", "life_s"], "additionalProperties": false,
+          "properties": {"colour": {"$ref": "#/$defs/colour"}, "alpha": {"$ref": "#/$defs/chance"}, "width_cm": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"}}
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "required": ["tracers_live", "muzzle_flashes_live", "muzzle_lights", "impacts_per_s", "impacts_live", "decals_live", "blasts_live", "smoke_sprites_per_cloud", "vfx_gpu_ms"],
+      "additionalProperties": false,
+      "properties": {
+        "tracers_live": {"type": "integer", "minimum": 1},
+        "muzzle_flashes_live": {"type": "integer", "minimum": 1},
+        "muzzle_lights": {"type": "integer", "minimum": 0},
+        "impacts_per_s": {"type": "integer", "minimum": 1},
+        "impacts_live": {"type": "integer", "minimum": 1},
+        "decals_live": {"type": "integer", "minimum": 1},
+        "blasts_live": {"type": "integer", "minimum": 1},
+        "smoke_sprites_per_cloud": {"type": "integer", "minimum": 1},
+        "vfx_gpu_ms": {"$ref": "#/$defs/pos"}
+      }
+    }
+  }
+}
