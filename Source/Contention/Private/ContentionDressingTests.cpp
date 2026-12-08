@@ -383,6 +383,67 @@ bool FContentionDressingMap01Test::RunTest(const FString&)
 		bPolesLined &= (I.Asset == TEXT("power_pole")) == (I.Line >= 0);
 	}
 	TestTrue(TEXT("every power pole, and only poles, on a pole line"), bPolesLined);
+
+	// Tree clearance under power lines (#372, map01-dressing.md 2.6.1): no tree's crown within wire_clear_m of any span
+	// or service drop.
+	TestEqual(TEXT("power_lines.wire_clear_m"), Plan.WireClearM, 2.f);
+	TestEqual(TEXT("tree_lime_avenue crown"), Plan.CrownRadiusM.FindRef(TEXT("tree_lime_avenue")), 4.f);
+	const TArray<ContentionDressing::FSpan> Spans = ContentionDressing::WireSpans(S, Plan, Layout);
+	int32 Drops = 0;
+	for (const ContentionDressing::FSpan& Sp : Spans)
+	{
+		Drops += Sp.PoleB == INDEX_NONE;
+	}
+	TestTrue(TEXT("pole spans and service drops"), Spans.Num() - Drops > 20 && Drops > 5);
+	int32 InWires = 0, Trees = 0;
+	FString First;
+	for (const ContentionDressing::FInstance& I : S.Instances)
+	{
+		const float* Crown = Plan.CrownRadiusM.Find(I.Asset);
+		if (!Crown)
+		{
+			continue;
+		}
+		++Trees;
+		for (const ContentionDressing::FSpan& Sp : Spans)
+		{
+			if (ContentionDressing::SpanDistance(I.AtM, Sp) < *Crown + Plan.WireClearM - 1e-3f)
+			{
+				First = First.IsEmpty() ? FString::Printf(TEXT(" (first: %s at %.1f, %.1f)"), *I.Asset, I.AtM.X, I.AtM.Y) : First;
+				++InWires;
+				break;
+			}
+		}
+	}
+	TestEqual(FString::Printf(TEXT("trees with a crown in a wire corridor%s"), *First), InWires, 0);
+	TestTrue(TEXT("trees were moved or dropped for the wires"), S.WireMoved + S.WireDropped > 0);
+	TestTrue(TEXT("most trees stay"), Trees > 2000);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionDressingWireClearTest, "Contention.Dressing.WireClearance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionDressingWireClearTest::RunTest(const FString&)
+{
+	// SpanDistance: to the segment, not the infinite line.
+	ContentionDressing::FSpan Sp;
+	Sp.A = FVector2f(0.f, 0.f);
+	Sp.B = FVector2f(40.f, 0.f);
+	TestEqual(TEXT("beside the span"), ContentionDressing::SpanDistance(FVector2f(20.f, 3.f), Sp), 3.f, 1e-4f);
+	TestEqual(TEXT("past its end"), ContentionDressing::SpanDistance(FVector2f(43.f, 4.f), Sp), 5.f, 1e-4f);
+	// The plan's numbers parse; no power_lines block: no rule.
+	ContentionDressing::FPlan Plan;
+	FString Error;
+	TestTrue(TEXT("parses"), ContentionDressing::ParsePlan(
+		TEXT("{\"seed\": 1, \"power_lines\": {\"wire_clear_m\": 2, \"woods_corridor_m\": 10},")
+		TEXT(" \"assets\": {\"tree_oak\": {\"class\": \"small\", \"crown_radius_m\": 6}}, \"areas\": []}"), Plan, Error));
+	TestEqual(TEXT("wire_clear_m"), Plan.WireClearM, 2.f);
+	TestEqual(TEXT("woods_corridor_m"), Plan.WoodsCorridorM, 10.f);
+	TestEqual(TEXT("crown_radius_m"), Plan.CrownRadiusM.FindRef(TEXT("tree_oak")), 6.f);
+	ContentionDressing::FPlan None;
+	ContentionDressing::ParsePlan(TEXT("{\"areas\": []}"), None, Error);
+	TestTrue(TEXT("no power_lines: no rule"), None.WireClearM < 0.f);
 	return true;
 }
 

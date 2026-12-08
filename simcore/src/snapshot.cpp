@@ -286,7 +286,8 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
                            l.assaultRatioCurve[0],
                            l.assaultRatioCurve[1],
                            l.threatCostCurve[0],
-                           l.threatCostCurve[1]})
+                           l.threatCostCurve[1],
+                           l.stalemateAfterS})
         h.add(x);
     for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
                                  l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
@@ -976,7 +977,7 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
     c.intent_.plan.dir = in.vec2();
     c.intent_.plan.firstArrival = in.u32();
     readContacts(c.intent_.contacts);
-    c.intent_.standing = in.enumU8<AiStanding>(static_cast<std::uint8_t>(AiStanding::Ahead));
+    c.intent_.standing = in.enumU8<AiStanding>(static_cast<std::uint8_t>(AiStanding::Stalemate));
     c.standing_ = c.intent_.standing; // scratch, recomputed at the next think; kept equal for the read API
     if (!in.ok()) return std::nullopt;
     return c;

@@ -541,6 +541,8 @@ void AContentionMapView::BuildScatter()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
+	UE_LOG(LogContention, Display, TEXT("Map view: wire clearance (2.6.1): %d trees moved, %d dropped"), Scatter.WireMoved,
+		Scatter.WireDropped);
 	BuildWires(Scatter);
 	for (const FName& M : Missing)
 	{
