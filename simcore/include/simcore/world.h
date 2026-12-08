@@ -257,6 +257,15 @@ struct MissileInFlight {
     friend bool operator==(const MissileInFlight&, const MissileInFlight&) = default;
 };
 
+// A crew's smoke reflex waiting for its tick (vehicles.md 10.6 rule 2). Sim state, hashed when there is any.
+struct SmokeReflex {
+    std::uint32_t squad = 0; // the warned vehicle's squad
+    Vec2 toward{};           // the missile's launch point L: the dischargers fire toward it
+    Tick tick = 0;           // fires at the start of this tick, before orders
+
+    friend bool operator==(const SmokeReflex&, const SmokeReflex&) = default;
+};
+
 // One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
 // only in a World without one, where clouds cover nothing). rc, buildTicks, lifeTicks and fadeTicks come from
 // the source's data when the cloud is made (build, life and fade at least 1 tick).
@@ -379,7 +388,11 @@ enum class CombatEventType : std::uint8_t {
     // `weapon`, `missileLost` = why) when it reaches its impact tick and does not strike. One that strikes
     // gives Hit (then Bounce / Penetration, CoverHit) on the impact tick as an instant shot does on the
     // launch tick; one that misses its hit roll gives nothing (it is then simply gone from missiles()).
-    MissileLost
+    MissileLost,
+    // Launch warning (#385, vehicles.md 10.6): MissileWarning (`target` = the warned vehicle, `shooter`,
+    // `weapon`) on the tick a command missile is launched at a vehicle whose class is in
+    // missiles.warning_classes. The crew's smoke reflex, if it comes, is a SmokeLaunched like an ordered one.
+    MissileWarning
 };
 
 struct CombatEvent {
@@ -693,6 +706,8 @@ class World {
     // weaponMissile(w): weapon w's missiles.weapons row, or nullptr when it resolves at once (always nullptr
     // without the missiles rules).
     const std::vector<MissileInFlight>& missiles() const { return missiles_; }
+    // Smoke reflexes waiting for their tick (#385, vehicles.md 10.6), in the order they were scheduled.
+    const std::vector<SmokeReflex>& smokeReflexes() const { return reflexes_; }
     const MissileWeaponRule* weaponMissile(std::uint32_t weapon) const;
 
     // Re-run a recorded match from scratch to `untilTick`.
@@ -767,6 +782,11 @@ class World {
                        Scalar p);
     void resolveMissiles();                       // rule 3: the missiles due this tick, in launch order
     void missileImpact(const MissileInFlight& m); // rule 3 for one missile
+    // Launch warning and smoke reflex (#385, vehicles.md 10.6); in missile.cpp.
+    // Rules 1-2, at launch: MissileWarning for a command missile at a warned class, and a reflex scheduled
+    // if the target's squad could fire its dischargers now and has none pending.
+    void warnOfMissile(const MissileInFlight& m);
+    void fireSmokeReflexes(); // rule 3: the reflexes due this tick, before orders, in the order scheduled
     // Vehicle damage (#149, vehicles.md 8). armoured(): the target's class is a key of vehicle_damage.crew
     // (false without the rules: the built armour step). shaken(): tick() < shakenUntil_.
     bool armoured(std::uint32_t soldier) const;
@@ -965,6 +985,10 @@ class World {
     bool burstInHisBuilding(std::uint32_t j, CellXY atCell) const;
     // Smoke (#195, combat.md 6); in smoke.cpp.
     void orderSmoke(const Command& cmd); // 6.3-6.4, after the ownership check
+    // 6.3-6.4's rules for squad `squad` and point P, and the throw or salvo if they all pass (charge,
+    // cooldown, clouds, SmokeLaunched). False, with nothing changed, when a rule refuses. The Smoke order and
+    // the crew's smoke reflex (vehicles.md 10.6) both go through it.
+    bool launchSmoke(std::uint32_t squad, Vec2 p);
     // 6.2: append a cloud of `source` (Grenade or Discharger) centred on cell `centre`, active from
     // `startTick`; a full list first drops its lowest id. Used by the Smoke order and the test hook.
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);
@@ -1157,6 +1181,9 @@ class World {
     // missiles_: in flight, in launch order; hashed only when not empty.
     std::vector<std::uint32_t> missileRuleOf_;
     std::vector<MissileInFlight> missiles_;
+    // Smoke reflexes (#385, vehicles.md 10.6), in the order scheduled; hashed only when not empty.
+    std::vector<SmokeReflex> reflexes_;
+    Tick reactTicks_ = 0; // missiles.warning_react_s in ticks
 
     std::vector<CombatEvent> events_; // last step only
 };

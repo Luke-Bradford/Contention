@@ -452,6 +452,8 @@ int main(int argc, char** argv) {
     // #384 (vehicles.md 10.4's table): missile launches, strikes and losses by reason; kills by an MBT; and
     // each MBT death (its tick and the weapon of the killing hit, kNoWeapon when nobody is credited).
     std::size_t missileShots = 0, missileHits = 0, mbtKills = 0;
+    // #385 (vehicles.md 10.6): launch warnings, and discharger salvos (ordered ones and crew reflexes alike).
+    std::size_t missileWarnings = 0, dischargerSalvos = 0;
     std::array<std::size_t, kMissileLostReasonCount> missileLost{};
     std::vector<std::pair<Tick, std::uint32_t>> mbtDeaths;
     const auto isMbt = [&](std::uint32_t soldier) {
@@ -637,6 +639,9 @@ int main(int argc, char** argv) {
             missileHits += e.type == CombatEventType::Hit && byMissile;
             if (e.type == CombatEventType::MissileLost && std::size_t(e.missileLost) < missileLost.size())
                 ++missileLost[std::size_t(e.missileLost)];
+            missileWarnings += e.type == CombatEventType::MissileWarning;
+            dischargerSalvos +=
+                e.type == CombatEventType::SmokeLaunched && e.smokeSource == SmokeSource::Discharger;
             if (e.type == CombatEventType::Kill) {
                 mbtKills += isMbt(e.shooter);
                 // The tick of the step that just ran.
@@ -725,11 +730,12 @@ int main(int argc, char** argv) {
         for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
             mbts += isMbt(i);
         if (missileShots > 0)
-            std::printf(
-                "missiles launched %zu hits %zu lost target %zu guidance %zu smoke %zu in flight %zu\n",
-                missileShots, missileHits, missileLost[std::size_t(MissileLostReason::Target)],
-                missileLost[std::size_t(MissileLostReason::Guidance)],
-                missileLost[std::size_t(MissileLostReason::Smoke)], w.missiles().size());
+            std::printf("missiles launched %zu hits %zu lost target %zu guidance %zu smoke %zu in flight %zu "
+                        "warnings %zu discharger salvos %zu\n",
+                        missileShots, missileHits, missileLost[std::size_t(MissileLostReason::Target)],
+                        missileLost[std::size_t(MissileLostReason::Guidance)],
+                        missileLost[std::size_t(MissileLostReason::Smoke)], w.missiles().size(),
+                        missileWarnings, dischargerSalvos);
         if (mbts > 0) {
             std::printf("mbt %zu dead %zu kills by mbt %zu deaths", mbts, mbtDeaths.size(), mbtKills);
             for (const auto& [t, weapon] : mbtDeaths)
