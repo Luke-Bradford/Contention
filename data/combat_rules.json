@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. garrison (#201): docs/design/buildings.md. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. garrison (#201): docs/design/buildings.md. optics (#325): docs/design/combat.md section 2.6. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -239,5 +239,17 @@
     "smoke_lost_ff": 0.5,
     "warning_classes": ["mbt", "ifv"],
     "warning_react_s": 1.0
+  },
+  "optics": {
+    "doc": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (combat.md 2.6, #325).",
+    "units": {
+      "adc_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+      "edp_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+      "dsa_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+      "iof_recon_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+      "psa_drone_team": {"spot_range_m": 600, "stationary_posture": 0.35},
+      "edp_sniper": {"spot_range_m": 600, "stationary_posture": 0.30},
+      "scu_raid_group": {"spot_range_m": 600}
+    }
   }
 }
