@@ -1,4 +1,4 @@
-# Combat effects: tracers, muzzle flashes, impacts, blasts, smoke (v1: #245 designed)
+# Combat effects: tracers, muzzle flashes, impacts, blasts, smoke (v1: #245 designed; v1.1: #355 distance readability)
 
 What the player sees when men and vehicles fight. Built by the Unreal lane in visual pass 3 (#223), with
 Niagara. Numbers live in `data/vfx.json` (schema `data/schema/vfx.schema.json`), so they can be tuned
@@ -112,8 +112,9 @@ one in six rounds drawn, close to the real 1:5, and an MG shows a tracer every 0
   cosmetic RNG): a second, dimmer tracer (50 % brightness) from the hit point, 20–60 m long, deflected
   20–60° from the shot line and 5–30° up, lasting 0.3 s.
 - **Trail** (`trail: true`): a thin grey smoke ribbon left along the path, fading over 2 s.
-- On screen the streak is never narrower than `tracer_min_width_px` (1.5 px) or shorter than
+- On screen the streak's core is never narrower than `tracer_min_width_px` (3 px) or shorter than
   `tracer_min_length_px` (8 px): at the far camera a 6 m tracer is 7 px long and would vanish otherwise.
+- Away from the close camera the streak is enlarged, haloed and leaves an afterglow (§7.5).
 
 ### 3.4 The unseen shooter (`hud.md` §8.3, refined)
 A Shot whose shooter is not **shown** draws no muzzle flash. Its round is drawn only over the last
@@ -121,6 +122,8 @@ A Shot whose shooter is not **shown** draws no muzzle flash. Its round is drawn 
 - a tracer Shot draws its tracer over that stretch;
 - any other Shot draws the **unseen streak** over it (`readability.unseen_streak`: white, 35 % alpha,
   2 cm wide, 0.08 s), so a rifle firing from a hidden position still shows which way the fire comes from.
+  It keeps its own floor `unseen_streak.min_width_px` (1.5 px), is **not** enlarged by the read scale and
+  has no halo or afterglow (§7.5): it is a faint hint, never as bold as a real tracer.
 
 The impact at the end point is drawn as usual. **Fun first**: the bearing without the range, as `hud.md`
 §8.3 already argues.
@@ -141,8 +144,14 @@ On a Shot from a shown shooter, at the muzzle, pointing along the shot line:
 
 - The flash is a star-shaped emissive sprite of `flash_m` across, random roll per flash. With
   `visual_rounds` > 1 the flashes repeat 0.07 s apart (a burst).
-- The smoke puff (grey-white, 30 % alpha) grows to `smoke_m` and fades over 1.5 s. The tank gun's puff is
-  a low dust ring around the vehicle instead (the blast lifts the ground), fading over 3 s.
+- The smoke puff is a **haze** (grey-white, `muzzle_haze.alpha` 20 %) that grows from 0.3 × to
+  `muzzle_haze.grow_x` × `smoke_m` (1.8 ×) and lives `muzzle_haze.life_s` (5 s, ± 20 % per puff), so a
+  position that keeps firing sits in a thin haze (§7.5). Exceptions: the tank gun's puff is a low dust ring
+  around the vehicle (the blast lifts the ground), fading over 3 s; rocket and missile clouds are 5 puffs at
+  55 % alpha, full `smoke_m`, fading over 1.5 s.
+- One dim glow (0.8 × `flash_m` shrinking to 0.5 ×, 30 % of the flash's brightness) covers the whole
+  burst and holds `muzzle_afterglow_s` (0.12 s) past its last flash: a 0.05 s flash is 3 frames, the
+  afterglow lets a still or a glance catch the firing position.
 - **Light:** a point light, warm (`#FFB060`), radius `4 × flash_m`, flickering for the flash time, only
   when h < `camera.far_min_m` (400 m) and only for the `budget.muzzle_lights` (16) flashes nearest the
   focus; the rest are emissive only.
@@ -175,6 +184,12 @@ with chance `sparks` (cosmetic RNG) a few sparks fly too.
 
 Examples: an `hmg_127` miss on a field is a 1.0 m brown puff (0.5 × 2.0); a tank round stopped by a wall
 is a 3 m burst of stone and dust (0.5 × 6.0).
+
+**Dust colour** (#341, #355): the drawn puff is the table colour lifted toward pale dry dust,
+`lerp(colour, pale_dust.colour, pale_dust.mix)` = halfway to `#C4BCAD`, mixed in linear colour (both hex
+values are sRGB). Dark soil on dark grass vanished at 100 m; real impact dust is fine and reads lighter than
+the ground it came from. Water spouts and hulk sparks keep their table colour. Each puff also leaves
+**lingering dust** (§7.5).
 
 ### 4.2 Hits on soldiers and vehicles (`vfx.json` → `hits`)
 - **Soft target** (a soldier whose unit has `armour_front` 0 in `units.csv`, and every generic soldier): a small dust-and-cloth puff
@@ -220,9 +235,14 @@ give away nothing the sim hides: the firer is not shown). Numbers per `he` weapo
 ### 5.1 The pieces
 1. **Flash:** a white-orange fireball sphere of `flash_m` across, 0.1 s, with a light (radius
    `8 × flash_m`, 0.15 s); blast lights do **not** count against `muzzle_lights` and are always allowed.
-2. **Dirt column:** brown-black soil and smoke thrown up to `column_m`, rising in the first 0.4 s, then
-   hanging and thinning over `column_s`; some clods fall back. Coloured from the surface at cell(I)
-   (`surfaces[...]` colour, darkened 30 %).
+2. **Dirt column:** soil and smoke thrown up to `column_m`, rising in the first 0.4 s, then hanging and
+   thinning over `column_s`; some clods fall back. Coloured from the surface at cell(I) **lifted toward
+   pale dust**: `lerp(surfaces[...].colour, pale_dust.colour, pale_dust.mix) × pale_dust.column_shade`
+   (halfway to `#C4BCAD`, then 10 % darker). Ratified in #355 from the #341 proof: the v1 rule
+   ("darkened 30 %") made the column vanish against the grass at 100 m; the lifted column reads, and a
+   dry-ground HE plume is grey-brown dust in reality too. Building cell: `building` colour
+   × `building_column_shade` (0.8). Water: the `water` colour. The dust ring (3.) takes the lifted
+   colour without the shade.
 3. **Dust ring:** a low ground-hugging ring of dust spreading to `ring_m` over 1 s, fading by `column_s`.
    It is deliberately smaller than the sim's `outer_m` (fragments fly further than dust).
 4. **Scorch decal:** a dark crater mark of `decal_m` radius, fading out over the last 20 % of `decal_s`.
@@ -282,8 +302,8 @@ h ≥ 400 m (the operational band, 1.13 px per metre).
 
 | Effect | Close / tactical | Far |
 | --- | --- | --- |
-| Tracers, rocket and missile trails | yes | **yes**, minimum 1.5 × 8 px |
-| Unseen streak | yes | yes (minimum px as tracers) |
+| Tracers, rocket and missile trails | yes | **yes**, minimum 3 × 8 px |
+| Unseen streak | yes | yes, at least `unseen_streak.min_width_px` (1.5 px) wide |
 | Muzzle flash with `far: true` (MGs and up) | yes | **yes**, minimum 3 px |
 | Rifle and AGL muzzle flash | yes | no |
 | Impact, cover-hit and bounce puffs under 1 m (`puff_m × impact_scale`, §4.4) | yes | no |
@@ -344,15 +364,60 @@ read as one haze anyway (spike 04 §3.3: "a puff per burst reads the same as one
 are starting points: measuring that battle in Unreal and tuning them is the stress spike's job (#15); #223
 is done at 60 fps on the map 01 battle.
 
+### 7.5 Reading at RTS distance (`vfx.json` → `readability`, #341, #355)
+At 100–150 m from the camera (the usual RTS height) soldier-scale effects at true size are a few pixels
+and gone in 2–3 frames. So, away from the close band, they are drawn **larger** and **linger**.
+
+**Read scale.** For an effect at distance D (m) from the camera:
+`S = clamp(D / camera.close_max_m, 1, distance.max_scale)` = `clamp(D / 40, 1, 5)`.
+Drawn size = `size × lerp(1, S, w)`, w the effect's weight. Then the px floors (§3.3, §3.5, §7.1) apply
+on top: `max(scaled size, floor)`. Sim sizes, ranges and hit points never change; only the sprite grows.
+
+| Weight (`distance.weight`) | Effects |
+| --- | --- |
+| `primary` 1.0 | muzzle flashes and their afterglow, muzzle haze, impact puffs and lingering dust, water spouts, cover chips, tracers (length and width), blast debris clods |
+| `secondary` 0.5 | sparks, the penetration flash and its hull smoke, rocket and missile launch clouds, missile/rocket smoke trails |
+| `blast` 0.3 | HE blast column and dust ring, the tank gun's muzzle dust ring (sized by §5 already, so they take a little) |
+| 0 (none) | the HE blast flash (its 6 px floor is enough), smoke clouds (they are the sim's cloud, §6), the unseen streak (§3.4), scorch decals |
+
+Worked example (`close_max_m` 40): D = 25 m → S = 1 (real size). D = 141 m (the ref100 camera to its
+focus) → S = 3.525; a 0.5 m mg muzzle flash is drawn 1.76 m; a 3 m agl_40 column (w 0.3) is drawn
+`3 × (1 + 0.3 × 2.525)` = 5.27 m. D = 600 m → S = 5; the mg flash is 2.5 m.
+
+**Tracers.** Core width `max(width_cm × S, tracer_min_width_px)` and length `max(length_m × S,
+tracer_min_length_px)`. Under the core a soft **halo** `tracer_halo.width_x` (3) × the core's width at
+`tracer_halo.glow` (35 %) brightness; the core itself is whitened so it reads hot (shading, renderer's
+choice). Behind the streak an **afterglow** `tracer_afterglow.length_x` (3) × the streak's length (never
+past the muzzle), `width_x` (1.5) × the core's width, `glow` (35 %) brightness. On arrival the tail
+**drains** into the end point over `drain_s` (0.15 s), the halo and afterglow fading with it.
+
+**Lingering impact dust.** Every impact puff of §4.1 (not water, not hulk) adds one thin dust sprite at the
+point, born 0.1 s after the puff, living `impact_linger.life_x` (3) × `life_s`, at `alpha` (40 %), growing
+from 0.8 × to `grow_x` (2.2) × the puff size: a burst's fall of shot stays readable for a few seconds.
+Example: an mg miss on a field (puff 0.6 m, life 1.0 s) leaves dust for 3 s growing to 1.32 m (× S).
+
+**Muzzle haze and afterglow**: §3.5 (`muzzle_haze`, `muzzle_afterglow_s`).
+
+**Not in data** (renderer shading, tuned by eye with the proof shots): glow multipliers, alpha thickening
+of puffs and columns, the core's white, particle counts and velocities. They change how an effect is
+shaded, not how big it is or how long it lasts.
+
+Proof (#341, `D:\build\341\proof\`, not in git): the ref100 and rts150 pairs (`*_off`/`*_on`) and the
+blast burst sheet.
+
 ## 8. Realism vs readability: where we exaggerate on purpose
 | Exaggeration | Real | Ours | Why |
 | --- | --- | --- | --- |
-| Tracer size | a few cm, visible as a dot-streak | 6–15 m streak, ≥ 1.5 × 8 px | must read from 90–1,500 m up |
+| Tracer size | a few cm, visible as a dot-streak | 6–15 m streak, ≥ 3 × 8 px | must read from 90–1,500 m up |
 | Tracer rate per MG Shot | 1 in 5 rounds | 1 in 2 Shots (≈ 1 in 6 rounds, §3.2) | sim Shot = ~3 rounds |
 | Flight time | ATGM 8–20 s to 2.5 km; 40 mm grenade 1–7 s | capped at 2 s / 1.5 s | the sim resolves the hit at once; a 10 s missile after the tank already died reads as a bug |
 | Unseen-shooter streak | you hear the crack, see nothing | a faint 40 m streak | "why is my squad pinned?" must be answerable (`hud.md` §8.3) |
 | Blast flash and column | short, often hidden by dust | bright flash, column ≥ 12 px | shells landing are the most important thing to see |
 | Camera shake | – | light, max-not-sum, none when high | feel near the action; never hurts aiming at strategic height |
+| Effect size with distance (§7.5) | true size at any range | up to 5 × (blasts 2.2 ×) beyond 40 m | a 0.5 m flash at 140 m is under 2 px for 3 frames (≈ 452 / D px per metre, §7.1's 1.13 at 400 m); the fight must read at RTS height |
+| Tracer halo and afterglow | the eye smears a tracer a little | a 3 × halo and a 3 × dim tail, 0.15 s drain | direction of fire reads in a still, not only in motion |
+| Muzzle afterglow, haze, lingering dust | flash gone in a frame; light smoke drifts off | 0.12 s glow, 5 s haze, impact dust 3 × its life | where a squad is and where its rounds fall stay visible for seconds |
+| Dust colour | dry dust is pale; wet soil dark | all ground dust lifted halfway to pale `#C4BCAD` | dark puffs vanished on map 01's grass; pale reads and is realistic for dry ground |
 | Smoke | drifts and thins downwind | stays a disc, sharp-ish edge | matches the sim exactly (`combat.md` §6.2) |
 | Gore | – | none | taste (§4.2) |
 
@@ -405,6 +470,12 @@ them with `vfx.json` loaded:
   `ContentionFog::TracerStart`).
 - **T-VFX-10 data.** `vfx.json` loads; every weapon in `weapons.csv` maps to a class (else the loader logs
   and uses `none`).
+- **T-VFX-11 read scale.** `close_max_m` 40, `max_scale` 5: D = 25 → 1; D = 40 → 1; D = 141 → 3.525
+  (± 1e-4); D = 600 → 5; D ≤ 0 or NaN → 1; `close_max_m` 0 → 1; a max below 1 → 1. Drawn size of 50 cm
+  at S = 3: weight 0 → 50, 1 → 150, 0.5 → 100, 0.3 → 80 (± 1e-3); weight 2 clamps to 1 → 150.
+- **T-VFX-12 dust colour.** Linear RGB, ± 0.002 per channel: `open` `#8A7458` = (0.2542, 0.1746, 0.0976);
+  `pale_dust` `#C4BCAD` = (0.5520, 0.5029, 0.4179); the open-ground puff, mix 0.5 = (0.4031, 0.3388,
+  0.2577); its blast column, × 0.9 = (0.3628, 0.3049, 0.2320). Hulk and water puffs keep their table colour.
 
 **Acceptance for #223** (by eye, as the issue says): before/after screenshots at close, tactical and far
 heights on map 01, and a short capture of the map 01 battle (`-ContentionAdvanceTo=512,520`) with fps ≥ 60
@@ -421,3 +492,5 @@ design question.
 2. **Validator (lead, #255)**: the cross-checks of `vfx.json`, before or with #223.
 3. #151 (vehicle damage view) uses §4.2 once #149 emits `Bounce`/`Penetration`; #196/#197 add mortar smoke
    streamers.
+4. **#355 follow-ups**: the validator's two readability cross-checks (#368, first), then the Unreal
+   lane reads `readability.*` of §7.5 instead of the #341 renderer constants (#369, no look change).
