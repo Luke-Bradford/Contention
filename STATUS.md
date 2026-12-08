@@ -11,10 +11,10 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 ## Now
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
-| sim | #384 missile flight, then #385 launch warning (engineers #448/#449 merged) | crew bail-out #150; #174, #212, #95, #96, #97 | #98 (needs #97), #162 |
+| sim | #150 crew bail-out, then #174 path snap (missiles #384/#385 merged) | #212, #95, #96, #97 | #98 (needs #97), #162 |
 | unreal | #462: asset importer (first real building panel_block_a from #487), horizon, sky, ground, wet street | #388 missiles, #425 sight ring, #450 breach UI | #209 (needs #234) |
-| design | #482 engineers.md after the build, then #336 slice balance (46/54 at b1656bc) | | |
-| lead | breach reference run in CI, hashes after #481/#483 | #470 merge queue, #476 CI hash summary | |
+| design | #492 opening vehicle shoot-out (spawn boxes off the road axis), then #496 vehicles.md as built | | |
+| lead | hashes after #494/#495; CI line for tools/unreal tests after #490 | #152 crew_units check (after #150) | #470: no merge queue on a user-owned repo |
 
 ## Review rounds
 2026-12-08 baseline (PRs merged that UTC day): 122 PRs, 305 review rounds, **median 2**, max 10, 27 above 3.
