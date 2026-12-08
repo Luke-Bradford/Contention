@@ -30,8 +30,8 @@ struct WorldTestAccess {
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
-    // Opponent AI S2 (#208, opponent-ai.md 13 T-AI-10): a squad's smoke uses left, and a soldier's hp (a hit
-    // with no shooter, so the AI's "hp fell since the last think" can be set up exactly).
+    // Opponent AI S2 (#208, opponent-ai.md 13 T-AI-10): a squad's smoke uses left, and a soldier's hp
+    // (overwritten directly: no event, no shooter; used to show an hp drop alone makes no discharger smoke).
     static void setSmokeCharges(World& w, std::uint32_t squad, std::uint32_t n) {
         w.squads_[squad].smokeCharges = n;
     }

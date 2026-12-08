@@ -610,13 +610,15 @@ void Commander::tactics(World& world) {
                 Vec2 T{};
                 const bool canSmoke = threatPoint(w, s, T) && sq.smokeSource != SmokeSource::None &&
                                       sq.smokeCharges > 0 && now_ >= sq.smokeReadyTick;
-                const Vec2 at = v.centroid + normalise(T - v.centroid, Vec2{}) * level_.smokeThrowM;
+                const auto smokeAt = [&] { // only called when canSmoke (T is set)
+                    return v.centroid + normalise(T - v.centroid, Vec2{}) * level_.smokeThrowM;
+                };
                 if (holdsPoint) {
                     // It stays (pinned men still hold the point), screened if it can be.
-                    if (canSmoke) submit(world, {.type = CommandType::Smoke, .target = at}, s);
+                    if (canSmoke) submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
                 } else if (canSmoke && !m.smoked) {
                     // Smoke first; the next think falls back if the squad is still pinned.
-                    submit(world, {.type = CommandType::Smoke, .target = at}, s);
+                    submit(world, {.type = CommandType::Smoke, .target = smokeAt()}, s);
                     m.smoked = true;
                 } else {
                     // Fall back (at once without smoke); R1's rest follows the run.
