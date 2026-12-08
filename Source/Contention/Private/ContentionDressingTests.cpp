@@ -375,6 +375,138 @@ bool FContentionDressingMap01Test::RunTest(const FString&)
 	const FWallResult W = BuildWalls(
 		Grid, 1.2f, [](FIntPoint) { return WallStyleFor(TEXT("wall_fieldstone")); }, [](float, float) { return 0.f; });
 	TestTrue(TEXT("piers at the wall gaps and ends"), W.Piers >= 2);
+
+	// Wires (#293): every pole belongs to a pole line.
+	bool bPolesLined = true;
+	for (const ContentionDressing::FInstance& I : S.Instances)
+	{
+		bPolesLined &= (I.Asset == TEXT("power_pole")) == (I.Line >= 0);
+	}
+	TestTrue(TEXT("every power pole, and only poles, on a pole line"), bPolesLined);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionDressingGroundTest, "Contention.Dressing.Ground",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionDressingGroundTest::RunTest(const FString&)
+{
+	// Dressing pass 2 (#293) on the real map: ground paint, ground cover and decals are deterministic and keep the class
+	// rules (map01-dressing.md 2.1: soft cover never on roads, tracks, water or features).
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const FString MapDir = FPaths::Combine(DataDir, TEXT("maps"), TEXT("greybox_01"));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	const simcore::MapLoadResult Map =
+		simcore::loadMapFile(TCHAR_TO_UTF8(*FPaths::Combine(MapDir, TEXT("map.json"))), Data.tables.terrain);
+	FString PlanText, MapText, Error;
+	if (!TestTrue(TEXT("data and map load"), Data.ok() && Map.ok())
+		|| !TestTrue(TEXT("files read"), FFileHelper::LoadFileToString(PlanText, *FPaths::Combine(MapDir, TEXT("dressing.json")))
+				&& FFileHelper::LoadFileToString(MapText, *FPaths::Combine(MapDir, TEXT("map.json")))))
+	{
+		return false;
+	}
+	ContentionDressing::FPlan Plan;
+	ContentionDressing::FMapLayout Layout;
+	const simcore::GameplayGrid& Grid = Map.map->grid;
+	if (!TestTrue(TEXT("plan parses"), ContentionDressing::ParsePlan(PlanText, Plan, Error))
+		|| !TestTrue(TEXT("layout parses"), ContentionDressing::ParseMapLayout(MapText, Grid.width(), Layout, Error)))
+	{
+		return false;
+	}
+	const int32 W = static_cast<int32>(Grid.width()), H = static_cast<int32>(Grid.height());
+
+	// Paint: fits the grid, same twice, every value in 0..1; lawn, paving, verge and shoulder all present; no lawn or
+	// paving out in the fields (only built-up cells take them).
+	const ContentionTerrain::FPaint Paint = ContentionDressing::PaintGround(Plan, Layout, Grid);
+	const ContentionTerrain::FPaint Again = ContentionDressing::PaintGround(Plan, Layout, Grid);
+	if (!TestTrue(TEXT("paint fits the grid"), Paint.Fits(Grid)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("paint is deterministic"), Paint.Layers == Again.Layers && Paint.FieldKind == Again.FieldKind);
+	bool bInRange = true;
+	FVector4f Sum(0.f, 0.f, 0.f, 0.f);
+	for (const FVector4f& L : Paint.Layers)
+	{
+		bInRange &= L.X >= 0.f && L.X <= 1.f && L.Y >= 0.f && L.Y <= 1.f && L.Z >= 0.f && L.Z <= 1.f && L.W >= 0.f && L.W <= 1.f;
+		Sum += L;
+	}
+	TestTrue(TEXT("paint in 0..1"), bInRange);
+	TestTrue(TEXT("gardens, paving, verges and shoulders painted"), Sum.X > 100.f && Sum.Y > 100.f && Sum.Z > 100.f && Sum.W > 50.f);
+	bool bBuiltUpOnly = true;
+	for (int32 Y = 0; Y < H; ++Y)
+	{
+		for (int32 X = 0; X < W; ++X)
+		{
+			// A corner only takes garden or paving if one of its four cells is built-up.
+			bool bUrban = false;
+			for (int32 Dy = -1; Dy <= 0; ++Dy)
+			{
+				for (int32 Dx = -1; Dx <= 0; ++Dx)
+				{
+					const int32 Cx = X + Dx, Cy = Y + Dy;
+					bUrban |= Cx >= 0 && Cy >= 0 && Cx < W && Cy < H && Grid.terrainAt(Cx, Cy) == TerrainClass::Urban;
+				}
+			}
+			const FVector4f& L = Paint.Layers[Y * (W + 1) + X];
+			bBuiltUpOnly &= bUrban || (L.X == 0.f && L.Y == 0.f);
+		}
+	}
+	TestTrue(TEXT("lawn and paving only at built-up corners"), bBuiltUpOnly);
+
+	// Cover: same twice, never on a road, track, water or feature cell, and the near-camera fade is set for every mesh.
+	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint);
+	const ContentionDressing::FScatter CoverAgain = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint);
+	bool bCoverSame = Cover.Instances.Num() == CoverAgain.Instances.Num();
+	for (int32 I = 0; bCoverSame && I < Cover.Instances.Num(); ++I)
+	{
+		bCoverSame = Cover.Instances[I].Mesh == CoverAgain.Instances[I].Mesh && Cover.Instances[I].AtM == CoverAgain.Instances[I].AtM;
+	}
+	TestTrue(TEXT("cover is deterministic"), bCoverSame);
+	TestTrue(TEXT("plenty of grass"), Cover.Placed.FindRef(TEXT("grass_rough")) > 50000);
+	TestTrue(TEXT("reeds placed"), Cover.Placed.FindRef(TEXT("reeds_low")) > 0);
+	bool bCoverClear = true, bCulled = true;
+	for (const ContentionDressing::FInstance& I : Cover.Instances)
+	{
+		constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+		const int32 X = FMath::FloorToInt(I.AtM.X / CellM), Y = FMath::FloorToInt(I.AtM.Y / CellM);
+		const TerrainClass T = Grid.terrainAt(X, Y);
+		// Reeds stand in the pond's edge (within 2 cells of land); nothing else goes on water.
+		bCoverClear &= Grid.featureAt(X, Y) == Feature::None && T != TerrainClass::Road && T != TerrainClass::Track
+			&& (T != TerrainClass::Water || I.Asset == TEXT("reeds_low"));
+		const FVector2f* Cull = Cover.CullM.Find(I.Mesh);
+		bCulled &= Cull && Cull->X > 0.f && Cull->Y > Cull->X;
+	}
+	TestTrue(TEXT("cover off roads, tracks, water and features"), bCoverClear);
+	TestTrue(TEXT("every cover mesh fades out"), bCulled);
+
+	// Decals: same twice, inside the map, the plan's crater and scorch counts, and ruts along the tracks.
+	const TArray<ContentionDressing::FDecal> Decals = ContentionDressing::PlaceDecals(Plan, Layout, Grid, Paint);
+	const TArray<ContentionDressing::FDecal> DecalsAgain = ContentionDressing::PlaceDecals(Plan, Layout, Grid, Paint);
+	bool bDecalsSame = Decals.Num() == DecalsAgain.Num(), bDecalsIn = true;
+	TMap<FName, int32> Kinds;
+	for (int32 I = 0; I < Decals.Num(); ++I)
+	{
+		const ContentionDressing::FDecal& D = Decals[I];
+		bDecalsSame &= bDecalsSame && D.Kind == DecalsAgain[I].Kind && D.AtM == DecalsAgain[I].AtM;
+		bDecalsIn &= D.AtM.X >= 0.f && D.AtM.Y >= 0.f && D.AtM.X < W * 2.f && D.AtM.Y < H * 2.f && D.SizeM.X > 0.f && D.SizeM.Y > 0.f;
+		Kinds.FindOrAdd(D.Kind)++;
+	}
+	TestTrue(TEXT("decals are deterministic"), bDecalsSame);
+	TestTrue(TEXT("decals inside the map"), bDecalsIn);
+	int32 PlanCraters = 0, PlanScorch = 0;
+	for (const ContentionDressing::FArea& A : Plan.Areas)
+	{
+		for (const ContentionDressing::FItem& It : A.Items)
+		{
+			PlanCraters += It.Asset == TEXT("crater_decal") ? FMath::Max(It.Count, 0) : 0;
+			PlanScorch += It.Asset == TEXT("scorch_decal") ? FMath::Max(It.Count, 0) : 0;
+		}
+	}
+	TestTrue(TEXT("craters up to the plan's count"), Kinds.FindRef(TEXT("crater")) > 0 && Kinds.FindRef(TEXT("crater")) <= PlanCraters);
+	TestTrue(TEXT("scorch up to the plan's count"), Kinds.FindRef(TEXT("scorch")) <= PlanScorch);
+	TestTrue(TEXT("ruts along the tracks"), Kinds.FindRef(TEXT("ruts")) > 20);
+	TestTrue(TEXT("mud at the gates"), Kinds.FindRef(TEXT("mud")) > 0);
 	return true;
 }
 

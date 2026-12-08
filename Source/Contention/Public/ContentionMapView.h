@@ -51,6 +51,12 @@ private:
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
 	void BuildWalls();
 	void BuildScatter();     // hedge mass, trees, poles, props
+	void BuildCover();       // ground cover near the camera (#293)
+	void BuildDecals();      // craters, scorch, ruts, gate mud, garden plots (#293)
+	void BuildTrim();        // kerbs and post-and-wire fences (#293)
+	void BuildWires(const ContentionDressing::FScatter& Scatter); // overhead lines and service drops (#293)
+	UInstancedStaticMeshComponent* NewTrim(UMaterialInterface* Material);
+	UStaticMesh* DressingMesh(FName Name) const;
 	UMaterialInterface* SurfaceMaterial(FName SurfaceName);
 	UProceduralMeshComponent* NewSurfaceMesh(const TCHAR* Name, const ContentionBuildingMesh::FSurfaces& Surfaces,
 		FName TintSurface = NAME_None, const FLinearColor& Tint = FLinearColor::White);
@@ -69,4 +75,5 @@ private:
 	bool bDressed = false;
 	ContentionDressing::FPlan Plan;
 	ContentionDressing::FMapLayout Layout;
+	ContentionTerrain::FPaint Paint; // ground paint from the plan (#293): terrain streams and where cover may grow
 };

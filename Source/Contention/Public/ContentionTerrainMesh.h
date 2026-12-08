@@ -23,6 +23,25 @@ inline constexpr float UndulationMaxM = 0.5f;
 // How far the skirt reaches past each map edge (m): beyond the haze at every camera height.
 inline constexpr float SkirtReachM = 6000.f;
 
+// Ground paint beyond the terrain classes (#293), one value set per grid corner, made from the map's dressing plan
+// (ContentionDressing::PaintGround). Presentation only. Streams the material reads:
+//   UV1.y = field kind (0 fallow, 1/3 stubble, 2/3 ploughed, 1 winter wheat; only where the field weight is > 0);
+//   UV2 = (garden lawn, paving), shares of the built-up weight (the rest of it is a bare earth or mud yard);
+//   UV3 = (verge grass, gravel shoulder), weights of their own that the open-ground share gives way to.
+struct FPaint
+{
+	uint32 Width = 0;  // cells, as the grid
+	uint32 Height = 0;
+	TArray<float> FieldKind;  // (Width + 1) x (Height + 1), row by row
+	TArray<FVector4f> Layers; // the same corners: Garden, Paving, Verge, Shoulder
+
+	bool Fits(const simcore::GameplayGrid& Grid) const
+	{
+		const int32 N = static_cast<int32>((Grid.width() + 1) * (Grid.height() + 1));
+		return Width == Grid.width() && Height == Grid.height() && FieldKind.Num() == N && Layers.Num() == N;
+	}
+};
+
 // One mesh section with shared vertices and the per-vertex terrain weights above.
 struct FChunk
 {
@@ -32,6 +51,8 @@ struct FChunk
 	TArray<FLinearColor> Colours;
 	TArray<FVector2D> Uv0;
 	TArray<FVector2D> Uv1;
+	TArray<FVector2D> Uv2;
+	TArray<FVector2D> Uv3;
 };
 
 // Share of each terrain class (index = TerrainClass) among the up-to-four cells touching corner (I, J). Sums to 1.
@@ -66,10 +87,13 @@ struct FSurfaceHeights
 
 // The map's surface in square chunks of up to ChunkCells x ChunkCells cells (one component each, so they cull).
 // Neighbouring chunks share their edge vertices' positions exactly (no cracks).
-TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells = 64);
+// With a Paint that fits the grid its values go into UV1.y, UV2 and UV3; without one they are zero.
+TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells = 64, const FPaint* Paint = nullptr);
 
 // The countryside around the map: a ring from each edge out to SkirtReachM, its rows spaced finely near the map and
 // coarsely far out. Its inner edge has the map surface's edge vertices exactly. Roads and tracks run on straight out of
 // the map; other classes fade to open ground within a few tens of metres; far out the ground rolls into low hills.
-FChunk BuildSkirt(const simcore::GameplayGrid& Grid);
+// The paint carries on from the nearest map corner: field kinds, verges and shoulders run on with the roads, gardens and
+// paving fade with the built-up share.
+FChunk BuildSkirt(const simcore::GameplayGrid& Grid, const FPaint* Paint = nullptr);
 } // namespace ContentionTerrain

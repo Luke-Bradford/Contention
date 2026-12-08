@@ -7,7 +7,8 @@ Run with Blender 5.x (headless, ~1-2 min):
 Everything is self-made (ADR-0010 addendum) except the Poly Haven props (CC0, from <cc0>/polyhaven/models, fetched by
 tools/assets/fetch_polyhaven.py). Same seed, same meshes. Each mesh stands on its origin (z = 0 is the ground), +Z up,
 metres. Material slot names are what setup_dressing.py binds its materials to:
-    bark, bark_birch, bark_pine, needles, leaves_dry, hedge, stone, and the Poly Haven models' own.
+    bark, bark_birch, bark_pine, needles, leaves_dry, hedge, stone, grass, weeds, bracken, reed, soil, and the
+    Poly Haven models' own.
 
 Meshes (docs/design/map01-dressing.md, data/maps/greybox_01/dressing.json -> assets):
     tree_birch_0..2, tree_oak_0..1, tree_hornbeam_0..1, tree_lime_0..1, tree_fruit_0..1, tree_willow_0, tree_alder_0
@@ -19,6 +20,8 @@ Meshes (docs/design/map01-dressing.md, data/maps/greybox_01/dressing.json -> ass
     gravestone_0..1   upright slab on a plinth, ~1 m
     pole_0            a timber power pole from the Poly Haven kit (one of its presets, joined)
     lamp_0, barrel_0, tyre_0, bin_0, utility_box_0   Poly Haven props, joined
+    grass_0..2, tussock_0, weeds_0..1, bracken_0..1, reeds_0..1   ground cover clumps (#293), thin two-sided blades
+    log_0..1, stump_0..1, molehill_0, rock_0..1                    small soft objects on the forest floor and in fields
 """
 from __future__ import annotations
 
@@ -239,6 +242,131 @@ def gravestone(name: str, seed: int):
     return ob
 
 
+# ---- ground cover (#293) ----------------------------------------------------------------------------------------
+# Soft cover (map01-dressing.md 2: walked through or stepped over): drawn near the camera only, fading out with distance.
+# Thin blades are single-sided strips; their materials are two-sided.
+
+def blades(bm, rng: random.Random, count: int, h_range, spread: float, width: float, lean: float, mat_index=0):
+    """Tapered, leaning blades from a clump's foot: a quad and a tip triangle each."""
+    for _ in range(count):
+        ang = rng.uniform(0, 2 * math.pi)
+        r = spread * math.sqrt(rng.random())
+        out = Vector((math.cos(ang), math.sin(ang), 0))
+        base = out * r + Vector((0, 0, -0.02))
+        h = rng.uniform(*h_range)
+        bend = out * rng.uniform(0.2, 1.0) * lean
+        face = rng.uniform(0, math.pi)
+        sv = Vector((math.cos(face), math.sin(face), 0)) * (width / 2)
+        mid = base + Vector((0, 0, h * 0.55)) + bend * h * 0.3
+        tip = base + Vector((0, 0, h)) + bend * h * 1.2
+        v = [bm.verts.new(c) for c in (base - sv, base + sv, mid + sv * 0.65, mid - sv * 0.65, tip)]
+        for f in (bm.faces.new((v[0], v[1], v[2], v[3])), bm.faces.new((v[3], v[2], v[4]))):
+            f.material_index = mat_index
+
+
+def finish(bm, name: str, slots):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = new_object(name, me)
+    for m in slots:
+        me.materials.append(material(m))
+    return ob
+
+
+def grass_tuft(name: str, seed: int, count: int, h_range, spread: float):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    blades(bm, rng, count, h_range, spread, 0.05, 0.45)
+    return finish(bm, name, ["grass"])
+
+
+def weeds(name: str, seed: int):
+    """Dry fallow weeds: a few tall stalks with seed heads over a low tuft."""
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    blades(bm, rng, 10, (0.15, 0.35), 0.15, 0.04, 0.5)
+    for _ in range(rng.randint(5, 8)):
+        a = Vector((rng.gauss(0, 0.08), rng.gauss(0, 0.08), -0.02))
+        top = a + Vector((rng.gauss(0, 0.1), rng.gauss(0, 0.1), rng.uniform(0.45, 0.85)))
+        cylinder(bm, a, top, 0.008, 0.004, 3)
+        blob(bm, top, Vector((0.035, 0.035, 0.06)) * rng.uniform(0.7, 1.3), rng, subdiv=1, rough=0.3)
+    return finish(bm, name, ["weeds"])
+
+
+def bracken(name: str, seed: int):
+    """Dead bracken: arched fronds from one foot, flattened by autumn, rusty brown."""
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    for _ in range(rng.randint(5, 8)):
+        ang = rng.uniform(0, 2 * math.pi)
+        out = Vector((math.cos(ang), math.sin(ang), 0))
+        side = Vector((-out.y, out.x, 0))
+        length = rng.uniform(0.6, 1.0)
+        rise = rng.uniform(0.35, 0.7)
+        prev = None
+        for k in range(6):
+            t = k / 5
+            centre = out * length * t + Vector((0, 0, rise * math.sin(math.pi * 0.85 * t)))
+            half = 0.16 * (1 - t) + 0.02
+            pair = (bm.verts.new(centre - side * half + Vector((0, 0, 0.03 * t))),
+                    bm.verts.new(centre + side * half + Vector((0, 0, 0.03 * t))))
+            if prev:
+                bm.faces.new((prev[0], prev[1], pair[1], pair[0]))
+            prev = pair
+    return finish(bm, name, ["bracken"])
+
+
+def reeds(name: str, seed: int):
+    """Low reeds (capped at 1.2 m, map01-dressing.md 4): upright narrow blades and a few plumes."""
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    blades(bm, rng, 28, (0.6, 1.15), 0.3, 0.025, 0.2)
+    for _ in range(4):
+        a = Vector((rng.gauss(0, 0.12), rng.gauss(0, 0.12), -0.02))
+        top = a + Vector((rng.gauss(0, 0.05), rng.gauss(0, 0.05), rng.uniform(0.9, 1.15)))
+        cylinder(bm, a, top, 0.007, 0.004, 3)
+        blob(bm, top, Vector((0.04, 0.04, 0.11)), rng, subdiv=1, rough=0.2)
+    return finish(bm, name, ["reed"])
+
+
+def log(name: str, seed: int):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    r = rng.uniform(0.14, 0.22)
+    half = rng.uniform(1.2, 1.8)
+    cylinder(bm, Vector((-half, 0, r * 0.8)), Vector((half, 0, r * 0.7)), r, r * 0.8, 9)
+    cylinder(bm, Vector((half, 0, r * 0.7)), Vector((-half, 0, r * 0.8)), r * 0.8, r, 9)  # caps both ends
+    for _ in range(3):
+        x = rng.uniform(-half, half)
+        a = Vector((x, 0, r * 0.8))
+        cylinder(bm, a, a + Vector((rng.gauss(0, 0.2), rng.choice((-1, 1)) * 0.4, rng.uniform(0.05, 0.2))), r * 0.3,
+                 0.02, 5)
+    return finish(bm, name, ["bark"])
+
+
+def stump(name: str, seed: int):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    r = rng.uniform(0.2, 0.3)
+    cylinder(bm, Vector((0, 0, -0.1)), Vector((0, 0, rng.uniform(0.25, 0.45))), r * 1.25, r, 10)
+    return finish(bm, name, ["bark"])
+
+
+def molehill(name: str, seed: int):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    blob(bm, Vector((0, 0, -0.05)), Vector((0.24, 0.22, 0.16)), rng, subdiv=2, rough=0.25)
+    return finish(bm, name, ["soil"])
+
+
+def rock(name: str, seed: int):
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    blob(bm, Vector((0, 0, 0.05)), Vector((0.5, 0.38, 0.28)), rng, subdiv=2, rough=0.45)
+    return finish(bm, name, ["stone"])
+
+
 # ---- Poly Haven props -------------------------------------------------------------------------------------------
 
 def polyhaven(cc0: pathlib.Path, model: str, name: str, prefix: str | None = None):
@@ -305,6 +433,17 @@ def main():
         export(gravestone(f"gravestone_{i}", 2200 + i), out)
     for i in range(4):
         export(hedge(f"hedge_{i}", 2100 + i), out)
+    for i in range(3):
+        export(grass_tuft(f"grass_{i}", 2300 + i, 30, (0.15, 0.45), 0.2), out)
+    for i in range(2):
+        export(weeds(f"weeds_{i}", 2400 + i), out)
+        export(bracken(f"bracken_{i}", 2500 + i), out)
+        export(reeds(f"reeds_{i}", 2600 + i), out)
+        export(log(f"log_{i}", 2700 + i), out)
+        export(stump(f"stump_{i}", 2800 + i), out)
+        export(rock(f"rock_{i}", 3000 + i), out)
+    export(grass_tuft("tussock_0", 2350, 40, (0.25, 0.5), 0.18), out)
+    export(molehill("molehill_0", 2900), out)
 
     export(polyhaven(cc0, "modular_electricity_poles", "pole_0", "preset_03_"), out)
     export(polyhaven(cc0, "street_lamp_01", "lamp_0"), out)
