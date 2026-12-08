@@ -53,7 +53,10 @@ void AContentionMapView::BeginPlay()
 		return;
 	}
 	// The lit ground's material (#221), made by tools/unreal/setup_battle_map.py. Without it: the grey box.
-	TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	// -ContentionGreyBox draws the grey box even when the assets are there (to check it, e.g. a new feature's colour).
+	TerrainMaterial = FParse::Param(FCommandLine::Get(), TEXT("ContentionGreyBox"))
+		? nullptr
+		: LoadObject<UMaterialInterface>(nullptr, TerrainMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	const double Start = FPlatformTime::Seconds();
 	bDressed = TerrainMaterial && LoadDressing();
 	BuildGround();

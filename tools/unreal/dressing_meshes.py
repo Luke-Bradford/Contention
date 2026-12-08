@@ -7,8 +7,8 @@ Run with Blender 5.x (headless, ~1-2 min):
 Everything is self-made (ADR-0010 addendum) except the Poly Haven props (CC0, from <cc0>/polyhaven/models, fetched by
 tools/assets/fetch_polyhaven.py). Same seed, same meshes. Each mesh stands on its origin (z = 0 is the ground), +Z up,
 metres. Material slot names are what setup_dressing.py binds its materials to:
-    bark, bark_birch, bark_pine, needles, leaves_dry, hedge, stone, grass, weeds, bracken, reed, soil, and the
-    Poly Haven models' own.
+    bark, bark_birch, bark_pine, needles, leaves_dry, hedge, stone, grass, weeds, bracken, reed, soil, the props'
+    (setup_dressing.py PROPS: paint_red, paint_blue, rust, glass, tin, boards, straw, ...), and the Poly Haven models' own.
 
 Meshes (docs/design/map01-dressing.md, data/maps/greybox_01/dressing.json -> assets):
     tree_birch_0..2, tree_oak_0..1, tree_hornbeam_0..1, tree_lime_0..1, tree_fruit_0..1, tree_willow_0, tree_alder_0
@@ -22,6 +22,8 @@ Meshes (docs/design/map01-dressing.md, data/maps/greybox_01/dressing.json -> ass
     lamp_0, barrel_0, tyre_0, bin_0, utility_box_0   Poly Haven props, joined
     grass_0..2, tussock_0, weeds_0..1, bracken_0..1, reeds_0..1   ground cover clumps (#293), thin two-sided blades
     log_0..1, stump_0..1, molehill_0, rock_0..1                    small soft objects on the forest floor and in fields
+    prop_<asset>_N    map props (#307): car_parked_0..2 (two saloons, one Poly Haven covered car), car_burnt_0, tractor_0,
+                      trailer_0, garden_shed_0, bus_shelter_0, woodpile_0..1, manure_heap_0, hay_bales_0, fence_garden_0
 """
 from __future__ import annotations
 
@@ -367,6 +369,216 @@ def rock(name: str, seed: int):
     return finish(bm, name, ["stone"])
 
 
+# ---- map props (#307, docs/design/props.md 8) -------------------------------------------------------------------
+# One mesh per dressing.json asset of class "bulky" with a "prop" (variants _0, _1, ...). Each stands centred on its
+# footprint, long side along x, front (a shed's door, the open side of a shelter) toward +y: the game turns it to fit its
+# cells (ContentionProps::Fit). Sizes follow the asset's height_m and footprint_m. Fictional, unbadged shapes only.
+
+class Parts:
+    """A bmesh plus named material slots: box(), drum() and wedge() add faces to the slot given by name."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.bm = bmesh.new()
+        self.slots: list[str] = []
+
+    def slot(self, mat: str) -> int:
+        if mat not in self.slots:
+            self.slots.append(mat)
+        return self.slots.index(mat)
+
+    def _tag(self, faces, mat: str, smooth=False):
+        i = self.slot(mat)
+        for f in faces:
+            f.material_index = i
+            f.smooth = smooth
+
+    def box(self, mat: str, centre, size, rot_z=0.0, rot_y=0.0):
+        before = set(self.bm.faces)
+        m = Matrix.LocRotScale(Vector(centre), Matrix.Rotation(rot_z, 3, "Z") @ Matrix.Rotation(rot_y, 3, "Y"),
+                               Vector(size))
+        bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)
+        self._tag(set(self.bm.faces) - before, mat)
+
+    def drum(self, mat: str, centre, radius: float, length: float, axis="Y", sides=14, cap_mat=None):
+        """A closed cylinder (wheel, bale, log) along axis x, y or z."""
+        c = Vector(centre)
+        d = Vector({"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}[axis]) * (length / 2)
+        rot = d.normalized().to_track_quat("Z", "Y").to_matrix()
+        ring_a, ring_b = [], []
+        for i in range(sides):
+            ang = 2 * math.pi * i / sides
+            r = rot @ Vector((math.cos(ang), math.sin(ang), 0)) * radius
+            ring_a.append(self.bm.verts.new(c - d + r))
+            ring_b.append(self.bm.verts.new(c + d + r))
+        side = [self.bm.faces.new((ring_a[i], ring_a[(i + 1) % sides], ring_b[(i + 1) % sides], ring_b[i]))
+                for i in range(sides)]
+        self._tag(side, mat, smooth=True)
+        caps = [self.bm.faces.new(list(reversed(ring_a))), self.bm.faces.new(ring_b)]
+        self._tag(caps, cap_mat or mat)
+
+    def wedge(self, mat: str, x0, x1, y0, y1, z0, z1_front, z1_back):
+        """A box whose top slopes from z1_front (at y1, the +y side) to z1_back (at y0): a pent-roof shed's walls."""
+        v = [self.bm.verts.new(p) for p in (
+            (x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+            (x0, y0, z1_back), (x1, y0, z1_back), (x1, y1, z1_front), (x0, y1, z1_front))]
+        faces = [self.bm.faces.new((v[0], v[3], v[2], v[1])), self.bm.faces.new((v[4], v[5], v[6], v[7])),
+                 self.bm.faces.new((v[0], v[1], v[5], v[4])), self.bm.faces.new((v[2], v[3], v[7], v[6])),
+                 self.bm.faces.new((v[1], v[2], v[6], v[5])), self.bm.faces.new((v[3], v[0], v[4], v[7]))]
+        self._tag(faces, mat)
+
+    def done(self):
+        bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        return finish(self.bm, self.name, self.slots)
+
+
+def car(name: str, paint: str, burnt=False):
+    """Small saloon, ~4.2 x 1.75 x 1.45 m, nose toward +x. Burnt: rust and char, no glass, sitting on its rims."""
+    p = Parts(name)
+    body = "rust" if burnt else paint
+    cabin = "char" if burnt else "glass"
+    sink = 0.14 if burnt else 0.0
+    # Lower body: a long box with a lower nose and boot, bumpers.
+    p.box(body, (0.0, 0, 0.58 - sink), (3.4, 1.74, 0.56))
+    p.box(body, (1.85, 0, 0.52 - sink), (0.5, 1.7, 0.44))   # bonnet front
+    p.box(body, (-1.85, 0, 0.56 - sink), (0.5, 1.7, 0.5))   # boot end
+    p.box("rubber", (2.12, 0, 0.42 - sink), (0.08, 1.72, 0.16))
+    p.box("rubber", (-2.12, 0, 0.42 - sink), (0.08, 1.72, 0.16))
+    # Cabin: glass sides under a roof panel, raked screens (a narrower box between two tilted ones).
+    p.box(cabin, (-0.25, 0, 1.08 - sink), (1.6, 1.5, 0.48))
+    p.box(cabin, (0.72, 0, 1.0 - sink), (0.55, 1.48, 0.34), rot_y=0.55)
+    p.box(cabin, (-1.2, 0, 1.0 - sink), (0.45, 1.48, 0.34), rot_y=-0.6)
+    p.box("char" if burnt else body, (-0.25, 0, 1.36 - sink), (1.75, 1.42, 0.07))
+    for x in (1.3, -1.3):
+        for y in (0.78, -0.78):
+            if burnt:
+                p.drum("rust", (x, y, 0.22), 0.2, 0.16)
+            else:
+                p.drum("rubber", (x, y, 0.31), 0.31, 0.2, cap_mat="tin")
+    return p.done()
+
+
+def tractor(name: str):
+    """Old small tractor, ~3.5 x 1.9 x 2.45 m: big rear wheels, bonnet toward +x, open cab frame with a roof."""
+    p = Parts(name)
+    p.box("paint_tractor", (0.75, 0, 1.05), (1.7, 0.75, 0.7))        # bonnet
+    p.box("rubber", (0.0, 0, 0.75), (1.4, 0.6, 0.5))                 # engine and gearbox, dark
+    p.box("tin", (1.62, 0, 1.05), (0.06, 0.65, 0.55))                # grille
+    for y in (0.78, -0.78):
+        p.drum("rubber", (-0.7, y, 0.72), 0.72, 0.42, sides=18, cap_mat="paint_tractor")
+        p.drum("rubber", (1.15, y * 0.8, 0.4), 0.4, 0.24, cap_mat="paint_tractor")
+        p.box("paint_tractor", (-0.7, y, 1.48), (1.3, 0.48, 0.05))   # mudguard over the rear wheel
+    p.box("rubber", (-0.65, 0, 1.1), (1.0, 1.0, 0.1))                # cab floor
+    p.box("rubber", (-0.65, 0, 1.4), (0.45, 0.5, 0.5))               # seat
+    for x in (-1.12, -0.18):
+        for y in (0.55, -0.55):
+            p.box("paint_tractor", (x, y, 1.75), (0.06, 0.06, 1.3))  # cab posts
+    p.box("paint_tractor", (-0.65, 0, 2.42), (1.15, 1.3, 0.06))      # roof
+    p.drum("rust", (1.1, 0.25, 1.8), 0.05, 0.9, axis="Z", sides=6)   # exhaust
+    return p.done()
+
+
+def trailer(name: str):
+    """Two-axle farm trailer, ~5.0 x 2.1 x 1.4 m: a planked bed with low sides, drawbar toward +x."""
+    p = Parts(name)
+    p.box("rust", (-0.5, 0, 0.78), (4.0, 2.0, 0.12))                  # bed
+    for y in (0.97, -0.97):
+        p.box("paint_green", (-0.5, y, 1.08), (4.0, 0.06, 0.5))       # sides
+    for x in (1.47, -2.47):
+        p.box("paint_green", (x, 0, 1.08), (0.06, 2.0, 0.5))          # ends
+    for x in (0.2, -1.2):
+        for y in (0.75, -0.75):
+            p.drum("rubber", (x, y, 0.4), 0.4, 0.24, cap_mat="rust")
+    p.box("rust", (1.95, 0, 0.62), (1.0, 0.08, 0.08), rot_y=0.12)     # drawbar
+    return p.done()
+
+
+def garden_shed(name: str):
+    """Board shed, ~2.0 x 2.0 x 2.3 m, tin pent roof falling to the back, door on the +y side."""
+    p = Parts(name)
+    p.wedge("boards", -0.92, 0.92, -0.92, 0.92, 0.0, 2.2, 1.95)
+    before = set(p.bm.verts)
+    p.box("rust", (0, 0.0, 2.1), (2.1, 2.15, 0.04))                   # rusty tin roof
+    for v in set(p.bm.verts) - before:
+        v.co.z += (v.co.y / 0.92) * 0.125  # follows the walls' 2.2 -> 1.95 m fall from +y to -y
+    p.box("paint_green", (0.1, 0.935, 0.92), (0.8, 0.04, 1.8))        # door
+    p.box("concrete", (0, 1.15, 0.04), (1.0, 0.4, 0.08))              # step
+    for x in (-0.92, 0.92):
+        for y, top in ((-0.92, 1.95), (0.92, 2.2)):
+            p.box("fence_wood", (x, y, top / 2), (0.08, 0.08, top))   # corner battens, paler than the boards
+    p.box("glass", (0.945, 0.1, 1.45), (0.03, 0.55, 0.4))             # small side window
+    p.box("fence_wood", (0.928, 0.1, 1.45), (0.02, 0.65, 0.5))        # its frame, behind the glass
+    return p.done()
+
+
+def bus_shelter(name: str):
+    """Concrete bus shelter, ~3.0 x 1.5 x 2.5 m: back and side walls, a flat roof, a bench; open toward +y."""
+    p = Parts(name)
+    p.box("concrete", (0, -0.68, 1.15), (3.0, 0.14, 2.3))
+    for x in (1.43, -1.43):
+        p.box("concrete", (x, -0.1, 1.15), (0.14, 1.3, 2.3))
+    p.box("concrete", (0, -0.05, 2.38), (3.2, 1.6, 0.16))
+    p.box("boards", (0, -0.4, 0.45), (2.4, 0.4, 0.06))
+    p.box("concrete", (0, -0.1, 0.03), (3.0, 1.5, 0.06))
+    return p.done()
+
+
+def woodpile(name: str, seed: int):
+    """Stacked split firewood, ~3.0 x 1.0 x 1.4 m, under a tin sheet."""
+    rng = random.Random(seed)
+    p = Parts(name)
+    r = 0.075
+    rows = 9
+    for row in range(rows):
+        z = r + row * r * 1.7
+        x = -1.45 + rng.uniform(0, r)
+        while x < 1.45:
+            for y in (-0.25, 0.25):
+                p.drum("firewood", (x, y + rng.uniform(-0.04, 0.04), z), r * rng.uniform(0.8, 1.1),
+                       0.48 + rng.uniform(-0.04, 0.04), axis="Y", sides=5)
+            x += r * 2.05
+    p.box("tin", (0, 0, rows * r * 1.7 + 0.1), (3.2, 1.25, 0.03), rot_y=0.03)
+    return p.done()
+
+
+def manure_heap(name: str, seed: int):
+    """Manure heap, ~3.4 x 2.4 x 1.2 m, on a 4 x 3 m concrete pad."""
+    rng = random.Random(seed)
+    p = Parts(name)
+    p.box("concrete", (0, 0, 0.06), (4.0, 3.0, 0.12))
+    verts = blob(p.bm, Vector((0, 0, 0.1)), Vector((1.7, 1.2, 1.1)), rng, subdiv=3, rough=0.2,
+                 mat_index=p.slot("manure"))
+    for v in verts:
+        v.co.z = max(v.co.z, 0.1)
+    return p.done()
+
+
+def hay_bales(name: str):
+    """Round bales in pale plastic wrap (dressing.json hay_bales), 1.3 m across: three on the ground, two on top, along
+    x (~3.9 x 1.2 x 2.4 m)."""
+    p = Parts(name)
+    d = 1.3
+    for x in (-d, 0.0, d):
+        p.drum("bale_wrap", (x, 0, d / 2), d / 2, 1.2, sides=18)
+    for x in (-d / 2, d / 2):
+        p.drum("bale_wrap", (x, 0.05, d / 2 + d * 0.866), d / 2, 1.2, sides=18)
+    return p.done()
+
+
+def fence_garden(name: str):
+    """One 2 m garden fence panel along x: posts at both ends, two rails, pickets 1.1 m tall. Stretched per run."""
+    p = Parts(name)
+    for x in (-0.97, 0.97):
+        p.box("fence_wood", (x, 0, 0.62), (0.08, 0.08, 1.24))
+    for z in (0.3, 0.9):
+        p.box("fence_wood", (0, -0.05, z), (2.0, 0.025, 0.07))
+    x = -0.86
+    while x < 0.9:
+        p.box("fence_wood", (x, 0.0, 0.6), (0.08, 0.02, 1.1))
+        x += 0.143
+    return p.done()
+
+
 # ---- Poly Haven props -------------------------------------------------------------------------------------------
 
 def polyhaven(cc0: pathlib.Path, model: str, name: str, prefix: str | None = None):
@@ -451,6 +663,20 @@ def main():
     export(polyhaven(cc0, "old_tyre", "tyre_0"), out)
     export(polyhaven(cc0, "metal_trash_can", "bin_0"), out)
     export(polyhaven(cc0, "utility_box_01", "utility_box_0"), out)
+
+    export(car("prop_car_parked_0", "paint_red"), out)
+    export(car("prop_car_parked_1", "paint_blue"), out)
+    export(polyhaven(cc0, "covered_car", "prop_car_parked_2"), out)
+    export(car("prop_car_burnt_0", "rust", burnt=True), out)
+    export(tractor("prop_tractor_0"), out)
+    export(trailer("prop_trailer_0"), out)
+    export(garden_shed("prop_garden_shed_0"), out)
+    export(bus_shelter("prop_bus_shelter_0"), out)
+    for i in range(2):
+        export(woodpile(f"prop_woodpile_{i}", 3100 + i), out)
+    export(manure_heap("prop_manure_heap_0", 3200), out)
+    export(hay_bales("prop_hay_bales_0"), out)
+    export(fence_garden("prop_fence_garden_0"), out)
     print("[dressing] done", flush=True)
 
 

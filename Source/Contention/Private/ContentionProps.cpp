@@ -1,5 +1,6 @@
 #include "ContentionProps.h"
 
+#include "Algo/AnyOf.h"
 #include "simcore/grid.h"
 
 namespace ContentionProps
@@ -68,6 +69,44 @@ FBox2f CellBox(TConstArrayView<FIntPoint> Cells)
 		Box += FVector2f(static_cast<float>(C.X + 1), static_cast<float>(C.Y + 1)) * CellM;
 	}
 	return Box;
+}
+
+bool NearestRoad(const simcore::GameplayGrid& Grid, TConstArrayView<FIntPoint> Cells, int32 ReachCells, FVector2f& Out)
+{
+	if (Cells.IsEmpty())
+	{
+		return false;
+	}
+	FIntPoint Lo = Cells[0], Hi = Cells[0];
+	for (const FIntPoint& C : Cells)
+	{
+		Lo = Lo.ComponentMin(C);
+		Hi = Hi.ComponentMax(C);
+	}
+	const FVector2f BoxCentre = CellBox(Cells).GetCenter();
+	const int32 W = static_cast<int32>(Grid.width()), H = static_cast<int32>(Grid.height());
+	float Best = TNumericLimits<float>::Max();
+	for (int32 Y = FMath::Max(0, Lo.Y - ReachCells); Y <= FMath::Min(H - 1, Hi.Y + ReachCells); ++Y)
+	{
+		for (int32 X = FMath::Max(0, Lo.X - ReachCells); X <= FMath::Min(W - 1, Hi.X + ReachCells); ++X)
+		{
+			const simcore::TerrainClass T = Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y));
+			if (T != simcore::TerrainClass::Road && T != simcore::TerrainClass::Track)
+			{
+				continue;
+			}
+			const bool bInReach = Algo::AnyOf(Cells, [&](const FIntPoint& C) {
+				return FMath::Max(FMath::Abs(C.X - X), FMath::Abs(C.Y - Y)) <= ReachCells;
+			});
+			const float D = FVector2f::DistSquared(Centre(FIntPoint(X, Y)), BoxCentre);
+			if (bInReach && D < Best)
+			{
+				Best = D;
+				Out = Centre(FIntPoint(X, Y));
+			}
+		}
+	}
+	return Best < TNumericLimits<float>::Max();
 }
 
 FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVector2f* FaceToward)

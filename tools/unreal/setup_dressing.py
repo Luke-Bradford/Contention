@@ -13,6 +13,7 @@ Creates, under /Game/Environment/Dressing (Content/ lives in Perforce, never git
               game builds carry metric UVs), tinted, darkened by vertex colour red (grime at plinths, eaves shadow)
   MI_*        one instance per surface in SURFACES below (the C++ side loads them by these names)
   M_Plant_*   bark, needles, dry leaves, hedge: world-position-mapped, so Blender UVs do not matter
+  M_Prop_*    the same kind for the map props' paint, rust, glass, tin, boards, concrete, bale wrap (#307, PROPS below)
   Meshes/SM_* the FBX meshes from Saved/Dressing (Nanite on, no collision; plants and hedges never block anything in
               the game: the sim decides cover and sight, CLAUDE.md rule 3)
 """
@@ -66,6 +67,26 @@ PLANTS = {
                    "texture": "ScatteredLeaves009"},
     "stone":      {"dark": (0.18, 0.18, 0.17), "light": (0.38, 0.38, 0.36), "scale_m": 0.5, "rough": 0.75},
     "soil":       {"dark": (0.035, 0.028, 0.02), "light": (0.11, 0.085, 0.065), "scale_m": 0.3, "rough": 0.7},
+}
+
+# Map prop materials (#307), built like the plant ones (M_Prop_<slot>): world-mapped two-colour variation, so the
+# self-made prop meshes need no UVs. Linear colours; paint is faded and dirty (late autumn, wet: dressing.json mood).
+PROPS = {
+    "paint_red":     {"dark": (0.09, 0.012, 0.010), "light": (0.17, 0.028, 0.020), "scale_m": 1.5, "rough": 0.45},
+    "paint_blue":    {"dark": (0.018, 0.030, 0.050), "light": (0.035, 0.055, 0.085), "scale_m": 1.5, "rough": 0.45},
+    "paint_tractor": {"dark": (0.09, 0.016, 0.006), "light": (0.17, 0.035, 0.014), "scale_m": 0.8, "rough": 0.6},
+    "paint_green":   {"dark": (0.025, 0.045, 0.028), "light": (0.055, 0.085, 0.050), "scale_m": 0.8, "rough": 0.7},
+    "rust":          {"dark": (0.05, 0.020, 0.010), "light": (0.17, 0.065, 0.030), "scale_m": 0.4, "rough": 0.85},
+    "char":          {"dark": (0.012, 0.011, 0.010), "light": (0.045, 0.040, 0.036), "scale_m": 0.4, "rough": 0.9},
+    "rubber":        {"dark": (0.010, 0.010, 0.010), "light": (0.028, 0.027, 0.026), "scale_m": 0.5, "rough": 0.8},
+    "glass":         {"dark": (0.008, 0.009, 0.011), "light": (0.025, 0.028, 0.032), "scale_m": 2.0, "rough": 0.1},
+    "tin":           {"dark": (0.035, 0.034, 0.033), "light": (0.085, 0.082, 0.078), "scale_m": 0.6, "rough": 0.55},
+    "boards":        {"dark": (0.025, 0.017, 0.011), "light": (0.075, 0.052, 0.033), "scale_m": 0.3, "rough": 0.85},
+    "fence_wood":    {"dark": (0.04, 0.035, 0.027), "light": (0.10, 0.088, 0.065), "scale_m": 0.4, "rough": 0.85},
+    "firewood":      {"dark": (0.06, 0.035, 0.017), "light": (0.20, 0.12, 0.055), "scale_m": 0.25, "rough": 0.85},
+    "bale_wrap":     {"dark": (0.20, 0.215, 0.19), "light": (0.34, 0.36, 0.32), "scale_m": 0.5, "rough": 0.4},
+    "manure":        {"dark": (0.025, 0.018, 0.012), "light": (0.07, 0.05, 0.03), "scale_m": 0.4, "rough": 0.6},
+    "concrete":      {"dark": (0.07, 0.07, 0.066), "light": (0.15, 0.15, 0.14), "scale_m": 0.6, "rough": 0.85},
 }
 
 # Ground cover (#293): thin two-sided blades, coloured from root to tip by mesh-local height, varied per instance, lit
@@ -225,9 +246,9 @@ def build_surface_instances(master):
         eal.save_loaded_asset(mi)
 
 
-def build_plant(name, p):
+def build_plant(name, p, prefix="M_Plant_"):
     """World-mapped two-scale variation between a dark and a light colour (bark furrows, needle clumps, hedge)."""
-    mat = fresh_material(f"M_Plant_{name}")
+    mat = fresh_material(f"{prefix}{name}")
     # Drawn on Nanite instanced meshes: without these flags a -game run swaps in the default material.
     mat.set_editor_property("used_with_nanite", True)
     mat.set_editor_property("used_with_instanced_static_meshes", True)
@@ -467,6 +488,7 @@ def import_meshes(plants):
 master = build_surface_master()
 build_surface_instances(master)
 plants = {name: build_plant(name, p) for name, p in PLANTS.items()}
+plants.update({name: build_plant(name, p, "M_Prop_") for name, p in PROPS.items()})
 plants.update({name: build_cover(name, c) for name, c in COVER.items()})
 for kind, d in DECALS.items():
     build_decal(kind, d)

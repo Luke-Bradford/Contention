@@ -81,6 +81,25 @@ bool FContentionPropsFitTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPropsRoadTest, "Contention.Map.Props.Road",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionPropsRoadTest::RunTest(const FString&)
+{
+	// A road along x = 10 (cells), a two-cell shelter at x 8 (two cells off): it faces the road cell level with it.
+	simcore::GameplayGrid Grid = *simcore::GameplayGrid::create(32, 32);
+	for (uint32 Y = 0; Y < 32; ++Y)
+	{
+		Grid.setTerrain(10, Y, simcore::TerrainClass::Road);
+	}
+	FVector2f At;
+	TestTrue(TEXT("road within reach"), NearestRoad(Grid, TArray<FIntPoint>{{8, 5}, {8, 6}}, RoadReachCells, At));
+	TestTrue(TEXT("nearest road cell centre"), Near(At, FVector2f(21.f, 11.f)) || Near(At, FVector2f(21.f, 13.f)));
+	TestFalse(TEXT("garden shed further in: none"), NearestRoad(Grid, TArray<FIntPoint>{{5, 5}}, RoadReachCells, At));
+	TestFalse(TEXT("no cells: none"), NearestRoad(Grid, {}, RoadReachCells, At));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPropsColourTest, "Contention.Map.Props.Colour",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

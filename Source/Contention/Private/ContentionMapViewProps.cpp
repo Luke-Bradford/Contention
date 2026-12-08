@@ -131,7 +131,13 @@ void AContentionMapView::BuildProps()
 			const FBox2f Box = ContentionProps::CellBox(Cells);
 			const FVector2f* Toward = nullptr;
 			FVector2f Nearest;
-			if (Prop.type == simcore::Feature::Shed && !BuildingCentres.IsEmpty())
+			// A shed by a road (a bus shelter) opens onto it; any other shed's door faces the nearest house (props.md 8).
+			if (Prop.type == simcore::Feature::Shed
+				&& ContentionProps::NearestRoad(Grid, Cells, ContentionProps::RoadReachCells, Nearest))
+			{
+				Toward = &Nearest;
+			}
+			else if (Prop.type == simcore::Feature::Shed && !BuildingCentres.IsEmpty())
 			{
 				const FVector2f Centre = Box.GetCenter();
 				Nearest = BuildingCentres[0];

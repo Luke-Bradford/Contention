@@ -35,6 +35,14 @@ TArray<FSegment> FenceSegments(TConstArrayView<FIntPoint> Cells);
 // The axis-aligned bounding box of the cells, sim metres (a cell (x, y) covers [2x, 2x + 2] x [2y, 2y + 2]).
 FBox2f CellBox(TConstArrayView<FIntPoint> Cells);
 
+// A shed this close to a road or track (cells, Chebyshev, from any of its cells) faces it: a bus shelter opens onto the
+// road. Props keep one free cell from roads (props.md 4), so a garden shed further in still faces its house.
+inline constexpr int32 RoadReachCells = 2;
+
+// The centre (sim metres) of the road or track cell nearest the cells' bounding-box centre, within ReachCells of any of
+// them; false if there is none. Ties go to the first in row order (y, then x), so the answer is stable.
+bool NearestRoad(const simcore::GameplayGrid& Grid, TConstArrayView<FIntPoint> Cells, int32 ReachCells, FVector2f& Out);
+
 // Where a polygon prop's mesh goes.
 struct FPlacement
 {
