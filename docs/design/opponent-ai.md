@@ -236,8 +236,8 @@ by `retake_bonus_m`.
 - **even:** anything else, including a scenario without `victory`, and level with no neutral point left.
   Nothing below applies.
 
-Tickets are not read: the point count is what makes tickets bleed (`scenarios.md` §4), so it is what the
-commander answers. The clock is read for stalemate only (the time left is public, §3.1). Stalemate is
+The standing reads no tickets: the point count is what makes tickets bleed (`scenarios.md` §4), so it is what
+the commander answers. It reads the clock for stalemate only (the time left is public, §3.1). Stalemate is
 worked out from `now` and the owners at each think, so it adds no commander state.
 
 **While behind, ahead or at stalemate:**
@@ -764,7 +764,10 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
   (player 1) at (100, 100). Run to tick 14,000.
   (a) Tick 20: behind (0 points against 1). Costs from G ≈ (100, 100): N 300 m, E √(350² + 50²) = 353.6 m, M
   √(300² + 250²) = 390.5 m: the target is N and the tick-40 `Move` is T-AI-6's (same seed, same one flank
-  draw). N's owner becomes player 1 by tick 6,000 (as T-AI-6; with the same first leg). Let k be the first
+  draw). E is player 0's from tick 0 (its starting owner) and stays so throughout: no soldier of player 1 ever
+  enters its 20 m circle (the nearest any player-1 position comes is ≥ 290 m: the legs to N and to M's stage
+  points), so its meter never moves (`scenarios.md` §3); squad 0 need not stand on it. N's owner becomes
+  player 1 by tick 6,000 (as T-AI-6; with the same first leg). Let k be the first
   think at which it is. At every think from k to 11,980: `standing` = even (1 against 1, M neutral, before
   12,000), squad 1 has `Hold(N)`, and squad 1 gets **no `Move`** (a `Face` is allowed).
   (b) At the think at **12,020** (player 1's first at or after 12,000): `standing` = stalemate; no contact

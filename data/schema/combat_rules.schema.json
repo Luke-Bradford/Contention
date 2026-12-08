@@ -333,9 +333,9 @@
               "discharger_back_m": {"type": "number", "minimum": 0, "maximum": 1000, "description": "after the salvo the vehicle moves this far straight away from the AT soldier"},
               "face_min_cos": {"type": "number", "minimum": -1, "maximum": 1},
               "reissue_m": {"type": "number", "minimum": 0, "maximum": 500},
-              "second_wave_min_squads": {"type": "integer", "minimum": 1, "maximum": 10, "description": "while behind or ahead on points (opponent-ai.md 5.6), the smallest group that may go for an enemy-owned point; replaces min_squads_enemy_point then"},
-              "press_spent_min_men": {"type": "integer", "minimum": 0, "maximum": 100, "description": "while ahead on points (opponent-ai.md 5.6), a rested spent line squad with at least this many living men rejoins the attack group; 0 = never"},
-              "stalemate_after_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "from this match time on, a standing of even with at least one neutral point counts as stalemate (opponent-ai.md 5.6): rules 1-3 of the second wave apply; 0 = never"}
+              "second_wave_min_squads": {"type": "integer", "minimum": 1, "maximum": 10, "description": "while behind, ahead or at stalemate (opponent-ai.md 5.6), the smallest group that may go for an enemy-owned point; replaces min_squads_enemy_point then"},
+              "press_spent_min_men": {"type": "integer", "minimum": 0, "maximum": 100, "description": "while ahead or at stalemate (opponent-ai.md 5.6), a rested spent line squad with at least this many living men rejoins the attack group; 0 = never"},
+              "stalemate_after_s": {"type": "number", "minimum": 0, "maximum": 3600, "description": "from this match time on, a standing of even with at least one neutral point counts as stalemate (opponent-ai.md 5.6): rules 1-3 of the second wave apply; 0 = never. Required now so data and design agree; the sim reads it from #361 (until then the loader ignores it), as second_wave_min_squads did before #347"}
             }
           }
         }
