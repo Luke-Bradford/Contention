@@ -893,14 +893,14 @@ class Props(unittest.TestCase):
     def test_demo_spawn_near_feature(self):
         self.scn["demo"]["forces"][1]["at"] = [398, 60]
         self.assertEqual(self.spawn_check("demo"), [
-            "maps/greybox_01/scenario_demo.json: force 1 (adc_rifle_squad): (398, 60) is 98 m from demo spawn: "
-            "feature 'hedge_sw_side' cell (150, 70), needs 100 m"])
+            "maps/greybox_01/scenario_demo.json: force 1 (adc_rifle_squad): (398, 60) is 98 m from feature "
+            "'hedge_sw_side' cell (150, 70), needs 100 m (demo spawn clearance)"])
 
     def test_demo_spawn_near_prop(self):
         self.prop("field_se_bales")["polygon"] = cell_rect(310, 70, 311, 70)  # 40 cells north of (620, 60)
         errs = self.spawn_check("demo")
-        self.assertIn("maps/greybox_01/scenario_demo.json: force 2 (adc_rifle_squad): (620, 60) is 80 m from demo "
-                      "spawn: feature 'field_se_bales' cell (310, 70), needs 100 m", errs)
+        self.assertIn("maps/greybox_01/scenario_demo.json: force 2 (adc_rifle_squad): (620, 60) is 80 m from feature "
+                      "'field_se_bales' cell (310, 70), needs 100 m (demo spawn clearance)", errs)
 
     def run_main(self, edit):
         """validate.main() on a copy of data/ changed by edit(folder): (exit code, printed lines)."""
@@ -942,7 +942,7 @@ class Props(unittest.TestCase):
         m = {"size_m": 40, "default_terrain": "open", "terrain": [], "features": [
             {"id": "b", "type": "building", "height_m": 4, "kind": "house", "polygon": cell_rect(5, 5, 6, 6)},
             {"id": "f", "type": "fence", "asset": "fence_garden", "line": [[9, 11], [9, 13]]}]}
-        (_, _, cells, doors), = self.mc.building_footprints(m, {"open": 1.2})
+        (_, _, _, doors), = self.mc.building_footprints(m, {"open": 1.2})
         self.assertNotIn((4, 5), doors)
         self.assertNotIn((4, 6), doors)
         self.assertIn((7, 5), doors)

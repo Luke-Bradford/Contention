@@ -538,12 +538,12 @@ def spawn_feature_errors(s: dict, file_stem: str, folder: str, cells: list[tuple
             checks = []
             if is_prop(f):
                 d, c = min((max(abs(x - (2 * c[0] + 1)), abs(y - (2 * c[1] + 1))), c) for c in fcells)
-                checks.append((d, c, PROP_SPAWN_CLEAR_M, "prop"))
+                checks.append((d, c, PROP_SPAWN_CLEAR_M, "prop", ""))
             if demo:
                 d, c = min((2 * max(abs(sx - c[0]), abs(sy - c[1])), c) for c in fcells)
-                checks.append((d, c, DEMO_SPAWN_CLEAR_M, "demo spawn: feature"))
-            for d, (cx, cy), need, what in checks:
+                checks.append((d, c, DEMO_SPAWN_CLEAR_M, "feature", " (demo spawn clearance)"))
+            for d, (cx, cy), need, what, why in checks:
                 if d < need:
                     errors.append(f"{where}: force {i} ({force['unit']}): ({x}, {y}) is {d} m from {what} "
-                                  f"'{f['id']}' cell ({cx}, {cy}), needs {need} m")
+                                  f"'{f['id']}' cell ({cx}, {cy}), needs {need} m{why}")
     return errors
