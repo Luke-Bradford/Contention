@@ -979,6 +979,30 @@ class MapChecks(unittest.TestCase):
         self.assertEqual(self.map_errors(), [])
         self.assertEqual(self.scenario_errors(), [])
 
+    def test_face_inside_map_and_away_from_at_is_clean(self):
+        # vehicles.md §10.7 (#382): `face` is optional; a valid one adds no error.
+        self.scn["forces"][0]["face"] = [512, 512]
+        self.assertEqual(self.scenario_errors(), [])
+
+    def test_face_outside_map_fails(self):
+        f = self.scn["forces"][0]
+        f["face"] = [512, 1024]
+        self.assertEqual(self.scenario_errors(),
+                         [f"maps/greybox_01/scenario_demo.json: force 0 ({f['unit']}): face (512, 1024) is outside the map"])
+
+    def test_face_of_wrong_shape_fails_without_crashing(self):
+        f = self.scn["forces"][0]
+        for bad in ([512], [512, "north"], "east", [True, 512]):
+            f["face"] = bad
+            self.assertEqual(self.scenario_errors(),
+                             [f"maps/greybox_01/scenario_demo.json: force 0 ({f['unit']}): face must be [x, y] in metres"])
+
+    def test_face_equal_to_at_fails(self):
+        f = self.scn["forces"][0]
+        f["face"] = list(f["at"])
+        self.assertEqual(self.scenario_errors(),
+                         [f"maps/greybox_01/scenario_demo.json: force 0 ({f['unit']}): face equals at, so it gives no heading"])
+
     def test_point_outside_map_fails(self):
         self.feature("hedge_s_west")["line"][0] = [1024, 300]
         self.assertIn("maps/greybox_01/map.json: features 'hedge_s_west': point (1024, 300) is outside 0..1024",
@@ -1627,6 +1651,92 @@ class BuildingDamage(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([ln for ln in lines if ln.startswith("  -")],
                          [f"  - {self.B}: buildings/0/damage: 0 is less than the minimum of 1"])
+
+
+class Missiles(unittest.TestCase):
+    """#382: cross-checks on combat_rules.json `missiles` (vehicles.md §10.5), on the §10.5 block as a
+    fixture until #383 adds it to the repository; exact error lists."""
+
+    W = "combat_rules.json: missiles"
+    BLOCK = {
+        "weapons": {
+            "atgm_light": {"guidance": "fire_and_forget", "speed_mps": 140, "min_range_m": 150},
+            "atgm_command": {"guidance": "command", "speed_mps": 200, "min_range_m": 80},
+            "atgm_heavy": {"guidance": "command", "speed_mps": 300, "min_range_m": 100},
+        },
+        "smoke_lost_ff": 0.5,
+        "warning_classes": ["mbt", "ifv"],
+        "warning_react_s": 1.0,
+    }
+
+    def setUp(self):
+        import csv
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        with open(data / "weapons.csv", encoding="utf-8", newline="") as f:
+            self.weapons = {r["id"]: {**r, "range_m": float(r["range_m"])} for r in csv.DictReader(f)}
+        self.doc["missiles"] = copy.deepcopy(self.BLOCK)
+        self.ms = self.doc["missiles"]
+
+    def check(self):
+        return validate.missiles_errors(self.doc, self.weapons)
+
+    def test_spec_block_is_clean(self):
+        # Also covers PR #389's atgm_command row: kind atgm, range_m 2000 above its 80 m min range.
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["missiles"]
+        self.assertEqual(self.check(), [])
+
+    def test_weapon_must_be_in_weapons_csv(self):
+        self.ms["weapons"]["atgm_ghost"] = {"guidance": "command", "speed_mps": 200, "min_range_m": 80}
+        self.assertEqual(self.check(), [f"{self.W}.weapons.atgm_ghost: not a weapons.csv id"])
+
+    def test_weapon_must_be_kind_atgm(self):
+        self.ms["weapons"]["rifle_556"] = {"guidance": "command", "speed_mps": 200, "min_range_m": 80}
+        self.assertEqual(self.check(), [f"{self.W}.weapons.rifle_556: is kind 'small_arms', not 'atgm'"])
+
+    def test_min_range_must_be_below_weapon_range(self):
+        self.ms["weapons"]["atgm_command"]["min_range_m"] = 2000  # LT-3 range_m is 2000
+        self.assertEqual(self.check(),
+                         [f"{self.W}.weapons.atgm_command: min_range_m 2000 must be below range_m 2000.0"])
+
+    def test_warning_class_must_be_a_unit_class(self):
+        self.ms["warning_classes"].append("hovercraft")
+        self.assertEqual(self.check(), [f"{self.W}.warning_classes: 'hovercraft' is not a unit class"])
+
+    def test_schema_requires_air(self):
+        # missiles_errors reads unit_classes[c]["air"] unguarded: safe because it runs only on a schema-valid
+        # file, and every unit_classes row must have `air`. Pin that, so a schema change can't make it a KeyError.
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertEqual(schema["properties"]["unit_classes"]["additionalProperties"], {"$ref": "#/$defs/classRow"})
+        self.assertIn("air", schema["$defs"]["classRow"]["required"])
+
+    def test_warning_class_must_not_be_air(self):
+        self.ms["warning_classes"].append("helicopter")
+        self.assertEqual(self.check(), [f"{self.W}.warning_classes: 'helicopter' is an air class"])
+
+    def test_main_runs_the_check(self):
+        # End to end on a copy of data/: the schema has no `missiles` until #383, so the copy's schema gets a
+        # permissive one, and load_schema (cached on the real data/) is swapped for an uncached reader.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["missiles"] = copy.deepcopy(self.BLOCK)
+            doc["missiles"]["warning_classes"].append("helicopter")
+            path.write_text(json.dumps(doc), encoding="utf-8")
+            spath = data / "schema" / "combat_rules.schema.json"
+            schema = json.loads(spath.read_text(encoding="utf-8"))
+            schema["properties"].setdefault("missiles", {"type": "object"})
+            spath.write_text(json.dumps(schema), encoding="utf-8")
+
+        def uncached(name):
+            return json.loads((validate.DATA / "schema" / name).read_text(encoding="utf-8"))
+        with mock.patch.object(validate, "load_schema", uncached):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"{self.W}.warning_classes: 'helicopter' is an air class", "\n".join(lines))
 
 
 class RepositoryData(unittest.TestCase):
