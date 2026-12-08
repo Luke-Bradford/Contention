@@ -4,6 +4,7 @@
 // of player 0 at (101, 101) m, and the repository's data (take_cover as shipped: radius 8, guess 100 m).
 #include <doctest/doctest.h>
 
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -479,8 +480,20 @@ WorldConfig holdWallConfig(const DataTables& d) {
 // radius 0, by re-slot threshold (PR #420): off 12/3, 90 deg 2/4, 60 deg (default) 8/4, 45 deg 8/4,
 // always 7/2. Taking cover after a re-slot is checked by construction in "after a re-slotting about-turn"
 // above.
+//
+// Since #104 a World reads its formation numbers from the data's formations table and uses WorldConfig's
+// only without one, so the pinned config runs on a copy of the data with the table taken out: the fallback
+// numbers (the same as before #104, turn rate literal included) and the re-slot cosine below then apply.
+// The copies live as long as the test program (a World points at its data).
+const DataTables& withoutFormations(const DataTables& d) {
+    static std::deque<DataTables> keep; // a deque never moves its elements
+    keep.push_back(d);
+    keep.back().formations.reset();
+    return keep.back();
+}
+
 WorldConfig tcov12Config(const DataTables& d) {
-    WorldConfig c = holdWallConfig(d);
+    WorldConfig c = holdWallConfig(withoutFormations(d));
     c.formationReslotCos = Scalar(-2);
     return c;
 }

@@ -2,7 +2,11 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "simcore/data.h"
@@ -360,4 +364,242 @@ TEST_CASE("formation: the slot order is in the state hash (#420)") {
     REQUIRE(a.squads()[0].slotOrder == std::vector<std::uint32_t>{2, 1, 0});
     WorldTestAccess::setSlotOrder(b, 0, {1, 2, 0});
     CHECK(a.stateHash() != b.stateHash());
+}
+
+// ---- formations.csv (#104, formations.md 2-5) -----------------------------------------------------------
+
+namespace {
+
+const char* kFormationHeader = "id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,"
+                               "turn_rate_deg_s,reslot_deg\n";
+const char* kLine = "line,5,0,2,2,1.25,0.75,90,60\n";
+const char* kWedge = "wedge,5,5,2,2,1.25,0.75,90,60\n";
+const char* kColumn = "column,0,4,2,2,1.25,0.75,90,60\n";
+
+DataLoadResult loadFormations(const std::string& text) {
+    DataLoadResult r;
+    parseFormationsCsv(text, "formations.csv", r);
+    return r;
+}
+
+bool hasError(const DataLoadResult& r, std::string_view needle) {
+    for (const auto& e : r.errors)
+        if (e.find(needle) != std::string::npos) return true;
+    return false;
+}
+
+// Tables with nothing but a formations table: the shipped rows with `edit` applied.
+DataTables formationData(const std::function<void(FormationTable&)>& edit = {}) {
+    DataLoadResult r = loadFormations(std::string(kFormationHeader) + kLine + kWedge + kColumn);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.formations);
+    if (edit) edit(*r.tables.formations);
+    return r.tables;
+}
+
+// The largest turn of squad 0's heading in one tick, radians, over a move 50 degrees off its heading (the
+// squad spawns facing north); `snapped` is whether the order turned the heading at once (a re-slot, #420).
+struct Turn {
+    Scalar maxStep = 0;
+    bool snapped = false;
+};
+Turn turnFifty(const WorldConfig& cfg) {
+    World w(cfg);
+    w.submit(spawn(0, {100, 100}, 4));
+    w.step();
+    const Vec2 lead = w.soldierPosition(0);
+    const Vec2 dir{Scalar(0.76604444), Scalar(0.64278761)}; // 50 degrees east of north
+    w.submit(move(w.tick(), 0, lead + dir * Scalar(200)));
+    Turn out;
+    Vec2 was = w.squads()[0].heading;
+    for (int k = 0; k < 60; ++k) {
+        w.step();
+        const Vec2 now = w.squads()[0].heading;
+        const Scalar step = std::acos(std::min(Scalar(1), was.x * now.x + was.y * now.y));
+        if (k == 0 && step > Scalar(0.6)) out.snapped = true;
+        out.maxStep = std::max(out.maxStep, step);
+        was = now;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("formations.csv: the repository's rows load, and equal the fallback numbers they replace") {
+    const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
+    for (const auto& e : r.errors)
+        MESSAGE(e);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.formations);
+    const FormationTable& t = *r.tables.formations;
+    const WorldConfig c{}; // the fallback (#469): what every data run used before #104
+    CHECK(t.row(Formation::Line).sideSpacingM == c.lineSpacing);
+    CHECK(t.row(Formation::Line).backSpacingM == Scalar(0));
+    CHECK(t.row(Formation::Wedge).sideSpacingM == c.wedgeSpacingSide);
+    CHECK(t.row(Formation::Wedge).backSpacingM == c.wedgeSpacingBack);
+    CHECK(t.row(Formation::Column).sideSpacingM == Scalar(0));
+    CHECK(t.row(Formation::Column).backSpacingM == c.columnSpacing);
+    CHECK(&t.row(Formation::Auto) == &t.row(Formation::Wedge));
+    for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column}) {
+        CAPTURE(int(f));
+        const FormationRow& row = t.row(f);
+        CHECK(row.leadS == c.formationLeadSeconds);
+        CHECK(row.paceBandM == c.catchUpDistance);
+        CHECK(row.hurryFactor == c.catchUpSpeedFactor);
+        CHECK(row.easeFactor == c.slowDownSpeedFactor);
+        CHECK(row.turnRateDegS == Scalar(90));
+        CHECK(row.reslotDeg == Scalar(60));
+        // The two derived numbers equal the old literals up to the rounding of the conversion (the literal
+        // 1.5708 is 90 degrees to five digits; the series' cos 60 is 0.5 to a few ulp): no behaviour change
+        // beyond that.
+        const Scalar radS = row.turnRateDegS * (Scalar(3.14159265358979) / Scalar(180));
+        CHECK(double(radS) == doctest::Approx(double(c.formationTurnRate)).epsilon(0.00001));
+        CHECK(double(cosDegreesSeries(row.reslotDeg)) ==
+              doctest::Approx(double(c.formationReslotCos)).epsilon(0.000001));
+    }
+    // The slot layout from the data equals the fallback's, slot for slot.
+    for (const Formation f : {Formation::Auto, Formation::Line, Formation::Wedge, Formation::Column})
+        for (std::uint32_t slot = 0; slot < 12; ++slot) {
+            const Vec2 a = formationOffset(f, slot, t.row(f)), b = formationOffset(f, slot, c);
+            CHECK(a.x == b.x);
+            CHECK(a.y == b.y);
+        }
+}
+
+TEST_CASE("formations.csv: load errors") {
+    const std::string h = kFormationHeader;
+    CHECK(loadFormations(h + kLine + kWedge + kColumn).ok());
+    CHECK(loadFormations(h + kColumn + kLine + kWedge).ok()); // any row order
+
+    const auto bad = [&](const std::string& text, std::string_view error) {
+        const DataLoadResult r = loadFormations(text);
+        CAPTURE(text);
+        CHECK(hasError(r, error));
+        CHECK_FALSE(r.tables.formations); // nothing is set on error
+    };
+    bad(h + kLine + kWedge, "formations.csv: no row for id 'column'");
+    bad(h + "line,5,2,2,2,1.25,0.75,90,60\n" + kWedge + kColumn,
+        "formations.csv:2: line needs back_spacing_m 0");
+    bad(h + kLine + "wedge,5,5,2,2,0.9,0.75,90,60\n" + kColumn,
+        "formations.csv:3: hurry_factor must be between 1 and 2");
+    bad(h + kLine + kWedge + kWedge + kColumn, "formations.csv:4: duplicate id 'wedge'");
+    bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s,"
+        "reslot_deg,colour\nline,5,0,2,2,1.25,0.75,90,60,red\n",
+        "colour");
+    bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s\n"
+        "line,5,0,2,2,1.25,0.75,90\n",
+        "reslot_deg");
+    bad(h + kLine + kWedge + kColumn + "auto,5,5,2,2,1.25,0.75,90,60\n",
+        "formations.csv:5:"); // Auto has no row
+    bad(h + "line,-5,0,2,2,1.25,0.75,90,60\n" + kWedge + kColumn, "side_spacing_m must be between 0 and 20");
+    bad(h + "line,0,0,2,2,1.25,0.75,90,60\n" + kWedge + kColumn, "line needs side_spacing_m above 0");
+    bad(h + kLine + kWedge + "column,1,4,2,2,1.25,0.75,90,60\n", "column needs side_spacing_m 0");
+    bad(h + kLine + kWedge + "column,0,0,2,2,1.25,0.75,90,60\n", "column needs back_spacing_m above 0");
+    bad(h + kLine + "wedge,0,5,2,2,1.25,0.75,90,60\n" + kColumn, "wedge needs side_spacing_m above 0");
+    bad(h + kLine + "wedge,5,0,2,2,1.25,0.75,90,60\n" + kColumn, "wedge needs back_spacing_m above 0");
+    bad(h + kLine + "wedge,5,5,-1,2,1.25,0.75,90,60\n" + kColumn, "lead_s must be between 0 and 5");
+    bad(h + kLine + "wedge,5,5,2,0,1.25,0.75,90,60\n" + kColumn,
+        "pace_band_m must be above 0 and at most 10");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0,90,60\n" + kColumn, "ease_factor must be above 0 and at most 1");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,1.1,90,60\n" + kColumn, "ease_factor must be above 0 and at most 1");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,0,60\n" + kColumn,
+        "turn_rate_deg_s must be above 0 and at most 572");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,573,60\n" + kColumn,
+        "turn_rate_deg_s must be above 0 and at most 572");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,91\n" + kColumn, "reslot_deg must be between 0 and 90");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,-1\n" + kColumn, "reslot_deg must be between 0 and 90");
+    bad(h + kLine + "wedge,5,5,2,2,fast,0.75,90,60\n" + kColumn, "formations.csv:3:");
+    // The bounds themselves load.
+    CHECK(loadFormations(h + "line,20,0,0,10,2,1,572,90\n" + "wedge,20,20,5,10,1,1,572,0\n" + kColumn).ok());
+}
+
+TEST_CASE("formations.csv: the table is in the content hash, value by value") {
+    const std::uint64_t base = formationData().contentHash();
+    CHECK(base != DataTables{}.contentHash());
+    const auto edits = std::vector<std::function<void(FormationRow&)>>{
+        [](FormationRow& r) { r.sideSpacingM = 6; },   [](FormationRow& r) { r.backSpacingM = 6; },
+        [](FormationRow& r) { r.leadS = 1; },          [](FormationRow& r) { r.paceBandM = 3; },
+        [](FormationRow& r) { r.hurryFactor = 1.5f; }, [](FormationRow& r) { r.easeFactor = 0.5f; },
+        [](FormationRow& r) { r.turnRateDegS = 45; },  [](FormationRow& r) { r.reslotDeg = 45; }};
+    for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column})
+        for (std::size_t k = 0; k < edits.size(); ++k) {
+            CAPTURE(int(f));
+            CAPTURE(k);
+            CHECK(formationData([&](FormationTable& t) { edits[k](t.row(f)); }).contentHash() != base);
+        }
+}
+
+TEST_CASE("formations.csv: a wedge side of 7 moves slot 3 to {14, -10}, and the World spawns by it") {
+    const DataTables wide =
+        formationData([](FormationTable& t) { t.row(Formation::Wedge).sideSpacingM = 7; });
+    checkAt(formationOffset(Formation::Wedge, 3, wide.formations->row(Formation::Wedge)), {14, -10});
+    checkAt(formationOffset(Formation::Auto, 3, wide.formations->row(Formation::Auto)), {14, -10});
+    // A formation byte outside the enum has always been laid out as a wedge; it reads the wedge row.
+    CHECK(formationIndex(static_cast<Formation>(9)) == formationIndex(Formation::Wedge));
+    CHECK(formationIndex(Formation::Auto) == formationIndex(Formation::Wedge));
+    CHECK(formationIndex(Formation::Column) == 3);
+
+    // The World reads the data's table, not WorldConfig's fallback: slot 3 spawns 14 m right, 10 m back
+    // (spawn jitter is under 1 m); without the table it is the fallback's 10 m.
+    World w({.seed = 1, .data = &wide});
+    w.submit(spawn(0, {50, 50}, 4));
+    w.step();
+    checkAt(w.soldierPosition(3), {64, 40}, Scalar(1.01));
+    const DataTables none;
+    World v({.seed = 1, .data = &none});
+    v.submit(spawn(0, {50, 50}, 4));
+    v.step();
+    checkAt(v.soldierPosition(3), {60, 40}, Scalar(1.01));
+}
+
+TEST_CASE("formations.csv: each squad marches by its own formation's row") {
+    // Column files 8 m apart; the wedge row is untouched.
+    const DataTables d = formationData([](FormationTable& t) { t.row(Formation::Column).backSpacingM = 8; });
+    World w({.seed = 3, .data = &d});
+    w.submit(spawn(0, {0, 0}, 4, 0, {1, 0}));
+    w.submit(move(1, 0, {100, 0}, Formation::Column));
+    w.stepN(3000);
+    REQUIRE_FALSE(w.squads()[0].moving);
+    for (std::uint32_t i = 1; i < 4; ++i)
+        checkAt(w.soldierPosition(i), {Scalar(100) - Scalar(8) * Scalar(i), 0}, Scalar(0.6));
+}
+
+TEST_CASE("formations.csv: turn_rate_deg_s and reslot_deg drive the capped turn and the re-slot") {
+    constexpr Scalar kDeg = Scalar(3.14159265358979) / Scalar(180);
+    // Shipped rows: 50 degrees is under reslot_deg 60, so the heading turns at 90 deg/s = 4.5 degrees a tick.
+    const DataTables shipped = formationData();
+    Turn t = turnFifty({.seed = 5, .data = &shipped});
+    CHECK_FALSE(t.snapped);
+    CHECK(double(t.maxStep) == doctest::Approx(double(Scalar(4.5) * kDeg)).epsilon(0.01));
+    // 45 deg/s: 2.25 degrees a tick.
+    const DataTables slow =
+        formationData([](FormationTable& f) { f.row(Formation::Wedge).turnRateDegS = 45; });
+    t = turnFifty({.seed = 5, .data = &slow});
+    CHECK_FALSE(t.snapped);
+    CHECK(double(t.maxStep) == doctest::Approx(double(Scalar(2.25) * kDeg)).epsilon(0.01));
+    // The per-tick cap of 0.5 rad still holds for a huge rate (572 deg/s would be 28.6 degrees a tick).
+    const DataTables fast =
+        formationData([](FormationTable& f) { f.row(Formation::Wedge).turnRateDegS = 572; });
+    t = turnFifty({.seed = 5, .data = &fast});
+    CHECK(double(t.maxStep) <= 0.5001);
+    CHECK(double(t.maxStep) > 0.45);
+    // reslot_deg 40: the same 50 degree order now re-slots and snaps the heading at once.
+    const DataTables eager = formationData([](FormationTable& f) { f.row(Formation::Wedge).reslotDeg = 40; });
+    t = turnFifty({.seed = 5, .data = &eager});
+    CHECK(t.snapped);
+    // Only the wedge row counts for a wedge: the same edits on the line row change nothing.
+    const DataTables other = formationData([](FormationTable& f) {
+        f.row(Formation::Line).reslotDeg = 40;
+        f.row(Formation::Line).turnRateDegS = 45;
+    });
+    t = turnFifty({.seed = 5, .data = &other});
+    CHECK_FALSE(t.snapped);
+    CHECK(double(t.maxStep) == doctest::Approx(double(Scalar(4.5) * kDeg)).epsilon(0.01));
+
+    // Without a table the WorldConfig fallback applies (#469), and with one it is ignored.
+    WorldConfig cfg{.seed = 5};
+    cfg.formationReslotCos = Scalar(0.9); // about 26 degrees
+    CHECK(turnFifty(cfg).snapped);
+    cfg.data = &shipped;
+    CHECK_FALSE(turnFifty(cfg).snapped);
 }
