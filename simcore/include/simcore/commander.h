@@ -80,9 +80,10 @@ struct AiContact {
     Tick seen = 0;
 };
 
-// Section 5.6: P's standing on points at the last think (mine vs theirs; neutral counts for nobody).
-// Stored value (snapshot); append only.
-enum class AiStanding : std::uint8_t { Even = 0, Behind = 1, Ahead = 2 };
+// Section 5.6: P's standing on points at the last think (mine vs theirs; neutral counts for nobody;
+// stalemate: level with a point still neutral from stalemate_after_s on, #361). Stored value (snapshot);
+// append only.
+enum class AiStanding : std::uint8_t { Even = 0, Behind = 1, Ahead = 2, Stalemate = 3 };
 
 struct AiIntent {
     std::vector<AiSquadIntent> squads; // P's living squads, index order

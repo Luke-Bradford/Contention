@@ -319,18 +319,26 @@ bool Commander::ownedByMe(const World& w, std::uint32_t p) const {
 }
 
 // 5.6: mine = points P owns, theirs = points another player owns; behind: mine < theirs; ahead: mine > theirs
-// and theirs >= 1; anything else (no victory, all neutral, level) even. Owners are public (3.1).
+// and theirs >= 1; stalemate (#361): neither, a point still neutral and now >= round(stalemate_after_s x 20)
+// with stalemate_after_s > 0; anything else (no victory, level with none neutral, before the clock) even.
+// Owners and match time are public (3.1); no commander state.
 AiStanding Commander::computeStanding(const World& w) const {
     const VictoryConfig* vc = w.victory();
     if (!vc) return AiStanding::Even;
     std::uint32_t mine = 0, theirs = 0;
+    bool neutral = false;
     for (std::uint32_t p = 0; p < vc->points.size(); ++p) {
         const auto owner = w.pointOwnerPlayer(p);
-        if (!owner) continue;
+        if (!owner) {
+            neutral = true;
+            continue;
+        }
         ++(*owner == player_ ? mine : theirs);
     }
     if (mine < theirs) return AiStanding::Behind;
     if (mine > theirs && theirs >= 1) return AiStanding::Ahead;
+    if (neutral && level_.stalemateAfterS > 0 && now_ >= ticksOf(level_.stalemateAfterS))
+        return AiStanding::Stalemate;
     return AiStanding::Even;
 }
 
@@ -378,8 +386,8 @@ void Commander::assignJobs(const World& w) {
     const auto homeOf = [&](std::uint32_t p) {
         return vc->points[p].owner && *vc->points[p].owner == player_;
     };
-    // 5.6: behind or ahead on points, a point with no fresh contact near it needs no holder; ahead, rested
-    // spent line squads of press_spent_min_men or more press.
+    // 5.6: behind, ahead or at stalemate, a point with no fresh contact near it needs no holder; ahead or at
+    // stalemate, rested spent line squads of press_spent_min_men or more press.
     const bool secondWave = standing_ != AiStanding::Even;
     const auto quiet = [&](std::uint32_t p) {
         return known(vc->points[p].centre, level_.threatRadiusM, true) == 0;
@@ -393,8 +401,8 @@ void Commander::assignJobs(const World& w) {
             m.job = AiJob::None;
             m.point = kNoPoint;
         } else if (v.spent) {
-            const bool press = standing_ == AiStanding::Ahead && v.kind == Kind::Line &&
-                               level_.pressSpentMinMen > 0 &&
+            const bool pressing = standing_ == AiStanding::Ahead || standing_ == AiStanding::Stalemate;
+            const bool press = pressing && v.kind == Kind::Line && level_.pressSpentMinMen > 0 &&
                                v.living >= std::uint32_t(level_.pressSpentMinMen) && now_ >= m.restUntil;
             m.job = press ? AiJob::Attack : AiJob::Spent;
             if (press) m.point = kNoPoint;
@@ -687,7 +695,7 @@ void Commander::choosePlan(const World& w) {
     for (const auto s : g)
         sum = sum + view_[s].centroid;
     const Vec2 G = sum * (Scalar(1) / Scalar(g.size()));
-    // 5.6 rule 2: behind or ahead on points, a smaller group may go for an enemy-owned point.
+    // 5.6 rule 2: behind, ahead or at stalemate, a smaller group may go for an enemy-owned point.
     const std::int32_t minEnemy =
         standing_ != AiStanding::Even ? level_.secondWaveMinSquads : level_.minSquadsEnemyPoint;
     const auto candidate = [&](std::uint32_t p) {
@@ -1189,7 +1197,8 @@ std::uint64_t Commander::stateHash() const {
                            level_.assaultRatioCurve[0],
                            level_.assaultRatioCurve[1],
                            level_.threatCostCurve[0],
-                           level_.threatCostCurve[1]})
+                           level_.threatCostCurve[1],
+                           level_.stalemateAfterS})
         h.add(x);
     for (const std::int32_t x :
          {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint,

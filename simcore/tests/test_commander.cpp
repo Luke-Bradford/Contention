@@ -238,6 +238,7 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.dischargerBackM == doctest::Approx(100.0));
     CHECK(n.secondWaveMinSquads == 1); // #347: section 5.6's numbers
     CHECK(n.pressSpentMinMen == 2);
+    CHECK(n.stalemateAfterS == doctest::Approx(600.0)); // #361: section 5.6's stalemate clock
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -248,10 +249,16 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     // ...but it is in Commander::stateHash.
     CHECK(Commander(1, other.combat->ai.levels[0].second, 1).stateHash() !=
           Commander(1, normal(), 1).stateHash());
-    for (Scalar AiLevel::* f : {&AiLevel::dischargerAtM, &AiLevel::dischargerBackM}) {
+    for (Scalar AiLevel::* f :
+         {&AiLevel::dischargerAtM, &AiLevel::dischargerBackM, &AiLevel::stalemateAfterS}) {
         AiLevel lv = normal();
         lv.*f += 1;
         CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
+    }
+    {
+        AiLevel lv = normal(); // #361: a save made under another stalemate clock refuses to load
+        lv.stalemateAfterS = 0;
+        CHECK_FALSE(Commander::loadSnapshot(Commander(1, normal(), 1).saveSnapshot(), lv));
     }
     for (std::int32_t AiLevel::* f : {&AiLevel::secondWaveMinSquads, &AiLevel::pressSpentMinMen}) {
         AiLevel lv = normal();
@@ -302,6 +309,12 @@ TEST_CASE("ai: a bad ai block is a load error") {
                    "ai.levels.normal.second_wave_min_squads: must be between 1 and 10"));
     CHECK(hasError(withReplaced("\"press_spent_min_men\": 2", "\"press_spent_min_men\": 101"),
                    "ai.levels.normal.press_spent_min_men: must be between 0 and 100"));
+    CHECK(hasError(withReplaced("\"stalemate_after_s\": 600.0", "\"stalemate_after_s\": 3601"),
+                   "ai.levels.normal.stalemate_after_s: must be between 0 and 3600 seconds"));
+    CHECK(hasError(withReplaced("\"stalemate_after_s\": 600.0", "\"stalemate_after_s\": -1"),
+                   "ai.levels.normal.stalemate_after_s: must be between 0 and 3600 seconds"));
+    CHECK(hasError(withReplaced("\"stalemate_after_s\": 600.0", "\"x_stalemate_after_s\": 600.0"),
+                   "ai.levels.normal: missing 'stalemate_after_s'"));
     CHECK(hasError(withReplaced("\"second_wave_min_squads\": 1,", ""),
                    "ai.levels.normal: missing 'second_wave_min_squads'"));
 }
@@ -896,6 +909,199 @@ TEST_CASE("ai: T-AI-15 ahead: a spent squad presses") {
         const VictoryConfig vc = manyTickets(
             {point("H1", {100, 100}, mine), point("H2", {100, 400}, theirs), point("E", {400, 400}, theirs)});
         spentToH1(Variant::H2Enemy, vc, AiStanding::Behind);
+    }
+}
+
+TEST_CASE("ai: T-AI-16 stalemate: from 10:00 at 1-1 with a neutral point, holders and remnants go") {
+    const GameplayGrid grid = openGrid();
+    constexpr Tick kNever = UINT32_MAX, kEnd = 14000, kFirst = 12020; // player 1's first think >= 12,000
+    const AiLevel never = [] {
+        AiLevel lv = normal();
+        lv.stalemateAfterS = 0;
+        return lv;
+    }();
+    REQUIRE(normal().stalemateAfterS == Scalar(600)); // data: 600 s -> tick 12,000
+    const auto movesOf = [](const Match& m, std::uint32_t squad, Tick from, Tick to) {
+        std::vector<Logged> out;
+        for (const auto& l : m.commandsFor(squad))
+            if (l.think >= from && l.think < to && l.cmd.type == CommandType::Move) out.push_back(l);
+        return out;
+    };
+
+    // (a, b) Holder. Points N (100, 400) none, M (400, 350) none (unless withoutM), E (450, 50) player 0.
+    struct Holder {
+        std::shared_ptr<VictoryConfig> vc; // outlives the World that points at it
+        std::unique_ptr<Match> m;
+        Tick k = kNever;            // the first think at which N's owner is player 1
+        bool evenHoldBefore = true; // every think in [k, 12,000): even, Hold(N)
+        bool holdFromK = true;      // every think in [k, kEnd): Hold(N)
+        AiStanding standingAtFirst = AiStanding::Even;
+        std::optional<AiSquadIntent> s1AtFirst; // squad 1 at the think at 12,020
+        std::uint32_t targetAtFirst = UINT32_MAX;
+        Vec2 G{}; // squad 1's centroid at the think at 12,020
+    };
+    const auto holder = [&](bool withoutM, bool threat, const AiLevel& lv) {
+        std::vector<VictoryPointConfig> ps = {point("N", {100, 400}, std::nullopt)};
+        if (!withoutM) ps.push_back(point("M", {400, 350}, std::nullopt));
+        ps.push_back(point("E", {450, 50}, PlayerId(0)));
+        Holder r;
+        r.vc = std::make_shared<VictoryConfig>(manyTickets(ps));
+        r.m = std::make_unique<Match>(
+            WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = r.vc.get()});
+        Match& m = *r.m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        if (threat) m.world.submit(spawn(0, {100, 505}, unit("test_dummy"))); // squad 2, after squad 1
+        m.addCommander(1, lv);
+        m.step(); // tick 0: the spawns
+        if (threat) WorldTestAccess::setHp(m.world, m.world.squads()[2].members[0], 1000000);
+        const Commander& c = m.commanders[0];
+        while (m.world.tick() < kEnd) {
+            const Tick t = m.world.tick();
+            const bool think = t % c.thinkTicks() == c.thinkOffset();
+            const auto owner = m.world.pointOwnerPlayer(0);
+            if (think && r.k == kNever && owner && *owner == 1) r.k = t;
+            if (think && t == kFirst) r.G = centroid(m.world, 1);
+            m.step();
+            if (!think || r.k == kNever) continue;
+            const AiSquadIntent* s = intentOf(c, 1);
+            const bool hold = s && s->job == AiJob::Hold && s->point == 0;
+            r.holdFromK = r.holdFromK && hold;
+            if (t < 12000)
+                r.evenHoldBefore = r.evenHoldBefore && hold && c.intent().standing == AiStanding::Even;
+            if (t == kFirst) {
+                r.standingAtFirst = c.intent().standing;
+                if (s) r.s1AtFirst = *s;
+                if (c.intent().plan.active) r.targetAtFirst = c.intent().plan.target;
+            }
+        }
+        // E is player 0's throughout: no player-1 position comes within 290 m of it (issue #361's note).
+        const auto e = m.world.pointOwnerPlayer(withoutM ? 1 : 2);
+        CHECK((e && *e == 0));
+        return r;
+    };
+
+    SUBCASE("(a) the tick-20 think reads behind and goes for N, as T-AI-6") {
+        const VictoryConfig vc =
+            manyTickets({point("N", {100, 400}, std::nullopt), point("M", {400, 350}, std::nullopt),
+                         point("E", {450, 50}, PlayerId(0))});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m.addCommander(1);
+        m.run(20);
+        const Vec2 G = centroid(m.world, 1);
+        m.run(41);
+        const Commander& c = m.commanders[0];
+        CHECK(c.intent().standing == AiStanding::Behind);
+        CHECK(c.intent().plan.target == 0);
+        REQUIRE(m.log.size() == 1);
+        CHECK(m.log[0].cmd.tick == 40);
+        CHECK(stageMatches(m.log[0].cmd.target, G, {100, 400}));
+    }
+    SUBCASE("(a, b) even holder until 12,000, then stalemate: the holder goes for M") {
+        Holder r = holder(false, false, normal());
+        REQUIRE(r.k != kNever);
+        CHECK(r.k <= 6000);
+        // (a) from k to 11,980: even, Hold(N), no Move.
+        CHECK(r.evenHoldBefore);
+        CHECK(movesOf(*r.m, 1, r.k, 12000).empty());
+        // (b) the think at 12,020: stalemate, Attack, target M, a normal-pace Move to M's stage point at
+        // 12,040.
+        CHECK(r.standingAtFirst == AiStanding::Stalemate);
+        REQUIRE(r.s1AtFirst);
+        CHECK(r.s1AtFirst->job == AiJob::Attack);
+        CHECK(r.targetAtFirst == 1);
+        const auto after = movesOf(*r.m, 1, 12000, kEnd);
+        REQUIRE_FALSE(after.empty());
+        CHECK(after[0].think == kFirst);
+        CHECK(after[0].cmd.tick == kFirst + 20);
+        CHECK(after[0].cmd.pace == MovePace::Normal);
+        CHECK(stageMatches(after[0].cmd.target, r.G, {400, 350}));
+        CHECK(length(after[0].cmd.target - Vec2{100, 400}) >= 104);
+    }
+    // Isolations: squad 1 keeps Hold(N) and gets no Move from k to 14,000.
+    const auto keepsHold = [&](const Holder& r, AiStanding expect) {
+        REQUIRE(r.k != kNever);
+        CHECK(r.evenHoldBefore);
+        CHECK(r.holdFromK);
+        CHECK(r.standingAtFirst == expect);
+        CHECK(movesOf(*r.m, 1, r.k, kEnd).empty());
+    };
+    SUBCASE("isolation 1: without M (no neutral point), even, never stalemate") {
+        keepsHold(holder(true, false, normal()), AiStanding::Even);
+    }
+    SUBCASE("isolation 2: stalemate_after_s = 0, never") {
+        keepsHold(holder(false, false, never), AiStanding::Even);
+    }
+    SUBCASE("isolation 3: a threat near N keeps the holder at stalemate") {
+        keepsHold(holder(false, true, normal()), AiStanding::Stalemate);
+    }
+
+    // (c) Remnant. Points H1 (100, 100) player 1, H2 (100, 400) none, E (400, 400) player 0. Squad 2 has 2 of
+    // 8 living (spent, rested, 2 >= press_spent_min_men).
+    const VictoryConfig remnantVc =
+        manyTickets({point("H1", {100, 100}, PlayerId(1)), point("H2", {100, 400}, std::nullopt),
+                     point("E", {400, 400}, PlayerId(0))});
+    struct Remnant {
+        std::unique_ptr<Match> m;
+        Vec2 G{}; // squad 2's centroid at the think at 12,020
+        std::uint32_t targetAtFirst = UINT32_MAX;
+    };
+    const auto remnant = [&](const AiLevel& lv) {
+        Remnant r;
+        r.m = std::make_unique<Match>(
+            WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = &remnantVc});
+        Match& m = *r.m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m.world.submit(spawn(1, {100, 230}, unit("edp_rifle_squad")));
+        m.addCommander(1, lv);
+        m.step(); // tick 0: the spawns. The kills land before the first think (tick 20).
+        const auto& members = m.world.squads()[2].members;
+        REQUIRE(members.size() == 8);
+        for (std::size_t i = 2; i < members.size(); ++i)
+            WorldTestAccess::kill(m.world, members[i]);
+        m.run(21);
+        const Commander& c = m.commanders[0];
+        CHECK(c.intent().standing == AiStanding::Even); // 1 against 1, H2 neutral, before 12,000
+        const AiSquadIntent *s1 = intentOf(c, 1), *s2 = intentOf(c, 2);
+        REQUIRE((s1 && s2));
+        CHECK(s1->job == AiJob::Guard);
+        CHECK(s1->point == 0);
+        CHECK(s2->job == AiJob::Spent);
+        const bool on = lv.stalemateAfterS > 0;
+        while (m.world.tick() < kEnd) {
+            const Tick t = m.world.tick();
+            if (t == kFirst) r.G = centroid(m.world, 2);
+            m.step();
+            if (t != kFirst) continue;
+            CHECK(c.intent().standing == (on ? AiStanding::Stalemate : AiStanding::Even));
+            const AiSquadIntent* s = intentOf(c, 2);
+            REQUIRE(s);
+            CHECK(s->job == (on ? AiJob::Attack : AiJob::Spent));
+            if (c.intent().plan.active) r.targetAtFirst = c.intent().plan.target;
+        }
+        return r;
+    };
+    SUBCASE("(c) a rested remnant rejoins at stalemate and goes for H2") {
+        Remnant r = remnant(normal());
+        CHECK(r.targetAtFirst == 1); // H2 300 m, E 424.3 m from G
+        const auto moves = movesOf(*r.m, 2, 0, kEnd);
+        REQUIRE(moves.size() >= 2);
+        CHECK(moves[0].cmd.tick == 40);
+        CHECK(moves[0].cmd.target == Vec2{100, 100});
+        CHECK(moves[1].think == kFirst); // no other Move before the think at 12,020
+        CHECK(moves[1].cmd.tick == kFirst + 20);
+        CHECK(moves[1].cmd.pace == MovePace::Normal);
+        CHECK(stageMatches(moves[1].cmd.target, r.G, {100, 400}));
+    }
+    SUBCASE("(c) isolation: stalemate_after_s = 0, the only Move is the one at tick 40") {
+        Remnant r = remnant(never);
+        const auto moves = movesOf(*r.m, 2, 0, kEnd);
+        REQUIRE(moves.size() == 1);
+        CHECK(moves[0].cmd.tick == 40);
+        CHECK(moves[0].cmd.target == Vec2{100, 100});
     }
 }
 
