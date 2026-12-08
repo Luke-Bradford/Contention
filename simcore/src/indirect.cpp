@@ -295,9 +295,9 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
     const Scalar d = length(soldierPosition(j) - at);
     if (d >= w.outerM) return 0;
     const Scalar f = d <= w.innerM ? Scalar(1) : (w.outerM - d) / (w.outerM - w.innerM);
-    if (inside(j)) {
+    if (inside(j)) { // buildings.md 19.4: inside, the exposure of his building's current state
         const GarrisonRules& g = rules_->garrison;
-        return f * (burstInHisBuilding(j, cellOf(at)) ? g.heExposureInside : g.heExposureOutside);
+        return f * (burstInHisBuilding(j, cellOf(at)) ? heInside(slotBuilding_[j]) : g.heExposureOutside);
     }
     const HeRules& he = rules_->he;
     Scalar posture = he.exposureHalted;
@@ -318,9 +318,15 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
 //   (no u3 draw), and the shaken mark within inner_m waits for it (#149).
 // - Suppression (5.3) to every suppressible soldier inside supp_radius_m, lastThreat = `threat`.
 // Damage and suppression are pending until the apply step, as for shots.
+// - Building damage (buildings.md 19.3, #295): a burst whose cell is a cell of building b adds
+//   structure_per_hit[weapon] points to D(b) (no draw); the state changes only in the damage step, so this
+//   tick's exposures above read the state the building had at the start of the tick.
 void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
     const WeaponDef& wd = config_.data->weapons[weapon];
     const CellXY atCell = cellOf(at);
+    if (damageOn())
+        if (const std::optional<std::uint32_t> b = buildingAt(atCell))
+            addBuildingDamage(*b, structurePerHit_[weapon], firer, weapon);
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
         if (hp_[j] <= 0) continue;
         const ClassSight& cs = rules_->classSight(classOf(j));

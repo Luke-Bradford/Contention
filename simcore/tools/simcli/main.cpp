@@ -449,6 +449,15 @@ int main(int argc, char** argv) {
         std::printf("\n");
         if (victory) std::printf("ai points%s\n", pointLog.c_str());
     }
+    // Building damage (#295, buildings.md 19): every building with damage, as index:D/SP:state.
+    if (w.buildingCount() > 0) {
+        std::printf("buildings damaged");
+        for (std::uint32_t b = 0; b < w.buildingCount(); ++b)
+            if (w.buildingDamage(b) > 0)
+                std::printf(" %u:%d/%d:%d", b, w.buildingDamage(b), w.buildingStructure(b),
+                            w.buildingState(b));
+        std::printf("\n");
+    }
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);
     return 0;
