@@ -208,8 +208,15 @@ const std::vector<Probe>& probes() {
         {"match over", [](const Host& h) { return h.world.matchOutcome().state != MatchState::Running; }},
         {"commander behind or ahead", // opponent-ai.md 5.6 (#347)
          [](const Host& h) {
-             return std::any_of(h.ai.begin(), h.ai.end(),
-                                [](const Commander& c) { return c.intent().standing != AiStanding::Even; });
+             return std::any_of(h.ai.begin(), h.ai.end(), [](const Commander& c) {
+                 return c.intent().standing == AiStanding::Behind || c.intent().standing == AiStanding::Ahead;
+             });
+         }},
+        {"commander at stalemate", // opponent-ai.md 5.6 (#361)
+         [](const Host& h) {
+             return std::any_of(h.ai.begin(), h.ai.end(), [](const Commander& c) {
+                 return c.intent().standing == AiStanding::Stalemate;
+             });
          }},
     };
     return p;
@@ -275,7 +282,7 @@ TEST_CASE("snapshot: the slice, AI vs AI, saved with everything in flight, steps
         MESSAGE("save point: " << name);
     // The slice must reach these, or the test proves less than it says.
     for (const char* need : {"round in flight", "smoke cloud", "broken squad", "fire mission",
-                             "suppressed soldier", "commander behind or ahead"})
+                             "suppressed soldier", "commander behind or ahead", "commander at stalemate"})
         CHECK_MESSAGE(std::find(hit.begin(), hit.end(), need) != hit.end(), "never saw: " << need);
 }
 
