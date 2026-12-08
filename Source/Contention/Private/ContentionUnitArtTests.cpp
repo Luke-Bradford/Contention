@@ -1,3 +1,4 @@
+#include "ContentionBattleView.h"
 #include "ContentionHudSettings.h"
 #include "ContentionUnitArt.h"
 #include "Misc/AutomationTest.h"
@@ -66,6 +67,11 @@ bool FContentionUnitArtSideTintTest::RunTest(const FString&)
 	const UContentionHudSettings* Shipped = GetDefault<UContentionHudSettings>();
 	TestTrue(TEXT("none close up"), Shipped->SoldierTintNearMetres >= 20.f);
 	TestTrue(TEXT("full by 100 m"), Shipped->SoldierTintFarMetres <= 100.f);
+	// No sim yet (the class default has no subsystem): no tint, and nothing marked tried, so a later soldier retries.
+	AContentionBattleView* NoSim = GetMutableDefault<AContentionBattleView>();
+	TestNull(TEXT("no tint without a sim"), NoSim->SideTintFor(0));
+	TestFalse(TEXT("retries once the sim runs"), NoSim->bSideTintTried);
+	TestNull(TEXT("nothing built without a sim"), NoSim->SideTints[0]);
 	return true;
 }
 

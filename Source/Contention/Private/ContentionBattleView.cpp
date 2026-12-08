@@ -386,19 +386,19 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 
 UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
 {
+	// Callers run from Tick after its IsRunning() guard, so the sim exists; checked anyway (a null here would crash).
+	// Without a sim nothing is loaded or marked tried, so the next soldier tries again (Contention.Units.SideTint).
+	const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+	if (!Sim)
+	{
+		return nullptr;
+	}
 	if (!bSideTintTried)
 	{
 		bSideTintTried = true;
 		UMaterialInterface* Tint = LoadObject<UMaterialInterface>(nullptr, ContentionUnitArt::SoldierSideTintPath, nullptr, LOAD_NoWarn);
 		const UContentionHudSettings* Settings = GetDefault<UContentionHudSettings>();
 		const FString Invalid = Settings->Validate();
-		// Callers run from Tick after its IsRunning() guard, so the sim exists; checked anyway (a null here would crash).
-		const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
-		if (!Sim)
-		{
-			bSideTintTried = false; // try again once the battle runs
-			return nullptr;
-		}
 		if (!Tint || !Invalid.IsEmpty())
 		{
 			UE_LOG(LogContention, Warning, TEXT("Battle view: model soldiers drawn without a side tint (%s)"),

@@ -54,6 +54,7 @@ UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
 	GENERATED_BODY()
+	friend class FContentionUnitArtSideTintTest; // SideTintFor without a sim (#380)
 
 public:
 	AContentionBattleView();
