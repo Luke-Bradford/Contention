@@ -600,7 +600,7 @@ changes state on every run with shots, so #85 changed the armed hash.
 | demo `simcli --seed 1 --ticks 2400 --data data --demo 1` | yes | same |
 | map-file `simcli --seed 1 --ticks 2400 --data data --map-file data/maps/greybox_01/map.json --scenario demo` | yes | no shots; only the new hash inputs (suppression rules in the data hash, new state in the state hash) |
 
-**Current hash values: `STATUS.md`, determinism row** (CI's `cross-platform-determinism` log shows
+**Current hash values: `docs/determinism-runs.md`** (CI's `cross-platform-determinism` log shows
 the same). Design docs give command lines and say whether a rule changes them, never the values:
 every sim change would make a copied value stale.
 
