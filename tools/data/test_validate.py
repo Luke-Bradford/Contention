@@ -3,6 +3,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -1815,9 +1816,10 @@ class Transport(unittest.TestCase):
         self.assertTrue({"uses_cover", "air"} <= set(schema["$defs"]["classRow"]["required"]))
 
     def test_block_without_schema_is_a_schema_error_not_a_crash(self):
-        # transport_errors reads seats, board_radius_m and ramp_offset_m unguarded. Until #399 adds the
-        # schema, the top-level additionalProperties: false rejects any `transport` block, and main() runs
-        # the cross-checks only on a schema-valid file: a malformed block is reported, never a KeyError.
+        # transport_errors reads seats, board_radius_m and ramp_offset_m unguarded: main() runs it only on a
+        # schema-valid file, so a malformed block is a schema error, never a KeyError. Holds on either schema:
+        # today the top-level additionalProperties: false rejects the whole block; once #399 adds a
+        # `transport` schema, it rejects seats of the wrong type and the missing ramp keys.
         def edit(data):
             path = data / "combat_rules.json"
             doc = json.loads(path.read_text(encoding="utf-8"))
@@ -1829,7 +1831,13 @@ class Transport(unittest.TestCase):
         with mock.patch.object(validate, "load_schema", uncached):
             code, lines = run_main_on_copy(edit)
         self.assertEqual(code, 1)
-        self.assertTrue(any("combat_rules.json" in line and "transport" in line for line in lines), lines)
+        self.assertEqual(lines[0], "Data validation FAILED:")
+        errors = lines[1:]
+        self.assertTrue(errors, lines)
+        schema_error = re.compile(r"^  - combat_rules\.json: (transport(/\S+)?: |Additional properties .*'transport')")
+        for line in errors:  # every error is a schema error about the block; none is a transport_errors line
+            self.assertRegex(line, schema_error)
+            self.assertNotIn(f"{self.W}.", line)
 
     def test_main_runs_the_check(self):
         # End to end on a copy of data/: the schema has no `transport` until #399, so the copy's schema gets

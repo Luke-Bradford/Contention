@@ -359,6 +359,8 @@ def transport_errors(doc: dict, units: dict[str, dict]) -> list[str]:
     classes = doc["unit_classes"]  # schema $defs/classRow requires uses_cover and air
     riders: dict[str, list[tuple[str, int]]] = {}  # faction -> (unit id, size) of each rider unit, csv order
     for rid, row in units.items():
+        # A unit whose class is not in unit_classes is skipped here: the units schema's class enum and
+        # combat_rules_errors (unit_classes keys = that enum) already report it.
         rc = classes.get(row["class"])
         if rc is not None and rc["uses_cover"] and not rc["air"]:
             riders.setdefault(row["faction"], []).append((rid, row["size"]))
