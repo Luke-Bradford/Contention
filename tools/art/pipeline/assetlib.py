@@ -25,10 +25,10 @@ import time
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Euler, Vector
 
 MASK_UV = "mask"
-DIRT_RGB = (0.045, 0.038, 0.030)
+DIRT_RGB = (0.035, 0.030, 0.024)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +73,37 @@ class MeshBuilder:
             (x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
             (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1))]
         self._faces(v, ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7)), layer)
+
+    def box_rot(self, centre, size, euler_xyz, layer: str):
+        """A box of `size` (x, y, z) turned by `euler_xyz` radians about its centre: debris, hanging slabs."""
+        if min(size) <= 0:
+            raise ValueError(f"empty box {size}")
+        rot = Euler(euler_xyz).to_matrix()
+        c, h = Vector(centre), Vector(size) / 2
+        v = [self.bm.verts.new(c + rot @ Vector((sx * h.x, sy * h.y, sz * h.z)))
+             for sz in (-1, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        self._faces(v, ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7)), layer)
+
+    def mound(self, x0, y0, nx: int, ny: int, cell: float, height, layer: str, floor_z: float = -0.3):
+        """A closed lump over an nx by ny grid of `cell` metres whose top is `height(x, y)` (a rubble heap)."""
+        if nx < 1 or ny < 1 or cell <= 0:
+            raise ValueError("mound needs a grid of at least one cell")
+        top = [[self.bm.verts.new((x0 + i * cell, y0 + j * cell, max(floor_z + 0.01, height(x0 + i * cell, y0 + j * cell))))
+                for j in range(ny + 1)] for i in range(nx + 1)]
+        m = self.slot(layer)
+
+        def quad(*vs):
+            self.bm.faces.new(vs).material_index = m
+        for i in range(nx):
+            for j in range(ny):
+                quad(top[i][j], top[i + 1][j], top[i + 1][j + 1], top[i][j + 1])
+        rim = ([top[i][0] for i in range(nx + 1)] + [top[nx][j] for j in range(1, ny + 1)]
+               + [top[i][ny] for i in range(nx - 1, -1, -1)] + [top[0][j] for j in range(ny - 1, 0, -1)])
+        low = [self.bm.verts.new((v.co.x, v.co.y, floor_z)) for v in rim]
+        for k in range(len(rim)):
+            n = (k + 1) % len(rim)
+            quad(rim[k], low[k], low[n], rim[n])
+        quad(*reversed(low))
 
     def panel(self, x0, x1, z0, z1, y0, y1, opening, layer: str, at=None):
         """A slab in the XZ plane (thickness y0..y1) with one rectangular hole `opening` = (ox0, ox1, oz0, oz1).
@@ -260,17 +291,17 @@ def _bake_material(kind: str, img):
             nt.links.new(v, n.inputs["Value"])
             return n.outputs["Result"]
         fine = noise((6.0, 6.0, 0.18), 1.0, 4.0)
-        streak = math_node("MULTIPLY", ramp(fine, 0.47, 0.68), wall)
+        streak = math_node("MULTIPLY", ramp(fine, 0.43, 0.63), wall)
         patch = ramp(noise((1.0, 1.0, 1.0), 0.35, 5.0), 0.42, 0.72)
-        # Drips: how much of the sky straight above is blocked within 1.2 m (under sills, slabs, copings),
+        # Drips: how much of the sky straight above is blocked within 2 m (under sills, slabs, copings),
         # broken up by the same vertical noise so each ledge sheds its own runs.
         under = nt.nodes.new("ShaderNodeAmbientOcclusion")
         under.samples, under.only_local = 8, True
-        under.inputs["Distance"].default_value = 1.2
+        under.inputs["Distance"].default_value = 2.0
         under.inputs["Normal"].default_value = (0.0, 0.0, 1.0)
         ledge = math_node("SUBTRACT", 1.0, under.outputs["AO"], clamp=True)
         drips = math_node("MULTIPLY", math_node("MULTIPLY", ledge, wall),
-                          math_node("ADD", 0.35, math_node("MULTIPLY", ramp(fine, 0.35, 0.65), 0.9)), clamp=True)
+                          math_node("ADD", 0.45, math_node("MULTIPLY", ramp(fine, 0.35, 0.65), 0.9)), clamp=True)
         splash_h = nt.nodes.new("ShaderNodeMapRange")
         splash_h.inputs["From Min"].default_value, splash_h.inputs["From Max"].default_value = 1.6, 0.0
         nt.links.new(sep.outputs["Z"], splash_h.inputs["Value"])
@@ -397,7 +428,7 @@ def layer_material(layer: Layer, mask_png: pathlib.Path | None, cc0_root: pathli
         dirt = scalar("MULTIPLY", scalar("ADD", occluded, grime), layer.dirt)
         wear = scalar("MULTIPLY", scalar("MULTIPLY", edge, scalar("SUBTRACT", 1.0, occluded)), layer.wear)
         colour = mix_rgb(wear, colour, layer.wear_rgb)
-        colour = mix_rgb(scalar("MULTIPLY", dirt, 0.9), colour, DIRT_RGB)
+        colour = mix_rgb(dirt, colour, DIRT_RGB)
         rough = scalar("ADD", rough, scalar("MULTIPLY", dirt, 0.3))
     for key, v in (("Base Color", colour), ("Roughness", rough)):
         if hasattr(v, "is_output"):
