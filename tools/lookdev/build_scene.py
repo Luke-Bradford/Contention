@@ -1096,7 +1096,6 @@ def build_ground():
 
 # --------------------------------------------------------------------------- buildings
 
-HOUSE = ("house", "detached", "residential", "semidetached_house", "terrace", "bungalow")
 GARAGE = ("garage", "garages", "carport", "shed")
 SHOP = ("retail", "commercial", "kiosk", "supermarket")
 BIG = ("industrial", "warehouse", "service", "farm_auxiliary", "office", "school", "public")
