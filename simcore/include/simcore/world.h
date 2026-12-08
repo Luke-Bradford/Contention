@@ -398,6 +398,14 @@ class World {
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
     UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
+    // Whether `weapon` fires direct (picks targets, combat.md 2.3): the built direct-fire kinds, plus an he
+    // weapon whose he.weapons row has delivery direct (agl_40, indirect-fire.md 4, #187).
+    bool firesDirect(std::uint32_t weapon) const;
+    // indirect-fire.md 4 (#187): the HE rule a direct shot at `target` uses (delivery direct, or direct_soft
+    // against a soft target), else nullptr (the built shot).
+    const HeWeaponRule* directHeRule(std::uint32_t shooter, std::uint32_t target) const;
+    // indirect-fire.md 4: one direct HE shot: scatter around the target, Shot + Impact, blast at I now.
+    void fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance, const HeWeaponRule& w);
     void stopSquad(std::uint32_t squad);
     // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Normal while broken; nullptr
     // without combat rules (paces then change nothing).

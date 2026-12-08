@@ -721,6 +721,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                     rule->enter = r.number(*row, "enter", path);
                     rule->exit = r.number(*row, "exit", path);
                     rule->accMult = r.number(*row, "acc_mult", path);
+                    // Direct HE divides its spread by it (indirect-fire.md 4 step 2, #187).
+                    if (!(rule->accMult > 0)) r.fail(path + ".acc_mult", "must be greater than 0");
                     rule->cooldownMult = r.number(*row, "cooldown_mult", path);
                     rule->speedMult = r.number(*row, "speed_mult", path);
                 }
