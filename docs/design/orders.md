@@ -41,6 +41,7 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
 | Mount | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
 | Dismount | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
+| Breach | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
 | Smoke | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
