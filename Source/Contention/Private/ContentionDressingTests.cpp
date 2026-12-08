@@ -210,6 +210,11 @@ bool FContentionDressingUntrustedTest::RunTest(const FString&)
 	TestFalse(TEXT("not JSON"), ContentionDressing::ParsePlan(TEXT("{"), Plan, Error));
 	TestFalse(TEXT("item not an object"),
 		ContentionDressing::ParsePlan(TEXT(R"({"areas":[{"id":"a","where":{},"items":[3]}]})"), Plan, Error));
+	TestFalse(TEXT("band not numbers"), ContentionDressing::ParsePlan(
+		TEXT(R"({"areas":[{"id":"a","where":{},"items":[{"asset":"tree_pine","band_m":["x",4]}]}]})"), Plan, Error));
+	TestTrue(TEXT("band open at the far edge"), ContentionDressing::ParsePlan(
+		TEXT(R"({"areas":[{"id":"a","where":{},"items":[{"asset":"tree_pine","band_m":[4,null]}]}]})"), Plan, Error));
+	TestTrue(TEXT("open band reads as -1"), Plan.Areas.Num() == 1 && Plan.Areas[0].Items[0].BandTo < 0.f);
 	TestFalse(TEXT("entrance not an object"), ContentionDressing::ParsePlan(
 		TEXT(R"({"areas":[],"buildings":[{"id":"b","look":"shed","entrances":["n"]}]})"), Plan, Error));
 	TestFalse(TEXT("entrance cell not whole"), ContentionDressing::ParsePlan(

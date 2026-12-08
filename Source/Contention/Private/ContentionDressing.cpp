@@ -634,7 +634,7 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 		{
 			FString Class;
 			const TSharedPtr<FJsonObject>* Obj = nullptr;
-			if (A.Value->TryGetObject(Obj) && (*Obj)->TryGetStringField(TEXT("class"), Class))
+			if (A.Value.IsValid() && A.Value->TryGetObject(Obj) && (*Obj)->TryGetStringField(TEXT("class"), Class))
 			{
 				Out.AssetClass.Add(A.Key, Class);
 			}
@@ -672,19 +672,24 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 					Error = FString::Printf(TEXT("area %s: item without asset"), *Area.Id);
 					return false;
 				}
-				I->TryGetStringField(TEXT("asset"), Item.Asset);
 				I->TryGetNumberField(TEXT("per_ha"), Item.PerHa);
 				I->TryGetNumberField(TEXT("spacing_m"), Item.SpacingM);
 				I->TryGetNumberField(TEXT("cover_pct"), Item.CoverPct);
 				I->TryGetNumberField(TEXT("count"), Item.Count);
 				const TArray<TSharedPtr<FJsonValue>>* Band = nullptr;
-				if (I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2)
+				if (I->HasField(TEXT("band_m")))
 				{
+					// [from, to] metres in from the area's edge; to may be null (no far edge). Anything else is an error.
 					double From = 0, To = -1;
-					NumberOf((*Band)[0], From);
-					NumberOf((*Band)[1], To); // null: no far edge
+					const bool bOpen = I->TryGetArrayField(TEXT("band_m"), Band) && Band->Num() == 2 && (*Band)[1].IsValid()
+						&& (*Band)[1]->IsNull();
+					if (!Band || Band->Num() != 2 || !NumberOf((*Band)[0], From) || (!bOpen && !NumberOf((*Band)[1], To)))
+					{
+						Error = FString::Printf(TEXT("area %s: item %s: bad band_m"), *Area.Id, *Item.Asset);
+						return false;
+					}
 					Item.BandFrom = static_cast<float>(From);
-					Item.BandTo = static_cast<float>(To);
+					Item.BandTo = bOpen ? -1.f : static_cast<float>(To);
 				}
 				Area.Items.Add(Item);
 			}
