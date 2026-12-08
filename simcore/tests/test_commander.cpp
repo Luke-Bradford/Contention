@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <memory>
 #include <optional>
@@ -583,4 +584,80 @@ TEST_CASE("ai: T-AI-8 Face on arrival") {
             CHECK(cmds.size() == 1);
         }
     }
+}
+
+// T-AI-12 (#242, opponent-ai.md 13 and 14): the AI vs AI balance soak. Map 01 demo, commanders on both
+// players at level normal, seeds 1-20, up to 36,000 ticks each (a match stops once it has an outcome). The
+// bounds are the design's and are not loosened to fit a change: a failure goes to the design lane (re-tune
+// stage_m, 14.2). About 25 s in Release on the home server; CI builds and tests Release only, so no
+// Debug-only label.
+TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
+    const VictoryConfig& vc = *map01().scenario.victory;
+    std::optional<std::uint32_t> village;
+    for (std::uint32_t p = 0; p < vc.points.size(); ++p)
+        if (vc.points[p].id == "village") village = p;
+    REQUIRE(village);
+
+    constexpr std::uint64_t kSeeds = 20;
+    constexpr Tick kLimit = 36000;
+    static constexpr const char* kReason[] = {"none", "annihilation", "tickets", "time"};
+    std::uint32_t wins[2] = {0, 0}, draws = 0, villageCaptured = 0, unfinished = 0;
+    std::string table;
+    for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
+        CAPTURE(seed);
+        // On the heap: a World is large, and twenty on the stack in a row are not needed.
+        auto m = std::make_unique<Match>(map01Config(seed));
+        setUpMap01(*m, {0, 1}, std::nullopt);
+        std::vector<std::uint32_t> killsBySquad;
+        std::uint32_t kills = 0, villageCaptures = 0, villageChanges = 0;
+        while (m->world.tick() < kLimit && m->world.matchOutcome().state == MatchState::Running) {
+            m->step();
+            for (const auto& e : m->world.events()) {
+                if (e.type == CombatEventType::Kill) {
+                    const std::uint32_t s = m->world.soldierSquad(e.shooter);
+                    if (killsBySquad.size() <= s) killsBySquad.resize(std::size_t(s) + 1, 0);
+                    ++killsBySquad[s];
+                    ++kills;
+                }
+                const bool villageEvent = (e.type == CombatEventType::PointCaptured ||
+                                           e.type == CombatEventType::PointNeutralised) &&
+                                          e.point == *village;
+                villageChanges += villageEvent;
+                villageCaptures += villageEvent && e.type == CombatEventType::PointCaptured;
+            }
+        }
+        const MatchOutcome& o = m->world.matchOutcome();
+        std::uint32_t top = 0, topSquad = 0;
+        for (std::uint32_t s = 0; s < killsBySquad.size(); ++s)
+            if (killsBySquad[s] > top) {
+                top = killsBySquad[s];
+                topSquad = s;
+            }
+        // Condition 4, per match: no squad over 2/3 of the match's kills (integer form of top/kills > 2/3; a
+        // match with no kills passes).
+        CHECK_MESSAGE(3 * top <= 2 * kills, "seed " << seed << ": squad " << topSquad << " has " << top
+                                                    << " of " << kills << " kills");
+        unfinished += o.state == MatchState::Running;
+        draws += o.state == MatchState::Draw;
+        if (o.state == MatchState::Won) ++wins[o.winner == 0 ? 0 : 1];
+        villageCaptured += villageCaptures > 0;
+
+        char line[160];
+        std::snprintf(line, sizeof line, "\n  seed %2llu: %-7s %-12s tick %5u village changes %u top %u/%u",
+                      (unsigned long long)seed,
+                      o.state == MatchState::Won    ? (o.winner == 0 ? "ADC" : "EDP")
+                      : o.state == MatchState::Draw ? "draw"
+                                                    : "running",
+                      kReason[std::size_t(o.reason)],
+                      o.state == MatchState::Running ? m->world.tick() : o.endTick, villageChanges, top,
+                      kills);
+        table += line;
+    }
+    MESSAGE("T-AI-12 (winner, reason, end tick, village owner changes, top squad kills / all kills):"
+            << table << "\n  ADC " << wins[0] << ", EDP " << wins[1] << ", draws " << draws
+            << "; village captured in " << villageCaptured);
+    CHECK(unfinished == 0); // 1. every match has an outcome by tick 36,000
+    CHECK(wins[0] >= 7);    // 2. each side wins at least 7 of 20
+    CHECK(wins[1] >= 7);
+    CHECK(villageCaptured >= 8); // 3. the village is captured in at least 8 of 20
 }
