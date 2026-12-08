@@ -88,4 +88,43 @@ bool FContentionUnitArtTurretTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtGunTest, "Contention.Units.Gun",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtGunTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("level target"), GunPitchToward(0.f, 100.f), 0.f);
+	TestEqual(TEXT("steeply up: limited to the elevation"), GunPitchToward(10.f, 10.f), MaxGunPitch);
+	TestEqual(TEXT("below: limited to the depression"), GunPitchToward(-50.f, 10.f), MinGunPitch);
+	TestNearlyEqual(TEXT("a little up"), GunPitchToward(1.f, 100.f), 0.5729f, 0.001f);
+	TestEqual(TEXT("no range"), GunPitchToward(5.f, 0.f), 0.f);
+	TestEqual(TEXT("moves at most the step"), GunPitch(0.f, 10.f, 2.f), 2.f);
+	TestEqual(TEXT("reaches it"), GunPitch(9.f, 10.f, 2.f), 10.f);
+	TestEqual(TEXT("no target: back to level"), GunPitch(-3.f, {}, 2.f), -1.f);
+	TestEqual(TEXT("target past the limit is clamped"), GunPitch(17.f, 40.f, 5.f), MaxGunPitch);
+	TestEqual(TEXT("negative step does not move"), GunPitch(4.f, 10.f, -1.f), 4.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtWreckTest, "Contention.Units.Wreck",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtWreckTest::RunTest(const FString&)
+{
+	bool bVaries = false;
+	for (uint32 Seed = 0; Seed < 64; ++Seed)
+	{
+		const FWreckPose P = WreckPose(Seed);
+		const FWreckPose Again = WreckPose(Seed);
+		TestEqual(TEXT("same seed, same pose"), P.Roll, Again.Roll);
+		TestTrue(TEXT("tilt within limits"), P.Pitch >= -4.f && P.Pitch <= 7.f && FMath::Abs(P.Roll) <= 9.f);
+		TestTrue(TEXT("turned within limits"), FMath::Abs(P.Yaw) <= 35.f);
+		TestTrue(TEXT("lifted, not thrown"), P.LiftCm >= 4.f && P.LiftCm <= 22.f);
+		TestTrue(TEXT("gun drooped"), P.GunPitch >= MinGunPitch && P.GunPitch <= -4.f);
+		bVaries |= !FMath::IsNearlyEqual(P.Yaw, WreckPose(0).Yaw);
+	}
+	TestTrue(TEXT("wrecks differ"), bVaries);
+	return true;
+}
+
 #endif
