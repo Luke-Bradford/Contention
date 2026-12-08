@@ -1171,14 +1171,15 @@ TEST_CASE(
 
 TEST_CASE("smoke reflex: only a warned class is warned; no charge or a running cooldown schedules none") {
     enum class Variant { Apc, NoCharges, Cooldown, GrenadeSource, Ready };
-    for (const Variant v : {Variant::Apc, Variant::NoCharges, Variant::Cooldown, Variant::GrenadeSource,
-                            Variant::Ready}) {
+    for (const Variant v :
+         {Variant::Apc, Variant::NoCharges, Variant::Cooldown, Variant::GrenadeSource, Variant::Ready}) {
         CAPTURE(static_cast<int>(v));
         // GrenadeSource: a warned class whose smoke is hand grenades (data could say so): warned, but the
         // reflex is the dischargers' alone.
         auto data = testTables();
         if (v == Variant::GrenadeSource)
-            data->combat->smoke.carriers[static_cast<std::size_t>(UnitClass::Mbt)].source = SmokeSource::Grenade;
+            data->combat->smoke.carriers[static_cast<std::size_t>(UnitClass::Mbt)].source =
+                SmokeSource::Grenade;
         Rig r(true, 1, std::move(data));
         // An APC carries dischargers (smoke.carriers) but is not in missiles.warning_classes.
         const std::uint32_t tank = r.spawn(0, tankAt(500), v == Variant::Apc ? Apc : AdcMbt, {0, 1},
