@@ -1,0 +1,1224 @@
+#include "ContentionVfxComponent.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Contention.h"
+#include "ContentionBattleView.h"
+#include "ContentionCameraPawn.h"
+#include "ContentionCoords.h"
+#include "ContentionFactions.h"
+#include "ContentionFog.h"
+#include "ContentionHudSettings.h"
+#include "ContentionSimSubsystem.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Materials/MaterialInterface.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/los.h"
+#include "simcore/world.h"
+
+namespace
+{
+using namespace ContentionVfx;
+using ContentionCoords::CmPerMetre;
+using simcore::CombatEvent;
+using simcore::CombatEventType;
+
+const TCHAR* const PlanePath = TEXT("/Engine/BasicShapes/Plane.Plane"); // 100 x 100 cm, normal +Z
+const TCHAR* const PuffPath = TEXT("/Game/Vfx/M_VfxPuff.M_VfxPuff");
+const TCHAR* const GlowPath = TEXT("/Game/Vfx/MI_VfxGlow.MI_VfxGlow");
+const TCHAR* const FlashPath = TEXT("/Game/Vfx/MI_VfxFlash.MI_VfxFlash");
+const TCHAR* const StreakPath = TEXT("/Game/Vfx/MI_VfxStreak.MI_VfxStreak");
+const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
+
+// Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). HDR
+// emissive multipliers for the additive sprites, against the overcast scene's auto exposure (#221).
+constexpr float TracerGlow = 30.f;
+constexpr float FlashGlow = 40.f;
+constexpr float FireballGlow = 60.f;
+constexpr float SparkGlow = 25.f;
+constexpr float MuzzleLightCandela = 6.f;
+constexpr float BlastLightCandela = 300.f;
+constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
+constexpr int32 BlastLightPool = 8;
+constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
+constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
+constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
+constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
+const FLinearColor WarmFlash(1.f, 0.55f, 0.22f);
+const FLinearColor Fireball(1.f, 0.62f, 0.3f);
+const FLinearColor SparkColour(1.f, 0.58f, 0.22f);
+const FLinearColor MuzzleSmoke(0.42f, 0.42f, 0.40f);
+
+bool IsVehicleUnit(const simcore::DataTables& Data, uint32 Type)
+{
+	return Type < Data.units.size() && Data.units[Type].unitClass != simcore::UnitClass::Infantry
+		&& Data.units[Type].unitClass != simcore::UnitClass::Engineer;
+}
+
+FVector RandomUnit(FRandomStream& R)
+{
+	return R.GetUnitVector();
+}
+
+float Ease(float T) { return 1.f - FMath::Square(1.f - FMath::Clamp(T, 0.f, 1.f)); }
+} // namespace
+
+UContentionVfxComponent::UContentionVfxComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false; // the battle view drives it
+}
+
+bool UContentionVfxComponent::Init(UContentionSimSubsystem* InSubsystem, AContentionBattleView* InView)
+{
+	Subsystem = InSubsystem;
+	BattleView = InView;
+	if (!Subsystem || !Subsystem->GetSim() || !Subsystem->GetData() || !ContentionVfx::LoadConfig(Config))
+	{
+		return false;
+	}
+	UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, PlanePath);
+	UMaterialInterface* PuffMat = LoadObject<UMaterialInterface>(nullptr, PuffPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* GlowMat = LoadObject<UMaterialInterface>(nullptr, GlowPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* FlashMat = LoadObject<UMaterialInterface>(nullptr, FlashPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UMaterialInterface* StreakMat = LoadObject<UMaterialInterface>(nullptr, StreakPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	ScorchMaterial = LoadObject<UMaterialInterface>(nullptr, ScorchPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Plane || !PuffMat || !GlowMat || !FlashMat || !StreakMat || !ScorchMaterial)
+	{
+		UE_LOG(LogContention, Error,
+			TEXT("Combat effects: /Game/Vfx assets missing (run tools/unreal/vfx_textures.py, then setup_vfx.py); no "
+				 "effects are drawn"));
+		return false;
+	}
+	auto MakeIsm = [&](UMaterialInterface* Mat, int32 Floats, int32 SortPriority) {
+		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(GetOwner());
+		Ism->SetStaticMesh(Plane);
+		Ism->SetMaterial(0, Mat);
+		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Ism->SetCastShadow(false);
+		Ism->SetCanEverAffectNavigation(false);
+		Ism->bAffectDistanceFieldLighting = false;
+		Ism->SetTranslucentSortPriority(SortPriority);
+		Ism->SetNumCustomDataFloats(Floats);
+		Ism->SetupAttachment(this);
+		Ism->SetUsingAbsoluteLocation(true);
+		Ism->SetUsingAbsoluteRotation(true);
+		Ism->SetUsingAbsoluteScale(true);
+		Ism->RegisterComponent();
+		return Ism;
+	};
+	Puffs = MakeIsm(PuffMat, 6, 1);
+	Glows = MakeIsm(GlowMat, 3, 2);
+	Flashes = MakeIsm(FlashMat, 3, 3);
+	Streaks = MakeIsm(StreakMat, 3, 2);
+	for (int32 I = 0; I < MuzzleLightPool + BlastLightPool; ++I)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(GetOwner());
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetCastShadows(false);
+		L->SetLightColor(FLinearColor(1.f, 0.69f, 0.38f)); // #FFB060 (3.5)
+		L->SetVisibility(false);
+		L->SetupAttachment(this);
+		L->SetUsingAbsoluteLocation(true);
+		L->RegisterComponent();
+		Lights.Add(L);
+	}
+
+	const simcore::DataTables& Data = *Subsystem->GetData();
+	for (const simcore::WeaponDef& W : Data.weapons)
+	{
+		WeaponClass.Add(&Config.ClassOf(UTF8_TO_TCHAR(W.id.c_str())));
+	}
+	const TArray<FString> Unmapped = UnmappedWeapons(Config, Data);
+	if (Unmapped.Num() > 0)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Combat effects: weapons with no class in vfx.json draw nothing: %s"),
+			*FString::Join(Unmapped, TEXT(", ")));
+	}
+	const TArray<FString> Factions = ContentionFactions::PlayerFactions(*Subsystem->GetSim(), &Data, Subsystem->GetScenario());
+	for (int32 P = 0; P < FMath::Max(2, Factions.Num()); ++P)
+	{
+		const FLinearColor* C = Factions.IsValidIndex(P) ? Config.TracerColours.Find(Factions[P]) : nullptr;
+		// Unknown faction: red-orange for player 0, green for the rest (the realistic pair, 7.2).
+		PlayerTracer.Add(C ? *C : (P == 0 ? FLinearColor(1.f, 0.07f, 0.02f) : FLinearColor(0.2f, 1.f, 0.1f)));
+	}
+	bReady = true;
+	UE_LOG(LogContention, Display, TEXT("Combat effects: ready (%d weapon classes, %d weapons)"), Config.Classes.Num(),
+		Config.Weapons.Num());
+	return true;
+}
+
+// --- Budget ---
+
+uint32 UContentionVfxComponent::Admit(EPool Pool, ERung Rung, const FVector& At, float End, float Now)
+{
+	TArray<FLive>& L = Live[static_cast<int32>(Pool)];
+	L.RemoveAll([Now](const FLive& X) { return X.End < Now; }); // stable: L[0] stays the oldest
+	if (Pool == EPool::Impacts && Rung != ERung::Never)
+	{
+		ImpactTimes.RemoveAll([Now](float T) { return T < Now - 1.f; });
+		if (ImpactTimes.Num() >= Config.ImpactsPerS)
+		{
+			++NumDropped;
+			return 0;
+		}
+		ImpactTimes.Add(Now);
+	}
+	const int32 Cap = Pool == EPool::Tracers ? Config.TracersLive
+		: Pool == EPool::Flashes			 ? Config.MuzzleFlashesLive
+		: Pool == EPool::Impacts			 ? Config.ImpactsLive
+											 : Config.BlastsLive;
+	if (L.Num() >= FMath::Max(1, Cap))
+	{
+		if (Pool == EPool::Tracers || Pool == EPool::Blasts)
+		{
+			// A new tracer replaces the oldest; a new blast always spawns and the oldest blast ends early (7.4).
+			Evict(L[0].Id);
+			L.RemoveAt(0);
+		}
+		else
+		{
+			TArray<FLiveKey> Keys;
+			Keys.Reserve(L.Num());
+			for (const FLive& X : L)
+			{
+				Keys.Add({X.Rung, OnScreen(X.At), static_cast<float>(FVector::Dist(X.At, CameraView.Focus) / CmPerMetre)});
+			}
+			const int32 Victim = PickVictim(Keys, {Rung, OnScreen(At), static_cast<float>(FVector::Dist(At, CameraView.Focus) / CmPerMetre)});
+			if (Victim == INDEX_NONE)
+			{
+				++NumDropped;
+				return 0;
+			}
+			if (Victim >= 0)
+			{
+				Evict(L[Victim].Id);
+				L.RemoveAt(Victim);
+			}
+		}
+	}
+	const uint32 Id = NextEffect++;
+	L.Add({Id, Rung, At, End});
+	return Id;
+}
+
+void UContentionVfxComponent::Evict(uint32 Id)
+{
+	++NumDropped;
+	for (FParticle& P : Particles)
+	{
+		if (P.Effect == Id)
+		{
+			P.Life = 0.f;
+			P.Born = -1.f;
+		}
+	}
+	Tracers.RemoveAllSwap([Id](const FTracer& T) { return T.Effect == Id; });
+}
+
+// --- Spawning ---
+
+UContentionVfxComponent::FParticle& UContentionVfxComponent::Add(EKind Kind, const FVector& Pos, float Born, float Life,
+	float Size0, float Size1, const FLinearColor& Colour, uint32 Effect)
+{
+	FParticle& P = Particles.AddDefaulted_GetRef();
+	P.Kind = Kind;
+	P.Pos = Pos;
+	P.Born = Born;
+	P.Life = FMath::Max(0.01f, Life);
+	P.Size0 = Size0;
+	P.Size1 = Size1;
+	P.Colour = Colour;
+	P.Effect = Effect;
+	return P;
+}
+
+void UContentionVfxComponent::AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm,
+	float WidthCm, const FLinearColor& Colour, uint32 Effect)
+{
+	FTracer& T = Tracers.AddDefaulted_GetRef();
+	T.From = From;
+	T.To = To;
+	T.Born = Born;
+	T.Arrive = FMath::Max(Arrive, Born + 0.02f);
+	T.LengthCm = LengthCm;
+	T.WidthCm = WidthCm;
+	T.Colour = Colour;
+	T.Effect = Effect;
+	++NumTracers;
+}
+
+void UContentionVfxComponent::Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect,
+	FRandomStream& R)
+{
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FVector Dir = RandomUnit(R);
+		Dir.Z = FMath::Abs(Dir.Z) * 0.8f + 0.2f;
+		FParticle& P = Add(EKind::Glow, At, Time, R.FRandRange(0.15f, 0.35f), SizeCm, SizeCm * 0.5f, SparkColour * SparkGlow, Effect);
+		P.Vel = Dir.GetSafeNormal() * SpeedCm * R.FRandRange(0.5f, 1.f);
+		P.Gravity = 980.f;
+		P.MinPx = 1.f;
+	}
+}
+
+void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& At, const FVector& Dir, bool bVehicle, float Time)
+{
+	if (!Class.Muzzle.IsSet())
+	{
+		return;
+	}
+	const FMuzzleSpec& M = *Class.Muzzle;
+	if (IsFar() && !M.bFar)
+	{
+		return;
+	}
+	const ERung Rung = M.bFar ? ERung::OtherFlash : ERung::LightFlash;
+	const float BurstEnd = Time + BurstGapS * (Class.VisualRounds - 1) + M.FlashS;
+	const uint32 Id = Admit(EPool::Flashes, Rung, At, BurstEnd, Time);
+	if (Id == 0)
+	{
+		return;
+	}
+	++NumFlashes;
+	FRandomStream R(static_cast<int32>(HashCombine(GetTypeHash(At), static_cast<uint32>(Time * 1000.f))));
+	const FVector Tip = At + Dir * M.FlashM * 40.f;
+	for (int32 K = 0; K < Class.VisualRounds; ++K)
+	{
+		const float T = Time + BurstGapS * K;
+		const float Size = M.FlashM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+		FParticle& F = Add(EKind::Flash, Tip, T, M.FlashS, Size, Size * 0.7f, WarmFlash * FlashGlow, Id);
+		F.Roll = R.FRandRange(0.f, 360.f);
+		F.MinPx = Config.FlashMinPx;
+		FParticle& Core = Add(EKind::Glow, Tip, T, M.FlashS, Size * 0.6f, Size * 0.4f, WarmFlash * FlashGlow * 0.6f, Id);
+		Core.MinPx = Config.FlashMinPx * 0.6f;
+	}
+	if (M.bLight && !IsFar())
+	{
+		LightRequests.Add({Tip, Time, BurstEnd - Time, 4.f * M.FlashM * CmPerMetre, MuzzleLightCandela * M.FlashM, false});
+	}
+	const float Smoke = M.SmokeM * CmPerMetre;
+	if (Class.Name == TEXT("tank_gun"))
+	{
+		// The blast lifts a low dust ring around the vehicle (3.5), fading over 3 s.
+		const FVector Base(At.X, At.Y, At.Z - MuzzleUpCm[1] + 60.f);
+		for (int32 K = 0; K < 10; ++K)
+		{
+			const FVector Out = FVector(FMath::Cos(K * UE_TWO_PI / 10.f), FMath::Sin(K * UE_TWO_PI / 10.f), 0.f);
+			FParticle& P = Add(EKind::Puff, Base + Out * 150.f, Time, 3.f * R.FRandRange(0.8f, 1.1f), 200.f, Smoke * 0.6f,
+				FLinearColor(0.30f, 0.26f, 0.2f), Id);
+			P.Vel = Out * Smoke * 2.f + Dir * 250.f;
+			P.Drag = 2.5f;
+			P.Alpha0 = 0.6f;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+		return;
+	}
+	const bool bBack = Class.Name == TEXT("rocket");
+	const int32 Count = Class.Name == TEXT("rocket") || Class.Name == TEXT("missile") ? 5 : 1;
+	for (int32 K = 0; K < Count; ++K)
+	{
+		const FVector Start = bBack ? At - Dir * (50.f + 60.f * K) : Tip;
+		FParticle& P = Add(EKind::Puff, Start, Time, 1.5f * R.FRandRange(0.8f, 1.2f), Smoke * 0.3f, Smoke, MuzzleSmoke, Id);
+		P.Vel = (bBack ? -Dir * 600.f : Dir * 120.f) + RandomUnit(R) * 40.f + FVector(0, 0, 25.f);
+		P.Drag = 2.f;
+		P.Alpha0 = Count > 1 ? 0.55f : 0.3f;
+		P.FadeIn = 0.05f;
+		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+		P.Roll = R.FRandRange(0.f, 360.f);
+	}
+	(void)bVehicle;
+}
+
+void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, const FVector& At, float Time, ERung Rung, uint32 Seed)
+{
+	const FPuffLook& S = Config.SurfaceOf(Surface);
+	const float SizeM = S.PuffM * Scale;
+	if (IsFar() && SizeM < 1.f)
+	{
+		return; // soldier-level detail, under a pixel there (4.4)
+	}
+	const uint32 Id = Admit(EPool::Impacts, Rung, At, Time + S.LifeS, Time);
+	if (Id == 0)
+	{
+		return;
+	}
+	++NumImpacts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const float Size = SizeM * CmPerMetre;
+	if (S.Look == TEXT("metal"))
+	{
+		Sparks(At, 6 + static_cast<int32>(Scale * 2.f), 700.f, 6.f * FMath::Sqrt(Scale), Time, Id, R);
+		return;
+	}
+	if (S.Look == TEXT("water"))
+	{
+		for (int32 K = 0; K < 3; ++K)
+		{
+			FParticle& P = Add(EKind::Puff, At, Time, S.LifeS * R.FRandRange(0.7f, 1.f), Size * 0.4f, Size * 1.2f, S.Colour, Id);
+			P.Vel = FVector(R.FRandRange(-0.3f, 0.3f), R.FRandRange(-0.3f, 0.3f), 1.f) * Size * 3.f / 0.35f * R.FRandRange(0.6f, 1.f);
+			P.Gravity = 980.f;
+			P.Alpha0 = 0.8f;
+			P.Cell = static_cast<uint8>(K);
+		}
+		return;
+	}
+	const int32 PuffCount = Scale >= 3.f ? 5 : 3;
+	for (int32 K = 0; K < PuffCount; ++K)
+	{
+		FParticle& P = Add(EKind::Puff, At + RandomUnit(R) * Size * 0.15f, Time, S.LifeS * R.FRandRange(0.8f, 1.2f),
+			Size * 0.3f, Size * R.FRandRange(1.f, 1.5f), S.Colour * R.FRandRange(0.85f, 1.1f), Id);
+		P.Vel = FVector(R.FRandRange(-0.5f, 0.5f), R.FRandRange(-0.5f, 0.5f), R.FRandRange(0.6f, 1.f)) * Size * 3.5f;
+		P.Drag = 3.f;
+		P.Gravity = 40.f;
+		P.Alpha0 = 0.85f;
+		P.FadeIn = 0.04f;
+		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+		P.Roll = R.FRandRange(0.f, 360.f);
+		P.Spin = R.FRandRange(-30.f, 30.f);
+	}
+	// Bits thrown out: soil clods, stone chips, leaves.
+	const bool bBits = S.Look == TEXT("soil") || S.Look == TEXT("mud") || S.Look == TEXT("stone") || S.Look == TEXT("plaster")
+		|| S.Look == TEXT("concrete") || S.Look == TEXT("foliage");
+	if (bBits && !IsFar())
+	{
+		const FLinearColor Bit = S.Look == TEXT("foliage") ? S.Colour : S.Colour * 0.55f;
+		for (int32 K = 0; K < 4 + static_cast<int32>(Scale); ++K)
+		{
+			const float B = R.FRandRange(4.f, 9.f) * FMath::Sqrt(Scale);
+			FParticle& P = Add(EKind::Puff, At, Time, R.FRandRange(0.4f, 0.8f), B, B, Bit, Id);
+			P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), R.FRandRange(1.2f, 2.2f)) * 220.f * FMath::Sqrt(Scale);
+			P.Gravity = 980.f;
+			P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+		}
+	}
+	if (S.Sparks > 0.f && R.FRand() < S.Sparks)
+	{
+		Sparks(At, R.RandRange(3, 6), 600.f, 5.f, Time, Id, R);
+	}
+}
+
+void UContentionVfxComponent::SoftHit(const FVector& At, float Time, uint32 Seed)
+{
+	if (IsFar())
+	{
+		return;
+	}
+	const uint32 Id = Admit(EPool::Impacts, ERung::HitPuff, At, Time + Config.Soft.LifeS, Time);
+	if (Id == 0)
+	{
+		return;
+	}
+	++NumImpacts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const float Size = Config.Soft.PuffM * CmPerMetre;
+	for (int32 K = 0; K < 2; ++K)
+	{
+		FParticle& P = Add(EKind::Puff, At, Time, Config.Soft.LifeS, Size * 0.4f, Size * 1.3f, Config.Soft.Colour, Id);
+		P.Vel = RandomUnit(R) * 60.f + FVector(0, 0, 30.f);
+		P.Drag = 3.f;
+		P.Alpha0 = 0.6f;
+		P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+	}
+}
+
+void UContentionVfxComponent::Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed)
+{
+	if (IsFar())
+	{
+		return; // ricochets and small sparks are close / tactical detail (7.1)
+	}
+	const uint32 Id = Admit(EPool::Impacts, ERung::HitPuff, At, Time + Config.Bounce.LifeS + 0.3f, Time);
+	if (Id == 0)
+	{
+		return;
+	}
+	++NumImpacts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const float Size = Config.Bounce.PuffM * Scale * CmPerMetre;
+	Add(EKind::Glow, At, Time, Config.Bounce.LifeS, Size, Size * 0.3f, Config.Bounce.Colour * SparkGlow, Id).MinPx = 2.f;
+	Sparks(At, 8, 900.f, 6.f, Time, Id, R);
+	if (R.FRand() < Config.Bounce.Ricochet)
+	{
+		// 3.3: 20-60 m, deflected 20-60 degrees off the shot line and 5-30 degrees up, half bright, 0.3 s.
+		const float Side = R.FRandRange(20.f, 60.f) * (R.FRand() < 0.5f ? -1.f : 1.f);
+		const FVector Flat = FVector(ShotDir.X, ShotDir.Y, 0.f).GetSafeNormal().RotateAngleAxis(Side, FVector::UpVector);
+		const FVector Dir = Flat.RotateAngleAxis(-R.FRandRange(5.f, 30.f), FVector::CrossProduct(Flat, FVector::UpVector).GetSafeNormal());
+		const float Len = R.FRandRange(20.f, 60.f) * CmPerMetre;
+		AddTracer(At, At + Dir.GetSafeNormal() * Len, Time, Time + 0.3f, 400.f, 5.f, SparkColour * (TracerGlow * 0.5f), Id);
+	}
+}
+
+void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float Time, uint32 Seed)
+{
+	const uint32 Id = Admit(EPool::Impacts, ERung::Never, At, Time + Config.Penetration.SmokeS, Time);
+	++NumImpacts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const float Size = Config.Penetration.PuffM * Scale * CmPerMetre;
+	FParticle& F = Add(EKind::Glow, At, Time, Config.Penetration.LifeS, Size, Size * 0.5f, Config.Penetration.Colour * FireballGlow, Id);
+	F.MinPx = Config.FlashMinPx * 2.f;
+	Sparks(At, 10, 1200.f, 8.f, Time, Id, R);
+	// A wisp of dark smoke out of the hull for smoke_s (4.2).
+	for (int32 K = 0; K < 6; ++K)
+	{
+		const float T = Time + Config.Penetration.SmokeS * K / 8.f;
+		FParticle& P = Add(EKind::Puff, At + FVector(0, 0, 60.f), T, 2.f, 80.f, 300.f, FLinearColor(0.06f, 0.06f, 0.06f), Id);
+		P.Vel = FVector(R.FRandRange(-20.f, 20.f), R.FRandRange(-20.f, 20.f), R.FRandRange(120.f, 200.f));
+		P.Drag = 0.5f;
+		P.Alpha0 = 0.7f;
+		P.FadeIn = 0.1f;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+	}
+	LightRequests.Add({At, Time, 0.2f, 6.f * Scale * CmPerMetre, BlastLightCandela * 0.3f, true});
+}
+
+void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
+{
+	const FBlast& B = Config.BlastOf(WeaponId);
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + B.ColumnS, Time);
+	++NumBlasts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const FString Surface = SurfaceAt(Subsystem->GetGrid(), ContentionCoords::ToSim(At));
+	const bool bWater = Surface == TEXT("water");
+	const bool bBuilding = Surface == TEXT("building");
+	const float ColumnMul = Surface == TEXT("marsh") ? 0.7f : 1.f;
+	// Readable at every height (7.1): flash >= 6 px, column >= 12 px tall.
+	const float FlashCm = FMath::Max(B.FlashM * CmPerMetre, PxToCm(At, Config.BlastFlashMinPx));
+	const float ColumnCm = B.ColumnM * CmPerMetre * ColumnMul;
+	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, ColumnCm));
+	const FVector Base = At + FVector(0, 0, 30.f);
+
+	// 1. Flash: a white-orange fireball, 0.1 s, then a dull orange glow fading; a light of 8 x flash_m.
+	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.1f, FlashCm * 1.3f, FlashCm * 1.6f, FLinearColor(1.f, 0.85f, 0.65f) * FireballGlow, Id);
+	FParticle& Star = Add(EKind::Flash, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.08f, FlashCm * 2.f, FlashCm * 2.4f, Fireball * FireballGlow, Id);
+	Star.Roll = R.FRandRange(0.f, 360.f);
+	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.4f), Time, 0.3f, FlashCm * 1.4f, FlashCm * 1.8f, Fireball * (FireballGlow * 0.25f), Id);
+	LightRequests.Add({Base + FVector(0, 0, 150.f), Time, 0.15f, 8.f * B.FlashM * CmPerMetre, BlastLightCandela * B.FlashM / 3.f, true});
+
+	// 2. Dirt column: soil and smoke thrown up to column_m in the first 0.4 s, hanging and thinning over column_s,
+	// coloured from the surface, darkened 30 %. Water: a white spout. Buildings: grey plaster dust.
+	FLinearColor Soil = bWater ? Config.SurfaceOf(TEXT("water")).Colour
+		: bBuilding			   ? Config.SurfaceOf(TEXT("building")).Colour * 0.8f
+							   : Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour * 0.7f;
+	const int32 Column = 12;
+	for (int32 K = 0; K < Column; ++K)
+	{
+		const float Frac = R.FRandRange(0.35f, 1.f);
+		const float Life = B.ColumnS * R.FRandRange(0.65f, 1.f);
+		const float Width = ColumnCm * R.FRandRange(0.35f, 0.6f) * Grow;
+		FParticle& P = Add(EKind::Puff, Base + FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * FlashCm * 0.3f,
+			Time + R.FRandRange(0.f, 0.05f), Life, Width * 0.3f, Width, Soil * R.FRandRange(0.7f, 1.1f), Id);
+		// v0 / drag = the height reached: drag 2.5/s gets 63 % of it by 0.4 s.
+		P.Vel = FVector(R.FRandRange(-0.18f, 0.18f), R.FRandRange(-0.18f, 0.18f), 1.f) * ColumnCm * Grow * Frac * 2.5f;
+		P.Drag = 2.5f;
+		P.Gravity = bWater ? 400.f : 30.f;
+		P.Alpha0 = K < 3 ? 1.f : 0.9f;
+		P.FadeIn = 0.02f;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+		P.Spin = R.FRandRange(-20.f, 20.f);
+	}
+	if (!bWater)
+	{
+		// Smoke at the heart of the column, darker and longer.
+		for (int32 K = 0; K < 3; ++K)
+		{
+			const float Width = ColumnCm * 0.5f * Grow;
+			FParticle& P = Add(EKind::Puff, Base, Time + 0.05f, B.ColumnS * 1.2f, Width * 0.3f, Width * 1.1f,
+				FLinearColor(0.08f, 0.075f, 0.07f), Id);
+			P.Vel = FVector(0, 0, 1.f) * ColumnCm * Grow * (0.3f + 0.2f * K) * 2.5f;
+			P.Drag = 2.5f;
+			P.Alpha0 = 0.75f;
+			P.Cell = static_cast<uint8>(K);
+			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+		// Clods falling back.
+		if (!IsFar())
+		{
+			for (int32 K = 0; K < 14; ++K)
+			{
+				const float Vz = R.FRandRange(500.f, 1300.f) * FMath::Sqrt(B.ColumnM / 8.f);
+				const float Size = R.FRandRange(10.f, 25.f) * FMath::Sqrt(B.FlashM / 3.f);
+				FParticle& P = Add(EKind::Puff, Base, Time, 2.f * Vz / 980.f, Size, Size, Soil * 0.5f, Id);
+				P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * 450.f + FVector(0, 0, Vz);
+				P.Gravity = 980.f;
+				P.Cell = static_cast<uint8>(K % 4);
+			}
+		}
+		// 3. Dust ring: low and spreading to ring_m over 1 s, fading by column_s. None on water.
+		const FLinearColor Dust = Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour;
+		const int32 Ring = 12;
+		for (int32 K = 0; K < Ring; ++K)
+		{
+			const float A = (K + R.FRandRange(-0.3f, 0.3f)) * UE_TWO_PI / Ring;
+			const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.f);
+			FParticle& P = Add(EKind::Puff, Base + Out * FlashCm * 0.3f, Time, B.ColumnS, 150.f * Grow,
+				B.RingM * CmPerMetre * 0.45f * Grow, Dust, Id);
+			P.Vel = Out * B.RingM * CmPerMetre * R.FRandRange(0.6f, 0.9f) * 2.5f * Grow + FVector(0, 0, 60.f);
+			P.Drag = 2.5f;
+			P.Alpha0 = 0.65f;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+	}
+	// 4. Scorch decal (not on water or a building).
+	if (!bWater && !bBuilding)
+	{
+		PendingDecals.Add({Time, At, B.DecalM, B.DecalS});
+	}
+	// 5. Camera shake (5.2), its amplitude measured from wherever the camera is while it plays.
+	if (B.Shake > 0.f)
+	{
+		Shakes.Add({Time, At, B});
+	}
+	(void)Id;
+}
+
+// --- Reading a step ---
+
+void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
+	float Now, TMap<uint32, float>& OutDeathDelay)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables& Data = *Subsystem->GetData();
+	const simcore::GameplayGrid* Grid = Subsystem->GetGrid();
+	const uint32 Soldiers = static_cast<uint32>(Sim.soldierCount());
+	while (ShotCounter.Num() < static_cast<int32>(Soldiers))
+	{
+		ShotCounter.Add(0);
+	}
+	const FStepPairing Pair = PairStep(Events);
+	const bool bFog = ContentionFog::IsFogOn();
+	const float Clip = FMath::Max(0.f, GetDefault<UContentionHudSettings>()->TracerClipMetres);
+	auto Valid = [&](uint32 S) { return S < Soldiers; };
+	auto IsVehicle = [&](uint32 S) { return IsVehicleUnit(Data, Sim.soldierUnitType(S)); };
+	auto Pos = [&](uint32 S) {
+		const simcore::Vec2 P = Sim.soldierPosition(S);
+		return FVector2f(P.x, P.y);
+	};
+	auto UnitOf = [&](uint32 S) -> const simcore::UnitDef* {
+		const uint32 Type = Sim.soldierUnitType(S);
+		return Type < Data.units.size() ? &Data.units[Type] : nullptr;
+	};
+	auto SeenShooter = [&](int32 I) { return !bFog || (ShooterSeen.IsValidIndex(I) && ShooterSeen[I]); };
+	// When each event's effect plays: a Shot's end (its CoverHit, direct Impact or Hit) at the Shot's arrival time,
+	// everything else at once (2.1).
+	TArray<float> PlayAt;
+	PlayAt.Init(Now, Events.Num());
+	TArray<bool> Ended;
+	Ended.Init(false, Events.Num());
+
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const CombatEvent& E = Events[I];
+		if (Pair.Outcome[I] == EOutcome::NotAShot || !Valid(E.shooter) || !Valid(E.target) || E.weapon >= Data.weapons.size())
+		{
+			continue;
+		}
+		const FWeaponClass& Class = *WeaponClass[E.weapon];
+		const int32 Counter = ShotCounter[E.shooter]++;
+		if (Pair.End[I] != INDEX_NONE)
+		{
+			Ended[Pair.End[I]] = true;
+		}
+		if (Class.IsNone())
+		{
+			continue; // 3.1: a `none` Shot is skipped after pairing
+		}
+		FRandomStream R = CosmeticStream(Step, I);
+		const uint32 Seed = HashCombine(Step, static_cast<uint32>(I) + 7919u);
+		const FVector2f S2 = Pos(E.shooter);
+		const FVector2f T2 = Pos(E.target);
+		const bool bShooterVehicle = IsVehicle(E.shooter);
+		const bool bTargetVehicle = IsVehicle(E.target);
+		const FVector MuzzleAt = Ground(S2, MuzzleUpCm[bShooterVehicle ? 1 : 0]);
+		FVector2f End2 = T2;
+		FVector End;
+		FString Surface;
+		bool bImpact = true;
+		switch (Pair.Outcome[I])
+		{
+		case EOutcome::Cover:
+			End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, S2, T2) : T2;
+			End = Ground(End2, 100.f);
+			Surface = SurfaceAt(Grid, End2);
+			break;
+		case EOutcome::DirectHe:
+		{
+			const simcore::Vec2 At = Events[Pair.End[I]].at;
+			End2 = FVector2f(At.x, At.y);
+			End = Ground(End2);
+			break;
+		}
+		case EOutcome::Hit:
+		{
+			const FVector2f Toward = (S2 - T2).GetSafeNormal();
+			End2 = bTargetVehicle ? T2 + Toward * (VehicleHalfCm / CmPerMetre) : T2;
+			End = ContentionCoords::ToWorld(End2, Ground(T2).Z + AimUpCm[bTargetVehicle ? 1 : 0]);
+			break;
+		}
+		default: // Miss
+			End2 = MissPoint(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM));
+			Surface = SurfaceAt(Grid, End2);
+			bImpact = !Surface.IsEmpty(); // off the map: the tracer still goes there, no impact (2.2)
+			End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(T2).Z);
+			break;
+		}
+		const float Flight = ArrivalTime(Class, FVector2f::Distance(S2, End2));
+		const float Arrive = Now + Flight;
+		PlayAt[I] = Arrive;
+		if (Pair.End[I] != INDEX_NONE)
+		{
+			PlayAt[Pair.End[I]] = Arrive;
+		}
+		const bool bShown = SeenShooter(I);
+		const FVector Dir = (End - MuzzleAt).GetSafeNormal();
+		if (bShown)
+		{
+			Muzzle(Class, MuzzleAt, Dir, bShooterVehicle, Now);
+		}
+		// 3.4: from a hidden shooter only the last TracerClipMetres before the end point are drawn.
+		FVector From = MuzzleAt;
+		float FromFrac = 0.f;
+		if (!bShown)
+		{
+			const FVector2f M2 = ContentionCoords::ToSim(MuzzleAt);
+			const FVector2f E2 = ContentionCoords::ToSim(End);
+			const float Along = FVector2f::Distance(M2, E2);
+			FromFrac = Along > 0.f ? FVector2f::Distance(M2, ContentionFog::TracerStart(M2, E2, false, Clip)) / Along : 1.f;
+			From = FMath::Lerp(MuzzleAt, End, FromFrac);
+		}
+		if (DrawsTracer(Class, Counter))
+		{
+			const FTracerSpec& Spec = *Class.Tracer;
+			const uint32 Id = Admit(EPool::Tracers, ERung::Tracer, End, Arrive, Now);
+			const int32 Owner = static_cast<int32>(Sim.soldierOwner(E.shooter));
+			const FLinearColor Colour = PlayerTracer.IsValidIndex(Owner) ? PlayerTracer[Owner] : PlayerTracer[0];
+			const float Born = Now + Flight * FromFrac;
+			if (Id != 0)
+			{
+				AddTracer(From, End, Born, Arrive, Spec.LengthM * CmPerMetre, Spec.WidthCm, Colour * TracerGlow, Id);
+				if (Spec.bTrail)
+				{
+					// A thin grey smoke ribbon left along the path, fading over 2 s (3.3).
+					const int32 K = FMath::Clamp(FMath::RoundToInt(static_cast<float>(FVector::Dist(From, End)) / 400.f), 4, 40);
+					for (int32 J = 0; J <= K; ++J)
+					{
+						const float A = static_cast<float>(J) / K;
+						FParticle& P = Add(EKind::Puff, FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), 2.f, 40.f, 160.f,
+							FLinearColor(0.5f, 0.5f, 0.48f), Id);
+						P.Alpha0 = 0.35f;
+						P.FadeIn = 0.05f;
+						P.Cell = static_cast<uint8>(J % 4);
+						P.Roll = R.FRandRange(0.f, 360.f);
+					}
+				}
+			}
+		}
+		else if (!bShown && FromFrac < 1.f)
+		{
+			// The unseen streak (3.4): the bearing of hidden fire, never dropped.
+			FTracer& T = Tracers.AddDefaulted_GetRef();
+			T.From = From;
+			T.To = End;
+			T.Born = FMath::Max(Now, Arrive - Config.UnseenLifeS);
+			T.Arrive = T.Born + 0.01f;
+			T.Linger = Config.UnseenLifeS;
+			T.LengthCm = static_cast<float>(FVector::Dist(From, End));
+			T.WidthCm = Config.UnseenWidthCm;
+			T.Colour = Config.UnseenColour * (Config.UnseenAlpha * TracerGlow * 0.4f);
+			T.bStatic = true;
+		}
+		switch (Pair.Outcome[I])
+		{
+		case EOutcome::Cover:
+			ImpactPuff(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface, Class.ImpactScale, End, Arrive, ERung::HitPuff, Seed);
+			if (Surface == TEXT("wall") || Surface == TEXT("hulk"))
+			{
+				Add(EKind::Glow, End, Arrive, 0.15f, 30.f * Class.ImpactScale, 10.f, SparkColour * SparkGlow, 0).MinPx = 1.5f;
+			}
+			break;
+		case EOutcome::DirectHe:
+			Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), End, Arrive, Seed);
+			break;
+		case EOutcome::Hit:
+			switch (HitLook(Data.weapons[E.weapon], UnitOf(E.target)))
+			{
+			case EHitLook::Bounce: Bounce(End, Dir, Class.ImpactScale, Arrive, Seed); break;
+			case EHitLook::Penetration: Penetration(End, Class.ImpactScale, Arrive, Seed); break;
+			default:
+				if (ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), E.target))
+				{
+					SoftHit(End, Arrive, Seed);
+				}
+				break;
+			}
+			break;
+		default:
+			if (bImpact)
+			{
+				ImpactPuff(Surface, Class.ImpactScale, End, Arrive, ERung::MissPuff, Seed);
+			}
+			break;
+		}
+	}
+
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const CombatEvent& E = Events[I];
+		const uint32 Seed = HashCombine(Step, static_cast<uint32>(I) + 104729u);
+		switch (E.type)
+		{
+		case CombatEventType::Impact:
+			// Indirect rounds blast at once (the sim already flew the shell); a direct one no Shot claimed, too.
+			if (!Ended[I] && E.weapon < Data.weapons.size())
+			{
+				Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), Ground(FVector2f(E.at.x, E.at.y)), Now, Seed);
+			}
+			break;
+		case CombatEventType::Hit:
+			if (Pair.BlastVictim[I] && Valid(E.target) && IsVehicle(E.target) && E.weapon < Data.weapons.size())
+			{
+				// 5.3: a vehicle caught by a blast shows the bounce or penetration look on its roof, at the blast time.
+				float When = Now;
+				for (int32 J = 0; J < Events.Num(); ++J)
+				{
+					if (Events[J].type == CombatEventType::Impact && Events[J].shooter == E.shooter && Events[J].weapon == E.weapon)
+					{
+						When = PlayAt[J];
+						break;
+					}
+				}
+				const FVector Roof = Ground(Pos(E.target), 260.f);
+				const float Scale = FMath::Max(1.f, WeaponClass[E.weapon]->ImpactScale);
+				if (HitLook(Data.weapons[E.weapon], UnitOf(E.target)) == EHitLook::Penetration)
+				{
+					Penetration(Roof, Scale, When, Seed);
+				}
+				else
+				{
+					Bounce(Roof, FVector::DownVector, Scale, When, Seed);
+				}
+			}
+			break;
+		case CombatEventType::Kill:
+		{
+			// 4.5: a man killed by a round in flight falls when it arrives.
+			float Delay = 0.f;
+			for (int32 J = 0; J < Events.Num(); ++J)
+			{
+				const int32 EndJ = Pair.End[J];
+				if (Pair.Outcome[J] == EOutcome::Hit && EndJ != INDEX_NONE && Events[EndJ].target == E.target)
+				{
+					Delay = FMath::Max(Delay, PlayAt[J] - Now);
+				}
+				else if (Events[J].type == CombatEventType::Hit && Pair.BlastVictim[J] && Events[J].target == E.target)
+				{
+					for (int32 K = 0; K < Events.Num(); ++K)
+					{
+						if (Events[K].type == CombatEventType::Impact && Events[K].shooter == Events[J].shooter
+							&& Events[K].weapon == Events[J].weapon)
+						{
+							Delay = FMath::Max(Delay, PlayAt[K] - Now);
+							break;
+						}
+					}
+				}
+			}
+			OutDeathDelay.Add(E.target, Delay);
+			break;
+		}
+		case CombatEventType::RoundLaunched:
+			// 3.6: the tube's flash and smoke, pointing up, from a shown tube.
+			if (Valid(E.shooter) && E.weapon < Data.weapons.size() && SeenShooter(I))
+			{
+				Muzzle(*WeaponClass[E.weapon], Ground(Pos(E.shooter), 100.f), FVector::UpVector, false, Now);
+			}
+			break;
+		case CombatEventType::SmokeLaunched:
+			if (E.smokeSource == simcore::SmokeSource::Discharger && Valid(E.shooter) && SeenShooter(I))
+			{
+				// A pop and a short grey streak from the vehicle toward the screen point (6, burst: pop).
+				const FVector From = Ground(Pos(E.shooter), 250.f);
+				const FVector Toward = (Ground(FVector2f(E.at.x, E.at.y), 250.f) - From).GetSafeNormal();
+				FRandomStream R(static_cast<int32>(Seed));
+				for (int32 K = 0; K < 4; ++K)
+				{
+					FParticle& P = Add(EKind::Puff, From, Now + 0.05f * K, 1.2f, 60.f, 250.f, FLinearColor(0.6f, 0.6f, 0.58f), 0);
+					P.Vel = (Toward + RandomUnit(R) * 0.4f + FVector(0, 0, 0.5f)).GetSafeNormal() * 900.f;
+					P.Drag = 3.f;
+					P.Gravity = 300.f;
+					P.Alpha0 = 0.7f;
+					P.Cell = static_cast<uint8>(K);
+				}
+			}
+			break;
+		default: break;
+		}
+	}
+}
+
+// --- Per frame ---
+
+FVector UContentionVfxComponent::Ground(FVector2f Metres, float AboveCm) const
+{
+	return ContentionCoords::ToWorld(Metres, BattleView->GroundAt(Metres) + AboveCm);
+}
+
+void UContentionVfxComponent::UpdateView()
+{
+	FView& V = CameraView;
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PC || !PC->PlayerCameraManager)
+	{
+		V.bValid = false;
+		return;
+	}
+	V.Location = PC->PlayerCameraManager->GetCameraLocation();
+	const FRotationMatrix M(PC->PlayerCameraManager->GetCameraRotation());
+	V.Forward = M.GetUnitAxis(EAxis::X);
+	V.Right = M.GetUnitAxis(EAxis::Y);
+	V.Up = M.GetUnitAxis(EAxis::Z);
+	FVector2D Size(1920.0, 1080.0);
+	if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+	{
+		Viewport->GetViewportSize(Size);
+	}
+	Size.X = FMath::Max(Size.X, 1.0);
+	Size.Y = FMath::Max(Size.Y, 1.0);
+	const float TanHalf = FMath::Tan(FMath::DegreesToRadians(PC->PlayerCameraManager->GetFOVAngle() * 0.5f));
+	V.CmPerPxAt1Cm = 2.f * TanHalf / static_cast<float>(Size.X);
+	V.CosHalfFov = FMath::Cos(FMath::Atan(TanHalf * FMath::Sqrt(1.f + FMath::Square(static_cast<float>(Size.Y / Size.X)))));
+	if (const AContentionCameraPawn* Pawn = Cast<AContentionCameraPawn>(PC->GetPawn()))
+	{
+		V.HeightM = Pawn->GetHeightMetres();
+		V.Focus = Pawn->GetFocus();
+	}
+	else
+	{
+		V.HeightM = 90.f;
+		V.Focus = V.Location + V.Forward * 9000.0;
+	}
+	V.bValid = true;
+}
+
+float UContentionVfxComponent::PxToCm(const FVector& At, float Px) const
+{
+	return CameraView.bValid ? Px * CameraView.CmPerPxAt1Cm * static_cast<float>(FVector::Dist(At, CameraView.Location)) : 0.f;
+}
+
+bool UContentionVfxComponent::OnScreen(const FVector& At) const
+{
+	return !CameraView.bValid
+		|| FVector::DotProduct((At - CameraView.Location).GetSafeNormal(), CameraView.Forward) >= CameraView.CosHalfFov;
+}
+
+FTransform UContentionVfxComponent::Billboard(const FVector& At, float SizeCm, float RollDeg) const
+{
+	const float Rad = FMath::DegreesToRadians(RollDeg);
+	const FVector X = CameraView.Right * FMath::Cos(Rad) + CameraView.Up * FMath::Sin(Rad);
+	const FQuat Q = FRotationMatrix::MakeFromXZ(X, -CameraView.Forward).ToQuat();
+	const float S = SizeCm / 100.f;
+	return FTransform(Q, At, FVector(S, S, 1.f));
+}
+
+void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FTransform>& Xf, TArray<float>& Data,
+	TArray<float>& Dist)
+{
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const std::vector<simcore::SmokeCloudView> Clouds = Sim.smokeClouds();
+	PeakClouds = FMath::Max(PeakClouds, static_cast<int32>(Clouds.size()));
+	TSet<uint32> Seen;
+	for (const simcore::SmokeCloudView& C : Clouds)
+	{
+		Seen.Add(C.id);
+		const FSmokeLook* Look = Config.Smoke.Find(C.source == simcore::SmokeSource::Discharger ? TEXT("discharger") : TEXT("grenade"));
+		const FSmokeLook L = Look ? *Look : FSmokeLook();
+		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, C.centre.x)),
+			static_cast<uint32>(FMath::Max(0, C.centre.y)));
+		const FVector2f C2(Centre.x, Centre.y);
+		// combat.md 6.8: footprint radius 2 r + 1 m (r in cells), eased over at most 0.5 s.
+		const float Want = C.radius > 0 ? static_cast<float>(simcore::kCellSizeM) * C.radius + 1.f : 0.f;
+		float& Drawn = CloudRadius.FindOrAdd(C.id, 0.f);
+		Drawn = FMath::Lerp(Drawn, Want, FMath::Min(1.f, DeltaSeconds / 0.12f));
+		const float Density = static_cast<float>(C.density);
+		FRandomStream R(static_cast<int32>(HashCombine(C.id, 0x5A0Bu)));
+		if (Drawn < 0.5f)
+		{
+			// Waiting to start: a canister hiss of thin smoke at P (6).
+			const FVector At = Ground(C2, 50.f + 40.f * FMath::Sin(Now * 3.f));
+			Xf.Add(Billboard(At, 120.f, Now * 40.f));
+			Data.Append({L.Colour.R, L.Colour.G, L.Colour.B, 0.35f, 0.f, 0.f});
+			Dist.Add(static_cast<float>(FVector::Dist(At, CameraView.Location)));
+			continue;
+		}
+		const int32 N = FMath::Clamp(FMath::RoundToInt(Drawn * 1.2f), 6, FMath::Max(6, Config.SmokeSpritesPerCloud));
+		const float Grown = FMath::Min(1.f, Drawn / 8.f); // the dome rises to `top` as the cloud reaches full size
+		const float Sprite = FMath::Max(2.f * Drawn * 1.6f / FMath::Sqrt(static_cast<float>(N)), 3.f) * CmPerMetre;
+		const float Alpha = L.MaxAlpha * Density;
+		for (int32 K = 0; K < N; ++K)
+		{
+			const float A = R.FRandRange(0.f, UE_TWO_PI);
+			const float Rad = FMath::Sqrt(R.FRand()) * 0.72f * Drawn;
+			const float Edge = Rad / FMath::Max(Drawn, 0.01f);
+			const float Up = L.TopM * Grown * (0.2f + 0.6f * (1.f - Edge * Edge)) * R.FRandRange(0.7f, 1.2f);
+			const FVector2f P2 = C2 + FVector2f(FMath::Cos(A), FMath::Sin(A)) * Rad;
+			const FVector At = Ground(P2, Up * CmPerMetre + 0.125f * Sprite);
+			const float Roll = R.FRandRange(0.f, 360.f) + Now * R.FRandRange(-4.f, 4.f);
+			const float Shade = R.FRandRange(0.88f, 1.f);
+			Xf.Add(Billboard(At, Sprite * R.FRandRange(0.85f, 1.15f), Roll));
+			const uint8 Cell = static_cast<uint8>(R.RandRange(0, 3));
+			Data.Append({L.Colour.R * Shade, L.Colour.G * Shade, L.Colour.B * Shade, Alpha, (Cell % 2) * 0.5f, (Cell / 2) * 0.5f});
+			Dist.Add(static_cast<float>(FVector::Dist(At, CameraView.Location)));
+		}
+	}
+	for (auto It = CloudRadius.CreateIterator(); It; ++It)
+	{
+		if (!Seen.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void UContentionVfxComponent::FlushInstances(UInstancedStaticMeshComponent* Ism, TArray<FTransform>& Xf, TArray<float>& Data,
+	int32 Floats)
+{
+	const int32 N = Xf.Num();
+	int32 Have = Ism->GetInstanceCount();
+	// Instances are never removed: the unused ones are parked as specks behind the camera (no per-frame reallocation).
+	const FTransform Parked(FQuat::Identity, CameraView.Location - CameraView.Forward * 1000.0, FVector(0.001f));
+	if (N > Have)
+	{
+		TArray<FTransform> More;
+		More.Init(Parked, N - Have);
+		Ism->AddInstances(More, false, true, false);
+		Have = N;
+	}
+	for (int32 I = N; I < Have; ++I)
+	{
+		Xf.Add(Parked);
+		Data.AddZeroed(Floats);
+	}
+	if (Have == 0)
+	{
+		return;
+	}
+	Ism->BatchUpdateInstancesTransforms(0, Xf, true, true, true);
+	Ism->SetCustomData(0, Have - 1, Data, true);
+}
+
+void UContentionVfxComponent::UpdateLights(float Now)
+{
+	LightRequests.RemoveAll([Now](const FLight& L) { return Now > L.Born + L.Life; });
+	TArray<const FLight*> Muzzles;
+	TArray<const FLight*> BlastLights;
+	for (const FLight& L : LightRequests)
+	{
+		if (Now >= L.Born)
+		{
+			(L.bBlast ? BlastLights : Muzzles).Add(&L);
+		}
+	}
+	const FVector Focus = CameraView.Focus;
+	Muzzles.Sort([&Focus](const FLight& A, const FLight& B) {
+		return FVector::DistSquared(A.Pos, Focus) < FVector::DistSquared(B.Pos, Focus);
+	});
+	const int32 UseMuzzle = IsFar() ? 0 : FMath::Min3(Muzzles.Num(), Config.MuzzleLights, MuzzleLightPool);
+	const int32 UseBlast = FMath::Min(BlastLights.Num(), BlastLightPool);
+	auto Light = [&](int32 Slot, const FLight& L, float Flicker) {
+		UPointLightComponent* C = Lights[Slot];
+		const float Age = (Now - L.Born) / FMath::Max(0.01f, L.Life);
+		C->SetWorldLocation(L.Pos);
+		C->SetAttenuationRadius(L.RadiusCm);
+		C->SetIntensity(L.Intensity * Flicker * (1.f - 0.6f * Age));
+		C->SetVisibility(true);
+	};
+	for (int32 I = 0; I < UseMuzzle; ++I)
+	{
+		Light(I, *Muzzles[I], FMath::FRandRange(0.5f, 1.f)); // flicker: cosmetic, frame to frame
+	}
+	for (int32 I = 0; I < UseBlast; ++I)
+	{
+		Light(MuzzleLightPool + I, *BlastLights[I], 1.f);
+	}
+	for (int32 I = 0; I < Lights.Num(); ++I)
+	{
+		const bool bUsed = I < MuzzleLightPool ? I < UseMuzzle : I - MuzzleLightPool < UseBlast;
+		if (!bUsed && Lights[I]->IsVisible())
+		{
+			Lights[I]->SetVisibility(false);
+		}
+	}
+}
+
+void UContentionVfxComponent::UpdateDecals(float Now)
+{
+	Decals.RemoveAll([](const TObjectPtr<UDecalComponent>& D) { return !IsValid(D) || D->IsBeingDestroyed(); });
+	for (int32 I = PendingDecals.Num() - 1; I >= 0; --I)
+	{
+		const FScheduledDecal S = PendingDecals[I];
+		if (S.Time > Now)
+		{
+			continue;
+		}
+		PendingDecals.RemoveAtSwap(I);
+		while (Decals.Num() >= FMath::Max(1, Config.DecalsLive))
+		{
+			Decals[0]->DestroyComponent(); // the oldest goes first (5.1)
+			Decals.RemoveAt(0);
+		}
+		UDecalComponent* D = NewObject<UDecalComponent>(GetOwner());
+		D->SetDecalMaterial(ScorchMaterial);
+		const float R = S.RadiusM * CmPerMetre;
+		D->DecalSize = FVector(200.f, R, R); // projects along X: pitched straight down, Y and Z span the ground
+		D->SetupAttachment(this);
+		D->SetUsingAbsoluteLocation(true);
+		D->SetUsingAbsoluteRotation(true);
+		D->SetWorldLocationAndRotation(S.At, FRotator(-90.f, static_cast<float>(GetTypeHash(S.At) % 360u), 0.f));
+		D->FadeScreenSize = 0.f;
+		D->RegisterComponent();
+		D->SetFadeOut(S.LifeS * 0.8f, S.LifeS * 0.2f, false); // fades over the last 20 % of decal_s, then goes
+		Decals.Add(D);
+	}
+}
+
+float UContentionVfxComponent::GetShake(float Now) const
+{
+	float Best = 0.f;
+	for (const FShake& S : Shakes)
+	{
+		const float T = (Now - S.Start) / S.Blast.ShakeS;
+		if (T < 0.f || T > 1.f)
+		{
+			continue;
+		}
+		const float A = ShakeAmplitude(S.Blast, static_cast<float>(FVector::Dist(S.At, CameraView.Focus) / CmPerMetre),
+			CameraView.HeightM, Config);
+		Best = FMath::Max(Best, A * (1.f - T)); // the largest, never the sum (5.2)
+	}
+	return Best;
+}
+
+void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
+{
+	if (!bReady)
+	{
+		return;
+	}
+	UpdateView();
+	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
+	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
+	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
+	PeakParticles = FMath::Max(PeakParticles, Particles.Num());
+	for (FParticle& P : Particles)
+	{
+		if (Now < P.Born)
+		{
+			continue; // not yet: a round still in flight, a later flash of a burst
+		}
+		const float Dt = FMath::Min(DeltaSeconds, Now - P.Born);
+		P.Vel *= FMath::Exp(-P.Drag * Dt);
+		P.Vel.Z -= P.Gravity * Dt;
+		P.Pos += P.Vel * Dt;
+		const float T = (Now - P.Born) / P.Life;
+		const float Size = FMath::Max(FMath::Lerp(P.Size0, P.Size1, Ease(T)), PxToCm(P.Pos, P.MinPx));
+		const FTransform Xf = Billboard(P.Pos, Size, P.Roll + P.Spin * (Now - P.Born));
+		if (P.Kind == EKind::Puff)
+		{
+			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
+			const float Alpha = P.Alpha0 * In * FMath::Pow(1.f - T, 1.3f);
+			PuffXf.Add(Xf);
+			PuffData.Append({P.Colour.R, P.Colour.G, P.Colour.B, Alpha, (P.Cell % 2) * 0.5f, (P.Cell / 2) * 0.5f});
+			PuffDist.Add(static_cast<float>(FVector::Dist(P.Pos, CameraView.Location)));
+		}
+		else
+		{
+			const FLinearColor C = P.Colour * FMath::Pow(1.f - T, 1.5f);
+			TArray<FTransform>& X = P.Kind == EKind::Flash ? FlashXf : GlowXf;
+			TArray<float>& D = P.Kind == EKind::Flash ? FlashData : GlowData;
+			X.Add(Xf);
+			D.Append({C.R, C.G, C.B});
+		}
+	}
+	Tracers.RemoveAllSwap([Now](const FTracer& T) { return Now > T.Arrive + T.Linger; });
+	for (const FTracer& T : Tracers)
+	{
+		if (Now < T.Born)
+		{
+			continue;
+		}
+		const FVector Line = T.To - T.From;
+		const FVector Dir = Line.GetSafeNormal();
+		FVector Head = T.To;
+		FVector Tail = T.From;
+		if (!T.bStatic)
+		{
+			const float A = FMath::Clamp((Now - T.Born) / (T.Arrive - T.Born), 0.f, 1.f);
+			Head = T.From + Line * A;
+			const float Len = FMath::Max(T.LengthCm, PxToCm(Head, Config.TracerMinLengthPx));
+			Tail = Head - Dir * FMath::Min(Len, static_cast<float>(FVector::Dist(T.From, Head)));
+		}
+		const FVector Mid = (Head + Tail) * 0.5;
+		const float Len = static_cast<float>(FVector::Dist(Head, Tail));
+		if (Len < 1.f)
+		{
+			continue;
+		}
+		const float Width = FMath::Max(T.WidthCm, PxToCm(Mid, Config.TracerMinWidthPx));
+		// Axial billboard: the quad's X runs tail to head (the sprite's bright end is U = 1), its face turned to the eye.
+		const FVector ToEye = (CameraView.Location - Mid).GetSafeNormal();
+		const FQuat Q = FRotationMatrix::MakeFromXZ(Dir, ToEye).ToQuat();
+		StreakXf.Add(FTransform(Q, Mid, FVector(Len / 100.f, Width / 100.f, 1.f)));
+		const float Fade = T.bStatic ? 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f) : 1.f;
+		StreakData.Append({T.Colour.R * Fade, T.Colour.G * Fade, T.Colour.B * Fade});
+	}
+	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
+	// Translucent puffs back to front.
+	if (PuffXf.Num() > 1)
+	{
+		TArray<int32> Order;
+		Order.SetNumUninitialized(PuffXf.Num());
+		for (int32 I = 0; I < Order.Num(); ++I)
+		{
+			Order[I] = I;
+		}
+		Order.Sort([&PuffDist](int32 A, int32 B) { return PuffDist[A] > PuffDist[B]; });
+		TArray<FTransform> X;
+		TArray<float> D;
+		X.Reserve(Order.Num());
+		D.Reserve(PuffData.Num());
+		for (int32 I : Order)
+		{
+			X.Add(PuffXf[I]);
+			D.Append(&PuffData[I * 6], 6);
+		}
+		PuffXf = MoveTemp(X);
+		PuffData = MoveTemp(D);
+	}
+	FlushInstances(Puffs, PuffXf, PuffData, 6);
+	FlushInstances(Glows, GlowXf, GlowData, 3);
+	FlushInstances(Flashes, FlashXf, FlashData, 3);
+	FlushInstances(Streaks, StreakXf, StreakData, 3);
+	UpdateLights(Now);
+	UpdateDecals(Now);
+	Shakes.RemoveAll([Now](const FShake& S) { return Now > S.Start + S.Blast.ShakeS; });
+}
+
+FString UContentionVfxComponent::Summary() const
+{
+	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
+								"peak %d particles, up to %d smoke clouds"),
+		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds);
+}

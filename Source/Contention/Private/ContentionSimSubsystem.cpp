@@ -174,6 +174,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PrevPositions.Reset();
 	PendingEvents.Reset();
 	PendingShooterSeen.Reset();
+	PendingEventTicks.Reset();
 	PendingMatchEvents.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
@@ -243,6 +244,10 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			PendingShooterSeen.Add(E.shooter < Sim->soldierCount() && Fog.SeenDuringStep(*Sim, Local, E.shooter));
 		}
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
+		while (PendingEventTicks.Num() < PendingEvents.Num())
+		{
+			PendingEventTicks.Add(Stepped);
+		}
 		const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount()); // after the step: it may have spawned some
 		while (LastShotAt.Num() < static_cast<int32>(Soldiers))
 		{
@@ -376,7 +381,8 @@ simcore::Tick UContentionSimSubsystem::GetLastShotAtTick(uint32 Soldier) const
 	return LastShotAt.IsValidIndex(static_cast<int32>(Soldier)) ? LastShotAt[Soldier] : simcore::kNeverTick;
 }
 
-TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents(TArray<bool>* OutShooterSeen)
+TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents(TArray<bool>* OutShooterSeen,
+	TArray<simcore::Tick>* OutTicks)
 {
 	TArray<simcore::CombatEvent> Out = MoveTemp(PendingEvents);
 	PendingEvents.Reset();
@@ -385,6 +391,11 @@ TArray<simcore::CombatEvent> UContentionSimSubsystem::ConsumeEvents(TArray<bool>
 		*OutShooterSeen = MoveTemp(PendingShooterSeen);
 	}
 	PendingShooterSeen.Reset();
+	if (OutTicks)
+	{
+		*OutTicks = MoveTemp(PendingEventTicks);
+	}
+	PendingEventTicks.Reset();
 	return Out;
 }
 
