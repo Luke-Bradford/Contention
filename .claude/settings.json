@@ -9,7 +9,11 @@
       "Bash(gh pr merge * --admin*)",
       "Bash(gh pr merge --admin*)",
       "Bash(gh pr merge * --repo*)",
-      "Bash(gh pr merge --repo*)"
+      "Bash(gh pr merge --repo*)",
+      "Bash(gh pr merge * -R*)",
+      "Bash(gh pr merge -R*)",
+      "Bash(gh pr merge *github.com*)",
+      "Bash(gh pr merge http*)"
     ]
   }
 }
