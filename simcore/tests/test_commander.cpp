@@ -525,6 +525,8 @@ TEST_CASE("ai: T-AI-7 pinned: fall back, except on a point") {
         m.addCommander(1);
         m.step(); // tick 0: the spawns
         pin(m.world, 1);
+        // No grenades (T-AI-10's "with 0 charges"): since S2 (#208) a rifle squad with smoke throws it first.
+        WorldTestAccess::setSmokeCharges(m.world, 1, 0);
         std::optional<Tick> runEnd;
         bool ran = false;
         while (m.world.tick() < 3000) {
@@ -583,6 +585,190 @@ TEST_CASE("ai: T-AI-8 Face on arrival") {
         } else {
             CHECK(cmds.size() == 1);
         }
+    }
+}
+
+namespace {
+
+std::vector<Logged> ofType(const std::vector<Logged>& log, CommandType t) {
+    std::vector<Logged> out;
+    for (const auto& l : log)
+        if (l.cmd.type == t) out.push_back(l);
+    return out;
+}
+
+const AiContact* contactOf(const Commander& c, std::uint32_t squad) {
+    for (const auto& k : c.intent().contacts)
+        if (k.squad == squad) return &k;
+    return nullptr;
+}
+
+} // namespace
+
+// T-AI-9 (opponent-ai.md 7, 13): mortar HE at the biggest fresh contact in range, never danger close.
+TEST_CASE("ai: T-AI-9 mortar HE") {
+    const GameplayGrid grid = openGrid();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    const std::uint32_t mortar = unit("edp_mortar_team");
+    // Squad 0 (player 0) at `enemy`, squad 1 the mortar at (100, 100), squad 2 (the observer, if any) at
+    // `observer`. Both rifle squads hold fire so nobody dies and nothing moves.
+    const auto setUp = [&](Match& m, Vec2 enemy, std::optional<Vec2> observer) {
+        m.world.submit(spawn(0, enemy, rifle));
+        m.world.submit(spawn(1, {100, 100}, mortar));
+        if (observer) m.world.submit(spawn(1, *observer, rifle));
+        m.world.submit({.tick = 0,
+                        .player = 0,
+                        .type = CommandType::SetFireMode,
+                        .squad = 0,
+                        .fireMode = FireMode::HoldFire});
+        if (observer)
+            m.world.submit({.tick = 0,
+                            .player = 1,
+                            .type = CommandType::SetFireMode,
+                            .squad = 2,
+                            .fireMode = FireMode::HoldFire});
+        m.addCommander(1);
+    };
+    SUBCASE("an observer 200 m from the enemy: FireMission at the contact at tick 40") {
+        Match m({.seed = 1, .data = &tables(), .grid = &grid});
+        setUp(m, {100, 400}, Vec2{100, 200});
+        m.run(21); // the think at tick 20
+        const AiContact* c = contactOf(m.commanders[0], 0);
+        REQUIRE(c);
+        const Vec2 contact = c->pos;
+        CHECK(near(contact, centroid(m.world, 0), 5));
+        m.run(41);
+        const auto fm = ofType(m.commandsFor(1), CommandType::FireMission);
+        REQUIRE(!fm.empty());
+        CHECK(fm[0].cmd.tick == 40);
+        CHECK(fm[0].cmd.target == contact);
+        CHECK(m.world.squads()[1].missionActive); // the world accepted it (no OrderDropped)
+        // Only the mortar fires; nothing else from the commander to it.
+        for (const auto& l : m.commandsFor(1))
+            CHECK(l.cmd.type == CommandType::FireMission);
+    }
+    SUBCASE("the observer 40 m from the contact: danger close, no FireMission") {
+        Match m({.seed = 1, .data = &tables(), .grid = &grid});
+        setUp(m, {100, 400}, Vec2{100, 360});
+        m.run(2000);
+        CHECK(contactOf(m.commanders[0], 0)); // seen and in range, but 40 m < 60 + 28 m from own men
+        CHECK(ofType(m.commandsFor(1), CommandType::FireMission).empty());
+    }
+    SUBCASE("a contact inside min_range_m: no FireMission") {
+        // (250, 150) is 158 m from the tube (< 200 m) and 158 m from the observer (> 88 m, < 240 m spot).
+        Match m({.seed = 1, .data = &tables(), .grid = &grid});
+        setUp(m, {250, 150}, Vec2{100, 200});
+        m.run(2000);
+        CHECK(contactOf(m.commanders[0], 0));
+        CHECK(ofType(m.commandsFor(1), CommandType::FireMission).empty());
+    }
+    SUBCASE("isolation: no observer, nobody sees the enemy, no FireMission") {
+        Match m({.seed = 1, .data = &tables(), .grid = &grid});
+        setUp(m, {100, 400}, std::nullopt);
+        m.run(2000);
+        CHECK(m.commanders[0].intent().contacts.empty());
+        CHECK(ofType(m.log, CommandType::FireMission).empty());
+    }
+}
+
+// T-AI-10 (opponent-ai.md 6.2, 7, 13): smoke grenades for pinned squads, vehicle dischargers.
+TEST_CASE("ai: T-AI-10 smoke") {
+    const GameplayGrid grid = openGrid();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    const auto pin = [](World& w, std::uint32_t squad) {
+        for (const auto i : w.squads()[squad].members)
+            WorldTestAccess::setSuppression(w, i, 70, SuppressionState::Pinned, 0, Vec2{200, 100});
+    };
+    SUBCASE("pinned in the open with 2 grenades: Smoke at tick 40, FallBack at tick 80") {
+        const VictoryConfig vc = points({point("N", {400, 100}, std::nullopt)});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 480}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, rifle));
+        m.addCommander(1);
+        m.step();
+        pin(m.world, 1);
+        REQUIRE(m.world.squads()[1].smokeCharges == 2);
+        m.run(20);
+        const Vec2 c = centroid(m.world, 1); // the think at tick 20 reads this
+        m.run(100);
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(cmds.size() == 2);
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::Smoke);
+        const Vec2 want = c + (Vec2{200, 100} - c) * (Scalar(20) / length(Vec2{200, 100} - c));
+        CHECK(near(cmds[0].cmd.target, want, Scalar(0.001)));
+        // The design's (120, 100) is worked from the spawn point; the wedge's centroid sits about 10 m behind
+        // the leader (13 "Spawn point != G"), so the exact point is 20 m from the measured centroid.
+        CHECK(near(cmds[0].cmd.target, {120, 100}, 10));
+        CHECK(cmds[1].cmd.tick == 80);
+        CHECK(cmds[1].cmd.type == CommandType::FallBack);
+        CHECK(m.world.squads()[1].smokeCharges == 1); // the throw was accepted
+    }
+    SUBCASE("a guard pinned on its home point smokes and stays") {
+        const VictoryConfig vc = points({point("N", {400, 100}, PlayerId(1))});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 480}, kNoUnitType));
+        m.world.submit(spawn(1, {400, 100}, rifle));
+        m.addCommander(1);
+        m.step();
+        pin(m.world, 1);
+        m.run(400);
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(!cmds.empty());
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::Smoke);
+        CHECK(ofType(cmds, CommandType::FallBack).empty());
+    }
+    const std::uint32_t mbt = unit("edp_mbt");
+    SUBCASE("an MBT whose hp drops between two thinks does not smoke (lead ruling: trigger (b) only)") {
+        // The design's T-AI-10 expects Smoke + Move here (7, trigger (a)); the lead ruled on #208 that M1
+        // dischargers fire only at a spotted AT soldier within 400 m (PR body). This pins the ruling.
+        Match m({.seed = 1, .data = &tables(), .grid = &grid}); // the MBT is the only squad
+        m.world.submit(spawn(1, {200, 200}, mbt));
+        m.addCommander(1);
+        m.run(81); // thinks at 20 and 60
+        const Squad& sq = m.world.squads()[0];
+        REQUIRE(sq.smokeSource == SmokeSource::Discharger);
+        REQUIRE(sq.smokeCharges == 2);
+        WorldTestAccess::setHp(m.world, sq.leader, m.world.soldierHp(sq.leader) - 1);
+        m.run(400);
+        CHECK(m.log.empty());
+        CHECK(m.world.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("an MBT that spots an AT soldier within 400 m: Smoke at it and back off") {
+        Match m({.seed = 1, .data = &tables(), .grid = &grid});
+        m.world.submit(spawn(0, {200, 400}, unit("adc_at_team")));
+        m.world.submit(spawn(1, {200, 200}, mbt));
+        m.world.submit({.tick = 0,
+                        .player = 0,
+                        .type = CommandType::SetFireMode,
+                        .squad = 0,
+                        .fireMode = FireMode::HoldFire});
+        m.addCommander(1);
+        m.run(20);
+        // T: the nearest spotted AT soldier at the think (ties: the lower index).
+        const std::uint32_t v = m.world.squads()[1].leader;
+        const Vec2 lead = m.world.soldierPosition(v);
+        std::optional<Vec2> T;
+        Scalar best = 0;
+        for (const auto j : m.world.squads()[0].members) {
+            if (!m.world.soldierAlive(j) || !m.world.spottedBy(1, j)) continue; // the MBT shoots from tick 0
+            const Scalar d = lengthSq(m.world.soldierPosition(j) - lead);
+            if (!T || d < best) {
+                T = m.world.soldierPosition(j);
+                best = d;
+            }
+        }
+        REQUIRE(T); // seen by tick 20
+        m.run(400);
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(cmds.size() >= 2);
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::Smoke);
+        CHECK(cmds[0].cmd.target == *T);
+        CHECK(cmds[1].cmd.type == CommandType::Move);
+        CHECK(
+            near(cmds[1].cmd.target, lead - (*T - lead) * (Scalar(100) / length(*T - lead)), Scalar(0.001)));
     }
 }
 

@@ -1,6 +1,6 @@
 #pragma once
 // The opponent commander AI for skirmish, control mode (#207, docs/design/opponent-ai.md sections 2-6, 8;
-// smoke and mortars, section 7, are S2: #208).
+// smoke grenades, vehicle dischargers and mortar HE of section 7: #208. Mortar smoke waits for #196).
 //
 // A Commander plays one player P by the player's rules: it reads a const World only through what P's side
 // may know (section 3: its own squads, enemy soldiers while spottedBy(P, i), points' owner, meter and the
@@ -113,6 +113,7 @@ class Commander {
         bool faced = false;            // 6.4: the Face check ran since the last Move
         bool running = false;          // R1: broken or falling back at the last think (or a FallBack sent)
         Tick restUntil = 0;            // R4
+        bool smoked = false;           // 6.2: a pinned squad off its point threw smoke at its last think
     };
 
     struct PointMemo {
@@ -161,6 +162,11 @@ class Commander {
     Vec2 clampToMap(Vec2 p) const;
     std::vector<std::uint32_t> group() const; // Attack squads, index order
     void submit(World& world, Command c, std::uint32_t squad);
+    // 6.2's threat point T of a pinned squad, if any.
+    bool threatPoint(const World& w, std::uint32_t s, Vec2& out) const;
+    // Section 7: a Vehicle's dischargers (true when it fired them this think) and a Mortar's HE mission.
+    bool dischargers(World& world, std::uint32_t s);
+    void mortarFire(World& world, std::uint32_t s);
 
     PlayerId player_;
     AiLevel level_;
