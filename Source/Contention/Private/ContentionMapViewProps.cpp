@@ -1,0 +1,192 @@
+#include "ContentionMapView.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Contention.h"
+#include "ContentionCoords.h"
+#include "ContentionDressing.h"
+#include "ContentionMapMesh.h"
+#include "ContentionProps.h"
+#include "ContentionSimSubsystem.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+
+// Map props (#307, docs/design/props.md 8): vehicles, sheds, piles, bales and fences from the map's prop list
+// (simcore::MapProp), drawn on exactly the cells the sim gave each one. Dressed: the prop's asset mesh (SM_prop_<asset>_N,
+// made by tools/unreal/dressing_meshes.py and setup_dressing.py) centred on its cells, fences as panels along them.
+// Otherwise, or when a mesh is missing: one grey block a cell, fences a thin panel. Presentation only (rule 3).
+
+namespace
+{
+using ContentionCoords::CmPerMetre;
+
+// Props sink this far into the ground, so a slope never shows a gap under them.
+constexpr float SinkCm = 4.f;
+constexpr float GreyFenceThickM = 0.1f;
+// Variants per asset looked for (SM_prop_<asset>_0 .. _N-1); the first gap ends the list.
+constexpr int32 MaxVariants = 8;
+} // namespace
+
+void AContentionMapView::BuildProps()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const simcore::LoadedMap& Map = *Sim->GetMap();
+	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
+	const simcore::DataTables& Data = *Sim->GetData();
+
+	// Variants of one asset's mesh. Only dressed maps look; the components below hold the meshes they use.
+	TMap<FString, TArray<UStaticMesh*>> Variants;
+	// Returned by value (a few pointers): a reference into the map would dangle once a later Add rehashes it.
+	auto MeshesFor = [&](const FString& Asset) -> TArray<UStaticMesh*> {
+		if (const TArray<UStaticMesh*>* Found = Variants.Find(Asset))
+		{
+			return *Found;
+		}
+		TArray<UStaticMesh*>& Out = Variants.Add(Asset);
+		for (int32 N = 0; bDressed && N < MaxVariants; ++N)
+		{
+			UStaticMesh* Mesh = DressingMesh(*FString::Printf(TEXT("prop_%s_%d"), *Asset, N));
+			if (!Mesh)
+			{
+				break;
+			}
+			Out.Add(Mesh);
+		}
+		if (bDressed && Out.IsEmpty())
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: prop mesh SM_prop_%s_0 missing (run tools/unreal/setup_dressing.py); grey"),
+				*Asset);
+		}
+		return Out;
+	};
+	// A shed's door faces the nearest house (props.md 8): building centres, sim metres.
+	TArray<FVector2f> BuildingCentres;
+	for (const simcore::MapBuilding& B : Map.buildings)
+	{
+		FVector2f Sum = FVector2f::ZeroVector;
+		for (const simcore::MapPoint& P : B.polygon)
+		{
+			Sum += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+		}
+		if (!B.polygon.empty())
+		{
+			BuildingCentres.Add(Sum / static_cast<float>(B.polygon.size()));
+		}
+	}
+
+	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+	TStaticArray<TArray<FTransform>, simcore::kFeatureCount> Blocks;
+	int32 Dressed = 0, Grey = 0, Panels = 0;
+	for (const simcore::MapProp& Prop : Map.props)
+	{
+		TArray<FIntPoint> Cells;
+		Cells.Reserve(static_cast<int32>(Prop.cells.size()));
+		float LowM = TNumericLimits<float>::Max();
+		for (const simcore::CellXY& C : Prop.cells)
+		{
+			Cells.Emplace(static_cast<int32>(C.x), static_cast<int32>(C.y));
+			const simcore::Vec2 At = simcore::GameplayGrid::cellCentre(static_cast<uint32>(C.x), static_cast<uint32>(C.y));
+			LowM = FMath::Min(LowM, GroundM(Grid, static_cast<float>(At.x), static_cast<float>(At.y)));
+		}
+		const size_t Type = static_cast<size_t>(Prop.type);
+		if (Cells.IsEmpty() || !ContentionProps::IsProp(Prop.type) || Type >= Data.featureHeightM.size())
+		{
+			continue; // every cell lost to a higher feature, or not a prop: nothing of it to draw
+		}
+		const FString Id = UTF8_TO_TCHAR(Prop.id.c_str());
+		const uint32 Hash = ContentionDressing::StableHash(Id, static_cast<uint32>(Plan.Seed));
+		const TArray<UStaticMesh*> Meshes = MeshesFor(UTF8_TO_TCHAR(Prop.asset.c_str()));
+		UStaticMesh* Mesh = Meshes.IsEmpty() ? nullptr : Meshes[Hash % static_cast<uint32>(Meshes.Num())];
+		const float HeightM = static_cast<float>(Data.featureHeightM[Type]);
+		const float BaseCm = LowM * CmPerMetre + ContentionMapMesh::GroundLiftCm - SinkCm;
+
+		if (Prop.type == simcore::Feature::Fence)
+		{
+			const float MeshLongM = Mesh ? static_cast<float>(Mesh->GetBoundingBox().GetSize().X) / CmPerMetre : 0.f;
+			for (const ContentionProps::FSegment& S : ContentionProps::FenceSegments(Cells))
+			{
+				const FVector2f Along = S.To - S.From;
+				const float LengthM = Along.Size();
+				const FVector2f Mid = (S.From + S.To) * 0.5f;
+				const float GroundCm = FMath::Min(GroundM(Grid, S.From.X, S.From.Y), GroundM(Grid, S.To.X, S.To.Y)) * CmPerMetre
+					+ ContentionMapMesh::GroundLiftCm - SinkCm;
+				// YawOf already gives the Unreal yaw (it negates the sim y), unlike Fit's sim yaw below.
+				const FRotator Yaw(0.f, ContentionCoords::YawOf(Along.X, Along.Y), 0.f);
+				if (Mesh && MeshLongM > 0.f)
+				{
+					ByMesh.FindOrAdd(Mesh).Emplace(Yaw, ContentionCoords::ToWorld(Mid, GroundCm), FVector(LengthM / MeshLongM, 1.0, 1.0));
+				}
+				else
+				{
+					// The basic cube is 1 m, centred on its origin.
+					Blocks[Type].Emplace(Yaw, ContentionCoords::ToWorld(Mid, GroundCm + HeightM * CmPerMetre * 0.5f),
+						FVector(LengthM, GreyFenceThickM, HeightM));
+				}
+				++Panels;
+			}
+			++(Mesh ? Dressed : Grey);
+			continue;
+		}
+
+		if (Mesh)
+		{
+			const FVector Size = Mesh->GetBoundingBox().GetSize() / CmPerMetre;
+			const FBox2f Box = ContentionProps::CellBox(Cells);
+			const FVector2f* Toward = nullptr;
+			FVector2f Nearest;
+			// A shed by a road (a bus shelter) opens onto it; any other shed's door faces the nearest house (props.md 8).
+			if (Prop.type == simcore::Feature::Shed
+				&& ContentionProps::NearestRoad(Grid, Cells, ContentionProps::RoadReachCells, Nearest))
+			{
+				Toward = &Nearest;
+			}
+			else if (Prop.type == simcore::Feature::Shed && !BuildingCentres.IsEmpty())
+			{
+				const FVector2f Centre = Box.GetCenter();
+				Nearest = BuildingCentres[0];
+				for (const FVector2f& B : BuildingCentres)
+				{
+					Nearest = FVector2f::DistSquared(B, Centre) < FVector2f::DistSquared(Nearest, Centre) ? B : Nearest;
+				}
+				Toward = &Nearest;
+			}
+			const ContentionProps::FPlacement P = ContentionProps::Fit(
+				Box, FVector2f(static_cast<float>(Size.X), static_cast<float>(Size.Y)), Hash, Toward);
+			// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative.
+			ByMesh.FindOrAdd(Mesh).Emplace(FRotator(0.f, -P.YawDeg, 0.f), ContentionCoords::ToWorld(P.CentreM, BaseCm),
+				FVector(P.Scale));
+			++Dressed;
+			continue;
+		}
+		const float CellCm = static_cast<float>(simcore::kCellSizeM) * CmPerMetre;
+		for (const simcore::CellXY& C : Prop.cells)
+		{
+			const simcore::Vec2 At = simcore::GameplayGrid::cellCentre(static_cast<uint32>(C.x), static_cast<uint32>(C.y));
+			const float GroundCm = GroundM(Grid, static_cast<float>(At.x), static_cast<float>(At.y)) * CmPerMetre
+				+ ContentionMapMesh::GroundLiftCm;
+			Blocks[Type].Emplace(FRotator::ZeroRotator,
+				ContentionCoords::ToWorld(static_cast<float>(At.x), static_cast<float>(At.y), GroundCm + HeightM * CmPerMetre * 0.5f),
+				FVector(CellCm, CellCm, HeightM * CmPerMetre) / 100.0);
+		}
+		++Grey;
+	}
+
+	for (TPair<UStaticMesh*, TArray<FTransform>>& M : ByMesh)
+	{
+		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
+		Ism->SetStaticMesh(M.Key);
+		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
+		Ism->SetupAttachment(RootComponent);
+		Ism->RegisterComponent();
+		Ism->AddInstances(M.Value, false);
+	}
+	for (int32 Index = 0; Index < static_cast<int32>(simcore::kFeatureCount); ++Index)
+	{
+		if (!Blocks[Index].IsEmpty())
+		{
+			NewBlocks(ContentionMapMesh::FeatureBlockColour(static_cast<simcore::Feature>(Index)))
+				->AddInstances(Blocks[Index], false);
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: props %d (%d dressed, %d grey), %d fence panels"), static_cast<int32>(Map.props.size()),
+		Dressed, Grey, Panels);
+}

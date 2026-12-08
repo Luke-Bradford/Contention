@@ -17,11 +17,13 @@ class UStaticMesh;
 // Draws the map the sim is running on as a grey box (#91, docs/design/maps.md "Drawing it"):
 // - ground: the sim's grid, coloured by terrain class at each cell's height (ContentionMapMesh::BuildGround);
 // - hedges and walls: one block per feature cell of the sim's grid, so gaps are exactly where the sim has them;
+// - map props (#307): a block per prop cell coloured by type, fences a thin panel along their cells;
 // - buildings: each map polygon extruded to its height, coloured by kind;
 // - start zones: outlines in the side's faction colour (data/factions.json "colour").
 // With the dressing assets (#222, tools/unreal/setup_dressing.py) and data/maps/<map>/dressing.json, hedges, walls and
 // buildings are drawn as real objects on exactly the same cells (ContentionBuildingMesh, ContentionDressing), and trees,
-// poles and props are scattered by the plan's rules. Without them: the grey box above.
+// poles and small props are scattered by the plan's rules; map props are their assets on their cells (ContentionProps).
+// Without them (or with -ContentionGreyBox): the grey box above.
 // Everything is read from UContentionSimSubsystem (grid, building list, scenario sides) when the actor begins play; no
 // map file is parsed here, and nothing here feeds back into the sim (CLAUDE.md rule 3). Only the ground has collision,
 // for camera height and the player's clicks.
@@ -46,6 +48,7 @@ private:
 	void BuildTerrain(const simcore::GameplayGrid& Grid);
 	float GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
 	void BuildFeatures();
+	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
