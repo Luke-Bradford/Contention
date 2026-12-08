@@ -116,16 +116,19 @@ void World::updateSmoke() {
 // used, the cooldown starts, the clouds are added and SmokeLaunched goes out. Nothing else about the squad
 // changes.
 void World::orderSmoke(const Command& cmd) {
-    Squad& s = squads_[cmd.squad];
-    if (s.broken) return dropOrder(cmd); // orders.md 6.2 rule B: smoke is not running away
-    if (s.smokeSource == SmokeSource::None || s.smokeCharges == 0) return dropOrder(cmd);
-    if (tick_ < s.smokeReadyTick) return dropOrder(cmd);
-    const Vec2 p = cmd.target;
+    if (!launchSmoke(cmd.squad, cmd.target)) dropOrder(cmd);
+}
+
+bool World::launchSmoke(std::uint32_t squad, Vec2 p) {
+    Squad& s = squads_[squad];
+    if (s.broken) return false; // orders.md 6.2 rule B: smoke is not running away
+    if (s.smokeSource == SmokeSource::None || s.smokeCharges == 0) return false;
+    if (tick_ < s.smokeReadyTick) return false;
     bool inMap = std::isfinite(p.x) && std::isfinite(p.y);
     if (inMap && config_.grid)
         inMap = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
                 p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
-    if (!inMap) return dropOrder(cmd);
+    if (!inMap) return false;
     const SmokeSourceRule& src = rules_->smoke.source(s.smokeSource);
     std::uint32_t launcher = kNoSoldier;
     Vec2 u{}; // discharger: the unit direction from the vehicle to P
@@ -140,13 +143,13 @@ void World::orderSmoke(const Command& cmd) {
                 bestSq = dSq;
             }
         }
-        if (launcher == kNoSoldier || bestSq > src.throwRangeM * src.throwRangeM) return dropOrder(cmd);
+        if (launcher == kNoSoldier || bestSq > src.throwRangeM * src.throwRangeM) return false;
     } else {
         refreshLeader(s);
-        if (s.leader == kNoSoldier) return dropOrder(cmd);
+        if (s.leader == kNoSoldier) return false;
         const Vec2 d = p - soldierPosition(s.leader);
         const Scalar len = length(d);
-        if (!(len >= Scalar(1))) return dropOrder(cmd);
+        if (!(len >= Scalar(1))) return false;
         launcher = s.leader;
         u = d * (Scalar(1) / len);
     }
@@ -166,9 +169,10 @@ void World::orderSmoke(const Command& cmd) {
                        .shooter = launcher,
                        .target = kNoSoldier,
                        .weapon = kNoWeapon,
-                       .squad = cmd.squad,
+                       .squad = squad,
                        .at = p,
                        .smokeSource = s.smokeSource});
+    return true;
 }
 
 std::vector<SmokeCloudView> World::smokeClouds() const {

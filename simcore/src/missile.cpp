@@ -2,6 +2,7 @@
 // leaves the tube when an instant weapon would resolve (World::fire, combat.md 3.3) and strikes some ticks
 // later, at the start of the shooting step, if its target and its guidance are still there.
 
+#include <algorithm>
 #include <cmath>
 
 #include "simcore/world.h"
@@ -41,6 +42,45 @@ void World::launchMissile(std::uint32_t shooter, std::uint32_t target, std::uint
                          .elevated = elevated(shooter),
                          .hitChance = p,
                          .impactTick = tick_ + flightTicks(distance, weaponMissile(weapon)->speedMps)});
+    warnOfMissile(missiles_.back());
+}
+
+// 10.6 rules 1-2. Only a command missile warns (a laser warner, or a crew that sees the launch; a
+// fire-and-forget seeker is passive), and only a vehicle of a warned class. The reflex is scheduled when the
+// squad could fire its dischargers this tick (combat.md 6.4: a discharger source, a charge left, the cooldown
+// over) and has no reflex pending; whether it still can is checked again when it fires.
+void World::warnOfMissile(const MissileInFlight& m) {
+    const MissileRules& mr = rules_->missiles;
+    if (weaponMissile(m.weapon)->guidance != MissileGuidance::Command) return;
+    if (hp_[m.target] <= 0 || !mr.warningClasses[static_cast<std::size_t>(classOf(m.target))]) return;
+    events_.push_back({.type = CombatEventType::MissileWarning,
+                       .shooter = m.shooter,
+                       .target = m.target,
+                       .weapon = m.weapon});
+    const std::uint32_t si = squadOf_[m.target];
+    const Squad& s = squads_[si];
+    if (s.smokeSource != SmokeSource::Discharger || s.smokeCharges == 0 || tick_ < s.smokeReadyTick) return;
+    if (std::any_of(reflexes_.begin(), reflexes_.end(), [&](const SmokeReflex& r) { return r.squad == si; }))
+        return;
+    reflexes_.push_back({.squad = si, .toward = m.launch, .tick = tick_ + reactTicks_});
+}
+
+// 10.6 rule 3: at the start of the tick, before orders. The salvo goes toward the launch point exactly as a
+// Smoke order would send it (World::launchSmoke: the same checks, charge, cooldown, clouds and
+// SmokeLaunched). A check that fails now means nothing happens: it is a crew reflex, not an order, so there
+// is no OrderDropped. (The order's gate for a squad inside a building, buildings.md 6.4, cannot apply: only a
+// discharger squad gets a reflex, and a vehicle never garrisons.)
+void World::fireSmokeReflexes() {
+    if (reflexes_.empty()) return;
+    std::size_t kept = 0;
+    for (std::size_t k = 0; k < reflexes_.size(); ++k) {
+        const SmokeReflex r = reflexes_[k];
+        if (r.tick > tick_)
+            reflexes_[kept++] = r;
+        else
+            launchSmoke(r.squad, r.toward);
+    }
+    reflexes_.resize(kept);
 }
 
 // Rule 3: every missile whose impact tick has come, in launch order; the others keep their order.
