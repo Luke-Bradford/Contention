@@ -186,6 +186,16 @@ CONTENTION_API EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore:
 // shake_none_above_m, linear between.
 CONTENTION_API float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, const FConfig& Config);
 
+// --- 7.1 / #341: reading at RTS distance ---
+// How much a soldier-scale effect (a muzzle flash, a puff, a tracer) is enlarged at a camera distance so that it reads
+// from 100-150 m up, as real-size effects do not: 1 within the close band (camera.close_max_m), growing linearly with
+// distance past it, capped at MaxScale. A presentation exaggeration of the kind combat-vfx.md 8 lists; it changes
+// nothing in the sim. Non-positive or NaN inputs give 1.
+CONTENTION_API float ReadScale(float CameraDistanceM, float CloseMaxM, float MaxScale);
+// A size enlarged by Weight (0 = real size, 1 = the full ReadScale): blasts and smoke clouds, already sized to read, take
+// little or none of it.
+CONTENTION_API float ReadSize(float SizeCm, float Scale, float Weight);
+
 // --- 7.4: drop ladder (first dropped first) ---
 enum class ERung : uint8
 {

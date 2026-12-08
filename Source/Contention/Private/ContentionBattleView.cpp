@@ -17,6 +17,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -67,6 +68,36 @@ bool IsVehicle(simcore::UnitClass C)
 {
 	return C != simcore::UnitClass::Infantry && C != simcore::UnitClass::Engineer;
 }
+
+// A burst of consecutive frames (#341): proof that a short-lived effect is drawn, where one still rarely catches it.
+FString GBurstDir;
+int32 GBurstLeft = 0;
+int32 GBurstFrame = 0;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice CaptureBurstCommand(TEXT("Contention.CaptureBurst"),
+	TEXT("Contention.CaptureBurst <frames> <name>: write the next <frames> frames (scene, no HUD) as "
+		 "Saved/Capture/<name>/frame_NN.png."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		int32 Frames = 0;
+		// The name becomes a folder under Saved/Capture: letters, digits, '_' and '-' only, so it can never be "." or ".."
+		// or hold a separator.
+		bool bName = Args.Num() == 2 && !Args[1].IsEmpty() && Args[1].Len() <= 64;
+		for (int32 I = 0; bName && I < Args[1].Len(); ++I)
+		{
+			const TCHAR C = Args[1][I];
+			bName = FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-');
+		}
+		if (!bName || !LexTryParseString(Frames, *Args[0]) || Frames < 1 || Frames > 600)
+		{
+			Out.Log(TEXT("usage: Contention.CaptureBurst <1..600 frames> <name: letters, digits, _ and - only>"));
+			return;
+		}
+		GBurstDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Capture"), Args[1]);
+		GBurstLeft = Frames;
+		GBurstFrame = 0;
+	}));
+#endif
 } // namespace
 
 AContentionBattleView::AContentionBattleView()
@@ -565,7 +596,13 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		WallStart = FPlatformTime::Seconds();
 	}
 	++FrameCount;
-	if (!CaptureDir.IsEmpty() && Now - StartTime >= CaptureFrom)
+	if (GBurstLeft > 0)
+	{
+		--GBurstLeft;
+		FScreenshotRequest::RequestScreenshot(
+			FPaths::Combine(GBurstDir, FString::Printf(TEXT("frame_%02d.png"), GBurstFrame++)), false, false);
+	}
+	else if (!CaptureDir.IsEmpty() && Now - StartTime >= CaptureFrom)
 	{
 		FScreenshotRequest::RequestScreenshot(
 			FPaths::Combine(CaptureDir, FString::Printf(TEXT("frame_%05d.png"), CaptureFrame++)), false, false);

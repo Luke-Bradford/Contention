@@ -6,6 +6,8 @@
 #include "simcore/grid.h"
 #include "simcore/world.h"
 
+#include <limits>
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 // Combat effects rules (#223, docs/design/combat-vfx.md 10: T-VFX-1..10). Run:
@@ -290,6 +292,27 @@ bool FContentionVfxFogDataTest::RunTest(const FString&)
 	FString Error;
 	TestFalse(TEXT("a weapon naming no class is refused"),
 		ParseConfig(TEXT("{\"weapon_classes\": {\"rifle\": {}}, \"weapons\": {\"x\": \"laser\"}}"), Bad, Error));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxReadScaleTest, "Contention.Vfx.ReadScale",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxReadScaleTest::RunTest(const FString&)
+{
+	// #341: real size in the close band, growing with camera distance past it, capped.
+	TestEqual(TEXT("inside the close band"), ReadScale(25.f, 40.f, 4.f), 1.f);
+	TestEqual(TEXT("at the band's edge"), ReadScale(40.f, 40.f, 4.f), 1.f);
+	TestEqual(TEXT("ref100 (141 m to the focus)"), ReadScale(141.f, 40.f, 4.f), 3.525f, 1e-4f);
+	TestEqual(TEXT("capped (rts150, far)"), ReadScale(600.f, 40.f, 4.f), 4.f);
+	TestEqual(TEXT("bad distance"), ReadScale(-5.f, 40.f, 4.f), 1.f);
+	TestEqual(TEXT("NaN distance"), ReadScale(std::numeric_limits<float>::quiet_NaN(), 40.f, 4.f), 1.f);
+	TestEqual(TEXT("no band"), ReadScale(100.f, 0.f, 4.f), 1.f);
+	TestEqual(TEXT("cap below 1 never shrinks"), ReadScale(100.f, 40.f, 0.5f), 1.f);
+	TestEqual(TEXT("weight 0: real size"), ReadSize(50.f, 3.f, 0.f), 50.f);
+	TestEqual(TEXT("weight 1: full scale"), ReadSize(50.f, 3.f, 1.f), 150.f);
+	TestEqual(TEXT("weight 0.5: half way"), ReadSize(50.f, 3.f, 0.5f), 100.f);
+	TestEqual(TEXT("weight clamped"), ReadSize(50.f, 3.f, 2.f), 150.f);
 	return true;
 }
 
