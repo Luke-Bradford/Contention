@@ -1,6 +1,8 @@
 # Opponent commander AI for skirmish, control mode (v1: #200 designed)
 
-*Designed here, not built yet; the sim and Unreal issues that build it are in §12 (#206–#209). Numbers:
+*Core (§2–6, §8) built in #207 (PR #229); the sim's readings of ambiguous wording are now written into
+§4.3, §5.5, §6.3, §6.4 and T-AI-3, 5, 6 (#230). Smoke and mortars (§7, #208) and the Unreal side (#209)
+are still to build (§12). Numbers:
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
@@ -103,8 +105,14 @@ submitted in squad index order, at most **two per squad per think** (§6 lists t
 ### 4.3 No churn
 Per squad the commander remembers `lastGoal`, `lastPace` and the tick of its last command. A `Move` is
 sent only when the goal differs from `lastGoal` by more than `reissue_m` (10 m) or the pace differs, or
-the squad's last order was not a `Move` (a `FallBack`, `Face` or a rally since). A Move re-plans the path
+the squad has left that Move since: at any think where it is broken or falling back (R1, which covers the
+commander's own `FallBack`, §6.2) the remembered Move is forgotten. A Move re-plans the path
 and restarts set-up and cover, so sending it every think would freeze squads.
+
+**A `Face` does not count as leaving the Move.** The arrival `Face` (§6.4) and the R3 commands (`Engage`,
+`SetFireMode`) leave `lastGoal` and `lastPace` as they were. Otherwise the next think would re-send the
+same Move, the squad would arrive again, face again, and loop forever (T-AI-8: one Move, one Face, then
+nothing for 4,000 ticks).
 
 ## 5. Strategy: jobs and the attack plan
 Each think, after contacts (§3.2), the commander updates jobs, in this order. **Jobs are sticky**: a squad
@@ -185,7 +193,8 @@ by `retake_bonus_m`.
 
 ### 5.5 Supports and vehicles
 - **`Support` (MG and AT teams):** goal = the plan's stage point `S` while a plan exists; else the centre
-  of the point owned by P nearest the group's centroid; else where it stands. They do not assault: the MG
+  of the point owned by P nearest the group's centroid (no group: nearest the squad's own centroid); else
+  where it stands. They do not assault: the MG
   shoots from the stage line while the group goes in.
 - **`Vehicle`:** goal as `Support`, then **stand-off**: if the goal is within `vehicle_standoff_m` (150 m)
   of the centre C of any point not owned by P, the goal becomes `C + normalise(goal − C) × vehicle_standoff_m`
@@ -226,7 +235,10 @@ player is taught to do with R and B. The commander uses the same keys.
 - `E` = the enemy squads with a living member spotted by P **now** that are vehicles (`soldierIsVehicle`),
   whose nearest spotted member is within the squad's longest weapon `range_m` of its leader.
 - **AT team:** if E is not empty: `Engage` the one whose nearest spotted member is nearest the leader
-  (squared distance; ties: lower squad index), unless it is already the focus. If E is empty and the
+  (squared distance; ties: lower squad index), unless it is already the focus **and** the fire mode is
+  not `HoldFire`. (`SetFireMode HoldFire` keeps the focus, `orders.md` §4.3: a team that held fire after
+  losing sight of a tank still has that tank as its focus, so when the tank shows again the commander
+  re-sends `Engage` to open fire.) If E is empty and the
   fire mode is not `HoldFire`: `SetFireMode HoldFire`. So an AT team never wastes missiles on riflemen nor
   gives itself away; it opens up when armour is in range.
 - **Vehicle:** the same `Engage` rule against E (tank against tank first); never hold fire.
@@ -240,6 +252,15 @@ in phase `Stage` (infantry only; vehicles keep their hull pointed by the drive):
 the `pos` of the nearest fresh contact to the centroid; else the nearest enemy home point's centre; else
 none. If F exists and `dot(heading, normalise(F − leader)) < face_min_cos` (0.7071, 45°), send
 `Face(F)`. A `Face` re-slots the squad and its men re-pick cover facing F (`orders.md` §5).
+
+**The check is spent even when no `Face` goes out.** At the first think after an arrival where the squad
+qualifies (job as above, infantry), `faced` is set whether or not a `Face` is sent (no F, or already
+within 45° of it). A contact that appears later does not turn the squad until its next arrival: a guard
+in cover stays as it is (T-AI-3: squad 0 gets no command from tick 41 to 1,100). Its men still shoot at
+a contact in range whatever the squad's heading (targets are picked per man, `orders.md` §4.1), and if
+the fire pins it, R2 takes over. **Fun first:** a guard that re-faces every time a contact flickers in
+and out of sight would leave its cover over and over (a `Face` gives cover up, `formations.md` §11.5);
+one look per arrival is predictable and readable.
 
 ### 6.5 Fire modes, paces, orders used
 | Order | When the commander uses it |
@@ -389,6 +410,13 @@ farm; village neutral.
 20 + 40k, its commands run on 40 + 40k), level `normal`, seed 1, unless stated. "Rifle squad" =
 `edp_rifle_squad` (8 men, rifles and a GPMG). Squad indices follow spawn order as listed.
 
+**Spawn point ≠ G.** A squad "at (x, y)" has its leader there; its men spawn in formation around it, so
+its centroid (§1) and the group centroid `G` (§5.2) are a few metres off the listed point (a full wedge's
+mean sits behind the leader). Stage points and slots are always computed from the measured centroids at
+the think tick, never from the spawn point. Stage points written below with `≈` are worked from the spawn
+point as a guide; the test recomputes `S = Q − stage_m × u'` from the measured `G` for each of the three
+flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with offset 0) are exact.
+
 - **T-AI-1 (determinism, replay):** map 01 demo scenario, commander on player 1, `--passive 0`, 6,000
   ticks. Run twice: identical command logs (every field) and identical `World::stateHash()` and
   `Commander::stateHash()` at the end. `World::fromReplay(world.replay(), 6000)` (no commander) gives the
@@ -403,15 +431,17 @@ farm; village neutral.
   400) r 20 owner none. Squads: 0 rifle (player 1) at (100, 60); 1 rifle (player 1) at (140, 60); 2 a
   generic 1-soldier squad (player 0) at (10, 500), stationary, never ordered. Expect at tick 40: a `Move`
   for squad 0 to exactly (100, 100) (guard: 40 m from H against 56.6 m for squad 1), and a `Move` for
-  squad 1 to its stage point. At tick 1,000 the test spawns a generic 1-soldier squad 3 of player 0 at
+  squad 1 to its stage point (from the measured G, see above). At tick 1,000 the test spawns a generic
+  1-soldier squad 3 of player 0 at
   (100, 100) with 1,000 hp: H is contested from step 1,000. The think at tick 1,020 sends a `Move` for
   squad 1 to exactly (100, 100) at tick 1,040, pace `normal` (its leader is at most 56.6 + 76.8 = 133.4 m
   from H: 960 ticks × 0.08 m from its start; its centroid, a wedge of 8 behind the leader, is within a few
   metres of that and under 150 m). Squad 0 gets no command between ticks 41 and
   1,100. Isolation: without the spawn at tick 1,000, squad 1 gets no `Move` to H before tick 2,000.
   (Squad 2 at (10, 500) is never within 240 m, a stationary infantryman's spot range, of any player-1
-  position on these legs: from the three possible stage points (278.5, 241.1), (391.6, 200.2),
-  (209.4, 339.6) it is 373, 486 and 256 m away, so no contact disturbs the test.)
+  position on these legs: from the three possible stage points ≈ (278.5, 241.1), (391.6, 200.2),
+  (209.4, 339.6) it is ≈ 373, 486 and 256 m away, so no contact disturbs the test; a few metres of
+  centroid offset still leave about 16 m to spare at worst.)
 - **T-AI-4 (AT fire control, never Engage the unseen):** open grid, no `victory`. Squad 0: `adc_mbt`
   (player 0) at (100, 400); the test sends it `SetFireMode HoldFire` at tick 0. Squad 1: `edp_at_team`
   (player 1) at (100, 100). A row of building cells across the map at y = 125 (metres 250–252).
@@ -428,12 +458,16 @@ farm; village neutral.
   ticks the commander's command logs are identical in X, Y and Z, and so is `Commander::stateHash()` at
   every think. (Every hidden position has ≥ 58 m of forest toward the forest's east and south edges:
   opacity ≥ 58 × 0.02 = 1.16 ≥ 1, never spotted from outside; no player-1 goal is inside the forest.)
-  Isolation: world W puts squad 3 at (300, 300) in the open, 63 m from the straight stage point
-  (278.5, 241.1) and 141 m from N: `Commander::stateHash()` differs from X's at some think (a contact).
+  Isolation: world W puts squad 3 at (300, 300) in the open, ≈ 63 m from the straight stage point
+  ≈ (278.5, 241.1) and 141 m from N, as **4 unarmed test soldiers with 1,000 hp each** (4 generic 1-hp
+  soldiers there are spotted and shot dead between two thinks, so they never become a contact: the
+  commander makes contacts only from living spotted soldiers, §3.2): `Commander::stateHash()` differs
+  from X's at some think (a contact).
 - **T-AI-6 (cadence, no churn):** open grid, one point N (100, 400) r 20 owner none. Squads: 0 a generic
   1-soldier squad (player 0) at (480, 20), stationary; 1 rifle (player 1) at (100, 100). Over 6,000 ticks
   the commander sends **exactly two** commands, both `Move` for squad 1: the first at tick 40 to its stage
-  point (`(100, 200)`, `(214.7, 236.2)` or the clamped `(1, 236.2)`, by the flank draw), the second, after
+  point (≈ `(100, 200)`, `(214.7, 236.2)` or the clamped `(1, 236.2)`, by the flank draw; recomputed from
+  the measured G as above), the second, after
   it arrives, to exactly (100, 400) (one squad: slot offset 0). Every command tick is a multiple of 40.
   N's owner is player 1 by tick 6,000: the longest route is the right flank, 178.1 m to the stage point
   plus 200 m to N = 378 m, 4,725 ticks at 0.08 m a tick, from tick 40 plus at most 60 ticks of think and
