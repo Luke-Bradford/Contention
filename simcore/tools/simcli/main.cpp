@@ -354,18 +354,22 @@ int main(int argc, char** argv) {
     };
     std::vector<Handover> handovers;
     for (const std::string& a : delegateArgs) {
-        const auto d = parseDelegate(a);
-        std::optional<std::uint32_t> point;
-        for (std::uint32_t p = 0; d && victory && p < victory->points.size(); ++p)
-            if (victory->points[p].id == d->point) point = p;
-        const bool ai = d && std::find(aiPlayers.begin(), aiPlayers.end(), d->player) != aiPlayers.end();
-        if (!d || !point || ai || !tables->combat || !tables->combat->ai.level(aiLevel.value_or(""))) {
-            std::fprintf(stderr,
-                         "--delegate %s: need --scenario with victory points, P:S,S,...:POINT[@TICK] with a "
-                         "point id, P not in --ai, and a valid --ai-level\n",
-                         a.c_str());
+        // #350: one message per failed check, in this order; every one exits 2.
+        const auto reject = [&](const std::string& why) {
+            std::fprintf(stderr, "--delegate %s: %s\n", a.c_str(), why.c_str());
             return 2;
-        }
+        };
+        const auto d = parseDelegate(a);
+        if (!d) return reject("need P:S,S,...:POINT[@TICK]");
+        if (!victory || victory->points.empty()) return reject("need --scenario with victory points");
+        std::optional<std::uint32_t> point;
+        for (std::uint32_t p = 0; p < victory->points.size(); ++p)
+            if (victory->points[p].id == d->point) point = p;
+        if (!point) return reject("no point '" + d->point + "' in the scenario");
+        if (std::find(aiPlayers.begin(), aiPlayers.end(), d->player) != aiPlayers.end())
+            return reject("player " + std::to_string(d->player) + " is also in --ai");
+        if (!tables || !tables->combat || !tables->combat->ai.level(aiLevel.value_or("")))
+            return reject("need --data with AI levels and a valid --ai-level");
         handovers.push_back({.arg = *d, .point = *point});
     }
     World w({.seed = seed,
