@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(scripts/merge_pr.sh:*)",
+      "Bash(bash scripts/merge_pr.sh:*)",
+      "Bash(gh pr checks:*)",
+      "Bash(gh pr view:*)"
+    ],
+    "deny": [
+      "Edit(.claude/settings.json)",
+      "Write(.claude/settings.json)",
+      "Edit(scripts/merge_pr.sh)",
+      "Write(scripts/merge_pr.sh)"
+    ]
+  }
+}
