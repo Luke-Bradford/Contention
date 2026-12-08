@@ -42,6 +42,8 @@ public:
 	void Render(float Now, float DeltaSeconds);
 	// The camera shake now (5.2): the largest live amplitude, 0 when none.
 	float GetShake(float Now) const;
+	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
+	void DebugBurst(float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
 

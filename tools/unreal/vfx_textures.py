@@ -178,8 +178,8 @@ def scorch(path, size=256):
                 if r < slen:
                     ray = max(ray, smooth(0.09, 0.0, abs(da)) * (1.0 - r / slen))
             body = smooth(0.62, 0.25, r + (n - 0.5) * 0.35)
-            alpha = min(1.0, body + ray * 0.7 * smooth(0.95, 0.4, r)) * smooth(1.0, 0.92, r)
-            tone = 0.02 + 0.05 * n + 0.05 * smooth(0.2, 0.7, r)  # sooty centre, browner rim
+            alpha = 0.8 * min(1.0, body + ray * 0.7 * smooth(0.95, 0.4, r)) * smooth(1.0, 0.92, r)
+            tone = 0.10 + 0.10 * n + 0.10 * smooth(0.2, 0.7, r)  # sooty centre, browner rim (sRGB)
             px += [tone * 1.1, tone, tone * 0.85, alpha]
     write_png(path, size, size, px)
 

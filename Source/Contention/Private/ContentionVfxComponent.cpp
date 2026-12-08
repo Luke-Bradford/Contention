@@ -16,6 +16,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
@@ -36,16 +37,18 @@ const TCHAR* const FlashPath = TEXT("/Game/Vfx/MI_VfxFlash.MI_VfxFlash");
 const TCHAR* const StreakPath = TEXT("/Game/Vfx/MI_VfxStreak.MI_VfxStreak");
 const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
 
-// Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). HDR
-// emissive multipliers for the additive sprites, against the overcast scene's auto exposure (#221).
-constexpr float TracerGlow = 30.f;
-constexpr float FlashGlow = 40.f;
-constexpr float FireballGlow = 60.f;
-constexpr float SparkGlow = 25.f;
-constexpr float MuzzleLightCandela = 6.f;
-constexpr float BlastLightCandela = 300.f;
+// Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). The
+// additive sprites' material divides by the eye adaptation (setup_vfx.py), so these are screen brightness: 1 is about
+// white whatever the exposure. The lights are physical (candela), against the overcast map's 1 lux sun (#221).
+constexpr float TracerGlow = 1.6f;
+constexpr float FlashGlow = 1.4f;
+constexpr float FireballGlow = 1.2f;
+constexpr float SparkGlow = 1.2f;
+constexpr float MuzzleLightCandela = 0.06f;
+constexpr float BlastLightCandela = 2.f;
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
 constexpr int32 BlastLightPool = 8;
+constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
 constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
 constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
@@ -67,6 +70,28 @@ FVector RandomUnit(FRandomStream& R)
 }
 
 float Ease(float T) { return 1.f - FMath::Square(1.f - FMath::Clamp(T, 0.f, 1.f)); }
+
+// For before/after screenshots in one run (camera framing is not repeatable between runs): 0 hides every effect
+// (they keep playing unseen, so turning it back on shows the fight as it is).
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithWorld VfxTestCommand(TEXT("Contention.VfxTest"),
+	TEXT("Contention.VfxTest: look-dev only, one of each combat effect at the camera focus (no sim event behind it)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World)
+			{
+				It->DebugBurst(World->GetTimeSeconds());
+			}
+		}
+	}));
+#endif
+
+TAutoConsoleVariable<float> CVarGlowScale(TEXT("Contention.VfxGlowScale"), 1.f,
+	TEXT("Look-dev: multiplies the brightness of every glowing effect (flashes, fireballs, tracers, sparks)."));
+
+TAutoConsoleVariable<int32> CVarVfx(TEXT("Contention.Vfx"), 1,
+	TEXT("Combat effects (#223): 1 draws them (default), 0 hides them. The debug lines are `Contention.Overlay shots`."));
 } // namespace
 
 UContentionVfxComponent::UContentionVfxComponent()
@@ -496,7 +521,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	const FVector Base = At + FVector(0, 0, 30.f);
 
 	// 1. Flash: a white-orange fireball, 0.1 s, then a dull orange glow fading; a light of 8 x flash_m.
-	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.1f, FlashCm * 1.3f, FlashCm * 1.6f, FLinearColor(1.f, 0.85f, 0.65f) * FireballGlow, Id);
+	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.1f, FlashCm * 1.3f, FlashCm * 1.6f, FLinearColor(1.f, 0.7f, 0.4f) * FireballGlow, Id);
 	FParticle& Star = Add(EKind::Flash, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.08f, FlashCm * 2.f, FlashCm * 2.4f, Fireball * FireballGlow, Id);
 	Star.Roll = R.FRandRange(0.f, 360.f);
 	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.4f), Time, 0.3f, FlashCm * 1.4f, FlashCm * 1.8f, Fireball * (FireballGlow * 0.25f), Id);
@@ -506,20 +531,20 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	// coloured from the surface, darkened 30 %. Water: a white spout. Buildings: grey plaster dust.
 	FLinearColor Soil = bWater ? Config.SurfaceOf(TEXT("water")).Colour
 		: bBuilding			   ? Config.SurfaceOf(TEXT("building")).Colour * 0.8f
-							   : Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour * 0.7f;
-	const int32 Column = 12;
+							   : Config.SurfaceOf(Surface.IsEmpty() ? TEXT("open") : Surface).Colour * 0.95f;
+	const int32 Column = 18;
 	for (int32 K = 0; K < Column; ++K)
 	{
 		const float Frac = R.FRandRange(0.35f, 1.f);
 		const float Life = B.ColumnS * R.FRandRange(0.65f, 1.f);
-		const float Width = ColumnCm * R.FRandRange(0.35f, 0.6f) * Grow;
+		const float Width = ColumnCm * R.FRandRange(0.45f, 0.8f) * Grow;
 		FParticle& P = Add(EKind::Puff, Base + FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * FlashCm * 0.3f,
 			Time + R.FRandRange(0.f, 0.05f), Life, Width * 0.3f, Width, Soil * R.FRandRange(0.7f, 1.1f), Id);
 		// v0 / drag = the height reached: drag 2.5/s gets 63 % of it by 0.4 s.
 		P.Vel = FVector(R.FRandRange(-0.18f, 0.18f), R.FRandRange(-0.18f, 0.18f), 1.f) * ColumnCm * Grow * Frac * 2.5f;
 		P.Drag = 2.5f;
 		P.Gravity = bWater ? 400.f : 30.f;
-		P.Alpha0 = K < 3 ? 1.f : 0.9f;
+		P.Alpha0 = 1.f;
 		P.FadeIn = 0.02f;
 		P.Cell = static_cast<uint8>(K % 4);
 		P.Roll = R.FRandRange(0.f, 360.f);
@@ -563,7 +588,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 				B.RingM * CmPerMetre * 0.45f * Grow, Dust, Id);
 			P.Vel = Out * B.RingM * CmPerMetre * R.FRandRange(0.6f, 0.9f) * 2.5f * Grow + FVector(0, 0, 60.f);
 			P.Drag = 2.5f;
-			P.Alpha0 = 0.65f;
+			P.Alpha0 = 0.8f;
 			P.Cell = static_cast<uint8>(K % 4);
 			P.Roll = R.FRandRange(0.f, 360.f);
 		}
@@ -963,10 +988,12 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			Dist.Add(static_cast<float>(FVector::Dist(At, CameraView.Location)));
 			continue;
 		}
-		const int32 N = FMath::Clamp(FMath::RoundToInt(Drawn * 1.2f), 6, FMath::Max(6, Config.SmokeSpritesPerCloud));
+		const int32 N = FMath::Clamp(FMath::RoundToInt(Drawn * 1.8f), 8, FMath::Max(8, Config.SmokeSpritesPerCloud));
 		const float Grown = FMath::Min(1.f, Drawn / 8.f); // the dome rises to `top` as the cloud reaches full size
 		const float Sprite = FMath::Max(2.f * Drawn * 1.6f / FMath::Sqrt(static_cast<float>(N)), 3.f) * CmPerMetre;
-		const float Alpha = L.MaxAlpha * Density;
+		// Many overlapping, partly transparent sprites rather than a few opaque ones: the cloud thickens toward its
+		// heart and stays see-through at the rim (a few opaque lobes read as cotton wool).
+		const float Alpha = L.MaxAlpha * Density * 0.55f;
 		for (int32 K = 0; K < N; ++K)
 		{
 			const float A = R.FRandRange(0.f, UE_TWO_PI);
@@ -976,7 +1003,8 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			const FVector2f P2 = C2 + FVector2f(FMath::Cos(A), FMath::Sin(A)) * Rad;
 			const FVector At = Ground(P2, Up * CmPerMetre + 0.125f * Sprite);
 			const float Roll = R.FRandRange(0.f, 360.f) + Now * R.FRandRange(-4.f, 4.f);
-			const float Shade = R.FRandRange(0.88f, 1.f);
+			// Self-shadowed: the low and inner sprites darker than the sunlit top.
+			const float Shade = R.FRandRange(0.65f, 0.8f) * FMath::Lerp(0.72f, 1.f, FMath::Clamp(Up / FMath::Max(1.f, L.TopM), 0.f, 1.f));
 			Xf.Add(Billboard(At, Sprite * R.FRandRange(0.85f, 1.15f), Roll));
 			const uint8 Cell = static_cast<uint8>(R.RandRange(0, 3));
 			Data.Append({L.Colour.R * Shade, L.Colour.G * Shade, L.Colour.B * Shade, Alpha, (Cell % 2) * 0.5f, (Cell / 2) * 0.5f});
@@ -990,6 +1018,23 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 			It.RemoveCurrent();
 		}
 	}
+}
+
+void UContentionVfxComponent::DebugBurst(float Now)
+{
+	if (!CameraView.bValid || Config.Classes.IsEmpty())
+	{
+		return;
+	}
+	const FVector F = CameraView.Focus;
+	const FVector Side = CameraView.Right * 2000.0;
+	UE_LOG(LogContention, Display, TEXT("Contention.VfxTest at %s (camera %.0f m up)"), *F.ToString(), CameraView.HeightM);
+	Blast(TEXT("mortar_81"), F + Side, Now, 1);
+	ImpactPuff(TEXT("open"), 1.f, F - Side, Now, ContentionVfx::ERung::MissPuff, 2);
+	SoftHit(F - Side * 0.5, Now, 3);
+	const FVector Gun = F - Side + FVector(0, 0, 150);
+	Muzzle(Config.ClassOf(TEXT("rifle_556")), Gun, Side.GetSafeNormal(), false, Now);
+	AddTracer(Gun, F + Side * 0.5 + FVector(0, 0, 100), Now, Now + 0.3f, 900.f, 6.f, FLinearColor(1.f, 0.25f, 0.1f) * TracerGlow, 0);
 }
 
 void UContentionVfxComponent::FlushInstances(UInstancedStaticMeshComponent* Ism, TArray<FTransform>& Xf, TArray<float>& Data,
@@ -1042,7 +1087,7 @@ void UContentionVfxComponent::UpdateLights(float Now)
 		const float Age = (Now - L.Born) / FMath::Max(0.01f, L.Life);
 		C->SetWorldLocation(L.Pos);
 		C->SetAttenuationRadius(L.RadiusCm);
-		C->SetIntensity(L.Intensity * Flicker * (1.f - 0.6f * Age));
+		C->SetIntensity(L.Intensity * CVarGlowScale.GetValueOnGameThread() * Flicker * (1.f - 0.6f * Age));
 		C->SetVisibility(true);
 	};
 	for (int32 I = 0; I < UseMuzzle; ++I)
@@ -1118,6 +1163,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		return;
 	}
 	UpdateView();
+	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
 	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
@@ -1134,18 +1180,21 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		P.Pos += P.Vel * Dt;
 		const float T = (Now - P.Born) / P.Life;
 		const float Size = FMath::Max(FMath::Lerp(P.Size0, P.Size1, Ease(T)), PxToCm(P.Pos, P.MinPx));
-		const FTransform Xf = Billboard(P.Pos, Size, P.Roll + P.Spin * (Now - P.Born));
+		// A puff's billboard stands on its point rather than straddling it: a cloud born on the ground would otherwise
+		// be half under it (and the soft-depth fade eats the rest).
+		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;
+		const FTransform Xf = Billboard(Draw, Size, P.Roll + P.Spin * (Now - P.Born));
 		if (P.Kind == EKind::Puff)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
-			const float Alpha = P.Alpha0 * In * FMath::Pow(1.f - T, 1.3f);
+			const float Alpha = P.Alpha0 * In * (1.f - T);
 			PuffXf.Add(Xf);
 			PuffData.Append({P.Colour.R, P.Colour.G, P.Colour.B, Alpha, (P.Cell % 2) * 0.5f, (P.Cell / 2) * 0.5f});
 			PuffDist.Add(static_cast<float>(FVector::Dist(P.Pos, CameraView.Location)));
 		}
 		else
 		{
-			const FLinearColor C = P.Colour * FMath::Pow(1.f - T, 1.5f);
+			const FLinearColor C = P.Colour * (GlowScale * FMath::Pow(1.f - T, 1.5f));
 			TArray<FTransform>& X = P.Kind == EKind::Flash ? FlashXf : GlowXf;
 			TArray<float>& D = P.Kind == EKind::Flash ? FlashData : GlowData;
 			X.Add(Xf);
@@ -1181,7 +1230,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const FVector ToEye = (CameraView.Location - Mid).GetSafeNormal();
 		const FQuat Q = FRotationMatrix::MakeFromXZ(Dir, ToEye).ToQuat();
 		StreakXf.Add(FTransform(Q, Mid, FVector(Len / 100.f, Width / 100.f, 1.f)));
-		const float Fade = T.bStatic ? 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f) : 1.f;
+		const float Fade = GlowScale * (T.bStatic ? 1.f - FMath::Clamp((Now - T.Arrive) / FMath::Max(0.01f, T.Linger), 0.f, 1.f) : 1.f);
 		StreakData.Append({T.Colour.R * Fade, T.Colour.G * Fade, T.Colour.B * Fade});
 	}
 	DrawSmoke(Now, DeltaSeconds, PuffXf, PuffData, PuffDist);
@@ -1207,12 +1256,31 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		PuffXf = MoveTemp(X);
 		PuffData = MoveTemp(D);
 	}
+	const bool bOn = CVarVfx.GetValueOnGameThread() != 0;
+	for (UInstancedStaticMeshComponent* Ism : {Puffs.Get(), Glows.Get(), Flashes.Get(), Streaks.Get()})
+	{
+		if (Ism->IsVisible() != bOn)
+		{
+			Ism->SetVisibility(bOn);
+		}
+	}
 	FlushInstances(Puffs, PuffXf, PuffData, 6);
 	FlushInstances(Glows, GlowXf, GlowData, 3);
 	FlushInstances(Flashes, FlashXf, FlashData, 3);
 	FlushInstances(Streaks, StreakXf, StreakData, 3);
+	if (!bOn)
+	{
+		LightRequests.Reset();
+	}
 	UpdateLights(Now);
 	UpdateDecals(Now);
+	for (UDecalComponent* D : Decals)
+	{
+		if (D->IsVisible() != bOn)
+		{
+			D->SetVisibility(bOn);
+		}
+	}
 	Shakes.RemoveAll([Now](const FShake& S) { return Now > S.Start + S.Blast.ShakeS; });
 }
 

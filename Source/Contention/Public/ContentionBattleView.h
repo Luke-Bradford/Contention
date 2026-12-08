@@ -48,7 +48,8 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 //
 // -ContentionSeconds=<n> quits after n game seconds and logs the real frame rate (default: run until
 // closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
-// your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate).
+// your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate); -ContentionCaptureFrom=<s> starts
+// those frames only at s game seconds (a short capture of a fight, #223).
 UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
@@ -115,6 +116,7 @@ private:
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
 	FString CaptureDir;
 	float CaptureSeconds = 0.f; // 0 = run until closed
+	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames
 	bool bAssetsReady = false;
 	bool bVfxTried = false; // UContentionVfxComponent::Init runs once, when the battle first draws
 	int32 CaptureFrame = 0;

@@ -49,6 +49,10 @@ def import_texture(name, srgb):
     tex.set_editor_property("srgb", srgb)
     tex.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
     tex.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    # Small and needed the instant an effect starts: a streamed texture's first frames use a fallback mip, which
+    # showed a blast's scorch decal as a grey square.
+    tex.set_editor_property("never_stream", True)
+    tex.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_EFFECTS)
     eal.save_loaded_asset(tex)
     return tex
 
@@ -96,7 +100,12 @@ def build_glow(default_sprite):
     sprite = node(mat, unreal.MaterialExpressionTextureSampleParameter2D, -600, 0, parameter_name="Sprite",
                   texture=default_sprite)
     colour = custom3(mat, -600, 300, 0)
-    emissive = mul(mat, -300, 100, sprite, colour, "R")
+    lit = mul(mat, -300, 100, sprite, colour, "R")
+    # Exposure-invariant: x 1 / eye adaptation, so a custom-data colour of 1 shows as white on screen however the scene
+    # is lit (the battle map's sun is 1 lux with auto exposure; a physical value would be wrong as soon as lighting
+    # changes). The C++ side's glow constants are therefore screen brightness, not nits.
+    inverse = node(mat, unreal.MaterialExpressionEyeAdaptationInverse, -300, 300)
+    emissive = mul(mat, -100, 150, lit, inverse)
     mel.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
@@ -135,7 +144,7 @@ def build_puff(sprite):
                                   unreal.MaterialProperty.MP_ROUGHNESS)
     alpha = mul(mat, -400, 400, tex, custom(mat, -700, 450, 3), "A")
     soft = node(mat, unreal.MaterialExpressionDepthFade, -200, 400, fade_distance_default=120.0)
-    link(alpha, "", soft, "InOpacity")
+    link(alpha, "", soft, "Opacity")
     mel.connect_material_property(soft, "", unreal.MaterialProperty.MP_OPACITY)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)

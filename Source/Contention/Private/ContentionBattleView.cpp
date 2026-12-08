@@ -113,6 +113,7 @@ void AContentionBattleView::BeginPlay()
 
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCapture="), CaptureDir);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
+	FParse::Value(FCommandLine::Get(), TEXT("ContentionCaptureFrom="), CaptureFrom);
 	StartTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -564,7 +565,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		WallStart = FPlatformTime::Seconds();
 	}
 	++FrameCount;
-	if (!CaptureDir.IsEmpty())
+	if (!CaptureDir.IsEmpty() && Now - StartTime >= CaptureFrom)
 	{
 		FScreenshotRequest::RequestScreenshot(
 			FPaths::Combine(CaptureDir, FString::Printf(TEXT("frame_%05d.png"), CaptureFrame++)), false, false);
