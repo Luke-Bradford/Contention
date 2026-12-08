@@ -108,6 +108,7 @@ private:
 		float TurretYaw = 0.f;                  // world degrees
 		TArray<UMaterialInstanceDynamic*> Paint;
 		bool bModelPaint = false;               // Paint is M_Unit instances (darkened by Brightness), not BasicShapeMaterial
+		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
 		EPose Pose = EPose::None;
 		float PoseUntil = 0.f; // a one-shot pose (Fire) holds until this time
 		float Yaw = 0.f;
@@ -130,6 +131,14 @@ private:
 	void PlaceRifle(FSoldierView& V) const;
 	void SetPose(FSoldierView& View, EPose Pose, int32 Index);
 	void DrawEvents(float Now);
+	// The side-tint overlay (#380) for a side's model soldiers: one instance per side, made on first use; null if
+	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
+	UMaterialInstanceDynamic* SideTintFor(int32 Side);
+	void ApplySideTint(FSoldierView& V) const;
+
+	UMaterialInstanceDynamic* SideTints[2] = {};
+	bool bSideTintTried = false;
+	bool bSideTintOn = true; // Contention.SoldierTint
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;

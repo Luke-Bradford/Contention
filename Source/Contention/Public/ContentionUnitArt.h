@@ -28,6 +28,8 @@ CONTENTION_API FString SoldierMeshPath(const FString& Faction, int32 Variant);
 CONTENTION_API FString SoldierAnimPath(const FString& Faction, int32 Variant, const FString& Anim);
 CONTENTION_API FString RiflePath(const FString& Faction);
 CONTENTION_API FString SoldierMaterialPath(const FString& Faction);
+// The side-tint overlay every model soldier wears (#380): side colour faded in with distance (setup_units.py).
+inline constexpr const TCHAR* SoldierSideTintPath = TEXT("/Game/Units/Materials/M_SoldierSideTint.M_SoldierSideTint");
 // Part is "Hull" or "Turret".
 CONTENTION_API FString VehiclePartPath(const FString& UnitId, const TCHAR* Part);
 

@@ -11,6 +11,7 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
                               camouflage (box-projected UVs in metres x CamoRepeatsPerMetre) where it is 1; per-pixel
                               grime from a low-frequency noise so flat colours do not read as plastic
   Materials/MI_Soldier_<f>, MI_Vehicle_<f>, MI_Rifle   one instance per faction (its camo texture) and one for rifles
+  Materials/M_SoldierSideTint  the side-coloured overlay that fades in with distance (#380; CONTENTION_UNITS_ONLY=tint)
   Textures/T_Camo_<f>         the faction camo from tools/art/camo.py (palette colours only, ADR-0008)
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
   Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle, walk and deaths retargeted to that soldier's skeleton
@@ -135,6 +136,61 @@ def build_master():
     mel.connect_material_property(metal, "", unreal.MaterialProperty.MP_METALLIC)
     mel.recompile_material(m)
     eal.save_loaded_asset(m)
+    return m
+
+
+def build_side_tint():
+    """M_SoldierSideTint (#380): the overlay the battle view draws over every model soldier so he reads at RTS distance.
+    Unlit translucent side colour, faded in with distance (none closer than NearMetres, full from FarMetres), a little
+    stronger at the silhouette's edge (fresnel). Exposure-invariant (x 1 / eye adaptation): Glow 1 ~ the colour at
+    full screen brightness, whatever the map's lighting. The battle view makes one instance per side and sets
+    SideColour (data/factions.json) and the other parameters from UContentionHudSettings."""
+    m = fresh("M_SoldierSideTint", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property("used_with_skeletal_mesh", True)
+
+    def scalar(name, default, x, y):
+        return node(m, unreal.MaterialExpressionScalarParameter, x, y, parameter_name=name, default_value=default)
+
+    def op(cls, a, b, x, y, a_out="", b_out=""):
+        e = node(m, cls, x, y)
+        link(a, a_out, e, "A")
+        link(b, b_out, e, "B")
+        return e
+
+    # Fade: saturate((pixel depth in metres - Near) / (Far - Near)).
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -1400, 0)
+    cm = node(m, unreal.MaterialExpressionConstant, -1400, 100, r=100.0)
+    metres = op(unreal.MaterialExpressionDivide, depth, cm, -1200, 0)
+    near = scalar("NearMetres", 40.0, -1400, 200)
+    far = scalar("FarMetres", 110.0, -1400, 300)
+    past = op(unreal.MaterialExpressionSubtract, metres, near, -1000, 0)
+    span = op(unreal.MaterialExpressionSubtract, far, near, -1000, 200)
+    ratio = op(unreal.MaterialExpressionDivide, past, span, -800, 0)
+    fade = node(m, unreal.MaterialExpressionSaturate, -600, 0)
+    link(ratio, "", fade, "")
+    # Opacity: fade x saturate(Opacity + RimOpacity x fresnel).
+    rim = node(m, unreal.MaterialExpressionFresnel, -1000, 400, exponent=2.0, base_reflect_fraction=0.0)
+    rim_op = scalar("RimOpacity", 0.35, -1000, 550)
+    body_op = scalar("Opacity", 0.5, -1000, 650)
+    rim_w = op(unreal.MaterialExpressionMultiply, rim, rim_op, -800, 400)
+    both = op(unreal.MaterialExpressionAdd, rim_w, body_op, -600, 400)
+    capped = node(m, unreal.MaterialExpressionSaturate, -400, 400)
+    link(both, "", capped, "")
+    opacity = op(unreal.MaterialExpressionMultiply, fade, capped, -200, 200)
+    mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
+    # Colour: SideColour x Glow / eye adaptation.
+    colour = node(m, unreal.MaterialExpressionVectorParameter, -800, -300, parameter_name="SideColour",
+                  default_value=unreal.LinearColor(1, 1, 1, 1))
+    glow = scalar("Glow", 1.0, -800, -150)
+    lit = op(unreal.MaterialExpressionMultiply, colour, glow, -600, -300)
+    inverse = node(m, unreal.MaterialExpressionEyeAdaptationInverse, -600, -150)
+    emissive = op(unreal.MaterialExpressionMultiply, lit, inverse, -400, -250)
+    mel.connect_material_property(emissive, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    log("built M_SoldierSideTint")
     return m
 
 
@@ -291,8 +347,15 @@ def vehicles(master):
 
 
 def main():
-    # CONTENTION_UNITS_ONLY=vehicles (or soldiers) rebuilds just that half on the existing M_Unit, for look-dev turns.
+    # CONTENTION_UNITS_ONLY=vehicles (or soldiers) rebuilds just that half on the existing M_Unit, for look-dev turns;
+    # =tint rebuilds only the soldiers' side-tint overlay (needs no FBX files).
     only = os.environ.get("CONTENTION_UNITS_ONLY", "")
+    if only in ("", "tint"):
+        build_side_tint()
+    if only == "tint":
+        eal.save_directory(ROOT, only_if_is_dirty=True, recursive=True)
+        log("done")
+        return
     master = unreal.load_asset(f"{MAT_DIR}/M_Unit") if only else None
     if master is None:
         master = build_master()

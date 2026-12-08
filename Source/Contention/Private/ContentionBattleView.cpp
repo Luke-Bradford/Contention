@@ -5,6 +5,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionFactions.h"
 #include "ContentionFog.h"
 #include "ContentionHudModel.h"
 #include "ContentionHudSettings.h"
@@ -103,6 +104,23 @@ FAutoConsoleCommandWithArgsAndOutputDevice RifleInHandCommand(TEXT("Contention.R
 // A look-dev lineup (#360): every faction's soldier variants and every vehicle model, standing still in rows at a sim
 // point, outside the sim (they are not soldiers: no hash, no orders). Set by Contention.LookDev, built on the next tick.
 TOptional<FVector2f> GLookDevAt;
+
+// The model soldiers' side tint (#380) on or off: Contention.SoldierTint 0 shows the bare models, for before/after
+// shots in one run (camera framing is not repeatable between runs).
+bool GSoldierTint = true;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice SoldierTintCommand(TEXT("Contention.SoldierTint"),
+	TEXT("Contention.SoldierTint <0|1>: hide or show the side-colour overlay the model soldiers wear at distance."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+		{
+			Out.Log(TEXT("usage: Contention.SoldierTint <0|1>"));
+			return;
+		}
+		GSoldierTint = Args[0] == TEXT("1");
+	}));
+#endif
 
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithArgsAndOutputDevice LookDevCommand(TEXT("Contention.LookDev"),
@@ -329,6 +347,11 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 	// Hundreds of men: pose only those on screen, and animate distant ones at a lower rate.
 	V.Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 	V.Body->bEnableUpdateRateOptimizations = true;
+	// The model soldiers' bounds come from the mesh, not its physics asset (#380): the importer's physics asset for the
+	// MPFB skeleton has centimetre-sized bodies, so the component's bounds were a ~2 x 4 x 24 cm sliver at chest height.
+	// GPU occlusion tests on a box that thin fail most frames, so the body vanished on those frames: men looked
+	// see-through close up (TSR blends the frames) and were all but gone at 100 m, leaving the rifle and the shadow.
+	V.Body->bComponentUseFixedSkelBounds = !Art.bTinted;
 	V.Body->RegisterComponent();
 	if (Art.Material)
 	{
@@ -346,6 +369,11 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 			V.Paint.Add(MID);
 		}
 	}
+	else
+	{
+		V.SideTint = SideTintFor(Side); // the camouflaged models: side colour at distance (#380)
+		ApplySideTint(V);
+	}
 	if (Art.Rifle)
 	{
 		V.Rifle = NewObject<UStaticMeshComponent>(this);
@@ -353,6 +381,49 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 		V.Rifle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		V.Rifle->SetupAttachment(V.Body, Art.RifleBone);
 		V.Rifle->RegisterComponent();
+	}
+}
+
+UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
+{
+	if (!bSideTintTried)
+	{
+		bSideTintTried = true;
+		UMaterialInterface* Tint = LoadObject<UMaterialInterface>(nullptr, ContentionUnitArt::SoldierSideTintPath, nullptr, LOAD_NoWarn);
+		const UContentionHudSettings* Settings = GetDefault<UContentionHudSettings>();
+		const FString Invalid = Settings->Validate();
+		if (!Tint || !Invalid.IsEmpty())
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: model soldiers drawn without a side tint (%s)"),
+				Tint ? *Invalid : TEXT("no M_SoldierSideTint: run tools/unreal/setup_units.py"));
+			return nullptr;
+		}
+		// The HUD's side colours (data/factions.json, by the faction each player fights for), else the built-in pair.
+		const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
+		const TArray<FString> Factions =
+			ContentionFactions::PlayerFactions(*Subsystem->GetSim(), Subsystem->GetData(), Subsystem->GetScenario());
+		for (int32 S = 0; S < 2; ++S)
+		{
+			const FLinearColor* Colour = Factions.IsValidIndex(S) ? Colours.Find(Factions[S]) : nullptr;
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Tint, this);
+			MID->SetVectorParameterValue(TEXT("SideColour"), Colour ? *Colour : SideColour[S]);
+			MID->SetScalarParameterValue(TEXT("NearMetres"), Settings->SoldierTintNearMetres);
+			MID->SetScalarParameterValue(TEXT("FarMetres"), Settings->SoldierTintFarMetres);
+			MID->SetScalarParameterValue(TEXT("Opacity"), Settings->SoldierTintOpacity);
+			MID->SetScalarParameterValue(TEXT("RimOpacity"), Settings->SoldierTintRimOpacity);
+			MID->SetScalarParameterValue(TEXT("Glow"), Settings->SoldierTintGlow);
+			SideTints[S] = MID;
+			Loaded.Add(MID);
+		}
+	}
+	return SideTints[Side == 0 ? 0 : 1];
+}
+
+void AContentionBattleView::ApplySideTint(FSoldierView& V) const
+{
+	if (V.Body && V.Art && !V.Art->bTinted)
+	{
+		V.Body->SetOverlayMaterial(bSideTintOn ? V.SideTint : nullptr);
 	}
 }
 
@@ -453,13 +524,13 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 	}
 	const float South = ContentionCoords::YawOf(0.f, -1.f);
 	int32 Column = 0;
-	for (const FString& Faction : Factions)
+	for (int32 F = 0; F < Factions.Num(); ++F)
 	{
-		const TArray<FSoldierArt>& Arts = SoldierArtFor(Faction);
+		const TArray<FSoldierArt>& Arts = SoldierArtFor(Factions[F]);
 		for (int32 N = 0; N < Arts.Num() && !Arts[N].bTinted; ++N)
 		{
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
-			MakeSoldier(V, N, 0, Faction);
+			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F]); // side tint as the vehicle rows: the first faction is side 0
 			const FVector2f P(At.X + 3.f * Column++, At.Y);
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
@@ -552,6 +623,8 @@ void AContentionBattleView::SetPose(FSoldierView& View, EPose Pose, int32 Index)
 	case EPose::Walk: View.Body->PlayAnimation(Art.Walk, true); break;
 	case EPose::Fire: View.Body->PlayAnimation(Art.Idle, true); break;
 	case EPose::Dead:
+		View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
+		ApplySideTint(View);
 		if (Art.Deaths.Num() > 0)
 		{
 			View.Body->PlayAnimation(Art.Deaths[Index % Art.Deaths.Num()], false);
@@ -931,6 +1004,17 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
+	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
+	{
+		bSideTintOn = GSoldierTint;
+		for (TArray<FSoldierView>* List : {&Views, &LookDev})
+		{
+			for (FSoldierView& V : *List)
+			{
+				ApplySideTint(V);
+			}
+		}
+	}
 	Vfx->Render(Now, DeltaSeconds);
 	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; }); // the last few seconds
 
