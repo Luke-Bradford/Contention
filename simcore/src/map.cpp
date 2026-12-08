@@ -551,10 +551,13 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
         }
     }
     // Sorted by cell, then feature index: a shared cell is two neighbours. One report per pair of buildings,
-    // at its first shared cell in row order (y, then x), as tools/data/map_checks.py words it.
+    // at its first shared cell in row order (y, then x), as tools/data/map_checks.py words it. The cell list
+    // is bounded by kMaxRasterWork (counted above); reports stop at kMaxOverlapReports so a hostile file with
+    // thousands of overlapping pairs costs neither a quadratic scan nor a huge error list.
+    constexpr std::size_t kMaxOverlapReports = 10;
     std::sort(buildingCells.begin(), buildingCells.end());
     std::vector<std::pair<std::uint32_t, std::uint32_t>> reported;
-    for (std::size_t i = 1; i < buildingCells.size(); ++i) {
+    for (std::size_t i = 1; i < buildingCells.size() && reported.size() < kMaxOverlapReports; ++i) {
         const auto [cell, b] = buildingCells[i];
         const auto [prevCell, a] = buildingCells[i - 1];
         if (cell != prevCell || a == b) continue; // a == b: rule P never gives a cell twice; defensive

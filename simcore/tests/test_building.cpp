@@ -251,6 +251,16 @@ TEST_CASE("buildings: the map loader refuses buildings that share a cell") {
     CHECK(bad.errors.size() == 1);
     const auto good = parseMapJson(mapWith("[" + a + ", " + c + "]"), "t.json", realData().terrain);
     CHECK(good.ok());
+
+    // Twelve copies of one building (66 overlapping pairs): reports stop at ten.
+    std::string many = "[";
+    for (int k = 0; k < 12; ++k)
+        many +=
+            (k ? ", " : "") + std::string(R"({"id": "x)") + std::to_string(k) +
+            R"(", "type": "building", "polygon": [[10, 10], [20, 10], [20, 20], [10, 20]], "height_m": 7, "kind": "house"})";
+    const auto capped = parseMapJson(mapWith(many + "]"), "t.json", realData().terrain);
+    CHECK_FALSE(capped.ok());
+    CHECK(capped.errors.size() == 10);
 }
 
 TEST_CASE("buildings: the garrison block loads with the designed numbers, range-checked and hashed") {
