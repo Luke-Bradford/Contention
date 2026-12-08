@@ -3,6 +3,7 @@
 #include "Contention.h"
 #include "ContentionBattleView.h"
 #include "ContentionMapView.h"
+#include "ContentionOrderSettings.h"
 #include "Engine/World.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
@@ -176,6 +177,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
 	LastShotAt.Reset();
+	Fog.Reset();
 	StepTiming.Reset();
 	BattleMap = MapId;
 	BattleScenario = ScenarioName;
@@ -225,9 +227,13 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			const simcore::Vec2 P = Sim->soldierPosition(I);
 			PrevPositions[I] = FVector2f(P.x, P.y);
 		}
+		const simcore::PlayerId Local = GetLocalPlayer();
+		Fog.BeforeStep(*Sim, Local); // outside the timed step: presentation memory, not sim cost
 		const double StepStart = FPlatformTime::Seconds();
 		Sim->step();
 		StepTiming.Add((FPlatformTime::Seconds() - StepStart) * 1000.0);
+		Fog.AfterStep(*Sim, Local, TConstArrayView<simcore::CombatEvent>(Sim->events().data(),
+			static_cast<int32>(Sim->events().size())));
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
 		const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount()); // after the step: it may have spawned some
@@ -350,6 +356,12 @@ FVector2f UContentionSimSubsystem::GetPrevPosition(uint32 Soldier) const
 	}
 	const simcore::Vec2 P = Sim->soldierPosition(Soldier);
 	return FVector2f(P.x, P.y);
+}
+
+simcore::PlayerId UContentionSimSubsystem::GetLocalPlayer()
+{
+	// Validate() keeps it in [0, 255] for a usable config; an unusable one has no orders and fog shows side 0's view.
+	return static_cast<simcore::PlayerId>(FMath::Clamp(GetDefault<UContentionOrderSettings>()->LocalPlayer, 0, 255));
 }
 
 simcore::Tick UContentionSimSubsystem::GetLastShotAtTick(uint32 Soldier) const

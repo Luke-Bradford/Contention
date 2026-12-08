@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionFog.h"
 #include "ContentionHudModel.h"
 #include "ContentionSelection.h"
 #include "GameFramework/PlayerController.h"
@@ -45,8 +46,17 @@ public:
 	int32 GetHoverSquad() const { return HoverSquad; }
 	// The show-all-move-lines key (Alt) is held, or Contention.ShowAllLines 1 forces it.
 	bool IsShowAllHeld() const;
-	// Text beside the cursor (hud.md 6.3): the armed pace if not normal; empty otherwise.
+	// Text beside the cursor (hud.md 6.3): ENGAGE over an enemy a right click would engage, else the armed pace if not
+	// normal; empty otherwise.
 	FString GetCursorText() const;
+	// What a right click under the cursor would engage (hud.md 6.3), for the cursor and its text.
+	enum class EEngageHover : uint8
+	{
+		None,
+		Spotted, // a spotted enemy soldier or its squad's icon
+		Ghost,   // where an enemy squad was last seen (hud.md 8.2)
+	};
+	EEngageHover GetEngageHover() const { return EngageHover; }
 	// The move pace armed from the order bar for the next right click, if any.
 	TOptional<ContentionHud::EPace> GetArmedPace() const { return ArmedPace; }
 
@@ -64,7 +74,8 @@ public:
 	// What the mouse and keys do, callable by console commands for unattended checks (viewport pixels). A press at
 	// From released at To: a click if they are within DragThresholdPixels, else a box. bAdd: the add key is held.
 	void SelectAt(FVector2D From, FVector2D To, bool bAdd);
-	// Right click at Pixel: the selection moves to the ground under it.
+	// Right click at Pixel: the selection engages the enemy squad there (a shown soldier, its icon or its ghost, hud.md
+	// 6.3), else moves to the ground under it.
 	void OrderMoveAt(FVector2D Pixel);
 	// The same orders without the screen. Squads that are not the local player's, or have nobody left alive, are
 	// dropped from a selection.
@@ -72,6 +83,9 @@ public:
 	// False (nothing sent) if there is no battle or selection, or the point is not finite or is off the map.
 	bool OrderMove(FVector2f TargetMetres);
 	void OrderStop();
+	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
+	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
+	bool OrderEngage(uint32 EnemySquad);
 
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
@@ -92,6 +106,11 @@ private:
 	void UpdateHoverAndCursor();
 	// One mark per living own soldier, where it is drawn (chest height), in squad then member order.
 	TArray<ContentionSelection::FScreenMark> BuildOwnMarks() const;
+	// The same for living enemy soldiers, each marked shown or hidden by the fog of war.
+	TArray<ContentionFog::FEnemyMark> BuildEnemyMarks() const;
+	// The enemy squad a right click at Pixel engages (first that applies: a shown enemy soldier within
+	// ClickRadiusPixels, an enemy icon, a ghost), or INDEX_NONE; bOutGhost if it was the ghost.
+	int32 EnemyTargetAt(FVector2D Pixel, bool& bOutGhost) const;
 
 	UContentionSimSubsystem* GetSim() const; // null unless a battle is running
 	bool IsAddHeld() const;
@@ -120,6 +139,7 @@ private:
 	float LastOrderTime = -1.f;
 	bool bPressOnHud = false; // the left press landed on the HUD: its release selects nothing
 	int32 HoverSquad = INDEX_NONE;
+	EEngageHover EngageHover = EEngageHover::None;
 	TOptional<ContentionHud::EPace> ArmedPace;
 	bool bForceShowAll = false;
 	int32 LastCardSquad = INDEX_NONE; // for double clicks on a card

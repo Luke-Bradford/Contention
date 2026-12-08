@@ -185,6 +185,15 @@ bool AContentionPlayerController::IsShowAllHeld() const
 
 FString AContentionPlayerController::GetCursorText() const
 {
+	switch (EngageHover)
+	{
+	case EEngageHover::Spotted:
+		return TEXT("ENGAGE");
+	case EEngageHover::Ghost:
+		return TEXT("ENGAGE (last seen)");
+	case EEngageHover::None:
+		break;
+	}
 	if (!ArmedPace.IsSet() || Selection.IsEmpty())
 	{
 		return FString();
@@ -407,12 +416,71 @@ TArray<ContentionSelection::FScreenMark> AContentionPlayerController::BuildOwnMa
 	return Marks;
 }
 
+TArray<ContentionFog::FEnemyMark> AContentionPlayerController::BuildEnemyMarks() const
+{
+	TArray<ContentionFog::FEnemyMark> Marks;
+	const UContentionSimSubsystem* Sim = GetSim();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	if (!View || !Settings)
+	{
+		return Marks;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const auto& Squads = World.squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		if (Squads[Q].owner == Local)
+		{
+			continue;
+		}
+		for (uint32 M : Squads[Q].members)
+		{
+			FVector Where;
+			FVector2D Pixel;
+			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
+				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
+			{
+				Marks.Add({Pixel, Q, ContentionFog::IsShown(World, Sim->GetFog(), Local, M)});
+			}
+		}
+	}
+	return Marks;
+}
+
+int32 AContentionPlayerController::EnemyTargetAt(FVector2D Pixel, bool& bOutGhost) const
+{
+	bOutGhost = false;
+	if (!Settings)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Soldier = ContentionFog::PickEnemy(BuildEnemyMarks(), Pixel, Settings->ClickRadiusPixels);
+	if (Soldier != INDEX_NONE)
+	{
+		return Soldier;
+	}
+	const AContentionHUD* Hud = GetContentionHud();
+	if (!Hud)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Icon = Hud->PickEnemyIcon(Pixel);
+	if (Icon != INDEX_NONE)
+	{
+		return Icon;
+	}
+	const int32 Ghost = Hud->PickGhost(Pixel);
+	bOutGhost = Ghost != INDEX_NONE;
+	return Ghost;
+}
+
 void AContentionPlayerController::UpdateHoverAndCursor()
 {
-	// hud.md 6.3, first that applies. TODO(#119): a spotted enemy under the cursor with a selection shows the red
-	// ENGAGE crosshair once Engage exists; until then a right click there is a move, so the cursor says move.
-	// TODO(#139): enemy ghosts.
+	// hud.md 6.3, first that applies: own soldier (select hand), then with a selection a spotted enemy or a ghost
+	// (crosshair + ENGAGE), the ground, nothing traced (crossed out). Hidden enemies are not there at all (hud.md 8.1).
 	HoverSquad = INDEX_NONE;
+	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
 	float X = 0.f;
 	float Y = 0.f;
@@ -430,10 +498,16 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 		{
 			const int32 Picked = ContentionSelection::PickSquad(BuildOwnMarks(), Pixel, Settings->ClickRadiusPixels);
 			FVector Ground;
+			bool bGhost = false;
 			if (Picked != INDEX_NONE)
 			{
 				HoverSquad = Picked;
 				Cursor = EMouseCursor::Hand;
+			}
+			else if (!Selection.IsEmpty() && !GetSim()->IsMatchOver() && EnemyTargetAt(Pixel, bGhost) != INDEX_NONE)
+			{
+				EngageHover = bGhost ? EEngageHover::Ghost : EEngageHover::Spotted;
+				Cursor = EMouseCursor::Crosshairs;
 			}
 			else if (!Selection.IsEmpty() && !PixelToGround(Pixel, Ground))
 			{
@@ -605,8 +679,22 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	{
 		return; // a right click on the panel or bar is not a point on the ground
 	}
+	if (Selection.IsEmpty())
+	{
+		return;
+	}
+	// An enemy the player can see (or its icon, or where it was last seen): Engage it (hud.md 6.3). An unspotted enemy
+	// is not there for the cursor: the click falls through to a move.
+	bool bGhost = false;
+	const int32 Enemy = EnemyTargetAt(Pixel, bGhost);
+	if (Enemy != INDEX_NONE)
+	{
+		ArmedPace.Reset();
+		OrderEngage(static_cast<uint32>(Enemy));
+		return;
+	}
 	FVector Ground;
-	if (Selection.IsEmpty() || !PixelToGround(Pixel, Ground))
+	if (!PixelToGround(Pixel, Ground))
 	{
 		return;
 	}
@@ -672,6 +760,34 @@ bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 	}
 	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m on tick %u"), *SquadList(Selection),
 		TargetMetres.X, TargetMetres.Y, RunsOn);
+	return true;
+}
+
+bool AContentionPlayerController::OrderEngage(uint32 EnemySquad)
+{
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver() || EnemySquad >= Sim->GetSim()->squads().size()
+		|| static_cast<int32>(Sim->GetSim()->squads()[EnemySquad].owner) == Settings->LocalPlayer)
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	if (Selection.IsEmpty())
+	{
+		return false;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Engage;
+		Cmd.squad = Q;
+		Cmd.targetSquad = EnemySquad;
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s engage squad %u on tick %u"), *SquadList(Selection), EnemySquad,
+		RunsOn);
 	return true;
 }
 
@@ -781,6 +897,19 @@ FAutoConsoleCommandWithWorld RestartCommand(TEXT("Contention.Restart"),
 		}
 	}));
 
+FAutoConsoleCommandWithWorldAndArgs EngageCommand(TEXT("Contention.Engage"),
+	TEXT("Contention.Engage <squad>: order the selected squads to engage this enemy squad (orders.md 4.3)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		int32 Squad = INDEX_NONE;
+		if (!PC || Args.Num() != 1 || !LexTryParseString(Squad, *Args[0]) || Squad < 0
+			|| !PC->OrderEngage(static_cast<uint32>(Squad)))
+		{
+			UE_LOG(LogContention, Warning,
+				TEXT("usage: Contention.Engage <enemy squad> (in a game, with a selection; no order sent)"));
+		}
+	}));
+
 FAutoConsoleCommandWithWorldAndArgs MoveCommand(TEXT("Contention.Move"),
 	TEXT("Contention.Move <x> <y>: order the selected squads to move to this sim point (metres)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
@@ -851,7 +980,7 @@ FAutoConsoleCommandWithWorldAndArgs DragCommand(TEXT("Contention.Drag"),
 	}));
 
 FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClick"),
-	TEXT("Contention.RightClick <x> <y>: right click at these viewport pixels: the selection moves there."),
+	TEXT("Contention.RightClick <x> <y>: right click at these viewport pixels: the selection engages the enemy there, else moves there."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		AContentionPlayerController* PC = FindController(World);
 		TArray<float> P;

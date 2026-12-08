@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ContentionFog.h"
 #include "ContentionOverlay.h"
 #include "Templates/UniquePtr.h"
 #include "simcore/data.h"
@@ -81,6 +82,11 @@ public:
 	// The last sim tick on which a Shot event targeted this soldier, or simcore::kNeverTick. Presentation memory, built
 	// from the events as they are stepped (the HUD's "under fire" brackets, docs/design/hud.md 7.1).
 	simcore::Tick GetLastShotAtTick(uint32 Soldier) const;
+	// Fog of war memory for the local player (hud.md 8, #139): bodies the player saw fall and last-known enemy squad
+	// positions, built step by step from what the sim decided.
+	const ContentionFog::FFogMemory& GetFog() const { return Fog; }
+	// The player this machine shows the battle to (UContentionOrderSettings::LocalPlayer).
+	static simcore::PlayerId GetLocalPlayer();
 
 	// The view drawing the current battle, if any (the RTS camera follows it).
 	AContentionBattleView* GetBattleView() const;
@@ -115,5 +121,6 @@ private:
 	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)
 	uint32 PointsNeutralised = 0;
 	TArray<simcore::Tick> LastShotAt; // by soldier index
+	ContentionFog::FFogMemory Fog;
 	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};
 };

@@ -5,7 +5,9 @@
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionFog.h"
 #include "ContentionHudModel.h"
+#include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
 #include "ContentionSimSubsystem.h"
 #include "DrawDebugHelpers.h"
@@ -242,6 +244,22 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	V.Location = Location;
 	V.bPlaced = true;
 
+	// Fog of war (hud.md 8.1): an enemy the local side does not spot is not drawn, nor one that died out of sight.
+	const bool bShown =
+		ContentionFog::IsShown(*Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), S);
+	if (bShown != V.bShown)
+	{
+		V.bShown = bShown;
+		if (V.Body)
+		{
+			V.Body->SetVisibility(bShown, true); // and the rifle
+		}
+		if (V.Vehicle)
+		{
+			V.Vehicle->SetVisibility(bShown, true);
+		}
+	}
+
 	if (V.Body)
 	{
 		// Template mannequins face +Y, so turn them -90 degrees to face along the yaw.
@@ -371,8 +389,27 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		if (E.type == simcore::CombatEventType::Shot)
 		{
-			DrawDebugLine(GetWorld(), Muzzle, Impact, Heavy ? FColor(255, 190, 90) : FColor(255, 230, 160), false,
-				Heavy ? 0.12f : 0.05f, 0, Heavy ? 6.f : 1.5f);
+			// A shooter the player cannot see (hud.md 8.3): only the last stretch before the target, so the player sees
+			// where fire comes from, not who fires it. TracerClipMetres <= 0 (an unusable HUD config) draws none of it.
+			FVector Start = Muzzle;
+			const bool bShooterShown = ContentionFog::IsShown(*Sim, Subsystem->GetFog(),
+				UContentionSimSubsystem::GetLocalPlayer(), E.shooter);
+			if (!bShooterShown)
+			{
+				const float Clip = FMath::Max(0.f, GetDefault<UContentionHudSettings>()->TracerClipMetres);
+				const FVector2f From2 = ContentionCoords::ToSim(Muzzle);
+				const FVector2f To2 = ContentionCoords::ToSim(Impact);
+				const FVector2f S2 = ContentionFog::TracerStart(From2, To2, false, Clip);
+				const float Along = FVector2f::Distance(From2, To2);
+				const float T = Along > 0.f ? FVector2f::Distance(From2, S2) / Along : 1.f;
+				Start = FMath::Lerp(Muzzle, Impact, T);
+				++TracersClipped;
+			}
+			if (!Start.Equals(Impact, 1.f))
+			{
+				DrawDebugLine(GetWorld(), Start, Impact, Heavy ? FColor(255, 190, 90) : FColor(255, 230, 160), false,
+					Heavy ? 0.12f : 0.05f, 0, Heavy ? 6.f : 1.5f);
+			}
 			RecentShots.Add({Now, Impact}); // the receiving end: shots span hundreds of metres of empty ground
 			++TracersDrawn;
 			FSoldierView& Shooter = Views[E.shooter];
@@ -460,10 +497,13 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	const float Now = GetWorld()->GetTimeSeconds();
 	CreateViews();
 	DrawEvents(Now);
+	int32 Hidden = 0;
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{
 		UpdateSoldier(I, Now, DeltaSeconds);
+		Hidden += Views[I].bShown ? 0 : 1;
 	}
+	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; }); // the last few seconds
 
 	// -ContentionSeconds=N runs for N game seconds then quits; with -ContentionCapture=DIR each frame is saved
@@ -482,8 +522,10 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	{
 		const double Wall = FPlatformTime::Seconds() - WallStart;
 		UE_LOG(LogContention, Display,
-			TEXT("Battle view done: %d frames in %.1f s wall clock = %.1f fps; %d tracers, %d on cover%s%s"), FrameCount,
-			Wall, FrameCount / Wall, TracersDrawn, CoverHitsDrawn, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
+			TEXT("Battle view done: %d frames in %.1f s wall clock = %.1f fps; %d tracers, %d on cover, %d clipped (fog %s, "
+				 "up to %d soldiers hidden)%s%s"),
+			FrameCount, Wall, FrameCount / Wall, TracersDrawn, CoverHitsDrawn, TracersClipped,
+			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}

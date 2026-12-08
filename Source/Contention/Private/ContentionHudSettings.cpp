@@ -87,5 +87,26 @@ FString UContentionHudSettings::Validate() const
 	{
 		return TEXT("ClockRedTicks must not be negative and MaxToasts must be at least 1");
 	}
+
+	// Fog of war (#139).
+	if (!(GhostStartOpacity > 0.f && GhostStartOpacity <= 1.f) || !(GhostFadeOpacity >= 0.f)
+		|| !(GhostFadeOpacity < GhostStartOpacity))
+	{
+		return TEXT("GhostStartOpacity must be in (0, 1] and GhostFadeOpacity in [0, GhostStartOpacity): a ghost must "
+					"not fade to nothing before it is removed");
+	}
+	if (GhostFadeTicks < 1 || GhostLifeTicks < GhostFadeTicks)
+	{
+		return TEXT("GhostFadeTicks must be at least 1 and GhostLifeTicks at least GhostFadeTicks");
+	}
+	if (!(GhostPickPixels > 0.f) || !(TracerClipMetres > 0.f) || !(EnemyFramePixels.X > 0.0)
+		|| !(EnemyFramePixels.Y > 0.0))
+	{
+		return TEXT("EnemyFramePixels, GhostPickPixels and TracerClipMetres must be positive");
+	}
+	if (EngageColour.A == 0 || !(EngageDimOpacity > 0.f && EngageDimOpacity <= 1.f))
+	{
+		return TEXT("EngageColour needs a non-zero alpha and EngageDimOpacity must be in (0, 1]");
+	}
 	return FString();
 }
