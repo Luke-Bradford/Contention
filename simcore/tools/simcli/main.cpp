@@ -5,7 +5,8 @@
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
-//          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE]
+//          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
+//          P:S,S,...:POINT[@TICK]]...
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
@@ -36,6 +37,13 @@
 // north edge on hold fire until tick 2400, then advance to y = 690 (about 100 m from the houses) firing at
 // will, and the mortar shells the three buildings in turn (ticks 3000, 4500, 6000). Prints a "village" line:
 // garrison entries, exits and breaks of player 0's squads, and its men still inside on the last tick.
+// --delegate P:S,S,...:POINT[@TICK] (with --scenario and a victory block; repeatable; #317,
+// docs/design/delegation.md 8) hands player P's squads S (scenario squad indices) to a group commander with
+// Take or Hold of the point whose id is POINT, at the start of tick TICK (default 0; the scenario's squads
+// spawn during tick 0's step, so a tick-0 hand-over is made at tick 1). P gets one Delegation and must not be
+// in --ai; it runs after the opponent commanders (delegation.md 3.1) with --ai-level's level. Prints a
+// "delegate" line per player: each hand-over (gN or the refusal), then events (TakeDone done:Q, TakeFailed
+// failed:Q>R or Q>-, GroupDestroyed destroyed) with their ticks, the groups left and the Delegation hash.
 
 #include <algorithm>
 #include <chrono>
@@ -51,6 +59,7 @@
 
 #include "simcore/commander.h"
 #include "simcore/data.h"
+#include "simcore/delegation.h"
 #include "simcore/map.h"
 #include "simcore/scenario.h"
 #include "simcore/world.h"
@@ -58,6 +67,44 @@
 using namespace simcore;
 
 namespace {
+
+// --delegate P:S,S,...:POINT[@TICK] (see the header). False on a malformed value.
+struct DelegateArg {
+    PlayerId player = 0;
+    std::vector<std::uint32_t> squads;
+    std::string point;
+    Tick tick = 0;
+};
+bool digitsOnly(const std::string& t, std::size_t maxLen) {
+    return !t.empty() && t.size() <= maxLen && t.find_first_not_of("0123456789") == std::string::npos;
+}
+std::optional<DelegateArg> parseDelegate(const std::string& a) {
+    DelegateArg d;
+    const std::size_t c1 = a.find(':');
+    const std::size_t c2 = c1 == std::string::npos ? c1 : a.find(':', c1 + 1);
+    if (c2 == std::string::npos) return std::nullopt;
+    const std::string p = a.substr(0, c1);
+    if (!digitsOnly(p, 3) || std::stoul(p) > 255) return std::nullopt;
+    d.player = PlayerId(std::stoul(p));
+    std::size_t pos = c1 + 1;
+    while (pos <= c2) {
+        const std::size_t comma = std::min(a.find(',', pos), c2);
+        const std::string part = a.substr(pos, comma - pos);
+        if (!digitsOnly(part, 9)) return std::nullopt;
+        d.squads.push_back(std::uint32_t(std::stoul(part)));
+        pos = comma + 1;
+    }
+    std::string rest = a.substr(c2 + 1);
+    if (const std::size_t at = rest.find('@'); at != std::string::npos) {
+        const std::string t = rest.substr(at + 1);
+        if (!digitsOnly(t, 9)) return std::nullopt;
+        d.tick = Tick(std::stoul(t));
+        rest.resize(at);
+    }
+    if (rest.empty()) return std::nullopt;
+    d.point = rest;
+    return d;
+}
 
 // --village (see the header): false, queuing nothing, if a unit or building is missing.
 bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>& buildings,
@@ -146,6 +193,7 @@ int main(int argc, char** argv) {
     std::optional<std::uint32_t> smokeAt;
     std::optional<std::string> aiArg, aiLevel;
     std::optional<std::uint32_t> passive, village;
+    std::vector<std::string> delegateArgs;
     bool demo = false, duel = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
@@ -168,6 +216,8 @@ int main(int argc, char** argv) {
             aiArg = argv[i + 1];
         else if (!std::strcmp(k, "--ai-level"))
             aiLevel = argv[i + 1];
+        else if (!std::strcmp(k, "--delegate"))
+            delegateArgs.push_back(argv[i + 1]);
         else if (!std::strcmp(k, "--passive"))
             passive = std::uint32_t(v);
         else if (!std::strcmp(k, "--village"))
@@ -265,8 +315,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--passive needs --scenario and a player id\n");
         return 2;
     }
-    if (aiLevel && !aiArg) {
-        std::fprintf(stderr, "--ai-level needs --ai\n");
+    if (aiLevel && !aiArg && delegateArgs.empty()) {
+        std::fprintf(stderr, "--ai-level needs --ai or --delegate\n");
         return 2;
     }
     // --ai: "P" or "P,P", whole player ids 0..255, listed once each; commanders run in ascending order.
@@ -297,6 +347,27 @@ int main(int argc, char** argv) {
         }
     }
     const VictoryConfig* victory = scenario && scenario->victory ? &*scenario->victory : nullptr;
+    // --delegate: parsed and checked against the scenario's points and --ai before the run.
+    struct Handover {
+        DelegateArg arg;
+        std::uint32_t point = 0;
+    };
+    std::vector<Handover> handovers;
+    for (const std::string& a : delegateArgs) {
+        const auto d = parseDelegate(a);
+        std::optional<std::uint32_t> point;
+        for (std::uint32_t p = 0; d && victory && p < victory->points.size(); ++p)
+            if (victory->points[p].id == d->point) point = p;
+        const bool ai = d && std::find(aiPlayers.begin(), aiPlayers.end(), d->player) != aiPlayers.end();
+        if (!d || !point || ai || !tables->combat || !tables->combat->ai.level(aiLevel.value_or(""))) {
+            std::fprintf(stderr,
+                         "--delegate %s: need --scenario with victory points, P:S,S,...:POINT[@TICK] with a "
+                         "point id, P not in --ai, and a valid --ai-level\n",
+                         a.c_str());
+            return 2;
+        }
+        handovers.push_back({.arg = *d, .point = *point});
+    }
     World w({.seed = seed,
              .data = tables,
              .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
@@ -340,6 +411,22 @@ int main(int argc, char** argv) {
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
     std::string pointLog; // --ai with victory: captures and neutralisations in order
+    // --delegate: one Delegation per player, ascending player id (delegation.md 3.1), and its log.
+    std::vector<Delegation> delegations;
+    std::vector<std::string> delegateLog;
+    for (const Handover& h : handovers)
+        if (std::none_of(delegations.begin(), delegations.end(),
+                         [&](const Delegation& d) { return d.player() == h.arg.player; }))
+            delegations.emplace_back(h.arg.player, *tables->combat->ai.level(aiLevel.value_or("")), seed);
+    std::sort(delegations.begin(), delegations.end(),
+              [](const Delegation& a, const Delegation& b) { return a.player() < b.player(); });
+    delegateLog.resize(delegations.size());
+    const auto delegationOf = [&](PlayerId p) {
+        std::size_t k = 0;
+        while (delegations[k].player() != p)
+            ++k;
+        return k;
+    };
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
@@ -360,8 +447,34 @@ int main(int argc, char** argv) {
                           .target = p});
             }
         }
+        // delegation.md 3.1 step 1: hand-overs (the human's input), in argument order.
+        for (const Handover& h : handovers) {
+            if (std::max<Tick>(h.arg.tick, 1) != w.tick()) continue;
+            const std::size_t k = delegationOf(h.arg.player);
+            static constexpr const char* kRefusal[] = {"none", "no-squads", "no-rifle-squad", "no-free-group",
+                                                       "bad-point"};
+            const std::uint32_t g = delegations[k].handOver(w, h.arg.squads, h.point);
+            delegateLog[k] += " " +
+                              (g ? "g" + std::to_string(g)
+                                 : std::string(kRefusal[std::size_t(delegations[k].lastRefusal())])) +
+                              "@" + std::to_string(w.tick());
+        }
         for (Commander& c : commanders) // opponent-ai.md 2: after scripted commands, ascending player id
             c.update(w);
+        for (std::size_t k = 0; k < delegations.size(); ++k) { // delegation.md 3.1: then each Delegation
+            delegations[k].update(w);
+            for (const DelegationEvent& e : delegations[k].events()) {
+                std::string text = " A" + std::to_string(e.group);
+                if (e.type == DelegationEvent::Type::TakeDone)
+                    text += ":done:" + victory->points[e.point].id;
+                else if (e.type == DelegationEvent::Type::TakeFailed)
+                    text += ":failed:" + victory->points[e.point].id + ">" +
+                            (e.fallback == kNoPoint ? std::string("-") : victory->points[e.fallback].id);
+                else
+                    text += ":destroyed";
+                delegateLog[k] += text + "@" + std::to_string(w.tick());
+            }
+        }
         w.step();
         for (const auto& e : w.events()) {
             if (victory && !commanders.empty() &&
@@ -449,6 +562,10 @@ int main(int argc, char** argv) {
         std::printf("\n");
         if (victory) std::printf("ai points%s\n", pointLog.c_str());
     }
+    for (std::size_t k = 0; k < delegations.size(); ++k)
+        std::printf("delegate %u:%s groups %zu hash %016llx\n", unsigned(delegations[k].player()),
+                    delegateLog[k].c_str(), delegations[k].groups().size(),
+                    (unsigned long long)delegations[k].stateHash());
     // Building damage (#295, buildings.md 19): every building with damage, as index:D/SP:state.
     if (w.buildingCount() > 0) {
         std::printf("buildings damaged");

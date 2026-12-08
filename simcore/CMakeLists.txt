@@ -16,6 +16,7 @@ add_library(simcore
     src/building.cpp
     src/commander.cpp
     src/data.cpp
+    src/delegation.cpp
     src/garrison.cpp
     src/grid.cpp
     src/indirect.cpp
@@ -65,6 +66,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_commander.cpp
         tests/test_cover.cpp
         tests/test_data.cpp
+        tests/test_delegation.cpp
         tests/test_grid.cpp
         tests/test_indirect.cpp
         tests/test_json.cpp
@@ -132,6 +134,18 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_ai_level_rejects COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|1|--ai-level|hard" -DEXPECT_EXIT=2
             "-DEXPECT=--ai-level hard: no such level" -P ${SIMCLI_CHECK})
+        # Delegation (#317, delegation.md 8): ADC hands squads 1, 2, 4 and 6 to group A1 with Take(village)
+        # against the EDP commander. A bad point, a bad list or a player also in --ai exits 2.
+        add_test(NAME simcli_delegate COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|200|--ai|1|--delegate|0:1,2,4,6:village" -DEXPECT_EXIT=0
+            "-DEXPECT=delegate 0: g1@1 groups 1 hash [0-9a-f]+" -P ${SIMCLI_CHECK})
+        set(k 0)
+        foreach(bad 0:1:nowhere 0::village 1:1:village 0:1:village@x 0:1)
+            math(EXPR k "${k} + 1")
+            add_test(NAME simcli_delegate_rejects_${k} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+                "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|1|--delegate|${bad}" -DEXPECT_EXIT=2
+                "-DEXPECT=--delegate [^\n]*: need --scenario with victory points" -P ${SIMCLI_CHECK})
+        endforeach()
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2

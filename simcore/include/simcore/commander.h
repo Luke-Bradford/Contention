@@ -11,10 +11,15 @@
 // Host order each tick (section 2): the human's commands, then every commander in ascending player id
 // (update()), then World::step(). Randomness only from its own Rng (one draw per new attack plan); maths in
 // Scalar, no trig; squads, points and soldiers in index order, ties to the lower index.
+//
+// Group mode (#317, docs/design/delegation.md): the same Commander run for some of a human player's squads
+// (its scope) with a task, Take(Q) or Hold(Q), in place of section 5's jobs and goals; built and run by
+// simcore::Delegation (delegation.h).
 
 #include <cstdint>
 #include <vector>
 
+#include "simcore/command.h"
 #include "simcore/data.h"
 #include "simcore/rng.h"
 #include "simcore/types.h"
@@ -77,21 +82,80 @@ struct AiIntent {
     std::vector<AiContact> contacts; // squad order
 };
 
+// Section 1's squad classes. Shared with Delegation's hand-over filter (delegation.md 2).
+enum class AiSquadKind : std::uint8_t { Line, Team, Mortar, Vehicle, Idle };
+
+// One squad as section 1 classifies it at this tick (no commander state involved).
+struct AiSquadClass {
+    AiSquadKind kind = AiSquadKind::Idle;
+    bool alive = false;
+    bool spent = false; // line squads and teams with living <= spent_frac x size
+    bool antiTank = false;
+    std::uint32_t living = 0;
+    Vec2 centroid{};   // of the living members
+    Scalar rangeM = 0; // longest weapon range_m
+};
+AiSquadClass aiClassify(const World& w, std::uint32_t squad, Scalar spentFrac);
+
+// docs/design/delegation.md 4: a group commander's task. Stored value (hashed); append only.
+enum class AiTask : std::uint8_t { None = 0, Take = 1, Hold = 2 };
+
+// A group commander (delegation.md 1, 2): the player's own squads handed over with a task.
+struct AiGroupSpec {
+    std::uint32_t number = 0;          // g, 1..9
+    Tick made = 0;                     // t0: the tick of the hand-over
+    std::vector<std::uint32_t> squads; // its scope, ascending squad index
+    AiTask task = AiTask::Take;        // Take or Hold
+    std::uint32_t point = kNoPoint;    // Q (file order)
+    Vec2 g0{};                         // mean centroid of the squads at hand-over (4.2 rule 3)
+};
+
+// What a group commander's last think did to its task (delegation.md 4.1), for Delegation's events.
+struct AiTaskOutcome {
+    enum class Kind : std::uint8_t { None, Done, Failed } kind = Kind::None;
+    std::uint32_t point = kNoPoint;    // the Take's Q
+    std::uint32_t fallback = kNoPoint; // Failed: R, or kNoPoint when the group dissolved
+};
+
 class Commander {
   public:
     // `level` is copied. `seed` is the match seed (WorldConfig::seed): the Rng is seeded
     // seed ^ (0x9E3779B97F4A7C15 * (player + 1)).
     Commander(PlayerId player, const AiLevel& level, std::uint64_t seed);
+    // A group commander (delegation.md 3.2): scope, task and seed from `group`; the Rng is seeded
+    // seed ^ (0x9E3779B97F4A7C15 * (player + 1)) ^ (0xD1B54A32D192ED03 * (t0 * 16 + g)).
+    Commander(PlayerId player, const AiLevel& level, std::uint64_t seed, AiGroupSpec group);
 
     // Call once per tick, before world.step() (section 2). Thinks only on its cadence ticks (4.1) while the
     // match runs; reads `world` as const and submits Commands with tick = think tick + reaction (4.2).
+    // A group commander instead holds them (delegation.md 3.3) and submits each one here on its own tick,
+    // before thinking.
     void update(World& world);
+
+    // Group commanders (delegation.md 4, 5). An opponent commander has no group: number() == 0.
+    std::uint32_t number() const { return number_; }
+    const std::vector<std::uint32_t>& scope() const { return scope_; }
+    bool inScope(std::uint32_t squad) const;
+    AiTask task() const { return task_; }
+    std::uint32_t taskPoint() const { return taskPoint_; }
+    bool hasHoldDir() const { return hasHoldDir_; }
+    Vec2 holdDir() const { return holdDir_; } // u_h, once the Hold task has fixed it (4.2)
+    // True once a failed Take found no point to fall back on (4.1): the host drops the group.
+    bool dissolved() const { return dissolved_; }
+    // What the last update did to the task (reset every update).
+    const AiTaskOutcome& outcome() const { return outcome_; }
+    // Commands decided but not yet given to the World (delegation.md 3.3).
+    const std::vector<Command>& outbox() const { return outbox_; }
+    // delegation.md 5: forget `squad` (its memo) and discard its held commands unsent.
+    void release(std::uint32_t squad);
 
     PlayerId player() const { return player_; }
     // Every piece of commander state, the level's numbers included (section 2).
     std::uint64_t stateHash() const;
     // Jobs, goals, the plan and contacts as of the last think (section 9: the Unreal debug overlay).
     const AiIntent& intent() const { return intent_; }
+    // Its Rng (the seed rule of 3.2 here and delegation.md 3.2; a save game carries it, #265).
+    const Rng& rng() const { return rng_; }
     // Commands submitted so far.
     std::uint64_t commandsIssued() const { return commandsIssued_; }
     // Ticks between thinks and the think offset (4.1).
@@ -99,7 +163,7 @@ class Commander {
     Tick thinkOffset() const { return thinkOffset_; }
 
   private:
-    enum class Kind : std::uint8_t { Line, Team, Mortar, Vehicle, Idle };
+    using Kind = AiSquadKind;
 
     // Per squad of P (indexed by squad index; entries of other players' squads stay default and unhashed).
     struct Memo {
@@ -152,6 +216,15 @@ class Commander {
     void updatePoints(const World& w);
     void assignJobs(const World& w);
     void choosePlan(const World& w);
+    // Sets plan_ to a new plan on `target` from G, with its one draw (5.3).
+    void newPlan(const World& w, std::uint32_t target, Vec2 G);
+    // The point owned by P nearest `from` (squared distance, ties file order), or kNoPoint.
+    std::uint32_t nearestOwned(const World& w, Vec2 from) const;
+    // Group mode (delegation.md 4): Take done / failed at the start of a think; false when dissolved.
+    bool updateTask(const World& w);
+    Vec2 holdDirection(const World& w, std::uint32_t point) const; // 4.2's u_h rules 1-4
+    void assignTaskJobs(const World& w);
+    void holdGoals(const World& w); // 4.2's table and slots
     // `vehiclesWait`: 5.5's hold, decided once at the start of the think (plan in Stage, no arrival yet).
     void computeGoals(const World& w, bool vehiclesWait);
     // True on the think the plan goes Stage -> Assault (5.3); section 7's mortar smoke fires at that think.
@@ -185,6 +258,19 @@ class Commander {
     Plan plan_;
     std::uint64_t commandsIssued_ = 0;
     bool done_ = false;
+
+    // Group mode (delegation.md). number_ == 0: an opponent commander, none of these used or hashed.
+    std::uint32_t number_ = 0;
+    Tick made_ = 0;
+    std::vector<std::uint32_t> scope_; // ascending
+    AiTask task_ = AiTask::None;
+    std::uint32_t taskPoint_ = kNoPoint;
+    Vec2 g0_{};
+    bool hasHoldDir_ = false;
+    Vec2 holdDir_{};
+    bool dissolved_ = false;
+    std::vector<Command> outbox_; // decision order
+    AiTaskOutcome outcome_;       // scratch for the host (not hashed)
 
     // Scratch, rebuilt every think (not hashed).
     std::vector<View> view_;
