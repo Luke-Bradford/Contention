@@ -107,7 +107,7 @@
     "short_crew": {"min_crew": 2, "cooldown_mult": 2},
     "posture_exposure": {"moving": 1.0, "halted": 0.6, "pinned": 0.35},
     "cover_exposure": {"none": 1.0, "light": 0.85, "heavy": 0.4},
-    "not_yet": ["breach_charge"],
+    "not_yet": [],
     "weapons": {
       "mortar_81": {"delivery": "indirect", "min_range_m": 80, "setup_s": 8, "tof_base_s": 6, "tof_per_km_s": 3, "spread_first_m": 50, "spread_final_m": 12, "adjust_rounds": 2, "mission_rounds": 10, "inner_m": 3, "outer_m": 18, "supp_radius_m": 35, "vehicle_hit_m": 2},
       "mortar_120": {"delivery": "indirect", "min_range_m": 200, "setup_s": 15, "tof_base_s": 7, "tof_per_km_s": 3, "spread_first_m": 60, "spread_final_m": 15, "adjust_rounds": 2, "mission_rounds": 8, "inner_m": 5, "outer_m": 28, "supp_radius_m": 50, "vehicle_hit_m": 3},

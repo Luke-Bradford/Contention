@@ -1,0 +1,104 @@
+"""Level helpers shared by the scripts that build a level (setup_battle_map.py, setup_lookdev_map.py): an emptied
+level to fill, and the overcast lighting rig (#221) from a table of look constants, so every level is lit by one piece
+of code and a look-dev level shows a model as the battle map would.
+
+Imported by scripts run with UnrealEditor-Cmd.exe -run=pythonscript (they add this folder to sys.path); nothing runs
+on import.
+"""
+import unreal
+
+eal = unreal.EditorAssetLibrary
+
+# The overcast look of the battle map (#221), and of every level lit like it.
+OVERCAST = {
+    # Overcast (#222 review of #221: shadows read as hard sun): a weak sun with a very wide source, so shadows are only
+    # soft darkening near what casts them; the sky light carries the scene.
+    "sun_pitch": -40.0, "sun_yaw": 145.0, "sun_lux": 1.0, "sun_source_angle": 60.0,
+    "sun_colour": (0.92, 0.95, 1.0),
+    "sun_shadow_amount": 0.4,
+    "sky_light_intensity": 2.6,
+    "fog_density": 0.008, "fog_falloff": 0.15, "fog_inscatter": (0.50, 0.55, 0.62),
+    "fog_start_cm": 2000.0, "volumetric_fog_extinction": 0.6,
+    "cloud_layer_bottom_km": 1.2, "cloud_layer_height_km": 4.0,
+    "exposure_bias": 0.0, "exposure_min_ev": -4.0, "exposure_max_ev": 16.0,
+    "saturation": 0.82, "contrast": 1.04, "gain": (0.97, 0.99, 1.03), "vignette": 0.3, "bloom": 0.15,
+}
+
+
+def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):
+    return unreal.EditorLevelLibrary.spawn_actor_from_class(
+        cls, unreal.Vector(*loc), unreal.Rotator(roll=rot[0], pitch=rot[1], yaw=rot[2]))
+
+
+def setp(obj, **props):
+    for k, v in props.items():
+        obj.set_editor_property(k, v)
+
+
+def open_empty_level(map_path):
+    """Open the level at map_path with no actors in it, creating it if needed. The level belongs to its script."""
+    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    # Reuse the level if it exists (deleting a map asset from a commandlet fails), emptied of every actor.
+    if eal.does_asset_exist(map_path):
+        if not les.load_level(map_path):
+            raise RuntimeError(f"cannot load {map_path}")
+        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in actors.get_all_level_actors():
+            if not isinstance(actor, (unreal.WorldSettings, unreal.Brush)):
+                actors.destroy_actor(actor)
+    elif not les.new_level(map_path):
+        raise RuntimeError(f"cannot create {map_path}")
+
+
+def save_level(map_path):
+    if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
+        raise RuntimeError(f"cannot save {map_path}")
+
+
+def spawn_lighting(L):
+    """Overcast daylight in the open level, from a look table (the keys of OVERCAST): a dim sun with a
+    wide source angle (soft, short shadows), sky atmosphere, sky light, volumetric clouds, height fog with volumetric
+    fog, and an unbound post-process volume (exposure, grade, vignette, no grain, Lumen)."""
+    sun = spawn(unreal.DirectionalLight, (0, 0, 50000), (0, L["sun_pitch"], L["sun_yaw"]))
+    sc = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    setp(sc, intensity=L["sun_lux"], light_source_angle=L["sun_source_angle"], atmosphere_sun_light=True,
+         light_color=unreal.Color(*[int(c * 255) for c in L["sun_colour"]], a=255),
+         mobility=unreal.ComponentMobility.MOVABLE, cast_cloud_shadows=True)
+    # Lighter shadows than a clear day: under cloud the sky fills them in.
+    setp(sc, shadow_amount=L["sun_shadow_amount"])
+    spawn(unreal.SkyAtmosphere)
+    sky = spawn(unreal.SkyLight, (0, 0, 2000))
+    skc = sky.get_component_by_class(unreal.SkyLightComponent)
+    setp(skc, real_time_capture=True, mobility=unreal.ComponentMobility.MOVABLE, intensity=L["sky_light_intensity"])
+
+    fog = spawn(unreal.ExponentialHeightFog, (0, 0, 0))
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    setp(fc, fog_density=L["fog_density"], fog_height_falloff=L["fog_falloff"], start_distance=L["fog_start_cm"],
+         fog_inscattering_luminance=unreal.LinearColor(*L["fog_inscatter"], 1.0),
+         enable_volumetric_fog=True, volumetric_fog_extinction_scale=L["volumetric_fog_extinction"])
+
+    clouds = spawn(unreal.VolumetricCloud)
+    cc = clouds.get_component_by_class(unreal.VolumetricCloudComponent)
+    setp(cc, layer_bottom_altitude=L["cloud_layer_bottom_km"], layer_height=L["cloud_layer_height_km"])
+
+    ppv = spawn(unreal.PostProcessVolume, (0, 0, 0))
+    setp(ppv, unbound=True)
+    s = ppv.get_editor_property("settings")
+    overrides = {
+        "auto_exposure_method": unreal.AutoExposureMethod.AEM_HISTOGRAM,
+        "auto_exposure_bias": L["exposure_bias"],
+        "auto_exposure_min_brightness": L["exposure_min_ev"],
+        "auto_exposure_max_brightness": L["exposure_max_ev"],
+        "color_saturation": unreal.Vector4(1, 1, 1, L["saturation"]),
+        "color_contrast": unreal.Vector4(1, 1, 1, L["contrast"]),
+        "color_gain": unreal.Vector4(*L["gain"], 1.0),
+        "vignette_intensity": L["vignette"],
+        "bloom_intensity": L["bloom"],
+        "film_grain_intensity": 0.0,
+        "dynamic_global_illumination_method": unreal.DynamicGlobalIlluminationMethod.LUMEN,
+        "reflection_method": unreal.ReflectionMethod.LUMEN,
+    }
+    for k, v in overrides.items():
+        s.set_editor_property(k, v)
+        s.set_editor_property("override_" + k, True)
+    ppv.set_editor_property("settings", s)

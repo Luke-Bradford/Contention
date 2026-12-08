@@ -2,8 +2,8 @@
 # run) and takes before/after screenshot pairs mid-firefight at the standard framings: each pair is taken half a second
 # apart, first with the effects hidden (`Contention.Vfx 0`, the view as it was before #223), then shown (camera framing
 # is not repeatable between runs, so both come from one run).
-# Usage (from the repo root):  pwsh tools/unreal/run_vfx_shots.ps1 -Out D:\build\223\after [-Staged] [-Rounds 56,75]
-#   [-Extra "-ContentionOverlay=shots"]   (call it with `&` from PowerShell to pass a list to -Rounds)
+# Usage (from the repo root):  & tools/unreal/run_vfx_shots.ps1 -Out D:\build\223\after [-Staged] [-Rounds 56,75]
+#   [-Extra "-ContentionOverlay=shots"]
 # Default: the camera follows the fighting (follow on to frame it, off a moment before each pair, so the pair shares one
 # still framing and a moving camera does not smear it). On map 01 the fighting is heaviest at about 55-95 s and again
 # at 200-220 s (the first ~45 s are shader preparation).
@@ -14,8 +14,10 @@
 # and at 44 s the ADC rifle squad throws a smoke grenade 20 m ahead. The camera looks at the middle of the fight
 # (445, 370) for every pair (the close one at the ADC squads, 440, 345); the default rounds become 38 and 58 (fire
 # fight; mortar and smoke). A round takes 17.5 s: keep rounds at least that far apart.
-# Screenshots land in Saved/Screenshots/WindowsEditor first; the ones newer than the launch are copied, in order, as
-# shot_<n>.png, and the game log as game.log (the summary lines have the fps and the effect counts).
+# The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1), so the summary line's fps is the
+# capped rate: measure the frame rate with run_vfx_proof.ps1 -Measure. The shots are copied, in order, as shot_<nn>.png
+# (nine per round: at most four rounds fit the launcher's 40-frame budget), and the game log as shot.log (the summary
+# lines have the effect counts).
 # Per round: pairs at 1 reference framing (Contention.CameraPreset ref100: 100 m at 45 degrees), 2 close (40 m),
 # 3 tactical (rts150), 4 far (600 m, operational band); then 5 stat unit at ref100 (effects on).
 param(
@@ -26,8 +28,9 @@ param(
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
-$repo = (Resolve-Path "$PSScriptRoot\..\..").Path
+. "$PSScriptRoot\ContentionCapture.ps1"
 if ($Rounds.Count -eq 0) { $Rounds = if ($Staged) { @(38, 58) } else { @(56, 75, 200) } }
+if ($Rounds.Count -gt 4) { throw "-Rounds: at most four rounds (nine shots each) fit one capture run's 40-frame budget; got $($Rounds.Count)" }
 $frame = if ($Staged) { "Contention.CameraLook 445 370 -90" } else { "Contention.CameraFollow 1" }
 $hold = if ($Staged) { "Contention.CameraLook 445 370 -90" } else { "Contention.CameraFollow 0" }
 $framings = @(
@@ -56,21 +59,7 @@ foreach ($t in $Rounds) {
         "$($t + 3)=stat unit")
 }
 $seconds = [int](($Rounds | Measure-Object -Maximum).Maximum + 20)
-$atText = $at -join ";"
-New-Item -ItemType Directory -Force $Out | Out-Null
-$shots = Join-Path $repo "Saved\Screenshots\WindowsEditor"
-$start = Get-Date
-$gameArgs = @("$repo\Contention.uproject", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=1920", "-ResY=1080",
-    "-ContentionBattle", "-ContentionAdvanceTo=512,520", "-ContentionSeconds=$seconds", "-ContentionAt=`"$atText`"",
-    "-log") + $Extra
+$gameArgs = @("-ContentionAdvanceTo=512,520") + $Extra
 if (-not $Staged) { $gameArgs += "-ContentionFollow" }
-# Wait for the game itself only: -Wait would also wait for helper processes it leaves running (shader workers).
-$game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $gameArgs
-$game.WaitForExit()
-$i = 1
-Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } |
-    Sort-Object LastWriteTime | ForEach-Object { Copy-Item $_.FullName (Join-Path $Out "shot_$i.png"); $i++ }
-Copy-Item (Join-Path $repo "Saved\Logs\Contention.log") (Join-Path $Out "game.log")
-Select-String -Path (Join-Path $Out "game.log") -Pattern "Battle view done|Combat effects|hash|LogMaterial|Error:" |
-    Select-Object -Last 25 | ForEach-Object { $_.Line }
-Write-Output "shots copied: $($i - 1) -> $Out"
+$null = Invoke-ContentionCapture -Out $Out -Name "shot" -Schedule $at -Seconds $seconds -GameArgs $gameArgs `
+    -LogPattern "Battle view done|Combat effects|hash|LogMaterial|Error:" -Engine $Engine

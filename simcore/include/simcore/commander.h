@@ -202,6 +202,11 @@ class Commander {
         std::uint32_t rider = kNoSquad;
         Tick pairedAt = 0;
         bool rideDone = false;
+        // Engineers (engineers.md 11 R4b, #449): a Breach of ours is out and not yet accounted for, the
+        // squad's charges when it was sent, and the first tick another may be tried after a failed one.
+        bool breachSent = false;
+        std::uint32_t sentCharges = 0;
+        Tick noBreachUntil = 0;
     };
 
     struct PointMemo {
@@ -278,6 +283,9 @@ class Commander {
     bool dischargers(World& world, std::uint32_t s);
     bool mortarSmoke(World& world, std::uint32_t s);
     void mortarFire(World& world, std::uint32_t s);
+    // engineers.md 11, R4b for engineer squad `s` with job Attack: true when R5 must send it nothing this
+    // think (its breach runs, its charge waits for the fuse, or a Breach went out now).
+    bool breachTactic(World& world, std::uint32_t s);
 
     PlayerId player_;
     AiLevel level_;

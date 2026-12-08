@@ -130,8 +130,27 @@ struct WorldTestAccess {
     // step). unboard: soldier i is no longer aboard and his squad has no mount state (T-TRN-12's "the same
     // squad standing at the carrier's position").
     static void queueDamage(World& w, std::uint32_t i, Scalar damage, std::uint32_t shooter) {
-        w.pendingDamage_[i] += damage;
-        w.lastHitBy_[i] = shooter;
+        w.queueHit(i, damage, shooter, w.weapon_[shooter]);
+    }
+    // Breaching (#448, engineers.md 15 "hook A"): a charge on cell A for firer F (his squad and side), due in
+    // step 5 of the next step. It then goes off through the same blast and gap code as a placed charge. The
+    // building is A's, as when a Breach order is accepted. setBreachCharges: a squad's charges left, alone.
+    static void setCharge(World& w, CellXY aim, std::uint32_t firer) {
+        const std::optional<std::uint32_t> b = w.buildings_.at(aim);
+        w.charges_.push_back({.aim = aim,
+                              .building = b ? *b : kNoBuilding,
+                              .owner = w.owner_[firer],
+                              .firer = firer,
+                              .squad = w.squadOf_[firer],
+                              .blastTick = w.tick_});
+    }
+    static void setBreachCharges(World& w, std::uint32_t squad, std::uint32_t n) {
+        w.squads_[squad].breachCharges = n;
+    }
+    // A soldier's position alone: his goal stays what the step last made it (place() sets both).
+    static void setPosition(World& w, std::uint32_t i, Vec2 at) {
+        w.posX_[i] = at.x;
+        w.posY_[i] = at.y;
     }
     static void unboard(World& w, std::uint32_t i) {
         w.aboard_[i] = kNoSquad;

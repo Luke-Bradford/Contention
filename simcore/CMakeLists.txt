@@ -13,6 +13,7 @@ option(SIMCORE_BUILD_TESTS "Build simcore unit tests" ON)
 option(SIMCORE_BUILD_TOOLS "Build simcli and other tools" ON)
 
 add_library(simcore
+    src/breach.cpp
     src/building.cpp
     src/commander.cpp
     src/data.cpp
@@ -63,6 +64,7 @@ if(SIMCORE_BUILD_TESTS)
 
     add_executable(simcore_tests
         tests/test_main.cpp
+        tests/test_breach.cpp
         tests/test_building.cpp
         tests/test_combat.cpp
         tests/test_commander.cpp
@@ -124,6 +126,14 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DEXPECT_EXIT=0
             "-DEXPECT=smoke [1-9][0-9]* dropped" -P ${SIMCLI_CHECK})
+        # Breaching (#448, engineers.md 14.1): on the slice's forces with no AI, ADC's engineers open a second
+        # crossing in the y 300 hedge: one charge placed, one blast, one gap of 3 cells.
+        add_test(NAME simcli_breach COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--scenario|slice|--breach|400,301|--ticks|4800" -DEXPECT_EXIT=0
+            "-DEXPECT=breach dropped 0 placed 1 blasts 1 gaps 1 cells 3" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_breach_needs_scenario COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--ticks|1|--breach|400,301" -DEXPECT_EXIT=2
+            "-DEXPECT=--breach needs --map-file and --scenario" -P ${SIMCLI_CHECK})
         # Save games (#265): a run saved and loaded back mid-way ends on the same hash as the plain run. The
         # battle (paths, cover, suppression), the village garrison under mortar fire (garrisons, rounds,
         # building damage) and AI vs a delegated player (commanders, Delegation groups and held commands).

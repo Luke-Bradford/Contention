@@ -191,4 +191,19 @@ bool FContentionCameraEyeFloorTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionCameraEdgePanTest, "Contention.Camera.EdgePan",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionCameraEdgePanTest::RunTest(const FString&)
+{
+	using namespace ContentionCamera;
+	TestTrue(TEXT("a player at the mouse"), EdgePanAllowed(12.f, false, false, false));
+	TestFalse(TEXT("no edge width"), EdgePanAllowed(0.f, false, false, false));
+	TestFalse(TEXT("-ContentionFollow"), EdgePanAllowed(12.f, true, false, false));
+	// #461: a capture run has no window, but its viewport still reports the desktop cursor.
+	TestFalse(TEXT("-unattended"), EdgePanAllowed(12.f, false, true, false));
+	TestFalse(TEXT("-RenderOffScreen"), EdgePanAllowed(12.f, false, false, true));
+	return true;
+}
+
 #endif
