@@ -392,6 +392,13 @@ UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
 		UMaterialInterface* Tint = LoadObject<UMaterialInterface>(nullptr, ContentionUnitArt::SoldierSideTintPath, nullptr, LOAD_NoWarn);
 		const UContentionHudSettings* Settings = GetDefault<UContentionHudSettings>();
 		const FString Invalid = Settings->Validate();
+		// Callers run from Tick after its IsRunning() guard, so the sim exists; checked anyway (a null here would crash).
+		const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
+		if (!Sim)
+		{
+			bSideTintTried = false; // try again once the battle runs
+			return nullptr;
+		}
 		if (!Tint || !Invalid.IsEmpty())
 		{
 			UE_LOG(LogContention, Warning, TEXT("Battle view: model soldiers drawn without a side tint (%s)"),
@@ -401,7 +408,7 @@ UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
 		// The HUD's side colours (data/factions.json, by the faction each player fights for), else the built-in pair.
 		const TMap<FString, FLinearColor> Colours = ContentionFactions::LoadColours();
 		const TArray<FString> Factions =
-			ContentionFactions::PlayerFactions(*Subsystem->GetSim(), Subsystem->GetData(), Subsystem->GetScenario());
+			ContentionFactions::PlayerFactions(*Sim, Subsystem->GetData(), Subsystem->GetScenario());
 		for (int32 S = 0; S < 2; ++S)
 		{
 			const FLinearColor* Colour = Factions.IsValidIndex(S) ? Colours.Find(Factions[S]) : nullptr;
