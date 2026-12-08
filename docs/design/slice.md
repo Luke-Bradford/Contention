@@ -56,7 +56,7 @@ The slice is playable today with every type on the map; these make each type do 
 
 | Gap | Issue | Lane | Slice-blocking? |
 | --- | --- | --- | --- |
-| infantry ride in APCs and IFVs: mount, dismount, carrier killed with men aboard | #324 (design) → sim/unreal after | design | yes: minutes 0–5 (§7) assume infantry ride forward |
+| infantry ride in APCs and IFVs: mount, dismount, carrier killed with men aboard | #324 (designed: `transport.md`) → sim/unreal after | design | yes: minutes 0–5 (§7) assume infantry ride forward |
 | recon optics: per-unit spot range and signature | #325 (design) → sim after | design | yes: recon has no job without it |
 | engineers breach walls, hedges, buildings | #326 (design) → sim/unreal after | design | yes: engineers have no job without it |
 | vehicle damage by facing, crew bail-out | #149, #150 | sim | yes: flanking a tank must pay |
@@ -214,8 +214,8 @@ fog of war (built, #232).
 | mortar (guided / heavy) | built (fire missions, guided `n` = 0); smoke #196 | HE built (#294); smoke #208 | fire mission order, markers, incoming warning #188 | mortar tube model and crew animations |
 | engineers | **breaching #326** | line squad until #326 | breach order and the gap (with #326) | engineer kit, charge prop |
 | LTV (Vigil / Lisan) | built; paths #161/#162; damage #149 | built (fighting vehicle) | vehicle damage draw #151 | 4×4 model per faction (#43) |
-| APC (Bulwark / Sevrin) | **transport #324**; damage #149/#150 | vehicle; transport use with #324 | mount/dismount UI (with #324); #151 | 8×8 model per faction |
-| IFV (Warden / Drovna) | **transport #324**; damage #149/#150 | vehicle; transport use with #324 | #151 | tracked IFV model per faction |
+| APC (Bulwark / Sevrin) | **transport** (`transport.md`, #324); damage #149/#150 | vehicle; transport use with #324 | mount/dismount UI (with #324); #151 | 8×8 model per faction |
+| IFV (Warden / Drovna) | **transport** (`transport.md`, #324); damage #149/#150 | vehicle; transport use with #324 | #151 | tracked IFV model per faction |
 | MBT (Ardent / Kordan) | built (direct HE #239, dischargers); damage #149, crew #150 | built (vehicle waits for infantry #311) | #151; crew bail-out draw (#151) | MBT model per faction |
 
 Battle-wide, not per unit: scenario sides into Unreal #234, the AI running in Unreal #209 (`-ContentionScenario=slice`

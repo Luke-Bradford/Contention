@@ -39,6 +39,8 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
 | Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
 | Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
+| Mount | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
+| Dismount | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
 | Smoke | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
@@ -262,6 +264,8 @@ enum class CommandType : std::uint8_t {
     Face = 5, FallBack = 6,
     FireMission = 7,                              // indirect-fire.md §3.1 (#180)
     Smoke = 8,                                    // combat.md §6.3 (#181)
+    Garrison = 9,                                 // buildings.md §4 (#201)
+    Mount = 10, Dismount = 11,                    // transport.md §4 (#324); Mount uses targetSquad + pace
 };
 enum class Shell : std::uint8_t { HE = 0, Smoke = 1 };                         // append only (#181)
 // new Command fields (defaults keep old replays identical):
