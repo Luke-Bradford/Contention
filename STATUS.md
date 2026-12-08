@@ -28,15 +28,16 @@
 | Gaming PC (#1, Parts A + C) | **To do (PO)** |
 | Unreal 5.8 C++ project + sim bridge (#2, #3) | **Merged** (#69). `-ContentionBattle` runs the demo skirmish in UE; tick 2400 hash = `simcli --seed 1 --ticks 2400 --data data --demo 1` (**M0 exit criterion met**; current value in the determinism row). 149 fps on the server (2080 Ti) |
 | Cross-platform determinism check (Linux vs Windows hash) | Passing in CI **and on the home server** (MSVC 19.52). Eleven runs compared every push (#165, #190, #203, #217, #206, #259); commands and current hashes in **Determinism reference runs** below |
-| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216), opponent AI core (#229), direct HE (#239), take-cover zone guess + no walking over features (#241), buildings in World (#247), garrison S2 enter/exit/fire from buildings (#259). Running: AI balance test #242. Queued: garrison S3 #227, AI smoke/mortars #208, mortar smoke #196, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
-| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215), garrisoning buildings (#220), cover threat guess (#235), AI vs AI balance (#243), AI wording (#246), map 01 dressing plan (#249), combat VFX spec (#256). Running: garrison S2 rulings into buildings.md #257. Queued: #248 |
+| M1 sim | Merged: formations (#77), vehicle movement (#86), LOS + spotting (#103), map 01 loader (#114), cover (#124), suppression (#142), A* paths (#156), HUD read API (#158), map 01 battle run (#160), victory (#166), move paces (#169), fire modes + Engage (#176), take cover on halt (#182), Face + Fall back (#193), mortar fire missions + HE (#202), smoke S1 (#216), opponent AI core (#229), direct HE (#239), take-cover zone guess + no walking over features (#241), buildings in World (#247), garrison S2 enter/exit/fire from buildings (#259), AI vs AI balance soak T-AI-12 (#264), garrison S3 elevated LOS + cover + HE (#276). Running: AI grenades/dischargers/mortar HE (#208 part 1). Queued: props loader #274, mortar smoke #196, #208 mortar-smoke part, AI smoke/mortars #208, mortar smoke #196, broken orders #121, #174, vehicle damage #149/#150, chassis loader #97, formations loader #104-#106 |
+| M1 design | Merged: combat rules (#78), map 01 (#89), chassis (#99), formations (#107), orders (#117), scenarios/victory (#130), HUD (#141), vehicle damage (#146), narrow gaps (#163), cover-seeking (#172), HE + indirect fire (#183), smoke (#191), opponent AI (#205), taking-cover wording (#215), garrisoning buildings (#220), cover threat guess (#235), AI vs AI balance (#243), AI wording (#246), map 01 dressing plan (#249), combat VFX spec (#256), garrison S2 rulings (#262), map props (#272), campaign battles (#280, ADR-0011). Running: building damage states #267. Queued: georeference #266, delegation #268. Campaign build #281-#287 waits for the slice (ADR-0011) |
 | M1 Unreal | Merged: RTS camera (#81), selection + orders (#94), debug overlays (#127), map 01 draw + east-west mirror fix (#147), squad icons/cards/order bar (#168), victory HUD (#185), taking-cover HUD + CoverHit impacts (#204), fog of war + ghosts + right-click Engage (#232). **Visual track (PO priority 2026-12-08):** lit landscape, sky and haze merged (#250, ~84 fps at 1080p on the 2080 Ti); running map dressing #222; then, combat effects #223, models #43. Also queued: pass scenario sides to the sim #234 (until then UE scenario runs differ from simcli), toasts #140, smoke draw #197, HE UI #188, AI switches #209 |
-| Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), garrisons: shared cells, doors, window slots (#236), map dressing plans (#254), victory zones, formations; 94 tests. Queued: combat VFX data checks #255 |
+| Data validator (lead) | Checks combat rules, vehicle damage, HE (#189), smoke (#198), opponent AI default level (#214), garrisons: shared cells, doors, window slots (#236), map dressing plans (#254), map props (#277), vfx.json (#279), victory zones, formations; 133 tests. Queued: pyflakes in CI #288, campaign files #281 |
 
 ### Determinism reference runs
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
-re-runs them on the home server after hash-changing merges (last: #259, garrison S2: the new garrison
-state is hashed unconditionally, so every World hash moved once; with that block ablated all old hashes come back). `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
+re-runs them on the home server after hash-changing merges (last: #276, garrison S3: only the village
+run moved). #259 moved every World hash once because it hashes the garrison state unconditionally; with
+that block ablated all old hashes come back. `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
 
 | Run | Command | Hash | Since |
@@ -51,7 +52,7 @@ state is hashed unconditionally, so every World hash moved once; with that block
 | mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `59145d2e64375805` | #259 |
 | smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `6c39db5a1f669531` | #259 |
 | AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` (player 1 wins on tickets, tick 19,400) | `3059858fbfd3009c` | #259 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `096bd24968b90877` | #259 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `0cd776fe837df05e` | #276 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
@@ -99,7 +100,12 @@ state is hashed unconditionally, so every World hash moved once; with that block
   antivirus exclusions for `simcore\build` and `.claude\worktrees` (not changed without your OK); combat VFX:
   no gore, tracer colour by heritage (not a faction cue), MG tracer every 2nd shot (#256); design-bible
   supplement P1 globe as camera-transitioned scene vs seamless, P2 slice first vs handover spike now, P3 UI
-  accents (`docs/architecture/proposals/`, #260).
+  accents (`docs/architecture/proposals/`, #260); P1 decided by the PO: Total War model, ADR-0011. ADR-0011
+  defaults: turn-based campaign, engineers dig in battle, campaign map look, campaign "build" scope. Props
+  (#272): cars heavy cover, high seat cosmetic, marsh reeds deferred. Campaign battles (#280 §16): one map per
+  region, rout below 25%, 2-min hold of key posts, prep tiers by turns held, intel ghosts 20-80%, reinforcements
+  at march speed, artillery always off-map, 1 killed : 3 wounded, raiders left on the map captured,
+  auto-resolve defender ×1.75.
 ### 2026-12-07 (session 5d: combat core on map 01)
 - **Combat core built on map 01:** map loader (#114), directional cover (#124), suppression/pinned/broken (#142),
   A* path following with MoveFailed (#156), HUD read API (#158). Unreal draws map 01 and the east-west mirror is
