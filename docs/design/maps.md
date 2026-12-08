@@ -12,7 +12,7 @@ shapes, and carry the same feature layer.
 ## Files
 | File | What | Schema |
 | --- | --- | --- |
-| `data/maps/<id>/map.json` | size, terrain areas and routes, relief, features | `data/schema/map.schema.json` |
+| `data/maps/<id>/map.json` | size, terrain areas and routes, relief, features, optional georeference | `data/schema/map.schema.json` |
 | `data/maps/<id>/scenario_<name>.json` | sides, start zones, forces placed at tick 0 | `data/schema/scenario.schema.json` |
 | `data/features.csv` | movement multiplier and drawn height per feature type | `data/schema/features.schema.json` |
 | `data/combat_rules.json` → `features` | sight and cover per feature type (#72) | `combat_rules.schema.json` |
@@ -34,6 +34,86 @@ full precedence is building > shed > vehicle > pile > bales > wall > hedge > fen
 - Cell (cx, cy) covers metres `[2cx, 2cx + 2) × [2cy, 2cy + 2)`; its **centre** is `(2cx + 1, 2cy + 1)`:
   whole metres, so every test below is exact integer maths (64-bit), identical on every platform.
 - A **line point** (x, y) is in cell `(x div 2, y div 2)` (integer floor division).
+
+## Georeference (optional, #266)
+Where a map lies on Earth: the optional `geo` block of `map.json`. Hedge H2 of the global-warfare
+reconciliation (#260, ADR-0011): a later campaign or theatre map can pin each battle map (one map per
+region, `campaign-battles.md` §3.2), the sky can take the sun's position from latitude and date, a HUD
+compass can point at true north, and the terrain pipeline (M2) records where it cut a real map before it
+throws the projection away. Cheap now, painful to recover later.
+
+**No rule reads it.** It is presentation and tools data only. simcore ignores `geo`: its map loader reads
+known keys by name. Adding the block to map 01 leaves the `map 01` reference hash at `ed72a6089989f051`
+(same simcli binary, before and after). If a rule ever uses it (for example sun angle in spotting), the
+sim must load it then and put it into `World::stateHash()`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `nominal` | bool, required | `true`: fictional ground placed at a chosen point. `false`: cut from real data |
+| `origin_lat`, `origin_lon` | degrees, required | WGS84 (EPSG:4326) latitude and longitude of map point (0, 0), the south-west corner. At most 7 decimals (about 1 cm). Latitude −80 to 84 (UTM's range; formula G2 degrades toward the poles) |
+| `north_deg` | degrees, required | **true bearing of the map's +y axis at the map centre**, clockwise from true north, in (−180, 180]. Positive: map "up" points east of true north. At most 4 decimals |
+| `elevation_m` | metres, optional (0) | height above mean sea level of map height 0 (the pipeline subtracts it from the DEM so the lowest cell is near 0) |
+| `crs` | `EPSG:<code>`, real maps only | the projected CRS the map was cut from: metres, east and north axes. National grid where there is one (EPSG:2180 Poland, EPSG:27700 Great Britain), else the UTM zone of the map centre |
+| `origin_en` | [int, int], real maps only | **[easting, northing]** of map point (0, 0) in `crs` metres, in that order whatever axis order the CRS declares (EPSG:2180 declares north first; use pyproj `always_xy=True`). Authoritative: `origin_lat/lon` and `north_deg` are derived from it |
+| `source` | text; required for real maps | datasets and dates the map was cut from (and their licences); for a nominal map, why it sits there |
+
+The schema enforces: real maps have `crs`, `origin_en` and `source`; nominal maps have neither `crs` nor
+`origin_en` (there is no real grid to cite). A map without `geo` is unplaced: no pin, default sun.
+
+### Frames
+- **Real map:** an axis-aligned square of the CRS grid, cut on whole metres. Map point (x, y) is grid
+  point (E₀ + x, N₀ + y) with (E₀, N₀) = `origin_en`. No rotation, no scale: one map metre is one grid metre.
+  Grid and ground metres differ by the projection's scale factor (EPSG:2180 near 52° N 20° E: 0.99936, so
+  8,192 grid m are 8,197 m on the ground). v1 ignores this: 0.06 %, the same for every unit and weapon.
+- **Grid north vs true north:** a CRS's grid north is off true north by the meridian convergence γ, which
+  changes across a zone. `north_deg` stores γ at the map centre (size_m / 2, size_m / 2). Sign: it is the
+  true bearing of grid north, which is what pyproj's `get_factors(lon, lat).meridian_convergence` returns
+  (checked: research note 27, table 1). Examples: EPSG:2180 at 52° N 20° E (east of its 19° E central
+  meridian): **+0.788**; the same point in UTM 34N (central meridian 21° E): **−0.788**.
+- **Nominal map:** `north_deg` 0 (map up is true north) unless the map is rotated on purpose.
+
+### Map point to latitude and longitude
+**G1, exact (real maps, tools):** PROJ inverse of (E₀ + x, N₀ + y) from `crs` to EPSG:4326 (pyproj
+`Transformer.from_crs(crs, "EPSG:4326", always_xy=True)`).
+
+**G2, local (nominal maps always; real maps where PROJ is not available, such as Unreal):** with θ =
+`north_deg`, φ₀ = `origin_lat`, λ₀ = `origin_lon`, WGS84 a = 6,378,137 m, f = 1/298.257223563, e² = f(2 − f):
+```
+e = x·cos θ + y·sin θ          # metres east of the origin
+n = −x·sin θ + y·cos θ         # metres north of the origin
+W = 1 − e²·sin² φ₀
+M = a(1 − e²) / W^1.5          # meridian radius of curvature at φ₀
+N = a / √W                     # prime-vertical radius at φ₀
+lat = φ₀ + degrees(n / M)
+lon = λ₀ + degrees(e / (N·cos φ₀))
+```
+Doubles are fine: no sim state comes from it. Accuracy, measured against G1 on an 8,192 m map cut from
+EPSG:2180 at 52° N 20° E: 5.1 m at the centre, **13.0 m at the far corner**. With θ = 0 instead of the
+convergence the far corner is 174 m off, which is why `north_deg` is stored. Good enough to pin a map on a
+globe, aim the sun or turn a compass; not for surveying.
+
+### Worked examples
+1. **Map 01, nominal** (`origin` 52.0° N 20.0° E, θ 0). At φ₀ = 52°: M = 6,375,149.74 m, N = 6,391,435.27 m,
+   N·cos φ₀ = 3,934,960.47 m. Village post (512, 520): lat = 52 + degrees(520 / 6,375,149.74) =
+   **52.0046734**, lon = 20 + degrees(512 / 3,934,960.47) = **20.0074551**. North-east corner (1024, 1024):
+   **52.0092031, 20.0149102**.
+2. **Rotated nominal map**, same origin, θ = 30: point (1000, 0) gives e = 866.025, n = −500, so
+   **51.9955063, 20.0126099**.
+3. **Real map** (hypothetical 8,192 m cut, EPSG:2180; the schema caps `size_m` at 4,096 until the 8 km maps arrive): `origin_en` [568629, 459781]. G1 gives
+   `origin_lat` **51.9999985**, `origin_lon` **19.9999985**; the centre (572725, 463877) has convergence
+   **0.8362** = `north_deg`. Centre by G1: 52.0363083, 20.0605416; by G2: 52.0362696, 20.0605031 (5.1 m).
+
+### Who writes it
+- **Terrain pipeline (M2), real maps:** pick the CRS, cut the square on whole metres, write `origin_en`;
+  compute `origin_lat/lon` by G1 rounded to 7 decimals, `north_deg` by pyproj at the centre rounded to 4,
+  `elevation_m` = the height it subtracted, `source` = datasets, dates, licences.
+- **Nominal maps:** a round-number point in the theatre the map stands for, `north_deg` 0, and a `source`
+  saying so. **Map 01:** 52.0° N 20.0° E, 110 m: central Polish lowland, the area of the terrain pipeline
+  shortlist (`tools/terrain/README.md`). Its name and ground stay fictional (ADR-0008); the point is a
+  placement, not a depiction, and moves when the campaign theatre is chosen.
+
+Validator checks the schema cannot make (decimals; for real maps, `origin_lat/lon` and `north_deg` agree with
+`crs` + `origin_en` through pyproj): #303 (lead). Background: `docs/research/27-georeference.md`.
 
 ## Loading a map: rasterisation (sim)
 Steps run in this order. Every number on a cell comes from them, so the sim and any tool that
