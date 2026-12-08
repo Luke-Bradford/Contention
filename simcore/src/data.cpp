@@ -147,6 +147,12 @@ constexpr std::string_view kUnitColumns[] = {"id",
                                              "role"};
 constexpr std::string_view kTerrainColumns[] = {"class", "mult_foot", "mult_wheeled", "mult_tracked"};
 constexpr std::string_view kMobilityColumns[] = {"id", "max_grade_pct"};
+constexpr std::string_view kFormationColumns[] = {"id",          "side_spacing_m",  "back_spacing_m",
+                                                  "lead_s",      "pace_band_m",     "hurry_factor",
+                                                  "ease_factor", "turn_rate_deg_s", "reslot_deg"};
+// Auto has no row (it resolves to wedge), so it has no spelling here.
+constexpr std::pair<std::string_view, Formation> kFormationIds[] = {
+    {"line", Formation::Line}, {"wedge", Formation::Wedge}, {"column", Formation::Column}};
 constexpr std::string_view kFeatureColumns[] = {"id", "mult_foot", "mult_wheeled", "mult_tracked",
                                                 "height_m"};
 
@@ -500,6 +506,59 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         out.tables.terrain.maxGradePct[static_cast<std::size_t>(m)] = grade;
     });
     checkComplete(seen, kMobilities, file, "id", out.errors);
+}
+
+void parseFormationsCsv(std::string_view text, std::string_view file, DataLoadResult& out) {
+    FormationTable table;
+    std::array<bool, kFormationCount> seen{};
+    const std::size_t errorsBefore = out.errors.size();
+    parseTable(text, file, kFormationColumns, out.errors, [&](RowReader& row, std::size_t lineNo) {
+        const Formation f = row.oneOf(0, kFormationIds);
+        FormationRow r;
+        r.sideSpacingM = row.number(1);
+        r.backSpacingM = row.number(2);
+        r.leadS = row.number(3);
+        r.paceBandM = row.number(4);
+        r.hurryFactor = row.number(5);
+        r.easeFactor = row.number(6);
+        r.turnRateDegS = row.number(7);
+        r.reslotDeg = row.number(8);
+        if (!row.ok()) return;
+        auto& done = seen[static_cast<std::size_t>(f)];
+        if (done) {
+            out.errors.push_back(at(file, lineNo) + "duplicate id '" + row.text(0) + "'");
+            return;
+        }
+        done = true;
+        // The schema's ranges (formations.schema.json). Each test is written as !(inside) so a NaN fails.
+        const auto need = [&](bool good, const char* message) {
+            if (!good) out.errors.push_back(at(file, lineNo) + message);
+        };
+        const Scalar side = r.sideSpacingM, back = r.backSpacingM;
+        need(side >= 0 && side <= 20, "side_spacing_m must be between 0 and 20");
+        need(back >= 0 && back <= 20, "back_spacing_m must be between 0 and 20");
+        if (f == Formation::Line) {
+            need(side > 0, "line needs side_spacing_m above 0");
+            need(back == 0, "line needs back_spacing_m 0");
+        } else if (f == Formation::Column) {
+            need(side == 0, "column needs side_spacing_m 0");
+            need(back > 0, "column needs back_spacing_m above 0");
+        } else {
+            need(side > 0, "wedge needs side_spacing_m above 0");
+            need(back > 0, "wedge needs back_spacing_m above 0");
+        }
+        need(r.leadS >= 0 && r.leadS <= 5, "lead_s must be between 0 and 5");
+        need(r.paceBandM > 0 && r.paceBandM <= 10, "pace_band_m must be above 0 and at most 10");
+        need(r.hurryFactor >= 1 && r.hurryFactor <= 2, "hurry_factor must be between 1 and 2");
+        need(r.easeFactor > 0 && r.easeFactor <= 1, "ease_factor must be above 0 and at most 1");
+        need(r.turnRateDegS > 0 && r.turnRateDegS <= 572, "turn_rate_deg_s must be above 0 and at most 572");
+        need(r.reslotDeg >= 0 && r.reslotDeg <= 90, "reslot_deg must be between 0 and 90");
+        table.rows[static_cast<std::size_t>(f)] = r;
+    });
+    for (const auto& [name, f] : kFormationIds)
+        if (!seen[static_cast<std::size_t>(f)])
+            out.errors.push_back(std::string(file) + ": no row for id '" + std::string(name) + "'");
+    if (out.errors.size() == errorsBefore) out.tables.formations = table;
 }
 
 void parseFeaturesCsv(std::string_view text, std::string_view file, DataLoadResult& out) {
@@ -1368,6 +1427,37 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         if (!a.defaultLevel.empty() && !a.level(a.defaultLevel))
             r.fail("ai.default_level", "'" + a.defaultLevel + "' is not an entry of ai.levels");
     }
+    // optics (#423, combat.md 2.6, 2.8 T-OPT-5). The block is optional: absent = no unit listed. The schema's
+    // shape and ranges are checked here too (the World multiplies ranges by these numbers). The unit ids are
+    // checked across files by checkOpticsUnits(), once units.csv is loaded as well.
+    if (const JsonValue* op = doc->find("optics")) {
+        if (op->kind != JsonValue::Kind::Object) {
+            r.fail("optics", "must be an object");
+        } else if (const JsonValue* un = r.object(*op, "units", "optics")) {
+            for (const auto& [id, entry] : un->members) {
+                const std::string path = "optics.units." + id;
+                if (entry.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                for (const auto& member : entry.members)
+                    if (member.first != "spot_range_m" && member.first != "stationary_posture")
+                        r.fail(path, "unknown key '" + member.first + "'");
+                OpticsUnit u{
+                    .id = id, .spotRangeM = r.number(entry, "spot_range_m", path), .stationaryPosture = {}};
+                // Written as !(inside) so that a NaN fails too.
+                if (entry.find("spot_range_m") && !(u.spotRangeM > 0 && u.spotRangeM <= 2000))
+                    r.fail(path + ".spot_range_m", "must be above 0 and at most 2000");
+                if (entry.find("stationary_posture")) {
+                    const Scalar still = r.number(entry, "stationary_posture", path);
+                    if (!(still > 0 && still <= 1))
+                        r.fail(path + ".stationary_posture", "must be above 0 and at most 1");
+                    u.stationaryPosture = still;
+                }
+                c.optics.units.push_back(std::move(u));
+            }
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -1452,7 +1542,8 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     for (const auto& [name, parse] :
          {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
           std::pair{"terrain.csv", &parseTerrainCsv}, std::pair{"features.csv", &parseFeaturesCsv},
-          std::pair{"mobility.csv", &parseMobilityCsv}, std::pair{"combat_rules.json", &parseCombatRulesJson},
+          std::pair{"mobility.csv", &parseMobilityCsv}, std::pair{"formations.csv", &parseFormationsCsv},
+          std::pair{"combat_rules.json", &parseCombatRulesJson},
           std::pair{"props.json", &parsePropsJson}}) { // after combat_rules.json: fills its feature rows
         if (!readFile(dir / name, text)) {
             out.errors.push_back((dir / name).generic_string() + ": cannot open file");
@@ -1460,7 +1551,23 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
         }
         parse(text, name, out);
     }
+    checkOpticsUnits("combat_rules.json", out);
     return out;
+}
+
+void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out) {
+    if (!out.tables.combat) return;
+    const CombatRules& c = *out.tables.combat;
+    for (const OpticsUnit& u : c.optics.units) {
+        const auto fail = [&](const std::string& message) {
+            out.errors.push_back(std::string(fileLabel) + ": optics.units." + u.id + ": " + message);
+        };
+        const auto unit = out.tables.unitIndex(u.id);
+        if (!unit)
+            fail("is not a units.csv id");
+        else if (c.classSight(out.tables.units[*unit].unitClass).air)
+            fail("is an air unit (air units are outside ground spotting)");
+    }
 }
 
 const AiLevel* AiRules::level(std::string_view name) const {
@@ -1694,7 +1801,26 @@ std::uint64_t DataTables::contentHash() const {
         for (Scalar v : {tr.rampOffsetM, tr.boardRadiusM, tr.rampMaxSpeedMps, tr.rampS, tr.intervalS,
                          vd.bailSurviveKnockedOut, vd.bailSurviveBrewedUp})
             h.add(v);
+        // #423 (combat.md 2.8 T-OPT-5): the optics entries, and nothing at all when no unit is listed, so
+        // tables without entries hash exactly as they did before the block existed.
+        if (!c.optics.units.empty()) {
+            h.add(static_cast<std::uint64_t>(c.optics.units.size()));
+            for (const OpticsUnit& u : c.optics.units) {
+                hashString(h, u.id);
+                h.add(u.spotRangeM);
+                h.add(static_cast<std::uint8_t>(u.stationaryPosture.has_value()));
+                if (u.stationaryPosture) h.add(*u.stationaryPosture);
+            }
+        }
     }
+    // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).
+    if (formations)
+        for (const auto& [name, f] : kFormationIds) {
+            const FormationRow& r = formations->row(f);
+            for (Scalar v : {r.sideSpacingM, r.backSpacingM, r.leadS, r.paceBandM, r.hurryFactor,
+                             r.easeFactor, r.turnRateDegS, r.reslotDeg})
+                h.add(v);
+        }
     return h.value();
 }
 

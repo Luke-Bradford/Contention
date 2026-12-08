@@ -356,8 +356,10 @@ struct WorldConfig {
     const std::vector<std::int32_t>* buildingDamage = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
-    // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
-    // Placeholder numbers until they move to data (design follow-up).
+    // Formations (#9). TEST / DATA-LESS FALLBACK, see #469: a World whose data has a formations table
+    // (formations.csv, #104: every loadDataDirectory() run) reads that table and ignores these ten fields.
+    // They apply only to tables built by hand without one and to worlds with no data (unit tests, the
+    // movement benchmark). Spacing in metres.
     Scalar lineSpacing = Scalar(5);          // between neighbours abreast
     Scalar wedgeSpacingSide = Scalar(5);     // per rank, to each side
     Scalar wedgeSpacingBack = Scalar(5);     // per rank, behind the leader
@@ -367,13 +369,13 @@ struct WorldConfig {
     Scalar catchUpSpeedFactor = Scalar(1.25);
     Scalar slowDownSpeedFactor = Scalar(0.75); // ahead of the slot: ease off
     // How fast a moving formation's heading may turn, radians per second (#411): 90 deg/s, so a path's
-    // corner turns the wedge over a second or so instead of swinging every slot in one tick. Placeholder
-    // until it moves to formations data (follow-up issue).
+    // corner turns the wedge over a second or so instead of swinging every slot in one tick. Fallback
+    // (#469), as above: the data's turn_rate_deg_s replaces it.
     Scalar formationTurnRate = Scalar(1.5708);
     // A move order whose direction (leader to target) is more than this far from the squad's heading
     // re-assigns follower slots by nearest man and turns the formation to it at once (#420), as the cosine
-    // of the angle. PLACEHOLDER: 60 deg (lead ruling; 0/45/60/90 measured in the #420 PR); moves to
-    // formations data with #417.
+    // of the angle. 60 deg (lead ruling; 0/45/60/90 measured in the #420 PR). Fallback (#469), as above:
+    // the data's reslot_deg replaces it.
     Scalar formationReslotCos = Scalar(0.5);
     // Vehicles (#13): units whose class drives (vehicleMobility()) use the kinematic mover in vehicle.h.
     // PLACEHOLDER chassis numbers until they move to data (#79). maxSpeed is not set here: it comes per
@@ -397,7 +399,13 @@ struct WorldConfig {
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
 // the right, y metres forward (negative = behind). Slot 0 is the leader at {0, 0}. Followers fill slots
 // 1, 2, ... in member order; Line and Wedge alternate right, left, further right, ...
+// `row` is the formation's own row (FormationTable::row(formation)).
+Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row);
+// The same from WorldConfig's fallback numbers (#469).
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& config);
+// WorldConfig's fallback formation numbers as a table (degrees left 0: the World takes the fallback turn
+// rate and re-slot cosine from the config directly).
+FormationTable fallbackFormations(const WorldConfig& config);
 
 class World {
   public:
@@ -458,6 +466,11 @@ class World {
         const Tick until = spottedUntil(p, i);
         return until != kNeverTick && until >= tick_;
     }
+    // Recon optics (#423, combat.md 2.6): how far soldier i sees as an observer, in metres: its unit's listed
+    // optics.units spot_range_m, else its class's spot_range_m, times garrison.elevated_spot_mult while it
+    // holds an upper-storey slot. The same value spotting and the mortar's observed check use, so the HUD's
+    // sight ring can draw it. 0 for an air unit and without combat rules. Pure read.
+    Scalar soldierEye(std::uint32_t i) const;
     // Tick of soldier i's last shot, or kNeverTick.
     Tick soldierLastShotTick(std::uint32_t i) const { return lastShotTick_[i]; }
     // Squad of the target of soldier i's last shot, or kNoSquad (#119, orders.md 4.1 rule 4: return fire).
@@ -629,7 +642,9 @@ class World {
     bool hasLivingMember(const Squad& s) const;
     // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
-    UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
+    UnitClass classOf(std::uint32_t soldier) const;  // a generic soldier counts as infantry
+    Scalar spotPosture(std::uint32_t soldier) const; // combat.md 2.1, 2.6 posture(T); needs rules_
+    const FormationRow& formationRow(const Squad& s) const { return formations_.row(s.formation); }
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
     // Vehicle damage (#149, vehicles.md 8). armoured(): the target's class is a key of vehicle_damage.crew
     // (false without the rules: the built armour step). shaken(): tick() < shakenUntil_.
@@ -868,6 +883,15 @@ class World {
     // once from the hashed data (not hashed itself).
     std::vector<std::uint32_t> aboard_;
     std::vector<std::uint32_t> seatsOf_;
+    // Recon optics (#423, combat.md 2.6) by unit index, resolved once from the hashed data (not hashed
+    // themselves): a unit's listed spot range and stationary posture, 0 = not listed. Both empty when no
+    // unit is listed.
+    std::vector<Scalar> opticsEye_, opticsStill_;
+    // Formations (#104), resolved once and not hashed: the data's table (hashed through contentHash), else
+    // WorldConfig's fallback (#469). By formationIndex(): the largest turn of the heading in one tick,
+    // radians, and the cosine of the re-slot angle.
+    FormationTable formations_;
+    std::array<Scalar, kFormationCount> formationTurnStep_{}, formationReslotCos_{};
     // Slot scratch (not hashed): one building's slots in a squad's slot order (6.2), rebuilt on every use.
     struct SlotRef {
         CellXY cell{};

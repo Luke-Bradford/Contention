@@ -86,6 +86,11 @@ struct WorldTestAccess {
         w.addShellCloud(weapon, r, cell, start);
     }
     static void setMoved(World& w, std::uint32_t i, bool moved) { w.moved_[i] = moved ? 1 : 0; }
+    // Recon optics (#423, combat.md 2.8 T-OPT-3): posture(T) as the next spotting pass would read it, the
+    // tick of a soldier's last shot, and a squad's pace, each alone.
+    static Scalar posture(const World& w, std::uint32_t i) { return w.spotPosture(i); }
+    static void setLastShot(World& w, std::uint32_t i, Tick t) { w.lastShotTick_[i] = t; }
+    static void setPace(World& w, std::uint32_t squad, MovePace p) { w.squads_[squad].pace = p; }
     // 5.2's p, the same function the blast draws against.
     static Scalar blastChance(const World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at) {
         return w.blastHitChance(j, *w.heRule(weapon), at);
