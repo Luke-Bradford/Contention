@@ -217,9 +217,12 @@ def combat_rules_errors(doc: dict, terrain_classes: list[str], unit_classes: lis
 DIRECT_FIRE_KINDS = ("small_arms", "mg", "cannon", "atgm")
 
 
-def vehicle_damage_errors(doc: dict, weapon_kind: dict[str, str], faction_ids: set[str] | None) -> list[str]:
+def vehicle_damage_errors(doc: dict, weapon_kind: dict[str, str], faction_ids: set[str] | None,
+                          units: dict[str, dict] | None = None) -> list[str]:
     """Cross-checks on combat_rules.json `vehicle_damage` (#136, vehicles.md §8; #148). `faction_ids` is
-    None when factions.json failed its schema: check 4a is skipped rather than reporting every faction."""
+    None when factions.json failed its schema: check 4a is skipped rather than reporting every faction.
+    `units` maps each units.csv id to its row (load_rows keeps schema-invalid rows, so fields are read with
+    .get); check 4b (#152, after the crew rows of #150) runs only when it and `faction_ids` are given."""
     errors: list[str] = []
     where = "combat_rules.json: vehicle_damage"
     vd = doc["vehicle_damage"]
@@ -241,6 +244,33 @@ def vehicle_damage_errors(doc: dict, weapon_kind: dict[str, str], faction_ids: s
             errors.append(f"{where}.crew_units has no entry for faction '{missing}'")
         for extra in sorted(set(vd["crew_units"]) - faction_ids):
             errors.append(f"{where}.crew_units: '{extra}' is not a faction")
+    # 4b needs known factions too: it judges only entries 4a accepts and crew rows whose faction has an entry,
+    # so one wrong key is reported once (by 4a), not again as a bad or unnamed crew row.
+    if units is not None and faction_ids is not None:                                    # 4b
+        largest_crew = max(vd["crew"].values(), default=0)
+        listed = {f: uid for f, uid in vd["crew_units"].items() if f in faction_ids}
+        for faction, uid in listed.items():
+            label = f"{where}.crew_units.{faction}: '{uid}'"
+            if uid not in units:
+                errors.append(f"{label} is not a units.csv id")
+                continue
+            u = units[uid]
+            if u.get("faction") != faction:
+                errors.append(f"{label} belongs to faction '{u.get('faction')}', not '{faction}'")
+            if u.get("class") != "infantry":
+                errors.append(f"{label} has class '{u.get('class')}', not 'infantry'")
+            if u.get("role") != "crew":
+                errors.append(f"{label} has role '{u.get('role')}', not 'crew'")
+            size = u.get("size")
+            if not isinstance(size, int) or size < largest_crew:
+                errors.append(f"{label} has size {size}, below the largest crew ({largest_crew})")
+            first = (u.get("weapons") or [None])[0]
+            if weapon_kind.get(first) not in DIRECT_FIRE_KINDS:
+                errors.append(f"{label}: first weapon '{first}' is not a direct-fire weapon")
+        named = set(listed.values())
+        for uid in sorted(uid for uid, u in units.items()
+                          if u.get("role") == "crew" and u.get("faction") in listed and uid not in named):
+            errors.append(f"units.csv: '{uid}' has role 'crew' but is not named in {where}.crew_units")
     if not vd["front_half_arc_deg"] + vd["rear_half_arc_deg"] < 180:                     # 5
         errors.append(f"{where}: front_half_arc_deg + rear_half_arc_deg must be below 180 (no side arc left)")
     if not vd["bail_survive"]["brewed_up"] <= vd["bail_survive"]["knocked_out"]:          # 6
@@ -770,7 +800,7 @@ def main() -> int:
             load_schema("terrain.schema.json")["properties"]["class"]["enum"],
             load_schema("units.schema.json")["properties"]["class"]["enum"]))
         errors.extend(vehicle_damage_errors(rules_doc, {w["id"]: w.get("kind") for w in weapons},
-                                            faction_ids if factions_ok else None))
+                                            faction_ids if factions_ok else None, {u["id"]: u for u in units}))
         errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
         errors.extend(ai_errors(rules_doc))
