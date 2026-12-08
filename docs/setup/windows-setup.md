@@ -31,7 +31,8 @@ editor symbols).
   sign in and install **Unreal Engine 5.8** (Library → Engine Versions → +) onto a big drive.
   In Options, tick *Editor symbols for debugging* (large, but makes crash logs useful).
 - [ ] **Python 3.12+** from python.org (tick "Add to PATH"). Then:
-  `pip install jsonschema`
+  `pip install jsonschema==4.23.0 pyproj==3.8.0` (the versions CI pins in `.github/workflows/data.yml`;
+  `tools/data/validate.py` needs pyproj to check a real map's georeference, #303)
 - [ ] **P4V** (Perforce visual client; also installs `p4` and P4Admin) from
   perforce.com/downloads, or `winget install --id Perforce.P4V --exact`.
 - [ ] Clone the repo:
