@@ -319,12 +319,17 @@ def main() -> int:
 
     # Terrain rules (#20) and formations (#76, #102; Auto has no row): one row per enum value, so the
     # sim never falls back to a default it would have to hard-code.
-    rule_tables = [load_complete_table(csv_name, schema_name, key, errors)
-                   for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
-                                                      ("mobility.csv", "mobility.schema.json", "id"),
-                                                      ("formations.csv", "formations.schema.json", "id"))]
+    rule_tables, table_ok = [], []
+    for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
+                                       ("mobility.csv", "mobility.schema.json", "id"),
+                                       ("formations.csv", "formations.schema.json", "id")):
+        before = len(errors)
+        rule_tables.append(load_complete_table(csv_name, schema_name, key, errors))
+        table_ok.append(len(errors) == before)
     rule_counts = [len(t) for t in rule_tables]
-    mult_foot = {r["class"]: r["mult_foot"] for r in rule_tables[0]}
+    # Door cells (garrison and dressing checks) need every terrain class's mult_foot: with a partial table they
+    # would report doors that are not wrong, so those checks wait for a clean terrain.csv (#254 review).
+    mult_foot = {r["class"]: r["mult_foot"] for r in rule_tables[0]} if table_ok[0] else None
 
     for u in units:
         if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
@@ -385,7 +390,7 @@ def main() -> int:
         if map_schema_errors:
             continue
         errors.extend(map_checks.map_errors(m, folder.name))
-        if not rules_schema_errors:  # garrison rules give floors and capacity (buildings.md §3)
+        if not rules_schema_errors and mult_foot is not None:  # garrison rules give floors and capacity
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
         # Dressing plan (#244, #252): optional, presentation only, but it must name real map entries and doors.
         if (folder / "dressing.json").is_file():
@@ -394,7 +399,7 @@ def main() -> int:
                 d_errors = [f"maps/{folder.name}/dressing.json: {'/'.join(map(str, e.path))}: {e.message}"
                             for e in Draft202012Validator(load_schema("dressing.schema.json")).iter_errors(dressing)]
                 errors.extend(d_errors)
-                if not d_errors:
+                if not d_errors and mult_foot is not None:
                     errors.extend(map_checks.dressing_errors(dressing, folder.name, m, mult_foot))
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1
