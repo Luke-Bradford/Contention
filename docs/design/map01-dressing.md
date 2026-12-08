@@ -131,7 +131,8 @@ Trees in the open (`tree_birch`, `tree_lime_avenue`, `tree_yard`, `tree_fruit`) 
 
 ### 2.7 The camera must still see the men
 - Outside the woods, deciduous trees are bare (late autumn), so their crowns barely hide anything.
-- Pines keep a dense crown, and oaks keep dry leaves. Over a spotted unit the canopy must not hide the
+- Pines keep a dense crown, oaks keep dry leaves, and even bare broad crowns (yard trees, the avenue) thicken
+  at a steep camera angle. Over a spotted unit **any** crown must not hide the
   unit or its icon at tactical zoom (crown fade or cut-out near units or under the cursor). Technique:
   Unreal lane.
 
