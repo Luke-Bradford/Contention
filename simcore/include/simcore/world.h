@@ -235,6 +235,28 @@ struct BreachGap {
     friend bool operator==(const BreachGap&, const BreachGap&) = default;
 };
 
+// Why a missile in flight never struck (vehicles.md 10.5 step 3). Carried by MissileLost; append only.
+enum class MissileLostReason : std::uint8_t {
+    Target = 0,   // the target died (or went aboard a carrier) before impact
+    Guidance = 1, // command guidance: the shooter died (or went aboard), or his line to the target is blocked
+    Smoke = 2,    // fire-and-forget: the line from the launch point is blocked and the seeker lost the target
+};
+inline constexpr std::size_t kMissileLostReasonCount = 3;
+
+// One missile between launch and impact (vehicles.md 10.5 step 2). Sim state, hashed when there is any. It
+// outlives its shooter (kill credit stays his) and its target.
+struct MissileInFlight {
+    std::uint32_t shooter = 0; // soldier index
+    std::uint32_t target = 0;  // soldier index
+    std::uint32_t weapon = 0;  // index into DataTables::weapons; always a missiles.weapons row
+    Vec2 launch{};             // L: the shooter's position at launch
+    bool elevated = false; // the shooter was on an upper floor at launch (buildings.md 7.2: the line from L)
+    Scalar hitChance = 0;  // p: the built hit chance at launch (combat.md 3.3)
+    Tick impactTick = 0;   // resolves at the start of the shooting step of this tick
+
+    friend bool operator==(const MissileInFlight&, const MissileInFlight&) = default;
+};
+
 // One smoke cloud (combat.md 6.2). Sim state, hashed. `centre` is a grid cell (it may lie outside the grid
 // only in a World without one, where clouds cover nothing). rc, buildTicks, lifeTicks and fadeTicks come from
 // the source's data when the cloud is made (build, life and fade at least 1 tick).
@@ -352,7 +374,12 @@ enum class CombatEventType : std::uint8_t {
     // blast opens a gap. The blast itself is an Impact (`weapon` = breach.weapon, `at` = A's centre, not
     // `indirect`) with its Hits and Kills. OrderDropped also covers a refused or abandoned Breach.
     ChargePlaced,
-    Breached
+    Breached,
+    // Missiles (#384, vehicles.md 10.5): a missile's Shot is its launch; MissileLost (`shooter`, `target`,
+    // `weapon`, `missileLost` = why) when it reaches its impact tick and does not strike. One that strikes
+    // gives Hit (then Bounce / Penetration, CoverHit) on the impact tick as an instant shot does on the
+    // launch tick; one that misses its hit roll gives nothing (it is then simply gone from missiles()).
+    MissileLost
 };
 
 struct CombatEvent {
@@ -377,6 +404,7 @@ struct CombatEvent {
     CellXY cell{};                                     // ChargePlaced, Breached: the aim cell A
     std::uint32_t cells = 0;                           // Breached: gap cells
     Tick blastTick = 0;                                // ChargePlaced
+    MissileLostReason missileLost = MissileLostReason::Target; // MissileLost
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -660,6 +688,13 @@ class World {
     const std::vector<BreachGap>& breaches() const { return breaches_; }
     bool isBreachedCell(CellXY c) const;
 
+    // Missiles (#384, vehicles.md 10.5), pure reads. missiles(): every missile in flight, in launch order
+    // (the presentation draws each from its launch point toward its target until impactTick).
+    // weaponMissile(w): weapon w's missiles.weapons row, or nullptr when it resolves at once (always nullptr
+    // without the missiles rules).
+    const std::vector<MissileInFlight>& missiles() const { return missiles_; }
+    const MissileWeaponRule* weaponMissile(std::uint32_t weapon) const;
+
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
@@ -707,7 +742,8 @@ class World {
     void updateSpotting();
     void updateCombat();
     // `focus` is the shooter's squad's focusSquad (kNoSquad = none): its nearest allowed member wins.
-    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint32_t focus);
+    // `minRangeSq`: a missile's squared arming distance (vehicles.md 10.5 rule 1), 0 for every other weapon.
+    std::uint32_t findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq, std::uint32_t focus);
     // orders.md 4.1 rule 4: under ReturnFire, T must have shot at the shooter's squad within return_fire_s.
     bool returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const;
     void clearDeadFocus();              // tick step 4, after targets (orders.md 4.3)
@@ -719,6 +755,18 @@ class World {
     Scalar spotPosture(std::uint32_t soldier) const; // combat.md 2.1, 2.6 posture(T); needs rules_
     const FormationRow& formationRow(const Squad& s) const { return formations_.row(s.formation); }
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
+    // combat.md 3.3 from the hit roll on, for a shot of `weapon` by `shooter` that comes from `from`: u1
+    // against `p`; on a hit u2 when `cover` can be struck; then Hit and the armour step (vehicles.md 8.4 for
+    // an armoured target, its facing seen from `from`). An instant shot calls it at once with the shooter's
+    // position; a missile calls it at impact with its launch point.
+    void resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32_t weapon, Scalar p,
+                     const CoverEffect& cover, Vec2 from);
+    // Missiles (#384, vehicles.md 10.5); in missile.cpp.
+    // Rule 2: the missile joins missiles_ (launch order) with hit chance `p`; no draw.
+    void launchMissile(std::uint32_t shooter, std::uint32_t target, std::uint32_t weapon, Scalar distance,
+                       Scalar p);
+    void resolveMissiles();                       // rule 3: the missiles due this tick, in launch order
+    void missileImpact(const MissileInFlight& m); // rule 3 for one missile
     // Vehicle damage (#149, vehicles.md 8). armoured(): the target's class is a key of vehicle_damage.crew
     // (false without the rules: the built armour step). shaken(): tick() < shakenUntil_.
     bool armoured(std::uint32_t soldier) const;
@@ -1104,6 +1152,12 @@ class World {
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;
+    // Missiles (#384, vehicles.md 10.5). missileRuleOf_[weapon]: its index in missiles.weapons, kNoWeapon
+    // for a weapon that resolves at once (resolved like heRuleOf_; empty without the missiles rules).
+    // missiles_: in flight, in launch order; hashed only when not empty.
+    std::vector<std::uint32_t> missileRuleOf_;
+    std::vector<MissileInFlight> missiles_;
+
     std::vector<CombatEvent> events_; // last step only
 };
 

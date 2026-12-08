@@ -1,0 +1,78 @@
+# Hero asset pipeline (ADR-0012, #479)
+
+How every environment and vehicle asset is built from now on. Code: `tools/art/pipeline/`. First asset
+through it: the panel apartment block (`panel_block_kit.py`). Outputs never go into git (ADR-0009); they go to
+`D:\build\462-assets\`, which the Unreal street level imports.
+
+## The method in six steps
+1. **Model it.** Real geometry in metres with `assetlib.MeshBuilder`: boxes, slabs with openings, tubes. A
+   reveal, a frame, a sill, a rail is geometry, never a picture of one. Use `Facade` (in the panel kit) when the
+   same detail goes on several sides.
+2. **Unwrap for masks, then bevel.** `unwrap_mask_uv()` gives every face its own rectangle on one UV set;
+   `bevel()` then rounds every hard edge. In that order: unwrapping a bevelled mesh spends the texture on
+   slivers. Faces nobody sees (unlit interiors) are passed as `skip_layers` and get no texels.
+3. **Bake three masks** with `bake_masks()`: R ambient occlusion, G edge wear, B grime (ground splash, rain
+   streaks, blotches, and drips under anything that overhangs within 1.2 m).
+4. **Surfaces are layers** (`assetlib.Layer`): a CC0 tiling set projected in object space, a tint, and how
+   much dirt and wear it takes. No painting and no per-asset albedo by hand. Variation comes from several
+   layers of the same surface (panels cast in different batches) chosen with the asset's seed.
+5. **Render at the game cameras** (`render()`): about 150 m at RTS pitch, and a close shot. Overcast sky.
+6. **Compare** with `compare_sheet.py`: the renders beside the reference, with luminance, saturation and
+   dark-pixel share for each. Write down the visible gaps, fix the biggest, run again. Then a fresh reviewer
+   agent that sees only the sheet names the gaps it sees. Only then is the PO asked to look.
+
+## Commands
+```powershell
+# full run: masks, previews, baked textures, FBX + LOD, manifest entry (about 4.5 min on CPU, 4K masks)
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out D:/build/462-assets `
+    --place=-42,78,0 --preview D:/build/479/v7
+
+# fast look at geometry and layers only (about 45 s)
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --out D:/build/462-assets --no-bake --preview D:/build/479/try
+
+# whole pipeline on a tiny block, as a smoke test after changing the library (about 15 s)
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --id smoke_block --out D:/build/479/smoke `
+    --bays 3 --storeys 2 --mask-size 1024
+
+python tools/art/pipeline/compare_sheet.py --ref D:/Tools/refs/2026-12-07_concept_overview.png `
+    --crop 60,95,420,350 --render D:/build/479/v7/panel_block_a_rts.png --out D:/build/479/v7/compare.png
+```
+Start Blender at below-normal priority on the home server (`Start-Process -PassThru`, then
+`.PriorityClass = 'BelowNormal'`). Rendering and baking are on CPU (GPU volume fault, STATUS 2026-12-06).
+
+## What is handed to Unreal
+`D:\build\462-assets\manifest.json` (format fixed by the lead on #462) lists each asset: FBX and LOD, metres,
+Z up, pivot at the base centre, and four textures on UV0: `bc` (albedo with dirt and wear baked in), `n`
+(tangent normal, OpenGL), `orm` (AO, roughness, metallic), `masks` (R wear, G dirt, B wetness, none yet).
+
+Next to it, `<id>/<id>.json` carries the layer list and `masks_aeg.png` (AO, edge, grime). That is the better
+route for big buildings: a master material that samples the CC0 sets world-aligned and applies the masks keeps
+full texel density at the close camera, where one baked albedo for a 45 m block is about 46 px/m.
+
+## Measured on the panel block (2026-12-08, home server, CPU, low priority)
+| Stage | Time |
+| --- | --- |
+| build + unwrap + bevel | 3 s |
+| mask bake, 4K | 149 s |
+| two previews, 1280 × 720, 48 samples | 48 s |
+| texture bake, 4K | 57 s |
+
+397,876 triangles (meant for Nanite; the LOD is a quarter of that), 20 layers, 45.4 × 12.4 × 26.7 m.
+
+## Lessons already paid for
+- A new UV layer starts every face on the full 0..1 square. Faces left out of the unwrap must have their UVs
+  set to zero, or they bake over the whole atlas. Found by measuring UV area (sum was 1,686 instead of under 1),
+  after two wrong guesses at the cause.
+- An argument that starts with a minus needs the `--place=-42,78,0` form.
+- Check a baked mask by looking at it before tuning any shader that reads it.
+
+## Gaps on the panel block (v7), biggest first
+1. Intact only. The reference is a fought-over street: no shell holes, collapsed corners, burnt-out flats
+   with soot above the openings, rubble. This is the next piece of work (damage states as geometry, soot as a
+   proximity bake into the dirt mask).
+2. Too bright and too grey against the reference (luminance +0.16 at RTS distance, saturation -0.10): part
+   lighting and grade (the Unreal lane's), part albedo. Needs warmer, darker concrete and rust runs.
+3. Glass is one flat reflector. Needs broken panes, boarded windows, and depth behind the glass.
+4. No ground contact: no kerb, apron, cellar steps, bins, cables to the next block.
+5. Texels are spent on hidden faces (panel backs): cull them before the unwrap.
+6. One block shape. The street also needs `panel_block_b` (a different seed and bay pattern) and the corner house.
