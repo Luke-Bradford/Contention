@@ -28,8 +28,9 @@ namespace simcore {
 inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
 inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 
-struct ScenarioSide; // map.h
-struct MapBuilding;  // map.h
+struct ScenarioSide;  // map.h
+struct MapBuilding;   // map.h
+class SnapshotReader; // snapshot.h
 
 // A squad's garrison state (buildings.md 2). Stored value; append only.
 enum class GarrisonState : std::uint8_t {
@@ -128,6 +129,10 @@ struct Squad {
     MovePace exitPace = MovePace::Normal;
     Formation exitFormation = Formation::Auto;
     bool exitStarted = false;
+
+    // Every field: a save game round-trips squads exactly (#265). A new field also goes in
+    // World::saveSnapshot / readSnapshot (snapshot.cpp); the round-trip test compares squads with this.
+    friend bool operator==(const Squad&, const Squad&) = default;
 };
 
 // A garrisoned soldier's slot (buildings.md 1, 12): a facade cell of `building` on `floor` (0 = ground).
@@ -265,6 +270,9 @@ struct CombatEvent {
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
 inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
 
+// A save game (#265) carries the World's state but not this: loadSnapshot() takes the same config again
+// (its seed comes from the snapshot). A new tunable below must join configFingerprint() in snapshot.cpp, so
+// a snapshot refuses to load under other numbers.
 struct WorldConfig {
     std::uint64_t seed = 0;
     // Balance tables for typed spawns and direct fire. Not owned: must outlive the World. Null = no
@@ -484,10 +492,24 @@ class World {
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
+    // Save games (#265, snapshot.h; in snapshot.cpp). saveSnapshot(): every piece of state between two
+    // steps (all of stateHash() and the rest that decides later steps: queued commands, the replay, the path
+    // search in progress, per-soldier carry-overs), as a versioned blob. loadSnapshot(bytes, config): a World
+    // that steps on exactly as the saved one would, given the same WorldConfig it was made with (data, grid,
+    // victory, sides, buildings, building damage and tunables; config.seed is ignored, the snapshot has it).
+    // nullopt for another version, a config whose fingerprints differ, or a truncated / corrupt blob.
+    // events() starts empty (they belong to the step before the save). Commanders and Delegations are saved
+    // separately (commander.h, delegation.h).
+    std::vector<std::uint8_t> saveSnapshot() const;
+    static std::optional<World> loadSnapshot(std::span<const std::uint8_t> bytes, const WorldConfig& config);
+
   private:
     // Tests set up suppression scenarios (combat.md 4.6: "set a soldier's value to 70") through this; it
     // is defined only in the test sources. Never use it from game code: state changes come from Commands.
     friend struct WorldTestAccess;
+
+    // loadSnapshot's body on a World freshly built from the config: false on any mismatch or bad value.
+    bool readSnapshot(SnapshotReader& in);
 
     void applyCommands();
     void apply(const Command& cmd);
@@ -657,7 +679,8 @@ class World {
     Rng rng_;
     Tick tick_ = 0;
 
-    // Soldiers (structure of arrays).
+    // Soldiers (structure of arrays). A save game (#265) writes every per-soldier array below, scratch
+    // included: a new one joins World::saveSnapshot / readSnapshot (snapshot.cpp).
     std::vector<Scalar> posX_, posY_;
     std::vector<Scalar> goalX_, goalY_;
     std::vector<Scalar> headX_, headY_; // facing, unit vector (vehicles turn it; infantry keep spawn's)

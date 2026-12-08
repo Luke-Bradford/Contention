@@ -17,6 +17,8 @@
 // simcore::Delegation (delegation.h).
 
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <vector>
 
 #include "simcore/command.h"
@@ -27,6 +29,8 @@
 namespace simcore {
 
 class World;
+class SnapshotWriter; // snapshot.h
+class SnapshotReader;
 
 inline constexpr std::uint32_t kNoPoint = UINT32_MAX;
 
@@ -161,6 +165,15 @@ class Commander {
     // Ticks between thinks and the think offset (4.1).
     Tick thinkTicks() const { return thinkTicks_; }
     Tick thinkOffset() const { return thinkOffset_; }
+
+    // Save games (#265, snapshot.h; in snapshot.cpp). Everything stateHash() covers plus the outbox and the
+    // last think's intent(), so a loaded commander updates exactly as the saved one would. The level is not
+    // stored: loadSnapshot() takes the same AiLevel again and refuses another (nullopt), or a bad blob.
+    std::vector<std::uint8_t> saveSnapshot() const;
+    static std::optional<Commander> loadSnapshot(std::span<const std::uint8_t> bytes, const AiLevel& level);
+    // The same without the blob header, for Delegation's snapshot.
+    void save(SnapshotWriter& out) const;
+    static std::optional<Commander> load(SnapshotReader& in, const AiLevel& level);
 
   private:
     using Kind = AiSquadKind;

@@ -26,6 +26,7 @@ add_library(simcore
     src/path.cpp
     src/scenario.cpp
     src/smoke.cpp
+    src/snapshot.cpp
     src/vehicle.cpp
     src/victory.cpp
     src/world.cpp
@@ -82,6 +83,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_rng.cpp
         tests/test_scenario.cpp
         tests/test_smoke.cpp
+        tests/test_snapshot.cpp
         tests/test_world.cpp
         tests/test_formation.cpp
         tests/test_garrison.cpp
@@ -118,6 +120,18 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DEXPECT_EXIT=0
             "-DEXPECT=smoke [1-9][0-9]* dropped" -P ${SIMCLI_CHECK})
+        # Save games (#265): a run saved and loaded back mid-way ends on the same hash as the plain run. The
+        # battle (paths, cover, suppression), the village garrison under mortar fire (garrisons, rounds,
+        # building damage) and AI vs a delegated player (commanders, Delegation groups and held commands).
+        set(SIMCLI_SNAPSHOT_CHECK ${CMAKE_CURRENT_SOURCE_DIR}/tests/simcli_snapshot_check.cmake)
+        add_test(NAME simcli_snapshot_battle COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|4800|--advance-to|512,520|--smoke-at|600" -DAT=1500
+            -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_snapshot_village COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--village|2|--ticks|9600" -DAT=5000 -P ${SIMCLI_SNAPSHOT_CHECK})
+        add_test(NAME simcli_snapshot_delegate COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|6000|--ai|1|--delegate|0:1,2,4,6:village" -DAT=2410
+            -P ${SIMCLI_SNAPSHOT_CHECK})
         add_test(NAME simcli_smoke_needs_advance COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--smoke-at|600" -DEXPECT_EXIT=2
             "-DEXPECT=--smoke-at needs --advance-to" -P ${SIMCLI_CHECK})
@@ -135,17 +149,27 @@ if(SIMCORE_BUILD_TESTS)
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|1|--ai-level|hard" -DEXPECT_EXIT=2
             "-DEXPECT=--ai-level hard: no such level" -P ${SIMCLI_CHECK})
         # Delegation (#317, delegation.md 8): ADC hands squads 1, 2, 4 and 6 to group A1 with Take(village)
-        # against the EDP commander. A bad point, a bad list or a player also in --ai exits 2.
+        # against the EDP commander. A bad point, a bad list or a player also in --ai exits 2, and the message
+        # names the check that failed (#350).
         add_test(NAME simcli_delegate COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|200|--ai|1|--delegate|0:1,2,4,6:village" -DEXPECT_EXIT=0
             "-DEXPECT=delegate 0: g1@1 groups 1 hash [0-9a-f]+" -P ${SIMCLI_CHECK})
         set(k 0)
-        foreach(bad 0:1:nowhere 0::village 1:1:village 0:1:village@x 0:1)
+        foreach(case "0:1:nowhere=no point 'nowhere' in the scenario" "0::village=need P:S,S"
+                     "1:1:village=player 1 is also in --ai" "0:1:village@x=need P:S,S" "0:1=need P:S,S")
             math(EXPR k "${k} + 1")
+            string(FIND "${case}" "=" eq)
+            string(SUBSTRING "${case}" 0 ${eq} bad)
+            math(EXPR eq "${eq} + 1")
+            string(SUBSTRING "${case}" ${eq} -1 why)
             add_test(NAME simcli_delegate_rejects_${k} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--ai|1|--delegate|${bad}" -DEXPECT_EXIT=2
-                "-DEXPECT=--delegate [^\n]*: need --scenario with victory points" -P ${SIMCLI_CHECK})
+                "-DEXPECT=--delegate ${bad}: ${why}" -P ${SIMCLI_CHECK})
         endforeach()
+        # No victory points: the plain map run has no scenario.
+        add_test(NAME simcli_delegate_rejects_novictory COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=${SIMCLI_MAP01_ARGS}|--ticks|1|--delegate|0:1:village"
+            -DEXPECT_EXIT=2 "-DEXPECT=--delegate 0:1:village: need --scenario with victory points" -P ${SIMCLI_CHECK})
         foreach(bad 1024,520 512 -1,5 a,b)
             add_test(NAME simcli_advance_rejects_${bad} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
                 "-DARGS=${SIMCLI_MAP_ARGS}|--ticks|1|--advance-to|${bad}" -DEXPECT_EXIT=2

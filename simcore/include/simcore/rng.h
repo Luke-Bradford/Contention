@@ -52,6 +52,11 @@ class Rng {
     bool chance(float p) { return unit() < p; }
 
     const std::uint64_t* state() const { return s_; }
+    // Restore a state() read earlier (a save game, #265). Not a seed: the four words are used as they are.
+    void setState(const std::uint64_t (&s)[4]) {
+        for (int k = 0; k < 4; ++k)
+            s_[k] = s[k];
+    }
 
   private:
     static std::uint64_t rotl(std::uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }

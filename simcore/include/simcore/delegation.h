@@ -14,6 +14,7 @@
 // never both.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -85,6 +86,13 @@ class Delegation {
     std::vector<DelegationGroup> groups() const;
     // Events of the last update() (delegation.md 8).
     const std::vector<DelegationEvent>& events() const { return events_; }
+
+    // Save games (#265, delegation.md 3.4; in snapshot.cpp): the player, match seed and every group with its
+    // commander's whole state (Commander::save), so a loaded Delegation resumes with the AI still running.
+    // loadSnapshot() takes the same AiLevel again and refuses another (nullopt), or a bad blob. events() and
+    // lastRefusal() start empty (they belong to the last update and hand-over before the save).
+    std::vector<std::uint8_t> saveSnapshot() const;
+    static std::optional<Delegation> loadSnapshot(std::span<const std::uint8_t> bytes, const AiLevel& level);
 
   private:
     struct Group {

@@ -6,7 +6,12 @@
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
-//          P:S,S,...:POINT[@TICK]]...
+//          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK]
+//
+// --snapshot-at TICK (#265) saves the World, every commander and every Delegation between two steps when the
+// World reaches TICK, loads them back and runs on with the loaded ones. It prints "snapshot at T bytes N same
+// hash" (N = all blobs together), so any run's final hash with it must equal the run without it. Exit 1 if
+// a snapshot does not load back.
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
@@ -190,7 +195,7 @@ int main(int argc, char** argv) {
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
-    std::optional<std::uint32_t> smokeAt;
+    std::optional<std::uint32_t> smokeAt, snapshotAt;
     std::optional<std::string> aiArg, aiLevel;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
@@ -212,6 +217,8 @@ int main(int argc, char** argv) {
             advanceTo = argv[i + 1];
         else if (!std::strcmp(k, "--smoke-at"))
             smokeAt = std::uint32_t(v);
+        else if (!std::strcmp(k, "--snapshot-at"))
+            snapshotAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--ai"))
             aiArg = argv[i + 1];
         else if (!std::strcmp(k, "--ai-level"))
@@ -354,26 +361,32 @@ int main(int argc, char** argv) {
     };
     std::vector<Handover> handovers;
     for (const std::string& a : delegateArgs) {
-        const auto d = parseDelegate(a);
-        std::optional<std::uint32_t> point;
-        for (std::uint32_t p = 0; d && victory && p < victory->points.size(); ++p)
-            if (victory->points[p].id == d->point) point = p;
-        const bool ai = d && std::find(aiPlayers.begin(), aiPlayers.end(), d->player) != aiPlayers.end();
-        if (!d || !point || ai || !tables->combat || !tables->combat->ai.level(aiLevel.value_or(""))) {
-            std::fprintf(stderr,
-                         "--delegate %s: need --scenario with victory points, P:S,S,...:POINT[@TICK] with a "
-                         "point id, P not in --ai, and a valid --ai-level\n",
-                         a.c_str());
+        // #350: one message per failed check, in this order; every one exits 2.
+        const auto reject = [&](const std::string& why) {
+            std::fprintf(stderr, "--delegate %s: %s\n", a.c_str(), why.c_str());
             return 2;
-        }
+        };
+        const auto d = parseDelegate(a);
+        if (!d) return reject("need P:S,S,...:POINT[@TICK]");
+        if (!victory || victory->points.empty()) return reject("need --scenario with victory points");
+        std::optional<std::uint32_t> point;
+        for (std::uint32_t p = 0; p < victory->points.size(); ++p)
+            if (victory->points[p].id == d->point) point = p;
+        if (!point) return reject("no point '" + d->point + "' in the scenario");
+        if (std::find(aiPlayers.begin(), aiPlayers.end(), d->player) != aiPlayers.end())
+            return reject("player " + std::to_string(d->player) + " is also in --ai");
+        if (!tables || !tables->combat || !tables->combat->ai.level(aiLevel.value_or("")))
+            return reject("need --data with AI levels and a valid --ai-level");
         handovers.push_back({.arg = *d, .point = *point});
     }
-    World w({.seed = seed,
-             .data = tables,
-             .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
-             .victory = victory,
-             .sides = scenario ? &scenario->sides : nullptr,
-             .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr});
+    const WorldConfig worldConfig{.seed = seed,
+                                  .data = tables,
+                                  .grid = loadedMap.map ? &loadedMap.map->grid
+                                                        : (openGrid ? &*openGrid : nullptr),
+                                  .victory = victory,
+                                  .sides = scenario ? &scenario->sides : nullptr,
+                                  .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr};
+    World w(worldConfig);
     if (!mapFile.empty()) {
         if (village && !submitVillage(w, *tables, loadedMap.map->buildings, *village)) {
             std::fprintf(stderr, "--village needs map 01's village buildings and the ADC / EDP units\n");
@@ -430,6 +443,38 @@ int main(int argc, char** argv) {
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
+        // --snapshot-at (#265): save the World, the commanders and the Delegations between two steps and run
+        // on with what loads back, so the run's final hash proves the round trip.
+        if (snapshotAt && w.tick() == *snapshotAt) {
+            const AiLevel* level =
+                tables && tables->combat ? tables->combat->ai.level(aiLevel.value_or("")) : nullptr;
+            const auto bytes = w.saveSnapshot();
+            std::size_t total = bytes.size();
+            auto loaded = World::loadSnapshot(bytes, worldConfig);
+            bool good = loaded.has_value();
+            for (Commander& c : commanders) {
+                const auto cb = c.saveSnapshot();
+                total += cb.size();
+                auto lc = Commander::loadSnapshot(cb, *level);
+                good = good && lc;
+                if (lc) c = std::move(*lc);
+            }
+            for (Delegation& d : delegations) {
+                const auto db = d.saveSnapshot();
+                total += db.size();
+                auto ld = Delegation::loadSnapshot(db, *level);
+                good = good && ld;
+                if (ld) d = std::move(*ld);
+            }
+            if (!good) {
+                std::fprintf(stderr, "--snapshot-at %u: the snapshot did not load back\n", w.tick());
+                return 1;
+            }
+            const std::uint64_t before = w.stateHash();
+            w = std::move(*loaded);
+            std::printf("snapshot at %u bytes %zu %s\n", w.tick(), total,
+                        w.stateHash() == before ? "same hash" : "DIFFERENT HASH");
+        }
         // --smoke-at: orders from what the World shows now (squads and leaders), like a player, so the run
         // stays a pure function of the command log.
         if (smokeAt && w.tick() == *smokeAt) {
