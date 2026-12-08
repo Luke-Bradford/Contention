@@ -351,6 +351,128 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     return errors
 
 
+# How each use of an audio.json set must look (#352, the issue's check 3): (layered, loop, categories). None
+# categories are not checked: the issue names none for hits and smoke (their sets are impacts, blasts or launches).
+AUDIO_SET_ROLES = {
+    "weapon": (True, False, {"shots", "launches"}),
+    "crack": (False, False, {"cracks"}),
+    "surface": (False, False, {"impacts"}),
+    "hit": (False, False, None),
+    "blast": (True, False, {"blasts"}),
+    "debris": (False, False, {"blasts"}),
+    "smoke": (False, False, None),
+    "incoming": (False, False, {"incoming"}),
+    "engine": (False, True, {"vehicles"}),
+    "tracks": (False, True, {"vehicles"}),
+    "wind": (False, True, {"wind"}),
+    "birds": (False, True, {"ambience"}),
+    "battle_bed": (False, True, {"battle_bed"}),
+    "bed": (False, True, {"ambience"}),
+}
+
+
+def audio_set_uses(doc: dict) -> list[tuple[str, str, str]]:
+    """Every place audio.json names a set, in file order: (where, set, role in AUDIO_SET_ROLES)."""
+    uses = []
+    for cls, row in doc["weapon_classes"].items():
+        if row is not None:  # null = a silent class (none)
+            uses.append((f"weapon_classes.{cls}.set", row["set"], "weapon"))
+            if row["crack"] is not None:
+                uses.append((f"weapon_classes.{cls}.crack.set", row["crack"]["set"], "crack"))
+    uses += [(f"surfaces.{k}", s, "surface") for k, s in doc["surfaces"].items()]
+    uses += [(f"hits.{k}.set", v["set"], "hit") for k, v in doc["hits"].items()]
+    uses += [(f"blasts.{k}.set", v["set"], "blast") for k, v in doc["blasts"].items()]
+    uses.append(("debris.set", doc["debris"]["set"], "debris"))
+    uses += [(f"smoke.{k}.set", v["set"], "smoke") for k, v in doc["smoke"].items()]
+    uses += [(f"incoming.{k}.set", v["set"], "incoming") for k, v in doc["incoming"].items()]
+    for k, c in doc["vehicles"]["chassis"].items():
+        uses.append((f"vehicles.chassis.{k}.engine", c["engine"], "engine"))
+        if c["tracks"] is not None:  # null = wheeled, no tracks voice
+            uses.append((f"vehicles.chassis.{k}.tracks", c["tracks"], "tracks"))
+    amb = doc["ambience"]
+    uses += [(f"ambience.{k}.set", amb[k]["set"], k) for k in ("wind", "birds", "battle_bed")]
+    uses += [(f"ambience.beds.{k}.set", v["set"], "bed") for k, v in amb["beds"].items()]
+    return uses
+
+
+def audio_errors(doc: dict, vfx: dict | None) -> list[str]:
+    """Cross-checks on a schema-valid data/audio.json (#321, docs/design/combat-audio.md; #352). `vfx` is a
+    schema-valid data/vfx.json, or None when it failed its schema: the checks against it are then skipped."""
+    errors: list[str] = []
+    w = "audio.json"
+    if vfx is not None:                                                                               # 1
+        for section in ("weapon_classes", "surfaces", "blasts", "smoke"):
+            errors += key_set_errors(f"{w}: {section}", doc[section], set(vfx[section]),
+                                     f"a vfx.json {section} key")
+        errors += [f"{w}: incoming.{k}: '{k}' is not a vfx.json weapon_classes key"
+                   for k in doc["incoming"] if k not in vfx["weapon_classes"]]
+    sets, uses = doc["sets"], audio_set_uses(doc)
+    for where, name, role in uses:                                                                    # 2, 3
+        if name not in sets:
+            errors.append(f"{w}: {where}: '{name}' is not a sets key")
+            continue
+        s, (layered, loop, categories) = sets[name], AUDIO_SET_ROLES[role]
+        if s["layered"] != layered:
+            errors.append(f"{w}: {where}: set '{name}' must have layered {str(layered).lower()}")
+        if s["loop"] != loop:
+            errors.append(f"{w}: {where}: set '{name}' must have loop {str(loop).lower()}")
+        if categories is not None and s["category"] not in categories:
+            errors.append(f"{w}: {where}: set '{name}' category '{s['category']}' must be "
+                          + " or ".join(f"'{c}'" for c in sorted(categories)))
+    used = {name for _, name, _ in uses}
+    errors += [f"{w}: sets.{name} is not used anywhere" for name in sets if name not in used]
+    ranged = [(f"weapon_classes.{k}", v) for k, v in doc["weapon_classes"].items() if v is not None]
+    for where, v in ranged + [(f"blasts.{k}", v) for k, v in doc["blasts"].items()]:                  # 4
+        steps = v["layers_m"] + [v["max_m"]]
+        if any(not a < b for a, b in zip(steps, steps[1:])):
+            errors.append(f"{w}: {where}: layers_m {v['layers_m']} and max_m {v['max_m']} must rise")
+    anchors = doc["mix"]["anchors_m"]
+    if any(not a < b for a, b in zip(anchors, anchors[1:])):
+        errors.append(f"{w}: mix.anchors_m {anchors} must rise")
+    chassis = doc["vehicles"]["chassis"]                                                              # 5
+    for cls, pick in doc["vehicles"]["by_class"].items():
+        errors += [f"{w}: vehicles.by_class.{cls}.{mob}: '{c}' is not a vehicles.chassis key"
+                   for mob, c in pick.items() if c not in chassis]
+    for k, c in chassis.items():
+        if c["full_pitch"] < c["idle_pitch"]:
+            errors.append(f"{w}: vehicles.chassis.{k}: full_pitch {c['full_pitch']} is below "
+                          f"idle_pitch {c['idle_pitch']}")
+    bed_of: dict[str, str] = {}                                                                       # 6
+    for bed, v in doc["ambience"]["beds"].items():
+        for surface in v["surfaces"]:
+            if vfx is not None and surface not in vfx["surfaces"]:
+                errors.append(f"{w}: ambience.beds.{bed}.surfaces: '{surface}' is not a vfx.json surfaces key")
+            if surface in bed_of:
+                errors.append(f"{w}: ambience.beds.{bed}.surfaces: '{surface}' is already in bed "
+                              f"'{bed_of[surface]}'")
+            else:
+                bed_of[surface] = bed
+    budget = doc["budget"]                                                                            # 7
+    total = sum(budget["voices"].values())
+    if total > budget["real_voices"]:
+        errors.append(f"{w}: budget.voices add up to {total}, above real_voices {budget['real_voices']}")
+    return errors
+
+
+def audio_sources_errors(doc: dict, set_names: set[str] | None) -> list[str]:
+    """Cross-checks on a schema-valid data/audio_sources.json (#321 section 12; #352, check 8). `set_names`
+    is the audio.json sets keys, or None when audio.json failed its schema (that check is then skipped)."""
+    errors: list[str] = []
+    w, seen = "audio_sources.json", {}
+    for i, f in enumerate(doc["files"]):
+        if set_names is not None and f["set"] not in set_names:
+            errors.append(f"{w}: files/{i}: set '{f['set']}' is not an audio.json sets key")
+        if f["licence"] not in doc["licences"]:
+            errors.append(f"{w}: files/{i}: licence '{f['licence']}' is not a licences key")
+        url = f["url"]
+        if url is not None:  # null = made by the project (metasound), no page
+            if url in seen:
+                errors.append(f"{w}: files/{i}: url {url} is already files/{seen[url]}")
+            else:
+                seen[url] = i
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -514,6 +636,25 @@ def main() -> int:
                 set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
                 faction_ids if factions_ok else None))
 
+    # Combat audio (#321, #352): presentation only, like vfx.json. Keys follow vfx.json, every set named must
+    # exist and fit its use, and every source file names a real set and licence. A check against a file that
+    # failed its own schema is skipped (its keys are unknown, not wrong).
+    vfx_ok = vfx_doc is not None and not vfx_schema_errors
+    audio_doc = load_json(DATA / "audio.json", errors)
+    audio_ok = False
+    if audio_doc is not None:
+        audio_schema_errors = schema_errors("audio.json", audio_doc, "audio.schema.json")
+        errors.extend(audio_schema_errors)
+        audio_ok = not audio_schema_errors
+        if audio_ok:
+            errors.extend(audio_errors(audio_doc, vfx_doc if vfx_ok else None))
+    sources_doc = load_json(DATA / "audio_sources.json", errors)
+    if sources_doc is not None:
+        sources_schema_errors = schema_errors("audio_sources.json", sources_doc, "audio_sources.schema.json")
+        errors.extend(sources_schema_errors)
+        if not sources_schema_errors:
+            errors.extend(audio_sources_errors(sources_doc, set(audio_doc["sets"]) if audio_ok else None))
+
     if errors:
         print("Data validation FAILED:")
         for e in errors:
@@ -523,6 +664,7 @@ def main() -> int:
           f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, {rule_counts[2]} formations, "
           f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
           f"{len((props_doc or {}).get('props', {}))} prop types, "
+          f"{len(audio_doc['sets'])} audio sets, {len(sources_doc['files'])} audio source files, "
           f"{map_count} map(s), {scenario_count} scenario(s), {battle_count} battle(s).")
     return 0
 
