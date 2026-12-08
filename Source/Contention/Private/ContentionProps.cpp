@@ -1,0 +1,129 @@
+#include "ContentionProps.h"
+
+#include "simcore/grid.h"
+
+namespace ContentionProps
+{
+namespace
+{
+constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+
+FVector2f Centre(FIntPoint C)
+{
+	return FVector2f((static_cast<float>(C.X) + 0.5f) * CellM, (static_cast<float>(C.Y) + 0.5f) * CellM);
+}
+
+bool Touch(FIntPoint A, FIntPoint B)
+{
+	return A != B && FMath::Abs(A.X - B.X) <= 1 && FMath::Abs(A.Y - B.Y) <= 1;
+}
+} // namespace
+
+TArray<FSegment> FenceSegments(TConstArrayView<FIntPoint> Cells)
+{
+	TArray<FSegment> Out;
+	const int32 Num = Cells.Num();
+	if (Num == 0)
+	{
+		return Out;
+	}
+	const float HalfM = CellM * 0.5f;
+	FVector2f Overall = Centre(Cells[Num - 1]) - Centre(Cells[0]);
+	Overall = Overall.IsNearlyZero() ? FVector2f(1.f, 0.f) : Overall.GetSafeNormal();
+	for (int32 Start = 0; Start < Num;)
+	{
+		int32 End = Start;
+		while (End + 1 < Num && Touch(Cells[End], Cells[End + 1]))
+		{
+			++End;
+		}
+		if (End == Start)
+		{
+			const FVector2f C = Centre(Cells[Start]);
+			Out.Add({C - Overall * HalfM, C + Overall * HalfM});
+		}
+		else
+		{
+			const int32 First = Out.Num();
+			for (int32 I = Start; I < End; ++I)
+			{
+				Out.Add({Centre(Cells[I]), Centre(Cells[I + 1])});
+			}
+			FSegment& Head = Out[First];
+			Head.From -= (Head.To - Head.From).GetSafeNormal() * HalfM;
+			FSegment& Tail = Out.Last();
+			Tail.To += (Tail.To - Tail.From).GetSafeNormal() * HalfM;
+		}
+		Start = End + 1;
+	}
+	return Out;
+}
+
+FBox2f CellBox(TConstArrayView<FIntPoint> Cells)
+{
+	FBox2f Box(ForceInit);
+	for (const FIntPoint& C : Cells)
+	{
+		Box += FVector2f(static_cast<float>(C.X), static_cast<float>(C.Y)) * CellM;
+		Box += FVector2f(static_cast<float>(C.X + 1), static_cast<float>(C.Y + 1)) * CellM;
+	}
+	return Box;
+}
+
+FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVector2f* FaceToward)
+{
+	FPlacement Out;
+	if (!Box.bIsValid)
+	{
+		return Out;
+	}
+	Out.CentreM = Box.GetCenter();
+	const FVector2f Size = Box.GetSize();
+	const bool bSquare = FMath::IsNearlyEqual(Size.X, Size.Y, 0.01f);
+	const bool bBoxAlongX = Size.X >= Size.Y;
+	const bool bMeshAlongX = MeshSizeM.X >= MeshSizeM.Y;
+	// Quarter turns that lay the mesh's long side along the box's long side.
+	TArray<float, TInlineAllocator<4>> Yaws;
+	if (bSquare)
+	{
+		Yaws = {0.f, 90.f, 180.f, 270.f};
+	}
+	else
+	{
+		const float Base = bBoxAlongX == bMeshAlongX ? 0.f : 90.f;
+		Yaws = {Base, Base + 180.f};
+	}
+	int32 Pick = static_cast<int32>(Hash % static_cast<uint32>(Yaws.Num()));
+	if (FaceToward)
+	{
+		const FVector2f Toward = *FaceToward - Out.CentreM;
+		if (!Toward.IsNearlyZero())
+		{
+			float Best = -TNumericLimits<float>::Max();
+			for (int32 I = 0; I < Yaws.Num(); ++I)
+			{
+				const float Rad = FMath::DegreesToRadians(Yaws[I]);
+				const float Dot = FVector2f::DotProduct(FVector2f(-FMath::Sin(Rad), FMath::Cos(Rad)), Toward);
+				if (Dot > Best + 1e-4f)
+				{
+					Best = Dot;
+					Pick = I;
+				}
+			}
+		}
+	}
+	Out.YawDeg = Yaws[Pick];
+	const bool bQuarter = FMath::RoundToInt(Out.YawDeg / 90.f) % 2 == 1;
+	const float ExtX = bQuarter ? MeshSizeM.Y : MeshSizeM.X;
+	const float ExtY = bQuarter ? MeshSizeM.X : MeshSizeM.Y;
+	if (ExtX > 0.f)
+	{
+		Out.Scale = FMath::Min(Out.Scale, (Size.X + 2.f * OverhangM) / ExtX);
+	}
+	if (ExtY > 0.f)
+	{
+		Out.Scale = FMath::Min(Out.Scale, (Size.Y + 2.f * OverhangM) / ExtY);
+	}
+	return Out;
+}
+} // namespace ContentionProps

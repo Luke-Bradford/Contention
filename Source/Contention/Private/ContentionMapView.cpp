@@ -6,6 +6,7 @@
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionMapMesh.h"
+#include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
@@ -57,6 +58,7 @@ void AContentionMapView::BeginPlay()
 	bDressed = TerrainMaterial && LoadDressing();
 	BuildGround();
 	BuildFeatures();
+	BuildProps();
 	if (bDressed)
 	{
 		BuildWalls();
@@ -185,7 +187,9 @@ void AContentionMapView::BuildFeatures()
 			const simcore::Feature F = Grid.featureAt(X, Y);
 			const int32 Index = static_cast<int32>(F);
 			// Dressed maps draw hedges and walls as real objects on the same cells (BuildWalls, BuildScatter).
-			const bool bDrawnElsewhere = bDressed && (F == simcore::Feature::Hedge || F == simcore::Feature::Wall);
+			// Map props are drawn from the map's prop list, dressed or grey (BuildProps).
+			const bool bDrawnElsewhere = (bDressed && (F == simcore::Feature::Hedge || F == simcore::Feature::Wall))
+				|| ContentionProps::IsProp(F);
 			if (F == simcore::Feature::None || F == simcore::Feature::Building || bDrawnElsewhere || Index >= Instances.Num()
 				|| static_cast<size_t>(Index) >= Data.featureHeightM.size())
 			{

@@ -46,6 +46,7 @@ private:
 	void BuildTerrain(const simcore::GameplayGrid& Grid);
 	float GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
 	void BuildFeatures();
+	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
