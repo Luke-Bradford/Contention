@@ -526,7 +526,7 @@ class World {
 
     void applyCommands();
     void apply(const Command& cmd);
-    void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType);
+    void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading);
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
     void orderFace(const Command& cmd);

@@ -47,7 +47,8 @@ Soldier `i` is **present** on point P this tick if all hold:
 3. its squad is not broken (`combat.md` §4.4, built by #85);
 4. its owner is side A's or side B's player;
 5. `(x − Px)² + (y − Py)² ≤ radius_m²`, with the soldier's position after this tick's movement, in
-   `Scalar`. On the circle counts.
+   `Scalar`. On the circle counts;
+6. not aboard a carrier (`transport.md` §6, #324): passengers never count, as the vehicle carrying them.
 
 Pinned and suppressed soldiers count: they are lying on the ground they hold. Broken ones do not: they
 are running away. Circles never overlap (validator), so a soldier is present on at most one point.

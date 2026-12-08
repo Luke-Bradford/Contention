@@ -451,8 +451,7 @@ Statistical tests: fixed seed, tolerance as given. "Outcomes off" means test dat
 KE penetration falling off with range; ERA, APS and slat; hit location by turret/hull; damage that
 scales with margin; ammunition remaining; fires that spread; hulks as map features (`combat.md` "hulk");
 re-crewing; repair by engineers; partial M-/F-kills (slowed, slower reload); shooters refusing targets
-they cannot penetrate; per-unit crew size (3-man autoloader tanks); carried infantry dismounting from a
-hit IFV/APC.
+they cannot penetrate; per-unit crew size (3-man autoloader tanks). Carried infantry in a hit IFV/APC: `transport.md` §8 (#324).
 
 ### 8.12 Build order
 1. **`role:lead`:** validator checks 1–3, 4a, 5, 6 for `vehicle_damage` (below). Merges before any
@@ -925,7 +924,9 @@ can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is
   `normalise(face − at)`. Without it, a force faces the centre (vertex mean) of the **nearest other side's
   `start_zone`** (nearest by distance from `at` to that centre; ties: lower player). With no sides (toy
   demo, tests, reference battle) the built (0, 1) stays, except the toy demo, which gives player 1 (0, −1).
-  `SpawnSquad` gains an optional heading; absent = (0, 1). If `face` equals `at`: (0, 1).
+  `SpawnSquad` gains an optional heading; absent = (0, 1). `face` is a point like `at` (whole metres,
+  inside the map; `data/schema/scenario.schema.json`, #383). **`face` equal to `at` is an authoring error:
+  the validator rejects it** (#382, lead ruling); the sim's fallback for it, (0, 1), stays as a safety net.
 - **Toy demo spacing.** `submitDemoSkirmish` moves every player-0 spawn 250 m south (y − 250) and every
   player-1 spawn 250 m north (y + 250); advance targets unchanged. MBTs start 1,120 m apart, beyond the
   900 m at which a stationary MBT is seen, so nobody fires before the advance (tick 40). Prototype, 40
