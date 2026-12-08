@@ -780,6 +780,7 @@ void AContentionBattleView::DropRifle(FSoldierView& V, float Now) const
 	V.RifleDownAt = -1.f;
 	V.bRifleDown = true;
 	V.Rifle->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	V.Rifle->SetVisibility(V.bShown); // fog: as the body (later changes: UpdateSoldier sets it with the body)
 	// Lay the rifle's long axis flat where the hand left it, then lift it so its lowest point just touches the ground.
 	const FBoxSphereBounds Local = V.Rifle->CalcBounds(FTransform::Identity);
 	const FVector E = Local.BoxExtent;
