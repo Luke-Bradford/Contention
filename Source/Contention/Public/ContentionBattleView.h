@@ -110,6 +110,8 @@ private:
 		const FSoldierArt* Art = nullptr;       // infantry: the look it was made with
 		UStaticMeshComponent* Rifle = nullptr;  // infantry
 		int32 RifleTuning = 0;                  // Contention.RifleInHand generation the rifle was placed with
+		float RifleDownAt = -1.f;               // dead infantry: when the rifle goes to the ground (< 0: not due)
+		bool bRifleDown = false;                // dead infantry: the rifle lies on the ground, detached
 		USceneComponent* Vehicle = nullptr;     // vehicles: hull, turret and gun under this
 		USceneComponent* Turret = nullptr;      // vehicles with a model: the turret, yawed on its own
 		float TurretYaw = 0.f;                  // world degrees
@@ -125,8 +127,8 @@ private:
 		float FireUntil = 0.f;  // infantry: fired; holds the firing clip until this time
 		float HitUntil = 0.f;   // infantry: hit and alive; flinches until this time
 		bool bHitAgain = false; // infantry: hit again while still flinching: the flinch starts over
-		ESoldierAnim DeadAs = ESoldierAnim::Kneel; // dead infantry: the stance his body ends in (impact heights); the
-		                                           // template deaths end bent over at about kneeling height
+		ESoldierAnim DeadAs = ESoldierAnim::Prone; // dead infantry: the stance his body ends in (impact heights); every
+		                                           // death clip ends lying on the ground (#443)
 		float StillSince = 0.f; // infantry: when he last moved
 		uint32 LastSuppressedTick = UINT32_MAX; // infantry: the sim's lastSuppressedTick last read (UINT32_MAX = kNeverTick);
 		                                        // a new one (a near miss) makes him flinch
@@ -152,8 +154,12 @@ private:
 	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
 	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
 	ESoldierAnim DrawnStance(uint32 Soldier) const;
-	// Infantry: fall dead (death clip Index % the deaths there are).
-	void PlayDeath(FSoldierView& View, int32 Index);
+	// Infantry: fall dead (death clip Index % the deaths there are) at time Now.
+	void PlayDeath(FSoldierView& View, int32 Index, float Now);
+	// Dead infantry (#443): once the fall is over, the rifle leaves the hand and lies flat on the ground beside him (in
+	// the hand it would sink into the ground with the hand). RaiseRifle puts it back in the hand (a look-dev man stood up).
+	void DropRifle(FSoldierView& V, float Now) const;
+	void RaiseRifle(FSoldierView& V) const;
 	void DrawEvents(float Now);
 	// The side-tint overlay (#380) for a side's model soldiers: one instance per side, made on first use; null if
 	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
