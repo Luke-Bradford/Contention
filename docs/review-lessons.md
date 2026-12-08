@@ -4,7 +4,7 @@
 "Workflow"). When a review gives a `[PREVENTION]` item, add one line here in the same PR: the check, and
 the PR it came from, unless it's already here. The lead prunes this to one screen.*
 
-Seeded from 2026-12-08: 121 PRs, 299 reviews; the top themes (#474).
+Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top themes (#474). Finding counts are from the PO session's tally.
 
 1. Comments, doc lines and the PR description say what the code does now. Re-read each after the last
    code change; every factual claim in the PR body is checked in the diff (39 findings that day).
@@ -16,3 +16,5 @@ Seeded from 2026-12-08: 121 PRs, 299 reviews; the top themes (#474).
 5. New sim state is in `World::stateHash()` and the snapshot round trip.
 6. An allow rule in `.claude/settings.json` is a convenience, not a security boundary: a shell can rewrite
    any file. Say so, and rely on server-side checks (#251).
+7. Every path a doc names exists (`git ls-files <path>`) or says "arrives in #N" where it is mentioned (#478).
+8. Recount every "N runs" / "N rows" claim in prose against the table in the same file (#478).

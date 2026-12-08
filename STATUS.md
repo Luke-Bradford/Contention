@@ -17,7 +17,8 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 | lead | #474 rules and STATUS (#251 merge wrapper merged) | #470 merge queue, CI hash summary (#474 item 3) | |
 
 ## Review rounds
-2026-12-08 baseline: 121 PRs, 299 reviews (27 needed four or more). Target: median 1, none above 3.
+2026-12-08 baseline (PRs merged that UTC day): 122 PRs, 305 review rounds, **median 2**, max 10, 27 above 3.
+Target: median 1, none above 3.
 Rule and checklist: `docs/review-lessons.md` (from #474).
 
 ## PO direction (2026-12-08 evening)

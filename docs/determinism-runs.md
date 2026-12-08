@@ -6,8 +6,8 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
-- #471 formations from `data/formations.csv` (Part of #104): every `--data` run (content hash; 90 deg = 1.5707964 rad vs the 1.5708 literal moves 7 runs; dead counts identical; slice 100 seeds 49/51 to 50/50). Lead re-ran all 13 at 9806d21: all match the sim lane.
-- #468 recon optics (#423): every `--data` run (content hash); only the slice changes behaviour (100 seeds 47/53 to 49/51). Ablation: `optics.units {}` restores all 12 runs and 100 slice seeds.
+- #471 formations from `data/formations.csv` (Part of #104): every `--data` run, 11 of the 13 (content hash; with the content hash ablated, the 1.5707964 rad vs 1.5708 rounding of 90 deg still changes 7 of the 12 simcli runs; dead counts identical; slice 100 seeds 49/51 to 50/50). Lead re-ran all 13 at 9806d21: all match the sim lane.
+- #468 recon optics (#423): every `--data` run (content hash); only the slice changes behaviour (100 seeds 47/53 to 49/51). Ablation: `optics.units {}` restores all 12 simcli runs (pathbench reads no data) and 100 slice seeds.
 - #460 AI rides carriers (#401, with ride_wait_s 90 from #457): only slice (100 seeds 40/60 to 47/53; snapshot format version 7). Lead re-ran all 13 at 181a064: only slice moved.
 - #445 infantry mount, ride and dismount (transport, #400): every run except pathbench (new hashed state; dead counts identical; snapshot format version 6). Lead re-ran all 13 at a4cff90: all match.
 - #408 toy-demo spacing and MBT hold (#387, design #416): only demo.
