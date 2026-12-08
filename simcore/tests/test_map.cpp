@@ -335,6 +335,43 @@ TEST_CASE("scenario: a force's player needs a side, sides are unique") {
     CHECK(hasError(r.errors, "has no side"));
 }
 
+TEST_CASE("T-SPAWN-1: scenario key face is optional and read like at (#406)") {
+    const std::string text = R"({"version": 1, "id": "x", "map": "t", "doc": "",
+        "sides": [{"player": 0, "faction": "adc", "start_zone": [[0, 0], [10, 0], [10, 10]]}],
+        "forces": [{"player": 0, "unit": "adc_rifle_squad", "at": [1, 1], "face": [9, 1]},
+                   {"player": 0, "unit": "adc_rifle_squad", "at": [2, 2]}]})";
+    const auto r = parseScenarioJson(text, "s.json", realData());
+    for (const auto& e : r.errors)
+        MESSAGE(e);
+    REQUIRE(r.ok());
+    REQUIRE(r.scenario->forces.size() == 2);
+    REQUIRE(r.scenario->forces[0].face.has_value());
+    CHECK(*r.scenario->forces[0].face == MapPoint{9, 1});
+    CHECK_FALSE(r.scenario->forces[1].face.has_value());
+    CHECK(scenarioSpawnHeading(*r.scenario, r.scenario->forces[0]) == Vec2{8, 0});
+
+    // End to end: the squad with face east spawns heading (1, 0).
+    World w({.seed = 1, .data = &realData()});
+    submitScenario(w, *r.scenario);
+    w.step();
+    REQUIRE(w.squads().size() == 2);
+    CHECK(double(w.squads()[0].heading.x) == doctest::Approx(1.0));
+    CHECK(double(w.squads()[0].heading.y) == doctest::Approx(0.0));
+
+    // Same point rules as at: a pair of non-negative whole metres.
+    for (const char* bad :
+         {R"("face": [1])", R"("face": [-1, 0])", R"("face": [1.5, 0])", R"("face": "e")"}) {
+        CAPTURE(bad);
+        const std::string t = std::string(R"({"version": 1, "id": "x", "map": "t", "doc": "",
+            "sides": [{"player": 0, "faction": "adc", "start_zone": [[0, 0], [10, 0], [10, 10]]}],
+            "forces": [{"player": 0, "unit": "adc_rifle_squad", "at": [1, 1], )") +
+                              bad + "}]}";
+        const auto f = parseScenarioJson(t, "s.json", realData());
+        CHECK_FALSE(f.ok());
+        CHECK(hasError(f.errors, "forces[0].face"));
+    }
+}
+
 TEST_CASE("map loader: buildings on road, track or water are rejected (lead ruling, #90)") {
     const std::string building =
         R"([{"id": "b", "type": "building", "polygon": [[0, 0], [8, 0], [8, 8], [0, 8]], "height_m": 7, "kind": "shed"}])";
