@@ -13,11 +13,11 @@ Typical doctrinal figures (Western and Soviet-heritage field manuals agree withi
 | Company team (company + tank platoon + attachments) | 130–180 | 14–18 | about 1 km | 1.5–2 km |
 
 Map 01 is 1,024 m wide, so the *realistic* force is one company team a side. That is about twice what the slice
-uses (62 and 71 soldiers, 4 vehicles each, `slice.md` §4). Reasons to go smaller:
+uses (62 and 63 soldiers since the balance pass #327, 62 and 71 before; 4 vehicles each, `slice.md` §4). Reasons to go smaller:
 - **The campaign cap.** `campaign_rules.json` → `side_cap` allows 100 living soldiers a side on map 01 (and
   400 a side on an 8 km map, half the master plan's 800-soldier battle size each). A slice force under the cap can be written by the
   campaign unchanged (`slice.md` §5).
-- **Attention.** One player micro-manages: 13–16 squads is the top of what Company of Heroes (8–12 squads at
+- **Attention.** One player micro-manages: 13–15 squads is the top of what Company of Heroes (8–12 squads at
   its peak in a 1v1) and Steel Division / Warno players handle at the tactical zoom without pausing. More
   units become a blob that is ordered as one.
 - **Ten types need only one or two of each.** A slice is about showing every piece working, not mass.
@@ -35,7 +35,7 @@ Realism comes back on 8 km maps (master plan: 800 soldiers, 80 vehicles), where 
 Our control mode bleeds 1 ticket per 2 s per point of lead; from 300 tickets a 2–1 lead ends the match in
 10 min (`scenarios.md` §4). The slice's 30-minute limit and 300 tickets give **15–25 min** matches when one side
 takes the village around minute 8 and holds it: measured AI vs AI median 16:40 (seeds 1–20) and 18:12
-(seeds 21–40), `slice.md` §9. That is at the short end of the genre, which is right for a playtest: a
+(seeds 21–40) with #322's forces, about 18:10 for both after the balance pass (#327), `slice.md` §6 and §9. That is at the short end of the genre, which is right for a playtest: a
 tester plays two or three matches in an hour, both sides.
 
 ## 3. Which ten
@@ -49,7 +49,7 @@ gives exactly ten, the same ten for both factions, so the difference between fac
 
 ## 4. Starting owned points or a race?
 CoH maps start each side next to its own point; the demo scenario gives each side a home point. Measured on
-the slice (`slice.md` §9): with home points owned at tick 0, 5 of 20 AI vs AI matches end in a 30-minute draw
+the slice (`slice.md` §9.2): with home points owned at tick 0, 5 of 20 AI vs AI matches end in a 30-minute draw
 with nobody ever taking the village; with all three neutral, 0 of 40 do, and every side takes its near point
 in the first 3–6 minutes (a race that gives minutes 0–5 something to do). Neutral points also match a
 campaign *meeting engagement*, where posts start neutral (`campaign-battles.md` §5.2).
