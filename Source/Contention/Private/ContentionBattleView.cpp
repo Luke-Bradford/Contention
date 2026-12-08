@@ -223,8 +223,9 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 	TArray<FSoldierArt>& Arts = SoldierArts.Add(Faction);
 	UStaticMesh* Rifle = nullptr;
 	// The faction's M_Unit instance (camo), set on the component too: the mesh asset's own slot can be the importer's.
+	const FString MaterialPath = ContentionUnitArt::SoldierMaterialPath(Faction);
 	UMaterialInterface* Material =
-		LoadObject<UMaterialInterface>(nullptr, *ContentionUnitArt::SoldierMaterialPath(Faction), nullptr, LOAD_NoWarn);
+		MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *MaterialPath, nullptr, LOAD_NoWarn);
 	if (Material)
 	{
 		Loaded.Add(Material);
