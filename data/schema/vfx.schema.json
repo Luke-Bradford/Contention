@@ -10,6 +10,7 @@
     "pos": {"type": "number", "exclusiveMinimum": 0},
     "nonneg": {"type": "number", "minimum": 0},
     "chance": {"type": "number", "minimum": 0, "maximum": 1},
+    "times": {"type": "number", "minimum": 1, "description": "A multiplier of at least 1 (x a size, length or life)."},
     "weapon_class": {
       "type": "object",
       "required": ["tracer_every", "visual_rounds", "tracer", "speed_mps", "max_flight_s", "muzzle", "impact_scale"],
@@ -167,7 +168,8 @@
     },
     "readability": {
       "type": "object",
-      "required": ["tracer_min_width_px", "tracer_min_length_px", "flash_min_px", "blast_flash_min_px", "blast_column_min_px", "unseen_streak"],
+      "required": ["tracer_min_width_px", "tracer_min_length_px", "flash_min_px", "blast_flash_min_px", "blast_column_min_px", "unseen_streak",
+                   "distance", "tracer_halo", "tracer_afterglow", "muzzle_afterglow_s", "muzzle_haze", "impact_linger", "pale_dust"],
       "additionalProperties": false,
       "properties": {
         "tracer_min_width_px": {"$ref": "#/$defs/pos"},
@@ -176,8 +178,42 @@
         "blast_flash_min_px": {"$ref": "#/$defs/pos"},
         "blast_column_min_px": {"$ref": "#/$defs/pos"},
         "unseen_streak": {
-          "type": "object", "required": ["colour", "alpha", "width_cm", "life_s"], "additionalProperties": false,
-          "properties": {"colour": {"$ref": "#/$defs/colour"}, "alpha": {"$ref": "#/$defs/chance"}, "width_cm": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"}}
+          "type": "object", "required": ["colour", "alpha", "width_cm", "life_s", "min_width_px"], "additionalProperties": false,
+          "properties": {"colour": {"$ref": "#/$defs/colour"}, "alpha": {"$ref": "#/$defs/chance"}, "width_cm": {"$ref": "#/$defs/pos"}, "life_s": {"$ref": "#/$defs/pos"},
+                         "min_width_px": {"$ref": "#/$defs/pos", "description": "Its own px floor: a faint hint, thinner than a tracer's (7.5)."}}
+        },
+        "distance": {
+          "type": "object", "required": ["max_scale", "weight"], "additionalProperties": false,
+          "description": "Read scale S = clamp(camera distance / camera.close_max_m, 1, max_scale); drawn size = size x lerp(1, S, weight) (7.5).",
+          "properties": {
+            "max_scale": {"$ref": "#/$defs/times"},
+            "weight": {
+              "type": "object", "required": ["primary", "secondary", "blast"], "additionalProperties": false,
+              "properties": {"primary": {"$ref": "#/$defs/chance"}, "secondary": {"$ref": "#/$defs/chance"}, "blast": {"$ref": "#/$defs/chance"}}
+            }
+          }
+        },
+        "tracer_halo": {
+          "type": "object", "required": ["width_x", "glow"], "additionalProperties": false,
+          "properties": {"width_x": {"$ref": "#/$defs/times"}, "glow": {"$ref": "#/$defs/chance"}}
+        },
+        "tracer_afterglow": {
+          "type": "object", "required": ["length_x", "width_x", "glow", "drain_s"], "additionalProperties": false,
+          "properties": {"length_x": {"$ref": "#/$defs/pos"}, "width_x": {"$ref": "#/$defs/pos"}, "glow": {"$ref": "#/$defs/chance"}, "drain_s": {"$ref": "#/$defs/pos"}}
+        },
+        "muzzle_afterglow_s": {"$ref": "#/$defs/pos"},
+        "muzzle_haze": {
+          "type": "object", "required": ["life_s", "alpha", "grow_x"], "additionalProperties": false,
+          "properties": {"life_s": {"$ref": "#/$defs/pos"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
+        },
+        "impact_linger": {
+          "type": "object", "required": ["life_x", "alpha", "grow_x"], "additionalProperties": false,
+          "properties": {"life_x": {"$ref": "#/$defs/times"}, "alpha": {"$ref": "#/$defs/chance"}, "grow_x": {"$ref": "#/$defs/times"}}
+        },
+        "pale_dust": {
+          "type": "object", "required": ["colour", "mix", "column_shade", "building_column_shade"], "additionalProperties": false,
+          "properties": {"colour": {"$ref": "#/$defs/colour"}, "mix": {"$ref": "#/$defs/chance"},
+                         "column_shade": {"$ref": "#/$defs/chance"}, "building_column_shade": {"$ref": "#/$defs/chance"}}
         }
       }
     },
