@@ -369,7 +369,14 @@ def scenario_errors(s: dict, file_stem: str, folder: str, m: dict, faction_ids: 
         elif not inside((x, y), [tuple(p) for p in side["start_zone"]]):
             errors.append(f"{label}: ({x}, {y}) is outside player {f['player']}'s start zone")
         if "face" in f:  # vehicles.md §10.7 (#382): optional point the squad spawns facing; #383 adds it to the schema
-            fx, fy = f["face"]
+            # The scenario schema rejects `face` until #383 types it, but guard the shape so a schema that
+            # admits a bad value still gets a message, not a crash.
+            face = f["face"]
+            if not (isinstance(face, list) and len(face) == 2
+                    and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in face)):
+                errors.append(f"{label}: face must be [x, y] in metres")
+                continue
+            fx, fy = face
             if not (0 <= fx < size and 0 <= fy < size):
                 errors.append(f"{label}: face ({fx}, {fy}) is outside the map")
             elif (fx, fy) == (x, y):

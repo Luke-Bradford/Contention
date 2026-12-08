@@ -328,10 +328,10 @@ def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
         if w not in weapons:                                                             # 1
             errors.append(f"{label}: not a weapons.csv id")
             continue
-        if weapons[w].get("kind") != "atgm":                                             # 2
-            errors.append(f"{label}: is kind '{weapons[w].get('kind')}', not 'atgm'")
-        rng = weapons[w].get("range_m")
-        if rng is not None and not row["min_range_m"] < rng:                             # 3
+        if weapons[w]["kind"] != "atgm":                                                 # 2
+            errors.append(f"{label}: is kind '{weapons[w]['kind']}', not 'atgm'")
+        rng = weapons[w]["range_m"]  # load_rows keeps a row only once range_m has coerced to a number
+        if not row["min_range_m"] < rng:                                                 # 3
             errors.append(f"{label}: min_range_m {row['min_range_m']} must be below range_m {rng}")
     classes = doc["unit_classes"]
     for cls in ms["warning_classes"]:                                                    # 4

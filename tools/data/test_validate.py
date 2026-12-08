@@ -990,6 +990,13 @@ class MapChecks(unittest.TestCase):
         self.assertEqual(self.scenario_errors(),
                          [f"maps/greybox_01/scenario_demo.json: force 0 ({f['unit']}): face (512, 1024) is outside the map"])
 
+    def test_face_of_wrong_shape_fails_without_crashing(self):
+        f = self.scn["forces"][0]
+        for bad in ([512], [512, "north"], "east", [True, 512]):
+            f["face"] = bad
+            self.assertEqual(self.scenario_errors(),
+                             [f"maps/greybox_01/scenario_demo.json: force 0 ({f['unit']}): face must be [x, y] in metres"])
+
     def test_face_equal_to_at_fails(self):
         f = self.scn["forces"][0]
         f["face"] = list(f["at"])
@@ -1675,6 +1682,7 @@ class Missiles(unittest.TestCase):
         return validate.missiles_errors(self.doc, self.weapons)
 
     def test_spec_block_is_clean(self):
+        # Also covers PR #389's atgm_command row: kind atgm, range_m 2000 above its 80 m min range.
         self.assertEqual(self.check(), [])
 
     def test_absent_block_is_not_checked(self):
@@ -1722,19 +1730,6 @@ class Missiles(unittest.TestCase):
             code, lines = run_main_on_copy(edit)
         self.assertEqual(code, 1)
         self.assertIn(f"{self.W}.warning_classes: 'helicopter' is an air class", "\n".join(lines))
-
-
-class AtgmCommandRow(unittest.TestCase):
-    """#382: PR #389's `atgm_command` weapons.csv row is one §10.5 can list as a missile (kind atgm, range
-    above its 80 m min range). Schema and units -> weapons links are already covered by RepositoryData."""
-
-    def test_row_fits_the_missile_rules(self):
-        import csv
-        data = Path(__file__).resolve().parents[2] / "data"
-        with open(data / "weapons.csv", encoding="utf-8", newline="") as f:
-            row = next(r for r in csv.DictReader(f) if r["id"] == "atgm_command")
-        self.assertEqual(row["kind"], "atgm")
-        self.assertGreater(float(row["range_m"]), Missiles.BLOCK["weapons"]["atgm_command"]["min_range_m"])
 
 
 class RepositoryData(unittest.TestCase):
