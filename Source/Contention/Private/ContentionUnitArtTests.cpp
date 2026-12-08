@@ -1,5 +1,7 @@
 #include "ContentionBattleView.h"
+#include "Animation/AnimSequence.h"
 #include "ContentionHudSettings.h"
+#include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
 #include "Misc/AutomationTest.h"
 
@@ -18,8 +20,15 @@ bool FContentionUnitArtPathsTest::RunTest(const FString&)
 	TestEqual(TEXT("ids keep lower-case letters, digits and _"), AssetId(TEXT("ADC_mbt-2/..")), FString(TEXT("adc_mbt2")));
 	TestEqual(TEXT("soldier mesh"), SoldierMeshPath(TEXT("edp"), 1),
 		FString(TEXT("/Game/Units/Soldiers/SK_Soldier_edp_1.SK_Soldier_edp_1")));
-	TestEqual(TEXT("soldier anim"), SoldierAnimPath(TEXT("adc"), 0, IdleAnim),
+	TestEqual(TEXT("soldier anim"), SoldierAnimPath(TEXT("adc"), 0, SoldierAnimName(ESoldierAnim::Idle)),
 		FString(TEXT("/Game/Units/Soldiers/Anims_adc_0/A_Idle.A_Idle")));
+	TestEqual(TEXT("combat anim (#378)"), SoldierAnimPath(TEXT("edp"), 1, SoldierAnimName(ESoldierAnim::ProneFire)),
+		FString(TEXT("/Game/Units/Soldiers/Anims_edp_1/A_ProneFire.A_ProneFire")));
+	for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
+	{
+		TestFalse(TEXT("every clip has a usable name"),
+			SoldierAnimPath(TEXT("adc"), 0, SoldierAnimName(static_cast<ESoldierAnim>(A))).IsEmpty());
+	}
 	TestEqual(TEXT("rifle"), RiflePath(TEXT("adc")), FString(TEXT("/Game/Units/Weapons/SM_Rifle_adc.SM_Rifle_adc")));
 	TestEqual(TEXT("hull"), VehiclePartPath(TEXT("edp_mbt"), TEXT("Hull")),
 		FString(TEXT("/Game/Units/Vehicles/SM_edp_mbt_Hull.SM_edp_mbt_Hull")));
@@ -103,6 +112,94 @@ bool FContentionUnitArtGunTest::RunTest(const FString&)
 	TestEqual(TEXT("no target: back to level"), GunPitch(-3.f, {}, 2.f), -1.f);
 	TestEqual(TEXT("target past the limit is clamped"), GunPitch(17.f, 40.f, 5.f), MaxGunPitch);
 	TestEqual(TEXT("negative step does not move"), GunPitch(4.f, 10.f, -1.f), 4.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSoldierAnimTest, "Contention.Units.SoldierAnim",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
+{
+	// #378: the clip from sim state.
+	auto Choose = [](float Speed, bool bPinned, float Still, bool bFiring, bool bHit) {
+		FSoldierAnimInput In;
+		In.SpeedMps = Speed;
+		In.bPinned = bPinned;
+		In.StillSeconds = Still;
+		In.bFiring = bFiring;
+		In.bHit = bHit;
+		return ChooseSoldierAnim(In);
+	};
+	TestTrue(TEXT("walking"), Choose(1.4f, false, 0.f, false, false) == ESoldierAnim::Walk);
+	TestTrue(TEXT("fast pace runs"), Choose(2.2f, false, 0.f, false, false) == ESoldierAnim::Run);
+	TestTrue(TEXT("a moving man keeps walking while he fires"), Choose(1.4f, false, 0.f, true, false) == ESoldierAnim::Walk);
+	TestTrue(TEXT("interpolation noise is still"), Choose(0.1f, false, 5.f, false, false) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("just stopped: stands"), Choose(0.f, false, 0.2f, false, false) == ESoldierAnim::Idle);
+	TestTrue(TEXT("just stopped, firing"), Choose(0.f, false, 0.2f, true, false) == ESoldierAnim::Fire);
+	TestTrue(TEXT("halted: kneels"), Choose(0.f, false, KneelAfterSeconds, false, false) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("halted, firing"), Choose(0.f, false, 3.f, true, false) == ESoldierAnim::KneelFire);
+	TestTrue(TEXT("halted, hit beats firing"), Choose(0.f, false, 3.f, true, true) == ESoldierAnim::KneelHit);
+	TestTrue(TEXT("standing, hit"), Choose(0.f, false, 0.f, false, true) == ESoldierAnim::Hit);
+	TestTrue(TEXT("pinned: prone"), Choose(0.f, true, 0.f, false, false) == ESoldierAnim::Prone);
+	TestTrue(TEXT("pinned, firing"), Choose(0.f, true, 3.f, true, false) == ESoldierAnim::ProneFire);
+	TestTrue(TEXT("pinned, hit"), Choose(0.f, true, 3.f, true, true) == ESoldierAnim::ProneHit);
+	TestTrue(TEXT("pinned and moving: crawls"), Choose(0.4f, true, 0.f, true, true) == ESoldierAnim::Crawl);
+
+	// Every fallback chain ends at Idle within a few steps; Run falls back to Walk.
+	for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
+	{
+		ESoldierAnim X = static_cast<ESoldierAnim>(A);
+		int32 Steps = 0;
+		while (X != ESoldierAnim::Idle && X != ESoldierAnim::Walk && Steps++ < 4)
+		{
+			X = SoldierAnimFallback(X);
+		}
+		TestTrue(FString::Printf(TEXT("%s falls back to Idle or Walk"), SoldierAnimName(static_cast<ESoldierAnim>(A))),
+			X == ESoldierAnim::Idle || X == ESoldierAnim::Walk);
+	}
+	TestTrue(TEXT("run falls back to walk"), SoldierAnimFallback(ESoldierAnim::Run) == ESoldierAnim::Walk);
+
+	TestEqual(TEXT("walk rate follows speed"), SoldierAnimRate(ESoldierAnim::Walk, 2.98f), 1.f);
+	TestEqual(TEXT("walk rate floor"), SoldierAnimRate(ESoldierAnim::Walk, 0.5f), 0.6f);
+	TestEqual(TEXT("kneel plays at 1"), SoldierAnimRate(ESoldierAnim::Kneel, 3.f), 1.f);
+	TestTrue(TEXT("dropping prone blends longer than firing"),
+		SoldierAnimBlendSeconds(ESoldierAnim::Kneel, ESoldierAnim::Prone)
+			> SoldierAnimBlendSeconds(ESoldierAnim::Kneel, ESoldierAnim::KneelFire));
+	TestFalse(TEXT("hits play once"), SoldierAnimLoops(ESoldierAnim::ProneHit));
+	TestTrue(TEXT("crawl loops"), SoldierAnimLoops(ESoldierAnim::Crawl));
+	TestTrue(TEXT("a crawling man dies lying"), SoldierDiesLying(ESoldierAnim::Crawl));
+	TestTrue(TEXT("a prone man dies lying"), SoldierDiesLying(ESoldierAnim::ProneFire));
+	TestFalse(TEXT("a kneeling man falls"), SoldierDiesLying(ESoldierAnim::KneelHit));
+	TestFalse(TEXT("a running man falls"), SoldierDiesLying(ESoldierAnim::Run));
+	TestEqual(TEXT("standing muzzle as before #378"), SoldierMuzzleCm(ESoldierAnim::Fire), 145.f);
+	TestTrue(TEXT("prone muzzle lowest"), SoldierMuzzleCm(ESoldierAnim::ProneFire) < SoldierMuzzleCm(ESoldierAnim::KneelFire));
+	TestTrue(TEXT("kneeling chest below standing"), SoldierChestCm(ESoldierAnim::Kneel) < SoldierChestCm(ESoldierAnim::Idle));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionSoldierAnimInstanceTest, "Contention.Units.SoldierAnimClock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionSoldierAnimInstanceTest::RunTest(const FString&)
+{
+	// Clip times (#378): loops wrap, one-shots hold their end, no sequence does nothing.
+	UAnimSequence* Seq = LoadObject<UAnimSequence>(nullptr,
+		TEXT("/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS.MF_Rifle_Idle_ADS"), nullptr, LOAD_NoWarn);
+	FContentionSoldierClip Empty;
+	UContentionSoldierAnimInstance::Advance(Empty, 1.f);
+	TestEqual(TEXT("no sequence: no time"), Empty.Time, 0.f);
+	if (!Seq)
+	{
+		AddWarning(TEXT("template idle missing (Content/ not linked): clip wrap not checked"));
+		return true;
+	}
+	const float Length = Seq->GetPlayLength();
+	FContentionSoldierClip Loop{Seq, Length - 0.1f, 2.f, true};
+	UContentionSoldierAnimInstance::Advance(Loop, 0.1f);
+	TestNearlyEqual(TEXT("loop wraps at twice the rate"), Loop.Time, 0.1f, 0.001f);
+	FContentionSoldierClip Once{Seq, Length - 0.1f, 1.f, false};
+	UContentionSoldierAnimInstance::Advance(Once, 1.f);
+	TestEqual(TEXT("one-shot holds its end"), Once.Time, Length);
 	return true;
 }
 

@@ -743,7 +743,9 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector2f T2 = Pos(E.target);
 		const bool bShooterVehicle = IsVehicle(E.shooter);
 		const bool bTargetVehicle = IsVehicle(E.target);
-		const FVector MuzzleAt = Ground(S2, MuzzleUpCm[bShooterVehicle ? 1 : 0]);
+		// A man's muzzle and the point a round strikes him follow the pose he is drawn in (#378: kneeling, prone).
+		const FVector MuzzleAt = Ground(S2, bShooterVehicle || !BattleView ? MuzzleUpCm[bShooterVehicle ? 1 : 0]
+																			: BattleView->GetSoldierMuzzleCm(E.shooter));
 		FVector2f End2 = T2;
 		FVector End;
 		FString Surface;
@@ -766,7 +768,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		{
 			const FVector2f Toward = (S2 - T2).GetSafeNormal();
 			End2 = bTargetVehicle ? T2 + Toward * (VehicleHalfCm / CmPerMetre) : T2;
-			End = ContentionCoords::ToWorld(End2, Ground(T2).Z + AimUpCm[bTargetVehicle ? 1 : 0]);
+			End = ContentionCoords::ToWorld(End2, Ground(T2).Z
+					+ (bTargetVehicle || !BattleView ? AimUpCm[bTargetVehicle ? 1 : 0] : BattleView->GetSoldierChestCm(E.target)));
 			break;
 		}
 		default: // Miss

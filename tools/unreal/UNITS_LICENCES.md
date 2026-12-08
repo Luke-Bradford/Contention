@@ -13,7 +13,8 @@ below are in git. The generated files (`Saved/Units/*.fbx`, camo PNGs) and the U
 | `T_VehicleCamo_edp` | `tools/unreal/vehicle_camo.py` → `tools/art/camo.py` | procedural | self-made |
 | `M_Vehicle`, `MI_Vehicle_<faction>`, `T_<id>_Color`/`_NormalDX` (#379: grime, dust, chipped paint, burnt wrecks, metal relief) | `tools/unreal/setup_units.py` | ambientCG `Concrete034`, `MetalPlates013`, `Metal064`, `Ground054`, `Metal027` from `CONTENTION_CC0` (fetched by `tools/assets/fetch_cc0.py`, provenance in its `manifest.json`) | **CC0 1.0** |
 | `M_Unit`, `MI_*` | `tools/unreal/setup_units.py` (Unreal Python) | engine material expressions, engine `WhiteSquareTexture` | engine content |
-| `Anims_<faction>_<n>/A_Idle`, `A_Walk`, `A_Death0..4` | `setup_units.py` (IK retarget batch) | the template mannequin animations already in the project's `Content/` (`MF_Rifle_Idle_ADS`, `MF_Rifle_Walk_Fwd`, `MM_Death_*`) | Epic Games content, licensed for use in Unreal Engine projects; retargeted copies stay in `Content/` (Perforce), never in git |
+| `Anims_<faction>_<n>/A_Idle`, `A_Death0..4` | `setup_units.py` (IK retarget batch) | the template mannequin animations already in the project's `Content/` (`MF_Rifle_Idle_ADS`, `MM_Death_*`) | Epic Games content, licensed for use in Unreal Engine projects; retargeted copies stay in `Content/` (Perforce), never in git |
+| `SourceAnims/SRC_*` and their retargeted `A_Walk`, `A_Run`, `A_Fire`, `A_Hit`, `A_Kneel*`, `A_Prone*`, `A_Crawl` (#378) | `tools/unreal/soldier_anims.py` (Unreal Python: poses built by script with two-bone IK), then `setup_units.py` | the same template animations (`MF_Rifle_Idle_ADS`, `MF_Rifle_Walk_Fwd`, `MF_Rifle_Jog_Fwd`, `MM_Rifle_Fire`, `MM_HitReact_Front_Lgt_01`); the kneeling, prone and crawl poses are self-made on top of the idle | Epic Games content as above, plus self-made pose edits; nothing downloaded; stays in `Content/`, never in git |
 
 No marketplace/Fab assets, Megascans, real trademarks or logos are used. Faction names and markings come
 from `data/factions.json` (fictional, ADR-0008).
@@ -26,8 +27,13 @@ python tools/unreal/vehicle_camo.py --out Saved/Units/camo
 blender -b -P tools/unreal/soldier_meshes.py -- --out Saved/Units --camo Saved/Units/camo
 blender -b -P tools/unreal/vehicle_meshes.py -- --out Saved/Units
 D:\UE\5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe <checkout>\Contention.uproject -run=pythonscript `
+    -script="<checkout>\tools\unreal\soldier_anims.py" -unattended -nosplash
+D:\UE\5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe <checkout>\Contention.uproject -run=pythonscript `
     -script="<checkout>\tools\unreal\setup_units.py" -unattended -nosplash
 ```
+
+After changing a pose in `soldier_anims.py`, run it and then `setup_units.py` with `CONTENTION_UNITS_ONLY=anims`
+(retargets the animations onto the existing soldier meshes; no FBX files needed).
 
 The game falls back to the template mannequins and box placeholders for any faction or vehicle whose
 assets are missing, so a checkout without them still runs.

@@ -13,6 +13,7 @@
 #include "ContentionMapView.h"
 #include "ContentionOverlay.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
 #include "ContentionVfxComponent.h"
 #include "DrawDebugHelpers.h"
@@ -35,6 +36,12 @@ const TCHAR* const QuinnPath = TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quin
 const TCHAR* const RiflePath = TEXT("/Game/Weapons/Rifle/Meshes/SM_Rifle.SM_Rifle");
 const TCHAR* const IdlePath = TEXT("/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS.MF_Rifle_Idle_ADS");
 const TCHAR* const WalkPath = TEXT("/Game/Characters/Mannequins/Anims/Rifle/Walk/MF_Rifle_Walk_Fwd.MF_Rifle_Walk_Fwd");
+// The combat clips tools/unreal/soldier_anims.py authors on the mannequin's own skeleton (#378): the placeholders play
+// them directly (the models play their retargeted copies).
+FString SourceAnimPath(const TCHAR* Name)
+{
+	return FString::Printf(TEXT("/Game/Units/SourceAnims/SRC_%s.SRC_%s"), Name, Name);
+}
 const TCHAR* const DeathPaths[] = {
 	TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01.MM_Death_Front_01"),
 	TEXT("/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_02.MM_Death_Front_02"),
@@ -48,7 +55,6 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 	FLinearColor::FromSRGBColor(FColor(0xA3, 0x3B, 0x3B))};
 
 using ContentionCoords::CmPerMetre;
-constexpr float WalkThresholdMps = 0.3f;
 constexpr float TurnDegPerSec = 360.f;
 
 template <typename T>
@@ -161,6 +167,34 @@ FAutoConsoleCommandWithArgsAndOutputDevice LookDevDriveCommand(TEXT("Contention.
 	}));
 #endif
 
+// The look-dev soldiers' clip (#378): Contention.LookDevPose sets every look-dev soldier to one combat clip (Count: dead),
+// for close shots of each pose.
+TOptional<ContentionUnitArt::ESoldierAnim> GLookDevPose;
+int32 LookDevDeath = 0; // the next death clip a look-dev soldier plays
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevPoseCommand(TEXT("Contention.LookDevPose"),
+	TEXT("Contention.LookDevPose <Idle|Walk|Run|Fire|Hit|Kneel|KneelFire|KneelHit|Prone|ProneFire|ProneHit|Crawl|Dead>: "
+		 "play that clip on every look-dev soldier (Contention.LookDev). Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		using ContentionUnitArt::ESoldierAnim;
+		if (Args.Num() == 1 && Args[0].Equals(TEXT("Dead"), ESearchCase::IgnoreCase))
+		{
+			GLookDevPose = ESoldierAnim::Count;
+			return;
+		}
+		for (int32 A = 0; Args.Num() == 1 && A < static_cast<int32>(ESoldierAnim::Count); ++A)
+		{
+			if (Args[0].Equals(ContentionUnitArt::SoldierAnimName(static_cast<ESoldierAnim>(A)), ESearchCase::IgnoreCase))
+			{
+				GLookDevPose = static_cast<ESoldierAnim>(A);
+				return;
+			}
+		}
+		Out.Log(TEXT("usage: Contention.LookDevPose <clip name, e.g. Kneel, or Dead>"));
+	}));
+#endif
+
 // A burst of consecutive frames (#341): proof that a short-lived effect is drawn, where one still rarely catches it.
 FString GBurstDir;
 int32 GBurstLeft = 0;
@@ -221,6 +255,22 @@ void AContentionBattleView::BeginPlay()
 			PlaceholderDeaths.Add(Anim);
 		}
 	}
+	// The authored combat clips, where setup has made them (optional: SoldierAnimFallback covers the gaps).
+	UAnimSequence* PlaceholderAnims[static_cast<int32>(ESoldierAnim::Count)] = {};
+	PlaceholderAnims[static_cast<int32>(ESoldierAnim::Idle)] = PlaceholderIdle;
+	PlaceholderAnims[static_cast<int32>(ESoldierAnim::Walk)] = PlaceholderWalk;
+	for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
+	{
+		if (A != static_cast<int32>(ESoldierAnim::Idle))
+		{
+			const FString Path = SourceAnimPath(ContentionUnitArt::SoldierAnimName(static_cast<ESoldierAnim>(A)));
+			if (UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr, *Path, nullptr, LOAD_NoWarn))
+			{
+				PlaceholderAnims[A] = Anim; // Walk: the in-place copy, when there is one
+				Loaded.Add(Anim);
+			}
+		}
+	}
 	for (const TCHAR* Path : {ManneyPath, QuinnPath})
 	{
 		USkeletalMesh* Mesh = LoadAsset<USkeletalMesh>(Path, Loaded);
@@ -230,8 +280,7 @@ void AContentionBattleView::BeginPlay()
 			Art.Mesh = Mesh;
 			Art.Rifle = PlaceholderRifle;
 			Art.RifleBone = TEXT("HandGrip_R"); // grip socket on SKM_Manny/Quinn_Simple
-			Art.Idle = PlaceholderIdle;
-			Art.Walk = PlaceholderWalk;
+			FMemory::Memcpy(Art.Anims, PlaceholderAnims, sizeof(PlaceholderAnims));
 			Art.Deaths = PlaceholderDeaths;
 			Art.bTinted = true;
 		}
@@ -284,8 +333,10 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		};
 		FSoldierArt Art;
 		Art.Mesh = Mesh;
-		Art.Idle = Anim(ContentionUnitArt::IdleAnim);
-		Art.Walk = Anim(ContentionUnitArt::WalkAnim);
+		for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
+		{
+			Art.Anims[A] = Anim(ContentionUnitArt::SoldierAnimName(static_cast<ESoldierAnim>(A)));
+		}
 		for (int32 D = 0; D < ContentionUnitArt::DeathAnimCount; ++D)
 		{
 			if (UAnimSequence* Death = Anim(FString::Printf(TEXT("Death%d"), D)))
@@ -293,7 +344,7 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 				Art.Deaths.Add(Death);
 			}
 		}
-		if (!Art.Idle || !Art.Walk)
+		if (!Art.Anims[static_cast<int32>(ESoldierAnim::Idle)] || !Art.Anims[static_cast<int32>(ESoldierAnim::Walk)])
 		{
 			UE_LOG(LogContention, Warning, TEXT("Battle view: %s has no retargeted idle/walk (run tools/unreal/setup_units.py)"),
 				*MeshPath);
@@ -307,8 +358,13 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		Art.RifleBone = ContentionUnitArt::RifleBone;
 		Art.Material = Material;
 		Loaded.Add(Mesh);
-		Loaded.Add(Art.Idle);
-		Loaded.Add(Art.Walk);
+		for (UAnimSequence* Clip : Art.Anims)
+		{
+			if (Clip)
+			{
+				Loaded.Add(Clip);
+			}
+		}
 		for (UAnimSequence* Death : Art.Deaths)
 		{
 			Loaded.Add(Death);
@@ -365,6 +421,9 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 	V.Art = &Art;
 	V.Body = NewObject<USkeletalMeshComponent>(this);
 	V.Body->SetSkeletalMesh(Art.Mesh);
+	// Our own anim instance (no Blueprint): one clip at a time, cross-faded on change (#378).
+	V.Body->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	V.Body->SetAnimInstanceClass(UContentionSoldierAnimInstance::StaticClass());
 	V.Body->SetupAttachment(RootComponent);
 	V.Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	// Hundreds of men: pose only those on screen, and animate distant ones at a lower rate.
@@ -564,7 +623,7 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 			const FVector2f P(At.X + 3.f * Column++, At.Y);
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
-			SetPose(V, EPose::Idle, N);
+			PlaySoldierAnim(V, ESoldierAnim::Idle, 0.f);
 			PlaceRifle(V);
 		}
 	}
@@ -659,29 +718,94 @@ float AContentionBattleView::GroundAt(FVector2f Metres) const
 	return 0.f;
 }
 
-void AContentionBattleView::SetPose(FSoldierView& View, EPose Pose, int32 Index)
+UAnimSequence* AContentionBattleView::FSoldierArt::Get(ESoldierAnim Anim, ESoldierAnim& OutPlayed) const
 {
-	if (View.Pose == Pose || !View.Body || !View.Art)
+	// Every fallback chain ends at Idle, which every look has; a few steps at most.
+	for (int32 Step = 0; Step < static_cast<int32>(ESoldierAnim::Count); ++Step)
+	{
+		if (UAnimSequence* Clip = Anims[static_cast<int32>(Anim)])
+		{
+			OutPlayed = Anim;
+			return Clip;
+		}
+		Anim = ContentionUnitArt::SoldierAnimFallback(Anim);
+	}
+	OutPlayed = ESoldierAnim::Idle;
+	return Anims[static_cast<int32>(ESoldierAnim::Idle)];
+}
+
+void AContentionBattleView::PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const
+{
+	UContentionSoldierAnimInstance* Instance =
+		View.Body ? Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance()) : nullptr;
+	if (!Instance || !View.Art)
 	{
 		return;
 	}
-	View.Pose = Pose;
-	const FSoldierArt& Art = *View.Art;
-	switch (Pose)
+	ESoldierAnim Played = Anim;
+	const UAnimSequence* Clip = View.Art->Get(Anim, Played);
+	const float Rate = ContentionUnitArt::SoldierAnimRate(Played, Speed);
+	if (Played == View.Anim)
 	{
-	case EPose::Idle: View.Body->PlayAnimation(Art.Idle, true); break;
-	case EPose::Walk: View.Body->PlayAnimation(Art.Walk, true); break;
-	case EPose::Fire: View.Body->PlayAnimation(Art.Idle, true); break;
-	case EPose::Dead:
-		View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
-		ApplySideTint(View);
-		if (Art.Deaths.Num() > 0)
-		{
-			View.Body->PlayAnimation(Art.Deaths[Index % Art.Deaths.Num()], false);
-		}
-		break;
-	default: break;
+		Instance->SetRate(Rate);
+		return;
 	}
+	const float Blend = View.Anim == ESoldierAnim::Count ? 0.f : ContentionUnitArt::SoldierAnimBlendSeconds(View.Anim, Played);
+	Instance->Play(Clip, ContentionUnitArt::SoldierAnimLoops(Played), Blend, Rate);
+	View.Anim = Played;
+	View.Pose = EPose::Alive;
+}
+
+void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index)
+{
+	if (View.Pose == EPose::Dead || !View.Body || !View.Art)
+	{
+		return;
+	}
+	const bool bLying = View.Anim != ESoldierAnim::Count && ContentionUnitArt::SoldierDiesLying(View.Anim);
+	View.Pose = EPose::Dead;
+	View.DeadAs = bLying ? ESoldierAnim::Prone : ESoldierAnim::Kneel;
+	View.bHitAgain = false; // no stale flinch restart if a look-dev man is stood up again
+	View.Anim = ESoldierAnim::Count; // no clip of the living (a look-dev man made to stand again starts afresh)
+	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
+	ApplySideTint(View);
+	const FSoldierArt& Art = *View.Art;
+	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
+	ESoldierAnim Played = ESoldierAnim::Count;
+	UAnimSequence* ProneHit = bLying ? Art.Get(ESoldierAnim::ProneHit, Played) : nullptr;
+	if (Instance && ProneHit && ContentionUnitArt::SoldierDiesLying(Played))
+	{
+		Instance->Play(ProneHit, false, 0.15f); // shot where he lay: one jerk, then still
+	}
+	else if (Instance && Art.Deaths.Num() > 0)
+	{
+		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
+		Instance->Play(Art.Deaths[Index % Art.Deaths.Num()], false, 0.2f);
+	}
+}
+
+AContentionBattleView::ESoldierAnim AContentionBattleView::DrawnStance(uint32 Soldier) const
+{
+	if (!Views.IsValidIndex(static_cast<int32>(Soldier)))
+	{
+		return ESoldierAnim::Idle;
+	}
+	const FSoldierView& V = Views[Soldier];
+	if (V.Pose == EPose::Dead)
+	{
+		return V.DeadAs; // a round into a body ends where the body lies
+	}
+	return V.Anim == ESoldierAnim::Count ? ESoldierAnim::Idle : V.Anim;
+}
+
+float AContentionBattleView::GetSoldierMuzzleCm(uint32 Soldier) const
+{
+	return ContentionUnitArt::SoldierMuzzleCm(DrawnStance(Soldier));
+}
+
+float AContentionBattleView::GetSoldierChestCm(uint32 Soldier) const
+{
+	return ContentionUnitArt::SoldierChestCm(DrawnStance(Soldier));
 }
 
 void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds)
@@ -726,7 +850,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			WantYaw = *TargetYaw;
 		}
-		else if (Alive && Speed > WalkThresholdMps)
+		else if (Alive && Speed > ContentionUnitArt::MovingMps)
 		{
 			WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
 		}
@@ -759,11 +883,44 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		PlaceRifle(V);
 		if (!Alive && Now >= V.DieAt)
 		{
-			SetPose(V, EPose::Dead, I);
+			PlayDeath(V, I);
 		}
-		else if (V.Pose != EPose::Fire || Now >= V.PoseUntil) // a firing soldier holds the pose a moment
+		else if (V.Pose != EPose::Dead)
 		{
-			SetPose(V, Speed > WalkThresholdMps ? EPose::Walk : EPose::Idle, I);
+			// The clip from what the sim says he is doing (#378): pinned men lie flat, halted men kneel, firing and hits
+			// play their stance's own clip (presentation only, CLAUDE.md rule 3).
+			if (Speed > ContentionUnitArt::MovingMps)
+			{
+				V.StillSince = Now;
+			}
+			// Rounds cracking past (he just gained suppression, combat.md 4.2) make him flinch too, at most every few
+			// seconds: rifle hits kill outright (hp 1), so near misses are most of what a man reacts to.
+			const simcore::Tick Suppressed = Sim->soldierLastSuppressedTick(S);
+			if (Suppressed != V.LastSuppressedTick)
+			{
+				if (Suppressed != simcore::kNeverTick && Now >= V.HitUntil + ContentionUnitArt::FlinchGapSeconds)
+				{
+					V.HitUntil = Now + ContentionUnitArt::HitHoldSeconds;
+				}
+				V.LastSuppressedTick = Suppressed;
+			}
+			ContentionUnitArt::FSoldierAnimInput In;
+			In.SpeedMps = Speed;
+			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
+			In.StillSeconds = Now - V.StillSince;
+			In.bFiring = Now < V.FireUntil;
+			In.bHit = Now < V.HitUntil;
+			const ESoldierAnim Was = V.Anim;
+			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), Speed);
+			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
+			{
+				// Hit again mid-flinch: the flinch starts over (a new clip, chosen above, already starts at 0).
+				if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
+				{
+					Instance->Restart(0.1f);
+				}
+			}
+			V.bHitAgain = false;
 		}
 	}
 	else if (V.Vehicle)
@@ -940,8 +1097,9 @@ void AContentionBattleView::DrawEvents(float Now)
 		const FSoldierView& To = Views[E.target];
 		const bool Heavy = Data->weapons[E.weapon].kind == simcore::WeaponKind::Cannon
 			|| Data->weapons[E.weapon].kind == simcore::WeaponKind::Atgm;
-		const FVector Muzzle = ContentionCoords::ToWorld(A.x, A.y, From.GroundZ + (From.Vehicle ? 210.f : 145.f));
-		FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : 110.f));
+		const FVector Muzzle =
+			ContentionCoords::ToWorld(A.x, A.y, From.GroundZ + (From.Vehicle ? 210.f : GetSoldierMuzzleCm(E.shooter)));
+		FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : GetSoldierChestCm(E.target)));
 		const bool bOnCover = (E.type == simcore::CombatEventType::CoverHit || Stopped.Contains(EventIndex))
 			&& Data->combat.has_value();
 		if (bOnCover)
@@ -985,14 +1143,23 @@ void AContentionBattleView::DrawEvents(float Now)
 			FSoldierView& Shooter = Views[E.shooter];
 			if (Shooter.Body && Sim->soldierAlive(E.shooter))
 			{
-				// Hold the aimed pose while firing (MM_Rifle_Fire is additive: it needs an anim blueprint).
-				SetPose(Shooter, EPose::Fire, static_cast<int32>(E.shooter));
-				Shooter.PoseUntil = Now + 1.5f;
+				// His stance's firing clip (recoil) for a while: UpdateSoldier picks it (#378).
+				Shooter.FireUntil = Now + ContentionUnitArt::FireHoldSeconds;
 			}
 		}
-		else if (E.type == simcore::CombatEventType::Hit && Heavy && bDebugShots)
+		else if (E.type == simcore::CombatEventType::Hit)
 		{
-			DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
+			// A man hit and still alive flinches (#378); one killed falls when the round arrives (DieAt) instead.
+			FSoldierView& Target = Views[E.target];
+			if (Target.Body && Sim->soldierAlive(E.target))
+			{
+				Target.bHitAgain |= Now < Target.HitUntil;
+				Target.HitUntil = Now + ContentionUnitArt::HitHoldSeconds;
+			}
+			if (Heavy && bDebugShots)
+			{
+				DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
+			}
 		}
 		else if (E.type == simcore::CombatEventType::CoverHit)
 		{
@@ -1084,6 +1251,18 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	for (FSoldierView& V : LookDev)
 	{
 		PlaceRifle(V);
+		if (GLookDevPose.IsSet() && V.Body)
+		{
+			if (*GLookDevPose == ESoldierAnim::Count)
+			{
+				PlayDeath(V, LookDevDeath++);
+			}
+			else
+			{
+				V.Pose = EPose::Alive; // a dead look-dev man stands up again
+				PlaySoldierAnim(V, *GLookDevPose, ContentionUnitArt::RunMps);
+			}
+		}
 		if (GLookDevDrive.IsSet() && V.bModelPaint && V.Pose != EPose::Dead)
 		{
 			for (UMaterialInstanceDynamic* MID : V.Paint)
@@ -1094,6 +1273,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	GLookDevDrive.Reset();
+	GLookDevPose.Reset();
 	int32 Hidden = 0;
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{
