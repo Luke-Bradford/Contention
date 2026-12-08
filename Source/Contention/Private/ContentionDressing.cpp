@@ -154,6 +154,14 @@ float ValueNoise(float X, float Y, uint32 Seed)
 	return FMath::Lerp(A, B, Fy);
 }
 
+FVector2f ClosestOnSpan(FVector2f At, const FSpan& S)
+{
+	const FVector2f AB = S.B - S.A;
+	const float L2 = AB.SizeSquared();
+	const float T = L2 > 1e-6f ? FMath::Clamp(FVector2f::DotProduct(At - S.A, AB) / L2, 0.f, 1.f) : 0.f;
+	return S.A + AB * T;
+}
+
 class FScatterer
 {
 public:
@@ -183,6 +191,7 @@ public:
 			}
 		}
 		PlaceHedges();
+		ClearWires();
 		Out.NotDrawn.Sort();
 		return MoveTemp(Out);
 	}
@@ -372,6 +381,9 @@ private:
 				continue; // track_ridge has no pole line (dressing.json tracks: track_farm only)
 			}
 			const float HalfRoadM = (Layout.HalfWidthCells.FindRef(Id) + 0.5f) * CellM;
+			// 2.6.1 rule 2: where the area also has a pole line, the avenue stands on the other side of the road only.
+			const bool bAvenueOneSide = Item.Asset == TEXT("tree_lime_avenue") && !Id.StartsWith(TEXT("track"))
+				&& Area.Items.ContainsByPredicate([](const FItem& I) { return I.Asset == TEXT("power_pole"); });
 			const int32 PoleLine = NextPoleLine++;
 			TArray<float> Offsets;
 			if (Item.Asset == TEXT("tree_lime_avenue"))
@@ -398,6 +410,11 @@ private:
 				{
 					for (float Off : Offsets)
 					{
+						// The pole side is -Left where Left points east (below): the avenue keeps the other one.
+						if (bAvenueOneSide && (Off > 0.f) != (Left.X > 0.f))
+						{
+							continue;
+						}
 						FVector2f Side = Left;
 						if (Item.Asset == TEXT("power_pole") && Id.StartsWith(TEXT("track")) && Left.Y < 0.f)
 						{
@@ -465,6 +482,92 @@ private:
 			}
 		}
 		return false;
+	}
+
+	// Tree clearance under power lines (map01-dressing.md 2.6.1), once every pole is placed. A tree whose trunk is
+	// closer to a span than its crown radius + wire_clear_m (in forest: also woods_corridor_m / 2, tall shrubs too)
+	// moves straight away from the nearest span by what it lacks, if that is at most WireMoveM and the new spot keeps
+	// the section 2.6 rules; otherwise it is dropped. Poles, lamps and ground cover are not trees.
+	void ClearWires()
+	{
+		if (Plan.WireClearM < 0.f)
+		{
+			return;
+		}
+		const TArray<FSpan> Spans = WireSpans(Out, Plan, Layout);
+		if (Spans.IsEmpty())
+		{
+			return;
+		}
+		auto Nearest = [&](FVector2f At, FVector2f& Away) {
+			float Best = TNumericLimits<float>::Max();
+			for (const FSpan& S : Spans)
+			{
+				const FVector2f Q = ClosestOnSpan(At, S);
+				const float D = FVector2f::Distance(At, Q);
+				if (D < Best)
+				{
+					Best = D;
+					Away = At - Q;
+				}
+			}
+			return Best;
+		};
+		auto CellOf = [](FVector2f At) { return FIntPoint(FMath::FloorToInt(At.X / CellM), FMath::FloorToInt(At.Y / CellM)); };
+		// The distance this object must keep from every span; 0 = not subject to the rule.
+		auto Needed = [&](const FInstance& I, FVector2f At) {
+			const float* Crown = Plan.CrownRadiusM.Find(I.Asset);
+			float Need = Crown ? *Crown + Plan.WireClearM : 0.f;
+			const FIntPoint C = CellOf(At);
+			if ((Crown || I.Asset == TEXT("shrub_understorey")) && In(C.X, C.Y) && Terr(C.X, C.Y) == TerrainClass::Forest)
+			{
+				Need = FMath::Max(Need, Plan.WoodsCorridorM * 0.5f);
+			}
+			return Need;
+		};
+		TArray<FInstance> Kept;
+		Kept.Reserve(Out.Instances.Num());
+		for (FInstance& I : Out.Instances)
+		{
+			FVector2f Away;
+			const float Need = Needed(I, I.AtM);
+			const float D = Need > 0.f ? Nearest(I.AtM, Away) : 0.f;
+			if (Need <= 0.f || D >= Need)
+			{
+				Kept.Add(MoveTemp(I));
+				continue;
+			}
+			const FIntPoint From = CellOf(I.AtM);
+			const float Move = Need - D + 0.01f;
+			if (Move <= WireMoveM && D > 1e-3f)
+			{
+				const FVector2f To = I.AtM + Away / D * Move;
+				const FIntPoint C = CellOf(To);
+				const bool bCellOk = C == From
+					|| (I.Asset == TEXT("hedge_standard") ? In(C.X, C.Y) && !Taken[C.Y * W + C.X] && Feat(C.X, C.Y) == Feature::Hedge
+														  : Clear(C.X, C.Y, true));
+				FVector2f Unused;
+				if (bCellOk && Nearest(To, Unused) >= Needed(I, To))
+				{
+					if (C != From)
+					{
+						Taken[From.Y * W + From.X] = false;
+						Taken[C.Y * W + C.X] = true;
+					}
+					I.AtM = To;
+					++Out.WireMoved;
+					Kept.Add(MoveTemp(I));
+					continue;
+				}
+			}
+			if (In(From.X, From.Y))
+			{
+				Taken[From.Y * W + From.X] = false;
+			}
+			Out.Placed.FindOrAdd(I.Asset)--;
+			++Out.WireDropped;
+		}
+		Out.Instances = MoveTemp(Kept);
 	}
 
 	// Hedge mass on every hedge cell and nowhere else (map01-dressing.md 2.1), laid along its line; a standard tree
@@ -632,6 +735,78 @@ uint32 StableHash(const FString& Text, uint32 Seed)
 	return H;
 }
 
+float SpanDistance(FVector2f At, const FSpan& Span)
+{
+	return FVector2f::Distance(At, ClosestOnSpan(At, Span));
+}
+
+TArray<FSpan> WireSpans(const FScatter& Scatter, const FPlan& Plan, const FMapLayout& Layout)
+{
+	// By line number; within a line, in Scatter's emit order, which walks the line from its start (one offset per pole
+	// line), so consecutive entries are neighbouring poles. A skipped pole leaves a gap that MaxSpanM drops.
+	TArray<TArray<int32>> Lines;
+	TArray<int32> All;
+	for (int32 K = 0; K < Scatter.Instances.Num(); ++K)
+	{
+		const FInstance& I = Scatter.Instances[K];
+		if (I.Line < 0)
+		{
+			continue;
+		}
+		if (Lines.Num() <= I.Line)
+		{
+			Lines.SetNum(I.Line + 1);
+		}
+		Lines[I.Line].Add(K);
+		All.Add(K);
+	}
+	TArray<FSpan> Out;
+	for (const TArray<int32>& L : Lines)
+	{
+		for (int32 K = 0; K + 1 < L.Num(); ++K)
+		{
+			const FVector2f A = Scatter.Instances[L[K]].AtM, B = Scatter.Instances[L[K + 1]].AtM;
+			if (FVector2f::Distance(A, B) <= MaxSpanM)
+			{
+				Out.Add({L[K], L[K + 1], A, B});
+			}
+		}
+	}
+	// Service drops (dressing.json main_road power_wire): from the nearest pole to each house and the shop, ending at the
+	// wall (the nearest cell centre, half a cell back toward the pole).
+	for (const TPair<FString, FBuildingPlan>& B : Plan.Buildings)
+	{
+		const TArray<FIntPoint>* Cells = Layout.Cells.Find(B.Key);
+		if (!Cells || Cells->IsEmpty() || !(B.Value.Look.StartsWith(TEXT("house")) || B.Value.Look == TEXT("shop")))
+		{
+			continue;
+		}
+		float Best = ServiceDropReachM;
+		int32 Pole = INDEX_NONE;
+		FVector2f Near;
+		for (const int32 P : All)
+		{
+			for (const FIntPoint& C : *Cells)
+			{
+				const FVector2f Cm((C.X + 0.5f) * CellM, (C.Y + 0.5f) * CellM);
+				const float D = FVector2f::Distance(Cm, Scatter.Instances[P].AtM);
+				if (D < Best)
+				{
+					Best = D;
+					Pole = P;
+					Near = Cm;
+				}
+			}
+		}
+		if (Pole != INDEX_NONE)
+		{
+			const FVector2f At = Scatter.Instances[Pole].AtM;
+			Out.Add({Pole, INDEX_NONE, At, Near + (At - Near).GetSafeNormal() * (CellM * 0.5f)});
+		}
+	}
+	return Out;
+}
+
 bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 {
 	Out = FPlan();
@@ -653,7 +828,24 @@ bool ParsePlan(const FString& Json, FPlan& Out, FString& Error)
 			if (A.Value.IsValid() && A.Value->TryGetObject(Obj) && Obj->IsValid() && (*Obj)->TryGetStringField(TEXT("class"), Class))
 			{
 				Out.AssetClass.Add(A.Key, Class);
+				double Crown = 0;
+				if (NumberOf((*Obj)->TryGetField(TEXT("crown_radius_m")), Crown) && Crown >= 0)
+				{
+					Out.CrownRadiusM.Add(A.Key, static_cast<float>(Crown));
+				}
 			}
+		}
+	}
+	if (const TSharedPtr<FJsonObject> Lines = ObjectOf(Root->TryGetField(TEXT("power_lines"))))
+	{
+		double Clear = 0, Corridor = 0;
+		if (NumberOf(Lines->TryGetField(TEXT("wire_clear_m")), Clear) && Clear >= 0)
+		{
+			Out.WireClearM = static_cast<float>(Clear);
+		}
+		if (NumberOf(Lines->TryGetField(TEXT("woods_corridor_m")), Corridor) && Corridor >= 0)
+		{
+			Out.WoodsCorridorM = static_cast<float>(Corridor);
 		}
 	}
 	const TArray<TSharedPtr<FJsonValue>>* Areas = nullptr;
