@@ -860,7 +860,9 @@ void Commander::mortarFire(World& world, std::uint32_t s) {
 bool Commander::mortarSmoke(World& world, std::uint32_t s) {
     const World& w = world;
     const VictoryConfig* vc = w.victory();
-    if (!plan_.active || !vc) return false;
+    // choosePlan (earlier this think) only sets active with target in [0, points.size()); the size check
+    // keeps that invariant explicit here.
+    if (!plan_.active || !vc || plan_.target >= vc->points.size()) return false;
     const std::optional<Tube> tube = tubeOf(w, w.squads()[s]);
     if (!tube || !w.smokeShellRule(tube->weapon)) return false;
     const Vec2 target = vc->points[plan_.target].centre;

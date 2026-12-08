@@ -763,12 +763,14 @@ TEST_CASE("ai: mortar smoke at Stage -> Assault") {
         std::vector<AiContact> contactsThen; // the commander's contacts after that think
         bool smokeLaunched = false;          // a RoundLaunched event with the smoke shell
         bool tubeIdleThen = false;           // the mortar had no mission running at that think
+        std::uint32_t mortar = 0;            // the mortar's squad index (after the enemies and the riflemen)
     };
     // `enemies`: player 0's squads (indices 0..n-1); then player 1's rifle squad (n) and mortar (n + 1).
     // `mortarTick`: the tick the mortar spawns (a late spawn keeps its tube idle until then).
     const auto play = [&](const DataTables& data, std::vector<std::pair<Vec2, std::uint32_t>> enemies,
                           Tick mortarTick = 0) {
         Run r;
+        r.mortar = std::uint32_t(enemies.size()) + 1;
         r.m = std::make_unique<Match>(WorldConfig{.seed = 1, .data = &data, .grid = &grid, .victory = &vc});
         for (const auto& [at, type] : enemies)
             r.m->world.submit(spawn(0, at, type));
@@ -789,7 +791,7 @@ TEST_CASE("ai: mortar smoke at Stage -> Assault") {
                 r.assault = r.m->world.tick() - 1; // step() ran the think, then the world step
                 r.contactsThen = c.intent().contacts;
                 // The think's commands run 20 ticks later, so this is the tube's state the think saw.
-                r.tubeIdleThen = !r.m->world.squads()[enemies.size() + 1].missionActive;
+                r.tubeIdleThen = !r.m->world.squads()[r.mortar].missionActive;
             }
             for (const auto& e : r.m->world.events())
                 r.smokeLaunched =
@@ -808,8 +810,7 @@ TEST_CASE("ai: mortar smoke at Stage -> Assault") {
         // Squad 0 (1 man, 100 m from N) and squad 1 (4 men, 76 m from N): squad 1 has the most men.
         Run r = play(tables(), {{{100, 300}, dummy}, {{130, 330}, dummy4}});
         REQUIRE(r.assault != kNever);
-        const std::uint32_t kMortar = 3;
-        const auto cmds = r.m->commandsFor(kMortar);
+        const auto cmds = r.m->commandsFor(r.mortar);
         const auto smoke = smokeMissions(cmds);
         REQUIRE(smoke.size() == 1);
         CHECK(smoke[0].think == r.assault);
@@ -838,7 +839,7 @@ TEST_CASE("ai: mortar smoke at Stage -> Assault") {
         Run r = play(tables(), {{{100, 300}, dummy}, {{130, 330}, dummy4}}, 41);
         REQUIRE(r.assault != kNever);
         REQUIRE(r.tubeIdleThen);
-        const auto cmds = r.m->commandsFor(3);
+        const auto cmds = r.m->commandsFor(r.mortar);
         const auto smoke = smokeMissions(cmds);
         REQUIRE(smoke.size() == 1);
         CHECK(smoke[0].think == r.assault);
