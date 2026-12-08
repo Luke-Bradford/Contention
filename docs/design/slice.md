@@ -158,8 +158,8 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
   village capture comes at 7–10 minutes), dismount behind the hedge line at y 300, and one squad peels off to the farm (taken by about
   minute 4–5). The recon team runs ahead into the hedge line or the farm and watches the village (**gap**
   #325 makes it see further than the riflemen).
-- The mortar sets up a little north of its start (15 s set-up, `indirect-fire.md` §2–§3.2): from y ≈ 150 the
-  village is about 370 m away, well beyond the 120 mm tube's 200 m minimum range. The Ardent waits on the
+- The mortar sets up a little north of its start (15 s set-up, `indirect-fire.md` §2–§3.2): from (300, 150) the
+  village centre (512, 520) is √(212² + 370²) ≈ 426 m away, well beyond the 120 mm tube's 200 m minimum range. The Ardent waits on the
   road short of the hedge gap: the AI's tank does the same until its infantry arrive (`opponent-ai.md` §5.5).
 - EDP takes the ridge first (minute 3–6) and pushes riflemen through wood_nw toward the farm. First shots
   around minute 4–6 at the hedge lines or in field_w.

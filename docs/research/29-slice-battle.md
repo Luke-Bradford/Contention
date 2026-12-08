@@ -14,8 +14,8 @@ Typical doctrinal figures (Western and Soviet-heritage field manuals agree withi
 
 Map 01 is 1,024 m wide, so the *realistic* force is one company team a side. That is about twice what the slice
 uses (62 and 71 soldiers, 4 vehicles each, `slice.md` §4). Reasons to go smaller:
-- **The campaign cap.** `campaign_rules.json` → `side_cap` allows 100 living soldiers a side on map 01, half
-  the slice's 800 split over an 8 km map scaled down. A slice force under the cap can be written by the
+- **The campaign cap.** `campaign_rules.json` → `side_cap` allows 100 living soldiers a side on map 01 (and
+  400 a side on an 8 km map, half the master plan's 800-soldier battle size each). A slice force under the cap can be written by the
   campaign unchanged (`slice.md` §5).
 - **Attention.** One player micro-manages: 13–16 squads is the top of what Company of Heroes (8–12 squads at
   its peak in a 1v1) and Steel Division / Warno players handle at the tactical zoom without pausing. More
