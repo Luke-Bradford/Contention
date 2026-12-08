@@ -376,6 +376,15 @@ def main() -> int:
         for extra in sorted(csv_ids - rule_ids):
             errors.append(f"features.csv: '{extra}' is not a feature in combat_rules.json")
 
+    # Map props (#248, #273): five prop types a map may place as small features (docs/design/props.md).
+    props_doc = load_json(DATA / "props.json", errors)
+    props_schema_errors = ["(not loaded)"] if props_doc is None else [
+        f"props.json: {'/'.join(map(str, e.path))}: {e.message}"
+        for e in Draft202012Validator(load_schema("props.schema.json")).iter_errors(props_doc)]
+    if props_doc is not None:
+        errors.extend(props_schema_errors)
+    props_ok = not props_schema_errors
+
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
     map_count = scenario_count = 0
     unit_faction = {u["id"]: u.get("faction") for u in units}
@@ -392,15 +401,23 @@ def main() -> int:
         errors.extend(map_checks.map_errors(m, folder.name))
         if not rules_schema_errors and mult_foot is not None:  # garrison rules give floors and capacity
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
+        if props_ok:
+            errors.extend(map_checks.props_map_errors(m, folder.name, props_doc))
         # Dressing plan (#244, #252): optional, presentation only, but it must name real map entries and doors.
+        dressing_ok, dressing = True, None
         if (folder / "dressing.json").is_file():
             dressing = load_json(folder / "dressing.json", errors)
+            dressing_ok = dressing is not None
             if dressing is not None:
                 d_errors = [f"maps/{folder.name}/dressing.json: {'/'.join(map(str, e.path))}: {e.message}"
                             for e in Draft202012Validator(load_schema("dressing.schema.json")).iter_errors(dressing)]
                 errors.extend(d_errors)
+                dressing_ok = not d_errors
                 if not d_errors and mult_foot is not None:
                     errors.extend(map_checks.dressing_errors(dressing, folder.name, m, mult_foot))
+        if dressing_ok:  # a broken dressing.json is reported above; its assets are unknown, not wrong
+            errors.extend(map_checks.props_asset_errors(m, folder.name, dressing))
+        cells = map_checks.feature_cells(m)
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1
             s = load_json(sfile, errors)
@@ -412,6 +429,8 @@ def main() -> int:
             if not s_errors:
                 errors.extend(map_checks.scenario_errors(
                     s, sfile.stem.removeprefix("scenario_"), folder.name, m, faction_ids, unit_faction))
+                errors.extend(map_checks.spawn_feature_errors(s, sfile.stem.removeprefix("scenario_"), folder.name,
+                                                              cells))
 
     if errors:
         print("Data validation FAILED:")
@@ -421,6 +440,7 @@ def main() -> int:
     print(f"Data OK: {len(faction_ids)} factions, {len(weapons)} weapons, {len(units)} units, "
           f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, {rule_counts[2]} formations, "
           f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
+          f"{len((props_doc or {}).get('props', {}))} prop types, "
           f"{map_count} map(s), {scenario_count} scenario(s).")
     return 0
 

@@ -177,15 +177,10 @@ def polygon_cells(poly: list[Point], n: int) -> set[Cell]:
             if inside((2 * x + 1, 2 * y + 1), poly)}
 
 
-def building_footprints(m: dict, mult_foot: dict[str, float]) -> list[tuple[str, float, set[Cell], set[Cell]]]:
-    """Per building, in file order: (id, height_m, cells, door cells) (buildings.md §1). `mult_foot` maps
-    each terrain class to its terrain.csv `mult_foot`. Terrain and features are looked up only where a door
-    could be (maps.md §1 and §3, the same rules the sim rasterises with)."""
+def terrain_lookup(m: dict):
+    """The painted terrain class of a cell (maps.md §1: later entries win, else `default_terrain`). Only the
+    cells asked for are looked up, so a check near a few features never paints the whole grid."""
     n = m["size_m"] // 2
-    buildings = [(f["id"], f["height_m"], polygon_cells([tuple(p) for p in f["polygon"]], n))
-                 for f in m["features"] if f["type"] == "building"]
-    owned = set().union(*(cells for _, _, cells in buildings)) if buildings else set()
-    # Terrain, later entries win: walk the entries backwards and take the first that covers the cell.
     painted = [(t["class"], line_cells([tuple(p) for p in t["line"]], t.get("half_width_cells", 0), n)
                 if "line" in t else None, [tuple(p) for p in t["polygon"]] if "polygon" in t else None)
                for t in m["terrain"]]
@@ -196,6 +191,18 @@ def building_footprints(m: dict, mult_foot: dict[str, float]) -> list[tuple[str,
                 return cls
         return m["default_terrain"]
 
+    return terrain
+
+
+def building_footprints(m: dict, mult_foot: dict[str, float]) -> list[tuple[str, float, set[Cell], set[Cell]]]:
+    """Per building, in file order: (id, height_m, cells, door cells) (buildings.md §1). `mult_foot` maps
+    each terrain class to its terrain.csv `mult_foot`. Terrain and features are looked up only where a door
+    could be (maps.md §1 and §3, the same rules the sim rasterises with)."""
+    n = m["size_m"] // 2
+    buildings = [(f["id"], f["height_m"], polygon_cells([tuple(p) for p in f["polygon"]], n))
+                 for f in m["features"] if f["type"] == "building"]
+    owned = set().union(*(cells for _, _, cells in buildings)) if buildings else set()
+    terrain = terrain_lookup(m)
     linear = set().union(*(line_cells([tuple(p) for p in f["line"]], 0, n) for f in m["features"]
                            if "line" in f)) if any("line" in f for f in m["features"]) else set()
     result = []
@@ -387,4 +394,156 @@ def victory_errors(s: dict, where: str, m: dict) -> list[str]:
             dx, dy, rr = a["at"][0] - b["at"][0], a["at"][1] - b["at"][1], a["radius_m"] + b["radius_m"]
             if dx * dx + dy * dy <= rr * rr:
                 errors.append(f"{where}: points '{a['id']}' and '{b['id']}' overlap")
+    return errors
+
+
+# Map props (#248, docs/design/props.md §2 and §4; #273). A prop entry is the only feature entry with an
+# `asset` (map.schema.json), so that is how one is told apart without a second list of type names.
+RING_TERRAIN = ("road", "track", "water")  # props.md §4.1: no prop cell within 1 cell of these
+GAP_TERRAIN = ("road", "track")            # maps.md §3: these cut gaps in hedges, walls and fences
+PROP_RING_CELLS = 2                        # props.md §4.1: Chebyshev distance >= 2 cells
+PROP_SPAWN_CLEAR_M = 40                    # props.md §4.2: prop cell centre to every force `at`
+DEMO_SCENARIO_ID = "demo"                  # maps.md "Demo scenario": spawns clear of every feature cell
+DEMO_SPAWN_CLEAR_M = 100
+
+
+def is_prop(f: dict) -> bool:
+    return "asset" in f
+
+
+def entry_cells(f: dict, n: int) -> set[Cell]:
+    """A feature entry's raw cells: rule P for polygons, the walked cells for lines (gaps not yet cut)."""
+    if "polygon" in f:
+        return polygon_cells([tuple(p) for p in f["polygon"]], n)
+    return line_cells([tuple(p) for p in f["line"]], 0, n)
+
+
+def feature_cells(m: dict, terrain=None) -> list[tuple[dict, set[Cell]]]:
+    """Per feature entry, in file order: its cells as the sim keeps them, i.e. line entries (hedge, wall,
+    fence) without the cells a road or track cuts out of them (maps.md §3, props.md §2.1)."""
+    n = m["size_m"] // 2
+    terrain = terrain or terrain_lookup(m)
+    result = []
+    for f in m["features"]:
+        cells = entry_cells(f, n)
+        if "line" in f:
+            cells = {c for c in cells if terrain(c) not in GAP_TERRAIN}
+        result.append((f, cells))
+    return result
+
+
+def props_map_errors(m: dict, folder: str, props_doc: dict) -> list[str]:
+    """props.md §4 checks 1 and 4 (#273 items 2 and 4) on one schema-valid map against a schema-valid
+    props.json: each prop entry's type is a prop type of the right shape, a polygon prop covers 1 to
+    max_cells cells, and every prop cell keeps the clear ring."""
+    where = f"maps/{folder}/map.json"
+    n = m["size_m"] // 2
+    types, max_cells = props_doc["props"], props_doc["max_cells"]
+    props = [f for f in m["features"] if is_prop(f)]
+    if not props:
+        return []
+    errors: list[str] = []
+    for f in props:                                                                     # type and shape
+        t = types.get(f["type"])
+        shape = "polygon" if "polygon" in f else "line"
+        if t is None:
+            errors.append(f"{where}: prop '{f['id']}': type '{f['type']}' is not in props.json")
+        elif t["shape"] != shape:
+            errors.append(f"{where}: prop '{f['id']}': type '{f['type']}' needs a {t['shape']}, not a {shape}")
+    terrain = terrain_lookup(m)
+    owners: dict[Cell, list[str]] = {}
+    for f in m["features"]:
+        for c in entry_cells(f, n):
+            owners.setdefault(c, []).append(f["id"])
+    reach = PROP_RING_CELLS - 1
+    for f in props:
+        cells = entry_cells(f, n)
+        if "polygon" in f and not 1 <= len(cells) <= max_cells:                          # size
+            errors.append(f"{where}: prop '{f['id']}' covers {len(cells)} cells, needs 1 to {max_cells}")
+        # Clear ring: report each offender (a terrain class or another entry) once, at its first cell in
+        # (y, x) order. A gap cell is a road or track cell, so the terrain test covers it too.
+        found: dict[str, tuple[Cell, Cell]] = {}
+        for x, y in sorted(cells, key=lambda c: (c[1], c[0])):
+            for j in range(-reach, reach + 1):
+                for i in range(-reach, reach + 1):
+                    c = (x + i, y + j)
+                    if not (0 <= c[0] < n and 0 <= c[1] < n):
+                        continue
+                    cls = terrain(c)
+                    if cls in RING_TERRAIN:
+                        found.setdefault(f"{cls} terrain", ((x, y), c))
+                    for other in owners.get(c, []):
+                        if other != f["id"]:
+                            found.setdefault(f"'{other}'", ((x, y), c))
+        for what, ((x, y), (cx, cy)) in found.items():
+            errors.append(f"{where}: prop '{f['id']}': cell ({x}, {y}) is within {reach} cell of {what} at "
+                          f"({cx}, {cy}) (clear ring: {PROP_RING_CELLS} cells)")
+    return errors
+
+
+def props_asset_errors(m: dict, folder: str, d: dict | None) -> list[str]:
+    """props.md §4.3 (#273 item 3): each prop entry's asset is a bulky asset of the map's dressing.json for
+    its type, and each bulky asset is drawn by as many entries as its area counts plan. `d` is the
+    schema-valid dressing.json, or None when the map has none.
+
+    The count rule runs only once the map places a prop: the dressing plan came first (#244) and the
+    entries arrive with the props loader (#248), so a map with no prop entries yet is not wrong."""
+    where = f"maps/{folder}/map.json"
+    props = [f for f in m["features"] if is_prop(f)]
+    if not props:
+        return []
+    if d is None:
+        return [f"{where}: {len(props)} prop entries name assets, but there is no dressing.json"]
+    errors: list[str] = []
+    assets = d["assets"]
+    for f in props:
+        label = f"{where}: prop '{f['id']}': asset '{f['asset']}'"
+        a = assets.get(f["asset"])
+        if a is None:
+            errors.append(f"{label} is not in dressing.json assets")
+        elif a["class"] != "bulky":
+            errors.append(f"{label} is class '{a['class']}', not 'bulky'")
+        elif a["prop"] != f["type"]:
+            errors.append(f"{label} draws prop '{a['prop']}', not '{f['type']}'")
+    drawn: dict[str, int] = {}
+    for f in props:
+        drawn[f["asset"]] = drawn.get(f["asset"], 0) + 1
+    for aid, a in assets.items():
+        if a["class"] != "bulky":
+            continue
+        planned = sum(item.get("count", 0) for area in d["areas"] for item in area["items"] if item["asset"] == aid)
+        if planned != drawn.get(aid, 0):
+            errors.append(f"{where}: bulky asset '{aid}': dressing.json areas count {planned}, "
+                          f"map entries draw {drawn.get(aid, 0)}")
+    return errors
+
+
+def spawn_feature_errors(s: dict, file_stem: str, folder: str, cells: list[tuple[dict, set[Cell]]]) -> list[str]:
+    """Spawn clearance (#273 item 5) on one schema-valid scenario; `cells` is feature_cells() of its map.
+
+    - props.md §4.2: every force `at` is >= 40 m from every prop cell centre (Chebyshev, in metres).
+    - maps.md "Demo scenario": in the demo, every spawn is >= 100 m (Chebyshev) from every feature cell,
+      props included. Measured cell to cell (2 m per cell between the spawn's cell and the feature cell),
+      the measure map 01 was laid out with: its rifle squad at (400, 60) is 99 m from the centre of hedge
+      cell (150, 70) but 50 cells from it."""
+    where = f"maps/{folder}/scenario_{file_stem}.json"
+    errors: list[str] = []
+    demo = s["id"] == DEMO_SCENARIO_ID
+    for i, force in enumerate(s["forces"]):
+        x, y = force["at"]
+        sx, sy = int(x) // 2, int(y) // 2
+        for f, fcells in cells:
+            if not fcells:
+                continue
+            checks = []
+            if is_prop(f):
+                d, c = min((max(abs(x - (2 * c[0] + 1)), abs(y - (2 * c[1] + 1))), c) for c in fcells)
+                checks.append((d, c, PROP_SPAWN_CLEAR_M, "prop"))
+            if demo:
+                d, c = min((2 * max(abs(sx - c[0]), abs(sy - c[1])), c) for c in fcells)
+                checks.append((d, c, DEMO_SPAWN_CLEAR_M, "demo spawn: feature"))
+            for d, (cx, cy), need, what in checks:
+                if d < need:
+                    errors.append(f"{where}: force {i} ({force['unit']}): ({x}, {y}) is {d} m from {what} "
+                                  f"'{f['id']}' cell ({cx}, {cy}), needs {need} m")
     return errors
