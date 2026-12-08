@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
 
 #include "ContentionMapView.generated.h"
@@ -49,6 +50,7 @@ private:
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Buildings;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
+	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
 };

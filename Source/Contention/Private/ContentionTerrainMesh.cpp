@@ -136,27 +136,64 @@ float CornerSurfaceM(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
 		+ UndulationM(I * CellM, J * CellM) * UndulationMask(CornerWeights(Grid, I, J));
 }
 
-float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres)
+namespace
 {
-	if (Grid.width() == 0 || Grid.height() == 0)
+// Height on the drawn triangles of a Width x Height cell grid, given each corner's height. Points off the grid clamp.
+template <typename FCorner>
+float OnTriangles(uint32 Width, uint32 Height, float XMetres, float YMetres, FCorner&& Corner)
+{
+	if (Width == 0 || Height == 0)
 	{
 		return 0.f;
 	}
-	const float FX = FMath::Clamp(XMetres / CellM, 0.f, static_cast<float>(Grid.width()));
-	const float FY = FMath::Clamp(YMetres / CellM, 0.f, static_cast<float>(Grid.height()));
-	const uint32 I = FMath::Min(static_cast<uint32>(FX), Grid.width() - 1);
-	const uint32 J = FMath::Min(static_cast<uint32>(FY), Grid.height() - 1);
+	const float FX = FMath::Clamp(XMetres / CellM, 0.f, static_cast<float>(Width));
+	const float FY = FMath::Clamp(YMetres / CellM, 0.f, static_cast<float>(Height));
+	const uint32 I = FMath::Min(static_cast<uint32>(FX), Width - 1);
+	const uint32 J = FMath::Min(static_cast<uint32>(FY), Height - 1);
 	const float U = FX - I;
 	const float V = FY - J;
-	const float H00 = CornerSurfaceM(Grid, I, J);
-	const float H11 = CornerSurfaceM(Grid, I + 1, J + 1);
+	const float H00 = Corner(I, J);
+	const float H11 = Corner(I + 1, J + 1);
 	if (U >= V) // triangle A (I, J), B (I + 1, J), C (I + 1, J + 1)
 	{
-		const float H10 = CornerSurfaceM(Grid, I + 1, J);
+		const float H10 = Corner(I + 1, J);
 		return H00 + U * (H10 - H00) + V * (H11 - H10);
 	}
-	const float H01 = CornerSurfaceM(Grid, I, J + 1); // triangle A, C, D (I, J + 1)
+	const float H01 = Corner(I, J + 1); // triangle A, C, D (I, J + 1)
 	return H00 + V * (H01 - H00) + U * (H11 - H01);
+}
+} // namespace
+
+float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres)
+{
+	return OnTriangles(Grid.width(), Grid.height(), XMetres, YMetres,
+		[&](uint32 I, uint32 J) { return CornerSurfaceM(Grid, I, J); });
+}
+
+FSurfaceHeights FSurfaceHeights::Build(const simcore::GameplayGrid& Grid)
+{
+	FSurfaceHeights Out;
+	Out.Width = Grid.width();
+	Out.Height = Grid.height();
+	Out.Corners.Reserve((Out.Width + 1) * (Out.Height + 1));
+	for (uint32 J = 0; J <= Out.Height && Out.Width > 0; ++J)
+	{
+		for (uint32 I = 0; I <= Out.Width; ++I)
+		{
+			Out.Corners.Add(CornerSurfaceM(Grid, I, J));
+		}
+	}
+	return Out;
+}
+
+float FSurfaceHeights::At(float XMetres, float YMetres) const
+{
+	if (Corners.Num() != static_cast<int32>((Width + 1) * (Height + 1)))
+	{
+		return 0.f; // not built
+	}
+	return OnTriangles(Width, Height, XMetres, YMetres,
+		[&](uint32 I, uint32 J) { return Corners[static_cast<int32>(J * (Width + 1) + I)]; });
 }
 
 TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells)
@@ -280,9 +317,9 @@ FChunk BuildSkirt(const simcore::GameplayGrid& Grid)
 			// The nearest map corner: on the map edge this is the vertex itself, so the skirt meets the map exactly.
 			const uint32 CI = static_cast<uint32>(FMath::Clamp(I - First, 0, static_cast<int32>(W)));
 			const uint32 CJ = static_cast<uint32>(FMath::Clamp(J - First, 0, static_cast<int32>(H)));
-			const float Out2 = FMath::Square(FMath::Max(0.f, FMath::Max(-X, X - MapW)))
+			const float OutsideSq = FMath::Square(FMath::Max(0.f, FMath::Max(-X, X - MapW)))
 				+ FMath::Square(FMath::Max(0.f, FMath::Max(-Y, Y - MapH)));
-			const float Dist = FMath::Sqrt(Out2); // metres outside the map, 0 on its edge
+			const float Dist = FMath::Sqrt(OutsideSq); // metres outside the map, 0 on its edge
 			FWeights Wt = CornerWeights(Grid, CI, CJ);
 			float Height;
 			if (Dist <= 0.f)

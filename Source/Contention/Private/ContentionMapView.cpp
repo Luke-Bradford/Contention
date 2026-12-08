@@ -76,8 +76,13 @@ UInstancedStaticMeshComponent* AContentionMapView::NewBlocks(const FLinearColor&
 
 float AContentionMapView::GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const
 {
-	return TerrainMaterial ? ContentionTerrain::SurfaceHeightM(Grid, XMetres, YMetres)
-						   : ContentionMapMesh::GroundHeightM(Grid, XMetres, YMetres);
+	if (!TerrainMaterial)
+	{
+		return ContentionMapMesh::GroundHeightM(Grid, XMetres, YMetres);
+	}
+	// Soldiers ask every frame: use the cached corners once built (BuildTerrain), the grid itself before that.
+	return Surface.Corners.IsEmpty() ? ContentionTerrain::SurfaceHeightM(Grid, XMetres, YMetres)
+									 : Surface.At(XMetres, YMetres);
 }
 
 float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
@@ -123,6 +128,7 @@ void AContentionMapView::BuildGround()
 
 void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 {
+	Surface = ContentionTerrain::FSurfaceHeights::Build(Grid);
 	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid);
 	Chunks.Add(ContentionTerrain::BuildSkirt(Grid));
 	int32 Triangles = 0;

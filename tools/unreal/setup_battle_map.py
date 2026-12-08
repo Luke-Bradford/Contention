@@ -14,6 +14,8 @@ Creates, under /Game (Content/ lives in Perforce, never git):
   /Game/Maps/Battle           overcast daylight: soft low sun, sky atmosphere, sky light, overcast volumetric clouds,
                               height fog with volumetric fog, and a post-process volume (exposure, mild cool grade,
                               vignette, no grain). No ground mesh: the map view draws the ground and its skirt.
+                              The level belongs to this script: every run removes all its actors and respawns them,
+                              so change the LOOK table here rather than placing actors by hand.
 
 Every look constant is in the LOOK table below, so a tuning pass edits one place.
 """

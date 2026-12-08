@@ -52,6 +52,18 @@ float CornerSurfaceM(const simcore::GameplayGrid& Grid, uint32 I, uint32 J);
 // the map clamp to the edge.
 float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres);
 
+// Every corner's surface height computed once, for lookups every frame (each soldier asks where the ground is).
+// At() gives exactly what SurfaceHeightM gives for the grid it was built from.
+struct FSurfaceHeights
+{
+	uint32 Width = 0;  // cells
+	uint32 Height = 0; // cells
+	TArray<float> Corners; // (Width + 1) x (Height + 1), row by row: CornerSurfaceM
+
+	static FSurfaceHeights Build(const simcore::GameplayGrid& Grid);
+	float At(float XMetres, float YMetres) const;
+};
+
 // The map's surface in square chunks of up to ChunkCells x ChunkCells cells (one component each, so they cull).
 // Neighbouring chunks share their edge vertices' positions exactly (no cracks).
 TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells = 64);

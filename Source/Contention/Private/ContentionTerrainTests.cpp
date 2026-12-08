@@ -159,6 +159,16 @@ bool FContentionTerrainChunksTest::RunTest(const FString&)
 		TestEqual(TEXT("surface height on the drawn triangle"), SurfaceHeightM(Grid, P.X, P.Y), Expected, 1e-4f);
 	}
 	TestEqual(TEXT("off the map clamps to the edge"), SurfaceHeightM(Grid, -50.f, 3.f), SurfaceHeightM(Grid, 0.f, 3.f));
+
+	// The cached heights the map view answers soldiers from give exactly the same surface.
+	const FSurfaceHeights Cached = FSurfaceHeights::Build(Grid);
+	TestEqual(TEXT("one height per corner"), Cached.Corners.Num(), static_cast<int32>((Cells + 1) * (Cells + 1)));
+	for (const FVector2f P : {FVector2f(3.3f, 1.1f), FVector2f(3.1f, 1.7f), FVector2f(45.9f, 50.2f), FVector2f(-9.f, 200.f),
+			 FVector2f(127.9f, 0.1f), FVector2f(60.5f, 30.25f)})
+	{
+		TestEqual(TEXT("cached surface = surface"), Cached.At(P.X, P.Y), SurfaceHeightM(Grid, P.X, P.Y));
+	}
+	TestEqual(TEXT("unbuilt cache answers 0"), FSurfaceHeights().At(5.f, 5.f), 0.f);
 	return true;
 }
 
