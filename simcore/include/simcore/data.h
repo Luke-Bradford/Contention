@@ -355,6 +355,10 @@ struct AiLevel {
     // goal is at least ride_min_m away rides (ride_max_m 0 = never); a pair not boarding after ride_wait_s is
     // released.
     Scalar rideMaxM = 0, rideMinM = 0, rideWaitS = 0;
+    // Engineers (engineers.md 2.2, 11; #449): in an assault an engineer squad breaches a held building on
+    // the target point when the nearest spotted soldier in it is within breach_max_m of the squad's centroid
+    // (0 = the AI never breaches).
+    Scalar breachMaxM = 0;
     std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
 };

@@ -293,7 +293,8 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
                            l.stalemateAfterS,
                            l.rideMaxM,
                            l.rideMinM,
-                           l.rideWaitS})
+                           l.rideWaitS,
+                           l.breachMaxM})
         h.add(x);
     for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
                                  l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
@@ -977,6 +978,9 @@ void Commander::save(SnapshotWriter& out) const {
         out.u32(m.rider);
         out.u32(m.pairedAt);
         out.boolean(m.rideDone);
+        out.boolean(m.breachSent); // #449 (version 9)
+        out.u32(m.sentCharges);
+        out.u32(m.noBreachUntil);
     }
     out.count(points_.size());
     for (const PointMemo& p : points_) {
@@ -1061,6 +1065,9 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.rider = in.u32();
         m.pairedAt = in.u32();
         m.rideDone = in.boolean();
+        m.breachSent = in.boolean();
+        m.sentCharges = in.u32();
+        m.noBreachUntil = in.u32();
     }
     for (const Memo& m : c.memo_) // a rider is one of the commander's own squads
         in.require(m.rider == kNoSquad || (m.rider < c.memo_.size() && c.memo_[m.rider].owned));
