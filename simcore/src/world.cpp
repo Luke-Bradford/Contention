@@ -1032,6 +1032,9 @@ void World::updateCombat() {
         if (t == kNoTarget) t = findTarget(i, rangeSq, focus);
         target_[i] = t;
         if (t == kNoTarget) continue;
+        // indirect-fire.md 4: the target is picked exactly as built, whatever the delivery; only then does
+        // the target's class choose the round (direct_soft: HE at a soft target, the built AP shot at
+        // armour).
         const Scalar dist = length(soldierPosition(t) - soldierPosition(i));
         if (const HeWeaponRule* he = directHeRule(i, t))
             fireHe(i, t, dist, *he);

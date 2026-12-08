@@ -244,6 +244,7 @@ void World::fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance,
     const WeaponDef& wd = config_.data->weapons[weapon];
     events_.push_back({CombatEventType::Shot, shooter, target, weapon});
     shooters_.push_back(shooter); // lastShotTick_ / lastShotSquad_ are written after targeting, as built
+    // range_m >= 1 (weapons.schema.json), as for the built shot's d / range_m in fire().
     const Scalar frac = std::min(distance / Scalar(wd.rangeM), Scalar(1));
     Scalar s = w.spreadNearM + (w.spreadFarM - w.spreadNearM) * frac;
     if (const SuppressionStateRule* st = stateRule(shooter)) s /= st->accMult;

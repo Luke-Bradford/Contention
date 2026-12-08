@@ -12,6 +12,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -640,7 +641,9 @@ TEST_CASE("T-HE-9: an MBT fires HE at infantry: scatter, Shot + Impact, blast su
             CHECK(*f.w.soldierLastThreat(man) == s);
         }
     }
-    CHECK(shots >= 15); // 8 rounds a minute over 150 s
+    // 8 rounds a minute = one per 150 ticks: 20 in 3,000 ticks, 19 if the first shot slips past tick 150.
+    CHECK(shots >= 19);
+    CHECK(shots <= 20);
     CHECK(impacts == shots);
     CHECK(coverHits == 0);
 }
@@ -741,9 +744,10 @@ TEST_CASE("Direct HE: agl_40 at an armoured target bursts as HE (no armour-pierc
 
 TEST_CASE("Combat rules: a suppression state's acc_mult must be greater than 0") {
     std::string text = repoCombatRules();
-    const auto at = text.find("\"acc_mult\": 0.3,");
+    constexpr std::string_view pinned = "\"acc_mult\": 0.3,";
+    const auto at = text.find(pinned);
     REQUIRE(at != std::string::npos);
-    text.replace(at, 16, "\"acc_mult\": 0.0,");
+    text.replace(at, pinned.size(), "\"acc_mult\": 0.0,");
     DataLoadResult r;
     parseCombatRulesJson(text, "combat_rules.json", r);
     CHECK_FALSE(r.ok());
