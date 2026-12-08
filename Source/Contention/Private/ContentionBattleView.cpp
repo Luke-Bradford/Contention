@@ -605,6 +605,8 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 		if (V.Rifle && V.bRifleDown)
 		{
 			V.Rifle->DestroyComponent(); // on the ground: no longer under the body
+			V.Rifle = nullptr;
+			V.bRifleDown = false;
 		}
 		for (USceneComponent* C : {static_cast<USceneComponent*>(V.Body), V.Vehicle})
 		{
