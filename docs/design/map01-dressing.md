@@ -127,7 +127,7 @@ A `small` object is dropped or moved if its footprint touches:
 4. an entrance: its cell and the 1 cell on each side of it along the facade;
 5. a gap cell in a hedge or wall, or the 1 cell either side of the gap (gateways must look open);
 6. another `small` object's cell (at most one per cell).
-Trees in the open (`tree_birch`, `tree_lime_avenue`, `tree_fruit`) also stay 2 cells clear of buildings.
+Trees in the open (`tree_birch`, `tree_lime_avenue`, `tree_yard`, `tree_fruit`) also stay 2 cells clear of buildings.
 
 ### 2.7 The camera must still see the men
 - Outside the woods, deciduous trees are bare (late autumn), so their crowns barely hide anything.

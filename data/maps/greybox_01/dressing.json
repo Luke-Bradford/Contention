@@ -774,6 +774,22 @@
     }
    ]
   },
+  "tree_yard": {
+   "class": "small",
+   "what": "Walnut or old lime in a farmyard, bare, broad low crown",
+   "height_m": [
+    8,
+    14
+   ],
+   "footprint_m": 0.5,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (short, broad variant)",
+     "local": false
+    }
+   ]
+  },
   "tree_fruit": {
    "class": "small",
    "what": "Old apple or plum, bare, gnarled, low crown",
@@ -1639,9 +1655,9 @@
      "cover_pct": 12
     },
     {
-     "asset": "tree_lime_avenue",
+     "asset": "tree_yard",
      "count": 2,
-     "rule": "one walnut-like tree by the farmhouse, one by the shed; >= 2 cells from any building"
+     "rule": "one by the farmhouse, one by the shed; >= 2 cells from any building"
     },
     {
      "asset": "barrel",
@@ -1758,8 +1774,8 @@
     },
     {
      "asset": "paving_path",
-     "count": 11,
-     "rule": "one from the street or yard to each building's front entrance"
+     "count": 8,
+     "rule": "one from the street to the front entrance of each of the 8 village buildings"
     },
     {
      "asset": "pavement",
