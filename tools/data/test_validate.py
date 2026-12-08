@@ -1,13 +1,29 @@
 """Tests for tools/data/validate.py. Run: python -m unittest discover -s tools/data -v"""
+import contextlib
+import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import validate  # noqa: E402
+
+
+def run_main_on_copy(edit):
+    """validate.main() on a temporary copy of data/ changed by edit(folder): (exit code, printed lines)."""
+    with tempfile.TemporaryDirectory() as d:
+        data = Path(d) / "data"
+        shutil.copytree(validate.DATA, data)
+        edit(data)
+        out = io.StringIO()
+        with mock.patch.object(validate, "DATA", data), contextlib.redirect_stdout(out):
+            code = validate.main()
+    return code, out.getvalue().splitlines()
 
 
 class RoleGaps(unittest.TestCase):
@@ -552,30 +568,20 @@ class Vfx(unittest.TestCase):
         self.assertEqual(self.check(factions=False), [])
 
     def test_main_reports_vfx_errors(self):
-        """validate.main() wiring, on a copy of data/: a schema error, then a cross-check error."""
-        import contextlib
-        import io
-        import shutil
-
+        """validate.main() wiring, on a copy of data/: a schema error (root level: no empty path segment),
+        then a cross-check error."""
         def run(edit):
-            with tempfile.TemporaryDirectory() as d:
-                shutil.copytree(validate.DATA, Path(d) / "data")
-                path = Path(d) / "data" / "vfx.json"
-                doc = json.loads(path.read_text(encoding="utf-8"))
+            def edit_vfx(data):
+                doc = json.loads((data / "vfx.json").read_text(encoding="utf-8"))
                 edit(doc)
-                path.write_text(json.dumps(doc), encoding="utf-8")
-                old, validate.DATA = validate.DATA, Path(d) / "data"
-                out = io.StringIO()
-                try:
-                    with contextlib.redirect_stdout(out):
-                        code = validate.main()
-                finally:
-                    validate.DATA = old
-            return code, out.getvalue().splitlines()[1:]
+                (data / "vfx.json").write_text(json.dumps(doc), encoding="utf-8")
+            return run_main_on_copy(edit_vfx)
 
-        self.assertEqual(run(lambda doc: doc.pop("budget")), (1, ["  - vfx.json: : 'budget' is a required property"]))
+        self.assertEqual(run(lambda doc: doc.pop("budget")),
+                         (1, ["Data validation FAILED:", "  - vfx.json: 'budget' is a required property"]))
         self.assertEqual(run(lambda doc: doc["weapons"].pop("agl_40")),
-                         (1, ["  - vfx.json: weapons has no entry for a weapons.csv id 'agl_40'"]))
+                         (1, ["Data validation FAILED:",
+                              "  - vfx.json: weapons has no entry for a weapons.csv id 'agl_40'"]))
 
     def test_camera_bands_ordered(self):
         cam = self.doc["camera"]
@@ -591,15 +597,12 @@ class LoadJson(unittest.TestCase):
 
     def load(self, text):
         with tempfile.TemporaryDirectory() as d:
-            old, validate.DATA = validate.DATA, Path(d)
-            try:
+            with mock.patch.object(validate, "DATA", Path(d)):
                 path = Path(d) / "x.json"
                 if text is not None:
                     path.write_text(text, encoding="utf-8")
                 errors = []
                 return validate.load_json(path, errors), errors
-            finally:
-                validate.DATA = old
 
     def test_missing_file_is_an_error(self):
         doc, errors = self.load(None)
@@ -760,13 +763,10 @@ class Formations(unittest.TestCase):
             schema = validate.DATA / "schema" / "formations.schema.json"
             (Path(d) / "schema" / schema.name).write_text(schema.read_text(encoding="utf-8"), encoding="utf-8")
             (Path(d) / "formations.csv").write_text("\n".join([header, *lines]) + "\n", encoding="utf-8")
-            old, validate.DATA = validate.DATA, Path(d)
-            try:
+            with mock.patch.object(validate, "DATA", Path(d)):
                 errors = []
                 validate.load_complete_table("formations.csv", "formations.schema.json", "id", errors)
                 return errors
-            finally:
-                validate.DATA = old
 
     def edited(self, shape, column, value):
         names = self.HEADER.split(",")
@@ -1023,21 +1023,7 @@ class Props(unittest.TestCase):
                       "'field_se_bales' cell (310, 70), needs 100 m (demo spawn clearance)", errs)
 
     def run_main(self, edit):
-        """validate.main() on a copy of data/ changed by edit(folder): (exit code, printed lines)."""
-        import contextlib
-        import io
-        import shutil
-        with tempfile.TemporaryDirectory() as d:
-            shutil.copytree(validate.DATA, Path(d) / "data")
-            edit(Path(d) / "data")
-            old, validate.DATA = validate.DATA, Path(d) / "data"
-            out = io.StringIO()
-            try:
-                with contextlib.redirect_stdout(out):
-                    code = validate.main()
-            finally:
-                validate.DATA = old
-        return code, out.getvalue().splitlines()
+        return run_main_on_copy(edit)
 
     def test_main_accepts_map01_with_section5_props(self):
         def add_props(data):

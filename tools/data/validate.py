@@ -70,6 +70,12 @@ def load_schema(name: str) -> dict:
     return json.loads((DATA / "schema" / name).read_text(encoding="utf-8"))
 
 
+def schema_errors(label: str, doc, schema_name: str) -> list[str]:
+    """`label: path: message` per schema error in `doc`, or `label: message` when the error is at the root."""
+    return [f"{label}: {'/'.join(map(str, e.path))}: {e.message}" if e.path else f"{label}: {e.message}"
+            for e in Draft202012Validator(load_schema(schema_name)).iter_errors(doc)]
+
+
 def load_rows(csv_name: str, schema_name: str, errors: list[str], key: str = "id") -> list[dict]:
     schema = load_schema(schema_name)
     validator = Draft202012Validator(schema)
@@ -293,7 +299,9 @@ def garrison_errors(doc: dict) -> list[str]:
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
-    return [f"{where} has no entry for {what} '{k}'" for k in sorted(expected - keys)] +         [f"{where}: '{k}' is not {what}" for k in sorted(keys - expected)]
+    missing = [f"{where} has no entry for {what} '{k}'" for k in sorted(expected - keys)]
+    extra = [f"{where}: '{k}' is not {what}" for k in sorted(keys - expected)]
+    return missing + extra
 
 
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
@@ -332,14 +340,12 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
-    schema = load_schema("factions.schema.json")
-    schema_errors = [f"factions.json: {'/'.join(map(str, e.path))}: {e.message}"
-                     for e in Draft202012Validator(schema).iter_errors(factions_doc)]
-    errors.extend(schema_errors)
-    schema_ok = not schema_errors  # only the factions schema step decides whether cross-checks are safe
+    faction_schema_errors = schema_errors("factions.json", factions_doc, "factions.schema.json")
+    errors.extend(faction_schema_errors)
+    factions_ok = not faction_schema_errors  # factions.json schema only: gates every faction cross-check below
     # Cross-checks assume the schema shape (dicts, string colours); skip them if the schema already failed,
     # so a malformed file is reported instead of crashing the validator.
-    factions = factions_doc.get("factions", []) if schema_ok else []
+    factions = factions_doc.get("factions", []) if factions_ok else []
     ids = [f["id"] for f in factions]
     for dup in {i for i in ids if ids.count(i) > 1}:
         errors.append(f"factions.json: duplicate id '{dup}'")
@@ -371,7 +377,7 @@ def main() -> int:
     mult_foot = {r["class"]: r["mult_foot"] for r in rule_tables[0]} if table_ok[0] else None
 
     for u in units:
-        if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
+        if factions_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
             errors.append(f"units.csv: {u.get('id')}: unknown faction '{u.get('faction')}'")
         for w in u.get("weapons", []):
             if w not in weapon_ids:
@@ -379,7 +385,7 @@ def main() -> int:
         if u.get("speed_offroad_kmh", 0) > u.get("speed_road_kmh", 0):
             errors.append(f"units.csv: {u.get('id')}: off-road speed exceeds road speed")
 
-    if schema_ok:
+    if factions_ok:
         core_roles = factions_doc["setting"]["core_roles"]
         role_enum = load_schema("units.schema.json")["properties"]["role"]["enum"]
         for r in core_roles:
@@ -389,9 +395,8 @@ def main() -> int:
 
     # Combat rules (#72): LOS, spotting, cover, suppression. Cross-checks only run on a schema-valid file.
     rules_doc = load_json(DATA / "combat_rules.json", errors)
-    rules_schema_errors = ["(not loaded)"] if rules_doc is None else [
-        f"combat_rules.json: {'/'.join(map(str, e.path))}: {e.message}"
-        for e in Draft202012Validator(load_schema("combat_rules.schema.json")).iter_errors(rules_doc)]
+    rules_schema_errors = ["(not loaded)"] if rules_doc is None else schema_errors(
+        "combat_rules.json", rules_doc, "combat_rules.schema.json")
     if rules_doc is not None:
         errors.extend(rules_schema_errors)
     if not rules_schema_errors:
@@ -400,7 +405,7 @@ def main() -> int:
             load_schema("terrain.schema.json")["properties"]["class"]["enum"],
             load_schema("units.schema.json")["properties"]["class"]["enum"]))
         errors.extend(vehicle_damage_errors(rules_doc, {w["id"]: w.get("kind") for w in weapons},
-                                            faction_ids if schema_ok else None))
+                                            faction_ids if factions_ok else None))
         errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
         errors.extend(ai_errors(rules_doc))
@@ -417,9 +422,8 @@ def main() -> int:
 
     # Map props (#248, #273): five prop types a map may place as small features (docs/design/props.md).
     props_doc = load_json(DATA / "props.json", errors)
-    props_schema_errors = ["(not loaded)"] if props_doc is None else [
-        f"props.json: {'/'.join(map(str, e.path))}: {e.message}"
-        for e in Draft202012Validator(load_schema("props.schema.json")).iter_errors(props_doc)]
+    props_schema_errors = ["(not loaded)"] if props_doc is None else schema_errors(
+        "props.json", props_doc, "props.schema.json")
     if props_doc is not None:
         errors.extend(props_schema_errors)
     props_ok = not props_schema_errors
@@ -432,8 +436,7 @@ def main() -> int:
         m = load_json(folder / "map.json", errors)
         if m is None:
             continue
-        map_schema_errors = [f"maps/{folder.name}/map.json: {'/'.join(map(str, e.path))}: {e.message}"
-                             for e in Draft202012Validator(load_schema("map.schema.json")).iter_errors(m)]
+        map_schema_errors = schema_errors(f"maps/{folder.name}/map.json", m, "map.schema.json")
         errors.extend(map_schema_errors)
         if map_schema_errors:
             continue
@@ -448,8 +451,7 @@ def main() -> int:
             dressing = load_json(folder / "dressing.json", errors)
             dressing_ok = dressing is not None
             if dressing is not None:
-                d_errors = [f"maps/{folder.name}/dressing.json: {'/'.join(map(str, e.path))}: {e.message}"
-                            for e in Draft202012Validator(load_schema("dressing.schema.json")).iter_errors(dressing)]
+                d_errors = schema_errors(f"maps/{folder.name}/dressing.json", dressing, "dressing.schema.json")
                 errors.extend(d_errors)
                 dressing_ok = not d_errors
                 if not d_errors and mult_foot is not None:
@@ -462,8 +464,7 @@ def main() -> int:
             s = load_json(sfile, errors)
             if s is None:
                 continue
-            s_errors = [f"maps/{folder.name}/{sfile.name}: {'/'.join(map(str, e.path))}: {e.message}"
-                        for e in Draft202012Validator(load_schema("scenario.schema.json")).iter_errors(s)]
+            s_errors = schema_errors(f"maps/{folder.name}/{sfile.name}", s, "scenario.schema.json")
             errors.extend(s_errors)
             if not s_errors:
                 errors.extend(map_checks.scenario_errors(
@@ -475,8 +476,7 @@ def main() -> int:
     # must name a real weapon, surface, blast, smoke and faction so no effect silently falls back.
     vfx_doc = load_json(DATA / "vfx.json", errors)
     if vfx_doc is not None:
-        vfx_schema_errors = [f"vfx.json: {'/'.join(map(str, e.path))}: {e.message}"
-                             for e in Draft202012Validator(load_schema("vfx.schema.json")).iter_errors(vfx_doc)]
+        vfx_schema_errors = schema_errors("vfx.json", vfx_doc, "vfx.schema.json")
         errors.extend(vfx_schema_errors)
         if not vfx_schema_errors:
             rules_ok = not rules_schema_errors
@@ -485,7 +485,7 @@ def main() -> int:
                 set(load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | {r["id"] for r in feature_rows},
                 set(rules_doc["he"]["weapons"]) if rules_ok else None,
                 set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
-                faction_ids if schema_ok else None))
+                faction_ids if factions_ok else None))
 
     if errors:
         print("Data validation FAILED:")
