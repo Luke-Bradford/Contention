@@ -279,6 +279,10 @@ an AT team behind them, and the MBT on the road. ADC is player 0 (south), EDP pl
 spawn point is on open ground or road, at least 100 m (Chebyshev) from any feature cell, so spawned
 squads never land in a hedge.
 
+### Slice scenario (`scenario_slice.json`, #322)
+The M5 vertical-slice battle: ten unit types a side, three neutral points. Forces, objectives and why:
+`docs/design/slice.md`.
+
 ## Tests the sim must pass (maps)
 - **T-MAP-1 (rule P):** the three polygon examples of section 5 give exactly those cells.
 - **T-MAP-2 (lines):** the line example gives exactly those 12 cells; a 1-cell line from (1,1) to
