@@ -577,12 +577,13 @@ TEST_CASE("formations.csv: turn_rate_deg_s and reslot_deg drive the capped turn 
     t = turnFifty({.seed = 5, .data = &slow});
     CHECK_FALSE(t.snapped);
     CHECK(double(t.maxStep) == doctest::Approx(double(Scalar(2.25) * kDeg)).epsilon(0.01));
-    // The per-tick cap of 0.5 rad still holds for a huge rate (572 deg/s would be 28.6 degrees a tick).
+    // The per-tick cap of 0.5 rad still holds. The loader refuses more than 572 deg/s (just under the cap),
+    // so the table is edited by hand: 2,000 deg/s would be 1.75 rad a tick, the whole 50 degrees (0.87 rad)
+    // in one step.
     const DataTables fast =
-        formationData([](FormationTable& f) { f.row(Formation::Wedge).turnRateDegS = 572; });
+        formationData([](FormationTable& f) { f.row(Formation::Wedge).turnRateDegS = 2000; });
     t = turnFifty({.seed = 5, .data = &fast});
-    CHECK(double(t.maxStep) <= 0.5001);
-    CHECK(double(t.maxStep) > 0.45);
+    CHECK(double(t.maxStep) == doctest::Approx(0.5).epsilon(0.001));
     // reslot_deg 40: the same 50 degree order now re-slots and snaps the heading at once.
     const DataTables eager = formationData([](FormationTable& f) { f.row(Formation::Wedge).reslotDeg = 40; });
     t = turnFifty({.seed = 5, .data = &eager});
