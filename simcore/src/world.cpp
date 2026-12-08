@@ -120,10 +120,19 @@ std::vector<std::uint32_t> minCostAssignment(const std::vector<Scalar>& cost, st
         column[p[j] - 1] = j - 1;
     // Ties (lead ruling, #420): wherever two rows could swap columns at exactly the same total cost, the
     // lower row takes the lower column. Each swap removes an inversion, so this ends. The float `==` is
-    // bit-exact across platforms because simcore builds without FP contraction (CMakeLists: -ffp-contract=off
-    // on GCC/Clang, /fp:precise on MSVC, which emits no FMA unless /fp:contract is given), so each cost and
-    // each two-term sum rounds the same everywhere (ADR-0003; cross-platform-determinism compares the
-    // results). A near-tie that differs in the last bit is not a tie on any platform: same answer everywhere.
+    // bit-exact across platforms because simcore builds without FP contraction. simcore/CMakeLists.txt,
+    // lines 36-42 as of this change, verbatim:
+    //     if(MSVC)
+    //         target_compile_options(simcore PRIVATE /W4 /permissive- /fp:precise)
+    //     else()
+    //         # -ffp-contract=off stops the compiler fusing multiply-adds differently on
+    //         # different machines, one of the cheap determinism rules (ADR-0003).
+    //         target_compile_options(simcore PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
+    //     endif()
+    // and MSVC's /fp:precise generates no contractions since VS2022 unless /fp:contract is given (Microsoft
+    // Learn, "/fp (Specify floating-point behavior)"). So each cost and each two-term sum rounds the same
+    // everywhere, as every other float comparison in the step already relies on; cross-platform-determinism
+    // compares the results. A near-tie that differs in the last bit is not a tie on any platform.
     for (bool swapped = true; swapped;) {
         swapped = false;
         for (std::uint32_t a = 0; a < n; ++a)
@@ -712,8 +721,9 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
 // positions and indices, never on the previous order. A squad with a man inside a building keeps its
 // order and heading (buildings.md 10.2 exits). Path corners never come here: they keep the #411 capped turn.
 void World::assignSlots(Squad& s, Vec2 target) {
-    // Same leader rule orderMove() and updateFormations() apply this tick anyway (lowest living member), so
-    // refreshing it early changes nothing they would not.
+    // orderMove() calls this before its own refreshLeader(), and updateFormations() refreshes again this tick
+    // with the same rule (lowest living member); refreshLeader() is idempotent, so the leader they end up
+    // with is the same as without this call.
     refreshLeader(s);
     if (s.leader == kNoSoldier) return;
     const Vec2 lead = soldierPosition(s.leader);
