@@ -487,7 +487,8 @@ def main() -> int:
                 errors.extend(map_checks.spawn_feature_errors(s, sfile.stem.removeprefix("scenario_"), folder.name,
                                                               cells))
         # Campaign battle files (#270): the schema, then of the cross-checks only buildings[] so far (#296);
-        # the other battle-file cross-checks (campaign-battles.md §12.2) are #281.
+        # the other battle-file cross-checks (campaign-battles.md §12.2) are #281. `m` is loaded and
+        # schema-valid here: a bad map.json `continue`s above, before its scenarios and battles.
         for bfile in sorted(folder.glob("battle_*.json")):
             battle_count += 1
             b = load_json(bfile, errors)
