@@ -306,6 +306,29 @@
         "warning_react_s": {"type": "number", "minimum": 0, "description": "Seconds from the warning to the crew firing its smoke dischargers."}
       }
     },
+    "optics": {
+      "description": "Per-unit overrides of unit_classes spot_range_m and posture.stationary (#325). Rules, worked examples and tests: docs/design/combat.md sections 2.6-2.8. Cross-file checks (validator, #421): every units key a units.csv id whose class is not air. An override replaces the class value; it may be lower than it (combat.md 2.6). Read by the sim from #423; optional until then (absent = no unit listed).",
+      "type": "object",
+      "required": ["doc", "units"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "units": {
+          "type": "object",
+          "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+          "description": "units.csv id -> its optics. Units not listed use their class's values.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["spot_range_m"],
+            "additionalProperties": false,
+            "properties": {
+              "spot_range_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 2000, "description": "Replaces unit_classes[class].spot_range_m as this unit's eye, metres: spotting, the elevated observer and the indirect observed check."},
+              "stationary_posture": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Replaces posture.stationary when this unit is the target. Absent: posture.stationary (follows it if it changes)."}
+            }
+          }
+        }
+      }
+    },
     "ai": {
       "description": "Opponent commander AI (#200). Rules, every key and tests: docs/design/opponent-ai.md (section 8). default_level must name an entry of levels (planned validator check, #206).",
       "type": "object",
