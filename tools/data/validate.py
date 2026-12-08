@@ -269,6 +269,16 @@ def smoke_errors(doc: dict, unit_class: dict[str, str]) -> list[str]:
     return errors
 
 
+def ai_errors(doc: dict) -> list[str]:
+    """Cross-check on combat_rules.json `ai` (#200, opponent-ai.md §12; #206): JSON Schema cannot say that
+    `default_level` names a key of `levels`."""
+    ai = doc["ai"]
+    if ai["default_level"] not in ai["levels"]:
+        return [f"combat_rules.json: ai.default_level '{ai['default_level']}' is not a level "
+                f"(levels: {sorted(ai['levels'])})"]
+    return []
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -336,6 +346,7 @@ def main() -> int:
                                             faction_ids if schema_ok else None))
         errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
+        errors.extend(ai_errors(rules_doc))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)

@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <span>
 
 #include "simcore/data.h"
 #include "simcore/grid.h"
@@ -83,7 +84,12 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c);
 // intermediate cells, where l = (distance between the cell centres) / S, plus each feature's opacity
 // unless it peeks and lies within rules.peekCells of a or of b. 0 when a == b. Not clamped: LOS is clear
 // while the result is < 1. Symmetric: losOpacity(a, b) == losOpacity(b, a).
-Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b);
+//
+// Smoke (#195, combat.md 6.6): `smoke` is the smoke density of every grid cell (row-major, y * width + x;
+// empty = no smoke). It adds rules.smoke.opacity_per_m x l x (the intermediate cells' densities + half of
+// each end cell's). A ray with no smoke on it gets the same bits as without the layer.
+Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
+                  std::span<const Scalar> smoke = {});
 
 // combat.md 3.1: the cover and concealment a target in cell `target` has against a threat in cell
 // `threat`. The cover cells are the target's cell plus the cells the walk from target to threat visits

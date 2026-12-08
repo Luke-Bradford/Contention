@@ -1,0 +1,183 @@
+// Smoke (#195, docs/design/combat.md 6.1-6.4, 6.6-6.7): clouds, the per-cell smoke layer the line of sight
+// reads, the Smoke order (hand grenades and vehicle dischargers) and the read API. World members; the tick
+// order and the hooks into spawning, LOS and the state hash are in world.cpp. Mortar smoke is S2.
+
+#include <algorithm>
+#include <cmath>
+
+#include "simcore/los.h"
+#include "simcore/world.h"
+
+namespace simcore {
+
+namespace {
+
+// "N s" in data means round(N x 20) ticks (combat.md, Terms); build, life, fade and delay are at least 1.
+Tick secondsToTicks(Scalar seconds) {
+    return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
+}
+Tick atLeastOneTick(Scalar seconds) {
+    return std::max<Tick>(1, secondsToTicks(seconds));
+}
+
+// 6.2: active at t when startTick <= t, until removed at age lifeTicks.
+bool activeAt(const SmokeCloud& c, Tick t) {
+    return c.startTick <= t && t - c.startTick < c.lifeTicks;
+}
+
+// r(a) = floor(rc x min(a + 1, build) / build): whole cells, integer maths.
+std::uint32_t radiusAt(const SmokeCloud& c, Tick age) {
+    const Tick grown = std::min<Tick>(age + 1, c.buildTicks);
+    return static_cast<std::uint32_t>(std::uint64_t(c.rc) * grown / c.buildTicks);
+}
+
+// d(a) = min(fade, life - a) / fade, for a < life: 1, then down linearly to 1 / fade.
+Scalar densityAt(const SmokeCloud& c, Tick age) {
+    return static_cast<Scalar>(std::min<Tick>(c.fadeTicks, c.lifeTicks - age)) /
+           static_cast<Scalar>(c.fadeTicks);
+}
+
+} // namespace
+
+Scalar World::sightOpacity(CellXY a, CellXY b) const {
+    return losOpacity(config_.grid, *rules_, a, b, smokeLayer_);
+}
+
+void World::addCloud(SmokeSource source, CellXY centre, Tick startTick) {
+    const SmokeSourceRule& r = rules_->smoke.source(source);
+    // 6.2: a new cloud that would make the list longer than max_clouds first removes the lowest id. The list
+    // is in id order (ids only grow), so that is the front.
+    while (!clouds_.empty() && clouds_.size() >= static_cast<std::size_t>(rules_->smoke.maxClouds))
+        clouds_.erase(clouds_.begin());
+    clouds_.push_back({.id = nextCloudId_++,
+                       .source = source,
+                       .centre = centre,
+                       .startTick = startTick,
+                       .rc = static_cast<std::uint32_t>(r.radiusM) / 2, // radius_m is a whole, even number
+                       .buildTicks = atLeastOneTick(r.buildS),
+                       .lifeTicks = atLeastOneTick(r.lifeS),
+                       .fadeTicks = atLeastOneTick(r.fadeS)});
+}
+
+// Step 1b (6.7): remove the clouds aged lifeTicks or more (id order), then rebuild smoke(c) from the active
+// ones. Only the cells set last time are cleared; the result is the same as clearing the whole layer.
+void World::updateSmoke() {
+    if (!rules_) return;
+    std::erase_if(clouds_, [&](const SmokeCloud& c) { return c.startTick <= tick_ && !activeAt(c, tick_); });
+    if (smokeLayer_.empty()) return; // no grid: clouds cover no cell
+    for (const std::uint32_t i : smokeSet_)
+        smokeLayer_[i] = 0;
+    smokeSet_.clear();
+    const GameplayGrid& grid = *config_.grid;
+    for (const SmokeCloud& c : clouds_) {
+        if (!activeAt(c, tick_)) continue; // waiting to start
+        const Tick age = tick_ - c.startTick;
+        const auto r = static_cast<std::int64_t>(radiusAt(c, age));
+        const Scalar d = densityAt(c, age);
+        for (std::int64_t dy = -r; dy <= r; ++dy) {
+            const std::int64_t y = std::int64_t(c.centre.y) + dy;
+            if (y < 0 || y >= std::int64_t(grid.height())) continue;
+            for (std::int64_t dx = -r; dx <= r; ++dx) {
+                const std::int64_t x = std::int64_t(c.centre.x) + dx;
+                if (dx * dx + dy * dy > r * r || x < 0 || x >= std::int64_t(grid.width())) continue;
+                const auto i = static_cast<std::uint32_t>(y * std::int64_t(grid.width()) + x);
+                if (smokeLayer_[i] == 0) smokeSet_.push_back(i);
+                smokeLayer_[i] = std::max(smokeLayer_[i], d); // overlapping clouds do not add up
+            }
+        }
+    }
+}
+
+// 6.3-6.4, after the ownership check. First failing rule wins, each an OrderDropped: (1) broken; (2) no
+// source or no charges left (every squad in a World without combat rules); (3) cooling down; (4) P not finite
+// or off the map (any finite P without a grid); (5) grenade: no living member within throw_range_m of P
+// (inclusive); discharger: no living vehicle, or P within 1 m of it (no direction). Accepted: one charge
+// used, the cooldown starts, the clouds are added and SmokeLaunched goes out. Nothing else about the squad
+// changes.
+void World::orderSmoke(const Command& cmd) {
+    Squad& s = squads_[cmd.squad];
+    if (s.broken) return dropOrder(cmd); // orders.md 6.2 rule B: smoke is not running away
+    if (s.smokeSource == SmokeSource::None || s.smokeCharges == 0) return dropOrder(cmd);
+    if (tick_ < s.smokeReadyTick) return dropOrder(cmd);
+    const Vec2 p = cmd.target;
+    bool inMap = std::isfinite(p.x) && std::isfinite(p.y);
+    if (inMap && config_.grid)
+        inMap = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
+                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+    if (!inMap) return dropOrder(cmd);
+    const SmokeSourceRule& src = rules_->smoke.source(s.smokeSource);
+    std::uint32_t launcher = kNoSoldier;
+    Vec2 u{}; // discharger: the unit direction from the vehicle to P
+    if (s.smokeSource == SmokeSource::Grenade) {
+        // The thrower is the living member nearest P (members ascending: ties keep the lower index).
+        Scalar bestSq = 0;
+        for (const std::uint32_t m : s.members) {
+            if (hp_[m] <= 0) continue;
+            const Scalar dSq = lengthSq(soldierPosition(m) - p);
+            if (launcher == kNoSoldier || dSq < bestSq) {
+                launcher = m;
+                bestSq = dSq;
+            }
+        }
+        if (launcher == kNoSoldier || bestSq > src.throwRangeM * src.throwRangeM) return dropOrder(cmd);
+    } else {
+        refreshLeader(s);
+        if (s.leader == kNoSoldier) return dropOrder(cmd);
+        const Vec2 d = p - soldierPosition(s.leader);
+        const Scalar len = length(d);
+        if (!(len >= Scalar(1))) return dropOrder(cmd);
+        launcher = s.leader;
+        u = d * (Scalar(1) / len);
+    }
+    --s.smokeCharges;
+    s.smokeReadyTick = tick_ + secondsToTicks(src.cooldownS);
+    const Tick start = tick_ + atLeastOneTick(src.delayS); // >= tick + 1: nothing made now is active now
+    if (s.smokeSource == SmokeSource::Grenade) {
+        addCloud(SmokeSource::Grenade, cellOf(p), start); // fun first: lands exactly at P, no RNG draw
+    } else {
+        // One cloud per [forward, side] offset, in list order, on the cell of leader + f u + s v (clamped).
+        const Vec2 v{-u.y, u.x};
+        const Vec2 from = soldierPosition(launcher);
+        for (const Vec2& o : src.offsetsM)
+            addCloud(SmokeSource::Discharger, cellOf(clampToMap(from + u * o.x + v * o.y)), start);
+    }
+    events_.push_back({.type = CombatEventType::SmokeLaunched,
+                       .shooter = launcher,
+                       .target = kNoSoldier,
+                       .weapon = kNoWeapon,
+                       .squad = cmd.squad,
+                       .at = p,
+                       .smokeSource = s.smokeSource});
+}
+
+std::vector<SmokeCloudView> World::smokeClouds() const {
+    std::vector<SmokeCloudView> out;
+    for (const SmokeCloud& c : clouds_) {
+        if (c.startTick <= tick_ && !activeAt(c, tick_)) continue; // expired: removed by the next step 1b
+        SmokeCloudView view{.id = c.id,
+                            .source = c.source,
+                            .centre = c.centre,
+                            .startTick = c.startTick,
+                            .lifeTicks = c.lifeTicks};
+        if (activeAt(c, tick_)) {
+            view.radius = radiusAt(c, tick_ - c.startTick);
+            view.density = densityAt(c, tick_ - c.startTick);
+        }
+        out.push_back(view);
+    }
+    return out;
+}
+
+Scalar World::smokeDensity(CellXY cell) const {
+    if (!rules_ || !config_.grid || !config_.grid->inBounds(cell.x, cell.y)) return 0;
+    Scalar best = 0;
+    for (const SmokeCloud& c : clouds_) {
+        if (!activeAt(c, tick_)) continue;
+        const auto r = static_cast<std::int64_t>(radiusAt(c, tick_ - c.startTick));
+        const std::int64_t dx = std::int64_t(cell.x) - c.centre.x, dy = std::int64_t(cell.y) - c.centre.y;
+        if (dx * dx + dy * dy <= r * r) best = std::max(best, densityAt(c, tick_ - c.startTick));
+    }
+    return best;
+}
+
+} // namespace simcore

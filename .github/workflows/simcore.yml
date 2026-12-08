@@ -49,6 +49,9 @@ jobs:
             --advance-to 620,428 | tee simcli-hold-wall.txt
           # Mortar duel (#186): indirect fire missions and HE blast, 20 rounds launched and landed.
           "$DIR/simcli" --seed 1 --data data --duel 1 --ticks 2400 | tee simcli-duel.txt
+          # Smoke (#195; PR #216 added --smoke-at): the map 01 battle with a smoke screen ordered at tick 600,
+          # so clouds and LOS opacity are compared too (combat.md §6).
+          "$DIR/simcli" "${MAP[@]}" --ticks 4800 --advance-to 512,520 --smoke-at 600 | tee simcli-smoke.txt
           # One "<name> <hash>" line per run; a run that printed no hash fails here rather than comparing empty
           # values (the compare job's ' $' check is a second guard).
           hash_line() {
@@ -65,6 +68,7 @@ jobs:
             hash_line simcli-advance simcli-advance.txt 'final hash'
             hash_line simcli-hold-wall simcli-hold-wall.txt 'final hash'
             hash_line simcli-duel simcli-duel.txt 'final hash'
+            hash_line simcli-smoke simcli-smoke.txt 'final hash'
           } > hash-${{ matrix.os }}.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

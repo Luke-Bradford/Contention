@@ -9,7 +9,7 @@ are in §9. Numbers are in
 sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#115)", that is its state.*
 
 Design aim: **few orders, each a clear trade.** Every order the player has is a choice between speed,
-being seen and shooting back; none is free. Out of scope: buildings and garrisons, vehicle crew orders,
+being seen and shooting back; none is free. Out of scope: vehicle crew orders (garrisons: `Garrison`, `buildings.md` §4, #201),
 abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 
 ## 1. Terms
@@ -278,7 +278,7 @@ Shell shell = Shell::HE;                  // FireMission only (combat.md §6.5)
   small in the grey-box; queueing is a later issue once playtests ask for it. Shift + right click is a
   plain move until then.
 - Fatigue (fast would tire); stance chosen by the player (prone/crouch); facing arcs and armour facing;
-  class-based target priority; attack-move; garrison; grenades (smoke: `combat.md` §6, #181); vehicle crew orders; area fire
+  class-based target priority; attack-move; grenades (smoke: `combat.md` §6, #181); vehicle crew orders; area fire
   at a point with direct-fire weapons (suppressive fire rules). Indirect fire at a point is `FireMission`
   (`indirect-fire.md`, #180).
 

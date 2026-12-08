@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <sstream>
 #include <utility>
 
@@ -90,6 +91,16 @@ static_assert(std::size(kFeatures) + 1 == kFeatureCount, "every Feature but None
 // Upper bound on durations in combat_rules.json that the sim turns into ticks (an hour = 72,000 ticks), so
 // lround and the tick additions stay well-defined whatever the file says.
 constexpr Scalar kMaxRuleSeconds = 3600;
+
+// Smoke (#195): "none" is first so the source rows skip it. Bounds are the schema's
+// (data/schema/combat_rules.schema.json).
+constexpr std::pair<std::string_view, SmokeSource> kSmokeSources[] = {
+    {"none", SmokeSource::None}, {"grenade", SmokeSource::Grenade}, {"discharger", SmokeSource::Discharger}};
+static_assert(std::size(kSmokeSources) == kSmokeSourceCount, "every SmokeSource needs a spelling");
+constexpr std::int32_t kMaxSmokeClouds = 4096;
+constexpr std::int32_t kMaxSmokeRadiusM = 100;
+constexpr std::int32_t kMaxSmokeCharges = 20;
+constexpr std::size_t kMaxDischargerOffsets = 16;
 
 // take_cover bounds, the same as data/schema/combat_rules.schema.json (#173).
 constexpr std::int32_t kMaxTakeCoverRadiusCells = 16;
@@ -835,6 +846,102 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // smoke (#195, combat.md 6). The schema and tools/data/validate.py hold the ranges and cross-checks (even
+    // radii, build + fade within life, class and unit ids, sources that fit the class); what is checked here
+    // is what would divide by zero, overflow ticks or make the per-tick layer rebuild unbounded. `shells` is
+    // read by mortar smoke (S2).
+    if (const JsonValue* sm = r.object(*doc, "smoke", "")) {
+        SmokeRules& s = c.smoke;
+        constexpr std::string_view p = "smoke";
+        s.opacityPerM = r.number(*sm, "opacity_per_m", p);
+        if (!(s.opacityPerM > 0 && s.opacityPerM <= 10))
+            r.fail("smoke.opacity_per_m", "must be greater than 0 and at most 10");
+        s.maxClouds = r.integer(*sm, "max_clouds", p);
+        if (s.maxClouds < 1 || s.maxClouds > kMaxSmokeClouds)
+            r.fail("smoke.max_clouds", "must be between 1 and " + std::to_string(kMaxSmokeClouds));
+        if (const JsonValue* so = r.object(*sm, "sources", p)) {
+            for (const auto& member : so->members)
+                if (std::none_of(std::begin(kSmokeSources) + 1, std::end(kSmokeSources),
+                                 [&](const auto& e) { return e.first == member.first; }))
+                    r.fail("smoke.sources", "unknown entry '" + member.first + "'");
+            for (const auto& [name, src] : std::span(kSmokeSources).subspan(1)) {
+                const JsonValue* row = r.object(*so, name, "smoke.sources");
+                if (!row) continue;
+                const std::string path = "smoke.sources." + std::string(name);
+                SmokeSourceRule& e = s.sources[static_cast<std::size_t>(src)];
+                if (src == SmokeSource::Grenade) {
+                    e.throwRangeM = r.number(*row, "throw_range_m", path);
+                    if (!(e.throwRangeM > 0)) r.fail(path + ".throw_range_m", "must be greater than 0");
+                } else if (const JsonValue* offs = r.member(*row, "offsets_m", path)) {
+                    // [forward, side] pairs; forward > 0 is the validator's (6.4 still works without it).
+                    bool good = offs->kind == JsonValue::Kind::Array && !offs->items.empty() &&
+                                offs->items.size() <= kMaxDischargerOffsets;
+                    for (std::size_t i = 0; good && i < offs->items.size(); ++i) {
+                        const JsonValue& pair = offs->items[i];
+                        good = pair.kind == JsonValue::Kind::Array && pair.items.size() == 2;
+                        Vec2 o{};
+                        for (std::size_t k = 0; good && k < 2; ++k) {
+                            const JsonValue& v = pair.items[k];
+                            Scalar x = 0;
+                            const auto [end, ec] =
+                                std::from_chars(v.text.data(), v.text.data() + v.text.size(), x);
+                            good = v.kind == JsonValue::Kind::Number && ec == std::errc{} &&
+                                   end == v.text.data() + v.text.size() && std::isfinite(x) && x >= -200 &&
+                                   x <= 200;
+                            (k == 0 ? o.x : o.y) = x;
+                        }
+                        if (good) e.offsetsM.push_back(o);
+                    }
+                    if (!good)
+                        r.fail(path + ".offsets_m", "must be 1 to " + std::to_string(kMaxDischargerOffsets) +
+                                                        " [forward_m, side_m] pairs within +-200 m");
+                }
+                e.delayS = r.number(*row, "delay_s", path);
+                e.cooldownS = r.number(*row, "cooldown_s", path);
+                const std::int32_t radius = r.integer(*row, "radius_m", path);
+                e.radiusM = static_cast<Scalar>(radius);
+                e.buildS = r.number(*row, "build_s", path);
+                e.lifeS = r.number(*row, "life_s", path);
+                e.fadeS = r.number(*row, "fade_s", path);
+                if (radius < 2 || radius > kMaxSmokeRadiusM)
+                    r.fail(path + ".radius_m", "must be between 2 and " + std::to_string(kMaxSmokeRadiusM));
+                for (const auto& [key, v] :
+                     {std::pair{"delay_s", e.delayS}, std::pair{"cooldown_s", e.cooldownS},
+                      std::pair{"build_s", e.buildS}, std::pair{"life_s", e.lifeS},
+                      std::pair{"fade_s", e.fadeS}})
+                    if (!(v >= 0 && v <= kMaxRuleSeconds))
+                        r.fail(path + "." + key,
+                               "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
+            }
+        }
+        // carriers by class, unit_overrides by unit id: {source, charges}.
+        const auto carrier = [&](const JsonValue& row, const std::string& path) {
+            SmokeCarrier e;
+            if (row.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                return e;
+            }
+            e.source = r.oneOf(row, "source", path, kSmokeSources);
+            e.charges = r.integer(row, "charges", path);
+            if (e.charges < 0 || e.charges > kMaxSmokeCharges)
+                r.fail(path + ".charges", "must be between 0 and " + std::to_string(kMaxSmokeCharges));
+            return e;
+        };
+        if (const JsonValue* ca = r.object(*sm, "carriers", p)) {
+            for (const auto& [name, row] : ca->members) {
+                const auto cls = std::find_if(std::begin(kUnitClasses), std::end(kUnitClasses),
+                                              [&](const auto& e) { return e.first == name; });
+                if (cls == std::end(kUnitClasses)) {
+                    r.fail("smoke.carriers", "unknown entry '" + name + "'");
+                    continue;
+                }
+                s.carriers[static_cast<std::size_t>(cls->second)] = carrier(row, "smoke.carriers." + name);
+            }
+        }
+        if (const JsonValue* uo = r.object(*sm, "unit_overrides", p))
+            for (const auto& [id, row] : uo->members)
+                s.unitOverrides.emplace_back(id, carrier(row, "smoke.unit_overrides." + id));
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -971,6 +1078,28 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(v);
             h.add(w.adjustRounds);
             h.add(w.missionRounds);
+        }
+        const SmokeRules& sm = c.smoke; // #195
+        h.add(sm.opacityPerM);
+        h.add(sm.maxClouds);
+        for (const SmokeSourceRule& e : sm.sources) {
+            for (Scalar v : {e.throwRangeM, e.delayS, e.cooldownS, e.radiusM, e.buildS, e.lifeS, e.fadeS})
+                h.add(v);
+            h.add(static_cast<std::uint64_t>(e.offsetsM.size()));
+            for (const Vec2& o : e.offsetsM) {
+                h.add(o.x);
+                h.add(o.y);
+            }
+        }
+        for (const SmokeCarrier& e : sm.carriers) {
+            h.add(static_cast<std::uint8_t>(e.source));
+            h.add(e.charges);
+        }
+        h.add(static_cast<std::uint64_t>(sm.unitOverrides.size()));
+        for (const auto& [id, e] : sm.unitOverrides) {
+            hashString(h, id);
+            h.add(static_cast<std::uint8_t>(e.source));
+            h.add(e.charges);
         }
     }
     return h.value();

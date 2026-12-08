@@ -4,7 +4,7 @@
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--duel 1]
-//          [--map-file PATH [--scenario NAME [--advance-to X,Y]]]
+//          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //
 // --data loads balance data and runs the armed variant: squads are rifle-role units that fight (#12).
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
@@ -14,6 +14,9 @@
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders).
 // --advance-to X,Y (whole metres, with --scenario) orders every squad of both sides to that point on tick 0,
 // so the sides meet and fight (#131). With --data, the combat event counts over the run are printed.
+// --smoke-at TICK (with --advance-to) on that tick orders every squad that still has smoke to use it 20 m
+// from its leader toward the advance point (at the point if nearer): grenades and vehicle dischargers (#195,
+// combat.md 6.3-6.4). "smoke" counts the launches (SmokeLaunched) and refusals (OrderDropped for Smoke).
 // A scenario with a `victory` block plays it (#128): a "victory ..." line gives the outcome, both sides'
 // tickets, the point captures and neutralisations over the run, and each point as id:owner:meter:a/b
 // (owner "-" = none; a/b = soldiers of side A/B present on the last tick).
@@ -41,6 +44,7 @@ int main(int argc, char** argv) {
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
     std::string dataDir, mapFile, scenarioName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
+    std::optional<std::uint32_t> smokeAt;
     bool demo = false, duel = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
@@ -57,6 +61,8 @@ int main(int argc, char** argv) {
             scenarioName = argv[i + 1];
         else if (!std::strcmp(k, "--advance-to"))
             advanceTo = argv[i + 1];
+        else if (!std::strcmp(k, "--smoke-at"))
+            smokeAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--duel"))
@@ -93,6 +99,10 @@ int main(int argc, char** argv) {
     }
     if (advanceTo && scenarioName.empty()) {
         std::fprintf(stderr, "--advance-to needs --map-file and --scenario\n");
+        return 2;
+    }
+    if (smokeAt && !advanceTo) {
+        std::fprintf(stderr, "--smoke-at needs --advance-to\n");
         return 2;
     }
     if (demo && !mapFile.empty()) {
@@ -162,10 +172,27 @@ int main(int argc, char** argv) {
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
-                neutralised = 0, launches = 0, impacts = 0;
+                neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0;
 
     const auto start = std::chrono::steady_clock::now();
     for (std::uint32_t t = 0; t < ticks; ++t) {
+        // --smoke-at: orders from what the World shows now (squads and leaders), like a player, so the run
+        // stays a pure function of the command log.
+        if (smokeAt && w.tick() == *smokeAt) {
+            const Vec2 goal{Scalar(advance->x), Scalar(advance->y)};
+            for (std::uint32_t s = 0; s < w.squads().size(); ++s) {
+                const Squad& sq = w.squads()[s];
+                if (sq.smokeCharges == 0 || sq.leader == kNoSoldier || !w.soldierAlive(sq.leader)) continue;
+                const Vec2 from = w.soldierPosition(sq.leader);
+                const Scalar len = length(goal - from);
+                const Vec2 p = len > Scalar(20) ? from + (goal - from) * (Scalar(20) / len) : goal;
+                w.submit({.tick = w.tick(),
+                          .player = sq.owner,
+                          .type = CommandType::Smoke,
+                          .squad = s,
+                          .target = p});
+            }
+        }
         w.step();
         for (const auto& e : w.events()) {
             shots += e.type == CombatEventType::Shot;
@@ -177,6 +204,8 @@ int main(int argc, char** argv) {
             neutralised += e.type == CombatEventType::PointNeutralised;
             launches += e.type == CombatEventType::RoundLaunched;
             impacts += e.type == CombatEventType::Impact;
+            smokes += e.type == CombatEventType::SmokeLaunched;
+            smokeDropped += e.type == CombatEventType::OrderDropped && e.order == CommandType::Smoke;
         }
         if (every && w.tick() % every == 0)
             std::printf("tick %u hash %016llx\n", w.tick(), (unsigned long long)w.stateHash());
@@ -188,7 +217,8 @@ int main(int argc, char** argv) {
     if (tables) {
         std::printf("shots %zu kills %zu\n", shots, kills);
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
-        std::printf("launches %zu impacts %zu\n", launches, impacts); // #186
+        std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
+        if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
         // Losses per player (#173: the take-cover ablation counts the defenders' dead).
         std::vector<std::size_t> dead;
         for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {

@@ -78,6 +78,17 @@ World::World(const WorldConfig& config)
                 w && heRuleOf_[*w] == kNoWeapon)
                 heRuleOf_[*w] = k;
     }
+    // combat.md 6.1: smoke.unit_overrides by unit index (an id the units table does not have is the
+    // validator's error and is ignored here; the first entry for an id wins). 6.7: one layer cell per grid
+    // cell.
+    if (rules_ && config.data) {
+        smokeOverride_.assign(config.data->units.size(), std::nullopt);
+        for (const auto& [id, carrier] : rules_->smoke.unitOverrides)
+            if (const auto u = config.data->unitIndex(id); u && !smokeOverride_[*u])
+                smokeOverride_[*u] = carrier;
+    }
+    if (rules_ && config.grid)
+        smokeLayer_.assign(std::size_t(config.grid->width()) * config.grid->height(), Scalar(0));
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
     // which for a fixed `at` is the order of (dx^2 + dy^2, dy, dx).
     if (rules_ && rules_->takeCoverRadiusCells > 0) {
@@ -128,6 +139,7 @@ void World::step() {
     // Order of a tick: combat.md section 5. Movement comes last, so shots resolve against the positions
     // at the start of the tick and "moved during the previous tick" is what spotting sees.
     applyCommands();
+    updateSmoke(); // step 1b (combat.md 6.7): before anything reads line of sight
     updateSpotting();
     updateCombat(); // steps 3-6: cooldowns, targets, shots, damage and suppression gains
     updateSuppression();
@@ -211,6 +223,9 @@ void World::apply(const Command& cmd) {
         break;
     case CommandType::FireMission:
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderFireMission(cmd);
+        break;
+    case CommandType::Smoke:
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderSmoke(cmd);
         break;
     }
 }
@@ -365,6 +380,14 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     squad.owner = player;
     squad.destination = centre;
     squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
+    // combat.md 6.1: smoke from the unit type, its override first, then its class; generic spawns carry none.
+    if (def && rules_) {
+        const SmokeCarrier carrier = smokeOverride_[unitType]
+                                         ? *smokeOverride_[unitType]
+                                         : rules_->smoke.carriers[static_cast<std::size_t>(def->unitClass)];
+        squad.smokeSource = carrier.source;
+        squad.smokeCharges = static_cast<std::uint32_t>(carrier.charges); // 0..20 (the loader checks)
+    }
     squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -590,7 +613,8 @@ void World::releaseCover(const Squad& s) {
 }
 
 // formations.md 11.1: 2 if heavy cover against Q or Q cannot see c ("hidden"), 1 if light cover, else 0.
-// Cover is read as for a class that uses cover; the opacity walk runs only when the cover is not heavy.
+// Cover is read as for a class that uses cover; the opacity walk runs only when the cover is not heavy. Smoke
+// is not cover (combat.md 6.6): the walk reads the grid only, never the smoke layer.
 std::uint32_t World::coverRank(CellXY c, CellXY q) const {
     const CoverClass cover = coverAgainst(config_.grid, *rules_, c, q, true).cover;
     if (cover == CoverClass::Heavy) return 2;
@@ -940,7 +964,7 @@ void World::updateSpotting() {
             const CellXY atCell = cellOf(at);
             range *= Scalar(1) - coverAgainst(config_.grid, rules, atCell, fromCell, false).concealment;
             if (dSq > range * range) continue;
-            const Scalar opacity = losOpacity(config_.grid, rules, fromCell, atCell);
+            const Scalar opacity = sightOpacity(fromCell, atCell);
             if (opacity >= Scalar(1)) continue;
             range *= Scalar(1) - opacity;
             if (dSq <= range * range) row[t] = until;
@@ -951,8 +975,7 @@ void World::updateSpotting() {
 bool World::canEngage(std::uint32_t shooter, std::uint32_t target) const {
     if (!rules_) return true;
     if (!spottedBy(owner_[shooter], target)) return false;
-    return losOpacity(config_.grid, *rules_, cellOf(soldierPosition(shooter)),
-                      cellOf(soldierPosition(target))) < Scalar(1);
+    return sightOpacity(cellOf(soldierPosition(shooter)), cellOf(soldierPosition(target))) < Scalar(1);
 }
 
 // Basic direct fire (#12) with spotting (#83). Two phases so the result does not depend on soldier index
@@ -1313,7 +1336,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint
     std::sort(candidates_.begin(), candidates_.end());
     const CellXY fromCell = cellOf(from);
     const auto clear = [&](std::uint32_t j) {
-        return losOpacity(config_.grid, *rules_, fromCell, cellOf(soldierPosition(j))) < Scalar(1);
+        return sightOpacity(fromCell, cellOf(soldierPosition(j))) < Scalar(1);
     };
     if (focus != kNoSquad)
         for (const auto& c : candidates_)
@@ -1341,7 +1364,7 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     CoverEffect cover{}; // without combat rules: no cover (hit_mult 1, never blocks)
     if (rules_) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
-        const Scalar opacity = losOpacity(config_.grid, *rules_, from, at);
+        const Scalar opacity = sightOpacity(from, at);
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
         cover = rules_->cover[static_cast<std::size_t>(
             coverAgainst(config_.grid, *rules_, at, from, usesCover).cover)];
@@ -1455,6 +1478,26 @@ std::uint64_t World::stateHash() const {
             h.add(r.landTick);
             h.add(r.rangingPoint.x);
             h.add(r.rangingPoint.y);
+        }
+        // Smoke (#195) needs the smoke rules. The layer is rebuilt from these every tick, so it is not
+        // hashed.
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.smokeSource));
+            h.add(s.smokeCharges);
+            h.add(s.smokeReadyTick);
+        }
+        h.add(nextCloudId_);
+        h.add(static_cast<std::uint64_t>(clouds_.size()));
+        for (const SmokeCloud& c : clouds_) {
+            h.add(c.id);
+            h.add(static_cast<std::uint8_t>(c.source));
+            h.add(c.centre.x);
+            h.add(c.centre.y);
+            h.add(c.startTick);
+            h.add(c.rc);
+            h.add(c.buildTicks);
+            h.add(c.lifeTicks);
+            h.add(c.fadeTicks);
         }
     }
     if (config_.grid) {
