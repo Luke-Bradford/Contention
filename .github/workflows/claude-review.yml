@@ -284,7 +284,9 @@ jobs:
 
               "## Output format: one line per finding, no paragraphs\n"
               "Be ruthlessly terse. One sentence per item, no code fences inside findings, no preamble. "
-              "Omit any section with no items.\n\n"
+              "Omit any section with no items. Never write a `[BLOCKING]` heading with nothing under it "
+              "(no 'No blocking issues found'): the gate treats the heading itself as a block, whatever "
+              "the Verdict says.\n\n"
               "### [BLOCKING] — must fix before merge\n"
               "`file:line` — what is wrong (one sentence).\n\n"
               "### [WARNING] — should fix\n"
