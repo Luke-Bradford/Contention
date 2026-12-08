@@ -213,7 +213,18 @@ class HighExplosive(unittest.TestCase):
 
     def test_every_he_weapon_is_listed(self):                              # 2
         self.he["not_yet"] = []
-        self.assertEqual(self.check(), [f"{self.W}: kind-he weapon 'breach_charge' is in neither weapons nor not_yet"])
+        self.doc.pop("breach", None)  # once #447 adds it, breach.weapon is breach_charge's third home (#446)
+        self.assertEqual(self.check(), [f"{self.W}: kind-he weapon 'breach_charge' is in neither weapons nor "
+                                        "not_yet, and is not breach.weapon"])
+
+    def test_breach_weapon_is_a_home_for_a_he_weapon(self):                # 2, engineers.md §18 check 1 (#446)
+        # #448 takes breach_charge out of not_yet: being breach.weapon is then what lists it.
+        self.he["not_yet"] = []
+        self.doc["breach"] = {"weapon": "breach_charge"}
+        self.assertEqual(self.check(), [])
+        self.doc["breach"]["weapon"] = "mortar_81"  # another weapon as breach.weapon does not list breach_charge
+        self.assertEqual(self.check(), [f"{self.W}: kind-he weapon 'breach_charge' is in neither weapons nor "
+                                        "not_yet, and is not breach.weapon"])
 
     def test_delivery_must_match_kind(self):                               # 3
         self.he["weapons"]["cannon_105"]["delivery"] = "direct"
@@ -501,7 +512,7 @@ class Vfx(unittest.TestCase):
         features = {r["id"] for r in validate.load_rows("features.csv", "features.schema.json", errors)}
         self.assertEqual(errors, [])
         self.surfaces = set(validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | features
-        self.he = set(rules["he"]["weapons"])
+        self.he = validate.blast_weapons(rules)  # he.weapons keys, plus breach.weapon once #447 adds it (#446)
         self.smoke = set(rules["smoke"]["sources"]) | set(rules["smoke"]["shells"])
         self.factions = {f["id"] for f in factions["factions"]}
 
@@ -555,8 +566,8 @@ class Vfx(unittest.TestCase):
         del self.doc["blasts"]["mortar_81"]
         self.doc["blasts"]["hmg_127"] = self.doc["blasts"]["mortar_120"]
         self.assertEqual(self.check(), [
-            "vfx.json: blasts has no entry for a combat_rules.json he weapon 'mortar_81'",
-            "vfx.json: blasts: 'hmg_127' is not a combat_rules.json he weapon"])
+            "vfx.json: blasts has no entry for a combat_rules.json he weapon or breach.weapon 'mortar_81'",
+            "vfx.json: blasts: 'hmg_127' is not a combat_rules.json he weapon or breach.weapon"])
         self.assertEqual(self.check(he=False), [])
 
     def test_smoke_missing_and_extra(self):
@@ -2010,6 +2021,250 @@ class Optics(unittest.TestCase):
         with mock.patch.object(validate, "load_schema", uncached_schema):
             code, lines = run_main_on_copy(edit)
         self.assertEqual((code, lines[1:] if code else []), (0, []), lines)
+
+
+def permit_breach_schema(data: Path) -> None:
+    """Give a copy of data/'s combat_rules schema a permissive `breach` block and ai level `breach_max_m`, as
+    #447 will add strict ones; a schema that has them already (after #447) is left as it is."""
+    spath = data / "schema" / "combat_rules.schema.json"
+    schema = json.loads(spath.read_text(encoding="utf-8"))
+    schema["properties"].setdefault("breach", {"type": "object"})
+    level = schema["properties"]["ai"]["properties"]["levels"]["additionalProperties"]
+    level["properties"].setdefault("breach_max_m", {"type": "number"})
+    spath.write_text(json.dumps(schema), encoding="utf-8")
+
+
+class Breach(unittest.TestCase):
+    """#446: cross-checks on combat_rules.json `breach` and ai.levels.*.breach_max_m (engineers.md §18), on the
+    §2.1-§2.2 values as a fixture until #447 adds them to the repository; one negative test per check; exact
+    error lists. Weapon and unit rows come from the shipped CSVs (no header or row is written out here)."""
+
+    W = "combat_rules.json: breach"
+    BLOCK = {"weapon": "breach_charge", "charges": 3, "reach_m": 2.5, "place_s": 15.0, "fuse_s": 15.0,
+             "give_up_s": 45.0, "standoff_m": 20.0, "gap_half_cells": 1, "inner_m": 2.0, "outer_m": 8.0,
+             "supp_radius_m": 25.0, "vehicle_hit_m": 1.0, "building_points": 30}
+    BREACH_MAX_M = 150.0
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        errors = []
+        self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", errors)}
+        self.assertEqual(errors, [])
+        self.doc["breach"] = copy.deepcopy(self.BLOCK)
+        for level in self.doc["ai"]["levels"].values():
+            level["breach_max_m"] = self.BREACH_MAX_M
+        self.b = self.doc["breach"]
+
+    def check(self):
+        return validate.breach_errors(self.doc, self.weapons, self.units)
+
+    def test_spec_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_absent_block_is_not_checked(self):
+        del self.doc["breach"]
+        for level in self.doc["ai"]["levels"].values():
+            del level["breach_max_m"]
+        self.assertEqual(self.check(), [])
+
+    def test_breach_max_m_needs_the_block(self):                           # pairing, stricter reading
+        del self.doc["breach"]
+        self.assertEqual(self.check(), [f"combat_rules.json: ai.levels.{n}.breach_max_m needs a breach block"
+                                        for n in self.doc["ai"]["levels"]])
+
+    def test_block_needs_breach_max_m_in_every_level(self):                # pairing, stricter reading
+        self.doc["ai"]["levels"]["cautious"] = {k: v for k, v in self.doc["ai"]["levels"]["normal"].items()
+                                                if k != "breach_max_m"}
+        self.assertEqual(self.check(),
+                         ["combat_rules.json: ai.levels.cautious has no breach_max_m (needed with a breach block)"])
+
+    def test_weapon_must_be_a_weapons_csv_id(self):                        # 1
+        self.b["weapon"] = "satchel_9999"
+        self.assertEqual(self.check(), [f"{self.W}.weapon: 'satchel_9999' is not a weapons.csv id"])
+
+    def test_weapon_must_be_kind_he(self):                                 # 1
+        self.weapons["breach_charge"]["kind"] = "cannon"
+        self.assertEqual(self.check(), [f"{self.W}.weapon: 'breach_charge' is kind 'cannon', not 'he'"])
+
+    def test_weapon_must_not_be_a_he_weapons_key(self):                    # 1
+        self.doc["he"]["weapons"]["breach_charge"] = copy.deepcopy(self.doc["he"]["weapons"]["mortar_81"])
+        self.assertEqual(self.check(),
+                         [f"{self.W}.weapon: 'breach_charge' is a he.weapons key (a breach charge has no delivery)"])
+
+    def test_weapon_may_stay_in_not_yet(self):                             # 1, until #448
+        self.doc["he"]["not_yet"] = ["breach_charge"]
+        self.assertEqual(self.check(), [])
+
+    def test_blast_radii_must_be_ordered(self):                            # 2
+        msg = [f"{self.W}: needs vehicle_hit_m <= inner_m < outer_m <= supp_radius_m"]
+        for key, value in (("inner_m", 8.0), ("vehicle_hit_m", 2.5), ("supp_radius_m", 7.5)):
+            with self.subTest(key=key):
+                self.b.update(copy.deepcopy(self.BLOCK))
+                self.b[key] = value  # inner = outer; vehicle_hit > inner; supp < outer
+                self.assertEqual(self.check(), msg)
+        self.b.update(copy.deepcopy(self.BLOCK), vehicle_hit_m=2.0, supp_radius_m=8.0)  # the equal ends are fine
+        self.assertEqual(self.check(), [])
+
+    def test_standoff_must_clear_the_blast(self):                          # 3, strict >
+        self.b["standoff_m"] = 8.0
+        self.assertEqual(self.check(), [f"{self.W}.standoff_m 8.0 must be above outer_m 8.0 "
+                                        "(the squad at the stand point is out of its own blast)"])
+
+    def test_give_up_must_exceed_place(self):                              # 4, strict >
+        self.b["give_up_s"] = 15.0
+        self.assertEqual(self.check(), [f"{self.W}.give_up_s 15.0 must be above place_s 15.0"])
+
+    def test_reach_must_cover_the_door_radius(self):                       # 4
+        door = self.doc["garrison"]["door_radius_m"]
+        self.b["reach_m"] = door
+        self.assertEqual(self.check(), [])  # equal is enough
+        self.b["reach_m"] = door - 0.5
+        self.assertEqual(self.check(),
+                         [f"{self.W}.reach_m {door - 0.5} must be at least garrison.door_radius_m {door}"])
+
+    def test_only_engineers_carry_the_charge(self):                        # 5
+        carrier = next(u for u in self.units.values() if u["class"] != validate.BREACH_CLASS)
+        carrier["weapons"] = [*carrier["weapons"], "breach_charge"]
+        self.assertEqual(self.check(), [f"{self.W}.weapon: unit '{carrier['id']}' carries 'breach_charge' but is "
+                                        f"class '{carrier['class']}', not 'engineer'"])
+
+    def test_shipped_charge_carriers_are_all_engineers(self):              # 5, on the repository units
+        carriers = [u for u in self.units.values() if "breach_charge" in u["weapons"]]
+        self.assertTrue(carriers)
+        self.assertEqual({u["class"] for u in carriers}, {validate.BREACH_CLASS})
+
+    def test_weapon_must_not_score_building_damage_twice(self):            # 7
+        self.doc["building_damage"]["structure_per_hit"]["breach_charge"] = 30
+        self.assertEqual(self.check(), [f"{self.W}.weapon: 'breach_charge' is a building_damage.structure_per_hit "
+                                        "key (breach.building_points already scores it)"])
+
+    def test_blast_weapons_add_the_breach_weapon(self):                    # 6
+        he = set(self.doc["he"]["weapons"])
+        self.assertEqual(validate.blast_weapons(self.doc), he | {"breach_charge"})
+        del self.doc["breach"]
+        self.assertEqual(validate.blast_weapons(self.doc), he)
+
+    def test_schema_ranges_and_required_keys(self):
+        # engineers.md §18: the schema (#447) owns types and ranges. Turns on once #447 adds a `breach` schema,
+        # and pins it to the spec. Stricter readings (noted for design): counts (charges, gap_half_cells,
+        # building_points, as structure_per_hit) are integers; no key outside the 13; the block itself and
+        # breach_max_m in every level are required, so dropping either fails.
+        schema = validate.load_schema("combat_rules.schema.json")
+        if "breach" not in schema["properties"]:
+            self.skipTest("no breach schema until #447")
+        doc = self.doc
+
+        def errs():
+            return validate.schema_errors("combat_rules.json", doc, "combat_rules.schema.json")
+        self.assertEqual(errs(), [])
+        bounds = {  # key: (accepted, rejected)
+            "weapon": (["breach_charge"], [5, None]),
+            "charges": ([1, 10], [0, 11, 1.5, "3"]),
+            "reach_m": ([1, 5], [0.99, 5.01]),
+            "place_s": ([1, 120], [0.99, 120.01]),
+            "fuse_s": ([1, 120], [0.99, 120.01]),
+            "give_up_s": ([0.01, 600], [0, 600.01]),
+            "standoff_m": ([0, 100], [-0.01, 100.01]),
+            "gap_half_cells": ([0, 3], [-1, 4, 1.5]),
+            "inner_m": ([0], [-0.01]),
+            "outer_m": ([0.01], [0]),
+            "supp_radius_m": ([0], [-0.01]),
+            "vehicle_hit_m": ([0], [-0.01]),
+            "building_points": ([0, 1000], [-1, 1001, 30.5]),
+        }
+        self.assertEqual(set(bounds), set(self.BLOCK))
+        for key, (good, bad) in bounds.items():
+            for value, ok in [(v, True) for v in good] + [(v, False) for v in bad]:
+                with self.subTest(key=key, value=value):
+                    doc["breach"] = {**self.BLOCK, key: value}
+                    self.assertEqual(not errs(), ok)
+            with self.subTest(key=key, value="(dropped)"):
+                doc["breach"] = {k: v for k, v in self.BLOCK.items() if k != key}
+                self.assertTrue(errs())
+        doc["breach"] = {**self.BLOCK, "fuse_m": 1.0}
+        self.assertTrue(errs(), "a key outside the 13 is rejected")
+        doc["breach"] = copy.deepcopy(self.BLOCK)
+        level = doc["ai"]["levels"]["normal"]
+        for value, ok in ((0, True), (2000, True), (-0.01, False), (2000.01, False), ("150", False)):
+            with self.subTest(breach_max_m=value):
+                level["breach_max_m"] = value
+                self.assertEqual(not errs(), ok)
+        del level["breach_max_m"]
+        self.assertTrue(errs(), "a level without breach_max_m is rejected")
+        level["breach_max_m"] = self.BREACH_MAX_M
+        del doc["breach"]
+        self.assertTrue(errs(), "a file without the breach block is rejected")
+
+    def test_block_without_schema_is_a_schema_error_not_a_crash(self):
+        # breach_errors reads every key unguarded: main() runs it only on a schema-valid file, so a malformed
+        # block is a schema error, never a KeyError. Holds on either schema: today the top-level
+        # additionalProperties: false rejects the whole block; once #447 adds a `breach` schema, it rejects
+        # the missing keys.
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["breach"] = {"weapon": "breach_charge"}  # every other key missing
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertEqual(lines[0], "Data validation FAILED:")
+        errors = lines[1:]
+        self.assertTrue(errors, lines)
+        schema_error = re.compile(r"^  - combat_rules\.json: (breach(/\S+)?: |Additional properties .*'breach')")
+        for line in errors:  # every error is a schema error about the block; none is a breach_errors line
+            self.assertRegex(line, schema_error)
+            self.assertNotIn(f"{self.W}.", line)
+
+    def edit_copy(self, data: Path, rules=None, vfx=None, audio=None) -> None:
+        """On a copy of data/: the spec block and breach_max_m in combat_rules.json (changed by rules(doc)), a
+        permissive schema for them, and vfx.json and audio.json blasts changed by vfx(doc) and audio(doc)."""
+        permit_breach_schema(data)
+        for name, change in (("combat_rules.json", rules), ("vfx.json", vfx), ("audio.json", audio)):
+            path = data / name
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            if name == "combat_rules.json":
+                doc["breach"] = copy.deepcopy(self.BLOCK)
+                for level in doc["ai"]["levels"].values():
+                    level["breach_max_m"] = self.BREACH_MAX_M
+            if change is not None:
+                change(doc)
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+    @staticmethod
+    def add_blast(doc):
+        """A breach_charge blast copied from mortar_81's (#447 sets its own, engineers.md §2.3)."""
+        doc["blasts"].setdefault("breach_charge", copy.deepcopy(doc["blasts"]["mortar_81"]))
+
+    def test_main_accepts_the_spec_block(self):
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(lambda d: self.edit_copy(d, vfx=self.add_blast, audio=self.add_blast))
+        self.assertEqual((code, lines[1:] if code else []), (0, []), lines)
+
+    def test_main_runs_the_check(self):
+        def rules(doc):
+            doc["breach"]["give_up_s"] = 10.0
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(lambda d: self.edit_copy(d, rules, self.add_blast, self.add_blast))
+        self.assertEqual((code, lines[1:]), (1, [f"  - {self.W}.give_up_s 10.0 must be above place_s 15.0"]))
+
+    def test_vfx_blasts_need_the_breach_weapon(self):                      # 6, vfx.json
+        def drop(doc):
+            doc["blasts"].pop("breach_charge", None)
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(lambda d: self.edit_copy(d, vfx=drop, audio=drop))
+        self.assertEqual((code, lines[1:]), (1, [
+            "  - vfx.json: blasts has no entry for a combat_rules.json he weapon or breach.weapon 'breach_charge'"]))
+
+    def test_audio_blasts_need_the_breach_weapon(self):                    # 6, audio.json
+        def drop(doc):
+            doc["blasts"].pop("breach_charge", None)
+        with mock.patch.object(validate, "load_schema", uncached_schema):
+            code, lines = run_main_on_copy(lambda d: self.edit_copy(d, vfx=self.add_blast, audio=drop))
+        self.assertEqual((code, lines[1:]), (1, [
+            "  - audio.json: blasts has no entry for a vfx.json blasts key 'breach_charge'"]))
 
 
 class DuplicateKeys(unittest.TestCase):

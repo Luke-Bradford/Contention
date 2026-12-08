@@ -255,14 +255,16 @@ def he_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
     where = "combat_rules.json: he"
     he = doc["he"]
     rows, not_yet = he["weapons"], he["not_yet"]
+    breach_weapon = doc.get("breach", {}).get("weapon")  # engineers.md §18 check 1: a third home (#446)
     for w in [*rows, *not_yet]:                                                          # 1
         if w not in weapons:
             errors.append(f"{where}: unknown weapon '{w}'")
     for w in sorted(set(rows) & set(not_yet)):
         errors.append(f"{where}: '{w}' is in both weapons and not_yet")
     for w, row in weapons.items():                                                       # 2
-        if row.get("kind") == "he" and w not in rows and w not in not_yet:
-            errors.append(f"{where}: kind-he weapon '{w}' is in neither weapons nor not_yet")
+        if row.get("kind") == "he" and w not in rows and w not in not_yet and w != breach_weapon:
+            errors.append(f"{where}: kind-he weapon '{w}' is in neither weapons nor not_yet, "
+                          "and is not breach.weapon")
     for w, r in rows.items():
         label = f"{where}.weapons.{w}"
         kind = weapons.get(w, {}).get("kind")
@@ -467,6 +469,62 @@ def optics_errors(doc: dict, units: dict[str, dict]) -> list[str]:
     return errors
 
 
+BREACH_CLASS = "engineer"  # engineers.md §18 check 5: the only unit class that may carry breach.weapon
+
+
+def blast_weapons(doc: dict) -> set[str]:
+    """The weapons that need a vfx.json (and so audio.json) `blasts` entry: the combat_rules.json he.weapons
+    keys, plus breach.weapon when the `breach` block is there (engineers.md §18 check 6, #446)."""
+    keys = set(doc["he"]["weapons"])
+    if "breach" in doc:
+        keys.add(doc["breach"]["weapon"])
+    return keys
+
+
+def breach_errors(doc: dict, weapons: dict[str, dict], units: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `breach` and ai.levels.*.breach_max_m (#446, engineers.md §18). The
+    block is optional until the data lands (#447 adds it, breach_max_m and their schema): absent, only the
+    pairing below is checked. The schema owns each key's type and range. Check 6 (blasts) is blast_weapons(),
+    which main() hands to vfx_errors; audio.json blasts must equal vfx.json's (audio_errors check 1).
+    `weapons` and `units` map each weapons.csv and units.csv id to its row.
+
+    Stricter reading (noted for design): the block and breach_max_m come together. A breach block needs
+    breach_max_m in every AI level, and a level with breach_max_m needs the block (unreachable once #447's
+    schema requires both, as "all keys required" says)."""
+    levels, where = doc["ai"]["levels"], "combat_rules.json: breach"
+    if "breach" not in doc:
+        return [f"combat_rules.json: ai.levels.{n}.breach_max_m needs a breach block"
+                for n, lv in levels.items() if "breach_max_m" in lv]
+    errors = [f"combat_rules.json: ai.levels.{n} has no breach_max_m (needed with a breach block)"
+              for n, lv in levels.items() if "breach_max_m" not in lv]
+    b = doc["breach"]
+    w = b["weapon"]
+    if w not in weapons:                                                                 # 1
+        errors.append(f"{where}.weapon: '{w}' is not a weapons.csv id")
+    elif weapons[w].get("kind") != "he":  # load_rows keeps schema-invalid rows too: never a KeyError here
+        errors.append(f"{where}.weapon: '{w}' is kind '{weapons[w].get('kind')}', not 'he'")
+    if w in doc["he"]["weapons"]:
+        errors.append(f"{where}.weapon: '{w}' is a he.weapons key (a breach charge has no delivery)")
+    if not b["vehicle_hit_m"] <= b["inner_m"] < b["outer_m"] <= b["supp_radius_m"]:     # 2
+        errors.append(f"{where}: needs vehicle_hit_m <= inner_m < outer_m <= supp_radius_m")
+    if not b["standoff_m"] > b["outer_m"]:                                               # 3
+        errors.append(f"{where}.standoff_m {b['standoff_m']} must be above outer_m {b['outer_m']} "
+                      "(the squad at the stand point is out of its own blast)")
+    if not b["give_up_s"] > b["place_s"]:                                                # 4
+        errors.append(f"{where}.give_up_s {b['give_up_s']} must be above place_s {b['place_s']}")
+    door = doc["garrison"]["door_radius_m"]  # schema: garrison and its door_radius_m are required
+    if not b["reach_m"] >= door:
+        errors.append(f"{where}.reach_m {b['reach_m']} must be at least garrison.door_radius_m {door}")
+    for uid, u in units.items():                                                         # 5
+        if w in (u.get("weapons") or []) and u.get("class") != BREACH_CLASS:
+            errors.append(f"{where}.weapon: unit '{uid}' carries '{w}' but is class '{u.get('class')}', "
+                          f"not '{BREACH_CLASS}'")
+    if w in doc["building_damage"]["structure_per_hit"]:                                 # 7
+        errors.append(f"{where}.weapon: '{w}' is a building_damage.structure_per_hit key "
+                      "(breach.building_points already scores it)")
+    return errors
+
+
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
@@ -478,9 +536,10 @@ def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
                smoke_keys: set[str] | None, faction_ids: set[str] | None) -> list[str]:
     """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
-    is the terrain classes plus the features.csv ids. `he_weapons` and `smoke_keys` (combat_rules.json
-    he.weapons keys; smoke.sources plus smoke.shells keys) are None when combat_rules.json failed its schema,
-    and `faction_ids` when factions.json did: those checks are skipped rather than report every key."""
+    is the terrain classes plus the features.csv ids. `he_weapons` and `smoke_keys` (blast_weapons(): the
+    combat_rules.json he.weapons keys and breach.weapon; smoke.sources plus smoke.shells keys) are None when
+    combat_rules.json failed its schema, and `faction_ids` when factions.json did: those checks are skipped
+    rather than report every key."""
     errors: list[str] = []
     w = "vfx.json"
     errors += key_set_errors(f"{w}: weapons", doc["weapons"], weapon_ids, "a weapons.csv id")         # 2
@@ -493,7 +552,8 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     errors += key_set_errors(f"{w}: surfaces", doc["surfaces"], surface_ids,                          # 5
                              "a terrain class or features.csv id")
     if he_weapons is not None:                                                                        # 6
-        errors += key_set_errors(f"{w}: blasts", doc["blasts"], he_weapons, "a combat_rules.json he weapon")
+        errors += key_set_errors(f"{w}: blasts", doc["blasts"], he_weapons,
+                                 "a combat_rules.json he weapon or breach.weapon")
     if smoke_keys is not None:                                                                        # 7
         errors += key_set_errors(f"{w}: smoke", doc["smoke"], smoke_keys,
                                  "a combat_rules.json smoke source or shell")
@@ -719,6 +779,7 @@ def main() -> int:
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
+        errors.extend(breach_errors(rules_doc, {w["id"]: w for w in weapons}, {u["id"]: u for u in units}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
@@ -805,7 +866,7 @@ def main() -> int:
             errors.extend(vfx_errors(
                 vfx_doc, weapon_ids,
                 set(load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | {r["id"] for r in feature_rows},
-                set(rules_doc["he"]["weapons"]) if rules_ok else None,
+                blast_weapons(rules_doc) if rules_ok else None,
                 set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
                 faction_ids if factions_ok else None))
 
