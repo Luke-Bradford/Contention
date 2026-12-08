@@ -18,3 +18,10 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
    any file. Say so, and rely on server-side checks (#251).
 7. Every path a doc names exists (`git ls-files <path>`) or says "arrives in #N" where it is mentioned (#478).
 8. Recount every "N runs" / "N rows" claim in prose against the table in the same file (#478).
+9. A folder or file name from the command line is checked with `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never
+   `str.isalnum` (it accepts non-ASCII) (#487).
+10. Parse and validate every argument before the first long-running stage, so a typo does not fail after
+    the four-minute bake (#487).
+11. A file another lane reads is written to a temp file and moved into place with `os.replace` (#487).
+12. Argument checks and file-format helpers live in a module CI can import (no `bpy`, no `unreal`), with a
+    test per rule (#487).
