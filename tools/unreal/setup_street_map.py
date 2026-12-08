@@ -84,6 +84,12 @@ BOXES = [
     ("plaster", 21, 24, 13, 26, 9.5, 0.0),
     ("roof", 21, 24, 14, 27, 0.4, 9.5),
 ]
+# Stand-ins by BOXES index -> the asset id that will replace them (the asset manifest of the Blender pipeline names
+# its assets the same; the roof goes with the house).
+STAND_INS = {7: "panel_block_a", 8: "panel_block_b", 9: "corner_house", 10: "corner_house"}
+for _i, _surface in ((7, "panel"), (8, "panel"), (9, "plaster"), (10, "roof")):
+    if BOXES[_i][0] != _surface:
+        raise SystemExit(f"STAND_INS is out of step with BOXES at {_i}")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -211,7 +217,9 @@ def build_map(materials):
     for i, (surface, cx, cy, sx, sy, height, base) in enumerate(BOXES):
         # Sim metres to world centimetres: north is -Y (ContentionCoords).
         actor = level_rig.spawn(unreal.StaticMeshActor, (cx * 100.0, -cy * 100.0, (base + height / 2.0) * 100.0))
-        actor.set_actor_label(f"Street_{surface}_{i}")
+        actor.set_actor_label(f"StandIn_{STAND_INS[i]}_{i}" if i in STAND_INS else f"Street_{surface}_{i}")
+        if i in STAND_INS:
+            actor.tags = [unreal.Name("StandIn"), unreal.Name(STAND_INS[i])]
         smc = actor.static_mesh_component
         smc.set_static_mesh(cube)
         smc.set_material(0, materials[surface])
