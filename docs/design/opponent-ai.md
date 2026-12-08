@@ -341,6 +341,13 @@ village and ADC has neutralised the ridge); with it, 1 does (seed 66: both group
 down, leaving 1-man remnants that no rule moves). The old example (seed 58, pinned to #347's branch) no
 longer stalls after #366: it ends on tickets at 22,760 with or without the rule (PR #394).
 
+**This example is illustrative.** Its ticks, seed and hashes are those of main `e7922b7` and move with any
+later sim change that touches movement or combat (path smoothing, #411, is next). What it shows is the
+rule's behaviour, which does not depend on the seed: 1–1 with a point neutral is even until 10:00, then both
+commanders release unthreatened holders and press with rested remnants toward the cheapest point. T-AI-16
+(§13) is the proof of the rule; a later refresh only needs a seed that sits 1–1 with a point neutral at
+tick 12,000.
+
 ## 6. Tactics: per squad, each think
 In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
 
