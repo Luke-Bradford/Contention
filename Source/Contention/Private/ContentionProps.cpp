@@ -121,29 +121,31 @@ FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVecto
 	const bool bSquare = FMath::IsNearlyEqual(Size.X, Size.Y, 0.01f);
 	const bool bBoxAlongX = Size.X >= Size.Y;
 	const bool bMeshAlongX = MeshSizeM.X >= MeshSizeM.Y;
-	// Quarter turns that lay the mesh's long side along the box's long side.
-	TArray<float, TInlineAllocator<4>> Yaws;
+	// Quarter turns (0..3, counter-clockwise seen from above) that lay the mesh's long side along the box's long side.
+	TArray<int32, TInlineAllocator<4>> Turns;
 	if (bSquare)
 	{
-		Yaws = {0.f, 90.f, 180.f, 270.f};
+		Turns = {0, 1, 2, 3};
 	}
 	else
 	{
-		const float Base = bBoxAlongX == bMeshAlongX ? 0.f : 90.f;
-		Yaws = {Base, Base + 180.f};
+		const int32 Base = bBoxAlongX == bMeshAlongX ? 0 : 1;
+		Turns = {Base, Base + 2};
 	}
-	int32 Pick = static_cast<int32>(Hash % static_cast<uint32>(Yaws.Num()));
+	int32 Pick = static_cast<int32>(Hash % static_cast<uint32>(Turns.Num()));
 	if (FaceToward)
 	{
 		const FVector2f Toward = *FaceToward - Out.CentreM;
 		if (!Toward.IsNearlyZero())
 		{
+			// The front (+y at turn 0) after each turn, exactly: no trig, so equal dot products are exact ties and go to
+			// the first turn in the list.
+			static const FVector2f Fronts[4] = {{0.f, 1.f}, {-1.f, 0.f}, {0.f, -1.f}, {1.f, 0.f}};
 			float Best = -TNumericLimits<float>::Max();
-			for (int32 I = 0; I < Yaws.Num(); ++I)
+			for (int32 I = 0; I < Turns.Num(); ++I)
 			{
-				const float Rad = FMath::DegreesToRadians(Yaws[I]);
-				const float Dot = FVector2f::DotProduct(FVector2f(-FMath::Sin(Rad), FMath::Cos(Rad)), Toward);
-				if (Dot > Best + 1e-4f)
+				const float Dot = FVector2f::DotProduct(Fronts[Turns[I]], Toward);
+				if (Dot > Best)
 				{
 					Best = Dot;
 					Pick = I;
@@ -151,8 +153,8 @@ FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVecto
 			}
 		}
 	}
-	Out.YawDeg = Yaws[Pick];
-	const bool bQuarter = FMath::RoundToInt(Out.YawDeg / 90.f) % 2 == 1;
+	Out.YawDeg = 90.f * static_cast<float>(Turns[Pick]);
+	const bool bQuarter = Turns[Pick] % 2 == 1;
 	const float ExtX = bQuarter ? MeshSizeM.Y : MeshSizeM.X;
 	const float ExtY = bQuarter ? MeshSizeM.X : MeshSizeM.Y;
 	if (ExtX > 0.f)

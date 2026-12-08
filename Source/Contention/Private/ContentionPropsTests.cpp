@@ -76,6 +76,9 @@ bool FContentionPropsFitTest::RunTest(const FString&)
 	TestEqual(TEXT("faces west"), Fit(Square, FVector2f(2.f, 2.f), 0, &West).YawDeg, 90.f);
 	TestEqual(TEXT("faces south"), Fit(Square, FVector2f(2.f, 2.f), 0, &South).YawDeg, 180.f);
 	TestEqual(TEXT("faces east"), Fit(Square, FVector2f(2.f, 2.f), 0, &East).YawDeg, 270.f);
+	// Exactly north-east: north and east tie; the first turn in the list (north, yaw 0) wins whatever the hash.
+	const FVector2f NorthEast(51.f, 51.f);
+	TestEqual(TEXT("exact tie: first turn"), Fit(Square, FVector2f(2.f, 2.f), 3, &NorthEast).YawDeg, 0.f);
 	// Same hash, same look.
 	TestEqual(TEXT("stable"), Fit(Square, FVector2f(2.f, 2.f), 7).YawDeg, Fit(Square, FVector2f(2.f, 2.f), 7).YawDeg);
 	return true;

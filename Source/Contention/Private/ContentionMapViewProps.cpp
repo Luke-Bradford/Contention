@@ -35,7 +35,8 @@ void AContentionMapView::BuildProps()
 
 	// Variants of one asset's mesh. Only dressed maps look; the components below hold the meshes they use.
 	TMap<FString, TArray<UStaticMesh*>> Variants;
-	auto MeshesFor = [&](const FString& Asset) -> const TArray<UStaticMesh*>& {
+	// Returned by value (a few pointers): a reference into the map would dangle once a later Add rehashes it.
+	auto MeshesFor = [&](const FString& Asset) -> TArray<UStaticMesh*> {
 		if (const TArray<UStaticMesh*>* Found = Variants.Find(Asset))
 		{
 			return *Found;
@@ -93,7 +94,7 @@ void AContentionMapView::BuildProps()
 		}
 		const FString Id = UTF8_TO_TCHAR(Prop.id.c_str());
 		const uint32 Hash = ContentionDressing::StableHash(Id, static_cast<uint32>(Plan.Seed));
-		const TArray<UStaticMesh*>& Meshes = MeshesFor(UTF8_TO_TCHAR(Prop.asset.c_str()));
+		const TArray<UStaticMesh*> Meshes = MeshesFor(UTF8_TO_TCHAR(Prop.asset.c_str()));
 		UStaticMesh* Mesh = Meshes.IsEmpty() ? nullptr : Meshes[Hash % static_cast<uint32>(Meshes.Num())];
 		const float HeightM = static_cast<float>(Data.featureHeightM[Type]);
 		const float BaseCm = LowM * CmPerMetre + ContentionMapMesh::GroundLiftCm - SinkCm;
@@ -108,6 +109,7 @@ void AContentionMapView::BuildProps()
 				const FVector2f Mid = (S.From + S.To) * 0.5f;
 				const float GroundCm = FMath::Min(GroundM(Grid, S.From.X, S.From.Y), GroundM(Grid, S.To.X, S.To.Y)) * CmPerMetre
 					+ ContentionMapMesh::GroundLiftCm - SinkCm;
+				// YawOf already gives the Unreal yaw (it negates the sim y), unlike Fit's sim yaw below.
 				const FRotator Yaw(0.f, ContentionCoords::YawOf(Along.X, Along.Y), 0.f);
 				if (Mesh && MeshLongM > 0.f)
 				{
