@@ -390,7 +390,8 @@ def audio_set_uses(doc: dict) -> list[tuple[str, str, str]]:
         if c["tracks"] is not None:  # null = wheeled, no tracks voice
             uses.append((f"vehicles.chassis.{k}.tracks", c["tracks"], "tracks"))
     amb = doc["ambience"]
-    uses += [(f"ambience.{k}.set", amb[k]["set"], k) for k in ("wind", "birds", "battle_bed")]
+    uses += [(f"ambience.{k}.set", amb[k]["set"], role)
+             for k, role in (("wind", "wind"), ("birds", "birds"), ("battle_bed", "battle_bed"))]
     uses += [(f"ambience.beds.{k}.set", v["set"], "bed") for k, v in amb["beds"].items()]
     return uses
 
