@@ -8,7 +8,8 @@ are still to build (§12); vehicle dischargers fire on a close AT threat only, n
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
-`formations.md` §10–11 (paths, taking cover). AI vs AI balance on map 01, measured: §14 (#231).*
+`formations.md` §10–11 (paths, taking cover). AI vs AI balance on map 01, measured: §14 (#231).
+The player hands groups of their own squads to this commander with a Take or Hold task: `delegation.md` (#268).*
 
 Design aim: **a sparring partner for the grey-box, not a genius.** On map 01 it takes the village, keeps a
 squad on its home point, masses its squads before it assaults, pulls pinned squads back, keeps its tank out
