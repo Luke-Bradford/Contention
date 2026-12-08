@@ -1,4 +1,4 @@
-id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s
-line,5,0,2,2,1.25,0.75,90
-wedge,5,5,2,2,1.25,0.75,90
-column,0,4,2,2,1.25,0.75,90
+id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s,reslot_deg
+line,5,0,2,2,1.25,0.75,90,60
+wedge,5,5,2,2,1.25,0.75,90,60
+column,0,4,2,2,1.25,0.75,90,60

@@ -39,15 +39,16 @@ see terrain (§7). Validated by `data/schema/formations.schema.json` (wired into
 | `hurry_factor` | × | speed multiplier, well behind the slot | 1.25 | 1.25 | 1.25 |
 | `ease_factor` | × | speed multiplier, well ahead of the slot | 0.75 | 0.75 | 0.75 |
 | `turn_rate_deg_s` | °/s | most a moving formation's heading turns per second (§4.1, #417) | 90 | 90 | 90 |
+| `reslot_deg` | ° | a move order turning the squad more than this re-assigns slots by nearest man (§3.3, #420) | 60 | 60 | 60 |
 
 Per-row rules (schema): `line` has `back_spacing_m = 0`; `column` has `side_spacing_m = 0`; the other
 spacing is > 0; `wedge` needs both > 0. `hurry_factor` 1–2, `ease_factor` in (0, 1], `pace_band_m` > 0,
-`lead_s` 0–5, `turn_rate_deg_s` > 0 and ≤ 572 (above that the sim's per-tick cap of 0.5 rad binds, §4.1). Pacing and turning are per row so a shape can be tuned on its own later (a column on a road may
+`lead_s` 0–5, `turn_rate_deg_s` > 0 and ≤ 572 (above that the sim's per-tick cap of 0.5 rad binds, §4.1), `reslot_deg` 0–90 (§3.3). Pacing and turning are per row so a shape can be tuned on its own later (a column on a road may
 want a tighter band); today all three rows carry the same values.
 
-These are the #77 placeholders unchanged (field mapping in #104), plus #411's turn rate (#417). Why they are what they are: §8.
+These are the #77 placeholders unchanged (field mapping in #104), plus #411's turn rate and #420's re-slot angle (#417). Why they are what they are: §8.
 **Until #104 lands, simcore reads none of this file**: it uses the `WorldConfig` defaults, which equal these values
-(`formationTurnRate` 1.5708 rad/s ≈ 90 °/s), so editing the CSV changes nothing in the sim yet.
+(`formationTurnRate` 1.5708 rad/s ≈ 90 °/s; `formationReslotCos` 0.5 = cos 60°), so editing the CSV changes nothing in the sim yet.
 
 ## 3. Shapes and slots
 ### 3.1 Slot offsets (built)
@@ -80,6 +81,33 @@ wedge 10 m wide, column 8 m.
   living left-side followers take 2, 4, 6, …. In **column**, all living followers in member order take
   1, 2, 3, … (single file: closing up never crosses). `side` is sim state and goes into `stateHash()`.
   Sides are not rebalanced: a squad that loses its right arm walks as an echelon (revisit at playtest).
+- **Built (#420; angle in data from #104, #417): nearest man on a big turn.** When a Move order is given
+  (`orderMove`), let `dir` = (target − leader) / |target − leader| (skip if that distance ≤ `arriveRadius`). If
+  `dot(heading, dir) < cos(reslot_deg)`, i.e. the order turns the squad by **more than** `reslot_deg`:
+  1. lay out slots 1..k (k = living followers) around the leader's current position along `dir`;
+  2. give the followers (rows in ascending member index) the assignment that minimises the **sum of squared
+     distances** from where each man stands to his slot (Kuhn-Munkres; exact ties: the lower member index
+     takes the lower slot);
+  3. store it as the squad's slot order (`Squad::slotOrder`, in `stateHash()` and the snapshot) and **snap the
+     heading to `dir`** at once, so each man walks straight to his new slot.
+
+  From then on the slot order holds (the dead drop out of it, as in the built rule) until the next big turn.
+  A turn of exactly `reslot_deg` or less keeps the slots and turns at `turn_rate_deg_s` (§4.1). Path corners
+  never re-slot (they are not orders). Skipped: a squad with a man inside a building (exits keep their order,
+  `buildings.md` §10.2) and a squad with fewer than 2 living followers. `cos(reslot_deg)` is computed once at
+  load with the sim's deterministic cosine series (`cosDegreesSeries`, accurate for 0–90°, hence the schema's
+  90 cap), never in the step.
+
+  **Worked example (3-man wedge).** Leader at (0, 0) facing north (0, 1); right of north is (1, 0), so slot 1
+  (5, −5) is at (5, −5) and slot 2 (−5, −5) at (−5, −5): member 1 stands east, member 2 west. Order to
+  (0, −50): `dir` = (0, −1), dot = −1 < cos 60° = 0.5 → re-slot. Facing south, right is (−1, 0): slot 1 is at
+  (−5, 5), slot 2 at (5, 5). Squared distances: member 1 → slot 1 200, → slot 2 **100**; member 2 → slot 1
+  **100**, → slot 2 200. Best total 200: member 2 takes slot 1 and member 1 slot 2 (slot order 2, 1). Each man's new
+  slot is 10 m away on his own side; with the built order each slot would be 14.1 m away and the men would
+  cross. The same order 50° off (dot = cos 50° ≈ 0.643 ≥ 0.5): no re-slot, the wedge turns at 4.5° per tick
+  (about 0.56 s).
+  **With #106 (designed, not built):** a re-slot also sets each man's `side` to his new slot's side, so the
+  side rule and the slot order never disagree.
 
 ### 3.4 Why #106: the built rule makes a casualty reshuffle the squad
 Under the built rule, any death moves every later follower down one slot, and that flips its side.
@@ -192,6 +220,8 @@ where they stand.
 | Vehicle squads | One member, its leader: formations do nothing; vehicles ignore the pace factor (built). |
 | Right side all dead (#106) | Left arm only; not rebalanced (echelon). |
 | `lead_s` = 0 | Slots around the leader's current position (allowed; followers then trail). |
+| `reslot_deg` = 0 | Every order not exactly straight ahead re-slots and snaps (measured in §8: fewest walk-backs, slice tilts to EDP). |
+| `reslot_deg` = 90 | Only orders more than 90° off re-slot. |
 | Casualty after the halt | Nobody moves (§4.4). Closing up at rest belongs with "Arrival" (§7). |
 
 ## 7. Not yet (later issues, not part of #76)
@@ -224,6 +254,13 @@ where they stand.
   length (1.6 m/s × 2 s = 3.2 m, the same as `lead_s`'s look-ahead). Faster tends back toward the uncapped
   swing that caused #411's walk-backs; slower (45 °/s, 4 s for an about-turn) should read as sluggish. Only
   90 °/s was measured (#411); other values are judgement, to revisit at playtest.
+- **Re-slot at 60° (lead ruling on measurement, #420).** 100 slice seeds, AI vs AI, `--reversals 6000`
+  (walk-backs / soldiers with 3+ walk-backs / ADC–EDP wins): no re-slot 9,126 / 731 / 42–58; re-slot + snap
+  at 0° 5,410 / 458 / 34–66, 45° 5,636 / 450 / 38–62, **60° 6,140 / 469 / 40–60**, 90° 7,293 / 573 / 43–57
+  (PR #436, on its base before merge). 60° has the fewest walk-backs among the angles that keep the slice
+  within 40/60 (about ±5 of noise at 100 seeds); smaller angles cut walk-backs further but tilt the slice to
+  EDP. Realism: a squad told to go roughly the way it faces keeps its order; told to go back or hard sideways,
+  the men take the nearest position, as real fire teams do.
 - **Hurry 1.25×** (2.0 m/s): a jog to regain position, not a sprint. **Ease 0.75×** (1.2 m/s): a visible
   check in stride. **Band 2 m**: under half a spacing, so a slot error smaller than this is never more
   than a gentle correction.
@@ -235,6 +272,9 @@ where they stand.
    90 × π / 180 = 1.5707964 in `float`, not the placeholder's 1.5708, so every run where a formation's
    turn cap binds moves its hash. Accept that move in #104 and report it with an ablation (placeholder set to
    the converted value gives back the #104 hashes); a test pins the loaded rate to 90 × π / 180.
+   `reslot_deg` 60 goes through `cosDegreesSeries` (`vehicles.md` §4.6), which need not give exactly the
+   placeholder's 0.5: same treatment (report any hash move with the ablation; a test pins the loaded cosine to
+   within 1e-6 of 0.5).
 3. **#105** (role:sim) proportional pace (§4.3). Hashes change.
 4. **#106** (role:sim) followers keep their side (§3.3). Hashes change. Independent of #105.
 
