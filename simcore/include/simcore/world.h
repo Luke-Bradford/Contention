@@ -423,6 +423,9 @@ class World {
     const std::vector<RoundInFlight>& roundsInFlight() const { return rounds_; }
     // The he.weapons row for weapon index w, or nullptr (no combat rules, or no HE rule for that weapon).
     const HeWeaponRule* heRule(std::uint32_t weapon) const;
+    // The smoke.shells row for weapon index w, or nullptr (no combat rules, or no smoke round for it). Public
+    // since #208: the commander's mortar smoke (opponent-ai.md 7) asks whether a tube has a smoke round.
+    const SmokeShellRule* smokeShellRule(std::uint32_t weapon) const;
 
     // Smoke (#195, combat.md 6.7), pure reads for the presentation, evaluated at tick(): what the next step's
     // line of sight will read (step 1b cannot add a cloud active this tick, and drops exactly the expired
@@ -603,8 +606,6 @@ class World {
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);
     // 6.5: the cloud of a smoke round of `weapon` (rule `r`), source Shell.
     void addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick);
-    // The smoke.shells row for weapon index w, or nullptr (no combat rules, or no smoke round for it).
-    const SmokeShellRule* smokeShellRule(std::uint32_t weapon) const;
     void pushCloud(SmokeCloud c); // 6.2's cap, then append with the next id (addCloud and addShellCloud)
     void updateSmoke();           // step 1b: drop expired clouds, rebuild smokeLayer_ for tick_
     // los(a, b) as gameplay reads it: the grid and this tick's smoke (6.6). Taking cover ignores smoke and

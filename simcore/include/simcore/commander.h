@@ -154,8 +154,9 @@ class Commander {
     void choosePlan(const World& w);
     // `vehiclesWait`: 5.5's hold, decided once at the start of the think (plan in Stage, no arrival yet).
     void computeGoals(const World& w, bool vehiclesWait);
-    void updatePhase(const World& w, bool vehiclesWait);
-    void tactics(World& world);
+    // True on the think the plan goes Stage -> Assault (5.3); section 7's mortar smoke fires at that think.
+    bool updatePhase(const World& w, bool vehiclesWait);
+    void tactics(World& world, bool assaultStarted);
 
     Scalar known(Vec2 q, Scalar r, bool freshOnly) const;
     bool arrived(const World& w, std::uint32_t s) const;
@@ -165,8 +166,10 @@ class Commander {
     void submit(World& world, Command c, std::uint32_t squad);
     // 6.2's threat point T of a pinned squad, if any.
     bool threatPoint(const World& w, std::uint32_t s, Vec2& out) const;
-    // Section 7: a Vehicle's dischargers (true when it fired them this think) and a Mortar's HE mission.
+    // Section 7: a Vehicle's dischargers (true when it fired them this think), a Mortar's smoke mission at
+    // the Stage -> Assault think (true when it sent one) and its HE mission.
     bool dischargers(World& world, std::uint32_t s);
+    bool mortarSmoke(World& world, std::uint32_t s);
     void mortarFire(World& world, std::uint32_t s);
 
     PlayerId player_;

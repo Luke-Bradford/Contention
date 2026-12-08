@@ -265,7 +265,8 @@ struct AiLevel {
     Scalar stageM = 0, flank = 0, frontageM = 0, slotSpacingM = 0, regroupS = 0, maxWaitS = 0;
     Scalar carefulWithinM = 0, vehicleStandoffM = 0, spentFrac = 0, restS = 0, smokeThrowM = 0;
     Scalar faceMinCos = 0, reissueM = 0;
-    std::array<Scalar, 2> assaultRatioCurve{}; // [at aggression 0, at aggression 1]
+    Scalar dischargerAtM = 0, dischargerBackM = 0; // section 7 vehicle dischargers (#300)
+    std::array<Scalar, 2> assaultRatioCurve{};     // [at aggression 0, at aggression 1]
     std::array<Scalar, 2> threatCostCurve{};
 };
 

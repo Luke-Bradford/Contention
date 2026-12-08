@@ -110,7 +110,9 @@ struct Match {
 
     explicit Match(const WorldConfig& cfg) : world(cfg) {}
 
-    void addCommander(PlayerId p) { commanders.emplace_back(p, normal(), world.replay().seed); }
+    void addCommander(PlayerId p, const AiLevel& level = normal()) {
+        commanders.emplace_back(p, level, world.replay().seed);
+    }
 
     void step() {
         for (Commander& c : commanders) {
@@ -216,6 +218,8 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.faceMinCos == doctest::Approx(0.7071));
     CHECK(n.assaultRatioCurve[0] == doctest::Approx(2.0));
     CHECK(n.threatCostCurve[0] == doctest::Approx(80.0));
+    CHECK(n.dischargerAtM == doctest::Approx(400.0)); // #300: section 7's numbers, read from the data
+    CHECK(n.dischargerBackM == doctest::Approx(100.0));
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -226,6 +230,11 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     // ...but it is in Commander::stateHash.
     CHECK(Commander(1, other.combat->ai.levels[0].second, 1).stateHash() !=
           Commander(1, normal(), 1).stateHash());
+    for (Scalar AiLevel::* f : {&AiLevel::dischargerAtM, &AiLevel::dischargerBackM}) {
+        AiLevel lv = normal();
+        lv.*f += 1;
+        CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
+    }
 }
 
 TEST_CASE("ai: a bad ai block is a load error") {
@@ -256,6 +265,10 @@ TEST_CASE("ai: a bad ai block is a load error") {
     CHECK(hasError(withReplaced("\"think_s\": 2.0", "\"think_s\": 0.01"),
                    "ai.levels.normal.think_s: must be at least one tick"));
     CHECK(hasError(withReplaced("\"stage_m\": 200.0,", ""), "ai.levels.normal: missing 'stage_m'"));
+    CHECK(hasError(withReplaced("\"discharger_at_m\": 400.0,", ""),
+                   "ai.levels.normal: missing 'discharger_at_m'"));
+    CHECK(hasError(withReplaced("\"discharger_back_m\": 100.0", "\"discharger_back_m\": -1"),
+                   "ai.levels.normal.discharger_back_m: must be between 0 and 100000"));
     CHECK(hasError(withReplaced("\"assault_ratio\": [2.0, 1.0]", "\"assault_ratio\": [2.0]"),
                    "ai.aggression_curve.assault_ratio: must be two numbers"));
 }
@@ -734,6 +747,124 @@ TEST_CASE("ai: T-AI-9 mortar HE") {
     }
 }
 
+// Mortar smoke (opponent-ai.md 7, #208): at the think the plan goes Stage -> Assault, a smoke mission at the
+// contact with the most men within threat_radius_m (150 m) of the target, and no HE that think. Open grid,
+// point N at (100, 400); player 1 has a rifle squad at (100, 100) (the attack group, staged 200 m short of N)
+// and an edp_mortar_team (mortar_120, which has a smoke.shells row) at (100, 60). Player 0's unarmed 1,000-hp
+// dummies are spotted by the rifle squad from its stage point. Not one of the design's numbered tests.
+TEST_CASE("ai: mortar smoke at Stage -> Assault") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc = points({point("N", {100, 400}, std::nullopt)});
+    const std::uint32_t dummy = unit("test_dummy"), dummy4 = unit("test_dummy4");
+    constexpr Tick kNever = UINT32_MAX;
+    struct Run {
+        std::unique_ptr<Match> m;
+        Tick assault = kNever;               // the think the plan went to Assault
+        std::vector<AiContact> contactsThen; // the commander's contacts after that think
+        bool smokeLaunched = false;          // a RoundLaunched event with the smoke shell
+        bool tubeIdleThen = false;           // the mortar had no mission running at that think
+    };
+    // `enemies`: player 0's squads (indices 0..n-1); then player 1's rifle squad (n) and mortar (n + 1).
+    // `mortarTick`: the tick the mortar spawns (a late spawn keeps its tube idle until then).
+    const auto play = [&](const DataTables& data, std::vector<std::pair<Vec2, std::uint32_t>> enemies,
+                          Tick mortarTick = 0) {
+        Run r;
+        r.m = std::make_unique<Match>(WorldConfig{.seed = 1, .data = &data, .grid = &grid, .victory = &vc});
+        for (const auto& [at, type] : enemies)
+            r.m->world.submit(spawn(0, at, type));
+        r.m->world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        r.m->world.submit(spawn(1, {100, 60}, unit("edp_mortar_team"), 1, mortarTick));
+        // The riflemen hold fire so the dummies live to the assault (the commander sets no fire mode on an
+        // Attack squad).
+        r.m->world.submit({.tick = 0,
+                           .player = 1,
+                           .type = CommandType::SetFireMode,
+                           .squad = std::uint32_t(enemies.size()),
+                           .fireMode = FireMode::HoldFire});
+        r.m->addCommander(1);
+        while (r.m->world.tick() < 6000) {
+            r.m->step();
+            const Commander& c = r.m->commanders[0];
+            if (r.assault == kNever && c.intent().plan.phase == AiPhase::Assault) {
+                r.assault = r.m->world.tick() - 1; // step() ran the think, then the world step
+                r.contactsThen = c.intent().contacts;
+                // The think's commands run 20 ticks later, so this is the tube's state the think saw.
+                r.tubeIdleThen = !r.m->world.squads()[enemies.size() + 1].missionActive;
+            }
+            for (const auto& e : r.m->world.events())
+                r.smokeLaunched =
+                    r.smokeLaunched || (e.type == CombatEventType::RoundLaunched && e.shell == Shell::Smoke);
+        }
+        return r;
+    };
+    const auto smokeMissions = [](const std::vector<Logged>& cmds) {
+        std::vector<Logged> out;
+        for (const auto& l : cmds)
+            if (l.cmd.type == CommandType::FireMission && l.cmd.shell == Shell::Smoke) out.push_back(l);
+        return out;
+    };
+
+    SUBCASE("smoke at the biggest contact near N, at the assault think only, and no HE that think") {
+        // Squad 0 (1 man, 100 m from N) and squad 1 (4 men, 76 m from N): squad 1 has the most men.
+        Run r = play(tables(), {{{100, 300}, dummy}, {{130, 330}, dummy4}});
+        REQUIRE(r.assault != kNever);
+        const std::uint32_t kMortar = 3;
+        const auto cmds = r.m->commandsFor(kMortar);
+        const auto smoke = smokeMissions(cmds);
+        REQUIRE(smoke.size() == 1);
+        CHECK(smoke[0].think == r.assault);
+        CHECK(smoke[0].cmd.tick == r.assault + 20); // reaction_s
+        // Compare the counts the think saw (men = soldiers spotted, HE may have thinned them).
+        const AiContact* small = nullptr;
+        const AiContact* biggest = nullptr;
+        for (const auto& c : r.contactsThen) {
+            if (c.squad == 0) small = &c;
+            if (c.squad == 1) biggest = &c;
+        }
+        REQUIRE(small);
+        REQUIRE(biggest);
+        CHECK(biggest->men > small->men); // squad 1 wins on men, not on its index
+        CHECK(smoke[0].cmd.target == biggest->pos);
+        for (const auto& l : cmds) // that think: the smoke mission only
+            if (l.think == r.assault) CHECK(l.cmd.shell == Shell::Smoke);
+        // The World took it: the mission ran with the smoke shell (it may have replaced a running HE
+        // mission).
+        CHECK(r.smokeLaunched);
+    }
+    SUBCASE("an idle tube at the assault think: the smoke mission only, no HE after it") {
+        // The first subcase's layout (assault at the think at tick 60) with the mortar spawned at tick 41:
+        // after the think at 40, so its first think is the assault think and no HE mission is running. An
+        // HE mission sent after the smoke would go out too and replace it (indirect-fire.md 3.1).
+        Run r = play(tables(), {{{100, 300}, dummy}, {{130, 330}, dummy4}}, 41);
+        REQUIRE(r.assault != kNever);
+        REQUIRE(r.tubeIdleThen);
+        const auto cmds = r.m->commandsFor(3);
+        const auto smoke = smokeMissions(cmds);
+        REQUIRE(smoke.size() == 1);
+        CHECK(smoke[0].think == r.assault);
+        for (const auto& l : cmds)
+            if (l.think == r.assault) CHECK(l.cmd.shell == Shell::Smoke);
+        CHECK(r.smokeLaunched);
+    }
+    SUBCASE("isolation: the only contact is beyond threat_radius_m of N: no smoke") {
+        // (260, 300) is 189 m from N; seen from the stage point.
+        Run r = play(tables(), {{{260, 300}, dummy4}});
+        REQUIRE(r.assault != kNever);
+        REQUIRE_FALSE(r.contactsThen.empty());
+        CHECK(smokeMissions(r.m->log).empty());
+    }
+    SUBCASE("isolation: a tube with no smoke.shells row sends no smoke") {
+        static const DataTables noShells = [] {
+            DataTables t = tables();
+            t.combat->smoke.shells.clear();
+            return t;
+        }();
+        Run r = play(noShells, {{{100, 300}, dummy}, {{130, 330}, dummy4}});
+        REQUIRE(r.assault != kNever);
+        CHECK(smokeMissions(r.m->log).empty());
+    }
+}
+
 // T-AI-10 (opponent-ai.md 6.2, 7, 13): smoke grenades for pinned squads, vehicle dischargers.
 TEST_CASE("ai: T-AI-10 smoke") {
     const GameplayGrid grid = openGrid();
@@ -798,7 +929,15 @@ TEST_CASE("ai: T-AI-10 smoke") {
         CHECK(m.log.empty());
         CHECK(m.world.squads()[0].smokeCharges == 2);
     }
-    SUBCASE("an MBT that spots an AT soldier within 400 m: Smoke at it and back off") {
+    // An AT team (player 0, holding fire) 200 m north of an MBT (player 1, the commander's), run to tick 400.
+    // Returns the commands to the MBT, its leader's position and T (the nearest spotted AT soldier) at the
+    // think at tick 20.
+    struct AtRun {
+        std::vector<Logged> cmds;
+        Vec2 lead{};
+        std::optional<Vec2> T;
+    };
+    const auto atTeam = [&](const AiLevel& level) {
         Match m({.seed = 1, .data = &tables(), .grid = &grid});
         m.world.submit(spawn(0, {200, 400}, unit("adc_at_team")));
         m.world.submit(spawn(1, {200, 200}, mbt));
@@ -807,31 +946,56 @@ TEST_CASE("ai: T-AI-10 smoke") {
                         .type = CommandType::SetFireMode,
                         .squad = 0,
                         .fireMode = FireMode::HoldFire});
-        m.addCommander(1);
+        m.addCommander(1, level);
         m.run(20);
         // T: the nearest spotted AT soldier at the think (ties: the lower index).
-        const std::uint32_t v = m.world.squads()[1].leader;
-        const Vec2 lead = m.world.soldierPosition(v);
-        std::optional<Vec2> T;
+        AtRun r;
+        r.lead = m.world.soldierPosition(m.world.squads()[1].leader);
         Scalar best = 0;
         for (const auto j : m.world.squads()[0].members) {
             if (!m.world.soldierAlive(j) || !m.world.spottedBy(1, j)) continue; // the MBT shoots from tick 0
-            const Scalar d = lengthSq(m.world.soldierPosition(j) - lead);
-            if (!T || d < best) {
-                T = m.world.soldierPosition(j);
+            const Scalar d = lengthSq(m.world.soldierPosition(j) - r.lead);
+            if (!r.T || d < best) {
+                r.T = m.world.soldierPosition(j);
                 best = d;
             }
         }
-        REQUIRE(T); // seen by tick 20
         m.run(400);
-        const auto cmds = m.commandsFor(1);
+        r.cmds = m.commandsFor(1);
+        return r;
+    };
+    SUBCASE("an MBT that spots an AT soldier within 400 m: Smoke at it and back off") {
+        const AtRun r = atTeam(normal());
+        REQUIRE(r.T); // seen by tick 20
+        const auto& cmds = r.cmds;
         REQUIRE(cmds.size() >= 2);
         CHECK(cmds[0].cmd.tick == 40);
         CHECK(cmds[0].cmd.type == CommandType::Smoke);
-        CHECK(cmds[0].cmd.target == *T);
+        CHECK(cmds[0].cmd.target == *r.T);
         CHECK(cmds[1].cmd.type == CommandType::Move);
-        CHECK(
-            near(cmds[1].cmd.target, lead - (*T - lead) * (Scalar(100) / length(*T - lead)), Scalar(0.001)));
+        CHECK(near(cmds[1].cmd.target, r.lead - (*r.T - r.lead) * (Scalar(100) / length(*r.T - r.lead)),
+                   Scalar(0.001)));
+    }
+    // #300: the two numbers come from the level (combat_rules.json ai.levels), not from constants.
+    SUBCASE("discharger_at_m 150 and the AT team at 200 m: no Smoke") {
+        AiLevel lv = normal();
+        lv.dischargerAtM = 150;
+        const AtRun r = atTeam(lv);
+        REQUIRE(r.T); // seen, but beyond 150 m
+        CHECK(length(*r.T - r.lead) > 150);
+        CHECK(ofType(r.cmds, CommandType::Smoke).empty());
+    }
+    SUBCASE("discharger_back_m 50: the Move goal is 50 m from the leader, straight away from T") {
+        AiLevel lv = normal();
+        lv.dischargerBackM = 50;
+        const AtRun r = atTeam(lv);
+        REQUIRE(r.T);
+        REQUIRE(r.cmds.size() >= 2);
+        CHECK(r.cmds[0].cmd.type == CommandType::Smoke);
+        CHECK(r.cmds[1].cmd.type == CommandType::Move);
+        CHECK(near(r.cmds[1].cmd.target, r.lead - (*r.T - r.lead) * (Scalar(50) / length(*r.T - r.lead)),
+                   Scalar(0.001)));
+        CHECK(length(r.cmds[1].cmd.target - r.lead) == doctest::Approx(50).epsilon(0.0001));
     }
 }
 

@@ -1,11 +1,12 @@
 // The opponent commander AI (#207): docs/design/opponent-ai.md sections 2-6 and 8, plus S2 (#208): smoke
-// grenades for pinned squads (6.2), vehicle dischargers and mortar HE (7). Section numbers below refer to
-// that document. Mortar smoke (7, the Stage -> Assault smoke mission) needs the Smoke shell of #196: not yet.
+// grenades for pinned squads (6.2), vehicle dischargers, mortar HE and mortar smoke (7). Section numbers
+// below refer to that document.
 
 #include "simcore/commander.h"
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "simcore/grid.h"
 #include "simcore/hash.h"
@@ -16,12 +17,6 @@ namespace simcore {
 namespace {
 
 constexpr Tick kNever = UINT32_MAX;
-
-// Section 7, vehicle dischargers. Rule numbers written in the design text, not in the ai data block (yet):
-// an enemy AT soldier spotted within this range of the leader makes a vehicle smoke,
-constexpr Scalar kDischargerAtRangeM = 400;
-// and the vehicle backs off this far from that soldier, behind its screen.
-constexpr Scalar kDischargerBackOffM = 100;
 
 Tick ticksOf(Scalar seconds) {
     return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
@@ -43,6 +38,36 @@ Vec2 normalise(Vec2 v, Vec2 fallback) {
 
 bool isLineRole(UnitRole r) {
     return r == UnitRole::Rifle || r == UnitRole::Recon || r == UnitRole::Engineer;
+}
+
+// Section 7: a mortar squad's tube, read the way the World's FireMission validity rule reads it
+// (indirect-fire.md 3.1): the leader's first weapon, its he.weapons row (Indirect delivery) and its range
+// band.
+struct Tube {
+    std::uint32_t weapon = 0;
+    const HeWeaponRule* he = nullptr;
+    Vec2 pos{};
+    Scalar minR = 0, maxR = 0;
+
+    bool reaches(Vec2 p) const {
+        const Scalar d = lengthSq(p - pos);
+        return d >= minR * minR && d <= maxR * maxR;
+    }
+};
+
+std::optional<Tube> tubeOf(const World& w, const Squad& sq) {
+    const DataTables* data = w.data();
+    if (sq.leader == kNoSoldier || !data) return std::nullopt;
+    const std::uint32_t type = w.soldierUnitType(sq.leader);
+    if (type >= data->units.size() || data->units[type].weapons.empty()) return std::nullopt;
+    const std::uint32_t weapon = data->units[type].weapons.front();
+    const HeWeaponRule* he = w.heRule(weapon);
+    if (!he || he->delivery != HeDelivery::Indirect) return std::nullopt;
+    return Tube{.weapon = weapon,
+                .he = he,
+                .pos = w.soldierPosition(sq.leader),
+                .minR = he->minRangeM,
+                .maxR = Scalar(data->weapons[weapon].rangeM)};
 }
 
 } // namespace
@@ -88,8 +113,8 @@ void Commander::think(World& world) {
     // think: the vehicle's first Move goes out one think after the arrival.
     const bool vehiclesWait = plan_.active && plan_.phase == AiPhase::Stage && plan_.firstArrival == kNever;
     computeGoals(w, vehiclesWait);
-    updatePhase(w, vehiclesWait);
-    tactics(world);
+    const bool assaultStarted = updatePhase(w, vehiclesWait);
+    tactics(world, assaultStarted);
 
     // Read API (section 9).
     intent_.squads.clear();
@@ -532,9 +557,9 @@ bool Commander::arrived(const World& w, std::uint32_t s) const {
            memo_[s].lastCmdTick < now_;
 }
 
-// 5.3: Stage -> Assault.
-void Commander::updatePhase(const World& w, bool vehiclesWait) {
-    if (!plan_.active || plan_.phase != AiPhase::Stage) return;
+// 5.3: Stage -> Assault. True when the plan went to Assault this think.
+bool Commander::updatePhase(const World& w, bool vehiclesWait) {
+    if (!plan_.active || plan_.phase != AiPhase::Stage) return false;
     const std::vector<std::uint32_t> g = group();
     bool all = true;
     std::uint32_t men = 0;
@@ -548,16 +573,17 @@ void Commander::updatePhase(const World& w, bool vehiclesWait) {
         if (at && plan_.firstArrival == kNever) plan_.firstArrival = now_;
         all = all && at;
     }
-    if (plan_.firstArrival == kNever) return;
+    if (plan_.firstArrival == kNever) return false;
     const Tick since = now_ - plan_.firstArrival;
     const VictoryConfig* vc = w.victory();
     const bool gathered = all || since >= regroupTicks_;
     const bool odds =
         Scalar(men) >= assaultRatio_ * known(vc->points[plan_.target].centre, level_.threatRadiusM, false) ||
         since >= maxWaitTicks_;
-    if (!(gathered && odds)) return;
+    if (!(gathered && odds)) return false;
     plan_.phase = AiPhase::Assault;
     computeGoals(w, vehiclesWait); // slots replace stage goals this think; a waiting vehicle still waits
+    return true;
 }
 
 void Commander::submit(World& world, Command c, std::uint32_t squad) {
@@ -570,7 +596,7 @@ void Commander::submit(World& world, Command c, std::uint32_t squad) {
 }
 
 // Section 6: per squad, in index order.
-void Commander::tactics(World& world) {
+void Commander::tactics(World& world, bool assaultStarted) {
     const World& w = world;
     const VictoryConfig* vc = w.victory();
     const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
@@ -636,10 +662,11 @@ void Commander::tactics(World& world) {
             }
         }
         m.smoked = false; // not pinned: a later pin smokes first again
-        // Section 7: a Mortar only fires (no goal, no R3-R5); a Vehicle may fire its dischargers and back
-        // off, which is its one pair of commands this think (Smoke, Move).
+        // Section 7: a Mortar only fires (no goal, no R3-R5): smoke at the Stage -> Assault think, and that
+        // think no HE; else HE. A Vehicle may fire its dischargers and back off, which is its one pair of
+        // commands this think (Smoke, Move).
         if (m.job == AiJob::Mortar) {
-            mortarFire(world, s);
+            if (!(assaultStarted && mortarSmoke(world, s))) mortarFire(world, s);
             continue;
         }
         if (m.job == AiJob::Vehicle && dischargers(world, s)) continue;
@@ -754,8 +781,8 @@ bool Commander::threatPoint(const World& w, std::uint32_t s, Vec2& out) const {
 }
 
 // Section 7, vehicle dischargers, trigger (b) only (lead ruling on #208, PR body): with charges and the
-// cooldown over, smoke when a spotted enemy soldier whose unit role is at is within kDischargerAtRangeM of
-// the leader; T = the nearest such soldier (ties: the lower index). Then a Move kDischargerBackOffM back from
+// cooldown over, smoke when a spotted enemy soldier whose unit role is at is within discharger_at_m of the
+// leader; T = the nearest such soldier (ties: the lower index). Then a Move discharger_back_m back from
 // T (pace normal) and rest_s of rest. Returns true when it fired. Trigger (a), "hp fell since the last
 // think", is not built: on map 01 it fired in the opening 950 m tank duel, where the screen blinded the tank
 // that had already won it (T-AI-12 failed its kill-share bound); opponent-ai.md 7 is to be updated by the
@@ -777,13 +804,13 @@ bool Commander::dischargers(World& world, std::uint32_t s) {
         const std::uint32_t type = w.soldierUnitType(j);
         if (!data || type >= data->units.size() || data->units[type].role != UnitRole::AntiTank) continue;
         const Scalar d = lengthSq(w.soldierPosition(j) - lead);
-        if (d > kDischargerAtRangeM * kDischargerAtRangeM || (found && !(d < bestSq))) continue;
+        if (d > level_.dischargerAtM * level_.dischargerAtM || (found && !(d < bestSq))) continue;
         found = true;
         bestSq = d;
         T = w.soldierPosition(j);
     }
     if (!found) return false;
-    const Vec2 back = clampToMap(lead - normalise(T - lead, sq.heading) * kDischargerBackOffM);
+    const Vec2 back = clampToMap(lead - normalise(T - lead, sq.heading) * level_.dischargerBackM);
     submit(world, {.type = CommandType::Smoke, .target = T}, s);
     submit(world, {.type = CommandType::Move, .target = back, .pace = MovePace::Normal}, s);
     m.hasLastMove = true;
@@ -801,23 +828,16 @@ bool Commander::dischargers(World& world, std::uint32_t s) {
 void Commander::mortarFire(World& world, std::uint32_t s) {
     const World& w = world;
     const Squad& sq = w.squads()[s];
-    const DataTables* data = w.data();
-    if (sq.missionActive || sq.leader == kNoSoldier || !data) return;
-    const std::uint32_t type = w.soldierUnitType(sq.leader);
-    if (type >= data->units.size() || data->units[type].weapons.empty()) return;
-    const std::uint32_t weapon = data->units[type].weapons.front();
-    const HeWeaponRule* he = w.heRule(weapon);
-    if (!he || he->delivery != HeDelivery::Indirect) return;
-    const Scalar minR = he->minRangeM;
-    const Scalar maxR = Scalar(data->weapons[weapon].rangeM);
-    const Scalar danger = he->spreadFirstM + he->outerM;
-    const Vec2 tube = w.soldierPosition(sq.leader);
+    if (sq.missionActive) return;
+    const std::optional<Tube> tube = tubeOf(w, sq);
+    if (!tube) return;
+    const Scalar danger = tube->he->spreadFirstM + tube->he->outerM;
     const AiContact* best = nullptr;
     Scalar bestSq = 0;
     for (const auto& c : contacts_) {
         if (now_ - c.seen > freshTicks_) continue;
-        const Scalar d = lengthSq(c.pos - tube);
-        if (d < minR * minR || d > maxR * maxR) continue;
+        if (!tube->reaches(c.pos)) continue;
+        const Scalar d = lengthSq(c.pos - tube->pos);
         if (best && (c.men < best->men || (c.men == best->men && !(d < bestSq)))) continue;
         bool close = false;
         for (std::uint32_t j = 0; j < w.soldierCount() && !close; ++j)
@@ -828,6 +848,35 @@ void Commander::mortarFire(World& world, std::uint32_t s) {
         bestSq = d;
     }
     if (best) submit(world, {.type = CommandType::FireMission, .target = best->pos}, s);
+}
+
+// Section 7, mortar smoke, called only at the think the plan goes Stage -> Assault: a tube with a smoke round
+// (smoke.shells) fires FireMission(pos, Smoke) at the remembered contact with the most men within
+// threat_radius_m of the target point, the same contacts 5.3's odds counted at this think (fresh or not).
+// Ties: nearest the target point (the screen goes where the assault goes), then the lower squad index.
+// Only contacts the tube reaches ([min_range_m, range_m], as for HE), so the World never drops the order.
+// No danger-close rule: smoke hurts no one. A running mission (HE) is replaced (indirect-fire.md 3.1).
+// Returns true when it sent the mission; then this think sends no HE.
+bool Commander::mortarSmoke(World& world, std::uint32_t s) {
+    const World& w = world;
+    const VictoryConfig* vc = w.victory();
+    if (!plan_.active || !vc) return false;
+    const std::optional<Tube> tube = tubeOf(w, w.squads()[s]);
+    if (!tube || !w.smokeShellRule(tube->weapon)) return false;
+    const Vec2 target = vc->points[plan_.target].centre;
+    const Scalar r = level_.threatRadiusM;
+    const AiContact* best = nullptr;
+    Scalar bestSq = 0;
+    for (const auto& c : contacts_) { // squad order: a later contact wins only when strictly better
+        const Scalar d = lengthSq(c.pos - target);
+        if (d > r * r || !tube->reaches(c.pos)) continue;
+        if (best && (c.men < best->men || (c.men == best->men && !(d < bestSq)))) continue;
+        best = &c;
+        bestSq = d;
+    }
+    if (!best) return false;
+    submit(world, {.type = CommandType::FireMission, .target = best->pos, .shell = Shell::Smoke}, s);
+    return true;
 }
 
 std::uint64_t Commander::stateHash() const {
@@ -854,6 +903,8 @@ std::uint64_t Commander::stateHash() const {
                            level_.smokeThrowM,
                            level_.faceMinCos,
                            level_.reissueM,
+                           level_.dischargerAtM,
+                           level_.dischargerBackM,
                            level_.assaultRatioCurve[0],
                            level_.assaultRatioCurve[1],
                            level_.threatCostCurve[0],
