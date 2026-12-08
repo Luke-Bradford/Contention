@@ -929,7 +929,10 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	float DrawnSpeed = Speed;
 	if (Aboard)
 	{
-		V.RampFrom = P; // the hull centre while he rides
+		// The hull centre while he rides: World::updateTransport sets a passenger's position to his carrier's every tick
+		// (simcore/src/transport.cpp, transport.md 6). RampFrom is read only after a frame like this one (bWasAboard),
+		// fog or not, so its zero default is never used.
+		V.RampFrom = P;
 		V.RampExitAt = -1.f;
 	}
 	else if (V.bWasAboard && Alive)
