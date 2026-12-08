@@ -241,7 +241,7 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.stalemateAfterS == doctest::Approx(600.0)); // #361: section 5.6's stalemate clock
     CHECK(n.rideMaxM == doctest::Approx(150.0));        // #401: transport.md 2's ai keys
     CHECK(n.rideMinM == doctest::Approx(200.0));
-    CHECK(n.rideWaitS == doctest::Approx(30.0));
+    CHECK(n.rideWaitS == doctest::Approx(90.0));
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -324,11 +324,11 @@ TEST_CASE("ai: a bad ai block is a load error") {
     // #401: the three ride keys (transport.md 2) are required and range-checked.
     CHECK(hasError(withReplaced("\"ride_max_m\": 150.0,", ""), "ai.levels.normal: missing 'ride_max_m'"));
     CHECK(hasError(withReplaced("\"ride_min_m\": 200.0,", ""), "ai.levels.normal: missing 'ride_min_m'"));
-    CHECK(hasError(withReplaced("\"ride_wait_s\": 30.0", "\"x_ride_wait_s\": 30.0"),
+    CHECK(hasError(withReplaced("\"ride_wait_s\": 90.0", "\"x_ride_wait_s\": 90.0"),
                    "ai.levels.normal: missing 'ride_wait_s'"));
     CHECK(hasError(withReplaced("\"ride_max_m\": 150.0", "\"ride_max_m\": -1"),
                    "ai.levels.normal.ride_max_m: must be between 0 and 100000"));
-    CHECK(hasError(withReplaced("\"ride_wait_s\": 30.0", "\"ride_wait_s\": 3601"),
+    CHECK(hasError(withReplaced("\"ride_wait_s\": 90.0", "\"ride_wait_s\": 3601"),
                    "ai.levels.normal.ride_wait_s: must be between 0 and 3600 seconds"));
 }
 
@@ -1633,7 +1633,7 @@ constexpr Tick kNoTick = UINT32_MAX;
 
 // transport.md 15: open plain (no grid), one neutral point Q, AI player 1. Squad 0: player 0's unarmed
 // generic soldier far away (never spotted, keeps the match running); squad 1: an edp_apc (8 seats) at (500,
-// 0); squad 2: an edp_rifle_squad (8 men) at `rider`. With the data's ride_wait_s (30 s) the 40 m walk of the
+// 0); squad 2: an edp_rifle_squad (8 men) at `rider`. The 40 m walk of the
 // design's set-up boards in time (about 17 s); the wait cases below set the distance and the level
 // explicitly.
 struct Ride {
