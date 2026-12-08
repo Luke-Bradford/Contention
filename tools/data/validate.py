@@ -46,7 +46,8 @@ def coerce(value: str, spec: dict):
 
 
 class DuplicateKeyError(ValueError):
-    """A JSON object repeats a key. `paths` names each repeat as `a/0/b` (array indices as numbers)."""
+    """A JSON object repeats a key. `paths` names each repeat as `a/0/b` (array indices as numbers;
+    a key's own `~` and `/` escaped as `~0` and `~1`, as in a JSON Pointer)."""
 
     def __init__(self, paths: list[str]):
         super().__init__("duplicate key " + ", ".join(f"'{p}'" for p in paths))
@@ -76,12 +77,16 @@ def read_json(path: Path):
         return doc
     paths: list[str] = []
 
+    def step(key: str) -> str:
+        """A key as a JSON Pointer step (RFC 6901): `~` -> `~0`, `/` -> `~1`, so a key holding `/` stays one step."""
+        return key.replace("~", "~0").replace("/", "~1")
+
     def walk(node, where: list[str]) -> None:
         if isinstance(node, dict):
             if (hit := repeated.get(id(node))) is not None and hit[0] is node:
-                paths.extend("/".join([*where, k]) for k in hit[1])
+                paths.extend("/".join([*where, step(k)]) for k in hit[1])
             for k, v in node.items():
-                walk(v, [*where, k])
+                walk(v, [*where, step(k)])
         elif isinstance(node, list):
             for i, v in enumerate(node):
                 walk(v, [*where, str(i)])

@@ -2035,6 +2035,10 @@ class DuplicateKeys(unittest.TestCase):
     def test_nested_repeat_gets_a_key_path_with_array_indices(self):
         self.assertEqual(self.paths('{"x": [{}, {"y": {"z": 1, "z": 1}}]}'), ["x/1/y/z"])
 
+    def test_slash_and_tilde_in_a_key_are_escaped_not_read_as_nesting(self):
+        # #435 review: "a/b" as one key must not read like key "b" inside key "a".
+        self.assertEqual(self.paths('{"a/b": {"x~y": 1, "x~y": 2}, "a": {"b": {}}}'), ["a~1b/x~0y"])
+
     def test_every_repeat_is_named_outer_object_first(self):
         self.assertEqual(self.paths('{"a": {"k": 1, "k": 2, "k": 3}, "b": [{"m": 0, "m": 0}], "n": 0, "n": 1}'),
                          ["n", "a/k", "a/k", "b/0/m"])
