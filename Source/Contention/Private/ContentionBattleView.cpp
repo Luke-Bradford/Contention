@@ -841,10 +841,12 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 	else if (Instance && Art.Deaths.Num() > 0)
 	{
 		// A short blend: he falls from the pose he was in (a kneeling man starts lower).
-		UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()];
-		Instance->Play(Death, false, DeathBlendSeconds);
-		// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
-		View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
+		if (UAnimSequence* Death = Art.Deaths[Index % Art.Deaths.Num()]) // the loaders add only clips that loaded
+		{
+			Instance->Play(Death, false, DeathBlendSeconds);
+			// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
+			View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
+		}
 	}
 }
 

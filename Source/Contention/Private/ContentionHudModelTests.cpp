@@ -313,6 +313,14 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	NoCancel->CancelKeys.Reset();
 	TestTrue(TEXT("Esc (cancel) needs a key"), !NoCancel->Validate(Camera).IsEmpty());
 
+	const UContentionHudSettings* ShippedHud = GetDefault<UContentionHudSettings>();
+	for (const float Dim : {0.f, 1.f, -0.2f})
+	{
+		UContentionHudSettings* BadDim = DuplicateObject(ShippedHud, GetTransientPackage());
+		BadDim->AboardCardDim = Dim;
+		TestTrue(FString::Printf(TEXT("AboardCardDim %.1f is outside (0, 1)"), Dim), !BadDim->Validate().IsEmpty());
+	}
+
 	UContentionOrderSettings* NoDismount = DuplicateObject(Shipped, GetTransientPackage());
 	NoDismount->DismountKeys.Reset();
 	TestTrue(TEXT("U (dismount) needs a key"), !NoDismount->Validate(Camera).IsEmpty());

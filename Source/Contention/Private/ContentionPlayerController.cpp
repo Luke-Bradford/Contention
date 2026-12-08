@@ -838,9 +838,16 @@ int32 AContentionPlayerController::CarrierTargetAt(FVector2D Pixel) const
 	{
 		const AContentionHUD* Hud = GetContentionHud();
 		const FContentionHudHit Hit = Hud ? Hud->HitTest(Pixel) : FContentionHudHit();
-		if (Hit.Kind == FContentionHudHit::EKind::Icon && !Hit.Squads.IsEmpty())
+		if (Hit.Kind == FContentionHudHit::EKind::Icon)
 		{
-			Picked = static_cast<int32>(Hit.Squads[0]);
+			for (uint32 Q : Hit.Squads) // the carrier among the squads under the icon, if any
+			{
+				if (Sim->GetSim()->carrierSeats(Q) > 0)
+				{
+					Picked = static_cast<int32>(Q);
+					break;
+				}
+			}
 		}
 	}
 	return Picked != INDEX_NONE && Sim->GetSim()->carrierSeats(static_cast<uint32>(Picked)) > 0 ? Picked : INDEX_NONE;
@@ -886,6 +893,10 @@ bool AContentionPlayerController::OrderMount(uint32 Carrier)
 		return false;
 	}
 	// Vehicles in the selection get nothing from this click. Pace: normal (double / Ctrl clicks wait for #118 as moves).
+	// Seats are not checked here: several squads may share a carrier, and the sim refuses a squad that could never fit
+	// (OrderDropped) and admits men at the ramp while there is room (transport.md 4.1, 5.2). The cursor's FULL is the
+	// player's warning.
+	TArray<uint32> Sent;
 	simcore::Tick RunsOn = 0;
 	for (uint32 Q : Riders)
 	{
@@ -894,10 +905,18 @@ bool AContentionPlayerController::OrderMount(uint32 Carrier)
 		Cmd.type = simcore::CommandType::Mount;
 		Cmd.squad = Q;
 		Cmd.targetSquad = Carrier;
-		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0)
+		{
+			RunsOn = On;
+			Sent.Add(Q);
+		}
 	}
-	UE_LOG(LogContention, Display, TEXT("Orders: squads %s mount carrier %u on tick %u"), *SquadList(Riders), Carrier,
-		RunsOn);
+	if (Sent.IsEmpty())
+	{
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s sent to mount carrier %u on tick %u"), *SquadList(Sent),
+		Carrier, RunsOn);
 	return true;
 }
 
@@ -927,7 +946,8 @@ void AContentionPlayerController::OrderDismount()
 		}
 		for (uint32 R = 0; R < World.squads().size(); ++R)
 		{
-			if (World.squadMount(R).carrier == Q)
+			const simcore::SquadMount Mount = World.squadMount(R);
+			if (Mount.carrier == Q && Mount.state != simcore::MountState::None)
 			{
 				return true;
 			}

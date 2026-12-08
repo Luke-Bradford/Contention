@@ -1178,7 +1178,8 @@ void AContentionHUD::DrawCursorText()
 	if (const int32 Carrier = PC->GetMountHover(); Carrier != INDEX_NONE && Sim && Sim->GetSim())
 	{
 		// transport.md 13: over an own carrier with riders selected, aboard / seats; red FULL when the selected riders'
-		// living men exceed the free seats (a hint: the sim decides at the ramp).
+		// living men exceed the free seats (a hint: the sim decides at the ramp). It replaces the other cursor texts on
+		// purpose: a right click here mounts (no engage on an own squad; an armed pace is spent by the mount click).
 		const simcore::World& World = *Sim->GetSim();
 		const int32 Seats = static_cast<int32>(World.carrierSeats(static_cast<uint32>(Carrier)));
 		const int32 Aboard = static_cast<int32>(World.carrierPassengers(static_cast<uint32>(Carrier)));
