@@ -597,6 +597,26 @@ class Vfx(unittest.TestCase):
             f"vfx.json: camera.shake_full_below_m {cam['shake_none_above_m']} must be below "
             f"shake_none_above_m {cam['shake_none_above_m']}"])
 
+    def test_unseen_streak_not_bolder_than_tracer(self):
+        read = self.doc["readability"]
+        read["unseen_streak"]["min_width_px"] = read["tracer_min_width_px"]  # equal is allowed
+        self.assertEqual(self.check(), [])
+        read["unseen_streak"]["min_width_px"] = 4
+        self.assertEqual(self.check(), [
+            f"vfx.json: readability.unseen_streak.min_width_px 4 must not exceed "
+            f"tracer_min_width_px {read['tracer_min_width_px']}"])
+
+    def test_distance_weights_ordered(self):
+        weight = self.doc["readability"]["distance"]["weight"]
+        weight.update(blast=0.5, secondary=0.5, primary=0.5)  # ties are allowed
+        self.assertEqual(self.check(), [])
+        for blast, secondary, primary in ((0.6, 0.5, 1.0), (0.3, 1.0, 0.9)):
+            with self.subTest(blast=blast, secondary=secondary, primary=primary):
+                weight.update(blast=blast, secondary=secondary, primary=primary)
+                self.assertEqual(self.check(), [
+                    f"vfx.json: readability.distance.weight must be blast <= secondary <= primary, got "
+                    f"blast {blast}, secondary {secondary}, primary {primary}"])
+
 
 class Audio(unittest.TestCase):
     """#352: data/audio.json cross-checks (combat-audio.md, the issue's checks 1-7), on a mutated copy of the

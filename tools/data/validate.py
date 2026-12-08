@@ -353,6 +353,15 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     if not cam["shake_full_below_m"] < cam["shake_none_above_m"]:
         errors.append(f"{w}: camera.shake_full_below_m {cam['shake_full_below_m']} must be below "
                       f"shake_none_above_m {cam['shake_none_above_m']}")
+    read = doc["readability"]                                                                         # 10
+    streak_px, tracer_px = read["unseen_streak"]["min_width_px"], read["tracer_min_width_px"]
+    if streak_px > tracer_px:  # the unseen streak is a faint hint, never bolder than a tracer (§3.4, §7.5)
+        errors.append(f"{w}: readability.unseen_streak.min_width_px {streak_px} must not exceed "
+                      f"tracer_min_width_px {tracer_px}")
+    weight = read["distance"]["weight"]                                                               # 11
+    if not weight["blast"] <= weight["secondary"] <= weight["primary"]:  # blasts are sized by §5 already
+        errors.append(f"{w}: readability.distance.weight must be blast <= secondary <= primary, got "
+                      f"blast {weight['blast']}, secondary {weight['secondary']}, primary {weight['primary']}")
     return errors
 
 
