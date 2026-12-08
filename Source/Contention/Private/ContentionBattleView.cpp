@@ -80,10 +80,17 @@ FAutoConsoleCommandWithArgsAndOutputDevice CaptureBurstCommand(TEXT("Contention.
 		 "Saved/Capture/<name>/frame_NN.png."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
 		int32 Frames = 0;
-		const bool bName = Args.Num() == 2 && !Args[1].IsEmpty() && FPaths::MakeValidFileName(Args[1]) == Args[1];
+		// The name becomes a folder under Saved/Capture: letters, digits, '_' and '-' only, so it can never be "." or ".."
+		// or hold a separator.
+		bool bName = Args.Num() == 2 && !Args[1].IsEmpty() && Args[1].Len() <= 64;
+		for (int32 I = 0; bName && I < Args[1].Len(); ++I)
+		{
+			const TCHAR C = Args[1][I];
+			bName = FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-');
+		}
 		if (!bName || !LexTryParseString(Frames, *Args[0]) || Frames < 1 || Frames > 600)
 		{
-			Out.Log(TEXT("usage: Contention.CaptureBurst <1..600 frames> <name (a plain file name)>"));
+			Out.Log(TEXT("usage: Contention.CaptureBurst <1..600 frames> <name: letters, digits, _ and - only>"));
 			return;
 		}
 		GBurstDir = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Capture"), Args[1]);
