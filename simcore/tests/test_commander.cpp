@@ -1,0 +1,586 @@
+// The opponent commander AI (#207; docs/design/opponent-ai.md). T-AI-1 to T-AI-8 are the design's acceptance
+// tests (section 13). Units, weapons and rules are the repository's data (rifle squad = edp_rifle_squad).
+// Every run goes through Match::step, which also checks T-AI-4 (c): each Engage the commander sends targets a
+// squad with a living member spotted by its player at the think tick.
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "simcore/commander.h"
+#include "simcore/data.h"
+#include "simcore/grid.h"
+#include "simcore/map.h"
+#include "simcore/world.h"
+#include "test_helpers.h"
+
+using namespace simcore;
+
+namespace {
+
+// The repository's data plus one test-only row: "dummy", an unarmed 1-soldier infantry unit with 1,000 hp
+// (T-AI-3's "generic 1-soldier squad with 1,000 hp": a generic spawn has 1 hp and would die to the first
+// hit), and "test_dummy4", the same with 4 soldiers.
+const DataTables& tables() {
+    static const DataTables t = [] {
+        DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
+        REQUIRE(r.ok());
+        UnitDef dummy;
+        dummy.id = "test_dummy";
+        dummy.faction = "adc";
+        dummy.unitClass = UnitClass::Infantry;
+        dummy.role = UnitRole::Rifle;
+        dummy.size = 1;
+        dummy.hp = 1000;
+        dummy.speedRoadKmh = dummy.speedOffroadKmh = 5;
+        r.tables.units.push_back(dummy);
+        dummy.id = "test_dummy4"; // the same, 4 soldiers (T-AI-5's isolation)
+        dummy.size = 4;
+        r.tables.units.push_back(dummy);
+        return r.tables;
+    }();
+    return t;
+}
+
+std::uint32_t unit(const char* id) {
+    const auto u = tables().unitIndex(id);
+    REQUIRE(u);
+    return *u;
+}
+
+const AiLevel& normal() {
+    const AiLevel* lv = tables().combat->ai.level();
+    REQUIRE(lv);
+    return *lv;
+}
+
+// opponent-ai.md 13: "open grid" = 256 x 256 cells (512 m), no features.
+GameplayGrid openGrid() {
+    auto g = GameplayGrid::create(256, 256);
+    REQUIRE(g);
+    g->rebuildCosts(tables().terrain);
+    return *g;
+}
+
+VictoryConfig points(std::vector<VictoryPointConfig> ps) {
+    VictoryConfig v;
+    v.sideA = 0;
+    v.sideB = 1;
+    v.tickets = 300;
+    v.captureTicks = 600;
+    v.bleedTicks = 40;
+    v.timeLimitTicks = 36000;
+    v.points = std::move(ps);
+    return v;
+}
+
+VictoryPointConfig point(const char* id, Vec2 at, std::optional<PlayerId> owner) {
+    return {.id = id, .name = id, .centre = at, .radius = 20, .owner = owner};
+}
+
+Command spawn(PlayerId p, Vec2 at, std::uint32_t unitType, std::uint32_t count = 1, Tick tick = 0) {
+    return {.tick = tick,
+            .player = p,
+            .type = CommandType::SpawnSquad,
+            .target = at,
+            .count = count,
+            .unitType = unitType};
+}
+
+struct Logged {
+    PlayerId player = 0;
+    Tick think = 0; // the tick of the think that sent it
+    Command cmd;
+};
+
+// A world plus commanders, stepped in the section 2 order. `log` has every command a commander sent.
+struct Match {
+    World world;
+    std::vector<Commander> commanders;
+    std::vector<Logged> log;
+    std::vector<std::uint64_t> thinkHashes; // commanders[0].stateHash() after each of its thinks
+
+    explicit Match(const WorldConfig& cfg) : world(cfg) {}
+
+    void addCommander(PlayerId p) { commanders.emplace_back(p, normal(), world.replay().seed); }
+
+    void step() {
+        for (Commander& c : commanders) {
+            const std::size_t before = world.replay().commands.size();
+            c.update(world);
+            for (std::size_t k = before; k < world.replay().commands.size(); ++k) {
+                const Command& cmd = world.replay().commands[k];
+                log.push_back({c.player(), world.tick(), cmd});
+                if (cmd.type == CommandType::Engage) { // T-AI-4 (c): never Engage the unseen
+                    bool seen = false;
+                    for (const auto m : world.squads()[cmd.targetSquad].members)
+                        seen = seen || (world.soldierAlive(m) && world.spottedBy(c.player(), m));
+                    CHECK_MESSAGE(seen, "Engage of an unseen squad at tick " << world.tick());
+                }
+            }
+            if (&c == &commanders.front() && world.tick() % c.thinkTicks() == c.thinkOffset())
+                thinkHashes.push_back(c.stateHash());
+        }
+        world.step();
+    }
+    void run(Tick until) {
+        while (world.tick() < until)
+            step();
+    }
+    std::vector<Logged> commandsFor(std::uint32_t squad) const {
+        std::vector<Logged> out;
+        for (const auto& l : log)
+            if (l.cmd.squad == squad) out.push_back(l);
+        return out;
+    }
+};
+
+Vec2 centroid(const World& w, std::uint32_t s) {
+    Vec2 sum{};
+    int n = 0;
+    for (const auto m : w.squads()[s].members)
+        if (w.soldierAlive(m)) {
+            sum = sum + w.soldierPosition(m);
+            ++n;
+        }
+    return n ? sum * (Scalar(1) / Scalar(n)) : sum;
+}
+
+bool near(Vec2 a, Vec2 b, Scalar tol) {
+    return length(a - b) <= tol;
+}
+
+// Map 01 with its demo scenario (T-AI-1, T-AI-2). Loaded once.
+struct Map01 {
+    MapLoadResult map;
+    LoadedScenario scenario;
+};
+const Map01& map01() {
+    static const Map01 m = [] {
+        Map01 out;
+        const std::string dir = std::string(CONTENTION_DATA_DIR) + "/maps/greybox_01/";
+        out.map = loadMapFile(dir + "map.json", tables().terrain);
+        REQUIRE(out.map.ok());
+        auto sc = loadScenarioFile(dir + "scenario_demo.json", tables());
+        REQUIRE(sc.ok());
+        out.scenario = *sc.scenario;
+        return out;
+    }();
+    return m;
+}
+
+WorldConfig map01Config(std::uint64_t seed) {
+    return {.seed = seed,
+            .data = &tables(),
+            .grid = &map01().map.map->grid,
+            .victory = &*map01().scenario.victory};
+}
+
+// The demo scenario with commanders on `ai` and, if set, `passive` on HoldFire from tick 0 (simcli
+// --passive).
+void setUpMap01(Match& m, std::vector<PlayerId> ai, std::optional<PlayerId> passive) {
+    const LoadedScenario& sc = map01().scenario;
+    submitScenario(m.world, sc);
+    if (passive)
+        for (std::uint32_t k = 0; k < sc.forces.size(); ++k)
+            if (sc.forces[k].player == *passive)
+                m.world.submit({.tick = 0,
+                                .player = *passive,
+                                .type = CommandType::SetFireMode,
+                                .squad = k,
+                                .fireMode = FireMode::HoldFire});
+    for (const PlayerId p : ai)
+        m.addCommander(p);
+}
+
+} // namespace
+
+TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of the content hash") {
+    const AiRules& ai = tables().combat->ai;
+    CHECK(ai.defaultLevel == "normal");
+    REQUIRE(ai.levels.size() == 1);
+    const AiLevel& n = normal();
+    CHECK(n.thinkS == doctest::Approx(2.0));
+    CHECK(n.reactionS == doctest::Approx(1.0));
+    CHECK(n.homeGuardSquads == 1);
+    CHECK(n.minSquadsEnemyPoint == 2);
+    CHECK(n.stageM == doctest::Approx(200.0));
+    CHECK(n.faceMinCos == doctest::Approx(0.7071));
+    CHECK(n.assaultRatioCurve[0] == doctest::Approx(2.0));
+    CHECK(n.threatCostCurve[0] == doctest::Approx(80.0));
+    CHECK(ai.level("normal") == &n);
+    CHECK(ai.level("nope") == nullptr);
+
+    // Not in contentHash (opponent-ai.md 8): changing an ai number keeps the data hash.
+    DataTables other = tables();
+    other.combat->ai.levels[0].second.stageM = 50;
+    CHECK(other.contentHash() == tables().contentHash());
+    // ...but it is in Commander::stateHash.
+    CHECK(Commander(1, other.combat->ai.levels[0].second, 1).stateHash() !=
+          Commander(1, normal(), 1).stateHash());
+}
+
+TEST_CASE("ai: a bad ai block is a load error") {
+    DataLoadResult base = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(base.ok());
+    std::string text;
+    {
+        std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        text = ss.str();
+    }
+    const auto withReplaced = [&](const std::string& from, const std::string& to) {
+        std::string t = text;
+        const auto at = t.find(from);
+        REQUIRE(at != std::string::npos);
+        t.replace(at, from.size(), to);
+        DataLoadResult r;
+        parseCombatRulesJson(t, "combat_rules.json", r);
+        return r;
+    };
+    const auto hasError = [](const DataLoadResult& r, const std::string& e) {
+        return std::any_of(r.errors.begin(), r.errors.end(),
+                           [&](const std::string& x) { return x.find(e) != std::string::npos; });
+    };
+    CHECK(hasError(withReplaced("\"default_level\": \"normal\"", "\"default_level\": \"hard\""),
+                   "ai.default_level: 'hard' is not an entry of ai.levels"));
+    CHECK(hasError(withReplaced("\"think_s\": 2.0", "\"think_s\": 0.01"),
+                   "ai.levels.normal.think_s: must be at least one tick"));
+    CHECK(hasError(withReplaced("\"stage_m\": 200.0,", ""), "ai.levels.normal: missing 'stage_m'"));
+    CHECK(hasError(withReplaced("\"assault_ratio\": [2.0, 1.0]", "\"assault_ratio\": [2.0]"),
+                   "ai.aggression_curve.assault_ratio: must be two numbers"));
+}
+
+TEST_CASE("ai: cadence offsets and the seeded Rng") {
+    const Commander a(0, normal(), 7), b(1, normal(), 7);
+    CHECK(a.thinkTicks() == 40);
+    CHECK(a.thinkOffset() == 0);
+    CHECK(b.thinkOffset() == 20);
+    CHECK(Commander(1, normal(), 7).stateHash() == b.stateHash());
+    CHECK(Commander(1, normal(), 8).stateHash() != b.stateHash()); // the seed reaches the Rng
+}
+
+TEST_CASE("ai: T-AI-1 determinism and replay") {
+    for (const bool aiVsAi : {false, true}) {
+        CAPTURE(aiVsAi);
+        const auto play = [&](std::uint64_t seed) {
+            auto m = std::make_unique<Match>(map01Config(seed));
+            setUpMap01(*m, aiVsAi ? std::vector<PlayerId>{0, 1} : std::vector<PlayerId>{1},
+                       aiVsAi ? std::nullopt : std::optional<PlayerId>(0));
+            m->run(6000);
+            return m;
+        };
+        const auto a = play(1), b = play(1);
+        REQUIRE(a->log.size() == b->log.size());
+        CHECK(a->log.size() > 0);
+        for (std::size_t k = 0; k < a->log.size(); ++k)
+            CHECK(a->log[k].cmd == b->log[k].cmd);
+        CHECK(a->world.stateHash() == b->world.stateHash());
+        for (std::size_t c = 0; c < a->commanders.size(); ++c)
+            CHECK(a->commanders[c].stateHash() == b->commanders[c].stateHash());
+        // The replay alone, with no commander, gives the same World.
+        const World r = World::fromReplay(a->world.replay(), 6000, map01Config(1));
+        CHECK(r.stateHash() == a->world.stateHash());
+    }
+}
+
+TEST_CASE("ai: T-AI-2 takes the village, keeps home (seeds 1-10)") {
+    const VictoryConfig& vc = *map01().scenario.victory;
+    std::uint32_t village = 0, ridge = 0;
+    for (std::uint32_t p = 0; p < vc.points.size(); ++p) {
+        if (vc.points[p].id == "village") village = p;
+        if (vc.points[p].id == "ridge") ridge = p;
+    }
+    const std::uint32_t mbt = 13; // EDP's MBT (scenario order)
+    std::string report;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        CAPTURE(seed);
+        Match m(map01Config(seed));
+        setUpMap01(m, {1}, 0);
+        std::optional<Tick> captured;
+        bool ridgeKept = true, standOff = true;
+        while (m.world.tick() < 12000) {
+            m.step();
+            const auto vOwner = m.world.pointOwnerPlayer(village);
+            if (!captured && vOwner && *vOwner == 1) captured = m.world.tick();
+            const auto rOwner = m.world.pointOwnerPlayer(ridge);
+            ridgeKept = ridgeKept && rOwner && *rOwner == 1;
+            const Squad& tank = m.world.squads()[mbt];
+            if (!(vOwner && *vOwner == 1) && tank.leader != kNoSoldier && m.world.soldierAlive(tank.leader))
+                standOff = standOff &&
+                           length(m.world.soldierPosition(tank.leader) - vc.points[village].centre) >= 149;
+        }
+        CHECK(captured);
+        CHECK(ridgeKept);
+        CHECK(standOff);
+        bool guard = false;
+        for (const auto& s : m.commanders[0].intent().squads)
+            guard = guard ||
+                    (s.job == AiJob::Guard && s.point == ridge &&
+                     length(centroid(m.world, s.squad) - vc.points[ridge].centre) <= vc.points[ridge].radius);
+        CHECK(guard);
+        report += " " + std::to_string(seed) + ":" + (captured ? std::to_string(*captured) : "none");
+    }
+    MESSAGE("T-AI-2 village capture ticks (seed:tick):" << report);
+}
+
+namespace {
+
+// 5.3: S = Q - stage_m u' for one of the flank draws f in {-flank, 0, +flank}, with u from G toward Q,
+// clamped into the 512 m open grid's edge cell centres.
+bool stageMatches(Vec2 s, Vec2 G, Vec2 Q) {
+    const AiLevel& lv = normal();
+    const Vec2 u = (Q - G) * (Scalar(1) / length(Q - G));
+    const Vec2 v{-u.y, u.x};
+    for (const Scalar f : {-lv.flank, Scalar(0), lv.flank}) {
+        const Vec2 d = u + v * f;
+        const Vec2 u2 = d * (Scalar(1) / length(d));
+        Vec2 S = Q - u2 * lv.stageM;
+        S.x = std::clamp(S.x, Scalar(1), Scalar(511));
+        S.y = std::clamp(S.y, Scalar(1), Scalar(511));
+        if (near(s, S, Scalar(0.01))) return true;
+    }
+    return false;
+}
+
+// T-AI-3 and T-AI-5: points H (100, 100) owner player 1 and N (400, 400) owner none.
+VictoryConfig homeAndN() {
+    return points({point("H", {100, 100}, PlayerId(1)), point("N", {400, 400}, std::nullopt)});
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-3 answers a threat to home") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc = homeAndN();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    for (const bool threat : {true, false}) {
+        CAPTURE(threat);
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(1, {100, 60}, rifle));
+        m.world.submit(spawn(1, {140, 60}, rifle));
+        m.world.submit(spawn(0, {10, 500}, kNoUnitType));
+        if (threat) m.world.submit(spawn(0, {100, 100}, unit("test_dummy"), 1, 1000));
+        m.addCommander(1);
+        m.run(20);
+        const Vec2 G = centroid(m.world, 1); // the group's centroid at the tick-20 think
+        m.run(threat ? 1101 : 2000);
+
+        const auto s0 = m.commandsFor(0), s1 = m.commandsFor(1);
+        REQUIRE(!s0.empty());
+        CHECK(s0[0].cmd.tick == 40);
+        CHECK(s0[0].cmd.type == CommandType::Move);
+        CHECK(s0[0].cmd.target == Vec2{100, 100});
+        REQUIRE(!s1.empty());
+        CHECK(s1[0].cmd.tick == 40);
+        CHECK(s1[0].cmd.type == CommandType::Move);
+        // Its stage point: Q - 200 u' for one of the three flank draws. The design's (278.5, 241.1),
+        // (391.6, 200.2), (209.4, 339.6) take G at the spawn point (140, 60); the real G is the wedge's
+        // centroid, a few metres behind the leader, so the points are recomputed from it.
+        CHECK(stageMatches(s1[0].cmd.target, G, {400, 400}));
+        if (threat) {
+            for (const auto& l : s0)
+                CHECK_FALSE((l.cmd.tick > 40 && l.cmd.tick <= 1100));
+            const auto it =
+                std::find_if(s1.begin(), s1.end(), [](const Logged& l) { return l.cmd.tick == 1040; });
+            REQUIRE(it != s1.end());
+            CHECK(it->cmd.type == CommandType::Move);
+            CHECK(it->cmd.target == Vec2{100, 100});
+            CHECK(it->cmd.pace == MovePace::Normal);
+            CHECK(it->think == 1020);
+        } else {
+            for (const auto& l : s1)
+                CHECK_FALSE(
+                    (l.cmd.type == CommandType::Move && l.cmd.target == Vec2{100, 100} && l.cmd.tick < 2000));
+        }
+    }
+}
+
+namespace {
+
+// T-AI-4: an AT team facing an MBT on HoldFire, with or without a row of buildings between them.
+Match atTeam(const GameplayGrid& grid) {
+    Match m({.seed = 1, .data = &tables(), .grid = &grid});
+    m.world.submit(spawn(0, {100, 400}, unit("adc_mbt")));
+    m.world.submit(spawn(1, {100, 100}, unit("edp_at_team")));
+    m.world.submit({.tick = 0,
+                    .player = 0,
+                    .type = CommandType::SetFireMode,
+                    .squad = 0,
+                    .fireMode = FireMode::HoldFire});
+    m.addCommander(1);
+    return m;
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-4 AT fire control, never Engage the unseen") {
+    SUBCASE("(a) the building row blocks the view: hold fire, no Engage") {
+        GameplayGrid grid = openGrid();
+        for (std::uint32_t x = 0; x < grid.width(); ++x)
+            grid.setFeature(x, 125, Feature::Building);
+        grid.rebuildCosts(tables().terrain);
+        Match m = atTeam(grid);
+        m.run(2000);
+        REQUIRE(m.log.size() == 1);
+        CHECK(m.log[0].cmd.tick == 40);
+        CHECK(m.log[0].cmd.squad == 1);
+        CHECK(m.log[0].cmd.type == CommandType::SetFireMode);
+        CHECK(m.log[0].cmd.fireMode == FireMode::HoldFire);
+    }
+    SUBCASE("(b) in the open: Engage the MBT at tick 40") {
+        const GameplayGrid grid = openGrid();
+        Match m = atTeam(grid);
+        m.run(2000);
+        std::vector<Logged> at40;
+        for (const auto& l : m.log)
+            if (l.cmd.tick == 40) at40.push_back(l);
+        REQUIRE(at40.size() == 1);
+        CHECK(at40[0].cmd.squad == 1);
+        CHECK(at40[0].cmd.type == CommandType::Engage);
+        CHECK(at40[0].cmd.targetSquad == 0);
+    }
+}
+
+TEST_CASE("ai: T-AI-5 knowledge firewall") {
+    GameplayGrid grid = openGrid();
+    for (std::uint32_t y = 196; y < 256; ++y)
+        for (std::uint32_t x = 0; x < 60; ++x)
+            grid.setTerrain(x, y, TerrainClass::Forest);
+    grid.rebuildCosts(tables().terrain);
+    const VictoryConfig vc = homeAndN();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    const auto play = [&](std::optional<Vec2> hidden, std::uint32_t type = kNoUnitType) {
+        auto m =
+            std::make_unique<Match>(WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m->world.submit(spawn(0, {20, 500}, kNoUnitType));
+        m->world.submit(spawn(1, {100, 60}, rifle));
+        m->world.submit(spawn(1, {140, 60}, rifle));
+        if (hidden) m->world.submit(spawn(0, *hidden, type, 4));
+        m->addCommander(1);
+        m->run(6000);
+        return m;
+    };
+    const auto x = play(Vec2{40, 470}), y = play(Vec2{60, 450}), z = play(std::nullopt);
+    CHECK(x->log.size() > 0);
+    for (const auto* o : {y.get(), z.get()}) {
+        REQUIRE(o->log.size() == x->log.size());
+        for (std::size_t k = 0; k < x->log.size(); ++k)
+            CHECK(o->log[k].cmd == x->log[k].cmd);
+        CHECK(o->thinkHashes == x->thinkHashes);
+    }
+    // Isolation: a squad in the open is seen and changes the commander's state. Deviation from the spec's
+    // wording: 4 generic 1-hp soldiers at (300, 300) are spotted and shot dead by squad 2 between two thinks,
+    // so the commander never holds them as a contact (correctly: it reads only living spotted soldiers). The
+    // isolation squad is 4 unarmed 1,000-hp soldiers instead, which live long enough to be remembered.
+    const auto w = play(Vec2{300, 300}, unit("test_dummy4"));
+    CHECK(w->thinkHashes != x->thinkHashes);
+}
+
+TEST_CASE("ai: T-AI-6 cadence, no churn") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc = points({point("N", {100, 400}, std::nullopt)});
+    Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+    m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+    m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+    m.addCommander(1);
+    m.run(20);
+    const Vec2 G = centroid(m.world, 1);
+    m.run(6000);
+    REQUIRE(m.log.size() == 2);
+    for (const auto& l : m.log) {
+        CHECK(l.cmd.squad == 1);
+        CHECK(l.cmd.type == CommandType::Move);
+        CHECK(l.cmd.tick % 40 == 0);
+    }
+    CHECK(m.log[0].cmd.tick == 40);
+    // (100, 200), (214.7, 236.2) or the clamped (1, 236.2) for G at the spawn point; exact from the real G.
+    CHECK(stageMatches(m.log[0].cmd.target, G, {100, 400}));
+    CHECK(m.log[1].cmd.target == Vec2{100, 400});
+    const auto owner = m.world.pointOwnerPlayer(0);
+    CHECK((owner && *owner == 1));
+}
+
+TEST_CASE("ai: T-AI-7 pinned: fall back, except on a point") {
+    const GameplayGrid grid = openGrid();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    const auto pin = [](World& w, std::uint32_t squad) {
+        for (const auto i : w.squads()[squad].members)
+            WorldTestAccess::setSuppression(w, i, 70, SuppressionState::Pinned, 0, Vec2{200, 100});
+    };
+    SUBCASE("in the open: FallBack at tick 40, then rest") {
+        const VictoryConfig vc = points({point("N", {400, 100}, std::nullopt)});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 480}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, rifle));
+        m.addCommander(1);
+        m.step(); // tick 0: the spawns
+        pin(m.world, 1);
+        std::optional<Tick> runEnd;
+        bool ran = false;
+        while (m.world.tick() < 3000) {
+            m.step();
+            const Squad& s = m.world.squads()[1];
+            ran = ran || s.fallingBack;
+            if (ran && !runEnd && !s.fallingBack) runEnd = m.world.tick();
+        }
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(!cmds.empty());
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::FallBack);
+        for (const auto& l : cmds)
+            if (l.cmd.tick == 40) CHECK(l.cmd.type == CommandType::FallBack);
+        REQUIRE(runEnd);
+        for (const auto& l : cmds)
+            if (l.cmd.type == CommandType::Move) CHECK(l.cmd.tick >= *runEnd + 300);
+        CHECK(std::any_of(cmds.begin(), cmds.end(),
+                          [](const Logged& l) { return l.cmd.type == CommandType::Move; }));
+    }
+    SUBCASE("a guard on its home point stays") {
+        const VictoryConfig vc = points({point("N", {400, 100}, PlayerId(1))});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 480}, kNoUnitType));
+        m.world.submit(spawn(1, {400, 100}, rifle));
+        m.addCommander(1);
+        m.step();
+        pin(m.world, 1);
+        m.run(400);
+        for (const auto& l : m.log)
+            CHECK(l.cmd.type != CommandType::FallBack);
+    }
+}
+
+TEST_CASE("ai: T-AI-8 Face on arrival") {
+    const GameplayGrid grid = openGrid();
+    for (const bool enemyHome : {true, false}) {
+        CAPTURE(enemyHome);
+        const VictoryConfig vc =
+            points({point("H", {100, 100}, PlayerId(1)),
+                    point("E", {400, 100}, enemyHome ? std::optional<PlayerId>(0) : std::nullopt)});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 480}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 140}, unit("edp_rifle_squad")));
+        m.addCommander(1);
+        m.run(4040);
+        const auto cmds = m.commandsFor(1);
+        REQUIRE(!cmds.empty());
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::Move);
+        CHECK(cmds[0].cmd.target == Vec2{100, 100});
+        if (enemyHome) {
+            REQUIRE(cmds.size() == 2);
+            CHECK(cmds[1].cmd.type == CommandType::Face);
+            CHECK(cmds[1].cmd.target == Vec2{400, 100});
+        } else {
+            CHECK(cmds.size() == 1);
+        }
+    }
+}

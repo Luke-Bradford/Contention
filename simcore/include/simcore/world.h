@@ -273,6 +273,13 @@ class World {
     Scalar soldierSpeed(std::uint32_t i) const { return speed_[i]; }
     bool soldierIsVehicle(std::uint32_t i) const { return drives_[i] != 0; }
     PlayerId soldierOwner(std::uint32_t i) const { return owner_[i]; }
+    // The squad soldier i belongs to (index into squads()); fixed at spawn (#207: a commander groups the
+    // enemy soldiers it has spotted by squad, opponent-ai.md 3.2).
+    std::uint32_t soldierSquad(std::uint32_t i) const { return squadOf_[i]; }
+    // WorldConfig::data and ::grid as given (may be null). A commander reads unit rows and the map's size
+    // only (opponent-ai.md 3.1).
+    const DataTables* data() const { return config_.data; }
+    const GameplayGrid* grid() const { return config_.grid; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
     Scalar soldierHp(std::uint32_t i) const { return hp_[i]; }
     std::uint32_t soldierUnitType(std::uint32_t i) const { return unitType_[i]; }
