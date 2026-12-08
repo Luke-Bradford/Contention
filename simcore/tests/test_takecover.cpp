@@ -496,7 +496,7 @@ TEST_CASE("take cover: T-COV-12 defenders halting by the map 01 wall take hits i
     // Taking cover is what puts men behind the wall. The prototype saw 0 cover hits with radius 0; since the
     // map 01 props (#274) changed the battle's flow, an EDP MG fires at a new angle and a defender who halted
     // on the wall's south row takes 2 incidental hits from the wall (11 with taking cover on), so the check
-    // is "several times more with than without" (review of #306), not "none without".
+    // is "several times more with than without" (lead ruling on #274), not "none without".
     CHECK(3 * off < on);
 }
 
