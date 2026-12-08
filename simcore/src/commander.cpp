@@ -873,13 +873,19 @@ Scalar Commander::meanSuppression(const World& w, std::uint32_t s) const {
 void Commander::rideStep(World& world) {
     const World& w = world;
     const Tick waitTicks = ticksOf(level_.rideWaitS);
-    const Scalar pinned =
-        w.data() && w.data()->combat ? w.data()->combat->suppression.pinned.enter : Scalar(0);
+    const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
+    if (!rules) return; // no combat rules: no carrier has seats (World::carrierSeats), nothing to do
+    const Scalar pinned = rules->suppression.pinned.enter;
     for (std::uint32_t c = 0; c < view_.size(); ++c) {
         Memo& cm = memo_[c];
         if (!cm.owned) continue;
         View& cv = view_[c];
         // 1. Release.
+        if (cm.rider != kNoSquad &&
+            cm.rider >= view_.size()) { // a loaded rider index past this World's squads
+            cm.rider = kNoSquad;
+            cm.rideDone = true;
+        }
         if (cm.rider != kNoSquad) {
             const std::uint32_t r = cm.rider;
             const MountState ms = w.squadMount(r).state;
@@ -934,7 +940,7 @@ void Commander::rideStep(World& world) {
                            best);
                     memo_[best].hasLastMove = false; // 4.3: the Mount, not our Move, now places it
                     // #455: a carrier driving faster than the ramp allows is stopped to wait for its rider.
-                    if (w.soldierSpeed(csq.leader) > w.data()->combat->transport.rampMaxSpeedMps) {
+                    if (w.soldierSpeed(csq.leader) > rules->transport.rampMaxSpeedMps) {
                         submit(world, {.type = CommandType::Stop}, c);
                         cm.hasLastMove = false; // 4.3: our Move no longer places it
                     }

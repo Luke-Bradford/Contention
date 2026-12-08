@@ -961,7 +961,8 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
     readRng(in, c.rng_);
     constexpr auto kMaxJob = static_cast<std::uint8_t>(AiJob::Idle);
     constexpr auto kMaxPhase = static_cast<std::uint8_t>(AiPhase::Assault);
-    c.memo_.assign(in.count(36), Memo{});
+    c.memo_.assign(in.count(36),
+                   Memo{}); // 36 = the fewest bytes one Memo entry takes (a sanity bound, not a cap)
     for (Memo& m : c.memo_) {
         m.owned = in.boolean();
         m.job = in.enumU8<AiJob>(kMaxJob);

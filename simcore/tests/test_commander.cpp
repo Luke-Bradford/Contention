@@ -1631,11 +1631,11 @@ namespace {
 
 constexpr Tick kNoTick = UINT32_MAX;
 
-// transport.md 15: open plain (no grid), one neutral point Q, AI player 1. Squad 0: player 0's unarmed
-// generic soldier far away (never spotted, keeps the match running); squad 1: an edp_apc (8 seats) at (500,
-// 0); squad 2: an edp_rifle_squad (8 men) at `rider`. The 40 m walk of the
-// design's set-up boards in time (about 17 s); the wait cases below set the distance and the level
-// explicitly.
+// transport.md 15: open plain (no grid), one neutral point Q, AI player 1.
+// - Squad 0: player 0's unarmed generic soldier far away (never spotted; keeps the match running).
+// - Squad 1: an edp_apc (8 seats) at (500, 0).
+// - Squad 2: an edp_rifle_squad (8 men) at `rider`, by default (500, -40): a 40 m walk, boarded in about 17
+// s. The ride_wait_s cases below set the distance and the level explicitly.
 struct Ride {
     static constexpr std::uint32_t kCarrier = 1, kRider = 2;
     VictoryConfig vc;
