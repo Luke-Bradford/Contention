@@ -19,7 +19,7 @@ the squad close up, not reshuffle. Realistic in shape, fun first in the numbers 
 | tick | 1/20 s (`kTicksPerSecond = 20`) |
 | leader | the member who walks straight to the order's destination; everyone else follows it |
 | follower | every other living member |
-| heading | unit vector the formation faces: leader → destination, updated while the leader is more than `arriveRadius` (0.25 m) from it |
+| heading | unit vector the formation faces: toward the point `lead_s` ahead along the leader's route, turning at most `turn_rate_deg_s` (§4.1) |
 | formation frame | x metres to the right of the heading, y metres forward (negative = behind the leader) |
 | slot | a follower's place in the formation, numbered 1, 2, 3, …; slot 0 is the leader at (0, 0) |
 | rank | `(slot + 1) / 2` in integer division: slots 1–2 are rank 1, 3–4 rank 2, … |
@@ -38,13 +38,16 @@ see terrain (§7). Validated by `data/schema/formations.schema.json` (wired into
 | `pace_band_m` | m | distance over which a follower's speed factor reaches its limit (§4.3) | 2 | 2 | 2 |
 | `hurry_factor` | × | speed multiplier, well behind the slot | 1.25 | 1.25 | 1.25 |
 | `ease_factor` | × | speed multiplier, well ahead of the slot | 0.75 | 0.75 | 0.75 |
+| `turn_rate_deg_s` | °/s | most a moving formation's heading turns per second (§4.1, #417) | 90 | 90 | 90 |
 
 Per-row rules (schema): `line` has `back_spacing_m = 0`; `column` has `side_spacing_m = 0`; the other
 spacing is > 0; `wedge` needs both > 0. `hurry_factor` 1–2, `ease_factor` in (0, 1], `pace_band_m` > 0,
-`lead_s` 0–5. Pacing is per row so a shape can be tuned on its own later (a column on a road may
+`lead_s` 0–5, `turn_rate_deg_s` > 0 and ≤ 572 (above that the sim's per-tick cap of 0.5 rad binds, §4.1). Pacing and turning are per row so a shape can be tuned on its own later (a column on a road may
 want a tighter band); today all three rows carry the same values.
 
-These are the #77 placeholders unchanged (field mapping in #104). Why they are what they are: §8.
+These are the #77 placeholders unchanged (field mapping in #104), plus #411's turn rate (#417). Why they are what they are: §8.
+**Until #104 lands, simcore reads none of this file**: it uses the `WorldConfig` defaults, which equal these values
+(`formationTurnRate` 1.5708 rad/s ≈ 90 °/s), so editing the CSV changes nothing in the sim yet.
 
 ## 3. Shapes and slots
 ### 3.1 Slot offsets (built)
@@ -91,10 +94,26 @@ same destination from where it stands, and the slots are placed around it, so th
 re-centres on it. When every member is dead, the squad has no leader and does nothing.
 
 ## 4. Movement (per moving squad, in squad order, every tick, before soldiers move)
-### 4.1 Leader (built)
-Goal = the order's destination. Walks at `soldierSpeed` (1.6 m/s), factor 1 always. Heading =
-(destination − leader) / distance while that distance > `arriveRadius`; otherwise unchanged (so a
-halted squad keeps facing the way it came).
+### 4.1 Leader and heading (built; turn rate in data from #104)
+Goal = the order's destination (on a map, the next waypoint of its path, §10). Walks at `soldierSpeed`
+(1.6 m/s, times the pace's `speed_mult`), factor 1 always.
+
+**Heading (built, #411; turn rate to data, #417).** Each tick of a move, the squad faces the point
+`predicted` (§4.2): `ahead` metres along the leader's **route** (round the path's corners, not straight on
+along the current leg). If `look = predicted − leader` is longer than `arriveRadius` (0.25 m), the heading
+turns toward `look / |look|` by at most
+```
+max_turn = min(turn_rate_deg_s × π / 180 × tick_s, 0.5)     radians this tick (tick_s = 0.05)
+```
+and lands exactly on it when the angle left is smaller. Otherwise the heading is unchanged, so a halted
+squad keeps facing the way it came. The degrees-to-radians step is done once at load (no trigonometry in the
+step, ADR-0003); the turn itself is the built `turnToward`.
+
+Worked numbers at 90 °/s: `max_turn` = 1.5708 × 0.05 = **0.0785 rad = 4.5° per tick**. A path corner of 45°
+takes 10 ticks (0.5 s); an about-turn (180°) takes 40 ticks (**2 s**). The 0.5 rad cap binds from
+10 rad/s = 573 °/s: the schema stops at 572, so every allowed value means what it says.
+Why a cap at all: swinging every slot at once at a corner walked the men on the arms backwards across the
+formation (#411: soldiers with 3+ walk-backs on slice seed 1, first 6,000 ticks, 34 → 8 with the cap).
 
 ### 4.2 Follower goals (built; numbers from data in #104)
 ```
@@ -198,6 +217,13 @@ where they stand.
   frontage is the constraint.
 - **Lead 2 s** (Jurney: followers aim at slots around the leader's position about 2 s ahead): 3.2 m at
   walking pace, enough that the squad moves as one body.
+- **Turn rate 90 °/s (fun first).** A real fire team changes direction about as fast as men can turn and
+  step off, a second or two for a full about-face. 90 °/s gives 2 s for 180°: slow enough that a path's
+  corners turn the wedge early and smoothly (the arms swing round instead of the men crossing over, #411),
+  fast enough that a squad ordered back the way it came faces the new way before it has walked a body
+  length (1.6 m/s × 2 s = 3.2 m, the same as `lead_s`'s look-ahead). Faster tends back toward the uncapped
+  swing that caused #411's walk-backs; slower (45 °/s, 4 s for an about-turn) should read as sluggish. Only
+  90 °/s was measured (#411); other values are judgement, to revisit at playtest.
 - **Hurry 1.25×** (2.0 m/s): a jog to regain position, not a sprint. **Ease 0.75×** (1.2 m/s): a visible
   check in stride. **Band 2 m**: under half a spacing, so a slot error smaller than this is never more
   than a gentle correction.
@@ -205,7 +231,10 @@ where they stand.
 ## 9. Build order (sim issues)
 1. **#102** (role:lead) validate `formations.csv` against its schema. After this design PR.
 2. **#104** (role:sim) load `formations.csv`, delete the `WorldConfig` placeholders. Same numbers, same
-   rules: reference hashes unchanged.
+   rules: reference hashes unchanged, with one known exception: `turn_rate_deg_s` 90 converted at load is
+   90 × π / 180 = 1.5707964 in `float`, not the placeholder's 1.5708, so every run where a formation's
+   turn cap binds moves its hash. Accept that move in #104 and report it with an ablation (placeholder set to
+   the converted value gives back the #104 hashes); a test pins the loaded rate to 90 × π / 180.
 3. **#105** (role:sim) proportional pace (§4.3). Hashes change.
 4. **#106** (role:sim) followers keep their side (§3.3). Hashes change. Independent of #105.
 
