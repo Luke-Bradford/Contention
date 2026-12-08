@@ -54,6 +54,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #460 AI rides carriers (#401, with ride_wait_s 90 from #457): only slice (100 seeds 40/60 to 47/53; snapshot format version 7). Lead re-ran all 13 at 181a064: only slice moved.
 - #445 infantry mount, ride and dismount (transport, #400): every run except pathbench (new hashed state; dead counts identical; snapshot format version 6). Lead re-ran all 13 at a4cff90: all match.
 - #408 toy-demo spacing and MBT hold (#387, design #416): only demo.
 - #436 nearest-man formation slots and heading snap on a big turn (60 deg): every run except pathbench (100-seed walk-backs 9,126 to 6,140; slice 40/60; snapshot format version 5). Lead re-ran all 13 at 4f832ee: all match.
@@ -69,7 +70,7 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
 - #306 map props: every map run.
 
 Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and must end on the same hash; the
-`simcli_snapshot_*` ctests check this. Snapshot format version 6 (#445).
+`simcli_snapshot_*` ctests check this. Snapshot format version 7 (#460).
 
 `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
@@ -87,7 +88,7 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `2e0885af5542095a` | #445 |
 | AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `5e918ce3330a4d76` | #445 |
 | village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `d4c02744521da819` | #445 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `85351d60901a33b4` | #445 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `4f700c6d099ce132` | #460 |
 | delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `e5fc3e566c4bd861` | #445 |
 
 ## Log
