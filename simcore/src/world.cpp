@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <span>
 
 #include "simcore/hash.h"
@@ -38,11 +39,14 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
 }
 
 // vehicles.md 10.7 (#386): a SpawnSquad's heading, normalised. Commands are a boundary (they may come from a
-// player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1).
+// player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1). Scaled by
+// its largest component first, so huge or tiny finite headings neither overflow nor underflow the square.
 Vec2 spawnHeading(Vec2 h) {
-    const Scalar lenSq = lengthSq(h);
-    if (!std::isfinite(lenSq) || !(lenSq > Scalar(1e-12))) return {0, 1};
-    return h * (Scalar(1) / std::sqrt(lenSq));
+    const Scalar m = std::max(std::abs(h.x), std::abs(h.y));
+    if (!std::isfinite(m) || !(m >= std::numeric_limits<Scalar>::min()))
+        return {0, 1}; // NaN, inf, 0, denormal
+    const Vec2 s = h * (Scalar(1) / m);
+    return s * (Scalar(1) / std::sqrt(lengthSq(s)));
 }
 
 Scalar dot(Vec2 a, Vec2 b) {

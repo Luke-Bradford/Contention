@@ -489,6 +489,24 @@ TEST_CASE("snapshot: gridless worlds (the movement and armed reference set-ups) 
     }
 }
 
+TEST_CASE("snapshot: a queued SpawnSquad keeps its heading through a save (version 4, #386)") {
+    const WorldConfig cfg{.seed = 2};
+    World w(cfg);
+    w.submit(
+        {.tick = 5, .type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3, .heading = {-2, 0}});
+    w.stepN(2); // the spawn is still pending
+    const auto bytes = w.saveSnapshot();
+    auto loaded = World::loadSnapshot(bytes, cfg);
+    REQUIRE(loaded);
+    REQUIRE(loaded->replay().commands.size() == 1);
+    CHECK(loaded->replay().commands[0].heading == Vec2{-2, 0});
+    w.stepN(5);
+    loaded->stepN(5);
+    REQUIRE(loaded->squads().size() == 1);
+    CHECK(loaded->squads()[0].heading == Vec2{-1, 0}); // the loaded copy spawns facing it
+    CHECK(loaded->stateHash() == w.stateHash());
+}
+
 TEST_CASE("snapshot: the config's seed is ignored; the snapshot's is used") {
     WorldConfig cfg = sliceConfig();
     World w(cfg);

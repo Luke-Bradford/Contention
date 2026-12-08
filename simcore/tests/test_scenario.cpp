@@ -66,8 +66,18 @@ TEST_CASE("T-SPAWN-1: SpawnSquad faces its heading, normalised; absent, zero or 
     const struct {
         Vec2 given;
         Vec2 want;
-    } cases[] = {{{0, 1}, {0, 1}}, {{3, 0}, {1, 0}},   {{0, -2}, {0, -1}}, {{-3, 4}, {-0.6f, 0.8f}},
-                 {{0, 0}, {0, 1}}, {{nan, 1}, {0, 1}}, {{inf, 0}, {0, 1}}, {{1e-30f, 0}, {0, 1}}};
+    } cases[] = {{{0, 1}, {0, 1}},
+                 {{3, 0}, {1, 0}},
+                 {{0, -2}, {0, -1}},
+                 {{-3, 4}, {-0.6f, 0.8f}},
+                 {{0, 0}, {0, 1}},
+                 {{nan, 1}, {0, 1}},
+                 {{inf, 0}, {0, 1}},
+                 // #407 review: no overflow or underflow in the square; a denormal is too small to aim
+                 {{1e-30f, 0}, {1, 0}},
+                 {{1e30f, 1e30f}, {0.70710678f, 0.70710678f}},
+                 {{-3e38f, 0}, {-1, 0}},
+                 {{1e-40f, 0}, {0, 1}}};
     for (const auto& c : cases) {
         CAPTURE(c.given.x);
         CAPTURE(c.given.y);
