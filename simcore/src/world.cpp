@@ -13,6 +13,10 @@ namespace simcore {
 
 namespace {
 
+// formations.md 10.2 P2 (#174): how many waypoints before the leader's current one a blocked follower may
+// take as a breadcrumb. An engine setting like the path budgets (10.1 rule 3), not balance data.
+constexpr std::size_t kBreadcrumbReach = 4;
+
 // Weapons that fire straight at a visible target. Indirect fire (mortars, howitzers, rockets: kind `he`)
 // and surface-to-air missiles get their own systems later.
 bool isDirectFire(WeaponKind k) {
@@ -823,9 +827,10 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
 // Without a grid the leader walks straight at the destination. With one (#143) the move asks the A* queue
 // for a path on the leader's mobility layer (rules agreed with the lead, to be folded into docs/design):
 // - The destination is clamped into the map (edge cell centres). If its cell is impassable for the
-//   squad, it moves to the centre of the nearest enterable cell within goalSnapCells (Chebyshev rings,
-//   ties lowest y then x). None, a leader outside the map, NoPath or ExpansionLimit: the squad halts
-//   where it stands and a MoveFailed event goes out.
+//   squad, it moves to the centre of the nearest enterable cell within goalSnapCells (Chebyshev rings;
+//   within the first ring that has one, the cell nearest the leader's, ties lowest y then x: #174). None, a
+//   leader outside the map, NoPath or ExpansionLimit: the squad halts where it stands and a MoveFailed event
+//   goes out.
 // - Until the path arrives the squad holds (every goal = where it comes to rest, as on Stop) and its
 //   move cannot end. Requests are answered in submission order, pathExpansionsPerTick per tick.
 void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation) {
@@ -856,7 +861,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     const CellXY start = cellOf(soldierPosition(s.leader));
     CellXY goal = cellOf(target);
     if (!enterable(goal, mobility)) {
-        const auto snapped = snapGoal(goal, mobility);
+        const auto snapped = snapGoal(goal, mobility, start);
         if (!snapped) return failMove(squadIndex);
         goal = *snapped;
         s.destination = GameplayGrid::cellCentre(std::uint32_t(goal.x), std::uint32_t(goal.y));
@@ -951,14 +956,29 @@ bool World::enterable(CellXY c, Mobility m) const {
     return grid.inBounds(c.x, c.y) && grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), m);
 }
 
-std::optional<CellXY> World::snapGoal(CellXY goal, Mobility m) const {
+// The ring's cells are visited lowest y first, then lowest x, and only a strictly nearer cell replaces the
+// best so far: that is the tie-break. Distances are whole cells squared, in 64 bits (`from` may be far).
+std::optional<CellXY> World::snapGoal(CellXY goal, Mobility m, CellXY from) const {
     const auto reach = static_cast<std::int32_t>(config_.goalSnapCells);
-    for (std::int32_t r = 1; r <= reach; ++r)
-        for (std::int32_t y = goal.y - r; y <= goal.y + r; ++y)
-            for (std::int32_t x = goal.x - r; x <= goal.x + r; ++x) {
+    for (std::int32_t r = 1; r <= reach; ++r) {
+        std::optional<CellXY> best;
+        std::int64_t bestSq = 0;
+        for (std::int32_t y = goal.y - r; y <= goal.y + r; ++y) {
+            // The top and bottom rows whole; of the rows between, the two end cells.
+            const bool edgeRow = y == goal.y - r || y == goal.y + r;
+            for (std::int32_t x = goal.x - r; x <= goal.x + r; x += edgeRow ? 1 : 2 * r) {
                 const CellXY c{x, y};
-                if (chebyshev(c, goal) == r && enterable(c, m)) return c;
+                if (!enterable(c, m)) continue;
+                const std::int64_t dx = std::int64_t(c.x) - from.x, dy = std::int64_t(c.y) - from.y;
+                const std::int64_t sq = dx * dx + dy * dy;
+                if (!best || sq < bestSq) {
+                    best = c;
+                    bestSq = sq;
+                }
             }
+        }
+        if (best) return best;
+    }
     return std::nullopt;
 }
 
@@ -992,14 +1012,22 @@ std::span<const Vec2> World::squadPath(std::uint32_t si) const {
 // follower to its slot crosses a cell it cannot enter, it heads for the latest of the leader's waypoints up
 // to the one the leader walks to now that it can see along an enterable line (a breadcrumb back through the
 // gap the leader used). No such waypoint: the slot goal stays (blockedStep() then keeps it out of the wall).
+// #174 (formations.md 10.2 P2): (a) a slot goal on a cell the follower cannot enter (inside a building, off
+// the map) first moves to the centre of the nearest enterable cell, by rule 1's ring search from the
+// follower's own cell; (b) the breadcrumbs reach back kBreadcrumbReach waypoints from the leader's current
+// one and no further, so a follower is never sent to the start of a long path.
 Vec2 World::followerGoal(const Squad& s, std::uint32_t m, Vec2 slotGoal) const {
     if (s.path.empty()) return slotGoal;
     const GameplayGrid& grid = *config_.grid;
     const Mobility mobility = mobilityOf(m);
     const CellXY at = cellOf(soldierPosition(m));
+    if (const CellXY slotCell = cellOf(slotGoal); !enterable(slotCell, mobility))
+        if (const auto snapped = snapGoal(slotCell, mobility, at))
+            slotGoal = GameplayGrid::cellCentre(std::uint32_t(snapped->x), std::uint32_t(snapped->y));
     if (walkClear(grid, at, cellOf(slotGoal), mobility)) return slotGoal;
     const std::size_t last = std::min<std::size_t>(s.pathNext, s.path.size() - 1);
-    for (std::size_t k = last + 1; k-- > 0;)
+    const std::size_t first = last >= kBreadcrumbReach ? last - kBreadcrumbReach : 0;
+    for (std::size_t k = last + 1; k-- > first;)
         if (walkClear(grid, at, cellOf(s.path[k]), mobility)) return s.path[k];
     return slotGoal;
 }

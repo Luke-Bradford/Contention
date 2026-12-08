@@ -852,7 +852,10 @@ class World {
     void takePaths();                                 // spend the tick's budget, hand out results
     Mobility mobilityOf(std::uint32_t soldier) const; // the cost layer its paths use
     bool enterable(CellXY c, Mobility m) const;       // in the grid and passable
-    std::optional<CellXY> snapGoal(CellXY goal, Mobility m) const;
+    // formations.md 10.1 rule 1 (#174): the enterable cell in the first Chebyshev ring around `goal` (within
+    // goalSnapCells) that has one; within that ring the cell nearest `from` (squared distance in cells), ties
+    // lowest y, then lowest x.
+    std::optional<CellXY> snapGoal(CellXY goal, Mobility m, CellXY from) const;
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.

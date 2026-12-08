@@ -337,10 +337,229 @@ TEST_CASE("pathmove: a destination on a building moves to the nearest enterable 
     w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 20), 1));
     w.submit(move(0, GameplayGrid::cellCentre(80, 20 + 20))); // cell (80, 40): the ring's corner
     w.step();
-    // Ring 1 around (80, 40), lowest y then x: (79, 39) is open.
-    CHECK(w.squads()[0].destination == GameplayGrid::cellCentre(79, 39));
+    // Ring 1 around (80, 40): of its open cells, (81, 39) is the nearest to the leader at (100, 20) (#174;
+    // lowest y then x gave (79, 39), round the corner from him).
+    CHECK(w.squads()[0].destination == GameplayGrid::cellCentre(81, 39));
     runUntilHalted(w, g, 20 * 200);
-    CHECK(length(w.soldierPosition(0) - GameplayGrid::cellCentre(79, 39)) <= 0.25);
+    CHECK(length(w.soldierPosition(0) - GameplayGrid::cellCentre(81, 39)) <= 0.25);
+}
+
+namespace {
+
+// A 128 x 128-cell open grid with building cells on x in [x0, x1], y in [y0, y1].
+GameplayGrid blockGrid(std::uint32_t x0, std::uint32_t x1, std::uint32_t y0, std::uint32_t y1) {
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    for (std::uint32_t y = y0; y <= y1; ++y)
+        for (std::uint32_t x = x0; x <= x1; ++x)
+            g->setFeature(x, y, Feature::Building);
+    g->rebuildCosts(blockRules());
+    return *g;
+}
+
+Vec2 centreOf(CellXY c) {
+    return GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
+}
+
+} // namespace
+
+// formations.md 10.1 rule 1 as fixed by 10.2 P1 (#174). The block is cells 50..59 both ways and the
+// destination its cell (55, 55): the first ring with an enterable cell is ring 5, whose open cells are the
+// row y = 60 (north of the block) and the column x = 60 (east of it).
+TEST_CASE("pathmove: a destination on a building snaps to the cell of the first open ring nearest the "
+          "leader (#174 P1)") {
+    const GameplayGrid g = blockGrid(50, 59, 50, 59);
+    struct Case {
+        CellXY leader, snapped;
+    };
+    const Case cases[] = {
+        {{55, 80}, {55, 60}}, // 20 cells north of the block: its north face, straight ahead of him
+        {{80, 55}, {60, 55}}, // from the east: the east face
+        {{80, 80}, {60, 60}}, // from the north-east: the ring's corner
+        {{55, 30}, {60, 50}}, // from the south: the ring has no southern cell; the nearest of what it has
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.leader.x);
+        CAPTURE(c.leader.y);
+        World w({.seed = 7, .grid = &g});
+        w.submit(spawnGeneric(centreOf(c.leader), 1));
+        w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
+        w.step();
+        CHECK(w.squads()[0].destination == centreOf(c.snapped));
+    }
+}
+
+TEST_CASE("pathmove: two ring cells equally near the leader: the lowest y, then the lowest x (#174 P1)") {
+    // Building cells (55, 54) and (55, 55); the destination is (55, 55). Ring 1's open cells nearest a
+    // leader due south at (55, 40) are (54, 54) and (56, 54), both 1 + 14 * 14 away (lowest x wins); for one
+    // due west at (40, 55) the single nearest is (54, 55), so a second block cell there, (54, 55), leaves
+    // (54, 54) and (54, 56) tied (lowest y wins).
+    {
+        const GameplayGrid g = blockGrid(55, 55, 54, 55);
+        World w({.seed = 7, .grid = &g});
+        w.submit(spawnGeneric(GameplayGrid::cellCentre(55, 40), 1));
+        w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
+        w.step();
+        CHECK(w.squads()[0].destination == GameplayGrid::cellCentre(54, 54));
+    }
+    {
+        const GameplayGrid g = blockGrid(54, 55, 55, 55);
+        World w({.seed = 7, .grid = &g});
+        w.submit(spawnGeneric(GameplayGrid::cellCentre(40, 55), 1));
+        w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
+        w.step();
+        CHECK(w.squads()[0].destination == GameplayGrid::cellCentre(54, 54));
+    }
+}
+
+// 10.2 P2 (a), by construction. A wedge of five walks east along row 50, two rows south of a long building
+// (rows 52..60), so its two left-hand slots (5 m and 10 m north of the leader) fall inside the building for
+// the whole move and at the halt. Each of those men's goal is then the open cell nearest him in the first
+// open ring around his slot: a cell of row 51, the building's south face. Without the snap he can walk
+// straight to no slot and takes the leader's current waypoint as his breadcrumb, so both end on top of the
+// leader.
+TEST_CASE("pathmove: a follower whose slot is inside a building goes to the nearest open cell beside it, "
+          "not to the leader's waypoint (#174 P2a)") {
+    const GameplayGrid g = blockGrid(30, 100, 52, 60);
+    World w({.seed = 9, .grid = &g});
+    w.submit(spawnGeneric(GameplayGrid::cellCentre(20, 50), 5));
+    Command go = move(0, GameplayGrid::cellCentre(80, 50));
+    go.formation = Formation::Wedge;
+    w.submit(go);
+    std::uint32_t t = 0;
+    do {
+        w.step();
+        ++t;
+        // Once the path is there, nobody's goal is a cell he cannot enter.
+        if (!w.squadPath(0).empty())
+            for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+                CAPTURE(i);
+                CAPTURE(t);
+                REQUIRE_FALSE(onBuilding(g, w.soldierGoal(i)));
+            }
+    } while (w.squads()[0].moving && t < 20 * 300);
+    REQUIRE_FALSE(w.squads()[0].moving);
+    int onFace = 0;
+    for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+        onFace += cellOf(w.soldierPosition(i)).y == 51;
+        for (std::uint32_t j = i + 1; j < w.soldierCount(); ++j) {
+            CAPTURE(i);
+            CAPTURE(j);
+            CHECK(length(w.soldierPosition(i) - w.soldierPosition(j)) > Scalar(1.5)); // nobody stacked
+        }
+    }
+    CHECK(onFace == 2); // the two left-hand men, on the building's south face
+}
+
+// 10.2 P2 (b), by construction. The follower stands west of a wall that spans the map (column 20); his
+// slot and every waypoint but one lie east of it, so he can walk straight only to that one. The leader walks
+// to path[6]: the breadcrumbs are path[2..6].
+TEST_CASE("pathmove: breadcrumbs reach back four waypoints from the leader's current one, no further "
+          "(#174 P2b)") {
+    const GameplayGrid g = blockGrid(20, 20, 0, 127);
+    World w({.seed = 3, .grid = &g});
+    w.submit(spawnGeneric(GameplayGrid::cellCentre(10, 10), 2));
+    w.step();
+    WorldTestAccess::place(w, 1, GameplayGrid::cellCentre(10, 10));
+    const Vec2 slot = GameplayGrid::cellCentre(30, 10); // open, but behind the wall
+    const Vec2 near = GameplayGrid::cellCentre(15, 12); // the one waypoint on his side
+    const auto pathWith = [&](std::size_t clearAt) {
+        std::vector<Vec2> path;
+        for (std::uint32_t k = 0; k < 8; ++k)
+            path.push_back(k == clearAt ? near : GameplayGrid::cellCentre(30, 20 + 2 * k));
+        return path;
+    };
+    // In reach: the oldest (pathNext - 4) and the newest (pathNext itself).
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(2), 6) == near);
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(6), 6) == near);
+    // Out of reach: one older than that, and one the leader has not reached yet. The slot goal stays.
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(1), 6) == slot);
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(7), 6) == slot);
+    // The window moves with the leader, and stops at the start of a short path.
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(1), 5) == near);
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, pathWith(0), 3) == near);
+    // Several in reach: the latest wins.
+    std::vector<Vec2> two = pathWith(3);
+    two[5] = GameplayGrid::cellCentre(12, 30);
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, slot, two, 6) == GameplayGrid::cellCentre(12, 30));
+}
+
+// 10.2 P2 (a), the rule alone. The building is cells 50..59 both ways.
+TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the first open ring nearest "
+          "the follower; ties lowest y, then x (#174 P2a)") {
+    const GameplayGrid g = blockGrid(50, 59, 50, 59);
+    World w({.seed = 3, .grid = &g});
+    w.submit(spawnGeneric(GameplayGrid::cellCentre(40, 40), 2));
+    w.step();
+    const std::vector<Vec2> path{GameplayGrid::cellCentre(40, 40)};
+    struct Case {
+        CellXY follower, slot, goal;
+    };
+    const Case cases[] = {
+        {{45, 59}, {50, 59}, {49, 59}}, // one cell inside the west face: the adjacent cell beside him
+        {{45, 59}, {50, 55}, {49, 56}}, // ring 1's open cells are (49, 54..56): the one nearest him
+        {{45, 55}, {50, 59}, {49, 58}}, // the same ring from the south-west: its lowest cell
+        {{55, 70}, {50, 59}, {51, 60}}, // from the north: the north face, not the west one
+        {{40, 55}, {50, 55}, {49, 55}}, // level with the slot: straight in front of it
+        {{52, 40}, {52, 51}, {52, 49}}, // two cells inside the south face: ring 2
+        {{45, 62}, {59, 59}, {58, 60}}, // corner slot, follower nearer the north face
+        {{60, 60}, {55, 55}, {60, 60}}, // the block's centre: ring 5, which holds his own cell
+        {{55, 75}, {55, 55}, {55, 60}}, // the centre, from the north
+    };
+    for (const Case& c : cases) {
+        CAPTURE(c.follower.x);
+        CAPTURE(c.follower.y);
+        CAPTURE(c.slot.x);
+        CAPTURE(c.slot.y);
+        WorldTestAccess::place(w, 1, centreOf(c.follower));
+        CHECK(WorldTestAccess::followerGoal(w, 0, 1, centreOf(c.slot), path, 0) == centreOf(c.goal));
+    }
+    // A tie on distance: building cells (55, 54) and (55, 55), slot (55, 55), follower due south at
+    // (55, 40). (54, 54) and (56, 54) are equally near him: the lowest x.
+    const GameplayGrid g2 = blockGrid(55, 55, 54, 55);
+    World w2({.seed = 3, .grid = &g2});
+    w2.submit(spawnGeneric(GameplayGrid::cellCentre(40, 40), 2));
+    w2.step();
+    WorldTestAccess::place(w2, 1, GameplayGrid::cellCentre(55, 40));
+    CHECK(WorldTestAccess::followerGoal(w2, 0, 1, GameplayGrid::cellCentre(55, 55), path, 0) ==
+          GameplayGrid::cellCentre(54, 54));
+    // A slot off the map snaps onto it; an open slot is left alone, to the metre.
+    WorldTestAccess::place(w, 1, GameplayGrid::cellCentre(5, 5));
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{-3, 11}, path, 0) == GameplayGrid::cellCentre(0, 5));
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{20.25f, 30.75f}, path, 0) == Vec2{20.25f, 30.75f});
+}
+
+// 10.2 P2 (b), the case it was found on: map 01's demo forces, every squad ordered to the farm at
+// (206, 385), seed 1. A follower beside the farm wall had its goal at the start of the leader's path, 278 m
+// back. With breadcrumbs reaching back four waypoints, no follower's goal is ever far from his leader.
+TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever more than 60 m from his "
+          "leader (#174 P2b)") {
+    const MapLoadResult map = loadMapFile(
+        std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", realData().terrain);
+    REQUIRE(map.ok());
+    const auto scenario = loadScenarioFile(
+        std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/scenario_demo.json", realData());
+    REQUIRE(scenario.ok());
+    World w({.seed = 1, .data = &realData(), .grid = &map.map->grid, .buildings = &map.map->buildings});
+    submitScenario(w, *scenario.scenario);
+    submitScenarioAdvance(w, *scenario.scenario, {206, 385});
+    Scalar worst = 0;
+    std::uint32_t checked = 0;
+    for (int t = 0; t < 4800; ++t) {
+        w.step();
+        for (std::uint32_t si = 0; si < w.squads().size(); ++si) {
+            const Squad& s = w.squads()[si];
+            if (w.squadPath(si).empty() || s.leader == kNoSoldier) continue;
+            for (const auto m : s.members) {
+                if (m == s.leader || !w.soldierAlive(m)) continue;
+                worst = std::max(worst, length(w.soldierGoal(m) - w.soldierPosition(s.leader)));
+                ++checked;
+            }
+        }
+    }
+    MESSAGE("largest follower-goal to leader distance (m): " << worst);
+    CHECK(checked > 10000);
+    CHECK(worst <= Scalar(60));
 }
 
 TEST_CASE("pathmove: a squad waiting for its path holds, then walks the same path as with a big budget") {
