@@ -2,7 +2,23 @@
 
 *Updated by Claude at the end of every session. Newest first.*
 
-## Current milestone: M0 — Foundations
+## Current milestone: M5 vertical slice: playable, not yet playtested by the PO
+
+### PO direction, 2026-12-08 evening (relayed by session contention-2a)
+1. **Look: depth before breadth.** Current frames "look like an N64 game". There is still no spend and everything
+   is self-built, but the method changes: #462 takes one ruined street, one soldier, one vehicle and one building family to
+   visual-target shots 1 and 2, using a scripted high-to-low bake pipeline, a reference-compare loop and an overcast grade.
+   It replaces the scanned-asset route of #39. Lead ruling: build #462 on a **look-dev level** (Unreal only, scripted), not a
+   sim map. The unreal lane does #461 + #462 next, ahead of #409, #331, #330, #275, #228 and any roster-wide model or
+   field-dressing pass.
+2. **Engine runs off the desktop (#461):** capture runs use `-RenderOffScreen`, BelowNormal priority, a small look-dev
+   map and batched named shots. Every unreal lane launch uses it.
+3. **Breadth freeze:** nothing past the slice until the PO has playtested it and finds it fun (master plan
+   section 11). No new design specs beyond the slice (campaign #281-#287, wire/mines #451 paused). The sim lane works
+   only on slice items and open bugs. Lanes in flight finish their current issue.
+4. Stale background-session record `sim-295` (#295 closed, state `blocked`) has no process behind it, and `claude stop`
+   cannot confirm it. It is left in place rather than risking `claude rm` (see CLAUDE.md, 2026-12-07).
+
 
 | Item | State |
 |---|---|
@@ -264,9 +280,7 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 ## Next up
 0. Lanes (see the M1 rows above): playable grey-box first (map 01 in sim and UE, LOS/cover/suppression,
    orders, debug overlays), then art. The list below predates the lanes and is kept for the art track.
-1. Claude: **#39 photoreal look-dev in UE 5.8.** First check the current Fab/Megascans licence terms (ADR-0009
-   addendum), then write the PO's asset-claim steps, then scaffold the UE project (#2) with a scripted street
-   importer. Sim bridge (#3) and UE build workflow + runner design (#5) follow.
+1. Claude: **#462 look proof** (self-built, replacing the scanned-asset route of #39), with **#461** off-screen captures first.
 2. Claude: **spike #33**: seamless globe-to-street world (Europe/Russia), free data, multi-scale
    sim, destructible generated buildings → `docs/research/08-globe-to-street.md` + draft ADR for the
    PO. The map-source decision (real blueprints vs a style-learning generator) waits on it.
