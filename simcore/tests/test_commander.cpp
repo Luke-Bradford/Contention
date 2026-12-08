@@ -510,6 +510,69 @@ TEST_CASE("ai: T-AI-6 cadence, no churn") {
     CHECK((owner && *owner == 1));
 }
 
+TEST_CASE("ai: T-AI-13 the vehicle waits for its infantry") {
+    const GameplayGrid grid = openGrid();
+    const VictoryConfig vc = points({point("N", {100, 400}, std::nullopt)});
+    const auto play = [&](bool infantry) {
+        auto m =
+            std::make_unique<Match>(WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m->world.submit(spawn(0, {500, 500}, kNoUnitType)); // squad 0: unarmed, never spotted (design notes)
+        if (infantry) m->world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m->world.submit(spawn(1, {100, 60}, unit("edp_mbt")));
+        m->addCommander(1);
+        return m;
+    };
+
+    SUBCASE("holds until the first arrival, then one think later goes to S") {
+        auto m = play(true);
+        const std::uint32_t kInf = 1, kTank = 2;
+        constexpr Tick kNever = UINT32_MAX;
+        Tick k = kNever, captured = kNever;
+        Vec2 S{};
+        while (m->world.tick() < 6000) {
+            m->step();
+            const AiPlanIntent& p = m->commanders[0].intent().plan;
+            if (k == kNever && p.firstArrival != kNever) {
+                k = p.firstArrival;
+                S = p.stage;
+            }
+            const auto owner = m->world.pointOwnerPlayer(0);
+            if (captured == kNever && owner && *owner == 1) captured = m->world.tick();
+        }
+        REQUIRE(k != kNever);
+        REQUIRE(captured != kNever);
+        // (a) tick 40: the riflemen's stage Move, nothing for the tank.
+        const auto inf = m->commandsFor(kInf);
+        REQUIRE_FALSE(inf.empty());
+        CHECK(inf[0].cmd.type == CommandType::Move);
+        CHECK(inf[0].cmd.tick == 40);
+        const auto tank = m->commandsFor(kTank);
+        for (const auto& l : tank)
+            CHECK(l.cmd.tick > 40);
+        // (b) nothing before think k + 40, then a normal-pace Move to exactly S as it was at k.
+        REQUIRE_FALSE(tank.empty());
+        for (const auto& l : tank)
+            CHECK(l.think >= k + 40);
+        CHECK(tank[0].think == k + 40);
+        CHECK(tank[0].cmd.type == CommandType::Move);
+        CHECK(tank[0].cmd.pace == MovePace::Normal);
+        CHECK(tank[0].cmd.target == S);
+        CHECK(tank[0].cmd.tick == k + 60);
+        // (c) at most one more: a Move to exactly N after N became player 1's.
+        CHECK(tank.size() <= 2);
+        if (tank.size() == 2) {
+            CHECK(tank[1].cmd.type == CommandType::Move);
+            CHECK(tank[1].cmd.target == Vec2{100, 400});
+            CHECK(tank[1].think >= captured);
+        }
+    }
+    SUBCASE("isolation: no infantry, no plan, no owned point -> the tank gets nothing") {
+        auto m = play(false);
+        m->run(6000);
+        CHECK(m->commandsFor(1).empty()); // the tank is squad 1 here
+    }
+}
+
 TEST_CASE("ai: T-AI-7 pinned: fall back, except on a point") {
     const GameplayGrid grid = openGrid();
     const std::uint32_t rifle = unit("edp_rifle_squad");

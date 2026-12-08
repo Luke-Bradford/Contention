@@ -83,8 +83,12 @@ void Commander::think(World& world) {
     updatePoints(w);
     assignJobs(w);
     choosePlan(w);
-    computeGoals(w);
-    updatePhase(w);
+    // 5.5: a Vehicle waits for its infantry while the plan is in Stage and no group squad had arrived when
+    // this think started. Read before updatePhase, which may set firstArrival (and go to Assault) later this
+    // think: the vehicle's first Move goes out one think after the arrival.
+    const bool vehiclesWait = plan_.active && plan_.phase == AiPhase::Stage && plan_.firstArrival == kNever;
+    computeGoals(w, vehiclesWait);
+    updatePhase(w, vehiclesWait);
     tactics(world);
 
     // Read API (section 9).
@@ -434,7 +438,7 @@ Vec2 Commander::clampToMap(Vec2 p) const {
 }
 
 // Goals and paces per squad (5.1, 5.3-5.5).
-void Commander::computeGoals(const World& w) {
+void Commander::computeGoals(const World& w, bool vehiclesWait) {
     const VictoryConfig* vc = w.victory();
     const std::vector<std::uint32_t> g = group();
     Vec2 G{};
@@ -494,6 +498,7 @@ void Commander::computeGoals(const World& w) {
         }
         case AiJob::Support:
         case AiJob::Vehicle: {
+            if (m.job == AiJob::Vehicle && vehiclesWait) break; // 5.5: no goal, R5 sends nothing
             if (plan_.active) {
                 v.hasGoal = true;
                 v.goal = plan_.stage;
@@ -528,7 +533,7 @@ bool Commander::arrived(const World& w, std::uint32_t s) const {
 }
 
 // 5.3: Stage -> Assault.
-void Commander::updatePhase(const World& w) {
+void Commander::updatePhase(const World& w, bool vehiclesWait) {
     if (!plan_.active || plan_.phase != AiPhase::Stage) return;
     const std::vector<std::uint32_t> g = group();
     bool all = true;
@@ -552,7 +557,7 @@ void Commander::updatePhase(const World& w) {
         since >= maxWaitTicks_;
     if (!(gathered && odds)) return;
     plan_.phase = AiPhase::Assault;
-    computeGoals(w); // slots replace stage goals this think
+    computeGoals(w, vehiclesWait); // slots replace stage goals this think; a waiting vehicle still waits
 }
 
 void Commander::submit(World& world, Command c, std::uint32_t squad) {
