@@ -898,11 +898,11 @@ decided matches) and no number is re-tuned for it.
   holding their near point, the village never taken or neutral again (seed 58: farm ADC, ridge EDP, village
   neutral from 5:00 to 30:00, ADC wins on time 300 to 296).
 
-**Even standing is left alone** (§5.6, by design); two forms were measured and not adopted: "even with a neutral point left" releases holders too
-(39 / 61, quiet tails 52: both sides strip their near points during the opening race), and the same only
-while the attack group is empty (51 / 49, quiet tails 22, time-limit matches 11: inside the noise for a
-third case in the rule). The stalemates go to a follow-up (#348), with the demo's 12 draws, which
-are the same 1–1 case.
+**Even standing is left alone** (§5.6, by design); two forms were measured and not adopted: "even with a
+neutral point left" releases holders too (39 / 61, quiet tails 52: both sides strip their near points
+during the opening race), and the same only while the attack group is empty (51 / 49, quiet tails 22,
+time-limit matches 11: inside the noise for a third case in the rule). The stalemates go to a follow-up
+(#348), with the demo's 12 draws, which are the same 1–1 case.
 
 **Rejected:** the side behind sending its spent squads (ALLIN of §14.3 again: no better, more draws at 30
 minutes, 17); MG teams in the assault (no gain); counting 1–1 as ahead (tilts to ADC, 58 / 42, and the tails
