@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "simcore/grid.h"
 #include "simcore/world.h"
@@ -30,6 +32,10 @@ struct WorldTestAccess {
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
+    // #420: a squad's slot order alone (hash and snapshot tests).
+    static void setSlotOrder(World& w, std::uint32_t squad, std::vector<std::uint32_t> order) {
+        w.squads_[squad].slotOrder = std::move(order);
+    }
     // Opponent AI S2 (#208, opponent-ai.md 13 T-AI-10): a squad's smoke uses left, and a soldier's hp
     // (overwritten directly: no event, no shooter; used to show an hp drop alone makes no discharger smoke).
     static void setSmokeCharges(World& w, std::uint32_t squad, std::uint32_t n) {

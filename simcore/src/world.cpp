@@ -68,6 +68,76 @@ Vec2 alongRoute(const std::vector<Vec2>& path, std::uint32_t next, Vec2 from, Ve
     }
 }
 
+// #420: minimum-cost assignment of n rows to n columns (Kuhn-Munkres with potentials, O(n^3)); `cost` is
+// row-major n x n and finite. Returns the column of each row. Loops run in fixed index order, so the
+// same costs give the same answer on every platform. Ties are made canonical by the caller.
+std::vector<std::uint32_t> minCostAssignment(const std::vector<Scalar>& cost, std::uint32_t n) {
+    const Scalar inf = std::numeric_limits<Scalar>::infinity();
+    std::vector<Scalar> u(n + 1, 0), v(n + 1, 0), minv(n + 1, inf);
+    std::vector<std::uint32_t> p(n + 1, 0), way(n + 1, 0); // p[column] = row (1-based), 0 = none
+    std::vector<std::uint8_t> used(n + 1, 0);
+    for (std::uint32_t i = 1; i <= n; ++i) {
+        p[0] = i;
+        std::uint32_t j0 = 0;
+        std::fill(minv.begin(), minv.end(), inf);
+        std::fill(used.begin(), used.end(), std::uint8_t(0));
+        do {
+            used[j0] = 1;
+            const std::uint32_t i0 = p[j0];
+            Scalar delta = inf;
+            std::uint32_t j1 = 0;
+            for (std::uint32_t j = 1; j <= n; ++j) {
+                if (used[j]) continue;
+                const Scalar cur = cost[std::size_t(i0 - 1) * n + (j - 1)] - u[i0] - v[j];
+                if (cur < minv[j]) {
+                    minv[j] = cur;
+                    way[j] = j0;
+                }
+                if (minv[j] < delta) {
+                    delta = minv[j];
+                    j1 = j;
+                }
+            }
+            if (j1 == 0) return {}; // cannot happen with finite costs; the caller keeps the old order
+            for (std::uint32_t j = 0; j <= n; ++j) {
+                if (used[j]) {
+                    u[p[j]] += delta;
+                    v[j] -= delta;
+                } else {
+                    minv[j] -= delta;
+                }
+            }
+            j0 = j1;
+        } while (p[j0] != 0);
+        do {
+            const std::uint32_t j1 = way[j0];
+            p[j0] = p[j1];
+            j0 = j1;
+        } while (j0 != 0);
+    }
+    std::vector<std::uint32_t> column(n);
+    for (std::uint32_t j = 1; j <= n; ++j)
+        column[p[j] - 1] = j - 1;
+    // Ties (lead ruling, #420): wherever two rows could swap columns at exactly the same total cost, the
+    // lower row takes the lower column. Each swap removes an inversion, so this ends.
+    for (bool swapped = true; swapped;) {
+        swapped = false;
+        for (std::uint32_t a = 0; a < n; ++a)
+            for (std::uint32_t b = a + 1; b < n; ++b) {
+                const std::uint32_t ca = column[a], cb = column[b];
+                if (ca < cb) continue;
+                const Scalar kept = cost[std::size_t(a) * n + ca] + cost[std::size_t(b) * n + cb];
+                const Scalar swap = cost[std::size_t(a) * n + cb] + cost[std::size_t(b) * n + ca];
+                if (swap == kept) {
+                    column[a] = cb;
+                    column[b] = ca;
+                    swapped = true;
+                }
+            }
+    }
+    return column;
+}
+
 // "N s" in data means round(N x 20) ticks (combat.md, Terms).
 Tick secondsToTicks(Scalar seconds) {
     return static_cast<Tick>(std::lround(seconds * Scalar(kTicksPerSecond)));
@@ -596,6 +666,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     releaseCover(s); // formations.md 11.5
     for (const auto m : s.members)
         facing_[m] = 0; // a move ends a vehicle's Face pivot (orders.md 5)
+    assignSlots(s, target);
     if (!paths_) {
         s.destination = target;
         // Goals and heading are set by updateFormations() later this same tick.
@@ -627,6 +698,51 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
                                    .goal = {std::uint32_t(goal.x), std::uint32_t(goal.y)},
                                    .mobility = mobility,
                                    .maxExpansions = config_.pathMaxExpansions});
+}
+
+// #420: real squads take the nearest position in the new formation. When a move order turns the formation
+// by more than formationReslotCos (direction = leader to target), followers are re-assigned to slots
+// 1..k laid out around the leader along the new direction, minimising the summed squared distance from
+// where each man stands (squared: the answer does not depend on where the slots are anchored, so it holds
+// while the formation moves). Rows are followers in ascending index, so the result depends only on
+// positions and indices, never on the previous order. A squad with a man inside a building keeps its
+// order and heading (buildings.md 10.2 exits). Path corners never come here: they keep the #411 capped turn.
+void World::assignSlots(Squad& s, Vec2 target) {
+    refreshLeader(s);
+    if (s.leader == kNoSoldier) return;
+    const Vec2 lead = soldierPosition(s.leader);
+    const Vec2 to = target - lead;
+    const Scalar len = length(to);
+    if (!(len > config_.arriveRadius)) return; // no direction to turn to
+    const Vec2 dir{to.x / len, to.y / len};
+    if (dot(s.heading, dir) >= config_.formationReslotCos) return; // small turn: keep the slots
+    std::vector<std::uint32_t> men;
+    for (const auto m : s.members) {
+        if (m == s.leader || hp_[m] <= 0) continue;
+        if (inside(m)) return;
+        men.push_back(m);
+    }
+    const auto n = static_cast<std::uint32_t>(men.size());
+    if (n < 2) return;
+    std::vector<Scalar> cost(std::size_t(n) * n);
+    for (std::uint32_t i = 0; i < n; ++i) {
+        const Vec2 at = soldierPosition(men[i]);
+        for (std::uint32_t j = 0; j < n; ++j) {
+            const Vec2 slot = lead + toWorld(formationOffset(s.formation, j + 1, config_), dir);
+            cost[std::size_t(i) * n + j] = lengthSq(at - slot);
+        }
+    }
+    const std::vector<std::uint32_t> column = minCostAssignment(cost, n);
+    if (column.size() != n) return;
+    std::vector<std::uint32_t> order(n);
+    for (std::uint32_t i = 0; i < n; ++i)
+        order[column[i]] = men[i];
+    for (const auto m : s.members) // the leader and the dead, ascending (skipped when slots are handed out)
+        if (m == s.leader || hp_[m] <= 0) order.push_back(m);
+    s.slotOrder = std::move(order);
+    // The formation faces the new way at once, so each man walks straight to his new slot. With the #411
+    // capped turn instead, the slots would sweep round the leader while the men head for where they end.
+    s.heading = dir;
 }
 
 void World::failMove(std::uint32_t squadIndex) {
@@ -986,7 +1102,7 @@ void World::updateFormations() {
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
                                    std::min(config_.formationTurnRate * kTickSeconds, Scalar(0.5)));
         std::uint32_t slot = 1;
-        for (auto m : s.members) {
+        for (auto m : s.slotOrder.empty() ? s.members : s.slotOrder) { // #420
             if (m == s.leader || hp_[m] <= 0 || inside(m))
                 continue; // men inside: skipped (buildings.md 10.2)
             const Vec2 offset = toWorld(formationOffset(s.formation, slot++, config_), s.heading);
@@ -1901,6 +2017,9 @@ std::uint64_t World::stateHash() const {
         h.add(s.heading.x);
         h.add(s.heading.y);
         h.add(static_cast<std::uint8_t>(s.formation));
+        h.add(static_cast<std::uint64_t>(s.slotOrder.size())); // #420
+        for (const auto m : s.slotOrder)
+            h.add(m);
     }
     // Garrisons (#226, buildings.md 12): hashed unconditionally, so every reference hash moves once with S2.
     for (std::size_t i = 0; i < posX_.size(); ++i) {
