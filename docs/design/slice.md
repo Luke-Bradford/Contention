@@ -35,7 +35,7 @@ a system the slice does not have (§2.2).
 | rifle | `adc_rifle_squad` Rifle Squad, 9 men (105) | `edp_rifle_squad` Motor Rifle Squad, 8 (90) | take and hold points, garrison houses, throw smoke | built: fire, cover, suppression, broken, garrison, smoke grenades, capture |
 | mg | `adc_mg_team` Weapons Team, 3 (90) | `edp_mg_team` Machine Gun Team, 3 (80) | pin a field or a street from a hedge or wall | built |
 | at | `adc_at_team` Anti-Armour Team, 3 (140) | `edp_at_team` Anti-Tank Team, 3 (125) | kill vehicles; the AI's tanks smoke and back off from it | built; armour by facing is #149 |
-| recon | `adc_recon_team` Pathfinder Team, 4 (120) | `edp_recon_team` Scout Team, 4 (110) | see first: sit in a hedge, spot for the mortar | **gap:** spots like a rifleman (#325) |
+| recon | `adc_recon_team` Pathfinder Team, 4 (120) | `edp_recon_team` Scout Team, 4 (110) | see first: sit in a hedge, spot for the mortar | **gap:** spots like a rifleman; designed: 600 m eye, still posture 0.35 (`combat.md` §2.6, #325), data #422, sim #423 |
 | mortar | `adc_guided_mortar` Guided Mortar Section, 4 (190) | `edp_mortar_team` Heavy Mortar Section, 4 (160) | shell what the side sees; smoke a crossing | built: fire missions, ranging, guided rounds (`indirect-fire.md` §3.3 `n` = 0); mortar smoke #196 |
 | engineer | `adc_combat_engineers` Combat Engineer Section, 8 (140) | `edp_engineers` Sapper Section, 7 (115) | open the way: breach a wall or hedge | **gap:** breaching charge never fires (#326) |
 | ltv | `adc_ltv` Vigil (90) | `edp_ltv` Lisan (80) | fast HMG on the roads, flank guard | built: wheeled movement, HMG; vehicle paths #161/#162 |
@@ -57,7 +57,7 @@ The slice is playable today with every type on the map; these make each type do 
 | Gap | Issue | Lane | Slice-blocking? |
 | --- | --- | --- | --- |
 | infantry ride in APCs and IFVs: mount, dismount, carrier killed with men aboard | #324 (designed: `transport.md`) → sim/unreal after | design | yes: minutes 0–5 (§7) assume infantry ride forward |
-| recon optics: per-unit spot range and signature | #325 (design) → sim after | design | yes: recon has no job without it |
+| recon optics: per-unit spot range and stationary posture | #325 (designed: `combat.md` §2.6) → validator #421 → data #422 → sim #423 | design, lead, sim | yes: recon has no job without it |
 | engineers breach walls, hedges, buildings | #326 (design) → sim/unreal after | design | yes: engineers have no job without it |
 | vehicle damage by facing, crew bail-out | #149, #150 | sim | yes: flanking a tank must pay |
 | vehicles on paths (gateways, K-turns) | #161, #162 | sim | yes: wheeled vehicles get stuck at the farm gate |
@@ -210,7 +210,7 @@ fog of war (built, #232).
 | rifle squad | built (combat, garrison #259/#276, smoke grenades #216); passengers #324 | built (line squad) | garrison order and men at windows #228; smoke order #197 | soldier model per faction, rifle and LMG/GPMG animations (#43) |
 | MG team | built | built (support) | built | MG gunner animations (#43) |
 | AT team | built; armour by facing #149 | built (support, AT fire control R3) | launch/impact effects #223 | launcher model, back-blast #223 |
-| recon team | **optics #325** | uses it as a line squad until #325 says otherwise | sight range ring when selected (with #325) | ghillie/scout kit variant (#43) |
+| recon team | **optics #325** | uses it as a line squad until #325 says otherwise | sight range ring when selected (with #325: #425) | ghillie/scout kit variant (#43) |
 | mortar (guided / heavy) | built (fire missions, guided `n` = 0); smoke #196 | HE built (#294); smoke #208 | fire mission order, markers, incoming warning #188 | mortar tube model and crew animations |
 | engineers | **breaching #326** | line squad until #326 | breach order and the gap (with #326) | engineer kit, charge prop |
 | LTV (Vigil / Lisan) | built; paths #161/#162; damage #149 | built (fighting vehicle) | vehicle damage draw #151 | 4×4 model per faction (#43) |

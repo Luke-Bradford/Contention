@@ -342,6 +342,47 @@ def missiles_errors(doc: dict, weapons: dict[str, dict]) -> list[str]:
     return errors
 
 
+CARRIER_CLASSES = ("apc", "ifv")  # transport.md §18 check 1: the unit classes that may have seats
+
+
+def transport_errors(doc: dict, units: dict[str, dict]) -> list[str]:
+    """Cross-checks on combat_rules.json `transport` (#398, transport.md §18). The block is optional until
+    the data lands (#399 adds it and its schema): absent, nothing is checked. `units` maps each units.csv id
+    to its row (schema-typed: size is an integer).
+
+    Check 2 uses the stricter reading of "one squad fits whole": every *rider* unit of the carrier's faction
+    (a class with uses_cover and not air, transport.md §1), not only role `rifle`, so no squad the player
+    may order to mount is refused for size alone (§4.1 rule 3)."""
+    if "transport" not in doc:
+        return []
+    tr, where = doc["transport"], "combat_rules.json: transport"
+    classes = doc["unit_classes"]  # schema $defs/classRow requires uses_cover and air
+    riders: dict[str, list[tuple[str, int]]] = {}  # faction -> (unit id, size) of each rider unit, csv order
+    for rid, row in units.items():
+        # A unit whose class is not in unit_classes is skipped here: the units schema's class enum and
+        # combat_rules_errors (unit_classes keys = that enum) already report it.
+        rc = classes.get(row["class"])
+        if rc is not None and rc["uses_cover"] and not rc["air"]:
+            riders.setdefault(row["faction"], []).append((rid, row["size"]))
+    errors: list[str] = []
+    for u, seats in tr["seats"].items():
+        label = f"{where}.seats.{u}"
+        if u not in units:                                                               # 1
+            errors.append(f"{label}: not a units.csv id")
+            continue
+        cls = units[u]["class"]
+        if cls not in CARRIER_CLASSES:
+            errors.append(f"{label}: is class '{cls}', not one of {list(CARRIER_CLASSES)}")
+            continue
+        for rid, size in riders.get(units[u]["faction"], []):                             # 2
+            if size > seats:
+                errors.append(f"{label}: {seats} seats cannot carry {rid} whole (size {size})")
+    if not tr["board_radius_m"] < tr["ramp_offset_m"]:                                    # 3
+        errors.append(f"{where}.board_radius_m {tr['board_radius_m']} must be below "
+                      f"ramp_offset_m {tr['ramp_offset_m']}")
+    return errors
+
+
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
@@ -590,6 +631,7 @@ def main() -> int:
         errors.extend(garrison_errors(rules_doc))
         errors.extend(building_damage_errors(rules_doc))
         errors.extend(missiles_errors(rules_doc, {w["id"]: w for w in weapons}))
+        errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)

@@ -25,7 +25,7 @@ bent number says so).
 | round | one indirect projectile in flight: sim state from launch to impact (§3.6) |
 | soft target | a living ground soldier whose class has `uses_cover: true` (infantry, engineers; generic soldiers) |
 | armoured target | a living soldier whose class is a key of `vehicle_damage.crew` (`vehicles.md` §8.1) |
-| observed | point P is observed by side S when some living ground soldier o of S has `distance(o, P) ≤ unit_classes[class(o)].spot_range_m` and `opacity(cell(o), cell(P)) < 1` (`combat.md` §1.2). Pinned and broken soldiers still observe. Posture, signature and concealment do **not** apply: you are watching ground, not spotting a man |
+| observed | point P is observed by side S when some living ground soldier o of S has `distance(o, P) ≤ eye(o)` (the class's `spot_range_m`, or the unit's own under recon optics, `combat.md` §2.6, #325) and `opacity(cell(o), cell(P)) < 1` (`combat.md` §1.2). Pinned and broken soldiers still observe. Posture, signature and concealment do **not** apply: you are watching ground, not spotting a man |
 | triangular draw `tri(s)` | `(u_a + u_b − 1) × s` with two `rng.unit()` draws `u_a`, `u_b` in that order. Range −s..s, peaked at 0, mean of its absolute value `s / 3`. No trig, no rejection loop, a fixed number of draws |
 
 ## 2. Data: `combat_rules.json` → `he`

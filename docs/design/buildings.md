@@ -201,7 +201,7 @@ hedge can be seen over it.
 
 Spotting (`combat.md` §2.1) by an elevated observer O: `R` is multiplied by `elevated_spot_mult` (1.2).
 Fire missions' "observed" (`indirect-fire.md` §1) uses the same: an elevated observer counts out to
-`spot_range_m × 1.2` with elevated LOS. The church is the village's observation post.
+`eye(O) × 1.2` with elevated LOS (`eye` = the class's `spot_range_m`, or the unit's own under recon optics, `combat.md` §2.6). The church is the village's observation post.
 
 ### 7.3 Cover and concealment (changes `combat.md` §3.1)
 - **Cover row** of a garrisoned soldier against any shooter or threat: `garrison.cover`, not the cover

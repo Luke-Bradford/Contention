@@ -23,6 +23,8 @@ jobs:
       - run: python tools/data/validate.py
       - name: Static check of tools/ Python (undefined names, unused imports and variables; #288)
         run: pip install pyflakes==4.1.0 && python -m pyflakes tools
+      - name: Unreachable code in tools/ Python (pyflakes misses it; 100% confidence has no false positives, #373)
+        run: pip install vulture==2.16 && python -m vulture tools --min-confidence 100
       - name: simcore C++ formatting (#18; clang-format pinned to match VS 2026's bundled 22.1.3)
         run: |
           pip install clang-format==22.1.3
