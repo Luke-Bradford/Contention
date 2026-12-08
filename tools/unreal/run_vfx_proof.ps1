@@ -6,14 +6,15 @@
 #   37 s   the mortar fires a mission on the EDP position (440, 418): rounds land at about 45 s and 60 s
 #   44 s   ADC squad 15 throws a smoke grenade 20 m ahead
 # Each entry of the shot list "<time>|<framing>|<label>|<frames>[|burst][|<look x y yaw>]" takes, starting at <time> (game seconds):
-#   <label>_off.png (effects hidden, `Contention.Vfx 0`), <label>_on.png (shown), both 0.25 s apart in the same framing
+#   proof_<nn>_<label>_off.png (effects hidden, `Contention.Vfx 0`), proof_<nn>_<label>_on.png (shown), both 0.25 s apart in the same framing
 #   (framing is not repeatable between runs), then <frames> consecutive frames with effects shown into <label>/.
 # Framings: ref100 (100 m up, 45 degrees), rts150 (150 m, 48 degrees). The camera looks at -Look (sim x y yaw).
 # Usage (from the repo root, PowerShell):  & tools/unreal/run_vfx_proof.ps1 -Out D:\build\341\proof [-Shots ...]
 # The run uses a fixed 1/60 s time step, so a burst's frames are 1/60 s of game time apart however slowly each PNG is
 # written (unfixed, a frame being saved took about 0.2 s of game time). Measure the frame rate in a normal run instead
 # (-Measure: real time step; give it -Shots with 0 frames): the fps of a fixed-step run includes the PNG writing.
-# game.log keeps the run's log: "Combat effects:" has the effect counts.
+# proof.log keeps the run's log: "Combat effects:" has the effect counts. The run is off screen and at low priority
+# (ContentionCapture.ps1); only -Measure runs without the 60 fps cap.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string[]]$Shots = @("30.4|ref100|fire_ref100|10", "32.3|rts150|fire_rts150|10", "44.8|ref100|blastburst_ref100|40|burst|440 400 -90",
@@ -25,6 +26,7 @@ param(
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\ContentionCapture.ps1"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $at = @("2.4=Contention.Order spawn adc_guided_mortar 0 420 150",
     "30=Contention.Order spawn adc_rifle_squad 0 430 345", "30.1=Contention.Order spawn adc_mg_team 0 465 342",
@@ -51,39 +53,25 @@ foreach ($s in $Shots) {
     $last = [math]::Max($last, $t)
 }
 $seconds = [int]($last + 4)
-$atText = $at -join ";"
-New-Item -ItemType Directory -Force $Out | Out-Null
-$stillDir = Join-Path $repo "Saved\Screenshots\WindowsEditor"
-$capture = Join-Path $repo "Saved\Capture"
-$start = Get-Date
-$gameArgs = @("$repo\Contention.uproject", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=1920", "-ResY=1080",
-    "-ContentionBattle", "-ContentionAdvanceTo=512,520", "-ContentionSeconds=$seconds", "-ContentionAt=`"$atText`"",
-    "-log") + $Extra
-if (-not $Measure) { $gameArgs += @("-UseFixedTimeStep", "-FPS=60") }
-# Wait for the game itself only: -Wait would also wait for helper processes it leaves running (shader workers).
-$game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $gameArgs
-$game.WaitForExit()
 # Stills come in pairs, in shot-list order (sorted by time): off then on.
-$stills = @(Get-ChildItem $stillDir -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } |
-    Sort-Object LastWriteTime)
 $ordered = @($Shots | Sort-Object { [double](($_ -split "\|")[0]) })
 $pairs = @($ordered | Where-Object { ($_ -split "\|")[4] -ne "burst" } | ForEach-Object { ($_ -split "\|")[2] })
-for ($i = 0; $i -lt $pairs.Count; $i++) {
-    if ($stills.Count -gt 2 * $i + 1) {
-        Copy-Item $stills[2 * $i].FullName (Join-Path $Out "$($pairs[$i])_off.png")
-        Copy-Item $stills[2 * $i + 1].FullName (Join-Path $Out "$($pairs[$i])_on.png")
-    }
-}
+$names = @($pairs | ForEach-Object { "$($_)_off"; "$($_)_on" })
+$gameArgs = @("-ContentionAdvanceTo=512,520") + $Extra
+if (-not $Measure) { $gameArgs += @("-UseFixedTimeStep", "-FPS=60") }
+# The frame budget is this proof's own: bursts are the point of it (a 0.05 s flash is in one frame of forty). The
+# default list is 12 stills and 110 burst frames. -Measure runs uncapped, to report the real frame rate.
+$run = Invoke-ContentionCapture -Out $Out -Name "proof" -Schedule $at -ShotNames $names -Seconds $seconds -GameArgs $gameArgs `
+    -MaxFrames 160 -MaxFps $(if ($Measure) { 0 } else { 60 }) `
+    -LogPattern "Battle view done|Combat effects|hash|LogMaterial|Error:" -Engine $Engine
+$capture = Join-Path $repo "Saved\Capture"
 foreach ($label in $labels) {
     $dir = Join-Path $capture $label
     if (Test-Path $dir) {
         $dest = Join-Path $Out $label
         New-Item -ItemType Directory -Force $dest | Out-Null
-        Get-ChildItem $dir -Filter *.png | Where-Object { $_.LastWriteTime -gt $start } |
+        Get-ChildItem $dir -Filter *.png | Where-Object { $_.LastWriteTime -gt $run.Start } |
             ForEach-Object { Copy-Item $_.FullName (Join-Path $dest $_.Name) }
     }
 }
-Copy-Item (Join-Path $repo "Saved\Logs\Contention.log") (Join-Path $Out "game.log")
-Select-String -Path (Join-Path $Out "game.log") -Pattern "Battle view done|Combat effects|hash|LogMaterial|Error:" |
-    Select-Object -Last 25 | ForEach-Object { $_.Line }
-Write-Output "stills: $($stills.Count) (pairs: $($pairs -join ', ')), bursts in $($labels -join ', ') -> $Out"
+Write-Output "stills: $($run.Stills.Count) (pairs: $($pairs -join ', ')), bursts in $($labels -join ', ') -> $Out"

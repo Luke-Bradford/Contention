@@ -100,4 +100,9 @@ float ZoomHeight(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres,
 	const float Next = HeightMetres * FMath::Pow(1.f - StepFraction, Notches);
 	return FMath::Clamp(Next, Bands[0].HeightMetres, Bands.Last().HeightMetres);
 }
+
+bool EdgePanAllowed(float EdgePanPixels, bool bFollowSwitch, bool bUnattended, bool bOffScreen)
+{
+	return EdgePanPixels > 0.f && !bFollowSwitch && !bUnattended && !bOffScreen;
+}
 } // namespace ContentionCamera

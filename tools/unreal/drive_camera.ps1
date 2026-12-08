@@ -10,6 +10,10 @@
   band) -> F (auto-follow on) -> wait. Saves one PNG per step to -OutDir and prints the camera lines from the
   game log. Needs an interactive desktop (a connected RDP session or the console), not a service.
 
+  This is the one capture script that opens a window (#461): real input needs one. Run it only when the input path
+  itself is under test. Everything else goes through ContentionCapture.ps1 (off screen, low priority, frame cap), where
+  the camera is driven by console commands (Contention.CameraLook and friends) and edge pan is off.
+
 .EXAMPLE
   powershell -File tools/unreal/drive_camera.ps1 -OutDir C:/build/camera
 #>
