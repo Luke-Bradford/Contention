@@ -927,10 +927,52 @@ can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is
   `SpawnSquad` gains an optional heading; absent = (0, 1). `face` is a point like `at` (whole metres,
   inside the map; `data/schema/scenario.schema.json`, #383). **`face` equal to `at` is an authoring error:
   the validator rejects it** (#382, lead ruling); the sim's fallback for it, (0, 1), stays as a safety net.
-- **Toy demo spacing.** `submitDemoSkirmish` moves every player-0 spawn 250 m south (y − 250) and every
-  player-1 spawn 250 m north (y + 250); advance targets unchanged. MBTs start 1,120 m apart, beyond the
-  900 m at which a stationary MBT is seen, so nobody fires before the advance (tick 40). Prototype, 40
-  seeds: MBT deaths in the first second 32 → 0.
+- **Toy demo layout (#387, revised by #416).** `submitDemoSkirmish` (open plain, no map, 14 squads)
+  places the forces as below. The infantry keep their original lines, 500 m apart; only the MBTs move back,
+  250 m each, so they start 1,120 m apart, beyond the 900 m at which a stationary MBT is seen; nobody fires
+  before the advance (tick 40). **The MBTs hold in overwatch until tick 1,200 (60 s)**, then advance to
+  their original targets; everyone else advances at tick 40 as before. Spawn headings as above (player 1
+  (0, −1)). Each squad's Move goes to (its spawn x, advance y).
+
+  | Player | Unit | Spawn (x, y) | Advance y | Move at tick |
+  | --- | --- | --- | --- | --- |
+  | 0 | `adc_rifle_squad` ×4 | (−90, 0), (−30, 0), (30, 0), (90, 0) | 260 | 40 |
+  | 0 | `adc_mg_team` | (−60, −25) | 230 | 40 |
+  | 0 | `adc_at_team` | (60, −25) | 230 | 40 |
+  | 0 | `adc_mbt` | (0, −310) | 200 | **1,200** |
+  | 1 | `edp_rifle_squad` ×4 | (−90, 500), (−30, 500), (30, 500), (90, 500) | 240 | 40 |
+  | 1 | `edp_mg_team` | (−60, 525) | 270 | 40 |
+  | 1 | `edp_at_team` | (60, 525) | 270 | 40 |
+  | 1 | `edp_mbt` | (0, 810) | 300 | **1,200** |
+
+  Squad order (and so squad indices) is the table's, as built. Against PR #408's table, only the 12
+  infantry spawn rows (back to the pre-#387 values) and the MBTs' Move tick change.
+
+  **Why (measured on main `ad3933b` + #386's heading, 40 seeds, 2,400 ticks, #416).** #387 moved *every*
+  spawn back 250 m. That cured the tick-0 MBT deaths but made the demo one-sided: at 1.4 m/s (5 km/h off
+  road) the infantry lines, now 1,010 m apart, cannot close in 120 s, so the only fight is the tank duel
+  as both MBTs advance at tick 40 (an MBT dies before tick 600 in 40 of 40 seeds, the first at tick 46).
+  The ADC MBT is the stronger (120 mm, penetration 26, against the EDP front 20; the EDP 125 mm's 24 only
+  equals the ADC front 24); on seed 1 it kills the EDP MBT at about tick 46, then it and the ADC MG pin
+  EDP's infantry where they stand (ADC MG and MBT: 1,172 of the 1,231 EDP dead). Ablations (both sides take losses / total dead player 0 :
+  player 1 / MBT deaths before tick 600):
+
+  | Variant | Both lose | Dead 0 : 1 | MBT dead < 600 |
+  | --- | --- | --- | --- |
+  | PR #408 (all spawns 250 m back, all move at 40) | 7/40 | 50 : 1,231 | 40 |
+  | as #408, MBTs move at 600 | 6/40 | 11 : 1,206 | 0 |
+  | no MBTs, infantry at the original lines | 40/40 | 1,270 : 925 | – |
+  | infantry original lines, MBTs 250 m back, move at 600, both `edp_mbt` | 40/40 | 998 : 1,097 | 0 |
+  | infantry original lines, MBTs 250 m back, move at 600 | 37/40 | 307 : 1,441 | 0 |
+  | **this layout (MBTs move at 1,200)** | **40/40** | **1,377 : 1,188** (54 %) | **0** (first 1,011) |
+  | same, seeds 41–80 | 40/40 | 1,397 : 1,287 (52 %) | 0 (first 1,106) |
+  | MBTs never move (overwatch all game) | 40/40 | 1,367 : 1,106 | 0 |
+
+  The infantry fight is roughly even on its own (row 3), so the layout gives it the first minute. The tanks then join a fight already under way instead of
+  deciding it alone. Moving them at 1,800 instead of 1,200 changes nothing measurable (40/40, 54 %); at
+  600 the ADC tank still decides it. **Fun first:** on open ground, real tanks would lead or move with the
+  infantry; the demo holds them back so the showcase shows both arms. Mirrored forces (one faction both
+  sides) also balance it, but drop the two-faction look the Unreal showcase is for.
 
 ### 10.8 Tests the sim must pass
 Open plain unless said; outcomes off and hp 1,000,000 targets where a test needs survivors (§8.9 terms).
@@ -953,7 +995,16 @@ Open plain unless said; outcomes off and hp 1,000,000 targets where a test needs
   to the same final hash; replay determinism.
 - **T-SPAWN-1:** a force with `face` east of `at` spawns heading (1, 0); slice forces face their enemy zone
   centre; toy demo player 1 faces (0, −1); reference battle unchanged (armed hash moves only through data).
-- **T-DEMO-1:** toy demo, seeds 1–40: no `Shot` before tick 40.
+- **T-DEMO-1:** toy demo, seeds 1–40: no `Shot` before tick 40; at tick 40 the MBT hulls are 1,120 m apart
+  (± 2 m spawn jitter, > 900 m); at tick 1,200, before that step runs, each living MBT is still within 2 m
+  of its spawn point (no Move reaches it earlier). Measured: no `Shot` before tick 40 in seeds 1–80.
+- **T-DEMO-2 (balance, #416):** toy demo, seeds 1–40, 2,400 ticks each, counting dead soldiers per player
+  at the end and `Kill` events whose target is an MBT: (a) both players have at least one dead in at least
+  30 seeds; (b) player 0's share of all dead over the 40 seeds is between 0.40 and 0.60; (c) no MBT is
+  killed before tick 600 in any seed. Measured on the prototype: 40/40; 1,377 / 2,565 = 0.54; first MBT
+  kill at tick 1,011. Seed 1 ends 43 : 26 dead (the existing "both sides take losses" test, unchanged, still
+  holds). **Mutant:** with PR #408's table (all spawns 250 m back, all Moves at 40), (a) gives 7/40, (b)
+  0.04 and (c) fails (40 MBT kills before tick 600, the first at 46), so the test catches the one-sided demo.
 Every sim PR re-measures T-AI-12, T-SLICE and the §10.4 table (100 seeds) and reports moved hashes.
 
 ### 10.9 Build order
@@ -964,7 +1015,8 @@ Every sim PR re-measures T-AI-12, T-SLICE and the §10.4 table (100 seeds) and r
 4. **#384 (`role:sim`), after 3:** §10.5, T-ATGM-1 … 5, 7.
 5. **#385 (`role:sim`), after #384:** §10.6, T-ATGM-6.
 6. **#386 (`role:sim`, #363):** §10.7 heading, T-SPAWN-1, with `face`, which #383 adds to the scenario schema.
-7. **#387 (`role:sim`):** §10.7 spacing, T-DEMO-1.
+7. **#387 (`role:sim`, PR #408):** §10.7 toy demo layout as revised by #416, T-DEMO-1, T-DEMO-2. Moves
+   the demo hash only (and the Unreal `-ContentionBattle` parity hash with it).
 8. **#388 (`role:unreal`), after #384/#385:** a missile you can watch fly (launch flash, smoke
    trail, flight from `Shot` to the impact tick), `MissileLost` (missile veers and hits the ground),
    `MissileWarning` (HUD warning on the vehicle card).
