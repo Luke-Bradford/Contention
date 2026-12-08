@@ -3,7 +3,7 @@
 The master plan ends every milestone with the PO playing a build. This folder is that loop: how to start
 the game, what to look at for ten minutes, and where the notes go.
 
-**Rule:** a milestone is not closed, and nothing from the *Post-slice* milestone is started, until a
+**Rule:** a milestone is not closed, and nothing from the GitHub milestone `Post-slice` (the master plan's M6+) is started, until a
 playtest note for the current milestone exists here.
 
 ## 1. Start the game (home server)
@@ -57,7 +57,7 @@ writes the file.
 5. **Cover and ground:** do walls, hedges and houses matter? Did anyone do something stupid?
 6. **Vehicles:** do they drive and fight believably?
 7. **Fun:** one moment you enjoyed, one moment you were bored or annoyed.
-8. **Top three:** the three things you would fix first.
+8. **Top three:** the three things you would fix first (its own section in the template).
 
 ## 5. What happens with the notes
 The lead turns each "top three" item into an issue in the current milestone (or explains why not) and

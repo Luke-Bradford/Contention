@@ -4,12 +4,13 @@
 # -WhatIf prints the build and game commands without running them.
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$Scenario = "slice",   # a scenario_<name>.json of the map (docs/design/scenarios.md, slice.md)
-    [string]$Map = "greybox_01",
+    # Both go onto the game's command line, so only identifier characters are accepted.
+    [ValidatePattern('^[A-Za-z0-9_]+$')][string]$Scenario = "slice",   # a scenario_<name>.json of the map (slice.md)
+    [ValidatePattern('^[A-Za-z0-9_]+$')][string]$Map = "greybox_01",
     [switch]$NoBuild,              # skip the build (only when nothing merged since the last run)
     [switch]$NoFog,                # see both sides (looking, not playing)
-    [int]$ResX = 1920,
-    [int]$ResY = 1080,
+    [ValidateRange(640, 7680)][int]$ResX = 1920,
+    [ValidateRange(360, 4320)][int]$ResY = 1080,
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -20,7 +21,8 @@ if (-not (Test-Path (Join-Path $repo "Content\Maps"))) {
 }
 $build = Join-Path $Engine "Engine\Build\BatchFiles\Build.bat"
 $buildArgs = @("ContentionEditor", "Win64", "Development", "-Project=$project", "-WaitMutex")
-$gameArgs = @($project, "/Game/Maps/Battle", "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY",
+# Start-Process joins -ArgumentList with spaces and adds no quotes, so the project path carries its own.
+$gameArgs = @("`"$project`"", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=$ResX", "-ResY=$ResY",
     "-ContentionBattle", "-ContentionMap=$Map", "-ContentionScenario=$Scenario", "-log")
 if ($NoFog) { $gameArgs += "-ContentionNoFog" }
 $exe = Join-Path $Engine "Engine\Binaries\Win64\UnrealEditor.exe"
