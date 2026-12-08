@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Formation row (data/formations.csv): slot spacing and follower pacing for one squad formation shape. Rules and worked examples: docs/design/formations.md.",
   "type": "object",
-  "required": ["id", "side_spacing_m", "back_spacing_m", "lead_s", "pace_band_m", "hurry_factor", "ease_factor"],
+  "required": ["id", "side_spacing_m", "back_spacing_m", "lead_s", "pace_band_m", "hurry_factor", "ease_factor", "turn_rate_deg_s", "reslot_deg"],
   "properties": {
     "id": {"enum": ["line", "wedge", "column"], "description": "Must match Formation in simcore/include/simcore/command.h (lower case). Auto has no row: it resolves to wedge. Every shape exactly once: a cross-row rule, checked by tools/data/validate.py (#102) and the simcore loader (#104), not by this per-row schema."},
     "side_spacing_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Metres sideways per rank (line, wedge). 0 for column."},
@@ -10,7 +10,9 @@
     "lead_s": {"type": "number", "minimum": 0, "maximum": 5, "description": "Follower goals are slots around where the leader will be this many seconds ahead (never past the destination). 0 = slots around the leader's current position."},
     "pace_band_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 10, "description": "Metres along the heading over which a follower's speed factor goes from 1 to its limit (formations.md section 4.3)."},
     "hurry_factor": {"type": "number", "minimum": 1, "maximum": 2, "description": "Speed multiplier for a follower well behind its slot."},
-    "ease_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Speed multiplier for a follower well ahead of its slot."}
+    "ease_factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Speed multiplier for a follower well ahead of its slot."},
+    "turn_rate_deg_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 572, "description": "A moving formation's heading turns toward the point lead_s along the leader's route at no more than this, degrees per second (formations.md section 4.1, #411, #417). 572 is the largest whole number under the sim's per-tick cap of 0.5 rad (10 rad/s); above it every value would behave the same."},
+    "reslot_deg": {"type": "number", "minimum": 0, "maximum": 90, "description": "A move order whose direction (leader to target) is more than this many degrees off the squad heading re-assigns follower slots by nearest man and snaps the heading to it (formations.md section 3.3, #420). Smaller turns keep the slots and the capped turn. At most 90: the sim converts it with its 0..90 degree cosine series (vehicles.md 4.6)."}
   },
   "allOf": [
     {
