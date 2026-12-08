@@ -24,8 +24,6 @@ constexpr float CrossarmAt = 0.93f;       // share of the pole's height where th
 constexpr float CrossarmHalfM = 0.65f;    // outer wires either side of the middle one
 constexpr float WireSagPerM = 0.022f;     // sag at mid-span per metre of span
 constexpr float WireThickCm = 2.2f;
-constexpr float MaxSpanM = 70.f;          // poles further apart than this are not joined (a gap in the line)
-constexpr float ServiceDropReachM = 45.f; // a house this close to a pole gets a service drop
 constexpr float ServiceDropHeightM = 5.0f;
 
 const TCHAR* const DecalDir = TEXT("/Game/Environment/Dressing");
@@ -194,31 +192,11 @@ void AContentionMapView::BuildTrim()
 void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 {
 	const simcore::GameplayGrid& Grid = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetGrid();
-	struct FPole
-	{
-		FVector2f AtM;
-		float TopCm;
-		float YawDeg;
-	};
-	// By line number; within a line, in Scatter's emit order, which walks the line from its start (one offset per
-	// pole line), so consecutive entries are neighbouring poles. A skipped pole leaves a gap that MaxSpanM drops.
-	TArray<TArray<FPole>> Lines;
-	TArray<FPole> All;
-	for (const ContentionDressing::FInstance& I : Scatter.Instances)
-	{
-		if (I.Line < 0)
-		{
-			continue;
-		}
+	// A pole's wire height: world cm, above the sim ground.
+	auto TopCm = [&](const ContentionDressing::FInstance& I) {
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-		const FPole P{I.AtM, GroundCm - 5.f + PoleMeshM * CrossarmAt * I.Scale * CmPerMetre, I.YawDeg};
-		if (Lines.Num() <= I.Line)
-		{
-			Lines.SetNum(I.Line + 1);
-		}
-		Lines[I.Line].Add(P);
-		All.Add(P);
-	}
+		return GroundCm - 5.f + PoleMeshM * CrossarmAt * I.Scale * CmPerMetre;
+	};
 	ContentionMapMesh::FSection Mesh;
 	int32 Spans = 0, Drops = 0;
 	// A sagging wire from A to B (world cm) as two crossed thin strips per segment, drawn from both sides.
@@ -246,62 +224,29 @@ void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 			}
 		}
 	};
-	for (const TArray<FPole>& L : Lines)
+	// The same spans the scatter keeps trees clear of (ContentionDressing::WireSpans, map01-dressing.md 2.6.1).
+	for (const ContentionDressing::FSpan& S : ContentionDressing::WireSpans(Scatter, Plan, Layout))
 	{
-		for (int32 K = 0; K + 1 < L.Num(); ++K)
+		const ContentionDressing::FInstance& A = Scatter.Instances[S.Pole];
+		if (S.PoleB == INDEX_NONE)
 		{
-			const FPole& A = L[K];
-			const FPole& B = L[K + 1];
-			if (FVector2f::Distance(A.AtM, B.AtM) > MaxSpanM)
-			{
-				continue;
-			}
-			for (const float Off : {-CrossarmHalfM, 0.f, CrossarmHalfM})
-			{
-				auto Arm = [&](const FPole& P) {
-					const float Yaw = FMath::DegreesToRadians(P.YawDeg);
-					const FVector2f O = FVector2f(FMath::Cos(Yaw), FMath::Sin(Yaw)) * Off; // along the crossarm
-					return ContentionCoords::ToWorld(P.AtM + O, P.TopCm);
-				};
-				Wire(Arm(A), Arm(B));
-			}
-			++Spans;
-		}
-	}
-	// Service drops (dressing.json main_road power_wire): from the nearest pole to each house and the shop.
-	for (const TPair<FString, ContentionDressing::FBuildingPlan>& B : Plan.Buildings)
-	{
-		const TArray<FIntPoint>* Cells = Layout.Cells.Find(B.Key);
-		if (!Cells || Cells->IsEmpty() || !(B.Value.Look.StartsWith(TEXT("house")) || B.Value.Look == TEXT("shop")))
-		{
+			// A service drop: pole top to the house wall at ServiceDropHeightM.
+			const float GroundCm = GroundM(Grid, S.B.X, S.B.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+			Wire(ContentionCoords::ToWorld(A.AtM, TopCm(A)), ContentionCoords::ToWorld(S.B, GroundCm + ServiceDropHeightM * CmPerMetre));
+			++Drops;
 			continue;
 		}
-		float Best = ServiceDropReachM;
-		const FPole* Pole = nullptr;
-		FVector2f Near;
-		for (const FPole& P : All)
+		const ContentionDressing::FInstance& B = Scatter.Instances[S.PoleB];
+		for (const float Off : {-CrossarmHalfM, 0.f, CrossarmHalfM})
 		{
-			for (const FIntPoint& C : *Cells)
-			{
-				const FVector2f Cm((C.X + 0.5f) * CellM, (C.Y + 0.5f) * CellM);
-				const float D = FVector2f::Distance(Cm, P.AtM);
-				if (D < Best)
-				{
-					Best = D;
-					Pole = &P;
-					Near = Cm;
-				}
-			}
+			auto Arm = [&](const ContentionDressing::FInstance& P) {
+				const float Yaw = FMath::DegreesToRadians(P.YawDeg);
+				const FVector2f O = FVector2f(FMath::Cos(Yaw), FMath::Sin(Yaw)) * Off; // along the crossarm
+				return ContentionCoords::ToWorld(P.AtM + O, TopCm(P));
+			};
+			Wire(Arm(A), Arm(B));
 		}
-		if (!Pole)
-		{
-			continue;
-		}
-		// End at the wall: from the nearest cell centre, one cell back toward the pole.
-		const FVector2f End = Near + (Pole->AtM - Near).GetSafeNormal() * (CellM * 0.5f);
-		const float GroundCm = GroundM(Grid, End.X, End.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
-		Wire(ContentionCoords::ToWorld(Pole->AtM, Pole->TopCm), ContentionCoords::ToWorld(End, GroundCm + ServiceDropHeightM * CmPerMetre));
-		++Drops;
+		++Spans;
 	}
 	if (Mesh.Vertices.IsEmpty())
 	{

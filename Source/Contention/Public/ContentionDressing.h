@@ -52,6 +52,11 @@ struct FPlan
 	TArray<FArea> Areas;
 	TMap<FString, FString> AssetClass;        // asset key -> sim, soft, small, bulky
 	TMap<FString, FBuildingPlan> Buildings;   // building id -> look and entrances
+	// Tree clearance under power lines (map01-dressing.md 2.6.1): each tree asset's crown_radius_m, and power_lines.
+	// WireClearM < 0 (no power_lines block): no clearance rule.
+	TMap<FString, float> CrownRadiusM;
+	float WireClearM = -1.f;
+	float WoodsCorridorM = 0.f;
 };
 
 // Chamfer distance (m) from every cell of a W x H cell grid to the nearest cell where Source(X, Y) holds, capped a little
@@ -94,9 +99,30 @@ struct FScatter
 	TMap<FString, int32> Placed;   // per plan asset
 	TArray<FString> NotDrawn;      // plan assets this pass does not draw yet (ground cover, decals, bulky props)
 	TMap<FName, FVector2f> CullM;  // ground cover: per mesh, where its distance fade starts and where it is gone (m)
+	int32 WireMoved = 0;           // trees moved (up to 2 m) to clear a wire span (2.6.1)
+	int32 WireDropped = 0;         // trees and tall forest shrubs dropped for one
 };
 
-// Places every object of the plan this pass draws. Pure and deterministic.
+// Overhead wires (#293, map01-dressing.md 2.6.1), seen from above.
+constexpr float MaxSpanM = 70.f;          // poles further apart than this are not joined (a gap in the line)
+constexpr float ServiceDropReachM = 45.f; // a house or the shop this close to a pole gets a service drop
+constexpr float WireMoveM = 2.f;          // 2.6.1: a tree in a span's way moves up to this far, else it goes
+struct FSpan
+{
+	int32 Pole = INDEX_NONE;  // index in FScatter::Instances of the pole it starts at
+	int32 PoleB = INDEX_NONE; // the pole it ends at; INDEX_NONE for a service drop
+	FVector2f A;              // sim metres
+	FVector2f B;              // the other pole, or where the drop meets the building
+};
+// Every wire span: consecutive poles of each pole line (FInstance::Line, in emit order) no more than MaxSpanM apart, and
+// a service drop from the nearest pole to each house and the shop within ServiceDropReachM. Pure and deterministic.
+TArray<FSpan> WireSpans(const FScatter& Scatter, const FPlan& Plan, const FMapLayout& Layout);
+// Horizontal distance (m) from a point to the nearest point of a span.
+float SpanDistance(FVector2f At, const FSpan& Span);
+
+// Places every object of the plan this pass draws. Pure and deterministic. Trees then keep clear of the wires
+// (map01-dressing.md 2.6.1): crown_radius_m + wire_clear_m from every span (WireSpans), or woods_corridor_m / 2 in
+// forest (tall shrubs too); a tree that fails moves straight away from the span by up to WireMoveM, or is dropped.
 FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
 
 // Ground cover (#293): the plan's soft items that have a mesh (grass_rough, grass_verge, sedge_tussock, field_fallow
