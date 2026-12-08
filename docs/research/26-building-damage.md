@@ -7,13 +7,11 @@ the way they do, and what is fun-first rather than realistic.*
 Two established scales describe buildings by visible damage, which is what a player sees and what a
 swapped model can show:
 
-- **EMS-98** (European Macroseismic Scale, Grünthal 1998), masonry buildings: grade 1 negligible to slight
-  (hairline cracks, bits of plaster); grade 2 moderate (cracks in many walls, chimneys partly down);
-  grade 3 substantial to heavy (moderate structural damage, between 2 and 4; the full wording is in the
-  EMS-98 text, not re-checked for this note); grade 4 very heavy (serious failure of walls, roofs and floors partly fail); grade 5 destruction
-  (total or near-total collapse). Five grades above "none": our states 1–4 squeeze grades 1–2 into
-  `light` (nothing changes for the man inside), and match 3 → `structural`, 4 → `partial_collapse`,
-  5 → `ruined`.
+- **EMS-98** (European Macroseismic Scale, Grünthal 1998) grades damage to masonry buildings in five
+  steps above none: 1 *negligible to slight*, 2 *moderate*, 3 *substantial to heavy*, 4 *very heavy*,
+  5 *destruction* (grade names only; the full descriptions are in the EMS-98 text linked below). Our
+  states 1–4 squeeze grades 1–2 into `light` (nothing changes for the man inside), and match 3 →
+  `structural`, 4 → `partial_collapse`, 5 → `ruined`.
 - **UNOSAT / IWG-SEM conflict damage assessment** (satellite mapping of war damage, e.g. Gaza and
   Ukraine): possible damage, moderate, severe, destroyed; "destroyed" = total or largely (> 50 %)
   collapsed. Same four steps above intact, so a war-damage analyst and the game would sort the same houses
@@ -60,6 +58,36 @@ a per-building number to author: a village house 132, the church 384, a shed 48.
   squads entering.
 - **State never drops in battle; no repair in v1:** repair is engineer work; persistence across campaign
   battles makes the region's map tell the story of the fighting.
+
+## 4. Oracle for the map 01 table (`buildings.md` §19.4)
+Independent of the sim: the §19.4 formulas over map 01's buildings (cells, intact floors, facade cells
+from `buildings.md` §3) and the shipped `combat_rules.json`. Run from the repo root:
+`python3 <this script saved anywhere> data/combat_rules.json`. It also asserts slots ≥ capacity in every
+state.
+```python
+import json, sys
+# id, cells, intact floors, facade cells (buildings.md section 3)
+B = [("farmhouse",70,2,30),("farm_barn",150,2,46),("farm_shed",48,1,24),("village_house_1",66,2,30),
+     ("village_house_2",63,2,28),("village_church",128,3,44),("village_house_3",70,2,30),("village_house_4",70,2,30),
+     ("village_shop",84,2,34),("village_house_5",75,2,28),("village_workshop",135,1,44)]
+d = json.load(open(sys.argv[1]))
+g, bd = d["garrison"], d["building_damage"]
+st = bd["states"]
+def floors_s(f, s):
+    x = max(1, f - s.get("floors_lost", 0))
+    return min(x, s["floors_cap"]) if "floors_cap" in s else x
+def cap(cells, fl, pct):
+    return min(g["max_capacity"], (cells * 4 * fl * pct) // (100 * g["m2_per_soldier"]))
+def thr(sp, pct):  # least D with 100 * D >= pct * SP
+    return -(-pct * sp // 100)
+for name, cells, fl, fac in B:
+    sp = cells * fl * bd["points_per_cell_floor"]
+    row = []
+    for s in st[:4]:
+        f = floors_s(fl, s); c = cap(cells, f, s["capacity_pct"]); row.append(f"{c}/{f}/{fac*f}")
+        assert fac * f >= c, name
+    print(name, sp, [thr(sp, s["min_pct"]) for s in st[1:]], " ".join(row))
+```
 
 ## Sources
 - EMS-98 (Grünthal, ed.), masonry damage grades: https://sid.ipe.muni.cz/ems-98_eng.pdf ; summary:

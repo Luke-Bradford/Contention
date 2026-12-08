@@ -588,7 +588,7 @@ slots_s(b)    = |facade(b)| × floors_s(b)                                    (s
 | door cells, facade | §1 | unchanged (a door is any outside cell; a ruin has none, §19.6) |
 | walkability, LOS, concealment | `maps.md` §4, `combat.md` §1.2, §3.1 | unchanged: building cells stay impassable, opacity 1, concealment 0.5 |
 
-**Map 01** (from the oracle `states.py` in the PR; SP, the damage points that reach states 1–4, and
+**Map 01** (from the independent oracle in `docs/research/26-building-damage.md` §4; SP, the damage points that reach states 1–4, and
 capacity / floors / slots in states 0–3):
 
 | b | id | SP | D for 1 / 2 / 3 / 4 | state 0 | state 1 | state 2 | state 3 |
