@@ -75,6 +75,15 @@ clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip cl
   PR from anyone but the PO/Claude without reading those files (public repo: forks can try).
 - PR title references its issue (`... (#N)`), and the body must link it: `Closes #N` for
   complete work, `Refs #N` / `Part of #N` for partial (`verify-issue-link` enforces this).
+- **Self-review before the first push.** Read your own diff against `docs/review-lessons.md` and fix
+  what it catches. Every factual claim about the code in the PR description ("X is validated", "Y is
+  passed as an array") is one you checked in the diff, not one you remember intending.
+- **Every `[PREVENTION]` item is filed.** When a review gives one, add a line to
+  `docs/review-lessons.md` in the same PR (the check, and the PR it came from), unless it is already
+  there. The lead prunes the file to one screen and notes the day's median review rounds per PR in
+  `STATUS.md` (target: median 1, nothing above 3; if it doesn't move in two days, a hook replaces the rule).
+- **Design and its data may travel in one PR.** A new validator check still merges first, in its own
+  `role:lead` PR, before data that needs it.
 - Update `STATUS.md` at the end of every session: what changed, what's next, blockers.
 - Big or uncertain choices → write an ADR (`docs/architecture/adr/NNNN-title.md`) and
   ask the PO before building on it.

@@ -17,5 +17,7 @@ then `STATUS.md`, then the issue you were given.
   outside it into `Post-slice`, without `ai-ready`.
 - **Verify:** `cmake --build`, `ctest` all green, `simcli` hashes noted in the PR (if a reference
   hash changes, say why and tell the lead, who updates `docs/determinism-runs.md`), `clang-format` clean.
+- **Before the first push:** read your diff against `docs/review-lessons.md`; check every claim in
+  the PR body against the diff. File each review `[PREVENTION]` item there in the same PR.
 - **Done:** PR merged (APPROVE on latest commit + all checks green), then message the lead one line:
   what merged, any hash change, follow-up issues filed. Then stop.

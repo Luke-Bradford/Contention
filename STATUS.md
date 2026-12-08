@@ -16,6 +16,10 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 | design | none (idle is fine) | #336 slice balance re-measure, after engineers (#448/#449) | |
 | lead | #474 rules and STATUS, #251 lane merge wrapper | #470 merge queue, CI hash summary (#474 item 3) | |
 
+## Review rounds
+2026-12-08 baseline: 121 PRs, 299 reviews (27 needed four or more). Target: median 1, none above 3.
+Rule and checklist: `docs/review-lessons.md` (from #474).
+
 ## PO direction (2026-12-08 evening)
 1. **Depth before breadth.** "Looks like an N64 game." #462 takes one ruined street, one soldier, one vehicle
    and one building family to visual-target shots 1-2 on an Unreal-only look-dev level. No roster-wide or

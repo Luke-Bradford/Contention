@@ -21,5 +21,7 @@ You are the **Unreal engineer** on Contention. Read `CLAUDE.md` (especially "Gol
   the lead what is ready to look at.
 - **Scope:** work only on issues in the current milestone (CLAUDE.md "Lanes" rule 4). File follow-ups
   outside it into `Post-slice`, without `ai-ready`.
+- **Before the first push:** read your diff against `docs/review-lessons.md`; check every claim in
+  the PR body against the diff. File each review `[PREVENTION]` item there in the same PR.
 - **Done:** PR merged (APPROVE on latest commit + all checks green), then message the lead one line
   and stop.

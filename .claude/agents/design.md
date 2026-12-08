@@ -18,5 +18,7 @@ armour, artillery). Read `CLAUDE.md`, then `STATUS.md`, then the issue you were 
   and the research behind them (`docs/research/`). Realistic, but fun first; say which.
 - **Data:** every change passes `python3 tools/data/validate.py`; schemas change with the data. A new check in the validator is a separate `role:lead` issue, merged first.
   Fictional names only (ADR-0008).
+- **Before the first push:** read your diff against `docs/review-lessons.md`; check every claim in
+  the PR body against the diff. File each review `[PREVENTION]` item there in the same PR.
 - **Done:** PR merged (APPROVE on latest commit + all checks green), then message the lead one line
   (what's decided, issues filed) and stop. Taste calls go to the lead, who asks the PO.
