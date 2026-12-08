@@ -205,7 +205,9 @@
         "discharger_at_m": 400.0,
         "discharger_back_m": 100.0,
         "face_min_cos": 0.7071,
-        "reissue_m": 10.0
+        "reissue_m": 10.0,
+        "second_wave_min_squads": 1,
+        "press_spent_min_men": 2
       }
     }
   }

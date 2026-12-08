@@ -237,7 +237,59 @@ Not chosen, and why (also in `opponent-ai.md` §14.4):
 - **Smoke from mortars on the tank:** the demo forces have no mortars, so this cannot help on map 01; the
   mortar-smoke rule already queued in §7 is the general answer in a scenario that has them.
 
+## 7. The second wave: who attacks after the first exchange (#337, slice)
+### 7.1 What happens
+`slice.md` §9.1 found that the first side with about 10 men near the village keeps it, and §14.1 above that a
+match is one exchange. On the slice that leaves the last 8 minutes empty: 96 of 100 matches on main `f1a4942`
+end with 5 minutes or more without a kill. A per-think trace of both commanders' jobs (`simcli` patched to
+print each squad's job and living men every 60 s) shows why: after the village fight every fresh line squad
+is a holder (`Hold`, one per owned point) and the rest are `Spent`; the attack group is empty, so no plan is
+made, and the teams, vehicles and remnants wait with it. Seed 1: ADC keeps a 9-man squad on the farm, two MG
+teams, a mortar and the Warden from tick 12,000 to 21,600 while it bleeds out.
+
+At the last kill of seeds 1–30 the side that goes on to lose has, in about half the matches, a holder of 8–9
+men plus teams; in the rest only 1–2-man remnants, a mortar and vehicles. So two different things are needed:
+a counter-attack while the losing side still has a squad, and an end for matches where it has none.
+
+### 7.2 Variants (scratch switches on the commander, seeds 1–100, slice)
+Measured in order, each against main (45 / 55; no kill in the last 5 minutes of 96 matches, nothing at all
+in the last 5 minutes of 92). Items 1–2 were measured before the quiet-tail measure existed, so they give
+ADC / EDP wins and no-kill tails:
+1. **Losing side only** (fewer points): `min_squads_enemy_point` 1 (46 / 54, 96), releasing unthreatened
+   holders (48 / 52, 94), both (49 / 51, 91), both plus spent squads with ≥ 2 men (46 / 54, 94) or plus MG
+   teams (52 / 48, 91). The side behind attacks once, loses the squad, and the tail is back.
+2. **Both sides, whenever the enemy owns a point** (the same parts in four mixes): 45–58 ADC wins, no-kill
+   tails 73–89. Better, but the side
+   *ahead* was the one that could end the match.
+3. **Split by standing** (the chosen shape): behind → holders and one-squad raids; ahead → the same plus
+   rested remnants. Each half alone and the full ablation: `opponent-ai.md` §14.6. The press alone ends the
+   empty tails without moving the wins; the counter-attack alone makes the village change hands again.
+   Together: 53 / 47, quiet tails 28.
+4. **Remnants of the side behind attacking** (ALLIN of §3 again): with 1 man or more, 66 / 34 together with
+   the press (the losing side's remnants keep the match alive and ADC's 9-man squads leave bigger
+   remnants); with 2 or more, no gain over the chosen rule. Rejected.
+5. **Even counts** (1–1): as ahead for both, 58 / 42 and both sides strip their points in the opening;
+   "even with a neutral point left", 39 / 61 for the same reason; the same only while the attack group is
+   empty, 51 / 49 and 6 fewer quiet tails, within noise. Left for a follow-up.
+6. **Guards leave home points** (demo only; the slice has none): demo 57 / 31 / 12 on 100 seeds against 46 /
+   42 / 12, median end 10:43. A different demo; rejected.
+
+The quiet-tail measure is the end of the match minus the latest of: the last `Kill`, the last capture or
+neutralisation, the last tick either commander had a plan. The no-kill measure (end minus last `Kill`) also
+counts matches where a side is walking to an empty point, which is not idle.
+
+### 7.3 Why it is realistic
+Commit the reserve to restore the position, or to exploit success: a defender that has lost a key position
+counter-attacks with whatever it can spare, and the side that has won it exploits (ADP 3-90 *Offense and
+Defense*, 2019: counterattack, exploitation). **Economy of force** (FM 3-0, principles of war): minimum
+combat power on secondary efforts, here a point where no enemy has been seen. A real commander would leave
+a picket rather than nothing; the AI leaves nothing but names a holder again the moment it sees enemies
+within 150 m of the point, which is the player's opening to raid it unseen. **Fun:** the side behind gets a
+comeback window, and the side ahead ends the match instead of waiting out the ticket clock.
+
 ## Sources
+- US Army ADP 3-90, *Offense and Defense* (2019): counterattack, exploitation.
+- US Army FM 3-0, *Operations* (2017), appendix A: the principles of war (economy of force).
 - AUSA, "An Ode to the Sagger Drill: Addressing the Modern Anti-Tank Guided Missile Problem Set",
   https://ausa.org/publications/ode-sagger-drill-addressing-modern-anti-tank-guided-missile-problem-set
 - US Army ATP 3-20.15, *Tank Platoon* (2012), battle and action drills,

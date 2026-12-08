@@ -193,7 +193,11 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
 - Ends: tickets (most matches, 15–25 minutes), annihilation (a side that lost every squad; 1 of 40 AI vs AI
   matches) or the 30-minute limit (more tickets wins).
 - **Today, AI vs AI:** nobody counter-attacks. After the village fight both commanders sit still (no kill in
-  the last 5 minutes or more of 95 matches in 100, §9) and the tickets run out; #337 designs the comeback.
+  the last 5 minutes or more of 96 matches in 100, §9.3) and the tickets run out. **Designed (#337,
+  `opponent-ai.md` §5.6; build #347):** a commander behind on points sends the squads it kept on quiet
+  points at the enemy's cheapest point, alone if need be; one ahead presses with them and its rested
+  remnants. Measured on a scratch build (§9.3): the matches where both sides sit still for the last 5
+  minutes fall from 92 to 28 in 100, and the village changes hands a second time in 14 instead of 8.
 - **The player should feel:** a clear comeback window, and a clear winner on the ticket bars.
 
 ## 8. What each unit needs before the slice is playable
@@ -223,7 +227,7 @@ already loads the battle), victory HUD (built, #185), toasts #140, time of day a
 ### 9.1 v2 forces (#327), main `fea7ce9`
 Seed 1: EDP wins on tickets at tick 21,600, final hash `8a3abffa9863e27f` (v1 forces on the same build: EDP
 on tickets at 21,280, `522fbc244b5dff26`; #196's mortar smoke moved that hash from §9.2's `cbe971eb6f622b29`,
-not the outcome). "Village" counts matches with a capture or neutralisation of it.
+not the outcome). The second wave (#337) is measured in §9.3. "Village" counts matches with a capture or neutralisation of it.
 
 | Forces (seeds) | ADC / EDP / draw | Village | End (median) |
 | --- | --- | --- | --- |
@@ -297,6 +301,33 @@ EDP's seventh line squad.
 **Sim hash impact of #322:** none. `scenario_slice.json` is new and no reference run loads it; the props.json
 `doc` change (#313) is free text the loader does not hash (armed `18e182cc38f985f6` and map 01
 `5bb4282de978259c` unchanged on this branch).
+
+### 9.3 The second wave (#337), main `f1a4942`
+The match after the village fight, seeds 1–100, v2 forces. On main `f1a4942` (#332's mortar smoke and #295's
+building damage after `fea7ce9`): ADC 45 / EDP 55, and **96** matches have no kill in their last 5 minutes
+(median 8:30 from the last kill to the end); in **92** nothing at all happens in the last 5 minutes: no kill,
+no point changes hands and neither commander has a plan. Seed 1: after tick ≈ 12,000 ADC has a 9-man squad
+holding the farm, two MG teams and its mortar, and does nothing while it bleeds to 0.
+
+The cause, confirmed with a per-think job trace: the attack group is only `Attack` line squads
+(`opponent-ai.md` §5.1). After the village fight each side's fresh squads are holders (one per owned point)
+and the rest are `Spent`, so the group is empty and no plan is made; and an enemy-owned point needs a group
+of 2 (`min_squads_enemy_point`).
+
+**Designed: `opponent-ai.md` §5.6.** Behind on points, holders of points with no enemy seen near them join
+the group and one squad may go for an enemy point; ahead, the same plus rested remnants of 2 or more men.
+Measured on a scratch build with the rule (full ablation: `opponent-ai.md` §14.6):
+
+| | ADC / EDP / draw | no kill in the last 5 min | nothing in the last 5 min | village taken twice or more | end median | end by annihilation / tickets / time |
+| --- | --- | --- | --- | --- | --- | --- |
+| main `f1a4942` | 45 / 55 / 0 | 96 | 92 | 8 | 18:18 | 1 / 89 / 10 |
+| **with §5.6** | **53 / 47 / 0** | **52** | **28** | **14** | **17:58** | **18 / 69 / 13** |
+
+Seeds 1–20 / 21–40 with §5.6: 13 / 7 and 11 / 9. Each side still wins at least 35% of decided matches
+(EDP 47%), no squad has more than 2/3 of a match's kills (highest 0.42). Seed 1 turns into a comeback: ADC
+retakes the village at 16,495 and wins on tickets at 28,480 (`opponent-ai.md` §5.6's worked example). §6's
+"match ends" row stays as measured on main until the sim change lands (#347); with it the median is 17:58
+and 13 of 100 matches reach 30:00, all 1–1 stalemates that §5.6 leaves alone (#348).
 
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,
