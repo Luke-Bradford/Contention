@@ -414,4 +414,38 @@ FAutoConsoleCommandWithWorldAndArgs CameraPitchCommand(TEXT("Contention.CameraPi
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraPitch <-89..-2|off> (in a game with the RTS camera)"));
 		}
 	}));
+
+// Fixed framings for before/after screenshots (#269): every look pass shoots the same heights and pitches.
+struct FCameraPreset
+{
+	const TCHAR* Name;
+	float HeightM;
+	float PitchDeg;
+};
+constexpr FCameraPreset CameraPresets[] = {
+	{TEXT("ref100"), 100.f, -45.f}, // reference: 100 m above ground, 45 degrees (#269, hedge H4 of #260)
+	{TEXT("rts150"), 150.f, -48.f}, // the default RTS framing
+};
+
+FAutoConsoleCommandWithWorldAndArgs CameraPresetCommand(TEXT("Contention.CameraPreset"),
+	TEXT("Contention.CameraPreset <ref100|rts150|off>: jump to a fixed screenshot framing (height and pitch); off "
+		 "returns the pitch to the zoom bands."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			Cam->SetPitchOverride({});
+			return;
+		}
+		for (const FCameraPreset& P : CameraPresets)
+		{
+			if (Cam && Args.Num() == 1 && Args[0] == P.Name)
+			{
+				Cam->SetHeight(P.HeightM);
+				Cam->SetPitchOverride(P.PitchDeg);
+				return;
+			}
+		}
+		UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraPreset <ref100|rts150|off> (in a game with the RTS camera)"));
+	}));
 } // namespace

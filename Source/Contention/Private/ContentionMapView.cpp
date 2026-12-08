@@ -1,5 +1,6 @@
 #include "ContentionMapView.h"
 
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
@@ -60,6 +61,9 @@ void AContentionMapView::BeginPlay()
 	{
 		BuildWalls();
 		BuildScatter();
+		BuildCover();
+		BuildDecals();
+		BuildTrim();
 	}
 	BuildBuildings();
 	BuildStartZones();
@@ -140,8 +144,11 @@ void AContentionMapView::BuildGround()
 void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 {
 	Surface = ContentionTerrain::FSurfaceHeights::Build(Grid);
-	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid);
-	Chunks.Add(ContentionTerrain::BuildSkirt(Grid));
+	// Gardens, paving, verges, shoulders and field kinds from the dressing plan (#293); unpainted without one.
+	Paint = bDressed ? ContentionDressing::PaintGround(Plan, Layout, Grid) : ContentionTerrain::FPaint();
+	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
+	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid, 64, PaintPtr);
+	Chunks.Add(ContentionTerrain::BuildSkirt(Grid, PaintPtr));
 	int32 Triangles = 0;
 	for (int32 Index = 0; Index < Chunks.Num(); ++Index)
 	{
@@ -149,8 +156,8 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Terrain%d"), Index));
 		Mesh->bUseAsyncCooking = true;
 		Mesh->SetupAttachment(RootComponent);
-		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, {}, {}, C.Colours, {},
-			/*bCreateCollision=*/true);
+		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours,
+			{}, /*bCreateCollision=*/true);
 		Mesh->SetMaterial(0, TerrainMaterial);
 		// Only the ground blocks the visibility channel: the camera rides it, clicks and soldiers' feet land on it.
 		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
@@ -353,6 +360,60 @@ bool AContentionMapView::LoadDressing()
 	return true;
 }
 
+UStaticMesh* AContentionMapView::DressingMesh(FName Name) const
+{
+	const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
+	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+}
+
+void AContentionMapView::BuildCover()
+{
+	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
+	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint);
+	TMap<FName, TArray<FTransform>> ByMesh;
+	for (const ContentionDressing::FInstance& I : Cover.Instances)
+	{
+		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 2.f),
+			FVector(I.Scale));
+	}
+	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+	int32 Drawn = 0;
+	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
+	{
+		UStaticMesh* Mesh = DressingMesh(M.Key);
+		if (!Mesh)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: cover mesh %s missing (run tools/unreal/setup_dressing.py)"),
+				*M.Key.ToString());
+			continue;
+		}
+		// Hierarchical instances cull per cluster by distance; the cover material dithers each clump out between the two
+		// distances (PerInstanceFadeAmount), so the near-camera scatter never pops.
+		UHierarchicalInstancedStaticMeshComponent* Hism = NewObject<UHierarchicalInstancedStaticMeshComponent>(this);
+		Hism->SetStaticMesh(Mesh);
+		Hism->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Hism->SetCastShadow(false);
+		const FVector2f* Cull = Cover.CullM.Find(M.Key);
+		const FVector2f CullM = Cull ? *Cull : FVector2f(120.f, 180.f);
+		Hism->SetCullDistances(static_cast<int32>(CullM.X * CmPerMetre), static_cast<int32>(CullM.Y * CmPerMetre));
+		Hism->SetupAttachment(RootComponent);
+		Hism->RegisterComponent();
+		Hism->AddInstances(M.Value, false);
+		Drawn += M.Value.Num();
+	}
+	TArray<FString> Keys;
+	Cover.Placed.GetKeys(Keys);
+	Keys.Sort();
+	FString Counts;
+	for (const FString& K : Keys)
+	{
+		Counts += FString::Printf(TEXT(" %s %d"), *K, Cover.Placed[K]);
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: ground cover %d clumps:%s"), Drawn, *Counts);
+}
+
 UMaterialInterface* AContentionMapView::SurfaceMaterial(FName SurfaceName)
 {
 	if (TObjectPtr<UMaterialInterface>* Found = SurfaceMaterials.Find(SurfaceName))
@@ -473,6 +534,7 @@ void AContentionMapView::BuildScatter()
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
+	BuildWires(Scatter);
 	for (const FName& M : Missing)
 	{
 		UE_LOG(LogContention, Warning, TEXT("Map view: dressing mesh %s missing (run tools/unreal/setup_dressing.py)"),

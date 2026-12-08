@@ -29,21 +29,44 @@ if not CC0 or not os.path.isdir(CC0):
 GROUND_DIR = "/Game/Environment/Ground"
 MAP_PATH = "/Game/Maps/Battle"
 
-# Terrain layers, one per sim terrain class (simcore/grid.h TerrainClass). "weight" names the vertex stream holding the
-# class's share (see the module doc); open takes whatever the others leave. tile = metres per texture repeat; tint
-# multiplies the CC0 colour toward an overcast Central European palette; rough = the lowest roughness (the texture
-# spans rough..1), so damp grass never turns into a mirror at grazing angles.
+# Terrain layers. Each sim terrain class (simcore/grid.h TerrainClass) is one layer, or is split into several by the
+# ground paint the map view writes from the dressing plan (#293, ContentionTerrainMesh.h FPaint):
+#   field -> fallow / stubble / ploughed / wheat (by UV1.y);  urban -> garden / paving / yard (UV2, the rest is yard);
+#   verge and shoulder (UV3) are weights of their own that open ground gives way to.
+# set = ambientCG id; tile = metres per texture repeat; tint multiplies the CC0 colour toward an overcast Central European
+# palette; rough = the lowest roughness (the texture spans rough..1), so damp grass never turns into a mirror at grazing
+# angles. Optional: mix = (second set, tile, share) blended into the colour ("patch": through the macro mask instead);
+# rows = (axis, period m, row colour, strength): crop rows or furrows, faded out with distance; furrow = normal tilt;
+# wet = how readily puddles form there (0..1).
 LAYERS = [
-    {"name": "open", "set": "Grass004", "tile": 3.0, "tint": (0.62, 0.62, 0.46), "rough": 0.8, "weight": None},
-    {"name": "field", "set": "Ground106", "tile": 4.5, "tint": (0.62, 0.55, 0.48), "rough": 0.75, "weight": ("vc", "R")},
+    {"name": "open", "set": "Grass004", "tile": 3.0, "tint": (0.62, 0.62, 0.46), "rough": 0.8, "dry": True},
+    # Uncut verge and field-edge grass (#293): paler and yellower than the meadow, so strips along hedges and roads read.
+    {"name": "verge", "set": "Grass004", "tile": 3.0, "tint": (0.80, 0.72, 0.50), "rough": 0.85,
+     "mix": ("Ground109", 4.0, 0.45)},
+    {"name": "garden", "set": "Grass004", "tile": 2.5, "tint": (0.54, 0.58, 0.40), "rough": 0.8, "dry": True},
+    # Fields by kind (dressing.json field_* items): weedy fallow, straw stubble in rows, wet ploughing, sprouting wheat.
+    {"name": "fallow", "set": "Ground109", "tile": 4.0, "tint": (0.72, 0.62, 0.46), "rough": 0.8,
+     "mix": ("Grass004", 3.0, 0.35)},
+    {"name": "stubble", "set": "Ground054", "tile": 4.0, "tint": (0.62, 0.53, 0.38), "rough": 0.85,
+     "mix": ("Ground109", 4.0, 0.35),
+     "rows": ("y", 0.7, (0.30, 0.25, 0.19), 0.45)},
+    {"name": "ploughed", "set": "Ground106", "tile": 4.5, "tint": (0.42, 0.34, 0.28), "rough": 0.6,
+     "rows": ("x", 0.9, (0.16, 0.13, 0.10), 0.55), "furrow": 0.7, "wet": 0.3},
+    {"name": "wheat", "set": "Ground106", "tile": 4.5, "tint": (0.52, 0.44, 0.35), "rough": 0.75,
+     "rows": ("y", 0.45, (0.14, 0.20, 0.07), 0.55)},
     # Wet leaf litter and needles under the trees (#222, dressing.json woods -> leaf_litter).
-    {"name": "forest", "set": "ScatteredLeaves009", "tile": 3.0, "tint": (0.30, 0.28, 0.26), "rough": 0.8,
-     "weight": ("vc", "G")},
-    {"name": "marsh", "set": "Ground109", "tile": 4.0, "tint": (0.36, 0.40, 0.30), "rough": 0.35, "weight": ("vc", "B")},
-    {"name": "urban", "set": "Concrete047A", "tile": 4.0, "tint": (0.62, 0.60, 0.56), "rough": 0.65, "weight": ("vc", "A")},
-    {"name": "road", "set": "Road012A", "tile": 6.0, "tint": (0.85, 0.85, 0.85), "rough": 0.6, "weight": ("uv0", "R")},
-    {"name": "track", "set": "Ground112", "tile": 3.0, "tint": (0.60, 0.54, 0.47), "rough": 0.75, "weight": ("uv0", "G")},
-    {"name": "water", "set": None, "colour": (0.015, 0.02, 0.02), "rough": 0.06, "weight": ("uv1", "R")},
+    {"name": "forest", "set": "ScatteredLeaves009", "tile": 3.0, "tint": (0.30, 0.28, 0.26), "rough": 0.8},
+    {"name": "marsh", "set": "Ground109", "tile": 4.0, "tint": (0.36, 0.40, 0.30), "rough": 0.35, "wet": 0.35},
+    # Built-up ground: the farmyard's mud, the village's bare yards round the houses, gardens, pavements and paths.
+    {"name": "yard", "set": "Ground110", "tile": 4.0, "tint": (0.40, 0.37, 0.33), "rough": 0.5, "wet": 0.45},
+    {"name": "paving", "set": "PavingStones151", "tile": 2.5, "tint": (0.70, 0.68, 0.64), "rough": 0.65, "wet": 0.1},
+    # Road shoulders and the gravel yards at the shop and workshop.
+    {"name": "shoulder", "set": "Gravel043", "tile": 2.0, "tint": (0.74, 0.71, 0.66), "rough": 0.75, "wet": 0.3},
+    # Patched rural asphalt: worn light-grey surface with darker patches.
+    {"name": "road", "set": "Asphalt031", "tile": 5.0, "tint": (0.52, 0.52, 0.51), "rough": 0.6,
+     "mix": ("Road012A", 6.0, "patch"), "wet": 0.1},
+    {"name": "track", "set": "Ground112", "tile": 3.0, "tint": (0.60, 0.54, 0.47), "rough": 0.7, "wet": 0.7},
+    {"name": "water", "set": None, "colour": (0.015, 0.02, 0.02), "rough": 0.06},
 ]
 DRY_SET = "Ground109"      # worn, dry patches through the open grass
 MACRO_SET = "Ground054"    # its height map is the large-scale variation mask
@@ -55,6 +78,11 @@ LOOK = {
     "dry_patch_gain": 3.0,        # lower = softer edges to those stretches
     "specular": 0.35,
     "far_tile_scale": 5.3,        # second, larger sample of each layer to break up repeats
+    "rows_fade_m": (35.0, 80.0),  # crop rows and furrows fade to their average colour over this camera distance
+    "puddle_tiles_m": 9.0,        # puddle mask scale (on the macro set's height map)
+    "puddle_threshold": 0.74,     # higher = fewer puddles; wet layers lower it by up to puddle_wet_reach
+    "puddle_wet_reach": 0.14,
+    "patch_threshold": 0.62,      # road patches where the 31 m macro mask is above this
     # Overcast (#222 review of #221: shadows read as hard sun): a weak sun with a very wide source, so shadows are only
     # soft darkening near what casts them; the sky light carries the scene.
     "sun_pitch": -40.0, "sun_yaw": 145.0, "sun_lux": 1.0, "sun_source_angle": 60.0,
@@ -190,40 +218,78 @@ def build_terrain_material():
     xy = g.node(unreal.MaterialExpressionComponentMask, 11, r=True, g=True, b=False, a=False)
     g.link(wp, "", xy, "")
     metres = g.mul(10, xy, 0.01)
+    uvs = {}
 
     def uv(tile_m):
-        return g.mul(9, metres, 1.0 / tile_m)
+        if tile_m not in uvs:
+            uvs[tile_m] = g.mul(9, metres, 1.0 / tile_m)
+        return uvs[tile_m]
 
-    # Large-scale variation masks.
-    macro_tex = texture_set(MACRO_SET)["height"]
-    macro_a = g.sample(8, macro_tex, uv(LOOK["macro_tiles_m"][0]), "mask")
-    macro_b = g.sample(8, macro_tex, uv(LOOK["macro_tiles_m"][1]), "mask")
+    samples = {}  # (set, map, tile) -> node: layers that share a set and scale share the sample
 
-    # Vertex streams with the class shares.
+    def sample(aid, key, tile_m, kind="color"):
+        k = (aid, key, tile_m)
+        if k not in samples:
+            samples[k] = g.sample(8, texture_set(aid)[key], uv(tile_m), kind)
+        return samples[k]
+
+    # Large-scale variation masks, and the puddle mask.
+    macro_a = sample(MACRO_SET, "height", LOOK["macro_tiles_m"][0], "mask")
+    macro_b = sample(MACRO_SET, "height", LOOK["macro_tiles_m"][1], "mask")
+    puddle_n = sample(MACRO_SET, "height", LOOK["puddle_tiles_m"], "mask")
+
+    # Distance fade for fine procedural detail (crop rows), so it never shimmers from the RTS camera.
+    depth = g.node(unreal.MaterialExpressionPixelDepth, 8)
+    fade0, fade1 = LOOK["rows_fade_m"]
+    near_detail = g.sat(7, g.sub(7, 1.0, g.mul(7, g.sub(7, g.mul(7, depth, 0.01), fade0), 1.0 / (fade1 - fade0))))
+
+    # Vertex streams (ContentionTerrainMesh.h): class shares and the ground paint.
     vc = g.node(unreal.MaterialExpressionVertexColor, 8)
-    tc0 = g.node(unreal.MaterialExpressionTextureCoordinate, 8, coordinate_index=0)
-    tc1 = g.node(unreal.MaterialExpressionTextureCoordinate, 8, coordinate_index=1)
-    streams = {"vc": vc, "uv0": tc0, "uv1": tc1}
+    tcs = [g.node(unreal.MaterialExpressionTextureCoordinate, 8, coordinate_index=i) for i in range(4)]
 
-    # Raw weights; open = 1 - the rest.
-    raw = {}
-    others = None
-    for layer in LAYERS:
-        if layer["weight"] is None:
-            continue
-        src, ch = layer["weight"]
+    def stream(src, ch):
         if src == "vc":
             # VertexColor's default output is RGB only: take the channel's own output (a pass-through add).
-            mask = g.add(7, vc, 0.0, a_out=ch)
-        else:
-            mask = g.node(unreal.MaterialExpressionComponentMask, 7, r=ch == "R", g=ch == "G", b=False, a=False)
-            g.link(streams[src], "", mask, "")
-        raw[layer["name"]] = mask
-        others = mask if others is None else g.add(7, others, mask)
+            return g.add(7, vc, 0.0, a_out=ch)
+        m = g.node(unreal.MaterialExpressionComponentMask, 7, r=ch == "R", g=ch == "G", b=False, a=False)
+        g.link(tcs[int(src[2])], "", m, "")
+        return m
+
+    field, forest, marsh, urban = (stream("vc", c) for c in "RGBA")
+    road, track = stream("uv0", "R"), stream("uv0", "G")
+    water, kind = stream("uv1", "R"), stream("uv1", "G")
+    garden_p, paving_p = stream("uv2", "R"), stream("uv2", "G")
+    verge_p, shoulder = stream("uv3", "R"), stream("uv3", "G")
+
+    hard = g.add(6, g.add(6, g.add(6, road, track), urban), water)
+    verge = g.mul(6, verge_p, g.sat(6, g.sub(6, 1.0, hard)))
+    field_v = g.mul(6, field, g.sat(6, g.sub(6, 1.0, verge)))
+    kind3 = g.mul(6, kind, 3.0)
+
+    def field_kind(n):  # the field share, at kind n; nothing one kind away
+        d = g.node(unreal.MaterialExpressionAbs, 6)
+        g.link(g.sub(6, kind3, float(n)), "", d, "")
+        return g.mul(6, field_v, g.sat(6, g.sub(6, 1.0, d)))
+
+    raw = {
+        "verge": verge, "fallow": field_kind(0), "stubble": field_kind(1), "ploughed": field_kind(2),
+        "wheat": field_kind(3), "forest": forest, "marsh": marsh,
+        "garden": g.mul(6, urban, garden_p), "paving": g.mul(6, urban, paving_p),
+        "yard": g.mul(6, urban, g.sat(6, g.sub(6, g.sub(6, g.sub(6, 1.0, garden_p), paving_p), shoulder))),
+        "shoulder": shoulder, "road": road, "track": track, "water": water,
+    }
+    others = None
+    for k in ("verge", "forest", "marsh", "road", "track", "water", "shoulder"):
+        others = raw[k] if others is None else g.add(6, others, raw[k])
+    others = g.add(6, g.add(6, others, field), urban)
     raw["open"] = g.sat(6, g.sub(6, 1.0, others))
 
     # Per-layer colour, normal, roughness and a blend height (the colour's brightness).
     luma = g.const3(6, (0.3, 0.59, 0.11))
+    coord = {"x": g.node(unreal.MaterialExpressionComponentMask, 6, r=True, g=False, b=False, a=False),
+             "y": g.node(unreal.MaterialExpressionComponentMask, 6, r=False, g=True, b=False, a=False)}
+    for m in coord.values():
+        g.link(metres, "", m, "")
     layers = {}
     for layer in LAYERS:
         name = layer["name"]
@@ -233,20 +299,43 @@ def build_terrain_material():
             rgh = g.node(unreal.MaterialExpressionConstant, 5, r=layer["rough"])
             height = g.node(unreal.MaterialExpressionConstant, 5, r=0.5)
         else:
-            t = texture_set(layer["set"])
-            near_uv = uv(layer["tile"])
-            near = g.sample(5, t["color"], near_uv)
-            far = g.sample(5, t["color"], uv(layer["tile"] * LOOK["far_tile_scale"]))
+            aid, tile = layer["set"], layer["tile"]
+            near = sample(aid, "color", tile)
+            far = sample(aid, "color", tile * LOOK["far_tile_scale"])
             col = g.lerp(4, near, far, 0.5)
-            if name == "open":
+            if layer.get("dry"):
                 # Worn, dry patches where the large mask peaks.
-                dry_t = texture_set(DRY_SET)
-                dry = g.sample(5, dry_t["color"], uv(4.0))
+                dry = sample(DRY_SET, "color", 4.0)
                 patch = g.sat(4, g.mul(4, g.sub(4, macro_a, LOOK["dry_patch_threshold"], "R"), LOOK["dry_patch_gain"]))
                 col = g.lerp(4, col, dry, patch)
+            mix = layer.get("mix")
+            if mix:
+                other = sample(mix[0], "color", mix[1])
+                if mix[2] == "patch":
+                    patch = g.mul(4, g.sat(4, g.mul(4, g.sub(4, macro_b, LOOK["patch_threshold"], "R"), 6.0)), 0.45)
+                    col = g.lerp(4, col, other, patch)
+                else:
+                    col = g.lerp(4, col, other, mix[2])
             col = g.mul(3, col, g.const3(3, layer["tint"]))
-            nrm = g.sample(5, t["normal"], near_uv, "normal")
-            rgh = g.lerp(4, layer["rough"], 1.0, g.sample(5, t["rough"], near_uv, "mask"), alpha_out="R")
+            nrm = sample(aid, "normal", tile, "normal")
+            rows = layer.get("rows")
+            if rows:
+                axis, period, row_col, strength = rows
+                cycles = g.mul(4, coord[axis], 1.0 / period)  # Sine/Cosine with period 1 take cycles
+                sn = g.node(unreal.MaterialExpressionSine, 4, period=1.0)
+                g.link(cycles, "", sn, "")
+                stripe = g.sat(4, g.add(4, g.mul(4, sn, 1.6), 0.2))
+                amount = g.mul(4, g.mul(4, stripe, strength), near_detail)
+                col = g.lerp(3, col, g.const3(3, row_col), amount)
+                tilt = layer.get("furrow")
+                if tilt:
+                    # Furrow slopes: tilt the normal across the rows by the ridge's slope (cos of the same phase).
+                    cs = g.node(unreal.MaterialExpressionCosine, 4, period=1.0)
+                    g.link(cycles, "", cs, "")
+                    t = g.mul(4, g.mul(4, cs, tilt), near_detail)
+                    across = g.const3(3, (1.0, 0.0, 0.0) if axis == "x" else (0.0, 1.0, 0.0))
+                    nrm = g.add(3, nrm, g.mul(3, across, t))
+            rgh = g.lerp(4, layer["rough"], 1.0, sample(aid, "rough", tile, "mask"), alpha_out="R")
             dot = g.node(unreal.MaterialExpressionDotProduct, 3)
             g.link(near, "", dot, "A")
             g.link(luma, "", dot, "B")
@@ -275,16 +364,29 @@ def build_terrain_material():
             acc = term if acc is None else g.add(0, acc, term)
         return g.mul(0, acc, inv)
 
+    # Puddles (dressing.json mood: wet ground, ~12 % on wet surfaces): where a mid-scale mask peaks, more readily on
+    # wet layers (yards, tracks, ploughing); dark, flat and glossy.
+    wet = None
+    for layer in LAYERS:
+        if layer.get("wet"):
+            term = g.mul(1, s[layer["name"]], layer["wet"])
+            wet = term if wet is None else g.add(1, wet, term)
+    wet = g.mul(1, wet, inv)
+    lifted = g.add(0, puddle_n, g.mul(0, wet, LOOK["puddle_wet_reach"]), "R")
+    puddle = g.sat(0, g.mul(0, g.sub(0, lifted, LOOK["puddle_threshold"]), 10.0))
+    puddle = g.mul(0, puddle, g.sat(0, g.mul(0, g.sub(0, wet, 0.25), 4.0)))  # only on mostly wet ground
+
     base = blend("col")
     # Broad brightness variation so no two stretches of ground look alike.
     vary = g.lerp(0, LOOK["macro_brightness"][0], LOOK["macro_brightness"][1], macro_b, alpha_out="R")
     base = g.mul(0, base, vary)
+    base = g.lerp(0, base, g.mul(0, base, 0.35), puddle)
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    nrm = blend("nrm")
+    nrm = g.lerp(0, blend("nrm"), g.const3(0, (0.0, 0.0, 1.0)), puddle)
     nrm_n = g.node(unreal.MaterialExpressionNormalize, 0)
     g.link(nrm, "", nrm_n, "")
     mel.connect_material_property(nrm_n, "", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(blend("rgh"), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.connect_material_property(g.lerp(0, blend("rgh"), 0.3, puddle), "", unreal.MaterialProperty.MP_ROUGHNESS)
     spec = g.node(unreal.MaterialExpressionConstant, 0, r=LOOK["specular"])
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
 

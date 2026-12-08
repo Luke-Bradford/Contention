@@ -7,10 +7,12 @@
 #   1 default camera (tactical, the player's forces)   2 village from the south, 120 m
 #   3 low-angle horizon up the road (12 m, pitch -5)  4 farm, 90 m
 #   5 edge of the north-west wood, 40 m                6 stat unit over the village (frame and GPU ms)
+#   7 reference framing over the village (#269: Contention.CameraPreset ref100, 100 m at 45 degrees)
+#   8 reference framing where the farm track crosses the west hedge (ruts, gateway, verges, stubble)
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string[]]$Extra = @(),
-    [int]$Seconds = 82,
+    [int]$Seconds = 92,
     [string]$Engine = "D:\UE\5.8"
 )
 $ErrorActionPreference = "Stop"
@@ -23,14 +25,18 @@ $at = @(
     "61=Contention.CameraPitch off", "61.5=Contention.CameraLook 206 360 -60", "62=Contention.CameraHeight 90",
     "65=Shot showui",
     "66=Contention.CameraLook 200 690 -20", "66.5=Contention.CameraHeight 40", "70=Shot showui",
-    "71=Contention.CameraLook 512 470 -90", "71.5=Contention.CameraHeight 90", "72=stat unit", "76=Shot showui"
+    "71=Contention.CameraLook 512 470 -90", "71.5=Contention.CameraHeight 90", "72=stat unit", "76=Shot showui",
+    "77=stat unit", "77.5=Contention.CameraLook 512 500 -90", "78=Contention.CameraPreset ref100", "82=Shot showui",
+    "83=Contention.CameraLook 300 425 -90", "83.5=Contention.CameraPreset ref100", "88=Shot showui"
 ) -join ";"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $shots = Join-Path $repo "Saved\Screenshots\WindowsEditor"
 $start = Get-Date
 $gameArgs = @("$repo\Contention.uproject", "/Game/Maps/Battle", "-game", "-windowed", "-ResX=1920", "-ResY=1080",
     "-ContentionBattle", "-ContentionSeconds=$Seconds", "-ContentionAt=`"$at`"", "-log") + $Extra
-Start-Process -Wait -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $gameArgs
+# Wait for the game itself only: -Wait would also wait for helper processes it leaves running (shader workers).
+$game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $gameArgs
+$game.WaitForExit()
 $i = 1
 Get-ChildItem $shots -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } |
     Sort-Object LastWriteTime | ForEach-Object { Copy-Item $_.FullName (Join-Path $Out "shot_$i.png"); $i++ }

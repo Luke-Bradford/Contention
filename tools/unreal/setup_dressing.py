@@ -55,14 +55,30 @@ SURFACES = {
 # Plant materials: base colour from two noise scales of a CC0 mask, world-mapped. Slot names from dressing_meshes.py.
 PLANTS = {
     "bark":       {"dark": (0.05, 0.045, 0.04), "light": (0.16, 0.145, 0.125), "scale_m": 0.7, "rough": 0.85},
-    "bark_birch": {"dark": (0.05, 0.05, 0.05), "light": (0.55, 0.54, 0.50), "scale_m": 0.5, "rough": 0.7},
+    # Birch (#293: one read as a plain white tree): chalky bark with black lenticel marks on the trunk and big limbs, and
+    # dark purple-brown twigs in the crown, by height up the tree (mesh-local, so scale does not move it).
+    "bark_birch": {"dark": (0.035, 0.032, 0.03), "light": (0.42, 0.41, 0.38), "scale_m": 0.35, "rough": 0.7,
+                   "marks": 0.6, "crown": {"from_cm": 380.0, "to_cm": 700.0, "colour": (0.07, 0.05, 0.045)}},
     "bark_pine":  {"dark": (0.12, 0.05, 0.025), "light": (0.35, 0.15, 0.06), "scale_m": 0.6, "rough": 0.8},
     "needles":    {"dark": (0.006, 0.011, 0.005), "light": (0.022, 0.032, 0.013), "scale_m": 1.3, "rough": 0.75},
     "leaves_dry": {"dark": (0.035, 0.018, 0.008), "light": (0.10, 0.055, 0.025), "scale_m": 0.8, "rough": 0.8},
     "hedge":      {"dark": (0.012, 0.028, 0.008), "light": (0.06, 0.085, 0.03), "scale_m": 0.9, "rough": 0.85,
                    "texture": "ScatteredLeaves009"},
     "stone":      {"dark": (0.18, 0.18, 0.17), "light": (0.38, 0.38, 0.36), "scale_m": 0.5, "rough": 0.75},
+    "soil":       {"dark": (0.035, 0.028, 0.02), "light": (0.11, 0.085, 0.065), "scale_m": 0.3, "rough": 0.7},
 }
+
+# Ground cover (#293): thin two-sided blades, coloured from root to tip by mesh-local height, varied per instance, lit
+# as if they were the ground they stand on (world-up normal), and dithered out as the camera pulls away (the HISM cull
+# distances the map view sets drive PerInstanceFadeAmount, 1 = shown). Masked, not Nanite.
+COVER = {
+    "grass":   {"root": (0.055, 0.060, 0.028), "tip": (0.30, 0.28, 0.14), "height_cm": 45.0},
+    "weeds":   {"root": (0.060, 0.048, 0.030), "tip": (0.32, 0.25, 0.15), "height_cm": 80.0},
+    "bracken": {"root": (0.070, 0.032, 0.014), "tip": (0.21, 0.085, 0.032), "height_cm": 60.0},
+    "reed":    {"root": (0.070, 0.062, 0.036), "tip": (0.36, 0.30, 0.17), "height_cm": 110.0},
+}
+# Meshes drawn as ground cover: no Nanite (HISM distance fade), cast no shadows (set by the game).
+COVER_MESHES = ("grass_", "tussock_", "weeds_", "bracken_", "reeds_", "log_", "stump_", "molehill_", "rock_")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -236,14 +252,187 @@ def build_plant(name, p):
     dark = node(mat, unreal.MaterialExpressionConstant3Vector, -700, 200, constant=unreal.LinearColor(*p["dark"], 1))
     light = node(mat, unreal.MaterialExpressionConstant3Vector, -700, 350, constant=unreal.LinearColor(*p["light"], 1))
     col = node(mat, unreal.MaterialExpressionLinearInterpolate, -450, 0)
-    link(dark, "", col, "A")
-    link(light, "", col, "B")
-    link(avg, "", col, "Alpha")
+    if "marks" in p:
+        # Mostly light, with sharp dark marks where the noise peaks (birch lenticels and scars).
+        link(light, "", col, "A")
+        link(dark, "", col, "B")
+        sharp = node(mat, unreal.MaterialExpressionSubtract, -600, 500, const_b=p["marks"])
+        link(avg, "", sharp, "A")
+        gain = node(mat, unreal.MaterialExpressionMultiply, -550, 500, const_b=8.0)
+        link(sharp, "", gain, "A")
+        marks = node(mat, unreal.MaterialExpressionSaturate, -500, 500)
+        link(gain, "", marks, "")
+        link(marks, "", col, "Alpha")
+    else:
+        link(dark, "", col, "A")
+        link(light, "", col, "B")
+        link(avg, "", col, "Alpha")
+    if "crown" in p:
+        # Up the tree the bark gives way to dark twigs: mesh-local height in cm.
+        crown = p["crown"]
+        lp = node(mat, unreal.MaterialExpressionLocalPosition, -900, 700)
+        z = node(mat, unreal.MaterialExpressionComponentMask, -800, 700, r=False, g=False, b=True, a=False)
+        link(lp, "", z, "")
+        dz = node(mat, unreal.MaterialExpressionSubtract, -700, 700, const_b=crown["from_cm"])
+        link(z, "", dz, "A")
+        up = node(mat, unreal.MaterialExpressionMultiply, -600, 700, const_b=1.0 / (crown["to_cm"] - crown["from_cm"]))
+        link(dz, "", up, "A")
+        upper = node(mat, unreal.MaterialExpressionSaturate, -500, 700)
+        link(up, "", upper, "")
+        twig = node(mat, unreal.MaterialExpressionConstant3Vector, -500, 850,
+                    constant=unreal.LinearColor(*crown["colour"], 1))
+        tree = node(mat, unreal.MaterialExpressionLinearInterpolate, -350, 0)
+        link(col, "", tree, "A")
+        link(twig, "", tree, "B")
+        link(upper, "", tree, "Alpha")
+        col = tree
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     rough = node(mat, unreal.MaterialExpressionConstant, -450, 300, r=p["rough"])
     mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
     spec = node(mat, unreal.MaterialExpressionConstant, -450, 400, r=0.3)
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
+
+
+def build_cover(name, c):
+    mat = fresh_material(f"M_Cover_{name}")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("tangent_space_normal", False)
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    lp = node(mat, unreal.MaterialExpressionLocalPosition, -1200, 0)
+    z = node(mat, unreal.MaterialExpressionComponentMask, -1100, 0, r=False, g=False, b=True, a=False)
+    link(lp, "", z, "")
+    up = node(mat, unreal.MaterialExpressionMultiply, -1000, 0, const_b=1.0 / c["height_cm"])
+    link(z, "", up, "A")
+    t = node(mat, unreal.MaterialExpressionSaturate, -900, 0)
+    link(up, "", t, "")
+    root = node(mat, unreal.MaterialExpressionConstant3Vector, -900, 150, constant=unreal.LinearColor(*c["root"], 1))
+    tip = node(mat, unreal.MaterialExpressionConstant3Vector, -900, 300, constant=unreal.LinearColor(*c["tip"], 1))
+    col = node(mat, unreal.MaterialExpressionLinearInterpolate, -700, 0)
+    link(root, "", col, "A")
+    link(tip, "", col, "B")
+    link(t, "", col, "Alpha")
+    rnd = node(mat, unreal.MaterialExpressionPerInstanceRandom, -900, 450)
+    shade = node(mat, unreal.MaterialExpressionLinearInterpolate, -700, 450, const_a=0.72, const_b=1.18)
+    link(rnd, "", shade, "Alpha")
+    tinted = node(mat, unreal.MaterialExpressionMultiply, -500, 0)
+    link(col, "", tinted, "A")
+    link(shade, "", tinted, "B")
+    mel.connect_material_property(tinted, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    nrm = node(mat, unreal.MaterialExpressionConstant3Vector, -500, 200, constant=unreal.LinearColor(0, 0, 1, 1))
+    mel.connect_material_property(nrm, "", unreal.MaterialProperty.MP_NORMAL)
+    rough = node(mat, unreal.MaterialExpressionConstant, -500, 300, r=0.85)
+    mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    spec = node(mat, unreal.MaterialExpressionConstant, -500, 400, r=0.25)
+    mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
+    fade = node(mat, unreal.MaterialExpressionPerInstanceFadeAmount, -900, 650)
+    dither = node(mat, unreal.MaterialExpressionMaterialFunctionCall, -600, 650)
+    dither.set_material_function(unreal.load_asset(
+        "/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA"))
+    # The fade amount is 1 while the clump is fully shown and falls to 0 at the far cull distance (checked in game).
+    link(fade, "", dither, "Alpha Threshold")
+    mel.connect_material_property(dither, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
+
+
+# Ground decals (#293, ContentionDressing.h FDecal): procedural shapes over the decal's own UVs, broken up by a CC0 noise
+# mask. colour = (centre, edge); rough; opacity peak. The C++ side loads M_Decal_<kind>.
+DECALS = {
+    "crater": {"centre": (0.030, 0.026, 0.022), "edge": (0.11, 0.09, 0.07), "rough": 0.7, "opacity": 0.95},
+    "scorch": {"centre": (0.012, 0.011, 0.010), "edge": (0.03, 0.028, 0.025), "rough": 0.9, "opacity": 0.85},
+    "ruts":   {"centre": (0.035, 0.028, 0.020), "edge": (0.06, 0.05, 0.035), "rough": 0.25, "opacity": 0.9},
+    "mud":    {"centre": (0.040, 0.032, 0.022), "edge": (0.07, 0.055, 0.04), "rough": 0.3, "opacity": 0.9},
+    "plot":   {"centre": (0.050, 0.036, 0.024), "edge": (0.075, 0.055, 0.036), "rough": 0.8, "opacity": 0.9},
+}
+
+
+def build_decal(kind, d):
+    mat = fresh_material(f"M_Decal_{kind}")
+    mat.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -1600, 0)
+
+    def n(cls, x, y, **props):
+        return node(mat, cls, x, y, **props)
+
+    def op(cls, x, y, a, b=None, a_out="", **props):
+        e = n(cls, x, y, **props)
+        link(a, a_out, e, "A")
+        if b is not None:
+            link(b, "", e, "B")
+        return e
+
+    def sat(x, y, a):
+        e = n(unreal.MaterialExpressionSaturate, x, y)
+        link(a, "", e, "")
+        return e
+
+    noise_uv = op(unreal.MaterialExpressionMultiply, -1400, 400, uv, const_b=1.7)
+    t = texture_set("Ground054")
+    noise = n(unreal.MaterialExpressionTextureSample, -1200, 400, texture=t["rough"],
+              sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, sampler_source=WRAP)
+    link(noise_uv, "", noise, "UVs")
+    jitter = op(unreal.MaterialExpressionSubtract, -1000, 400, noise, a_out="R", const_b=0.5)
+    centred = op(unreal.MaterialExpressionSubtract, -1400, 0, uv, const_b=0.5)
+    r = op(unreal.MaterialExpressionMultiply, -1200, 0, centred, const_b=2.0)
+    length = n(unreal.MaterialExpressionLength, -1100, 0)
+    link(r, "", length, "")
+    rr = op(unreal.MaterialExpressionAdd, -950, 0, length, op(unreal.MaterialExpressionMultiply, -1000, 200, jitter,
+                                                                const_b=0.35))
+    u = n(unreal.MaterialExpressionComponentMask, -1400, 700, r=True, g=False, b=False, a=False)
+    v = n(unreal.MaterialExpressionComponentMask, -1400, 850, r=False, g=True, b=False, a=False)
+    link(uv, "", u, "")
+    link(uv, "", v, "")
+    if kind in ("crater", "scorch", "mud"):
+        # Radial: solid inside, ragged edge.
+        edge = 0.55 if kind == "crater" else 0.35
+        mask = sat(-800, 0, op(unreal.MaterialExpressionMultiply, -850, 0,
+                               op(unreal.MaterialExpressionSubtract, -900, 0, n(unreal.MaterialExpressionConstant, -950, 100, r=1.0), rr),
+                               const_b=1.0 / edge))
+        tone = sat(-800, 200, op(unreal.MaterialExpressionMultiply, -850, 200, rr, const_b=1.25))
+    elif kind == "ruts":
+        # Two wheel tracks along the length (decal Z = texture U), soft at the strip's ends.
+        def track(x, y, centre):
+            dv = n(unreal.MaterialExpressionAbs, x, y)
+            link(op(unreal.MaterialExpressionSubtract, x - 50, y, v, const_b=centre), "", dv, "")
+            return sat(x + 100, y, op(unreal.MaterialExpressionMultiply, x + 50, y,
+                                      op(unreal.MaterialExpressionSubtract, x + 25, y, n(unreal.MaterialExpressionConstant, x, y + 60, r=0.11), dv),
+                                      const_b=14.0))
+        both = op(unreal.MaterialExpressionMax, -700, 700, track(-950, 700, 0.27), track(-950, 900, 0.73))
+        ends = sat(-800, 1100, op(unreal.MaterialExpressionMultiply, -850, 1100,
+                                  op(unreal.MaterialExpressionMin, -900, 1100, u,
+                                     op(unreal.MaterialExpressionSubtract, -950, 1150, n(unreal.MaterialExpressionConstant, -1000, 1150, r=1.0), u)),
+                                  const_b=6.0))
+        ragged = sat(-650, 400, op(unreal.MaterialExpressionAdd, -700, 400, both, jitter))
+        mask = op(unreal.MaterialExpressionMultiply, -600, 700, ragged, ends)
+        tone = sat(-800, 200, op(unreal.MaterialExpressionAdd, -850, 200, jitter, const_b=0.5))
+    else:  # plot: a dug rectangle with rows across it
+        m1 = op(unreal.MaterialExpressionMin, -1000, 700, u, op(unreal.MaterialExpressionSubtract, -1050, 750,
+                                                                 n(unreal.MaterialExpressionConstant, -1100, 750, r=1.0), u))
+        m2 = op(unreal.MaterialExpressionMin, -1000, 900, v, op(unreal.MaterialExpressionSubtract, -1050, 950,
+                                                                 n(unreal.MaterialExpressionConstant, -1100, 950, r=1.0), v))
+        mask = sat(-800, 700, op(unreal.MaterialExpressionMultiply, -850, 700, op(unreal.MaterialExpressionMin, -900, 800, m1, m2),
+                                 const_b=10.0))
+        rows = n(unreal.MaterialExpressionSine, -900, 200, period=1.0)
+        link(op(unreal.MaterialExpressionMultiply, -1000, 200, u, const_b=9.0), "", rows, "")
+        tone = sat(-800, 200, op(unreal.MaterialExpressionAdd, -850, 200, op(unreal.MaterialExpressionMultiply, -870, 250, rows,
+                                                                              const_b=0.5), const_b=0.5))
+    centre = n(unreal.MaterialExpressionConstant3Vector, -600, 300, constant=unreal.LinearColor(*d["centre"], 1))
+    rim = n(unreal.MaterialExpressionConstant3Vector, -600, 450, constant=unreal.LinearColor(*d["edge"], 1))
+    col = n(unreal.MaterialExpressionLinearInterpolate, -400, 300)
+    link(centre, "", col, "A")
+    link(rim, "", col, "B")
+    link(tone, "", col, "Alpha")
+    mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    mel.connect_material_property(n(unreal.MaterialExpressionConstant, -400, 600, r=d["rough"]), "",
+                                  unreal.MaterialProperty.MP_ROUGHNESS)
+    opacity = op(unreal.MaterialExpressionMultiply, -400, 0, mask, const_b=d["opacity"])
+    mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
     return mat
@@ -259,7 +448,7 @@ def import_meshes(plants):
         if not isinstance(sm, unreal.StaticMesh):
             raise RuntimeError(f"{f} did not import as a static mesh ({type(sm)})")
         ns = sm.get_editor_property("nanite_settings")
-        ns.set_editor_property("enabled", True)
+        ns.set_editor_property("enabled", not name[3:].startswith(COVER_MESHES))
         sm.set_editor_property("nanite_settings", ns)
         # Our plants and hedges: bind slots by name. Poly Haven props keep their imported materials.
         # (The static_materials array hands back struct copies: setting a field on one changes nothing. set_material.)
@@ -278,6 +467,9 @@ def import_meshes(plants):
 master = build_surface_master()
 build_surface_instances(master)
 plants = {name: build_plant(name, p) for name, p in PLANTS.items()}
+plants.update({name: build_cover(name, c) for name, c in COVER.items()})
+for kind, d in DECALS.items():
+    build_decal(kind, d)
 import_meshes(plants)
 # The importer also makes material and texture assets for each mesh's own slots (the Poly Haven props use theirs): save
 # them all, or the meshes point at packages that are not on disk.
