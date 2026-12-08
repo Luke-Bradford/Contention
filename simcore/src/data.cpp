@@ -1458,6 +1458,53 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             }
         }
     }
+    // breach (#448, engineers.md 2.1, 18). The block is optional: absent = no breaching. The schema's ranges
+    // are checked here too: the World turns the seconds into ticks, walks standoff_m in whole metres, loops
+    // over gap_half_cells and divides by outer_m - inner_m. The cross-file checks (the weapon is a kind-he
+    // weapons.csv id outside he.weapons, only engineer units carry it, standoff_m > outer_m) are the
+    // validator's.
+    if (const JsonValue* br = doc->find("breach")) {
+        BreachRules& b = c.breach;
+        constexpr std::string_view p = "breach";
+        if (br->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            b.enabled = true;
+            if (const JsonValue* w = r.member(*br, "weapon", p)) {
+                if (w->kind == JsonValue::Kind::String && !w->text.empty())
+                    b.weapon = w->text;
+                else
+                    r.fail("breach.weapon", "must be a weapon id");
+            }
+            // Written as !(inside) so that a NaN fails too.
+            const auto number = [&](const char* key, Scalar lo, Scalar hi, bool aboveLo, const char* bounds) {
+                const Scalar v = r.number(*br, key, p);
+                if (!((aboveLo ? v > lo : v >= lo) && v <= hi))
+                    r.fail(std::string("breach.") + key, std::string("must be ") + bounds);
+                return v;
+            };
+            const auto integer = [&](const char* key, std::int32_t lo, std::int32_t hi, const char* bounds) {
+                const std::int32_t v = r.integer(*br, key, p);
+                if (v < lo || v > hi)
+                    r.fail(std::string("breach.") + key, std::string("must be between ") + bounds);
+                return v;
+            };
+            b.charges = integer("charges", 1, 10, "1 and 10");
+            b.reachM = number("reach_m", 1, 5, false, "between 1 and 5");
+            b.placeS = number("place_s", 1, 120, false, "between 1 and 120");
+            b.fuseS = number("fuse_s", 1, 120, false, "between 1 and 120");
+            b.giveUpS = number("give_up_s", 0, 600, true, "above 0 and at most 600");
+            b.standoffM = number("standoff_m", 0, 100, false, "between 0 and 100");
+            b.gapHalfCells = integer("gap_half_cells", 0, 3, "0 and 3");
+            b.innerM = number("inner_m", 0, 1000, false, "between 0 and 1000");
+            b.outerM = number("outer_m", 0, 1000, true, "above 0 and at most 1000");
+            b.suppRadiusM = number("supp_radius_m", 0, 1000, false, "between 0 and 1000");
+            b.vehicleHitM = number("vehicle_hit_m", 0, 1000, false, "between 0 and 1000");
+            b.buildingPoints = integer("building_points", 0, 1000, "0 and 1000");
+            // The blast's falloff divides by outer_m - inner_m (indirect-fire.md 5.1).
+            if (!(b.innerM < b.outerM)) r.fail("breach.inner_m", "must be below outer_m");
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -1811,6 +1858,16 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(static_cast<std::uint8_t>(u.stationaryPosture.has_value()));
                 if (u.stationaryPosture) h.add(*u.stationaryPosture);
             }
+        }
+        // #448 (engineers.md 12): the World reads the breach block. Nothing at all for tables without it, so
+        // they hash exactly as they did before the block existed.
+        if (const BreachRules& b = c.breach; b.enabled) {
+            hashString(h, b.weapon);
+            for (std::int32_t v : {b.charges, b.gapHalfCells, b.buildingPoints})
+                h.add(v);
+            for (Scalar v : {b.reachM, b.placeS, b.fuseS, b.giveUpS, b.standoffM, b.innerM, b.outerM,
+                             b.suppRadiusM, b.vehicleHitM})
+                h.add(v);
         }
     }
     // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).
