@@ -225,6 +225,23 @@ struct SmokeRules {
     const SmokeSourceRule& source(SmokeSource s) const { return sources[static_cast<std::size_t>(s)]; }
 };
 
+// Garrisoning buildings (combat_rules.json -> garrison, docs/design/buildings.md 2). Seconds stay seconds
+// here; the World turns them into ticks. S1 (#225) reads floorHeightM, maxFloors, m2PerSoldier and
+// maxCapacity (buildings.md 3); the rest is loaded, range-checked and hashed now and read by S2/S3.
+struct GarrisonRules {
+    Scalar floorHeightM = 0;
+    std::int32_t maxFloors = 0;
+    std::int32_t m2PerSoldier = 0;
+    std::int32_t maxCapacity = 0;
+    Scalar doorRadiusM = 0;
+    Scalar doorIntervalS = 0;
+    Scalar reslotS = 0;
+    Scalar reslotHoldS = 0;
+    Scalar elevatedSpotMult = 1;
+    CoverEffect cover{};                                // the cover row of every garrisoned soldier (7.3)
+    Scalar heExposureInside = 0, heExposureOutside = 0; // he_exposure (8)
+};
+
 // Opponent commander AI (combat_rules.json -> ai, docs/design/opponent-ai.md 8). One level's numbers, read by
 // simcore::Commander (commander.h), never by the World. Seconds stay seconds here; the Commander turns them
 // into ticks. The two aggression curves are ai.aggression_curve, copied into every level at load so a
@@ -271,8 +288,9 @@ struct CombatRules {
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
-    HeRules he;       // #186 (indirect-fire.md 2)
-    SmokeRules smoke; // #195 (combat.md 6); smoke.shells joins with mortar smoke (S2)
+    HeRules he;             // #186 (indirect-fire.md 2)
+    SmokeRules smoke;       // #195 (combat.md 6); smoke.shells joins with mortar smoke (S2)
+    GarrisonRules garrison; // #225 (buildings.md 2)
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
@@ -322,7 +340,7 @@ void parseMobilityCsv(std::string_view text, std::string_view fileLabel, DataLoa
 // features.csv (docs/design/maps.md 4): movement multiplier per mobility class and drawn height per feature.
 void parseFeaturesCsv(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 // Reads the los, spotting, posture, cover, terrain, features, unit_classes, suppression, orders, take_cover,
-// he and smoke sections into
+// he, smoke, garrison and ai sections into
 // out.tables.combat (the orders section is read by the orders issues). Checks structure, types and that every
 // terrain class, feature and unit class has an entry; ranges are tools/data/validate.py's job (#82). Sets
 // nothing on error.

@@ -128,6 +128,10 @@ World::World(const WorldConfig& config)
         std::stable_sort(zones_.begin(), zones_.end(),
                          [](const ZoneSide& a, const ZoneSide& b) { return a.player < b.player; });
     }
+    // buildings.md 3 (#225): static map data, built once; no rule reads it until the garrison order (S2).
+    if (config.grid && config.buildings)
+        buildings_ =
+            BuildingTable::build(*config.buildings, *config.grid, rules_ ? &rules_->garrison : nullptr);
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
         const VictoryConfig& v = *config.victory;

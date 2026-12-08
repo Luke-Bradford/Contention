@@ -526,11 +526,17 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
 
     // 3. Features: one per cell by precedence (so file order does not matter); roads and tracks cut gaps
     // in hedges and walls. Buildings must not stand on road, track or water (lead ruling on #90: the
-    // validator only approximates this, so the loader is the authority).
-    for (const FeatureEntry& f : features) {
+    // validator only approximates this, so the loader is the authority), nor share a cell (buildings.md 1,
+    // 18 item 1: a cell belongs to at most one building).
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> buildingCells; // (y * cells + x, feature index)
+    for (std::uint32_t k = 0; k < features.size(); ++k) {
+        const FeatureEntry& f = features[k];
         const bool building = f.type == Feature::Building;
         const std::vector<CellXY> marked = building ? polygonCells(f.shape, cells) : lineCells(f.shape);
         if (building && marked.empty()) r.fail("features", "building '" + f.id + "' covers no cell centre");
+        if (building)
+            for (const CellXY c : marked)
+                buildingCells.emplace_back(std::uint64_t(c.y) * cells + std::uint64_t(c.x), k);
         for (const CellXY c : marked) {
             const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
             const TerrainClass ground = grid->terrainAt(x, y);
@@ -543,6 +549,22 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
             if (featurePriority(f.type) > featurePriority(grid->featureAt(x, y)))
                 grid->setFeature(x, y, f.type);
         }
+    }
+    // Sorted by cell, then feature index: a shared cell is two neighbours. One report per pair of buildings,
+    // at its first shared cell in row order (y, then x), as tools/data/map_checks.py words it. The cell list
+    // is bounded by kMaxRasterWork (counted above); reports stop at kMaxOverlapReports so a hostile file with
+    // thousands of overlapping pairs costs neither a quadratic scan nor a huge error list.
+    constexpr std::size_t kMaxOverlapReports = 10;
+    std::sort(buildingCells.begin(), buildingCells.end());
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> reported;
+    for (std::size_t i = 1; i < buildingCells.size() && reported.size() < kMaxOverlapReports; ++i) {
+        const auto [cell, b] = buildingCells[i];
+        const auto [prevCell, a] = buildingCells[i - 1];
+        if (cell != prevCell || a == b) continue; // a == b: rule P never gives a cell twice; defensive
+        if (std::find(reported.begin(), reported.end(), std::pair{a, b}) != reported.end()) continue;
+        reported.emplace_back(a, b);
+        r.fail("features", "buildings '" + features[a].id + "' and '" + features[b].id + "' share cell (" +
+                               std::to_string(cell % cells) + ", " + std::to_string(cell / cells) + ")");
     }
     if (!out.errors.empty()) return out;
 

@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "simcore/building.h"
 #include "simcore/command.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
@@ -26,6 +27,7 @@ namespace simcore {
 inline constexpr std::uint32_t kNoSoldier = UINT32_MAX;
 
 struct ScenarioSide; // map.h
+struct MapBuilding;  // map.h
 
 struct Squad {
     PlayerId owner = 0;
@@ -213,6 +215,10 @@ struct WorldConfig {
     // constructed (pass &LoadedScenario::sides). Null or empty = no zones (tests, --demo, benchmarks), hashed
     // as before.
     const std::vector<ScenarioSide>* sides = nullptr;
+    // The map's buildings (#225, buildings.md 3): pass &LoadedMap::buildings with that map's grid. Not owned;
+    // read only while the World is constructed (the table it builds is static map data, not hashed state).
+    // Ignored without a grid. Null or empty = no buildings (tests, --demo, benchmarks).
+    const std::vector<MapBuilding>* buildings = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). Spacing in metres; wide enough that area fire does not catch the whole squad.
@@ -365,6 +371,18 @@ class World {
     // map or without a grid. The squad fields are on squads().
     std::vector<SmokeCloudView> smokeClouds() const;
     Scalar smokeDensity(CellXY c) const;
+
+    // Buildings (#225, buildings.md 3 and 12), pure reads. Buildings b = 0 .. buildingCount() - 1 in map file
+    // order; none without a grid or WorldConfig::buildings. buildingAt(c): the building whose cell c is, or
+    // nullopt. Floors and capacity are static (buildings.md 1); buildingInfo(b) also has b's cells, facade
+    // and door cells. Occupants and owner are 0 / nullopt until the garrison order exists (S2, #201).
+    std::uint32_t buildingCount() const { return buildings_.count(); }
+    std::optional<std::uint32_t> buildingAt(CellXY c) const { return buildings_.at(c); }
+    std::int32_t buildingFloors(std::uint32_t b) const { return buildings_[b].floors; }
+    std::int32_t buildingCapacity(std::uint32_t b) const { return buildings_[b].capacity; }
+    const BuildingInfo& buildingInfo(std::uint32_t b) const { return buildings_[b]; }
+    std::uint32_t buildingOccupants(std::uint32_t) const { return 0; }
+    std::optional<PlayerId> buildingOwner(std::uint32_t) const { return std::nullopt; }
 
     // Re-run a recorded match from scratch to `untilTick`.
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
@@ -563,6 +581,7 @@ class World {
         std::vector<CellXY> cells;
     };
     std::vector<ZoneSide> zones_;
+    BuildingTable buildings_; // #225: static, built once from WorldConfig::buildings
     std::uint64_t zonesHash_ = 0;
     bool hasZones_ = false;
 
