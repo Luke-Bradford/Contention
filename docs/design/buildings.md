@@ -480,8 +480,8 @@ rates use 20,000 trials. Where a test needs an impact at an exact point it uses 
 | Reference runs | no reference run sends `Garrison`: behaviour unchanged; the new state changes every reference hash once (S2) and the `garrison` block the data hash (S1) |
 
 ## 17. Not in M1 (later issues)
-Building damage, collapse and rubble (designed in §19, #267: built after S3); holes blown by breaching
-charges (they join §19.3 when built); repair and clearing rubble (engineers; state 5); door data in maps; clearing
+Building damage, collapse and rubble (designed in §19, #267: built after S3); breaching charges (designed in
+`engineers.md` §6, §9, #326: damage points and an inside burst, no hole); repair and clearing rubble (engineers; state 5); door data in maps; clearing
 a building room by room (assault, grenades, flamethrowers); enemy squads inside the same building;
 spawning a scenario force inside a building (a `garrison` field on `forces`, design follow-up); the
 opponent AI using buildings (`opponent-ai.md` follow-up); vehicles parking inside or behind buildings
@@ -565,8 +565,8 @@ lastDamager(b) = (firer, W)                           (transient, this tick only
 ```
 A burst outside the footprint, even against the wall, adds nothing (the wall shields the house as it
 shields the men, `indirect-fire.md` §5.2). Small arms, MGs, autocannon, ATGMs and AP shot add nothing
-(holes, not structure; fun first: only HE knocks houses down). The breaching charge (`he.not_yet`) joins
-`structure_per_hit` when it is built. **No RNG draw**: points are fixed per hit.
+(holes, not structure; fun first: only HE knocks houses down). The breaching charge adds its own
+`breach.building_points` (30) through this code (`engineers.md` §6, #326; not built). **No RNG draw**: points are fixed per hit.
 
 **The state** is recomputed only in the damage step (§19.5): `state(D)` = the highest k with
 `100 × D ≥ min_pct_k × SP` (integers; exact). It never goes down in a battle. So every rule in step 5 of a
