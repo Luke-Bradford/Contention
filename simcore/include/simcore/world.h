@@ -563,6 +563,9 @@ class World {
     // nothing).
     std::uint32_t carrierSeats(std::uint32_t s) const;
     std::uint32_t carrierPassengers(std::uint32_t s) const;
+    // squadIsRider(s): every living member is infantry or engineer class, or generic (1 "rider"; the
+    // opponent AI's pairing test, 12). False without combat rules.
+    bool squadIsRider(std::uint32_t s) const { return rules_ && isRider(squads_[s]); }
     SquadMount squadMount(std::uint32_t s) const {
         const Squad& q = squads_[s];
         return {q.mountState, q.mountCarrier};

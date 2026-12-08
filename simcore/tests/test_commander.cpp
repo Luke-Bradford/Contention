@@ -239,6 +239,9 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.secondWaveMinSquads == 1); // #347: section 5.6's numbers
     CHECK(n.pressSpentMinMen == 2);
     CHECK(n.stalemateAfterS == doctest::Approx(600.0)); // #361: section 5.6's stalemate clock
+    CHECK(n.rideMaxM == doctest::Approx(150.0));        // #401: transport.md 2's ai keys
+    CHECK(n.rideMinM == doctest::Approx(200.0));
+    CHECK(n.rideWaitS == doctest::Approx(90.0));
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -249,11 +252,12 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     // ...but it is in Commander::stateHash.
     CHECK(Commander(1, other.combat->ai.levels[0].second, 1).stateHash() !=
           Commander(1, normal(), 1).stateHash());
-    for (Scalar AiLevel::* f :
-         {&AiLevel::dischargerAtM, &AiLevel::dischargerBackM, &AiLevel::stalemateAfterS}) {
+    for (Scalar AiLevel::* f : {&AiLevel::dischargerAtM, &AiLevel::dischargerBackM, &AiLevel::stalemateAfterS,
+                                &AiLevel::rideMaxM, &AiLevel::rideMinM, &AiLevel::rideWaitS}) {
         AiLevel lv = normal();
         lv.*f += 1;
         CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
+        CHECK_FALSE(Commander::loadSnapshot(Commander(1, normal(), 1).saveSnapshot(), lv));
     }
     {
         AiLevel lv = normal(); // #361: a save made under another stalemate clock refuses to load
@@ -317,6 +321,15 @@ TEST_CASE("ai: a bad ai block is a load error") {
                    "ai.levels.normal: missing 'stalemate_after_s'"));
     CHECK(hasError(withReplaced("\"second_wave_min_squads\": 1,", ""),
                    "ai.levels.normal: missing 'second_wave_min_squads'"));
+    // #401: the three ride keys (transport.md 2) are required and range-checked.
+    CHECK(hasError(withReplaced("\"ride_max_m\": 150.0,", ""), "ai.levels.normal: missing 'ride_max_m'"));
+    CHECK(hasError(withReplaced("\"ride_min_m\": 200.0,", ""), "ai.levels.normal: missing 'ride_min_m'"));
+    CHECK(hasError(withReplaced("\"ride_wait_s\": 90.0", "\"x_ride_wait_s\": 90.0"),
+                   "ai.levels.normal: missing 'ride_wait_s'"));
+    CHECK(hasError(withReplaced("\"ride_max_m\": 150.0", "\"ride_max_m\": -1"),
+                   "ai.levels.normal.ride_max_m: must be between 0 and 100000"));
+    CHECK(hasError(withReplaced("\"ride_wait_s\": 90.0", "\"ride_wait_s\": 3601"),
+                   "ai.levels.normal.ride_wait_s: must be between 0 and 3600 seconds"));
 }
 
 TEST_CASE("ai: cadence offsets and the seeded Rng") {
@@ -1609,4 +1622,383 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
     // real regressions measured so far (stage_m 150, #208 dischargers variant (a)) each fail 2 or more of 20
     // seeds, so one match in 20 still catches them.
     CHECK(overShare <= 2);
+}
+
+// ---- Transport: the AI rides line squads to the stage line (#401, transport.md 12, tests 15 T-AI-TRN)
+// ------
+
+namespace {
+
+constexpr Tick kNoTick = UINT32_MAX;
+
+// transport.md 15: open plain (no grid), one neutral point Q, AI player 1.
+// - Squad 0: player 0's unarmed generic soldier far away (never spotted; keeps the match running).
+// - Squad 1: an edp_apc (8 seats) at (500, 0).
+// - Squad 2: an edp_rifle_squad (8 men) at `rider`, by default (500, -40): a 40 m walk, boarded in about 17
+// s. The ride_wait_s cases below set the distance and the level explicitly.
+struct Ride {
+    static constexpr std::uint32_t kCarrier = 1, kRider = 2;
+    VictoryConfig vc;
+    std::unique_ptr<Match> m;
+    Tick mounted = kNoTick, dismounted = kNoTick; // the step (tick) of the rider's event
+    std::uint32_t mounts = 0;
+
+    // One Match::step, noting the rider's Mounted / Dismounted.
+    void step() {
+        const Tick t = m->world.tick();
+        m->step();
+        for (const auto& e : m->world.events()) {
+            if (e.squad != kRider) continue;
+            if (e.type == CombatEventType::Mounted) {
+                mounted = t;
+                ++mounts;
+            }
+            if (e.type == CombatEventType::Dismounted) dismounted = t;
+        }
+    }
+    void run(Tick until) {
+        while (m->world.tick() < until)
+            step();
+    }
+    MountState state() const { return m->world.squadMount(kRider).state; }
+    Vec2 carrierPos() const { return m->world.soldierPosition(m->world.squads()[kCarrier].members.front()); }
+    std::vector<Logged> sent(std::uint32_t squad, CommandType type) const {
+        std::vector<Logged> out;
+        for (const auto& l : m->commandsFor(squad))
+            if (l.cmd.type == type) out.push_back(l);
+        return out;
+    }
+};
+
+std::unique_ptr<Ride> ride(Vec2 q, Vec2 rider = {500, -40}, const AiLevel& level = normal()) {
+    auto r = std::make_unique<Ride>();
+    r->vc = points({point("Q", q, std::nullopt)});
+    r->m = std::make_unique<Match>(WorldConfig{.seed = 1, .data = &tables(), .victory = &r->vc});
+    r->m->world.submit(spawn(0, {3000, 3000}, kNoUnitType));
+    r->m->world.submit(spawn(1, {500, 0}, unit("edp_apc")));
+    r->m->world.submit(spawn(1, rider, unit("edp_rifle_squad")));
+    r->m->addCommander(1, level);
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-TRN-1 the carrier picks up the line squad, rides to its stage goal and lets it out") {
+    auto r = ride({500, 700});
+    Match& m = *r->m;
+    Tick halted = kNoTick, firstMoveThink = kNoTick;
+    Vec2 rideGoal{};
+    std::optional<Vec2> atDismount;
+    std::vector<std::uint8_t> saved; // a snapshot mid-ride (Aboard, carrier driving)
+    std::vector<std::uint8_t> savedAi, savedWorld;
+    while (m.world.tick() < 6000) {
+        const std::size_t before = m.log.size();
+        r->step();
+        for (std::size_t k = before; k < m.log.size(); ++k) {
+            const Logged& l = m.log[k];
+            if (l.cmd.squad != Ride::kCarrier) continue;
+            if (l.cmd.type == CommandType::Move && firstMoveThink == kNoTick) {
+                firstMoveThink = l.think;
+                const AiSquadIntent* ri = intentOf(m.commanders[0], Ride::kRider);
+                REQUIRE(ri);
+                REQUIRE(ri->hasGoal);
+                rideGoal = ri->goal; // the rider's stage goal (no point near it: no stand-off)
+                CHECK(l.cmd.target == ri->goal);
+                CHECK(l.cmd.pace == MovePace::Normal);
+            }
+            if (l.cmd.type == CommandType::Dismount && !atDismount) atDismount = r->carrierPos();
+        }
+        const Squad& c = m.world.squads()[Ride::kCarrier];
+        if (firstMoveThink != kNoTick && halted == kNoTick && m.world.tick() > firstMoveThink + 21 &&
+            !c.moving && !m.world.squadPathPending(Ride::kCarrier))
+            halted = m.world.tick();
+        if (savedWorld.empty() && r->state() == MountState::Aboard && c.moving) {
+            savedWorld = m.world.saveSnapshot();
+            savedAi = m.commanders[0].saveSnapshot();
+        }
+    }
+    // First think (tick 20 for player 1): Mount, rider -> carrier, pace fast.
+    const auto riderCmds = m.commandsFor(Ride::kRider);
+    REQUIRE_FALSE(riderCmds.empty());
+    CHECK(riderCmds[0].think == 20);
+    CHECK(riderCmds[0].cmd.type == CommandType::Mount);
+    CHECK(riderCmds[0].cmd.targetSquad == Ride::kCarrier);
+    CHECK(riderCmds[0].cmd.pace == MovePace::Fast);
+    REQUIRE(r->mounted != kNoTick);
+    // The carrier gets nothing until Mounted; then the ride Move at the first think after it.
+    for (const auto& l : m.commandsFor(Ride::kCarrier))
+        CHECK(l.think > r->mounted);
+    REQUIRE(firstMoveThink != kNoTick);
+    CHECK(firstMoveThink < r->mounted + 1 + 40);
+    CHECK(length(rideGoal - Vec2{500, -40}) >= 200);
+    // Dismount once, to the carrier, at the first think after it halted at the ride goal.
+    const auto dismounts = r->sent(Ride::kCarrier, CommandType::Dismount);
+    REQUIRE(dismounts.size() == 1);
+    REQUIRE(halted != kNoTick);
+    CHECK(dismounts[0].think >= halted);
+    CHECK(dismounts[0].think < halted + 40);
+    REQUIRE(atDismount);
+    CHECK(near(*atDismount, rideGoal, normal().reissueM));
+    // The rider got nothing between the Mount and Dismounted, then a Move (its stage goal or slot).
+    REQUIRE(r->dismounted != kNoTick);
+    bool moved = false;
+    for (std::size_t k = 1; k < riderCmds.size(); ++k) {
+        CHECK(riderCmds[k].think > r->dismounted);
+        moved = moved || riderCmds[k].cmd.type == CommandType::Move;
+    }
+    CHECK(moved);
+    // One ride per carrier per match.
+    CHECK(r->sent(Ride::kRider, CommandType::Mount).size() == 1);
+    CHECK(r->mounts == 1);
+
+    // transport.md 15 T-TRN-12 / T-SLICE: a save taken mid-ride loads and plays on to the same hashes.
+    REQUIRE_FALSE(savedWorld.empty());
+    auto w2 = World::loadSnapshot(savedWorld, WorldConfig{.seed = 1, .data = &tables(), .victory = &r->vc});
+    REQUIRE(w2);
+    auto c2 = Commander::loadSnapshot(savedAi, normal());
+    REQUIRE(c2);
+    while (w2->tick() < 6000) {
+        c2->update(*w2);
+        w2->step();
+    }
+    CHECK(w2->stateHash() == m.world.stateHash());
+    CHECK(c2->stateHash() == m.commanders[0].stateHash());
+}
+
+TEST_CASE("ai: T-AI-TRN-2 a short walk is not worth the ride; ride_max_m 0 turns riding off") {
+    SUBCASE("Q at (500, 250): the stage goal is under ride_min_m away, no Mount") {
+        auto r = ride({500, 250});
+        r->run(1200);
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).empty());
+        CHECK_FALSE(r->sent(Ride::kRider, CommandType::Move).empty()); // it walks
+    }
+    SUBCASE("isolation: T-AI-TRN-1's set-up with ride_max_m 0") {
+        AiLevel lv = normal();
+        lv.rideMaxM = 0;
+        auto r = ride({500, 700}, {500, -40}, lv);
+        r->run(1200);
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).empty());
+        CHECK_FALSE(r->sent(Ride::kRider, CommandType::Move).empty());
+    }
+    SUBCASE("a squad farther than ride_max_m from the carrier walks") {
+        // (Walking north it later passes the carrier and may be paired then, as the rule says.)
+        auto r = ride({500, 700}, {500, -200});
+        r->run(60);
+        const auto cmds = r->m->commandsFor(Ride::kRider);
+        REQUIRE_FALSE(cmds.empty());
+        CHECK(cmds[0].think == 20);
+        CHECK(cmds[0].cmd.type == CommandType::Move);
+    }
+}
+
+TEST_CASE("ai: T-AI-TRN-3 an enemy seen within careful_within_m of the carrier: get out now") {
+    auto r = ride({500, 700});
+    Match& m = *r->m;
+    // Ride until the carrier is driving with the squad aboard, then put an enemy rifle squad (hold fire) 250
+    // m east of it.
+    r->run(1); // tick 0: the spawns (squads() is empty before)
+    while (m.world.tick() < 4000 &&
+           !(r->state() == MountState::Aboard && m.world.squads()[Ride::kCarrier].moving))
+        r->step();
+    REQUIRE(r->state() == MountState::Aboard);
+    const Vec2 at = r->carrierPos() + Vec2{250, 0};
+    const Tick t = m.world.tick();
+    m.world.submit(spawn(0, at, unit("edp_rifle_squad"), 1, t));
+    r->step(); // the spawn
+    REQUIRE(m.world.squads().size() == 4);
+    m.world.submit({.tick = t + 1,
+                    .player = 0,
+                    .type = CommandType::SetFireMode,
+                    .squad = 3,
+                    .fireMode = FireMode::HoldFire});
+    Tick contact = kNoTick; // the first think that knows a fresh contact within 300 m of the carrier
+    while (m.world.tick() < t + 2000 && r->sent(Ride::kCarrier, CommandType::Dismount).empty()) {
+        const Tick now = m.world.tick();
+        r->step();
+        if (contact != kNoTick || now % 40 != 20) continue;
+        for (const auto& c : m.commanders[0].intent().contacts)
+            if (c.seen == now && length(c.pos - r->carrierPos()) <= normal().carefulWithinM) contact = now;
+    }
+    const auto d = r->sent(Ride::kCarrier, CommandType::Dismount);
+    REQUIRE(d.size() == 1);
+    REQUIRE(contact != kNoTick);
+    CHECK(d[0].think == contact);
+    // It got out short of the ride goal (the stage goal is 200 m from Q, far north).
+    CHECK(r->carrierPos().y < 450);
+}
+
+TEST_CASE("ai: T-AI-TRN-4 a pinned rider falls back and the pair is released; a pinned squad is not paired") {
+    const auto pin = [](World& w) {
+        for (const auto i : w.squads()[Ride::kRider].members)
+            WorldTestAccess::setSuppression(w, i, 70, SuppressionState::Pinned, 0, Vec2{500, 300});
+        WorldTestAccess::setSmokeCharges(w, Ride::kRider, 0); // R2 falls back at once (no smoke first)
+    };
+    SUBCASE("pinned on the walk") {
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(41); // tick 40: the Mount ran
+        REQUIRE(r->state() == MountState::Approaching);
+        pin(m.world);
+        r->run(9000);
+        const auto cmds = m.commandsFor(Ride::kRider);
+        REQUIRE(cmds.size() >= 2);
+        CHECK(cmds[0].cmd.type == CommandType::Mount);
+        CHECK(cmds[1].cmd.type == CommandType::FallBack); // R2 at the next think
+        CHECK(cmds[1].think == 60);
+        // Released at the think after (state None): from then on R4 / R5 run for it again, and it walks.
+        CHECK(std::any_of(cmds.begin(), cmds.end(),
+                          [](const Logged& l) { return l.cmd.type == CommandType::Move; }));
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).size() == 1); // never paired again
+        CHECK(r->mounts == 0);
+        // The carrier follows 5.5 (waits for the first arrival, then drives to S).
+        CHECK_FALSE(r->sent(Ride::kCarrier, CommandType::Move).empty());
+    }
+    SUBCASE("already pinned at the first think: not paired") {
+        auto r = ride({500, 700});
+        r->run(20); // the first think is at 20 (suppression decays: pin on the tick before)
+        pin(r->m->world);
+        r->run(400);
+        // R2 falls it back at the first think; no Mount then (once rested it may be paired, as the rule
+        // says).
+        CHECK(r->m->commandsFor(Ride::kRider).front().cmd.type == CommandType::FallBack);
+        for (const auto& l : r->sent(Ride::kRider, CommandType::Mount))
+            CHECK(l.think > 20);
+    }
+}
+
+TEST_CASE("ai: transport.md 12 release after ride_wait_s, immobilised and no-plan dismounts") {
+    SUBCASE("ride_wait_s: a squad still Approaching after the wait is released, one inside it boards") {
+        // 130 m from the carrier (inside ride_max_m 150): about 60 s on foot at fast pace. Fixture levels
+        // with ride_wait_s 30 (released on the walk) and 120 (boards), whatever the data's value.
+        AiLevel lv = normal();
+        lv.rideWaitS = 30;
+        auto r = ride({500, 700}, {500, -130}, lv);
+        r->run(3000);
+        const auto mounts = r->sent(Ride::kRider, CommandType::Mount);
+        REQUIRE(mounts.size() == 1);
+        CHECK(r->mounts == 0);
+        // #455: the release think (the first at or after pairing + 600 ticks) sends it Stop, which cancels
+        // the Mount, and R5 its stage Move.
+        const auto stops = r->sent(Ride::kRider, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think >= mounts[0].think + 600);
+        CHECK(stops[0].think < mounts[0].think + 640);
+        bool walked = false;
+        for (const auto& l : r->sent(Ride::kRider, CommandType::Move)) {
+            CHECK(l.think >= mounts[0].think + 600);
+            walked = true;
+        }
+        CHECK(walked);
+        // The same with ride_wait_s 120: it boards and rides.
+        lv.rideWaitS = 120;
+        auto r2 = ride({500, 700}, {500, -130}, lv);
+        r2->run(3000);
+        CHECK(r2->mounts == 1);
+    }
+    SUBCASE("immobilised while boarding: Dismount at the first think it is aboard, never a Move") {
+        // Immobilised before its ride Move, so the carrier is not "arrived at its ride goal" (no Move yet):
+        // only the immobilised rule gets the squad out.
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(1); // tick 0: the spawns (squads() is empty before)
+        while (m.world.tick() < 4000 && r->state() != MountState::Boarding)
+            r->step();
+        REQUIRE(r->state() == MountState::Boarding);
+        WorldTestAccess::setVehicleDamage(m.world, m.world.squads()[Ride::kCarrier].members.front(), true,
+                                          false, 0);
+        while (m.world.tick() < 4000 && r->sent(Ride::kCarrier, CommandType::Dismount).empty())
+            r->step();
+        REQUIRE(r->mounted != kNoTick);
+        const auto d = r->sent(Ride::kCarrier, CommandType::Dismount);
+        REQUIRE(d.size() == 1);
+        CHECK(d[0].think > r->mounted);
+        CHECK(d[0].think <= r->mounted + 40);
+        CHECK(r->sent(Ride::kCarrier, CommandType::Move).empty());
+    }
+    SUBCASE("a rider with men aboard gets no R2: pinned while dismounting, no FallBack") {
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(1);
+        while (m.world.tick() < 6000 && r->state() != MountState::Dismounting)
+            r->step();
+        REQUIRE(r->state() == MountState::Dismounting);
+        const Tick t = m.world.tick();
+        for (const auto i : m.world.squads()[Ride::kRider].members)
+            WorldTestAccess::setSuppression(m.world, i, 70, SuppressionState::Pinned, t, Vec2{500, 700});
+        while (m.world.tick() < t + 2000 && r->dismounted == kNoTick)
+            r->step();
+        REQUIRE(r->dismounted != kNoTick);
+        REQUIRE(r->dismounted > t + 40); // at least one think saw it pinned with men aboard
+        for (const auto& l : m.commandsFor(Ride::kRider))
+            if (l.think <= r->dismounted) CHECK(l.cmd.type != CommandType::FallBack);
+    }
+    SUBCASE("the plan goes to Assault during the ride: Dismount at that think") {
+        // A second line squad (3), 200 m from the carrier (not paired), is put on its stage goal at once: it
+        // arrives first, and regroup_s later the plan goes to Assault while the rider is still aboard.
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        constexpr std::uint32_t kWalker = 3;
+        m.world.submit(spawn(1, {300, -40}, unit("edp_rifle_squad")));
+        r->run(41); // the think at 20 sent the walker its stage Move, which ran at 40
+        const AiSquadIntent* wi = intentOf(m.commanders[0], kWalker);
+        REQUIRE(wi);
+        REQUIRE(wi->hasGoal);
+        for (const auto i : m.world.squads()[kWalker].members)
+            WorldTestAccess::place(m.world, i, wi->goal);
+        Tick assault = kNoTick;
+        MountState atAssault = MountState::None;
+        while (m.world.tick() < 3000 && assault == kNoTick) {
+            const Tick now = m.world.tick();
+            const MountState before = r->state();
+            r->step();
+            if (m.commanders[0].intent().plan.phase == AiPhase::Assault) {
+                assault = now;
+                atAssault = before;
+            }
+        }
+        REQUIRE(assault != kNoTick);
+        REQUIRE(atAssault == MountState::Aboard);
+        const auto d = r->sent(Ride::kCarrier, CommandType::Dismount);
+        REQUIRE(d.size() == 1);
+        CHECK(d[0].think == assault);
+    }
+    SUBCASE("the rider spent on the walk: released, and the carrier is never paired again") {
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(41);
+        REQUIRE(r->state() == MountState::Approaching);
+        const auto& men = m.world.squads()[Ride::kRider].members;
+        for (std::size_t k = 0; k < 6; ++k) // 2 of 8 left: spent (spent_frac 0.34)
+            WorldTestAccess::kill(m.world, men[k]);
+        r->run(2000);
+        // Released at the next think (job Spent): #455's Stop cancels the Mount (it does not board) and the
+        // carrier is never paired again.
+        const auto stops = r->sent(Ride::kRider, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think == 60);
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).size() == 1);
+        CHECK(r->mounts == 0);
+        CHECK(r->state() == MountState::None);
+    }
+    SUBCASE("#455: a carrier paired while driving is stopped; a stopped one is sent nothing") {
+        auto r = ride({500, 700});
+        Match& m = *r->m;
+        r->run(1);
+        // The test plays player 1's hand: drive the carrier north from tick 1 (no AI order yet).
+        m.world.submit({.tick = 1,
+                        .player = 1,
+                        .type = CommandType::Move,
+                        .squad = Ride::kCarrier,
+                        .target = {500, 400}});
+        r->run(20);
+        REQUIRE(m.world.soldierSpeed(m.world.squads()[Ride::kCarrier].members.front()) >
+                tables().combat->transport.rampMaxSpeedMps);
+        r->run(3000);
+        const auto stops = r->sent(Ride::kCarrier, CommandType::Stop);
+        REQUIRE(stops.size() == 1);
+        CHECK(stops[0].think == 20);
+        CHECK(r->sent(Ride::kRider, CommandType::Mount).front().think == 20);
+        CHECK(r->mounts == 1); // it then boards
+        // T-AI-TRN-1's carrier was stopped at pairing: no Stop there (its first order is the ride Move).
+    }
 }
