@@ -290,7 +290,10 @@ std::uint64_t levelFingerprint(const AiLevel& l) {
                            l.assaultRatioCurve[1],
                            l.threatCostCurve[0],
                            l.threatCostCurve[1],
-                           l.stalemateAfterS})
+                           l.stalemateAfterS,
+                           l.rideMaxM,
+                           l.rideMinM,
+                           l.rideWaitS})
         h.add(x);
     for (const std::int32_t x : {l.homeGuardSquads, l.holdersPerPoint, l.reinforceSquads,
                                  l.minSquadsEnemyPoint, l.secondWaveMinSquads, l.pressSpentMinMen})
@@ -888,6 +891,9 @@ void Commander::save(SnapshotWriter& out) const {
         out.boolean(m.running);
         out.u32(m.restUntil);
         out.boolean(m.smoked);
+        out.u32(m.rider);
+        out.u32(m.pairedAt);
+        out.boolean(m.rideDone);
     }
     out.count(points_.size());
     for (const PointMemo& p : points_) {
@@ -955,7 +961,7 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
     readRng(in, c.rng_);
     constexpr auto kMaxJob = static_cast<std::uint8_t>(AiJob::Idle);
     constexpr auto kMaxPhase = static_cast<std::uint8_t>(AiPhase::Assault);
-    c.memo_.assign(in.count(27), Memo{});
+    c.memo_.assign(in.count(36), Memo{});
     for (Memo& m : c.memo_) {
         m.owned = in.boolean();
         m.job = in.enumU8<AiJob>(kMaxJob);
@@ -968,7 +974,12 @@ std::optional<Commander> Commander::load(SnapshotReader& in, const AiLevel& leve
         m.running = in.boolean();
         m.restUntil = in.u32();
         m.smoked = in.boolean();
+        m.rider = in.u32();
+        m.pairedAt = in.u32();
+        m.rideDone = in.boolean();
     }
+    for (const Memo& m : c.memo_) // a rider is one of the commander's own squads
+        in.require(m.rider == kNoSquad || (m.rider < c.memo_.size() && c.memo_[m.rider].owned));
     c.points_.assign(in.count(10), PointMemo{});
     for (PointMemo& p : c.points_) {
         p.seen = in.boolean();

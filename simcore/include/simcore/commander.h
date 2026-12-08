@@ -197,6 +197,11 @@ class Commander {
         bool running = false;          // R1: broken or falling back at the last think (or a FallBack sent)
         Tick restUntil = 0;            // R4
         bool smoked = false;           // 6.2: a pinned squad off its point threw smoke at its last think
+        // Transport (transport.md 12, #401), used on carrier squads only: the squad it carries (kNoSquad =
+        // none), the think it was paired, and whether its one ride of the match is over.
+        std::uint32_t rider = kNoSquad;
+        Tick pairedAt = 0;
+        bool rideDone = false;
     };
 
     struct PointMemo {
@@ -250,6 +255,14 @@ class Commander {
     void computeGoals(const World& w, bool vehiclesWait);
     // True on the think the plan goes Stage -> Assault (5.3); section 7's mortar smoke fires at that think.
     bool updatePhase(const World& w, bool vehiclesWait);
+    // transport.md 12: release, pair and ride for each carrier (after updatePhase, before tactics).
+    void rideStep(World& world);
+    // The carrier squad whose rider `s` is, or kNoSquad.
+    std::uint32_t carrierOf(std::uint32_t s) const;
+    // 5.5's stand-off: `goal` moved out to vehicle_standoff_m from the first point not owned by P it is near.
+    Vec2 standOff(const World& w, Vec2 goal) const;
+    // 6.1's R2 measure: mean suppression over the living suppressible members (0 without combat rules).
+    Scalar meanSuppression(const World& w, std::uint32_t s) const;
     void tactics(World& world, bool assaultStarted);
 
     Scalar known(Vec2 q, Scalar r, bool freshOnly) const;

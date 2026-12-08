@@ -1305,7 +1305,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                                                       {"regroup_s", &AiLevel::regroupS},
                                                       {"max_wait_s", &AiLevel::maxWaitS},
                                                       {"rest_s", &AiLevel::restS},
-                                                      {"stalemate_after_s", &AiLevel::stalemateAfterS}};
+                                                      {"stalemate_after_s", &AiLevel::stalemateAfterS},
+                                                      {"ride_wait_s", &AiLevel::rideWaitS}};
             static constexpr std::pair<const char*, Scalar AiLevel::*> kNumbers[] = {
                 {"aggression", &AiLevel::aggression},
                 {"threat_radius_m", &AiLevel::threatRadiusM},
@@ -1322,7 +1323,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 {"face_min_cos", &AiLevel::faceMinCos},
                 {"reissue_m", &AiLevel::reissueM},
                 {"discharger_at_m", &AiLevel::dischargerAtM},
-                {"discharger_back_m", &AiLevel::dischargerBackM}};
+                {"discharger_back_m", &AiLevel::dischargerBackM},
+                {"ride_max_m", &AiLevel::rideMaxM},
+                {"ride_min_m", &AiLevel::rideMinM}};
             static constexpr std::pair<const char*, std::int32_t AiLevel::*> kCounts[] = {
                 {"home_guard_squads", &AiLevel::homeGuardSquads},
                 {"holders_per_point", &AiLevel::holdersPerPoint},
