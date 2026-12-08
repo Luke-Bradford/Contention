@@ -41,9 +41,13 @@ public:
 	static constexpr const TCHAR* DefaultMap = TEXT("greybox_01");
 	static constexpr const TCHAR* DefaultScenario = TEXT("demo");
 	static constexpr const TCHAR* PlainMap = TEXT("plain");
+	// The open plain with no forces at all (#461): for model, pose and material checks on the look-dev level
+	// (/Game/Maps/LookDev, tools/unreal/setup_lookdev_map.py), so they do not load a battle.
+	static constexpr const TCHAR* LookDevMap = TEXT("lookdev");
 
 	// Loads data/ and, seed 1, either map data/maps/<MapId>/map.json with the forces of its scenario_<Scenario>.json
-	// (as `simcli --map-file ... --scenario ...`), or for MapId `plain` the demo skirmish (as `simcli --demo 1`).
+	// (as `simcli --map-file ... --scenario ...`), or for MapId `plain` the demo skirmish (as `simcli --demo 1`), or for
+	// MapId `lookdev` the open plain with nobody on it.
 	// Returns false and logs why if anything does not load; the running battle, if any, is then left as it was. On
 	// success the old battle and map views are destroyed (they read the data being replaced).
 	bool StartBattle(const FString& MapId, const FString& ScenarioName);
