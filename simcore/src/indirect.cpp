@@ -34,18 +34,17 @@ const HeWeaponRule* World::indirectRule(const Squad& s) const {
     return w && w->delivery == HeDelivery::Indirect ? w : nullptr;
 }
 
-// 1 "observed": some living ground soldier o of the side has distance(o, P) <= spot_range_m of its class and
+// 1 "observed": some living ground soldier o of the side has distance(o, P) <= its eye (combat.md 2.6) and
 // opacity(cell(o), cell(P)) < 1. Suppression, posture, signature and concealment do not apply. An elevated
-// observer (buildings.md 7.2) counts out to spot_range_m x elevated_spot_mult with elevated LOS.
+// observer (buildings.md 7.2) counts out to eye x elevated_spot_mult with elevated LOS.
 bool World::observed(PlayerId side, Vec2 p) const {
     const CellXY pc = cellOf(p);
     for (std::uint32_t o = 0; o < posX_.size(); ++o) {
         if (owner_[o] != side || hp_[o] <= 0 || aboard(o)) continue; // transport.md 6: passengers see nothing
-        const ClassSight& eye = rules_->classSight(classOf(o));
-        if (eye.air) continue;
+        if (rules_->classSight(classOf(o)).air) continue;
         const Vec2 at = soldierPosition(o);
         const bool up = elevated(o);
-        const Scalar range = up ? eye.spotRangeM * rules_->garrison.elevatedSpotMult : eye.spotRangeM;
+        const Scalar range = soldierEye(o); // combat.md 2.6: the unit's optics count for the mortar too
         if (lengthSq(p - at) > range * range) continue;
         if (sightOpacity(cellOf(at), pc, up) < Scalar(1)) return true;
     }

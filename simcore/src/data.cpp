@@ -1368,6 +1368,37 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         if (!a.defaultLevel.empty() && !a.level(a.defaultLevel))
             r.fail("ai.default_level", "'" + a.defaultLevel + "' is not an entry of ai.levels");
     }
+    // optics (#423, combat.md 2.6, 2.8 T-OPT-5). The block is optional: absent = no unit listed. The schema's
+    // shape and ranges are checked here too (the World multiplies ranges by these numbers). The unit ids are
+    // checked across files by checkOpticsUnits(), once units.csv is loaded as well.
+    if (const JsonValue* op = doc->find("optics")) {
+        if (op->kind != JsonValue::Kind::Object) {
+            r.fail("optics", "must be an object");
+        } else if (const JsonValue* un = r.object(*op, "units", "optics")) {
+            for (const auto& [id, entry] : un->members) {
+                const std::string path = "optics.units." + id;
+                if (entry.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                for (const auto& member : entry.members)
+                    if (member.first != "spot_range_m" && member.first != "stationary_posture")
+                        r.fail(path, "unknown key '" + member.first + "'");
+                OpticsUnit u{
+                    .id = id, .spotRangeM = r.number(entry, "spot_range_m", path), .stationaryPosture = {}};
+                // Written as !(inside) so that a NaN fails too.
+                if (entry.find("spot_range_m") && !(u.spotRangeM > 0 && u.spotRangeM <= 2000))
+                    r.fail(path + ".spot_range_m", "must be above 0 and at most 2000");
+                if (entry.find("stationary_posture")) {
+                    const Scalar still = r.number(entry, "stationary_posture", path);
+                    if (!(still > 0 && still <= 1))
+                        r.fail(path + ".stationary_posture", "must be above 0 and at most 1");
+                    u.stationaryPosture = still;
+                }
+                c.optics.units.push_back(std::move(u));
+            }
+        }
+    }
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -1460,7 +1491,23 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
         }
         parse(text, name, out);
     }
+    checkOpticsUnits("combat_rules.json", out);
     return out;
+}
+
+void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out) {
+    if (!out.tables.combat) return;
+    const CombatRules& c = *out.tables.combat;
+    for (const OpticsUnit& u : c.optics.units) {
+        const auto fail = [&](const std::string& message) {
+            out.errors.push_back(std::string(fileLabel) + ": optics.units." + u.id + ": " + message);
+        };
+        const auto unit = out.tables.unitIndex(u.id);
+        if (!unit)
+            fail("is not a units.csv id");
+        else if (c.classSight(out.tables.units[*unit].unitClass).air)
+            fail("is an air unit (air units are outside ground spotting)");
+    }
 }
 
 const AiLevel* AiRules::level(std::string_view name) const {
@@ -1694,6 +1741,17 @@ std::uint64_t DataTables::contentHash() const {
         for (Scalar v : {tr.rampOffsetM, tr.boardRadiusM, tr.rampMaxSpeedMps, tr.rampS, tr.intervalS,
                          vd.bailSurviveKnockedOut, vd.bailSurviveBrewedUp})
             h.add(v);
+        // #423 (combat.md 2.8 T-OPT-5): the optics entries, and nothing at all when no unit is listed, so
+        // tables without entries hash exactly as they did before the block existed.
+        if (!c.optics.units.empty()) {
+            h.add(static_cast<std::uint64_t>(c.optics.units.size()));
+            for (const OpticsUnit& u : c.optics.units) {
+                hashString(h, u.id);
+                h.add(u.spotRangeM);
+                h.add(static_cast<std::uint8_t>(u.stationaryPosture.has_value()));
+                if (u.stationaryPosture) h.add(*u.stationaryPosture);
+            }
+        }
     }
     return h.value();
 }

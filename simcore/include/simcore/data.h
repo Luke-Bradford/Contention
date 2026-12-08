@@ -374,6 +374,20 @@ struct TransportRules {
     Scalar rampOffsetM = 0, boardRadiusM = 0, rampMaxSpeedMps = 0, rampS = 0, intervalS = 0;
 };
 
+// Recon optics (combat_rules.json -> optics, docs/design/combat.md 2.6; #423): per-unit overrides of the
+// class spot range (the observer's eye) and of posture.stationary (how visible the unit is when still).
+// `units` keeps the file's order; the World resolves the ids to unit indices (checkOpticsUnits() reports an
+// id that is not a ground unit; a World built from unchecked tables ignores such an entry). An absent
+// stationaryPosture means posture.stationary, whatever that is.
+struct OpticsUnit {
+    std::string id;
+    Scalar spotRangeM = 0;
+    std::optional<Scalar> stationaryPosture;
+};
+struct OpticsRules {
+    std::vector<OpticsUnit> units;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -404,6 +418,7 @@ struct CombatRules {
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     TransportRules transport;           // #400 (transport.md 2)
+    OpticsRules optics;                 // #423 (combat.md 2.6); empty = every unit uses its class values
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
@@ -465,6 +480,12 @@ void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, Dat
 // first (parseCombatRulesJson replaces the whole feature table): without them it is an error. Sets nothing
 // on error.
 void parsePropsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
+
+// combat.md 2.8 T-OPT-5: the cross-file check of combat_rules.json -> optics.units, run once units.csv and
+// combat_rules.json are both parsed (loadDataDirectory does). Every key must be a units.csv id whose class
+// is not air (drone, helicopter: outside ground spotting); each offender adds an error. `fileLabel` is the
+// combat rules file's label. Nothing to check, and no error, without combat rules.
+void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
 // "fence"). nullopt if unknown. Feature::None has no spelling.
