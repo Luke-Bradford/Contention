@@ -292,7 +292,8 @@ def dressing_errors(d: dict, folder: str, m: dict, mult_foot: dict[str, float]) 
 
 def garrison_map_errors(m: dict, folder: str, g: dict, mult_foot: dict[str, float]) -> list[str]:
     """buildings.md §18 checks 1-3 (#224) on one schema-valid map: no cell in two buildings, a door cell per
-    building, and window slots >= capacity."""
+    building, and window slots >= capacity; and §19.15 (#296): facade cells >= intact capacity, so a full
+    garrison fits on the ground floor once its building has lost floors (§19.5)."""
     where = f"maps/{folder}/map.json"
     n = m["size_m"] // 2
     errors: list[str] = []
@@ -316,6 +317,22 @@ def garrison_map_errors(m: dict, folder: str, g: dict, mult_foot: dict[str, floa
         if row["slots"] < row["capacity"]:                                              # 3
             errors.append(f"{where}: building '{row['id']}': {row['slots']} window slots < capacity "
                           f"{row['capacity']}")
+        if row["facade"] < row["capacity"]:                                             # 4 (§19.15)
+            errors.append(f"{where}: building '{row['id']}': {row['facade']} facade cells < capacity "
+                          f"{row['capacity']} (a full garrison must fit on the ground floor)")
+    return errors
+
+
+def battle_building_errors(b: dict, file_name: str, folder: str, m: dict) -> list[str]:
+    """buildings.md §19.15 (#296) on one schema-valid battle file: each buildings[].id is a building feature
+    of the map, listed at most once."""
+    where = f"maps/{folder}/{file_name}"
+    known = {f["id"] for f in m["features"] if f["type"] == "building"}
+    ids = [e["id"] for e in b.get("buildings", [])]
+    errors = [f"{where}: buildings[{i}]: '{bid}' is not a building of map '{folder}'"
+              for i, bid in enumerate(ids) if bid not in known]
+    errors += [f"{where}: building '{bid}' is listed more than once"
+               for bid in sorted({i for i in ids if ids.count(i) > 1})]
     return errors
 
 

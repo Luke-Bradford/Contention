@@ -296,6 +296,20 @@ def garrison_errors(doc: dict) -> list[str]:
     return errors
 
 
+def building_damage_errors(doc: dict) -> list[str]:
+    """Cross-checks on combat_rules.json `building_damage` (#267, buildings.md §19.15; #296). The schema fixes
+    the state ids and their order, state 0 as the identity, and min_pct 0 and 100 at the two ends."""
+    bd, where = doc["building_damage"], "combat_rules.json: building_damage"
+    errors = [f"{where}.structure_per_hit: '{w}' is not a he.weapons key"                          # 1
+              for w in bd["structure_per_hit"] if w not in doc["he"]["weapons"]]
+    states = bd["states"]
+    for prev, cur in zip(states, states[1:]):                                                       # 2
+        if not cur["min_pct"] > prev["min_pct"]:
+            errors.append(f"{where}.states.{cur['id']}: min_pct {cur['min_pct']} must be above "
+                          f"{prev['id']} min_pct {prev['min_pct']}")
+    return errors
+
+
 def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]:
     """One error per expected key that is missing and per key that is not expected, both sorted."""
     keys = set(keys)
@@ -410,6 +424,7 @@ def main() -> int:
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
         errors.extend(ai_errors(rules_doc))
         errors.extend(garrison_errors(rules_doc))
+        errors.extend(building_damage_errors(rules_doc))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
@@ -429,7 +444,7 @@ def main() -> int:
     props_ok = not props_schema_errors
 
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
-    map_count = scenario_count = 0
+    map_count = scenario_count = battle_count = 0
     unit_faction = {u["id"]: u.get("faction") for u in units}
     for folder in sorted(p for p in (DATA / "maps").iterdir() if p.is_dir()) if (DATA / "maps").is_dir() else []:
         map_count += 1
@@ -471,6 +486,17 @@ def main() -> int:
                     s, sfile.stem.removeprefix("scenario_"), folder.name, m, faction_ids, unit_faction))
                 errors.extend(map_checks.spawn_feature_errors(s, sfile.stem.removeprefix("scenario_"), folder.name,
                                                               cells))
+        # Campaign battle files (#270): the schema, then of the cross-checks only buildings[] so far (#296);
+        # the other battle-file cross-checks (campaign-battles.md §12.2) are #281.
+        for bfile in sorted(folder.glob("battle_*.json")):
+            battle_count += 1
+            b = load_json(bfile, errors)
+            if b is None:
+                continue
+            b_errors = schema_errors(f"maps/{folder.name}/{bfile.name}", b, "battle.schema.json")
+            errors.extend(b_errors)
+            if not b_errors:
+                errors.extend(map_checks.battle_building_errors(b, bfile.name, folder.name, m))
 
     # Combat effects (#245, #255): presentation only (Unreal reads it, simcore never does), but every key
     # must name a real weapon, surface, blast, smoke and faction so no effect silently falls back.
@@ -496,7 +522,7 @@ def main() -> int:
           f"{rule_counts[0]} terrain classes, {rule_counts[1]} mobility classes, {rule_counts[2]} formations, "
           f"combat rules v{(rules_doc or {}).get('version')}, {len(feature_rows)} map features, "
           f"{len((props_doc or {}).get('props', {}))} prop types, "
-          f"{map_count} map(s), {scenario_count} scenario(s).")
+          f"{map_count} map(s), {scenario_count} scenario(s), {battle_count} battle(s).")
     return 0
 
 
