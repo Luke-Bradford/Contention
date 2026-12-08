@@ -1213,10 +1213,11 @@ class Georeference(unittest.TestCase):
 class Formations(unittest.TestCase):
     """data/formations.csv is checked against its schema, one row per shape (#102)."""
 
-    HEADER = "id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor"
-    ROWS = {"line": "line,5,0,2,2,1.25,0.75",
-            "wedge": "wedge,5,5,2,2,1.25,0.75",
-            "column": "column,0,4,2,2,1.25,0.75"}
+    # Header and rows come from the shipped data, so a new column (#417) needs no fixture edit; the tests
+    # below only edit cells, add or drop rows, and assert the errors that causes (#440).
+    _LINES = (validate.DATA / "formations.csv").read_text(encoding="utf-8").splitlines()
+    HEADER = _LINES[0]
+    ROWS = {line.split(",", 1)[0]: line for line in _LINES[1:] if line.strip()}
 
     def check(self, lines, header=HEADER):
         """Errors for a formations.csv made of `lines`, as validate.main() would report them."""
