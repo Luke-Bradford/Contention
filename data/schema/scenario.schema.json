@@ -72,7 +72,8 @@
         "properties": {
           "player": {"type": "integer", "minimum": 0, "maximum": 7},
           "unit": {"type": "string", "description": "id in data/units.csv whose faction is the side's faction."},
-          "at": {"$ref": "#/$defs/point", "description": "SpawnSquad target in map metres; inside the side's start zone."}
+          "at": {"$ref": "#/$defs/point", "description": "SpawnSquad target in map metres; inside the side's start zone."},
+          "face": {"$ref": "#/$defs/point", "description": "Optional point in map metres the squad spawns facing: heading = normalise(face - at) (docs/design/vehicles.md section 10.7, sim #386). Absent: it faces the centre of the nearest other side's start zone. Inside the map and not equal to at (validator)."}
         }
       }
     }

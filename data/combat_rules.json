@@ -211,5 +211,15 @@
         "stalemate_after_s": 600.0
       }
     }
+  },
+  "missiles": {
+    "weapons": {
+      "atgm_light": {"guidance": "fire_and_forget", "speed_mps": 140, "min_range_m": 150},
+      "atgm_command": {"guidance": "command", "speed_mps": 200, "min_range_m": 80},
+      "atgm_heavy": {"guidance": "command", "speed_mps": 300, "min_range_m": 100}
+    },
+    "smoke_lost_ff": 0.5,
+    "warning_classes": ["mbt", "ifv"],
+    "warning_react_s": 1.0
   }
 }
