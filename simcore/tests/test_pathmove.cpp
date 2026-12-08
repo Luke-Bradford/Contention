@@ -527,6 +527,10 @@ TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the
     WorldTestAccess::place(w, 1, GameplayGrid::cellCentre(5, 5));
     CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{-3, 11}, path, 0) == GameplayGrid::cellCentre(0, 5));
     CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{20.25f, 30.75f}, path, 0) == Vec2{20.25f, 30.75f});
+    // goalSnapCells (16) rings is the reach: a slot 16 cells off the map still finds its edge cell; one 17
+    // cells off finds nothing, is no straight walk away, and the breadcrumb (path[0], in the open) is taken.
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{-31, 11}, path, 0) == GameplayGrid::cellCentre(0, 5));
+    CHECK(WorldTestAccess::followerGoal(w, 0, 1, Vec2{-33, 11}, path, 0) == path[0]);
 }
 
 // 10.2 P2 (b), the case it was found on: map 01's demo forces, every squad ordered to the farm at
