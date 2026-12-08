@@ -223,6 +223,11 @@ by `retake_bonus_m`.
   **Fun:** without it the Ardent sat alone at ADC's stage point from tick ≈ 900, 2–3 minutes before ADC's
   infantry, and shelled EDP squads walking in the open 415–700 m away; in one seed of 20 it made 33 of the
   match's 39 kills (§14.4).
+- **Recon teams (#325) stay line squads** (§1) and go with the group: their longer eye (`combat.md` §2.6,
+  600 m) spots for the whole side and makes points observed for the mortar (§7). No observation-post job:
+  taking recon out of the group was measured and costs ADC 15 slice wins in 100 (research
+  `34-recon-optics.md` §4), and choosing a hidden spot with a view needs terrain analysis this commander
+  does not have (§3.3). Their low stationary posture is for the player.
 
 ### 5.6 Second wave: behind or ahead on points, or a late stalemate (#337, #348)
 **Standing**, worked out at each think before §5.1's rule 1: `mine` = points whose `owner` is P, `theirs`
