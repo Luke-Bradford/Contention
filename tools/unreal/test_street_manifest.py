@@ -1,0 +1,158 @@
+"""Tests for street_manifest.py, on the grey-box folder that make_street_test_assets.py writes.
+
+  python -m unittest discover -s tools/unreal -v
+"""
+import json
+import os
+import shutil
+import struct
+import tempfile
+import unittest
+
+import make_street_test_assets
+import street_manifest
+
+
+class ManifestTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.manifest = make_street_test_assets.write_assets(self.root)
+
+    def rewrite(self, change):
+        """Apply change(manifest dict) and write it back."""
+        change(self.manifest)
+        with open(os.path.join(self.root, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(self.manifest, f)
+
+    def rejects(self, change, text):
+        self.rewrite(change)
+        with self.assertRaises(street_manifest.ManifestError) as caught:
+            street_manifest.load(self.root)
+        self.assertIn(text, str(caught.exception))
+
+    def test_reads_the_test_folder(self):
+        assets, warnings = street_manifest.load(self.root)
+        self.assertEqual(warnings, [])
+        self.assertEqual([a["id"] for a in assets], ["panel_block_a", "panel_block_b", "corner_house"])
+        a, b, house = assets
+        self.assertTrue(os.path.isabs(a["mesh"]) and os.path.isfile(a["mesh"]))
+        self.assertEqual(len(a["lods"]), 1)
+        self.assertEqual(sorted(a["textures"]), ["base_color", "masks", "normal", "orm"])
+        self.assertNotIn("masks", b["textures"])  # optional
+        self.assertEqual(b["lods"], [])
+        self.assertEqual(house["place"], [{"x": 21.0, "y": 24.0, "yaw_deg": 90.0}])
+        self.assertEqual(house["collision"], "mesh")
+        self.assertEqual(a["size_m"], [46.0, 14.0, 27.0])
+
+    def test_unknown_keys_are_ignored(self):
+        def change(m):
+            m["note"] = "x"
+            m["assets"][0].update({"long_side": "x", "layers_manifest": "../../elsewhere.json", "forward": "+X"})
+        self.rewrite(change)
+        assets, _ = street_manifest.load(self.root)
+        self.assertEqual(len(assets), 3)
+
+    def test_rejects_unknown_version(self):
+        self.rejects(lambda m: m.update(version=2), "version 2 is not supported")
+        self.rejects(lambda m: m.update(version="1"), "version '1' is not supported")
+        self.rejects(lambda m: m.update(version=True), "is not supported")
+        self.rejects(lambda m: m.pop("version"), "version None is not supported")
+
+    def test_rejects_paths_that_leave_the_folder(self):
+        outside = os.path.join(os.path.dirname(self.root), "outside_" + os.path.basename(self.root) + ".fbx")
+        with open(outside, "wb") as f:
+            f.write(b"x")
+        self.addCleanup(os.remove, outside)
+        up = "../" + os.path.basename(outside)
+        self.rejects(lambda m: m["assets"][0].update(mesh=up), "leaves the asset folder")
+        self.rejects(lambda m: m["assets"][0].update(mesh="panel_block_a/../../" + os.path.basename(outside)),
+                     "leaves the asset folder")
+        self.rejects(lambda m: m["assets"][0].update(mesh=outside), "is not a relative path")
+        self.rejects(lambda m: m["assets"][0].update(mesh="/" + os.path.basename(outside)), "is not a relative path")
+        self.rejects(lambda m: m["assets"][0].update(mesh="C:panel_block_a/panel_block_a.glb"),
+                     "is not a relative path")
+        self.rejects(lambda m: m["assets"][0].update(mesh="panel_block_a/panel_block_a.glb", lods=[up]),
+                     "leaves the asset folder")
+        self.rejects(lambda m: (m["assets"][0].update(lods=[]), m["assets"][0]["textures"].update(orm="..\\x.png")),
+                     "leaves the asset folder")
+
+    def test_dots_that_stay_inside_are_allowed(self):
+        self.rewrite(lambda m: m["assets"][0].update(mesh="panel_block_b/../panel_block_a/panel_block_a.glb"))
+        assets, _ = street_manifest.load(self.root)
+        self.assertTrue(assets[0]["mesh"].endswith("panel_block_a.glb"))
+
+    def test_rejects_missing_files(self):
+        os.remove(os.path.join(self.root, "panel_block_b", "normal.png"))
+        with self.assertRaises(street_manifest.ManifestError) as caught:
+            street_manifest.load(self.root)
+        self.assertIn("textures.normal", str(caught.exception))
+        self.assertIn("is missing", str(caught.exception))
+
+    def test_rejects_missing_manifest_and_bad_json(self):
+        os.remove(os.path.join(self.root, "manifest.json"))
+        with self.assertRaises(street_manifest.ManifestError):
+            street_manifest.load(self.root)
+        with open(os.path.join(self.root, "manifest.json"), "w", encoding="utf-8") as f:
+            f.write("{not json")
+        with self.assertRaises(street_manifest.ManifestError) as caught:
+            street_manifest.load(self.root)
+        self.assertIn("is not JSON", str(caught.exception))
+
+    def test_rejects_bad_fields(self):
+        self.rejects(lambda m: m["assets"][0].update(id="Panel A"), "assets[0].id")
+        self.rejects(lambda m: m["assets"][0].update(id="../x"), "assets[0].id")
+        self.rejects(lambda m: m["assets"][0].update(id="panel_block_b"), "appears twice")
+        self.rejects(lambda m: m["assets"][0].update(id="panel_block_a", mesh="panel_block_a/base_color.png"),
+                     "is not one of .fbx, .glb")
+        self.rejects(lambda m: m["assets"][0].update(mesh="panel_block_a/panel_block_a.glb", collision="hull"),
+                     "collision")
+        self.rejects(lambda m: m["assets"][0].update(collision="box", place=[{"x": 1, "y": 2}]), "place[0].yaw_deg")
+        self.rejects(lambda m: m["assets"][0].update(place=[{"x": "1", "y": 2, "yaw_deg": 0}]), "place[0].x")
+        self.rejects(lambda m: m["assets"][0].update(place={"x": 1}), "place: expected a list")
+        self.rejects(lambda m: m["assets"][0].update(place=[], size_m=[1, 2]), "size_m")
+        self.rejects(lambda m: m["assets"][0].update(size_m=[1, 0, 2]), "above 0")
+        self.rejects(lambda m: (m["assets"][0].update(size_m=[1, 1, 1]), m["assets"][0]["textures"].pop("orm")),
+                     "textures.orm is missing")
+        self.rejects(lambda m: m.update(assets={}), "assets: expected a list")
+
+    def test_checksum_mismatch_is_a_warning(self):
+        path = os.path.join(self.root, "panel_block_a", "orm.png")
+        with open(path, "ab") as f:
+            f.write(b"changed")
+        assets, warnings = street_manifest.load(self.root)
+        self.assertEqual(len(assets), 3)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("panel_block_a/orm.png", warnings[0])
+
+    def test_no_checksums_is_fine(self):
+        def change(m):
+            for asset in m["assets"]:
+                asset.pop("sha256")
+        self.rewrite(change)
+        self.assertEqual(street_manifest.load(self.root)[1], [])
+
+
+class TestAssetsTest(unittest.TestCase):
+    def test_glb_is_well_formed_and_sized(self):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        make_street_test_assets.write_assets(root)
+        with open(os.path.join(root, "corner_house", "corner_house.glb"), "rb") as f:
+            data = f.read()
+        magic, version, length = struct.unpack_from("<4sII", data, 0)
+        self.assertEqual((magic, version, length), (b"glTF", 2, len(data)))
+        json_length, json_tag = struct.unpack_from("<I4s", data, 12)
+        self.assertEqual(json_tag, b"JSON")
+        document = json.loads(data[20:20 + json_length])
+        position = document["accessors"][0]
+        # glTF is Y up: the manifest's (x, y, z) = (26, 13 + 1 porch, 9.9) is (x, z, -y) here.
+        size = [position["max"][i] - position["min"][i] for i in range(3)]
+        for got, want in zip(size, (26.0, 9.9, 14.0)):
+            self.assertAlmostEqual(got, want, places=4)
+        self.assertAlmostEqual(position["min"][1], 0.0, places=4)  # pivot at the base
+        self.assertEqual(document["accessors"][3]["count"], 72)   # two boxes
+
+
+if __name__ == "__main__":
+    unittest.main()
