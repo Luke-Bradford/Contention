@@ -89,6 +89,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_garrison.cpp
         tests/test_building_damage.cpp
         tests/test_vehicle.cpp
+        tests/test_vehicle_damage.cpp
         tests/test_slice.cpp
         tests/test_victory.cpp
         tests/test_determinism.cpp

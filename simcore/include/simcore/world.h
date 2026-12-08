@@ -246,7 +246,14 @@ enum class CombatEventType : std::uint8_t {
     // state, 1..4) once when a building's state rises in the damage step, even if states were skipped.
     // Collapse deaths are Kill (`shooter` = the last damaging firer, `weapon` = its weapon); a ruin's squads
     // get GarrisonExited or OrderDropped (Garrison). Not sent for damage loaded from a battle file.
-    BuildingDamaged
+    BuildingDamaged,
+    // Vehicle damage (#149, vehicles.md 8.4-8.5): Bounce / Penetration (`shooter`, `target`, `weapon`) after
+    // every Hit on an armoured target; VehicleDamaged (`target` = the vehicle, `outcome`) when an outcome or
+    // a fate is applied: the death fate (knocked_out or brewed_up, with the Kill), mobility, firepower or
+    // shaken (each the first time; shaken every time it is refreshed). Output only, never read by the sim.
+    Bounce,
+    Penetration,
+    VehicleDamaged
 };
 
 struct CombatEvent {
@@ -265,6 +272,7 @@ struct CombatEvent {
     SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
     std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited / BuildingDamaged
     std::int32_t buildingState = 0;                  // BuildingDamaged: the new state (buildings.md 19.1)
+    VehicleOutcome outcome = VehicleOutcome::NoEffect; // VehicleDamaged (#149)
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -377,6 +385,11 @@ class World {
     const GameplayGrid* grid() const { return config_.grid; }
     bool soldierAlive(std::uint32_t i) const { return hp_[i] > 0; }
     Scalar soldierHp(std::uint32_t i) const { return hp_[i]; }
+    // Vehicle damage (#149, vehicles.md 8.5), only ever set on armoured targets: immobilised (never moves or
+    // turns again), disarmed (never fires again), shaken while tick() < soldierShakenUntil() (0 = never).
+    bool soldierImmobilised(std::uint32_t i) const { return immobilised_[i] != 0; }
+    bool soldierDisarmed(std::uint32_t i) const { return disarmed_[i] != 0; }
+    Tick soldierShakenUntil(std::uint32_t i) const { return shakenUntil_[i]; }
     std::uint32_t soldierUnitType(std::uint32_t i) const { return unitType_[i]; }
     std::uint32_t soldierWeapon(std::uint32_t i) const { return weapon_[i]; }
     std::uint32_t soldierTarget(std::uint32_t i) const { return target_[i]; }
@@ -542,6 +555,23 @@ class World {
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
     UnitClass classOf(std::uint32_t soldier) const; // a generic soldier counts as infantry
     void fire(std::uint32_t shooter, std::uint32_t target, Scalar distance);
+    // Vehicle damage (#149, vehicles.md 8). armoured(): the target's class is a key of vehicle_damage.crew
+    // (false without the rules: the built armour step). shaken(): tick() < shakenUntil_.
+    bool armoured(std::uint32_t soldier) const;
+    bool shaken(std::uint32_t soldier) const { return tick_ < shakenUntil_[soldier]; }
+    // 8.4 steps 3-6 after the Hit on armoured `target`: P from `pen` against the facing's armour, u3 always,
+    // Bounce (and a shaken mark for a heavy round) or Penetration (damage, lastHitBy, u4 and its outcome
+    // mark).
+    void armourHit(std::uint32_t firer, std::uint32_t target, std::uint32_t weapon, ArmourFacing facing,
+                   std::int32_t pen);
+    void markVehicle(std::uint32_t soldier, VehicleOutcome o) {
+        vdMarks_[soldier] |= std::uint8_t(1u << static_cast<unsigned>(o));
+    }
+    // 8.5 step 2 for a vehicle that lives on: its marks (bits as vdMarks_) in order mobility, firepower,
+    // shaken.
+    void applyVehicleMarks(std::uint32_t soldier, std::uint8_t marks);
+    // A living member of the squad is immobilised: Move, FallBack and Face are dropped (8.5).
+    bool hasImmobilised(const Squad& s) const;
     // Whether `weapon` fires direct (picks targets, combat.md 2.3): the built direct-fire kinds, plus an he
     // weapon whose he.weapons row has delivery direct (agl_40, indirect-fire.md 4, #187).
     bool firesDirect(std::uint32_t weapon) const;
@@ -693,6 +723,10 @@ class World {
     // 1 if the unit type drives (vehicleMobility()). Derived from the hashed unit type at spawn, cached so
     // the per-tick paths skip the data lookup for infantry; not separately hashed.
     std::vector<std::uint8_t> drives_;
+    // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_
+    // block of stateHash() (armoured classes all drive). shakenUntil_ 0 = never shaken.
+    std::vector<std::uint8_t> immobilised_, disarmed_;
+    std::vector<Tick> shakenUntil_;
     std::vector<PlayerId> owner_;
     std::vector<std::uint32_t> squadOf_;
     std::vector<std::uint32_t> unitType_;      // index into data units, or kNoUnitType
@@ -733,6 +767,8 @@ class World {
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;
+    // Vehicle outcome marks of this tick (bit = VehicleOutcome), applied and cleared in applyDamage (#149).
+    std::vector<std::uint8_t> vdMarks_;
     std::vector<Scalar> pendingSupp_;            // points gained this tick
     std::vector<std::uint8_t> pendingHasThreat_; // 1 if a shot gave points this tick (then pendingThreat*)
     std::vector<Scalar> pendingThreatX_, pendingThreatY_;
@@ -795,6 +831,8 @@ class World {
     std::vector<std::uint32_t> heRuleOf_;
     // smokeShellOf_[weapon] indexes rules_->smoke.shells (kNoWeapon = none), like heRuleOf_ (#196).
     std::vector<std::uint32_t> smokeShellOf_;
+    // topAttack_[weapon] = 1 for a vehicle_damage.top_attack_weapons id (#149), resolved like heRuleOf_.
+    std::vector<std::uint8_t> topAttack_;
 
     // Smoke (#195). Clouds in id order and the next id: hashed with combat rules. smokeLayer_ is smoke(c) per
     // grid cell (y * width + x) for the current tick, rebuilt in step 1b from the clouds; smokeSet_ lists the

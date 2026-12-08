@@ -196,4 +196,30 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
     return next;
 }
 
+ArmourFacing facingOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
+                      const VehicleDamageRules& rules) {
+    if (topAttack) return ArmourTop;
+    const Vec2 d = shooter - target;
+    const Scalar dist = length(d);
+    if (dist == 0) return ArmourFront;
+    const Scalar c = dot(heading, d);
+    if (c >= rules.cosF * dist) return ArmourFront;
+    if (c <= -rules.cosR * dist) return ArmourRear;
+    return ArmourSide;
+}
+
+Scalar penetrationChance(std::int32_t margin, std::int32_t penBand) {
+    if (margin < 0) return 0;
+    return std::min(Scalar(1), Scalar(margin + 1) / Scalar(penBand + 1));
+}
+
+VehicleOutcome pickOutcome(const std::array<std::int32_t, kVehicleOutcomeCount>& row, std::uint32_t u4) {
+    std::int64_t sum = 0;
+    for (std::size_t k = 0; k < kVehicleOutcomeCount; ++k) {
+        sum += row[k];
+        if (sum > static_cast<std::int64_t>(u4)) return static_cast<VehicleOutcome>(k);
+    }
+    return VehicleOutcome::NoEffect;
+}
+
 } // namespace simcore

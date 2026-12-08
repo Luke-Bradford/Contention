@@ -88,4 +88,23 @@ std::size_t followPath(VehicleState& v, const ChassisParams& chassis, std::span<
 std::size_t pursuePath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
                        std::size_t next, Scalar lookahead, Scalar arriveRadius);
 
+// Vehicle damage by facing (vehicles.md 8, #149): the pure rules, used by World::fire and the HE blast and
+// tested directly (T-VDM-1..3).
+//
+// 8.2: which armour a hit from `shooter` on a vehicle at `target` with unit heading `heading` strikes. Top
+// for a top-attack weapon (checked first), front at zero distance, else front within the front half arc of
+// the nose (c >= cosF x dist), rear within the rear half arc of the tail (c <= -cosR x dist), else side.
+// Boundaries are inclusive.
+ArmourFacing facingOf(Vec2 heading, Vec2 target, Vec2 shooter, bool topAttack,
+                      const VehicleDamageRules& rules);
+
+// 8.3: P = 0 for margin < 0, else min(1, (margin + 1) / (penBand + 1)). Quarters for pen_band 3, exact in
+// binary floating point.
+Scalar penetrationChance(std::int32_t margin, std::int32_t penBand);
+
+// 8.4 step 6: walk `row` (percent weights in VehicleOutcome order), summing; the outcome is the first whose
+// running sum is > u4 (u4 = rng.below(100)). A row that never passes u4 (sums to less: the validator's
+// error) gives NoEffect.
+VehicleOutcome pickOutcome(const std::array<std::int32_t, kVehicleOutcomeCount>& row, std::uint32_t u4);
+
 } // namespace simcore

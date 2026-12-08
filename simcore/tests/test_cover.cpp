@@ -31,7 +31,9 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle_556,1,x\n" // 0
                      "gunner,a,Gunner,infantry,rifle,1,1,6,5,0,0,0,0,hmg_127,1,x\n"       // 1
                      "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"          // 2: tough target
-                     "softtank,a,Soft Tank,mbt,mbt,1,1000000,60,40,0,0,0,0,,1,x\n";       // 3: no cover use
+                     // 3: no cover use. Armour 99 so no round penetrates: since vehicle damage (#149) a
+                     // penetration rolls an outcome that can kill it, which would end the shooting.
+                     "softtank,a,Soft Tank,mbt,mbt,1,1000000,60,40,99,99,99,99,,1,x\n";
 
 enum : std::uint32_t { Rifleman, Gunner, Dummy, SoftTank };
 
@@ -85,7 +87,8 @@ Tally shootAt(const GameplayGrid& g, std::uint32_t shooterType, std::uint32_t ta
     w.step();
     const Scalar hp0 = w.soldierHp(0);
     Tally t;
-    while (t.shots < shots) {
+    for (int guard = 0; t.shots < shots; ++guard) {
+        REQUIRE(guard < shots * 100); // a dead target ends the shooting: fail, don't hang
         w.step();
         for (const auto& e : w.events()) {
             t.shots += e.type == CombatEventType::Shot;
