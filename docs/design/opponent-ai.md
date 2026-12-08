@@ -4,7 +4,7 @@
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
-`formations.md` §10–11 (paths, taking cover).*
+`formations.md` §10–11 (paths, taking cover). AI vs AI balance on map 01, measured: §14 (#231).*
 
 Design aim: **a sparring partner for the grey-box, not a genius.** On map 01 it takes the village, keeps a
 squad on its home point, masses its squads before it assaults, pulls pinned squads back, keeps its tank out
@@ -292,7 +292,7 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
 | --- | --- | --- |
 | `think_s` | 2.0 | decision cadence (`03` research: commander 0.1–1 Hz; 0.5 Hz is responsive enough for squads that take 5–10 s to do anything) |
 | `reaction_s` | 1.0 | command delay (§4.2): with the cadence, 1–3 s from event to order, a human's reaction |
-| `aggression` | 0.5 | 0 cautious … 1 reckless: drives `assault_ratio` (1.5) and `threat_cost_m` (40 m per known enemy) |
+| `aggression` | 0.5 | 0 cautious … 1 reckless: drives `assault_ratio` (1.5) and `threat_cost_m` (40 m per known enemy). On map 01 the odds test never binds (§14.2), so this changes nothing there yet |
 | `home_guard_squads` | 1 | one squad per home point: enough to contest (any enemy present freezes the meter) |
 | `holders_per_point` | 1 | same reason for captured points |
 | `reinforce_squads` | 1 | one extra squad answers a threat to home; more would strip the attack |
@@ -302,12 +302,12 @@ Rules that need commands not built yet. The S1 commander leaves them out; nothin
 | `threat_radius_m` | 150.0 | contacts counted at a point: rifle squads within 150 m of it fight for it |
 | `retake_bonus_m` | 300.0 | a lost home point is worth 300 m of walking more than another point |
 | `switch_margin_m` | 100.0 | hysteresis: no flip-flopping between targets |
-| `stage_m` | 200.0 | stage line distance, half the rifle range (400 m): the assault walk is ≈ 2 min at 1.6 m/s, and rifles at 200 m hit at 0.22 against 0.35 close in (`weapons.csv`), so the group gathers where the defenders' fire is weaker. Not out of sight: a still or careful man is seen at 240 m in the open |
+| `stage_m` | 200.0 | stage line distance, half the rifle range (400 m): the assault walk is ≈ 2 min at 1.6 m/s, and rifles at 200 m hit at 0.22 against 0.35 close in (`weapons.csv`), so the group gathers where the defenders' fire is weaker. Not out of sight: a still or careful man is seen at 240 m in the open. **The balance lever on map 01** (§14.2): 150 m gives ADC 16 of 20 matches, 250 m gives EDP 14 of 20 |
 | `flank` | 0.7 | flank blend: about 35° off the direct line |
 | `frontage_m` | 40.0 | stage spacing between squads: two squads 40 m apart are not caught by one MG burst (near-miss radius 6 m) yet support each other |
 | `slot_spacing_m` | 10.0 | assault slots, 5 squads fit in a 30 m circle |
 | `regroup_s` | 30.0 | wait for stragglers at the stage line; also how long a threat must be gone before a reinforcement returns |
-| `max_wait_s` | 45.0 | assault anyway after this (§5.3, fun first) |
+| `max_wait_s` | 45.0 | assault anyway after this (§5.3, fun first). Never reached on map 01 (§14.2) |
 | `careful_within_m` | 300.0 | slow down when fresh contacts are within 300 m of where you are going (inside rifle range 400 m) |
 | `vehicle_standoff_m` | 150.0 | vehicles stay 150 m from the centre of points they do not own (see the note below) |
 | `spent_frac` | 0.34 | a rifle squad of 8 is spent at 2 men; a 3-man team at 1 |
@@ -464,3 +464,73 @@ farm; village neutral.
 - **T-AI-11 (soak, reported):** map 01 demo, AI vs AI, seeds 1–10, 36,000 ticks: every match ends with an
   outcome (no hang, no crash); the PR tables winner, reason and end tick per seed and the village's owner
   changes. Seed 1's final hash joins the CI cross-platform comparison (lead).
+- **T-AI-12 (soak, asserted; #231, built by #242):** map 01 demo, AI vs AI (`--ai 0,1`), level `normal`, seeds **1–20**,
+  36,000 ticks each. Count over the 20 matches, and per match the `Kill` events by the killer's squad
+  (`soldierSquad(shooter)`). Pass when all hold:
+  1. every match ends with an outcome (won or draw) by tick 36,000;
+  2. **each side wins at least 7** of the 20 (measured on e2a2d87: ADC 10, EDP 9, 1 draw);
+  3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 8** of the 20
+     (measured: 11);
+  4. **in every match, no single squad has more than 2/3 of that match's kills** (measured: highest
+     25 of 44 = 0.57, seed 6).
+  Bounds sit two or more matches (or 0.09 of share) inside what the build does today, and outside what
+  the rejected variants of §14.3 do, so they catch a real shift, not noise. Runtime about 15 s in Release.
+  If a change in another lane (#233 take-cover, #208 smoke and mortars) moves a result past a bound, the
+  design lane re-tunes (`stage_m` first, §14.2); the bound is not loosened to fit.
+
+## 14. Balance on map 01 (#231)
+Measured with seeds 1–20 (data and ablation: `docs/research/22-ai-vs-ai-balance.md`).
+
+### 14.1 What the AI vs AI match looks like
+Wins are even (ADC 10, EDP 9, one draw), but each match is **one exchange**: the two attack groups meet,
+the loser's line squads go `Spent` and never attack again, and the winner either kills everything (ADC,
+9 matches, all annihilations) or takes the village and bleeds the loser out (EDP, 9 matches, all on
+tickets; ADC once). The village changes hands at most once. Which side wins the exchange depends on two
+faction traits in the data and on the flank draw:
+- **Tanks:** the Ardent kills the Kordan with one hit and wins the tank duel in 20 of 20 matches, 3.5 or
+  11 s in, at 910–960 m, down the north–south road (designed, `vehicles.md` §8).
+- **Squads:** EDP's rifle squad carries a GPMG (900 m), ADC's an LMG (600 m); across the ≈ 400 m between
+  the two stage lines, EDP wins.
+
+### 14.2 Decisions
+1. **A tank at the stage point shooting the enemy's infantry is intended** (the issue's question 1).
+   The stage point with the MG team and the tank on it is the attack's support-by-fire position (research
+   §4): 200 m back from the objective, overlooking it. Killing infantry that crosses open ground in front
+   of it is realistic, and it is the player's problem to solve: approach through wood_nw, smoke it (S2,
+   #208), or bring the AT team (EDP's AT team kills the Ardent in 8 of 20 matches, at 430–550 m). It is not camping
+   either: the tank is there because the plan put it there, and it leaves with the plan.
+   Not changed: the tank still drives to `S` at its own speed, ahead of the infantry. Holding it back with
+   the group (VLEASH, §14.3) made ADC win 17 of 20.
+2. **Why ADC rarely takes the village** (question 2): it wins by annihilating EDP before its own assault
+   lands (in 4 of its 9 annihilation wins an ADC man was already in the village circle when the match
+   ended), and when it
+   loses the exchange it has no fresh squads to attack with. It did take the village twice (seeds 10, 14).
+   It is **not** the assault ratio, `min_squads_enemy_point` or `vehicle_standoff_m`: on map 01 the odds
+   test (§5.3 rule 2) is met at the first think after arrival, because defenders inside the village are
+   rarely spotted (`known` ≈ 0), so `regroup_s` alone sets when the assault goes. `aggression` and
+   `max_wait_s` change none of the totals.
+3. **No change to the `ai` numbers.** No variant tried (eight data knobs, two scenario changes, four
+   rules) produced matches in which both sides take a point, and every one that changed the results made
+   the wins less even or let one squad run up the kills. The issue's suggested target, "both sides take a
+   point in most seeds", needs fresh men after the first exchange: reinforcements or retreat-and-refit
+   (`scenarios.md` §12, §10 here), not M1. **Fun first:** an even win split and a match decided in 5–18
+   minutes is acceptable for the grey-box; a second act is a scenario feature, designed with
+   reinforcements.
+4. **The soak becomes an acceptance test** (question 3): T-AI-12. Its kill-share bound (no squad over 2/3
+   of a match's kills) is the "nobody wins only by camping" rule: today's highest is 0.57; the two scenario
+   changes of §14.3 that let one tank or MG run up 0.74–0.82 would fail it.
+5. **`stage_m` is the balance lever** for later tuning on this map: it moves the meeting point between
+   EDP's long-range squads and ADC's short-range strength (150 m → ADC 16 of 20, 250 m → EDP 14 of 20).
+   A map or faction change that tilts T-AI-12 is re-balanced there first.
+
+### 14.3 Rejected (measured, seeds 1–20; research §3)
+| Variant | Result (ADC / EDP wins) | Why not |
+| --- | --- | --- |
+| `stage_m` 150 / 250 | 16 / 3; 6 / 14 | tilts the balance |
+| `careful_within_m` 600, `spent_frac` 0.2, `regroup_s` 60, `vehicle_standoff_m` 300 | within two matches of main | no gain; `spent_frac` 0.2 raises the top kill share to 0.67 |
+| EDP gets `edp_heavy_mbt` (cost parity) | 9 / 9, top share 0.74 | the Bronya still loses the duel |
+| both MBTs spawn at x 540, out of the road's sight line | 11 / 8, top share 0.82 | the tanks meet within 20 s anyway, once they drive |
+| VLEASH: the tank follows the group until the first squad reaches the stage line | 17 / 3 | ADC's combined arms get stronger; the balance goes |
+| ALLIN: spent squads attack again when P holds fewer points and has no fresh squad | 11 / 8; one match with a recapture | 2–3 man remnants walk into the guns: more dead, no real second act |
+| ARRIVE: a careful halt more than 60 m short of the stage line does not start the regroup clock | same totals as main | too rare to matter |
+| LOSSGO: a staging squad that loses a man stops creeping and walks | same totals as main | it saved one massacre before direct HE (#239), none after |
