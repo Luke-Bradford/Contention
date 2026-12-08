@@ -1,5 +1,11 @@
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+#include "simcore/map.h"
 #include "simcore/scenario.h"
 
 using namespace simcore;
@@ -51,6 +57,118 @@ TEST_CASE("reference scenario: zero map size is well-defined") {
     const World a = runReferenceScenario(s);
     CHECK(a.soldierCount() == 12);
     CHECK(a.stateHash() == runReferenceScenario(s).stateHash());
+}
+
+// T-SPAWN-1 (vehicles.md 10.7, 10.8; #386): SpawnSquad's optional heading.
+TEST_CASE("T-SPAWN-1: SpawnSquad faces its heading, normalised; absent, zero or non-finite = (0, 1)") {
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+    const Scalar inf = std::numeric_limits<Scalar>::infinity();
+    const struct {
+        Vec2 given;
+        Vec2 want;
+    } cases[] = {{{0, 1}, {0, 1}}, {{3, 0}, {1, 0}},   {{0, -2}, {0, -1}}, {{-3, 4}, {-0.6f, 0.8f}},
+                 {{0, 0}, {0, 1}}, {{nan, 1}, {0, 1}}, {{inf, 0}, {0, 1}}, {{1e-30f, 0}, {0, 1}}};
+    for (const auto& c : cases) {
+        CAPTURE(c.given.x);
+        CAPTURE(c.given.y);
+        World w({.seed = 1});
+        Command spawn;
+        spawn.type = CommandType::SpawnSquad;
+        spawn.target = {100, 100};
+        spawn.count = 4;
+        spawn.heading = c.given;
+        w.submit(spawn);
+        w.step();
+        REQUIRE(w.squads().size() == 1);
+        CHECK(w.squads()[0].heading.x == doctest::Approx(c.want.x).epsilon(1e-6));
+        CHECK(w.squads()[0].heading.y == doctest::Approx(c.want.y).epsilon(1e-6));
+    }
+    Command plain;
+    CHECK(plain.heading == Vec2{0, 1}); // absent = the built (0, 1)
+}
+
+TEST_CASE("T-SPAWN-1: the formation is laid out around the spawn heading") {
+    // Same seed, so every member draws the same jitter j whatever the heading: p = c + R(h) slot + j. Facing
+    // north and south cancel the slot, giving j; then facing east must put each slot turned 90 degrees right.
+    const Vec2 c{500, 500};
+    const auto place = [&](Vec2 heading) {
+        World w({.seed = 1});
+        Command spawn;
+        spawn.type = CommandType::SpawnSquad;
+        spawn.target = c;
+        spawn.count = 8;
+        spawn.heading = heading;
+        w.submit(spawn);
+        w.step();
+        std::vector<Vec2> out;
+        for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+            out.push_back(w.soldierPosition(i));
+        return out;
+    };
+    const auto north = place({0, 1});
+    const auto south = place({0, -1});
+    const auto east = place({1, 0});
+    REQUIRE(north.size() == 8);
+    Scalar farthest = 0;
+    for (std::size_t i = 0; i < north.size(); ++i) {
+        CAPTURE(i);
+        const Vec2 slot = (north[i] - south[i]) * Scalar(0.5); // R(north) slot = slot
+        const Vec2 jitter = (north[i] + south[i]) * Scalar(0.5) - c;
+        const Vec2 eastSlot = east[i] - c - jitter;
+        CHECK(eastSlot.x == doctest::Approx(slot.y).epsilon(1e-4)); // right of east is south: (y, -x)
+        CHECK(eastSlot.y == doctest::Approx(-slot.x).epsilon(1e-4));
+        farthest = std::max(farthest, length(slot));
+    }
+    CHECK(farthest > 3); // the slots are spread, so the turn is visible
+}
+
+TEST_CASE("T-SPAWN-1: scenario forces face the nearest other side's start-zone centre") {
+    LoadedScenario sc;
+    // Player 0 zone around (100, 100); player 1 centre (100, 900); player 2 centre (900, 100).
+    sc.sides.push_back({.player = 0, .startZone = {{0, 0}, {200, 0}, {200, 200}, {0, 200}}});
+    sc.sides.push_back({.player = 1, .startZone = {{0, 800}, {200, 800}, {200, 1000}, {0, 1000}}});
+    sc.sides.push_back({.player = 2, .startZone = {{800, 0}, {1000, 0}, {1000, 200}, {800, 200}}});
+    const auto heading = [&](PlayerId p, MapPoint at) {
+        return scenarioSpawnHeading(sc, ScenarioForce{.player = p, .unitType = 0, .at = at});
+    };
+    CHECK(heading(0, {100, 300}) == Vec2{0, 600});    // player 1 is nearer (600 m vs ~830 m)
+    CHECK(heading(0, {300, 100}) == Vec2{600, 0});    // player 2 is nearer
+    CHECK(heading(0, {500, 500}) == Vec2{-400, 400}); // tie (both ~566 m): lower player, 1
+    CHECK(heading(1, {100, 700}) == Vec2{0, -600});   // own zone skipped: player 0 at 600 m beats player 2
+    CHECK(heading(2, {900, 100}) == Vec2{-800, 0});   // nearer of 0 (800 m) and 1 (~1131 m)
+    CHECK(heading(1, {100, 100}) == Vec2{0, 1});      // standing on the centre: (0, 1)
+
+    // Vertex mean, not area centroid: a 5-point zone with a doubled corner.
+    sc.sides[1].startZone = {{0, 800}, {200, 800}, {200, 1000}, {0, 1000}, {0, 1000}};
+    CHECK(heading(0, {80, 100}) == Vec2{0, 820});
+
+    // An empty zone, or no other side, gives (0, 1).
+    LoadedScenario lone;
+    lone.sides.push_back({.player = 0, .startZone = {{0, 0}, {10, 0}, {10, 10}}});
+    lone.sides.push_back({.player = 1, .startZone = {}});
+    CHECK(scenarioSpawnHeading(lone, {.player = 0, .unitType = 0, .at = {500, 500}}) == Vec2{0, 1});
+    CHECK(scenarioSpawnHeading(LoadedScenario{}, {.player = 0, .unitType = 0, .at = {5, 5}}) == Vec2{0, 1});
+}
+
+TEST_CASE("T-SPAWN-1: submitScenario puts the heading on each SpawnSquad") {
+    LoadedScenario sc;
+    sc.sides.push_back({.player = 0, .startZone = {{0, 0}, {200, 0}, {200, 200}, {0, 200}}});
+    sc.sides.push_back({.player = 1, .startZone = {{0, 800}, {200, 800}, {200, 1000}, {0, 1000}}});
+    sc.forces.push_back({.player = 0, .unitType = 0, .at = {100, 100}});
+    sc.forces.push_back({.player = 1, .unitType = 0, .at = {100, 900}});
+    World w({.seed = 1});
+    submitScenario(w, sc);
+    const auto& cmds = w.replay().commands;
+    REQUIRE(cmds.size() == 2);
+    CHECK(cmds[0].heading == Vec2{0, 800});
+    CHECK(cmds[1].heading == Vec2{0, -800});
+}
+
+TEST_CASE("T-SPAWN-1: the reference battle keeps spawning facing (0, 1)") {
+    World w({.seed = 1});
+    submitReferenceScenario(w, {.seed = 1, .squads = 20, .size = 4, .ticks = 40});
+    for (const Command& c : w.replay().commands)
+        if (c.type == CommandType::SpawnSquad) CHECK(c.heading == Vec2{0, 1});
 }
 
 #ifdef CONTENTION_DATA_DIR
@@ -107,5 +225,19 @@ TEST_CASE("demo skirmish: refuses data without its units and queues nothing") {
     CHECK_FALSE(submitDemoSkirmish(w, DataTables{}));
     w.step();
     CHECK(w.soldierCount() == 0);
+}
+TEST_CASE("T-SPAWN-1: toy demo player 1 faces (0, -1), player 0 (0, 1)") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    World w({.seed = 1, .data = &r.tables});
+    REQUIRE(submitDemoSkirmish(w, r.tables));
+    w.step();
+    REQUIRE(w.squads().size() == 14);
+    for (const Squad& s : w.squads()) {
+        const Vec2 want = s.owner == 1 ? Vec2{0, -1} : Vec2{0, 1};
+        CHECK(s.heading == want);
+        for (std::uint32_t m : s.members)
+            CHECK(w.soldierHeading(m) == want); // the MBT hulls too
+    }
 }
 #endif

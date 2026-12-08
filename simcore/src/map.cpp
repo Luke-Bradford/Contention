@@ -804,6 +804,34 @@ ScenarioLoadResult loadScenarioFile(const std::filesystem::path& file, const Dat
     return parseScenarioJson(text, file.filename().generic_string(), data);
 }
 
+Vec2 scenarioSpawnHeading(const LoadedScenario& scenario, const ScenarioForce& force) {
+    const Vec2 at{Scalar(force.at.x), Scalar(force.at.y)};
+    bool found = false;
+    PlayerId bestPlayer = 0;
+    Scalar bestDistSq = 0;
+    Vec2 best{};
+    for (const ScenarioSide& side : scenario.sides) {
+        if (side.player == force.player || side.startZone.empty()) continue;
+        // Integer sums are exact (points are bounded by kMaxMapSizeM); one division per axis.
+        std::int64_t sx = 0, sy = 0;
+        for (const MapPoint& p : side.startZone) {
+            sx += p.x;
+            sy += p.y;
+        }
+        const auto n = Scalar(side.startZone.size());
+        const Vec2 centre{Scalar(sx) / n, Scalar(sy) / n};
+        const Scalar dSq = lengthSq(centre - at);
+        if (!found || dSq < bestDistSq || (dSq == bestDistSq && side.player < bestPlayer)) {
+            found = true;
+            bestPlayer = side.player;
+            bestDistSq = dSq;
+            best = centre;
+        }
+    }
+    if (!found || bestDistSq == Scalar(0)) return {0, 1};
+    return best - at;
+}
+
 void submitScenario(World& world, const LoadedScenario& scenario) {
     for (const ScenarioForce& f : scenario.forces) {
         Command spawn;
@@ -812,6 +840,7 @@ void submitScenario(World& world, const LoadedScenario& scenario) {
         spawn.type = CommandType::SpawnSquad;
         spawn.target = {Scalar(f.at.x), Scalar(f.at.y)};
         spawn.unitType = f.unitType;
+        spawn.heading = scenarioSpawnHeading(scenario, f);
         world.submit(spawn);
     }
 }

@@ -37,6 +37,14 @@ Vec2 toWorld(Vec2 local, Vec2 heading) {
     return Vec2{heading.y, -heading.x} * local.x + heading * local.y;
 }
 
+// vehicles.md 10.7 (#386): a SpawnSquad's heading, normalised. Commands are a boundary (they may come from a
+// player or a replay file), so a zero-length or non-finite heading falls back to the built (0, 1).
+Vec2 spawnHeading(Vec2 h) {
+    const Scalar lenSq = lengthSq(h);
+    if (!std::isfinite(lenSq) || !(lenSq > Scalar(1e-12))) return {0, 1};
+    return h * (Scalar(1) / std::sqrt(lenSq));
+}
+
 Scalar dot(Vec2 a, Vec2 b) {
     return a.x * b.x + a.y * b.y;
 }
@@ -216,10 +224,10 @@ void World::apply(const Command& cmd) {
     case CommandType::SpawnSquad:
         // A unit type the data does not have is ignored, like an order for another player's squad.
         if (cmd.unitType == kNoUnitType)
-            spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType);
+            spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
         else if (config_.data && cmd.unitType < config_.data->units.size())
             spawnSquad(cmd.player, cmd.target, std::uint32_t(config_.data->units[cmd.unitType].size),
-                       cmd.unitType);
+                       cmd.unitType, spawnHeading(cmd.heading));
         break;
     case CommandType::Move:
         // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type. The pace is the
@@ -465,13 +473,15 @@ Vec2 World::restPoint(std::uint32_t i) const {
 // Typed squads take hp and weapons from the unit row. Everyone carries the first weapon; each further
 // weapon goes to one of the last members (a 9-man squad with rifle;lmg is 8 rifles and 1 LMG). A
 // one-crew vehicle uses only its first (main) weapon for now.
-void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType) {
+void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType,
+                       Vec2 heading) {
     const UnitDef* def = unitType == kNoUnitType ? nullptr : &config_.data->units[unitType];
     const std::size_t nWeapons = def ? def->weapons.size() : 0;
     const std::uint32_t extras =
         nWeapons > 1 && count > 1 ? std::min<std::uint32_t>(std::uint32_t(nWeapons - 1), count - 1) : 0;
     Squad squad;
     squad.owner = player;
+    squad.heading = heading; // vehicles.md 10.7: formation slots and vehicle hulls face it from tick 0
     squad.destination = centre;
     squad.setUpTick = tick_; // indirect-fire.md 3.2: spawn counts as a halt
     // combat.md 6.1: smoke from the unit type, its override first, then its class; generic spawns carry none.

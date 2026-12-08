@@ -6,6 +6,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -123,6 +124,38 @@ const SliceRun& seed1() {
 }
 
 } // namespace
+
+TEST_CASE("T-SPAWN-1: slice forces spawn facing their enemy's start-zone centre (vehicles.md 10.7)") {
+    const LoadedScenario& sc = slice().scenario;
+    REQUIRE(sc.sides.size() == 2);
+    World w(sliceConfig(1));
+    submitScenario(w, sc);
+    w.step();
+    REQUIRE(w.squads().size() == sc.forces.size());
+    for (std::size_t k = 0; k < sc.forces.size(); ++k) {
+        CAPTURE(k);
+        const ScenarioForce& f = sc.forces[k];
+        // Computed here independently: the other side's zone vertex mean, in double.
+        const ScenarioSide& enemy = sc.sides[0].player == f.player ? sc.sides[1] : sc.sides[0];
+        double cx = 0, cy = 0;
+        for (const MapPoint& p : enemy.startZone) {
+            cx += double(p.x);
+            cy += double(p.y);
+        }
+        cx /= double(enemy.startZone.size());
+        cy /= double(enemy.startZone.size());
+        const double dx = cx - double(f.at.x), dy = cy - double(f.at.y);
+        const double len = std::sqrt(dx * dx + dy * dy);
+        REQUIRE(len > 1);
+        const Squad& s = w.squads()[k];
+        CHECK(double(s.heading.x) == doctest::Approx(dx / len).epsilon(1e-5));
+        CHECK(double(s.heading.y) == doctest::Approx(dy / len).epsilon(1e-5));
+        for (std::uint32_t m : s.members)
+            if (w.soldierAlive(m)) CHECK(w.soldierHeading(m) == s.heading); // vehicle hulls face it too
+    }
+    // Player 1 attacks from the north of map 01, so its MBT now shows its front, not its rear, to the south.
+    CHECK(w.squads()[27].heading.y < 0);
+}
 
 TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
     const LoadedScenario& sc = slice().scenario;

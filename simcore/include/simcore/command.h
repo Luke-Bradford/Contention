@@ -78,6 +78,9 @@ struct Command {
     std::uint32_t count = 0; // SpawnSquad without a unit type only (a typed squad uses the unit's size)
     // SpawnSquad only: index into DataTables::units of the World's data, or kNoUnitType.
     std::uint32_t unitType = kNoUnitType;
+    // SpawnSquad only: the direction the squad spawns facing (vehicles.md 10.7, #386). The World normalises
+    // it; a zero-length or non-finite heading spawns facing (0, 1), as before #386.
+    Vec2 heading{0, 1};
     // Move only: the shape the squad marches and halts in.
     Formation formation = Formation::Auto;
     // Move and Garrison: the pace (orders.md 3). A value outside MovePace makes the whole command ignored
