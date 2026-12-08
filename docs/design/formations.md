@@ -305,21 +305,51 @@ First that applies (the same order as `orders.md` §6's fall-back threat, plus a
    lower soldier index): who is shooting at us now;
 2. the position of the living enemy ground soldier **spotted by the squad's side** that is nearest the
    centroid of the squad's living members (squared distance; ties: lower soldier index);
-3. **guessed:** `centroid + heading × guess_ahead_m` (100 m): the way the squad was going.
+3. **guessed from the enemy's start zone** (#219): toward the nearest cell of an enemy side's
+   `start_zone` (below), `guess_ahead_m` (100 m) from the centroid: where the enemy came from;
+4. **guessed from the heading:** `centroid + heading × guess_ahead_m`: the way the squad was going. Only
+   when rule 3 gives nothing (no scenario zones, as in unit tests and `--demo`, or the squad stands in an
+   enemy zone).
 
-Q is stored on the squad (`coverThreat`, sim state) for the HUD (§11.7). With rule 3, Q is a guess, so
-only seekers with rank 0 at their current cell may move (§11.4 step 2): a guessed threat never pulls a
-man out of light cover or out of a hidden spot.
+**Rule 3 exactly.** The World holds every scenario side's `start_zone` (§11.8). A side is an enemy when its
+`player` differs from the squad's owner. Its **zone cells** are the cells whose centre is inside the
+polygon (`maps.md` rule P), computed once when the World is built. Over every enemy side (lower `player`
+first) and its zone cells in rule P order (y outer, x inner), take the cell z whose centre `zc` has the
+smallest `(zc.x − centroid.x)² + (zc.y − centroid.y)²`; ties keep the first (strict `<`). Then:
+- if no enemy side has a zone cell, or `cellOf(centroid)` is a zone cell of **any** enemy side: rule 3
+  gives nothing, use rule 4;
+- else `Q = centroid + (zc − centroid) × (guess_ahead_m / |zc − centroid|)`. `|zc − centroid| ≥ 1` m
+  here (the centroid's cell is not z, so z's centre is at least one cell half-width away on one axis), so
+  the division is safe.
+Any method that finds the same z may be used (e.g. the nearest point of a rectangle zone, checked against
+the scan in a test); the scan is ≤ 512 × 512 cells once per halt with no spotted enemy, which is cheap
+enough (hold_wall's EDP band: 30,720 cells).
+
+Why the zone and not the heading: the heading is the direction of the **last leg**, however short. A
+3 m step back, a sideways shuffle, or a path's final diagonal set it, and with it the side of a wall the
+men chose: in #219, a 4 m step south-west sent two men over the hold_wall wall to the enemy side. The
+player always knows where the enemy started (the zones are drawn on the deployment map), so the squad may
+too: this reads no hidden knowledge (`opponent-ai.md` knowledge firewall). **Realism vs fun:** real
+infantry at a halt orient on the known enemy direction ("the front"), not on the last bound; fun first
+because men who face the wrong way look broken.
+
+Q is stored on the squad (`coverThreat`, sim state) for the HUD (§11.7). With rules 3 and 4, Q is a
+guess, so only seekers with rank 0 at their current cell may move (§11.4 step 2): a guessed threat never
+pulls a man out of light cover or out of a hidden spot.
 
 ### 11.4 Each seeker's choice
 For each seeker m of the squad, **in member order** (reservations by earlier members apply to later ones):
 1. `at` = m's current cell. `here` = rank(at).
-2. If `here = 2`, or Q is guessed (rule 3) and `here ≥ 1`: m stays; its cover cell = `at`. Next member.
+2. If `here = 2`, or Q is guessed (rule 3 or 4) and `here ≥ 1`: m stays; its cover cell = `at`. Next member.
 3. **Candidates** = every cell c with Chebyshev distance ≤ `radius_cells` (8 cells = 16 m) from `at`
    such that: c is in the grid; c is passable on foot; c has **no feature** (men take cover *behind* the
    wall, not on it; standing on a feature cell would count that feature from every direction); c is not
-   reserved by another soldier; and the straight walk from `at` to c is clear (`walkClear(at, c, Foot)`,
-   the same check as breadcrumbs, §10.1 rule 6).
+   reserved by another soldier; the straight walk from `at` to c is clear (`walkClear(at, c, Foot)`,
+   the same check as breadcrumbs, §10.1 rule 6); and **no cell of that walk has a feature** (#219): the
+   cells `walkRay(at, c)` visits (`combat.md` §1.1: `at` itself is not visited, c is, and both side cells
+   at an exact corner are), none with `featureOfCell ≠ None`. Men never climb over a wall, hedge or wreck
+   (or squeeze diagonally between two of its cells) to take cover: the walk stays on their side of it. A man standing on a feature
+   cell may still step off it, since `at` is not checked.
 4. **Best** = the candidate with the highest rank; ties: smallest `(c.x − at.x)² + (c.y − at.y)²`, then
    lowest y, then lowest x.
 5. If best exists and rank(best) > `here`: m's cover cell = best, and m's goal = the centre of best. Else m
@@ -388,6 +418,16 @@ are, and a man in cover counts his own reserved cell as `at` (it is not "reserve
   (`std::optional<Vec2>`), and `World::soldierCoverRank(i)` → 0, 1, 2 (rank of the soldier's current cell
   against its squad's `coverThreat`; 0 when there is none or the class does not use cover). Pure reads.
 - No new event, no new RNG draw.
+- **Start zones (#219):** a new `WorldConfig` input, the scenario's sides (`player` and `start_zone`; a
+  pointer to `LoadedScenario::sides` or a copy, as the sim lane prefers), absent by default. Absent or
+  empty = no zones = §11.3 rule 3 never applies (every test without a scenario, `--demo`, the reference
+  runs). simcli passes it with `--scenario`; Unreal's battle set-up passes it wherever it loads a
+  scenario. It is fixed input, but it changes results, so it is hashed like the grid and victory
+  config: a content hash of the zones (each side's `player`, then its points in file order) computed
+  once at construction and added to `stateHash()` **only when zones are present**, so worlds without a
+  scenario keep their hashes (`gridHash_`, `victoryHash_` pattern). Hashing the zone cells instead of
+  the points is also fine; say which in the code. `ScenarioSide::startZone`'s comment "no rule reads it
+  yet" goes.
 
 ### 11.9 Worked example (T-COV-4's map)
 128 × 128 open grid; wall cells (x, 60) for x = 40..60. A one-man infantry squad at (101, 101) m is ordered
@@ -400,6 +440,24 @@ to (101, 111) m (cell (50, 55)); no enemies.
   reach y = 59 only; the y = 58 cells other than x = 50 have distance² ≥ 10.
 - He walks 6 m to (101, 117): 75 ticks at 1.6 m/s. Every shot from the north now has `hit_mult` 0.6 and half
   of the hits stop in the wall (`combat.md` §3.4: about 7× safer against a GPMG).
+
+**Second example (#219, hold_wall).** `simcli --seed 1 --data data --map-file
+data/maps/greybox_01/map.json --scenario hold_wall --advance-to 620,428`, and on tick 600 the ADC Weapons
+Team (squad 2, men on cells (305..310, 218), just south of the wall on row 220) is ordered `Move 610,434`.
+It halts at about tick 768 with centroid ≈ (612.5, 436.3); nobody is spotted (EDP is ~450 m north).
+- **Before #219:** rule 4: the last leg pointed south-west, heading ≈ (−0.73, −0.68), Q ≈ (539.6, 367.9),
+  behind the squad. Against that Q the cells north of the wall rank 2, the walk over the wall cell was
+  passable (`features.csv` wall foot 3.0), and two men ended on row 221, the enemy side; the third kept
+  the wall cell (610.4, 441.1) (T-COV-11).
+- **Rule 3:** EDP's zone is y 904–1023 m. Its nearest cell to the centroid is (306, 452), centre
+  (613, 905) (rule P: row 452's centre y 905 is inside, row 451's 903 is not; column 306 holds x 612.5).
+  `zc − centroid` ≈ (0.5, 468.7), so Q ≈ (612.6, 536.3): due north, where the enemy is. The men take the
+  rank-2 cells on row 218 south of the wall; nobody crosses (prototype, which aimed at the zone
+  rectangle's nearest point (612.5, 904), 1 m from zc: (609.1, 436.8) cell (304, 218) and
+  (618.9, 436.8) cell (309, 218), both rank 2; the third keeps the wall cell).
+- **Step 3's new check alone** (heading guess kept) also stops the crossing, but the two men then stay at
+  rank 0 on (305, 217) and (308, 216): no cover against a southern guess exists on their side. Both parts
+  are needed (`docs/research/17-taking-cover.md` §7).
 
 ### 11.10 Tests the sim must pass (T-COV, continuing `combat.md` §3.5)
 Unless stated: 128 × 128 grid (256 m), open terrain, wall cells (x, 60) for x = 40..60; generic soldiers
@@ -440,10 +498,38 @@ loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 40
   data/maps/greybox_01/map.json --scenario hold_wall --advance-to 620,428` prints `cover hits` > 0 (prototype: 8, from 531 shots;
   0 with `radius_cells` 0). The sim PR records the hash and reruns the 10-seed table of
   `docs/research/17-taking-cover.md` §3 for this scenario: ADC dead with taking cover must stay below
-  without (prototype 75 vs 109). The #131 run (`--scenario demo --advance-to 512,520`, 4,800 ticks) is
+  without (prototype 75 vs 109; with #219's zone guess 72, cover hits 72 vs 55 over the same 10 seeds,
+  `docs/research/17-taking-cover.md` §7). The #219 PR changes every `--scenario` hash (zones join
+  `stateHash()`, §11.8), so the sim PR records all of them. The #131 run (`--scenario demo --advance-to 512,520`, 4,800 ticks) is
   fought on the move in open fields: the prototype moved 3 men and kept its counts (410 shots, 41 kills,
   51 hits, 0 cover hits); the sim PR records its new hash.
-- **T-COV-13 (determinism):** T-COV-6 and T-COV-12 run twice give the same hash; `fromReplay` matches.
+- **T-COV-13 (determinism):** T-COV-6, T-COV-12 and T-COV-15 run twice give the same hash; `fromReplay`
+  matches.
+
+#219 tests. T-COV-4..11 do not change: none of their walks to cover visits a feature cell, and none has
+zones. Common set-up as above, with no zones unless stated; zones are given as `WorldConfig` sides
+(§11.8), polygons in metres.
+- **T-COV-14 (never over the cover):** spawned at (101, 117) m (cell (50, 58)), ordered to (101, 111)
+  (cell (50, 55)): heading (0, −1), so Q = rule 4 ≈ (101, 11), Qc = (50, 5), south. Every rank-2 cell is
+  north of the wall (row ≥ 61: a wall 1–2 cells south of it) and every straight walk there visits a wall
+  cell of row 60 (the candidates span x 42..58, inside the wall's 40..60); no cell is light. He stays:
+  ends at (101, 111), cover cell (50, 55), `soldierCoverRank` 0, `squadCoverThreat` within 0.5 m of
+  (101, 11). Isolation: without the feature check he ends at (101, 123), cover cell (50, 61) (distance² 36,
+  the only rank-2 cell at dy 6; its walk south meets the wall at (50, 60)).
+- **T-COV-15 (start-zone guess):** as T-COV-14, plus zones: player 0 `[[0,0],[256,0],[256,40],[0,40]]`
+  (south), player 1 `[[0,200],[256,200],[256,256],[0,256]]` (north). Player 1's nearest zone cell is
+  (50, 100), centre (101, 201), 90 m north; the centroid's cell (50, 55) is no zone cell. Q = (101, 211)
+  (within 0.5 m), and from there it is T-COV-4: he ends at (101, 117), cover cell (50, 58). Isolation:
+  using the nearest zone of **any** side (own included) would pick player 0's cell (50, 19), centre
+  (101, 39), 72 m south, and he would stay at (101, 111) as T-COV-14.
+- **T-COV-16 (zones that give nothing):** as T-COV-15 but (a) player 1's zone is the whole map
+  `[[0,0],[256,0],[256,256],[0,256]]` (the centroid stands in it), or (b) only player 0's zone exists, set to
+  player 1's north band of T-COV-15. Both use rule 4: he ends as T-COV-14 at (101, 111), threat within
+  0.5 m of (101, 11).
+- **T-COV-17 (the #219 repro):** `--seed 1`, hold_wall, advance to 620,428 as T-COV-12, and on tick 600
+  a `Move` of squad 2 to (610, 434) (a unit test or harness gives the extra command). At tick 1200 no
+  player-0 soldier has a cover cell on row ≥ 221 (prototype: 0; before #219: 2, cells (305, 221) and
+  (308, 221)), and squad 2's `squadCoverThreat` has y > 500 (prototype ≈ 536).
 
 ### 11.11 Edge cases
 | Case | Rule |
@@ -457,6 +543,11 @@ loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 40
 | Cover cell becomes reserved by someone else | Cannot happen: a reserved cell is never chosen by another |
 | A halt while the squad's leader waits for a path | Cannot happen: the move cannot end while waiting (§10.1 rule 2); a `Stop` while waiting is a halt (rule 2 of §11.2) |
 | Broken squad halts (fall-back arrived, still broken) | Takes cover (rule 1 of §11.2) against Q rule 1; it still does not fire until it rallies |
+| Several enemy sides (none today) | Rule 3 takes the nearest zone cell over all of them; ties: lower `player`, then rule P order |
+| An enemy zone with no cell centre inside it (a sliver) | It has no zone cells and gives nothing; the other zones, or rule 4, decide |
+| A seeker standing on a feature cell (on the wall) | May step off it to either side (`at` is not checked); stays anyway if its cell ranks 2 (T-COV-11) |
+| A rank-2 cell beyond a gap in a hedge or wall | Allowed when the straight walk passes through the gap and visits no feature cell (corner side cells count, so no squeezing diagonally between two wall cells). A cell reachable only round the end of the line is not a straight walk: he stays, and the player moves the squad |
+| A man already beyond the wall (the enemy side) at the halt | The rule does not bring him back over it either: he takes the best cover on his side. A halt shape that puts men across the wall is a separate question (#219 note, not designed) |
 
 ## 12. Build order for §10.2 and §11 (sim and Unreal issues)
 1. **#173 S-COVER** (role:sim): §11.2–11.8 and T-COV-4..13. Loads `take_cover`; new state hashed, so every
@@ -464,3 +555,7 @@ loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 40
 2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
 3. **#175 U-COVER** (role:unreal, after #173): §11.7 label, pip, card count, close-band dots.
 4. When #118 (careful pace) lands, its `ContactHalt` is a halt (§11.2 rule 5): one line, in #118 or after.
+5. **#219 follow-ups:** #233 S-COVER-2 (role:sim): §11.3 rule 3, §11.4 step 3's feature check, §11.8 zones and
+   their hash, T-COV-14..17; simcli passes the scenario's sides. #234 U-ZONES (role:unreal, after #233):
+   the battle set-up passes the scenario's sides into `WorldConfig`, so UE and simcli stay on the same
+   hash for scenario runs. No data or validator change.
