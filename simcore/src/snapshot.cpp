@@ -5,6 +5,7 @@
 #include "simcore/snapshot.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "simcore/commander.h"
 #include "simcore/delegation.h"
@@ -216,6 +217,8 @@ PathRequest readRequest(SnapshotReader& in) {
     return r;
 }
 constexpr std::size_t kRequestBytes = 4 * 4 + 1 + 4;
+// One MissileInFlight as saved: shooter, target, weapon, launch, elevated, hit chance, impact tick.
+constexpr std::size_t kMissileBytes = 4 + 4 + 4 + 8 + 1 + 4 + 4;
 
 void writeResult(SnapshotWriter& out, const PathResult& r) {
     out.u8(static_cast<std::uint8_t>(r.status));
@@ -616,6 +619,17 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.vec2(r.rangingPoint);
         out.u8(static_cast<std::uint8_t>(r.shell));
     }
+    // Missiles in flight (#384, version 10), in launch order.
+    out.count(missiles_.size());
+    for (const MissileInFlight& m : missiles_) {
+        out.u32(m.shooter);
+        out.u32(m.target);
+        out.u32(m.weapon);
+        out.vec2(m.launch);
+        out.boolean(m.elevated);
+        out.f32(m.hitChance);
+        out.u32(m.impactTick);
+    }
     out.u32(nextCloudId_);
     out.count(clouds_.size());
     for (const SmokeCloud& c : clouds_) {
@@ -931,6 +945,23 @@ bool World::readSnapshot(SnapshotReader& in) {
         r.rangingPoint = in.vec2();
         r.shell = in.enumU8<Shell>(static_cast<std::uint8_t>(kShellCount - 1));
         in.require(r.weapon < nWeapons && r.firer < n && r.squad < nSquads);
+    }
+    // Missiles in flight (#384, vehicles.md 10.5): each names two soldiers and a weapon that has a
+    // missiles.weapons row (the impact step reads that row unchecked), with a finite launch point and hit
+    // chance.
+    const std::size_t nMissiles = in.count(kMissileBytes);
+    missiles_.assign(nMissiles, MissileInFlight{});
+    for (MissileInFlight& m : missiles_) {
+        m.shooter = in.u32();
+        m.target = in.u32();
+        m.weapon = in.u32();
+        m.launch = in.vec2();
+        m.elevated = in.boolean();
+        m.hitChance = in.f32();
+        m.impactTick = in.u32();
+        if (!in.require(m.shooter < n && m.target < n && weaponMissile(m.weapon) &&
+                        std::isfinite(m.launch.x) && std::isfinite(m.launch.y) && std::isfinite(m.hitChance)))
+            return false;
     }
     nextCloudId_ = in.u32();
     const std::size_t nClouds = in.count(37);

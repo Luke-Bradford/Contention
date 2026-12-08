@@ -247,6 +247,15 @@ World::World(const WorldConfig& config)
         topAttack_.assign(config.data->weapons.size(), 0);
         for (const auto& id : rules_->vehicleDamage.topAttackWeapons)
             if (const auto w = config.data->weaponIndex(id)) topAttack_[*w] = 1;
+        // vehicles.md 10.5: missiles.weapons rows by weapon index (an unknown id is the validator's error;
+        // the first row for an id wins).
+        if (rules_->missiles.enabled) {
+            missileRuleOf_.assign(config.data->weapons.size(), kNoWeapon);
+            for (std::uint32_t k = 0; k < rules_->missiles.weapons.size(); ++k)
+                if (const auto w = config.data->weaponIndex(rules_->missiles.weapons[k].weapon);
+                    w && missileRuleOf_[*w] == kNoWeapon)
+                    missileRuleOf_[*w] = k;
+        }
     }
     // combat.md 6.1: smoke.unit_overrides by unit index (an id the units table does not have is the
     // validator's error and is ignored here; the first entry for an id wins). 6.7: one layer cell per grid
@@ -1520,6 +1529,10 @@ void World::updateCombat() {
     const auto& weapons = config_.data->weapons;
     const std::size_t n = posX_.size();
     shooters_.clear();
+    // vehicles.md 10.5 rule 3: the missiles due this tick strike first, in launch order. Their damage and
+    // marks only queue (they land in this tick's apply phase with every other shot's), so the shooters below
+    // still read the state from the start of the tick.
+    resolveMissiles();
     for (std::uint32_t i = 0; i < n; ++i) {
         // vehicles.md 8.5: a disarmed vehicle is skipped as if it had no weapon.
         // transport.md 6: a passenger never fires (no cooldown, no target).
@@ -1549,17 +1562,23 @@ void World::updateCombat() {
         }
         const Scalar range = Scalar(w.rangeM);
         const Scalar rangeSq = range * range;
+        // vehicles.md 10.5 rule 1: a missile may only be aimed at a target at or beyond its arming distance.
+        const MissileWeaponRule* missile = weaponMissile(weapon_[i]);
+        const Scalar minRangeSq = missile ? missile->minRangeM * missile->minRangeM : Scalar(0);
         // Keep the target while it lives and is in range; spotted, LOS and return fire (orders.md 4.1 rule
         // 4) are re-checked now, as the shooter is ready to fire (combat.md 2.3). With a focus (orders.md
         // 4.3) a target outside the focus squad is picked again too, so the shooter switches as soon as a
-        // focus member is allowed. Any failure: pick again this tick.
+        // focus member is allowed. A missile's target that came inside its arming distance fails too. Any
+        // failure: pick again this tick.
         const std::uint32_t focus = rules_ ? s.focusSquad : kNoSquad;
         std::uint32_t t = target_[i];
-        if (t != kNoTarget &&
-            (hp_[t] <= 0 || aboard(t) || lengthSq(soldierPosition(t) - soldierPosition(i)) > rangeSq ||
-             !canEngage(i, t) || !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus)))
-            t = kNoTarget;
-        if (t == kNoTarget) t = findTarget(i, rangeSq, focus);
+        if (t != kNoTarget) {
+            const Scalar dSq = lengthSq(soldierPosition(t) - soldierPosition(i));
+            if (hp_[t] <= 0 || aboard(t) || dSq > rangeSq || dSq < minRangeSq || !canEngage(i, t) ||
+                !returnFireAllows(s, si, t) || (focus != kNoSquad && squadOf_[t] != focus))
+                t = kNoTarget;
+        }
+        if (t == kNoTarget) t = findTarget(i, rangeSq, minRangeSq, focus);
         target_[i] = t;
         if (t == kNoTarget) continue;
         // indirect-fire.md 4: the target is picked exactly as built, whatever the delivery; only then does
@@ -1905,7 +1924,8 @@ void World::fallBack(std::uint32_t si) {
 // LOS); ties go to the lower index. O(soldiers) per call, so a full re-acquire is O(n^2): fine for M1 box
 // battles, replaced by a spatial grid when numbers demand it. LOS is the costly check, so candidates are
 // sorted by distance first and walked only until one is clear.
-std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint32_t focus) {
+std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, Scalar minRangeSq,
+                                std::uint32_t focus) {
     const auto& units = config_.data->units;
     const Vec2 from = soldierPosition(shooter);
     const PlayerId side = owner_[shooter];
@@ -1918,7 +1938,7 @@ std::uint32_t World::findTarget(std::uint32_t shooter, Scalar rangeSq, std::uint
         if (rules_ && !spottedBy(side, j)) continue;
         if (!returnFireAllows(s, si, j)) continue; // orders.md 4.1 rule 4
         const Scalar dSq = lengthSq(soldierPosition(j) - from);
-        if (dSq <= rangeSq) candidates_.emplace_back(dSq, j);
+        if (dSq <= rangeSq && dSq >= minRangeSq) candidates_.emplace_back(dSq, j);
     }
     if (candidates_.empty()) return kNoTarget;
     // Pairs compare by distance, then index: the nearest, ties to the lower index. With a focus (orders.md
@@ -1974,6 +1994,18 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         if (shaken(shooter)) p *= rules_->vehicleDamage.shakenAccMult; // vehicles.md 8.5
         addShotSuppression(shooter, target, cover.suppMult);
     }
+    // vehicles.md 10.5 rule 2: a missile only leaves the tube now. It keeps p and draws nothing until its
+    // impact tick (missile.cpp), where the rest of this shot runs from its launch point.
+    if (weaponMissile(weapon)) {
+        launchMissile(shooter, target, weapon, distance, p);
+        return;
+    }
+    resolveShot(shooter, target, weapon, p, cover, soldierPosition(shooter));
+}
+
+void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32_t weapon, Scalar p,
+                        const CoverEffect& cover, Vec2 from) {
+    const WeaponDef& w = config_.data->weapons[weapon];
     if (!rng_.chance(p)) return;
     // u2 is drawn whenever the cover can be struck, before the pen test: a round the cover cannot stop
     // still uses it (combat.md 3.3), so the RNG stream does not depend on the weapon's penetration.
@@ -1984,9 +2016,8 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
     }
     events_.push_back({CombatEventType::Hit, shooter, target, weapon});
     if (armoured(target)) { // vehicles.md 8.2-8.4 (#149)
-        const ArmourFacing facing =
-            facingOf(soldierHeading(target), soldierPosition(target), soldierPosition(shooter),
-                     topAttack_[weapon] != 0, rules_->vehicleDamage);
+        const ArmourFacing facing = facingOf(soldierHeading(target), soldierPosition(target), from,
+                                             topAttack_[weapon] != 0, rules_->vehicleDamage);
         armourHit(shooter, target, weapon, facing, pen);
         return;
     }
@@ -2313,6 +2344,21 @@ std::uint64_t World::stateHash() const {
                 h.add(c.x);
                 h.add(c.y);
             }
+        }
+    }
+    // Missiles in flight (#384, vehicles.md 10.5 rule 4): hashed only when there is one, so a run in which
+    // no missile is ever launched keeps its hash.
+    if (!missiles_.empty()) {
+        h.add(static_cast<std::uint64_t>(missiles_.size()));
+        for (const MissileInFlight& m : missiles_) {
+            h.add(m.shooter);
+            h.add(m.target);
+            h.add(m.weapon);
+            h.add(m.launch.x);
+            h.add(m.launch.y);
+            h.add(static_cast<std::uint8_t>(m.elevated));
+            h.add(m.hitChance);
+            h.add(m.impactTick);
         }
     }
     return h.value();
