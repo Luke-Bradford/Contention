@@ -245,10 +245,10 @@ PathResult readResult(SnapshotReader& in) {
 // content hashes). A snapshot loads only under the same numbers.
 std::uint64_t configFingerprint(const WorldConfig& c) {
     StateHasher h;
-    for (const Scalar x :
-         {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
-          c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
-          c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS})
+    for (const Scalar x : {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide,
+                           c.wedgeSpacingBack, c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance,
+                           c.catchUpSpeedFactor, c.slowDownSpeedFactor, c.vehicleArriveRadius,
+                           c.vehicleLookaheadMinM, c.vehicleLookaheadS, c.formationTurnRate})
         h.add(x);
     for (const ChassisParams& p : {c.tracked, c.wheeled})
         for (const Scalar x : {p.maxSpeed, p.accel, p.decel, p.turnRate, p.minTurnRadius, p.pivotCos})

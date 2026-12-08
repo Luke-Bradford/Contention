@@ -320,6 +320,10 @@ struct WorldConfig {
     Scalar catchUpDistance = Scalar(2);      // further behind the slot than this: hurry
     Scalar catchUpSpeedFactor = Scalar(1.25);
     Scalar slowDownSpeedFactor = Scalar(0.75); // ahead of the slot: ease off
+    // How fast a moving formation's heading may turn, radians per second (#411): 90 deg/s, so a path's
+    // corner turns the wedge over a second or so instead of swinging every slot in one tick. Placeholder
+    // until it moves to formations data (follow-up issue).
+    Scalar formationTurnRate = Scalar(1.5708);
     // Vehicles (#13): units whose class drives (vehicleMobility()) use the kinematic mover in vehicle.h.
     // PLACEHOLDER chassis numbers until they move to data (#79). maxSpeed is not set here: it comes per
     // unit from speed_offroad_kmh (the World has no terrain yet). Turn rate 30 deg/s = 0.5236 rad/s.
