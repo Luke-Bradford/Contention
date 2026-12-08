@@ -297,10 +297,10 @@ whole-side "AI, play for me" toggle mid-match (today: `-ContentionAI` at start);
 AI levels; command delay or radio range for orders to groups (all groups hear instantly).
 
 ## 12. Build order
-- **Sim (`role:sim`):** `simcore::Delegation` and the group mode of `Commander` (scope, task, outbox, §2–5,
+- **Sim #317 (`role:sim`):** `simcore::Delegation` and the group mode of `Commander` (scope, task, outbox, §2–5,
   §8), simcli `--delegate`. Tests T-DEL-1 to 7. After #311 (the vehicle waits) so §4.1 inherits it. No
   `World` change, no reference hash moves (no reference run delegates).
-- **Unreal (`role:unreal`):** keys, order bar row 3, cursor, badge, labels, group lines, groups list,
+- **Unreal #318 (`role:unreal`):** keys, order bar row 3, cursor, badge, labels, group lines, groups list,
   toasts (§7), the host order of §3.1 with release-before-submit in the player controller. After the sim
   issue and #209 (commanders in the sim subsystem).
 - **Snapshot (#265):** carry `Delegation` state (§3.4); noted on that issue.
