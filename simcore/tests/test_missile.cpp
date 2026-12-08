@@ -1170,10 +1170,16 @@ TEST_CASE(
 }
 
 TEST_CASE("smoke reflex: only a warned class is warned; no charge or a running cooldown schedules none") {
-    enum class Variant { Apc, NoCharges, Cooldown, Ready };
-    for (const Variant v : {Variant::Apc, Variant::NoCharges, Variant::Cooldown, Variant::Ready}) {
+    enum class Variant { Apc, NoCharges, Cooldown, GrenadeSource, Ready };
+    for (const Variant v : {Variant::Apc, Variant::NoCharges, Variant::Cooldown, Variant::GrenadeSource,
+                            Variant::Ready}) {
         CAPTURE(static_cast<int>(v));
-        Rig r(true);
+        // GrenadeSource: a warned class whose smoke is hand grenades (data could say so): warned, but the
+        // reflex is the dischargers' alone.
+        auto data = testTables();
+        if (v == Variant::GrenadeSource)
+            data->combat->smoke.carriers[static_cast<std::size_t>(UnitClass::Mbt)].source = SmokeSource::Grenade;
+        Rig r(true, 1, std::move(data));
         // An APC carries dischargers (smoke.carriers) but is not in missiles.warning_classes.
         const std::uint32_t tank = r.spawn(0, tankAt(500), v == Variant::Apc ? Apc : AdcMbt, {0, 1},
                                            v == Variant::NoCharges ? 0 : kCharges);
@@ -1399,7 +1405,7 @@ TEST_CASE("smoke reflex: pending reflexes are hashed, saved and replayed") {
         CHECK(refused([&](SmokeReflex& x) { x.squad = tank; })); // twice
         CHECK(refused([&](SmokeReflex& x) { x.toward.x = nan; }));
         CHECK(refused([&](SmokeReflex& x) { x.toward.y = std::numeric_limits<Scalar>::infinity(); }));
-        // Under tables without the missiles block there can be no reflex (and no missile): refused.
+        // Tables without the missiles block are other data (another data hash): refused like any other.
         auto none = testTables();
         none->combat->missiles = {};
         CHECK_FALSE(World::loadSnapshot(r.w.saveSnapshot(),

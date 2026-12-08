@@ -973,10 +973,10 @@ bool World::readSnapshot(SnapshotReader& in) {
             return false;
     }
     // Smoke reflexes (#385, vehicles.md 10.6): each names a squad (the reflex step indexes squads_ with it);
-    // they exist only with the missiles rules, and at most one per squad. A point that is not finite is
-    // refused here; one outside the map just fails the salvo's own check when the reflex fires.
+    // at most one per squad. A point that is not finite is refused here; one outside the map just fails the
+    // salvo's own check when the reflex fires. (Tables without the missiles block never get this far: their
+    // data hash differs from that of any World that scheduled a reflex.)
     const std::size_t nReflexes = in.count(kReflexBytes);
-    if (!in.require(nReflexes == 0 || !missileRuleOf_.empty())) return false;
     reflexes_.assign(nReflexes, SmokeReflex{});
     for (std::size_t k = 0; k < nReflexes; ++k) {
         SmokeReflex& r = reflexes_[k];
