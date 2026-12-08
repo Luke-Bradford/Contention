@@ -30,6 +30,7 @@ param(
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 if ($Rounds.Count -eq 0) { $Rounds = if ($Staged) { @(38, 58) } else { @(56, 75, 200) } }
+if ($Rounds.Count -gt 4) { throw "-Rounds: at most four rounds (nine shots each) fit one capture run's 40-frame budget; got $($Rounds.Count)" }
 $frame = if ($Staged) { "Contention.CameraLook 445 370 -90" } else { "Contention.CameraFollow 1" }
 $hold = if ($Staged) { "Contention.CameraLook 445 370 -90" } else { "Contention.CameraFollow 0" }
 $framings = @(

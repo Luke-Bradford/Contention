@@ -6,8 +6,11 @@
 #
 # How a capture run starts (PO direction 2026-12-08: the engine must not open on the home server's desktop or load it):
 #   -RenderOffScreen -unattended -nosplash -nosound   no window, no dialogs, no splash, no audio device
-#   BelowNormal priority                                 the game, and the shader workers it starts, give way to anything else
-#   t.MaxFPS <MaxFps> (default 60)                       a still needs no more; uncapped, an empty level spins a core and the GPU
+#   BelowNormal priority                                 the game is born BelowNormal (this shell drops to it for the launch:
+#                                                        Windows hands that class to child processes), so it and whatever it
+#                                                        starts give way to anything else
+#   t.MaxFPS <MaxFps> (default 60)                       a still needs no more; uncapped, an empty level spins a core and the GPU.
+#                                                        A caller's own -ExecCmds="..." in -GameArgs is merged into the same switch.
 # -OnScreen starts it the old way instead (a visible 1920x1080 window, normal priority, no frame cap): only to compare a
 # run against the old behaviour, or when a window itself is under test.
 #
@@ -23,6 +26,10 @@
 # <Name>_<nn>[_<shot name>].png (-ShotNames, one per shot, names each view), with the game log as <Name>.log.
 # A run is a named list of views decided beforehand, not a tour: more than -MaxFrames (default 40) stills and burst
 # frames in one schedule is refused. Raise it in the calling script, with the reason, when a proof needs more.
+#
+# The run fails (throws, after copying the log and what shots there are, numbered but unnamed) if the game exits with
+# an error or writes a different number of stills than the schedule asked for: a missing shot must never shift the
+# names onto the wrong pictures.
 #
 # Returns an object: Stills (the copied files), Sources (the screenshots as the game wrote them), Start, WallSeconds,
 # CpuSeconds and PeakMemoryMB (the game process: wall time, CPU time, peak working set), ExitCode, Log.
@@ -55,28 +62,42 @@ function Invoke-ContentionCapture {
     if ($frames -gt $MaxFrames) {
         throw "capture '$Name' asks for $frames frames, over the budget of $MaxFrames (-MaxFrames): shoot a named list of views, not a tour (#461)"
     }
-    if ($ShotNames.Count -gt 0 -and ($Schedule | Where-Object { $_ -match '=\s*Shot(\s|$)' }).Count -ne $ShotNames.Count) {
-        throw "capture '$Name': -ShotNames has $($ShotNames.Count) names for $(($Schedule | Where-Object { $_ -match '=\s*Shot(\s|$)' }).Count) Shot entries"
+    $expected = @($Schedule | Where-Object { $_ -match '=\s*Shot(\s|$)' }).Count
+    if ($ShotNames.Count -gt 0 -and $expected -ne $ShotNames.Count) {
+        throw "capture '$Name': -ShotNames has $($ShotNames.Count) names for $expected Shot entries"
     }
 
     $map = if ($LookDev) { "/Game/Maps/LookDev" } else { "/Game/Maps/Battle" }
     $launch = @("`"$repo\Contention.uproject`"", $map, "-game", "-windowed", "-ResX=1920", "-ResY=1080", "-ContentionBattle",
         "-ContentionSeconds=$Seconds", "-ContentionAt=`"$($Schedule -join ';')`"", "-log")
     if ($LookDev) { $launch += "-ContentionMap=lookdev" }
+    # One -ExecCmds switch: the engine reads a single one, so the frame cap and a caller's commands share it.
+    $execCmds = @()
     if (-not $OnScreen) {
         $launch += @("-RenderOffScreen", "-unattended", "-nosplash", "-nosound")
-        if ($MaxFps -gt 0) { $launch += "-ExecCmds=`"t.MaxFPS $MaxFps`"" }
+        if ($MaxFps -gt 0) { $execCmds += "t.MaxFPS $MaxFps" }
     }
-    $launch += $GameArgs
+    foreach ($arg in $GameArgs) {
+        if ($arg -match '^-ExecCmds=(.*)$') { $execCmds += $Matches[1].Trim('"') } else { $launch += $arg }
+    }
+    if ($execCmds.Count -gt 0) { $launch += "-ExecCmds=`"$($execCmds -join ',')`"" }
 
     New-Item -ItemType Directory -Force $Out | Out-Null
     $stillDir = Join-Path $repo "Saved\Screenshots\WindowsEditor"
     $start = Get-Date
-    $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
-    if (-not $OnScreen) {
-        # Child processes of a BelowNormal process start BelowNormal too (the shader compile workers).
-        try { $game.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal } catch { Write-Warning "priority not set: $_" }
+    # A process created by a BelowNormal parent is BelowNormal from its first instruction (CreateProcess hands down
+    # the Idle and BelowNormal classes), so this shell drops to it for the launch: nothing the game starts early can
+    # run at normal priority. Setting the class after the start would leave that window open.
+    $self = [System.Diagnostics.Process]::GetCurrentProcess()
+    $ownPriority = $self.PriorityClass
+    try {
+        if (-not $OnScreen) { $self.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
+        $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
+    } finally {
+        $self.PriorityClass = $ownPriority
     }
+    $priority = "unknown"
+    try { $priority = $game.PriorityClass } catch { }  # reported on the summary line, so a wrong class shows
     # Wait for the game itself only (-Wait would also wait for helper processes it leaves running), sampling its memory:
     # the counters cannot be read once it has exited.
     $peak = 0L
@@ -93,8 +114,10 @@ function Invoke-ContentionCapture {
     $sources = @(Get-ChildItem $stillDir -Filter *.png -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } |
         Sort-Object LastWriteTime)
     $stills = @()
+    $complete = $sources.Count -eq $expected
     for ($i = 0; $i -lt $sources.Count; $i++) {
-        $label = if ($i -lt $ShotNames.Count) { "_$($ShotNames[$i])" } else { "" }
+        # Names only when every shot is there: with one missing, each later name would sit on the wrong picture.
+        $label = if ($complete -and $i -lt $ShotNames.Count) { "_$($ShotNames[$i])" } else { "" }
         $dest = Join-Path $Out ("{0}_{1:d2}{2}.png" -f $Name, ($i + 1), $label)
         Copy-Item $sources[$i].FullName $dest
         $stills += $dest
@@ -103,7 +126,11 @@ function Invoke-ContentionCapture {
     Copy-Item (Join-Path $repo "Saved\Logs\Contention.log") $log
     Select-String -Path $log -Pattern $LogPattern | Select-Object -Last 25 | ForEach-Object { Write-Host $_.Line }
     Write-Host ("{0}: {1} shots -> {2}; {3:n0} s wall, {4:n0} s CPU, peak memory {5:n0} MB{6}" -f $Name, $stills.Count, $Out,
-        $wall, $cpu, ($peak / 1MB), $(if ($OnScreen) { " (on screen)" } else { " (off screen, BelowNormal, $MaxFps fps cap)" }))
+        $wall, $cpu, ($peak / 1MB), $(if ($OnScreen) { " (on screen, $priority)" } else { " (off screen, $priority, $MaxFps fps cap)" }))
+    if ($game.ExitCode -ne 0) { throw "capture '$Name': the game exited with code $($game.ExitCode); see $log" }
+    if (-not $complete) {
+        throw "capture '$Name': the schedule has $expected Shot entries but the game wrote $($sources.Count) stills; copied unnamed, see $log"
+    }
     [pscustomobject]@{
         Stills = $stills; Sources = $sources; Start = $start; WallSeconds = $wall; CpuSeconds = $cpu
         PeakMemoryMB = $peak / 1MB; ExitCode = $game.ExitCode; Log = $log

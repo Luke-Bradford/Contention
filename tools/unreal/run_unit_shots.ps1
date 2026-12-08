@@ -38,6 +38,7 @@ function Invoke-Set([string]$Name, [string[]]$Schedule, [string[]]$Names, [int]$
 }
 
 if ($At -ne "") {
+    if ($Set -eq "both") { throw "-At replaces one set's schedule: give -Set lineup, poses, slice or fight, not both" }
     $onPad = $Set -in @("lineup", "poses")
     $runArgs = if ($onPad) { @() } elseif ($Set -eq "fight") { @("-ContentionMap=plain") } else { $slice }
     Invoke-Set "custom" ($At -split ";") @() ($(if ($Seconds -gt 0) { $Seconds } else { 60 })) $runArgs $onPad
