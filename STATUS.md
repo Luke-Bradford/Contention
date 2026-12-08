@@ -38,6 +38,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #436 nearest-man formation slots and heading snap on a big turn (60 deg): every run except pathbench (100-seed walk-backs 9,126 to 6,140; slice 40/60; snapshot format version 5). Lead re-ran all 13 at 4f832ee: all match.
 - #419 formation heading follows the route, turns at most 90 deg/s (PO saw troops walk back and forth): every run with a moving squad (slice 100 seeds 37/63 to 42/58). Lead re-ran all 13 at 5028c1c: all match.
 - #407 spawn heading toward the enemy: map runs, AI, slice, delegate (snapshot format version 4).
 - #389 one launcher per AT team, SACLOS light ATGM, softer top row: every `--data` run (100-seed slice: MBT survival 446 to 592 s, wins 39/61 to 47/53). Lead re-ran all 13: all match.
@@ -50,26 +51,26 @@ re-runs them on the home server after hash-changing merges. Recent moves (each a
 - #306 map props: every map run.
 
 Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and must end on the same hash; the
-`simcli_snapshot_*` ctests check this. Snapshot format version 4 (#407).
+`simcli_snapshot_*` ctests check this. Snapshot format version 5 (#436).
 
 `M` = `--seed 1 --data data --map-file data/maps/greybox_01/map.json --scenario` (so
 `$M demo` is the workflow's `MAP` array).
 
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
-| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `1073096e9925c2dc` | #419 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `a9f93ad38a715c60` | #419 |
+| movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `96fe38c5257a2f50` | #436 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `d1c673507cd0df63` | #436 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `dd5c8e98bcd34c7b` | #419 |
-| map 01 | `simcli $M demo --ticks 2400` | `e8fe618e7e7523cd` | #407 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `d6746c33a97352e6` | #419 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `3bfeaa60a188ba71` | #419 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `c233ade8b37474df` | #389 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `b351eea8ba3af558` | #419 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `c7c043910d0781b0` | #419 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `37a44917b9c133e5` | #419 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `206ca4babed903d4` | #419 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `32a0bbe5f3a26eca` | #419 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `5af8f842ec9562db` | #436 |
+| map 01 | `simcli $M demo --ticks 2400` | `cf3f1d300cd31f2d` | #436 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `261ab950a8853246` | #436 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `f9a178d45c4707f5` | #436 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `b7323ff9be03801f` | #436 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `433cab63ff7f5f38` | #436 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `76a0f9c90da01f24` | #436 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `697be74f09f3cb6b` | #436 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `b890b720635f5932` | #436 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `8d04061fcab38e5b` | #436 |
 
 ## Log
 ### 2026-12-08 (session 5f: AI opponent, smoke, HE; visuals next)
