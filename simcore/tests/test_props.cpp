@@ -97,12 +97,13 @@ TEST_CASE("props.json: the five prop rows fill the feature tables and the data h
     changed.featureHeightM[at(Feature::Shed)] = 3.0f;
     CHECK(changed.contentHash() == d.contentHash());
 
-    // Without combat rules loaded first, props.json still fills the movement rows and max_cells.
+    // Without combat rules loaded first, props.json fails (its sight rows would otherwise be dropped, or
+    // wiped by a later parseCombatRulesJson) and sets nothing.
     DataLoadResult alone;
     parsePropsJson(readData("props.json"), "props.json", alone);
-    CHECK(alone.ok());
-    CHECK_FALSE(alone.tables.combat.has_value());
-    CHECK(alone.tables.terrain.propMaxCells == 8);
+    CHECK(hasError(alone.errors, "load combat_rules.json first"));
+    CHECK(alone.tables.terrain.propMaxCells == 0);
+    CHECK(alone.tables.terrain.featureMultiplier[at(Feature::Pile)][0] == 1.0f);
 }
 
 TEST_CASE("T-PROP-1: rasterising and precedence, whatever the file order") {
@@ -319,8 +320,11 @@ TEST_CASE("T-PROP-5: loader failures name the entry") {
     const std::string good = readData("props.json");
     const auto propsErrors = [](const std::string& text) {
         DataLoadResult out;
+        parseCombatRulesJson(readData("combat_rules.json"), "combat_rules.json", out);
+        REQUIRE(out.ok());
         parsePropsJson(text, "props.json", out);
         CHECK(out.tables.terrain.propMaxCells == 0); // nothing set on error
+        CHECK(out.tables.combat->features[static_cast<std::size_t>(Feature::Vehicle)].opacity == 0.0f);
         return out.errors;
     };
     {

@@ -1159,13 +1159,17 @@ void parsePropsJson(std::string_view text, std::string_view file, DataLoadResult
                 e.mult[static_cast<std::size_t>(m)] = r.number(row, "mult_" + std::string(mobility), path);
             e.heightM = r.number(row, "height_m", path);
         });
+    // The sight rows extend combat_rules.json -> features, and parseCombatRulesJson replaces that whole
+    // table: loaded the other way round, the prop rows would silently vanish, so the order is enforced.
+    if (!out.tables.combat)
+        r.fail("(top level)", "load combat_rules.json first (props.json adds rows to its feature table)");
     if (!r.ok()) return;
 
     for (const auto& [name, f] : kPropTypes) {
         const Row& e = rows[static_cast<std::size_t>(f)];
         out.tables.terrain.featureMultiplier[static_cast<std::size_t>(f)] = e.mult;
         out.tables.featureHeightM[static_cast<std::size_t>(f)] = e.heightM;
-        if (out.tables.combat) out.tables.combat->features[static_cast<std::size_t>(f)] = e.sight;
+        out.tables.combat->features[static_cast<std::size_t>(f)] = e.sight;
     }
     out.tables.terrain.propMaxCells = static_cast<std::uint32_t>(maxCells);
 }

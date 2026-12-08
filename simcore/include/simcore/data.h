@@ -348,8 +348,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view fileLabel, Dat
 // props.json (#274, docs/design/props.md 1): exactly the keys version, doc, max_cells and props, and props
 // exactly vehicle, shed, pile, bales and fence (each with exactly the schema's ten keys and its own shape).
 // Fills the prop rows of the same tables as features.csv (terrain.featureMultiplier, featureHeightM) and
-// combat_rules.json -> features (combat->features, only if combat rules are already loaded), plus
-// terrain.propMaxCells. Sets nothing on error.
+// combat_rules.json -> features (combat->features), plus terrain.propMaxCells. Combat rules must be parsed
+// first (parseCombatRulesJson replaces the whole feature table): without them it is an error. Sets nothing
+// on error.
 void parsePropsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
