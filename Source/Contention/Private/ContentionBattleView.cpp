@@ -369,9 +369,9 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 			V.Paint.Add(MID);
 		}
 	}
-	else
+	if (!Art.bTinted) // the camouflaged models (not the side-painted mannequins): side colour at distance (#380)
 	{
-		V.SideTint = SideTintFor(Side); // the camouflaged models: side colour at distance (#380)
+		V.SideTint = SideTintFor(Side);
 		ApplySideTint(V);
 	}
 	if (Art.Rifle)
