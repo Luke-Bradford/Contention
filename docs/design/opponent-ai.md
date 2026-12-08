@@ -3,7 +3,8 @@
 *Core (§2–6, §8) built in #207 (PR #229); the sim's readings of ambiguous wording are now written into
 §4.3, §5.5, §6.3, §6.4 and T-AI-3, 5, 6 (#230). Smoke and mortars (§7, #208) and the Unreal side (#209)
 are still to build (§12); vehicle dischargers fire on a close AT threat only, not on being hit (§7.1,
-#291). Numbers:
+#291). A `Vehicle` holds at its start until the first attacking squad is on the stage line (§5.5,
+§14.4, #305; build #311). Numbers:
 `data/combat_rules.json` → `ai` (schema `data/schema/combat_rules.schema.json`). Background and sources:
 `docs/research/20-skirmish-ai.md`. Rules it drives: `scenarios.md` (points, tickets), `orders.md` (the
 order set), `combat.md` §2 (spotting), §4 (suppression), §6 (smoke), `indirect-fire.md` (mortars),
@@ -202,6 +203,19 @@ by `retake_bonus_m`.
   (first such point in file order; goal = C exactly → `C − u' × vehicle_standoff_m`). **Realism and fun:**
   a tank in the village street dies to the first rocket (`maps.md`: within 15 m of infantry); one 150 m back
   supports with its gun and is the player's problem to flank.
+- **`Vehicle` waits for the infantry (#305):** while a plan exists, is in phase `Stage`, and its
+  `firstArrival` is unset at the start of the think (no group squad has yet arrived at its stage goal,
+  §5.3), a `Vehicle` has **no goal**: R5 sends it nothing, so it stays where it is (a Move it is already
+  carrying out runs on). From the first think that starts with `firstArrival` set, its goal is as above
+  (S, then stand-off). `firstArrival` is set inside a think after the goals are computed (§5.3 runs last),
+  so the vehicle's first Move goes out one think later than the arrival that set it. R3 (`Engage`) and the
+  dischargers (§7) are unchanged: a holding tank still fights what it sees. Applies to every `Vehicle`, both
+  sides; a plan that restarts (new target) clears `firstArrival` and the vehicle holds again. With no plan,
+  as before. **Realism:** in an infantry attack the tanks join the support-by-fire element as the assault
+  element closes; a tank alone at the stage point, minutes ahead of its riflemen, is anti-tank bait.
+  **Fun:** without it the Ardent sat alone at ADC's stage point from tick ≈ 900, 2–3 minutes before ADC's
+  infantry, and shelled EDP squads walking in the open 415–700 m away; in one seed of 20 it made 33 of the
+  match's 39 kills (§14.4).
 
 ## 6. Tactics: per squad, each think
 In squad index order; the first rule that applies decides, except that R3 may add one command to R5's.
@@ -411,7 +425,8 @@ farm; village neutral.
   |G − (206, 385)| = 641 m. **Target: village.**
 - `u` = (32, −444)/445 = (0.072, −0.997). Straight draw: S = (512, 520) − 200u = (497.6, 719.5); stage
   goals 40 m apart along `v` = (0.997, 0.072): squad 7 at (457.7, 716.6), 8 at (497.6, 719.5), 10 at
-  (537.5, 722.4). MG and AT go to S; the MBT's goal S is 200 m from the village (≥ 150): it goes to S too.
+  (537.5, 722.4). MG and AT go to S; the MBT holds at its start (§5.5, waits for the infantry) until the
+  first rifle squad is on the stage line, then goes to S too (200 m from the village, ≥ 150).
   AT: no vehicle in range → `SetFireMode HoldFire`. All orders run at tick 40.
 - Legs (straight line, 1.6 m/s): squad 8, 263 m, arrives first at ≈ 165 s; squad 7, 372 m; squad 10,
   403 m (≈ 250 s). Paths round the hedges at y 800–840 and slower fields add to that. The assault starts
@@ -433,6 +448,9 @@ farm; village neutral.
   Tests T-AI-9, 10. PR #294 builds grenades, dischargers (AT trigger only, §7.1) and mortar HE, with
   400 m and 100 m as constants; reading them from `discharger_at_m` / `discharger_back_m` (#291) is a
   follow-up sim issue (same numbers, so no match result changes). Mortar smoke waits for #196.
+- **#311 `role:sim`: the vehicle waits for its infantry** (§5.5, #305). After #274 (map props). Test
+  T-AI-13; T-AI-12 with bound 4's new wording. Moves the AI vs AI reference hash (commands change), no
+  World change. `stage_m` stays 200 m; re-centring to 190 m is a design follow-up after it merges (§14.4).
 - **#209 U1 `role:unreal`:** run commanders in the sim subsystem (§2 order), the switches and the debug overlay
   of §9. After S1.
 - **#206 lead `role:lead`:** validator cross-check `ai.default_level` names an entry of `ai.levels` (the schema
@@ -548,12 +566,35 @@ flank draws and compares to 1 cm. Exact goals (a point's centre, a slot with off
      inside the bound: if a later change drops it below 7, re-tune `stage_m` first, §14.2);
   3. **the village is captured** (a `PointCaptured` for it, by either side) **in at least 8** of the 20
      (measured: 11);
-  4. **in every match, no single squad has more than 2/3 of that match's kills** (measured: highest
-     25 of 44 = 0.57, seed 6).
+  4. **in at most 1 of the 20 matches does a single squad have more than 2/3 of that match's kills**
+     (lead ruling in #274; was "in every match"). A match's share = the most kills by one squad ÷ all
+     `Kill` events of that match (a match with no kills has share 0). Measured on e2a2d87: highest 25 of
+     44 = 0.57, seed 6, none over. With map 01's props (#274): seed 13 only, 33 of 39 = 0.85; with the
+     vehicle waiting for its infantry (§5.5, #305) none over, highest 0.47 (§14.4).
   Bounds sit two or more matches (or 0.09 of share) inside what the build does today, and outside what
-  the rejected variants of §14.3 do, so they catch a real shift, not noise. Runtime about 15 s in Release.
+  the rejected variants of §14.3 do, so they catch a real shift, not noise. Bound 4's one allowed match
+  is the exception: one squad's share can hang on a few ticks (seed 13 with props was a 4-tick race
+  between an MG burst and an AT team's shot, #274), so one match in 20 is noise; two or more is a
+  pattern. Runtime about 15 s in Release.
   If a change in another lane (#233 take-cover, #208 smoke and mortars) moves a result past a bound, the
   design lane re-tunes (`stage_m` first, §14.2); the bound is not loosened to fit.
+- **T-AI-13 (the vehicle waits for its infantry, §5.5, #305):** T-AI-6's open grid and point N (100, 400)
+  r 20 owner none. Squads: 0 a generic 1-soldier squad (player 0) at (500, 500), stationary; 1 rifle
+  (player 1) at (100, 100); 2 `edp_mbt` (player 1) at (100, 60). Over 6,000 ticks:
+  (a) at tick 40 a `Move` for squad 1 to its stage point (as T-AI-6) and **no command for squad 2**;
+  (b) let k be the first think at which `intent().plan.firstArrival` is set (squad 1 has arrived at its
+  stage goal; with one squad and no contacts the plan also goes to `Assault` at k). Squad 2 gets **no
+  command at any think before k + 40**, and at think k + 40 a `Move` (pace normal) to exactly
+  `intent().plan.stage` as it was at k (S is 200 m from N, more than `vehicle_standoff_m`, so no
+  stand-off), running at tick k + 60; (c) squad 2's only other command before tick 6,000, if any, is a
+  `Move` to exactly (100, 400) at a think after N's owner became player 1 (no plan left, so the goal is
+  the nearest owned point, §5.5; N is captured by ≈ 5,450 as in T-AI-6). (Squad 0 is unarmed, like every
+  generic soldier, and never spotted: the nearest any player-1 position comes to it is ≈ 385 m, on squad
+  1's leg from the right-flank stage point ≈ (214.7, 236.2) to N (that point itself is 389 m away),
+  beyond the MBT's 600 × 1.0 × 0.6 = 360 m for a still man and the riflemen's 240 m, with ≥ 15 m to spare
+  for formation offsets; so no contact, no Engage and no annihilation.) Isolation: the same run with
+  squad 1 removed (no group, no plan, no owned point) sends squad 2 nothing, so (b)'s Move comes from the
+  arrival, not from the clock.
 
 ## 14. Balance on map 01 (#231)
 Measured with seeds 1–20 (data and ablation: `docs/research/22-ai-vs-ai-balance.md`).
@@ -576,8 +617,9 @@ faction traits in the data and on the flank draw:
    of it is realistic, and it is the player's problem to solve: approach through wood_nw, smoke it (S2,
    #208), or bring the AT team (EDP's AT team kills the Ardent in 8 of 20 matches, at 430–550 m). It is not camping
    either: the tank is there because the plan put it there, and it leaves with the plan.
-   Not changed: the tank still drives to `S` at its own speed, ahead of the infantry. Holding it back with
-   the group (VLEASH, §14.3) made ADC win 17 of 20.
+   **Changed by #305 (§14.4):** the tank no longer drives to `S` alone, minutes ahead of the infantry; it
+   holds at its start until the first group squad is on the stage line (§5.5). Dragging it along with
+   the group (VLEASH, §14.3) is still rejected.
 2. **Why ADC rarely takes the village** (question 2): it wins by annihilating EDP before its own assault
    lands (in 4 of its 9 annihilation wins an ADC man was already in the village circle when the match
    ended), and when it
@@ -594,8 +636,10 @@ faction traits in the data and on the flank draw:
    minutes is acceptable for the grey-box; a second act is a scenario feature, designed with
    reinforcements.
 4. **The soak becomes an acceptance test** (question 3): T-AI-12. Its kill-share bound (no squad over 2/3
-   of a match's kills) is the "nobody wins only by camping" rule: today's highest is 0.57; the two scenario
-   changes of §14.3 that let one tank or MG run up 0.74–0.82 would fail it.
+   of a match's kills; since #274, in at most 1 match of 20) is the "nobody wins only by camping" rule:
+   the highest on e2a2d87 was 0.57; the two scenario changes of §14.3 that let one tank or MG run up
+   0.74–0.82 were judged against the old every-match wording (each was measured as a top share, not as
+   a count of matches over 2/3).
 5. **`stage_m` is the balance lever** for later tuning on this map: it moves the meeting point between
    EDP's long-range squads and ADC's short-range strength (150 m → ADC 16 of 20, 250 m → EDP 14 of 20).
    A map or faction change that tilts T-AI-12 is re-balanced there first.
@@ -607,7 +651,45 @@ faction traits in the data and on the flank draw:
 | `careful_within_m` 600, `spent_frac` 0.2, `regroup_s` 60, `vehicle_standoff_m` 300 | within two matches of main | no gain; `spent_frac` 0.2 raises the top kill share to 0.67 |
 | EDP gets `edp_heavy_mbt` (cost parity) | 9 / 9, top share 0.74 | the Bronya still loses the duel |
 | both MBTs spawn at x 540, out of the road's sight line | 11 / 8, top share 0.82 | the tanks meet within 20 s anyway, once they drive |
-| VLEASH: the tank follows the group until the first squad reaches the stage line | 17 / 3 | ADC's combined arms get stronger; the balance goes |
+| VLEASH: the tank follows the group until the first squad reaches the stage line | 17 / 3 (with props, #305: 13 / 5) | ADC's combined arms get stronger; the balance goes. Holding the tank where it is instead is §14.4's rule |
 | ALLIN: spent squads attack again when P holds fewer points and has no fresh squad | 11 / 8; one match with a recapture | 2–3 man remnants walk into the guns: more dead, no real second act |
 | ARRIVE: a careful halt more than 60 m short of the stage line does not start the regroup clock | same totals as main | too rare to matter |
 | LOSSGO: a staging squad that loses a man stops creeping and walks | same totals as main | it saved one massacre before direct HE (#239), none after |
+
+### 14.4 A lone MBT on HE overwatch (#305)
+With map 01's props (#274), seed 13 broke T-AI-12 bound 4: the Ardent won the opening duel (tick 71),
+drove alone to ADC's stage point (659, 384) by tick ≈ 900, and shelled EDP squads walking in the open
+415–700 m north of it, 1–3 dead a round, every 7.5 s; it made 33 of the match's 39 kills. Not a one-off:
+at `stage_m` 175 and 225 three seeds of 20 go over 2/3 the same way. EDP's only answer is its AT team,
+which kills the tank from its own stage point when it gets there alive (7 of 20) and dies crossing the
+open field when it does not. Data and per-variant results: `docs/research/22-ai-vs-ai-balance.md` §6.
+
+**Decision: the vehicle waits for its infantry (§5.5).** Measured, seeds 1–20 / 1–40:
+
+| Build | 1–20: ADC / EDP / draw, village, top share | 1–40: ADC / EDP / draw, top share |
+| --- | --- | --- |
+| main + props, `stage_m` 200 | 9 / 11 / 0, 12, 0.85 (seed 13) | 22 / 16 / 2, 0.85 (seed 13 only) |
+| + vehicle waits, `stage_m` 200 | 7 / 12 / 1, 14, 0.47 | 14 / 22 / 4, 0.47 |
+| + vehicle waits, `stage_m` 190 | 8 / 9 / 3, 9, 0.44 | 16 / 18 / 6, 0.44 |
+
+The kill share falls to ≤ 0.48 at every `stage_m` from 165 to 200 m. Waiting moves about 8 of 40 matches
+from ADC to EDP (the Ardent no longer kills EDP's AT team and riflemen on their walk); 190 m re-centres
+the 40-seed split. **`stage_m` stays 200 m in this change:** the rule passes every T-AI-12 bound there
+(ADC's 7 wins sit exactly on bound 2), and the data moves to 190 m only in a follow-up after the sim PR,
+re-measured on what it merged (the 20-seed split swings by up to 5 wins between neighbouring values,
+research §6.2, so one run decides nothing).
+
+Options from the issue, measured or ruled out:
+- **Stage outside the tank's HE reach, or in dead ground:** `cannon_120` reaches 3,000 m, three times map
+  01's width, and dead ground needs terrain analysis (§10). Not possible in M1.
+- **AT team prioritised against a spotted MBT** (careful, fast, or halt-and-engage once a tank contact is
+  fresh): every form made EDP win less (12 / 8) and left the top share at 0.82–0.94. The AT team already
+  engages any spotted vehicle in range (§6.3); what kills it is the open walk, and the 7 matches where it
+  wins come from finishing that walk.
+- **Smoke when an enemy MBT has LOS:** grenades (8 m cloud, 20 m out) thrown by squads shot at from a
+  tank's direction: 11 / 9, top share 0.85–0.90. A squad that keeps walking leaves its screen. Mortar
+  smoke on the tank would work, but the demo forces have no mortars; §7's mortar smoke is that answer in
+  scenarios that have them.
+- **The MBT not alone on overwatch:** chosen, as "hold until the infantry is on the stage line". The two
+  other forms measured: the tank escorting the group (VLEASH) 13 / 5; the tank 100 m ahead of the group
+  9 / 10 / 1 with a top share of 0.66, just under the bound.
