@@ -41,6 +41,14 @@ enum class FireMode : std::uint8_t {
 };
 inline constexpr std::size_t kFireModeCount = 3;
 
+// What a FireMission fires (#196, combat.md 6.5). Stored value; append only. A value outside this list makes
+// the FireMission ignored (orders.md 7).
+enum class Shell : std::uint8_t {
+    HE = 0,    // blast (indirect-fire.md 5): the default, so old replays are unchanged
+    Smoke = 1, // one cloud per round (combat.md 6.5); the weapon needs a smoke.shells entry
+};
+inline constexpr std::size_t kShellCount = 2;
+
 // "No squad" for squad-valued fields (Command::targetSquad, Squad::focusSquad, a soldier's lastShotSquad).
 inline constexpr std::uint32_t kNoSquad = UINT32_MAX;
 
@@ -79,6 +87,8 @@ struct Command {
     FireMode fireMode = FireMode::FireAtWill;
     // Engage only: the enemy squad to shoot first.
     std::uint32_t targetSquad = kNoSquad;
+    // FireMission only: the shell (combat.md 6.5). A value outside Shell makes the command ignored.
+    Shell shell = Shell::HE;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

@@ -78,6 +78,12 @@ World::World(const WorldConfig& config)
             if (const auto w = config.data->weaponIndex(rules_->he.weapons[k].weapon);
                 w && heRuleOf_[*w] == kNoWeapon)
                 heRuleOf_[*w] = k;
+        // combat.md 6.5: smoke.shells rows by weapon index, resolved the same way (#196).
+        smokeShellOf_.assign(config.data->weapons.size(), kNoWeapon);
+        for (std::uint32_t k = 0; k < rules_->smoke.shells.size(); ++k)
+            if (const auto w = config.data->weaponIndex(rules_->smoke.shells[k].weapon);
+                w && smokeShellOf_[*w] == kNoWeapon)
+                smokeShellOf_[*w] = k;
     }
     // combat.md 6.1: smoke.unit_overrides by unit index (an id the units table does not have is the
     // validator's error and is ignored here; the first entry for an id wins). 6.7: one layer cell per grid
@@ -269,7 +275,9 @@ void World::apply(const Command& cmd) {
         break;
     // buildings.md 6.4: no mortars under a roof, no grenades from windows (while any member is inside).
     case CommandType::FireMission:
-        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) {
+        // combat.md 6.5: an out-of-range shell is ignored silently, like an out-of-range pace.
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
+            static_cast<std::size_t>(cmd.shell) < kShellCount) {
             if (hasInside(squads_[cmd.squad])) return dropOrder(cmd);
             orderFireMission(cmd);
         }
@@ -1643,6 +1651,7 @@ std::uint64_t World::stateHash() const {
             h.add(s.rangingPoint.y);
             h.add(s.rangedCount);
             h.add(s.setUpTick);
+            h.add(static_cast<std::uint8_t>(s.missionShell)); // #196
         }
         h.add(nextRoundId_);
         h.add(static_cast<std::uint64_t>(rounds_.size()));
@@ -1657,6 +1666,7 @@ std::uint64_t World::stateHash() const {
             h.add(r.landTick);
             h.add(r.rangingPoint.x);
             h.add(r.rangingPoint.y);
+            h.add(static_cast<std::uint8_t>(r.shell)); // #196
         }
         // Smoke (#195) needs the smoke rules. The layer is rebuilt from these every tick, so it is not
         // hashed.
@@ -1670,6 +1680,7 @@ std::uint64_t World::stateHash() const {
         for (const SmokeCloud& c : clouds_) {
             h.add(c.id);
             h.add(static_cast<std::uint8_t>(c.source));
+            h.add(c.weapon); // #196
             h.add(c.centre.x);
             h.add(c.centre.y);
             h.add(c.startTick);

@@ -102,16 +102,23 @@ void World::endMission(Squad& s, bool resetRanging) {
 }
 
 // 3.1, after the ownership check. A squad with no living member ignores it silently (like Face). Refused:
-// broken; not an indirect squad; P not finite, off the map, or distance(tube, P) outside [min_range_m,
-// range_m] (both inclusive). Accepted: the squad halts as for Stop (set-up restarts only if it was moving:
-// lead ruling #186), the mission starts with mission_rounds, and the ranging is kept within reuse_radius_m
-// of R ("shift fire") or restarts at P. A running mission is replaced.
+// broken; not an indirect squad; a smoke shell for a weapon with no smoke.shells row (combat.md 6.5 rule 2b);
+// P not finite, off the map, or distance(tube, P) outside [min_range_m, range_m] (both inclusive). Accepted:
+// the squad halts as for Stop (set-up restarts only if it was moving: lead ruling #186), the mission starts
+// with mission_rounds (the shell's, for smoke) and the shell, and the ranging is kept within reuse_radius_m
+// of R ("shift fire") or restarts at P. A running mission is replaced, whatever the two shells are.
 void World::orderFireMission(const Command& cmd) {
     Squad& s = squads_[cmd.squad];
     refreshLeader(s);
     if (s.leader == kNoSoldier) return;
     const HeWeaponRule* w = rules_ ? indirectRule(s) : nullptr;
     if (s.broken || !w) return dropOrder(cmd);
+    // combat.md 6.5 rule 2b, before the range rule: a smoke mission needs the tube's weapon in smoke.shells.
+    const SmokeShellRule* smoke = nullptr;
+    if (cmd.shell == Shell::Smoke) {
+        smoke = smokeShellRule(weapon_[s.leader]);
+        if (!smoke) return dropOrder(cmd);
+    }
     const Vec2 p = cmd.target;
     const Scalar dSq = lengthSq(p - soldierPosition(s.leader));
     bool valid = std::isfinite(dSq);
@@ -124,7 +131,8 @@ void World::orderFireMission(const Command& cmd) {
     stopSquad(cmd.squad);
     s.missionActive = true;
     s.missionPoint = p;
-    s.roundsLeft = static_cast<std::uint32_t>(w->missionRounds);
+    s.roundsLeft = static_cast<std::uint32_t>(smoke ? smoke->missionRounds : w->missionRounds);
+    s.missionShell = cmd.shell;
     const Scalar reuse = rules_->he.reuseRadiusM;
     if (!(s.hasRanging && lengthSq(s.rangingPoint - p) <= reuse * reuse)) s.rangedCount = 0;
     s.hasRanging = true;
@@ -144,21 +152,28 @@ void World::resolveImpacts() {
 
 // 3.6: blast at I (5), the ranging count (3.3: the round was aimed at the squad's current R, and R is
 // observed by the firing side now, positions as at the start of the tick), then the Impact event. A round
-// lands even if its squad is gone; its firer keeps the kill credit.
+// lands even if its squad is gone; its firer keeps the kill credit. A smoke round (combat.md 6.5) has no
+// blast: after the ranging count it adds one cloud at cell(I), active from the next tick (no Hit, damage,
+// suppression or vehicle effect, and no RNG draw).
 void World::landRound(const RoundInFlight& r) {
-    if (const HeWeaponRule* w = heRule(r.weapon)) blast(r.firer, r.weapon, *w, r.impact, r.impact);
+    if (r.shell == Shell::HE)
+        if (const HeWeaponRule* w = heRule(r.weapon)) blast(r.firer, r.weapon, *w, r.impact, r.impact);
     if (r.squad < squads_.size()) {
         Squad& s = squads_[r.squad];
         if (s.hasRanging && s.rangingPoint == r.rangingPoint && observed(r.owner, s.rangingPoint))
             ++s.rangedCount;
     }
+    if (r.shell == Shell::Smoke)
+        if (const SmokeShellRule* sm = smokeShellRule(r.weapon))
+            addShellCloud(r.weapon, *sm, cellOf(r.impact), tick_ + 1);
     events_.push_back({.type = CombatEventType::Impact,
                        .shooter = r.firer,
                        .target = kNoSoldier,
                        .weapon = r.weapon,
                        .squad = r.squad,
                        .at = r.impact,
-                       .indirect = true});
+                       .indirect = true,
+                       .shell = r.shell});
 }
 
 // Step 5c (3.2, 3.4), squads in index order. Only the tube (the leader) fires; the squad must be halted (a
@@ -193,7 +208,8 @@ void World::launchRounds() {
                            .weapon = weapon,
                            .impact = impact,
                            .landTick = tick_ + tof,
-                           .rangingPoint = s.rangingPoint});
+                           .rangingPoint = s.rangingPoint,
+                           .shell = s.missionShell});
         --s.roundsLeft;
         // 3.2: max(1, round(1200 / rof x m)), m = the tube's suppression cooldown_mult x the short-crew mult.
         // Set to the full interval (not minus one as for a direct shot): the countdown runs in step 3 of the
@@ -212,7 +228,8 @@ void World::launchRounds() {
                            .target = kNoSoldier,
                            .weapon = weapon,
                            .squad = si,
-                           .at = s.missionPoint});
+                           .at = s.missionPoint,
+                           .shell = s.missionShell});
         if (s.roundsLeft == 0) {
             endMission(s, false);
             events_.push_back({.type = CombatEventType::FireMissionComplete,

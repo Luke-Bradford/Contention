@@ -7,9 +7,12 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -27,24 +30,26 @@ namespace {
 
 const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
-    "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n"            // 0: as data/weapons.csv
-    "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"       // 1
-    "cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9\n" // 2: as data/weapons.csv
-    "agl_40,G-40 grenade launcher,he,1800,60,0.30,0.10,10,0,2,2\n";    // 3: as data/weapons.csv
+    "mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6\n"                  // 0: as data/weapons.csv
+    "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"             // 1
+    "cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9\n"       // 2: as data/weapons.csv
+    "agl_40,G-40 grenade launcher,he,1800,60,0.30,0.10,10,0,2,2\n"           // 3: as data/weapons.csv
+    "mortar_120_guided,GM-120 guided mortar,he,8000,4,0.80,0.70,25,0,6,9\n"; // 4: as data/weapons.csv
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
                      "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n" // 0
-                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"              // 1
-                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"               // 2
-                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"  // 3
-                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                    // 4: top 2
-                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                 // 5: top 4
-                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"       // 6
-                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"         // 7
-                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n";    // 8
+                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n"          // 0
+                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"                       // 1
+                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"                        // 2
+                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"           // 3
+                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                             // 4: top 2
+                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                          // 5: top 4
+                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"                // 6
+                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"                  // 7
+                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n"              // 8
+                     "guided,a,Guided,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_120_guided,1,x\n"; // 9
 
-enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar, Tank120, Grenadiers };
+enum : std::uint32_t { Mortar, Man, Nine, Rifles, Mbt, Heavy, FrailMortar, Tank120, Grenadiers, Guided };
 constexpr std::uint32_t kMortar81 = 0;
 
 std::string repoCombatRules() {
@@ -113,7 +118,7 @@ bool near(long actual, long expected) {
 // fire).
 struct Mission {
     Field f;
-    explicit Mission(bool observer, std::uint64_t seed = 1) : f(seed) {
+    explicit Mission(bool observer, std::uint64_t seed = 1, Shell shell = Shell::HE) : f(seed) {
         f.w.submit({.tick = 0,
                     .player = 0,
                     .type = CommandType::SpawnSquad,
@@ -128,7 +133,12 @@ struct Mission {
         f.w.step();
         WorldTestAccess::place(f.w, 0, {100, 500});
         if (observer) WorldTestAccess::place(f.w, 4, {800, 550});
-        f.order(0, CommandType::FireMission, 0, {800, 500});
+        f.w.submit({.tick = f.w.tick(),
+                    .player = 0,
+                    .type = CommandType::FireMission,
+                    .squad = 0,
+                    .target = {800, 500},
+                    .shell = shell});
     }
 };
 
@@ -751,4 +761,345 @@ TEST_CASE("Combat rules: a suppression state's acc_mult must be greater than 0")
     DataLoadResult r;
     parseCombatRulesJson(text, "combat_rules.json", r);
     CHECK_FALSE(r.ok());
+}
+
+// ---- Mortar smoke (#196, combat.md 6.5; tests 6.10 T-SMK-7, T-SMK-8) ----
+
+namespace {
+struct Landed {
+    Tick tick;
+    Vec2 at;
+    Shell shell;
+};
+
+// Steps to `until`; per step, squad 0's launches (tick, spread, shell) and impacts (tick, I, shell), and
+// whether anyone took a Hit.
+struct SmokeRun {
+    std::vector<Launch> launches;
+    std::vector<Shell> launchShells;
+    std::vector<Landed> impacts;
+    Tick complete = kNeverTick;
+    bool anyHit = false;
+
+    void run(World& w, Tick until, const std::function<void(Tick)>& afterStep = {}) {
+        while (w.tick() < until) {
+            const Tick t = w.tick();
+            w.step();
+            for (const auto& e : w.events()) {
+                if (e.type == CombatEventType::RoundLaunched && e.squad == 0) {
+                    launches.push_back({t, w.missionSpread(0)});
+                    launchShells.push_back(e.shell);
+                }
+                if (e.type == CombatEventType::Impact && e.squad == 0) impacts.push_back({t, e.at, e.shell});
+                if (e.type == CombatEventType::FireMissionComplete && e.squad == 0) complete = t;
+                if (e.type == CombatEventType::Hit) anyHit = true;
+            }
+            if (afterStep) afterStep(t);
+        }
+    }
+};
+} // namespace
+
+TEST_CASE("smoke shells: the smoke.shells block loads with the designed numbers and is in the content hash") {
+    const auto& shells = tables().combat->smoke.shells;
+    REQUIRE(shells.size() == 2);
+    CHECK(shells[0].weapon == "mortar_81"); // file order
+    CHECK(shells[0].missionRounds == 3);
+    CHECK(shells[0].radiusM == doctest::Approx(16));
+    CHECK(shells[0].buildS == doctest::Approx(6));
+    CHECK(shells[0].lifeS == doctest::Approx(120));
+    CHECK(shells[0].fadeS == doctest::Approx(20));
+    CHECK(shells[1].weapon == "mortar_120");
+    CHECK(shells[1].radiusM == doctest::Approx(20));
+    CHECK(shells[1].lifeS == doctest::Approx(150));
+
+    std::string text = repoCombatRules();
+    constexpr std::string_view life = "\"life_s\": 120";
+    const auto at = text.find(life);
+    REQUIRE(at != std::string::npos);
+    std::string other = text;
+    other.replace(at, life.size(), "\"life_s\": 121");
+    DataLoadResult a, b;
+    parseCombatRulesJson(text, "combat_rules.json", a);
+    parseCombatRulesJson(other, "combat_rules.json", b);
+    REQUIRE(a.ok());
+    REQUIRE(b.ok());
+    CHECK(a.tables.contentHash() != b.tables.contentHash());
+
+    // What would divide by zero or make the layer rebuild unbounded is refused here too.
+    constexpr std::string_view rounds = "\"mission_rounds\": 3";
+    for (const auto& [from, to] :
+         {std::pair{rounds, std::string_view("\"mission_rounds\": 0")},
+          std::pair{std::string_view("\"radius_m\": 16"), std::string_view("\"radius_m\": 0 ")}}) {
+        std::string bad = text;
+        const auto k = bad.find(from);
+        REQUIRE(k != std::string::npos);
+        bad.replace(k, from.size(), to);
+        DataLoadResult c;
+        parseCombatRulesJson(bad, "combat_rules.json", c);
+        CHECK_FALSE(c.ok());
+    }
+}
+
+TEST_CASE("T-SMK-7: a mortar smoke mission: three rounds, a cloud per impact, no blast") {
+    Mission m(false, 1, Shell::Smoke);
+    // An unarmed, suppressible enemy man at P = (800, 500) (soldier 4).
+    m.f.w.submit({.tick = m.f.w.tick(),
+                  .player = 1,
+                  .type = CommandType::SpawnSquad,
+                  .target = {800, 500},
+                  .unitType = Man});
+    m.f.w.step();
+    const std::uint32_t enemy = 4;
+    WorldTestAccess::place(m.f.w, enemy, {800, 500});
+    CHECK(m.f.w.squads()[0].missionShell == Shell::Smoke);
+    CHECK(m.f.w.squads()[0].roundsLeft == 3); // smoke.shells.mortar_81.mission_rounds, not he's 10
+
+    SmokeRun r;
+    std::vector<SmokeCloudView> made; // the cloud each impact made, read right after its step
+    std::size_t seenImpacts = 0;
+    r.run(m.f.w, 700, [&](Tick) {
+        if (r.impacts.size() == seenImpacts) return;
+        seenImpacts = r.impacts.size();
+        const auto clouds = m.f.w.smokeClouds();
+        REQUIRE_FALSE(clouds.empty());
+        made.push_back(clouds.back());
+    });
+    REQUIRE(r.launches.size() == 3);
+    REQUIRE(r.impacts.size() == 3);
+    REQUIRE(made.size() == 3);
+    const long want[] = {160, 240, 320};
+    for (std::size_t k = 0; k < 3; ++k) {
+        CHECK(near(long(r.launches[k].tick), want[k]));
+        CHECK(r.launchShells[k] == Shell::Smoke);
+        CHECK(long(r.impacts[k].tick) == long(r.launches[k].tick) + 162);
+        CHECK(r.impacts[k].shell == Shell::Smoke);
+        CHECK(made[k].source == SmokeSource::Shell);
+        CHECK(made[k].weapon == kMortar81);
+        CHECK(made[k].centre == cellOf(r.impacts[k].at));
+        CHECK(made[k].startTick == r.impacts[k].tick + 1);
+        CHECK(made[k].lifeTicks == 2400); // life_s 120
+        CHECK(made[k].radius == 0);       // waiting: not active on its impact tick
+    }
+    for (std::size_t k = 0; k < 2; ++k) // unobserved: spread 50 throughout (the last is read after the end)
+        CHECK(r.launches[k].spread == doctest::Approx(50));
+    CHECK(near(long(r.complete), 320));
+    CHECK_FALSE(m.f.w.squads()[0].missionActive);
+    // No blast: no Hit on anyone, and the man at P is never suppressed.
+    CHECK_FALSE(r.anyHit);
+    CHECK(m.f.w.soldierSuppression(enemy) == 0);
+    CHECK(m.f.w.soldierSuppressionState(enemy) == SuppressionState::None);
+    // rc = 16 / 2 = 8: at full size the first cloud covers its centre's full disc (build 6 s = 120 ticks).
+    const auto clouds = m.f.w.smokeClouds();
+    REQUIRE(clouds.size() == 3);
+    CHECK(clouds[0].radius == 8);
+    CHECK(m.f.w.smokeDensity(made[0].centre) == doctest::Approx(1));
+}
+
+TEST_CASE(
+    "T-SMK-7: a smoke round landing on a man: no Hit, no suppression, no draw; HE on him does all three") {
+    struct Landing {
+        bool hit = false;
+        Scalar supp = 0;
+        std::array<std::uint64_t, 4> rng{};
+        std::size_t clouds = 0;
+        Tick startAfter = kNeverTick; // the cloud's startTick minus the impact tick
+    };
+    // One step with a round of `shell` landing exactly on the man, or (nullopt) with no round at all.
+    const auto land = [](std::optional<Shell> shell) {
+        Field f;
+        f.spawn(1, {801, 501}, Man); // soldier 0, the man at I
+        const std::uint32_t firer = f.spawn(0, {101, 501}, Mortar);
+        WorldTestAccess::place(f.w, 0, {801, 501});
+        if (shell) WorldTestAccess::queueRound(f.w, firer, kMortar81, {801, 501}, *shell);
+        const Tick t = f.w.tick();
+        f.w.step();
+        Landing out;
+        bool impact = false;
+        for (const auto& e : f.w.events()) {
+            out.hit = out.hit || e.type == CombatEventType::Hit;
+            if (e.type == CombatEventType::Impact) {
+                impact = true;
+                CHECK(e.shell == *shell);
+            }
+        }
+        CHECK(impact == shell.has_value());
+        out.supp = f.w.soldierSuppression(0);
+        const Rng after = WorldTestAccess::rng(f.w);
+        for (std::size_t k = 0; k < 4; ++k)
+            out.rng[k] = after.state()[k];
+        const auto clouds = f.w.smokeClouds();
+        out.clouds = clouds.size();
+        if (!clouds.empty()) out.startAfter = clouds[0].startTick - t;
+        return out;
+    };
+    const Landing none = land(std::nullopt), smoke = land(Shell::Smoke), he = land(Shell::HE);
+    CHECK_FALSE(smoke.hit);
+    CHECK(smoke.supp == 0);
+    CHECK(smoke.rng == none.rng); // no blast roll: the same draws as a step with no round
+    CHECK(smoke.clouds == 1);
+    CHECK(smoke.startAfter == 1); // startTick = impact tick + 1
+    // The control: the same HE round rolls for the man (inside outer_m) and suppresses him.
+    CHECK(he.supp > 0);
+    CHECK(he.rng != none.rng);
+    CHECK(he.clouds == 0);
+}
+
+TEST_CASE("T-SMK-7: smoke launches draw the same four values as HE (same I)") {
+    // No soldier near P, so an HE impact draws nothing for its blast and both runs stay in step.
+    Mission he(false, 3, Shell::HE), smoke(false, 3, Shell::Smoke);
+    SmokeRun a, b;
+    a.run(he.f.w, 700);
+    b.run(smoke.f.w, 700);
+    REQUIRE(a.impacts.size() >= 3);
+    REQUIRE(b.impacts.size() == 3);
+    for (std::size_t k = 0; k < 3; ++k) {
+        CHECK(a.impacts[k].tick == b.impacts[k].tick);
+        CHECK(a.impacts[k].at.x == b.impacts[k].at.x);
+        CHECK(a.impacts[k].at.y == b.impacts[k].at.y);
+        CHECK(a.impacts[k].shell == Shell::HE);
+    }
+    CHECK(he.f.w.smokeClouds().empty());
+}
+
+TEST_CASE("T-SMK-7: rule 2b, an out-of-range shell, and a new mission replaces a smoke one") {
+    Field f;
+    f.spawn(0, {100, 500}, Mortar); // squad 0, soldiers 0-3
+    f.spawn(0, {100, 300}, Guided); // squad 1, soldiers 4-7
+    WorldTestAccess::place(f.w, 0, {100, 500});
+    WorldTestAccess::place(f.w, 4, {100, 300});
+    const auto send = [&](std::uint32_t squad, Shell shell) {
+        f.w.submit({.tick = f.w.tick(),
+                    .player = 0,
+                    .type = CommandType::FireMission,
+                    .squad = squad,
+                    .target = {800, 500},
+                    .shell = shell});
+        f.w.step();
+        for (const auto& e : f.w.events())
+            if (e.type == CombatEventType::OrderDropped && e.squad == squad &&
+                e.order == CommandType::FireMission)
+                return true;
+        return false;
+    };
+    // mortar_120_guided has no smoke.shells row: dropped (an HE mission from it is fine).
+    CHECK(send(1, Shell::Smoke));
+    CHECK_FALSE(f.w.squads()[1].missionActive);
+    CHECK_FALSE(send(1, Shell::HE));
+    CHECK(f.w.squads()[1].missionActive);
+    // shell = 7: ignored silently, no event, the squad untouched.
+    f.w.submit({.tick = f.w.tick(),
+                .player = 0,
+                .type = CommandType::FireMission,
+                .squad = 0,
+                .target = {800, 500},
+                .shell = static_cast<Shell>(7)});
+    f.w.step();
+    CHECK(f.w.events().empty());
+    CHECK_FALSE(f.w.squads()[0].missionActive);
+    CHECK(f.w.squads()[0].roundsLeft == 0);
+    // Smoke, then HE replaces it with HE's rounds; then smoke again with smoke's.
+    CHECK_FALSE(send(0, Shell::Smoke));
+    CHECK(f.w.squads()[0].roundsLeft == 3);
+    CHECK_FALSE(send(0, Shell::HE));
+    CHECK(f.w.squads()[0].missionShell == Shell::HE);
+    CHECK(f.w.squads()[0].roundsLeft == 10);
+    CHECK_FALSE(send(0, Shell::Smoke));
+    CHECK(f.w.squads()[0].missionShell == Shell::Smoke);
+    CHECK(f.w.squads()[0].roundsLeft == 3);
+    CHECK(f.w.squads()[0].hasRanging); // ranging belongs to the squad (shift fire kept it at P)
+}
+
+TEST_CASE("T-SMK-8: smoke on the aim point blinds the observer: HE ranging stays unobserved") {
+    const auto timeline = [](bool cloud) {
+        Mission m(true);                              // observer = soldier 4
+        WorldTestAccess::place(m.f.w, 4, {750, 500}); // cell (375, 250), 50 m short of P
+        if (cloud) WorldTestAccess::addCloud(m.f.w, SmokeSource::Grenade, cellOf({800, 500}), 0);
+        SmokeRun r;
+        r.run(m.f.w, 1220);
+        return r;
+    };
+    const SmokeRun blind = timeline(true);
+    REQUIRE(blind.launches.size() == 10);
+    for (std::size_t k = 0; k < 10; ++k)
+        CHECK(near(long(blind.launches[k].tick), 160 + 80 * long(k)));
+    for (std::size_t k = 0; k < 9; ++k)
+        CHECK(blind.launches[k].spread == doctest::Approx(50));
+
+    // Without the cloud: T-HE-4's observed timeline (adjust waits, spread 50, 31, then 12).
+    const SmokeRun seen = timeline(false);
+    const long want[] = {160, 322, 484, 564, 644, 724, 804, 884, 964, 1044};
+    REQUIRE(seen.launches.size() == 10);
+    for (std::size_t k = 0; k < 10; ++k)
+        CHECK(near(long(seen.launches[k].tick), want[k]));
+    CHECK(seen.launches[1].spread == doctest::Approx(31));
+    CHECK(seen.launches[2].spread == doctest::Approx(12));
+}
+
+TEST_CASE("T-SMK-8: the observer's ray through the cloud has opacity 2.25") {
+    Mission m(true);
+    WorldTestAccess::place(m.f.w, 4, {750, 500});
+    WorldTestAccess::addCloud(m.f.w, SmokeSource::Grenade, {400, 250}, 0);
+    m.f.w.stepN(200); // full size (age >= 79), d = 1
+    CHECK(WorldTestAccess::sight(m.f.w, {375, 250}, {400, 250}) == doctest::Approx(2.25).epsilon(1e-4));
+    CHECK_FALSE(WorldTestAccess::observed(m.f.w, 0, {800, 500}));
+}
+
+TEST_CASE("T-SMK-10: a mortar smoke mission is deterministic, replays and is in the state hash") {
+    const auto run = [](Shell shell) {
+        Field f(5); // commands only, so the replay reproduces the run
+        f.w.submit({.tick = 0,
+                    .player = 0,
+                    .type = CommandType::SpawnSquad,
+                    .target = {100, 100},
+                    .unitType = Mortar});
+        f.w.submit({.tick = 0,
+                    .player = 1,
+                    .type = CommandType::SpawnSquad,
+                    .target = {700, 700},
+                    .unitType = Mortar});
+        f.w.submit({.tick = 1,
+                    .player = 0,
+                    .type = CommandType::FireMission,
+                    .squad = 0,
+                    .target = {500, 500},
+                    .shell = shell});
+        f.w.submit({.tick = 1,
+                    .player = 1,
+                    .type = CommandType::FireMission,
+                    .squad = 1,
+                    .target = {300, 300},
+                    .shell = Shell::Smoke});
+        f.w.stepN(600);
+        const World replay =
+            World::fromReplay(f.w.replay(), 600, WorldConfig{.data = &tables(), .grid = &f.grid});
+        CHECK(replay.stateHash() == f.w.stateHash());
+        return std::pair{f.w.stateHash(), f.w.smokeClouds().size()};
+    };
+    const auto [a, clouds] = run(Shell::Smoke);
+    CHECK(clouds == 6);
+    CHECK(run(Shell::Smoke).first == a);
+    CHECK(run(Shell::HE).first != a);
+
+    // The mission's shell and a round's shell are each hashed: an HE mission with a round in flight, then
+    // only the squad's shell, or only the round's, set to Smoke.
+    Mission x(false);
+    x.f.w.stepN(170); // launched at 160, lands at 322
+    REQUIRE(x.f.w.roundsInFlight().size() == 1);
+    const std::uint64_t base = x.f.w.stateHash();
+    WorldTestAccess::setMissionShell(x.f.w, 0, Shell::Smoke);
+    const std::uint64_t squadOnly = x.f.w.stateHash();
+    CHECK(squadOnly != base);
+    WorldTestAccess::setMissionShell(x.f.w, 0, Shell::HE);
+    CHECK(x.f.w.stateHash() == base);
+    WorldTestAccess::setRoundShell(x.f.w, 0, Shell::Smoke);
+    CHECK(x.f.w.stateHash() != base);
+    CHECK(x.f.w.stateHash() != squadOnly);
+
+    // A shell cloud's weapon is hashed: the same cloud from two weapons gives two hashes.
+    const SmokeShellRule& rule = tables().combat->smoke.shells[0];
+    Field g, h;
+    WorldTestAccess::addShellCloud(g.w, kMortar81, rule, {10, 10}, 5);
+    WorldTestAccess::addShellCloud(h.w, 4, rule, {10, 10}, 5);
+    CHECK(g.w.stateHash() != h.w.stateHash());
 }

@@ -1,6 +1,7 @@
 // Smoke (#195, docs/design/combat.md 6.1-6.4, 6.6-6.7): clouds, the per-cell smoke layer the line of sight
 // reads, the Smoke order (hand grenades and vehicle dischargers) and the read API. World members; the tick
-// order and the hooks into spawning, LOS and the state hash are in world.cpp. Mortar smoke is S2.
+// order and the hooks into spawning, LOS and the state hash are in world.cpp. Mortar smoke (#196, 6.5) lands
+// in indirect.cpp and makes its cloud here.
 
 #include <algorithm>
 #include <cmath>
@@ -43,20 +44,40 @@ Scalar World::sightOpacity(CellXY a, CellXY b, bool elevated) const {
     return losOpacity(config_.grid, *rules_, a, b, smokeLayer_, elevated);
 }
 
+const SmokeShellRule* World::smokeShellRule(std::uint32_t weapon) const {
+    if (weapon >= smokeShellOf_.size() || smokeShellOf_[weapon] == kNoWeapon) return nullptr;
+    return &rules_->smoke.shells[smokeShellOf_[weapon]];
+}
+
 void World::addCloud(SmokeSource source, CellXY centre, Tick startTick) {
     const SmokeSourceRule& r = rules_->smoke.source(source);
-    // 6.2: a new cloud that would make the list longer than max_clouds first removes the lowest id. The list
-    // is in id order (ids only grow), so that is the front.
+    pushCloud({.source = source,
+               .centre = centre,
+               .startTick = startTick,
+               .rc = static_cast<std::uint32_t>(r.radiusM) / 2, // radius_m is a whole, even number
+               .buildTicks = atLeastOneTick(r.buildS),
+               .lifeTicks = atLeastOneTick(r.lifeS),
+               .fadeTicks = atLeastOneTick(r.fadeS)});
+}
+
+void World::addShellCloud(std::uint32_t weapon, const SmokeShellRule& r, CellXY centre, Tick startTick) {
+    pushCloud({.source = SmokeSource::Shell,
+               .weapon = weapon,
+               .centre = centre,
+               .startTick = startTick,
+               .rc = static_cast<std::uint32_t>(r.radiusM) / 2,
+               .buildTicks = atLeastOneTick(r.buildS),
+               .lifeTicks = atLeastOneTick(r.lifeS),
+               .fadeTicks = atLeastOneTick(r.fadeS)});
+}
+
+// 6.2: a new cloud that would make the list longer than max_clouds first removes the lowest id. The list is
+// in id order (ids only grow), so that is the front. The cloud gets the next id.
+void World::pushCloud(SmokeCloud c) {
     while (!clouds_.empty() && clouds_.size() >= static_cast<std::size_t>(rules_->smoke.maxClouds))
         clouds_.erase(clouds_.begin());
-    clouds_.push_back({.id = nextCloudId_++,
-                       .source = source,
-                       .centre = centre,
-                       .startTick = startTick,
-                       .rc = static_cast<std::uint32_t>(r.radiusM) / 2, // radius_m is a whole, even number
-                       .buildTicks = atLeastOneTick(r.buildS),
-                       .lifeTicks = atLeastOneTick(r.lifeS),
-                       .fadeTicks = atLeastOneTick(r.fadeS)});
+    c.id = nextCloudId_++;
+    clouds_.push_back(c);
 }
 
 // Step 1b (6.7): remove the clouds aged lifeTicks or more (id order), then rebuild smoke(c) from the active
@@ -156,6 +177,7 @@ std::vector<SmokeCloudView> World::smokeClouds() const {
         if (c.startTick <= tick_ && !activeAt(c, tick_)) continue; // expired: removed by the next step 1b
         SmokeCloudView view{.id = c.id,
                             .source = c.source,
+                            .weapon = c.weapon,
                             .centre = c.centre,
                             .startTick = c.startTick,
                             .lifeTicks = c.lifeTicks};
