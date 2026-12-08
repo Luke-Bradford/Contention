@@ -45,6 +45,10 @@ const DataTables& tables() {
         dummy.id = "test_dummy4"; // the same, 4 soldiers (T-AI-5's isolation)
         dummy.size = 4;
         r.tables.units.push_back(dummy);
+        dummy.id = "test_team1"; // one unarmed man of a support team (T-AI-ENG-2: never a point's holder)
+        dummy.size = 1;
+        dummy.role = UnitRole::MachineGun;
+        r.tables.units.push_back(dummy);
         return r.tables;
     }();
     return t;
@@ -2000,5 +2004,311 @@ TEST_CASE("ai: transport.md 12 release after ride_wait_s, immobilised and no-pla
         CHECK(r->sent(Ride::kRider, CommandType::Mount).front().think == 20);
         CHECK(r->mounts == 1); // it then boards
         // T-AI-TRN-1's carrier was stopped at pairing: no Stop there (its first order is the ride Move).
+    }
+}
+
+// --- Engineers (engineers.md 11, 15; #449): R4b, an engineer squad of the attack breaches a held house.
+
+namespace {
+
+// A 512 m open grid with B0 of buildings.md 15 (cells x 50..59, y 50..55), player 1's point T on it (radius
+// 20) and player 0's home H far to the north. Player 0 is the AI with one adc_combat_engineers squad (squad
+// 0); player 1 is one unarmed 1,000 hp man standing in B0's slot (55, 55) (squad 1; put there by the test
+// hook, so nobody has to walk in; squad 2 is a second such man far away, so player 1 outlives the first). The
+// level is the shipped one with no home guard and one squad allowed to attack an enemy point, so the
+// engineers attack T alone.
+struct EngRig {
+    GameplayGrid grid;
+    std::vector<MapBuilding> buildings;
+    VictoryConfig vc;
+    std::unique_ptr<Match> m;
+    std::uint32_t man = 0; // the soldier in B0
+    Tick sent = kNeverTick, placed = kNeverTick, blast = kNeverTick, dropped = kNeverTick;
+    Scalar distAtSend = 0;
+    AiPhase phaseAtSend = AiPhase::None;
+
+    static constexpr std::uint32_t kEngineers = 0;
+
+    std::vector<Logged> breaches() const {
+        std::vector<Logged> out;
+        for (const auto& l : m->log)
+            if (l.cmd.type == CommandType::Breach) out.push_back(l);
+        return out;
+    }
+    // Steps to `until`; `before` runs ahead of every step.
+    template <typename Before> void run(Tick until, Before&& before) {
+        while (m->world.tick() < until) {
+            before();
+            const std::size_t logged = m->log.size();
+            const Vec2 c = centroid(m->world, kEngineers);
+            m->step();
+            for (std::size_t k = logged; k < m->log.size(); ++k)
+                if (m->log[k].cmd.type == CommandType::Breach && sent == kNeverTick) {
+                    sent = m->log[k].think;
+                    distAtSend = length(m->world.soldierPosition(man) - c);
+                    phaseAtSend = m->commanders[0].intent().plan.phase;
+                }
+            const Tick t = m->world.tick() - 1;
+            for (const CombatEvent& e : m->world.events()) {
+                if (e.type == CombatEventType::ChargePlaced && placed == kNeverTick) placed = t;
+                if (e.type == CombatEventType::Impact && blast == kNeverTick &&
+                    e.weapon == *tables().weaponIndex("breach_charge"))
+                    blast = t;
+                if (e.type == CombatEventType::OrderDropped && e.order == CommandType::Breach &&
+                    dropped == kNeverTick)
+                    dropped = t;
+            }
+        }
+    }
+    void run(Tick until) {
+        run(until, [] {});
+    }
+};
+
+// `far`: T is centred on B0's south-west corner (100, 100) and the man holds the north-east slot (59, 55),
+// 22 m from it: the house is on the point, he is outside its circle, and so is the ground east of him.
+// `stageM` > 0 replaces the level's stage_m. `group`: instead of the opponent commander, a group commander
+// (delegation.md) made on tick 1 with the engineers and Take(T).
+std::unique_ptr<EngRig> engRig(Scalar breachMaxM, bool moat = false, Scalar reactionS = 0, bool far = false,
+                               Scalar stageM = 0, bool group = false) {
+    auto g = GameplayGrid::create(256, 256);
+    REQUIRE(g);
+    auto r = std::make_unique<EngRig>();
+    r->buildings.push_back({.id = "b0",
+                            .kind = "house",
+                            .heightM = 7,
+                            .polygon = {{100, 100}, {120, 100}, {120, 112}, {100, 112}}});
+    for (const CellXY c : polygonCells(r->buildings[0].polygon, 256))
+        g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    if (moat) // water (impassable, see-through) on every cell that touches B0: no wall of it has a free cell
+        for (std::uint32_t y = 49; y <= 56; ++y)
+            for (std::uint32_t x = 49; x <= 60; ++x)
+                if (x == 49 || x == 60 || y == 49 || y == 56) g->setTerrain(x, y, TerrainClass::Water);
+    g->rebuildCosts(tables().terrain);
+    r->grid = *g;
+    r->vc = points({point("H", {110, 400}, PlayerId(0)),
+                    point("T", far ? Vec2{100, 100} : Vec2{110, 106}, PlayerId(1))});
+    r->vc.tickets = 100000; // no ticket end inside the run
+    AiLevel lv = normal();
+    REQUIRE(lv.breachMaxM == Scalar(150)); // the shipped value (engineers.md 2.2)
+    lv.homeGuardSquads = 0;
+    lv.minSquadsEnemyPoint = 1; // one squad may attack T, which the man in B0 holds
+    lv.breachMaxM = breachMaxM;
+    if (reactionS > 0) lv.reactionS = reactionS;
+    if (stageM > 0) lv.stageM = stageM;
+    r->m = std::make_unique<Match>(WorldConfig{
+        .seed = 1, .data = &tables(), .grid = &r->grid, .victory = &r->vc, .buildings = &r->buildings});
+    Match& m = *r->m;
+    m.world.submit(spawn(0, {110, 380}, unit("adc_combat_engineers")));
+    m.world.submit(spawn(1, {111, 111}, unit("test_dummy")));
+    m.world.submit(spawn(1, {480, 20}, unit("test_dummy"))); // far off and unseen: player 1 lives on
+    if (!group) m.addCommander(0, lv);
+    m.step();
+    if (group)
+        m.commanders.emplace_back(PlayerId(0), lv, m.world.replay().seed,
+                                  AiGroupSpec{.number = 1,
+                                              .made = m.world.tick(),
+                                              .squads = {EngRig::kEngineers},
+                                              .task = AiTask::Take,
+                                              .point = 1,
+                                              .g0 = centroid(m.world, EngRig::kEngineers)});
+    r->man = m.world.squads()[1].members[0];
+    WorldTestAccess::takeSlot(m.world, r->man, 0, far ? CellXY{59, 55} : CellXY{55, 55}, 0);
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-ENG-1 in the assault the engineers breach the held house; nothing moves them meanwhile") {
+    auto r = engRig(150);
+    // The man dies with the blast (hook, on the tick after it), so the house is no longer held: otherwise
+    // the squad, with charges left and no back-off after a success, would breach it again at once.
+    bool saved = false;
+    r->run(9000, [&] {
+        if (r->blast != kNeverTick && r->m->world.soldierAlive(r->man))
+            WorldTestAccess::kill(r->m->world, r->man);
+        // While the Breach is out (breachSent, sentCharges): the commander saves, loads and hashes the same,
+        // and that state is in its hash (a commander that never sent one hashes differently below).
+        if (!saved && r->sent != kNeverTick && r->m->world.tick() == r->sent + 100) {
+            saved = true;
+            const Commander& c = r->m->commanders[0];
+            const auto bytes = c.saveSnapshot();
+            AiLevel lv = normal();
+            lv.homeGuardSquads = 0;
+            lv.minSquadsEnemyPoint = 1;
+            const auto loaded = Commander::loadSnapshot(bytes, lv);
+            REQUIRE(loaded);
+            CHECK(loaded->stateHash() == c.stateHash());
+            CHECK(loaded->saveSnapshot() == bytes);
+            // The three memo fields are in the hash: squad 0's memo is the first entry, after the header (8),
+            // the player (1), the level fingerprint (8), the rng (32) and the count (8); breachSent is its
+            // byte 36, then sentCharges (4 bytes) and noBreachUntil (4).
+            const std::size_t at = 8 + 1 + 8 + 32 + 8 + 36;
+            REQUIRE(bytes.size() > at + 9);
+            REQUIRE(bytes[at] == 1);     // breachSent
+            REQUIRE(bytes[at + 1] == 3); // sentCharges
+            for (const std::size_t k : {at, at + 1, at + 5}) {
+                auto other = bytes;
+                other[k] ^= 1;
+                const auto changed = Commander::loadSnapshot(other, lv);
+                REQUIRE(changed);
+                CHECK(changed->stateHash() != c.stateHash());
+            }
+            lv.breachMaxM = 0; // another level: refused
+            CHECK_FALSE(Commander::loadSnapshot(bytes, lv));
+        }
+    });
+    CHECK(saved);
+    REQUIRE(r->sent != kNeverTick);
+    const auto sent = r->breaches();
+    REQUIRE(!sent.empty());
+    CHECK(sent[0].cmd.squad == EngRig::kEngineers);
+    CHECK(sent[0].cmd.target == Vec2{111, 111}); // the centre of his cell (55, 55)
+    CHECK(sent[0].cmd.pace == MovePace::Normal);
+    CHECK(r->phaseAtSend == AiPhase::Assault);
+    CHECK(r->distAtSend <= Scalar(150));
+    REQUIRE(r->placed != kNeverTick);
+    REQUIRE(r->blast == r->placed + 300);
+    CHECK(r->dropped == kNeverTick);
+    // From the Breach's think until the blast the commander sends the squad nothing; at the first think after
+    // the blast, R5's Move.
+    const Tick think = r->m->commanders[0].thinkTicks();
+    bool movedAfter = false;
+    for (const auto& l : r->m->commandsFor(EngRig::kEngineers)) {
+        if (l.think > r->sent && l.think <= r->blast)
+            FAIL("a command at think " << l.think << " during the breach");
+        if (l.think > r->blast && !movedAfter) {
+            movedAfter = true;
+            CHECK(l.cmd.type == CommandType::Move);
+            CHECK(l.think <= r->blast + think);
+        }
+    }
+    CHECK(movedAfter);
+    CHECK(r->m->world.buildingDamage(0) >= 30);
+
+    SUBCASE("breach_max_m 30: the Breach waits until the man is within 30 m") {
+        auto close = engRig(30);
+        close->run(9000);
+        REQUIRE(close->sent != kNeverTick);
+        CHECK(close->distAtSend <= Scalar(30));
+        CHECK(close->sent > r->sent);
+    }
+    SUBCASE("a reaction longer than a think: the commander waits for its Breach to run before it reads") {
+        // reaction_s 3 (60 ticks) against think_s 2 (40): at the think after the one that sent the Breach,
+        // the order has not run yet. Reading the squad then would book a failure and send R5's Move after it.
+        auto slow = engRig(150, false, 3);
+        slow->run(9000, [&] {
+            if (slow->blast != kNeverTick && slow->m->world.soldierAlive(slow->man))
+                WorldTestAccess::kill(slow->m->world, slow->man);
+        });
+        REQUIRE(slow->sent != kNeverTick);
+        REQUIRE(slow->blast != kNeverTick);
+        CHECK(slow->dropped == kNeverTick);
+        CHECK(slow->breaches().size() == 1);
+        for (const auto& l : slow->m->commandsFor(EngRig::kEngineers))
+            if (l.think > slow->sent && l.think <= slow->blast)
+                FAIL("a command at think " << l.think << " during the breach");
+    }
+    SUBCASE("staging within sight and reach of the house: still no Breach before the assault") {
+        // stage_m 60: the man is spotted and inside breach_max_m while the squad walks to its stage point.
+        auto near = engRig(150, false, 0, false, 60);
+        Tick spotted = kNeverTick;
+        bool thoughtInStage = false; // a full think passed with him spotted, in reach, and the plan in Stage
+        near->run(9000, [&] {
+            const World& w = near->m->world;
+            if (spotted == kNeverTick && w.spottedBy(0, near->man) &&
+                length(w.soldierPosition(near->man) - centroid(w, EngRig::kEngineers)) <= Scalar(150))
+                spotted = w.tick();
+            if (spotted != kNeverTick && w.tick() > spotted + near->m->commanders[0].thinkTicks() &&
+                near->sent == kNeverTick && near->m->commanders[0].intent().plan.phase == AiPhase::Stage)
+                thoughtInStage = true;
+        });
+        REQUIRE(near->sent != kNeverTick);
+        REQUIRE(spotted != kNeverTick);
+        CHECK(near->phaseAtSend == AiPhase::Assault);
+        CHECK(thoughtInStage);
+    }
+    SUBCASE("a group commander (the player's own squads) never spends the player's charges") {
+        // The same squad under Take(T): the same plan and assault, the man spotted and in reach, no Breach.
+        auto own = engRig(150, false, 0, false, 0, true);
+        bool assault = false, inReach = false;
+        own->run(9000, [&] {
+            const World& w = own->m->world;
+            assault = assault || own->m->commanders[0].intent().plan.phase == AiPhase::Assault;
+            inReach = inReach ||
+                      (assault && w.spottedBy(0, own->man) &&
+                       length(w.soldierPosition(own->man) - centroid(w, EngRig::kEngineers)) <= Scalar(150));
+        });
+        CHECK(assault);
+        CHECK(inReach);
+        CHECK(own->breaches().empty());
+        CHECK(own->m->world.squadCharges(EngRig::kEngineers) == 3);
+    }
+    SUBCASE("breach_max_m 0: the AI never breaches") {
+        auto off = engRig(0);
+        off->run(9000);
+        CHECK(off->breaches().empty());
+        CHECK(off->m->world.squadCharges(EngRig::kEngineers) == 3);
+    }
+}
+
+TEST_CASE("ai: T-AI-ENG-2 no friendly fire, and a failed breach is not tried again for regroup_s") {
+    SUBCASE("a soldier of ours within outer_m of the target soldier: no Breach") {
+        // A second squad of ours (one man of a support team, so it goes with the attack) held at `at` (the
+        // commander orders him about; the hook puts him back every tick), east of the man in the house at
+        // (119, 111) and outside T's circle (a squad standing on the point would hold it and there would be
+        // no assault). 6 m from him is inside breach.outer_m (8): no Breach. The control, 12 m away, is
+        // outside it: the Breach goes out.
+        const auto breachesWithFriendAt = [](Vec2 at) {
+            auto r = engRig(150, false, 0, true);
+            Match& m = *r->m;
+            m.world.submit(spawn(0, at, unit("test_team1"), 1, m.world.tick()));
+            m.step();
+            const std::uint32_t friendly = m.world.squads()[3].members[0];
+            r->run(9000, [&] { WorldTestAccess::place(m.world, friendly, at); });
+            return r->breaches().size();
+        };
+        CHECK(breachesWithFriendAt({125, 111}) == 0);
+        CHECK(breachesWithFriendAt({131, 111}) >= 1);
+    }
+    SUBCASE("no free cell at any wall (refused): one Breach, OrderDropped, then none for 30 s") {
+        auto r = engRig(150, true);
+        r->run(12000);
+        const auto sent = r->breaches();
+        REQUIRE(sent.size() >= 2); // it does try again, later
+        REQUIRE(r->dropped != kNeverTick);
+        CHECK(r->dropped >= sent[0].cmd.tick);
+        CHECK(r->placed == kNeverTick);
+        const Tick regroup = 600; // regroup_s 30
+        for (std::size_t k = 1; k < sent.size(); ++k) {
+            CAPTURE(k);
+            CHECK(sent[k].think >= sent[k - 1].think + regroup);
+        }
+        CHECK(r->m->world.squadCharges(EngRig::kEngineers) == 3);
+    }
+}
+
+TEST_CASE("ai: T-AI-ENG-3 AI vs AI on the slice sends no Breach (nobody garrisons), seeds 1-5") {
+    const std::string dir = std::string(CONTENTION_DATA_DIR) + "/maps/greybox_01/";
+    const MapLoadResult map = loadMapFile(dir + "map.json", tables().terrain);
+    REQUIRE(map.ok());
+    const auto sc = loadScenarioFile(dir + "scenario_slice.json", tables());
+    REQUIRE(sc.ok());
+    for (std::uint64_t seed = 1; seed <= 5; ++seed) {
+        CAPTURE(seed);
+        Match m({.seed = seed,
+                 .data = &tables(),
+                 .grid = &map.map->grid,
+                 .victory = &*sc.scenario->victory,
+                 .sides = &sc.scenario->sides,
+                 .buildings = &map.map->buildings});
+        submitScenario(m.world, *sc.scenario);
+        m.addCommander(0);
+        m.addCommander(1);
+        m.run(36000);
+        for (const auto& l : m.log)
+            if (l.cmd.type == CommandType::Breach) FAIL("a Breach at tick " << l.cmd.tick);
+        CHECK(m.world.charges().empty());
+        CHECK(m.world.breaches().empty());
     }
 }

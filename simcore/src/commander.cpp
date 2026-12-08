@@ -1112,6 +1112,10 @@ void Commander::tactics(World& world, bool assaultStarted) {
         // rest comes only from its dischargers (vehicles are not suppressible, so never broken or pinned),
         // and section 7 keeps R5 from sending it forward again until the rest is over.
         if ((!r3 || m.job == AiJob::Vehicle) && now_ < m.restUntil) continue;
+        // R4b (engineers.md 11): an engineer squad of the attack breaches a held building on the target.
+        // Opponent commander only, as the ride step: a group commander (delegation.md) runs a Take with the
+        // same plan and phases, but the charges it would spend are the player's, who has not asked.
+        if (number_ == 0 && m.job == AiJob::Attack && breachTactic(world, s)) continue;
         // R5: Move per 4.3, else once per arrival Face (6.4).
         if (!v.hasGoal) continue;
         const bool reissue = !m.hasLastMove || m.lastPace != v.pace ||
@@ -1163,6 +1167,97 @@ void Commander::tactics(World& world, bool assaultStarted) {
         if (dot(sq.heading, to * (Scalar(1) / len)) < level_.faceMinCos)
             submit(world, {.type = CommandType::Face, .target = F}, s);
     }
+}
+
+// engineers.md 11, R4b, for squad `s` with job Attack. Not an engineer squad (its unit's weapons list does
+// not hold breach.weapon), or no breach rules: false at once. Then, reading the squad only once our last
+// command to it has run (as `arrived` does):
+// 1. Busy: its breach state is not None, or a charge it placed waits for its fuse: R5 sends nothing (a Move
+//    would cancel the breach, or walk the squad into its own blast).
+// 2. Bookkeeping for a Breach of ours that is over: a charge was spent (placed and gone off) -> nothing more;
+//    none was spent (refused, no path, gave up, cancelled by a fall-back) -> no new try for regroup_s.
+// 3. Try, with breach_max_m > 0, charges left, the plan in Assault and the back-off over: the buildings not
+//    ruined that hold an enemy soldier spotted now and have a cell centre inside the target point's circle;
+//    less those whose nearest such soldier (to the centroid; ties the lower index) has a living soldier of P
+//    from another squad within breach.outer_m; the one with the most spotted soldiers (ties: its nearest
+//    soldier nearer the centroid, then the lower index). If that soldier is within breach_max_m: Breach at
+//    the centre of his cell, pace normal.
+// The Breach replaces our Move as the order that placed the squad (4.3), so hasLastMove is cleared when it is
+// sent: once the breach is over, by the blast or by failing, R5's Move goes out at the next think.
+bool Commander::breachTactic(World& world, std::uint32_t s) {
+    const World& w = world;
+    const DataTables* data = w.data();
+    if (!data || !data->combat || !data->combat->breach.enabled) return false;
+    const BreachRules& br = data->combat->breach;
+    const Squad& sq = w.squads()[s];
+    const auto weapon = data->weaponIndex(br.weapon);
+    const std::uint32_t type = sq.members.empty() ? kNoUnitType : w.soldierUnitType(sq.members.front());
+    if (!weapon || type >= data->units.size()) return false;
+    const auto& carried = data->units[type].weapons;
+    if (std::find(carried.begin(), carried.end(), *weapon) == carried.end()) return false;
+    Memo& m = memo_[s];
+    // Our last command has not run yet: with a Breach on its way R5 stays silent, else nothing to read.
+    if (m.lastCmdTick != kNever && m.lastCmdTick >= now_) return m.breachSent;
+    const std::uint32_t charges = w.squadCharges(s);
+    const bool pending = std::any_of(w.charges().begin(), w.charges().end(),
+                                     [&](const PlacedCharge& c) { return c.squad == s; });
+    if (sq.breachState != BreachState::None || pending) return true; // 1
+    if (m.breachSent) {                                              // 2
+        m.breachSent = false;
+        if (charges >= m.sentCharges) m.noBreachUntil = now_ + regroupTicks_;
+    }
+    const VictoryConfig* vc = w.victory(); // 3
+    if (!(level_.breachMaxM > 0) || charges == 0 || !vc || !plan_.active || plan_.phase != AiPhase::Assault ||
+        plan_.target >= vc->points.size() || now_ < m.noBreachUntil)
+        return false;
+    const VictoryPointConfig& point = vc->points[plan_.target];
+    const Vec2 centroid = view_[s].centroid;
+    // Per building: the spotted enemy soldiers standing on its cells and the nearest of them.
+    const std::uint32_t nb = w.buildingCount();
+    std::vector<std::uint32_t> men(nb, 0), nearest(nb, kNoSoldier);
+    std::vector<Scalar> nearestSq(nb, 0);
+    for (std::uint32_t j = 0; j < w.soldierCount(); ++j) {
+        if (w.soldierOwner(j) == player_ || !w.soldierAlive(j) || !w.spottedBy(player_, j)) continue;
+        const std::optional<std::uint32_t> b = w.buildingAt(cellOf(w.soldierPosition(j)));
+        if (!b || w.buildingState(*b) >= static_cast<std::int32_t>(BuildingDamageState::Ruined)) continue;
+        const Scalar d = lengthSq(w.soldierPosition(j) - centroid);
+        if (men[*b]++ == 0 || d < nearestSq[*b]) {
+            nearest[*b] = j;
+            nearestSq[*b] = d;
+        }
+    }
+    std::uint32_t best = kNoBuilding;
+    for (std::uint32_t b = 0; b < nb; ++b) {
+        if (men[b] == 0) continue;
+        const auto& cells = w.buildingInfo(b).cells;
+        const bool onPoint = std::any_of(cells.begin(), cells.end(), [&](CellXY c) {
+            const Vec2 at = GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
+            return lengthSq(at - point.centre) <= point.radius * point.radius;
+        });
+        if (!onPoint) continue;
+        // No friendly fire: nobody of ours (another squad) inside the blast of a charge on that soldier.
+        const Vec2 target = w.soldierPosition(nearest[b]);
+        bool friends = false;
+        for (std::uint32_t j = 0; j < w.soldierCount() && !friends; ++j)
+            friends = w.soldierOwner(j) == player_ && w.soldierAlive(j) && w.soldierSquad(j) != s &&
+                      lengthSq(w.soldierPosition(j) - target) <= br.outerM * br.outerM;
+        if (friends) continue;
+        if (best == kNoBuilding || men[b] > men[best] ||
+            (men[b] == men[best] && nearestSq[b] < nearestSq[best]))
+            best = b;
+    }
+    if (best == kNoBuilding || nearestSq[best] > level_.breachMaxM * level_.breachMaxM) return false;
+    const CellXY cell = cellOf(w.soldierPosition(nearest[best]));
+    submit(world,
+           {.type = CommandType::Breach,
+            .target = GameplayGrid::cellCentre(std::uint32_t(cell.x), std::uint32_t(cell.y)),
+            .pace = MovePace::Normal},
+           s);
+    m.sentCharges = charges;
+    m.breachSent = true;
+    m.hasLastMove = false;
+    m.faced = false;
+    return true;
 }
 
 // 6.2: the lastThreat of the living member with the highest suppression that has one (ties: the lower index),
@@ -1326,7 +1421,8 @@ std::uint64_t Commander::stateHash() const {
                            level_.stalemateAfterS,
                            level_.rideMaxM,
                            level_.rideMinM,
-                           level_.rideWaitS})
+                           level_.rideWaitS,
+                           level_.breachMaxM})
         h.add(x);
     for (const std::int32_t x :
          {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint,
@@ -1353,6 +1449,9 @@ std::uint64_t Commander::stateHash() const {
         h.add(m.rider);
         h.add(m.pairedAt);
         h.add(static_cast<std::uint8_t>(m.rideDone));
+        h.add(static_cast<std::uint8_t>(m.breachSent)); // engineers.md 11 (#449)
+        h.add(m.sentCharges);
+        h.add(m.noBreachUntil);
     }
     h.add(static_cast<std::uint64_t>(points_.size()));
     for (const auto& p : points_) {

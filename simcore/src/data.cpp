@@ -1384,7 +1384,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 {"discharger_at_m", &AiLevel::dischargerAtM},
                 {"discharger_back_m", &AiLevel::dischargerBackM},
                 {"ride_max_m", &AiLevel::rideMaxM},
-                {"ride_min_m", &AiLevel::rideMinM}};
+                {"ride_min_m", &AiLevel::rideMinM},
+                {"breach_max_m", &AiLevel::breachMaxM}};
             static constexpr std::pair<const char*, std::int32_t AiLevel::*> kCounts[] = {
                 {"home_guard_squads", &AiLevel::homeGuardSquads},
                 {"holders_per_point", &AiLevel::holdersPerPoint},
