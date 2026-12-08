@@ -129,8 +129,9 @@ vehicles keep to roads, tracks and gaps, tracked ones can cut across at a price.
 
 ## Scenarios
 - `sides`: each `player` (the `PlayerId` that owns its squads) plays a `faction` and has a
-  `start_zone` polygon. Zones are for deployment UI and later rules (reinforcements); no rule reads
-  them yet.
+  `start_zone` polygon. Zones are for deployment UI and later rules (reinforcements). One rule reads
+  them: a halting squad with no known threat guesses it toward the nearest enemy zone cell
+  (`formations.md` §11.3 rule 3, #219).
 - `forces`: in file order, one `SpawnSquad` command on tick 0 each: `player`, `unitType` = the index
   of `unit` in `data/units.csv`, `target` = `at`. So squad index = position in the list (as
   `submitDemoSkirmish` does today). No orders are given; the player or a test gives them.

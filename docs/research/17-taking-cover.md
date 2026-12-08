@@ -89,3 +89,55 @@ Reading the prototype's dumps of map 01 runs showed the breadcrumb flaw of `form
 the demo forces all ordered to the farm, at tick 4,000 a follower at (210.3, 340.9), outside the farm wall,
 had its goal at (201, 63), the start of the leader's path, 278 m back: its slot fell inside the barn, so it
 could walk straight to none of the recent waypoints. Filed as #174 with the snap-goal tie (P1).
+
+## 7. The guessed threat and climbing over the cover (#219)
+Found in #211: in hold_wall, a 4 m `Move` of the ADC Weapons Team (squad 2) south-west on tick 600 set its
+heading south-west; with nobody spotted, §11.3's heading guess put Q 100 m *behind* the squad, the cells
+north of the wall ranked 2 against it, and two men walked over the (foot-passable) wall to the enemy side.
+
+**What real infantry and other games do.** A section that stops orients on the known enemy direction,
+"the front", given by its orders, not on the bearing of its last bound (research §1). Men do
+not climb a wall to shelter behind its far face from an enemy they have not seen. Two rule gaps:
+1. the guess follows the last leg, however short (a step back, a shuffle, a path's final diagonal);
+2. a feature cell on the straight walk is passable, so "behind the wall" can mean "over it".
+
+**Options weighed.** G1: guess only after a long enough move, else keep the old `coverThreat` (needs a
+new number and a memory of stale threats). G2: guess toward the nearest enemy start zone (scenario data
+the player sees; no new numbers). C1: the walk to a cover cell visits no feature cell (no new data). C2: as
+C1 but only for features that rank the target (more code, same result in every case found). Chosen: **G2
++ C1**.
+
+**Prototype.** A scratch copy of simcore (`D:\Tools\scratch\design-219`, env switches `C1`, `G2`; the
+zones as rectangles, aiming at the rectangle's nearest point rather than the nearest cell centre, at most
+1 m apart).
+
+Repro (seed 1, tick 1,200; squad 2's three men; ADC men with a cover cell north of the wall, row ≥ 221;
+ADC men at rank 2 of 21 alive):
+
+| Variant | Squad 2 | North of wall | Rank 2 |
+| --- | --- | --- | --- |
+| before #219 | (611, 442.8) and (617, 442.8) on row 221; one on the wall cell | 2 | 14 |
+| C1 only | (610.2, 434.2) and (616.9, 433.8), rank 0; one on the wall cell | 0 | 12 |
+| G2 only | (609.1, 436.8) and (618.9, 436.8), rank 2; one on the wall cell | 0 | 15 |
+| G2 + C1 | as G2 only | 0 | 15 |
+
+Ten seeds (1–10), no extra order; sums. hold_wall, 9,600 ticks, advance to 620,428:
+
+| Variant | ADC dead | EDP dead | Cover hits |
+| --- | --- | --- | --- |
+| before #219 | 75 | 270 | 55 |
+| C1 only | 75 | 270 | 55 |
+| G2 only | 72 | 270 | 72 |
+| G2 + C1 | 72 | 270 | 72 |
+
+The #131 run (`--scenario demo --advance-to 512,520`, 4,800 ticks) gives the same counts and hashes in
+every variant over the same ten seeds: that fight is on the move and against spotted enemies, so neither
+the guess nor the walk check is reached.
+
+**Reading it.** G2 is the fix that matters: Q points at the enemy, so men take the near face of the wall
+(+31 % cover hits, 3 fewer ADC dead in 10 battles). C1 never fires in plain battles (no man crossed a
+feature there) but is the only thing that stops the crossing when the guess is still wrong: rule 4 (no
+zones), an enemy behind the squad's own lines, or a Q from a stale `lastThreat`. It costs nothing (one
+more ray walk only for a candidate that would win) and guards the rule "behind the wall, not over it" in
+every case, so it stays although the ablation cannot measure it. Fun first: men who hop a wall toward the
+enemy look broken whatever the numbers say.

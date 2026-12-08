@@ -117,9 +117,9 @@ Refuse (`OrderDropped` (squad, Garrison), state `None`, the squad **halts**: it 
    room; `Approaching` squads have not.)
 
 Otherwise: state `Entering`; `squad.garrisonStartTick = tick`; **Q** is set by `formations.md` §11.3
-rules 1–3, computed now from the living members' positions before m is placed (rule 3's guess uses the
-squad's heading: the way it came, pointing into the building and beyond, which is where the enemy
-usually is); the squad's move ends (`moving` = false, **not a halt** for `formations.md` §11.2: nobody
+rules 1–4, computed now from the living members' positions before m is placed (rule 3 guesses toward
+the nearest enemy start zone; with no zones, rule 4 uses the squad's heading: the way it came, pointing
+into the building and beyond; the tests below have no zones, so they use rule 4, #219); the squad's move ends (`moving` = false, **not a halt** for `formations.md` §11.2: nobody
 takes cover); every living member still outside gets the centre of D as its goal and walks there as a
 cover seeker walks (`formations.md` §11.4: `soldierSpeed` × its suppression `speed_mult`).
 
@@ -316,7 +316,8 @@ costly, which is the point.
 ### 14.1 A rifle squad takes village_house_1 (b 3, capacity 13)
 9 men approach from the south at normal pace; D = the door cell south of the house nearest their
 centroid. The leader is within 2 m of D's centre first: no EDP soldier inside, `0 + 0 + 9 ≤ 13`: `Entering`.
-Q: no suppression, no spotted enemy, so the guess straight ahead (north). The leader takes the north
+Q: no suppression, no spotted enemy, so the guess toward EDP's start zone (north; with no zones, straight
+ahead, also north). The leader takes the north
 facade slot nearest Qc, upper floor. The other 8 converge on D and go in at 10-tick intervals: the last man
 is in **4 s** after the leader (if he is close enough by then), and `GarrisonEntered` fires. The 9 hold
 the first 9 slots: about 5 cells (10 m) of the north wall, upper and ground floor. A 3-man MG team then
