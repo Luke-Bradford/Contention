@@ -1113,6 +1113,8 @@ void World::updateSpotting() {
             Scalar range = spotRange * spotSignature_[t];
             if (dSq > range * range) continue;
             const CellXY atCell = cellOf(at);
+            // Concealment is as built for an elevated pair too (buildings.md 7.3): a man behind a hedge is
+            // still hard to make out from upstairs; only the ray's opacity ignores the hedge (7.2).
             range *= Scalar(1) - coverAgainst(config_.grid, rules, atCell, fromCell, false).concealment;
             if (dSq > range * range) continue;
             const Scalar opacity = sightOpacity(fromCell, atCell, elevatedPair(o, t));
@@ -1373,12 +1375,12 @@ void World::updateSuppression() {
         const Tick sinceLast =
             lastSuppressedTick_[i] == kNeverTick ? kNeverTick : tick_ - lastSuppressedTick_[i];
         if (supp_[i] > 0 && sinceLast >= quiet) {
-            const bool usesCover = rules_->classSight(classOf(i)).usesCover;
-            const CellXY at = cellOf(soldierPosition(i));
             Scalar recoveryMult = 1;
             if (inside(i)) {
                 recoveryMult = rules_->garrison.cover.recoveryMult;
             } else {
+                const bool usesCover = rules_->classSight(classOf(i)).usesCover;
+                const CellXY at = cellOf(soldierPosition(i));
                 CoverClass c = CoverClass::None;
                 if (hasThreat_[i])
                     c = coverAgainst(config_.grid, *rules_, at, cellOf({threatX_[i], threatY_[i]}), usesCover)

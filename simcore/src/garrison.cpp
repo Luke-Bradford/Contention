@@ -37,7 +37,8 @@ Vec2 centreOf(CellXY c) {
 } // namespace
 
 // 7.3: a man inside has the garrison row against every shooter or threat; directional cover cells do not
-// apply to him (the walls are already in his row).
+// apply to him (the walls are already in his row). Needs combat rules: every caller runs only with rules_
+// set (fire, near-miss and recovery are inside `if (rules_)` paths; blast needs the he rules).
 const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
     if (inside(i)) return rules_->garrison.cover;
     const CoverClass c =
