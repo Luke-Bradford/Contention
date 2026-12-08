@@ -21,6 +21,11 @@ Feature types are exactly the keys of `combat_rules.json` → `features`: `hedge
 `hulk`. Maps place `hedge`, `wall` and `building`; hulks come from destroyed vehicles later, but have a
 `features.csv` row now so every key has one.
 
+**Map props (#248, designed in `props.md`, not built):** maps may also place small features of five prop
+types, `vehicle`, `shed`, `pile`, `bales` (polygons) and `fence` (a line), with their numbers in
+`data/props.json`. They rasterise as buildings (polygons) or hedges (fence, gaps cut by roads), and the
+full precedence is building > shed > vehicle > pile > bales > wall > hedge > fence (`props.md` §2.1).
+
 ## Coordinates
 - Whole metres, **x east, y north**, origin at the south-west corner: the same frame as sim world
   positions (`Vec2`), so map point (x, y) is world position (x, y).
@@ -88,7 +93,7 @@ easy to check against `data/mobility.csv`.
      with no widening);
    - **building** (`polygon`): rule P.
 2. **One feature per cell**: if two mark the same cell, building > wall > hedge (combat.md "Map
-   features"). The result does not depend on file order.
+   features"; with map props, the longer order of `props.md` §2.1). The result does not depend on file order.
 3. **Roads and tracks cut gaps:** a hedge or wall cell whose terrain (after step 1) is `road` or
    `track` is left empty. Gates and gaps therefore never need drawing by hand, and a vehicle on a road
    is never blocked by a hedge drawn across it. Buildings are never placed on road, track or water
@@ -265,5 +270,6 @@ Schemas cover shapes and enums. Cross-checks the schemas can't express, listed o
 
 ## Not yet
 Height LOS from the ridge and building heights (garrisons: `buildings.md`, #201); bridges, rivers and fords;
-destructible features (a tank through a wall leaves a gap); hulks placed by the sim; reinforcement
+destructible features (a tank through a wall leaves a gap); hulks placed by the sim; props the sim moves or
+destroys (`props.md` §9); reinforcement
 entry points (objectives and victory: `scenarios.md`, #116); maps from the terrain pipeline (CGRD + feature layer).

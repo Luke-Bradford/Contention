@@ -25,7 +25,8 @@ parked cars, garden fences), the sim wins for now and section 4 says what it wou
    `Rng`. Same seed, same layout.
 4. Apply the class rules of section 2 to every object before placing it. Anything that fails a rule is
    moved (up to 2 m) or dropped, never squeezed in.
-5. Skip every asset of class `bulky` (section 4).
+5. Draw each asset of class `bulky` only on the cells of a map prop entry that names it (`props.md` §5, §8),
+   once the props loader lands; never scatter it. Until then, skip them.
 
 Densities in an item: `per_ha` (objects per hectare of the area), `spacing_m` (along a line), `cover_pct`
 (share of the area's ground, or of its `band_m`), `count` (in the whole area). `band_m` = `[from, to]`
@@ -38,8 +39,8 @@ Every asset in `dressing.json` has a `class`. The class decides where it may go.
 | --- | --- | --- | --- |
 | `sim` | draws a sim feature | hedge mass, walls, wall piers, buildings | on **exactly** that feature's cells, nowhere else (2.1, 2.2, 2.4) |
 | `soft` | ground cover; anything a man walks through; anything rigid ≤ 0.5 m high (stepped over) | grass, leaf litter, crops, reeds, shrubs in woods, puddles, kerbs, low rubble, fallen logs, decals | anywhere in its area; on road and track cells only flat decals (puddles, patches, leaves, manholes) |
-| `small` | rigid, footprint ≤ 0.8 m and height ≤ 1.2 m; or thin (footprint ≤ 0.6 m) of any height | poles, posts, single tree trunks, bins, barrels, tyres, gravestones, signs | off roads, tracks, water and feature cells, with the keep-clear rules of 2.6 |
-| `bulky` | anything else rigid | parked cars, sheds, woodpiles, bales, tractors, garden fences | **not placed** until it has a sim footprint (section 4) |
+| `small` | rigid, footprint ≤ 0.8 m and height ≤ 1.2 m; or thin (footprint ≤ 0.6 m) of any height; or an open frame (legs ≤ 0.2 m, nothing else below 2.5 m) | poles, posts, single tree trunks, bins, barrels, tyres, gravestones, signs, a high seat | off roads, tracks, water and feature cells, with the keep-clear rules of 2.6 |
+| `bulky` | anything else rigid | parked cars, sheds, woodpiles, bales, tractors, garden fences | **only** on the cells of the map prop entry that draws it (section 4, `props.md`) |
 
 **Why 1.2 m and 0.5 m.** The sim's own wall is 1.2 m and does not block sight (`combat.md` §1.2), so a
 cosmetic object no taller and no wider than a man cannot hide anything the sim shows. A man steps over
@@ -148,21 +149,23 @@ The story it tells (Pillar 2, gritty): people left in a hurry. Fields went unhar
 down, washing is gone, and shells have landed in the street and gardens. Damage is light: buildings are
 indestructible in M1, so only facades get scorch and chip decals and low rubble underneath. No breaches.
 
-## 4. What waits for the sim (bulky props) and the compromises made
-The issue asked for parked vehicles, sheds, woodpiles and haystacks. Each is bigger than a man, and the
-sim has nothing there. Placed as cosmetic objects they would either hide units the sim can see or be
-walked through by soldiers. So they are in `dressing.json` (class `bulky`, with counts per area) but
-**#222 does not place them**. They need a sim footprint first: the map format has to accept small
-`hulk`-like features (the `hulk` row already exists in `features.csv` and `combat_rules.json`, but the map
-loader accepts only hedge, wall and building). Follow-up: #248 (design, then
-sim). Adding them changes map 01's cells, so its hashes change then.
+## 4. Bulky props (sim features, #248) and the compromises made
+The issue asked for parked vehicles, sheds, woodpiles and haystacks. Each is bigger than a man. Placed as
+cosmetic objects they would either hide units the sim can see or be walked through by soldiers. So each is
+a **map prop** (`props.md`, #248): a small feature of type `vehicle`, `shed`, `pile`, `bales` or `fence`
+with its own cover, sight and movement, placed cell-exact in `map.json`. Every `bulky` asset names its
+type (`dressing.json` → `assets` → `prop`); the area counts below equal the map's prop entries
+(`props.md` §5 lists them). They are drawn once the props loader lands (sim issue from #248); adding them
+changes map 01's cells and hashes then. The hunter's high seat is an open frame (nothing solid below
+2.5 m) and is now `small`, scattered like any other.
 
 Other compromises, all **fun first**:
 - **Reeds are capped at 1.2 m.** Real common reed stands 2–3 m and would hide a squad, but the sim's
-  marsh has no opacity. If tall reeds are wanted, marsh needs an `opacity_per_m` first (a design
-  change, then the sim).
-- **No standalone fences.** A garden fence blocks men in reality; in the sim the village is open urban
-  ground. Fences appear only inside hedge cells (post and wire) and as the railing on garden walls.
+  marsh has no opacity. If tall reeds are wanted, marsh needs an `opacity_per_m` first (proposed 0.025 in
+  `docs/research/24-map-props.md` §7, deferred until the props' balance effect is measured).
+- **Garden fences only where the map has them.** Six garden fences are `fence` props (they slow men and
+  stop wheels, hide nothing). Anywhere else a fence appears only inside hedge cells (post and wire) and
+  as the railing on garden walls.
 - **Fields carry dry stalks and stubble, not standing crops.** The sim gives fields concealment 0.25 (a
   little hiding). Unharvested fallow up to 0.8 m reads as "a little hiding" and fits the story; standing
   maize would hide everything.
@@ -173,14 +176,14 @@ Other compromises, all **fun first**:
 | --- | --- | --- | --- |
 | `woods` | `wood_nw` (5.3 ha), `wood_se` (3.9 ha) | mixed pine-birch-oak wood, untidy, darker and thicker deeper in | ~4,100 trees in total, shrub bands (2.3), dead bracken 40 %, leaf litter, fallen logs, stumps |
 | `hedges` | all 11 hedge features | continuous dense field hedges with the odd big tree | hedge mass, standards every 40 m, post-and-wire, verge strips |
-| `field_sw_se` | `field_sw`, `field_se` | ADC's fields left unharvested: dry weedy fallow | fallow 0.4–0.8 m, 4 craters; 2 bale stacks (bulky, later) |
-| `field_w` | `field_w` | stubble in rows along the track | stubble, 3 craters; 1 bale stack (later) |
+| `field_sw_se` | `field_sw`, `field_se` | ADC's fields left unharvested: dry weedy fallow | fallow 0.4–0.8 m, 4 craters; 2 bale stacks (props) |
+| `field_w` | `field_w` | stubble in rows along the track | stubble, 3 craters; 1 bale stack (prop) |
 | `field_n` | `field_n` | fresh ploughing, rows north-south | furrows, 2 craters |
 | `field_ne` | `field_ne` | winter wheat on the ridge's south slope, rows east-west | sprouts, 2 craters |
-| `farm` | `farmyard`, `farm_pond`, the wall and farm buildings | a working farm left mid-chore | fieldstone wall with piers at the gap, mud yard, 12 % puddles, 2 yard trees, barrels, tyres, churns, crates; pond with reed fringe and 2 willows; tractor, trailer, woodpiles, manure heap, car (later) |
-| `village` | `village`, its walls and 8 buildings | Brodek: two rows of rendered houses on the road, gardens behind, the church in its walled yard | garden grass and plots, paths to each entrance, kerbs and pavements on the road, 12 fruit trees, 40 gravestones, 2 churchyard limes, bins, meter boxes, street lamps every 30 m, name signs, scorch, craters, low rubble; cars, a burnt car, sheds, fences, bus shelter (later) |
+| `farm` | `farmyard`, `farm_pond`, the wall and farm buildings | a working farm left mid-chore | fieldstone wall with piers at the gap, mud yard, 12 % puddles, 2 yard trees, barrels, tyres, churns, crates; pond with reed fringe and 2 willows; tractor, trailer, woodpiles, manure heap, car (props) |
+| `village` | `village`, its walls and 8 buildings | Brodek: two rows of rendered houses on the road, gardens behind, the church in its walled yard | garden grass and plots, paths to each entrance, kerbs and pavements on the road, 12 fruit trees, 40 gravestones, 2 churchyard limes, bins, meter boxes, street lamps every 30 m, name signs, scorch, craters, low rubble; cars, a burnt car, sheds, fences, bus shelter (props) |
 | `marsh` | `marsh_e` (0.9 ha) | wet meadow gone to reed | 30 % standing water, low reeds 40 %, tussocks, 6 drowned willows, 4 alders |
-| `ridge` | within 160 m of `ridge_ne`'s crest, open cells | rough pasture on a low rise | grass, 5 low rocks, 3 lone birches, a wayside cross at the end of `track_ridge`; a hunter's high seat (later) |
+| `ridge` | within 160 m of `ridge_ne`'s crest, open cells | rough pasture on a low rise | grass, 5 low rocks, 3 lone birches, a wayside cross at the end of `track_ridge`; a hunter's high seat (`small`, open frame) |
 | `open_ground` | every `open` cell | meadow between everything else | rough grass, molehills, 16 craters (more near the village), a lone birch every ~3 ha |
 | `main_road` | `main_road` | patched rural asphalt with an avenue and a power line | asphalt with gravel shoulders outside the village, potholes, avenue trees every 15 m both sides (not in the village), marker posts every 50 m, poles every 40 m on the west side, wires and service drops to each house |
 | `tracks` | `track_farm`, `track_ridge` | wet dirt ruts | double rut with grass median, puddles 15 % in the ruts, a pole line beside `track_farm` to the farmhouse |
@@ -232,7 +235,8 @@ From the game camera (RTS, ~45–50° pitch, 120–150 m) with `Contention.Overl
 1. Every hedge and wall block of the overlay has a hedge or wall under it, and nothing hedge- or wall-like
    stands where the overlay has none. Gaps line up.
 2. Each building's walls stand on its footprint; each side has one entrance over its listed cell.
-3. No `small` object on a road, track, gap or entrance cell; no `bulky` object anywhere.
+3. No `small` object on a road, track, gap or entrance cell; each `bulky` object stands on the overlay's
+   prop cells (one per prop entry) and nowhere else.
 4. A squad in the open next to clutter stays fully visible; a squad in a field shows above the crop.
 5. At close zoom, you can see 10–20 m into a wood and not through it.
 
@@ -245,6 +249,6 @@ unique and each `cell` is a door cell of that building (`buildings.md` §1; need
 `maps.md` "Validator checks wanted" item 4); (7) `band_m` `to` > `from` when not null.
 
 ## 9. Not yet
-Damage states for buildings (breaches, ruins; M1 buildings are indestructible), bulky props and wrecks as
-sim features (section 4), tall reeds with marsh opacity, night and rain variants, interiors seen through
+Damage states for buildings (breaches, ruins; M1 buildings are indestructible), props and wrecks the sim
+moves or destroys (`props.md` §9), tall reeds with marsh opacity, night and rain variants, interiors seen through
 windows, animated garrison entry, maps from the terrain pipeline.

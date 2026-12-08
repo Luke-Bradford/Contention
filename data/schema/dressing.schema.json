@@ -71,8 +71,12 @@
         "type": "object",
         "required": ["class", "what", "height_m", "footprint_m", "sources"],
         "additionalProperties": false,
+        "if": {"properties": {"class": {"const": "bulky"}}},
+        "then": {"required": ["prop"]},
+        "else": {"not": {"required": ["prop"]}},
         "properties": {
-          "class": {"enum": ["sim", "soft", "small", "bulky"], "description": "sim: draws a sim feature, on exactly its cells. soft: walk-through or step-over (<= 0.5 m rigid). small: rigid, footprint <= 0.8 m and height <= 1.2 m, or thin (footprint <= 0.6 m) of any height. bulky: anything else; not placed until it has a sim footprint."},
+          "class": {"enum": ["sim", "soft", "small", "bulky"], "description": "sim: draws a sim feature, on exactly its cells. soft: walk-through or step-over (<= 0.5 m rigid). small: rigid, footprint <= 0.8 m and height <= 1.2 m; or thin (footprint <= 0.6 m) of any height; or an open frame (legs <= 0.2 m thick, nothing else below 2.5 m). bulky: anything else; drawn only on the cells of a map prop entry (docs/design/props.md), never scattered."},
+          "prop": {"enum": ["vehicle", "shed", "pile", "bales", "fence"], "description": "Bulky assets only (required there): the data/props.json type of the map prop entries that draw it."},
           "what": {"type": "string", "minLength": 1},
           "height_m": {"type": "array", "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}], "items": false, "minItems": 2, "description": "[min, max] height above ground; [0, 0] for decals and facade-mounted items."},
           "footprint_m": {"type": "number", "minimum": 0, "description": "Largest horizontal size of one rigid object (0 for ground cover)."},

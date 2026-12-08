@@ -1211,12 +1211,13 @@
   },
   "car_parked": {
    "class": "bulky",
+   "prop": "vehicle",
    "what": "Parked small saloon or estate, dirty, fictional badge",
    "height_m": [
     1.4,
     1.6
    ],
-   "footprint_m": 4.2,
+   "footprint_m": 4.0,
    "sources": [
     {
      "kind": "polyhaven",
@@ -1232,12 +1233,13 @@
   },
   "car_burnt": {
    "class": "bulky",
-   "what": "Burnt-out car (a hulk once props exist)",
+   "prop": "vehicle",
+   "what": "Burnt-out car, stripped and rusting",
    "height_m": [
     1.2,
     1.4
    ],
-   "footprint_m": 4.2,
+   "footprint_m": 4.0,
    "sources": [
     {
      "kind": "tbd",
@@ -1248,6 +1250,7 @@
   },
   "tractor": {
    "class": "bulky",
+   "prop": "vehicle",
    "what": "Old small tractor, fictional maker",
    "height_m": [
     2.2,
@@ -1264,6 +1267,7 @@
   },
   "trailer": {
    "class": "bulky",
+   "prop": "vehicle",
    "what": "Farm trailer",
    "height_m": [
     1.2,
@@ -1280,6 +1284,7 @@
   },
   "woodpile": {
    "class": "bulky",
+   "prop": "pile",
    "what": "Stacked split firewood under a tin sheet",
    "height_m": [
     1.2,
@@ -1301,10 +1306,11 @@
   },
   "hay_bales": {
    "class": "bulky",
-   "what": "Round bales in plastic wrap or a hay rick",
+   "prop": "bales",
+   "what": "Round bales in plastic wrap, stacked two high",
    "height_m": [
-    1.2,
-    3.0
+    2.2,
+    2.6
    ],
    "footprint_m": 4.0,
    "sources": [
@@ -1317,12 +1323,13 @@
   },
   "manure_heap": {
    "class": "bulky",
+   "prop": "pile",
    "what": "Manure heap on a concrete pad",
    "height_m": [
     1.0,
     1.5
    ],
-   "footprint_m": 5.0,
+   "footprint_m": 4.0,
    "sources": [
     {
      "kind": "tbd",
@@ -1333,12 +1340,13 @@
   },
   "garden_shed": {
    "class": "bulky",
-   "what": "Garden shed or outhouse, boards and tin",
+   "prop": "shed",
+   "what": "Garden shed or outhouse, boards and tin, 2 m square",
    "height_m": [
     2.0,
     2.5
    ],
-   "footprint_m": 2.5,
+   "footprint_m": 2.0,
    "sources": [
     {
      "kind": "ambientcg",
@@ -1354,6 +1362,7 @@
   },
   "fence_garden": {
    "class": "bulky",
+   "prop": "fence",
    "what": "Picket or mesh garden fence, gate",
    "height_m": [
     1.0,
@@ -1369,8 +1378,8 @@
    ]
   },
   "high_seat": {
-   "class": "bulky",
-   "what": "Hunter's high seat on timber legs",
+   "class": "small",
+   "what": "Hunter's high seat: open timber frame, cabin at 3 m (small as an open frame: nothing solid below 2.5 m)",
    "height_m": [
     4.0,
     4.5
@@ -1386,6 +1395,7 @@
   },
   "bus_shelter": {
    "class": "bulky",
+   "prop": "shed",
    "what": "Concrete bus shelter",
    "height_m": [
     2.4,

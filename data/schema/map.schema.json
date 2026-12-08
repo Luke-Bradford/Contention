@@ -93,6 +93,30 @@
               "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Block height for drawing; also gives the building's floors and garrison capacity (docs/design/buildings.md section 3, #201)."},
               "kind": {"enum": ["house", "shop", "church", "barn", "shed"], "description": "Presentation only (block colour, label); no rule reads it."}
             }
+          },
+          {
+            "type": "object",
+            "required": ["id", "type", "polygon", "asset"],
+            "additionalProperties": false,
+            "description": "Polygon prop (#248, docs/design/props.md): the cells whose centre is inside (rule P), 1 to props.json max_cells of them.",
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "type": {"enum": ["vehicle", "shed", "pile", "bales"], "description": "Polygon keys of data/props.json -> props."},
+              "polygon": {"$ref": "#/$defs/polygon"},
+              "asset": {"$ref": "#/$defs/id", "description": "What is drawn there: a key of the map's dressing.json assets whose 'prop' equals type (validator check)."}
+            }
+          },
+          {
+            "type": "object",
+            "required": ["id", "type", "line", "asset"],
+            "additionalProperties": false,
+            "description": "Line prop (#248): walked cells of each segment, gaps cut by roads and tracks, as hedge and wall.",
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "type": {"const": "fence"},
+              "line": {"$ref": "#/$defs/line"},
+              "asset": {"$ref": "#/$defs/id", "description": "A key of the map's dressing.json assets whose 'prop' is 'fence'."}
+            }
           }
         ]
       }
