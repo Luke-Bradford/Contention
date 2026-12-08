@@ -32,7 +32,7 @@ WEAPON_DIR = f"{ROOT}/Weapons"
 VEHICLE_DIR = f"{ROOT}/Vehicles"
 RETARGET_DIR = f"{ROOT}/Retarget"
 
-# Retarget source: the template mannequin and the animations the battle view plays (ContentionUnitArt.h, AnimNames).
+# Retarget source: the template mannequin and the animations the battle view plays (ContentionUnitArt.h: IdleAnim, WalkAnim, DeathAnimCount).
 MANNY = "/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple"
 ANIMS = {
     "Idle": "/Game/Characters/Mannequins/Anims/Rifle/MF_Rifle_Idle_ADS",

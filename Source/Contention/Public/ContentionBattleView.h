@@ -84,7 +84,6 @@ private:
 		UMaterialInterface* Material = nullptr; // models: the faction's camo instance on every slot
 		UStaticMesh* Rifle = nullptr;
 		FName RifleBone;
-		FTransform RifleInHand;
 		UAnimSequence* Idle = nullptr;
 		UAnimSequence* Walk = nullptr;
 		TArray<UAnimSequence*> Deaths;

@@ -16,8 +16,8 @@ inline constexpr const TCHAR* WalkAnim = TEXT("Walk");
 inline constexpr int32 DeathAnimCount = 5; // Death0..Death4
 // The hull mesh's socket the turret hangs on (setup_units.py adds it from vehicle_meshes.py's turret ring).
 inline const FName TurretSocket(TEXT("Turret"));
-// The skeleton bone the rifle hangs on, and the rifle mesh's place in that bone's frame (cm, degrees): the rifle FBX has
-// its firing-hand grip at the origin and its muzzle along +X (soldier_meshes.py).
+// The skeleton bone the rifle hangs on. The rifle FBX has its firing-hand grip at the origin and its muzzle along +X
+// (soldier_meshes.py); its place in the bone's frame is GRifleInHand in ContentionBattleView.cpp.
 inline const FName RifleBone(TEXT("hand_r"));
 
 // A data id made safe for an asset name: lower-case letters, digits and '_' kept, anything else dropped. Unit and
