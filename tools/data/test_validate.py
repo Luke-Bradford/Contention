@@ -141,9 +141,13 @@ class VehicleDamage(unittest.TestCase):
         with open(data / "weapons.csv", encoding="utf-8", newline="") as f:
             self.kinds = {r["id"]: r["kind"] for r in csv.DictReader(f)}
         self.factions = {f["id"] for f in json.loads((data / "factions.json").read_text(encoding="utf-8"))["factions"]}
+        load_errors: list[str] = []
+        self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", load_errors)}
+        self.assertEqual(load_errors, [])
 
-    def check(self, factions="repo"):
-        return validate.vehicle_damage_errors(self.doc, self.kinds, self.factions if factions == "repo" else factions)
+    def check(self, factions="repo", units="repo"):
+        return validate.vehicle_damage_errors(self.doc, self.kinds, self.factions if factions == "repo" else factions,
+                                              self.units if units == "repo" else units)
 
     def test_repository_block_is_clean(self):
         self.assertEqual(self.check(), [])
@@ -175,6 +179,64 @@ class VehicleDamage(unittest.TestCase):
     def test_crew_units_skipped_when_factions_unknown(self):
         del self.vd["crew_units"]["iof"]
         self.assertEqual(self.check(factions=None), [])
+
+    # Check 4b (#152, vehicles.md §8.11): each crew_units value is a units.csv crew row of that faction.
+    def test_crew_unit_must_exist(self):
+        self.vd["crew_units"]["adc"] = "adc_nobody"
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_nobody' is not a units.csv id",
+                                        f"units.csv: 'adc_vehicle_crew' has role 'crew' but is not named in "
+                                        f"{self.W}.crew_units"])
+
+    def test_crew_unit_must_be_of_that_faction(self):
+        self.vd["crew_units"]["adc"], self.vd["crew_units"]["edp"] = "edp_vehicle_crew", "adc_vehicle_crew"
+        self.assertEqual(self.check(), [
+            f"{self.W}.crew_units.adc: 'edp_vehicle_crew' belongs to faction 'edp', not 'adc'",
+            f"{self.W}.crew_units.edp: 'adc_vehicle_crew' belongs to faction 'adc', not 'edp'"])
+
+    def test_crew_unit_must_be_infantry(self):
+        self.units["adc_vehicle_crew"]["class"] = "mbt"
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_vehicle_crew' has class 'mbt', not 'infantry'"])
+
+    def test_crew_unit_must_have_role_crew(self):
+        self.units["adc_vehicle_crew"]["role"] = "rifle"
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_vehicle_crew' has role 'rifle', not 'crew'"])
+
+    def test_crew_unit_size_must_hold_the_largest_crew(self):
+        largest = max(self.vd["crew"].values())
+        self.units["adc_vehicle_crew"]["size"] = largest - 1
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_vehicle_crew' has size {largest - 1}, "
+                                        f"below the largest crew ({largest})"])
+
+    def test_crew_unit_size_equal_to_largest_crew_passes(self):
+        self.units["adc_vehicle_crew"]["size"] = max(self.vd["crew"].values())
+        self.assertEqual(self.check(), [])
+
+    def test_crew_unit_first_weapon_must_be_direct_fire(self):
+        self.units["adc_vehicle_crew"]["weapons"] = ["mortar_81", "rifle_556"]
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_vehicle_crew': first weapon 'mortar_81' "
+                                        "is not a direct-fire weapon"])
+
+    def test_crew_unit_without_weapons_fails(self):
+        self.units["adc_vehicle_crew"]["weapons"] = []
+        self.assertEqual(self.check(), [f"{self.W}.crew_units.adc: 'adc_vehicle_crew': first weapon 'None' "
+                                        "is not a direct-fire weapon"])
+
+    def test_every_crew_role_row_must_be_named(self):
+        self.units["adc_spare_crew"] = dict(self.units["adc_vehicle_crew"], id="adc_spare_crew")
+        self.assertEqual(self.check(), [f"units.csv: 'adc_spare_crew' has role 'crew' but is not named in "
+                                        f"{self.W}.crew_units"])
+
+    def test_crew_unit_checks_skipped_without_units(self):
+        self.vd["crew_units"]["adc"] = "adc_nobody"
+        self.assertEqual(self.check(units=None), [])
+
+    def test_crew_unit_checks_skipped_when_factions_unknown(self):
+        self.vd["crew_units"]["adc"] = "adc_nobody"
+        self.assertEqual(self.check(factions=None), [])
+
+    def test_crew_row_of_a_faction_missing_from_crew_units_is_reported_once(self):
+        del self.vd["crew_units"]["iof"]  # 4a reports the missing key; 4b does not add "iof_vehicle_crew unnamed"
+        self.assertEqual(self.check(), [f"{self.W}.crew_units has no entry for faction 'iof'"])
 
     def test_side_arc_must_not_be_empty(self):
         self.vd["front_half_arc_deg"], self.vd["rear_half_arc_deg"] = 90, 90
