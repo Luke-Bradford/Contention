@@ -14,8 +14,8 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
   Materials/M_SoldierSideTint  the side-coloured overlay that fades in with distance (#380; CONTENTION_UNITS_ONLY=tint)
   Textures/T_Camo_<f>         the faction camo from tools/art/camo.py (palette colours only, ADR-0008)
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
-  Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle and deaths and the combat clips tools/unreal/soldier_anims.py
-                              authors (run it first: walk, run, fire, hit, kneel, prone, crawl; #378), retargeted to that
+  Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle and the combat clips tools/unreal/soldier_anims.py authors (run
+                              it first: walk, run, fire, hit, kneel, prone, crawl, #378; deaths ending lying, #443), retargeted to that
                               soldier's skeleton (CONTENTION_UNITS_ONLY=anims redoes only these)
   Weapons/SM_Rifle_<f>        the faction rifle (static, hung on the hand bone by the game)
   Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin,
@@ -56,11 +56,8 @@ ANIMS = {
     "ProneFire": f"{SRC_ANIMS}/SRC_ProneFire",
     "ProneHit": f"{SRC_ANIMS}/SRC_ProneHit",
     "Crawl": f"{SRC_ANIMS}/SRC_Crawl",
-    "Death0": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_01",
-    "Death1": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Front_02",
-    "Death2": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Back_01",
-    "Death3": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Left_01",
-    "Death4": "/Game/Characters/Mannequins/Anims/Death/MM_Death_Right_01",
+    # The template deaths (MM_Death_*) with a collapse to lying on the ground added (#443).
+    **{f"Death{d}": f"{SRC_ANIMS}/SRC_Death{d}" for d in range(5)},
 }
 SOLDIER_LODS = 5  # LOD n keeps ~0.5^n of the triangles (engine default reduction)
 # Vehicle LODs (#379): (share of LOD0 triangles, screen size it starts at). A 7 m hull is ~0.1 of the screen from the
@@ -113,10 +110,21 @@ def link(a, out, b, inp):
         raise RuntimeError(f"cannot connect {a.get_name()}.{out!r} -> {b.get_name()}.{inp!r}")
 
 
+def unit_usage(m):
+    """M_Unit's usage flags: soldiers are skeletal meshes, the rifles (MI_Rifle_<f>) Nanite static meshes (#444; without
+    the flag the engine draws the default material on them). True if a flag changed."""
+    changed = False
+    for flag in ("used_with_skeletal_mesh", "used_with_nanite"):
+        if not m.get_editor_property(flag):
+            m.set_editor_property(flag, True)
+            changed = True
+    return changed
+
+
 def build_master():
     """M_Unit: lerp(vertex colour, camo, vertex alpha), times a little grime; roughness by parameter."""
     m = fresh("M_Unit", MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
-    m.set_editor_property("used_with_skeletal_mesh", True)
+    unit_usage(m)
     vc = node(m, unreal.MaterialExpressionVertexColor, -1400, 0)
     # Vertex colours arrive as sRGB bytes: back to linear (close enough with a 2.2 power).
     lin = node(m, unreal.MaterialExpressionPower, -1200, 0, const_exponent=2.2)
@@ -627,7 +635,8 @@ def vehicles():
 
 def main():
     # CONTENTION_UNITS_ONLY=vehicles (or soldiers) rebuilds just that half on the existing M_Unit, for look-dev turns;
-    # =tint rebuilds only the soldiers' side-tint overlay, =anims only the soldiers' animations (neither needs FBX files).
+    # =tint rebuilds only the soldiers' side-tint overlay, =anims only the soldiers' animations, =usage only sets M_Unit's
+    # usage flags (none of these needs FBX files).
     only = os.environ.get("CONTENTION_UNITS_ONLY", "")
     if only == "anims":
         soldier_anims_only()
@@ -644,6 +653,13 @@ def main():
     if master is None:
         master = build_master()
         only = ""
+    elif unit_usage(master):  # an M_Unit made before a usage flag was added (#444)
+        mel.recompile_material(master)
+        eal.save_loaded_asset(master)
+        log("M_Unit usage flags updated")
+    if only == "usage":
+        log("done")
+        return
     if only in ("", "soldiers"):
         soldiers(master)
     if only in ("", "vehicles"):
