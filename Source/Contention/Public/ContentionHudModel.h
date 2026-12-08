@@ -121,6 +121,27 @@ CONTENTION_API FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTick
 // The small card's one word, same precedence: Broken, Back, Move/Fast/Careful, Halt, Cover, Hold.
 CONTENTION_API FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks);
 
+// --- Infantry transport (transport.md section 13, #402) -------------------------------------------------------------
+
+// A rider squad's mount state as the card shows it (simcore::MountState: Approaching and Boarding are both "mounting").
+enum class EMount : uint8
+{
+	None,
+	Mounting,    // walking to the ramp or partly aboard
+	Aboard,      // every living man aboard
+	Dismounting, // getting out, one man per ramp interval
+};
+
+// The card's mount label, or empty for EMount::None: "Aboard Bulwark 1" (small "Abrd"), "Mounting 3/9" (aboard /
+// living; small "Mount"), "Dismounting 5 aboard" (small "Dism"). It replaces the order label while the squad has a
+// mount state.
+CONTENTION_API FString MountLabel(EMount Mount, int32 Aboard, int32 Living, const FString& Carrier, bool bSmall);
+// An own carrier's seats badge: "3/9" (aboard / seats).
+CONTENTION_API FString SeatsBadge(int32 Aboard, int32 Seats);
+// The cursor's FULL hint over an own carrier: the selected riders' living men (those not already aboard it) are more
+// than its free seats. A hint only: the sim decides at the ramp (transport.md 5.2).
+CONTENTION_API bool MountFull(int32 RidersLiving, int32 Aboard, int32 Seats);
+
 // How a moving squad's line to its destination is drawn (hud.md section 7.2).
 enum class EMoveLine : uint8
 {

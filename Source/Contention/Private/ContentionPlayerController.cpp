@@ -129,6 +129,7 @@ void AContentionPlayerController::BuildInput()
 	SelectAction = MakeAction(this, TEXT("Select"));
 	MoveAction = MakeAction(this, TEXT("Move"));
 	StopAction = MakeAction(this, TEXT("Stop"));
+	DismountAction = MakeAction(this, TEXT("Dismount"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
@@ -136,6 +137,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, SelectAction, Config->SelectKeys);
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
+	MapKeys(Mapping, DismountAction, Config->DismountKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
@@ -168,6 +170,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(SelectAction, ETriggerEvent::Completed, this, &AContentionPlayerController::OnSelectReleased);
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
+	Input->BindAction(DismountAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnDismount);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 }
@@ -406,7 +409,8 @@ TArray<ContentionSelection::FScreenMark> AContentionPlayerController::BuildOwnMa
 		{
 			FVector Where;
 			FVector2D Pixel;
-			if (World.soldierAlive(M) && View->GetSoldierLocation(M, Where)
+			// Passengers are not drawn (transport.md 13): a click on the carrier picks the carrier.
+			if (World.soldierAlive(M) && !World.soldierAboard(M) && View->GetSoldierLocation(M, Where)
 				&& ProjectWorldLocationToScreen(Where + FVector(0, 0, Settings->PickHeightMetres * CmPerMetre), Pixel))
 			{
 				Marks.Add({Pixel, Q});
@@ -480,6 +484,7 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 	// hud.md 6.3, first that applies: own soldier (select hand), then with a selection a spotted enemy or a ghost
 	// (crosshair + ENGAGE), the ground, nothing traced (crossed out). Hidden enemies are not there at all (hud.md 8.1).
 	HoverSquad = INDEX_NONE;
+	MountHover = INDEX_NONE;
 	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
 	float X = 0.f;
@@ -493,6 +498,10 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 		{
 			HoverSquad = static_cast<int32>(Hit.Squads[0]);
 			Cursor = EMouseCursor::Hand;
+			if (Hit.Kind == FContentionHudHit::EKind::Icon && !GetSim()->IsMatchOver())
+			{
+				MountHover = CarrierTargetAt(Pixel); // the cursor shows its seats (transport.md 13)
+			}
 		}
 		else if (Hit.Kind == FContentionHudHit::EKind::None)
 		{
@@ -503,6 +512,7 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 			{
 				HoverSquad = Picked;
 				Cursor = EMouseCursor::Hand;
+				MountHover = GetSim()->IsMatchOver() ? INDEX_NONE : CarrierTargetAt(Pixel);
 			}
 			else if (!Selection.IsEmpty() && !GetSim()->IsMatchOver() && EnemyTargetAt(Pixel, bGhost) != INDEX_NONE)
 			{
@@ -693,6 +703,13 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 		OrderEngage(static_cast<uint32>(Enemy));
 		return;
 	}
+	// An own carrier with riders selected: they mount it (transport.md 13).
+	if (const int32 Carrier = CarrierTargetAt(Pixel); Carrier != INDEX_NONE)
+	{
+		ArmedPace.Reset();
+		OrderMount(static_cast<uint32>(Carrier));
+		return;
+	}
 	FVector Ground;
 	if (!PixelToGround(Pixel, Ground))
 	{
@@ -794,6 +811,163 @@ bool AContentionPlayerController::OrderEngage(uint32 EnemySquad)
 void AContentionPlayerController::OnStop(const FInputActionValue&)
 {
 	OrderStop();
+}
+
+bool AContentionPlayerController::IsRider(uint32 Squad) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || Squad >= Sim->GetSim()->squads().size())
+	{
+		return false;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	const simcore::Squad& S = World.squads()[Squad];
+	return !S.members.empty() && !World.soldierIsVehicle(S.members[0]);
+}
+
+int32 AContentionPlayerController::CarrierTargetAt(FVector2D Pixel) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || !Selection.ContainsByPredicate([this](uint32 Q) { return IsRider(Q); }))
+	{
+		return INDEX_NONE;
+	}
+	// The carrier's own body (its one soldier), else its icon: own squads only, so an enemy carrier never mounts.
+	int32 Picked = ContentionSelection::PickSquad(BuildOwnMarks(), Pixel, Settings->ClickRadiusPixels);
+	if (Picked == INDEX_NONE)
+	{
+		const AContentionHUD* Hud = GetContentionHud();
+		const FContentionHudHit Hit = Hud ? Hud->HitTest(Pixel) : FContentionHudHit();
+		if (Hit.Kind == FContentionHudHit::EKind::Icon)
+		{
+			for (uint32 Q : Hit.Squads) // the carrier among the squads under the icon, if any
+			{
+				if (Sim->GetSim()->carrierSeats(Q) > 0)
+				{
+					Picked = static_cast<int32>(Q);
+					break;
+				}
+			}
+		}
+	}
+	return Picked != INDEX_NONE && Sim->GetSim()->carrierSeats(static_cast<uint32>(Picked)) > 0 ? Picked : INDEX_NONE;
+}
+
+int32 AContentionPlayerController::SelectedRidersLiving(uint32 Carrier) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim)
+	{
+		return 0;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	int32 Living = 0;
+	for (uint32 Q : Selection)
+	{
+		const simcore::SquadMount Mount = World.squadMount(Q);
+		if (!IsRider(Q) || (Mount.carrier == Carrier && Mount.state != simcore::MountState::Dismounting))
+		{
+			continue; // already on its way in (or in): it holds no new seats
+		}
+		for (uint32 M : World.squads()[Q].members)
+		{
+			Living += World.soldierAlive(M) ? 1 : 0;
+		}
+	}
+	return Living;
+}
+
+bool AContentionPlayerController::OrderMount(uint32 Carrier)
+{
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver() || Carrier >= Sim->GetSim()->squads().size()
+		|| static_cast<int32>(Sim->GetSim()->squads()[Carrier].owner) != Settings->LocalPlayer
+		|| Sim->GetSim()->carrierSeats(Carrier) == 0)
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	TArray<uint32> Riders = Selection.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });
+	if (Riders.IsEmpty())
+	{
+		return false;
+	}
+	// Vehicles in the selection get nothing from this click. Pace: normal (double / Ctrl clicks wait for #118 as moves).
+	// Seats are not checked here: several squads may share a carrier, and the sim refuses a squad that could never fit
+	// (OrderDropped) and admits men at the ramp while there is room (transport.md 4.1, 5.2). The cursor's FULL is the
+	// player's warning.
+	TArray<uint32> Sent;
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Riders)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Mount;
+		Cmd.squad = Q;
+		Cmd.targetSquad = Carrier;
+		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0)
+		{
+			RunsOn = On;
+			Sent.Add(Q);
+		}
+	}
+	if (Sent.IsEmpty())
+	{
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s sent to mount carrier %u on tick %u"), *SquadList(Sent),
+		Carrier, RunsOn);
+	return true;
+}
+
+void AContentionPlayerController::OnDismount(const FInputActionValue&)
+{
+	OrderDismount();
+}
+
+void AContentionPlayerController::OrderDismount()
+{
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	// A carrier with riders on their way or aboard, or a squad with a mount state: anything else would only be dropped.
+	TArray<uint32> Out = Selection.FilterByPredicate([&World](uint32 Q) {
+		if (World.squadMount(Q).state != simcore::MountState::None)
+		{
+			return true;
+		}
+		if (World.carrierSeats(Q) == 0)
+		{
+			return false;
+		}
+		for (uint32 R = 0; R < World.squads().size(); ++R)
+		{
+			const simcore::SquadMount Mount = World.squadMount(R);
+			if (Mount.carrier == Q && Mount.state != simcore::MountState::None)
+			{
+				return true;
+			}
+		}
+		return false;
+	});
+	if (Out.IsEmpty())
+	{
+		return;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Out)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Dismount;
+		Cmd.squad = Q;
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: dismount squads %s on tick %u"), *SquadList(Out), RunsOn);
 }
 
 void AContentionPlayerController::OrderStop()
@@ -1026,6 +1200,27 @@ FAutoConsoleCommandWithWorld StopCommand(TEXT("Contention.Stop"), TEXT("Contenti
 		if (AContentionPlayerController* PC = FindController(World))
 		{
 			PC->OrderStop();
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs MountCommand(TEXT("Contention.Mount"),
+	TEXT("Contention.Mount <carrier squad>: the selected rider squads board that own carrier (as a right click on it)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		int32 Carrier = INDEX_NONE;
+		if (!PC || Args.Num() != 1 || !LexTryParseString(Carrier, *Args[0]) || Carrier < 0
+			|| !PC->OrderMount(static_cast<uint32>(Carrier)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.Mount: no order (needs an own carrier squad and riders selected)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld DismountCommand(TEXT("Contention.Dismount"),
+	TEXT("Contention.Dismount: the selected carriers or passenger squads get out (as the U key)."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->OrderDismount();
 		}
 	}));
 } // namespace

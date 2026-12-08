@@ -86,6 +86,15 @@ public:
 	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
 	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
 	bool OrderEngage(uint32 EnemySquad);
+	// Mount (transport.md 4.1, 13): every selected rider squad (not a vehicle) boards own carrier Carrier. False (nothing
+	// sent) without a battle, a carrier of the local player with seats, or a rider in the selection.
+	bool OrderMount(uint32 Carrier);
+	// Dismount (transport.md 4.2): selected carriers let their passengers out; selected passenger squads get out.
+	void OrderDismount();
+	// The own carrier under the cursor while the selection holds riders (the cursor shows its seats), else INDEX_NONE.
+	int32 GetMountHover() const { return MountHover; }
+	// Living men of the selected rider squads not already aboard or boarding Carrier (the cursor's FULL hint).
+	int32 SelectedRidersLiving(uint32 Carrier) const;
 
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
@@ -94,6 +103,7 @@ private:
 	void OnSelectReleased(const FInputActionValue& Value);
 	void OnMove(const FInputActionValue& Value);
 	void OnStop(const FInputActionValue& Value);
+	void OnDismount(const FInputActionValue& Value);
 	void OnCancel(const FInputActionValue& Value);
 	void OnRestart(const FInputActionValue& Value);
 	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
@@ -111,6 +121,9 @@ private:
 	// The enemy squad a right click at Pixel engages (first that applies: a shown enemy soldier within
 	// ClickRadiusPixels, an enemy icon, a ghost), or INDEX_NONE; bOutGhost if it was the ghost.
 	int32 EnemyTargetAt(FVector2D Pixel, bool& bOutGhost) const;
+	// The own carrier (a squad with seats) a right click at Pixel mounts, with riders selected, or INDEX_NONE.
+	int32 CarrierTargetAt(FVector2D Pixel) const;
+	bool IsRider(uint32 Squad) const; // an infantry squad: may mount (the sim checks the rest)
 
 	UContentionSimSubsystem* GetSim() const; // null unless a battle is running
 	bool IsAddHeld() const;
@@ -123,6 +136,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> SelectAction;
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> StopAction;
+	UPROPERTY() TObjectPtr<UInputAction> DismountAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
@@ -139,6 +153,7 @@ private:
 	float LastOrderTime = -1.f;
 	bool bPressOnHud = false; // the left press landed on the HUD: its release selects nothing
 	int32 HoverSquad = INDEX_NONE;
+	int32 MountHover = INDEX_NONE; // GetMountHover
 	EEngageHover EngageHover = EEngageHover::None;
 	TOptional<ContentionHud::EPace> ArmedPace;
 	bool bForceShowAll = false;
