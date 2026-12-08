@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -34,14 +34,14 @@ a system the slice does not have (§2.2).
 | --- | --- | --- | --- | --- |
 | rifle | `adc_rifle_squad` Rifle Squad, 9 men (105) | `edp_rifle_squad` Motor Rifle Squad, 8 (90) | take and hold points, garrison houses, throw smoke | built: fire, cover, suppression, broken, garrison, smoke grenades, capture |
 | mg | `adc_mg_team` Weapons Team, 3 (90) | `edp_mg_team` Machine Gun Team, 3 (80) | pin a field or a street from a hedge or wall | built |
-| at | `adc_at_team` Anti-Armour Team, 3 (140) | `edp_at_team` Anti-Tank Team, 3 (125) | kill vehicles; the AI's tanks smoke and back off from it | built; armour by facing is #149 |
-| recon | `adc_recon_team` Pathfinder Team, 4 (120) | `edp_recon_team` Scout Team, 4 (110) | see first: sit in a hedge, spot for the mortar | **gap:** spots like a rifleman; designed: 600 m eye, still posture 0.35 (`combat.md` §2.6, #325), data #422, sim #423 |
+| at | `adc_at_team` Anti-Armour Team, 3 (140) | `edp_at_team` Anti-Tank Team, 3 (125) | kill vehicles; the AI's tanks smoke and back off from it | built; armour by facing built (#149) |
+| recon | `adc_recon_team` Pathfinder Team, 4 (120) | `edp_recon_team` Scout Team, 4 (110) | see first: sit in a hedge, spot for the mortar | built (#423): 600 m eye, still posture 0.35 (`combat.md` §2.6) |
 | mortar | `adc_guided_mortar` Guided Mortar Section, 4 (190) | `edp_mortar_team` Heavy Mortar Section, 4 (160) | shell what the side sees; smoke a crossing | built: fire missions, ranging, guided rounds (`indirect-fire.md` §3.3 `n` = 0); mortar smoke #196 |
-| engineer | `adc_combat_engineers` Combat Engineer Section, 8 (140) | `edp_engineers` Sapper Section, 7 (115) | open the way: breach a wall or hedge | **gap:** breaching charge never fires; designed: `engineers.md` (#326), validator #446, data #447, sim #448/#449, Unreal #450 |
+| engineer | `adc_combat_engineers` Combat Engineer Section, 8 (140) | `edp_engineers` Sapper Section, 7 (115) | open the way: breach a wall or hedge | built in the sim (`engineers.md`): the `Breach` order (#448), the AI breaches a held house (#449). **Gap:** the player's order key, card and gap cut-out, Unreal #450 |
 | ltv | `adc_ltv` Vigil (90) | `edp_ltv` Lisan (80) | fast HMG on the roads, flank guard | built: wheeled movement, HMG; vehicle paths #161/#162 |
-| apc | `adc_apc` Bulwark (220) | `edp_apc` Sevrin (200) | carry a squad forward, HMG support | **gap:** carries nobody (#324) |
-| ifv | `adc_ifv` Warden (440) | `edp_ifv` Drovna (380) | carry a squad, autocannon and ATGM overwatch | **gap:** carries nobody (#324) |
-| mbt | `adc_mbt` Ardent (760) | `edp_mbt` TK-9 Kordan (620) | direct HE and anti-armour from stand-off | built: direct HE, dischargers; damage by facing #149, crew bail-out #150 |
+| apc | `adc_apc` Bulwark (220) | `edp_apc` Sevrin (200) | carry a squad forward, HMG support | built (`transport.md`): carries a squad (#400), the AI rides to the stage line (#401). **Gap:** it dies in the first minute (§9.6, #492) |
+| ifv | `adc_ifv` Warden (440) | `edp_ifv` Drovna (380) | carry a squad, autocannon and ATGM overwatch | built: as the APC (#400, #401). **Gap:** as the APC (#492) |
+| mbt | `adc_mbt` Ardent (760) | `edp_mbt` TK-9 Kordan (620) | direct HE and anti-armour from stand-off | built: direct HE, dischargers, damage by facing (#149). **Gap:** crew bail-out #150 |
 
 ### 2.2 Not in the slice, and why
 | Types | Why not |
@@ -56,14 +56,15 @@ The slice is playable today with every type on the map; these make each type do 
 
 | Gap | Issue | Lane | Slice-blocking? |
 | --- | --- | --- | --- |
-| infantry ride in APCs and IFVs: mount, dismount, carrier killed with men aboard | #324 (designed: `transport.md`) → sim/unreal after | design | yes: minutes 0–5 (§7) assume infantry ride forward |
-| recon optics: per-unit spot range and stationary posture | #325 (designed: `combat.md` §2.6) → validator #421 → data #422 → sim #423 | design, lead, sim | yes: recon has no job without it |
-| engineers breach walls, hedges, buildings | #326 (designed: `engineers.md`) → validator #446 → data #447 → sim #448, AI #449 → Unreal #450 | design, lead, sim, unreal | yes: engineers have no job without it |
-| vehicle damage by facing, crew bail-out | #149, #150 | sim | yes: flanking a tank must pay |
+| infantry ride in APCs and IFVs: mount, dismount, carrier killed with men aboard | #324 (`transport.md`): sim #400, AI #401 and Unreal orders #402 **done** | design, sim, unreal | was: yes |
+| **the opening is a vehicle shoot-out since the AI rides** (first kill at 49 s, carriers and the EDP tank dead inside two minutes, §9.6) | #492 | design → sim | yes: minutes 0–5 (§7) are meant to be a race, and a player who rides loses the squad with the carrier |
+| recon optics: per-unit spot range and stationary posture | #325 (`combat.md` §2.6): validator #421, data #422, sim #423 **done** | design, lead, sim | was: yes |
+| engineers breach walls, hedges, buildings | #326 (`engineers.md`): validator #446, data #447, sim #448, AI #449 **done** → Unreal #450 | design, lead, sim, unreal | yes (#450): the player cannot give the order yet |
+| vehicle damage by facing, crew bail-out | #149 **done**, #150 | sim | yes: flanking a tank must pay |
 | vehicles on paths (gateways, K-turns) | #161, #162 | sim | yes: wheeled vehicles get stuck at the farm gate |
 | mortar smoke; AI smoke and mortars | #196, #208 | sim | no (HE works) |
 | slice tests and reference run | #329 (sim), #328 (CI) | sim, lead | no |
-| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measure after the gaps above #336 | design | no |
+| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6) | design | no |
 | the AI counter-attacks when behind on tickets | #337 | design → sim | no (a human player attacks), but the AI opponent should |
 | T-AI-12 on 40 seeds | #338 | sim | no |
 | scenario sides into Unreal; AI in Unreal | #234, #209 | unreal | yes: the AI opponent must run in the game |
@@ -110,7 +111,9 @@ matched while §3's gaps are open:** ADC's types cost 10–20% more for things t
 #325, transport #324, breaching #326, guided-round lasing), so equal points meant EDP fielding a seventh line
 squad (v1: five rifle squads, sappers, scouts against ADC's six) that reached the village first more often
 and won 2 matches in 3 (§9.1). v1 matched points (±5% of ~2,600) and gave EDP that fifth rifle squad; it is
-gone. Re-measure when the gaps land (#336). Both sides stay under the campaign's
+gone. **Re-measured with transport, optics, engineers and damage by facing built (#336, §9.6): it stays
+gone.** ADC wins 43 % on 600 seeds with six line squads a side and 31 % with EDP's fifth rifle squad back, so
+the rule for this battle is line squads matched, points not (ADC pays 7 % more for the same six). Both sides stay under the campaign's
 map 01 cap of 100 soldiers (`campaign_rules.json` → `side_cap`), so the campaign can write the same battle (§5).
 
 **Placement:** rifle squads spread across the zone (they head for different points); support teams and the
@@ -163,10 +166,11 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
 **gap** items need §3.
 
 **Minutes 0–5: the race and the first contact.**
-- Rifle squads ride forward in the Bulwark and the Warden (**gap** #324; today they walk, and the AI's first
-  village capture comes at 7–10 minutes), dismount behind the hedge line at y 300, and one squad peels off to the farm (taken by about
-  minute 4–5). The recon team runs ahead into the hedge line or the farm and watches the village (**gap**
-  #325 makes it see further than the riflemen).
+- Rifle squads ride forward in the Bulwark and the Warden (built, #400; the AI rides too, #401), dismount
+  behind the hedge line at y 300, and one squad peels off to the farm (taken by about
+  minute 4–5). The recon team runs ahead into the hedge line or the farm and watches the village (built,
+  #423: it sees 600 m, the riflemen 400 m). **Gap (#492):** in AI vs AI today the carriers are shot on the
+  road in the first minute (§9.6); until that is fixed, riding up the main road costs the squad.
 - The mortar sets up a little north of its start (15 s set-up, `indirect-fire.md` §2–§3.2): from (300, 150) the
   village centre (512, 520) is √(212² + 370²) ≈ 426 m away, well beyond the 120 mm tube's 200 m minimum range. The Ardent waits on the
   road short of the hedge gap: the AI's tank does the same until its infantry arrive (`opponent-ai.md` §5.5).
@@ -180,7 +184,8 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
   churchyard wall or wall_east_field pins EDP riflemen in the open; the mortar shells what the recon team sees
   (observed rounds walk onto the target, `indirect-fire.md` §3.3); smoke covers the last 100 m across the road.
 - Squads garrison the church and the houses (`buildings.md`); engineers blow a gap in the churchyard wall
-  (**gap** #326). The Kordan and the Drovna come down the road or the ridge track; the AT team waits for them in
+  (built in the sim, #448; the player's order needs Unreal #450), and the AI's engineers put a charge on a
+  house the player holds (#449). The Kordan and the Drovna come down the road or the ridge track; the AT team waits for them in
   the village edge, where a tank is within rocket range (`maps.md`: the village street).
 - The first point changes hands around minute 7–10, and the losing side starts to bleed a ticket every 2 s.
 - **The player should feel:** suppression, cover and combined arms deciding the fight, not numbers.
@@ -210,12 +215,12 @@ fog of war (built, #232).
 | rifle squad | built (combat, garrison #259/#276, smoke grenades #216); passengers #324 | built (line squad) | garrison order and men at windows #228; smoke order #197 | soldier model per faction, rifle and LMG/GPMG animations (#43) |
 | MG team | built | built (support) | built | MG gunner animations (#43) |
 | AT team | built; armour by facing #149 | built (support, AT fire control R3) | launch/impact effects #223 | launcher model, back-blast #223 |
-| recon team | **optics #325** | uses it as a line squad until #325 says otherwise | sight range ring when selected (with #325: #425) | ghillie/scout kit variant (#43) |
+| recon team | optics built (#423) | uses it as a line squad | sight range ring when selected (with #325: #425) | ghillie/scout kit variant (#43) |
 | mortar (guided / heavy) | built (fire missions, guided `n` = 0); smoke #196 | HE built (#294); smoke #208 | fire mission order, markers, incoming warning #188 | mortar tube model and crew animations |
-| engineers | **breaching #326** | line squad until #326 | breach order and the gap (with #326) | engineer kit, charge prop |
+| engineers | breaching built (#448) | line squad; breaches a held house in an assault (#449) | breach order and the gap (#450) | engineer kit, charge prop |
 | LTV (Vigil / Lisan) | built; paths #161/#162; damage #149 | built (fighting vehicle) | vehicle damage draw #151 | 4×4 model per faction (#43) |
-| APC (Bulwark / Sevrin) | **transport** (`transport.md`, #324); damage #149/#150 | vehicle; transport use with #324 | mount/dismount UI (with #324); #151 | 8×8 model per faction |
-| IFV (Warden / Drovna) | **transport** (`transport.md`, #324); damage #149/#150 | vehicle; transport use with #324 | #151 | tracked IFV model per faction |
+| APC (Bulwark / Sevrin) | transport built (`transport.md`, #400); damage #149 built, crew #150 | vehicle; rides a squad to the stage line (#401); **opening #492** | mount/dismount orders built (#402); #151 | 8×8 model per faction |
+| IFV (Warden / Drovna) | transport built (`transport.md`, #400); damage #149 built, crew #150 | vehicle; rides a squad (#401); **opening #492** | #151 | tracked IFV model per faction |
 | MBT (Ardent / Kordan) | built (direct HE #239, dischargers); damage #149, crew #150 | built (vehicle waits for infantry #311) | #151; crew bail-out draw (#151) | MBT model per faction |
 
 Battle-wide, not per unit: scenario sides into Unreal #234, the AI running in Unreal #209 (`-ContentionScenario=slice`
@@ -402,8 +407,83 @@ move the race; only the line-squad count does, and both versions break the rule 
 readable. The next change to the race is the AI riding to the stage line (#401: the carrier is the race,
 `transport.md` §12), then recon optics (#423) and engineers (#448/#449). **Re-measure (#336 stays open)**
 after #401 and #423, 600 seeds; if ADC is still below 40 %, the first lever is the line-squad count.
+(Done: §9.6.)
 Scratch recipe: `D:\Tools\scratch\design-336\` (`race.py` wins and race, `order.py` first points,
 `share.py` bound 3, `gen.py` / `sweep.py` variants, `swap.py` in `design-327`).
+
+### 9.6 Re-measure with transport, optics, engineers and damage by facing built (#336), main `b1656bc`
+What landed since §9.5 and what each did to the slice, as its own PR measured it (seeds 1–100, ADC / EDP;
+each row's "before" is the row above):
+
+| Change | PR | ADC / EDP |
+| --- | --- | --- |
+| before the AI rides (main `34682c9`) | #460 "before" | 40 / 60 |
+| the AI rides line squads to the stage line (#401) | #460 | 47 / 53 |
+| recon optics, 600 m eye (#423) | #468 | 49 / 51 |
+| formation numbers from data (#104; one winner flips from rounding) | #471 | 50 / 50 |
+| the charge carrier fires a rifle (#448, `engineers.md` §8) | #481 | 46 / 54 |
+| the AI's engineers breach held houses (#449; nobody garrisons in AI vs AI) | #483 | 46 / 54 |
+
+Damage by facing (#149) was already in §9.4's build; crew bail-out (#150) is not built yet.
+
+**This PR's measurement:** the §9 command on main `b1656bc`, **600 seeds** (seed 1: `636be5499b30330b`, the
+reference value; seeds 1–100 give the 46 / 54 above).
+
+| Measure | Value | §9.5 (main `6cc66b0`) |
+| --- | --- | --- |
+| wins ADC / EDP / draw (1–600) | **260 / 340 / 0** (43.3 %); seeds 1–300: 133 / 167, 301–600: 127 / 173 | 232 / 368 / 0 (38.7 %) |
+| village first taken by | EDP 420, ADC 174, never 6 | EDP 412, ADC 181, never 7 |
+| first village taker wins | ADC 163 / 174 (94 %), EDP 328 / 420 (78 %) | 88 %, 83 % |
+| first village capture, median | ADC 551 s, EDP 508 s | not measured |
+| first point taken (seeds 1–100) | ADC the farm in 100 (median 279 s), EDP the ridge in 100 (264 s) | 272 s, 264 s |
+| kills by the side's mortar | ADC guided mortar 43 % of ADC's kills; EDP mortar 43 % | 42 %, 40 % |
+| largest share of a match's kills by one unit type of one side | 0.45 at most (bound 3: passes) | 0.47 |
+| ends by tickets / annihilation / time | 455 / 132 / 13; median end 17:37 | not measured |
+| rides (`Mount`s that boarded), ADC / EDP | 638 / 666; a ride in 404 / 423 of 600 matches | none (the AI did not ride) |
+
+**Bounds (#336): all pass.** ADC wins 43.3 % of decided matches (bound: each side at least 35 %; the
+40 / 60 bar of §9.4 too), the village is taken in 594 of 600, no squad has over 2/3 of a match's kills.
+
+**The question #336 asked: does EDP get its fifth rifle squad back so the points match? No.** Two variants
+on seeds 1–300 (base 133 ADC wins of 300):
+
+| Change | ADC wins of 300 | Note |
+| --- | --- | --- |
+| EDP's fifth rifle squad back, at (860, 964) (appended to the force list) | 92 (31 %) | below the 35 % bound: the line-squad count is still the lever (§9.1) |
+| riding off (`ai.levels.normal.ride_max_m` 0) | 116 (39 %) | riding is worth about 6 points of win rate to ADC (44 % against 39 %) |
+
+**Decision: no data change.** Transport, optics and engineers were the things ADC's price premium was said
+to pay for (§4), and with them built ADC goes from 38.7 % to 43.3 % with six line squads a side; a seventh
+EDP line squad still takes it to 31 %. So §4's rule is settled for this battle: **line squads are matched,
+points are not** (2,610 v 2,435). `units.csv`, `weapons.csv` and `scenario_slice.json` are unchanged and no
+reference hash moves. #150 (crew bail-out) is the one gap of #336's list still open; its PR reports the
+100-seed slice as every sim PR does, and only a result outside 40 / 60 reopens the roster.
+
+**New finding: the opening is a vehicle shoot-out (#492).** Riding puts the carriers on the main road in
+the first minute, and the two vehicle boxes (§4) look down that road at each other. Seeds 1–100, main
+against the same build with riding off (which is the pre-#401 behaviour, PR #460's ablation):
+
+| Measure | main `b1656bc` | riding off |
+| --- | --- | --- |
+| first kill of the match, median | 49 s | 96 s |
+| men lost by 120 s, mean, ADC / EDP | 9.3 / 6.7 | 3.0 / 2.8 |
+| vehicles lost by 120 s, mean of 4, ADC / EDP | 1.50 / 2.44 | 0.78 / 0.97 |
+| EDP MBT dead by 120 s; its survival median | 63 of 100; 97 s | 14 of 100; 615 s |
+| ADC MBT dead by 120 s; its survival median | 21 of 100; 763 s | 15 of 100; 700 s |
+| IFV survival median, ADC / EDP | 70 s / 122 s | 596 s / 598 s |
+| APC survival median, ADC / EDP | 63 s / 60 s | 115 s / 98 s |
+
+(Survival: death tick, or the match end for a vehicle that lives. §9.4 measured an MBT survival median of
+638 s for both tanks together before the AI rode.) This does not move who wins, but it is not §7's opening:
+the first shots were meant for minutes 4–6, and a player who rides up the road as §7 says loses the squad
+with the carrier. Of the levers tried on 100 seeds (#492 has the table), `stage_m`, `vehicle_standoff_m`
+and holding the fighting vehicles through all of `Stage` leave the first kill at 48–50 s; moving both
+vehicle boxes 160 m off the road axis, to opposite sides, leaves no MBT dead by 300 s in 100 matches and
+0.31 / 0.38 vehicles lost by 120 s, at ADC 40 / EDP 60. That placement is not tuned or validated, so it is
+**not applied here**: #492 (`M5 Slice`) decides it on 600 seeds.
+
+Scratch recipe: `D:\Tools\scratch\design-482\` (`tr.py` wins, rides, ends; `mbt.py` vehicle deaths by time;
+`early.py` losses by 120 s; `gen.py` variants; `race.py`, `share.py`, `order.py` from `design-336`).
 
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 63 soldiers, three neutral points; v1 was 29,
@@ -425,9 +505,13 @@ CI reference run: #328.
    62 v 63 soldiers, ADC 2,610 v EDP 2,435 points); AI vs AI goes from ADC 32 / EDP 68 to 46 / 54 over 100
    seeds. EDP's "mass" is now only its second MG and AT team until ADC's premium means something in the sim
    (#336 re-measures). The other fix that measured as well, ADC +2 rifle squads, was rejected as unlike
-   ADC's doctrine.
+   ADC's doctrine. **Re-measured (#336, §9.6):** with riding, optics and breaching built ADC wins 43 % on
+   600 seeds and 31 % if EDP's fifth rifle squad comes back, so it stays out.
 8. **AI vs AI matches end in an 8-minute standstill** (§7, §9.1): accepted for the slice's first build, where a
    human plays one side; #337 designs the counter-attack.
+9. **The first two minutes are a vehicle shoot-out** since the AI rides (§9.6): first kill at 49 s, the EDP
+   tank dead inside two minutes in 63 matches of 100. Not accepted: #492 moves the vehicle start boxes off
+   the main road's sight line (or finds a better lever) before the playtest.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,
