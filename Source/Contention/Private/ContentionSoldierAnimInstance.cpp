@@ -32,11 +32,13 @@ void UContentionSoldierAnimInstance::Restart(float InBlendSeconds)
 	{
 		return;
 	}
-	// As in Play: mid-blend, the clip that is mostly showing becomes the one blended from (no pop).
-	if (CurrentWeight >= 0.5f || !Previous.Sequence)
+	if (Previous.Sequence)
 	{
-		Previous = Current;
+		// Mid-blend: the incoming clip starts over and the blend carries on at its weight (no weight jump).
+		Current.Time = 0.f;
+		return;
 	}
+	Previous = Current;
 	Current.Time = 0.f;
 	BlendSeconds = InBlendSeconds;
 	CurrentWeight = BlendSeconds > 0.f ? 0.f : 1.f;
