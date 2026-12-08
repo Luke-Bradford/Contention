@@ -81,7 +81,8 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 			*MapId, *ScenarioName);
 		return false;
 	}
-	const bool bPlain = MapId == PlainMap;
+	const bool bLookDev = MapId == LookDevMap;
+	const bool bPlain = bLookDev || MapId == PlainMap; // neither has a map file or a scenario file
 	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
 	auto Loaded = MakeUnique<simcore::DataLoadResult>(simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir)));
 	auto LogErrors = [](const TCHAR* What, const std::vector<std::string>& Errors) {
@@ -147,6 +148,11 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		{
 			simcore::submitScenarioAdvance(*NewSim, *NewScenario, *Advance);
 		}
+	}
+	else if (bLookDev)
+	{
+		// No forces: an empty world, so the battle view runs (data tables, Contention.LookDev lineup, -ContentionAt,
+		// -ContentionSeconds) with nothing to fight. Forces can still be staged with Contention.Order spawn.
 	}
 	else if (!simcore::submitDemoSkirmish(*NewSim, Loaded->tables))
 	{
@@ -424,7 +430,7 @@ namespace
 // Contention.Battle [map] [scenario]: start a battle in the current game world and show it.
 FAutoConsoleCommandWithWorldAndArgs BattleCommand(TEXT("Contention.Battle"),
 	TEXT("Contention.Battle [map] [scenario]: start a battle in this game world (default greybox_01 demo; map `plain` "
-		 "is the open-plain demo skirmish) and spawn its views."),
+		 "is the open-plain demo skirmish, `lookdev` the open plain with no forces) and spawn its views."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		UContentionSimSubsystem* Subsystem = World ? World->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 		if (!Subsystem)
