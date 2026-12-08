@@ -219,6 +219,8 @@ PathRequest readRequest(SnapshotReader& in) {
 constexpr std::size_t kRequestBytes = 4 * 4 + 1 + 4;
 // One MissileInFlight as saved: shooter, target, weapon, launch, elevated, hit chance, impact tick.
 constexpr std::size_t kMissileBytes = 4 + 4 + 4 + 8 + 1 + 4 + 4;
+// One SmokeReflex as saved: squad, toward, tick.
+constexpr std::size_t kReflexBytes = 4 + 8 + 4;
 
 void writeResult(SnapshotWriter& out, const PathResult& r) {
     out.u8(static_cast<std::uint8_t>(r.status));
@@ -630,6 +632,13 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.f32(m.hitChance);
         out.u32(m.impactTick);
     }
+    // Smoke reflexes (#385, version 11), in the order scheduled.
+    out.count(reflexes_.size());
+    for (const SmokeReflex& r : reflexes_) {
+        out.u32(r.squad);
+        out.vec2(r.toward);
+        out.u32(r.tick);
+    }
     out.u32(nextCloudId_);
     out.count(clouds_.size());
     for (const SmokeCloud& c : clouds_) {
@@ -962,6 +971,22 @@ bool World::readSnapshot(SnapshotReader& in) {
         if (!in.require(m.shooter < n && m.target < n && weaponMissile(m.weapon) &&
                         std::isfinite(m.launch.x) && std::isfinite(m.launch.y) && std::isfinite(m.hitChance)))
             return false;
+    }
+    // Smoke reflexes (#385, vehicles.md 10.6): each names a squad (the reflex step indexes squads_ with it);
+    // at most one per squad. A point that is not finite is refused here; one outside the map just fails the
+    // salvo's own check when the reflex fires. (Tables without the missiles block never get this far: their
+    // data hash differs from that of any World that scheduled a reflex.)
+    const std::size_t nReflexes = in.count(kReflexBytes);
+    reflexes_.assign(nReflexes, SmokeReflex{});
+    for (std::size_t k = 0; k < nReflexes; ++k) {
+        SmokeReflex& r = reflexes_[k];
+        r.squad = in.u32();
+        r.toward = in.vec2();
+        r.tick = in.u32();
+        if (!in.require(r.squad < nSquads && std::isfinite(r.toward.x) && std::isfinite(r.toward.y)))
+            return false;
+        for (std::size_t j = 0; j < k; ++j)
+            if (!in.require(reflexes_[j].squad != r.squad)) return false;
     }
     nextCloudId_ = in.u32();
     const std::size_t nClouds = in.count(37);

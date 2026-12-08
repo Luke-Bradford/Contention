@@ -255,6 +255,7 @@ World::World(const WorldConfig& config)
                 if (const auto w = config.data->weaponIndex(rules_->missiles.weapons[k].weapon);
                     w && missileRuleOf_[*w] == kNoWeapon)
                     missileRuleOf_[*w] = k;
+            reactTicks_ = secondsToTicks(rules_->missiles.warningReactS); // 10.6 rule 2
         }
     }
     // combat.md 6.1: smoke.unit_overrides by unit index (an id the units table does not have is the
@@ -377,6 +378,7 @@ void World::step() {
     events_.clear();
     // Order of a tick: combat.md section 5. Movement comes last, so shots resolve against the positions
     // at the start of the tick and "moved during the previous tick" is what spotting sees.
+    fireSmokeReflexes(); // vehicles.md 10.6 rule 3: a warned crew's dischargers, before orders
     applyCommands();
     updateSmoke(); // step 1b (combat.md 6.7): before anything reads line of sight
     updateSpotting();
@@ -2359,6 +2361,16 @@ std::uint64_t World::stateHash() const {
             h.add(static_cast<std::uint8_t>(m.elevated));
             h.add(m.hitChance);
             h.add(m.impactTick);
+        }
+    }
+    // Smoke reflexes (#385, vehicles.md 10.6 rule 4): likewise only when one is pending.
+    if (!reflexes_.empty()) {
+        h.add(static_cast<std::uint64_t>(reflexes_.size()));
+        for (const SmokeReflex& r : reflexes_) {
+            h.add(r.squad);
+            h.add(r.toward.x);
+            h.add(r.toward.y);
+            h.add(r.tick);
         }
     }
     return h.value();

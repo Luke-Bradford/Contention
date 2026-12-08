@@ -162,6 +162,8 @@ struct WorldTestAccess {
                         length(w.soldierPosition(target) - w.soldierPosition(shooter)), p);
     }
     static MissileInFlight& missile(World& w, std::size_t k) { return w.missiles_[k]; }
+    // #385: smoke reflex k, to change one field alone (hash and snapshot tests).
+    static SmokeReflex& reflex(World& w, std::size_t k) { return w.reflexes_[k]; }
     static void board(World& w, std::uint32_t i, std::uint32_t carrier) { w.aboard_[i] = carrier; }
     static void unboard(World& w, std::uint32_t i) {
         w.aboard_[i] = kNoSquad;
