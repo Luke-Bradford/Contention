@@ -1,6 +1,6 @@
 # 31 — Anti-tank missiles: launchers per team, guidance, flight time, smoke (#367)
 
-Background for `docs/design/vehicles.md` §9. Question from #367: after vehicle damage by facing (#149,
+Background for `docs/design/vehicles.md` §10. Question from #367: after vehicle damage by facing (#149,
 PR #366) light ATGMs looked decisive ("MBTs die at tick 0"). What do real light ATGMs do, and what in our
 data made them so strong?
 
