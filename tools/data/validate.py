@@ -279,6 +279,17 @@ def ai_errors(doc: dict) -> list[str]:
     return []
 
 
+def garrison_errors(doc: dict) -> list[str]:
+    """Cross-checks on combat_rules.json `garrison` (#201, buildings.md §18 check 4; #224)."""
+    g, where = doc["garrison"], "combat_rules.json: garrison"
+    errors: list[str] = []
+    if g["door_radius_m"] < 1.0:
+        errors.append(f"{where}.door_radius_m {g['door_radius_m']} must be at least 1.0 (half a cell plus slack)")
+    if not g["reslot_hold_s"] < g["reslot_s"]:
+        errors.append(f"{where}.reslot_hold_s {g['reslot_hold_s']} must be below reslot_s {g['reslot_s']}")
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     factions_doc = json.loads((DATA / "factions.json").read_text(encoding="utf-8"))
@@ -308,10 +319,12 @@ def main() -> int:
 
     # Terrain rules (#20) and formations (#76, #102; Auto has no row): one row per enum value, so the
     # sim never falls back to a default it would have to hard-code.
-    rule_counts = [len(load_complete_table(csv_name, schema_name, key, errors))
+    rule_tables = [load_complete_table(csv_name, schema_name, key, errors)
                    for csv_name, schema_name, key in (("terrain.csv", "terrain.schema.json", "class"),
                                                       ("mobility.csv", "mobility.schema.json", "id"),
                                                       ("formations.csv", "formations.schema.json", "id"))]
+    rule_counts = [len(t) for t in rule_tables]
+    mult_foot = {r["class"]: r["mult_foot"] for r in rule_tables[0]}
 
     for u in units:
         if schema_ok and u.get("faction") not in faction_ids:  # else factions are unknown, not wrong
@@ -347,6 +360,7 @@ def main() -> int:
         errors.extend(he_errors(rules_doc, {w["id"]: w for w in weapons}))
         errors.extend(smoke_errors(rules_doc, {u["id"]: u.get("class") for u in units}))
         errors.extend(ai_errors(rules_doc))
+        errors.extend(garrison_errors(rules_doc))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
@@ -371,6 +385,8 @@ def main() -> int:
         if map_schema_errors:
             continue
         errors.extend(map_checks.map_errors(m, folder.name))
+        if not rules_schema_errors:  # garrison rules give floors and capacity (buildings.md §3)
+            errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1
             s = load_json(sfile, errors)

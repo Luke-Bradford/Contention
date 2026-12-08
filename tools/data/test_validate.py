@@ -312,6 +312,83 @@ class OpponentAi(unittest.TestCase):
         self.assertEqual(validate.ai_errors(self.doc), [])
 
 
+class Garrison(unittest.TestCase):
+    """#224: buildings.md §18 checks on map 01 and combat_rules.json `garrison`, exact error lists."""
+
+    W = "maps/greybox_01/map.json"
+
+    def setUp(self):
+        import copy
+        import map_checks
+        self.mc = map_checks
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.doc = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+        self.g = self.doc["garrison"]
+        self.map = copy.deepcopy(json.loads((data / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8")))
+        errors = []
+        self.mult_foot = {r["class"]: r["mult_foot"]
+                          for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)}
+        self.assertEqual(errors, [])
+
+    def check(self):
+        return self.mc.garrison_map_errors(self.map, "greybox_01", self.g, self.mult_foot)
+
+    def feature(self, fid):
+        return next(f for f in self.map["features"] if f["id"] == fid)
+
+    def test_rasterisation_matches_maps_md_examples(self):                 # maps.md §5, T-MAP-1
+        self.assertEqual(self.mc.polygon_cells([(0, 0), (4, 0), (4, 4), (0, 4)], 64), {(0, 0), (1, 0), (0, 1), (1, 1)})
+        self.assertEqual(self.mc.polygon_cells([(1, 1), (5, 1), (5, 5), (1, 5)], 64), {(0, 0), (1, 0), (0, 1), (1, 1)})
+        tri = {(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (0, 2)}
+        self.assertEqual(self.mc.polygon_cells([(0, 0), (8, 0), (0, 8)], 64), tri)
+        self.assertEqual(self.mc.polygon_cells([(0, 8), (8, 0), (0, 0)], 64), tri)
+        self.assertEqual(self.mc.line_cells([(1, 1), (9, 1)], 1, 64), {(x, y) for x in range(6) for y in range(2)})
+
+    def test_walk_visits_both_side_cells_at_a_corner(self):                # combat.md §1.1
+        self.assertEqual(self.mc.walk((0, 0), (2, 2)), [(0, 0), (1, 0), (0, 1), (1, 1), (2, 1), (1, 2), (2, 2)])
+        self.assertEqual(self.mc.walk((3, 0), (0, 0)), [(3, 0), (2, 0), (1, 0), (0, 0)])
+
+    def test_map_01_matches_the_buildings_md_table(self):                  # buildings.md §3, T-BLD-1
+        oracle = [("farmhouse", 70, 2, 14, 30, 60, 34), ("farm_barn", 150, 2, 24, 46, 92, 50),
+                  ("farm_shed", 48, 1, 4, 24, 24, 28), ("village_house_1", 66, 2, 13, 30, 60, 34),
+                  ("village_house_2", 63, 2, 12, 28, 56, 32), ("village_church", 128, 3, 24, 44, 132, 48),
+                  ("village_house_3", 70, 2, 14, 30, 60, 34), ("village_house_4", 70, 2, 14, 30, 60, 34),
+                  ("village_shop", 84, 2, 16, 34, 68, 38), ("village_house_5", 75, 2, 15, 28, 56, 32),
+                  ("village_workshop", 135, 1, 13, 44, 44, 48)]
+        rows = self.mc.building_table(self.map, self.g, self.mult_foot)
+        self.assertEqual([tuple(r.values()) for r in rows], oracle)
+        self.assertEqual(sum(r["cells"] for r in rows), 959)
+        self.assertEqual(self.check(), [])
+
+    def test_buildings_must_not_share_a_cell(self):                        # 1
+        self.feature("farm_shed")["polygon"] = [[176, 400], [192, 400], [192, 412], [176, 412]]
+        self.assertEqual(self.check(), [f"{self.W}: buildings 'farmhouse' and 'farm_shed' share cell (88, 200)"])
+
+    def test_building_ringed_by_water_has_no_door(self):                   # 2
+        self.map["terrain"].append({"id": "moat", "class": "water",
+                                    "polygon": [[170, 354], [198, 354], [198, 378], [170, 378]]})
+        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed' has no door cell"])
+
+    def test_wall_cells_are_not_doors_but_road_gaps_are(self):             # 2, maps.md §3 step 3
+        ring = [[175, 359], [193, 359], [193, 373], [175, 373], [175, 359]]
+        self.map["features"].append({"id": "shed_wall", "type": "wall", "line": ring})
+        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed' has no door cell"])
+        self.map["terrain"].append({"id": "shed_lane", "class": "track", "half_width_cells": 0,
+                                    "line": [[170, 365], [176, 365]]})
+        self.assertEqual(self.check(), [])
+
+    def test_window_slots_must_cover_capacity(self):                       # 3
+        self.g["m2_per_soldier"], self.g["max_capacity"] = 4, 30
+        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed': 24 window slots < capacity 30"])
+
+    def test_rules_door_radius_and_reslot_hold(self):                      # 4
+        self.assertEqual(validate.garrison_errors(self.doc), [])
+        self.g["door_radius_m"], self.g["reslot_hold_s"] = 0.5, self.g["reslot_s"]
+        self.assertEqual(validate.garrison_errors(self.doc),
+                         ["combat_rules.json: garrison.door_radius_m 0.5 must be at least 1.0 (half a cell plus slack)",
+                          "combat_rules.json: garrison.reslot_hold_s 5.0 must be below reslot_s 5.0"])
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
