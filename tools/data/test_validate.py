@@ -598,6 +598,302 @@ class Vfx(unittest.TestCase):
             f"shake_none_above_m {cam['shake_none_above_m']}"])
 
 
+class Audio(unittest.TestCase):
+    """#352: data/audio.json cross-checks (combat-audio.md, the issue's checks 1-7), on a mutated copy of the
+    repository file. One clean case (the repository file) plus a failing case per check."""
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "audio.json").read_text(encoding="utf-8"))
+        self.vfx = json.loads((validate.DATA / "vfx.json").read_text(encoding="utf-8"))
+
+    def check(self, vfx=True):
+        return validate.audio_errors(self.doc, self.vfx if vfx else None)
+
+    def test_repository_audio_is_clean_and_schema_valid(self):
+        from jsonschema import Draft202012Validator
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("audio.schema.json"))
+                              .iter_errors(self.doc)), [])
+        self.assertEqual(self.check(), [])
+
+    def test_schema_rejects_a_missing_section(self):
+        from jsonschema import Draft202012Validator
+        del self.doc["budget"]
+        self.assertEqual([e.message for e in Draft202012Validator(validate.load_schema("audio.schema.json"))
+                          .iter_errors(self.doc)], ["'budget' is a required property"])
+
+    # 1. keys follow vfx.json
+    def test_weapon_classes_follow_vfx(self):
+        del self.doc["weapon_classes"]["agl"]
+        self.doc["weapon_classes"]["railgun"] = None
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes has no entry for a vfx.json weapon_classes key 'agl'",
+            "audio.json: weapon_classes: 'railgun' is not a vfx.json weapon_classes key",
+            "audio.json: sets.shot_agl is not used anywhere"])
+        self.assertEqual(self.check(vfx=False), ["audio.json: sets.shot_agl is not used anywhere"])
+
+    def test_surfaces_blasts_smoke_follow_vfx(self):
+        del self.doc["surfaces"]["hulk"]
+        self.doc["surfaces"]["lava"] = "impact_metal"
+        del self.doc["blasts"]["agl_40"]
+        self.doc["blasts"]["rocket_999"] = self.doc["blasts"]["rocket_122"]
+        self.doc["blasts"]["agl_40x"] = {"set": "blast_small", "level_db": 4, "layers_m": [40, 250, 800], "max_m": 2000}
+        del self.doc["smoke"]["grenade"]
+        self.doc["smoke"]["smoke_pot"] = self.doc["smoke"]["discharger"]
+        self.doc["smoke"]["grenade_x"] = {"set": "smoke_pop_hiss", "level_db": -6, "max_m": 200}
+        self.assertEqual(self.check(), [
+            "audio.json: surfaces has no entry for a vfx.json surfaces key 'hulk'",
+            "audio.json: surfaces: 'lava' is not a vfx.json surfaces key",
+            "audio.json: blasts has no entry for a vfx.json blasts key 'agl_40'",
+            "audio.json: blasts: 'agl_40x' is not a vfx.json blasts key",
+            "audio.json: blasts: 'rocket_999' is not a vfx.json blasts key",
+            "audio.json: smoke has no entry for a vfx.json smoke key 'grenade'",
+            "audio.json: smoke: 'grenade_x' is not a vfx.json smoke key",
+            "audio.json: smoke: 'smoke_pot' is not a vfx.json smoke key"])
+        self.assertEqual(self.check(vfx=False), [])
+
+    def test_incoming_keys_are_vfx_weapon_classes(self):
+        del self.vfx["weapon_classes"]["mlrs"]
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes: 'mlrs' is not a vfx.json weapon_classes key",
+            "audio.json: incoming.mlrs: 'mlrs' is not a vfx.json weapon_classes key"])
+
+    # 2. every set named exists, and every set is used
+    def test_named_set_missing(self):
+        self.doc["weapon_classes"]["rifle"]["crack"]["set"] = "crack_tiny"
+        self.doc["vehicles"]["chassis"]["tracked_heavy"]["tracks"] = "tracks_none"
+        self.doc["ambience"]["beds"]["water"]["set"] = "amb_sea"
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes.rifle.crack.set: 'crack_tiny' is not a sets key",
+            "audio.json: vehicles.chassis.tracked_heavy.tracks: 'tracks_none' is not a sets key",
+            "audio.json: ambience.beds.water.set: 'amb_sea' is not a sets key",
+            "audio.json: sets.tracks_heavy is not used anywhere",
+            "audio.json: sets.amb_water is not used anywhere"])
+
+    def test_every_use_is_found(self):
+        """Each kind of use the issue lists, renamed in turn, is reported at its own path."""
+        paths = [(("weapon_classes", "rifle", "set"), "weapon_classes.rifle.set"),
+                 (("weapon_classes", "rifle", "crack", "set"), "weapon_classes.rifle.crack.set"),
+                 (("surfaces", "road"), "surfaces.road"),
+                 (("hits", "soft", "set"), "hits.soft.set"),
+                 (("blasts", "agl_40", "set"), "blasts.agl_40.set"),
+                 (("debris", "set"), "debris.set"),
+                 (("smoke", "grenade", "set"), "smoke.grenade.set"),
+                 (("incoming", "mortar", "set"), "incoming.mortar.set"),
+                 (("vehicles", "chassis", "wheeled_light", "engine"), "vehicles.chassis.wheeled_light.engine"),
+                 (("vehicles", "chassis", "tracked_medium", "tracks"), "vehicles.chassis.tracked_medium.tracks"),
+                 (("ambience", "wind", "set"), "ambience.wind.set"),
+                 (("ambience", "birds", "set"), "ambience.birds.set"),
+                 (("ambience", "battle_bed", "set"), "ambience.battle_bed.set"),
+                 (("ambience", "beds", "forest", "set"), "ambience.beds.forest.set")]
+        original = copy.deepcopy(self.doc)
+        for keys, where in paths:
+            self.doc = copy.deepcopy(original)
+            node = self.doc
+            for k in keys[:-1]:
+                node = node[k]
+            node[keys[-1]] = "no_such_set"
+            self.assertIn(f"audio.json: {where}: 'no_such_set' is not a sets key", self.check(), where)
+
+    def test_orphan_set(self):
+        self.doc["sets"]["shot_laser"] = dict(self.doc["sets"]["shot_rifle"])
+        self.assertEqual(self.check(), ["audio.json: sets.shot_laser is not used anywhere"])
+
+    def test_silent_class_and_wheeled_chassis_name_no_set(self):
+        self.assertIsNone(self.doc["weapon_classes"]["none"])
+        self.assertIsNone(self.doc["vehicles"]["chassis"]["wheeled_light"]["tracks"])
+        self.assertNotIn(None, [name for _, name, _ in validate.audio_set_uses(self.doc)])
+
+    # 3. set shape matches its use
+    def test_layered_and_loop(self):
+        sets = self.doc["sets"]
+        sets["shot_mg"]["layered"] = False
+        sets["blast_small"]["loop"] = True
+        sets["crack_small"]["layered"] = True
+        sets["amb_wind"]["loop"] = False
+        sets["hit_soft"]["layered"] = True
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes.rifle.crack.set: set 'crack_small' must have layered false",
+            "audio.json: weapon_classes.mg.set: set 'shot_mg' must have layered true",
+            "audio.json: weapon_classes.mg.crack.set: set 'crack_small' must have layered false",
+            "audio.json: hits.soft.set: set 'hit_soft' must have layered false",
+            "audio.json: blasts.agl_40.set: set 'blast_small' must have loop false",
+            "audio.json: ambience.wind.set: set 'amb_wind' must have loop true"])
+
+    def test_categories(self):
+        sets = self.doc["sets"]
+        sets["shot_rifle"]["category"] = "blasts"
+        sets["impact_water"]["category"] = "cracks"
+        sets["blast_debris"]["category"] = "impacts"
+        sets["incoming_mortar"]["category"] = "blasts"
+        sets["engine_wheeled_light"]["category"] = "ambience"
+        sets["amb_wind"]["category"] = "ambience"
+        sets["amb_battle_bed"]["category"] = "ambience"
+        sets["amb_forest"]["category"] = "wind"
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes.rifle.set: set 'shot_rifle' category 'blasts' must be 'launches' or 'shots'",
+            "audio.json: surfaces.water: set 'impact_water' category 'cracks' must be 'impacts'",
+            "audio.json: debris.set: set 'blast_debris' category 'impacts' must be 'blasts'",
+            "audio.json: incoming.mortar.set: set 'incoming_mortar' category 'blasts' must be 'incoming'",
+            "audio.json: vehicles.chassis.wheeled_light.engine: set 'engine_wheeled_light' category 'ambience' "
+            "must be 'vehicles'",
+            "audio.json: ambience.wind.set: set 'amb_wind' category 'ambience' must be 'wind'",
+            "audio.json: ambience.battle_bed.set: set 'amb_battle_bed' category 'ambience' must be 'battle_bed'",
+            "audio.json: ambience.beds.forest.set: set 'amb_forest' category 'wind' must be 'ambience'"])
+
+    def test_hit_and_smoke_categories_are_free(self):
+        """The issue names no category for hits and smoke (the data has impacts, blasts and launches there)."""
+        self.doc["sets"]["hit_soft"]["category"] = "vehicles"
+        self.doc["sets"]["smoke_shell"]["category"] = "wind"
+        self.assertEqual(self.check(), [])
+
+    # 4. rising distances
+    def test_layers_rise_to_max(self):
+        self.doc["weapon_classes"]["rifle"]["layers_m"] = [50, 50, 1000]   # equal: not rising
+        self.doc["weapon_classes"]["mg"]["max_m"] = 1000                   # max_m equal to the last layer
+        self.doc["blasts"]["agl_40"]["layers_m"] = [250, 40, 800]
+        self.assertEqual(self.check(), [
+            "audio.json: weapon_classes.rifle: layers_m [50, 50, 1000] and max_m 2500 must rise",
+            "audio.json: weapon_classes.mg: layers_m [50, 300, 1000] and max_m 1000 must rise",
+            "audio.json: blasts.agl_40: layers_m [250, 40, 800] and max_m 2000 must rise"])
+
+    def test_mix_anchors_rise(self):
+        self.doc["mix"]["anchors_m"] = [12, 1500, 1500]
+        self.assertEqual(self.check(), ["audio.json: mix.anchors_m [12, 1500, 1500] must rise"])
+
+    # 5. vehicles
+    def test_by_class_names_a_chassis(self):
+        self.doc["vehicles"]["by_class"]["mbt"]["wheeled"] = "hover_heavy"
+        self.assertEqual(self.check(), [
+            "audio.json: vehicles.by_class.mbt.wheeled: 'hover_heavy' is not a vehicles.chassis key"])
+
+    def test_full_pitch_not_below_idle(self):
+        c = self.doc["vehicles"]["chassis"]["tracked_heavy"]
+        c["full_pitch"] = c["idle_pitch"]  # equal is allowed (>=)
+        self.assertEqual(self.check(), [])
+        c["full_pitch"] = 0.8
+        self.assertEqual(self.check(), ["audio.json: vehicles.chassis.tracked_heavy: full_pitch 0.8 is below "
+                                        "idle_pitch 0.85"])
+
+    # 6. ambience beds
+    def test_bed_surfaces_are_vfx_surfaces(self):
+        self.doc["ambience"]["beds"]["water"]["surfaces"].append("lava")
+        self.assertEqual(self.check(), [
+            "audio.json: ambience.beds.water.surfaces: 'lava' is not a vfx.json surfaces key"])
+        self.assertEqual(self.check(vfx=False), [])
+
+    def test_surface_in_one_bed_only(self):
+        self.doc["ambience"]["beds"]["forest"]["surfaces"].append("road")
+        self.assertEqual(self.check(vfx=False), [
+            "audio.json: ambience.beds.forest.surfaces: 'road' is already in bed 'open'"])
+
+    # 7. voice budget
+    def test_voice_budget(self):
+        voices = self.doc["budget"]["voices"]
+        self.doc["budget"]["real_voices"] = sum(voices.values())  # equal is allowed
+        self.assertEqual(self.check(), [])
+        voices["shots"] += 1
+        total = sum(voices.values())
+        self.assertEqual(self.check(), [f"audio.json: budget.voices add up to {total}, above real_voices {total - 1}"])
+
+    def test_main_reports_audio_errors(self):
+        """validate.main() wiring, on a copy of data/: a schema error, then a cross-check error, then a
+        vfx.json schema error that skips the checks against vfx.json but not the others."""
+        def run(audio_edit, vfx_edit=None):
+            def edit(data):
+                for name, fn in (("audio.json", audio_edit), ("vfx.json", vfx_edit)):
+                    if fn is not None:
+                        doc = json.loads((data / name).read_text(encoding="utf-8"))
+                        fn(doc)
+                        (data / name).write_text(json.dumps(doc), encoding="utf-8")
+            return run_main_on_copy(edit)
+
+        self.assertEqual(run(lambda doc: doc.pop("mix")),
+                         (1, ["Data validation FAILED:", "  - audio.json: 'mix' is a required property"]))
+        self.assertEqual(run(lambda doc: doc["surfaces"].pop("field")),
+                         (1, ["Data validation FAILED:",
+                              "  - audio.json: surfaces has no entry for a vfx.json surfaces key 'field'"]))
+
+        def bad_audio(doc):
+            doc["surfaces"].pop("field")
+            doc["mix"]["anchors_m"] = [90, 12, 1500]
+        self.assertEqual(run(bad_audio, lambda doc: doc.pop("camera")),
+                         (1, ["Data validation FAILED:", "  - vfx.json: 'camera' is a required property",
+                              "  - audio.json: mix.anchors_m [90, 12, 1500] must rise"]))
+
+
+class AudioSources(unittest.TestCase):
+    """#352: data/audio_sources.json cross-checks (combat-audio.md section 12; the issue's check 8)."""
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "audio_sources.json").read_text(encoding="utf-8"))
+        audio = json.loads((validate.DATA / "audio.json").read_text(encoding="utf-8"))
+        self.sets = set(audio["sets"])
+
+    def check(self, sets=True):
+        return validate.audio_sources_errors(self.doc, self.sets if sets else None)
+
+    def test_repository_sources_are_clean_and_schema_valid(self):
+        from jsonschema import Draft202012Validator
+        self.assertEqual(list(Draft202012Validator(validate.load_schema("audio_sources.schema.json"))
+                              .iter_errors(self.doc)), [])
+        self.assertEqual(self.check(), [])
+
+    def test_schema_rejects_an_unknown_licence(self):
+        from jsonschema import Draft202012Validator
+        self.doc["files"][0]["licence"] = "CC-BY-4.0"
+        self.assertIn("'CC-BY-4.0' is not one of ['CC0-1.0', 'sonniss-gdc', 'own']",
+                      [e.message for e in Draft202012Validator(validate.load_schema("audio_sources.schema.json"))
+                       .iter_errors(self.doc)])
+
+    def test_file_set_is_an_audio_set(self):
+        self.doc["files"][1]["set"] = "shot_laser"
+        self.assertEqual(self.check(), ["audio_sources.json: files/1: set 'shot_laser' is not an audio.json sets key"])
+        self.assertEqual(self.check(sets=False), [])
+
+    def test_file_licence_is_listed(self):
+        """The schema allows three licence ids; the file must also describe the one each entry uses."""
+        del self.doc["licences"]["own"]
+        own = [i for i, f in enumerate(self.doc["files"]) if f["licence"] == "own"]
+        self.assertTrue(own)
+        self.assertEqual(self.check(), [f"audio_sources.json: files/{i}: licence 'own' is not a licences key"
+                                        for i in own])
+
+    def test_url_appears_once(self):
+        url = self.doc["files"][0]["url"]
+        self.doc["files"][3]["url"] = url
+        self.assertEqual(self.check(), [f"audio_sources.json: files/3: url {url} is already files/0"])
+
+    def test_null_urls_are_not_duplicates(self):
+        self.assertGreaterEqual(sum(f["url"] is None for f in self.doc["files"]), 2)
+        self.assertEqual(self.check(), [])
+
+    def test_main_reports_source_errors(self):
+        """validate.main() wiring: a cross-check error; and with audio.json schema-broken, the set check is
+        skipped but the licence and URL checks still run."""
+        def run(sources_edit, audio_edit=None):
+            def edit(data):
+                for name, fn in (("audio_sources.json", sources_edit), ("audio.json", audio_edit)):
+                    if fn is not None:
+                        doc = json.loads((data / name).read_text(encoding="utf-8"))
+                        fn(doc)
+                        (data / name).write_text(json.dumps(doc), encoding="utf-8")
+            return run_main_on_copy(edit)
+
+        def bad_set(doc):
+            doc["files"][0]["set"] = "shot_laser"
+        self.assertEqual(run(bad_set), (1, ["Data validation FAILED:",
+                                            "  - audio_sources.json: files/0: set 'shot_laser' is not an audio.json "
+                                            "sets key"]))
+
+        def bad_set_and_url(doc):
+            bad_set(doc)
+            doc["files"][2]["url"] = doc["files"][0]["url"]
+        url = self.doc["files"][0]["url"]
+        self.assertEqual(run(bad_set_and_url, lambda doc: doc.pop("sets")),
+                         (1, ["Data validation FAILED:", "  - audio.json: 'sets' is a required property",
+                              f"  - audio_sources.json: files/2: url {url} is already files/0"]))
+
+
 class LoadJson(unittest.TestCase):
     """A missing or malformed data file is reported, not a crash (#88 review)."""
 
