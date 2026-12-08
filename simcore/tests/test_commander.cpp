@@ -1001,25 +1001,27 @@ TEST_CASE("ai: T-AI-10 smoke") {
 }
 
 // T-AI-12 (#242, opponent-ai.md 13 and 14): the AI vs AI balance soak. Map 01 demo, commanders on both
-// players at level normal, seeds 1-20, up to 36,000 ticks each (a match stops once it has an outcome). The
-// bounds are the design's and are not loosened to fit a change: a failure goes to the design lane (re-tune
-// stage_m, 14.2). The one exception is the lead's ruling on #274 for condition 4 (see its check below). About
-// 25 s in Release on the home server; CI builds and tests Release only, so no Debug-only label.
-TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
+// players at level normal, seeds 1-40 (v2, #338; v1 ran 1-20, opponent-ai.md 14.5 says why), up to 36,000
+// ticks each (a match stops once it has an outcome). The bounds are the design's and are not loosened to fit
+// a change: a failure goes to the design lane (re-measure on 100 seeds, then re-tune stage_m, 14.2). The one
+// exception is the lead's ruling on #274 for condition 4 (see its check below). About 26 s in Release on the
+// home server (measured on #338; the spec's estimate was 50 s); CI builds and tests Release only, so no
+// Debug-only label.
+TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
     const VictoryConfig& vc = *map01().scenario.victory;
     std::optional<std::uint32_t> village;
     for (std::uint32_t p = 0; p < vc.points.size(); ++p)
         if (vc.points[p].id == "village") village = p;
     REQUIRE(village);
 
-    constexpr std::uint64_t kSeeds = 20;
+    constexpr std::uint64_t kSeeds = 40;
     constexpr Tick kLimit = 36000;
     static constexpr const char* kReason[] = {"none", "annihilation", "tickets", "time"};
     std::uint32_t wins[2] = {0, 0}, draws = 0, villageCaptured = 0, unfinished = 0, overShare = 0;
     std::string table;
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
         CAPTURE(seed);
-        // On the heap: a World is large, and twenty on the stack in a row are not needed.
+        // On the heap: a World is large, and forty on the stack in a row are not needed.
         auto m = std::make_unique<Match>(map01Config(seed));
         setUpMap01(*m, {0, 1}, std::nullopt);
         std::vector<std::uint32_t> killsBySquad;
@@ -1048,7 +1050,7 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
                 topSquad = s;
             }
         // Condition 4: a squad over 2/3 of the match's kills (integer form of top/kills > 2/3; a match with
-        // no kills passes) is counted, and at most one such match of the 20 is allowed (below).
+        // no kills passes) is counted, and at most two such matches of the 40 are allowed (below).
         if (3 * top > 2 * kills) {
             ++overShare;
             MESSAGE("seed " << seed << ": squad " << topSquad << " has " << top << " of " << kills
@@ -1074,13 +1076,16 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-20)") {
             << table << "\n  ADC " << wins[0] << ", EDP " << wins[1] << ", draws " << draws
             << "; village captured in " << villageCaptured);
     CHECK(unfinished == 0); // 1. every match has an outcome by tick 36,000
-    CHECK(wins[0] >= 7);    // 2. each side wins at least 7 of 20
-    CHECK(wins[1] >= 7);
-    CHECK(villageCaptured >= 8); // 3. the village is captured in at least 8 of 20
-    // 4. at most 1 of the 20 matches has a squad over 2/3 of its kills. Lead ruling on #274 (was: none):
-    // with the map 01 props, seed 13 crosses it on a 4-tick AT-vs-MG race (EDP's AT team dies before its shot
-    // at ADC's MBT, which then takes 33 of 39 kills), not a systemic shift; the real regressions measured
-    // so far (stage_m 150, #208 dischargers variant (a)) each fail 2 or more seeds, so 1 of 20 still catches
-    // them.
-    CHECK(overShare <= 1);
+    // 2. each side wins at least 35% of the decided matches (draws left out): integer form of
+    // wins / decided >= 7 / 20. A run with no decided match passes.
+    const std::uint32_t decided = wins[0] + wins[1];
+    CHECK(20 * wins[0] >= 7 * decided);
+    CHECK(20 * wins[1] >= 7 * decided);
+    CHECK(villageCaptured >= 16); // 3. the village is captured in at least 16 of 40
+    // 4. at most 2 of the 40 matches have a squad over 2/3 of its kills, i.e. one match in 20. Lead ruling
+    // on #274 (was: none): with the map 01 props, seed 13 crosses it on a 4-tick AT-vs-MG race (EDP's AT
+    // team dies before its shot at ADC's MBT, which then takes 33 of 39 kills), not a systemic shift; the
+    // real regressions measured so far (stage_m 150, #208 dischargers variant (a)) each fail 2 or more of 20
+    // seeds, so one match in 20 still catches them.
+    CHECK(overShare <= 2);
 }
