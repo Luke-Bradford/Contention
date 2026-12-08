@@ -2067,9 +2067,10 @@ struct EngRig {
 
 // `far`: T is centred on B0's south-west corner (100, 100) and the man holds the north-east slot (59, 55),
 // 22 m from it: the house is on the point, he is outside its circle, and so is the ground east of him.
-// `stageM` > 0 replaces the level's stage_m.
+// `stageM` > 0 replaces the level's stage_m. `group`: instead of the opponent commander, a group commander
+// (delegation.md) made on tick 1 with the engineers and Take(T).
 std::unique_ptr<EngRig> engRig(Scalar breachMaxM, bool moat = false, Scalar reactionS = 0, bool far = false,
-                               Scalar stageM = 0) {
+                               Scalar stageM = 0, bool group = false) {
     auto g = GameplayGrid::create(256, 256);
     REQUIRE(g);
     auto r = std::make_unique<EngRig>();
@@ -2101,8 +2102,16 @@ std::unique_ptr<EngRig> engRig(Scalar breachMaxM, bool moat = false, Scalar reac
     m.world.submit(spawn(0, {110, 380}, unit("adc_combat_engineers")));
     m.world.submit(spawn(1, {111, 111}, unit("test_dummy")));
     m.world.submit(spawn(1, {480, 20}, unit("test_dummy"))); // far off and unseen: player 1 lives on
-    m.addCommander(0, lv);
+    if (!group) m.addCommander(0, lv);
     m.step();
+    if (group)
+        m.commanders.emplace_back(PlayerId(0), lv, m.world.replay().seed,
+                                  AiGroupSpec{.number = 1,
+                                              .made = m.world.tick(),
+                                              .squads = {EngRig::kEngineers},
+                                              .task = AiTask::Take,
+                                              .point = 1,
+                                              .g0 = centroid(m.world, EngRig::kEngineers)});
     r->man = m.world.squads()[1].members[0];
     WorldTestAccess::takeSlot(m.world, r->man, 0, far ? CellXY{59, 55} : CellXY{55, 55}, 0);
     return r;
@@ -2218,6 +2227,22 @@ TEST_CASE("ai: T-AI-ENG-1 in the assault the engineers breach the held house; no
         REQUIRE(spotted != kNeverTick);
         CHECK(near->phaseAtSend == AiPhase::Assault);
         CHECK(thoughtInStage);
+    }
+    SUBCASE("a group commander (the player's own squads) never spends the player's charges") {
+        // The same squad under Take(T): the same plan and assault, the man spotted and in reach, no Breach.
+        auto own = engRig(150, false, 0, false, 0, true);
+        bool assault = false, inReach = false;
+        own->run(9000, [&] {
+            const World& w = own->m->world;
+            assault = assault || own->m->commanders[0].intent().plan.phase == AiPhase::Assault;
+            inReach = inReach ||
+                      (assault && w.spottedBy(0, own->man) &&
+                       length(w.soldierPosition(own->man) - centroid(w, EngRig::kEngineers)) <= Scalar(150));
+        });
+        CHECK(assault);
+        CHECK(inReach);
+        CHECK(own->breaches().empty());
+        CHECK(own->m->world.squadCharges(EngRig::kEngineers) == 3);
     }
     SUBCASE("breach_max_m 0: the AI never breaches") {
         auto off = engRig(0);

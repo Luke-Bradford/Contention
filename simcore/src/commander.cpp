@@ -1113,7 +1113,9 @@ void Commander::tactics(World& world, bool assaultStarted) {
         // and section 7 keeps R5 from sending it forward again until the rest is over.
         if ((!r3 || m.job == AiJob::Vehicle) && now_ < m.restUntil) continue;
         // R4b (engineers.md 11): an engineer squad of the attack breaches a held building on the target.
-        if (m.job == AiJob::Attack && breachTactic(world, s)) continue;
+        // Opponent commander only, as the ride step: a group commander (delegation.md) runs a Take with the
+        // same plan and phases, but the charges it would spend are the player's, who has not asked.
+        if (number_ == 0 && m.job == AiJob::Attack && breachTactic(world, s)) continue;
         // R5: Move per 4.3, else once per arrival Face (6.4).
         if (!v.hasGoal) continue;
         const bool reissue = !m.hasLastMove || m.lastPace != v.pace ||
