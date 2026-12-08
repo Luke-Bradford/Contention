@@ -79,6 +79,8 @@ int32 GRifleTuning = 1;
 
 constexpr float VehicleTurnDegPerSec = 120.f; // hull: follows the sim's heading, smoothed between ticks
 constexpr float TurretDegPerSec = 60.f;
+constexpr float GunPitchDegPerSec = 10.f; // vehicle gun elevation (#379)
+constexpr float GunHeightCm = 220.f;      // a gun's height above the ground, for its pitch toward a target
 
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithArgsAndOutputDevice RifleInHandCommand(TEXT("Contention.RifleInHand"),
@@ -125,7 +127,8 @@ FAutoConsoleCommandWithArgsAndOutputDevice SoldierTintCommand(TEXT("Contention.S
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithArgsAndOutputDevice LookDevCommand(TEXT("Contention.LookDev"),
 	TEXT("Contention.LookDev <x> <y>: stand every unit model in rows facing south at this sim point (metres): soldiers "
-		 "3 m apart, then vehicles 12 m apart 8 m north. Look-dev only; the sim never sees them."),
+		 "3 m apart, then vehicles 12 m apart in a row per faction 10 m north and 14 m apart, then the same vehicles "
+		 "destroyed in one more row (#379). Look-dev only; the sim never sees them."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
 		FVector2f At;
 		if (Args.Num() != 2 || !LexTryParseString(At.X, *Args[0]) || !LexTryParseString(At.Y, *Args[1])
@@ -135,6 +138,26 @@ FAutoConsoleCommandWithArgsAndOutputDevice LookDevCommand(TEXT("Contention.LookD
 			return;
 		}
 		GLookDevAt = At;
+	}));
+#endif
+
+// Look-dev vehicles' wheels and guns (#379): Contention.LookDevDrive sets every intact look-dev vehicle's distance
+// driven and gun pitch, to show the running gear turn and the gun elevate in stills.
+TOptional<FVector2f> GLookDevDrive;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevDriveCommand(TEXT("Contention.LookDevDrive"),
+	TEXT("Contention.LookDevDrive <metres> <gun pitch degrees>: set the look-dev vehicles' distance driven (turns the "
+		 "wheels and runs the tracks) and gun pitch. Look-dev only."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FVector2f Drive;
+		if (Args.Num() != 2 || !LexTryParseString(Drive.X, *Args[0]) || !LexTryParseString(Drive.Y, *Args[1])
+			|| !FMath::IsFinite(Drive.X) || !FMath::IsFinite(Drive.Y))
+		{
+			Out.Log(TEXT("usage: Contention.LookDevDrive <metres> <gun pitch degrees>"));
+			return;
+		}
+		GLookDevDrive = Drive;
 	}));
 #endif
 
@@ -545,6 +568,8 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 			PlaceRifle(V);
 		}
 	}
+	int32 Rows = 0;                        // vehicle rows placed so far (factions without models get none)
+	TArray<TPair<FString, int32>> Wrecks; // (unit id, side) for the wreck row
 	for (int32 Row = 0; Row < Factions.Num(); ++Row)
 	{
 		Column = 0;
@@ -557,12 +582,30 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 			}
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
 			MakeVehicle(V, Row == 0 ? 0 : 1, Id);
-			const FVector2f P(At.X + 12.f * Column++, At.Y + 10.f + 14.f * Row);
+			const FVector2f P(At.X + 12.f * Column, At.Y + 10.f + 14.f * Rows);
 			V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+			V.TurretYaw = South + 30.f * ++Column; // turrets slewed, to show they turn
 			if (V.Turret)
 			{
-				V.Turret->SetWorldRotation(FRotator(0, South + 30.f * Column, 0)); // turrets slewed, to show they turn
+				V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
 			}
+			Wrecks.Emplace(Id, Row == 0 ? 0 : 1);
+		}
+		Rows += Column > 0 ? 1 : 0;
+	}
+	// Then every vehicle again, destroyed, in one row behind the factions' rows (#379).
+	for (int32 I = 0; I < Wrecks.Num(); ++I)
+	{
+		FSoldierView& V = LookDev.AddDefaulted_GetRef();
+		MakeVehicle(V, Wrecks[I].Value, Wrecks[I].Key);
+		const FVector2f P(At.X + 12.f * I, At.Y + 10.f + 14.f * Rows);
+		V.Vehicle->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South, 0));
+		V.TurretYaw = South + 30.f * (I % 4 + 1);
+		Wreck(V, static_cast<uint32>(I));
+		if (V.Turret)
+		{
+			const ContentionUnitArt::FWreckPose& W = V.Wreck;
+			V.Turret->SetWorldRotation(FRotator(W.Pitch, V.TurretYaw + W.Yaw, W.Roll));
 		}
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle view: look-dev lineup of %d models at (%.0f, %.0f)"), LookDev.Num(), At.X, At.Y);
@@ -726,24 +769,62 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	else if (V.Vehicle)
 	{
 		V.Vehicle->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw, 0));
-		if (V.Turret)
-		{
-			V.Turret->SetWorldRotation(FRotator(0, V.TurretYaw, 0));
-		}
 		if (!Alive && Now >= V.DieAt && V.Pose != EPose::Dead)
 		{
-			V.Pose = EPose::Dead;
+			Wreck(V, S);
+		}
+		if (V.Turret)
+		{
+			const ContentionUnitArt::FWreckPose& W = V.Wreck;
+			V.Turret->SetWorldRotation(V.Pose == EPose::Dead ? FRotator(W.Pitch, V.TurretYaw + W.Yaw, W.Roll)
+															 : FRotator(0, V.TurretYaw, 0));
+		}
+		if (V.bModelPaint && V.Pose != EPose::Dead)
+		{
+			// Wheels and tracks run with the distance driven along the hull's heading; the gun follows its target's
+			// height (cosmetic: the sim's fire does not depend on it, CLAUDE.md rule 3).
+			const simcore::Vec2 H = Sim->soldierHeading(S);
+			if (V.bPlaced && V.LastDrawn != FVector2f::ZeroVector)
+			{
+				V.Driven += FVector2f::DotProduct(P - V.LastDrawn, FVector2f(H.x, H.y));
+			}
+			V.LastDrawn = P;
+			TOptional<float> Pitch;
+			if (Target != simcore::kNoTarget && Views.IsValidIndex(static_cast<int32>(Target)))
+			{
+				const FSoldierView& T = Views[static_cast<int32>(Target)];
+				const simcore::Vec2 TP = Sim->soldierPosition(Target);
+				const float Rise = (T.GroundZ + (T.Vehicle ? 120.f : 90.f) - V.GroundZ - GunHeightCm) / 100.f;
+				Pitch = ContentionUnitArt::GunPitchToward(Rise, FVector2f::Distance(P, FVector2f(TP.x, TP.y)));
+			}
+			V.GunPitch = ContentionUnitArt::GunPitch(V.GunPitch, Pitch, GunPitchDegPerSec * DeltaSeconds);
 			for (UMaterialInstanceDynamic* MID : V.Paint)
 			{
-				if (V.bModelPaint)
-				{
-					MID->SetScalarParameterValue(TEXT("Brightness"), 0.12f); // M_Unit: burnt out
-				}
-				else
-				{
-					MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
-				}
+				MID->SetScalarParameterValue(ContentionUnitArt::VehicleDistParam, V.Driven);
+				MID->SetScalarParameterValue(ContentionUnitArt::VehicleGunPitchParam, V.GunPitch);
 			}
+		}
+	}
+}
+
+void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed) const
+{
+	V.Pose = EPose::Dead;
+	V.Wreck = ContentionUnitArt::WreckPose(Seed);
+	if (V.Turret)
+	{
+		V.Turret->SetRelativeLocation(FVector(0, 0, V.Wreck.LiftCm));
+	}
+	for (UMaterialInstanceDynamic* MID : V.Paint)
+	{
+		if (V.bModelPaint)
+		{
+			MID->SetScalarParameterValue(ContentionUnitArt::VehicleBurntParam, 1.f); // M_Vehicle: burnt out
+			MID->SetScalarParameterValue(ContentionUnitArt::VehicleGunPitchParam, V.Wreck.GunPitch);
+		}
+		else
+		{
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.02f, 0.02f, 0.02f));
 		}
 	}
 }
@@ -1003,7 +1084,16 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	for (FSoldierView& V : LookDev)
 	{
 		PlaceRifle(V);
+		if (GLookDevDrive.IsSet() && V.bModelPaint && V.Pose != EPose::Dead)
+		{
+			for (UMaterialInstanceDynamic* MID : V.Paint)
+			{
+				MID->SetScalarParameterValue(ContentionUnitArt::VehicleDistParam, GLookDevDrive->X);
+				MID->SetScalarParameterValue(ContentionUnitArt::VehicleGunPitchParam, GLookDevDrive->Y);
+			}
+		}
 	}
+	GLookDevDrive.Reset();
 	int32 Hidden = 0;
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{

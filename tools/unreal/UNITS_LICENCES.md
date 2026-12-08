@@ -11,6 +11,7 @@ below are in git. The generated files (`Saved/Units/*.fbx`, camo PNGs) and the U
 | Soldier camouflage textures | `tools/art/camo.py` | procedural (seeded noise) | self-made |
 | `SM_<unit>_Hull`, `SM_<unit>_Turret` (MBT, IFV, APC 8x8, LTV per faction) | `tools/unreal/vehicle_meshes.py` (Blender) | primitives only; fictional shapes (ADR-0008, no real vehicle copied) | self-made |
 | `T_VehicleCamo_edp` | `tools/unreal/vehicle_camo.py` → `tools/art/camo.py` | procedural | self-made |
+| `M_Vehicle`, `MI_Vehicle_<faction>`, `T_<id>_Color`/`_NormalDX` (#379: grime, dust, chipped paint, burnt wrecks, metal relief) | `tools/unreal/setup_units.py` | ambientCG `Concrete034`, `MetalPlates013`, `Metal064`, `Ground054`, `Metal027` from `CONTENTION_CC0` (fetched by `tools/assets/fetch_cc0.py`, provenance in its `manifest.json`) | **CC0 1.0** |
 | `M_Unit`, `MI_*` | `tools/unreal/setup_units.py` (Unreal Python) | engine material expressions, engine `WhiteSquareTexture` | engine content |
 | `Anims_<faction>_<n>/A_Idle`, `A_Walk`, `A_Death0..4` | `setup_units.py` (IK retarget batch) | the template mannequin animations already in the project's `Content/` (`MF_Rifle_Idle_ADS`, `MF_Rifle_Walk_Fwd`, `MM_Death_*`) | Epic Games content, licensed for use in Unreal Engine projects; retargeted copies stay in `Content/` (Perforce), never in git |
 

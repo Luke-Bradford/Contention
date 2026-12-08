@@ -36,4 +36,29 @@ CONTENTION_API FString VehiclePartPath(const FString& UnitId, const TCHAR* Part)
 // The turret's yaw (world degrees) this frame: toward the target if there is one, else back over the hull's front,
 // turning at most MaxDegrees from Current.
 CONTENTION_API float TurretYaw(float Current, float HullYaw, TOptional<float> TargetYaw, float MaxDegrees);
+
+// M_Vehicle's per-vehicle parameters (#379, setup_units.py build_vehicle_master): metres driven (turns the wheels and
+// runs the track links), the gun's pitch in degrees (up positive), and the burnt-out wreck state 0..1.
+inline const FName VehicleDistParam(TEXT("Dist"));
+inline const FName VehicleGunPitchParam(TEXT("GunPitch"));
+inline const FName VehicleBurntParam(TEXT("Burnt"));
+// The gun's elevation limits (degrees) and the pitch toward a target `Rise` metres above (negative: below) the gun
+// at `Range` metres; Range <= 0 gives 0.
+inline constexpr float MinGunPitch = -8.f;
+inline constexpr float MaxGunPitch = 18.f;
+CONTENTION_API float GunPitchToward(float Rise, float Range);
+// The pitch this frame, moving at most MaxDegrees from Current toward Target (or back to level without a target).
+CONTENTION_API float GunPitch(float Current, TOptional<float> Target, float MaxDegrees);
+
+// How a destroyed vehicle's turret sits (#379): knocked off true on its ring, gun drooped. Varies by Seed (the
+// soldier index: cosmetic only, nothing random), the same every run.
+struct FWreckPose
+{
+	float Pitch = 0.f;  // degrees, turret tilt nose up (+) or down (-)
+	float Roll = 0.f;   // degrees
+	float Yaw = 0.f;    // degrees, turned off the turret's last bearing
+	float LiftCm = 0.f; // lifted off the ring
+	float GunPitch = 0.f; // degrees, the gun drooped (negative)
+};
+CONTENTION_API FWreckPose WreckPose(uint32 Seed);
 } // namespace ContentionUnitArt
