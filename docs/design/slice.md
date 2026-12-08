@@ -108,8 +108,9 @@ Forces in file order (squad index = position):
 "few, expensive, deadly", nothing extra; EDP is "mass", a second MG team and a second AT team. **Cost is not
 matched while §3's gaps are open:** ADC's types cost 10–20% more for things the sim does not model yet (optics
 #325, transport #324, breaching #326, guided-round lasing), so equal points meant EDP fielding a seventh line
-squad that reached the village first more often and won 2 matches in 3 (§9.1). v1 matched points (±5% of ~2,600) and gave EDP a fifth
-rifle squad; that squad is gone. Re-measure when the gaps land (#336). Both sides stay under the campaign's
+squad (v1: five rifle squads, sappers, scouts against ADC's six) that reached the village first more often
+and won 2 matches in 3 (§9.1). v1 matched points (±5% of ~2,600) and gave EDP that fifth rifle squad; it is
+gone. Re-measure when the gaps land (#336). Both sides stay under the campaign's
 map 01 cap of 100 soldiers (`campaign_rules.json` → `side_cap`), so the campaign can write the same battle (§5).
 
 **Placement:** rifle squads spread across the zone (they head for different points); support teams and the
