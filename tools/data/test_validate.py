@@ -1102,8 +1102,9 @@ class Georeference(unittest.TestCase):
 
     def test_proj_failure_is_reported_not_raised(self):
         from pyproj.exceptions import ProjError
-        with mock.patch("pyproj.Transformer.transform", side_effect=ProjError("boom")):
+        with mock.patch("pyproj.Transformer.transform", side_effect=ProjError("boom")) as transform:
             errors = self.errors()
+        transform.assert_called_once()  # the patch reached the Transformer from_crs returned
         self.assertEqual(len(errors), 1)
         self.assertTrue(errors[0].startswith(f"{self.WHERE}: PROJ could not transform origin_en through EPSG:2180: "),
                         errors[0])

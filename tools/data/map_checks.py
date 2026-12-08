@@ -625,29 +625,3 @@ def geo_errors(m: dict, folder: str) -> list[str]:
         errors.append(f"{where}.north_deg: {geo['north_deg']} differs from the meridian convergence at the map "
                       f"centre ({gamma:.4f}) by more than {GEO_NORTH_TOL_DEG} degrees")
     return errors
-    try:
-        from pyproj import CRS, Proj, Transformer
-        from pyproj.exceptions import CRSError
-    except ImportError:
-        return errors + [f"{where}: a real map needs pyproj to check its crs ({PYPROJ_PIN})"]
-    try:
-        crs = CRS(geo["crs"])
-    except CRSError:
-        return errors + [f"{where}.crs: '{geo['crs']}' is not a CRS pyproj knows"]
-    axes = crs.axis_info
-    if not crs.is_projected or len(axes) != 2 or any(a.unit_name != "metre" for a in axes) \
-            or sorted(a.direction for a in axes) != ["east", "north"]:
-        return errors + [f"{where}.crs: {geo['crs']} is not a projected CRS with east and north axes in metres"]
-    inverse = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-    e0, n0 = geo["origin_en"]
-    lon0, lat0 = inverse.transform(e0, n0)
-    if not (abs(lon0 - geo["origin_lon"]) <= GEO_LATLON_TOL_DEG and abs(lat0 - geo["origin_lat"]) <= GEO_LATLON_TOL_DEG):
-        errors.append(f"{where}: origin_lat/lon ({geo['origin_lat']}, {geo['origin_lon']}) differ from origin_en "
-                      f"through {geo['crs']} ({lat0:.7f}, {lon0:.7f}) by more than {GEO_LATLON_TOL_DEG} degrees")
-    half = m["size_m"] / 2
-    lon_c, lat_c = inverse.transform(e0 + half, n0 + half)
-    gamma = Proj(crs).get_factors(lon_c, lat_c).meridian_convergence
-    if not abs(gamma - geo["north_deg"]) <= GEO_NORTH_TOL_DEG:
-        errors.append(f"{where}.north_deg: {geo['north_deg']} differs from the meridian convergence at the map "
-                      f"centre ({gamma:.4f}) by more than {GEO_NORTH_TOL_DEG} degrees")
-    return errors
