@@ -136,6 +136,7 @@ Host saveAndLoad(const Host& h, const WorldConfig& cfg) {
         REQUIRE(loaded);
         CHECK(loaded->stateHash() == c.stateHash());
         CHECK(loaded->saveSnapshot() == bytes);
+        CHECK(loaded->intent().standing == c.intent().standing); // read API (#347)
         out.ai.push_back(std::move(*loaded));
     }
     if (h.del) {
@@ -205,6 +206,11 @@ const std::vector<Probe>& probes() {
              return false;
          }},
         {"match over", [](const Host& h) { return h.world.matchOutcome().state != MatchState::Running; }},
+        {"commander behind or ahead", // opponent-ai.md 5.6 (#347)
+         [](const Host& h) {
+             return std::any_of(h.ai.begin(), h.ai.end(),
+                                [](const Commander& c) { return c.intent().standing != AiStanding::Even; });
+         }},
     };
     return p;
 }
@@ -268,8 +274,8 @@ TEST_CASE("snapshot: the slice, AI vs AI, saved with everything in flight, steps
     for (const auto& name : hit)
         MESSAGE("save point: " << name);
     // The slice must reach these, or the test proves less than it says.
-    for (const char* need :
-         {"round in flight", "smoke cloud", "broken squad", "fire mission", "suppressed soldier"})
+    for (const char* need : {"round in flight", "smoke cloud", "broken squad", "fire mission",
+                             "suppressed soldier", "commander behind or ahead"})
         CHECK_MESSAGE(std::find(hit.begin(), hit.end(), need) != hit.end(), "never saw: " << need);
 }
 

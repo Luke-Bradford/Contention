@@ -300,6 +300,10 @@ struct BuildingDamageRules {
 struct AiLevel {
     Scalar thinkS = 0, reactionS = 0, aggression = 0;
     std::int32_t homeGuardSquads = 0, holdersPerPoint = 0, reinforceSquads = 0, minSquadsEnemyPoint = 0;
+    // Section 5.6 second wave (#347): behind or ahead on points, the group size that may go for an
+    // enemy-owned point (1..10); ahead, the living men a rested spent line squad needs to rejoin the group (0
+    // = never).
+    std::int32_t secondWaveMinSquads = 0, pressSpentMinMen = 0;
     Scalar contactMemoryS = 0, freshS = 0, threatRadiusM = 0, retakeBonusM = 0, switchMarginM = 0;
     Scalar stageM = 0, flank = 0, frontageM = 0, slotSpacingM = 0, regroupS = 0, maxWaitS = 0;
     Scalar carefulWithinM = 0, vehicleStandoffM = 0, spentFrac = 0, restS = 0, smokeThrowM = 0;

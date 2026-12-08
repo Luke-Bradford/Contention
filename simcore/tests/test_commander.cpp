@@ -220,6 +220,8 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.threatCostCurve[0] == doctest::Approx(80.0));
     CHECK(n.dischargerAtM == doctest::Approx(400.0)); // #300: section 7's numbers, read from the data
     CHECK(n.dischargerBackM == doctest::Approx(100.0));
+    CHECK(n.secondWaveMinSquads == 1); // #347: section 5.6's numbers
+    CHECK(n.pressSpentMinMen == 2);
     CHECK(ai.level("normal") == &n);
     CHECK(ai.level("nope") == nullptr);
 
@@ -234,6 +236,13 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
         AiLevel lv = normal();
         lv.*f += 1;
         CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
+    }
+    for (std::int32_t AiLevel::* f : {&AiLevel::secondWaveMinSquads, &AiLevel::pressSpentMinMen}) {
+        AiLevel lv = normal();
+        lv.*f += 1;
+        CHECK(Commander(1, lv, 1).stateHash() != Commander(1, normal(), 1).stateHash());
+        // A save game made under one level refuses to load under the other (snapshot.h).
+        CHECK_FALSE(Commander::loadSnapshot(Commander(1, normal(), 1).saveSnapshot(), lv));
     }
 }
 
@@ -271,6 +280,14 @@ TEST_CASE("ai: a bad ai block is a load error") {
                    "ai.levels.normal.discharger_back_m: must be between 0 and 100000"));
     CHECK(hasError(withReplaced("\"assault_ratio\": [2.0, 1.0]", "\"assault_ratio\": [2.0]"),
                    "ai.aggression_curve.assault_ratio: must be two numbers"));
+    CHECK(hasError(withReplaced("\"second_wave_min_squads\": 1", "\"second_wave_min_squads\": 0"),
+                   "ai.levels.normal.second_wave_min_squads: must be between 1 and 10"));
+    CHECK(hasError(withReplaced("\"second_wave_min_squads\": 1", "\"second_wave_min_squads\": 11"),
+                   "ai.levels.normal.second_wave_min_squads: must be between 1 and 10"));
+    CHECK(hasError(withReplaced("\"press_spent_min_men\": 2", "\"press_spent_min_men\": 101"),
+                   "ai.levels.normal.press_spent_min_men: must be between 0 and 100"));
+    CHECK(hasError(withReplaced("\"second_wave_min_squads\": 1,", ""),
+                   "ai.levels.normal: missing 'second_wave_min_squads'"));
 }
 
 TEST_CASE("ai: cadence offsets and the seeded Rng") {
@@ -586,6 +603,286 @@ TEST_CASE("ai: T-AI-13 the vehicle waits for its infantry") {
     }
 }
 
+namespace {
+
+// The squad's entry in the commander's read API (section 9), or nullptr.
+const AiSquadIntent* intentOf(const Commander& c, std::uint32_t squad) {
+    for (const auto& s : c.intent().squads)
+        if (s.squad == squad) return &s;
+    return nullptr;
+}
+
+// T-AI-14 and T-AI-15 hold points at a standing of behind or ahead, so the side with fewer points bleeds
+// tickets from tick 0 (scenarios.md 4). The design's 300 tickets would end T-AI-14 (0 against 2 until N
+// falls) near tick 6,800, before its 8,000-tick checks: these runs get 100,000 tickets. Nothing else reads
+// tickets.
+VictoryConfig manyTickets(std::vector<VictoryPointConfig> ps) {
+    VictoryConfig v = points(std::move(ps));
+    v.tickets = 100000;
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("ai: T-AI-14 behind: the holder of a quiet point counter-attacks") {
+    const GameplayGrid grid = openGrid();
+    constexpr std::uint32_t kN = 0;
+    constexpr Tick kNever = UINT32_MAX;
+    struct Run {
+        std::shared_ptr<VictoryConfig> vc; // outlives the World that points at it
+        std::unique_ptr<Match> m;
+        Tick k = kNever; // the first think at which N's owner is player 1
+        Vec2 Gk{};       // squad 1's centroid at that think
+        AiStanding standingAtK = AiStanding::Even;
+        bool holdEveryThinkAfterK = true; // job Hold(N) at every think from k on
+    };
+    const auto play = [&](bool withE1, bool threat) {
+        std::vector<VictoryPointConfig> ps = {point("N", {100, 400}, std::nullopt)};
+        if (withE1) ps.push_back(point("E1", {450, 450}, PlayerId(0)));
+        ps.push_back(point("E2", {40, 480}, PlayerId(0)));
+        Run r;
+        r.vc = std::make_shared<VictoryConfig>(manyTickets(ps));
+        r.m = std::make_unique<Match>(
+            WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = r.vc.get()});
+        Match& m = *r.m;
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        if (threat) m.world.submit(spawn(0, {100, 505}, unit("test_dummy"))); // squad 2, after squad 1
+        m.addCommander(1);
+        m.step(); // tick 0: the spawns
+        if (threat) WorldTestAccess::setHp(m.world, m.world.squads()[2].members[0], 1000000);
+        const Commander& c = m.commanders[0];
+        while (m.world.tick() < 8000) {
+            const Tick t = m.world.tick();
+            const bool think = t % c.thinkTicks() == c.thinkOffset();
+            const auto owner = m.world.pointOwnerPlayer(kN);
+            if (think && r.k == kNever && owner && *owner == 1) {
+                r.k = t;
+                r.Gk = centroid(m.world, 1);
+            }
+            m.step();
+            if (think && r.k == t) r.standingAtK = c.intent().standing;
+            if (think && r.k != kNever) {
+                const AiSquadIntent* s = intentOf(c, 1);
+                r.holdEveryThinkAfterK =
+                    r.holdEveryThinkAfterK && s && s->job == AiJob::Hold && s->point == kN;
+            }
+        }
+        return r;
+    };
+    const auto movesFrom = [](const Match& m, Tick from) {
+        std::vector<Logged> out;
+        for (const auto& l : m.commandsFor(1))
+            if (l.think >= from && l.cmd.type == CommandType::Move) out.push_back(l);
+        return out;
+    };
+
+    SUBCASE("(b) behind: no holder for quiet N, the group goes on to E2") {
+        Run r = play(true, false);
+        Match& m = *r.m;
+        REQUIRE(r.k != kNever);
+        // (b) at k: still behind (1 against 2), squad 1 stays Attack, the new target is E2 and squad 1 gets a
+        // normal-pace Move to E2's stage point at think k, running at k + 20.
+        CHECK(r.standingAtK == AiStanding::Behind);
+        const auto after = movesFrom(m, r.k);
+        REQUIRE_FALSE(after.empty());
+        CHECK(after[0].think == r.k);
+        CHECK(after[0].cmd.tick == r.k + 20);
+        CHECK(after[0].cmd.pace == MovePace::Normal);
+        CHECK(stageMatches(after[0].cmd.target, r.Gk, {40, 480}));
+        CHECK_FALSE(r.holdEveryThinkAfterK);
+    }
+    SUBCASE("(a) the tick-20 think reads behind and goes for N, as T-AI-6") {
+        const VictoryConfig vc =
+            manyTickets({point("N", {100, 400}, std::nullopt), point("E1", {450, 450}, PlayerId(0)),
+                         point("E2", {40, 480}, PlayerId(0))});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m.addCommander(1);
+        m.run(20);
+        const Vec2 G = centroid(m.world, 1);
+        m.run(41);
+        const Commander& c = m.commanders[0];
+        CHECK(c.intent().standing == AiStanding::Behind);
+        CHECK(c.intent().plan.target == kN);
+        const AiSquadIntent* s = intentOf(c, 1);
+        REQUIRE(s);
+        CHECK(s->job == AiJob::Attack);
+        REQUIRE(m.log.size() == 1);
+        CHECK(m.log[0].cmd.tick == 40);
+        CHECK(stageMatches(m.log[0].cmd.target, G, {100, 400}));
+    }
+    SUBCASE("isolation 1, even: without E1 squad 1 holds N and gets no Move after k") {
+        Run r = play(false, false);
+        REQUIRE(r.k != kNever);
+        CHECK(r.standingAtK == AiStanding::Even);
+        CHECK(r.holdEveryThinkAfterK);
+        CHECK(movesFrom(*r.m, r.k).empty());
+    }
+    SUBCASE(
+        "release (not in the design's list): a holder leaves its quiet point when the side falls behind") {
+        // Rule 1's release needs a squad that is already a holder, which T-AI-14 (b) never makes (rule 3
+        // names none). Points N (none), E2 (player 0) and E3 (480, 120) (none). Even at k (1 against 1):
+        // squad 1 holds N. At tick 6,500 a player-0 dummy (squad 2) spawns on E3 and captures it 600 ticks
+        // later, far from any player-1 soldier (≥ 400 m from N); from the first think that sees E3 owned by
+        // player 0 it is behind (1 against 2), N is quiet, so squad 1 leaves Hold(N) and gets a Move to E2's
+        // stage point.
+        const VictoryConfig vc =
+            manyTickets({point("N", {100, 400}, std::nullopt), point("E2", {40, 480}, PlayerId(0)),
+                         point("E3", {480, 120}, std::nullopt)});
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, unit("edp_rifle_squad")));
+        m.world.submit(spawn(0, {480, 120}, unit("test_dummy"), 1, 6500));
+        m.addCommander(1);
+        const Commander& c = m.commanders[0];
+        Tick k = kNever, lost = kNever;
+        Vec2 G{};
+        bool held = true;
+        while (m.world.tick() < 9000) {
+            const Tick t = m.world.tick();
+            const bool think = t % c.thinkTicks() == c.thinkOffset();
+            const auto nOwner = m.world.pointOwnerPlayer(0), e3Owner = m.world.pointOwnerPlayer(2);
+            if (think && k == kNever && nOwner && *nOwner == 1) k = t;
+            if (think && lost == kNever && e3Owner && *e3Owner == 0) {
+                lost = t;
+                G = centroid(m.world, 1);
+            }
+            m.step();
+            if (think && k != kNever && lost == kNever) {
+                const AiSquadIntent* s = intentOf(c, 1);
+                held = held && s && s->job == AiJob::Hold && s->point == 0;
+            }
+            if (think && t == lost) {
+                CHECK(c.intent().standing == AiStanding::Behind);
+                const AiSquadIntent* s = intentOf(c, 1);
+                REQUIRE(s);
+                CHECK(s->job == AiJob::Attack);
+                CHECK(c.intent().plan.target == 1);
+            }
+        }
+        REQUIRE(k != kNever);
+        REQUIRE(lost != kNever);
+        CHECK(k < 6500);
+        CHECK(held);
+        const auto after = movesFrom(m, k);
+        REQUIRE_FALSE(after.empty());
+        CHECK(after[0].think == lost);
+        CHECK(stageMatches(after[0].cmd.target, G, {40, 480}));
+    }
+    SUBCASE("isolation 2, a threat near N keeps the holder") {
+        Run r = play(true, true);
+        REQUIRE(r.k != kNever);
+        CHECK(r.standingAtK == AiStanding::Behind);
+        CHECK(r.holdEveryThinkAfterK);
+        CHECK(movesFrom(*r.m, r.k).empty());
+    }
+}
+
+TEST_CASE("ai: T-AI-15 ahead: a spent squad presses") {
+    const GameplayGrid grid = openGrid();
+    const std::uint32_t rifle = unit("edp_rifle_squad");
+    enum class Variant { Press, OneLiving, WithoutH2, H2Enemy };
+    const auto play = [&](Variant var, const VictoryConfig& vc, Tick until) {
+        auto m =
+            std::make_unique<Match>(WorldConfig{.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m->world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m->world.submit(spawn(1, {100, 100}, rifle));
+        m->world.submit(spawn(1, {100, 400}, rifle));
+        m->world.submit(spawn(1, {100, 230}, rifle));
+        m->addCommander(1);
+        m->step(); // tick 0: the spawns. The kills land before the first think (tick 20).
+        const auto& members = m->world.squads()[3].members;
+        REQUIRE(members.size() == 8);
+        for (std::size_t i = var == Variant::OneLiving ? 1 : 2; i < members.size(); ++i)
+            WorldTestAccess::kill(m->world, members[i]);
+        m->run(until);
+        return m;
+    };
+    const std::optional<PlayerId> mine = PlayerId(1), theirs = PlayerId(0);
+
+    SUBCASE("ahead: squad 3 joins the group and goes for E") {
+        const VictoryConfig vc = manyTickets(
+            {point("H1", {100, 100}, mine), point("H2", {100, 400}, mine), point("E", {400, 400}, theirs)});
+        auto m = play(Variant::Press, vc, 21); // through the tick-20 think
+        const Commander& c = m->commanders[0];
+        CHECK(c.intent().standing == AiStanding::Ahead);
+        const AiSquadIntent *s1 = intentOf(c, 1), *s2 = intentOf(c, 2), *s3 = intentOf(c, 3);
+        REQUIRE((s1 && s2 && s3));
+        CHECK(s1->job == AiJob::Guard);
+        CHECK(s1->point == 0);
+        CHECK(s2->job == AiJob::Guard);
+        CHECK(s2->point == 1);
+        CHECK(s3->job == AiJob::Attack);
+        CHECK(c.intent().plan.active);
+        CHECK(c.intent().plan.target == 2);
+        CHECK_FALSE(m->world.squads()[3].broken);
+        const Vec2 G = centroid(m->world, 3); // measured: two living men, not the spawn point
+        m->run(41);
+        const auto cmds = m->commandsFor(3);
+        REQUIRE(cmds.size() == 1);
+        CHECK(cmds[0].cmd.tick == 40);
+        CHECK(cmds[0].cmd.type == CommandType::Move);
+        CHECK(cmds[0].cmd.pace == MovePace::Normal);
+        CHECK(stageMatches(cmds[0].cmd.target, G, {400, 400}));
+    }
+    // Isolations: squad 3 stays Spent and walks to H1's centre, its nearest owned point, at tick 40.
+    const auto spentToH1 = [&](Variant var, const VictoryConfig& vc, AiStanding expect) {
+        auto m = play(var, vc, 1000);
+        CHECK(m->commanders[0].intent().standing == expect);
+        const AiSquadIntent* s3 = intentOf(m->commanders[0], 3);
+        REQUIRE(s3);
+        CHECK(s3->job == AiJob::Spent);
+        std::vector<Logged> moves;
+        for (const auto& l : m->commandsFor(3))
+            if (l.cmd.type == CommandType::Move) moves.push_back(l);
+        REQUIRE(moves.size() == 1);
+        CHECK(moves[0].cmd.tick == 40);
+        CHECK(moves[0].cmd.target == Vec2{100, 100});
+    };
+    SUBCASE("spent teams stay Spent (5.6 rule 3: line squads only)") {
+        // Not in the design's list. Squad 3 is an MG team (3 men) with 1 living (spent: 1 <= 0.34 x 3), under
+        // a level with press_spent_min_men 1, so only its class keeps it out of the group.
+        const VictoryConfig vc = manyTickets(
+            {point("H1", {100, 100}, mine), point("H2", {100, 400}, mine), point("E", {400, 400}, theirs)});
+        AiLevel lv = normal();
+        lv.pressSpentMinMen = 1;
+        Match m({.seed = 1, .data = &tables(), .grid = &grid, .victory = &vc});
+        m.world.submit(spawn(0, {480, 20}, kNoUnitType));
+        m.world.submit(spawn(1, {100, 100}, rifle));
+        m.world.submit(spawn(1, {100, 400}, rifle));
+        m.world.submit(spawn(1, {100, 230}, unit("edp_mg_team")));
+        m.addCommander(1, lv);
+        m.step();
+        const auto& members = m.world.squads()[3].members;
+        REQUIRE(members.size() == 3);
+        WorldTestAccess::kill(m.world, members[1]);
+        WorldTestAccess::kill(m.world, members[2]);
+        m.run(21);
+        const Commander& c = m.commanders[0];
+        CHECK(c.intent().standing == AiStanding::Ahead);
+        const AiSquadIntent* s3 = intentOf(c, 3);
+        REQUIRE(s3);
+        CHECK(s3->job == AiJob::Spent);
+        CHECK_FALSE(c.intent().plan.active);
+    }
+    SUBCASE("isolation 1: one man living is under press_spent_min_men") {
+        const VictoryConfig vc = manyTickets(
+            {point("H1", {100, 100}, mine), point("H2", {100, 400}, mine), point("E", {400, 400}, theirs)});
+        spentToH1(Variant::OneLiving, vc, AiStanding::Ahead);
+    }
+    SUBCASE("isolation 2: without H2, even") {
+        const VictoryConfig vc = manyTickets({point("H1", {100, 100}, mine), point("E", {400, 400}, theirs)});
+        spentToH1(Variant::WithoutH2, vc, AiStanding::Even);
+    }
+    SUBCASE("isolation 3: H2 owned by player 0, behind: spent squads do not rejoin") {
+        const VictoryConfig vc = manyTickets(
+            {point("H1", {100, 100}, mine), point("H2", {100, 400}, theirs), point("E", {400, 400}, theirs)});
+        spentToH1(Variant::H2Enemy, vc, AiStanding::Behind);
+    }
+}
+
 TEST_CASE("ai: T-AI-7 pinned: fall back, except on a point") {
     const GameplayGrid grid = openGrid();
     const std::uint32_t rifle = unit("edp_rifle_squad");
@@ -649,6 +946,8 @@ TEST_CASE("ai: T-AI-8 Face on arrival") {
         m.world.submit(spawn(1, {100, 140}, unit("edp_rifle_squad")));
         m.addCommander(1);
         m.run(4040);
+        // Section 5.6: 1 point against 1, or 1 against none (theirs 0), is even.
+        CHECK(m.commanders[0].intent().standing == AiStanding::Even);
         const auto cmds = m.commandsFor(1);
         REQUIRE(!cmds.empty());
         CHECK(cmds[0].cmd.tick == 40);
