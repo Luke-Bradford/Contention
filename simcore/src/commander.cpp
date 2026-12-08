@@ -182,6 +182,7 @@ void Commander::think(World& world) {
     const bool vehiclesWait = plan_.active && plan_.phase == AiPhase::Stage && plan_.firstArrival == kNever;
     computeGoals(w, vehiclesWait);
     const bool assaultStarted = updatePhase(w, vehiclesWait);
+    if (number_ == 0) rideStep(world); // transport.md 12 adds to section 5 (not to delegation's tasks)
     tactics(world, assaultStarted);
 
     // Read API (section 9).
@@ -813,17 +814,8 @@ void Commander::computeGoals(const World& w, bool vehiclesWait) {
                 v.hasGoal = true;
                 v.goal = vc->points[p].centre;
             }
-            if (m.job != AiJob::Vehicle || !v.hasGoal || !vc) break;
-            // Stand-off: keep vehicle_standoff_m from the first point not owned by P that the goal is near.
-            for (std::uint32_t p = 0; p < vc->points.size(); ++p) {
-                if (ownedByMe(w, p)) continue;
-                const Vec2 c = vc->points[p].centre;
-                const Scalar r = level_.vehicleStandoffM;
-                if (!(lengthSq(v.goal - c) < r * r)) continue;
-                const Vec2 back = plan_.active ? plan_.u * Scalar(-1) : Vec2{0, -1};
-                v.goal = clampToMap(c + normalise(v.goal - c, back) * r);
-                break;
-            }
+            if (m.job != AiJob::Vehicle || !v.hasGoal) break;
+            v.goal = standOff(w, v.goal);
             break;
         }
         default:
@@ -832,11 +824,148 @@ void Commander::computeGoals(const World& w, bool vehiclesWait) {
     }
 }
 
-// Arrived (section 1): halted, no path pending, and our last command to it has run.
+// Stand-off (5.5): keep vehicle_standoff_m from the first point not owned by P that the goal is near.
+Vec2 Commander::standOff(const World& w, Vec2 goal) const {
+    const VictoryConfig* vc = w.victory();
+    for (std::uint32_t p = 0; vc && p < vc->points.size(); ++p) {
+        if (ownedByMe(w, p)) continue;
+        const Vec2 c = vc->points[p].centre;
+        const Scalar r = level_.vehicleStandoffM;
+        if (!(lengthSq(goal - c) < r * r)) continue;
+        const Vec2 back = plan_.active ? plan_.u * Scalar(-1) : Vec2{0, -1};
+        return clampToMap(c + normalise(goal - c, back) * r);
+    }
+    return goal;
+}
+
+// Arrived (section 1): halted, no path pending, and our last command to it has run. A squad with a mount
+// state (transport.md 12) is never arrived.
 bool Commander::arrived(const World& w, std::uint32_t s) const {
     const Squad& sq = w.squads()[s];
-    return !sq.moving && !w.squadPathPending(s) && memo_[s].lastCmdTick != kNever &&
-           memo_[s].lastCmdTick < now_;
+    return sq.mountState == MountState::None && !sq.moving && !w.squadPathPending(s) &&
+           memo_[s].lastCmdTick != kNever && memo_[s].lastCmdTick < now_;
+}
+
+std::uint32_t Commander::carrierOf(std::uint32_t s) const {
+    for (std::uint32_t c = 0; c < memo_.size(); ++c)
+        if (memo_[c].owned && memo_[c].rider == s) return c;
+    return kNoSquad;
+}
+
+// R2's measure (6.1): mean suppression over the living suppressible members.
+Scalar Commander::meanSuppression(const World& w, std::uint32_t s) const {
+    const DataTables* data = w.data();
+    if (!data || !data->combat) return 0;
+    Scalar sum = 0;
+    std::uint32_t n = 0;
+    for (const auto i : w.squads()[s].members) {
+        if (!w.soldierAlive(i)) continue;
+        const std::uint32_t type = w.soldierUnitType(i);
+        const UnitClass c = type < data->units.size() ? data->units[type].unitClass : UnitClass::Infantry;
+        if (!data->combat->classSight(c).suppressible) continue;
+        sum += w.soldierSuppression(i);
+        ++n;
+    }
+    return n ? sum / Scalar(n) : Scalar(0);
+}
+
+// transport.md 12, the ride step: carriers in squad index order; for each, 1. release, 2. pair, 3. ride.
+void Commander::rideStep(World& world) {
+    const World& w = world;
+    const Tick waitTicks = ticksOf(level_.rideWaitS);
+    const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
+    if (!rules) return; // no combat rules: no carrier has seats (World::carrierSeats), nothing to do
+    const Scalar pinned = rules->suppression.pinned.enter;
+    for (std::uint32_t c = 0; c < view_.size(); ++c) {
+        Memo& cm = memo_[c];
+        if (!cm.owned) continue;
+        View& cv = view_[c];
+        // 1. Release.
+        if (cm.rider != kNoSquad &&
+            cm.rider >= view_.size()) { // a loaded rider index past this World's squads
+            cm.rider = kNoSquad;
+            cm.rideDone = true;
+        }
+        if (cm.rider != kNoSquad) {
+            const std::uint32_t r = cm.rider;
+            const MountState ms = w.squadMount(r).state;
+            const bool over = !cv.alive || !view_[r].alive || view_[r].spent ||
+                              memo_[r].job != AiJob::Attack ||
+                              (ms == MountState::None && now_ > cm.pairedAt + reactionTicks_) ||
+                              (ms == MountState::Approaching && now_ - cm.pairedAt >= waitTicks);
+            if (over) {
+                cm.rider = kNoSquad;
+                cm.rideDone = true;
+                if (view_[r].alive && (ms == MountState::Boarding || ms == MountState::Aboard)) {
+                    submit(world, {.type = CommandType::Dismount}, r); // stored Stop
+                    memo_[r].hasLastMove = false; // 4.3: R5's Move goes out once it is out
+                } else if (view_[r].alive && ms == MountState::Approaching) {
+                    // #455: an Approaching rider is stopped (its Mount cancelled) and forgets its last goal.
+                    submit(world, {.type = CommandType::Stop}, r);
+                    memo_[r].hasLastMove = false;
+                }
+            }
+        }
+        // 2. Pair.
+        if (cm.rider == kNoSquad && !cm.rideDone && cm.job == AiJob::Vehicle && cv.alive &&
+            level_.rideMaxM > 0 && plan_.active && plan_.phase == AiPhase::Stage) {
+            const Squad& csq = w.squads()[c];
+            const std::uint32_t seats = w.carrierSeats(c);
+            if (seats > 0 && csq.leader != kNoSoldier && !w.soldierImmobilised(csq.leader) &&
+                w.carrierPassengers(c) == 0) {
+                std::uint32_t best = kNoSquad;
+                Scalar bestSq = 0;
+                for (std::uint32_t s = 0; s < view_.size(); ++s) {
+                    const View& v = view_[s];
+                    const Squad& sq = w.squads()[s];
+                    if (!memo_[s].owned || !v.alive || v.kind != Kind::Line ||
+                        memo_[s].job != AiJob::Attack || v.spent || sq.broken ||
+                        sq.mountState != MountState::None || !v.hasGoal || v.living > seats ||
+                        !w.squadIsRider(s) || carrierOf(s) != kNoSquad)
+                        continue;
+                    const Scalar d = lengthSq(v.centroid - cv.centroid);
+                    if (d > level_.rideMaxM * level_.rideMaxM ||
+                        lengthSq(v.goal - v.centroid) < level_.rideMinM * level_.rideMinM ||
+                        !(meanSuppression(w, s) < pinned))
+                        continue;
+                    if (best == kNoSquad || d < bestSq) {
+                        best = s;
+                        bestSq = d;
+                    }
+                }
+                if (best != kNoSquad) {
+                    cm.rider = best;
+                    cm.pairedAt = now_;
+                    submit(world, {.type = CommandType::Mount, .pace = MovePace::Fast, .targetSquad = c},
+                           best);
+                    memo_[best].hasLastMove = false; // 4.3: the Mount, not our Move, now places it
+                    // #455: a carrier driving faster than the ramp allows is stopped to wait for its rider.
+                    if (w.soldierSpeed(csq.leader) > rules->transport.rampMaxSpeedMps) {
+                        submit(world, {.type = CommandType::Stop}, c);
+                        cm.hasLastMove = false; // 4.3: our Move no longer places it
+                    }
+                }
+            }
+        }
+        // 3. Ride. The carrier's goal comes from here only (5.5's goal and wait do not apply).
+        if (cm.rider == kNoSquad) continue;
+        const std::uint32_t r = cm.rider;
+        cv.hasGoal = false; // waiting for the rider to board, or letting it out
+        cv.pace = MovePace::Normal;
+        if (w.squadMount(r).state != MountState::Aboard) continue;
+        const Squad& csq = w.squads()[c];
+        const bool staging = plan_.active && plan_.phase == AiPhase::Stage && view_[r].hasGoal;
+        const Vec2 goal = staging ? standOff(w, view_[r].goal) : Vec2{};
+        const bool there = staging && arrived(w, c) && cm.hasLastMove &&
+                           lengthSq(cm.lastGoal - goal) <= level_.reissueM * level_.reissueM;
+        const bool stuck = csq.leader != kNoSoldier && w.soldierImmobilised(csq.leader);
+        if (!staging || there || stuck || known(cv.centroid, level_.carefulWithinM, true) > 0) {
+            submit(world, {.type = CommandType::Dismount}, c);
+            continue;
+        }
+        cv.hasGoal = true;
+        cv.goal = goal;
+    }
 }
 
 // 5.3: Stage -> Assault. True when the plan went to Assault this think.
@@ -885,12 +1014,19 @@ void Commander::tactics(World& world, bool assaultStarted) {
     const World& w = world;
     const VictoryConfig* vc = w.victory();
     const CombatRules* rules = w.data() && w.data()->combat ? &*w.data()->combat : nullptr;
-    const DataTables* data = w.data();
     for (std::uint32_t s = 0; s < view_.size(); ++s) {
         Memo& m = memo_[s];
         const View& v = view_[s];
         if (!m.owned || !v.alive) continue;
         const Squad& sq = w.squads()[s];
+        // transport.md 12: a squad with men aboard gets nothing (a rider rides; a released one gets R5's Move
+        // once it is out). A rider still walking to its carrier gets R1 and R2 only. Opponent commander only:
+        // a group commander (delegation.md) does not ride, and its R5 Move still gets a handed-over passenger
+        // out.
+        if (number_ == 0 && (sq.mountState == MountState::Boarding || sq.mountState == MountState::Aboard ||
+                             sq.mountState == MountState::Dismounting))
+            continue;
+        const bool riding = carrierOf(s) != kNoSquad;
         // R1: the sim runs a broken squad or a fall-back. Rest once it is over.
         if (sq.broken || sq.fallingBack) {
             m.running = true;
@@ -904,19 +1040,7 @@ void Commander::tactics(World& world, bool assaultStarted) {
         }
         // R2: pinned (mean suppression over living suppressible members).
         if (rules) {
-            Scalar sum = 0;
-            std::uint32_t n = 0;
-            for (const auto i : sq.members) {
-                if (!w.soldierAlive(i)) continue;
-                const std::uint32_t type = w.soldierUnitType(i);
-                const UnitClass c =
-                    type < data->units.size() ? data->units[type].unitClass : UnitClass::Infantry;
-                if (!rules->classSight(c).suppressible) continue;
-                sum += w.soldierSuppression(i);
-                ++n;
-            }
-            const Scalar mean = n ? sum / Scalar(n) : Scalar(0);
-            if (mean >= rules->suppression.pinned.enter) {
+            if (meanSuppression(w, s) >= rules->suppression.pinned.enter) {
                 // A group's squad inside a building also stays (delegation.md 4.2: never moved out).
                 const bool holdsPoint = ((m.job == AiJob::Guard || m.job == AiJob::Hold ||
                                           m.job == AiJob::Reinforce || m.job == AiJob::Spent) &&
@@ -948,7 +1072,8 @@ void Commander::tactics(World& world, bool assaultStarted) {
                 continue;
             }
         }
-        m.smoked = false; // not pinned: a later pin smokes first again
+        m.smoked = false;     // not pinned: a later pin smokes first again
+        if (riding) continue; // transport.md 12: no R4 / R5 (its goal is the carrier, then the ride)
         // Section 7: a Mortar only fires (no goal, no R3-R5): smoke at the Stage -> Assault think, and that
         // think no HE; else HE. A Vehicle may fire its dischargers and back off, which is its one pair of
         // commands this think (Smoke, Move).
@@ -1198,7 +1323,10 @@ std::uint64_t Commander::stateHash() const {
                            level_.assaultRatioCurve[1],
                            level_.threatCostCurve[0],
                            level_.threatCostCurve[1],
-                           level_.stalemateAfterS})
+                           level_.stalemateAfterS,
+                           level_.rideMaxM,
+                           level_.rideMinM,
+                           level_.rideWaitS})
         h.add(x);
     for (const std::int32_t x :
          {level_.homeGuardSquads, level_.holdersPerPoint, level_.reinforceSquads, level_.minSquadsEnemyPoint,
@@ -1222,6 +1350,9 @@ std::uint64_t Commander::stateHash() const {
         h.add(static_cast<std::uint8_t>(m.running));
         h.add(m.restUntil);
         h.add(static_cast<std::uint8_t>(m.smoked));
+        h.add(m.rider);
+        h.add(m.pairedAt);
+        h.add(static_cast<std::uint8_t>(m.rideDone));
     }
     h.add(static_cast<std::uint64_t>(points_.size()));
     for (const auto& p : points_) {
