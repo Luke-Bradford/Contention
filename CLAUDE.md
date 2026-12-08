@@ -73,6 +73,12 @@ clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip cl
 - The `review` gate can't protect itself: a PR runs its *own* copy of the workflow, so a PR
   that edits `.github/` or `scripts/` can weaken the gate it is judged by. Never merge such a
   PR from anyone but the PO/Claude without reading those files (public repo: forks can try).
+  The same goes for `.claude/settings.json`: it auto-approves commands for every session that
+  checks the branch out. It allows only `gh pr view/checks` and `scripts/merge_pr.sh <number>`
+  (fixed repo, squash, `--match-head-commit`, no other flags); lanes merge with that script.
+  That saves a prompt; it is not a security boundary (a shell can rewrite any file). The boundary
+  is branch protection: `enforce_admins` on `main` means no merge skips the required checks.
+  Never check out a fork's branch in a session that runs in auto mode.
 - PR title references its issue (`... (#N)`), and the body must link it: `Closes #N` for
   complete work, `Refs #N` / `Part of #N` for partial (`verify-issue-link` enforces this).
 - **Self-review before the first push.** Read your own diff against `docs/review-lessons.md` and fix

@@ -96,4 +96,8 @@ CONTENTION_API float EyeFloorZ(FEyeGroundMemory& Memory, const FVector2D& EyeXY,
 // Target height after Notches wheel notches (positive = zoom in), clamped to the first and last band.
 CONTENTION_API float ZoomHeight(TConstArrayView<FContentionZoomBand> Bands, float HeightMetres, float Notches,
 	float StepFraction);
+// Whether the cursor at the screen edge pans the camera: only with an edge width set, without -ContentionFollow, and
+// with somebody at the mouse. A capture run (-unattended or -RenderOffScreen, #461) has no window to point at, yet its
+// hidden viewport still reports the desktop cursor, which panned the camera off its framing.
+CONTENTION_API bool EdgePanAllowed(float EdgePanPixels, bool bFollowSwitch, bool bUnattended, bool bOffScreen);
 } // namespace ContentionCamera

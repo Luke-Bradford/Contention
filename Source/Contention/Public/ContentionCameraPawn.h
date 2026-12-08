@@ -19,7 +19,7 @@ struct FInputActionValue;
 //
 // Input actions and the mapping context are built in C++ at runtime, not as assets (CLAUDE.md rule 5).
 // -ContentionFollow starts with auto-follow on and edge pan off (for unattended -ContentionSeconds / -ContentionCapture
-// runs).
+// runs). Edge pan is also off in any run with -unattended or -RenderOffScreen (#461): no window, nobody at the mouse.
 UCLASS()
 class CONTENTION_API AContentionCameraPawn : public APawn
 {

@@ -42,12 +42,21 @@ is something the engine can actually draw.
 | 5 | Night variant of 1 | as 1 | Sodium lamps, a flare, lit windows, a fire lighting the street |
 
 ## How to get there
-1. Free Megascans from Fab (ADR-0009 addendum) for surfaces, debris, props and foliage.
-2. A modular building kit in UE (PCG), scripted from the terrain extract. Footprints and heights come from
-   the OSM layers, and facades are assembled from kit pieces so nothing is a box.
-3. Soldiers: the licence for scanned or character assets is still to be checked (MetaHuman / Fab
-   characters). Until that is done, use the best placeholder that has a clear licence.
-4. Lighting: Lumen + Sky Atmosphere + volumetric fog, using the light levels measured in the bible.
+Changed on 2026-12-08 by ADR-0012 (no spend, self-built, depth before breadth). The earlier route through
+free Megascans from Fab (#39) is closed. Work item: #462.
+
+1. **One street first.** About 200 m of ruined street, one building family, one soldier, one vehicle, taken
+   to this target before anything else is dressed or modelled.
+2. **Self-built assets.** High-poly source, low-poly, baked maps and layered wear and dirt materials, made
+   by script in Blender. CC0 surface scans (ambientCG, Poly Haven) are material inputs. So "Megascans" and
+   "scanned" in this file mean "scan-grade CC0 or self-made".
+3. **Buildings** are assembled from a self-made modular kit, so nothing is a box: reveals, frames,
+   balconies, layered walls at breaches.
+4. **Soldiers:** the CC0 MPFB body under a self-made uniform and gear (ADR-0010).
+5. **Lighting and grade:** Lumen, Sky Atmosphere and volumetric fog with the light levels measured in the
+   bible, and an overcast grade matched to the reference.
+6. **Compare loop:** each shot is rendered beside the reference, the differences are listed, and the work
+   is repeated until a fresh reviewer cannot name a category-level gap. Then the PO looks.
 
 ## Done when
 The PO looks at shots 1 and 2 and says "that's the game".

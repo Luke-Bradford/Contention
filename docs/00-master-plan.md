@@ -1,6 +1,6 @@
 # Master Plan — Contention
 
-*Version 0.2 — 5 December 2026. Product owner: Luke. Development: Claude (AI), with research by 7 spike agents.*
+*Version 0.3 — 8 December 2026 (art strategy and budget changed by ADR-0012; v0.2 was 5 December). Product owner: Luke. Development: Claude (AI), with research by 7 spike agents.*
 *Detailed research lives in `docs/research/01–07`. This document is the summary and the decisions.*
 
 ---
@@ -73,7 +73,7 @@ Each becomes an Architecture Decision Record (ADR) in `docs/architecture/adr/`.
             │   ├─ Mass/ISM + vertex-anim soldiers (far)           ├─ orders & squads    │
             │   ├─ pooled skeletal soldiers (near)  ◄── snapshots ─┤  pathfinding, LOS   │
             │   ├─ Niagara tracers/smoke/explosions ◄── events ────┤  combat, morale     │
-            │   ├─ Ultra Dynamic Sky/Weather, Lumen               ├─ supply graph       │
+            │   ├─ Sky Atmosphere + weather, Lumen                ├─ supply graph       │
             │   ├─ MetaSounds audio                               ├─ AI (squad/command) │
             │   └─ Camera, UI, NATO-symbol strategic view ─ cmds ─►└─ replay & checksum  │
             │                                                                            │
@@ -108,18 +108,21 @@ Each becomes an Architecture Decision Record (ADR) in `docs/architecture/adr/`.
 | **Logistics** | A supply flow network (sources, depots and forward bases, units) with automated convoys and a supply overlay map. Cutting the network's weak links is a strategy, for the player and the AI. | 05 |
 | **Enemy AI** | Soldiers run simple state machines, squads choose actions by score (utility AI), and platoons follow plan templates. The commander uses influence maps and data-driven strategies, like Halo Wars 2. It does not cheat. | 03 |
 | **VFX** | Niagara with Data Channels, meaning one GPU system per effect type and never one object per bullet. Decals for craters. Flipbook smoke with six-way lighting. Effects scale by importance and distance. | 04 |
-| **Weather & light** | Ultra Dynamic Sky and Weather (bought), fully dynamic lighting with Lumen and MegaLights. Weather changes visibility and mobility in the simulation. Thermal and night-vision view modes. | 04 |
+| **Weather & light** | A self-built sky and weather system on Unreal's Sky Atmosphere, volumetric clouds and fog (ADR-0012), fully dynamic lighting with Lumen and MegaLights. Weather changes visibility and mobility in the simulation. Thermal and night-vision view modes. | 04 |
 | **Audio** | Unreal's built-in audio (MetaSounds) first, with Wwise as the upgrade path. Gunfire is delayed by distance, with crack and thump layers and volley grouping. | 04 |
 
 ---
 
 ## 6. Art and content strategy
 
-- **Ecosystem:** Unreal 5 plus Fab, with every character on one skeleton family (UE5 Manny).
-  - Free: Megascans (now completely free again), the Game Animation Sample, MetaHuman, the Sonniss GDC sound bundles.
-- **Buy:** one vehicle vendor, one soldier vendor and one animation family for consistency. Also rifle, cover and prone mocap packs, a sky and weather system, and smoke and explosion flipbooks.
-- **Avoid:** depending on Mixamo, AI-generated vehicles or soldiers (fine for props), and mixing many art packs with clashing styles.
-- **Style guide** from day one: real-world centimetre scale, texel density, a shared master material and post-processing, a side-by-side test scene before any purchase, and a register of asset licences.
+Decided by the PO on 8 December 2026 (ADR-0012, which replaces the "buy packs" strategy of v0.2):
+
+- **No spend on assets. Everything is self-built**, models included: buildings, props, soldiers, vehicles, effects textures and sounds come from this project's own scripts and tools (Blender by script, then Unreal).
+- **Allowed inputs:** CC0 surface scans (ambientCG, Poly Haven) as material inputs, the CC0 MPFB body under a self-made uniform and gear, and CMU motion capture (ADR-0010). No bought packs and no shelf models.
+- **Method:** high-poly source, low-poly, baked maps, layered materials with wear and dirt. Assembled primitives are a blocking-out stage only.
+- **Depth before breadth:** one street, one building family, one soldier and one vehicle reach the visual target (`docs/art/visual-target.md`, #462) before any roster-wide or map-wide pass.
+- **Acceptance:** a visual piece of work is done when the PO has looked at in-engine shots beside the reference and accepted them.
+- **Style guide** from day one: real-world centimetre scale, texel density, a shared master material and post-processing, a side-by-side test scene, and a register of licences for every input.
 
 ---
 
@@ -158,7 +161,7 @@ Each milestone ends in a playable build and a short playtest by you. Durations a
 | **M2 — Real terrain** | Python pipeline turns an 8×8 km generic Eastern European area (fictional "Krasnevo Valley": farmland, forest belts, villages, river, small town, from open elevation and land-cover data, renamed) into a Landscape plus PCG forests, hedgerows and fields, plus the gameplay grid. Debug overlays for line of sight and cover. | Line of sight through tree lines and village gaps matches what you see, and the map regenerates in under 30 minutes. | 4–6 weeks |
 | **M3 — Combat core** | Line of sight, fog of war and spotting; cover, suppression and morale; armour facing and penetration; squad AI (seek cover, return fire, flank, retreat); smoke blocks sight; cosmetic tracers and impacts. | A firefight that "feels like CoH" to you. | 8–10 weeks |
 | **M4 — Combined arms** | Supply v1 (ammo and fuel, trucks, a forward base); engineers; artillery with spotters; stealth and snipers; transport helicopters. | A full skirmish loop against a scripted enemy. | 8–12 weeks |
-| **M5 — Vertical slice** | Bought art for 2 factions × ~10 units, weather and time of day, audio, enemy commander AI v1, UI, strategic zoom with NATO symbols. | **Go/no-go playtest.** Is it fun? Show a few friends. | 10–14 weeks |
+| **M5 — Vertical slice** | Self-built art (ADR-0012) for 2 factions × ~10 units, weather and time of day, audio, enemy commander AI v1, UI, strategic zoom with NATO symbols. | **Go/no-go playtest.** Is it fun? Show a few friends. | 10–14 weeks |
 | **M6+ — Expansion** | Supply graph v2 (convoys, interdiction), attack helicopters, fixed-wing call-ins, air defence, drones and electronic warfare, more maps (Fulda Gap), campaign layer, multiplayer decision (lockstep), Steam Early Access. | Prioritised after the slice. | Ongoing |
 
 **Total to vertical slice: about 9–15 months part-time.** Content cost and polish are the variables, not code volume.
@@ -168,7 +171,7 @@ Each milestone ends in a playable build and a short playtest by you. Durations a
 ## 9. How we work together
 
 **Roles**
-- **You (product owner):** vision, priorities, accepting work, playtesting, buying assets, and work only the editor can do: importing content, tuning materials and effects, lighting. You also run the builds on your PC.
+- **You (product owner):** vision, priorities, accepting work (including the look), playtesting, and work only the editor can do: importing content, tuning materials and effects, lighting. You also run the builds on your PC.
 - **Claude (development team):** turns your requests into issues, writes code, tests and data tools, opens pull requests, keeps docs, ADRs and STATUS.md current, and runs research spikes when a question comes up.
 
 **Loop for each feature**
@@ -186,14 +189,15 @@ Each milestone ends in a playable build and a short playtest by you. Durations a
 
 ## 10. Budget
 
-| Phase | Assets & tools | Notes |
-|---|---|---|
-| M0–M4 | ~$0–300 | Free Megascans, the Game Animation Sample, Epic's free effects examples and Sonniss sounds; grey-box art is fine. |
-| M5 vertical slice | ~$1,400–4,500 | Vehicle, soldier and animation packs, sky and weather, sound effects, small freelance fixes. |
-| Full game | ~$12,000–66,000 | Mostly custom vehicles from freelancers and technical art; plus a legal naming review before launch. |
-| Running costs | ~£0–3/month | Backup only. |
+**Assets: £0** (ADR-0012). The v0.2 plan budgeted $1,400–4,500 of bought packs for the slice and more for the full game; the PO has decided against buying assets.
 
-Buy only when a milestone needs it. Never bulk-buy before the M1.5 scale test passes.
+| Item | Cost |
+| --- | --- |
+| Assets and art tools (Blender, CC0 inputs) | £0 |
+| Running costs (offsite backup) | ~£0–3/month |
+| Steam Direct fee, legal naming review | at release only |
+
+The cost of this choice is time: each asset takes longer to reach the target, so the slice shows fewer finished assets.
 
 ---
 
@@ -201,14 +205,15 @@ Buy only when a milestone needs it. Never bulk-buy before the M1.5 scale test pa
 
 | Risk | Mitigation |
 |---|---|
-| Drawing and animating thousands of soldiers kills performance | Representation tiers; scale spike at M1.5 before any content is bought |
+| Drawing and animating thousands of soldiers kills performance | Representation tiers; scale spike at M1.5 before content is built in bulk |
 | Too many visual effects (smoke filling the screen, thousands of tracers) | One GPU system per effect type, importance-based scaling, the M1.5 stress map |
 | Squad AI "looks dumb" | Debug overlays, CoH-proven movement patterns, frequent playtests |
 | Gameplay and visual layers drift apart (you see a gap, the game says blocked) | One shared pipeline builds both, plus a debug overlay check |
 | Scope creep (air, drones, campaign early) | Pillars and non-goals; nothing past M5 until the slice is fun |
 | Learning Unreal as a beginner | C++-first, scripted setup; Claude writes step-by-step guides for editor tasks |
 | UE5 to UE6 migration | Stay on 5.8.x; the simulation core is engine-independent and adapters are thin |
-| Mismatched art | One vendor per category, a style guide, a test scene |
+| Art misses the target | Depth before breadth, a reference-compare loop, the PO accepts each look proof (ADR-0012) |
+| Mismatched art | One pipeline and master material, a style guide, a test scene |
 | Trademarks | Fictional names only, a banned-word check in data CI, names in data, legal review before launch |
 | Retrofitting determinism for multiplayer | Determinism rules from day one, checksums in CI |
 | Solo motivation and time | Playable output every few weeks; a small, visible STATUS.md |
