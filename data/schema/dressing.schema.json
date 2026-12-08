@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Map dressing plan (data/maps/<id>/dressing.json, #244): what cosmetic and sim-matching objects Unreal places on a map, how dense, and from which free source. Presentation only; no rule reads it. Classes and placement rules: docs/design/map01-dressing.md.",
+  "type": "object",
+  "required": ["version", "map", "doc", "seed", "mood", "assets", "areas", "looks", "buildings"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "side": {"enum": ["E", "N", "W", "S"]},
+    "source": {
+      "type": "object",
+      "required": ["kind", "ref", "local"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"enum": ["ambientcg", "polyhaven", "own", "tbd"], "description": "ambientcg / polyhaven: CC0 asset id; own: our Blender pipeline (tools/art); tbd: not found yet, ref says what to search for or build. Never Fab/Megascans until #39."},
+        "ref": {"type": "string", "minLength": 1},
+        "local": {"type": "boolean", "description": "true when the asset is already in the home server's CC0 library (D:\\Tools\\cc0, CONTENTION_CC0)."}
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": ["asset"],
+      "additionalProperties": false,
+      "description": "Exactly one density: per_ha (objects per hectare of the area), spacing_m (along a line), cover_pct (share of the area's ground, or of a band), or count (in the whole area).",
+      "oneOf": [
+        {"required": ["per_ha"]},
+        {"required": ["spacing_m"]},
+        {"required": ["cover_pct"]},
+        {"required": ["count"]}
+      ],
+      "properties": {
+        "asset": {"$ref": "#/$defs/id", "description": "A key of assets."},
+        "per_ha": {"type": "number", "exclusiveMinimum": 0},
+        "spacing_m": {"type": "number", "exclusiveMinimum": 0},
+        "cover_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+        "count": {"type": "integer", "minimum": 1},
+        "band_m": {
+          "type": "array",
+          "prefixItems": [{"type": "number", "minimum": 0}, {"type": ["number", "null"], "exclusiveMinimum": 0}],
+          "items": false,
+          "minItems": 2,
+          "description": "[from, to] metres from the area's edge (inward for an area; outward from the cells for a line feature). null = no limit."
+        },
+        "rule": {"type": "string", "minLength": 1}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "map": {"$ref": "#/$defs/id", "description": "Equals the folder name and the map's id."},
+    "doc": {"type": "string"},
+    "seed": {"type": "integer", "minimum": 0, "description": "Seed for the placement script's own random scatter, so a re-run gives the same layout. Never the sim's RNG."},
+    "mood": {
+      "type": "object",
+      "required": ["season", "sky", "hdri", "wetness", "puddle_cover_pct", "haze", "foliage"],
+      "additionalProperties": false,
+      "properties": {
+        "season": {"enum": ["late_autumn", "early_spring"]},
+        "sky": {"enum": ["overcast", "golden", "dusk", "rain", "night"], "description": "Mood names of docs/art/look-bible.md."},
+        "hdri": {"type": "string", "minLength": 1, "description": "Poly Haven HDRI id."},
+        "wetness": {"type": "number", "minimum": 0, "maximum": 1},
+        "puddle_cover_pct": {"type": "number", "minimum": 0, "maximum": 100},
+        "haze": {"type": "string"},
+        "foliage": {"type": "string"}
+      }
+    },
+    "assets": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["class", "what", "height_m", "footprint_m", "sources"],
+        "additionalProperties": false,
+        "properties": {
+          "class": {"enum": ["sim", "soft", "small", "bulky"], "description": "sim: draws a sim feature, on exactly its cells. soft: walk-through or step-over (<= 0.5 m rigid). small: rigid, footprint <= 0.8 m and height <= 1.2 m, or thin (footprint <= 0.6 m) of any height. bulky: anything else; not placed until it has a sim footprint."},
+          "what": {"type": "string", "minLength": 1},
+          "height_m": {"type": "array", "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}], "items": false, "minItems": 2, "description": "[min, max] height above ground; [0, 0] for decals and facade-mounted items."},
+          "footprint_m": {"type": "number", "minimum": 0, "description": "Largest horizontal size of one rigid object (0 for ground cover)."},
+          "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "minItems": 1}
+        }
+      }
+    },
+    "areas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "what", "where", "items"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "what": {"type": "string", "minLength": 1},
+          "where": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "description": "The union of the cells of every named map entry (terrain, feature and relief ids; a ridge covers the cells within its half_width_m of the crest) and of every cell of the named terrain classes. Item rules may narrow it.",
+            "properties": {
+              "terrain_ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1},
+              "feature_ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1},
+              "relief_ids": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1},
+              "terrain_classes": {"type": "array", "items": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"]}, "minItems": 1}
+            }
+          },
+          "items": {"type": "array", "items": {"$ref": "#/$defs/item"}, "minItems": 1}
+        }
+      }
+    },
+    "looks": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["storey_m", "roof", "walls", "windows", "doors", "extras", "sources"],
+        "additionalProperties": false,
+        "properties": {
+          "storey_m": {"const": 3.5, "description": "Equals combat_rules.json garrison floor_height_m, so windows sit where garrisoned soldiers are drawn (buildings.md section 13)."},
+          "roof": {"type": "string"},
+          "walls": {"type": "string"},
+          "windows": {"type": "string"},
+          "doors": {"type": "string"},
+          "extras": {"type": "string"},
+          "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "minItems": 1}
+        }
+      }
+    },
+    "buildings": {
+      "type": "array",
+      "description": "One entry per building feature of the map.",
+      "items": {
+        "type": "object",
+        "required": ["id", "look", "front", "entrances"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id", "description": "A building feature id of the map."},
+          "look": {"$ref": "#/$defs/id", "description": "A key of looks."},
+          "front": {"$ref": "#/$defs/side"},
+          "entrances": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": ["side", "kind", "cell"],
+              "additionalProperties": false,
+              "properties": {
+                "side": {"$ref": "#/$defs/side"},
+                "kind": {"enum": ["door", "big_door", "shopfront", "entry_window"]},
+                "cell": {
+                  "type": "array",
+                  "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
+                  "items": false,
+                  "minItems": 2,
+                  "description": "The door cell (buildings.md section 1) in front of the entrance: the middle door cell of that side. Cell (cx, cy) has its centre at (2cx + 1, 2cy + 1) m."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
