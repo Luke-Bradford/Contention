@@ -23,6 +23,16 @@ OVERCAST = {
     "exposure_bias": 0.0, "exposure_min_ev": -4.0, "exposure_max_ev": 16.0,
     "saturation": 0.82, "contrast": 1.04, "gain": (0.97, 0.99, 1.03), "vignette": 0.3, "bloom": 0.15,
 }
+# Optional keys of a look table (a level that leaves one out is lit exactly as before it existed):
+#   "clouds": False                 no volumetric cloud layer (a level that draws its own sky, #462)
+#   "sky_light_colour": (r, g, b)   tint of the sky light (white when left out)
+#   "aerial_perspective_scale"      SkyAtmosphere aerial perspective distance scale (1 when left out): the blue-white
+#                                   in-scatter the atmosphere adds over kilometres of view
+#   "fog_cutoff_m"                  no height fog on anything farther than this (a sky dome that has its haze painted
+#                                   in; no cutoff when left out)
+#   "fog2_density", "fog2_falloff", "fog2_height_m"
+#                                   a second height-fog layer (the engine's second fog data): with the first layer a
+#                                   thin deep haze and this one a dense low mist, depth reads in two steps
 
 
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):
@@ -66,20 +76,36 @@ def spawn_lighting(L):
          mobility=unreal.ComponentMobility.MOVABLE, cast_cloud_shadows=True)
     # Lighter shadows than a clear day: under cloud the sky fills them in.
     setp(sc, shadow_amount=L["sun_shadow_amount"])
-    spawn(unreal.SkyAtmosphere)
+    atmosphere = spawn(unreal.SkyAtmosphere)
+    if "aerial_perspective_scale" in L:
+        # The engine spells this property without the first "r".
+        setp(atmosphere.get_component_by_class(unreal.SkyAtmosphereComponent),
+             aerial_pespective_view_distance_scale=L["aerial_perspective_scale"])
     sky = spawn(unreal.SkyLight, (0, 0, 2000))
     skc = sky.get_component_by_class(unreal.SkyLightComponent)
     setp(skc, real_time_capture=True, mobility=unreal.ComponentMobility.MOVABLE, intensity=L["sky_light_intensity"])
+    if "sky_light_colour" in L:
+        # By keyword: unreal.Color's positional order is b, g, r, a.
+        r, g, b = (round(c * 255) for c in L["sky_light_colour"])
+        setp(skc, light_color=unreal.Color(r=r, g=g, b=b, a=255))
 
     fog = spawn(unreal.ExponentialHeightFog, (0, 0, 0))
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
     setp(fc, fog_density=L["fog_density"], fog_height_falloff=L["fog_falloff"], start_distance=L["fog_start_cm"],
          fog_inscattering_luminance=unreal.LinearColor(*L["fog_inscatter"], 1.0),
          enable_volumetric_fog=True, volumetric_fog_extinction_scale=L["volumetric_fog_extinction"])
+    if "fog_cutoff_m" in L:
+        setp(fc, fog_cutoff_distance=L["fog_cutoff_m"] * 100.0)
+    if "fog2_density" in L:
+        second = fc.get_editor_property("second_fog_data")
+        setp(second, fog_density=L["fog2_density"], fog_height_falloff=L["fog2_falloff"],
+             fog_height_offset=L["fog2_height_m"] * 100.0)
+        fc.set_editor_property("second_fog_data", second)
 
-    clouds = spawn(unreal.VolumetricCloud)
-    cc = clouds.get_component_by_class(unreal.VolumetricCloudComponent)
-    setp(cc, layer_bottom_altitude=L["cloud_layer_bottom_km"], layer_height=L["cloud_layer_height_km"])
+    if L.get("clouds", True):
+        clouds = spawn(unreal.VolumetricCloud)
+        cc = clouds.get_component_by_class(unreal.VolumetricCloudComponent)
+        setp(cc, layer_bottom_altitude=L["cloud_layer_bottom_km"], layer_height=L["cloud_layer_height_km"])
 
     ppv = spawn(unreal.PostProcessVolume, (0, 0, 0))
     setp(ppv, unbound=True)
