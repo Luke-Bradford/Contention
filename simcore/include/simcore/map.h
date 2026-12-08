@@ -45,12 +45,27 @@ struct MapBuilding {
     std::vector<MapPoint> polygon; // file order
 };
 
+// A map prop (#274, props.md 2): a vehicle, shed, pile or bales polygon, or a fence line. Its rules live in
+// the grid's feature layer (numbers from data/props.json); this entry is kept only so the presentation can
+// draw it. `asset` is a key of the map's dressing.json -> assets, stored for drawing and never read by the
+// sim.
+struct MapProp {
+    std::string id;
+    Feature type = Feature::None; // Vehicle, Shed, Pile, Bales or Fence
+    std::string asset;
+    // The cells whose feature is this prop after rasterising (rule P for polygons; a fence's walked cells
+    // minus the road/track gaps, once each, in walk order), so a cell lost to a higher feature is not drawn
+    // twice. Polygon props: row order (y, then x).
+    std::vector<CellXY> cells;
+};
+
 struct LoadedMap {
     std::string id;
     std::string name;
     std::uint32_t sizeM = 0; // square edge in metres; the grid is sizeM / 2 cells a side
     GameplayGrid grid;       // terrain, heights, features and cost layers, ready for WorldConfig::grid
     std::vector<MapBuilding> buildings; // file order
+    std::vector<MapProp> props;         // file order (#274)
 };
 
 struct MapLoadResult {
@@ -61,7 +76,8 @@ struct MapLoadResult {
 
 // Parse and rasterise a map. `rules` builds the cost layers (DataTables::terrain). `fileLabel` only
 // prefixes error messages. Besides the shape checks, a building cell on road, track or water after
-// terrain painting, or a building that covers no cell, is an error.
+// terrain painting, or a building that covers no cell, is an error. The same holds for polygon props
+// (props.md 2.1), which also must not cover more than rules.propMaxCells cells (props.json max_cells).
 MapLoadResult parseMapJson(std::string_view text, std::string_view fileLabel, const TerrainRules& rules);
 MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules);
 

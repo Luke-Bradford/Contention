@@ -54,8 +54,14 @@ enum class Feature : std::uint8_t {
     Wall = 2,
     Building = 3,
     Hulk = 4, // vehicle wreck (later)
+    // Map props (#274, docs/design/props.md): sight and movement numbers from data/props.json.
+    Vehicle = 5,
+    Shed = 6,
+    Pile = 7,
+    Bales = 8,
+    Fence = 9, // the only line prop
 };
-inline constexpr std::size_t kFeatureCount = 5; // including None
+inline constexpr std::size_t kFeatureCount = 10; // including None
 
 // Movement cost, quantised: travel time multiplier * kCostScale, so 16 means
 // "normal speed", 32 "half speed". kImpassable blocks the cell.
@@ -83,6 +89,9 @@ struct TerrainRules {
     }();
     // Steepest grade (percent) each mobility class can climb.
     std::array<Scalar, kMobilityCount> maxGradePct{};
+    // props.json max_cells (#274, props.md 1): the most cells one polygon prop may cover. The map loader
+    // reads it; 0 (no props.json loaded) makes every polygon prop fail the map.
+    std::uint32_t propMaxCells = 0;
 };
 
 class GameplayGrid {

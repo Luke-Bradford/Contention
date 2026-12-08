@@ -75,6 +75,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_suppression.cpp
         tests/test_takecover.cpp
         tests/test_path.cpp
+        tests/test_props.cpp
         tests/test_pathmove.cpp
         tests/test_rng.cpp
         tests/test_scenario.cpp

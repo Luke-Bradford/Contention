@@ -94,9 +94,24 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c);
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
                   std::span<const Scalar> smoke = {}, bool elevated = false);
 
-// buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity).
+// buildings.md 7.2: the features an elevated soldier sees over (walls already add no opacity). Props of
+// every type are low too (props.md 2.1 item 5: the tallest, 2.4 m, is far below a first floor).
 constexpr bool isLowFeature(Feature f) {
-    return f == Feature::Hedge || f == Feature::Hulk;
+    switch (f) {
+    case Feature::Hedge:
+    case Feature::Hulk:
+    case Feature::Vehicle:
+    case Feature::Shed:
+    case Feature::Pile:
+    case Feature::Bales:
+    case Feature::Fence:
+        return true;
+    case Feature::None:
+    case Feature::Wall:
+    case Feature::Building:
+        return false;
+    }
+    return false;
 }
 
 // combat.md 3.1: the cover and concealment a target in cell `target` has against a threat in cell
