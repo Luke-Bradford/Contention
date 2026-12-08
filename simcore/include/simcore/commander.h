@@ -152,8 +152,9 @@ class Commander {
     void updatePoints(const World& w);
     void assignJobs(const World& w);
     void choosePlan(const World& w);
-    void computeGoals(const World& w);
-    void updatePhase(const World& w);
+    // `vehiclesWait`: 5.5's hold, decided once at the start of the think (plan in Stage, no arrival yet).
+    void computeGoals(const World& w, bool vehiclesWait);
+    void updatePhase(const World& w, bool vehiclesWait);
     void tactics(World& world);
 
     Scalar known(Vec2 q, Scalar r, bool freshOnly) const;
