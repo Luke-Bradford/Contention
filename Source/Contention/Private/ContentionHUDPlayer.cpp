@@ -41,6 +41,14 @@ constexpr float CardPadPixels = 8.f;   // card edge to content, and text after a
 constexpr float CardRowPixels = 18.f;  // one text row on the big card
 constexpr float SmallPadPixels = 6.f;  // small-card and summary padding, key-label gap
 constexpr float ColumnGapPixels = 12.f; // between text columns on a line
+constexpr int32 VehicleMarksTestShakenTicks = 140; // Contention.HudVehicleMarksTest: "Shaken 7 s"
+constexpr float VehicleMarkGapPixels = 5.f; // between a vehicle's damage signs (#151)
+
+// Look-dev only, as Contention.VfxTest is for the effects: which outcome a tank gets is the sim's roll, so a staged
+// fight cannot promise all three signs in one frame. Nothing reads this but the drawing below.
+TAutoConsoleVariable<int32> CVarVehicleMarksTest(TEXT("Contention.HudVehicleMarksTest"), 0,
+	TEXT("1: draw every vehicle damage sign (immobilised, gun out, shaken) on every own living vehicle, whatever the sim "
+		 "says, to check how they look. 0 (default): the sim's state."));
 
 FLinearColor Lin(const FColor& C)
 {
@@ -93,6 +101,7 @@ struct AContentionHUD::FSquadView
 	int32 Living = 0;
 	int32 Total = 0;
 	float HpFraction = 1.f;  // vehicles: soldierHp / units.csv hp
+	FVehicleMarks Marks;     // own living vehicles: immobilised, gun out, shaken (#151)
 	FStateCounts Counts;
 	ESquadState State = ESquadState::Ok;
 	FOrderInputs Order;
@@ -271,6 +280,16 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		{
 			V.HpFraction = FMath::Clamp(static_cast<float>(World.soldierHp(S.members[0]))
 					/ static_cast<float>(Data->units[V.UnitType].hp), 0.f, 1.f);
+		}
+		if (V.bVehicle && World.soldierAlive(S.members[0]))
+		{
+			// The sim's own state (vehicles.md 8.5), read every frame: nothing is counted from the events.
+			const uint32 M = S.members[0];
+			V.Marks = {World.soldierImmobilised(M), World.soldierDisarmed(M), ShakenTicksLeft(Now, World.soldierShakenUntil(M))};
+			if (CVarVehicleMarksTest.GetValueOnGameThread() != 0)
+			{
+				V.Marks = {true, true, VehicleMarksTestShakenTicks};
+			}
 		}
 		V.State = SquadState(S.broken, V.Counts);
 		const simcore::SquadMount Mount = World.squadMount(Q);
@@ -606,6 +625,65 @@ void AContentionHUD::DrawStateGlyph(ESquadState State, FVector2D BottomCentre)
 	}
 }
 
+void AContentionHUD::DrawVehicleMarks(const FVehicleMarks& Marks, FVector2D BottomCentre)
+{
+	if (!Marks.Any())
+	{
+		return;
+	}
+	const float Size = Px(HudSettings->StateGlyphPixels);
+	const float Gap = Px(VehicleMarkGapPixels);
+	const float T = FMath::Max(1.5f, Px(2.f));
+	const int32 Count = (Marks.bImmobilised ? 1 : 0) + (Marks.bDisarmed ? 1 : 0) + (Marks.ShakenTicks > 0 ? 1 : 0);
+	float X = BottomCentre.X - (Count * Size + (Count - 1) * Gap) * 0.5f; // left edge of the next sign
+	const float Bottom = BottomCentre.Y;
+	const float Top = Bottom - Size;
+	const FLinearColor Lost = Lin(HudSettings->BrokenColour);
+	// A dark plate behind each sign: it sits over the battlefield, where thin lines alone get lost.
+	auto Plate = [&] {
+		DrawRect(WithAlpha(Lin(HudSettings->PanelColour), 0.85f), X - 2.f, Top - 2.f, Size + 4.f, Size + 4.f);
+	};
+	auto Strike = [&] { DrawLine(X, Bottom, X + Size, Top, Lost, T); };
+	if (Marks.bImmobilised)
+	{
+		// A track seen from the side: a long loop with its wheels, struck out.
+		Plate();
+		const float Y0 = Top + Size * 0.35f;
+		const float Y1 = Bottom - Size * 0.1f;
+		DrawBox(FBox2D(FVector2D(X, Y0), FVector2D(X + Size, Y1)), White, 1.f);
+		for (int32 Wheel = 0; Wheel < 3; ++Wheel)
+		{
+			const float Cx = X + Size * (0.2f + 0.3f * Wheel);
+			DrawRect(White, Cx - 1.f, (Y0 + Y1) * 0.5f - 1.f, 2.f, 2.f);
+		}
+		Strike();
+		X += Size + Gap;
+	}
+	if (Marks.bDisarmed)
+	{
+		// A gun seen from the side: the breech block and the barrel, struck out.
+		Plate();
+		const float Mid = Top + Size * 0.5f;
+		DrawRect(White, X, Mid - Size * 0.18f, Size * 0.3f, Size * 0.36f);
+		DrawLine(X + Size * 0.3f, Mid, X + Size, Mid, White, T);
+		Strike();
+		X += Size + Gap;
+	}
+	if (Marks.ShakenTicks > 0)
+	{
+		// A zigzag in the suppressed colour: it passes (vehicles.md 8.5: 10 s).
+		Plate();
+		const FLinearColor Colour = Lin(HudSettings->SuppressedColour);
+		const float Mid = Top + Size * 0.5f;
+		const float Step = Size / 4.f;
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const float Y0 = Mid + (K % 2 == 0 ? Size * 0.3f : -Size * 0.3f);
+			DrawLine(X + Step * K, Y0, X + Step * (K + 1), 2.f * Mid - Y0, Colour, T);
+		}
+	}
+}
+
 // --- Icons (hud.md 7.1) --------------------------------------------------------------------------------------------
 
 void AContentionHUD::DrawDiamond(const FBox2D& R, const FLinearColor& Fill, const FLinearColor& Line, float Thickness)
@@ -760,12 +838,14 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		DrawStrength(Q, Bottom.X, Bottom.Y + Px(2.f), 1.f);
 		const float GlyphBottom = Rect.Min.Y - Px(3.f);
 		DrawStateGlyph(Q.State, FVector2D(Bottom.X, GlyphBottom));
+		DrawVehicleMarks(Q.Marks, FVector2D(Bottom.X, GlyphBottom)); // a vehicle has no state glyph: the same place
 		if (Q.bHover)
 		{
 			DrawBox(FBox2D(Rect.Min - 1.f, Rect.Max + 1.f), White, 1.f);
 			const FString& Name = Names[Q.Index].Name;
 			const FVector2D Size = TextSizePx(Name, HudSettings->NamePixels);
-			const float NameBottom = GlyphBottom - (Q.State == ESquadState::Ok ? 0.f : Px(HudSettings->StateGlyphPixels + 2.f));
+			const float NameBottom = GlyphBottom
+				- (Q.State == ESquadState::Ok && !Q.Marks.Any() ? 0.f : Px(HudSettings->StateGlyphPixels + 2.f));
 			DrawTextPx(Name, Bottom.X - Size.X * 0.5f, NameBottom - Size.Y, HudSettings->NamePixels, White);
 		}
 		FContentionHudHit Hit;
@@ -916,7 +996,8 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	TArray<FString> Parts;
 	if (Q.bVehicle)
 	{
-		Parts.Add(TEXT("—")); // vehicles are not suppressible (combat.md 4)
+		// Vehicles are not suppressible (combat.md 4): their damage marks instead (#151), or a dash.
+		Parts.Add(Q.Marks.Any() ? VehicleMarksText(Q.Marks) : FString(TEXT("—")));
 	}
 	else
 	{
@@ -934,7 +1015,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		}
 	}
 	DrawTextPx(FString::Join(Parts, TEXT(" · ")), Left + StateWidth + Px(ColumnGapPixels), Y, HudSettings->TextPixels,
-		WithAlpha(White, 0.8f));
+		Q.Marks.Any() ? Lin(HudSettings->BrokenColour) : WithAlpha(White, 0.8f));
 	Y += Px(CardRowPixels);
 
 	// 4. order label (or the mount label, transport.md 13), fire mode.
@@ -994,6 +1075,9 @@ void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
 	DrawUnitFrame(FBox2D(FrameAt, FrameAt + Frame), Glyphs[Q.Index], Names[Q.Index].Short, Colour);
 	DrawStateGlyph(Q.State, FVector2D(Card.Max.X - Pad - Px(HudSettings->StateGlyphPixels * 0.6f),
 								 Card.Min.Y + Pad + Px(HudSettings->StateGlyphPixels)));
+	// A vehicle's marks along the card's top edge, right of the frame (it has no state glyph there).
+	DrawVehicleMarks(Q.Marks, FVector2D((FrameAt.X + Frame.X + Card.Max.X) * 0.5f,
+								   Card.Min.Y + Pad + Px(HudSettings->StateGlyphPixels)));
 	DrawStrength(Q, Card.GetCenter().X, FrameAt.Y + Frame.Y + Px(5.f), 1.f);
 	const FString MountWord = MountLabel(Q.Mount, Q.Aboard, Q.Living, FString(), true);
 	const FString Word = MountWord.IsEmpty() ? OrderWord(Q.Order, HudSettings->ContactHaltTicks) : MountWord;

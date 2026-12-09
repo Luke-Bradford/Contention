@@ -121,6 +121,15 @@ private:
 		uint32 Seed = 0; // the blast's cosmetic seed: the decal's yaw
 	};
 
+	// A brewed-up vehicle (#151): flames and a smoke column from Start for Config.BrewUp.BurnS.
+	struct FBurning
+	{
+		FVector At = FVector::ZeroVector; // the hull's roof
+		float Start = 0.f;
+		float EmittedTo = 0.f; // age up to which flames and smoke have been emitted
+		FRandomStream Random;
+	};
+
 	struct FView
 	{
 		FVector Location = FVector::ZeroVector;
@@ -147,6 +156,8 @@ private:
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
+	void EmitBurning(float Now);
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
 	void AddTracer(const FVector& From, const FVector& To, float Born, float Arrive, float LengthCm, float WidthCm,
 		const FLinearColor& Colour, uint32 Effect);
@@ -184,6 +195,7 @@ private:
 	TArray<FTracer> Tracers;
 	TArray<FLight> LightRequests;
 	TArray<FShake> Shakes;
+	TArray<FBurning> Burning;
 	TArray<FScheduledDecal> PendingDecals;
 	TArray<FLive> Live[static_cast<int32>(EPool::None)];
 	TMap<uint32, float> CloudRadius; // smoke cloud id -> drawn radius (m), eased (6)
@@ -193,4 +205,6 @@ private:
 	bool bReady = false;
 	// Tallies for the summary line.
 	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
+	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
+	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0;
 };

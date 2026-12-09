@@ -18,6 +18,9 @@ namespace
 // real time instead of freezing the game trying to catch up.
 constexpr int32 MaxStepsPerFrame = 10;
 constexpr double TickSeconds = static_cast<double>(simcore::kTickSeconds);
+// simcore::VehicleOutcome by value, as combat_rules.json names them (log lines only).
+constexpr const TCHAR* VehicleOutcomeNames[simcore::kVehicleOutcomeCount] = {
+	TEXT("no_effect"), TEXT("shaken"), TEXT("mobility"), TEXT("firepower"), TEXT("knocked_out"), TEXT("brewed_up")};
 } // namespace
 
 bool UContentionSimSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -184,6 +187,12 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingMatchEvents.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
+	for (uint32& Count : VehicleOutcomes)
+	{
+		Count = 0;
+	}
+	CrewBailOuts = 0;
+	CrewMenOut = 0;
 	LastShotAt.Reset();
 	Fog.Reset();
 	StepTiming.Reset();
@@ -279,6 +288,30 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				AddMatchEvent(E);
 				LogMatchEnd();
 				break;
+			// Vehicle damage (#151, vehicles.md 8.5 and 8.6): to the HUD's feed, counted, and logged so a run's
+			// events can be read from its log.
+			case simcore::CombatEventType::VehicleDamaged:
+				if (static_cast<size_t>(E.outcome) < simcore::kVehicleOutcomeCount && E.target < Sim->soldierCount())
+				{
+					++VehicleOutcomes[static_cast<size_t>(E.outcome)];
+					const simcore::Vec2 At = Sim->soldierPosition(E.target);
+					UE_LOG(LogContention, Display, TEXT("Vehicle damage: soldier %u (player %u) at (%.0f, %.0f) %s (tick %u)"),
+						E.target, static_cast<uint32>(Sim->soldierOwner(E.target)), static_cast<double>(At.x),
+						static_cast<double>(At.y), VehicleOutcomeNames[static_cast<size_t>(E.outcome)], Stepped);
+				}
+				AddMatchEvent(E);
+				break;
+			case simcore::CombatEventType::CrewBailed:
+			{
+				++CrewBailOuts;
+				CrewMenOut += E.survived;
+				const FString As =
+					E.squad == simcore::kNoSquad ? FString(TEXT("no crew squad")) : FString::Printf(TEXT("squad %u"), E.squad);
+				UE_LOG(LogContention, Display, TEXT("Crew bail-out: vehicle %u, %u out, %s (tick %u)"), E.target, E.survived,
+					*As, Stepped);
+				AddMatchEvent(E);
+				break;
+			}
 			// Transport (transport.md 11): logged until the toast feed (#140) shows PassengersHit.
 			case simcore::CombatEventType::Mounted:
 				UE_LOG(LogContention, Display, TEXT("Transport: squad %u is aboard carrier %u (tick %u)"), E.squad,
@@ -322,12 +355,22 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 void UContentionSimSubsystem::AddMatchEvent(const simcore::CombatEvent& E)
 {
 	// Bounded: if nothing reads the queue (no HUD, or its config is invalid) it must not grow for the whole match. The
-	// HUD reads it every frame, and a match has only a handful of these, so the cap never drops one in play.
+	// HUD reads it every frame, and a frame's steps give a few of these at most, so the cap never drops one in play.
 	if (PendingMatchEvents.Num() >= MaxPendingMatchEvents)
 	{
 		PendingMatchEvents.RemoveAt(0);
 	}
 	PendingMatchEvents.Add(E);
+}
+
+FString UContentionSimSubsystem::VehicleDamageSummary() const
+{
+	FString Line = TEXT("Vehicle damage:");
+	for (size_t O = 1; O < simcore::kVehicleOutcomeCount; ++O) // 0 is no_effect: never sent
+	{
+		Line += FString::Printf(TEXT("%s %u %s"), O == 1 ? TEXT("") : TEXT(","), VehicleOutcomes[O], VehicleOutcomeNames[O]);
+	}
+	return Line + FString::Printf(TEXT("; %u crew bail-outs, %u men out"), CrewBailOuts, CrewMenOut);
 }
 
 bool UContentionSimSubsystem::IsMatchOver() const
