@@ -356,8 +356,9 @@ allow ± 1 for float accumulation; rates use 20,000 trials and the tolerance giv
 - **T-HE-7 (suppression):** §6.2's column, all halted, one impact at (20, 1): suppression values 19.43,
   17.09, 14.26, 11.41, 8.56 at the five distances (± 0.01, by symmetry the pairs equal); every member's
   `lastThreat` = I. Same with a direct-HE shot: `lastThreat` = the shooter.
-- **T-HE-8 (vehicles):** a tank of the test's own data (top armour 2; the real MBTs are 4 since #530, `vehicles.md` §11) at I: over 20,000 impacts of `mortar_81` (he_pen 3, m = 1),
-  `Penetration` / `Hit` = 0.5 ± 0.01. MBT 2.5 m from I: no `Hit`, `VehicleDamaged`
+- **T-HE-8 (vehicles):** a tank of the test's own data (top armour 2; the real MBTs are 4 since #530,
+  `vehicles.md` §11) at I: over 20,000 impacts of `mortar_81` (he_pen 3, m = 1), `Penetration` / `Hit` =
+  0.5 ± 0.01. MBT 2.5 m from I: no `Hit`, `VehicleDamaged`
   (shaken) every impact. 4 m: nothing.
 - **T-HE-9 (direct HE):** MBT with `cannon_120` and an enemy soldier 600 m east, calm: every `Impact` is
   within 2 m (x) and 1 m (y) of the soldier; `Shot` and `Impact` per shot; no `CoverHit`. The same MBT

@@ -1286,7 +1286,7 @@ the table (the log cannot tell them from a tank gun's bounce).
 **Against the intended level: met.** Target: mortars cause **at most 15 %** of MBT losses in the slice
 (tank guns, missiles and rockets the rest), on 1,200 seeds. Measured 9.3 % (93 of 995; 8.0 % and 10.7 %
 on the two sets); 34.1 % before. Not over-corrected: 11 % of roof hits still kill and 8 % cripple, and
-and every one of the 832 at least shakes the crew or takes hp.
+every one of the 832 at least shakes the crew or takes hp.
 
 **The slice stays inside 40 / 60.** ADC 553 of 1,199 decided (46.1 %; the bound is 480 wins, so 73 above
 it), from 568 (47.4 %): 15 wins fewer, under one standard deviation of a 1,200-seed reading (17 wins).
