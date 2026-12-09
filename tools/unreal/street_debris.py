@@ -175,12 +175,16 @@ def hide_block_rubble():
     return done
 
 
-def spawn_bays(meshes, bays):
+def bay_materials(bays):
+    """{state: material} for the states of bays: one tinted material of the state's baked textures each."""
+    return {state: tinted_material(f"{BAY_MATERIAL}_{state}", BAY_MESHES[state], BAY_TINT)
+            for state in sorted({bay[0] for bay in bays})}
+
+
+def spawn_bays(meshes, bays, mats):
     """Stand each facade bay on its face: (state, x, y, nx, ny) is the foot of the wall in sim metres and the unit normal
     of the way it faces. The mesh's front is its -Y (its heap and its torn floors are +Y, behind the wall), so it turns
     to put the front along the normal: the interior runs back into the building it is set on. Returns the count."""
-    mats = {state: tinted_material(f"{BAY_MATERIAL}_{state}", BAY_MESHES[state], BAY_TINT)
-            for state in sorted({bay[0] for bay in bays})}   # one material per state, however many bays
     for i, (state, x, y, nx, ny) in enumerate(bays):
         off = BAY_STANDOFF_M[state]
         yaw = math.degrees(math.atan2(nx, ny))   # (sin yaw, -cos yaw) is where the front looks, in world (x, -y)
@@ -220,9 +224,11 @@ def spawn_all(meshes, lines, damage, bays=()):
         k = p["scale"] * mult
         by_mesh.setdefault(name, []).append(_transform(
             p["x"], p["y"], p["z"] - PIECE_SINK_M, p["roll_deg"], p["pitch_deg"], p["yaw_deg"], (k, k, k)))
-    hide_block_rubble()
-    spawn_bays(meshes, bays)
+    # Everything that can fail (the plan, the materials' textures) has run: now the level changes.
+    bay_mats = bay_materials(bays)
     spill_mat = tinted_material(SPILL_MATERIAL, SPILL, SPILL_TINT) if SPILL in by_mesh else None
+    hide_block_rubble()
+    spawn_bays(meshes, bays, bay_mats)
     for name, transforms in sorted(by_mesh.items()):
         actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
         actor.set_actor_label(f"Debris_{name}")

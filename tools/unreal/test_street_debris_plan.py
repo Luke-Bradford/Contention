@@ -118,6 +118,14 @@ class DebrisPlanTests(unittest.TestCase):
                     continue   # the layout of a bay's own heaps is by hand
                 self.assertGreaterEqual(math.hypot(a["x"] - b["x"], a["y"] - b["y"]), radii * plan.HEAP_GAP - 1e-9)
 
+    def test_the_piece_cap_counts_the_bay_heaps(self):
+        fixed = plan.bay_pieces([("collapsed", 5.0, 30.0, 1.0, 0.0)])
+        old = plan.MAX_PIECES
+        plan.MAX_PIECES = len(fixed) - 1
+        self.addCleanup(setattr, plan, "MAX_PIECES", old)
+        with self.assertRaisesRegex(plan.PlanError, "pieces: at most"):
+            plan.pieces(KERB, [], fixed=fixed)
+
     def test_bad_bays_are_refused(self):
         for bad in ([("ruined", 0, 0, 1, 0)], [("gutted", 0, 0, 2, 0)], [("gutted", float("nan"), 0, 1, 0)], [("gutted", 0)]):
             with self.assertRaises(plan.PlanError):
