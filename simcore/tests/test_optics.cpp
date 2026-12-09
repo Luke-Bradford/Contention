@@ -380,7 +380,8 @@ DataLoadResult loadWith(const std::string& rules) {
     DataLoadResult r;
     const std::string dir = std::string(CONTENTION_DATA_DIR) + "/";
     for (const auto& [name, parse] :
-         {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv}}) {
+         {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
+          std::pair{"mobility.csv", &parseMobilityCsv}}) { // #97: vehicles need their chassis rows
         std::ifstream in(dir + name, std::ios::binary);
         REQUIRE(in);
         std::ostringstream ss;

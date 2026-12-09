@@ -26,17 +26,7 @@
 
 namespace simcore {
 
-// How a chassis drives. Placeholder numbers live in WorldConfig until they move to data (#79).
-struct ChassisParams {
-    Scalar maxSpeed = 0;      // metres per second, forward
-    Scalar accel = 0;         // metres per second squared
-    Scalar decel = 0;         // metres per second squared (braking)
-    Scalar turnRate = 0;      // tracked: radians per second the hull yaws, at any speed including 0
-    Scalar minTurnRadius = 0; // wheeled: metres, yaw rate = speed / radius. 0 = tracked (uses turnRate)
-    // Tracked only: pivot in place when the cosine of the angle to the goal is below this
-    // (0.7071 = more than 45 degrees off the nose).
-    Scalar pivotCos = Scalar(0.7071);
-};
+// ChassisParams (how a chassis drives) is in data.h, with the table that loads it (#97).
 
 // Kinematic state of one vehicle. `heading` is a unit vector.
 struct VehicleState {
@@ -44,11 +34,6 @@ struct VehicleState {
     Vec2 heading{0, 1};
     Scalar speed = 0; // metres per second along the heading, never negative (no reversing yet)
 };
-
-// Which ground mobility class a unit class moves as, or nullopt for units that do not drive (infantry,
-// engineers on foot, and air units, which get their own mover later). Interim mapping by class until
-// units.csv carries a mobility column (#79).
-std::optional<Mobility> vehicleMobility(UnitClass c);
 
 // Turn unit vector `h` toward unit vector `dir` by at most `maxAngle` radians (0 <= maxAngle <= 0.5; <= 0
 // leaves `h` alone). Within one step it returns `dir` exactly. Vehicle hulls use it, and so does a
@@ -59,7 +44,8 @@ Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle);
 // maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, and either minTurnRadius > 0 (wheeled) or turnRate > 0
 // (tracked). stepVehicle() leaves an invalid chassis standing still (speed 0, never arrives) and
 // stoppingDistance() returns 0 for it, so bad numbers can never put inf or NaN into the state. A World
-// never gets that far: worldConfigError() (world.h, #96) refuses a config with such a chassis.
+// never gets that far: the mobility.csv loader refuses such a wheeled or tracked row, and
+// worldConfigError() (world.h, #96) refuses tables whose driving units have one.
 bool chassisValid(const ChassisParams& chassis);
 
 // Distance needed to brake from `speed` to a stop.

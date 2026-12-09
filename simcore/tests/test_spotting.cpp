@@ -21,12 +21,12 @@ const char* kWeapons =
     "rifle,Test Rifle,small_arms,400,60,0.5,0.5,1,0,0,1\n";
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "watcher,a,Watcher,infantry,recon,1,1,6,5,0,0,0,0,,1,x\n"         // 0: unarmed eyes
-                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle,1,x\n"  // 1
-                     "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x\n"          // 2: unarmed, tough
-                     "section,a,Section,infantry,rifle,4,1000,6,5,0,0,0,0,rifle,1,x\n" // 3
-                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x\n";                 // 4: air
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "watcher,a,Watcher,infantry,recon,1,1,6,5,0,0,0,0,,1,x,foot\n"        // 0: unarmed eyes
+                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle,1,x,foot\n" // 1
+                     "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x,foot\n" // 2: unarmed, tough
+                     "section,a,Section,infantry,rifle,4,1000,6,5,0,0,0,0,rifle,1,x,foot\n" // 3
+                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x,air\n";                  // 4: air
 
 enum : std::uint32_t { Watcher, Rifleman, Dummy, Section, Uav };
 
@@ -41,6 +41,7 @@ DataTables makeTables() {
     DataLoadResult r;
     parseWeaponsCsv(kWeapons, "w", r);
     parseUnitsCsv(kUnits, "u", r);
+    parseTestMobility(r);
     parseCombatRulesJson(repoCombatRules(), "combat_rules.json", r);
     REQUIRE(r.ok());
     return r.tables;

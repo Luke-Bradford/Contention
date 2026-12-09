@@ -37,18 +37,18 @@ const char* kWeapons =
     "mortar_120_guided,GM-120 guided mortar,he,8000,4,0.80,0.70,25,0,6,9\n"; // 4: as data/weapons.csv
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x\n"         // 0
-                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"                      // 1
-                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x\n"                       // 2
-                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"          // 3
-                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                            // 4: top 2
-                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x\n"                         // 5: top 4
-                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x\n"               // 6
-                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x\n"                 // 7
-                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x\n"             // 8
-                     "guided,a,Guided,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_120_guided,1,x\n" // 9
-                     "tough,a,Tough,mbt,mbt,1,1000000,60,40,10,6,4,2,,1,x\n";                     // 10: top 2
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "mortar,a,Mortar,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_81,1,x,foot\n" // 0
+                     "man,a,Man,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"              // 1
+                     "nine,a,Nine,infantry,rifle,9,1000,6,5,0,0,0,0,,1,x,foot\n"               // 2
+                     "rifles,a,Rifles,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x,foot\n"  // 3
+                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x,tracked\n"                 // 4: top 2
+                     "heavy,a,Heavy,mbt,mbt,1,1000,60,40,10,6,4,4,,1,x,tracked\n"              // 5: top 4
+                     "frail,a,Frail,infantry,rifle,4,1,6,5,0,0,0,0,mortar_81,1,x,foot\n"       // 6
+                     "tank,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,cannon_120,1,x,tracked\n"      // 7
+                     "gl,a,Grenadiers,infantry,rifle,4,1000,6,5,0,0,0,0,agl_40,1,x,foot\n"     // 8
+                     "guided,a,Guided,infantry,mortar,4,1000,6,5,0,0,0,0,mortar_120_guided,1,x,foot\n" // 9
+                     "tough,a,Tough,mbt,mbt,1,1000000,60,40,10,6,4,2,,1,x,tracked\n"; // 10: top 2
 
 enum : std::uint32_t {
     Mortar,
@@ -77,6 +77,7 @@ const DataTables& tables() {
         DataLoadResult out;
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
+        parseTestMobility(out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
         return out;
     }();

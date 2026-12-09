@@ -91,9 +91,14 @@ TEST_CASE("world: soldiers move no faster than their speed") {
 
 namespace {
 
-// One hand-built unit row (no weapons, no combat rules needed).
+// One hand-built unit row (no weapons, no combat rules needed) with the test mobility table's chassis; its
+// mobility follows its class (tank tracked, truck wheeled, helicopter air, else foot).
 DataTables oneUnit(UnitClass unitClass, std::int32_t size, Scalar speedOffroadKmh = 36) {
+    DataLoadResult loaded;
+    parseTestMobility(loaded);
+    REQUIRE(loaded.ok());
     DataTables t;
+    t.chassis = loaded.tables.chassis;
     UnitDef u;
     u.id = "probe";
     u.faction = "a";
@@ -103,6 +108,10 @@ DataTables oneUnit(UnitClass unitClass, std::int32_t size, Scalar speedOffroadKm
     u.hp = 1;
     u.speedRoadKmh = 60;
     u.speedOffroadKmh = speedOffroadKmh;
+    u.mobility = unitClass == UnitClass::Mbt          ? std::optional(Mobility::Tracked)
+                 : unitClass == UnitClass::Truck      ? std::optional(Mobility::Wheeled)
+                 : unitClass == UnitClass::Helicopter ? std::nullopt
+                                                      : std::optional(Mobility::Foot);
     t.units.push_back(u);
     return t;
 }
@@ -209,55 +218,66 @@ TEST_CASE("world #96: worldConfigError names what it refuses, and accepts the ed
         CHECK_FALSE(World::create(c).has_value()); // no error wanted: still refused
         CHECK(World(c).configError() == why);
     };
-    SUBCASE("chassis") {
-        WorldConfig c;
-        SUBCASE("tracked cannot steer") {
-            c.tracked.turnRate = 0;
+    // #97: the chassis is the unit's row of mobility.csv (DataTables::chassis).
+    SUBCASE("a tracked unit's chassis") {
+        DataTables t = oneUnit(UnitClass::Mbt, 1);
+        ChassisParams& c = t.chassis[static_cast<std::size_t>(Mobility::Tracked)];
+        SUBCASE("cannot steer") {
+            c.turnRate = 0;
         }
-        SUBCASE("tracked accel 0") {
-            c.tracked.accel = 0;
+        SUBCASE("accel 0") {
+            c.accel = 0;
         }
-        SUBCASE("tracked decel negative") {
-            c.tracked.decel = -1;
+        SUBCASE("decel negative") {
+            c.decel = -1;
         }
-        SUBCASE("tracked accel NaN") {
-            c.tracked.accel = kNaN;
+        SUBCASE("accel NaN") {
+            c.accel = kNaN;
         }
-        SUBCASE("tracked turn rate infinite") {
-            c.tracked.turnRate = kInf;
+        SUBCASE("turn rate infinite") {
+            c.turnRate = kInf;
         }
-        SUBCASE("tracked negative radius") {
-            c.tracked.minTurnRadius = -1;
+        SUBCASE("negative radius") {
+            c.minTurnRadius = -1;
         }
-        SUBCASE("tracked pivot cosine NaN") {
-            c.tracked.pivotCos = kNaN;
+        SUBCASE("pivot cosine NaN") {
+            c.pivotCos = kNaN;
         }
-        refused(c, "WorldConfig::tracked");
+        SUBCASE("no mobility table at all") {
+            t.chassis = {};
+        }
+        refused({.data = &t}, "unit 'probe': its mobility has no usable chassis");
     }
-    SUBCASE("wheeled chassis") {
-        WorldConfig c;
+    SUBCASE("a wheeled unit's chassis") {
+        DataTables t = oneUnit(UnitClass::Truck, 1);
+        ChassisParams& c = t.chassis[static_cast<std::size_t>(Mobility::Wheeled)];
         SUBCASE("no radius, no rate") {
-            c.wheeled.minTurnRadius = 0;
+            c.minTurnRadius = 0;
         }
         SUBCASE("decel 0") {
-            c.wheeled.decel = 0;
+            c.decel = 0;
         }
         SUBCASE("accel infinite") {
-            c.wheeled.accel = kInf;
+            c.accel = kInf;
         }
         SUBCASE("radius NaN") {
-            c.wheeled.minTurnRadius = kNaN;
+            c.minTurnRadius = kNaN;
         }
         SUBCASE("negative turn rate") {
-            c.wheeled.turnRate = -1;
+            c.turnRate = -1;
         }
-        refused(c, "WorldConfig::wheeled");
+        refused({.data = &t}, "unit 'probe': its mobility has no usable chassis");
     }
-    SUBCASE("a placeholder top speed in the config is not judged: units set it") {
-        WorldConfig c;
-        c.tracked.maxSpeed = -5;
-        c.wheeled.maxSpeed = kNaN;
-        CHECK(worldConfigError(c).empty());
+    SUBCASE("a chassis row no unit drives is not judged") {
+        DataTables tank = oneUnit(UnitClass::Mbt, 1);
+        tank.chassis[static_cast<std::size_t>(Mobility::Wheeled)] = {}; // nobody is wheeled here
+        tank.chassis[static_cast<std::size_t>(Mobility::Foot)].accel = kNaN;
+        CHECK(worldConfigError({.data = &tank}).empty());
+        for (const UnitClass cls : {UnitClass::Infantry, UnitClass::Helicopter}) { // foot and air: no chassis
+            DataTables t = oneUnit(cls, 1);
+            t.chassis = {};
+            CHECK(worldConfigError({.data = &t}).empty());
+        }
     }
     SUBCASE("vehicle arrive radius") {
         WorldConfig c;
@@ -316,9 +336,11 @@ TEST_CASE("world #96: World::create builds a working World from a good config") 
 // Lead ruling on #96: an inert World takes 1,000 steps and every kind of command and ends exactly as it
 // began.
 TEST_CASE("world #96: an inert World ignores every command kind and 1,000 steps: same stateHash, tick 0") {
-    const DataTables t = oneUnit(UnitClass::Mbt, 1);
-    WorldConfig cfg{.seed = 11, .data = &t};
-    cfg.tracked.turnRate = 0; // a tracked chassis that cannot steer
+    DataTables t = oneUnit(UnitClass::Mbt, 1);
+    const Scalar turnRate = t.chassis[static_cast<std::size_t>(Mobility::Tracked)].turnRate;
+    t.chassis[static_cast<std::size_t>(Mobility::Tracked)].turnRate =
+        0; // a tracked chassis that cannot steer
+    const WorldConfig cfg{.seed = 11, .data = &t};
     World w(cfg);
     REQUIRE_FALSE(w.configError().empty());
     const std::uint64_t before = w.stateHash();
@@ -347,7 +369,7 @@ TEST_CASE("world #96: an inert World ignores every command kind and 1,000 steps:
     CHECK(w.replay().commands.empty());
     CHECK(w.events().empty());
     // The same config without the fault does run the same commands (the check above is not vacuous).
-    cfg.tracked.turnRate = Scalar(0.5);
+    t.chassis[static_cast<std::size_t>(Mobility::Tracked)].turnRate = turnRate;
     World good(cfg);
     good.submit(spawnTyped(0, {0, 0}, 0));
     good.stepN(3);

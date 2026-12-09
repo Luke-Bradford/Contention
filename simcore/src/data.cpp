@@ -68,6 +68,18 @@ static_assert(std::size(kTerrainClasses) == kTerrainClassCount, "every TerrainCl
 constexpr std::pair<std::string_view, Mobility> kMobilities[] = {
     {"foot", Mobility::Foot}, {"wheeled", Mobility::Wheeled}, {"tracked", Mobility::Tracked}};
 static_assert(std::size(kMobilities) == kMobilityCount, "every Mobility needs a spelling");
+// units.csv `mobility` (vehicles.md 2.2): the three grid types, and `air`, which is not a ground mover and
+// so has no Mobility value.
+constexpr std::pair<std::string_view, std::optional<Mobility>> kUnitMobilities[] = {
+    {"foot", Mobility::Foot},
+    {"wheeled", Mobility::Wheeled},
+    {"tracked", Mobility::Tracked},
+    {"air", std::nullopt}};
+// mobility.csv ranges, as data/schema/mobility.schema.json (vehicles.md 2.1, 4.6).
+constexpr Scalar kMaxChassisAccel = 20;
+constexpr Scalar kMaxTurnRateDegS = 180;
+constexpr Scalar kMaxTurnRadiusM = 100;
+constexpr Scalar kMinPivotAngleDeg = 10, kMaxPivotAngleDeg = 90;
 static_assert(std::size(kUnitClasses) == kUnitClassCount, "every UnitClass needs a spelling");
 
 constexpr std::pair<std::string_view, CoverClass> kCoverClasses[] = {
@@ -147,9 +159,16 @@ constexpr std::string_view kUnitColumns[] = {"id",
                                              "weapons",
                                              "cost",
                                              "reference_class",
-                                             "role"};
+                                             "role",
+                                             "mobility"};
 constexpr std::string_view kTerrainColumns[] = {"class", "mult_foot", "mult_wheeled", "mult_tracked"};
-constexpr std::string_view kMobilityColumns[] = {"id", "max_grade_pct"};
+constexpr std::string_view kMobilityColumns[] = {"id",
+                                                 "max_grade_pct",
+                                                 "accel_ms2",
+                                                 "decel_ms2",
+                                                 "turn_rate_degs",
+                                                 "min_turn_radius_m",
+                                                 "pivot_angle_deg"};
 constexpr std::string_view kFormationColumns[] = {"id",          "side_spacing_m",  "back_spacing_m",
                                                   "lead_s",      "pace_band_m",     "hurry_factor",
                                                   "ease_factor", "turn_rate_deg_s", "reslot_deg"};
@@ -461,6 +480,19 @@ void parseUnitsCsv(std::string_view text, std::string_view file, DataLoadResult&
         u.cost = row.integer(13);
         u.referenceClass = row.text(14);
         u.role = row.oneOf(15, kUnitRoles);
+        u.mobility = row.oneOf(16, kUnitMobilities);
+        // vehicles.md 2.2, as the schema: men walk, aircraft fly, every other class is a ground vehicle. The
+        // World relies on it (a squad of men must not get the vehicle mover).
+        if (row.ok()) {
+            const bool foot = u.unitClass == UnitClass::Infantry || u.unitClass == UnitClass::Engineer;
+            const bool air = u.unitClass == UnitClass::Helicopter || u.unitClass == UnitClass::Drone;
+            if (foot && u.mobility != Mobility::Foot)
+                row.fail(16, "class '" + row.text(3) + "' must be foot");
+            else if (air && u.mobility.has_value())
+                row.fail(16, "class '" + row.text(3) + "' must be air");
+            else if (!foot && !air && !u.drives())
+                row.fail(16, "class '" + row.text(3) + "' must be wheeled or tracked");
+        }
         if (!row.ok()) return;
         if (out.tables.unitIndex(u.id)) {
             out.errors.push_back(at(file, lineNo) + "duplicate id '" + u.id + "'");
@@ -506,6 +538,54 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
     parseTable(text, file, kMobilityColumns, out.errors, [&](RowReader& row, std::size_t lineNo) {
         const Mobility m = row.oneOf(0, kMobilities);
         const Scalar grade = row.number(1);
+        // vehicles.md 2.1 (#97): the chassis numbers. Ranges and per-type rules as the schema; they are also
+        // what the mover needs (chassisValid(): a rate or radius of 0 would divide by zero), and the mover
+        // reads minTurnRadius > 0 as "wheeled", so a column that does not apply must be 0.
+        const Scalar accel = row.number(2), decel = row.number(3), turnDegS = row.number(4);
+        const Scalar radius = row.number(5), pivotDeg = row.number(6);
+        if (row.ok()) {
+            const auto range = [&](std::size_t col, Scalar v, Scalar max) {
+                if (!(v >= 0 && v <= max)) row.fail(col, "must be between 0 and " + std::to_string(int(max)));
+            };
+            range(2, accel, kMaxChassisAccel);
+            range(3, decel, kMaxChassisAccel);
+            range(4, turnDegS, kMaxTurnRateDegS);
+            range(5, radius, kMaxTurnRadiusM);
+            range(6, pivotDeg, kMaxPivotAngleDeg);
+        }
+        if (row.ok()) {
+            const auto zero = [&](std::size_t col, Scalar v) {
+                if (v != 0) row.fail(col, "must be 0 for " + row.text(0));
+            };
+            const auto positive = [&](std::size_t col, Scalar v) {
+                if (!(v > 0)) row.fail(col, "must be greater than 0 for " + row.text(0));
+            };
+            switch (m) {
+            case Mobility::Foot: // infantry do not use the vehicle mover: nothing to tune
+                zero(2, accel);
+                zero(3, decel);
+                zero(4, turnDegS);
+                zero(5, radius);
+                zero(6, pivotDeg);
+                break;
+            case Mobility::Wheeled:
+                positive(2, accel);
+                positive(3, decel);
+                zero(4, turnDegS);
+                positive(5, radius);
+                zero(6, pivotDeg);
+                break;
+            case Mobility::Tracked:
+                positive(2, accel);
+                positive(3, decel);
+                positive(4, turnDegS);
+                zero(5, radius);
+                if (!(pivotDeg >= kMinPivotAngleDeg))
+                    row.fail(6, "must be between " + std::to_string(int(kMinPivotAngleDeg)) + " and " +
+                                    std::to_string(int(kMaxPivotAngleDeg)) + " for tracked");
+                break;
+            }
+        }
         if (!row.ok()) return;
         auto& done = seen[static_cast<std::size_t>(m)];
         if (done) {
@@ -514,6 +594,15 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         }
         done = true;
         out.tables.terrain.maxGradePct[static_cast<std::size_t>(m)] = grade;
+        // 4.6: degrees per second to radians per second, and the pivot angle to its cosine, once, here. The
+        // series is good on 0..90 degrees; only a tracked chassis pivots, the others keep the struct's value.
+        ChassisParams& c = out.tables.chassis[static_cast<std::size_t>(m)];
+        c = ChassisParams{};
+        c.accel = accel;
+        c.decel = decel;
+        c.turnRate = turnDegS * kRadiansPerDegree;
+        c.minTurnRadius = radius;
+        if (m == Mobility::Tracked) c.pivotCos = cosDegreesSeries(pivotDeg);
     });
     checkComplete(seen, kMobilities, file, "id", out.errors);
 }
@@ -1716,7 +1805,7 @@ const AiLevel* AiRules::level(std::string_view name) const {
 }
 
 Scalar cosDegreesSeries(Scalar degrees) {
-    const Scalar x = degrees * (Scalar(3.14159265358979) / Scalar(180));
+    const Scalar x = degrees * kRadiansPerDegree;
     const Scalar x2 = x * x;
     // Horner form of 1 - x^2/2! + x^4/4! - ... + x^12/12!: each factor divides by the next two integers.
     Scalar s = Scalar(1) - x2 / Scalar(132);
@@ -1754,6 +1843,8 @@ std::uint64_t DataTables::contentHash() const {
         h.add(u.hp);
         h.add(u.speedRoadKmh);
         h.add(u.speedOffroadKmh);
+        // #97: 0..2 = Mobility, 3 = air.
+        h.add(u.mobility ? static_cast<std::uint8_t>(*u.mobility) : std::uint8_t(kMobilityCount));
         for (auto a : u.armour)
             h.add(a);
         h.add(static_cast<std::uint64_t>(u.weapons.size()));
@@ -1766,6 +1857,9 @@ std::uint64_t DataTables::contentHash() const {
             h.add(m);
     for (auto g : terrain.maxGradePct)
         h.add(g);
+    for (const ChassisParams& c : chassis) // #97 (maxSpeed is per unit, hashed above as its speed)
+        for (const Scalar x : {c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos})
+            h.add(x);
     for (const auto& row : terrain.featureMultiplier) // #90; featureHeightM is presentation only
         for (auto m : row)
             h.add(m);

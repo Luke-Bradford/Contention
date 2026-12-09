@@ -109,6 +109,10 @@ struct WorldTestAccess {
         w.goalY_[i] = goal.y;
     }
     static void setMoving(World& w, std::uint32_t squad, bool moving) { w.squads_[squad].moving = moving; }
+    // #97: the cost layer soldier i's paths use (World::mobilityOf).
+    static Mobility mobilityOf(const World& w, std::uint32_t i) { return w.mobilityOf(i); }
+    // #97: a soldier's cached "drives" flag alone (a save where it disagrees with his unit row is refused).
+    static void setDrives(World& w, std::uint32_t i, bool drives) { w.drives_[i] = drives ? 1 : 0; }
     // #96: a generic squad through World::spawnSquad itself, without the SpawnSquad command's cap checks:
     // the only way to a World one soldier or one squad past kMaxSoldiers / kMaxSquads (snapshot refusal).
     static void spawnUnchecked(World& w, PlayerId player, Vec2 at, std::uint32_t count) {
@@ -205,6 +209,18 @@ inline TerrainRules openRules() {
         row.fill(Scalar(1));
     r.maxGradePct.fill(Scalar(1000));
     return r;
+}
+
+// #97: a mobility table for tables a test builds from CSV text. A World refuses tables whose vehicles have no
+// usable chassis (worldConfigError()), so every fixture with a wheeled or tracked unit parses this after its
+// units. The numbers are vehicles.md 2.1's (data/mobility.csv; test_data.cpp checks the real file).
+inline constexpr const char* kTestMobilityCsv =
+    "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg\n"
+    "foot,100,0,0,0,0,0\n"
+    "wheeled,40,1.5,5.0,0,9,0\n"
+    "tracked,60,1.2,4.0,20,0,45\n";
+inline void parseTestMobility(DataLoadResult& out) {
+    parseMobilityCsv(kTestMobilityCsv, "mobility.csv", out);
 }
 
 // #96: generic SpawnSquad commands for `player` at `at`, this tick, that bring the World to exactly `total`

@@ -6,6 +6,7 @@
 
 #include "simcore/data.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -22,15 +23,15 @@ const char* kWeapons =
     "half,Half Rifle,small_arms,400,60,1.0,0.0,1,0,0,1\n";  // 5: 100% -> 0% over range
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x\n"       // 0
-                     "blank1,a,Blank,infantry,rifle,1,1,6,5,0,0,0,0,blank,1,x\n"    // 1
-                     "squad,a,Squad,infantry,rifle,9,1,6,5,0,0,0,0,sure;lmg,1,x\n"  // 2
-                     "tank,a,Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,1,x\n"            // 3
-                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x\n"               // 4
-                     "mortar,a,Mortar,infantry,mortar,1,1,5,4,0,0,0,0,mortar,1,x\n" // 5
-                     "half1,a,Half,infantry,rifle,1,1,6,5,0,0,0,0,half,1,x\n"       // 6
-                     "target,a,Target,infantry,rifle,1,3,6,5,0,0,0,0,,1,x\n";       // 7: unarmed, 3 hp
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x,foot\n"       // 0
+                     "blank1,a,Blank,infantry,rifle,1,1,6,5,0,0,0,0,blank,1,x,foot\n"    // 1
+                     "squad,a,Squad,infantry,rifle,9,1,6,5,0,0,0,0,sure;lmg,1,x,foot\n"  // 2
+                     "tank,a,Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,1,x,tracked\n"         // 3
+                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x,air\n"                // 4
+                     "mortar,a,Mortar,infantry,mortar,1,1,5,4,0,0,0,0,mortar,1,x,foot\n" // 5
+                     "half1,a,Half,infantry,rifle,1,1,6,5,0,0,0,0,half,1,x,foot\n"       // 6
+                     "target,a,Target,infantry,rifle,1,3,6,5,0,0,0,0,,1,x,foot\n";       // 7: unarmed, 3 hp
 
 enum : std::uint32_t { Sure, Blank, SquadT, Tank, Uav, MortarT, Half, Target };
 
@@ -39,6 +40,7 @@ const DataTables& tables() {
         DataLoadResult r;
         parseWeaponsCsv(kWeapons, "w", r);
         parseUnitsCsv(kUnits, "u", r);
+        parseTestMobility(r);
         REQUIRE(r.ok());
         return r.tables;
     }();

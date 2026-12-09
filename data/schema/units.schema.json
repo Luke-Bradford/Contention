@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Unit row (data/units.csv). Names are fictional (ADR-0008); values are placeholder balance.",
   "type": "object",
-  "required": ["id", "faction", "name", "class", "role", "size", "hp", "speed_road_kmh", "speed_offroad_kmh", "armour_front", "armour_side", "armour_rear", "armour_top", "weapons", "cost", "reference_class"],
+  "required": ["id", "faction", "name", "class", "role", "size", "hp", "speed_road_kmh", "speed_offroad_kmh", "mobility", "armour_front", "armour_side", "armour_rear", "armour_top", "weapons", "cost", "reference_class"],
   "properties": {
     "id": {"type": "string", "pattern": "^[a-z0-9_]+$"},
     "faction": {"type": "string"},
