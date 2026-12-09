@@ -198,8 +198,9 @@ bool World::transportOrder(const Command& cmd) {
         const std::optional<Vec2> centroid = centroidOf(s);
         if (!centroid) return true; // nobody left to run
         endMission(s, true);
-        startDismount(cmd.squad, ExitOrder::FallBack, clampToMap(fallBackPoint(s, *centroid, std::nullopt)),
-                      MovePace::Fast, s.formation, kNoSquad);
+        startDismount(cmd.squad, ExitOrder::FallBack,
+                      clampToMap(fallBackPoint(s, *centroid, fallBackThreat(s))), MovePace::Fast, s.formation,
+                      kNoSquad);
         return true;
     }
     case CommandType::Garrison:
@@ -270,7 +271,7 @@ void World::beginMountOrder(std::uint32_t si) {
         break;
     case ExitOrder::Move:
         s.pace = s.mountPace;
-        s.fallingBack = false;
+        s.fallingBack = s.broken; // orders.md 6.2: a broken squad's Move is a run
         endMission(s, true);
         orderMove(si, s.mountTarget, s.mountFormation);
         break;
@@ -281,6 +282,7 @@ void World::beginMountOrder(std::uint32_t si) {
         orderMove(si, s.mountTarget, s.formation);
         break;
     case ExitOrder::Run: // combat.md 4.4's fall-back of a squad that broke while dismounting (9)
+        s.fallingBack = true;
         orderMove(si, s.mountTarget, s.formation);
         break;
     case ExitOrder::Garrison:

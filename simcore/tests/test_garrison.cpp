@@ -452,6 +452,7 @@ TEST_CASE("T-BLD-9: a squad that breaks inside runs out through the door toward 
         CHECK(out[3] == t + 30);
         CHECK(w.squadGarrison(0).state == GarrisonState::None);
         CHECK(w.soldierPosition(0).y < Scalar(95)); // running south
+        CHECK(w.squads()[0].fallingBack);           // orders.md 6.2: the stored Run is a run (#121)
     }
     SUBCASE("pinned but not broken stays inside") {
         for (std::uint32_t i = 0; i < 4; ++i)
@@ -460,6 +461,41 @@ TEST_CASE("T-BLD-9: a squad that breaks inside runs out through the door toward 
         CHECK(w.squadGarrison(0).state == GarrisonState::Garrisoned);
         CHECK(w.buildingOccupants(0) == 4);
     }
+}
+
+TEST_CASE("garrison: a broken garrison with no threat is ordered out with a Move: a run, fast, fallingBack") {
+    // orders.md 6.2 rule B (#121), buildings.md 9: no lastThreat, so the break gives no run and the squad
+    // stays; the player's Move is stored as a run (not as the plain Move), whatever pace it asked for.
+    auto r = rig();
+    World& w = *r->world;
+    w.submit(spawn(0, {111, 79}, 4));
+    w.submit(order(CommandType::Garrison, 0, {110, 106}, 1));
+    runUntilGarrisoned(w, 0);
+    w.stepN(20);
+    for (std::uint32_t i = 0; i < 4; ++i)
+        WorldTestAccess::setSuppression(w, i, 85, SuppressionState::Pinned, w.tick(), std::nullopt);
+    w.step();
+    REQUIRE(w.squads()[0].broken);
+    REQUIRE_FALSE(w.squads()[0].hasRunFrom);
+    CHECK(w.squadGarrison(0).state == GarrisonState::Garrisoned); // no run, no exit
+    Command out = order(CommandType::Move, 0, {111, 20}, w.tick());
+    out.pace = MovePace::Careful;
+    w.submit(out);
+    bool ran = false;
+    for (int k = 0; k < 400 && !ran; ++k) {
+        w.step();
+        for (const CombatEvent& e : w.events()) {
+            CHECK(e.type != CombatEventType::Shot);
+            CHECK(e.type != CombatEventType::OrderDropped);
+        }
+        ran = !w.soldierSlot(0) && w.squads()[0].moving;
+    }
+    REQUIRE(ran);
+    CHECK(w.squads()[0].fallingBack);
+    CHECK(w.squads()[0].pace == MovePace::Fast);
+    const Vec2 was = w.soldierPosition(0);
+    w.step();
+    CHECK(length(w.soldierPosition(0) - was) == doctest::Approx(2.4 / 20).epsilon(1e-2));
 }
 
 TEST_CASE("T-BLD-10: the garrison reslots toward a spotted enemy, holds fire while moving, and Faces") {

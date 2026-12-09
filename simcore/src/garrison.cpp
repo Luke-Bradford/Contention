@@ -172,7 +172,7 @@ void World::beginExitOrder(std::uint32_t si) {
         break;
     case ExitOrder::Move:
         s.pace = s.exitPace;
-        s.fallingBack = false;
+        s.fallingBack = s.broken; // orders.md 6.2: a Move the broken filter let through is a run (pace fast)
         orderMove(si, s.exitTarget, s.exitFormation);
         break;
     case ExitOrder::FallBack: // orders.md 6, its point fixed when ordered
@@ -182,6 +182,7 @@ void World::beginExitOrder(std::uint32_t si) {
         orderMove(si, s.exitTarget, s.formation);
         break;
     case ExitOrder::Run: // combat.md 4.4's fall-back of a squad that broke inside (9)
+        s.fallingBack = true;
         orderMove(si, s.exitTarget, s.formation);
         break;
     case ExitOrder::Garrison:
