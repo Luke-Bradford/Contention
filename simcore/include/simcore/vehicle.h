@@ -41,19 +41,21 @@ struct VehicleState {
 Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle);
 
 // Every number is finite, and every rate and the radius used are positive: accel > 0, decel > 0,
-// maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, and either minTurnRadius > 0 (wheeled) or turnRate > 0
-// (tracked). stepVehicle() leaves an invalid chassis standing still (speed 0, never arrives) and
-// stoppingDistance() returns 0 for it, so bad numbers can never put inf or NaN into the state. A World
-// never gets that far: the mobility.csv loader refuses such a wheeled or tracked row, and
-// worldConfigError() (world.h, #96) refuses tables whose driving units have one.
+// maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, maxLateralAccel >= 0 (0 = no cornering limit, #98), and
+// either minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis
+// standing still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never
+// put inf or NaN into the state. A World never gets that far: the mobility.csv loader refuses such a wheeled
+// or tracked row, and worldConfigError() (world.h, #96) refuses tables whose driving units have one.
 bool chassisValid(const ChassisParams& chassis);
 
 // Distance needed to brake from `speed` to a stop.
 Scalar stoppingDistance(Scalar speed, const ChassisParams& chassis);
 
 // Advance one tick toward `goal`. With `stopAtGoal` the vehicle brakes to halt on the goal; without it
-// it keeps its speed through (an intermediate path waypoint). Returns true once the vehicle has stopped
-// within `arriveRadius` of the goal (always false without stopAtGoal).
+// it keeps its speed through (an intermediate path waypoint). While it turns with curvature k > 0 (the
+// wheeled turn plan's choice, or the tracked arc through the goal) the target speed is also at most
+// sqrt(maxLateralAccel / k) (vehicles.md 4.4, #98); a vehicle already faster brakes at `decel`. Returns true
+// once the vehicle has stopped within `arriveRadius` of the goal (always false without stopAtGoal).
 bool stepVehicle(VehicleState& v, const ChassisParams& chassis, Vec2 goal, bool stopAtGoal,
                  Scalar arriveRadius);
 
