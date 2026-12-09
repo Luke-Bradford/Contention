@@ -1,6 +1,7 @@
 // Player orders (#115; docs/design/orders.md). T-ORD-* are the design's acceptance tests (section 10). Unit
 // and weapon rows are written here; the rules are the repository's combat_rules.json. S1 (#118): move paces.
-// S2 (#119): fire modes, Engage and OrderDropped. S3 (#120): Face and Fall back.
+// S2 (#119): fire modes, Engage and OrderDropped. S3 (#120): Face and Fall back. S4 (#121): broken squads and
+// orders (rule B).
 
 #include <doctest/doctest.h>
 
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -441,17 +443,21 @@ TEST_CASE("orders: a replay with every pace and a contact halt reproduces the ma
     CHECK(r.squads()[1].pace == MovePace::Normal);
 }
 
-// Lead ruling (#118): pace is sticky; a broken squad runs at Normal (1.6 m/s, never halts on contact) until
-// #121 makes the run Fast, and the ordered pace is kept for after the rally.
-TEST_CASE("orders: a squad that breaks on a careful move runs at normal pace and keeps its pace") {
-    // B, 200 m north, is spotted from tick 0 (stationary R = 240): A is in contact throughout.
-    World w = makeWorld({{0, {100, 100}, SoldierT}, {1, {100, 300}, DummyT}});
-    REQUIRE(w.spottedBy(0, 1));
-    // A broken squad (already running) given a careful move: it keeps moving, at normal speed, no halt.
-    WorldTestAccess::setSuppression(w, 0, Scalar(85), SuppressionState::Pinned, w.tick(), Vec2{100, 300});
-    WorldTestAccess::setBroken(w, 0, true);
+// Lead ruling (#118, #121): pace is sticky; a broken squad moves by the Fast pace rule (2.4 m/s, never halts
+// on contact) whatever its ordered pace, and the ordered pace is kept for after the rally.
+TEST_CASE("orders: a squad that breaks on a careful move runs fast and keeps its pace") {
+    World w = makeWorld({{0, {100, 100}, SoldierT}, {1, {100, 500}, DummyT}});
+    // A careful move is under way (B is out of sight, so no contact halt); then B appears 100 m away and the
+    // squad breaks (the test hook flips the flag, no run is started).
     w.submit(move(0, 0, w.tick(), {100, 250}, MovePace::Careful));
     w.step();
+    REQUIRE(w.squads()[0].moving);
+    WorldTestAccess::place(w, 1, {100, 200});
+    WorldTestAccess::setSuppression(w, 0, Scalar(85), SuppressionState::Pinned, w.tick(), Vec2{100, 300});
+    WorldTestAccess::setBroken(w, 0, true);
+    for (int n = 0; n < 60 && !w.spottedBy(0, 1); ++n)
+        w.step();
+    REQUIRE(w.spottedBy(0, 1)); // in contact now (a careful squad would have halted)
     REQUIRE(w.squads()[0].broken);
     REQUIRE(w.squads()[0].moving);
     CHECK(w.squads()[0].pace == MovePace::Careful);
@@ -462,9 +468,10 @@ TEST_CASE("orders: a squad that breaks on a careful move runs at normal pace and
         w.step();
         halts += count(w, CombatEventType::ContactHalt);
         CHECK(length(w.soldierPosition(0) - was) ==
-              doctest::Approx(1.6 / 20).epsilon(1e-4)); // normal, not 0.04
+              doctest::Approx(2.4 / 20).epsilon(1e-4)); // fast, not careful (0.04) or normal (0.08)
     }
     CHECK(halts == 0);
+    CHECK(w.squads()[0].pace == MovePace::Careful);
 }
 
 // ---- S2 (#119): fire control, orders.md 4 ----
@@ -1115,6 +1122,263 @@ TEST_CASE("orders: fallingBack is state: in the hash") {
     b.step();
     REQUIRE(a.squads()[0].destination == b.squads()[0].destination);
     CHECK(a.stateHash() != b.stateHash());
+}
+
+// ---- S4 (#121): broken squads and player orders, orders.md 6.2 rule B ----
+
+namespace {
+
+// T-SUP-3's squad: four men (squad 0, soldiers 0-3) at a cell centre, an unarmed enemy 50 m east (squad 1,
+// spotted, in range), every man at 85 and pinned with `threat` as lastThreat (nullopt: none). One step
+// breaks it; with a threat it starts running at once. After this the world is at tick 2.
+struct BrokenSquad {
+    World w;
+    Vec2 home;
+    explicit BrokenSquad(std::optional<Vec2> threat = std::nullopt, bool withThreat = true)
+        : w({.seed = 121, .data = &tables(), .grid = &openGrid()}), home(GameplayGrid::cellCentre(128, 128)) {
+        w.submit(spawn(0, home, Squad4T));
+        w.submit(spawn(1, home + Vec2{50, 0}, DummyT));
+        w.step();
+        const std::optional<Vec2> t =
+            withThreat ? std::optional<Vec2>(threat.value_or(home + Vec2{100, 0})) : std::nullopt;
+        for (std::uint32_t i = 0; i < 4; ++i)
+            WorldTestAccess::setSuppression(w, i, 85, SuppressionState::Pinned, w.tick(), t);
+        w.step();
+    }
+    Vec2 centroid() const {
+        Vec2 sum{};
+        for (std::uint32_t i = 0; i < 4; ++i)
+            sum = sum + w.soldierPosition(i);
+        return sum * Scalar(0.25);
+    }
+    // The leader's distance moved by the next step.
+    Scalar leaderStep() {
+        const Vec2 was = w.soldierPosition(w.squads()[0].leader);
+        w.step();
+        return length(w.soldierPosition(w.squads()[0].leader) - was);
+    }
+};
+
+// SquadRallied for squad 0 in the last step (`count()` reads other events' squad from the shooter).
+bool rallyEvent(const World& w) {
+    return std::any_of(w.events().begin(), w.events().end(), [](const CombatEvent& e) {
+        return e.type == CombatEventType::SquadRallied && e.squad == 0;
+    });
+}
+
+bool firedBy(const World& w, std::uint32_t squad) {
+    return !shotsBy(w, squad).empty();
+}
+
+} // namespace
+
+TEST_CASE("orders: T-ORD-10 a broken squad runs, accepts what keeps it running and drops the rest") {
+    BrokenSquad b;
+    World& w = b.w;
+    REQUIRE(w.squads()[0].broken);
+    REQUIRE(w.squads()[0].hasRunFrom);
+    // The break itself is the run: fast (the pace rule), no fire, fallingBack, the ordered pace untouched.
+    CHECK(w.squads()[0].moving);
+    CHECK(w.squads()[0].fallingBack);
+    CHECK(w.squads()[0].pace == MovePace::Normal);
+    // Every member is pinned, yet the leader moves 0.12 m a tick (2.4 m/s).
+    CHECK(w.soldierSuppressionState(0) == SuppressionState::Pinned);
+    CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+
+    const Vec2 c = b.centroid();
+    const Vec2 runFrom = w.squads()[0].runFrom;
+    const Vec2 towards = (runFrom - c) * (Scalar(1) / length(runFrom - c));
+
+    SUBCASE("a Move toward the threat is dropped and changes nothing") {
+        const Vec2 dest = w.squads()[0].destination;
+        w.submit(move(0, 0, w.tick(), c + Vec2{30, 0}, MovePace::Normal)); // 30 m east: toward
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        CHECK(w.squads()[0].destination == dest);
+        CHECK(w.squads()[0].pace == MovePace::Normal);
+        CHECK(w.squads()[0].fallingBack);
+    }
+    SUBCASE("one metre closer to the threat is dropped, one metre further is a run") {
+        w.submit(move(0, 0, w.tick(), c + towards, MovePace::Normal));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        const Vec2 c2 = b.centroid();
+        w.submit(move(0, 0, w.tick(), c2 - (runFrom - c2) * (Scalar(1) / length(runFrom - c2)) * Scalar(40),
+                      MovePace::Careful));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    }
+    SUBCASE("a Move away is accepted as a run: fast whatever it said, still no Shot") {
+        for (const MovePace asked : {MovePace::Careful, MovePace::Normal, MovePace::Fast}) {
+            CAPTURE(int(asked));
+            w.submit(move(0, 0, w.tick(), b.centroid() + Vec2{-100, 0}, asked));
+            w.step();
+            CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+            CHECK(w.squads()[0].pace == MovePace::Fast);
+            CHECK(w.squads()[0].fallingBack);
+            CHECK(w.squads()[0].moving);
+            CHECK_FALSE(firedBy(w, 0));
+            CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+        }
+    }
+    SUBCASE("Stop, Engage and Face are dropped, one OrderDropped each") {
+        const Vec2 dest = w.squads()[0].destination;
+        w.submit(stop(0, 0, w.tick()));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        CHECK(w.squads()[0].moving);
+        CHECK(w.squads()[0].fallingBack);
+        w.submit(engage(0, 0, w.tick(), 1));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        CHECK(w.squads()[0].focusSquad == kNoSquad);
+        w.submit(face(0, 0, w.tick(), c + Vec2{0, 40}));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+        CHECK(w.squads()[0].moving);
+        CHECK(w.squads()[0].destination == dest);
+    }
+    SUBCASE("FallBack is accepted while broken") {
+        w.submit(fallBack(0, 0, w.tick()));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+        CHECK(w.squads()[0].destination.x < b.centroid().x - 45);
+        CHECK(w.squads()[0].fallingBack);
+    }
+    SUBCASE("SetFireMode HoldFire is stored: after the rally the squad fires nothing") {
+        BrokenSquad twin;
+        w.submit(setFireMode(0, 0, w.tick(), FireMode::HoldFire));
+        w.step();
+        twin.w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+        CHECK(w.squads()[0].fireMode == FireMode::HoldFire);
+        bool rallied = false, twinRallied = false, twinFired = false;
+        for (int n = 0; n < 700; ++n) {
+            w.step();
+            twin.w.step();
+            if (rallied) CHECK_FALSE(firedBy(w, 0));
+            if (twinRallied) twinFired = twinFired || firedBy(twin.w, 0);
+            rallied = rallied || rallyEvent(w);
+            twinRallied = twinRallied || rallyEvent(twin.w);
+        }
+        REQUIRE(rallied);
+        CHECK(twinFired); // the control, with no HoldFire: a target in range is shot at after the rally
+    }
+    SUBCASE("on the rally the run ends: fallingBack and runFrom are cleared") {
+        bool rallied = false;
+        for (int n = 0; n < 700 && !rallied; ++n) {
+            w.step();
+            rallied = rallyEvent(w);
+        }
+        REQUIRE(rallied);
+        CHECK_FALSE(w.squads()[0].broken);
+        CHECK_FALSE(w.squads()[0].fallingBack);
+        CHECK_FALSE(w.squads()[0].hasRunFrom);
+        CHECK_FALSE(w.squads()[0].moving);
+        // ... and the orders work again.
+        w.submit(stop(0, 0, w.tick()));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    }
+}
+
+TEST_CASE("orders: a broken squad's FallBack runs from runFrom, not from the nearest enemy") {
+    // runFrom is 100 m north (y smaller), the enemy 50 m east: away from runFrom is south, from the enemy
+    // west.
+    const Vec2 home = GameplayGrid::cellCentre(128, 128);
+    BrokenSquad b(home + Vec2{0, -100});
+    World& w = b.w;
+    REQUIRE(w.squads()[0].broken);
+    REQUIRE(w.squads()[0].hasRunFrom);
+    // A man now more suppressed than the rest, with a lastThreat 100 m east: rule 1 alone would run west, but
+    // while broken the runFrom comes first (6.2).
+    WorldTestAccess::setSuppression(w, 3, Scalar(99), SuppressionState::Pinned, w.tick(),
+                                    home + Vec2{100, 0});
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    const Vec2 c = b.centroid();
+    CHECK(w.squads()[0].destination.y > c.y + 45);
+    CHECK(std::abs(w.squads()[0].destination.x - c.x) < 4);
+}
+
+TEST_CASE("orders: T-ORD-10 a broken squad with no threat accepts any Move, as a run") {
+    BrokenSquad b(std::nullopt, false);
+    World& w = b.w;
+    REQUIRE(w.squads()[0].broken);
+    CHECK_FALSE(w.squads()[0].hasRunFrom);
+    CHECK_FALSE(w.squads()[0].moving); // no threat, no run: it goes to ground
+    CHECK_FALSE(w.squads()[0].fallingBack);
+    w.submit(move(0, 0, w.tick(), b.centroid() + Vec2{30, 0}, MovePace::Careful));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    CHECK(w.squads()[0].moving);
+    CHECK(w.squads()[0].fallingBack);
+    CHECK(w.squads()[0].pace == MovePace::Fast);
+    CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+    // Stop still goes by the filter.
+    w.submit(stop(0, 0, w.tick()));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+}
+
+TEST_CASE("orders: the broken filter is silent where the order is silent, and does not touch others") {
+    BrokenSquad b;
+    World& w = b.w;
+    REQUIRE(w.squads()[0].broken);
+    // Another player's orders to the broken squad: silently ignored, as T-ORD-11.
+    Command c = stop(1, 0, w.tick());
+    w.submit(c);
+    c = move(1, 0, w.tick(), b.centroid() + Vec2{30, 0}, MovePace::Normal);
+    w.submit(c);
+    // An out-of-range pace is ignored silently, toward the threat or not.
+    w.submit(move(0, 0, w.tick(), b.centroid() + Vec2{30, 0}, static_cast<MovePace>(7)));
+    // A point that cannot be used is refused by the Move rule, once.
+    w.submit(move(0, 0, w.tick(), {std::numeric_limits<Scalar>::quiet_NaN(), 50}, MovePace::Normal));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped) == 1);
+    CHECK(w.squads()[0].fallingBack);
+    // The enemy squad (not broken) takes Stop as ever.
+    w.submit(stop(1, 1, w.tick()));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped) == 0);
+}
+
+TEST_CASE("orders: FallBack uses the most suppressed member's lastThreat (threat rule 1)") {
+    // Not broken: one pinned man (70) whose lastThreat is east; the enemy is north. Rule 1 beats rule 2.
+    World w = makeWorld({{0, {100, 100}, SoldierT}, {1, {100, 180}, DummyT}});
+    REQUIRE(w.spottedBy(0, 1));
+    WorldTestAccess::setSuppression(w, 0, Scalar(70), SuppressionState::Pinned, w.tick(), Vec2{200, 100});
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    CHECK(w.squads()[0].destination.x == doctest::Approx(50).epsilon(0.05));
+    CHECK(w.squads()[0].destination.y == doctest::Approx(100).epsilon(0.05));
+}
+
+TEST_CASE("orders: threat rule 1 picks the highest value that has a lastThreat, ties to the lower index") {
+    // Four men, none broken (all under 80). Man 3 is the most suppressed but has no lastThreat; man 2 (65)
+    // has one 100 m west; men 0 and 1 (60, tied) have one 100 m east. The enemy is north. Rule 1: man 2's
+    // threat, so the squad runs east.
+    World w = makeWorld({{0, {100, 100}, Squad4T}, {1, {100, 180}, DummyT}});
+    REQUIRE(w.squads()[0].members.size() == 4);
+    const Vec2 c = [&] {
+        Vec2 sum{};
+        for (std::uint32_t i = 0; i < 4; ++i)
+            sum = sum + w.soldierPosition(i);
+        return sum * Scalar(0.25);
+    }();
+    WorldTestAccess::setSuppression(w, 0, Scalar(60), SuppressionState::Suppressed, w.tick(),
+                                    c + Vec2{100, 0});
+    WorldTestAccess::setSuppression(w, 1, Scalar(60), SuppressionState::Suppressed, w.tick(),
+                                    c + Vec2{100, 0});
+    WorldTestAccess::setSuppression(w, 2, Scalar(65), SuppressionState::Pinned, w.tick(), c + Vec2{-100, 0});
+    WorldTestAccess::setSuppression(w, 3, Scalar(70), SuppressionState::Pinned, w.tick(), std::nullopt);
+    w.submit(fallBack(0, 0, w.tick()));
+    w.step();
+    CHECK(count(w, CombatEventType::OrderDropped, 0) == 0);
+    CHECK(w.squads()[0].destination.x > c.x + 45);
+    CHECK(std::abs(w.squads()[0].destination.y - c.y) < 4);
 }
 
 // ---- #95: a Move's target is checked where the command enters the sim ----
