@@ -18,10 +18,24 @@ import, and the level, as they were, and nothing of an older import stays behind
                       box (one box around the mesh), mesh (the render mesh is the collision), none.
   T_<id>_<texture>    base_color (sRGB), normal (the manifest's is OpenGL, +Y up: green is flipped for Unreal), orm and
                       masks (linear).
-  M_StreetAsset_<id>  one material on every slot of the mesh (the materials the importer makes per slot are
-                      deleted): base colour, normal, ORM (R ambient occlusion, G roughness, B metallic); where the
-                      masks' B (wetness) is set, the surface is darker and smoother. Masks R (wear) and G (dirt) are
-                      imported and not read yet.
+  M_StreetAsset_<id>  the baked material (the materials the importer makes per slot are deleted): base colour,
+                      normal, ORM (R ambient occlusion, G roughness, B metallic); where the masks' B (wetness) is
+                      set, the surface is darker and smoother. Masks R (wear) and G (dirt) are imported and not
+                      read. It is on every slot of an asset that has no layers_manifest.
+  MI_<id>_<layer>     for an asset with a layers_manifest: one instance of the building material per surface layer
+                      (street_building.py: the layer's CC0 texture set projected in the mesh's space, dirtied and
+                      worn by the asset's masks_aeg image), on the material slot of the layer's name. A slot with no
+                      layer keeps the baked material. The layers manifests and the CC0 files they name
+                      (CONTENTION_CC0, the ambientCG folder) are checked before anything is imported.
+
+Two switches, for look work on the materials (both checked before anything is done):
+  CONTENTION_STREET_MATERIALS   "layers" (the default) or "baked": baked puts M_StreetAsset_<id> on every slot of
+                                every asset, the look before the building material, for a before and after.
+  CONTENTION_STREET_REMATERIAL  "1": import no meshes and place nothing; rebuild the materials of the assets already
+                                imported and set them on their meshes (minutes, not the quarter hour of an import).
+                                If an asset of the manifest has not been imported it stops before changing
+                                anything. A failure after that (a material that cannot be built) is not undone:
+                                the assets before it have their new materials, the rest their old ones; run again.
 
 Then, in /Game/Maps/Street: for each asset whose place[] is not empty (the key is required; an empty list means
 "import only"), the stand-in actors tagged with its id (tags "StandIn" +
@@ -43,6 +57,8 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder)
+import street_building  # noqa: E402  (this folder: the building material and its per-layer instances)
+import street_layers  # noqa: E402  (this folder: an asset's layers manifest, its format and checks)
 import street_manifest  # noqa: E402  (this folder: the manifest's format and checks)
 
 SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/build/462-assets")
@@ -51,6 +67,9 @@ MAP_PATH = "/Game/Maps/Street"
 NANITE_TRIANGLES = 20000   # above this a mesh is a Nanite mesh (the first panel block is 398 thousand)
 STAGING = "_incoming"      # folder under ASSET_ROOT where an asset is imported and checked before it replaces the last
 WET_DARKEN, WET_ROUGHNESS = 0.6, 0.3   # base colour and roughness multipliers where masks.B is 1
+MATERIAL_MODES = ("layers", "baked")
+MATERIALS = os.environ.get("CONTENTION_STREET_MATERIALS", MATERIAL_MODES[0])
+REMATERIAL = os.environ.get("CONTENTION_STREET_REMATERIAL", "0")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -174,8 +193,7 @@ def import_mesh(asset, folder, material):
     nanite.set_editor_property("enabled", triangles > NANITE_TRIANGLES)
     mesh.set_editor_property("nanite_settings", nanite)
     slots = len(mesh.get_editor_property("static_materials"))
-    for slot in range(slots):
-        mesh.set_material(slot, material)  # (the static_materials array hands back copies: set_material)
+    baked_everywhere(mesh, material)
     mesh_tools.remove_collisions(mesh)
     body = mesh.get_editor_property("body_setup")
     if asset["collision"] == "box":
@@ -231,13 +249,61 @@ def place(placed):
     level_rig.save_level(MAP_PATH)
 
 
+def baked_everywhere(mesh, material):
+    for slot in range(len(mesh.get_editor_property("static_materials"))):
+        mesh.set_material(slot, material)  # (the static_materials array hands back copies: set_material)
+
+
+def rematerial(manifest, layers, library):
+    """CONTENTION_STREET_REMATERIAL: new materials on the meshes of the last import, nothing else touched."""
+    found = []
+    for asset in manifest:
+        folder = f"{ASSET_ROOT}/{asset['id']}"
+        meshes = []
+        if eal.does_directory_exist(folder):
+            loaded = [unreal.load_asset(p.split(".")[0]) for p in eal.list_assets(folder, recursive=False)]
+            meshes = [a for a in loaded if isinstance(a, unreal.StaticMesh)]
+        baked = unreal.load_asset(f"{folder}/M_StreetAsset_{asset['id']}") if meshes else None
+        if len(meshes) != 1 or baked is None:
+            raise SystemExit(f"asset {asset['id']}: {folder} holds {len(meshes)} meshes and "
+                             f"{'a' if baked else 'no'} baked material: import it first (run without "
+                             "CONTENTION_STREET_REMATERIAL). Nothing was changed.")
+        found.append((asset, folder, meshes[0], baked))
+    for asset, folder, mesh, baked in found:
+        baked_everywhere(mesh, baked)
+        if asset["id"] in layers:
+            street_building.apply_layers(library, asset, layers[asset["id"]], folder, mesh, warn)
+        else:
+            eal.save_loaded_asset(mesh)
+        eal.save_directory(folder, only_if_is_dirty=True, recursive=True)
+    print(f"CONTENTION street assets rematerialed: {len(found)} ({MATERIALS}), {len(_warnings)} warnings")
+
+
 def main():
+    if MATERIALS not in MATERIAL_MODES:
+        raise SystemExit(f"CONTENTION_STREET_MATERIALS={MATERIALS!r}: expected one of {', '.join(MATERIAL_MODES)}")
+    if REMATERIAL not in ("0", "1"):
+        raise SystemExit(f"CONTENTION_STREET_REMATERIAL={REMATERIAL!r}: expected 0 or 1")
     try:
         manifest, warnings = street_manifest.load(SOURCE)
+        # Every layers manifest, and every CC0 file it names, is checked here: before the first long import.
+        layers = {a["id"]: street_layers.load(a["layers_manifest"]) for a in manifest
+                  if a["layers_manifest"] is not None and MATERIALS == "layers"}
     except street_manifest.ManifestError as e:
         raise SystemExit(f"CONTENTION street assets: manifest rejected: {e}") from e
+    cc0 = os.environ.get("CONTENTION_CC0")
+    missing = street_layers.missing_cc0(cc0, list(layers.values()))
+    if missing:
+        raise SystemExit("CONTENTION street assets: " + "; ".join(missing))
     for w in warnings:
         warn(w)
+    sets = street_layers.texture_sets(list(layers.values()))   # all checked above: the first is the masters' default
+    library = street_building.Library(assets, cc0, sets[0] if sets else None)
+    if sets:
+        library.street_masks()   # stops here, not after the imports, when the street's noise texture is not built
+    if REMATERIAL == "1":
+        rematerial(manifest, layers, library)
+        return
     # Stage every asset first (import and check it in a staging folder), then swap them all in, then place them: a
     # run that stops on any asset (a mesh of the wrong size, a failed import) has replaced nothing and placed
     # nothing. No asset id can be "_incoming": ids start with a letter.
@@ -249,7 +315,10 @@ def main():
         for asset in manifest:
             staging = f"{staging_root}/{asset['id']}"
             textures = import_textures(asset, staging)
-            placed.append((asset, import_mesh(asset, staging, build_material(asset, staging, textures))))
+            mesh = import_mesh(asset, staging, build_material(asset, staging, textures))
+            if asset["id"] in layers:
+                street_building.apply_layers(library, asset, layers[asset["id"]], staging, mesh, warn)
+            placed.append((asset, mesh))
             # The importer makes material and texture assets of its own for the file's slots, unsaved: save the
             # folder, or the mesh points at packages that are not on disk.
             eal.save_directory(staging, only_if_is_dirty=False, recursive=True)
