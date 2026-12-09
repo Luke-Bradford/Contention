@@ -581,6 +581,24 @@ TEST_CASE("vpath: maxBackoffs sets how many blocks a path survives; a new path s
         CHECK(t.moveFailed == 1);
         CHECK_FALSE(t.inBlocked);
     }
+    // A chassis with no manoeuvre speed (0: only tables built by hand) makes no leg: its first block fails
+    // the move.
+    DataTables noLeg = realData();
+    noLeg.chassis[std::size_t(Mobility::Tracked)].manoeuvreSpeed = 0;
+    {
+        World w({.seed = 5, .data = &noLeg, .grid = &g});
+        w.submit(spawnUnit("adc_mbt", {41, 65}));
+        w.step();
+        WorldTestAccess::place(w, 0, {41, 65});
+        WorldTestAccess::setHeading(w, 0, {1, 0});
+        WorldTestAccess::setPath(w, 0, {{41, 65}, {101, 65}});
+        const Trip t = drive(w, g, Mobility::Tracked, 6000);
+        CHECK(t.backoffs == 0);
+        CHECK(t.moveFailed == 1);
+        CHECK(t.minSpeed == 0);
+        CHECK_FALSE(t.inBlocked);
+        CHECK_FALSE(w.squads()[0].moving);
+    }
     // Two blocks on one path, then a new path: the third and fourth blocks do not fail the move yet.
     World w = parked(g, "adc_mbt", {41, 65}, {1, 0});
     WorldTestAccess::setPath(w, 0, {{41, 65}, {101, 65}});

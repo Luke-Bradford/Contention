@@ -1541,8 +1541,8 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
                 ++s.manoeuvreLegs;
                 s.manoeuvreLeft = chassis->minTurnRadius;
             } else {
-                s.manoeuvre =
-                    VehicleManoeuvre::None; // after leg kturnMaxLegs the wheeled turn plan takes over
+                // Done, or a back-off; or leg kturnMaxLegs is over and the wheeled turn plan takes over.
+                s.manoeuvre = VehicleManoeuvre::None;
             }
         };
         bool drovePath = false; // normal driving along the path this tick
