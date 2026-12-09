@@ -15,7 +15,7 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 | unreal | #462 block master material (masks + CC0 layers), then #507 exposure, #485 | #388 missiles, #425 sight ring, #450 breach UI, #151 | #209 (needs #234) |
 | design | #506 restore the slice 40/60 bound (ADC 38.8% at 7d8dda0; ablation first) | #496 vehicles.md as built | |
 | art | #491 remainder (collapse, rubble cone, streaks, culling) in the 2a session | density kits (barriers, poles, burnt car, fences) | lane file waits on PR #509 (below) |
-| lead | #510 hashes after #500/#505/#501, tools/unreal tests in CI, lessons 16-19 | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue on a user-owned repo |
+| lead | #510 hashes after #500/#505/#501, lessons 16-19; tools/unreal CI step after #512 | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue on a user-owned repo |
 
 **Lead config changes pending (need the PO present: `.claude/` and `CLAUDE.md` edits prompt):**
 1. PR #509 (art lane): its CLAUDE.md line has a corrupted path (the shell ate `\b` and `\462`); fix it to `D:\build\462-assets\manifest.json`, then merge.
