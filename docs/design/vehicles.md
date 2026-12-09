@@ -1,7 +1,7 @@
-# Vehicle rules: movement (v1: #13 built, #79 designed), damage (v1: #136 designed), paths (#155 designed)
+# Vehicle rules: movement (v1: #13 built, #79 designed), damage (v1: #136 designed), paths (#155 designed; built in #161 and #162, as-built notes #563)
 
 *Movement is sections 1–7. Damage by facing and subsystem is section 8 (#136, designed, not built).
-Following A* paths (clearance, corners, three-point turns) is section 9 (#155, designed, not built).
+Following A* paths (clearance, corners, three-point turns) is section 9 (#155; built in #161, PR #552, and #547 + #162, PR #560).
 Anti-tank missiles are section 10 (#367); indirect fire against heavy armour is section 11 (#530).*
 
 *The kinematic mover is built (#13, `simcore/src/vehicle.cpp`), but its chassis numbers are placeholders
@@ -109,8 +109,10 @@ lowest of:
 - Goal ahead and reachable: follow the arc through it. Goal ahead but inside the turning circle: drive
   past it. Goal behind: drive on until it is comfortably outside the circle, then loop back at the
   tightest turn (a U-turn). No reversing here; on a path a standing vehicle may K-turn instead (§9.6).
+  A moving carrot (not the path's last point) inside the circle is not driven past: rule V2 (§9.4) turns
+  at full lock toward it.
 
-### 4.4 Cornering speed limit (designed; build in #98)
+### 4.4 Cornering speed limit (built, #98)
 New column `max_lateral_accel_ms2` in `mobility.csv`: **3.0** for wheeled and tracked, 0 for foot.
 Whenever a vehicle is turning with curvature k > 0 this tick, its target speed is also capped at
 `sqrt(max_lateral_accel / k)` (from lateral acceleration a = v² · k).
@@ -128,7 +130,7 @@ Whenever a vehicle is turning with curvature k > 0 this tick, its target speed i
    ticks) the goal is no longer more than 45° off the nose, so it starts to drive the arc while still
    turning. A full about-turn (180°) takes 9 s.
 4. **8x8 U-turn:** wheeled, radius 9 m, lateral cap 3.0 → loop speed ≤ sqrt(3.0 × 9) = 5.2 m/s
-   (18.7 km/h). Without the cap (as built today) it would loop at full speed: 16.7 m/s on 9 m = 31 m/s²
+   (18.7 km/h). Without the cap (as built before #98) it would loop at full speed: 16.7 m/s on 9 m = 31 m/s²
    sideways, over 3 g.
 5. **Tank on a bend** (turn rate 20°/s = 0.349 rad/s, lateral 3.0):
    - radius 20 m (k = 0.05): turn-rate cap 0.349 / 0.05 = 6.98 m/s; lateral cap sqrt(3 / 0.05) = 7.75 m/s
@@ -485,11 +487,17 @@ Validator checks (for the lead; JSON Schema already covers ranges, keys and type
 
 ---
 
-## 9. Vehicles on paths: clearance, corners, three-point turns (#155, designed)
+## 9. Vehicles on paths: clearance, corners, three-point turns (#155; built: V1 in #161, PR #552; V2–V5 in #547 and #162, PR #560)
 
 *Builds on the path follower of #143 (PR #156: A* paths, `pathWaypoints`, `pursuePath` with a
 `max(6 m, 0.6 s × speed)` look-ahead carrot) and needs the chassis columns (#97) and the cornering limit
 (§4.4, #98). Background, numbers and the prototype runs: `docs/research/16-vehicle-paths.md`.*
+
+*As built (#563): the rules below are the sim's. Where the build differs from or adds to the design, an
+"As built" note says so: §9.2 (both columns required), §9.3 (which hashes change), §9.4 (the last
+segment, and the final-leg speed cap that is gone), §9.6 (braking to a stand for a K-turn), §9.7
+(a block off a path; a vehicle already in a blocked cell), §9.8 (where the state lives), §9.10 (test
+grids, wording, prototype tick counts), §9.11 (a dropped reverse leg).*
 
 **Design aim (fun first, realistic in shape):** a vehicle ordered across the village drives *down the
 middle* of gaps, slows for corners, and turns round in a tight spot with a short shunt instead of
@@ -520,7 +528,8 @@ Placed after `max_lateral_accel_ms2` (#98), in this order:
 The schema (`data/schema/mobility.schema.json`) already lists both columns as optional, with `foot`
 forced to `1` / `0` and the vehicles to `≥ 2` / `> 0`. The sim PR that first reads a column (#161, #162) adds it to
 the CSV and to the schema's `required` (the loader rejects unknown columns, so data and loader land
-together, as in §7).
+together, as in §7). **As built:** both columns are in `mobility.csv` and in the schema's `required`
+(`tight_cost_mult` with #161, `manoeuvre_speed_ms` with #162), with the values above.
 
 Engine constants (not balance, `WorldConfig` next to `vehicleLookaheadMinM`): `cornerWindowM = 12`,
 `standingSpeed = 0.5` m/s, `kturnMaxLegs = 4`, `backoffM = 3`, `maxBackoffs = 3`.
@@ -542,7 +551,9 @@ cost'(cell) = min(cost(cell) × tight_cost_mult[m], 254)        # 254 = round(15
 - Tightness is per mobility. Hedges, walls, forest and marsh are passable for tracked (×2.0, ×2.5,
   ×3.0, ×4.0), so for tanks only cells next to buildings, water, hulks, too-steep cells or the map edge
   are tight; for wheels hedges, walls, forest and marsh make their neighbours tight too.
-- The costs are in the grid fingerprint, so every gridded hash (map-file run) changes.
+- The costs are in the grid fingerprint, so every gridded hash changes. **As built:** that is the
+  map-file runs and also the mortar duel (`simcli --duel 1`), whose open 1,024 m grid has tight cells
+  along the map edge.
 
 **Worked example.** Open ground costs 19 foot, 26 wheeled (1.6 × 16 = 25.6 → 26), 22 tracked. A cell
 next to a building costs 208 wheeled (26 × 8) and 176 tracked; a field cell (32 wheeled) next to it
@@ -556,6 +567,17 @@ loops back), and wrong for a moving carrot: a truck more than `L²/(2r)` off its
 never steers back onto it. New rule: when **`stopAtGoal` is false** (the carrot is not the final
 point) and the goal is ahead (`cosA ≥ 0`) but `needed > 1.05 / radius`, use the **tightest turn**
 toward it (`curve = 1 / min_turn_radius_m`). With `stopAtGoal` true nothing changes.
+
+**As built (#162, PR #560, decision 2):** `pursuePath` passes `stopAtGoal` true **only when the carrot is
+the path's last point** (the vehicle is within one look-ahead of the end, so the carrot is `P[n−1]`
+itself). On the last segment but further from its end, the carrot is a point on the way like any other,
+so V2 applies there too. Before #162 the whole last segment counted as "stop on the carrot": V2 never
+applied on it, and `stepVehicle` braked for the carrot 6 m ahead, which held every vehicle on its final
+leg to `sqrt(2 × decel × (6 − 0.5 × arriveRadius))` = sqrt(2 × 5 × 5.5) = **7.4 m/s** wheeled and
+sqrt(2 × 4 × 5.5) = **6.6 m/s** tracked (a bug against this rule, not a design). **That cap is gone:**
+vehicles drive the final leg at chassis speed, and `pursuePath`'s own path-end cap (the §4.1 item 2
+formula over the path length left) brakes them for the end. The prototype tick counts quoted in §9.6
+and §9.10 (304, 720, 662) were taken with the cap.
 
 ### 9.5 Rule V3: slow for corners ahead (#162, after #98)
 **Corner radius per waypoint.** For the path `P[0..n−1]` a vehicle follows (`Squad::path`), every
@@ -640,6 +662,15 @@ current position with the usual look-ahead, and `pathNext` still advances):
 `speed` becomes signed: negative while reversing (`VehicleState::speed` comment changes). Normal driving
 never sees a negative speed: legs end at standstill.
 
+**As built: brake before a K-turn (#162, PR #560, decision 1).** The start condition above needs the
+vehicle standing. A wheeled vehicle **under way** on a path whose carrot meets the other three
+conditions (not reachable, more than 45° off the nose, and not the last waypoint within `arriveRadius`)
+gets **target speed 0** for that tick (`kturnWanted`: the chassis `maxSpeed` passed to `pursuePath` is
+0). It still steers on its normal plan while it brakes at `decel`, and once `|speed| ≤ standingSpeed` the
+K-turn starts as above. Without this, a truck that got a new path while moving, or whose last waypoint
+was inside its turning circle, kept swinging the 9 m loop at 5.2 m/s through whatever was beside the
+path (12 of the 13 failed moves left in PR #560's 48 slice seeds after V4).
+
 **Why the 45° condition:** at standstill the look-ahead is 6 m, so any carrot more than 19.5° off the
 nose is "unreachable"; without the 45° floor a truck 3 m beside its path would shunt instead of simply
 pulling across (V2 handles that).
@@ -647,7 +678,8 @@ pulling across (V2 handles that).
 **Worked example (open ground).** Truck standing at (101, 101) facing north, path due west. Tick 1:
 speed −0.075 (1.5 × 0.05), heading turned 0.075 × 0.05 / 9 = 0.000417 rad counter-clockwise →
 (−0.000417, 1.0), position (101, 100.99625). It reverses about 4.7 m, swinging its nose west, until the
-carrot is reachable, brakes, and drives off: one leg. The prototype arrives at (21, 101) in 304 ticks.
+carrot is reachable, brakes, and drives off: one leg. The prototype arrives at (21, 101) in 304 ticks
+(taken with the final-leg cap of §9.4, which is gone; T-VPATH-8 checks arrival within 400 ticks).
 
 ### 9.7 Rule V5: never into a blocked cell; back-off (wheeled and tracked, #162)
 **Guard.** No vehicle move (normal driving, a K-turn leg or a back-off) may put the vehicle's position
@@ -665,6 +697,21 @@ when the squad gets a new path: ending a K-turn (done or after leg 4) or a back-
 so a later block in normal driving adds to the same count. The guard is a safety net: with V1–V4 the map 01
 runs below never trigger it.
 
+**As built (#547 and #162, PR #560):**
+- **The guard refuses a step from a cell the vehicle can enter into one it cannot** (or off the map). A
+  vehicle already standing in a blocked cell (spawned there, or the cell changed under it) moves freely,
+  so it can drive out (decision 3).
+- **A vehicle is blocked while it is not on a path** too: a halted vehicle rolling to its rest point, a
+  Face pivot, or a dropped reverse leg braking (§9.11). The step is undone (position and heading, speed
+  0) and the vehicle's goal becomes where it stands, so it does not push at the same cell every tick.
+  There is no count, no back-off and no `MoveFailed`: there is no move to fail (decision 4).
+- `backoffs` (and any manoeuvre) is cleared by each move order and each halt (`clearManoeuvre`, from
+  `orderMove()` and `stopSquad()`). `orderMove()` is the one place a path is requested, so "each new
+  path" is "each move order".
+- A chassis with `manoeuvre_speed_ms` 0 cannot back off: its first block fails the move. Only a table
+  built by hand can say this; the loader refuses 0 for a vehicle (decision 7).
+- In PR #560's 48 slice seeds the guard still acts 14 times and one move fails: it is rare, not never.
+
 ### 9.8 New state, events, hash
 Per vehicle (with `VehicleState`, or beside it in the World's arrays): `manoeuvre` (none / K-turn /
 back-off), leg direction (reverse / forward), side `s`, leg budget (m), legs used, `backoffs`; `speed`
@@ -674,7 +721,15 @@ hashed path and are not hashed. No new event: a failed back-off reuses `MoveFail
 **Invariant:** a manoeuvre (and so a negative speed) only happens on a path, and paths only exist when
 the World has a grid, so gridless worlds never hold any of this state (T-VPATH-13 checks it).
 
-### 9.9 Map 01 gates (#161 applies it; also in `maps.md`)
+**As built (PR #560):** the six fields live on `Squad` (a vehicle squad is one vehicle): `manoeuvre`,
+`manoeuvreDir`, `manoeuvreSide`, `manoeuvreLeft` (leg budget, m), `manoeuvreLegs`, `backoffs`. They are
+hashed on gridded worlds only and saved in the snapshot (format **12**; a format 11 blob, or one whose
+manoeuvre state cannot be, is refused). The five engine constants of §9.2 are `WorldConfig` fields in the
+snapshot's config fingerprint; `worldConfigError()` refuses a non-finite or non-positive `backoffM` or
+`cornerWindowM` and a non-finite or negative `standingSpeed`. Corner radii are recomputed every tick for
+the waypoints within reach (§9.5 allows it), so there is no cached state.
+
+### 9.9 Map 01 gates (#161 applies it, built; also in `maps.md`)
 The farm track (`half_width_cells` 0) cut 1–3 cell gaps in the farm wall and the field_w hedges: foot
 gaps, not gates (research 16 §3). Three short track entries, **after `track_farm`** in `terrain`, widen
 the three crossings:
@@ -691,9 +746,16 @@ lands in the same PR as the test change (#161).
 Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, tracked 22 per cell);
 "blocked" cells are `building` features. Cell (x, y) covers metres [2x, 2x+2) × [2y, 2y+2).
 
+**As built (#563):** a `GameplayGrid` side must be a multiple of 32 cells, so T-VPATH-1 … 3 run on
+**32 × 32** grids with the layouts below (`simcore/tests/test_map.cpp`); the far-corner edge probe of
+T-VPATH-1 is (31, 31), and the rows and columns of buildings in T-VPATH-2 and 3 run the full 32 cells.
+Every expected cost and path is the same. The prototype tick counts quoted here and in §9.6 (304, 720,
+662) were taken with the final-leg speed cap that #162 removed (§9.4); the tests' bounds (400 and 1,000
+ticks) hold without it.
+
 **#161 (V1, gates):**
-- **T-VPATH-1 (tight costs):** 16 × 16 cells, building at (8,8), hedge at (3,12), field terrain at (9,9).
-  Expect:
+- **T-VPATH-1 (tight costs):** 16 × 16 cells (32 × 32 as built), building at (8,8), hedge at (3,12),
+  field terrain at (9,9). Expect:
 
   | cell | foot | wheeled | tracked | why |
   | --- | --- | --- | --- | --- |
@@ -704,15 +766,15 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
   | (3,12) hedge | 77 | 0 | 45 | hedge itself (tracked passable, not tight) |
   | (4,12), (4,13) | 19 | **208** | 22 | next to the hedge: blocked for wheels only |
   | (5,12) | 19 | 26 | 22 | |
-  | (0,5), (15,15) | 19 | **208** | **176** | map edge |
+  | (0,5), (15,15) (as built (31,31)) | 19 | **208** | **176** | map edge |
   | (1,1) | 19 | 26 | 22 | |
 
   Every cell's `passable()` is the same as without the rule.
-- **T-VPATH-2 (keeps off the wall):** 24 × 12 cells, buildings along rows y = 3 and y = 8 (all x): a
+- **T-VPATH-2 (keeps off the wall):** 24 × 12 cells (32 × 32 as built), buildings along rows y = 3 and y = 8 (all x): a
   corridor y 4..7. Wheeled A* from (1,4) to (22,4) returns exactly
   (1,4), (2,5), (3,5), …, (22,5), (22,4) with cost **7644** (364 + 20 × 260 + 2080). With V1 off the
   path is the straight row y = 4, cost 5460. (Both optima are unique, checked by Dijkstra.)
-- **T-VPATH-3 (still squeezes):** 24 × 12 cells, buildings along column x = 12 except (12,6). Wheeled
+- **T-VPATH-3 (still squeezes):** 24 × 12 cells (32 × 32 as built), buildings along column x = 12 except (12,6). Wheeled
   A* from (2,6) to (21,6): `Found`, the straight row y = 6 through the gap, cost **10400**
   (16 × 260 + 3 × 2080; cells x = 11, 12, 13 are tight). With V1 off: the same cells, cost 4940.
 - **T-VPATH-4 (map 01 + gates):** T-MAP-6 with the new counts and gap cells (`maps.md`); the map-file
@@ -737,7 +799,8 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
   wall, needing a back-off; without V1 both pass within 0.3 m.
 - **T-VPATH-8 (K-turn, V4):** 64 × 64 open cells with a building block at cells x ≤ 50, y 53..60 (metres
   x < 102, y 106..122, just north-west of the start). Truck at (101, 101) facing north, ordered to
-  (21, 101). Tick 1: speed −0.075, heading (−0.000417, 1.0) ± 1e-5 (reversing, nose swinging west).
+  (21, 101). Tick 1 (as built: the first tick the vehicle moves on its path, after the path arrives):
+  speed −0.075, heading (−0.000417, 1.0) ± 1e-5 (reversing, nose swinging west).
   Exactly one leg, no back-off; arrives within 1 m; never nearer than 2 m to the block (prototype 4.55 m,
   304 ticks). Isolation: without V4 the truck loops north-west into the block and needs two back-offs
   (0.03 m).
@@ -747,7 +810,9 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
 - **T-VPATH-10 (guard and back-off, V5):** 64 × 64 open cells, buildings along column x = 30 (metres
   60..62, every y). A hand-made path [(41, 65), (101, 65)] runs through it. Truck at (41, 65) facing east:
   it never has a position with x ≥ 60; it backs off 3 times; on the 4th block the squad halts and one
-  `MoveFailed` goes out; speed 0. Same for a tank: after each back-off its heading is still exactly (1, 0).
+  `MoveFailed` goes out; speed 0. Same for a tank: each back-off leaves its heading bit for bit as it was
+  when the back-off started (it does not turn). As built the check is "unchanged by the back-off", and the
+  heading is (1, 0) to within 1e-6, not exactly: the drive up to the wall can round x to 0.99999994.
 - **T-VPATH-11 (#155 cases on map 01):** `adc_ltv` spawned at (512, 505) facing north, ordered to the
   farmyard (225, 400); and spawned at (510, 440) facing north, same order. Each: arrives within 1 m in at
   most 1000 ticks (prototype 720 and 662); its position is never in a wheeled-blocked cell and never
@@ -778,6 +843,10 @@ Synthetic grids use open terrain everywhere unless stated (foot 19, wheeled 26, 
 - **New order during a manoeuvre:** the manoeuvre is dropped (state reset to none, backoffs 0) and the
   vehicle waits for its new path as #156 says; it keeps its current (possibly negative) speed only until
   the next tick, when the normal plan or a new K-turn sets it (a K-turn starts by setting speed 0).
+  **As built (PR #560, decision 5):** a Stop or a new order during a reverse leg drops the state at once,
+  and while the speed is still negative the vehicle only brakes toward 0 at `decel`, rolling back as on a
+  leg's ending ticks (a wheeled one at full lock with its nose swinging left, the cleared side `s` = +1;
+  a tracked one straight); the turn plans and the K-turn start never see a negative speed.
 - **Gridless worlds and point goals** (`stepVehicle` without a path): no change (no tight cells, no
   corners, no K-turn, no guard; V2 only applies when `stopAtGoal` is false).
 - **Tracked vehicles** never K-turn (they pivot); V1, V3 and V5 apply to them.
@@ -787,10 +856,11 @@ A real vehicle footprint (hull rectangle swept against the grid); per-unit width
 gap an MBT cannot take); reversing as an order (back out of a fire position keeping the front armour
 forward); road speed; vehicles avoiding each other.
 
-### 9.13 Build order
+### 9.13 Build order (done)
 1. **#161 (`role:sim`, sim A, after #97):** V1 (§9.3) with `tight_cost_mult` (data + loader + schema `required`),
-   the map 01 gates (§9.9) with T-MAP-6, T-VPATH-1 … 4.
+   the map 01 gates (§9.9) with T-MAP-6, T-VPATH-1 … 4. Built: PR #552.
 2. **#162 (`role:sim`, sim B, after #161 and #98):** V2–V5 (§9.4–9.8) with `manoeuvre_speed_ms`, T-VPATH-5 … 13.
+   Built with #547 (the guard): PR #560.
 3. No validator change: the schema covers both columns.
 
 ---
