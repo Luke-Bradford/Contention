@@ -5,6 +5,7 @@ Kept apart from the modules that import `bpy` so these rules have unit tests (to
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import math
@@ -72,6 +73,9 @@ def parse_places(text: str) -> list:
 
 LOCK_WAIT_S = 60.0    # how long update_manifest waits for another writer
 LOCK_POLL_S = 0.2
+# What the lock call raises when another writer holds the lock: EACCES or EDEADLK from msvcrt.locking, EAGAIN
+# (EWOULDBLOCK) or EACCES from fcntl.flock. Anything else is a real error and is not retried.
+LOCK_BUSY = (errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK)
 
 
 @contextlib.contextmanager
@@ -90,7 +94,9 @@ def manifest_lock(root: pathlib.Path):
                 else:
                     fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
-            except OSError:
+            except OSError as e:
+                if e.errno not in LOCK_BUSY:   # not "someone else holds it": say what it is, now
+                    raise
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"{f.name} is held by another run") from None
                 time.sleep(LOCK_POLL_S)
@@ -183,7 +189,7 @@ def publish(staging: pathlib.Path, out: pathlib.Path, ids: list) -> list:
             if old.exists():
                 shutil.rmtree(old)
             update_manifest(out, entry)
-        except (OSError, TimeoutError) as e:
+        except (OSError, TimeoutError, ValueError) as e:   # ValueError: a non-finite number in the entry
             raise PublishError(f"stopped at {name} ({e}); published before it: {', '.join(done) or 'none'}; "
                                f"not published: {', '.join(x['id'] for x in entries[len(done):])}") from e
         done.append(name)

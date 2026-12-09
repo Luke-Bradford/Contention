@@ -74,7 +74,10 @@ def load(path: pathlib.Path, kit_dir: pathlib.Path = HERE) -> dict:
         args = raw.get("args", [])
         if not isinstance(args, list) or not all(isinstance(v, str) and re.fullmatch(ARG_PATTERN, v) for v in args):
             raise BatchError(f"asset {asset_id}: args must be a list of flags, words and numbers")
-        for v in args:   # argparse would take any unambiguous prefix of a flag: refuse those too
+        for v in args:
+            if re.fullmatch(r"-[A-Za-z].*", v):   # no kit has short options; a number may start with one dash
+                raise BatchError(f"asset {asset_id}: {v!r}: short options are not used, write the long flag")
+            # argparse would take any unambiguous prefix of a flag: refuse those too
             if v.startswith("--") and any(own.startswith(v) for own in OWN_ARGS):
                 raise BatchError(f"asset {asset_id}: {v!r} is (or abbreviates) an argument kitbatch sets itself")
         place = raw.get("place", [])

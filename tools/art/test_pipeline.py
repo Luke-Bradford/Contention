@@ -2,7 +2,6 @@
 import hashlib
 import json
 import math
-import os
 import pathlib
 import random
 import subprocess
@@ -315,6 +314,18 @@ class ManifestLock(unittest.TestCase):
             handoff.update_manifest(root, {"id": "a"})   # released at the end of the block
             self.assertTrue((root / "manifest.json").exists())
 
+    def test_an_error_that_is_not_another_writer_is_raised_at_once_not_waited_out(self):
+        busy, handoff.LOCK_BUSY = handoff.LOCK_BUSY, ()   # so the held lock below counts as some other error
+        self.addCleanup(setattr, handoff, "LOCK_BUSY", busy)
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            with handoff.manifest_lock(root):
+                started = time.monotonic()
+                with self.assertRaises(OSError) as caught:
+                    handoff.update_manifest(root, {"id": "a"})
+                self.assertNotIsInstance(caught.exception, TimeoutError)
+                self.assertLess(time.monotonic() - started, 5.0)   # LOCK_WAIT_S is 60
+
     def test_the_lock_of_a_run_that_was_killed_holds_nobody_up(self):
         self.short_wait()
         with tempfile.TemporaryDirectory() as d:
@@ -476,6 +487,9 @@ class Batch(unittest.TestCase):
     def test_an_asset_may_have_its_own_mask_size(self):
         self.assertEqual(self.load(self.changed(mask_size=1024))["assets"][0]["mask_size"], 1024)
 
+    def test_a_negative_number_is_still_an_argument(self):
+        self.assertEqual(self.load(self.changed(args=["--offset", "-1.5"]))["assets"][0]["args"][1], "-1.5")
+
     def test_a_kit_flag_that_only_starts_like_an_owned_one_is_allowed(self):
         self.assertEqual(self.load(self.changed(args=["--count", "3", "--outline"]))["assets"][0]["args"][2], "--outline")
 
@@ -506,6 +520,7 @@ class Batch(unittest.TestCase):
             ("an owned argument with =", self.changed(args=["--id=x"])),
             ("an abbreviated owned argument", self.changed(args=["--ou", "x"])),
             ("another abbreviation", self.changed(args=["--pre", "x"])),
+            ("a short option", self.changed(args=["-o", "x"])),
             ("a place of two numbers", self.changed(place=[[1, 2]])),
             ("a place of text", self.changed(place=[["1", "2", "3"]])),
             ("a place of booleans", self.changed(place=[[True, 2, 3]])),
