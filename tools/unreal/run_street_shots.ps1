@@ -3,8 +3,9 @@
 # Usage (PowerShell tool, from the repo root):
 #   & tools/unreal/run_street_shots.ps1 -Out D:\build\462\shell [-Ref D:\Tools\refs\2026-12-07_codex_street_rts.png]
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1). Views (scene only, no HUD):
-#   1 concept   the concept frame's own camera, as near as the RTS camera gets: 20 m up, looking north up the street at
-#               -11 degrees, the sky in the top fifth. The grade is measured on this one (same zones as the concept).
+#   1 concept   the concept frame's own camera, as near as the RTS camera gets: 26 m up, looking north up the street at
+#               -11 degrees from far enough back that the nine-storey block stands whole with sky above it, as in the
+#               concept; the sky in the top fifth. The grade is measured on this one (same zones as the concept).
 #   2 rts150    the RTS preset (150 m, -48 degrees): visual-target shot 1's camera
 #   3 close5    5 m up behind where the lead fireteam will be: visual-target shot 2's camera
 # Then tools/unreal/grade_compare.py prints the per-zone table for view 1 against -Ref and writes, for each view,
@@ -21,7 +22,7 @@ $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $schedule = @(
     "2=showhud",  # the HUD's top bar would sit in the sky zone of the measurement
-    "3=Contention.CameraPreset off", "3.5=Contention.CameraLook 0 75 -90", "4=Contention.CameraHeight 20",
+    "3=Contention.CameraPreset off", "3.5=Contention.CameraLook 0 90 -90", "4=Contention.CameraHeight 26",
     "4.5=Contention.CameraPitch -11", "14=Shot",
     "15=Contention.CameraLook 0 70 -90", "15.5=Contention.CameraPreset rts150", "21=Shot",
     "22=Contention.CameraPreset off", "22.5=Contention.CameraLook 0 40 -90", "23=Contention.CameraHeight 5",
