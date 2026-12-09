@@ -321,7 +321,13 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
                      std::sqrt(Scalar(2) * c.decel * std::max(left - arriveRadius * Scalar(0.5), Scalar(0))));
     // vehicles.md 9.5 (rule V3): and slow for the corners ahead.
     if (corners) capped.maxSpeed = std::min(capped.maxSpeed, cornerSpeedCap(v.pos, c, path, next, *corners));
-    if (stepVehicle(v, capped, carrot, last, arriveRadius) && last) return path.size();
+    // The vehicle stops on the carrot only when the carrot is the path's last point. On the last segment
+    // but still a look-ahead or more from its end, the carrot is a point on the way: steering at it as at
+    // any other carrot lets rule V2 (9.4) pull the vehicle onto the segment, and the cap above already
+    // brakes for the end. (Before #162 the whole last segment counted as "stop on the carrot", which braked
+    // for a point 6 m ahead and so held every vehicle to sqrt(2 x decel x 5.5 m) on its final leg.)
+    const bool stopOnCarrot = last && carrot == path[next];
+    if (stepVehicle(v, capped, carrot, stopOnCarrot, arriveRadius) && last) return path.size();
     return next;
 }
 
