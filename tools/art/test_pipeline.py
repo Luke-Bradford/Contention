@@ -456,6 +456,17 @@ class Publish(unittest.TestCase):
             data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual([a["id"] for a in data["assets"]], ["wall_a"])
 
+    def test_an_entry_a_manifest_cannot_hold_is_refused_before_anything_is_copied(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            entry = self.stage(staging, "wall_a")
+            bad = {"version": 1, "assets": [{**entry, "size_m": [float("nan"), 1.0, 1.0]}]}
+            (staging / "manifest.json").write_text(json.dumps(bad), encoding="utf-8")   # NaN, as a broken kit might
+            with self.assertRaises(handoff.PublishError) as caught:
+                handoff.publish(staging, out, ["wall_a"])
+            self.assertIn("cannot be written", str(caught.exception))
+            self.assertFalse(out.exists())
+
     def test_an_id_listed_twice_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             staging = pathlib.Path(d)
