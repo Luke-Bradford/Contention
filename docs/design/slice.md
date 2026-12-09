@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -853,6 +853,36 @@ figures; `sq.py` where a squad goes and who takes which point; `riders.py` who r
 `design-492` the full table). The simcli is `design-492\build\simcli.exe` (main `7d8dda0` with the
 `VSTAT=1` kill and position log, which prints nothing and changes nothing unless set).
 
+### 9.9 Mortars against tanks (#530), main `a8c5b09`
+On §9.8's data mortars were the second killer of tanks: 397 of 1,164 dead MBTs (34.1 %) on seeds 1–1,200
+(main `bdc6a75`), and ADC's guided bomb killed the Kordan on every roof hit (260 of 260). #530 writes the
+intended rule (`vehicles.md` §11: a mortar shakes and sometimes cripples a tank, and kills an APC or IFV)
+and changes two things in data: every MBT's `armour_top` + 2 (the Ardent and Kordan 2 → 4), and
+`mortar_120_guided` becomes the plain 120 mm bomb with a seeker (`he_pen` 6 → 4, `damage` 9 → 8).
+`scenario_slice.json` is unchanged. Measured with the §9 command on main `a8c5b09` (the first with #97,
+chassis from data), sets A (seeds 1–600) and B (601–1,200), before (main's data) and after on the same
+binary; the full table, what mortars still do to tanks, and all 14 hashes are in `vehicles.md` §11.5, the
+one-lever ablations in `docs/research/36-indirect-fire-against-armour.md` §4.
+
+| Measure | before | **after** |
+| --- | --- | --- |
+| wins ADC / EDP / draw, A | 278 / 321 / 1 (46.4 %) | **276 / 323 / 1 (46.1 %)** |
+| wins, B | 269 / 331 / 0 (44.8 %) | **264 / 335 / 1 (44.1 %)** |
+| wins, A + B | 547 / 652 / 1 (45.6 % of decided) | **540 / 658 / 2 (45.1 % of decided)** |
+| MBTs dead of 2,400 | 1,128 | 959 |
+| of them by mortars | 401 (35.5 %) | 88 (9.2 %) |
+| MBT survival, median | 878 s | 958 s |
+| ends by tickets / annihilation / time; median end | 1,051 / 138 / 11; 17:36 | 1,054 / 135 / 11; 17:36 |
+| seed 1 | EDP on tickets at 21,120, `1534bcb917bb80c9` | EDP on tickets at 21,120, `41541b8c5c849905` |
+
+**Bounds.** Wins inside 40 / 60: ADC 540 of 1,198 decided, 60 above the 480 the bound needs; the 7 wins
+fewer than before are inside one standard deviation of a 1,200-seed reading (17). The village race still
+decides matches (§9.8); who kills the tanks does not. Sets A and B are §9.8's first two sets. **#97 moved
+the base:** on `544c5bc` (before #97) the same sets gave 568 / 631 / 1 (47.4 %), §9.8's figures, and
+553 / 646 / 1 (46.1 %) with this data; so #97 costs ADC about 2 points and #530 under 1. §9.8's opening
+bounds (first 120 s) were not re-measured: the change touches only roof hits on vehicles, and the earliest
+mortar kill of an MBT in the 1,200 matches is at 122 s before and 200 s after.
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 58 soldiers, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
@@ -891,6 +921,11 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
    36.6 % to 48.1 % on 1,800 seeds, and the opening of item 9 is unchanged. EDP's "mass" is now its support
    weapons (three MG teams, two AT teams) and its squad count (15 v 13), not its riflemen. The other
    levers that reached 40 % (a fifth ADC rifle squad, a second Bulwark: 41 % each) leave no margin.
+12. **Mortars shake tanks, they do not hunt them (#530, §9.9, `vehicles.md` §11):** ADC's guided mortar
+   was the slice's best tank killer (every roof hit on the Kordan a kill). It is now precision HE: the
+   plain 120 mm bomb, on target with the first round. Mortars go from 35 % of tank losses to 9 %; the win
+   split does not move (45.6 % → 45.1 % on 1,200 seeds). If ADC should have an indirect anti-armour
+   weapon, that is a new top-attack bomb, a later choice.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,
