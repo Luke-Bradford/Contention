@@ -242,7 +242,8 @@ Unreal shows a broken squad with a clear marker and shows each `OrderDropped` at
 1. **Commands.** Ownership check (built: other players' squads are ignored silently). Then the broken
    filter (§6.2), then validity (Engage target, Face point, wheeled Face), each refusal emitting
    `OrderDropped`. A command with an out-of-range enum value (pace, fire mode, type) is ignored silently,
-   like an unknown unit type.
+   like an unknown unit type. A `Move` point that cannot be used is refused before any other rule sees the
+   order, and a `SpawnSquad` with a centre that is not finite is ignored: "Move and spawn points" below.
 2. Spotting (uses `posture_mult`, §3 rule 2).
 3. Cooldowns.
 4. **Targets** with §4.1 and §4.3; then focus cleanup; then **halt on contact** (§3 rule 4).
@@ -254,6 +255,42 @@ New sim state, all in `World::stateHash()`: per squad `pace`, `fireMode`, `focus
 and (with §6.2) `runFrom` + `hasRunFrom`; per soldier `lastShotSquad`. Adding them to the hash changes
 the reference hashes once, in the first sim PR; with no new commands sent, behaviour is unchanged
 (defaults: normal, fire at will, no focus).
+
+### Move and spawn points (built, #95 / PR #513)
+Commands are the sim's boundary (player, AI, replay file, later the network), so the sim checks a `Move`
+point itself; Unreal's own filter is not relied on. As built in `World::apply`, a `Move` is checked in this
+order, before any other rule acts on it:
+1. the squad index exists and the squad is the sender's: else ignored silently;
+2. `pace` is in range: else ignored silently;
+3. the point is **usable**: else the order is refused and the squad is left exactly as it was.
+
+| `Move` point | Result |
+| --- | --- |
+| x or y not finite (NaN, ±inf) | refused |
+| finite, but its squared distance from the squad's leader is not finite (`Scalar` is a 32-bit float, so a point more than about 1.8 × 10¹⁹ m away, e.g. x = 3e30) | refused |
+| finite and off the map, on a grid | accepted: clamped into the edge cell centres, each coordinate into [1 m, map size − 1 m] (`formations.md` §10.1 rule 1) |
+| any other finite point; any finite point without a grid | accepted unchanged |
+
+- **Refused** = `OrderDropped` (`order = Move`) when the squad has a living member; silent when it has none
+  (no one to show it at, as §5). Either way nothing changes: pace, formation, destination and
+  `fallingBack` are kept, a fire mission goes on, no breach is cancelled (`engineers.md` §4.1), no dismount
+  (`transport.md` §4.3) or building exit (`buildings.md` §6.4) starts, and a mount or garrison approach
+  goes on. The check runs before those rules so that none of them sees the bad order.
+- **The leader** in row 2 is the squad's leader while he lives, else its first living member in member
+  order (the man `Move` would make leader). A squad with no living member has no leader: only row 1 applies.
+- **Why row 2:** a move turns the formation toward the point *before* the point is clamped; at that
+  distance the length is infinite and the direction would be (0, 0), which would become the squad's
+  heading. `Face` refuses on the same test (§5).
+- **Why the clamp stays** (lead ruling on #95): a group move spreads its squads' points round the click,
+  so a click near an edge gives some squads a point off the map; the AI's goals and the fall-back point
+  rely on it too. Refusing would drop part of a group move at the map edge.
+- Examples on a 512 m map. A squad walking careful in line to (100, 130) gets `Move (NaN, 50)`, fast, in
+  column: `OrderDropped`, and it goes on to (100, 130), careful, in line. A squad at (101, 101):
+  `Move (−50, 100)` → destination (1, 100); `Move (100, −0.5)` → (100, 1); `Move (600, 700)` → (511, 511);
+  `Move (100, 512)` → (100, 511); `Move (−1e9, 100)` → (1, 100); none of these five is dropped.
+- **`SpawnSquad`:** a centre with x or y not finite is ignored silently (no squad, no event; a later spawn
+  in the same tick gets the squad index it would have had without it). A finite centre off the map is not
+  checked: only scenario and map loaders send spawns today.
 
 ### Command layout (sim)
 ```
@@ -369,3 +406,11 @@ infantry soldier with 1,000 hp, so hits do not matter. Ticks allow ± 1 for floa
 - **T-ORD-11 (ownership, replay):** every new command for another player's squad does nothing and emits
   no `OrderDropped`; a command with `pace = 7` or `fireMode = 9` is ignored. A replay using every command
   type gives the same hash run twice and on Linux and Windows (CI cross-platform check).
+- **T-ORD-12 (Move and spawn points, §7; built in PR #513, `simcore/tests/test_orders.cpp`):** a 4-soldier
+  squad walking careful in line from (100, 100) to (100, 130), with and without a grid, gets `Move` (fast, column) to (NaN, 50), (50, NaN),
+  (+inf, 50), (50, −inf), (NaN, NaN): one `OrderDropped` each, pace, formation and destination kept, state
+  hash equal to a twin that got no second order, then and once both have arrived. For (3e30, 50) and (50, −3e30):
+  one `OrderDropped`, the heading still has length 1, state hash equal to the twin's after the step. The five clamp examples of §7: no `OrderDropped`, no
+  `MoveFailed`, destination as listed. (NaN, 50) to a squad with no living member, to another player's
+  squad, or with `pace = 7`: no event. `SpawnSquad` at (NaN, 50) or (50, +inf), with and without a unit
+  type: no squad; a good spawn after it becomes squad 0.
