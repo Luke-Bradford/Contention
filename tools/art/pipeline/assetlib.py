@@ -27,6 +27,8 @@ import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
+import blockplan
+
 MASK_UV = "mask"
 DIRT_RGB = (0.035, 0.030, 0.024)
 
@@ -83,6 +85,40 @@ class MeshBuilder:
         v = [self.bm.verts.new(c + rot @ Vector((sx * h.x, sy * h.y, sz * h.z)))
              for sz in (-1, 1) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         self._faces(v, ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (2, 3, 7, 6), (1, 2, 6, 5), (3, 0, 4, 7)), layer)
+
+    def sheet(self, nu: int, nv: int, cell_u: float, cell_v: float, keep, at, thickness: float, layer: str):
+        """A skin of nu by nv cells with some cells missing (fallen plaster, a roof with holes).
+
+        `keep(i, j)` says which cells exist; `at(u, w, d)` places a point (d = 0 is the outer face, d =
+        thickness the inner). Cells share vertices, so the skin is one smooth surface with edges only where
+        it is broken. Which cells survive and which faces close the skin are decided in blockplan
+        (`solid_cells`, `sheet_quads`), where they are tested: every patch is a closed, manifold solid."""
+        if thickness <= 0 or cell_u <= 0 or cell_v <= 0:
+            raise ValueError("sheet needs positive cell sizes and thickness")
+        cells = blockplan.solid_cells(nu, nv, keep)
+        verts = {}
+        m = self.slot(layer)
+        for quad in blockplan.sheet_quads(cells):
+            for key in quad:
+                if key not in verts:
+                    i, j, inner = key
+                    verts[key] = self.bm.verts.new(at(i * cell_u, j * cell_v, thickness if inner else 0.0))
+            self.bm.faces.new([verts[k] for k in quad]).material_index = m
+        return len(cells)
+
+    def extrude(self, points, offset, layer: str):
+        """A prism: the polygon `points` (3D, in order) swept by the vector `offset` (gable triangles)."""
+        if len(points) < 3:
+            raise ValueError("extrude needs at least three points")
+        off = Vector(offset)
+        low = [self.bm.verts.new(Vector(p)) for p in points]
+        high = [self.bm.verts.new(Vector(p) + off) for p in points]
+        m = self.slot(layer)
+        self.bm.faces.new(list(reversed(low))).material_index = m
+        self.bm.faces.new(high).material_index = m
+        for k in range(len(points)):
+            n = (k + 1) % len(points)
+            self.bm.faces.new((low[k], low[n], high[n], high[k])).material_index = m
 
     def mound(self, x0, y0, nx: int, ny: int, cell: float, height, layer: str, floor_z: float = -0.3):
         """A closed lump over an nx by ny grid of `cell` metres whose top is `height(x, y)` (a rubble heap)."""
