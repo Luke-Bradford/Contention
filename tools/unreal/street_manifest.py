@@ -16,6 +16,8 @@ The manifest is `manifest.json` in the asset folder (default D:/build/462-assets
       "place": [{"x": -42.0, "y": 78.0, "yaw_deg": 0.0}],   required, may be empty (import only); sim metres (x east,
                                              y north), yaw anticlockwise from east
       "size_m": [45.4, 12.4, 26.7],          optional: nominal size along x, y, z (size_problem checks the import)
+      "layers_manifest": "panel_block_a/panel_block_a.json",   optional: the asset's surface layers (street_layers.py);
+                                             with it the mesh gets the building material, without it the baked one
       "sha256": {"panel_block_a/a.fbx": "<hex>"}}]}          optional: a mismatch is a warning, not an error
 
 Every path is relative to the manifest's folder and must stay inside it. Keys this file does not name are ignored (the
@@ -32,6 +34,7 @@ import re
 VERSION = 1
 MESH_TYPES = (".fbx", ".glb")
 TEXTURE_TYPES = (".png", ".tga", ".jpg", ".jpeg")
+LAYERS_TYPES = (".json",)
 TEXTURES = {"base_color": True, "normal": True, "orm": True, "masks": False}  # name -> required
 COLLISION = ("box", "mesh", "none")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -112,6 +115,10 @@ def _asset(root, raw, index):
         out["size_m"] = [_number(v, f"{where}: size_m[{i}]") for i, v in enumerate(size)]
         if min(out["size_m"]) <= 0:
             raise ManifestError(f"{where}: size_m: sizes must be above 0")
+
+    out["layers_manifest"] = None
+    if "layers_manifest" in raw:
+        out["layers_manifest"] = _inside(root, raw["layers_manifest"], f"{where}: layers_manifest", LAYERS_TYPES)
 
     sums = raw.get("sha256", {})
     if not isinstance(sums, dict):

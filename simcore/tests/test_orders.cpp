@@ -1115,3 +1115,138 @@ TEST_CASE("orders: fallingBack is state: in the hash") {
     REQUIRE(a.squads()[0].destination == b.squads()[0].destination);
     CHECK(a.stateHash() != b.stateHash());
 }
+
+// ---- #95: a Move's target is checked where the command enters the sim ----
+
+namespace {
+
+const Scalar kInf = std::numeric_limits<Scalar>::infinity();
+const Scalar kNan = std::numeric_limits<Scalar>::quiet_NaN();
+
+Command moveIn(std::uint32_t squad, Tick tick, Vec2 to, MovePace pace, Formation formation) {
+    Command c = move(0, squad, tick, to, pace);
+    c.formation = formation;
+    return c;
+}
+
+// The four-man squad of T-ORD-9 walking a careful line to (100, 130), with or without a grid.
+World walkingSquad(bool grid) {
+    World w({.seed = 1, .data = &tables(), .grid = grid ? &openGrid() : nullptr});
+    w.submit(spawn(0, {100, 100}, Squad4T));
+    w.step();
+    w.submit(moveIn(0, w.tick(), {100, 130}, MovePace::Careful, Formation::Line));
+    w.step();
+    return w;
+}
+
+} // namespace
+
+TEST_CASE("orders: a Move to a point that is not finite is dropped and changes nothing") {
+    for (const bool grid : {true, false})
+        for (const Vec2 p :
+             {Vec2{kNan, 50}, Vec2{50, kNan}, Vec2{kInf, 50}, Vec2{50, -kInf}, Vec2{kNan, kNan}}) {
+            CAPTURE(grid);
+            CAPTURE(p.x);
+            CAPTURE(p.y);
+            World w = walkingSquad(grid);
+            World twin = walkingSquad(grid); // gets no second order
+            REQUIRE(w.squads()[0].moving);
+            w.submit(moveIn(0, w.tick(), p, MovePace::Fast, Formation::Column));
+            w.step();
+            twin.step();
+            CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+            CHECK(w.events().back().order == CommandType::Move);
+            CHECK(w.squads()[0].moving);
+            CHECK(w.squads()[0].pace == MovePace::Careful);
+            CHECK(w.squads()[0].formation == Formation::Line);
+            CHECK(w.squads()[0].destination == twin.squads()[0].destination);
+            CHECK(w.stateHash() == twin.stateHash());
+            // The squad still arrives where its first order sent it: nothing non-finite got into its state.
+            for (int n = 0; n < 20000 && w.squads()[0].moving; ++n) {
+                w.step();
+                twin.step();
+            }
+            CHECK_FALSE(w.squads()[0].moving);
+            CHECK(w.stateHash() == twin.stateHash());
+        }
+}
+
+TEST_CASE("orders: a Move so far off that its squared distance from the leader overflows is dropped") {
+    // 3e30 is finite, and (3e30)^2 is not: assignSlots() would turn the formation to a zero-length direction.
+    for (const bool grid : {true, false})
+        for (const Vec2 p : {Vec2{Scalar(3e30), 50}, Vec2{50, Scalar(-3e30)}}) {
+            CAPTURE(grid);
+            CAPTURE(p.x);
+            World w = walkingSquad(grid);
+            World twin = walkingSquad(grid);
+            w.submit(moveIn(0, w.tick(), p, MovePace::Fast, Formation::Column));
+            w.step();
+            twin.step();
+            CHECK(count(w, CombatEventType::OrderDropped, 0) == 1);
+            CHECK(lengthSq(w.squads()[0].heading) == doctest::Approx(1));
+            CHECK(w.stateHash() == twin.stateHash());
+        }
+}
+
+TEST_CASE("orders: a Move to a finite point off the map is not dropped: it is clamped into the map") {
+    // Kept from #143 (lead ruling on #95): a group move's spread near an edge relies on it.
+    const std::pair<Vec2, Vec2> cases[] = {{{-50, 100}, {1, 100}},
+                                           {{100, -0.5f}, {100, 1}},
+                                           {{600, 700}, {511, 511}},
+                                           {{100, 512}, {100, 511}},
+                                           {{Scalar(-1e9), 100}, {1, 100}}};
+    for (const auto& [to, want] : cases) {
+        CAPTURE(to.x);
+        CAPTURE(to.y);
+        World w = makeWorld({{0, {101, 101}, DummyT}});
+        w.submit(move(0, 0, w.tick(), to, MovePace::Normal));
+        w.step();
+        CHECK(count(w, CombatEventType::OrderDropped) == 0);
+        CHECK(count(w, CombatEventType::MoveFailed) == 0);
+        CHECK(w.squads()[0].moving);
+        CHECK(w.squads()[0].destination == want);
+    }
+}
+
+TEST_CASE("orders: a refused Move to a squad with no living member is silent and changes nothing") {
+    World w = makeWorld({{0, {101, 101}, FrailT}, {0, {201, 201}, DummyT}});
+    World twin = makeWorld({{0, {101, 101}, FrailT}, {0, {201, 201}, DummyT}});
+    for (World* v : {&w, &twin})
+        WorldTestAccess::kill(*v, 0);
+    w.submit(move(0, 0, w.tick(), {kNan, 50}, MovePace::Normal));
+    w.step();
+    twin.step();
+    CHECK(w.events().empty());
+    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(w.stateHash() == twin.stateHash());
+}
+
+TEST_CASE("orders: a refused Move for another player's squad, or with a bad pace, is still silent") {
+    World w = makeWorld({{0, {101, 101}, DummyT}});
+    Command other = move(1, 0, w.tick(), {kNan, 50}, MovePace::Normal);
+    w.submit(other);
+    w.submit(move(0, 0, w.tick(), {kNan, 50}, static_cast<MovePace>(7)));
+    w.step();
+    CHECK(w.events().empty());
+    CHECK_FALSE(w.squads()[0].moving);
+}
+
+TEST_CASE("orders: a SpawnSquad whose centre is not finite is ignored") {
+    for (const bool typed : {true, false})
+        for (const Vec2 p : {Vec2{kNan, 50}, Vec2{50, kInf}}) {
+            CAPTURE(typed);
+            CAPTURE(p.x);
+            World w({.seed = 1, .data = &tables(), .grid = &openGrid()});
+            World twin({.seed = 1, .data = &tables(), .grid = &openGrid()});
+            Command c = spawn(0, p, typed ? std::uint32_t(Squad4T) : kNoUnitType);
+            c.count = 4;
+            w.submit(c);
+            w.submit(spawn(0, {100, 100}, DummyT)); // a good spawn after it still runs, as squad 0
+            twin.submit(spawn(0, {100, 100}, DummyT));
+            w.step();
+            twin.step();
+            CHECK(w.squads().size() == 1);
+            CHECK(w.soldierCount() == 1);
+            CHECK(w.stateHash() == twin.stateHash());
+        }
+}

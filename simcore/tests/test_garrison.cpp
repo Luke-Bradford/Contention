@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -605,6 +606,13 @@ TEST_CASE("garrison: Approaching ends on a Move, a halt or a break; garrison sta
         w.step();
         CHECK(w.squadGarrison(0).state == GarrisonState::None);
         CHECK(w.squadGarrison(0).building == kNoBuilding);
+    }
+    SUBCASE("a Move to a point that is not finite is dropped: the approach goes on (#95)") {
+        w.submit(order(CommandType::Move, 0, {std::numeric_limits<Scalar>::quiet_NaN(), 60}, w.tick()));
+        w.step();
+        CHECK(dropped(w, 0, CommandType::Move));
+        CHECK(w.squadGarrison(0).state == GarrisonState::Approaching);
+        CHECK(runUntilGarrisoned(w, 0) != kNeverTick);
     }
     SUBCASE("Stop") {
         w.submit(order(CommandType::Stop, 0, {}, w.tick()));

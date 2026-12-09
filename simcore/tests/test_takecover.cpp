@@ -382,6 +382,143 @@ TEST_CASE("take cover: T-COV-10 who takes cover, and giving it up") {
     }
 }
 
+// ---- #212: "walking to cover" (formations.md 11.7), the read behind the HUD's `Taking cover` label ----
+
+TEST_CASE("take cover: a man sent to a new cell is walking to cover until he is within arriveRadius of it") {
+    const GameplayGrid g = testGrid();
+    World w = oneMan(g, realData(), {101, 111}); // T-COV-4: halts at (101, 111), sent to cell (50, 58)
+    const Vec2 centre = GameplayGrid::cellCentre(50, 58);
+    REQUIRE(centre == Vec2{101, 117});
+    int walkingTicks = 0;
+    bool arrived = false;
+    while (w.tick() < 400) {
+        w.step();
+        // Before the halt he has no cover cell; from the halt on, the design's rule from its own inputs.
+        const bool want =
+            w.soldierCoverCell(0).has_value() && length(w.soldierPosition(0) - centre) > Scalar(0.25);
+        CAPTURE(w.tick());
+        CHECK(w.soldierWalkingToCover(0) == want);
+        CHECK(w.squadTakingCover(0) == want);
+        if (w.squads()[0].moving) CHECK_FALSE(w.squadTakingCover(0));
+        walkingTicks += want;
+        if (walkingTicks > 0 && !want) arrived = true;
+        if (arrived) CHECK_FALSE(want); // once there he stays there
+    }
+    CHECK(walkingTicks >= 60); // about 6 m at 1.6 m/s and 20 ticks a second: some 75 ticks
+    REQUIRE(arrived);
+
+    SUBCASE("arrived, then a second Stop keeps him there: not walking") {
+        w.submit(stop(0, w.tick()));
+        w.stepN(3);
+        CHECK(coverCellIs(w, 0, {50, 58}));
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        CHECK_FALSE(w.squadTakingCover(0));
+    }
+    SUBCASE("a Move gives the cover cell up: not walking to cover") {
+        w.submit(move(0, kHome, w.tick()));
+        w.step();
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        CHECK_FALSE(w.squadTakingCover(0));
+        // Even with his goal back on the old cell's centre, 6 m off and the squad halted: he has no cover
+        // cell any more, and the cell he had does not count.
+        REQUIRE_FALSE(w.soldierCoverCell(0).has_value());
+        WorldTestAccess::setGoal(w, 0, centre);
+        WorldTestAccess::setPosition(w, 0, centre + Vec2{0, -6});
+        WorldTestAccess::setMoving(w, 0, false);
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        CHECK_FALSE(w.squadTakingCover(0));
+    }
+    SUBCASE("the three inputs, each alone") {
+        // Further than arriveRadius (0.25 m) from the centre, strictly.
+        WorldTestAccess::setPosition(w, 0, centre + Vec2{Scalar(0.25), 0});
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        WorldTestAccess::setPosition(w, 0, centre + Vec2{Scalar(0.26), 0});
+        CHECK(w.soldierWalkingToCover(0));
+        WorldTestAccess::setPosition(w, 0, centre + Vec2{0, -6});
+        CHECK(w.soldierWalkingToCover(0));
+        // The goal is the cell's centre within 0.01 m: float noise counts, another goal does not.
+        WorldTestAccess::setGoal(w, 0, centre + Vec2{Scalar(0.005), 0});
+        CHECK(w.soldierWalkingToCover(0));
+        WorldTestAccess::setGoal(w, 0, centre + Vec2{Scalar(0.02), 0});
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        WorldTestAccess::setGoal(w, 0, w.soldierPosition(0)); // "stayed": the goal is where he stands
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        WorldTestAccess::setGoal(w, 0, centre);
+        REQUIRE(w.squadTakingCover(0));
+        // The squad's label needs a halted squad; the man's own answer does not change.
+        WorldTestAccess::setMoving(w, 0, true);
+        CHECK_FALSE(w.squadTakingCover(0));
+        CHECK(w.soldierWalkingToCover(0));
+        WorldTestAccess::setMoving(w, 0, false);
+        CHECK(w.squadTakingCover(0));
+        // Pure reads: asking changed nothing.
+        const std::uint64_t hash = w.stateHash();
+        (void)w.soldierWalkingToCover(0);
+        (void)w.squadTakingCover(0);
+        CHECK(w.stateHash() == hash);
+        // A dead man walks nowhere (the test kill leaves his cover cell set, so this is the hp test).
+        WorldTestAccess::kill(w, 0);
+        REQUIRE(w.soldierCoverCell(0).has_value());
+        CHECK_FALSE(w.soldierWalkingToCover(0));
+        CHECK_FALSE(w.squadTakingCover(0));
+    }
+}
+
+TEST_CASE("take cover: a man who stays where he halted is never walking to cover") {
+    // formations.md 11.7's example: stayed at (100.4, 116.5) in the cell centred (101, 117). Reading only
+    // the distance from the centre would call him "taking cover" for good.
+    const GameplayGrid g = testGrid();
+    const Vec2 enemyAt{101, 201};
+    World w({.seed = 173, .data = &realData(), .grid = &g});
+    w.submit(spawnGeneric(kHome));
+    w.submit(spawnGeneric(enemyAt, 1, 1));
+    w.step();
+    pin(w, 0, kHome);
+    pin(w, 1, enemyAt);
+    w.submit(move(0, {Scalar(100.4), Scalar(116.5)}, 1));
+    bool everWalking = false;
+    while (w.tick() < 600) {
+        w.step();
+        everWalking |= w.soldierWalkingToCover(0) || w.squadTakingCover(0);
+    }
+    CHECK_FALSE(everWalking);
+    REQUIRE_FALSE(w.squads()[0].moving);
+    REQUIRE(coverCellIs(w, 0, {50, 58})); // he does have a cover cell: the one he stands in
+    CHECK(length(w.soldierPosition(0) - Vec2{101, 117}) > Scalar(0.25)); // and is off its centre
+    CHECK(w.soldierCoverRank(0) == 2);
+}
+
+TEST_CASE("take cover: a squad is taking cover while any one member is still walking to cover") {
+    const GameplayGrid g = testGrid();
+    World w({.seed = 173, .data = &realData(), .grid = &g});
+    w.submit(spawnGeneric(kHome, 3));
+    w.step();
+    w.submit(move(0, {101, 111}, 1));
+    runToHalt(w, 0);
+    for (std::uint32_t m = 0; m < 3; ++m)
+        REQUIRE(w.soldierWalkingToCover(m)); // all three were sent behind the wall
+    CHECK(w.squadTakingCover(0));
+    // Two of them "arrive" (the goal is where they stand): one man still walking keeps the label.
+    for (const std::uint32_t m : {0u, 2u}) {
+        WorldTestAccess::setGoal(w, m, w.soldierPosition(m));
+        CHECK_FALSE(w.soldierWalkingToCover(m));
+        CHECK(w.squadTakingCover(0));
+    }
+    WorldTestAccess::setGoal(w, 1, w.soldierPosition(1));
+    CHECK_FALSE(w.squadTakingCover(0));
+}
+
+TEST_CASE("take cover: without a grid nobody has a cover cell, so nobody is walking to cover") {
+    World w({.seed = 1});
+    w.submit(spawnGeneric({10, 10}, 3));
+    w.submit(move(0, {10, 20}, 1));
+    w.submit(stop(0, 50));
+    w.stepN(60);
+    for (std::uint32_t i = 0; i < 3; ++i)
+        CHECK_FALSE(w.soldierWalkingToCover(i));
+    CHECK_FALSE(w.squadTakingCover(0));
+}
+
 TEST_CASE("take cover: a soldier killed in combat gives his cover cell up") {
     const GameplayGrid g = testGrid();
     const auto rifles = realData().unitIndex("edp_rifle_squad");

@@ -48,10 +48,24 @@ class ManifestTest(unittest.TestCase):
     def test_unknown_keys_are_ignored(self):
         def change(m):
             m["note"] = "x"
-            m["assets"][0].update({"long_side": "x", "layers_manifest": "../../elsewhere.json", "forward": "+X"})
+            m["assets"][0].update({"long_side": "x", "entrances_face": "-Y", "forward": "+X"})
         self.rewrite(change)
         assets, _ = street_manifest.load(self.root)
         self.assertEqual(len(assets), 3)
+
+    def test_layers_manifest_is_optional_and_must_stay_inside_the_folder(self):
+        assets, _ = street_manifest.load(self.root)
+        self.assertIsNone(assets[0]["layers_manifest"])
+        with open(os.path.join(self.root, "panel_block_a", "layers.json"), "w", encoding="utf-8") as f:
+            f.write("{}")
+        self.rewrite(lambda m: m["assets"][0].update(layers_manifest="panel_block_a/layers.json"))
+        assets, _ = street_manifest.load(self.root)
+        self.assertTrue(os.path.isabs(assets[0]["layers_manifest"]))
+        self.assertTrue(assets[0]["layers_manifest"].endswith("layers.json"))
+        self.rejects(lambda m: m["assets"][0].update(layers_manifest="../../elsewhere.json"), "leaves the asset folder")
+        self.rejects(lambda m: m["assets"][0].update(layers_manifest="panel_block_a/base_color.png"),
+                     "is not one of .json")
+        self.rejects(lambda m: m["assets"][0].update(layers_manifest="panel_block_a/none.json"), "is missing")
 
     def test_rejects_unknown_version(self):
         self.rejects(lambda m: m.update(version=2), "version 2 is not supported")
