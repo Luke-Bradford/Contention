@@ -543,7 +543,8 @@ def build_backdrop(materials, sky):
     rng = random.Random(462)  # a fixed seed: the same trees in the same places every build
 
     def place(mesh, label, x, y, z, scale, yaw=0.0, material=None, shadow=True):
-        actor = level_rig.spawn(unreal.StaticMeshActor, (x * 100.0, -y * 100.0, z * 100.0), (0, 0, yaw))
+        # street_wear.world_cm: the same rule the ground material undoes, so the paths lie where clear() says.
+        actor = level_rig.spawn(unreal.StaticMeshActor, (*street_wear.world_cm(x, y), z * 100.0), (0, 0, yaw))
         actor.set_actor_label(label)
         smc = actor.static_mesh_component
         smc.set_static_mesh(mesh)
@@ -698,10 +699,18 @@ def build_backdrop(materials, sky):
 
 def build_ground_materials():
     """The road, yard ground and pavement materials and their mask texture (street_ground.py)."""
-    masks = street_ground.build_masks(STREET_DIR, assets)
-    return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
-            "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR),
-            "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
+    try:
+        masks = street_ground.build_masks(STREET_DIR, assets)
+        return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
+                "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR),
+                "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
+    except Exception:
+        # An existing material is emptied before it is rebuilt (street_ground.Graph logs each one as it does so):
+        # say what state that leaves, then let the failure stop the run.
+        unreal.log_error("CONTENTION street ground: the build failed part way. A material logged as 'emptied' "
+                         "above and not as 'rebuilt' is empty or half built in the level until the next "
+                         f"successful run ({', '.join(GROUND_MATERIALS)}).")
+        raise
 
 
 def build_materials():

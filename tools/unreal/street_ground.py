@@ -202,6 +202,8 @@ class Graph:
             if not isinstance(self.mat, unreal.Material):
                 raise RuntimeError(f"{path} exists and is not a material")
             mel.delete_all_material_expressions(self.mat)
+            # Until finish() logs "rebuilt", this material is empty or half built: the log names it if a step fails.
+            unreal.log(f"CONTENTION street ground: {path} emptied for a rebuild in place")
         else:
             self.mat = asset_tools.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
         self.y = 0
@@ -273,6 +275,7 @@ class Graph:
         mel.connect_material_property(specular, "", unreal.MaterialProperty.MP_SPECULAR)
         mel.recompile_material(self.mat)
         eal.save_loaded_asset(self.mat)
+        unreal.log(f"CONTENTION street ground: {self.name} rebuilt and saved")
         return self.mat
 
 
@@ -406,10 +409,11 @@ def ground_mix(g, masks, wear, trodden):
 
 
 def mud_colour(sample_name):
-    """HLSL for the soil's colour from its scan's sample: tinted, then part of its colour taken out."""
+    """HLSL statements that leave the soil's colour in `mud`, from its scan's sample: tinted, then part of its
+    colour taken out."""
     M = GROUND["mud"]
-    return (f"lerp(dot({sample_name} * {vec(M['tint'])}, float3(0.30, 0.59, 0.11)).xxx,"
-            f" {sample_name} * {vec(M['tint'])}, {M['sat']:.3f})")
+    return (f"float3 mud = {sample_name} * {vec(M['tint'])};\n"
+            f"mud = lerp(dot(mud, float3(0.30, 0.59, 0.11)).xxx, mud, {M['sat']:.3f});\n")
 
 
 def build_ground(folder, asset_tools, texture_set, masks, wear):
@@ -429,7 +433,8 @@ def build_ground(folder, asset_tools, texture_set, masks, wear):
     base = g.custom("GroundColour", F3, (
         f"float3 c = Grass * {vec(G['grass']['tint'])};\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x);\n"
-        f"c = lerp(c, {mud_colour('Mud')}, W.y);\n"
+        + mud_colour("Mud") +
+        "c = lerp(c, mud, W.y);\n"
         f"c = lerp(c, Gravel * {vec(G['gravel']['tint'])}, W.z);\n"
         f"c *= lerp(1.0, {G['wet']['dark']:.3f}, Wet);\n"
         f"return lerp(c, {vec(G['water_colour'])}, W.w * {G['water_cover']:.3f});"),
@@ -469,7 +474,8 @@ def build_pavement(folder, asset_tools, texture_set, masks, wear):
     base = g.custom("PavementColour", F3, (
         f"float3 c = Slab * {vec(P['tint'])};\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x * {P['leaves']:.3f});\n"
-        f"return lerp(c, {mud_colour('Mud')}, W.y * {P['mud']:.3f});"),
+        + mud_colour("Mud") +
+        f"return lerp(c, mud, W.y * {P['mud']:.3f});"),
         [("Slab", colour, ""), ("Leaves", leaves, ""), ("Mud", mud, ""), ("W", mix, "")])
     rough_out = g.custom("PavementRough", F1, (
         f"float r = lerp({P['rough'][0]:.3f}, {P['rough'][1]:.3f}, Scan);\n"

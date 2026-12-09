@@ -116,6 +116,104 @@ class RectsTest(unittest.TestCase):
             street_wear.check_rects([(0, 0, float("nan"), 1)])
 
 
+class Vec2:
+    """A float2, with the handful of operations the generated material code uses."""
+
+    def __init__(self, x, y):
+        self.x, self.y = float(x), float(y)
+
+    def _other(self, o):
+        return o if isinstance(o, Vec2) else Vec2(o, o)
+
+    def __add__(self, o):
+        o = self._other(o)
+        return Vec2(self.x + o.x, self.y + o.y)
+
+    def __sub__(self, o):
+        o = self._other(o)
+        return Vec2(self.x - o.x, self.y - o.y)
+
+    def __mul__(self, o):
+        o = self._other(o)
+        return Vec2(self.x * o.x, self.y * o.y)
+
+
+def _each(function):
+    """A scalar function of two arguments, applied per component when either is a Vec2 (as HLSL does)."""
+    def apply(a, b):
+        if isinstance(a, Vec2) or isinstance(b, Vec2):
+            a, b = Vec2._other(None, a), Vec2._other(None, b)
+            return Vec2(function(a.x, b.x), function(a.y, b.y))
+        return function(a, b)
+    return apply
+
+
+def run_hlsl(code, wx, wy, warp=(0.0, 0.0)):
+    """Run the text street_wear.hlsl() made, as the material would: (hard, path). The code is turned into Python
+    line by line (types dropped, braces dropped, `return` kept as the result); anything it uses that is not listed
+    here fails the test. eval/exec are safe here: the only text they see is what street_wear.hlsl() generated in
+    this test from numbers, and they run with no builtins."""
+    names = {
+        "__builtins__": {}, "float2": Vec2, "WX": wx, "WY": wy, "Warp": Vec2(*warp),
+        "abs": lambda v: Vec2(abs(v.x), abs(v.y)) if isinstance(v, Vec2) else abs(v),
+        "max": _each(max), "min": _each(min),
+        "length": lambda v: math.hypot(v.x, v.y),
+        "dot": lambda a, b: a.x * b.x + a.y * b.y,
+        "saturate": lambda v: max(0.0, min(1.0, v)),
+    }
+    for line in code.split("\n"):
+        for statement in line.strip().strip("{}").split(";"):
+            statement = statement.strip()
+            if not statement:
+                continue
+            if statement.startswith("return "):
+                result = eval(statement[len("return "):], names)   # noqa: S307 (the text is this repo's own)
+                return result.x, result.y
+            for kind in ("float2 ", "float "):
+                if statement.startswith(kind):
+                    statement = statement[len(kind):]
+            exec(statement, names)   # noqa: S102
+    raise AssertionError("the code does not return")
+
+
+class HlslParityTest(unittest.TestCase):
+    """The material's distances are the Python ones: the generated code is run, not read."""
+    RECTS = [ROAD, SIDE]
+    SEGS = street_wear.segments([(0.7, [(-7.0, 37.0), (-20.0, 44.0), (-37.0, 52.0)]),
+                                 (1.0, [(28.0, 160.3), (64.0, 160.3)])])
+    POINTS = [(0.0, 0.0), (10.0, 0.0), (-12.0, 50.0), (10.0, 184.0), (40.0, 125.5), (40.0, 120.0), (-20.0, 44.0),
+              (-25.0, 49.0), (-7.0, 37.0), (-80.0, -90.0), (46.0, 161.0), (70.0, 158.0), (333.3, -271.7)]
+
+    def test_generated_code_gives_the_python_distances(self):
+        code = street_wear.hlsl(self.RECTS, self.SEGS, 3.0)
+        for x, y in self.POINTS:
+            hard, path = run_hlsl(code, *street_wear.world_cm(x, y))
+            self.assertAlmostEqual(hard, street_wear.hard_distance(x, y, self.RECTS), places=2, msg=f"hard at {x}, {y}")
+            self.assertAlmostEqual(path, street_wear.path_distance(x, y, self.SEGS), places=2, msg=f"path at {x}, {y}")
+
+    def test_generated_code_with_no_paths_is_far_from_any(self):
+        _hard, path = run_hlsl(street_wear.hlsl(self.RECTS, [], 3.0), *street_wear.world_cm(10.0, 20.0))
+        self.assertEqual(path, street_wear.FAR_M)
+
+    def test_the_warp_looks_the_path_up_that_many_metres_off_and_leaves_the_hard_surfaces(self):
+        code = street_wear.hlsl(self.RECTS, self.SEGS, 3.0)
+        x, y = -25.0, 49.0
+        hard, path = run_hlsl(code, *street_wear.world_cm(x, y), warp=(0.5, -0.25))
+        self.assertAlmostEqual(hard, street_wear.hard_distance(x, y, self.RECTS), places=2)
+        self.assertAlmostEqual(path, street_wear.path_distance(x + 1.5, y - 0.75, self.SEGS), places=2)
+
+    def test_north_in_the_layout_is_negative_world_y(self):
+        # The convention tree placement and the material share (world_cm). The road runs from y = -60 to 180: a
+        # point 4 m north of its north end is 4 m from it, and with the sign of y lost it would be 124 m south
+        # of its south end.
+        self.assertEqual(street_wear.world_cm(3.0, 184.0), (300.0, -18400.0))
+        code = street_wear.hlsl([ROAD], [], 0.0)
+        hard, _path = run_hlsl(code, *street_wear.world_cm(0.0, 184.0))
+        self.assertAlmostEqual(hard, 4.0, places=2)
+        wrong, _path = run_hlsl(code, 0.0, 18400.0)
+        self.assertAlmostEqual(wrong, 124.0, places=2)
+
+
 class HlslTest(unittest.TestCase):
     def test_one_block_per_rect_and_per_segment(self):
         segs = street_wear.segments([(0.8, [(0, 0), (4, 0), (4, 3)])])

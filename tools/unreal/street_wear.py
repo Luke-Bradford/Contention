@@ -95,13 +95,19 @@ def path_distance(x, y, segs):
     return best
 
 
+def world_cm(x, y):
+    """The level's world X and Y, in centimetres, of a point of the street (metres, y north): world Y runs south.
+    setup_street_map.py stands its trees with this, and hlsl() undoes it, so a path lies where the trees keep off."""
+    return x * 100.0, -y * 100.0
+
+
 def hlsl(rects, segs, warp_m):
     """The body of a material Custom node that returns float2(hard_distance, path_distance) in metres.
     Its inputs: WX, WY (world position, centimetres) and Warp (float2, each component -0.5..0.5: the paths are
     looked up Warp * warp_m metres off, so up to half of warp_m each way, and wander; the kerb lines stay straight).
     rects and segs are check_rects() and segments() results."""
     warp_m = _number(warp_m, "warp")
-    lines = ["float2 p = float2(WX, -WY) * 0.01;",   # the level's world Y runs south
+    lines = ["float2 p = float2(WX, -WY) * 0.01;",   # world_cm() undone
              f"float hard = {FAR_M:.1f};"]
     for x0, y0, x1, y1 in rects:
         lines.append(f"{{ float2 q = abs(p - float2({(x0 + x1) / 2:.3f}, {(y0 + y1) / 2:.3f}))"
