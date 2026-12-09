@@ -44,10 +44,10 @@ class LevelRulesTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 level_rules.colour_bytes(bad)
 
-    def test_a_level_may_hold_one_post_process_volume_and_no_more(self):
-        self.assertIsNone(level_rules.volume_problem("/Game/Maps/Street", 0))
+    def test_a_level_holds_exactly_one_post_process_volume(self):
         self.assertIsNone(level_rules.volume_problem("/Game/Maps/Street", 1))
-        for count in (2, 59):
+        # None: the look table reached nothing (#517). Two or more: they blend (#507; Battle held 16, Street 59).
+        for count in (0, 2, 16, 59):
             problem = level_rules.volume_problem("/Game/Maps/Street", count)
             self.assertIn(f"holds {count} post-process volumes", problem)
             self.assertIn("/Game/Maps/Street", problem)

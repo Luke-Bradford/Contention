@@ -102,7 +102,8 @@ def open_empty_level(map_path):
 
 
 def save_level(map_path):
-    # One look per level (level_rules.volume_problem, #507).
+    """Save the open level, which must hold exactly one post-process volume: one look per level
+    (level_rules.volume_problem, #507, #517). The count is logged, so a build's log shows it."""
     volumes = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
                if isinstance(a, unreal.PostProcessVolume)]
     problem = level_rules.volume_problem(map_path, len(volumes))
@@ -110,6 +111,7 @@ def save_level(map_path):
         raise RuntimeError(problem)
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
         raise RuntimeError(f"cannot save {map_path}")
+    unreal.log(f"CONTENTION level {map_path} saved with {len(volumes)} post-process volume")
 
 
 def spawn_lighting(L):
