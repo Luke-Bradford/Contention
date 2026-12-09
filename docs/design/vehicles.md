@@ -843,7 +843,8 @@ here) is flavour, not realism; it lives in `units.csv`, one cell per team.
 ### 10.3 Softer top-attack row (data)
 `vehicle_damage.outcomes.top`: `no_effect 10, shaken 20, mobility 15, firepower 20, knocked_out 25,
 brewed_up 10` (was 5/15/10/15/30/25). Kill share 35% (was 55%). Every top-attack hit penetrates an MBT roof
-(top 4–5, 2–3 until #530, vs pen 28), so the row alone decides: at 55% one missile killed more often than not, and with hp
+(top 4–5, 2–3 until #530, vs pen 28), so the row alone decides: at 55% one missile killed more often than
+not, and with hp
 (damage 8 vs hp 9–11) a second penetration always kills anyway. **Fun first:** one top-attack missile now
 usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn to react; the second one
 kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out panels often mean a
@@ -899,7 +900,8 @@ How to read it:
   others, the slice's new start boxes (#492) and force change (#506), so it is the state of the game, to
   compare the next change against. On it the 104 dead MBTs fell to: `cannon_120` 43, `mortar_120_guided`
   18, `cannon_125` 16, `autocannon_30` 13, `mortar_120` 11, and one each to `at_rocket`, `hmg_127` and
-  `atgm_command`. (The 29 to mortars are #530: §11 measures them on 1,200 seeds and changes the data.) In the slice 17 `MissileWarning`s went out, in 10 of the 100 matches; 201 discharger
+  `atgm_command`. (The 29 to mortars are #530: §11 measures them on 1,200 seeds and changes the data.)
+  In the slice 17 `MissileWarning`s went out, in 10 of the 100 matches; 201 discharger
   salvos were fired in all, so at most 17 of them were the reflex and the rest the AI's own rule
   (`opponent-ai.md` §7).
 - The rest of each launched count missed, was stopped by cover, or was still in flight at the end (on
@@ -1284,6 +1286,15 @@ After #530 a tank is hit on the roof more often than before (875 times against 6
 0.73 a match: it lives to be hit again), is shaken 704 times, crippled 64 times (track or gun) and
 killed 88 times. Before, 401 of 632 hits were kills. Near misses that shake without a hit are not in
 the table (the log cannot tell them from a tank gun's bounce).
+
+How the rows square with §11.3's 0.0875 a hit, which is for a **full-hp** tank. The plain bomb penetrated
+on 133 of its 530 roof hits (25 %, the rule's 0.25) and the guided bomb on 72 of 345 (21 %). "Knocked
+out" and "brewed up" are the death fates of §8.5, so they include deaths by hp (a knock-out). Of the
+Ardent's 61 deaths, 25 were at full hp 10 (the outcome roll) and 36 on a tank already damaged, 35 of
+them with 8 hp or less, where the bomb's 8 damage kills whatever the roll says (§11.1); of the Kordan's
+27, 26 were at full hp and 1 at hp 1. "Shaken only" holds the bounces and the penetrations whose outcome
+was `shaken`. So the Ardent's 11.5 % a hit is 0.0875 plus second hits on a hull that mortars or guns had
+already holed; the Kordan's 7.8 % is the first-hit figure within noise.
 
 **Against the intended level: met.** Target: mortars cause **at most 15 %** of MBT losses in the slice
 (tank guns, missiles and rockets the rest), on 1,200 seeds. Measured 9.2 % (88 of 959; 7.4 % and 10.8 %

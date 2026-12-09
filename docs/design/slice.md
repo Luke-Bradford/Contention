@@ -924,8 +924,8 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
 12. **Mortars shake tanks, they do not hunt them (#530, §9.9, `vehicles.md` §11):** ADC's guided mortar
    was the slice's best tank killer (every roof hit on the Kordan a kill). It is now precision HE: the
    plain 120 mm bomb, on target with the first round. Mortars go from 35 % of tank losses to 9 %; the win
-   split does not move (45.6 % → 45.1 % on 1,200 seeds). If ADC should have an indirect anti-armour weapon, that is a new
-   top-attack bomb, a later choice.
+   split does not move (45.6 % → 45.1 % on 1,200 seeds). If ADC should have an indirect anti-armour
+   weapon, that is a new top-attack bomb, a later choice.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,
