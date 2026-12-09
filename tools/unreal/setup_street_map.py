@@ -7,9 +7,10 @@ GRADE.
           and plain blockout volumes where the panel blocks and the corner house will stand. The volumes are
           placeholders: tools/unreal/import_street_assets.py swaps each for the Blender pipeline's asset of the
           same id, as they arrive, each through the same reference-compare loop.
-  ground  the road is wet, cracked asphalt with puddles; verge and yards are dead grass with mud, leaf litter and
-          standing water (street_ground.py); the kerbs are single stones, some sunk, tilted, missing or knocked
-          into the road.
+  ground  the road is wet, cracked asphalt with puddles; verge and yards are dead grass that thins to bare soil,
+          trodden bare along the kerbs and on the paths across the yards (PATHS), darker and wetter towards the
+          road, with leaf litter and standing water (street_ground.py); the kerbs are single stones, some sunk,
+          tilted, missing or knocked into the road.
   backdrop  open fields, low hills and tree lines out to the horizon, in two layers of haze, so the far end of the
           street has depth behind it; on the street, rows of tall trees along the road, clumps over undergrowth in
           the yards, weeds along the yard wall, the pavements and the feet of the buildings, and a skirt of dirt
@@ -22,6 +23,12 @@ Run headless from the repo root (CONTENTION_CC0 = the ambientCG folder that tool
   set CONTENTION_CC0=D:/Tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/setup_street_map.py" -unattended
 then shoot it with tools/unreal/run_street_shots.ps1.
+  CONTENTION_STREET_GROUND  "1": rebuild only the ground (T_StreetMasks and the road, yard-ground and pavement
+                            materials), in place. The level is not opened, so the buildings that
+                            import_street_assets.py placed stay. It does not move the trees off a changed PATHS:
+                            that takes the full run. It stops before changing anything if the street has not
+                            been built; a failure after that is not undone (a material is emptied before it is
+                            rebuilt, so one that fails to build is left empty): fix and run again. Default "0".
 
 Creates, under /Game (Content/ lives in Perforce, never git):
   /Game/Environment/Street/   CC0 ambientCG textures (CC0 1.0, ambientcg.com) and one world-aligned material per
@@ -44,6 +51,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
+import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
 import vfx_textures  # noqa: E402  (this folder: the pure-Python noise and PNG writer of the effect sprites)
 
 CC0 = os.environ.get("CONTENTION_CC0")
@@ -221,6 +229,36 @@ STAND_INS = {len(BOXES) - 4 + _n: _id
 for _i, _surface in zip(sorted(STAND_INS), ("panel", "panel", "plaster", "roof")):
     if BOXES[_i][0] != _surface:
         raise SystemExit(f"STAND_INS is out of step with BOXES at {_i}")
+
+# Worn ground (street_wear.py; street_ground.py draws it). HARD: what the yards' ground is worn and wet beside, the
+# road with its pavements and the side street (x0, y0, x1, y1). PATHS: the lines people walk across the yards, each
+# (half width in metres, points): bare soil in the grass, and no tree or shrub stands within PATH_CLEAR of one.
+HARD = [(-(ROAD_HALF + PAVE), _ROAD_S, ROAD_HALF + PAVE, _ROAD_N),
+        (ROAD_HALF, _SIDE_S, SIDE_STREET["east"], _SIDE_N)]
+PATHS = [
+    # Through the gap in the yard wall to the first panel block's entrances (its south face), south of the rubble.
+    (0.7, [(-7.0, 37.0), (-20.0, 44.0), (-37.0, 52.0), (-48.0, 68.5)]),
+    (1.0, [(-64.0, 69.8), (-36.0, 69.8)]),                                   # along that block's entrance front
+    # Round the south end of the yard wall and across the west yard to the same block.
+    (0.6, [(-7.0, -13.0), (-30.0, 10.0), (-52.0, 40.0), (-58.0, 68.5)]),
+    # From the east pavement past the corner house's north end and across the east yard to the side street.
+    (0.6, [(7.0, 40.5), (16.0, 39.5), (30.0, 44.0), (44.0, 80.0), (40.0, 116.5)]),
+    # From the side street and from the east pavement to the second panel block's entrance front.
+    (0.7, [(34.0, 123.5), (38.0, 142.0), (44.0, 160.2)]),
+    (0.6, [(7.0, 146.0), (18.0, 152.0), (28.0, 159.5)]),
+    (1.0, [(28.0, 160.3), (64.0, 160.3)]),
+]
+PATH_CLEAR = 1.5
+try:
+    WEAR = {"rects": street_wear.check_rects(HARD), "segs": street_wear.segments(PATHS)}
+except street_wear.WearError as error:
+    raise SystemExit(f"HARD or PATHS: {error}")
+
+# CONTENTION_STREET_GROUND=1: rebuild only these and their mask texture, in place; the level is not opened.
+GROUND_MATERIALS = ("M_Street_road", "M_Street_ground", "M_Street_pavement")
+GROUND_ONLY = os.environ.get("CONTENTION_STREET_GROUND", "0")
+if GROUND_ONLY not in ("0", "1"):
+    raise SystemExit(f"CONTENTION_STREET_GROUND={GROUND_ONLY!r}: expected 0 or 1")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -505,7 +543,8 @@ def build_backdrop(materials, sky):
     rng = random.Random(462)  # a fixed seed: the same trees in the same places every build
 
     def place(mesh, label, x, y, z, scale, yaw=0.0, material=None, shadow=True):
-        actor = level_rig.spawn(unreal.StaticMeshActor, (x * 100.0, -y * 100.0, z * 100.0), (0, 0, yaw))
+        # street_wear.world_cm: the same rule the ground material undoes, so the paths lie where clear() says.
+        actor = level_rig.spawn(unreal.StaticMeshActor, (*street_wear.world_cm(x, y), z * 100.0), (0, 0, yaw))
         actor.set_actor_label(label)
         smc = actor.static_mesh_component
         smc.set_static_mesh(mesh)
@@ -559,11 +598,11 @@ def build_backdrop(materials, sky):
         return any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in KEEP_CLEAR)
 
     def clear(x, y):
-        """A yard position that is off the road, the pavements and the side street, outside every volume and off
-        the ground kept clear for debris."""
+        """A yard position that is off the road, the pavements and the side street, outside every volume, off
+        the ground kept clear for debris and off the trodden paths."""
         if abs(x) < ROAD_HALF + PAVE + 2.0 or (x > 0 and abs(y - SIDE_STREET["y"]) < SIDE_STREET["clear"]):
             return False
-        if kept_clear(x, y):
+        if kept_clear(x, y) or street_wear.path_distance(x, y, WEAR["segs"]) < PATH_CLEAR:
             return False
         for surface, cx, cy, sx, sy, _h, _base in BOXES:
             if surface in ("verge", "asphalt"):
@@ -658,14 +697,35 @@ def build_backdrop(materials, sky):
     print(f"CONTENTION street backdrop: {len(HILLS)} hills, {count} trees, {weed_count} weeds, {skirts} dirt skirts")
 
 
+def build_ground_materials():
+    """The road, yard ground and pavement materials and their mask texture (street_ground.py)."""
+    try:
+        masks = street_ground.build_masks(STREET_DIR, assets)
+        return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
+                "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR),
+                "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
+    except Exception:
+        # An existing material is emptied before it is rebuilt (street_ground.Graph logs each one as it does so):
+        # say what state that leaves, then let the failure stop the run.
+        unreal.log_error("CONTENTION street ground: the build failed part way. A material logged as 'emptied' "
+                         "above and not as 'rebuilt' is empty or half built in the level until the next "
+                         f"successful run ({', '.join(GROUND_MATERIALS)}).")
+        raise
+
+
 def build_materials():
     materials = {name: build_surface(name, spec) for name, spec in SURFACES.items()}
-    masks = street_ground.build_masks(STREET_DIR, assets)
-    materials["asphalt"] = street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF)
-    materials["verge"] = street_ground.build_ground(STREET_DIR, assets, texture_set, masks, ROAD_HALF + PAVE)
-    materials["pavement"] = street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, ROAD_HALF + PAVE)
+    materials.update(build_ground_materials())
     return materials
 
 
-build_map(build_materials(), build_sky())
-print("CONTENTION street map ready:", MAP_PATH)
+if GROUND_ONLY == "1":
+    for _name in GROUND_MATERIALS:
+        if not eal.does_asset_exist(f"{STREET_DIR}/{_name}"):
+            raise SystemExit(f"CONTENTION_STREET_GROUND=1 rebuilds the ground of a street that exists, and "
+                             f"{STREET_DIR}/{_name} does not: run without it first. Nothing was changed.")
+    build_ground_materials()
+    print("CONTENTION street ground rebuilt in place (the level was not touched):", ", ".join(GROUND_MATERIALS))
+else:
+    build_map(build_materials(), build_sky())
+    print("CONTENTION street map ready:", MAP_PATH)
