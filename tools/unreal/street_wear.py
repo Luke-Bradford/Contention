@@ -97,9 +97,9 @@ def path_distance(x, y, segs):
 
 def hlsl(rects, segs, warp_m):
     """The body of a material Custom node that returns float2(hard_distance, path_distance) in metres.
-    Its inputs: WX, WY (world position, centimetres) and Warp (float2, -0.5..0.5: the paths are looked up warp_m
-    metres off by it, so they wander; the kerb lines stay straight). rects and segs are check_rects() and
-    segments() results."""
+    Its inputs: WX, WY (world position, centimetres) and Warp (float2, each component -0.5..0.5: the paths are
+    looked up Warp * warp_m metres off, so up to half of warp_m each way, and wander; the kerb lines stay straight).
+    rects and segs are check_rects() and segments() results."""
     warp_m = _number(warp_m, "warp")
     lines = ["float2 p = float2(WX, -WY) * 0.01;",   # the level's world Y runs south
              f"float hard = {FAR_M:.1f};"]
