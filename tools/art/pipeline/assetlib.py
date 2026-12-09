@@ -28,6 +28,7 @@ import numpy as np
 from mathutils import Euler, Vector
 
 import blockplan
+import propplan
 
 MASK_UV = "mask"
 DIRT_RGB = (0.035, 0.030, 0.024)
@@ -190,6 +191,49 @@ class MeshBuilder:
         for cap in (list(reversed(ra)), rb):
             self.bm.faces.new(cap).material_index = m
 
+    def loft(self, rings, layer: str, smooth: bool = False):
+        """A closed skin over cross-sections: `rings` is a list of rings, each the same number of (x, y, z)
+        points in the same order (a barrier with chips, a tapering pole, a car body). Which faces close it is
+        decided in propplan.loft_faces, where the topology is tested."""
+        verts = [[self.bm.verts.new(p) for p in ring] for ring in rings]
+        if len({len(r) for r in verts}) != 1:
+            raise ValueError("every ring of a loft needs the same number of points")
+        m = self.slot(layer)
+        for face in propplan.loft_faces(len(verts), len(verts[0])):
+            f = self.bm.faces.new([verts[r][p] for r, p in face])
+            f.material_index, f.smooth = m, smooth and len(face) == 4
+
+    def wire(self, points, radius: float, layer: str, sides: int = 3):
+        """A thin round bar along the polyline `points` (fence wire, a cable, bent rebar): one ring of `sides`
+        vertices per point, lofted. The ring keeps one orientation along the wire, so it does not twist."""
+        pts = [Vector(p) for p in points]
+        if len(pts) < 2 or radius <= 0 or sides < 3:
+            raise ValueError("a wire needs two points, a radius above 0 and at least three sides")
+        rings, side = [], None
+        for k, p in enumerate(pts):
+            axis = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+            if side is None:
+                side = axis.orthogonal().normalized()
+            side = (side - axis * side.dot(axis)).normalized()   # carry the frame along: no twist
+            up = axis.cross(side)
+            rings.append([p + radius * (math.cos(t) * side + math.sin(t) * up)
+                          for t in (2 * math.pi * i / sides for i in range(sides))])
+        self.loft(rings, layer, smooth=True)
+
+    def mark(self) -> int:
+        """A bookmark for `move`: everything built after this call can be moved as one piece."""
+        return len(self.bm.verts)
+
+    def move(self, mark: int, matrix):
+        """Applies a 4x4 `matrix` to every vertex made since `mark` (a fallen panel, a barrier on its side)."""
+        self.bm.verts.ensure_lookup_table()
+        for v in self.bm.verts[mark:]:
+            v.co = matrix @ v.co
+
+    def points(self):
+        """Every vertex position so far, for measuring the asset's real bounds."""
+        return [tuple(v.co) for v in self.bm.verts]
+
     def finish(self, name: str) -> bpy.types.Object:
         """Makes the object with consistent normals. Unwrap it first, then call `bevel()`."""
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
@@ -203,11 +247,30 @@ class MeshBuilder:
         return obj
 
 
-def bevel(obj, width_m: float = 0.008):
+BEVEL_ANGLE = math.radians(40)
+
+
+def bevel(obj, width_m: float = 0.008, skip_layers=()):
     """Bevels every hard edge so it catches light and can wear. Run it *after* `unwrap_mask_uv`: unwrapping the
-    bevelled mesh gives one UV island per sliver and the walls end up with no texels."""
+    bevelled mesh gives one UV island per sliver and the walls end up with no texels.
+
+    Edges of `skip_layers` faces are left alone (fence wire and cables are thinner than the bevel). With none,
+    the modifier picks edges by angle, as it always has; with some, the same edges are picked here and handed
+    to it as bevel weights."""
     mod = obj.modifiers.new("bevel", "BEVEL")
-    mod.width, mod.segments, mod.limit_method, mod.angle_limit = width_m, 2, "ANGLE", math.radians(40)
+    mod.width, mod.segments = width_m, 2
+    skip = {i for i, s in enumerate(obj.material_slots) if s.name in skip_layers}
+    if skip:
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        weights = [1.0 if len(e.link_faces) == 2 and e.calc_face_angle() > BEVEL_ANGLE
+                   and not any(f.material_index in skip for f in e.link_faces) else 0.0 for e in bm.edges]
+        bm.free()
+        attr = obj.data.attributes.get("bevel_weight_edge") or obj.data.attributes.new("bevel_weight_edge", "FLOAT", "EDGE")
+        attr.data.foreach_set("value", weights)
+        mod.limit_method = "WEIGHT"
+    else:
+        mod.limit_method, mod.angle_limit = "ANGLE", BEVEL_ANGLE
     select_only(obj)
     bpy.ops.object.modifier_apply(modifier=mod.name)
 
@@ -499,8 +562,10 @@ def export(obj, layers: list[Layer], mask_png: pathlib.Path, out_dir: pathlib.Pa
     return glb
 
 
-def setup_look(hdri: pathlib.Path, ground: Layer, cc0_root: pathlib.Path, strength: float = 1.0):
-    """Overcast sky and a ground plane, so previews are judged in the mood the game uses."""
+def setup_look(hdri: pathlib.Path, ground: Layer, cc0_root: pathlib.Path, strength: float = 1.0,
+               ground_z: float = 0.0):
+    """Overcast sky and a ground plane, so previews are judged in the mood the game uses. `ground_z` is the
+    plane's level: below 0 for a prop that stands on the sunken road."""
     world = bpy.data.worlds.new("sky")
     bpy.context.scene.world = world
     world.use_nodes = True
@@ -511,7 +576,7 @@ def setup_look(hdri: pathlib.Path, ground: Layer, cc0_root: pathlib.Path, streng
     bg.inputs["Strength"].default_value = strength
     nt.links.new(env.outputs["Color"], bg.inputs["Color"])
     b = MeshBuilder()
-    b.box((-150.0, -150.0, -0.5), (150.0, 150.0, 0.0), ground.name)
+    b.box((-150.0, -150.0, ground_z - 0.5), (150.0, 150.0, ground_z), ground.name)
     plane = b.finish("ground")
     layer_material(ground, None, cc0_root)
     return plane

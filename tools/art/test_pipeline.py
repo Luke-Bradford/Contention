@@ -1,19 +1,25 @@
-"""Tests for the parts of tools/art/pipeline that run without Blender (the compare sheet)."""
+"""Tests for the parts of tools/art/pipeline that run without Blender (compare sheet, plans, hand-off)."""
+import hashlib
 import json
+import math
 import pathlib
 import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from PIL import Image
 
 PIPELINE = pathlib.Path(__file__).resolve().parent / "pipeline"
+LOCK = "manifest.json.lock"   # handoff.manifest_lock leaves its (empty) file in place
 sys.path.insert(0, str(PIPELINE))
 import blockplan  # noqa: E402
 import compare_sheet  # noqa: E402
 import handoff  # noqa: E402
+import kitbatch  # noqa: E402
+import propplan  # noqa: E402
 
 
 class Stats(unittest.TestCase):
@@ -97,7 +103,7 @@ class Manifest(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["version"], 1)
             self.assertEqual([(e["id"], e["mesh"]) for e in data["assets"]], [("b", "b/b.fbx"), ("a", "a/a2.fbx")])
-            self.assertEqual([p.name for p in root.iterdir()], ["manifest.json"])   # no temp file left behind
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["manifest.json", LOCK])   # no temp file left
 
     def test_non_finite_value_is_refused_and_the_old_manifest_survives(self):
         with tempfile.TemporaryDirectory() as d:
@@ -256,6 +262,514 @@ class AoFloor(unittest.TestCase):
         for bad in (-0.1, 1.0, 2.0):
             with self.assertRaises(ValueError, msg=bad):
                 handoff.ao_floor(0.5, bad)
+
+
+def edge_counts(faces):
+    count = {}
+    for f in faces:
+        for k in range(len(f)):
+            e = frozenset((f[k], f[(k + 1) % len(f)]))
+            count[e] = count.get(e, 0) + 1
+    return count
+
+
+class Places(unittest.TestCase):
+    def test_several_places_are_split_on_semicolons(self):
+        self.assertEqual(handoff.parse_places("1,2,3;-4,5.5,90"),
+                         [{"x": 1.0, "y": 2.0, "yaw_deg": 3.0}, {"x": -4.0, "y": 5.5, "yaw_deg": 90.0}])
+
+    def test_no_text_means_no_places(self):
+        self.assertEqual(handoff.parse_places(""), [])
+
+    def test_an_empty_or_bad_part_is_refused(self):
+        for bad in ("1,2,3;", ";1,2,3", "1,2,3;;4,5,6", "1,2,3;4,5", "1,2,3;a,b,c", "1,2,3;nan,0,0"):
+            with self.assertRaises(SystemExit, msg=bad):
+                handoff.parse_places(bad)
+
+    def test_too_many_places_are_refused(self):
+        handoff.parse_places(";".join(["1,2,3"] * handoff.MAX_PLACES))
+        with self.assertRaises(SystemExit):
+            handoff.parse_places(";".join(["1,2,3"] * (handoff.MAX_PLACES + 1)))
+
+
+class ManifestLock(unittest.TestCase):
+    HOLD = ("import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import handoff\n"
+            "root = pathlib.Path(sys.argv[2])\n"
+            "with handoff.manifest_lock(root):\n"
+            "    (root / 'held').write_text('')\n"
+            "    time.sleep(120)\n")
+
+    def short_wait(self):
+        wait, handoff.LOCK_WAIT_S = handoff.LOCK_WAIT_S, 0.5
+        self.addCleanup(setattr, handoff, "LOCK_WAIT_S", wait)
+
+    def test_a_writer_waits_for_the_lock_and_gives_up_without_touching_the_manifest(self):
+        self.short_wait()
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            with handoff.manifest_lock(root):
+                with self.assertRaises(TimeoutError):
+                    handoff.update_manifest(root, {"id": "a"})
+            self.assertFalse((root / "manifest.json").exists())
+            handoff.update_manifest(root, {"id": "a"})   # released at the end of the block
+            self.assertTrue((root / "manifest.json").exists())
+
+    def test_an_error_that_is_not_another_writer_is_raised_at_once_not_waited_out(self):
+        busy, handoff.LOCK_BUSY = handoff.LOCK_BUSY, ()   # so the held lock below counts as some other error
+        self.addCleanup(setattr, handoff, "LOCK_BUSY", busy)
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            with handoff.manifest_lock(root):
+                started = time.monotonic()
+                with self.assertRaises(OSError) as caught:
+                    handoff.update_manifest(root, {"id": "a"})
+                self.assertNotIsInstance(caught.exception, TimeoutError)
+                self.assertLess(time.monotonic() - started, 5.0)   # LOCK_WAIT_S is 60
+
+    def test_the_lock_of_a_run_that_was_killed_holds_nobody_up(self):
+        self.short_wait()
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(PIPELINE), str(root)])
+            try:
+                for _ in range(200):
+                    if (root / "held").exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue((root / "held").exists(), "the other process never took the lock")
+                with self.assertRaises(TimeoutError):
+                    handoff.update_manifest(root, {"id": "a"})
+            finally:
+                holder.kill()
+                holder.wait()
+            handoff.update_manifest(root, {"id": "a"})
+            self.assertEqual(json.loads((root / "manifest.json").read_text(encoding="utf-8"))["assets"], [{"id": "a"}])
+
+    def test_writers_in_several_processes_all_land_their_entries(self):
+        write = ("import sys, pathlib; sys.path.insert(0, sys.argv[1]); import handoff\n"
+                 "for n in range(10):\n"
+                 "    handoff.update_manifest(pathlib.Path(sys.argv[2]), {'id': sys.argv[3] + str(n)})\n")
+        with tempfile.TemporaryDirectory() as d:
+            writers = [subprocess.Popen([sys.executable, "-c", write, str(PIPELINE), d, name]) for name in "abcd"]
+            self.assertEqual([w.wait() for w in writers], [0, 0, 0, 0])
+            data = json.loads((pathlib.Path(d) / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(a["id"] for a in data["assets"]), sorted(c + str(n) for c in "abcd" for n in range(10)))
+
+
+class Publish(unittest.TestCase):
+    def stage(self, root, asset_id):
+        folder = root / asset_id
+        folder.mkdir(parents=True)
+        names = [f"{asset_id}.fbx", "bc.png", "n.png", "orm.png"]
+        for n in names:
+            (folder / n).write_bytes(b"file " + n.encode())
+        (folder / "masks_aeg.png").write_bytes(b"not in the checksum list, still copied")
+        entry = {"id": asset_id, "mesh": f"{asset_id}/{names[0]}", "lods": [],
+                 "textures": {"base_color": f"{asset_id}/bc.png", "normal": f"{asset_id}/n.png",
+                              "orm": f"{asset_id}/orm.png"},
+                 "sha256": {f"{asset_id}/{n}": hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in names}}
+        handoff.update_manifest(root, entry)
+        return entry
+
+    def test_staged_assets_are_copied_and_listed(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            self.stage(staging, "wall_a")
+            self.stage(staging, "wall_b")
+            self.assertEqual(handoff.publish(staging, out, ["wall_a", "wall_b"]), ["wall_a", "wall_b"])
+            data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual([a["id"] for a in data["assets"]], ["wall_a", "wall_b"])
+            self.assertTrue((out / "wall_a" / "masks_aeg.png").is_file())
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", LOCK, "wall_a", "wall_b"])
+
+    def test_a_republish_replaces_the_folder_and_keeps_other_assets(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            self.stage(staging, "wall_a")
+            out.mkdir()
+            handoff.update_manifest(out, {"id": "house", "mesh": "house/house.fbx"})
+            handoff.publish(staging, out, ["wall_a"])
+            (out / "wall_a" / "left_over.txt").write_text("from the last version", encoding="utf-8")
+            handoff.publish(staging, out, ["wall_a"])
+            self.assertFalse((out / "wall_a" / "left_over.txt").exists())
+            data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual([a["id"] for a in data["assets"]], ["house", "wall_a"])
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", LOCK, "wall_a"])
+
+    def test_one_bad_asset_stops_all_of_them_before_anything_is_copied(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            self.stage(staging, "wall_a")
+            self.stage(staging, "wall_b")
+            (staging / "wall_b" / "bc.png").write_bytes(b"changed after the checksum was taken")
+            with self.assertRaises(handoff.PublishError) as caught:
+                handoff.publish(staging, out, ["wall_a", "wall_b"])
+            self.assertIn("checksum", str(caught.exception))
+            self.assertFalse(out.exists())
+
+    def test_what_makes_a_staged_asset_unfit(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging = pathlib.Path(d)
+            entry = self.stage(staging, "wall_a")
+            handoff.staged_entry(staging, "wall_a")
+            with self.assertRaises(handoff.PublishError, msg="not staged"):
+                handoff.staged_entry(staging, "wall_z")
+            with self.assertRaises(handoff.PublishError, msg="upper case id"):
+                handoff.staged_entry(staging, "Wall_A")
+            sums = entry["sha256"]
+            for change, why in (({"sha256": {**sums, "wall_a/../manifest.json": "0"}}, "leaves its folder"),
+                                ({"sha256": {**sums, "other/bc.png": "0"}}, "another asset's folder"),
+                                ({"sha256": {k: v for k, v in sums.items() if not k.endswith("bc.png")}},
+                                 "a texture without a checksum"),
+                                ({"sha256": "abc"}, "sha256 not an object"),
+                                ({"layers_manifest": "wall_a/wall_a.json"}, "a layers manifest that is not there"),
+                                ({"layers_manifest": "../other.json"}, "a layers manifest outside the folder"),
+                                ({"textures": None}, "no textures")):
+                handoff.update_manifest(staging, {**entry, **change})
+                with self.assertRaises(handoff.PublishError, msg=why):
+                    handoff.staged_entry(staging, "wall_a")
+            handoff.update_manifest(staging, entry)
+            (staging / "wall_a" / "n.png").unlink()
+            with self.assertRaises(handoff.PublishError, msg="missing file"):
+                handoff.staged_entry(staging, "wall_a")
+
+    def test_a_stop_in_the_second_stage_says_what_was_and_was_not_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            for name in ("wall_a", "wall_b", "wall_c"):
+                self.stage(staging, name)
+            real, calls = handoff.update_manifest, []
+
+            def fails_on_the_second(root, entry):
+                calls.append(entry["id"])
+                if len(calls) == 2:
+                    raise OSError("disk full")
+                return real(root, entry)
+            handoff.update_manifest = fails_on_the_second
+            self.addCleanup(setattr, handoff, "update_manifest", real)
+            with self.assertRaises(handoff.PublishError) as caught:
+                handoff.publish(staging, out, ["wall_a", "wall_b", "wall_c"])
+            text = str(caught.exception)
+            self.assertIn("stopped at wall_b", text)
+            self.assertIn("published before it: wall_a", text)
+            self.assertIn("not published: wall_b, wall_c", text)
+            data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual([a["id"] for a in data["assets"]], ["wall_a"])
+
+    def test_an_entry_a_manifest_cannot_hold_is_refused_before_anything_is_copied(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            entry = self.stage(staging, "wall_a")
+            bad = {"version": 1, "assets": [{**entry, "size_m": [float("nan"), 1.0, 1.0]}]}
+            (staging / "manifest.json").write_text(json.dumps(bad), encoding="utf-8")   # NaN, as a broken kit might
+            with self.assertRaises(handoff.PublishError) as caught:
+                handoff.publish(staging, out, ["wall_a"])
+            self.assertIn("cannot be written", str(caught.exception))
+            self.assertFalse(out.exists())
+
+    def test_an_id_listed_twice_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging = pathlib.Path(d)
+            self.stage(staging, "wall_a")
+            with self.assertRaises(handoff.PublishError):
+                handoff.publish(staging, staging / "out", ["wall_a", "wall_a"])
+
+
+class Batch(unittest.TestCase):
+    GOOD = {"mask_size": 2048, "assets": [{"id": "barrier_a", "kit": "street_props_kit.py",
+                                           "args": ["--kind", "barrier", "--damage", "0.5"],
+                                           "place": [[0.6, 33, -2.0]]}]}
+
+    def load(self, data):
+        with tempfile.TemporaryDirectory() as d:
+            path = pathlib.Path(d) / "batch.json"
+            path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+            return kitbatch.load(path)
+
+    def changed(self, **keys):
+        return {**self.GOOD, "assets": [{**self.GOOD["assets"][0], **keys}]}
+
+    def test_a_good_batch_loads(self):
+        batch = self.load(self.GOOD)
+        self.assertEqual(batch["mask_size"], 2048)
+        self.assertEqual(batch["assets"][0]["place"], [[0.6, 33.0, -2.0]])
+        self.assertEqual(batch["assets"][0]["mask_size"], 2048)   # the batch's, when the asset names none
+
+    def test_an_asset_may_have_its_own_mask_size(self):
+        self.assertEqual(self.load(self.changed(mask_size=1024))["assets"][0]["mask_size"], 1024)
+
+    def test_a_negative_number_is_still_an_argument(self):
+        self.assertEqual(self.load(self.changed(args=["--offset", "-1.5"]))["assets"][0]["args"][1], "-1.5")
+
+    def test_a_kit_flag_that_only_starts_like_an_owned_one_is_allowed(self):
+        self.assertEqual(self.load(self.changed(args=["--count", "3", "--outline"]))["assets"][0]["args"][2], "--outline")
+
+    def test_the_street_batch_in_the_repo_is_valid(self):
+        batch = kitbatch.load(PIPELINE / "street_props.json")
+        self.assertGreaterEqual(len(batch["assets"]), 8)
+
+    def test_place_is_optional(self):
+        data = self.changed()
+        del data["assets"][0]["place"]
+        self.assertEqual(self.load(data)["assets"][0]["place"], [])
+
+    def test_bad_batches_are_refused(self):
+        bad = [
+            ("not json", "{"),
+            ("no assets", {"assets": []}),
+            ("mask size", {**self.GOOD, "mask_size": 3000}),
+            ("an asset's mask size", self.changed(mask_size=100)),
+            ("a mask size that is true", self.changed(mask_size=True)),
+            ("upper-case id", self.changed(id="Barrier")),
+            ("id with a path", self.changed(id="a/b")),
+            ("kit outside the folder", self.changed(kit="../evil_kit.py")),
+            ("kit that is not there", self.changed(kit="missing_kit.py")),
+            ("kit that is not a kit", self.changed(kit="handoff.py")),
+            ("an argument that is a path", self.changed(args=["--kind", "C:/x"])),
+            ("an argument with a space", self.changed(args=["--kind barrier"])),
+            ("an argument kitbatch owns", self.changed(args=["--out", "x"])),
+            ("an owned argument with =", self.changed(args=["--id=x"])),
+            ("an abbreviated owned argument", self.changed(args=["--ou", "x"])),
+            ("another abbreviation", self.changed(args=["--pre", "x"])),
+            ("a short option", self.changed(args=["-o", "x"])),
+            ("a place of two numbers", self.changed(place=[[1, 2]])),
+            ("a place of text", self.changed(place=[["1", "2", "3"]])),
+            ("a place of booleans", self.changed(place=[[True, 2, 3]])),
+            ("a place that is not finite", '{"assets": [{"id": "a", "kit": "street_props_kit.py", '
+                                           '"place": [[1, 2, Infinity]]}]}'),
+            ("the same id twice", {**self.GOOD, "assets": self.GOOD["assets"] * 2}),
+        ]
+        for why, data in bad:
+            with self.assertRaises(kitbatch.BatchError, msg=why):
+                self.load(data)
+
+    def test_the_command_is_a_list_with_every_place_in_one_argument(self):
+        asset = {"id": "barrier_a", "kit": "street_props_kit.py", "args": ["--kind", "barrier"], "mask_size": 2048,
+                 "place": [[0.5, 33.0, -2.0], [1.0, 2.0, 3.0]]}
+        cmd = kitbatch.command("blender", asset, pathlib.Path("S"), pathlib.Path("P"), False)
+        self.assertEqual(cmd[cmd.index("--mask-size") + 1], "2048")
+        self.assertEqual(cmd[:4], ["blender", "-b", "--python-exit-code", "1"])
+        place = "--place=0.5,33.0,-2.0;1.0,2.0,3.0"
+        self.assertIn(place, cmd)
+        self.assertEqual(handoff.parse_places(place.split("=", 1)[1])[1], {"x": 1.0, "y": 2.0, "yaw_deg": 3.0})
+        self.assertNotIn("--no-bake", cmd)
+        self.assertEqual(cmd[cmd.index("--preview") + 1], "P")
+
+    def test_no_place_no_preview_and_no_bake(self):
+        asset = {"id": "a", "kit": "street_props_kit.py", "args": [], "mask_size": 1024, "place": []}
+        cmd = kitbatch.command("blender", asset, pathlib.Path("S"), None, True)
+        self.assertFalse(any(c.startswith("--place") or c == "--preview" for c in cmd))
+        self.assertEqual(cmd[-1], "--no-bake")
+
+
+class LoftTopology(unittest.TestCase):
+    def test_every_edge_of_a_loft_has_exactly_two_faces(self):
+        for rings, points in ((2, 3), (2, 8), (61, 8), (5, 3)):
+            faces = propplan.loft_faces(rings, points)
+            self.assertEqual(len(faces), (rings - 1) * points + 2, (rings, points))
+            self.assertEqual(set(edge_counts(faces).values()), {2}, (rings, points))
+
+    def test_too_small_a_loft_is_refused(self):
+        for rings, points in ((1, 8), (2, 2), (0, 0)):
+            with self.assertRaises(ValueError, msg=(rings, points)):
+                propplan.loft_faces(rings, points)
+
+
+class Barrier(unittest.TestCase):
+    def test_rings_run_the_whole_length_in_rising_steps(self):
+        rings, _ = propplan.barrier_rings(3.0, random.Random(1), 0.5)
+        xs = [x for x, _ in rings]
+        self.assertEqual((xs[0], xs[-1]), (0.0, 3.0))
+        self.assertTrue(all(0.0 < b - a <= propplan.BARRIER_STEP + 1e-9 for a, b in zip(xs, xs[1:])))
+        self.assertTrue(all(len(pts) == len(propplan.BARRIER_PROFILE) for _, pts in rings))
+
+    def test_no_damage_is_the_whole_profile_away_from_the_slots(self):
+        rings, chips = propplan.barrier_rings(3.0, random.Random(1), 0.0)
+        self.assertEqual(chips, [])
+        self.assertEqual(rings[0][1], propplan.BARRIER_PROFILE)
+        self.assertEqual(rings[len(rings) // 2][1], propplan.BARRIER_PROFILE)
+
+    def test_the_base_is_raised_under_both_lifting_slots_only(self):
+        rings, _ = propplan.barrier_rings(3.0, random.Random(1), 0.0)
+        raised = [x for x, pts in rings if pts[0][1] > 0.0]
+        a, b = propplan.BARRIER_SLOT
+        for x in raised:
+            self.assertTrue(a < x < b or 3.0 - b < x < 3.0 - a, x)
+        self.assertTrue(any(x < 1.5 for x in raised) and any(x > 1.5 for x in raised))
+        for x, pts in rings:
+            if x in raised:
+                self.assertEqual(pts[0][1], propplan.SLOT_HEIGHT)
+
+    def test_a_chip_only_removes_concrete(self):
+        top = propplan.BARRIER_PROFILE[4][1]
+        for seed in range(30):
+            rings, chips = propplan.barrier_rings(3.0, random.Random(seed), 1.0)
+            self.assertEqual(len(chips), 10)
+            for x, pts in rings:
+                for (y, z), (by, _) in zip(pts, propplan.BARRIER_PROFILE):
+                    self.assertGreaterEqual(z, 0.0, (seed, x))
+                    self.assertLessEqual(z, top, (seed, x))
+                    self.assertLessEqual(abs(y), abs(by) + 1e-9, (seed, x))
+                    self.assertGreater(y * by, 0.0, (seed, x))   # never across the centre line
+
+    def test_damage_chips_something(self):
+        whole, _ = propplan.barrier_rings(3.0, random.Random(4), 0.0)
+        chipped, chips = propplan.barrier_rings(3.0, random.Random(4), 0.8)
+        self.assertNotEqual(whole, chipped)
+        self.assertTrue(all(kind in propplan.CHIP_KINDS for _, kind, _ in chips))
+
+    def test_same_seed_same_barrier(self):
+        self.assertEqual(propplan.barrier_rings(3.0, random.Random(6), 0.7),
+                         propplan.barrier_rings(3.0, random.Random(6), 0.7))
+
+    def test_bad_sizes_are_refused(self):
+        for length, damage in ((1.0, 0.5), (7.0, 0.5), (3.0, -0.1), (3.0, 1.1)):
+            with self.assertRaises(ValueError, msg=(length, damage)):
+                propplan.barrier_rings(length, random.Random(1), damage)
+
+
+class YardWall(unittest.TestCase):
+    def test_no_damage_leaves_every_panel_whole(self):
+        self.assertEqual(propplan.wall_states(11, random.Random(1), 0.0), ["whole"] * 11)
+
+    def test_the_end_panels_always_stand(self):
+        for seed in range(60):
+            states = propplan.wall_states(11, random.Random(seed), 1.0)
+            self.assertIn(states[0], ("whole", "lean"), seed)
+            self.assertIn(states[-1], ("whole", "lean"), seed)
+            self.assertTrue(all(s in propplan.PANEL_STATES for s in states), seed)
+
+    def test_any_damage_damages_at_least_one_panel(self):
+        for seed in range(30):
+            self.assertNotEqual(propplan.wall_states(3, random.Random(seed), 0.01)[1], "whole", seed)
+
+    def test_more_damage_damages_more_panels(self):
+        def damaged(d):
+            return sum(s != "whole" for seed in range(20)
+                       for s in propplan.wall_states(15, random.Random(seed), d)[1:-1])
+        self.assertLess(damaged(0.1), damaged(0.4))
+        self.assertLess(damaged(0.4), damaged(0.9))
+
+    def test_never_three_panels_in_a_row_gone(self):
+        for seed in range(200):
+            states = propplan.wall_states(12, random.Random(seed), 1.0)
+            for a, b, c in zip(states, states[1:], states[2:]):
+                self.assertFalse(a in propplan.GONE and b in propplan.GONE and c in propplan.GONE, (seed, states))
+
+    def test_same_seed_same_wall(self):
+        self.assertEqual(propplan.wall_states(11, random.Random(3), 0.4),
+                         propplan.wall_states(11, random.Random(3), 0.4))
+
+    def test_bad_arguments_are_refused(self):
+        for panels, damage in ((2, 0.5), (11, -0.1), (11, 1.5)):
+            with self.assertRaises(ValueError, msg=(panels, damage)):
+                propplan.wall_states(panels, random.Random(1), damage)
+
+    def test_a_hole_keeps_the_rim_and_is_never_empty_or_everything(self):
+        for seed in range(40):
+            keep = propplan.hole_keep(18, 20, random.Random(seed))
+            gone = [(i, j) for i in range(18) for j in range(20) if not keep(i, j)]
+            self.assertTrue(gone, seed)
+            self.assertLess(len(gone), 16 * 18, seed)
+            self.assertTrue(all(0 < i < 17 and 0 < j < 19 for i, j in gone), seed)
+
+    def test_a_hole_needs_room(self):
+        with self.assertRaises(ValueError):
+            propplan.hole_keep(4, 20, random.Random(1))
+
+    def test_a_crack_wanders_one_cell_a_row_and_leaves_both_sides(self):
+        for seed in range(40):
+            line = propplan.crack_line(18, 20, random.Random(seed))
+            self.assertEqual(len(line), 20)
+            self.assertTrue(all(1 <= c <= 17 for c in line), seed)
+            self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(line, line[1:])), seed)
+
+    def test_a_crack_in_the_narrowest_panel(self):
+        self.assertEqual(set(propplan.crack_line(3, 5, random.Random(1))) - {1, 2}, set())
+        with self.assertRaises(ValueError):
+            propplan.crack_line(2, 5, random.Random(1))
+
+
+class Fences(unittest.TestCase):
+    def test_no_slack_is_upright_whole_and_taut(self):
+        plan = propplan.fence_plan(8, random.Random(1), 0.0)
+        self.assertTrue(all(abs(a) == 0.0 and abs(c) == 0.0 for a, c in plan["posts"]))
+        self.assertEqual(len(plan["posts"]), 9)
+        self.assertTrue(all(b == {"state": "whole", "drop": 0.0, "belly": 0.0} for b in plan["bays"]))
+
+    def test_a_slack_fence_of_three_bays_or_more_has_a_torn_or_missing_bay(self):
+        for seed in range(60):
+            plan = propplan.fence_plan(3, random.Random(seed), 0.05)
+            self.assertTrue(any(b["state"] != "whole" for b in plan["bays"]), seed)
+            self.assertTrue(all(b["state"] in propplan.BAY_STATES for b in plan["bays"]), seed)
+
+    def test_the_end_posts_lean_least(self):
+        limit = propplan.MAX_POST_LEAN * propplan.END_POST_SHARE
+        for seed in range(40):
+            posts = propplan.fence_plan(8, random.Random(seed), 1.0)["posts"]
+            for _, across in (posts[0], posts[-1]):
+                self.assertLessEqual(abs(across), limit + 1e-12, seed)
+            self.assertTrue(all(abs(across) <= propplan.MAX_POST_LEAN for _, across in posts), seed)
+
+    def test_fence_arguments_are_checked(self):
+        for bays, slack in ((0, 0.5), (4, -0.1), (4, 1.1)):
+            with self.assertRaises(ValueError, msg=(bays, slack)):
+                propplan.fence_plan(bays, random.Random(1), slack)
+
+    def test_diamond_wires_stay_inside_and_end_on_the_edge(self):
+        w, h = 2.5, 1.6
+        wires = propplan.diamond_wires(w, h, 0.08)
+        self.assertGreater(len(wires), 40)
+
+        def on_edge(p):
+            return min(abs(p[0]), abs(p[0] - w), abs(p[1]), abs(p[1] - h)) < 1e-6
+        for line in wires:
+            self.assertGreaterEqual(len(line), 2)
+            self.assertTrue(all(-1e-9 <= u <= w + 1e-9 and -1e-9 <= v <= h + 1e-9 for u, v in line))
+            self.assertTrue(on_edge(line[0]) and on_edge(line[-1]), line)
+            self.assertTrue(all(math.dist(a, b) > 1e-6 for a, b in zip(line, line[1:])))
+
+    def test_diamond_wires_run_both_ways_at_45_degrees(self):
+        slopes = set()
+        for line in propplan.diamond_wires(2.5, 1.6, 0.08):
+            (u0, v0), (u1, v1) = line[0], line[-1]
+            slopes.add(round((v1 - v0) / (u1 - u0), 6))
+        self.assertEqual(slopes, {1.0, -1.0})
+
+    def test_a_finer_pitch_means_more_wire(self):
+        self.assertGreater(len(propplan.diamond_wires(2.5, 1.6, 0.05)), len(propplan.diamond_wires(2.5, 1.6, 0.1)))
+
+    def test_diamond_arguments_are_checked(self):
+        for args in ((0, 1, 0.1), (1, 0, 0.1), (1, 1, 0), (100, 100, 0.01)):
+            with self.assertRaises(ValueError, msg=args):
+                propplan.diamond_wires(*args)
+
+    def test_no_loss_keeps_every_board(self):
+        self.assertEqual(propplan.picket_states(50, random.Random(1), 0.0), ["ok"] * 50)
+
+    def test_the_share_of_boards_lost_is_near_the_loss_asked_for(self):
+        for loss in (0.2, 0.5):
+            states = [s for seed in range(20) for s in propplan.picket_states(100, random.Random(seed), loss)]
+            self.assertTrue(all(s in propplan.PICKET_STATES for s in states))
+            self.assertAlmostEqual(sum(s != "ok" for s in states) / len(states), loss, delta=0.12)
+
+    def test_the_count_is_exact_and_arguments_are_checked(self):
+        for count in (1, 2, 17):
+            self.assertEqual(len(propplan.picket_states(count, random.Random(2), 0.9)), count)
+        for count, loss in ((0, 0.5), (10, -0.1), (10, 0.95)):
+            with self.assertRaises(ValueError, msg=(count, loss)):
+                propplan.picket_states(count, random.Random(1), loss)
+
+
+class Bounds(unittest.TestCase):
+    def test_size_and_lowest_corner(self):
+        size, lo = propplan.bounds_size([(0, 0, -0.5), (3, 1, 0.5), (1, -1, 0)])
+        self.assertEqual(size, (3, 2, 1.0))
+        self.assertEqual(lo, (0, -1, -0.5))
+
+    def test_no_points_is_refused(self):
+        with self.assertRaises(ValueError):
+            propplan.bounds_size([])
 
 
 if __name__ == "__main__":
