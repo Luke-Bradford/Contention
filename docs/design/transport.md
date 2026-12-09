@@ -416,6 +416,12 @@ first think pairs at a later one, with whichever line squad is then within 150 m
 squads that start 250 m or more from both carriers (13, 14, 15, 18) come to ride. Before #492 the boxes
 stood astride the road at x 480–544 and the nearest squads were 2 and 1 (ADC), 15 and 16 (EDP).
 
+**Since #506** (`slice.md` §9.8) force 13 is an MG team, which is not a line squad, so the AI never pairs it with a carrier (§12),
+so EDP's candidates are 14 to 18. Measured the same way on main `7d8dda0`, seeds 1–1,200: ADC squad 0 in
+1,200 matches, the engineers (4) in 423, squad 1 in 387; EDP squad 16 in 403, the sappers (17) in 403, the
+scouts (18) in 293, squad 15 in 4 and squad 14 in none. (With force 13 still a rifle squad, same main and
+seeds: ADC the same three figures; EDP 403, 403, 279, and squads 13, 14 and 15 in 116, 142 and 69.)
+
 **Timing of one ride.** Squad 1 to the Bulwark's ramp R ≈ (332, 96) (heading (0, 1); #386's spawn heading
 turns the hull toward the enemy zone's centre, about 12° here, moving R by under 1 m): ≈ 77 m at fast pace
 (1.6 × 1.5 = 2.4 m/s) ≈ 32 s;
