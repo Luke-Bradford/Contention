@@ -88,8 +88,39 @@ class ManifestTest(unittest.TestCase):
                      "is not a relative path")
         self.rejects(lambda m: m["assets"][0].update(mesh="panel_block_a/panel_block_a.glb", lods=[up]),
                      "leaves the asset folder")
-        self.rejects(lambda m: (m["assets"][0].update(lods=[]), m["assets"][0]["textures"].update(orm="..\\x.png")),
-                     "leaves the asset folder")
+
+    def test_rejects_a_backslash_in_a_path_on_every_os(self):
+        # Windows reads "\" as a separator and Linux as part of a file name: neither gets to decide (#512).
+        cases = (
+            # A file that is there, and a step out of the folder, if "\" separates:
+            (lambda a: a["textures"].update(orm="panel_block_a\\orm.png"), "use forward slashes"),
+            (lambda a: a["textures"].update(orm="..\\x.png"), "use forward slashes"),
+            (lambda a: a["textures"].update(orm="panel_block_a/sub\\..\\orm.png"), "use forward slashes"),
+            (lambda a: a.update(mesh="panel_block_a\\panel_block_a.glb"), "use forward slashes"),
+            (lambda a: a.update(lods=["panel_block_a\\panel_block_a_lod1.glb"]), "use forward slashes"),
+            # A leading "\" is an absolute path on Windows; it is refused as one everywhere.
+            (lambda a: a.update(mesh="\\panel_block_a.glb"), "is not a relative path"),
+        )
+        for number, (change, text) in enumerate(cases):
+            with self.subTest(case=number):
+                self.manifest = make_street_test_assets.write_assets(self.root)   # a good manifest for each case
+                self.rejects(lambda m, change=change: change(m["assets"][0]), text)
+
+    def test_a_backslash_in_a_sha256_key_is_a_warning_and_the_file_is_not_compared(self):
+        key = "panel_block_a\\orm.png"   # one backslash
+
+        def change(m):
+            sums = m["assets"][0]["sha256"]
+            sums[key] = "0" * 64   # wrong digest: a compared entry would add a mismatch line
+            del sums["panel_block_a/orm.png"]
+        self.rewrite(change)
+        assets, warnings = street_manifest.load(self.root)
+        self.assertEqual(len(assets), 3)
+        # One warning, for the key. orm.png is then a file with no checksum listed, which is not a warning
+        # (test_no_checksums_is_fine), and its digest is not compared (no "sha256 of ..." line).
+        # The message shows the key as its repr (the backslash doubled), so the expected line is built the same way.
+        self.assertEqual(warnings, [f"asset panel_block_a: sha256 entry {key!r} has a backslash: "
+                                    "use forward slashes (not compared)"])
 
     def test_dots_that_stay_inside_are_allowed(self):
         self.rewrite(lambda m: m["assets"][0].update(mesh="panel_block_b/../panel_block_a/panel_block_a.glb"))
