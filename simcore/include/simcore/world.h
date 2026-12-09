@@ -499,11 +499,9 @@ struct WorldConfig {
     // of the angle. 60 deg (lead ruling; 0/45/60/90 measured in the #420 PR). Fallback (#469), as above:
     // the data's reslot_deg replaces it.
     Scalar formationReslotCos = Scalar(0.5);
-    // Vehicles (#13): units whose class drives (vehicleMobility()) use the kinematic mover in vehicle.h.
-    // PLACEHOLDER chassis numbers until they move to data (#79). maxSpeed is not set here: it comes per
-    // unit from speed_offroad_kmh (the World has no terrain yet). Turn rate 30 deg/s = 0.5236 rad/s.
-    ChassisParams tracked{.accel = Scalar(1.2), .decel = Scalar(4), .turnRate = Scalar(0.5236)};
-    ChassisParams wheeled{.accel = Scalar(1.8), .decel = Scalar(5), .minTurnRadius = Scalar(9)};
+    // Vehicles (#13): units whose mobility is wheeled or tracked (UnitDef::drives()) use the kinematic mover
+    // in vehicle.h with their chassis row of data/mobility.csv (DataTables::chassis, #97) and a top speed of
+    // their own speed_offroad_kmh (the mover has no terrain speeds yet).
     Scalar vehicleArriveRadius = Scalar(1); // metres; a vehicle halts within this of its goal
     // Pathfinding (#143), used only with a grid. Engine budget, not balance: A* node expansions spent per
     // tick over all queued requests (path.h), and a cap per request (0 = none: an unreachable goal then
@@ -530,12 +528,13 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig&
 FormationTable fallbackFormations(const WorldConfig& config);
 
 // #96: why a World cannot be built from `config`, or "" if it can. Refused:
-// - WorldConfig::tracked or ::wheeled is not a chassis the mover can use (chassisValid() with maxSpeed 0:
-//   every number finite, accel and decel > 0, radius >= 0, and a turn rate or a radius > 0);
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
-// - a unit row of config.data has a size outside 0..kMaxSquadSize, or drives (vehicleMobility()) with a
-//   speed_offroad_kmh that is not finite or is negative (its chassis' top speed comes from it).
-// loadDataDirectory() refuses such unit rows already; this also covers tables built by hand. Reads only the
+// - a unit row of config.data has a size outside 0..kMaxSquadSize;
+// - a unit row that drives (UnitDef::drives()) has a speed_offroad_kmh that is not finite or is negative
+//   (its top speed), or its mobility's chassis (DataTables::chassis, #97) fails chassisValid(): every
+//   number finite, accel and decel > 0, radius >= 0, and a turn rate or a radius > 0.
+// loadDataDirectory() refuses such rows already; this also covers tables built by hand (tables with a
+// vehicle and no mobility.csv have an all-zero chassis). Reads only the
 // config, so every peer with the same config gets the same answer.
 std::string worldConfigError(const WorldConfig& config);
 
@@ -1086,7 +1085,7 @@ class World {
     // vehicle's heading and speed.
     std::vector<Scalar> faceX_, faceY_;
     std::vector<std::uint8_t> facing_;
-    // 1 if the unit type drives (vehicleMobility()). Derived from the hashed unit type at spawn, cached so
+    // 1 if the unit type drives (UnitDef::drives()). Derived from the hashed unit type at spawn, cached so
     // the per-tick paths skip the data lookup for infantry; not separately hashed.
     std::vector<std::uint8_t> drives_;
     // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_

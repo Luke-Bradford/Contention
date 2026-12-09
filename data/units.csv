@@ -1,103 +1,103 @@
-id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class
-adc_rifle_squad,adc,Rifle Squad,infantry,rifle,9,1,6,5,0,0,0,0,rifle_556;lmg_556,105,western mechanised infantry squad
-adc_air_assault_squad,adc,Air Assault Squad,infantry,rifle,9,1,6,5,0,0,0,0,rifle_556;lmg_556;at_rocket,135,helicopter-inserted light infantry squad
-adc_mg_team,adc,Weapons Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,90,medium machine gun team
-adc_at_team,adc,Anti-Armour Team,infantry,at,3,1,6,5,0,0,0,0,rifle_556;atgm_light,140,man-portable fire-and-forget ATGM team
-adc_recon_team,adc,Pathfinder Team,infantry,recon,4,1,6,5,0,0,0,0,rifle_556;dmr_762,120,reconnaissance team
-adc_guided_mortar,adc,Guided Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_120_guided,190,heavy mortar with precision-guided rounds
-adc_combat_engineers,adc,Combat Engineer Section,engineer,engineer,8,1,6,5,0,0,0,0,rifle_556;breach_charge,140,"combat engineers: breaching, bridging, mines"
-adc_ltv,adc,Vigil,truck,ltv,1,3,110,70,2,1,1,0,hmg_127,90,armoured 4x4 utility vehicle
-adc_apc,adc,Bulwark,apc,apc,1,6,100,60,6,4,3,1,hmg_127,220,8x8 wheeled APC with remote weapon station
-adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,8,4,3,2,autocannon_30;atgm_heavy,440,western tracked IFV
-adc_mbt,adc,Ardent,mbt,mbt,1,10,68,48,24,8,4,2,cannon_120;gpmg_762,760,"western 3rd-gen MBT, upgraded"
-adc_artillery,adc,Anvil,artillery,artillery,1,5,60,40,4,3,2,1,howitzer_155,640,tracked 155mm self-propelled howitzer
-adc_air_defence,adc,Rampart,aa,air_defence,1,5,90,55,5,3,2,1,sam_short;autocannon_30,480,wheeled short-range air defence vehicle
-adc_uav,adc,Lookout,drone,uav,1,1,110,110,0,0,0,0,,130,small fixed-wing recon UAV
-adc_logistics,adc,Packhorse,truck,logistics,1,3,90,50,1,1,1,0,,70,6x6 logistics truck
-edp_rifle_squad,edp,Motor Rifle Squad,infantry,rifle,8,1,6,5,0,0,0,0,rifle_545;gpmg_762,90,eastern motor rifle squad
-edp_mg_team,edp,Machine Gun Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,80,medium machine gun team
-edp_at_team,edp,Anti-Tank Team,infantry,at,3,1,6,5,0,0,0,0,rifle_545;at_rocket;atgm_command,125,ATGM and rocket launcher team
-edp_recon_team,edp,Scout Team,infantry,recon,4,1,6,5,0,0,0,0,rifle_545;dmr_762,110,reconnaissance team
-edp_sniper,edp,Sniper Pair,infantry,recon,2,1,6,5,0,0,0,0,dmr_762,120,recon sniper team
-edp_mortar_team,edp,Heavy Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_120,160,towed or carried 120mm mortar
-edp_engineers,edp,Sapper Section,engineer,engineer,7,1,6,5,0,0,0,0,rifle_545;breach_charge,115,combat engineers
-edp_ltv,edp,Lisan,truck,ltv,1,3,100,65,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
-edp_apc,edp,Sevrin,apc,apc,1,6,95,58,6,4,3,1,hmg_127,200,8x8 wheeled APC
-edp_ifv,edp,Drovna,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,380,eastern tracked IFV
-edp_mbt,edp,TK-9 Kordan,mbt,mbt,1,9,60,42,20,7,3,2,cannon_125;gpmg_762,620,eastern modernised MBT with autoloader
-edp_heavy_mbt,edp,TK-11 Bronya,mbt,mbt,1,11,55,38,26,10,4,3,cannon_125;hmg_127,860,eastern heavy MBT with slat and reactive armour
-edp_artillery,edp,Gorev,artillery,artillery,1,5,60,40,4,3,2,1,howitzer_152,580,tracked 152mm self-propelled howitzer
-edp_rocket_launcher,edp,Zhorna,artillery,artillery,1,4,80,45,2,1,1,0,rocket_122,620,truck-mounted multiple rocket launcher
-edp_air_defence,edp,Shchit,aa,air_defence,1,6,60,42,5,3,2,1,sam_short;autocannon_35,470,tracked gun-missile air defence vehicle
-edp_ew_truck,edp,Tishina,truck,ew,1,3,85,50,1,1,1,0,,300,electronic warfare jamming truck
-edp_uav,edp,Glaz,drone,uav,1,1,120,120,0,0,0,0,,110,small fixed-wing recon UAV
-edp_logistics,edp,Tyagach,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 logistics truck
-psa_rifle_squad,psa,Rifle Squad,infantry,rifle,9,1,6,5,0,0,0,0,rifle_bullpup;lmg_556,85,East Asian mechanised infantry squad
-psa_mg_team,psa,Machine Gun Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,75,medium machine gun team
-psa_at_team,psa,Anti-Tank Team,infantry,at,3,1,6,5,0,0,0,0,rifle_bullpup;atgm_light,120,man-portable ATGM team
-psa_drone_team,psa,Drone Recon Team,infantry,recon,3,1,6,5,0,0,0,0,rifle_bullpup,100,infantry team with small quadcopter drones
-psa_mortar_team,psa,Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_81,140,light mortar team
-psa_engineers,psa,Engineer Squad,engineer,engineer,8,1,6,5,0,0,0,0,rifle_bullpup;breach_charge,110,combat engineers
-psa_ltv,psa,Type 32,truck,ltv,1,3,115,75,2,1,1,0,hmg_127,75,armoured 4x4 utility vehicle
-psa_apc,psa,Type 33,apc,apc,1,6,105,62,6,4,3,1,hmg_127,190,8x8 wheeled APC
-psa_ifv,psa,Type 34,ifv,ifv,1,7,100,60,6,4,3,2,autocannon_30;atgm_heavy,360,8x8 wheeled IFV
-psa_assault_gun,psa,Type 36,ifv,fire_support,1,7,100,60,8,4,3,1,cannon_105;gpmg_762,420,8x8 wheeled assault gun
-psa_mbt,psa,Type 35,mbt,mbt,1,9,70,48,21,7,3,2,cannon_125;gpmg_762,650,East Asian 3rd-gen MBT
-psa_artillery,psa,Type 37,artillery,artillery,1,4,85,50,2,1,1,0,rocket_122,560,truck-mounted multiple rocket launcher
-psa_loiter_launcher,psa,Type 38,artillery,fire_support,1,3,90,55,2,1,1,0,loiter_munition,380,truck-mounted loitering munition launcher
-psa_air_defence,psa,Type 39,aa,air_defence,1,5,95,58,4,3,2,1,sam_short;autocannon_35,440,wheeled gun-missile air defence vehicle
-psa_uav,psa,Type 30,drone,uav,1,1,130,130,0,0,0,0,,90,small fixed-wing recon UAV
-psa_logistics,psa,Type 40,truck,logistics,1,3,85,50,1,1,1,0,,55,6x6 logistics truck
-scu_rifle_squad,scu,Fuzileiro Squad,infantry,rifle,8,1,6,5,0,0,0,0,rifle_556;lmg_556,90,light motorised infantry squad
-scu_mg_team,scu,Machine Gun Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,75,medium machine gun team
-scu_at_team,scu,Anti-Tank Team,infantry,at,3,1,6,5,0,0,0,0,at_rocket;atgm_command,115,rocket launcher and ATGM team
-scu_raid_group,scu,Raid Group,truck,recon,1,3,120,80,2,1,1,0,hmg_127;atgm_command,160,long-range wheeled reconnaissance raid vehicle
-scu_mortar_team,scu,Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_81,135,light mortar team
-scu_engineers,scu,Pioneer Section,engineer,engineer,8,1,6,5,0,0,0,0,rifle_556;breach_charge,105,combat engineers
-scu_ltv,scu,Seriema,truck,ltv,1,3,115,75,1,1,1,0,hmg_127,70,light 4x4 utility vehicle
-scu_technical,scu,Carcara,truck,ltv,1,2,120,80,0,0,0,0,autocannon_23,75,pickup technical with twin autocannon
-scu_apc,scu,Jatoba,apc,apc,1,6,100,60,5,4,3,1,hmg_127,180,6x6 wheeled APC
-scu_ifv,scu,Aroeira,ifv,ifv,1,7,95,58,6,4,3,2,autocannon_30;atgm_command,340,8x8 wheeled IFV
-scu_tank_destroyer,scu,Ipe,ifv,fire_support,1,7,100,62,8,4,3,1,cannon_105,400,8x8 wheeled tank destroyer
-scu_mbt,scu,Peroba,mbt,mbt,1,9,62,44,18,6,3,2,cannon_120;gpmg_762,560,"older western MBT, upgraded"
-scu_artillery,scu,Angico,artillery,artillery,1,4,85,50,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
-scu_air_defence,scu,Sucupira,aa,air_defence,1,4,90,55,2,2,1,1,autocannon_35;manpads,340,truck-mounted gun and missile air defence
-scu_uav,scu,Bentevi,drone,uav,1,1,120,120,0,0,0,0,,100,small fixed-wing recon UAV
-scu_logistics,scu,Mula,truck,logistics,1,3,85,50,1,1,1,0,,55,6x6 logistics truck
-dsa_rifle_squad,dsa,Rapid Section,infantry,rifle,7,1,6,5,0,0,0,0,rifle_556;lmg_556;at_rocket,100,light rapid-deployment infantry
-dsa_mg_team,dsa,Machine Gun Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,80,medium machine gun team
-dsa_atgm_team,dsa,Rapid ATGM Team,infantry,at,3,1,7,6,0,0,0,0,rifle_556;atgm_heavy,150,fast-moving heavy ATGM team
-dsa_recon_team,dsa,Scout Section,infantry,recon,4,1,6,5,0,0,0,0,rifle_556;dmr_762,100,reconnaissance team
-dsa_mortar_team,dsa,Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_81,135,light mortar team
-dsa_engineers,dsa,Sapper Section,engineer,engineer,7,1,6,5,0,0,0,0,rifle_556;breach_charge,105,combat engineers
-dsa_manpads_team,dsa,Air Defence Team,infantry,air_defence,2,1,6,5,0,0,0,0,manpads,120,shoulder-fired air defence team
-dsa_ltv,dsa,Wadi,truck,ltv,1,3,115,75,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
-dsa_pickup,dsa,Sabkha,truck,ltv,1,2,125,85,0,0,0,0,hmg_127,50,armed pickup with roll cage
-dsa_apc,dsa,Hamada,apc,apc,1,6,100,60,6,4,3,1,hmg_127,190,8x8 wheeled APC
-dsa_ifv,dsa,Barchan,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,390,tracked IFV
-dsa_mbt,dsa,Erg,mbt,mbt,1,9,62,44,20,7,3,2,cannon_120;gpmg_762,640,"western 3rd-gen MBT, export model"
-dsa_artillery,dsa,Serir,artillery,artillery,1,4,85,50,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
-dsa_air_defence,dsa,Haboob,aa,air_defence,1,4,90,55,2,1,1,0,sam_short;autocannon_23,420,truck-mounted short-range air defence
-dsa_uav,dsa,Oasis,drone,uav,1,1,120,120,0,0,0,0,,100,small fixed-wing recon UAV
-dsa_logistics,dsa,Souk,truck,logistics,1,3,85,50,1,1,1,0,,55,6x6 logistics truck
-iof_rifle_squad,iof,Rifle Section,infantry,rifle,8,1,6,5,0,0,0,0,rifle_556;gpmg_762,100,South Asian mechanised infantry section
-iof_mg_team,iof,Machine Gun Team,infantry,mg,3,1,6,5,0,0,0,0,gpmg_762,85,medium machine gun team
-iof_at_team,iof,Anti-Tank Team,infantry,at,3,1,6,5,0,0,0,0,rifle_556;atgm_command,130,man-portable ATGM team
-iof_recon_team,iof,Recon Patrol,infantry,recon,4,1,6,5,0,0,0,0,rifle_556;dmr_762,110,reconnaissance team
-iof_mortar_team,iof,Mortar Section,infantry,mortar,4,1,5,4,0,0,0,0,mortar_81,145,light mortar team
-iof_engineers,iof,Field Engineer Section,engineer,engineer,8,1,6,5,0,0,0,0,rifle_556;breach_charge,115,combat engineers
-iof_company_hq,iof,Minicoy,apc,hq,1,6,65,45,6,4,3,1,hmg_127,260,tracked command post vehicle
-iof_ltv,iof,Palk,truck,ltv,1,3,110,70,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
-iof_apc,iof,Mannar,apc,apc,1,6,100,60,6,4,3,1,hmg_127;agl_40,210,8x8 wheeled APC
-iof_ifv,iof,Nicobar,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,400,tracked IFV
-iof_mbt,iof,Andaman,mbt,mbt,1,10,64,45,22,8,4,2,cannon_125;gpmg_762,690,South Asian 3rd-gen MBT
-iof_artillery,iof,Comorin,artillery,artillery,1,5,60,42,4,3,2,1,howitzer_155,600,tracked 155mm self-propelled howitzer
-iof_air_defence,iof,Kutch,aa,air_defence,1,6,62,44,5,3,2,1,sam_short;autocannon_35,480,tracked gun-missile air defence vehicle
-iof_uav,iof,Laccadive,drone,uav,1,1,120,120,0,0,0,0,,115,small fixed-wing recon UAV
-iof_logistics,iof,Malabar,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 logistics truck
-adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-edp_vehicle_crew,edp,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_545,0,dismounted vehicle crew with personal weapons
-psa_vehicle_crew,psa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_bullpup,0,dismounted vehicle crew with personal weapons
-scu_vehicle_crew,scu,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-dsa_vehicle_crew,dsa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-iof_vehicle_crew,iof,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,mobility,armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class
+adc_rifle_squad,adc,Rifle Squad,infantry,rifle,9,1,6,5,foot,0,0,0,0,rifle_556;lmg_556,105,western mechanised infantry squad
+adc_air_assault_squad,adc,Air Assault Squad,infantry,rifle,9,1,6,5,foot,0,0,0,0,rifle_556;lmg_556;at_rocket,135,helicopter-inserted light infantry squad
+adc_mg_team,adc,Weapons Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,90,medium machine gun team
+adc_at_team,adc,Anti-Armour Team,infantry,at,3,1,6,5,foot,0,0,0,0,rifle_556;atgm_light,140,man-portable fire-and-forget ATGM team
+adc_recon_team,adc,Pathfinder Team,infantry,recon,4,1,6,5,foot,0,0,0,0,rifle_556;dmr_762,120,reconnaissance team
+adc_guided_mortar,adc,Guided Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_120_guided,190,heavy mortar with precision-guided rounds
+adc_combat_engineers,adc,Combat Engineer Section,engineer,engineer,8,1,6,5,foot,0,0,0,0,rifle_556;breach_charge,140,"combat engineers: breaching, bridging, mines"
+adc_ltv,adc,Vigil,truck,ltv,1,3,110,70,wheeled,2,1,1,0,hmg_127,90,armoured 4x4 utility vehicle
+adc_apc,adc,Bulwark,apc,apc,1,6,100,60,wheeled,6,4,3,1,hmg_127,220,8x8 wheeled APC with remote weapon station
+adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,tracked,8,4,3,2,autocannon_30;atgm_heavy,440,western tracked IFV
+adc_mbt,adc,Ardent,mbt,mbt,1,10,68,48,tracked,24,8,4,2,cannon_120;gpmg_762,760,"western 3rd-gen MBT, upgraded"
+adc_artillery,adc,Anvil,artillery,artillery,1,5,60,40,tracked,4,3,2,1,howitzer_155,640,tracked 155mm self-propelled howitzer
+adc_air_defence,adc,Rampart,aa,air_defence,1,5,90,55,wheeled,5,3,2,1,sam_short;autocannon_30,480,wheeled short-range air defence vehicle
+adc_uav,adc,Lookout,drone,uav,1,1,110,110,air,0,0,0,0,,130,small fixed-wing recon UAV
+adc_logistics,adc,Packhorse,truck,logistics,1,3,90,50,wheeled,1,1,1,0,,70,6x6 logistics truck
+edp_rifle_squad,edp,Motor Rifle Squad,infantry,rifle,8,1,6,5,foot,0,0,0,0,rifle_545;gpmg_762,90,eastern motor rifle squad
+edp_mg_team,edp,Machine Gun Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,80,medium machine gun team
+edp_at_team,edp,Anti-Tank Team,infantry,at,3,1,6,5,foot,0,0,0,0,rifle_545;at_rocket;atgm_command,125,ATGM and rocket launcher team
+edp_recon_team,edp,Scout Team,infantry,recon,4,1,6,5,foot,0,0,0,0,rifle_545;dmr_762,110,reconnaissance team
+edp_sniper,edp,Sniper Pair,infantry,recon,2,1,6,5,foot,0,0,0,0,dmr_762,120,recon sniper team
+edp_mortar_team,edp,Heavy Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_120,160,towed or carried 120mm mortar
+edp_engineers,edp,Sapper Section,engineer,engineer,7,1,6,5,foot,0,0,0,0,rifle_545;breach_charge,115,combat engineers
+edp_ltv,edp,Lisan,truck,ltv,1,3,100,65,wheeled,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
+edp_apc,edp,Sevrin,apc,apc,1,6,95,58,wheeled,6,4,3,1,hmg_127,200,8x8 wheeled APC
+edp_ifv,edp,Drovna,ifv,ifv,1,8,65,45,tracked,7,4,3,2,autocannon_30;atgm_heavy,380,eastern tracked IFV
+edp_mbt,edp,TK-9 Kordan,mbt,mbt,1,9,60,42,tracked,20,7,3,2,cannon_125;gpmg_762,620,eastern modernised MBT with autoloader
+edp_heavy_mbt,edp,TK-11 Bronya,mbt,mbt,1,11,55,38,tracked,26,10,4,3,cannon_125;hmg_127,860,eastern heavy MBT with slat and reactive armour
+edp_artillery,edp,Gorev,artillery,artillery,1,5,60,40,tracked,4,3,2,1,howitzer_152,580,tracked 152mm self-propelled howitzer
+edp_rocket_launcher,edp,Zhorna,artillery,artillery,1,4,80,45,wheeled,2,1,1,0,rocket_122,620,truck-mounted multiple rocket launcher
+edp_air_defence,edp,Shchit,aa,air_defence,1,6,60,42,tracked,5,3,2,1,sam_short;autocannon_35,470,tracked gun-missile air defence vehicle
+edp_ew_truck,edp,Tishina,truck,ew,1,3,85,50,wheeled,1,1,1,0,,300,electronic warfare jamming truck
+edp_uav,edp,Glaz,drone,uav,1,1,120,120,air,0,0,0,0,,110,small fixed-wing recon UAV
+edp_logistics,edp,Tyagach,truck,logistics,1,3,85,50,wheeled,1,1,1,0,,60,6x6 logistics truck
+psa_rifle_squad,psa,Rifle Squad,infantry,rifle,9,1,6,5,foot,0,0,0,0,rifle_bullpup;lmg_556,85,East Asian mechanised infantry squad
+psa_mg_team,psa,Machine Gun Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,75,medium machine gun team
+psa_at_team,psa,Anti-Tank Team,infantry,at,3,1,6,5,foot,0,0,0,0,rifle_bullpup;atgm_light,120,man-portable ATGM team
+psa_drone_team,psa,Drone Recon Team,infantry,recon,3,1,6,5,foot,0,0,0,0,rifle_bullpup,100,infantry team with small quadcopter drones
+psa_mortar_team,psa,Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_81,140,light mortar team
+psa_engineers,psa,Engineer Squad,engineer,engineer,8,1,6,5,foot,0,0,0,0,rifle_bullpup;breach_charge,110,combat engineers
+psa_ltv,psa,Type 32,truck,ltv,1,3,115,75,wheeled,2,1,1,0,hmg_127,75,armoured 4x4 utility vehicle
+psa_apc,psa,Type 33,apc,apc,1,6,105,62,wheeled,6,4,3,1,hmg_127,190,8x8 wheeled APC
+psa_ifv,psa,Type 34,ifv,ifv,1,7,100,60,wheeled,6,4,3,2,autocannon_30;atgm_heavy,360,8x8 wheeled IFV
+psa_assault_gun,psa,Type 36,ifv,fire_support,1,7,100,60,wheeled,8,4,3,1,cannon_105;gpmg_762,420,8x8 wheeled assault gun
+psa_mbt,psa,Type 35,mbt,mbt,1,9,70,48,tracked,21,7,3,2,cannon_125;gpmg_762,650,East Asian 3rd-gen MBT
+psa_artillery,psa,Type 37,artillery,artillery,1,4,85,50,wheeled,2,1,1,0,rocket_122,560,truck-mounted multiple rocket launcher
+psa_loiter_launcher,psa,Type 38,artillery,fire_support,1,3,90,55,wheeled,2,1,1,0,loiter_munition,380,truck-mounted loitering munition launcher
+psa_air_defence,psa,Type 39,aa,air_defence,1,5,95,58,wheeled,4,3,2,1,sam_short;autocannon_35,440,wheeled gun-missile air defence vehicle
+psa_uav,psa,Type 30,drone,uav,1,1,130,130,air,0,0,0,0,,90,small fixed-wing recon UAV
+psa_logistics,psa,Type 40,truck,logistics,1,3,85,50,wheeled,1,1,1,0,,55,6x6 logistics truck
+scu_rifle_squad,scu,Fuzileiro Squad,infantry,rifle,8,1,6,5,foot,0,0,0,0,rifle_556;lmg_556,90,light motorised infantry squad
+scu_mg_team,scu,Machine Gun Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,75,medium machine gun team
+scu_at_team,scu,Anti-Tank Team,infantry,at,3,1,6,5,foot,0,0,0,0,at_rocket;atgm_command,115,rocket launcher and ATGM team
+scu_raid_group,scu,Raid Group,truck,recon,1,3,120,80,wheeled,2,1,1,0,hmg_127;atgm_command,160,long-range wheeled reconnaissance raid vehicle
+scu_mortar_team,scu,Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_81,135,light mortar team
+scu_engineers,scu,Pioneer Section,engineer,engineer,8,1,6,5,foot,0,0,0,0,rifle_556;breach_charge,105,combat engineers
+scu_ltv,scu,Seriema,truck,ltv,1,3,115,75,wheeled,1,1,1,0,hmg_127,70,light 4x4 utility vehicle
+scu_technical,scu,Carcara,truck,ltv,1,2,120,80,wheeled,0,0,0,0,autocannon_23,75,pickup technical with twin autocannon
+scu_apc,scu,Jatoba,apc,apc,1,6,100,60,wheeled,5,4,3,1,hmg_127,180,6x6 wheeled APC
+scu_ifv,scu,Aroeira,ifv,ifv,1,7,95,58,wheeled,6,4,3,2,autocannon_30;atgm_command,340,8x8 wheeled IFV
+scu_tank_destroyer,scu,Ipe,ifv,fire_support,1,7,100,62,wheeled,8,4,3,1,cannon_105,400,8x8 wheeled tank destroyer
+scu_mbt,scu,Peroba,mbt,mbt,1,9,62,44,tracked,18,6,3,2,cannon_120;gpmg_762,560,"older western MBT, upgraded"
+scu_artillery,scu,Angico,artillery,artillery,1,4,85,50,wheeled,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
+scu_air_defence,scu,Sucupira,aa,air_defence,1,4,90,55,wheeled,2,2,1,1,autocannon_35;manpads,340,truck-mounted gun and missile air defence
+scu_uav,scu,Bentevi,drone,uav,1,1,120,120,air,0,0,0,0,,100,small fixed-wing recon UAV
+scu_logistics,scu,Mula,truck,logistics,1,3,85,50,wheeled,1,1,1,0,,55,6x6 logistics truck
+dsa_rifle_squad,dsa,Rapid Section,infantry,rifle,7,1,6,5,foot,0,0,0,0,rifle_556;lmg_556;at_rocket,100,light rapid-deployment infantry
+dsa_mg_team,dsa,Machine Gun Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,80,medium machine gun team
+dsa_atgm_team,dsa,Rapid ATGM Team,infantry,at,3,1,7,6,foot,0,0,0,0,rifle_556;atgm_heavy,150,fast-moving heavy ATGM team
+dsa_recon_team,dsa,Scout Section,infantry,recon,4,1,6,5,foot,0,0,0,0,rifle_556;dmr_762,100,reconnaissance team
+dsa_mortar_team,dsa,Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_81,135,light mortar team
+dsa_engineers,dsa,Sapper Section,engineer,engineer,7,1,6,5,foot,0,0,0,0,rifle_556;breach_charge,105,combat engineers
+dsa_manpads_team,dsa,Air Defence Team,infantry,air_defence,2,1,6,5,foot,0,0,0,0,manpads,120,shoulder-fired air defence team
+dsa_ltv,dsa,Wadi,truck,ltv,1,3,115,75,wheeled,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
+dsa_pickup,dsa,Sabkha,truck,ltv,1,2,125,85,wheeled,0,0,0,0,hmg_127,50,armed pickup with roll cage
+dsa_apc,dsa,Hamada,apc,apc,1,6,100,60,wheeled,6,4,3,1,hmg_127,190,8x8 wheeled APC
+dsa_ifv,dsa,Barchan,ifv,ifv,1,8,65,45,tracked,7,4,3,2,autocannon_30;atgm_heavy,390,tracked IFV
+dsa_mbt,dsa,Erg,mbt,mbt,1,9,62,44,tracked,20,7,3,2,cannon_120;gpmg_762,640,"western 3rd-gen MBT, export model"
+dsa_artillery,dsa,Serir,artillery,artillery,1,4,85,50,wheeled,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
+dsa_air_defence,dsa,Haboob,aa,air_defence,1,4,90,55,wheeled,2,1,1,0,sam_short;autocannon_23,420,truck-mounted short-range air defence
+dsa_uav,dsa,Oasis,drone,uav,1,1,120,120,air,0,0,0,0,,100,small fixed-wing recon UAV
+dsa_logistics,dsa,Souk,truck,logistics,1,3,85,50,wheeled,1,1,1,0,,55,6x6 logistics truck
+iof_rifle_squad,iof,Rifle Section,infantry,rifle,8,1,6,5,foot,0,0,0,0,rifle_556;gpmg_762,100,South Asian mechanised infantry section
+iof_mg_team,iof,Machine Gun Team,infantry,mg,3,1,6,5,foot,0,0,0,0,gpmg_762,85,medium machine gun team
+iof_at_team,iof,Anti-Tank Team,infantry,at,3,1,6,5,foot,0,0,0,0,rifle_556;atgm_command,130,man-portable ATGM team
+iof_recon_team,iof,Recon Patrol,infantry,recon,4,1,6,5,foot,0,0,0,0,rifle_556;dmr_762,110,reconnaissance team
+iof_mortar_team,iof,Mortar Section,infantry,mortar,4,1,5,4,foot,0,0,0,0,mortar_81,145,light mortar team
+iof_engineers,iof,Field Engineer Section,engineer,engineer,8,1,6,5,foot,0,0,0,0,rifle_556;breach_charge,115,combat engineers
+iof_company_hq,iof,Minicoy,apc,hq,1,6,65,45,tracked,6,4,3,1,hmg_127,260,tracked command post vehicle
+iof_ltv,iof,Palk,truck,ltv,1,3,110,70,wheeled,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
+iof_apc,iof,Mannar,apc,apc,1,6,100,60,wheeled,6,4,3,1,hmg_127;agl_40,210,8x8 wheeled APC
+iof_ifv,iof,Nicobar,ifv,ifv,1,8,65,45,tracked,7,4,3,2,autocannon_30;atgm_heavy,400,tracked IFV
+iof_mbt,iof,Andaman,mbt,mbt,1,10,64,45,tracked,22,8,4,2,cannon_125;gpmg_762,690,South Asian 3rd-gen MBT
+iof_artillery,iof,Comorin,artillery,artillery,1,5,60,42,tracked,4,3,2,1,howitzer_155,600,tracked 155mm self-propelled howitzer
+iof_air_defence,iof,Kutch,aa,air_defence,1,6,62,44,tracked,5,3,2,1,sam_short;autocannon_35,480,tracked gun-missile air defence vehicle
+iof_uav,iof,Laccadive,drone,uav,1,1,120,120,air,0,0,0,0,,115,small fixed-wing recon UAV
+iof_logistics,iof,Malabar,truck,logistics,1,3,85,50,wheeled,1,1,1,0,,60,6x6 logistics truck
+adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+edp_vehicle_crew,edp,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_545,0,dismounted vehicle crew with personal weapons
+psa_vehicle_crew,psa,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_bullpup,0,dismounted vehicle crew with personal weapons
+scu_vehicle_crew,scu,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+dsa_vehicle_crew,dsa,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+iof_vehicle_crew,iof,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons

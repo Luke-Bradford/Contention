@@ -27,14 +27,14 @@ const char* kWeapons =
     "rifle_supp,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n";  // 2: as rifle_556
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,gpmg_762,1,x\n"        // 0
-                     "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"               // 1
-                     "shooter,a,Shooter,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_fast,1,x\n"    // 2
-                     "fourman,a,Four,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_fast,1,x\n"       // 3
-                     "tank,a,Tank,mbt,mbt,1,1000,60,40,0,0,0,0,,1,x\n"                         // 4
-                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x\n"                     // 5
-                     "rifleman,a,Rifleman,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x\n"; // 6
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,gpmg_762,1,x,foot\n"        // 0
+                     "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"               // 1
+                     "shooter,a,Shooter,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_fast,1,x,foot\n"    // 2
+                     "fourman,a,Four,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_fast,1,x,foot\n"       // 3
+                     "tank,a,Tank,mbt,mbt,1,1000,60,40,0,0,0,0,,1,x,tracked\n"                      // 4
+                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x,foot\n"                     // 5
+                     "rifleman,a,Rifleman,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"; // 6
 
 enum : std::uint32_t { Gunner, Dummy, Shooter, FourMan, Tank, Frail, Rifleman };
 
@@ -50,6 +50,7 @@ const DataTables& tables() {
         DataLoadResult out;
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
+        parseTestMobility(out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
         return out;
     }();

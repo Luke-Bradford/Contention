@@ -202,23 +202,21 @@ static_assert(kMaxSoldiers < kNoTarget && kMaxSquads < kNoSquad && kMaxSoldiers 
 static_assert(std::uint32_t(kMaxSquadSize) <= kMaxSoldiers);
 
 std::string worldConfigError(const WorldConfig& c) {
-    const auto chassis = [](ChassisParams p) {
-        p.maxSpeed = 0; // set per unit from its data row, checked below
-        return chassisValid(p);
-    };
-    const char* kChassisRule =
-        " chassis: every number must be finite, accel and decel greater than 0, the "
-        "turn radius not negative, and the turn rate or the turn radius greater than 0";
-    if (!chassis(c.tracked)) return std::string("WorldConfig::tracked") + kChassisRule;
-    if (!chassis(c.wheeled)) return std::string("WorldConfig::wheeled") + kChassisRule;
     if (!(std::isfinite(c.vehicleArriveRadius) && c.vehicleArriveRadius > 0))
         return "WorldConfig::vehicleArriveRadius must be finite and greater than 0";
     if (c.data)
         for (const UnitDef& u : c.data->units) {
             if (u.size < 0 || u.size > kMaxSquadSize)
                 return "unit '" + u.id + "': size must be between 0 and " + std::to_string(kMaxSquadSize);
-            if (vehicleMobility(u.unitClass) && !(std::isfinite(u.speedOffroadKmh) && u.speedOffroadKmh >= 0))
+            if (!u.drives()) continue;
+            if (!(std::isfinite(u.speedOffroadKmh) && u.speedOffroadKmh >= 0))
                 return "unit '" + u.id + "': speed_offroad_kmh must be finite and not negative";
+            // #97: its row of mobility.csv (DataTables::chassis; maxSpeed there is 0, the unit sets it).
+            if (!chassisValid(c.data->chassis[static_cast<std::size_t>(*u.mobility)]))
+                return "unit '" + u.id +
+                       "': its mobility has no usable chassis (mobility.csv: every number " +
+                       "finite, accel and decel greater than 0, and a turn rate or a turn radius greater "
+                       "than 0)";
         }
     return {};
 }
@@ -336,8 +334,7 @@ World::World(const WorldConfig& config)
     formations_ = formationData ? *config.data->formations : fallbackFormations(config);
     for (std::size_t f = 0; f < kFormationCount; ++f) {
         const FormationRow& r = formations_.rows[f];
-        const Scalar radS = formationData ? r.turnRateDegS * (Scalar(3.14159265358979) / Scalar(180))
-                                          : config.formationTurnRate;
+        const Scalar radS = formationData ? r.turnRateDegS * kRadiansPerDegree : config.formationTurnRate;
         formationTurnStep_[f] = std::min(radS * kTickSeconds, Scalar(0.5));
         formationReslotCos_[f] = formationData ? cosDegreesSeries(r.reslotDeg) : config.formationReslotCos;
     }
@@ -615,8 +612,9 @@ void World::apply(const Command& cmd) {
 // orders.md 5. Validity first (OrderDropped): a finite point inside the map (any finite point without a
 // grid) more than arriveRadius from the leader, and not for a wheeled vehicle. Then the squad halts where it
 // stands (Stop's halt: a fall-back ends, a vehicle starts braking) and turns:
-// - a tracked vehicle (a chassis with no minimum turn radius pivots in place: vehicles.md's pivot_angle_deg
-//   > 0, once chassis data loads, #97) yaws toward P in moveOne() until it faces it;
+// - a tracked vehicle (a chassis with no minimum turn radius pivots in place; mobility.csv gives the
+//   tracked row radius 0 and the wheeled row a radius above 0, #97) yaws toward P in moveOne() until it
+//   faces it;
 // - anything else re-slots on foot: the leader's position becomes the destination and the heading points at
 //   P. updateFormations() only turns the heading while the leader is more than arriveRadius from the
 //   destination, so it stays as set while the followers walk to their new slots; the walk ends as a halt,
@@ -848,7 +846,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         faceX_.push_back(0);
         faceY_.push_back(0);
         facing_.push_back(0);
-        drives_.push_back(def && vehicleMobility(def->unitClass) ? 1 : 0);
+        drives_.push_back(def && def->drives() ? 1 : 0);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -1027,7 +1025,7 @@ void World::refreshLeader(Squad& s) {
 
 Mobility World::mobilityOf(std::uint32_t i) const {
     if (!drives_[i]) return Mobility::Foot;
-    return vehicleMobility(classOf(i)).value_or(Mobility::Foot);
+    return *config_.data->units[unitType_[i]].mobility; // drives_: wheeled or tracked (vehicles.md 6)
 }
 
 bool World::enterable(CellXY c, Mobility m) const {
@@ -1551,9 +1549,7 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
 std::optional<ChassisParams> World::chassisFor(std::uint32_t i) const {
     if (!drives_[i]) return std::nullopt;
     const UnitDef& def = config_.data->units[unitType_[i]];
-    const auto mobility = vehicleMobility(def.unitClass);
-    if (!mobility) return std::nullopt;
-    ChassisParams c = *mobility == Mobility::Tracked ? config_.tracked : config_.wheeled;
+    ChassisParams c = config_.data->chassis[static_cast<std::size_t>(*def.mobility)]; // drives_: set
     c.maxSpeed = def.speedOffroadKmh / Scalar(3.6);
     return c;
 }

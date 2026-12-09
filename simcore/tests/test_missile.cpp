@@ -40,16 +40,16 @@ enum : std::uint32_t { kLt3, kLt2, kHt5, kRocket };
 
 const char* kUnits =
     "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-    "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x\n"        // 0: unarmed
-    "cmd,edp,Lt3,infantry,at,1,1000000,6,5,0,0,0,0,atgm_command,1,x\n"    // 1
-    "ff,adc,Lt2,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x\n"       // 2
-    "heavy,dsa,Ht5,infantry,at,1,1000000,6,5,0,0,0,0,atgm_heavy,1,x\n"    // 3
-    "rocket,edp,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x\n" // 4
-    "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"         // 5: unarmed
-    "wallmbt,adc,Wall,mbt,mbt,1,1000000,68,48,99,8,4,2,,1,x\n"            // 6: front 99
-    "soft,adc,Soft,infantry,rifle,1,100,6,5,0,0,0,0,,1,x\n"               // 7: hp 100
-    "apc,adc,Apc,apc,apc,1,1000000,68,48,6,4,3,2,,1,x\n"; // 8: dischargers, not a warned class
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x,tracked\n"     // 0: unarmed
+    "cmd,edp,Lt3,infantry,at,1,1000000,6,5,0,0,0,0,atgm_command,1,x,foot\n"    // 1
+    "ff,adc,Lt2,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x,foot\n"       // 2
+    "heavy,dsa,Ht5,infantry,at,1,1000000,6,5,0,0,0,0,atgm_heavy,1,x,foot\n"    // 3
+    "rocket,edp,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x,foot\n" // 4
+    "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"         // 5: unarmed
+    "wallmbt,adc,Wall,mbt,mbt,1,1000000,68,48,99,8,4,2,,1,x,tracked\n"         // 6: front 99
+    "soft,adc,Soft,infantry,rifle,1,100,6,5,0,0,0,0,,1,x,foot\n"               // 7: hp 100
+    "apc,adc,Apc,apc,apc,1,1000000,68,48,6,4,3,2,,1,x,wheeled\n"; // 8: dischargers, not a warned class
 
 enum : std::uint32_t { AdcMbt, Cmd, Ff, Heavy, Rocket, Dummy, WallMbt, Soft, Apc };
 
@@ -64,6 +64,7 @@ DataLoadResult load(const std::string& rules) {
     DataLoadResult out;
     parseWeaponsCsv(kWeapons, "w", out);
     parseUnitsCsv(kUnits, "u", out);
+    parseTestMobility(out);
     parseCombatRulesJson(rules, "combat_rules.json", out);
     return out;
 }

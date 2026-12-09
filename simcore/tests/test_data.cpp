@@ -2,9 +2,14 @@
 
 #include <algorithm>
 #include <clocale>
+#include <cmath>
+#include <cstdint>
 #include <string>
+#include <vector>
 
 #include "simcore/data.h"
+#include "simcore/vehicle.h"
+#include "simcore/world.h"
 
 using namespace simcore;
 
@@ -14,7 +19,7 @@ constexpr const char* kWeaponsHeader =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n";
 constexpr const char* kUnitsHeader =
     "id,faction,name,class,size,hp,speed_road_kmh,speed_offroad_kmh,"
-    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,role\n";
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,role,mobility\n";
 
 const std::string kWeapons = std::string(kWeaponsHeader) +
                              "rifle,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"
@@ -34,7 +39,7 @@ bool hasError(const DataLoadResult& r, const std::string& needle) {
 }
 
 std::string unitRow(const std::string& weapons) {
-    return "tank,atlantic,Test Tank,mbt,1,10,65,45,22,8,4,2," + weapons + ",700,western MBT,mbt\n";
+    return "tank,atlantic,Test Tank,mbt,1,10,65,45,22,8,4,2," + weapons + ",700,western MBT,mbt,tracked\n";
 }
 
 } // namespace
@@ -69,7 +74,7 @@ TEST_CASE("data: parses weapons and units with typed values") {
 TEST_CASE("data #96: units.csv size must be 1..kMaxSquadSize and speeds not negative") {
     const auto row = [](const std::string& size, const std::string& road, const std::string& offroad) {
         return std::string(kUnitsHeader) + "tank,atlantic,Test Tank,mbt," + size + ",10," + road + "," +
-               offroad + ",22,8,4,2,gun,700,western MBT,mbt\n";
+               offroad + ",22,8,4,2,gun,700,western MBT,mbt,tracked\n";
     };
     const std::string cap = std::to_string(kMaxSquadSize);
     for (const std::string size : {std::string("0"), std::string("-1"), std::to_string(kMaxSquadSize + 1)}) {
@@ -112,10 +117,11 @@ TEST_CASE("data: columns are matched by name, not position") {
 }
 
 TEST_CASE("data: unit columns are matched by name (role fifth, as in data/units.csv)") {
-    const std::string u = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                          "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                          "tank,adc,Test Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,700,western MBT\n"
-                          "lorry,adc,Test Lorry,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 truck\n";
+    const std::string u =
+        "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+        "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+        "tank,adc,Test Tank,mbt,mbt,1,10,65,45,22,8,4,2,gun,700,western MBT,tracked\n"
+        "lorry,adc,Test Lorry,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 truck,wheeled\n";
     const auto r = load(kWeapons, u);
     REQUIRE(r.ok());
     REQUIRE(r.tables.units.size() == 2);
@@ -190,9 +196,9 @@ TEST_CASE("data: duplicate ids and unknown weapon references") {
 TEST_CASE("data: unarmed units, roles and surface-to-air weapons") {
     const std::string w = kWeapons + "sam,Test SAM,sam,6000,4,0.7,0.5,2,0,10,6\n";
     const std::string u = std::string(kUnitsHeader) +
-                          "uav,adc,Test UAV,drone,1,1,120,120,0,0,0,0,,120,small recon UAV,uav\n"
-                          "ad,adc,Test AD,aa,1,5,70,45,4,3,2,1,sam,450,SHORAD vehicle,air_defence\n"
-                          "ew,adc,Test EW,truck,1,3,90,50,1,1,1,0,;,200,EW truck,ew\n";
+                          "uav,adc,Test UAV,drone,1,1,120,120,0,0,0,0,,120,small recon UAV,uav,air\n"
+                          "ad,adc,Test AD,aa,1,5,70,45,4,3,2,1,sam,450,SHORAD vehicle,air_defence,wheeled\n"
+                          "ew,adc,Test EW,truck,1,3,90,50,1,1,1,0,;,200,EW truck,ew,wheeled\n";
     const auto r = load(w, u);
     REQUIRE(r.ok());
     CHECK(r.tables.weapons[2].kind == WeaponKind::SurfaceToAir);
@@ -204,18 +210,18 @@ TEST_CASE("data: unarmed units, roles and surface-to-air weapons") {
     CHECK(r.tables.units[2].role == UnitRole::ElectronicWarfare);
     // #150 (vehicles.md 8.6): the bailed-out crew's role.
     const auto crew = load(w, std::string(kUnitsHeader) +
-                                  "crew,adc,Vehicle Crew,infantry,4,1,6,5,0,0,0,0,rifle,0,crew,crew\n");
+                                  "crew,adc,Vehicle Crew,infantry,4,1,6,5,0,0,0,0,rifle,0,crew,crew,foot\n");
     REQUIRE(crew.ok());
     CHECK(crew.tables.units[0].role == UnitRole::Crew);
 
-    const auto bad =
-        load(kWeapons, std::string(kUnitsHeader) + "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank\n");
+    const auto bad = load(kWeapons, std::string(kUnitsHeader) +
+                                        "x,adc,X,mbt,1,10,65,45,22,8,4,2,gun,700,MBT,tank,tracked\n");
     CHECK(hasError(bad, "units.csv:2: role: 'tank' is not one of"));
     CHECK(bad.tables.units.empty());
 
     // Role is a stat: changing it changes the content hash.
     std::string swapped = u;
-    swapped.replace(swapped.find(",ew\n"), 4, ",hq\n");
+    swapped.replace(swapped.find(",ew,"), 4, ",hq,");
     CHECK(load(w, swapped).tables.contentHash() != r.tables.contentHash());
 }
 
@@ -262,7 +268,10 @@ namespace {
 const std::string kTerrainHeader = "class,mult_foot,mult_wheeled,mult_tracked\n";
 const std::string kTerrainRows = "open,1.0,1.6,1.3\nroad,1,1,1\ntrack,1,1.25,1.1\nfield,1.2,2,1.4\n"
                                  "forest,1.5,0,3\nurban,1.1,1.3,1.5\nmarsh,2.5,0,4\n";
-const std::string kMobility = "id,max_grade_pct\nfoot,100\nwheeled,40\ntracked,60\n";
+const std::string kMobilityHeader =
+    "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg\n";
+const std::string kMobility =
+    kMobilityHeader + "foot,100,0,0,0,0,0\nwheeled,40,1.5,5.0,0,9,0\ntracked,60,1.2,4.0,20,0,45\n";
 
 DataLoadResult loadRules(const std::string& terrain, const std::string& mobility) {
     DataLoadResult r;
@@ -285,21 +294,22 @@ TEST_CASE("data: terrain and mobility rules load into TerrainRules") {
 
 TEST_CASE("data: every terrain class and mobility class needs exactly one row") {
     SUBCASE("missing") {
-        const auto r = loadRules(kTerrainHeader + kTerrainRows, "id,max_grade_pct\nfoot,100\n");
+        const auto r = loadRules(kTerrainHeader + kTerrainRows, kMobilityHeader + "foot,100,0,0,0,0,0\n");
         CHECK(hasError(r, "terrain.csv: no row for class 'water'"));
         CHECK(hasError(r, "mobility.csv: no row for id 'wheeled'"));
         CHECK(hasError(r, "mobility.csv: no row for id 'tracked'"));
     }
     SUBCASE("duplicate") {
-        const auto r =
-            loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n", kMobility + "foot,50\n");
+        const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n",
+                                 kMobility + "foot,50,0,0,0,0,0\n");
         CHECK(hasError(r, "terrain.csv:10: duplicate class 'road'"));
         CHECK(hasError(r, "mobility.csv:5: duplicate id 'foot'"));
         // The first row wins; the duplicate is not applied.
         CHECK(r.tables.terrain.multiplier[std::size_t(TerrainClass::Road)][0] == doctest::Approx(1));
     }
     SUBCASE("unknown") {
-        const auto r = loadRules(kTerrainHeader + kTerrainRows + "lava,0,0,0\n", kMobility + "hover,10\n");
+        const auto r =
+            loadRules(kTerrainHeader + kTerrainRows + "lava,0,0,0\n", kMobility + "hover,10,1,1,0,5,0\n");
         CHECK(hasError(r, "terrain.csv:9: class: 'lava' is not one of"));
         CHECK(hasError(r, "mobility.csv:5: id: 'hover' is not one of"));
     }
@@ -326,13 +336,264 @@ TEST_CASE("data: content hash tracks terrain rules") {
     const auto a = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", kMobility);
     const auto b = loadRules(kTerrainHeader + kTerrainRows + "water,0,0.5,0\n", kMobility);
     std::string steeper = kMobility;
-    steeper.replace(steeper.find("40"), 2, "45");
+    steeper.replace(steeper.find("wheeled,40"), 10, "wheeled,45");
     const auto c = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\n", steeper);
     CHECK(a.tables.contentHash() != b.tables.contentHash());
     CHECK(a.tables.contentHash() != c.tables.contentHash());
 }
 
+// --- #97: units.csv `mobility` and mobility.csv's chassis columns (vehicles.md 2, 4.6, 6) ---
+
+namespace {
+// kMobility with one row replaced (the rows are "foot,...", "wheeled,...", "tracked,...").
+std::string mobilityWith(const std::string& row) {
+    const std::string id = row.substr(0, row.find(','));
+    std::string text = kMobility;
+    const std::size_t at = text.find("\n" + id + ",") + 1;
+    text.replace(at, text.find('\n', at) - at, row);
+    return text;
+}
+DataLoadResult loadMobility(const std::string& text) {
+    DataLoadResult r;
+    parseMobilityCsv(text, "mobility.csv", r);
+    return r;
+}
+// One unit row of `cls` with `mobility` (role mbt: the role does not matter here).
+DataLoadResult loadUnit(const std::string& cls, const std::string& mobility) {
+    return load(kWeapons, std::string(kUnitsHeader) + "u,adc,U," + cls + ",1,10,65,45,0,0,0,0,,1,x,mbt," +
+                              mobility + "\n");
+}
+} // namespace
+
+TEST_CASE("data #97: a unit's mobility is foot, wheeled, tracked or air, and its class limits the choice") {
+    const auto mobilityOf = [](const std::string& cls, const std::string& mobility) {
+        const auto r = loadUnit(cls, mobility);
+        REQUIRE(r.ok());
+        return r.tables.units[0];
+    };
+    CHECK(mobilityOf("infantry", "foot").mobility == Mobility::Foot);
+    CHECK(mobilityOf("engineer", "foot").mobility == Mobility::Foot);
+    CHECK(mobilityOf("ifv", "wheeled").mobility == Mobility::Wheeled); // not the class's old default
+    CHECK(mobilityOf("ifv", "tracked").mobility == Mobility::Tracked);
+    CHECK(mobilityOf("artillery", "tracked").mobility == Mobility::Tracked);
+    CHECK(mobilityOf("artillery", "wheeled").mobility == Mobility::Wheeled);
+    for (const char* cls : {"mbt", "ifv", "apc", "truck", "artillery", "aa"}) {
+        CAPTURE(cls);
+        CHECK(mobilityOf(cls, "wheeled").drives());
+        CHECK(mobilityOf(cls, "tracked").drives());
+    }
+    CHECK_FALSE(mobilityOf("drone", "air").mobility.has_value()); // air: no ground Mobility
+    CHECK_FALSE(mobilityOf("helicopter", "air").mobility.has_value());
+    CHECK_FALSE(mobilityOf("drone", "air").drives());
+    CHECK_FALSE(mobilityOf("infantry", "foot").drives());
+
+    CHECK(hasError(loadUnit("mbt", "hover"), "units.csv:2: mobility: 'hover' is not one of: foot, wheeled, "
+                                             "tracked, air"));
+    CHECK(hasError(loadUnit("mbt", ""), "units.csv:2: mobility: '' is not one of"));
+    for (const char* bad : {"wheeled", "tracked", "air"}) {
+        CAPTURE(bad);
+        CHECK(hasError(loadUnit("infantry", bad), "units.csv:2: mobility: class 'infantry' must be foot"));
+        CHECK(hasError(loadUnit("engineer", bad), "units.csv:2: mobility: class 'engineer' must be foot"));
+    }
+    for (const char* bad : {"foot", "wheeled", "tracked"}) {
+        CAPTURE(bad);
+        CHECK(hasError(loadUnit("drone", bad), "units.csv:2: mobility: class 'drone' must be air"));
+        CHECK(hasError(loadUnit("helicopter", bad), "mobility: class 'helicopter' must be air"));
+    }
+    for (const char* cls : {"mbt", "ifv", "apc", "truck", "artillery", "aa"})
+        for (const char* bad : {"foot", "air"}) {
+            CAPTURE(cls);
+            CAPTURE(bad);
+            const auto r = loadUnit(cls, bad);
+            CHECK(hasError(r, std::string("mobility: class '") + cls + "' must be wheeled or tracked"));
+            CHECK(r.tables.units.empty());
+        }
+}
+
+TEST_CASE("data #97: units.csv without the mobility column is refused") {
+    std::string header = kUnitsHeader;
+    header.replace(header.find(",mobility"), 9, "");
+    const auto r = load(kWeapons, header + "u,adc,U,mbt,1,10,65,45,0,0,0,0,,1,x,mbt\n");
+    CHECK(hasError(r, "units.csv:1: missing column 'mobility'"));
+    CHECK(r.tables.units.empty());
+}
+
+TEST_CASE("data #97: mobility.csv chassis columns load, converted once (vehicles.md 4.6)") {
+    const auto r = loadMobility(kMobility);
+    REQUIRE(r.ok());
+    const ChassisParams& foot = r.tables.chassis[std::size_t(Mobility::Foot)];
+    const ChassisParams& wheeled = r.tables.chassis[std::size_t(Mobility::Wheeled)];
+    const ChassisParams& tracked = r.tables.chassis[std::size_t(Mobility::Tracked)];
+    CHECK(wheeled.accel == Scalar(1.5));
+    CHECK(wheeled.decel == Scalar(5));
+    CHECK(wheeled.minTurnRadius == Scalar(9));
+    CHECK(wheeled.turnRate == 0);
+    CHECK(tracked.accel == Scalar(1.2));
+    CHECK(tracked.decel == Scalar(4));
+    CHECK(tracked.minTurnRadius == 0);
+    CHECK(double(tracked.turnRate) == doctest::Approx(0.349066).epsilon(1e-5)); // 20 deg/s
+    CHECK(std::abs(double(tracked.pivotCos) - 0.70711) < 1e-5);                 // cos 45 deg
+    for (const ChassisParams* c : {&foot, &wheeled, &tracked})
+        CHECK(c->maxSpeed == 0); // per unit, from speed_offroad_kmh
+    CHECK(foot.accel == 0);
+    CHECK(foot.decel == 0);
+    CHECK(foot.turnRate == 0);
+    CHECK(foot.minTurnRadius == 0);
+    CHECK(chassisValid(wheeled));
+    CHECK(chassisValid(tracked));
+    CHECK_FALSE(chassisValid(foot)); // nobody drives it
+
+    // Other pivot angles, the schema's ends included.
+    const auto pivotCos = [](const std::string& deg) {
+        const auto t = loadMobility(mobilityWith("tracked,60,1.2,4.0,20,0," + deg));
+        REQUIRE(t.ok());
+        return double(t.tables.chassis[std::size_t(Mobility::Tracked)].pivotCos);
+    };
+    CHECK(std::abs(pivotCos("10") - 0.984808) < 1e-5);
+    CHECK(std::abs(pivotCos("60") - 0.5) < 1e-5);
+    CHECK(std::abs(pivotCos("90")) < 1e-5);
+    // The top of each range loads.
+    CHECK(loadMobility(mobilityWith("tracked,60,20,20,180,0,90")).ok());
+    CHECK(loadMobility(mobilityWith("wheeled,40,20,20,0,100,0")).ok());
+}
+
+TEST_CASE("data #97: a mobility row the mover cannot use, or outside the schema's ranges, is refused") {
+    struct Case {
+        const char* row;
+        const char* error;
+    };
+    for (const Case& c : {
+             // The mover's needs (vehicles.md 6): accel, decel, and a way to turn.
+             Case{"tracked,60,1.2,4.0,0,0,45",
+                  "mobility.csv:4: turn_rate_degs: must be greater than 0 for tracked"},
+             Case{"tracked,60,0,4.0,20,0,45",
+                  "mobility.csv:4: accel_ms2: must be greater than 0 for tracked"},
+             Case{"tracked,60,1.2,0,20,0,45",
+                  "mobility.csv:4: decel_ms2: must be greater than 0 for tracked"},
+             Case{"wheeled,40,1.5,5.0,0,0,0",
+                  "mobility.csv:3: min_turn_radius_m: must be greater than 0 for wheeled"},
+             Case{"wheeled,40,0,5.0,0,9,0", "mobility.csv:3: accel_ms2: must be greater than 0 for wheeled"},
+             Case{"wheeled,40,1.5,0,0,9,0", "mobility.csv:3: decel_ms2: must be greater than 0 for wheeled"},
+             // A column that does not apply is 0: the mover reads a radius above 0 as "wheeled".
+             Case{"tracked,60,1.2,4.0,20,9,45", "mobility.csv:4: min_turn_radius_m: must be 0 for tracked"},
+             Case{"wheeled,40,1.5,5.0,20,9,0", "mobility.csv:3: turn_rate_degs: must be 0 for wheeled"},
+             Case{"wheeled,40,1.5,5.0,0,9,45", "mobility.csv:3: pivot_angle_deg: must be 0 for wheeled"},
+             Case{"foot,100,1,0,0,0,0", "mobility.csv:2: accel_ms2: must be 0 for foot"},
+             Case{"foot,100,0,1,0,0,0", "mobility.csv:2: decel_ms2: must be 0 for foot"},
+             Case{"foot,100,0,0,1,0,0", "mobility.csv:2: turn_rate_degs: must be 0 for foot"},
+             Case{"foot,100,0,0,0,1,0", "mobility.csv:2: min_turn_radius_m: must be 0 for foot"},
+             Case{"foot,100,0,0,0,0,45", "mobility.csv:2: pivot_angle_deg: must be 0 for foot"},
+             // The pivot angle is 10..90 degrees (the cosine series is good on 0..90).
+             Case{"tracked,60,1.2,4.0,20,0,0",
+                  "mobility.csv:4: pivot_angle_deg: must be between 10 and 90 for tracked"},
+             Case{"tracked,60,1.2,4.0,20,0,9.9",
+                  "mobility.csv:4: pivot_angle_deg: must be between 10 and 90 for tracked"},
+             Case{"tracked,60,1.2,4.0,20,0,90.5",
+                  "mobility.csv:4: pivot_angle_deg: must be between 0 and 90"},
+             // Ranges.
+             Case{"tracked,60,20.5,4.0,20,0,45", "mobility.csv:4: accel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,-1,4.0,20,0,45", "mobility.csv:4: accel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,21,20,0,45", "mobility.csv:4: decel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,-4,20,0,45", "mobility.csv:4: decel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,4.0,181,0,45", "mobility.csv:4: turn_rate_degs: must be between 0 and 180"},
+             Case{"tracked,60,1.2,4.0,-20,0,45", "mobility.csv:4: turn_rate_degs: must be between 0 and 180"},
+             Case{"wheeled,40,1.5,5.0,0,101,0",
+                  "mobility.csv:3: min_turn_radius_m: must be between 0 and 100"},
+             Case{"wheeled,40,1.5,5.0,0,-9,0",
+                  "mobility.csv:3: min_turn_radius_m: must be between 0 and 100"},
+             Case{"tracked,60,1.2,4.0,20,0,-45", "mobility.csv:4: pivot_angle_deg: must be between 0 and 90"},
+             Case{"tracked,60,nan,4.0,20,0,45", "mobility.csv:4: accel_ms2: 'nan' is not a finite number"},
+             Case{"tracked,60,1.2,4.0,inf,0,45",
+                  "mobility.csv:4: turn_rate_degs: 'inf' is not a finite number"},
+         }) {
+        CAPTURE(c.row);
+        const auto r = loadMobility(mobilityWith(c.row));
+        CHECK(hasError(r, c.error));
+        // The refused row sets nothing, and its id then has no row.
+        const std::string id = std::string(c.row).substr(0, std::string(c.row).find(','));
+        CHECK(hasError(r, "mobility.csv: no row for id '" + id + "'"));
+        const Mobility m = id == "foot"      ? Mobility::Foot
+                           : id == "wheeled" ? Mobility::Wheeled
+                                             : Mobility::Tracked;
+        CHECK_FALSE(chassisValid(r.tables.chassis[std::size_t(m)]));
+        CHECK(r.tables.chassis[std::size_t(m)].accel == 0);
+    }
+    // A missing column is an error for the whole file.
+    const auto old = loadMobility("id,max_grade_pct\nfoot,100\nwheeled,40\ntracked,60\n");
+    for (const char* column :
+         {"accel_ms2", "decel_ms2", "turn_rate_degs", "min_turn_radius_m", "pivot_angle_deg"})
+        CHECK(hasError(old, std::string("mobility.csv:1: missing column '") + column + "'"));
+}
+
+TEST_CASE("data #97: the content hash tracks a unit's mobility and every chassis number") {
+    const auto unitHash = [](const std::string& cls, const std::string& mobility) {
+        const auto r = loadUnit(cls, mobility);
+        REQUIRE(r.ok());
+        return r.tables.contentHash();
+    };
+    CHECK(unitHash("ifv", "wheeled") != unitHash("ifv", "tracked"));
+    CHECK(unitHash("ifv", "wheeled") == unitHash("ifv", "wheeled"));
+    const auto hash = [](const std::string& row) {
+        const auto r = loadMobility(mobilityWith(row));
+        REQUIRE(r.ok());
+        return r.tables.contentHash();
+    };
+    const std::uint64_t base = hash("tracked,60,1.2,4.0,20,0,45");
+    CHECK(hash("tracked,60,1.2,4.0,20,0,45") == base);
+    CHECK(hash("tracked,60,1.3,4.0,20,0,45") != base); // accel
+    CHECK(hash("tracked,60,1.2,4.5,20,0,45") != base); // decel
+    CHECK(hash("tracked,60,1.2,4.0,30,0,45") != base); // turn rate
+    CHECK(hash("tracked,60,1.2,4.0,20,0,60") != base); // pivot angle
+    CHECK(hash("wheeled,40,1.5,5.0,0,10,0") != base);  // turn radius
+    CHECK(hash("wheeled,40,1.8,5.0,0,9,0") != base);
+}
+
 #ifdef CONTENTION_DATA_DIR
+// #97: the shipped files, as vehicles.md 2.1 and 3 list them.
+TEST_CASE("data #97: the repository's units carry a mobility and its chassis rows are vehicles.md 2.1's") {
+    const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    const auto unit = [&](const char* id) -> const UnitDef& {
+        const auto u = r.tables.unitIndex(id);
+        REQUIRE(u);
+        return r.tables.units[*u];
+    };
+    CHECK(unit("adc_artillery").mobility == Mobility::Tracked); // wheeled under the old class map
+    CHECK(unit("psa_ifv").mobility == Mobility::Wheeled);       // tracked under the old class map
+    CHECK(unit("adc_rifle_squad").mobility == Mobility::Foot);
+    CHECK_FALSE(unit("adc_uav").mobility.has_value()); // air
+    // Section 3: exactly these 17 are tracked; 35 are wheeled.
+    const std::vector<std::string> trackedIds = {
+        "adc_ifv",       "adc_mbt",        "adc_artillery",   "edp_ifv", "edp_mbt",
+        "edp_heavy_mbt", "edp_artillery",  "edp_air_defence", "psa_mbt", "scu_mbt",
+        "dsa_ifv",       "dsa_mbt",        "iof_company_hq",  "iof_ifv", "iof_mbt",
+        "iof_artillery", "iof_air_defence"};
+    std::size_t tracked = 0, wheeled = 0;
+    for (const UnitDef& u : r.tables.units) {
+        const bool listed = std::find(trackedIds.begin(), trackedIds.end(), u.id) != trackedIds.end();
+        CAPTURE(u.id);
+        CHECK((u.mobility == Mobility::Tracked) == listed);
+        tracked += u.mobility == Mobility::Tracked;
+        wheeled += u.mobility == Mobility::Wheeled;
+    }
+    CHECK(tracked == trackedIds.size());
+    CHECK(tracked == 17);
+    CHECK(wheeled == 35);
+    const ChassisParams& t = r.tables.chassis[std::size_t(Mobility::Tracked)];
+    CHECK(t.accel == Scalar(1.2));
+    CHECK(t.decel == Scalar(4));
+    CHECK(double(t.turnRate) == doctest::Approx(0.349066).epsilon(1e-5));
+    CHECK(std::abs(double(t.pivotCos) - 0.70711) < 1e-5);
+    CHECK(t.minTurnRadius == 0);
+    const ChassisParams& w = r.tables.chassis[std::size_t(Mobility::Wheeled)];
+    CHECK(w.accel == Scalar(1.5));
+    CHECK(w.decel == Scalar(5));
+    CHECK(w.minTurnRadius == Scalar(9));
+    CHECK(w.turnRate == 0);
+    // And a World takes them (worldConfigError(), #96).
+    CHECK(worldConfigError({.data = &r.tables}).empty());
+}
+
 TEST_CASE("data: grid costs build from the repository's terrain rules") {
     const auto r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());

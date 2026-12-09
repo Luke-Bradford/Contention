@@ -27,13 +27,13 @@ const char* kWeapons =
 
 // orders.md 10: a "soldier" is a rifle infantry soldier with 1,000 hp, so hits do not matter.
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "soldier,a,Soldier,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_556,1,x\n" // 0
-                     "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x\n"              // 1: unarmed
-                     "tank,a,Tank,mbt,mbt,1,1000,65,36,22,8,4,2,,1,x\n"                    // 2: 10 m/s
-                     "squad4,a,Squad,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x\n"    // 3: 4 soldiers
-                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x\n"                 // 4: unarmed, 1 hp
-                     "truck,a,Truck,truck,logistics,1,1000,90,54,0,0,0,0,,1,x\n";          // 5: wheeled
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "soldier,a,Soldier,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_556,1,x,foot\n" // 0
+                     "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x,foot\n"              // 1: unarmed
+                     "tank,a,Tank,mbt,mbt,1,1000,65,36,22,8,4,2,,1,x,tracked\n"                 // 2: 10 m/s
+                     "squad4,a,Squad,infantry,rifle,4,1000,6,5,0,0,0,0,rifle_556,1,x,foot\n" // 3: 4 soldiers
+                     "frail,a,Frail,infantry,rifle,1,1,6,5,0,0,0,0,,1,x,foot\n"           // 4: unarmed, 1 hp
+                     "truck,a,Truck,truck,logistics,1,1000,90,54,0,0,0,0,,1,x,wheeled\n"; // 5: wheeled
 enum : std::uint32_t { SoldierT, DummyT, TankT, Squad4T, FrailT, TruckT };
 
 std::string repoCombatRules() {
@@ -47,6 +47,7 @@ DataTables makeTables() {
     DataLoadResult r;
     parseWeaponsCsv(kWeapons, "w", r);
     parseUnitsCsv(kUnits, "u", r);
+    parseTestMobility(r);
     parseCombatRulesJson(repoCombatRules(), "combat_rules.json", r);
     REQUIRE(r.ok());
     return r.tables;
@@ -879,8 +880,8 @@ TEST_CASE("orders: T-ORD-8 face, a tracked vehicle pivots in place and a wheeled
     const Vec2 start = w.soldierPosition(0);
     const Vec2 east{301, 101}; // 90 degrees to its right
     w.submit(face(0, 0, w.tick(), east));
-    const WorldConfig cfg{};
-    const int limit = int(std::ceil(1.5707963 / double(cfg.tracked.turnRate) * 20)) + 1;
+    const Scalar turnRate = tables().chassis[static_cast<std::size_t>(Mobility::Tracked)].turnRate;
+    const int limit = int(std::ceil(1.5707963 / double(turnRate) * 20)) + 1;
     int took = 0;
     for (int n = 1; n <= limit + 20 && took == 0; ++n) {
         w.step();

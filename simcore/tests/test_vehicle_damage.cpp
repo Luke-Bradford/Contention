@@ -44,22 +44,22 @@ enum : std::uint32_t { kAtRocket, kCannon125, kCannon120, kHmg, kAtgmLight, kRif
 
 // adc_mbt's armour (24/8/4/2) on every MBT row but TopMbt (front 99, top 0: T-VDM-10).
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x\n"         // 0: unarmed
-                     "rocket,adc,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x\n"  // 1
-                     "gun125,adc,Gun125,infantry,at,1,1000000,6,5,0,0,0,0,cannon_125,1,x\n" // 2
-                     "gun120,adc,Gun120,infantry,at,1,1000000,6,5,0,0,0,0,cannon_120,1,x\n" // 3
-                     "hmg,adc,Hmg,infantry,mg,1,1000000,6,5,0,0,0,0,hmg_127,1,x\n"          // 4
-                     "atgm,adc,Atgm,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x\n"     // 5
-                     "tank120,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,cannon_120,1,x\n" // 6
-                     "tankhmg,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,hmg_127,1,x\n"    // 7
-                     "topmbt,adc,Top,mbt,mbt,1,1000000,68,48,99,8,4,0,,1,x\n"               // 8
-                     "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"          // 9
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "adc_mbt,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,,760,x,tracked\n"      // 0: unarmed
+                     "rocket,adc,Rocket,infantry,at,1,1000000,6,5,0,0,0,0,at_rocket,1,x,foot\n"  // 1
+                     "gun125,adc,Gun125,infantry,at,1,1000000,6,5,0,0,0,0,cannon_125,1,x,foot\n" // 2
+                     "gun120,adc,Gun120,infantry,at,1,1000000,6,5,0,0,0,0,cannon_120,1,x,foot\n" // 3
+                     "hmg,adc,Hmg,infantry,mg,1,1000000,6,5,0,0,0,0,hmg_127,1,x,foot\n"          // 4
+                     "atgm,adc,Atgm,infantry,at,1,1000000,6,5,0,0,0,0,atgm_light,1,x,foot\n"     // 5
+                     "tank120,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,cannon_120,1,x,tracked\n" // 6
+                     "tankhmg,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,hmg_127,1,x,tracked\n"    // 7
+                     "topmbt,adc,Top,mbt,mbt,1,1000000,68,48,99,8,4,0,,1,x,tracked\n"               // 8
+                     "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"             // 9
                      // 10: the crew row as data/units.csv (8.6); 11: adc_ifv's hp and armour, unarmed;
                      // 12: a vehicle of a faction with no crew row in these tables.
-                     "adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,x\n"
-                     "adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,8,4,3,2,,440,x\n"
-                     "edp_mbt,edp,Kordan,mbt,mbt,1,1000000,60,42,20,7,3,2,,1,x\n";
+                     "adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,x,foot\n"
+                     "adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,8,4,3,2,,440,x,tracked\n"
+                     "edp_mbt,edp,Kordan,mbt,mbt,1,1000000,60,42,20,7,3,2,,1,x,tracked\n";
 
 enum : std::uint32_t {
     AdcMbt,
@@ -89,6 +89,7 @@ const DataTables& repoTables() {
         DataLoadResult out;
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
+        parseTestMobility(out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
         return out;
     }();

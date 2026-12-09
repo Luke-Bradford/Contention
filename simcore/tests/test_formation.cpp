@@ -200,9 +200,9 @@ TEST_CASE("formation: when the leader dies, the lowest living member leads and t
                     "sure,Sure Rifle,small_arms,400,60,1.0,1.0,1,0,0,1\n",
                     "w", r);
     parseUnitsCsv("id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                  "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                  "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x\n"
-                  "four,a,Four,infantry,rifle,4,1,6,5,0,0,0,0,,1,x\n",
+                  "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                  "sure1,a,Sure,infantry,rifle,1,1,6,5,0,0,0,0,sure,1,x,foot\n"
+                  "four,a,Four,infantry,rifle,4,1,6,5,0,0,0,0,,1,x,foot\n",
                   "u", r);
     REQUIRE(r.ok());
     World w({.seed = 5, .data = &r.tables});

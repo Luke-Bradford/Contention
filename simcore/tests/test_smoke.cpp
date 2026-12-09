@@ -28,13 +28,13 @@ const char* kWeapons =
     "rifle_556,Test Rifle,small_arms,400,60,0.35,0.08,0,0,0,1\n"; // 0: suppression 0
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "rifle1,a,Rifleman,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_556,1,x\n" // 0
-                     "man,a,Man,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x\n"                  // 1: unarmed
-                     "pair,a,Pair,infantry,rifle,2,1000,6,5,0,0,0,0,,1,x\n"                // 2
-                     "truck,a,Truck,truck,logistics,1,1000,60,40,0,0,0,0,,1,x\n"           // 3
-                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x\n"                     // 4
-                     "sapper,a,Sapper,engineer,engineer,1,1000,6,5,0,0,0,0,,1,x\n";        // 5
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "rifle1,a,Rifleman,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_556,1,x,foot\n" // 0
+                     "man,a,Man,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x,foot\n"                  // 1: unarmed
+                     "pair,a,Pair,infantry,rifle,2,1000,6,5,0,0,0,0,,1,x,foot\n"                // 2
+                     "truck,a,Truck,truck,logistics,1,1000,60,40,0,0,0,0,,1,x,wheeled\n"        // 3
+                     "mbt,a,Tank,mbt,mbt,1,1000,60,40,10,6,4,2,,1,x,tracked\n"                  // 4
+                     "sapper,a,Sapper,engineer,engineer,1,1000,6,5,0,0,0,0,,1,x,foot\n";        // 5
 
 enum : std::uint32_t { Rifle1, Man, Pair, Truck, Mbt, Sapper };
 
@@ -49,6 +49,7 @@ DataLoadResult load(const std::string& rules) {
     DataLoadResult out;
     parseWeaponsCsv(kWeapons, "w", out);
     parseUnitsCsv(kUnits, "u", out);
+    parseTestMobility(out);
     parseCombatRulesJson(rules, "combat_rules.json", out);
     return out;
 }
