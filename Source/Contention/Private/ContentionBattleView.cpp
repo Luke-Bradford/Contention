@@ -1193,6 +1193,26 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		First = Last + 1;
 	}
+	// Launch warnings (#388): an own vehicle the sim warned is marked until its missile arrives. The arrival tick is the
+	// missile's impact tick in World::missiles(); a missile already resolved (several steps in one frame) needs no mark.
+	MissileWarnings.RemoveAll([&](const FMissileWarning& W) { return W.ImpactTick <= Sim->tick(); });
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type != simcore::CombatEventType::MissileWarning || E.target >= Sim->soldierCount()
+			|| Sim->soldierOwner(E.target) != UContentionSimSubsystem::GetLocalPlayer())
+		{
+			continue;
+		}
+		for (const simcore::MissileInFlight& M : Sim->missiles())
+		{
+			if (M.shooter == E.shooter && M.target == E.target && M.weapon == E.weapon)
+			{
+				MissileWarnings.Add({E.target, M.impactTick});
+				UE_LOG(LogContention, Display, TEXT("Missile warning: own vehicle soldier %u, missile arrives at tick %u"), E.target, M.impactTick);
+				break;
+			}
+		}
+	}
 	// A round its target's cover stopped: the Shot's tracer ends on the cover.
 	const TSet<int32> Stopped = ContentionImpacts::StoppedShots(Events);
 	for (int32 EventIndex = 0; EventIndex < Events.Num(); ++EventIndex)
@@ -1284,6 +1304,19 @@ void AContentionBattleView::DrawEvents(float Now)
 			++CoverHitsDrawn;
 		}
 	}
+}
+
+int32 AContentionBattleView::GetMissileWarningTicks(uint32 Soldier, uint32 NowTick) const
+{
+	int32 Left = 0;
+	for (const FMissileWarning& W : MissileWarnings)
+	{
+		if (W.Target == Soldier)
+		{
+			Left = FMath::Max(Left, ContentionHud::ShakenTicksLeft(NowTick, W.ImpactTick)); // "ticks until": the same rule
+		}
+	}
+	return Left;
 }
 
 bool AContentionBattleView::GetActionFocus(FVector& Out) const

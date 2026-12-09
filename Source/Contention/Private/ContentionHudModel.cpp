@@ -528,6 +528,11 @@ int32 ShakenTicksLeft(uint32 Now, uint32 Until)
 FString VehicleMarksText(const FVehicleMarks& Marks)
 {
 	TArray<FString> Parts;
+	const int32 PerSecond = static_cast<int32>(simcore::kTicksPerSecond);
+	if (Marks.MissileTicks > 0)
+	{
+		Parts.Add(FString::Printf(TEXT("Missile %d s"), (Marks.MissileTicks + PerSecond - 1) / PerSecond));
+	}
 	if (Marks.bImmobilised)
 	{
 		Parts.Add(TEXT("Immobilised"));
@@ -538,10 +543,14 @@ FString VehicleMarksText(const FVehicleMarks& Marks)
 	}
 	if (Marks.ShakenTicks > 0)
 	{
-		const int32 PerSecond = static_cast<int32>(simcore::kTicksPerSecond);
 		Parts.Add(FString::Printf(TEXT("Shaken %d s"), (Marks.ShakenTicks + PerSecond - 1) / PerSecond));
 	}
 	return FString::Join(Parts, TEXT(" · "));
+}
+
+bool WarningLit(float RealSeconds, float PulseHz)
+{
+	return PulseHz > 0.f && FMath::Frac(RealSeconds * PulseHz) < 0.5f;
 }
 
 FString VehicleDamageLine(simcore::VehicleOutcome Outcome)

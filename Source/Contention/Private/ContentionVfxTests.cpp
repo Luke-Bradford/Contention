@@ -463,4 +463,69 @@ bool FContentionVfxBrewUpTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxMissileTest, "Contention.Vfx.Missiles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxMissileTest::RunTest(const FString&)
+{
+	// #388: a missile's Shot is its launch. The sim's Hit, CoverHit or MissileLost comes on a later tick, so the launch
+	// claims nothing in its own step, and a Hit of that weapon with no Shot is nobody's end.
+	const uint32 Missile = 5, Rifle = 1;
+	const TFunction<bool(uint32)> IsMissile = [Missile](uint32 W) { return W == Missile; };
+	{
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2, Missile)};
+		const FStepPairing P = PairStep(L, IsMissile);
+		TestEqual(TEXT("a missile Shot is a launch"), P.Outcome[0], EOutcome::Missile);
+		TestEqual(TEXT("a launch ends nowhere in its step"), P.End[0], INDEX_NONE);
+		TestEqual(TEXT("without the predicate it is the old miss"), PairStep(L).Outcome[0], EOutcome::Miss);
+	}
+	{
+		// The step of an earlier missile's arrival: its Hit must not be taken as the end of this step's new launch.
+		const CombatEvent L[] = {Ev(CombatEventType::Hit, 1, 2, Missile), Ev(CombatEventType::Shot, 1, 2, Missile)};
+		const FStepPairing P = PairStep(L, IsMissile);
+		TestEqual(TEXT("the new launch is still a launch"), P.Outcome[1], EOutcome::Missile);
+		TestEqual(TEXT("the arriving Hit is a Hit, not a Shot"), P.Outcome[0], EOutcome::NotAShot);
+	}
+	{
+		// Other weapons in the same step pair as before.
+		const CombatEvent L[] = {Ev(CombatEventType::Shot, 1, 2, Missile), Ev(CombatEventType::Shot, 3, 4, Rifle),
+			Ev(CombatEventType::Hit, 3, 4, Rifle)};
+		const FStepPairing P = PairStep(L, IsMissile);
+		TestEqual(TEXT("the launch"), P.Outcome[0], EOutcome::Missile);
+		TestEqual(TEXT("the rifle shot still hits"), P.Outcome[1], EOutcome::Hit);
+	}
+
+	// The flight takes the sim's time: launch tick to impact tick at 20 steps a second, never negative.
+	TestEqual(TEXT("10 s flight"), MissileFlightSeconds(100, 300, 20), 10.f);
+	TestEqual(TEXT("one step"), MissileFlightSeconds(100, 101, 20), 0.05f, 1e-6f);
+	TestEqual(TEXT("impact before launch: none"), MissileFlightSeconds(300, 100, 20), 0.f);
+	TestEqual(TEXT("a zero step rate does not divide by zero"), MissileFlightSeconds(0, 20, 0), 20.f);
+	FConfig Config;
+	if (LoadShipped(*this, Config))
+	{
+		// The class cap (2 s, T-VFX-3) is what the missile no longer uses: 2,000 m at 200 m/s is 10 s.
+		const FWeaponClass& Class = Config.ClassOf(TEXT("atgm_command"));
+		TestEqual(TEXT("atgm_command draws as the missile class"), Class.Name, FString(TEXT("missile")));
+		TestEqual(TEXT("the capped tracer would arrive in 2 s"), ArrivalTime(Class, 2000.f), Class.MaxFlightS);
+		TestTrue(TEXT("a real 2,000 m flight outlasts the cap"), MissileFlightSeconds(0, 200, 20) > Class.MaxFlightS);
+	}
+
+	// A lost or missed missile strikes the ground between the veer distances from its target, over a fixed time.
+	for (int32 Seed = 0; Seed < 200; ++Seed)
+	{
+		FRandomStream R(Seed);
+		const FVector2f Target(300.f, 200.f);
+		const float D = FVector2f::Distance(MissileVeerPoint(R, Target), Target);
+		if (D < MissileVeerMinM - 0.01f || D > MissileVeerMaxM + 0.01f)
+		{
+			AddError(FString::Printf(TEXT("seed %d: veer point %.2f m from its target"), Seed, D));
+			break;
+		}
+	}
+	FRandomStream A(7), B(7);
+	TestEqual(TEXT("the same seed strikes the same place"), MissileVeerPoint(A, FVector2f(1.f, 2.f)),
+		MissileVeerPoint(B, FVector2f(1.f, 2.f)));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

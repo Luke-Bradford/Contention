@@ -56,6 +56,7 @@ constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
 constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
 constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
+constexpr float MissileTrailSpacingCm = 150.f;  // a missile's smoke puffs along its flight (#388)
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
 // Reading at RTS distance (#341): soldier-scale effects are drawn larger with camera distance (ContentionVfx::ReadScale,
 // real size within the close band, up to vfx.json distance.max_scale), tracers leave a fading afterglow, muzzles a
@@ -687,6 +688,123 @@ void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector&
 
 // --- Reading a step ---
 
+FVector UContentionVfxComponent::AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2) const
+{
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables& Data = *Subsystem->GetData();
+	const simcore::Vec2 S = Sim.soldierPosition(Shooter);
+	const simcore::Vec2 T = Sim.soldierPosition(Target);
+	const FVector2f T2(T.x, T.y);
+	const bool bVehicle = IsVehicleUnit(Data, Sim.soldierUnitType(Target));
+	const FVector2f Toward = (FVector2f(S.x, S.y) - T2).GetSafeNormal();
+	const FVector2f End2 = bVehicle ? T2 + Toward * (VehicleHalfCm / CmPerMetre) : T2;
+	if (OutEnd2)
+	{
+		*OutEnd2 = End2;
+	}
+	return ContentionCoords::ToWorld(End2, Ground(T2).Z
+			+ (bVehicle || !BattleView ? AimUpCm[bVehicle ? 1 : 0] : BattleView->GetSoldierChestCm(Target)));
+}
+
+void UContentionVfxComponent::EndMissile(int32 TracerIndex, const FVector& End, float Now)
+{
+	FTracer& T = Tracers[TracerIndex];
+	T.bResolved = true;
+	T.To = End;
+	T.Arrive = FMath::Max(Now, T.Born + 0.02f); // the head is there: it reached its target on the sim's tick
+}
+
+void UContentionVfxComponent::VeerMissile(FTracer& T, FVector2f Target2, float Now, uint32 Seed, const FWeaponClass& Class)
+{
+	// The head is where the flight put it; from there it swings off and strikes the ground near the target (cosmetic: the
+	// sim decided on its own tick that this missile did not strike, vehicles.md 10.5 step 3).
+	const float Span = FMath::Max(0.02f, T.Arrive - T.Born);
+	const FVector Head = T.From + (T.To - T.From) * FMath::Clamp((Now - T.Born) / Span, 0.f, 1.f);
+	FRandomStream R(static_cast<int32>(Seed));
+	const FVector2f End2 = MissileVeerPoint(R, Target2);
+	const FString Surface = SurfaceAt(Subsystem->GetGrid(), End2);
+	const bool bImpact = !Surface.IsEmpty(); // off the map: it flies on, no strike
+	const FVector End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(Target2).Z);
+	T.bResolved = true;
+	T.From = Head;
+	T.To = End;
+	T.Born = Now;
+	T.Arrive = Now + MissileVeerSeconds;
+	T.TrailA = 0.f;
+	if (bImpact)
+	{
+		ImpactPuff(Surface, Class.ImpactScale, End, T.Arrive, ERung::HitPuff, Seed);
+	}
+}
+
+void UContentionVfxComponent::ExpireMissiles(float Now)
+{
+	const simcore::World& Sim = *Subsystem->GetSim();
+	const simcore::DataTables& Data = *Subsystem->GetData();
+	for (FTracer& T : Tracers)
+	{
+		if (!T.bMissile || T.bResolved)
+		{
+			continue;
+		}
+		bool bFlying = false;
+		for (const simcore::MissileInFlight& M : Sim.missiles())
+		{
+			bFlying |= M.shooter == T.Shooter && M.target == T.Target && M.weapon == T.Weapon && M.impactTick == T.ImpactTick;
+		}
+		if (bFlying)
+		{
+			T.Arrive = FMath::Max(T.Arrive, Now); // the sim has not resolved it yet: the head waits at its target
+		}
+		else if (T.Weapon < Data.weapons.size())
+		{
+			// Gone with no Hit, CoverHit or MissileLost on its tick: it missed (the sim emits nothing for a miss).
+			++NumMissilesMissed;
+			UE_LOG(LogContention, Display, TEXT("Missile ends: soldier %u -> %u, missed, game time %.2f s"), T.Shooter, T.Target, Now);
+			const simcore::Vec2 At = Sim.soldierPosition(T.Target);
+			VeerMissile(T, FVector2f(At.x, At.y), Now, HashCombine(T.ImpactTick, T.Shooter * 31u + T.Target), *WeaponClass[T.Weapon]);
+		}
+	}
+}
+
+void UContentionVfxComponent::TrailMissiles(float Now)
+{
+	for (FTracer& T : Tracers)
+	{
+		if (!T.bMissile)
+		{
+			continue;
+		}
+		if (!T.bResolved)
+		{
+			T.To = AimPoint(T.Shooter, T.Target); // guided: the head follows its target
+		}
+		if (Now < T.Born)
+		{
+			continue;
+		}
+		// A thin grey smoke ribbon behind the head, a puff every MissileTrailSpacingCm, fading over 2 s (combat-vfx.md 3.3).
+		const float Along = static_cast<float>(FVector::Dist(T.From, T.To));
+		const float A = FMath::Clamp((Now - T.Born) / FMath::Max(0.02f, T.Arrive - T.Born), 0.f, 1.f);
+		if (Along < 1.f)
+		{
+			continue;
+		}
+		const float Step = MissileTrailSpacingCm / Along;
+		int32 K = 0;
+		for (float At = T.TrailA + Step; At <= A; At += Step, ++K)
+		{
+			FParticle& P = Add(EKind::Puff, FMath::Lerp(T.From, T.To, At), Now, 2.2f, 70.f, 240.f, FLinearColor(0.55f, 0.55f, 0.53f), T.Effect);
+			P.Alpha0 = 0.4f;
+			P.FadeIn = 0.05f;
+			P.Read = Config.ReadSecondary;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = static_cast<float>((T.ImpactTick * 13u + static_cast<uint32>(At * 977.f)) % 360u);
+			T.TrailA = At;
+		}
+	}
+}
+
 void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, TConstArrayView<bool> ShooterSeen, uint32 Step,
 	float Now, TMap<uint32, float>& OutDeathDelay)
 {
@@ -702,7 +820,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 	{
 		ShotCounter.Add(0);
 	}
-	const FStepPairing Pair = PairStep(Events);
+	// A guided missile's Shot is its launch: the sim resolves it on a later tick (#388).
+	const FStepPairing Pair = PairStep(Events, [&](uint32 W) { return W < Data.weapons.size() && Sim.weaponMissile(W) != nullptr; });
 	const bool bFog = ContentionFog::IsFogOn();
 	const float Clip = FMath::Max(0.f, GetDefault<UContentionHudSettings>()->TracerClipMetres);
 	auto Valid = [&](uint32 S) { return S < Soldiers; };
@@ -745,7 +864,6 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		const FVector2f S2 = Pos(E.shooter);
 		const FVector2f T2 = Pos(E.target);
 		const bool bShooterVehicle = IsVehicle(E.shooter);
-		const bool bTargetVehicle = IsVehicle(E.target);
 		// A man's muzzle and the point a round strikes him follow the pose he is drawn in (#378: kneeling, prone).
 		const FVector MuzzleAt = Ground(S2, bShooterVehicle || !BattleView ? MuzzleUpCm[bShooterVehicle ? 1 : 0]
 																			: BattleView->GetSoldierMuzzleCm(E.shooter));
@@ -768,13 +886,9 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			break;
 		}
 		case EOutcome::Hit:
-		{
-			const FVector2f Toward = (S2 - T2).GetSafeNormal();
-			End2 = bTargetVehicle ? T2 + Toward * (VehicleHalfCm / CmPerMetre) : T2;
-			End = ContentionCoords::ToWorld(End2, Ground(T2).Z
-					+ (bTargetVehicle || !BattleView ? AimUpCm[bTargetVehicle ? 1 : 0] : BattleView->GetSoldierChestCm(E.target)));
+		case EOutcome::Missile: // a missile flies at where its target is now; the head follows the target as it moves
+			End = AimPoint(E.shooter, E.target, &End2);
 			break;
-		}
 		default: // Miss
 			End2 = MissPoint(R, S2, T2, Class.ImpactScale, static_cast<float>(Data.weapons[E.weapon].rangeM));
 			Surface = SurfaceAt(Grid, End2);
@@ -782,7 +896,29 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			End = bImpact ? Ground(End2) : ContentionCoords::ToWorld(End2, Ground(T2).Z);
 			break;
 		}
-		const float Flight = ArrivalTime(Class, FVector2f::Distance(S2, End2));
+		// A missile flies for the sim's own time from this Shot's tick to its impact tick, not the class's capped time.
+		const simcore::MissileInFlight* Missile = nullptr;
+		if (Pair.Outcome[I] == EOutcome::Missile)
+		{
+			for (const simcore::MissileInFlight& M : Sim.missiles())
+			{
+				if (M.shooter != E.shooter || M.target != E.target || M.weapon != E.weapon || M.impactTick <= Step)
+				{
+					continue;
+				}
+				const bool bTaken = Tracers.ContainsByPredicate([&](const FTracer& T) {
+					return T.bMissile && T.Shooter == M.shooter && T.Target == M.target && T.Weapon == M.weapon
+						&& T.ImpactTick == M.impactTick;
+				});
+				if (!bTaken)
+				{
+					Missile = &M;
+					break;
+				}
+			}
+		}
+		const float Flight = Missile ? MissileFlightSeconds(Step, Missile->impactTick, simcore::kTicksPerSecond)
+									 : ArrivalTime(Class, FVector2f::Distance(S2, End2));
 		const float Arrive = Now + Flight;
 		PlayAt[I] = Arrive;
 		if (Pair.End[I] != INDEX_NONE)
@@ -806,7 +942,29 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			FromFrac = Along > 0.f ? FVector2f::Distance(M2, ContentionFog::TracerStart(M2, E2, false, Clip)) / Along : 1.f;
 			From = FMath::Lerp(MuzzleAt, End, FromFrac);
 		}
-		if (DrawsTracer(Class, Counter))
+		if (Pair.Outcome[I] == EOutcome::Missile)
+		{
+			++NumMissilesLaunched;
+			// No missile in World::missiles(): it was resolved before this frame (several steps in one frame); the launch
+			// flash is all that is left to show.
+			const uint32 Id = Missile && DrawsTracer(Class, Counter) ? Admit(EPool::Tracers, ERung::Never, End, Arrive, Now) : 0;
+			if (Id != 0)
+			{
+				const int32 Owner = static_cast<int32>(Sim.soldierOwner(E.shooter));
+				const FLinearColor Colour = PlayerTracer.IsValidIndex(Owner) ? PlayerTracer[Owner] : PlayerTracer[0];
+				AddTracer(From, End, Now + Flight * FromFrac, Arrive, Class.Tracer->LengthM * CmPerMetre, Class.Tracer->WidthCm,
+					Colour * TracerGlow, Id);
+				FTracer& T = Tracers.Last();
+				T.bMissile = true;
+				T.Shooter = E.shooter;
+				T.Target = E.target;
+				T.Weapon = E.weapon;
+				T.ImpactTick = Missile->impactTick;
+				UE_LOG(LogContention, Display, TEXT("Missile launched: soldier %u -> %u, tick %u, impact tick %u, game time %.2f s, flight %.2f s"),
+					E.shooter, E.target, Step, Missile->impactTick, Now, Flight);
+			}
+		}
+		else if (DrawsTracer(Class, Counter))
 		{
 			const FTracerSpec& Spec = *Class.Tracer;
 			const uint32 Id = Admit(EPool::Tracers, ERung::Tracer, End, Arrive, Now);
@@ -850,6 +1008,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 		}
 		switch (Pair.Outcome[I])
 		{
+		case EOutcome::Missile:
+			break; // its impact is drawn when the sim resolves it (EndMissile / ExpireMissiles)
 		case EOutcome::Cover:
 			ImpactPuff(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface, Class.ImpactScale, End, Arrive, ERung::HitPuff, Seed);
 			if (Surface == TEXT("wall") || Surface == TEXT("hulk"))
@@ -993,6 +1153,74 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			}
 			break;
 		default: break;
+		}
+	}
+	// Guided missiles the sim resolved on this tick (#388, vehicles.md 10.5): a Hit or CoverHit of a missile weapon with no
+	// Shot of its own in this step, or a MissileLost. Each ends the flying missile that carries its shooter, target and
+	// weapon (the head is already at the target: the flight took the sim's own time), and draws the strike where the sim
+	// put it. A missile that misses gives no event: ExpireMissiles sees it gone from World::missiles().
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const CombatEvent& E = Events[I];
+		const bool bStrike = E.type == CombatEventType::Hit || E.type == CombatEventType::CoverHit;
+		if (!(bStrike || E.type == CombatEventType::MissileLost) || !Valid(E.shooter) || !Valid(E.target)
+			|| E.weapon >= Data.weapons.size() || !Sim.weaponMissile(E.weapon))
+		{
+			continue;
+		}
+		const FWeaponClass& Class = *WeaponClass[E.weapon];
+		const int32 Ti = Tracers.IndexOfByPredicate([&](const FTracer& T) {
+			return T.bMissile && !T.bResolved && T.Shooter == E.shooter && T.Target == E.target && T.Weapon == E.weapon
+				&& T.ImpactTick <= Step;
+		});
+		const uint32 Seed = HashCombine(Step, static_cast<uint32>(I) + 15485863u);
+		UE_LOG(LogContention, Display, TEXT("Missile ends: soldier %u -> %u, %s (lost reason %d), tick %u, game time %.2f s"), E.shooter, E.target,
+			E.type == CombatEventType::MissileLost ? TEXT("lost") : (E.type == CombatEventType::CoverHit ? TEXT("cover") : TEXT("hit")),
+			static_cast<int32>(E.missileLost), Step, Now);
+		if (E.type == CombatEventType::MissileLost)
+		{
+			++NumMissilesLost;
+			if (Ti != INDEX_NONE)
+			{
+				VeerMissile(Tracers[Ti], Pos(E.target), Now, Seed, Class);
+			}
+			continue;
+		}
+		++NumMissilesStruck;
+		FVector End;
+		if (E.type == CombatEventType::CoverHit)
+		{
+			const FVector2f End2 = Data.combat.has_value() ? ContentionImpacts::CoverImpactPoint(Grid, *Data.combat, Pos(E.shooter), Pos(E.target))
+														   : Pos(E.target);
+			End = Ground(End2, 100.f);
+			const FString Surface = SurfaceAt(Grid, End2);
+			ImpactPuff(Surface.IsEmpty() ? FString(TEXT("wall")) : Surface, Class.ImpactScale, End, Now, ERung::HitPuff, Seed);
+		}
+		else
+		{
+			End = AimPoint(E.shooter, E.target);
+			const FVector Dir = Ti != INDEX_NONE ? (End - Tracers[Ti].From).GetSafeNormal() : (End - Ground(Pos(E.shooter))).GetSafeNormal();
+			switch (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
+			{
+			case EHitLook::Bounce:
+				++NumBounces;
+				Bounce(End, Dir, Class.ImpactScale, Now, Seed);
+				break;
+			case EHitLook::Penetration:
+				++NumPenetrations;
+				Penetration(End, Class.ImpactScale, Now, Seed);
+				break;
+			default:
+				if (ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), E.target))
+				{
+					SoftHit(End, Now, Seed);
+				}
+				break;
+			}
+		}
+		if (Ti != INDEX_NONE)
+		{
+			EndMissile(Ti, End, Now);
 		}
 	}
 	// A vehicle that brewed up (#151, vehicles.md 8.5) burns from the moment its death plays: after the Kill loop above,
@@ -1384,6 +1612,11 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 			D.Append({C.R, C.G, C.B});
 		}
 	}
+	if (Subsystem && Subsystem->GetSim())
+	{
+		ExpireMissiles(Now);
+		TrailMissiles(Now);
+	}
 	Tracers.RemoveAllSwap([Now](const FTracer& T) { return Now > T.Arrive + T.Linger; });
 	for (const FTracer& T : Tracers)
 	{
@@ -1497,7 +1730,8 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
-								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up"),
+								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up; "
+								"missiles: %d launched, %d struck, %d lost, %d missed"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps);
+		NumBrewUps, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed);
 }
