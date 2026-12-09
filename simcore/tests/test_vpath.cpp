@@ -1,5 +1,5 @@
-// Vehicles on paths: docs/design/vehicles.md 9.4-9.8 (rules V2-V5), tests T-VPATH-5 .. 13 of 9.10 (#547, #162).
-// T-VPATH-1 .. 4 (rule V1 and the map 01 gateways, #161) are in test_map.cpp.
+// Vehicles on paths: docs/design/vehicles.md 9.4-9.8 (rules V2-V5), tests T-VPATH-5 .. 13 of 9.10 (#547,
+// #162). T-VPATH-1 .. 4 (rule V1 and the map 01 gateways, #161) are in test_map.cpp.
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -207,11 +207,11 @@ TEST_CASE("T-VPATH-6: corner radius and corner speed of the worked examples") {
     };
     const Scalar d = Scalar(14.142136);
     for (const Row& r : {
-             Row{{{0, -20}, {0, 0}, {20, 0}}, 1, 12.0, 6.0, 4.189},   // 90 degrees, both legs >= 12 m
+             Row{{{0, -20}, {0, 0}, {20, 0}}, 1, 12.0, 6.0, 4.189},    // 90 degrees, both legs >= 12 m
              Row{{{0, -20}, {0, 0}, {d, d}}, 1, 28.971, 9.323, 9.323}, // 45 degrees
-             Row{{{0, -20}, {0, 0}, {0, 20}}, 1, -1, -1, -1},         // straight on
-             Row{{{0, -20}, {0, 0}, {0, -10}}, 1, 0.0, 5.196, 0.0},   // doubles back
-             Row{{{0, -4}, {0, 0}, {20, 0}}, 1, 4.0, 5.196, 1.396},   // short leg in: radius floor on wheels
+             Row{{{0, -20}, {0, 0}, {0, 20}}, 1, -1, -1, -1},          // straight on
+             Row{{{0, -20}, {0, 0}, {0, -10}}, 1, 0.0, 5.196, 0.0},    // doubles back
+             Row{{{0, -4}, {0, 0}, {20, 0}}, 1, 4.0, 5.196, 1.396},    // short leg in: radius floor on wheels
              Row{{{0, 0}, {0, 10}, {2, 12}, {2, 30}}, 1, 112.60, 18.38, 18.38}, // an A* staircase jog
              Row{{{0, 0}, {0, 10}, {2, 12}, {2, 30}}, 2, 127.80, 19.58, 19.58},
          }) {
@@ -235,7 +235,8 @@ TEST_CASE("T-VPATH-6: corner radius and corner speed of the worked examples") {
     CHECK(cornerRadius(std::vector<Vec2>{{0, 0}, {0, 0}, {5, 0}}, 1, W) == kInf);
     // The chords follow the path: 12 m back along a path that bends on the way is not 12 m back in a line.
     const std::vector<Vec2> dogleg{{-6, -6}, {0, -6}, {0, 0}, {20, 0}};
-    CHECK(double(cornerRadius(dogleg, 2, W)) == doctest::Approx(std::sqrt(72.0) * (1 + 0.70710678) / 0.70710678).epsilon(1e-4));
+    CHECK(double(cornerRadius(dogleg, 2, W)) ==
+          doctest::Approx(std::sqrt(72.0) * (1 + 0.70710678) / 0.70710678).epsilon(1e-4));
     // No cornering limit (0, a chassis built by hand, #98): wheels have none; a tank keeps its turn rate.
     ChassisParams free = w;
     free.maxLateralAccel = 0;
@@ -260,7 +261,8 @@ TEST_CASE("T-VPATH-6: the approach cap lets a vehicle brake down to the corner s
     // Beyond reach (19.44^2 / 10 + 0.6 x 19.44 = 49.5 m) the corner does not count yet.
     CHECK(cornerSpeedCap({0, -55}, w, corner, 1, plan) == kInf);
     CHECK(cornerSpeedCap({0, -45}, w, corner, 1, plan) < kInf);
-    // Past it (next is the last waypoint) there is nothing to slow for; nor on a 2-point path, nor straight on.
+    // Past it (next is the last waypoint) there is nothing to slow for; nor on a 2-point path, nor straight
+    // on.
     CHECK(cornerSpeedCap({5, 0}, w, corner, 2, plan) == kInf);
     CHECK(cornerSpeedCap({0, -5}, w, std::vector<Vec2>{{0, -60}, {0, 0}}, 1, plan) == kInf);
     CHECK(cornerSpeedCap({0, -5}, w, std::vector<Vec2>{{0, -60}, {0, 0}, {0, 40}}, 1, plan) == kInf);
@@ -272,7 +274,8 @@ TEST_CASE("T-VPATH-6: the approach cap lets a vehicle brake down to the corner s
     // bend at (0, 0) on the way gives a cap far above the truck's top speed.
     const std::vector<Vec2> two{{0, -60}, {0, 0}, {1, 20}, {1, 0}};
     CHECK(double(cornerSpeedCap({0, -8}, w, two, 1, plan)) == doctest::Approx(15.72).epsilon(1e-3));
-    CHECK(cornerSpeedCap({0, -8}, w, std::vector<Vec2>{{0, -60}, {0, 0}, {1, 20}, {2, 40}}, 1, plan) > w.maxSpeed);
+    CHECK(cornerSpeedCap({0, -8}, w, std::vector<Vec2>{{0, -60}, {0, 0}, {1, 20}, {2, 40}}, 1, plan) >
+          w.maxSpeed);
     // And the nearer one when that is lower: the same hairpin 40 m after a 90 degree corner.
     const std::vector<Vec2> near{{0, -60}, {0, 0}, {40, 0}, {40, -30}};
     CHECK(double(cornerSpeedCap({0, -20}, w, near, 1, plan)) == doctest::Approx(13.266).epsilon(1e-4));
@@ -289,8 +292,8 @@ TEST_CASE("T-VPATH-6: the approach cap lets a vehicle brake down to the corner s
 
 TEST_CASE("vpath: a carrot is reachable when the arc through it is no tighter than the chassis turns") {
     const VehicleState v{.pos = {10, 10}, .heading = {0, 1}, .speed = 0};
-    CHECK(carrotReachable(v, {10, 10}, 9));  // where it stands
-    CHECK(carrotReachable(v, {10, 16}, 9));  // dead ahead
+    CHECK(carrotReachable(v, {10, 10}, 9));      // where it stands
+    CHECK(carrotReachable(v, {10, 16}, 9));      // dead ahead
     CHECK_FALSE(carrotReachable(v, {10, 4}, 9)); // dead behind
     // The arc through (x, y) relative has curvature 2x / (x^2 + y^2): (9, 9) is exactly the 9 m circle.
     CHECK(carrotReachable(v, {19, 19}, 9));
@@ -310,7 +313,9 @@ TEST_CASE("vpath: a carrot is reachable when the arc through it is no tighter th
 TEST_CASE("vpath: a K-turn starts only standing, off the nose by more than 45 degrees, carrot unreachable") {
     const ChassisParams c = truck();
     REQUIRE(c.manoeuvreSpeed == Scalar(2));
-    const auto at = [](Scalar speed) { return VehicleState{.pos = {0, 0}, .heading = {0, 1}, .speed = speed}; };
+    const auto at = [](Scalar speed) {
+        return VehicleState{.pos = {0, 0}, .heading = {0, 1}, .speed = speed};
+    };
     const Vec2 abeam{-6, 0}, behind{0, -6};
     CHECK(kturnStarts(at(0), c, abeam, false, Scalar(0.5), 1));
     CHECK(kturnStarts(at(0), c, behind, false, Scalar(0.5), 1));
@@ -437,7 +442,8 @@ TEST_CASE("T-VPATH-7: truck and tank take a 10 m L-shaped corridor without touch
     }
 }
 
-TEST_CASE("T-VPATH-8: a truck ordered back past its tail makes a one-leg K-turn, clear of the block beside it") {
+TEST_CASE(
+    "T-VPATH-8: a truck ordered back past its tail makes a one-leg K-turn, clear of the block beside it") {
     // A building block just north-west of the start: cells x <= 50, y 53..60.
     const GameplayGrid g = grid64([](GameplayGrid& grid) {
         for (std::uint32_t y = 53; y <= 60; ++y)
@@ -493,7 +499,8 @@ TEST_CASE("T-VPATH-9: a carrot 30 degrees off the nose starts no K-turn; the tru
     CHECK(t.minSpeed == 0); // never reverses
 }
 
-TEST_CASE("T-VPATH-10: a path through a wall: three back-offs, then the move fails; the vehicle never enters") {
+TEST_CASE(
+    "T-VPATH-10: a path through a wall: three back-offs, then the move fails; the vehicle never enters") {
     // Buildings along column x = 30 (metres 60..62), every y.
     const GameplayGrid g = grid64([](GameplayGrid& grid) {
         for (std::uint32_t y = 0; y < 64; ++y)
@@ -530,7 +537,8 @@ TEST_CASE("T-VPATH-10: a path through a wall: three back-offs, then the move fai
             // A tank backs off without turning: its heading after the leg is bit for bit the one it had when
             // the leg began (east, to within the rounding of the drive up to the wall).
             if (last == VehicleManoeuvre::BackOff && s.manoeuvre == VehicleManoeuvre::None)
-                straight = straight && w.soldierHeading(0) == nose && std::abs(nose.x - 1) < 1e-6f && nose.y == 0;
+                straight =
+                    straight && w.soldierHeading(0) == nose && std::abs(nose.x - 1) < 1e-6f && nose.y == 0;
             seen = std::max(seen, s.backoffs);
             last = s.manoeuvre;
             for (const CombatEvent& e : w.events())
@@ -621,7 +629,8 @@ TEST_CASE("vpath: a back-off backs a truck 3 m and swings its nose toward the si
     }
 }
 
-TEST_CASE("vpath: the guard keeps a vehicle out of a blocked cell, but one that starts in one may drive out") {
+TEST_CASE(
+    "vpath: the guard keeps a vehicle out of a blocked cell, but one that starts in one may drive out") {
     // A block of building cells x 20..22, y 30..34 (metres 40..46 x 60..70).
     const GameplayGrid g = grid64([](GameplayGrid& grid) {
         for (std::uint32_t y = 30; y <= 34; ++y)
@@ -683,7 +692,7 @@ TEST_CASE("vpath: a halted vehicle rolling to its rest point stops at a blocked 
         CHECK(at.x > 59); // it rolled up to the wall, not short of it
         CHECK(w.soldierSpeed(0) == 0);
         CHECK(w.soldierHeading(0) == Vec2{1, 0});
-        CHECK(failed == 0);              // no path, so no block is counted and nothing fails
+        CHECK(failed == 0); // no path, so no block is counted and nothing fails
         CHECK(w.squads()[0].backoffs == 0);
         w.stepN(100);
         CHECK(w.soldierPosition(0) == at); // its goal is where it stands: it does not push at the wall
@@ -707,12 +716,13 @@ TEST_CASE("vpath: a truck under way whose carrot calls for a K-turn brakes to a 
         if (w.squads()[0].manoeuvre != VehicleManoeuvre::None) break;
         // Braking at 5 m/s^2 every tick. It still steers while it rolls, so it swings a few metres to one
         // side: far short of the 18 m a 9 m loop takes.
-        CHECK(double(w.soldierSpeed(0)) == doctest::Approx(std::max(double(lastSpeed) - 0.25, 0.0)).epsilon(1e-4));
+        CHECK(double(w.soldierSpeed(0)) ==
+              doctest::Approx(std::max(double(lastSpeed) - 0.25, 0.0)).epsilon(1e-4));
         CHECK(std::abs(w.soldierPosition(0).y - 64) < 6);
         lastSpeed = w.soldierSpeed(0);
     }
     REQUIRE(w.squads()[0].manoeuvre == VehicleManoeuvre::KTurn);
-    CHECK(lastSpeed <= Scalar(0.5)); // the K-turn started only once it stood
+    CHECK(lastSpeed <= Scalar(0.5));                 // the K-turn started only once it stood
     CHECK(length(w.soldierPosition(0) - turn) < 11); // 10 m of braking from 10 m/s
     const Trip t = drive(w, g, Mobility::Wheeled, 3000);
     CHECK_FALSE(w.squads()[0].moving);
@@ -782,7 +792,7 @@ TEST_CASE("vpath: a K-turn has at most kturnMaxLegs legs, alternating, each of m
             const Squad& s = w.squads()[0];
             if (s.manoeuvreLegs != leg) {
                 CHECK(s.manoeuvreLegs == leg + 1);
-                CHECK(s.manoeuvreDir == -dir); // the other way
+                CHECK(s.manoeuvreDir == -dir);                          // the other way
                 CHECK(double(s.manoeuvreLeft) == doctest::Approx(9.0)); // a fresh budget
                 CHECK(w.soldierSpeed(0) == 0);                          // started from a stand
                 CHECK(rolled > 9);                                      // the leg before used its budget
@@ -822,7 +832,8 @@ TEST_CASE("vpath: a Stop or a new order during a reverse leg drops the manoeuvre
         CHECK(s.manoeuvreLegs == 0);
         // Only braking, at decel, until it stands: the turn plans never see the negative speed.
         for (int i = 0; i < 12 && last < 0; ++i) {
-            CHECK(double(w.soldierSpeed(0)) == doctest::Approx(std::min(double(last) + 0.25, 0.0)).epsilon(1e-4));
+            CHECK(double(w.soldierSpeed(0)) ==
+                  doctest::Approx(std::min(double(last) + 0.25, 0.0)).epsilon(1e-4));
             last = w.soldierSpeed(0);
             w.step();
         }
@@ -837,6 +848,23 @@ TEST_CASE("vpath: a Stop or a new order during a reverse leg drops the manoeuvre
             CHECK(t.moveFailed == 0);
         }
     }
+}
+
+TEST_CASE("vpath: a carrier reversing faster than the ramp speed is not stopped (speed is signed now)") {
+    const GameplayGrid g = openGrid64();
+    World w = parked(g, "adc_apc", {64, 64});
+    const Scalar ramp = realData().combat->transport.rampMaxSpeedMps;
+    REQUIRE(ramp > 0);
+    REQUIRE(ramp < 2); // below the manoeuvre speed, or this case shows nothing
+    CHECK(WorldTestAccess::carrierStopped(w, 0));
+    WorldTestAccess::setSpeed(w, 0, ramp);
+    CHECK(WorldTestAccess::carrierStopped(w, 0));
+    WorldTestAccess::setSpeed(w, 0, -ramp);
+    CHECK(WorldTestAccess::carrierStopped(w, 0));
+    WorldTestAccess::setSpeed(w, 0, 2);
+    CHECK_FALSE(WorldTestAccess::carrierStopped(w, 0));
+    WorldTestAccess::setSpeed(w, 0, -2); // a K-turn's reverse leg
+    CHECK_FALSE(WorldTestAccess::carrierStopped(w, 0));
 }
 
 TEST_CASE("T-VPATH-11: the two #155 drives to the farmyard on map 01 arrive clear of every wall") {
@@ -867,7 +895,8 @@ TEST_CASE("T-VPATH-12: the #156 vehicle trips on map 01 still arrive, now clear 
     };
     for (const Drive& d : {
              Drive{"adc_ltv", Mobility::Wheeled, {505, 150}, {512, 420}, Scalar(1.25)}, // the y 300 road gap
-             Drive{"adc_ltv", Mobility::Wheeled, {510, 560}, {700, 725}, Scalar(1.25)}, // onto the ridge track
+             Drive{
+                 "adc_ltv", Mobility::Wheeled, {510, 560}, {700, 725}, Scalar(1.25)}, // onto the ridge track
              Drive{"adc_mbt", Mobility::Tracked, {560, 420}, {470, 480}, Scalar(1.85)}, // into the village
              Drive{"adc_mbt", Mobility::Tracked, {400, 200}, {620, 880}, Scalar(1.85)}, // across country
          }) {
@@ -934,7 +963,8 @@ TEST_CASE("T-VPATH-13: manoeuvres are deterministic, replay, and every new field
     CHECK(changed([](World& w) { WorldTestAccess::squad(w, 0).manoeuvreLegs = 2; }));
     CHECK(changed([](World& w) { WorldTestAccess::squad(w, 0).backoffs = 1; }));
     CHECK(changed([](World& w) { WorldTestAccess::squad(w, 0).manoeuvre = VehicleManoeuvre::BackOff; }));
-    CHECK(changed([](World& w) { WorldTestAccess::setSpeed(w, 0, -w.soldierSpeed(0)); })); // the sign of the speed
+    CHECK(changed(
+        [](World& w) { WorldTestAccess::setSpeed(w, 0, -w.soldierSpeed(0)); })); // the sign of the speed
 }
 
 TEST_CASE("T-VPATH-13: a gridless world never manoeuvres, reverses or hashes manoeuvre state") {
@@ -960,7 +990,8 @@ TEST_CASE("T-VPATH-13: a gridless world never manoeuvres, reverses or hashes man
     CHECK(w.stateHash() == h);
 }
 
-TEST_CASE("vpath snapshot: a save in the middle of a K-turn and of a back-off loads and steps on identically") {
+TEST_CASE(
+    "vpath snapshot: a save in the middle of a K-turn and of a back-off loads and steps on identically") {
     const GameplayGrid wall = grid64([](GameplayGrid& grid) {
         for (std::uint32_t y = 0; y < 64; ++y)
             grid.setFeature(30, y, Feature::Building);
@@ -1015,14 +1046,30 @@ TEST_CASE("vpath snapshot: a save with manoeuvre state that cannot be is refused
     };
     CHECK(loads([](Squad&) {}, true));
     CHECK(loads([](Squad&) {}, false));
-    CHECK(loads([](Squad& s) { s.manoeuvre = VehicleManoeuvre::KTurn; s.manoeuvreLegs = 4; s.backoffs = 3; }, true));
-    CHECK(loads([](Squad& s) { s.manoeuvre = VehicleManoeuvre::BackOff; s.manoeuvreLegs = 1; }, true));
+    CHECK(loads(
+        [](Squad& s) {
+            s.manoeuvre = VehicleManoeuvre::KTurn;
+            s.manoeuvreLegs = 4;
+            s.backoffs = 3;
+        },
+        true));
+    CHECK(loads(
+        [](Squad& s) {
+            s.manoeuvre = VehicleManoeuvre::BackOff;
+            s.manoeuvreLegs = 1;
+        },
+        true));
     // A manoeuvre, or a count of blocks, without a path.
     CHECK_FALSE(loads([](Squad& s) { s.manoeuvre = VehicleManoeuvre::KTurn; }, false));
     CHECK_FALSE(loads([](Squad& s) { s.manoeuvre = VehicleManoeuvre::BackOff; }, false));
     CHECK_FALSE(loads([](Squad& s) { s.backoffs = 1; }, false));
     // A manoeuvre while the path is still being searched, or with the squad halted.
-    CHECK_FALSE(loads([](Squad& s) { s.manoeuvre = VehicleManoeuvre::KTurn; s.moving = false; }, true));
+    CHECK_FALSE(loads(
+        [](Squad& s) {
+            s.manoeuvre = VehicleManoeuvre::KTurn;
+            s.moving = false;
+        },
+        true));
     // More blocks than fail a move, more legs than a K-turn has, a leg budget that is not a number.
     CHECK_FALSE(loads([](Squad& s) { s.backoffs = 4; }, true));
     CHECK_FALSE(loads([](Squad& s) { s.manoeuvreLegs = 5; }, true));

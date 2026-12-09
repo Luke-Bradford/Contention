@@ -781,8 +781,10 @@ void World::stopSquad(std::uint32_t squadIndex) {
     holdGoals(squadIndex);
 }
 
-// vehicles.md 9.7, 9.11: a new path, a new order or a halt drops a manoeuvre under way and the count of
-// blocks. The vehicle keeps its speed (negative if it was reversing); moveOne() brakes that off.
+// vehicles.md 9.7, 9.11: a new order or a halt drops a manoeuvre under way and the count of blocks. Every
+// new path comes from an order (orderMove() is the one place a path is asked for), so the count also starts
+// again with each new path. The vehicle keeps its speed (negative if it was reversing); moveOne() brakes
+// that off.
 void World::clearManoeuvre(Squad& s) {
     s.manoeuvre = VehicleManoeuvre::None;
     s.manoeuvreDir = -1;
@@ -1090,7 +1092,6 @@ void World::takePaths() {
             if (done.result.status == PathStatus::Found) {
                 s.path = pathWaypoints(done.result.cells, s.destination);
                 s.pathNext = 0;
-                clearManoeuvre(s); // vehicles.md 9.7: the count of blocks starts again with each new path
             } else {
                 failMove(si);
             }
@@ -1514,7 +1515,6 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         const VehicleState was = v;
         const bool pivoting = facing_[i] != 0;
         const bool onPath = s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0;
-        const std::uint32_t wasNext = s.pathNext;
         const auto lookahead = [&](Scalar speed) {
             return std::max(config_.vehicleLookaheadMinM, speed * config_.vehicleLookaheadS);
         };
@@ -1626,8 +1626,7 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
             // it stands, MoveFailed). Else, from normal driving, the vehicle backs off: one reverse leg, a
             // wheeled one swinging its nose toward the side its carrot is on. (A blocked K-turn leg just
             // ends; the K-turn goes on with its next leg.)
-            s.pathNext = wasNext; // the undone step did not pass a waypoint either
-            ++s.backoffs;         // at most maxBackoffs + 1: the move fails there
+            ++s.backoffs; // at most maxBackoffs + 1: the move fails there
             if (s.backoffs > config_.maxBackoffs || !(chassis->manoeuvreSpeed > 0))
                 return failMove(squadOf_[i]);
             if (drovePath) {

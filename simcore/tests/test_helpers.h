@@ -188,6 +188,8 @@ struct WorldTestAccess {
     }
     static Squad& squad(World& w, std::uint32_t s) { return w.squads_[s]; }
     static void setSpeed(World& w, std::uint32_t i, Scalar speed) { w.speed_[i] = speed; }
+    // transport.md 1 "stopped": whether men may use carrier squad `c`'s ramp now.
+    static bool carrierStopped(const World& w, std::uint32_t c) { return w.carrierStopped(c); }
     // A soldier's position alone: his goal stays what the step last made it (place() sets both).
     static void setPosition(World& w, std::uint32_t i, Vec2 at) {
         w.posX_[i] = at.x;
