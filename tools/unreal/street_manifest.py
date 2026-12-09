@@ -16,6 +16,10 @@ The manifest is `manifest.json` in the asset folder (default D:/build/462-assets
       "place": [{"x": -42.0, "y": 78.0, "yaw_deg": 0.0}],   required, may be empty (import only); sim metres (x east,
                                              y north), yaw anticlockwise from east
       "size_m": [45.4, 12.4, 26.7],          optional: nominal size along x, y, z (size_problem checks the import)
+      "base_z_m": -0.13,                     optional, default 0: where the mesh's lowest point is, in metres, when it is
+                                             not at z = 0: a barrier stands on the sunken road, 13 cm below the level
+                                             that place[] (which has no height) puts it at. The importer warns when the
+                                             mesh's base is not there (base_problem)
       "layers_manifest": "panel_block_a/panel_block_a.json",   optional: the asset's surface layers (street_layers.py);
                                              with it the mesh gets the building material, without it the baked one
       "sha256": {"panel_block_a/a.fbx": "<hex>"}}]}          optional: a mismatch is a warning, not an error
@@ -41,6 +45,7 @@ TEXTURES = {"base_color": True, "normal": True, "orm": True, "masks": False}  # 
 COLLISION = ("box", "mesh", "none")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 SIZE_RATIO = (0.8, 3.0)  # an imported mesh's bounds / size_m, per axis (size_problem)
+BASE_TOLERANCE_M = 0.1   # how far an imported mesh's lowest point may be from the manifest's base_z_m (base_problem)
 
 
 class ManifestError(Exception):
@@ -121,6 +126,8 @@ def _asset(root, raw, index):
         if min(out["size_m"]) <= 0:
             raise ManifestError(f"{where}: size_m: sizes must be above 0")
 
+    out["base_z_m"] = _number(raw["base_z_m"], f"{where}: base_z_m") if "base_z_m" in raw else 0.0
+
     out["layers_manifest"] = None
     if "layers_manifest" in raw:
         out["layers_manifest"] = _inside(root, raw["layers_manifest"], f"{where}: layers_manifest", LAYERS_TYPES)
@@ -151,6 +158,15 @@ def size_problem(size_m, imported):
                     f"size_m is {size_m[0]:.2f} x {size_m[1]:.2f} x {size_m[2]:.2f} ({axis} is outside "
                     f"{SIZE_RATIO[0]}-{SIZE_RATIO[1]} times it): wrong units (a factor of 100) or a turned mesh")
     return None
+
+
+def base_problem(base_z_m, min_z_m):
+    """None when an imported mesh's lowest point (metres) is where the manifest's base_z_m says (0 unless the asset
+    names another level), else what is wrong."""
+    if abs(min_z_m - base_z_m) <= BASE_TOLERANCE_M:
+        return None
+    return (f"the mesh's base is at z = {min_z_m:.2f} m, not {base_z_m:.2f} (pivot not at the base, or the manifest's "
+            f"base_z_m is wrong)")
 
 
 def _sha256(path):

@@ -48,7 +48,8 @@ Checks on the imported mesh, against the manifest:
              the run stops: a mesh that came in a hundred times too small, or turned a quarter, must not be stood
              on the street (street_manifest.size_problem has the rule, what it catches and what it cannot).
   pivot      a mesh whose bounds are not centred on its origin (a pivot off centre, or a mesh that spreads to one
-             side, as rubble does), or do not start at z = 0, is logged as a warning.
+             side, as rubble does), or do not start at z = 0 (or at the manifest's base_z_m, which a prop on the
+             sunken road names: place[] has no height), is logged as a warning.
 """
 import os
 import sys
@@ -173,8 +174,9 @@ def check_bounds(asset, mesh):
     problem = street_manifest.size_problem(asset["size_m"], size)
     if problem is not None:
         raise SystemExit(f"asset {asset['id']}: {problem}. Nothing was replaced or placed.")
-    if abs(box.min.z) > 10.0:
-        warn(f"asset {asset['id']}: the mesh's base is at z = {box.min.z / 100.0:.2f} m, not 0 (pivot not at the base)")
+    problem = street_manifest.base_problem(asset["base_z_m"], box.min.z / 100.0)
+    if problem is not None:
+        warn(f"asset {asset['id']}: {problem}")
     for axis, c, s in zip("xy", centre, size):
         if abs(c) > max(0.05 * s, 0.6):
             warn(f"asset {asset['id']}: the mesh's bounds are centred {c:.2f} m off its origin along {axis} "
