@@ -204,6 +204,54 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(street_manifest.load(self.root)[1], [])
 
 
+class BaseLevelTest(unittest.TestCase):
+    """base_z_m: where an asset's lowest point is when it is not z = 0 (the barriers on the sunken road, #548)."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        self.manifest = make_street_test_assets.write_assets(self.root)
+
+    def load_with(self, value):
+        if value is not None:
+            self.manifest["assets"][0]["base_z_m"] = value
+        with open(os.path.join(self.root, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(self.manifest, f)
+        return street_manifest.load(self.root)[0][0]
+
+    def test_defaults_to_zero(self):
+        self.assertEqual(self.load_with(None)["base_z_m"], 0.0)
+
+    def test_is_read(self):
+        self.assertEqual(self.load_with(-0.13)["base_z_m"], -0.13)
+
+    def test_must_be_a_finite_number(self):
+        for bad in ("-0.13", None, True, float("inf"), [0.0]):
+            with self.subTest(bad=bad):
+                self.manifest["assets"][0]["base_z_m"] = bad
+                with open(os.path.join(self.root, "manifest.json"), "w", encoding="utf-8") as f:
+                    json.dump(self.manifest, f)  # json writes inf as Infinity and reads it back
+                with self.assertRaises(street_manifest.ManifestError) as caught:
+                    street_manifest.load(self.root)
+                self.assertIn("base_z_m", str(caught.exception))
+
+    def test_a_base_at_the_level_is_fine(self):
+        self.assertIsNone(street_manifest.base_problem(0.0, 0.0))
+        self.assertIsNone(street_manifest.base_problem(0.0, 0.1))
+        self.assertIsNone(street_manifest.base_problem(-0.13, -0.13))   # a barrier on the road
+
+    def test_a_barrier_at_zero_is_not_where_the_manifest_says(self):
+        # The warning this field exists to stop: the barrier's mesh starts at -0.13, the manifest knows it.
+        self.assertIsNotNone(street_manifest.base_problem(0.0, -0.13))
+        self.assertIsNone(street_manifest.base_problem(-0.13, -0.13))
+        self.assertIn("-0.13", street_manifest.base_problem(0.0, -0.13))
+
+    def test_a_wrong_base_is_still_reported_with_a_level_named(self):
+        self.assertIn("not -0.13", street_manifest.base_problem(-0.13, 0.5))
+        self.assertIn("not 0.00", street_manifest.base_problem(0.0, 0.5))
+        self.assertIsNotNone(street_manifest.base_problem(-0.13, 0.0))   # a level named, the mesh stands at 0
+
+
 class SizeCheckTest(unittest.TestCase):
     BODY = [45.4, 12.4, 26.7]   # the first panel block's size_m
 

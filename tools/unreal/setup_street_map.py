@@ -51,6 +51,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
+import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
 import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
 import vfx_textures  # noqa: E402  (this folder: the pure-Python noise and PNG writer of the effect sprites)
 
@@ -211,9 +212,9 @@ BOXES = [
     _slab("verge", SIDE_STREET["east"], VERGE_HALF, _SIDE_S, _SIDE_N, 0.0),
     _slab("verge", -ROAD_HALF, ROAD_HALF, _VERGE_S, _ROAD_S, 0.0),
     _slab("verge", -ROAD_HALF, ROAD_HALF, _ROAD_N, _VERGE_N, 0.0),
-    # Precast yard wall along the west pavement, with a gap where a panel has gone.
-    ("wall", -8.2, 12, 0.18, 44, 2.3, 0.0),
-    ("wall", -8.2, 62, 0.18, 44, 2.3, 0.0),
+    # Precast yard wall along the west pavement, with a gap where a panel has gone: stand-ins for the four 22 m wall runs
+    # of the props kit (yard_wall_a to _d, street_standins.py), which an import of them removes.
+    *street_standins.wall_boxes(),
     # Blockouts (placeholders): the nine-storey panel block west of the street, a second one beyond the side street,
     # the three-storey corner house on the east side with its roof.
     ("panel", -42, 78, 46, 13, 27.0, 0.0),
@@ -221,14 +222,13 @@ BOXES = [
     ("plaster", 21, 24, 13, 26, 9.5, 0.0),
     ("roof", 21, 24, 14, 27, 0.4, 9.5),
 ]
-# Stand-ins by BOXES index -> the asset id that will replace them (the asset manifest of the Blender pipeline names
-# its assets the same; the roof goes with the house).
-# They are the last four of BOXES.
-STAND_INS = {len(BOXES) - 4 + _n: _id
-             for _n, _id in enumerate(("panel_block_a", "panel_block_b", "corner_house", "corner_house"))}
-for _i, _surface in zip(sorted(STAND_INS), ("panel", "panel", "plaster", "roof")):
-    if BOXES[_i][0] != _surface:
-        raise SystemExit(f"STAND_INS is out of step with BOXES at {_i}")
+# Stand-ins by BOXES index -> the ids of the assets that will replace them (the asset manifest of the Blender pipeline
+# names its assets the same; the roof goes with the house, a wall slab with its two runs). They are the last six of
+# BOXES: street_standins.py has the layout and checks it.
+try:
+    STAND_INS = street_standins.stand_in_ids([box[0] for box in BOXES])
+except ValueError as _problem:
+    raise SystemExit(f"STAND_INS is out of step with BOXES: {_problem}")
 
 # Worn ground (street_wear.py; street_ground.py draws it). HARD: what the yards' ground is worn and wet beside, the
 # road with its pavements and the side street (x0, y0, x1, y1). PATHS: the lines people walk across the yards, each
@@ -393,9 +393,9 @@ def build_map(materials, sky):
     for i, (surface, cx, cy, sx, sy, height, base) in enumerate(BOXES):
         # Sim metres to world centimetres: north is -Y (ContentionCoords).
         actor = level_rig.spawn(unreal.StaticMeshActor, (cx * 100.0, -cy * 100.0, (base + height / 2.0) * 100.0))
-        actor.set_actor_label(f"StandIn_{STAND_INS[i]}_{i}" if i in STAND_INS else f"Street_{surface}_{i}")
+        actor.set_actor_label(f"StandIn_{'_'.join(STAND_INS[i])}_{i}" if i in STAND_INS else f"Street_{surface}_{i}")
         if i in STAND_INS:
-            actor.tags = [unreal.Name("StandIn"), unreal.Name(STAND_INS[i])]
+            actor.tags = [unreal.Name("StandIn"), *(unreal.Name(asset_id) for asset_id in STAND_INS[i])]
         smc = actor.static_mesh_component
         smc.set_static_mesh(cube)
         smc.set_material(0, materials[surface])
