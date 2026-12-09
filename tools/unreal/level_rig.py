@@ -102,7 +102,8 @@ def open_empty_level(map_path):
 
 
 def save_level(map_path):
-    # One look per level (level_rules.volume_problem, #507).
+    """Save the open level, which must hold exactly one post-process volume: one look per level
+    (level_rules.volume_problem, #507, #517). The count is logged, so a build's log shows it."""
     volumes = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
                if isinstance(a, unreal.PostProcessVolume)]
     problem = level_rules.volume_problem(map_path, len(volumes))
@@ -110,12 +111,18 @@ def save_level(map_path):
         raise RuntimeError(problem)
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
         raise RuntimeError(f"cannot save {map_path}")
+    unreal.log(f"CONTENTION level {map_path} saved with {len(volumes)} post-process volume")
 
 
 def spawn_lighting(L):
     """Overcast daylight in the open level, from a look table (the keys of OVERCAST): a dim sun with a
     wide source angle (soft, short shadows), sky atmosphere, sky light, volumetric clouds, height fog with volumetric
-    fog, and an unbound post-process volume (exposure, grade, vignette, no grain, Lumen)."""
+    fog, and an unbound post-process volume (exposure, grade, vignette, no grain, Lumen).
+
+    The volume's settings do reach a -game run when it is the level's only one. Measured on the look-dev level
+    (#517): the exposure bias, the EV limits, the film toe and slope, and the shadow and highlight gains each change
+    the frame. Earlier notes that one of them "has no effect in the game" were made on levels holding many stacked
+    volumes (#507)."""
     sun = spawn(unreal.DirectionalLight, (0, 0, 50000), (0, L["sun_pitch"], L["sun_yaw"]))
     sc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     setp(sc, intensity=L["sun_lux"], light_source_angle=L["sun_source_angle"], atmosphere_sun_light=True,

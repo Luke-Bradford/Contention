@@ -1,12 +1,12 @@
 """The rules of level_rig.py that need no editor, kept apart so they have tests (test_level_rules.py): what an
-emptied level keeps, how many post-process volumes a level may hold, and which exposure a look table asks for.
+emptied level keeps, how many post-process volumes a level must hold, and which exposure a look table asks for.
 Plain Python, no Unreal.
 """
 # The actors an emptied level keeps, by the exact name of their class: its world settings and its default builder
 # brush. Exact, because every volume (a PostProcessVolume among them) is a subclass of Brush: sparing "any Brush"
 # left one more unbound post-process volume in the level on every rebuild (#507).
 KEPT_CLASSES = ("WorldSettings", "Brush")
-MAX_POST_PROCESS_VOLUMES = 1   # per level: the one level_rig.spawn_lighting makes
+POST_PROCESS_VOLUMES = 1   # per level, no more and no fewer: the one level_rig.spawn_lighting makes
 
 
 def kept_when_emptied(class_name):
@@ -37,10 +37,11 @@ def colour_bytes(rgb):
 
 
 def volume_problem(map_path, count):
-    """None, or why a level with `count` post-process volumes must not be saved: two unbound volumes blend, and
-    neither's numbers are then the level's."""
-    if count > MAX_POST_PROCESS_VOLUMES:
-        return (f"{map_path} holds {count} post-process volumes, expected at most {MAX_POST_PROCESS_VOLUMES}: "
+    """None, or why a level with `count` post-process volumes must not be saved. Exactly one is right (#517): two
+    unbound volumes blend, and neither's numbers are then the level's; with none, the level's look table reaches
+    nothing and the frame is the engine's defaults."""
+    if count != POST_PROCESS_VOLUMES:
+        return (f"{map_path} holds {count} post-process volumes, expected exactly {POST_PROCESS_VOLUMES}: "
                 "rebuild it with its setup script")
     return None
 
