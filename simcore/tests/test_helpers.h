@@ -214,8 +214,8 @@ inline TerrainRules openRules() {
 // #97: a mobility table for tables a test builds from CSV text. A World refuses tables whose vehicles have no
 // usable chassis (worldConfigError()), so every fixture with a wheeled or tracked unit parses this after its
 // units. The numbers are vehicles.md 2.1's (data/mobility.csv; test_data.cpp checks the real file).
-inline constexpr const char* kTestMobilityCsv = "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_"
-                                                "turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2\n"
+inline constexpr const char* kTestMobilityCsv = "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,"
+                                                "min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2\n"
                                                 "foot,100,0,0,0,0,0,0\n"
                                                 "wheeled,40,1.5,5.0,0,9,0,3.0\n"
                                                 "tracked,60,1.2,4.0,20,0,45,3.0\n";
