@@ -354,7 +354,7 @@ expects.
 - After `Dismounted`, the squad is an ordinary `Attack` squad: R5 sends its Move to its stage goal or slot.
 
 **Expected effect (reasoned, not measured: the mechanics are not built).** In the slice each carrier has
-at least one line squad within 150 m at the start (§14.3; the Bulwark two). Whether it rides depends on the first plan: a stage goal
+two or three line squads within 150 m at the start (§14.3). Whether it rides depends on the first plan: a stage goal
 200 m short of the near point (farm or ridge) is often only 150–330 m from the start, so some of the four
 pairs walk; a plan on the village rides. A rider reaches a stage goal 300 m away in about 80 s instead of
 about 190 s (§14.3). Riders reaching the stage first set `firstArrival` earlier, so the walkers' regroup and
@@ -396,17 +396,29 @@ an AT team (3) into an empty Bulwark: 6/9, both `Aboard`. A 9-man squad to a Bul
 command step (rule 3).
 
 ### 14.3 Slice opening (map 01, AI, §12)
-**Candidates.** ADC carriers: Bulwark (544, 100) is squad 10, Warden (480, 60) squad 11. Line squads with
-job `Attack` at the first think (centroids ≈ spawn points): 0 (200, 60), 1 (400, 60), 2 (620, 60), 3
-(820, 60), engineers 4 (300, 90), recon 5 (720, 90). Distances to the Bulwark: 0 → 346, 1 → 149, 2 → 86, 3 →
-279, 4 → 244, 5 → 176; nearest 2 (86 ≤ 150). Warden, squad 2 taken: 0 → 280, 1 → 80, 3 → 340, 4 → 182, 5 →
-242 → squad 1. EDP: Sevrin (480, 920): 13 (120, 964) → 363, 14 (300, 964) → 185, 15 (420, 940) → 63, 16
-(640, 964) → 166, sappers 17 (740, 930) → 260, scouts 18 (220, 930) → 260 → 15. Drovna (544, 960): 13 →
-424, 14 → 244, 16 → 96, 17 → 198, 18 → 325 → 16. Each pair rides only if that squad's stage goal is 200 m or
-more away (§12, "Expected effect").
+**Candidates** (vehicle boxes as moved off the road by #492, `slice.md` §4 and §9.7). ADC carriers:
+Bulwark (332, 100) is squad 10, Warden (264, 60) squad 11. Line squads with job `Attack` at the first
+think (centroids ≈ spawn points): 0 (200, 60), 1 (400, 60), 2 (620, 60), 3 (820, 60), engineers 4
+(300, 90), recon 5 (720, 90). Distances to the Bulwark: 0 → 138, 1 → 79, 2 → 291, 3 → 490, 4 → 34, 5 →
+388: squads 4, 1 and 0 are within 150 m. To the Warden: 0 → 64, 1 → 136, 2 → 356, 3 → 556, 4 → 47, 5 →
+457: squads 4, 0 and 1. EDP: Sevrin (670, 920) is squad 25, Drovna (710, 960) squad 26. To the Sevrin: 13
+(120, 964) → 552, 14 (300, 964) → 373, 15 (420, 940) → 251, 16 (640, 964) → 53, sappers 17 (740, 930) →
+71, scouts 18 (220, 930) → 450: squads 16 and 17. To the Drovna: 16 → 70, 17 → 42, the rest 291 or more:
+squads 17 and 16.
 
-**Timing of one ride.** Squad 2 to the Bulwark's ramp R = (544, 96) (heading (0, 1); #386's spawn heading
-turns the hull by about 2°, moving R by under 0.2 m): ≈ 84 m at fast pace (1.6 × 1.5 = 2.4 m/s) ≈ 35 s;
+**Who rides (measured, `slice.md` §9.7: main `f1f1bcc`, seeds 1–600, squads seen aboard a carrier in the
+first 300 s).** ADC:
+squad 0 in 600 matches, the engineers (4) in 211, squad 1 in 196. EDP: squad 16 in 211, the sappers (17)
+in 211, the scouts (18) in 147, squads 13, 14 and 15 in 68, 60 and 26. A candidate's stage goal must also
+be 200 m or more (`ride_min_m`) from it (§12 step 2), and the stage line turns with the flank draw
+(`opponent-ai.md` §5.3), so the pairs differ from match to match; and a carrier that found nobody at the
+first think pairs at a later one, with whichever line squad is then within 150 m of it, which is how
+squads that start 250 m or more from both carriers (13, 14, 15, 18) come to ride. Before #492 the boxes
+stood astride the road at x 480–544 and the nearest squads were 2 and 1 (ADC), 15 and 16 (EDP).
+
+**Timing of one ride.** Squad 1 to the Bulwark's ramp R ≈ (332, 96) (heading (0, 1); #386's spawn heading
+turns the hull toward the enemy zone's centre, about 12° here, moving R by under 1 m): ≈ 77 m at fast pace
+(1.6 × 1.5 = 2.4 m/s) ≈ 32 s;
 boarding until the last straggler is in ≈ 18 s (§14.1); a 300 m drive at 60 km/h (16.7 m/s) with the built
 wheeled 1.8 m/s² start (9.3 s, 77 m; `mobility.csv`'s 1.5 once #97 lands adds about 1 s) and 5 m/s² brake
 (3.3 s, 28 m) ≈ 9.3 + 195 / 16.7 + 3.3 ≈ 24 s; the ramp 5 s: at a stage goal 300 m away ≈ 80 s after the

@@ -54,7 +54,38 @@ with nobody ever taking the village; with all three neutral, 0 of 40 do, and eve
 in the first 3–6 minutes (a race that gives minutes 0–5 something to do). Neutral points also match a
 campaign *meeting engagement*, where posts start neutral (`campaign-battles.md` §5.2).
 
+## 5. Where the vehicles start (#492)
+**Question:** v1 and v2 parked each side's four vehicles in a box astride the main road. Is that where a
+real unit, or a good scenario, puts them?
+
+**General practice (from search excerpts of the two sources below; not checked against the manuals' full
+text).** A road is the fastest way forward and the most watched ground on the map: a straight
+one is a ready-made field of fire for every long-range weapon that can see along it. Vehicles waiting to
+advance sit in an assembly area or attack position that has cover and concealment from the objective and
+is off the obvious avenue of approach, and they take a covered route forward. In a platoon attack the
+support element (machine guns, vehicle weapons) fires from a position to a flank of the assault's axis
+and fires until the assaulting men would mask it (Ranger Handbook, machine-gun employment; the USMC
+Basic School's "Rifle Platoon in the Attack" on support-by-fire positions and flanking attacks). The
+second point is our inference from the first: a support position on the assault's own axis is masked
+soonest.
+
+**In the sim.** Spot range is eye × signature × posture (`combat.md` §2.1). A vehicle's signature is 2.0–2.5
+against a man's 1.0, so on open ground an infantry eye (400 m) sees a moving APC at 800 m and a tank's
+eye (600 m) sees a moving tank at 1,500 m; tank guns and missiles reach further than map 01 is long. The
+main road runs the whole 1,023 m with nothing on it that blocks sight. Measured (`slice.md` §9.7, main `f1f1bcc`, seeds
+1–600): with the boxes on the road the first kill comes at 48 s and 17 soldiers a match die inside their
+own start zone in the first two minutes; with the boxes 158–248 m off it, on the side each side advances
+on, the first kill comes at 119 s and no tank is lost in the first two minutes.
+
+**Decision (fun first, and realistic):** the boxes start off the road, each on the side of the point its
+side takes first (`slice.md` §4). A deployment phase where the player chooses is not in the slice
+(`slice.md` §12), so the scenario has to make the sensible choice for him.
+
 ## Sources
+- Ranger Handbook (US Army TC 3-21.76), machine-gun employment: support fires continue until the assault
+  element masks them. USMC The Basic School, B3J3718 "Rifle Platoon in the Attack": support-by-fire
+  positions and flanking attacks. Only search excerpts of both were read for §5 (2026-12-08), and the ATP 3-21.8 (2024) text on attack
+  positions was not retrieved, so §5 states general practice, not a quoted rule.
 - US Army FM 3-21.10 (rifle company) and FM 3-21.8 (platoon and squad): frontages and organisation.
 - Soviet-heritage motor rifle company organisation (three platoons of three squads in carriers plus a tank
   platoon attached), as summarised in open-source order-of-battle references.
