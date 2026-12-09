@@ -48,25 +48,6 @@ constexpr Scalar kMaxTickAngle = Scalar(0.5);
 
 } // namespace
 
-std::optional<Mobility> vehicleMobility(UnitClass c) {
-    switch (c) {
-    case UnitClass::Mbt:
-    case UnitClass::Ifv:
-        return Mobility::Tracked;
-    case UnitClass::Apc:
-    case UnitClass::Truck:
-    case UnitClass::Artillery:
-    case UnitClass::AirDefence:
-        return Mobility::Wheeled;
-    case UnitClass::Infantry:
-    case UnitClass::Engineer:
-    case UnitClass::Helicopter:
-    case UnitClass::Drone:
-        break;
-    }
-    return std::nullopt;
-}
-
 bool chassisValid(const ChassisParams& c) {
     for (const Scalar x : {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos})
         if (!std::isfinite(x)) return false; // #96: NaN fails the comparisons below, infinity would not

@@ -11,6 +11,7 @@
 #include "simcore/data.h"
 #include "simcore/vehicle.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -39,17 +40,22 @@ const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
     "rifle,Rifle,small_arms,400,60,0.5,0.5,1,0,0,1\n";
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "tank,a,Tank,mbt,mbt,1,10,65,36,22,8,4,2,,1,x\n"         // 0: tracked, 10 m/s
-                     "truck,a,Truck,truck,logistics,1,4,90,54,0,0,0,0,,1,x\n" // 1: wheeled, 15 m/s
-                     "squad,a,Squad,infantry,rifle,4,1,6,5,0,0,0,0,,1,x\n";   // 2: on foot
-enum : std::uint32_t { TankT, TruckT, SquadT };
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "tank,a,Tank,mbt,mbt,1,10,65,36,22,8,4,2,,1,x,tracked\n"         // 0: tracked, 10 m/s
+                     "truck,a,Truck,truck,logistics,1,4,90,54,0,0,0,0,,1,x,wheeled\n" // 1: wheeled, 15 m/s
+                     "squad,a,Squad,infantry,rifle,4,1,6,5,0,0,0,0,,1,x,foot\n"       // 2: on foot
+                     // #97: mobility is the row's, not the class's: a tracked gun, a wheeled IFV, a drone.
+                     "spg,a,SPG,artillery,artillery,1,5,60,36,4,3,2,1,,1,x,tracked\n" // 3
+                     "wifv,a,WIFV,ifv,ifv,1,7,100,36,6,4,3,2,,1,x,wheeled\n"          // 4
+                     "uav,a,UAV,drone,uav,1,1,110,110,0,0,0,0,,1,x,air\n";            // 5
+enum : std::uint32_t { TankT, TruckT, SquadT, SpgT, WifvT, UavT };
 
 const DataTables& tables() {
     static const DataTables t = [] {
         DataLoadResult r;
         parseWeaponsCsv(kWeapons, "w", r);
         parseUnitsCsv(kUnits, "u", r);
+        parseTestMobility(r);
         REQUIRE(r.ok());
         return r.tables;
     }();
@@ -75,14 +81,18 @@ Command order(CommandType type, Tick t, std::uint32_t squad, Vec2 to = {}) {
 
 } // namespace
 
-TEST_CASE("vehicle: class to mobility (interim map until #79)") {
-    CHECK(vehicleMobility(UnitClass::Mbt) == Mobility::Tracked);
-    CHECK(vehicleMobility(UnitClass::Ifv) == Mobility::Tracked);
-    CHECK(vehicleMobility(UnitClass::Truck) == Mobility::Wheeled);
-    CHECK(vehicleMobility(UnitClass::Apc) == Mobility::Wheeled);
-    CHECK_FALSE(vehicleMobility(UnitClass::Infantry).has_value());
-    CHECK_FALSE(vehicleMobility(UnitClass::Helicopter).has_value());
-    CHECK_FALSE(vehicleMobility(UnitClass::Drone).has_value());
+TEST_CASE("vehicle: a unit drives when its mobility is wheeled or tracked (vehicles.md 2.2, #97)") {
+    UnitDef u;
+    CHECK_FALSE(u.drives()); // a hand-built row is on foot
+    u.mobility = Mobility::Wheeled;
+    CHECK(u.drives());
+    u.mobility = Mobility::Tracked;
+    CHECK(u.drives());
+    u.mobility = std::nullopt; // air
+    CHECK_FALSE(u.drives());
+    CHECK(tables().units[TankT].mobility == Mobility::Tracked);
+    CHECK(tables().units[TruckT].mobility == Mobility::Wheeled);
+    CHECK(tables().units[SquadT].mobility == Mobility::Foot);
 }
 
 TEST_CASE("vehicle: accelerates to top speed, never beyond") {
@@ -271,16 +281,20 @@ TEST_CASE("world: a Stop brakes a vehicle to rest ahead, instead of stopping dea
     CHECK(w.soldierSpeed(truck) == 0);
     const Scalar rolled = length(w.soldierPosition(truck) - at);
     // Comes to rest where full braking from the Stop takes it (v^2 / 2a), give or take the first tick.
-    CHECK(std::abs(rolled - stoppingDistance(speed, WorldConfig{}.wheeled)) < Scalar(0.6));
+    CHECK(std::abs(rolled -
+                   stoppingDistance(speed, tables().chassis[static_cast<std::size_t>(Mobility::Wheeled)])) <
+          Scalar(0.6));
     CHECK_FALSE(w.squads()[0].moving);
 }
 
 // #96: this config used to build a World whose tank "arrived" at once (atGoal() counted a chassis it could
 // not drive as there). Now the World is refused: no tank, no finished move, and the caller can see why.
 TEST_CASE("world: a config with an invalid chassis is refused, so no vehicle silently 'arrives' (#96)") {
-    WorldConfig cfg{.seed = 1, .data = &tables()};
-    cfg.tracked.turnRate = 0; // a tracked chassis that cannot steer
-    CHECK(worldConfigError(cfg).find("WorldConfig::tracked") != std::string::npos);
+    DataTables broken = tables();
+    broken.chassis[static_cast<std::size_t>(Mobility::Tracked)].turnRate =
+        0; // a tracked chassis that cannot steer
+    const WorldConfig cfg{.seed = 1, .data = &broken};
+    CHECK(worldConfigError(cfg).find("unit 'tank': its mobility has no usable chassis") != std::string::npos);
     CHECK_FALSE(World::create(cfg).has_value());
     World w(cfg);
     w.submit(spawn({0, 0}, TankT));
@@ -316,4 +330,147 @@ TEST_CASE("world: vehicle movement is deterministic and in the state hash") {
     };
     CHECK(run(300) == run(300));
     CHECK(run(300) != run(301));
+}
+
+// --- #97: chassis and mobility from data (vehicles.md 2-4.6, 6) ---
+
+// vehicles.md 4.5 examples 1-3 with the data's tracked chassis and a 48 km/h tank (each within one tick).
+TEST_CASE("vehicle #97: vehicles.md 4.5 worked examples 1-3 (pull away, stop, pivot)") {
+    ChassisParams tank = tables().chassis[static_cast<std::size_t>(Mobility::Tracked)];
+    tank.maxSpeed = Scalar(48) / Scalar(3.6); // 13.33 m/s
+    REQUIRE(chassisValid(tank));
+    SUBCASE("1: 0 to 13.33 m/s in about 222 ticks and 74 m") {
+        VehicleState v;
+        int full = 0;
+        for (int t = 1; t <= 400 && full == 0; ++t) {
+            stepVehicle(v, tank, {0, 100000}, true, 1);
+            if (v.speed == tank.maxSpeed) full = t;
+        }
+        CHECK(std::abs(full - 222) <= 1);
+        CHECK(std::abs(double(v.pos.y) - 74.07) < 1.0); // 13.33^2 / (2 x 1.2)
+    }
+    SUBCASE("2: stops from 13.33 m/s in about 67 ticks and 22.2 m") {
+        VehicleState v{.pos = {0, 0}, .heading = {0, 1}, .speed = tank.maxSpeed};
+        int stopped = 0;
+        for (int t = 1; t <= 200 && stopped == 0; ++t) {
+            stepVehicle(v, tank, v.pos, true, 1); // "there": full braking in a straight line
+            if (v.speed == 0) stopped = t;
+        }
+        CHECK(std::abs(stopped - 67) <= 1);
+        CHECK(std::abs(double(v.pos.y) - 22.2) < 0.7); // 13.33^2 / (2 x 4)
+        CHECK(v.pos.x == 0);
+    }
+    SUBCASE("3: a 90 degree pivot reaches 45 degrees off the nose after about 45 ticks, then drives") {
+        VehicleState v; // at rest, facing north
+        const Vec2 goal{1000, 0};
+        int ticks = 0;
+        while (angleBetween(v.heading, {1, 0}) > Scalar(0.7854) && ticks < 200) { // more than 45 degrees off
+            stepVehicle(v, tank, goal, true, 1);
+            ++ticks;
+            CHECK(v.pos == Vec2{0, 0}); // turns on the spot at 20 deg/s = 1 degree a tick
+            CHECK(v.speed == 0);
+        }
+        CHECK(std::abs(ticks - 45) <= 1);
+        for (int t = 0; t < 3; ++t)
+            stepVehicle(v, tank, goal, true, 1);
+        CHECK(v.speed > 0); // now it drives the arc while it goes on turning
+        CHECK(v.heading.y > 0);
+    }
+}
+
+TEST_CASE("world #97: the unit's mobility, not its class, picks the mover and its chassis") {
+    World w({.seed = 1, .data = &tables()});
+    for (const std::uint32_t type : {SpgT, WifvT, UavT, SquadT})
+        w.submit(spawn({Scalar(100 * type), 0}, type));
+    w.step();
+    const std::uint32_t spg = w.squads()[0].members[0], wifv = w.squads()[1].members[0];
+    const std::uint32_t uav = w.squads()[2].members[0], man = w.squads()[3].members[0];
+    CHECK(w.soldierIsVehicle(spg));       // artillery class, tracked row
+    CHECK(w.soldierIsVehicle(wifv));      // IFV class, wheeled row
+    CHECK_FALSE(w.soldierIsVehicle(uav)); // air: not a ground mover
+    CHECK_FALSE(w.soldierIsVehicle(man));
+    // vehicles.md 6: the mobility is also the path cost layer.
+    CHECK(WorldTestAccess::mobilityOf(w, spg) == Mobility::Tracked);
+    CHECK(WorldTestAccess::mobilityOf(w, wifv) == Mobility::Wheeled);
+    CHECK(WorldTestAccess::mobilityOf(w, uav) == Mobility::Foot);
+    CHECK(WorldTestAccess::mobilityOf(w, man) == Mobility::Foot);
+    // Ordered due east from facing north: the tracked gun pivots where it stands, the wheeled IFV has to
+    // roll to turn. Both have 36 km/h, so only the chassis differs.
+    const Vec2 spgAt = w.soldierPosition(spg), wifvAt = w.soldierPosition(wifv);
+    w.submit(order(CommandType::Move, w.tick(), 0, spgAt + Vec2{500, 0}));
+    w.submit(order(CommandType::Move, w.tick(), 1, wifvAt + Vec2{500, 0}));
+    w.stepN(20);
+    CHECK(w.soldierPosition(spg) == spgAt);
+    CHECK(w.soldierSpeed(spg) == 0);
+    CHECK(w.soldierHeading(spg).x > Scalar(0.3)); // 20 degrees in a second (sin 20 = 0.34)
+    CHECK(w.soldierPosition(wifv) != wifvAt);
+    // One second at the wheeled row's 1.5 m/s^2 (the old placeholder was 1.8).
+    CHECK(double(w.soldierSpeed(wifv)) == doctest::Approx(1.5).epsilon(0.06));
+}
+
+TEST_CASE("world #97: a tracked unit paths over ground wheels cannot cross (vehicles.md 6)") {
+    // A 128 x 128 cell map (256 m): forest east of x = 120 m, which these rules close to wheels only.
+    auto g = GameplayGrid::create(128, 128);
+    REQUIRE(g);
+    for (std::uint32_t y = 0; y < 128; ++y)
+        for (std::uint32_t x = 60; x < 128; ++x)
+            g->setTerrain(x, y, TerrainClass::Forest);
+    TerrainRules rules = openRules();
+    rules.multiplier[static_cast<std::size_t>(TerrainClass::Forest)]
+                    [static_cast<std::size_t>(Mobility::Wheeled)] = 0;
+    g->rebuildCosts(rules);
+    World w({.seed = 1, .data = &tables(), .grid = &*g});
+    w.submit(spawn({41, 41}, SpgT));
+    w.submit(spawn({41, 81}, WifvT));
+    w.step();
+    const Vec2 deep{221, 61}; // 50 cells into the forest: past any goal snap (16 cells)
+    w.submit(order(CommandType::Move, w.tick(), 0, deep));
+    w.submit(order(CommandType::Move, w.tick(), 1, deep));
+    bool spgFailed = false, wifvFailed = false;
+    for (int t = 0; t < 40; ++t) {
+        w.step();
+        for (const auto& e : w.events()) {
+            spgFailed |= e.type == CombatEventType::MoveFailed && e.squad == 0;
+            wifvFailed |= e.type == CombatEventType::MoveFailed && e.squad == 1;
+        }
+    }
+    CHECK_FALSE(spgFailed);
+    CHECK(w.squads()[0].moving);
+    CHECK(wifvFailed);
+    CHECK_FALSE(w.squads()[1].moving);
+}
+
+// The "drives" flag is the unit's mobility, cached per soldier and saved. A save file is a boundary: one
+// where the flag disagrees with the unit row would send a rifleman (or a soldier with no unit row at all)
+// into the vehicle mover.
+TEST_CASE("snapshot #97: a save whose 'drives' flag disagrees with the unit's mobility is refused") {
+    const WorldConfig cfg{.seed = 1, .data = &tables()};
+    const auto make = [&] {
+        World w(cfg);
+        w.submit(spawn({0, 0}, TankT));
+        w.submit(spawn({50, 0}, SquadT));
+        Command generic;
+        generic.type = CommandType::SpawnSquad;
+        generic.target = {90, 0};
+        generic.count = 1;
+        w.submit(generic);
+        w.step();
+        return w;
+    };
+    World good = make();
+    REQUIRE(good.soldierCount() == 6); // tank 0, squad 1..4, generic 5
+    auto loaded = World::loadSnapshot(good.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == good.stateHash());
+    struct Flip {
+        std::uint32_t soldier;
+        bool drives;
+    };
+    for (const Flip f : {Flip{0, false}, Flip{1, true}, Flip{5, true}}) {
+        CAPTURE(f.soldier);
+        World w = make();
+        REQUIRE(w.soldierIsVehicle(f.soldier) != f.drives);
+        WorldTestAccess::setDrives(w, f.soldier, f.drives);
+        CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), cfg));
+    }
 }
