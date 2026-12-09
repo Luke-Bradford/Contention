@@ -822,6 +822,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 	}
 	// A guided missile's Shot is its launch: the sim resolves it on a later tick (#388).
 	const FStepPairing Pair = PairStep(Events, [&](uint32 W) { return W < Data.weapons.size() && Sim.weaponMissile(W) != nullptr; });
+	TArray<const simcore::MissileInFlight*> ClaimedMissiles; // launches of this step already matched to their entry
 	const bool bFog = ContentionFog::IsFogOn();
 	const float Clip = FMath::Max(0.f, GetDefault<UContentionHudSettings>()->TracerClipMetres);
 	auto Valid = [&](uint32 S) { return S < Soldiers; };
@@ -906,13 +907,14 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				{
 					continue;
 				}
-				const bool bTaken = Tracers.ContainsByPredicate([&](const FTracer& T) {
+				const bool bTaken = ClaimedMissiles.Contains(&M) || Tracers.ContainsByPredicate([&](const FTracer& T) {
 					return T.bMissile && T.Shooter == M.shooter && T.Target == M.target && T.Weapon == M.weapon
 						&& T.ImpactTick == M.impactTick;
 				});
 				if (!bTaken)
 				{
 					Missile = &M;
+					ClaimedMissiles.Add(&M);
 					break;
 				}
 			}

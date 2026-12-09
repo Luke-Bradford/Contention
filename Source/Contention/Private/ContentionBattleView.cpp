@@ -1205,7 +1205,10 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		for (const simcore::MissileInFlight& M : Sim->missiles())
 		{
-			if (M.shooter == E.shooter && M.target == E.target && M.weapon == E.weapon)
+			// The first of this salvo not yet marked: a second missile at the same target gets its own impact tick.
+			const bool bMarked = MissileWarnings.ContainsByPredicate(
+				[&](const FMissileWarning& W) { return W.Target == M.target && W.ImpactTick == M.impactTick; });
+			if (M.shooter == E.shooter && M.target == E.target && M.weapon == E.weapon && !bMarked)
 			{
 				MissileWarnings.Add({E.target, M.impactTick});
 				UE_LOG(LogContention, Display, TEXT("Missile warning: own vehicle soldier %u, missile arrives at tick %u"), E.target, M.impactTick);
