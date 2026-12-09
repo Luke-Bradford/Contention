@@ -15,7 +15,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 
 1. Comments, doc lines and the PR body say what the code does now. Re-read each after the last change;
    every factual claim is checked in the diff. A figure quoted from another PR is derived again from the
-   code (a "300 m" may be a round 290 m) (#474, #527).
+   code (a "300 m" may be a round 290 m) (#474, #527). Evidence the reviewer needs (a run on another OS,
+   command output) goes in the PR body: the review does not read PR comments (#554).
 2. Every path a doc names exists (`git ls-files`), or says "arrives in #N" (#478). Recount every "N runs"
    claim, and every list of rows a PR moved, against its table (#478, #545). Renumbering a cited list keeps an
    old-to-new map (#545). When a constant changes, grep docs and the PR body for the old number (#490).
@@ -28,8 +29,10 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
    finite, on-map). Names use `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never `str.isalnum` (#474, #487).
 5. Parse every argument before the first long stage (#487). A tool that replaces output validates all the
    new output first, then replaces it; files another lane reads are written to a temp file then `os.replace`d (#487, #490).
+   A lock is an OS file lock (`msvcrt.locking`, `fcntl.flock`), never a lock file's existence (#554).
 6. A number used twice is a named constant or a data key. New sim state is in `stateHash()` and the
-   snapshot round trip (#474).
+   snapshot round trip (#474). A new CSV column has both a `required` entry and a `properties` entry with its
+   range in the schema; if that entry is outside the diff, the PR body names its line (#560).
 
 ## Tests
 
@@ -44,6 +47,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 ## Engine and tool scripts
 
 11. Pure rules of `bpy` or `unreal` scripts live in a plain module with tests from the first push (#487, #521, #538).
+    Run `python -m pyflakes tools` before the first push; `validate` runs it (#554).
 12. A script that empties and rebuilds a level asserts what it kept, by exact class and count, and logs what it
     removed: `isinstance(x, Brush)` also spares every PostProcessVolume (#521).
 13. When one option replaces others, build the result in one function that leaves them out, and test that no
@@ -54,7 +58,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 
 14. Writing Windows paths through a shell: grep the diff for non-ASCII and `D:[^\\/]` (`\b`, `\NNN` get
     eaten) (#509). `git archive | tar` runs in bash; a PowerShell pipe is not a byte pipe (#532). After a
-    chained `git checkout -b`, check `git status -sb` (#526).
+    chained `git checkout -b`, check `git status -sb` (#526). Python that rewrites a text file passes
+    `encoding="utf-8"` to both open calls (#559).
 15. Post the reply to a review before pushing the next commit; a later reply misses that round (#540). Before
-    asking for a cross-lane exception, grep the target for every literal your change touches (#523).
+    asking for a cross-lane exception, grep the target for every literal your change touches (#523). A PR
+    title that names a second issue needs a `Refs #N` line for it in the body, or `verify-issue-link` fails (#555).
 16. `.claude/settings.json` allow rules are a convenience, not a boundary; rely on server-side checks (#251).
