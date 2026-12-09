@@ -270,8 +270,9 @@ int main(int argc, char** argv) {
     // #96: the World ignores a spawn above its caps, which would leave a benchmark quietly short of squads.
     if (size > std::uint32_t(kMaxSquadSize) || squads > kMaxSquads ||
         std::uint64_t(squads) * size > kMaxSoldiers) {
-        std::fprintf(stderr, "--size is at most %d, --squads at most %u, and --squads x --size at most %u\n",
-                     kMaxSquadSize, kMaxSquads, kMaxSoldiers);
+        // One specifier for all three: each is cast to unsigned, whatever its constant's type.
+        std::fprintf(stderr, "--size is at most %u, --squads at most %u, and --squads x --size at most %u\n",
+                     unsigned(kMaxSquadSize), unsigned(kMaxSquads), unsigned(kMaxSoldiers));
         return 2;
     }
 

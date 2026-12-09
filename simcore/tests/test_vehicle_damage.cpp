@@ -14,6 +14,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -666,6 +667,39 @@ TEST_CASE("crew bail-out #96: a crew that would pass kMaxSoldiers has no survivo
     CHECK(noneEvent.survived == 0);
     CHECK(none->w.soldierCount() == full->w.soldierCount());
     CHECK(sameRng(full->w, none->w));
+}
+
+// The same at the other cap (PR #522 review): the crew would be one squad too many, whatever room there is
+// for soldiers; with one squad index left it gets out.
+TEST_CASE("crew bail-out #96: a crew squad that would pass kMaxSquads has no survivors") {
+    const auto run = [](std::uint32_t squadsLeft) {
+        auto p = std::make_unique<Plain>(bailTables(VehicleOutcome::NoEffect, 1, 1));
+        const std::uint32_t tank = p->spawn(0, kAt, AdcMbt, kNorth);
+        while (p->w.squads().size() + squadsLeft < kMaxSquads) {
+            for (std::size_t k = p->w.squads().size() + squadsLeft; k < kMaxSquads; ++k)
+                p->w.submit(
+                    {.tick = p->w.tick(), .type = CommandType::SpawnSquad, .target = kAt, .count = 0});
+            p->w.step();
+        }
+        REQUIRE(p->w.squads().size() == kMaxSquads - squadsLeft);
+        const std::size_t soldiers = p->w.soldierCount();
+        WorldTestAccess::markVehicle(p->w, tank, VehicleOutcome::KnockedOut);
+        p->w.step();
+        const auto bailed = eventsAbout(p->w, CombatEventType::CrewBailed, tank);
+        REQUIRE(bailed.size() == 1);
+        const CombatEvent event = p->w.events()[bailed[0]];
+        return std::tuple{std::move(p), event, soldiers};
+    };
+    const auto [full, fullEvent, fullBefore] = run(0);
+    CHECK(fullEvent.survived == 0);
+    CHECK(fullEvent.squad == kNoSquad);
+    CHECK(full->w.squads().size() == kMaxSquads);
+    CHECK(full->w.soldierCount() == fullBefore);
+    const auto [fits, fitsEvent, fitsBefore] = run(1);
+    CHECK(fitsEvent.survived == 4);
+    CHECK(fitsEvent.squad == kMaxSquads - 1);
+    CHECK(fits->w.squads().size() == kMaxSquads);
+    CHECK(fits->w.soldierCount() == fitsBefore + 4);
 }
 
 // 8.6: bail-outs run in vehicle index order after the apply loop, whatever order the marks came in; with no

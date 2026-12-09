@@ -199,6 +199,14 @@ struct WorldTestAccess {
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default
 // multiplier of 1 (no effect on movement). Grids used by moving squads need cost layers: since #143 a move
 // on a grid follows an A* path, and a grid whose costs were never built is impassable everywhere.
+inline TerrainRules openRules() {
+    TerrainRules r;
+    for (auto& row : r.multiplier)
+        row.fill(Scalar(1));
+    r.maxGradePct.fill(Scalar(1000));
+    return r;
+}
+
 // #96: generic SpawnSquad commands for `player` at `at`, this tick, that bring the World to exactly `total`
 // soldiers (full squads of kMaxSquadSize, then the rest), and one step to run them.
 inline void fillToSoldiers(World& w, std::uint32_t total, PlayerId player = 0, Vec2 at = {0, 0}) {
@@ -209,14 +217,6 @@ inline void fillToSoldiers(World& w, std::uint32_t total, PlayerId player = 0, V
         left -= n;
     }
     w.step();
-}
-
-inline TerrainRules openRules() {
-    TerrainRules r;
-    for (auto& row : r.multiplier)
-        row.fill(Scalar(1));
-    r.maxGradePct.fill(Scalar(1000));
-    return r;
 }
 
 } // namespace simcore

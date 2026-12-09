@@ -438,8 +438,10 @@ inline constexpr Scalar kCoverGoalToleranceM = Scalar(0.01);
 // kNoTarget). INVARIANT: soldierCount() <= kMaxSoldiers and squads().size() <= kMaxSquads, always, so no
 // index or uint32 loop counter can wrap. Every way in keeps it: a SpawnSquad that would pass either cap (or
 // asks for more than kMaxSquadSize soldiers, data.h) is ignored whole, like an order for another player's
-// squad; a crew bail-out past a cap has no survivors (vehicles.md 8.6's draws still happen); loadSnapshot()
-// refuses a save with more. The decisions read only the command and the counts, the same on every peer.
+// squad (an empty squad, count or unit size 0, adds no soldier but does use a squad index, so it counts
+// against kMaxSquads); a crew bail-out past either cap has no survivors (vehicles.md 8.6's draws still
+// happen); loadSnapshot() refuses a save with more. The decisions read only the command and the counts,
+// the same on every peer.
 // Engine limits, not balance numbers (the movement reference run, 250 squads of 8, has 2,000 soldiers).
 inline constexpr std::uint32_t kMaxSoldiers = 65536;
 inline constexpr std::uint32_t kMaxSquads = 65536;
