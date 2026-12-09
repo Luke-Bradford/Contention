@@ -13,8 +13,8 @@ given:
   M_Street_ground    dead grass, its scan read twice (the second read larger, turned and shifted, shown in patches:
                      street_surface.py) so its repeat draws no grid across a yard. It thins to bare soil over tens
                      of metres where the fields say the ground is poor, is trodden to soil along the kerbs and on
-                     the paths across the yards, and is darker and wetter towards the road; leaf litter; standing water; gravel beside the hard surfaces.
-                     Every layer's edge is frayed at the size of a tussock, so from the RTS camera a layer fades in
+                     the paths across the yards, and is darker and wetter towards the road; leaf litter; standing
+                     water; gravel beside the hard surfaces. Every layer's edge is frayed at the size of a tussock, so from the RTS camera a layer fades in
                      and has no outline.
   M_Street_pavement  concrete slabs under the same soil and leaf litter, read from the same fields, so a patch runs
                      from the verge across the pavement.
