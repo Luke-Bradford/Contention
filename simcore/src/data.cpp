@@ -42,6 +42,7 @@ constexpr std::pair<std::string_view, UnitRole> kUnitRoles[] = {
     {"ew", UnitRole::ElectronicWarfare},
     {"hq", UnitRole::Headquarters},
     {"fire_support", UnitRole::FireSupport},
+    {"crew", UnitRole::Crew},
 };
 
 constexpr std::pair<std::string_view, UnitClass> kUnitClasses[] = {
@@ -845,8 +846,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     }
     // vehicle_damage (#149, vehicles.md 8). The schema and tools/data/validate.py hold the ranges, the row
     // sums and the cross-file checks; what is checked here is what the walk and the arcs need to make sense
-    // (a row that sums to 100 always picks an outcome; arcs inside the Taylor series' range). crew_units
-    // belongs to sim issue B and is not read yet; bail_survive is read since #400 (transport.md 8).
+    // (a row that sums to 100 always picks an outcome; arcs inside the Taylor series' range). bail_survive
+    // is read since #400 (transport.md 8), crew_units since #150 (8.6): its unit ids are resolved by the
+    // World, and what a row must be (faction, class, role) is validator check 4b.
     if (const JsonValue* vd = r.object(*doc, "vehicle_damage", "")) {
         VehicleDamageRules& v = c.vehicleDamage;
         constexpr std::string_view p = "vehicle_damage";
@@ -919,6 +921,14 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                 const std::int32_t n = r.integer(*cr, name, "vehicle_damage.crew");
                 if (n < 1 || n > 20) r.fail("vehicle_damage.crew." + name, "must be between 1 and 20");
                 v.crew[static_cast<std::size_t>(e->second)] = n;
+            }
+        }
+        if (const JsonValue* cu = r.object(*vd, "crew_units", p)) {
+            for (const auto& [faction, value] : cu->members) {
+                if (value.kind == JsonValue::Kind::String && !value.text.empty())
+                    v.crewUnits.emplace_back(faction, value.text);
+                else
+                    r.fail("vehicle_damage.crew_units." + faction, "must be a unit id");
             }
         }
     }
@@ -1826,6 +1836,14 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(wgt);
         for (std::int32_t n : vd.crew)
             h.add(n);
+        // #150 (vehicles.md 8.6): the World reads crew_units. Nothing at all for tables without entries.
+        if (!vd.crewUnits.empty()) {
+            h.add(static_cast<std::uint64_t>(vd.crewUnits.size()));
+            for (const auto& [faction, unit] : vd.crewUnits) {
+                hashString(h, faction);
+                hashString(h, unit);
+            }
+        }
         const HeRules& he = c.he; // #186
         for (Scalar v : {he.deflectionRatio, he.reuseRadiusM, he.shortCrewCooldownMult, he.exposureMoving,
                          he.exposureHalted, he.exposurePinned})

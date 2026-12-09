@@ -95,3 +95,9 @@ iof_artillery,iof,Comorin,artillery,artillery,1,5,60,42,4,3,2,1,howitzer_155,600
 iof_air_defence,iof,Kutch,aa,air_defence,1,6,62,44,5,3,2,1,sam_short;autocannon_35,480,tracked gun-missile air defence vehicle
 iof_uav,iof,Laccadive,drone,uav,1,1,120,120,0,0,0,0,,115,small fixed-wing recon UAV
 iof_logistics,iof,Malabar,truck,logistics,1,3,85,50,1,1,1,0,,60,6x6 logistics truck
+adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+edp_vehicle_crew,edp,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_545,0,dismounted vehicle crew with personal weapons
+psa_vehicle_crew,psa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_bullpup,0,dismounted vehicle crew with personal weapons
+scu_vehicle_crew,scu,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+dsa_vehicle_crew,dsa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+iof_vehicle_crew,iof,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons

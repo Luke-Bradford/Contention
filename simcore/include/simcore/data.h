@@ -66,7 +66,9 @@ enum class UnitRole : std::uint8_t {
     Logistics,
     ElectronicWarfare,
     Headquarters,
-    FireSupport
+    FireSupport,
+    // A bailed-out vehicle crew (vehicles.md 8.6, #150): never bought, never in the armed reference battle.
+    Crew
 };
 
 // Armour facings, used as indices: unit.armour[ArmourFront].
@@ -255,9 +257,9 @@ inline constexpr std::size_t kArmourFacingCount = 4;
 // every platform (std::cos is not). Accurate to better than 1e-6 for 0..90 degrees, the schema's range.
 Scalar cosDegreesSeries(Scalar degrees);
 
-// Seconds stay seconds here; the World turns them into ticks. crew_units is sim issue B's (8.6) and is not
-// read yet; bail_survive is read since #400 (transport.md 8: the passengers of a dying carrier). Tables
-// without the block (built by hand) keep the built armour step.
+// Seconds stay seconds here; the World turns them into ticks. bail_survive is read since #400 (transport.md
+// 8: the passengers of a dying carrier) and crew_units since #150 (8.6). Tables without the block (built by
+// hand) keep the built armour step.
 struct VehicleDamageRules {
     bool enabled = false; // the block was loaded
     // bail_survive by fate (8.6): the chance one man inside survives a knocked_out / brewed_up vehicle.
@@ -272,6 +274,9 @@ struct VehicleDamageRules {
     std::array<std::array<std::int32_t, kVehicleOutcomeCount>, kArmourFacingCount> outcomes{};
     // crew[class] > 0: the class is armoured (a key of vehicle_damage.crew, 8.1).
     std::array<std::int32_t, kUnitClassCount> crew{};
+    // crew_units (8.6): faction id -> units.csv id of the squad a bailed-out crew becomes, in file order.
+    // The World resolves the ids; a faction without a usable row has no crew squad (CrewBailed, count 0).
+    std::vector<std::pair<std::string, std::string>> crewUnits;
 
     bool armoured(UnitClass c) const { return enabled && crew[static_cast<std::size_t>(c)] > 0; }
 };
