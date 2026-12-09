@@ -668,6 +668,7 @@ std::optional<World> World::loadSnapshot(std::span<const std::uint8_t> bytes, co
     cfg.seed = in.u64();
     if (!in.ok()) return std::nullopt;
     std::optional<World> w(std::in_place, cfg);
+    if (!w->configError().empty()) return std::nullopt; // #96: no state belongs to an inert World
     if (!w->readSnapshot(in) || !in.ok() || !in.atEnd()) return std::nullopt;
     return w;
 }
@@ -687,6 +688,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     if (!in.ok()) return false;
 
     const std::size_t n = in.count(1);
+    if (!in.require(n <= kMaxSoldiers)) return false; // #96: world.h's invariant, before anything is sized
     for (auto* v : {&posX_, &posY_, &goalX_, &goalY_, &headX_, &headY_, &speed_, &faceX_, &faceY_})
         in.arrayOf(*v, n);
     in.arrayOf(facing_, n);
@@ -740,6 +742,7 @@ bool World::readSnapshot(SnapshotReader& in) {
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);
+    if (!in.require(nSquads <= kMaxSquads)) return false; // #96
     squads_.assign(nSquads, Squad{});
     for (Squad& s : squads_) {
         s.owner = in.u8();

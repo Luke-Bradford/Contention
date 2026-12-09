@@ -195,5 +195,16 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_option_needs_value COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=${SIMCLI_MAP_ARGS}|--advance-to" -DEXPECT_EXIT=2
             "-DEXPECT=option --advance-to needs a value" -P ${SIMCLI_CHECK})
+        # #96: the World ignores spawns above its caps, so the benchmark flags are refused up front
+        # (kMaxSquadSize 64; kMaxSquads and kMaxSoldiers 65,536).
+        foreach(bad "--size|65" "--squads|65537" "--squads|2000|--size|64")
+            string(REPLACE "|" "_" name "${bad}")
+            add_test(NAME simcli_rejects_spawn_caps${name} COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+                "-DARGS=--seed|1|--ticks|1|${bad}" -DEXPECT_EXIT=2
+                "-DEXPECT=--size is at most 64, --squads at most 65536" -P ${SIMCLI_CHECK})
+        endforeach()
+        add_test(NAME simcli_accepts_spawn_caps COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--ticks|1|--squads|1024|--size|64" -DEXPECT_EXIT=0 "-DEXPECT=final hash"
+            -P ${SIMCLI_CHECK})
     endif()
 endif()

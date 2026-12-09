@@ -576,6 +576,52 @@ TEST_CASE("snapshot: a squad's slot order round-trips; one that is not a permuta
     }
 }
 
+// #96: a save file is a boundary, so world.h's invariant (soldierCount() <= kMaxSoldiers, squads <=
+// kMaxSquads) is checked on load. Commands cannot build a World past a cap, so the "one more" Worlds come
+// from WorldTestAccess::spawnUnchecked (World::spawnSquad itself, a consistent World in every other way).
+TEST_CASE("snapshot #96: a save with exactly kMaxSoldiers loads; one soldier more is refused") {
+    const WorldConfig cfg{.seed = 3};
+    World w(cfg);
+    fillToSoldiers(w, kMaxSoldiers);
+    REQUIRE(w.soldierCount() == kMaxSoldiers);
+    auto loaded = World::loadSnapshot(w.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->soldierCount() == kMaxSoldiers);
+    CHECK(loaded->stateHash() == w.stateHash());
+    WorldTestAccess::spawnUnchecked(w, 0, {0, 0}, 1);
+    REQUIRE(w.soldierCount() == kMaxSoldiers + 1);
+    CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), cfg));
+}
+
+TEST_CASE("snapshot #96: a save with exactly kMaxSquads loads; one squad more is refused") {
+    const WorldConfig cfg{.seed = 3};
+    World w(cfg);
+    for (std::uint32_t k = 0; k < kMaxSquads; ++k)
+        w.submit({.type = CommandType::SpawnSquad, .target = {0, 0}, .count = k == 0 ? 2u : 0u});
+    w.step();
+    REQUIRE(w.squads().size() == kMaxSquads);
+    auto loaded = World::loadSnapshot(w.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->squads().size() == kMaxSquads);
+    CHECK(loaded->stateHash() == w.stateHash());
+    WorldTestAccess::spawnUnchecked(w, 0, {0, 0}, 0);
+    REQUIRE(w.squads().size() == kMaxSquads + 1);
+    CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), cfg));
+}
+
+// #96: an inert World still writes a (tick 0, empty) save whose fingerprints match its own refused config;
+// loading it under that config must not hand back a World.
+TEST_CASE("snapshot #96: no snapshot loads under a config the World refuses") {
+    WorldConfig bad{.seed = 3};
+    bad.vehicleArriveRadius = 0;
+    const World inert(bad);
+    REQUIRE_FALSE(inert.configError().empty());
+    CHECK_FALSE(World::loadSnapshot(inert.saveSnapshot(), bad));
+    // The same bytes' shape under a good config loads (so the refusal above is the config's).
+    const WorldConfig good{.seed = 3};
+    CHECK(World::loadSnapshot(World(good).saveSnapshot(), good));
+}
+
 TEST_CASE("snapshot: the config's seed is ignored; the snapshot's is used") {
     WorldConfig cfg = sliceConfig();
     World w(cfg);

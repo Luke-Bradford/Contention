@@ -792,10 +792,11 @@ forward); road speed; vehicles avoiding each other.
 
 ---
 
-## 10. Anti-tank missiles: launchers, guidance, flight, smoke (#367, data built here; rules designed)
+## 10. Anti-tank missiles: launchers, guidance, flight, smoke (#367; flight #384 and warning #385 built)
 
-*Follows §8 (#149). Background, sources and every measured number: `docs/research/31-anti-tank-missiles.md`.
-§10.1–10.3 are data (this PR, measured in §10.4); §10.5–10.7 are rules for the sim lane (one issue each, §10.9).*
+*Follows §8 (#149). Background, sources and the data pass's measured variants: `docs/research/31-anti-tank-missiles.md`.
+§10.1–10.3 are data (PR #389, measured in §10.4); §10.5–10.7 are rules for the sim lane (one issue each,
+§10.9). §10.5 and §10.6 are built and carry an "As built" note each (#496).*
 
 Design aim: **a missile team is a threat a tank can answer.** One team, one launcher; a guided missile takes
 seconds to arrive, and a tank that sees it coming can hide in its own smoke. Top attack is the expensive
@@ -845,21 +846,67 @@ usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn 
 kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out panels often mean a
 mission kill with the crew alive; carousel tanks burn).
 
-### 10.4 Measured result (§10.1–10.3 together, on PR #366's code)
-100 seeds each, `docs/research/31-anti-tank-missiles.md` §3 for every variant:
+### 10.4 Measured result
+All rows: AI vs AI, 36,000 ticks, seeds 1–100. Slice = `simcli --seed N --data data --map-file
+data/maps/greybox_01/map.json --scenario slice --ticks 36000 --ai 0,1`; AI demo = the same with
+`--scenario demo`.
+
+**The data pass (§10.1–10.3), on PR #366's code** (#367; every variant in
+`docs/research/31-anti-tank-missiles.md` §3):
 
 | run | `main` before #149 | PR #366 | PR #366 + §10.1–10.3 |
 | --- | --- | --- | --- |
-| slice: MBT survival (median) | 523 s | 446 s | **592 s** |
-| slice: MBTs killed by missiles | 61 | 68 | **29** |
-| slice: MBT kill share | 19% | 16% | **19%** |
-| slice: wins ADC / EDP | 53 / 47 | 39 / 61 | **47 / 53** |
-| AI demo: MBT survival / kill share | 239 s / 27% | 242 s / 26% | **255 s / 28%** |
+| slice: MBT survival (median) | 523 s | 446 s | 592 s |
+| slice: MBTs killed by missiles | 61 | 68 | 29 |
+| slice: MBT kill share | 19% | 16% | 19% |
+| slice: wins ADC / EDP | 53 / 47 | 39 / 61 | 47 / 53 |
+| AI demo: MBT survival / kill share | 239 s / 27% | 242 s / 26% | 255 s / 28% |
 
-Tanks live longer than before #149 and kill as large a share. The toy demo's first-second deaths are a
+**The rules (§10.5, §10.6), as built.** The first three columns are the sim lane's, from the bodies of
+PR #494 and PR #495; the last is measured for #496 with simcli built from main `9481cf6`. Two MBTs a
+match, 200 in all. **Survival** = the median over all 200 MBTs of the tick it died, or the tick the match
+ended for one that lived. **By missiles** = MBT deaths whose killing hit was an `atgm_*` weapon. **Kill
+share** = kills by MBTs / all kills. simcli prints a `missiles ...` and an `mbt ...` line with the counts.
+
+| slice | main `616d82f`, no `missiles` block | + §10.5 (PR #494) | + §10.6 (PR #495) | main `9481cf6` |
+| --- | --- | --- | --- | --- |
+| MBT survival (median) | 182 s | 468 s | 603 s | **784 s** |
+| MBTs dead (of 200) | 131 | 118 | 107 | **104** |
+| MBTs killed by missiles (LT-3 + LT-2) | 28 (20 + 8) | 13 (7 + 6) | 8 (0 + 8) | **1** (1 + 0) |
+| MBT kill share | 15.8% (1,702 / 10,740) | 17.1% (1,817 / 10,605) | 17.1% (1,814 / 10,598) | **16.0%** (1,738 / 10,857) |
+| wins ADC / EDP (draws) | 46 / 54 | 48 / 52 | 48 / 52 | **49 / 50 (1)** |
+| missiles launched / hit / lost target / lost guidance / lost smoke | – | 344 / 94 / 96 / 106 / 11 | 345 / 75 / 80 / 143 / 16 | **143 / 54 / 31 / 41 / 9** |
+
+| AI demo | main `616d82f`, no `missiles` block | + §10.5 (PR #494) | + §10.6 (PR #495) | main `9481cf6` |
+| --- | --- | --- | --- | --- |
+| MBT survival (median) | 276 s | 275 s | 276 s | **428 s** |
+| MBTs dead (of 200) | 99 | 96 | 96 | **97** |
+| MBTs killed by missiles | 3 | 0 | 0 | **0** |
+| MBT kill share | 27.1% (1,628 / 6,018) | 27.1% (1,628 / 6,009) | 27.2% (1,633 / 6,005) | **27.2%** (1,670 / 6,145) |
+| wins ADC / EDP (draws) | 54 / 41 (5) | 53 / 41 (6) | 53 / 41 (6) | **50 / 42 (8)** |
+| missiles launched / hit / lost target / lost guidance / lost smoke | – | 74 / 26 / 23 / 11 / 1 | 75 / 22 / 24 / 18 / 1 | **88 / 26 / 32 / 21 / 1** |
+
+How to read it:
+- Columns 1–3 are one experiment: the same code with and without each rule. Flight time alone halves
+  missile kills of MBTs in the slice (28 → 13); the warning and smoke reflex end kills by command missiles
+  (7 → 0 LT-3). The win split stays inside 40 / 60 throughout.
+- The 182 s in column 1 is not the 592 s of the data pass: main had moved between them (transport, rides,
+  formations, engineers). Neither is wrong; they are different mains.
+- The last column is **not** a missile effect either. Between PR #495 and `9481cf6` main took, among
+  others, the slice's new start boxes (#492) and force change (#506), so it is the state of the game, to
+  compare the next change against. On it the 104 dead MBTs fell to: `cannon_120` 43, `mortar_120_guided`
+  18, `cannon_125` 16, `autocannon_30` 13, `mortar_120` 11, and one each to `at_rocket`, `hmg_127` and
+  `atgm_command`. In the slice 17 `MissileWarning`s went out, in 10 of the 100 matches; 201 discharger
+  salvos were fired in all, so at most 17 of them were the reflex and the rest the AI's own rule
+  (`opponent-ai.md` §7).
+- The rest of each launched count missed, was stopped by cover, or was still in flight at the end (on
+  `9481cf6`: 8 of 143 in the slice and 8 of 88 in the AI demo, none of them in flight).
+
+In the slice tanks now live longer than before #149 (784 s against 523 s) for a slightly smaller share of
+the kills (16% against 19%), on mains that differ in much else. The toy demo's first-second deaths were a
 spawn problem, not a missile one (§10.7).
 
-### 10.5 Missile flight (rule, `role:sim`)
+### 10.5 Missile flight (rule; built, #384 / PR #494)
 New block `combat_rules.json` → `missiles` (added by #383, §10.9, after its validator
 check):
 ```json
@@ -895,12 +942,34 @@ A weapon with a `missiles.weapons` row is a **missile**; everything else (rifles
 4. Pending missiles are state: hashed in `World::stateHash()` (only when the list is not empty, so runs
    without missiles keep their hash) and saved in snapshots (version bump).
 
+**As built** (#384, PR #494; `simcore/src/missile.cpp`). Rules 1–4 are built as written. What the rules
+left open, as the lead ruled on PR #494, plus one choice of the sim lane's (the last):
+- **Min range, both ways.** A nearer target inside `min_range_m` is passed over for one beyond it, and a
+  target already picked is dropped once it comes inside. **Contact** (`orders.md` §1, the careful pace's
+  halt) ignores min range: only target picking honours it.
+- **Suppression is given at launch**, with the `Shot` (no draw is involved), not at impact.
+- **A soft (unarmoured) target at impact:** after the hit roll, the built cover draw uses the target's
+  cover row **at impact** against the launch cell (the cell of L), the same convention as "facing from L,
+  heading now". The stored hit chance p already holds the launch-time cover `hit_mult`.
+- **Aboard a carrier** (`transport.md` §6): a target that went aboard during the flight → `MissileLost`
+  (reason `target`), no draw. A command shooter who went aboard → `MissileLost` (reason `guidance`), no draw.
+- **A miss emits nothing** (the hit roll fails: no event). `World::missiles()` lists the missiles in
+  flight (shooter, target, weapon, L, impact tick); one that leaves the list without a `Hit` or a
+  `MissileLost` missed. That is what the presentation reads (#388).
+- **Data hash:** the whole `missiles` block is in the data content hash, the two warning keys of §10.6
+  included.
+- **Flight ticks are capped at one hour** (72,000 ticks), so a tiny `speed_mps` cannot overflow.
+- **The launch floor.** A fire-and-forget missile's line is taken from L **at the floor the shooter stood
+  on at launch** (stored with the missile): one fired from an upper floor still passes over a hedge after
+  the shooter has left the building (`buildings.md` §7.2). A command missile's line is the shooter's own,
+  where and on whatever floor he is at impact.
+
 Worked example: LT-3 at an Ardent 1,000 m away, launched tick 500 → impact `500 + ceil(1000 × 20 / 200)`
 = tick **600** (5 s). LT-2 at 1,000 m: `ceil(20000 / 140)` = 143 ticks (7.1 s; real Javelin 4.6 s at
 1,000 m, 14.5 s at 2,000 m: one average speed, **fun first**, so the flight is long enough to see).
 HT-5 at 3,000 m: 200 ticks.
 
-### 10.6 Launch warning and the smoke reflex (rule, `role:sim`, after §10.5)
+### 10.6 Launch warning and the smoke reflex (rule; built, #385 / PR #495)
 1. When a **command** missile is launched at a living target whose class is in `warning_classes`, emit
    `MissileWarning` (target, shooter). (A laser warner, or a crew that sees the launch; fire-and-forget
    missiles are passive and give no warning.)
@@ -914,10 +983,56 @@ HT-5 at 3,000 m: 200 ticks.
    it follows from state.
 4. Pending reflexes are state (hashed when non-empty, saved).
 
-What it does: discharger smoke builds in 2 s (`combat.md` §6.4), so a command missile with more than about
-3 s to fly (≥ 600 m for LT-3, ≥ 900 m for HT-5) is lost if the screen covers the line; inside that it
-strikes. Two charges per battle = two saves. **Fun first:** automatic for every player's tanks (a toggle
-can come later); the AI's pre-emptive rule (`opponent-ai.md` §7) stays as it is.
+**As built** (#385, PR #495; `simcore/src/missile.cpp`). Rules 1–4 are built as written, with these
+details: `MissileWarning` also carries the weapon; "could fire them now" in rule 2 is exactly: the squad's
+smoke source is `discharger`, a charge is left, and the cooldown is over; a check that fails on the reflex
+tick gives no `OrderDropped` (it is not an order); reflexes fire in the order they were scheduled, first
+thing in the step. `World::smokeReflexes()` lists the pending ones.
+
+**What it does (as built).** Launch at tick t. The salvo fires at the start of tick t + 20
+(`warning_react_s` 1.0); its three clouds are active from t + 21 (`delay_s` 0.05) and the middle one lies
+on the line, 30 m from the tank toward L. For a line along a grid axis (T-ATGM-6's case, 2 m of ray a
+cell, `combat.md` §6.6): a cloud covers only its centre cell (opacity 0.25 × 2 = 0.5) until its age is 9,
+when its radius becomes one cell (`combat.md` §6.2: `floor(4 × 10 / 40)` = 1; three cells: opacity 1.5).
+So the line is closed from tick **t + 30**, and a command missile is lost when its flight is **30 ticks or
+more**:
+
+| missile | speed | flight ticks | lost when launched from | strikes from |
+| --- | --- | --- | --- | --- |
+| LT-3 `atgm_command` | 200 m/s | `ceil(d / 10)` | more than **290 m** | 80 m (min range) to 290 m |
+| HT-5 `atgm_heavy` | 300 m/s | `ceil(d / 15)` | more than **435 m** | 100 m to 435 m |
+
+In general: lost when `ceil(d × 20 / speed_mps) ≥ round(warning_react_s × 20) + 10`, if the tank has a
+charge and its cooldown is over, and nothing else moves the line. T-ATGM-6 pins both sides: from 300 m
+(30 ticks) lost, from 200 m (20 ticks, the salvo's own tick) it strikes. Two charges per battle = two
+saves; a third missile, or one launched inside the cooldown (5 s), gets no new salvo (a screen still
+standing can block it all the same).
+
+**Decision (#496): the built distances stand.** The first version of this section estimated "about 3 s to
+fly (≥ 600 m for LT-3, ≥ 900 m for HT-5)"; that was a loose reading of `build_s` 2, and the rule is the
+opacity above. The lever to get 600 m back is data, `warning_react_s` 2.5 (50 + 10 = 60 ticks: LT-3 lost
+beyond 590 m, HT-5 beyond 885 m). Measured for #496 on main `9481cf6`, seeds 1–100, against §10.4's last
+column:
+
+| `warning_react_s` | slice wins ADC / EDP (draws) | slice MBT survival | slice MBTs killed by missiles | slice missiles hit / lost guidance (of 143) | AI demo wins (draws) | AI demo MBT survival |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.0 (built) | 49 / 50 (1) | 784 s | 1 | 54 / 41 | 50 / 42 (8) | 428 s |
+| 2.5 | 49 / 50 (1) | 802 s | 1 | 58 / 39 | 51 / 41 (8) | 387 s |
+
+Every one of the 200 final hashes differs, but no slice seed changes its winner and one AI demo seed
+does: nothing a hundred seeds can tell apart. The reflex is rare in the slice (17 warnings, in 10 of 100
+matches; at most 17 of the 201 discharger salvos are its own). So the number is chosen on feel, not
+balance, **fun first**: at 1.0 s the rule a player learns is simple and visible ("a guided missile at a
+tank with smoke left is wasted unless you are within about 300 m; make it spend its two salvos, or get
+close"), and it serves this section's aim, a threat a tank can answer: with 2.5 s the answer would fail
+against every LT-3 launch inside 590 m. **Realism:** 1 s is on the fast side: it is an automatic warner
+firing the launchers, not a crew spotting a wire-guided launch by eye. **Taste call (PO, at the slice
+playtest):** if guided missiles feel useless against tanks, raise it. Changing the value later is one data
+cell; it moves every `--data` hash and T-ATGM-6's two distance cases in
+`simcore/tests/test_missile.cpp`, so it is a design + sim change together, not a quiet retune.
+
+**Fun first:** the reflex is automatic for every player's tanks (a toggle can come later); the AI's
+pre-emptive rule (`opponent-ai.md` §7) stays as it is.
 
 ### 10.7 Spawn heading and toy-demo spacing (rules, `role:sim`, #363)
 - **Heading.** A scenario force may give `"face": [x, y]` (metres); its squad spawns with heading
@@ -990,8 +1105,10 @@ Open plain unless said; outcomes off and hp 1,000,000 targets where a test needs
   fire-and-forget → resolves.
 - **T-ATGM-6 (warning and reflex):** `adc_mbt` squad with 2 charges, `atgm_command` from 1,000 m:
   `MissileWarning` on t, `SmokeLaunched`(discharger) on t + 20, charges 1, `MissileLost` on t + 100.
-  `atgm_light`: no warning, no smoke. From 300 m (impact t + 30): smoke still fires, the missile resolves
-  if the line is still clear at t + 30 (check with the built opacity).
+  `atgm_light`: no warning, no smoke. From 300 m (impact t + 30): smoke still fires, and the built opacity
+  decides: the line is closed at t + 30, so `MissileLost` with no draw (as built; §10.6 "What it does").
+  From 200 m (impact t + 20, the salvo's own tick): smoke fires, the line's opacity is still 0, the missile
+  resolves.
 - **T-ATGM-7 (state):** hash differs with one missile in flight vs none; a snapshot mid-flight round-trips
   to the same final hash; replay determinism.
 - **T-SPAWN-1:** a force with `face` east of `at` spawns heading (1, 0); slice forces face their enemy zone
@@ -1013,8 +1130,8 @@ Every sim PR re-measures T-AI-12, T-SLICE and the §10.4 table (100 seeds) and r
 2. **#382 (`role:lead`):** validator checks for `missiles`: every key a `weapons.csv` id of kind `atgm`;
    `warning_classes` are `unit_classes` keys with `air: false`.
 3. **#383 (`role:design`), after 2:** the `missiles` block and its schema (no hash change: unread).
-4. **#384 (`role:sim`), after 3:** §10.5, T-ATGM-1 … 5, 7.
-5. **#385 (`role:sim`), after #384:** §10.6, T-ATGM-6.
+4. **#384 (`role:sim`), after 3:** §10.5, T-ATGM-1 … 5, 7. Built (PR #494).
+5. **#385 (`role:sim`), after #384:** §10.6, T-ATGM-6. Built (PR #495).
 6. **#386 (`role:sim`, #363):** §10.7 heading, T-SPAWN-1, with `face`, which #383 adds to the scenario schema.
 7. **#387 (`role:sim`, PR #408):** §10.7 toy demo layout as revised by #416, T-DEMO-1, T-DEMO-2. Moves
    the demo hash only (and the Unreal `-ContentionBattle` parity hash with it).

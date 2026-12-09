@@ -55,10 +55,11 @@ std::optional<Mobility> vehicleMobility(UnitClass c);
 // formation's heading (#411).
 Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle);
 
-// Every rate and the radius used are positive: accel > 0, decel > 0, maxSpeed >= 0, and either
-// minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis standing
-// still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never put
-// inf or NaN into the state.
+// Every number is finite, and every rate and the radius used are positive: accel > 0, decel > 0,
+// maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, and either minTurnRadius > 0 (wheeled) or turnRate > 0
+// (tracked). stepVehicle() leaves an invalid chassis standing still (speed 0, never arrives) and
+// stoppingDistance() returns 0 for it, so bad numbers can never put inf or NaN into the state. A World
+// never gets that far: worldConfigError() (world.h, #96) refuses a config with such a chassis.
 bool chassisValid(const ChassisParams& chassis);
 
 // Distance needed to brake from `speed` to a stop.
