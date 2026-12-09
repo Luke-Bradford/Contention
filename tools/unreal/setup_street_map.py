@@ -58,9 +58,7 @@ STREET_LOOK = {
     **level_rig.OVERCAST,
     # A heavier, lower sky than the farm map's: a faint sun (no cast shadows to speak of) under a flat sky light that
     # carries the scene. The sky light is this strong because its capture sees only the bare atmosphere: no cloud
-    # layer (the sky is the dome below, SKY) and, past the fog cutoff, no fog. With the first increment's 3.5 the
-    # scene sat under the rig's exposure floor (EV -4): the frame was two stops dark and the bias did nothing
-    # (r.ExposureOffset 1.5 on that frame brought 25 of 32 metrics in), so the lights went up into the exposure range.
+    # layer (the sky is the dome below, SKY) and, past the fog cutoff, no fog.
     "sun_lux": 1.5, "sun_shadow_amount": 0.25, "sun_colour": (0.90, 0.94, 1.0),
     "sky_light_intensity": 250.0,
     # The bare atmosphere is a blue sky: tinted back to the grey of a cloud deck.
@@ -73,16 +71,16 @@ STREET_LOOK = {
     # No fog on the dome itself (it is past the cutoff, and fades to the fog's colour at its horizon by its own
     # material): fogged like the ground, the deck's lowest ten degrees, all an oblique camera sees of it, were blank.
     "fog_cutoff_m": 6000.0,
-    # Sun, sky light and fog were raised together by 2.5 (their ratios kept) when dimming the fog had put the scene
-    # back under the exposure floor: there the bias does nothing. Keep the scene's light inside the EV range.
-    # KNOWN PROBLEM (#507): auto exposure is not a control on this level. The sky dome is drawn in screen brightness
-    # (it divides by the exposure), so it holds its share of the metered average fixed whatever the exposure does, and
-    # the meter runs away to a limit and sits there: this bias at -0.35, -0.52 and -0.6 gave byte-identical frames,
-    # and so did an exposure floor and ceiling set to the same value. What does answer, in proportion, is the
-    # console's r.ExposureOffset, so the street's exposure is set by run_street_shots.ps1 (-ExposureOffset) until the
-    # level can carry a fixed exposure itself. Without that offset the level plays about a third of a stop bright.
-    "exposure_bias": -0.6,
-    "saturation": 0.62, "contrast": 1.0, "gain": (0.96, 1.0, 1.06), "vignette": 0.35, "bloom": 0.1,
+    # One fixed exposure for every camera (the light here never changes), in stops: the level carries it, no camera
+    # meters. 0.1 of a stop either way moves the ground's measured brightness by about 0.12 of a stop, and the sky
+    # (drawn in screen brightness) hardly at all. The sun, sky light and fog numbers above are only meaningful
+    # together with it: scale all three and this must move the other way.
+    # (Until #507 this level, like every level of the rig, held one more post-process volume per rebuild, 59 by the
+    # end, and their blend set the exposure and grade: no number here was a control. level_rig now empties volumes.)
+    "exposure_fixed": -1.8,
+    # Low contrast and a soft toe: an overcast day has no deep blacks, and the concept's darkest twentieth is 0.15.
+    "saturation": 0.6, "contrast": 0.86, "film_toe": 0.28,
+    "gain": (0.96, 1.0, 1.06), "vignette": 0.35, "bloom": 0.1,
     # Second fog layer: the first is a thin deep haze, this one a dense low mist that sits in the hollows and at the
     # feet of the tree lines, so each belt of the backdrop is a step paler than the one before it.
     "fog2_density": 0.004, "fog2_falloff": 0.5, "fog2_height_m": 0.0,
@@ -94,7 +92,7 @@ STREET_LOOK = {
 # takes over. Set by measurement against the concept's far zone (grade_compare.py).
 SKY = {
     "radius_m": 8000.0,
-    "dark": (0.125, 0.15, 0.20), "light": (0.52, 0.63, 0.80), "horizon": (0.27, 0.335, 0.44),
+    "dark": (0.10, 0.12, 0.16), "light": (0.62, 0.75, 0.95), "horizon": (0.27, 0.335, 0.44),
     "horizon_k": 14.0,     # how fast the deck gives way to the horizon colour with elevation (higher = lower band)
     "scale": (0.45, 0.12),  # texture repeats per unit of projected deck: cloud cells, and the large masses over them
 }

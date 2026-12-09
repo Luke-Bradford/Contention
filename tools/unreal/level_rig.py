@@ -7,6 +7,8 @@ on import.
 """
 import unreal
 
+import level_rules
+
 eal = unreal.EditorAssetLibrary
 
 # The overcast look of the battle map (#221), and of every level lit like it.
@@ -33,6 +35,12 @@ OVERCAST = {
 #   "fog2_density", "fog2_falloff", "fog2_height_m"
 #                                   a second height-fog layer (the engine's second fog data): with the first layer a
 #                                   thin deep haze and this one a dense low mist, depth reads in two steps
+#   "exposure_fixed"                no auto exposure: one fixed exposure for every camera, this many stops from the
+#                                   engine's manual exposure with the physical camera off (a number to set against
+#                                   measurement, tied to the level's light levels). For a level whose light never
+#                                   changes. exposure_bias and the EV limits are then not written to the volume at
+#                                   all (level_rules.exposure).
+#   "film_toe"                      the tone curve's toe (engine default 0.55): lower lifts the darkest tones
 
 
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):
@@ -45,6 +53,16 @@ def setp(obj, **props):
         obj.set_editor_property(k, v)
 
 
+def belongs_to_the_level(actor):
+    """True for the two actors an emptied level keeps: its world settings and its default builder brush. The brush
+    is matched by its exact class: every volume (a post-process volume among them) is a subclass of Brush, and
+    sparing those left one more unbound post-process volume in the level on every rebuild (#507)."""
+    # World settings by isinstance: a project may subclass them. The brush must be the engine's own class (identity,
+    # so no other class that happens to be called Brush passes) and pass the tested rule of level_rules.
+    return isinstance(actor, unreal.WorldSettings) or (
+        type(actor) is unreal.Brush and level_rules.kept_when_emptied(type(actor).__name__))
+
+
 def open_empty_level(map_path):
     """Open the level at map_path with no actors in it, creating it if needed. The level belongs to its script."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -53,14 +71,27 @@ def open_empty_level(map_path):
         if not les.load_level(map_path):
             raise RuntimeError(f"cannot load {map_path}")
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        for actor in actors.get_all_level_actors():
-            if not isinstance(actor, (unreal.WorldSettings, unreal.Brush)):
-                actors.destroy_actor(actor)
+        doomed = [a for a in actors.get_all_level_actors() if not belongs_to_the_level(a)]
+        removed = level_rules.emptying([type(a).__name__ for a in doomed])[1]
+        for actor in doomed:
+            actors.destroy_actor(actor)
+        # Checked, not assumed: the list is read again after the destroys (on the street it comes back without the
+        # 2,849 actors just destroyed, in the same call of the commandlet).
+        left = sorted(type(a).__name__ for a in actors.get_all_level_actors() if not belongs_to_the_level(a))
+        if left:
+            raise RuntimeError(f"{map_path} is not empty after emptying it: {left} could not be removed")
+        unreal.log(f"CONTENTION level {map_path} emptied: removed {level_rules.removed_text(removed)}")
     elif not les.new_level(map_path):
         raise RuntimeError(f"cannot create {map_path}")
 
 
 def save_level(map_path):
+    # One look per level (level_rules.volume_problem, #507).
+    volumes = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+               if isinstance(a, unreal.PostProcessVolume)]
+    problem = level_rules.volume_problem(map_path, len(volumes))
+    if problem:
+        raise RuntimeError(problem)
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
         raise RuntimeError(f"cannot save {map_path}")
 
@@ -110,11 +141,18 @@ def spawn_lighting(L):
     ppv = spawn(unreal.PostProcessVolume, (0, 0, 0))
     setp(ppv, unbound=True)
     s = ppv.get_editor_property("settings")
-    overrides = {
-        "auto_exposure_method": unreal.AutoExposureMethod.AEM_HISTOGRAM,
-        "auto_exposure_bias": L["exposure_bias"],
-        "auto_exposure_min_brightness": L["exposure_min_ev"],
-        "auto_exposure_max_brightness": L["exposure_max_ev"],
+    # Exposure: either metered (histogram, with the table's bias and EV limits) or one fixed value; never both.
+    exposure = level_rules.exposure(L)
+    if exposure["method"] == "manual":
+        overrides = {"auto_exposure_method": unreal.AutoExposureMethod.AEM_MANUAL,
+                     "auto_exposure_apply_physical_camera_exposure": False,
+                     "auto_exposure_bias": exposure["bias"]}
+    else:
+        overrides = {"auto_exposure_method": unreal.AutoExposureMethod.AEM_HISTOGRAM,
+                     "auto_exposure_bias": exposure["bias"],
+                     "auto_exposure_min_brightness": exposure["min_ev"],
+                     "auto_exposure_max_brightness": exposure["max_ev"]}
+    overrides.update({
         "color_saturation": unreal.Vector4(1, 1, 1, L["saturation"]),
         "color_contrast": unreal.Vector4(1, 1, 1, L["contrast"]),
         "color_gain": unreal.Vector4(*L["gain"], 1.0),
@@ -123,7 +161,9 @@ def spawn_lighting(L):
         "film_grain_intensity": 0.0,
         "dynamic_global_illumination_method": unreal.DynamicGlobalIlluminationMethod.LUMEN,
         "reflection_method": unreal.ReflectionMethod.LUMEN,
-    }
+    })
+    if "film_toe" in L:
+        overrides["film_toe"] = L["film_toe"]
     for k, v in overrides.items():
         s.set_editor_property(k, v)
         s.set_editor_property("override_" + k, True)
