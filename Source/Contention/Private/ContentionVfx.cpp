@@ -17,6 +17,8 @@ namespace ContentionVfx
 namespace
 {
 using simcore::CombatEventType;
+// A burning vehicle's emission rates are capped where vfx.json is read: each emission is a particle that lives seconds.
+constexpr float MaxBrewUpPerS = 30.f;
 
 float Num(const FJsonObject& O, const TCHAR* Key, float Default)
 {
@@ -204,6 +206,24 @@ bool ParseConfig(const FString& JsonText, FConfig& Out, FString& OutError)
 		if (const TSharedPtr<FJsonObject> P = Obj(*H, TEXT("armour_pen")))
 		{
 			Out.Penetration = ParsePuff(*P);
+		}
+		if (const TSharedPtr<FJsonObject> P = Obj(*H, TEXT("brew_up")))
+		{
+			// Optional (#151): the defaults stand for any key not given. Rates and times that would divide by zero or
+			// run backwards are clamped here, where the file enters.
+			FBrewUp& B = Out.BrewUp;
+			B.BurnS = FMath::Max(1.f, Num(*P, TEXT("burn_s"), B.BurnS));
+			B.FadeS = FMath::Clamp(Num(*P, TEXT("fade_s"), B.FadeS), 0.f, B.BurnS);
+			B.FlamesPerS = FMath::Clamp(Num(*P, TEXT("flames_per_s"), B.FlamesPerS), 0.f, MaxBrewUpPerS);
+			B.FlameM = FMath::Max(0.1f, Num(*P, TEXT("flame_m"), B.FlameM));
+			B.FlameLifeS = FMath::Max(0.05f, Num(*P, TEXT("flame_life_s"), B.FlameLifeS));
+			B.SmokePerS = FMath::Clamp(Num(*P, TEXT("smoke_per_s"), B.SmokePerS), 0.f, MaxBrewUpPerS);
+			B.SmokeM = FMath::Max(0.1f, Num(*P, TEXT("smoke_m"), B.SmokeM));
+			B.SmokeGrow = FMath::Max(1.f, Num(*P, TEXT("smoke_grow"), B.SmokeGrow));
+			B.SmokeLifeS = FMath::Max(0.5f, Num(*P, TEXT("smoke_life_s"), B.SmokeLifeS));
+			B.SmokeRiseMps = FMath::Max(0.f, Num(*P, TEXT("smoke_rise_mps"), B.SmokeRiseMps));
+			B.FlameColour = Colour(*P, TEXT("flame_colour"), B.FlameColour);
+			B.SmokeColour = Colour(*P, TEXT("smoke_colour"), B.SmokeColour);
 		}
 	}
 	if (const TSharedPtr<FJsonObject> B = Obj(*Root, TEXT("blasts")))
@@ -500,6 +520,51 @@ EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore::UnitDef* Targe
 		return EHitLook::Soft;
 	}
 	return FMath::Max(Weapon.kineticPen, Weapon.hePen) < Armour ? EHitLook::Bounce : EHitLook::Penetration;
+}
+
+EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, EHitLook Fallback)
+{
+	if (!Events.IsValidIndex(HitIndex) || Events[HitIndex].type != CombatEventType::Hit)
+	{
+		return Fallback;
+	}
+	const simcore::CombatEvent& H = Events[HitIndex];
+	for (int32 J = HitIndex + 1; J < Events.Num(); ++J)
+	{
+		const simcore::CombatEvent& E = Events[J];
+		if (E.shooter != H.shooter || E.target != H.target || E.weapon != H.weapon)
+		{
+			continue;
+		}
+		switch (E.type)
+		{
+		case CombatEventType::Bounce: return EHitLook::Bounce;
+		case CombatEventType::Penetration: return EHitLook::Penetration;
+		case CombatEventType::Hit: return Fallback; // the same shooter's next round: this one had no verdict
+		default: break;
+		}
+	}
+	return Fallback;
+}
+
+float BrewUpLevel(float AgeS, const FBrewUp& Look)
+{
+	if (!(AgeS >= 0.f) || AgeS >= Look.BurnS)
+	{
+		return 0.f; // NaN too
+	}
+	const float FadeFrom = Look.BurnS - Look.FadeS;
+	return AgeS <= FadeFrom ? 1.f : (Look.BurnS - AgeS) / Look.FadeS;
+}
+
+int32 BrewUpDue(float FromS, float ToS, float PerS, float Level)
+{
+	const float Rate = PerS * Level;
+	if (!(Rate > 0.f) || !(ToS > FromS) || !(FromS >= 0.f))
+	{
+		return 0;
+	}
+	return FMath::Max(0, FMath::FloorToInt32(ToS * Rate) - FMath::FloorToInt32(FromS * Rate));
 }
 
 float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, const FConfig& Config)

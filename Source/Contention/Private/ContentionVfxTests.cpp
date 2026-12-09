@@ -372,4 +372,95 @@ bool FContentionVfxDustTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxSimHitLookTest, "Contention.Vfx.SimHitLook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxSimHitLookTest::RunTest(const FString&)
+{
+	// #151: an armour hit looks as the sim ruled (its Bounce or Penetration after the Hit), not as the armour guess.
+	using T = CombatEventType;
+	const TArray<CombatEvent> Bounced = {Ev(T::Shot, 1, 9, 4), Ev(T::Hit, 1, 9, 4), Ev(T::Bounce, 1, 9, 4)};
+	TestEqual(TEXT("Hit then Bounce"), SimHitLook(Bounced, 1, EHitLook::Penetration), EHitLook::Bounce);
+	const TArray<CombatEvent> Holed = {Ev(T::Shot, 1, 9, 4), Ev(T::Hit, 1, 9, 4), Ev(T::Penetration, 1, 9, 4)};
+	TestEqual(TEXT("Hit then Penetration"), SimHitLook(Holed, 1, EHitLook::Bounce), EHitLook::Penetration);
+
+	// No verdict (a soft target, or a sim without the rules): the fallback stands.
+	const TArray<CombatEvent> Soft = {Ev(T::Shot, 1, 9, 4), Ev(T::Hit, 1, 9, 4), Ev(T::Kill, 1, 9, 4)};
+	TestEqual(TEXT("no verdict: fallback"), SimHitLook(Soft, 1, EHitLook::Soft), EHitLook::Soft);
+	TestEqual(TEXT("no verdict: the guess"), SimHitLook(Soft, 1, EHitLook::Bounce), EHitLook::Bounce);
+
+	// Another shooter's, target's or weapon's verdict is not this Hit's.
+	const TArray<CombatEvent> Others = {Ev(T::Hit, 1, 9, 4), Ev(T::Bounce, 2, 9, 4), Ev(T::Bounce, 1, 8, 4),
+		Ev(T::Bounce, 1, 9, 5), Ev(T::Penetration, 1, 9, 4)};
+	TestEqual(TEXT("skips other triples"), SimHitLook(Others, 0, EHitLook::Soft), EHitLook::Penetration);
+
+	// Two rounds from one gun at one target in a step: each Hit takes the verdict before the next Hit.
+	const TArray<CombatEvent> Two = {Ev(T::Hit, 1, 9, 4), Ev(T::Bounce, 1, 9, 4), Ev(T::Hit, 1, 9, 4),
+		Ev(T::Penetration, 1, 9, 4)};
+	TestEqual(TEXT("first round bounced"), SimHitLook(Two, 0, EHitLook::Soft), EHitLook::Bounce);
+	TestEqual(TEXT("second round went in"), SimHitLook(Two, 2, EHitLook::Soft), EHitLook::Penetration);
+	const TArray<CombatEvent> FirstBare = {Ev(T::Hit, 1, 9, 4), Ev(T::Hit, 1, 9, 4), Ev(T::Penetration, 1, 9, 4)};
+	TestEqual(TEXT("a Hit never takes the next Hit's verdict"), SimHitLook(FirstBare, 0, EHitLook::Soft), EHitLook::Soft);
+
+	// Not a Hit, or off the list: the fallback.
+	TestEqual(TEXT("a Shot's index"), SimHitLook(Bounced, 0, EHitLook::Soft), EHitLook::Soft);
+	TestEqual(TEXT("past the end"), SimHitLook(Bounced, 7, EHitLook::Soft), EHitLook::Soft);
+	TestEqual(TEXT("INDEX_NONE"), SimHitLook(Bounced, INDEX_NONE, EHitLook::Soft), EHitLook::Soft);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxBrewUpTest, "Contention.Vfx.BrewUp",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxBrewUpTest::RunTest(const FString&)
+{
+	// #151: a brewed-up vehicle burns for BurnS and dies down over the last FadeS.
+	FBrewUp Look;
+	Look.BurnS = 60.f;
+	Look.FadeS = 15.f;
+	TestEqual(TEXT("not alight yet"), BrewUpLevel(-1.f, Look), 0.f);
+	TestEqual(TEXT("at once"), BrewUpLevel(0.f, Look), 1.f);
+	TestEqual(TEXT("full until the fade"), BrewUpLevel(45.f, Look), 1.f);
+	TestEqual(TEXT("a third into the fade"), BrewUpLevel(50.f, Look), 10.f / 15.f, 1e-5f);
+	TestEqual(TEXT("out at BurnS"), BrewUpLevel(60.f, Look), 0.f);
+	TestEqual(TEXT("out after"), BrewUpLevel(300.f, Look), 0.f);
+	TestEqual(TEXT("NaN age"), BrewUpLevel(NAN, Look), 0.f);
+	Look.FadeS = 0.f; // no fade: full, then out, and no division by zero
+	TestEqual(TEXT("no fade: full to the end"), BrewUpLevel(59.9f, Look), 1.f);
+	TestEqual(TEXT("no fade: out at BurnS"), BrewUpLevel(60.f, Look), 0.f);
+
+	// Emissions: one each time rate x age passes a whole number, whatever the frame length.
+	TestEqual(TEXT("one second at 3 a second"), BrewUpDue(0.f, 1.f, 3.f, 1.f), 3);
+	TestEqual(TEXT("a 60 fps frame: usually none"), BrewUpDue(0.1f, 0.1f + 1.f / 60.f, 3.f, 1.f), 0);
+	int32 Sum = 0;
+	for (int32 Frame = 0; Frame < 600; ++Frame)
+	{
+		Sum += BrewUpDue(Frame / 60.f, (Frame + 1) / 60.f, 3.f, 1.f);
+	}
+	TestEqual(TEXT("600 frames of 1/60 s give the same 30 as one 10 s frame"), Sum, BrewUpDue(0.f, 10.f, 3.f, 1.f));
+	TestEqual(TEXT("... which is 30"), Sum, 30);
+	TestEqual(TEXT("half level: half as many"), BrewUpDue(0.f, 10.f, 3.f, 0.5f), 15);
+	TestEqual(TEXT("level 0: none"), BrewUpDue(0.f, 10.f, 3.f, 0.f), 0);
+	TestEqual(TEXT("rate 0: none"), BrewUpDue(0.f, 10.f, 0.f, 1.f), 0);
+	TestEqual(TEXT("time going backwards: none"), BrewUpDue(5.f, 4.f, 3.f, 1.f), 0);
+	TestEqual(TEXT("before it is alight: none"), BrewUpDue(-2.f, 1.f, 3.f, 1.f), 0);
+
+	// vfx.json hits.brew_up is optional; given, its numbers are clamped where they enter.
+	FConfig Config;
+	FString Error;
+	TestTrue(TEXT("no brew_up block parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {}}"), Config, Error));
+	TestEqual(TEXT("default burn"), Config.BrewUp.BurnS, FBrewUp().BurnS);
+	TestTrue(TEXT("a brew_up block parses"),
+		ParseConfig(TEXT("{\"weapon_classes\": {}, \"weapons\": {}, \"hits\": {\"brew_up\": {\"burn_s\": 40, \"fade_s\": 90, "
+						 "\"smoke_per_s\": 1000, \"flames_per_s\": -3, \"smoke_life_s\": 0}}}"),
+			Config, Error));
+	TestEqual(TEXT("burn_s read"), Config.BrewUp.BurnS, 40.f);
+	TestEqual(TEXT("fade_s clamped to burn_s"), Config.BrewUp.FadeS, 40.f);
+	TestEqual(TEXT("smoke_per_s capped"), Config.BrewUp.SmokePerS, 30.f);
+	TestEqual(TEXT("flames_per_s not negative"), Config.BrewUp.FlamesPerS, 0.f);
+	TestTrue(TEXT("smoke_life_s kept positive"), Config.BrewUp.SmokeLifeS > 0.f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

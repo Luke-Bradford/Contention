@@ -76,6 +76,24 @@ struct FBlast
 	float ShakeS = 0.5f;
 };
 
+// A brewed-up vehicle (#151, vehicles.md 8.5 fate brewed_up): flames at the hull and a column of dark smoke for BurnS,
+// dying down over the last FadeS. vfx.json -> hits.brew_up when the design lane adds it; these defaults until then.
+struct FBrewUp
+{
+	float BurnS = 60.f;
+	float FadeS = 15.f;
+	float FlamesPerS = 10.f;
+	float FlameM = 3.f;       // a flame's size at birth
+	float FlameLifeS = 0.6f;
+	float SmokePerS = 3.f;
+	float SmokeM = 3.f;        // a smoke puff's size at birth; it grows to SmokeGrow times this
+	float SmokeGrow = 3.5f;
+	float SmokeLifeS = 9.f;
+	float SmokeRiseMps = 4.5f; // the column stands about SmokeLifeS x this tall
+	FLinearColor FlameColour = FLinearColor(1.f, 0.45f, 0.12f);
+	FLinearColor SmokeColour = FLinearColor(0.035f, 0.033f, 0.03f);
+};
+
 // vfx.json -> smoke.<source> (6)
 struct FSmokeLook
 {
@@ -92,6 +110,7 @@ struct FConfig
 	TMap<FString, FLinearColor> TracerColours; // faction id -> colour
 	TMap<FString, FPuffLook> Surfaces;
 	FPuffLook Soft, Bounce, Penetration;
+	FBrewUp BrewUp;
 	TMap<FString, FBlast> Blasts; // he weapon id -> blast
 	TMap<FString, FSmokeLook> Smoke; // grenade, discharger, mortar_81, mortar_120
 	// camera
@@ -200,8 +219,23 @@ CONTENTION_API FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVe
 CONTENTION_API FString SurfaceAt(const simcore::GameplayGrid* Grid, FVector2f Metres);
 
 enum class EHitLook : uint8 { Soft, Bounce, Penetration };
-// 4.2 until #149: a soldier with no front armour (or no unit) is soft; else pen = max(ke, he) < armour -> bounce.
+// 4.2 without the sim's verdict (SimHitLook's fallback): a soldier with no front armour (or no unit) is soft; else
+// pen = max(ke, he) < armour -> bounce.
 CONTENTION_API EHitLook HitLook(const simcore::WeaponDef& Weapon, const simcore::UnitDef* Target);
+
+// 4.2 with the sim's own verdict (#149, vehicles.md 8.4): the Bounce or Penetration event that follows the Hit at
+// HitIndex in its step (same shooter, target and weapon, before that triple's next Hit). Fallback when there is none
+// (a soft target, or a sim without the vehicle damage rules), or when HitIndex is not a Hit.
+CONTENTION_API EHitLook SimHitLook(TConstArrayView<simcore::CombatEvent> Events, int32 HitIndex, EHitLook Fallback);
+
+// --- #151: a brewed-up vehicle's fire ---
+// How strongly it burns AgeS seconds after it brewed up: 0 before 0 and from BurnS on, 1 until BurnS - FadeS, falling
+// linearly between. Flames and smoke are emitted at their rate times this.
+CONTENTION_API float BrewUpLevel(float AgeS, const FBrewUp& Look);
+// How many emissions fall due between ages FromS (exclusive) and ToS (inclusive) at PerS a second, when the fire
+// burns at Level: one each time Level x PerS x age passes a whole number. 0 for a rate, level or interval that is not
+// positive.
+CONTENTION_API int32 BrewUpDue(float FromS, float ToS, float PerS, float Level);
 
 // --- 5.2: camera shake ---
 // A = shake * max(0, 1 - D / radius)^2 * H(h), with H 1 at or below shake_full_below_m and 0 at or above

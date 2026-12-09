@@ -4,8 +4,8 @@
 // MatchEnded events; it decides nothing (CLAUDE.md rule 3). The formatting rules are in ContentionHudModel.h, tested on
 // their own (T-HUD-9 and Contention.Hud.Points / Banner).
 //
-// The toasts here are the point toasts only, newest on top; the full feed (other events, x2 merging, Space jump) is
-// #140, which takes these over.
+// The toasts here are the point toasts and the vehicle damage lines (#151: VehicleDamaged, CrewBailed), newest on top;
+// the full feed (other events, x2 merging, Space jump) is #140, which takes these over.
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -147,6 +147,14 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		}
 	}
 	const TArray<simcore::CombatEvent> Events = Sim.ConsumeMatchEvents();
+	// Vehicle damage (#151) first: it needs no victory block.
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type == simcore::CombatEventType::VehicleDamaged || E.type == simcore::CombatEventType::CrewBailed)
+		{
+			TakeVehicleEvent(Sim, E, Now);
+		}
+	}
 	const simcore::VictoryConfig* V = World.victory();
 	if (!V)
 	{
@@ -177,12 +185,47 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		const FPointToast T = E.type == simcore::CombatEventType::PointCaptured
 			? CapturedToast(PointName(*V, E.point), bOurs)
 			: NeutralisedToast(PointName(*V, E.point), bOurs);
-		Toasts.Insert({T.Text, T.bGoodForUs ? OwnColour : EnemyColour, Now}, 0);
+		PushFeedLine(Toasts, {T.Text, T.bGoodForUs ? OwnColour : EnemyColour, Now}, HudSettings->MaxToasts);
 	}
-	if (Toasts.Num() > HudSettings->MaxToasts)
+}
+
+void AContentionHUD::TakeVehicleEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& E, float Now)
+{
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	if (E.target >= World.soldierCount())
 	{
-		Toasts.SetNum(HudSettings->MaxToasts); // the oldest go
+		return;
 	}
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const bool bOurs = World.soldierOwner(E.target) == Local;
+	// An enemy vehicle's damage is news only while we see the vehicle (hud.md 8: nothing about what is not spotted).
+	if (!bOurs && !ContentionFog::IsShown(World, Sim.GetFog(), Local, E.target))
+	{
+		return;
+	}
+	FString Who;
+	if (bOurs)
+	{
+		const int32 Squad = static_cast<int32>(World.soldierSquad(E.target));
+		Who = Names.IsValidIndex(Squad) ? Names[Squad].Name : FString(TEXT("Vehicle"));
+	}
+	else
+	{
+		const uint32 Type = World.soldierUnitType(E.target);
+		Who = EnemyVehicleWord(Data && Type < Data->units.size() ? Data->units[Type].unitClass : simcore::UnitClass::Truck);
+	}
+	const TOptional<FPointToast> T = E.type == simcore::CombatEventType::VehicleDamaged
+		? VehicleDamageToast(Who, E.outcome, bOurs)
+		: CrewLostToast(Who, E.survived, bOurs);
+	if (!T)
+	{
+		return;
+	}
+	// Good for us in our colour, bad in the enemy's, as the point toasts; white for a spectator.
+	const int32 Own = LocalSide(World);
+	const FLinearColor Colour = Own == INDEX_NONE ? White : SideColour(World, T->bGoodForUs ? Own : 1 - Own);
+	PushFeedLine(Toasts, {T->Text, Colour, Now}, HudSettings->MaxToasts);
 }
 
 void AContentionHUD::DrawPointMarkers(const UContentionSimSubsystem& Sim)
@@ -408,13 +451,13 @@ void AContentionHUD::DrawTopBar(const simcore::World& World)
 
 void AContentionHUD::DrawToasts()
 {
-	// hud.md 9.2 (point toasts only; #140 builds the feed): left edge, under the top bar, newest on top; each lasts
-	// ToastSeconds of real time, fading over the last ToastFadeSeconds.
+	// hud.md 9.2 (point toasts and vehicle damage lines; #140 builds the rest of the feed): left edge, under the top
+	// bar, newest on top; each lasts ToastSeconds of real time, fading over the last ToastFadeSeconds.
 	const float Now = GetWorld()->GetRealTimeSeconds();
-	Toasts.RemoveAll([this, Now](const FToast& T) { return Now - T.BornSeconds >= HudSettings->ToastSeconds; });
+	Toasts.RemoveAll([this, Now](const FFeedLine& T) { return Now - T.BornSeconds >= HudSettings->ToastSeconds; });
 	const FVector2D Size(Px(HudSettings->ToastPixels.X), Px(HudSettings->ToastPixels.Y));
 	float Y = Px(HudSettings->ToastTopPixels);
-	for (const FToast& T : Toasts)
+	for (const FFeedLine& T : Toasts)
 	{
 		const float Left = HudSettings->ToastSeconds - (Now - T.BornSeconds);
 		const float Alpha = HudSettings->ToastFadeSeconds > 0.f ? FMath::Clamp(Left / HudSettings->ToastFadeSeconds, 0.f, 1.f) : 1.f;
