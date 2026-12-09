@@ -478,6 +478,22 @@ void World::apply(const Command& cmd) {
         if (hasLivingMember(squads_[cmd.squad])) dropOrder(cmd);
         return;
     }
+    // orders.md 6.2 (#121): the broken filter runs after the ownership check and before every other rule.
+    switch (brokenFilter(cmd)) {
+    case BrokenOrder::Pass:
+        break;
+    case BrokenOrder::Drop:
+        return dropOrder(cmd);
+    case BrokenOrder::Run: { // a Move that keeps the squad running: always fast (6.2), and a run
+        Command run = cmd;
+        run.pace = MovePace::Fast;
+        return applyFiltered(run);
+    }
+    }
+    applyFiltered(cmd);
+}
+
+void World::applyFiltered(const Command& cmd) {
     // transport.md 4.3 (#400): orders to a squad that is mounting, aboard or dismounting.
     if (transportOrder(cmd)) return;
     // engineers.md 4.1 (#448): these orders cancel a running breach (no event, no charge spent) and then run
@@ -531,8 +547,10 @@ void World::apply(const Command& cmd) {
             }
             cancelApproach(s);
             squads_[cmd.squad].pace = cmd.pace;
-            squads_[cmd.squad].fallingBack = false; // orders.md 6: a Move ends a fall-back
-            endMission(squads_[cmd.squad], true);   // indirect-fire.md 3.1: the tube moved
+            // orders.md 6: a Move ends a fall-back; 6.2: but a broken squad's Move is a run (the filter made
+            // it fast).
+            squads_[cmd.squad].fallingBack = s.broken;
+            endMission(squads_[cmd.squad], true); // indirect-fire.md 3.1: the tube moved
             orderMove(cmd.squad, cmd.target, cmd.formation);
         }
         break;
@@ -615,6 +633,38 @@ void World::apply(const Command& cmd) {
     }
 }
 
+// orders.md 6.2 (#121): the one place that decides what a broken squad's player orders do. Rule B (the
+// recommended default, pending the PO's taste call): FallBack, SetFireMode and a Move that does not go toward
+// the threat pass (the Move as a run); Stop, Engage and Face are dropped, and so is a Move toward the threat.
+// Rule A (drop every order) or rule C (obey every order) is a change of this function alone: A returns Drop
+// for every type in the switch that is not already refused elsewhere, C returns Pass everywhere. Orders that
+// refuse a broken squad themselves (Garrison, Mount, Breach, Smoke, FireMission) are not listed, and
+// Dismount and SpawnSquad do not concern it. Silent cases stay silent: another player's squad, a squad with
+// no living member, an out-of-range pace (orders.md 7) and a Move with an unusable point (apply() refused
+// that one first).
+World::BrokenOrder World::brokenFilter(const Command& cmd) const {
+    if (cmd.squad >= squads_.size()) return BrokenOrder::Pass;
+    const Squad& s = squads_[cmd.squad];
+    if (!s.broken || s.owner != cmd.player || !rules_) return BrokenOrder::Pass;
+    const std::optional<Vec2> centroid = centroidOf(s);
+    if (!centroid) return BrokenOrder::Pass;
+    switch (cmd.type) {
+    case CommandType::Move: {
+        if (static_cast<std::size_t>(cmd.pace) >= kMovePaceCount) return BrokenOrder::Pass;
+        // Toward the threat: strictly closer to it than the centroid is.
+        const bool toward =
+            s.hasRunFrom && lengthSq(cmd.target - s.runFrom) < lengthSq(*centroid - s.runFrom);
+        return toward ? BrokenOrder::Drop : BrokenOrder::Run;
+    }
+    case CommandType::Stop:
+    case CommandType::Engage:
+    case CommandType::Face:
+        return BrokenOrder::Drop;
+    default: // FallBack, SetFireMode, and the orders that decide for themselves
+        return BrokenOrder::Pass;
+    }
+}
+
 // orders.md 5. Validity first (OrderDropped): a finite point inside the map (any finite point without a
 // grid) more than arriveRadius from the leader, and not for a wheeled vehicle. Then the squad halts where it
 // stands (Stop's halt: a fall-back ends, a vehicle starts braking) and turns:
@@ -663,14 +713,14 @@ void World::orderFace(const Command& cmd) {
 // orders.md 6: run fallback_m (the broken fall-back's distance) from the centroid directly away from the
 // threat, as a Move in the current formation at pace fast, with the focus cleared. Threat rule 2 (the
 // nearest spotted enemy ground soldier); with none, or one exactly on the centroid, away from the heading.
-// Rule 1 (the most suppressed member's lastThreat) joins with #121. orderMove() clamps the destination into
-// the map and paths it; if that fails (MoveFailed), stopSquad() clears fallingBack again.
+// Rule 1 (fallBackThreat()) is the most suppressed member's lastThreat. orderMove() clamps the destination
+// into the map and paths it; if that fails (MoveFailed), stopSquad() clears fallingBack again.
 void World::orderFallBack(const Command& cmd) {
     Squad& s = squads_[cmd.squad];
     const std::optional<Vec2> centroid = centroidOf(s);
     if (!centroid) return; // nobody left to run
     if (!rules_) return dropOrder(cmd);
-    const Vec2 point = fallBackPoint(s, *centroid, std::nullopt);
+    const Vec2 point = fallBackPoint(s, *centroid, fallBackThreat(s));
     if (hasInside(s)) // buildings.md 6.4: out first; the run's point is fixed now
         return startExit(cmd.squad, ExitOrder::FallBack, clampToMap(point), MovePace::Fast, s.formation);
     cancelApproach(s);
@@ -678,6 +728,18 @@ void World::orderFallBack(const Command& cmd) {
     s.focusSquad = kNoSquad;
     s.fallingBack = true;
     orderMove(cmd.squad, point, s.formation);
+}
+
+// orders.md 6 threat rule 1: the lastThreat of the living member with the highest suppression value that has
+// one (ties: the lower index); while broken, the runFrom the squad broke from (6.2) comes first. nullopt if
+// none: the caller falls to rule 2.
+std::optional<Vec2> World::fallBackThreat(const Squad& s) const {
+    if (s.broken && s.hasRunFrom) return s.runFrom;
+    std::uint32_t top = kNoSoldier;
+    for (const auto m : s.members)
+        if (hp_[m] > 0 && hasThreat_[m] && (top == kNoSoldier || supp_[m] > supp_[top])) top = m;
+    if (top == kNoSoldier) return std::nullopt;
+    return Vec2{threatX_[top], threatY_[top]};
 }
 
 Vec2 World::fallBackPoint(const Squad& s, Vec2 centroid, std::optional<Vec2> threat) const {
@@ -753,7 +815,9 @@ void World::dropOrder(const Command& cmd) {
 
 const PaceRule* World::paceRule(const Squad& s) const {
     if (!rules_) return nullptr;
-    return &rules_->pace(s.broken ? MovePace::Normal : s.pace);
+    // orders.md 6.2: a broken squad moves by the Fast rule, read here, not stored: the break's own run leaves
+    // Squad::pace as ordered (only a player's Move while broken sets it, to Fast).
+    return &rules_->pace(s.broken ? MovePace::Fast : s.pace);
 }
 
 void World::stopSquad(std::uint32_t squadIndex) {
@@ -1905,7 +1969,7 @@ bool World::inContact(const Squad& s) const {
 }
 
 // orders.md 3 rule 4, in squad order: a moving squad whose pace halts on contact stops as if it got Stop.
-// A broken squad runs at Normal (paceRule), so it never halts here.
+// A broken squad runs at Fast (paceRule), so it never halts here.
 void World::haltOnContact() {
     if (!rules_) return;
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
@@ -2220,7 +2284,10 @@ void World::fallBack(std::uint32_t si) {
     // coming out.
     if (s.mountState == MountState::Dismounting)
         return startDismount(si, ExitOrder::Run, clampToMap(point), s.pace, s.formation, kNoSquad);
-    // orderMove() clamps the destination into the map's edge cell centres and paths it (#143).
+    // orderMove() clamps the destination into the map's edge cell centres and paths it (#143). orders.md 6.2:
+    // the break's run is the fall-back (fast through paceRule(), no fire, speed exemption); a failed path
+    // ends it (stopSquad() clears fallingBack).
+    squads_[si].fallingBack = true;
     orderMove(si, point, s.formation);
 }
 

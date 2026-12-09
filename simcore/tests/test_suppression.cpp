@@ -271,8 +271,8 @@ TEST_CASE("suppression: T-SUP-3 a squad at 85 breaks, stops firing, runs west an
                 CHECK(w.soldierTarget(i) == kNoTarget);
         }
     }
-    // Full speed while broken, though pinned: the leader walks 1.6 m/s / 20 a tick (pinned would be 0.2 x).
-    CHECK(length(at11 - at10) == doctest::Approx(1.6 / 20));
+    // Fast while broken, though pinned: the leader runs 2.4 m/s / 20 a tick (pinned would be 0.2 x).
+    CHECK(length(at11 - at10) == doctest::Approx(2.4 / 20));
     // 85 -> below 40: 0.2 a tick from tick 41, 0.4 from tick 161: about tick 214.
     CHECK(rallied > 200);
     CHECK(rallied < 230);
