@@ -289,15 +289,19 @@ struct FVehicleMarks
 	bool bImmobilised = false;
 	bool bDisarmed = false;
 	int32 ShakenTicks = 0; // sim steps of shaken left, 0 = not shaken
+	int32 MissileTicks = 0; // sim steps until the missile the crew was warned of arrives (#388), 0 = no warning
 
-	bool Any() const { return bImmobilised || bDisarmed || ShakenTicks > 0; }
+	bool Any() const { return bImmobilised || bDisarmed || ShakenTicks > 0 || MissileTicks > 0; }
 };
 // Steps of shaken left at step Now for a vehicle whose soldierShakenUntil() is Until (0 = never shaken): the sim's
 // rule is "shaken while tick < shakenUntil".
 CONTENTION_API int32 ShakenTicksLeft(uint32 Now, uint32 Until);
-// The selection card's state line for a vehicle: "Immobilised", "Gun out", "Shaken 7 s" (seconds rounded up), joined
-// with " · " in that order; empty with no marks.
+// The selection card's state line for a vehicle: "Missile 4 s", "Immobilised", "Gun out", "Shaken 7 s" (seconds
+// rounded up), joined with " · " in that order; empty with no marks.
 CONTENTION_API FString VehicleMarksText(const FVehicleMarks& Marks);
+// Whether a warning sign that flashes at PulseHz is lit at RealSeconds: on for the first half of each period (the
+// broken squad's flash, hud.md 5.2). Never lit for a rate that is not positive.
+CONTENTION_API bool WarningLit(float RealSeconds, float PulseHz);
 // The feed line for a VehicleDamaged outcome: "Tracks hit" (mobility), "Main gun knocked out" (firepower), "Crew
 // shaken", "Knocked out", "Brewed up"; empty for no_effect or a value outside the enum.
 CONTENTION_API FString VehicleDamageLine(simcore::VehicleOutcome Outcome);

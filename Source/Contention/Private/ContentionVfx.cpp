@@ -372,7 +372,7 @@ TArray<FString> UnmappedWeapons(const FConfig& Config, const simcore::DataTables
 	return Out;
 }
 
-FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events)
+FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events, const TFunction<bool(uint32 Weapon)>& IsMissile)
 {
 	const int32 N = Events.Num();
 	FStepPairing P;
@@ -417,6 +417,11 @@ FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events)
 		{
 			continue;
 		}
+		if (IsMissile && IsMissile(S.weapon))
+		{
+			P.Outcome[I] = EOutcome::Missile; // its Hit, CoverHit or MissileLost comes on its impact tick
+			continue;
+		}
 		// Cover: the first unclaimed CoverHit after the Shot (simcore pushes it right after its Shot).
 		if (Claim(I, I + 1, [&](const simcore::CombatEvent& E, int32) {
 				return E.type == CombatEventType::CoverHit && E.shooter == S.shooter && E.target == S.target;
@@ -458,6 +463,18 @@ bool DrawsTracer(const FWeaponClass& Class, int32 ShotCounter)
 float ArrivalTime(const FWeaponClass& Class, float DistanceM)
 {
 	return FMath::Max(0.f, FMath::Min(DistanceM / FMath::Max(1.f, Class.SpeedMps), Class.MaxFlightS));
+}
+
+float MissileFlightSeconds(uint32 LaunchTick, uint32 ImpactTick, uint32 TicksPerSecond)
+{
+	return ImpactTick > LaunchTick ? static_cast<float>(ImpactTick - LaunchTick) / static_cast<float>(FMath::Max(1u, TicksPerSecond)) : 0.f;
+}
+
+FVector2f MissileVeerPoint(FRandomStream& Random, FVector2f Target)
+{
+	const float Angle = Random.FRandRange(0.f, 2.f * PI);
+	const float Distance = Random.FRandRange(MissileVeerMinM, MissileVeerMaxM);
+	return Target + FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * Distance;
 }
 
 FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale, float RangeM)

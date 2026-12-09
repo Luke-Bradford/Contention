@@ -85,6 +85,12 @@ private:
 		FLinearColor Colour = FLinearColor::White;
 		bool bStatic = false; // the whole From-To segment at once (unseen streak)
 		uint32 Effect = 0;
+		// A guided missile in flight (#388): To follows the target every frame until the sim resolves the missile
+		// (bResolved), and a smoke trail is laid behind the head (TrailA: the fraction of the flight trailed so far).
+		bool bMissile = false;
+		bool bResolved = false;
+		uint32 Shooter = 0, Target = 0, Weapon = 0, ImpactTick = 0;
+		float TrailA = 0.f;
 	};
 
 	struct FLight
@@ -156,6 +162,14 @@ private:
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// Guided missiles (#388). The Shot is the launch (PresentStep makes the flying missile, timed by the sim's own impact
+	// tick); the sim's Hit, CoverHit or MissileLost on that tick ends it (EndMissile, from PresentStep), and one that
+	// vanishes from World::missiles() with no event of its own missed (ExpireMissiles, every frame).
+	void EndMissile(int32 TracerIndex, const FVector& End, float Now);
+	void VeerMissile(FTracer& T, FVector2f Target2, float Now, uint32 Seed, const ContentionVfx::FWeaponClass& Class);
+	void ExpireMissiles(float Now);
+	void TrailMissiles(float Now);
+	FVector AimPoint(uint32 Shooter, uint32 Target, FVector2f* OutEnd2 = nullptr) const;
 	// This frame's flames and smoke for every burning vehicle; burnt-out ones are dropped.
 	void EmitBurning(float Now);
 	void Sparks(const FVector& At, int32 Count, float SpeedCm, float SizeCm, float Time, uint32 Effect, FRandomStream& R);
@@ -207,4 +221,6 @@ private:
 	int32 NumTracers = 0, NumFlashes = 0, NumImpacts = 0, NumBlasts = 0, NumDropped = 0, PeakParticles = 0, PeakClouds = 0;
 	// Vehicle damage (#151): armour hits drawn by the sim's own verdict, and vehicles set burning.
 	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0;
+	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
+	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
 };

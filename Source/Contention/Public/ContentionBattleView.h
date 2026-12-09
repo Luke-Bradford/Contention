@@ -65,6 +65,10 @@ public:
 	// Where the fighting is: the centre of where shots landed in the last few seconds; before contact, the
 	// centre of side 0's living soldiers. World space, cm. False if there is nothing to look at.
 	bool GetActionFocus(FVector& Out) const;
+	// Launch warning (#388, vehicles.md 10.6): sim steps left before the missile the sim warned this own vehicle of
+	// arrives (its impact tick), 0 when the soldier has no warning. From the sim's MissileWarning events, never counted by
+	// the HUD itself.
+	int32 GetMissileWarningTicks(uint32 Soldier, uint32 NowTick) const;
 	// Centre of a side's living soldiers (world space, cm). False if it has none (or the battle is not drawn).
 	bool GetSideCentre(int32 Side, FVector& Out) const;
 	// Where a soldier is drawn this frame: feet on the ground, interpolated between sim ticks (world space, cm). False
@@ -192,6 +196,8 @@ private:
 	float StartTime = 0.f;
 	struct FShotMark { float Time; FVector Where; };
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera
+	struct FMissileWarning { uint32 Target; uint32 ImpactTick; };
+	TArray<FMissileWarning> MissileWarnings; // own vehicles warned of a missile in flight (#388)
 	FString CaptureDir;
 	float CaptureSeconds = 0.f; // 0 = run until closed
 	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames

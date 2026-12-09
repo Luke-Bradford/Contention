@@ -188,6 +188,7 @@ enum class EOutcome : uint8
 	DirectHe, // an Impact, not indirect, with the same shooter and weapon
 	Hit,      // a Hit with the same shooter, target and weapon that is not a blast victim
 	Miss,
+	Missile,  // #388: the launch of a guided missile; it ends on a later tick, so it claims nothing in this step
 };
 
 struct FStepPairing
@@ -199,7 +200,10 @@ struct FStepPairing
 
 // Pairs every Shot of ONE step with its outcome, scanning the whole list (2: the order differs by delivery; an
 // indirect round's blast Hits come before its Impact). Each CoverHit, direct Impact and Hit ends at most one Shot.
-CONTENTION_API FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events);
+// IsMissile (#388) says whether a weapon index is a guided missile: its Shot is a launch (EOutcome::Missile), not a
+// Shot with a miss, and the Hit that ends it comes on a later tick.
+CONTENTION_API FStepPairing PairStep(TConstArrayView<simcore::CombatEvent> Events,
+	const TFunction<bool(uint32 Weapon)>& IsMissile = TFunction<bool(uint32 Weapon)>());
 
 // The cosmetic randomness of one event: seeded with HashCombine(step, event index). The same replay looks the same.
 CONTENTION_API FRandomStream CosmeticStream(uint32 Step, int32 EventIndex);
@@ -212,6 +216,18 @@ CONTENTION_API float ArrivalTime(const FWeaponClass& Class, float DistanceM);
 // The miss point M of a Shot from S at T (2.2), 2D sim metres; RangeM is the weapon's range (weapons.csv).
 CONTENTION_API FVector2f MissPoint(FRandomStream& Random, FVector2f Shooter, FVector2f Target, float ImpactScale,
 	float RangeM);
+
+// --- #388: guided missiles (vehicles.md 10.5, 10.6) ---
+// How long a missile launched on LaunchTick flies before the sim resolves it on ImpactTick, in seconds: the sim's own
+// flight time (World::missiles()), not the weapon class's cap (3 above). Never negative.
+CONTENTION_API float MissileFlightSeconds(uint32 LaunchTick, uint32 ImpactTick, uint32 TicksPerSecond);
+// A missile the sim lost (MissileLost) or that missed (it simply vanishes from World::missiles()) is shown veering off
+// at the last moment and striking the ground this far from its target: between MissileVeerMinM and MissileVeerMaxM, in a
+// cosmetic random direction, over MissileVeerSeconds. Cosmetic only (CLAUDE.md rule 3): the sim already decided.
+inline constexpr float MissileVeerMinM = 12.f;
+inline constexpr float MissileVeerMaxM = 35.f;
+inline constexpr float MissileVeerSeconds = 0.4f;
+CONTENTION_API FVector2f MissileVeerPoint(FRandomStream& Random, FVector2f Target);
 
 // --- 4: impacts ---
 // The surface name at a 2D point (4.1): the cell's feature if it has one, else its terrain class. Empty when the

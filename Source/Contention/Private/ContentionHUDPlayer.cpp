@@ -42,12 +42,13 @@ constexpr float CardRowPixels = 18.f;  // one text row on the big card
 constexpr float SmallPadPixels = 6.f;  // small-card and summary padding, key-label gap
 constexpr float ColumnGapPixels = 12.f; // between text columns on a line
 constexpr int32 VehicleMarksTestShakenTicks = 140; // Contention.HudVehicleMarksTest: "Shaken 7 s"
+constexpr int32 VehicleMarksTestMissileTicks = 80;  // and "Missile 4 s"
 constexpr float VehicleMarkGapPixels = 5.f; // between a vehicle's damage signs (#151)
 
 // Look-dev only, as Contention.VfxTest is for the effects: which outcome a tank gets is the sim's roll, so a staged
 // fight cannot promise all three signs in one frame. Nothing reads this but the drawing below.
 TAutoConsoleVariable<int32> CVarVehicleMarksTest(TEXT("Contention.HudVehicleMarksTest"), 0,
-	TEXT("1: draw every vehicle damage sign (immobilised, gun out, shaken) on every own living vehicle, whatever the sim "
+	TEXT("1: draw every vehicle damage sign (missile warning, immobilised, gun out, shaken) on every own living vehicle, whatever the sim "
 		 "says, to check how they look. 0 (default): the sim's state."));
 
 FLinearColor Lin(const FColor& C)
@@ -101,7 +102,7 @@ struct AContentionHUD::FSquadView
 	int32 Living = 0;
 	int32 Total = 0;
 	float HpFraction = 1.f;  // vehicles: soldierHp / units.csv hp
-	FVehicleMarks Marks;     // own living vehicles: immobilised, gun out, shaken (#151)
+	FVehicleMarks Marks;     // own living vehicles: immobilised, gun out, shaken (#151); missile warned (#388)
 	FStateCounts Counts;
 	ESquadState State = ESquadState::Ok;
 	FOrderInputs Order;
@@ -285,10 +286,11 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		{
 			// The sim's own state (vehicles.md 8.5), read every frame: nothing is counted from the events.
 			const uint32 M = S.members[0];
-			V.Marks = {World.soldierImmobilised(M), World.soldierDisarmed(M), ShakenTicksLeft(Now, World.soldierShakenUntil(M))};
+			V.Marks = {World.soldierImmobilised(M), World.soldierDisarmed(M), ShakenTicksLeft(Now, World.soldierShakenUntil(M)),
+				View->GetMissileWarningTicks(M, Now)};
 			if (CVarVehicleMarksTest.GetValueOnGameThread() != 0)
 			{
-				V.Marks = {true, true, VehicleMarksTestShakenTicks};
+				V.Marks = {true, true, VehicleMarksTestShakenTicks, VehicleMarksTestMissileTicks};
 			}
 		}
 		V.State = SquadState(S.broken, V.Counts);
@@ -634,7 +636,8 @@ void AContentionHUD::DrawVehicleMarks(const FVehicleMarks& Marks, FVector2D Bott
 	const float Size = Px(HudSettings->StateGlyphPixels);
 	const float Gap = Px(VehicleMarkGapPixels);
 	const float T = FMath::Max(1.5f, Px(2.f));
-	const int32 Count = (Marks.bImmobilised ? 1 : 0) + (Marks.bDisarmed ? 1 : 0) + (Marks.ShakenTicks > 0 ? 1 : 0);
+	const int32 Count = (Marks.MissileTicks > 0 ? 1 : 0) + (Marks.bImmobilised ? 1 : 0) + (Marks.bDisarmed ? 1 : 0)
+		+ (Marks.ShakenTicks > 0 ? 1 : 0);
 	float X = BottomCentre.X - (Count * Size + (Count - 1) * Gap) * 0.5f; // left edge of the next sign
 	const float Bottom = BottomCentre.Y;
 	const float Top = Bottom - Size;
@@ -644,6 +647,19 @@ void AContentionHUD::DrawVehicleMarks(const FVehicleMarks& Marks, FVector2D Bott
 		DrawRect(WithAlpha(Lin(HudSettings->PanelColour), 0.85f), X - 2.f, Top - 2.f, Size + 4.f, Size + 4.f);
 	};
 	auto Strike = [&] { DrawLine(X, Bottom, X + Size, Top, Lost, T); };
+	if (Marks.MissileTicks > 0)
+	{
+		// The launch warning (#388, vehicles.md 10.6): an alarm triangle that pulses while the missile is in the air, the
+		// way a broken squad's does. The card says how many seconds are left.
+		Plate();
+		const bool bOn = WarningLit(GetWorld()->GetRealTimeSeconds(), HudSettings->BrokenFlashHz);
+		FCanvasTriangleItem Tri(FVector2D(X, Bottom), FVector2D(X + Size, Bottom), FVector2D(X + Size * 0.5f, Top), GWhiteTexture);
+		Tri.SetColor(bOn ? Lost : WithAlpha(Lost, 0.45f));
+		Canvas->DrawItem(Tri);
+		const FVector2D Bang = TextSizePx(TEXT("!"), HudSettings->TextPixels);
+		DrawTextPx(TEXT("!"), X + (Size - Bang.X) * 0.5f, Bottom - Bang.Y - Size * 0.05f, HudSettings->TextPixels, White);
+		X += Size + Gap;
+	}
 	if (Marks.bImmobilised)
 	{
 		// A track seen from the side: a long loop with its wheels, struck out.

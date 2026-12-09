@@ -414,6 +414,18 @@ bool FContentionHudVehicleDamageTest::RunTest(const FString&)
 	TestEqual(TEXT("all three, in order"), VehicleMarksText({true, true, 140}),
 		FString(TEXT("Immobilised · Gun out · Shaken 7 s")));
 	TestTrue(TEXT("shaken alone is a mark"), FVehicleMarks{false, false, 5}.Any());
+	// #388: the launch warning, first in the line, seconds rounded up; a mark of its own.
+	TestEqual(TEXT("missile warning, 80 steps"), VehicleMarksText({false, false, 0, 80}), FString(TEXT("Missile 4 s")));
+	TestEqual(TEXT("missile warning, 1 step rounds up"), VehicleMarksText({false, false, 0, 1}), FString(TEXT("Missile 1 s")));
+	TestEqual(TEXT("missile warning leads the line"), VehicleMarksText({true, false, 0, 21}),
+		FString(TEXT("Missile 2 s · Immobilised")));
+	TestTrue(TEXT("a missile warning alone is a mark"), FVehicleMarks{false, false, 0, 5}.Any());
+	TestFalse(TEXT("no warning left is no mark"), FVehicleMarks{false, false, 0, 0}.Any());
+	// The sign flashes like a broken squad's: lit for the first half of each period.
+	TestTrue(TEXT("lit at the start of a period"), WarningLit(0.f, 2.f));
+	TestFalse(TEXT("dark in the second half"), WarningLit(0.3f, 2.f));
+	TestTrue(TEXT("lit again next period"), WarningLit(0.5f, 2.f));
+	TestFalse(TEXT("a zero rate never lights"), WarningLit(0.f, 0.f));
 
 	// Feed lines (the issue's wording), one per outcome; none for no_effect.
 	TestEqual(TEXT("mobility"), VehicleDamageLine(VehicleOutcome::Mobility), FString(TEXT("Tracks hit")));
