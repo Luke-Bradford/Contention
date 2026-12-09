@@ -88,6 +88,19 @@ struct WeaponDef {
     Scalar damage = 0;
 };
 
+// How a chassis drives: one row of data/mobility.csv (vehicles.md 2.1, #97; DataTables::chassis; the mover is
+// vehicle.h), with maxSpeed filled in per unit from its speed_offroad_kmh.
+struct ChassisParams {
+    Scalar maxSpeed = 0;      // metres per second, forward
+    Scalar accel = 0;         // metres per second squared
+    Scalar decel = 0;         // metres per second squared (braking)
+    Scalar turnRate = 0;      // tracked: radians per second the hull yaws, at any speed including 0
+    Scalar minTurnRadius = 0; // wheeled: metres, yaw rate = speed / radius. 0 = tracked (uses turnRate)
+    // Tracked only: pivot in place when the cosine of the angle to the goal is below this
+    // (0.7071 = more than 45 degrees off the nose).
+    Scalar pivotCos = Scalar(0.7071);
+};
+
 // #96: the most soldiers one squad may have. units.csv's size is 1..this (the schema stops at 16; tests
 // build bigger crowds), and a SpawnSquad command asking for more is ignored (world.h). The same on every
 // peer, so the refusal is deterministic. An engine limit, not a balance number.
@@ -103,6 +116,11 @@ struct UnitDef {
     Scalar hp = 0;
     Scalar speedRoadKmh = 0;
     Scalar speedOffroadKmh = 0;
+    // units.csv `mobility` (vehicles.md 2.2, #97): foot, wheeled or tracked use the grid and that row of
+    // mobility.csv; nullopt is `air`, not a ground mover (no Mobility value: the grid has three layers).
+    std::optional<Mobility> mobility = Mobility::Foot;
+    // Uses the kinematic vehicle mover (vehicle.h) with DataTables::chassis[*mobility].
+    bool drives() const { return mobility == Mobility::Wheeled || mobility == Mobility::Tracked; }
     std::array<std::int32_t, 4> armour{}; // indexed by ArmourFacing
     std::vector<std::uint32_t> weapons; // indices into DataTables::weapons; empty = unarmed (UAV, EW, supply)
     std::int32_t cost = 0;
@@ -261,6 +279,8 @@ inline constexpr std::size_t kArmourFacingCount = 4;
 // cos(deg) by the Taylor series 1 - x^2/2! + ... + x^12/12! (vehicles.md 4.6): only + and *, so the same on
 // every platform (std::cos is not). Accurate to better than 1e-6 for 0..90 degrees, the schema's range.
 Scalar cosDegreesSeries(Scalar degrees);
+// pi / 180 as a Scalar constant (vehicles.md 4.6): degrees in data to the radians the sim turns by.
+inline constexpr Scalar kRadiansPerDegree = Scalar(3.14159265358979) / Scalar(180);
 
 // Seconds stay seconds here; the World turns them into ticks. bail_survive is read since #400 (transport.md
 // 8: the passengers of a dying carrier) and crew_units since #150 (8.6). Tables without the block (built by
@@ -523,6 +543,11 @@ struct DataTables {
     // terrain class, feature and mobility class must have exactly one row, so there are no hard-coded
     // defaults (tables built by hand without features.csv keep feature multipliers of 1).
     TerrainRules terrain;
+    // mobility.csv's chassis columns by Mobility (vehicles.md 2.1, #97), converted once at load: turnRate in
+    // rad/s, pivotCos = cos(pivot_angle_deg) by cosDegreesSeries() for the tracked row. maxSpeed is 0 here:
+    // the World sets it per unit. The foot row is all zeros (nobody drives it). Tables built by hand without
+    // mobility.csv have no usable chassis, and worldConfigError() refuses them once a unit drives.
+    std::array<ChassisParams, kMobilityCount> chassis{};
     // features.csv height_m: how tall Unreal draws each feature (map buildings carry their own height).
     // Presentation only: no rule reads it, so it is not in contentHash(). [Feature::None] is 0.
     std::array<Scalar, kFeatureCount> featureHeightM{};

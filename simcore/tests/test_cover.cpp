@@ -16,6 +16,7 @@
 #include "simcore/los.h"
 #include "simcore/map.h"
 #include "simcore/world.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
@@ -27,13 +28,13 @@ const char* kWeapons =
     "hmg_127,Test HMG,mg,1500,1200,0.22,0.06,0,3,0,1\n";           // 1: pen 3
 
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class\n"
-                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle_556,1,x\n" // 0
-                     "gunner,a,Gunner,infantry,rifle,1,1,6,5,0,0,0,0,hmg_127,1,x\n"       // 1
-                     "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"          // 2: tough target
+                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle_556,1,x,foot\n" // 0
+                     "gunner,a,Gunner,infantry,rifle,1,1,6,5,0,0,0,0,hmg_127,1,x,foot\n"       // 1
+                     "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n" // 2: tough target
                      // 3: no cover use. Armour 99 so no round penetrates: since vehicle damage (#149) a
                      // penetration rolls an outcome that can kill it, which would end the shooting.
-                     "softtank,a,Soft Tank,mbt,mbt,1,1000000,60,40,99,99,99,99,,1,x\n";
+                     "softtank,a,Soft Tank,mbt,mbt,1,1000000,60,40,99,99,99,99,,1,x,tracked\n";
 
 enum : std::uint32_t { Rifleman, Gunner, Dummy, SoftTank };
 
@@ -50,6 +51,7 @@ const DataTables& tables() {
         DataLoadResult out;
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
+        parseTestMobility(out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
         // Map props (#274): their sight rows extend combat_rules.json -> features.
         std::ifstream props(std::string(CONTENTION_DATA_DIR) + "/props.json", std::ios::binary);

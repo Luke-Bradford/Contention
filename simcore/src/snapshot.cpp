@@ -256,9 +256,6 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
           c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS,
           c.formationTurnRate, c.formationReslotCos})
         h.add(x);
-    for (const ChassisParams& p : {c.tracked, c.wheeled})
-        for (const Scalar x : {p.maxSpeed, p.accel, p.decel, p.turnRate, p.minTurnRadius, p.pivotCos})
-            h.add(x);
     h.add(c.pathExpansionsPerTick);
     h.add(c.pathMaxExpansions);
     h.add(c.goalSnapCells);
@@ -847,6 +844,11 @@ bool World::readSnapshot(SnapshotReader& in) {
     for (std::size_t i = 0; i < n && in.ok(); ++i) {
         in.require(squadOf_[i] < nSquads);
         in.require(unitType_[i] < nUnits || unitType_[i] == kNoUnitType);
+        // #97: the "drives" flag is the unit's mobility, cached. chassisFor() and mobilityOf() read the unit
+        // row of every soldier that has it set, so a save where the two disagree (a generic soldier or a
+        // rifleman flagged as a vehicle) is refused here and never reaches them.
+        const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
+        in.require(drives_[i] == (drives ? 1 : 0));
         in.require(weapon_[i] < nWeapons || weapon_[i] == kNoWeapon);
         in.require(target_[i] < n || target_[i] == kNoTarget);
         in.require(suppState_[i] <= static_cast<std::uint8_t>(SuppressionState::Pinned));
