@@ -25,6 +25,7 @@ MAX_PIECES = 4000
 # Decal width across the strip (metres) at density 0 and 1; the opacity share the strip is drawn with.
 STRIP_WIDTH = (0.9, 3.0)
 GAP_SHARE = 0.55   # a strip where the density is 0 is left out with this chance: the line is broken, not continuous
+PIECE_RATE = 3.0   # a multiplier on the kinds' per_m: the first pass (1.6) left the street bare from the RTS camera
 PILE_FROM = 0.6   # a piece placed where the density is at least this is a pile (a cluster mesh), not a single chunk
 
 
@@ -108,14 +109,14 @@ def pieces(lines, damage, seed=5571):
     for x0, y0, x1, y1, nx, ny, z, kind in lines:
         k = KINDS[kind]
         length = math.hypot(x1 - x0, y1 - y0)
-        ux, uy = (x1 - x0) / length, (y1 - y0) / length
         steps = int(length / 0.5)
         for n in range(steps):
             t = (n + rng.random()) * 0.5 / length
             px, py = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
             d = density(px, py, k["base"], damage)
-            # per 0.5 m of line: per_m * 0.5 pieces at density 1, scaled by d (squared: sparse far from damage)
-            if rng.random() >= k["per_m"] * 0.5 * d * d * 3.0:
+            # A chance per 0.5 m of line: per_m * 0.5 * PIECE_RATE at density 1 (capped at 1), falling with the square
+            # of the density: sparse far from damage.
+            if rng.random() >= min(1.0, k["per_m"] * 0.5 * PIECE_RATE * d * d):
                 continue
             reach = k["reach"][0] + (k["reach"][1] - k["reach"][0]) * rng.random() ** 1.5
             pile = d >= PILE_FROM and rng.random() < 0.35

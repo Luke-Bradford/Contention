@@ -38,6 +38,9 @@ MESHES = {
 # Decal strip: the texture covers STRIP_M metres along the strip (U) and TEX_WIDTH_M across it (V).
 TEX_W, TEX_H = 1024, 640
 STRIP_M, TEX_WIDTH_M = 3.4, 2.2
+# Meshes drawn out to the far cull distance (PIECE_CULL_M[1]): the ones big enough to read at the RTS camera (the heaps,
+# the slab fragments and the biggest chunk, 32 cm). The rest (bricks, small chunks) are small: they go at the near one.
+BIG_MESHES = ("debris_pile_0", "debris_pile_1", "debris_pile_2", "debris_slab_0", "debris_slab_1", "debris_chunk_1")
 # Fragments on a strip: colour (display values, as the PNG), share, size range in centimetres.
 FRAGMENTS = (
     ("concrete", (0.43, 0.42, 0.40), 0.36, (2.0, 9.0)),
@@ -149,7 +152,7 @@ def build_decal_material(folder, asset_tools, texture):
     return mat
 
 
-def build_piece_material(folder, asset_tools, texture_set, masks, name, spec):
+def build_piece_material(folder, asset_tools, texture_set, name, spec):
     """M_Street_debris_<name>: a CC0 set projected from above and along both sides, tinted, dirtied."""
     g = street_ground.Graph(folder, f"M_Street_debris_{name}", asset_tools)
     tex = texture_set(spec["set"])
@@ -236,7 +239,7 @@ def spawn_all(meshes, decal_material, lines, damage):
         comp.set_static_mesh(meshes[mesh_name])
         comp.set_collision_profile_name("NoCollision")
         level_rig.setp(comp, cast_shadow=False)
-        big = mesh_name.startswith("debris_pile") or "slab" in mesh_name or mesh_name == "debris_chunk_1"
+        big = mesh_name in BIG_MESHES
         comp.set_editor_property("instance_start_cull_distance", int(PIECE_CULL_M[1 if big else 0] * 100.0))
         comp.set_editor_property("instance_end_cull_distance", int(PIECE_CULL_M[1 if big else 0] * 100.0 * 1.4))
         transforms = []

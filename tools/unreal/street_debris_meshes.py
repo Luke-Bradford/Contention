@@ -108,7 +108,7 @@ def to_object(name, bm, slots):
     return ob
 
 
-def pile(rng, concrete, brick_m):
+def pile(rng):
     """A heap: pieces dropped within a radius, taller toward the middle, tumbled."""
     dest = bmesh.new()
     radius = rng.uniform(0.35, 0.55)
@@ -149,8 +149,7 @@ def main():
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    concrete, brick_m = material("concrete", (0.45, 0.45, 0.43)), material("brick", (0.45, 0.2, 0.14))
-    slots = [concrete, brick_m]
+    slots = [material("concrete", (0.45, 0.45, 0.43)), material("brick", (0.45, 0.2, 0.14))]
     rng = random.Random(557)
     for i in range(3):
         bm = lump(rng, rng.uniform(0.12, 0.34), flat=rng.uniform(0.5, 0.9))
@@ -168,7 +167,7 @@ def main():
             f.material_index = 0
         export(to_object(f"debris_slab_{i}", bm, slots), out)
     for i in range(3):
-        export(to_object(f"debris_pile_{i}", pile(rng, concrete, brick_m), slots), out)
+        export(to_object(f"debris_pile_{i}", pile(rng), slots), out)
 
 
 main()

@@ -1,5 +1,4 @@
 """Tests for street_debris_plan.py (plain Python): python tools/unreal/test_street_debris_plan.py"""
-import math
 import os
 import sys
 import unittest
@@ -55,6 +54,8 @@ class DebrisPlanTests(unittest.TestCase):
         long_line = [(0.0, 0.0, 0.0, 5000.0, 1.0, 0.0, 0.0, "kerb")]
         with self.assertRaises(plan.PlanError):
             plan.strips(long_line, [])
+        with self.assertRaises(plan.PlanError):
+            plan.pieces(long_line, [(0.0, 2500.0, 3000.0, 1.0)])
 
 
 if __name__ == "__main__":

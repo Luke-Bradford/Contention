@@ -54,7 +54,6 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_debris  # noqa: E402  (this folder: the debris decals and instanced meshes of #557)
-import street_debris_plan  # noqa: E402  (this folder: where the debris lies; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
 import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
@@ -765,9 +764,9 @@ def build_debris():
         street_debris.debris_texture(os.path.join(os.path.dirname(DEBRIS_SRC), "Street")), STREET_DIR, assets)
     decal = street_debris.build_decal_material(STREET_DIR, assets, texture)
     concrete = street_debris.build_piece_material(
-        STREET_DIR, assets, texture_set, None, "concrete", {"set": "Concrete034", "tile": 0.6, "tint": (0.62, 0.61, 0.58)})
+        STREET_DIR, assets, texture_set, "concrete", {"set": "Concrete034", "tile": 0.6, "tint": (0.62, 0.61, 0.58)})
     brick = street_debris.build_piece_material(
-        STREET_DIR, assets, texture_set, None, "brick", {"set": "Bricks106A", "tile": 0.5, "tint": (0.62, 0.52, 0.5)})
+        STREET_DIR, assets, texture_set, "brick", {"set": "Bricks106A", "tile": 0.5, "tint": (0.62, 0.52, 0.5)})
     meshes = street_debris.import_meshes(os.path.abspath(DEBRIS_SRC), assets, concrete, brick)
     removed = street_debris.remove_old()
     print(f"CONTENTION street debris: removed {removed} earlier actors")
