@@ -267,6 +267,13 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    // #96: the World ignores a spawn above its caps, which would leave a benchmark quietly short of squads.
+    if (size > std::uint32_t(kMaxSquadSize) || squads > kMaxSquads ||
+        std::uint64_t(squads) * size > kMaxSoldiers) {
+        std::fprintf(stderr, "--size is at most %d, --squads at most %u, and --squads x --size at most %u\n",
+                     kMaxSquadSize, kMaxSquads, kMaxSoldiers);
+        return 2;
+    }
 
     DataLoadResult data;
     if (!dataDir.empty()) {
@@ -415,6 +422,11 @@ int main(int argc, char** argv) {
                                   .victory = victory,
                                   .sides = scenario ? &scenario->sides : nullptr,
                                   .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr};
+    // #96: a config the World refuses (data tables that passed the loader cannot cause one today).
+    if (const std::string why = worldConfigError(worldConfig); !why.empty()) {
+        std::fprintf(stderr, "cannot build the world: %s\n", why.c_str());
+        return 2;
+    }
     World w(worldConfig);
     if (!mapFile.empty()) {
         if (village && !submitVillage(w, *tables, loadedMap.map->buildings, *village)) {

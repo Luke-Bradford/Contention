@@ -434,6 +434,13 @@ void parseUnitsCsv(std::string_view text, std::string_view file, DataLoadResult&
         u.hp = row.number(5);
         u.speedRoadKmh = row.number(6);
         u.speedOffroadKmh = row.number(7);
+        // #96: the World spawns `size` soldiers and drives a vehicle at this speed, so neither may be
+        // negative (a negative size would wrap to a spawn of billions) and a squad has at most
+        // kMaxSquadSize members. number() has already refused NaN and infinity.
+        if (row.ok() && (u.size < 1 || u.size > kMaxSquadSize))
+            row.fail(4, "must be between 1 and " + std::to_string(kMaxSquadSize));
+        if (row.ok() && u.speedRoadKmh < 0) row.fail(6, "must not be negative");
+        if (row.ok() && u.speedOffroadKmh < 0) row.fail(7, "must not be negative");
         u.armour[ArmourFront] = row.integer(8);
         u.armour[ArmourSide] = row.integer(9);
         u.armour[ArmourRear] = row.integer(10);

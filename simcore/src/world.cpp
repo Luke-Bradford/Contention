@@ -197,8 +197,44 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig&
     return formationOffset(formation, slot, fallbackFormations(c).row(formation));
 }
 
+// The caps leave "none" (UINT32_MAX) and every uint32 counter far out of reach.
+static_assert(kMaxSoldiers < kNoTarget && kMaxSquads < kNoSquad && kMaxSoldiers < kNoSoldier);
+static_assert(std::uint32_t(kMaxSquadSize) <= kMaxSoldiers);
+
+std::string worldConfigError(const WorldConfig& c) {
+    const auto chassis = [](ChassisParams p) {
+        p.maxSpeed = 0; // set per unit from its data row, checked below
+        return chassisValid(p);
+    };
+    const char* kChassisRule =
+        " chassis: every number must be finite, accel and decel greater than 0, the "
+        "turn radius not negative, and the turn rate or the turn radius greater than 0";
+    if (!chassis(c.tracked)) return std::string("WorldConfig::tracked") + kChassisRule;
+    if (!chassis(c.wheeled)) return std::string("WorldConfig::wheeled") + kChassisRule;
+    if (!(std::isfinite(c.vehicleArriveRadius) && c.vehicleArriveRadius > 0))
+        return "WorldConfig::vehicleArriveRadius must be finite and greater than 0";
+    if (c.data)
+        for (const UnitDef& u : c.data->units) {
+            if (u.size < 0 || u.size > kMaxSquadSize)
+                return "unit '" + u.id + "': size must be between 0 and " + std::to_string(kMaxSquadSize);
+            if (vehicleMobility(u.unitClass) && !(std::isfinite(u.speedOffroadKmh) && u.speedOffroadKmh >= 0))
+                return "unit '" + u.id + "': speed_offroad_kmh must be finite and not negative";
+        }
+    return {};
+}
+
+std::optional<World> World::create(const WorldConfig& config, std::string* error) {
+    std::string why = worldConfigError(config);
+    if (!why.empty()) {
+        if (error) *error = std::move(why);
+        return std::nullopt;
+    }
+    return std::optional<World>(std::in_place, config);
+}
+
 World::World(const WorldConfig& config)
-    : config_(config), rules_(config.data && config.data->combat ? &*config.data->combat : nullptr),
+    : config_(config), configError_(worldConfigError(config)),
+      rules_(config.data && config.data->combat ? &*config.data->combat : nullptr),
       gridHash_(config.grid ? config.grid->contentHash() : 0), rng_(config.seed) {
     replay_.seed = config.seed;
     replay_.dataHash = config.data ? config.data->contentHash() : 0;
@@ -382,6 +418,7 @@ World::World(const WorldConfig& config)
 }
 
 void World::submit(const Command& cmd) {
+    if (!configError_.empty()) return; // #96: an inert World takes no commands
     Command c = cmd;
     if (c.tick < tick_) c.tick = tick_;
     replay_.commands.push_back(c);
@@ -394,6 +431,7 @@ void World::submit(const Command& cmd) {
 
 void World::step() {
     events_.clear();
+    if (!configError_.empty()) return; // #96: an inert World never changes, its tick included
     // Order of a tick: combat.md section 5. Movement comes last, so shots resolve against the positions
     // at the start of the tick and "moved during the previous tick" is what spotting sees.
     fireSmokeReflexes(); // vehicles.md 10.6 rule 3: a warned crew's dischargers, before orders
@@ -464,11 +502,16 @@ void World::apply(const Command& cmd) {
         // A unit type the data does not have is ignored, like an order for another player's squad. So is a
         // centre that is not finite (#95): it would give every man a non-finite position.
         if (!std::isfinite(cmd.target.x) || !std::isfinite(cmd.target.y)) break;
-        if (cmd.unitType == kNoUnitType)
-            spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
-        else if (config_.data && cmd.unitType < config_.data->units.size())
-            spawnSquad(cmd.player, cmd.target, std::uint32_t(config_.data->units[cmd.unitType].size),
-                       cmd.unitType, spawnHeading(cmd.heading));
+        // #96: so is a count above kMaxSquadSize (a unit row's size is within it: worldConfigError()), and a
+        // spawn that would pass kMaxSoldiers or kMaxSquads. Ignored whole, never clamped.
+        if (cmd.unitType == kNoUnitType) {
+            if (cmd.count <= std::uint32_t(kMaxSquadSize) && spawnFits(cmd.count))
+                spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
+        } else if (config_.data && cmd.unitType < config_.data->units.size()) {
+            const auto size = std::uint32_t(config_.data->units[cmd.unitType].size);
+            if (spawnFits(size))
+                spawnSquad(cmd.player, cmd.target, size, cmd.unitType, spawnHeading(cmd.heading));
+        }
         break;
     case CommandType::Move:
         // orders.md 7: an out-of-range pace is ignored silently, like an unknown unit type. The pace is the
@@ -749,6 +792,13 @@ Vec2 World::restPoint(std::uint32_t i) const {
         rest = rest + soldierHeading(i) *
                           (stoppingDistance(speed_[i], *chassis) + config_.vehicleArriveRadius * Scalar(0.5));
     return rest;
+}
+
+// #96: one more squad of `count` soldiers stays within kMaxSquads and kMaxSoldiers (world.h's invariant).
+// Written so that nothing can wrap, whatever the counts.
+bool World::spawnFits(std::uint32_t count) const {
+    const std::size_t soldiers = posX_.size();
+    return squads_.size() < kMaxSquads && soldiers <= kMaxSoldiers && count <= kMaxSoldiers - soldiers;
 }
 
 // Typed squads take hp and weapons from the unit row. Everyone carries the first weapon; each further
@@ -1513,9 +1563,8 @@ bool World::atGoal(std::uint32_t i) const {
     const Scalar distSq = lengthSq(Vec2{goalX_[i], goalY_[i]} - soldierPosition(i));
     if (drives_[i]) {
         if (immobilised_[i]) return true; // vehicles.md 8.5: it never moves again, so it is where it stays
-        // An invalid chassis (bad WorldConfig) never moves, so count it as there rather than keep its
-        // squad moving forever.
-        if (const auto chassis = chassisFor(i); !chassisValid(*chassis)) return true;
+        // No case for a chassis the mover cannot use: worldConfigError() refuses that config, and an inert
+        // World never steps (#96). It used to count as arrived here, which looked like a finished move.
         return speed_[i] == 0 && distSq <= config_.vehicleArriveRadius * config_.vehicleArriveRadius;
     }
     return distSq <= config_.arriveRadius * config_.arriveRadius;
@@ -1849,6 +1898,7 @@ void World::crewBailOuts() {
             k += rng_.chance(p) ? 1u : 0u;
         const std::uint32_t unit = crewUnitOf_[unitType_[v]];
         if (unit == kNoUnitType) k = 0;
+        if (!spawnFits(k)) k = 0; // #96: the world is full, so nobody gets out (the draws above still ran)
         std::uint32_t squad = kNoSquad;
         if (k > 0) {
             squad = static_cast<std::uint32_t>(squads_.size());
@@ -2510,6 +2560,7 @@ World World::fromReplay(const Replay& replay, Tick untilTick, const WorldConfig&
     WorldConfig cfg = base;
     cfg.seed = replay.seed;
     World w(cfg);
+    if (!w.configError().empty()) return w; // #96: inert, its tick never moves
     for (const auto& c : replay.commands)
         w.submit(c);
     while (w.tick() < untilTick)

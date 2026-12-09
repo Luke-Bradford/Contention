@@ -1,6 +1,7 @@
 #pragma once
 // Helpers shared by the simcore tests. Header-only; include it from any test source.
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -108,6 +109,11 @@ struct WorldTestAccess {
         w.goalY_[i] = goal.y;
     }
     static void setMoving(World& w, std::uint32_t squad, bool moving) { w.squads_[squad].moving = moving; }
+    // #96: a generic squad through World::spawnSquad itself, without the SpawnSquad command's cap checks:
+    // the only way to a World one soldier or one squad past kMaxSoldiers / kMaxSquads (snapshot refusal).
+    static void spawnUnchecked(World& w, PlayerId player, Vec2 at, std::uint32_t count) {
+        w.spawnSquad(player, at, count, kNoUnitType, {0, 1});
+    }
     // 5.2's p, the same function the blast draws against.
     static Scalar blastChance(const World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at) {
         return w.blastHitChance(j, *w.heRule(weapon), at);
@@ -193,6 +199,18 @@ struct WorldTestAccess {
 // Every terrain class at normal speed for every mobility, no slope limit; features keep their default
 // multiplier of 1 (no effect on movement). Grids used by moving squads need cost layers: since #143 a move
 // on a grid follows an A* path, and a grid whose costs were never built is impassable everywhere.
+// #96: generic SpawnSquad commands for `player` at `at`, this tick, that bring the World to exactly `total`
+// soldiers (full squads of kMaxSquadSize, then the rest), and one step to run them.
+inline void fillToSoldiers(World& w, std::uint32_t total, PlayerId player = 0, Vec2 at = {0, 0}) {
+    for (std::uint32_t left = total - std::uint32_t(w.soldierCount()); left > 0;) {
+        const std::uint32_t n = std::min(left, std::uint32_t(kMaxSquadSize));
+        w.submit(
+            {.tick = w.tick(), .player = player, .type = CommandType::SpawnSquad, .target = at, .count = n});
+        left -= n;
+    }
+    w.step();
+}
+
 inline TerrainRules openRules() {
     TerrainRules r;
     for (auto& row : r.multiplier)

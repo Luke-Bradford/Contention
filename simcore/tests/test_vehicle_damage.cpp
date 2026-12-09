@@ -635,6 +635,39 @@ TEST_CASE("crew bail-out draws crew[class] times whatever the chance, and the sp
     CHECK_FALSE(sameRng(three->w, all->w));
 }
 
+// #96: a bail-out is the one spawn no command asks for, so it keeps world.h's cap itself: with room for
+// three, a crew of four has no survivors (not three), the event says so, and the draws still happen.
+TEST_CASE("crew bail-out #96: a crew that would pass kMaxSoldiers has no survivors; one that fits gets out") {
+    // A tank of player 0 with `room` free soldier places left in the World (filler squads of its own side,
+    // 500 m away), knocked out with no killer; every crewman survives with chance `survive`.
+    const auto run = [](std::uint32_t room, Scalar survive) {
+        auto p = std::make_unique<Plain>(bailTables(VehicleOutcome::NoEffect, survive, survive));
+        const std::uint32_t tank = p->spawn(0, kAt, AdcMbt, kNorth);
+        fillToSoldiers(p->w, kMaxSoldiers - room, 0, kAt + Vec2{0, 500});
+        REQUIRE(p->w.soldierCount() == kMaxSoldiers - room);
+        WorldTestAccess::markVehicle(p->w, tank, VehicleOutcome::KnockedOut);
+        p->w.step();
+        const auto bailed = eventsAbout(p->w, CombatEventType::CrewBailed, tank);
+        REQUIRE(bailed.size() == 1);
+        const CombatEvent event = p->w.events()[bailed[0]];
+        return std::pair{std::move(p), event};
+    };
+    const auto [full, fullEvent] = run(3, 1);
+    CHECK(full->w.soldierCount() == kMaxSoldiers - 3);
+    CHECK(fullEvent.survived == 0);
+    CHECK(fullEvent.squad == kNoSquad);
+    const auto [fits, fitsEvent] = run(4, 1);
+    CHECK(fits->w.soldierCount() == kMaxSoldiers);
+    CHECK(fitsEvent.survived == 4);
+    CHECK(fitsEvent.squad == fits->w.squads().size() - 1);
+    // The four draws happened in the full World too: it ends with the RNG of the same run where nobody
+    // survives by chance (the state hashes differ only through the tables' content hash).
+    const auto [none, noneEvent] = run(3, 0);
+    CHECK(noneEvent.survived == 0);
+    CHECK(none->w.soldierCount() == full->w.soldierCount());
+    CHECK(sameRng(full->w, none->w));
+}
+
 // 8.6: bail-outs run in vehicle index order after the apply loop, whatever order the marks came in; with no
 // killer, orders.md 6's own threat rules pick the run (the nearest spotted enemy). A faction with no crew
 // row has no crew squad. The new squads are ordinary state: hashed, and they survive a snapshot.
