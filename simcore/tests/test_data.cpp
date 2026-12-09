@@ -506,6 +506,8 @@ TEST_CASE("data #98: max_lateral_accel_ms2 loads as read; foot must be 0, wheele
         loadMobility("id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg\n"
                      "foot,100,0,0,0,0,0\nwheeled,40,1.5,5.0,0,9,0\ntracked,60,1.2,4.0,20,0,45\n");
     CHECK(hasError(old, "mobility.csv:1: missing column 'max_lateral_accel_ms2'"));
+    // chassisValid() is declared in simcore/vehicle.h, which this file includes directly (at the top, between
+    // simcore/data.h and simcore/world.h, since #97): no transitive include is relied on.
     CHECK_FALSE(chassisValid(old.tables.chassis[std::size_t(Mobility::Wheeled)]));
 }
 
