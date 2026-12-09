@@ -43,7 +43,7 @@ SAMPLER = {"color": unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
            "rough": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, "mask": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS}
 
 ROAD = {
-    "set": "Asphalt031", "tile": 4.0, "tint": (0.78, 0.78, 0.80),
+    "set": "Asphalt031", "tile": 4.0, "tint": (0.55, 0.55, 0.57),
     "rough": (0.22, 0.8),          # the scan's roughness spans this range: a wet film everywhere
     "crack_tile": 4.0,             # metres per repeat of the crack masks
     "crack_dark": 0.55,            # how much a crack darkens the asphalt
@@ -75,13 +75,23 @@ ROAD = {
     "line": {"half": 0.06, "dash": 3.0, "gap": 4.5, "paint": (0.50, 0.50, 0.47), "left": 0.6},
     # The road's edges crumble into grit: how far in from the kerb (metres), the grit's colour and roughness.
     "edge": {"reach": 1.0, "grit": (0.10, 0.095, 0.085), "rough": 0.9},
+    # #557 lived-on road. "macro": value mottle from the slow fields (darkest, brightest multiplier). "patch": repairs
+    # and filled holes, straight-edged blocks of fresh, darker asphalt on a cell grid (metres), the "share" of cells
+    # and their darkness. "mud": tracked in from the yards, a tongue of up to "reach" metres past the kerb line,
+    # drawn out along the street by the second field; its colour and cover. "rut": tyre ruts darken the wheel tracks
+    # (metres from the centre line, half width, darkness). "grime": the kerbside band of oil and dirt (metres, darkness).
+    "macro": (0.72, 1.18),
+    "patch": {"cell": (3.2, 2.1), "share": 0.07, "dark": 0.62},
+    "mud": {"reach": 3.2, "colour": (0.13, 0.105, 0.08), "cover": 0.75},
+    "rut": {"at": (1.5, 3.1), "half": 0.4, "dark": 0.78},
+    "grime": {"band": 1.4, "dark": 0.62},
 }
 GROUND = {
     # The grass scan is read twice (street_surface.py): one read alone drew its 3.5 m repeat across every yard as
     # a grid of cells from the RTS camera. "second": the other read (metres per repeat, degrees its grid is turned,
     # its shift in repeats); it shows where the masks' fields, read at "by" metres per repeat (slow, quick) and
     # weighed by "weights", pass through "edge": patches of a few metres, smaller than a lattice needs to show.
-    "grass": {"set": "Ground109", "tile": 3.5, "tint": (0.64, 0.66, 0.54),
+    "grass": {"set": "Ground109", "tile": 3.5, "tint": (0.55, 0.53, 0.42),
               "second": {"tile": 5.9, "turn": 33.0, "offset": (0.37, 0.61), "edge": (0.40, 0.60),
                          "weights": (0.35, 0.65)},
               "by": (19.0, 6.1)},
@@ -103,10 +113,10 @@ GROUND = {
     "weights": (0.5, 0.3, 0.2),    # big, field, field2 in the soil's blend: they add up to 1
     # Bare soil by the blend of the fields: none below ramp[0], the most ("most", 0..1) from ramp[1] up. A wide ramp:
     # the grass thins over tens of metres, it does not stop at a line.
-    "soil": {"ramp": (0.45, 0.90), "most": 0.75},
+    "soil": {"ramp": (0.38, 0.85), "most": 0.88},
     # Leaf litter the same way, thin, and by the two middle fields only ("weights": field, field2; they add up to
     # 1): litter lies in drifts of a few metres, not in fifty-metre fields.
-    "leaf": {"ramp": (0.50, 0.90), "most": 0.3, "weights": (0.6, 0.4)},
+    "leaf": {"ramp": (0.45, 0.85), "most": 0.5, "weights": (0.6, 0.4)},
     # Trodden ground (street_wear.py gives the distances). "kerb": the band beside the road and pavements, metres
     # from the hard surface (full wear inside band[0], none past band[1]), its edge thrown about by "ragged" metres.
     # "path": the same across a path's edge (metres from it, negative on the path); "wander" metres of sideways
@@ -135,8 +145,14 @@ GROUND = {
 }
 # The pavements: concrete slabs under the same mud and leaf litter as the ground beside them (the same field reads, so
 # a patch of mud runs from the verge across the slabs), thinner: how much of each shows at most.
-PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.50, 0.50, 0.49), "rough": (0.45, 1.0),
-            "mud": 0.8, "leaves": 0.55}
+PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.27, 0.27, 0.265), "rough": (0.45, 1.0),
+            "mud": 0.8, "leaves": 0.55,
+            # #557: grime (a share of the colour taken out where the slow fields are high), and the verge's soil
+            # creeping in from the pavement's outer edge: metres in, and how much of it at the edge.
+            "grime": 0.4, "creep": {"reach": 1.4, "most": 0.9}}
+# #557 macro variation of the yards: the 167 m field sets value (darkest, brightest multiplier) and the 43 m one damp
+# dark patches (the share of the colour left), so the yards are patched at the scale the RTS camera sees.
+YARD_MACRO = {"value": (0.62, 1.2), "damp": (0.55, 0.8)}
 
 
 def build_masks(folder, asset_tools):
@@ -341,20 +357,60 @@ def build_road(folder, asset_tools, texture_set, masks, half_width):
     crack = g.custom("Crack", F1, (
         f"return max(Fine * smoothstep({R['worn'][0]:.3f}, {R['worn'][1]:.3f}, Worn), Long);"),
         [("Fine", cracks, "R"), ("Long", cracks, "A"), ("Worn", field, "B")])
+    # #557: what has happened to the road. x slow value mottle, y repair patches, z tyre ruts, w kerbside grime; and
+    # the mud the yards' traffic has tracked on. The side street (it runs along X) has the mottle and the patches only.
+    patch, rut, grime, mud = R["patch"], R["rut"], R["grime"], R["mud"]
+    wear_road = g.custom("RoadWear", F4, (
+        "float ax = abs(WX) * 0.01;\n"
+        f"float onmain = 1.0 - step({half_width + 0.05:.3f}, ax);\n"
+        "float macro = smoothstep(0.15, 0.85, saturate(FieldB * 0.6 + Field2G * 0.4));\n"
+        f"float2 cellsize = float2({patch['cell'][0]:.3f}, {patch['cell'][1]:.3f});\n"
+        "float2 cp = float2(WX, WY) * 0.01 / cellsize;\n"
+        "float2 cell = floor(cp);\n"
+        "float h = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);\n"
+        "float h2 = frac(sin(dot(cell, float2(39.346, 11.135))) * 43758.5453);\n"
+        "float2 f = frac(cp);\n"
+        "float2 lo = float2(0.08 + 0.3 * h2, 0.08 + 0.25 * frac(h2 * 7.3));\n"
+        "float2 hi = lo + float2(0.4 + 0.2 * frac(h2 * 3.1), 0.45);\n"
+        f"float patch = step({1.0 - patch['share']:.3f}, h) * step(lo.x, f.x) * step(f.x, hi.x)"
+        " * step(lo.y, f.y) * step(f.y, hi.y);\n"
+        f"float rd = min(abs(ax - {rut['at'][0]:.3f}), abs(ax - {rut['at'][1]:.3f}));\n"
+        f"float rut = (1.0 - smoothstep({rut['half'] * 0.5:.3f}, {rut['half'] * 1.4:.3f}, rd))"
+        " * smoothstep(0.25, 0.65, Field2G) * onmain;\n"
+        f"float kerb = smoothstep({half_width - grime['band']:.3f}, {half_width:.3f}, ax + (DetailG - 0.5) * 0.6)"
+        " * (0.5 + 0.5 * Field2G) * onmain;\n"
+        "return float4(macro, patch, rut, kerb);"),
+        [("WX", g.world_axis("x"), ""), ("WY", g.world_axis("y"), ""), ("FieldB", field, "B"),
+         ("Field2G", field2, "G"), ("DetailG", detail, "G")])
+    mud_road = g.custom("RoadMud", F1, (
+        "float ax = abs(WX) * 0.01;\n"
+        "float t = smoothstep(0.35, 0.8, Field2G);\n"
+        f"float depth = ax - ({half_width:.3f} - {mud['reach']:.3f} * t) + (DetailG - 0.5) * 0.8;\n"
+        f"return smoothstep(0.0, 0.7, depth) * (1.0 - step({half_width + 0.05:.3f}, abs(WX) * 0.01));"),
+        [("WX", g.world_axis("x"), ""), ("Field2G", field2, "G"), ("DetailG", detail, "G")])
     base = g.custom("RoadColour", F3, (
         f"float3 c = Base * {vec(R['tint'])} * lerp(0.86, 1.12, Worn);\n"   # worn patches a little paler or darker
+        f"c *= lerp({R['macro'][0]:.3f}, {R['macro'][1]:.3f}, Wr.x);\n"
+        f"c *= lerp(1.0, {patch['dark']:.3f}, Wr.y);\n"
+        f"c *= lerp(1.0, {rut['dark']:.3f}, Wr.z);\n"
+        f"c *= lerp(1.0, {grime['dark']:.3f}, Wr.w);\n"
+        f"c = lerp(c, {vec(mud['colour'])}, Mud * {mud['cover']:.3f});\n"
         f"c = lerp(c, {vec(line['paint'])}, M.x);\n"
         f"c = lerp(c, {vec(edge['grit'])}, M.y * 0.85);\n"
         f"c *= 1.0 - {R['crack_dark']:.3f} * C;\n"
         f"c *= lerp(1.0, {R['damp_dark']:.3f}, P.y);\n"
         f"return lerp(c, {vec(R['puddle_colour'])}, P.x * {R['puddle_cover']:.3f});"),
-        [("Base", colour, ""), ("Worn", detail, "B"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, "")])
+        [("Base", colour, ""), ("Worn", detail, "B"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, ""),
+         ("Wr", wear_road, ""), ("Mud", mud_road, "")])
     rough_out = g.custom("RoadRough", F1, (
         f"float r = lerp({R['rough'][0]:.3f}, {R['rough'][1]:.3f}, Scan);\n"
         "r = lerp(r, 0.9, C * 0.6);\n"
+        "r = lerp(r, 0.8, Wr.y);\n"      # a repair is matt, new, dry
+        "r = lerp(r, 0.85, Mud);\n"
         f"r = lerp(r, {edge['rough']:.3f}, M.y);\n"
         f"return lerp(r, {R['puddle_rough']:.3f}, P.x * P.x);"),
-        [("Scan", rough, "R"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, "")])
+        [("Scan", rough, "R"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, ""), ("Wr", wear_road, ""),
+         ("Mud", mud_road, "")])
     normal_out = g.custom("RoadNormal", F3, "return normalize(lerp(N, float3(0.0, 0.0, 1.0), P.x * P.x));",
                           [("N", normal, ""), ("P", puddle, "")])
     specular = g.custom("RoadSpecular", F1, (
@@ -418,7 +474,7 @@ def ground_mix(g, masks, wear, trodden):
               ("Field2G", field2, "G"), ("Field2B", field2, "B"), ("DetailG", detail, "G"), ("DetailB", detail, "B"),
               ("Fine", fine, ""), ("Fine2", fine2, ""), ("Place", place, "")]
     mix = g.custom("GroundMix", F4, body + "return float4(leaf, dirt, gravel, water);", inputs)
-    return mix, g.custom("GroundWet", F1, body + "return wet;", inputs)
+    return mix, g.custom("GroundWet", F1, body + "return wet;", inputs), place, detail
 
 
 def mud_colour(sample_name):
@@ -452,16 +508,24 @@ def build_ground(folder, asset_tools, texture_set, masks, wear):
     share = g.custom("GrassSecond", F1, street_surface.second_share_hlsl(second), [
         ("Slow", g.sample(masks, "mask", g.uv(slow_tile, (0.53, 0.17))), "B"),
         ("Quick", g.sample(masks, "mask", g.uv(quick_tile, (0.09, 0.71))), "G")])
-    mix, wet = ground_mix(g, masks, wear, True)
+    mix, wet, _place, _detail = ground_mix(g, masks, wear, True)
+    # #557: value and damp patches at the scale of the RTS view (YARD_MACRO).
+    macro = g.custom("YardMacro", F2, (
+        f"return float2(lerp({YARD_MACRO['value'][0]:.3f}, {YARD_MACRO['value'][1]:.3f}, smoothstep(0.1, 0.9, Big)),"
+        f" lerp(1.0, {YARD_MACRO['damp'][0]:.3f}, smoothstep(0.55, 0.85, Field)));"),
+        [("Big", g.sample(masks, "mask", g.uv(G["big_tile"], (0.71, 0.33))), "G"),
+         ("Field", g.sample(masks, "mask", g.uv(G["field_tile"], (0.83, 0.12))), "B")])
     base = g.custom("GroundColour", F3, (
         f"float3 c = lerp(Grass, Grass2, S) * {vec(G['grass']['tint'])};\n"
+        "c *= Macro.x;\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x);\n"
         + mud_colour("Mud") +
         "c = lerp(c, mud, W.y);\n"
         f"c = lerp(c, Gravel * {vec(G['gravel']['tint'])}, W.z);\n"
         f"c *= lerp(1.0, {G['wet']['dark']:.3f}, Wet);\n"
+        "c *= Macro.y;\n"
         f"return lerp(c, {vec(G['water_colour'])}, W.w * {G['water_cover']:.3f});"),
-        [("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
+        [("Macro", macro, ""), ("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
          ("Leaves", layers["leaves"]["color"], ""),
          ("Mud", layers["mud"]["color"], ""), ("Gravel", layers["gravel"]["color"], ""), ("W", mix, ""),
          ("Wet", wet, "")])
@@ -495,13 +559,24 @@ def build_pavement(folder, asset_tools, texture_set, masks, wear):
         g.sample(slab["rough"], "rough", uv)
     mud = g.sample(texture_set(G["mud"]["set"])["color"], "color", g.uv(G["mud"]["tile"]))
     leaves = g.sample(texture_set(G["leaves"]["set"])["color"], "color", g.uv(G["leaves"]["tile"]))
-    mix, _wet = ground_mix(g, masks, wear, False)
+    mix, _wet, place, detail = ground_mix(g, masks, wear, False)
+    cr = P["creep"]
+    # #557: x grime (slow, from the fields), y the verge's soil creeping in over the outer edge, ragged by the
+    # detail field (place.x is the distance to the road-and-pavement block's edge: negative inside).
+    edges = g.custom("PavementEdge", F2, (
+        f"float grime = smoothstep(0.35, 0.85, Wide) * {P['grime']:.3f};\n"
+        f"float creep = (1.0 - smoothstep(0.0, {cr['reach']:.3f}, -Place.x + (Rough - 0.5) * 0.9)) * {cr['most']:.3f};\n"
+        "return float2(grime, saturate(creep));"),
+        [("Wide", g.sample(masks, "mask", g.uv(G["field_tile"], (0.4, 0.8))), "G"), ("Rough", detail, "G"),
+         ("Place", place, "")])
     base = g.custom("PavementColour", F3, (
         f"float3 c = Slab * {vec(P['tint'])};\n"
+        "c *= 1.0 - E.x;\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x * {P['leaves']:.3f});\n"
         + mud_colour("Mud") +
-        f"return lerp(c, mud, W.y * {P['mud']:.3f});"),
-        [("Slab", colour, ""), ("Leaves", leaves, ""), ("Mud", mud, ""), ("W", mix, "")])
+        f"c = lerp(c, mud, W.y * {P['mud']:.3f});\n"
+        "return lerp(c, mud, E.y);"),
+        [("Slab", colour, ""), ("Leaves", leaves, ""), ("Mud", mud, ""), ("W", mix, ""), ("E", edges, "")])
     rough_out = g.custom("PavementRough", F1, (
         f"float r = lerp({P['rough'][0]:.3f}, {P['rough'][1]:.3f}, Scan);\n"
         f"return lerp(r, {G['mud_rough'][0]:.3f}, W.y * {P['mud']:.3f});"),

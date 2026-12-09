@@ -23,6 +23,9 @@ Run headless from the repo root (CONTENTION_CC0 = the ambientCG folder that tool
   set CONTENTION_CC0=D:/Tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/setup_street_map.py" -unattended
 then shoot it with tools/unreal/run_street_shots.ps1.
+  CONTENTION_STREET_DEBRIS  "1": rebuild only the debris (#557: street_debris.py; needs Saved/Debris from
+                            street_debris_meshes.py in Blender): its decal and mesh assets, and the level's debris
+                            actors (tag StreetDebris), in the level as it stands. A full run builds it too. Default "0".
   CONTENTION_STREET_GROUND  "1": rebuild only the ground (T_StreetMasks and the road, yard-ground and pavement
                             materials), in place. The level is not opened, so the buildings that
                             import_street_assets.py placed stay. It does not move the trees off a changed PATHS:
@@ -50,6 +53,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
+import street_debris  # noqa: E402  (this folder: the debris decals and instanced meshes of #557)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
 import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
@@ -260,6 +264,39 @@ GROUND_ONLY = os.environ.get("CONTENTION_STREET_GROUND", "0")
 if GROUND_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_GROUND={GROUND_ONLY!r}: expected 0 or 1")
 
+# Debris (#557, street_debris.py). Where it lies: along both kerbs (pavement side and gutter), the wall's two faces
+# and the buildings' bases; thicker within a damage's radius (x, y, radius, weight: street_debris_plan.py). The damage
+# is where the layout already has it: the first panel block's fallen corner (KEEP_CLEAR), the wall's gap, the barriers
+# on the road, the corner house's feet.
+DEBRIS_DAMAGE = [(-22.0, 64.0, 14.0, 0.45), (-8.2, 37.0, 9.0, 0.6), (1.5, 33.0, 7.0, 0.5), (0.5, 93.0, 7.0, 0.5),
+                 (19.0, 36.0, 10.0, 0.5), (19.0, 12.0, 8.0, 0.4)]
+DEBRIS_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Saved", "Debris")
+DEBRIS_ONLY = os.environ.get("CONTENTION_STREET_DEBRIS", "0")
+if DEBRIS_ONLY not in ("0", "1"):
+    raise SystemExit(f"CONTENTION_STREET_DEBRIS={DEBRIS_ONLY!r}: expected 0 or 1")
+
+
+def debris_lines():
+    """The lines the debris lies along (street_debris_plan.py): the kerb on the pavement side and in the gutter, both
+    faces of the yard wall, the base of each building stand-in."""
+    out = []
+    for side in (-1, 1):
+        spans = [(_ROAD_S, _SIDE_S), (_SIDE_N, _ROAD_N)] if side > 0 else [(_ROAD_S, _ROAD_N)]
+        for y0, y1 in spans:
+            out.append((side * (ROAD_HALF + KERB_STONE[0]), y0, side * (ROAD_HALF + KERB_STONE[0]), y1, side, 0, KERB, "kerb"))
+            out.append((side * ROAD_HALF, y0, side * ROAD_HALF, y1, -side, 0, ROAD_TOP, "gutter"))
+    for y0, y1, _ids in street_standins.WALL_SLABS:
+        half = street_standins.WALL_THICKNESS / 2
+        out.append((street_standins.WALL_X - half, y0, street_standins.WALL_X - half, y1, -1, 0, 0.0, "wall"))
+        out.append((street_standins.WALL_X + half, y0, street_standins.WALL_X + half, y1, 1, 0, KERB, "wall"))
+    for i, (surface, cx, cy, sx, sy, _h, _base) in enumerate(BOXES):
+        if i in STAND_INS and surface in ("panel", "plaster"):
+            x0, x1, y0, y1 = cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2
+            out += [(x0, y0, x0, y1, -1, 0, 0.0, "base"), (x1, y0, x1, y1, 1, 0, 0.0, "base"),
+                    (x0, y0, x1, y0, 0, -1, 0.0, "base"), (x0, y1, x1, y1, 0, 1, 0.0, "base")]
+    return out
+
+
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
 eal = unreal.EditorAssetLibrary
@@ -403,6 +440,7 @@ def build_map(materials, sky):
     build_kerbs(cube, materials["kerb"])
     build_backdrop(materials, sky)
     level_rig.spawn(unreal.PlayerStart, (0, 0, 200))
+    build_debris()
     level_rig.save_level(MAP_PATH)
 
 
@@ -719,7 +757,32 @@ def build_materials():
     return materials
 
 
-if GROUND_ONLY == "1":
+def build_debris():
+    """The debris of #557 (street_debris.py) in the open level: its texture, materials and meshes (re-imported, in
+    place), then the decals and instanced pieces. Every actor of an earlier build is removed first."""
+    texture = street_debris.import_texture(
+        street_debris.debris_texture(os.path.join(os.path.dirname(DEBRIS_SRC), "Street")), STREET_DIR, assets)
+    decal = street_debris.build_decal_material(STREET_DIR, assets, texture)
+    concrete = street_debris.build_piece_material(
+        STREET_DIR, assets, texture_set, "concrete", {"set": "Concrete034", "tile": 0.6, "tint": (0.62, 0.61, 0.58)})
+    brick = street_debris.build_piece_material(
+        STREET_DIR, assets, texture_set, "brick", {"set": "Bricks106A", "tile": 0.5, "tint": (0.62, 0.52, 0.5)})
+    meshes = street_debris.import_meshes(os.path.abspath(DEBRIS_SRC), assets, concrete, brick)
+    removed = street_debris.remove_old()
+    print(f"CONTENTION street debris: removed {removed} earlier actors")
+    street_debris.spawn_all(meshes, decal, debris_lines(), DEBRIS_DAMAGE)
+
+
+if DEBRIS_ONLY == "1":
+    # Only the debris, in the level as it stands (the imported buildings stay); needs the street built.
+    if not eal.does_asset_exist(MAP_PATH):
+        raise SystemExit(f"CONTENTION_STREET_DEBRIS=1 needs {MAP_PATH}: run without it first. Nothing was changed.")
+    if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(MAP_PATH):
+        raise SystemExit(f"cannot load {MAP_PATH}")
+    build_debris()
+    level_rig.save_level(MAP_PATH)
+    print("CONTENTION street debris rebuilt in place (the rest of the level was not touched)")
+elif GROUND_ONLY == "1":
     for _name in GROUND_MATERIALS:
         if not eal.does_asset_exist(f"{STREET_DIR}/{_name}"):
             raise SystemExit(f"CONTENTION_STREET_GROUND=1 rebuilds the ground of a street that exists, and "
