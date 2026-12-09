@@ -9,12 +9,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "simcore/commander.h"
 #include "simcore/data.h"
+#include "simcore/json.h"
 #include "simcore/map.h"
 #include "simcore/victory.h"
 #include "simcore/world.h"
@@ -69,12 +72,6 @@ WorldConfig sliceConfig(std::uint64_t seed) {
             .buildings = &s.map.map->buildings};
 }
 
-std::uint32_t unit(const char* id) {
-    const auto u = tables().unitIndex(id);
-    REQUIRE(u);
-    return *u;
-}
-
 std::uint32_t pointIndex(const char* id) {
     const auto& ps = slice().scenario.victory->points;
     for (std::uint32_t p = 0; p < ps.size(); ++p)
@@ -84,6 +81,25 @@ std::uint32_t pointIndex(const char* id) {
 }
 
 constexpr Tick kTicks = 36000; // the slice's time limit (1,800 s)
+
+// T-SLICE-1's sane range for the soldiers a side starts with (a vehicle counts as its units.csv size):
+// the one literal bound on the roster, as #519 asks.
+constexpr std::uint32_t kMinSoldiersPerSide = 40;
+constexpr std::uint32_t kMaxSoldiersPerSide = 80;
+
+// scenario_slice.json as plain JSON, read without the scenario loader.
+JsonValue rawSliceScenario() {
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/maps/greybox_01/scenario_slice.json",
+                     std::ios::binary);
+    REQUIRE(in.good());
+    std::stringstream buf;
+    buf << in.rdbuf();
+    std::string error;
+    std::optional<JsonValue> doc = parseJson(buf.str(), error);
+    CAPTURE(error);
+    REQUIRE(doc);
+    return *doc;
+}
 
 struct SliceRun {
     MatchOutcome outcome;
@@ -153,8 +169,18 @@ TEST_CASE("T-SPAWN-1: slice forces spawn facing their enemy's start-zone centre 
         for (std::uint32_t m : s.members)
             if (w.soldierAlive(m)) CHECK(w.soldierHeading(m) == s.heading); // vehicle hulls face it too
     }
-    // Player 1 attacks from the north of map 01, so its MBT now shows its front, not its rear, to the south.
-    CHECK(w.squads()[27].heading.y < 0);
+    // (sides.size() == 2 is REQUIREd at the top of this case, so sides[1] exists.)
+    // Map 01's second side starts in the north and its enemy in the south, so each of its vehicles shows its
+    // front, not its rear, to the south. Found by owner and chassis, not by squad index: the roster may
+    // change.
+    std::uint32_t northVehicles = 0;
+    for (std::size_t k = 0; k < sc.forces.size(); ++k) {
+        if (sc.forces[k].player != sc.sides[1].player || !tables().units[sc.forces[k].unitType].drives())
+            continue;
+        ++northVehicles;
+        CHECK_MESSAGE(w.squads()[k].heading.y < 0, "squad " << k);
+    }
+    CHECK(northVehicles >= 1);
 }
 
 TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
@@ -162,14 +188,42 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
     CHECK(sc.id == "slice");
     CHECK(sc.map == "greybox_01");
 
-    // 28 forces in file order: 13 for ADC (player 0), then 15 for EDP (player 1).
-    REQUIRE(sc.forces.size() == 28);
-    for (std::uint32_t k = 0; k < sc.forces.size(); ++k)
-        CHECK_MESSAGE(sc.forces[k].player == (k < 13 ? 0 : 1), "force " << k);
-    CHECK(sc.forces[0].unitType == unit("adc_rifle_squad"));
-    CHECK(sc.forces[12].unitType == unit("adc_mbt"));
-    CHECK(sc.forces[13].unitType == unit("edp_mg_team"));
-    CHECK(sc.forces[27].unitType == unit("edp_mbt"));
+    // The roster is the design lane's (slice.md 4) and changes with balance passes, so nothing here names a
+    // force count, a unit id or a soldier count (#519). The expected forces are read from the file itself
+    // with the plain JSON reader, independently of loadScenarioFile: same count, and per force the same
+    // owner and the units.csv row with the file's unit id.
+    const JsonValue raw = rawSliceScenario();
+    const JsonValue* rawForces = raw.find("forces");
+    REQUIRE(rawForces);
+    REQUIRE(rawForces->kind == JsonValue::Kind::Array);
+    REQUIRE(sc.forces.size() == rawForces->items.size());
+    std::uint32_t expectedSoldiers[2] = {0, 0}; // per player: the sum of units.csv `size` over its forces
+    for (std::size_t k = 0; k < sc.forces.size(); ++k) {
+        CAPTURE(k);
+        const JsonValue* player = rawForces->items[k].find("player");
+        const JsonValue* unitId = rawForces->items[k].find("unit");
+        REQUIRE(player);
+        REQUIRE(unitId);
+        // json.h: a Number's `text` is "the literal as written", a String's is its decoded value. The slice
+        // file writes `player` as a bare 0 or 1; any other spelling (1.0, "1") stops here with the force
+        // index, by design: this test knows two players.
+        REQUIRE(player->kind == JsonValue::Kind::Number);
+        REQUIRE(unitId->kind == JsonValue::Kind::String);
+        REQUIRE((player->text == "0" || player->text == "1"));
+        const PlayerId owner = player->text == "0" ? 0 : 1;
+        CHECK(sc.forces[k].player == owner);
+        REQUIRE(sc.forces[k].unitType < tables().units.size());
+        const UnitDef& def = tables().units[sc.forces[k].unitType];
+        CHECK(def.id == unitId->text);
+        REQUIRE(def.size > 0);
+        expectedSoldiers[owner] += static_cast<std::uint32_t>(def.size);
+    }
+    // The one literal: a loader or data fault that spawns nothing (or a platoon's worth too many) still
+    // fails, while a roster swap inside the slice's scale does not.
+    for (const std::uint32_t n : expectedSoldiers) {
+        CHECK(n >= kMinSoldiersPerSide);
+        CHECK(n <= kMaxSoldiersPerSide);
+    }
 
     // Victory: control of three neutral points, tickets 300 / 300, C = 600 ticks, limit 36,000.
     const VictoryConfig& v = *sc.victory;
@@ -185,8 +239,8 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
     for (const auto& p : v.points)
         CHECK_MESSAGE(!p.owner.has_value(), p.id);
 
-    // In a World: squads in file order with the file's unit types and owners; living soldiers at tick 1 are
-    // the units.csv sizes (slice.md 4: 62 v 58 since #506, four vehicles each).
+    // In a World: squads in file order with the file's unit types and owners; living soldiers per side at
+    // tick 1 are the sums of the units.csv sizes worked out above.
     World w(sliceConfig(1));
     CHECK(w.sideTickets(0) == 300);
     CHECK(w.sideTickets(1) == 300);
@@ -208,10 +262,12 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
         CHECK_MESSAGE(sq.members.size() == tables().units[sc.forces[k].unitType].size, "squad " << k);
     }
     std::uint32_t alive[2] = {0, 0};
-    for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+    for (std::uint32_t i = 0; i < w.soldierCount(); ++i) {
+        REQUIRE(w.soldierOwner(i) < 2);
         if (w.soldierAlive(i)) ++alive[w.soldierOwner(i)];
-    CHECK(alive[0] == 62);
-    CHECK(alive[1] == 58);
+    }
+    CHECK(alive[0] == expectedSoldiers[0]);
+    CHECK(alive[1] == expectedSoldiers[1]);
     CHECK(w.matchOutcome().state == MatchState::Running);
 }
 
