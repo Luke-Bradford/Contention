@@ -64,6 +64,42 @@ TEST_CASE("data: parses weapons and units with typed values") {
     CHECK_FALSE(r.tables.weaponIndex("nope").has_value());
 }
 
+// #96: the World spawns `size` soldiers and drives at speed_offroad_kmh, so the loader refuses what the
+// World would (worldConfigError()): a size outside 1..kMaxSquadSize and negative speeds.
+TEST_CASE("data #96: units.csv size must be 1..kMaxSquadSize and speeds not negative") {
+    const auto row = [](const std::string& size, const std::string& road, const std::string& offroad) {
+        return std::string(kUnitsHeader) + "tank,atlantic,Test Tank,mbt," + size + ",10," + road + "," +
+               offroad + ",22,8,4,2,gun,700,western MBT,mbt\n";
+    };
+    const std::string cap = std::to_string(kMaxSquadSize);
+    for (const std::string size : {std::string("0"), std::string("-1"), std::to_string(kMaxSquadSize + 1)}) {
+        CAPTURE(size);
+        const auto r = load(kWeapons, row(size, "65", "45"));
+        CHECK_FALSE(r.ok());
+        CHECK(hasError(r, "units.csv:2: size: must be between 1 and " + cap));
+        CHECK(r.tables.units.empty());
+    }
+    for (const std::string size : {std::string("1"), cap}) {
+        CAPTURE(size);
+        CHECK(load(kWeapons, row(size, "65", "45")).ok());
+    }
+    {
+        const auto r = load(kWeapons, row("1", "-1", "45"));
+        CHECK(hasError(r, "units.csv:2: speed_road_kmh: must not be negative"));
+        CHECK(r.tables.units.empty());
+    }
+    {
+        const auto r = load(kWeapons, row("1", "65", "-0.5"));
+        CHECK(hasError(r, "units.csv:2: speed_offroad_kmh: must not be negative"));
+        CHECK(r.tables.units.empty());
+    }
+    CHECK(load(kWeapons, row("1", "0", "0")).ok()); // 0 is a unit that does not move, as the schema allows
+    for (const char* notFinite : {"nan", "inf", "1e39"}) {
+        CAPTURE(notFinite);
+        CHECK(hasError(load(kWeapons, row("1", "65", notFinite)), "speed_offroad_kmh"));
+    }
+}
+
 TEST_CASE("data: columns are matched by name, not position") {
     const std::string w =
         "name,id,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"

@@ -68,8 +68,11 @@ std::optional<Mobility> vehicleMobility(UnitClass c) {
 }
 
 bool chassisValid(const ChassisParams& c) {
+    for (const Scalar x : {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos})
+        if (!std::isfinite(x)) return false; // #96: NaN fails the comparisons below, infinity would not
+    // A negative turn rate with a radius would be a wheeled chassis all the same, but no data means it.
     const bool turns = c.minTurnRadius > 0 || c.turnRate > 0; // wheeled radius, or tracked rate
-    return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && turns;
+    return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && c.turnRate >= 0 && turns;
 }
 
 Scalar stoppingDistance(Scalar speed, const ChassisParams& c) {

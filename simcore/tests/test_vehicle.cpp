@@ -4,6 +4,8 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
+#include <string>
 #include <vector>
 
 #include "simcore/data.h"
@@ -124,7 +126,22 @@ TEST_CASE("vehicle: an invalid chassis stands still instead of dividing by zero"
     noBrakes.decel = 0;
     ChassisParams noTurn = wheeled();
     noTurn.minTurnRadius = 0; // and turnRate 0: cannot steer at all
-    for (const ChassisParams& c : {ChassisParams{}, noBrakes, noTurn}) {
+    // #96: numbers that are not finite, each alone (NaN fails a comparison; infinity would pass one), and a
+    // negative turn rate hiding behind a radius.
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN(),
+                 inf = std::numeric_limits<Scalar>::infinity();
+    ChassisParams nanAccel = tracked(), infAccel = tracked(), infDecel = tracked(), infSpeed = tracked(),
+                  infTurn = tracked(), infRadius = wheeled(), nanPivot = tracked(), backTurn = wheeled();
+    nanAccel.accel = nan;
+    infAccel.accel = inf;
+    infDecel.decel = inf;
+    infSpeed.maxSpeed = inf;
+    infTurn.turnRate = inf;
+    infRadius.minTurnRadius = inf;
+    nanPivot.pivotCos = nan;
+    backTurn.turnRate = -1;
+    for (const ChassisParams& c : {ChassisParams{}, noBrakes, noTurn, nanAccel, infAccel, infDecel, infSpeed,
+                                   infTurn, infRadius, nanPivot, backTurn}) {
         CHECK_FALSE(chassisValid(c));
         CHECK(stoppingDistance(10, c) == 0);
         VehicleState v{.pos = {1, 2}, .heading = {0, 1}, .speed = 5};
@@ -258,17 +275,20 @@ TEST_CASE("world: a Stop brakes a vehicle to rest ahead, instead of stopping dea
     CHECK_FALSE(w.squads()[0].moving);
 }
 
-TEST_CASE("world: a vehicle with an invalid chassis stays put and its squad does not hang moving") {
+// #96: this config used to build a World whose tank "arrived" at once (atGoal() counted a chassis it could
+// not drive as there). Now the World is refused: no tank, no finished move, and the caller can see why.
+TEST_CASE("world: a config with an invalid chassis is refused, so no vehicle silently 'arrives' (#96)") {
     WorldConfig cfg{.seed = 1, .data = &tables()};
     cfg.tracked.turnRate = 0; // a tracked chassis that cannot steer
+    CHECK(worldConfigError(cfg).find("WorldConfig::tracked") != std::string::npos);
+    CHECK_FALSE(World::create(cfg).has_value());
     World w(cfg);
     w.submit(spawn({0, 0}, TankT));
     w.submit(order(CommandType::Move, 1, 0, {50, 50}));
     w.stepN(5);
-    const std::uint32_t tank = w.squads()[0].members[0];
-    CHECK(w.soldierIsVehicle(tank));
-    CHECK(w.soldierSpeed(tank) == 0);
-    CHECK_FALSE(w.squads()[0].moving);
+    CHECK(w.soldierCount() == 0);
+    CHECK(w.squads().empty());
+    CHECK(w.tick() == 0);
 }
 
 TEST_CASE("world: infantry keep walking as before, with no heading or speed") {

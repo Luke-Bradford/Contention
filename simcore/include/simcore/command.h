@@ -79,7 +79,10 @@ struct Command {
     // SpawnSquad: centre; Move: destination; Face: the point to face; FireMission and Smoke: the point P;
     // Garrison: a point on the building; Breach: a point on the wall, hedge or building.
     Vec2 target{};
-    std::uint32_t count = 0; // SpawnSquad without a unit type only (a typed squad uses the unit's size)
+    // SpawnSquad without a unit type only (a typed squad uses the unit's size). Above kMaxSquadSize (data.h)
+    // the whole command is ignored, as is any spawn that would pass kMaxSoldiers or kMaxSquads (world.h,
+    // #96).
+    std::uint32_t count = 0;
     // SpawnSquad only: index into DataTables::units of the World's data, or kNoUnitType.
     std::uint32_t unitType = kNoUnitType;
     // SpawnSquad only: the direction the squad spawns facing (vehicles.md 10.7, #386). The World normalises
