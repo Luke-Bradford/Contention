@@ -7,8 +7,11 @@ from __future__ import annotations
 import json
 import math
 import os
+import hashlib
 import pathlib
 import re
+import shutil
+import time
 
 
 AO_FLOOR = 0.35   # deep recesses went fully black under Unreal's lighting on top of the baked occlusion
@@ -43,13 +46,120 @@ def parse_place(text: str):
     return {"x": values[0], "y": values[1], "yaw_deg": values[2]}
 
 
+MAX_PLACES = 64   # one asset stood in more places than this is a mistake in the caller
+
+
+def parse_places(text: str) -> list:
+    """'x,y,yaw_deg;x,y,yaw_deg;...' -> a list of places (empty for ''). Each part follows parse_place; an empty
+    part (a stray ;) is refused, and so are more than MAX_PLACES."""
+    if not text:
+        return []
+    parts = text.split(";")
+    if len(parts) > MAX_PLACES:
+        raise SystemExit(f"--place: {len(parts)} places, at most {MAX_PLACES}")
+    places = [parse_place(part) for part in parts]
+    if any(p is None for p in places):
+        raise SystemExit(f"--place {text!r}: an empty place between ;")
+    return places
+
+
+LOCK_WAIT_S = 60.0    # how long update_manifest waits for another writer
+LOCK_STALE_S = 120.0  # a lock older than this was left by a run that died: it is taken over
+
+
 def update_manifest(root: pathlib.Path, entry: dict) -> pathlib.Path:
     """Adds or replaces one asset in <root>/manifest.json. The Unreal importer reads this file, so it is
-    written to a temp file and moved into place: a reader never sees it half written."""
+    written to a temp file and moved into place: a reader never sees it half written. Two kits that end
+    together (kitbatch --jobs 2) take turns through a lock file, so neither entry is lost."""
     path = root / "manifest.json"
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "assets": []}
-    data["assets"] = [a for a in data["assets"] if a.get("id") != entry["id"]] + [entry]
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=1, allow_nan=False), encoding="utf-8")
-    os.replace(tmp, path)
+    lock = root / "manifest.json.lock"
+    waited = 0.0
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            try:
+                stale = time.time() - lock.stat().st_mtime > LOCK_STALE_S
+            except OSError:
+                continue   # the other writer has just finished
+            if stale:
+                lock.unlink(missing_ok=True)
+            elif waited >= LOCK_WAIT_S:
+                raise TimeoutError(f"{lock} is held by another run")
+            else:
+                time.sleep(0.2)
+                waited += 0.2
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "assets": []}
+        data["assets"] = [a for a in data["assets"] if a.get("id") != entry["id"]] + [entry]
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=1, allow_nan=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        lock.unlink(missing_ok=True)
     return path
+
+
+PUBLISH_ID = r"[a-z][a-z0-9_]{0,63}"   # the importer's rule for an asset id (tools/unreal/street_manifest.py)
+
+
+class PublishError(Exception):
+    pass
+
+
+def staged_entry(staging: pathlib.Path, asset_id: str) -> dict:
+    """The manifest entry of a staged asset, after checking it is fit to publish: the id follows the importer's
+    rule, the entry is in the staging manifest, every file its sha256 list names is in the asset's own folder
+    and has that checksum, and the mesh, the LODs and every texture are in that list. Raises PublishError."""
+    if not re.fullmatch(PUBLISH_ID, asset_id):
+        raise PublishError(f"{asset_id!r}: an asset id is lower-case letters, digits and _ (a letter first)")
+    path = staging / "manifest.json"
+    try:
+        assets = json.loads(path.read_text(encoding="utf-8"))["assets"]
+        entry = next(a for a in assets if a.get("id") == asset_id)
+        sums, named = entry["sha256"], [entry["mesh"], *entry.get("lods", []), *entry["textures"].values()]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as e:
+        raise PublishError(f"{asset_id}: no usable entry in {path} ({type(e).__name__})") from e
+    if not isinstance(sums, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in sums.items()):
+        raise PublishError(f"{asset_id}: sha256 is not a list of path -> digest")
+    for relative in named:
+        if relative not in sums:
+            raise PublishError(f"{asset_id}: {relative!r} has no checksum")
+    for relative, digest in sums.items():
+        if not re.fullmatch(rf"{asset_id}/[A-Za-z0-9_]+\.[A-Za-z0-9]+", relative):
+            raise PublishError(f"{asset_id}: {relative!r} is not a file in the asset's own folder")
+        file = staging / relative
+        if not file.is_file():
+            raise PublishError(f"{asset_id}: {relative} is missing")
+        if hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise PublishError(f"{asset_id}: {relative} does not match its checksum (a half-written bake?)")
+    layers = entry.get("layers_manifest")
+    if layers is not None and (layers != f"{asset_id}/{asset_id}.json" or not (staging / layers).is_file()):
+        raise PublishError(f"{asset_id}: layers_manifest {layers!r} is not {asset_id}/{asset_id}.json, or is missing")
+    return entry
+
+
+def publish(staging: pathlib.Path, out: pathlib.Path, ids: list) -> list:
+    """Copies staged assets into the shared folder the Unreal importer reads, and lists them in its manifest.
+
+    Every asset is checked first (staged_entry); if one fails, nothing is copied or replaced. Then each asset's
+    folder is copied beside its place, swapped in, and its manifest entry replaced. Returns the ids published."""
+    if len(set(ids)) != len(ids):
+        raise PublishError("an id is listed twice")
+    entries = [staged_entry(staging, asset_id) for asset_id in ids]
+    out.mkdir(parents=True, exist_ok=True)
+    for entry in entries:
+        name = entry["id"]
+        incoming, old, final = out / f"{name}.incoming", out / f"{name}.old", out / name
+        for leftover in (incoming, old):
+            if leftover.exists():
+                shutil.rmtree(leftover)
+        shutil.copytree(staging / name, incoming)
+        if final.exists():
+            os.replace(final, old)
+        os.replace(incoming, final)
+        if old.exists():
+            shutil.rmtree(old)
+        update_manifest(out, entry)
+    return [entry["id"] for entry in entries]

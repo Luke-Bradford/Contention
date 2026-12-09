@@ -114,3 +114,70 @@ Both:
 9. Texels are spent on hidden faces (panel and wall backs): cull them before the unwrap.
 10. `handoff.update_manifest` can leave `manifest.json.tmp` behind if the write itself fails (tracked as
     item 5 of #491).
+
+## Street props: barriers, yard wall, fences (2026-12-09, #541)
+`street_props_kit.py` builds four kinds of prop with one `build()` each, chosen by `--kind`:
+
+| Kind | What is modelled | Variants published |
+| --- | --- | --- |
+| `barrier` | a 3 m precast road barrier: chips out of the top and the toe, lifting slots and loops, bars showing in the deepest chips; `--tipped` lays it on its side | `barrier_a` to `barrier_d` (d is tipped) |
+| `yard_wall` | 22 m of plain framed precast panels (2 m) between posts: panels lean, lose a corner, are holed with bent bars left in the hole, lie fallen in two pieces, or are gone | `yard_wall_a` to `yard_wall_d` |
+| `mesh_fence` | 20 m of wire mesh on steel posts: every wire is a bar; the top line sags, posts lean, a bay hangs torn from one post or is missing | `mesh_fence_a` to `mesh_fence_c` |
+| `picket_fence` | 12 m of pointed timber boards on two rails: boards missing in runs, snapped, hanging by one nail, lying where they fell | `picket_fence_a` to `picket_fence_c` |
+
+Which panel fell, where a chip is and which wires make the mesh are decided in `propplan.py`, which needs no
+Blender and has tests. New in the library for this: `MeshBuilder.loft` (a skin over cross-sections), `wire` (a thin
+bar along a polyline), `mark` and `move` (turn or lay down a finished piece), `bevel(skip_layers=...)` (wire is
+thinner than the bevel), and several places in one `--place` (`x,y,yaw;x,y,yaw`).
+
+### The batch file and publishing
+`tools/art/pipeline/street_props.json` is the record of what stands on the street: each asset's kit, arguments and
+places. `kitbatch.py` checks the whole file, builds each asset into a staging folder (Blender on the CPU at
+below-normal priority, two at a time), and with `--publish` copies the built assets into the shared folder after
+checking every one of them (`handoff.publish`: every file there, every checksum right, then replace).
+
+```powershell
+# everything, into staging (14 assets: about 30 min with the machine shared)
+python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/build/541/staging
+# a few of them again, then publish those
+python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/build/541/staging `
+    --only barrier_a --only barrier_b --publish D:/build/462-assets
+# the props standing on the street, from the street shots' cameras and four close ones (about 6 min)
+blender -b --python-exit-code 1 -P tools/art/pipeline/street_preview.py -- --assets D:/build/462-assets `
+    --assets D:/build/541/staging --out D:/build/541/v2
+```
+`street_preview.py` is the compare loop's render for props: a barrier alone on a plane says little, so every asset
+of the manifests stands at its `place[]` on a stand-in of the street (road, pavements, verge, no trees, no fog)
+and wears its baked hand-off textures.
+
+### What the Unreal side needs to know
+- Props are `"collision": "none"`: they are dressing, and cover is sim data (golden rule 3).
+- A barrier stands on the road, which is 13 cm below the level assets are placed at (`propplan.ROAD_TOP_M`, the
+  same number as `ROAD_TOP` in `tools/unreal/setup_street_map.py`). `place[]` has no height, so the barrier's mesh
+  starts at z = -0.13 and its manifest entry says so (`base_z_m`). The importer will warn that its base is not
+  at 0; that warning is expected for `barrier_*`.
+- `size_m` of a prop is its real extent, fallen panels included (the importer refuses a mesh far from `size_m`).
+  A wall with a fallen panel is not centred on its fence line, so the importer's off-centre warning is expected
+  for `yard_wall_*` too.
+- The yard wall stands where the street's blockout wall is (x = -8.2 m): the blockout has to go (#548).
+
+### Measured (2026-12-09, home server shared with other lanes, CPU, below-normal priority)
+| Asset | Triangles | Masks | Mask bake | Texture bake |
+| --- | --- | --- | --- | --- |
+| barrier | 2,400 | 2K | 260 s | 96 s |
+| yard wall, 11 panels | 38,000 to 47,000 | 2K | 120 to 195 s | 33 to 79 s |
+| mesh fence, 8 bays | 36,800 | 2K | 65 to 89 s | 63 s |
+
+The mesh fence's unwrap takes 100 to 120 s (one rectangle per wire face); everything else unwraps in under a
+second. Barriers and picket fences are baked at 1K since (a quarter of the texels).
+
+### Gaps, biggest first (street props v1)
+1. Wire mesh is real wire 6 mm thick. Close up it reads; at the RTS camera it is thinner than a pixel and only
+   the posts show. A card with an opacity mask would hold up better at distance, but needs a texture slot the
+   hand-off does not have (follow-up #549).
+2. A panel's broken edge still follows the 10 cm cell grid: ragged, but with right-angle steps at the close camera.
+3. No rust runs from the lifting loops and the bars, no moss at the wall's foot (the grime mask knows height and
+   overhangs, not metal).
+4. Fence posts are bare tubes in a concrete pad: no caps, no stays at the ends, no gate.
+5. The picket fence has no gate either, and its boards are all one width.
+6. Nothing grows through or against any of it: weeds and leaf litter are the Unreal level's (`setup_street_map.py`).
