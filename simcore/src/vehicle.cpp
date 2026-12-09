@@ -51,6 +51,9 @@ constexpr Scalar kMaxTickAngle = Scalar(0.5);
 constexpr Scalar kLoopBackMargin = Scalar(0.8);  // goal behind: loop back once it is this far outside
 constexpr Scalar kTightTurnSlack = Scalar(1.05); // goal ahead, just inside: the tightest turn still arrives
 
+// vehicles.md 9.6: a K-turn starts only for a carrot more than 45 degrees off the nose.
+constexpr Scalar kCos45 = Scalar(0.70710678);
+
 } // namespace
 
 bool chassisValid(const ChassisParams& c) {
@@ -185,6 +188,29 @@ Scalar stepManoeuvre(VehicleState& v, const ChassisParams& c, int direction, int
     }
     v.pos = v.pos + v.heading * step;
     return rolled;
+}
+
+bool carrotReachable(const VehicleState& v, Vec2 carrot, Scalar minTurnRadius) {
+    const Vec2 c = carrot - v.pos;
+    const Scalar d2 = lengthSq(c);
+    if (d2 == 0) return true;
+    // 2 |cross(h, c)| / d^2 is the curvature of the arc through the carrot; no slack (9.1).
+    return dot(v.heading, c) >= 0 && Scalar(2) * std::abs(cross(v.heading, c)) * minTurnRadius <= d2;
+}
+
+int manoeuvreSide(const VehicleState& v, Vec2 carrot) {
+    return cross(v.heading, carrot - v.pos) >= 0 ? 1 : -1;
+}
+
+bool kturnStarts(const VehicleState& v, const ChassisParams& c, Vec2 carrot, bool carrotIsLast,
+                 Scalar standingSpeed, Scalar arriveRadius) {
+    if (!chassisValid(c) || !(c.minTurnRadius > 0) || !(c.manoeuvreSpeed > 0)) return false;
+    if (std::abs(v.speed) > standingSpeed) return false;
+    if (carrotReachable(v, carrot, c.minTurnRadius)) return false;
+    const Vec2 to = carrot - v.pos;
+    const Scalar d = length(to);
+    if (!(dot(v.heading, to) < kCos45 * d)) return false; // within 45 degrees: rule V2 pulls it across
+    return !(carrotIsLast && d <= arriveRadius);
 }
 
 Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scalar lookahead) {

@@ -121,6 +121,21 @@ Scalar cornerSpeedCap(Vec2 pos, const ChassisParams& chassis, std::span<const Ve
 // Precondition: next < path.size().
 Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scalar lookahead);
 
+// vehicles.md 9.1: whether the arc that leaves along the heading and passes through `carrot` is no tighter
+// than the chassis can turn (the carrot is where the vehicle stands, or ahead with 2 |cross(h, c)| / d^2 <=
+// 1 / minTurnRadius, c = carrot - pos, d = |c|). No slack: the 5% band of stepVehicle() is for a moving
+// vehicle.
+bool carrotReachable(const VehicleState& v, Vec2 carrot, Scalar minTurnRadius);
+// Which way a manoeuvre swings the nose: +1 (left) when the carrot is to the left, dead ahead or dead
+// behind (cross(h, c) >= 0), else -1.
+int manoeuvreSide(const VehicleState& v, Vec2 carrot);
+// vehicles.md 9.6: whether a wheeled vehicle following a path starts a K-turn this tick. All of: it stands
+// (|speed| <= standingSpeed); the carrot is not reachable; the carrot is more than 45 degrees off the nose
+// (dot(h, c) < 0.70710678 x d); and it is not the last waypoint within arriveRadius. Never for a tracked
+// or invalid chassis, or one without a manoeuvre speed.
+bool kturnStarts(const VehicleState& v, const ChassisParams& chassis, Vec2 carrot, bool carrotIsLast,
+                 Scalar standingSpeed, Scalar arriveRadius);
+
 // One tick of a manoeuvre leg (vehicles.md 9.6 steps 1-3; the 9.7 back-off is a reverse leg): a short move
 // at walking pace outside the turn plans above. `direction` is -1 (reverse) or +1 (forward), `side` +1
 // (nose swings left, counter-clockwise) or -1 (right). The speed moves toward direction x manoeuvreSpeed by

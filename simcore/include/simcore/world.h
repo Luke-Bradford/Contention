@@ -73,8 +73,9 @@ enum class BreachState : std::uint8_t {
 enum class VehicleManoeuvre : std::uint8_t {
     None = 0,
     BackOff = 1, // reversing away from a cell it was kept out of
+    KTurn = 2,   // wheeled: turning round with short legs at full lock (9.6)
 };
-inline constexpr std::uint8_t kVehicleManoeuvreCount = 2;
+inline constexpr std::uint8_t kVehicleManoeuvreCount = 3;
 
 struct Squad {
     PlayerId owner = 0;
@@ -106,14 +107,19 @@ struct Squad {
     std::vector<Vec2> path;
     std::uint32_t pathNext = 0;
     std::uint32_t pathTicket = 0;
-    // Vehicle manoeuvres (#547, vehicles.md 9.7-9.8), only for a vehicle squad following a path. A step
-    // into a cell the vehicle cannot enter is undone and counted in `backoffs`; the vehicle then makes a
-    // back-off: a reverse leg of `manoeuvreLeft` metres more, a wheeled one swinging its nose toward
-    // manoeuvreSide (+1 left, -1 right). More than WorldConfig::maxBackoffs blocks on one path fail the
-    // move. All of it goes back to these values with each new path, new order and halt.
+    // Vehicle manoeuvres (#547, #162, vehicles.md 9.6-9.8), only for a vehicle squad following a path. A
+    // manoeuvre is made of legs: the vehicle rolls manoeuvreDir (-1 reverse, +1 forward) for `manoeuvreLeft`
+    // metres more, a wheeled one swinging its nose toward manoeuvreSide (+1 left, -1 right);
+    // manoeuvreLegs is the number of the leg under way (1 = first). A back-off is one reverse leg, started
+    // when a step into a cell the vehicle cannot enter was undone. A K-turn (wheeled) is up to
+    // WorldConfig::kturnMaxLegs legs, reverse first, alternating. `backoffs` counts the blocks on this
+    // path (normal driving and K-turn legs); more than WorldConfig::maxBackoffs fail the move. All of it
+    // goes back to these values with each new path, new order and halt.
     VehicleManoeuvre manoeuvre = VehicleManoeuvre::None;
+    std::int8_t manoeuvreDir = -1;
     std::int8_t manoeuvreSide = 1;
     Scalar manoeuvreLeft = 0;
+    std::uint8_t manoeuvreLegs = 0;
     std::uint8_t backoffs = 0;
     // The pace of the player's last Move (#118, orders.md 3): sticky, kept through Stop and a contact halt;
     // the HUD reads it. Its rules apply only with combat rules. While broken, the squad moves at Normal
@@ -539,6 +545,10 @@ struct WorldConfig {
     // Slowing for corners (vehicles.md 9.5, #162): the bend at a path waypoint is measured over chords this
     // many metres back and forward along the path (CornerPlan::windowM).
     Scalar cornerWindowM = Scalar(12);
+    // The K-turn (vehicles.md 9.6, #162): a wheeled vehicle no faster than standingSpeed (m/s) may start
+    // one, and it has at most kturnMaxLegs legs.
+    Scalar standingSpeed = Scalar(0.5);
+    std::uint8_t kturnMaxLegs = 4;
 };
 
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
@@ -556,6 +566,7 @@ FormationTable fallbackFormations(const WorldConfig& config);
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
 // - backoffM is not finite or not > 0 (a back-off leg could never end);
 // - cornerWindowM is not finite or not > 0 (no chord to measure a bend over);
+// - standingSpeed is not finite or is negative;
 // - a unit row of config.data has a size outside 0..kMaxSquadSize;
 // - a unit row that drives (UnitDef::drives()) has a speed_offroad_kmh that is not finite or is negative
 //   (its top speed), or its mobility's chassis (DataTables::chassis, #97) fails chassisValid(): every
