@@ -56,6 +56,8 @@ std::optional<GameplayGrid> GameplayGrid::create(std::uint32_t width, std::uint3
     g.feature_.assign(n, Feature::None);
     for (auto& layer : g.cost_)
         layer.assign(n, kImpassable);
+    for (auto& layer : g.base_)
+        layer.assign(n, kImpassable);
     return g;
 }
 
@@ -75,10 +77,35 @@ void GameplayGrid::rebuildCosts(const TerrainRules& rules) {
     for (std::uint32_t y = 0; y < height_; ++y)
         for (std::uint32_t x = 0; x < width_; ++x)
             costCell(x, y, rules, riseLimit);
+    for (std::uint32_t y = 0; y < height_; ++y)
+        for (std::uint32_t x = 0; x < width_; ++x)
+            tightenCell(x, y, rules);
 }
 
 void GameplayGrid::rebuildCostsAt(std::uint32_t x, std::uint32_t y, const TerrainRules& rules) {
     costCell(x, y, rules, riseLimits(rules));
+    for (std::int64_t ny = std::int64_t(y) - 1; ny <= std::int64_t(y) + 1; ++ny)
+        for (std::int64_t nx = std::int64_t(x) - 1; nx <= std::int64_t(x) + 1; ++nx)
+            if (inBounds(nx, ny)) tightenCell(std::uint32_t(nx), std::uint32_t(ny), rules);
+}
+
+void GameplayGrid::tightenCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules) {
+    const std::size_t i = index(x, y);
+    for (std::size_t m = 0; m < kMobilityCount; ++m) {
+        const Cost base = base_[m][i];
+        const std::uint32_t mult = rules.tightCostMult[m];
+        cost_[m][i] = base;
+        if (base == kImpassable || mult <= 1) continue;
+        bool tight = false;
+        for (std::int64_t ny = std::int64_t(y) - 1; ny <= std::int64_t(y) + 1 && !tight; ++ny)
+            for (std::int64_t nx = std::int64_t(x) - 1; nx <= std::int64_t(x) + 1 && !tight; ++nx)
+                tight =
+                    !inBounds(nx, ny) || base_[m][index(std::uint32_t(nx), std::uint32_t(ny))] == kImpassable;
+        // Whole numbers, 64 bits wide: no product of a cost (<= 255) and a uint32 can wrap.
+        if (tight)
+            cost_[m][i] =
+                static_cast<Cost>(std::min<std::uint64_t>(std::uint64_t(base) * mult, kMaxPassableCost));
+    }
 }
 
 void GameplayGrid::costCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules,
@@ -106,7 +133,7 @@ void GameplayGrid::costCell(std::uint32_t x, std::uint32_t y, const TerrainRules
         Scalar mult = 0; // impassable unless both factors allow it
         if (terrainMult > 0 && featureMult > 0)
             mult = std::min(terrainMult * featureMult, kMaxCostMultiplier);
-        cost_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);
+        base_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);
     }
 }
 
