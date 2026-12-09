@@ -179,6 +179,8 @@ def spawn_bays(meshes, bays):
     """Stand each facade bay on its face: (state, x, y, nx, ny) is the foot of the wall in sim metres and the unit normal
     of the way it faces. The mesh's front is its -Y (its heap and its torn floors are +Y, behind the wall), so it turns
     to put the front along the normal: the interior runs back into the building it is set on. Returns the count."""
+    mats = {state: tinted_material(f"{BAY_MATERIAL}_{state}", BAY_MESHES[state], BAY_TINT)
+            for state in sorted({bay[0] for bay in bays})}   # one material per state, however many bays
     for i, (state, x, y, nx, ny) in enumerate(bays):
         off = BAY_STANDOFF_M[state]
         yaw = math.degrees(math.atan2(nx, ny))   # (sin yaw, -cos yaw) is where the front looks, in world (x, -y)
@@ -188,10 +190,9 @@ def spawn_bays(meshes, bays):
         actor.tags = [unreal.Name(BAY_TAG)]
         comp = actor.static_mesh_component
         comp.set_static_mesh(meshes[BAY_MESHES[state]])
-        mat = tinted_material(f"{BAY_MATERIAL}_{state}", BAY_MESHES[state], BAY_TINT)
         for slot in range(comp.get_num_materials()):
-            comp.set_material(slot, mat)
-        actor.static_mesh_component.set_collision_profile_name("NoCollision")
+            comp.set_material(slot, mats[state])
+        comp.set_collision_profile_name("NoCollision")
         unreal.log(f"CONTENTION street facade bay: {state} at ({x:g}, {y:g}) facing ({nx:g}, {ny:g}), yaw {yaw:g}")
     return len(bays)
 
@@ -199,8 +200,8 @@ def spawn_bays(meshes, bays):
 def spawn_all(meshes, lines, damage, bays=()):
     """Place the plan: facade bays, the rubble under them, heaps and stock pieces, spill at the heaps' toes. Returns
     (spills, pieces)."""
-    hide_block_rubble()
-    spawn_bays(meshes, bays)
+    # The plan first: a bad bay or too many pieces stops here, before the level has been touched.
+    bays = street_debris_plan.check_bays(bays)
     stood = [(state, x + nx * BAY_STANDOFF_M[state], y + ny * BAY_STANDOFF_M[state], nx, ny)
              for state, x, y, nx, ny in bays]   # where each wall stands: the rubble lies in front of that
     pieces = street_debris_plan.pieces(lines, [*damage, *street_debris_plan.bay_damage(stood)],
@@ -219,6 +220,8 @@ def spawn_all(meshes, lines, damage, bays=()):
         k = p["scale"] * mult
         by_mesh.setdefault(name, []).append(_transform(
             p["x"], p["y"], p["z"] - PIECE_SINK_M, p["roll_deg"], p["pitch_deg"], p["yaw_deg"], (k, k, k)))
+    hide_block_rubble()
+    spawn_bays(meshes, bays)
     spill_mat = tinted_material(SPILL_MATERIAL, SPILL, SPILL_TINT) if SPILL in by_mesh else None
     for name, transforms in sorted(by_mesh.items()):
         actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
