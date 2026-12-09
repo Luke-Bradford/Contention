@@ -154,6 +154,11 @@ class GameplayGrid {
     // tightness may have changed with it). The neighbours' own terrain x feature x slope costs are kept as
     // they were built (a cell's slope reads heights only, which a feature change leaves alone), so `rules`
     // may differ from theirs in everything but tightCostMult (the World's ruin rules do).
+    // Contract: one call for every cell that changed since the costs were last right. Several cells may
+    // change first and the calls may come in any order: a cell's tightness is redone by the call for each of
+    // its changed neighbours, and the last of those sees every changed cell's new cost. A changed cell that
+    // gets no call keeps its old costs. The World's three callers (a ruined building's cells, a breach gap's
+    // cells, and the same gaps on snapshot load) each set one cell's feature and call this for it at once.
     void rebuildCostsAt(std::uint32_t x, std::uint32_t y, const TerrainRules& rules);
 
     // Which world cell a point falls in (nullopt if outside the map).

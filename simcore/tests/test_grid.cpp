@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <utility>
+#include <vector>
 
 using namespace simcore;
 
@@ -373,4 +374,37 @@ TEST_CASE("grid V1: rebuildCostsAt after one cell changes equals a full rebuild"
         full.rebuildCosts(rules);
         REQUIRE(same(g, full));
     }
+    // Several cells changed before any call (a block of neighbours, so each is in the others' rings): one
+    // call per changed cell, in either order, still equals a full rebuild. A changed cell with no call does
+    // not (the contract in grid.h).
+    for (int round = 0; round < 50; ++round) {
+        const std::uint32_t x0 = rng.below(62), y0 = rng.below(62);
+        std::vector<std::pair<std::uint32_t, std::uint32_t>> changed;
+        for (std::uint32_t dy = 0; dy < 3; ++dy)
+            for (std::uint32_t dx = 0; dx < 3; ++dx)
+                if (rng.below(2)) {
+                    const std::uint32_t roll = rng.below(3);
+                    g.setTerrain(x0 + dx, y0 + dy,
+                                 roll == 0   ? TerrainClass::Water
+                                 : roll == 1 ? TerrainClass::Forest
+                                             : TerrainClass::Open);
+                    changed.push_back({x0 + dx, y0 + dy});
+                }
+        auto backward = g;
+        for (const auto& [x, y] : changed)
+            g.rebuildCostsAt(x, y, rules);
+        for (auto it = changed.rbegin(); it != changed.rend(); ++it)
+            backward.rebuildCostsAt(it->first, it->second, rules);
+        auto full = g;
+        full.rebuildCosts(rules);
+        REQUIRE(same(g, full));
+        REQUIRE(same(backward, full));
+    }
+    auto stale = g;
+    stale.setTerrain(
+        40, 40, stale.terrainAt(40, 40) == TerrainClass::Water ? TerrainClass::Open : TerrainClass::Water);
+    stale.rebuildCostsAt(41, 40, rules); // a neighbour's call does not stand in for the changed cell's own
+    auto full = stale;
+    full.rebuildCosts(rules);
+    CHECK_FALSE(same(stale, full));
 }
