@@ -33,6 +33,12 @@ OVERCAST = {
 #   "fog2_density", "fog2_falloff", "fog2_height_m"
 #                                   a second height-fog layer (the engine's second fog data): with the first layer a
 #                                   thin deep haze and this one a dense low mist, depth reads in two steps
+#   "exposure_fixed"                no auto exposure: one fixed exposure for every camera, this many stops from the
+#                                   engine's manual exposure with the physical camera off (a number to set against
+#                                   measurement, tied to the level's light levels). For a level whose light never
+#                                   changes. exposure_bias and the EV limits are then unused.
+#   "film_toe"                      the tone curve's toe (engine default 0.55): lower lifts the darkest tones
+MAX_POST_PROCESS_VOLUMES = 1   # per level: spawn_lighting's (save_level checks)
 
 
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0)):
@@ -45,6 +51,13 @@ def setp(obj, **props):
         obj.set_editor_property(k, v)
 
 
+def belongs_to_the_level(actor):
+    """True for the two actors an emptied level keeps: its world settings and its default builder brush. The brush
+    is matched by its exact class: every volume (a post-process volume among them) is a subclass of Brush, and
+    sparing those left one more unbound post-process volume in the level on every rebuild (#507)."""
+    return isinstance(actor, unreal.WorldSettings) or type(actor) is unreal.Brush
+
+
 def open_empty_level(map_path):
     """Open the level at map_path with no actors in it, creating it if needed. The level belongs to its script."""
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -53,14 +66,27 @@ def open_empty_level(map_path):
         if not les.load_level(map_path):
             raise RuntimeError(f"cannot load {map_path}")
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        removed = {}
         for actor in actors.get_all_level_actors():
-            if not isinstance(actor, (unreal.WorldSettings, unreal.Brush)):
+            if not belongs_to_the_level(actor):
+                removed[type(actor).__name__] = removed.get(type(actor).__name__, 0) + 1
                 actors.destroy_actor(actor)
+        left = sorted(type(a).__name__ for a in actors.get_all_level_actors() if not belongs_to_the_level(a))
+        if left:
+            raise RuntimeError(f"{map_path} is not empty after emptying it: {left} could not be removed")
+        unreal.log(f"CONTENTION level {map_path} emptied: removed "
+                   f"{', '.join(f'{n} {k}' for k, n in sorted(removed.items())) or 'nothing'}")
     elif not les.new_level(map_path):
         raise RuntimeError(f"cannot create {map_path}")
 
 
 def save_level(map_path):
+    # One look per level: two unbound post-process volumes blend, and neither's numbers are then the level's (#507).
+    volumes = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+               if isinstance(a, unreal.PostProcessVolume)]
+    if len(volumes) > MAX_POST_PROCESS_VOLUMES:
+        raise RuntimeError(f"{map_path} holds {len(volumes)} post-process volumes, expected at most "
+                           f"{MAX_POST_PROCESS_VOLUMES}: rebuild it with its setup script")
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
         raise RuntimeError(f"cannot save {map_path}")
 
@@ -124,6 +150,12 @@ def spawn_lighting(L):
         "dynamic_global_illumination_method": unreal.DynamicGlobalIlluminationMethod.LUMEN,
         "reflection_method": unreal.ReflectionMethod.LUMEN,
     }
+    if "exposure_fixed" in L:
+        overrides.update(auto_exposure_method=unreal.AutoExposureMethod.AEM_MANUAL,
+                         auto_exposure_apply_physical_camera_exposure=False,
+                         auto_exposure_bias=L["exposure_fixed"])
+    if "film_toe" in L:
+        overrides["film_toe"] = L["film_toe"]
     for k, v in overrides.items():
         s.set_editor_property(k, v)
         s.set_editor_property("override_" + k, True)
