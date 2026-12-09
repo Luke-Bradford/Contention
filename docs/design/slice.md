@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -883,13 +883,15 @@ the base:** on `544c5bc` (before #97) the same sets gave 568 / 631 / 1 (47.4 %),
 bounds (first 120 s) were not re-measured: the change touches only roof hits on vehicles, and the earliest
 mortar kill of an MBT in the 1,200 matches is at 122 s before and 200 s after.
 
-### 9.10 Where the split stands after #97, #98 and #161, and the plan that loses (#539), main `8e51610`
+### 9.10 Where the split stands after #97, #98, #161 and #162, and the plan that loses (#539), mains `8e51610` and `abd91c0`
 **Decision (lead ruling): no data change.** #539 asked for a lever to bring ADC back to 46–50 % after the
 share fell to 42.3 % with #98. Before one was chosen, #161 (tight-cell path cost and the map 01 gateways,
 `vehicles.md` §9.3 and §9.9) merged, and the slice reads **48.2 %** on 1,800 seeds. The lead's rule for
 this issue: no new lever unless the split is outside 44–52 % once #547 and #162 (vehicles never enter a
-blocked cell) have merged; **that measurement is still to come** and will be added here. What this section
-records is the lever study, because it found where ADC loses: **one of the three opening plans**.
+blocked cell) have merged. **That measurement (main `abd91c0`, with #547 and #162): 50.5 %, inside the
+band, so no lever** (lead ruling; "After #560" below). This section also records the lever study, because
+it found where ADC loses: **one of the three opening plans**. The flank-draw rule the study suggested is
+measured under "After #560" and filed as #571 (Post-slice).
 
 Builds named in this section, all with the §9 command and `scenario_slice.json` as §9.8 left it. Seeds:
 **A** 1–600, **B** 601–1,200, **C** 1,201–1,800. One standard deviation is 12 wins on 600 seeds, 17 on
@@ -900,6 +902,8 @@ Builds named in this section, all with the §9 command and `scenario_slice.json`
   42.3 %. On this build wheeled vehicles sometimes drive through hedge cells (#547: found here; no case on
   `04e62e6`, set A), so its rows are a study, not a reference.
 - **`8e51610`**: main with #98 and #161.
+- **`abd91c0`**: main with #547 and #162 (PR #560: vehicles never step into a cell they cannot pass,
+  rules V2–V5 of `vehicles.md` §9.4–9.7, and no 7.4 / 6.6 m/s cap on a vehicle's final leg).
 
 **Where it stands.**
 
@@ -907,7 +911,8 @@ Builds named in this section, all with the §9 command and `scenario_slice.json`
 | --- | --- | --- | --- | --- | --- |
 | `04e62e6` | 276 / 323 / 1 | 264 / 335 / 1 | – | 540 / 658 / 2 | 45.1 % (1,200 seeds) |
 | the #98 build | 265 / 335 / 0 | 243 / 357 / 0 | – | 508 / 692 / 0 | 42.3 % (1,200 seeds) |
-| **`8e51610`** | **301 / 299 / 0** | **278 / 322 / 0** | **289 / 311 / 0** | **868 / 932 / 0** | **48.2 %** (1,800 seeds; sets 50.2, 46.3, 48.2 %) |
+| `8e51610` | 301 / 299 / 0 | 278 / 322 / 0 | 289 / 311 / 0 | 868 / 932 / 0 | 48.2 % (1,800 seeds; sets 50.2, 46.3, 48.2 %) |
+| **`abd91c0`** | **318 / 282 / 0** | **307 / 293 / 0** | **284 / 315 / 1** | **909 / 890 / 1** | **50.5 %** (1,800 seeds; sets 53.0, 51.2, 47.4 %) |
 
 On `8e51610`, 1,800 seeds: wins inside 40 / 60 with 148 to spare (40 % of 1,800 is 720). #492's opening
 holds: first kill at a median 137 s (122–140 s across the 18 hundreds; no match has a kill before 60 s),
@@ -938,7 +943,7 @@ shows in who rides (`transport.md` §12: a squad rides only if its stage goal is
   matches went as the −flank ones do, ADC would win about 56 % of all matches on `8e51610`.
 - **The same holds for EDP's own draw.** With its +flank the Sevrin and the Drovna carry squads 16 and 17
   to a stage point at (493, 755), about 20 m west of the main road. On `8e51610` ADC wins 391 of those 601 matches
-  (65.1 %) and 476 of the other 1,197 (39.8 %). For both sides the +flank stage point is the one nearest
+  (65.1 %) and 477 of the other 1,199 (39.8 %). For both sides the +flank stage point is the one nearest
   the village and the road.
 - **The Bulwark at the road gap is the visible part.** With +flank it sets the engineers down at a median
   (389, 290), 10 m south of the y 300 hedge, and its own goal is then the stage point 58 m away on the
@@ -997,7 +1002,57 @@ base 540 / 658 / 2 (45.1 %); set A alone 276 / 323 / 1.
 - If a lever is needed after #547 and #162, the candidates are the second Bulwark (+2 to +4 points, known
   size) or a rule for the flank draw (below), not ride timing, a gateway or a placement.
 
-**For the sim, if the +flank plan still loses after #547 and #162 (a candidate, not decided, not filed).**
+**After #560 (main `abd91c0`, seeds 1–1,800; ADC wins of decided matches).** Measured on the scratch
+build of that main with the `VSTAT=1` log (seed 1 gives main's hash `db5456d39d31eb43`).
+- **The split: ADC 909 / EDP 890 / draw 1, 50.5 %** (sets 53.0, 51.2, 47.4 %): inside 44–52 %. **Decision
+  (lead ruling): no lever; #539 is closed.** Against `8e51610` (48.2 %) that is +41 wins on the same seeds,
+  2 standard deviations. The sim lane's figure for seeds 1–1,200 (PR #560: 625 of 1,200, 52.1 %) is the
+  same: sets A and B here are 318 and 307.
+- **#492's opening targets still hold:** no MBT dead by 120 s in any match (target: none in at least 90 of
+  100); first kill at a median 113 s (137 s on `8e51610`; target: after 60 s; no match has a kill before
+  60 s); men lost by 120 s 0.9 / 2.2, ADC / EDP (target: under 5 a side). No unit type makes more than 0.50
+  of a match's kills. The village is captured or neutralised in 1,785 matches; first to capture it: ADC
+  662 (it then wins 634), EDP 1,123 (wins 858), nobody 15. Ends: 1,593 on tickets, 181 by annihilation,
+  26 on time; median 17:39.
+- **The +flank plan still loses, by less.** By each side's own first draw (code f; ADC's +0.7 is the
+  (402, 347) stage of the table above, EDP's +0.7 the (493, 755) one), own wins of decided matches:
+
+  | Draw | ADC, `8e51610` | **ADC, `abd91c0`** | EDP, `8e51610` | **EDP, `abd91c0`** |
+  | --- | --- | --- | --- | --- |
+  | −0.7 | 310 of 588 (52.7 %) | **284 of 588 (48.3 %)** | – | **353 of 595 (59.3 %)** |
+  | 0 | 364 of 576 (63.2 %) | **371 of 575 (64.5 %)** | – | **337 of 603 (55.9 %)** |
+  | +0.7 | 194 of 636 (30.5 %) | **254 of 636 (39.9 %)** | 210 of 601 (34.9 %) | **200 of 601 (33.3 %)** |
+  | spread, best − worst | 32.7 points | **24.6 points** | – | **26.0 points** |
+
+  (EDP's −0.7 and 0 were one "other" row on `8e51610`: EDP 722 of 1,199. The draw is read from the rng
+  value of the first plan, which is the same on every build; for ADC it matches the rider mark above in
+  all 1,800 matches.) The Bulwark still dies by 300 s in 337 of the 636 ADC +flank matches (median 115 s,
+  292 of them at the main-road gap; killed by an AT team 256 times, the Kordan 79, the Drovna 2) and in
+  none of the others.
+- **The flank-draw rule, measured (a scratch prototype, not built).** Rule: of the two flanks only the one
+  whose stage point is farther from the nearest other point not owned by the commander's side is drawn;
+  x < 0.5 goes straight, else that flank (still one rng draw). On map 01 it keeps ADC's (237, 187) and
+  EDP's (655, 917) for the first plans. Same seeds:
+
+  | | without the rule | with the rule |
+  | --- | --- | --- |
+  | ADC / EDP / draw, seeds 1–1,800 | 909 / 890 / 1 (50.5 %) | 816 / 984 / 0 (45.3 %) |
+  | sets 1–600 / 601–1,200 / 1,201–1,800 | 53.0 / 51.2 / 47.4 % | 46.3 / 43.8 / 45.8 % |
+  | ADC own wins by draw | −0.7: 48.3 %, 0: 64.5 %, +0.7: 39.9 % | −0.7: 351 of 914 (38.4 %), 0: 465 of 886 (52.5 %) |
+  | EDP own wins by draw | −0.7: 59.3 %, 0: 55.9 %, +0.7: 33.3 % | −0.7: 550 of 919 (59.8 %), 0: 434 of 881 (49.3 %) |
+  | own-draw spread, ADC / EDP | 24.6 / 26.0 points | 14.1 / 10.5 points |
+
+  It takes away each side's worst plan and roughly halves the spread, but **it does not fix ADC's flank:
+  the one it keeps, (237, 187), still wins about 39 %**. The matches are the old draw pairs reweighted
+  (ADC −0.7 against EDP −0.7: 38.5 % without the rule, 40.0 % with it). ADC loses 5 points pooled because
+  EDP also loses its worst plan, which was ADC's best matchup (ADC 0 against EDP +0.7: 156 of 188, 83 %).
+  No data lever does the same (`flank` 0 takes away the AI's only variety; `flank` 0.35 did nothing, above).
+  **Decision (lead ruling): filed as #571, `role:sim`, Post-slice, not ready to start**; the PO's playtest
+  decides whether it is worth building. If it is built, the slice will need a re-centre (45.3 % is
+  inside the band, near its bottom).
+
+**For the sim, if the +flank plan still loses after #547 and #162 (written before the measurement above;
+now #571).**
 The rule would go in `opponent-ai.md` §5.3: of the two flank directions, only the one whose stage point is
 farther from the nearest other point not owned by the commander's side is drawn (half the plans flank that
 way, half go straight). On map 01 that keeps ADC's (237, 187) and EDP's (655, 917) and drops (402, 347)
@@ -1005,9 +1060,10 @@ and (493, 755). It changes the draw for every plan in every battle, so it needs 
 least 1,200 seeds; the lead files it.
 
 Scratch recipe: `D:\Tools\scratch\design-539\` (`soak.py NAME a-b [edit …]` with `TAG` = `main`
-(`04e62e6`), `p540` (the #98 build) or `m161` (`8e51610`): §9.8's edits plus `g=` a hedge opening and
+(`04e62e6`), `p540` (the #98 build), `m161` (`8e51610`), `abd` (`abd91c0`) or `abdF` (`abd91c0` with the flank-draw rule;
+`FLANKRULE=0` turns it off, `FLANKLOG=1` prints each draw): §9.8's edits plus `g=` a hedge opening and
 `t=` a track gateway; 16 processes at below-normal priority; `figs.py` every table above; `xtab.py` and
-`bycase.py` wins by who rode; `vdeath.py` where vehicles die; `ride.py` ride timing). Each `build_TAG`
+`bycase.py` wins by who rode; `vdeath.py` where vehicles die; `ride.py` ride timing; `figs2.py`, `byplan.py`, `draws.py` and `pairs.py` the "After #560" tables). Each `build_TAG`
 is that sim with the `VSTAT=1` kill and position log, which prints nothing and changes nothing unless set.
 
 ## 10. Tests
@@ -1056,8 +1112,11 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
 13. **One opening plan in three loses for whoever draws it (#539, §9.10):** the AI's first plan flanks
    left, right or not at all, and the flank that stages nearest the village wins ADC 30 % of its matches
    against 53–63 % for the other two (EDP's mirror: 35 % against 60 %, its own wins). The battle is still
-   48.2 % overall on 1,800 seeds (main `8e51610`), so nothing was changed. Whether the AI should stop
-   drawing that flank is open until #547 and #162 have merged and the slice is measured again.
+   48.2 % overall on 1,800 seeds (main `8e51610`), so nothing was changed. After #547 and #162 (main
+   `abd91c0`) it is 50.5 %, and the losing flank wins ADC 39.9 % (EDP 33.3 %). A rule that stops drawing
+   it halves the gap between plans but leaves ADC's other flank at about 39 % and moves the split to
+   45.3 %: filed as #571 (Post-slice). **For the PO:** is a losing opening plan one match in three
+   acceptable AI variety, or should #571 be built?
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,

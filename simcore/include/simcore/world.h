@@ -823,6 +823,11 @@ class World {
 
     void applyCommands();
     void apply(const Command& cmd);
+    void applyFiltered(const Command& cmd); // apply() after the broken filter
+    // orders.md 6.2 (#121): what a broken squad does with a player order. Run: a Move that is accepted as a
+    // run.
+    enum class BrokenOrder : std::uint8_t { Pass, Drop, Run };
+    BrokenOrder brokenFilter(const Command& cmd) const;
     // `stacked` (a bailed-out crew, vehicles.md 8.6): every member exactly on `centre`, no jitter draws.
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading,
                     bool stacked = false);
@@ -835,6 +840,8 @@ class World {
     // orders.md 6's run point: fallback_m from `centroid`, away from `threat` if given, else from the nearest
     // spotted enemy ground soldier, else away from the heading. Needs combat rules.
     Vec2 fallBackPoint(const Squad& s, Vec2 centroid, std::optional<Vec2> threat) const;
+    // orders.md 6 threat rule 1 (runFrom first while broken, 6.2); nullopt: use rule 2.
+    std::optional<Vec2> fallBackThreat(const Squad& s) const;
     // Mean position of the squad's living members; nullopt if none is alive.
     std::optional<Vec2> centroidOf(const Squad& s) const;
     // The living enemy ground soldier spotted by `side` nearest `from` (squared distance; ties the lower
@@ -922,8 +929,8 @@ class World {
     // indirect-fire.md 4: one direct HE shot: scatter around the target, Shot + Impact, blast at I now.
     void fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance, const HeWeaponRule& w);
     void stopSquad(std::uint32_t squad);
-    // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Normal while broken; nullptr
-    // without combat rules (paces then change nothing).
+    // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Fast while broken (6.2);
+    // nullptr without combat rules (paces then change nothing).
     const PaceRule* paceRule(const Squad& s) const;
     // Rule 4: a living member of the squad could engage someone (orders.md 1 "contact").
     bool inContact(const Squad& s) const;
