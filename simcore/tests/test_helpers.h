@@ -58,6 +58,14 @@ struct WorldTestAccess {
         w.disarmed_[i] = disarmed ? 1 : 0;
         w.shakenUntil_[i] = shakenUntil;
     }
+    // #174 (formations.md 10.1 rule 6): the goal a follower gets for `slotGoal` when its squad's path is
+    // `path` and the leader walks to path[pathNext]. Sets the squad's path; nothing else changes.
+    static Vec2 followerGoal(World& w, std::uint32_t squad, std::uint32_t member, Vec2 slotGoal,
+                             std::vector<Vec2> path, std::uint32_t pathNext) {
+        w.squads_[squad].path = std::move(path);
+        w.squads_[squad].pathNext = pathNext;
+        return w.followerGoal(w.squads_[squad], member, slotGoal);
+    }
     // #150 (vehicles.md 8.6): an outcome mark for the next apply step, with no shot behind it (no killer).
     static void markVehicle(World& w, std::uint32_t i, VehicleOutcome o) { w.markVehicle(i, o); }
     static void setMeter(World& w, std::uint32_t point, std::int32_t meter) {
