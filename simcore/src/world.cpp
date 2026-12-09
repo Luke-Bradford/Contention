@@ -2524,7 +2524,7 @@ std::uint64_t World::stateHash() const {
             }
         }
         paths_->hashInto(h);
-        // Vehicle back-offs (#547, vehicles.md 9.8) happen only on a path, so only with a grid.
+        // Vehicle manoeuvres (#547, #162, vehicles.md 9.8) happen only on a path, so only with a grid.
         for (const auto& s : squads_) {
             h.add(static_cast<std::uint8_t>(s.manoeuvre));
             h.add(static_cast<std::uint8_t>(s.manoeuvreDir));
