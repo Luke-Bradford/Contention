@@ -46,11 +46,17 @@ namespace {
 // The per-tick yaw limit must stay inside sinSmall/cosSmall's range.
 constexpr Scalar kMaxTickAngle = Scalar(0.5);
 
+// The wheeled turn plan's two bands round the turning circle (1 / min_turn_radius_m), see stepVehicle().
+constexpr Scalar kLoopBackMargin = Scalar(0.8);  // goal behind: loop back once it is this far outside
+constexpr Scalar kTightTurnSlack = Scalar(1.05); // goal ahead, just inside: the tightest turn still arrives
+
 } // namespace
 
 bool chassisValid(const ChassisParams& c) {
-    for (const Scalar x : {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos})
+    for (const Scalar x :
+         {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos, c.maxLateralAccel})
         if (!std::isfinite(x)) return false; // #96: NaN fails the comparisons below, infinity would not
+    if (c.maxLateralAccel < 0) return false; // #98: 0 = no cornering limit; sqrt of a negative would be NaN
     // A negative turn rate with a radius would be a wheeled chassis all the same, but no data means it.
     const bool turns = c.minTurnRadius > 0 || c.turnRate > 0; // wheeled radius, or tracked rate
     return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && c.turnRate >= 0 && turns;
@@ -80,41 +86,49 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
         targetSpeed = std::min(targetSpeed, std::sqrt(Scalar(2) * c.decel * brakeRoom));
     }
     const bool tracked = c.minTurnRadius <= 0;
+    // The curvature this tick's turn follows, chosen before the speed update so the cornering limit (4.4,
+    // #98) applies on the same tick. 0 = straight on, or a tracked pivot (target speed 0 already).
+    Scalar curve = 0;
     if (tracked && !there) {
         // Pivot when the goal is well off the nose; otherwise slow until the arc fits the turn rate.
-        if (cosA < c.pivotCos)
+        if (cosA < c.pivotCos) {
             targetSpeed = 0;
-        else if (needed > 0)
+        } else if (needed > 0) {
             targetSpeed = std::min(targetSpeed, c.turnRate / needed);
+            curve = needed;
+        }
+    } else if (!there) {
+        // Wheeled: yaw = distance rolled * curvature (0 = straight on). needed > 1 / radius means the
+        // goal is inside the turning circle and cannot be reached by turning.
+        // - Goal ahead: follow the arc through it exactly (pure pursuit); just inside the circle (5%
+        //   slack), the tightest turn still passes within the arrive radius.
+        // - Goal ahead and well inside: drive past it, straight on.
+        // - Goal behind: drive on until it is comfortably outside the circle (needed <= 0.8 / radius),
+        //   then loop back with the tightest turn. The margin keeps step-by-step drift from carrying the
+        //   goal back inside the circle mid-loop, which would make the vehicle orbit.
+        const Scalar maxCurve = Scalar(1) / c.minTurnRadius;
+        if (cosA < 0) {
+            if (needed <= maxCurve * kLoopBackMargin) curve = maxCurve;
+        } else if (needed <= maxCurve) {
+            curve = needed;
+        } else if (needed <= maxCurve * kTightTurnSlack) {
+            curve = maxCurve;
+        }
     }
+    // 4.4: lateral acceleration a = v^2 * k, so v <= sqrt(a / k) while turning. It caps the target, so a
+    // vehicle that comes into a turn faster brakes at `decel` like any other slow-down.
+    if (curve > 0 && c.maxLateralAccel > 0)
+        targetSpeed = std::min(targetSpeed, std::sqrt(c.maxLateralAccel / curve));
     if (v.speed < targetSpeed)
         v.speed = std::min(targetSpeed, v.speed + c.accel * kTickSeconds);
     else
         v.speed = std::max(targetSpeed, v.speed - c.decel * kTickSeconds);
     if (!there) {
         Scalar maxYaw = 0; // radians this tick
-        if (tracked) {
+        if (tracked)
             maxYaw = c.turnRate * kTickSeconds;
-        } else {
-            // Wheeled: yaw = distance rolled * curvature (0 = straight on). needed > 1 / radius means the
-            // goal is inside the turning circle and cannot be reached by turning.
-            // - Goal ahead: follow the arc through it exactly (pure pursuit); just inside the circle (5%
-            //   slack), the tightest turn still passes within the arrive radius.
-            // - Goal ahead and well inside: drive past it, straight on.
-            // - Goal behind: drive on until it is comfortably outside the circle (needed <= 0.8 / radius),
-            //   then loop back with the tightest turn. The margin keeps step-by-step drift from carrying the
-            //   goal back inside the circle mid-loop, which would make the vehicle orbit.
-            const Scalar maxCurve = Scalar(1) / c.minTurnRadius;
-            Scalar curve = 0;
-            if (cosA < 0) {
-                if (needed <= maxCurve * Scalar(0.8)) curve = maxCurve;
-            } else if (needed <= maxCurve) {
-                curve = needed;
-            } else if (needed <= maxCurve * Scalar(1.05)) {
-                curve = maxCurve;
-            }
-            maxYaw = v.speed * kTickSeconds * curve;
-        }
+        else
+            maxYaw = v.speed * kTickSeconds * curve; // the curvature chosen above, at this tick's speed
         v.heading = turnToward(v.heading, dir, std::min(maxYaw, kMaxTickAngle));
     }
     v.pos = v.pos + v.heading * (v.speed * kTickSeconds);
