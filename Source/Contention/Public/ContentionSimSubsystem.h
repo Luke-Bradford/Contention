@@ -79,8 +79,9 @@ public:
 	// (own, or spotted before or after that step), for the fog of war's tracer clip (hud.md 8.3). OutTicks, if given,
 	// gets the sim tick each event was stepped on (combat effects pair a step's events, combat-vfx.md 2).
 	TArray<simcore::CombatEvent> ConsumeEvents(TArray<bool>* OutShooterSeen = nullptr, TArray<simcore::Tick>* OutTicks = nullptr);
-	// The victory events (PointNeutralised, PointCaptured, MatchEnded) stepped since the last call, in order. One
-	// reader: the HUD (#129). Kept apart from ConsumeEvents so neither reader steals the other's events.
+	// The victory events (PointNeutralised, PointCaptured, MatchEnded) and the vehicle damage events (VehicleDamaged,
+	// CrewBailed: #151) stepped since the last call, in order. One reader: the HUD (#129). Kept apart from
+	// ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
 
 	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
@@ -131,6 +132,17 @@ private:
 	FString BattleScenario;
 	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)
 	uint32 PointsNeutralised = 0;
+	// Vehicle damage over the run (#151), by simcore::VehicleOutcome, and crew bail-outs: logged at the end of a
+	// -ContentionSeconds run so the events a run showed can be read from its log.
+	uint32 VehicleOutcomes[simcore::kVehicleOutcomeCount] = {};
+	uint32 CrewBailOuts = 0;
+	uint32 CrewMenOut = 0;
+
+public:
+	// "Vehicle damage: 3 shaken, 1 mobility, ...; 2 crew bail-outs, 3 men out" for the run summary.
+	FString VehicleDamageSummary() const;
+
+private:
 	TArray<simcore::Tick> LastShotAt; // by soldier index
 	ContentionFog::FFogMemory Fog;
 	ContentionOverlay::FStepTiming StepTiming{static_cast<int32>(simcore::kTicksPerSecond)};

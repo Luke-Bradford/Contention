@@ -80,6 +80,10 @@ constexpr Scalar kMaxChassisAccel = 20;
 constexpr Scalar kMaxTurnRateDegS = 180;
 constexpr Scalar kMaxTurnRadiusM = 100;
 constexpr Scalar kMinPivotAngleDeg = 10, kMaxPivotAngleDeg = 90;
+constexpr Scalar kMaxLateralAccel = 20; // max_lateral_accel_ms2 (vehicles.md 4.4, #98)
+// tight_cost_mult (vehicles.md 9.2, #161): 1 for foot, the schema's range for the vehicles.
+constexpr std::int32_t kMaxTightCostMult = 16;
+constexpr std::int32_t kMinVehicleTightCostMult = 2;
 static_assert(std::size(kUnitClasses) == kUnitClassCount, "every UnitClass needs a spelling");
 
 constexpr std::pair<std::string_view, CoverClass> kCoverClasses[] = {
@@ -168,7 +172,9 @@ constexpr std::string_view kMobilityColumns[] = {"id",
                                                  "decel_ms2",
                                                  "turn_rate_degs",
                                                  "min_turn_radius_m",
-                                                 "pivot_angle_deg"};
+                                                 "pivot_angle_deg",
+                                                 "max_lateral_accel_ms2",
+                                                 "tight_cost_mult"};
 constexpr std::string_view kFormationColumns[] = {"id",          "side_spacing_m",  "back_spacing_m",
                                                   "lead_s",      "pace_band_m",     "hurry_factor",
                                                   "ease_factor", "turn_rate_deg_s", "reslot_deg"};
@@ -543,6 +549,8 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         // reads minTurnRadius > 0 as "wheeled", so a column that does not apply must be 0.
         const Scalar accel = row.number(2), decel = row.number(3), turnDegS = row.number(4);
         const Scalar radius = row.number(5), pivotDeg = row.number(6);
+        const Scalar lateral = row.number(7);      // 4.4 (#98): the cornering limit
+        const std::int32_t tight = row.integer(8); // 9.3 (#161): the tight-cell cost multiplier
         if (row.ok()) {
             const auto range = [&](std::size_t col, Scalar v, Scalar max) {
                 if (!(v >= 0 && v <= max)) row.fail(col, "must be between 0 and " + std::to_string(int(max)));
@@ -552,6 +560,9 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
             range(4, turnDegS, kMaxTurnRateDegS);
             range(5, radius, kMaxTurnRadiusM);
             range(6, pivotDeg, kMaxPivotAngleDeg);
+            range(7, lateral, kMaxLateralAccel);
+            if (tight < 1 || tight > kMaxTightCostMult)
+                row.fail(8, "must be between 1 and " + std::to_string(kMaxTightCostMult));
         }
         if (row.ok()) {
             const auto zero = [&](std::size_t col, Scalar v) {
@@ -560,6 +571,12 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
             const auto positive = [&](std::size_t col, Scalar v) {
                 if (!(v > 0)) row.fail(col, "must be greater than 0 for " + row.text(0));
             };
+            // The schema's rule: a vehicle always pays for a tight cell (1 would switch rule V1 off).
+            const auto clearance = [&](std::int32_t v) {
+                if (v < kMinVehicleTightCostMult)
+                    row.fail(8, "must be at least " + std::to_string(kMinVehicleTightCostMult) + " for " +
+                                    row.text(0));
+            };
             switch (m) {
             case Mobility::Foot: // infantry do not use the vehicle mover: nothing to tune
                 zero(2, accel);
@@ -567,6 +584,8 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
                 zero(4, turnDegS);
                 zero(5, radius);
                 zero(6, pivotDeg);
+                zero(7, lateral);
+                if (tight != 1) row.fail(8, "must be 1 for foot"); // the foot layer never changes (9.3)
                 break;
             case Mobility::Wheeled:
                 positive(2, accel);
@@ -574,6 +593,8 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
                 zero(4, turnDegS);
                 positive(5, radius);
                 zero(6, pivotDeg);
+                positive(7, lateral);
+                clearance(tight);
                 break;
             case Mobility::Tracked:
                 positive(2, accel);
@@ -583,6 +604,8 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
                 if (!(pivotDeg >= kMinPivotAngleDeg))
                     row.fail(6, "must be between " + std::to_string(int(kMinPivotAngleDeg)) + " and " +
                                     std::to_string(int(kMaxPivotAngleDeg)) + " for tracked");
+                positive(7, lateral);
+                clearance(tight);
                 break;
             }
         }
@@ -594,6 +617,7 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         }
         done = true;
         out.tables.terrain.maxGradePct[static_cast<std::size_t>(m)] = grade;
+        out.tables.terrain.tightCostMult[static_cast<std::size_t>(m)] = static_cast<std::uint32_t>(tight);
         // 4.6: degrees per second to radians per second, and the pivot angle to its cosine, once, here. The
         // series is good on 0..90 degrees; only a tracked chassis pivots, the others keep the struct's value.
         ChassisParams& c = out.tables.chassis[static_cast<std::size_t>(m)];
@@ -603,6 +627,7 @@ void parseMobilityCsv(std::string_view text, std::string_view file, DataLoadResu
         c.turnRate = turnDegS * kRadiansPerDegree;
         c.minTurnRadius = radius;
         if (m == Mobility::Tracked) c.pivotCos = cosDegreesSeries(pivotDeg);
+        c.maxLateralAccel = lateral;
     });
     checkComplete(seen, kMobilities, file, "id", out.errors);
 }
@@ -1857,8 +1882,11 @@ std::uint64_t DataTables::contentHash() const {
             h.add(m);
     for (auto g : terrain.maxGradePct)
         h.add(g);
-    for (const ChassisParams& c : chassis) // #97 (maxSpeed is per unit, hashed above as its speed)
-        for (const Scalar x : {c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos})
+    for (auto t : terrain.tightCostMult) // #161 (vehicles.md 9.3)
+        h.add(t);
+    // #97, and the cornering limit from #98 (maxSpeed is per unit, hashed above as its speed).
+    for (const ChassisParams& c : chassis)
+        for (const Scalar x : {c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos, c.maxLateralAccel})
             h.add(x);
     for (const auto& row : terrain.featureMultiplier) // #90; featureHeightM is presentation only
         for (auto m : row)

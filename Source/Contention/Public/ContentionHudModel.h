@@ -269,6 +269,48 @@ CONTENTION_API FPointToast CapturedToast(const FString& PointName, bool bByUs);
 // PointNeutralised: "Farm lost" (it was ours) / "Ridge neutralised" (it was theirs).
 CONTENTION_API FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs);
 
+// One line of the feed (hud.md 9.2), newest first in its list.
+struct FFeedLine
+{
+	FString Text;
+	FLinearColor Colour = FLinearColor::White;
+	float BornSeconds = 0.f; // real time
+};
+// A new line on top of the feed. A line with the same text already showing is replaced by it (so it moves to the top
+// with a fresh timer: a vehicle shaken again every few seconds is one line, not four); then the oldest lines past
+// MaxLines go. MaxLines below 1 keeps one line.
+CONTENTION_API void PushFeedLine(TArray<FFeedLine>& Lines, const FFeedLine& Line, int32 MaxLines);
+
+// --- Vehicle damage (#151, vehicles.md 8.5 and 8.6) ----------------------------------------------------------------
+
+// What a living vehicle carries, as the sim holds it: immobilised and disarmed for good, shaken for a while.
+struct FVehicleMarks
+{
+	bool bImmobilised = false;
+	bool bDisarmed = false;
+	int32 ShakenTicks = 0; // sim steps of shaken left, 0 = not shaken
+
+	bool Any() const { return bImmobilised || bDisarmed || ShakenTicks > 0; }
+};
+// Steps of shaken left at step Now for a vehicle whose soldierShakenUntil() is Until (0 = never shaken): the sim's
+// rule is "shaken while tick < shakenUntil".
+CONTENTION_API int32 ShakenTicksLeft(uint32 Now, uint32 Until);
+// The selection card's state line for a vehicle: "Immobilised", "Gun out", "Shaken 7 s" (seconds rounded up), joined
+// with " · " in that order; empty with no marks.
+CONTENTION_API FString VehicleMarksText(const FVehicleMarks& Marks);
+// The feed line for a VehicleDamaged outcome: "Tracks hit" (mobility), "Main gun knocked out" (firepower), "Crew
+// shaken", "Knocked out", "Brewed up"; empty for no_effect or a value outside the enum.
+CONTENTION_API FString VehicleDamageLine(simcore::VehicleOutcome Outcome);
+// How an enemy vehicle is called in the feed (hud.md 9.2: never its name): "Enemy tank", "Enemy IFV", "Enemy APC",
+// any other class "Enemy vehicle".
+CONTENTION_API FString EnemyVehicleWord(simcore::UnitClass Class);
+// One feed line for a VehicleDamaged event: "<Who>: Tracks hit". Bad for us when the vehicle is ours. Unset when
+// the outcome has no line.
+CONTENTION_API TOptional<FPointToast> VehicleDamageToast(const FString& Who, simcore::VehicleOutcome Outcome, bool bOurs);
+// CrewBailed with no survivor: "<Who>: Crew lost". Unset when any of the crew got out (the crew squad is then on the
+// map, labelled by its unit name).
+CONTENTION_API TOptional<FPointToast> CrewLostToast(const FString& Who, uint32 Survived, bool bOurs);
+
 // The end-of-match banner (hud.md 9.3), from the local player's view.
 enum class EBannerResult : uint8
 {

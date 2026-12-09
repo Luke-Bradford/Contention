@@ -186,25 +186,27 @@ TEST_CASE("T-PROP-1: rasterising and precedence, whatever the file order") {
 
 TEST_CASE("T-PROP-2: movement costs of props.md section 3") {
     auto g = openGrid(32, 32);
-    g.setTerrain(0, 0, TerrainClass::Open);
-    g.setFeature(0, 0, Feature::Vehicle);
-    g.setTerrain(1, 0, TerrainClass::Field);
-    g.setFeature(1, 0, Feature::Bales);
-    g.setTerrain(2, 0, TerrainClass::Urban);
-    g.setFeature(2, 0, Feature::Fence);
-    g.setTerrain(3, 0, TerrainClass::Open);
-    g.setFeature(3, 0, Feature::Shed);
+    // Row 5, away from the map edge: no cell here is tight for tracks (vehicles.md 9.3, #161; every cell of
+    // the row is passable for them), so the costs are the plain terrain x prop products.
+    g.setTerrain(5, 5, TerrainClass::Open);
+    g.setFeature(5, 5, Feature::Vehicle);
+    g.setTerrain(6, 5, TerrainClass::Field);
+    g.setFeature(6, 5, Feature::Bales);
+    g.setTerrain(7, 5, TerrainClass::Urban);
+    g.setFeature(7, 5, Feature::Fence);
+    g.setTerrain(8, 5, TerrainClass::Open);
+    g.setFeature(8, 5, Feature::Shed);
     g.rebuildCosts(realData().terrain);
-    CHECK(g.costAt(0, 0, Mobility::Foot) == 38);
-    CHECK(g.costAt(0, 0, Mobility::Wheeled) == kImpassable);
-    CHECK(g.costAt(0, 0, Mobility::Tracked) == 45);
-    CHECK(g.costAt(1, 0, Mobility::Foot) == 67);
-    CHECK(g.costAt(2, 0, Mobility::Foot) == 38);
-    CHECK(g.costAt(2, 0, Mobility::Wheeled) == kImpassable);
-    CHECK(g.costAt(2, 0, Mobility::Tracked) == 24);
-    CHECK(g.costAt(3, 0, Mobility::Foot) == kImpassable);
-    CHECK(g.costAt(3, 0, Mobility::Wheeled) == kImpassable);
-    CHECK(g.costAt(3, 0, Mobility::Tracked) == 67);
+    CHECK(g.costAt(5, 5, Mobility::Foot) == 38);
+    CHECK(g.costAt(5, 5, Mobility::Wheeled) == kImpassable);
+    CHECK(g.costAt(5, 5, Mobility::Tracked) == 45);
+    CHECK(g.costAt(6, 5, Mobility::Foot) == 67);
+    CHECK(g.costAt(7, 5, Mobility::Foot) == 38);
+    CHECK(g.costAt(7, 5, Mobility::Wheeled) == kImpassable);
+    CHECK(g.costAt(7, 5, Mobility::Tracked) == 24);
+    CHECK(g.costAt(8, 5, Mobility::Foot) == kImpassable);
+    CHECK(g.costAt(8, 5, Mobility::Wheeled) == kImpassable);
+    CHECK(g.costAt(8, 5, Mobility::Tracked) == 67);
 }
 
 TEST_CASE("T-PROP-3: line of sight through props, symmetric, and nothing when elevated") {
@@ -394,16 +396,16 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
     CHECK(f(Feature::Bales) == 6);
     // Unchanged from T-MAP-6.
     CHECK(f(Feature::Building) == 959);
-    CHECK(f(Feature::Hedge) == 1048);
-    CHECK(f(Feature::Wall) == 360);
+    CHECK(f(Feature::Hedge) == 1041);
+    CHECK(f(Feature::Wall) == 356);
     CHECK(f(Feature::Hulk) == 0);
-    CHECK(t(TerrainClass::Open) == 191300);
-    CHECK(t(TerrainClass::Field) == 37391);
+    CHECK(t(TerrainClass::Open) == 191252);
+    CHECK(t(TerrainClass::Field) == 37369);
     CHECK(t(TerrainClass::Forest) == 22910);
-    CHECK(t(TerrainClass::Urban) == 6300);
+    CHECK(t(TerrainClass::Urban) == 6284);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
-    CHECK(t(TerrainClass::Track) == 380);
+    CHECK(t(TerrainClass::Track) == 466);
     CHECK(t(TerrainClass::Water) == 80);
 
     struct Probe {

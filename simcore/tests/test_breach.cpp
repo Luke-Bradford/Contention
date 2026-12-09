@@ -517,7 +517,10 @@ TEST_CASE("T-ENG-2: placing and timing, the blast and the gap") {
         CAPTURE(x);
         CHECK(g.featureAt(x, 50) == Feature::None);
         CHECK(g.costAt(x, 50, Mobility::Foot) == 19);
-        CHECK(g.costAt(x, 50, Mobility::Wheeled) == 26);
+        // vehicles.md 9.3 (#161): the gap's two end cells are next to the wall that still stands, which
+        // wheels cannot pass, so they are tight for wheels (26 x 8); the middle cell is not. Tracks pass
+        // walls, so nothing here is tight for them.
+        CHECK(g.costAt(x, 50, Mobility::Wheeled) == (x == 50 ? 26 : 208));
         CHECK(g.costAt(x, 50, Mobility::Tracked) == 22);
         CHECK(w.isBreachedCell({std::int32_t(x), 50}));
     }

@@ -245,6 +245,175 @@ TEST_CASE("vehicle: follows a path through its waypoints and stops on the last")
     }
 }
 
+// --- Cornering speed limit (vehicles.md 4.4 and worked examples 4.5 #4-#5, #98) ---
+
+namespace {
+
+constexpr Scalar kLateral = Scalar(3); // vehicles.md 4.4's value for both chassis
+
+// vehicles.md 4.5 #5's tank: 48 km/h, 20 deg/s (0.349066 rad/s).
+ChassisParams bendTank(Scalar lateral) {
+    return {.maxSpeed = Scalar(48) / Scalar(3.6),
+            .accel = Scalar(1.2),
+            .decel = Scalar(4),
+            .turnRate = Scalar(0.349066),
+            .maxLateralAccel = lateral};
+}
+ChassisParams wheeledWith(Scalar lateral) {
+    ChassisParams c = wheeled();
+    c.maxLateralAccel = lateral;
+    return c;
+}
+
+// Drives a constant bend of radius `r` to the left for `ticks`: each tick the goal is the point 0.4 rad
+// further round the circle that is tangent to the heading, so the arc through it has curvature exactly 1/r
+// (k = 2 sin(a) / d with a = 0.2 rad, d = 2 r sin(0.2)). Returns the speed at the end. Test maths in double.
+Scalar speedOnBend(const ChassisParams& c, double r, int ticks = 1200) {
+    VehicleState v;
+    const double a = 0.2, d = 2 * r * std::sin(a);
+    for (int t = 0; t < ticks; ++t) {
+        const double hx = double(v.heading.x), hy = double(v.heading.y);
+        // The heading turned left by a, times the chord length.
+        const Vec2 goal{v.pos.x + Scalar(d * (hx * std::cos(a) - hy * std::sin(a))),
+                        v.pos.y + Scalar(d * (hx * std::sin(a) + hy * std::cos(a)))};
+        stepVehicle(v, c, goal, false, Scalar(1));
+    }
+    return v.speed;
+}
+
+struct LoopRun {
+    int ticks = -1;      // to arrival, -1 = never
+    Scalar topTight = 0; // highest speed on a tick spent on the tightest turn (curvature >= 0.95 / radius)
+    Scalar topSpeed = 0;
+    Scalar topLateral = 0; // highest v^2 * k over the run, k = yaw / distance rolled that tick
+};
+
+// A wheeled vehicle at rest facing north, goal `goal`: the whole drive, tick by tick.
+LoopRun driveLoop(const ChassisParams& c, Vec2 goal, int limit = 4000) {
+    VehicleState v;
+    LoopRun out;
+    for (int t = 1; t <= limit; ++t) {
+        const VehicleState prev = v;
+        const bool there = stepVehicle(v, c, goal, true, Scalar(1));
+        out.topSpeed = std::max(out.topSpeed, v.speed);
+        const Scalar yaw = angleBetween(prev.heading, v.heading), moved = length(v.pos - prev.pos);
+        if (yaw > Scalar(1e-4) && moved > 0) {
+            if (yaw / moved >= Scalar(0.95) / c.minTurnRadius) out.topTight = std::max(out.topTight, v.speed);
+            out.topLateral = std::max(out.topLateral, v.speed * v.speed * yaw / moved);
+        }
+        if (there) {
+            out.ticks = t;
+            break;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("vehicle #98: a wheeled U-turn never tops sqrt(lateral x radius), and still arrives (4.5 #4)") {
+    // Goal straight behind: the loop back at the tightest turn (9 m) starts on tick 1, from rest.
+    const Vec2 behind{0, -40};
+    const Scalar cap = std::sqrt(kLateral * Scalar(9)); // sqrt(27) = 5.196 m/s
+    const Scalar oneTick = wheeled().accel * kTickSeconds;
+    const LoopRun capped = driveLoop(wheeledWith(kLateral), behind);
+    REQUIRE(capped.ticks > 0); // arrives: no orbit
+    CHECK(capped.topTight <= cap + oneTick);
+    CHECK(capped.topTight > cap - oneTick); // and it does reach the cap: the loop is long enough
+    CHECK(capped.topLateral <= kLateral * Scalar(1.05));
+    // Control, the same drive with no limit (0): it loops faster than the cap, and over 3 g would be
+    // possible; this is what the limit removes.
+    const LoopRun free = driveLoop(wheeledWith(0), behind);
+    REQUIRE(free.ticks > 0);
+    CHECK(free.topTight > cap + Scalar(1));
+    CHECK(free.topLateral > kLateral * Scalar(1.5));
+    CHECK(free.ticks < capped.ticks); // the limit costs time
+}
+
+TEST_CASE("vehicle #98: the cornering limit binds on the first tick of a turn, not one tick late") {
+    // Rolling north at 15 m/s; the goal is due west on the 9 m turning circle's far side (needed = 1 / 9 =
+    // the tightest turn). Target speed is sqrt(3 x 9) = 5.2, so it brakes this tick: 15 - 5 x 0.05.
+    const ChassisParams c = wheeledWith(kLateral);
+    VehicleState v{.pos = {0, 0}, .heading = {0, 1}, .speed = 15};
+    const Vec2 goal{-9, 9}; // 45 degrees left, d = 9 sqrt(2): k = 2 sin(45) / d = 1 / 9
+    stepVehicle(v, c, goal, false, Scalar(1));
+    CHECK(v.speed == doctest::Approx(15 - 5 * 0.05).epsilon(1e-5));
+    // Without a limit the same tick speeds up.
+    VehicleState u{.pos = {0, 0}, .heading = {0, 1}, .speed = 15};
+    stepVehicle(u, wheeledWith(0), goal, false, Scalar(1));
+    CHECK(u.speed == doctest::Approx(15 + 1.8 * 0.05).epsilon(1e-5));
+    // A gentler arc has a higher cap: radius 100 m -> sqrt(300) = 17.3 m/s, above 15, so it still speeds up.
+    VehicleState g{.pos = {0, 0}, .heading = {0, 1}, .speed = 15};
+    stepVehicle(g, c, {-100, 100}, false, Scalar(1));
+    CHECK(g.speed == doctest::Approx(15 + 1.8 * 0.05).epsilon(1e-5));
+}
+
+TEST_CASE("vehicle #98: a tank on a bend takes the lower of the turn-rate and lateral caps (4.5 #5)") {
+    const ChassisParams tank = bendTank(kLateral);
+    // Radius 20 m: turn rate 0.349066 x 20 = 6.98 m/s binds (lateral would allow sqrt(60) = 7.75).
+    CHECK(double(speedOnBend(tank, 20)) == doctest::Approx(6.98).epsilon(0.002));
+    // Radius 40 m: lateral sqrt(3 x 40) = 10.95 m/s binds (turn rate would allow 13.96).
+    CHECK(double(speedOnBend(tank, 40)) == doctest::Approx(10.954).epsilon(0.002));
+    // Radius 60 m: lateral cap 13.42 m/s is above its 13.33 m/s top speed: no slow-down.
+    CHECK(speedOnBend(tank, 60) == tank.maxSpeed);
+    // No limit (0): radius 40 m runs at top speed (13.33 < 13.96), radius 20 m is still turn-rate bound.
+    const ChassisParams free = bendTank(0);
+    CHECK(speedOnBend(free, 40) == free.maxSpeed);
+    CHECK(double(speedOnBend(free, 20)) == doctest::Approx(6.98).epsilon(0.002));
+    // The limit is the chassis's number, not a constant: 1.5 m/s^2 on 40 m -> sqrt(60) = 7.746.
+    CHECK(double(speedOnBend(bendTank(Scalar(1.5)), 40)) == doctest::Approx(7.746).epsilon(0.002));
+}
+
+TEST_CASE("vehicle #98: straight on there is no cornering cap; both chassis reach top speed") {
+    for (ChassisParams c : {tracked(), wheeled()}) {
+        c.maxLateralAccel = Scalar(0.01); // so low that any curve at all would crawl
+        VehicleState v;
+        for (int i = 0; i < 600; ++i)
+            stepVehicle(v, c, {0, 5000}, true, 1);
+        CHECK(v.speed == c.maxSpeed);
+        CHECK(v.heading == Vec2{0, 1});
+    }
+}
+
+TEST_CASE("vehicle #98: with the limit both chassis still reach goals in every direction (no orbit)") {
+    ChassisParams t = tracked(), w = wheeled();
+    t.maxLateralAccel = w.maxLateralAccel = kLateral;
+    for (const ChassisParams& c : {t, w}) {
+        for (int dir = 0; dir < 32; ++dir) {
+            for (Scalar range :
+                 {Scalar(1.5), Scalar(3), Scalar(7), Scalar(15), Scalar(19), Scalar(40), Scalar(200)}) {
+                CAPTURE(dir);
+                CAPTURE(range);
+                CAPTURE(c.minTurnRadius);
+                const Scalar a = Scalar(dir) * Scalar(0.19635); // 11.25 degree steps (test setup only)
+                const Vec2 goal{std::sin(a) * range, std::cos(a) * range};
+                VehicleState v;
+                const int ticks = driveTo(v, c, goal, 2400);
+                CHECK(ticks > 0);
+                CHECK(length(v.pos - goal) <= 1);
+            }
+        }
+    }
+}
+
+TEST_CASE("vehicle #98: a negative or non-finite lateral limit makes the chassis invalid; 0 is 'no limit'") {
+    CHECK(chassisValid(wheeledWith(0)));
+    CHECK(chassisValid(wheeledWith(kLateral)));
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN(),
+                 inf = std::numeric_limits<Scalar>::infinity();
+    for (const Scalar bad : {Scalar(-3), nan, inf, -inf}) {
+        ChassisParams c = wheeledWith(bad), t = tracked();
+        t.maxLateralAccel = bad;
+        for (const ChassisParams& x : {c, t}) {
+            CHECK_FALSE(chassisValid(x));
+            VehicleState v{.pos = {1, 2}, .heading = {0, 1}, .speed = 5};
+            CHECK_FALSE(stepVehicle(v, x, {-50, 50}, true, 1));
+            CHECK(v.pos == Vec2{1, 2});
+            CHECK(v.speed == 0);
+        }
+    }
+}
+
 TEST_CASE("world: a tank squad has one member, its leader, and drives with heading and speed") {
     World w({.seed = 1, .data = &tables()});
     w.submit(spawn({0, 0}, TankT));

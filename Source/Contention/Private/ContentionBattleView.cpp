@@ -1437,6 +1437,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
+		UE_LOG(LogContention, Display, TEXT("%s"), *Subsystem->VehicleDamageSummary());
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}
 }
