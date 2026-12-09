@@ -2,6 +2,7 @@
 
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionBreach.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCameraSettings.h"
 #include "ContentionCoords.h"
@@ -130,6 +131,7 @@ void AContentionPlayerController::BuildInput()
 	MoveAction = MakeAction(this, TEXT("Move"));
 	StopAction = MakeAction(this, TEXT("Stop"));
 	DismountAction = MakeAction(this, TEXT("Dismount"));
+	BreachAction = MakeAction(this, TEXT("Breach"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
@@ -138,6 +140,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
 	MapKeys(Mapping, DismountAction, Config->DismountKeys);
+	MapKeys(Mapping, BreachAction, Config->BreachKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
@@ -171,6 +174,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
 	Input->BindAction(DismountAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnDismount);
+	Input->BindAction(BreachAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnBreach);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 }
@@ -196,6 +200,12 @@ FString AContentionPlayerController::GetCursorText() const
 		return TEXT("ENGAGE (last seen)");
 	case EEngageHover::None:
 		break;
+	}
+	if (bBreachArmed)
+	{
+		// engineers.md 13: Breach over a breachable cell, No elsewhere; Shift (the add key) makes the pace fast.
+		const bool bFast = IsAddHeld();
+		return BreachHover.IsSet() ? FString(bFast ? TEXT("BREACH FAST") : TEXT("BREACH")) : FString(TEXT("NO"));
 	}
 	if (!ArmedPace.IsSet() || Selection.IsEmpty())
 	{
@@ -229,6 +239,12 @@ void AContentionPlayerController::Cancel()
 		// hud.md 9.3: once the match is over, Esc quits.
 		UE_LOG(LogContention, Display, TEXT("Match over: quit"));
 		UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, false);
+		return;
+	}
+	if (bBreachArmed)
+	{
+		bBreachArmed = false;
+		UE_LOG(LogContention, Display, TEXT("Orders: breach disarmed"));
 		return;
 	}
 	if (ArmedPace.IsSet())
@@ -287,6 +303,11 @@ void AContentionPlayerController::ClickAt(FVector2D Pixel, bool bAdd)
 	const AContentionHUD* Hud = GetContentionHud();
 	if (!Hud || !HandleHudClick(Hud->HitTest(Pixel), bAdd))
 	{
+		if (bBreachArmed)
+		{
+			OrderBreachAt(Pixel, bAdd); // the armed Breach takes the click; Shift makes it fast
+			return;
+		}
 		SelectAt(Pixel, Pixel, bAdd);
 	}
 }
@@ -485,6 +506,7 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 	// (crosshair + ENGAGE), the ground, nothing traced (crossed out). Hidden enemies are not there at all (hud.md 8.1).
 	HoverSquad = INDEX_NONE;
 	MountHover = INDEX_NONE;
+	BreachHover.Reset();
 	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
 	float X = 0.f;
@@ -502,6 +524,16 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 			{
 				MountHover = CarrierTargetAt(Pixel); // the cursor shows its seats (transport.md 13)
 			}
+		}
+		else if (Hit.Kind == FContentionHudHit::EKind::None && bBreachArmed)
+		{
+			// An armed Breach takes the left click wherever it lands: BREACH over a wall, hedge or building, else NO.
+			simcore::CellXY Cell;
+			if (PixelToBreachCell(Pixel, Cell))
+			{
+				BreachHover = ContentionBreach::AimHint(*GetSim()->GetSim(), Cell);
+			}
+			Cursor = BreachHover.IsSet() ? EMouseCursor::Crosshairs : EMouseCursor::SlashedCircle;
 		}
 		else if (Hit.Kind == FContentionHudHit::EKind::None)
 		{
@@ -558,6 +590,7 @@ void AContentionPlayerController::SetSelection(TArray<uint32> Squads)
 	{
 		Selection = MoveTemp(Squads);
 		ArmedPace.Reset(); // a new selection disarms the order bar (hud.md 6.1)
+		bBreachArmed = false;
 		UE_LOG(LogContention, Display, TEXT("Selection: squads %s"), *SquadList(Selection));
 	}
 	if (const UContentionSimSubsystem* Sim = GetSim())
@@ -608,6 +641,12 @@ void AContentionPlayerController::OnSelectPressed(const FInputActionValue&)
 		// The HUD acts on the press, and the release then selects nothing (no box starts on a card or button).
 		bPressOnHud = HandleHudClick(Hud->HitTest(PressPixel), IsAddHeld());
 		bPressed = !bPressOnHud;
+	}
+	if (bPressed && bBreachArmed)
+	{
+		// The armed Breach takes this click (engineers.md 13), so the release selects nothing.
+		OrderBreachAt(PressPixel, IsAddHeld());
+		bPressed = false;
 	}
 }
 
@@ -970,6 +1009,139 @@ void AContentionPlayerController::OrderDismount()
 	UE_LOG(LogContention, Display, TEXT("Orders: dismount squads %s on tick %u"), *SquadList(Out), RunsOn);
 }
 
+void AContentionPlayerController::OnBreach(const FInputActionValue&)
+{
+	ToggleBreach();
+}
+
+void AContentionPlayerController::ToggleBreach()
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || Sim->IsMatchOver())
+	{
+		return;
+	}
+	if (bBreachArmed)
+	{
+		bBreachArmed = false;
+		UE_LOG(LogContention, Display, TEXT("Orders: breach disarmed"));
+		return;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	if (!Selection.ContainsByPredicate([&World](uint32 Q) { return World.squadCharges(Q) > 0; }))
+	{
+		UE_LOG(LogContention, Display, TEXT("Orders: breach needs an engineer squad with charges selected"));
+		return;
+	}
+	ArmedPace.Reset();
+	bBreachArmed = true;
+	UE_LOG(LogContention, Display, TEXT("Orders: breach armed"));
+}
+
+bool AContentionPlayerController::PixelToBreachCell(FVector2D Pixel, simcore::CellXY& OutCell) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+	const simcore::DataTables* Data = Sim ? Sim->GetData() : nullptr;
+	FVector Origin;
+	FVector Direction;
+	if (!View || !Data || !DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Direction))
+	{
+		return false;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	// The ray runs to the ground it meets (or a long way if it meets none) in steps well under a cell.
+	constexpr float StepCm = 30.f;
+	constexpr float FarCm = 2.0e5f;
+	constexpr float DefaultBuildingM = 6.f;
+	float EndCm = FarCm;
+	FVector Ground;
+	if (PixelToGround(Pixel, Ground))
+	{
+		EndCm = static_cast<float>(FVector::Dist(Origin, Ground)) + 2.f * StepCm;
+	}
+	for (float T = 0.f; T <= EndCm; T += StepCm)
+	{
+		const FVector P = Origin + Direction * T;
+		const FVector2f M = ContentionCoords::ToSim(P);
+		const simcore::CellXY C = simcore::cellOf(simcore::Vec2{M.X, M.Y});
+		if (!ContentionBreach::IsBreachable(World, C))
+		{
+			continue;
+		}
+		// How tall the thing on this cell is drawn: the feature's height, or the building's.
+		float HeightM = DefaultBuildingM;
+		if (const std::optional<std::uint32_t> B = World.buildingAt(C))
+		{
+			const auto& Buildings = Sim->GetMap()->buildings;
+			HeightM = *B < Buildings.size() ? static_cast<float>(Buildings[*B].heightM) : DefaultBuildingM;
+		}
+		else if (const size_t F = static_cast<size_t>(simcore::featureOfCell(World.grid(), C)); F < Data->featureHeightM.size())
+		{
+			HeightM = static_cast<float>(Data->featureHeightM[F]);
+		}
+		if (P.Z <= View->GroundAt(M) + HeightM * CmPerMetre)
+		{
+			OutCell = C;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AContentionPlayerController::OrderBreachAt(FVector2D Pixel, bool bFast)
+{
+	simcore::CellXY Cell;
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !PixelToBreachCell(Pixel, Cell) || !ContentionBreach::IsBreachable(*Sim->GetSim(), Cell))
+	{
+		UE_LOG(LogContention, Display, TEXT("Orders: no wall, hedge or building under the cursor to breach"));
+		return false;
+	}
+	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
+	return OrderBreach(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)), bFast);
+}
+
+bool AContentionPlayerController::OrderBreach(FVector2f TargetMetres, bool bFast)
+{
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	if (!FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
+		|| FMath::Abs(TargetMetres.X) > BoundsHalfExtentMetres || FMath::Abs(TargetMetres.Y) > BoundsHalfExtentMetres)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: (%.1f, %.1f) m is outside the map (+-%.0f m); no breach"), TargetMetres.X,
+			TargetMetres.Y, BoundsHalfExtentMetres);
+		return false;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	// Squads with no charge left would only be refused (OrderDropped); leaving them out keeps the log honest.
+	const TArray<uint32> Sappers = Selection.FilterByPredicate([&World](uint32 Q) { return World.squadCharges(Q) > 0; });
+	if (Sappers.IsEmpty())
+	{
+		return false;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Sappers)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Breach;
+		Cmd.squad = Q;
+		Cmd.target = {TargetMetres.X, TargetMetres.Y};
+		Cmd.pace = bFast ? simcore::MovePace::Fast : simcore::MovePace::Normal;
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	bBreachArmed = false;
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s breach (%.1f, %.1f) m at %s pace on tick %u"), *SquadList(Sappers),
+		TargetMetres.X, TargetMetres.Y, bFast ? TEXT("fast") : TEXT("normal"), RunsOn);
+	return true;
+}
+
 void AContentionPlayerController::OrderStop()
 {
 	UContentionSimSubsystem* Sim = GetSim();
@@ -1212,6 +1384,30 @@ FAutoConsoleCommandWithWorldAndArgs MountCommand(TEXT("Contention.Mount"),
 			|| !PC->OrderMount(static_cast<uint32>(Carrier)))
 		{
 			UE_LOG(LogContention, Warning, TEXT("Contention.Mount: no order (needs an own carrier squad and riders selected)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld BreachArmCommand(TEXT("Contention.BreachArm"),
+	TEXT("Contention.BreachArm: what the N key does: arm (or disarm) a Breach for the next left click."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->ToggleBreach();
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs BreachCommand(TEXT("Contention.Breach"),
+	TEXT("Contention.Breach <x> <y> [fast]: the selected engineer squads breach this sim point (metres), as an armed left click."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		float X = 0.f;
+		float Y = 0.f;
+		const bool bFast = Args.Num() == 3 && Args[2] == TEXT("fast");
+		if (!PC || (Args.Num() != 2 && !bFast) || !LexTryParseString(X, *Args[0]) || !LexTryParseString(Y, *Args[1])
+			|| !FMath::IsFinite(X) || !FMath::IsFinite(Y) || !PC->OrderBreach(FVector2f(X, Y), bFast))
+		{
+			UE_LOG(LogContention, Warning,
+				TEXT("usage: Contention.Breach <x> <y> [fast] (metres, in a game, an engineer squad with charges selected)"));
 		}
 	}));
 

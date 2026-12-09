@@ -132,7 +132,8 @@ struct FWallResult
 
 // Walls on every Feature::Wall cell of the grid (nothing elsewhere): a body along each wall neighbour (4-way; a
 // diagonal neighbour only when no shared 4-neighbour is a wall), a cap, and a pier on each end cell (a cell with one
-// wall 4-neighbour), so gaps read as ways through. HeightM is features.csv's wall height.
+// wall 4-neighbour), so gaps read as ways through. HeightM is features.csv's wall height. Gaps: cells a breaching charge
+// has blown open (engineers.md 7, #450): a Wall cell of Grid listed there is not built, so its neighbours end in piers.
 FWallResult BuildWalls(const simcore::GameplayGrid& Grid, float HeightM, TFunctionRef<FWallStyle(FIntPoint)> StyleOf,
-	TFunctionRef<float(float, float)> GroundM);
+	TFunctionRef<float(float, float)> GroundM, const TSet<FIntPoint>& Gaps = TSet<FIntPoint>());
 } // namespace ContentionBuildingMesh

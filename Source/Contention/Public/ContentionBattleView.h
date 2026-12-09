@@ -15,6 +15,7 @@ class UStaticMeshComponent;
 class USkeletalMesh;
 class UContentionSimSubsystem;
 class UContentionVfxComponent;
+class UContentionBreachComponent;
 namespace simcore
 {
 class GameplayGrid;
@@ -76,6 +77,8 @@ public:
 	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
+	// The own breaching charges as props, and their countdowns for the HUD (#450).
+	const UContentionBreachComponent* GetBreach() const { return Breach; }
 	// The camera shake HE blasts cause now (combat-vfx.md 5.2), 0 when none. The RTS camera applies it.
 	float GetCameraShake() const;
 	// Height above his feet of a soldier's muzzle and chest in the pose he is drawn in (#378), for tracers and impacts.
@@ -182,6 +185,7 @@ private:
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
+	UPROPERTY() TObjectPtr<UContentionBreachComponent> Breach; // own placed charges as props (#450)
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
 
 	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side
@@ -202,6 +206,7 @@ private:
 	float CaptureSeconds = 0.f; // 0 = run until closed
 	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames
 	bool bAssetsReady = false;
+	bool bBreachReady = false; // UContentionBreachComponent::Init found the engine shapes
 	bool bVfxTried = false; // UContentionVfxComponent::Init runs once, when the battle first draws
 	int32 CaptureFrame = 0;
 	int32 FrameCount = 0;

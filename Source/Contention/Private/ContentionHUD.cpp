@@ -4,6 +4,7 @@
 #include "Contention.h"
 #include "ContentionOverlay.h"
 #include "ContentionBattleView.h"
+#include "ContentionBreachComponent.h"
 #include "ContentionCoords.h"
 #include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
@@ -13,6 +14,7 @@
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "simcore/grid.h"
 
 namespace
 {
@@ -158,6 +160,7 @@ void AContentionHUD::DrawSelection()
 		}
 	}
 	DrawMoveLines(*PC, World);
+	DrawBreach(*PC, *View, World);
 	FVector OrderWhere;
 	float Age = 0.f;
 	if (PC->GetLastOrder(OrderWhere, Age) && Age < OrderFlashSeconds)
@@ -165,6 +168,58 @@ void AContentionHUD::DrawSelection()
 		// The order flash grows and fades.
 		const float T = Age / OrderFlashSeconds;
 		DrawGroundRing(OrderWhere, FMath::Lerp(10.f, 22.f, T), 100.f, OrderColour * FLinearColor(1.f, 1.f, 1.f, 1.f - T));
+	}
+}
+
+void AContentionHUD::DrawCellBox(const AContentionBattleView& View, int32 CellX, int32 CellY, const FLinearColor& Colour)
+{
+	// A wire box on a cell, a wall's height, in perspective: it reads on a hedge, a wall and a facade alike.
+	constexpr float BoxHighCm = 160.f;
+	const float CellM = static_cast<float>(simcore::kCellSizeM);
+	FVector Bottom[4];
+	FVector Top[4];
+	for (int32 K = 0; K < 4; ++K)
+	{
+		const float X = (CellX + (K == 1 || K == 2 ? 1 : 0)) * CellM;
+		const float Y = (CellY + (K >= 2 ? 1 : 0)) * CellM;
+		const float Ground = View.GroundAt(FVector2f(X, Y));
+		Bottom[K] = ContentionCoords::ToWorld(X, Y, Ground + 5.f);
+		Top[K] = Bottom[K] + FVector(0.f, 0.f, BoxHighCm);
+	}
+	for (int32 K = 0; K < 4; ++K)
+	{
+		const int32 Next = K == 0 ? 1 : K == 1 ? 2 : K == 2 ? 3 : 0;
+		DrawWorldLine(Bottom[K], Bottom[Next], Colour);
+		DrawWorldLine(Top[K], Top[Next], Colour);
+		DrawWorldLine(Bottom[K], Top[K], Colour);
+	}
+}
+
+void AContentionHUD::DrawBreach(const AContentionPlayerController& PC, const AContentionBattleView& View,
+	const simcore::World& World)
+{
+	const FLinearColor Aim(1.f, 0.78f, 0.2f, 1.f); // an order given: amber
+	if (const TOptional<simcore::CellXY> Hover = PC.GetBreachHover())
+	{
+		DrawCellBox(View, Hover->x, Hover->y, SelectedColour); // the cell a click would aim at
+	}
+	for (uint32 Q : PC.GetSelection())
+	{
+		if (Q < World.squads().size())
+		{
+			const simcore::SquadBreach B = World.squadBreach(Q);
+			if (B.state != simcore::BreachState::None)
+			{
+				DrawCellBox(View, B.aim.x, B.aim.y, Aim); // the sim's own A (engineers.md 3.1)
+			}
+		}
+	}
+	if (const UContentionBreachComponent* Charges = View.GetBreach())
+	{
+		for (const UContentionBreachComponent::FMark& Mark : Charges->GetOwnMarks())
+		{
+			DrawWorldText(Mark.Text, Mark.Where, Aim);
+		}
 	}
 }
 

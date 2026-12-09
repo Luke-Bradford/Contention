@@ -35,6 +35,7 @@ class CONTENTION_API AContentionMapView : public AActor
 public:
 	AContentionMapView();
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	// Layered ground material for the lit terrain (#221). If it is missing the ground is drawn as the grey box.
 	static const TCHAR* const TerrainMaterialPath;
@@ -43,7 +44,13 @@ public:
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
 	float DrawnGroundM(float XMetres, float YMetres) const;
 
+	// Gaps blown by breaching charges so far, as drawn (engineers.md 7, #450): the number of World::breaches() entries
+	// applied. The view follows the sim's list every frame, so a battle loaded with gaps already in it draws them too.
+	int32 GetBreachesApplied() const { return BreachesApplied; }
+
 private:
+	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
+	void SyncBreaches();
 	void BuildGround();
 	void BuildTerrain(const simcore::GameplayGrid& Grid);
 	float GroundM(const simcore::GameplayGrid& Grid, float XMetres, float YMetres) const;
@@ -52,7 +59,7 @@ private:
 	void BuildBuildings();
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
-	void BuildWalls();
+	void BuildWalls();       // also rebuilds them without the cells a charge has opened (GapCells)
 	void BuildScatter();     // hedge mass, trees, poles, props
 	void BuildCover();       // ground cover near the camera (#293)
 	void BuildDecals();      // craters, scorch, ruts, gate mud, garden plots (#293)
@@ -75,6 +82,19 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
 	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> SurfaceMaterials;
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> DressingMeshes;
+	// One drawn instance standing on a wall or hedge cell, so a breach can take it away (SyncBreaches).
+	struct FCellInstance
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ism;
+		int32 Index = 0;
+	};
+	TMap<FIntPoint, TArray<FCellInstance>> CellInstances;
+	TSet<FIntPoint> GapCells; // every cell of every breach drawn so far
+	int32 BreachesApplied = 0;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> WallsMesh;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> RubbleBlocks;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> BranchSticks;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> LeafClumps;
 	bool bDressed = false;
 	ContentionDressing::FPlan Plan;
 	ContentionDressing::FMapLayout Layout;

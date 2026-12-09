@@ -15,6 +15,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "simcore/los.h"
 
 namespace
 {
@@ -32,7 +33,7 @@ const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environ
 
 AContentionMapView::AContentionMapView()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true; // SyncBreaches only: a compare per frame until a charge goes off
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -183,6 +184,7 @@ void AContentionMapView::BuildFeatures()
 	const float CellCm = static_cast<float>(simcore::kCellSizeM) * CmPerMetre;
 	// One block per feature cell, height from features.csv. Building cells are drawn from their polygons instead.
 	TStaticArray<TArray<FTransform>, simcore::kFeatureCount> Instances;
+	TStaticArray<TArray<FIntPoint>, simcore::kFeatureCount> InstanceCells; // parallel to Instances: for breaches
 	for (uint32 Y = 0; Y < Grid.height(); ++Y)
 	{
 		for (uint32 X = 0; X < Grid.width(); ++X)
@@ -209,6 +211,7 @@ void AContentionMapView::BuildFeatures()
 			// The basic cube is 1 m, centred on its origin.
 			Instances[Index].Emplace(FRotator::ZeroRotator, ContentionCoords::ToWorld(C.x, C.y, GroundCm + HeightCm * 0.5f),
 				FVector(CellCm, CellCm, HeightCm) / 100.0);
+			InstanceCells[Index].Emplace(static_cast<int32>(X), static_cast<int32>(Y));
 		}
 	}
 	for (int32 Index = 0; Index < static_cast<int32>(simcore::kFeatureCount); ++Index)
@@ -217,8 +220,16 @@ void AContentionMapView::BuildFeatures()
 		{
 			continue;
 		}
-		NewBlocks(ContentionMapMesh::FeatureBlockColour(static_cast<simcore::Feature>(Index)))
-			->AddInstances(Instances[Index], false);
+		UInstancedStaticMeshComponent* Blocks =
+			NewBlocks(ContentionMapMesh::FeatureBlockColour(static_cast<simcore::Feature>(Index)));
+		Blocks->AddInstances(Instances[Index], false);
+		if (Index == static_cast<int32>(simcore::Feature::Wall) || Index == static_cast<int32>(simcore::Feature::Hedge))
+		{
+			for (int32 I = 0; I < InstanceCells[Index].Num(); ++I)
+			{
+				CellInstances.FindOrAdd(InstanceCells[Index][I]).Add({Blocks, I}); // a breach hides the block
+			}
+		}
 		UE_LOG(LogContention, Display, TEXT("Map view: %d feature %d blocks"), Instances[Index].Num(), Index);
 	}
 }
@@ -468,6 +479,12 @@ UProceduralMeshComponent* AContentionMapView::NewSurfaceMesh(const TCHAR* Name,
 
 void AContentionMapView::BuildWalls()
 {
+	if (WallsMesh)
+	{
+		DressingMeshes.Remove(WallsMesh);
+		WallsMesh->DestroyComponent();
+		WallsMesh = nullptr;
+	}
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
 	const simcore::DataTables& Data = *Sim->GetData();
@@ -492,9 +509,114 @@ void AContentionMapView::BuildWalls()
 			const ContentionBuildingMesh::FWallStyle* S = Styles.Find(C);
 			return S ? *S : Default;
 		},
-		[&](float X, float Y) { return GroundM(Grid, X, Y); });
-	NewSurfaceMesh(TEXT("Walls"), Walls.Surfaces);
+		[&](float X, float Y) { return GroundM(Grid, X, Y); }, GapCells);
+	WallsMesh = NewSurfaceMesh(TEXT("Walls"), Walls.Surfaces);
 	UE_LOG(LogContention, Display, TEXT("Map view: walls on %d cells, %d piers"), Walls.Cells, Walls.Piers);
+}
+
+void AContentionMapView::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	SyncBreaches();
+}
+
+void AContentionMapView::SyncBreaches()
+{
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	const simcore::World* World = Sim && Sim->IsRunning() ? Sim->GetSim() : nullptr;
+	const simcore::GameplayGrid* Grid = Sim ? Sim->GetGrid() : nullptr;
+	if (!World || !Grid || static_cast<int32>(World->breaches().size()) <= BreachesApplied)
+	{
+		return;
+	}
+	// The sim's own list is the truth (engineers.md 7, 12): this view only draws what is in it, in blast order, so a
+	// gap already in a loaded battle looks the same as one blown a moment ago. The grid drawn here is the map's, which
+	// still has the wall or hedge on those cells: it tells what to cut.
+	TArray<FIntPoint> Fresh;
+	for (size_t G = static_cast<size_t>(BreachesApplied); G < World->breaches().size(); ++G)
+	{
+		for (const simcore::CellXY C : World->breaches()[G].cells)
+		{
+			Fresh.Add(FIntPoint(C.x, C.y));
+			GapCells.Add(FIntPoint(C.x, C.y));
+		}
+	}
+	BreachesApplied = static_cast<int32>(World->breaches().size());
+
+	const FLinearColor Rubble(0.2f, 0.18f, 0.16f), Sticks(0.22f, 0.15f, 0.09f), Leaves(0.17f, 0.27f, 0.1f);
+	TArray<FTransform> RubbleAt, SticksAt, LeavesAt;
+	bool bWallCut = false;
+	for (const FIntPoint& C : Fresh)
+	{
+		if (!Grid->inBounds(C.X, C.Y))
+		{
+			continue;
+		}
+		const simcore::Feature F = Grid->featureAt(static_cast<uint32>(C.X), static_cast<uint32>(C.Y));
+		bWallCut |= F == simcore::Feature::Wall;
+		if (const TArray<FCellInstance>* Standing = CellInstances.Find(C))
+		{
+			for (const FCellInstance& I : *Standing)
+			{
+				if (UInstancedStaticMeshComponent* Ism = I.Ism.Get())
+				{
+					// Out of sight rather than removed: instance indices stay what CellInstances recorded.
+					Ism->UpdateInstanceTransform(I.Index, FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(KINDA_SMALL_NUMBER)),
+						true, true, true);
+				}
+			}
+		}
+		// Debris on the cell: a low rubble strip for a wall, torn branches and leaf litter for a hedge. Cosmetic dice
+		// seeded by the cell, so the same gap looks the same in every run.
+		FRandomStream R(static_cast<int32>(static_cast<uint32>(C.X) * 73856093u ^ static_cast<uint32>(C.Y) * 19349663u));
+		const simcore::Vec2 Mid = simcore::GameplayGrid::cellCentre(static_cast<uint32>(C.X), static_cast<uint32>(C.Y));
+		const float HalfM = static_cast<float>(simcore::kCellSizeM) * 0.5f;
+		const auto OnCell = [&](float Zm, const FRotator& Rot, const FVector& SizeM, float Spread) {
+			const float X = static_cast<float>(Mid.x) + R.FRandRange(-Spread, Spread) * HalfM;
+			const float Y = static_cast<float>(Mid.y) + R.FRandRange(-Spread, Spread) * HalfM;
+			return FTransform(Rot, ContentionCoords::ToWorld(X, Y, (GroundM(*Grid, X, Y) + Zm) * CmPerMetre + ContentionMapMesh::GroundLiftCm), SizeM);
+		};
+		if (F == simcore::Feature::Wall)
+		{
+			for (int32 K = 0; K < 8; ++K)
+			{
+				const FVector Size(R.FRandRange(0.25f, 0.7f), R.FRandRange(0.2f, 0.5f), R.FRandRange(0.12f, 0.38f));
+				RubbleAt.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
+			}
+		}
+		else if (F == simcore::Feature::Hedge)
+		{
+			for (int32 K = 0; K < 10; ++K)
+			{
+				const float Len = R.FRandRange(0.8f, 1.6f);
+				SticksAt.Add(OnCell(0.12f, FRotator(R.FRandRange(-35.f, 35.f), R.FRandRange(0.f, 360.f), R.FRandRange(-60.f, 60.f)), FVector(0.05f, Len, 0.05f), 0.8f));
+			}
+			for (int32 K = 0; K < 5; ++K)
+			{
+				const FVector Size(R.FRandRange(0.35f, 0.7f), R.FRandRange(0.35f, 0.7f), R.FRandRange(0.12f, 0.25f));
+				LeavesAt.Add(OnCell(Size.Z * 0.4f, FRotator(0.f, R.FRandRange(0.f, 360.f), 0.f), Size, 0.85f));
+			}
+		}
+	}
+	const auto Add = [this](TObjectPtr<UInstancedStaticMeshComponent>& Blocks, const FLinearColor& Colour, const TArray<FTransform>& At) {
+		if (At.IsEmpty())
+		{
+			return;
+		}
+		if (!Blocks)
+		{
+			Blocks = NewBlocks(Colour);
+		}
+		Blocks->AddInstances(At, false, true);
+	};
+	Add(RubbleBlocks, Rubble, RubbleAt);
+	Add(BranchSticks, Sticks, SticksAt);
+	Add(LeafClumps, Leaves, LeavesAt);
+	if (bDressed && bWallCut)
+	{
+		BuildWalls();
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: %d breach gaps drawn (%d cells cut)"), BreachesApplied, Fresh.Num());
 }
 
 void AContentionMapView::BuildScatter()
@@ -503,6 +625,7 @@ void AContentionMapView::BuildScatter()
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
 	const ContentionDressing::FScatter Scatter = ContentionDressing::Scatter(Plan, Layout, Grid);
 	TMap<FName, TArray<FTransform>> ByMesh;
+	TMap<FName, TArray<FIntPoint>> HedgeCellsByMesh; // parallel to ByMesh: the hedge cell an instance stands on, else (-1, -1)
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
@@ -510,6 +633,10 @@ void AContentionMapView::BuildScatter()
 		// so trunks and hedge feet never float on a slope.
 		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f),
 			FVector(I.Scale, I.Scale, I.Scale * I.ScaleZ));
+		const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
+		const bool bOnHedge = Grid.inBounds(Cell.x, Cell.y)
+			&& Grid.featureAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::Feature::Hedge;
+		HedgeCellsByMesh.FindOrAdd(I.Mesh).Add(bOnHedge ? FIntPoint(Cell.x, Cell.y) : FIntPoint(-1, -1));
 	}
 	int32 Drawn = 0;
 	TArray<FName> Missing;
@@ -529,6 +656,14 @@ void AContentionMapView::BuildScatter()
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
 		Ism->AddInstances(M.Value, false);
+		const TArray<FIntPoint>& Cells = HedgeCellsByMesh.FindChecked(M.Key);
+		for (int32 I = 0; I < Cells.Num(); ++I)
+		{
+			if (Cells[I].X >= 0)
+			{
+				CellInstances.FindOrAdd(Cells[I]).Add({Ism, I}); // hedge mass and the trees in it: a breach takes them out
+			}
+		}
 		Drawn += M.Value.Num();
 	}
 	TArray<FString> Keys;

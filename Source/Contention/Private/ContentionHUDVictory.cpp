@@ -9,6 +9,7 @@
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "ContentionBreach.h"
 #include "ContentionCoords.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
@@ -147,12 +148,16 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		}
 	}
 	const TArray<simcore::CombatEvent> Events = Sim.ConsumeMatchEvents();
-	// Vehicle damage (#151) first: it needs no victory block.
+	// Vehicle damage (#151) and breaches (#450) first: they need no victory block.
 	for (const simcore::CombatEvent& E : Events)
 	{
 		if (E.type == simcore::CombatEventType::VehicleDamaged || E.type == simcore::CombatEventType::CrewBailed)
 		{
 			TakeVehicleEvent(Sim, E, Now);
+		}
+		else if (E.type == simcore::CombatEventType::Breached)
+		{
+			TakeBreachEvent(Sim, E, Now);
 		}
 	}
 	const simcore::VictoryConfig* V = World.victory();
@@ -226,6 +231,28 @@ void AContentionHUD::TakeVehicleEvent(const UContentionSimSubsystem& Sim, const 
 	const int32 Own = LocalSide(World);
 	const FLinearColor Colour = Own == INDEX_NONE ? White : SideColour(World, T->bGoodForUs ? Own : 1 - Own);
 	PushFeedLine(Toasts, {T->Text, Colour, Now}, HudSettings->MaxToasts);
+}
+
+void AContentionHUD::TakeBreachEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& E, float Now)
+{
+	const simcore::World& World = *Sim.GetSim();
+	if (E.squad >= World.squads().size())
+	{
+		return;
+	}
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const bool bOurs = World.squads()[E.squad].owner == Local;
+	// An enemy breach is news only while we see the man who set the charge (hud.md 8: nothing about what is not spotted;
+	// the gap itself is terrain and is drawn either way).
+	if (!bOurs && (E.shooter >= World.soldierCount() || !ContentionFog::IsShown(World, Sim.GetFog(), Local, E.shooter)))
+	{
+		return;
+	}
+	const FString Who = Names.IsValidIndex(static_cast<int32>(E.squad)) ? Names[E.squad].Name : FString(TEXT("Engineers"));
+	const FPointToast T = ContentionBreach::BreachToast(Who, bOurs);
+	const int32 Own = LocalSide(World);
+	const FLinearColor Colour = Own == INDEX_NONE ? White : SideColour(World, T.bGoodForUs ? Own : 1 - Own);
+	PushFeedLine(Toasts, {T.Text, Colour, Now}, HudSettings->MaxToasts);
 }
 
 void AContentionHUD::DrawPointMarkers(const UContentionSimSubsystem& Sim)

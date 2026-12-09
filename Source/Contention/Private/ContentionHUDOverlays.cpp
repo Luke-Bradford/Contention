@@ -403,6 +403,16 @@ void AContentionHUD::DrawGridCells()
 				DrawLine(D.X, D.Y, E.X, E.Y, Edge, 2.f);
 				DrawLine(E.X, E.Y, A.X, A.Y, Edge, 2.f);
 			}
+			if (C.Sim && C.Sim->isBreachedCell(Cell))
+			{
+				// A cell a breaching charge opened (engineers.md 7, #450): the grid above is the map's, which still has the
+				// wall or hedge there, so these are the cells the sim has cleared.
+				const FLinearColor Gap(1.f, 0.2f, 0.9f, 1.f);
+				DrawLine(A.X, A.Y, B.X, B.Y, Gap, 3.f);
+				DrawLine(B.X, B.Y, D.X, D.Y, Gap, 3.f);
+				DrawLine(D.X, D.Y, E.X, E.Y, Gap, 3.f);
+				DrawLine(E.X, E.Y, A.X, A.Y, Gap, 3.f);
+			}
 		}
 	}
 	if (bOutlines)
