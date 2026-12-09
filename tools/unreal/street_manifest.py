@@ -20,10 +20,12 @@ The manifest is `manifest.json` in the asset folder (default D:/build/462-assets
                                              with it the mesh gets the building material, without it the baked one
       "sha256": {"panel_block_a/a.fbx": "<hex>"}}]}          optional: a mismatch is a warning, not an error
 
-Every path is relative to the manifest's folder and must stay inside it. Keys this file does not name are ignored (the
-pipeline writes notes of its own). load() returns the assets with absolute paths, or raises ManifestError naming the
-first thing wrong: an unknown version, a missing or badly typed key, a path that leaves the folder, a file that is not
-there. Checksum mismatches come back as warnings.
+Every path is relative to the manifest's folder, must stay inside it, and is written with forward slashes. A backslash
+in a path is an error on every OS (#512): Windows would read it as a separator and Linux as part of a file name, so
+one manifest would mean two things. Keys this file does not name are ignored (the pipeline writes notes of its own).
+load() returns the assets with absolute paths, or raises ManifestError naming the first thing wrong: an unknown
+version, a missing or badly typed key, a path with a backslash, a path that leaves the folder, a file that is not
+there. Checksum mismatches come back as warnings; so does a sha256 key with a backslash, which is not compared.
 """
 import hashlib
 import json
@@ -46,11 +48,14 @@ class ManifestError(Exception):
 
 
 def _inside(root, relative, what, types):
-    """The absolute path of a manifest path, which must be relative, of an allowed type, inside root, and a file."""
+    """The absolute path of a manifest path, which must be relative, written with forward slashes, of an allowed
+    type, inside root, and a file."""
     if not isinstance(relative, str) or not relative:
         raise ManifestError(f"{what}: expected a relative file path, got {relative!r}")
     if os.path.isabs(relative) or relative.startswith(("/", "\\")) or ":" in relative:
         raise ManifestError(f"{what}: {relative!r} is not a relative path")
+    if "\\" in relative:
+        raise ManifestError(f"{what}: {relative!r} has a backslash: use forward slashes")
     if not relative.lower().endswith(types):
         raise ManifestError(f"{what}: {relative!r} is not one of {', '.join(types)}")
     # realpath, so neither ".." nor a link inside the folder can lead out of it.
@@ -168,6 +173,10 @@ def checksum_warnings(root, asset):
     for relative, digest in asset["sha256"].items():
         if not isinstance(relative, str) or not isinstance(digest, str):
             warnings.append(f"asset {asset['id']}: sha256 entry {relative!r} is not path -> hex digest")
+            continue
+        if "\\" in relative:
+            warnings.append(f"asset {asset['id']}: sha256 entry {relative!r} has a backslash: use forward slashes "
+                            f"(not compared)")
             continue
         listed[os.path.normcase(os.path.realpath(os.path.join(root_real, relative)))] = (relative, digest.lower())
     for path in _files(asset):
