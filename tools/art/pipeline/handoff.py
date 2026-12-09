@@ -11,6 +11,17 @@ import pathlib
 import re
 
 
+AO_FLOOR = 0.35   # deep recesses went fully black under Unreal's lighting on top of the baked occlusion
+
+
+def ao_floor(ao, floor: float = AO_FLOOR):
+    """Hand-off ambient occlusion: 0..1 squeezed into floor..1, so nothing is baked fully dark. Works on a
+    number or a numpy array. 1 stays 1 (open surfaces are untouched)."""
+    if not 0.0 <= floor < 1.0:
+        raise ValueError("floor must be in 0..1")
+    return floor + (1.0 - floor) * ao
+
+
 def check_id(text: str) -> str:
     """An asset id becomes a folder name: ASCII letters, digits and _ only."""
     if not re.fullmatch(r"[A-Za-z0-9_]+", text):
