@@ -135,6 +135,9 @@ int manoeuvreSide(const VehicleState& v, Vec2 carrot);
 // or invalid chassis, or one without a manoeuvre speed.
 bool kturnStarts(const VehicleState& v, const ChassisParams& chassis, Vec2 carrot, bool carrotIsLast,
                  Scalar standingSpeed, Scalar arriveRadius);
+// The same without the standing test: the carrot calls for a K-turn, whatever the speed.
+bool kturnWanted(const VehicleState& v, const ChassisParams& chassis, Vec2 carrot, bool carrotIsLast,
+                 Scalar arriveRadius);
 
 // One tick of a manoeuvre leg (vehicles.md 9.6 steps 1-3; the 9.7 back-off is a reverse leg): a short move
 // at walking pace outside the turn plans above. `direction` is -1 (reverse) or +1 (forward), `side` +1

@@ -204,8 +204,12 @@ int manoeuvreSide(const VehicleState& v, Vec2 carrot) {
 
 bool kturnStarts(const VehicleState& v, const ChassisParams& c, Vec2 carrot, bool carrotIsLast,
                  Scalar standingSpeed, Scalar arriveRadius) {
+    return std::abs(v.speed) <= standingSpeed && kturnWanted(v, c, carrot, carrotIsLast, arriveRadius);
+}
+
+bool kturnWanted(const VehicleState& v, const ChassisParams& c, Vec2 carrot, bool carrotIsLast,
+                 Scalar arriveRadius) {
     if (!chassisValid(c) || !(c.minTurnRadius > 0) || !(c.manoeuvreSpeed > 0)) return false;
-    if (std::abs(v.speed) > standingSpeed) return false;
     if (carrotReachable(v, carrot, c.minTurnRadius)) return false;
     const Vec2 to = carrot - v.pos;
     const Scalar d = length(to);

@@ -1574,6 +1574,10 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
                 const CornerPlan corners{.windowM = config_.cornerWindowM,
                                          .lookaheadMinM = config_.vehicleLookaheadMinM,
                                          .lookaheadS = config_.vehicleLookaheadS};
+                // A vehicle under way whose carrot calls for a K-turn brakes to a stand first (the K-turn
+                // starts there) instead of swinging its loop through whatever is beside the path.
+                if (kturnWanted(v, *chassis, carrot, next + 1 == s.path.size(), config_.vehicleArriveRadius))
+                    chassis->maxSpeed = 0;
                 s.pathNext =
                     static_cast<std::uint32_t>(pursuePath(v, *chassis, s.path, s.pathNext, lookahead(v.speed),
                                                           config_.vehicleArriveRadius, &corners));
