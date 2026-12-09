@@ -27,6 +27,8 @@ import bpy
 import numpy as np
 from mathutils import Euler, Vector
 
+import blockplan
+
 MASK_UV = "mask"
 DIRT_RGB = (0.035, 0.030, 0.024)
 
@@ -89,28 +91,19 @@ class MeshBuilder:
 
         `keep(i, j)` says which cells exist; `at(u, w, d)` places a point (d = 0 is the outer face, d =
         thickness the inner). Cells share vertices, so the skin is one smooth surface with edges only where
-        it is broken, and every connected patch is a closed solid."""
-        if nu < 1 or nv < 1 or thickness <= 0:
-            raise ValueError("sheet needs at least one cell and a positive thickness")
-        cells = {(i, j) for i in range(nu) for j in range(nv) if keep(i, j)}
+        it is broken. Which cells survive and which faces close the skin are decided in blockplan
+        (`solid_cells`, `sheet_quads`), where they are tested: every patch is a closed, manifold solid."""
+        if thickness <= 0 or cell_u <= 0 or cell_v <= 0:
+            raise ValueError("sheet needs positive cell sizes and thickness")
+        cells = blockplan.solid_cells(nu, nv, keep)
         verts = {}
-
-        def v(i, j, inner):
-            key = (i, j, inner)
-            if key not in verts:
-                verts[key] = self.bm.verts.new(at(i * cell_u, j * cell_v, thickness if inner else 0.0))
-            return verts[key]
         m = self.slot(layer)
-
-        def quad(*vs):
-            self.bm.faces.new(vs).material_index = m
-        for i, j in cells:
-            quad(v(i, j, 0), v(i + 1, j, 0), v(i + 1, j + 1, 0), v(i, j + 1, 0))
-            quad(v(i, j, 1), v(i, j + 1, 1), v(i + 1, j + 1, 1), v(i + 1, j, 1))
-            for (di, dj), (a, b) in (((0, -1), ((i, j), (i + 1, j))), ((1, 0), ((i + 1, j), (i + 1, j + 1))),
-                                     ((0, 1), ((i + 1, j + 1), (i, j + 1))), ((-1, 0), ((i, j + 1), (i, j)))):
-                if (i + di, j + dj) not in cells:   # an edge of the skin: close it
-                    quad(v(*a, 0), v(*a, 1), v(*b, 1), v(*b, 0))
+        for quad in blockplan.sheet_quads(cells):
+            for key in quad:
+                if key not in verts:
+                    i, j, inner = key
+                    verts[key] = self.bm.verts.new(at(i * cell_u, j * cell_v, thickness if inner else 0.0))
+            self.bm.faces.new([verts[k] for k in quad]).material_index = m
         return len(cells)
 
     def extrude(self, points, offset, layer: str):

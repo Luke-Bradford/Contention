@@ -112,4 +112,5 @@ Corner house:
 Both:
 8. No ground contact: kerb, apron, bins, cables between buildings.
 9. Texels are spent on hidden faces (panel and wall backs): cull them before the unwrap.
-10. `handoff.update_manifest` can leave `manifest.json.tmp` behind if the write itself fails.
+10. `handoff.update_manifest` can leave `manifest.json.tmp` behind if the write itself fails (tracked as
+    item 5 of #491).

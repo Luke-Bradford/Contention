@@ -130,7 +130,7 @@ def build(bays: int, storeys: int, seed: int, plaster_loss: float, roof_loss: fl
             wall_y = -0.08 if side == 1 else DEPTH + 0.08
             b.tube((x, gy, z_eave - 0.05), (x, wall_y, z_eave - 0.6), 0.045, "metal_dark")
             b.tube((x, wall_y, z_eave - 0.6), (x, wall_y, 0.2), 0.045, "metal_dark")
-    b.box_rot((length / 2, DEPTH / 2, eaves + rise + 0.02), (length + 2 * OVERHANG, 0.3, 0.08), (0.0, 0.0, 0.0), "roof_tile")
+    b.box((-OVERHANG, DEPTH / 2 - 0.15, eaves + rise - 0.02), (length + OVERHANG, DEPTH / 2 + 0.15, eaves + rise + 0.06), "roof_tile")
 
     for fx in (0.28, 0.72):   # chimneys through the rear slope
         cx, cy = length * fx, DEPTH * 0.62

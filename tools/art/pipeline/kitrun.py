@@ -16,9 +16,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import assetlib  # noqa: E402
 import handoff  # noqa: E402
 
-AO_FLOOR = 0.35   # the hand-off AO never goes below this: deep recesses went fully black under Unreal's lighting
-
-
 def add_common_args(ap, default_id: str):
     ap.add_argument("--id", default=default_id)
     ap.add_argument("--out", type=pathlib.Path, required=True)
@@ -69,7 +66,7 @@ def bake_textures(obj, folder: pathlib.Path, mask_png: pathlib.Path, size: int):
         img.filepath_raw, img.file_format = str(folder / f"{name}.png"), "PNG"
         img.save()
     orm = np.ones_like(m)
-    orm[:, :, 0], orm[:, :, 1], orm[:, :, 2] = AO_FLOOR + (1.0 - AO_FLOOR) * m[:, :, 0], rough[:, :, 0], 0.0
+    orm[:, :, 0], orm[:, :, 1], orm[:, :, 2] = handoff.ao_floor(m[:, :, 0]), rough[:, :, 0], 0.0
     save("orm", orm)
     masks = np.ones_like(m)   # hand-off convention: R = wear, G = dirt, B = wetness (none yet)
     masks[:, :, 0] = m[:, :, 1]
