@@ -16,12 +16,17 @@ param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Ref = "D:\Tools\refs\2026-12-07_codex_street_rts.png",
     [string[]]$Extra = @(),
-    [string]$Engine = "D:\UE\5.8"
+    [string]$Engine = "D:\UE\5.8",
+    # The street's exposure, in stops, as the console's r.ExposureOffset: part of the level's look, kept here until the
+    # level can carry a fixed exposure itself (#507). It is the one exposure control that answers in proportion on this
+    # level (0 -> mid luma 0.39, -0.3 -> 0.35, -0.75 -> 0.30 in one run); the volume's bias and limits do not.
+    [ValidateRange(-4.0, 4.0)][double]$ExposureOffset = -0.6
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $schedule = @(
     "2=showhud",  # the HUD's top bar would sit in the sky zone of the measurement
+    ("2.5=r.ExposureOffset " + $ExposureOffset.ToString([cultureinfo]::InvariantCulture)),
     "3=Contention.CameraPreset off", "3.5=Contention.CameraLook 0 90 -90", "4=Contention.CameraHeight 26",
     "4.5=Contention.CameraPitch -11", "14=Shot",
     "15=Contention.CameraLook 0 70 -90", "15.5=Contention.CameraPreset rts150", "21=Shot",
