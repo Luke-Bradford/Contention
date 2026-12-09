@@ -4,11 +4,16 @@
 #include <array>
 #include <clocale>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "simcore/data.h"
+#include "simcore/json.h"
 #include "simcore/vehicle.h"
 #include "simcore/world.h"
 
@@ -577,6 +582,61 @@ TEST_CASE("data #161: tight_cost_mult loads as a whole number; foot must be 1, w
     const auto shipped = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(shipped.ok());
     CHECK(shipped.tables.terrain.tightCostMult == std::array<std::uint32_t, kMobilityCount>{1, 8, 8});
+}
+
+TEST_CASE("data: every column of the shipped mobility.csv has a schema property and is required by it") {
+    // The schema (data/schema/mobility.schema.json) is what tools/data/validate.py checks the file against;
+    // the loader repeats its ranges. A column in the CSV without a `properties` entry is refused by the
+    // schema's additionalProperties: false, and one missing from `required` could be left out of a row
+    // unnoticed. `properties` already had tight_cost_mult and manoeuvre_speed_ms before #161 and #162 (the
+    // design PR for #155 added them, with their ranges and per-row rules); those two PRs only had to add
+    // them to `required`, which is why their diffs show no `properties` line.
+    const auto read = [](const std::filesystem::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        REQUIRE(in.good());
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    const std::filesystem::path data(CONTENTION_DATA_DIR);
+    std::string error;
+    const auto schema = parseJson(read(data / "schema/mobility.schema.json"), error);
+    REQUIRE_MESSAGE(schema, error);
+    const JsonValue* properties = schema->find("properties");
+    const JsonValue* required = schema->find("required");
+    const JsonValue* extra = schema->find("additionalProperties");
+    REQUIRE(properties);
+    REQUIRE(required);
+    REQUIRE(extra);
+    CHECK(extra->kind == JsonValue::Kind::Bool);
+    CHECK_FALSE(extra->boolean);
+    const std::string csv = read(data / "mobility.csv");
+    std::string header = csv.substr(0, csv.find('\n'));
+    if (!header.empty() && header.back() == '\r') header.pop_back();
+    std::vector<std::string> columns;
+    for (std::size_t at = 0; at <= header.size();) {
+        const std::size_t comma = std::min(header.find(',', at), header.size());
+        columns.push_back(header.substr(at, comma - at));
+        at = comma + 1;
+    }
+    CHECK(columns.size() == 10);
+    CHECK(properties->members.size() == columns.size()); // the schema describes no column the file lacks
+    for (const std::string& column : columns) {
+        CAPTURE(column);
+        const JsonValue* property = properties->find(column);
+        REQUIRE(property);
+        CHECK((property->find("type") || property->find("enum"))); // a type, or the list of spellings
+        CHECK(std::any_of(required->items.begin(), required->items.end(),
+                          [&](const JsonValue& v) { return v.text == column; }));
+    }
+    // The two #155 columns' ranges, which the loader repeats (kMaxTightCostMult, kMaxManoeuvreSpeed).
+    const auto bound = [&](const char* column, const char* key) {
+        const JsonValue* v = properties->find(column)->find(key);
+        REQUIRE(v);
+        return v->text;
+    };
+    CHECK(bound("tight_cost_mult", "minimum") == "1");
+    CHECK(bound("tight_cost_mult", "maximum") == "16");
+    CHECK(bound("manoeuvre_speed_ms", "minimum") == "0");
+    CHECK(bound("manoeuvre_speed_ms", "maximum") == "5");
 }
 
 TEST_CASE("data #162: manoeuvre_speed_ms loads as read; foot must be 0, wheeled and tracked above 0") {
