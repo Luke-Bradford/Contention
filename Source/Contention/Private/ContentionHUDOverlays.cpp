@@ -276,7 +276,7 @@ void AContentionHUD::DrawLineOfSight()
 			}
 			const simcore::Vec2 From = Sim.soldierPosition(M);
 			// The sim's per-soldier eye (#423): recon optics and the elevated multiplier, not the class value.
-				const float Range = Sim.soldierEye(M);
+			const float Range = Sim.soldierEye(M);
 			if (M == S.leader)
 			{
 				DrawGroundRing(A, 0.f, Range * CmPerMetre, OwnColour * FLinearColor(1.f, 1.f, 1.f, 0.35f));
