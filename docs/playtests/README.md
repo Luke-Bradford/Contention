@@ -20,6 +20,7 @@ Options:
 | `-Scenario demo` | you want the small demo fight instead of the slice battle |
 | `-NoFog` | you want to see both sides (looking, not playing) |
 | `-NoBuild` | you ran it a moment ago and nothing has merged since |
+| `-Street` | you want to look at the look-dev street, not play (section 6) |
 | `-WhatIf` | you only want to see the commands it would run |
 
 ## 2. Controls that exist today
@@ -62,3 +63,31 @@ writes the file.
 ## 5. What happens with the notes
 The lead turns each "top three" item into an issue in the current milestone (or explains why not) and
 links the issues at the bottom of the note. Taste calls waiting for the PO are answered here too.
+
+## 6. Look at the street (free camera)
+The look-dev street (#462) is the level the art is judged on. This opens it in the game with a camera you fly
+yourself, and no battle: no squads, no HUD.
+1. Open PowerShell.
+2. Run: `pwsh D:\Repos\Contention\tools\playtest\play.ps1 -Street` (add `-NoBuild` if nothing has merged since
+   your last run). It builds, then opens a 1920 × 1080 window on the street.
+3. Wait for the first 45 seconds or so of shader preparation: the picture stutters, then settles. The camera
+   starts on shot 1.
+4. Look around:
+
+   | Input | Does |
+   | --- | --- |
+   | Mouse | look (the cursor is hidden and held in the window) |
+   | W A S D | fly forward, left, back, right along where you look |
+   | Q, E | down, up |
+   | Shift | fast (5 ×); Ctrl is slow (0.2 ×) |
+   | 1 | shot 1 `concept`: 26 m up looking north up the street, the concept frame's camera |
+   | 2 | shot 2 `rts150`: the RTS camera at 150 m, 48 degrees down |
+   | 3 | shot 3 `close5`: the closest the RTS camera gets (12 m up, 10 degrees down) behind where the lead fireteam will stand; the name says 5 m, the camera's lowest zoom band says 12 |
+
+5. To compare, press 1, 2 or 3: the view is the one on the compare sheets (`concept_vs_concept.png` and the
+   others, made by `tools/unreal/run_street_shots.ps1`), so your eye and the sheets see the same picture.
+6. Press Esc to quit.
+
+It runs at normal priority and on screen: this is for looking, not for the capture runs. `-Scenario`, `-Map` and
+`-NoFog` do nothing with `-Street`. If it says `Street.umap` is missing, the street was never built on this
+machine: tell the lead.
