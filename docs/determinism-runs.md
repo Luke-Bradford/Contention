@@ -6,6 +6,10 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #540 vehicle cornering cap, `max_lateral_accel_ms2` (#98): 12 hashes moved, every `--data` run (new column in the content hash); the sim lane's ablation (PR #540 body, "cap on, hash term off" column) shows the other 7 move by content hash only, and the 5 that change behaviour are map 01 battle, smoke, AI vs AI, slice and delegate. Slice ADC share of decided games 45.1% to 42.3% (1,200 seeds; re-centring in #539). Lead re-ran all 14 at e85ea6c: all match the sim lane.
+- #536 mortars against MBT top armour (#530, data only): 12 hashes moved, every `--data` run. Mortars 35.5% to 9.2% of MBT losses; slice ADC 45.6% to 45.1%. Values superseded by #540 the same day.
+- #532 vehicle chassis and mobility from data (#97): 12 hashes moved; behaviour changed in map 01 battle, smoke, AI vs AI, slice and delegate (tracked turn 30 to 20 deg/s, wheeled accel 1.8 to 1.5 m/s^2), the other 7 by content hash only. Slice ADC 47.4% to 45.6%. Superseded by #536.
+- #523 slice roster: EDP force 13 becomes an MG team (#506, data only): slice and breach moved; ADC 36.6% to 48.1% (1,800 seeds). Superseded by #532.
 - #501 slice vehicle boxes off the main road (#492): data only, `scenario_slice.json`; slice and breach moved. Lead re-ran both with the pre-#501 scenario file on the same binary: slice `f468d0f7caa692a5`, breach `7913bc7d07341749` (the #505 values), so #501 alone moved them.
 - #505 path snap nearest the leader, breadcrumbs reach back four waypoints (#174): 4 hashes moved (hold_wall, AI vs AI, village garrison, slice); breach and the other 9 held. Measured by the lead against a build of 81a17b0 (after #500, before #505).
 - #500 crew bail-out as a squad (#150): 12 hashes moved, every `--data` run; movement and pathbench read no data and held. Snapshot format stays 11. Lead re-ran all 14 at 9745ad1 and at 81a17b0 to split #500, #505 and #501.
@@ -39,16 +43,16 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `b24a0d3b8a47a760` | #445 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `0f628006a957f452` | #500 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `007eb2e38f5480f5` | #540 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `d5cb80acb1649a8d` | #500 |
-| map 01 | `simcli $M demo --ticks 2400` | `83439a6fde58d984` | #500 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `bee40c41012580ab` | #500 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `886260b2bcc6f610` | #505 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `6eca2e44c693fb84` | #500 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `043ec8d4f56e68cd` | #500 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `24134619b952dc78` | #505 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `e29fa412c5b943ce` | #505 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `0ff5e2706e6d6d34` | #501 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `633be6cc9465140b` | #500 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `5a926b3976f15217` | #501 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `5a165ff9fafb2a10` | #540 |
+| map 01 | `simcli $M demo --ticks 2400` | `daac9ea9577fc831` | #540 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `8c4dc9c95ece159f` | #540 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `686cb15362eef0b5` | #540 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `e4dfbd9a95ed3437` | #540 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `e79bc126c1816ae8` | #540 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `028be96bc653acea` | #540 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `3fbadf4ddd9a3425` | #540 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `22115b552fa37274` | #540 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `1e72a76163c491e7` | #540 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `d46948cb9872925d` | #540 |

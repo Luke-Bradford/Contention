@@ -1,40 +1,60 @@
 # Review lessons
 
 *Checks that reviews keep finding. Read your diff against this list before the first push (CLAUDE.md
-"Workflow"). When a review gives a `[PREVENTION]` item, add one line here in the same PR: the check, and
-the PR it came from, unless it's already here. The lead prunes this to one screen.*
+"Workflow"). Lanes now report a review's `[PREVENTION]` items in the PR description, and the lead files them
+here, because lanes racing on this file caused conflicts. CLAUDE.md is updated to match once the PO is
+back. The lead prunes this to one screen, grouped by theme; the PR in brackets is where a lesson came from.*
 
-Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top themes (#474). Finding counts are from the PO session's tally.
+Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2; #474).
 
-1. Comments, doc lines and the PR description say what the code does now. Re-read each after the last
-   code change; every factual claim in the PR body is checked in the diff (39 findings that day).
-2. Anything that reaches a command line, a file path, an index or a size is validated where it enters
-   (pattern, range, finite, on-map) (31 findings).
-3. Each new rule has a test that fails without the change, and the test name says the rule. No test that
-   only checks the happy path of a branchy rule (27 findings).
-4. A number that appears twice is a named constant or a data key.
-5. New sim state is in `World::stateHash()` and the snapshot round trip.
-6. An allow rule in `.claude/settings.json` is a convenience, not a security boundary: a shell can rewrite
-   any file. Say so, and rely on server-side checks (#251).
-7. Every path a doc names exists (`git ls-files <path>`) or says "arrives in #N" where it is mentioned (#478).
-8. Recount every "N runs" / "N rows" claim in prose against the table in the same file (#478).
-9. A folder or file name from the command line is checked with `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never
-   `str.isalnum` (it accepts non-ASCII) (#487).
-10. Parse and validate every argument before the first long-running stage, so a typo does not fail after
-    the four-minute bake (#487).
-11. A file another lane reads is written to a temp file and moved into place with `os.replace` (#487).
-12. Argument checks and file-format helpers live in a module CI can import (no `bpy`, no `unreal`), with a
-    test per rule (#487).
-13. When one full-length element becomes a loop of segments, check the segments still cover the whole
-    span (end posts, gables) and compare an unchanged-options run against the previous version (#497).
-14. A claim about a mesh ("closed", "manifold") needs a test on its topology: split the face list out of
-    the Blender call into a pure function and count faces per edge (#504).
-15. After re-measuring on a new main, every figure in the section names its main and seed range, or is
-    re-measured: grep the section for each number before pushing (#501).
-16. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
-17. A tool that replaces earlier output validates the new output first, then deletes the old; a loop that
-    replaces several outputs validates all of them before it replaces any (#490).
-18. When a tolerance or other constant changes, grep the docstrings and the PR description for the old
-    number (#490).
-19. After writing a doc with Windows paths through a shell, grep the diff for non-ASCII and for `D:[^\\/]`:
-    `\b` and `\NNN` in an unquoted string become control or octal characters (#509).
+Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8, 18: 2; 9: 4; 10, 17, 11: 5;
+12: 11; 13: 9; 14: 9; 15: 3; 16: 7; 19: 14. Items were merged, not dropped; the per-theme finding counts from
+2026-12-08 were left out.
+
+## Claims and docs
+
+1. Comments, doc lines and the PR body say what the code does now. Re-read each after the last change;
+   every factual claim is checked in the diff. A figure quoted from another PR is derived again from the
+   code (a "300 m" may be a round 290 m) (#474, #527).
+2. Every path a doc names exists (`git ls-files`), or says "arrives in #N" (#478). Recount every "N runs"
+   claim, and every list of rows a PR moved, against its table (#478, #545). Renumbering a cited list keeps an
+   old-to-new map (#545). When a constant changes, grep docs and the PR body for the old number (#490).
+3. After re-measuring on a new main, every figure names its main and seed range. A rate states its base
+   (decided games or all seeds), and a results table states what its rows include (#501, #523, #536).
+
+## Inputs and state
+
+4. Anything that reaches a command line, path, index or size is validated where it enters (pattern, range,
+   finite, on-map). Names use `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never `str.isalnum` (#474, #487).
+5. Parse every argument before the first long stage (#487). A tool that replaces output validates all the
+   new output first, then replaces it; files another lane reads are written to a temp file then `os.replace`d (#487, #490).
+6. A number used twice is a named constant or a data key. New sim state is in `stateHash()` and the
+   snapshot round trip (#474).
+
+## Tests
+
+7. Each new rule has a test that fails without the change. Where one check guards two limits, each limit gets
+   its own test at every caller. "Optional key" means a test without the key (#474, #522, #490).
+8. A test that claims to pin a table reads the table, not a literal copy. Generated code that mirrors a
+   formula is evaluated at sample points against the formula; substring checks are not parity (#524, #538).
+9. Mesh claims ("closed") are tested on topology from a pure function (#504). Segmenting a whole element:
+   check full coverage and diff an unchanged-options run (#497).
+10. Each symbol a new test line uses has a direct `#include`; if that include is an unchanged line, say so at the use (#540).
+
+## Engine and tool scripts
+
+11. Pure rules of `bpy` or `unreal` scripts live in a plain module with tests from the first push (#487, #521, #538).
+12. A script that empties and rebuilds a level asserts what it kept, by exact class and count, and logs what it
+    removed: `isinstance(x, Brush)` also spares every PostProcessVolume (#521).
+13. When one option replaces others, build the result in one function that leaves them out, and test that no
+    key order lets them win (#521). Two places that share a convention (sim y north = world -Y) call one
+    function, and a test pins its sign (#538).
+
+## Shell and process
+
+14. Writing Windows paths through a shell: grep the diff for non-ASCII and `D:[^\\/]` (`\b`, `\NNN` get
+    eaten) (#509). `git archive | tar` runs in bash; a PowerShell pipe is not a byte pipe (#532). After a
+    chained `git checkout -b`, check `git status -sb` (#526).
+15. Post the reply to a review before pushing the next commit; a later reply misses that round (#540). Before
+    asking for a cross-lane exception, grep the target for every literal your change touches (#523).
+16. `.claude/settings.json` allow rules are a convenience, not a boundary; rely on server-side checks (#251).
