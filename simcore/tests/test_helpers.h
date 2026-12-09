@@ -101,6 +101,13 @@ struct WorldTestAccess {
     static Scalar posture(const World& w, std::uint32_t i) { return w.spotPosture(i); }
     static void setLastShot(World& w, std::uint32_t i, Tick t) { w.lastShotTick_[i] = t; }
     static void setPace(World& w, std::uint32_t squad, MovePace p) { w.squads_[squad].pace = p; }
+    // #212 (formations.md 11.7): a soldier's goal alone and a squad's moving flag alone (with setPosition
+    // below, the inputs of "walking to cover", each without the others).
+    static void setGoal(World& w, std::uint32_t i, Vec2 goal) {
+        w.goalX_[i] = goal.x;
+        w.goalY_[i] = goal.y;
+    }
+    static void setMoving(World& w, std::uint32_t squad, bool moving) { w.squads_[squad].moving = moving; }
     // 5.2's p, the same function the blast draws against.
     static Scalar blastChance(const World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at) {
         return w.blastHitChance(j, *w.heRule(weapon), at);

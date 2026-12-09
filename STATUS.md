@@ -11,10 +11,15 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 ## Now
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
-| sim | #150 crew bail-out, then #174 path snap (missiles #384/#385 merged) | #212, #95, #96, #97 | #98 (needs #97), #162 |
-| unreal | #462: asset importer (first real building panel_block_a from #487), horizon, sky, ground, wet street | #388 missiles, #425 sight ring, #450 breach UI | #209 (needs #234) |
-| design | #492 opening vehicle shoot-out (spawn boxes off the road axis), then #496 vehicles.md as built | | |
-| lead | hashes after #494/#495; CI line for tools/unreal tests after #490 | #152 crew_units check (after #150) | #470: no merge queue on a user-owned repo |
+| sim | #95 Move target validation (ruled: reject non-finite, keep the edge clamp), then #212 | #96, #97 | #98 (needs #97), #162 |
+| unreal | #462 block master material (masks + CC0 layers), then #507 exposure, #485 | #388 missiles, #425 sight ring, #450 breach UI, #151 | #209 (needs #234) |
+| design | #506 restore the slice 40/60 bound (ADC 38.8% at 7d8dda0; ablation first) | #496 vehicles.md as built | |
+| art | #491 remainder (collapse, rubble cone, streaks, culling) in the 2a session | density kits (barriers, poles, burnt car, fences) | lane file waits on PR #509 (below) |
+| lead | #510 hashes after #500/#505/#501, lessons 16-19; tools/unreal CI step after #512 | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue on a user-owned repo |
+
+**Lead config changes pending (need the PO present: `.claude/` and `CLAUDE.md` edits prompt):**
+1. PR #509 (art lane): its CLAUDE.md line has a corrupted path (the shell ate `\b` and `\462`); fix it to `D:\build\462-assets\manifest.json`, then merge.
+2. Lanes report [PREVENTION] items in the PR description and the lead files them (lanes race on `docs/review-lessons.md`); change the CLAUDE.md rule and role files to match. Lane prompts already say so.
 
 ## Review rounds
 2026-12-08 baseline (PRs merged that UTC day): 122 PRs, 305 review rounds, **median 2**, max 10, 27 above 3.

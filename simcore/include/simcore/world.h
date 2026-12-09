@@ -325,9 +325,11 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
 // squad that a rule refused: Engage on a squad that does not exist, is the player's own, or has no living
 // member; Face at a point that is not finite, is off the map or within arriveRadius of the leader, or for a
-// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance). Orders for
-// other players' squads, for squads with no living member (Face, FallBack) and out-of-range enum values are
-// ignored silently.
+// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance); Move to a
+// point that is not finite, or so far off that its squared distance from the leader is not finite (#95: the
+// squad is left exactly as it was; a finite point off the map is clamped into it, not refused). Orders for
+// other players' squads, for squads with no living member (Face, FallBack, a refused Move), out-of-range enum
+// values and a SpawnSquad whose centre is not finite are ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -426,6 +428,9 @@ struct CombatEvent {
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
 inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
+// formations.md 11.7: how close a goal must be to a cover cell's centre to count as "sent there" (metres).
+// The sim writes the centre itself, so this only absorbs float noise; it is not a balance number.
+inline constexpr Scalar kCoverGoalToleranceM = Scalar(0.01);
 
 // A save game (#265) carries the World's state but not this: loadSnapshot() takes the same config again
 // (its seed comes from the snapshot). A new tunable below must join configFingerprint() in snapshot.cpp, so
@@ -602,6 +607,14 @@ class World {
         return squads_[s].hasCoverThreat ? std::optional<Vec2>(squads_[s].coverThreat) : std::nullopt;
     }
     std::uint32_t soldierCoverRank(std::uint32_t i) const;
+    // "Walking to cover" (#212, formations.md 11.7), pure reads for the HUD's `Taking cover` label; no state
+    // behind them. Soldier i is walking to cover when he is alive, has a cover cell, his goal is that cell's
+    // centre (within kCoverGoalToleranceM) and he is more than WorldConfig::arriveRadius from it. Only a man
+    // the halt sent to a new cell has the centre as his goal: one who stayed keeps the cell he stands in but
+    // not its centre as his goal, so he never counts. Squad s is taking cover while it is halted (not
+    // `moving`) and any member is walking to cover.
+    bool soldierWalkingToCover(std::uint32_t i) const;
+    bool squadTakingCover(std::uint32_t s) const;
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
     // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
@@ -769,6 +782,13 @@ class World {
     bool returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const;
     void clearDeadFocus();              // tick step 4, after targets (orders.md 4.3)
     void dropOrder(const Command& cmd); // OrderDropped
+    // A point an order may name: both coordinates finite and, with a grid, inside the map ([0, width) x
+    // [0, height) in metres). Without a grid there is no map edge, so any finite point is on it.
+    bool onMap(Vec2 p) const;
+    // #95: a Move's target is usable when it is finite and its squared distance from the squad's leader is
+    // finite too (a squad with no living member has no leader: finite is enough). A finite point off the
+    // map is usable: orderMove() clamps it into the map.
+    bool moveTargetUsable(const Squad& s, Vec2 target) const;
     bool hasLivingMember(const Squad& s) const;
     // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;
