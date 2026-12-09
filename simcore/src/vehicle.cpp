@@ -293,7 +293,6 @@ Scalar cornerSpeedCap(Vec2 pos, const ChassisParams& c, std::span<const Vec2> pa
     for (std::size_t i = next; i + 1 < path.size(); ++i) {
         if (i > next) s += length(path[i] - path[i - 1]);
         if (s > reach) break;
-        if (i == 0) continue;
         const Scalar vc = cornerSpeed(c, cornerRadius(path, i, plan.windowM));
         if (!(vc < cap)) continue; // no limit here, or no lower than one nearer
         // The vehicle starts to turn when its carrot rounds the corner, one look-ahead before the waypoint:

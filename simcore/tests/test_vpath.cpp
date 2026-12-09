@@ -624,10 +624,19 @@ TEST_CASE("vpath: a back-off backs a truck 3 m and swings its nose toward the si
         World w = parked(g, "adc_ltv", {53, 65}, {1, 0});
         WorldTestAccess::setPath(w, 0, {{53, 65}, {101, Scalar(65 + side * 20)}});
         std::uint32_t ticks = 0;
-        while (w.squads()[0].manoeuvre != VehicleManoeuvre::BackOff && ticks++ < 400)
+        Vec2 before = w.soldierHeading(0), at = w.soldierPosition(0);
+        while (w.squads()[0].manoeuvre != VehicleManoeuvre::BackOff && ticks++ < 400) {
+            before = w.soldierHeading(0);
+            at = w.soldierPosition(0);
             w.step();
+        }
         REQUIRE(w.squads()[0].manoeuvre == VehicleManoeuvre::BackOff);
         CHECK(w.squads()[0].manoeuvreSide == side);
+        // The blocked step was undone whole: the truck was turning toward its carrot, and it has the
+        // position and the heading it had before that step.
+        CHECK(w.soldierPosition(0) == at);
+        CHECK(w.soldierHeading(0) == before);
+        CHECK(before.y * Scalar(side) > 0); // it had turned off due east by then
         const Vec2 from = w.soldierPosition(0), nose = w.soldierHeading(0);
         while (w.squads()[0].manoeuvre == VehicleManoeuvre::BackOff && ticks++ < 800) {
             w.step();
@@ -645,6 +654,45 @@ TEST_CASE("vpath: a back-off backs a truck 3 m and swings its nose toward the si
         const Scalar swing = nose.x * now.y - nose.y * now.x; // sin of the angle turned, left positive
         CHECK(double(swing * Scalar(side)) == doctest::Approx(std::sin(double(back) / 9)).epsilon(0.05));
     }
+}
+
+TEST_CASE("vpath: a back-off leg the guard ends is not counted as another block") {
+    // Walls ahead (cells x = 30) and close behind (x = 28): the tank has cell column 29 (metres 58..60) only,
+    // so each 3 m back-off is cut short by the wall behind it.
+    const GameplayGrid g = grid64([](GameplayGrid& grid) {
+        for (std::uint32_t y = 0; y < 64; ++y) {
+            grid.setFeature(30, y, Feature::Building);
+            grid.setFeature(28, y, Feature::Building);
+        }
+    });
+    World w = parked(g, "adc_mbt", {59, 65}, {1, 0});
+    WorldTestAccess::setPath(w, 0, {{59, 65}, {101, 65}});
+    std::uint32_t starts = 0, failed = 0, ticks = 0, cutShort = 0;
+    VehicleManoeuvre last = VehicleManoeuvre::None;
+    Scalar minX = 59;
+    do {
+        w.step();
+        const Squad& s = w.squads()[0];
+        REQUIRE_FALSE(blockedAt(g, w.soldierPosition(0), Mobility::Tracked));
+        if (s.manoeuvre == VehicleManoeuvre::BackOff && last != VehicleManoeuvre::BackOff) {
+            ++starts;
+            CHECK(s.backoffs == starts);
+        }
+        // A leg ended by the guard: standing, budget gone, with most of the 3 m not driven.
+        if (s.manoeuvre == VehicleManoeuvre::BackOff && s.manoeuvreLeft == 0 && w.soldierSpeed(0) == 0) {
+            ++cutShort;
+            CHECK(s.backoffs == starts); // not counted again
+        }
+        minX = std::min(minX, w.soldierPosition(0).x);
+        last = s.manoeuvre;
+        for (const CombatEvent& e : w.events())
+            failed += e.type == CombatEventType::MoveFailed;
+    } while (w.squads()[0].moving && ticks++ < 4000);
+    CHECK(starts == 3); // three blocks ahead, each with its back-off; the fourth fails the move
+    CHECK(failed == 1);
+    CHECK(cutShort >= 3);
+    CHECK(minX >= 58);
+    CHECK(minX < Scalar(58.2)); // it did reach the wall behind
 }
 
 TEST_CASE(
@@ -710,7 +758,8 @@ TEST_CASE("vpath: a halted vehicle rolling to its rest point stops at a blocked 
         CHECK(at.x > 59); // it rolled up to the wall, not short of it
         CHECK(w.soldierSpeed(0) == 0);
         CHECK(w.soldierHeading(0) == Vec2{1, 0});
-        CHECK(failed == 0); // no path, so no block is counted and nothing fails
+        CHECK(w.soldierGoal(0) == at); // its goal is where it stands now, not the rest point past the wall
+        CHECK(failed == 0);            // no path, so no block is counted and nothing fails
         CHECK(w.squads()[0].backoffs == 0);
         w.stepN(100);
         CHECK(w.soldierPosition(0) == at); // its goal is where it stands: it does not push at the wall
@@ -1015,8 +1064,15 @@ TEST_CASE(
             grid.setFeature(30, y, Feature::Building);
     });
     const WorldConfig config{.seed = 5, .data = &realData(), .grid = &wall};
-    for (const VehicleManoeuvre kind : {VehicleManoeuvre::KTurn, VehicleManoeuvre::BackOff}) {
+    struct Save {
+        VehicleManoeuvre kind;
+        int dir; // the leg under way when saved: -1 reverse, +1 forward
+    };
+    for (const Save save : {Save{VehicleManoeuvre::KTurn, -1}, Save{VehicleManoeuvre::KTurn, 1},
+                            Save{VehicleManoeuvre::BackOff, -1}}) {
+        const VehicleManoeuvre kind = save.kind;
         CAPTURE(int(kind));
+        CAPTURE(save.dir);
         World w(config);
         w.submit(spawnUnit("adc_ltv", {41, 65}));
         w.step();
@@ -1027,9 +1083,14 @@ TEST_CASE(
             WorldTestAccess::setPath(w, 0, {w.soldierPosition(0), {101, 65}});
         }
         std::uint32_t ticks = 0;
-        while (!(w.squads()[0].manoeuvre == kind && w.soldierSpeed(0) < -1) && ticks++ < 600)
+        const auto there = [&] {
+            const Squad& q = w.squads()[0];
+            return q.manoeuvre == kind && q.manoeuvreDir == save.dir &&
+                   w.soldierSpeed(0) * Scalar(save.dir) > 1;
+        };
+        while (!there() && ticks++ < 1200)
             w.step();
-        REQUIRE(w.squads()[0].manoeuvre == kind);
+        REQUIRE(there());
         const std::vector<std::uint8_t> blob = w.saveSnapshot();
         std::optional<World> loaded = World::loadSnapshot(blob, config);
         REQUIRE(loaded);
