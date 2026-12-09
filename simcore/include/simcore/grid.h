@@ -77,6 +77,9 @@ inline constexpr Scalar kCostScale = Scalar(16);
 // Highest travel-time multiplier a cell can have (docs/design/maps.md 4): keeps every passable cost
 // inside the quantised range (15.9 x 16 = 254.4 -> 254).
 inline constexpr Scalar kMaxCostMultiplier = Scalar(15.9);
+// The cost that multiplier quantises to: the highest a passable cell can have. The tight-cell rule
+// (vehicles.md 9.3) caps its product here, so a tight cell never wraps round to kImpassable.
+inline constexpr Cost kMaxPassableCost = 254;
 
 // Balance inputs for building the cost layers, from data/terrain.csv, data/features.csv and
 // data/mobility.csv (never hard-coded in production code).
@@ -94,6 +97,11 @@ struct TerrainRules {
     }();
     // Steepest grade (percent) each mobility class can climb.
     std::array<Scalar, kMobilityCount> maxGradePct{};
+    // Clearance (vehicles.md 9.3 rule V1, #161): the path cost of a tight cell for [mobility] is its cost
+    // times this, capped at kMaxPassableCost. A tight cell is passable for that mobility and has a cell
+    // that is not (or the map edge) among its 8 neighbours. Whole numbers; 1 = no effect (foot, and rules
+    // built by hand). From mobility.csv's tight_cost_mult.
+    std::array<std::uint32_t, kMobilityCount> tightCostMult = {1, 1, 1};
     // props.json max_cells (#274, props.md 1): the most cells one polygon prop may cover. The map loader
     // reads it; 0 (no props.json loaded) makes every polygon prop fail the map.
     std::uint32_t propMaxCells = 0;
@@ -135,10 +143,22 @@ class GameplayGrid {
     // Recompute every cost layer from terrain class, feature and slope (docs/design/maps.md 4). The
     // multiplier is terrain x feature (feature 1 if the cell has none), capped at kMaxCostMultiplier. A
     // cell is impassable for a mobility class if either factor is <= 0 or the grade to any 4-neighbour
-    // exceeds that class's limit.
+    // exceeds that class's limit. Then the tight-cell rule (vehicles.md 9.3): for each mobility with
+    // rules.tightCostMult > 1, a passable cell with an impassable cell or the map edge among its 8
+    // neighbours costs min(cost x tightCostMult, kMaxPassableCost). Tightness reads the layer as it was
+    // before this step, so the result does not depend on cell order, and no cell changes between passable
+    // and impassable.
     void rebuildCosts(const TerrainRules& rules);
-    // The same for one cell (x, y) only, every mobility class: what rebuildCosts() would give that cell. Its
-    // neighbours keep their costs (a cell's slope reads heights only, which a feature change leaves alone).
+    // The same after cell (x, y) alone changed (its feature or terrain): that cell's costs are recomputed
+    // for every mobility class, and the tight-cell rule is applied again to it and its 8 neighbours (whose
+    // tightness may have changed with it). The neighbours' own terrain x feature x slope costs are kept as
+    // they were built (a cell's slope reads heights only, which a feature change leaves alone), so `rules`
+    // may differ from theirs in everything but tightCostMult (the World's ruin rules do).
+    // Contract: one call for every cell that changed since the costs were last right. Several cells may
+    // change first and the calls may come in any order: a cell's tightness is redone by the call for each of
+    // its changed neighbours, and the last of those sees every changed cell's new cost. A changed cell that
+    // gets no call keeps its old costs. The World's three callers (a ruined building's cells, a breach gap's
+    // cells, and the same gaps on snapshot load) each set one cell's feature and call this for it at once.
     void rebuildCostsAt(std::uint32_t x, std::uint32_t y, const TerrainRules& rules);
 
     // Which world cell a point falls in (nullopt if outside the map).
@@ -148,7 +168,10 @@ class GameplayGrid {
         return {(Scalar(x) + Scalar(0.5)) * kCellSizeM, (Scalar(y) + Scalar(0.5)) * kCellSizeM};
     }
 
-    // Fingerprint of everything the sim reads (heights, classes, features, costs).
+    // Fingerprint of everything the sim reads (heights, classes, features, costs). The costs before the
+    // tight-cell rule are kept only to redo that rule after a cell changes; they follow from the hashed
+    // heights, classes and features and the rules (which are in DataTables::contentHash()), so they are
+    // not hashed again.
     std::uint64_t contentHash() const;
 
     // --- Binary format ("CGRD", version 1), all little-endian ---------------
@@ -174,15 +197,19 @@ class GameplayGrid {
         const std::size_t chunk = std::size_t(cy) * chunksX() + cx;
         return chunk * (kChunkCells * kChunkCells) + std::size_t(ly) * kChunkCells + lx;
     }
-    // One cell of rebuildCosts(); riseLimit[m] = maxGradePct[m] x kCellSizeM.
+    // One cell of rebuildCosts() before the tight-cell rule, into base_; riseLimit[m] = maxGradePct[m] x
+    // kCellSizeM.
     void costCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules,
                   const std::array<Scalar, kMobilityCount>& riseLimit);
+    // The tight-cell rule for one cell: cost_ from base_ and the passability of its 8 neighbours.
+    void tightenCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules);
 
     std::uint32_t width_ = 0, height_ = 0;
     std::vector<Scalar> height_m_;
     std::vector<TerrainClass> terrain_;
     std::vector<Feature> feature_;
     std::array<std::vector<Cost>, kMobilityCount> cost_;
+    std::array<std::vector<Cost>, kMobilityCount> base_; // costs before the tight-cell rule
 };
 
 } // namespace simcore
