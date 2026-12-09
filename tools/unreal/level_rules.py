@@ -1,0 +1,48 @@
+"""The rules of level_rig.py that need no editor, kept apart so they have tests (test_level_rules.py): what an
+emptied level keeps, how many post-process volumes a level may hold, and which exposure a look table asks for.
+Plain Python, no Unreal.
+"""
+# The actors an emptied level keeps, by the exact name of their class: its world settings and its default builder
+# brush. Exact, because every volume (a PostProcessVolume among them) is a subclass of Brush: sparing "any Brush"
+# left one more unbound post-process volume in the level on every rebuild (#507).
+KEPT_CLASSES = ("WorldSettings", "Brush")
+MAX_POST_PROCESS_VOLUMES = 1   # per level: the one level_rig.spawn_lighting makes
+
+
+def kept_when_emptied(class_name):
+    """True when an actor of exactly this class stays in a level that is being emptied."""
+    return class_name in KEPT_CLASSES
+
+
+def emptying(class_names):
+    """Sort the classes of a level's actors into (kept, removed): removed is {class name: count}, kept a list."""
+    kept, removed = [], {}
+    for name in class_names:
+        if kept_when_emptied(name):
+            kept.append(name)
+        else:
+            removed[name] = removed.get(name, 0) + 1
+    return kept, removed
+
+
+def removed_text(removed):
+    return ", ".join(f"{count} {name}" for name, count in sorted(removed.items())) or "nothing"
+
+
+def volume_problem(map_path, count):
+    """None, or why a level with `count` post-process volumes must not be saved: two unbound volumes blend, and
+    neither's numbers are then the level's."""
+    if count > MAX_POST_PROCESS_VOLUMES:
+        return (f"{map_path} holds {count} post-process volumes, expected at most {MAX_POST_PROCESS_VOLUMES}: "
+                "rebuild it with its setup script")
+    return None
+
+
+def exposure(look):
+    """The exposure a look table asks for, as {"method": "manual" | "histogram", "bias": stops, and for histogram
+    "min_ev", "max_ev"}. With "exposure_fixed" the level has one fixed exposure and the table's exposure_bias and EV
+    limits are not used at all: they are not in the result, so they cannot be written to the volume."""
+    if "exposure_fixed" in look:
+        return {"method": "manual", "bias": float(look["exposure_fixed"])}
+    return {"method": "histogram", "bias": float(look["exposure_bias"]), "min_ev": float(look["exposure_min_ev"]),
+            "max_ev": float(look["exposure_max_ev"])}
