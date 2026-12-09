@@ -842,13 +842,12 @@ here) is flavour, not realism; it lives in `units.csv`, one cell per team.
 
 ### 10.3 Softer top-attack row (data)
 `vehicle_damage.outcomes.top`: `no_effect 10, shaken 20, mobility 15, firepower 20, knocked_out 25,
-brewed_up 10` (was 5/15/10/15/30/25). Kill share 35% (was 55%). Every top-attack hit penetrates an MBT roof
-(top 4–5, 2–3 until #530, vs pen 28), so the row alone decides: at 55% one missile killed more often than
-not, and with hp
-(damage 8 vs hp 9–11) a second penetration always kills anyway. **Fun first:** one top-attack missile now
-usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn to react; the second one
-kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out panels often mean a
-mission kill with the crew alive; carousel tanks burn).
+brewed_up 10` (was 5/15/10/15/30/25). Kill share 35% (was 55%). Every top-attack hit penetrates an MBT
+roof (top 4–5, 2–3 until #530, vs pen 28), so the row alone decides: at 55% one missile killed more often
+than not, and with hp (damage 8 vs hp 9–11) a second penetration always kills anyway. **Fun first:** one
+top-attack missile now usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn to
+react; the second one kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out
+panels often mean a mission kill with the crew alive; carousel tanks burn).
 
 ### 10.4 Measured result
 All rows: AI vs AI, 36,000 ticks, seeds 1–100. Slice = `simcli --seed N --data data --map-file
@@ -1348,9 +1347,9 @@ the T-VDM tests use their own test data; T-AI-12, T-DEMO-2 and T-SLICE read `dat
   parked for 10 s or more, or cannot move (research 36 §1): the AI never moves a vehicle out of
   shellfire, so "shellfire makes vehicles move" is true only for a human player. Rule for the sim lane:
   #533 (`Post-slice`).
-- **The AI's mortar prefers infantry.** 89 % of mortar roof hits on MBTs (research 36 §1) come from missions aimed at the tank itself
-  (the AI's mortar picks the contact with the most men, and a vehicle counts as one). Rule: #534
-  (`Post-slice`).
+- **The AI's mortar prefers infantry.** 89 % of mortar roof hits on MBTs (research 36 §1) come from
+  missions aimed at the tank itself (the AI's mortar picks the contact with the most men, and a vehicle
+  counts as one). Rule: #534 (`Post-slice`).
 - **A validator check for R1 and R2:** #535 (`role:lead`, `Post-slice`).
 - A top-attack guided mortar bomb (seeker, shaped charge, in `top_attack_weapons`); howitzers and rockets
   against armour (off-map support); near misses damaging tracks and optics; airburst.
