@@ -390,6 +390,89 @@ bool FContentionHudPointsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudVehicleDamageTest, "Contention.Hud.VehicleDamage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudVehicleDamageTest::RunTest(const FString&)
+{
+	using simcore::VehicleOutcome;
+	// #151: the sim's rule is "shaken while tick < shakenUntil"; 0 means never shaken.
+	TestEqual(TEXT("never shaken"), ShakenTicksLeft(500, 0), 0);
+	TestEqual(TEXT("shaken for 200 steps from the event"), ShakenTicksLeft(1000, 1200), 200);
+	TestEqual(TEXT("last shaken step"), ShakenTicksLeft(1199, 1200), 1);
+	TestEqual(TEXT("over at shakenUntil"), ShakenTicksLeft(1200, 1200), 0);
+	TestEqual(TEXT("long over"), ShakenTicksLeft(5000, 1200), 0);
+
+	// The card's state line: fixed order, seconds rounded up, nothing for a sound vehicle.
+	TestEqual(TEXT("sound"), VehicleMarksText({}), FString());
+	TestFalse(TEXT("sound: no marks"), FVehicleMarks{}.Any());
+	TestEqual(TEXT("immobilised"), VehicleMarksText({true, false, 0}), FString(TEXT("Immobilised")));
+	TestEqual(TEXT("gun out"), VehicleMarksText({false, true, 0}), FString(TEXT("Gun out")));
+	TestEqual(TEXT("shaken, 200 steps"), VehicleMarksText({false, false, 200}), FString(TEXT("Shaken 10 s")));
+	TestEqual(TEXT("shaken, 1 step left rounds up"), VehicleMarksText({false, false, 1}), FString(TEXT("Shaken 1 s")));
+	TestEqual(TEXT("shaken, 21 steps rounds up"), VehicleMarksText({false, false, 21}), FString(TEXT("Shaken 2 s")));
+	TestEqual(TEXT("all three, in order"), VehicleMarksText({true, true, 140}),
+		FString(TEXT("Immobilised · Gun out · Shaken 7 s")));
+	TestTrue(TEXT("shaken alone is a mark"), FVehicleMarks{false, false, 5}.Any());
+
+	// Feed lines (the issue's wording), one per outcome; none for no_effect.
+	TestEqual(TEXT("mobility"), VehicleDamageLine(VehicleOutcome::Mobility), FString(TEXT("Tracks hit")));
+	TestEqual(TEXT("firepower"), VehicleDamageLine(VehicleOutcome::Firepower), FString(TEXT("Main gun knocked out")));
+	TestEqual(TEXT("shaken"), VehicleDamageLine(VehicleOutcome::Shaken), FString(TEXT("Crew shaken")));
+	TestEqual(TEXT("knocked out"), VehicleDamageLine(VehicleOutcome::KnockedOut), FString(TEXT("Knocked out")));
+	TestEqual(TEXT("brewed up"), VehicleDamageLine(VehicleOutcome::BrewedUp), FString(TEXT("Brewed up")));
+	TestEqual(TEXT("no effect: no line"), VehicleDamageLine(VehicleOutcome::NoEffect), FString());
+	TestEqual(TEXT("outside the enum: no line"), VehicleDamageLine(static_cast<VehicleOutcome>(200)), FString());
+
+	// Whose it is decides the colour: damage to ours is bad for us, to theirs good.
+	const TOptional<FPointToast> Ours = VehicleDamageToast(TEXT("Ardent"), VehicleOutcome::Mobility, true);
+	TestTrue(TEXT("own vehicle: a line"), Ours.IsSet());
+	TestEqual(TEXT("own vehicle: named"), Ours->Text, FString(TEXT("Ardent: Tracks hit")));
+	TestFalse(TEXT("own vehicle: enemy colour"), Ours->bGoodForUs);
+	const TOptional<FPointToast> Theirs = VehicleDamageToast(TEXT("Enemy tank"), VehicleOutcome::BrewedUp, false);
+	TestEqual(TEXT("enemy vehicle"), Theirs->Text, FString(TEXT("Enemy tank: Brewed up")));
+	TestTrue(TEXT("enemy vehicle: own colour"), Theirs->bGoodForUs);
+	TestFalse(TEXT("no effect: no toast"), VehicleDamageToast(TEXT("Ardent"), VehicleOutcome::NoEffect, true).IsSet());
+
+	// Crew lost only when CrewBailed reports no survivor.
+	TestFalse(TEXT("two got out: no line"), CrewLostToast(TEXT("Ardent"), 2, true).IsSet());
+	const TOptional<FPointToast> Lost = CrewLostToast(TEXT("Ardent"), 0, true);
+	TestTrue(TEXT("none got out: a line"), Lost.IsSet());
+	TestEqual(TEXT("crew lost text"), Lost->Text, FString(TEXT("Ardent: Crew lost")));
+	TestFalse(TEXT("our crew lost: enemy colour"), Lost->bGoodForUs);
+	TestTrue(TEXT("their crew lost: own colour"), CrewLostToast(TEXT("Enemy IFV"), 0, false)->bGoodForUs);
+
+	// The feed: newest on top, at most MaxLines, and a repeated text is one line with a fresh timer.
+	TArray<FFeedLine> Feed;
+	PushFeedLine(Feed, {TEXT("Ardent 2: Crew shaken"), FLinearColor::Red, 1.f}, 4);
+	PushFeedLine(Feed, {TEXT("Enemy tank: Knocked out"), FLinearColor::Blue, 2.f}, 4);
+	TestEqual(TEXT("two lines"), Feed.Num(), 2);
+	TestEqual(TEXT("newest on top"), Feed[0].Text, FString(TEXT("Enemy tank: Knocked out")));
+	PushFeedLine(Feed, {TEXT("Ardent 2: Crew shaken"), FLinearColor::Red, 7.f}, 4);
+	TestEqual(TEXT("the same text again: still two lines"), Feed.Num(), 2);
+	TestEqual(TEXT("... moved to the top"), Feed[0].Text, FString(TEXT("Ardent 2: Crew shaken")));
+	TestEqual(TEXT("... with the new time"), Feed[0].BornSeconds, 7.f);
+	for (int32 I = 0; I < 5; ++I)
+	{
+		PushFeedLine(Feed, {FString::Printf(TEXT("line %d"), I), FLinearColor::White, 8.f + I}, 4);
+	}
+	TestEqual(TEXT("a fifth pushes the oldest out"), Feed.Num(), 4);
+	TestEqual(TEXT("newest kept"), Feed[0].Text, FString(TEXT("line 4")));
+	TestEqual(TEXT("oldest kept is line 1"), Feed[3].Text, FString(TEXT("line 1")));
+	PushFeedLine(Feed, Feed[3], 4); // pushing a line of the list itself is safe
+	TestEqual(TEXT("re-pushed from the list: on top"), Feed[0].Text, FString(TEXT("line 1")));
+	TestEqual(TEXT("re-pushed from the list: still four"), Feed.Num(), 4);
+	PushFeedLine(Feed, {TEXT("last"), FLinearColor::White, 20.f}, 0);
+	TestEqual(TEXT("a limit below 1 keeps one line"), Feed.Num(), 1);
+
+	// Enemy vehicles are called by class, never by name (hud.md 9.2).
+	TestEqual(TEXT("mbt"), EnemyVehicleWord(simcore::UnitClass::Mbt), FString(TEXT("Enemy tank")));
+	TestEqual(TEXT("ifv"), EnemyVehicleWord(simcore::UnitClass::Ifv), FString(TEXT("Enemy IFV")));
+	TestEqual(TEXT("apc"), EnemyVehicleWord(simcore::UnitClass::Apc), FString(TEXT("Enemy APC")));
+	TestEqual(TEXT("other"), EnemyVehicleWord(simcore::UnitClass::Truck), FString(TEXT("Enemy vehicle")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudBannerTest, "Contention.Hud.Banner",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

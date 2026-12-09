@@ -44,6 +44,9 @@ constexpr float TracerGlow = 1.6f;
 constexpr float FlashGlow = 1.4f;
 constexpr float FireballGlow = 1.2f;
 constexpr float SparkGlow = 1.2f;
+// A brewed-up vehicle's fire (#151): where on the vehicle it sits (cm above the ground), and its cosmetic seed's salt.
+constexpr float BurningRoofCm = 200.f;
+constexpr uint32 BurningSalt = 15485863u;
 constexpr float MuzzleLightCandela = 0.06f;
 constexpr float BlastLightCandela = 2.f;
 constexpr int32 MuzzleLightPool = 16; // vfx.json budget.muzzle_lights caps the ones used
@@ -860,10 +863,17 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			Blast(UTF8_TO_TCHAR(Data.weapons[E.weapon].id.c_str()), End, Arrive, Seed);
 			break;
 		case EOutcome::Hit:
-			switch (HitLook(Data.weapons[E.weapon], UnitOf(E.target)))
+			// The sim's Bounce or Penetration for this Hit (#151); the armour guess only for a sim without the rules.
+			switch (SimHitLook(Events, Pair.End[I], HitLook(Data.weapons[E.weapon], UnitOf(E.target))))
 			{
-			case EHitLook::Bounce: Bounce(End, Dir, Class.ImpactScale, Arrive, Seed); break;
-			case EHitLook::Penetration: Penetration(End, Class.ImpactScale, Arrive, Seed); break;
+			case EHitLook::Bounce:
+				++NumBounces;
+				Bounce(End, Dir, Class.ImpactScale, Arrive, Seed);
+				break;
+			case EHitLook::Penetration:
+				++NumPenetrations;
+				Penetration(End, Class.ImpactScale, Arrive, Seed);
+				break;
 			default:
 				if (ContentionFog::IsShown(Sim, Subsystem->GetFog(), UContentionSimSubsystem::GetLocalPlayer(), E.target))
 				{
@@ -918,12 +928,14 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				}
 				const FVector Roof = Ground(Pos(E.target), 260.f);
 				const float Scale = FMath::Max(1.f, WeaponClass[E.weapon]->ImpactScale);
-				if (HitLook(Data.weapons[E.weapon], UnitOf(E.target)) == EHitLook::Penetration)
+				if (SimHitLook(Events, I, HitLook(Data.weapons[E.weapon], UnitOf(E.target))) == EHitLook::Penetration)
 				{
+					++NumPenetrations;
 					Penetration(Roof, Scale, When, Seed);
 				}
 				else
 				{
+					++NumBounces;
 					Bounce(Roof, FVector::DownVector, Scale, When, Seed);
 				}
 			}
@@ -982,6 +994,66 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			break;
 		default: break;
 		}
+	}
+	// A vehicle that brewed up (#151, vehicles.md 8.5) burns from the moment its death plays: after the Kill loop above,
+	// so a round still in flight sets it alight when it lands. Shown whoever can see the vehicle: a burning tank's
+	// smoke stands over the fog of war as a penetration's flash does.
+	for (int32 I = 0; I < Events.Num(); ++I)
+	{
+		const CombatEvent& E = Events[I];
+		if (E.type != CombatEventType::VehicleDamaged || E.outcome != simcore::VehicleOutcome::BrewedUp || !Valid(E.target))
+		{
+			continue;
+		}
+		const float* Delay = OutDeathDelay.Find(E.target);
+		FBurning& B = Burning.AddDefaulted_GetRef();
+		B.At = Ground(Pos(E.target), BurningRoofCm);
+		B.Start = Now + (Delay ? *Delay : 0.f);
+		B.Random.Initialize(static_cast<int32>(HashCombine(Step, static_cast<uint32>(I) + BurningSalt)));
+		++NumBrewUps;
+	}
+}
+
+void UContentionVfxComponent::EmitBurning(float Now)
+{
+	const FBrewUp& Look = Config.BrewUp;
+	Burning.RemoveAllSwap([&](const FBurning& B) { return Now - B.Start >= Look.BurnS; });
+	for (FBurning& B : Burning)
+	{
+		const float Age = Now - B.Start;
+		if (Age <= B.EmittedTo)
+		{
+			continue; // not alight yet (the round is in flight), or no time has passed
+		}
+		const float Level = BrewUpLevel(Age, Look);
+		FRandomStream& R = B.Random;
+		// Flames: short-lived glows low on the hull, licking upward. Effect 0: the fire is outside the impact budget
+		// (it is one long effect, capped by the rates), and it is never dropped.
+		for (int32 K = BrewUpDue(B.EmittedTo, Age, Look.FlamesPerS, Level); K > 0; --K)
+		{
+			const FVector Off(R.FRandRange(-90.f, 90.f), R.FRandRange(-90.f, 90.f), R.FRandRange(-60.f, 30.f));
+			const float Size = Look.FlameM * CmPerMetre * R.FRandRange(0.6f, 1.f) * FMath::Lerp(0.5f, 1.f, Level);
+			FParticle& F = Add(EKind::Glow, B.At + Off, Now, Look.FlameLifeS * R.FRandRange(0.7f, 1.2f), Size, Size * 0.4f,
+				Look.FlameColour * FireballGlow, 0);
+			F.Vel = FVector(0, 0, R.FRandRange(150.f, 320.f));
+			F.MinPx = Config.FlashMinPx;
+			F.Read = Config.ReadSecondary;
+		}
+		// Smoke: dark puffs that rise, spread and thin into a column.
+		for (int32 K = BrewUpDue(B.EmittedTo, Age, Look.SmokePerS, Level); K > 0; --K)
+		{
+			const float Size = Look.SmokeM * CmPerMetre * R.FRandRange(0.8f, 1.2f);
+			FParticle& P = Add(EKind::Puff, B.At + FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), 40.f), Now,
+				Look.SmokeLifeS * R.FRandRange(0.8f, 1.2f), Size, Size * Look.SmokeGrow, Look.SmokeColour, 0);
+			P.Vel = FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), Look.SmokeRiseMps * CmPerMetre);
+			P.Alpha0 = 0.8f;
+			P.FadeIn = 0.08f;
+			P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+			P.Roll = R.FRandRange(0.f, 360.f);
+			P.Spin = R.FRandRange(-12.f, 12.f);
+			P.Read = Config.ReadSecondary;
+		}
+		B.EmittedTo = Age;
 	}
 }
 
@@ -1272,6 +1344,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		return;
 	}
 	UpdateView();
+	EmitBurning(Now);
 	const float GlowScale = CVarGlowScale.GetValueOnGameThread();
 	TArray<FTransform> PuffXf, GlowXf, FlashXf, StreakXf;
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
@@ -1424,6 +1497,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
-								"peak %d particles, up to %d smoke clouds"),
-		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds);
+								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up"),
+		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
+		NumBrewUps);
 }

@@ -507,6 +507,87 @@ FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs)
 					: FPointToast{PointName + TEXT(" neutralised"), true};
 }
 
+void PushFeedLine(TArray<FFeedLine>& Lines, const FFeedLine& Line, int32 MaxLines)
+{
+	const FString Text = Line.Text; // a copy: Line may be an element of Lines
+	const FFeedLine New = Line;
+	Lines.RemoveAll([&Text](const FFeedLine& L) { return L.Text == Text; });
+	Lines.Insert(New, 0);
+	const int32 Keep = FMath::Max(1, MaxLines);
+	if (Lines.Num() > Keep)
+	{
+		Lines.SetNum(Keep); // the oldest go
+	}
+}
+
+int32 ShakenTicksLeft(uint32 Now, uint32 Until)
+{
+	return Until > Now ? static_cast<int32>(FMath::Min<uint32>(Until - Now, static_cast<uint32>(MAX_int32))) : 0;
+}
+
+FString VehicleMarksText(const FVehicleMarks& Marks)
+{
+	TArray<FString> Parts;
+	if (Marks.bImmobilised)
+	{
+		Parts.Add(TEXT("Immobilised"));
+	}
+	if (Marks.bDisarmed)
+	{
+		Parts.Add(TEXT("Gun out"));
+	}
+	if (Marks.ShakenTicks > 0)
+	{
+		const int32 PerSecond = static_cast<int32>(simcore::kTicksPerSecond);
+		Parts.Add(FString::Printf(TEXT("Shaken %d s"), (Marks.ShakenTicks + PerSecond - 1) / PerSecond));
+	}
+	return FString::Join(Parts, TEXT(" · "));
+}
+
+FString VehicleDamageLine(simcore::VehicleOutcome Outcome)
+{
+	switch (Outcome)
+	{
+	case simcore::VehicleOutcome::Shaken: return TEXT("Crew shaken");
+	case simcore::VehicleOutcome::Mobility: return TEXT("Tracks hit");
+	case simcore::VehicleOutcome::Firepower: return TEXT("Main gun knocked out");
+	case simcore::VehicleOutcome::KnockedOut: return TEXT("Knocked out");
+	case simcore::VehicleOutcome::BrewedUp: return TEXT("Brewed up");
+	case simcore::VehicleOutcome::NoEffect: break;
+	}
+	return FString();
+}
+
+FString EnemyVehicleWord(simcore::UnitClass Class)
+{
+	switch (Class)
+	{
+	case simcore::UnitClass::Mbt: return TEXT("Enemy tank");
+	case simcore::UnitClass::Ifv: return TEXT("Enemy IFV");
+	case simcore::UnitClass::Apc: return TEXT("Enemy APC");
+	default: return TEXT("Enemy vehicle");
+	}
+}
+
+TOptional<FPointToast> VehicleDamageToast(const FString& Who, simcore::VehicleOutcome Outcome, bool bOurs)
+{
+	const FString Line = VehicleDamageLine(Outcome);
+	if (Line.IsEmpty())
+	{
+		return {};
+	}
+	return FPointToast{Who + TEXT(": ") + Line, !bOurs};
+}
+
+TOptional<FPointToast> CrewLostToast(const FString& Who, uint32 Survived, bool bOurs)
+{
+	if (Survived > 0)
+	{
+		return {};
+	}
+	return FPointToast{Who + TEXT(": Crew lost"), !bOurs};
+}
+
 TOptional<FBanner> BannerFor(const simcore::MatchOutcome& Outcome, uint32 LocalPlayer)
 {
 	using simcore::MatchEndReason;

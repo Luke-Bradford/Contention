@@ -13,6 +13,7 @@ class UContentionSimSubsystem;
 namespace simcore
 {
 class World;
+struct CombatEvent;
 } // namespace simcore
 
 // What a screen pixel of the player HUD is (for clicks and the cursor).
@@ -101,6 +102,9 @@ private:
 	// Pips (one per member, filled = alive) or, past MaxPips or for a vehicle, a bar; centred on CentreX, top at Top.
 	void DrawStrength(const FSquadView& Q, float CentreX, float Top, float PipScale);
 	void DrawStateGlyph(ContentionHud::ESquadState State, FVector2D BottomCentre);
+	// A vehicle's damage marks (#151) as a row of small signs, centred on and standing on BottomCentre: struck-out
+	// tracks (immobilised), a struck-out barrel (gun out), a zigzag (shaken). Nothing for a sound vehicle.
+	void DrawVehicleMarks(const ContentionHud::FVehicleMarks& Marks, FVector2D BottomCentre);
 	void DrawCoverPip(ContentionHud::ECoverPip Pip, FVector2D LeftCentre);
 	void DrawCoverDots(const class AContentionBattleView& View, const TArray<FSquadView>& Squads);
 	void DrawBox(const FBox2D& Rect, const FLinearColor& Colour, float Thickness);
@@ -111,12 +115,16 @@ private:
 	float Px(float ReferencePixels) const { return ReferencePixels * Scale; }
 
 	// Victory HUD (#129, hud.md 7.5 and 9), ContentionHUDVictory.cpp: capture points on the ground, the top bar with
-	// tickets, clock and point chips, point toasts, the end-of-match banner. Reads simcore's victory API only.
+	// tickets, clock and point chips, the toasts (point toasts, vehicle damage lines), the end-of-match banner. Reads
+	// simcore's victory API and, for the vehicle lines, its VehicleDamaged / CrewBailed events.
 	void DrawVictory(const UContentionSimSubsystem& Sim);
 	void TakeMatchEvents(UContentionSimSubsystem& Sim);
 	void DrawPointMarkers(const UContentionSimSubsystem& Sim);
 	void DrawTopBar(const simcore::World& World);
 	void DrawToasts();
+	// The feed lines of a VehicleDamaged or CrewBailed event (#151): own vehicles by name, enemy ones by class and
+	// only while the local side sees them.
+	void TakeVehicleEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
 	void DrawBanner(const simcore::World& World);
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
 	// with its name to the right if bName. Returns the box it covers.
@@ -129,14 +137,8 @@ private:
 	int32 LocalSide(const simcore::World& World) const;                    // 0, 1, or INDEX_NONE (a spectator)
 	bool IsContestedFlashOn() const;
 
-	struct FToast
-	{
-		FString Text;
-		FLinearColor Colour;
-		float BornSeconds = 0.f; // real time
-	};
 	int32 VictoryBattle = 0;     // battle serial the toasts and pulses below belong to
-	TArray<FToast> Toasts;       // newest first
+	TArray<ContentionHud::FFeedLine> Toasts; // newest first (ContentionHud::PushFeedLine)
 	uint32 SeenTickets[2] = {0, 0};
 	float PulseUntil[2] = {0.f, 0.f}; // real time a side's ticket bar stops pulsing
 
