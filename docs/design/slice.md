@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -883,6 +883,133 @@ the base:** on `544c5bc` (before #97) the same sets gave 568 / 631 / 1 (47.4 %),
 bounds (first 120 s) were not re-measured: the change touches only roof hits on vehicles, and the earliest
 mortar kill of an MBT in the 1,200 matches is at 122 s before and 200 s after.
 
+### 9.10 Where the split stands after #97, #98 and #161, and the plan that loses (#539), main `8e51610`
+**Decision (lead ruling): no data change.** #539 asked for a lever to bring ADC back to 46–50 % after the
+share fell to 42.3 % with #98. Before one was chosen, #161 (tight-cell path cost and the map 01 gateways,
+`vehicles.md` §9.3 and §9.9) merged, and the slice reads **48.2 %** on 1,800 seeds. The lead's rule for
+this issue: no new lever unless the split is outside 44–52 % once #547 and #162 (vehicles never enter a
+blocked cell) have merged; **that measurement is still to come** and will be added here. What this section
+records is the lever study, because it found where ADC loses: **one of the three opening plans**.
+
+Builds named in this section, all with the §9 command and `scenario_slice.json` as §9.8 left it. Seeds:
+**A** 1–600, **B** 601–1,200, **C** 1,201–1,800. One standard deviation is 12 wins on 600 seeds, 17 on
+1,200, 21 on 1,800.
+- **`04e62e6`**: main with #97 and #530, before #98.
+- **the #98 build**: PR #540's head `57c890c` (the cornering cap) with `04e62e6`'s data and that PR's
+  `mobility.csv` column. The lead's figure for main `e85ea6c` (#98 merged) on sets A and B is the same
+  42.3 %. On this build wheeled vehicles sometimes drive through hedge cells (#547: found here; no case on
+  `04e62e6`, set A), so its rows are a study, not a reference.
+- **`8e51610`**: main with #98 and #161.
+
+**Where it stands.**
+
+| Build | A: ADC / EDP / draw | B | C | all | ADC of decided |
+| --- | --- | --- | --- | --- | --- |
+| `04e62e6` | 276 / 323 / 1 | 264 / 335 / 1 | – | 540 / 658 / 2 | 45.1 % (1,200 seeds) |
+| the #98 build | 265 / 335 / 0 | 243 / 357 / 0 | – | 508 / 692 / 0 | 42.3 % (1,200 seeds) |
+| **`8e51610`** | **301 / 299 / 0** | **278 / 322 / 0** | **289 / 311 / 0** | **868 / 932 / 0** | **48.2 %** (1,800 seeds; sets 50.2, 46.3, 48.2 %) |
+
+On `8e51610`, 1,800 seeds: wins inside 40 / 60 with 148 to spare (40 % of 1,800 is 720). #492's opening
+holds: first kill at a median 137 s (122–140 s across the 18 hundreds; no match has a kill before 60 s),
+no MBT dead by 120 s in any match, 0.8 / 1.5 men lost by 120 s (ADC / EDP). The village is captured or
+neutralised in 1,788 matches; no unit type makes more than 0.51 of a match's kills. First to capture the
+village: ADC 572 (it then wins 545, 95 %), EDP 1,216 (wins 903, 74 %), nobody 12. Ends: 1,584 on tickets,
+189 by annihilation, 27 on time; median 17:34. Rides: 2,690 / 2,190.
+
+**The finding: the +flank farm plan.** Each commander's first plan draws one of three stage lines
+(`opponent-ai.md` §5.3: flank −0.7, 0 or +0.7, a third each). For ADC's first target, the farm, from the
+line squads' centroid (510, 70), the stage points are (237, 187), (345, 241) and (402, 347). The draw
+shows in who rides (`transport.md` §12: a squad rides only if its stage goal is 200 m or more away): with
+**+flank** the Bulwark carries the engineers (squad 4), with **0** rifle squad 1, with **−flank** neither
+(squad 0 rides in every match). Matches split by that mark:
+
+| ADC's draw | `04e62e6`, A + B | the #98 build, A + B | **`8e51610`, A + B + C** |
+| --- | --- | --- | --- |
+| −flank, stage (237, 187) | 193 of 390 (49.5 %) | 182 of 390 (46.7 %) | **310 of 588 (52.7 %)** |
+| 0, stage (345, 241) | 204 of 385 (53.0 %) | 212 of 387 (54.8 %) | **364 of 576 (63.2 %)** |
+| **+flank, stage (402, 347)** | 143 of 423 (33.8 %) | 114 of 423 (27.0 %) | **194 of 636 (30.5 %)** |
+| Bulwark dead by 300 s, +flank matches | 134 of 423, median 121 s | 200 of 423, median 137 s | **345 of 636, median 139 s** |
+| Bulwark dead by 300 s, the other matches | 0 of 777 | 0 of 777 | 0 of 1,164 |
+
+(ADC wins of decided matches. The draw is per seed, so the same seeds are in the same row on every build.)
+
+- **ADC wins about 30 % of the matches that draw +flank and 53–63 % of the others**, on every build, and
+  before #97 as well (§9.8's data on main `7d8dda0`, set A: 73 of 211 against 207 of 388). If the +flank
+  matches went as the −flank ones do, ADC would win about 56 % of all matches on `8e51610`.
+- **The same holds for EDP's own draw.** With its +flank the Sevrin and the Drovna carry squads 16 and 17
+  to a stage point at (493, 755), about 20 m west of the main road. On `8e51610` ADC wins 391 of those 601 matches
+  (65.1 %) and 476 of the other 1,197 (39.8 %). For both sides the +flank stage point is the one nearest
+  the village and the road.
+- **The Bulwark at the road gap is the visible part.** With +flank it sets the engineers down at a median
+  (389, 290), 10 m south of the y 300 hedge, and its own goal is then the stage point 58 m away on the
+  other side. A hedge is impassable on wheels (`features.csv`), and the 30 m gap at the main road is that
+  hedge line's only wheeled crossing (`maps.md`), so it drives 110 m east and turns north through the gap.
+  On `8e51610` it is dead by 300 s in 345 of the 636 +flank matches (median 139 s; 186 of them inside
+  x 490–534, y 300–360; killed by the Kordan 158 times, an AT team 144, the Drovna 43) and in none of the
+  other 1,164. #98 made it worse (134 → 200 of 423 on the same seeds): the turn through the gap is now
+  taken slowly.
+
+**The ablation: saving the Bulwark does not win those matches.** A gateway through `hedge_s_west` on the
+#98 build, sets A and B, split by ADC's draw:
+
+| Map | ADC / EDP / draw of 1,200 | ADC of decided | +flank | 0 | −flank | Bulwark dead by 300 s, +flank |
+| --- | --- | --- | --- | --- | --- | --- |
+| as shipped | 508 / 692 / 0 | 42.3 % | 114 of 423 (27.0 %) | 212 of 387 (54.8 %) | 182 of 390 (46.7 %) | 200 of 423 |
+| hedge open at x 386–396 (beside the drop-off) | 461 / 738 / 1 | 38.4 % | 122 of 422 (28.9 %) | 184 of 387 (47.5 %) | 155 of 390 (39.7 %) | 0 |
+| the same as a `track` gateway, (391, 294) to (391, 306), `half_width_cells` 1 | 463 / 736 / 1 | 38.6 % | 124 of 422 (29.4 %) | 177 of 387 (45.7 %) | 162 of 390 (41.5 %) | 0 |
+| hedge open at x 336–346 | 514 / 686 / 0 | 42.8 % | 126 of 423 (29.8 %) | 216 of 387 (55.8 %) | 172 of 390 (44.1 %) | 0 |
+
+With any of the three the Bulwark survives the opening in every match, and ADC still wins 29–30 % of the
++flank matches. A gateway beside the drop-off costs ADC 4 points overall, in the other two draws. So the
+dead Bulwark is a symptom of the +flank plan and not its cause, which agrees with §9.8 (a second Bulwark
+is worth at most 4 points). **No gateway is added.** Why the +flank plan loses is not established; what
+is known is where it puts the group: six stage goals 40 m apart on a line through (402, 347), from
+(384, 249) to (421, 445). Four of the six are north of the y 300 hedge, in front of ADC's firing line and
+not behind it, and the last is about 57 m from the nearest village house.
+
+**Levers tried and what they did.** One change each to `04e62e6`'s data, sets A and B unless marked;
+base 540 / 658 / 2 (45.1 %); set A alone 276 / 323 / 1.
+
+| Change | ADC / EDP / draw | ADC of decided | Note |
+| --- | --- | --- | --- |
+| AI riding off (`ride_max_m` 0), set A | 294 / 306 / 0 | 49.0 % | +18 wins, 1.5 standard deviations; on the #98 build 264 against 265 |
+| `ride_min_m` 150 (more rides), set A | 274 / 326 / 0 | 45.7 % | no effect |
+| engineers and rifle squad 1 swap places (squad 1 rides in two draws of three), set A | 275 / 325 / 0 | 45.8 % | no effect; on the #98 build 280 against 265 |
+| `flank` 0.35 | 524 / 676 / 0 | 43.7 % | no effect |
+| `flank` 0 (every plan straight) | 670 / 529 / 1 | 55.9 % | +11 points; first kill at 156 s |
+| ADC squads 2, 3 and recon 5 start 140–260 m further west (480, 60), (560, 60), (460, 90) | 333 / 867 / 0 | 27.8 % | −17 points; ADC first to capture the village in 115 matches (383 in the base) |
+| ADC squads 2 and 3 start further east (680, 60), (900, 60): the first target becomes the village | 463 / 514 / 223 | 47.4 % | 223 draws; first kill at 65 s |
+| the same with recon 5 at (800, 90) | 445 / 541 / 214 | 45.1 % | 214 draws; first kill at 65 s |
+| EDP's scouts (18) start in the east (820, 930) | 478 / 722 / 0 | 39.8 % | −5 points |
+| EDP's rifle squad 14 starts at (560, 964) | 548 / 651 / 1 | 45.7 % | no effect (sets: 291, 257) |
+| ADC with a second Bulwark at (298, 80), last in the file | 564 / 636 / 0 | 47.0 % | +2 points (§9.8: +4) |
+
+- **Ride timing and who rides are not levers** (the three rows at the top), on either build. #539's first
+  guess, that slower wheeled carriers cost ADC the opening race, is not what happened: riders leave their
+  carriers within one 10 s sample of each other before and after #98 (ADC squad 0 at 100 s on both builds,
+  EDP squad 16 at 80 s and 90 s; set A).
+- **Where ADC's line squads start is a strong lever, and in one direction it breaks the battle.** Bunched
+  toward the farm, ADC takes the farm as fast (290 s against 284 s, set A) and reaches the village late;
+  spread a little further east, its first target is the village, the first kill comes at 65 s and nearly
+  one match in five ends in a draw. The shipped spread sits between the two. Not a lever to tune by 3 points.
+- **`flank` is a lever only at 0**, where the +flank plan never happens. It would take away the AI's one
+  source of variety between matches (`opponent-ai.md` §5.3), so it is not proposed as data.
+- If a lever is needed after #547 and #162, the candidates are the second Bulwark (+2 to +4 points, known
+  size) or a rule for the flank draw (below), not ride timing, a gateway or a placement.
+
+**For the sim, if the +flank plan still loses after #547 and #162 (a candidate, not decided, not filed).**
+The rule would go in `opponent-ai.md` §5.3: of the two flank directions, only the one whose stage point is
+farther from the nearest other point not owned by the commander's side is drawn (half the plans flank that
+way, half go straight). On map 01 that keeps ADC's (237, 187) and EDP's (655, 917) and drops (402, 347)
+and (493, 755). It changes the draw for every plan in every battle, so it needs its own measurement on at
+least 1,200 seeds; the lead files it.
+
+Scratch recipe: `D:\Tools\scratch\design-539\` (`soak.py NAME a-b [edit …]` with `TAG` = `main`
+(`04e62e6`), `p540` (the #98 build) or `m161` (`8e51610`): §9.8's edits plus `g=` a hedge opening and
+`t=` a track gateway; 16 processes at below-normal priority; `figs.py` every table above; `xtab.py` and
+`bycase.py` wins by who rode; `vdeath.py` where vehicles die; `ride.py` ride timing). Each `build_TAG`
+is that sim with the `VSTAT=1` kill and position log, which prints nothing and changes nothing unless set.
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 58 soldiers, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
@@ -926,6 +1053,11 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
    plain 120 mm bomb, on target with the first round. Mortars go from 35 % of tank losses to 9 %; the win
    split does not move (45.6 % → 45.1 % on 1,200 seeds). If ADC should have an indirect anti-armour
    weapon, that is a new top-attack bomb, a later choice.
+13. **One opening plan in three loses for whoever draws it (#539, §9.10):** the AI's first plan flanks
+   left, right or not at all, and the flank that stages nearest the village wins ADC 30 % of its matches
+   against 53–63 % for the other two (EDP's mirror: 35 % against 60 %, its own wins). The battle is still
+   48.2 % overall on 1,800 seeds (main `8e51610`), so nothing was changed. Whether the AI should stop
+   drawing that flank is open until #547 and #162 have merged and the slice is measured again.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,

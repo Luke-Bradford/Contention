@@ -261,7 +261,7 @@ along the north edge (y > 904). A road runs north–south through the village in
 | **Ridge track** | village ↔ ridge | The second wheeled route, leading north-east around the marsh. |
 | **field_n and field_ne hedges** | EDP side: hedges at y 840 and y 800, 64–104 m from its start zone | EDP's own firing lines, the mirror of ADC's y 300 hedge line. field_n's west hedge also screens the gap between it and wood_nw. |
 
-**Gateways (#155, designed; lands with #161, `vehicles.md` §9.9).**
+**Gateways (#155 designed, #161 built; `vehicles.md` §9.9).**
 The 2 m farm track cuts 1–3 cell gaps where it crosses the farm wall and the field_w hedges: foot gaps,
 too narrow for a truck. Three short `track` entries with `half_width_cells` 1, listed right after
 `track_farm`, widen them into gateways: `gate_farm` `[[260,420],[236,406]]` (farm wall, 5 cells),
@@ -295,32 +295,39 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
   column 10 is hedge. Add a building `[[18,30],[24,30],[24,34],[18,34]]` (cells (9..11, 15..16)): those
   cells are building whatever the file order.
 - **T-MAP-5 (movement):** an open cell with a hedge costs `round(1.2 × 4.0 × 16)` = 77 on foot, is
-  impassable on wheels, and costs `round(1.4 × 2.0 × 16)` = 45 tracked; a forest cell with a wall
+  impassable on wheels, and costs `round(1.4 × 2.0 × 16)` = 45 tracked before the tight-cell rule
+  (`vehicles.md` §9.3, #161); the test's hedge cell (0, 5) is in column 0, at the map edge, so it is tight
+  for tracks and reads `min(45 × 8, 254)` = **254**; a forest cell with a wall
   (1.8 × 3.0 = 5.4 foot) costs 86 on foot; a marsh cell with a wall tracked (4.0 × 2.5 = 10) costs 160.
-- **T-MAP-6 (map 01 oracle):** loading `data/maps/greybox_01/map.json` gives a 512 × 512 grid with
-  exactly these cell counts (from an independent Python rasteriser of these rules):
+- **T-MAP-6 (map 01 oracle; with the gateways also T-VPATH-4, `vehicles.md` §9.10):** loading
+  `data/maps/greybox_01/map.json` gives a 512 × 512 grid with exactly these cell counts (from an
+  independent Python rasteriser of these rules; the map as it is since #161, with the three gateways):
 
   | terrain | cells | | feature | cells |
   | --- | --- | --- | --- | --- |
-  | open | 191,300 | | building | 959 |
-  | field | 37,391 | | hedge | 1,048 |
-  | forest | 22,910 | | wall | 360 |
-  | urban | 6,300 | | | |
+  | open | 191,252 | | building | 959 |
+  | field | 37,369 | | hedge | 1,041 |
+  | forest | 22,910 | | wall | 356 |
+  | urban | 6,284 | | | |
   | marsh | 2,210 | | | |
   | road | 1,573 | | | |
-  | track | 380 | | | |
+  | track | 466 | | | |
   | water | 80 | | | |
 
   and these probes (cell → terrain, feature, height ± 1e-3 m):
   (0,0) open, –, 0 · (255,256) road, –, 0 · (250,150) open, hedge · (240,230) urban, building ·
   (115,175) urban, wall · (100,380) forest · (420,150) forest · (70,154) water · (322,300) marsh, –,
   0.6016 · (320,360) open, –, 7.6031 · (380,370) track, –, 7.9996 · (450,370) open, –, 7.8631.
-  Gaps cut by tracks: hedge_w_south at (144..146, 220), hedge_w_east at (220, 253), wall_farmyard at
-  (123, 206): no feature there. Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
+  Gateways (gaps cut by `track_farm`, widened by the three `gate_*` entries): hedge_w_south at
+  (142..148, 220), hedge_w_east at (220, 251..254), wall_farmyard at (123, 204..208): no feature there,
+  and the cell past each end still holds its hedge or wall ((141, 220) and (149, 220); (220, 250) and
+  (220, 255); (123, 203) and (123, 209)). Wheeled cost: 20 in the middle of a gateway ((145, 220) and
+  (123, 206): a track cell, `round(1.25 × 16)`, not tight), 160 at its end cell (123, 204) (tight,
+  20 × 8). Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
 
-  **After the gateways (#161):** open 191,252 · field 37,369 · urban 6,284 · track 466 ·
-  hedge 1,041 · wall 356 (everything else, the probes, height and grade unchanged). Gaps: hedge_w_south
-  at (142..148, 220), hedge_w_east at (220, 251..254), wall_farmyard at (123, 204..208).
+  **Before the gateways (to #161):** open 191,300 · field 37,391 · urban 6,300 · track 380 ·
+  hedge 1,048 · wall 360 (everything else the same). Gaps: hedge_w_south at (144..146, 220),
+  hedge_w_east at (220, 253), wall_farmyard at (123, 206).
 - **T-MAP-7 (scenario):** loading `scenario_demo.json` queues 14 `SpawnSquad` commands on tick 0 in
   file order; after one step there are 14 squads, squads 0–6 owned by player 0 with unit types
   `adc_rifle_squad` ×4, `adc_mg_team`, `adc_at_team`, `adc_mbt`, squads 7–13 by player 1, mirrored.
