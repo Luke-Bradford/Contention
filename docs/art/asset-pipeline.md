@@ -135,6 +135,8 @@ thinner than the bevel), and several places in one `--place` (`x,y,yaw;x,y,yaw`)
 places. `kitbatch.py` checks the whole file, builds each asset into a staging folder (Blender on the CPU at
 below-normal priority, two at a time), and with `--publish` copies the built assets into the shared folder after
 checking every one of them (`handoff.publish`: every file there, every checksum right, then replace).
+Writers of a manifest take turns through `manifest.json.lock` (an operating-system file lock; the empty file stays
+in the folder and nothing reads it).
 
 ```powershell
 # everything, into staging (14 assets: about 30 min with the machine shared)

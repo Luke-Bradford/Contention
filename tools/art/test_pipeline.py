@@ -8,11 +8,13 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from PIL import Image
 
 PIPELINE = pathlib.Path(__file__).resolve().parent / "pipeline"
+LOCK = "manifest.json.lock"   # handoff.manifest_lock leaves its (empty) file in place
 sys.path.insert(0, str(PIPELINE))
 import blockplan  # noqa: E402
 import compare_sheet  # noqa: E402
@@ -102,7 +104,7 @@ class Manifest(unittest.TestCase):
             data = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(data["version"], 1)
             self.assertEqual([(e["id"], e["mesh"]) for e in data["assets"]], [("b", "b/b.fbx"), ("a", "a/a2.fbx")])
-            self.assertEqual([p.name for p in root.iterdir()], ["manifest.json"])   # no temp file left behind
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["manifest.json", LOCK])   # no temp file left
 
     def test_non_finite_value_is_refused_and_the_old_manifest_survives(self):
         with tempfile.TemporaryDirectory() as d:
@@ -292,27 +294,55 @@ class Places(unittest.TestCase):
 
 
 class ManifestLock(unittest.TestCase):
-    def test_a_stale_lock_is_taken_over_and_removed(self):
-        with tempfile.TemporaryDirectory() as d:
-            root = pathlib.Path(d)
-            lock = root / "manifest.json.lock"
-            lock.write_text("", encoding="utf-8")
-            old = lock.stat().st_mtime - handoff.LOCK_STALE_S - 5
-            os.utime(lock, (old, old))
-            handoff.update_manifest(root, {"id": "a"})
-            self.assertEqual(sorted(p.name for p in root.iterdir()), ["manifest.json"])
+    HOLD = ("import sys, time, pathlib; sys.path.insert(0, sys.argv[1]); import handoff\n"
+            "root = pathlib.Path(sys.argv[2])\n"
+            "with handoff.manifest_lock(root):\n"
+            "    (root / 'held').write_text('')\n"
+            "    time.sleep(120)\n")
 
-    def test_a_held_lock_times_out_and_the_manifest_is_untouched(self):
+    def short_wait(self):
+        wait, handoff.LOCK_WAIT_S = handoff.LOCK_WAIT_S, 0.5
+        self.addCleanup(setattr, handoff, "LOCK_WAIT_S", wait)
+
+    def test_a_writer_waits_for_the_lock_and_gives_up_without_touching_the_manifest(self):
+        self.short_wait()
         with tempfile.TemporaryDirectory() as d:
             root = pathlib.Path(d)
-            (root / "manifest.json.lock").write_text("", encoding="utf-8")
-            wait, handoff.LOCK_WAIT_S = handoff.LOCK_WAIT_S, 0.3
+            with handoff.manifest_lock(root):
+                with self.assertRaises(TimeoutError):
+                    handoff.update_manifest(root, {"id": "a"})
+            self.assertFalse((root / "manifest.json").exists())
+            handoff.update_manifest(root, {"id": "a"})   # released at the end of the block
+            self.assertTrue((root / "manifest.json").exists())
+
+    def test_the_lock_of_a_run_that_was_killed_holds_nobody_up(self):
+        self.short_wait()
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            holder = subprocess.Popen([sys.executable, "-c", self.HOLD, str(PIPELINE), str(root)])
             try:
+                for _ in range(200):
+                    if (root / "held").exists():
+                        break
+                    time.sleep(0.05)
+                self.assertTrue((root / "held").exists(), "the other process never took the lock")
                 with self.assertRaises(TimeoutError):
                     handoff.update_manifest(root, {"id": "a"})
             finally:
-                handoff.LOCK_WAIT_S = wait
-            self.assertFalse((root / "manifest.json").exists())
+                holder.kill()
+                holder.wait()
+            handoff.update_manifest(root, {"id": "a"})
+            self.assertEqual(json.loads((root / "manifest.json").read_text(encoding="utf-8"))["assets"], [{"id": "a"}])
+
+    def test_writers_in_several_processes_all_land_their_entries(self):
+        write = ("import sys, pathlib; sys.path.insert(0, sys.argv[1]); import handoff\n"
+                 "for n in range(10):\n"
+                 "    handoff.update_manifest(pathlib.Path(sys.argv[2]), {'id': sys.argv[3] + str(n)})\n")
+        with tempfile.TemporaryDirectory() as d:
+            writers = [subprocess.Popen([sys.executable, "-c", write, str(PIPELINE), d, name]) for name in "abcd"]
+            self.assertEqual([w.wait() for w in writers], [0, 0, 0, 0])
+            data = json.loads((pathlib.Path(d) / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(a["id"] for a in data["assets"]), sorted(c + str(n) for c in "abcd" for n in range(10)))
 
 
 class Publish(unittest.TestCase):
@@ -339,7 +369,7 @@ class Publish(unittest.TestCase):
             data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual([a["id"] for a in data["assets"]], ["wall_a", "wall_b"])
             self.assertTrue((out / "wall_a" / "masks_aeg.png").is_file())
-            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", "wall_a", "wall_b"])
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", LOCK, "wall_a", "wall_b"])
 
     def test_a_republish_replaces_the_folder_and_keeps_other_assets(self):
         with tempfile.TemporaryDirectory() as d:
@@ -353,7 +383,7 @@ class Publish(unittest.TestCase):
             self.assertFalse((out / "wall_a" / "left_over.txt").exists())
             data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual([a["id"] for a in data["assets"]], ["house", "wall_a"])
-            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", "wall_a"])
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ["manifest.json", LOCK, "wall_a"])
 
     def test_one_bad_asset_stops_all_of_them_before_anything_is_copied(self):
         with tempfile.TemporaryDirectory() as d:
@@ -392,6 +422,29 @@ class Publish(unittest.TestCase):
             with self.assertRaises(handoff.PublishError, msg="missing file"):
                 handoff.staged_entry(staging, "wall_a")
 
+    def test_a_stop_in_the_second_stage_says_what_was_and_was_not_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            staging, out = pathlib.Path(d) / "staging", pathlib.Path(d) / "out"
+            for name in ("wall_a", "wall_b", "wall_c"):
+                self.stage(staging, name)
+            real, calls = handoff.update_manifest, []
+
+            def fails_on_the_second(root, entry):
+                calls.append(entry["id"])
+                if len(calls) == 2:
+                    raise OSError("disk full")
+                return real(root, entry)
+            handoff.update_manifest = fails_on_the_second
+            self.addCleanup(setattr, handoff, "update_manifest", real)
+            with self.assertRaises(handoff.PublishError) as caught:
+                handoff.publish(staging, out, ["wall_a", "wall_b", "wall_c"])
+            text = str(caught.exception)
+            self.assertIn("stopped at wall_b", text)
+            self.assertIn("published before it: wall_a", text)
+            self.assertIn("not published: wall_b, wall_c", text)
+            data = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual([a["id"] for a in data["assets"]], ["wall_a"])
+
     def test_an_id_listed_twice_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             staging = pathlib.Path(d)
@@ -423,6 +476,9 @@ class Batch(unittest.TestCase):
     def test_an_asset_may_have_its_own_mask_size(self):
         self.assertEqual(self.load(self.changed(mask_size=1024))["assets"][0]["mask_size"], 1024)
 
+    def test_a_kit_flag_that_only_starts_like_an_owned_one_is_allowed(self):
+        self.assertEqual(self.load(self.changed(args=["--count", "3", "--outline"]))["assets"][0]["args"][2], "--outline")
+
     def test_the_street_batch_in_the_repo_is_valid(self):
         batch = kitbatch.load(PIPELINE / "street_props.json")
         self.assertGreaterEqual(len(batch["assets"]), 8)
@@ -448,6 +504,8 @@ class Batch(unittest.TestCase):
             ("an argument with a space", self.changed(args=["--kind barrier"])),
             ("an argument kitbatch owns", self.changed(args=["--out", "x"])),
             ("an owned argument with =", self.changed(args=["--id=x"])),
+            ("an abbreviated owned argument", self.changed(args=["--ou", "x"])),
+            ("another abbreviation", self.changed(args=["--pre", "x"])),
             ("a place of two numbers", self.changed(place=[[1, 2]])),
             ("a place of text", self.changed(place=[["1", "2", "3"]])),
             ("a place of booleans", self.changed(place=[[True, 2, 3]])),

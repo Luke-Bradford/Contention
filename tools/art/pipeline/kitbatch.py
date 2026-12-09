@@ -35,7 +35,7 @@ import handoff  # noqa: E402
 
 HERE = pathlib.Path(__file__).resolve().parent
 KIT_PATTERN = r"[a-z0-9_]+_kit\.py"
-ARG_PATTERN = r"-{0,2}[A-Za-z0-9_.]+(-[A-Za-z0-9_.]+)*"   # a flag, a word or a number: never a path
+ARG_PATTERN = r"-{0,2}[A-Za-z0-9_.]+(-[A-Za-z0-9_.]+)*"   # a flag, a word or a number: never a path, never --flag=value
 OWN_ARGS = ("--id", "--out", "--place", "--preview", "--mask-size", "--no-bake", "--cc0", "--hdri")
 MASK_SIZES = (1024, 2048, 4096, 8192)
 DEFAULT_BLENDER = "D:/Tools/blender-5.3.0-windows-x64/blender.exe"
@@ -74,9 +74,9 @@ def load(path: pathlib.Path, kit_dir: pathlib.Path = HERE) -> dict:
         args = raw.get("args", [])
         if not isinstance(args, list) or not all(isinstance(v, str) and re.fullmatch(ARG_PATTERN, v) for v in args):
             raise BatchError(f"asset {asset_id}: args must be a list of flags, words and numbers")
-        for own in OWN_ARGS:
-            if any(v == own or v.startswith(own + "=") for v in args):
-                raise BatchError(f"asset {asset_id}: {own} is set by kitbatch, not in args")
+        for v in args:   # argparse would take any unambiguous prefix of a flag: refuse those too
+            if v.startswith("--") and any(own.startswith(v) for own in OWN_ARGS):
+                raise BatchError(f"asset {asset_id}: {v!r} is (or abbreviates) an argument kitbatch sets itself")
         place = raw.get("place", [])
         if not isinstance(place, list) or len(place) > handoff.MAX_PLACES:
             raise BatchError(f"asset {asset_id}: place must be a list of at most {handoff.MAX_PLACES} places")

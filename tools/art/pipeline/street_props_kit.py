@@ -307,7 +307,7 @@ def build(kind: str, seed: int, damage: float, count: int, tipped: bool, end_pos
 
 
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(allow_abbrev=False)
     kitrun.add_common_args(ap, "barrier_a")
     ap.add_argument("--kind", choices=KINDS, required=True)
     ap.add_argument("--damage", type=float, default=0.5, help="0..0.9: chips, broken panels, slack mesh, lost boards")

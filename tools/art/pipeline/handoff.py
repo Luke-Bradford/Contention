@@ -4,14 +4,21 @@ Kept apart from the modules that import `bpy` so these rules have unit tests (to
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import math
 import os
-import hashlib
 import pathlib
 import re
 import shutil
 import time
+
+try:
+    import msvcrt          # Windows
+except ImportError:
+    msvcrt = None
+    import fcntl
 
 
 AO_FLOOR = 0.35   # deep recesses went fully black under Unreal's lighting on top of the baked occlusion
@@ -64,40 +71,50 @@ def parse_places(text: str) -> list:
 
 
 LOCK_WAIT_S = 60.0    # how long update_manifest waits for another writer
-LOCK_STALE_S = 120.0  # a lock older than this was left by a run that died: it is taken over
+LOCK_POLL_S = 0.2
+
+
+@contextlib.contextmanager
+def manifest_lock(root: pathlib.Path):
+    """Holds <root>/manifest.json.lock for the length of the `with` block. The lock is the operating system's
+    lock on the open file, not the file's existence: it goes when its holder ends, however it ends, so there is
+    no stale lock to take over and nothing to race for. The file itself stays; it is empty and nothing reads it.
+    Raises TimeoutError when another writer holds it for longer than LOCK_WAIT_S."""
+    with open(root / "manifest.json.lock", "a+b") as f:
+        deadline = time.monotonic() + LOCK_WAIT_S
+        while True:
+            try:
+                if msvcrt is not None:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"{f.name} is held by another run") from None
+                time.sleep(LOCK_POLL_S)
+        try:
+            yield
+        finally:
+            if msvcrt is not None:
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
 def update_manifest(root: pathlib.Path, entry: dict) -> pathlib.Path:
     """Adds or replaces one asset in <root>/manifest.json. The Unreal importer reads this file, so it is
     written to a temp file and moved into place: a reader never sees it half written. Two kits that end
-    together (kitbatch --jobs 2) take turns through a lock file, so neither entry is lost."""
+    together (kitbatch --jobs 2) take turns through manifest_lock, so neither entry is lost."""
     path = root / "manifest.json"
-    lock = root / "manifest.json.lock"
-    waited = 0.0
-    while True:
-        try:
-            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            break
-        except FileExistsError:
-            try:
-                stale = time.time() - lock.stat().st_mtime > LOCK_STALE_S
-            except OSError:
-                continue   # the other writer has just finished
-            if stale:
-                lock.unlink(missing_ok=True)
-            elif waited >= LOCK_WAIT_S:
-                raise TimeoutError(f"{lock} is held by another run")
-            else:
-                time.sleep(0.2)
-                waited += 0.2
-    try:
+    with manifest_lock(root):
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"version": 1, "assets": []}
         data["assets"] = [a for a in data["assets"] if a.get("id") != entry["id"]] + [entry]
         tmp = path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, indent=1, allow_nan=False), encoding="utf-8")
         os.replace(tmp, path)
-    finally:
-        lock.unlink(missing_ok=True)
     return path
 
 
@@ -143,23 +160,31 @@ def staged_entry(staging: pathlib.Path, asset_id: str) -> dict:
 def publish(staging: pathlib.Path, out: pathlib.Path, ids: list) -> list:
     """Copies staged assets into the shared folder the Unreal importer reads, and lists them in its manifest.
 
-    Every asset is checked first (staged_entry); if one fails, nothing is copied or replaced. Then each asset's
-    folder is copied beside its place, swapped in, and its manifest entry replaced. Returns the ids published."""
+    Two stages. First every asset is checked (staged_entry); if one fails, nothing is copied or replaced. Then,
+    asset by asset, the folder is copied beside its place, swapped in, and its manifest entry replaced. The second
+    stage is not one transaction: if it stops part way (a full disk, a folder held open), the assets before the
+    stop are published, the rest are not, and the PublishError names both. Returns the ids published."""
     if len(set(ids)) != len(ids):
         raise PublishError("an id is listed twice")
     entries = [staged_entry(staging, asset_id) for asset_id in ids]
     out.mkdir(parents=True, exist_ok=True)
+    done = []
     for entry in entries:
         name = entry["id"]
         incoming, old, final = out / f"{name}.incoming", out / f"{name}.old", out / name
-        for leftover in (incoming, old):
-            if leftover.exists():
-                shutil.rmtree(leftover)
-        shutil.copytree(staging / name, incoming)
-        if final.exists():
-            os.replace(final, old)
-        os.replace(incoming, final)
-        if old.exists():
-            shutil.rmtree(old)
-        update_manifest(out, entry)
-    return [entry["id"] for entry in entries]
+        try:
+            for leftover in (incoming, old):
+                if leftover.exists():
+                    shutil.rmtree(leftover)
+            shutil.copytree(staging / name, incoming)
+            if final.exists():
+                os.replace(final, old)
+            os.replace(incoming, final)
+            if old.exists():
+                shutil.rmtree(old)
+            update_manifest(out, entry)
+        except (OSError, TimeoutError) as e:
+            raise PublishError(f"stopped at {name} ({e}); published before it: {', '.join(done) or 'none'}; "
+                               f"not published: {', '.join(x['id'] for x in entries[len(done):])}") from e
+        done.append(name)
+    return done
