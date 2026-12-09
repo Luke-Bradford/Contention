@@ -168,7 +168,7 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
         CHECK_MESSAGE(sc.forces[k].player == (k < 13 ? 0 : 1), "force " << k);
     CHECK(sc.forces[0].unitType == unit("adc_rifle_squad"));
     CHECK(sc.forces[12].unitType == unit("adc_mbt"));
-    CHECK(sc.forces[13].unitType == unit("edp_rifle_squad"));
+    CHECK(sc.forces[13].unitType == unit("edp_mg_team"));
     CHECK(sc.forces[27].unitType == unit("edp_mbt"));
 
     // Victory: control of three neutral points, tickets 300 / 300, C = 600 ticks, limit 36,000.
@@ -186,7 +186,7 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
         CHECK_MESSAGE(!p.owner.has_value(), p.id);
 
     // In a World: squads in file order with the file's unit types and owners; living soldiers at tick 1 are
-    // the units.csv sizes (slice.md 4: 62 v 63, four vehicles each).
+    // the units.csv sizes (slice.md 4: 62 v 58 since #506, four vehicles each).
     World w(sliceConfig(1));
     CHECK(w.sideTickets(0) == 300);
     CHECK(w.sideTickets(1) == 300);
@@ -211,7 +211,7 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
     for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
         if (w.soldierAlive(i)) ++alive[w.soldierOwner(i)];
     CHECK(alive[0] == 62);
-    CHECK(alive[1] == 63);
+    CHECK(alive[1] == 58);
     CHECK(w.matchOutcome().state == MatchState::Running);
 }
 
