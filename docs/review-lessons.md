@@ -7,13 +7,18 @@ back. The lead prunes this to one screen, grouped by theme; the PR in brackets i
 
 Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2; #474).
 
+Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8, 18: 2; 9: 4; 10, 17, 11: 5;
+12: 11; 13: 9; 14: 9; 15: 3; 16: 7; 19: 14. Items were merged, not dropped; the per-theme finding counts from
+2026-12-08 were left out.
+
 ## Claims and docs
 
 1. Comments, doc lines and the PR body say what the code does now. Re-read each after the last change;
    every factual claim is checked in the diff. A figure quoted from another PR is derived again from the
    code (a "300 m" may be a round 290 m) (#474, #527).
 2. Every path a doc names exists (`git ls-files`), or says "arrives in #N" (#478). Recount every "N runs"
-   claim against its table (#478). When a constant changes, grep docs and the PR body for the old number (#490).
+   claim, and every list of rows a PR moved, against its table (#478, #545). Renumbering a cited list keeps an
+   old-to-new map (#545). When a constant changes, grep docs and the PR body for the old number (#490).
 3. After re-measuring on a new main, every figure names its main and seed range. A rate states its base
    (decided games or all seeds), and a results table states what its rows include (#501, #523, #536).
 

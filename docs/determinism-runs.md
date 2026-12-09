@@ -6,7 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
-- #540 vehicle cornering cap, `max_lateral_accel_ms2` (#98): 12 hashes moved, every `--data` run (new column in the content hash); with the hash term off, only map 01 battle, smoke, AI vs AI, slice and delegate change behaviour. Slice ADC share of decided games 45.1% to 42.3% (1,200 seeds; re-centring in #539). Lead re-ran all 14 at e85ea6c: all match the sim lane.
+- #540 vehicle cornering cap, `max_lateral_accel_ms2` (#98): 12 hashes moved, every `--data` run (new column in the content hash); the sim lane's ablation (PR #540 body, "cap on, hash term off" column) shows the other 7 move by content hash only, and the 5 that change behaviour are map 01 battle, smoke, AI vs AI, slice and delegate. Slice ADC share of decided games 45.1% to 42.3% (1,200 seeds; re-centring in #539). Lead re-ran all 14 at e85ea6c: all match the sim lane.
 - #536 mortars against MBT top armour (#530, data only): 12 hashes moved, every `--data` run. Mortars 35.5% to 9.2% of MBT losses; slice ADC 45.6% to 45.1%. Values superseded by #540 the same day.
 - #532 vehicle chassis and mobility from data (#97): 12 hashes moved; behaviour changed in map 01 battle, smoke, AI vs AI, slice and delegate (tracked turn 30 to 20 deg/s, wheeled accel 1.8 to 1.5 m/s^2), the other 7 by content hash only. Slice ADC 47.4% to 45.6%. Superseded by #536.
 - #523 slice roster: EDP force 13 becomes an MG team (#506, data only): slice and breach moved; ADC 36.6% to 48.1% (1,800 seeds). Superseded by #532.
