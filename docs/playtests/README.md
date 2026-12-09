@@ -69,7 +69,7 @@ The look-dev street (#462) is the level the art is judged on. This opens it in t
 yourself, and no battle: no squads, no HUD.
 1. Open PowerShell.
 2. Run: `pwsh D:\Repos\Contention\tools\playtest\play.ps1 -Street` (add `-NoBuild` if nothing has merged since
-   your last run). It builds, then opens a 1920 × 1080 window on the street.
+   your last run). It builds, then opens a 1920 x 1080 window on the street.
 3. Wait for the first 45 seconds or so of shader preparation: the picture stutters, then settles. The camera
    starts on shot 1.
 4. Look around:
@@ -79,7 +79,7 @@ yourself, and no battle: no squads, no HUD.
    | Mouse | look (the cursor is hidden and held in the window) |
    | W A S D | fly forward, left, back, right along where you look |
    | Q, E | down, up |
-   | Shift | fast (5 ×); Ctrl is slow (0.2 ×) |
+   | Shift | fast (5 x); Ctrl is slow (0.2 x) |
    | 1 | shot 1 `concept`: 26 m up looking north up the street, the concept frame's camera |
    | 2 | shot 2 `rts150`: the RTS camera at 150 m, 48 degrees down |
    | 3 | shot 3 `close5`: the closest the RTS camera gets (12 m up, 10 degrees down) behind where the lead fireteam will stand; the name says 5 m, the camera's lowest zoom band says 12 |

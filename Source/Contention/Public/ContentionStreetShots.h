@@ -6,7 +6,7 @@
 // compare sheets, so the free camera of play.ps1 -Street (AContentionFreeCameraPawn) shows the PO exactly those.
 // Each is an RTS-camera framing: look at a sim point on the ground from Height metres up at Pitch degrees, with the
 // eye pulled back along the view direction (AContentionCameraPawn::PlaceEye does the same sum). The run_street_shots
-// schedule holds the same numbers as console commands; Contention.StreetShots.Table (ContentionLookDevTests.cpp) fails
+// schedule holds the same numbers as console commands; Contention.StreetShots.Table (ContentionStreetShotsTests.cpp) fails
 // if the two drift apart.
 namespace ContentionStreetShots
 {

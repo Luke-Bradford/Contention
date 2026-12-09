@@ -21,7 +21,8 @@ constexpr float SlowFactor = 0.2f;           // Ctrl
 constexpr float DegreesPerMouseCount = 0.12f;
 constexpr float PitchLimitDegrees = 89.f;
 
-// Where the street's ground is under a point (world cm); false on a miss. Presentation only (rule 3).
+// Where the street's ground is under a point (world cm); false on a miss. A trace on the visibility channel, for placing
+// the camera only: nothing in the sim reads it (rule 3).
 bool GroundZ(const UWorld* World, const FVector& Where, double& OutZ)
 {
 	FHitResult Hit;
