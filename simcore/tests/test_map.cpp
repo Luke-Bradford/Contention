@@ -6,11 +6,14 @@
 #include <cmath>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "simcore/data.h"
+#include "simcore/grid.h"
 #include "simcore/los.h"
 #include "simcore/map.h"
+#include "simcore/path.h"
 #include "simcore/world.h"
 
 using namespace simcore;
@@ -159,7 +162,9 @@ TEST_CASE("T-MAP-5: movement cost is terrain x feature") {
     REQUIRE(g.featureAt(0, 5) == Feature::Hedge);
     CHECK(g.costAt(0, 5, Mobility::Foot) == 77);
     CHECK(g.costAt(0, 5, Mobility::Wheeled) == kImpassable);
-    CHECK(g.costAt(0, 5, Mobility::Tracked) == 45);
+    // 1.4 x 2.0 x 16 = 45 for the hedge; column 0 is the map edge, so the cell is tight for tracks
+    // (vehicles.md 9.3, #161): min(45 x 8, 254).
+    CHECK(g.costAt(0, 5, Mobility::Tracked) == 254);
     REQUIRE(g.terrainAt(5, 25) == TerrainClass::Forest);
     REQUIRE(g.featureAt(5, 25) == Feature::Wall);
     CHECK(g.costAt(5, 25, Mobility::Foot) == 86);
@@ -186,7 +191,124 @@ TEST_CASE("rebuildCosts caps the multiplier at 15.9") {
     CHECK(g->costAt(0, 0, Mobility::Foot) == 160);
 }
 
-TEST_CASE("T-MAP-6: map 01 matches the reference rasteriser") {
+// --- vehicles.md 9.10, T-VPATH-1 .. 3 (#161): rule V1 with the shipped rules (open ground costs 19 on foot,
+// 26 on wheels, 22 on tracks). The design's grids are 16 x 16 and 24 x 12 cells; a grid is a multiple of 32
+// cells a side, so these are 32 x 32 with the same layout, and the far-corner edge probe is (31, 31).
+
+namespace {
+GameplayGrid openMap(const TerrainRules& rules) {
+    auto g = GameplayGrid::create(32, 32);
+    REQUIRE(g.has_value());
+    g->rebuildCosts(rules);
+    return *g;
+}
+// The shipped rules with rule V1 switched off (no data file can say this: the loader refuses it).
+TerrainRules withoutTightCells() {
+    TerrainRules r = realData().terrain;
+    r.tightCostMult = {1, 1, 1};
+    return r;
+}
+} // namespace
+
+TEST_CASE("T-VPATH-1: tight cells cost 8 times more for wheels and tracks, capped at 254; foot unchanged") {
+    const TerrainRules& rules = realData().terrain;
+    auto g = openMap(rules);
+    g.setFeature(8, 8, Feature::Building);
+    g.setFeature(3, 12, Feature::Hedge);
+    g.setTerrain(9, 9, TerrainClass::Field);
+    auto plain = g;
+    g.rebuildCosts(rules);
+    plain.rebuildCosts(withoutTightCells());
+    struct Row {
+        std::uint32_t x, y;
+        Cost foot, wheeled, tracked;
+    };
+    for (const Row& r : {
+             Row{8, 8, 0, 0, 0},        // the building
+             Row{7, 7, 19, 208, 176},   // next to it (diagonal)
+             Row{9, 8, 19, 208, 176},   // next to it (side)
+             Row{9, 9, 22, 254, 208},   // field next to it: wheeled 32 x 8 = 256, capped; tracked 26 x 8
+             Row{6, 8, 19, 26, 22},     // two cells away
+             Row{3, 12, 77, 0, 45},     // the hedge: tracks pass it, and it is not tight for them
+             Row{4, 12, 19, 208, 22},   // next to the hedge: blocked for wheels only
+             Row{4, 13, 19, 208, 22},   //
+             Row{5, 12, 19, 26, 22},    //
+             Row{0, 5, 19, 208, 176},   // map edge
+             Row{31, 31, 19, 208, 176}, // map corner
+             Row{1, 1, 19, 26, 22},     // one cell in
+         }) {
+        CAPTURE(r.x);
+        CAPTURE(r.y);
+        CHECK(g.costAt(r.x, r.y, Mobility::Foot) == r.foot);
+        CHECK(g.costAt(r.x, r.y, Mobility::Wheeled) == r.wheeled);
+        CHECK(g.costAt(r.x, r.y, Mobility::Tracked) == r.tracked);
+    }
+    // Only the cost changes: every cell is passable exactly as without the rule, and foot costs the same.
+    for (std::uint32_t y = 0; y < 32; ++y)
+        for (std::uint32_t x = 0; x < 32; ++x) {
+            for (const Mobility m : {Mobility::Foot, Mobility::Wheeled, Mobility::Tracked})
+                CHECK(g.passable(x, y, m) == plain.passable(x, y, m));
+            CHECK(g.costAt(x, y, Mobility::Foot) == plain.costAt(x, y, Mobility::Foot));
+        }
+    CHECK(plain.costAt(7, 7, Mobility::Wheeled) == 26);
+    CHECK(plain.costAt(0, 5, Mobility::Tracked) == 22);
+}
+
+TEST_CASE("T-VPATH-2: a wheeled path keeps one cell off the wall of a corridor") {
+    // Buildings along rows 3 and 8: a corridor of rows 4..7, whose rows 4 and 7 are tight.
+    auto g = openMap(realData().terrain);
+    for (std::uint32_t x = 0; x < 32; ++x) {
+        g.setFeature(x, 3, Feature::Building);
+        g.setFeature(x, 8, Feature::Building);
+    }
+    auto plain = g;
+    g.rebuildCosts(realData().terrain);
+    plain.rebuildCosts(withoutTightCells());
+    const PathRequest q{{1, 4}, {22, 4}, Mobility::Wheeled, 0};
+    Pathfinder pf(g);
+    const PathResult r = pf.find(q);
+    REQUIRE(r.status == PathStatus::Found);
+    std::vector<GridCell> expected{{1, 4}};
+    for (std::uint32_t x = 2; x <= 22; ++x)
+        expected.push_back({x, 5});
+    expected.push_back({22, 4});
+    CHECK(r.cells == expected);
+    CHECK(r.cost == 7644); // 14 x 26 + 20 x 10 x 26 + 10 x 208
+    // Without the rule: straight along the wall.
+    Pathfinder pfPlain(plain);
+    const PathResult p = pfPlain.find(q);
+    REQUIRE(p.status == PathStatus::Found);
+    REQUIRE(p.cells.size() == 22);
+    for (const GridCell& c : p.cells)
+        CHECK(c.y == 4);
+    CHECK(p.cost == 5460); // 21 x 10 x 26
+}
+
+TEST_CASE("T-VPATH-3: a wheeled path still squeezes through a one-cell gap when that is the only way") {
+    auto g = openMap(realData().terrain);
+    for (std::uint32_t y = 0; y < 32; ++y)
+        if (y != 6) g.setFeature(12, y, Feature::Building);
+    auto plain = g;
+    g.rebuildCosts(realData().terrain);
+    plain.rebuildCosts(withoutTightCells());
+    const PathRequest q{{2, 6}, {21, 6}, Mobility::Wheeled, 0};
+    for (const auto& [grid, cost] :
+         {std::pair{&g, 10400u}, {&plain, 4940u}}) { // 16 x 260 + 3 x 2080; 19 x 260
+        CAPTURE(cost);
+        Pathfinder pf(*grid);
+        const PathResult r = pf.find(q);
+        REQUIRE(r.status == PathStatus::Found);
+        REQUIRE(r.cells.size() == 20);
+        for (std::size_t i = 0; i < r.cells.size(); ++i)
+            CHECK(r.cells[i] == GridCell{std::uint32_t(2 + i), 6});
+        CHECK(r.cost == cost);
+    }
+    // The gap cell and the cells before and after it are the tight ones.
+    for (std::uint32_t x = 10; x <= 14; ++x)
+        CHECK(g.costAt(x, 6, Mobility::Wheeled) == (x >= 11 && x <= 13 ? 208 : 26));
+}
+
+TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference rasteriser") {
     const auto r = loadMapFile(std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json",
                                realData().terrain);
     for (const auto& e : r.errors)
@@ -214,17 +336,17 @@ TEST_CASE("T-MAP-6: map 01 matches the reference rasteriser") {
     }
     const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
     const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
-    CHECK(t(TerrainClass::Open) == 191300);
-    CHECK(t(TerrainClass::Field) == 37391);
+    CHECK(t(TerrainClass::Open) == 191252);
+    CHECK(t(TerrainClass::Field) == 37369);
     CHECK(t(TerrainClass::Forest) == 22910);
-    CHECK(t(TerrainClass::Urban) == 6300);
+    CHECK(t(TerrainClass::Urban) == 6284);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
-    CHECK(t(TerrainClass::Track) == 380);
+    CHECK(t(TerrainClass::Track) == 466);
     CHECK(t(TerrainClass::Water) == 80);
     CHECK(f(Feature::Building) == 959);
-    CHECK(f(Feature::Hedge) == 1048);
-    CHECK(f(Feature::Wall) == 360);
+    CHECK(f(Feature::Hedge) == 1041);
+    CHECK(f(Feature::Wall) == 356);
     CHECK(f(Feature::Hulk) == 0);
 
     struct Probe {
@@ -254,11 +376,25 @@ TEST_CASE("T-MAP-6: map 01 matches the reference rasteriser") {
         CHECK(g.featureAt(p.x, p.y) == p.feature);
         if (p.height >= 0) CHECK(std::fabs(g.heightAt(p.x, p.y) - p.height) < 1e-3f);
     }
-    // Gaps cut by tracks.
-    for (std::uint32_t x = 144; x <= 146; ++x)
+    // Gaps cut by tracks, widened into gateways by the three gate_* entries (T-VPATH-4, vehicles.md 9.9,
+    // #161): hedge_w_south, hedge_w_east and wall_farmyard. The cell past each end still holds its feature.
+    for (std::uint32_t x = 142; x <= 148; ++x)
         CHECK(g.featureAt(x, 220) == Feature::None);
-    CHECK(g.featureAt(220, 253) == Feature::None);
-    CHECK(g.featureAt(123, 206) == Feature::None);
+    CHECK(g.featureAt(141, 220) == Feature::Hedge);
+    CHECK(g.featureAt(149, 220) == Feature::Hedge);
+    for (std::uint32_t y = 251; y <= 254; ++y)
+        CHECK(g.featureAt(220, y) == Feature::None);
+    CHECK(g.featureAt(220, 250) == Feature::Hedge);
+    CHECK(g.featureAt(220, 255) == Feature::Hedge);
+    for (std::uint32_t y = 204; y <= 208; ++y)
+        CHECK(g.featureAt(123, y) == Feature::None);
+    CHECK(g.featureAt(123, 203) == Feature::Wall);
+    CHECK(g.featureAt(123, 209) == Feature::Wall);
+    // The map rule (9.11): a gap meant for vehicles is at least 3 cells wide, so its middle is not tight
+    // for wheels (a track cell costs round(1.25 x 16) = 20; the gap's end cells 20 x 8).
+    CHECK(g.costAt(145, 220, Mobility::Wheeled) == 20);
+    CHECK(g.costAt(123, 206, Mobility::Wheeled) == 20);
+    CHECK(g.costAt(123, 204, Mobility::Wheeled) == 160);
 
     CHECK(std::fabs(highest - 8.0f) < 1e-3f);
     // Grade per 2 m cell: 9.875% = 0.1975 m rise.

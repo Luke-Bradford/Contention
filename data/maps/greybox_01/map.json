@@ -26,6 +26,9 @@
     {"id": "marsh_e", "class": "marsh", "polygon": [[590, 570], [700, 560], [720, 620], [640, 650], [590, 630]]},
     {"id": "farm_pond", "class": "water", "polygon": [[130, 300], [150, 300], [150, 316], [130, 316]]},
     {"id": "track_farm", "class": "track", "line": [[510, 512], [380, 500], [260, 420], [212, 392]], "half_width_cells": 0},
+    {"id": "gate_farm", "class": "track", "line": [[260, 420], [236, 406]], "half_width_cells": 1},
+    {"id": "gate_field_w_east", "class": "track", "line": [[446, 506], [434, 505]], "half_width_cells": 1},
+    {"id": "gate_field_w_south", "class": "track", "line": [[296, 444], [284, 436]], "half_width_cells": 1},
     {"id": "track_ridge", "class": "track", "line": [[514, 640], [620, 700], [760, 740]], "half_width_cells": 0},
     {"id": "main_road", "class": "road", "line": [[500, 0], [510, 300], [512, 512], [514, 724], [524, 1023]], "half_width_cells": 1}
   ],
