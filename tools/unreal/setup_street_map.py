@@ -59,7 +59,7 @@ STREET_LOOK = {
     # A heavier, lower sky than the farm map's: a faint sun (no cast shadows to speak of) under a flat sky light that
     # carries the scene. The sky light is this strong because its capture sees only the bare atmosphere: no cloud
     # layer (the sky is the dome below, SKY) and, past the fog cutoff, no fog.
-    "sun_lux": 1.5, "sun_shadow_amount": 0.25, "sun_colour": (0.90, 0.94, 1.0),
+    "sun_lux": 1.5, "sun_shadow_amount": 0.25, "sun_colour": (1.0, 0.94, 0.90),  # warm (level_rig.OVERCAST)
     "sky_light_intensity": 250.0,
     # The bare atmosphere is a blue sky: tinted back to the grey of a cloud deck.
     "sky_light_colour": (1.0, 0.89, 0.71),
