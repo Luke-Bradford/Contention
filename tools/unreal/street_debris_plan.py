@@ -153,13 +153,14 @@ def pieces(lines, damage, seed=5571):
             reach = k["reach"][0] + (k["reach"][1] - k["reach"][0]) * rng.random() ** 1.5
             pile = d >= PILE_FROM and rng.random() < PILE_SHARE
             heap = heap_size(d, rng.random()) if pile else None
-            scale = rng.uniform(*HEAP_SCALE) if pile else rng.uniform(*PIECE_SCALE)
+            piece_scale = rng.uniform(*PIECE_SCALE)   # drawn always: a rejected heap must not shift the stream
+            scale = rng.uniform(*HEAP_SCALE) if pile else piece_scale
             x, y = px + nx * reach, py + ny * reach
             if heap is not None:
                 # A heap is metres across: one that would sit on another becomes a single piece.
                 radius = HEAP_RADIUS_M[heap] * scale
                 if any(math.hypot(x - hx, y - hy) < (radius + hr) * HEAP_GAP for hx, hy, hr in heaps):
-                    pile, heap, scale = False, None, rng.uniform(*PIECE_SCALE)
+                    pile, heap, scale = False, None, piece_scale
                 else:
                     heaps.append((x, y, radius))
             out.append({"x": x, "y": y, "z": z, "kind": kind,

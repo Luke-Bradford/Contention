@@ -65,6 +65,18 @@ class DebrisPlanTests(unittest.TestCase):
                 radii = plan.HEAP_RADIUS_M[a["heap"]] * a["scale"] + plan.HEAP_RADIUS_M[b["heap"]] * b["scale"]
                 self.assertGreaterEqual(math.hypot(a["x"] - b["x"], a["y"] - b["y"]), radii * plan.HEAP_GAP - 1e-9)
 
+    def test_rejecting_a_heap_does_not_move_the_other_pieces(self):
+        damage = [(5.0, 30.0, 40.0, 1.0)]
+        packed = plan.pieces(KERB, damage)
+        old = plan.HEAP_GAP
+        plan.HEAP_GAP = 0.0   # no heap is ever too close to another
+        self.addCleanup(setattr, plan, "HEAP_GAP", old)
+        free = plan.pieces(KERB, damage)
+        self.assertEqual(len(packed), len(free))
+        self.assertLess(sum(1 for p in packed if p["heap"]), sum(1 for p in free if p["heap"]))   # some were rejected
+        for a, b in zip(packed, free):
+            self.assertEqual((a["x"], a["y"], a["yaw_deg"], a["u"]), (b["x"], b["y"], b["yaw_deg"], b["u"]))
+
     def test_spill_scale_stays_within_its_limits(self):
         for s in plan.strips(KERB, [(5.0, 30.0, 40.0, 1.0)]):
             along, across = plan.spill_scale(s)

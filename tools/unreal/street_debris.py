@@ -34,6 +34,8 @@ KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK)})
 # Meshes drawn out to the far cull distance (CULL_M[1]): the ones that read at the RTS camera. The rest are small.
 BIG = (*HEAPS.values(), SPILL, "rubble_slab")
 CULL_M = (180.0, 320.0)    # instances fade out between this and 1.4 times it, from the camera (small, big)
+SPILL_SINK_M = 0.01        # the spill's and pieces' sinking into the ground (they sit a little proud of the strip's z)
+PIECE_SINK_M = 0.015
 
 
 def stock_for(u):
@@ -48,7 +50,8 @@ def stock_for(u):
 
 
 def load_kit():
-    """{asset id: StaticMesh} for every KIT mesh, or None when any is not imported yet (the caller says what to run)."""
+    """{asset id: StaticMesh} for every KIT mesh. None when any asset's folder is missing or holds no mesh (the caller says
+    what to run); SystemExit when one holds more than one (a duplicate: the folder is not what an import made)."""
     meshes = {}
     for asset_id in KIT:
         folder = f"{ASSET_ROOT}/{asset_id}"
@@ -57,7 +60,10 @@ def load_kit():
             # (a glTF import puts the mesh in a folder of its own name inside the asset's: look under all of it)
             found = [a for a in (unreal.load_asset(p.split(".")[0]) for p in eal.list_assets(folder, recursive=True))
                      if isinstance(a, unreal.StaticMesh)]
-        if len(found) != 1:
+        if len(found) > 1:
+            raise SystemExit(f"{folder} holds {len(found)} static meshes, expected 1: delete the extra one or import "
+                             "the kit again")
+        if not found:
             return None
         meshes[asset_id] = found[0]
     return meshes
@@ -85,7 +91,7 @@ def spawn_all(meshes, lines, damage):
     for s in strips:
         along, across = street_debris_plan.spill_scale(s)
         # The mesh's long axis is X; a sim yaw turns the other way in Unreal.
-        by_mesh.setdefault(SPILL, []).append(_transform(s["x"], s["y"], s["z"] - 0.01, 0.0, 0.0, -s["yaw_deg"],
+        by_mesh.setdefault(SPILL, []).append(_transform(s["x"], s["y"], s["z"] - SPILL_SINK_M, 0.0, 0.0, -s["yaw_deg"],
                                                         (along, across, 1.0)))
     for p in pieces:
         if p["heap"] is not None:
@@ -94,7 +100,7 @@ def spawn_all(meshes, lines, damage):
             name, mult = stock_for(p["u"])
         k = p["scale"] * mult
         by_mesh.setdefault(name, []).append(_transform(
-            p["x"], p["y"], p["z"] - 0.015, p["roll_deg"], p["pitch_deg"], p["yaw_deg"], (k, k, k)))
+            p["x"], p["y"], p["z"] - PIECE_SINK_M, p["roll_deg"], p["pitch_deg"], p["yaw_deg"], (k, k, k)))
     for name, transforms in sorted(by_mesh.items()):
         actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
         actor.set_actor_label(f"Debris_{name}")

@@ -152,7 +152,8 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(len(assets), 3)
 
     def test_rejects_a_file_name_that_is_not_a_plain_json_name(self):
-        for bad in ("../manifest.json", "sub/manifest.json", "sub\\manifest.json", "manifest.txt", "", ".json", 7):
+        for bad in ("../manifest.json", "sub/manifest.json", "sub\\manifest.json", "manifest.txt", "", ".json", 7,
+                    "manifest.json\n"):
             with self.assertRaises(street_manifest.ManifestError, msg=repr(bad)):
                 street_manifest.load(self.root, bad)
 
