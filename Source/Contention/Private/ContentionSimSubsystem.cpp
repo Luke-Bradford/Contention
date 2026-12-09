@@ -325,6 +325,16 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				UE_LOG(LogContention, Display, TEXT("Transport: carrier %u lost with squad %u aboard: %u killed, %u got out"),
 					E.carrier, E.squad, E.killed, E.survived);
 				break;
+			// Breaching (engineers.md 12, #450): the charge being set is logged; the blast's gap goes to the HUD's feed.
+			case simcore::CombatEventType::ChargePlaced:
+				UE_LOG(LogContention, Display, TEXT("Breach: squad %u set a charge on cell (%d, %d), blast on tick %u (tick %u)"),
+					E.squad, E.cell.x, E.cell.y, E.blastTick, Stepped);
+				break;
+			case simcore::CombatEventType::Breached:
+				UE_LOG(LogContention, Display, TEXT("Breach: squad %u opened a gap of %u cells at (%d, %d) (tick %u)"), E.squad,
+					E.cells, E.cell.x, E.cell.y, Stepped);
+				AddMatchEvent(E);
+				break;
 			default:
 				break;
 			}

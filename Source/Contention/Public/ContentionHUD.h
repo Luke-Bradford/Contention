@@ -74,6 +74,11 @@ private:
 	void DrawSelection();
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
 	void DrawDragBox();
+	// Breaching (engineers.md 13, #450): the facade cell a click would aim at while a Breach is armed, the cell each
+	// selected squad's breach is aimed at, and the countdown over each own charge.
+	void DrawBreach(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const simcore::World& World);
+	void DrawCellBox(const class AContentionBattleView& View, int32 CellX, int32 CellY, const FLinearColor& Colour);
 
 	// Player HUD (#138), ContentionHUDPlayer.cpp.
 	struct FSquadView; // one own squad as the HUD shows it this frame
@@ -125,6 +130,8 @@ private:
 	// The feed lines of a VehicleDamaged or CrewBailed event (#151): own vehicles by name, enemy ones by class and
 	// only while the local side sees them.
 	void TakeVehicleEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
+	// A Breached event (#450): "<squad>: breach blown" for ours, "Wall breached" for an enemy one the player saw.
+	void TakeBreachEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
 	void DrawBanner(const simcore::World& World);
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
 	// with its name to the right if bName. Returns the box it covers.

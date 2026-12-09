@@ -15,6 +15,7 @@
 #include "ContentionSimSubsystem.h"
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
+#include "ContentionBreachComponent.h"
 #include "ContentionVfxComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -233,6 +234,8 @@ AContentionBattleView::AContentionBattleView()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Vfx = CreateDefaultSubobject<UContentionVfxComponent>(TEXT("CombatEffects"));
 	Vfx->SetupAttachment(RootComponent);
+	Breach = CreateDefaultSubobject<UContentionBreachComponent>(TEXT("BreachCharges"));
+	Breach->SetupAttachment(RootComponent);
 }
 
 float AContentionBattleView::GetCameraShake() const
@@ -1388,6 +1391,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	{
 		bVfxTried = true;
 		Vfx->Init(Subsystem, this); // logs and draws nothing if data/vfx.json or the /Game/Vfx assets are missing
+		bBreachReady = Breach->Init(Subsystem);
 	}
 	DrawEvents(Now);
 	if (GLookDevAt.IsSet())
@@ -1443,6 +1447,10 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	Vfx->Render(Now, DeltaSeconds);
+	if (bBreachReady)
+	{
+		Breach->Sync();
+	}
 	RecentShots.RemoveAll([Now](const FShotMark& M) { return Now - M.Time > 4.f; }); // the last few seconds
 
 	// -ContentionSeconds=N runs for N game seconds then quits; with -ContentionCapture=DIR each frame is saved

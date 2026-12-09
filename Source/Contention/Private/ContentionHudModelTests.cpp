@@ -329,6 +329,18 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	DismountOnStop->DismountKeys = {EKeys::X};
 	TestTrue(TEXT("dismount on the stop key"), !DismountOnStop->Validate(Camera).IsEmpty());
 
+	UContentionOrderSettings* NoBreach = DuplicateObject(Shipped, GetTransientPackage());
+	NoBreach->BreachKeys.Reset();
+	TestTrue(TEXT("N (breach) needs a key"), !NoBreach->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* BreachOnStop = DuplicateObject(Shipped, GetTransientPackage());
+	BreachOnStop->BreachKeys = {EKeys::X};
+	TestTrue(TEXT("breach on the stop key"), !BreachOnStop->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* BreachOnCamera = DuplicateObject(Shipped, GetTransientPackage());
+	BreachOnCamera->BreachKeys = {EKeys::W};
+	TestTrue(TEXT("breach on a camera key"), !BreachOnCamera->Validate(Camera).IsEmpty());
+
 	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
 	NoRestart->RestartKeys.Reset();
 	TestTrue(TEXT("Enter (restart) needs a key"), !NoRestart->Validate(Camera).IsEmpty());

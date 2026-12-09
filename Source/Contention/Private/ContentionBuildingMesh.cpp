@@ -635,14 +635,15 @@ FWallStyle WallStyleFor(const FString& Asset)
 }
 
 FWallResult BuildWalls(const simcore::GameplayGrid& Grid, float HeightM, TFunctionRef<FWallStyle(FIntPoint)> StyleOf,
-	TFunctionRef<float(float, float)> GroundM)
+	TFunctionRef<float(float, float)> GroundM, const TSet<FIntPoint>& Gaps)
 {
 	FWallResult Out;
 	const int32 W = static_cast<int32>(Grid.width());
 	const int32 Hc = static_cast<int32>(Grid.height());
 	auto IsWall = [&](int32 X, int32 Y) {
 		return X >= 0 && Y >= 0 && X < W && Y < Hc
-			&& Grid.featureAt(static_cast<uint32>(X), static_cast<uint32>(Y)) == simcore::Feature::Wall;
+			&& Grid.featureAt(static_cast<uint32>(X), static_cast<uint32>(Y)) == simcore::Feature::Wall
+			&& !Gaps.Contains(FIntPoint(X, Y));
 	};
 	constexpr float CapH = 0.07f;
 	const float Cell = static_cast<float>(simcore::kCellSizeM);

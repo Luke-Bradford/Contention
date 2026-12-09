@@ -10,6 +10,7 @@
 #include "CanvasItem.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionBreach.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
@@ -121,6 +122,12 @@ struct AContentionHUD::FSquadView
 	int32 Aboard = 0;
 	int32 Seats = 0;
 	int32 Passengers = 0;
+	// Engineers (engineers.md 13, #450): charges left, and the breach in hand (None, Approaching, Placing + its progress).
+	bool bEngineer = false;
+	uint32 Charges = 0;
+	simcore::BreachState Breach = simcore::BreachState::None;
+	uint32 BreachProgress = 0;
+	uint32 BreachTicks = 0;
 };
 
 namespace
@@ -299,6 +306,15 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		V.Carrier = Mount.carrier;
 		V.Seats = static_cast<int32>(World.carrierSeats(Q));
 		V.Passengers = V.Seats > 0 ? static_cast<int32>(World.carrierPassengers(Q)) : 0;
+		V.bEngineer = Data && V.UnitType < Data->units.size() && Data->units[V.UnitType].role == simcore::UnitRole::Engineer;
+		if (V.bEngineer)
+		{
+			const simcore::SquadBreach B = World.squadBreach(Q);
+			V.Charges = World.squadCharges(Q);
+			V.Breach = B.state;
+			V.BreachProgress = B.progress;
+			V.BreachTicks = B.placeTicks;
+		}
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
 		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
@@ -1035,7 +1051,10 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	Y += Px(CardRowPixels);
 
 	// 4. order label (or the mount label, transport.md 13), fire mode.
-	const FString MountText = MountLabel(Q.Mount, Q.Aboard, Q.Living, CarrierName(Q.Carrier), false);
+	const FString BreachText = ContentionBreach::StateLabel(Q.Breach, Q.BreachProgress, Q.BreachTicks, false);
+	const FString MountText = BreachText.IsEmpty()
+		? MountLabel(Q.Mount, Q.Aboard, Q.Living, CarrierName(Q.Carrier), false)
+		: BreachText; // a squad on a breach is not mounted (the sim refuses one at a time): the breach reads first
 	DrawTextPx(MountText.IsEmpty() ? OrderLabel(Q.Order, HudSettings->ContactHaltTicks) : MountText, Left, Y,
 		HudSettings->TextPixels, White);
 	const FString Mode = FireModeWord(Q.FireMode);
@@ -1046,10 +1065,16 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		ModeColour);
 	Y += Px(CardRowPixels);
 
-	// 5. engaging (TODO(#119): lights up with the squad's focus).
+	// 5. engaging (TODO(#119): lights up with the squad's focus); an engineer squad's charges at the right (#450).
 	if (Q.bEngaging)
 	{
 		DrawTextPx(TEXT("Engaging enemy"), Left, Y, HudSettings->TextPixels, Lin(HudSettings->BrokenColour));
+	}
+	if (Q.bEngineer)
+	{
+		const FString Charges = ContentionBreach::ChargesLabel(Q.Charges);
+		DrawTextPx(Charges, Card.Max.X - Pad - TextSizePx(Charges, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
+			Q.Charges == 0 ? WithAlpha(White, 0.6f) : White);
 	}
 	GreyIfAboard(Q, Card);
 
@@ -1095,7 +1120,8 @@ void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
 	DrawVehicleMarks(Q.Marks, FVector2D((FrameAt.X + Frame.X + Card.Max.X) * 0.5f,
 								   Card.Min.Y + Pad + Px(HudSettings->StateGlyphPixels)));
 	DrawStrength(Q, Card.GetCenter().X, FrameAt.Y + Frame.Y + Px(5.f), 1.f);
-	const FString MountWord = MountLabel(Q.Mount, Q.Aboard, Q.Living, FString(), true);
+	const FString BreachWord = ContentionBreach::StateLabel(Q.Breach, Q.BreachProgress, Q.BreachTicks, true);
+	const FString MountWord = BreachWord.IsEmpty() ? MountLabel(Q.Mount, Q.Aboard, Q.Living, FString(), true) : BreachWord;
 	const FString Word = MountWord.IsEmpty() ? OrderWord(Q.Order, HudSettings->ContactHaltTicks) : MountWord;
 	DrawTextPx(Word, Card.Min.X + Pad, Card.Max.Y - Pad - Px(HudSettings->TextPixels), HudSettings->TextPixels, White);
 	GreyIfAboard(Q, Card);

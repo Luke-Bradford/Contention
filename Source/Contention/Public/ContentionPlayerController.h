@@ -5,6 +5,7 @@
 #include "ContentionHudModel.h"
 #include "ContentionSelection.h"
 #include "GameFramework/PlayerController.h"
+#include "simcore/los.h"
 
 #include "ContentionPlayerController.generated.h"
 
@@ -96,6 +97,21 @@ public:
 	// Living men of the selected rider squads not already aboard or boarding Carrier (the cursor's FULL hint).
 	int32 SelectedRidersLiving(uint32 Carrier) const;
 
+	// Breach (engineers.md 4, 13; #450). Key N arms it (only with an engineer squad that has charges selected); a left
+	// click on a wall, hedge or building then sends it (Shift: fast pace) and disarms; Esc disarms. The sim alone accepts
+	// or refuses it (OrderDropped); the cursor's BREACH / NO is only a hint from the same cell tests.
+	void ToggleBreach();
+	bool IsBreachArmed() const { return bBreachArmed; }
+	// The cell the cursor would aim a Breach at while armed (a facade cell for a building), unset over anything else.
+	TOptional<simcore::CellXY> GetBreachHover() const { return BreachHover; }
+	// A left click at Pixel while armed: the cell under it as the player sees it (a ray against the walls, hedges and
+	// buildings), else the ground. False (nothing sent, stays armed) over anything that cannot be breached.
+	bool OrderBreachAt(FVector2D Pixel, bool bFast);
+	// Every selected squad with charges breaches the point (sim metres). False (nothing sent) without a battle, such a
+	// squad, or for a point that is not finite or is off the map; a point on no wall, hedge or building is sent anyway
+	// (the sim refuses it: OrderDropped), which is how a console check shows the refusal.
+	bool OrderBreach(FVector2f TargetMetres, bool bFast);
+
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
 	void BuildInput();
@@ -104,6 +120,10 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	void OnStop(const FInputActionValue& Value);
 	void OnDismount(const FInputActionValue& Value);
+	void OnBreach(const FInputActionValue& Value);
+	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
+	// drawn height it passes under. Input picking only: the sim never reads it (rule 3).
+	bool PixelToBreachCell(FVector2D Pixel, simcore::CellXY& OutCell) const;
 	void OnCancel(const FInputActionValue& Value);
 	void OnRestart(const FInputActionValue& Value);
 	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
@@ -137,6 +157,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> StopAction;
 	UPROPERTY() TObjectPtr<UInputAction> DismountAction;
+	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
@@ -156,6 +177,8 @@ private:
 	int32 MountHover = INDEX_NONE; // GetMountHover
 	EEngageHover EngageHover = EEngageHover::None;
 	TOptional<ContentionHud::EPace> ArmedPace;
+	bool bBreachArmed = false;
+	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
 	bool bForceShowAll = false;
 	int32 LastCardSquad = INDEX_NONE; // for double clicks on a card
 	float LastCardTime = -1.f;
