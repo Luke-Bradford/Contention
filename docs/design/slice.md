@@ -174,11 +174,16 @@ Written from ADC's chair against the AI; EDP's is the mirror. "Today" says what 
 - Rifle squads ride forward in the Bulwark and the Warden (built, #400; the AI rides too, #401), dismount
   behind the hedge line at y 300, and one squad peels off to the farm (taken by about
   minute 4–5). The recon team runs ahead into the hedge line or the farm and watches the village (built,
-  #423: it sees 600 m, the riflemen 400 m). The carriers start west of the main road and drive to the farm side without crossing it (#492, §9.7): the road is one straight sight line from start zone to start zone, and a carrier on it is seen and shot from 850 m.
+  #423: it sees 600 m, the riflemen 400 m). The carriers start west of the main road and drive to the farm
+  side without crossing it (#492, §9.7): the road is one straight sight line from start zone to start
+  zone, and a carrier on it is seen and shot from 850 m.
 - The mortar sets up a little north of its start (15 s set-up, `indirect-fire.md` §2–§3.2): from (300, 150) the
-  village centre (512, 520) is √(212² + 370²) ≈ 426 m away, well beyond the 120 mm tube's 200 m minimum range. The Ardent waits in its start box, off the road, until the first squad reaches the stage line, as the AI's tank does (`opponent-ai.md` §5.5): infantry first, the vehicles behind them in support.
+  village centre (512, 520) is √(212² + 370²) ≈ 426 m away, well beyond the 120 mm tube's 200 m minimum
+  range. The Ardent waits in its start box, off the road, until the first squad reaches the stage line,
+  as the AI's tank does (`opponent-ai.md` §5.5): infantry first, the vehicles behind them in support.
 - EDP takes the ridge first (minute 3–6) and pushes riflemen through wood_nw toward the farm. First shots
-  around minute 4–6 at the hedge lines or in field_w. (Measured AI vs AI, §9.7: the first kill comes at 2:00 and is usually still a long shot down the road at a team crossing it; #499.)
+  around minute 4–6 at the hedge lines or in field_w. (Measured AI vs AI, §9.7: the first kill comes at
+  2:00 and is usually still a long shot down the road at a team crossing it; #499.)
 - **The player should feel:** a race with choices: how many squads to the farm, how many to the village, where
   to put the one MG.
 
@@ -483,7 +488,8 @@ with the carrier. Of the levers tried on 100 seeds (#492 has the table), `stage_
 and holding the fighting vehicles through all of `Stage` leave the first kill at 48–50 s; moving both
 vehicle boxes 160 m off the road axis, to opposite sides, leaves no MBT dead by 300 s in 100 matches and
 0.31 / 0.38 vehicles lost by 120 s, at ADC 40 / EDP 60. That placement is not tuned or validated, so it is
-**not applied here**: #492 (`M5 Slice`) decides it on 600 seeds. (Done: §9.7. On 300 seeds that 160 m placement gave ADC only 31 %; the 40 was a lucky first hundred.)
+**not applied here**: #492 (`M5 Slice`) decides it on 600 seeds. (Done: §9.7. On seeds 1–300 of the same
+main that 160 m placement gave ADC only 31 %; the 40 was a lucky first hundred.)
 
 Scratch recipe: `D:\Tools\scratch\design-482\` (`tr.py` wins, rides, ends; `mbt.py` vehicle deaths by time;
 `early.py` losses by 120 s; `gen.py` variants; `race.py`, `share.py`, `order.py` from `design-336`).
@@ -503,7 +509,7 @@ houses (west side x ≤ 502, east side x ≥ 526). The old boxes stood on it 820
 `eye × signature × posture` (`combat.md` §2.1): a tank's eye (600 m) sees a standing tank (2.5 × 0.6) at
 900 m and a moving or firing one at 1,500 m or more, and an AT team's eye (400 m) sees a moving APC (2.0)
 at 800 m and a moving IFV (2.2) at 880 m. So the first vehicle that moved (#401: a carrier meeting its
-riders) was seen, and every gun on the road reaches. Kill log, old placement, seeds 1–600: the first
+riders) was seen, and every gun on the road reaches. Kill log, old placement, main `f1f1bcc`, seeds 1–600: the first
 kill is vehicle on vehicle in 558 matches; 16.7 soldiers a match die **inside their own start zone**
 in the first 120 s; direct-fire kills in the first 300 s are made at a median 777 m. #494 and #495
 (missile flight, launch warning) do not change it: 367 of the EDP tank's 469 deaths are to the ADC tank's gun.
@@ -539,9 +545,9 @@ in the first 120 s; direct-fire kills in the first 300 s are made at a median 77
 the match end for a vehicle that lives. "Inside their own start zone" = the victim stands at y ≤ 120 (ADC)
 or y ≥ 904 (EDP).)
 
-**Bounds (#492).** **Wins inside 40 / 60: not met.** ADC wins 225 of 599 decided matches (37.6 %), 15
-short of 240. The village is taken in 591 of 600 and no squad has over 2/3 of a match's kills (0.47 at
-most): both pass. **Opening targets (#492): all met.** No MBT dead by 120 s (target: none in at least 90
+**Bounds (#492).** **Wins inside 40 / 60: not met.** ADC wins 225 of the 599 decided matches (37.6 %);
+40 % of 599 is 240, so it is 15 wins short. The village is taken in 591 of 600 and no squad has over 2/3
+of a match's kills (0.47 at most): both pass. **Opening targets (#492): all met.** No MBT dead by 120 s (target: none in at least 90
 matches of 100); first kill median 119 s (target: after 60 s); 1.0 / 2.0 men lost by 120 s (target: under
 5 a side).
 
@@ -599,7 +605,7 @@ marked. Each row is one placement; rows on different mains are not compared with
 | 200 m west / 200 m east | `29c9660`, 1–600 | 246 (41.0 %) | 118 s | 2.4 / 2.0 |
 | 220 m west / 200 m east | `29c9660`, 1–600 | 250 (41.7 %) | 107 s | 2.3 / 2.3 |
 | 240 m west / 240 m east | `29c9660`, 1–600 | 222 (37.0 %) | 109 s | 2.3 / 2.5 |
-| 214 m west (x 264–332) / 178 m east, 40 m wide (x 670–710): the chosen placement | `29c9660`, 1–600 | 247 (41.2 %) | 119 s | 1.0 / 1.9 |
+| 214 m west (x 264–332) / 178 m east, 40 m wide (x 670–710) | `29c9660`, 1–600 | 247 (41.2 %) | 119 s | 1.0 / 1.9 |
 | 214 m west (x 264–332) / 200 m east (x 680–744) | `29c9660`, 1–600 | 225 (37.5 %) | 119 s | 2.4 / 2.0 |
 | astride the road (before) | `f1f1bcc`, 1–600 | 245 (40.8 %) | 48 s | 8.4 / 8.6 |
 | 200 m west / 200 m east | `f1f1bcc`, 1–600 | 208 (34.7 %) | 118 s | 2.5 / 2.1 |
@@ -620,18 +626,21 @@ What the table says:
   EDP's box 40 m wide. It also has the lowest early losses of any row. It was chosen on `29c9660`, before
   #500 merged, and kept: on `f1f1bcc` it is in the middle of the band, and nothing in the band meets the bound.
 
-**Why the mirror keeps the shoot-out** (ADC east, EDP west: first kill at 44–51 s, a kill before 60 s in
-289–299 matches of 300, 1.7–2.0 ADC vehicles lost by 120 s). It is the points, not a sight line between the
+**Why the mirror keeps the shoot-out** (ADC east, EDP west; the three mirror rows of the tuning table,
+main `b1656bc`, seeds 1–300: first kill at 44–51 s, a kill before 60 s in 289–299 matches of 300, 1.7–2.0
+ADC vehicles lost by 120 s). It is the points, not a sight line between the
 boxes: no map feature hides one placement and shows the other. Each commander's first target is its near
 point (`opponent-ai.md` §5.2: the cheapest from the line squads' centroid): the **farm (206, 385), west of
 the road, for ADC** and the **ridge (690, 720), east of it, for EDP**. A box on the far side of the road
 from its side's first point sends its carriers and vehicles **across the road** to get there, inside
-their own start zone, in the first minute. Mirror at 160 m, seeds 1–3: ADC's Warden is killed with its
+their own start zone, in the first minute. Mirror at 160 m, main `b1656bc`, seeds 1–3: ADC's Warden is killed with its
 riders on the road at (536, 61), (519, 183) and (517, 183) by an EDP AT team standing on the road 821–896 m
 away. So the rule in §4 is "the box is on the side of the point its side takes first", and a map or
 scenario that moves the near points moves the boxes with them.
 
-**The opening against §7's intent (infantry in cover first, vehicles in support).**
+**The opening against §7's intent (infantry in cover first, vehicles in support).** Every figure in this
+list is the chosen placement on main `f1f1bcc`, seeds 1–600, with the on-road figure of the same main in
+brackets.
 - *Infantry lead, vehicles follow:* yes. At 120 s the nearest line squad on foot is a median 240 m (ADC)
   and 319 m (EDP) from the village centre, the nearest MBT or IFV 328 m and 395 m; at 300 s 258 / 231 m
   against 328 / 283 m. The tanks stay in their boxes until the first squad reaches the stage line
@@ -643,8 +652,11 @@ scenario that moves the near points moves the boxes with them.
   (55 % before) and 24 % in the first 300 s (41 %); the tanks meet around the village after minute 5
   (MBT survival medians 1,010 s and 672 s).
 - *First shots at the hedge lines around minute 4–6:* **not yet.** The first kill comes at 2:00, not 4:00,
-  and it is usually still a shot down the road: its median range is 726 m, and in 461 matches of 600 the
-  victim is on or beside the road in or just north of ADC's start zone (ADC's AT team in 281 matches and its recon team in 138, crossing the road westward; the shooter is most often an EDP vehicle). EDP's Drovna is lost by
+  and it is usually still a shot down the road: the first kill's range is a median 726 m (the 599 m in
+  the table is every direct-fire kill of the first 300 s), and in 461 matches of 600 the
+  victim is on or beside the road in or just north of ADC's start zone (ADC's AT team in 281 matches and
+  its recon team in 138, crossing the road westward; the shooter is most often an EDP vehicle). EDP's
+  Drovna is lost by
   120 s in 168 matches, 167 of them to ADC's AT team. The cause is on EDP's side of the plan: its stage point for the ridge
   (`opponent-ai.md` §5.3, from the centroid (407, 949)) is (534, 846) with no flank draw and (490, 734)
   with the +flank draw, both on the road. The vehicle boxes cannot fix that; **#499** (`Post-slice`) has

@@ -72,8 +72,8 @@ soonest.
 **In the sim.** Spot range is eye × signature × posture (`combat.md` §2.1). A vehicle's signature is 2.0–2.5
 against a man's 1.0, so on open ground an infantry eye (400 m) sees a moving APC at 800 m and a tank's
 eye (600 m) sees a moving tank at 1,500 m; tank guns and missiles reach further than map 01 is long. The
-main road runs the whole 1,023 m with nothing on it that blocks sight. Measured (`slice.md` §9.7, 600
-seeds): with the boxes on the road the first kill comes at 48 s and 17 soldiers a match die inside their
+main road runs the whole 1,023 m with nothing on it that blocks sight. Measured (`slice.md` §9.7, main `f1f1bcc`, seeds
+1–600): with the boxes on the road the first kill comes at 48 s and 17 soldiers a match die inside their
 own start zone in the first two minutes; with the boxes 158–248 m off it, on the side each side advances
 on, the first kill comes at 119 s and no tank is lost in the first two minutes.
 

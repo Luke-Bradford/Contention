@@ -29,3 +29,5 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
     span (end posts, gables) and compare an unchanged-options run against the previous version (#497).
 14. A claim about a mesh ("closed", "manifold") needs a test on its topology: split the face list out of
     the Blender call into a pure function and count faces per edge (#504).
+9. After re-measuring on a new main, every figure in the section names its main and seed range, or is
+   re-measured: grep the section for each number before pushing (#501).

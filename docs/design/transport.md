@@ -406,7 +406,8 @@ think (centroids ≈ spawn points): 0 (200, 60), 1 (400, 60), 2 (620, 60), 3 (82
 71, scouts 18 (220, 930) → 450: squads 16 and 17. To the Drovna: 16 → 70, 17 → 42, the rest 291 or more:
 squads 17 and 16.
 
-**Who rides (measured, `slice.md` §9.7: 600 seeds, squads seen aboard a carrier in the first 300 s).** ADC:
+**Who rides (measured, `slice.md` §9.7: main `f1f1bcc`, seeds 1–600, squads seen aboard a carrier in the
+first 300 s).** ADC:
 squad 0 in 600 matches, the engineers (4) in 211, squad 1 in 196. EDP: squad 16 in 211, the sappers (17)
 in 211, the scouts (18) in 147, squads 13, 14 and 15 in 68, 60 and 26. A candidate's stage goal must also
 be 200 m or more (`ride_min_m`) from it (§12 step 2), and the stage line turns with the flank draw
