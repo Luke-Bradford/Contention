@@ -33,7 +33,9 @@ Two switches, for look work on the materials (both checked before anything is do
                                 every asset, the look before the building material, for a before and after.
   CONTENTION_STREET_REMATERIAL  "1": import no meshes and place nothing; rebuild the materials of the assets already
                                 imported and set them on their meshes (minutes, not the quarter hour of an import).
-                                Stops, with nothing changed, if an asset of the manifest has not been imported.
+                                If an asset of the manifest has not been imported it stops before changing
+                                anything. A failure after that (a material that cannot be built) is not undone:
+                                the assets before it have their new materials, the rest their old ones; run again.
 
 Then, in /Game/Maps/Street: for each asset whose place[] is not empty (the key is required; an empty list means
 "import only"), the stand-in actors tagged with its id (tags "StandIn" +

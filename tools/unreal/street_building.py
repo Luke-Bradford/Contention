@@ -106,11 +106,11 @@ class Library:
         names): a set that is already there is used as it is."""
         if name not in self._sets:
             out = {}
-            for (key, suffix), source in zip(street_layers.CC0_MAPS,
-                                             street_layers.cc0_files(self.cc0_root, name).values()):
+            sources = street_layers.cc0_files(self.cc0_root, name)
+            for key, suffix in street_layers.CC0_MAPS:
                 path = f"{STREET_DIR}/T_{name}_{suffix}"
                 tex = unreal.load_asset(path) if eal.does_asset_exist(path) else None
-                out[key] = tex or import_texture(self.asset_tools, source, STREET_DIR, f"T_{name}_{suffix}", key)
+                out[key] = tex or import_texture(self.asset_tools, sources[key], STREET_DIR, f"T_{name}_{suffix}", key)
             self._sets[name] = out
         return self._sets[name]
 
@@ -121,6 +121,9 @@ class Library:
         return tex
 
     def default_mask(self):
+        path = f"{BUILDING_DIR}/T_StreetBuilding_mask"
+        if self._default_mask is None and eal.does_asset_exist(path):
+            self._default_mask = unreal.load_asset(path)   # one flat colour: an earlier run's is the same texture
         if self._default_mask is None:
             out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Saved", "Street")
             os.makedirs(out_dir, exist_ok=True)

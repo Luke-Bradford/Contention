@@ -21,6 +21,8 @@ panel_block_a/panel_block_a.json:
       "wear_rgb": [0.42, 0.4, 0.37],
       "emit_dark": false}]}              a room seen through a window: near black, no dirt, no wear, no highlight
 
+Every colour component is 0..1: one above 1 is refused, not clamped (the pipeline's layers are albedos and
+multipliers of at most 1; a brighter one would be a mistake in the kit worth hearing about).
 Keys this file does not name are ignored. load() returns the checked values or raises
 street_manifest.ManifestError naming the first thing wrong.
 """
