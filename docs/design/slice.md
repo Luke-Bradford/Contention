@@ -702,8 +702,9 @@ decided AI vs AI matches on 1,800 seeds (36.6 % before), and #492's opening is u
 is a balance fix, chosen because it is the smallest change that puts the battle inside the bound with
 room to spare; it is not a claim about either army's real establishment.
 
-Everything in this section is the §9 command on main `7d8dda0` (its `simcore/` is unchanged up to
-`9745ad1`, the main this was written on), with #501's vehicle boxes. Seeds come in three disjoint sets,
+Everything in this section is the §9 command on the sim of main `7d8dda0`, with #501's vehicle boxes.
+(The branch is merged with main `dea34d0`, which adds #513 and #515 to the sim: seeds 1, 601 and 1,201
+give the same final hashes there as on `7d8dda0`, with the base data and with this PR's.) Seeds come in three disjoint sets,
 **A** 1–600, **B** 601–1,200, **C** 1,201–1,800; "1,200 seeds" means A and B. One binomial standard
 deviation is 12 wins (2.0 points) on 600 seeds, 17 wins (1.4 points) on 1,200 and 21 wins (1.2 points) on
 1,800.
