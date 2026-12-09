@@ -53,10 +53,11 @@ constexpr Scalar kTightTurnSlack = Scalar(1.05); // goal ahead, just inside: the
 } // namespace
 
 bool chassisValid(const ChassisParams& c) {
-    for (const Scalar x :
-         {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos, c.maxLateralAccel})
+    for (const Scalar x : {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos,
+                           c.maxLateralAccel, c.manoeuvreSpeed})
         if (!std::isfinite(x)) return false; // #96: NaN fails the comparisons below, infinity would not
     if (c.maxLateralAccel < 0) return false; // #98: 0 = no cornering limit; sqrt of a negative would be NaN
+    if (c.manoeuvreSpeed < 0) return false;  // #162: 0 = no manoeuvre leg
     // A negative turn rate with a radius would be a wheeled chassis all the same, but no data means it.
     const bool turns = c.minTurnRadius > 0 || c.turnRate > 0; // wheeled radius, or tracked rate
     return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && c.turnRate >= 0 && turns;

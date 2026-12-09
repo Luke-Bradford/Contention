@@ -216,10 +216,10 @@ inline TerrainRules openRules() {
 // units. The numbers are vehicles.md 2.1's (data/mobility.csv; test_data.cpp checks the real file).
 inline constexpr const char* kTestMobilityCsv =
     "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,"
-    "min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult\n"
-    "foot,100,0,0,0,0,0,0,1\n"
-    "wheeled,40,1.5,5.0,0,9,0,3.0,8\n"
-    "tracked,60,1.2,4.0,20,0,45,3.0,8\n";
+    "min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult,manoeuvre_speed_ms\n"
+    "foot,100,0,0,0,0,0,0,1,0\n"
+    "wheeled,40,1.5,5.0,0,9,0,3.0,8,2.0\n"
+    "tracked,60,1.2,4.0,20,0,45,3.0,8,2.0\n";
 inline void parseTestMobility(DataLoadResult& out) {
     parseMobilityCsv(kTestMobilityCsv, "mobility.csv", out);
 }

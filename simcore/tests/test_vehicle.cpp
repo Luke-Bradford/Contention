@@ -414,6 +414,26 @@ TEST_CASE("vehicle #98: a negative or non-finite lateral limit makes the chassis
     }
 }
 
+TEST_CASE("vehicle #162: a negative or non-finite manoeuvre speed makes the chassis invalid; 0 is 'no leg'") {
+    ChassisParams ok = wheeledWith(kLateral);
+    CHECK(chassisValid(ok)); // 0: the default of a chassis built by hand
+    ok.manoeuvreSpeed = 2;
+    CHECK(chassisValid(ok));
+    const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN(),
+                 inf = std::numeric_limits<Scalar>::infinity();
+    for (const Scalar bad : {Scalar(-2), nan, inf, -inf}) {
+        ChassisParams c = wheeledWith(kLateral), t = tracked();
+        c.manoeuvreSpeed = t.manoeuvreSpeed = bad;
+        for (const ChassisParams& x : {c, t}) {
+            CHECK_FALSE(chassisValid(x));
+            VehicleState v{.pos = {1, 2}, .heading = {0, 1}, .speed = 5};
+            CHECK_FALSE(stepVehicle(v, x, {-50, 50}, true, 1));
+            CHECK(v.pos == Vec2{1, 2});
+            CHECK(v.speed == 0);
+        }
+    }
+}
+
 TEST_CASE("world: a tank squad has one member, its leader, and drives with heading and speed") {
     World w({.seed = 1, .data = &tables()});
     w.submit(spawn({0, 0}, TankT));

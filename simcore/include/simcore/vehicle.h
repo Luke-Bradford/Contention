@@ -41,11 +41,12 @@ struct VehicleState {
 Vec2 turnToward(Vec2 h, Vec2 dir, Scalar maxAngle);
 
 // Every number is finite, and every rate and the radius used are positive: accel > 0, decel > 0,
-// maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, maxLateralAccel >= 0 (0 = no cornering limit, #98), and
-// either minTurnRadius > 0 (wheeled) or turnRate > 0 (tracked). stepVehicle() leaves an invalid chassis
-// standing still (speed 0, never arrives) and stoppingDistance() returns 0 for it, so bad numbers can never
-// put inf or NaN into the state. A World never gets that far: the mobility.csv loader refuses such a wheeled
-// or tracked row, and worldConfigError() (world.h, #96) refuses tables whose driving units have one.
+// maxSpeed >= 0, turnRate >= 0, minTurnRadius >= 0, maxLateralAccel >= 0 (0 = no cornering limit, #98),
+// manoeuvreSpeed >= 0 (0 = no manoeuvre leg, #162), and either minTurnRadius > 0 (wheeled) or turnRate > 0
+// (tracked). stepVehicle() leaves an invalid chassis standing still (speed 0, never arrives) and
+// stoppingDistance() returns 0 for it, so bad numbers can never put inf or NaN into the state. A World never
+// gets that far: the mobility.csv loader refuses such a wheeled or tracked row, and worldConfigError()
+// (world.h, #96) refuses tables whose driving units have one.
 bool chassisValid(const ChassisParams& chassis);
 
 // Distance needed to brake from `speed` to a stop.

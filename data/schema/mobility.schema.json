@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Mobility row (data/mobility.csv): one row per ground mobility type. Grade limit for pathfinding plus the chassis numbers for the vehicle mover. Rules: docs/design/vehicles.md.",
   "type": "object",
-  "required": ["id", "max_grade_pct", "accel_ms2", "decel_ms2", "turn_rate_degs", "min_turn_radius_m", "pivot_angle_deg", "max_lateral_accel_ms2", "tight_cost_mult"],
+  "required": ["id", "max_grade_pct", "accel_ms2", "decel_ms2", "turn_rate_degs", "min_turn_radius_m", "pivot_angle_deg", "max_lateral_accel_ms2", "tight_cost_mult", "manoeuvre_speed_ms"],
   "properties": {
     "id": {"enum": ["foot", "wheeled", "tracked"], "description": "Must match Mobility in simcore/include/simcore/grid.h. Every mobility class exactly once."},
     "max_grade_pct": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "description": "Steepest grade it can climb, in percent (rise / run * 100; no trig, ADR-0003)."},
