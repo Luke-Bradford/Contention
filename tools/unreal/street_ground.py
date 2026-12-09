@@ -14,8 +14,8 @@ given:
                      street_surface.py) so its repeat draws no grid across a yard. It thins to bare soil over tens
                      of metres where the fields say the ground is poor, is trodden to soil along the kerbs and on
                      the paths across the yards, and is darker and wetter towards the road; leaf litter; standing
-                     water; gravel beside the hard surfaces. Every layer's edge is frayed at the size of a tussock, so from the RTS camera a layer fades in
-                     and has no outline.
+                     water; gravel beside the hard surfaces. Every layer's edge is frayed at the size of a
+                     tussock, so from the RTS camera a layer fades in and has no outline.
   M_Street_pavement  concrete slabs under the same soil and leaf litter, read from the same fields, so a patch runs
                      from the verge across the pavement.
 
@@ -63,9 +63,9 @@ ROAD = {
     # Wheel ruts: metres from the centre line (each side), half width, and how much they add to the field.
     "ruts": {"at": (1.5, 3.1), "half": 0.3, "add": 0.04},
     # Dirty water under an overcast sky: near black from above, not a mirror. Its colour (how far the surface goes
-    # to it), roughness and specular. The specular is this low because it also caps what the water reflects at a glancing
-    # angle (the engine's grazing reflectance is 50 times the head-on one, at most 1): at 0.3 a puddle seen from the
-    # RTS camera was still a full mirror of the sky; at 0.12 it reflects about half of it.
+    # to it), roughness and specular. The specular is this low because it also caps what the water reflects at a
+    # glancing angle (the engine's grazing reflectance is 50 times the head-on one, at most 1): at 0.3 a puddle seen
+    # from the RTS camera was still a full mirror of the sky; at 0.12 it reflects about half of it.
     "puddle_colour": (0.030, 0.028, 0.025), "puddle_cover": 0.92, "puddle_rough": 0.2, "puddle_specular": 0.12,
     # A pool's thin edge is dull before it is smooth: the specular is down at this share of a pool, and the
     # roughness falls with the square of the share. With both falling together the edge, smooth but still at the
