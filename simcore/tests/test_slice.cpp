@@ -169,6 +169,7 @@ TEST_CASE("T-SPAWN-1: slice forces spawn facing their enemy's start-zone centre 
         for (std::uint32_t m : s.members)
             if (w.soldierAlive(m)) CHECK(w.soldierHeading(m) == s.heading); // vehicle hulls face it too
     }
+    // (sides.size() == 2 is REQUIREd at the top of this case, so sides[1] exists.)
     // Map 01's second side starts in the north and its enemy in the south, so each of its vehicles shows its
     // front, not its rear, to the south. Found by owner and chassis, not by squad index: the roster may
     // change.
@@ -203,6 +204,11 @@ TEST_CASE("T-SLICE-1: scenario_slice.json loads the slice battle") {
         const JsonValue* unitId = rawForces->items[k].find("unit");
         REQUIRE(player);
         REQUIRE(unitId);
+        // json.h: a Number's `text` is "the literal as written", a String's is its decoded value. The slice
+        // file writes `player` as a bare 0 or 1; any other spelling (1.0, "1") stops here with the force
+        // index, by design: this test knows two players.
+        REQUIRE(player->kind == JsonValue::Kind::Number);
+        REQUIRE(unitId->kind == JsonValue::Kind::String);
         REQUIRE((player->text == "0" || player->text == "1"));
         const PlayerId owner = player->text == "0" ? 0 : 1;
         CHECK(sc.forces[k].player == owner);
