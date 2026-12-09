@@ -20,7 +20,7 @@ def add_common_args(ap, default_id: str):
     ap.add_argument("--id", default=default_id)
     ap.add_argument("--out", type=pathlib.Path, required=True)
     ap.add_argument("--seed", type=int, default=3)
-    ap.add_argument("--place", default="")
+    ap.add_argument("--place", default="", help="x,y,yaw_deg in sim metres; several, separated by ;")
     ap.add_argument("--mask-size", type=int, default=4096, choices=(1024, 2048, 4096, 8192))
     ap.add_argument("--no-bake", action="store_true", help="geometry and previews only (fast iteration)")
     ap.add_argument("--preview", type=pathlib.Path)
@@ -84,11 +84,12 @@ def export_fbx(obj, path: pathlib.Path):
                              apply_unit_scale=True, mesh_smooth_type="FACE", bake_anim=False)
 
 
-def produce(a, build, layers, ground, cameras, entry_extra: dict):
+def produce(a, build, layers, ground, cameras, entry_extra: dict, no_bevel=(), ground_z: float = 0.0):
     """Runs one asset end to end. `a` is the parsed arguments (checked by the kit before this is called);
-    `build()` returns (MeshBuilder, (x, y, z) size in metres); `cameras` is [(suffix, eye, target, lens_mm)]."""
+    `build()` returns (MeshBuilder, (x, y, z) size in metres); `cameras` is [(suffix, eye, target, lens_mm)].
+    `no_bevel` names layers too thin to bevel (wire); `ground_z` is the preview ground's level."""
     handoff.check_id(a.id)
-    place = handoff.parse_place(a.place)
+    places = handoff.parse_places(a.place)
     assetlib.reset_scene()
     clock = assetlib.Timer()
     b, size = build()
@@ -99,7 +100,7 @@ def produce(a, build, layers, ground, cameras, entry_extra: dict):
     if not a.no_bake:
         assetlib.unwrap_mask_uv(obj, skip_layers=("interior",))
         clock.lap("unwrap")
-    assetlib.bevel(obj)
+    assetlib.bevel(obj, skip_layers=no_bevel)
     clock.lap("build + bevel")
     if not a.no_bake:
         mask_png = assetlib.bake_masks(obj, folder / "masks_aeg.png", size=a.mask_size)
@@ -111,7 +112,7 @@ def produce(a, build, layers, ground, cameras, entry_extra: dict):
           f"{len(obj.material_slots)} layers")
 
     if a.preview:
-        assetlib.setup_look(a.hdri, ground, a.cc0)
+        assetlib.setup_look(a.hdri, ground, a.cc0, ground_z=ground_z)
         for suffix, eye, target, lens in cameras:
             assetlib.render(a.preview / f"{a.id}_{suffix}.png", eye, target, lens_mm=lens)
         bpy.data.objects.remove(bpy.data.objects["ground"])
@@ -141,7 +142,7 @@ def produce(a, build, layers, ground, cameras, entry_extra: dict):
         "pivot": "base_centre", "size_m": [round(v, 2) for v in size], "long_side": "x",
         "textures": {"base_color": rel("bc.png"), "normal": rel("n.png"), "orm": rel("orm.png"),
                      "masks": rel("masks.png")},
-        "layers_manifest": rel(f"{a.id}.json"), "collision": "box", "place": [place] if place else [],
+        "layers_manifest": rel(f"{a.id}.json"), "collision": "box", "place": places,
         "sha256": {rel(n): hashlib.sha256((folder / n).read_bytes()).hexdigest() for n in files},
     }
     entry.update(entry_extra)
