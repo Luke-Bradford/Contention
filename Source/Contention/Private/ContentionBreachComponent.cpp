@@ -79,8 +79,10 @@ void UContentionBreachComponent::Sync()
 		{
 			continue;
 		}
-		FProp* Found = Props.FindByPredicate([&C](const FProp& P) {
-			return P.Squad == C.squad && P.Aim == C.aim && P.BlastTick == C.blastTick;
+		// Each listed charge takes its own prop: one already taken by an earlier charge of this pass is not matched again.
+		FProp* Found = Props.FindByPredicate([&C, &Kept](const FProp& P) {
+			return P.Squad == C.squad && P.Aim == C.aim && P.BlastTick == C.blastTick
+				&& !Kept.ContainsByPredicate([&P](const FProp& K) { return K.Body == P.Body; });
 		});
 		const TPair<simcore::CellXY, simcore::CellXY>* Seen = SeenPlacing.Find(C.squad);
 		TOptional<simcore::CellXY> Placing;
@@ -132,9 +134,25 @@ void UContentionBreachComponent::Sync()
 		{
 			Parts.Remove(P.Body);
 			Parts.Remove(P.Flap);
-			P.Body->DestroyComponent();
-			P.Flap->DestroyComponent();
+			if (P.Body)
+			{
+				P.Body->DestroyComponent();
+			}
+			if (P.Flap)
+			{
+				P.Flap->DestroyComponent();
+			}
 		}
 	}
 	Props = MoveTemp(Kept);
+	// A squad that is not breaching and has no charge waiting needs no memory of where it stood.
+	for (auto It = SeenPlacing.CreateIterator(); It; ++It)
+	{
+		const uint32 Squad = It.Key();
+		if (World->squadBreach(Squad).state == simcore::BreachState::None
+			&& !Props.ContainsByPredicate([Squad](const FProp& P) { return P.Squad == Squad; }))
+		{
+			It.RemoveCurrent();
+		}
+	}
 }

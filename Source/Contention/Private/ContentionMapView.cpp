@@ -43,6 +43,7 @@ void AContentionMapView::BeginPlay()
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	if (!Sim || !Sim->GetMap() || !Sim->GetGrid() || !Sim->GetData())
 	{
+		SetActorTickEnabled(false); // no battle to draw gaps for
 		return;
 	}
 	Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));

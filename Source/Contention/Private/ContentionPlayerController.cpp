@@ -1044,9 +1044,10 @@ bool AContentionPlayerController::PixelToBreachCell(FVector2D Pixel, simcore::Ce
 	const UContentionSimSubsystem* Sim = GetSim();
 	const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
 	const simcore::DataTables* Data = Sim ? Sim->GetData() : nullptr;
+	const simcore::LoadedMap* Map = Sim ? Sim->GetMap() : nullptr;
 	FVector Origin;
 	FVector Direction;
-	if (!View || !Data || !DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Direction))
+	if (!View || !Data || !Map || !DeprojectScreenPositionToWorld(Pixel.X, Pixel.Y, Origin, Direction))
 	{
 		return false;
 	}
@@ -1074,7 +1075,7 @@ bool AContentionPlayerController::PixelToBreachCell(FVector2D Pixel, simcore::Ce
 		float HeightM = DefaultBuildingM;
 		if (const std::optional<std::uint32_t> B = World.buildingAt(C))
 		{
-			const auto& Buildings = Sim->GetMap()->buildings;
+			const auto& Buildings = Map->buildings;
 			HeightM = *B < Buildings.size() ? static_cast<float>(Buildings[*B].heightM) : DefaultBuildingM;
 		}
 		else if (const size_t F = static_cast<size_t>(simcore::featureOfCell(World.grid(), C)); F < Data->featureHeightM.size())
@@ -1125,6 +1126,7 @@ bool AContentionPlayerController::OrderBreach(FVector2f TargetMetres, bool bFast
 	{
 		return false;
 	}
+	TArray<uint32> Sent;
 	simcore::Tick RunsOn = 0;
 	for (uint32 Q : Sappers)
 	{
@@ -1134,10 +1136,19 @@ bool AContentionPlayerController::OrderBreach(FVector2f TargetMetres, bool bFast
 		Cmd.squad = Q;
 		Cmd.target = {TargetMetres.X, TargetMetres.Y};
 		Cmd.pace = bFast ? simcore::MovePace::Fast : simcore::MovePace::Normal;
-		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0) // 0: the sim took none
+		{
+			RunsOn = On;
+			Sent.Add(Q);
+		}
+	}
+	if (Sent.IsEmpty())
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: the sim took no breach order; still armed"));
+		return false;
 	}
 	bBreachArmed = false;
-	UE_LOG(LogContention, Display, TEXT("Orders: squads %s breach (%.1f, %.1f) m at %s pace on tick %u"), *SquadList(Sappers),
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s breach (%.1f, %.1f) m at %s pace on tick %u"), *SquadList(Sent),
 		TargetMetres.X, TargetMetres.Y, bFast ? TEXT("fast") : TEXT("normal"), RunsOn);
 	return true;
 }
