@@ -57,8 +57,10 @@ def belongs_to_the_level(actor):
     """True for the two actors an emptied level keeps: its world settings and its default builder brush. The brush
     is matched by its exact class: every volume (a post-process volume among them) is a subclass of Brush, and
     sparing those left one more unbound post-process volume in the level on every rebuild (#507)."""
-    # (World settings by isinstance: a project may subclass them. The brush by its exact class name: level_rules.)
-    return isinstance(actor, unreal.WorldSettings) or level_rules.kept_when_emptied(type(actor).__name__)
+    # World settings by isinstance: a project may subclass them. The brush must be the engine's own class (identity,
+    # so no other class that happens to be called Brush passes) and pass the tested rule of level_rules.
+    return isinstance(actor, unreal.WorldSettings) or (
+        type(actor) is unreal.Brush and level_rules.kept_when_emptied(type(actor).__name__))
 
 
 def open_empty_level(map_path):
@@ -70,7 +72,7 @@ def open_empty_level(map_path):
             raise RuntimeError(f"cannot load {map_path}")
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         doomed = [a for a in actors.get_all_level_actors() if not belongs_to_the_level(a)]
-        _kept, removed = level_rules.emptying([type(a).__name__ for a in doomed])
+        removed = level_rules.emptying([type(a).__name__ for a in doomed])[1]
         for actor in doomed:
             actors.destroy_actor(actor)
         # Checked, not assumed: the list is read again after the destroys (on the street it comes back without the
