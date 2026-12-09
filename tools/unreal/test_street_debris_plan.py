@@ -55,7 +55,7 @@ class DebrisPlanTests(unittest.TestCase):
         with self.assertRaises(plan.PlanError):
             plan.strips(long_line, [])
         with self.assertRaises(plan.PlanError):
-            plan.pieces(long_line, [(0.0, 2500.0, 3000.0, 1.0)])
+            plan.pieces(long_line, [(0.0, 2500.0, 3000.0, 1.0)])  # valid input, only too many pieces
 
 
 if __name__ == "__main__":
