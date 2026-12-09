@@ -1150,6 +1150,19 @@ std::uint32_t World::soldierCoverRank(std::uint32_t i) const {
     return coverRank(cellOf(soldierPosition(i)), cellOf(s.coverThreat));
 }
 
+bool World::soldierWalkingToCover(std::uint32_t i) const {
+    if (hp_[i] <= 0 || !hasCover_[i]) return false; // dead, or no cover cell (none yet, or a move gave it up)
+    const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(coverX_[i]), std::uint32_t(coverY_[i]));
+    return lengthSq(soldierGoal(i) - centre) <= kCoverGoalToleranceM * kCoverGoalToleranceM &&
+           lengthSq(soldierPosition(i) - centre) > config_.arriveRadius * config_.arriveRadius;
+}
+
+bool World::squadTakingCover(std::uint32_t s) const {
+    const Squad& squad = squads_[s];
+    return !squad.moving && std::any_of(squad.members.begin(), squad.members.end(),
+                                        [&](std::uint32_t m) { return soldierWalkingToCover(m); });
+}
+
 // formations.md 11.2: squads that halted this step take cover in squad index order, once movement is done (so
 // a squad that halted and was ordered on again in the same step, such as a Stop and then a break, is
 // skipped).

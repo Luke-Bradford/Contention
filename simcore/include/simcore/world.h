@@ -428,6 +428,9 @@ struct CombatEvent {
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
 inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
+// formations.md 11.7: how close a goal must be to a cover cell's centre to count as "sent there" (metres).
+// The sim writes the centre itself, so this only absorbs float noise; it is not a balance number.
+inline constexpr Scalar kCoverGoalToleranceM = Scalar(0.01);
 
 // A save game (#265) carries the World's state but not this: loadSnapshot() takes the same config again
 // (its seed comes from the snapshot). A new tunable below must join configFingerprint() in snapshot.cpp, so
@@ -604,6 +607,14 @@ class World {
         return squads_[s].hasCoverThreat ? std::optional<Vec2>(squads_[s].coverThreat) : std::nullopt;
     }
     std::uint32_t soldierCoverRank(std::uint32_t i) const;
+    // "Walking to cover" (#212, formations.md 11.7), pure reads for the HUD's `Taking cover` label; no state
+    // behind them. Soldier i is walking to cover when he is alive, has a cover cell, his goal is that cell's
+    // centre (within kCoverGoalToleranceM) and he is more than WorldConfig::arriveRadius from it. Only a man
+    // the halt sent to a new cell has the centre as his goal: one who stayed keeps the cell he stands in but
+    // not its centre as his goal, so he never counts. Squad s is taking cover while it is halted (not
+    // `moving`) and any member is walking to cover.
+    bool soldierWalkingToCover(std::uint32_t i) const;
+    bool squadTakingCover(std::uint32_t s) const;
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
     // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
