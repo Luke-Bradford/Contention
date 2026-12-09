@@ -1248,77 +1248,79 @@ Roof-hit chances are for a round aimed exactly at a vehicle that does not move (
 - The guided section's job is the one in `slice.md` §2: "shell what the side sees", first round on
   target, where the plain 120 needs two ranging rounds. It is not a second AT team.
 
-### 11.5 Measured (main `544c5bc`, slice, AI vs AI)
+### 11.5 Measured (main `a8c5b09`, slice, AI vs AI)
 `slice.md` §9 command, 36,000 ticks, sets A = seeds 1–600 and B = seeds 601–1,200, 2,400 MBTs. "Before" =
-main's data, "after" = this PR's, same binary (simcli of `544c5bc` with research 36 §5's log patch).
-`544c5bc` has #96 and not yet #97 (chassis from data); its before columns equal `bdc6a75`'s, where the
-levers were ablated one at a time (research 36 §4).
+main's data, "after" = this PR's, same binary (simcli of `a8c5b09` with research 36 §5's log patch).
+`a8c5b09` has #97 (chassis from data). The levers were ablated one at a time on `bdc6a75`, before #97
+(research 36 §4); the same before / after pair on `544c5bc`, also before #97, gave wins 568 / 631 / 1 →
+553 / 646 / 1 (47.4 % → 46.1 % of decided) and mortar kills 397 of 1,164 dead MBTs (34.1 %) → 93 of 995
+(9.3 %).
 
 | Measure | before, A | before, B | before, A + B | **after, A** | **after, B** | **after, A + B** |
 | --- | --- | --- | --- | --- | --- | --- |
-| wins ADC / EDP / draw | 280 / 319 / 1 | 288 / 312 / 0 | 568 / 631 / 1 | 277 / 322 / 1 | 276 / 324 / 0 | 553 / 646 / 1 |
-| ADC share of decided matches | 46.7 % | 48.0 % | 47.4 % | 46.2 % | 46.0 % | **46.1 %** |
-| MBTs dead | 585 | 579 | 1,164 | 499 | 496 | 995 |
-| MBT survival, median | 860 s | 845 s | 852 s | 926 s | 931 s | 929 s |
-| **MBTs killed by mortars (share of dead)** | 192 (32.8 %) | 205 (35.4 %) | 397 (34.1 %) | 40 (8.0 %) | 53 (10.7 %) | **93 (9.3 %)** |
-| of them `mortar_120` / `mortar_120_guided` | 65 / 127 | 72 / 133 | 137 / 260 | 27 / 13 | 31 / 22 | 58 / 35 |
-| killed by `cannon_120` / `cannon_125` / `autocannon_30` | 234 / 92 / 52 | 231 / 60 / 55 | 465 / 152 / 107 | 288 / 99 / 57 | 288 / 73 / 57 | 576 / 172 / 114 |
-| `atgm_light` (top attack) on MBTs: hits / penetrations / kills | 3 / 3 / 0 | 12 / 12 / 5 | 15 / 15 / 5 | 3 / 3 / 0 | 12 / 12 / 5 | 15 / 15 / 5 |
-| killed by `atgm_command` / `at_rocket` / `hmg_127` | 6 / 5 / 4 | 11 / 6 / 6 | 17 / 11 / 10 | 6 / 5 / 4 | 10 / 5 / 5 | 16 / 10 / 9 |
-| MBT share of all kills | 15.3 % | 15.6 % | 15.5 % | 16.5 % | 17.0 % | 16.7 % |
-| seed 1 | | | ADC by annihilation at 19,126, `916c3a063d34960c` | | | ADC by annihilation at 19,126, `a8e6d068483aa45e` |
+| wins ADC / EDP / draw | 278 / 321 / 1 | 269 / 331 / 0 | 547 / 652 / 1 | 276 / 323 / 1 | 264 / 335 / 1 | 540 / 658 / 2 |
+| ADC share of decided matches | 46.4 % | 44.8 % | 45.6 % | 46.1 % | 44.1 % | **45.1 %** |
+| MBTs dead | 560 | 568 | 1,128 | 470 | 489 | 959 |
+| MBT survival, median | 877 s | 880 s | 878 s | 960 s | 958 s | 958 s |
+| **MBTs killed by mortars (share of dead)** | 205 (36.6 %) | 196 (34.5 %) | 401 (35.5 %) | 35 (7.4 %) | 53 (10.8 %) | **88 (9.2 %)** |
+| of them `mortar_120` / `mortar_120_guided` | 75 / 130 | 81 / 115 | 156 / 245 | 22 / 13 | 39 / 14 | 61 / 27 |
+| killed by `cannon_120` / `cannon_125` / `autocannon_30` | 230 / 71 / 37 | 231 / 73 / 46 | 461 / 144 / 83 | 288 / 81 / 44 | 284 / 79 / 50 | 572 / 160 / 94 |
+| `atgm_light` (top attack) on MBTs: hits / penetrations / kills | 4 / 4 / 2 | 3 / 3 / 1 | 7 / 7 / 3 | 4 / 4 / 2 | 4 / 4 / 1 | 8 / 8 / 3 |
+| killed by `atgm_command` / `at_rocket` / `hmg_127` | 7 / 5 / 3 | 13 / 4 / 4 | 20 / 9 / 7 | 8 / 6 / 6 | 13 / 3 / 6 | 21 / 9 / 12 |
+| MBT share of all kills | 15.5 % | 16.0 % | 15.8 % | 16.9 % | 17.2 % | 17.0 % |
+| seed 1 | | | EDP on tickets at 21,120, `1534bcb917bb80c9` | | | EDP on tickets at 21,120, `41541b8c5c849905` |
 
 **What mortars still do to MBTs** (A + B). A tick with at least one mortar roof hit on an MBT, by the
 outcome applied to the tank that tick:
 
 | | such ticks | shaken only | no effect (penetrated, hp only) | mobility | firepower | knocked out | brewed up |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| after: `mortar_120` on the Ardent | 488 | 388 | 11 | 14 | 17 | 42 | 16 |
-| after: `mortar_120_guided` on the Kordan | 344 | 263 | 10 | 16 | 20 | 22 | 13 |
-| **after: both** | 832 | 651 (78 %) | 21 | 30 | 37 | 64 | 29 |
-| before: both | 639 | 145 (23 %) | 18 | 31 | 48 | 336 | 61 |
+| after: `mortar_120` on the Ardent | 530 | 415 | 12 | 21 | 21 | 54 | 7 |
+| after: `mortar_120_guided` on the Kordan | 345 | 289 | 7 | 11 | 11 | 22 | 5 |
+| **after: both** | 875 | 704 (80 %) | 19 | 32 | 32 | 76 | 12 |
+| before: both | 632 | 128 (20 %) | 25 | 35 | 43 | 364 | 37 |
 
-After #530 a tank is hit on the roof more often than before (832 times against 639 in 1,200 matches,
-0.69 a match: it lives to be hit again), is shaken 651 times, crippled 67 times (track or gun) and
-killed 93 times. Before, 397 of 639 hits were kills. Near misses that shake without a hit are not in
+After #530 a tank is hit on the roof more often than before (875 times against 632 in 1,200 matches,
+0.73 a match: it lives to be hit again), is shaken 704 times, crippled 64 times (track or gun) and
+killed 88 times. Before, 401 of 632 hits were kills. Near misses that shake without a hit are not in
 the table (the log cannot tell them from a tank gun's bounce).
 
 **Against the intended level: met.** Target: mortars cause **at most 15 %** of MBT losses in the slice
-(tank guns, missiles and rockets the rest), on 1,200 seeds. Measured 9.3 % (93 of 995; 8.0 % and 10.7 %
-on the two sets); 34.1 % before. Not over-corrected: 11 % of roof hits still kill and 8 % cripple, and
-every one of the 832 at least shakes the crew or takes hp.
+(tank guns, missiles and rockets the rest), on 1,200 seeds. Measured 9.2 % (88 of 959; 7.4 % and 10.8 %
+on the two sets); 35.5 % before. Not over-corrected: 10 % of roof hits still kill and 7 % cripple, and
+every one of the 875 at least shakes the crew or takes hp.
 
-**The slice stays inside 40 / 60.** ADC 553 of 1,199 decided (46.1 %; the bound is 480 wins, so 73 above
-it), from 568 (47.4 %): 15 wins fewer, under one standard deviation of a 1,200-seed reading (17 wins).
-Both sets are at or above 46.0 %. #97 is expected to cost ADC about 3 points more (the lead's figure):
-about 43 %, still inside; whichever of the two PRs lands second measures the pair.
+**The slice stays inside 40 / 60.** ADC 540 of 1,198 decided (45.1 %; the bound is 480 wins, so 60 above
+it), from 547 of 1,199 (45.6 %): 7 wins fewer, under one standard deviation of a 1,200-seed reading
+(17 wins). The lower set is 44.1 %. #97 itself took the "before" from 47.4 % (`544c5bc`) to 45.6 %.
 
-**Top-attack missiles are untouched.** `atgm_light` (pen 28) against top 4: m = 24, P = 1 as before. Its
-hits, penetrations and kills on MBTs are the same in each set before and after (3 / 3 / 0 and
-12 / 12 / 5), although the matches themselves differ from the first mortar hit on.
+**Top-attack missiles are untouched.** `atgm_light` (pen 28) against top 4: m = 24, P = 1 as before:
+every hit penetrates, before and after (7 of 7, 8 of 8), and its kills are the same in each set (2 and
+1). Set B has one more hit after (4 against 3): the matches themselves differ from the first mortar hit
+on. On `544c5bc` hits, penetrations and kills were equal in both sets (3 / 3 / 0 and 12 / 12 / 5).
 
 **Hashes.** Every `--data` reference run moves (`units.csv` and `weapons.csv` are data content); the two
-that read no data hold. All 14 of `docs/determinism-runs.md` on `544c5bc`, home server, seed 1:
+that read no data hold. All 14 of `docs/determinism-runs.md` on `a8c5b09`, home server, seed 1:
 
-| Run | before | after |
+| Run | before (main `a8c5b09`) | after |
 | --- | --- | --- |
 | movement | `b24a0d3b8a47a760` | unchanged |
-| armed | `0f628006a957f452` | `98f3cbbc9ab96934` |
+| armed | `31ecb69ffce19a95` | `237f56c06b2c4709` |
 | pathbench | `19d95e23d212954e` | unchanged |
-| demo | `d5cb80acb1649a8d` | `53bd9dac9e4b2f7f` |
-| map 01 | `83439a6fde58d984` | `52035a0d31ee1866` |
-| map 01 battle | `bee40c41012580ab` | `c37466497769354d` |
-| hold_wall | `886260b2bcc6f610` | `b19a162377041b5e` |
-| mortar duel | `6eca2e44c693fb84` | `c42c75f1acc3e93e` |
-| smoke | `043ec8d4f56e68cd` | `1672d6cd2ba52343` |
-| AI vs AI | `24134619b952dc78` | `5fdc8ed02ec6151e` |
-| village garrison | `e29fa412c5b943ce` | `d565b2ff3bb58b14` |
-| slice | `916c3a063d34960c` | `a8e6d068483aa45e` |
-| delegate | `633be6cc9465140b` | `a1b52ff2c41e7ec9` |
-| breach | `2462fab691ccc82c` | `4fa9df6ab042e5da` (still `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) |
+| demo | `057c32e2d42655f0` | `d8b8b45c753914e4` |
+| map 01 | `30cb4de9b0054f51` | `34599194aea6e7dd` |
+| map 01 battle | `273c9c64dd77109d` | `09b7cbc55f7479f9` |
+| hold_wall | `6a77aa0f16d0822d` | `1e38756219823ff9` |
+| mortar duel | `093678730b262d57` | `c6d913a13de4a92b` |
+| smoke | `f85f22f6ef75dd9b` | `47756ce36d895697` |
+| AI vs AI | `c69083c5aa31905f` | `88f198b9b6eb0063` |
+| village garrison | `6a23c051358dd41d` | `894084dc802fa3a9` |
+| slice | `1534bcb917bb80c9` | `41541b8c5c849905` |
+| delegate | `2fa8bb8653edd42f` | `9c6dee70091971ab` |
+| breach | `90ff88aab22d7c4d` | `7501e7c02e7b0469` (still `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) |
 
-**Tests.** No test changes: `ctest` passes 33 of 33 on this data (T-HE-8 and the T-VDM tests use their
-own test data; T-AI-12, T-DEMO-2 and T-SLICE read `data/` and hold).
+**Tests.** No test changes: `ctest` passes 33 of 33 on this data with simcore of `a8c5b09` (T-HE-8 and
+the T-VDM tests use their own test data; T-AI-12, T-DEMO-2 and T-SLICE read `data/` and hold).
 
 ### 11.6 Realism against fun
 - **Realistic:** plain HE needs a direct hit; a tank's roof resists a mortar bomb that breaks into an

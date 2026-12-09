@@ -128,8 +128,8 @@ Reading:
   `cannon_125` make 748 of the 995 kills (75 %).
 
 **Chosen: both** (lead ruling, 2026-12-09), applied to every MBT row, not only the slice's two. The
-final measurement on main `544c5bc` (same seeds; its base equals this table's), what mortars still do to
-tanks, the top-attack missile check and the 14 hashes: `vehicles.md` §11.5.
+final measurement on main `a8c5b09` (same seeds, after #97 moved the base to 547 / 652 / 1), what mortars
+still do to tanks, the top-attack missile check and the 14 hashes: `vehicles.md` §11.5.
 
 Levers considered and not measured:
 - `vehicle_hit_m` 3 → 2 for the 120s: fewer hits on every vehicle (APCs and IFVs too), and the guided
