@@ -105,7 +105,9 @@ Movement (`maps.md` §4 formula, × 16 and rounded): an open cell with a car cos
 round(1.2 × 2.0 × 16) = **38** on foot, impassable on wheels, round(1.4 × 2.0 × 16) = **45** tracked; a
 field cell with bales round(1.4 × 3.0 × 16) = **67** on foot; an urban cell with a fence 38 on foot,
 round(1.5 × 1.0 × 16) = **24** tracked; an open cell with a shed is impassable on foot, round(1.4 × 3.0 × 16)
-= **67** tracked.
+= **67** tracked. The wheeled and tracked figures hold away from cells blocked for that mobility: since
+#161 a passable cell next to one, or on the map edge, is a tight cell and costs 8 times as much, capped
+at 254 (`vehicles.md` §9.3; a car cell at the map edge costs min(45 × 8, 254) = **254** tracked).
 
 ## 4. Map rules (validator, lead issue)
 A prop must not change anything the map already promises:
