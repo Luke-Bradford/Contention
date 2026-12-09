@@ -9,8 +9,9 @@
 // is how each chassis copes when that arc is too tight:
 // - Tracked: pivot in place when the goal is more than the pivot angle off the nose; otherwise slow
 //   down until the arc fits the turn rate (radius = speed / turn rate), so a tank never orbits its goal.
-// - Wheeled: cannot turn without moving and never tighter than its minimum radius. A goal inside the
-//   turning circle is driven past and looped back to, like a car making a U-turn. No reversing yet.
+// - Wheeled: cannot turn without moving and never tighter than its minimum radius. A goal it must stop on
+//   that lies inside the turning circle is driven past and looped back to, like a car making a U-turn; a
+//   point it only steers at (a path's carrot) gets the tightest turn toward it (vehicles.md 9.4).
 //
 // Determinism (ADR-0003): headings are unit vectors and rotations use short polynomials for sin/cos of
 // the small per-tick angle (only +, *, / and sqrt, which are exactly rounded on every platform).

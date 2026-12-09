@@ -103,7 +103,9 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
         // goal is inside the turning circle and cannot be reached by turning.
         // - Goal ahead: follow the arc through it exactly (pure pursuit); just inside the circle (5%
         //   slack), the tightest turn still passes within the arrive radius.
-        // - Goal ahead and well inside: drive past it, straight on.
+        // - Goal ahead and well inside: a goal to stop on is driven past, straight on (the vehicle loops back
+        //   to it). A carrot (stopAtGoal false) gets the tightest turn toward it instead (vehicles.md 9.4,
+        //   rule V2): driving straight on, a vehicle off its path never steered back onto it.
         // - Goal behind: drive on until it is comfortably outside the circle (needed <= 0.8 / radius),
         //   then loop back with the tightest turn. The margin keeps step-by-step drift from carrying the
         //   goal back inside the circle mid-loop, which would make the vehicle orbit.
@@ -112,7 +114,7 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
             if (needed <= maxCurve * kLoopBackMargin) curve = maxCurve;
         } else if (needed <= maxCurve) {
             curve = needed;
-        } else if (needed <= maxCurve * kTightTurnSlack) {
+        } else if (needed <= maxCurve * kTightTurnSlack || !stopAtGoal) {
             curve = maxCurve;
         }
     }
