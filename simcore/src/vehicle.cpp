@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace simcore {
 
@@ -50,13 +51,17 @@ constexpr Scalar kMaxTickAngle = Scalar(0.5);
 constexpr Scalar kLoopBackMargin = Scalar(0.8);  // goal behind: loop back once it is this far outside
 constexpr Scalar kTightTurnSlack = Scalar(1.05); // goal ahead, just inside: the tightest turn still arrives
 
+// vehicles.md 9.6: a K-turn starts only for a carrot more than 45 degrees off the nose.
+constexpr Scalar kCos45 = Scalar(0.70710678);
+
 } // namespace
 
 bool chassisValid(const ChassisParams& c) {
-    for (const Scalar x :
-         {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos, c.maxLateralAccel})
+    for (const Scalar x : {c.maxSpeed, c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos,
+                           c.maxLateralAccel, c.manoeuvreSpeed})
         if (!std::isfinite(x)) return false; // #96: NaN fails the comparisons below, infinity would not
     if (c.maxLateralAccel < 0) return false; // #98: 0 = no cornering limit; sqrt of a negative would be NaN
+    if (c.manoeuvreSpeed < 0) return false;  // #162: 0 = no manoeuvre leg
     // A negative turn rate with a radius would be a wheeled chassis all the same, but no data means it.
     const bool turns = c.minTurnRadius > 0 || c.turnRate > 0; // wheeled radius, or tracked rate
     return c.maxSpeed >= 0 && c.accel > 0 && c.decel > 0 && c.minTurnRadius >= 0 && c.turnRate >= 0 && turns;
@@ -102,7 +107,9 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
         // goal is inside the turning circle and cannot be reached by turning.
         // - Goal ahead: follow the arc through it exactly (pure pursuit); just inside the circle (5%
         //   slack), the tightest turn still passes within the arrive radius.
-        // - Goal ahead and well inside: drive past it, straight on.
+        // - Goal ahead and well inside: a goal to stop on is driven past, straight on (the vehicle loops back
+        //   to it). A carrot (stopAtGoal false) gets the tightest turn toward it instead (vehicles.md 9.4,
+        //   rule V2): driving straight on, a vehicle off its path never steered back onto it.
         // - Goal behind: drive on until it is comfortably outside the circle (needed <= 0.8 / radius),
         //   then loop back with the tightest turn. The margin keeps step-by-step drift from carrying the
         //   goal back inside the circle mid-loop, which would make the vehicle orbit.
@@ -111,7 +118,7 @@ bool stepVehicle(VehicleState& v, const ChassisParams& c, Vec2 goal, bool stopAt
             if (needed <= maxCurve * kLoopBackMargin) curve = maxCurve;
         } else if (needed <= maxCurve) {
             curve = needed;
-        } else if (needed <= maxCurve * kTightTurnSlack) {
+        } else if (needed <= maxCurve * kTightTurnSlack || !stopAtGoal) {
             curve = maxCurve;
         }
     }
@@ -162,20 +169,65 @@ std::size_t followPath(VehicleState& v, const ChassisParams& c, std::span<const 
     return next;
 }
 
-std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
-                       Scalar lookahead, Scalar arriveRadius) {
-    if (next >= path.size()) return path.size();
+Scalar stepManoeuvre(VehicleState& v, const ChassisParams& c, int direction, int side, bool ending) {
+    if (!chassisValid(c)) {
+        v.speed = 0;
+        return 0;
+    }
+    const Scalar target = ending ? Scalar(0) : Scalar(direction) * c.manoeuvreSpeed;
+    // Braking to a stop uses decel, like every other stop; getting a leg under way uses accel.
+    const Scalar rate = (ending ? c.decel : c.accel) * kTickSeconds;
+    v.speed = v.speed < target ? std::min(target, v.speed + rate) : std::max(target, v.speed - rate);
+    const Scalar step = v.speed * kTickSeconds; // signed: negative while reversing
+    const Scalar rolled = std::abs(step);
+    if (c.minTurnRadius > 0 && rolled > 0) {
+        // Full lock: backward or forward, the nose swings toward `side` (how a three-point turn works).
+        const Scalar angle = Scalar(side) * std::min(rolled / c.minTurnRadius, kMaxTickAngle);
+        const Scalar cs = cosSmall(angle), sn = sinSmall(angle);
+        v.heading = normalised({v.heading.x * cs - v.heading.y * sn, v.heading.x * sn + v.heading.y * cs});
+    }
+    v.pos = v.pos + v.heading * step;
+    return rolled;
+}
+
+bool carrotReachable(const VehicleState& v, Vec2 carrot, Scalar minTurnRadius) {
+    const Vec2 c = carrot - v.pos;
+    const Scalar d2 = lengthSq(c);
+    if (d2 == 0) return true;
+    // 2 |cross(h, c)| / d^2 is the curvature of the arc through the carrot; no slack (9.1).
+    return dot(v.heading, c) >= 0 && Scalar(2) * std::abs(cross(v.heading, c)) * minTurnRadius <= d2;
+}
+
+int manoeuvreSide(const VehicleState& v, Vec2 carrot) {
+    return cross(v.heading, carrot - v.pos) >= 0 ? 1 : -1;
+}
+
+bool kturnStarts(const VehicleState& v, const ChassisParams& c, Vec2 carrot, bool carrotIsLast,
+                 Scalar standingSpeed, Scalar arriveRadius) {
+    return std::abs(v.speed) <= standingSpeed && kturnWanted(v, c, carrot, carrotIsLast, arriveRadius);
+}
+
+bool kturnWanted(const VehicleState& v, const ChassisParams& c, Vec2 carrot, bool carrotIsLast,
+                 Scalar arriveRadius) {
+    if (!chassisValid(c) || !(c.minTurnRadius > 0) || !(c.manoeuvreSpeed > 0)) return false;
+    if (carrotReachable(v, carrot, c.minTurnRadius)) return false;
+    const Vec2 to = carrot - v.pos;
+    const Scalar d = length(to);
+    if (!(dot(v.heading, to) < kCos45 * d)) return false; // within 45 degrees: rule V2 pulls it across
+    return !(carrotIsLast && d <= arriveRadius);
+}
+
+Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scalar lookahead) {
     const Scalar l2 = lookahead * lookahead;
-    while (next + 1 < path.size() && lengthSq(path[next] - v.pos) < l2)
+    while (next + 1 < path.size() && lengthSq(path[next] - pos) < l2)
         ++next;
-    const bool last = next + 1 == path.size();
     Vec2 carrot = path[next];
-    if (next > 0 && lengthSq(path[next] - v.pos) >= l2) {
+    if (next > 0 && lengthSq(path[next] - pos) >= l2) {
         // Farthest point of segment A -> B on the circle |X - pos| = lookahead: |f + t d|^2 = l^2. Plain
         // +, *, / and sqrt (exactly rounded); simcore builds with -ffp-contract=off (GCC/Clang) and
         // /fp:precise (MSVC), so no fused multiply-adds change the result between platforms (ADR-0003).
         const Vec2 a = path[next - 1];
-        const Vec2 d = path[next] - a, f = a - v.pos;
+        const Vec2 d = path[next] - a, f = a - pos;
         const Scalar qa = dot(d, d), qb = Scalar(2) * dot(f, d), qc = dot(f, f) - l2;
         const Scalar disc = qb * qb - Scalar(4) * qa * qc;
         if (qa > 0 && disc >= 0) {
@@ -183,6 +235,79 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
             carrot = a + d * t;
         }
     }
+    return carrot;
+}
+
+namespace {
+// The point `window` metres along the path from path[i], backward (step -1) or forward (+1); the path's end
+// if it is shorter.
+Vec2 pointAlong(std::span<const Vec2> path, std::size_t i, int step, Scalar window) {
+    Vec2 at = path[i];
+    Scalar left = window;
+    while (step < 0 ? i > 0 : i + 1 < path.size()) {
+        const Vec2 to = path[step < 0 ? i - 1 : i + 1];
+        const Scalar seg = length(to - at);
+        if (seg >= left) return seg > 0 ? at + (to - at) * (left / seg) : at;
+        left -= seg;
+        at = to;
+        i = step < 0 ? i - 1 : i + 1;
+    }
+    return at;
+}
+} // namespace
+
+Scalar cornerRadius(std::span<const Vec2> path, std::size_t i, Scalar window) {
+    const Scalar none = std::numeric_limits<Scalar>::infinity();
+    if (i == 0 || i + 1 >= path.size()) return none; // the ends are not corners
+    const Vec2 in = path[i] - pointAlong(path, i, -1, window);
+    const Vec2 out = pointAlong(path, i, +1, window) - path[i];
+    const Scalar la = length(in), lb = length(out);
+    if (!(la > 0) || !(lb > 0)) return none;
+    const Vec2 u = in * (Scalar(1) / la), w = out * (Scalar(1) / lb);
+    const Scalar cr = std::abs(cross(u, w)), dt = dot(u, w);
+    if (cr == 0) return dt > 0 ? none : Scalar(0); // straight on, or doubling back
+    return std::min(la, lb) * (Scalar(1) + dt) / cr;
+}
+
+Scalar cornerSpeed(const ChassisParams& c, Scalar radius) {
+    const Scalar none = std::numeric_limits<Scalar>::infinity();
+    if (!chassisValid(c) || !(radius < none)) return none;
+    const Scalar r = std::max(radius, Scalar(0));
+    // 0 = no cornering limit (a chassis built by hand, #98): only a tank's turn rate is left.
+    const bool lateral = c.maxLateralAccel > 0;
+    if (c.minTurnRadius > 0) // wheeled: it cannot turn tighter than its radius anyway
+        return lateral ? std::sqrt(c.maxLateralAccel * std::max(r, c.minTurnRadius)) : none;
+    const Scalar byRate = c.turnRate * r;
+    return lateral ? std::min(std::sqrt(c.maxLateralAccel * r), byRate) : byRate;
+}
+
+Scalar cornerSpeedCap(Vec2 pos, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
+                      const CornerPlan& plan) {
+    Scalar cap = std::numeric_limits<Scalar>::infinity();
+    if (!chassisValid(c) || path.size() < 3 || next >= path.size()) return cap;
+    const auto lookahead = [&](Scalar speed) {
+        return std::max(plan.lookaheadMinM, plan.lookaheadS * speed);
+    };
+    const Scalar reach = c.maxSpeed * c.maxSpeed / (Scalar(2) * c.decel) + lookahead(c.maxSpeed);
+    Scalar s = length(path[next] - pos); // path distance to waypoint i
+    for (std::size_t i = next; i + 1 < path.size(); ++i) {
+        if (i > next) s += length(path[i] - path[i - 1]);
+        if (s > reach) break;
+        const Scalar vc = cornerSpeed(c, cornerRadius(path, i, plan.windowM));
+        if (!(vc < cap)) continue; // no limit here, or no lower than one nearer
+        // The vehicle starts to turn when its carrot rounds the corner, one look-ahead before the waypoint:
+        // that is where it must be down to vc.
+        const Scalar room = std::max(s - lookahead(vc), Scalar(0));
+        cap = std::min(cap, std::sqrt(vc * vc + Scalar(2) * c.decel * room));
+    }
+    return cap;
+}
+
+std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
+                       Scalar lookahead, Scalar arriveRadius, const CornerPlan* corners) {
+    if (next >= path.size()) return path.size();
+    const Vec2 carrot = pursuitCarrot(v.pos, path, next, lookahead);
+    const bool last = next + 1 == path.size();
     // Brake for the end of the path, not just for the carrot: cap the speed so the vehicle can still stop
     // within the path length left (to path[next], then along the rest), as stepVehicle() does for a goal.
     Scalar left = length(path[next] - v.pos);
@@ -193,7 +318,15 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
         capped.maxSpeed =
             std::min(c.maxSpeed,
                      std::sqrt(Scalar(2) * c.decel * std::max(left - arriveRadius * Scalar(0.5), Scalar(0))));
-    if (stepVehicle(v, capped, carrot, last, arriveRadius) && last) return path.size();
+    // vehicles.md 9.5 (rule V3): and slow for the corners ahead.
+    if (corners) capped.maxSpeed = std::min(capped.maxSpeed, cornerSpeedCap(v.pos, c, path, next, *corners));
+    // The vehicle stops on the carrot only when the carrot is the path's last point. On the last segment
+    // but still a look-ahead or more from its end, the carrot is a point on the way: steering at it as at
+    // any other carrot lets rule V2 (9.4) pull the vehicle onto the segment, and the cap above already
+    // brakes for the end. (Before #162 the whole last segment counted as "stop on the carrot", which braked
+    // for a point 6 m ahead and so held every vehicle to sqrt(2 x decel x 5.5 m) on its final leg.)
+    const bool stopOnCarrot = last && carrot == path[next];
+    if (stepVehicle(v, capped, carrot, stopOnCarrot, arriveRadius) && last) return path.size();
     return next;
 }
 

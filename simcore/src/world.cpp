@@ -204,6 +204,12 @@ static_assert(std::uint32_t(kMaxSquadSize) <= kMaxSoldiers);
 std::string worldConfigError(const WorldConfig& c) {
     if (!(std::isfinite(c.vehicleArriveRadius) && c.vehicleArriveRadius > 0))
         return "WorldConfig::vehicleArriveRadius must be finite and greater than 0";
+    if (!(std::isfinite(c.backoffM) && c.backoffM > 0))
+        return "WorldConfig::backoffM must be finite and greater than 0";
+    if (!(std::isfinite(c.cornerWindowM) && c.cornerWindowM > 0))
+        return "WorldConfig::cornerWindowM must be finite and greater than 0";
+    if (!(std::isfinite(c.standingSpeed) && c.standingSpeed >= 0))
+        return "WorldConfig::standingSpeed must be finite and not negative";
     if (c.data)
         for (const UnitDef& u : c.data->units) {
             if (u.size < 0 || u.size > kMaxSquadSize)
@@ -771,7 +777,21 @@ void World::stopSquad(std::uint32_t squadIndex) {
     s.pathTicket = 0;
     s.path.clear();
     s.pathNext = 0;
+    clearManoeuvre(s);
     holdGoals(squadIndex);
+}
+
+// vehicles.md 9.7, 9.11: a new order or a halt drops a manoeuvre under way and the count of blocks. Every
+// new path comes from an order (orderMove() is the one place a path is asked for), so the count also starts
+// again with each new path. The vehicle keeps its speed (negative if it was reversing); moveOne() brakes
+// that off.
+void World::clearManoeuvre(Squad& s) {
+    s.manoeuvre = VehicleManoeuvre::None;
+    s.manoeuvreDir = -1;
+    s.manoeuvreSide = 1;
+    s.manoeuvreLeft = 0;
+    s.manoeuvreLegs = 0;
+    s.backoffs = 0;
 }
 
 void World::holdGoals(std::uint32_t squadIndex) {
@@ -927,6 +947,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     s.pathTicket = 0;
     s.path.clear();
     s.pathNext = 0;
+    clearManoeuvre(s);
     const GameplayGrid& grid = *config_.grid;
     const Scalar half = kCellSizeM * Scalar(0.5);
     target.x = std::clamp(target.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
@@ -1491,16 +1512,103 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         // to it.
         if (pace) chassis->maxSpeed *= std::min(pace->speedMult, Scalar(1));
         VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
+        const VehicleState was = v;
         const bool pivoting = facing_[i] != 0;
-        if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
+        const bool onPath = s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0;
+        const auto lookahead = [&](Scalar speed) {
+            return std::max(config_.vehicleLookaheadMinM, speed * config_.vehicleLookaheadS);
+        };
+        // One tick of a manoeuvre leg (vehicles.md 9.6 steps 1-3 and 5; the guard below is step 4). A K-turn
+        // still follows its carrot: the leg ends once the carrot is reachable (the K-turn is done), or when
+        // its budget is used up. While ending the vehicle brakes, and at standstill it either starts the
+        // next leg the other way (a K-turn that is not done and has legs left) or goes back to normal
+        // driving. A back-off is one reverse leg with no "done" test.
+        VehicleManoeuvre leg = VehicleManoeuvre::None; // the kind of leg this tick ran, for the guard
+        const auto runLeg = [&] {
+            leg = s.manoeuvre;
+            bool done = false;
+            if (leg == VehicleManoeuvre::KTurn) {
+                std::size_t next = s.pathNext;
+                const Vec2 carrot = pursuitCarrot(v.pos, s.path, next, lookahead(v.speed));
+                s.pathNext = static_cast<std::uint32_t>(next);
+                done = carrotReachable(v, carrot, chassis->minTurnRadius);
+            }
+            const bool ending = done || !(s.manoeuvreLeft > 0);
+            s.manoeuvreLeft -= stepManoeuvre(v, *chassis, s.manoeuvreDir, s.manoeuvreSide, ending);
+            if (!ending || v.speed != 0) return;
+            if (leg == VehicleManoeuvre::KTurn && !done && s.manoeuvreLegs < config_.kturnMaxLegs) {
+                s.manoeuvreDir = static_cast<std::int8_t>(-s.manoeuvreDir);
+                ++s.manoeuvreLegs;
+                s.manoeuvreLeft = chassis->minTurnRadius;
+            } else {
+                // Done, or a back-off; or leg kturnMaxLegs is over and the wheeled turn plan takes over.
+                s.manoeuvre = VehicleManoeuvre::None;
+            }
+        };
+        bool drovePath = false; // normal driving along the path this tick
+        if (onPath && s.manoeuvre != VehicleManoeuvre::None) {
+            runLeg();
+        } else if (v.speed < 0) {
+            // A reverse leg dropped under way (Stop, a new order): only brake this tick. The plans below
+            // never see a negative speed.
+            stepManoeuvre(v, *chassis, -1, s.manoeuvreSide, true);
+        } else if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
             if (pivotVehicle(v, *chassis, {faceX_[i], faceY_[i]})) facing_[i] = 0;
-        } else if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
-            s.pathNext = static_cast<std::uint32_t>(
-                pursuePath(v, *chassis, s.path, s.pathNext,
-                           std::max(config_.vehicleLookaheadMinM, v.speed * config_.vehicleLookaheadS),
-                           config_.vehicleArriveRadius));
-        else
+        } else if (onPath) {
+            // vehicles.md 9.6 (rule V4): a wheeled vehicle that stands with its carrot well off the nose and
+            // inside its turning circle turns round with short legs at full lock, reversing first, instead
+            // of swinging a loop.
+            std::size_t next = s.pathNext;
+            const Vec2 carrot = pursuitCarrot(v.pos, s.path, next, lookahead(v.speed));
+            if (kturnStarts(v, *chassis, carrot, next + 1 == s.path.size(), config_.standingSpeed,
+                            config_.vehicleArriveRadius)) {
+                v.speed = 0;
+                s.manoeuvre = VehicleManoeuvre::KTurn;
+                s.manoeuvreDir = -1;
+                s.manoeuvreSide = manoeuvreSide(v, carrot);
+                s.manoeuvreLeft = chassis->minTurnRadius;
+                s.manoeuvreLegs = 1;
+                runLeg();
+            } else {
+                drovePath = true;
+                const CornerPlan corners{.windowM = config_.cornerWindowM,
+                                         .lookaheadMinM = config_.vehicleLookaheadMinM,
+                                         .lookaheadS = config_.vehicleLookaheadS};
+                // A vehicle under way whose carrot calls for a K-turn brakes to a stand first (the K-turn
+                // starts there) instead of swinging its loop through whatever is beside the path.
+                if (kturnWanted(v, *chassis, carrot, next + 1 == s.path.size(), config_.vehicleArriveRadius))
+                    chassis->maxSpeed = 0;
+                s.pathNext =
+                    static_cast<std::uint32_t>(pursuePath(v, *chassis, s.path, s.pathNext, lookahead(v.speed),
+                                                          config_.vehicleArriveRadius, &corners));
+            }
+        } else {
             stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
+        }
+        // vehicles.md 9.7, the guard (#547): on a grid no step takes a vehicle from a cell it can enter into
+        // one it cannot (or off the map). The step is undone, position and heading, and the vehicle stands.
+        // A vehicle that already stands in such a cell (spawned there, or the cell changed under it) moves
+        // freely, so it can drive out.
+        bool blocked = false; // a block that counts toward maxBackoffs
+        if (config_.grid) {
+            const Mobility m = mobilityOf(i);
+            if (!enterable(cellOf(v.pos), m) && enterable(cellOf(was.pos), m)) {
+                v = {was.pos, was.heading, 0};
+                if (leg != VehicleManoeuvre::None) {
+                    // The leg is over. A K-turn leg's block counts (9.6 step 4), so a boxed-in vehicle fails
+                    // its move instead of shunting for ever; a back-off's block was counted when it started.
+                    s.manoeuvreLeft = 0;
+                    blocked = leg == VehicleManoeuvre::KTurn;
+                } else if (drovePath) {
+                    blocked = true;
+                } else {
+                    // Not following a path (holding its rest point, a Face pivot, braking): it stands here
+                    // now, so it does not push at the same cell every tick.
+                    goalX_[i] = was.pos.x;
+                    goalY_[i] = was.pos.y;
+                }
+            }
+        }
         posX_[i] = v.pos.x;
         posY_[i] = v.pos.y;
         headX_[i] = v.heading.x;
@@ -1512,6 +1620,24 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
             const Vec2 rest = restPoint(i);
             goalX_[i] = rest.x;
             goalY_[i] = rest.y;
+        }
+        if (blocked) {
+            // 9.7: every block on this path counts. Past maxBackoffs the move fails (the squad halts where
+            // it stands, MoveFailed). Else, from normal driving, the vehicle backs off: one reverse leg, a
+            // wheeled one swinging its nose toward the side its carrot is on. (A blocked K-turn leg just
+            // ends; the K-turn goes on with its next leg.)
+            ++s.backoffs; // at most maxBackoffs + 1: the move fails there
+            if (s.backoffs > config_.maxBackoffs || !(chassis->manoeuvreSpeed > 0))
+                return failMove(squadOf_[i]);
+            if (drovePath) {
+                std::size_t next = s.pathNext;
+                const Vec2 carrot = pursuitCarrot(was.pos, s.path, next, lookahead(was.speed));
+                s.manoeuvre = VehicleManoeuvre::BackOff;
+                s.manoeuvreDir = -1;
+                s.manoeuvreSide = manoeuvreSide(was, carrot);
+                s.manoeuvreLeft = config_.backoffM;
+                s.manoeuvreLegs = 1;
+            }
         }
         return;
     }
@@ -2397,6 +2523,15 @@ std::uint64_t World::stateHash() const {
             }
         }
         paths_->hashInto(h);
+        // Vehicle manoeuvres (#547, #162, vehicles.md 9.8) happen only on a path, so only with a grid.
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.manoeuvre));
+            h.add(static_cast<std::uint8_t>(s.manoeuvreDir));
+            h.add(static_cast<std::uint8_t>(s.manoeuvreSide));
+            h.add(s.manoeuvreLeft);
+            h.add(s.manoeuvreLegs);
+            h.add(s.backoffs);
+        }
         // Taking cover (#173) happens only on a grid, so gridless worlds keep their hashes.
         for (std::size_t i = 0; i < posX_.size(); ++i) {
             h.add(hasCover_[i]);

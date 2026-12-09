@@ -31,7 +31,7 @@ namespace simcore {
 // 5: Squad::slotOrder (#420); 6: infantry transport state (#400); 7: Commander ride state (#401);
 // 8: breach state, charge and breach lists, the per-victim hit weapon (#448); 9: Commander breach state
 // (#449); 10: missiles in flight (#384); 11: smoke reflexes (#385).
-inline constexpr std::uint32_t kSnapshotVersion = 11;
+inline constexpr std::uint32_t kSnapshotVersion = 12;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

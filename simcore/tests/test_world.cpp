@@ -275,6 +275,12 @@ TEST_CASE("world #96: worldConfigError names what it refuses, and accepts the ed
         SUBCASE("lateral limit infinite (#98)") {
             c.maxLateralAccel = kInf;
         }
+        SUBCASE("negative manoeuvre speed (#162)") {
+            c.manoeuvreSpeed = -2;
+        }
+        SUBCASE("manoeuvre speed NaN (#162)") {
+            c.manoeuvreSpeed = kNaN;
+        }
         refused({.data = &t}, "unit 'probe': its mobility has no usable chassis");
     }
     SUBCASE("a chassis row no unit drives is not judged") {
