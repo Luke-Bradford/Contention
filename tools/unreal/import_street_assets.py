@@ -2,6 +2,9 @@
 
 Run headless from the repo root, after setup_street_map.py has built the level:
   set CONTENTION_STREET_ASSETS=D:/build/462-assets        (the folder with manifest.json; this is the default)
+  set CONTENTION_STREET_MANIFEST=manifest_fragment.json   (optional: the manifest's file name in that folder, default
+                                                           manifest.json; a hand-over such as D:/build/assets-r4 is read
+                                                           in place, only the assets it lists are touched)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended
       -script="<repo>/tools/unreal/import_street_assets.py"
 
@@ -63,6 +66,7 @@ import street_layers  # noqa: E402  (this folder: an asset's layers manifest, it
 import street_manifest  # noqa: E402  (this folder: the manifest's format and checks)
 
 SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/build/462-assets")
+MANIFEST_FILE = os.environ.get("CONTENTION_STREET_MANIFEST", "manifest.json")
 ASSET_ROOT = "/Game/Environment/Street/Assets"
 MAP_PATH = "/Game/Maps/Street"
 NANITE_TRIANGLES = 20000   # above this a mesh is a Nanite mesh (the first panel block is 398 thousand)
@@ -121,7 +125,9 @@ def build_material(asset, folder, textures):
     if eal.does_asset_exist(f"{folder}/{name}"):
         eal.delete_asset(f"{folder}/{name}")
     mat = assets.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
-    level_rig.setp(mat, used_with_nanite=True)
+    # Instanced-mesh usage too: the rubble kit (#574) is placed as instanced meshes (street_debris.py); without the flag
+    # the game draws the default material on them.
+    level_rig.setp(mat, used_with_nanite=True, used_with_instanced_static_meshes=True)
     rows = {"y": 0}
 
     def node(cls, x, **props):
@@ -287,7 +293,7 @@ def main():
     if REMATERIAL not in ("0", "1"):
         raise SystemExit(f"CONTENTION_STREET_REMATERIAL={REMATERIAL!r}: expected 0 or 1")
     try:
-        manifest, warnings = street_manifest.load(SOURCE)
+        manifest, warnings = street_manifest.load(SOURCE, MANIFEST_FILE)
         # Every layers manifest, and every CC0 file it names, is checked here: before the first long import.
         layers = {a["id"]: street_layers.load(a["layers_manifest"]) for a in manifest
                   if a["layers_manifest"] is not None and MATERIALS == "layers"}

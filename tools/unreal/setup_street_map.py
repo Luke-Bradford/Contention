@@ -23,9 +23,10 @@ Run headless from the repo root (CONTENTION_CC0 = the ambientCG folder that tool
   set CONTENTION_CC0=D:/Tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/setup_street_map.py" -unattended
 then shoot it with tools/unreal/run_street_shots.ps1.
-  CONTENTION_STREET_DEBRIS  "1": rebuild only the debris (#557: street_debris.py; needs Saved/Debris from
-                            street_debris_meshes.py in Blender): its decal and mesh assets, and the level's debris
-                            actors (tag StreetDebris), in the level as it stands. A full run builds it too. Default "0".
+  CONTENTION_STREET_DEBRIS  "1": rebuild only the debris (#557, #574: street_debris.py; needs the rubble kit imported by
+                            import_street_assets.py from D:/build/assets-r4): the level's debris actors (tag
+                            StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
+                            and says so when it is not. Default "0".
   CONTENTION_STREET_GROUND  "1": rebuild only the ground (T_StreetMasks and the road, yard-ground and pavement
                             materials), in place. The level is not opened, so the buildings that
                             import_street_assets.py placed stay. It does not move the trees off a changed PATHS:
@@ -53,7 +54,7 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
-import street_debris  # noqa: E402  (this folder: the debris decals and instanced meshes of #557)
+import street_debris  # noqa: E402  (this folder: the debris's instanced rubble-kit meshes, #557 and #574)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
 import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
@@ -270,7 +271,6 @@ if GROUND_ONLY not in ("0", "1"):
 # on the road, the corner house's feet.
 DEBRIS_DAMAGE = [(-22.0, 64.0, 14.0, 0.45), (-8.2, 37.0, 9.0, 0.6), (1.5, 33.0, 7.0, 0.5), (0.5, 93.0, 7.0, 0.5),
                  (19.0, 36.0, 10.0, 0.5), (19.0, 12.0, 8.0, 0.4)]
-DEBRIS_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Saved", "Debris")
 DEBRIS_ONLY = os.environ.get("CONTENTION_STREET_DEBRIS", "0")
 if DEBRIS_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_DEBRIS={DEBRIS_ONLY!r}: expected 0 or 1")
@@ -758,19 +758,19 @@ def build_materials():
 
 
 def build_debris():
-    """The debris of #557 (street_debris.py) in the open level: its texture, materials and meshes (re-imported, in
-    place), then the decals and instanced pieces. Every actor of an earlier build is removed first."""
-    texture = street_debris.import_texture(
-        street_debris.debris_texture(os.path.join(os.path.dirname(DEBRIS_SRC), "Street")), STREET_DIR, assets)
-    decal = street_debris.build_decal_material(STREET_DIR, assets, texture)
-    concrete = street_debris.build_piece_material(
-        STREET_DIR, assets, texture_set, "concrete", {"set": "Concrete034", "tile": 0.6, "tint": (0.62, 0.61, 0.58)})
-    brick = street_debris.build_piece_material(
-        STREET_DIR, assets, texture_set, "brick", {"set": "Bricks106A", "tile": 0.5, "tint": (0.62, 0.52, 0.5)})
-    meshes = street_debris.import_meshes(os.path.abspath(DEBRIS_SRC), assets, concrete, brick)
+    """The debris (#557, kit of #574; street_debris.py) in the open level: instanced meshes of the rubble kit imported by
+    import_street_assets.py. Every actor of an earlier build is removed first. Returns False, having changed nothing,
+    when the kit is not imported."""
+    meshes = street_debris.load_kit()
+    if meshes is None:
+        print("CONTENTION street debris NOT built: the rubble kit is not imported. Run import_street_assets.py with "
+              "CONTENTION_STREET_ASSETS=D:/build/assets-r4 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this "
+              "script with CONTENTION_STREET_DEBRIS=1")
+        return False
     removed = street_debris.remove_old()
     print(f"CONTENTION street debris: removed {removed} earlier actors")
-    street_debris.spawn_all(meshes, decal, debris_lines(), DEBRIS_DAMAGE)
+    street_debris.spawn_all(meshes, debris_lines(), DEBRIS_DAMAGE)
+    return True
 
 
 if DEBRIS_ONLY == "1":
@@ -779,7 +779,8 @@ if DEBRIS_ONLY == "1":
         raise SystemExit(f"CONTENTION_STREET_DEBRIS=1 needs {MAP_PATH}: run without it first. Nothing was changed.")
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(MAP_PATH):
         raise SystemExit(f"cannot load {MAP_PATH}")
-    build_debris()
+    if not build_debris():
+        raise SystemExit("CONTENTION_STREET_DEBRIS=1: the rubble kit is not imported. Nothing was changed.")
     level_rig.save_level(MAP_PATH)
     print("CONTENTION street debris rebuilt in place (the rest of the level was not touched)")
 elif GROUND_ONLY == "1":

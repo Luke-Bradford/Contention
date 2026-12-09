@@ -1,6 +1,7 @@
 """Where the look-dev street's debris lies (#557): the strips of broken concrete, brick, glass and litter along the kerbs,
 at the feet of walls and under damaged facades, thicker near damage. Plain Python, no Unreal, so the rules have tests
-(test_street_debris_plan.py); street_debris.py turns the plan into decals and instanced meshes.
+(test_street_debris_plan.py); street_debris.py turns the plan into instanced meshes of the rubble kit (#574: spill under each strip, heaps and stock
+pieces on the pieces).
 
 Everything is in metres on the street's own axes (x east, y north) with z up. Inputs:
   lines   (x0, y0, x1, y1, nx, ny, z, kind): a line the debris lies along, the unit normal of the side it lies on and
@@ -26,7 +27,20 @@ MAX_PIECES = 4000
 STRIP_WIDTH = (0.9, 3.0)
 GAP_SHARE = 0.55   # a strip where the density is 0 is left out with this chance: the line is broken, not continuous
 PIECE_RATE = 3.0   # a multiplier on the kinds' per_m: the first pass (1.6) left the street bare from the RTS camera
-PILE_FROM = 0.6   # a piece placed where the density is at least this is a pile (a cluster mesh), not a single chunk
+PILE_FROM = 0.6   # a piece placed where the density is at least this is a heap (a cluster mesh), not a single chunk
+# Heap sizes (#574), by the density where one lies: (name, smallest density, share of the heaps at or above that density
+# that take this size), largest first; the last entry is the fallback. A large heap is 6 m across: only the hardest-hit
+# ground has one.
+HEAP_SIZES = (("large", 0.75, 0.30), ("medium", 0.55, 0.60), ("small", 0.0, 1.0))
+HEAP_SCALE = (0.8, 1.25)
+HEAP_RADIUS_M = {"small": 1.1, "medium": 1.9, "large": 3.0}   # about half the kit's heaps' long side
+HEAP_GAP = 0.8      # two heaps' centres are at least this share of their radii apart
+PILE_SHARE = 0.4   # of the pieces placed at or above PILE_FROM, the share that is a heap
+PIECE_SCALE = (0.7, 1.5)   # a single piece of the kit's stock
+# The flat spill laid under each strip (the kit's rubble_spill is 3.51 x 1.98 m): its scale along and across the strip.
+SPILL_SIZE_M = (3.51, 1.98)
+SPILL_ALONG = (0.85, 1.3)
+SPILL_ACROSS = (0.6, 1.5)
 
 
 class PlanError(ValueError):
@@ -71,8 +85,24 @@ def density(x, y, base, damage):
     return min(1.0, d)
 
 
+def heap_size(d, roll):
+    """The heap size ("small", "medium" or "large") for a heap at density d (0..1) and a dice roll in 0..1."""
+    for name, from_density, share in HEAP_SIZES:
+        if d >= from_density and roll < share:
+            return name
+    return HEAP_SIZES[-1][0]
+
+
+def spill_scale(strip):
+    """(along, across): the scale of the kit's spill mesh laid on a strip of strips(), so it covers the strip's length
+    and width within a range that keeps it a spill and not a stretched sheet."""
+    along = min(SPILL_ALONG[1], max(SPILL_ALONG[0], strip["length"] / SPILL_SIZE_M[0]))
+    across = min(SPILL_ACROSS[1], max(SPILL_ACROSS[0], strip["width"] / SPILL_SIZE_M[1]))
+    return along, across
+
+
 def strips(lines, damage, seed=557):
-    """Decal strips: [{"x", "y", "yaw_deg", "length", "width", "z", "density"}], centred on each line's debris side,
+    """Strips of spill: [{"x", "y", "yaw_deg", "length", "width", "z", "density"}], centred on each line's debris side,
     their long axis along the line. Raises PlanError when there would be more than MAX_STRIPS."""
     lines, damage = check(lines, damage)
     rng = random.Random(seed)
@@ -95,17 +125,19 @@ def strips(lines, damage, seed=557):
                         "length": k["strip_m"] * rng.uniform(0.95, 1.25), "width": width, "z": z, "density": d,
                         "across": (nx, ny)})
     if len(out) > MAX_STRIPS:
-        raise PlanError(f"{len(out)} decal strips: at most {MAX_STRIPS}")
+        raise PlanError(f"{len(out)} spill strips: at most {MAX_STRIPS}")
     return out
 
 
 def pieces(lines, damage, seed=5571):
-    """Scattered meshes: [{"x", "y", "z", "yaw_deg", "pitch_deg", "roll_deg", "scale", "pile", "kind", "u"}], where u is
-    0..1 (a pick of which mesh of the kind: the caller maps it). Dense near damage; a few big ones under it.
+    """Scattered meshes: [{"x", "y", "z", "yaw_deg", "pitch_deg", "roll_deg", "scale", "pile", "heap", "kind", "u"}],
+    where u is 0..1 (a pick of which mesh of the kind: the caller maps it) and heap is a pile's size ("small",
+    "medium", "large": heap_size), None for a single piece. Dense near damage; heaps keep clear of each other.
     Raises PlanError when there would be more than MAX_PIECES."""
     lines, damage = check(lines, damage)
     rng = random.Random(seed)
     out = []
+    heaps = []   # (x, y, radius) of the heaps placed so far
     for x0, y0, x1, y1, nx, ny, z, kind in lines:
         k = KINDS[kind]
         length = math.hypot(x1 - x0, y1 - y0)
@@ -119,12 +151,21 @@ def pieces(lines, damage, seed=5571):
             if rng.random() >= min(1.0, k["per_m"] * 0.5 * PIECE_RATE * d * d):
                 continue
             reach = k["reach"][0] + (k["reach"][1] - k["reach"][0]) * rng.random() ** 1.5
-            pile = d >= PILE_FROM and rng.random() < 0.35
-            big = 1.0 + 0.8 * max(0.0, d - 0.5)
-            out.append({"x": px + nx * reach, "y": py + ny * reach, "z": z, "kind": kind,
+            pile = d >= PILE_FROM and rng.random() < PILE_SHARE
+            heap = heap_size(d, rng.random()) if pile else None
+            scale = rng.uniform(*HEAP_SCALE) if pile else rng.uniform(*PIECE_SCALE)
+            x, y = px + nx * reach, py + ny * reach
+            if heap is not None:
+                # A heap is metres across: one that would sit on another becomes a single piece.
+                radius = HEAP_RADIUS_M[heap] * scale
+                if any(math.hypot(x - hx, y - hy) < (radius + hr) * HEAP_GAP for hx, hy, hr in heaps):
+                    pile, heap, scale = False, None, rng.uniform(*PIECE_SCALE)
+                else:
+                    heaps.append((x, y, radius))
+            out.append({"x": x, "y": y, "z": z, "kind": kind,
                         "yaw_deg": rng.uniform(0.0, 360.0), "pitch_deg": rng.uniform(-8.0, 8.0),
-                        "roll_deg": rng.uniform(-8.0, 8.0), "scale": rng.uniform(0.7, 1.5) * (big if pile else 1.0),
-                        "pile": pile, "u": rng.random()})
+                        "roll_deg": rng.uniform(-8.0, 8.0), "scale": scale,
+                        "pile": pile, "heap": heap, "u": rng.random()})
     if len(out) > MAX_PIECES:
         raise PlanError(f"{len(out)} pieces: at most {MAX_PIECES}")
     return out

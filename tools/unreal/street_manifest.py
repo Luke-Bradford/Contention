@@ -205,9 +205,16 @@ def checksum_warnings(root, asset):
     return warnings
 
 
-def load(root):
-    """(assets, warnings) for the manifest in folder `root`. Raises ManifestError."""
-    path = os.path.join(root, "manifest.json")
+FILE_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*\.json$")
+
+
+def load(root, file_name="manifest.json"):
+    """(assets, warnings) for the manifest `file_name` (a plain file name, default manifest.json) in folder `root`.
+    Raises ManifestError. A folder handed over as a fragment (assets-r4's manifest_fragment.json) is read in place
+    through the name, without a copy of it called manifest.json."""
+    if not isinstance(file_name, str) or not FILE_NAME.match(file_name):
+        raise ManifestError(f"manifest file name {file_name!r}: expected a plain name ending in .json")
+    path = os.path.join(root, file_name)
     try:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
