@@ -165,7 +165,7 @@ and wears its baked hand-off textures.
 | Asset | Triangles | Masks | Mask bake | Texture bake |
 | --- | --- | --- | --- | --- |
 | barrier | 2,400 | 2K | 260 s | 96 s |
-| yard wall, 11 panels | 38,000 to 47,000 | 2K | 120 to 195 s | 33 to 79 s |
+| yard wall, 11 panels | 28,000 to 36,000 (first version, with pads: 38,000 to 47,000, timed here) | 2K | 120 to 195 s | 33 to 79 s |
 | mesh fence, 8 bays | 36,800 | 2K | 65 to 89 s | 63 s |
 
 The mesh fence's unwrap takes 100 to 120 s (one rectangle per wire face); everything else unwraps in under a
