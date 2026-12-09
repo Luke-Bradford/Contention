@@ -61,19 +61,27 @@ STREET_LOOK = {
     # layer (the sky is the dome below, SKY) and, past the fog cutoff, no fog. With the first increment's 3.5 the
     # scene sat under the rig's exposure floor (EV -4): the frame was two stops dark and the bias did nothing
     # (r.ExposureOffset 1.5 on that frame brought 25 of 32 metrics in), so the lights went up into the exposure range.
-    "sun_lux": 0.6, "sun_shadow_amount": 0.25, "sun_colour": (0.90, 0.94, 1.0),
-    "sky_light_intensity": 100.0,
+    "sun_lux": 1.5, "sun_shadow_amount": 0.25, "sun_colour": (0.90, 0.94, 1.0),
+    "sky_light_intensity": 250.0,
     # The bare atmosphere is a blue sky: tinted back to the grey of a cloud deck.
     "sky_light_colour": (1.0, 0.89, 0.71),
     # No volumetric clouds; the atmosphere stays for the sky light, with its aerial perspective turned down (over the
     # dome's kilometres it painted everything white).
     "clouds": False, "aerial_perspective_scale": 0.05,
     # Haze that greys the far end of the street and lifts the blacks with distance: a thin deep layer.
-    "fog_density": 0.003, "fog_falloff": 0.12, "fog_inscatter": (0.70, 0.84, 1.05), "fog_start_cm": 1500.0,
+    "fog_density": 0.003, "fog_falloff": 0.12, "fog_inscatter": (1.75, 2.1, 2.6), "fog_start_cm": 1500.0,
     # No fog on the dome itself (it is past the cutoff, and fades to the fog's colour at its horizon by its own
     # material): fogged like the ground, the deck's lowest ten degrees, all an oblique camera sees of it, were blank.
     "fog_cutoff_m": 6000.0,
-    "exposure_bias": -0.5,
+    # Sun, sky light and fog were raised together by 2.5 (their ratios kept) when dimming the fog had put the scene
+    # back under the exposure floor: there the bias does nothing. Keep the scene's light inside the EV range.
+    # KNOWN PROBLEM (#507): auto exposure is not a control on this level. The sky dome is drawn in screen brightness
+    # (it divides by the exposure), so it holds its share of the metered average fixed whatever the exposure does, and
+    # the meter runs away to a limit and sits there: this bias at -0.35, -0.52 and -0.6 gave byte-identical frames,
+    # and so did an exposure floor and ceiling set to the same value. What does answer, in proportion, is the
+    # console's r.ExposureOffset, so the street's exposure is set by run_street_shots.ps1 (-ExposureOffset) until the
+    # level can carry a fixed exposure itself. Without that offset the level plays about a third of a stop bright.
+    "exposure_bias": -0.6,
     "saturation": 0.62, "contrast": 1.0, "gain": (0.96, 1.0, 1.06), "vignette": 0.35, "bloom": 0.1,
     # Second fog layer: the first is a thin deep haze, this one a dense low mist that sits in the hollows and at the
     # feet of the tree lines, so each belt of the backdrop is a step paler than the one before it.
@@ -86,7 +94,7 @@ STREET_LOOK = {
 # takes over. Set by measurement against the concept's far zone (grade_compare.py).
 SKY = {
     "radius_m": 8000.0,
-    "dark": (0.125, 0.15, 0.20), "light": (0.335, 0.41, 0.53), "horizon": (0.27, 0.335, 0.44),
+    "dark": (0.125, 0.15, 0.20), "light": (0.52, 0.63, 0.80), "horizon": (0.27, 0.335, 0.44),
     "horizon_k": 14.0,     # how fast the deck gives way to the horizon colour with elevation (higher = lower band)
     "scale": (0.45, 0.12),  # texture repeats per unit of projected deck: cloud cells, and the large masses over them
 }
@@ -106,26 +114,29 @@ HILLS = [
     (1800, 800, 1200, 1700, 40), (-1900, 600, 1300, 1900, 35), (0, -1900, 2600, 900, 35),
 ]
 BELTS = [
-    (-320, 228, 320, 236, 30, 120, 1.0),
-    (-560, 345, 560, 330, 45, 160, 1.2),
-    (-900, 540, 900, 560, 60, 220, 1.4),
-    (-1500, 900, 1500, 880, 90, 260, 1.8),
-    (-185, -110, -200, 330, 22, 60, 1.0), (190, -110, 205, 330, 22, 60, 1.0),
-    (-400, -150, -420, 540, 40, 70, 1.3), (410, -150, 425, 540, 40, 70, 1.3),
-    (-420, -170, 420, -180, 30, 70, 1.1),
+    (-320, 228, 320, 236, 30, 180, 1.0),
+    (-560, 345, 560, 330, 45, 240, 1.2),
+    (-900, 540, 900, 560, 60, 320, 1.4),
+    (-1500, 900, 1500, 880, 90, 360, 1.8),
+    (-185, -110, -200, 330, 22, 90, 1.0), (190, -110, 205, 330, 22, 90, 1.0),
+    (-400, -150, -420, 540, 40, 100, 1.3), (410, -150, 425, 540, 40, 100, 1.3),
+    (-420, -170, 420, -180, 30, 100, 1.1),
 ]
-ROWS = [(-11.8, -55, 175, 11.0, 0.25), (9.8, -55, 175, 11.0, 0.25)]  # the west row stands behind the yard wall
+BELT_COPSE = 14  # trees to a copse in a belt, about
+# The west row stands behind the yard wall; the east row just outside the 3 m the placement keeps clear of a pavement
+# (at 9.8 m it stood inside that margin, and not one of its trees was placed).
+ROWS = [(-11.8, -55, 175, 11.0, 0.15), (10.6, -55, 175, 11.0, 0.15)]
 CLUMPS = [(-75, -55, -14, 175, 12), (14, -55, 85, 175, 12)]
 CLUMP = {"trees": (3, 6), "radius": 7.0, "undergrowth": (5, 9), "undergrowth_radius": 10.0}
 # Ground this script keeps bare (x0, y0, x1, y1): an asset's debris lies there. The first panel block's fallen corner
 # spills a rubble heap south-east of its footprint (the pipeline's panel_block_a, second version).
 KEEP_CLEAR = [(-34.0, 54.0, -9.5, 74.0)]
 CONTACT = {"weed_spacing": 0.9, "weed_share": 0.45, "weed_out": 0.3, "skirt_spacing": 5.0, "skirt_size": (2.5, 4.0)}
-# The upright trees of the set. Not the birches, the first lime or the willow: their trunks lean a long way (the
-# crown sits 1.2 to 1.7 m off the foot of a 9 m tree), and stood in a row they read as fallen. Not the oaks: theirs
+# The upright trees of the set. Not the birches, the limes or the willow: their trunks lean a long way (the crown
+# sits 1.1 to 1.7 m off the foot of a 9 to 11 m tree), and stood in a row they read as fallen. Not the oaks: theirs
 # keep clumps of dry leaves, which read as blocks this close.
-BARE_TREES = ["tree_hornbeam_0", "tree_hornbeam_1", "tree_lime_1", "tree_alder_0"]
-SNAGS = ["snag_0", "snag_1"]  # dead trunks: one tree in ten
+BARE_TREES = ["tree_hornbeam_0", "tree_hornbeam_1", "tree_alder_0"]
+SNAGS = ["snag_0", "snag_1"]  # dead trunks: one tree in ten of the far belts (scaled up for the street they are posts)
 # Street trees are old and tall beside nine storeys; the set's trees are 7.5 to 11 m, made for a farm.
 STREET_TREE_SCALE = (1.6, 2.2)
 SHRUBS = ["shrub_0", "shrub_1", "shrub_2", "bracken_0", "bracken_1"]
@@ -135,9 +146,8 @@ DRESSING_MESHES = "/Game/Environment/Dressing/Meshes"
 
 # Surfaces: ambientCG set, metres per repeat, tint (multiplies the scan's colour), lowest roughness (the scan's
 # roughness spans this..1: lower = wetter), and how the texture is projected.
-# (The road, "asphalt", and the yard ground, "verge", are street_ground.py's blended materials.)
+# (The road, "asphalt", the yard ground, "verge", and the "pavement" are street_ground.py's blended materials.)
 SURFACES = {
-    "pavement": {"set": "Concrete034", "tile": 3.0, "tint": (0.62, 0.62, 0.61), "rough": 0.45, "triplanar": True},
     # Kerb stones: an older, darker, damper concrete than the paving slabs.
     "kerb": {"set": "Concrete046", "tile": 1.7, "tint": (0.50, 0.50, 0.47), "rough": 0.4, "triplanar": True},
     "panel": {"set": "Concrete047A", "tile": 3.0, "tint": (0.60, 0.59, 0.56), "rough": 0.7, "triplanar": True},
@@ -153,21 +163,48 @@ SURFACES = {
 # the verge so nothing z-fights.
 ROAD_HALF = 4.5
 PAVE = 2.5
-KERB = 0.14
-ROAD_TOP = 0.03  # the road's surface above the verge
+# Levels, metres above the verge's soil (z = 0). The carriageway lies BELOW the ground beside it, as a road does: the
+# pavements are all but flush with the verge and the kerb's face drops 15 cm to the road. (With the road and the
+# pavements standing proud of the verge, the street read as a raised slab between two pale bands.)
+KERB = 0.02       # the pavements' surface
+ROAD_TOP = -0.13  # the road's surface
+ROAD_MID_Y, ROAD_LENGTH = 60.0, 240.0
+VERGE_HALF = 350.0                                    # the verge reaches this far from (0, ROAD_MID_Y)
+# The side street: centre line, width, where it ends, and how far from its centre line no tree may stand.
+SIDE_STREET = {"y": 120.0, "width": 7.0, "east": 80.0, "clear": 7.0}
 # Kerb stones: width, length and height of one (metres), set 2 cm proud of the pavement along both edges of the road.
-# A worn kerb line: every stone sinks and leans a little; some are gone, some lie knocked into the road.
+# A worn kerb line: every stone sinks and leans a little; one in ten is gone and one in twenty lies knocked into
+# the road. (Plain blocks: a bevelled kerb is a mesh for the asset pipeline, not for this script.)
 KERB_STONE = (0.15, 1.0, 0.32)
-KERBS = {"proud": 0.02, "sink": 0.03, "yaw_deg": 1.5, "lean_deg": 2.5, "missing": 0.04, "knocked": 0.03}
-PAVE_X = ROAD_HALF + KERB_STONE[0] + (PAVE - KERB_STONE[0]) / 2  # centre line of a pavement's slabs
+KERBS = {"proud": 0.02, "sink": 0.03, "yaw_deg": 1.5, "lean_deg": 2.5, "missing": 0.10, "knocked": 0.05}
+_SIDE_S = SIDE_STREET["y"] - SIDE_STREET["width"] / 2   # the side street's south and north edges
+_SIDE_N = SIDE_STREET["y"] + SIDE_STREET["width"] / 2
+_ROAD_S, _ROAD_N = ROAD_MID_Y - ROAD_LENGTH / 2, ROAD_MID_Y + ROAD_LENGTH / 2
+_VERGE_S, _VERGE_N = ROAD_MID_Y - VERGE_HALF, ROAD_MID_Y + VERGE_HALF
+
+
+def _slab(surface, x0, x1, y0, y1, top):
+    """A ground slab from its edges and the level of its top (it goes a metre down)."""
+    return (surface, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, 1.0 + top, -1.0)
+
+
 BOXES = [
-    ("verge", 0, 60, 700, 700, 1.0, -1.0),
-    ("asphalt", 0, 60, 2 * ROAD_HALF, 240, 1.0 + ROAD_TOP, -1.0),
-    # The pavements start behind the kerb stones (KERBS below), which stand between them and the road.
-    ("pavement", -PAVE_X, 60, PAVE - KERB_STONE[0], 240, 1.0 + KERB, -1.0),
-    ("pavement", PAVE_X, 60, PAVE - KERB_STONE[0], 240, 1.0 + KERB, -1.0),
+    _slab("asphalt", -ROAD_HALF, ROAD_HALF, _ROAD_S, _ROAD_N, ROAD_TOP),
     # Side street to the east at the far end (the concept's road bends away behind the corner house).
-    ("asphalt", 40, 120, 80, 7, 1.0 + ROAD_TOP, -1.0),
+    _slab("asphalt", ROAD_HALF, SIDE_STREET["east"], _SIDE_S, _SIDE_N, ROAD_TOP),
+    # The pavements start behind the kerb stones (KERBS above), which stand between them and the road; the east one
+    # breaks for the side street.
+    _slab("pavement", -(ROAD_HALF + PAVE), -(ROAD_HALF + KERB_STONE[0]), _ROAD_S, _ROAD_N, KERB),
+    _slab("pavement", ROAD_HALF + KERB_STONE[0], ROAD_HALF + PAVE, _ROAD_S, _SIDE_S, KERB),
+    _slab("pavement", ROAD_HALF + KERB_STONE[0], ROAD_HALF + PAVE, _SIDE_N, _ROAD_N, KERB),
+    # The verge, in pieces round the sunken road and side street: west of the road, east of it south and north of
+    # the side street, beyond the side street's end, and across the road's line beyond both its ends.
+    _slab("verge", -VERGE_HALF, -ROAD_HALF, _VERGE_S, _VERGE_N, 0.0),
+    _slab("verge", ROAD_HALF, VERGE_HALF, _VERGE_S, _SIDE_S, 0.0),
+    _slab("verge", ROAD_HALF, VERGE_HALF, _SIDE_N, _VERGE_N, 0.0),
+    _slab("verge", SIDE_STREET["east"], VERGE_HALF, _SIDE_S, _SIDE_N, 0.0),
+    _slab("verge", -ROAD_HALF, ROAD_HALF, _VERGE_S, _ROAD_S, 0.0),
+    _slab("verge", -ROAD_HALF, ROAD_HALF, _ROAD_N, _VERGE_N, 0.0),
     # Precast yard wall along the west pavement, with a gap where a panel has gone.
     ("wall", -8.2, 12, 0.18, 44, 2.3, 0.0),
     ("wall", -8.2, 62, 0.18, 44, 2.3, 0.0),
@@ -180,8 +217,10 @@ BOXES = [
 ]
 # Stand-ins by BOXES index -> the asset id that will replace them (the asset manifest of the Blender pipeline names
 # its assets the same; the roof goes with the house).
-STAND_INS = {7: "panel_block_a", 8: "panel_block_b", 9: "corner_house", 10: "corner_house"}
-for _i, _surface in ((7, "panel"), (8, "panel"), (9, "plaster"), (10, "roof")):
+# They are the last four of BOXES.
+STAND_INS = {len(BOXES) - 4 + _n: _id
+             for _n, _id in enumerate(("panel_block_a", "panel_block_b", "corner_house", "corner_house"))}
+for _i, _surface in zip(sorted(STAND_INS), ("panel", "panel", "plaster", "roof")):
     if BOXES[_i][0] != _surface:
         raise SystemExit(f"STAND_INS is out of step with BOXES at {_i}")
 
@@ -338,11 +377,12 @@ def build_kerbs(cube, material):
     width, length, height = KERB_STONE
     top = KERB + KERBS["proud"]
     count = {"set": 0, "missing": 0, "knocked": 0}
-    road_south = BOXES[1][2] - BOXES[1][4] / 2.0
     for side in (-1, 1):
-        for n in range(int(BOXES[1][4] / length)):
-            y = road_south + (n + 0.5) * length
+        for n in range(int(ROAD_LENGTH / length)):
+            y = _ROAD_S + (n + 0.5) * length
             roll = rng.random()
+            if side > 0 and _SIDE_S - length / 2 < y < _SIDE_N + length / 2:
+                continue  # no kerb across the side street, nor a stone that would reach into its mouth
             if roll < KERBS["missing"]:
                 count["missing"] += 1
                 continue
@@ -488,8 +528,9 @@ def build_backdrop(materials, sky):
     # The dome is a picture, not a light: keep it out of Lumen and the distance fields.
     level_rig.setp(dome.static_mesh_component, affect_dynamic_indirect_lighting=False,
                    affect_distance_field_lighting=False, visible_in_ray_tracing=False)
-    place(cube, "Street_field", 0, 60, -1.03, unreal.Vector(FIELD_M, FIELD_M, 2.0), material=materials["field"],
-          shadow=False)
+    # The fields' top is under the sunken road, so they never show through it.
+    place(cube, "Street_field", 0, ROAD_MID_Y, ROAD_TOP - 0.12 - 1.0, unreal.Vector(FIELD_M, FIELD_M, 2.0),
+          material=materials["field"], shadow=False)
     for i, (cx, cy, sx, sy, height) in enumerate(HILLS):
         place(sphere, f"Street_hill_{i}", cx, cy, 0, unreal.Vector(sx, sy, 2.0 * height), material=materials["hill"])
 
@@ -499,15 +540,20 @@ def build_backdrop(materials, sky):
     weeds = [dressing_mesh(n) for n in WEEDS]
     count = 0
 
-    def tree():
+    def belt_tree():
         return rng.choice(snags) if rng.random() < 0.1 else rng.choice(bare)
     for b, (x0, y0, x1, y1, depth, n, size) in enumerate(BELTS):
+        # A belt is a string of copses with gaps between them, not an even line: each tree stands near one of a
+        # handful of centres along the belt.
+        length = math.hypot(x1 - x0, y1 - y0)
+        centres = [rng.random() for _ in range(max(3, n // BELT_COPSE))]
         for _ in range(n):
-            t = rng.random()
-            x = x0 + (x1 - x0) * t + rng.uniform(-depth, depth) * 0.5
-            y = y0 + (y1 - y0) * t + rng.uniform(-depth, depth) * 0.5
+            t = min(1.0, max(0.0, rng.choice(centres) + rng.gauss(0.0, depth * 0.6) / length))  # not past its ends
+            across = rng.gauss(0.0, depth * 0.35)
+            x = x0 + (x1 - x0) * t - (y1 - y0) / length * across
+            y = y0 + (y1 - y0) * t + (x1 - x0) / length * across
             # Far belts sit in the haze: their shadows would cost and show nothing.
-            place(tree(), f"Street_belt{b}_{count}", x, y, 0, size * rng.uniform(0.8, 1.25),
+            place(belt_tree(), f"Street_belt{b}_{count}", x, y, 0, size * rng.uniform(0.8, 1.25),
                   rng.uniform(0, 360), shadow=size <= 1.2)
             count += 1
 
@@ -517,11 +563,13 @@ def build_backdrop(materials, sky):
     def clear(x, y):
         """A yard position that is off the road, the pavements and the side street, outside every volume and off
         the ground kept clear for debris."""
-        if abs(x) < ROAD_HALF + PAVE + 2.0 or (x > 0 and abs(y - 120) < 7.0):
+        if abs(x) < ROAD_HALF + PAVE + 2.0 or (x > 0 and abs(y - SIDE_STREET["y"]) < SIDE_STREET["clear"]):
             return False
         if kept_clear(x, y):
             return False
-        for _surface, cx, cy, sx, sy, _h, _base in BOXES[2:]:
+        for surface, cx, cy, sx, sy, _h, _base in BOXES:
+            if surface in ("verge", "asphalt"):
+                continue  # open ground; the roads are ruled out above
             if abs(x - cx) < sx / 2 + 3.0 and abs(y - cy) < sy / 2 + 3.0:
                 return False
         return True
@@ -531,7 +579,7 @@ def build_backdrop(materials, sky):
         while y < y1:
             ty = y + rng.uniform(-0.2, 0.2) * spacing
             if rng.random() >= gaps and clear(x, ty):
-                place(tree(), f"Street_row{r}_{count}", x + rng.uniform(-0.6, 0.6), ty, 0,
+                place(rng.choice(bare), f"Street_row{r}_{count}", x + rng.uniform(-0.6, 0.6), ty, 0,
                       rng.uniform(*STREET_TREE_SCALE), rng.uniform(0, 360))
                 count += 1
             y += spacing
@@ -552,8 +600,8 @@ def build_backdrop(materials, sky):
             for _t in range(rng.randint(*CLUMP["trees"])):
                 tx, ty = around(x, y, CLUMP["radius"])
                 if clear(tx, ty):
-                    place(tree(), f"Street_clump_tree_{count}", tx, ty, 0, rng.uniform(1.1, STREET_TREE_SCALE[1]),
-                          rng.uniform(0, 360))
+                    place(rng.choice(bare), f"Street_clump_tree_{count}", tx, ty, 0,
+                          rng.uniform(1.1, STREET_TREE_SCALE[1]), rng.uniform(0, 360))
                     count += 1
             for _shrub in range(rng.randint(*CLUMP["undergrowth"])):
                 sx, sy = around(x, y, CLUMP["undergrowth_radius"])
@@ -617,6 +665,7 @@ def build_materials():
     masks = street_ground.build_masks(STREET_DIR, assets)
     materials["asphalt"] = street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF)
     materials["verge"] = street_ground.build_ground(STREET_DIR, assets, texture_set, masks, ROAD_HALF + PAVE)
+    materials["pavement"] = street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, ROAD_HALF + PAVE)
     return materials
 
 
