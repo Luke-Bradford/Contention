@@ -52,9 +52,9 @@ class DebrisPlanTests(unittest.TestCase):
 
     def test_too_many_is_refused(self):
         long_line = [(0.0, 0.0, 0.0, 5000.0, 1.0, 0.0, 0.0, "kerb")]
-        with self.assertRaises(plan.PlanError):
+        with self.assertRaisesRegex(plan.PlanError, "decal strips: at most"):
             plan.strips(long_line, [])
-        with self.assertRaises(plan.PlanError):
+        with self.assertRaisesRegex(plan.PlanError, "pieces: at most"):
             plan.pieces(long_line, [(0.0, 2500.0, 3000.0, 1.0)])  # valid input, only too many pieces
 
 
