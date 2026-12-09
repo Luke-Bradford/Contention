@@ -470,6 +470,15 @@ are, and a man in cover counts his own reserved cell as `at` (it is not "reserve
   keeps him there (goal still the centre, distance ≤ 0.25 m) → not walking. A man that §10.1 rule 7 keeps
   from moving counts as walking until he gets there or the squad gets an order (§11.5): the label is honest
   about a man still trying.
+  **The sim answers this itself** (built, #212 / PR #515; pure reads, no new state, no hash change):
+  `World::soldierWalkingToCover(i)` is true when soldier i is alive, has a cover cell, his goal is within
+  0.01 m of that cell's centre (`kCoverGoalToleranceM` in `simcore/include/simcore/world.h`; ≤, so exactly
+  0.01 m counts) and he is **more than** `arriveRadius` from the centre (exactly 0.25 m is not walking).
+  `World::squadTakingCover(s)` is true when squad s is not `moving` and any member is walking to cover:
+  the label's whole condition. A moving squad is never taking cover, though one of its men may still
+  answer true on his own. Neither read checks its index: pass indices from `squads()`. The HUD is to read
+  `squadTakingCover` (#514, Post-slice); until then it works the same rule out itself (`IsWalkingToCover`
+  in `Source/Contention/Public/ContentionHudModel.h`), so the label already shows.
 - **Cover pip** on own squad icons (`hud.md` §7.1), right of the frame, 8 × 10 px: a **filled shield**
   when the squad is halted and at least half of its living seekers stand at rank 2 against the squad's
   `coverThreat`; an **outlined shield** when at least half stand at rank ≥ 1; nothing otherwise, and
@@ -487,6 +496,7 @@ are, and a man in cover counts his own reserved cell as `at` (it is not "reserve
 - Read-only for Unreal: `World::soldierCoverCell(i)` (`std::optional<CellXY>`), `squadCoverThreat(s)`
   (`std::optional<Vec2>`), and `World::soldierCoverRank(i)` → 0, 1, 2 (rank of the soldier's current cell
   against its squad's `coverThreat`; 0 when there is none or the class does not use cover). Pure reads.
+  Also `World::soldierWalkingToCover(i)` and `World::squadTakingCover(s)` (`bool`, PR #515): §11.7.
 - No new event, no new RNG draw.
 - **Start zones (#219):** a new `WorldConfig` input, the scenario's sides (`player` and `start_zone`; a
   pointer to `LoadedScenario::sides` or a copy, as the sim lane prefers), absent by default. Absent or
