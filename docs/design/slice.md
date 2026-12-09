@@ -718,7 +718,7 @@ deviation is 12 wins (2.0 points) on 600 seeds, 17 wins (1.4 points) on 1,200 an
 | C, 1,201–1,800 | 223 / 377 / 0 | 37.2 % |
 | all 1,800 | **659 / 1,141 / 0** | **36.6 %** |
 
-So the battle was 61 wins in 1,800 short of 40 % (720), not 7 in 600: set A is the kindest of the three.
+So the battle was 61 wins in 1,800 short of 40 % (720 of 1,800), not 7 in 600: set A is the kindest of the three.
 
 **Step 1, the ablation: crew bail-out (#500) is not what moved the split.** `vehicle_damage.crew_units`
 set to `{}` in a data copy: the bail-out still makes its random draws (`vehicles.md` §8.6 step 1), so the
@@ -810,8 +810,8 @@ What the table says:
 (Men, survival and "village first captured" as defined under §9.7's table.)
 
 **Bounds (#506).**
-- **Wins inside 40 / 60: met, with margin.** 864 of 1,798 decided (48.1 %); 40 % is 720, so 144 wins or
-  8.1 points above the bound, and EDP's 51.9 % is as far under 60 %. The lowest of the three 600-seed
+- **Wins inside 40 / 60: met, with margin.** 864 of 1,798 decided (48.1 %); 40 % of 1,798 is 719.2, so the
+  bound is 720 wins and ADC is 144 wins or 8.1 points above it, and EDP's 51.9 % is as far under 60 %. The lowest of the three 600-seed
   sets is 46.7 % (280 of 599 decided, 40 above 240, over three standard deviations of a 600-seed
   reading). A sim change that moves a 600-seed reading by 6 points (§9.7) leaves it inside.
 - **Village taken in most matches:** 1,787 of 1,800. **No squad over 2/3 of a match's kills:** 0.54 at
@@ -863,7 +863,7 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
 1. **Points start neutral**, not one home point each as in the demo: a race in minutes 0–5, no 30-minute
    draws (§9.2), and the same start as a campaign meeting engagement.
 2. **Same ten roles both sides**, doctrine only in the numbers and in EDP's extra MG and AT (v1 also an extra
-   rifle squad, see 7); no signature units yet (sniper, TK-11, EW, air assault come after the core works).
+   rifle squad, see 7; since #506 two extra MG teams and one rifle squad fewer, see 11); no signature units yet (sniper, TK-11, EW, air assault come after the core works).
 3. **Size: 62 v 58 soldiers (v2: 62 v 63, v1: 62 v 71), four vehicles each**, well under a real company team (research §1), so one player
    can command every squad.
 4. **Unlimited ammunition** in the slice (no logistics truck); ammunition counters come with the campaign (#284).
