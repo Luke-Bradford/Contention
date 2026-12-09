@@ -144,6 +144,19 @@ class ManifestTest(unittest.TestCase):
             street_manifest.load(self.root)
         self.assertIn("is not JSON", str(caught.exception))
 
+    def test_reads_a_manifest_by_file_name(self):
+        shutil.move(os.path.join(self.root, "manifest.json"), os.path.join(self.root, "manifest_fragment.json"))
+        with self.assertRaises(street_manifest.ManifestError):
+            street_manifest.load(self.root)   # the default name is gone
+        assets, _ = street_manifest.load(self.root, "manifest_fragment.json")
+        self.assertEqual(len(assets), 3)
+
+    def test_rejects_a_file_name_that_is_not_a_plain_json_name(self):
+        for bad in ("../manifest.json", "sub/manifest.json", "sub\\manifest.json", "manifest.txt", "", ".json", 7,
+                    "manifest.json\n"):
+            with self.assertRaises(street_manifest.ManifestError, msg=repr(bad)):
+                street_manifest.load(self.root, bad)
+
     def test_rejects_bad_fields(self):
         self.rejects(lambda m: m["assets"][0].update(id="Panel A"), "assets[0].id")
         self.rejects(lambda m: m["assets"][0].update(id="../x"), "assets[0].id")

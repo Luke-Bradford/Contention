@@ -1,4 +1,5 @@
 """Tests for street_debris_plan.py (plain Python): python tools/unreal/test_street_debris_plan.py"""
+import math
 import os
 import sys
 import unittest
@@ -40,6 +41,50 @@ class DebrisPlanTests(unittest.TestCase):
         self.assertFalse(any(p["pile"] for p in quiet))
         self.assertTrue(any(p["pile"] for p in plan.pieces(KERB, [(5.0, 30.0, 40.0, 1.0)])))
 
+    def test_heap_size_follows_density_and_roll(self):
+        self.assertEqual(plan.heap_size(0.9, 0.1), "large")
+        self.assertEqual(plan.heap_size(0.9, 0.5), "medium")
+        self.assertEqual(plan.heap_size(0.9, 0.9), "small")
+        self.assertEqual(plan.heap_size(0.7, 0.1), "medium")   # not dense enough for a large one
+        self.assertEqual(plan.heap_size(0.5, 0.0), "small")    # nor for a medium one
+
+    def test_pile_has_a_heap_size_and_a_single_piece_none(self):
+        pieces = plan.pieces(KERB, [(5.0, 30.0, 40.0, 1.0)])
+        for p in pieces:
+            self.assertEqual(p["pile"], p["heap"] is not None)
+            if p["pile"]:
+                self.assertGreaterEqual(p["scale"], plan.HEAP_SCALE[0])
+                self.assertLessEqual(p["scale"], plan.HEAP_SCALE[1])
+        self.assertTrue({p["heap"] for p in pieces} - {None})
+
+    def test_heaps_keep_clear_of_each_other(self):
+        heaps = [p for p in plan.pieces(KERB, [(5.0, 30.0, 40.0, 1.0)]) if p["heap"]]
+        self.assertGreater(len(heaps), 1)
+        for i, a in enumerate(heaps):
+            for b in heaps[i + 1:]:
+                radii = plan.HEAP_RADIUS_M[a["heap"]] * a["scale"] + plan.HEAP_RADIUS_M[b["heap"]] * b["scale"]
+                self.assertGreaterEqual(math.hypot(a["x"] - b["x"], a["y"] - b["y"]), radii * plan.HEAP_GAP - 1e-9)
+
+    def test_rejecting_a_heap_does_not_move_the_other_pieces(self):
+        damage = [(5.0, 30.0, 40.0, 1.0)]
+        packed = plan.pieces(KERB, damage)
+        old = plan.HEAP_GAP
+        plan.HEAP_GAP = 0.0   # no heap is ever too close to another
+        self.addCleanup(setattr, plan, "HEAP_GAP", old)
+        free = plan.pieces(KERB, damage)
+        self.assertEqual(len(packed), len(free))
+        self.assertLess(sum(1 for p in packed if p["heap"]), sum(1 for p in free if p["heap"]))   # some were rejected
+        for a, b in zip(packed, free):
+            self.assertEqual((a["x"], a["y"], a["yaw_deg"], a["u"]), (b["x"], b["y"], b["yaw_deg"], b["u"]))
+
+    def test_spill_scale_stays_within_its_limits(self):
+        for s in plan.strips(KERB, [(5.0, 30.0, 40.0, 1.0)]):
+            along, across = plan.spill_scale(s)
+            self.assertTrue(plan.SPILL_ALONG[0] <= along <= plan.SPILL_ALONG[1])
+            self.assertTrue(plan.SPILL_ACROSS[0] <= across <= plan.SPILL_ACROSS[1])
+        self.assertEqual(plan.spill_scale({"length": 100.0, "width": 100.0}), (plan.SPILL_ALONG[1], plan.SPILL_ACROSS[1]))
+        self.assertEqual(plan.spill_scale({"length": 0.1, "width": 0.1}), (plan.SPILL_ALONG[0], plan.SPILL_ACROSS[0]))
+
     def test_bad_input_is_refused(self):
         for bad in ([(0, 0, 0, 0, 1, 0, 0, "kerb")], [(0, 0, 1, 0, 2, 0, 0, "kerb")],
                     [(0, 0, 1, 0, 1, 0, 0, "moat")], [(0, 0, 1, 0, 1, 0, float("nan"), "kerb")], [(0, 0, 1)]):
@@ -52,7 +97,7 @@ class DebrisPlanTests(unittest.TestCase):
 
     def test_too_many_is_refused(self):
         long_line = [(0.0, 0.0, 0.0, 5000.0, 1.0, 0.0, 0.0, "kerb")]
-        with self.assertRaisesRegex(plan.PlanError, "decal strips: at most"):
+        with self.assertRaisesRegex(plan.PlanError, "spill strips: at most"):
             plan.strips(long_line, [])
         with self.assertRaisesRegex(plan.PlanError, "pieces: at most"):
             plan.pieces(long_line, [(0.0, 2500.0, 3000.0, 1.0)])  # valid input, only too many pieces
