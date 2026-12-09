@@ -215,8 +215,8 @@ std::string worldConfigError(const WorldConfig& c) {
             if (!chassisValid(c.data->chassis[static_cast<std::size_t>(*u.mobility)]))
                 return "unit '" + u.id +
                        "': its mobility has no usable chassis (mobility.csv: every number " +
-                       "finite, accel and decel greater than 0, and a turn rate or a turn radius greater "
-                       "than 0)";
+                       "finite, accel and decel greater than 0, a turn rate or a turn radius greater "
+                       "than 0, and a lateral limit that is not negative)";
         }
     return {};
 }

@@ -99,6 +99,11 @@ struct ChassisParams {
     // Tracked only: pivot in place when the cosine of the angle to the goal is below this
     // (0.7071 = more than 45 degrees off the nose).
     Scalar pivotCos = Scalar(0.7071);
+    // Cornering limit (vehicles.md 4.4, #98): while the vehicle turns with curvature k > 0, its target speed
+    // is at most sqrt(maxLateralAccel / k), from lateral acceleration a = v^2 * k. Metres per second squared.
+    // 0 = no cornering limit: only a chassis built by hand has that (mobility.csv must give wheeled and
+    // tracked a value above 0).
+    Scalar maxLateralAccel = 0;
 };
 
 // #96: the most soldiers one squad may have. units.csv's size is 1..this (the schema stops at 16; tests
@@ -544,9 +549,10 @@ struct DataTables {
     // defaults (tables built by hand without features.csv keep feature multipliers of 1).
     TerrainRules terrain;
     // mobility.csv's chassis columns by Mobility (vehicles.md 2.1, #97), converted once at load: turnRate in
-    // rad/s, pivotCos = cos(pivot_angle_deg) by cosDegreesSeries() for the tracked row. maxSpeed is 0 here:
-    // the World sets it per unit. The foot row is all zeros (nobody drives it). Tables built by hand without
-    // mobility.csv have no usable chassis, and worldConfigError() refuses them once a unit drives.
+    // rad/s, pivotCos = cos(pivot_angle_deg) by cosDegreesSeries() for the tracked row, maxLateralAccel as
+    // read (#98). maxSpeed is 0 here: the World sets it per unit. The foot row is all zeros (nobody drives
+    // it). Tables built by hand without mobility.csv have no usable chassis, and worldConfigError() refuses
+    // them once a unit drives.
     std::array<ChassisParams, kMobilityCount> chassis{};
     // features.csv height_m: how tall Unreal draws each feature (map buildings carry their own height).
     // Presentation only: no rule reads it, so it is not in contentHash(). [Feature::None] is 0.
