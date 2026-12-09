@@ -31,3 +31,10 @@ Seeded from 2026-12-08 (122 PRs merged, 305 review rounds, median 2): the top th
     the Blender call into a pure function and count faces per edge (#504).
 15. After re-measuring on a new main, every figure in the section names its main and seed range, or is
     re-measured: grep the section for each number before pushing (#501).
+16. When a doc calls a key optional (or required), a test loads the input with that key removed (#490).
+17. A tool that replaces earlier output validates the new output first, then deletes the old; a loop that
+    replaces several outputs validates all of them before it replaces any (#490).
+18. When a tolerance or other constant changes, grep the docstrings and the PR description for the old
+    number (#490).
+19. After writing a doc with Windows paths through a shell, grep the diff for non-ASCII and for `D:[^\\/]`:
+    `\b` and `\NNN` in an unquoted string become control or octal characters (#509).
