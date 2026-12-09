@@ -20,7 +20,7 @@ param(
     # The street's exposure, in stops, as the console's r.ExposureOffset: part of the level's look, kept here until the
     # level can carry a fixed exposure itself (#507). It is the one exposure control that answers in proportion on this
     # level (0 -> mid luma 0.39, -0.3 -> 0.35, -0.75 -> 0.30 in one run); the volume's bias and limits do not.
-    [ValidateRange(-4.0, 4.0)][double]$ExposureOffset = -0.6
+    [ValidateRange(-4.0, 4.0)][double]$ExposureOffset = -0.5
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
