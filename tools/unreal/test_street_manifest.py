@@ -107,16 +107,19 @@ class ManifestTest(unittest.TestCase):
                 self.rejects(lambda m, change=change: change(m["assets"][0]), text)
 
     def test_a_backslash_in_a_sha256_key_is_a_warning_and_the_file_is_not_compared(self):
+        key = "panel_block_a\\orm.png"   # one backslash
+
         def change(m):
             sums = m["assets"][0]["sha256"]
-            sums["panel_block_a\\orm.png"] = "0" * 64   # wrong digest: a compared entry would add a mismatch line
+            sums[key] = "0" * 64   # wrong digest: a compared entry would add a mismatch line
             del sums["panel_block_a/orm.png"]
         self.rewrite(change)
         assets, warnings = street_manifest.load(self.root)
         self.assertEqual(len(assets), 3)
         # One warning, for the key. orm.png is then a file with no checksum listed, which is not a warning
         # (test_no_checksums_is_fine), and its digest is not compared (no "sha256 of ..." line).
-        self.assertEqual(warnings, ["asset panel_block_a: sha256 entry 'panel_block_a\\\\orm.png' has a backslash: "
+        # The message shows the key as its repr (the backslash doubled), so the expected line is built the same way.
+        self.assertEqual(warnings, [f"asset panel_block_a: sha256 entry {key!r} has a backslash: "
                                     "use forward slashes (not compared)"])
 
     def test_dots_that_stay_inside_are_allowed(self):
