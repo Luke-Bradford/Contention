@@ -325,9 +325,11 @@ enum class SuppressionState : std::uint8_t { None = 0, Suppressed = 1, Pinned = 
 // OrderDropped (#119, orders.md 1, `squad`, `order` = the command's type): a valid order for the player's own
 // squad that a rule refused: Engage on a squad that does not exist, is the player's own, or has no living
 // member; Face at a point that is not finite, is off the map or within arriveRadius of the leader, or for a
-// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance). Orders for
-// other players' squads, for squads with no living member (Face, FallBack) and out-of-range enum values are
-// ignored silently.
+// wheeled vehicle (orders.md 5); FallBack in a World without combat rules (no fall-back distance); Move to a
+// point that is not finite, or so far off that its squared distance from the leader is not finite (#95: the
+// squad is left exactly as it was; a finite point off the map is clamped into it, not refused). Orders for
+// other players' squads, for squads with no living member (Face, FallBack, a refused Move), out-of-range enum
+// values and a SpawnSquad whose centre is not finite are ignored silently.
 enum class CombatEventType : std::uint8_t {
     Shot,
     Hit,
@@ -769,6 +771,13 @@ class World {
     bool returnFireAllows(const Squad& s, std::uint32_t squadIndex, std::uint32_t target) const;
     void clearDeadFocus();              // tick step 4, after targets (orders.md 4.3)
     void dropOrder(const Command& cmd); // OrderDropped
+    // A point an order may name: both coordinates finite and, with a grid, inside the map ([0, width) x
+    // [0, height) in metres). Without a grid there is no map edge, so any finite point is on it.
+    bool onMap(Vec2 p) const;
+    // #95: a Move's target is usable when it is finite and its squared distance from the squad's leader is
+    // finite too (a squad with no living member has no leader: finite is enough). A finite point off the
+    // map is usable: orderMove() clamps it into the map.
+    bool moveTargetUsable(const Squad& s, Vec2 target) const;
     bool hasLivingMember(const Squad& s) const;
     // combat.md 2.3: with combat rules, a target must be spotted by the shooter's side and in its LOS.
     bool canEngage(std::uint32_t shooter, std::uint32_t target) const;

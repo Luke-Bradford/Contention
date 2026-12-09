@@ -502,6 +502,16 @@ TEST_CASE("smoke: taking cover ignores smoke; a world without a grid keeps cloud
     World w(WorldConfig{.seed = 1, .data = &tables()});
     w.submit({.tick = 0, .player = 0, .type = CommandType::SpawnSquad, .target = {0, 0}, .unitType = Rifle1});
     w.step();
+    // Without a grid a point is still checked for being finite (#95: one onMap() rule for every order).
+    w.submit({.tick = w.tick(),
+              .player = 0,
+              .type = CommandType::Smoke,
+              .squad = 0,
+              .target = {std::numeric_limits<Scalar>::quiet_NaN(), 0}});
+    w.step();
+    CHECK_FALSE(find(w, CombatEventType::SmokeLaunched));
+    CHECK(find(w, CombatEventType::OrderDropped));
+    CHECK(w.smokeClouds().empty());
     w.submit({.tick = w.tick(), .player = 0, .type = CommandType::Smoke, .squad = 0, .target = {-20, 0}});
     w.step();
     CHECK(find(w, CombatEventType::SmokeLaunched)); // any finite point without a grid

@@ -120,10 +120,7 @@ void World::orderFireMission(const Command& cmd) {
     }
     const Vec2 p = cmd.target;
     const Scalar dSq = lengthSq(p - soldierPosition(s.leader));
-    bool valid = std::isfinite(dSq);
-    if (valid && config_.grid)
-        valid = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
-                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+    bool valid = std::isfinite(dSq) && onMap(p);
     const Scalar maxRange = static_cast<Scalar>(config_.data->weapons[weapon_[s.leader]].rangeM);
     if (valid) valid = dSq >= w->minRangeM * w->minRangeM && dSq <= maxRange * maxRange;
     if (!valid) return dropOrder(cmd);

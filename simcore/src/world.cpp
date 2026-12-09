@@ -426,6 +426,17 @@ void World::applyCommands() {
 }
 
 void World::apply(const Command& cmd) {
+    // #95: commands are a boundary (a player, an AI, a replay file, the network), so a Move's point is
+    // checked here, before any rule below acts on the order: a refused one gets OrderDropped and changes
+    // nothing (no breach cancelled, no dismount or exit started, pace and formation kept). An out-of-range
+    // pace is still ignored silently first (orders.md 7), and a squad with no living member has no one to
+    // show the event at (orders.md 5, "as Move"): silent too.
+    if (cmd.type == CommandType::Move && cmd.squad < squads_.size() &&
+        squads_[cmd.squad].owner == cmd.player && static_cast<std::size_t>(cmd.pace) < kMovePaceCount &&
+        !moveTargetUsable(squads_[cmd.squad], cmd.target)) {
+        if (hasLivingMember(squads_[cmd.squad])) dropOrder(cmd);
+        return;
+    }
     // transport.md 4.3 (#400): orders to a squad that is mounting, aboard or dismounting.
     if (transportOrder(cmd)) return;
     // engineers.md 4.1 (#448): these orders cancel a running breach (no event, no charge spent) and then run
@@ -450,7 +461,9 @@ void World::apply(const Command& cmd) {
         }
     switch (cmd.type) {
     case CommandType::SpawnSquad:
-        // A unit type the data does not have is ignored, like an order for another player's squad.
+        // A unit type the data does not have is ignored, like an order for another player's squad. So is a
+        // centre that is not finite (#95): it would give every man a non-finite position.
+        if (!std::isfinite(cmd.target.x) || !std::isfinite(cmd.target.y)) break;
         if (cmd.unitType == kNoUnitType)
             spawnSquad(cmd.player, cmd.target, cmd.count, kNoUnitType, spawnHeading(cmd.heading));
         else if (config_.data && cmd.unitType < config_.data->units.size())
@@ -574,10 +587,7 @@ void World::orderFace(const Command& cmd) {
     const Vec2 lead = soldierPosition(s.leader);
     // A non-finite point, or one so far off that the squared distance overflows, gives a non-finite dSq.
     const Scalar dSq = lengthSq(p - lead);
-    bool valid = std::isfinite(dSq) && dSq > config_.arriveRadius * config_.arriveRadius;
-    if (valid && config_.grid)
-        valid = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
-                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+    bool valid = std::isfinite(dSq) && dSq > config_.arriveRadius * config_.arriveRadius && onMap(p);
     const std::optional<ChassisParams> chassis = chassisFor(s.leader);
     if (valid && chassis && chassis->minTurnRadius > 0) valid = false; // wheeled: cannot pivot
     // buildings.md 6.4: an exiting squad cannot turn; a garrison (Entering, Garrisoned) turns its windows:
@@ -664,6 +674,25 @@ std::uint32_t World::nearestSpottedEnemy(PlayerId side, Vec2 from) const {
 
 bool World::hasLivingMember(const Squad& s) const {
     return std::any_of(s.members.begin(), s.members.end(), [&](std::uint32_t m) { return hp_[m] > 0; });
+}
+
+bool World::onMap(Vec2 p) const {
+    if (!std::isfinite(p.x) || !std::isfinite(p.y)) return false;
+    if (!config_.grid) return true;
+    return p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
+           p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
+}
+
+bool World::moveTargetUsable(const Squad& s, Vec2 target) const {
+    if (!std::isfinite(target.x) || !std::isfinite(target.y)) return false;
+    // assignSlots() turns the formation toward the target before orderMove() clamps it: a finite point so far
+    // off that the squared distance overflows would give a zero-length direction as the squad's heading.
+    // The leader orderMove() will use (refreshLeader()'s rule, read-only): the current one while he lives,
+    // else the first living member in member order.
+    std::uint32_t lead = s.leader != kNoSoldier && hp_[s.leader] > 0 ? s.leader : kNoSoldier;
+    for (std::size_t k = 0; lead == kNoSoldier && k < s.members.size(); ++k)
+        if (hp_[s.members[k]] > 0) lead = s.members[k];
+    return lead == kNoSoldier || std::isfinite(lengthSq(target - soldierPosition(lead)));
 }
 
 void World::dropOrder(const Command& cmd) {
