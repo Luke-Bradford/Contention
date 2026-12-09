@@ -64,16 +64,16 @@ STREET_LOOK = {
     "sun_lux": 0.6, "sun_shadow_amount": 0.25, "sun_colour": (0.90, 0.94, 1.0),
     "sky_light_intensity": 100.0,
     # The bare atmosphere is a blue sky: tinted back to the grey of a cloud deck.
-    "sky_light_colour": (1.0, 0.91, 0.77),
+    "sky_light_colour": (1.0, 0.89, 0.71),
     # No volumetric clouds; the atmosphere stays for the sky light, with its aerial perspective turned down (over the
     # dome's kilometres it painted everything white).
     "clouds": False, "aerial_perspective_scale": 0.05,
     # Haze that greys the far end of the street and lifts the blacks with distance: a thin deep layer.
-    "fog_density": 0.003, "fog_falloff": 0.12, "fog_inscatter": (0.95, 1.2, 1.55), "fog_start_cm": 1500.0,
+    "fog_density": 0.003, "fog_falloff": 0.12, "fog_inscatter": (0.70, 0.84, 1.05), "fog_start_cm": 1500.0,
     # No fog on the dome itself (it is past the cutoff, and fades to the fog's colour at its horizon by its own
     # material): fogged like the ground, the deck's lowest ten degrees, all an oblique camera sees of it, were blank.
     "fog_cutoff_m": 6000.0,
-    "exposure_bias": -1.0,
+    "exposure_bias": -0.5,
     "saturation": 0.62, "contrast": 1.0, "gain": (0.96, 1.0, 1.06), "vignette": 0.35, "bloom": 0.1,
     # Second fog layer: the first is a thin deep haze, this one a dense low mist that sits in the hollows and at the
     # feet of the tree lines, so each belt of the backdrop is a step paler than the one before it.
@@ -86,7 +86,7 @@ STREET_LOOK = {
 # takes over. Set by measurement against the concept's far zone (grade_compare.py).
 SKY = {
     "radius_m": 8000.0,
-    "dark": (0.15, 0.18, 0.245), "light": (0.41, 0.50, 0.65), "horizon": (0.33, 0.41, 0.54),
+    "dark": (0.125, 0.15, 0.20), "light": (0.335, 0.41, 0.53), "horizon": (0.27, 0.335, 0.44),
     "horizon_k": 14.0,     # how fast the deck gives way to the horizon colour with elevation (higher = lower band)
     "scale": (0.45, 0.12),  # texture repeats per unit of projected deck: cloud cells, and the large masses over them
 }
@@ -540,6 +540,7 @@ def build_backdrop(materials, sky):
         angle, distance = rng.uniform(0.0, 2.0 * math.pi), radius * math.sqrt(rng.random())
         return x + distance * math.cos(angle), y + distance * math.sin(angle)
 
+    shrub_count = 0
     for x0, y0, x1, y1, n in CLUMPS:
         placed = 0
         for _ in range(n * 20):  # rejection sampling with a bound: a yard that is all building takes what fits
@@ -554,11 +555,12 @@ def build_backdrop(materials, sky):
                     place(tree(), f"Street_clump_tree_{count}", tx, ty, 0, rng.uniform(1.1, STREET_TREE_SCALE[1]),
                           rng.uniform(0, 360))
                     count += 1
-            for _s in range(rng.randint(*CLUMP["undergrowth"])):
+            for _shrub in range(rng.randint(*CLUMP["undergrowth"])):
                 sx, sy = around(x, y, CLUMP["undergrowth_radius"])
                 if clear(sx, sy):
-                    place(rng.choice(shrubs), f"Street_clump_shrub_{count}_{_s}", sx, sy, 0, rng.uniform(0.8, 1.5),
+                    place(rng.choice(shrubs), f"Street_clump_shrub_{shrub_count}", sx, sy, 0, rng.uniform(0.8, 1.5),
                           rng.uniform(0, 360), shadow=False)
+                    shrub_count += 1
             placed += 1
 
     # Ground contact. Lines to grow weeds along (x0, y0, x1, y1, the side the weeds stand on as a unit normal): both

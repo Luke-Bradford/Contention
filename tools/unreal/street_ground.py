@@ -15,8 +15,8 @@ given:
 Both materials are laid out from world position in metres (top projection), so every slab shares one continuous
 pattern, and both read the distance from the street's centre line (world X = 0: the street runs north along it) for the
 gutter, the centre line, the crumbled edges and the gravel strip (so a road that does not run along X = 0, like the
-side street, gets the puddles and cracks but not those). The numbers in ROAD and GROUND are look constants, set by eye against the concept frame
-and then checked with grade_compare.py.
+side street, gets the puddles and cracks but not those). The numbers in ROAD and GROUND are look constants, set by
+eye against the concept frame and then checked with grade_compare.py.
 """
 import os
 
