@@ -170,7 +170,8 @@ KERB = 0.02       # the pavements' surface
 ROAD_TOP = -0.13  # the road's surface
 ROAD_MID_Y, ROAD_LENGTH = 60.0, 240.0
 VERGE_HALF = 350.0                                    # the verge reaches this far from (0, ROAD_MID_Y)
-SIDE_STREET = {"y": 120.0, "width": 7.0, "east": 80.0}  # the side street: centre line, width, where it ends
+# The side street: centre line, width, where it ends, and how far from its centre line no tree may stand.
+SIDE_STREET = {"y": 120.0, "width": 7.0, "east": 80.0, "clear": 7.0}
 # Kerb stones: width, length and height of one (metres), set 2 cm proud of the pavement along both edges of the road.
 # A worn kerb line: every stone sinks and leans a little; one in ten is gone and one in twenty lies knocked into
 # the road. (Plain blocks: a bevelled kerb is a mesh for the asset pipeline, not for this script.)
@@ -379,9 +380,9 @@ def build_kerbs(cube, material):
     for side in (-1, 1):
         for n in range(int(ROAD_LENGTH / length)):
             y = _ROAD_S + (n + 0.5) * length
-            roll = rng.random()  # drawn for every stone, kept or not, so the mouth of the side street moves no other
-            if side > 0 and _SIDE_S < y < _SIDE_N:
-                continue  # no kerb across the side street
+            roll = rng.random()
+            if side > 0 and _SIDE_S - length / 2 < y < _SIDE_N + length / 2:
+                continue  # no kerb across the side street, nor a stone that would reach into its mouth
             if roll < KERBS["missing"]:
                 count["missing"] += 1
                 continue
@@ -547,7 +548,7 @@ def build_backdrop(materials, sky):
         length = math.hypot(x1 - x0, y1 - y0)
         centres = [rng.random() for _ in range(max(3, n // BELT_COPSE))]
         for _ in range(n):
-            t = rng.choice(centres) + rng.gauss(0.0, depth * 0.6) / length
+            t = min(1.0, max(0.0, rng.choice(centres) + rng.gauss(0.0, depth * 0.6) / length))  # not past its ends
             across = rng.gauss(0.0, depth * 0.35)
             x = x0 + (x1 - x0) * t - (y1 - y0) / length * across
             y = y0 + (y1 - y0) * t + (x1 - x0) / length * across
@@ -562,7 +563,7 @@ def build_backdrop(materials, sky):
     def clear(x, y):
         """A yard position that is off the road, the pavements and the side street, outside every volume and off
         the ground kept clear for debris."""
-        if abs(x) < ROAD_HALF + PAVE + 2.0 or (x > 0 and abs(y - SIDE_STREET["y"]) < SIDE_STREET["width"]):
+        if abs(x) < ROAD_HALF + PAVE + 2.0 or (x > 0 and abs(y - SIDE_STREET["y"]) < SIDE_STREET["clear"]):
             return False
         if kept_clear(x, y):
             return False
@@ -600,8 +601,7 @@ def build_backdrop(materials, sky):
                 tx, ty = around(x, y, CLUMP["radius"])
                 if clear(tx, ty):
                     place(rng.choice(bare), f"Street_clump_tree_{count}", tx, ty, 0,
-                          rng.uniform(1.1, STREET_TREE_SCALE[1]),
-                          rng.uniform(0, 360))
+                          rng.uniform(1.1, STREET_TREE_SCALE[1]), rng.uniform(0, 360))
                     count += 1
             for _shrub in range(rng.randint(*CLUMP["undergrowth"])):
                 sx, sy = around(x, y, CLUMP["undergrowth_radius"])
