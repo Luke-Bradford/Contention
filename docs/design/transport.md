@@ -26,7 +26,7 @@ lives in the ramp (men only get in and out of a stopped carrier, one at a time) 
 | mount state | per squad: `None`, `Approaching` (order accepted, nobody aboard yet), `Boarding` (some aboard, some outside), `Aboard` (every living member aboard), `Dismounting` (some aboard, leaving) |
 | h(c) | the carrier's hull heading (unit vector, built, `vehicles.md` §1) |
 | ramp point R(c) | `pos(c) − h(c) × ramp_offset_m` if that point is inside the grid and its cell is passable on foot, not a building cell and has no feature; else `pos(c)` (open plain, no grid: always the first). Recomputed whenever used, from this tick's position and heading |
-| stopped | `speed(c) ≤ ramp_max_speed_mps`. An immobilised carrier is always stopped |
+| stopped | `abs(speed(c)) ≤ ramp_max_speed_mps`: by the size of the speed, which is negative while a vehicle reverses (`vehicles.md` §9.6, #162), so a carrier backing up at 2 m/s is not stopped. An immobilised carrier is always stopped |
 | leader | as built (`formations.md`): member 0 if alive, else the lowest living member index |
 
 ## 2. Data: `combat_rules.json` → `transport` (added by #399)

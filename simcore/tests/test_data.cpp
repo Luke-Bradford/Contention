@@ -4,11 +4,16 @@
 #include <array>
 #include <clocale>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "simcore/data.h"
+#include "simcore/json.h"
 #include "simcore/vehicle.h"
 #include "simcore/world.h"
 
@@ -269,11 +274,12 @@ namespace {
 const std::string kTerrainHeader = "class,mult_foot,mult_wheeled,mult_tracked\n";
 const std::string kTerrainRows = "open,1.0,1.6,1.3\nroad,1,1,1\ntrack,1,1.25,1.1\nfield,1.2,2,1.4\n"
                                  "forest,1.5,0,3\nurban,1.1,1.3,1.5\nmarsh,2.5,0,4\n";
-const std::string kMobilityHeader = "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,"
-                                    "pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult\n";
+const std::string kMobilityHeader =
+    "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,"
+    "pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult,manoeuvre_speed_ms\n";
 const std::string kMobility =
     kMobilityHeader +
-    "foot,100,0,0,0,0,0,0,1\nwheeled,40,1.5,5.0,0,9,0,3.0,8\ntracked,60,1.2,4.0,20,0,45,3.0,8\n";
+    "foot,100,0,0,0,0,0,0,1,0\nwheeled,40,1.5,5.0,0,9,0,3.0,8,2.0\ntracked,60,1.2,4.0,20,0,45,3.0,8,2.0\n";
 
 DataLoadResult loadRules(const std::string& terrain, const std::string& mobility) {
     DataLoadResult r;
@@ -296,14 +302,15 @@ TEST_CASE("data: terrain and mobility rules load into TerrainRules") {
 
 TEST_CASE("data: every terrain class and mobility class needs exactly one row") {
     SUBCASE("missing") {
-        const auto r = loadRules(kTerrainHeader + kTerrainRows, kMobilityHeader + "foot,100,0,0,0,0,0,0,1\n");
+        const auto r =
+            loadRules(kTerrainHeader + kTerrainRows, kMobilityHeader + "foot,100,0,0,0,0,0,0,1,0\n");
         CHECK(hasError(r, "terrain.csv: no row for class 'water'"));
         CHECK(hasError(r, "mobility.csv: no row for id 'wheeled'"));
         CHECK(hasError(r, "mobility.csv: no row for id 'tracked'"));
     }
     SUBCASE("duplicate") {
         const auto r = loadRules(kTerrainHeader + kTerrainRows + "water,0,0,0\nroad,2,2,2\n",
-                                 kMobility + "foot,50,0,0,0,0,0,0,1\n");
+                                 kMobility + "foot,50,0,0,0,0,0,0,1,0\n");
         CHECK(hasError(r, "terrain.csv:10: duplicate class 'road'"));
         CHECK(hasError(r, "mobility.csv:5: duplicate id 'foot'"));
         // The first row wins; the duplicate is not applied.
@@ -311,7 +318,7 @@ TEST_CASE("data: every terrain class and mobility class needs exactly one row") 
     }
     SUBCASE("unknown") {
         const auto r = loadRules(kTerrainHeader + kTerrainRows + "lava,0,0,0\n",
-                                 kMobility + "hover,10,1,1,0,5,0,3.0,8\n");
+                                 kMobility + "hover,10,1,1,0,5,0,3.0,8,2.0\n");
         CHECK(hasError(r, "terrain.csv:9: class: 'lava' is not one of"));
         CHECK(hasError(r, "mobility.csv:5: id: 'hover' is not one of"));
     }
@@ -447,7 +454,7 @@ TEST_CASE("data #97: mobility.csv chassis columns load, converted once (vehicles
 
     // Other pivot angles, the schema's ends included.
     const auto pivotCos = [](const std::string& deg) {
-        const auto t = loadMobility(mobilityWith("tracked,60,1.2,4.0,20,0," + deg + ",3.0,8"));
+        const auto t = loadMobility(mobilityWith("tracked,60,1.2,4.0,20,0," + deg + ",3.0,8,2.0"));
         REQUIRE(t.ok());
         return double(t.tables.chassis[std::size_t(Mobility::Tracked)].pivotCos);
     };
@@ -455,8 +462,8 @@ TEST_CASE("data #97: mobility.csv chassis columns load, converted once (vehicles
     CHECK(std::abs(pivotCos("60") - 0.5) < 1e-5);
     CHECK(std::abs(pivotCos("90")) < 1e-5);
     // The top of each range loads.
-    CHECK(loadMobility(mobilityWith("tracked,60,20,20,180,0,90,3.0,8")).ok());
-    CHECK(loadMobility(mobilityWith("wheeled,40,20,20,0,100,0,3.0,8")).ok());
+    CHECK(loadMobility(mobilityWith("tracked,60,20,20,180,0,90,3.0,8,2.0")).ok());
+    CHECK(loadMobility(mobilityWith("wheeled,40,20,20,0,100,0,3.0,8,2.0")).ok());
 }
 
 TEST_CASE("data #98: max_lateral_accel_ms2 loads as read; foot must be 0, wheeled and tracked above 0") {
@@ -471,10 +478,10 @@ TEST_CASE("data #98: max_lateral_accel_ms2 loads as read; foot must be 0, wheele
         REQUIRE(t.ok());
         return t.tables.chassis[std::size_t(m)].maxLateralAccel;
     };
-    CHECK(lateral("wheeled,40,1.5,5.0,0,9,0,4.5,8", Mobility::Wheeled) == Scalar(4.5));
-    CHECK(lateral("wheeled,40,1.5,5.0,0,9,0,4.5,8", Mobility::Tracked) == Scalar(3));
-    CHECK(lateral("tracked,60,1.2,4.0,20,0,45,20,8", Mobility::Tracked) == Scalar(20));
-    CHECK(lateral("tracked,60,1.2,4.0,20,0,45,0.01,8", Mobility::Tracked) == Scalar(0.01));
+    CHECK(lateral("wheeled,40,1.5,5.0,0,9,0,4.5,8,2.0", Mobility::Wheeled) == Scalar(4.5));
+    CHECK(lateral("wheeled,40,1.5,5.0,0,9,0,4.5,8,2.0", Mobility::Tracked) == Scalar(3));
+    CHECK(lateral("tracked,60,1.2,4.0,20,0,45,20,8,2.0", Mobility::Tracked) == Scalar(20));
+    CHECK(lateral("tracked,60,1.2,4.0,20,0,45,0.01,8,2.0", Mobility::Tracked) == Scalar(0.01));
 
     struct Case {
         const char* row;
@@ -483,18 +490,18 @@ TEST_CASE("data #98: max_lateral_accel_ms2 loads as read; foot must be 0, wheele
     for (const Case& c : {
              // Shipped data can never switch the cornering limit off for a vehicle (0 = no limit in the
              // mover).
-             Case{"wheeled,40,1.5,5.0,0,9,0,0,8",
+             Case{"wheeled,40,1.5,5.0,0,9,0,0,8,2.0",
                   "mobility.csv:3: max_lateral_accel_ms2: must be greater than 0 for wheeled"},
-             Case{"tracked,60,1.2,4.0,20,0,45,0,8",
+             Case{"tracked,60,1.2,4.0,20,0,45,0,8,2.0",
                   "mobility.csv:4: max_lateral_accel_ms2: must be greater than 0 for tracked"},
-             Case{"foot,100,0,0,0,0,0,3.0,1", "mobility.csv:2: max_lateral_accel_ms2: must be 0 for foot"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,20.5,8",
+             Case{"foot,100,0,0,0,0,0,3.0,1,0", "mobility.csv:2: max_lateral_accel_ms2: must be 0 for foot"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,20.5,8,2.0",
                   "mobility.csv:3: max_lateral_accel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,1.2,4.0,20,0,45,-3,8",
+             Case{"tracked,60,1.2,4.0,20,0,45,-3,8,2.0",
                   "mobility.csv:4: max_lateral_accel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,1.2,4.0,20,0,45,nan,8",
+             Case{"tracked,60,1.2,4.0,20,0,45,nan,8,2.0",
                   "mobility.csv:4: max_lateral_accel_ms2: 'nan' is not a finite number"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,inf,8",
+             Case{"wheeled,40,1.5,5.0,0,9,0,inf,8,2.0",
                   "mobility.csv:3: max_lateral_accel_ms2: 'inf' is not a finite number"},
          }) {
         CAPTURE(c.row);
@@ -523,8 +530,9 @@ TEST_CASE("data #161: tight_cost_mult loads as a whole number; foot must be 1, w
         REQUIRE(t.ok());
         return t.tables.terrain.tightCostMult;
     };
-    CHECK(tight("wheeled,40,1.5,5.0,0,9,0,3.0,2") == std::array<std::uint32_t, kMobilityCount>{1, 2, 8});
-    CHECK(tight("tracked,60,1.2,4.0,20,0,45,3.0,16") == std::array<std::uint32_t, kMobilityCount>{1, 8, 16});
+    CHECK(tight("wheeled,40,1.5,5.0,0,9,0,3.0,2,2.0") == std::array<std::uint32_t, kMobilityCount>{1, 2, 8});
+    CHECK(tight("tracked,60,1.2,4.0,20,0,45,3.0,16,2.0") ==
+          std::array<std::uint32_t, kMobilityCount>{1, 8, 16});
 
     struct Case {
         const char* row;
@@ -532,21 +540,21 @@ TEST_CASE("data #161: tight_cost_mult loads as a whole number; foot must be 1, w
     };
     for (const Case& c : {
              // Shipped data can never switch rule V1 off for a vehicle, or on for men on foot.
-             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,1",
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,1,2.0",
                   "mobility.csv:3: tight_cost_mult: must be at least 2 for wheeled"},
-             Case{"tracked,60,1.2,4.0,20,0,45,3.0,1",
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,1,2.0",
                   "mobility.csv:4: tight_cost_mult: must be at least 2 for tracked"},
-             Case{"foot,100,0,0,0,0,0,0,2", "mobility.csv:2: tight_cost_mult: must be 1 for foot"},
-             Case{"foot,100,0,0,0,0,0,0,0", "mobility.csv:2: tight_cost_mult: must be between 1 and 16"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,0",
+             Case{"foot,100,0,0,0,0,0,0,2,0", "mobility.csv:2: tight_cost_mult: must be 1 for foot"},
+             Case{"foot,100,0,0,0,0,0,0,0,0", "mobility.csv:2: tight_cost_mult: must be between 1 and 16"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,0,2.0",
                   "mobility.csv:3: tight_cost_mult: must be between 1 and 16"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,17",
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,17,2.0",
                   "mobility.csv:3: tight_cost_mult: must be between 1 and 16"},
-             Case{"tracked,60,1.2,4.0,20,0,45,3.0,-8",
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,-8,2.0",
                   "mobility.csv:4: tight_cost_mult: must be between 1 and 16"},
-             Case{"tracked,60,1.2,4.0,20,0,45,3.0,8.5", "mobility.csv:4: tight_cost_mult:"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,nan", "mobility.csv:3: tight_cost_mult:"},
-             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,", "mobility.csv:3: tight_cost_mult:"},
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,8.5,2.0", "mobility.csv:4: tight_cost_mult:"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,nan,2.0", "mobility.csv:3: tight_cost_mult:"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,,2.0", "mobility.csv:3: tight_cost_mult:"},
          }) {
         CAPTURE(c.row);
         const auto bad = loadMobility(mobilityWith(c.row));
@@ -566,14 +574,137 @@ TEST_CASE("data #161: tight_cost_mult loads as a whole number; foot must be 1, w
         REQUIRE(t.ok());
         return t.tables.contentHash();
     };
-    const std::uint64_t base = hash("wheeled,40,1.5,5.0,0,9,0,3.0,8");
-    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,9") != base);
-    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.0,9") != base);
-    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,9") != hash("tracked,60,1.2,4.0,20,0,45,3.0,9"));
+    const std::uint64_t base = hash("wheeled,40,1.5,5.0,0,9,0,3.0,8,2.0");
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,9,2.0") != base);
+    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.0,9,2.0") != base);
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,9,2.0") != hash("tracked,60,1.2,4.0,20,0,45,3.0,9,2.0"));
     // The shipped file (vehicles.md 9.2): foot 1, wheeled 8, tracked 8.
     const auto shipped = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(shipped.ok());
     CHECK(shipped.tables.terrain.tightCostMult == std::array<std::uint32_t, kMobilityCount>{1, 8, 8});
+}
+
+TEST_CASE("data: every column of the shipped mobility.csv has a schema property and is required by it") {
+    // The schema (data/schema/mobility.schema.json) is what tools/data/validate.py checks the file against;
+    // the loader repeats its ranges. A column in the CSV without a `properties` entry is refused by the
+    // schema's additionalProperties: false, and one missing from `required` could be left out of a row
+    // unnoticed. `properties` already had tight_cost_mult and manoeuvre_speed_ms before #161 and #162 (the
+    // design PR for #155 added them, with their ranges and per-row rules); those two PRs only had to add
+    // them to `required`, which is why their diffs show no `properties` line.
+    const auto read = [](const std::filesystem::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        REQUIRE(in.good());
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    const std::filesystem::path data(CONTENTION_DATA_DIR);
+    std::string error;
+    const auto schema = parseJson(read(data / "schema/mobility.schema.json"), error);
+    REQUIRE_MESSAGE(schema, error);
+    const JsonValue* properties = schema->find("properties");
+    const JsonValue* required = schema->find("required");
+    const JsonValue* extra = schema->find("additionalProperties");
+    REQUIRE(properties);
+    REQUIRE(required);
+    REQUIRE(extra);
+    CHECK(extra->kind == JsonValue::Kind::Bool);
+    CHECK_FALSE(extra->boolean);
+    const std::string csv = read(data / "mobility.csv");
+    std::string header = csv.substr(0, csv.find('\n'));
+    if (!header.empty() && header.back() == '\r') header.pop_back();
+    std::vector<std::string> columns;
+    for (std::size_t at = 0; at <= header.size();) {
+        const std::size_t comma = std::min(header.find(',', at), header.size());
+        columns.push_back(header.substr(at, comma - at));
+        at = comma + 1;
+    }
+    CHECK(columns.size() == 10);
+    CHECK(properties->members.size() == columns.size()); // the schema describes no column the file lacks
+    for (const std::string& column : columns) {
+        CAPTURE(column);
+        const JsonValue* property = properties->find(column);
+        REQUIRE(property);
+        CHECK((property->find("type") || property->find("enum"))); // a type, or the list of spellings
+        CHECK(std::any_of(required->items.begin(), required->items.end(),
+                          [&](const JsonValue& v) { return v.text == column; }));
+    }
+    // The two #155 columns' ranges, which the loader repeats (kMaxTightCostMult, kMaxManoeuvreSpeed).
+    const auto bound = [&](const char* column, const char* key) {
+        const JsonValue* v = properties->find(column)->find(key);
+        REQUIRE(v);
+        return v->text;
+    };
+    CHECK(bound("tight_cost_mult", "minimum") == "1");
+    CHECK(bound("tight_cost_mult", "maximum") == "16");
+    CHECK(bound("manoeuvre_speed_ms", "minimum") == "0");
+    CHECK(bound("manoeuvre_speed_ms", "maximum") == "5");
+}
+
+TEST_CASE("data #162: manoeuvre_speed_ms loads as read; foot must be 0, wheeled and tracked above 0") {
+    const auto r = loadMobility(kMobility);
+    REQUIRE(r.ok());
+    CHECK(r.tables.chassis[std::size_t(Mobility::Foot)].manoeuvreSpeed == 0);
+    CHECK(r.tables.chassis[std::size_t(Mobility::Wheeled)].manoeuvreSpeed == Scalar(2));
+    CHECK(r.tables.chassis[std::size_t(Mobility::Tracked)].manoeuvreSpeed == Scalar(2));
+    // Each row keeps its own value, and the ends of the schema's range (above 0 .. 5) load.
+    const auto speed = [](const std::string& row, Mobility m) {
+        const auto t = loadMobility(mobilityWith(row));
+        REQUIRE(t.ok());
+        return t.tables.chassis[std::size_t(m)].manoeuvreSpeed;
+    };
+    CHECK(speed("wheeled,40,1.5,5.0,0,9,0,3.0,8,1.5", Mobility::Wheeled) == Scalar(1.5));
+    CHECK(speed("wheeled,40,1.5,5.0,0,9,0,3.0,8,1.5", Mobility::Tracked) == Scalar(2));
+    CHECK(speed("tracked,60,1.2,4.0,20,0,45,3.0,8,5", Mobility::Tracked) == Scalar(5));
+    CHECK(speed("tracked,60,1.2,4.0,20,0,45,3.0,8,0.01", Mobility::Tracked) == Scalar(0.01));
+
+    struct Case {
+        const char* row;
+        const char* error;
+    };
+    for (const Case& c : {
+             // Shipped data can never leave a vehicle without a manoeuvre speed (0 = no back-off in the
+             // World).
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,8,0",
+                  "mobility.csv:3: manoeuvre_speed_ms: must be greater than 0 for wheeled"},
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,8,0",
+                  "mobility.csv:4: manoeuvre_speed_ms: must be greater than 0 for tracked"},
+             Case{"foot,100,0,0,0,0,0,0,1,2.0", "mobility.csv:2: manoeuvre_speed_ms: must be 0 for foot"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,8,5.5",
+                  "mobility.csv:3: manoeuvre_speed_ms: must be between 0 and 5"},
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,8,-2",
+                  "mobility.csv:4: manoeuvre_speed_ms: must be between 0 and 5"},
+             Case{"tracked,60,1.2,4.0,20,0,45,3.0,8,nan",
+                  "mobility.csv:4: manoeuvre_speed_ms: 'nan' is not a finite number"},
+             Case{"wheeled,40,1.5,5.0,0,9,0,3.0,8,inf",
+                  "mobility.csv:3: manoeuvre_speed_ms: 'inf' is not a finite number"},
+         }) {
+        CAPTURE(c.row);
+        const auto bad = loadMobility(mobilityWith(c.row));
+        CHECK(hasError(bad, c.error));
+        const std::string id = std::string(c.row).substr(0, std::string(c.row).find(','));
+        CHECK(hasError(bad, "mobility.csv: no row for id '" + id + "'")); // the refused row sets nothing
+    }
+    // A file from before #162 (no such column) is refused whole.
+    const auto old = loadMobility(
+        "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg,"
+        "max_lateral_accel_ms2,tight_cost_mult\nfoot,100,0,0,0,0,0,0,1\nwheeled,40,1.5,5.0,0,9,0,3.0,8\n"
+        "tracked,60,1.2,4.0,20,0,45,3.0,8\n");
+    CHECK(hasError(old, "mobility.csv:1: missing column 'manoeuvre_speed_ms'"));
+    // The content hash tracks each vehicle's value.
+    const auto hash = [](const std::string& row) {
+        const auto t = loadMobility(mobilityWith(row));
+        REQUIRE(t.ok());
+        return t.tables.contentHash();
+    };
+    const std::uint64_t base = hash("wheeled,40,1.5,5.0,0,9,0,3.0,8,2.0");
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,8,2.5") != base);
+    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.0,8,2.5") != base);
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.0,8,2.5") != hash("tracked,60,1.2,4.0,20,0,45,3.0,8,2.5"));
+    // The shipped file (vehicles.md 9.2): foot 0, wheeled 2.0, tracked 2.0.
+    const auto shipped = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(shipped.ok());
+    CHECK(shipped.tables.chassis[std::size_t(Mobility::Foot)].manoeuvreSpeed == 0);
+    CHECK(shipped.tables.chassis[std::size_t(Mobility::Wheeled)].manoeuvreSpeed == Scalar(2));
+    CHECK(shipped.tables.chassis[std::size_t(Mobility::Tracked)].manoeuvreSpeed == Scalar(2));
 }
 
 TEST_CASE("data #97: a mobility row the mover cannot use, or outside the schema's ranges, is refused") {
@@ -583,54 +714,59 @@ TEST_CASE("data #97: a mobility row the mover cannot use, or outside the schema'
     };
     for (const Case& c : {
              // The mover's needs (vehicles.md 6): accel, decel, and a way to turn.
-             Case{"tracked,60,1.2,4.0,0,0,45,3.0,8",
+             Case{"tracked,60,1.2,4.0,0,0,45,3.0,8,2.0",
                   "mobility.csv:4: turn_rate_degs: must be greater than 0 for tracked"},
-             Case{"tracked,60,0,4.0,20,0,45,3.0,8",
+             Case{"tracked,60,0,4.0,20,0,45,3.0,8,2.0",
                   "mobility.csv:4: accel_ms2: must be greater than 0 for tracked"},
-             Case{"tracked,60,1.2,0,20,0,45,3.0,8",
+             Case{"tracked,60,1.2,0,20,0,45,3.0,8,2.0",
                   "mobility.csv:4: decel_ms2: must be greater than 0 for tracked"},
-             Case{"wheeled,40,1.5,5.0,0,0,0,3.0,8",
+             Case{"wheeled,40,1.5,5.0,0,0,0,3.0,8,2.0",
                   "mobility.csv:3: min_turn_radius_m: must be greater than 0 for wheeled"},
-             Case{"wheeled,40,0,5.0,0,9,0,3.0,8",
+             Case{"wheeled,40,0,5.0,0,9,0,3.0,8,2.0",
                   "mobility.csv:3: accel_ms2: must be greater than 0 for wheeled"},
-             Case{"wheeled,40,1.5,0,0,9,0,3.0,8",
+             Case{"wheeled,40,1.5,0,0,9,0,3.0,8,2.0",
                   "mobility.csv:3: decel_ms2: must be greater than 0 for wheeled"},
              // A column that does not apply is 0: the mover reads a radius above 0 as "wheeled".
-             Case{"tracked,60,1.2,4.0,20,9,45,3.0,8",
+             Case{"tracked,60,1.2,4.0,20,9,45,3.0,8,2.0",
                   "mobility.csv:4: min_turn_radius_m: must be 0 for tracked"},
-             Case{"wheeled,40,1.5,5.0,20,9,0,3.0,8", "mobility.csv:3: turn_rate_degs: must be 0 for wheeled"},
-             Case{"wheeled,40,1.5,5.0,0,9,45,3.0,8",
+             Case{"wheeled,40,1.5,5.0,20,9,0,3.0,8,2.0",
+                  "mobility.csv:3: turn_rate_degs: must be 0 for wheeled"},
+             Case{"wheeled,40,1.5,5.0,0,9,45,3.0,8,2.0",
                   "mobility.csv:3: pivot_angle_deg: must be 0 for wheeled"},
-             Case{"foot,100,1,0,0,0,0,0,1", "mobility.csv:2: accel_ms2: must be 0 for foot"},
-             Case{"foot,100,0,1,0,0,0,0,1", "mobility.csv:2: decel_ms2: must be 0 for foot"},
-             Case{"foot,100,0,0,1,0,0,0,1", "mobility.csv:2: turn_rate_degs: must be 0 for foot"},
-             Case{"foot,100,0,0,0,1,0,0,1", "mobility.csv:2: min_turn_radius_m: must be 0 for foot"},
-             Case{"foot,100,0,0,0,0,45,0,1", "mobility.csv:2: pivot_angle_deg: must be 0 for foot"},
+             Case{"foot,100,1,0,0,0,0,0,1,0", "mobility.csv:2: accel_ms2: must be 0 for foot"},
+             Case{"foot,100,0,1,0,0,0,0,1,0", "mobility.csv:2: decel_ms2: must be 0 for foot"},
+             Case{"foot,100,0,0,1,0,0,0,1,0", "mobility.csv:2: turn_rate_degs: must be 0 for foot"},
+             Case{"foot,100,0,0,0,1,0,0,1,0", "mobility.csv:2: min_turn_radius_m: must be 0 for foot"},
+             Case{"foot,100,0,0,0,0,45,0,1,0", "mobility.csv:2: pivot_angle_deg: must be 0 for foot"},
              // The pivot angle is 10..90 degrees (the cosine series is good on 0..90).
-             Case{"tracked,60,1.2,4.0,20,0,0,3.0,8",
+             Case{"tracked,60,1.2,4.0,20,0,0,3.0,8,2.0",
                   "mobility.csv:4: pivot_angle_deg: must be between 10 and 90 for tracked"},
-             Case{"tracked,60,1.2,4.0,20,0,9.9,3.0,8",
+             Case{"tracked,60,1.2,4.0,20,0,9.9,3.0,8,2.0",
                   "mobility.csv:4: pivot_angle_deg: must be between 10 and 90 for tracked"},
-             Case{"tracked,60,1.2,4.0,20,0,90.5,3.0,8",
+             Case{"tracked,60,1.2,4.0,20,0,90.5,3.0,8,2.0",
                   "mobility.csv:4: pivot_angle_deg: must be between 0 and 90"},
              // Ranges.
-             Case{"tracked,60,20.5,4.0,20,0,45,3.0,8", "mobility.csv:4: accel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,-1,4.0,20,0,45,3.0,8", "mobility.csv:4: accel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,1.2,21,20,0,45,3.0,8", "mobility.csv:4: decel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,1.2,-4,20,0,45,3.0,8", "mobility.csv:4: decel_ms2: must be between 0 and 20"},
-             Case{"tracked,60,1.2,4.0,181,0,45,3.0,8",
+             Case{"tracked,60,20.5,4.0,20,0,45,3.0,8,2.0",
+                  "mobility.csv:4: accel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,-1,4.0,20,0,45,3.0,8,2.0",
+                  "mobility.csv:4: accel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,21,20,0,45,3.0,8,2.0",
+                  "mobility.csv:4: decel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,-4,20,0,45,3.0,8,2.0",
+                  "mobility.csv:4: decel_ms2: must be between 0 and 20"},
+             Case{"tracked,60,1.2,4.0,181,0,45,3.0,8,2.0",
                   "mobility.csv:4: turn_rate_degs: must be between 0 and 180"},
-             Case{"tracked,60,1.2,4.0,-20,0,45,3.0,8",
+             Case{"tracked,60,1.2,4.0,-20,0,45,3.0,8,2.0",
                   "mobility.csv:4: turn_rate_degs: must be between 0 and 180"},
-             Case{"wheeled,40,1.5,5.0,0,101,0,3.0,8",
+             Case{"wheeled,40,1.5,5.0,0,101,0,3.0,8,2.0",
                   "mobility.csv:3: min_turn_radius_m: must be between 0 and 100"},
-             Case{"wheeled,40,1.5,5.0,0,-9,0,3.0,8",
+             Case{"wheeled,40,1.5,5.0,0,-9,0,3.0,8,2.0",
                   "mobility.csv:3: min_turn_radius_m: must be between 0 and 100"},
-             Case{"tracked,60,1.2,4.0,20,0,-45,3.0,8",
+             Case{"tracked,60,1.2,4.0,20,0,-45,3.0,8,2.0",
                   "mobility.csv:4: pivot_angle_deg: must be between 0 and 90"},
-             Case{"tracked,60,nan,4.0,20,0,45,3.0,8",
+             Case{"tracked,60,nan,4.0,20,0,45,3.0,8,2.0",
                   "mobility.csv:4: accel_ms2: 'nan' is not a finite number"},
-             Case{"tracked,60,1.2,4.0,inf,0,45,3.0,8",
+             Case{"tracked,60,1.2,4.0,inf,0,45,3.0,8,2.0",
                   "mobility.csv:4: turn_rate_degs: 'inf' is not a finite number"},
          }) {
         CAPTURE(c.row);
@@ -647,8 +783,9 @@ TEST_CASE("data #97: a mobility row the mover cannot use, or outside the schema'
     }
     // A missing column is an error for the whole file.
     const auto old = loadMobility("id,max_grade_pct\nfoot,100\nwheeled,40\ntracked,60\n");
-    for (const char* column : {"accel_ms2", "decel_ms2", "turn_rate_degs", "min_turn_radius_m",
-                               "pivot_angle_deg", "max_lateral_accel_ms2", "tight_cost_mult"})
+    for (const char* column :
+         {"accel_ms2", "decel_ms2", "turn_rate_degs", "min_turn_radius_m", "pivot_angle_deg",
+          "max_lateral_accel_ms2", "tight_cost_mult", "manoeuvre_speed_ms"})
         CHECK(hasError(old, std::string("mobility.csv:1: missing column '") + column + "'"));
 }
 
@@ -665,17 +802,17 @@ TEST_CASE("data #97: the content hash tracks a unit's mobility and every chassis
         REQUIRE(r.ok());
         return r.tables.contentHash();
     };
-    const std::uint64_t base = hash("tracked,60,1.2,4.0,20,0,45,3.0,8");
-    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.0,8") == base);
-    CHECK(hash("tracked,60,1.3,4.0,20,0,45,3.0,8") != base); // accel
-    CHECK(hash("tracked,60,1.2,4.5,20,0,45,3.0,8") != base); // decel
-    CHECK(hash("tracked,60,1.2,4.0,30,0,45,3.0,8") != base); // turn rate
-    CHECK(hash("tracked,60,1.2,4.0,20,0,60,3.0,8") != base); // pivot angle
-    CHECK(hash("wheeled,40,1.5,5.0,0,10,0,3.0,8") != base);  // turn radius
-    CHECK(hash("wheeled,40,1.8,5.0,0,9,0,3.0,8") != base);
-    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.5,8") != base); // #98: the cornering limit, each row's
-    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.5,8") != base);
-    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.5,8") != hash("tracked,60,1.2,4.0,20,0,45,3.5,8"));
+    const std::uint64_t base = hash("tracked,60,1.2,4.0,20,0,45,3.0,8,2.0");
+    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.0,8,2.0") == base);
+    CHECK(hash("tracked,60,1.3,4.0,20,0,45,3.0,8,2.0") != base); // accel
+    CHECK(hash("tracked,60,1.2,4.5,20,0,45,3.0,8,2.0") != base); // decel
+    CHECK(hash("tracked,60,1.2,4.0,30,0,45,3.0,8,2.0") != base); // turn rate
+    CHECK(hash("tracked,60,1.2,4.0,20,0,60,3.0,8,2.0") != base); // pivot angle
+    CHECK(hash("wheeled,40,1.5,5.0,0,10,0,3.0,8,2.0") != base);  // turn radius
+    CHECK(hash("wheeled,40,1.8,5.0,0,9,0,3.0,8,2.0") != base);
+    CHECK(hash("tracked,60,1.2,4.0,20,0,45,3.5,8,2.0") != base); // #98: the cornering limit, each row's
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.5,8,2.0") != base);
+    CHECK(hash("wheeled,40,1.5,5.0,0,9,0,3.5,8,2.0") != hash("tracked,60,1.2,4.0,20,0,45,3.5,8,2.0"));
 }
 
 #ifdef CONTENTION_DATA_DIR

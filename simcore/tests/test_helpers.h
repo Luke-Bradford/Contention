@@ -174,6 +174,22 @@ struct WorldTestAccess {
     static void setBreachCharges(World& w, std::uint32_t squad, std::uint32_t n) {
         w.squads_[squad].breachCharges = n;
     }
+    // Vehicles on paths (#547, #162, vehicles.md 9.10). setPath: squad `s` now follows `path` (hand-made, no
+    // A* search), as if that path had just arrived for a Move to its last point. squad: the squad itself,
+    // to change one manoeuvre field alone (hash and snapshot tests).
+    static void setPath(World& w, std::uint32_t s, std::vector<Vec2> path) {
+        Squad& q = w.squads_[s];
+        q.moving = true;
+        q.destination = path.back();
+        q.path = std::move(path);
+        q.pathNext = 0;
+        q.pathTicket = 0;
+        w.clearManoeuvre(q);
+    }
+    static Squad& squad(World& w, std::uint32_t s) { return w.squads_[s]; }
+    static void setSpeed(World& w, std::uint32_t i, Scalar speed) { w.speed_[i] = speed; }
+    // transport.md 1 "stopped": whether men may use carrier squad `c`'s ramp now.
+    static bool carrierStopped(const World& w, std::uint32_t c) { return w.carrierStopped(c); }
     // A soldier's position alone: his goal stays what the step last made it (place() sets both).
     static void setPosition(World& w, std::uint32_t i, Vec2 at) {
         w.posX_[i] = at.x;
@@ -216,10 +232,10 @@ inline TerrainRules openRules() {
 // units. The numbers are vehicles.md 2.1's (data/mobility.csv; test_data.cpp checks the real file).
 inline constexpr const char* kTestMobilityCsv =
     "id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,"
-    "min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult\n"
-    "foot,100,0,0,0,0,0,0,1\n"
-    "wheeled,40,1.5,5.0,0,9,0,3.0,8\n"
-    "tracked,60,1.2,4.0,20,0,45,3.0,8\n";
+    "min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult,manoeuvre_speed_ms\n"
+    "foot,100,0,0,0,0,0,0,1,0\n"
+    "wheeled,40,1.5,5.0,0,9,0,3.0,8,2.0\n"
+    "tracked,60,1.2,4.0,20,0,45,3.0,8,2.0\n";
 inline void parseTestMobility(DataLoadResult& out) {
     parseMobilityCsv(kTestMobilityCsv, "mobility.csv", out);
 }

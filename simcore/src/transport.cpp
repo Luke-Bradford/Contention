@@ -79,7 +79,7 @@ Vec2 World::rampPoint(std::uint32_t c) const {
 
 bool World::carrierStopped(std::uint32_t c) const {
     const std::uint32_t k = squads_[c].members[0];
-    return immobilised_[k] || speed_[k] <= rules_->transport.rampMaxSpeedMps;
+    return immobilised_[k] || std::abs(speed_[k]) <= rules_->transport.rampMaxSpeedMps;
 }
 
 void World::dropSquadOrder(std::uint32_t si, CommandType order) {
