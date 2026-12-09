@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace simcore {
 
@@ -207,8 +208,74 @@ Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scal
     return carrot;
 }
 
+namespace {
+// The point `window` metres along the path from path[i], backward (step -1) or forward (+1); the path's end
+// if it is shorter.
+Vec2 pointAlong(std::span<const Vec2> path, std::size_t i, int step, Scalar window) {
+    Vec2 at = path[i];
+    Scalar left = window;
+    while (step < 0 ? i > 0 : i + 1 < path.size()) {
+        const Vec2 to = path[step < 0 ? i - 1 : i + 1];
+        const Scalar seg = length(to - at);
+        if (seg >= left) return seg > 0 ? at + (to - at) * (left / seg) : at;
+        left -= seg;
+        at = to;
+        i = step < 0 ? i - 1 : i + 1;
+    }
+    return at;
+}
+} // namespace
+
+Scalar cornerRadius(std::span<const Vec2> path, std::size_t i, Scalar window) {
+    const Scalar none = std::numeric_limits<Scalar>::infinity();
+    if (i == 0 || i + 1 >= path.size()) return none; // the ends are not corners
+    const Vec2 in = path[i] - pointAlong(path, i, -1, window);
+    const Vec2 out = pointAlong(path, i, +1, window) - path[i];
+    const Scalar la = length(in), lb = length(out);
+    if (!(la > 0) || !(lb > 0)) return none;
+    const Vec2 u = in * (Scalar(1) / la), w = out * (Scalar(1) / lb);
+    const Scalar cr = std::abs(cross(u, w)), dt = dot(u, w);
+    if (cr == 0) return dt > 0 ? none : Scalar(0); // straight on, or doubling back
+    return std::min(la, lb) * (Scalar(1) + dt) / cr;
+}
+
+Scalar cornerSpeed(const ChassisParams& c, Scalar radius) {
+    const Scalar none = std::numeric_limits<Scalar>::infinity();
+    if (!chassisValid(c) || !(radius < none)) return none;
+    const Scalar r = std::max(radius, Scalar(0));
+    // 0 = no cornering limit (a chassis built by hand, #98): only a tank's turn rate is left.
+    const bool lateral = c.maxLateralAccel > 0;
+    if (c.minTurnRadius > 0) // wheeled: it cannot turn tighter than its radius anyway
+        return lateral ? std::sqrt(c.maxLateralAccel * std::max(r, c.minTurnRadius)) : none;
+    const Scalar byRate = c.turnRate * r;
+    return lateral ? std::min(std::sqrt(c.maxLateralAccel * r), byRate) : byRate;
+}
+
+Scalar cornerSpeedCap(Vec2 pos, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
+                      const CornerPlan& plan) {
+    Scalar cap = std::numeric_limits<Scalar>::infinity();
+    if (!chassisValid(c) || path.size() < 3 || next >= path.size()) return cap;
+    const auto lookahead = [&](Scalar speed) {
+        return std::max(plan.lookaheadMinM, plan.lookaheadS * speed);
+    };
+    const Scalar reach = c.maxSpeed * c.maxSpeed / (Scalar(2) * c.decel) + lookahead(c.maxSpeed);
+    Scalar s = length(path[next] - pos); // path distance to waypoint i
+    for (std::size_t i = next; i + 1 < path.size(); ++i) {
+        if (i > next) s += length(path[i] - path[i - 1]);
+        if (s > reach) break;
+        if (i == 0) continue;
+        const Scalar vc = cornerSpeed(c, cornerRadius(path, i, plan.windowM));
+        if (!(vc < cap)) continue; // no limit here, or no lower than one nearer
+        // The vehicle starts to turn when its carrot rounds the corner, one look-ahead before the waypoint:
+        // that is where it must be down to vc.
+        const Scalar room = std::max(s - lookahead(vc), Scalar(0));
+        cap = std::min(cap, std::sqrt(vc * vc + Scalar(2) * c.decel * room));
+    }
+    return cap;
+}
+
 std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
-                       Scalar lookahead, Scalar arriveRadius) {
+                       Scalar lookahead, Scalar arriveRadius, const CornerPlan* corners) {
     if (next >= path.size()) return path.size();
     const Vec2 carrot = pursuitCarrot(v.pos, path, next, lookahead);
     const bool last = next + 1 == path.size();
@@ -222,6 +289,8 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
         capped.maxSpeed =
             std::min(c.maxSpeed,
                      std::sqrt(Scalar(2) * c.decel * std::max(left - arriveRadius * Scalar(0.5), Scalar(0))));
+    // vehicles.md 9.5 (rule V3): and slow for the corners ahead.
+    if (corners) capped.maxSpeed = std::min(capped.maxSpeed, cornerSpeedCap(v.pos, c, path, next, *corners));
     if (stepVehicle(v, capped, carrot, last, arriveRadius) && last) return path.size();
     return next;
 }

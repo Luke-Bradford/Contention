@@ -254,7 +254,7 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
          {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
           c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
           c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS,
-          c.formationTurnRate, c.formationReslotCos, c.backoffM})
+          c.formationTurnRate, c.formationReslotCos, c.backoffM, c.cornerWindowM})
         h.add(x);
     h.add(c.maxBackoffs);
     h.add(c.pathExpansionsPerTick);

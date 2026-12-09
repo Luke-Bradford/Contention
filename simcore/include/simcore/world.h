@@ -536,6 +536,9 @@ struct WorldConfig {
     // many.
     Scalar backoffM = Scalar(3);
     std::uint8_t maxBackoffs = 3;
+    // Slowing for corners (vehicles.md 9.5, #162): the bend at a path waypoint is measured over chords this
+    // many metres back and forward along the path (CornerPlan::windowM).
+    Scalar cornerWindowM = Scalar(12);
 };
 
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
@@ -552,6 +555,7 @@ FormationTable fallbackFormations(const WorldConfig& config);
 // #96: why a World cannot be built from `config`, or "" if it can. Refused:
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
 // - backoffM is not finite or not > 0 (a back-off leg could never end);
+// - cornerWindowM is not finite or not > 0 (no chord to measure a bend over);
 // - a unit row of config.data has a size outside 0..kMaxSquadSize;
 // - a unit row that drives (UnitDef::drives()) has a speed_offroad_kmh that is not finite or is negative
 //   (its top speed), or its mobility's chassis (DataTables::chassis, #97) fails chassisValid(): every

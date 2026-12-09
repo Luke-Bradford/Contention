@@ -81,10 +81,41 @@ std::size_t followPath(VehicleState& v, const ChassisParams& chassis, std::span<
 // The carrot is where the circle of radius `lookahead` round the vehicle leaves the segment
 // path[next - 1] -> path[next] (path[next] itself when next is 0, when that waypoint is beyond the circle
 // with no crossing, or when it is the last and inside it). The vehicle steers at the carrot and brakes to
-// halt on the last waypoint. Returns the new `next`; path.size() once stopped within `arriveRadius` of the
-// last point.
+// halt on the last waypoint. With `corners` its target speed is also capped by cornerSpeedCap() for the
+// waypoints ahead (vehicles.md 9.5). Returns the new `next`; path.size() once stopped within `arriveRadius`
+// of the last point.
+struct CornerPlan;
 std::size_t pursuePath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
-                       std::size_t next, Scalar lookahead, Scalar arriveRadius);
+                       std::size_t next, Scalar lookahead, Scalar arriveRadius,
+                       const CornerPlan* corners = nullptr);
+
+// Slowing for corners (vehicles.md 9.5, rule V3). All three are pure functions of their arguments; a result
+// of infinity means "no corner" / "no limit".
+//
+// The engine numbers: the chord length the radius is measured over, and the look-ahead of pursuePath()'s
+// caller (max(lookaheadMinM, lookaheadS x speed)), which decides where the vehicle starts to turn.
+struct CornerPlan {
+    Scalar windowM = 12;
+    Scalar lookaheadMinM = 6;
+    Scalar lookaheadS = Scalar(0.6);
+};
+// Radius of the bend at interior waypoint i: with A and B the points `window` metres back and forward along
+// the path (the path's ends if it is shorter), la = |P[i] - A|, lb = |B - P[i]| and u, w the two unit chords,
+// R = min(la, lb) x (1 + dot(u, w)) / |cross(u, w)|: the arc tangent to both chords min(la, lb) from the
+// waypoint. Infinity when the chords are in line (or one has no length, or i is the first or last waypoint);
+// 0 when the path doubles back exactly.
+Scalar cornerRadius(std::span<const Vec2> path, std::size_t i, Scalar window);
+// The speed a chassis may take a bend of `radius` at. Wheeled: sqrt(maxLateralAccel x max(radius,
+// minTurnRadius)). Tracked: min(sqrt(maxLateralAccel x radius), turnRate x radius), 0 for radius 0. With
+// maxLateralAccel 0 (no cornering limit, #98) only the tracked turn-rate term is left. Infinity for an
+// infinite radius or an invalid chassis.
+Scalar cornerSpeed(const ChassisParams& chassis, Scalar radius);
+// The lowest of sqrt(v_c,i^2 + 2 x decel x max(s_i - L(v_c,i), 0)) over the interior waypoints i >= next
+// whose path distance s_i from `pos` (to path[next], then along the path) is within reach =
+// maxSpeed^2 / (2 x decel) + L(maxSpeed), where L(v) is the look-ahead at speed v. Infinity when no such
+// waypoint limits the speed (always for a path of fewer than 3 points).
+Scalar cornerSpeedCap(Vec2 pos, const ChassisParams& chassis, std::span<const Vec2> path, std::size_t next,
+                      const CornerPlan& plan);
 
 // The carrot pursuePath() steers at from `pos`, as described above. `next` moves on as it does there.
 // Precondition: next < path.size().

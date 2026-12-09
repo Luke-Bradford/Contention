@@ -206,6 +206,8 @@ std::string worldConfigError(const WorldConfig& c) {
         return "WorldConfig::vehicleArriveRadius must be finite and greater than 0";
     if (!(std::isfinite(c.backoffM) && c.backoffM > 0))
         return "WorldConfig::backoffM must be finite and greater than 0";
+    if (!(std::isfinite(c.cornerWindowM) && c.cornerWindowM > 0))
+        return "WorldConfig::cornerWindowM must be finite and greater than 0";
     if (c.data)
         for (const UnitDef& u : c.data->units) {
             if (u.size < 0 || u.size > kMaxSquadSize)
@@ -1522,12 +1524,15 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
             stepManoeuvre(v, *chassis, -1, s.manoeuvreSide, true);
         } else if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
             if (pivotVehicle(v, *chassis, {faceX_[i], faceY_[i]})) facing_[i] = 0;
-        } else if (onPath)
+        } else if (onPath) {
+            const CornerPlan corners{.windowM = config_.cornerWindowM,
+                                     .lookaheadMinM = config_.vehicleLookaheadMinM,
+                                     .lookaheadS = config_.vehicleLookaheadS};
             s.pathNext = static_cast<std::uint32_t>(
                 pursuePath(v, *chassis, s.path, s.pathNext,
                            std::max(config_.vehicleLookaheadMinM, v.speed * config_.vehicleLookaheadS),
-                           config_.vehicleArriveRadius));
-        else
+                           config_.vehicleArriveRadius, &corners));
+        } else
             stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
         // vehicles.md 9.7, the guard (#547): on a grid no step takes a vehicle from a cell it can enter into
         // one it cannot (or off the map). The step is undone, position and heading, and the vehicle stands.
