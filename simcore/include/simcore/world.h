@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -432,6 +433,19 @@ inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state 
 // The sim writes the centre itself, so this only absorbs float noise; it is not a balance number.
 inline constexpr Scalar kCoverGoalToleranceM = Scalar(0.01);
 
+// #96: world-wide caps. Commands will come over the network, so one command must not be able to exhaust
+// memory, and soldier and squad indices are std::uint32_t with UINT32_MAX as "none" (kNoSoldier, kNoSquad,
+// kNoTarget). INVARIANT: soldierCount() <= kMaxSoldiers and squads().size() <= kMaxSquads, always, so no
+// index or uint32 loop counter can wrap. Every way in keeps it: a SpawnSquad that would pass either cap (or
+// asks for more than kMaxSquadSize soldiers, data.h) is ignored whole, like an order for another player's
+// squad (an empty squad, count or unit size 0, adds no soldier but does use a squad index, so it counts
+// against kMaxSquads); a crew bail-out past either cap has no survivors (vehicles.md 8.6's draws still
+// happen); loadSnapshot() refuses a save with more. The decisions read only the command and the counts,
+// the same on every peer.
+// Engine limits, not balance numbers (the movement reference run, 250 squads of 8, has 2,000 soldiers).
+inline constexpr std::uint32_t kMaxSoldiers = 65536;
+inline constexpr std::uint32_t kMaxSquads = 65536;
+
 // A save game (#265) carries the World's state but not this: loadSnapshot() takes the same config again
 // (its seed comes from the snapshot). A new tunable below must join configFingerprint() in snapshot.cpp, so
 // a snapshot refuses to load under other numbers.
@@ -515,9 +529,28 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig&
 // rate and re-slot cosine from the config directly).
 FormationTable fallbackFormations(const WorldConfig& config);
 
+// #96: why a World cannot be built from `config`, or "" if it can. Refused:
+// - WorldConfig::tracked or ::wheeled is not a chassis the mover can use (chassisValid() with maxSpeed 0:
+//   every number finite, accel and decel > 0, radius >= 0, and a turn rate or a radius > 0);
+// - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
+// - a unit row of config.data has a size outside 0..kMaxSquadSize, or drives (vehicleMobility()) with a
+//   speed_offroad_kmh that is not finite or is negative (its chassis' top speed comes from it).
+// loadDataDirectory() refuses such unit rows already; this also covers tables built by hand. Reads only the
+// config, so every peer with the same config gets the same answer.
+std::string worldConfigError(const WorldConfig& config);
+
 class World {
   public:
+    // Prefer create() where the config comes from outside the program. A World built here from a config
+    // that worldConfigError() refuses is INERT: configError() says why, submit() drops every command (none
+    // reaches the replay), step() changes nothing (tick() stays 0: do not loop on it) and stateHash() never
+    // changes. So a broken chassis can no longer look like a squad that arrived (#96).
     explicit World(const WorldConfig& config = {});
+    // A World, or nullopt with worldConfigError()'s text in *error (if given).
+    static std::optional<World> create(const WorldConfig& config, std::string* error = nullptr);
+    // "" for a working World. Derived from the config alone and fixed at construction, so it is not hashed
+    // or saved separately: loadSnapshot() refuses a refused config.
+    const std::string& configError() const { return configError_; }
 
     // Queue a command. It runs at the start of `cmd.tick` (or the next tick
     // if that tick is already past). Commands are also kept for replays.
@@ -727,7 +760,8 @@ class World {
     const std::vector<SmokeReflex>& smokeReflexes() const { return reflexes_; }
     const MissileWeaponRule* weaponMissile(std::uint32_t weapon) const;
 
-    // Re-run a recorded match from scratch to `untilTick`.
+    // Re-run a recorded match from scratch to `untilTick`. A config that worldConfigError() refuses gives
+    // the inert World at tick 0 (check configError()).
     static World fromReplay(const Replay& replay, Tick untilTick, const WorldConfig& base = {});
 
     // Save games (#265, snapshot.h; in snapshot.cpp). saveSnapshot(): every piece of state between two
@@ -735,7 +769,8 @@ class World {
     // search in progress, per-soldier carry-overs), as a versioned blob. loadSnapshot(bytes, config): a World
     // that steps on exactly as the saved one would, given the same WorldConfig it was made with (data, grid,
     // victory, sides, buildings, building damage and tunables; config.seed is ignored, the snapshot has it).
-    // nullopt for another version, a config whose fingerprints differ, or a truncated / corrupt blob.
+    // nullopt for another version, a config whose fingerprints differ, a config worldConfigError() refuses,
+    // more soldiers or squads than kMaxSoldiers / kMaxSquads (#96), or a truncated / corrupt blob.
     // events() starts empty (they belong to the step before the save). Commanders and Delegations are saved
     // separately (commander.h, delegation.h).
     std::vector<std::uint8_t> saveSnapshot() const;
@@ -754,6 +789,7 @@ class World {
     // `stacked` (a bailed-out crew, vehicles.md 8.6): every member exactly on `centre`, no jitter draws.
     void spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType, Vec2 heading,
                     bool stacked = false);
+    bool spawnFits(std::uint32_t count) const; // #96: within kMaxSquads and kMaxSoldiers after it
     void orderMove(std::uint32_t squad, Vec2 target, Formation formation);
     void assignSlots(Squad& s, Vec2 target);
     // Face and Fall back (#120, orders.md 5-6), after the ownership check.
@@ -1033,6 +1069,7 @@ class World {
     Scalar sightOpacity(CellXY a, CellXY b, bool elevated = false) const;
 
     WorldConfig config_;
+    std::string configError_;            // worldConfigError(config_): not empty = this World is inert (#96)
     const CombatRules* rules_ = nullptr; // config_.data->combat, if there is one
     std::uint64_t gridHash_ = 0;         // config_.grid->contentHash(), taken once at construction
     Rng rng_;

@@ -88,6 +88,11 @@ struct WeaponDef {
     Scalar damage = 0;
 };
 
+// #96: the most soldiers one squad may have. units.csv's size is 1..this (the schema stops at 16; tests
+// build bigger crowds), and a SpawnSquad command asking for more is ignored (world.h). The same on every
+// peer, so the refusal is deterministic. An engine limit, not a balance number.
+inline constexpr std::int32_t kMaxSquadSize = 64;
+
 struct UnitDef {
     std::string id;
     std::string faction;
