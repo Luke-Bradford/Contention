@@ -68,6 +68,14 @@ enum class BreachState : std::uint8_t {
     Placing = 2,     // the placer is at P or walking to it
 };
 
+// What a vehicle on a path is doing besides normal driving (vehicles.md 9.7-9.8). Stored values (snapshot):
+// append only.
+enum class VehicleManoeuvre : std::uint8_t {
+    None = 0,
+    BackOff = 1, // reversing away from a cell it was kept out of
+};
+inline constexpr std::uint8_t kVehicleManoeuvreCount = 2;
+
 struct Squad {
     PlayerId owner = 0;
     std::vector<std::uint32_t> members; // soldier indices, ascending; fixed at spawn (never added or removed)
@@ -98,6 +106,15 @@ struct Squad {
     std::vector<Vec2> path;
     std::uint32_t pathNext = 0;
     std::uint32_t pathTicket = 0;
+    // Vehicle manoeuvres (#547, vehicles.md 9.7-9.8), only for a vehicle squad following a path. A step
+    // into a cell the vehicle cannot enter is undone and counted in `backoffs`; the vehicle then makes a
+    // back-off: a reverse leg of `manoeuvreLeft` metres more, a wheeled one swinging its nose toward
+    // manoeuvreSide (+1 left, -1 right). More than WorldConfig::maxBackoffs blocks on one path fail the
+    // move. All of it goes back to these values with each new path, new order and halt.
+    VehicleManoeuvre manoeuvre = VehicleManoeuvre::None;
+    std::int8_t manoeuvreSide = 1;
+    Scalar manoeuvreLeft = 0;
+    std::uint8_t backoffs = 0;
     // The pace of the player's last Move (#118, orders.md 3): sticky, kept through Stop and a contact halt;
     // the HUD reads it. Its rules apply only with combat rules. While broken, the squad moves at Normal
     // whatever this says (until #121 makes a broken run Fast), and gets this pace back on rallying.
@@ -514,6 +531,11 @@ struct WorldConfig {
     // A vehicle on a path steers at a point this far ahead along it (pursuePath()): max(min, speed x s).
     Scalar vehicleLookaheadMinM = Scalar(6);
     Scalar vehicleLookaheadS = Scalar(0.6);
+    // Engine constants of the back-off (vehicles.md 9.2, 9.7, #547): a vehicle whose step into a cell it
+    // cannot enter was undone reverses this many metres, and a path's move fails on the block after this
+    // many.
+    Scalar backoffM = Scalar(3);
+    std::uint8_t maxBackoffs = 3;
 };
 
 // Where slot `slot` of a formation sits relative to the leader, in the formation's own frame: x metres to
@@ -529,6 +551,7 @@ FormationTable fallbackFormations(const WorldConfig& config);
 
 // #96: why a World cannot be built from `config`, or "" if it can. Refused:
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
+// - backoffM is not finite or not > 0 (a back-off leg could never end);
 // - a unit row of config.data has a size outside 0..kMaxSquadSize;
 // - a unit row that drives (UnitDef::drives()) has a speed_offroad_kmh that is not finite or is negative
 //   (its top speed), or its mobility's chassis (DataTables::chassis, #97) fails chassisValid(): every
@@ -903,6 +926,7 @@ class World {
     void refreshLeader(Squad& s);
     void holdGoals(std::uint32_t squad);              // every member's goal = where it comes to rest
     Vec2 restPoint(std::uint32_t soldier) const;      // where it comes to rest (a vehicle brakes to it)
+    void clearManoeuvre(Squad& s);                    // 9.7: no manoeuvre under way, block count 0
     void failMove(std::uint32_t squad);               // halt + MoveFailed
     void takePaths();                                 // spend the tick's budget, hand out results
     Mobility mobilityOf(std::uint32_t soldier) const; // the cost layer its paths use

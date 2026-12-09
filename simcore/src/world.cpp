@@ -204,6 +204,8 @@ static_assert(std::uint32_t(kMaxSquadSize) <= kMaxSoldiers);
 std::string worldConfigError(const WorldConfig& c) {
     if (!(std::isfinite(c.vehicleArriveRadius) && c.vehicleArriveRadius > 0))
         return "WorldConfig::vehicleArriveRadius must be finite and greater than 0";
+    if (!(std::isfinite(c.backoffM) && c.backoffM > 0))
+        return "WorldConfig::backoffM must be finite and greater than 0";
     if (c.data)
         for (const UnitDef& u : c.data->units) {
             if (u.size < 0 || u.size > kMaxSquadSize)
@@ -771,7 +773,17 @@ void World::stopSquad(std::uint32_t squadIndex) {
     s.pathTicket = 0;
     s.path.clear();
     s.pathNext = 0;
+    clearManoeuvre(s);
     holdGoals(squadIndex);
+}
+
+// vehicles.md 9.7, 9.11: a new path, a new order or a halt drops a back-off under way and its count. The
+// vehicle keeps its speed (negative if it was reversing); moveOne() brakes that off.
+void World::clearManoeuvre(Squad& s) {
+    s.manoeuvre = VehicleManoeuvre::None;
+    s.manoeuvreSide = 1;
+    s.manoeuvreLeft = 0;
+    s.backoffs = 0;
 }
 
 void World::holdGoals(std::uint32_t squadIndex) {
@@ -927,6 +939,7 @@ void World::orderMove(std::uint32_t squadIndex, Vec2 target, Formation formation
     s.pathTicket = 0;
     s.path.clear();
     s.pathNext = 0;
+    clearManoeuvre(s);
     const GameplayGrid& grid = *config_.grid;
     const Scalar half = kCellSizeM * Scalar(0.5);
     target.x = std::clamp(target.x, half, static_cast<Scalar>(grid.width()) * kCellSizeM - half);
@@ -1071,6 +1084,7 @@ void World::takePaths() {
             if (done.result.status == PathStatus::Found) {
                 s.path = pathWaypoints(done.result.cells, s.destination);
                 s.pathNext = 0;
+                clearManoeuvre(s); // vehicles.md 9.7: the count of blocks starts again with each new path
             } else {
                 failMove(si);
             }
@@ -1491,16 +1505,51 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
         // to it.
         if (pace) chassis->maxSpeed *= std::min(pace->speedMult, Scalar(1));
         VehicleState v{soldierPosition(i), soldierHeading(i), speed_[i]};
+        const VehicleState was = v;
         const bool pivoting = facing_[i] != 0;
-        if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
+        const bool onPath = s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0;
+        const bool backingOff = onPath && s.manoeuvre == VehicleManoeuvre::BackOff;
+        const std::uint32_t wasNext = s.pathNext;
+        if (backingOff) {
+            // vehicles.md 9.7: a reverse leg of backoffM metres. Once that is used up (or the guard below
+            // ended the leg) the vehicle brakes, and at standstill normal driving takes over next tick.
+            const bool ending = !(s.manoeuvreLeft > 0);
+            s.manoeuvreLeft -= stepManoeuvre(v, *chassis, -1, s.manoeuvreSide, ending);
+            if (ending && v.speed == 0) s.manoeuvre = VehicleManoeuvre::None;
+        } else if (v.speed < 0) {
+            // A back-off dropped under way (Stop, a new order): only brake this tick. The plans below
+            // never see a negative speed.
+            stepManoeuvre(v, *chassis, -1, s.manoeuvreSide, true);
+        } else if (pivoting) { // orders.md 5: a Face pivot (the squad is halted: every move clears facing_)
             if (pivotVehicle(v, *chassis, {faceX_[i], faceY_[i]})) facing_[i] = 0;
-        } else if (s.moving && i == s.leader && !s.path.empty() && s.pathTicket == 0)
+        } else if (onPath)
             s.pathNext = static_cast<std::uint32_t>(
                 pursuePath(v, *chassis, s.path, s.pathNext,
                            std::max(config_.vehicleLookaheadMinM, v.speed * config_.vehicleLookaheadS),
                            config_.vehicleArriveRadius));
         else
             stepVehicle(v, *chassis, {goalX_[i], goalY_[i]}, true, config_.vehicleArriveRadius);
+        // vehicles.md 9.7, the guard (#547): on a grid no step takes a vehicle from a cell it can enter into
+        // one it cannot (or off the map). The step is undone, position and heading, and the vehicle stands.
+        // A vehicle that already stands in such a cell (spawned there, or the cell changed under it) moves
+        // freely, so it can drive out.
+        bool blockedOnPath = false;
+        if (config_.grid) {
+            const Mobility m = mobilityOf(i);
+            if (!enterable(cellOf(v.pos), m) && enterable(cellOf(was.pos), m)) {
+                v = {was.pos, was.heading, 0};
+                if (backingOff)
+                    s.manoeuvreLeft = 0; // the leg is over; its block was counted when it started
+                else if (onPath && !pivoting && !(was.speed < 0))
+                    blockedOnPath = true;
+                else {
+                    // Not following a path (holding its rest point, a Face pivot, braking): it stands here
+                    // now, so it does not push at the same cell every tick.
+                    goalX_[i] = was.pos.x;
+                    goalY_[i] = was.pos.y;
+                }
+            }
+        }
         posX_[i] = v.pos.x;
         posY_[i] = v.pos.y;
         headX_[i] = v.heading.x;
@@ -1512,6 +1561,23 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
             const Vec2 rest = restPoint(i);
             goalX_[i] = rest.x;
             goalY_[i] = rest.y;
+        }
+        if (blockedOnPath) {
+            // 9.7: every block on this path counts. Past maxBackoffs the move fails (the squad halts where
+            // it stands, MoveFailed); else the vehicle backs off, a wheeled one swinging its nose toward the
+            // side its carrot is on (left when the carrot is dead ahead or behind).
+            s.pathNext = wasNext; // the undone step did not pass a waypoint either
+            ++s.backoffs;         // at most maxBackoffs + 1: the move fails there
+            if (s.backoffs > config_.maxBackoffs || !(chassis->manoeuvreSpeed > 0))
+                return failMove(squadOf_[i]);
+            std::size_t next = s.pathNext;
+            const Vec2 carrot =
+                pursuitCarrot(was.pos, s.path, next,
+                              std::max(config_.vehicleLookaheadMinM, was.speed * config_.vehicleLookaheadS));
+            const Vec2 c = carrot - was.pos;
+            s.manoeuvre = VehicleManoeuvre::BackOff;
+            s.manoeuvreSide = was.heading.x * c.y - was.heading.y * c.x >= 0 ? 1 : -1;
+            s.manoeuvreLeft = config_.backoffM;
         }
         return;
     }
@@ -2397,6 +2463,13 @@ std::uint64_t World::stateHash() const {
             }
         }
         paths_->hashInto(h);
+        // Vehicle back-offs (#547, vehicles.md 9.8) happen only on a path, so only with a grid.
+        for (const auto& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.manoeuvre));
+            h.add(static_cast<std::uint8_t>(s.manoeuvreSide));
+            h.add(s.manoeuvreLeft);
+            h.add(s.backoffs);
+        }
         // Taking cover (#173) happens only on a grid, so gridless worlds keep their hashes.
         for (std::size_t i = 0; i < posX_.size(); ++i) {
             h.add(hasCover_[i]);

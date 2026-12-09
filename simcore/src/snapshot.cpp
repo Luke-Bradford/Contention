@@ -254,8 +254,9 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
          {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
           c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
           c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS,
-          c.formationTurnRate, c.formationReslotCos})
+          c.formationTurnRate, c.formationReslotCos, c.backoffM})
         h.add(x);
+    h.add(c.maxBackoffs);
     h.add(c.pathExpansionsPerTick);
     h.add(c.pathMaxExpansions);
     h.add(c.goalSnapCells);
@@ -516,6 +517,10 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.array(s.path);
         out.u32(s.pathNext);
         out.u32(s.pathTicket);
+        out.u8(static_cast<std::uint8_t>(s.manoeuvre)); // #547 (version 12)
+        out.boolean(s.manoeuvreSide > 0);
+        out.f32(s.manoeuvreLeft);
+        out.u8(s.backoffs);
         out.u8(static_cast<std::uint8_t>(s.pace));
         out.u8(static_cast<std::uint8_t>(s.fireMode));
         out.u32(s.focusSquad);
@@ -756,6 +761,10 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.array(s.path);
         s.pathNext = in.u32();
         s.pathTicket = in.u32();
+        s.manoeuvre = in.enumU8<VehicleManoeuvre>(static_cast<std::uint8_t>(kVehicleManoeuvreCount - 1));
+        s.manoeuvreSide = in.boolean() ? 1 : -1;
+        s.manoeuvreLeft = in.f32();
+        s.backoffs = in.u8();
         s.pace = in.enumU8<MovePace>(static_cast<std::uint8_t>(kMovePaceCount - 1));
         s.fireMode = in.enumU8<FireMode>(static_cast<std::uint8_t>(kFireModeCount - 1));
         s.focusSquad = in.u32();
@@ -820,6 +829,13 @@ bool World::readSnapshot(SnapshotReader& in) {
         }
         in.require(s.leader < n || s.leader == kNoSoldier);
         in.require(s.pathNext <= s.path.size());
+        // #547: a back-off exists only on a path (so only with a grid), and its count stops at the block
+        // that fails the move.
+        in.require(std::isfinite(s.manoeuvreLeft));
+        in.require(s.manoeuvre == VehicleManoeuvre::None ||
+                   (s.moving && !s.path.empty() && s.pathTicket == 0));
+        in.require(s.backoffs == 0 || !s.path.empty());
+        in.require(s.backoffs <= config_.maxBackoffs);
         in.require(s.garrisonBuilding < buildings_.count() || s.garrisonBuilding == kNoBuilding);
         // Breaching (#448): the step follows the placer's index unchecked while Placing, and reads P's cell
         // centre (so P is a grid cell); a breach state exists only with breaching on (and so a grid).

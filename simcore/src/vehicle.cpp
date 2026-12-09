@@ -163,20 +163,38 @@ std::size_t followPath(VehicleState& v, const ChassisParams& c, std::span<const 
     return next;
 }
 
-std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
-                       Scalar lookahead, Scalar arriveRadius) {
-    if (next >= path.size()) return path.size();
+Scalar stepManoeuvre(VehicleState& v, const ChassisParams& c, int direction, int side, bool ending) {
+    if (!chassisValid(c)) {
+        v.speed = 0;
+        return 0;
+    }
+    const Scalar target = ending ? Scalar(0) : Scalar(direction) * c.manoeuvreSpeed;
+    // Braking to a stop uses decel, like every other stop; getting a leg under way uses accel.
+    const Scalar rate = (ending ? c.decel : c.accel) * kTickSeconds;
+    v.speed = v.speed < target ? std::min(target, v.speed + rate) : std::max(target, v.speed - rate);
+    const Scalar step = v.speed * kTickSeconds; // signed: negative while reversing
+    const Scalar rolled = std::abs(step);
+    if (c.minTurnRadius > 0 && rolled > 0) {
+        // Full lock: backward or forward, the nose swings toward `side` (how a three-point turn works).
+        const Scalar angle = Scalar(side) * std::min(rolled / c.minTurnRadius, kMaxTickAngle);
+        const Scalar cs = cosSmall(angle), sn = sinSmall(angle);
+        v.heading = normalised({v.heading.x * cs - v.heading.y * sn, v.heading.x * sn + v.heading.y * cs});
+    }
+    v.pos = v.pos + v.heading * step;
+    return rolled;
+}
+
+Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scalar lookahead) {
     const Scalar l2 = lookahead * lookahead;
-    while (next + 1 < path.size() && lengthSq(path[next] - v.pos) < l2)
+    while (next + 1 < path.size() && lengthSq(path[next] - pos) < l2)
         ++next;
-    const bool last = next + 1 == path.size();
     Vec2 carrot = path[next];
-    if (next > 0 && lengthSq(path[next] - v.pos) >= l2) {
+    if (next > 0 && lengthSq(path[next] - pos) >= l2) {
         // Farthest point of segment A -> B on the circle |X - pos| = lookahead: |f + t d|^2 = l^2. Plain
         // +, *, / and sqrt (exactly rounded); simcore builds with -ffp-contract=off (GCC/Clang) and
         // /fp:precise (MSVC), so no fused multiply-adds change the result between platforms (ADR-0003).
         const Vec2 a = path[next - 1];
-        const Vec2 d = path[next] - a, f = a - v.pos;
+        const Vec2 d = path[next] - a, f = a - pos;
         const Scalar qa = dot(d, d), qb = Scalar(2) * dot(f, d), qc = dot(f, f) - l2;
         const Scalar disc = qb * qb - Scalar(4) * qa * qc;
         if (qa > 0 && disc >= 0) {
@@ -184,6 +202,14 @@ std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const 
             carrot = a + d * t;
         }
     }
+    return carrot;
+}
+
+std::size_t pursuePath(VehicleState& v, const ChassisParams& c, std::span<const Vec2> path, std::size_t next,
+                       Scalar lookahead, Scalar arriveRadius) {
+    if (next >= path.size()) return path.size();
+    const Vec2 carrot = pursuitCarrot(v.pos, path, next, lookahead);
+    const bool last = next + 1 == path.size();
     // Brake for the end of the path, not just for the carrot: cap the speed so the vehicle can still stop
     // within the path length left (to path[next], then along the rest), as stepVehicle() does for a goal.
     Scalar left = length(path[next] - v.pos);

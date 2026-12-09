@@ -32,7 +32,9 @@ namespace simcore {
 struct VehicleState {
     Vec2 pos{};
     Vec2 heading{0, 1};
-    Scalar speed = 0; // metres per second along the heading, never negative (no reversing yet)
+    // Metres per second along the heading. Negative only while a manoeuvre leg reverses (stepManoeuvre(),
+    // vehicles.md 9.7): stepVehicle(), pivotVehicle() and the path followers are never given one.
+    Scalar speed = 0;
 };
 
 // Turn unit vector `h` toward unit vector `dir` by at most `maxAngle` radians (0 <= maxAngle <= 0.5; <= 0
@@ -82,6 +84,20 @@ std::size_t followPath(VehicleState& v, const ChassisParams& chassis, std::span<
 // last point.
 std::size_t pursuePath(VehicleState& v, const ChassisParams& chassis, std::span<const Vec2> path,
                        std::size_t next, Scalar lookahead, Scalar arriveRadius);
+
+// The carrot pursuePath() steers at from `pos`, as described above. `next` moves on as it does there.
+// Precondition: next < path.size().
+Vec2 pursuitCarrot(Vec2 pos, std::span<const Vec2> path, std::size_t& next, Scalar lookahead);
+
+// One tick of a manoeuvre leg (vehicles.md 9.6 steps 1-3; the 9.7 back-off is a reverse leg): a short move
+// at walking pace outside the turn plans above. `direction` is -1 (reverse) or +1 (forward), `side` +1
+// (nose swings left, counter-clockwise) or -1 (right). The speed moves toward direction x manoeuvreSpeed by
+// accel x dt, or toward 0 by decel x dt when `ending`. Then the vehicle rolls speed x dt along its heading;
+// a wheeled chassis (minTurnRadius > 0) first turns its nose toward `side` by rolled / minTurnRadius
+// radians (full lock, whichever way it rolls), a tracked one keeps its heading. Returns the distance
+// rolled this tick (>= 0). An invalid chassis only stops and returns 0. The caller keeps the leg's budget
+// and checks where the vehicle ended up.
+Scalar stepManoeuvre(VehicleState& v, const ChassisParams& chassis, int direction, int side, bool ending);
 
 // Vehicle damage by facing (vehicles.md 8, #149): the pure rules, used by World::fire and the HE blast and
 // tested directly (T-VDM-1..3).
