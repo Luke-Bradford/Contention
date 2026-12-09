@@ -39,12 +39,6 @@ const FLinearColor UnspottedColour(0.6f, 0.6f, 0.6f, 1.f);
 const FLinearColor ExposedColour(1.f, 0.15f, 0.1f, 0.9f);
 const FLinearColor TargetColour(1.f, 0.95f, 0.2f, 1.f);
 
-simcore::UnitClass ClassOf(const simcore::World& Sim, const simcore::DataTables* Data, uint32 Soldier)
-{
-	const uint32 Type = Sim.soldierUnitType(Soldier);
-	return Data && Type < Data->units.size() ? Data->units[Type].unitClass : simcore::UnitClass::Infantry;
-}
-
 // Every side that owns a squad, ascending.
 TArray<simcore::PlayerId> SidesOf(const simcore::World& Sim)
 {
@@ -281,7 +275,8 @@ void AContentionHUD::DrawLineOfSight()
 				continue;
 			}
 			const simcore::Vec2 From = Sim.soldierPosition(M);
-			const float Range = Rules.classSight(ClassOf(Sim, Data, M)).spotRangeM;
+			// The sim's per-soldier eye (#423): recon optics and the elevated multiplier, not the class value.
+			const float Range = Sim.soldierEye(M);
 			if (M == S.leader)
 			{
 				DrawGroundRing(A, 0.f, Range * CmPerMetre, OwnColour * FLinearColor(1.f, 1.f, 1.f, 0.35f));
