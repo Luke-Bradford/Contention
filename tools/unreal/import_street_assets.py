@@ -295,7 +295,10 @@ def main():
         raise SystemExit("CONTENTION street assets: " + "; ".join(missing))
     for w in warnings:
         warn(w)
-    library = street_building.Library(assets, cc0)
+    sets = street_layers.texture_sets(list(layers.values()))   # all checked above: the first is the masters' default
+    library = street_building.Library(assets, cc0, sets[0] if sets else None)
+    if sets:
+        library.street_masks()   # stops here, not after the imports, when the street's noise texture is not built
     if REMATERIAL == "1":
         rematerial(manifest, layers, library)
         return
