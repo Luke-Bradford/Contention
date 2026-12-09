@@ -247,6 +247,20 @@ World::World(const WorldConfig& config)
         topAttack_.assign(config.data->weapons.size(), 0);
         for (const auto& id : rules_->vehicleDamage.topAttackWeapons)
             if (const auto w = config.data->weaponIndex(id)) topAttack_[*w] = 1;
+        // vehicles.md 8.6: the crew unit of each unit's faction (the first entry for a faction wins). What
+        // the row must be is validator check 4b; here only what the spawn relies on: a crew is men on foot,
+        // never a vehicle, and never itself an armoured target (infantry as a vehicle_damage.crew key would
+        // make every dead crewman bail out in turn).
+        crewUnitOf_.assign(config.data->units.size(), kNoUnitType);
+        for (std::uint32_t u = 0; u < config.data->units.size(); ++u)
+            for (const auto& [faction, id] : rules_->vehicleDamage.crewUnits) {
+                if (faction != config.data->units[u].faction) continue;
+                if (const auto c = config.data->unitIndex(id);
+                    c && config.data->units[*c].unitClass == UnitClass::Infantry &&
+                    !rules_->vehicleDamage.armoured(UnitClass::Infantry))
+                    crewUnitOf_[u] = *c;
+                break;
+            }
         // vehicles.md 10.5: missiles.weapons rows by weapon index (an unknown id is the validator's error;
         // the first row for an id wins).
         if (rules_->missiles.enabled) {
@@ -708,7 +722,7 @@ Vec2 World::restPoint(std::uint32_t i) const {
 // weapon goes to one of the last members (a 9-man squad with rifle;lmg is 8 rifles and 1 LMG). A
 // one-crew vehicle uses only its first (main) weapon for now.
 void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::uint32_t unitType,
-                       Vec2 heading) {
+                       Vec2 heading, bool stacked) {
     const UnitDef* def = unitType == kNoUnitType ? nullptr : &config_.data->units[unitType];
     const std::size_t nWeapons = def ? def->weapons.size() : 0;
     const std::uint32_t extras =
@@ -732,14 +746,15 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
-        // Small seeded jitter so squads don't spawn on a perfect grid.
-        const Scalar jx = (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
-        const Scalar jy = (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
+        // Small seeded jitter so squads don't spawn on a perfect grid. A stacked spawn draws nothing.
+        const Scalar jx = stacked ? Scalar(0) : (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
+        const Scalar jy = stacked ? Scalar(0) : (rng_.unit() - Scalar(0.5)) * Scalar(2.0);
         const auto idx = static_cast<std::uint32_t>(posX_.size());
         squad.members.push_back(idx);
-        // Spawn in the squad's default formation, leader on `centre`.
-        const Vec2 slot =
-            centre + toWorld(formationOffset(squad.formation, i, formationRow(squad)), squad.heading);
+        // Spawn in the squad's default formation, leader on `centre`; a stacked one all on `centre`.
+        const Vec2 slot = stacked ? centre
+                                  : centre + toWorld(formationOffset(squad.formation, i, formationRow(squad)),
+                                                     squad.heading);
         posX_.push_back(slot.x + jx);
         posY_.push_back(slot.y + jy);
         goalX_.push_back(slot.x + jx);
@@ -1696,12 +1711,19 @@ void World::applyDamage() {
             leaveSlot(j);     // buildings.md 1: occupants are living soldiers
             // The weapon of the killing hit, not the firer's carried one (engineers.md 6: a charge's blast).
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, lastHitWeapon_[j]});
-            if (armoured(j))
+            if (armoured(j)) {
                 events_.push_back({.type = CombatEventType::VehicleDamaged,
                                    .shooter = kNoSoldier,
                                    .target = j,
                                    .weapon = kNoWeapon,
                                    .outcome = fate});
+                // 8.5 step 1: the bail-out is queued with the killer's position now (positions do not
+                // change in the apply step, so a killer that dies in it is still where he fired from).
+                bailOuts_.push_back({j, fate,
+                                     lastHitBy_[j] != kNoTarget
+                                         ? std::optional<Vec2>(soldierPosition(lastHitBy_[j]))
+                                         : std::nullopt});
+            }
             deaths_.push_back(j);
             // transport.md 8 (#400): its passengers, before casualty points (they follow below). A carrier
             // with nobody aboard and no squad mounting it draws nothing.
@@ -1733,6 +1755,44 @@ void World::applyDamage() {
         pendingSupp_[j] = 0;
         pendingHasThreat_[j] = 0;
     }
+    // After everything above (transport.md 10 step 6: deaths, passengers, casualty points, then crews). The
+    // loops above stop at `n`, so the new men take no casualty points for their own vehicle.
+    crewBailOuts();
+}
+
+// vehicles.md 8.6, for each vehicle that died in this apply step, in index order. n = crew[class] draws of
+// bail_survive[fate], always, so the stream depends only on the class. k survivors spawn as one squad of the
+// faction's crew unit (k members, not the row's size), all on the vehicle's position, facing as the hull
+// did; it gets orders.md 6's FallBack away from the killer (no killer: 6's own threat rules) and moves in
+// this tick's movement step. A faction with no crew unit (tables built by hand) still draws, and has no
+// survivors.
+void World::crewBailOuts() {
+    const VehicleDamageRules& vd = rules_->vehicleDamage;
+    for (std::size_t b = 0; b < bailOuts_.size(); ++b) {
+        const BailOut bail = bailOuts_[b];
+        const std::uint32_t v = bail.vehicle;
+        const std::int32_t crew = vd.crew[static_cast<std::size_t>(classOf(v))];
+        const Scalar p =
+            bail.fate == VehicleOutcome::BrewedUp ? vd.bailSurviveBrewedUp : vd.bailSurviveKnockedOut;
+        std::uint32_t k = 0;
+        for (std::int32_t i = 0; i < crew; ++i)
+            k += rng_.chance(p) ? 1u : 0u;
+        const std::uint32_t unit = crewUnitOf_[unitType_[v]];
+        if (unit == kNoUnitType) k = 0;
+        std::uint32_t squad = kNoSquad;
+        if (k > 0) {
+            squad = static_cast<std::uint32_t>(squads_.size());
+            spawnSquad(owner_[v], soldierPosition(v), k, unit, soldierHeading(v), true);
+            fallBackFrom(squad, bail.killerAt);
+        }
+        events_.push_back({.type = CombatEventType::CrewBailed,
+                           .shooter = kNoSoldier,
+                           .target = v,
+                           .weapon = kNoWeapon,
+                           .squad = squad,
+                           .survived = k});
+    }
+    bailOuts_.clear();
 }
 
 bool World::suppressible(std::uint32_t i) const {
