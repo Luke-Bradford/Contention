@@ -2,7 +2,7 @@
   "version": 1,
   "id": "slice",
   "map": "greybox_01",
-  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side, six line squads each (balance pass #327, slice.md 4 and 9). Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
+  "doc": "M5 vertical-slice battle (#322), docs/design/slice.md: ADC (player 0, south) against EDP (player 1, north), ten unit types a side, six line squads each (balance pass #327, slice.md 4 and 9). The vehicles start off the main road, ADC's west of it and EDP's east (#492, slice.md 9.7). Control of farm, village and ridge, all neutral at tick 0 (scenarios.md): the same battle a campaign meeting engagement on Brodek writes (campaign-battles.md 5.2, slice.md 5). No orders: the player and the AI give them.",
   "sides": [
     {"player": 0, "faction": "adc", "start_zone": [[0, 0], [1023, 0], [1023, 120], [0, 120]]},
     {"player": 1, "faction": "edp", "start_zone": [[0, 904], [1023, 904], [1023, 1023], [0, 1023]]}
@@ -29,10 +29,10 @@
     {"player": 0, "unit": "adc_mg_team", "at": [440, 30]},
     {"player": 0, "unit": "adc_at_team", "at": [580, 30]},
     {"player": 0, "unit": "adc_guided_mortar", "at": [300, 20]},
-    {"player": 0, "unit": "adc_ltv", "at": [480, 100]},
-    {"player": 0, "unit": "adc_apc", "at": [544, 100]},
-    {"player": 0, "unit": "adc_ifv", "at": [480, 60]},
-    {"player": 0, "unit": "adc_mbt", "at": [544, 60]},
+    {"player": 0, "unit": "adc_ltv", "at": [264, 100]},
+    {"player": 0, "unit": "adc_apc", "at": [332, 100]},
+    {"player": 0, "unit": "adc_ifv", "at": [264, 60]},
+    {"player": 0, "unit": "adc_mbt", "at": [332, 60]},
     {"player": 1, "unit": "edp_rifle_squad", "at": [120, 964]},
     {"player": 1, "unit": "edp_rifle_squad", "at": [300, 964]},
     {"player": 1, "unit": "edp_rifle_squad", "at": [420, 940]},
@@ -44,9 +44,9 @@
     {"player": 1, "unit": "edp_at_team", "at": [440, 1000]},
     {"player": 1, "unit": "edp_at_team", "at": [600, 1000]},
     {"player": 1, "unit": "edp_mortar_team", "at": [700, 1010]},
-    {"player": 1, "unit": "edp_ltv", "at": [544, 920]},
-    {"player": 1, "unit": "edp_apc", "at": [480, 920]},
-    {"player": 1, "unit": "edp_ifv", "at": [544, 960]},
-    {"player": 1, "unit": "edp_mbt", "at": [480, 960]}
+    {"player": 1, "unit": "edp_ltv", "at": [710, 920]},
+    {"player": 1, "unit": "edp_apc", "at": [670, 920]},
+    {"player": 1, "unit": "edp_ifv", "at": [710, 960]},
+    {"player": 1, "unit": "edp_mbt", "at": [670, 960]}
   ]
 }
