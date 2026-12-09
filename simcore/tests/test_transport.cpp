@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1046,6 +1047,27 @@ TEST_CASE("transport: the order table of 4.3 and 4.2's refusals") {
         w.step();
         CHECK(w.squads()[r.squad].fireMode == FireMode::HoldFire);
         CHECK(w.squadMount(r.squad).state == MountState::Aboard);
+    }
+    SUBCASE("a Move to a point that is not finite is dropped: no dismount, no mount cancelled (#95)") {
+        const Scalar nan = std::numeric_limits<Scalar>::quiet_NaN();
+        {
+            Rig r = rig(tables());
+            World& w = *r.w;
+            mountAll(r);
+            order(w, CommandType::Move, r.squad, 0, {nan, 200});
+            w.step();
+            CHECK(dropped(w, r.squad, CommandType::Move));
+            CHECK(w.squadMount(r.squad).state == MountState::Aboard);
+        }
+        Rig r = rig(tables(), "adc_rifle_squad", true);
+        World& w = *r.w;
+        mount(w, r.squad, r.carrier);
+        w.step();
+        REQUIRE(w.squadMount(r.squad).state == MountState::Approaching);
+        order(w, CommandType::Move, r.squad, 0, {200, nan});
+        w.step();
+        CHECK(dropped(w, r.squad, CommandType::Move));
+        CHECK(w.squadMount(r.squad).state == MountState::Approaching);
     }
     SUBCASE("Approaching: Move cancels the mount and runs as built; Stop cancels and halts") {
         Rig r = rig(tables(), "adc_rifle_squad", true);

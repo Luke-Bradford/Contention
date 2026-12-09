@@ -91,10 +91,7 @@ void World::orderGarrison(const Command& cmd) {
     // 1: the target's cell is a building cell (a non-finite point or one off the grid is none).
     std::optional<std::uint32_t> b;
     const Vec2 p = cmd.target;
-    if (config_.grid && std::isfinite(p.x) && std::isfinite(p.y) && p.x >= 0 && p.y >= 0 &&
-        p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
-        p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM)
-        b = buildings_.at(cellOf(p));
+    if (config_.grid && onMap(p)) b = buildings_.at(cellOf(p));
     if (!b) return dropOrder(cmd);
     const BuildingInfo& info = buildings_[*b];
     // 2 (no rules: capacity 0; a ruin, 19.6: capacity 0)

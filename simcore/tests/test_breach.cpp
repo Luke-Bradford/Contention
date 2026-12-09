@@ -618,6 +618,27 @@ TEST_CASE("T-ENG-3: a pinned placer, a lost placer, and a Move that cancels") {
         CHECK(w.squadCharges(s) == 3);
         CHECK(w.grid()->featureAt(50, 50) == Feature::Wall);
     }
+    SUBCASE("a Move to a point that is not finite is dropped and does not cancel: placed on time (#95)") {
+        auto r = rig();
+        World& w = *r->world;
+        const std::uint32_t s = engineers(w);
+        breach(w, s, {101, 101});
+        bool moveDropped = false;
+        const Trace tr = drive(w, s, 1800, [&](Tick t, const Trace& so) {
+            if (so.placing != kNeverTick && t == so.placing + 200)
+                w.submit(order(CommandType::Move, s, {std::numeric_limits<Scalar>::infinity(), 60}, t));
+            if (so.placing != kNeverTick && t == so.placing + 201) {
+                for (const auto& e : w.events())
+                    moveDropped |= e.type == CombatEventType::OrderDropped && e.squad == s &&
+                                   e.order == CommandType::Move;
+                CHECK(w.squadBreach(s).state == BreachState::Placing);
+            }
+        });
+        REQUIRE(tr.placing != kNeverTick);
+        CHECK(moveDropped);
+        CHECK(tr.placed == tr.placing + 299); // as with no order at all (T-ENG-1)
+        CHECK(w.squadCharges(s) == 2);
+    }
 }
 
 TEST_CASE("T-ENG-4: a placer pinned from the start: the squad gives up after give_up_s") {
