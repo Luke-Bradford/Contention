@@ -62,5 +62,12 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     `encoding="utf-8"` to both open calls (#559).
 15. Post the reply to a review before pushing the next commit; a later reply misses that round (#540). Before
     asking for a cross-lane exception, grep the target for every literal your change touches (#523). A PR
-    title that names a second issue needs a `Refs #N` line for it in the body, or `verify-issue-link` fails (#555).
+    title that names a second issue needs a `Refs #N` line for it in the body, or `verify-issue-link` fails (#555);
+    so does a PR number in the title (#552 in #567 and #568): name PRs in the body only.
 16. `.claude/settings.json` allow rules are a convenience, not a boundary; rely on server-side checks (#251).
+
+## Presentation (Unreal)
+
+17. Matching view objects to sim list entries: an entry claimed earlier in the same pass is excluded, so two
+    objects never bind one entry (#575 salvo warning, #578 charge props). Check the result of every
+    `SubmitOrder` before logging success or changing UI state (disarming a mode) (#578).
