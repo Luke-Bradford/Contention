@@ -9,7 +9,7 @@ adc_combat_engineers,adc,Combat Engineer Section,engineer,engineer,8,1,6,5,0,0,0
 adc_ltv,adc,Vigil,truck,ltv,1,3,110,70,2,1,1,0,hmg_127,90,armoured 4x4 utility vehicle
 adc_apc,adc,Bulwark,apc,apc,1,6,100,60,6,4,3,1,hmg_127,220,8x8 wheeled APC with remote weapon station
 adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,8,4,3,2,autocannon_30;atgm_heavy,440,western tracked IFV
-adc_mbt,adc,Ardent,mbt,mbt,1,10,68,48,24,8,4,2,cannon_120;gpmg_762,760,"western 3rd-gen MBT, upgraded"
+adc_mbt,adc,Ardent,mbt,mbt,1,10,68,48,24,8,4,4,cannon_120;gpmg_762,760,"western 3rd-gen MBT, upgraded"
 adc_artillery,adc,Anvil,artillery,artillery,1,5,60,40,4,3,2,1,howitzer_155,640,tracked 155mm self-propelled howitzer
 adc_air_defence,adc,Rampart,aa,air_defence,1,5,90,55,5,3,2,1,sam_short;autocannon_30,480,wheeled short-range air defence vehicle
 adc_uav,adc,Lookout,drone,uav,1,1,110,110,0,0,0,0,,130,small fixed-wing recon UAV
@@ -24,8 +24,8 @@ edp_engineers,edp,Sapper Section,engineer,engineer,7,1,6,5,0,0,0,0,rifle_545;bre
 edp_ltv,edp,Lisan,truck,ltv,1,3,100,65,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
 edp_apc,edp,Sevrin,apc,apc,1,6,95,58,6,4,3,1,hmg_127,200,8x8 wheeled APC
 edp_ifv,edp,Drovna,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,380,eastern tracked IFV
-edp_mbt,edp,TK-9 Kordan,mbt,mbt,1,9,60,42,20,7,3,2,cannon_125;gpmg_762,620,eastern modernised MBT with autoloader
-edp_heavy_mbt,edp,TK-11 Bronya,mbt,mbt,1,11,55,38,26,10,4,3,cannon_125;hmg_127,860,eastern heavy MBT with slat and reactive armour
+edp_mbt,edp,TK-9 Kordan,mbt,mbt,1,9,60,42,20,7,3,4,cannon_125;gpmg_762,620,eastern modernised MBT with autoloader
+edp_heavy_mbt,edp,TK-11 Bronya,mbt,mbt,1,11,55,38,26,10,4,5,cannon_125;hmg_127,860,eastern heavy MBT with slat and reactive armour
 edp_artillery,edp,Gorev,artillery,artillery,1,5,60,40,4,3,2,1,howitzer_152,580,tracked 152mm self-propelled howitzer
 edp_rocket_launcher,edp,Zhorna,artillery,artillery,1,4,80,45,2,1,1,0,rocket_122,620,truck-mounted multiple rocket launcher
 edp_air_defence,edp,Shchit,aa,air_defence,1,6,60,42,5,3,2,1,sam_short;autocannon_35,470,tracked gun-missile air defence vehicle
@@ -42,7 +42,7 @@ psa_ltv,psa,Type 32,truck,ltv,1,3,115,75,2,1,1,0,hmg_127,75,armoured 4x4 utility
 psa_apc,psa,Type 33,apc,apc,1,6,105,62,6,4,3,1,hmg_127,190,8x8 wheeled APC
 psa_ifv,psa,Type 34,ifv,ifv,1,7,100,60,6,4,3,2,autocannon_30;atgm_heavy,360,8x8 wheeled IFV
 psa_assault_gun,psa,Type 36,ifv,fire_support,1,7,100,60,8,4,3,1,cannon_105;gpmg_762,420,8x8 wheeled assault gun
-psa_mbt,psa,Type 35,mbt,mbt,1,9,70,48,21,7,3,2,cannon_125;gpmg_762,650,East Asian 3rd-gen MBT
+psa_mbt,psa,Type 35,mbt,mbt,1,9,70,48,21,7,3,4,cannon_125;gpmg_762,650,East Asian 3rd-gen MBT
 psa_artillery,psa,Type 37,artillery,artillery,1,4,85,50,2,1,1,0,rocket_122,560,truck-mounted multiple rocket launcher
 psa_loiter_launcher,psa,Type 38,artillery,fire_support,1,3,90,55,2,1,1,0,loiter_munition,380,truck-mounted loitering munition launcher
 psa_air_defence,psa,Type 39,aa,air_defence,1,5,95,58,4,3,2,1,sam_short;autocannon_35,440,wheeled gun-missile air defence vehicle
@@ -59,7 +59,7 @@ scu_technical,scu,Carcara,truck,ltv,1,2,120,80,0,0,0,0,autocannon_23,75,pickup t
 scu_apc,scu,Jatoba,apc,apc,1,6,100,60,5,4,3,1,hmg_127,180,6x6 wheeled APC
 scu_ifv,scu,Aroeira,ifv,ifv,1,7,95,58,6,4,3,2,autocannon_30;atgm_command,340,8x8 wheeled IFV
 scu_tank_destroyer,scu,Ipe,ifv,fire_support,1,7,100,62,8,4,3,1,cannon_105,400,8x8 wheeled tank destroyer
-scu_mbt,scu,Peroba,mbt,mbt,1,9,62,44,18,6,3,2,cannon_120;gpmg_762,560,"older western MBT, upgraded"
+scu_mbt,scu,Peroba,mbt,mbt,1,9,62,44,18,6,3,4,cannon_120;gpmg_762,560,"older western MBT, upgraded"
 scu_artillery,scu,Angico,artillery,artillery,1,4,85,50,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
 scu_air_defence,scu,Sucupira,aa,air_defence,1,4,90,55,2,2,1,1,autocannon_35;manpads,340,truck-mounted gun and missile air defence
 scu_uav,scu,Bentevi,drone,uav,1,1,120,120,0,0,0,0,,100,small fixed-wing recon UAV
@@ -75,7 +75,7 @@ dsa_ltv,dsa,Wadi,truck,ltv,1,3,115,75,2,1,1,0,hmg_127,80,armoured 4x4 utility ve
 dsa_pickup,dsa,Sabkha,truck,ltv,1,2,125,85,0,0,0,0,hmg_127,50,armed pickup with roll cage
 dsa_apc,dsa,Hamada,apc,apc,1,6,100,60,6,4,3,1,hmg_127,190,8x8 wheeled APC
 dsa_ifv,dsa,Barchan,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,390,tracked IFV
-dsa_mbt,dsa,Erg,mbt,mbt,1,9,62,44,20,7,3,2,cannon_120;gpmg_762,640,"western 3rd-gen MBT, export model"
+dsa_mbt,dsa,Erg,mbt,mbt,1,9,62,44,20,7,3,4,cannon_120;gpmg_762,640,"western 3rd-gen MBT, export model"
 dsa_artillery,dsa,Serir,artillery,artillery,1,4,85,50,2,1,1,0,howitzer_155,520,wheeled 155mm self-propelled howitzer
 dsa_air_defence,dsa,Haboob,aa,air_defence,1,4,90,55,2,1,1,0,sam_short;autocannon_23,420,truck-mounted short-range air defence
 dsa_uav,dsa,Oasis,drone,uav,1,1,120,120,0,0,0,0,,100,small fixed-wing recon UAV
@@ -90,7 +90,7 @@ iof_company_hq,iof,Minicoy,apc,hq,1,6,65,45,6,4,3,1,hmg_127,260,tracked command 
 iof_ltv,iof,Palk,truck,ltv,1,3,110,70,2,1,1,0,hmg_127,80,armoured 4x4 utility vehicle
 iof_apc,iof,Mannar,apc,apc,1,6,100,60,6,4,3,1,hmg_127;agl_40,210,8x8 wheeled APC
 iof_ifv,iof,Nicobar,ifv,ifv,1,8,65,45,7,4,3,2,autocannon_30;atgm_heavy,400,tracked IFV
-iof_mbt,iof,Andaman,mbt,mbt,1,10,64,45,22,8,4,2,cannon_125;gpmg_762,690,South Asian 3rd-gen MBT
+iof_mbt,iof,Andaman,mbt,mbt,1,10,64,45,22,8,4,4,cannon_125;gpmg_762,690,South Asian 3rd-gen MBT
 iof_artillery,iof,Comorin,artillery,artillery,1,5,60,42,4,3,2,1,howitzer_155,600,tracked 155mm self-propelled howitzer
 iof_air_defence,iof,Kutch,aa,air_defence,1,6,62,44,5,3,2,1,sam_short;autocannon_35,480,tracked gun-missile air defence vehicle
 iof_uav,iof,Laccadive,drone,uav,1,1,120,120,0,0,0,0,,115,small fixed-wing recon UAV

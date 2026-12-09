@@ -1,7 +1,8 @@
 # Vehicle rules: movement (v1: #13 built, #79 designed), damage (v1: #136 designed), paths (#155 designed)
 
 *Movement is sections 1–7. Damage by facing and subsystem is section 8 (#136, designed, not built).
-Following A* paths (clearance, corners, three-point turns) is section 9 (#155, designed, not built).*
+Following A* paths (clearance, corners, three-point turns) is section 9 (#155, designed, not built).
+Anti-tank missiles are section 10 (#367); indirect fire against heavy armour is section 11 (#530).*
 
 *The kinematic mover is built (#13, `simcore/src/vehicle.cpp`), but its chassis numbers are placeholders
 in `WorldConfig` and the wheeled/tracked choice comes from an interim map by unit class
@@ -213,7 +214,8 @@ else:                            facing = side
 - Only weapons in `top_attack_weapons` ever strike `top` for now (`atgm_light`, the fire-and-forget
   light ATGM; `loiter_munition`). The command-guided `atgm_command` and `atgm_heavy` strike the facing
   they see (#367, §10.2). Artillery hitting the roof comes with indirect fire
-  (`indirect-fire.md` §5.4, #180: a round within `vehicle_hit_m` strikes `top` with `he_pen`).
+  (`indirect-fire.md` §5.4, #180: a round within `vehicle_hit_m` strikes `top` with `he_pen`); what
+  that is meant to do to a tank, and the numbers that decide it, are §11 (#530).
 
 ### 8.3 Penetration roll
 ```
@@ -358,16 +360,17 @@ data (0.78 casualties per non-burning tank). **Fun first:** 0.25 for a brew-up i
    An `atgm_light` from anywhere → **top**.
 2. **Penetration chances** (front / side / rear / top):
 
-   | weapon (pen) | Ardent `adc_mbt` (24/8/4/2) | Bronya `edp_heavy_mbt` (26/10/4/3) | Bulwark `adc_apc` (6/4/3/1) | Vigil `adc_ltv` (2/1/1/0) |
+   | weapon (pen) | Ardent `adc_mbt` (24/8/4/4) | Bronya `edp_heavy_mbt` (26/10/4/5) | Bulwark `adc_apc` (6/4/3/1) | Vigil `adc_ltv` (2/1/1/0) |
    | --- | --- | --- | --- | --- |
    | 125 mm `cannon_125` (24) | 0.25 / 1 / 1 / 1 | 0 / 1 / 1 / 1 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
    | 120 mm `cannon_120` (26) | 0.75 / 1 / 1 / 1 | 0.25 / 1 / 1 / 1 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
    | RPG `at_rocket` (18) | 0 / 1 / 1 / 1 | 0 / 1 / 1 / 1 | 1 / 1 / 1 / 1 | 1 / 1 / 1 / 1 |
-   | 30 mm `autocannon_30` (5) | 0 / 0 / 0.5 / 1 | 0 / 0 / 0.5 / 0.75 | 0 / 0.5 / 0.75 / 1 | 1 / 1 / 1 / 1 |
-   | HMG `hmg_127` (3) | 0 / 0 / 0 / 0.5 | 0 / 0 / 0 / 0.25 | 0 / 0 / 0.25 / 0.75 | 0.5 / 0.75 / 0.75 / 1 |
+   | 30 mm `autocannon_30` (5) | 0 / 0 / 0.5 / 0.5 | 0 / 0 / 0.5 / 0.25 | 0 / 0.5 / 0.75 / 1 | 1 / 1 / 1 / 1 |
+   | HMG `hmg_127` (3) | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0.25 / 0.75 | 0.5 / 0.75 / 0.75 / 1 |
    | rifle `rifle_556` (0) | 0 | 0 | 0 | 0 / 0 / 0 / 0.25 |
 
-   (Top only matters for top-attack weapons; the column shows what the armour would give.) An RPG team
+   (Top only matters for top-attack weapons and indirect HE, §11; the column shows what the armour would
+   give. MBT roofs were 2 and 3 until #530.) An RPG team
    cannot hurt a tank from the front but always penetrates its side; a 30 mm IFV can kill an APC from the
    side and a tank only from behind; an HMG cannot hurt a tank at all.
 3. **Tank duel, 1,500 m, both hull-on.** Kordan (`edp_mbt`, 125 mm: acc 0.75→0.50 over 3,000 m, 7/min =
@@ -840,7 +843,7 @@ here) is flavour, not realism; it lives in `units.csv`, one cell per team.
 ### 10.3 Softer top-attack row (data)
 `vehicle_damage.outcomes.top`: `no_effect 10, shaken 20, mobility 15, firepower 20, knocked_out 25,
 brewed_up 10` (was 5/15/10/15/30/25). Kill share 35% (was 55%). Every top-attack hit penetrates an MBT roof
-(top 2–3 vs pen 28), so the row alone decides: at 55% one missile killed more often than not, and with hp
+(top 4–5, 2–3 until #530, vs pen 28), so the row alone decides: at 55% one missile killed more often than not, and with hp
 (damage 8 vs hp 9–11) a second penetration always kills anyway. **Fun first:** one top-attack missile now
 usually cripples (mobility, firepower, shaken: 55%) and gives the player a turn to react; the second one
 kills. **Realism:** in the band of real outcomes (separated ammunition and blow-out panels often mean a
@@ -896,7 +899,7 @@ How to read it:
   others, the slice's new start boxes (#492) and force change (#506), so it is the state of the game, to
   compare the next change against. On it the 104 dead MBTs fell to: `cannon_120` 43, `mortar_120_guided`
   18, `cannon_125` 16, `autocannon_30` 13, `mortar_120` 11, and one each to `at_rocket`, `hmg_127` and
-  `atgm_command`. In the slice 17 `MissileWarning`s went out, in 10 of the 100 matches; 201 discharger
+  `atgm_command`. (The 29 to mortars are #530: §11 measures them on 1,200 seeds and changes the data.) In the slice 17 `MissileWarning`s went out, in 10 of the 100 matches; 201 discharger
   salvos were fired in all, so at most 17 of them were the reflex and the rest the AI's own rule
   (`opponent-ai.md` §7).
 - The rest of each launched count missed, was stopped by cover, or was still in flight at the end (on
@@ -1143,3 +1146,198 @@ Every sim PR re-measures T-AI-12, T-SLICE and the §10.4 table (100 seeds) and r
 APS (hard kill); gunner suppression during command flight; loitering munition flight (`loiter_munition`
 stays instant); reload/ammunition count; per-unit warners; player toggle for the smoke reflex; ATGMs
 choosing a weapon by range (a team with RPG and LT-3 fires each member's own weapon, as built).
+
+---
+
+## 11. Indirect fire against heavy armour (#530; data, built rule)
+
+*The rule is built (`indirect-fire.md` §5.4 with §8.3–8.5 here; `World::blast`). This section says what it
+is meant to do to a tank and which data values decide that, and records the data pass of #530.
+Background, the measurement that prompted it and the levers tried:
+`docs/research/36-indirect-fire-against-armour.md`.*
+
+Design aim: **a mortar rattles a tank; it does not hunt it.** Tanks are killed by tank guns, missiles and
+rockets: by something that has to see them and can be seen. A mortar bomb on the roof shakes the crew
+every time, sometimes breaks a track or the gun, and seldom kills; the same bomb on an APC or IFV kills
+it. So shellfire on a parked tank is a reason to move it, and a way to blunt it while the AT team gets
+into place, but not a way to remove it from 8 km away. Realistic in shape (plain HE needs a direct hit,
+and an MBT's roof is much thicker than an IFV's), fun first in the numbers (§11.6).
+
+### 11.1 The rule, in order (all built)
+For one indirect round landing at I, and one armoured target at distance d (`indirect-fire.md` §5.4):
+1. `d ≤ vehicle_hit_m`: **roof hit.** `Hit`, then §8.4 steps 3–6 with facing `top` and `pen = he_pen`:
+   `m = he_pen − armour_top`, P from §8.3, `u3` drawn always.
+   - No penetration: `Bounce`; the vehicle is **shaken** if the weapon's `damage ≥ shake_min_damage`.
+   - Penetration: `pendingDamage += damage`, then the `top` outcome row (`u4`).
+2. `vehicle_hit_m < d ≤ inner_m`: **near miss.** No hit, no draw; shaken if `damage ≥ shake_min_damage`.
+3. Further: nothing. Vehicles are not suppressed; shaken (half accuracy, double reload, 10 s, §8.5) is
+   what shellfire does to them instead.
+
+A tank dies from a roof hit in two ways only: the outcome is `knocked_out` or `brewed_up` (35 % of
+penetrations, §8.4), or the hp it has left is at most the bomb's `damage`.
+
+### 11.2 The data values that decide it
+| Value | Where | Now | What it decides |
+| --- | --- | --- | --- |
+| `armour_top` | `units.csv` | MBTs **4** (Bronya **5**); IFVs 2 (the two fire-support variants 1); APCs 1; LTVs and trucks 0 | the margin m, so P(penetration). Read only by this rule and by `top_attack_weapons` (pen 20 and more: P = 1 against every roof) |
+| `he_pen` | `weapons.csv` | `mortar_81` 3; `mortar_120` 4; `mortar_120_guided` **4**; howitzers 8; `rocket_122` 5 | the other half of m |
+| `damage` | `weapons.csv` | `mortar_81` 6; `mortar_120` 8; `mortar_120_guided` **8** | hp taken by a penetration; shakes on a bounce or near miss when ≥ `shake_min_damage` (6) |
+| `vehicle_hit_m` | `combat_rules.json` → `he.weapons` | 81: 2 m; 120s: 3 m | how close counts as on the roof |
+| `spread_final_m`, `spread_first_m`, `adjust_rounds` | same | 81: 12 / 50 / 2; 120: 15 / 60 / 2; guided: 4 / 60 / 0 | how often an aimed round is a roof hit (§11.3). The guided bomb's whole advantage is here |
+| `mission_rounds`; `rof_per_min` | same; `weapons.csv` | 81: 10 at 15/min; 120: 8 at 10/min; guided: 4 at 4/min | how many chances a mission gets, and how long the tank has to leave |
+| `outcomes.top`, `pen_band`, `shake_min_damage`, `shaken.duration_s` | `combat_rules.json` → `vehicle_damage` | 10 / 20 / 15 / 20 / 25 / 10; 3; 6; 10 s | what a penetration does (shared with top-attack missiles, §10.3) |
+
+Bold = changed by #530: every MBT's `armour_top` + 2 (was 2, Bronya 3), and the guided bomb's `he_pen`
+6 → 4 and `damage` 9 → 8.
+
+**The two rules of thumb the data must keep** (re-check both when any value above changes; a validator
+check is #535):
+- **R1: no mortar bomb penetrates an MBT roof better than 1 time in 4.** `max(he_pen of mortars) −
+  min(armour_top of MBTs) ≤ 0`. Today 4 − 4 = 0: P = 0.25; against a Bronya 4 − 5: never.
+- **R2: no mortar bomb kills a full-hp MBT by hp alone.** `max(damage of mortars) < min(hp of MBTs)`.
+  Today 8 < 9. (Before #530 the guided bomb's 9 was the Kordan's 9: every penetration a kill.)
+
+Howitzers and rockets are outside both on purpose: a 152 or 155 mm shell (pen 8, damage 12) penetrates
+every roof and kills by hp; a 122 mm rocket (pen 5, damage 8) penetrates an MBT half the time. Neither
+can fire on map 01 (`indirect-fire.md` §2); they arrive with off-map support, which gets its own pass.
+
+**Why the guided bomb is the plain bomb.** The GM-120 is a laser-guided HE bomb: "on target from the first
+round when someone lases it, a plain mortar round when nobody does" (`indirect-fire.md` §3.3). Guidance
+puts the same warhead on the point; it does not make it an anti-armour round. A dedicated top-attack
+mortar bomb (shaped charge, seeker) would be a new weapon id listed in `top_attack_weapons`, priced like
+a missile; no unit carries one (§11.7).
+
+**Why MBT roofs are 4.** An IFV's roof is 2. A tank's turret roof and engine deck are thicker (research
+36 §2, inferred from published layouts, no trial data), and at 2 the data could not tell a tank from an
+IFV under shellfire. 4 is the smallest value that puts the 120 mm bomb at the bottom of the penetration
+band (m = 0) while a howitzer shell still goes through (m = 4).
+
+### 11.3 Worked examples
+Roof-hit chances are for a round aimed exactly at a vehicle that does not move (two triangular draws,
+`indirect-fire.md` §3.4; numeric integration, research 36 §3).
+
+1. **Penetration and kill chance of one roof hit** (full hp; kill = P × 0.35 when `damage` < hp, else P):
+
+   | bomb (pen, damage) | Ardent, Kordan (top 4; hp 10, 9) | Bronya (top 5, hp 11) | Warden, Drovna IFV (top 2, hp 8) | Bulwark, Sevrin APC (top 1, hp 6) |
+   | --- | --- | --- | --- | --- |
+   | `mortar_81` (3, 6) | m −1: P 0, shaken | P 0, shaken | m 1: P 0.5, kill 0.175 | m 2: P 0.75, kill 0.75 |
+   | `mortar_120`, `mortar_120_guided` (4, 8) | m 0: P 0.25, kill **0.0875** | m −1: P 0, shaken | m 2: P 0.75, kill 0.75 | m 3: P 1, kill 1 |
+   | `howitzer_155` (8, 12) | m 4: P 1, kill 1 | m 3: P 1, kill 1 | P 1, kill 1 | P 1, kill 1 |
+
+   (A 120 mm bomb kills an IFV or APC by hp: 8 ≥ 8 and 8 ≥ 6; the 81 kills an APC by hp, 6 ≥ 6, and
+   takes 6 of an IFV's 8, so it kills that only by outcome.)
+2. **One guided round at a parked Kordan, observed.** s = 4 m: roof hit 0.921. Penetration 0.25. So per
+   round: shaken only 0.691; penetrated 0.230, of which killed 0.081, crippled (`mobility` 15 or
+   `firepower` 20 of 100) 0.081, shaken 0.046, no effect 0.023; missed the roof 0.079 (a near miss inside
+   5 m still shakes). Before #530: 0.921 killed.
+3. **The whole guided mission** (4 rounds, 15 s apart, the Kordan never moves, hp 9). It dies on a kill
+   outcome or on its second penetration (8 + 8 ≥ 9). With z = 1 − 0.921 × 0.25 = 0.770 (no penetration)
+   and s = 0.921 × 0.25 × 0.65 = 0.150 (penetrated, alive): P(alive) = z⁴ + 4 s z³ = 0.351 + 0.273 = 0.624.
+   **Dead: 0.376**, and shaken throughout. A tank that sits through a guided mission dies 3 times in 8;
+   one that moves a hull length after the first bomb is missed by the rest (aimed 6 m off: roof hit 0.025).
+4. **A plain 120 mission on a parked Ardent**, eight rounds at the ranged-in spread (s = 15 m: roof hit
+   0.191, so penetration 0.048 a round): **dead 0.147** by the same sum; expected roof hits 1.5, each one
+   10 s of shaken. Before #530 (P 0.75): 0.456.
+5. **`mortar_81` on any MBT:** never penetrates (R1); shakes on every roof hit and on every near miss
+   within 3 m (damage 6 = `shake_min_damage`).
+
+### 11.4 What the player should see
+- A tank under mortar fire is **shaken** (HUD marker, half accuracy, double reload): the cue to move it.
+  Mortar fire on an enemy tank is how you blunt it for the AT team.
+- Parking an APC or IFV where the enemy's recon team can see it is still fatal.
+- The guided section's job is the one in `slice.md` §2: "shell what the side sees", first round on
+  target, where the plain 120 needs two ranging rounds. It is not a second AT team.
+
+### 11.5 Measured (main `544c5bc`, slice, AI vs AI)
+`slice.md` §9 command, 36,000 ticks, sets A = seeds 1–600 and B = seeds 601–1,200, 2,400 MBTs. "Before" =
+main's data, "after" = this PR's, same binary (simcli of `544c5bc` with research 36 §5's log patch).
+`544c5bc` has #96 and not yet #97 (chassis from data); its before columns equal `bdc6a75`'s, where the
+levers were ablated one at a time (research 36 §4).
+
+| Measure | before, A | before, B | before, A + B | **after, A** | **after, B** | **after, A + B** |
+| --- | --- | --- | --- | --- | --- | --- |
+| wins ADC / EDP / draw | 280 / 319 / 1 | 288 / 312 / 0 | 568 / 631 / 1 | 277 / 322 / 1 | 276 / 324 / 0 | 553 / 646 / 1 |
+| ADC share of decided matches | 46.7 % | 48.0 % | 47.4 % | 46.2 % | 46.0 % | **46.1 %** |
+| MBTs dead | 585 | 579 | 1,164 | 499 | 496 | 995 |
+| MBT survival, median | 860 s | 845 s | 852 s | 926 s | 931 s | 929 s |
+| **MBTs killed by mortars (share of dead)** | 192 (32.8 %) | 205 (35.4 %) | 397 (34.1 %) | 40 (8.0 %) | 53 (10.7 %) | **93 (9.3 %)** |
+| of them `mortar_120` / `mortar_120_guided` | 65 / 127 | 72 / 133 | 137 / 260 | 27 / 13 | 31 / 22 | 58 / 35 |
+| killed by `cannon_120` / `cannon_125` / `autocannon_30` | 234 / 92 / 52 | 231 / 60 / 55 | 465 / 152 / 107 | 288 / 99 / 57 | 288 / 73 / 57 | 576 / 172 / 114 |
+| `atgm_light` (top attack) on MBTs: hits / penetrations / kills | 3 / 3 / 0 | 12 / 12 / 5 | 15 / 15 / 5 | 3 / 3 / 0 | 12 / 12 / 5 | 15 / 15 / 5 |
+| killed by `atgm_command` / `at_rocket` / `hmg_127` | 6 / 5 / 4 | 11 / 6 / 6 | 17 / 11 / 10 | 6 / 5 / 4 | 10 / 5 / 5 | 16 / 10 / 9 |
+| MBT share of all kills | 15.3 % | 15.6 % | 15.5 % | 16.5 % | 17.0 % | 16.7 % |
+| seed 1 | | | ADC by annihilation at 19,126, `916c3a063d34960c` | | | ADC by annihilation at 19,126, `a8e6d068483aa45e` |
+
+**What mortars still do to MBTs** (A + B). A tick with at least one mortar roof hit on an MBT, by the
+outcome applied to the tank that tick:
+
+| | such ticks | shaken only | no effect (penetrated, hp only) | mobility | firepower | knocked out | brewed up |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| after: `mortar_120` on the Ardent | 488 | 388 | 11 | 14 | 17 | 42 | 16 |
+| after: `mortar_120_guided` on the Kordan | 344 | 263 | 10 | 16 | 20 | 22 | 13 |
+| **after: both** | 832 | 651 (78 %) | 21 | 30 | 37 | 64 | 29 |
+| before: both | 639 | 145 (23 %) | 18 | 31 | 48 | 336 | 61 |
+
+After #530 a tank is hit on the roof more often than before (832 times against 639 in 1,200 matches,
+0.69 a match: it lives to be hit again), is shaken 651 times, crippled 67 times (track or gun) and
+killed 93 times. Before, 397 of 639 hits were kills. Near misses that shake without a hit are not in
+the table (the log cannot tell them from a tank gun's bounce).
+
+**Against the intended level: met.** Target: mortars cause **at most 15 %** of MBT losses in the slice
+(tank guns, missiles and rockets the rest), on 1,200 seeds. Measured 9.3 % (93 of 995; 8.0 % and 10.7 %
+on the two sets); 34.1 % before. Not over-corrected: 11 % of roof hits still kill and 8 % cripple, and
+and every one of the 832 at least shakes the crew or takes hp.
+
+**The slice stays inside 40 / 60.** ADC 553 of 1,199 decided (46.1 %; the bound is 480 wins, so 73 above
+it), from 568 (47.4 %): 15 wins fewer, under one standard deviation of a 1,200-seed reading (17 wins).
+Both sets are at or above 46.0 %. #97 is expected to cost ADC about 3 points more (the lead's figure):
+about 43 %, still inside; whichever of the two PRs lands second measures the pair.
+
+**Top-attack missiles are untouched.** `atgm_light` (pen 28) against top 4: m = 24, P = 1 as before. Its
+hits, penetrations and kills on MBTs are the same in each set before and after (3 / 3 / 0 and
+12 / 12 / 5), although the matches themselves differ from the first mortar hit on.
+
+**Hashes.** Every `--data` reference run moves (`units.csv` and `weapons.csv` are data content); the two
+that read no data hold. All 14 of `docs/determinism-runs.md` on `544c5bc`, home server, seed 1:
+
+| Run | before | after |
+| --- | --- | --- |
+| movement | `b24a0d3b8a47a760` | unchanged |
+| armed | `0f628006a957f452` | `98f3cbbc9ab96934` |
+| pathbench | `19d95e23d212954e` | unchanged |
+| demo | `d5cb80acb1649a8d` | `53bd9dac9e4b2f7f` |
+| map 01 | `83439a6fde58d984` | `52035a0d31ee1866` |
+| map 01 battle | `bee40c41012580ab` | `c37466497769354d` |
+| hold_wall | `886260b2bcc6f610` | `b19a162377041b5e` |
+| mortar duel | `6eca2e44c693fb84` | `c42c75f1acc3e93e` |
+| smoke | `043ec8d4f56e68cd` | `1672d6cd2ba52343` |
+| AI vs AI | `24134619b952dc78` | `5fdc8ed02ec6151e` |
+| village garrison | `e29fa412c5b943ce` | `d565b2ff3bb58b14` |
+| slice | `916c3a063d34960c` | `a8e6d068483aa45e` |
+| delegate | `633be6cc9465140b` | `a1b52ff2c41e7ec9` |
+| breach | `2462fab691ccc82c` | `4fa9df6ab042e5da` (still `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) |
+
+**Tests.** No test changes: `ctest` passes 33 of 33 on this data (T-HE-8 and the T-VDM tests use their
+own test data; T-AI-12, T-DEMO-2 and T-SLICE read `data/` and hold).
+
+### 11.6 Realism against fun
+- **Realistic:** plain HE needs a direct hit; a tank's roof resists a mortar bomb that breaks into an
+  APC; a hit that does not kill still blinds and stuns (optics, antennas, crew).
+- **Fun first:** the roof-hit radius is the whole tank's plan area, where a real kill needs the engine
+  deck or a hatch; ranged-in spreads of 15 m and a first-round guided spread of 4 m are tighter than real
+  mortars at range; a second penetration always kills (hp is a coarse pool, §8.5).
+- **Taste call (for the PO, via the lead):** whether the guided mortar should be a tank killer at all.
+  This pass says no: precision HE. If the PO wants ADC to have an indirect anti-armour weapon, it is a
+  new top-attack bomb (§11.7), not a bigger number on this one.
+
+### 11.7 Not yet
+- **A shelled vehicle moves by itself.** 93 % of mortar roof hits on MBTs land on a tank that has been
+  parked for 10 s or more, or cannot move (research 36 §1): the AI never moves a vehicle out of
+  shellfire, so "shellfire makes vehicles move" is true only for a human player. Rule for the sim lane:
+  #533 (`Post-slice`).
+- **The AI's mortar prefers infantry.** 89 % of mortar roof hits on MBTs (research 36 §1) come from missions aimed at the tank itself
+  (the AI's mortar picks the contact with the most men, and a vehicle counts as one). Rule: #534
+  (`Post-slice`).
+- **A validator check for R1 and R2:** #535 (`role:lead`, `Post-slice`).
+- A top-attack guided mortar bomb (seeker, shaped charge, in `top_attack_weapons`); howitzers and rockets
+  against armour (off-map support); near misses damaging tracks and optics; airburst.

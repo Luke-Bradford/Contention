@@ -224,8 +224,10 @@ points = weapon.suppression × (1 − d / supp_radius_m) × cover(it vs cell(I))
 - Further away: nothing. Vehicles are not suppressed (`combat.md` §4).
 
 `vehicles.md` §8.2's "Artillery hitting the roof comes with indirect fire" is this rule. **Realism:**
-artillery kills tanks with near-direct hits only; an 81 mm round (pen 3) on an MBT roof (top 2)
-penetrates half the time, a 155 (pen 8) always; anywhere close it rattles the crew.
+artillery kills tanks with near-direct hits only; an 81 mm round (pen 3) never penetrates an MBT roof
+(top 4 since #530; it was 2, and half the hits went through), a 120 mm bomb (pen 4) one time in four, a
+155 (pen 8) always; anywhere close it rattles the crew. What shellfire is meant to do to a tank, the
+data values that decide it and the measured result: `vehicles.md` §11.
 
 ## 6. Worked examples
 ### 6.1 Blast on a soft target (`mortar_81`: inner 3, outer 18, suppression 20, supp radius 35)
@@ -354,7 +356,7 @@ allow ± 1 for float accumulation; rates use 20,000 trials and the tolerance giv
 - **T-HE-7 (suppression):** §6.2's column, all halted, one impact at (20, 1): suppression values 19.43,
   17.09, 14.26, 11.41, 8.56 at the five distances (± 0.01, by symmetry the pairs equal); every member's
   `lastThreat` = I. Same with a direct-HE shot: `lastThreat` = the shooter.
-- **T-HE-8 (vehicles):** MBT (top armour 2) at I: over 20,000 impacts of `mortar_81` (he_pen 3, m = 1),
+- **T-HE-8 (vehicles):** a tank of the test's own data (top armour 2; the real MBTs are 4 since #530, `vehicles.md` §11) at I: over 20,000 impacts of `mortar_81` (he_pen 3, m = 1),
   `Penetration` / `Hit` = 0.5 ± 0.01. MBT 2.5 m from I: no `Hit`, `VehicleDamaged`
   (shaken) every impact. 4 m: nothing.
 - **T-HE-9 (direct HE):** MBT with `cannon_120` and an enemy soldier 600 m east, calm: every `Impact` is
