@@ -64,7 +64,7 @@ The slice is playable today with every type on the map; these make each type do 
 | vehicles on paths (gateways, K-turns) | #161, #162 | sim | yes: wheeled vehicles get stuck at the farm gate |
 | mortar smoke; AI smoke and mortars | #196, #208 | sim | no (HE works) |
 | slice tests and reference run | #329 (sim), #328 (CI) | sim, lead | no |
-| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6) | design | no |
+| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6); **ADC at 37.6 % after #500 and #492 (§9.7): #506** | design | yes: the 40 / 60 bound is not met |
 | the AI counter-attacks when behind on tickets | #337 | design → sim | no (a human player attacks), but the AI opponent should |
 | T-AI-12 on 40 seeds | #338 | sim | no |
 | scenario sides into Unreal; AI in Unreal | #234, #209 | unreal | yes: the AI opponent must run in the game |
@@ -488,12 +488,14 @@ vehicle boxes 160 m off the road axis, to opposite sides, leaves no MBT dead by 
 Scratch recipe: `D:\Tools\scratch\design-482\` (`tr.py` wins, rides, ends; `mbt.py` vehicle deaths by time;
 `early.py` losses by 120 s; `gen.py` variants; `race.py`, `share.py`, `order.py` from `design-336`).
 
-### 9.7 The vehicle boxes leave the road (#492), main `29c9660`
+### 9.7 The vehicle boxes leave the road (#492), main `f1f1bcc`
 **Decision:** both vehicle boxes start off the main road, each on the side of the point its side takes
 first: ADC's at x 264–332 (west, the farm side), EDP's at x 670–710 (east, the ridge side); §4 has the
 eight points. Data only (`scenario_slice.json`, eight `at` values); no rule, unit or weapon changes.
-**Fun first** (the opening is a race again, and a carrier is worth boarding), and it is also what a real
-unit does: nobody parks armour on a straight road in view of the enemy (research `29-slice-battle.md` §5).
+**Fun first** (the opening is a race again, and a carrier is worth boarding); it also matches general
+practice as far as research `29-slice-battle.md` §5 could establish it (armour does not wait on a straight
+road in view of the enemy). **The 40 / 60 win bound is not met with it: ADC wins 37.6 %** (below); the
+lead ruled to merge the opening fix and restore the bound separately (#506).
 
 **Why the opening was a shoot-out.** Map 01's main road (x 500–524) is open ground from one start zone to
 the other: its only openings in the hedges are the road gaps, and the village street runs between the
@@ -502,53 +504,69 @@ houses (west side x ≤ 502, east side x ≥ 526). The old boxes stood on it 820
 900 m and a moving or firing one at 1,500 m or more, and an AT team's eye (400 m) sees a moving APC (2.0)
 at 800 m and a moving IFV (2.2) at 880 m. So the first vehicle that moved (#401: a carrier meeting its
 riders) was seen, and every gun on the road reaches. Kill log, old placement, seeds 1–600: the first
-kill is vehicle on vehicle in 558 matches; 15.0 soldiers a match die **inside their own start zone**
-in the first 120 s; direct-fire kills in the first 300 s are made at a median 781 m. #494 and #495
-(missile flight, launch warning) do not change it: 362 of the EDP tank's 460 deaths are to the ADC tank's gun.
+kill is vehicle on vehicle in 558 matches; 16.7 soldiers a match die **inside their own start zone**
+in the first 120 s; direct-fire kills in the first 300 s are made at a median 777 m. #494 and #495
+(missile flight, launch warning) do not change it: 367 of the EDP tank's 469 deaths are to the ADC tank's gun.
 
-**Measured**, the §9 command, seeds 1–600, both columns on main `29c9660` (after #494 and #495):
+**Measured**, the §9 command, seeds 1–600, both columns on main `f1f1bcc` (after #494, #495 and #500):
 
 | Measure | boxes astride the road (before) | **boxes off the road (this PR)** |
 | --- | --- | --- |
-| wins ADC / EDP / draw | 268 / 332 / 0 (44.7 %) | **247 / 353 / 0 (41.2 %)** |
-| ADC wins per hundred seeds (1–100 … 501–600) | 48, 55, 45, 46, 30, 44 | 46, 46, 41, 38, 36, 40 |
-| seed 1 | ADC by annihilation at tick 18,845, hash `2ba7b7e35631173b` | EDP on tickets at 21,320, hash `47e7854232f6da8f` |
+| wins ADC / EDP / draw | 245 / 355 / 0 (40.8 %) | **225 / 374 / 1 (37.6 % of decided)** |
+| ADC wins per hundred seeds (1–100 … 501–600) | 47, 48, 29, 34, 45, 42 | 41, 35, 38, 41, 38, 32 |
+| seed 1 | EDP on tickets at tick 21,400, hash `2d34e7f733b4c48b` | ADC by annihilation at 18,925, hash `8169b95b97755729` |
 | first kill of the match, median | 48 s | **119 s** |
 | matches with a kill before 60 s | 492 | **0** |
 | first kill is vehicle on vehicle | 558 | 1 |
-| MBT dead by 120 s, ADC / EDP (matches of 600) | 98 / 341 | **0 / 0** |
-| MBT survival median, ADC / EDP | 969 s / 98 s | 1,026 s / 660 s |
-| IFV survival median, ADC / EDP | 750 s / 383 s | 970 s / 551 s |
-| APC survival median, ADC / EDP | 61 s / 51 s | 573 s / 592 s |
-| vehicles lost by 120 s, mean of 4, ADC / EDP | 1.12 / 2.32 | 0.09 / 0.35 |
-| men lost by 120 s, mean, ADC / EDP | 7.6 / 7.4 | **1.0 / 1.9** |
-| men lost by 300 s, mean, ADC / EDP | 14.0 / 17.8 | 8.7 / 13.5 |
-| soldiers killed inside their own start zone by 120 s, mean a match | 15.0 | 0.7 |
-| men killed aboard a carrier, mean a match, ADC / EDP | 2.41 / 2.09 | 0.06 / 0.74 |
-| share of kills made by vehicles, first 120 s / first 300 s | 59 % / 42 % | 26 % / 24 % |
-| direct-fire kills in the first 300 s: range, median | 781 m | 599 m |
-| rides (`Mount`s that boarded), ADC / EDP | 701 / 723 | 1,002 / 867 |
-| village captured or neutralised in | 593 | 598 |
-| village first captured by | EDP 401, ADC 192, never 7 | EDP 447, ADC 151, never 2 |
-| largest share of a match's kills by one unit type of one side | 0.50 | 0.45 |
-| ends by tickets / annihilation / time; median end | 467 / 124 / 9; 17:44 | 503 / 93 / 4; 18:11 |
+| MBT dead by 120 s, ADC / EDP (matches of 600) | 86 / 333 | **0 / 0** |
+| MBT survival median, ADC / EDP | 972 s / 98 s | 1,010 s / 672 s |
+| IFV survival median, ADC / EDP | 683 s / 224 s | 968 s / 560 s |
+| APC survival median, ADC / EDP | 61 s / 53 s | 585 s / 604 s |
+| vehicles lost by 120 s, mean of 4, ADC / EDP | 1.09 / 2.35 | 0.09 / 0.35 |
+| men lost by 120 s, mean, ADC / EDP | 8.4 / 8.6 | **1.0 / 2.0** |
+| men lost by 300 s, mean, ADC / EDP | 14.6 / 19.2 | 8.7 / 13.9 |
+| soldiers killed inside their own start zone by 120 s, mean a match | 16.7 | 0.7 |
+| men killed aboard a carrier, mean a match, ADC / EDP | 2.38 / 2.10 | 0.06 / 0.77 |
+| share of kills made by vehicles, first 120 s / first 300 s | 55 % / 41 % | 24 % / 24 % |
+| direct-fire kills in the first 300 s: range, median | 777 m | 599 m |
+| rides (`Mount`s that boarded), ADC / EDP | 667 / 702 | 1,005 / 864 |
+| village captured or neutralised in | 596 | 591 |
+| village first captured by | EDP 411, ADC 185, never 4 | EDP 467, ADC 124, never 9 |
+| largest share of a match's kills by one unit type of one side | 0.49 | 0.47 |
+| ends by tickets / annihilation / time; median end | 540 / 52 / 8; 17:59 | 504 / 88 / 8; 18:08 |
 
-(Men = soldiers that are not vehicles. Survival = death tick, or the match end for a vehicle that lives.
-"Inside their own start zone" = the victim stands at y ≤ 120 (ADC) or y ≥ 904 (EDP).)
+(Men = soldiers that are not vehicles; since #500 that includes bailed-out crews. Survival = death tick, or
+the match end for a vehicle that lives. "Inside their own start zone" = the victim stands at y ≤ 120 (ADC)
+or y ≥ 904 (EDP).)
 
-**Bounds (#492): all pass on 600 seeds.** Wins inside 40 / 60 (ADC 41.2 %); the village is taken in 598 of
-600; no squad has over 2/3 of a match's kills (0.45 at most). **Opening targets (#492): all met.** No MBT
-dead by 120 s (target: none in at least 90 matches of 100); first kill median 119 s (target: after 60 s);
-1.0 / 1.9 men lost by 120 s (target: under 5 a side).
+**Bounds (#492).** **Wins inside 40 / 60: not met.** ADC wins 225 of 599 decided matches (37.6 %), 15
+short of 240. The village is taken in 591 of 600 and no squad has over 2/3 of a match's kills (0.47 at
+most): both pass. **Opening targets (#492): all met.** No MBT dead by 120 s (target: none in at least 90
+matches of 100); first kill median 119 s (target: after 60 s); 1.0 / 2.0 men lost by 120 s (target: under
+5 a side).
 
-**The margin is thin, and that is the price of the fix.** 247 wins is 7 above the bound's 240, and one
-binomial standard deviation at 600 seeds is 12 wins. The four placements at 200–220 m west measured on 600 seeds
-(table below; the chosen one is among them) gave 250, 247, 246 and 225: a mean of 242 (40.3 %). So the honest reading is
-"ADC wins about 40–41 % with the boxes off the road", against 44.7 % with them on it. The 3.5 points are
-the shoot-out itself: ADC's tank won the duel down the road by design (`cannon_120` against the Kordan's
-front, #416) and killed the EDP tank inside two minutes in 57 matches of 100, before the village fight
-began. No placement gives that back, and none should. If a later change takes ADC under 40 %, the lever is
-still the line-squad count (§9.1, §9.5), not the boxes.
+**Why the bound is missed, and why no placement fixes it.** Two changes of about equal size, measured with
+the same placement on 600 seeds before and after each:
+
+| Main | boxes astride the road | boxes off the road (chosen placement) |
+| --- | --- | --- |
+| `29c9660` (before #500) | 268 / 332 (44.7 %) | 247 / 353 (41.2 %) |
+| `f1f1bcc` (#500, crew bail-out, in) | 245 / 355 (40.8 %) | 225 / 374 / 1 (37.6 %) |
+
+- **Leaving the road costs ADC about 3 points** on either main. That is the shoot-out itself: ADC's tank
+  won the duel down the road by design (`cannon_120` against the Kordan's front, #416) and killed the EDP
+  tank inside two minutes in 56 matches of 100, before the village fight began. No placement gives that
+  back, and none should.
+- **#500 costs ADC about 4 points** wherever the boxes are, and left the on-road slice at 40.8 % with no
+  room. Why is not known yet: it is the first step of #506.
+- **The boxes are not a lever for it.** On each main the placements at 200–220 m west sit in one band about
+  3 points under the on-road figure: on `29c9660` 250, 247, 246 and 225 wins of 600 (mean 242, 40.3 %); on
+  `f1f1bcc` 237, 227, 225 and 208 (mean 224, 37.4 %). The chosen placement is second of four on the first
+  and third on the second. One binomial standard deviation at 600 seeds is 12 wins, and near-identical
+  placements differ by up to 29: picking whichever reads 240 on these seeds would be fitting noise.
+- **Lead ruling:** merge the opening fix with the bound stated as not met; **#506** (`M5 Slice`) explains
+  #500's cost and restores 40 / 60 with its own lever (the line-squad count of §9.1 and §9.5 is the known
+  one). 37.6 % is above the 35 % floor #327 and #336 used.
 
 **Tuning.** Distance = the box centre's offset from the road's x 512; the boxes are 64 m wide unless
 marked. Each row is one placement; rows on different mains are not compared with each other.
@@ -581,19 +599,26 @@ marked. Each row is one placement; rows on different mains are not compared with
 | 200 m west / 200 m east | `29c9660`, 1–600 | 246 (41.0 %) | 118 s | 2.4 / 2.0 |
 | 220 m west / 200 m east | `29c9660`, 1–600 | 250 (41.7 %) | 107 s | 2.3 / 2.3 |
 | 240 m west / 240 m east | `29c9660`, 1–600 | 222 (37.0 %) | 109 s | 2.3 / 2.5 |
-| **214 m west (x 264–332) / 178 m east, 40 m wide (x 670–710): chosen** | `29c9660`, 1–600 | **247 (41.2 %)** | 119 s | 1.0 / 1.9 |
+| 214 m west (x 264–332) / 178 m east, 40 m wide (x 670–710): the chosen placement | `29c9660`, 1–600 | 247 (41.2 %) | 119 s | 1.0 / 1.9 |
 | 214 m west (x 264–332) / 200 m east (x 680–744) | `29c9660`, 1–600 | 225 (37.5 %) | 119 s | 2.4 / 2.0 |
+| astride the road (before) | `f1f1bcc`, 1–600 | 245 (40.8 %) | 48 s | 8.4 / 8.6 |
+| 200 m west / 200 m east | `f1f1bcc`, 1–600 | 208 (34.7 %) | 118 s | 2.5 / 2.1 |
+| 220 m west / 200 m east | `f1f1bcc`, 1–600 | 237 (39.5 %) | 107 s | 2.5 / 2.4 |
+| **214 m west (x 264–332) / 178 m east, 40 m wide (x 670–710): chosen** | `f1f1bcc`, 1–600 | **225 (37.6 %)** | 119 s | 1.0 / 2.0 |
+| 214 m west (x 264–332) / 200 m east (x 680–744) | `f1f1bcc`, 1–600 | 227 (37.8 %) | 119 s | 2.5 / 2.0 |
 
 What the table says:
 - **ADC's box must be at least 200 m west.** Up to 180 m its carriers' routes to the farm stage points
   still run onto the road, and ADC loses 5–6 men in the first two minutes; from 200 m they do not.
 - **EDP's distance does not matter in any steady way** (34–41 % from 120 to 240 m), and nor does the
   arrangement inside ADC's box (37–40 %). Differences of 20 wins in 300, or 25 in 600, between near-identical
-  placements are what this battle does when one early path changes; they are not a lever.
+  placements are what this battle does when one early path changes; they are not a lever (220 / 200 reads
+  41.7 % on `29c9660` and 39.5 % on `f1f1bcc`; 200 / 200 reads 41.0 % and 34.7 %).
 - **The chosen placement** is the 220 / 200 row with every vehicle moved clear of the infantry spawns: at
   220 / 200 the Bulwark started 26 m from ADC's engineers and the Lisan 10 m from EDP's sappers. Now every
   vehicle is at least 30 m from every other spawn (nearest: the Lisan, 32 m from the sappers), which made
-  EDP's box 40 m wide. It also has the lowest early losses of any row.
+  EDP's box 40 m wide. It also has the lowest early losses of any row. It was chosen on `29c9660`, before
+  #500 merged, and kept: on `f1f1bcc` it is in the middle of the band, and nothing in the band meets the bound.
 
 **Why the mirror keeps the shoot-out** (ADC east, EDP west: first kill at 44–51 s, a kill before 60 s in
 289–299 matches of 300, 1.7–2.0 ADC vehicles lost by 120 s). It is the points, not a sight line between the
@@ -608,15 +633,15 @@ scenario that moves the near points moves the boxes with them.
 
 **The opening against §7's intent (infantry in cover first, vehicles in support).**
 - *Infantry lead, vehicles follow:* yes. At 120 s the nearest line squad on foot is a median 240 m (ADC)
-  and 319 m (EDP) from the village centre, the nearest MBT or IFV 328 m and 395 m; at 300 s 259 / 230 m
-  against 328 / 287 m. The tanks stay in their boxes until the first squad reaches the stage line
+  and 319 m (EDP) from the village centre, the nearest MBT or IFV 328 m and 395 m; at 300 s 258 / 231 m
+  against 328 / 283 m. The tanks stay in their boxes until the first squad reaches the stage line
   (`opponent-ai.md` §5.5) and nothing can see them there.
-- *Riding is worth it:* yes. Rides rise from 701 / 723 to 1,002 / 867 in 600 matches, because the carriers
-  live to make them; ADC loses 0.06 men a match aboard a carrier (2.41 before). Which squads ride is in
+- *Riding is worth it:* yes. Rides rise from 667 / 702 to 1,005 / 864 in 600 matches, because the carriers
+  live to make them; ADC loses 0.06 men a match aboard a carrier (2.38 before). Which squads ride is in
   `transport.md` §14.3 (ADC's squad 0 in every match).
-- *Vehicles in support, not the main killers:* better. Vehicles make 26 % of the kills in the first 120 s
-  (59 % before) and 24 % in the first 300 s (42 %); the tanks meet around the village after minute 5
-  (MBT survival medians 1,026 s and 660 s).
+- *Vehicles in support, not the main killers:* better. Vehicles make 24 % of the kills in the first 120 s
+  (55 % before) and 24 % in the first 300 s (41 %); the tanks meet around the village after minute 5
+  (MBT survival medians 1,010 s and 672 s).
 - *First shots at the hedge lines around minute 4–6:* **not yet.** The first kill comes at 2:00, not 4:00,
   and it is usually still a shot down the road: its median range is 726 m, and in 461 matches of 600 the
   victim is on or beside the road in or just north of ADC's start zone (ADC's AT team in 281 matches and its recon team in 138, crossing the road westward; the shooter is most often an EDP vehicle). EDP's Drovna is lost by
@@ -626,15 +651,15 @@ scenario that moves the near points moves the boxes with them.
   the numbers and three candidate levers.
 
 **Hashes.** Only the two reference runs that load `scenario_slice.json` move (the scenario is no part of
-the data content hash; `docs/determinism-runs.md`, both at seed 1 on main `29c9660`): **slice**
-`2ba7b7e35631173b` → `47e7854232f6da8f`, **breach** `9b12524288615d5a` → `9a0d0158c324f888` (it still
+the data content hash; `docs/determinism-runs.md`, both at seed 1 on main `f1f1bcc`): **slice**
+`2d34e7f733b4c48b` → `8169b95b97755729`, **breach** `7913bc7d07341749` → `5a926b3976f15217` (it still
 prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`). T-SLICE-1 … 3 and the rest of the sim's
 tests pass unchanged on the new data (§10).
 
 Scratch recipe: `D:\Tools\scratch\design-492\` (`soak.py NAME SEEDS idx:x,y …` builds a placement, runs it
 and prints `summ.py`'s table; `sweep1.py` … `sweep3.py` the rows above; `early.py` who kills whom and where
 by 120 s; `trace.py` kills and vehicle positions per seed; `geom.py` first targets, stage points and ride
-pairings of a scenario file; `build\simcli.exe` = main `29c9660` with the `VSTAT=1` kill and position log,
+pairings of a scenario file; `old_29c9660\` the runs before #500; `build\simcli.exe` = main `f1f1bcc` with the `VSTAT=1` kill and position log,
 which prints nothing and changes nothing unless set).
 
 ## 10. Tests
@@ -665,7 +690,10 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
    tank dead inside two minutes in 63 matches of 100. Not accepted: #492 moves the vehicle start boxes off
    the main road's sight line (or finds a better lever) before the playtest. **Done (§9.7):** the boxes start
    off the road, first kill at 2:00, no tank lost in the first two minutes in 600 matches. It costs ADC
-   about 3.5 points of win rate (44.7 % → 41.2 %): the shoot-out was where its tank earned its price.
+   about 3 points of win rate: the shoot-out was where its tank earned its price.
+10. **ADC wins 37.6 % of AI vs AI matches, under the 40 / 60 bound** (§9.7: 225 / 374 on 600 seeds). The
+   boxes cost about 3 points and crew bail-out (#500) about 4. Accepted by the lead for the opening fix;
+   #506 restores the bound before the playtest.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,

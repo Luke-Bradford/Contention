@@ -408,7 +408,7 @@ squads 17 and 16.
 
 **Who rides (measured, `slice.md` §9.7: 600 seeds, squads seen aboard a carrier in the first 300 s).** ADC:
 squad 0 in 600 matches, the engineers (4) in 211, squad 1 in 196. EDP: squad 16 in 211, the sappers (17)
-in 211, the scouts (18) in 148, squads 13, 14 and 15 in 68, 60 and 26. A candidate's stage goal must also
+in 211, the scouts (18) in 147, squads 13, 14 and 15 in 68, 60 and 26. A candidate's stage goal must also
 be 200 m or more (`ride_min_m`) from it (§12 step 2), and the stage line turns with the flank draw
 (`opponent-ai.md` §5.3), so the pairs differ from match to match; and a carrier that found nobody at the
 first think pairs at a later one, with whichever line squad is then within 150 m of it, which is how
