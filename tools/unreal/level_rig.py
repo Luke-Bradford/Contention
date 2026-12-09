@@ -16,7 +16,11 @@ OVERCAST = {
     # Overcast (#222 review of #221: shadows read as hard sun): a weak sun with a very wide source, so shadows are only
     # soft darkening near what casts them; the sky light carries the scene.
     "sun_pitch": -40.0, "sun_yaw": 145.0, "sun_lux": 1.0, "sun_source_angle": 60.0,
-    "sun_colour": (0.92, 0.95, 1.0),
+    # Slightly warm. Until #485 this read (0.92, 0.95, 1.0), "slightly cool", and was applied with red and blue
+    # swapped, so warm is what every level of the rig has always shown and what its grade was set under; the table
+    # now says what is applied. It is more than the sun's own light: the sun colours the atmosphere, and the sky
+    # light captures that (on the street, the cool colour moved the whole frame's red-blue balance by 0.03).
+    "sun_colour": (1.0, 0.95, 0.92),
     "sun_shadow_amount": 0.4,
     "sky_light_intensity": 2.6,
     "fog_density": 0.008, "fog_falloff": 0.15, "fog_inscatter": (0.50, 0.55, 0.62),
@@ -53,6 +57,12 @@ def setp(obj, **props):
         obj.set_editor_property(k, v)
 
 
+def colour(rgb):
+    """A light's colour from (r, g, b) in 0..1. Always by keyword: unreal.Color's positional order is b, g, r, a,
+    which is how the sun's red and blue were once swapped (#485)."""
+    return unreal.Color(a=255, **level_rules.colour_bytes(rgb))
+
+
 def belongs_to_the_level(actor):
     """True for the two actors an emptied level keeps: its world settings and its default builder brush. The brush
     is matched by its exact class: every volume (a post-process volume among them) is a subclass of Brush, and
@@ -71,16 +81,22 @@ def open_empty_level(map_path):
         if not les.load_level(map_path):
             raise RuntimeError(f"cannot load {map_path}")
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-        doomed = [a for a in actors.get_all_level_actors() if not belongs_to_the_level(a)]
-        removed = level_rules.emptying([type(a).__name__ for a in doomed])[1]
-        for actor in doomed:
+
+        def strangers():
+            """(actor, class name) of everything in the level that does not belong to it, read afresh."""
+            return [(a, type(a).__name__) for a in actors.get_all_level_actors() if not belongs_to_the_level(a)]
+
+        doomed = strangers()
+        for actor, _name in doomed:
             actors.destroy_actor(actor)
         # Checked, not assumed: the list is read again after the destroys (on the street it comes back without the
         # 2,849 actors just destroyed, in the same call of the commandlet).
-        left = sorted(type(a).__name__ for a in actors.get_all_level_actors() if not belongs_to_the_level(a))
+        left = level_rules.count_by_class(name for _actor, name in strangers())
         if left:
-            raise RuntimeError(f"{map_path} is not empty after emptying it: {left} could not be removed")
-        unreal.log(f"CONTENTION level {map_path} emptied: removed {level_rules.removed_text(removed)}")
+            raise RuntimeError(f"{map_path} is not empty after emptying it: {level_rules.counts_text(left)} could "
+                               "not be removed")
+        removed = level_rules.count_by_class(name for _actor, name in doomed)
+        unreal.log(f"CONTENTION level {map_path} emptied: removed {level_rules.counts_text(removed)}")
     elif not les.new_level(map_path):
         raise RuntimeError(f"cannot create {map_path}")
 
@@ -103,7 +119,7 @@ def spawn_lighting(L):
     sun = spawn(unreal.DirectionalLight, (0, 0, 50000), (0, L["sun_pitch"], L["sun_yaw"]))
     sc = sun.get_component_by_class(unreal.DirectionalLightComponent)
     setp(sc, intensity=L["sun_lux"], light_source_angle=L["sun_source_angle"], atmosphere_sun_light=True,
-         light_color=unreal.Color(*[int(c * 255) for c in L["sun_colour"]], a=255),
+         light_color=colour(L["sun_colour"]),
          mobility=unreal.ComponentMobility.MOVABLE, cast_cloud_shadows=True)
     # Lighter shadows than a clear day: under cloud the sky fills them in.
     setp(sc, shadow_amount=L["sun_shadow_amount"])
@@ -116,9 +132,7 @@ def spawn_lighting(L):
     skc = sky.get_component_by_class(unreal.SkyLightComponent)
     setp(skc, real_time_capture=True, mobility=unreal.ComponentMobility.MOVABLE, intensity=L["sky_light_intensity"])
     if "sky_light_colour" in L:
-        # By keyword: unreal.Color's positional order is b, g, r, a.
-        r, g, b = (round(c * 255) for c in L["sky_light_colour"])
-        setp(skc, light_color=unreal.Color(r=r, g=g, b=b, a=255))
+        setp(skc, light_color=colour(L["sky_light_colour"]))
 
     fog = spawn(unreal.ExponentialHeightFog, (0, 0, 0))
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)

@@ -14,19 +14,26 @@ def kept_when_emptied(class_name):
     return class_name in KEPT_CLASSES
 
 
-def emptying(class_names):
-    """Sort the classes of a level's actors into (kept, removed): removed is {class name: count}, kept a list."""
-    kept, removed = [], {}
+def count_by_class(class_names):
+    """{class name: how many} of the given class names (what an emptying removed, or could not remove)."""
+    counts = {}
     for name in class_names:
-        if kept_when_emptied(name):
-            kept.append(name)
-        else:
-            removed[name] = removed.get(name, 0) + 1
-    return kept, removed
+        counts[name] = counts.get(name, 0) + 1
+    return counts
 
 
-def removed_text(removed):
-    return ", ".join(f"{count} {name}" for name, count in sorted(removed.items())) or "nothing"
+def counts_text(counts):
+    return ", ".join(f"{count} {name}" for name, count in sorted(counts.items())) or "nothing"
+
+
+def colour_bytes(rgb):
+    """{"r", "g", "b"} in 0..255 from (r, g, b) in 0..1, in that order, for a colour built by keyword (unreal.Color's
+    positional order is b, g, r, a: #485). Raises ValueError for anything but three numbers in 0..1."""
+    values = list(rgb)
+    if len(values) != 3 or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.0 <= v <= 1.0
+                               for v in values):
+        raise ValueError(f"expected (r, g, b), each in 0..1, got {rgb!r}")
+    return dict(zip("rgb", (round(v * 255) for v in values)))
 
 
 def volume_problem(map_path, count):
