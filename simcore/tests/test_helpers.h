@@ -174,6 +174,20 @@ struct WorldTestAccess {
     static void setBreachCharges(World& w, std::uint32_t squad, std::uint32_t n) {
         w.squads_[squad].breachCharges = n;
     }
+    // Vehicles on paths (#547, #162, vehicles.md 9.10). setPath: squad `s` now follows `path` (hand-made, no
+    // A* search), as if that path had just arrived for a Move to its last point. squad: the squad itself,
+    // to change one manoeuvre field alone (hash and snapshot tests).
+    static void setPath(World& w, std::uint32_t s, std::vector<Vec2> path) {
+        Squad& q = w.squads_[s];
+        q.moving = true;
+        q.destination = path.back();
+        q.path = std::move(path);
+        q.pathNext = 0;
+        q.pathTicket = 0;
+        w.clearManoeuvre(q);
+    }
+    static Squad& squad(World& w, std::uint32_t s) { return w.squads_[s]; }
+    static void setSpeed(World& w, std::uint32_t i, Scalar speed) { w.speed_[i] = speed; }
     // A soldier's position alone: his goal stays what the step last made it (place() sets both).
     static void setPosition(World& w, std::uint32_t i, Vec2 at) {
         w.posX_[i] = at.x;
