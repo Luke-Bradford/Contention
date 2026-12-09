@@ -8,7 +8,7 @@
     "faction": {"type": "string"},
     "name": {"type": "string", "minLength": 1},
     "class": {"enum": ["infantry", "mbt", "ifv", "apc", "truck", "helicopter", "artillery", "aa", "drone", "engineer"]},
-    "role": {"enum": ["rifle", "mg", "at", "recon", "mortar", "engineer", "ltv", "apc", "ifv", "mbt", "artillery", "air_defence", "uav", "logistics", "ew", "hq", "fire_support"], "description": "Battlefield job, independent of class. Must match kUnitRoles in simcore/src/data.cpp."},
+    "role": {"enum": ["rifle", "mg", "at", "recon", "mortar", "engineer", "ltv", "apc", "ifv", "mbt", "artillery", "air_defence", "uav", "logistics", "ew", "hq", "fire_support", "crew"], "description": "Battlefield job, independent of class. Must match kUnitRoles in simcore/src/data.cpp."},
     "size": {"type": "integer", "minimum": 1, "maximum": 16},
     "hp": {"type": "number", "exclusiveMinimum": 0},
     "speed_road_kmh": {"type": "number", "minimum": 0},

@@ -66,13 +66,51 @@ full texel density at the close camera, where one baked albedo for a 45 m block 
 - An argument that starts with a minus needs the `--place=-42,78,0` form.
 - Check a baked mask by looking at it before tuning any shader that reads it.
 
-## Gaps on the panel block (v7), biggest first
-1. Intact only. The reference is a fought-over street: no shell holes, collapsed corners, burnt-out flats
-   with soot above the openings, rubble. This is the next piece of work (damage states as geometry, soot as a
-   proximity bake into the dirt mask).
-2. Too bright and too grey against the reference (luminance +0.16 at RTS distance, saturation -0.10): part
-   lighting and grade (the Unreal lane's), part albedo. Needs warmer, darker concrete and rust runs.
-3. Glass is one flat reflector. Needs broken panes, boarded windows, and depth behind the glass.
-4. No ground contact: no kerb, apron, cellar steps, bins, cables to the next block.
-5. Texels are spent on hidden faces (panel backs): cull them before the unwrap.
-6. One block shape. The street also needs `panel_block_b` (a different seed and bay pattern) and the corner house.
+## Panel block v2 (2026-12-08, #491)
+`--collapse N` brings down the front of the last N bays in steps to the +X corner (rule and tests:
+`blockplan.collapse_profile`). Torn flats show ragged floor slabs, papered cross and back walls, a door,
+hanging slabs and rebar; a rubble heap (fines, slab and panel pieces, wall pieces, blocks, rebar) lies at the
+foot and reaches about 11 m beyond the footprint. `--wear` sets the share of other windows that are open,
+broken or boarded (more near the collapse). Loggias get cupboards and washing lines; some coping is missing.
+Streaks, ledge drips and dirt are stronger, tuned at the 150 m camera.
+
+Measured against the street concept (`D:/Tools/refs/2026-12-07_codex_street_rts.png`, crop 60,20,760,560):
+close camera luminance +0.00, saturation +0.01; RTS camera luminance +0.09, saturation -0.02 (the preview
+has no fog or grade). Full run 11 min at 4K (530,000 triangles; the mask bake is 400 s of it).
+
+## Corner house and block v3 (2026-12-08, #491)
+`corner_house_kit.py` builds the three-storey plastered brick house: brick walls with openings, a plaster skin
+that has fallen in patches (`MeshBuilder.sheet`: one smooth surface with edges only where it is broken), a
+tiled pitched roof with holes over rafters and battens, brick gables (`MeshBuilder.extrude`), chimneys, gutters,
+a porch. Where plaster and tiles are missing is decided by `blockplan.patches` (tested: share, bias, patches
+not single cells, determinism). Every kit now ends in `kitrun.produce()` (unwrap, bevel, bake, previews,
+hand-off textures, FBX + LOD, manifest), so a new kit is a `build()` function and its arguments.
+
+Block v3 changes after the first Unreal import: torn rooms are shallower (back wall 4.2 m in) and lighter, and
+the hand-off AO never goes below 0.35, because they rendered black under Unreal's lighting; parapet colours are
+about 30% less saturated; base concrete is darker; the roofline covers the end posts again.
+
+Measured against the street concept: house close camera luminance +0.01, saturation +0.09 (brick still too
+orange); house and block at the RTS camera about +0.1 to +0.16 brighter than the reference, in a preview with
+no fog or grade. House: 267,000 triangles, 5.5 min. Block: 530,000 triangles, 5 min.
+
+## Gaps, biggest first (v3)
+Panel block:
+1. The break is a clean vertical cutaway. Wanted: a stepped diagonal failure, slabs hinged down onto the floor
+   below, a ragged torn facade edge, debris on every exposed floor.
+2. The rubble is a tidy disc beside the block. Wanted: a cone banked against the face to the second or third
+   floor, mostly small pieces and dust, a few big slabs, an uneven spill.
+3. Streaks are an even pinstripe on every panel: vary per panel, gather under sills and balconies.
+4. No soot (proximity bake into the dirt mask).
+
+Corner house:
+5. Fallen-plaster edges are staircases along straight diagonals at the close camera. Wanted: irregular, with
+   thin remnants and cracks running out of the patches.
+6. Brick is too orange and too clean; roof tiles too uniform (no slipped or broken tiles at the hole edges).
+7. No collapsed section, though the reference's roof has sagged.
+
+Both:
+8. No ground contact: kerb, apron, bins, cables between buildings.
+9. Texels are spent on hidden faces (panel and wall backs): cull them before the unwrap.
+10. `handoff.update_manifest` can leave `manifest.json.tmp` behind if the write itself fails (tracked as
+    item 5 of #491).

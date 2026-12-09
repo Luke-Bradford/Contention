@@ -1,5 +1,5 @@
-// Vehicle damage by facing and subsystem (#149; docs/design/vehicles.md 8). T-VDM-1..7 (without the
-// bail-out parts of 7, which are sim issue B's), 9, 10 and 11 are the design's acceptance tests (8.9). The
+// Vehicle damage by facing and subsystem (#149; docs/design/vehicles.md 8) and crew bail-out (#150, 8.6).
+// T-VDM-1..11 are the design's acceptance tests (8.9). The
 // rules are the repository's combat_rules.json; "outcomes off" (8.9) and "one outcome at 100" are the same
 // rules with the outcome rows replaced. Weapon rows copy data/weapons.csv except where a comment says the
 // rate of fire is raised to a shot every tick (rof 1200) so a test reaches its shot count quickly; a rate
@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "simcore/data.h"
@@ -35,9 +36,10 @@ const char* kWeapons =
     "cannon_125,125mm smoothbore,cannon,3000,1200,0.75,0.50,10,24,12,9\n" // 1: rof 1200 (test)
     "cannon_120,120mm smoothbore,cannon,3000,8,0.80,0.55,10,26,12,9\n"    // 2: as data/weapons.csv
     "hmg_127,H-12 HMG,mg,1500,150,0.22,0.06,8,3,0,2\n"                    // 3: as data/weapons.csv
-    "atgm_light,LT-2 light ATGM,atgm,2500,1200,0.85,0.75,8,0,28,8\n";     // 4: rof 1200 (test)
+    "atgm_light,LT-2 light ATGM,atgm,2500,1200,0.85,0.75,8,0,28,8\n"      // 4: rof 1200 (test)
+    "rifle_556,AR-5 assault rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // 5: as data/weapons.csv
 
-enum : std::uint32_t { kAtRocket, kCannon125, kCannon120, kHmg, kAtgmLight };
+enum : std::uint32_t { kAtRocket, kCannon125, kCannon120, kHmg, kAtgmLight, kRifle };
 
 // adc_mbt's armour (24/8/4/2) on every MBT row but TopMbt (front 99, top 0: T-VDM-10).
 const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
@@ -51,9 +53,28 @@ const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_of
                      "tank120,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,cannon_120,1,x\n" // 6
                      "tankhmg,adc,Ardent,mbt,mbt,1,1000000,68,48,24,8,4,2,hmg_127,1,x\n"    // 7
                      "topmbt,adc,Top,mbt,mbt,1,1000000,68,48,99,8,4,0,,1,x\n"               // 8
-                     "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n";         // 9
+                     "dummy,adc,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x\n"          // 9
+                     // 10: the crew row as data/units.csv (8.6); 11: adc_ifv's hp and armour, unarmed;
+                     // 12: a vehicle of a faction with no crew row in these tables.
+                     "adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,x\n"
+                     "adc_ifv,adc,Warden,ifv,ifv,1,8,65,45,8,4,3,2,,440,x\n"
+                     "edp_mbt,edp,Kordan,mbt,mbt,1,1000000,60,42,20,7,3,2,,1,x\n";
 
-enum : std::uint32_t { AdcMbt, Rocket, Gun125, Gun120, Hmg, Atgm, Tank120, TankHmg, TopMbt, Dummy };
+enum : std::uint32_t {
+    AdcMbt,
+    Rocket,
+    Gun125,
+    Gun120,
+    Hmg,
+    Atgm,
+    Tank120,
+    TankHmg,
+    TopMbt,
+    Dummy,
+    AdcCrew,
+    AdcIfv,
+    EdpMbt
+};
 
 std::string repoCombatRules() {
     std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
@@ -93,6 +114,14 @@ std::unique_ptr<DataTables> tablesWith(std::optional<VehicleOutcome> outcome, bo
     return t;
 }
 
+// tablesWith(outcome) and the two bail_survive chances (8.6).
+std::unique_ptr<DataTables> bailTables(VehicleOutcome outcome, Scalar knockedOut, Scalar brewedUp) {
+    auto t = tablesWith(outcome);
+    t->combat->vehicleDamage.bailSurviveKnockedOut = knockedOut;
+    t->combat->vehicleDamage.bailSurviveBrewedUp = brewedUp;
+    return t;
+}
+
 // An open plain with no grid (8.9).
 struct Plain {
     std::unique_ptr<DataTables> tables;
@@ -100,6 +129,8 @@ struct Plain {
     explicit Plain(std::optional<VehicleOutcome> outcome = VehicleOutcome::NoEffect, bool topAttack = true,
                    std::uint64_t seed = 1)
         : tables(tablesWith(outcome, topAttack)), w(WorldConfig{.seed = seed, .data = tables.get()}) {}
+    explicit Plain(std::unique_ptr<DataTables> t)
+        : tables(std::move(t)), w(WorldConfig{.seed = 1, .data = tables.get()}) {}
 
     // Spawns a one-man squad at `at` (exactly) facing `heading`, then steps once; returns the soldier.
     std::uint32_t spawn(PlayerId p, Vec2 at, std::uint32_t unitType, Vec2 heading = {0, 1}) {
@@ -197,6 +228,50 @@ bool penetratedThisTick(const World& w, std::uint32_t target) {
 
 constexpr Vec2 kAt{1000, 1000}; // the target's position (well inside any map; there is no grid)
 constexpr Vec2 kEast{1, 0}, kNorth{0, 1};
+
+// This step's events of `type` about vehicle `target`, as indices into events().
+std::vector<std::size_t> eventsAbout(const World& w, CombatEventType type, std::uint32_t target) {
+    std::vector<std::size_t> at;
+    for (std::size_t k = 0; k < w.events().size(); ++k)
+        if (w.events()[k].type == type && w.events()[k].target == target) at.push_back(k);
+    return at;
+}
+
+// Steps until `target` is penetrated (at most 3,000 ticks); false if it never was.
+bool stepToPenetration(World& w, std::uint32_t target) {
+    for (int guard = 0; guard < 3000; ++guard) {
+        w.step();
+        if (penetratedThisTick(w, target)) return true;
+    }
+    return false;
+}
+
+bool sameRng(const World& a, const World& b) {
+    const Rng ra = WorldTestAccess::rng(a), rb = WorldTestAccess::rng(b);
+    for (int k = 0; k < 4; ++k)
+        if (ra.state()[k] != rb.state()[k]) return false;
+    return true;
+}
+
+// The squad's members are exactly soldiers first .. first + n - 1, alive, each a crew-row soldier of
+// `owner` (the row's hp and its one weapon).
+void checkCrewSquad(const World& w, std::uint32_t squad, std::uint32_t first, std::uint32_t n,
+                    PlayerId owner) {
+    REQUIRE(squad < w.squads().size());
+    const Squad& s = w.squads()[squad];
+    CHECK(s.owner == owner);
+    REQUIRE(s.members.size() == n);
+    for (std::uint32_t k = 0; k < n; ++k) {
+        const std::uint32_t m = s.members[k];
+        CHECK(m == first + k);
+        CHECK(w.soldierAlive(m));
+        CHECK(w.soldierOwner(m) == owner);
+        CHECK(w.soldierSquad(m) == squad);
+        CHECK(w.soldierUnitType(m) == AdcCrew);
+        CHECK(w.soldierHp(m) == 1);
+        CHECK(w.soldierWeapon(m) == kRifle);
+    }
+}
 
 } // namespace
 
@@ -455,6 +530,232 @@ TEST_CASE("hp running out on an armoured target is a knock-out (8.5 step 1)") {
     CHECK_FALSE(p.w.soldierAlive(tank));
 }
 
+// 8.6 with the killer known. The other fate's chance is the opposite one, so reading the wrong key fails;
+// a spotted enemy stands nearer than the killer, to the north, so orders.md 6's own threat rule (nearest
+// spotted enemy) would send the crew south: the killer's position must decide.
+TEST_CASE("T-VDM-7: a knocked-out or brewed-up Ardent's crew of 4 bails out as a squad and falls back "
+          "from the killer; with bail_survive 0 the crew is lost") {
+    for (const VehicleOutcome fate : {VehicleOutcome::KnockedOut, VehicleOutcome::BrewedUp})
+        for (const Scalar survive : {Scalar(1), Scalar(0)}) {
+            CAPTURE(static_cast<int>(fate));
+            CAPTURE(survive);
+            const bool ko = fate == VehicleOutcome::KnockedOut;
+            Plain p(bailTables(fate, ko ? survive : 1 - survive, ko ? 1 - survive : survive));
+            const std::uint32_t tank = p.spawn(0, kAt, AdcMbt, kNorth);
+            const std::uint32_t shooter = p.spawn(1, kAt + Vec2{100, 0}, Gun120);
+            const std::uint32_t near = p.spawn(1, kAt + Vec2{0, 30}, Dummy);
+            const auto squadsBefore = static_cast<std::uint32_t>(p.w.squads().size());
+            const auto soldiersBefore = static_cast<std::uint32_t>(p.w.soldierCount());
+            REQUIRE(stepToPenetration(p.w, tank));
+            CHECK(p.w.spottedBy(0, near));
+            const auto kill = eventsAbout(p.w, CombatEventType::Kill, tank);
+            const auto damaged = eventsAbout(p.w, CombatEventType::VehicleDamaged, tank);
+            const auto bailed = eventsAbout(p.w, CombatEventType::CrewBailed, tank);
+            REQUIRE(kill.size() == 1);
+            REQUIRE(damaged.size() == 1);
+            REQUIRE(bailed.size() == 1);
+            CHECK(kill[0] < damaged[0]);
+            CHECK(damaged[0] < bailed[0]);
+            CHECK(p.w.events()[damaged[0]].outcome == fate);
+            const CombatEvent bail = p.w.events()[bailed[0]];
+            if (survive == 0) {
+                CHECK(bail.survived == 0);
+                CHECK(bail.squad == kNoSquad);
+                CHECK(p.w.squads().size() == squadsBefore);
+                CHECK(p.w.soldierCount() == soldiersBefore);
+                continue;
+            }
+            CHECK(bail.survived == 4); // crew.mbt
+            CHECK(bail.squad == squadsBefore);
+            REQUIRE(p.w.squads().size() == squadsBefore + 1);
+            REQUIRE(p.w.soldierCount() == soldiersBefore + 4);
+            checkCrewSquad(p.w, bail.squad, soldiersBefore, 4, 0);
+            // All spawned on the vehicle's position; the squad moved in this tick's movement step (8.6 item
+            // 2), so each man is within one tick's run of it, not metres away in a formation.
+            for (std::uint32_t m = soldiersBefore; m < soldiersBefore + 4; ++m)
+                CHECK(length(p.w.soldierPosition(m) - kAt) < Scalar(0.5));
+            const Scalar fallbackM = p.tables->combat->suppression.fallbackM;
+            const Vec2 west = kAt + Vec2{-fallbackM, 0}; // directly away from the shooter
+            {
+                const Squad& s = p.w.squads()[bail.squad];
+                CHECK(s.fallingBack);
+                CHECK(s.moving);
+                CHECK(s.pace == MovePace::Fast);
+                CHECK(length(s.destination - west) < Scalar(0.001));
+            }
+            WorldTestAccess::setWeapon(p.w, shooter, kNoWeapon); // quiet while they run
+            for (int guard = 0; p.w.squads()[bail.squad].moving && guard < 3000; ++guard)
+                p.w.step();
+            REQUIRE_FALSE(p.w.squads()[bail.squad].moving);
+            CHECK_FALSE(p.w.squads()[bail.squad].fallingBack);
+            CHECK(length(p.w.soldierPosition(p.w.squads()[bail.squad].leader) - west) < Scalar(1));
+        }
+}
+
+TEST_CASE("T-VDM-8: hp running out is a knock-out: cannon_120 at an adc_ifv (hp 8) gives a crew squad of 3") {
+    // Outcomes off; the brewed_up chance is 0, so a death read as brewed_up would lose the crew.
+    Plain p(bailTables(VehicleOutcome::NoEffect, 1, 0));
+    // The vehicle is player 1's here (player 0's in the other cases): the crew is its owner's.
+    const std::uint32_t ifv = p.spawn(1, kAt, AdcIfv, kNorth);
+    p.spawn(0, kAt + Vec2{100, 0}, Gun120);
+    const auto squadsBefore = static_cast<std::uint32_t>(p.w.squads().size());
+    const auto soldiersBefore = static_cast<std::uint32_t>(p.w.soldierCount());
+    REQUIRE(stepToPenetration(p.w, ifv));
+    CHECK(eventsAbout(p.w, CombatEventType::Kill, ifv).size() == 1);
+    const auto damaged = eventsAbout(p.w, CombatEventType::VehicleDamaged, ifv);
+    REQUIRE(damaged.size() == 1);
+    CHECK(p.w.events()[damaged[0]].outcome == VehicleOutcome::KnockedOut);
+    const auto bailed = eventsAbout(p.w, CombatEventType::CrewBailed, ifv);
+    REQUIRE(bailed.size() == 1);
+    CHECK(p.w.events()[bailed[0]].survived == 3); // crew.ifv
+    CHECK(p.w.events()[bailed[0]].squad == squadsBefore);
+    REQUIRE(p.w.soldierCount() == soldiersBefore + 3);
+    checkCrewSquad(p.w, squadsBefore, soldiersBefore, 3, 1);
+}
+
+// 8.6 item 1: n = crew[class] draws whatever the chance, and the spawn itself draws nothing (no jitter), so
+// two worlds that differ only in bail_survive leave the tick with the same RNG state. One draw fewer (crew
+// 3) leaves another state, so the equality is not vacuous.
+TEST_CASE("crew bail-out draws crew[class] times whatever the chance, and the spawn draws nothing") {
+    const auto run = [](Scalar survive, std::int32_t crew) {
+        auto t = bailTables(VehicleOutcome::KnockedOut, survive, survive);
+        t->combat->vehicleDamage.crew[static_cast<std::size_t>(UnitClass::Mbt)] = crew;
+        auto p = std::make_unique<Plain>(std::move(t));
+        const std::uint32_t tank = p->spawn(0, kAt, AdcMbt, kNorth);
+        p->spawn(1, kAt + Vec2{100, 0}, Gun120);
+        REQUIRE(stepToPenetration(p->w, tank));
+        return p;
+    };
+    const auto all = run(1, 4), none = run(0, 4), three = run(1, 3);
+    CHECK(all->w.tick() == none->w.tick());
+    CHECK(all->w.soldierCount() == none->w.soldierCount() + 4);
+    CHECK(sameRng(all->w, none->w));
+    CHECK(three->w.tick() == all->w.tick());
+    CHECK(three->w.soldierCount() == none->w.soldierCount() + 3);
+    CHECK_FALSE(sameRng(three->w, all->w));
+}
+
+// 8.6: bail-outs run in vehicle index order after the apply loop, whatever order the marks came in; with no
+// killer, orders.md 6's own threat rules pick the run (the nearest spotted enemy). A faction with no crew
+// row has no crew squad. The new squads are ordinary state: hashed, and they survive a snapshot.
+TEST_CASE("crew bail-outs come in vehicle index order; with no killer the crew runs from the nearest "
+          "spotted enemy; a faction without a crew unit loses its crew") {
+    Plain p(bailTables(VehicleOutcome::NoEffect, 1, 1));
+    const std::uint32_t a = p.spawn(0, kAt, AdcMbt, kNorth);
+    const std::uint32_t b = p.spawn(0, kAt + Vec2{0, 200}, AdcIfv, kNorth);
+    const std::uint32_t c = p.spawn(0, kAt + Vec2{0, 400}, EdpMbt, kNorth);
+    const std::uint32_t enemy = p.spawn(1, kAt + Vec2{-30, 0}, Dummy); // west of a
+    p.w.stepN(40);
+    REQUIRE(p.w.spottedBy(0, enemy));
+    const auto squadsBefore = static_cast<std::uint32_t>(p.w.squads().size());
+    const auto soldiersBefore = static_cast<std::uint32_t>(p.w.soldierCount());
+    const std::uint64_t hashBefore = p.w.stateHash();
+    WorldTestAccess::markVehicle(p.w, c, VehicleOutcome::KnockedOut);
+    WorldTestAccess::markVehicle(p.w, b, VehicleOutcome::BrewedUp);
+    WorldTestAccess::markVehicle(p.w, a, VehicleOutcome::KnockedOut);
+    p.w.step();
+    std::vector<CombatEvent> bails;
+    for (const auto& e : p.w.events())
+        if (e.type == CombatEventType::CrewBailed) bails.push_back(e);
+    REQUIRE(bails.size() == 3);
+    CHECK(bails[0].target == a);
+    CHECK(bails[0].survived == 4);
+    CHECK(bails[0].squad == squadsBefore);
+    CHECK(bails[1].target == b);
+    CHECK(bails[1].survived == 3);
+    CHECK(bails[1].squad == squadsBefore + 1);
+    CHECK(bails[2].target == c); // edp: no crew row in these tables
+    CHECK(bails[2].survived == 0);
+    CHECK(bails[2].squad == kNoSquad);
+    REQUIRE(p.w.squads().size() == squadsBefore + 2);
+    REQUIRE(p.w.soldierCount() == soldiersBefore + 7);
+    checkCrewSquad(p.w, squadsBefore, soldiersBefore, 4, 0);
+    checkCrewSquad(p.w, squadsBefore + 1, soldiersBefore + 4, 3, 0);
+    // No killer: a's crew runs directly away from the enemy 30 m to its west.
+    const Scalar fallbackM = p.tables->combat->suppression.fallbackM;
+    CHECK(length(p.w.squads()[squadsBefore].destination - (kAt + Vec2{fallbackM, 0})) < Scalar(0.001));
+    CHECK(p.w.squads()[squadsBefore].fallingBack);
+    CHECK(p.w.stateHash() != hashBefore);
+    const std::vector<std::uint8_t> blob = p.w.saveSnapshot();
+    std::optional<World> loaded = World::loadSnapshot(blob, WorldConfig{.seed = 1, .data = p.tables.get()});
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == p.w.stateHash());
+    for (int k = 0; k < 200; ++k) {
+        p.w.step();
+        loaded->step();
+        REQUIRE(loaded->stateHash() == p.w.stateHash());
+    }
+}
+
+// orders.md 6 with no threat at all: away from the squad's heading, which the crew takes from the hull.
+TEST_CASE("a crew with no killer and no spotted enemy falls back away from the hull's heading") {
+    Plain p(bailTables(VehicleOutcome::NoEffect, 1, 1));
+    const std::uint32_t tank = p.spawn(0, kAt, AdcMbt, kEast);
+    const auto squad = static_cast<std::uint32_t>(p.w.squads().size());
+    WorldTestAccess::markVehicle(p.w, tank, VehicleOutcome::KnockedOut);
+    p.w.step();
+    REQUIRE(p.w.squads().size() == squad + 1);
+    const Scalar fallbackM = p.tables->combat->suppression.fallbackM;
+    CHECK(length(p.w.squads()[squad].destination - (kAt + Vec2{-fallbackM, 0})) < Scalar(0.001));
+}
+
+// crew_units is resolved by the World: the first entry for the vehicle's faction decides, and an id that is
+// unknown or not an infantry row gives no crew squad (what a row must be is validator check 4b).
+TEST_CASE("crew_units: an unknown id or a non-infantry row gives no crew squad; the first entry for a "
+          "faction wins") {
+    using Entries = std::vector<std::pair<std::string, std::string>>;
+    struct Case {
+        Entries entries;
+        std::uint32_t survived;
+        bool armouredInfantry = false; // infantry as a vehicle_damage.crew key: a crewman would be a vehicle
+    };
+    const Case cases[] = {
+        {{{"adc", "adc_vehicle_crew"}}, 4},
+        {{{"edp", "adc_vehicle_crew"}}, 0}, // no entry for adc
+        {{{"adc", "no_such_unit"}}, 0},
+        {{{"adc", "adc_ifv"}}, 0}, // a vehicle is no crew
+        {{{"adc", "no_such_unit"}, {"adc", "adc_vehicle_crew"}}, 0},
+        {{{"edp", "no_such_unit"}, {"adc", "adc_vehicle_crew"}}, 4},
+        {{{"adc", "adc_vehicle_crew"}}, 0, true},
+    };
+    for (const Case& cs : cases) {
+        CAPTURE(cs.entries.size());
+        CAPTURE(cs.entries[0].second);
+        auto t = bailTables(VehicleOutcome::NoEffect, 1, 1);
+        t->combat->vehicleDamage.crewUnits = cs.entries;
+        if (cs.armouredInfantry)
+            t->combat->vehicleDamage.crew[static_cast<std::size_t>(UnitClass::Infantry)] = 1;
+        Plain p(std::move(t));
+        const std::uint32_t tank = p.spawn(0, kAt, AdcMbt, kNorth);
+        const std::size_t soldiersBefore = p.w.soldierCount();
+        WorldTestAccess::markVehicle(p.w, tank, VehicleOutcome::KnockedOut);
+        p.w.step();
+        const auto bailed = eventsAbout(p.w, CombatEventType::CrewBailed, tank);
+        REQUIRE(bailed.size() == 1);
+        CHECK(p.w.events()[bailed[0]].survived == cs.survived);
+        CHECK((p.w.events()[bailed[0]].squad == kNoSquad) == (cs.survived == 0));
+        CHECK(p.w.soldierCount() == soldiersBefore + cs.survived);
+    }
+}
+
+// Only armoured targets have a crew: an infantryman's death draws nothing and sends no CrewBailed.
+TEST_CASE("an infantry death is no bail-out") {
+    Plain p(bailTables(VehicleOutcome::NoEffect, 1, 1));
+    const std::uint32_t man = p.spawn(0, kAt, Dummy);
+    WorldTestAccess::setHp(p.w, man, 1);
+    p.spawn(1, kAt + Vec2{100, 0}, Gun120);
+    const std::size_t soldiersBefore = p.w.soldierCount();
+    bool killed = false;
+    for (int guard = 0; !killed && guard < 6000; ++guard) {
+        p.w.step();
+        killed = !eventsAbout(p.w, CombatEventType::Kill, man).empty();
+        for (const auto& e : p.w.events())
+            REQUIRE(e.type != CombatEventType::CrewBailed);
+    }
+    REQUIRE(killed);
+    CHECK(p.w.soldierCount() == soldiersBefore);
+}
+
 TEST_CASE("T-VDM-9: a heavy bounce shakes; a light one does not") {
     for (const bool heavy : {true, false}) {
         CAPTURE(heavy);
@@ -619,6 +920,9 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
         CHECK(vd.crew[static_cast<std::size_t>(UnitClass::Infantry)] == 0); // not armoured
         CHECK(vd.armoured(UnitClass::Truck));
         CHECK_FALSE(vd.armoured(UnitClass::Helicopter));
+        REQUIRE(vd.crewUnits.size() == 6); // crew_units, in file order (#150)
+        CHECK(vd.crewUnits[0] == std::pair<std::string, std::string>{"adc", "adc_vehicle_crew"});
+        CHECK(vd.crewUnits[5] == std::pair<std::string, std::string>{"iof", "iof_vehicle_crew"});
     }
     // Edits address keys, not text, so reformatting or retuning combat_rules.json does not break them: the
     // file is minified (whitespace outside strings dropped), `path` is a chain of keys searched in order from
@@ -663,6 +967,8 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
         {{"crew", "mbt"}, Edit::Value, "0", "crew.mbt: must be between 1 and 20"},
         {{"crew", "mbt"}, Edit::Rename, "\"tank\":", "vehicle_damage.crew: unknown class 'tank'"},
         {{"top_attack_weapons"}, Edit::Value, "[7]", "top_attack_weapons: must be an array of weapon ids"},
+        {{"crew_units", "adc"}, Edit::Value, "7", "crew_units.adc: must be a unit id"},
+        {{"crew_units", "iof"}, Edit::Value, "\"\"", "crew_units.iof: must be a unit id"},
     };
     for (const Case& c : cases) {
         CAPTURE(c.to);
