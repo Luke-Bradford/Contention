@@ -105,7 +105,7 @@ clang-format -i $(git ls-files 'simcore/*.cpp' 'simcore/*.h')   # 22.1.3 (pip cl
 
 ## Lanes (parallel sessions, #70)
 Work runs in lanes, each a separate Claude session, plus one **lead** session.
-1. **Issues are the board.** Each issue carries one `role:sim`, `role:unreal` or `role:design`
+1. **Issues are the board.** Each issue carries one `role:sim`, `role:unreal`, `role:art` or `role:design`
    label; `ai-ready` means a lane may pick it up. Lead-only work is `role:lead`.
 2. **One issue = one fresh session = one PR.** The lead starts it headless as a background task,
    in its own worktree with its role file, logging to `D:/build/lanes/`:
@@ -116,8 +116,9 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
    `scripts/merge_pr.sh <number>` once APPROVE + all checks green), then exits. Nothing lives long
    enough to go stale.
 3. **Lanes own folders.** sim: `simcore/` (incl. its tests and tools). unreal: `Source/`,
-   `Config/`, `tools/unreal/`, `Contention.uproject`. design: `data/` (incl. schemas),
-   `docs/design/`, `docs/research/`. Need a change outside your folders? File an issue with the
+   `Config/`, `tools/unreal/`, `Contention.uproject`. art: `tools/art/`, `docs/art/` (Blender asset
+   pipeline, ADR-0012; hands assets to Unreal through `D:uildĲ-assets\manifest.json`). design: `data/`
+   (incl. schemas), `docs/design/`, `docs/research/`. Need a change outside your folders? File an issue with the
    right `role:*` label or message the lead; don't edit it. **No lane edits** `.github/`,
    `scripts/`, `tools/data/` (the validator must not change in the PR whose data it judges),
    `STATUS.md`, `CLAUDE.md` or `.claude/`: those go through the lead.
