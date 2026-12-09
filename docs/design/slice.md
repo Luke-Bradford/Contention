@@ -565,8 +565,9 @@ three mains this work saw (#500 crew bail-out and #505 path snapping merged whil
 | mean of the three | 44.1 % | 39.2 % | 29 wins (4.9 points) |
 
 - **Leaving the road costs ADC 3 to 8 points, about 5 on average.** That is the shoot-out itself: ADC's
-  tank won the duel down the road by design (`cannon_120` against the Kordan's front, #416) and killed the
-  EDP tank inside two minutes in 56–57 matches of 100 (all three mains), before the village fight began. No
+  tank won the duel down the road by design (`cannon_120` against the Kordan's front, #416) and the
+  EDP tank was dead inside two minutes in 56–57 matches of 100, before the village fight began (the on-road "MBT dead by
+  120 s" count, EDP, of 600: 341 on `29c9660`, 333 on `f1f1bcc`, 333 on `7d8dda0`, a † row). No
   placement gives that back, and none should.
 - **Off the road ADC wins 37.6–41.2 %, and the newest main reads 38.8 %: 7 wins short of 240.** The on-road
   figure moves more between mains (40.8–46.7 %) than the off-road one (37.6–41.2 %): with the duel gone,
