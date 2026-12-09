@@ -811,7 +811,7 @@ What the table says:
 
 **Bounds (#506).**
 - **Wins inside 40 / 60: met, with margin.** 864 of 1,798 decided (48.1 %); 40 % of 1,798 is 719.2, so the
-  bound is 720 wins and ADC is 144 wins or 8.1 points above it, and EDP's 51.9 % is as far under 60 %. The lowest of the three 600-seed
+  bound is 720 wins and ADC is 144 wins above it (48.1 % against 40 %: 8.1 points of decided matches), and EDP's 51.9 % is as far under 60 %. The lowest of the three 600-seed
   sets is 46.7 % (280 of 599 decided, 40 above 240, over three standard deviations of a 600-seed
   reading). A sim change that moves a 600-seed reading by 6 points (§9.7) leaves it inside.
 - **Village taken in most matches:** 1,787 of 1,800. **No squad over 2/3 of a match's kills:** 0.54 at
