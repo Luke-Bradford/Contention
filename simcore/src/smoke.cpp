@@ -124,11 +124,7 @@ bool World::launchSmoke(std::uint32_t squad, Vec2 p) {
     if (s.broken) return false; // orders.md 6.2 rule B: smoke is not running away
     if (s.smokeSource == SmokeSource::None || s.smokeCharges == 0) return false;
     if (tick_ < s.smokeReadyTick) return false;
-    bool inMap = std::isfinite(p.x) && std::isfinite(p.y);
-    if (inMap && config_.grid)
-        inMap = p.x >= 0 && p.y >= 0 && p.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM &&
-                p.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM;
-    if (!inMap) return false;
+    if (!onMap(p)) return false;
     const SmokeSourceRule& src = rules_->smoke.source(s.smokeSource);
     std::uint32_t launcher = kNoSoldier;
     Vec2 u{}; // discharger: the unit direction from the vehicle to P

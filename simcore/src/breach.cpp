@@ -77,10 +77,7 @@ void World::orderBreach(const Command& cmd) {
     // 3: a grid, and the target's cell a wall, a hedge or a cell of a building that is not ruined (a
     // non-finite point or one off the grid is none).
     const Vec2 t = cmd.target;
-    if (!config_.grid || !std::isfinite(t.x) || !std::isfinite(t.y) || t.x < 0 || t.y < 0 ||
-        !(t.x < static_cast<Scalar>(config_.grid->width()) * kCellSizeM) ||
-        !(t.y < static_cast<Scalar>(config_.grid->height()) * kCellSizeM))
-        return dropOrder(cmd);
+    if (!config_.grid || !onMap(t)) return dropOrder(cmd);
     const CellXY c = cellOf(t);
     const Feature f = featureOfCell(config_.grid, c);
     std::optional<std::uint32_t> b = buildings_.at(c);
