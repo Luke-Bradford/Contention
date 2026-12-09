@@ -1,0 +1,47 @@
+{
+ "mask_size": 2048,
+ "assets": [
+  {"id": "barrier_a", "kit": "street_props_kit.py", "mask_size": 1024, "args": ["--kind", "barrier", "--seed", "3", "--damage", "0.5"],
+   "place": [[0.7, 33.0, 2.0], [-2.6, 92.0, 8.0]]},
+  {"id": "barrier_b", "kit": "street_props_kit.py", "mask_size": 1024, "args": ["--kind", "barrier", "--seed", "8", "--damage", "0.8"],
+   "place": [[3.8, 33.2, -3.0], [0.7, 92.6, -5.0]]},
+  {"id": "barrier_c", "kit": "street_props_kit.py", "mask_size": 1024, "args": ["--kind", "barrier", "--seed", "5", "--damage", "0.7"],
+   "place": [[-2.9, 30.4, 27.0]]},
+  {"id": "barrier_d", "kit": "street_props_kit.py", "mask_size": 1024,
+   "args": ["--kind", "barrier", "--seed", "11", "--damage", "0.9", "--tipped"],
+   "place": [[3.0, 96.5, 68.0]]},
+
+  {"id": "yard_wall_a", "kit": "street_props_kit.py",
+   "args": ["--kind", "yard_wall", "--seed", "2", "--damage", "0.2", "--count", "11"],
+   "place": [[-8.2, 1.0, 90.0]]},
+  {"id": "yard_wall_b", "kit": "street_props_kit.py",
+   "args": ["--kind", "yard_wall", "--seed", "7", "--damage", "0.35", "--count", "11", "--end-post"],
+   "place": [[-8.2, 23.0, 90.0]]},
+  {"id": "yard_wall_c", "kit": "street_props_kit.py",
+   "args": ["--kind", "yard_wall", "--seed", "4", "--damage", "0.3", "--count", "11"],
+   "place": [[-8.2, 51.0, 90.0]]},
+  {"id": "yard_wall_d", "kit": "street_props_kit.py",
+   "args": ["--kind", "yard_wall", "--seed", "9", "--damage", "0.15", "--count", "11", "--end-post"],
+   "place": [[-8.2, 73.0, 90.0]]},
+
+  {"id": "mesh_fence_a", "kit": "street_props_kit.py",
+   "args": ["--kind", "mesh_fence", "--seed", "1", "--damage", "0.5", "--count", "8"],
+   "place": [[7.6, 55.0, 90.0]]},
+  {"id": "mesh_fence_b", "kit": "street_props_kit.py",
+   "args": ["--kind", "mesh_fence", "--seed", "6", "--damage", "0.8", "--count", "8"],
+   "place": [[7.6, 76.0, 90.0]]},
+  {"id": "mesh_fence_c", "kit": "street_props_kit.py",
+   "args": ["--kind", "mesh_fence", "--seed", "12", "--damage", "0.6", "--count", "8"],
+   "place": [[7.6, 97.0, 90.0]]},
+
+  {"id": "picket_fence_a", "kit": "street_props_kit.py", "mask_size": 1024,
+   "args": ["--kind", "picket_fence", "--seed", "2", "--damage", "0.25", "--count", "6"],
+   "place": [[7.6, 16.0, 90.0], [7.6, -18.0, 90.0]]},
+  {"id": "picket_fence_b", "kit": "street_props_kit.py", "mask_size": 1024,
+   "args": ["--kind", "picket_fence", "--seed", "5", "--damage", "0.45", "--count", "6"],
+   "place": [[7.6, 32.0, 90.0]]},
+  {"id": "picket_fence_c", "kit": "street_props_kit.py", "mask_size": 1024,
+   "args": ["--kind", "picket_fence", "--seed", "9", "--damage", "0.6", "--count", "6"],
+   "place": [[7.6, 0.0, 90.0]]}
+ ]
+}
