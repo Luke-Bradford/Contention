@@ -1,5 +1,5 @@
-# A real artillery mission on map scenery (#651): self-propelled howitzers of player 0 (-Howitzers per target, three targets) are spawned off the map's
-# south edge (the weapon's minimum range is 1,500 m) and each fires a Contention.Order fire mission, so every change
+# A real artillery mission on map scenery (#651): self-propelled howitzers of player 0 (-Howitzers per target, three
+# targets) are spawned off the map's south edge (the weapon's minimum range is 1,500 m) and each fires a Contention.Order fire mission, so every change
 # comes from the sim's own impacts. Missions: the parked car at (521, 486) and the lone tree at (529.6, 487.8) share
 # one view; the hedge at (350, 440) (hedge_w_south, a line from (250, 440) to (450, 440)) has the other. Before shots, then the same two views after.
 # Run on the slice scenario with fog off, off screen, below normal priority, 60 fps cap (ContentionCapture.ps1, #461).
@@ -19,14 +19,14 @@ $ErrorActionPreference = "Stop"
 $targets = @(@(521, 486), @(529.6, 487.8), @(350, 440))
 $schedule = @()
 $t = 5.0
-# The slice scenario's own squads come first (27 forces), then the spawned howitzers in order.
-$firstSpawned = 27
-$spawned = 0
-foreach ($i in 1..($targets.Count * $Howitzers)) {
+# The scenario's own squads come first (one per force), then the spawned howitzers in order: read the count from the file.
+$scenario = Get-Content (Join-Path $PSScriptRoot "..\..\data\maps\greybox_01\scenario_slice.json") -Raw | ConvertFrom-Json
+$firstSpawned = @($scenario.forces).Count
+$spawned = $targets.Count * $Howitzers
+foreach ($i in 1..$spawned) {
     $x = 300 + 80 * ($i - 1)
     $schedule += "$t=Contention.Order spawn adc_artillery 0 $x -1200"
     $t += 0.3
-    $spawned++
 }
 # The first ~45 s of a battle run are shader preparation: shoot after that.
 $views = @(@("car_tree", 525, 487), @("hedge", 350, 440))

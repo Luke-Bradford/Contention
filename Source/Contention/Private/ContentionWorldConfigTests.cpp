@@ -1,5 +1,6 @@
 #include "ContentionSimSubsystem.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 #include "simcore/grid.h" // Feature
 #include "simcore/map.h"
 #include "simcore/world.h"
@@ -18,7 +19,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionWorldConfigMatchesMapTest, "Contenti
 // `.sides` is the one WorldConfig field the game leaves out (#234).
 bool FContentionWorldConfigMatchesMapTest::RunTest(const FString&)
 {
-	UContentionSimSubsystem* Subsystem = NewObject<UContentionSimSubsystem>();
+	// Strong: nothing else holds this outer-less object, so a GC mid-test could take it.
+	TStrongObjectPtr<UContentionSimSubsystem> Subsystem(NewObject<UContentionSimSubsystem>());
 	if (!TestTrue(TEXT("map 01 starts"),
 			Subsystem->StartBattle(UContentionSimSubsystem::DefaultMap, TEXT("slice"))))
 	{
