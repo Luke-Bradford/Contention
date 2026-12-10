@@ -44,8 +44,10 @@ then shoot it with tools/unreal/run_street_shots.ps1.
        r7 (the corner house with the damaged roof) shares an id with step 2's brick house and replaces it: skip it and the
        swap stands the old house, with the same actor count (#599; street_debris.state_problem stops the build on it).
     4. this script with CONTENTION_STREET_DEBRIS=1, LAST: it swaps the intact buildings for their damage states, puts the
-       debris, the fought-over ground, the cars and poles on the level. Plain steps 1 and 2 leave the intact buildings
-       standing (three more than the finished level has: #600), and any import after it places the old building again.
+       debris, the fought-over ground, the cars and poles, and the smoke plumes on the level (#605: street_plume.py,
+       actors of the C++ class AContentionSmokePlume, drawn with /Game/Vfx/M_VfxPuff, so setup_vfx.py must have run).
+       Plain steps 1 and 2 leave the intact buildings standing (three more than the finished level has: #600), and any import after
+       it places the old building again.
        An import that stops on "cannot clear <folder>" (seen on 2026-12-10 for kits whose glTF import left a nested
        Textures/orm asset) takes the folder under Content/Environment/Street/Assets deleted first; it is replaced anyway.
     Check it with street_rebuild_dump.py before and after: street_rebuild_diff.py compares every actor's mesh path, mesh size,
@@ -85,6 +87,7 @@ import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts
 import street_fought_plan  # noqa: E402  (this folder: where the craters lie; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_overrides  # noqa: E402  (this folder: the craters' and trees' own materials, #596)
+import street_plume  # noqa: E402  (this folder: the smoke plume and smoulders, #605)
 import street_roadside  # noqa: E402  (this folder: the cars, poles and cables as instanced meshes, #543, #542)
 import street_roadside_plan  # noqa: E402  (this folder: where they stand; plain Python, with tests)
 import street_marks  # noqa: E402  (this folder: where the yard ground is dark, churned, sooty or littered, #592)
@@ -522,6 +525,7 @@ def build_map(materials, sky):
     level_rig.spawn(unreal.PlayerStart, (0, 0, 200))
     build_debris()
     build_roadside()
+    build_plumes()
     level_rig.save_level(MAP_PATH)
 
 
@@ -935,6 +939,11 @@ def build_roadside():
     return True
 
 
+def build_plumes():
+    """The black plume and the two smoulders (#605, street_plume.py): cosmetic actors; they need no kit, only the C++ class."""
+    print(f"CONTENTION street plumes: {street_plume.spawn_all(ground_z)} placed")
+
+
 def build_overrides():
     """The craters' and trees' own materials (#596, street_overrides.py), from the textures the art kits' imports made. False,
     having built nothing, when either kit is not imported (the imported materials then stand)."""
@@ -966,6 +975,7 @@ elif DEBRIS_ONLY == "1":
     if not build_debris():
         raise SystemExit("CONTENTION_STREET_DEBRIS=1: the rubble kit is not imported. Nothing was changed.")
     build_roadside()   # the debris it takes small pieces out of has just been rebuilt
+    build_plumes()
     level_rig.save_level(MAP_PATH)
     print("CONTENTION street debris rebuilt in place (the rest of the level was not touched)")
 elif GROUND_ONLY == "1":
