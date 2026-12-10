@@ -157,6 +157,28 @@ struct WorldTestAccess {
         w.setPropState(p, s);
         w.paths_->finder().refreshCosts();
     }
+    // Destruction cells (#613, destruction.md 15 "hooks"): `points` on cell c in class `cls` through the add
+    // an impact makes (the destruction step of the next tick applies them), and the state of a table entry
+    // set as the step does (rows, costs; the points are raised to the state's threshold).
+    static void addCellPoints(World& w, CellXY c, DestructionClass cls, std::int32_t points) {
+        w.addCellPoints(std::uint32_t(c.y) * w.config_.grid->width() + std::uint32_t(c.x), cls, points);
+    }
+    // cellsOn() read, and set (a save made as if the cell rules were off); the table itself, to make one that
+    // cannot be (the snapshot load must refuse it).
+    static bool cellsOn(const World& w) { return w.cellsOn_; }
+    static void setCellsOn(World& w, bool on) { w.cellsOn_ = on; }
+    static std::vector<CellDamage>& cellTable(World& w) { return w.cellDamage_; }
+    static void setCellState(World& w, CellXY c, DestructionClass cls, std::int32_t state) {
+        CellDamage* e =
+            w.touchCell(std::uint32_t(c.y) * w.config_.grid->width() + std::uint32_t(c.x), cls, true);
+        e->state = state;
+        e->points =
+            std::max(e->points, state > 0 && std::size_t(state) < w.rules_->destruction.cls(cls).states.size()
+                                    ? w.rules_->destruction.cls(cls).states[std::size_t(state)].points
+                                    : 0);
+        w.settleCell(c);
+        w.paths_->finder().refreshCosts();
+    }
     static std::uint32_t cooldown(const World& w, std::uint32_t i) { return w.cooldown_[i]; }
     // Puts soldier i straight into a slot of b (World::takeSlot), skipping the walk and the door (trial
     // set-up).

@@ -607,6 +607,18 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             out.u32(p.stateTick);
         }
     }
+    // Destruction cells (#613, version 14), before paths for the same reason: the cell damage table, present
+    // only with the cell rules (the same config on both sides decides, as for props).
+    out.boolean(cellsOn_);
+    if (cellsOn_) {
+        out.count(cellDamage_.size());
+        for (const CellDamage& e : cellDamage_) {
+            out.u32(e.cell);
+            out.u8(static_cast<std::uint8_t>(e.cls));
+            out.i32(e.state);
+            out.i32(e.points);
+        }
+    }
     out.boolean(paths_.has_value());
     if (paths_) paths_->save(out);
 
@@ -983,6 +995,55 @@ bool World::readSnapshot(SnapshotReader& in) {
             props_[p].stateTick = stateTick;
         }
         if (any) paths_->finder().refreshCosts();
+    }
+
+    // Destruction cells: the table, each entry checked against the cell it names (a line entry on a cell the
+    // map made a line of that class, a forest entry on forest terrain, no duplicates, sorted, no state past
+    // the class's last or its gone state), then its rows re-applied to the World's own grid. This table
+    // replaces whatever the gap cells loaded above entered (clearGapCell makes the same gone entries, and the
+    // saved table holds them).
+    if (!in.require(in.boolean() == cellsOn_)) return false;
+    if (cellsOn_) {
+        const std::size_t nEntries = in.count(13);
+        const DestructionRules& d = rules_->destruction;
+        const std::size_t cells = std::size_t(config_.grid->width()) * config_.grid->height();
+        if (!in.require(nEntries <= cells * kDestructionClassCount)) return false; // a gap may pass the cap
+        std::vector<CellDamage> table;
+        table.reserve(nEntries);
+        for (std::size_t k = 0; k < nEntries; ++k) {
+            CellDamage e;
+            e.cell = in.u32();
+            const std::uint8_t cls = in.u8();
+            e.state = in.i32();
+            e.points = in.i32();
+            if (!in.require(e.cell < cells && cls >= std::uint8_t(DestructionClass::Fence) &&
+                            cls <= std::uint8_t(DestructionClass::Ground)))
+                return false;
+            e.cls = static_cast<DestructionClass>(cls);
+            const bool line = e.cls == DestructionClass::Fence || e.cls == DestructionClass::Hedge ||
+                              e.cls == DestructionClass::Wall;
+            const std::int32_t top =
+                line ? std::max(std::int32_t(d.cls(e.cls).states.size()) - 1, goneState(e.cls))
+                     : std::int32_t(d.cls(e.cls).states.size()) - 1;
+            const bool placed =
+                line ? cellLine_[e.cell] == cls
+                     : (e.cls == DestructionClass::Ground ||
+                        ownGrid_->terrainAt(e.cell % ownGrid_->width(), e.cell / ownGrid_->width()) ==
+                            TerrainClass::Forest);
+            if (!in.require(placed && e.state >= 0 && e.state <= top && e.points >= 0 &&
+                            e.points <= d.maxPoints &&
+                            (table.empty() || table.back().cell < e.cell ||
+                             (table.back().cell == e.cell && table.back().cls < e.cls))))
+                return false;
+            table.push_back(e);
+        }
+        cellDamage_ = std::move(table);
+        for (std::size_t k = 0; k < cellDamage_.size(); ++k)
+            if (k == 0 || cellDamage_[k].cell != cellDamage_[k - 1].cell) {
+                const std::uint32_t w = ownGrid_->width(), cell = cellDamage_[k].cell;
+                settleCell({std::int32_t(cell % w), std::int32_t(cell / w)});
+            }
+        if (nEntries > 0) paths_->finder().refreshCosts();
     }
 
     if (!in.require(in.boolean() == paths_.has_value())) return false;

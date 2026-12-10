@@ -79,6 +79,9 @@ const DataTables& tables() {
         parseUnitsCsv(kUnits, "u", out);
         parseTestMobility(out);
         parseCombatRulesJson(repoCombatRules(), "combat_rules.json", out);
+        // These tests pin the blast and cover numbers on a fresh patch of ground; a shelled field gets
+        // craters (destruction.md 6), which are cover. Destruction has its own tests (test_destruction.cpp).
+        if (out.tables.combat) out.tables.combat->destruction = {};
         return out;
     }();
     REQUIRE(r.ok());

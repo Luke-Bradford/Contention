@@ -711,6 +711,8 @@ TEST_CASE("building damage: state and damage are in the state hash; no damage wi
     DataTables bare = tables();
     bare.combat->buildingDamage = {};
     bare.combat->breach = {}; // nor gaps (#448): with breaching on the World always owns its grid
+    bare.combat
+        ->destruction = {}; // nor any destruction (#612, #613): with its rules every World owns its grid
     auto c = rig({.data = &bare});
     World& w = *c->world;
     CHECK(w.buildingStructure(0) == 0);

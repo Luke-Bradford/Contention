@@ -370,18 +370,23 @@ TEST_CASE("T-DESTR-3: the struck cell is the first heavy cover cell; a vehicle t
         const std::uint32_t q = spawn(w, 1, {101, 53}, unit(shooter));
         fireAtWill(w, q);
         int struck = 0;
-        for (int k = 0; k < 6000 && struck < 25; ++k) {
+        // 19 struck rounds: the HMG's 20th would hole the wall (20 points, #613) and the car behind it would
+        // become the struck cell.
+        for (int k = 0; k < 6000 && struck < 19; ++k) {
             w.step();
             for (const CombatEvent& e : w.events())
                 if ((e.type == CombatEventType::CoverHit || e.type == CombatEventType::Hit) &&
-                    e.target == target && e.struck) {
+                    e.target == target && e.struck && struck < 19) {
                     ++struck;
                     CHECK(e.cell == CellXY{25, 26}); // the wall, not the car behind it
                 }
         }
-        CHECK(struck == 25);
+        CHECK(struck == 19);
         CHECK(w.propPoints(0) == 0);
         CHECK(w.propState(0) == 0);
+        // The wall cell takes the matrix's wall column per struck round: rifle 0, HMG 1.
+        CHECK(w.cellPoints({25, 26}, DestructionClass::Wall) ==
+              (std::string(shooter) == "test_hmg" ? 19 : 0));
     }
     {
         // A man standing inside the car's own cell: his own cell is the first cover cell, struck cell (25,
@@ -750,13 +755,14 @@ TEST_CASE("destruction: a snapshot is refused under another set of props; fences
     CHECK(World::loadSnapshot(saved, withProps->config));
     CHECK_FALSE(World::loadSnapshot(saved, without->config));
     CHECK_FALSE(World::loadSnapshot(without->world->saveSnapshot(), withProps->config));
-    // A props list of fences only is no prop that wears (the grid copy follows hasPolygonProps; with the real
-    // data the breach rules give every World its own copy anyway).
+    // A props list of fences only is no prop that wears: the fence is a line, and a line is a cell (#613).
     PropDef fence{"f", Feature::Fence, {{50, 50}, {52, 50}, {52, 54}, {50, 54}}, ""};
     auto fences = rig({fence});
     CHECK(fences->world->propCount() == 0);
-    CHECK_FALSE(hasPolygonProps(&fences->props));
-    CHECK(hasPolygonProps(&withProps->props));
+    // Every World with the destruction rules owns its grid (a cell may change on any map): the map's own is
+    // never written to.
+    CHECK(fences->world->grid() != &fences->grid);
+    CHECK(withProps->world->grid() != &withProps->grid);
 }
 
 TEST_CASE("T-DESTR-17: a map entry's starting state") {

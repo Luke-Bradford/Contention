@@ -462,6 +462,8 @@ int main(int argc, char** argv) {
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
     std::size_t propChanges = 0; // #612: PropDamaged events
+    // #613: CellDamaged events by class: lines (fence, hedge, wall), forest, craters (ground, shown ones).
+    std::size_t lineChanges = 0, forestChanges = 0, craterChanges = 0;
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
                 gExited = 0, gBroken = 0, breachDropped = 0, chargesPlaced = 0, chargeBlasts = 0, gaps = 0;
@@ -637,6 +639,13 @@ int main(int argc, char** argv) {
             kills += e.type == CombatEventType::Kill;
             coverHits += e.type == CombatEventType::CoverHit;
             propChanges += e.type == CombatEventType::PropDamaged;
+            if (e.type == CombatEventType::CellDamaged) {
+                lineChanges += e.cellClass == DestructionClass::Fence ||
+                               e.cellClass == DestructionClass::Hedge ||
+                               e.cellClass == DestructionClass::Wall;
+                forestChanges += e.cellClass == DestructionClass::Forest;
+                craterChanges += e.cellClass == DestructionClass::Ground;
+            }
             stateChanges += e.type == CombatEventType::StateChanged;
             captured += e.type == CombatEventType::PointCaptured;
             neutralised += e.type == CombatEventType::PointNeutralised;
@@ -819,6 +828,11 @@ int main(int argc, char** argv) {
                 std::printf(" %u:%d:%d", p, w.propPoints(p), w.propState(p));
         std::printf("\n");
     }
+    // Destruction cells (#613, destruction.md 13): only when a cell was damaged (so runs without print what
+    // they did before): the table's entries and the state changes by class.
+    if (!w.cellDamages().empty())
+        std::printf("cells damaged %zu line changes %zu forest changes %zu craters %zu\n",
+                    w.cellDamages().size(), lineChanges, forestChanges, craterChanges);
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);
     return 0;

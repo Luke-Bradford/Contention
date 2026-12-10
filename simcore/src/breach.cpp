@@ -43,6 +43,10 @@ bool World::isBreachedCell(CellXY c) const {
     return false;
 }
 
+bool World::isBreachableCell(CellXY c) const {
+    return config_.grid && breachableFeature(featureOfCell(config_.grid, c));
+}
+
 bool World::freeCell(CellXY c) const {
     const GameplayGrid& grid = *config_.grid;
     return grid.inBounds(c.x, c.y) && grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) &&
@@ -82,7 +86,7 @@ void World::orderBreach(const Command& cmd) {
     const Feature f = featureOfCell(config_.grid, c);
     std::optional<std::uint32_t> b = buildings_.at(c);
     if (b && bldState_[*b] >= static_cast<std::int32_t>(BuildingDamageState::Ruined)) b.reset();
-    if (!b && f != Feature::Wall && f != Feature::Hedge) return dropOrder(cmd);
+    if (!b && !breachableFeature(f)) return dropOrder(cmd);
     if (hasInside(s) || hasAboard(s)) return dropOrder(cmd); // 4: get out first
     // 5, with 3.1: a wall or hedge cell is A; for a building, the facade cell with a free 4-neighbour
     // nearest c (the facade is sorted y then x, so a strict < keeps the lower y, then the lower x).
@@ -267,8 +271,12 @@ void World::blastCharges() {
 }
 
 void World::clearGapCell(CellXY c) {
+    // With the destruction rules the gap is the cell's gone state in the cell damage table (so that a later
+    // hit cannot give it a wall again), and its costs come from the rules that know the destruction rows.
+    if (cellsOn_ && setLineGone(c, true, false)) return;
     ownGrid_->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::None);
-    ownGrid_->rebuildCostsAt(std::uint32_t(c.x), std::uint32_t(c.y), config_.data->terrain);
+    ownGrid_->rebuildCostsAt(std::uint32_t(c.x), std::uint32_t(c.y),
+                             cellsOn_ ? destrTerrain_ : config_.data->terrain);
 }
 
 // 7, step 6, after the apply and the building damage step: for each charge that went off this tick and was
@@ -286,7 +294,7 @@ void World::openGaps() {
             for (std::int32_t y = c.aim.y - r; y <= c.aim.y + r; ++y)
                 for (std::int32_t x = c.aim.x - r; x <= c.aim.x + r; ++x) {
                     const Feature f = featureOfCell(config_.grid, {x, y}); // None outside the grid
-                    if (f == Feature::Wall || f == Feature::Hedge) gap.cells.push_back({x, y});
+                    if (breachableFeature(f)) gap.cells.push_back({x, y});
                 }
             if (gap.cells.empty()) continue;
             for (const CellXY cell : gap.cells)

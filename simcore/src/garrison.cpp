@@ -499,6 +499,8 @@ void World::initBuildingDamage() {
         }
     ruinTerrain_ = config_.data->terrain;
     ruinTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
+    if (cellsOn_)
+        applyDestructionTerrain(ruinTerrain_); // a ruin's neighbours are rebuilt with these rules too
     for (std::uint32_t b = 0; b < n; ++b) {
         const std::int64_t sp =
             std::int64_t(buildings_[b].cells.size()) * buildings_[b].floors * d.pointsPerCellFloor;

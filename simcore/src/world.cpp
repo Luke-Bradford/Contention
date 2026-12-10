@@ -266,14 +266,15 @@ World::World(const WorldConfig& config)
     // copy of the grid. engineers.md 7 (#448): so does a gap, so with breaching on the World always owns its
     // grid and never writes to one another World shares. Built before anything keeps a reference to the grid
     // (the path queue).
-    // destruction.md 4 (#612): so does a prop that can change state, for the same reason.
+    // destruction.md 4 (#612), 5-7 (#613): so does every World with the destruction rules (a prop, a line, a
+    // wood or the ground may change on any map), for the same reason.
     if (config.grid &&
         ((config.buildings && !config.buildings->empty() && rules_ && rules_->buildingDamage.enabled()) ||
-         breachOn() || (rules_ && rules_->destruction.enabled && hasPolygonProps(config.props)))) {
+         breachOn() || (rules_ && rules_->destruction.enabled))) {
         ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
         config_.grid = ownGrid_.get();
     }
-    initProps(); // the props' starting states change the grid's cells: before the path queue reads them
+    initDestruction(); // the props' starting states change the grid's cells: before the path queue reads them
     if (config_.grid) paths_.emplace(*config_.grid);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
@@ -2186,7 +2187,7 @@ void World::updateSuppression() {
                     c = coverAgainst(config_.grid, *rules_, at, cellOf({threatX_[i], threatY_[i]}), usesCover)
                             .cover;
                 else if (usesCover)
-                    c = rules_->terrainSight(terrainOfCell(config_.grid, at)).cover;
+                    c = cellTerrainSight(config_.grid, *rules_, at).cover;
                 recoveryMult = rules_->cover[static_cast<std::size_t>(c)].recoveryMult;
             }
             Scalar loss = sr.decayPerS * recoveryMult;
@@ -2758,6 +2759,18 @@ std::uint64_t World::stateHash() const {
             h.add(p.points);
             h.add(p.state);
             h.add(p.stateTick);
+        }
+    }
+    // Destruction cells (#613, destruction.md 13): the cell damage table in its sorted order, only when it
+    // has an entry, so a run that damages no cell keeps its hash. The grid's cell layers and costs follow
+    // from the table; the dirty list is transient (empty between steps).
+    if (!cellDamage_.empty()) {
+        h.add(static_cast<std::uint64_t>(cellDamage_.size()));
+        for (const CellDamage& e : cellDamage_) {
+            h.add(e.cell);
+            h.add(static_cast<std::uint8_t>(e.cls));
+            h.add(e.state);
+            h.add(e.points);
         }
     }
     // Missiles in flight (#384, vehicles.md 10.5 rule 4): hashed only when there is one, so a run in which
