@@ -716,7 +716,7 @@ def build_backdrop(materials, sky):
     if tree_kit is not None:
         # A storm-snapped tree beside the heaviest damage, then the whole plan as one instanced mesh per variant.
         snag_at = street_tree_plan.snag_sites(DEBRIS_DAMAGE, [(x, y) for _k, x, y in sites], clear)
-        count += street_trees.spawn_all(tree_kit, street_tree_plan.plan(sites, snag_at))
+        street_trees.spawn_all(tree_kit, street_tree_plan.plan(sites, snag_at))   # (count already holds the row and clump trees)
 
     # Ground contact. Lines to grow weeds along (x0, y0, x1, y1, the side the weeds stand on as a unit normal): both
     # faces of the yard wall, the pavements' outer edges, and round each building; dirt skirts round the buildings.
