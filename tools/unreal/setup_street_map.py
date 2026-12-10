@@ -26,7 +26,8 @@ then shoot it with tools/unreal/run_street_shots.ps1.
   CONTENTION_STREET_DEBRIS  "1": rebuild only the debris (#557, #574: street_debris.py; needs the rubble kit imported by
                             import_street_assets.py from D:/build/assets-r4): the level's debris actors (tag
                             StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
-                            and says so when it is not. Default "0".
+                            and says so when it is not. Default "0". It also builds the fought-over ground (#590,
+                            street_fought.py: craters, yard clutter and ruts; needs D:/build/assets-r8 imported the same way).
   The street's own trees (rows and yard clumps, and a snapped tree beside the worst damage) are the winter-tree kit of #573
   (street_trees.py) when import_street_assets.py has imported it from D:/build/assets-r5 (CONTENTION_STREET_MANIFEST=
   manifest_fragment.json), else the dressing set's. Only a full run places them; the far belts are the dressing set's.
@@ -58,6 +59,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_debris  # noqa: E402  (this folder: the debris's instanced rubble-kit meshes, #557 and #574)
+import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts, #590)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_tree_plan  # noqa: E402  (this folder: which winter tree stands where; plain Python, with tests)
 import street_trees  # noqa: E402  (this folder: the winter trees' instanced meshes, #573)
@@ -284,6 +286,18 @@ DEBRIS_DAMAGE = [(-22.0, 64.0, 14.0, 0.45), (-8.2, 37.0, 9.0, 0.6), (1.5, 33.0, 
 # fields of their own, placed by street_debris.py's FIELDS, and the brick house stands in its damaged-roof state.
 BLOCK_STATES = [("torn_corner", -42.0, 78.0, 0.0, "panel_block_a"), ("gutted_stack", 46.0, 168.0, 0.0, "panel_block_b"),
                 ("corner_house", 21.0, 24.0, 270.0, "corner_house")]
+# The fought-over ground (#590, street_fought.py): craters, household clutter and tyre ruts in the yards. DEBRIS_DAMAGE is
+# the kerb and wall's; the yards were hit too, so these add where the fighting was across them: in front of each damaged
+# block, and across the middle of the east yard. (x, y, radius, weight) as DEBRIS_DAMAGE.
+FOUGHT_DAMAGE = DEBRIS_DAMAGE + [(-24.0, 58.0, 16.0, 0.5), (-50.0, 62.0, 14.0, 0.4), (43.0, 150.0, 14.0, 0.5),
+                                 (30.0, 60.0, 16.0, 0.35), (20.0, 140.0, 14.0, 0.3)]
+# Open ground the craters, clutter and ruts may lie on: the yards, past the pavements and the yard wall.
+FOUGHT_YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
+# Ground they may not: the side street, and every building's footprint with a margin (the clutter is blown out of the flats
+# but does not lie in them; the footprints are BOXES' panel and plaster stand-ins, which the damage states share).
+FOUGHT_MARGIN = 2.0
+# The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
+FOUGHT_ROAD_CRATERS = [(1.5, 15.0, "crater_asphalt_360"), (-2.0, 72.0, "crater_asphalt_180")]
 DEBRIS_ONLY = os.environ.get("CONTENTION_STREET_DEBRIS", "0")
 if DEBRIS_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_DEBRIS={DEBRIS_ONLY!r}: expected 0 or 1")
@@ -803,6 +817,16 @@ def build_debris():
     removed = street_debris.remove_old()
     print(f"CONTENTION street debris: removed {removed} earlier actors")
     street_debris.spawn_all(meshes, debris_lines(), DEBRIS_DAMAGE, BLOCK_STATES)
+    fought = street_fought.load_kit()
+    if fought is None:
+        print("CONTENTION street fought ground NOT built: the round-eight kit is not imported. Run import_street_assets.py with "
+              "CONTENTION_STREET_ASSETS=D:/build/assets-r8 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
+        return True
+    print(f"CONTENTION street fought: removed {street_fought.remove_old()} earlier actors")
+    keep_out = [(cx - sx / 2 - FOUGHT_MARGIN, cy - sy / 2 - FOUGHT_MARGIN, cx + sx / 2 + FOUGHT_MARGIN, cy + sy / 2 + FOUGHT_MARGIN)
+                for surface, cx, cy, sx, sy, _h, _base in BOXES if surface in ("panel", "plaster")]
+    keep_out.append((ROAD_HALF, _SIDE_S - FOUGHT_MARGIN, SIDE_STREET["east"], _SIDE_N + FOUGHT_MARGIN))
+    street_fought.spawn_all(fought, FOUGHT_YARDS, keep_out, FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP)
     return True
 
 
