@@ -41,7 +41,7 @@ target_include_directories(simcore PUBLIC include)
 
 if(MSVC)
     # Unreal builds simcore through the SimCore_*.cpp wrappers with shadowing (C4456-C4459) as an error,
-    # so it is an error here too: a /W4 warning passed CI once (#647) and broke the UE build.
+    # so it is an error here too: a /W4 warning passed CI once (#643) and broke the UE build.
     target_compile_options(simcore PRIVATE /W4 /permissive- /fp:precise /we4456 /we4457 /we4458 /we4459)
 else()
     # -ffp-contract=off stops the compiler fusing multiply-adds differently on
