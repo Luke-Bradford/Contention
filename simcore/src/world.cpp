@@ -2178,7 +2178,8 @@ void World::updateSuppression() {
         if (supp_[i] > 0 && sinceLast >= quiet) {
             Scalar recoveryMult = 1;
             if (inside(i)) {
-                recoveryMult = garrisonCover(slotBuilding_[i]).recoveryMult; // 19.4: by state
+                recoveryMult = garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]})
+                                   .recoveryMult; // 19.4: by state, 8.2
             } else {
                 const bool usesCover = rules_->classSight(classOf(i)).usesCover;
                 const CellXY at = cellOf(soldierPosition(i));
@@ -2394,6 +2395,11 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
     if (struck && rules_ && config_.grid) {
         strikeCell = struckCell(target, cellOf(from));
         if (strikeCell) addStruckPoints(weapon, *strikeCell);
+        // destruction.md 3.3, 8.4: a garrisoned man's cover is his building's row: the round struck the
+        // building, and the face of his slot cell takes the same points as D(b). No draw.
+        if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn())
+            addBuildingDamage(b, buildingPointsOf(weapon), shooter, weapon,
+                              faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
     }
     if (struck && pen <= cover.blockPen) {
         events_.push_back({.type = CombatEventType::CoverHit,
@@ -2712,6 +2718,15 @@ std::uint64_t World::stateHash() const {
         h.add(bldDamage_[b]);
         h.add(bldState_[b]);
     }
+    // Faces (#614, destruction.md 13): F(b, f) per face in index order and fallenHalf(b), hashed with the
+    // destruction rules and damageable buildings. The holed flags follow from F, so they are not hashed.
+    if (facesOn_)
+        for (std::size_t b = 0; b < bldFace_.size(); ++b) {
+            h.add(static_cast<std::uint64_t>(bldFace_[b].size()));
+            for (const std::int32_t p : bldFace_[b])
+                h.add(p);
+            h.add(bldFallen_[b]);
+        }
     // Breaching (#448, engineers.md 12): hashed with the breach rules, so every --data hash moves once and
     // worlds without them keep theirs. The gap cells of the World's grid follow from the breach list, so the
     // grid is not hashed again.

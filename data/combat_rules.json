@@ -155,12 +155,8 @@
     "he_exposure": {"inside": 0.6, "outside": 0.15}
   },
   "building_damage": {
-    "doc": "docs/design/buildings.md section 19 (#267). Designed, not built: buildings stay indestructible until the sim issue lands.",
+    "doc": "docs/design/buildings.md section 19 (#267). Building points come from destruction.matrix[weapon].building (destruction.md 3.2, #614).",
     "points_per_cell_floor": 1,
-    "structure_per_hit": {
-      "mortar_81": 8, "mortar_120": 24, "mortar_120_guided": 24, "howitzer_152": 45, "howitzer_155": 45,
-      "rocket_122": 40, "agl_40": 0, "cannon_105": 20, "cannon_120": 20, "cannon_125": 20
-    },
     "states": [
       {"id": "intact", "min_pct": 0, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},
       {"id": "light", "min_pct": 15, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},
@@ -265,8 +261,7 @@
     "inner_m": 2.0,
     "outer_m": 8.0,
     "supp_radius_m": 25.0,
-    "vehicle_hit_m": 1.0,
-    "building_points": 30
+    "vehicle_hit_m": 1.0
   },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Props are built (#612, PR #623); the rest is in progress (#613, #614): the sim does not read the other classes until those land. matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",

@@ -579,6 +579,16 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(bldState_);
     out.array(lastFirer_);
     out.array(lastWeapon_);
+    // Faces (#614, version 15): present only with the destruction rules and damageable buildings (the config
+    // decides, as for props); the holed flags are rebuilt from the points.
+    out.boolean(facesOn_);
+    if (facesOn_)
+        for (std::size_t b = 0; b < bldFace_.size(); ++b) {
+            out.count(bldFace_[b].size());
+            for (const std::int32_t p : bldFace_[b])
+                out.i32(p);
+            out.u8(bldFallen_[b]);
+        }
     // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
     out.count(charges_.size());
     for (const PlacedCharge& c : charges_) {
@@ -933,6 +943,27 @@ bool World::readSnapshot(SnapshotReader& in) {
         setBuildingState(static_cast<std::uint32_t>(b), state[b]);
     }
     bldDamage_ = std::move(damage);
+
+    // Faces: the flag must match the config; each building's face count is the polygon's, its points within
+    // the cap, fallenHalf a half that exists and set exactly from state 3 on (a building in state 3 has had a
+    // half fall; state 4 may have come from state 2 with none). The holed flags follow from the points.
+    if (!in.require(in.boolean() == facesOn_)) return false;
+    if (facesOn_)
+        for (std::size_t b = 0; b < bldFace_.size(); ++b) {
+            const std::size_t nFaces = in.count(4);
+            if (!in.require(nFaces == bldFace_[b].size())) return false;
+            for (std::size_t f = 0; f < nFaces; ++f) {
+                const std::int32_t points = in.i32();
+                if (!in.require(points >= 0 && points <= rules_->destruction.maxPoints)) return false;
+                bldFace_[b][f] = points;
+                bldFaceHoled_[b][f] =
+                    points >= rules_->destruction.faceHoledPoints && rules_->destruction.faceHoledPoints > 0;
+            }
+            bldFallen_[b] = in.u8();
+            if (!in.require(bldFallen_[b] <= kHalfHigh && (bldFallen_[b] == 0 || bldState_[b] >= 3) &&
+                            (bldState_[b] != 3 || bldFallen_[b] != 0)))
+                return false;
+        }
 
     // Breaching (#448, engineers.md 12): the charge list, then the breach list, whose gaps are re-applied to
     // the World's own grid (each gap cell: no feature, costs from its terrain; one cost refresh) before the

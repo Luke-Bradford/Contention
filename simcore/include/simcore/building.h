@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "simcore/los.h"
+#include "simcore/types.h"
 
 namespace simcore {
 
@@ -22,13 +23,36 @@ struct MapBuilding;
 
 inline constexpr std::uint32_t kNoBuilding = UINT32_MAX;
 
+// destruction.md 8.1, 8.3. A face is a polygon edge (face f: vertex f to vertex f + 1, the last one back to
+// the first); the halves are the two sides of the bounding box's long-side split.
+struct BuildingFace {
+    Vec2 a{}, b{};
+};
+// Which half of the split a face midpoint or a facade cell's centre is in (8.3): `Neither` on the line.
+inline constexpr std::uint8_t kHalfNeither = 0, kHalfLow = 1, kHalfHigh = 2;
+
 struct BuildingInfo {
     std::vector<CellXY> cells;  // rule P (maps.md 1), row order: y, then x
     std::int32_t floors = 1;    // clamp(floor(height_m / floor_height_m), 1, max_floors)
     std::int32_t capacity = 0;  // min(max_capacity, floor(|cells| x 4 x floors / m2_per_soldier))
     std::vector<CellXY> facade; // cells of b with a 4-neighbour not in b; y, then x
     std::vector<CellXY> doors;  // buildings.md 1; y, then x
+    // Faces (destruction.md 8.1), static like the rest: the polygon's edges in file order, the face each
+    // facade cell belongs to (parallel to `facade`: nearest face to the cell's centre, point to segment, a
+    // tie to the lower index), and the half (kHalfLow / kHalfHigh / kHalfNeither) of each face midpoint and
+    // each facade cell centre (8.3: the long side of the polygon's bounding box is split in two; width >=
+    // height splits y). Empty for a building with no polygon.
+    std::vector<BuildingFace> faces;
+    std::vector<std::uint32_t> facadeFace;
+    std::vector<std::uint8_t> faceHalf, facadeHalf;
 };
+
+inline constexpr std::uint32_t kNoFace = UINT32_MAX;
+// The face of `info` nearest p (point to segment distance; a tie to the lower index), or kNoFace when the
+// building has no faces.
+std::uint32_t nearestFace(const BuildingInfo& info, Vec2 p);
+// The face of facade cell c of `info` (the cell must be one of info.facade), or kNoFace.
+std::uint32_t faceOfFacadeCell(const BuildingInfo& info, CellXY c);
 
 class BuildingTable {
   public:

@@ -246,9 +246,8 @@ void World::updateBreaches() {
 
 // 6, step 5: every charge due this tick, in list order, blasts at A's centre as an HE impact with the breach
 // numbers (the features are those of the start of the tick: the wall the charge is on still stands), then
-// leaves the list. A charge on a building that is not ruined also adds breach.building_points to D(b) by the
-// path an HE impact's points take (the blast's own structure_per_hit lookup adds 0: the validator keeps
-// breach.weapon out of that table).
+// leaves the list. A charge on a building that is not ruined adds matrix[breach.weapon].building (60) to D(b)
+// and to the nearest face through the blast's own building points (A is a cell of the building, #614).
 void World::blastCharges() {
     blown_.clear();
     if (charges_.empty()) return;
@@ -263,8 +262,6 @@ void World::blastCharges() {
                            .at = at,
                            .indirect = false});
         blast(c.firer, breachWeapon_, breachBlast_, at, at); // lastThreat = I: nobody saw a shooter
-        if (c.building != kNoBuilding && damageOn())
-            addBuildingDamage(c.building, rules_->breach.buildingPoints, c.firer, breachWeapon_);
         blown_.push_back(c);
     }
     if (!blown_.empty()) std::erase_if(charges_, [&](const PlacedCharge& c) { return c.blastTick <= tick_; });

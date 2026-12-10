@@ -818,6 +818,18 @@ int main(int argc, char** argv) {
                 std::printf(" %u:%d/%d:%d", b, w.buildingDamage(b), w.buildingStructure(b),
                             w.buildingState(b));
         std::printf("\n");
+        // #614: faces holed (b.f:points) and the half that fell (b:1 low, 2 high), only when there are any.
+        std::string holed, fallen;
+        for (std::uint32_t b = 0; b < w.buildingCount(); ++b) {
+            for (std::uint32_t f = 0; f < w.buildingFaceCount(b); ++f)
+                if (w.buildingFaceHoled(b, f))
+                    holed += " " + std::to_string(b) + "." + std::to_string(f) + ":" +
+                             std::to_string(w.buildingFacePoints(b, f));
+            if (w.buildingFallenHalf(b) != 0)
+                fallen += " " + std::to_string(b) + ":" + std::to_string(w.buildingFallenHalf(b));
+        }
+        if (!holed.empty() || !fallen.empty())
+            std::printf("faces holed%s fallen%s\n", holed.c_str(), fallen.c_str());
     }
     // Destruction (#612, destruction.md 13): only with props, the state changes and each damaged prop as
     // index:points:state.
