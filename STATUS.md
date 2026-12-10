@@ -12,12 +12,14 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
 | sim | (idle: no M5 role:sim issue left) | | #564 vehicles avoiding each other, #571 flank-draw rule (Post-slice) |
-| unreal | #574 rubble kit and gutted/collapsed facade states into the look-dev street (Codex round 4 assets) | #573 trees (Codex round 5 running), then M5 role:unreal | #209 (needs #234); #557 waits for the PO's look |
+| unreal | #592 yard ground variation from use and damage, not noise blotches | next weak point in the 150 m frame, then M5 role:unreal | #209 (needs #234); look-dev street waits for the PO's look |
 | design | (idle: no M5 role:design issue left) | | #570 broken-squad docs as built (Post-slice) |
 | art | (idle) #543 car family, #558 facade family, #562 base z | #542 poles and cables | asset method: Codex builds, Claude lanes integrate (below); PR #509 |
-| lead | #579 hashes after #569, STATUS, lessons | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue (re-reviews after branch updates, below) |
+| lead | #593 STATUS and review lessons after the art passes | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue (re-reviews after branch updates, below) |
 
 Merged 2026-12-09 (lanes): #513 (#95), #515 (#212), #516/#521/#524 (#462 material, #507 exposure: 59 stacked post-process volumes, #485), #522 (#96), #523 (#506 slice roster), #526 (#518), #527 (#496), #528 (#512), #531 (#517), #532 (#97), #536 (#530 mortars vs MBT roofs), #537 (#519), #538 (#462 ground), #540 (#98), #544 (#462 grass, road water), #546 (#545), #552 (#161), #553 (#151 vehicle damage shown), #554 (#541 barriers, yard wall, fences), #555 (#539 docs), #559 (#550 `play.ps1 -Street`), #560 (#547, #162), #561 (#548), #565 (Part of #557 ground), #567 (#566 lead), #568 (#563 vehicle docs), #569 (#121 broken squads, rule B), #572 (#539: slice ADC 50.5% on 1,800 seeds, inside the band, no lever), #575 (#388 missiles), #577 (#425 sight ring eye), #578 (#450 breach order UI).
+
+Merged 2026-12-09/10 overnight (lanes, look-dev street #462): #582 (#574 rubble kit), #584 (#583 damaged bays, cones), #586 (#573 winter trees), #587 (#585 whole-block damage), #589 (#588 burnt corner, dark debris, roof damage), #591 (#590 craters, clutter, ruts). Game camera 102 fps uncapped, close 80 fps after #591. Filed for later: #581 breach-gap rubble (Post-slice).
 
 **Art pipeline (2026-12-09).** The PO's verdict on the look-dev street: it "still looks like a game from late 90s"; the cause is the self-built assets, not the renderer.
 - **Bake-off.** One brief, two contestants (Codex on the PO's ChatGPT quota, Claude on Sonnet), judged blind by Opus. Codex won both assets (31-21, 35-25 of 50) and was faster (30 min against 43).
@@ -32,7 +34,8 @@ Merged 2026-12-09 (lanes): #513 (#95), #515 (#212), #516/#521/#524 (#462 materia
 - **Round 2: car and facade families in damage states.** Volume is cheap (one more state 7-15 min); realism is the gap.
 - **Round 3:** photo-matched passes against real reference packs (process in `D:\build\art-process\REFERENCE-MATCH.md`). The car got close; the buildings were far too mild. At 150 m, shape, damage severity, rubble volume and contrast matter; the texture source made almost no difference.
 - **Round 4:** rubble kit (#574) and `gutted` / `collapsed` facade states, 33 GLBs, 1 h 18 min. Heaps and gutted floors now read at 150 m. Still milder than the concept (one bay, roofline intact); the collapsed state (74k triangles) and the large heap (40k) are over budget, so the integration lane measures frame time.
-- **Round 5, running:** winter street trees with bark that survives GLB export (#573).
+- **Rounds 5-8:** winter trees (#573), damage states for the nine-storey block (#585), burn, dark debris and roof damage (#588), craters, yard clutter and ruts (#590): 247k-864k tokens each, each placed by an Unreal lane on Sonnet. Codex checks debris brightness against the reference photos (rubble median luma 83, photo 82). The progress is on the look-check page.
+- **Open:** yard ground blotches (#592, running), sparse clutter, the roof over the torn corner, wall and ground colour.
 - **PO feedback (evening):**
   - the car is basic;
   - the game needs many facades and cars, from new to husk;
