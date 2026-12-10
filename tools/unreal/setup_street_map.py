@@ -36,7 +36,8 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             pale apron faded out, bark dimmed at the foot of the trunk) and put them, and the trees' render
                             flags (out of Lumen's scene: crowns of twigs read there as solid and shaded a halo round every clump),
                             on the open level's craters and trees, in place; needs both kits imported (assets-r5, assets-r8).
-                            A full run and the debris run build them too. Default "0".
+                            A full run and the debris run build them too. #609: the six tree meshes are Nanite (the run sets it on
+                            the meshes and the usage flag on the bark materials); this run does that in place. Default "0".
   FULL REBUILD, in this order (#600, #599; CONTENTION_STREET_MANIFEST=manifest_fragment.json for every kit but the first):
     1. this script, no switches (the level, with stand-in boxes)
     2. import_street_assets.py from D:/build/462-assets (the first street: the buildings, fences, barriers; manifest.json)
