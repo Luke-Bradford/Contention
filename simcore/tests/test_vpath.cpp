@@ -1156,14 +1156,14 @@ TEST_CASE("vpath snapshot: a save with manoeuvre state that cannot be is refused
     CHECK_FALSE(loads([](Squad& s) { s.manoeuvreLeft = kInf; }, true));
     // A manoeuvre kind the enum does not have.
     CHECK_FALSE(loads([](Squad& s) { s.manoeuvre = static_cast<VehicleManoeuvre>(3); }, true));
-    // And a save from before this format (version 11) is refused: the version is the blob's second word.
+    // And a save from before this format (version 12) is refused: the version is the blob's second word.
     World w(config);
     w.step();
     std::vector<std::uint8_t> blob = w.saveSnapshot();
     REQUIRE(blob.size() > 8);
     REQUIRE(blob[4] == kSnapshotVersion);
-    CHECK(kSnapshotVersion == 12);
-    blob[4] = 11;
+    CHECK(kSnapshotVersion == 13);
+    blob[4] = 12;
     CHECK_FALSE(World::loadSnapshot(blob, config).has_value());
 }
 

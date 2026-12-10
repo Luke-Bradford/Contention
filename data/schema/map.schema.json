@@ -128,7 +128,8 @@
               "id": {"$ref": "#/$defs/id"},
               "type": {"enum": ["vehicle", "shed", "pile", "bales"], "description": "Polygon keys of data/props.json -> props."},
               "polygon": {"$ref": "#/$defs/polygon"},
-              "asset": {"$ref": "#/$defs/id", "description": "What is drawn there: a key of the map's dressing.json assets whose 'prop' equals type (validator check)."}
+              "asset": {"$ref": "#/$defs/id", "description": "What is drawn there: a key of the map's dressing.json assets whose 'prop' equals type (validator check)."},
+              "state": {"$ref": "#/$defs/id", "description": "Starting state (docs/design/destruction.md 4.1, #612): a state id of the type's class in combat_rules.json -> destruction.classes, any state without lasts_s; absent = state 0 as the map made it. The sim loader checks it; validator check 9 (lead) is the cross-file check."}
             }
           },
           {

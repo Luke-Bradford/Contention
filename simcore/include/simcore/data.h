@@ -473,6 +473,92 @@ struct MissileRules {
     Scalar warningReactS = 0;
 };
 
+// Destruction (combat_rules.json -> destruction, docs/design/destruction.md 3-8; #612). The classes are the
+// matrix's columns, in the spec's order. Stored value; append only.
+enum class DestructionClass : std::uint8_t {
+    Vehicle = 0,
+    Shed = 1,
+    Pile = 2,
+    Bales = 3,
+    Fence = 4,
+    Hedge = 5,
+    Wall = 6,
+    Forest = 7,
+    Ground = 8,
+    Building = 9,
+};
+inline constexpr std::size_t kDestructionClassCount = 10;
+// The class of a polygon prop's type (Vehicle, Shed, Pile or Bales; anything else maps to Vehicle).
+constexpr DestructionClass destructionClassOf(Feature f) {
+    switch (f) {
+    case Feature::Shed:
+        return DestructionClass::Shed;
+    case Feature::Pile:
+        return DestructionClass::Pile;
+    case Feature::Bales:
+        return DestructionClass::Bales;
+    default:
+        return DestructionClass::Vehicle;
+    }
+}
+
+// A state's row (a feature class: cover, concealment, opacity, peek, height; the forest: opacity_per_m
+// instead of opacity and peek) and the movement multipliers by Mobility (<= 0 = impassable).
+struct DestructionRow {
+    FeatureSight sight;
+    Scalar opacityPerM = 0; // forest only
+    std::array<Scalar, kMobilityCount> mult{};
+    Scalar heightM = 0;
+};
+
+// The ground's overlay (docs/design/destruction.md 6): combined with the terrain row of its cell.
+struct DestructionOverlay {
+    CoverClass cover = CoverClass::None;
+    Scalar concealment = 0;
+    std::array<Scalar, kMobilityCount> mult{};
+};
+
+struct DestructionState {
+    std::string id;
+    std::int32_t points =
+        0;              // threshold P(t) >= points; 0 = no threshold (state 0, and states reached by rule)
+    bool timed = false; // lasts_s / then: goes to `then` once lastsS seconds have passed
+    Scalar lastsS = 0;
+    std::int32_t then = -1; // state index, above this one
+    bool gone = false;      // the cell reads its terrain alone (Feature::None)
+    std::optional<DestructionRow> row;
+    std::optional<DestructionOverlay> overlay;
+    // The grid feature value of this row (destructionFeature(slot)), allocated by the loader for the rows of
+    // the feature classes; -1 = none (state 0, a state without a row of its own, forest and ground rows).
+    std::int32_t slot = -1;
+};
+
+struct DestructionClassRules {
+    std::vector<DestructionState> states; // index = state; [0] is "as the map made it"
+    std::int32_t flip = -1;               // state index a flipping impact gives (vehicle), or -1
+    std::int32_t crush = -1;              // state index a crusher gives, or -1
+    std::int32_t crushHalfCells = 0;      // fence, hedge, wall (5)
+};
+
+// The block is optional: tables without it (built by hand, older data) load, hash and play exactly as
+// before. `enabled` = the block was loaded. Seconds stay seconds here; the World turns them into ticks.
+struct DestructionRules {
+    bool enabled = false;
+    std::int32_t maxPoints = 0, flipPoints = 0, maxCellsDamaged = 0;
+    std::array<bool, kMobilityCount> crushMobility{}; // by Mobility
+    // splash_cells: weapon id -> k cells (3.3); file order.
+    std::vector<std::pair<std::string, std::int32_t>> splash;
+    // matrix: weapon id -> points per class (by DestructionClass); file order.
+    std::vector<std::pair<std::string, std::array<std::int32_t, kDestructionClassCount>>> matrix;
+    std::array<DestructionClassRules, kDestructionClassCount> classes;
+    std::int32_t faceHoledPoints = 0, holedState = 0; // classes.building (8.2): read by #614
+    std::int32_t slotsUsed = 0;                       // feature slots allocated
+
+    const DestructionClassRules& cls(DestructionClass c) const {
+        return classes[static_cast<std::size_t>(c)];
+    }
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -488,8 +574,13 @@ struct CombatRules {
     Scalar posturePinned = 0;
     std::array<CoverEffect, kCoverClassCount> cover{};      // by CoverClass
     std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
-    std::array<FeatureSight, kFeatureCount> features{};     // by Feature; [None] stays all zero
-    std::array<ClassSight, kUnitClassCount> classes{};      // by UnitClass
+    // By Feature; [None] stays all zero. The slots from kFeatureCount on are destruction rows (#612), set by
+    // the destruction loader; the data hash covers the first kFeatureCount, as before, and the slots with
+    // the destruction block.
+    std::array<FeatureSight, kGridFeatureCount> features{};
+    // destructionLow[slot]: the slot's feature is low like its class (isLowFeature, buildings.md 7.2).
+    std::array<bool, kDestructionFeatureSlots> destructionLow{};
+    std::array<ClassSight, kUnitClassCount> classes{}; // by UnitClass
     SuppressionRules suppression{};
     std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
     Scalar returnFireS = 0;                       // orders.return_fire_s (#119, orders.md 4.1 rule 4)
@@ -506,6 +597,7 @@ struct CombatRules {
     OpticsRules optics;                 // #423 (combat.md 2.6); empty = every unit uses its class values
     BreachRules breach;                 // #448 (engineers.md 2.1); not enabled = no breaching
     MissileRules missiles;              // #384 (vehicles.md 10.5); not enabled = every weapon is instant
+    DestructionRules destruction;       // #612 (destruction.md 3); not enabled = nothing wears
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
@@ -514,6 +606,8 @@ struct CombatRules {
     const ClassSight& classSight(UnitClass c) const { return classes[static_cast<std::size_t>(c)]; }
     const TerrainSight& terrainSight(TerrainClass t) const { return terrain[static_cast<std::size_t>(t)]; }
     const FeatureSight& featureSight(Feature f) const { return features[static_cast<std::size_t>(f)]; }
+    // buildings.md 7.2: the features an elevated soldier sees over, a destruction slot by its class.
+    bool lowFeature(Feature f) const;
 };
 
 // formations.csv (#104, docs/design/formations.md 2-5): slot spacing and follower pacing of one formation
@@ -616,6 +710,9 @@ void parseFormationsCsv(std::string_view text, std::string_view fileLabel, DataL
 // is not air (drone, helicopter: outside ground spotting); each offender adds an error. `fileLabel` is the
 // combat rules file's label. Nothing to check, and no error, without combat rules.
 void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out);
+// destruction.md 3.2 (#612): once weapons.csv and combat_rules.json are loaded, every weapon that is not
+// surface-to-air has a matrix row and every matrix row is a weapon. loadDataDirectory() runs it.
+void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
 // "fence"). nullopt if unknown. Feature::None has no spelling.

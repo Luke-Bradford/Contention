@@ -20,6 +20,12 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c) {
     return grid->featureAt(std::uint32_t(c.x), std::uint32_t(c.y));
 }
 
+bool CombatRules::lowFeature(Feature f) const {
+    const auto v = static_cast<std::size_t>(f);
+    if (v >= kFeatureCount) return v < kGridFeatureCount && destructionLow[v - kFeatureCount];
+    return isLowFeature(f);
+}
+
 Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, CellXY b,
                   std::span<const Scalar> smoke, bool elevated) {
     // Without a grid every cell is open ground with no feature (and no smoke): nothing to sum.
@@ -39,7 +45,8 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
         if (c == b) return true; // b is the last visit and never an intermediate cell
         perMetre += rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
         smokeSum += smokeAt(c);
-        if (const Feature f = featureOfCell(grid, c); f != Feature::None && !(elevated && isLowFeature(f))) {
+        if (const Feature f = featureOfCell(grid, c);
+            f != Feature::None && !(elevated && rules.lowFeature(f))) {
             const FeatureSight& fs = rules.featureSight(f);
             const bool peeked =
                 fs.peek && (chebyshev(c, a) <= rules.peekCells || chebyshev(c, b) <= rules.peekCells);

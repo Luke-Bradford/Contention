@@ -146,6 +146,17 @@ struct WorldTestAccess {
                                   std::uint32_t weapon) {
         w.addBuildingDamage(b, points, firer, weapon);
     }
+    // Destruction (#612, destruction.md 15 "hooks"): P points on prop p through the capped add an impact
+    // makes, and prop p set to state s as the destruction step does (rows, costs, stateTick = the current
+    // tick, one path-finder refresh). Both are called between steps.
+    static void addPropPoints(World& w, std::uint32_t p, std::int32_t points) {
+        w.props_[p].points = std::min(w.props_[p].points + points, w.rules_->destruction.maxPoints);
+    }
+    static void setPropStateTick(World& w, std::uint32_t p, Tick t) { w.props_[p].stateTick = t; }
+    static void setPropState(World& w, std::uint32_t p, std::int32_t s) {
+        w.setPropState(p, s);
+        w.paths_->finder().refreshCosts();
+    }
     static std::uint32_t cooldown(const World& w, std::uint32_t i) { return w.cooldown_[i]; }
     // Puts soldier i straight into a slot of b (World::takeSlot), skipping the walk and the door (trial
     // set-up).

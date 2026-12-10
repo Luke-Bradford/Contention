@@ -323,6 +323,7 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
 void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
     const WeaponDef& wd = config_.data->weapons[weapon];
     const CellXY atCell = cellOf(at);
+    addPropImpact(weapon, w, at); // destruction.md 3.3: the props near the burst (no draw)
     if (damageOn())
         if (const std::optional<std::uint32_t> b = buildingAt(atCell))
             addBuildingDamage(*b, structurePerHit_[weapon], firer, weapon);

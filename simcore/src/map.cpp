@@ -370,7 +370,8 @@ double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::in
 // ---------------------------------------------------------------------------
 // Maps
 
-MapLoadResult parseMapJson(std::string_view text, std::string_view file, const TerrainRules& rules) {
+MapLoadResult parseMapJson(std::string_view text, std::string_view file, const TerrainRules& rules,
+                           const DestructionRules* destruction) {
     MapLoadResult out;
     const auto doc = parseDocument(text, file, out.errors);
     if (!doc) return out;
@@ -475,6 +476,29 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
                 if (auto a = r.string(e, "asset", path)) {
                     if (a->empty()) r.fail(Reader::join(path, "asset"), "must not be empty");
                     prop.asset = *a;
+                }
+                // destruction.md 4.1 (#612): the optional starting state. With the destruction rules at hand
+                // it must be a state of the prop's type without lasts_s (a timed state needs the tick it
+                // began).
+                if (e.find("state")) {
+                    if (const auto st = r.string(e, "state", path)) {
+                        prop.state = *st;
+                        if (f.type == Feature::Fence) {
+                            r.fail(Reader::join(path, "state"), "a fence has no starting state");
+                        } else if (destruction && destruction->enabled) {
+                            const DestructionClassRules& cr = destruction->cls(destructionClassOf(f.type));
+                            const auto it =
+                                std::find_if(cr.states.begin(), cr.states.end(),
+                                             [&](const DestructionState& d) { return d.id == *st; });
+                            if (it == cr.states.end())
+                                r.fail(Reader::join(path, "state"),
+                                       f.typeName + " '" + f.id + "' has no state '" + *st + "'");
+                            else if (it->timed)
+                                r.fail(Reader::join(path, "state"),
+                                       f.typeName + " '" + f.id + "': state '" + *st +
+                                           "' lasts a time and cannot be a starting state");
+                        }
+                    }
                 }
                 f.prop = map.props.size();
                 map.props.push_back(std::move(prop));
@@ -649,14 +673,15 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
     return out;
 }
 
-MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules) {
+MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules,
+                          const DestructionRules* destruction) {
     std::string text;
     if (!readFile(file, text)) {
         MapLoadResult out;
         out.errors.push_back(file.generic_string() + ": cannot open file");
         return out;
     }
-    return parseMapJson(text, file.filename().generic_string(), rules);
+    return parseMapJson(text, file.filename().generic_string(), rules, destruction);
 }
 
 // ---------------------------------------------------------------------------

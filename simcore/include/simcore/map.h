@@ -53,6 +53,8 @@ struct MapProp {
     std::string id;
     Feature type = Feature::None; // Vehicle, Shed, Pile, Bales or Fence
     std::string asset;
+    // destruction.md 4.1: the starting state id ("" = the map's own, state 0). Polygon props only.
+    std::string state;
     // The cells whose feature is this prop after rasterising (rule P for polygons; a fence's walked cells
     // minus the road/track gaps, once each, in walk order), so a cell lost to a higher feature is not drawn
     // twice. Polygon props: row order (y, then x).
@@ -78,8 +80,15 @@ struct MapLoadResult {
 // prefixes error messages. Besides the shape checks, a building cell on road, track or water after
 // terrain painting, or a building that covers no cell, is an error. The same holds for polygon props
 // (props.md 2.1), which also must not cover more than rules.propMaxCells cells (props.json max_cells).
-MapLoadResult parseMapJson(std::string_view text, std::string_view fileLabel, const TerrainRules& rules);
-MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules);
+//
+// destruction.md 4.1 (#612): a prop entry may carry "state": "<id>", its starting state. It is stored as
+// written (MapProp::state; the World resolves it). With `destruction` (DataTables::combat->destruction) an id
+// that is not a state of the prop's type, or one with lasts_s, is a load error naming the entry; without it
+// the id is kept unchecked.
+MapLoadResult parseMapJson(std::string_view text, std::string_view fileLabel, const TerrainRules& rules,
+                           const DestructionRules* destruction = nullptr);
+MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules,
+                          const DestructionRules* destruction = nullptr);
 
 // --- Rasterisation primitives (maps.md 1-2), exposed for tests and tools ---------------------------
 // `cells` is the grid's edge in cells; results are clipped to [0, cells).
