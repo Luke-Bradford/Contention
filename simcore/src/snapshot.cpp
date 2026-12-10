@@ -596,6 +596,16 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         for (const CellXY c : g.cells)
             writeCell(out, c);
     }
+    // Props (#612, version 13), also before paths: loading a damaged prop refreshes the path finder's costs.
+    // Present only with props (the same config on both sides decides); the flip marks are transient.
+    if (propsOn()) {
+        out.count(props_.size());
+        for (const PropState& p : props_) {
+            out.i32(p.points);
+            out.i32(p.state);
+            out.u32(p.stateTick);
+        }
+    }
     out.boolean(paths_.has_value());
     if (paths_) paths_->save(out);
 
@@ -948,6 +958,30 @@ bool World::readSnapshot(SnapshotReader& in) {
         }
     }
     if (nGaps > 0) paths_->finder().refreshCosts();
+
+    // Props: the points and states, whose rows are re-applied to the World's own grid (a state never drops
+    // below the one the map started the prop in).
+    if (propsOn()) {
+        const std::size_t nProps = in.count(12);
+        if (!in.require(nProps == props_.size())) return false;
+        bool any = false;
+        for (std::uint32_t p = 0; p < nProps; ++p) {
+            const std::int32_t points = in.i32(), savedState = in.i32();
+            const Tick stateTick = in.u32();
+            const auto& states = rules_->destruction.cls(propInfo_[p].cls).states;
+            if (!in.require(points >= 0 && points <= rules_->destruction.maxPoints &&
+                            savedState >= props_[p].state && savedState < std::int32_t(states.size()) &&
+                            stateTick <= tick_))
+                return false;
+            props_[p].points = points;
+            if (savedState != props_[p].state) {
+                setPropState(p, savedState);
+                any = true;
+            }
+            props_[p].stateTick = stateTick;
+        }
+        if (any) paths_->finder().refreshCosts();
+    }
 
     if (!in.require(in.boolean() == paths_.has_value())) return false;
     if (paths_ && !paths_->load(in)) return false;

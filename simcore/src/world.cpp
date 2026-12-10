@@ -266,12 +266,14 @@ World::World(const WorldConfig& config)
     // copy of the grid. engineers.md 7 (#448): so does a gap, so with breaching on the World always owns its
     // grid and never writes to one another World shares. Built before anything keeps a reference to the grid
     // (the path queue).
+    // destruction.md 4 (#612): so does a prop that can change state, for the same reason.
     if (config.grid &&
         ((config.buildings && !config.buildings->empty() && rules_ && rules_->buildingDamage.enabled()) ||
-         breachOn())) {
+         breachOn() || (config.props && !config.props->empty() && rules_ && rules_->destruction.enabled))) {
         ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
         config_.grid = ownGrid_.get();
     }
+    initProps(); // the props' starting states change the grid's cells: before the path queue reads them
     if (config_.grid) paths_.emplace(*config_.grid);
     // indirect-fire.md 2: he.weapons rows by weapon index (ids resolved once; a row for an id the weapons
     // table does not have is the validator's error and is ignored here).
@@ -443,7 +445,9 @@ void World::step() {
     updateSpotting();
     updateCombat(); // steps 3-6: cooldowns, targets, shots, damage and suppression gains
     updateSuppression();
+    noteCrushers(); // destruction.md 12 step 8: the crushers' cells before they move
     updateMovement();
+    crushStep();           // then the props they entered
     updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
     updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
     updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
@@ -1930,6 +1934,7 @@ void World::updateCombat() {
     launchRounds();   // step 5c
     applyDamage();
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
+    updateDestruction();    // destruction.md 12: then the props (thresholds, flip, timers)
     openGaps();             // engineers.md 7: then the gaps of this tick's blasts
 }
 
@@ -2381,11 +2386,29 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
     // u2 is drawn whenever the cover can be struck, before the pen test: a round the cover cannot stop
     // still uses it (combat.md 3.3), so the RNG stream does not depend on the weapon's penetration.
     const std::int32_t pen = std::max(w.kineticPen, w.hePen);
-    if (cover.blockChance > 0 && rng_.chance(cover.blockChance) && pen <= cover.blockPen) {
-        events_.push_back({CombatEventType::CoverHit, shooter, target, weapon});
+    // destruction.md 3.3: a round that passed the block roll struck its cover whether or not the cover stops
+    // it (the draw is the one the built shot makes). The struck cell is where the points go; no new draw.
+    const bool struck = cover.blockChance > 0 && rng_.chance(cover.blockChance);
+    std::optional<CellXY> strikeCell;
+    if (struck && rules_ && config_.grid) {
+        strikeCell = struckCell(target, cellOf(from));
+        if (strikeCell) addStruckPoints(weapon, *strikeCell);
+    }
+    if (struck && pen <= cover.blockPen) {
+        events_.push_back({.type = CombatEventType::CoverHit,
+                           .shooter = shooter,
+                           .target = target,
+                           .weapon = weapon,
+                           .cell = strikeCell.value_or(CellXY{}),
+                           .struck = strikeCell.has_value()});
         return;
     }
-    events_.push_back({CombatEventType::Hit, shooter, target, weapon});
+    events_.push_back({.type = CombatEventType::Hit,
+                       .shooter = shooter,
+                       .target = target,
+                       .weapon = weapon,
+                       .cell = strikeCell.value_or(CellXY{}),
+                       .struck = strikeCell.has_value()});
     if (armoured(target)) { // vehicles.md 8.2-8.4 (#149)
         const ArmourFacing facing = facingOf(soldierHeading(target), soldierPosition(target), from,
                                              topAttack_[weapon] != 0, rules_->vehicleDamage);
@@ -2724,6 +2747,17 @@ std::uint64_t World::stateHash() const {
                 h.add(c.x);
                 h.add(c.y);
             }
+        }
+    }
+    // Props (#612, destruction.md 13): hashed with the destruction rules and props, so worlds without them
+    // keep their hash. The cells of the World's grid follow from the states, so the grid is not hashed again;
+    // the flip marks are transient (empty between steps).
+    if (propsOn()) {
+        h.add(static_cast<std::uint64_t>(props_.size()));
+        for (const PropState& p : props_) {
+            h.add(p.points);
+            h.add(p.state);
+            h.add(p.stateTick);
         }
     }
     // Missiles in flight (#384, vehicles.md 10.5 rule 4): hashed only when there is one, so a run in which

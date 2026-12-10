@@ -320,7 +320,10 @@ TEST_CASE("breach: a bad breach block is refused at load; no block at all is fin
     CHECK_FALSE(load(swap("\"fuse_s\": 15.0,", "")).ok()); // a key missing
     CHECK_FALSE(load(swap("\"weapon\": \"breach_charge\"", "\"weapon\": 3")).ok());
     CHECK_FALSE(load(swap("\"breach\": {", "\"breach\": 1, \"x\": {")).ok());
-    DataLoadResult none = load(swap("\"breach\": {", "\"breach_off\": {"));
+    // The destruction block names the breach weapon in splash_cells (destruction.md 3.1), so it goes too.
+    std::string noBreach = swap("\"breach\": {", "\"breach_off\": {");
+    noBreach.replace(noBreach.find("\"destruction\": {"), 16, "\"destruction_off\": {");
+    DataLoadResult none = load(noBreach);
     REQUIRE(none.ok());
     CHECK_FALSE(none.tables.combat->breach.enabled);
 }

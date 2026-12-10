@@ -31,6 +31,7 @@ inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 
 struct ScenarioSide;  // map.h
 struct MapBuilding;   // map.h
+struct MapProp;       // map.h
 class SnapshotReader; // snapshot.h
 
 // A squad's garrison state (buildings.md 2). Stored value; append only.
@@ -422,7 +423,11 @@ enum class CombatEventType : std::uint8_t {
     // Crew bail-out (#150, vehicles.md 8.6): CrewBailed (`target` = the dead vehicle, `squad` = the new crew
     // squad or kNoSquad, `survived` = its members) once for every armoured target that dies, after the
     // apply loop's events; `survived` 0 with no squad means the crew was lost.
-    CrewBailed
+    CrewBailed,
+    // Destruction (#612, destruction.md 13): PropDamaged (`prop` = the prop index, `propState` = its new
+    // state) once when a prop's state rises, in the destruction step (or the crush step), even if states were
+    // skipped.
+    PropDamaged
 };
 
 struct CombatEvent {
@@ -448,6 +453,13 @@ struct CombatEvent {
     std::uint32_t cells = 0;                           // Breached: gap cells
     Tick blastTick = 0;                                // ChargePlaced
     MissileLostReason missileLost = MissileLostReason::Target; // MissileLost
+    // Destruction (#612, destruction.md 3.3, 13). Hit and CoverHit: `struck` = the round struck cover (hit
+    // roll passed, then the block roll) and `cell` is the struck cell, the first of the target's cover cells
+    // whose row is heavy; `struck` stays false when it struck cover that is not a heavy cell (a garrisoned
+    // man's building row) and for every Hit that did not strike cover. PropDamaged: prop, propState.
+    bool struck = false;
+    std::uint32_t prop = UINT32_MAX;
+    std::int32_t propState = 0;
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -499,6 +511,11 @@ struct WorldConfig {
     // no collapse roll and no points; a ruin has ruin cells from tick 0. Missing entries are 0. Not owned;
     // read only while the World is constructed. Ignored without combat rules (building_damage) or buildings.
     const std::vector<std::int32_t>* buildingDamage = nullptr;
+    // The map's props (#612, destruction.md 4): pass &LoadedMap::props with that map's grid. Not owned; read
+    // only while the World is constructed. The polygon props, in file order, are the World's props 0 ..
+    // propCount() - 1 (fences are lines and are ignored here). Ignored without a grid or the destruction
+    // rules. Null or empty = no props that wear.
+    const std::vector<MapProp>* props = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). TEST / DATA-LESS FALLBACK, see #469: a World whose data has a formations table
@@ -746,6 +763,16 @@ class World {
     bool isRuinCell(CellXY c) const;
     std::uint32_t buildingOccupants(std::uint32_t b) const;
     std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
+    // Destruction (#612, destruction.md 13), pure reads. Props p = 0 .. propCount() - 1 are the map's polygon
+    // props in file order (0 without the destruction rules or a grid). propState(p) indexes
+    // combat_rules.json -> destruction.classes.<type>.states (0 = as the map made it); propPoints(p) is P(p);
+    // propStateTick(p) the tick the state was entered (0 for a starting state); propCells(p) the cells of p.
+    std::uint32_t propCount() const { return static_cast<std::uint32_t>(propInfo_.size()); }
+    std::int32_t propState(std::uint32_t p) const { return props_[p].state; }
+    std::int32_t propPoints(std::uint32_t p) const { return props_[p].points; }
+    Tick propStateTick(std::uint32_t p) const { return props_[p].stateTick; }
+    Feature propType(std::uint32_t p) const { return propInfo_[p].base; }
+    const std::vector<CellXY>& propCells(std::uint32_t p) const { return propInfo_[p].cells; }
     // Garrisons (#226, buildings.md 12), pure reads. soldierSlot(i): the slot soldier i holds, nullopt when
     // it is not inside a building (the dead hold none). A soldier inside stands at its slot cell's centre.
     std::optional<SoldierSlot> soldierSlot(std::uint32_t i) const {
@@ -1058,6 +1085,25 @@ class World {
     std::uint32_t pickPlacer(const Squad& s) const;
     void blastCharges(); // 6, step 5: the charges due this tick, in list order, then off the list
     void openGaps();     // 7, step 6: the gaps of this tick's blasts, then one cost refresh
+
+    // Destruction (#612, destruction.md 3-4, 12); in destruction.cpp. propsOn(): the destruction rules are
+    // loaded and the World has props. initProps(): construction (the matrix by weapon, the props, their
+    // starting states on the World's own grid); it runs before the path queue is built.
+    bool propsOn() const { return !propInfo_.empty(); }
+    void initProps();
+    // 3.3 impacts: every blast (indirect, direct HE, charges) gives the props near cell(I) their points.
+    void addPropImpact(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at);
+    // 3.3 struck rounds: the first of the target's cover cells (its own, then the ray walk toward `threat`
+    // within los.cover_reach_cells) whose current row is heavy; points to the prop that owns it.
+    std::optional<CellXY> struckCell(std::uint32_t target, CellXY threat) const;
+    void addStruckPoints(std::uint32_t weapon, CellXY cell);
+    void updateDestruction(); // 12 step 6: the props, in index order
+    // 12 step 8: crushers' cells before movement, then after it.
+    void noteCrushers();
+    void crushStep();
+    // Set prop p to state s: its cells' features and costs from that state's row (no path refresh here).
+    void setPropState(std::uint32_t p, std::int32_t s);
+    std::int32_t highestState(const DestructionClassRules& cr, std::int32_t points) const;
     // 7: the gap cells of a charge on A become open ground on the World's own grid (no cost refresh here).
     void clearGapCell(CellXY c);
 
@@ -1298,6 +1344,33 @@ class World {
     std::uint32_t placeTicks_ = 0;
     Tick fuseTicks_ = 0, giveUpTicks_ = 0;
     std::vector<PlacedCharge> blown_;
+
+    // Destruction (#612, destruction.md 13). propInfo_: the static table (a polygon prop's class, base
+    // feature, cells, their bounding box), built once from WorldConfig::props. props_: per prop the points
+    // P, the state and the tick it was entered, hashed with the rules; propFlip_ is transient (set in step 5,
+    // read and cleared in step 6). propAt_[y * width + x]: the prop owning cell (x, y), or kNoProp.
+    // destrMatrix_[weapon]: destruction.matrix by weapon index (all 0 for a weapon with no row);
+    // destrTerrain_: data terrain rules plus the destruction rows' movement multipliers, for rebuilding a
+    // prop's cells. crushStart_: (soldier, cell at the start of movement) of every living crusher.
+    static constexpr std::uint32_t kNoProp = UINT32_MAX;
+    struct PropInfo {
+        DestructionClass cls = DestructionClass::Vehicle;
+        Feature base = Feature::Vehicle;
+        std::vector<CellXY> cells;
+        CellXY lo{}, hi{}; // bounding box of the cells
+    };
+    struct PropState {
+        std::int32_t points = 0;
+        std::int32_t state = 0;
+        Tick stateTick = 0;
+    };
+    std::vector<PropInfo> propInfo_;
+    std::vector<PropState> props_;
+    std::vector<std::uint8_t> propFlip_;
+    std::vector<std::uint32_t> propAt_;
+    std::vector<std::array<std::int32_t, kDestructionClassCount>> destrMatrix_;
+    TerrainRules destrTerrain_;
+    std::vector<std::pair<std::uint32_t, CellXY>> crushStart_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

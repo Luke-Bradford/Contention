@@ -830,6 +830,309 @@ class JsonReader {
 
 } // namespace
 
+// destruction (#612, docs/design/destruction.md 3-8). The block is optional: absent = nothing wears. Exactly
+// the keys the design names, and the shapes the sim relies on are checked here (T-DESTR-1); the cross-file
+// checks (passability never shrinks, the building halves) are the validator's (#611), and a matrix row for
+// every non-sam weapons.csv id is checked in loadDataDirectory, where the weapons table is known.
+namespace {
+
+constexpr std::pair<std::string_view, DestructionClass> kDestructionClasses[] = {
+    {"vehicle", DestructionClass::Vehicle}, {"shed", DestructionClass::Shed},
+    {"pile", DestructionClass::Pile},       {"bales", DestructionClass::Bales},
+    {"fence", DestructionClass::Fence},     {"hedge", DestructionClass::Hedge},
+    {"wall", DestructionClass::Wall},       {"forest", DestructionClass::Forest},
+    {"ground", DestructionClass::Ground},   {"building", DestructionClass::Building}};
+static_assert(std::size(kDestructionClasses) == kDestructionClassCount, "every class needs a spelling");
+
+// The classes whose non-initial rows are grid features (the others: forest and ground rows combine with the
+// cell's terrain; the building has no rows).
+constexpr bool isFeatureClass(DestructionClass c) {
+    return c <= DestructionClass::Wall;
+}
+// Low features (buildings.md 7.2): props of every type and hedges; a wall is not.
+constexpr bool isLowClass(DestructionClass c) {
+    return c <= DestructionClass::Hedge;
+}
+
+void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
+    DestructionRules& out = c.destruction;
+    constexpr std::string_view p = "destruction";
+    if (d.kind != JsonValue::Kind::Object) {
+        r.fail(p, "must be an object");
+        return;
+    }
+    out.enabled = true;
+    for (const auto& member : d.members)
+        if (member.first != "doc" && member.first != "max_points" && member.first != "flip_points" &&
+            member.first != "crush_mobility" && member.first != "max_cells_damaged" &&
+            member.first != "splash_cells" && member.first != "matrix" && member.first != "classes")
+            r.fail(p, "unknown key '" + member.first + "'");
+    const auto bounded = [&](const JsonValue& obj, std::string_view key, std::string_view path,
+                             std::int32_t lo, std::int32_t hi) {
+        const std::int32_t v = r.integer(obj, key, path);
+        if (v < lo || v > hi)
+            r.fail(JsonReader::join(path, key),
+                   "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+        return v;
+    };
+    out.maxPoints = bounded(d, "max_points", p, 1, 1000000);
+    out.flipPoints = bounded(d, "flip_points", p, 1, 1000000);
+    out.maxCellsDamaged = bounded(d, "max_cells_damaged", p, 1, 1000000);
+    if (const JsonValue* cm = r.member(d, "crush_mobility", p)) {
+        if (cm->kind != JsonValue::Kind::Array) {
+            r.fail("destruction.crush_mobility", "must be an array of mobilities");
+        } else {
+            for (const JsonValue& name : cm->items) {
+                const auto* e = name.kind == JsonValue::Kind::String
+                                    ? std::find_if(std::begin(kMobilities), std::end(kMobilities),
+                                                   [&](const auto& k) { return k.first == name.text; })
+                                    : std::end(kMobilities);
+                if (e == std::end(kMobilities)) {
+                    r.fail("destruction.crush_mobility", "must be an array of mobilities");
+                    continue;
+                }
+                out.crushMobility[static_cast<std::size_t>(e->second)] = true;
+            }
+        }
+    }
+    // splash_cells: an HE weapon (he.weapons) or the breach weapon, 0..3 cells.
+    if (const JsonValue* sc = r.object(d, "splash_cells", p)) {
+        for (const auto& member : sc->members) {
+            const std::string& id = member.first;
+            const std::string path = "destruction.splash_cells." + id;
+            const bool he = std::any_of(c.he.weapons.begin(), c.he.weapons.end(),
+                                        [&](const HeWeaponRule& w) { return w.weapon == id; });
+            if (!he && !(c.breach.enabled && c.breach.weapon == id))
+                r.fail(path, "must be a he.weapons id or the breach weapon");
+            out.splash.emplace_back(id, bounded(*sc, id, "destruction.splash_cells", 0, 3));
+        }
+    }
+    if (const JsonValue* m = r.object(d, "matrix", p)) {
+        for (const auto& [id, row] : m->members) {
+            const std::string path = "destruction.matrix." + id;
+            if (row.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            for (const auto& member : row.members) {
+                const bool known = std::any_of(std::begin(kDestructionClasses), std::end(kDestructionClasses),
+                                               [&](const auto& k) { return k.first == member.first; });
+                if (!known) r.fail(path, "unknown class '" + member.first + "'");
+            }
+            std::array<std::int32_t, kDestructionClassCount> pts{};
+            for (const auto& [name, cls] : kDestructionClasses)
+                pts[static_cast<std::size_t>(cls)] = bounded(row, name, path, 0, out.maxPoints);
+            out.matrix.emplace_back(id, pts);
+        }
+    }
+
+    const JsonValue* cl = r.object(d, "classes", p);
+    if (!cl) return;
+    for (const auto& member : cl->members) {
+        const bool known = std::any_of(std::begin(kDestructionClasses), std::end(kDestructionClasses),
+                                       [&](const auto& k) { return k.first == member.first; });
+        if (!known) r.fail("destruction.classes", "unknown class '" + member.first + "'");
+    }
+    std::int32_t slots = 0;
+    for (const auto& [name, cls] : kDestructionClasses) {
+        const JsonValue* cv = r.object(*cl, name, "destruction.classes");
+        if (!cv) continue;
+        const std::string path = JsonReader::join("destruction.classes", name);
+        DestructionClassRules& cr = out.classes[static_cast<std::size_t>(cls)];
+        if (cls == DestructionClass::Building) {
+            for (const auto& member : cv->members)
+                if (member.first != "face_holed_points" && member.first != "holed_state")
+                    r.fail(path, "unknown key '" + member.first + "'");
+            out.faceHoledPoints = bounded(*cv, "face_holed_points", path, 1, out.maxPoints);
+            out.holedState = bounded(*cv, "holed_state", path, 0, 4);
+            continue;
+        }
+        for (const auto& member : cv->members)
+            if (member.first != "states" && member.first != "flip" && member.first != "crush" &&
+                member.first != "crush_half_cells")
+                r.fail(path, "unknown key '" + member.first + "'");
+        if (cv->find("crush_half_cells")) cr.crushHalfCells = bounded(*cv, "crush_half_cells", path, 0, 3);
+        const JsonValue* sv = r.member(*cv, "states", path);
+        if (!sv) continue;
+        if (sv->kind != JsonValue::Kind::Array || sv->items.empty() || sv->items.size() > 16) {
+            r.fail(JsonReader::join(path, "states"), "must be an array of 1 to 16 states");
+            continue;
+        }
+        std::vector<std::string> thens;
+        std::int32_t lastPoints = 0;
+        for (std::size_t k = 0; k < sv->items.size(); ++k) {
+            const JsonValue& st = sv->items[k];
+            const std::string spath = path + ".states[" + std::to_string(k) + "]";
+            thens.emplace_back();
+            DestructionState s;
+            if (st.kind != JsonValue::Kind::Object) {
+                r.fail(spath, "must be an object");
+                cr.states.push_back(std::move(s));
+                continue;
+            }
+            for (const auto& member : st.members)
+                if (member.first != "id" && member.first != "points" && member.first != "lasts_s" &&
+                    member.first != "then" && member.first != "row" && member.first != "overlay" &&
+                    member.first != "gone")
+                    r.fail(spath, "unknown key '" + member.first + "'");
+            if (const JsonValue* idv = r.member(st, "id", spath)) {
+                if (idv->kind == JsonValue::Kind::String && !idv->text.empty())
+                    s.id = idv->text;
+                else
+                    r.fail(spath + ".id", "must be a non-empty string");
+            }
+            for (const DestructionState& o : cr.states)
+                if (!s.id.empty() && o.id == s.id) r.fail(spath + ".id", "'" + s.id + "' is used twice");
+            if (st.find("points")) {
+                s.points = bounded(st, "points", spath, 1, out.maxPoints);
+                if (s.points <= lastPoints)
+                    r.fail(spath + ".points",
+                           "must be above the previous threshold (" + std::to_string(lastPoints) + ")");
+                lastPoints = std::max(lastPoints, s.points);
+            }
+            if (k == 0 && (st.find("points") || st.find("row") || st.find("lasts_s") || st.find("gone") ||
+                           st.find("overlay")))
+                r.fail(spath, "state 0 is the map's own state: no points, row, overlay, lasts_s or gone");
+            if (const JsonValue* lv = st.find("lasts_s")) {
+                s.timed = true;
+                s.lastsS = r.number(st, "lasts_s", spath);
+                if (!(s.lastsS > 0 && s.lastsS <= kMaxRuleSeconds))
+                    r.fail(spath + ".lasts_s", "must be above 0 and at most " +
+                                                   std::to_string(int(kMaxRuleSeconds)) + " seconds");
+                if (!st.find("then")) r.fail(spath, "lasts_s needs a 'then' state");
+                (void)lv;
+            }
+            if (const JsonValue* tv = st.find("then")) {
+                if (tv->kind == JsonValue::Kind::String && !tv->text.empty())
+                    thens.back() = tv->text;
+                else
+                    r.fail(spath + ".then", "must be a state id");
+                if (!st.find("lasts_s")) r.fail(spath, "'then' needs lasts_s");
+            }
+            if (const JsonValue* gv = st.find("gone")) {
+                if (gv->kind == JsonValue::Kind::Bool)
+                    s.gone = gv->boolean;
+                else
+                    r.fail(spath + ".gone", "must be true or false");
+                if (s.gone && !isFeatureClass(cls))
+                    r.fail(spath + ".gone", "only a feature class can be gone");
+            }
+            const auto readMult = [&](const JsonValue& obj, const std::string& path2,
+                                      std::array<Scalar, kMobilityCount>& mult) {
+                for (const auto& [mobility, mob] : kMobilities) {
+                    const std::string key = "mult_" + std::string(mobility);
+                    const Scalar v = r.number(obj, key, path2);
+                    if (!(v >= 0 && v <= 100))
+                        r.fail(JsonReader::join(path2, key), "must be between 0 and 100");
+                    mult[static_cast<std::size_t>(mob)] = v;
+                }
+            };
+            const auto rowKeys = [&](const JsonValue& obj, const std::string& path2,
+                                     std::initializer_list<std::string_view> keys) {
+                for (const auto& member : obj.members)
+                    if (std::find(keys.begin(), keys.end(), member.first) == keys.end())
+                        r.fail(path2, "unknown key '" + member.first + "'");
+            };
+            if (const JsonValue* rv = st.find("row")) {
+                const std::string rpath = spath + ".row";
+                if (rv->kind != JsonValue::Kind::Object ||
+                    !(isFeatureClass(cls) || cls == DestructionClass::Forest)) {
+                    r.fail(rpath, "must be an object (feature and forest classes only)");
+                } else {
+                    DestructionRow row;
+                    row.sight.cover = r.oneOf(*rv, "cover", rpath, kCoverClasses);
+                    row.sight.concealment = r.number(*rv, "concealment", rpath);
+                    if (!(row.sight.concealment >= 0 && row.sight.concealment <= 1))
+                        r.fail(rpath + ".concealment", "must be between 0 and 1");
+                    if (cls == DestructionClass::Forest) {
+                        rowKeys(*rv, rpath,
+                                {"cover", "concealment", "opacity_per_m", "mult_foot", "mult_wheeled",
+                                 "mult_tracked"});
+                        row.opacityPerM = r.number(*rv, "opacity_per_m", rpath);
+                        if (!(row.opacityPerM >= 0)) r.fail(rpath + ".opacity_per_m", "must be 0 or more");
+                    } else {
+                        rowKeys(*rv, rpath,
+                                {"cover", "concealment", "opacity", "peek", "mult_foot", "mult_wheeled",
+                                 "mult_tracked", "height_m"});
+                        row.sight.opacity = r.number(*rv, "opacity", rpath);
+                        if (!(row.sight.opacity >= 0)) r.fail(rpath + ".opacity", "must be 0 or more");
+                        row.sight.peek = r.boolean(*rv, "peek", rpath);
+                        row.heightM = r.number(*rv, "height_m", rpath);
+                        if (!(row.heightM >= 0 && row.heightM <= 100))
+                            r.fail(rpath + ".height_m", "must be between 0 and 100");
+                    }
+                    readMult(*rv, rpath, row.mult);
+                    s.row = row;
+                }
+            }
+            if (const JsonValue* ov = st.find("overlay")) {
+                const std::string opath = spath + ".overlay";
+                if (ov->kind != JsonValue::Kind::Object || cls != DestructionClass::Ground) {
+                    r.fail(opath, "must be an object (ground only)");
+                } else {
+                    rowKeys(*ov, opath,
+                            {"cover", "concealment", "mult_foot", "mult_wheeled", "mult_tracked"});
+                    DestructionOverlay o;
+                    o.cover = r.oneOf(*ov, "cover", opath, kCoverClasses);
+                    o.concealment = r.number(*ov, "concealment", opath);
+                    if (!(o.concealment >= 0 && o.concealment <= 1))
+                        r.fail(opath + ".concealment", "must be between 0 and 1");
+                    readMult(*ov, opath, o.mult);
+                    s.overlay = o;
+                }
+            }
+            if (cls == DestructionClass::Ground && k > 0 && !s.overlay)
+                r.fail(spath, "a ground state needs an overlay");
+            if (s.row && s.gone) r.fail(spath, "a gone state has no row");
+            // The row of a non-initial state of a feature class becomes the next grid feature value.
+            if (s.row && isFeatureClass(cls)) {
+                if (slots >= std::int32_t(kDestructionFeatureSlots)) {
+                    r.fail(spath + ".row", "more rows than the sim has feature slots (" +
+                                               std::to_string(kDestructionFeatureSlots) + ")");
+                } else {
+                    s.slot = slots++;
+                    c.features[kFeatureCount + std::size_t(s.slot)] = s.row->sight;
+                    c.destructionLow[std::size_t(s.slot)] = isLowClass(cls);
+                }
+            }
+            cr.states.push_back(std::move(s));
+        }
+        // then, flip and crush name states by id: then above the state that has it, flip and crush above 0.
+        const auto indexOf = [&](const std::string& id) -> std::int32_t {
+            for (std::size_t k = 0; k < cr.states.size(); ++k)
+                if (cr.states[k].id == id) return std::int32_t(k);
+            return -1;
+        };
+        for (std::size_t k = 0; k < cr.states.size(); ++k) {
+            if (thens[k].empty()) continue;
+            const std::int32_t t = indexOf(thens[k]);
+            const std::string tpath = path + ".states[" + std::to_string(k) + "].then";
+            if (t < 0)
+                r.fail(tpath, "unknown state '" + thens[k] + "'");
+            else if (t <= std::int32_t(k))
+                r.fail(tpath, "must name a state with a higher index than '" + cr.states[k].id + "'");
+            cr.states[k].then = t;
+        }
+        for (const char* key : {"flip", "crush"}) {
+            const JsonValue* v = cv->find(key);
+            if (!v) continue;
+            const std::string kpath = JsonReader::join(path, key);
+            if (v->kind != JsonValue::Kind::String) {
+                r.fail(kpath, "must be a state id");
+                continue;
+            }
+            const std::int32_t t = indexOf(v->text);
+            if (t < 1) r.fail(kpath, "must name a state above state 0 (got '" + v->text + "')");
+            (std::string_view(key) == "flip" ? cr.flip : cr.crush) = t;
+        }
+        if (cr.flip >= 0 && cls != DestructionClass::Vehicle)
+            r.fail(JsonReader::join(path, "flip"), "vehicle only");
+    }
+    out.slotsUsed = slots;
+}
+
+} // namespace
+
 void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoadResult& out) {
     std::string syntax;
     const auto doc = parseJson(text, syntax);
@@ -1718,6 +2021,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                        "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
         }
     }
+    // destruction (#612): after he and breach, whose weapon ids splash_cells keys must be.
+    if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -1796,6 +2101,25 @@ void parsePropsJson(std::string_view text, std::string_view file, DataLoadResult
     out.tables.terrain.propMaxCells = static_cast<std::uint32_t>(maxCells);
 }
 
+// destruction (#612, 3.2): a matrix row for every weapon that is not surface-to-air, and none for an id the
+// weapons table does not have.
+void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out) {
+    if (!out.tables.combat || !out.tables.combat->destruction.enabled) return;
+    const DestructionRules& d = out.tables.combat->destruction;
+    for (const WeaponDef& w : out.tables.weapons) {
+        if (w.kind == WeaponKind::SurfaceToAir) continue;
+        const bool has =
+            std::any_of(d.matrix.begin(), d.matrix.end(), [&](const auto& row) { return row.first == w.id; });
+        if (!has)
+            out.errors.push_back(std::string(fileLabel) + ": destruction.matrix." + w.id +
+                                 ": missing (a row for every weapons.csv id that is not surface-to-air)");
+    }
+    for (const auto& row : d.matrix)
+        if (!out.tables.weaponIndex(row.first))
+            out.errors.push_back(std::string(fileLabel) + ": destruction.matrix." + row.first +
+                                 ": is not a weapons.csv id");
+}
+
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     DataLoadResult out;
     std::string text;
@@ -1812,6 +2136,7 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
         parse(text, name, out);
     }
     checkOpticsUnits("combat_rules.json", out);
+    checkDestructionMatrix("combat_rules.json", out);
     return out;
 }
 
@@ -1898,8 +2223,10 @@ std::uint64_t DataTables::contentHash() const {
         for (const Scalar x :
              {c.accel, c.decel, c.turnRate, c.minTurnRadius, c.pivotCos, c.maxLateralAccel, c.manoeuvreSpeed})
             h.add(x);
-    for (const auto& row : terrain.featureMultiplier) // #90; featureHeightM is presentation only
-        for (auto m : row)
+    // #90; featureHeightM is presentation only. Only the rows of the features a map file can hold: the
+    // destruction rows' movement numbers (#612) are in the destruction block's own hash.
+    for (std::size_t f = 0; f < kFeatureCount; ++f)
+        for (auto m : terrain.featureMultiplier[f])
             h.add(m);
     h.add(terrain.propMaxCells); // #274 (props.json; the prop rows are in the two feature tables)
     // Tables without combat rules keep the hash they had before #83, so their replays stay valid.
@@ -1926,7 +2253,8 @@ std::uint64_t DataTables::contentHash() const {
             h.add(e.concealment);
             h.add(e.opacityPerM);
         }
-        for (const auto& e : c.features) {
+        for (std::size_t f = 0; f < kFeatureCount; ++f) { // the destruction slots are hashed with their block
+            const FeatureSight& e = c.features[f];
             h.add(static_cast<std::uint8_t>(e.cover));
             h.add(e.concealment);
             h.add(e.opacity);
@@ -2115,6 +2443,61 @@ std::uint64_t DataTables::contentHash() const {
             for (const bool listed : m.warningClasses)
                 h.add(static_cast<std::uint8_t>(listed));
             h.add(m.warningReactS);
+        }
+        // #612 (destruction.md 13): the World reads the destruction block. Nothing at all for tables without
+        // it, so they hash exactly as they did before the block existed.
+        if (const DestructionRules& ds = c.destruction; ds.enabled) {
+            for (const std::int32_t v : {ds.maxPoints, ds.flipPoints, ds.maxCellsDamaged, ds.faceHoledPoints,
+                                         ds.holedState, ds.slotsUsed})
+                h.add(v);
+            for (const bool crushes : ds.crushMobility)
+                h.add(static_cast<std::uint8_t>(crushes));
+            h.add(static_cast<std::uint64_t>(ds.splash.size()));
+            for (const auto& [id, k] : ds.splash) {
+                hashString(h, id);
+                h.add(k);
+            }
+            h.add(static_cast<std::uint64_t>(ds.matrix.size()));
+            for (const auto& [id, pts] : ds.matrix) {
+                hashString(h, id);
+                for (const std::int32_t v : pts)
+                    h.add(v);
+            }
+            for (const DestructionClassRules& cr : ds.classes) {
+                h.add(cr.flip);
+                h.add(cr.crush);
+                h.add(cr.crushHalfCells);
+                h.add(static_cast<std::uint64_t>(cr.states.size()));
+                for (const DestructionState& st : cr.states) {
+                    hashString(h, st.id);
+                    h.add(st.points);
+                    h.add(static_cast<std::uint8_t>(st.timed));
+                    h.add(st.lastsS);
+                    h.add(st.then);
+                    h.add(static_cast<std::uint8_t>(st.gone));
+                    h.add(st.slot);
+                    h.add(static_cast<std::uint8_t>(st.row.has_value()));
+                    if (st.row) {
+                        h.add(static_cast<std::uint8_t>(st.row->sight.cover));
+                        h.add(st.row->sight.concealment);
+                        h.add(st.row->sight.opacity);
+                        h.add(static_cast<std::uint8_t>(st.row->sight.peek));
+                        h.add(st.row->opacityPerM);
+                        h.add(st.row->heightM);
+                        for (const Scalar v : st.row->mult)
+                            h.add(v);
+                    }
+                    h.add(static_cast<std::uint8_t>(st.overlay.has_value()));
+                    if (st.overlay) {
+                        h.add(static_cast<std::uint8_t>(st.overlay->cover));
+                        h.add(st.overlay->concealment);
+                        for (const Scalar v : st.overlay->mult)
+                            h.add(v);
+                    }
+                }
+            }
+            for (std::size_t k = 0; k < kDestructionFeatureSlots; ++k)
+                h.add(static_cast<std::uint8_t>(c.destructionLow[k]));
         }
     }
     // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).
