@@ -42,6 +42,9 @@ public:
 	void Render(float Now, float DeltaSeconds);
 	// The camera shake now (5.2): the largest live amplitude, 0 when none.
 	float GetShake(float Now) const;
+	// A building reaching damage state 1..4 (#297): dust and smoke over its footprint (centre At, cm; RadiusM its half
+	// diagonal), falling plaster from state 2. The battle view calls it for each BuildingDamaged event.
+	void BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed);
 	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
 	void DebugBurst(float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
