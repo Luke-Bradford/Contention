@@ -173,8 +173,64 @@ bool FContentionRuinRoofTest::RunTest(const FString&)
 		TestTrue(TEXT("a hole is on the roof, above the eaves of a one-storey wall"), H.ZM > 3.5f);
 		TestTrue(TEXT("the pitch is the roof's, 40 degrees"), FMath::Abs(FMath::RadiansToDegrees(H.PitchRad) - 40.f) < 0.5f);
 	}
+	// The bay's tilt: its +y (the yaw's left) runs uphill, toward the ridge at y = 466, on both slopes of the roof.
+	int32 South = 0, North = 0;
+	for (const FRoofHole& H : WithKit.RoofHoles)
+	{
+		const FVector2f LocalY(-FMath::Sin(H.UphillYawRad), FMath::Cos(H.UphillYawRad));
+		const float ToRidge = H.CentreM.Y < 466.f ? 1.f : -1.f;
+		TestTrue(*FString::Printf(TEXT("the bay's +y points uphill (hole at y %.1f)"), H.CentreM.Y), LocalY.Y * ToRidge > 0.99f);
+		(H.CentreM.Y < 466.f ? South : North)++;
+	}
+	TestTrue(TEXT("holes on both slopes"), South > 0 && North > 0);
 	TestTrue(TEXT("the kit's roof has fewer black quads"), WithKit.Surfaces.FindRef(Surface::Opening).Triangles.Num()
 		< Without.Surfaces.FindRef(Surface::Opening).Triangles.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRoofCellsTest, "Contention.RuinKit.RoofCells",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRoofCellsTest::RunTest(const FString&)
+{
+	// Overlapping, touching and nearly touching holes: the kept cells have the area of the square minus the union of the holes,
+	// found by sampling, and do not overlap each other.
+	TArray<TArray<FVector4f>> Cases;
+	Cases.Add(TArray<FVector4f>{FVector4f(0.2f, 0.2f, 0.3f, 0.3f), FVector4f(0.35f, 0.3f, 0.3f, 0.3f)});     // overlapping
+	Cases.Add(TArray<FVector4f>{FVector4f(0.1f, 0.1f, 0.3f, 0.3f), FVector4f(0.4f, 0.1f, 0.3f, 0.3f)});      // touching
+	Cases.Add(TArray<FVector4f>{FVector4f(0.1f, 0.5f, 0.3f, 0.3f), FVector4f(0.4005f, 0.5f, 0.3f, 0.3f)});   // 0.5 mm apart
+	Cases.Add(TArray<FVector4f>{FVector4f(0.5f, 0.5f, 0.4f, 0.4f)});                                         // one hole
+	Cases.AddDefaulted();                                                                                    // none
+	for (int32 C = 0; C < Cases.Num(); ++C)
+	{
+		TArray<FVector4f> Cells;
+		RoofCells(Cases[C], Cells);
+		constexpr int32 N = 400;
+		int32 Kept = 0, Expected = 0, Doubled = 0;
+		for (int32 I = 0; I < N; ++I)
+		{
+			for (int32 J = 0; J < N; ++J)
+			{
+				const float A = (I + 0.5f) / N, T = (J + 0.5f) / N;
+				int32 In = 0;
+				for (const FVector4f& K : Cells)
+				{
+					In += A > K.X && A < K.Z && T > K.Y && T < K.W ? 1 : 0;
+				}
+				bool bHole = false;
+				for (const FVector4f& H : Cases[C])
+				{
+					bHole |= A > H.X && A < H.X + H.Z && T > H.Y && T < H.Y + H.W;
+				}
+				Kept += In > 0 ? 1 : 0;
+				Doubled += In > 1 ? 1 : 0;
+				Expected += bHole ? 0 : 1;
+			}
+		}
+		TestEqual(*FString::Printf(TEXT("case %d: no point in two cells"), C), Doubled, 0);
+		// A sliver of a boundary merged within 1 mm may move a few sample rows: 0.5 percent.
+		TestTrue(*FString::Printf(TEXT("case %d: kept %d of %d samples"), C, Kept, Expected), FMath::Abs(Kept - Expected) <= N * N / 200);
+	}
 	return true;
 }
 

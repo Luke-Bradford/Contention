@@ -122,6 +122,11 @@ struct FBuildingSpec
 int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, const FVector2f& Centre,
 	const FVector2f& LongAxis, float FallenSign);
 
+// The cells (a0, t0, a1, t1) of the unit square (a along the eave, t up the plane) left when the rectangles Holes (a0, t0, da, dt)
+// are cut out; a hole's edges within 1 mm of the plane's width of another's count as one. The cells never overlap and cover the
+// square minus the union of the holes (to that tolerance).
+void RoofCells(TConstArrayView<FVector4f> Holes, TArray<FVector4f>& Cells);
+
 // The wall surface (Surface::Plaster ... ) the building's look has; the ruin kit's family follows it (#633).
 FName LookWallSurface(const FBuildingSpec& Spec);
 

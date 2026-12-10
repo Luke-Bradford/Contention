@@ -573,6 +573,47 @@ int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, con
 	return FVector2f::DotProduct(P - Centre, LongAxis) * FallenSign > 0.f ? StateRuined : StatePartial;
 }
 
+void RoofCells(TConstArrayView<FVector4f> Holes, TArray<FVector4f>& Cells)
+{
+	Cells.Reset();
+	// Boundaries within 1 mm of the plane's width of each other are one (overlapping or touching holes leave no sliver).
+	auto Boundaries = [&](bool bAcross) {
+		TArray<float> V = {0.f, 1.f};
+		for (const FVector4f& H : Holes)
+		{
+			V.Add(bAcross ? H.X : H.Y);
+			V.Add(bAcross ? H.X + H.Z : H.Y + H.W);
+		}
+		V.Sort();
+		TArray<float> Out;
+		for (const float X : V)
+		{
+			if (Out.IsEmpty() || X - Out.Last() > 1e-3f)
+			{
+				Out.Add(FMath::Clamp(X, 0.f, 1.f));
+			}
+		}
+		return Out;
+	};
+	const TArray<float> As = Boundaries(true), Ts = Boundaries(false);
+	for (int32 Ai = 0; Ai + 1 < As.Num(); ++Ai)
+	{
+		for (int32 Ti = 0; Ti + 1 < Ts.Num(); ++Ti)
+		{
+			const float Ca = (As[Ai] + As[Ai + 1]) * 0.5f, Ct = (Ts[Ti] + Ts[Ti + 1]) * 0.5f;
+			bool bInHole = false;
+			for (const FVector4f& H : Holes)
+			{
+				bInHole |= Ca > H.X && Ca < H.X + H.Z && Ct > H.Y && Ct < H.Y + H.W;
+			}
+			if (!bInHole)
+			{
+				Cells.Emplace(As[Ai], Ts[Ti], As[Ai + 1], Ts[Ti + 1]);
+			}
+		}
+	}
+}
+
 FName LookWallSurface(const FBuildingSpec& Spec)
 {
 	return LookFor(Spec).Wall;
@@ -912,40 +953,19 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			if (Spec.bKitRuin && State == StateLight && !bUnder && !Holes.IsEmpty())
 			{
 				// The plane as a grid of cells, those inside a hole left out.
-				TArray<float> As = {0.f, 1.f}, Ts = {0.f, 1.f};
+				TArray<FVector4f> Rects, Cells;
 				for (const FHole& Hl : Holes)
 				{
-					As.Add(Hl.A0);
-					As.Add(Hl.A0 + Hl.Da);
-					Ts.Add(Hl.T0);
-					Ts.Add(Hl.T0 + Hl.Dt);
+					Rects.Emplace(Hl.A0, Hl.T0, Hl.Da, Hl.Dt);
 				}
-				As.Sort();
-				Ts.Sort();
-				for (int32 Ai = 0; Ai + 1 < As.Num(); ++Ai)
+				RoofCells(Rects, Cells);
+				for (const FVector4f& C : Cells)
 				{
-					for (int32 Ti = 0; Ti + 1 < Ts.Num(); ++Ti)
-					{
-						const float A0 = As[Ai], A1 = As[Ai + 1], T0 = Ts[Ti], T1 = Ts[Ti + 1];
-						if (A1 - A0 < 1e-4f || T1 - T0 < 1e-4f)
-						{
-							continue;
-						}
-						bool bInHole = false;
-						for (const FHole& Hl : Holes)
-						{
-							bInHole |= (A0 + A1) * 0.5f > Hl.A0 && (A0 + A1) * 0.5f < Hl.A0 + Hl.Da && (T0 + T1) * 0.5f > Hl.T0
-								&& (T0 + T1) * 0.5f < Hl.T0 + Hl.Dt;
-						}
-						if (bInHole)
-						{
-							continue;
-						}
-						const FVector Cq[4] = {OnPlane(A0, T0, 0.f), OnPlane(A1, T0, 0.f), OnPlane(A1, T1, 0.f), OnPlane(A0, T1, 0.f)};
-						const FVector2D Cu[4] = {{A0 * Len, Slope * (1.f - T0)}, {A1 * Len, Slope * (1.f - T0)},
-							{A1 * Len, Slope * (1.f - T1)}, {A0 * Len, Slope * (1.f - T1)}};
-						S.FindOrAdd(Name).AddQuad(Cq, Cu, Up, Shades);
-					}
+					const float A0 = C.X, T0 = C.Y, A1 = C.Z, T1 = C.W;
+					const FVector Cq[4] = {OnPlane(A0, T0, 0.f), OnPlane(A1, T0, 0.f), OnPlane(A1, T1, 0.f), OnPlane(A0, T1, 0.f)};
+					const FVector2D Cu[4] = {{A0 * Len, Slope * (1.f - T0)}, {A1 * Len, Slope * (1.f - T0)},
+						{A1 * Len, Slope * (1.f - T1)}, {A0 * Len, Slope * (1.f - T1)}};
+					S.FindOrAdd(Name).AddQuad(Cq, Cu, Up, Shades);
 				}
 				const FVector2f EaveMid = (EA + EB) * 0.5f, RidgeMid = (RA + RB) * 0.5f;
 				const FVector2f Uphill = (RidgeMid - EaveMid).GetSafeNormal();
