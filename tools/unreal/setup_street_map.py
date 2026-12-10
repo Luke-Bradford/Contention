@@ -60,7 +60,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_debris  # noqa: E402  (this folder: the debris's instanced rubble-kit meshes, #557 and #574)
 import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts, #590)
+import street_fought_plan  # noqa: E402  (this folder: where the craters lie; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
+import street_marks  # noqa: E402  (this folder: where the yard ground is dark, churned, sooty or littered, #592)
 import street_tree_plan  # noqa: E402  (this folder: which winter tree stands where; plain Python, with tests)
 import street_trees  # noqa: E402  (this folder: the winter trees' instanced meshes, #573)
 import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
@@ -782,12 +784,36 @@ def build_backdrop(materials, sky):
     print(f"CONTENTION street backdrop: {len(HILLS)} hills, {count} trees, {weed_count} weeds, {skirts} dirt skirts")
 
 
-def build_ground_materials():
-    """The road, yard ground and pavement materials and their mask texture (street_ground.py)."""
+def fought_keep_out():
+    """Ground the fought-over clutter may not lie on (street_fought_plan.py): every building's footprint with a margin, and
+    the side street."""
+    keep_out = [(cx - sx / 2 - FOUGHT_MARGIN, cy - sy / 2 - FOUGHT_MARGIN, cx + sx / 2 + FOUGHT_MARGIN, cy + sy / 2 + FOUGHT_MARGIN)
+                for surface, cx, cy, sx, sy, _h, _base in BOXES if surface in ("panel", "plaster")]
+    keep_out.append((ROAD_HALF, _SIDE_S - FOUGHT_MARGIN, SIDE_STREET["east"], _SIDE_N + FOUGHT_MARGIN))
+    return keep_out
+
+
+def ground_marks(trees):
+    """What the yard ground is marked by (#592, street_marks.py), from the positions the level already has: the buildings'
+    footprints, the soil craters of the same plan street_fought.py places (it is deterministic, so this is where they are),
+    the damage list, and the trees (sim metres, from street_trees.read_positions; [] when none stand yet)."""
+    footprints = [(cx - sx / 2, cy - sy / 2, cx + sx / 2, cy + sy / 2)
+                  for surface, cx, cy, sx, sy, _h, _base in BOXES if surface in ("panel", "plaster")]
+    craters = [(c["x"], c["y"], street_fought_plan.CRATER_RADIUS_M[c["id"]] * c["scale"])
+               for c in street_fought_plan.craters(FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS)
+               if c["surface"] == "soil"]
+    # Only the yards' trees: the rows by the road stand on the pavements' verge, which has its own soil.
+    yard_trees = [t for t in trees if abs(t[0]) > ROAD_HALF + PAVE + 2.0]
+    return street_marks.check(footprints, craters, FOUGHT_DAMAGE, yard_trees)
+
+
+def build_ground_materials(trees=()):
+    """The road, yard ground and pavement materials and their mask texture (street_ground.py). trees: street tree
+    positions in sim metres, for the litter under them ([]: none, a full run's first pass, before the trees stand)."""
     try:
         masks = street_ground.build_masks(STREET_DIR, assets)
         return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
-                "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR),
+                "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR, ground_marks(trees)),
                 "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
     except Exception:
         # An existing material is emptied before it is rebuilt (street_ground.Graph logs each one as it does so):
@@ -823,10 +849,7 @@ def build_debris():
               "CONTENTION_STREET_ASSETS=D:/build/assets-r8 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
         return True
     print(f"CONTENTION street fought: removed {street_fought.remove_old()} earlier actors")
-    keep_out = [(cx - sx / 2 - FOUGHT_MARGIN, cy - sy / 2 - FOUGHT_MARGIN, cx + sx / 2 + FOUGHT_MARGIN, cy + sy / 2 + FOUGHT_MARGIN)
-                for surface, cx, cy, sx, sy, _h, _base in BOXES if surface in ("panel", "plaster")]
-    keep_out.append((ROAD_HALF, _SIDE_S - FOUGHT_MARGIN, SIDE_STREET["east"], _SIDE_N + FOUGHT_MARGIN))
-    street_fought.spawn_all(fought, FOUGHT_YARDS, keep_out, FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP)
+    street_fought.spawn_all(fought, FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP)
     return True
 
 
@@ -845,8 +868,15 @@ elif GROUND_ONLY == "1":
         if not eal.does_asset_exist(f"{STREET_DIR}/{_name}"):
             raise SystemExit(f"CONTENTION_STREET_GROUND=1 rebuilds the ground of a street that exists, and "
                              f"{STREET_DIR}/{_name} does not: run without it first. Nothing was changed.")
-    build_ground_materials()
-    print("CONTENTION street ground rebuilt in place (the level was not touched):", ", ".join(GROUND_MATERIALS))
+    # The level is opened only to read where the trees stand (the litter under them); nothing in it is changed.
+    if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(MAP_PATH):
+        raise SystemExit(f"cannot load {MAP_PATH}. Nothing was changed.")
+    _trees = street_trees.read_positions()
+    build_ground_materials(_trees)
+    print(f"CONTENTION street ground rebuilt in place (the level was not touched; {len(_trees)} trees read): "
+          + ", ".join(GROUND_MATERIALS))
 else:
     build_map(build_materials(), build_sky())
+    # The trees stand now: draw the litter under them (the ground is rebuilt in place, the slabs keep their material).
+    build_ground_materials(street_trees.read_positions())
     print("CONTENTION street map ready:", MAP_PATH)
