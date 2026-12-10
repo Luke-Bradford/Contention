@@ -6,7 +6,7 @@ what is placed.
 The meshes are the rubble kit the art pipeline hands over (D:/build/assets-r4, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their own baked material, at
 /Game/Environment/Street/Assets/<id>/:
-  rubble_heap_small_dark / _medium_ / _large_   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size.
+  rubble_heap_small_dark, rubble_heap_medium_dark, rubble_heap_large_dark   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size.
                                          Round eight (#590) re-materialled the round-four heaps to the debris's value (median
                                          luma about 82, round seven's debris 81.5; the pale originals were the brightest thing at 150 m)
   rubble_spill_dark                      the flat dust and chip spill at the toes of the medium and large heaps (#583), dark

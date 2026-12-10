@@ -34,7 +34,7 @@ CRATER_SCALE = (0.9, 1.3)
 
 PROPS = ("yard_sofa", "yard_mattress", "yard_door", "yard_sash", "yard_roofing", "yard_timber", "yard_tyre", "yard_swing",
          "yard_climber", "yard_chair", "yard_cabinet", "yard_basin")
-# The bent playground frames are two of the twelve and are set pieces: fewer of them, and one only well away from the flats.
+# The bent playground frames are two of the twelve and are set pieces: picked less often than the rest.
 PROP_WEIGHT = {"yard_swing": 0.4, "yard_climber": 0.4}
 PROP_TRIES = 9000
 PROP_COUNT = 140
@@ -111,6 +111,11 @@ def _pick(rng, yards):
     return rng.uniform(x0, x1), rng.uniform(y0, y1)
 
 
+def _within_yard(x, y, radius, yards):
+    """True when the whole circle of this radius round (x, y) lies inside one yard."""
+    return any(x0 + radius <= x <= x1 - radius and y0 + radius <= y <= y1 - radius for x0, y0, x1, y1 in yards)
+
+
 def crater_size(d, roll):
     """The soil crater id for a crater at density d (0..1) and a dice roll in 0..1."""
     for name, from_density, share in CRATER_SIZES:
@@ -138,7 +143,7 @@ def craters(yards, keep_out, damage, roads=(), seed=5901):
             continue
         name = crater_size(d, roll)
         radius = CRATER_RADIUS_M[name] * scale
-        if _inside(x, y, keep_out, radius * 0.6) or any(
+        if not _within_yard(x, y, radius, yards) or _inside(x, y, keep_out, radius * 0.6) or any(
                 math.hypot(x - px, y - py) < (radius + pr) * CRATER_GAP for px, py, pr in placed):
             continue
         placed.append((x, y, radius))
@@ -232,7 +237,7 @@ def plan(yards, keep_out, damage, roads=(), seed=0):
     cl = clusters(yards, keep_out, damage, taken, seed=5903 + seed)
     taken += [(p["x"], p["y"], 1.5) for p in cl]
     pr = props(yards, keep_out, damage, taken, seed=5902 + seed)
-    ru = ruts(yards, keep_out, damage, taken[:len(c)], seed=5904 + seed)
+    ru = ruts(yards, keep_out, damage, taken, seed=5904 + seed)
     total = len(c) + len(cl) + len(pr) + len(ru)
     if total > MAX_PIECES:
         raise FoughtError(f"{total} pieces: at most {MAX_PIECES}")

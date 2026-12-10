@@ -71,6 +71,25 @@ class FoughtPlanTests(unittest.TestCase):
         self.assertEqual({p["id"] for p in self.plan["props"]}, set(plan.PROPS))
         self.assertTrue({r["id"] for r in self.plan["ruts"]} <= set(plan.RUTS))
 
+    def test_exact_counts_for_the_test_layout(self):
+        # Pinned so a constant cannot change without the PR text that quotes it (the street's own counts are in the PR body).
+        self.assertEqual({k: len(v) for k, v in self.plan.items()}, {"craters": 20, "clusters": 3, "props": 110, "ruts": 9})
+
+    def test_whole_crater_lies_in_a_yard(self):
+        for c in self.plan["craters"]:
+            if c["surface"] == "soil":
+                r = plan.CRATER_RADIUS_M[c["id"]] * c["scale"]
+                self.assertTrue(plan._within_yard(c["x"], c["y"], r, YARDS), c)
+
+    def test_within_yard_refuses_an_overhang(self):
+        self.assertFalse(plan._within_yard(-10.0, 0.0, 4.6, YARDS))
+        self.assertTrue(plan._within_yard(-20.0, 0.0, 4.6, YARDS))
+
+    def test_ruts_keep_clear_of_clusters(self):
+        for r in self.plan["ruts"]:
+            for c in self.plan["clusters"]:
+                self.assertGreaterEqual(math.hypot(r["x"] - c["x"], r["y"] - c["y"]), 1.5 + plan.RUT_GAP_M * 0.5 - 1e-9)
+
     def test_ruts_run_towards_the_road(self):
         for r in self.plan["ruts"]:
             along = abs(math.cos(math.radians(r["yaw_deg"])))

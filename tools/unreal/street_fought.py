@@ -1,5 +1,5 @@
 """The look-dev street's fought-over ground (#590, kit of round 8), Unreal side: shell craters in soil and asphalt, the yard
-clutter and its three assembled clusters, and tyre-rut strips, so the yards stop reading as clean blotchy grass. Run from
+clutter and its assembled clusters, and tyre-rut strips, so the yards stop reading as clean blotchy grass. Run from
 setup_street_map.py (nothing runs on import); street_fought_plan.py (plain Python, tested) decides where, this file makes
 what is placed.
 
@@ -26,7 +26,7 @@ KIT = sorted({*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_as
 BIG = (*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_asphalt_360", *street_fought_plan.CLUSTERS,
        *street_fought_plan.RUTS)
 CULL_M = (150.0, 320.0)   # instances fade out between this and 1.4 times it, from the camera (small, big)
-SINK_M = {"crater": 0.0, "mud": 0.01}   # the ruts' sinking into the ground: they sit a little proud of it (z-fight)
+RUT_SINK_M = 0.01   # the ruts' sinking into the ground: they sit a little proud of it (z-fight)
 PROP_SINK_M = 0.02
 
 
@@ -52,10 +52,10 @@ def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
         z = road_top if c["surface"] == "asphalt" else 0.0
         # A sim yaw turns the other way in Unreal; the crater mesh is rotationally irregular, so any yaw is as good.
         by_mesh.setdefault(c["id"], []).append(street_debris._transform(
-            c["x"], c["y"], z - SINK_M["crater"], 0.0, 0.0, -c["yaw_deg"], (c["scale"],) * 3))
+            c["x"], c["y"], z, 0.0, 0.0, -c["yaw_deg"], (c["scale"],) * 3))
     for r in fought["ruts"]:
         by_mesh.setdefault(r["id"], []).append(street_debris._transform(
-            r["x"], r["y"], -SINK_M["mud"], 0.0, 0.0, -r["yaw_deg"], (r["scale"],) * 3))
+            r["x"], r["y"], -RUT_SINK_M, 0.0, 0.0, -r["yaw_deg"], (r["scale"],) * 3))
     for c in fought["clusters"]:
         by_mesh.setdefault(c["id"], []).append(street_debris._transform(
             c["x"], c["y"], -PROP_SINK_M, 0.0, 0.0, -c["yaw_deg"], (c["scale"],) * 3))
