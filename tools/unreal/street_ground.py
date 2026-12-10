@@ -158,9 +158,10 @@ PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.27, 0.27, 0.265), "rou
 # of the colour left in the dampest patch), too little to make a shape. What varies the yards now is street_marks.py.
 YARD_MACRO = {"value": (0.97, 1.03), "damp": (0.96, 0.8)}
 # #592 what lived-on and fought-over ground looks like (street_marks.py says where). "foot": the share of the colour
-# left in dark damp ground at buildings' feet and round craters. "soil_dark": all bare soil, as a share of its scan (trampled paths read against the grass). "churn_dark": bare churned soil, as a share of the soil's
-# colour. "soot": black dust round the damage (its colour, and how far the ground goes to it at most). "litter": dark soil
-# and leaf litter under trees (how much of each shows, and the share of the colour left).
+# left in dark damp ground at buildings' feet and round craters. "soil_dark": all bare soil, as a share of its scan
+# (trampled paths read against the grass). "churn_dark": bare churned soil, as a share of the soil's colour. "soot":
+# black dust round the damage (its colour, and how far the ground goes to it at most). "litter": dark soil and leaf
+# litter under trees (how much of each shows, and the share of the colour left).
 MARKS = {"foot": 0.32, "soil_dark": 0.88, "churn_dark": 0.6, "soot": {"colour": (0.045, 0.043, 0.04), "cover": 0.9},
          "litter": {"soil": 0.7, "leaves": 0.6, "dark": 0.75}}
 

@@ -52,6 +52,8 @@ def read_positions():
         if unreal.Name(TAG) not in actor.tags:
             continue
         comp = actor.get_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent)
+        if comp is None:
+            continue   # a tagged actor with no instanced component holds no trees
         for i in range(comp.get_instance_count()):
             at = comp.get_instance_transform(i, True).translation
             out.append((at.x * 0.01, -at.y * 0.01))   # world centimetres to sim metres: north is -Y
