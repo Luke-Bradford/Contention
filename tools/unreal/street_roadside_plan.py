@@ -191,6 +191,14 @@ def cars(slots, seed=SEED):
     return out
 
 
+SCORCH_STATES = ("burnt", "husk")   # the cars with a dark scorch stain under them (round ten, #599)
+
+
+def scorch_slots(planned):
+    """[(x, y, yaw_deg)] where the scorch stain lies: under each planned car that is burnt or husk, at its place and yaw."""
+    return [(c["x"], c["y"], c["yaw_deg"]) for c in planned if c["state"] in SCORCH_STATES]
+
+
 def check_cars(planned):
     """The problems of a planned car list: two neighbours of one variant, or two cars on one another. [] when it is fine."""
     problems = []

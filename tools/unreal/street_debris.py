@@ -45,11 +45,21 @@ SPILL = "rubble_spill_dark"
 STOCK = (("rubble_slab", 0.22, 0.45), ("rubble_brick", 0.28, 1.0), ("rubble_plaster", 0.2, 1.0),
          ("rubble_frame_glass", 0.12, 0.8), ("rubble_litter", 0.18, 1.0))
 STATES = ("shelled", "gutted_stack", "torn_corner", "corner_house")   # what stands where an intact building was (#585, #588)
-# The debris fields (#588): (asset id, host state, dx, dy) with the offset in metres from the host's base centre, in the
-# host's axes (the manifest's offset_blender_m: -y is the street side). A field is placed only when its host is.
-FIELDS = (("debris_bank", "torn_corner", 18.4, -9.5), ("debris_gutted", "gutted_stack", -3.2, -8.78),
-          ("debris_shelled", "shelled", -1.85, -8.76))
-USED_FIELDS = ("debris_bank", "debris_gutted")   # the ones the street has a host for: loaded with the kit
+# The debris fields (#588, #599): (asset id, host state, dx, dy, yaw relative to the host in degrees, z in metres) with the
+# offset in metres from the host's base centre, in the host's axes (the manifest's offset_blender_m: -y is the street side).
+# A field is placed only when its host is. Round ten (#599): the wide field continues the round-seven bank across the yard
+# to the west kerb, and two slabs lie on the road (z is the road's surface, -0.13 m: the manifest's offset z).
+FIELDS = (("debris_bank", "torn_corner", 18.4, -9.5, 0.0, 0.0), ("debris_gutted", "gutted_stack", -3.2, -8.78, 0.0, 0.0),
+          ("debris_shelled", "shelled", -1.85, -8.76, 0.0, 0.0),
+          ("debris_field_wide", "torn_corner", 20.4, -17.9, 0.0, 0.0),
+          ("road_slab_deck", "torn_corner", 38.5, -18.4, 24.0, -0.13),
+          ("road_slab_wall", "torn_corner", 39.9, -20.8, -26.0, -0.13))
+USED_FIELDS = ("debris_bank", "debris_gutted", "debris_field_wide", "road_slab_deck", "road_slab_wall")   # loaded with the kit
+# A state's mesh must have about the source triangle count of the kit's (the manifest of its round): the round-seven corner_house
+# (211,492 at LOD 0) shares its id with the first street's brick house (267,334, the same bounds within a metre or two, so size
+# cannot tell them apart), so an import of D:/build/462-assets replaces it with the old mesh at the same path, and the swap then
+# stands the old house (#599). Only this state has an older namesake. (state: (triangles, fraction either way))
+STATE_TRIANGLES = {"corner_house": (211492, 0.1)}
 KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK), *STATES, *USED_FIELDS})
 # Meshes drawn out to the far cull distance (CULL_M[1]): the ones that read at the RTS camera. The rest are small.
 BIG = (*HEAPS.values(), SPILL, "rubble_slab")
@@ -89,6 +99,20 @@ def load_kit(ids=None):
     return meshes
 
 
+def state_problem(state, mesh):
+    """None when the mesh standing in for a block state has the triangle count the kit's has (STATE_TRIANGLES), else what is
+    wrong."""
+    if state not in STATE_TRIANGLES:
+        return None
+    want, spread = STATE_TRIANGLES[state]
+    got = mesh.get_static_mesh_description(0).get_triangle_count()   # the source's count (get_num_triangles is a Nanite fallback)
+    if abs(got - want) <= spread * want:
+        return None
+    return (f"{state}'s mesh has {got} triangles, not about {want}: it is an older import under the same id (the first "
+            "street's). Import D:/build/assets-r7 (CONTENTION_STREET_MANIFEST=manifest_fragment.json) after "
+            "D:/build/462-assets, then run this again. Nothing was changed.")
+
+
 def remove_old():
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     old = [a for a in actors.get_all_level_actors() if any(unreal.Name(t) in a.tags for t in (TAG, STATE_TAG, OLD_BAY_TAG))]
@@ -123,11 +147,11 @@ def spawn_block_states(meshes, states):
         comp.set_static_mesh(meshes[state])
         comp.set_collision_profile_name("NoCollision")
         unreal.log(f"CONTENTION street block state: {state} at ({x:g}, {y:g}) yaw {yaw:g}, replacing {gone} {replaces} actors")
-        for field, host, dx, dy in FIELDS:
+        for field, host, dx, dy, rel_yaw, z in FIELDS:
             if host != state or field not in meshes:
                 continue
             fx, fy = street_debris_plan.field_position(x, y, yaw, dx, dy)
-            debris = level_rig.spawn(unreal.StaticMeshActor, (fx * 100.0, -fy * 100.0, 0.0), (0, 0, -yaw))
+            debris = level_rig.spawn(unreal.StaticMeshActor, (fx * 100.0, -fy * 100.0, z * 100.0), (0, 0, -(yaw + rel_yaw)))
             debris.set_actor_label(f"Field_{field}")
             debris.tags = [unreal.Name(STATE_TAG), unreal.Name(field)]
             debris.static_mesh_component.set_static_mesh(meshes[field])
@@ -146,6 +170,10 @@ def spawn_all(meshes, lines, damage, states=()):
             raise SystemExit(f"block state {state!r} is not one of {', '.join(STATES)}, or its mesh is not imported")
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (x, y, yaw)) or not replaces:
             raise SystemExit(f"block state {state!r}: x, y and yaw must be finite numbers and replaces an asset id")
+    for state, *_rest in states:
+        problem = state_problem(state, meshes[state])
+        if problem:
+            raise SystemExit(problem)
     spills = street_debris_plan.spills(pieces)
     by_mesh = {}
     for s in spills:

@@ -98,6 +98,24 @@ class CarTests(unittest.TestCase):
         self.assertEqual(set(plan.FOOTPRINT), set(plan.VARIANTS))
 
 
+class ScorchTests(unittest.TestCase):
+    def test_a_stain_lies_under_each_burnt_or_husk_car_at_its_place_and_yaw(self):
+        slots = [(1.0, 2.0, 10.0, "saloon", "parked"), (3.0, 4.0, 20.0, "hatch", "burnt"), (50.0, 4.0, 30.0, "saloon", "husk"),
+                 (80.0, 4.0, 40.0, "hatch", "abandoned"), (110.0, 4.0, 50.0, "saloon", "burnt")]
+        self.assertEqual(plan.scorch_slots(plan.cars(slots)), [(3.0, 4.0, 20.0), (50.0, 4.0, 30.0), (110.0, 4.0, 50.0)])
+
+    def test_the_street_has_five_stains_for_its_three_burnt_and_two_husk_cars(self):
+        # setup_street_map.ROADSIDE_CARS (read from the source, which cannot be imported without Unreal)
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "setup_street_map.py")
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        slots = next(ast.literal_eval(n.value) for n in tree.body
+                     if isinstance(n, ast.Assign) and any(getattr(t, "id", "") == "ROADSIDE_CARS" for t in n.targets))
+        self.assertEqual(len(plan.scorch_slots(plan.cars(slots))), 5)
+        self.assertEqual([s[4] for s in slots].count("burnt"), 3)
+        self.assertEqual([s[4] for s in slots].count("husk"), 2)
+
+
 class PoleTests(unittest.TestCase):
     def setUp(self):
         self.line = plan.pole_line(6.3, -14.0, 35.0, LINE)
