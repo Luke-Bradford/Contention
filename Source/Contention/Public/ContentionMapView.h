@@ -67,11 +67,12 @@ private:
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
 	// (tools/unreal/setup_ruins.py), when the caller draws the procedural ruin instead. Nothing is added then.
-	// The state per face of building `Index` drawn in `State` (FBuildingSpec::FaceState, #614): the sim's fallen half is
-	// ruined, a holed face is at least the rules' holed_state. Empty when the sim has no face data for it, nothing is
-	// holed or fallen yet, or the state is forced (look-dev): then State and the seed's half apply.
-	TArray<uint8> FaceStatesFor(int32 Index, int32 State) const;
-	bool DrawRuinKit(int32 Index);
+	// The state per face of building `Index` drawn in `State` into Out (FBuildingSpec::FaceState, #614): the sim's fallen half
+	// is ruined, a holed face is at least the rules' holed_state. Out is empty when the sim has no face data for the building,
+	// nothing is holed or fallen yet, or the state is forced (look-dev): then State and the seed's half apply.
+	void FaceStatesFor(int32 Index, int32 State, TArray<uint8>& Out) const;
+	mutable TArray<uint8> FaceScratch; // SyncBuildings compares into this every frame: no allocation once it has grown
+	bool DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles);
 	void ClearRuinKit(int32 Index);
 	UStaticMesh* RuinMesh(const FString& Id);       // SM_<Id> of the kit, loaded once (a missing one is not tried again)
 	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once

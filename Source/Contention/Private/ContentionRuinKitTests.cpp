@@ -127,6 +127,30 @@ bool FContentionRuinStatesTest::RunTest(const FString&)
 		Stump += P.Id.Contains(TEXT("_wall_")) && P.Id.Contains(TEXT("_stump_")) ? 1 : 0;
 	}
 	TestTrue(TEXT("state 3 has a standing half and a fallen half"), Crest > 0 && Stump > 0);
+	// Face states land on their own edge whichever way the polygon winds: edge 0 ruined, the others two storeys of wall, then
+	// no piece of edge 0 has two storeys (edge 0 is the south edge going forward, the north edge in the reversed list).
+	for (const bool bReversed : {false, true})
+	{
+		FBuildingSpec Wound = House(StateStructural, 3, 2);
+		Wound.FaceState = {4, 2, 2, 2};
+		if (bReversed)
+		{
+			Algo::Reverse(Wound.Polygon);
+			Wound.FaceState = {4, 2, 2, 2}; // reversed list: edge 0 is the north edge (476,472) to (498,472)
+		}
+		const float RuinedY = bReversed ? 472.f : 460.f;
+		int32 OnRuined = 0, TallOnRuined = 0;
+		for (const FPiece& P : PlanRuin(Wound, EFamily::Render).Pieces)
+		{
+			if (P.Id.Contains(TEXT("_wall_")) && FMath::Abs(P.AtM.Y - RuinedY) < 0.5f && P.AtM.X > 477.f && P.AtM.X < 497.f)
+			{
+				++OnRuined;
+				TallOnRuined += P.Id.Contains(TEXT("_2f_")) || P.Id.Contains(TEXT("_3f_")) ? 1 : 0;
+			}
+		}
+		TestTrue(TEXT("the ruined edge has wall segments"), OnRuined > 0);
+		TestEqual(*FString::Printf(TEXT("reversed %d: no tall wall on the ruined edge"), bReversed), TallOnRuined, 0);
+	}
 	return true;
 }
 

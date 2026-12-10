@@ -803,7 +803,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				++Out.Windows;
 				const float SootTop = Tier.Sill + Tier.Height;
 				const float SootH = FMath::Min(2.2f, H - 0.15f - SootTop);
-				if (State >= StateLight && SootH > 0.4f)
+				if (State >= StateLight && SootH > 0.4f && !Spec.bKitRuin) // the kit draws soot as decals (#633)
 				{
 					F.Panel(L.Wall, Along, SootTop, Tier.Width + 1.2f, SootH, 0.02f, 0.12f);
 				}
@@ -883,7 +883,97 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			const FVector Up = FVector(Eave.N.X * Tan, Eave.N.Y * Tan, 1.f).GetSafeNormal();
 			const float Sh = bUnder ? 0.45f : 1.f;
 			const float Shades[4] = {Sh, Sh, Sh, Sh};
-			S.FindOrAdd(Name).AddQuad(Q, Uv, bUnder ? -Up : Up, Shades);
+			// Light damage: holes through the roof, two on the plane that faces the ridge's first side, one on the other. With
+			// the ruin kit (#633) they are cut out of the plane and a burnt roof bay is laid under each (FBuildingResult::RoofHoles);
+			// without it a black quad lies on the roof.
+			struct FHole
+			{
+				float A0, T0, Da, Dt;
+			};
+			TArray<FHole> Holes;
+			if (State >= StateLight && !bUnder)
+			{
+				const int32 Count = Sign > 0.f ? 3 : 2;
+				for (int32 K = 0; K < Count; ++K)
+				{
+					FHole H2;
+					H2.Da = FMath::Min(0.4f, 3.0f / Len);
+					H2.Dt = FMath::Min(0.4f, 2.4f / Slope);
+					H2.A0 = FMath::Lerp(0.1f, 0.85f - H2.Da, Unit(Spec.Seed, 71 + K, static_cast<int32>(Sign)));
+					H2.T0 = FMath::Lerp(0.15f, 0.8f - H2.Dt, Unit(Spec.Seed, 83 + K, static_cast<int32>(Sign)));
+					Holes.Add(H2);
+				}
+			}
+			auto OnPlane = [&](float A, float T, float Lift) {
+				const FVector2f Lo = FMath::Lerp(EA, EB, A);
+				const FVector2f Hi = FMath::Lerp(RA, RB, A);
+				return At(FMath::Lerp(Lo, Hi, T), FMath::Lerp(Ze, Zr, T) + Lift);
+			};
+			if (Spec.bKitRuin && State == StateLight && !bUnder && !Holes.IsEmpty())
+			{
+				// The plane as a grid of cells, those inside a hole left out.
+				TArray<float> As = {0.f, 1.f}, Ts = {0.f, 1.f};
+				for (const FHole& Hl : Holes)
+				{
+					As.Add(Hl.A0);
+					As.Add(Hl.A0 + Hl.Da);
+					Ts.Add(Hl.T0);
+					Ts.Add(Hl.T0 + Hl.Dt);
+				}
+				As.Sort();
+				Ts.Sort();
+				for (int32 Ai = 0; Ai + 1 < As.Num(); ++Ai)
+				{
+					for (int32 Ti = 0; Ti + 1 < Ts.Num(); ++Ti)
+					{
+						const float A0 = As[Ai], A1 = As[Ai + 1], T0 = Ts[Ti], T1 = Ts[Ti + 1];
+						if (A1 - A0 < 1e-4f || T1 - T0 < 1e-4f)
+						{
+							continue;
+						}
+						bool bInHole = false;
+						for (const FHole& Hl : Holes)
+						{
+							bInHole |= (A0 + A1) * 0.5f > Hl.A0 && (A0 + A1) * 0.5f < Hl.A0 + Hl.Da && (T0 + T1) * 0.5f > Hl.T0
+								&& (T0 + T1) * 0.5f < Hl.T0 + Hl.Dt;
+						}
+						if (bInHole)
+						{
+							continue;
+						}
+						const FVector Cq[4] = {OnPlane(A0, T0, 0.f), OnPlane(A1, T0, 0.f), OnPlane(A1, T1, 0.f), OnPlane(A0, T1, 0.f)};
+						const FVector2D Cu[4] = {{A0 * Len, Slope * (1.f - T0)}, {A1 * Len, Slope * (1.f - T0)},
+							{A1 * Len, Slope * (1.f - T1)}, {A0 * Len, Slope * (1.f - T1)}};
+						S.FindOrAdd(Name).AddQuad(Cq, Cu, Up, Shades);
+					}
+				}
+				const FVector2f EaveMid = (EA + EB) * 0.5f, RidgeMid = (RA + RB) * 0.5f;
+				const FVector2f Uphill = (RidgeMid - EaveMid).GetSafeNormal();
+				for (const FHole& Hl : Holes)
+				{
+					FRoofHole& RH = Out.RoofHoles.AddDefaulted_GetRef();
+					const FVector Mid = OnPlane(Hl.A0 + Hl.Da * 0.5f, Hl.T0 + Hl.Dt * 0.5f, 0.f);
+					RH.CentreM = FVector2f(Mid.X, Mid.Y);
+					RH.ZM = static_cast<float>(Mid.Z) - Base;
+					RH.UphillYawRad = FMath::Atan2(-Uphill.X, Uphill.Y); // a piece's +y (inward) along Uphill: its +x is Uphill turned -90 degrees
+					RH.PitchRad = FMath::Atan(Tan);
+					RH.SizeM = FVector2f(Hl.Da * Len, Hl.Dt * Slope);
+					// The attic floor seen through the hole: charred boards a metre under the roof, a little wider than the hole.
+					const FVector2f Along = (EB - EA).GetSafeNormal();
+					const FVector2f Half = Along * (RH.SizeM.X * 0.65f);
+					const FVector2f Up2 = Uphill * (RH.SizeM.Y * 0.65f * FMath::Cos(FMath::Atan(Tan)));
+					const float FloorZ = static_cast<float>(Mid.Z) - Base - 1.0f - RH.SizeM.Y * 0.35f * FMath::Sin(FMath::Atan(Tan));
+					const FVector Fq[4] = {At(RH.CentreM - Half - Up2, Base + FloorZ), At(RH.CentreM + Half - Up2, Base + FloorZ),
+						At(RH.CentreM + Half + Up2, Base + FloorZ), At(RH.CentreM - Half + Up2, Base + FloorZ)};
+					const FVector2D Fu[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+					const float Fs[4] = {0.15f, 0.15f, 0.15f, 0.15f};
+					S.FindOrAdd(Surface::Concrete).AddQuad(Fq, Fu, FVector(0, 0, 1), Fs);
+				}
+			}
+			else
+			{
+				S.FindOrAdd(Name).AddQuad(Q, Uv, bUnder ? -Up : Up, Shades);
+			}
 			if (!bUnder)
 			{
 				// Fascia board along the eave, between the roof and its underside.
@@ -891,23 +981,16 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				const FVector2D Fu[4] = {{0, 0.12}, {Len, 0.12}, {Len, 0}, {0, 0}};
 				const float Fs[4] = {0.7f, 0.7f, 0.7f, 0.7f};
 				S.FindOrAdd(Surface::Boards).AddQuad(F, Fu, FVector(Eave.N.X, Eave.N.Y, 0.f), Fs);
-				// Light damage: holes through the roof, two on the plane that faces the ridge's first side, one on the other.
-				const int32 Holes = State >= StateLight ? (Sign > 0.f ? 3 : 2) : 0;
-				for (int32 K = 0; K < Holes; ++K)
+				if (!(Spec.bKitRuin && State == StateLight))
 				{
-					const float Da = FMath::Min(0.4f, 3.0f / Len);
-					const float Dt = FMath::Min(0.4f, 2.4f / Slope);
-					const float A0 = FMath::Lerp(0.1f, 0.85f - Da, Unit(Spec.Seed, 71 + K, static_cast<int32>(Sign)));
-					const float T0 = FMath::Lerp(0.15f, 0.8f - Dt, Unit(Spec.Seed, 83 + K, static_cast<int32>(Sign)));
-					auto OnPlane = [&](float A, float T) {
-						const FVector2f Lo = FMath::Lerp(EA, EB, A);
-						const FVector2f Hi = FMath::Lerp(RA, RB, A);
-						return At(FMath::Lerp(Lo, Hi, T), FMath::Lerp(Ze, Zr, T) + 0.05f);
-					};
-					const FVector HoleQ[4] = {OnPlane(A0, T0), OnPlane(A0 + Da, T0), OnPlane(A0 + Da, T0 + Dt), OnPlane(A0, T0 + Dt)};
-					const FVector2D HoleUv[4] = {{0, 0}, {Da * Len, 0}, {Da * Len, Dt * Slope}, {0, Dt * Slope}};
-					const float Dark[4] = {1.f, 1.f, 1.f, 1.f};
-					S.FindOrAdd(Surface::Opening).AddQuad(HoleQ, HoleUv, Up, Dark);
+					for (const FHole& Hl : Holes)
+					{
+						const FVector HoleQ[4] = {OnPlane(Hl.A0, Hl.T0, 0.05f), OnPlane(Hl.A0 + Hl.Da, Hl.T0, 0.05f),
+							OnPlane(Hl.A0 + Hl.Da, Hl.T0 + Hl.Dt, 0.05f), OnPlane(Hl.A0, Hl.T0 + Hl.Dt, 0.05f)};
+						const FVector2D HoleUv[4] = {{0, 0}, {Hl.Da * Len, 0}, {Hl.Da * Len, Hl.Dt * Slope}, {0, Hl.Dt * Slope}};
+						const float Dark[4] = {1.f, 1.f, 1.f, 1.f};
+						S.FindOrAdd(Surface::Opening).AddQuad(HoleQ, HoleUv, Up, Dark);
+					}
 				}
 			}
 		};
@@ -955,9 +1038,9 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			const FVector2D Uv[3] = {{E.A.X, E.A.Y}, {E.B.X, E.B.Y}, {Centroid.X, Centroid.Y}};
 			S.FindOrAdd(L.Roof).AddTriangle(T, Uv, FVector(0, 0, 1), 1.f);
 		}
-		if (State >= StateLight)
+		if (State >= StateLight && !Spec.bKitRuin)
 		{
-			// Light damage: two holes in the flat roof.
+			// Light damage: two holes in the flat roof (with the ruin kit there are none: its decals and debris show the damage).
 			for (int32 K = 0; K < 2; ++K)
 			{
 				const FVector2f C = Centroid + FVector2f(K == 0 ? 1.5f : -1.8f, K == 0 ? -1.0f : 1.2f);
@@ -971,7 +1054,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 	}
 
 	// Light damage: some of the wall lies at its foot.
-	if (State == StateLight)
+	if (State == StateLight && !Spec.bKitRuin)
 	{
 		FRubble Rubble(S, L, Poly, Base, Mix(Spec.Seed, 1000 + State));
 		Rubble.Scatter(ERegion::Ring, FMath::Clamp(FMath::RoundToInt(PolygonArea(Poly) * 0.05f), 6, 24), 0.35f, 0.35f,

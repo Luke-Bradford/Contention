@@ -40,6 +40,7 @@ struct FPiece
 	FVector2f AtM;       // pivot, sim metres
 	float ZM = 0.f;      // pivot height above the building's base (m)
 	float YawRad = 0.f;  // sim yaw: the piece's +x points along (cos, sin)
+	float PitchRad = 0.f; // tilt about the piece's own x: raises its +y (roof bays on a pitched roof); 0 for everything the plan makes
 	FVector Scale = FVector::OneVector;
 };
 

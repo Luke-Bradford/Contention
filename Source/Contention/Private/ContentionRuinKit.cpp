@@ -266,8 +266,7 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 			const FEdgeP& In = Edges[(I + N - 1) % N];
 			const FEdgeP& OutE = Edges[I];
 			const float Cross = In.U.X * OutE.U.Y - In.U.Y * OutE.U.X;
-			const float Dot = FVector2f::DotProduct(In.U, OutE.U);
-			Corner[I] = Cross > 0.9f && FMath::Abs(Dot) < 0.4f && In.Length >= 2.f && OutE.Length >= 2.f;
+			Corner[I] = Cross > 0.9f && In.Length >= 2.f && OutE.Length >= 2.f; // a left turn of 64 to 116 degrees
 		}
 		for (int32 I = 0; I < N; ++I)
 		{
@@ -503,17 +502,17 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 	auto WallDecals = [&](FName Id, int32 Count, float ZM, float Scale, float Opacity, int32 Salt) {
 		for (int32 K = 0; K < Count; ++K)
 		{
-			const FEdgeP& E = Edges[(Longest + static_cast<int32>(Unit(B.Seed, 1000 + Salt, K) * 2.f)) % N];
+			const FEdgeP& E = Edges[(Longest + 2 * static_cast<int32>(Unit(B.Seed, 1000 + Salt, K) * 2.f)) % N]; // a long side (the longest or the one opposite)
 			const float Along = FMath::Lerp(1.2f, FMath::Max(1.2f, E.Length - 1.2f), Unit(B.Seed, 1010 + Salt, K));
 			B.AddDecal(Id, E.A + E.U * Along + Right(E.U) * 0.02f, ZM, E.Yaw(), Scale, Opacity, true);
 		}
 	};
-	const int32 Soot[] = {0, 2, 2, 1, 0};
-	const int32 Pock[] = {0, 2, 2, 1, 0};
-	const int32 Blast[] = {0, 1, 2, 0, 0};
-	WallDecals(TEXT("soot_plume"), Soot[State], 2.8f, 0.85f, 1.f, 1);
-	WallDecals(TEXT("shell_pocks_small"), Pock[State], 0.52f, 1.f, 0.76f, 2);
-	WallDecals(TEXT("shell_pocks_blast"), Blast[State], 1.66f, 1.f, 0.85f, 3);
+	const int32 Soot[] = {0, 4, 2, 1, 0};
+	const int32 Pock[] = {0, 5, 2, 1, 0};
+	const int32 Blast[] = {0, 2, 2, 0, 0};
+	WallDecals(TEXT("soot_plume"), Soot[State], 2.8f, 1.3f, 1.f, 1);
+	WallDecals(TEXT("shell_pocks_small"), Pock[State], 0.52f, 1.5f, 0.9f, 2);
+	WallDecals(TEXT("shell_pocks_blast"), Blast[State], 1.66f, 1.4f, 0.95f, 3);
 	if (State >= StateStructural)
 	{
 		const int32 Scorches = State == StateRuined ? 2 : 1;
@@ -530,7 +529,7 @@ FPlan PlanRuin(const FBuildingSpec& Spec, EFamily Family)
 	else
 	{
 		// Light damage: a little debris at the foot of a wall and dust over it.
-		for (int32 K = 0; K < 2; ++K)
+		for (int32 K = 0; K < 4; ++K)
 		{
 			const FEdgeP& E = Edges[(Longest + K) % N];
 			const FVector2f At = E.A + E.U * (E.Length * (0.25f + 0.5f * Unit(B.Seed, 1200, K))) + Right(E.U) * 0.9f;

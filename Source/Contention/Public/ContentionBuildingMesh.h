@@ -133,6 +133,16 @@ float FallenSignFor(uint32 Seed);
 // reads lost and cap from the sim's rules (combat_rules.json building_damage.states), never from here.
 int32 FloorsKept(int32 Floors, int32 FloorsLost, int32 FloorsCap);
 
+// A hole cut in a roof plane for the ruin kit's burnt bay to show through (#633): the plane's pitch and which way is uphill.
+struct FRoofHole
+{
+	FVector2f CentreM;       // sim metres
+	float ZM = 0.f;          // the roof plane at the centre, above the building's base (m)
+	float UphillYawRad = 0.f; // sim yaw for a kit piece whose local +y points uphill
+	float PitchRad = 0.f;
+	FVector2f SizeM;         // across the plane (along the eave) and up it
+};
+
 struct FBuildingResult
 {
 	FSurfaces Surfaces;
@@ -140,6 +150,7 @@ struct FBuildingResult
 	FLinearColor WallTint = FLinearColor::White;
 	int32 Windows = 0;             // window openings drawn (entry windows not counted)
 	int32 Entrances = 0;           // entrances drawn
+	TArray<FRoofHole> RoofHoles;   // light damage drawn with the kit (Spec.bKitRuin): holes cut in a gable roof
 	int32 RubblePieces = 0;        // rubble boxes and roof sheets laid (states 2 to 4)
 	float RidgeM = 0.f;            // highest roof point above BaseM
 	FVector2f MinM = FVector2f(TNumericLimits<float>::Max());   // footprint of everything drawn below 2.5 m

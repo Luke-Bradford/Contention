@@ -35,6 +35,8 @@ FORCE = os.environ.get("CONTENTION_RUIN_FORCE", "0") == "1"
 STAGE = "D:/build/633/glb"
 ROOT = "/Game/Environment/Ruins"
 SIZE_TOLERANCE = 0.05
+DUST_OPACITY = 0.5   # multiplier on the dust skirt's vertex alpha
+DECAL_GAIN = 2.2     # multiplier on a decal mask before it is clamped to opacity
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -127,7 +129,13 @@ def build_family_materials(family, tex):
         mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
         if dust:
             level_rig.setp(mat, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT)
-            mel.connect_material_property(vertex, "A", unreal.MaterialProperty.MP_OPACITY)
+            # The feathered skirt of a mound read as a dark ring at 150 m (#644 review by the lead): vertex alpha times a
+            # scalar, so the ring's edge is softer.
+            strength = g.node(unreal.MaterialExpressionScalarParameter, parameter_name="DustOpacity", default_value=DUST_OPACITY)
+            faded = g.node(unreal.MaterialExpressionMultiply, x=-300)
+            g.link(vertex, "A", faded, "A")
+            g.link(strength, "", faded, "B")
+            mel.connect_material_property(faded, "", unreal.MaterialProperty.MP_OPACITY)
         mel.recompile_material(mat)
         mat.modify(True)
         eal.save_loaded_asset(mat, False)
@@ -146,8 +154,16 @@ def build_decal_material(decal, folder):
     colour = g.node(unreal.MaterialExpressionTextureSample, texture=rgba, sampler_type=SAMPLERS.SAMPLERTYPE_COLOR)
     alpha = g.node(unreal.MaterialExpressionTextureSample, texture=mask, sampler_type=SAMPLERS.SAMPLERTYPE_MASKS)
     param = g.node(unreal.MaterialExpressionScalarParameter, parameter_name="Opacity", default_value=1.0)
+    # The stamps' masks are sparse (mean 0.03 to 0.16, max 0.7 to 0.84): at the game camera the soot and pocks were
+    # hardly there. Gain, then clamp, with the Opacity parameter after it.
+    gain = g.node(unreal.MaterialExpressionMultiply, x=-450)
+    gain_value = g.node(unreal.MaterialExpressionConstant, r=DECAL_GAIN)
+    g.link(alpha, "R", gain, "A")
+    g.link(gain_value, "", gain, "B")
+    clamp = g.node(unreal.MaterialExpressionSaturate, x=-380)
+    g.link(gain, "", clamp, "")
     opacity = g.node(unreal.MaterialExpressionMultiply, x=-300)
-    g.link(alpha, "R", opacity, "A")
+    g.link(clamp, "", opacity, "A")
     g.link(param, "", opacity, "B")
     rough = g.node(unreal.MaterialExpressionConstant, r=float(decal.get("roughness", 0.9)))
     mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
