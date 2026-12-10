@@ -269,7 +269,7 @@ World::World(const WorldConfig& config)
     // destruction.md 4 (#612): so does a prop that can change state, for the same reason.
     if (config.grid &&
         ((config.buildings && !config.buildings->empty() && rules_ && rules_->buildingDamage.enabled()) ||
-         breachOn() || (config.props && !config.props->empty() && rules_ && rules_->destruction.enabled))) {
+         breachOn() || hasPolygonProps(config.props))) {
         ownGrid_ = std::make_unique<GameplayGrid>(*config.grid);
         config_.grid = ownGrid_.get();
     }

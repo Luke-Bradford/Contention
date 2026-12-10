@@ -593,6 +593,10 @@ FormationTable fallbackFormations(const WorldConfig& config);
 // config, so every peer with the same config gets the same answer.
 std::string worldConfigError(const WorldConfig& config);
 
+// Destruction (#612): the props hold a polygon prop (a vehicle, shed, pile or bales), the only kind that
+// changes state yet, so a World that needs its own grid copy for them.
+bool hasPolygonProps(const std::vector<MapProp>* props);
+
 class World {
   public:
     // Prefer create() where the config comes from outside the program. A World built here from a config

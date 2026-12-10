@@ -28,6 +28,11 @@ bool isPolygonPropType(Feature f) {
 
 } // namespace
 
+bool hasPolygonProps(const std::vector<MapProp>* props) {
+    return props && std::any_of(props->begin(), props->end(),
+                                [](const MapProp& p) { return isPolygonPropType(p.type); });
+}
+
 // Construction, before the path queue exists. Builds the matrix by weapon index, the static prop table, the
 // cell -> prop lookup, the movement rules of the destruction rows, and puts each prop's starting state
 // (destruction.md 4.1: a map entry's "state") on the World's own grid.
@@ -112,9 +117,9 @@ void World::addPropImpact(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at) 
     const CellXY ic = cellOf(at);
     if (!config_.grid->inBounds(ic.x, ic.y)) return; // no points anywhere
     const DestructionRules& d = rules_->destruction;
-    // The boundary tests (T-DESTR-4) use radii whose squares and the distances' squares are exact in float
-    // (0.5, 1, 2, 3, 4), and simcore/CMakeLists.txt builds with -ffp-contract=off (GCC/Clang) and /fp:precise
-    // (MSVC), so no fused multiply-add can move a comparison.
+    // The boundary tests (T-DESTR-4) use radii and distances whose squares are exact in float (0.5, 1, 2, 3,
+    // 4). simcore/CMakeLists.txt (unchanged lines) builds with `-Wall -Wextra -Wpedantic -ffp-contract=off`
+    // (GCC, Clang) and `/W4 /permissive- /fp:precise` (MSVC), so no fused multiply-add moves a comparison.
     const Scalar hitSq = w.vehicleHitM * w.vehicleHitM, innerSq = w.innerM * w.innerM;
     for (std::uint32_t p = 0; p < propInfo_.size(); ++p) {
         const PropInfo& info = propInfo_[p];

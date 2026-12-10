@@ -266,6 +266,10 @@ TEST_CASE("T-DESTR-1: the destruction block loads, and each bad shape fails nami
     // A splash_cells key that is not an HE weapon.
     fails(swap("\"mortar_81\": 0, \"mortar_120\": 1,", "\"rifle_556\": 0, \"mortar_120\": 1,"),
           "destruction.splash_cells.rifle_556");
+    // A key twice is a JSON parse error (json.h), so splash_cells and the matrix cannot hold duplicates.
+    fails(swap("\"mortar_81\": 0, \"mortar_120\": 1,",
+               "\"mortar_81\": 0, \"mortar_81\": 1, \"mortar_120\": 1,"),
+          "invalid JSON");
     // A matrix row for every weapon that is not surface-to-air, none for an unknown id.
     {
         DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
@@ -736,6 +740,23 @@ TEST_CASE("T-DESTR-15: prop state is in the World hash and the snapshot, and two
         CHECK(copy->grid()->featureAt(25, 25) == w.grid()->featureAt(25, 25));
         CHECK(copy->grid()->costAt(25, 25, Mobility::Foot) == w.grid()->costAt(25, 25, Mobility::Foot));
     }
+}
+
+TEST_CASE("destruction: a snapshot is refused under another set of props; fences alone are no props") {
+    auto withProps = rig(), without = rig({c0()}, &tables(), {}, false);
+    withProps->world->step();
+    without->world->step();
+    const auto saved = withProps->world->saveSnapshot();
+    CHECK(World::loadSnapshot(saved, withProps->config));
+    CHECK_FALSE(World::loadSnapshot(saved, without->config));
+    CHECK_FALSE(World::loadSnapshot(without->world->saveSnapshot(), withProps->config));
+    // A props list of fences only is no prop that wears (the grid copy follows hasPolygonProps; with the real
+    // data the breach rules give every World its own copy anyway).
+    PropDef fence{"f", Feature::Fence, {{50, 50}, {52, 50}, {52, 54}, {50, 54}}, ""};
+    auto fences = rig({fence});
+    CHECK(fences->world->propCount() == 0);
+    CHECK_FALSE(hasPolygonProps(&fences->props));
+    CHECK(hasPolygonProps(&withProps->props));
 }
 
 TEST_CASE("T-DESTR-17: a map entry's starting state") {

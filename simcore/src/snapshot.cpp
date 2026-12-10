@@ -598,6 +598,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     }
     // Props (#612, version 13), also before paths: loading a damaged prop refreshes the path finder's costs.
     // Present only with props (the same config on both sides decides); the flip marks are transient.
+    out.boolean(propsOn()); // the config decides; a save and a load under different props are refused
     if (propsOn()) {
         out.count(props_.size());
         for (const PropState& p : props_) {
@@ -961,6 +962,7 @@ bool World::readSnapshot(SnapshotReader& in) {
 
     // Props: the points and states, whose rows are re-applied to the World's own grid (a state never drops
     // below the one the map started the prop in).
+    if (!in.require(in.boolean() == propsOn())) return false;
     if (propsOn()) {
         const std::size_t nProps = in.count(12);
         if (!in.require(nProps == props_.size())) return false;
