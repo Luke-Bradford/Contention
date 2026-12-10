@@ -68,18 +68,20 @@ ROAD = {
     "ragged": 0.04,                # how far the quick field moves a pool's edge
     # Around a pool the asphalt is damp: darker (to "damp_dark" of its colour), from "damp_margin" below the pool's
     # own threshold. The margin is what keeps a pool from reading as a stencilled shape.
-    "damp_margin": 0.16, "damp_dark": 0.72,
+    "damp_margin": 0.16, "damp_dark": 0.55,
     # Wheel ruts: metres from the centre line (each side), half width, and how much they add to the field.
     "ruts": {"at": (1.5, 3.1), "half": 0.3, "add": 0.0},
-    # Dirty water under an overcast sky: near black from above, not a mirror. Its colour (how far the surface goes
-    # to it), roughness and specular. The specular is this low because it also caps what the water reflects at a
-    # glancing angle (the engine's grazing reflectance is 50 times the head-on one, at most 1): at 0.3 a puddle seen
-    # from the RTS camera was still a full mirror of the sky; at 0.12 it reflects about half of it.
-    "puddle_colour": (0.030, 0.028, 0.025), "puddle_cover": 0.92, "puddle_rough": 0.2, "puddle_specular": 0.12,
+    # Water under an overcast sky: flat, smooth, paler than the damp asphalt round it (#609; the #606 stamps in near-black
+    # (0.03) with roughness 0.2 and specular 0.12 read from 40 m as dark oil blots). Its colour (how far the surface goes
+    # to it: the dirty water's own, so it holds a pale grey from above where the sky does not mirror), roughness and
+    # specular. The specular also sets what the water mirrors of the sky (the engine's grazing reflectance is 50 times
+    # the head-on one, at most 1): 1.0 blew the 5 m view's far pools out to white, 0.3 left them dark from 40 m; 0.5
+    # reads as grey sky in a smooth pool from both.
+    "puddle_colour": (0.085, 0.085, 0.080), "puddle_cover": 0.92, "puddle_rough": 0.04, "puddle_specular": 0.5,
     # A pool's thin edge is dull before it is smooth: the specular is down at this share of a pool, and the
     # roughness falls with the square of the share. With both falling together the edge, smooth but still at the
     # asphalt's specular, mirrored more sky than the pool did and drew a pale line around it from the 5 m camera.
-    "puddle_dull": 0.5,
+    "puddle_dull": 0.8,
     # A centre line, mostly worn away: half width, dash and gap (metres), its paint, and how much of it is left at best.
     "line": {"half": 0.06, "dash": 3.0, "gap": 4.5, "paint": (0.50, 0.50, 0.47), "left": 0.6},
     # The road's edges crumble into grit: how far in from the kerb (metres), the grit's colour and roughness.

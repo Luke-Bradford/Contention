@@ -31,6 +31,10 @@ class FlagsTest(unittest.TestCase):
         self.assertEqual(plan.TREE_FLAGS, {"affect_distance_field_lighting": False})
 
 
+    def test_trees_are_nanite_meshes(self):
+        self.assertIs(plan.TREE_NANITE, True)
+
+
 class CraterTest(unittest.TestCase):
     def test_the_pit_shows_and_the_apron_is_gone(self):
         self.assertEqual(plan.crater_alpha(0.0, 0.0, 230.0), 1.0)
