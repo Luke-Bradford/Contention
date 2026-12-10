@@ -1,7 +1,9 @@
 #include "ContentionMapView.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ContentionRuinKit.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
@@ -13,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -26,6 +29,11 @@ using ContentionCoords::CmPerMetre;
 // Start zone outline: a low kerb this wide and tall (cm), so it reads from the strategic camera.
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
+
+// Contention.RuinKit 0: damaged buildings are drawn with the procedural ruin instead of the ruin kit (#633), for a before and
+// after and for frame-time comparisons; it applies to the next redraw of a building.
+TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
+	TEXT("1 draws building damage with the ruin kit (setup_ruins.py), 0 with the procedural ruin"));
 
 // Map dressing assets (#222), made by tools/unreal/setup_dressing.py.
 const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
@@ -320,8 +328,24 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		const simcore::BuildingStateRule& Rule = Data.combat->buildingDamage.state(State);
 		Spec.FloorsKept = ContentionBuildingMesh::FloorsKept(Spec.Floors, Rule.floorsLost, Rule.floorsCap);
 	}
+	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
+	FaceStatesFor(Index, State, Spec.FaceState);
+	ClearRuinKit(Index);
 	if (bDressed)
 	{
+		// The ruin kit (#633) draws states 2 to 4 (and decals and debris on 1); when its meshes are not imported the
+		// procedural ruin is drawn as before.
+		Spec.bKitRuin = false;
+		Spec.KitBodyM = 0.f;
+		const ContentionRuinKit::EFamily Family = ContentionRuinKit::FamilyFor(
+			ContentionBuildingMesh::LookWallSurface(Spec));
+		const bool bUseKit = CVarRuinKit.GetValueOnGameThread() != 0;
+		if (bUseKit && State >= ContentionBuildingMesh::StateLight
+			&& RuinMesh(ContentionRuinKit::WallId(Family, 4, 1, TEXT("crest"), 'a')))
+		{
+			Spec.bKitRuin = true;
+			Spec.KitBodyM = State >= ContentionBuildingMesh::StateStructural ? ContentionRuinKit::PlanRuin(Spec, Family).BodyM : 0.f;
+		}
 		ContentionBuildingMesh::FBuildingResult Built;
 		if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
 		{
@@ -330,8 +354,10 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		}
 		BuildingMeshes[Index] = NewSurfaceMesh(*FString::Printf(TEXT("Building_%s_s%d"), *Spec.Id, State), Built.Surfaces,
 			Built.WallSurface, Built.WallTint);
-		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m"),
-			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM);
+		const bool bKit = Spec.bKitRuin && DrawRuinKit(Index, Built.RoofHoles);
+		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m%s"),
+			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM,
+			bKit ? TEXT(", ruin kit") : TEXT(""));
 		return;
 	}
 	// The grey box (#297): the block, a floor shorter in state 2, one storey in state 3 (the half that falls is not
@@ -366,6 +392,207 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	BuildingMeshes[Index] = Component;
 }
 
+void AContentionMapView::ClearRuinKit(int32 Index)
+{
+	for (TWeakObjectPtr<UActorComponent>& Part : BuildingDraws[Index].KitParts)
+	{
+		if (UActorComponent* C = Part.Get())
+		{
+			C->DestroyComponent();
+		}
+	}
+	BuildingDraws[Index].KitParts.Reset();
+}
+
+UStaticMesh* AContentionMapView::RuinMesh(const FString& Id)
+{
+	if (const TObjectPtr<UStaticMesh>* Found = RuinMeshes.Find(Id))
+	{
+		return *Found;
+	}
+	if (RuinMeshesTried.Contains(Id))
+	{
+		return nullptr;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/Environment/Ruins/Pieces/%s/%s/StaticMeshes/SM_%s.SM_%s"), *Id, *Id, *Id, *Id); // where the glTF importer puts it
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mesh)
+	{
+		RuinMeshesTried.Add(Id);
+		return nullptr;
+	}
+	RuinMeshes.Add(Id, Mesh);
+	return Mesh;
+}
+
+UMaterialInterface* AContentionMapView::RuinDecalMaterial(FName Id)
+{
+	if (const TObjectPtr<UMaterialInterface>* Found = RuinDecals.Find(Id))
+	{
+		return *Found;
+	}
+	if (RuinDecalsTried.Contains(Id))
+	{
+		return nullptr;
+	}
+	const FString Path = FString::Printf(TEXT("/Game/Environment/Ruins/Decals/M_RuinDecal_%s.M_RuinDecal_%s"), *Id.ToString(), *Id.ToString());
+	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!M)
+	{
+		RuinDecalsTried.Add(Id);
+		return nullptr;
+	}
+	RuinDecals.Add(Id, M);
+	return M;
+}
+
+void AContentionMapView::FaceStatesFor(int32 Index, int32 State, TArray<uint8>& Out) const
+{
+	Out.Reset();
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
+	if (!SimWorld || ForcedStates.Contains(Index) || static_cast<uint32>(Index) >= SimWorld->buildingCount())
+	{
+		return;
+	}
+	const uint32 B = static_cast<uint32>(Index);
+	const simcore::BuildingInfo& Info = SimWorld->buildingInfo(B);
+	const int32 Faces = static_cast<int32>(SimWorld->buildingFaceCount(B));
+	if (Faces == 0 || Faces != BuildingDraws[Index].Spec.Polygon.Num() || Info.faceHalf.size() != static_cast<size_t>(Faces))
+	{
+		return;
+	}
+	const uint8 Fallen = SimWorld->buildingFallenHalf(B);
+	const simcore::DataTables& Data = *Sim->GetData();
+	const int32 HoledState = Data.combat ? Data.combat->destruction.holedState : 0;
+	bool bAny = false;
+	for (int32 F = 0; F < Faces; ++F)
+	{
+		int32 S = State;
+		if (State >= ContentionBuildingMesh::StatePartial && Fallen != simcore::kHalfNeither && Info.faceHalf[F] == Fallen)
+		{
+			S = ContentionBuildingMesh::StateRuined;
+		}
+		if (SimWorld->buildingFaceHoled(B, static_cast<uint32>(F)))
+		{
+			S = FMath::Max(S, HoledState);
+		}
+		S = FMath::Clamp(S, ContentionBuildingMesh::StateIntact, ContentionBuildingMesh::StateRuined);
+		bAny = bAny || S != State;
+		Out.Add(static_cast<uint8>(S));
+	}
+	if (!bAny && Fallen == simcore::kHalfNeither)
+	{
+		Out.Reset();
+	}
+}
+
+bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildingMesh::FRoofHole>& RoofHoles)
+{
+	FBuildingDraw& Draw = BuildingDraws[Index];
+	const ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
+	const ContentionRuinKit::EFamily Family = ContentionRuinKit::FamilyFor(ContentionBuildingMesh::LookWallSurface(Spec));
+	ContentionRuinKit::FPlan KitPlan = ContentionRuinKit::PlanRuin(Spec, Family);
+	// A burnt roof bay under each hole cut in the roof (light damage): the bay's charred timbers show through, tilted to the roof's
+	// pitch (a piece's +y runs uphill, its roll raises +y) and sunk a little below the plane; 4 m bay scaled to the hole.
+	for (const ContentionBuildingMesh::FRoofHole& H : RoofHoles)
+	{
+		ContentionRuinKit::FPiece& P = KitPlan.Pieces.AddDefaulted_GetRef();
+		P.Id = ContentionRuinKit::NamedId(Family, TEXT("roof_burnt"));
+		P.AtM = H.CentreM;
+		P.ZM = H.ZM - 0.25f;
+		P.YawRad = H.UphillYawRad;
+		P.PitchRad = H.PitchRad;
+		P.Scale = FVector(H.SizeM.X / 4.f * 1.15f, H.SizeM.Y / 4.f * 1.15f, 0.7f);
+		++KitPlan.Roofs;
+	}
+	if (KitPlan.Pieces.IsEmpty() && KitPlan.Decals.IsEmpty())
+	{
+		return false;
+	}
+	const float BaseCm = Spec.BaseM * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+	// One instanced component per piece id: a wall of eight 4 m segments is one draw call.
+	TMap<FString, TArray<FTransform>> ById;
+	for (const ContentionRuinKit::FPiece& P : KitPlan.Pieces)
+	{
+		// Pieces standing on the ground (wall feet, mounds) follow the drawn ground; a piece up on a wall or a roof
+		// bay sits on the building's base.
+		const bool bOnGround = P.ZM < 0.05f && !P.Id.Contains(TEXT("_wall_")) && !P.Id.Contains(TEXT("_corner_"))
+			&& !P.Id.Contains(TEXT("_breach_"));
+		const float Z = bOnGround ? DrawnGroundM(P.AtM.X, P.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm + P.ZM * CmPerMetre
+								  : BaseCm + P.ZM * CmPerMetre - (P.ZM < 0.05f ? 8.f : 0.f);
+		// The kit's frame is the sim's (x east, y north): imported, the interior of a wall is +Y of the sim = -Y of the
+		// world, so a sim yaw is the world yaw turned the other way (ContentionCoords).
+		ById.FindOrAdd(P.Id).Emplace(FRotator(0.f, -FMath::RadiansToDegrees(P.YawRad), FMath::RadiansToDegrees(P.PitchRad)), ContentionCoords::ToWorld(P.AtM, Z), P.Scale);
+	}
+	ById.KeySort([](const FString& A, const FString& B) { return A < B; });
+	int32 Missing = 0;
+	for (TPair<FString, TArray<FTransform>>& Group : ById)
+	{
+		UStaticMesh* Mesh = RuinMesh(Group.Key);
+		if (!Mesh)
+		{
+			++Missing;
+			continue;
+		}
+		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
+		Ism->SetStaticMesh(Mesh);
+		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
+		Ism->SetupAttachment(RootComponent);
+		Ism->RegisterComponent();
+		Ism->AddInstances(Group.Value, false);
+		Draw.KitParts.Add(Ism);
+	}
+	for (const ContentionRuinKit::FDecal& D : KitPlan.Decals)
+	{
+		UMaterialInterface* Material = RuinDecalMaterial(D.Id);
+		if (!Material)
+		{
+			continue;
+		}
+		const float GroundCm = DrawnGroundM(D.AtM.X, D.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		const FVector2f U(FMath::Cos(D.YawRad), FMath::Sin(D.YawRad));
+		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
+		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
+		Decal->SetDecalMaterial(Instance);
+		// Sizes are the manifest's (width, height, depth) in metres; the extent is half of each.
+		static const TMap<FName, FVector> SizeM = {{TEXT("soot_plume"), {1.9, 2.6, 0.5}}, {TEXT("scorch_ground"), {3.8, 3.0, 0.5}},
+			{TEXT("dust_layer"), {4.2, 3.0, 0.5}}, {TEXT("shell_pocks_small"), {1.35, 0.95, 0.5}},
+			{TEXT("shell_pocks_blast"), {2.4, 1.85, 0.5}}};
+		const FVector* Size = SizeM.Find(D.Id);
+		const FVector Extent = (Size ? *Size : FVector(1, 1, 0.5)) * 0.5 * CmPerMetre;
+		Decal->DecalSize = FVector(Extent.Z, Extent.X * D.Scale, Extent.Y * D.Scale);
+		FRotator Rot;
+		FVector At;
+		if (D.bWall)
+		{
+			// Projects into the wall: the decal's X is the wall's inward direction, Z up, in world space (sim y flips).
+			const FVector2f In(-U.Y, U.X);
+			Rot = FRotationMatrix::MakeFromXZ(FVector(In.X, -In.Y, 0.f), FVector::UpVector).Rotator();
+			At = ContentionCoords::ToWorld(D.AtM, BaseCm + D.ZM * CmPerMetre);
+		}
+		else
+		{
+			Rot = FRotationMatrix::MakeFromXZ(FVector(0, 0, -1), FVector(U.X, -U.Y, 0.f)).Rotator();
+			At = ContentionCoords::ToWorld(D.AtM, GroundCm + 5.f);
+		}
+		Decal->SetWorldLocationAndRotation(At, Rot);
+		Decal->SetFadeScreenSize(0.002f);
+		Decal->SetupAttachment(RootComponent);
+		Decal->RegisterComponent();
+		Draw.KitParts.Add(Decal);
+	}
+	if (Missing > 0)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: building %s state %d: %d ruin kit pieces missing (run tools/unreal/setup_ruins.py)"),
+			*Spec.Id, Spec.State, Missing);
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: building %s ruin kit: %d pieces in %d groups, %d decals, %d walls, %d breaches, %d mounds, %d roofs, body %.1f m"),
+		*Spec.Id, KitPlan.Pieces.Num(), ById.Num(), KitPlan.Decals.Num(), KitPlan.Walls, KitPlan.Breaches, KitPlan.Mounds, KitPlan.Roofs, KitPlan.BodyM);
+	return true;
+}
+
 const UContentionSimSubsystem* AContentionMapView::SimSubsystem() const
 {
 	if (!CachedSim.IsValid())
@@ -395,7 +622,8 @@ void AContentionMapView::SyncBuildings()
 		}
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
-		if (State != BuildingDraws[I].Drawn)
+		FaceStatesFor(I, State, FaceScratch);
+		if (State != BuildingDraws[I].Drawn || FaceScratch != BuildingDraws[I].Spec.FaceState)
 		{
 			DrawBuilding(I, State);
 		}

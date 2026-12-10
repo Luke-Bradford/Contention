@@ -112,6 +112,9 @@ struct FBuildingSpec
 	// order; the entry replaces State for the wall columns of that edge. Empty: State on every face, except that state 3
 	// draws one half of the house (chosen from Seed) as ruined, the half that falls (buildings.md 19.1).
 	TArray<uint8> FaceState;
+	// The ruin kit draws states 2 to 4 (#633, ContentionRuinKit): BuildBuilding then makes only KitBodyM of intact wall (FPlan::BodyM), not the torn columns and the rubble.
+	bool bKitRuin = false;
+	float KitBodyM = 0.f;
 };
 
 // The state the wall column centred on P (sim metres) of edge `Edge` (index into Spec.Polygon) is drawn in; see
@@ -119,9 +122,31 @@ struct FBuildingSpec
 int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, const FVector2f& Centre,
 	const FVector2f& LongAxis, float FallenSign);
 
+// The cells (a0, t0, a1, t1) of the unit square (a along the eave, t up the plane) left when the rectangles Holes (a0, t0, da, dt)
+// are cut out; a hole's edges within 1 mm of the plane's width of another's count as one. The cells never overlap and cover the
+// square minus the union of the holes (to that tolerance).
+void RoofCells(TConstArrayView<FVector4f> Holes, TArray<FVector4f>& Cells);
+
+// The wall surface (Surface::Plaster ... ) the building's look has; the ruin kit's family follows it (#633).
+FName LookWallSurface(const FBuildingSpec& Spec);
+
+// +1 or -1: which side of the middle along the longest edge falls in state 3, by the building's seed (the same
+// choice for the procedural ruin and the ruin kit's plan).
+float FallenSignFor(uint32 Seed);
+
 // The floors a building still has (buildings.md 19.4): min(cap, max(1, floors - lost)); a cap of 0 is no cap. The caller
 // reads lost and cap from the sim's rules (combat_rules.json building_damage.states), never from here.
 int32 FloorsKept(int32 Floors, int32 FloorsLost, int32 FloorsCap);
+
+// A hole cut in a roof plane for the ruin kit's burnt bay to show through (#633): the plane's pitch and which way is uphill.
+struct FRoofHole
+{
+	FVector2f CentreM;       // sim metres
+	float ZM = 0.f;          // the roof plane at the centre, above the building's base (m)
+	float UphillYawRad = 0.f; // sim yaw for a kit piece whose local +y points uphill
+	float PitchRad = 0.f;
+	FVector2f SizeM;         // across the plane (along the eave) and up it
+};
 
 struct FBuildingResult
 {
@@ -130,6 +155,7 @@ struct FBuildingResult
 	FLinearColor WallTint = FLinearColor::White;
 	int32 Windows = 0;             // window openings drawn (entry windows not counted)
 	int32 Entrances = 0;           // entrances drawn
+	TArray<FRoofHole> RoofHoles;   // light damage drawn with the kit (Spec.bKitRuin): holes cut in a gable roof
 	int32 RubblePieces = 0;        // rubble boxes and roof sheets laid (states 2 to 4)
 	float RidgeM = 0.f;            // highest roof point above BaseM
 	FVector2f MinM = FVector2f(TNumericLimits<float>::Max());   // footprint of everything drawn below 2.5 m

@@ -34,6 +34,7 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder)
 import vehicle_states  # noqa: E402  (this folder: names, the split and the material rule)
+import wreck_look  # noqa: E402  (this folder: the wreck material's value, #633)
 
 FBX = os.environ.get("CONTENTION_VEHICLE_FBX", "D:/build/634/army")
 HANDOVER = os.environ.get("CONTENTION_VEHICLE_HANDOVER", "D:/build/assets-r13-army")
@@ -154,7 +155,7 @@ def add_motion(mat, x, y):
     mel.connect_material_property(to_world, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
 
 
-def pbr_material(name, textures, translucent=False):
+def pbr_material(name, textures, translucent=False, value=None):
     """Base colour is the atlas times the mesh's vertex colour (COLOR_0 of the hand-over, linear: the FBX holds it sRGB-encoded,
     hence the power 2.2): the soot, rust and wear of a burnt-out wreck are mostly in it, and the atlas alone draws the raw
     orange and blue charts (#634). Opaque ones also get the wheel and gun motion."""
@@ -179,6 +180,13 @@ def pbr_material(name, textures, translucent=False):
     tinted = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, -100)
     link(colour, "RGB", tinted, "A")
     link(linear, "", tinted, "B")
+    if value is not None:   # the wreck set (#633): darker, toward the Blender sheet
+        scale = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -600, -450)
+        level_rig.setp(scale, parameter_name=wreck_look.PARAMETER, default_value=value)
+        darker = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -250, -200)
+        link(tinted, "", darker, "A")
+        link(scale, "", darker, "B")
+        tinted = darker
     mel.connect_material_property(tinted, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
@@ -278,7 +286,7 @@ def main():
     MATERIALS = {}
     made = {name: make_textures(name, files) for name, files in sets.items()}
     for name, textures in made.items():
-        MATERIALS[name] = pbr_material(f"M_Vehicle_{name}", textures)
+        MATERIALS[name] = pbr_material(f"M_Vehicle_{name}", textures, value=wreck_look.WRECK_VALUE if name == "wreck" else None)
     MATERIALS["residue"] = pbr_material("M_Vehicle_residue", made["wreck"], translucent=True)
     MATERIALS["hidden"] = hidden_material("M_Vehicle_hidden")
     staged = []   # (staged mesh, final asset name, ring offset or None)
