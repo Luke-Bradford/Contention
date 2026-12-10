@@ -89,7 +89,7 @@ class _Builder:
             out[kind] = s
         return out
 
-    def finish(self, colour, samplers, opacity_mask=None):
+    def finish(self, colour, samplers, opacity_mask=None, nanite=False):
         mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
         mel.connect_material_property(samplers["orm"], "G", unreal.MaterialProperty.MP_ROUGHNESS)
         mel.connect_material_property(samplers["normal"], "", unreal.MaterialProperty.MP_NORMAL)
@@ -98,6 +98,9 @@ class _Builder:
             mel.connect_material_property(opacity_mask, "", unreal.MaterialProperty.MP_OPACITY_MASK)
         # Without this flag an instanced mesh draws the default material ("missing usage flag InstancedStaticMeshes" in the log).
         level_rig.setp(self.mat, used_with_instanced_static_meshes=True)
+        # A Nanite mesh draws the default material unless its material has this flag ("missing usage flag Nanite" in the log).
+        if nanite:
+            level_rig.setp(self.mat, used_with_nanite=True)
         mel.recompile_material(self.mat)
         eal.save_loaded_asset(self.mat)
         unreal.log(f"CONTENTION street override: {self.id} material rebuilt and saved")
@@ -129,7 +132,7 @@ def build_tree(asset_id, asset_tools):
     colour = b.node(unreal.MaterialExpressionMultiply, -500)
     b.link(s["base_color"], "RGB", colour, "A")
     b.link(light, "", colour, "B")
-    return b.finish(colour, s)
+    return b.finish(colour, s, nanite=street_overrides_plan.TREE_NANITE)
 
 
 def build_all(crater_half_m, tree_ids, asset_tools):
@@ -155,6 +158,14 @@ def dress_tree(comp, variant):
     if material is not None:
         comp.set_material(0, material)
     level_rig.setp(comp, **street_overrides_plan.TREE_FLAGS)
+    mesh = comp.get_editor_property("static_mesh")
+    settings = mesh.get_editor_property("nanite_settings")
+    if street_overrides_plan.TREE_NANITE != bool(settings.enabled):
+        mesh.modify(True)   # (setting a property does not dirty the package, and a clean one is not saved)
+        settings.enabled = street_overrides_plan.TREE_NANITE
+        mesh.set_editor_property("nanite_settings", settings)
+        if not unreal.EditorAssetLibrary.save_loaded_asset(mesh, only_if_is_dirty=False):
+            raise RuntimeError(f"cannot save {mesh.get_path_name()}")
 
 
 def apply_in_level():

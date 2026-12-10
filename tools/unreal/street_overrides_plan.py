@@ -19,6 +19,11 @@ TRUNK_DARK = 0.42
 # 150 m (#596). With the flag off the trees keep their own shading and their shadows; the ground round them is lit as open
 # ground. (Lumen's own scene, "affect_dynamic_indirect_lighting", was not the cause: A/B shots.)
 TREE_FLAGS = {"affect_distance_field_lighting": False}
+# The tree meshes are Nanite (#609), and their bark materials carry the usage flag for it (without the flag a Nanite mesh
+# draws the default material). Their 143 instances are 2.4 M triangles of twigs: as ordinary meshes, hidden from the RTS camera's
+# frame they gave 84 -> 97 fps, and their shadows alone were 10 of those. As Nanite meshes the frame is 87 fps by itself (84 before) and
+# 97 with the two renderer settings of Config/DefaultEngine.ini (those two alone: 85), so both are needed.
+TREE_NANITE = True
 
 
 def smooth(lo, hi, v):
