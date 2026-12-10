@@ -40,6 +40,7 @@ KERB_ALIGN_DEG = 25.0       # kerb pieces lie within this of the kerb's line (lo
 FLOOR = 0.2                 # the share kept where nothing was hit
 FULL_AT = 0.45              # the debris density (street_debris_plan.density, base 0) at which all are kept
 MAX_PIECES = 6000
+MAX_CANDIDATES = 200000     # candidates drawn before any is kept: a zone too large for this stops the plan at once
 KERB_STREET_YAW_DEG = 90.0  # the street runs north
 
 
@@ -94,6 +95,9 @@ def plan(zones, keep_out, damage, avoid=(), seed=6061):
     order and sorted id order; one is kept when its draw is under keep_share there and it is clear of every keep-out rectangle
     and every `avoid` circle (x, y, radius). PlanError when an input is not usable or more than MAX_PIECES are kept."""
     zones, keep_out, damage, avoid = check(zones, keep_out, damage, avoid)
+    candidates = sum(sum(counts_for(kind, (x1 - x0) * (y1 - y0)).values()) for kind, (x0, y0, x1, y1), _z in zones)
+    if candidates > MAX_CANDIDATES:
+        raise PlanError(f"{candidates} candidates: at most {MAX_CANDIDATES}")
     rng = random.Random(seed)
     out = []
     for kind, (x0, y0, x1, y1), z in zones:

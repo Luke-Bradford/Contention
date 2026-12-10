@@ -64,6 +64,7 @@ void AContentionSmokePlume::BeginPlay()
 		P.Wobble = R.FRandRange(0.f, 2.f * UE_PI);
 		P.Size = R.FRandRange(0.45f, 1.25f);
 		P.Gap = R.FRandRange(0.f, 1.f);
+		P.Lift = R.FRandRange(-1.f, 1.f);
 		Puffs.Add(P);
 	}
 	TArray<FTransform> Parked;
@@ -115,7 +116,7 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 		Pos += Wind * (DriftM * CmPerMetre * FMath::Pow(T, DriftPower));
 		Pos += Across * (Sway + P.Scatter.X * BaseCm * (1.f - T)) + Wind * (P.Scatter.Y * BaseCm * (1.f - T));
 		// A ragged column wanders: the scatter widens with height, so the ribbon breaks into clumps as it rises.
-		Pos += Across * (P.Scatter.X * TopCm * Rag * T * 0.9f) + FVector(0.f, 0.f, P.Scatter.Y * TopCm * Rag * T * 0.6f);
+		Pos += Across * (P.Scatter.X * TopCm * Rag * T * 0.9f) + FVector(0.f, 0.f, P.Lift * TopCm * Rag * T * 0.6f);
 
 		const float Rad = FMath::DegreesToRadians(P.Roll + P.Spin * Now);
 		const FVector X = Right * FMath::Cos(Rad) + Up * FMath::Sin(Rad);

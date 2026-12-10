@@ -86,6 +86,8 @@ class ClutterPlanTests(unittest.TestCase):
         with self.assertRaises(plan.PlanError):
             plan.plan([YARD], [], HIT, [(1.0, 1.0, -1.0)])
         with self.assertRaises(plan.PlanError):
+            plan.plan([("yard", (0.0, 0.0, 5000.0, 5000.0), 0.0)], [], HIT)   # too many candidates, stopped before drawing any
+        with self.assertRaises(plan.PlanError):
             plan.plan([("yard", (0.0, 0.0, 1000.0, 1000.0), 0.0)], [], [(500.0, 500.0, 9e9, 1.0)])
 
 

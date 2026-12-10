@@ -74,6 +74,7 @@ private:
 		int32 Cell;       // atlas cell 0-3
 		float Wobble;     // phase of the sideways sway
 		float Size;       // radius multiplier at full raggedness
+		float Lift;       // -1..1: vertical wander at full raggedness, drawn apart from Scatter
 		float Gap;        // 0-1: below the raggedness, the puff is thinned out (a gap in the column)
 	};
 

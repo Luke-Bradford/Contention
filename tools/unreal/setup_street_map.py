@@ -330,7 +330,6 @@ FOUGHT_YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
 # Ground they may not: the side street, and every building's footprint with a margin (the clutter is blown out of the flats
 # but does not lie in them; the footprints are BOXES' panel and plaster stand-ins, which the damage states share).
 FOUGHT_MARGIN = 2.0
-# The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
 # The round-eleven clutter (#606, street_clutter_plan.py): (kind, (x0, y0, x1, y1), z), sim metres. The yards, the pavements inside
 # by the kerb (past the kerb stones, to 0.2 m short of the pavement's outer edge) and the two outer lanes of the road (the
 # centre line is left passable).
@@ -339,6 +338,7 @@ CLUTTER_ZONES = ([("yard", rect, 0.0) for rect in FOUGHT_YARDS]
                     ("kerb", (ROAD_HALF + 0.3, _ROAD_S, ROAD_HALF + PAVE - 0.2, _ROAD_N), KERB)]
                  + [("road", (-(ROAD_HALF - 0.2), _ROAD_S, -1.0, _ROAD_N), ROAD_TOP),
                     ("road", (1.0, _ROAD_S, ROAD_HALF - 0.2, _ROAD_N), ROAD_TOP)])
+# The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
 FOUGHT_ROAD_CRATERS = [(1.5, 15.0, "crater_asphalt_360"), (-2.0, 72.0, "crater_asphalt_180")]
 # Cars (#543, street_roadside.py): (x, y, yaw_deg, body, state), yaw anticlockwise from east, the car facing +X at 0. Along the
 # kerbs the cars face the way the lane runs (east lane north, west lane south) and are parked or abandoned; the yards' are
