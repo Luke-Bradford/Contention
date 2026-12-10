@@ -142,9 +142,34 @@ struct WorldTestAccess {
     // Building damage (#295, buildings.md 19.13 "hook P"): add P damage points to building b for firer F and
     // weapon W through the same World::addBuildingDamage an HE impact uses. Called between steps, it acts as
     // an impact in step 5 of the next tick: the state changes only in that tick's damage step.
+    // `face` (default none) is the face the points also go to (destruction.md 8.1).
     static void addBuildingDamage(World& w, std::uint32_t b, std::int32_t points, std::uint32_t firer,
-                                  std::uint32_t weapon) {
-        w.addBuildingDamage(b, points, firer, weapon);
+                                  std::uint32_t weapon, std::uint32_t face = kNoFace) {
+        w.addBuildingDamage(b, points, firer, weapon, face);
+    }
+    // Faces (#614, destruction.md 15 "hooks"): `points` on face f of building b (F capped at max_points),
+    // D(b) untouched. Called between steps; the holed flag and the state follow in the next damage step.
+    static void addFacePoints(World& w, std::uint32_t b, std::uint32_t f, std::int32_t points) {
+        w.bldFace_[b][f] = std::min(w.bldFace_[b][f] + points, w.rules_->destruction.maxPoints);
+    }
+    static void setFallenHalf(World& w, std::uint32_t b, std::uint8_t half) { w.bldFallen_[b] = half; }
+    // A struck round of `weapon` on garrisoned man `target` from `shooter`'s position (the hit roll passes
+    // and the block roll strikes: p 1, block_chance 1; block_pen 99 so the round stops and nobody is hurt),
+    // through World::resolveShot. Called between steps; the points count in the next damage step.
+    static void strikeGarrison(World& w, std::uint32_t shooter, std::uint32_t target, std::uint32_t weapon) {
+        const Vec2 from = w.soldierPosition(shooter);
+        CoverEffect c = w.coverRow(target, cellOf(from), true);
+        c.blockChance = 1;
+        c.blockPen = 99;
+        w.resolveShot(shooter, target, weapon, Scalar(1), c, from);
+    }
+    // The cover row and HE exposure man i reads against a threat at cell `threat` (buildings.md 19.4,
+    // destruction.md 8.2).
+    static CoverEffect coverOf(const World& w, std::uint32_t i, CellXY threat) {
+        return w.coverRow(i, threat, true);
+    }
+    static Scalar heInsideOf(const World& w, std::uint32_t i) {
+        return w.heInside(w.slotBuilding_[i], {w.slotX_[i], w.slotY_[i]});
     }
     // Destruction (#612, destruction.md 15 "hooks"): P points on prop p through the capped add an impact
     // makes, and prop p set to state s as the destruction step does (rows, costs, stateTick = the current

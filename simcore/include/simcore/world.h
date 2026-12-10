@@ -433,7 +433,10 @@ enum class CombatEventType : std::uint8_t {
     // destruction step, in cell index order, or in the crush step (the cells of one crushing step in cell
     // index order, after those of the crushers before it). A Ground entry whose crater does not show (water,
     // a building cell, a cell that still has its feature) rises without an event: read it with cellState().
-    CellDamaged
+    CellDamaged,
+    // Destruction buildings (#614, destruction.md 8.2, 13): BuildingFaceHoled (`building`, `face`) once when
+    // a face's points first reach face_holed_points, in the building damage step.
+    BuildingFaceHoled
 };
 
 struct CombatEvent {
@@ -468,6 +471,7 @@ struct CombatEvent {
     std::int32_t propState = 0;
     DestructionClass cellClass = DestructionClass::Fence; // CellDamaged (with `cell`)
     std::int32_t cellState = 0;                           // CellDamaged
+    std::uint32_t face = 0; // BuildingFaceHoled (with `building`): the face index
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -779,6 +783,16 @@ class World {
     std::int32_t buildingDamage(std::uint32_t b) const { return bldDamage_[b]; }
     std::int32_t buildingStructure(std::uint32_t b) const { return bldSP_[b]; }
     bool isRuinCell(CellXY c) const;
+    // Faces (#614, destruction.md 8): buildingFaceCount(b) = the polygon's edges (buildingInfo(b).faces);
+    // buildingFacePoints(b, f) = F(b, f); buildingFaceHoled(b, f): F reached face_holed_points as of the last
+    // damage step; buildingFallenHalf(b): 0 none, 1 low half, 2 high half (kHalfLow / kHalfHigh, building.h),
+    // set when b reached state 3 and kept after the ruin. All 0 without the destruction rules.
+    std::uint32_t buildingFaceCount(std::uint32_t b) const {
+        return static_cast<std::uint32_t>(buildings_[b].faces.size());
+    }
+    std::int32_t buildingFacePoints(std::uint32_t b, std::uint32_t f) const { return bldFace_[b][f]; }
+    bool buildingFaceHoled(std::uint32_t b, std::uint32_t f) const { return bldFaceHoled_[b][f] != 0; }
+    std::uint8_t buildingFallenHalf(std::uint32_t b) const { return bldFallen_[b]; }
     std::uint32_t buildingOccupants(std::uint32_t b) const;
     std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
     // Destruction (#612, destruction.md 13), pure reads. Props p = 0 .. propCount() - 1 are the map's polygon
@@ -1174,14 +1188,25 @@ class World {
     // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
     // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
     bool damageOn() const { return buildings_.count() > 0 && rules_ && rules_->buildingDamage.enabled(); }
-    const CoverEffect& garrisonCover(std::uint32_t b) const;
-    Scalar heInside(std::uint32_t b) const;
+    // The row and exposure of man i's slot: b's state row, or state max(state, holed_state) when the face of
+    // his slot cell is holed (destruction.md 8.2).
+    const CoverEffect& garrisonCover(std::uint32_t b, CellXY slotCell) const;
+    Scalar heInside(std::uint32_t b, CellXY slotCell) const;
+    std::size_t rowState(std::uint32_t b, CellXY slotCell) const;
     void initBuildingDamage(); // construction: SP, states 0, the battle file's damage (19.10)
     std::int32_t stateFor(std::uint32_t b, std::int32_t damage) const; // 19.3: the highest k reached
     void setBuildingState(std::uint32_t b, std::int32_t s);            // state, floors, capacity; ruin cells
-    // 19.3: D(b) += points (capped at SP) and lastDamager(b) = (firer, weapon), if b is not ruined. The one
-    // path for impacts (blast) and the test hook.
-    void addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon);
+    // 19.3: D(b) += points (capped at SP) and lastDamager(b) = (firer, weapon), if b is not ruined and
+    // points > 0; and, with a face (destruction.md 8.1), F(b, face) += points (capped at max_points). The one
+    // path for impacts (blast), struck rounds on a garrison and the test hook.
+    void addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon,
+                           std::uint32_t face = kNoFace);
+    // destruction.md 3.2: matrix[weapon].building, 0 without the destruction rules.
+    std::int32_t buildingPointsOf(std::uint32_t weapon) const;
+    // destruction.md 8.3: the half of b that falls when it reaches state 3 (more face points; a tie the low
+    // half).
+    std::uint8_t chooseFallenHalf(std::uint32_t b) const;
+    bool facesOn() const { return facesOn_; }
     void updateBuildingDamage();      // 19.5, end of step 6
     void ruinSquads(std::uint32_t b); // 19.6: slots cleared, squads of b out
     // Victory (#128, scenarios.md 6, steps 9-11): points, tickets, end check, after movement and the tick
@@ -1355,11 +1380,17 @@ class World {
     // and bldState_ are state, hashed unconditionally. bldSP_, bldFloors_ and bldCapacity_ (the current
     // state's) are derived from static data and the state. lastFirer_/lastWeapon_ are lastDamager(b): set by
     // this tick's impacts, read and reset (kNoSoldier / kNoWeapon) by the damage step, so never set between
-    // steps. structurePerHit_[weapon] is building_damage.structure_per_hit by weapon index (resolved once).
+    // steps. Faces (#614, destruction.md 8): facesOn_ = the destruction rules are loaded and there are
+    // damageable buildings; then bldFace_[b][f] = F(b, f) and bldFallen_[b] (kHalf*) are state (hashed,
+    // saved), and bldFaceHoled_[b][f] = F reached face_holed_points as of the last damage step (derived:
+    // rebuilt on load).
     std::vector<std::int32_t> bldDamage_, bldState_;
     std::vector<std::int32_t> bldSP_, bldFloors_, bldCapacity_;
     std::vector<std::uint32_t> lastFirer_, lastWeapon_;
-    std::vector<std::int32_t> structurePerHit_;
+    bool facesOn_ = false;
+    std::vector<std::vector<std::int32_t>> bldFace_;
+    std::vector<std::vector<std::uint8_t>> bldFaceHoled_;
+    std::vector<std::uint8_t> bldFallen_;
     // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
     // WorldConfig::grid (config_.grid then points here), so a ruin can change its cells (19.6-19.7) and a
     // charge can open a gap (engineers.md 7). Heap-held so its address survives a move of

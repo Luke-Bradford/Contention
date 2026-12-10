@@ -295,7 +295,8 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
     const Scalar f = d <= w.innerM ? Scalar(1) : (w.outerM - d) / (w.outerM - w.innerM);
     if (inside(j)) { // buildings.md 19.4: inside, the exposure of his building's current state
         const GarrisonRules& g = rules_->garrison;
-        return f * (burstInHisBuilding(j, cellOf(at)) ? heInside(slotBuilding_[j]) : g.heExposureOutside);
+        return f * (burstInHisBuilding(j, cellOf(at)) ? heInside(slotBuilding_[j], {slotX_[j], slotY_[j]})
+                                                      : g.heExposureOutside);
     }
     const HeRules& he = rules_->he;
     Scalar posture = he.exposureHalted;
@@ -318,16 +319,17 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
 // - Suppression (5.3) to every suppressible soldier inside supp_radius_m, lastThreat = `threat`.
 // Damage and suppression are pending until the apply step, as for shots.
 // - Building damage (buildings.md 19.3, #295): a burst whose cell is a cell of building b adds
-//   structure_per_hit[weapon] points to D(b) (no draw); the state changes only in the damage step, so this
-//   tick's exposures above read the state the building had at the start of the tick.
+//   matrix[weapon].building points to D(b) and to the face nearest I (no draw); the state changes only in the
+//   damage step, so this tick's exposures above read the state the building had at the start of the tick.
 void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
     const WeaponDef& wd = config_.data->weapons[weapon];
     const CellXY atCell = cellOf(at);
     addPropImpact(weapon, w, at); // destruction.md 3.3: the props near the burst (no draw)
     addCellImpact(weapon, at);    // and the cells: lines, woods, ground (#613)
+    // destruction.md 3.3: the building takes matrix[W].building, and the face nearest I gets the same (8.1).
     if (damageOn())
         if (const std::optional<std::uint32_t> b = buildingAt(atCell))
-            addBuildingDamage(*b, structurePerHit_[weapon], firer, weapon);
+            addBuildingDamage(*b, buildingPointsOf(weapon), firer, weapon, nearestFace(buildings_[*b], at));
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
         if (hp_[j] <= 0 || aboard(j)) continue; // transport.md 6: a passenger is never hit or suppressed
         const ClassSight& cs = rules_->classSight(classOf(j));

@@ -11,7 +11,72 @@ namespace simcore {
 
 namespace {
 constexpr CellXY kFour[] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}; // E, W, N, S
+
+// Squared distance from p to the segment a-b (a zero-length segment is the point a).
+Scalar segmentDistSq(Vec2 p, Vec2 a, Vec2 b) {
+    const Vec2 ab = b - a;
+    const Scalar len2 = lengthSq(ab);
+    Scalar t = 0;
+    if (len2 > 0) {
+        t = ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / len2;
+        t = std::clamp(t, Scalar(0), Scalar(1));
+    }
+    return lengthSq(p - (a + ab * t));
+}
+
+// destruction.md 8.1, 8.3: the faces (polygon edges in file order; a closing vertex equal to the first adds
+// no zero-length face), then per facade cell its face, then the half of every face midpoint and facade cell.
+void buildFaces(BuildingInfo& info, const std::vector<MapPoint>& polygon) {
+    std::size_t n = polygon.size();
+    if (n > 1 && polygon.front() == polygon.back()) --n;
+    if (n < 2) return;
+    for (std::size_t f = 0; f < n; ++f) {
+        const MapPoint& a = polygon[f];
+        const MapPoint& b = polygon[(f + 1) % n];
+        info.faces.push_back({{Scalar(a.x), Scalar(a.y)}, {Scalar(b.x), Scalar(b.y)}});
+    }
+    std::int64_t x0 = polygon[0].x, x1 = x0, y0 = polygon[0].y, y1 = y0;
+    for (std::size_t k = 1; k < n; ++k) {
+        x0 = std::min(x0, polygon[k].x);
+        x1 = std::max(x1, polygon[k].x);
+        y0 = std::min(y0, polygon[k].y);
+        y1 = std::max(y1, polygon[k].y);
+    }
+    const bool splitY = x1 - x0 >= y1 - y0; // width >= height: the split line is y = (ymin + ymax) / 2
+    const Scalar mid = splitY ? Scalar(y0 + y1) / 2 : Scalar(x0 + x1) / 2;
+    const auto halfOf = [&](Vec2 p) {
+        const Scalar v = splitY ? p.y : p.x;
+        return v < mid ? kHalfLow : (v > mid ? kHalfHigh : kHalfNeither);
+    };
+    for (const BuildingFace& face : info.faces)
+        info.faceHalf.push_back(halfOf((face.a + face.b) * Scalar(0.5)));
+    for (const CellXY c : info.facade) {
+        const Vec2 centre{Scalar(2 * c.x + 1), Scalar(2 * c.y + 1)};
+        info.facadeFace.push_back(nearestFace(info, centre));
+        info.facadeHalf.push_back(halfOf(centre));
+    }
+}
 } // namespace
+
+std::uint32_t nearestFace(const BuildingInfo& info, Vec2 p) {
+    std::uint32_t best = kNoFace;
+    Scalar bestSq = 0;
+    for (std::uint32_t f = 0; f < info.faces.size(); ++f) {
+        const Scalar d = segmentDistSq(p, info.faces[f].a, info.faces[f].b);
+        if (best == kNoFace || d < bestSq) { // a tie keeps the lower index
+            best = f;
+            bestSq = d;
+        }
+    }
+    return best;
+}
+
+std::uint32_t faceOfFacadeCell(const BuildingInfo& info, CellXY c) {
+    const auto it = std::lower_bound(info.facade.begin(), info.facade.end(), c,
+                                     [](CellXY a, CellXY z) { return a.y != z.y ? a.y < z.y : a.x < z.x; });
+    if (it == info.facade.end() || it->x != c.x || it->y != c.y || info.facadeFace.empty()) return kNoFace;
+    return info.facadeFace[std::size_t(it - info.facade.begin())];
+}
 
 BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, const GameplayGrid& grid,
                                    const GarrisonRules* rules) {
@@ -73,6 +138,7 @@ BuildingTable BuildingTable::build(const std::vector<MapBuilding>& buildings, co
         std::sort(info.doors.begin(), info.doors.end(),
                   [](CellXY a, CellXY c) { return a.y != c.y ? a.y < c.y : a.x < c.x; });
         info.doors.erase(std::unique(info.doors.begin(), info.doors.end()), info.doors.end());
+        buildFaces(info, buildings[b].polygon);
     }
     return t;
 }

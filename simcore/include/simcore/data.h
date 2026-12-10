@@ -358,8 +358,7 @@ struct BuildingStateRule {
 
 struct BuildingDamageRules {
     std::int32_t pointsPerCellFloor = 0;
-    // weapon id -> damage points per HE impact (19.3), file order; the World resolves ids to weapon indices.
-    std::vector<std::pair<std::string, std::int32_t>> structurePerHit;
+    // The points a weapon adds are destruction.matrix[weapon].building (destruction.md 3.2, #614).
     // Empty in tables built by hand without the block: buildings are then indestructible (as before #295).
     std::vector<BuildingStateRule> states;
     // ruin (19.7): the sight row is also CombatRules::features[Feature::Ruin]; movement multipliers by
@@ -443,7 +442,6 @@ struct BreachRules {
     Scalar reachM = 0, placeS = 0, fuseS = 0, giveUpS = 0, standoffM = 0;
     std::int32_t gapHalfCells = 0;
     Scalar innerM = 0, outerM = 0, suppRadiusM = 0, vehicleHitM = 0;
-    std::int32_t buildingPoints = 0;
 };
 
 // Anti-tank missiles in flight (combat_rules.json -> missiles, docs/design/vehicles.md 10.5-10.6; #384).

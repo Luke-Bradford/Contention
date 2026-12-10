@@ -75,6 +75,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_data.cpp
         tests/test_delegation.cpp
         tests/test_destruction.cpp
+        tests/test_destruction_buildings.cpp
         tests/test_destruction_cells.cpp
         tests/test_grid.cpp
         tests/test_indirect.cpp

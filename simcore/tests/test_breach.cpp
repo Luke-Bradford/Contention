@@ -41,7 +41,7 @@ namespace {
 // The shipped data plus test_dummy: one unarmed infantry soldier with 1,000,000 hp (a target that survives
 // every trial; its class, posture and cover are a generic soldier's). `breach` false drops the breach block,
 // which is the data as it was before #448.
-DataTables makeTables(bool breach) {
+DataTables makeTables(bool breach, bool destruction = false) {
     DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
     DataTables d = r.tables;
@@ -56,12 +56,19 @@ DataTables makeTables(bool breach) {
     // rules a charge also leaves a crater (breach_charge ground 8) and every World owns its grid. The two
     // together are tested in test_destruction_cells.cpp ("T-DESTR-9: a breach charge is accepted on a damaged
     // wall").
-    d.combat->destruction = {};
+    // A building takes its points from destruction.matrix[W].building (#614): the building tests keep the
+    // block.
+    if (!destruction) d.combat->destruction = {};
     return d;
 }
 
 const DataTables& tables() {
     static const DataTables t = makeTables(true);
+    return t;
+}
+
+const DataTables& buildingTables() {
+    static const DataTables t = makeTables(true, true);
     return t;
 }
 
@@ -273,10 +280,9 @@ TEST_CASE("breach: combat_rules.json breach loads, joins the content hash, and h
     CHECK(b.outerM == doctest::Approx(8.0));
     CHECK(b.suppRadiusM == doctest::Approx(25.0));
     CHECK(b.vehicleHitM == doctest::Approx(1.0));
-    CHECK(b.buildingPoints == 30);
     CHECK(r.tables.combat->he.notYet.empty()); // engineers.md 2.1: the charge has its rules now
     const std::uint64_t h = r.tables.contentHash();
-    for (int k = 0; k < 14; ++k) {
+    for (int k = 0; k < 13; ++k) {
         DataTables d = r.tables;
         BreachRules& e = d.combat->breach;
         const std::array<Scalar*, 9> numbers{&e.reachM,  &e.placeS,      &e.fuseS,
@@ -285,9 +291,8 @@ TEST_CASE("breach: combat_rules.json breach loads, joins the content hash, and h
         if (k < 9) *numbers[std::size_t(k)] += 1;
         if (k == 9) e.charges = 4;
         if (k == 10) e.gapHalfCells = 2;
-        if (k == 11) e.buildingPoints = 31;
-        if (k == 12) e.weapon = "mortar_81";
-        if (k == 13) e = {};
+        if (k == 11) e.weapon = "mortar_81";
+        if (k == 12) e = {};
         CAPTURE(k);
         CHECK(d.contentHash() != h);
     }
@@ -321,8 +326,7 @@ TEST_CASE("breach: a bad breach block is refused at load; no block at all is fin
     CHECK_FALSE(load(swap("\"gap_half_cells\": 1", "\"gap_half_cells\": 4")).ok());
     CHECK_FALSE(load(swap("\"outer_m\": 8.0", "\"outer_m\": 0")).ok());
     CHECK_FALSE(load(swap("\"inner_m\": 2.0", "\"inner_m\": 8.0")).ok()); // inner < outer
-    CHECK_FALSE(load(swap("\"building_points\": 30", "\"building_points\": 1001")).ok());
-    CHECK_FALSE(load(swap("\"fuse_s\": 15.0,", "")).ok()); // a key missing
+    CHECK_FALSE(load(swap("\"fuse_s\": 15.0,", "")).ok());                // a key missing
     CHECK_FALSE(load(swap("\"weapon\": \"breach_charge\"", "\"weapon\": 3")).ok());
     CHECK_FALSE(load(swap("\"breach\": {", "\"breach\": 1, \"x\": {")).ok());
     // The destruction block names the breach weapon in splash_cells (destruction.md 3.1), so it goes too.
@@ -893,11 +897,12 @@ TEST_CASE("T-ENG-9: the gap's shape") {
 }
 
 TEST_CASE("T-ENG-10: a charge on a building") {
-    SUBCASE("the order, the blast, 30 points, no gap") {
+    SUBCASE("the order, the blast, 60 points (matrix), no gap") {
         // A wall cell diagonal to A = (55, 55): a charge on a wall there would take it; one on a house
         // blows no gap, so it stands.
-        auto r =
-            rig({.dress = [](GameplayGrid& g) { g.setFeature(54, 56, Feature::Wall); }, .building = true});
+        auto r = rig({.dress = [](GameplayGrid& g) { g.setFeature(54, 56, Feature::Wall); },
+                      .building = true,
+                      .data = &buildingTables()});
         World& w = *r->world;
         const std::uint32_t man = dummy(w, 1, {111, 111});
         WorldTestAccess::takeSlot(w, man, 0, {55, 55}, 1);
@@ -928,16 +933,16 @@ TEST_CASE("T-ENG-10: a charge on a building") {
         CHECK(tr.breached == kNeverTick);
         CHECK(w.breaches().empty());
         CHECK(w.grid()->contentHash() == gridBefore);
-        CHECK(w.buildingDamage(0) == 30);
-        CHECK(w.buildingState(0) == 1);
-        CHECK(damaged == std::vector<std::pair<std::uint32_t, std::int32_t>>{{0, 1}});
+        CHECK(w.buildingDamage(0) == 60); // destruction.md 3.2: breach_charge.building 60 (was 30 in #448)
+        CHECK(w.buildingState(0) == 2);
+        CHECK(damaged == std::vector<std::pair<std::uint32_t, std::int32_t>>{{0, 2}});
         CHECK(damagedAt == tr.blast);
         REQUIRE(w.charges().empty());
-        // A second charge (hook): D 60, state 2.
+        // A second charge (hook): D 120 = SP, state 4 (state 3 skipped, destruction.md 8.5).
         WorldTestAccess::setCharge(w, {55, 55}, tr.placer);
         w.step();
-        CHECK(w.buildingDamage(0) == 60);
-        CHECK(w.buildingState(0) == 2);
+        CHECK(w.buildingDamage(0) == 120);
+        CHECK(w.buildingState(0) == 4);
     }
     SUBCASE("a corner: the placing cell nearest the centroid's cell") {
         auto r = rig({.dress = nullptr, .building = true});

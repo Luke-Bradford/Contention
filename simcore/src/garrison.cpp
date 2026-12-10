@@ -40,7 +40,9 @@ Vec2 centreOf(CellXY c) {
 // apply to him (the walls are already in his row). Needs combat rules: every caller runs only with rules_
 // set (fire, near-miss and recovery are inside `if (rules_)` paths; blast needs the he rules).
 const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
-    if (inside(i)) return garrisonCover(slotBuilding_[i]); // 19.4: the row of b's current state
+    if (inside(
+            i)) // 19.4: the row of b's current state; 8.2: a holed face reads state max(state, holed_state)
+        return garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]});
     const CoverClass c =
         coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(i)), threat, usesCover).cover;
     return rules_->cover[static_cast<std::size_t>(c)];
@@ -212,9 +214,13 @@ void World::leaveSlot(std::uint32_t i) {
 void World::buildSlotOrder(std::uint32_t b, CellXY qc) {
     const BuildingInfo& info = buildings_[b];
     slotOrder_.clear();
-    for (const CellXY c : info.facade)
+    // destruction.md 8.3: no slots on a facade cell strictly in the half that fell.
+    const std::uint8_t fallen = bldFallen_.empty() ? std::uint8_t(0) : bldFallen_[b];
+    for (std::size_t k = 0; k < info.facade.size(); ++k) {
+        if (fallen != 0 && k < info.facadeHalf.size() && info.facadeHalf[k] == fallen) continue;
         for (std::int32_t f = 0; f < bldFloors_[b]; ++f)
-            slotOrder_.push_back({c, f});
+            slotOrder_.push_back({info.facade[k], f});
+    }
     std::sort(slotOrder_.begin(), slotOrder_.end(), [&](const SlotRef& a, const SlotRef& z) {
         const std::int64_t da = cellDistSq(a.cell, qc), dz = cellDistSq(z.cell, qc);
         if (da != dz) return da < dz;
@@ -459,16 +465,33 @@ bool World::isRuinCell(CellXY c) const {
 
 // 19.4: states[s].cover / he_inside if present, else the garrison rows. Without building damage every
 // building stays in state 0, whose row has neither.
-const CoverEffect& World::garrisonCover(std::uint32_t b) const {
+// destruction.md 8.2: a man on a slot of a facade cell of a holed face reads the row of state max(state(b),
+// holed_state), the others the row of state(b). The holed flag is the damage step's, so a face reaches it the
+// tick after its points arrive.
+std::size_t World::rowState(std::uint32_t b, CellXY slotCell) const {
+    auto s = std::size_t(bldState_[b]);
+    if (facesOn_) {
+        const std::uint32_t f = faceOfFacadeCell(buildings_[b], slotCell);
+        if (f != kNoFace && bldFaceHoled_[b][f]) s = std::max(s, std::size_t(rules_->destruction.holedState));
+    }
+    return s;
+}
+
+const CoverEffect& World::garrisonCover(std::uint32_t b, CellXY slotCell) const {
     if (damageOn())
-        if (const auto& row = rules_->buildingDamage.state(std::size_t(bldState_[b])).cover) return *row;
+        if (const auto& row = rules_->buildingDamage.state(rowState(b, slotCell)).cover) return *row;
     return rules_->garrison.cover;
 }
 
-Scalar World::heInside(std::uint32_t b) const {
+Scalar World::heInside(std::uint32_t b, CellXY slotCell) const {
     if (damageOn())
-        if (const auto& v = rules_->buildingDamage.state(std::size_t(bldState_[b])).heInside) return *v;
+        if (const auto& v = rules_->buildingDamage.state(rowState(b, slotCell)).heInside) return *v;
     return rules_->garrison.heExposureInside;
+}
+
+std::int32_t World::buildingPointsOf(std::uint32_t weapon) const {
+    if (weapon >= destrMatrix_.size()) return 0;
+    return destrMatrix_[weapon][static_cast<std::size_t>(DestructionClass::Building)];
 }
 
 // Construction: every building intact with its static floors and capacity; with building damage, SP(b) =
@@ -483,20 +506,20 @@ void World::initBuildingDamage() {
     bldCapacity_.resize(n);
     lastFirer_.assign(n, kNoSoldier);
     lastWeapon_.assign(n, kNoWeapon);
+    bldFace_.assign(n, {});
+    bldFaceHoled_.assign(n, {});
+    bldFallen_.assign(n, 0);
     for (std::uint32_t b = 0; b < n; ++b) {
         bldFloors_[b] = buildings_[b].floors;
         bldCapacity_[b] = buildings_[b].capacity;
+        bldFace_[b].assign(buildings_[b].faces.size(), 0);
+        bldFaceHoled_[b].assign(buildings_[b].faces.size(), 0);
     }
     if (!damageOn()) return;
     const BuildingDamageRules& d = rules_->buildingDamage;
-    structurePerHit_.assign(config_.data->weapons.size(), 0);
-    // The first entry for an id wins; an id the weapons table does not have is the validator's error.
-    std::vector<std::uint8_t> seen(config_.data->weapons.size(), 0);
-    for (const auto& [id, points] : d.structurePerHit)
-        if (const auto w = config_.data->weaponIndex(id); w && !seen[*w]) {
-            seen[*w] = 1;
-            structurePerHit_[*w] = points;
-        }
+    // Faces: the matrix is the source of the points (initDestruction ran before this), so with no matrix
+    // there are no building points and no faces to keep.
+    facesOn_ = !destrMatrix_.empty();
     ruinTerrain_ = config_.data->terrain;
     ruinTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
     // The cell rules rebuild costs too (destruction_cells.cpp settleCell, breach gaps): one rule set for
@@ -514,6 +537,9 @@ void World::initBuildingDamage() {
         if (config_.buildingDamage && b < config_.buildingDamage->size()) {
             bldDamage_[b] = std::clamp((*config_.buildingDamage)[b], 0, bldSP_[b]);
             setBuildingState(b, stateFor(b, bldDamage_[b]));
+            // destruction.md 12.1: loaded in state 3, no face has points, so the low half has fallen.
+            if (facesOn_ && bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::PartialCollapse))
+                bldFallen_[b] = kHalfLow;
         }
     }
 }
@@ -553,13 +579,28 @@ void World::setBuildingState(std::uint32_t b, std::int32_t s) {
     bldCapacity_[b] = static_cast<std::int32_t>(std::min<std::int64_t>(g.maxCapacity, room));
 }
 
-void World::addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer,
-                              std::uint32_t weapon) {
-    if (bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined)) return;
+void World::addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon,
+                              std::uint32_t face) {
+    if (points <= 0 || bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined)) return;
+    if (facesOn_ && face != kNoFace && face < bldFace_[b].size())
+        bldFace_[b][face] = static_cast<std::int32_t>(
+            std::min<std::int64_t>(rules_->destruction.maxPoints, std::int64_t(bldFace_[b][face]) + points));
     bldDamage_[b] =
         static_cast<std::int32_t>(std::min<std::int64_t>(bldSP_[b], std::int64_t(bldDamage_[b]) + points));
     lastFirer_[b] = firer;
     lastWeapon_[b] = weapon;
+}
+
+// 8.3: the half whose faces (by midpoint; a midpoint on the split line is neither) hold more points; a tie
+// the low half.
+std::uint8_t World::chooseFallenHalf(std::uint32_t b) const {
+    std::int64_t low = 0, high = 0;
+    const BuildingInfo& info = buildings_[b];
+    for (std::size_t f = 0; f < bldFace_[b].size() && f < info.faceHalf.size(); ++f) {
+        if (info.faceHalf[f] == kHalfLow) low += bldFace_[b][f];
+        if (info.faceHalf[f] == kHalfHigh) high += bldFace_[b][f];
+    }
+    return high > low ? kHalfHigh : kHalfLow;
 }
 
 // 19.5, buildings in index order, for each whose damage reached a higher state this tick: the event, the
@@ -570,6 +611,14 @@ void World::updateBuildingDamage() {
     const BuildingDamageRules& d = rules_->buildingDamage;
     const std::size_t n = posX_.size();
     for (std::uint32_t b = 0; b < buildings_.count(); ++b) {
+        // destruction.md 8.2: a face that reached face_holed_points is holed from now on (faces in index
+        // order).
+        if (facesOn_ && rules_->destruction.faceHoledPoints > 0)
+            for (std::uint32_t f = 0; f < bldFace_[b].size(); ++f)
+                if (!bldFaceHoled_[b][f] && bldFace_[b][f] >= rules_->destruction.faceHoledPoints) {
+                    bldFaceHoled_[b][f] = 1;
+                    events_.push_back({.type = CombatEventType::BuildingFaceHoled, .building = b, .face = f});
+                }
         const std::int32_t s = stateFor(b, bldDamage_[b]);
         if (s <= bldState_[b]) {
             lastFirer_[b] = kNoSoldier;
@@ -605,6 +654,9 @@ void World::updateBuildingDamage() {
                     lastSuppressedTick_[j] = tick_;
                 }
         setBuildingState(b, s);
+        // destruction.md 8.3: on reaching state 3, the half with more face points falls.
+        if (facesOn_ && s == static_cast<std::int32_t>(BuildingDamageState::PartialCollapse))
+            bldFallen_[b] = chooseFallenHalf(b);
         if (s == static_cast<std::int32_t>(BuildingDamageState::Ruined)) {
             ruinSquads(b); // 5. the ruin (19.6)
         } else {

@@ -1655,8 +1655,8 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     }
     // building_damage (#295, buildings.md 19.2). The schema's ranges and shape are checked here too: the
     // World multiplies and divides by these numbers, rolls against the chances and indexes states by number.
-    // The cross-checks (structure_per_hit keys are he.weapons keys, every map's facade >= capacity) are the
-    // validator's (19.15).
+    // The cross-checks (every map's facade >= capacity) are the validator's (19.15). An old file's
+    // structure_per_hit key is not read (the matrix is the source, #614).
     if (const JsonValue* bd = r.object(*doc, "building_damage", "")) {
         BuildingDamageRules& d = c.buildingDamage;
         constexpr std::string_view p = "building_damage";
@@ -1667,15 +1667,6 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         };
         d.pointsPerCellFloor = r.integer(*bd, "points_per_cell_floor", p);
         range("building_damage.points_per_cell_floor", Scalar(d.pointsPerCellFloor), 1, 100);
-        if (const JsonValue* sp = r.object(*bd, "structure_per_hit", p)) {
-            if (sp->members.empty())
-                r.fail("building_damage.structure_per_hit", "must have at least one entry");
-            for (const auto& [id, v] : sp->members) {
-                const std::int32_t points = r.integer(*sp, id, "building_damage.structure_per_hit");
-                range("building_damage.structure_per_hit." + id, Scalar(points), 0, 1000);
-                d.structurePerHit.emplace_back(id, points);
-            }
-        }
         static constexpr std::string_view kStateIds[] = {"intact", "light", "structural", "partial_collapse",
                                                          "ruined"};
         static_assert(std::size(kStateIds) == kBuildingDamageStateCount);
@@ -1944,7 +1935,6 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
             b.outerM = number("outer_m", 0, 1000, true, "above 0 and at most 1000");
             b.suppRadiusM = number("supp_radius_m", 0, 1000, false, "between 0 and 1000");
             b.vehicleHitM = number("vehicle_hit_m", 0, 1000, false, "between 0 and 1000");
-            b.buildingPoints = integer("building_points", 0, 1000, "0 and 1000");
             // The blast's falloff divides by outer_m - inner_m (indirect-fire.md 5.1).
             if (!(b.innerM < b.outerM)) r.fail("breach.inner_m", "must be below outer_m");
         }
@@ -2373,11 +2363,6 @@ std::uint64_t DataTables::contentHash() const {
         // above).
         const BuildingDamageRules& bd = c.buildingDamage;
         h.add(bd.pointsPerCellFloor);
-        h.add(static_cast<std::uint64_t>(bd.structurePerHit.size()));
-        for (const auto& [id, points] : bd.structurePerHit) {
-            hashString(h, id);
-            h.add(points);
-        }
         h.add(static_cast<std::uint64_t>(bd.states.size()));
         for (const BuildingStateRule& e : bd.states) {
             for (std::int32_t v : {e.minPct, e.floorsLost, e.floorsCap, e.capacityPct, e.collapseSupp})
@@ -2421,7 +2406,7 @@ std::uint64_t DataTables::contentHash() const {
         // they hash exactly as they did before the block existed.
         if (const BreachRules& b = c.breach; b.enabled) {
             hashString(h, b.weapon);
-            for (std::int32_t v : {b.charges, b.gapHalfCells, b.buildingPoints})
+            for (std::int32_t v : {b.charges, b.gapHalfCells})
                 h.add(v);
             for (Scalar v : {b.reachM, b.placeS, b.fuseS, b.giveUpS, b.standoffM, b.innerM, b.outerM,
                              b.suppRadiusM, b.vehicleHitM})
