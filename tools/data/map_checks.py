@@ -678,6 +678,65 @@ def prop_state_errors(m: dict, where: str, doc: dict) -> list[str]:
     return errors
 
 
+MAX_TREES = 1024                           # #617: lone trees per map
+TREE_BANNED_TERRAIN = ("water", "road", "track", "forest")
+
+
+def tree_map_errors(m: dict, folder: str, d: dict | None) -> list[str]:
+    """Lone trees (#617, destruction.md) on one schema-valid map with a `trees` array; `d` is its schema-valid
+    dressing.json, or None when the map has none. Each tree: an id unique among trees and not a terrain,
+    relief or feature id; `at` inside the map; an asset of dressing.json with crown_radius_m (a tree asset),
+    and height_m inside that asset's height_m range; its cell (x div 2, y div 2) is not a feature cell (gaps
+    cut) or water, road, track or forest terrain, and holds no other tree. At most MAX_TREES trees."""
+    trees = m.get("trees")
+    if not trees:
+        return []
+    where = f"maps/{folder}/map.json"
+    if d is None:
+        return [f"{where}: {len(trees)} trees name assets, but there is no dressing.json"]
+    errors: list[str] = []
+    if len(trees) > MAX_TREES:
+        errors.append(f"{where}: {len(trees)} trees, at most {MAX_TREES}")
+    other_ids = {e["id"] for key in ("terrain", "relief", "features") for e in m.get(key, [])}
+    size = m["size_m"]
+    terrain = terrain_lookup(m)
+    owners: dict[Cell, str] = {}
+    for f, cells in feature_cells(m, terrain):
+        for c in cells:
+            owners.setdefault(c, f["id"])
+    seen: dict[str, int] = {}
+    placed: dict[Cell, str] = {}
+    for t in trees:
+        label = f"{where}: tree '{t['id']}'"
+        seen[t["id"]] = seen.get(t["id"], 0) + 1
+        if seen[t["id"]] == 2:
+            errors.append(f"{label}: id appears more than once among trees")
+        if t["id"] in other_ids:
+            errors.append(f"{label}: id is also a terrain, relief or feature id")
+        x, y = t["at"]
+        if not (0 <= x < size and 0 <= y < size):
+            errors.append(f"{label}: at ({x}, {y}) is outside [0, {size})")
+            continue
+        a = d["assets"].get(t["asset"])
+        if a is None or "crown_radius_m" not in a:
+            errors.append(f"{label}: asset '{t['asset']}' is not a tree asset of dressing.json (needs crown_radius_m)")
+        else:
+            lo, hi = a["height_m"]
+            if not lo <= t["height_m"] <= hi:
+                errors.append(f"{label}: height_m {t['height_m']} is outside asset '{t['asset']}' height_m [{lo}, {hi}]")
+        c = (int(x // 2), int(y // 2))
+        if c in owners:
+            errors.append(f"{label}: cell {c} is a cell of feature '{owners[c]}'")
+        cls = terrain(c)
+        if cls in TREE_BANNED_TERRAIN:
+            errors.append(f"{label}: cell {c} is {cls} terrain")
+        if c in placed:
+            errors.append(f"{label}: cell {c} already holds tree '{placed[c]}'")
+        else:
+            placed[c] = t["id"]
+    return errors
+
+
 def destruction_map_errors(m: dict, folder: str, doc: dict) -> list[str]:
     """destruction.md §17 item 1 (#611) on one schema-valid map: each building keeps at least its state-3
     capacity in facade cells outside either half (§8.3), and the map stays within the prop and line caps.
