@@ -40,9 +40,8 @@ Vec2 centreOf(CellXY c) {
 // apply to him (the walls are already in his row). Needs combat rules: every caller runs only with rules_
 // set (fire, near-miss and recovery are inside `if (rules_)` paths; blast needs the he rules).
 const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
-    if (inside(
-            i)) // 19.4: the row of b's current state; 8.2: a holed face reads state max(state, holed_state)
-        return garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]});
+    // 19.4: the row of b's current state; 8.2: a holed face reads state max(state, holed_state).
+    if (inside(i)) return garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]});
     const CoverClass c =
         coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(i)), threat, usesCover).cover;
     return rules_->cover[static_cast<std::size_t>(c)];
@@ -221,6 +220,13 @@ void World::buildSlotOrder(std::uint32_t b, CellXY qc) {
         for (std::int32_t f = 0; f < bldFloors_[b]; ++f)
             slotOrder_.push_back({info.facade[k], f});
     }
+    // The validator (destruction.md 17, #611) keeps standing facade cells in every half for the state-3
+    // slots; a hand-built building that fails it keeps all its slots rather than none (capacity > 0, no
+    // slot).
+    if (slotOrder_.empty() && fallen != 0)
+        for (const CellXY c : info.facade)
+            for (std::int32_t f = 0; f < bldFloors_[b]; ++f)
+                slotOrder_.push_back({c, f});
     std::sort(slotOrder_.begin(), slotOrder_.end(), [&](const SlotRef& a, const SlotRef& z) {
         const std::int64_t da = cellDistSq(a.cell, qc), dz = cellDistSq(z.cell, qc);
         if (da != dz) return da < dz;

@@ -953,15 +953,16 @@ bool World::readSnapshot(SnapshotReader& in) {
             const std::size_t nFaces = in.count(4);
             if (!in.require(nFaces == bldFace_[b].size())) return false;
             for (std::size_t f = 0; f < nFaces; ++f) {
-                bldFace_[b][f] = in.i32();
-                in.require(bldFace_[b][f] >= 0 && bldFace_[b][f] <= rules_->destruction.maxPoints);
-                bldFaceHoled_[b][f] = bldFace_[b][f] >= rules_->destruction.faceHoledPoints &&
-                                      rules_->destruction.faceHoledPoints > 0;
+                const std::int32_t points = in.i32();
+                if (!in.require(points >= 0 && points <= rules_->destruction.maxPoints)) return false;
+                bldFace_[b][f] = points;
+                bldFaceHoled_[b][f] =
+                    points >= rules_->destruction.faceHoledPoints && rules_->destruction.faceHoledPoints > 0;
             }
             bldFallen_[b] = in.u8();
-            in.require(bldFallen_[b] <= kHalfHigh && (bldFallen_[b] == 0 || bldState_[b] >= 3) &&
-                       (bldState_[b] != 3 || bldFallen_[b] != 0));
-            if (!in.ok()) return false;
+            if (!in.require(bldFallen_[b] <= kHalfHigh && (bldFallen_[b] == 0 || bldState_[b] >= 3) &&
+                            (bldState_[b] != 3 || bldFallen_[b] != 0)))
+                return false;
         }
 
     // Breaching (#448, engineers.md 12): the charge list, then the breach list, whose gaps are re-applied to
