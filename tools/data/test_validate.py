@@ -2485,8 +2485,9 @@ class Destruction(unittest.TestCase):
                 "building_damage": {"states": [{}, {}, {}, {"floors_lost": 0, "capacity_pct": 100}]}}
 
     def one_building(self, w_m, h_m, height_m=3.5):
-        return {"size_m": 100, "default_terrain": "open", "terrain": [], "features": [{"id": "b", "type": "building", "height_m": height_m,
-                                             "polygon": [[0, 0], [w_m, 0], [w_m, h_m], [0, h_m]]}]}
+        building = {"id": "b", "type": "building", "height_m": height_m,
+                    "polygon": [[0, 0], [w_m, 0], [w_m, h_m], [0, h_m]]}
+        return {"size_m": 100, "default_terrain": "open", "terrain": [], "features": [building]}
 
     def test_7_halves_square_building(self):
         m = self.one_building(20, 20)
