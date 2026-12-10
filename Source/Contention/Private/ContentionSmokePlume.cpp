@@ -62,6 +62,8 @@ void AContentionSmokePlume::BeginPlay()
 		P.Spin = R.FRandRange(-4.f, 4.f);
 		P.Cell = R.RandRange(0, 3);
 		P.Wobble = R.FRandRange(0.f, 2.f * UE_PI);
+		P.Size = R.FRandRange(0.45f, 1.25f);
+		P.Gap = R.FRandRange(0.f, 1.f);
 		Puffs.Add(P);
 	}
 	TArray<FTransform> Parked;
@@ -91,6 +93,7 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 	const FVector Wind(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
 	const FVector Across(-Wind.Y, Wind.X, 0.f);
 	const FVector Foot = GetActorLocation();
+	const float Rag = FMath::Clamp(Raggedness, 0.f, 1.f);
 	const float BaseCm = FMath::Max(BaseRadiusM, 0.01f) * CmPerMetre;
 	const float TopCm = FMath::Max(TopRadiusM, 0.01f) * CmPerMetre;
 
@@ -105,18 +108,21 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 	for (const FPuff& P : Puffs)
 	{
 		const float T = FMath::Frac(P.Phase + Now / Life);
-		const float Radius = FMath::Lerp(BaseCm, TopCm, FMath::Sqrt(T));
+		const float Radius = FMath::Lerp(BaseCm, TopCm, FMath::Sqrt(T)) * FMath::Lerp(1.f, P.Size, Rag);
 		const float Sway = FMath::Sin(Now * 2.f * UE_PI / SwayPeriodS + P.Wobble + T * 5.f) * (BaseCm + T * TopCm) * 0.5f;
 		FVector Pos = Foot;
 		Pos.Z += BaseCm * 0.5f + Height * CmPerMetre * FMath::Pow(T, RisePower);
 		Pos += Wind * (DriftM * CmPerMetre * FMath::Pow(T, DriftPower));
 		Pos += Across * (Sway + P.Scatter.X * BaseCm * (1.f - T)) + Wind * (P.Scatter.Y * BaseCm * (1.f - T));
+		// A ragged column wanders: the scatter widens with height, so the ribbon breaks into clumps as it rises.
+		Pos += Across * (P.Scatter.X * TopCm * Rag * T * 0.9f) + FVector(0.f, 0.f, P.Scatter.Y * TopCm * Rag * T * 0.6f);
 
 		const float Rad = FMath::DegreesToRadians(P.Roll + P.Spin * Now);
 		const FVector X = Right * FMath::Cos(Rad) + Up * FMath::Sin(Rad);
 		const float S = Radius * 2.f / 100.f;
 		const float In = FMath::Min(1.f, T / FadeInT);
-		const float Alpha = Opacity * In * FMath::Pow(1.f - T, FadeOutPower);
+		const float Thinned = P.Gap < Rag * 0.5f ? FMath::Lerp(1.f, 0.25f, Rag) : 1.f; // a gap in the column
+		const float Alpha = Opacity * In * FMath::Pow(1.f - T, FadeOutPower) * Thinned;
 		const FLinearColor C = FMath::Lerp(FootColour, TopColour, T);
 
 		FDrawn& D = Drawn.AddDefaulted_GetRef();

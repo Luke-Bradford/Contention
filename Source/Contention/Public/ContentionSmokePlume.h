@@ -51,6 +51,10 @@ public:
 	FLinearColor FootColour = FLinearColor(0.02f, 0.02f, 0.02f);
 	UPROPERTY(EditAnywhere, Category = "Plume")
 	FLinearColor TopColour = FLinearColor(0.10f, 0.10f, 0.11f);
+	// How broken the column is (0 = a smooth even column, 1 = ragged): puffs differ in size, some thin out so the column
+	// has gaps, and the scatter across the wind widens as the smoke rises (#606: a thin ribbon, not a pillar).
+	UPROPERTY(EditAnywhere, Category = "Plume", meta = (ClampMin = "0", ClampMax = "1"))
+	float Raggedness = 0.f;
 	// Seeds the puffs' scatter: two plumes with different seeds do not repeat each other.
 	UPROPERTY(EditAnywhere, Category = "Plume")
 	int32 Seed = 605;
@@ -69,6 +73,8 @@ private:
 		float Spin;       // degrees per second
 		int32 Cell;       // atlas cell 0-3
 		float Wobble;     // phase of the sideways sway
+		float Size;       // radius multiplier at full raggedness
+		float Gap;        // 0-1: below the raggedness, the puff is thinned out (a gap in the column)
 	};
 
 	UPROPERTY(VisibleAnywhere, Category = "Plume")

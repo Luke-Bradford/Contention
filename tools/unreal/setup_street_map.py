@@ -40,7 +40,10 @@ then shoot it with tools/unreal/run_street_shots.ps1.
   FULL REBUILD, in this order (#600, #599; CONTENTION_STREET_MANIFEST=manifest_fragment.json for every kit but the first):
     1. this script, no switches (the level, with stand-in boxes)
     2. import_street_assets.py from D:/build/462-assets (the first street: the buildings, fences, barriers; manifest.json)
-    3. import_street_assets.py for each later kit, in round order: assets-r4, r5, r7, r8, r9, 543/pack (manifest_543.json), r10.
+    3. import_street_assets.py for each later kit, in round order: assets-r4, r5, r6 (shelled and gutted_stack, which no later kit
+       has), r7, r8, r9, 543/pack (manifest_543.json), r10, r11 (#606: the four wrecks replace r10's and the clutter kit is new; with
+       CONTENTION_STREET_PUDDLES the art pack's puddle stamps, default D:/build/assets-r11/puddle_masks).
+       Delete a kit's asset folders under Content/Environment/Street/Assets before importing it again ("cannot clear").
        r7 (the corner house with the damaged roof) shares an id with step 2's brick house and replaces it: skip it and the
        swap stands the old house, with the same actor count (#599; street_debris.state_problem stops the build on it).
     4. this script with CONTENTION_STREET_DEBRIS=1, LAST: it swaps the intact buildings for their damage states, puts the
@@ -87,6 +90,7 @@ import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts
 import street_fought_plan  # noqa: E402  (this folder: where the craters lie; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_overrides  # noqa: E402  (this folder: the craters' and trees' own materials, #596)
+import street_puddles  # noqa: E402  (this folder: the art pack's puddle stamps placed and drawn into two masks, #606)
 import street_plume  # noqa: E402  (this folder: the smoke plume and smoulders, #605)
 import street_roadside  # noqa: E402  (this folder: the cars, poles and cables as instanced meshes, #543, #542)
 import street_roadside_plan  # noqa: E402  (this folder: where they stand; plain Python, with tests)
@@ -327,6 +331,14 @@ FOUGHT_YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
 # but does not lie in them; the footprints are BOXES' panel and plaster stand-ins, which the damage states share).
 FOUGHT_MARGIN = 2.0
 # The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
+# The round-eleven clutter (#606, street_clutter_plan.py): (kind, (x0, y0, x1, y1), z), sim metres. The yards, the pavements inside
+# by the kerb (past the kerb stones, to 0.2 m short of the pavement's outer edge) and the two outer lanes of the road (the
+# centre line is left passable).
+CLUTTER_ZONES = ([("yard", rect, 0.0) for rect in FOUGHT_YARDS]
+                 + [("kerb", (-(ROAD_HALF + PAVE - 0.2), _ROAD_S, -(ROAD_HALF + 0.3), _ROAD_N), KERB),
+                    ("kerb", (ROAD_HALF + 0.3, _ROAD_S, ROAD_HALF + PAVE - 0.2, _ROAD_N), KERB)]
+                 + [("road", (-(ROAD_HALF - 0.2), _ROAD_S, -1.0, _ROAD_N), ROAD_TOP),
+                    ("road", (1.0, _ROAD_S, ROAD_HALF - 0.2, _ROAD_N), ROAD_TOP)])
 FOUGHT_ROAD_CRATERS = [(1.5, 15.0, "crater_asphalt_360"), (-2.0, 72.0, "crater_asphalt_180")]
 # Cars (#543, street_roadside.py): (x, y, yaw_deg, body, state), yaw anticlockwise from east, the car facing +X at 0. Along the
 # kerbs the cars face the way the lane runs (east lane north, west lane south) and are parked or abandoned; the yards' are
@@ -863,17 +875,32 @@ def ground_marks(trees):
     return street_marks.check(footprints, craters, FOUGHT_DAMAGE, yard_trees)
 
 
+PUDDLE_STAMPS = os.environ.get("CONTENTION_STREET_PUDDLES", "D:/build/assets-r11/puddle_masks")   # the art pack's stamps (#606)
+
+
+def build_puddle_textures():
+    """Place the puddle stamps (street_puddles.py: seeded, from the constants of this script alone, so a ground-only run
+    places the same ones), draw them into the two mask textures (Saved/Street) and import those. Returns the textures."""
+    road, yard = street_puddles.plan(ROAD_HALF, (_ROAD_S, _ROAD_N), FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, HARD)
+    out_dir = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Saved", "Street"))
+    os.makedirs(out_dir, exist_ok=True)
+    paths = street_puddles.bake(PUDDLE_STAMPS, out_dir, road, yard)
+    print(f"CONTENTION street puddles: {len(road)} road and kerb stamps, {len(yard)} yard stamps")
+    return street_ground.build_puddle_textures(STREET_DIR, assets, paths)
+
+
 def build_ground_materials(trees=()):
     """The road, yard ground and pavement materials and their mask texture (street_ground.py). trees: street tree
     positions in sim metres, for the litter under them ([]: none, a full run's first pass, before the trees stand)."""
     try:
         masks = street_ground.build_masks(STREET_DIR, assets)
-        return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
+        puddles = build_puddle_textures()
+        return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF, puddles),
                 "verge": street_ground.build_ground(
-                    STREET_DIR, assets, texture_set, masks, WEAR, ground_marks(trees),
+                    STREET_DIR, assets, texture_set, masks, WEAR, puddles, ground_marks(trees),
                     street_ground.build_specks(STREET_DIR, assets, DEBRIS_DAMAGE,
                                                lambda x, y: street_wear.path_distance(x, y, WEAR["segs"]))),
-                "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
+                "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR, puddles)}
     except Exception:
         # An existing material is emptied before it is rebuilt (street_ground.Graph logs each one as it does so):
         # say what state that leaves, then let the failure stop the run.
@@ -908,7 +935,7 @@ def build_debris():
               "CONTENTION_STREET_ASSETS=D:/build/assets-r8 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
         return True
     print(f"CONTENTION street fought: removed {street_fought.remove_old()} earlier actors")
-    street_fought.spawn_all(fought, FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP)
+    street_fought.spawn_all(fought, FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP, CLUTTER_ZONES)
     return True
 
 
