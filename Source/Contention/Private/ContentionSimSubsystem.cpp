@@ -144,9 +144,14 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
 		.victory = Victory,
+		// .sides (simcli passes &scenario->sides) is left out until #234: it only feeds taking-cover's guess of
+		// where the enemy is (11.3 rule 3), a difference the sim lane owns.
 		// The map's buildings, as simcli passes them: without this the world has none, so nothing garrisons and no
 		// building takes damage (#297); the grid already has their cells either way.
 		.buildings = NewMap.IsValid() ? &NewMap->buildings : nullptr,
+		// The map's polygon props (#612, #651): without this propCount() is 0, so map cars, sheds, piles and bales
+		// take no damage and #628's per-state car bodies never change in a battle.
+		.props = NewMap.IsValid() ? &NewMap->props : nullptr,
 		// The map's lone trees (#641, #617): without this the world has none and the dressing's trees take no damage.
 		.trees = NewMap.IsValid() ? &NewMap->trees : nullptr});
 	if (NewScenario.IsValid())
@@ -339,6 +344,21 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				UE_LOG(LogContention, Display, TEXT("Breach: squad %u opened a gap of %u cells at (%d, %d) (tick %u)"), E.squad,
 					E.cells, E.cell.x, E.cell.y, Stepped);
 				AddMatchEvent(E);
+				break;
+			// Scenery damage (destruction.md 13): the views read the states, so these lines only let a run's log say
+			// which prop or tree a fight changed (#651).
+			case simcore::CombatEventType::PropDamaged:
+				UE_LOG(LogContention, Display, TEXT("Scenery: prop %u is now state %d (tick %u)"), E.prop, E.propState, Stepped);
+				break;
+			case simcore::CombatEventType::CellDamaged:
+				if (E.cellClass != simcore::DestructionClass::Ground) // craters are hundreds: not worth a line each
+				{
+					UE_LOG(LogContention, Display, TEXT("Scenery: cell (%d, %d) class %d is now state %d (tick %u)"), E.cell.x,
+						E.cell.y, static_cast<int32>(E.cellClass), E.cellState, Stepped);
+				}
+				break;
+			case simcore::CombatEventType::TreeDamaged:
+				UE_LOG(LogContention, Display, TEXT("Scenery: tree %u is now state %d (tick %u)"), E.tree, E.treeState, Stepped);
 				break;
 			default:
 				break;
