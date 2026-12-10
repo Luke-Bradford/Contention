@@ -638,3 +638,58 @@ def geo_errors(m: dict, folder: str) -> list[str]:
         errors.append(f"{where}.north_deg: {geo['north_deg']} differs from the meridian convergence at the map "
                       f"centre ({gamma:.4f}) by more than {GEO_NORTH_TOL_DEG} degrees")
     return errors
+
+
+MAX_POLYGON_PROPS = 256   # destruction.md §16, §17 item 1: polygon prop entries per map
+MAX_LINE_CELLS = 8192     # destruction.md §16: fence + hedge + wall cells per map (gaps cut)
+LINE_CELL_TYPES = ("fence", "hedge", "wall")
+FALLEN_STATE = 3          # buildings.md §19.4: the half that falls is chosen on reaching state 3
+
+
+def building_halves(poly: list[Point], cells: set[Cell]) -> tuple[set[Cell], set[Cell], set[Cell]]:
+    """destruction.md §8.3: (low, high, facade). Facade cells whose centre lies strictly in the low half,
+    strictly in the high half, and all of them. The halves split the polygon's bounding box across its long
+    side (width >= height: on y, else on x)."""
+    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
+    on_y = max(xs) - min(xs) >= max(ys) - min(ys)
+    mid = (min(ys) + max(ys)) / 2 if on_y else (min(xs) + max(xs)) / 2
+    facade = {(x, y) for x, y in cells if any((x + i, y + j) not in cells for i, j in FOUR)}
+    along = (lambda c: 2 * c[1] + 1) if on_y else (lambda c: 2 * c[0] + 1)
+    return ({c for c in facade if along(c) < mid}, {c for c in facade if along(c) > mid}, facade)
+
+
+def destruction_map_errors(m: dict, folder: str, doc: dict) -> list[str]:
+    """destruction.md §17 item 1 (#611) on one schema-valid map: each building keeps at least its state-3
+    capacity in facade cells outside either half (§8.3), and the map stays within the prop and line caps.
+    `doc` is combat_rules.json, with `garrison` and `building_damage`."""
+    where = f"maps/{folder}/map.json"
+    n = m["size_m"] // 2
+    g, s3 = doc["garrison"], doc["building_damage"]["states"][FALLEN_STATE]
+    errors: list[str] = []
+    for f in m["features"]:
+        if f["type"] != "building":
+            continue
+        poly = [tuple(p) for p in f["polygon"]]
+        cells = polygon_cells(poly, n)
+        floors = max(1, min(g["max_floors"], int(f["height_m"] // g["floor_height_m"])))
+        floors3 = max(1, floors - s3["floors_lost"])
+        if "floors_cap" in s3:
+            floors3 = min(s3["floors_cap"], floors3)
+        capacity3 = min(g["max_capacity"], len(cells) * 4 * floors3 * s3["capacity_pct"]
+                        // (100 * g["m2_per_soldier"]))
+        low, high, facade = building_halves(poly, cells)
+        for name, half in (("low", low), ("high", high)):
+            left = len(facade) - len(half)
+            if left < capacity3:
+                errors.append(f"{where}: building '{f['id']}': {left} facade cells outside the {name} half "
+                              f"< state-3 capacity {capacity3} (the half that falls must leave room)")
+    polygon_props = sum(1 for f in m["features"] if is_prop(f) and "polygon" in f)
+    if polygon_props > MAX_POLYGON_PROPS:
+        errors.append(f"{where}: {polygon_props} polygon props, at most {MAX_POLYGON_PROPS}")
+    line_cells: set[Cell] = set()
+    for f, cells in feature_cells(m):
+        if f["type"] in LINE_CELL_TYPES:
+            line_cells |= cells
+    if len(line_cells) > MAX_LINE_CELLS:
+        errors.append(f"{where}: {len(line_cells)} fence, hedge and wall cells, at most {MAX_LINE_CELLS}")
+    return errors
