@@ -232,6 +232,70 @@
         "smoke_sprites_per_cloud": {"type": "integer", "minimum": 1},
         "vfx_gpu_ms": {"$ref": "#/$defs/pos"}
       }
+    },
+    "destruction": {
+      "type": "object",
+      "description": "Presentation caps for destruction (#610, docs/design/destruction.md sections 11 and 16). Never read by the sim.",
+      "required": [
+        "doc",
+        "fires_live",
+        "debris_bodies_live",
+        "swaps_per_frame",
+        "chips_live",
+        "craters_live",
+        "shake_sources_live",
+        "tree_strip_points",
+        "debris_life_s",
+        "foliage_shake_m",
+        "foliage_shake_s",
+        "destruction_gpu_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string"
+        },
+        "fires_live": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "debris_bodies_live": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "swaps_per_frame": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "chips_live": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "craters_live": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "shake_sources_live": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tree_strip_points": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "debris_life_s": {
+          "$ref": "#/$defs/pos"
+        },
+        "foliage_shake_m": {
+          "$ref": "#/$defs/pos"
+        },
+        "foliage_shake_s": {
+          "$ref": "#/$defs/pos"
+        },
+        "destruction_gpu_ms": {
+          "$ref": "#/$defs/pos"
+        }
+      }
     }
   }
 }

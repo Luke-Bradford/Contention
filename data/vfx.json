@@ -107,5 +107,19 @@
     "blasts_live": 40,
     "smoke_sprites_per_cloud": 24,
     "vfx_gpu_ms": 4.0
+  },
+  "destruction": {
+    "doc": "Presentation caps for destruction (#610): docs/design/destruction.md sections 11 and 16. Rule swaps (props, cells, building states) are never capped or queued; these caps bound the cosmetic layer only.",
+    "fires_live": 12,
+    "debris_bodies_live": 150,
+    "debris_life_s": 6,
+    "swaps_per_frame": 32,
+    "chips_live": 150,
+    "craters_live": 2000,
+    "shake_sources_live": 8,
+    "foliage_shake_m": 40,
+    "foliage_shake_s": 1.5,
+    "tree_strip_points": 20,
+    "destruction_gpu_ms": 1.0
   }
 }
