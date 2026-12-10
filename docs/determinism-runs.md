@@ -6,6 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
+- #631 destruction B, cells, lines, woods and craters (#613): 7 runs moved (map 01 battle, mortar duel, smoke, AI vs AI, village garrison, slice, breach); the other 7 held. Ablation in PR #631: with the hash term off and rules on, battle, duel, smoke, village and breach return to their old values (only the new table moves them); AI vs AI and slice change behaviour (craters are cover, tanks open lanes, walls wear). Snapshot format 13 to 14. Slice seeds 1-300: ADC 49.0% to 48.0%, median end tick 21,220 to 21,340. Lead re-ran all 14 at 31349ee: all match the sim lane.
 - #623 destruction A, loader and prop states (#612): all 12 `--data` runs moved (the `destruction` block joins the content hash); movement and pathbench held. Ablation: a data copy with the block removed gives main's values on all 12 and the no-data run. Behaviour changes only in map 01 battle, smoke, AI vs AI and slice (struck and blasted cars); the other 8 move by content hash only. Snapshot format 12 to 13. Slice seeds 1-300: ADC 51.7% to 49.0% of decided games, median end tick 21,200 to 21,240, 1.43 prop state changes per game. Lead re-ran all 14 at 357b936: all match the sim lane.
 - #569 broken squads and player orders, rule B (#121): 6 hashes moved (armed, demo, smoke, AI vs AI, village garrison, slice); the other 8 held. Slice seeds 1-100: 57/43 before and after. Snapshot format stays 12. Lead re-ran all 14 at 639ee4b: exactly the 6 the sim lane listed moved, and the values match.
 - #560 vehicles keep out of cells they cannot pass (#547, #162): guard, back-off and MoveFailed, steering V2, corner speed V3, K-turn V4, brake before a K-turn, and the last-path-segment fix (the 7.4 / 6.6 m/s final-leg cap was a bug against vehicles.md 9.4). 12 hashes moved; movement and pathbench held. The sim lane's ablation: with every rule off and both hash terms off, all 14 give main 8e51610; with the rules on and the hash terms off, 5 runs change behaviour (map 01 battle, smoke, AI vs AI, slice, delegate). Snapshot format 11 to 12. Slice seeds 1-48: vehicle-ticks inside a blocked cell 142,869 to 0, failed moves 1 in 1 seed. Slice ADC share of decided games 48.3% to 52.1% (seeds 1-1,200; #539 re-measures). Lead re-ran all 14 at abd91c0: all match the sim lane.
@@ -51,12 +52,12 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
 | demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `6dcf91919ea3c38d` | #623 |
 | map 01 | `simcli $M demo --ticks 2400` | `bcd56988c6f77a74` | #623 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `e8260b8a2ce11f88` | #623 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `1746336f3a2576d7` | #631 |
 | hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `c20d8763de50a2ca` | #623 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `0247b0c741ee5f67` | #623 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `b9fb1fa0e5ecb6c9` | #623 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `badfe9b494dd22ce` | #623 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `32d56a664d5a7d69` | #623 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `f37d23699f5706d1` | #623 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `07a871a242b5d749` | #631 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `d1306dc863701a67` | #631 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `b7b04cd57049ad8b` | #631 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `d78fea7467c6780f` | #631 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `81c409007e08e105` | #631 |
 | delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `ffe538579e356557` | #623 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `1968b71d9abafb20` | #623 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `1115694f78b11b9b` | #631 |

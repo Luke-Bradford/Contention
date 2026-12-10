@@ -393,8 +393,9 @@ def building_damage_errors(doc: dict) -> list[str]:
     """Cross-checks on combat_rules.json `building_damage` (#267, buildings.md §19.15; #296). The schema fixes
     the state ids and their order, state 0 as the identity, and min_pct 0 and 100 at the two ends."""
     bd, where = doc["building_damage"], "combat_rules.json: building_damage"
+    # structure_per_hit is optional: #614 scores buildings from the destruction matrix and drops it.
     errors = [f"{where}.structure_per_hit: '{w}' is not a he.weapons key"                          # 1
-              for w in bd["structure_per_hit"] if w not in doc["he"]["weapons"]]
+              for w in bd.get("structure_per_hit", {}) if w not in doc["he"]["weapons"]]
     states = bd["states"]
     for prev, cur in zip(states, states[1:]):                                                       # 2
         if not cur["min_pct"] > prev["min_pct"]:
@@ -549,7 +550,7 @@ def breach_errors(doc: dict, weapons: dict[str, dict], units: dict[str, dict]) -
         if w in (u.get("weapons") or []) and u.get("class") != BREACH_CLASS:
             errors.append(f"{where}.weapon: unit '{uid}' carries '{w}' but is class '{u.get('class')}', "
                           f"not '{BREACH_CLASS}'")
-    if w in doc["building_damage"]["structure_per_hit"]:                                 # 7
+    if w in doc["building_damage"].get("structure_per_hit", {}):                         # 7 (key optional, #614)
         errors.append(f"{where}.weapon: '{w}' is a building_damage.structure_per_hit key "
                       "(breach.building_points already scores it)")
     return errors

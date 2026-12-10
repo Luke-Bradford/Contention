@@ -1661,9 +1661,13 @@ class BuildingDamage(unittest.TestCase):
         self.assertEqual(validate.building_damage_errors(self.doc), [])
 
     def test_structure_per_hit_keys_are_he_weapons(self):                  # 1
-        self.bd["structure_per_hit"]["mortar_60"] = 6
+        self.bd.setdefault("structure_per_hit", {})["mortar_60"] = 6
         self.assertEqual(validate.building_damage_errors(self.doc),
                          [f"{self.W}.structure_per_hit: 'mortar_60' is not a he.weapons key"])
+
+    def test_structure_per_hit_may_be_absent(self):                        # 1, #614 drops the key
+        self.bd.pop("structure_per_hit", None)
+        self.assertEqual(validate.building_damage_errors(self.doc), [])
 
     def test_min_pct_strictly_ascending(self):                             # 2
         self.bd["states"][1]["min_pct"] = 40  # light == structural
@@ -2113,6 +2117,11 @@ class Breach(unittest.TestCase):
         self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
         self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", errors)}
         self.assertEqual(errors, [])
+        # The fixture keeps only the keys the schema knows, so #614 can drop building_points from the schema
+        # without every breach test moving first (#635).
+        keys = set(validate.load_schema("combat_rules.schema.json")["properties"].get("breach", {})
+                   .get("properties", type(self).BLOCK))
+        self.BLOCK = {k: v for k, v in type(self).BLOCK.items() if k in keys}
         self.doc["breach"] = copy.deepcopy(self.BLOCK)
         for level in self.doc["ai"]["levels"].values():
             level["breach_max_m"] = self.BREACH_MAX_M
@@ -2197,9 +2206,13 @@ class Breach(unittest.TestCase):
         self.assertEqual({u["class"] for u in carriers}, {validate.BREACH_CLASS})
 
     def test_weapon_must_not_score_building_damage_twice(self):            # 7
-        self.doc["building_damage"]["structure_per_hit"]["breach_charge"] = 30
+        self.doc["building_damage"].setdefault("structure_per_hit", {})["breach_charge"] = 30
         self.assertEqual(self.check(), [f"{self.W}.weapon: 'breach_charge' is a building_damage.structure_per_hit "
                                         "key (breach.building_points already scores it)"])
+
+    def test_no_structure_per_hit_no_double_score(self):                   # 7, #614 drops the key
+        self.doc["building_damage"].pop("structure_per_hit", None)
+        self.assertEqual(self.check(), [])
 
     def test_blast_weapons_add_the_breach_weapon(self):                    # 6
         he = set(self.doc["he"]["weapons"])
@@ -2216,6 +2229,9 @@ class Breach(unittest.TestCase):
         if "breach" not in schema["properties"]:
             self.skipTest("no breach schema until #447")
         doc = self.doc
+        # The key set comes from the schema, so #614 can drop building_points without this test moving first.
+        keys = set(schema["properties"]["breach"]["properties"])
+        block = {k: v for k, v in self.BLOCK.items() if k in keys}
 
         def errs():
             return validate.schema_errors("combat_rules.json", doc, "combat_rules.schema.json")
@@ -2235,18 +2251,22 @@ class Breach(unittest.TestCase):
             "vehicle_hit_m": ([0], [-0.01]),
             "building_points": ([0, 1000], [-1, 1001, 30.5]),
         }
-        self.assertEqual(set(bounds), set(self.BLOCK))
+        bounds = {k: v for k, v in bounds.items() if k in keys}
+        self.assertEqual(set(bounds), set(block))
+        self.assertEqual(set(block), keys)
+        self.assertLessEqual(set(type(self).BLOCK) - keys, {"building_points"},
+                             "only building_points may leave (#614)")
         for key, (good, bad) in bounds.items():
             for value, ok in [(v, True) for v in good] + [(v, False) for v in bad]:
                 with self.subTest(key=key, value=value):
-                    doc["breach"] = {**self.BLOCK, key: value}
+                    doc["breach"] = {**block, key: value}
                     self.assertEqual(not errs(), ok)
             with self.subTest(key=key, value="(dropped)"):
-                doc["breach"] = {k: v for k, v in self.BLOCK.items() if k != key}
+                doc["breach"] = {k: v for k, v in block.items() if k != key}
                 self.assertTrue(errs())
-        doc["breach"] = {**self.BLOCK, "fuse_m": 1.0}
-        self.assertTrue(errs(), "a key outside the 13 is rejected")
-        doc["breach"] = copy.deepcopy(self.BLOCK)
+        doc["breach"] = {**block, "fuse_m": 1.0}
+        self.assertTrue(errs(), "a key outside the schema's set is rejected")
+        doc["breach"] = copy.deepcopy(block)
         level = doc["ai"]["levels"]["normal"]
         for value, ok in ((0, True), (2000, True), (-0.01, False), (2000.01, False), ("150", False)):
             with self.subTest(breach_max_m=value):

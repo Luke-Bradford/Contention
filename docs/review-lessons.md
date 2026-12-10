@@ -95,3 +95,11 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     True: call `modify(True)`, save with `only_if_is_dirty=False`, and re-read in a fresh process. A Nanite mesh
     draws the default material unless the material has `used_with_nanite`: grep the log for `usage flag`. Frame-time
     comparisons take 3 or more repeats on the same content state; an ablation left in `Content/` spoils later runs (#621).
+20. Sim: grep each new `grid->` dereference for a null guard where sibling helpers accept a null grid, or quote the
+    guard; every `rebuildCostsAt` call uses the one terrain-rules object with the ruin, destruction and forest rows;
+    every added `cellLine_[` read sits under a `cellsOn_` check (#631).
+21. Unreal: run an editor import longer than 2 min in the background with a long timeout (a tool timeout kills the
+    editor); remove a glTF kit folder through the filesystem, not `delete_directory` (it can half-delete and return
+    False); a new `LoadObject` reachable from Tick or Sync* needs a cache or a tried-once flag; a C++ table copying a
+    Python table gets a test that reads both. Compare every imported damage state with its Blender sheet before
+    merging: "imported" is not "looks the same" (#632, #634).
