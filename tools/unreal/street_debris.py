@@ -9,9 +9,13 @@ CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their 
   rubble_heap_small / _medium / _large   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size
   rubble_spill                           the flat dust and chip spill at the toes of the medium and large heaps (#583),
                                          in a darker material of its own (SPILL_TINT)
-  torn_corner, gutted_stack, shelled     the panel block's whole-block damage states (#585, round six of the art
-                                         pipeline): they stand where the intact blocks were (BLOCK_STATES, set in
+  torn_corner, gutted_stack, shelled     the panel block's whole-block damage states (#585; torn_corner v2 in round
+                                         seven, #588): they stand where the intact blocks were (BLOCK_STATES, set in
                                          setup_street_map.py)
+  corner_house                           the brick house with its damaged roof (#588): it stands where the house was
+  debris_bank, debris_gutted, debris_shelled   the debris fields of round seven (#588), each a separate mesh under its
+                                         host state (FIELDS): dark, mixed and wide, replacing the pale bank round six
+                                         baked into the torn corner. debris_shelled has no host in the street yet
   rubble_slab, _brick, _plaster, _frame_glass, _litter   the stock pieces scattered between the heaps (STOCK)
 This replaces the first pass (#557): decal strips of drawn specks and small Blender chunks, which read as confetti and
 were gone at 150 m.
@@ -39,8 +43,13 @@ SPILL = "rubble_spill"
 # scattered at 0.45 it is a 70 cm fragment.
 STOCK = (("rubble_slab", 0.22, 0.45), ("rubble_brick", 0.28, 1.0), ("rubble_plaster", 0.2, 1.0),
          ("rubble_frame_glass", 0.12, 0.8), ("rubble_litter", 0.18, 1.0))
-STATES = ("shelled", "gutted_stack", "torn_corner")   # the block states of the art pipeline's round six (#585)
-KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK), *STATES})
+STATES = ("shelled", "gutted_stack", "torn_corner", "corner_house")   # what stands where an intact building was (#585, #588)
+# The debris fields (#588): (asset id, host state, dx, dy) with the offset in metres from the host's base centre, in the
+# host's axes (the manifest's offset_blender_m: -y is the street side). A field is placed only when its host is.
+FIELDS = (("debris_bank", "torn_corner", 18.4, -9.5), ("debris_gutted", "gutted_stack", -3.2, -8.78),
+          ("debris_shelled", "shelled", -1.85, -8.76))
+USED_FIELDS = ("debris_bank", "debris_gutted")   # the ones the street has a host for: loaded with the kit
+KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK), *STATES, *USED_FIELDS})
 # The spill's baked colour is pale plates on dark ground (#582): multiplied by this (linear) it sits in the asphalt and soil.
 SPILL_TINT = (0.34, 0.33, 0.31)
 SPILL_MATERIAL = "/Game/Environment/Street/M_StreetDebris_spill"
@@ -164,6 +173,16 @@ def spawn_block_states(meshes, states):
         comp.set_static_mesh(meshes[state])
         comp.set_collision_profile_name("NoCollision")
         unreal.log(f"CONTENTION street block state: {state} at ({x:g}, {y:g}) yaw {yaw:g}, replacing {gone} {replaces} actors")
+        for field, host, dx, dy in FIELDS:
+            if host != state or field not in meshes:
+                continue
+            fx, fy = street_debris_plan.field_position(x, y, yaw, dx, dy)
+            debris = level_rig.spawn(unreal.StaticMeshActor, (fx * 100.0, -fy * 100.0, 0.0), (0, 0, -yaw))
+            debris.set_actor_label(f"Field_{field}")
+            debris.tags = [unreal.Name(STATE_TAG), unreal.Name(field)]
+            debris.static_mesh_component.set_static_mesh(meshes[field])
+            debris.static_mesh_component.set_collision_profile_name("NoCollision")
+            unreal.log(f"CONTENTION street debris field: {field} under {host} at ({fx:.2f}, {fy:.2f})")
     return len(states)
 
 

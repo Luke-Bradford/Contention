@@ -117,6 +117,17 @@ class DebrisPlanTests(unittest.TestCase):
         with self.assertRaises(plan.PlanError):
             plan.pieces(KERB, [(0, 0, 5.0, 1.5)])
 
+    def test_field_lies_at_its_hosts_offset_turned_with_the_host(self):
+        # the round-seven torn corner's bank: 18.4 m along the block and 9.5 m to its street (south) side
+        x, y = plan.field_position(-42.0, 78.0, 0.0, 18.4, -9.5)
+        self.assertAlmostEqual(x, -23.6)
+        self.assertAlmostEqual(y, 68.5)
+        x, y = plan.field_position(10.0, 20.0, 90.0, 18.4, -9.5)   # the host turned a quarter anticlockwise
+        self.assertAlmostEqual(x, 19.5)
+        self.assertAlmostEqual(y, 38.4)
+        with self.assertRaises(plan.PlanError):
+            plan.field_position(0.0, 0.0, float("nan"), 1.0, 1.0)
+
     def test_too_many_is_refused(self):
         long_line = [(0.0, 0.0, 0.0, 5000.0, 1.0, 0.0, 0.0, "kerb")]
         with self.assertRaisesRegex(plan.PlanError, "pieces: at most"):

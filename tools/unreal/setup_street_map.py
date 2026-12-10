@@ -146,8 +146,8 @@ ROWS = [(-11.8, -55, 175, 11.0, 0.15), (10.6, -55, 175, 11.0, 0.15)]
 CLUMPS = [(-75, -55, -14, 175, 12), (14, -55, 85, 175, 12)]
 CLUMP = {"trees": (3, 6), "radius": 7.0, "undergrowth": (5, 9), "undergrowth_radius": 10.0}
 # Ground this script keeps bare (x0, y0, x1, y1): an asset's debris lies there. The first panel block's torn corner
-# (the pipeline's torn_corner state, #585) has a bank of rubble baked into its mesh south-east of the footprint, and
-# street_debris.py lays kit heaps round it, so the ground stays bare of trees and shrubs.
+# (the pipeline's torn_corner state, #585) has a bank of rubble south-east of the footprint (since round seven, #588, the
+# separate debris_bank field), and street_debris.py lays kit heaps round it, so the ground stays bare of trees and shrubs.
 KEEP_CLEAR = [(-34.0, 54.0, -9.5, 74.0)]
 CONTACT = {"weed_spacing": 0.9, "weed_share": 0.45, "weed_out": 0.3, "skirt_spacing": 5.0, "skirt_size": (2.5, 4.0)}
 # The upright trees of the set. Not the birches, the limes or the willow: their trunks lean a long way (the crown
@@ -280,8 +280,10 @@ DEBRIS_DAMAGE = [(-22.0, 64.0, 14.0, 0.45), (-8.2, 37.0, 9.0, 0.6), (1.5, 33.0, 
                  (-9.0, 66.0, 12.0, 0.45)]   # (the yard wall and west kerb in front of the damaged block, #583)
 # The panel blocks' damage states (#585, the art pipeline's round six, 45.4 x 12.4 m, entrances on the -y face): each stands
 # where its intact block was, (asset id, x, y, yaw_deg, id of the block it replaces). The near-left block is torn open
-# at its east end, which is its street end; the far-right one is gutted. Their rubble is baked into the meshes.
-BLOCK_STATES = [("torn_corner", -42.0, 78.0, 0.0, "panel_block_a"), ("gutted_stack", 46.0, 168.0, 0.0, "panel_block_b")]
+# at its east end, which is its street end; the far-right one is gutted. Round seven (#588) puts their rubble in debris
+# fields of their own, placed by street_debris.py's FIELDS, and the brick house stands in its damaged-roof state.
+BLOCK_STATES = [("torn_corner", -42.0, 78.0, 0.0, "panel_block_a"), ("gutted_stack", 46.0, 168.0, 0.0, "panel_block_b"),
+                ("corner_house", 21.0, 24.0, 270.0, "corner_house")]
 DEBRIS_ONLY = os.environ.get("CONTENTION_STREET_DEBRIS", "0")
 if DEBRIS_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_DEBRIS={DEBRIS_ONLY!r}: expected 0 or 1")

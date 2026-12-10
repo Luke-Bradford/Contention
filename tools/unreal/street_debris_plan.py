@@ -46,6 +46,15 @@ class PlanError(ValueError):
     """The lines or damage handed to this module are not usable."""
 
 
+def field_position(host_x, host_y, host_yaw_deg, dx, dy):
+    """Where a debris field lies (#588): its host's base centre (sim metres, yaw anticlockwise from east) and the field's
+    offset from it in the host's own axes (the art pipeline's offset_blender_m: x along the block, y towards the north when the
+    host has no yaw, so -y is the street side). The field's own mesh is centred on its origin."""
+    _finite((host_x, host_y, host_yaw_deg, dx, dy), "field")
+    a = math.radians(host_yaw_deg)
+    return (host_x + dx * math.cos(a) - dy * math.sin(a), host_y + dx * math.sin(a) + dy * math.cos(a))
+
+
 def _finite(values, what):
     if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in values):
         raise PlanError(f"{what}: {values!r} has a value that is not a finite number")
