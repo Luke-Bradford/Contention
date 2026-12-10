@@ -2464,12 +2464,12 @@ std::uint64_t DataTables::contentHash() const {
             const bool trees = ds.treeSnapped >= 0;
             for (const auto& [id, pts] : ds.matrix) {
                 hashString(h, id);
-                for (std::size_t c = 0; c < pts.size(); ++c)
-                    if (trees || c != static_cast<std::size_t>(DestructionClass::Tree)) h.add(pts[c]);
+                for (std::size_t ci = 0; ci < pts.size(); ++ci)
+                    if (trees || ci != static_cast<std::size_t>(DestructionClass::Tree)) h.add(pts[ci]);
             }
-            for (std::size_t c = 0; c < ds.classes.size(); ++c) {
-                if (!trees && c == static_cast<std::size_t>(DestructionClass::Tree)) continue;
-                const DestructionClassRules& cr = ds.classes[c];
+            for (std::size_t ci = 0; ci < ds.classes.size(); ++ci) {
+                if (!trees && ci == static_cast<std::size_t>(DestructionClass::Tree)) continue;
+                const DestructionClassRules& cr = ds.classes[ci];
                 h.add(cr.flip);
                 h.add(cr.crush);
                 h.add(cr.crushHalfCells);
