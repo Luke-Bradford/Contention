@@ -640,7 +640,8 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
     errors += key_set_errors(f"{where}.classes", classes, destruction_class_keys(props_doc),
                              "a props.json polygon type or destruction class")
     base = destruction_base_rows(props_doc, features, terrain)
-    polygon_types = {t for t, v in props_doc["props"].items() if v["shape"] == "polygon"}         if props_doc is not None else set()
+    polygon_types = ({t for t, v in props_doc["props"].items() if v["shape"] == "polygon"}
+                     if props_doc is not None else set())
     for name, cls in classes.items():
         if "states" in cls:
             errors += destruction_state_errors(where, name, cls)                                        # 3
