@@ -54,6 +54,9 @@ public:
 	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
 	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
 	void ForceBuildingState(int32 Index, int32 State);
+	// Look-dev (Contention.TreeState): draw lone tree `Index` (sim index) in `State` (0..3) falling toward `Dir` (0..7) whatever
+	// the sim says; a negative state ends it. Not sim state: nothing reads it.
+	void ForceTreeState(int32 Index, int32 State, int32 Dir);
 
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
@@ -78,6 +81,10 @@ private:
 	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
 	void SyncProps();                            // swaps every civilian car whose sim state differs from the drawn one (#628)
+	void SyncTrees();                            // redraws every lone tree whose sim state differs from the drawn one (#641)
+	void ApplyTree(int32 Index, int32 State, int32 Dir, int32 Cells, bool bCleared); // one tree, the frame its state changes
+	UStaticMesh* TreePieceMesh(FName Name, float& OutHeightCm); // dressing mesh (cached) and its height; null if missing
+	UInstancedStaticMeshComponent* TreePieceIsm(FName Name);    // the instanced component of one mesh's swapped pieces
 	const class UContentionSimSubsystem* SimSubsystem() const; // looked up once, then kept: Tick runs every frame
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
@@ -138,6 +145,28 @@ private:
 		int32 Index = 0;
 	};
 	TMap<FIntPoint, TArray<FCellInstance>> CellInstances;
+	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.
+	struct FSimTree
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ism; // the standing instance (the dressing's tree mesh)
+		int32 Index = -1;
+		FVector2f AtM = FVector2f::ZeroVector;
+		float HeightM = 0.f;
+		float GroundCm = 0.f;
+		float YawDeg = 0.f;
+		int32 Variant = 0;
+		FName Mesh;           // the tree's own mesh (tree_lime_1)
+		float MeshHeightCm = 0.f;
+		int32 DrawnState = 0; // the sim state, direction and cleared flag the pieces show
+		int32 DrawnDir = -1;
+		bool bDrawnCleared = false;
+		TArray<FCellInstance> Pieces; // swapped-in pieces (snag, stump, lying), hidden again at the next change
+	};
+	TSet<int32> ForcedTrees;                     // look-dev only: trees SyncTrees leaves alone
+	TArray<FSimTree> SimTrees;                   // by sim tree index (= the map's trees order)
+	UPROPERTY() TMap<FName, TObjectPtr<UInstancedStaticMeshComponent>> TreePieceIsms;
+	UPROPERTY() TMap<FName, TObjectPtr<UStaticMesh>> TreePieceMeshes;
+	TSet<FName> TreePieceMissing;                 // meshes that failed to load: not tried again
 	TSet<FIntPoint> GapCells; // every cell of every breach drawn so far
 	int32 BreachesApplied = 0;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> WallsMesh;

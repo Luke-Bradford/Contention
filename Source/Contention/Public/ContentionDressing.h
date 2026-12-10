@@ -4,6 +4,9 @@
 #include "ContentionBuildingMesh.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
+#include "simcore/map.h"
+
+#include <vector>
 
 // Map dressing (#222): what stands on map 01 besides the sim's own features, read from the design's plan
 // (data/maps/<map>/dressing.json, docs/design/map01-dressing.md) and placed by rule on the sim's grid.
@@ -91,6 +94,11 @@ struct FInstance
 	float ScaleZ = 1.f;  // extra vertical scale (hedges)
 	bool bSim = false;   // draws a sim feature (hedge mass)
 	int32 Line = -1;     // power poles: which pole line (wires join consecutive poles of one line, in order)
+	// A lone tree of the map's `trees` (#641): the sim's tree index, its height (the view scales the mesh to it) and the
+	// mesh variant number; -1 for every other instance. The sim owns the position: nothing moves or drops it.
+	int32 SimTree = -1;
+	float HeightM = 0.f;
+	int32 Variant = 0;
 };
 
 struct FScatter
@@ -123,7 +131,14 @@ float SpanDistance(FVector2f At, const FSpan& Span);
 // Places every object of the plan this pass draws. Pure and deterministic. Trees then keep clear of the wires
 // (map01-dressing.md 2.6.1): crown_radius_m + wire_clear_m from every span (WireSpans), or woods_corridor_m / 2 in
 // forest (tall shrubs too); a tree that fails moves straight away from the span by up to WireMoveM, or is dropped.
-FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
+//
+// SimTrees (#641): the map's `trees` (LoadedMap::trees, the sim's tree list). When given, they are the lone trees: one
+// instance each at the sim's point, with a mesh variant and yaw from a stream of the tree's id (SimTree = its index), and
+// every plan item whose asset is one of theirs is skipped outside the "woods" area (the avenue, yard, fruit, willow, alder,
+// churchyard and snag items, the ridge and open-ground birches); the woods' trees and the hedge standards stay the plan's.
+// A sim tree is never moved or dropped by the wire clearance (its point is the sim's); null = the plan places every tree.
+FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
+	const std::vector<simcore::MapTree>* SimTrees = nullptr);
 
 // Ground cover (#293): the plan's soft items that have a mesh (grass_rough, grass_verge, sedge_tussock, field_fallow
 // weeds, bracken_dead, reeds_low, log_fallen, stump, molehill, rock_low), scattered per cell with the plan's seed. Never

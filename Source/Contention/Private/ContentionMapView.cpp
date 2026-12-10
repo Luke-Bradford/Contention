@@ -35,6 +35,9 @@ constexpr float ZoneLineHeightCm = 40.f;
 TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 	TEXT("1 draws building damage with the ruin kit (setup_ruins.py), 0 with the procedural ruin"));
 
+// -ContentionOwnTrees: the dressing chooses its own lone trees as before #641, for a before and after and for frame-time
+// comparisons. Default: the map's trees, which the sim owns. A command-line flag: it is read when the map is drawn.
+
 // Map dressing assets (#222), made by tools/unreal/setup_dressing.py.
 const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 } // namespace
@@ -843,6 +846,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncBreaches();
 	SyncBuildings();
 	SyncProps();
+	SyncTrees();
 }
 
 void AContentionMapView::SyncBreaches()
@@ -948,12 +952,28 @@ void AContentionMapView::BuildScatter()
 {
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
-	const ContentionDressing::FScatter Scatter = ContentionDressing::Scatter(Plan, Layout, Grid);
+	// The map's lone trees are the dressing's trees (#641): the sim owns where they stand and what state they are in.
+	const ContentionDressing::FScatter Scatter =
+		ContentionDressing::Scatter(Plan, Layout, Grid, Sim->GetMap() && !FParse::Param(FCommandLine::Get(), TEXT("ContentionOwnTrees")) ? &Sim->GetMap()->trees : nullptr);
 	TMap<FName, TArray<FTransform>> ByMesh;
 	TMap<FName, TArray<FIntPoint>> HedgeCellsByMesh; // parallel to ByMesh: the hedge cell an instance stands on, else (-1, -1)
+	TMap<FName, TArray<int32>> SimTreeByMesh;        // parallel to ByMesh: the sim tree an instance is, else -1
+	SimTrees.Reset();
+	SimTrees.SetNum(Sim->GetMap() ? static_cast<int32>(Sim->GetMap()->trees.size()) : 0);
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		if (I.SimTree >= 0 && SimTrees.IsValidIndex(I.SimTree))
+		{
+			FSimTree& T = SimTrees[I.SimTree];
+			T.AtM = I.AtM;
+			T.HeightM = I.HeightM;
+			T.GroundCm = GroundCm;
+			T.YawDeg = I.YawDeg;
+			T.Variant = I.Variant;
+			T.Mesh = I.Mesh;
+		}
+		SimTreeByMesh.FindOrAdd(I.Mesh).Add(I.SimTree);
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
 		// so trunks and hedge feet never float on a slope.
 		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f),
@@ -975,12 +995,35 @@ void AContentionMapView::BuildScatter()
 			Missing.Add(M.Key);
 			continue;
 		}
+		// A sim tree is drawn as tall as the map says (its mesh's top, pivot at the foot): the dressing's own random scale
+		// is not used for it.
+		const FBoxSphereBounds MeshBounds = Mesh->GetBounds();
+		const float MeshHeightCm = static_cast<float>(MeshBounds.Origin.Z + MeshBounds.BoxExtent.Z);
+		const TArray<int32>& TreeIds = SimTreeByMesh.FindChecked(M.Key);
+		for (int32 I = 0; I < M.Value.Num(); ++I)
+		{
+			if (TreeIds[I] >= 0 && SimTrees.IsValidIndex(TreeIds[I]) && MeshHeightCm > 1.f)
+			{
+				FSimTree& T = SimTrees[TreeIds[I]];
+				T.MeshHeightCm = MeshHeightCm;
+				const float S = T.HeightM * CmPerMetre / MeshHeightCm;
+				M.Value[I].SetScale3D(FVector(S, S, S));
+			}
+		}
 		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
 		Ism->SetStaticMesh(Mesh);
 		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
 		Ism->AddInstances(M.Value, false);
+		for (int32 I = 0; I < TreeIds.Num(); ++I)
+		{
+			if (TreeIds[I] >= 0 && SimTrees.IsValidIndex(TreeIds[I]))
+			{
+				SimTrees[TreeIds[I]].Ism = Ism;
+				SimTrees[TreeIds[I]].Index = I;
+			}
+		}
 		const TArray<FIntPoint>& Cells = HedgeCellsByMesh.FindChecked(M.Key);
 		for (int32 I = 0; I < Cells.Num(); ++I)
 		{
@@ -999,6 +1042,12 @@ void AContentionMapView::BuildScatter()
 	{
 		Counts += FString::Printf(TEXT(" %s %d"), *K, Scatter.Placed[K]);
 	}
+	int32 SimTreesDrawn = 0;
+	for (const FSimTree& T : SimTrees)
+	{
+		SimTreesDrawn += T.Ism.IsValid() ? 1 : 0;
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: lone trees %d of the sim's %d drawn (#641)"), SimTreesDrawn, SimTrees.Num());
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
 	UE_LOG(LogContention, Display, TEXT("Map view: wire clearance (2.6.1): %d trees moved, %d dropped"), Scatter.WireMoved,
@@ -1022,6 +1071,44 @@ void AContentionMapView::ForceBuildingState(int32 Index, int32 State)
 		ForcedStates.Add(Index, State);
 	}
 }
+
+void AContentionMapView::ForceTreeState(int32 Index, int32 State, int32 Dir)
+{
+	if (!SimTrees.IsValidIndex(Index))
+	{
+		return;
+	}
+	if (State < 0)
+	{
+		ForcedTrees.Remove(Index); // the sim's state is drawn again at the next tick
+		return;
+	}
+	ForcedTrees.Add(Index);
+	const FSimTree& T = SimTrees[Index];
+	const float LengthM = State == 2 ? T.HeightM * 0.5f : T.HeightM;
+	ApplyTree(Index, State, Dir, FMath::CeilToInt(LengthM / 2.f), false);
+}
+
+namespace
+{
+// Contention.TreeState <tree index> <state 0..3 | -1 for the sim's> [dir 0..7]: look-dev only. Draws one lone tree in a sim
+// state falling toward a direction (E, NE, N, NW, W, SW, S, SE) without a fight (#641).
+FAutoConsoleCommandWithWorldAndArgs TreeStateCommand(TEXT("Contention.TreeState"),
+	TEXT("Contention.TreeState <tree index> <state 0..3, -1 = the sim's> [dir 0..7]: draw one lone tree in a state (look-dev)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		int32 Index = 0, State = 0, Dir = 0;
+		if (!World || Args.Num() < 2 || Args.Num() > 3 || !LexTryParseString(Index, *Args[0]) || !LexTryParseString(State, *Args[1])
+			|| (Args.Num() == 3 && !LexTryParseString(Dir, *Args[2])) || Index < 0 || State < -1 || State > 3 || Dir < 0 || Dir > 7)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.TreeState <tree index> <state -1..3> [dir 0..7]"));
+			return;
+		}
+		for (TActorIterator<AContentionMapView> It(World); It; ++It)
+		{
+			It->ForceTreeState(Index, State, Dir);
+		}
+	}));
+} // namespace
 
 namespace
 {
