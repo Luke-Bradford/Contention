@@ -20,6 +20,30 @@ Feature featureOfCell(const GameplayGrid* grid, CellXY c) {
     return grid->featureAt(std::uint32_t(c.x), std::uint32_t(c.y));
 }
 
+TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules, CellXY c) {
+    TerrainSight ts = rules.terrainSight(terrainOfCell(grid, c));
+    if (!grid || !grid->hasCellStates() || !grid->inBounds(c.x, c.y)) return ts;
+    const DestructionRules& d = rules.destruction;
+    const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
+    if (const std::uint8_t k = grid->forestStateAt(x, y); k > 0) {
+        const auto& states = d.cls(DestructionClass::Forest).states;
+        if (k < states.size() && states[k].row) {
+            ts.cover = states[k].row->sight.cover;
+            ts.concealment = states[k].row->sight.concealment;
+            ts.opacityPerM = states[k].row->opacityPerM;
+        }
+    }
+    if (const std::uint8_t k = grid->craterStateAt(x, y); k > 0) {
+        const auto& states = d.cls(DestructionClass::Ground).states;
+        if (k < states.size() && states[k].overlay) {
+            if (states[k].overlay->cover > ts.cover) ts.cover = states[k].overlay->cover;
+            if (states[k].overlay->concealment > ts.concealment)
+                ts.concealment = states[k].overlay->concealment;
+        }
+    }
+    return ts;
+}
+
 bool CombatRules::lowFeature(Feature f) const {
     const auto v = static_cast<std::size_t>(f);
     if (v >= kFeatureCount) return v < kGridFeatureCount && destructionLow[v - kFeatureCount];
@@ -41,9 +65,14 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
     // Terrain opacity per metre (and smoke density) is summed over the cells first and multiplied by l once
     // at the end, since l needs S, the visit count, which is only known when the walk is done.
     Scalar perMetre = 0, features = 0, smokeSum = 0;
+    // The destruction cell layers (#613) exist only once a wood or the ground has been damaged: until then
+    // the built read, with no call per cell. `grid` is not null here: the first line of this function is
+    // `if (!grid || a == b) return 0;`.
+    const bool cellLayers = grid->hasCellStates();
     const std::uint32_t visits = walkRay(a, b, [&](CellXY c) {
         if (c == b) return true; // b is the last visit and never an intermediate cell
-        perMetre += rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
+        perMetre += cellLayers ? cellTerrainSight(grid, rules, c).opacityPerM
+                               : rules.terrainSight(terrainOfCell(grid, c)).opacityPerM;
         smokeSum += smokeAt(c);
         if (const Feature f = featureOfCell(grid, c);
             f != Feature::None && !(elevated && rules.lowFeature(f))) {
@@ -67,7 +96,7 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
 
 CoverResult coverAgainst(const GameplayGrid* grid, const CombatRules& rules, CellXY target, CellXY threat,
                          bool usesCover) {
-    const TerrainSight& ts = rules.terrainSight(terrainOfCell(grid, target));
+    const TerrainSight ts = cellTerrainSight(grid, rules, target);
     CoverClass cover = ts.cover;
     Scalar concealment = ts.concealment;
     const auto consider = [&](CellXY c) {

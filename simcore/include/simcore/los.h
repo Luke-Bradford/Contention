@@ -80,6 +80,12 @@ template <typename Visit> std::uint32_t walkRay(CellXY a, CellXY b, Visit&& visi
 TerrainClass terrainOfCell(const GameplayGrid* grid, CellXY c);
 Feature featureOfCell(const GameplayGrid* grid, CellXY c);
 
+// The terrain row a cell reads (cover, concealment, opacity per metre): its terrain class's row, with the
+// destruction cell layers of the grid applied (#613, destruction.md 6, 7): a forest cell in a damaged state
+// reads that state's row in place of the forest row, and a crater makes cover the better and concealment
+// the larger of the two. Open ground without a grid or outside it.
+TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules, CellXY c);
+
 // Opacity of the ray from cell a to cell b (combat.md 1.2): terrain opacity_per_m x l over the
 // intermediate cells, where l = (distance between the cell centres) / S, plus each feature's opacity
 // unless it peeks and lies within rules.peekCells of a or of b. 0 when a == b. Not clamped: LOS is clear
