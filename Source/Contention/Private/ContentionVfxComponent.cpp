@@ -663,6 +663,74 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	}
 }
 
+void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed)
+{
+	// A building reaching damage state `State` (1..4, #297): dust and smoke thrown up over its footprint, more of it, bigger and
+	// longer for each state, with falling plaster and brick from state 2. Cosmetic; the sim's state change is the cause.
+	State = FMath::Clamp(State, 1, 4);
+	static const int32 PuffCount[] = {0, 10, 26, 44, 64};
+	static const float LifeS[] = {0.f, 3.5f, 5.f, 6.5f, 8.f};
+	static const float Reach[] = {0.f, 0.45f, 0.7f, 0.9f, 1.f};
+	const float EndTime = Time + LifeS[State] * 1.3f;
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, EndTime, Time);
+	++NumBlasts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const FVector Base = At + FVector(0, 0, 100.f);
+	const float RadiusCm = RadiusM * Reach[State] * CmPerMetre;
+	const FLinearColor Dust = ImpactDust(Config.SurfaceOf(TEXT("building")).Colour, Config);
+	const float Grow = FMath::Max(1.f, PxToCm(At, Config.BlastColumnMinPx) / FMath::Max(1.f, RadiusCm * 0.5f));
+	for (int32 K = 0; K < PuffCount[State]; ++K)
+	{
+		const float A = R.FRandRange(0.f, UE_TWO_PI);
+		const float D = RadiusCm * FMath::Sqrt(R.FRand());
+		const float Size = RadiusCm * R.FRandRange(0.35f, 0.7f) * Grow;
+		FParticle& P = Add(EKind::Puff, Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * D, Time + R.FRandRange(0.f, 0.4f),
+			LifeS[State] * R.FRandRange(0.7f, 1.3f), Size * 0.4f, Size, Dust * R.FRandRange(0.85f, 1.1f), Id);
+		P.Vel = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * RadiusCm * 0.25f + FVector(0, 0, R.FRandRange(150.f, 450.f) * (0.5f + 0.25f * State));
+		P.Drag = 0.9f;
+		P.Gravity = 0.f;
+		P.Alpha0 = 0.85f;
+		P.FadeIn = 0.05f;
+		P.Read = Config.ReadBlast;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+		P.Spin = R.FRandRange(-15.f, 15.f);
+	}
+	if (State >= 3)
+	{
+		// The dark core: smoke from what burns in it.
+		for (int32 K = 0; K < 6; ++K)
+		{
+			const float Size = RadiusCm * R.FRandRange(0.4f, 0.7f) * Grow;
+			FParticle& P = Add(EKind::Puff, Base + FVector(R.FRandRange(-0.4f, 0.4f), R.FRandRange(-0.4f, 0.4f), 0.f) * RadiusCm,
+				Time + 0.1f * K, LifeS[State] * 1.3f, Size * 0.3f, Size, FLinearColor(0.12f, 0.115f, 0.11f), Id);
+			P.Vel = FVector(0, 0, R.FRandRange(300.f, 600.f));
+			P.Drag = 0.8f;
+			P.Alpha0 = 0.7f;
+			P.Read = Config.ReadBlast;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+	}
+	if (State >= 2 && !IsFar())
+	{
+		// Plaster and brick coming down.
+		for (int32 K = 0; K < 8 + 4 * State; ++K)
+		{
+			const float Vz = R.FRandRange(300.f, 900.f);
+			const float Size = R.FRandRange(12.f, 30.f);
+			const float A = R.FRandRange(0.f, UE_TWO_PI);
+			FParticle& P = Add(EKind::Puff, Base + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * RadiusCm * 0.5f, Time,
+				2.f * Vz / 980.f, Size, Size, Dust * 0.45f, Id);
+			P.Vel = FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R.FRandRange(150.f, 450.f) + FVector(0, 0, Vz);
+			P.Gravity = 980.f;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Read = Config.ReadPrimary;
+			P.Spin = R.FRandRange(-200.f, 200.f);
+		}
+	}
+}
+
 void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
 {
 	// A smoke shell bursting (vfx.json smoke.<weapon>.burst "streamers"): a dull pop and a few white streamers thrown

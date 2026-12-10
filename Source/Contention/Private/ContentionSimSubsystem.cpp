@@ -143,7 +143,10 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1,
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
-		.victory = Victory});
+		.victory = Victory,
+		// The map's buildings, as simcli passes them: without this the world has none, so nothing garrisons and no
+		// building takes damage (#297); the grid already has their cells either way.
+		.buildings = NewMap.IsValid() ? &NewMap->buildings : nullptr});
 	if (NewScenario.IsValid())
 	{
 		simcore::submitScenario(*NewSim, *NewScenario);

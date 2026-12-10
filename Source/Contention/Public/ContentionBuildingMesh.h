@@ -83,6 +83,16 @@ struct FEntrance
 	FIntPoint Cell;   // the side's middle door cell (dressing.json buildings -> entrances)
 };
 
+// Damage states (buildings.md 19.1, #295): the sim's BuildingDamageState numbers, which is what a building is drawn in.
+// 0 intact, 1 light (windows out, roof holes, soot), 2 structural (upper floor and roof gone, torn crown), 3 partial
+// collapse (one storey, half the house down), 4 ruined (rubble field with wall stubs).
+inline constexpr int32 StateIntact = 0;
+inline constexpr int32 StateLight = 1;
+inline constexpr int32 StateStructural = 2;
+inline constexpr int32 StatePartial = 3;
+inline constexpr int32 StateRuined = 4;
+inline constexpr int32 StateCount = 5;
+
 struct FBuildingSpec
 {
 	FString Id;
@@ -95,7 +105,23 @@ struct FBuildingSpec
 	TArray<FEntrance> Entrances;
 	uint32 Seed = 0;           // from the dressing plan's seed and the building's index: colours, roof, broken glass
 	int32 Variant = 0;         // index among buildings of its look: neighbours get different colours
+	// What the building is drawn in (#297): the sim's buildingState(b), 0..StateCount-1 (anything else is clamped).
+	int32 State = StateIntact;
+	int32 FloorsKept = 1;      // floors left in State (FloorsKept() of the sim's rules); the walls of states 2 and 3 stand this high
+	// A state per face, for the per-face damage of destruction.md 8 (#614). One entry per edge of Polygon, in Polygon
+	// order; the entry replaces State for the wall columns of that edge. Empty: State on every face, except that state 3
+	// draws one half of the house (chosen from Seed) as ruined, the half that falls (buildings.md 19.1).
+	TArray<uint8> FaceState;
 };
+
+// The state the wall column centred on P (sim metres) of edge `Edge` (index into Spec.Polygon) is drawn in; see
+// FBuildingSpec::FaceState. FallenSign is +1 or -1: which side of Centre along LongAxis falls in state 3.
+int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, const FVector2f& Centre,
+	const FVector2f& LongAxis, float FallenSign);
+
+// The floors a building still has (buildings.md 19.4): min(cap, max(1, floors - lost)); a cap of 0 is no cap. The caller
+// reads lost and cap from the sim's rules (combat_rules.json building_damage.states), never from here.
+int32 FloorsKept(int32 Floors, int32 FloorsLost, int32 FloorsCap);
 
 struct FBuildingResult
 {
@@ -104,6 +130,7 @@ struct FBuildingResult
 	FLinearColor WallTint = FLinearColor::White;
 	int32 Windows = 0;             // window openings drawn (entry windows not counted)
 	int32 Entrances = 0;           // entrances drawn
+	int32 RubblePieces = 0;        // rubble boxes and roof sheets laid (states 2 to 4)
 	float RidgeM = 0.f;            // highest roof point above BaseM
 	FVector2f MinM = FVector2f(TNumericLimits<float>::Max());   // footprint of everything drawn below 2.5 m
 	FVector2f MaxM = FVector2f(-TNumericLimits<float>::Max());
