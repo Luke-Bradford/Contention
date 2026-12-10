@@ -697,6 +697,29 @@ TEST_CASE("T-DESTR-11: a ground hit on a ruin cell leaves the ruin's costs and s
     CHECK(w.grid()->featureAt(5, 5) == Feature::Ruin);
 }
 
+TEST_CASE("T-DESTR-11: the ruin row is in the cell rules of a World that has props but no cell rules") {
+    // A class list with no fence states leaves the cell rules off (initCells) while the props still work; any
+    // settleCell on a ruin cell then still rebuilds it with the ruin row.
+    DataTables noFence = tables();
+    noFence.combat->destruction.classes[static_cast<std::size_t>(DestructionClass::Fence)].states.clear();
+    MapBuilding b{.id = "b", .kind = "house", .heightM = 7, .polygon = {{8, 8}, {16, 8}, {16, 16}, {8, 16}}};
+    const Dress dress = [&](GameplayGrid& g) {
+        for (const CellXY c : polygonCells(b.polygon, 64))
+            g.setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    };
+    auto r = rig(dress, &noFence, {b});
+    World& w = *r->world;
+    REQUIRE_FALSE(WorldTestAccess::cellsOn(w));
+    const std::uint32_t firer = spawn(w, 1, {120, 120}, unit("test_dummy"));
+    WorldTestAccess::addBuildingDamage(w, 0, 100000, firer, weapon("howitzer_155"));
+    w.step();
+    REQUIRE(w.buildingState(0) == 4);
+    const Costs before = costs(w, {5, 5});
+    CHECK(before == Costs{58, kNo, 67});
+    WorldTestAccess::settleCell(w, {5, 5});
+    CHECK(costs(w, {5, 5}) == before);
+}
+
 TEST_CASE("T-DESTR-15: a charge's gap is entered in the table even past the cap; the World owns its grid") {
     DataTables small = tables();
     small.combat->destruction.maxCellsDamaged = 1;

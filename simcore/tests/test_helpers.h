@@ -165,6 +165,7 @@ struct WorldTestAccess {
     }
     // cellsOn() read, and set (a save made as if the cell rules were off); the table itself, to make one that
     // cannot be (the snapshot load must refuse it).
+    static void settleCell(World& w, CellXY c) { w.settleCell(c); }
     static bool cellsOn(const World& w) { return w.cellsOn_; }
     static void setCellsOn(World& w, bool on) { w.cellsOn_ = on; }
     static std::vector<CellDamage>& cellTable(World& w) { return w.cellDamage_; }
