@@ -40,11 +40,13 @@ add_library(simcore
 target_include_directories(simcore PUBLIC include)
 
 if(MSVC)
-    target_compile_options(simcore PRIVATE /W4 /permissive- /fp:precise)
+    # Unreal builds simcore through the SimCore_*.cpp wrappers with shadowing (C4456-C4459) as an error,
+    # so it is an error here too: a /W4 warning passed CI once (#643) and broke the UE build.
+    target_compile_options(simcore PRIVATE /W4 /permissive- /fp:precise /we4456 /we4457 /we4458 /we4459)
 else()
     # -ffp-contract=off stops the compiler fusing multiply-adds differently on
     # different machines, one of the cheap determinism rules (ADR-0003).
-    target_compile_options(simcore PRIVATE -Wall -Wextra -Wpedantic -ffp-contract=off)
+    target_compile_options(simcore PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Werror=shadow -ffp-contract=off)
 endif()
 
 if(SIMCORE_BUILD_TOOLS)
