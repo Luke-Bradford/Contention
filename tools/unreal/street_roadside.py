@@ -39,7 +39,6 @@ HARD_DEBRIS = (*street_debris.HEAPS.values(), *street_fought_plan.SOIL_CRATERS, 
 IGNORED_DEBRIS = tuple(street_fought_plan.RUTS)
 BIG_CULL_M = 400.0   # instances fade out between this and 1.4 times it (a car reads at the RTS camera; so does a cable)
 CAR_SINK_M = 0.02    # a car sits a little into the ground: its tyres' flat spots would otherwise float it on a kerb's lip
-INSTANCE_REMOVE_CHUNK = 256
 
 
 def kit_ids(planned_cars, line):
@@ -52,9 +51,10 @@ def load_kit(ids):
     return street_debris.load_kit(ids)
 
 
-def remove_old():
+def remove_old(keep=()):
+    """Destroy the level's roadside actors except those in keep. Returns the count."""
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    old = [a for a in actors.get_all_level_actors() if unreal.Name(TAG) in a.tags]
+    old = [a for a in actors.get_all_level_actors() if unreal.Name(TAG) in a.tags and a not in keep]
     for a in old:
         actors.destroy_actor(a)
     return len(old)
@@ -166,12 +166,12 @@ def _hism(name, mesh, transforms, cull_m):
     comp.set_editor_property("instance_start_cull_distance", int(cull_m * 100.0))
     comp.set_editor_property("instance_end_cull_distance", int(cull_m * 140.0))
     comp.add_instances(transforms, False, False)
-    return comp
+    return actor
 
 
 def spawn_all(meshes, planned_cars, line, ground_z):
     """Check the plan against the level, take the small debris out from under it, and place it. ground_z(x, y) is the height in
-    metres of the ground at a place (road, pavement or yard). Returns (cars, poles, spans)."""
+    metres of the ground at a place (road, pavement or yard). Returns the counts (cars, poles, spans)."""
     pieces = [(c["id"], c["x"], c["y"], ground_z(c["x"], c["y"]) - CAR_SINK_M, c["yaw_deg"]) for c in planned_cars]
     pieces += [(p["id"], p["x"], p["y"], ground_z(p["x"], p["y"]), p["yaw_deg"]) for p in [*line["poles"], *line["spans"]]]
     missing = sorted({name for name, *_rest in pieces if name not in meshes})
@@ -182,12 +182,21 @@ def spawn_all(meshes, planned_cars, line, ground_z):
         by_mesh.setdefault(name, []).append(street_debris._transform(x, y, z, 0.0, 0.0, -yaw, (1.0, 1.0, 1.0)))
     hard, soft = read_debris()   # one scan of the level's debris
     car_shapes, pole_shapes = check(planned_cars, line, hard)   # stops here, before the level is touched
-    print(f"CONTENTION street roadside: removed {remove_old()} earlier actors")
+    # The new actors first: a failure while making them destroys them and leaves the old roadside and the debris as they were.
+    made = []
+    try:
+        for name, transforms in sorted(by_mesh.items()):
+            made.append(_hism(name, meshes[name], transforms, BIG_CULL_M))
+            unreal.log(f"CONTENTION street roadside: {name}: {len(transforms)} instances")
+    except Exception:
+        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for actor in made:
+            actors.destroy_actor(actor)
+        raise
+    # Only now the removals: the earlier build's actors, then the small debris under the new ones.
+    print(f"CONTENTION street roadside: removed {remove_old(keep=made)} earlier actors")
     removed = clear_soft(soft, [*((s, plan.CAR_MARGIN_M) for _n, s in car_shapes),
                                 *((s, plan.POLE_MARGIN_M) for _n, s in pole_shapes)])
-    for name, transforms in sorted(by_mesh.items()):
-        _hism(name, meshes[name], transforms, BIG_CULL_M)
-        unreal.log(f"CONTENTION street roadside: {name}: {len(transforms)} instances")
     unreal.log(f"CONTENTION street roadside: {len(planned_cars)} cars, {len(line['poles'])} poles, {len(line['spans'])} spans in "
                f"{len(by_mesh)} instanced-mesh actors; {removed} small debris pieces taken out from under them")
     return len(planned_cars), len(line["poles"]), len(line["spans"])
