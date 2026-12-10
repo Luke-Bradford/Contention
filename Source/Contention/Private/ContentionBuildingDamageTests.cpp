@@ -128,7 +128,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionDamageFootprintTest, "Contention.Bui
 
 bool FContentionDamageFootprintTest::RunTest(const FString&)
 {
-	// Rubble lies over the footprint and in a ring round it no wider than the ring's reach (2.5 m) plus the longest beam's half length (1.8 m); walls stand
+	// Rubble lies over the footprint and in a ring round it no wider than the ring's reach (2.5 m) plus the longest beam's half length (1.8 m) and a little for its width; walls stand
 	// on the polygon.
 	for (int32 State = StateStructural; State <= StateRuined; ++State)
 	{
@@ -140,7 +140,7 @@ bool FContentionDamageFootprintTest::RunTest(const FString&)
 		{
 			Out = FMath::Max(Out, FMath::Max(FMath::Max(476.f - V.X, V.X - 498.f), FMath::Max(460.f - V.Y, V.Y - 472.f)));
 		}
-		TestTrue(*FString::Printf(TEXT("state %d stays within 4.3 m of the polygon (%.2f)"), State, Out), Out <= 4.3f);
+		TestTrue(*FString::Printf(TEXT("state %d stays within 4.5 m of the polygon (%.2f)"), State, Out), Out <= 4.5f);
 	}
 	FBuildingResult Ruin;
 	BuildBuilding(House(StateRuined), Ruin);
