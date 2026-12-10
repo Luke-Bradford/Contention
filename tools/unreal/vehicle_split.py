@@ -12,7 +12,8 @@ the rule and the names):
 The GLBs' materials are kept by name and stripped of their nodes (the textures are imported by setup_vehicles_r13.py from the
 hand-over's textures/ folder, with the sidecar maps the manifest lists), so no embedded texture is imported twice. The ground
 residue (a scorch quad under a wreck) stays in the hull mesh as its own material slot. Nothing is written until every GLB
-has been read and split; each FBX is written to a temp name and renamed.
+has been read and split; the wheels and the weapon carry their axle and radius per vertex in UV1 and UV2 (#634), so the
+material can turn them without splitting the mesh; each FBX is written to a temp name and renamed.
 """
 import argparse
 import json
@@ -88,6 +89,40 @@ def export(ob, path):
     return tmp
 
 
+def bbox_world(ob):
+    pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+    lo = Vector([min(p[i] for p in pts) for i in range(3)])
+    hi = Vector([max(p[i] for p in pts) for i in range(3)])
+    return lo, hi
+
+
+def add_motion_uvs(ob, moves, origin_shift):
+    """UV1 "Pivot" = (x, z) of the axle or trunnion in metres and UV2 "Anim" = (spin, 0) on every vertex (vehicle_states.py has
+    the rule, setup_vehicles_r13.py's material the use): spin is a wheel's radius in metres, SPIN_GUN for the weapon, SPIN_NONE
+    for the rest. The pivot is the node's origin (the hand-over puts a wheel's origin on its axle and the weapon's on its
+    trunnion) minus origin_shift, the offset of the mesh's own origin from the world's (the turret ring for a turret). Every mesh
+    gets both layers, so the joined mesh has the same three UV sets whatever parts it holds."""
+    kind = vehicle_states.motion_kind(ob.name) if moves else None
+    if ob.data.users > 1:
+        ob.data = ob.data.copy()
+    me = ob.data
+    px, pz, spin = 0.0, 0.0, vehicle_states.SPIN_NONE
+    if kind:
+        org = ob.matrix_world.translation - origin_shift
+        px, pz = org.x, org.z
+        if kind == "gun":
+            spin = vehicle_states.SPIN_GUN
+        else:
+            lo, hi = bbox_world(ob)
+            spin = max(hi.x - lo.x, hi.z - lo.z) / 2.0
+    while len(me.uv_layers) > 1:
+        me.uv_layers.remove(me.uv_layers[len(me.uv_layers) - 1])
+    me.uv_layers[0].name = "UVMap"
+    for name, value in (("Pivot", (px, pz)), ("Anim", (spin, 0.0))):
+        layer = me.uv_layers.new(name=name)
+        layer.data.foreach_set("uv", list(value) * len(me.loops))
+
+
 def split_one(job, handover):
     """(hull object, turret object or None) for one GLB, in the scene; the objects keep their world-space geometry."""
     clear_scene()
@@ -100,9 +135,13 @@ def split_one(job, handover):
     hull_names, turret_names = vehicle_states.split_names(list(names))
     if not job["turret"]:
         hull_names, turret_names = hull_names + turret_names, []   # a wreck: the thrown turret is part of the hull mesh
+    ring = Vector(job["ring_m"])
+    for n in hull_names:
+        add_motion_uvs(names[n], job["turret"], Vector((0.0, 0.0, 0.0)))
+    for n in turret_names:
+        add_motion_uvs(names[n], job["turret"], ring)
     turret = join([names[n] for n in turret_names], "turret") if turret_names else None
     if turret is not None:
-        ring = Vector(job["ring_m"])
         # Ring-local: the vertices measured from the ring, so the mesh's origin is the ring.
         turret.data.transform(Matrix.Translation(-ring))
         turret.data.update()
