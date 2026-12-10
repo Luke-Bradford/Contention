@@ -366,9 +366,19 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	BuildingMeshes[Index] = Component;
 }
 
+const UContentionSimSubsystem* AContentionMapView::SimSubsystem() const
+{
+	if (!CachedSim.IsValid())
+	{
+		CachedSim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	}
+	return CachedSim.Get();
+}
+
 void AContentionMapView::SyncBuildings()
 {
-	const simcore::World* SimWorld = GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetSim();
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	const simcore::World* SimWorld = Sim ? Sim->GetSim() : nullptr;
 	if (!SimWorld)
 	{
 		return;
@@ -604,11 +614,12 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	SyncBreaches();
 	SyncBuildings();
+	SyncProps();
 }
 
 void AContentionMapView::SyncBreaches()
 {
-	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	const UContentionSimSubsystem* Sim = SimSubsystem();
 	const simcore::World* World = Sim && Sim->IsRunning() ? Sim->GetSim() : nullptr;
 	const simcore::GameplayGrid* Grid = Sim ? Sim->GetGrid() : nullptr;
 	if (!World || !Grid || static_cast<int32>(World->breaches().size()) <= BreachesApplied)

@@ -410,16 +410,24 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 	const FString TurretPath = ContentionUnitArt::VehiclePartPath(UnitId, TEXT("Turret"));
 	Art.Hull = HullPath.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *HullPath, nullptr, LOAD_NoWarn);
 	Art.Turret = Art.Hull ? LoadObject<UStaticMesh>(nullptr, *TurretPath, nullptr, LOAD_NoWarn) : nullptr; // optional
-	if (Art.Hull)
+	auto LoadPart = [&](ContentionUnitArt::EVehicleLook Look, bool bTurret) -> UStaticMesh*
 	{
-		Loaded.Add(Art.Hull);
-	}
-	if (Art.Turret)
+		const TCHAR* Part = ContentionUnitArt::VehicleLookPart(Look, bTurret);
+		return Part && Art.Hull ? LoadObject<UStaticMesh>(nullptr, *ContentionUnitArt::VehiclePartPath(UnitId, Part), nullptr, LOAD_NoWarn) : nullptr;
+	};
+	Art.HullImmobilised = LoadPart(ContentionUnitArt::EVehicleLook::Immobilised, false);
+	Art.TurretImmobilised = Art.HullImmobilised ? LoadPart(ContentionUnitArt::EVehicleLook::Immobilised, true) : nullptr;
+	Art.HullWreck = LoadPart(ContentionUnitArt::EVehicleLook::Wreck, false);
+	for (UStaticMesh* Mesh : {Art.Hull, Art.Turret, Art.HullImmobilised, Art.TurretImmobilised, Art.HullWreck})
 	{
-		Loaded.Add(Art.Turret);
+		if (Mesh)
+		{
+			Loaded.Add(Mesh);
+		}
 	}
-	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s"), *UnitId,
-		Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"));
+	UE_LOG(LogContention, Display, TEXT("Battle view: vehicle %s drawn with %s (immobilised model %s, wreck model %s)"), *UnitId,
+		Art.Hull ? (Art.Turret ? TEXT("its hull and turret models") : TEXT("its hull model")) : TEXT("placeholder boxes"),
+		Art.HullImmobilised ? TEXT("yes") : TEXT("no"), Art.HullWreck ? TEXT("yes") : TEXT("no"));
 	return Art;
 }
 
@@ -545,6 +553,8 @@ void AContentionBattleView::MakeVehicle(FSoldierView& V, int32 Side, const FStri
 		Hull->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Hull->SetupAttachment(V.Vehicle);
 		Hull->RegisterComponent();
+		V.Hull = Hull;
+		V.UnitId = UnitId;
 		V.bModelPaint = true;
 		for (int32 M = 0; M < Hull->GetNumMaterials(); ++M)
 		{
@@ -1045,6 +1055,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		{
 			Wreck(V, S);
 		}
+		else if (V.Pose != EPose::Dead)
+		{
+			// Tracks hit (vehicles.md): the sim's flag decides, the immobilised model is only its picture (rule 3).
+			SetVehicleLook(V, ContentionUnitArt::VehicleLook(false, Alive && Sim->soldierImmobilised(S)));
+		}
 		if (V.Turret)
 		{
 			const ContentionUnitArt::FWreckPose& W = V.Wreck;
@@ -1079,10 +1094,49 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 }
 
+void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look) const
+{
+	using ContentionUnitArt::EVehicleLook;
+	const FVehicleArt* Art = V.Hull ? VehicleArts.Find(V.UnitId) : nullptr;
+	if (!Art || V.Look == Look)
+	{
+		return;
+	}
+	UStaticMesh* Hull = Look == EVehicleLook::Wreck ? Art->HullWreck : Look == EVehicleLook::Immobilised ? Art->HullImmobilised : Art->Hull;
+	if (!Hull)
+	{
+		return; // no model for this look: the last one stays
+	}
+	V.Look = Look;
+	V.Hull->SetStaticMesh(Hull);
+	if (Look == EVehicleLook::Wreck)
+	{
+		if (V.Turret)
+		{
+			V.Turret->DestroyComponent(); // the wreck hull carries its thrown turret
+			V.Turret = nullptr;
+		}
+	}
+	else if (UStaticMesh* Turret = Look == EVehicleLook::Immobilised ? Art->TurretImmobilised : Art->Turret; Turret && V.Turret)
+	{
+		Cast<UStaticMeshComponent>(V.Turret)->SetStaticMesh(Turret);
+	}
+	// A new mesh brings its own materials: the instances made for the old one are no longer on it.
+	V.Paint.Reset();
+	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret)})
+	{
+		for (int32 M = 0; C && M < C->GetNumMaterials(); ++M)
+		{
+			V.Paint.Add(C->CreateDynamicMaterialInstance(M));
+		}
+	}
+}
+
 void AContentionBattleView::Wreck(FSoldierView& V, uint32 Seed) const
 {
 	V.Pose = EPose::Dead;
 	V.Wreck = ContentionUnitArt::WreckPose(Seed);
+	SetVehicleLook(V, ContentionUnitArt::EVehicleLook::Wreck);
 	if (V.Turret)
 	{
 		V.Turret->SetRelativeLocation(FVector(0, 0, V.Wreck.LiftCm));
