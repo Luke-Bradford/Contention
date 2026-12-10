@@ -71,7 +71,7 @@ private:
 		float Wobble;     // phase of the sideways sway
 	};
 
-	UPROPERTY(Transient)
+	UPROPERTY(VisibleAnywhere, Category = "Plume")
 	TObjectPtr<UInstancedStaticMeshComponent> Ism;
 	TArray<FPuff> Puffs;
 };

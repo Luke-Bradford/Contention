@@ -44,9 +44,10 @@ then shoot it with tools/unreal/run_street_shots.ps1.
        r7 (the corner house with the damaged roof) shares an id with step 2's brick house and replaces it: skip it and the
        swap stands the old house, with the same actor count (#599; street_debris.state_problem stops the build on it).
     4. this script with CONTENTION_STREET_DEBRIS=1, LAST: it swaps the intact buildings for their damage states, puts the
-       debris, the fought-over ground, the cars and poles, and the smoke plumes (#605: street_plume.py, actors of the C++
-       class AContentionSmokePlume drawn with /Game/Vfx/M_VfxPuff, so setup_vfx.py must have run) on the level. Plain steps 1 and 2 leave the intact buildings
-       standing (three more than the finished level has: #600), and any import after it places the old building again.
+       debris, the fought-over ground, the cars and poles, and the smoke plumes on the level (#605: street_plume.py,
+       actors of the C++ class AContentionSmokePlume, drawn with /Game/Vfx/M_VfxPuff, so setup_vfx.py must have run).
+       Plain steps 1 and 2 leave the intact buildings standing (three more than the finished level has: #600), and any import after
+       it places the old building again.
        An import that stops on "cannot clear <folder>" (seen on 2026-12-10 for kits whose glTF import left a nested
        Textures/orm asset) takes the folder under Content/Environment/Street/Assets deleted first; it is replaced anyway.
     Check it with street_rebuild_dump.py before and after: street_rebuild_diff.py compares every actor's mesh path, mesh size,

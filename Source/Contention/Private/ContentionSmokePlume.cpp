@@ -83,13 +83,16 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 	const FVector Right = CamM.GetUnitAxis(EAxis::Y);
 	const FVector Up = CamM.GetUnitAxis(EAxis::Z);
 
+	// The properties are editable at runtime, where ClampMin does not apply: keep the arithmetic below finite.
+	const float Life = FMath::Max(LifeS, 0.1f);
+	const float Height = FMath::Max(HeightM, 0.f);
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Yaw = FMath::DegreesToRadians(WindYawDeg);
 	const FVector Wind(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
 	const FVector Across(-Wind.Y, Wind.X, 0.f);
 	const FVector Foot = GetActorLocation();
-	const float BaseCm = BaseRadiusM * CmPerMetre;
-	const float TopCm = TopRadiusM * CmPerMetre;
+	const float BaseCm = FMath::Max(BaseRadiusM, 0.01f) * CmPerMetre;
+	const float TopCm = FMath::Max(TopRadiusM, 0.01f) * CmPerMetre;
 
 	struct FDrawn
 	{
@@ -101,11 +104,11 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 	Drawn.Reserve(Puffs.Num());
 	for (const FPuff& P : Puffs)
 	{
-		const float T = FMath::Frac(P.Phase + Now / LifeS);
+		const float T = FMath::Frac(P.Phase + Now / Life);
 		const float Radius = FMath::Lerp(BaseCm, TopCm, FMath::Sqrt(T));
 		const float Sway = FMath::Sin(Now * 2.f * UE_PI / SwayPeriodS + P.Wobble + T * 5.f) * (BaseCm + T * TopCm) * 0.5f;
 		FVector Pos = Foot;
-		Pos.Z += BaseCm * 0.5f + HeightM * CmPerMetre * FMath::Pow(T, RisePower);
+		Pos.Z += BaseCm * 0.5f + Height * CmPerMetre * FMath::Pow(T, RisePower);
 		Pos += Wind * (DriftM * CmPerMetre * FMath::Pow(T, DriftPower));
 		Pos += Across * (Sway + P.Scatter.X * BaseCm * (1.f - T)) + Wind * (P.Scatter.Y * BaseCm * (1.f - T));
 
@@ -137,6 +140,6 @@ void AContentionSmokePlume::Tick(float DeltaSeconds)
 		Xf.Add(D.Xf);
 		Data.Append(D.Data, CustomFloats);
 	}
-	Ism->BatchUpdateInstancesTransforms(0, Xf, true, true, true);
+	Ism->BatchUpdateInstancesTransforms(0, Xf, true, false, true); // the render state is dirtied once, by SetCustomData
 	Ism->SetCustomData(0, Xf.Num() - 1, Data, true);
 }
