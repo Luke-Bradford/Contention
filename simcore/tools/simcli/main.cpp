@@ -319,7 +319,8 @@ int main(int argc, char** argv) {
     std::optional<LoadedScenario> scenario;
     std::optional<MapPoint> advance, breachAt;
     if (!mapFile.empty()) {
-        loadedMap = loadMapFile(mapFile, tables->terrain);
+        loadedMap =
+            loadMapFile(mapFile, tables->terrain, tables->combat ? &tables->combat->destruction : nullptr);
         for (const auto& e : loadedMap.errors)
             std::fprintf(stderr, "%s\n", e.c_str());
         if (!loadedMap.ok()) return 1;
@@ -422,7 +423,8 @@ int main(int argc, char** argv) {
                                                         : (openGrid ? &*openGrid : nullptr),
                                   .victory = victory,
                                   .sides = scenario ? &scenario->sides : nullptr,
-                                  .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr};
+                                  .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
+                                  .props = loadedMap.map ? &loadedMap.map->props : nullptr};
     // #96: a config the World refuses (data tables that passed the loader cannot cause one today).
     if (const std::string why = worldConfigError(worldConfig); !why.empty()) {
         std::fprintf(stderr, "cannot build the world: %s\n", why.c_str());
@@ -459,6 +461,7 @@ int main(int argc, char** argv) {
             w,
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
+    std::size_t propChanges = 0; // #612: PropDamaged events
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
                 neutralised = 0, launches = 0, impacts = 0, smokes = 0, smokeDropped = 0, gEntered = 0,
                 gExited = 0, gBroken = 0, breachDropped = 0, chargesPlaced = 0, chargeBlasts = 0, gaps = 0;
@@ -633,6 +636,7 @@ int main(int argc, char** argv) {
             hits += e.type == CombatEventType::Hit;
             kills += e.type == CombatEventType::Kill;
             coverHits += e.type == CombatEventType::CoverHit;
+            propChanges += e.type == CombatEventType::PropDamaged;
             stateChanges += e.type == CombatEventType::StateChanged;
             captured += e.type == CombatEventType::PointCaptured;
             neutralised += e.type == CombatEventType::PointNeutralised;
@@ -804,6 +808,15 @@ int main(int argc, char** argv) {
             if (w.buildingDamage(b) > 0)
                 std::printf(" %u:%d/%d:%d", b, w.buildingDamage(b), w.buildingStructure(b),
                             w.buildingState(b));
+        std::printf("\n");
+    }
+    // Destruction (#612, destruction.md 13): only with props, the state changes and each damaged prop as
+    // index:points:state.
+    if (w.propCount() > 0) {
+        std::printf("props state changes %zu damaged", propChanges);
+        for (std::uint32_t p = 0; p < w.propCount(); ++p)
+            if (w.propPoints(p) > 0 || w.propState(p) > 0)
+                std::printf(" %u:%d:%d", p, w.propPoints(p), w.propState(p));
         std::printf("\n");
     }
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());

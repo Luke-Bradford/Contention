@@ -72,7 +72,7 @@
     {"id": "farm_woodpile_e", "type": "pile", "asset": "woodpile", "polygon": [[170, 380], [172, 380], [172, 384], [170, 384]]},
     {"id": "farm_manure", "type": "pile", "asset": "manure_heap", "polygon": [[198, 354], [202, 354], [202, 358], [198, 358]]},
     {"id": "village_bus_shelter", "type": "shed", "asset": "bus_shelter", "polygon": [[506, 454], [508, 454], [508, 458], [506, 458]]},
-    {"id": "village_car_burnt", "type": "vehicle", "asset": "car_burnt", "polygon": [[520, 456], [522, 456], [522, 460], [520, 460]]},
+    {"id": "village_car_burnt", "type": "vehicle", "asset": "car_burnt", "state": "husk", "polygon": [[520, 456], [522, 456], [522, 460], [520, 460]]},
     {"id": "village_car_street", "type": "vehicle", "asset": "car_parked", "polygon": [[520, 484], [522, 484], [522, 488], [520, 488]]},
     {"id": "village_car_drive", "type": "vehicle", "asset": "car_parked", "polygon": [[500, 476], [504, 476], [504, 478], [500, 478]]},
     {"id": "village_car_yard", "type": "vehicle", "asset": "car_parked", "polygon": [[566, 566], [568, 566], [568, 570], [566, 570]]},

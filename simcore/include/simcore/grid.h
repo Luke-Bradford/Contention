@@ -66,7 +66,17 @@ enum class Feature : std::uint8_t {
     // that row's mult_* (BuildingDamageRules::ruinMult), applied by the World when it rebuilds the cell.
     Ruin = 10,
 };
-inline constexpr std::size_t kFeatureCount = 11; // including None
+inline constexpr std::size_t kFeatureCount = 11; // including None: the values a map file can hold
+// Destruction (#612, docs/design/destruction.md 4): each damaged state of a prop (or line) that has its own
+// sight and movement row gets one grid feature value, allocated from the loaded combat_rules.json ->
+// destruction block in file order (DestructionState::slot). They live only in a World's own grid copy, never
+// in a map file, and follow kFeatureCount, so the rule tables are sized kGridFeatureCount. Code that walks
+// the values a map file can hold (the presentation's per-type arrays) keeps using kFeatureCount.
+inline constexpr std::size_t kDestructionFeatureSlots = 16;
+inline constexpr std::size_t kGridFeatureCount = kFeatureCount + kDestructionFeatureSlots;
+constexpr Feature destructionFeature(std::size_t slot) {
+    return static_cast<Feature>(kFeatureCount + slot);
+}
 
 // Movement cost, quantised: travel time multiplier * kCostScale, so 16 means
 // "normal speed", 32 "half speed". kImpassable blocks the cell.
@@ -89,8 +99,8 @@ struct TerrainRules {
     // Extra multiplier per [feature][mobility] for a cell holding that feature; <= 0 = impassable.
     // [Feature::None] is never read. Starts at 1 (no effect) so rules built by hand without features.csv
     // keep the costs they had before #90.
-    std::array<std::array<Scalar, kMobilityCount>, kFeatureCount> featureMultiplier = [] {
-        std::array<std::array<Scalar, kMobilityCount>, kFeatureCount> ones{};
+    std::array<std::array<Scalar, kMobilityCount>, kGridFeatureCount> featureMultiplier = [] {
+        std::array<std::array<Scalar, kMobilityCount>, kGridFeatureCount> ones{};
         for (auto& row : ones)
             row.fill(Scalar(1));
         return ones;

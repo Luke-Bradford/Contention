@@ -18,6 +18,7 @@ add_library(simcore
     src/commander.cpp
     src/data.cpp
     src/delegation.cpp
+    src/destruction.cpp
     src/garrison.cpp
     src/grid.cpp
     src/indirect.cpp
@@ -72,6 +73,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_cover.cpp
         tests/test_data.cpp
         tests/test_delegation.cpp
+        tests/test_destruction.cpp
         tests/test_grid.cpp
         tests/test_indirect.cpp
         tests/test_json.cpp
