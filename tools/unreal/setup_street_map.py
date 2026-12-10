@@ -37,6 +37,19 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             flags (out of Lumen's scene: crowns of twigs read there as solid and shaded a halo round every clump),
                             on the open level's craters and trees, in place; needs both kits imported (assets-r5, assets-r8).
                             A full run and the debris run build them too. Default "0".
+  FULL REBUILD, in this order (#600, #599; CONTENTION_STREET_MANIFEST=manifest_fragment.json for every kit but the first):
+    1. this script, no switches (the level, with stand-in boxes)
+    2. import_street_assets.py from D:/build/462-assets (the first street: the buildings, fences, barriers; manifest.json)
+    3. import_street_assets.py for each later kit, in round order: assets-r4, r5, r7, r8, r9, 543/pack (manifest_543.json), r10.
+       r7 (the corner house with the damaged roof) shares an id with step 2's brick house and replaces it: skip it and the
+       swap stands the old house, with the same actor count (#599; street_debris.state_problem stops the build on it).
+    4. this script with CONTENTION_STREET_DEBRIS=1, LAST: it swaps the intact buildings for their damage states, puts the
+       debris, the fought-over ground, the cars and poles on the level. Plain steps 1 and 2 leave the intact buildings
+       standing (three more than the finished level has: #600), and any import after it places the old building again.
+       An import that stops on "cannot clear <folder>" (seen on 2026-12-10 for kits whose glTF import left a nested
+       Textures/orm asset) takes the folder under Content/Environment/Street/Assets deleted first; it is replaced anyway.
+    Check it with street_rebuild_dump.py before and after: street_rebuild_diff.py compares every actor's mesh path, mesh size,
+    triangle count, materials and instance count, not only how many there are.
   The street's own trees (rows and yard clumps, and a snapped tree beside the worst damage) are the winter-tree kit of #573
   (street_trees.py) when import_street_assets.py has imported it from D:/build/assets-r5 (CONTENTION_STREET_MANIFEST=
   manifest_fragment.json), else the dressing set's. Only a full run places them; the far belts are the dressing set's.

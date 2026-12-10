@@ -31,6 +31,7 @@ import street_fought_plan
 import street_roadside_plan as plan
 import street_trees
 
+eal = unreal.EditorAssetLibrary
 TAG = "StreetRoadside"
 TREE_R = 0.5   # a trunk's clear radius: the crown is overhead
 BOX_TAGS = ("StreetAsset", "StandIn", "StreetBlockState")   # the actors whose bounds are buildings, walls, barriers, fields
@@ -39,11 +40,55 @@ HARD_DEBRIS = (*street_debris.HEAPS.values(), *street_fought_plan.SOIL_CRATERS, 
 IGNORED_DEBRIS = tuple(street_fought_plan.RUTS)
 BIG_CULL_M = 400.0   # instances fade out between this and 1.4 times it (a car reads at the RTS camera; so does a cable)
 CAR_SINK_M = 0.02    # a car sits a little into the ground: its tyres' flat spots would otherwise float it on a kerb's lip
+SCORCH = "car_scorch_footprint"   # round ten (#599): the dark stain under a burnt or husk car, a flat mesh with alpha feathering
+SCORCH_LIFT_M = 0.004   # the manifest's offset: the stain's pivot a little over the ground it lies on
+SCORCH_MATERIAL = "/Game/Environment/Street/M_Street_CarScorch"
 
 
 def kit_ids(planned_cars, line):
-    """The asset ids a plan needs: its cars' variants, its poles, its spans."""
-    return sorted({c["id"] for c in planned_cars} | {p["id"] for p in line["poles"]} | {s["id"] for s in line["spans"]})
+    """The asset ids a plan needs: its cars' variants, its poles, its spans, the scorch stain when a car is burnt or husk."""
+    ids = {c["id"] for c in planned_cars} | {p["id"] for p in line["poles"]} | {s["id"] for s in line["spans"]}
+    if plan.scorch_slots(planned_cars):
+        ids.add(SCORCH)
+    return sorted(ids)
+
+
+def scorch_material():
+    """The stain's material (M_Street_CarScorch): the baked material the importer made is opaque, and the stain feathers out in
+    its base colour's alpha, so this one is translucent with that alpha as its opacity, lit, with the stain's normal and
+    roughness. It is for an instanced mesh (the usage flag). Built from the textures the import made (T_<id>_<map>)."""
+    folder = f"{street_debris.ASSET_ROOT}/{SCORCH}"
+    textures = {k: unreal.load_asset(f"{folder}/T_{SCORCH}_{k}") for k in ("base_color", "normal", "orm")}
+    missing = [k for k, t in textures.items() if t is None]
+    if missing:
+        raise SystemExit(f"{folder} has no texture for {', '.join(missing)}: import D:/build/assets-r10 first")
+    mel = unreal.MaterialEditingLibrary
+    name = SCORCH_MATERIAL.rsplit("/", 1)[1]
+    if eal.does_asset_exist(SCORCH_MATERIAL):
+        eal.delete_asset(SCORCH_MATERIAL)
+    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+        name, SCORCH_MATERIAL.rsplit("/", 1)[0], unreal.Material, unreal.MaterialFactoryNew())
+    level_rig.setp(mat, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, used_with_instanced_static_meshes=True)
+    y = [0]
+
+    def sample(key, sampler):
+        e = mel.create_material_expression(mat, unreal.MaterialExpressionTextureSample, -600, y[0])
+        y[0] += 260
+        level_rig.setp(e, texture=textures[key], sampler_type=sampler)
+        return e
+
+    colour = sample("base_color", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    normal = sample("normal", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    orm = sample("orm", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    for node, out, prop in ((colour, "RGB", unreal.MaterialProperty.MP_BASE_COLOR),
+                            (colour, "A", unreal.MaterialProperty.MP_OPACITY),
+                            (normal, "", unreal.MaterialProperty.MP_NORMAL),
+                            (orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)):
+        if not mel.connect_material_property(node, out, prop):
+            raise SystemExit(f"{name}: cannot connect {out or 'normal'} to {prop}")
+    mel.recompile_material(mat)
+    eal.save_loaded_asset(mat)
+    return mat
 
 
 def load_kit(ids):
@@ -155,7 +200,7 @@ def check(planned_cars, line, hard_debris):
     return car_shapes, pole_shapes
 
 
-def _hism(name, mesh, transforms, cull_m):
+def _hism(name, mesh, transforms, cull_m, material=None):
     actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
     actor.set_actor_label(f"Roadside_{name}")
     actor.tags = [unreal.Name(TAG)]
@@ -163,6 +208,8 @@ def _hism(name, mesh, transforms, cull_m):
     actor.set_editor_property("root_component", comp)
     comp.set_static_mesh(mesh)
     comp.set_collision_profile_name("NoCollision")
+    if material is not None:
+        comp.set_material(0, material)
     comp.set_editor_property("instance_start_cull_distance", int(cull_m * 100.0))
     comp.set_editor_property("instance_end_cull_distance", int(cull_m * 140.0))
     comp.add_instances(transforms, False, False)
@@ -180,6 +227,10 @@ def spawn_all(meshes, planned_cars, line, ground_z):
     by_mesh = {}
     for name, x, y, z, yaw in pieces:
         by_mesh.setdefault(name, []).append(street_debris._transform(x, y, z, 0.0, 0.0, -yaw, (1.0, 1.0, 1.0)))
+    scorch = [(x, y, ground_z(x, y) + SCORCH_LIFT_M, yaw) for x, y, yaw in plan.scorch_slots(planned_cars)]
+    if scorch and SCORCH not in meshes:
+        raise SystemExit(f"{SCORCH} is not loaded and {len(scorch)} cars are burnt or husk. Nothing was changed.")
+    stain_material = scorch_material() if scorch else None   # built here with the rest of what can fail, before the level changes
     hard, soft = read_debris()   # one scan of the level's debris
     car_shapes, pole_shapes = check(planned_cars, line, hard)   # stops here, before the level is touched
     # The new actors first: a failure while making them destroys them and leaves the old roadside and the debris as they were.
@@ -188,6 +239,10 @@ def spawn_all(meshes, planned_cars, line, ground_z):
         for name, transforms in sorted(by_mesh.items()):
             made.append(_hism(name, meshes[name], transforms, BIG_CULL_M))
             unreal.log(f"CONTENTION street roadside: {name}: {len(transforms)} instances")
+        if scorch:
+            stains = [street_debris._transform(x, y, z, 0.0, 0.0, -yaw, (1.0, 1.0, 1.0)) for x, y, z, yaw in scorch]
+            made.append(_hism(SCORCH, meshes[SCORCH], stains, BIG_CULL_M, stain_material))
+            unreal.log(f"CONTENTION street roadside: {SCORCH}: {len(stains)} instances")
     except Exception:
         actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
         for actor in made:
