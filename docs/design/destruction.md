@@ -59,7 +59,7 @@ battle.
 | wall | intact → holed → rubble; crushed → gone | heavy cover becomes light; a tank leaves a lane | chips, cracks | §5 |
 | fence | intact → down | the climb is gone | bent panels | §5 |
 | forest (woods) | intact → stripped → felled | see further, slower going; felled wood is heavy cover | bare, snapped and fallen trees | §7 |
-| lone trees | none in v1 | none | shake, stripped crown, snapped | §9; felled trunks Post-slice (§10) |
+| lone trees | intact → stripped → snapped → felled; a felled trunk lies across cells | a lying trunk is heavy cover, slows men and tanks and **stops wheels** | shake, stripped crown, snapped top, fallen tree | §9, §10 (built, #617) |
 | bushes, shrubs | none (dressing only) | none | flattened, thinned | §11 |
 | `vehicle` prop | parked → shot up → burning → husk; flipped; crushed | cover until it burns or is crushed | glass, holes, flames | §4 |
 | `shed`, `pile`, `bales` | holed / flattened; scattered; burning / burnt / scattered | cover or concealment gone | splinters, burning hay | §4 |
@@ -77,7 +77,7 @@ The sim does not read this block until the sim issues of §17; the loader will t
 | `flip_points` | 100 | a `vehicle` prop hit by one impact with `M[W].vehicle ≥` this (at the hit distance) is flipped (§4.2) |
 | `crush_mobility` | `["tracked"]` | mobilities that crush (§4.3, §5.2, §7) |
 | `splash_cells` | `mortar_81` 0, `mortar_120` 1, `mortar_120_guided` 1, `howitzer_152` 2, `howitzer_155` 2, `rocket_122` 1, `cannon_105/120/125` 0, `agl_40` 0, `breach_charge` 1 | k(W) (§3.3); every HE weapon of `he.weapons` plus `breach.weapon` |
-| `matrix` | §3.2 | M[W][c] for every `weapons.csv` id that is not kind `sam` |
+| `matrix` | §3.2 | M[W][c] for every `weapons.csv` id that is not kind `sam`; the eleventh column `tree` (§10) is optional |
 | `classes` | §4–§8 | per class: its states (each a row, absent = the class's own map row, or `gone`), point thresholds, crush result, timers |
 
 ### 3.2 The damage matrix (points per struck round or per impact)
@@ -145,7 +145,7 @@ change goes to a higher index.** A target changes at most n − 1 times a battle
 
 **Passability never shrinks:** for every state and every mobility, if state 0's multiplier is above 0, the
 state's is too (`gone` reads the terrain alone). A path in flight never meets a cell it can no longer enter
-(validator, §17). The one designed exception, felled trunks on roads, waits for Post-slice (§10).
+(validator, §17). The one designed exception, felled trunks on roads, is built (§10).
 
 ## 4. Props: cars, sheds, piles, bales
 State 0's row is the `props.json` row. A state's row applies to every cell of the prop. Rows below:
@@ -334,24 +334,59 @@ position.
 (research §7); a 155 battery does. Fun first: seven tank rounds in a minute bringing a house down is what makes
 "take out that strongpoint" a decision with a price, which the PO asked for.
 
-## 9. Lone trees (avenue, yard, orchard, churchyard): picture only in v1
-Outside the woods, trees are `small` dressing (`map01-dressing.md` §2): the sim does not know them, so they
-have no rules in v1 and react in the picture only (§11): shake, stripped crown, snapped top, from sim impacts.
+## 9. Lone trees (avenue, yard, orchard, churchyard)
+Outside the woods, trees are `small` dressing (`map01-dressing.md` §2). Until #617 the sim did not know them;
+since then the trees the map lists in `trees` (§10) are sim objects, and the dressing draws those instead of
+choosing its own. A standing tree has no effect on sight, cover or movement (it is a trunk 0.5 m across; the
+crown is picture); it matters once it falls. Trees of the woods are not in `trees`: the forest cells are their
+sim (§7). The cosmetic layer (§11) still shakes and strips crowns from sim impacts.
 
-## 10. Felled trunks across roads (Post-slice, designed)
-Felling a tree across a road needs the sim to know where trees stand and the wheeled mover to re-path round a
-cell that closes under it, so it waits for after the slice (#617):
-- **Map entries:** a `tree` point feature in `map.json` (`id`, `at`, `height_m`, `asset`), placed by the rules
-  that place the dressing trees today (dressing then reads them). Map 01: about 115 avenue and 50 other trees.
-- **States** from the matrix column `tree` (added then; the forest column's numbers): `stripped` 20 (picture),
-  `snapped` 40 (the top half falls), `felled` 80 or a crusher entering the trunk cell (the whole tree falls).
-  Fall direction: away from I (or along the crusher's heading), rounded to the nearest of 8 directions, ties to
-  the lower index of E, NE, N, NW, W, SW, S, SE.
-- **Trunk cells:** the walk (`combat.md` §1.1) from the trunk cell along the fall direction for
-  `ceil(length / 2)` cells (snapped `height_m / 2`, felled `height_m`), stopping before a building cell or a cell
-  with a feature. They become `trunk` cells: heavy / 0.3 / 0 / peek / ×2.0 / **—** / ×1.5. A felled avenue tree
-  **blocks the road for wheels**: the one rule here that closes a passable cell, hence the re-path work.
-- **Clearing:** a crusher entering a trunk cell clears every cell of that trunk; engineers later.
+## 10. Lone trees and felled trunks across roads (built: #617)
+A tree is a point with points, a state and, once it falls, a trunk of cells along the ground.
+- **Map entries:** the optional top-level `trees` array of `map.json`: `{id, at: [x, y] (metres, decimals
+  allowed), height_m, asset}` (`map.schema.json`; the validator's tree checks, #639: unique ids, on the map,
+  `asset` a dressing asset with `crown_radius_m`, `height_m` inside its range, on a cell with no feature and no
+  water, road, track or forest terrain, one to a cell, at most 1,024). *Differs from the first draft of this
+  section:* the entries are not `features` entries (the validator and the tools read a feature's `asset` as a prop and expect a
+  polygon or a line). File order is the sim's tree index. Map 01 holds 111 (`simcore/tools/gen_map01_trees.py`
+  places them by the dressing's rules, `map01-dressing.md` §2.6 and §2.6.1): **57 avenue limes** (east side only,
+  since the power line took the west: the "about 115" counted two sides) and **54 others** (23 open-ground birches, 12
+  fruit trees, 6 snags, 4 alders, 3 ridge birches, 2 churchyard limes, 2 willows, 2 yard trees). The woods' ~4,100 trees, the hedge standards
+  and the small objects are not in it.
+- **Points** from the matrix column `tree` (= the forest column's numbers, §3.2), like a cell (§3.3): a tree in
+  cell(I) gets `M[W].tree`, a tree in another cell within `splash_cells[W]` cells (Chebyshev, clipped) half,
+  rounded down. States (`classes.tree`): `standing` 0, `stripped` 20 (picture only), `snapped` 40 (the top half
+  falls), `felled` 80 (the whole tree falls). A crusher entering the tree's own cell fells it (below). Every
+  change goes up; one `TreeDamaged` per tree per step.
+- **Fall direction**, fixed when the tree first reaches snapped or felled: away from the **heaviest impact of that
+  tick** (the first queued on a tie), the vector from I to the tree point, rounded to the nearest of 8
+  directions (E, NE, N, NW, W, SW, S, SE = index 0..7); a vector of length 0 and any tie go to the lower index.
+  A crusher: the sign of its cell step. A tree keeps its direction when snapped goes on to felled.
+- **Trunk cells:** the walk from the tree's own cell along the direction for `n = ceil(length / 2 m)` cells
+  counting that cell (min 1; snapped `length = height_m / 2`, felled `height_m`), stopping before the grid's edge
+  and before a cell that has a feature of its own: a building or its ruin, a wall, hedge or fence, a prop, another
+  tree's trunk (so a tree falling onto another's trunk has a shorter one, maybe none). Its own earlier cells do not
+  stop it: felled keeps the snapped cells and adds the rest. Each cell reads the **trunk row**, one per state
+  (`snapped`, `felled`): heavy cover / concealment 0.3 / opacity 0 / peek / foot ×2.0 / **wheels —** / tracked ×1.5 /
+  height 0.8 m (a low feature: an elevated man sees over it). A trunk is not breachable (`engineers.md` §1).
+  A crater under a trunk waits for it to be cleared (§6).
+- **Passability never shrinks** (§3.3) has this one exception: a trunk on a road or open ground closes the cell to
+  wheels. Foot and tracks still cross (the validator holds foot and tracked above 0 for the tree class).
+- **Re-pathing:** after the step that lays a trunk (steps 6 and 8), every squad, in index order, that is moving
+  with a **wheeled** leader and either waits for its path or has waypoints (from the next one on, with the
+  leader's cell as the start) whose hops cross a cell wheels cannot enter, plans again to the same destination, as
+  a fresh Move order does (it holds while the search runs; with no way it halts and `MoveFailed` goes out). A leader
+  standing on a cell that closes under him is not blocked by it: the search accepts an impassable start. Tracked
+  and foot squads keep their paths.
+- **Clearing:** a crusher whose cell changes into a trunk cell clears **every cell of that trunk** at once (the cells
+  read their terrain again; `TreeCleared`); the tree stays in its state (a stump), `cleared` is set. In the same
+  crush step that crusher then fells a tree standing in that cell if it is below felled (so entering a tree's
+  cell: the trunk laid ahead of it, its next cell clears it). A cleared tree that more HE takes to felled lays its
+  trunk again. Engineers clearing trunks wait (§18).
+
+**Realism vs fun:** a felled tree across a country road stops a truck and not a tank or a man on foot; the player's
+detour or the engineer's saw is the price of cover that burns or falls. Counted in points, as everything here: two 155 mm
+hits fell a tree, a tank drives through one.
 
 ## 11. The cosmetic layer (no rules, nothing read back)
 Driven only by sim events and reads; nothing here changes a result, a hash or the RNG. Caps: `vfx.json` →
@@ -410,13 +445,15 @@ Driven only by sim events and reads; nothing here changes a result, a hash or th
 - **State** (in `World::stateHash()` and the snapshot round trip): per prop `P`, `state`, `stateTick`; per
   building the face points `F(b, f)` and `fallenHalf(b)` (none / low / high); a **cell damage table**: for every
   cell that has any points, `{cell index, P, state}` per class it holds (line, forest, ground), kept sorted by
-  cell index and hashed in that order. Flip marks are transient.
-- **Events** (output only): `PropDamaged` (p, state); `CellDamaged` (cell, class, state; one per cell whose
+  cell index and hashed in that order; per lone tree (§10) `P`, `state`, the fall direction, `cleared` and the
+  trunk's cells. Flip marks and the tick's heaviest impact per tree are transient.
+- **Events** (output only): `PropDamaged` (p, state); `TreeDamaged` (tree, state) and `TreeCleared` (tree); `CellDamaged` (cell, class, state; one per cell whose
   state rose this step; the crush step's cells too); `BuildingFaceHoled` (b, f); `BuildingDamaged` as built.
   `CoverHit` and `Hit` gain the **struck cell** when the round struck cover. Charges keep `Breached`.
 - **Read API:** `propCount()`, `propState(p)`, `propPoints(p)`; `cellState(c, class)`, `cellPoints(c, class)`;
   `buildingFacePoints(b, f)`, `buildingFaceHoled(b, f)`, `buildingFallenHalf(b)`; `featureAt(c)` none for gone
-  cells.
+  cells; `treeCount()`, `treeState(t)`, `treePoints(t)`, `treeFallDir(t)` (-1 until it falls, then 0..7),
+  `treeCleared(t)`, `treeTrunk(t)` (cells), `treeAt(t)`, `treeCell(t)`, `treeHeightM(t)`.
 - **RNG:** none. No rule here draws a number.
 - **Data hash:** the `destruction` block joins `DataTables::contentHash()` when the sim reads it.
 - **Reference hashes:** with the block loaded every `--data` hash moves once; runs with HE, struck heavy cover
@@ -558,6 +595,16 @@ points to t", "set state". Soldiers have 1,000 hp unless stated. Costs on open, 
 - **T-DESTR-16 (slice soak, reported, not a gate):** the slice AI vs AI soak (`docs/research/29-slice-battle.md`
   recipe) on the PR's main and on the PR, same seeds: win shares, median end tick, and per game the number of
   prop, cell and building state changes and craters. The lead decides on a balance follow-up.
+- **T-TREE (lone trees, #617; `simcore/tests/test_destruction_trees.cpp`):** 1 data (class, column = forest column,
+  the trunk row, each bad shape fails naming its path, optional class and column); 2 the `trees` array (fields,
+  decimals, every bad entry, the 1,024 cap); 3 the fall direction (eight directions, sector edges, a tie and no vector
+  give E); 4 impacts (points, splash, events, one event at the highest state); 5 eight directions, trunk cells and
+  lengths, rows and costs; 6 stops (a wall, another trunk, the grid's edge); 7 wheels shut out on a road, men and
+  tracks slowed, sight unchanged; 8 the heaviest impact of the tick decides, the first on a tie, the direction is kept;
+  9 a tank fells a tree along its step and clears a trunk (four directions, snapped trunk across a corridor); wheels
+  and men do not crush; 10 a wheeled squad plans again round a trunk, fails when there is no way, leaves a cell closed
+  under it, a tank keeps its path; 11 the hash, the snapshot and every refusal; 12 map 01's 111 trees by kind, each on a
+  clear cell, a felled avenue tree shuts the road.
 - **T-DESTR-17 (map 01 state):** with `"state": "husk"` on `village_car_burnt`, map 01 loads it in state 3, no
   event, cell (260, 229) heavy / 0.2 / opacity 0.3; every other prop 0. `"state": "burning"` (has `lasts_s`) or an
   unknown id: a load error naming the entry.
@@ -623,7 +670,9 @@ All in `M5 Slice`, by role, not `ai-ready` until the lead releases them, except 
    cells); debug overlay of P and states.
 6. **#616 (role:unreal), after #615, #614 and #297:** building faces and sections, the fallen-half
    meshes, the badge's holed-face marks, and the cosmetic layer (§11) with the `vfx.json` caps.
-7. **Post-slice #617 (role:sim):** lone trees as map entries, felled trunks, road blocks, re-pathing (§10).
+7. **#617 (role:sim, moved into the slice; with the `trees` data, the matrix column and class, by lead ruling):** lone trees as
+   map entries, felled trunks, road blocks, re-pathing (§10), T-TREE-1 to 12 (below). Built. The Unreal side (the
+   dressing reads `trees`, trunk and tree swaps, the events) is its own issue.
 8. **Post-slice #618 (role:sim):** campaign persistence of props, cells and faces in the battle file, as
    `buildings.md` §19.10.
 

@@ -264,7 +264,7 @@
     "vehicle_hit_m": 1.0
   },
   "destruction": {
-    "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Props are built (#612, PR #623); the rest is in progress (#613, #614): the sim does not read the other classes until those land. matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
+    "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,
     "flip_points": 100,
     "crush_mobility": ["tracked"],
@@ -274,32 +274,32 @@
       "cannon_105": 0, "cannon_120": 0, "cannon_125": 0, "agl_40": 0, "breach_charge": 1
     },
     "matrix": {
-      "rifle_556":         {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "rifle_545":         {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "rifle_bullpup":     {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "dmr_762":           {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "lmg_556":           {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "gpmg_762":          {"vehicle": 3,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0},
-      "hmg_127":           {"vehicle": 7,   "shed": 0,  "pile": 1,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 1,  "forest": 0,  "ground": 0,  "building": 1},
-      "at_rocket":         {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 8},
-      "atgm_light":        {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 10},
-      "atgm_command":      {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 10},
-      "atgm_heavy":        {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 12},
-      "loiter_munition":   {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 10, "forest": 0,  "ground": 0,  "building": 8},
-      "cannon_105":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20},
-      "cannon_120":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20},
-      "cannon_125":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20},
-      "autocannon_23":     {"vehicle": 7,   "shed": 0,  "pile": 2,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 2,  "forest": 0,  "ground": 0,  "building": 2},
-      "autocannon_30":     {"vehicle": 11,  "shed": 0,  "pile": 3,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 3,  "forest": 0,  "ground": 0,  "building": 3},
-      "autocannon_35":     {"vehicle": 13,  "shed": 0,  "pile": 3,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 3,  "forest": 0,  "ground": 0,  "building": 3},
-      "agl_40":            {"vehicle": 60,  "shed": 30, "pile": 20, "bales": 20, "fence": 10, "hedge": 2,  "wall": 2,  "forest": 4,  "ground": 0,  "building": 0},
-      "breach_charge":     {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 0,  "wall": 0,  "forest": 10, "ground": 8,  "building": 60},
-      "mortar_81":         {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 8,  "wall": 8,  "forest": 10, "ground": 8,  "building": 8},
-      "mortar_120":        {"vehicle": 80,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 24, "wall": 24, "forest": 30, "ground": 24, "building": 24},
-      "mortar_120_guided": {"vehicle": 80,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 24, "wall": 24, "forest": 30, "ground": 24, "building": 24},
-      "howitzer_152":      {"vehicle": 120, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 45, "wall": 45, "forest": 60, "ground": 45, "building": 45},
-      "howitzer_155":      {"vehicle": 120, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 45, "wall": 45, "forest": 60, "ground": 45, "building": 45},
-      "rocket_122":        {"vehicle": 100, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 40, "wall": 40, "forest": 50, "ground": 40, "building": 40}
+      "rifle_556":         {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "rifle_545":         {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "rifle_bullpup":     {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "dmr_762":           {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "lmg_556":           {"vehicle": 1,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "gpmg_762":          {"vehicle": 3,   "shed": 0,  "pile": 0,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 0,  "forest": 0,  "ground": 0,  "building": 0, "tree": 0},
+      "hmg_127":           {"vehicle": 7,   "shed": 0,  "pile": 1,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 1,  "forest": 0,  "ground": 0,  "building": 1, "tree": 0},
+      "at_rocket":         {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 8, "tree": 0},
+      "atgm_light":        {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 10, "tree": 0},
+      "atgm_command":      {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 10, "tree": 0},
+      "atgm_heavy":        {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 20, "forest": 0,  "ground": 0,  "building": 12, "tree": 0},
+      "loiter_munition":   {"vehicle": 60,  "shed": 0,  "pile": 30, "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 10, "forest": 0,  "ground": 0,  "building": 8, "tree": 0},
+      "cannon_105":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20, "tree": 20},
+      "cannon_120":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20, "tree": 20},
+      "cannon_125":        {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 20, "wall": 20, "forest": 20, "ground": 8,  "building": 20, "tree": 20},
+      "autocannon_23":     {"vehicle": 7,   "shed": 0,  "pile": 2,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 2,  "forest": 0,  "ground": 0,  "building": 2, "tree": 0},
+      "autocannon_30":     {"vehicle": 11,  "shed": 0,  "pile": 3,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 3,  "forest": 0,  "ground": 0,  "building": 3, "tree": 0},
+      "autocannon_35":     {"vehicle": 13,  "shed": 0,  "pile": 3,  "bales": 0,  "fence": 0,  "hedge": 0,  "wall": 3,  "forest": 0,  "ground": 0,  "building": 3, "tree": 0},
+      "agl_40":            {"vehicle": 60,  "shed": 30, "pile": 20, "bales": 20, "fence": 10, "hedge": 2,  "wall": 2,  "forest": 4,  "ground": 0,  "building": 0, "tree": 4},
+      "breach_charge":     {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 0,  "wall": 0,  "forest": 10, "ground": 8,  "building": 60, "tree": 10},
+      "mortar_81":         {"vehicle": 60,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 8,  "wall": 8,  "forest": 10, "ground": 8,  "building": 8, "tree": 10},
+      "mortar_120":        {"vehicle": 80,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 24, "wall": 24, "forest": 30, "ground": 24, "building": 24, "tree": 30},
+      "mortar_120_guided": {"vehicle": 80,  "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 24, "wall": 24, "forest": 30, "ground": 24, "building": 24, "tree": 30},
+      "howitzer_152":      {"vehicle": 120, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 45, "wall": 45, "forest": 60, "ground": 45, "building": 45, "tree": 60},
+      "howitzer_155":      {"vehicle": 120, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 45, "wall": 45, "forest": 60, "ground": 45, "building": 45, "tree": 60},
+      "rocket_122":        {"vehicle": 100, "shed": 60, "pile": 60, "bales": 20, "fence": 10, "hedge": 40, "wall": 40, "forest": 50, "ground": 40, "building": 40, "tree": 50}
     },
     "classes": {
       "vehicle": {
@@ -396,6 +396,17 @@
       "building": {
         "face_holed_points": 20,
         "holed_state": 2
+      },
+      "tree": {
+        "crush": "felled",
+        "states": [
+          {"id": "standing"},
+          {"id": "stripped", "points": 20},
+          {"id": "snapped", "points": 40,
+           "row": {"cover": "heavy", "concealment": 0.3, "opacity": 0.0, "peek": true, "mult_foot": 2.0, "mult_wheeled": 0, "mult_tracked": 1.5, "height_m": 0.8}},
+          {"id": "felled", "points": 80,
+           "row": {"cover": "heavy", "concealment": 0.3, "opacity": 0.0, "peek": true, "mult_foot": 2.0, "mult_wheeled": 0, "mult_tracked": 1.5, "height_m": 0.8}}
+        ]
       }
     }
   }

@@ -2788,6 +2788,23 @@ std::uint64_t World::stateHash() const {
             h.add(e.points);
         }
     }
+    // Lone trees (#617, destruction.md 13): hashed with the destruction rules and trees, so worlds without
+    // them keep their hash. The trunk cells are part of the state (the walk depends on the grid of the
+    // moment); the grid's cells and costs follow from them. The tick's heaviest impacts are transient.
+    if (treesOn()) {
+        h.add(static_cast<std::uint64_t>(trees_.size()));
+        for (const TreeState& t : trees_) {
+            h.add(t.points);
+            h.add(t.state);
+            h.add(t.dir);
+            h.add(static_cast<std::uint8_t>(t.cleared));
+            h.add(static_cast<std::uint64_t>(t.trunk.size()));
+            for (const CellXY c : t.trunk) {
+                h.add(c.x);
+                h.add(c.y);
+            }
+        }
+    }
     // Missiles in flight (#384, vehicles.md 10.5 rule 4): hashed only when there is one, so a run in which
     // no missile is ever launched keeps its hash.
     if (!missiles_.empty()) {

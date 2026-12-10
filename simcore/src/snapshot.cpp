@@ -629,6 +629,21 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             out.i32(e.points);
         }
     }
+    // Lone trees (#617, version 16), before paths for the same reason: the points, state, fall direction,
+    // cleared flag and trunk cells of each tree, present only with trees (the config decides, as for props).
+    out.boolean(treesOn());
+    if (treesOn()) {
+        out.count(trees_.size());
+        for (const TreeState& t : trees_) {
+            out.i32(t.points);
+            out.i32(t.state);
+            out.i32(t.dir);
+            out.boolean(t.cleared);
+            out.count(t.trunk.size());
+            for (const CellXY c : t.trunk)
+                writeCell(out, c);
+        }
+    }
     out.boolean(paths_.has_value());
     if (paths_) paths_->save(out);
 
@@ -1075,6 +1090,56 @@ bool World::readSnapshot(SnapshotReader& in) {
                 settleCell({std::int32_t(cell % w), std::int32_t(cell / w)});
             }
         if (nEntries > 0) paths_->finder().refreshCosts();
+    }
+
+    // Lone trees: each tree checked against the rules (a fall direction exactly from the snapped state on, a
+    // trunk that is the walk's prefix along it from the tree's own cell, no longer than its height allows, on
+    // cells free of other features and of other trunks), then its trunk laid on the World's own grid.
+    if (!in.require(in.boolean() == treesOn())) return false;
+    if (treesOn()) {
+        const std::size_t nTrees = in.count(13);
+        if (!in.require(nTrees == trees_.size())) return false;
+        const DestructionRules& d = rules_->destruction;
+        const auto& states = d.cls(DestructionClass::Tree).states;
+        bool any = false;
+        for (std::uint32_t t = 0; t < nTrees; ++t) {
+            TreeState ts;
+            ts.points = in.i32();
+            ts.state = in.i32();
+            ts.dir = in.i32();
+            ts.cleared = in.boolean();
+            const std::size_t nTrunk = in.count(8);
+            const bool fallen = ts.state >= d.treeSnapped;
+            const auto maxCells = std::size_t(
+                std::max<std::int32_t>(1, std::int32_t(std::ceil(treeInfo_[t].heightM / kCellSizeM))));
+            if (!in.require(ts.points >= 0 && ts.points <= d.maxPoints && ts.state >= 0 &&
+                            ts.state < std::int32_t(states.size()) && (ts.dir >= 0) == fallen &&
+                            ts.dir <= 7 && nTrunk <= maxCells && (!ts.cleared || (fallen && nTrunk == 0)) &&
+                            (fallen || nTrunk == 0)))
+                return false;
+            for (std::size_t k = 0; k < nTrunk; ++k) {
+                const CellXY c = readCell(in);
+                const CellXY want{treeInfo_[t].cell.x + fallStep(ts.dir).x * std::int32_t(k),
+                                  treeInfo_[t].cell.y + fallStep(ts.dir).y * std::int32_t(k)};
+                const std::size_t at = std::size_t(c.y) * ownGrid_->width() + std::size_t(c.x);
+                if (!in.require(c == want && ownGrid_->inBounds(c.x, c.y) && trunkOwner_[at] == kNoTree &&
+                                ownGrid_->featureAt(std::uint32_t(c.x), std::uint32_t(c.y)) == Feature::None))
+                    return false;
+                trunkOwner_[at] = t;
+                ts.trunk.push_back(c);
+            }
+            trees_[t] = std::move(ts);
+        }
+        for (std::uint32_t t = 0; t < nTrees; ++t) {
+            const TreeState& ts = trees_[t];
+            if (ts.trunk.empty()) continue;
+            for (const CellXY c : ts.trunk) {
+                ownGrid_->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), trunkFeature(t));
+                settleCell(c);
+            }
+            any = true;
+        }
+        if (any) paths_->finder().refreshCosts();
     }
 
     if (!in.require(in.boolean() == paths_.has_value())) return false;
