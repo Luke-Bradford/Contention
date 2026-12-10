@@ -93,7 +93,12 @@ def read_debris():
         comp = actor.get_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent)
         if comp is None:
             continue
-        name = actor.get_actor_label().split("_", 1)[1]   # Debris_<id> or Fought_<id>
+        label = actor.get_actor_label()
+        prefix, _, name = label.partition("_")   # Debris_<id> or Fought_<id>
+        if prefix not in ("Debris", "Fought") or not name:
+            unreal.log_warning(f"CONTENTION street roadside: {label!r} is tagged as debris but not named Debris_<id> or "
+                               "Fought_<id>: left out of the checks")
+            continue
         if name in IGNORED_DEBRIS:
             continue
         mesh = comp.get_editor_property("static_mesh")
@@ -114,24 +119,26 @@ def read_trees():
     return [(f"tree at ({x:.1f}, {y:.1f})", plan.circle(x, y, TREE_R)) for x, y in street_trees.read_positions()]
 
 
-def clear_soft(soft, shapes, margin):
-    """Remove from their components the soft debris instances within margin of any of shapes. Returns the count removed."""
+def clear_soft(soft, shapes):
+    """Remove from their components the soft debris instances within a margin of any of shapes, [(shape, margin)]. Returns the
+    count removed. An instanced mesh's remove_instance may move its last instance into the freed slot, so indices go from the
+    top: every index still to remove is below the ones already gone and keeps its place."""
     doomed = {}
     for comp, index, circle in soft:
-        if any(plan.overlaps(circle, s, margin) for s in shapes):
+        if any(plan.overlaps(circle, s, margin) for s, margin in shapes):
             doomed.setdefault(comp, []).append(index)
     total = 0
     for comp, indices in doomed.items():
-        for index in sorted(indices, reverse=True):   # (an index moves up when one before it goes: remove from the top)
+        for index in sorted(indices, reverse=True):
             comp.remove_instance(index)
         total += len(indices)
     return total
 
 
-def check(planned_cars, line):
-    """Stop (SystemExit, naming every conflict) when anything of the plan overlaps something hard in the level. Returns the
-    shapes the plan occupies, for taking the soft debris out. Nothing in the level has been changed when this raises."""
-    hard_debris, _soft = read_debris()
+def check(planned_cars, line, hard_debris):
+    """Stop (SystemExit, naming every conflict) when anything of the plan overlaps something hard in the level (hard_debris
+    from read_debris). Returns the shapes the plan occupies, for taking the soft debris out. Nothing in the level has been
+    changed when this raises."""
     scenery = [*read_boxes(), *read_trees(), *hard_debris]
     problems = list(plan.check_cars(planned_cars))
     car_shapes = [(f"{c['id']} at ({c['x']:g}, {c['y']:g})", plan.car_capsule(c["x"], c["y"], c["yaw_deg"], c["body"], c["state"]))
@@ -165,18 +172,19 @@ def _hism(name, mesh, transforms, cull_m):
 def spawn_all(meshes, planned_cars, line, ground_z):
     """Check the plan against the level, take the small debris out from under it, and place it. ground_z(x, y) is the height in
     metres of the ground at a place (road, pavement or yard). Returns (cars, poles, spans)."""
-    car_shapes, pole_shapes = check(planned_cars, line)   # stops here, before the level is touched
-    print(f"CONTENTION street roadside: removed {remove_old()} earlier actors")
-    _hard, soft = read_debris()
-    removed = clear_soft(soft, [s for _n, s in car_shapes], plan.CAR_MARGIN_M)
-    removed += clear_soft(read_debris()[1], [s for _n, s in pole_shapes], plan.POLE_MARGIN_M)
+    pieces = [(c["id"], c["x"], c["y"], ground_z(c["x"], c["y"]) - CAR_SINK_M, c["yaw_deg"]) for c in planned_cars]
+    pieces += [(p["id"], p["x"], p["y"], ground_z(p["x"], p["y"]), p["yaw_deg"]) for p in [*line["poles"], *line["spans"]]]
+    missing = sorted({name for name, *_rest in pieces if name not in meshes})
+    if missing:
+        raise SystemExit(f"meshes not loaded for: {', '.join(missing)}. Nothing was changed.")
     by_mesh = {}
-    for c in planned_cars:
-        by_mesh.setdefault(c["id"], []).append(street_debris._transform(
-            c["x"], c["y"], ground_z(c["x"], c["y"]) - CAR_SINK_M, 0.0, 0.0, -c["yaw_deg"], (1.0, 1.0, 1.0)))
-    for p in [*line["poles"], *line["spans"]]:
-        by_mesh.setdefault(p["id"], []).append(street_debris._transform(
-            p["x"], p["y"], ground_z(p["x"], p["y"]), 0.0, 0.0, -p["yaw_deg"], (1.0, 1.0, 1.0)))
+    for name, x, y, z, yaw in pieces:
+        by_mesh.setdefault(name, []).append(street_debris._transform(x, y, z, 0.0, 0.0, -yaw, (1.0, 1.0, 1.0)))
+    hard, soft = read_debris()   # one scan of the level's debris
+    car_shapes, pole_shapes = check(planned_cars, line, hard)   # stops here, before the level is touched
+    print(f"CONTENTION street roadside: removed {remove_old()} earlier actors")
+    removed = clear_soft(soft, [*((s, plan.CAR_MARGIN_M) for _n, s in car_shapes),
+                                *((s, plan.POLE_MARGIN_M) for _n, s in pole_shapes)])
     for name, transforms in sorted(by_mesh.items()):
         _hism(name, meshes[name], transforms, BIG_CULL_M)
         unreal.log(f"CONTENTION street roadside: {name}: {len(transforms)} instances")
