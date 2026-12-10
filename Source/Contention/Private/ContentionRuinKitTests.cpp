@@ -136,7 +136,7 @@ bool FContentionRuinStatesTest::RunTest(const FString&)
 		if (bReversed)
 		{
 			Algo::Reverse(Wound.Polygon);
-			Wound.FaceState = {4, 2, 2, 2}; // reversed list: edge 0 is the north edge (476,472) to (498,472)
+			// reversed list: edge 0 is the north edge (476,472) to (498,472), FaceState {4, 2, 2, 2} as above
 		}
 		const float RuinedY = bReversed ? 472.f : 460.f;
 		int32 OnRuined = 0, TallOnRuined = 0;
@@ -151,6 +151,30 @@ bool FContentionRuinStatesTest::RunTest(const FString&)
 		TestTrue(TEXT("the ruined edge has wall segments"), OnRuined > 0);
 		TestEqual(*FString::Printf(TEXT("reversed %d: no tall wall on the ruined edge"), bReversed), TallOnRuined, 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRuinRoofTest, "Contention.RuinKit.RoofHoles",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRuinRoofTest::RunTest(const FString&)
+{
+	// Light damage with the kit cuts 3 + 2 holes in a gable roof (and draws no black quad there); without it none are cut.
+	FBuildingSpec Kit = House(StateLight);
+	Kit.bKitRuin = true;
+	FBuildingResult WithKit, Without;
+	TestTrue(TEXT("built with the kit"), BuildBuilding(Kit, WithKit));
+	TestTrue(TEXT("built without"), BuildBuilding(House(StateLight), Without));
+	TestEqual(TEXT("five roof holes"), WithKit.RoofHoles.Num(), 5);
+	TestEqual(TEXT("no holes without the kit"), Without.RoofHoles.Num(), 0);
+	for (const FRoofHole& H : WithKit.RoofHoles)
+	{
+		TestTrue(TEXT("a hole is over the footprint"), H.CentreM.X > 475.f && H.CentreM.X < 499.f && H.CentreM.Y > 459.f && H.CentreM.Y < 473.f);
+		TestTrue(TEXT("a hole is on the roof, above the eaves of a one-storey wall"), H.ZM > 3.5f);
+		TestTrue(TEXT("the pitch is the roof's, 40 degrees"), FMath::Abs(FMath::RadiansToDegrees(H.PitchRad) - 40.f) < 0.5f);
+	}
+	TestTrue(TEXT("the kit's roof has fewer black quads"), WithKit.Surfaces.FindRef(Surface::Opening).Triangles.Num()
+		< Without.Surfaces.FindRef(Surface::Opening).Triangles.Num());
 	return true;
 }
 

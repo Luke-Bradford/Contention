@@ -328,6 +328,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		const simcore::BuildingStateRule& Rule = Data.combat->buildingDamage.state(State);
 		Spec.FloorsKept = ContentionBuildingMesh::FloorsKept(Spec.Floors, Rule.floorsLost, Rule.floorsCap);
 	}
+	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
 	FaceStatesFor(Index, State, Spec.FaceState);
 	ClearRuinKit(Index);
 	if (bDressed)
@@ -552,7 +553,7 @@ bool AContentionMapView::DrawRuinKit(int32 Index, const TArray<ContentionBuildin
 		const float GroundCm = DrawnGroundM(D.AtM.X, D.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		const FVector2f U(FMath::Cos(D.YawRad), FMath::Sin(D.YawRad));
 		UDecalComponent* Decal = NewObject<UDecalComponent>(this);
-		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, this);
+		UMaterialInstanceDynamic* Instance = UMaterialInstanceDynamic::Create(Material, Decal); // owned by the decal: collected with it
 		Instance->SetScalarParameterValue(TEXT("Opacity"), D.Opacity);
 		Decal->SetDecalMaterial(Instance);
 		// Sizes are the manifest's (width, height, depth) in metres; the extent is half of each.
