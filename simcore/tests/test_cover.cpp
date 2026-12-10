@@ -58,6 +58,9 @@ const DataTables& tables() {
         std::ostringstream ss;
         ss << props.rdbuf();
         parsePropsJson(ss.str(), "props.json", out);
+        // These tests pin the cover rates of a wall that stays whole through 20,000 rounds; with the
+        // destruction rules the wall wears (destruction.md 5), which test_destruction.cpp tests.
+        if (out.tables.combat) out.tables.combat->destruction = {};
         return out;
     }();
     REQUIRE(r.ok());

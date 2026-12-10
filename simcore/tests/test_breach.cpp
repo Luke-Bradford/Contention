@@ -52,6 +52,11 @@ DataTables makeTables(bool breach) {
     u.weapons = {};
     d.units.push_back(u);
     if (!breach) d.combat->breach = {};
+    // The gap costs, grid ownership and hashes pinned here are those of bare ground: with the destruction
+    // rules a charge also leaves a crater (breach_charge ground 8) and every World owns its grid. The two
+    // together are tested in test_destruction_cells.cpp ("T-DESTR-9: a breach charge is accepted on a damaged
+    // wall").
+    d.combat->destruction = {};
     return d;
 }
 

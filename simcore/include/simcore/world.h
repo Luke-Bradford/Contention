@@ -427,7 +427,13 @@ enum class CombatEventType : std::uint8_t {
     // Destruction (#612, destruction.md 13): PropDamaged (`prop` = the prop index, `propState` = its new
     // state) once when a prop's state rises, in the destruction step (or the crush step), even if states were
     // skipped.
-    PropDamaged
+    PropDamaged,
+    // Destruction cells (#613, destruction.md 13): CellDamaged (`cell` = the cell, `cellClass` = the class of
+    // the table entry whose state rose, `cellState` = its new state) once per entry whose state rose in the
+    // destruction step, in cell index order, or in the crush step (the cells of one crushing step in cell
+    // index order, after those of the crushers before it). A Ground entry whose crater does not show (water,
+    // a building cell, a cell that still has its feature) rises without an event: read it with cellState().
+    CellDamaged
 };
 
 struct CombatEvent {
@@ -460,6 +466,8 @@ struct CombatEvent {
     bool struck = false;
     std::uint32_t prop = UINT32_MAX;
     std::int32_t propState = 0;
+    DestructionClass cellClass = DestructionClass::Fence; // CellDamaged (with `cell`)
+    std::int32_t cellState = 0;                           // CellDamaged
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -593,9 +601,15 @@ FormationTable fallbackFormations(const WorldConfig& config);
 // config, so every peer with the same config gets the same answer.
 std::string worldConfigError(const WorldConfig& config);
 
-// Destruction (#612): the props hold a polygon prop (a vehicle, shed, pile or bales), the only kind that
-// changes state yet, so a World that needs its own grid copy for them.
-bool hasPolygonProps(const std::vector<MapProp>* props);
+// Destruction cells (#613, destruction.md 13): one entry of the cell damage table. `cls` is Fence, Hedge or
+// Wall (the cell's map line), Forest (terrain forest) or Ground; `state` indexes that class's states, with
+// one more for a line crushed or breached away when the class has no gone state of its own (goneState()).
+struct CellDamage {
+    std::uint32_t cell = 0; // y * width + x
+    DestructionClass cls = DestructionClass::Ground;
+    std::int32_t state = 0;
+    std::int32_t points = 0;
+};
 
 class World {
   public:
@@ -777,6 +791,15 @@ class World {
     Tick propStateTick(std::uint32_t p) const { return props_[p].stateTick; }
     Feature propType(std::uint32_t p) const { return propInfo_[p].base; }
     const std::vector<CellXY>& propCells(std::uint32_t p) const { return propInfo_[p].cells; }
+    // Destruction cells (#613, destruction.md 13), pure reads. cellState(c, cls) / cellPoints(c, cls): the
+    // state and points of cell c in class Fence, Hedge, Wall, Forest or Ground; 0 for a cell with no entry
+    // (never damaged, outside the grid, or not of the class). A line cell crushed or breached away reads
+    // cellGoneState(cls) (the class's `gone` state, else one past its last). cellDamages(): the table, sorted
+    // by cell index then class. The grid's featureAt() is None for a gone cell.
+    std::int32_t cellState(CellXY c, DestructionClass cls) const;
+    std::int32_t cellPoints(CellXY c, DestructionClass cls) const;
+    std::int32_t cellGoneState(DestructionClass cls) const { return goneState(cls); }
+    const std::vector<CellDamage>& cellDamages() const { return cellDamage_; }
     // Garrisons (#226, buildings.md 12), pure reads. soldierSlot(i): the slot soldier i holds, nullopt when
     // it is not inside a building (the dead hold none). A soldier inside stands at its slot cell's centre.
     std::optional<SoldierSlot> soldierSlot(std::uint32_t i) const {
@@ -818,6 +841,10 @@ class World {
     const std::vector<PlacedCharge>& charges() const { return charges_; }
     const std::vector<BreachGap>& breaches() const { return breaches_; }
     bool isBreachedCell(CellXY c) const;
+    // isBreachableCell(c): c holds a wall or a hedge in any state but gone (a holed wall, a thinned hedge,
+    // rubble, a gap: destruction.md 5), the cells a Breach order's aim may be and a charge's gap takes. Not
+    // the cells of a building (those are `buildingAt`).
+    bool isBreachableCell(CellXY c) const;
 
     // Missiles (#384, vehicles.md 10.5), pure reads. missiles(): every missile in flight, in launch order
     // (the presentation draws each from its launch point toward its target until impactTick).
@@ -1091,9 +1118,11 @@ class World {
     void openGaps();     // 7, step 6: the gaps of this tick's blasts, then one cost refresh
 
     // Destruction (#612, destruction.md 3-4, 12); in destruction.cpp. propsOn(): the destruction rules are
-    // loaded and the World has props. initProps(): construction (the matrix by weapon, the props, their
-    // starting states on the World's own grid); it runs before the path queue is built.
+    // loaded and the World has props. initDestruction(): construction (the matrix and splash by weapon, the
+    // rows' movement numbers, the cell tables, then the props and their starting states on the World's own
+    // grid); it runs before the path queue is built.
     bool propsOn() const { return !propInfo_.empty(); }
+    void initDestruction();
     void initProps();
     // 3.3 impacts: every blast (indirect, direct HE, charges) gives the props near cell(I) their points.
     void addPropImpact(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at);
@@ -1110,6 +1139,37 @@ class World {
     std::int32_t highestState(const DestructionClassRules& cr, std::int32_t points) const;
     // 7: the gap cells of a charge on A become open ground on the World's own grid (no cost refresh here).
     void clearGapCell(CellXY c);
+
+    // Destruction cells (#613, destruction.md 3.3, 5-7, 12); in destruction_cells.cpp. cellsOn(): the rules
+    // are loaded with a state list for each of the five cell classes, and the World owns its grid
+    // (initCells). The table cellDamage_ holds an entry for each (cell, class) that took points or changed
+    // state, sorted by cell index then class.
+    bool cellsOn() const { return cellsOn_; }
+    void initCells();
+    // Impacts: cell(I) gets matrix[W][class], every cell within splash_cells[W] (Chebyshev, clipped) half.
+    void addCellImpact(std::uint32_t weapon, Vec2 at);
+    void addCellPoints(std::uint32_t cell, DestructionClass cls, std::int32_t points);
+    void updateCells(bool& changed);            // 12 step 6, after the props
+    void crushCells(CellXY now, bool& changed); // 12 step 8: a crusher entered `now`
+    // The feature a line cell of class `cls` has in `state` (None for a gone state), and the gone state of
+    // the class (its first `gone` state, else one past the last).
+    Feature lineFeature(DestructionClass cls, std::int32_t state) const;
+    std::int32_t goneState(DestructionClass cls) const;
+    // The cell's grid layers (its line feature, forest row, crater) from the table, then its costs.
+    void settleCell(CellXY c);
+    // The first index of cellDamage_ not before (cell, cls), and the entry for it or null.
+    std::size_t cellLowerBound(std::uint32_t cell, DestructionClass cls) const;
+    CellDamage* findCell(std::uint32_t cell, DestructionClass cls);
+    const CellDamage* findCell(std::uint32_t cell, DestructionClass cls) const;
+    // Entry for (cell, cls), made at 0 points and state 0 if new; null when the table is at its cap.
+    CellDamage* touchCell(std::uint32_t cell, DestructionClass cls, bool force = false);
+    // Sets a line cell's table state to its gone state (entry made if needed; false at the cap unless
+    // forced), with a CellDamaged event if `emit`. False too when the cell is no line cell or is gone
+    // already.
+    bool setLineGone(CellXY c, bool force, bool emit);
+    // engineers.md 1, 7 with destruction.md 5: a wall or hedge cell in any state but gone.
+    bool breachableFeature(Feature f) const;
+    void applyDestructionTerrain(TerrainRules& t) const;
 
     // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
     // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
@@ -1375,6 +1435,20 @@ class World {
     std::vector<std::array<std::int32_t, kDestructionClassCount>> destrMatrix_;
     TerrainRules destrTerrain_;
     std::vector<std::pair<std::uint32_t, CellXY>> crushStart_;
+    // Destruction cells (#613). cellsOn_: the rules loaded and the World owns its grid. cellDamage_: the cell
+    // damage table, sorted by (cell, class), capped at destruction.max_cells_damaged; hashed and in the
+    // snapshot. cellLine_[y * width + x]: the DestructionClass (Fence, Hedge, Wall) of the line feature the
+    // map put on the cell, kNoLine for none; static. destrSplash_[weapon]: splash_cells by weapon index (0
+    // for a weapon without an entry); destrSlotClass_[slot]: the class of a destruction feature slot (a line
+    // class or a prop class). cellDirty_: the entries that took points this tick (transient: empty between
+    // steps).
+    static constexpr std::uint8_t kNoLine = 0xFF;
+    bool cellsOn_ = false;
+    std::vector<CellDamage> cellDamage_;
+    std::vector<std::uint8_t> cellLine_;
+    std::vector<std::int32_t> destrSplash_;
+    std::vector<DestructionClass> destrSlotClass_;
+    std::vector<std::pair<std::uint32_t, DestructionClass>> cellDirty_;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;

@@ -1,5 +1,6 @@
 // Destruction of map props (#612, docs/design/destruction.md 3.3, 4, 12): points from struck rounds and
-// impacts, the destruction step (thresholds, flip, timers) and the crush step. A prop's damaged state is a
+// impacts, the destruction step (thresholds, flip, timers) and the crush step; the cells' own part (#613) is
+// destruction_cells.cpp, called from these steps. A prop's damaged state is a
 // row on every one of its cells of the World's own grid (a grid feature value per row,
 // DestructionState::slot, or none for `gone`). No rule here draws a random number.
 #include <algorithm>
@@ -28,21 +29,13 @@ bool isPolygonPropType(Feature f) {
 
 } // namespace
 
-bool hasPolygonProps(const std::vector<MapProp>* props) {
-    return props && std::any_of(props->begin(), props->end(),
-                                [](const MapProp& p) { return isPolygonPropType(p.type); });
-}
-
-// Construction, before the path queue exists. Builds the matrix by weapon index, the static prop table, the
-// cell -> prop lookup, the movement rules of the destruction rows, and puts each prop's starting state
-// (destruction.md 4.1: a map entry's "state") on the World's own grid.
-void World::initProps() {
-    if (!rules_ || !rules_->destruction.enabled || !ownGrid_ || !config_.props || !config_.data) return;
+// Construction, before the path queue exists. Builds the matrix and the splash by weapon index, the movement
+// rules of the destruction rows (destrTerrain_), the cell tables (#613), then the props: the static prop
+// table, the cell -> prop lookup and each prop's starting state (destruction.md 4.1: a map entry's "state")
+// on the World's own grid.
+void World::initDestruction() {
+    if (!rules_ || !rules_->destruction.enabled || !ownGrid_ || !config_.data) return;
     const DestructionRules& d = rules_->destruction;
-    // The loader gives every class at least one state; tables built by hand without them have no props.
-    for (DestructionClass c :
-         {DestructionClass::Vehicle, DestructionClass::Shed, DestructionClass::Pile, DestructionClass::Bales})
-        if (d.cls(c).states.empty()) return;
     destrMatrix_.assign(config_.data->weapons.size(), {});
     std::vector<std::uint8_t> seen(config_.data->weapons.size(), 0);
     for (const auto& [id, points] : d.matrix)
@@ -50,12 +43,50 @@ void World::initProps() {
             seen[*w] = 1;
             destrMatrix_[*w] = points;
         }
+    destrSplash_.assign(config_.data->weapons.size(), 0);
+    std::fill(seen.begin(), seen.end(), std::uint8_t{0});
+    for (const auto& [id, k] : d.splash)
+        if (const auto w = config_.data->weaponIndex(id); w && !seen[*w]) {
+            seen[*w] = 1;
+            destrSplash_[*w] = k;
+        }
     destrTerrain_ = config_.data->terrain;
+    applyDestructionTerrain(destrTerrain_);
+    destrSlotClass_.assign(std::size_t(d.slotsUsed), DestructionClass::Vehicle);
+    for (std::size_t c = 0; c < kDestructionClassCount; ++c)
+        for (const DestructionState& st : d.classes[c].states)
+            if (st.slot >= 0 && std::size_t(st.slot) < destrSlotClass_.size())
+                destrSlotClass_[std::size_t(st.slot)] = DestructionClass(c);
+    initCells();
+    initProps();
+}
+
+// The movement numbers of the destruction rows on a copy of the terrain rules: each state's row for its
+// feature slot, the forest rows and the crater overlays by state index (grid.h TerrainRules).
+void World::applyDestructionTerrain(TerrainRules& t) const {
+    const DestructionRules& d = rules_->destruction;
     for (const DestructionClassRules& cr : d.classes)
         for (const DestructionState& st : cr.states)
             if (st.slot >= 0 && st.row)
-                destrTerrain_.featureMultiplier[kFeatureCount + std::size_t(st.slot)] = st.row->mult;
+                t.featureMultiplier[kFeatureCount + std::size_t(st.slot)] = st.row->mult;
+    const auto& forest = d.cls(DestructionClass::Forest).states;
+    for (std::size_t k = 0; k < forest.size() && k < kCellStates; ++k)
+        if (forest[k].row) {
+            t.cellForestRow[k] = true;
+            t.cellForestMult[k] = forest[k].row->mult;
+        }
+    const auto& ground = d.cls(DestructionClass::Ground).states;
+    for (std::size_t k = 0; k < ground.size() && k < kCellStates; ++k)
+        if (ground[k].overlay) t.cellCraterMult[k] = ground[k].overlay->mult;
+}
 
+void World::initProps() {
+    if (!config_.props) return;
+    const DestructionRules& d = rules_->destruction;
+    // The loader gives every class at least one state; tables built by hand without them have no props.
+    for (DestructionClass c :
+         {DestructionClass::Vehicle, DestructionClass::Shed, DestructionClass::Pile, DestructionClass::Bales})
+        if (d.cls(c).states.empty()) return;
     const GameplayGrid& grid = *ownGrid_;
     for (const MapProp& mp : *config_.props) {
         if (!isPolygonPropType(mp.type)) continue; // fences are lines (#613)
@@ -104,7 +135,7 @@ void World::setPropState(std::uint32_t p, std::int32_t s) {
         st.gone ? Feature::None : (st.slot >= 0 ? destructionFeature(std::size_t(st.slot)) : info.base);
     for (const CellXY c : info.cells) {
         ownGrid_->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), f);
-        ownGrid_->rebuildCostsAt(std::uint32_t(c.x), std::uint32_t(c.y), destrTerrain_);
+        settleCell(c); // its crater shows once no feature is left (#613); then the costs
     }
 }
 
@@ -173,13 +204,22 @@ std::optional<CellXY> World::struckCell(std::uint32_t target, CellXY threat) con
     return found;
 }
 
+// The struck cell is a prop's (its class's matrix points) or a wall cell's (matrix[W].wall, #613); a heavy
+// feature of any other kind (a building's) takes nothing here.
 void World::addStruckPoints(std::uint32_t weapon, CellXY cell) {
-    if (!propsOn() || weapon >= destrMatrix_.size() || !config_.grid->inBounds(cell.x, cell.y)) return;
-    const std::uint32_t p = propAt_[std::size_t(cell.y) * config_.grid->width() + std::size_t(cell.x)];
-    if (p == kNoProp) return;
-    PropState& ps = props_[p];
-    ps.points = std::min(ps.points + destrMatrix_[weapon][static_cast<std::size_t>(propInfo_[p].cls)],
-                         rules_->destruction.maxPoints);
+    if ((!propsOn() && !cellsOn_) || weapon >= destrMatrix_.size() || !config_.grid->inBounds(cell.x, cell.y))
+        return;
+    const std::size_t at = std::size_t(cell.y) * config_.grid->width() + std::size_t(cell.x);
+    if (propsOn())
+        if (const std::uint32_t p = propAt_[at]; p != kNoProp) {
+            PropState& ps = props_[p];
+            ps.points = std::min(ps.points + destrMatrix_[weapon][static_cast<std::size_t>(propInfo_[p].cls)],
+                                 rules_->destruction.maxPoints);
+            return;
+        }
+    if (cellsOn_ && cellLine_[at] == static_cast<std::uint8_t>(DestructionClass::Wall))
+        addCellPoints(std::uint32_t(at), DestructionClass::Wall,
+                      destrMatrix_[weapon][static_cast<std::size_t>(DestructionClass::Wall)]);
 }
 
 // The highest state whose threshold P has reached (states without a threshold are reached by rule only).
@@ -189,12 +229,12 @@ std::int32_t World::highestState(const DestructionClassRules& cr, std::int32_t p
     return 0;
 }
 
-// 12 step 6, after the building damage step: props in index order. The new state is the highest of the
-// threshold state of P, the flip state if marked, and `then` if the timer of the current state is up, if it
-// is higher than the current one: one PropDamaged even when states were skipped. The costs of every changed
-// cell are rebuilt as the state is set; the path finder rescans once after the last prop.
+// 12 step 6, after the building damage step: props in index order, then the cells (#613). The new state is
+// the highest of the threshold state of P, the flip state if marked, and `then` if the timer of the current
+// state is up, if it is higher than the current one: one PropDamaged even when states were skipped. The costs
+// of every changed cell are rebuilt as the state is set; the path finder rescans once after the last prop.
 void World::updateDestruction() {
-    if (!propsOn()) return;
+    if (!propsOn() && !cellsOn_) return;
     const DestructionRules& d = rules_->destruction;
     bool changed = false;
     for (std::uint32_t p = 0; p < propInfo_.size(); ++p) {
@@ -213,6 +253,7 @@ void World::updateDestruction() {
         changed = true;
         events_.push_back({.type = CombatEventType::PropDamaged, .prop = p, .propState = best});
     }
+    updateCells(changed);
     if (changed) paths_->finder().refreshCosts();
 }
 
@@ -220,7 +261,7 @@ void World::updateDestruction() {
 // destruction.crush_mobility), in soldier index order.
 void World::noteCrushers() {
     crushStart_.clear();
-    if (!propsOn()) return;
+    if (!propsOn() && !cellsOn_) return;
     const DestructionRules& d = rules_->destruction;
     for (std::uint32_t i = 0; i < posX_.size(); ++i)
         if (hp_[i] > 0 && drives_[i] && !aboard(i) &&
@@ -228,9 +269,10 @@ void World::noteCrushers() {
             crushStart_.emplace_back(i, cellOf(soldierPosition(i)));
 }
 
-// 12 step 8, after movement (destruction.md 4.1): each crusher, in soldier index order, whose cell changed
-// this tick and is a cell of prop p sends p to its class's crush state, at once, if that is higher. Only the
-// cell the position is in counts. The path finder rescans once if anything changed.
+// 12 step 8, after movement (destruction.md 4.1, 5, 7): each crusher, in soldier index order, whose cell
+// changed this tick and is a cell of prop p sends p to its class's crush state, at once, if that is higher.
+// Only the cell the position is in counts. The same cell also goes to crushCells() (lines and woods,
+// destruction_cells.cpp). The path finder rescans once if anything changed.
 void World::crushStep() {
     if (crushStart_.empty()) return;
     const DestructionRules& d = rules_->destruction;
@@ -239,13 +281,18 @@ void World::crushStep() {
         if (hp_[i] <= 0) continue;
         const CellXY now = cellOf(soldierPosition(i));
         if (now == from || !config_.grid->inBounds(now.x, now.y)) continue;
-        const std::uint32_t p = propAt_[std::size_t(now.y) * config_.grid->width() + std::size_t(now.x)];
-        if (p == kNoProp) continue;
-        const std::int32_t crush = d.cls(propInfo_[p].cls).crush;
-        if (crush <= props_[p].state) continue;
-        setPropState(p, crush);
-        changed = true;
-        events_.push_back({.type = CombatEventType::PropDamaged, .prop = p, .propState = crush});
+        if (propsOn())
+            if (const std::uint32_t p =
+                    propAt_[std::size_t(now.y) * config_.grid->width() + std::size_t(now.x)];
+                p != kNoProp) {
+                const std::int32_t crush = d.cls(propInfo_[p].cls).crush;
+                if (crush > props_[p].state) {
+                    setPropState(p, crush);
+                    changed = true;
+                    events_.push_back({.type = CombatEventType::PropDamaged, .prop = p, .propState = crush});
+                }
+            }
+        if (cellsOn_) crushCells(now, changed);
     }
     crushStart_.clear();
     if (changed) paths_->finder().refreshCosts();

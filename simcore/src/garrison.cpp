@@ -499,6 +499,14 @@ void World::initBuildingDamage() {
         }
     ruinTerrain_ = config_.data->terrain;
     ruinTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
+    // The cell rules rebuild costs too (destruction_cells.cpp settleCell, breach gaps): one rule set for
+    // every rebuildCostsAt call, so ruinTerrain_ also holds the destruction rows and destrTerrain_ the ruin
+    // row.
+    // destrTerrain_ exists whenever the destruction rules are loaded and the World owns its grid (props alone
+    // need it); the destruction rows go into ruinTerrain_ only with the cell rules.
+    if (rules_->destruction.enabled && ownGrid_)
+        destrTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
+    if (cellsOn_) applyDestructionTerrain(ruinTerrain_);
     for (std::uint32_t b = 0; b < n; ++b) {
         const std::int64_t sp =
             std::int64_t(buildings_[b].cells.size()) * buildings_[b].floors * d.pointsPerCellFloor;

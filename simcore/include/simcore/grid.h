@@ -78,6 +78,10 @@ constexpr Feature destructionFeature(std::size_t slot) {
     return static_cast<Feature>(kFeatureCount + slot);
 }
 
+// Destruction cell states (#613): the most states a class of combat_rules.json -> destruction can have (the
+// loader's own limit of 16), so a cell's forest or crater state fits one byte and the cost tables one array.
+inline constexpr std::size_t kCellStates = 16;
+
 // Movement cost, quantised: travel time multiplier * kCostScale, so 16 means
 // "normal speed", 32 "half speed". kImpassable blocks the cell.
 using Cost = std::uint8_t;
@@ -105,6 +109,19 @@ struct TerrainRules {
             row.fill(Scalar(1));
         return ones;
     }();
+    // Destruction cell rows (#613, docs/design/destruction.md 6, 7). A forest cell in state k > 0 with
+    // cellForestRow[k] set reads cellForestMult[k] in place of its terrain row's multiplier; a cell with a
+    // crater of state k > 0 multiplies its terrain x feature product by cellCraterMult[k]. Both tables start
+    // at 1, so every other cell keeps the cost it had. Indexed by the state in combat_rules.json ->
+    // destruction.classes.<forest|ground>.states (at most kCellStates).
+    std::array<std::array<Scalar, kMobilityCount>, kCellStates> cellForestMult = [] {
+        std::array<std::array<Scalar, kMobilityCount>, kCellStates> ones{};
+        for (auto& row : ones)
+            row.fill(Scalar(1));
+        return ones;
+    }();
+    std::array<std::array<Scalar, kMobilityCount>, kCellStates> cellCraterMult = cellForestMult;
+    std::array<bool, kCellStates> cellForestRow{};
     // Steepest grade (percent) each mobility class can climb.
     std::array<Scalar, kMobilityCount> maxGradePct{};
     // Clearance (vehicles.md 9.3 rule V1, #161): the path cost of a tight cell for [mobility] is its cost
@@ -149,6 +166,27 @@ class GameplayGrid {
     void setTerrain(std::uint32_t x, std::uint32_t y, TerrainClass t) { terrain_[index(x, y)] = t; }
     // Features start as None. Tests set them directly; the map loader (map.h) fills them from a map file.
     void setFeature(std::uint32_t x, std::uint32_t y, Feature f) { feature_[index(x, y)] = f; }
+
+    // Destruction cell layers (#613, destruction.md 6, 7): the state of the forest row and of the crater
+    // overlay a cell reads (0 = none), set by the World from its cell damage table (the table is hashed, so
+    // these follow from it). Both layers are allocated by the first non-zero set; until then every read is 0
+    // and every cost is as it was. rebuildCostsAt() applies them through TerrainRules::cellForestMult and
+    // cellCraterMult; sight and cover read them through cellTerrainSight() (los.h).
+    bool hasCellStates() const { return !forestState_.empty(); }
+    std::uint8_t forestStateAt(std::uint32_t x, std::uint32_t y) const {
+        return forestState_.empty() ? 0 : forestState_[index(x, y)];
+    }
+    std::uint8_t craterStateAt(std::uint32_t x, std::uint32_t y) const {
+        return forestState_.empty() ? 0 : craterState_[index(x, y)];
+    }
+    void setForestState(std::uint32_t x, std::uint32_t y, std::uint8_t state) {
+        if (forestState_.empty() && !allocCellStates(state)) return;
+        forestState_[index(x, y)] = state;
+    }
+    void setCraterState(std::uint32_t x, std::uint32_t y, std::uint8_t state) {
+        if (forestState_.empty() && !allocCellStates(state)) return;
+        craterState_[index(x, y)] = state;
+    }
 
     // Recompute every cost layer from terrain class, feature and slope (docs/design/maps.md 4). The
     // multiplier is terrain x feature (feature 1 if the cell has none), capped at kMaxCostMultiplier. A
@@ -207,6 +245,13 @@ class GameplayGrid {
         const std::size_t chunk = std::size_t(cy) * chunksX() + cx;
         return chunk * (kChunkCells * kChunkCells) + std::size_t(ly) * kChunkCells + lx;
     }
+    // Allocates both layers for a first non-zero state; false (and no allocation) for a zero.
+    bool allocCellStates(std::uint8_t state) {
+        if (state == 0) return false;
+        forestState_.assign(feature_.size(), std::uint8_t{0});
+        craterState_.assign(feature_.size(), std::uint8_t{0});
+        return true;
+    }
     // One cell of rebuildCosts() before the tight-cell rule, into base_; riseLimit[m] = maxGradePct[m] x
     // kCellSizeM.
     void costCell(std::uint32_t x, std::uint32_t y, const TerrainRules& rules,
@@ -218,6 +263,7 @@ class GameplayGrid {
     std::vector<Scalar> height_m_;
     std::vector<TerrainClass> terrain_;
     std::vector<Feature> feature_;
+    std::vector<std::uint8_t> forestState_, craterState_; // #613: both empty until a cell has a state
     std::array<std::vector<Cost>, kMobilityCount> cost_;
     std::array<std::vector<Cost>, kMobilityCount> base_; // costs before the tight-cell rule
 };
