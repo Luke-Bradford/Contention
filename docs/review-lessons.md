@@ -103,3 +103,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     False); a new `LoadObject` reachable from Tick or Sync* needs a cache or a tried-once flag; a C++ table copying a
     Python table gets a test that reads both. Compare every imported damage state with its Blender sheet before
     merging: "imported" is not "looks the same" (#632, #634).
+22. A test fixture filtered by schema keys indexes the schema section with `[...]`, never `.get(..., fallback)`, and
+    asserts `required` against `properties` (or an explicit allowed difference) (#636).

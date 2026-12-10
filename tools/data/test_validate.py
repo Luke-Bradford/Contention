@@ -2119,8 +2119,7 @@ class Breach(unittest.TestCase):
         self.assertEqual(errors, [])
         # The fixture keeps only the keys the schema knows, so #614 can drop building_points from the schema
         # without every breach test moving first (#635).
-        keys = set(validate.load_schema("combat_rules.schema.json")["properties"].get("breach", {})
-                   .get("properties", type(self).BLOCK))
+        keys = set(validate.load_schema("combat_rules.schema.json")["properties"]["breach"]["properties"])
         self.BLOCK = {k: v for k, v in type(self).BLOCK.items() if k in keys}
         self.doc["breach"] = copy.deepcopy(self.BLOCK)
         for level in self.doc["ai"]["levels"].values():
@@ -2231,6 +2230,7 @@ class Breach(unittest.TestCase):
         doc = self.doc
         # The key set comes from the schema, so #614 can drop building_points without this test moving first.
         keys = set(schema["properties"]["breach"]["properties"])
+        self.assertEqual(set(schema["properties"]["breach"]["required"]), keys, "every breach key is required")
         block = {k: v for k, v in self.BLOCK.items() if k in keys}
 
         def errs():
