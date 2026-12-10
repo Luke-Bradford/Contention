@@ -2556,6 +2556,25 @@ class Destruction(unittest.TestCase):
         m["features"].append({"id": "f", "type": "fence", "asset": "x", "line": [[0, 1], [10, 1]]})
         self.assertEqual(self.mc.destruction_map_errors(m, "t", self.doc), [])
 
+    # Check 9: a prop entry's state.
+    def state_map(self, state):
+        prop = {"id": "car", "type": "vehicle", "asset": "x", "state": state,
+                "polygon": [[0, 0], [2, 0], [2, 2], [0, 2]]}
+        return {"size_m": 100, "default_terrain": "open", "terrain": [], "features": [prop]}
+
+    def test_9_prop_state_must_be_a_state_of_its_class(self):
+        m = self.state_map("husk")
+        self.assertIn("husk", [st["id"] for st in self.classes["vehicle"]["states"]])
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.doc), [])
+        m = self.state_map("nonsense")
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.doc), [
+            "maps/t/map.json: prop 'car' state 'nonsense' is not a state of destruction class 'vehicle'"])
+
+    def test_9_prop_state_must_not_be_timed(self):
+        timed = next(st["id"] for st in self.classes["vehicle"]["states"] if "lasts_s" in st)
+        self.assertEqual(self.mc.destruction_map_errors(self.state_map(timed), "t", self.doc), [
+            f"maps/t/map.json: prop 'car' state '{timed}' has lasts_s (a timed state cannot be a placed state)"])
+
     def test_10_vfx_needs_a_destruction_block(self):
         vfx = json.loads((validate.DATA / "vfx.json").read_text(encoding="utf-8"))
         errors = []
@@ -2563,7 +2582,8 @@ class Destruction(unittest.TestCase):
         surfaces = set(validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | features
         args = (set(self.weapons), surfaces, validate.blast_weapons(self.doc),
                 set(self.doc["smoke"]["sources"]) | set(self.doc["smoke"]["shells"]),
-                {f["id"] for f in json.loads((validate.DATA / "factions.json").read_text(encoding="utf-8"))["factions"]})
+                {f["id"] for f in json.loads(
+                    (validate.DATA / "factions.json").read_text(encoding="utf-8"))["factions"]})
         self.assertEqual(validate.vfx_errors(vfx, *args), [])
         del vfx["destruction"]
         self.assertEqual(validate.vfx_errors(vfx, *args), ["vfx.json: no destruction block (destruction.md §16)"])

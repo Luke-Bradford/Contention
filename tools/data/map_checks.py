@@ -658,6 +658,26 @@ def building_halves(poly: list[Point], cells: set[Cell]) -> tuple[set[Cell], set
     return ({c for c in facade if along(c) < mid}, {c for c in facade if along(c) > mid}, facade)
 
 
+def prop_state_errors(m: dict, where: str, doc: dict) -> list[str]:
+    """destruction.md §17 item 9 (#611, #622): a prop entry's `state` names a state id of its type's class in
+    combat_rules.json destruction.classes, and that state has no `lasts_s` (a placed prop is at rest, not
+    mid-burn). Nothing is checked when the block is absent."""
+    classes = doc.get("destruction", {}).get("classes")
+    if classes is None:
+        return []
+    errors: list[str] = []
+    for f in m["features"]:
+        if not is_prop(f) or "state" not in f:
+            continue
+        states = {st["id"]: st for st in classes.get(f["type"], {}).get("states", [])}
+        label = f"{where}: prop '{f['id']}' state '{f['state']}'"
+        if f["state"] not in states:
+            errors.append(f"{label} is not a state of destruction class '{f['type']}'")
+        elif "lasts_s" in states[f["state"]]:
+            errors.append(f"{label} has lasts_s (a timed state cannot be a placed state)")
+    return errors
+
+
 def destruction_map_errors(m: dict, folder: str, doc: dict) -> list[str]:
     """destruction.md §17 item 1 (#611) on one schema-valid map: each building keeps at least its state-3
     capacity in facade cells outside either half (§8.3), and the map stays within the prop and line caps.
@@ -683,6 +703,7 @@ def destruction_map_errors(m: dict, folder: str, doc: dict) -> list[str]:
             if left < capacity3:
                 errors.append(f"{where}: building '{f['id']}': {left} facade cells outside the {name} half "
                               f"< state-3 capacity {capacity3} (the half that falls must leave room)")
+    errors += prop_state_errors(m, where, doc)  # item 9
     polygon_props = sum(1 for f in m["features"] if is_prop(f) and "polygon" in f)
     if polygon_props > MAX_POLYGON_PROPS:
         errors.append(f"{where}: {polygon_props} polygon props, at most {MAX_POLYGON_PROPS}")
