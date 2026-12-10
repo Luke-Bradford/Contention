@@ -14,7 +14,9 @@ given:
                      street_surface.py) so its repeat draws no grid across a yard. It thins to bare soil over tens
                      of metres where the fields say the ground is poor, is trodden to soil along the kerbs and on
                      the paths across the yards, and is darker and wetter towards the road; leaf litter; standing
-                     water; gravel beside the hard surfaces. Every layer's edge is frayed at the size of a
+                     water; gravel beside the hard surfaces. #592: what else varies the yards is placed, not noise
+                     (street_marks.py): dark damp ground at buildings' feet and round craters, churned soil in the
+                     craters, soot round the damage, dark soil and litter under trees. Every layer's edge is frayed at the size of a
                      tussock, so from the RTS camera a layer fades in and has no outline.
   M_Street_pavement  concrete slabs under the same soil and leaf litter, read from the same fields, so a patch runs
                      from the verge across the pavement.
@@ -31,6 +33,7 @@ import os
 import unreal
 
 import level_rig
+import street_marks
 import street_surface
 import street_wear
 import vfx_textures
@@ -150,9 +153,16 @@ PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.27, 0.27, 0.265), "rou
             # #557: grime (a share of the colour taken out where the slow fields are high), and the verge's soil
             # creeping in from the pavement's outer edge: metres in, and how much of it at the edge.
             "grime": 0.4, "creep": {"reach": 1.4, "most": 0.9}}
-# #557 macro variation of the yards: the 167 m field sets value (darkest, brightest multiplier) and the 43 m one damp
-# dark patches (the share of the colour left), so the yards are patched at the scale the RTS camera sees.
-YARD_MACRO = {"value": (0.62, 1.2), "damp": (0.55, 0.8)}
+# #557 macro variation of the yards, cut by #592: the free-floating 167 m and 43 m fields drew round blotches that the RTS
+# camera read as camouflage paint. They stay at a few percent ("value": darkest, brightest multiplier; "damp": the share
+# of the colour left in the dampest patch), too little to make a shape. What varies the yards now is street_marks.py.
+YARD_MACRO = {"value": (0.97, 1.03), "damp": (0.96, 0.8)}
+# #592 what lived-on and fought-over ground looks like (street_marks.py says where). "foot": the share of the colour
+# left in dark damp ground at buildings' feet and round craters. "soil_dark": all bare soil, as a share of its scan (trampled paths read against the grass). "churn_dark": bare churned soil, as a share of the soil's
+# colour. "soot": black dust round the damage (its colour, and how far the ground goes to it at most). "litter": dark soil
+# and leaf litter under trees (how much of each shows, and the share of the colour left).
+MARKS = {"foot": 0.32, "soil_dark": 0.88, "churn_dark": 0.6, "soot": {"colour": (0.045, 0.043, 0.04), "cover": 0.9},
+         "litter": {"soil": 0.7, "leaves": 0.6, "dark": 0.75}}
 
 
 def build_masks(folder, asset_tools):
@@ -485,9 +495,10 @@ def mud_colour(sample_name):
             f"mud = lerp(dot(mud, float3(0.30, 0.59, 0.11)).xxx, mud, {M['sat']:.3f});\n")
 
 
-def build_ground(folder, asset_tools, texture_set, masks, wear):
+def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None):
     """wear: where the ground is trodden and wet: {"rects": street_wear.check_rects(...), "segs":
-    street_wear.segments(...)}."""
+    street_wear.segments(...)}. marks: street_marks.check()'s result (footprints, craters, damage, tree discs), or None
+    for a yard with none of them."""
     G = GROUND
     g = Graph(folder, "M_Street_ground", asset_tools)
     layers = {}
@@ -508,24 +519,33 @@ def build_ground(folder, asset_tools, texture_set, masks, wear):
     share = g.custom("GrassSecond", F1, street_surface.second_share_hlsl(second), [
         ("Slow", g.sample(masks, "mask", g.uv(slow_tile, (0.53, 0.17))), "B"),
         ("Quick", g.sample(masks, "mask", g.uv(quick_tile, (0.09, 0.71))), "G")])
-    mix, wet, _place, _detail = ground_mix(g, masks, wear, True)
+    mix, wet, _place, detail = ground_mix(g, masks, wear, True)   # detail: the quick field, which frays the marks' edges
     # #557: value and damp patches at the scale of the RTS view (YARD_MACRO).
     macro = g.custom("YardMacro", F2, (
         f"return float2(lerp({YARD_MACRO['value'][0]:.3f}, {YARD_MACRO['value'][1]:.3f}, smoothstep(0.1, 0.9, Big)),"
         f" lerp(1.0, {YARD_MACRO['damp'][0]:.3f}, smoothstep(0.55, 0.85, Field)));"),
         [("Big", g.sample(masks, "mask", g.uv(G["big_tile"], (0.71, 0.33))), "G"),
          ("Field", g.sample(masks, "mask", g.uv(G["field_tile"], (0.83, 0.12))), "B")])
+    # #592: dark wet feet, churned soil, soot and litter, from known positions (street_marks.py).
+    placed = g.custom("GroundMarks", F4, street_marks.hlsl(*(marks or ([], [], [], []))),
+                      [("WX", g.world_axis("x"), ""), ("WY", g.world_axis("y"), ""), ("Rough", detail, "G")])
+    K, soot, litter = MARKS, MARKS["soot"], MARKS["litter"]
     base = g.custom("GroundColour", F3, (
         f"float3 c = lerp(Grass, Grass2, S) * {vec(G['grass']['tint'])};\n"
         "c *= Macro.x;\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x);\n"
         + mud_colour("Mud") +
-        "c = lerp(c, mud, W.y);\n"
+        f"c = lerp(c, mud * {K['soil_dark']:.3f}, W.y);\n"
+        f"c = lerp(c, mud * {K['churn_dark']:.3f}, M.y);\n"
+        f"c = lerp(c, mud * {litter['dark']:.3f}, M.w * {litter['soil']:.3f});\n"
+        f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])} * {litter['dark']:.3f}, M.w * {litter['leaves']:.3f});\n"
         f"c = lerp(c, Gravel * {vec(G['gravel']['tint'])}, W.z);\n"
         f"c *= lerp(1.0, {G['wet']['dark']:.3f}, Wet);\n"
+        f"c *= lerp(1.0, {K['foot']:.3f}, M.x);\n"
+        f"c = lerp(c, {vec(soot['colour'])}, M.z * {soot['cover']:.3f});\n"
         "c *= Macro.y;\n"
         f"return lerp(c, {vec(G['water_colour'])}, W.w * {G['water_cover']:.3f});"),
-        [("Macro", macro, ""), ("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
+        [("M", placed, ""), ("Macro", macro, ""), ("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
          ("Leaves", layers["leaves"]["color"], ""),
          ("Mud", layers["mud"]["color"], ""), ("Gravel", layers["gravel"]["color"], ""), ("W", mix, ""),
          ("Wet", wet, "")])

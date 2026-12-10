@@ -43,6 +43,21 @@ def load_kit():
     return meshes
 
 
+def read_positions():
+    """[(x, y)] in sim metres of every street tree standing in the open level (the instances of the actors tagged TAG), in
+    actor then instance order. The ground's litter under them (#592, street_marks.py) is drawn from these."""
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    out = []
+    for actor in actors.get_all_level_actors():
+        if unreal.Name(TAG) not in actor.tags:
+            continue
+        comp = actor.get_component_by_class(unreal.HierarchicalInstancedStaticMeshComponent)
+        for i in range(comp.get_instance_count()):
+            at = comp.get_instance_transform(i, True).translation
+            out.append((at.x * 0.01, -at.y * 0.01))   # world centimetres to sim metres: north is -Y
+    return out
+
+
 def spawn_all(meshes, trees):
     """trees: [(variant, x, y, scale, yaw_deg)] from street_tree_plan.plan, x and y in sim metres. Returns the count."""
     by_variant = {}
