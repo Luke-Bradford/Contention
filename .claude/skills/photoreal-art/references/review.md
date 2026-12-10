@@ -67,7 +67,7 @@ The protocol below is built around those failures.
 - **Fix rounds.** A verifier re-renders and confirms that each listed defect was fixed. Keep the best version so far; if a round is
   not better, revert. Stop after about 4 rounds and report the remaining gap plainly.
 - **Calibration.** Before a judge prompt or model is trusted, run it on the PO-rejected sheets (the 2026-12-10 battle map
-  `D:\build\633\ba_house.png`, `D:\build\641\shots\after_01_rts150_standing.png`, and the r16 car sheet `D:uildssets-r16-detail\evidence\sheets\cars.jpg`). It must reject every one.
+  `D:\build\633\ba_house.png`, `D:\build\641\shots\after_01_rts150_standing.png`, and the r16 car sheet `D:\build\assets-r16-detail\evidence\sheets\cars.jpg`). It must reject every one.
   Re-run whenever the rubric or model changes.
 
 ## Village and town scenes: dressing checklist
