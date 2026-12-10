@@ -4,10 +4,10 @@
 // feature, a forest cell's forest state, a crater state: grid.h), set by settleCell(). No rule here draws a
 // random number.
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
+#include <utility>
 
 #include "simcore/los.h"
-#include "simcore/map.h"
 #include "simcore/world.h"
 
 namespace simcore {
