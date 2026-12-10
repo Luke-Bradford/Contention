@@ -28,7 +28,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 4. Anything that reaches a command line, path, index or size is validated where it enters (pattern, range,
    finite, on-map). Names use `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never `str.isalnum` (#474, #487); `re.match`
    with a trailing `$` lets a trailing newline through (#582). Dict-key states are checked against the known set
-   before any per-state table is indexed (#584).
+   before any per-state table is indexed (#584). `s.split("_", 1)[1]` on a name is guarded by a prefix check
+   (`str.partition`) (#598).
 5. Parse every argument before the first long stage (#487). A tool that replaces output validates all the
    new output first, then replaces it; files another lane reads are written to a temp file then `os.replace`d (#487, #490).
    A lock is an OS file lock (`msvcrt.locking`, `fcntl.flock`), never a lock file's existence (#554).
@@ -53,9 +54,15 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 
 11. Pure rules of `bpy` or `unreal` scripts live in a plain module with tests from the first push (#487, #521, #538).
     Run `python -m pyflakes tools` before the first push; `validate` runs it (#554). An editor script runs every
-    plan, check and material build before its first spawn, hide or save, so a failure leaves the level as it was (#584).
+    plan, check and material build before its first spawn, hide or save, so a failure leaves the level as it was (#584): a
+    level-mutating tool validates every input and makes its new actors before its first `destroy_actor` or
+    `remove_instance` (#598). Each test file imports every stdlib module it uses; grep it (#602).
 12. A script that empties and rebuilds a level asserts what it kept, by exact class and count, and logs what it
-    removed: `isinstance(x, Brush)` also spares every PostProcessVolume (#521).
+    removed: `isinstance(x, Brush)` also spares every PostProcessVolume (#521). A rebuild check compares each
+    placed actor's mesh path, triangles, materials and instance count, not only counts: a swapped model lost on
+    rebuild kept the counts equal (#601, found in #602). Two assets never share one asset id: an import
+    overwrote the other (#602). Triangle counts come from one accessor,
+    `get_static_mesh_description(0).get_triangle_count()`; `get_num_triangles` is the Nanite fallback (#602).
 13. When one option replaces others, build the result in one function that leaves them out, and test that no
     key order lets them win (#521). Two places that share a convention (sim y north = world -Y) call one
     function, and a test pins its sign (#538).
@@ -77,3 +84,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 17. Matching view objects to sim list entries: an entry claimed earlier in the same pass is excluded, so two
     objects never bind one entry (#575 salvo warning, #578 charge props). Check the result of every
     `SubmitOrder` before logging success or changing UI state (disarming a mode) (#578).
+18. An override material on an ISM sets `used_with_instanced_static_meshes`; per-instance local space needs the
+    Instance transform source. A scratch script named `inspect.py` shadows the stdlib module (#597).
