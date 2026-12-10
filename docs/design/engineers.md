@@ -27,7 +27,7 @@ friend or foe.
 | tick | 1/20 s; "N s" in data means `round(N × 20)` ticks |
 | engineer squad | a squad spawned with a unit type whose `weapons` list (`units.csv`) contains `breach.weapon` (`breach_charge`). Today: every faction's `*_engineers` row. Generic squads are never engineer squads |
 | charges(s) | breaching charges squad s has left: `breach.charges` (3) at spawn for an engineer squad, 0 for every other squad |
-| breachable cell | a cell whose feature is `wall` or `hedge`; or a cell of a building b with `state(b) < 4` (`buildings.md` §19). Props (fence, pile, …), hulks and ruin cells are not breachable |
+| breachable cell | a cell whose feature is `wall` or `hedge`; or a cell of a building b with `state(b) < 4` (`buildings.md` §19). Props (fence, pile, …), hulks and ruin cells are not breachable. Designed (#610, `destruction.md` §5, not built): damaged wall and hedge cells (holed, rubble, thinned, gapped) stay breachable and are gap cells too |
 | free cell | a cell in the grid, passable on foot, with no feature and not a building cell (the door-cell test of `buildings.md` §1 without the adjacency) |
 | aim cell A | the cell the charge is placed against (§3) |
 | placing cell P | a free 4-neighbour of A where the placer stands (§3) |
