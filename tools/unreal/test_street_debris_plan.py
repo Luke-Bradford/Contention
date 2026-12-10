@@ -88,50 +88,24 @@ class DebrisPlanTests(unittest.TestCase):
             self.assertTrue(plan.SPILL_ALONG[0] <= s["along"] <= plan.SPILL_ALONG[1])
             self.assertTrue(plan.SPILL_ACROSS[0] <= s["across"] <= plan.SPILL_ACROSS[1])
 
-    def test_a_bay_adds_damage_by_its_state(self):
-        bays = [("collapsed", 0.0, 0.0, 0.0, 1.0), ("gutted", 20.0, 0.0, 0.0, 1.0)]
-        damage = plan.bay_damage(bays)
-        self.assertEqual(damage[0], (0.0, 0.0, *plan.BAY_DAMAGE["collapsed"]))
-        self.assertGreater(plan.BAY_DAMAGE["collapsed"][1], plan.BAY_DAMAGE["gutted"][1])
-        self.assertGreater(plan.density(0.0, 2.0, 0.35, damage), plan.density(0.0, 2.0, 0.35, []))
-
-    def test_bay_heaps_lie_in_front_of_the_wall_and_beyond_the_meshs_own_heap(self):
-        bays = [("collapsed", 10.0, 50.0, 0.0, -1.0), ("gutted", -10.0, 50.0, 1.0, 0.0)]
-        out = plan.bay_pieces(bays)
-        self.assertEqual(len(out), len(plan.BAY_HEAPS["collapsed"]) + len(plan.BAY_HEAPS["gutted"]))
-        for p in out[:len(plan.BAY_HEAPS["collapsed"])]:   # faces -y: in front means y below the wall
-            self.assertLess(p["y"], 50.0 - 1.4)
-        for p in out[len(plan.BAY_HEAPS["collapsed"]):]:   # faces +x
-            self.assertGreater(p["x"], -10.0 + 1.4)
-        self.assertEqual({p["heap"] for p in out}, {"small", "medium", "large"})
-        self.assertEqual(out, plan.bay_pieces(bays))
-
-    def test_scatter_keeps_clear_of_the_bay_heaps_and_lists_them_first(self):
-        fixed = plan.bay_pieces([("collapsed", 5.0, 30.0, 1.0, 0.0)])
+    def test_scatter_keeps_clear_of_fixed_heaps_and_lists_them_first(self):
+        fixed = [{"x": 7.0, "y": 30.0, "z": 0.0, "kind": "base", "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0,
+                  "scale": 1.0, "pile": True, "heap": "large", "u": 0.5}]
         out = plan.pieces(KERB, [(5.0, 30.0, 40.0, 1.0)], fixed=fixed)
-        self.assertEqual(out[:len(fixed)], fixed)
-        heaps = [p for p in out if p["heap"]]
-        for i, a in enumerate(heaps):
-            for b in heaps[i + 1:]:
-                radii = plan.HEAP_RADIUS_M[a["heap"]] * a["scale"] + plan.HEAP_RADIUS_M[b["heap"]] * b["scale"]
-                if a in fixed and b in fixed:
-                    continue   # the layout of a bay's own heaps is by hand
-                self.assertGreaterEqual(math.hypot(a["x"] - b["x"], a["y"] - b["y"]), radii * plan.HEAP_GAP - 1e-9)
+        self.assertEqual(out[:1], fixed)
+        for p in out[1:]:
+            if p["heap"]:
+                radii = plan.HEAP_RADIUS_M["large"] + plan.HEAP_RADIUS_M[p["heap"]] * p["scale"]
+                self.assertGreaterEqual(math.hypot(p["x"] - 7.0, p["y"] - 30.0), radii * plan.HEAP_GAP - 1e-9)
 
-    def test_the_piece_cap_counts_the_bay_heaps(self):
-        fixed = plan.bay_pieces([("collapsed", 5.0, 30.0, 1.0, 0.0)])
+    def test_the_piece_cap_counts_the_fixed_pieces(self):
+        fixed = [{"x": 7.0, "y": 30.0, "z": 0.0, "kind": "base", "yaw_deg": 0.0, "pitch_deg": 0.0, "roll_deg": 0.0,
+                  "scale": 1.0, "pile": True, "heap": "small", "u": 0.5}]
         old = plan.MAX_PIECES
         plan.MAX_PIECES = len(fixed) - 1
         self.addCleanup(setattr, plan, "MAX_PIECES", old)
         with self.assertRaisesRegex(plan.PlanError, "pieces: at most"):
             plan.pieces(KERB, [], fixed=fixed)
-
-    def test_bad_bays_are_refused(self):
-        for bad in ([("ruined", 0, 0, 1, 0)], [("gutted", 0, 0, 2, 0)], [("gutted", float("nan"), 0, 1, 0)], [("gutted", 0)]):
-            with self.assertRaises(plan.PlanError):
-                plan.bay_pieces(bad)
-            with self.assertRaises(plan.PlanError):
-                plan.bay_damage(bad)
 
     def test_bad_input_is_refused(self):
         for bad in ([(0, 0, 0, 0, 1, 0, 0, "kerb")], [(0, 0, 1, 0, 2, 0, 0, "kerb")],

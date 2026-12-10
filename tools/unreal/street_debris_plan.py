@@ -1,15 +1,14 @@
 """Where the look-dev street's debris lies (#557): heaps of broken concrete, brick, glass and litter along the kerbs, at
 the feet of walls and under damaged facades, thicker near damage. Plain Python, no Unreal, so the rules have tests
 (test_street_debris_plan.py); street_debris.py turns the plan into instanced meshes of the rubble kit (#574: heaps and
-stock pieces; #583: a cone of rubble under each damaged facade bay, spill only at the toes of the larger heaps).
+stock pieces; #583: spill only at the toes of the larger heaps; #585: the damaged facade bays are gone, the whole-block
+states bring their own rubble).
 
 Everything is in metres on the street's own axes (x east, y north) with z up. Inputs:
   lines   (x0, y0, x1, y1, nx, ny, z, kind): a line the debris lies along, the unit normal of the side it lies on and
           the height of the ground there; kind is a key of KINDS.
   damage  (x, y, radius, weight): a place where something was hit. Debris is thicker within radius of it (weight 0..1:
           how much, at its centre, on top of the strip's own density).
-  bays    (state, x, y, nx, ny): a damaged facade bay (a key of BAY_HEAPS): the foot of its wall at (x, y), the unit
-          normal of the way it faces. bay_damage() turns bays into damage, bay_pieces() into the heaps under them.
 The plan is deterministic: the same lines, damage and seed give the same list.
 """
 import math
@@ -43,19 +42,6 @@ SPILL_PER_HEAP = {"medium": 1, "large": 2}
 SPILL_AT = 0.9
 SPILL_ALONG = (0.8, 1.1)
 SPILL_ACROSS = (0.55, 0.85)
-# A facade bay (the kit's facade_gutted / facade_collapsed, 10.8 m wide) is a place of ruin: the debris around it is
-# denser (BAY_DAMAGE: radius in metres, weight), and a cone of rubble lies under it. BAY_HEAPS: per state, the heaps in
-# front of the bay as (size, along the bay in bay widths from its centre, out from its wall in metres, scale). The
-# mesh brings a heap of its own 1.4 m out from the wall: these start beyond it.
-BAY_WIDTH_M = 10.8
-BAY_DAMAGE = {"gutted": (9.0, 0.5), "collapsed": (13.0, 0.85)}
-BAY_HEAPS = {
-    "collapsed": (("large", 0.0, 3.6, 1.15), ("medium", -0.34, 3.0, 1.0), ("medium", 0.34, 2.8, 1.0),
-                  ("medium", -0.1, 6.2, 0.9), ("small", 0.42, 5.2, 1.0)),
-    "gutted": (("medium", -0.22, 2.4, 1.0), ("medium", 0.26, 2.2, 0.9), ("small", 0.0, 4.2, 1.0)),
-}
-
-
 class PlanError(ValueError):
     """The lines or damage handed to this module are not usable."""
 
@@ -89,30 +75,6 @@ def check(lines, damage):
     return out_lines, out_damage
 
 
-def check_bays(bays):
-    """The bays as checked tuples, or PlanError."""
-    out = []
-    for i, bay in enumerate(bays):
-        if len(bay) != 5:
-            raise PlanError(f"bay {i}: expected (state, x, y, nx, ny), got {bay!r}")
-        _finite(bay[1:], f"bay {i}")
-        if bay[0] not in BAY_HEAPS:
-            raise PlanError(f"bay {i}: state {bay[0]!r} is not one of {sorted(BAY_HEAPS)}")
-        if abs(math.hypot(bay[3], bay[4]) - 1.0) > 1e-6:
-            raise PlanError(f"bay {i}: the normal ({bay[3]:g}, {bay[4]:g}) is not a unit vector")
-        out.append(tuple(bay))
-    return out
-
-
-def bay_damage(bays):
-    """The damage (x, y, radius, weight) the bays add: the debris near a bay is thicker, a collapsed one more so."""
-    out = []
-    for state, x, y, _nx, _ny in check_bays(bays):
-        radius, weight = BAY_DAMAGE[state]
-        out.append((x, y, radius, weight))
-    return out
-
-
 def density(x, y, base, damage):
     """0..1: the strip's own density plus what the damage near (x, y) adds (smooth, none past each radius)."""
     d = base
@@ -128,23 +90,6 @@ def heap_size(d, roll):
         if d >= from_density and roll < share:
             return name
     return HEAP_SIZES[-1][0]
-
-
-def bay_pieces(bays, z=0.0, seed=583):
-    """The heaps under the bays, as pieces() entries (heap set, pile True): BAY_HEAPS of each bay's state, laid out in
-    front of its wall on the side its normal points to, in the bay's own frame (along its wall, out from it)."""
-    rng = random.Random(seed)
-    out = []
-    for state, x, y, nx, ny in check_bays(bays):
-        ax, ay = -ny, nx   # along the wall: the normal turned a quarter
-        for size, along, out_m, scale in BAY_HEAPS[state]:
-            a = along * BAY_WIDTH_M + rng.uniform(-0.4, 0.4)
-            o = out_m + rng.uniform(-0.3, 0.3)
-            out.append({"x": x + ax * a + nx * o, "y": y + ay * a + ny * o, "z": z, "kind": "base",
-                        "yaw_deg": rng.uniform(0.0, 360.0), "pitch_deg": rng.uniform(-6.0, 6.0),
-                        "roll_deg": rng.uniform(-6.0, 6.0), "scale": scale * rng.uniform(0.95, 1.05),
-                        "pile": True, "heap": size, "u": rng.random()})
-    return out
 
 
 def spills(pieces_list, seed=5832):
@@ -170,7 +115,7 @@ def pieces(lines, damage, seed=5571, fixed=()):
     """Scattered meshes: [{"x", "y", "z", "yaw_deg", "pitch_deg", "roll_deg", "scale", "pile", "heap", "kind", "u"}],
     where u is 0..1 (a pick of which mesh of the kind: the caller maps it) and heap is a pile's size ("small",
     "medium", "large": heap_size), None for a single piece. Dense near damage; heaps keep clear of each other. `fixed`
-    is a list of pieces already decided (bay_pieces()): they come first in the result and their heaps are kept clear of
+    is a list of pieces already decided (the same shape): they come first in the result and their heaps are kept clear of
     too. Raises PlanError when there would be more than MAX_PIECES."""
     lines, damage = check(lines, damage)
     rng = random.Random(seed)
