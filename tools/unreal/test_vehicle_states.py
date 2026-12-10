@@ -75,6 +75,16 @@ class SplitTest(unittest.TestCase):
             vehicle_states.texture_set("intact", "xyz")
 
 
+class MotionTest(unittest.TestCase):
+    def test_wheels_and_the_gun_move_and_belts_and_hulls_do_not(self):
+        for name in ("wheel_l1", "wheel_r4.001", "roadwheel_l7", "idler_r", "drive_l"):
+            self.assertEqual(vehicle_states.motion_kind(name), "wheel", name)
+        for name in ("weapon", "weapon.001"):
+            self.assertEqual(vehicle_states.motion_kind(name), "gun", name)
+        for name in ("hull", "turret", "track_l", "track_r.001", "debris", "residue", "wheelhouse", "weaponry", "wheel_"):
+            self.assertIsNone(vehicle_states.motion_kind(name), name)
+
+
 class JobsTest(unittest.TestCase):
     def test_every_unit_state_and_lod_is_a_job_and_only_two_states_have_turrets(self):
         manifest = {"assets": {"adc_mbt": record(), "edp_ltv": record("ltv", "edp")}}

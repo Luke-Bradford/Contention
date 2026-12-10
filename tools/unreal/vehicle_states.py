@@ -29,6 +29,13 @@ TURRET_STATES = ("intact", "damaged")
 HULL_SUFFIX = {"intact": "", "damaged": "_Damaged", "knocked_out": "_Wreck"}
 MATERIAL_SUFFIX = {"vehicle": "_vehicle", "residue": "_ground_residue"}   # the GLB's material names after the family
 FILE_PART = re.compile(r"(hull|turret)")
+# Parts that move on the model (#634). Wheels, roadwheels, idlers and sprockets turn about their axle by the distance driven,
+# the weapon pitches about its trunnion by the gun pitch; both are done by world position offset in the material from two
+# per-vertex values (MOTION_UV_*), so the hull and the turret stay one mesh each. The track belts stay still: the hand-over
+# models every shoe as geometry baked into the atlas, so a belt cannot scroll.
+WHEEL_NODE = re.compile(r"(wheel|roadwheel|idler|drive)_[a-z0-9]+")
+GUN_NODES = ("weapon",)
+SPIN_NONE, SPIN_GUN = 0.0, -1.0   # the Anim channel's first value: > 0 is a wheel's radius in metres
 
 
 def check_unit(unit_id):
@@ -56,6 +63,16 @@ def file_name(unit_id, state, part, lod):
     if lod not in LODS or state not in HULL_SUFFIX or not FILE_PART.fullmatch(part):
         raise ValueError(f"file_name({unit_id!r}, {state!r}, {part!r}, {lod!r})")
     return f"{unit_id}_{state}_{part}_lod{lod}.fbx"
+
+
+def motion_kind(name):
+    """'wheel', 'gun' or None for a GLB object name (Blender may add .001): which motion the material gives its vertices."""
+    base = name.split(".")[0]
+    if WHEEL_NODE.fullmatch(base):
+        return "wheel"
+    if base in GUN_NODES:
+        return "gun"
+    return None
 
 
 def split_names(names):
