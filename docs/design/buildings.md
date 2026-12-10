@@ -523,6 +523,12 @@ becomes a rubble field that infantry fight from as from a wall. Men already insi
 lack of room: they crowd in (fun first); they are hurt only when part of the house comes down on them.
 Damage stays on the map between campaign battles (`campaign-battles.md` §2 `map_state`).
 
+**Designed on top (#610, `destruction.md` §8; not built):** the points per hit move into the destruction damage
+matrix (same HE values; a breaching charge 60 in place of 30; heavy MGs, autocannon, rockets and missiles add
+points through struck rounds on a garrison); each face of a building holds points and a holed face gives its
+slots the state-2 cover row; at state 3 the half with more face points falls and its facade cells lose their
+slots. Until that sim issue lands, this section holds as written.
+
 ### 19.1 States (a data enum; index = state number)
 | # | `id` | Reached at | What it means (presentation) | Rules (§19.4) |
 | --- | --- | --- | --- | --- |

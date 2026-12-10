@@ -563,6 +563,107 @@ def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]
     return missing + extra
 
 
+# destruction.md §17 item 1 (#611): the classes with a props.json polygon type are found from props.json;
+# these are the classes that exist whatever props.json says.
+LINE_CLASSES = ("fence", "hedge", "wall")  # per-cell line states; each reads its base row from props.json or features.csv
+CELL_CLASSES = ("forest", "ground")        # forest reads terrain.csv; ground only overlays
+MOBILITIES = ("foot", "wheeled", "tracked")
+SAM_KIND = "sam"                           # destruction.md §3.1: the matrix has no row for a weapon of this kind
+BUILDING_STATES_BELOW = 4                  # destruction.md §3.1: building.holed_state is a state 0-3 (state 4 is the ruin)
+
+
+def destruction_class_keys(props_doc: dict | None) -> set[str]:
+    """The destruction.classes keys: the props.json polygon types, the line and cell classes, and building
+    (destruction.md §17 item 1). Without a valid props.json the four shipped polygon types stand in."""
+    polygons = {t for t, v in props_doc["props"].items() if v["shape"] == "polygon"} if props_doc is not None \
+        else {"vehicle", "shed", "pile", "bales"}
+    return polygons | set(LINE_CLASSES) | set(CELL_CLASSES) | {"building"}
+
+
+def destruction_state_errors(where: str, name: str, cls: dict) -> list[str]:
+    """Issue #611 check 3: unique ids, strictly ascending points, and crush, flip and then naming a state of
+    the same class with a higher index (then: higher than its own state)."""
+    errors: list[str] = []
+    states = cls["states"]
+    index: dict[str, int] = {}
+    for i, st in enumerate(states):
+        if st["id"] in index:
+            errors.append(f"{where}.classes.{name}: state id '{st['id']}' appears twice")
+        index.setdefault(st["id"], i)
+    prev = None
+    for st in states:
+        if "points" in st:
+            if prev is not None and not st["points"] > prev:
+                errors.append(f"{where}.classes.{name}.{st['id']}: points {st['points']} must be above the "
+                              f"previous threshold {prev}")
+            prev = st["points"]
+    for key in ("crush", "flip"):
+        if key in cls and not index.get(cls[key], 0) > 0:
+            errors.append(f"{where}.classes.{name}.{key}: '{cls[key]}' must be a state of {name} after state 0")
+    for i, st in enumerate(states):
+        if "then" in st and not index.get(st["then"], 0) > i:
+            errors.append(f"{where}.classes.{name}.{st['id']}.then: '{st['then']}' must be a state of {name} "
+                          f"after '{st['id']}'")
+    return errors
+
+
+def destruction_base_rows(props_doc: dict | None, features: dict[str, dict],
+                          terrain: dict[str, dict] | None) -> dict[str, dict | None]:
+    """The unchanged movement row of each class that has per-state rows (destruction.md §3.3): props.json for
+    the props and fence, features.csv for hedge and wall, terrain.csv for forest. None: that table is not
+    usable, so the class is skipped rather than reported."""
+    rows: dict[str, dict | None] = dict(props_doc["props"]) if props_doc is not None else {}
+    rows.update({"hedge": features.get("hedge"), "wall": features.get("wall"),
+                 "forest": terrain.get("forest") if terrain is not None else None})
+    return rows
+
+
+def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | None,
+                       features: dict[str, dict], terrain: dict[str, dict] | None) -> list[str]:
+    """Cross-checks on combat_rules.json `destruction` (#611, destruction.md §3, §17 item 1), on a schema-valid
+    file. The block is optional until the sim loads it: absent, nothing is checked. `weapons`, `features` and
+    `terrain` map weapons.csv ids, features.csv ids and terrain.csv classes to their rows; `props_doc` and
+    `terrain` are None when props.json or terrain.csv is unusable (the checks that need them are skipped).
+    The schema owns shapes and ranges, exclusive row/gone, lasts_s with then, and state 0 as only an id.
+    Item 9 (a map entry's `state` key) waits for the prop sim issue (#612): map.schema.json has no `state` yet.
+    Per-map checks (halves, caps) are map_checks.destruction_map_errors."""
+    if "destruction" not in doc:
+        return []
+    errors: list[str] = []
+    d, where = doc["destruction"], "combat_rules.json: destruction"
+    expected = {w for w, row in weapons.items() if row.get("kind") != SAM_KIND}
+    errors += key_set_errors(f"{where}.matrix", d["matrix"], expected, "a non-sam weapons.csv id")      # 1
+    splash = set(doc["he"]["weapons"]) | ({doc["breach"]["weapon"]} if "breach" in doc else set())
+    errors += key_set_errors(f"{where}.splash_cells", d["splash_cells"], splash,                        # 2
+                             "a he.weapons key or breach.weapon")
+    classes = d["classes"]
+    errors += key_set_errors(f"{where}.classes", classes, destruction_class_keys(props_doc),
+                             "a props.json polygon type or destruction class")
+    base = destruction_base_rows(props_doc, features, terrain)
+    polygon_types = ({t for t, v in props_doc["props"].items() if v["shape"] == "polygon"}
+                     if props_doc is not None else set())
+    for name, cls in classes.items():
+        if "states" in cls:
+            errors += destruction_state_errors(where, name, cls)                                        # 3
+        if "flip" in cls and name != "vehicle":                                                          # 4
+            errors.append(f"{where}.classes.{name}: flip is only for vehicle")
+        if (name in polygon_types or name == "forest") and "crush" not in cls:
+            errors.append(f"{where}.classes.{name}: needs a crush state")
+        row0 = base.get(name)                                                                            # 5
+        for st in cls.get("states", []):
+            for mob in MOBILITIES:
+                key = f"mult_{mob}"
+                if "row" in st and row0 is not None and row0.get(key, 0) > 0 and not st["row"][key] > 0:
+                    errors.append(f"{where}.classes.{name}.{st['id']}.row.{key}: {st['row'][key]} blocks a "
+                                  f"class that is passable ({row0[key]}) as built (passability never shrinks)")
+    holed = classes["building"]["holed_state"] if "building" in classes else None                       # 6
+    n_states = len(doc["building_damage"]["states"])
+    if holed is not None and not 0 <= holed < min(n_states, BUILDING_STATES_BELOW):
+        errors.append(f"{where}.classes.building.holed_state {holed} must be a building_damage state "
+                      f"below {BUILDING_STATES_BELOW}")
+    return errors
+
+
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
                smoke_keys: set[str] | None, faction_ids: set[str] | None) -> list[str]:
     """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
@@ -572,6 +673,8 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     rather than report every key."""
     errors: list[str] = []
     w = "vfx.json"
+    if "destruction" not in doc:                                                                      # 1 (#611)
+        errors.append(f"{w}: no destruction block (destruction.md §16)")
     errors += key_set_errors(f"{w}: weapons", doc["weapons"], weapon_ids, "a weapons.csv id")         # 2
     for wid, cls in doc["weapons"].items():                                                           # 3
         if cls not in doc["weapon_classes"]:
@@ -827,6 +930,10 @@ def main() -> int:
     if props_doc is not None:
         errors.extend(props_schema_errors)
     props_ok = not props_schema_errors
+    if not rules_schema_errors:  # destruction.md §17 item 1 (#611): needs props.json, features.csv, terrain.csv
+        errors.extend(destruction_errors(
+            rules_doc, {w["id"]: w for w in weapons}, props_doc if props_ok else None,
+            {r["id"]: r for r in feature_rows}, {r["class"]: r for r in rule_tables[0]} if table_ok[0] else None))
 
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
     map_count = scenario_count = battle_count = 0
@@ -846,6 +953,8 @@ def main() -> int:
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
         if props_ok:
             errors.extend(map_checks.props_map_errors(m, folder.name, props_doc))
+        if not rules_schema_errors and "destruction" in rules_doc:  # halves and caps (#611)
+            errors.extend(map_checks.destruction_map_errors(m, folder.name, rules_doc))
         # Dressing plan (#244, #252): optional, presentation only, but it must name real map entries and doors.
         dressing_ok, dressing = True, None
         if (folder / "dressing.json").is_file():

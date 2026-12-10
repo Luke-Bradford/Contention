@@ -163,6 +163,271 @@
         "cooldown_mult": {"type": "number", "minimum": 1},
         "speed_mult": {"$ref": "#/$defs/fraction"}
       }
+    },
+    "destructionProp": {
+      "type": "object",
+      "required": [
+        "states"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "description": "States in order (index = state number). A later state without row or gone reads state 0's row (props.json).",
+          "prefixItems": [
+            {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              }
+            }
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "points": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "Reached when the target's points are >= this. Absent: only by flip, crush or a timer."
+              },
+              "lasts_s": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 3600
+              },
+              "then": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "row": {
+                "type": "object",
+                "required": [
+                  "cover",
+                  "concealment",
+                  "opacity",
+                  "peek",
+                  "mult_foot",
+                  "mult_wheeled",
+                  "mult_tracked",
+                  "height_m"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "cover": {
+                    "$ref": "#/$defs/coverClass"
+                  },
+                  "concealment": {
+                    "$ref": "#/$defs/fraction"
+                  },
+                  "opacity": {
+                    "$ref": "#/$defs/fraction"
+                  },
+                  "peek": {
+                    "type": "boolean"
+                  },
+                  "mult_foot": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "mult_wheeled": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "mult_tracked": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "height_m": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10
+                  }
+                }
+              },
+              "gone": {
+                "const": true
+              }
+            },
+            "dependentRequired": {
+              "lasts_s": [
+                "then"
+              ],
+              "then": [
+                "lasts_s"
+              ]
+            },
+            "not": {
+              "required": [
+                "row",
+                "gone"
+              ]
+            },
+            "description": "One state. The first is the target as the map made it: only an id."
+          }
+        },
+        "crush": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "State a crusher entering a cell of the prop moves it to (if higher)."
+        },
+        "flip": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "vehicle only: state of a prop hit by one impact with matrix points >= flip_points."
+        }
+      }
+    },
+    "destructionLine": {
+      "type": "object",
+      "required": [
+        "states",
+        "crush_half_cells"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "states": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "description": "Per-cell states in order; state 0 is the feature as built.",
+          "prefixItems": [
+            {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              }
+            }
+          ],
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "points": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000,
+                "description": "Reached when the target's points are >= this. Absent: only by flip, crush or a timer."
+              },
+              "lasts_s": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 3600
+              },
+              "then": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]*$"
+              },
+              "row": {
+                "type": "object",
+                "required": [
+                  "cover",
+                  "concealment",
+                  "opacity",
+                  "peek",
+                  "mult_foot",
+                  "mult_wheeled",
+                  "mult_tracked",
+                  "height_m"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "cover": {
+                    "$ref": "#/$defs/coverClass"
+                  },
+                  "concealment": {
+                    "$ref": "#/$defs/fraction"
+                  },
+                  "opacity": {
+                    "$ref": "#/$defs/fraction"
+                  },
+                  "peek": {
+                    "type": "boolean"
+                  },
+                  "mult_foot": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "mult_wheeled": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "mult_tracked": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 15.9
+                  },
+                  "height_m": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 10
+                  }
+                }
+              },
+              "gone": {
+                "const": true
+              }
+            },
+            "dependentRequired": {
+              "lasts_s": [
+                "then"
+              ],
+              "then": [
+                "lasts_s"
+              ]
+            },
+            "not": {
+              "required": [
+                "row",
+                "gone"
+              ]
+            },
+            "description": "One state. The first is the target as the map made it: only an id."
+          }
+        },
+        "crush_half_cells": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "A crusher entering a line cell makes every line cell within this many cells gone."
+        }
+      }
     }
   },
   "properties": {
@@ -705,6 +970,406 @@
             "unevaluatedProperties": false,
             "properties": {
               "mission_rounds": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Rounds one smoke FireMission fires."}
+            }
+          }
+        }
+      }
+    },
+    "destruction": {
+      "type": "object",
+      "description": "Destruction (#610): docs/design/destruction.md. Every weapon against every scenery class. Designed, not built: the sim reads it from the sim issues of that page's section 17. Validator cross-checks (section 17 item 1): matrix rows are the weapons.csv ids not of kind sam; splash_cells keys are he.weapons keys plus breach.weapon; thresholds ascending; crush, flip and then name states of higher index; passability never shrinks against props.json, features.csv and terrain.csv; building halves hold the state-3 capacity.",
+      "required": [
+        "doc",
+        "max_points",
+        "flip_points",
+        "crush_mobility",
+        "max_cells_damaged",
+        "splash_cells",
+        "matrix",
+        "classes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "string"
+        },
+        "max_points": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 30000
+        },
+        "flip_points": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "crush_mobility": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "foot",
+              "wheeled",
+              "tracked"
+            ]
+          }
+        },
+        "max_cells_damaged": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 1048576
+        },
+        "splash_cells": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          }
+        },
+        "matrix": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "vehicle",
+              "shed",
+              "pile",
+              "bales",
+              "fence",
+              "hedge",
+              "wall",
+              "forest",
+              "ground",
+              "building"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "vehicle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "shed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "pile": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "bales": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "fence": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "hedge": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "wall": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "forest": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "ground": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "building": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            }
+          }
+        },
+        "classes": {
+          "type": "object",
+          "required": [
+            "vehicle",
+            "shed",
+            "pile",
+            "bales",
+            "fence",
+            "hedge",
+            "wall",
+            "forest",
+            "ground",
+            "building"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "vehicle": {
+              "$ref": "#/$defs/destructionProp"
+            },
+            "shed": {
+              "$ref": "#/$defs/destructionProp"
+            },
+            "pile": {
+              "$ref": "#/$defs/destructionProp"
+            },
+            "bales": {
+              "$ref": "#/$defs/destructionProp"
+            },
+            "fence": {
+              "$ref": "#/$defs/destructionLine"
+            },
+            "hedge": {
+              "$ref": "#/$defs/destructionLine"
+            },
+            "wall": {
+              "$ref": "#/$defs/destructionLine"
+            },
+            "forest": {
+              "type": "object",
+              "required": [
+                "states",
+                "crush"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 8,
+                  "description": "Per forest cell; the row replaces the forest terrain row.",
+                  "prefixItems": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]*$"
+                        }
+                      }
+                    }
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "points": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000,
+                        "description": "Reached when the target's points are >= this. Absent: only by flip, crush or a timer."
+                      },
+                      "lasts_s": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 3600
+                      },
+                      "then": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "row": {
+                        "type": "object",
+                        "required": [
+                          "cover",
+                          "concealment",
+                          "opacity_per_m",
+                          "mult_foot",
+                          "mult_wheeled",
+                          "mult_tracked"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "cover": {
+                            "$ref": "#/$defs/coverClass"
+                          },
+                          "concealment": {
+                            "$ref": "#/$defs/fraction"
+                          },
+                          "opacity_per_m": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 1
+                          },
+                          "mult_foot": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          },
+                          "mult_wheeled": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          },
+                          "mult_tracked": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          }
+                        }
+                      }
+                    },
+                    "dependentRequired": {
+                      "lasts_s": [
+                        "then"
+                      ],
+                      "then": [
+                        "lasts_s"
+                      ]
+                    },
+                    "description": "One state. The first is the target as the map made it: only an id."
+                  }
+                },
+                "crush": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              }
+            },
+            "ground": {
+              "type": "object",
+              "required": [
+                "states"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 8,
+                  "description": "Craters: an overlay combined with the cell's terrain row.",
+                  "prefixItems": [
+                    {
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]*$"
+                        }
+                      }
+                    }
+                  ],
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "points": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000,
+                        "description": "Reached when the target's points are >= this. Absent: only by flip, crush or a timer."
+                      },
+                      "lasts_s": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 3600
+                      },
+                      "then": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      },
+                      "overlay": {
+                        "type": "object",
+                        "required": [
+                          "cover",
+                          "concealment",
+                          "mult_foot",
+                          "mult_wheeled",
+                          "mult_tracked"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "cover": {
+                            "$ref": "#/$defs/coverClass"
+                          },
+                          "concealment": {
+                            "$ref": "#/$defs/fraction"
+                          },
+                          "mult_foot": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          },
+                          "mult_wheeled": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          },
+                          "mult_tracked": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 15.9
+                          }
+                        }
+                      }
+                    },
+                    "dependentRequired": {
+                      "lasts_s": [
+                        "then"
+                      ],
+                      "then": [
+                        "lasts_s"
+                      ]
+                    },
+                    "description": "One state. The first is the target as the map made it: only an id."
+                  }
+                }
+              }
+            },
+            "building": {
+              "type": "object",
+              "required": [
+                "face_holed_points",
+                "holed_state"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "face_holed_points": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                },
+                "holed_state": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 3,
+                  "description": "A slot on a holed face reads building_damage.states[max(state, this)] cover and he_inside."
+                }
+              }
             }
           }
         }

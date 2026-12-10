@@ -247,7 +247,8 @@ nearest to a `hold_wall` spawn 48 m (`village_shed_2` to the rifle squad at (600
   ring keeps one free cell). A shed's door faces the nearest house.
 
 ## 9. Not yet
-Props that the sim moves or destroys (a tank crushes a car and leaves a `hulk`; shot-up bales), burning
-cars, sheds with garrisons, height LOS (props are 2D like every feature), marsh reeds with an
+Props that the sim damages, burns, flips or crushes are designed in `destruction.md` (#610; not built):
+states per type, the damage matrix, and a map entry's starting `state`. Still not yet: props pushed aside,
+sheds with garrisons, height LOS (props are 2D like every feature), marsh reeds with an
 `opacity_per_m` (proposed 0.025, research §7; after props land and the balance is re-measured), props
 from the terrain pipeline.
