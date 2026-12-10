@@ -8,7 +8,8 @@ CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each and a baked 
 stand in the haze, beyond where this bark would read.
 
 One hierarchical instanced-mesh actor per variant, tagged "StreetTree". Only a full run of setup_street_map.py places
-them, and it opens an empty level first, so a rerun cannot duplicate them. Cosmetic only (golden rule 3): no collision, and no rule reads a tree.
+them, and it opens an empty level first, so a rerun cannot duplicate them.
+Cosmetic only (golden rule 3): no collision, and no rule reads a tree.
 """
 import unreal
 
