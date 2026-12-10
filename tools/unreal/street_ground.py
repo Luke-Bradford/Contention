@@ -49,8 +49,8 @@ SAMPLER = {"color": unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
            "rough": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, "mask": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS}
 
 ROAD = {
-    "set": "Asphalt031", "tile": 4.0, "tint": (0.55, 0.55, 0.57),
-    "rough": (0.22, 0.8),          # the scan's roughness spans this range: a wet film everywhere
+    "set": "Asphalt031", "tile": 4.0, "tint": (0.36, 0.36, 0.38),
+    "rough": (0.12, 0.55),         # #600: after rain, the film is thicker: smoother everywhere
     "crack_tile": 4.0,             # metres per repeat of the crack masks
     "crack_dark": 0.55,            # how much a crack darkens the asphalt
     "worn": (0.76, 0.86),          # fine cracking appears where the B field passes this (soft edge): a fifth of it
@@ -60,8 +60,8 @@ ROAD = {
     # Where water lies (street_surface.road_water). It stands where the fields' mean, with what the gutter and the
     # ruts add, passes "puddle" (a wide edge: a pool thins out, it is not cut out). On the open road that is rare;
     # the gutter band (inside each kerb) adds "gutter", so most of the water lies there, in long shapes.
-    "puddle": (0.88, 0.94),
-    "gutter": 0.30,
+    "puddle": (0.80, 0.88),
+    "gutter": 0.40,
     "ragged": 0.04,                # how far the quick field moves a pool's edge
     # Around a pool the asphalt is damp: darker (to "damp_dark" of its colour), from "damp_margin" below the pool's
     # own threshold. The margin is what keeps a pool from reading as a stencilled shape.
@@ -97,17 +97,17 @@ GROUND = {
     # a grid of cells from the RTS camera. "second": the other read (metres per repeat, degrees its grid is turned,
     # its shift in repeats); it shows where the masks' fields, read at "by" metres per repeat (slow, quick) and
     # weighed by "weights", pass through "edge": patches of a few metres, smaller than a lattice needs to show.
-    "grass": {"set": "Ground109", "tile": 3.5, "tint": (0.55, 0.53, 0.42),
+    "grass": {"set": "Ground109", "tile": 3.5, "tint": (0.37, 0.32, 0.22),
               "second": {"tile": 5.9, "turn": 33.0, "offset": (0.37, 0.61), "edge": (0.40, 0.60),
                          "weights": (0.35, 0.65)},
               "by": (19.0, 6.1)},
     # Leaf litter: the scan is orange (its mean is three parts red to one and a half green), so the tint leans
     # blue to leave a dull brown; orange litter was half of what read as camouflage from the RTS camera.
-    "leaves": {"set": "ScatteredLeaves009", "tile": 2.5, "tint": (0.34, 0.40, 0.55)},
+    "leaves": {"set": "ScatteredLeaves009", "tile": 2.5, "tint": (0.25, 0.30, 0.42)},
     # Bare soil. The scan is orange-brown too; "sat" keeps that share of the tinted colour (0 = grey, 1 = all of
     # it). A third darker than the grass and a little warmer: darker than that, or greyer, and a path read as
     # tarmac.
-    "mud": {"set": "Ground106", "tile": 3.0, "tint": (0.52, 0.49, 0.45), "sat": 0.8},
+    "mud": {"set": "Ground106", "tile": 3.0, "tint": (0.36, 0.33, 0.30), "sat": 0.8},
     "gravel": {"set": "Ground110", "tile": 4.0, "tint": (1.0, 0.96, 0.88)},
     # The masks' slow fields are read at five scales with no common multiple. "big" sets where the ground is poor
     # (shapes of 50 m and more), the two middle ones break its outline up, "detail" makes edges ragged at a few
@@ -138,10 +138,13 @@ GROUND = {
     # A wet spot is darker (to "dark" of its colour when fully wet) and its soil shines ("mud_rough" in place of
     # the dry range below; the grass stays matt).
     "wet": {"reach": 14.0, "soil": 0.12, "water": 0.05, "by_road": 0.8, "low": (0.6, 0.9), "by_low": 0.5,
-            "dark": 0.72, "mud_rough": (0.3, 0.6)},
-    # Standing water where the mean of the two middle fields passes this (t leaves 2 * (1 - t)^2 above it: under
-    # 1 % of open ground, about 2 % at the kerb); "water_ragged" is how far the detail field moves its edge.
-    "water": (0.94, 0.97), "water_ragged": 0.10,
+            "dark": 0.62, "mud_rough": (0.4, 0.7),
+            # #600: after rain the whole yard is damp: "base" is wetness everywhere (0..1; the low spots and the road
+            # side add to it), and "grass_rough" is what wet dead grass drops to (it stays matt when dry).
+            "base": 0.4, "grass_rough": 0.8},
+    # Standing water where the mean of the two middle fields passes this (t leaves 2 * (1 - t)^2 above it: 2 %
+    # of open ground, more at the kerb); "water_ragged" is how far the detail field moves its edge.
+    "water": (0.90, 0.95), "water_ragged": 0.10,
     "gravel_strip": (0.5, 3.5),    # metres beyond the hard surface: full gravel inside, none outside
     "gravel_under": 0.6,           # how much of the gravel the kerb's dirt hides
     # Dry soil is matt: at the old 0.3 to 0.7 every bare patch mirrored the overcast sky and read blue-grey.
@@ -151,7 +154,7 @@ GROUND = {
 }
 # The pavements: concrete slabs under the same mud and leaf litter as the ground beside them (the same field reads, so
 # a patch of mud runs from the verge across the slabs), thinner: how much of each shows at most.
-PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.27, 0.27, 0.265), "rough": (0.45, 1.0),
+PAVEMENT = {"set": "Concrete034", "tile": 3.0, "tint": (0.20, 0.20, 0.197), "rough": (0.25, 0.8),
             "mud": 0.8, "leaves": 0.55,
             # #557: grime (a share of the colour taken out where the slow fields are high), and the verge's soil
             # creeping in from the pavement's outer edge: metres in, and how much of it at the edge.
@@ -166,7 +169,7 @@ YARD_MACRO = {"value": (0.97, 1.03), "damp": (0.96, 0.8)}
 # black dust round the damage (its colour, and how far the ground goes to it at most). "litter": dark soil and leaf
 # litter under trees (how much of each shows, and the share of the colour left; #596: slight, under-tree ground was a
 # dark cloud round every clump at 150 m).
-MARKS = {"foot": 0.32, "soil_dark": 0.88, "churn_dark": 0.6, "soot": {"colour": (0.045, 0.043, 0.04), "cover": 0.9},
+MARKS = {"foot": 0.5, "soil_dark": 0.88, "churn_dark": 0.6, "soot": {"colour": (0.045, 0.043, 0.04), "cover": 0.9},
          "litter": {"soil": 0.3, "leaves": 0.25, "dark": 0.85}}
 
 
@@ -483,7 +486,7 @@ def ground_mix(g, masks, wear, trodden):
         f" + (FineB - 0.5) * {fray['by']:.3f});\n"
         f"float gravel = (1.0 - smoothstep({G['gravel_strip'][0]:.3f}, {G['gravel_strip'][1]:.3f}, Place.x))"
         f" * (1.0 - {G['gravel_under']:.3f} * dirt);\n"
-        f"float wet = saturate(near * {wet['by_road']:.3f}"
+        f"float wet = saturate({wet['base']:.3f} + near * {wet['by_road']:.3f}"
         f" + smoothstep({wet['low'][0]:.3f}, {wet['low'][1]:.3f}, wm) * {wet['by_low']:.3f});\n")
     inputs = [("BigG", big, "G"), ("FieldG", field, "G"), ("FieldB", field, "B"),
               ("Field2G", field2, "G"), ("Field2B", field2, "B"), ("DetailG", detail, "G"), ("DetailB", detail, "B"),
@@ -599,6 +602,7 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, spec
     rough_out = g.custom("GroundRough", F1, (
         # The grass stays matt wet or dry: lower, a low sun glints off it.
         "float r = lerp(0.85, 1.0, lerp(GrassR, Grass2R, S));\n"
+        f"r = lerp(r, {G['wet']['grass_rough']:.3f}, Wet * 0.7);\n"   # #600: wet dead grass shines a little
         "r = lerp(r, 0.75, W.x);\n"   # damp leaves
         f"float dry = lerp({G['mud_rough'][0]:.3f}, {G['mud_rough'][1]:.3f}, MudR);\n"
         f"float soaked = lerp({wet_rough[0]:.3f}, {wet_rough[1]:.3f}, MudR);\n"
@@ -610,7 +614,7 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, spec
         "float3 n = lerp(GrassN, MudN, W.y);\n"
         "return normalize(lerp(n, float3(0.0, 0.0, 1.0), W.w));"),
         [("GrassN", layers["grass"]["normal"], ""), ("MudN", layers["mud"]["normal"], ""), ("W", mix, "")])
-    specular = g.custom("GroundSpecular", F1, f"return lerp(0.5, {G['water_specular']:.3f}, W.w);", [("W", mix, "")])
+    specular = g.custom("GroundSpecular", F1, f"return lerp(0.25, {G['water_specular']:.3f}, W.w);", [("W", mix, "")])
     return g.finish(base, rough_out, normal_out, specular)
 
 
