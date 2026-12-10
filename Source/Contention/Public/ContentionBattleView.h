@@ -112,6 +112,11 @@ private:
 	{
 		UStaticMesh* Hull = nullptr;
 		UStaticMesh* Turret = nullptr;
+		// The other looks (#628, ContentionUnitArt::EVehicleLook), each null where the model has none: the hull and turret
+		// of an immobilised vehicle, and the wreck hull (its turret thrown off, in the same mesh).
+		UStaticMesh* HullImmobilised = nullptr;
+		UStaticMesh* TurretImmobilised = nullptr;
+		UStaticMesh* HullWreck = nullptr;
 	};
 
 	struct FSoldierView
@@ -124,6 +129,9 @@ private:
 		bool bRifleDown = false;                // dead infantry: the rifle lies on the ground, detached
 		USceneComponent* Vehicle = nullptr;     // vehicles: hull, turret and gun under this
 		USceneComponent* Turret = nullptr;      // vehicles with a model: the turret, yawed on its own
+		UStaticMeshComponent* Hull = nullptr;   // vehicles with a model: the hull (swapped with the look, #628)
+		FString UnitId;                         // vehicles with a model: the art they were made from
+		ContentionUnitArt::EVehicleLook Look = ContentionUnitArt::EVehicleLook::Sound; // vehicles: the models drawn now
 		float TurretYaw = 0.f;                  // world degrees
 		TArray<UMaterialInstanceDynamic*> Paint;
 		bool bModelPaint = false;               // Paint is M_Vehicle instances (#379), not BasicShapeMaterial
@@ -160,6 +168,9 @@ private:
 	const FVehicleArt& VehicleArtFor(const FString& UnitId);
 	void MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction);
 	void MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId);
+	// A model vehicle's hull and turret swapped to the models of Look (#628); a look the model has no mesh for keeps
+	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.
+	void SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look) const;
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	void BuildLookDev(FVector2f At); // Contention.LookDev
 	void PlaceRifle(FSoldierView& V) const;

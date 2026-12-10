@@ -2,6 +2,7 @@
 import ast
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -94,8 +95,35 @@ class CarTests(unittest.TestCase):
         self.assertEqual(plan.check_cars([a, dict(a, x=30.0)]), [])
 
     def test_every_variant_id_is_in_the_kit(self):
-        self.assertEqual(len(plan.CAR_IDS), 16)
+        # Round nine's two bodies: three parked and three abandoned paints, one each of the other five states (11 ids a body);
+        # the seven bodies of run 12-civ: two parked, one each of the other six (8 ids a body).
+        self.assertEqual(len(plan.CAR_IDS), 2 * 11 + 7 * 8)
         self.assertEqual(set(plan.FOOTPRINT), set(plan.VARIANTS))
+        self.assertEqual(len(plan.VARIANTS), len(plan.BODIES) * len(plan.STATES))
+
+    def test_the_c_plus_plus_body_table_has_the_parked_lengths_of_the_footprints(self):
+        # ContentionCivilFleet.cpp picks a body to fit a map car's footprint from its own table of lengths: it must say what
+        # FOOTPRINT says (the parked body's length), or the two drift apart silently.
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Source", "Contention", "Private",
+                            "ContentionCivilFleet.cpp")
+        with open(path, encoding="utf-8") as f:
+            table = dict(re.findall(r'\{TEXT\("([a-z_]+)"\),\s*([0-9.]+)f\}', f.read()))
+        self.assertEqual(set(table), set(plan.BODIES))
+        for body in plan.BODIES:
+            self.assertAlmostEqual(float(table[body]), plan.FOOTPRINT[(body, "parked")][0], places=3, msg=body)
+
+    def test_ids_are_body_then_state_then_paint(self):
+        self.assertIn("city_bus_parked_ochre", plan.CAR_IDS)
+        self.assertEqual(plan.VARIANTS[("pickup", "crushed")], ("pickup_crushed",))
+        self.assertEqual(plan.VARIANTS[("saloon", "abandoned")],
+                         ("saloon_abandoned", "saloon_abandoned_oxblood", "saloon_abandoned_ivory"))
+        self.assertEqual(len(set(plan.CAR_IDS)), len(plan.CAR_IDS))   # #602: no id twice
+
+    def test_a_footprint_is_longer_than_it_is_wide_except_a_flipped_car(self):
+        for (body, state), (length, width) in plan.FOOTPRINT.items():
+            if state != "flipped":
+                self.assertGreater(length, width, (body, state))
+            self.assertGreater(width, 1.5, (body, state))
 
 
 class ScorchTests(unittest.TestCase):
@@ -222,23 +250,18 @@ class StreetLayoutTests(unittest.TestCase):
         planned = plan.cars(self.slots)
         self.assertEqual(plan.check_cars(planned), [])
 
-    def test_the_family_is_on_the_street_new_to_wrecked(self):
+    def test_the_fleet_is_on_the_street_new_to_wrecked(self):
         counts = {}
         for _x, _y, _yaw, _body, state in self.slots:
             counts[state] = counts.get(state, 0) + 1
-        self.assertEqual(counts, {"parked": 7, "abandoned": 4, "burnt": 3, "husk": 2})
-        self.assertEqual({body for _x, _y, _yaw, body, _s in self.slots}, set(plan.BODIES))
-
-    def test_every_paint_of_the_family_is_used_at_least_once(self):
-        used = {c["id"] for c in plan.cars(self.slots)}
-        for state in ("parked", "abandoned"):
-            for body in plan.BODIES:
-                self.assertTrue(used & set(plan.VARIANTS[(body, state)]), (body, state))
+        self.assertEqual(counts, {"parked": 6, "abandoned": 2, "shot_up": 1, "burnt": 3, "husk": 2, "crushed": 1, "flipped": 1})
+        self.assertEqual(set(counts), set(plan.STATES))   # every state of the fleet
+        self.assertEqual({body for _x, _y, _yaw, body, _s in self.slots}, set(plan.BODIES))   # and every body
 
     def test_paints_are_spread(self):
-        # 11 parked and abandoned cars over 12 paints: none is used more than twice.
+        # The parked and abandoned cars are all different: none is used twice.
         ids = [c["id"] for c in plan.cars(self.slots) if c["state"] in ("parked", "abandoned")]
-        self.assertLessEqual(max(ids.count(i) for i in set(ids)), 2)
+        self.assertEqual(len(ids), len(set(ids)))
 
     def test_the_burnt_car_in_the_road_is_a_saloon_near_the_view_axis(self):
         road = [c for c in plan.cars(self.slots) if c["state"] == "burnt" and abs(c["x"]) < 4.5]

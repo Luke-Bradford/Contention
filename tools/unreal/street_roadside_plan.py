@@ -4,8 +4,8 @@ the plan into instanced meshes and checks it against what the level already hold
 
 Everything is in metres on the street's own axes (x east, y north), yaw anticlockwise from east, like street_debris_plan.py.
 
-CARS. A slot is (x, y, yaw_deg, body, state): body "saloon" or "hatch", state "parked", "abandoned", "burnt" or "husk"
-(the kit's four stages, new to wrecked). The cars face +X at yaw 0. The plan picks the variant of each slot (the paint of a
+CARS. A slot is (x, y, yaw_deg, body, state): a body of BODIES (nine, #628), a state of STATES ("parked", "abandoned", "shot_up",
+"burnt", "husk", "crushed", "flipped": new to wrecked, then the ways a car ends in a fight). The cars face +X at yaw 0. The plan picks the variant of each slot (the paint of a
 parked or abandoned car, slate blue, oxblood or dust ivory; a burnt or husk car has one per body) from its own random stream,
 so that no two cars within NEIGHBOUR_M of each other are the same variant and the paints are spread as evenly as that allows. A slot with no free variant is a PlanError: move a
 slot or change its body.
@@ -31,25 +31,55 @@ NEIGHBOUR_M = 25.0   # cars this close are neighbours: they are never the same v
 CAR_MARGIN_M = 0.3   # clear space kept between a car and what it must not overlap
 POLE_MARGIN_M = 0.2
 
-BODIES = ("saloon", "hatch")
-STATES = ("parked", "abandoned", "burnt", "husk")
-# The kit's variants (manifest_fragment.json of assets-r9): per (body, state), in the order the plan picks from.
-VARIANTS = {
-    ("saloon", "parked"): ("saloon_parked", "saloon_parked_oxblood", "saloon_parked_ivory"),
-    ("saloon", "abandoned"): ("saloon_abandoned", "saloon_abandoned_oxblood", "saloon_abandoned_ivory"),
-    ("saloon", "burnt"): ("saloon_burnt",),
-    ("saloon", "husk"): ("saloon_husk",),
-    ("hatch", "parked"): ("hatch_parked", "hatch_parked_slate", "hatch_parked_ivory"),
-    ("hatch", "abandoned"): ("hatch_abandoned", "hatch_abandoned_slate", "hatch_abandoned_ivory"),
-    ("hatch", "burnt"): ("hatch_burnt",),
-    ("hatch", "husk"): ("hatch_husk",),
+# The civilian fleet (#628: Codex runs 12-civ and 12-civ-b, D:/build/assets-r12-civ, -civ-b): nine bodies, seven states each. The
+# first two bodies and their parked, abandoned, burnt and husk states are round nine's (#543, D:/build/assets-r9).
+BODIES = ("saloon", "hatch", "panel_van", "box_lorry", "mpv", "estate", "minibus", "pickup", "city_bus")
+STATES = ("parked", "abandoned", "shot_up", "burnt", "husk", "crushed", "flipped")
+# The paints of a parked or abandoned car: the asset id is <body>_<state><suffix>. Round nine's two bodies have three of each; the
+# other seven have two parked paints and one abandoned look. A shot-up, burnt, husk, crushed or flipped car has one per body.
+PAINTS = {
+    ("saloon", "parked"): ("", "_oxblood", "_ivory"), ("saloon", "abandoned"): ("", "_oxblood", "_ivory"),
+    ("hatch", "parked"): ("", "_slate", "_ivory"), ("hatch", "abandoned"): ("", "_slate", "_ivory"),
+    ("panel_van", "parked"): ("", "_slate"), ("box_lorry", "parked"): ("", "_ivory"), ("mpv", "parked"): ("", "_blue"),
+    ("estate", "parked"): ("", "_silver"), ("minibus", "parked"): ("", "_teal"), ("pickup", "parked"): ("", "_oxblood"),
+    ("city_bus", "parked"): ("", "_ochre"),
 }
+# The kit's variants, per (body, state), in the order the plan picks from.
+VARIANTS = {(body, state): tuple(f"{body}_{state}{suffix}" for suffix in PAINTS.get((body, state), ("",)))
+            for body in BODIES for state in STATES}
 CAR_IDS = tuple(sorted({v for vs in VARIANTS.values() for v in vs}))
-# A car's footprint (length, width) in metres by (body, state): the manifest's size_m, which for a burnt or husk car includes
-# what has come off it (the saloon's bounds are 5.09 m long burnt against 4.26 m parked); the imports' sizes, rounded up.
-FOOTPRINT = {("saloon", "parked"): (4.3, 1.9), ("saloon", "abandoned"): (4.3, 2.05), ("saloon", "burnt"): (5.1, 2.2),
-             ("saloon", "husk"): (4.9, 2.2), ("hatch", "parked"): (3.65, 1.8), ("hatch", "abandoned"): (3.65, 1.95),
-             ("hatch", "burnt"): (3.65, 2.0), ("hatch", "husk"): (3.65, 2.1)}
+# A car's footprint (length, width) in metres by (body, state): the manifest's size_m (the largest of a state's paints), which for
+# a burnt, husk, crushed or flipped car includes what has come off it or spread out (the saloon's bounds are 5.09 m long burnt
+# against 4.26 m parked; a flipped lorry is 5.3 m wide); the imports' sizes, rounded up to 10 cm. Round nine's saloon and hatch
+# parked, abandoned, burnt and husk keep their own figures.
+FOOTPRINT = {
+    ("saloon", "parked"): (4.3, 1.9), ("saloon", "abandoned"): (4.3, 2.05), ("saloon", "shot_up"): (4.3, 2.1),
+    ("saloon", "burnt"): (5.1, 2.2), ("saloon", "husk"): (4.9, 2.2), ("saloon", "crushed"): (4.3, 2.5),
+    ("saloon", "flipped"): (4.3, 2.1),
+    ("hatch", "parked"): (3.65, 1.8), ("hatch", "abandoned"): (3.65, 1.95), ("hatch", "shot_up"): (3.7, 2.0),
+    ("hatch", "burnt"): (3.65, 2.0), ("hatch", "husk"): (3.65, 2.1), ("hatch", "crushed"): (3.7, 2.4),
+    ("hatch", "flipped"): (3.7, 2.1),
+    ("panel_van", "parked"): (5.2, 2.4), ("panel_van", "abandoned"): (5.2, 2.4), ("panel_van", "shot_up"): (5.2, 2.7),
+    ("panel_van", "burnt"): (5.2, 2.3), ("panel_van", "husk"): (5.3, 2.4), ("panel_van", "crushed"): (5.3, 2.8),
+    ("panel_van", "flipped"): (5.3, 4.1),
+    ("box_lorry", "parked"): (7.0, 2.9), ("box_lorry", "abandoned"): (7.0, 2.9), ("box_lorry", "shot_up"): (7.0, 3.2),
+    ("box_lorry", "burnt"): (7.0, 2.8), ("box_lorry", "husk"): (7.2, 2.7), ("box_lorry", "crushed"): (7.1, 3.4),
+    ("box_lorry", "flipped"): (7.0, 5.3),
+    ("mpv", "parked"): (4.6, 2.2), ("mpv", "abandoned"): (4.6, 2.2), ("mpv", "shot_up"): (4.6, 2.6),
+    ("mpv", "burnt"): (4.6, 2.2), ("mpv", "husk"): (4.7, 2.2), ("mpv", "crushed"): (4.7, 2.7), ("mpv", "flipped"): (4.7, 3.2),
+    ("estate", "parked"): (4.7, 2.2), ("estate", "abandoned"): (4.7, 2.2), ("estate", "shot_up"): (4.7, 2.5),
+    ("estate", "burnt"): (4.7, 2.2), ("estate", "husk"): (4.8, 2.2), ("estate", "crushed"): (4.8, 2.7),
+    ("estate", "flipped"): (4.7, 3.2),
+    ("minibus", "parked"): (5.5, 2.5), ("minibus", "abandoned"): (5.5, 2.5), ("minibus", "shot_up"): (5.5, 2.8),
+    ("minibus", "burnt"): (5.5, 2.4), ("minibus", "husk"): (5.6, 2.5), ("minibus", "crushed"): (5.6, 2.9),
+    ("minibus", "flipped"): (5.6, 4.1),
+    ("pickup", "parked"): (4.9, 2.2), ("pickup", "abandoned"): (4.9, 2.2), ("pickup", "shot_up"): (4.9, 2.6),
+    ("pickup", "burnt"): (4.9, 2.2), ("pickup", "husk"): (5.0, 2.3), ("pickup", "crushed"): (5.0, 2.7),
+    ("pickup", "flipped"): (4.9, 3.5),
+    ("city_bus", "parked"): (10.8, 3.1), ("city_bus", "abandoned"): (10.8, 3.1), ("city_bus", "shot_up"): (10.8, 3.4),
+    ("city_bus", "burnt"): (10.8, 2.9), ("city_bus", "husk"): (10.9, 2.9), ("city_bus", "crushed"): (10.9, 3.4),
+    ("city_bus", "flipped"): (10.8, 5.2),
+}
 
 # The poles (art round 9). The terminals are the three insulator centres of a complete pole, in the pole's own frame (x along
 # the line, y along the crossarm, z up; placement_datums.json). The three conductors of a span run between terminals of the

@@ -19,7 +19,9 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
                               soldier's skeleton (CONTENTION_UNITS_ONLY=anims redoes only these)
   Weapons/SM_Rifle_<f>        the faction rifle (static, hung on the hand bone by the game)
   Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin,
-                              4 LODs (#379)
+                              4 LODs (#379). Since #628 the slice's eight come from Codex run 13 instead
+                              (setup_vehicles_r13.py, which also adds the immobilised and wreck meshes); a full run of this
+                              script leaves them alone once they are there
   Materials/M_Vehicle, MI_Vehicle_<f>   the vehicle master (#379): paint or camo, grime, chipped edges, dust and the
                               burnt-out wreck state from CC0 ambientCG textures (CONTENTION_CC0), wheels and gun moved
                               by world position offset (see build_vehicle_master)
@@ -663,7 +665,12 @@ def main():
     if only in ("", "soldiers"):
         soldiers(master)
     if only in ("", "vehicles"):
-        vehicles()
+        # Codex run 13's models (setup_vehicles_r13.py, #628) replaced these first-pass hulls and turrets: a full run must not
+        # put the old ones back over them. CONTENTION_UNITS_ONLY=vehicles still does, on purpose.
+        if only == "" and eal.does_asset_exist(f"{VEHICLE_DIR}/SM_adc_mbt_Hull_Wreck"):
+            log("vehicles: run 13 models are in place (setup_vehicles_r13.py): not importing the first-pass FBX")
+        else:
+            vehicles()
     eal.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     log("done")
 

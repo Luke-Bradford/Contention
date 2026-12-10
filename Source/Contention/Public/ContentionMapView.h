@@ -65,6 +65,8 @@ private:
 	void BuildBuildings();
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
+	void SyncProps();                            // swaps every civilian car whose sim state differs from the drawn one (#628)
+	const class UContentionSimSubsystem* SimSubsystem() const; // looked up once, then kept: Tick runs every frame
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
 	void BuildWalls();       // also rebuilds them without the cells a charge has opened (GapCells)
@@ -91,6 +93,19 @@ private:
 		int32 Drawn = -1;                           // the state the mesh shows
 	};
 	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
+	mutable TWeakObjectPtr<const class UContentionSimSubsystem> CachedSim;
+	// A car prop drawn as a civilian fleet body (#628): one mesh component, its mesh swapped with the prop's state.
+	struct FCarProp
+	{
+		int32 SimProp = -1;           // World::propState index (the map's polygon props in file order); -1: no sim state
+		FString Body;                 // "saloon" ...: ContentionCivilFleet::Bodies
+		FString StartState;           // the map's own state (MapProp::state, or parked) when the sim has none
+		FString Drawn;                // the fleet state the mesh shows
+		FString Tried;                // the last fleet state no mesh could be loaded for (not tried again until it changes)
+		TObjectPtr<UStaticMeshComponent> Component;
+	};
+	TArray<FCarProp> CarProps;
+	UStaticMesh* CarMesh(const FString& Body, const FString& State, FString* Used = nullptr) const; // with the fallbacks; null if none
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
