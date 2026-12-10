@@ -2467,9 +2467,9 @@ std::uint64_t DataTables::contentHash() const {
                 for (std::size_t ci = 0; ci < pts.size(); ++ci)
                     if (trees || ci != static_cast<std::size_t>(DestructionClass::Tree)) h.add(pts[ci]);
             }
-            for (std::size_t ci = 0; ci < ds.classes.size(); ++ci) {
-                if (!trees && ci == static_cast<std::size_t>(DestructionClass::Tree)) continue;
-                const DestructionClassRules& cr = ds.classes[ci];
+            for (std::size_t k = 0; k < ds.classes.size(); ++k) {
+                if (!trees && k == static_cast<std::size_t>(DestructionClass::Tree)) continue;
+                const DestructionClassRules& cr = ds.classes[k];
                 h.add(cr.flip);
                 h.add(cr.crush);
                 h.add(cr.crushHalfCells);

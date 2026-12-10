@@ -146,7 +146,9 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		.victory = Victory,
 		// The map's buildings, as simcli passes them: without this the world has none, so nothing garrisons and no
 		// building takes damage (#297); the grid already has their cells either way.
-		.buildings = NewMap.IsValid() ? &NewMap->buildings : nullptr});
+		.buildings = NewMap.IsValid() ? &NewMap->buildings : nullptr,
+		// The map's lone trees (#641, #617): without this the world has none and the dressing's trees take no damage.
+		.trees = NewMap.IsValid() ? &NewMap->trees : nullptr});
 	if (NewScenario.IsValid())
 	{
 		simcore::submitScenario(*NewSim, *NewScenario);
