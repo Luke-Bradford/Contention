@@ -15,6 +15,7 @@ so a rebuild removes exactly them. Cosmetic only (golden rule 3): nothing here h
 import unreal
 
 import level_rig
+import street_clutter_plan
 import street_debris
 import street_fought_plan
 import street_overrides
@@ -22,13 +23,16 @@ import street_overrides
 eal = unreal.EditorAssetLibrary
 TAG = "StreetFought"
 KIT = sorted({*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_asphalt_360", *street_fought_plan.PROPS,
-              *street_fought_plan.CLUSTERS, *street_fought_plan.RUTS})
+              *street_fought_plan.CLUSTERS, *street_fought_plan.RUTS, *street_clutter_plan.IDS})
 # Drawn out to the far cull distance: the ones that read at the RTS camera (craters, ruts, the clusters). The singles are small.
 BIG = (*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_asphalt_360", *street_fought_plan.CLUSTERS,
        *street_fought_plan.RUTS)
 CULL_M = (150.0, 320.0)   # instances fade out between this and 1.4 times it, from the camera (small, big)
 RUT_SINK_M = 0.01   # the ruts' sinking into the ground: they sit a little proud of it (z-fight)
 PROP_SINK_M = 0.02
+CLUTTER_CULL_M = 90.0   # the round-eleven clutter is 0.2-2 m: it fades out between this and 1.4 times it (frame time at the RTS camera)
+CLUTTER_SINK_M = 0.01   # the round-eleven clutter (#606): flat pieces sit a little into the ground
+CLUSTER_CLEAR_M = 1.5   # the clutter keeps this far from a cluster's centre (street_fought_plan.plan's own)
 
 
 def load_kit():
@@ -44,10 +48,15 @@ def remove_old():
     return len(old)
 
 
-def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
-    """Plan and place the fought-over ground. Returns the number of pieces."""
+def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top, clutter_zones=()):
+    """Plan and place the fought-over ground, and the round-eleven clutter on clutter_zones (street_clutter_plan.py: (kind,
+    rectangle, z)). Returns the number of pieces."""
     # The plan first: bad inputs stop here, before the level has been touched.
     fought = street_fought_plan.plan(yards, keep_out, damage, road_craters)
+    # The clutter keeps clear of every crater and cluster; the keep-outs are the buildings'.
+    taken = [(c["x"], c["y"], street_fought_plan.CRATER_RADIUS_M[c["id"]] * c["scale"]) for c in fought["craters"]]
+    taken += [(c["x"], c["y"], CLUSTER_CLEAR_M) for c in fought["clusters"]]
+    scattered = street_clutter_plan.plan(clutter_zones, keep_out, damage, taken)
     by_mesh = {}
     for c in fought["craters"]:
         z = road_top if c["surface"] == "asphalt" else 0.0
@@ -63,6 +72,12 @@ def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
     for p in fought["props"]:
         by_mesh.setdefault(p["id"], []).append(street_debris._transform(
             p["x"], p["y"], -PROP_SINK_M, p["tilt_deg"], 0.0, -p["yaw_deg"], (p["scale"],) * 3))
+    for c in scattered:
+        by_mesh.setdefault(c["id"], []).append(street_debris._transform(
+            c["x"], c["y"], c["z"] - CLUTTER_SINK_M, c["tilt_deg"], c["pitch_deg"], -c["yaw_deg"], (c["scale"],) * 3))
+    missing = sorted(name for name in by_mesh if name not in meshes)
+    if missing:
+        raise SystemExit(f"meshes not loaded for: {', '.join(missing)}. Nothing was changed.")
     for name, transforms in sorted(by_mesh.items()):
         actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
         actor.set_actor_label(f"Fought_{name}")
@@ -75,12 +90,13 @@ def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
             comp.set_material(0, crater_look)   # #596: no pale apron
         comp.set_collision_profile_name("NoCollision")
         level_rig.setp(comp, cast_shadow=False)
-        cull = CULL_M[1 if name in BIG else 0] * 100.0
+        cull = (CLUTTER_CULL_M if name in street_clutter_plan.IDS else CULL_M[1 if name in BIG else 0]) * 100.0
         comp.set_editor_property("instance_start_cull_distance", int(cull))
         comp.set_editor_property("instance_end_cull_distance", int(cull * 1.4))
         comp.add_instances(transforms, False, False)
         unreal.log(f"CONTENTION street fought: {name}: {len(transforms)} instances")
     total = sum(len(v) for v in by_mesh.values())
     unreal.log(f"CONTENTION street fought: {len(fought['craters'])} craters, {len(fought['clusters'])} clusters, "
-               f"{len(fought['props'])} props, {len(fought['ruts'])} ruts in {len(by_mesh)} instanced-mesh actors")
+               f"{len(fought['props'])} props, {len(fought['ruts'])} ruts, {len(scattered)} clutter pieces in {len(by_mesh)} "
+               "instanced-mesh actors")
     return total

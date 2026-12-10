@@ -32,12 +32,22 @@ class PlumePlanTests(unittest.TestCase):
         self.assertTrue(40.0 <= heights[0] <= 80.0, "the plume is 40-80 m tall (#605)")
         self.assertTrue(all(h < 20.0 for h in heights[1:]), "the smoulders are small")
 
+    def test_the_main_plume_is_a_thin_broken_ribbon_far_down_the_street(self):
+        # #606: the concept's plume is thin and ragged, behind the far block (y 168) toward the horizon, not a column
+        # behind the near block (y 78).
+        _label, _x, y, props = plan.PLUMES[0]
+        self.assertGreater(y, 200.0)
+        self.assertLessEqual(props["base_radius_m"], 2.0)
+        self.assertLessEqual(props["top_radius_m"], 8.0)
+        self.assertGreaterEqual(props["raggedness"], 0.5)
+        self.assertTrue(all("raggedness" not in p[3] for p in plan.PLUMES[1:]), "the smoulders stay as they were")
+
     def test_property_names_are_the_actors(self):
         # Each plan property is a UPROPERTY of the header (CamelCase of the snake_case name), and the header's are all known.
         with open(HEADER, encoding="utf-8") as f:
             declared = set(re.findall(r"^\t(?:float|int32|FLinearColor) (\w+)\s*=", f.read(), re.M))
         camel = {"".join(w.capitalize() for w in name.split("_")) for name in plan.PROPS}
-        wanted = {"HeightM", "DriftM", "WindYawDeg", "BaseRadiusM", "TopRadiusM", "LifeS", "PuffCount", "Opacity", "Seed"}
+        wanted = {"HeightM", "DriftM", "WindYawDeg", "BaseRadiusM", "TopRadiusM", "LifeS", "PuffCount", "Opacity", "Raggedness", "Seed"}
         self.assertEqual(camel, wanted)
         self.assertTrue(wanted <= declared, f"missing in the header: {wanted - declared}")
 
@@ -56,6 +66,7 @@ class PlumePlanTests(unittest.TestCase):
                  ("base_radius_m", 0.0, "must be positive"), ("top_radius_m", -2.0, "must be positive"),
                  ("puff_count", 0, "puff_count must be 1 to"), ("puff_count", plan.MAX_PUFFS + 1, "puff_count must be 1 to"),
                  ("opacity", 1.5, "opacity must be 0 to 1"), ("opacity", -0.1, "opacity must be 0 to 1"),
+                 ("raggedness", 1.1, "raggedness must be 0 to 1"), ("raggedness", -0.1, "raggedness must be 0 to 1"),
                  ("drift_m", math.nan, "not a finite number"), ("wind_yaw_deg", math.inf, "not a finite number"))
         for key, value, text in cases:
             with self.subTest(key=key, value=value):

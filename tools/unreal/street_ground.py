@@ -36,6 +36,7 @@ import unreal
 
 import level_rig
 import street_marks
+import street_puddles
 import street_specks
 import street_surface
 import street_wear
@@ -58,16 +59,18 @@ ROAD = {
     "field_tile": 23.0, "field2_tile": 37.0, "detail_tile": 5.3,
     "field2_stretch": 3.0,         # the second read is drawn out along the street: water lies in long shapes
     # Where water lies (street_surface.road_water). It stands where the fields' mean, with what the gutter and the
-    # ruts add, passes "puddle" (a wide edge: a pool thins out, it is not cut out). On the open road that is rare;
-    # the gutter band (inside each kerb) adds "gutter", so most of the water lies there, in long shapes.
+    # ruts add, passes "puddle" (a wide edge: a pool thins out, it is not cut out). On the open road that is rare.
+    # #606: the gutter band and the ruts add no water now: they drew long regular strips along the street. The standing
+    # water is the art pack's irregular puddle stamps (street_puddles.py, read from T_StreetPuddles_road); these
+    # fields only leave the odd pool on the open road.
     "puddle": (0.80, 0.88),
-    "gutter": 0.40,
+    "gutter": 0.0,
     "ragged": 0.04,                # how far the quick field moves a pool's edge
     # Around a pool the asphalt is damp: darker (to "damp_dark" of its colour), from "damp_margin" below the pool's
     # own threshold. The margin is what keeps a pool from reading as a stencilled shape.
     "damp_margin": 0.16, "damp_dark": 0.72,
     # Wheel ruts: metres from the centre line (each side), half width, and how much they add to the field.
-    "ruts": {"at": (1.5, 3.1), "half": 0.3, "add": 0.04},
+    "ruts": {"at": (1.5, 3.1), "half": 0.3, "add": 0.0},
     # Dirty water under an overcast sky: near black from above, not a mirror. Its colour (how far the surface goes
     # to it), roughness and specular. The specular is this low because it also caps what the water reflects at a
     # glancing angle (the engine's grazing reflectance is 50 times the head-on one, at most 1): at 0.3 a puddle seen
@@ -301,6 +304,22 @@ class Graph:
         self.link(uv, "", s, "UVs")
         return s
 
+    def stamps(self, texture, mask, blur=0.0):
+        """A sample of a puddle mask texture (street_puddles.py) at the world position: the mask is `mask` (x0, x1, y0,
+        y1 in sim metres; world Y is minus sim y), clamped, so outside it and in the stamps' dry margins it reads 0.
+        blur: a mip bias, for a soft read of the coverage (the damp margin round a pool)."""
+        w = mask["x1"] - mask["x0"]
+        h = mask["y1"] - mask["y0"]
+        uv = self.custom("StampUV", F2, f"return float2((WX * 0.01 - {mask['x0']:.4f}) / {w:.4f}, "
+                                        f"({mask['y1']:.4f} + WY * 0.01) / {h:.4f});",
+                         [("WX", self.world_axis("x"), ""), ("WY", self.world_axis("y"), "")])
+        props = {"texture": texture, "sampler_type": SAMPLER["mask"]}
+        if blur:
+            props.update(mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_BIAS, const_mip_value=blur)
+        s = self.node(unreal.MaterialExpressionTextureSample, -1000, **props)
+        self.link(uv, "", s, "UVs")
+        return s
+
     def world_axis(self, axis):
         """World position along "x" or "y", in centimetres."""
         m = self.node(unreal.MaterialExpressionComponentMask, -1350, r=axis == "x", g=axis == "y", b=False, a=False)
@@ -341,8 +360,27 @@ def vec(c):
     return "float3(%.4f, %.4f, %.4f)" % tuple(c)
 
 
-def build_road(folder, asset_tools, texture_set, masks, half_width):
-    """half_width: metres from the street's centre line to the kerb."""
+def build_puddle_textures(folder, asset_tools, paths):
+    """T_StreetPuddles_road and _yard from the PNGs street_puddles.bake wrote (paths: {"road": file, "yard": file}): linear,
+    clamped, so a read outside the mask is its dry border. Returns {"road": texture, "yard": texture}."""
+    out = {}
+    for name, source in paths.items():
+        task = unreal.AssetImportTask()
+        level_rig.setp(task, filename=source, destination_path=folder, destination_name=f"T_StreetPuddles_{name}",
+                       automated=True, replace_existing=True, save=False)
+        asset_tools.import_asset_tasks([task])
+        tex = unreal.load_asset(f"{folder}/T_StreetPuddles_{name}")
+        if tex is None:
+            raise SystemExit(f"import of {source} made no texture")
+        level_rig.setp(tex, compression_settings=unreal.TextureCompressionSettings.TC_MASKS, srgb=False,
+                       address_x=unreal.TextureAddress.TA_CLAMP, address_y=unreal.TextureAddress.TA_CLAMP)
+        eal.save_loaded_asset(tex)
+        out[name] = tex
+    return out
+
+
+def build_road(folder, asset_tools, texture_set, masks, half_width, puddles):
+    """half_width: metres from the street's centre line to the kerb. puddles: build_puddle_textures()'s result."""
     R = ROAD
     g = Graph(folder, "M_Street_road", asset_tools)
     tex = texture_set(R["set"])
@@ -358,6 +396,10 @@ def build_road(folder, asset_tools, texture_set, masks, half_width):
     puddle = g.custom("Puddle", F2, street_surface.road_water_hlsl(*street_surface.check_road_water(R, half_width)),
                       [("Field", field, "G"), ("Field2", field2, "B"), ("Detail", detail, "G"),
                        ("WX", g.world_axis("x"), "")])
+    # #606: the art pack's puddle stamps (x coverage, y the damp margin from a blurred read, z the depth) join the fields' pools.
+    stamp, soft = g.stamps(puddles["road"], street_puddles.ROAD_MASK), g.stamps(puddles["road"], street_puddles.ROAD_MASK, 3.0)
+    puddle = g.custom("PuddleStamps", F3, "return float3(max(P.x, S.r), max(P.y, max(S.r, saturate(B.r * 4.0))), S.g);",
+                      [("P", puddle, ""), ("S", stamp, ""), ("B", soft, "")])
     # Marks: x the centre line's paint (dashes along the street, eaten by the fast field), y the grit at the edges
     # (the outer metre, ragged by both fields).
     line, edge = R["line"], R["edge"]
@@ -417,7 +459,7 @@ def build_road(folder, asset_tools, texture_set, masks, half_width):
         f"c = lerp(c, {vec(edge['grit'])}, M.y * 0.85);\n"
         f"c *= 1.0 - {R['crack_dark']:.3f} * C;\n"
         f"c *= lerp(1.0, {R['damp_dark']:.3f}, P.y);\n"
-        f"return lerp(c, {vec(R['puddle_colour'])}, P.x * {R['puddle_cover']:.3f});"),
+        f"return lerp(c, {vec(R['puddle_colour'])} * lerp(1.3, 0.75, P.z), P.x * {R['puddle_cover']:.3f});"),
         [("Base", colour, ""), ("Worn", detail, "B"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, ""),
          ("Wr", wear_road, ""), ("Mud", mud_road, "")])
     rough_out = g.custom("RoadRough", F1, (
@@ -426,7 +468,7 @@ def build_road(folder, asset_tools, texture_set, masks, half_width):
         "r = lerp(r, 0.8, Wr.y);\n"      # a repair is matt, new, dry
         "r = lerp(r, 0.85, Mud);\n"
         f"r = lerp(r, {edge['rough']:.3f}, M.y);\n"
-        f"return lerp(r, {R['puddle_rough']:.3f}, P.x * P.x);"),
+        f"return lerp(r, {R['puddle_rough']:.3f} * lerp(1.0, 0.6, P.z), P.x * P.x);"),
         [("Scan", rough, "R"), ("C", crack, ""), ("P", puddle, ""), ("M", marks, ""), ("Wr", wear_road, ""),
          ("Mud", mud_road, "")])
     normal_out = g.custom("RoadNormal", F3, "return normalize(lerp(N, float3(0.0, 0.0, 1.0), P.x * P.x));",
@@ -436,11 +478,12 @@ def build_road(folder, asset_tools, texture_set, masks, half_width):
     return g.finish(base, rough_out, normal_out, specular)
 
 
-def ground_mix(g, masks, wear, trodden):
+def ground_mix(g, masks, wear, trodden, puddles):
     """The nodes that say what lies where on the ground. Returns (mix, wet): mix is x leaf litter, y bare soil,
     z gravel strip, w standing water; wet is 0..1, how wet the surface is. The ground and the pavements both read
     them, so their patches meet. wear: {"rects", "segs"} from street_wear.py. trodden: False on the pavements (slabs
-    do not wear to soil where people walk)."""
+    do not wear to soil where people walk). puddles: build_puddle_textures()'s result (#606: the yard stamps are standing
+    water)."""
     G = GROUND
     big = g.sample(masks, "mask", g.uv(G["big_tile"], (0.29, 0.77)))
     field = g.sample(masks, "mask", g.uv(G["field_tile"], (0.19, 0.53)))
@@ -478,7 +521,7 @@ def ground_mix(g, masks, wear, trodden):
         f" * {soil['most']:.3f};\n"
         f"float wm = (FieldG + Field2B) * 0.5 + (DetailB - 0.5) * {G['water_ragged']:.3f}"
         f" + near * {wet['water']:.3f};\n"
-        f"float water = smoothstep({G['water'][0]:.3f}, {G['water'][1]:.3f}, wm);\n"
+        f"float water = max(smoothstep({G['water'][0]:.3f}, {G['water'][1]:.3f}, wm), Stamp.r);\n"
         f"float dirt = max(smoothstep({fray['edge'][0]:.3f}, {fray['edge'][1]:.3f},"
         f" max(soil, trod) + (FineG - 0.5) * {fray['by']:.3f}), water);\n"
         f"float leaf = smoothstep({fray['edge'][0]:.3f}, {fray['edge'][1]:.3f},"
@@ -487,10 +530,11 @@ def ground_mix(g, masks, wear, trodden):
         f"float gravel = (1.0 - smoothstep({G['gravel_strip'][0]:.3f}, {G['gravel_strip'][1]:.3f}, Place.x))"
         f" * (1.0 - {G['gravel_under']:.3f} * dirt);\n"
         f"float wet = saturate({wet['base']:.3f} + near * {wet['by_road']:.3f}"
-        f" + smoothstep({wet['low'][0]:.3f}, {wet['low'][1]:.3f}, wm) * {wet['by_low']:.3f});\n")
+        f" + smoothstep({wet['low'][0]:.3f}, {wet['low'][1]:.3f}, wm) * {wet['by_low']:.3f} + Stamp.r * 0.5);\n")
     inputs = [("BigG", big, "G"), ("FieldG", field, "G"), ("FieldB", field, "B"),
               ("Field2G", field2, "G"), ("Field2B", field2, "B"), ("DetailG", detail, "G"), ("DetailB", detail, "B"),
-              ("Fine", fine, ""), ("Fine2", fine2, ""), ("Place", place, "")]
+              ("Fine", fine, ""), ("Fine2", fine2, ""), ("Place", place, ""),
+              ("Stamp", g.stamps(puddles["yard"], street_puddles.YARD_MASK), "")]
     mix = g.custom("GroundMix", F4, body + "return float4(leaf, dirt, gravel, water);", inputs)
     return mix, g.custom("GroundWet", F1, body + "return wet;", inputs), place, detail
 
@@ -539,8 +583,8 @@ def specks_uv(g):
         [("WX", g.world_axis("x"), ""), ("WY", g.world_axis("y"), "")])
 
 
-def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, specks=None):
-    """wear: where the ground is trodden and wet: {"rects": street_wear.check_rects(...), "segs":
+def build_ground(folder, asset_tools, texture_set, masks, wear, puddles, marks=None, specks=None):
+    """puddles: build_puddle_textures()'s result. wear: where the ground is trodden and wet: {"rects": street_wear.check_rects(...), "segs":
     street_wear.segments(...)}. marks: street_marks.check()'s result (footprints, craters, damage, tree discs), or None
     for a yard with none of them. specks: T_StreetSpecks (build_specks), or None for a yard without flecks."""
     G = GROUND
@@ -563,7 +607,7 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, spec
     share = g.custom("GrassSecond", F1, street_surface.second_share_hlsl(second), [
         ("Slow", g.sample(masks, "mask", g.uv(slow_tile, (0.53, 0.17))), "B"),
         ("Quick", g.sample(masks, "mask", g.uv(quick_tile, (0.09, 0.71))), "G")])
-    mix, wet, _place, detail = ground_mix(g, masks, wear, True)   # detail: the quick field, which frays the marks' edges
+    mix, wet, _place, detail = ground_mix(g, masks, wear, True, puddles)   # detail: the quick field, which frays the marks' edges
     # #557: value and damp patches at the scale of the RTS view (YARD_MACRO).
     macro = g.custom("YardMacro", F2, (
         f"return float2(lerp({YARD_MACRO['value'][0]:.3f}, {YARD_MACRO['value'][1]:.3f}, smoothstep(0.1, 0.9, Big)),"
@@ -618,9 +662,9 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, spec
     return g.finish(base, rough_out, normal_out, specular)
 
 
-def build_pavement(folder, asset_tools, texture_set, masks, wear):
+def build_pavement(folder, asset_tools, texture_set, masks, wear, puddles):
     """M_Street_pavement: the slabs, with the ground's soil and leaf litter carried across them (PAVEMENT).
-    wear: as build_ground."""
+    wear, puddles: as build_ground."""
     G, P = GROUND, PAVEMENT
     g = Graph(folder, "M_Street_pavement", asset_tools)
     slab = texture_set(P["set"])
@@ -629,7 +673,7 @@ def build_pavement(folder, asset_tools, texture_set, masks, wear):
         g.sample(slab["rough"], "rough", uv)
     mud = g.sample(texture_set(G["mud"]["set"])["color"], "color", g.uv(G["mud"]["tile"]))
     leaves = g.sample(texture_set(G["leaves"]["set"])["color"], "color", g.uv(G["leaves"]["tile"]))
-    mix, _wet, place, detail = ground_mix(g, masks, wear, False)
+    mix, _wet, place, detail = ground_mix(g, masks, wear, False, puddles)
     cr = P["creep"]
     # #557: x grime (slow, from the fields), y the verge's soil creeping in over the outer edge, ragged by the
     # detail field (place.x is the distance to the road-and-pavement block's edge: negative inside).
