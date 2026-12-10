@@ -65,9 +65,11 @@ def scorch_material():
     mel = unreal.MaterialEditingLibrary
     name = SCORCH_MATERIAL.rsplit("/", 1)[1]
     if eal.does_asset_exist(SCORCH_MATERIAL):
-        eal.delete_asset(SCORCH_MATERIAL)
-    mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        name, SCORCH_MATERIAL.rsplit("/", 1)[0], unreal.Material, unreal.MaterialFactoryNew())
+        mat = unreal.load_asset(SCORCH_MATERIAL)   # rebuilt in place: instances that still hold it are not left on a deleted asset
+        mel.delete_all_material_expressions(mat)
+    else:
+        mat = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            name, SCORCH_MATERIAL.rsplit("/", 1)[0], unreal.Material, unreal.MaterialFactoryNew())
     level_rig.setp(mat, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, used_with_instanced_static_meshes=True)
     y = [0]
 

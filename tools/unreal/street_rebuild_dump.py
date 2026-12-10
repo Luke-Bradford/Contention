@@ -5,7 +5,7 @@ Run headless, in a level that is saved (it opens /Game/Maps/Street and changes n
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/street_rebuild_dump.py"
 Do it before and after a rebuild, then: python tools/unreal/street_rebuild_diff.py before.json after.json
 Per actor: class, tags, location (sim metres), and per mesh component: the mesh asset path, the mesh's bounds in cm, its triangle
-count (LOD 0), the material paths and the instance count. The mesh's size and count are there because a mesh of the same id and
+count (LOD 0, the source mesh's: get_num_triangles is a Nanite fallback), the material paths and the instance count. The mesh's size and count are there because a mesh of the same id and
 path can be an older import (#599).
 """
 import json
@@ -28,7 +28,7 @@ def mesh_facts(mesh):
     if path not in _mesh_facts:
         box = mesh.get_bounding_box()
         size = [round(box.max.x - box.min.x), round(box.max.y - box.min.y), round(box.max.z - box.min.z)]
-        _mesh_facts[path] = (size, mesh.get_num_triangles(0))
+        _mesh_facts[path] = (size, mesh.get_static_mesh_description(0).get_triangle_count())
     return path, _mesh_facts[path]
 
 
