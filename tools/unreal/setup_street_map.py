@@ -27,7 +27,11 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             import_street_assets.py from D:/build/assets-r4): the level's debris actors (tag
                             StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
                             and says so when it is not. Default "0". It also builds the fought-over ground (#590,
-                            street_fought.py: craters, yard clutter and ruts; needs D:/build/assets-r8 imported the same way).
+                            street_fought.py: craters, yard clutter and ruts; needs D:/build/assets-r8 imported the same way)
+                            and then the cars, poles and cables (#543, #542: street_roadside.py; needs the car and pole kit,
+                            D:/build/assets-r9, imported the same way, and the spans generated for the pole pairs that are
+                            not both upright, manifest_543.json in D:/build/543/pack). They are checked against the trees,
+                            heaps, craters and buildings the level holds, and the build stops, naming both, on an overlap.
   CONTENTION_STREET_OVERRIDES  "1": (#596, street_overrides.py) rebuild the craters' and trees' own materials (a crater with its
                             pale apron faded out, bark dimmed at the foot of the trunk) and put them, and the trees' render
                             flags (out of Lumen's scene: crowns of twigs read there as solid and shaded a halo round every clump),
@@ -68,6 +72,8 @@ import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts
 import street_fought_plan  # noqa: E402  (this folder: where the craters lie; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
 import street_overrides  # noqa: E402  (this folder: the craters' and trees' own materials, #596)
+import street_roadside  # noqa: E402  (this folder: the cars, poles and cables as instanced meshes, #543, #542)
+import street_roadside_plan  # noqa: E402  (this folder: where they stand; plain Python, with tests)
 import street_marks  # noqa: E402  (this folder: where the yard ground is dark, churned, sooty or littered, #592)
 import street_tree_plan  # noqa: E402  (this folder: which winter tree stands where; plain Python, with tests)
 import street_trees  # noqa: E402  (this folder: the winter trees' instanced meshes, #573)
@@ -306,6 +312,29 @@ FOUGHT_YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
 FOUGHT_MARGIN = 2.0
 # The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
 FOUGHT_ROAD_CRATERS = [(1.5, 15.0, "crater_asphalt_360"), (-2.0, 72.0, "crater_asphalt_180")]
+# Cars (#543, street_roadside.py): (x, y, yaw_deg, body, state), yaw anticlockwise from east, the car facing +X at 0. Along the
+# kerbs the cars face the way the lane runs (east lane north, west lane south) and are parked or abandoned; the yards' are
+# parked or abandoned beside the yard wall and the houses; the burnt and husk ones stand near the damaged blocks, and one burnt
+# car lies skewed in the road beyond the near barriers, where the concept frame has it. No two neighbours are the same variant
+# (street_roadside_plan.cars picks them); the build stops, naming both, when one overlaps a tree, a heap, a crater, a building,
+# a barrier or a pole.
+ROADSIDE_CARS = [
+    (3.3, -38.0, 90.0, "saloon", "parked"), (-3.3, -24.0, 270.0, "hatch", "parked"),
+    (3.3, -6.0, 90.0, "hatch", "abandoned"), (-3.3, 8.0, 270.0, "saloon", "abandoned"),
+    (1.9, 47.0, 215.0, "saloon", "burnt"),
+    (3.3, 62.0, 88.0, "hatch", "parked"), (-3.3, 108.0, 268.0, "saloon", "parked"),
+    (3.3, 134.0, 92.0, "hatch", "abandoned"), (-3.3, 150.0, 270.0, "saloon", "abandoned"),
+    (-17.5, 20.0, 95.0, "hatch", "parked"), (-16.0, 44.0, 80.0, "saloon", "parked"),
+    (-50.0, 66.0, 15.0, "saloon", "husk"), (-30.0, 47.0, 160.0, "hatch", "burnt"),
+    (33.0, 33.0, 250.0, "saloon", "burnt"), (22.0, 150.0, 100.0, "hatch", "husk"),
+    (18.0, 0.0, 100.0, "hatch", "parked"),
+]
+# The pole line (#542): x, the first pole's y, the spacing (35 m takes the kit's own span between two upright poles), and the
+# poles in order. Along the east pavement's outer edge; the leaning ones lean towards the road, the snapped one is last and its
+# top lies across the near lane.
+ROADSIDE_POLES = {"x": 6.3, "y0": -16.0, "spacing": 35.0,
+                  "poles": ("pole_timber_upright", "pole_concrete_upright", "pole_timber_leaning", "pole_concrete_upright",
+                            "pole_concrete_leaning", "pole_concrete_snapped")}
 OVERRIDES_ONLY = os.environ.get("CONTENTION_STREET_OVERRIDES", "0")
 if OVERRIDES_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_OVERRIDES={OVERRIDES_ONLY!r}: expected 0 or 1")
@@ -479,6 +508,7 @@ def build_map(materials, sky):
     build_backdrop(materials, sky)
     level_rig.spawn(unreal.PlayerStart, (0, 0, 200))
     build_debris()
+    build_roadside()
     level_rig.save_level(MAP_PATH)
 
 
@@ -865,6 +895,33 @@ def build_debris():
     return True
 
 
+def ground_z(x, y):
+    """The height in metres of the ground at a place: the sunken road and the side street, the pavements, or the yards."""
+    if abs(x) < ROAD_HALF or (x >= ROAD_HALF and x <= SIDE_STREET["east"] and _SIDE_S <= y <= _SIDE_N):
+        return ROAD_TOP
+    if abs(x) < ROAD_HALF + PAVE:
+        return KERB
+    return 0.0
+
+
+def build_roadside():
+    """The cars, poles and cables (#543, #542; street_roadside.py), in the open level after its trees, debris and fought-over
+    ground: nothing of them may overlap those (the run stops, naming both, if one does; the small debris under a car is taken
+    out). Returns False, having changed nothing, when the round-nine kit is not imported."""
+    cars = street_roadside_plan.cars(ROADSIDE_CARS)
+    line = street_roadside_plan.pole_line(ROADSIDE_POLES["x"], ROADSIDE_POLES["y0"], ROADSIDE_POLES["spacing"],
+                                          ROADSIDE_POLES["poles"])
+    meshes = street_roadside.load_kit(street_roadside.kit_ids(cars, line))
+    if meshes is None:
+        print("CONTENTION street roadside NOT built: the car and pole kit is not imported. Run import_street_assets.py with "
+              "CONTENTION_STREET_ASSETS=D:/build/assets-r9 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then again with "
+              "CONTENTION_STREET_ASSETS=D:/build/543/pack CONTENTION_STREET_MANIFEST=manifest_543.json (the generated spans), "
+              "then this script")
+        return False
+    street_roadside.spawn_all(meshes, cars, line, ground_z)   # checks the plan first; only then removes the old and places
+    return True
+
+
 def build_overrides():
     """The craters' and trees' own materials (#596, street_overrides.py), from the textures the art kits' imports made. False,
     having built nothing, when either kit is not imported (the imported materials then stand)."""
@@ -895,6 +952,7 @@ elif DEBRIS_ONLY == "1":
     build_overrides()   # the craters it places wear them
     if not build_debris():
         raise SystemExit("CONTENTION_STREET_DEBRIS=1: the rubble kit is not imported. Nothing was changed.")
+    build_roadside()   # the debris it takes small pieces out of has just been rebuilt
     level_rig.save_level(MAP_PATH)
     print("CONTENTION street debris rebuilt in place (the rest of the level was not touched)")
 elif GROUND_ONLY == "1":
