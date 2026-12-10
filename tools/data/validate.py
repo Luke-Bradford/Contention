@@ -569,6 +569,7 @@ def key_set_errors(where: str, keys, expected: set[str], what: str) -> list[str]
 LINE_CLASSES = ("fence", "hedge", "wall")  # per-cell line states; each reads its base row from props.json or features.csv
 CELL_CLASSES = ("forest", "ground")        # forest reads terrain.csv; ground only overlays
 MOBILITIES = ("foot", "wheeled", "tracked")
+TREE_CLASS = "tree"                        # #617: lone trees (map.json `trees`), optional class
 SAM_KIND = "sam"                           # destruction.md §3.1: the matrix has no row for a weapon of this kind
 BUILDING_STATES_BELOW = 4                  # destruction.md §3.1: building.holed_state is a state 0-3 (state 4 is the ruin)
 
@@ -638,7 +639,9 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
     errors += key_set_errors(f"{where}.splash_cells", d["splash_cells"], splash,                        # 2
                              "a he.weapons key or breach.weapon")
     classes = d["classes"]
-    errors += key_set_errors(f"{where}.classes", classes, destruction_class_keys(props_doc),
+    # tree (#617, lone trees) is optional: a map without a `trees` array needs no tree class.
+    allowed = destruction_class_keys(props_doc) | ({TREE_CLASS} & set(classes))
+    errors += key_set_errors(f"{where}.classes", classes, allowed,
                              "a props.json polygon type or destruction class")
     base = destruction_base_rows(props_doc, features, terrain)
     polygon_types = ({t for t, v in props_doc["props"].items() if v["shape"] == "polygon"}
@@ -648,7 +651,7 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
             errors += destruction_state_errors(where, name, cls)                                        # 3
         if "flip" in cls and name != "vehicle":                                                          # 4
             errors.append(f"{where}.classes.{name}: flip is only for vehicle")
-        if (name in polygon_types or name == "forest") and "crush" not in cls:
+        if (name in polygon_types or name in ("forest", TREE_CLASS)) and "crush" not in cls:
             errors.append(f"{where}.classes.{name}: needs a crush state")
         row0 = base.get(name)                                                                            # 5
         for st in cls.get("states", []):
@@ -657,6 +660,11 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
                 if "row" in st and row0 is not None and row0.get(key, 0) > 0 and not st["row"][key] > 0:
                     errors.append(f"{where}.classes.{name}.{st['id']}.row.{key}: {st['row'][key]} blocks a "
                                   f"class that is passable ({row0[key]}) as built (passability never shrinks)")
+    for st in classes.get(TREE_CLASS, {}).get("states", []):                                           # 10 (#617)
+        for key in ("mult_foot", "mult_tracked"):  # a lone tree has no base row: only wheels may be closed
+            if "row" in st and not st["row"][key] > 0:
+                errors.append(f"{where}.classes.{TREE_CLASS}.{st['id']}.row.{key}: {st['row'][key]} blocks a "
+                              "lone tree's cell (only mult_wheeled may be 0)")
     holed = classes["building"]["holed_state"] if "building" in classes else None                       # 6
     n_states = len(doc["building_damage"]["states"])
     if holed is not None and not 0 <= holed < min(n_states, BUILDING_STATES_BELOW):
@@ -969,6 +977,7 @@ def main() -> int:
                     errors.extend(map_checks.dressing_errors(dressing, folder.name, m, mult_foot))
         if dressing_ok:  # a broken dressing.json is reported above; its assets are unknown, not wrong
             errors.extend(map_checks.props_asset_errors(m, folder.name, dressing))
+            errors.extend(map_checks.tree_map_errors(m, folder.name, dressing))  # lone trees (#617)
         cells = map_checks.feature_cells(m)
         for sfile in sorted(folder.glob("scenario_*.json")):
             scenario_count += 1

@@ -2619,6 +2619,139 @@ class Destruction(unittest.TestCase):
         self.assertIn(f"  - {self.W}.matrix has no entry for a non-sam weapons.csv id 'rifle_556'", lines)
 
 
+    # Check 10 (#617): the optional lone-tree class.
+    TREE = {"states": [{"id": "standing"}, {"id": "stripped", "points": 20},
+                       {"id": "snapped", "points": 40,
+                        "row": {"mult_foot": 2.0, "mult_wheeled": 0, "mult_tracked": 1.5}},
+                       {"id": "felled", "points": 80,
+                        "row": {"mult_foot": 2.0, "mult_wheeled": 0, "mult_tracked": 1.5}}],
+            "crush": "felled"}
+
+    def test_10_tree_class_is_optional_and_accepted(self):
+        self.assertNotIn("tree", self.classes)
+        self.classes["tree"] = copy.deepcopy(self.TREE)
+        self.assertEqual(self.check(), [])
+
+    def test_10_tree_class_needs_crush(self):
+        self.classes["tree"] = copy.deepcopy(self.TREE)
+        del self.classes["tree"]["crush"]
+        self.assertEqual(self.check(), [f"{self.W}.classes.tree: needs a crush state"])
+
+    def test_10_tree_rows_close_only_wheels(self):
+        self.classes["tree"] = copy.deepcopy(self.TREE)
+        self.classes["tree"]["states"][2]["row"]["mult_foot"] = 0
+        self.classes["tree"]["states"][3]["row"]["mult_tracked"] = 0
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.tree.snapped.row.mult_foot: 0 blocks a lone tree's cell (only mult_wheeled may be 0)",
+            f"{self.W}.classes.tree.felled.row.mult_tracked: 0 blocks a lone tree's cell (only mult_wheeled may be 0)"])
+
+
+class Trees(unittest.TestCase):
+    """#617: map_checks.tree_map_errors on a map's `trees` array (lone trees), against the repository
+    dressing.json; one failing mutation per rule, exact error lists."""
+
+    M = "maps/t/map.json"
+
+    def setUp(self):
+        import map_checks
+        self.mc = map_checks
+        self.dressing = json.loads((validate.DATA / "maps" / "greybox_01" / "dressing.json").read_text(encoding="utf-8"))
+        self.asset = "tree_birch"
+        lo, hi = self.dressing["assets"][self.asset]["height_m"]
+        self.lo, self.hi = lo, hi
+        self.map = {"size_m": 100, "default_terrain": "open",
+                    "terrain": [{"id": "rd", "class": "road", "polygon": [[0, 40], [100, 40], [100, 50], [0, 50]]}],
+                    "relief": [],
+                    "features": [{"id": "h", "type": "hedge", "line": [[0, 81], [99, 81]]}],
+                    "trees": [{"id": "t1", "at": [10.5, 10.5], "height_m": lo, "asset": self.asset},
+                              {"id": "t2", "at": [99.9, 0], "height_m": hi, "asset": self.asset}]}
+
+    def check(self, d="repo"):
+        return self.mc.tree_map_errors(self.map, "t", self.dressing if d == "repo" else d)
+
+    def test_valid_trees_are_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_repository_map_has_no_trees_yet_and_is_clean(self):
+        m = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
+        self.assertEqual(self.mc.tree_map_errors(m, "greybox_01", self.dressing), [])
+
+    def test_no_dressing(self):
+        self.assertEqual(self.check(None), [f"{self.M}: 2 trees name assets, but there is no dressing.json"])
+
+    def test_ids_unique_and_not_other_ids(self):
+        self.map["trees"][1]["id"] = "t1"
+        self.map["trees"].append({"id": "rd", "at": [20.0, 20.0], "height_m": self.lo, "asset": self.asset})
+        self.assertEqual(self.check(), [f"{self.M}: tree 't1': id appears more than once among trees",
+                                        f"{self.M}: tree 'rd': id is also a terrain, relief or feature id"])
+
+    def test_at_inside_the_map(self):
+        self.map["trees"][1]["at"] = [100, 0]
+        self.assertEqual(self.check(), [f"{self.M}: tree 't2': at (100, 0) is outside [0, 100)"])
+
+    def test_asset_is_a_tree_asset(self):
+        bulky = next(k for k, a in self.dressing["assets"].items() if "crown_radius_m" not in a)
+        self.map["trees"][0]["asset"] = bulky
+        self.map["trees"][1]["asset"] = "nope"
+        self.assertEqual(self.check(), [
+            f"{self.M}: tree 't1': asset '{bulky}' is not a tree asset of dressing.json (needs crown_radius_m)",
+            f"{self.M}: tree 't2': asset 'nope' is not a tree asset of dressing.json (needs crown_radius_m)"])
+
+    def test_height_inside_asset_range(self):
+        self.map["trees"][0]["height_m"] = self.lo - 0.1
+        self.map["trees"][1]["height_m"] = self.hi + 0.1
+        self.assertEqual(self.check(), [
+            f"{self.M}: tree 't1': height_m {self.lo - 0.1} is outside asset '{self.asset}' height_m [{self.lo}, {self.hi}]",
+            f"{self.M}: tree 't2': height_m {self.hi + 0.1} is outside asset '{self.asset}' height_m [{self.lo}, {self.hi}]"])
+
+    def test_cell_not_feature_or_banned_terrain_or_taken(self):
+        self.map["trees"] = [
+            {"id": "a", "at": [10.0, 81.0], "height_m": self.lo, "asset": self.asset},   # hedge cell (5, 40)
+            {"id": "b", "at": [10.0, 44.0], "height_m": self.lo, "asset": self.asset},   # road cell (5, 22)
+            {"id": "c", "at": [30.0, 30.0], "height_m": self.lo, "asset": self.asset},
+            {"id": "d", "at": [31.9, 31.9], "height_m": self.lo, "asset": self.asset}]   # same cell (15, 15)
+        self.assertEqual(self.check(), [
+            f"{self.M}: tree 'a': cell (5, 40) is a cell of feature 'h'",
+            f"{self.M}: tree 'b': cell (5, 22) is road terrain",
+            f"{self.M}: tree 'd': cell (15, 15) already holds tree 'c'"])
+
+    def test_forest_and_water_and_track_are_banned(self):
+        for cls in ("forest", "water", "track"):
+            with self.subTest(cls=cls):
+                self.map["terrain"][0]["class"] = cls
+                self.map["trees"][0]["at"] = [10.0, 44.0]
+                self.assertEqual(self.check(), [f"{self.M}: tree 't1': cell (5, 22) is {cls} terrain"])
+
+    def test_cap(self):
+        n = self.mc.MAX_TREES
+        self.map = {"size_m": 128, "default_terrain": "open", "terrain": [], "relief": [], "features": []}
+        trees = [{"id": f"t{i}", "at": [2 * (i % 64) + 1, 2 * (i // 64) + 1], "height_m": self.lo,
+                  "asset": self.asset} for i in range(n + 1)]
+        self.map["trees"] = trees[:n]
+        self.assertEqual(self.check(), [])
+        self.map["trees"] = trees
+        self.assertEqual(self.check(), [f"{self.M}: {n + 1} trees, at most {n}"])
+
+    def test_main_runs_the_check(self):
+        # load_schema caches by name: clear it so main() reads the copy's map schema (which allows `trees`
+        # until #617 ships it), and again afterwards so no later test sees the copy's schema.
+        validate.load_schema.cache_clear()
+        self.addCleanup(validate.load_schema.cache_clear)
+
+        def edit(data):
+            sp = data / "schema" / "map.schema.json"
+            schema = json.loads(sp.read_text(encoding="utf-8"))
+            schema["properties"]["trees"] = {"type": "array"}
+            sp.write_text(json.dumps(schema), encoding="utf-8")
+            mp = data / "maps" / "greybox_01" / "map.json"
+            m = json.loads(mp.read_text(encoding="utf-8"))
+            m["trees"] = [{"id": "lone_1", "at": [5.0, 5.0], "height_m": 1, "asset": "nope"}]
+            mp.write_text(json.dumps(m), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn("  - maps/greybox_01/map.json: tree 'lone_1': asset 'nope' is not a tree asset of "
+                      "dressing.json (needs crown_radius_m)", lines)
+
 class DuplicateKeys(unittest.TestCase):
     """#434: json.loads keeps the last of two equal keys silently; the validator names each repeat by path."""
 

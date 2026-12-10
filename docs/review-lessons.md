@@ -105,3 +105,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     merging: "imported" is not "looks the same" (#632, #634).
 22. A test fixture filtered by schema keys indexes the schema section with `[...]`, never `.get(..., fallback)`, and
     asserts `required` against `properties` (or an explicit allowed difference) (#636).
+23. Sim snapshot load validates each value before storing it and returns at once (`if (!in.require(..)) return
+    false`), never relying on a later `in.ok()`; a derived "drop these cells" filter (the fallen half) has a fallback
+    when it could leave none and names the validator check that guarantees it (#638).
+24. Unreal: swapping a static mesh on a component that already has override MIDs calls `EmptyOverrideMaterials()`
+    first, or the new mesh wears the old materials (#637). A test that edits a schema in a data copy clears
+    `validate.load_schema`'s cache before and after (#639).
