@@ -142,7 +142,7 @@ GROUND = {
             # #600: after rain the whole yard is damp: "base" is wetness everywhere (0..1; the low spots and the road
             # side add to it), and "grass_rough" is what wet dead grass drops to (it stays matt when dry).
             "base": 0.4, "grass_rough": 0.8},
-    # Standing water where the mean of the two middle fields passes this (t leaves 2 * (1 - t)^2 above it: 2 to 3 %
+    # Standing water where the mean of the two middle fields passes this (t leaves 2 * (1 - t)^2 above it: 2 %
     # of open ground, more at the kerb); "water_ragged" is how far the detail field moves its edge.
     "water": (0.90, 0.95), "water_ragged": 0.10,
     "gravel_strip": (0.5, 3.5),    # metres beyond the hard surface: full gravel inside, none outside

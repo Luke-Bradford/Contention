@@ -44,6 +44,10 @@ class WetDarkStreet(unittest.TestCase):
         self.assertTrue(0.0 < wet["grass_rough"] < 1.0)     # wet grass is smoother than the dry 0.85 to 1.0
         self.assertLess(wet["dark"], 0.7)                   # and darker
 
+    def test_pavement_slabs_are_smoother_when_wet(self):
+        self.assertLessEqual(table("PAVEMENT")["rough"][0], 0.3)   # was 0.45
+        self.assertLessEqual(table("PAVEMENT")["rough"][1], 0.85)  # was 1.0: dry slabs were fully matt
+
     def test_road_film_is_smooth(self):
         self.assertLessEqual(table("ROAD")["rough"][1], 0.6)   # the scan's roughest asphalt still shines (was 0.8)
 
