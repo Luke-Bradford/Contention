@@ -1121,10 +1121,15 @@ void AContentionBattleView::SetVehicleLook(FSoldierView& V, ContentionUnitArt::E
 	{
 		Cast<UStaticMeshComponent>(V.Turret)->SetStaticMesh(Turret);
 	}
-	// A new mesh brings its own materials: the instances made for the old one are no longer on it.
+	// A new mesh brings its own materials: the instances made for the old one are no longer on it. SetStaticMesh keeps a
+	// component's override materials, so they are cleared first: otherwise the wreck wears the sound hull's atlas (#634).
 	V.Paint.Reset();
 	for (UStaticMeshComponent* C : {V.Hull, Cast<UStaticMeshComponent>(V.Turret)})
 	{
+		if (C)
+		{
+			C->EmptyOverrideMaterials();
+		}
 		for (int32 M = 0; C && M < C->GetNumMaterials(); ++M)
 		{
 			V.Paint.Add(C->CreateDynamicMaterialInstance(M));

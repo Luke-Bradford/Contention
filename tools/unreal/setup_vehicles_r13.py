@@ -1,7 +1,7 @@
 """Put the army vehicles of Codex run 13 into the battle (#628): the eight slice vehicles, three states each, replacing the
 first-pass hulls and turrets (setup_units.py / vehicle_meshes.py, #379). Run vehicle_split.py (Blender) first.
 
-  set CONTENTION_VEHICLE_FBX=D:/build/628/army            (vehicle_split.py's output; this is the default)
+  set CONTENTION_VEHICLE_FBX=D:/build/634/army            (vehicle_split.py's output; this is the default)
   set CONTENTION_VEHICLE_HANDOVER=D:/build/assets-r13-army  (manifest.json and textures/; this is the default)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/setup_vehicles_r13.py"
 
@@ -13,10 +13,13 @@ Creates under /Game/Units/Vehicles (Content/ lives in Perforce, never git); vehi
   Run13/M_Vehicle_residue                           the wreck atlas with its alpha as opacity, for the scorch quad under a wreck
   Run13/M_Vehicle_hidden                            nothing drawn: the scorch quad of an `immobilised` hull (see below)
 Each mesh has its LODs from the hand-over (3), no collision and no Nanite (a translucent slot cannot be Nanite, and the
-battle draws tens of vehicles, not thousands). Wheels and tracks do not turn: the hand-over's parts are joined; the sim's
-distance-driven wheel spin and gun pitch of the first-pass material (#379) are gone with that material (a gap, #628).
+battle draws tens of vehicles, not thousands). Wheels turn and the gun pitches (#634): vehicle_split.py puts each wheel's axle and radius, and the
+weapon's trunnion, per vertex in UV1/UV2 and the material offsets them by the battle view's Dist and GunPitch parameters (the
+first-pass method, #379). The track belts stay still: their shoes are atlas-baked geometry.
 The residue quad of the `damaged` state is hidden: the hand-over gives that state the faction atlas, which has no alpha, so
 the quad would draw as an opaque patch of paint.
+Decision #634: it stays hidden. The hand-over authors no scorch for an immobilised vehicle (its residue quad has no alpha chart),
+so there is nothing to restore; the wreck's quad (wreck atlas alpha) is the scorch under a wreck.
 
 Every mesh is imported into Vehicles/_incoming first (an intact hull's size is checked against the hand-over's, and every hull
 that has a turret gets its "Turret" socket); only when all of them are in do they replace the old ones, so a run that stops
@@ -32,7 +35,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder)
 import vehicle_states  # noqa: E402  (this folder: names, the split and the material rule)
 
-FBX = os.environ.get("CONTENTION_VEHICLE_FBX", "D:/build/628/army")
+FBX = os.environ.get("CONTENTION_VEHICLE_FBX", "D:/build/634/army")
 HANDOVER = os.environ.get("CONTENTION_VEHICLE_HANDOVER", "D:/build/assets-r13-army")
 ROOT = "/Game/Units/Vehicles"
 LOOK = f"{ROOT}/Run13"
@@ -100,7 +103,61 @@ def new_material(name):
     return assets.create_asset(name, LOOK, unreal.Material, unreal.MaterialFactoryNew())
 
 
+# World position offset in local cm (the first-pass M_Vehicle's, #379): a wheel (Anim.x = radius in metres > 0) turns about its
+# axle (Piv, metres in the mesh's x and z) by the distance driven, top forward; the weapon (Anim.x = SPIN_GUN) pitches about its
+# trunnion by GunPitch degrees, up positive. vehicle_split.py writes Piv to UV1 and Anim to UV2 (#634).
+SPIN_HLSL = r"""
+float r = Anim.x;
+float a = 0.0;
+if (r > 0.01) a = Dist / r;
+else if (r < -0.5) a = -GunPitch * 0.01745329;
+float2 d = float2(LP.x / 100.0 - Piv.x, LP.z / 100.0 - Piv.y);
+float s = sin(a), c = cos(a);
+float2 n = float2(d.x * c + d.y * s, -d.x * s + d.y * c);
+return float3((n.x - d.x) * 100.0, 0.0, (n.y - d.y) * 100.0);
+"""
+
+
+def link(a, out, b, inp):
+    if not mel.connect_material_expressions(a, out, b, inp):
+        raise SystemExit(f"cannot connect {a.get_name()}.{out!r} -> {b.get_name()}.{inp!r}")
+
+
+def add_motion(mat, x, y):
+    """The WPO of SPIN_HLSL: Dist (metres driven) and GunPitch (degrees) are parameters the battle view sets per vehicle."""
+    def make(cls, dy, **props):
+        e = mel.create_material_expression(mat, cls, x, y + dy)
+        level_rig.setp(e, **props)
+        return e
+
+    inputs = {
+        "Anim": make(unreal.MaterialExpressionTextureCoordinate, 0, coordinate_index=2),
+        "Piv": make(unreal.MaterialExpressionTextureCoordinate, 100, coordinate_index=1),
+        "LP": make(unreal.MaterialExpressionLocalPosition, 200),
+        "Dist": make(unreal.MaterialExpressionScalarParameter, 300, parameter_name="Dist", default_value=0.0),
+        "GunPitch": make(unreal.MaterialExpressionScalarParameter, 400, parameter_name="GunPitch", default_value=0.0),
+    }
+    spin = make(unreal.MaterialExpressionCustom, 0, code=SPIN_HLSL, description="Wheel spin and gun pitch",
+                output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    ins = []
+    for input_name in inputs:
+        ci = unreal.CustomInput()
+        ci.set_editor_property("input_name", input_name)
+        ins.append(ci)
+    spin.set_editor_property("inputs", ins)
+    for input_name, src in inputs.items():
+        link(src, "", spin, input_name)
+    to_world = make(unreal.MaterialExpressionTransform, 0,
+                    transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_LOCAL,
+                    transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_WORLD)
+    link(spin, "", to_world, "")
+    mel.connect_material_property(to_world, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+
+
 def pbr_material(name, textures, translucent=False):
+    """Base colour is the atlas times the mesh's vertex colour (COLOR_0 of the hand-over, linear: the FBX holds it sRGB-encoded,
+    hence the power 2.2): the soot, rust and wear of a burnt-out wreck are mostly in it, and the atlas alone draws the raw
+    orange and blue charts (#634). Opaque ones also get the wheel and gun motion."""
     mat = new_material(name)
     if translucent:
         level_rig.setp(mat, blend_mode=unreal.BlendMode.BLEND_TRANSLUCENT, two_sided=True)
@@ -115,13 +172,22 @@ def pbr_material(name, textures, translucent=False):
     colour = sample("basecolor", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     normal = sample("normal", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
     orm = sample("orm", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
-    mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    vcol = mel.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -800, -300)
+    linear = mel.create_material_expression(mat, unreal.MaterialExpressionPower, -600, -250)
+    level_rig.setp(linear, const_exponent=2.2)
+    link(vcol, "", linear, "")
+    tinted = mel.create_material_expression(mat, unreal.MaterialExpressionMultiply, -400, -100)
+    link(colour, "RGB", tinted, "A")
+    link(linear, "", tinted, "B")
+    mel.connect_material_property(tinted, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
     mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
     mel.connect_material_property(orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
     if translucent:
         mel.connect_material_property(colour, "A", unreal.MaterialProperty.MP_OPACITY)
+    else:
+        add_motion(mat, -1200, 1300)
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
     return mat
@@ -187,6 +253,7 @@ def import_part(job, part, name, rec_dims):
     for lod in range(mesh_tools.get_lod_count(mesh)):
         b = mesh_tools.get_lod_build_settings(mesh, lod)
         b.set_editor_property("generate_lightmap_u_vs", False)
+        b.set_editor_property("use_full_precision_u_vs", True)   # the axle and radius per vertex (UV1, UV2): half floats drift
         mesh_tools.set_lod_build_settings(mesh, lod, b)
     set_slots(mesh, job, MATERIALS)
     tris = mesh.get_static_mesh_description(0).get_triangle_count()
