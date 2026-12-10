@@ -35,9 +35,9 @@ CRATER_RIM = (1.0, 2.1)      # the damp ring round a crater, in its radii from t
 CRATER_CHURN = (0.55, 1.25)  # churned bare soil, in radii from the centre: full inside the first, none past the second
 SOOT_POWER = 1.0             # the falloff's curve: soot hugs the damage's centre, it does not fill its radius
 SOOT_MAX = 1.6               # what the heaviest damage (weight 1) leaves
-TREE_RADIUS_M = 3.2          # a lone tree's litter disc
+TREE_RADIUS_M = 2.4          # a lone tree's litter disc: round the trunk, well inside the crown
 MERGE_M = 3.5                # trees this close share a disc (cost: one loop pass per disc)
-TREE_FADE = (0.45, 1.15)     # in disc radii from the centre: full litter to none
+TREE_FADE = (0.2, 1.2)       # in disc radii from the centre: full litter to none (a wide, soft edge: it must not read as a disc)
 
 
 class MarksError(ValueError):

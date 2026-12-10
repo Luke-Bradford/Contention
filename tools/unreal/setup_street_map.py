@@ -28,6 +28,11 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
                             and says so when it is not. Default "0". It also builds the fought-over ground (#590,
                             street_fought.py: craters, yard clutter and ruts; needs D:/build/assets-r8 imported the same way).
+  CONTENTION_STREET_OVERRIDES  "1": (#596, street_overrides.py) rebuild the craters' and trees' own materials (a crater with its
+                            pale apron faded out, bark dimmed at the foot of the trunk) and put them, and the trees' render
+                            flags (out of Lumen's scene: crowns of twigs read there as solid and shaded a halo round every clump),
+                            on the open level's craters and trees, in place; needs both kits imported (assets-r5, assets-r8).
+                            A full run and the debris run build them too. Default "0".
   The street's own trees (rows and yard clumps, and a snapped tree beside the worst damage) are the winter-tree kit of #573
   (street_trees.py) when import_street_assets.py has imported it from D:/build/assets-r5 (CONTENTION_STREET_MANIFEST=
   manifest_fragment.json), else the dressing set's. Only a full run places them; the far belts are the dressing set's.
@@ -62,6 +67,7 @@ import street_debris  # noqa: E402  (this folder: the debris's instanced rubble-
 import street_fought  # noqa: E402  (this folder: craters, yard clutter and ruts, #590)
 import street_fought_plan  # noqa: E402  (this folder: where the craters lie; plain Python, with tests)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
+import street_overrides  # noqa: E402  (this folder: the craters' and trees' own materials, #596)
 import street_marks  # noqa: E402  (this folder: where the yard ground is dark, churned, sooty or littered, #592)
 import street_tree_plan  # noqa: E402  (this folder: which winter tree stands where; plain Python, with tests)
 import street_trees  # noqa: E402  (this folder: the winter trees' instanced meshes, #573)
@@ -300,6 +306,9 @@ FOUGHT_YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
 FOUGHT_MARGIN = 2.0
 # The road's craters (#590), by hand: on the carriageway between the barrier lines (damage at y 33 and 93), one in each lane.
 FOUGHT_ROAD_CRATERS = [(1.5, 15.0, "crater_asphalt_360"), (-2.0, 72.0, "crater_asphalt_180")]
+OVERRIDES_ONLY = os.environ.get("CONTENTION_STREET_OVERRIDES", "0")
+if OVERRIDES_ONLY not in ("0", "1"):
+    raise SystemExit(f"CONTENTION_STREET_OVERRIDES={OVERRIDES_ONLY!r}: expected 0 or 1")
 DEBRIS_ONLY = os.environ.get("CONTENTION_STREET_DEBRIS", "0")
 if DEBRIS_ONLY not in ("0", "1"):
     raise SystemExit(f"CONTENTION_STREET_DEBRIS={DEBRIS_ONLY!r}: expected 0 or 1")
@@ -813,7 +822,10 @@ def build_ground_materials(trees=()):
     try:
         masks = street_ground.build_masks(STREET_DIR, assets)
         return {"asphalt": street_ground.build_road(STREET_DIR, assets, texture_set, masks, ROAD_HALF),
-                "verge": street_ground.build_ground(STREET_DIR, assets, texture_set, masks, WEAR, ground_marks(trees)),
+                "verge": street_ground.build_ground(
+                    STREET_DIR, assets, texture_set, masks, WEAR, ground_marks(trees),
+                    street_ground.build_specks(STREET_DIR, assets, DEBRIS_DAMAGE,
+                                               lambda x, y: street_wear.path_distance(x, y, WEAR["segs"]))),
                 "pavement": street_ground.build_pavement(STREET_DIR, assets, texture_set, masks, WEAR)}
     except Exception:
         # An existing material is emptied before it is rebuilt (street_ground.Graph logs each one as it does so):
@@ -853,12 +865,34 @@ def build_debris():
     return True
 
 
-if DEBRIS_ONLY == "1":
+def build_overrides():
+    """The craters' and trees' own materials (#596, street_overrides.py), from the textures the art kits' imports made. False,
+    having built nothing, when either kit is not imported (the imported materials then stand)."""
+    if street_trees.load_kit() is None or street_fought.load_kit() is None:
+        print("CONTENTION street overrides NOT built: the tree kit (assets-r5) or the round-eight kit (assets-r8) is not imported")
+        return False
+    street_overrides.build_all({c: street_fought_plan.CRATER_RADIUS_M[c] for c in street_fought_plan.SOIL_CRATERS},
+                               street_tree_plan.VARIANTS, assets)
+    return True
+
+
+if OVERRIDES_ONLY == "1":
+    # Only the craters' and trees' materials, put on the level as it stands.
+    if not eal.does_asset_exist(MAP_PATH):
+        raise SystemExit(f"CONTENTION_STREET_OVERRIDES=1 needs {MAP_PATH}: run without it first. Nothing was changed.")
+    if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(MAP_PATH):
+        raise SystemExit(f"cannot load {MAP_PATH}")
+    if not build_overrides():
+        raise SystemExit("CONTENTION_STREET_OVERRIDES=1: a kit is not imported. Nothing was changed.")
+    print(f"CONTENTION street overrides put on {street_overrides.apply_in_level()} components")
+    level_rig.save_level(MAP_PATH)
+elif DEBRIS_ONLY == "1":
     # Only the debris, in the level as it stands (the imported buildings stay); needs the street built.
     if not eal.does_asset_exist(MAP_PATH):
         raise SystemExit(f"CONTENTION_STREET_DEBRIS=1 needs {MAP_PATH}: run without it first. Nothing was changed.")
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).load_level(MAP_PATH):
         raise SystemExit(f"cannot load {MAP_PATH}")
+    build_overrides()   # the craters it places wear them
     if not build_debris():
         raise SystemExit("CONTENTION_STREET_DEBRIS=1: the rubble kit is not imported. Nothing was changed.")
     level_rig.save_level(MAP_PATH)
@@ -876,6 +910,7 @@ elif GROUND_ONLY == "1":
     print(f"CONTENTION street ground rebuilt in place (the level was not touched; {len(_trees)} trees read): "
           + ", ".join(GROUND_MATERIALS))
 else:
+    build_overrides()   # the trees and craters it places wear them
     build_map(build_materials(), build_sky())
     # The trees stand now: draw the litter under them (the ground is rebuilt in place, the slabs keep their material).
     build_ground_materials(street_trees.read_positions())

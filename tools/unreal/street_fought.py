@@ -17,6 +17,7 @@ import unreal
 import level_rig
 import street_debris
 import street_fought_plan
+import street_overrides
 
 eal = unreal.EditorAssetLibrary
 TAG = "StreetFought"
@@ -69,6 +70,9 @@ def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
         comp = unreal.new_object(unreal.HierarchicalInstancedStaticMeshComponent, outer=actor, name="Pieces")
         actor.set_editor_property("root_component", comp)
         comp.set_static_mesh(meshes[name])
+        crater_look = street_overrides.load(name) if name in street_fought_plan.SOIL_CRATERS else None
+        if crater_look is not None:
+            comp.set_material(0, crater_look)   # #596: no pale apron
         comp.set_collision_profile_name("NoCollision")
         level_rig.setp(comp, cast_shadow=False)
         cull = CULL_M[1 if name in BIG else 0] * 100.0

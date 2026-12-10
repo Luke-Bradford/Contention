@@ -14,6 +14,7 @@ Cosmetic only (golden rule 3): no collision, and no rule reads a tree.
 import unreal
 
 import level_rig
+import street_overrides
 import street_tree_plan
 
 eal = unreal.EditorAssetLibrary
@@ -75,6 +76,7 @@ def spawn_all(meshes, trees):
         comp = unreal.new_object(unreal.HierarchicalInstancedStaticMeshComponent, outer=actor, name="Trees")
         actor.set_editor_property("root_component", comp)
         comp.set_static_mesh(meshes[variant])
+        street_overrides.dress_tree(comp, variant)   # #596: out of the distance fields, dim trunk feet
         comp.set_collision_profile_name("NoCollision")
         comp.set_editor_property("instance_start_cull_distance", int(CULL_M * 100.0))
         comp.set_editor_property("instance_end_cull_distance", int(CULL_M * 140.0))
