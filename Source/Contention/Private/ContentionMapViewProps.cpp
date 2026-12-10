@@ -222,8 +222,9 @@ void AContentionMapView::BuildProps()
 		}
 	}
 	SyncProps(); // the cars take their first mesh now: the sim's state, or the map's own
-	UE_LOG(LogContention, Display, TEXT("Map view: props %d (%d dressed, %d of them civilian cars, %d grey), %d fence panels"), static_cast<int32>(Map.props.size()),
-		Dressed, CarProps.Num(), Grey, Panels);
+	UE_LOG(LogContention, Display,
+		TEXT("Map view: props %d (%d dressed, %d of them civilian cars, %d grey), %d fence panels"),
+		static_cast<int32>(Map.props.size()), Dressed, CarProps.Num(), Grey, Panels);
 }
 
 UStaticMesh* AContentionMapView::CarMesh(const FString& Body, const FString& State, FString* Used) const
@@ -272,13 +273,18 @@ void AContentionMapView::SyncProps()
 		{
 			Fleet = Car.Drawn.IsEmpty() ? FString(TEXT("parked")) : Car.Drawn;
 		}
-		if (Fleet != Car.Drawn && Car.Component)
+		if (Fleet != Car.Drawn && Fleet != Car.Tried && Car.Component)
 		{
+			// Drawn is set only with a mesh; a look with none is tried once (Tried), not loaded again every frame.
 			if (UStaticMesh* Mesh = CarMesh(Car.Body, Fleet))
 			{
 				Car.Component->SetStaticMesh(Mesh);
+				Car.Drawn = Fleet;
 			}
-			Car.Drawn = Fleet;
+			else
+			{
+				Car.Tried = Fleet;
+			}
 		}
 	}
 }

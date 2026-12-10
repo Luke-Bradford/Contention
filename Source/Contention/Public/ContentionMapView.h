@@ -101,6 +101,7 @@ private:
 		FString Body;                 // "saloon" ...: ContentionCivilFleet::Bodies
 		FString StartState;           // the map's own state (MapProp::state, or parked) when the sim has none
 		FString Drawn;                // the fleet state the mesh shows
+		FString Tried;                // the last fleet state no mesh could be loaded for (not tried again until it changes)
 		TObjectPtr<UStaticMeshComponent> Component;
 	};
 	TArray<FCarProp> CarProps;

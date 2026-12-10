@@ -245,7 +245,8 @@ def main():
             raise SystemExit(f"cannot replace {final}; the new import is in {STAGING}")
         if not eal.rename_asset(f"{STAGING}/{name}", final):
             raise SystemExit(f"cannot move {STAGING}/{name} to {final}")
-    eal.delete_directory(STAGING)
+    if not eal.delete_directory(STAGING):
+        unreal.log_warning(f"[vehicles r13] cannot delete {STAGING} (empty after the move): remove it by hand")
     eal.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     print(f"CONTENTION vehicles r13 ready: {len(staged)} meshes from {FBX}")
 

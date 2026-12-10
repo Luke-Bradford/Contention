@@ -2,6 +2,7 @@
 import ast
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -99,6 +100,17 @@ class CarTests(unittest.TestCase):
         self.assertEqual(len(plan.CAR_IDS), 2 * 11 + 7 * 8)
         self.assertEqual(set(plan.FOOTPRINT), set(plan.VARIANTS))
         self.assertEqual(len(plan.VARIANTS), len(plan.BODIES) * len(plan.STATES))
+
+    def test_the_c_plus_plus_body_table_has_the_parked_lengths_of_the_footprints(self):
+        # ContentionCivilFleet.cpp picks a body to fit a map car's footprint from its own table of lengths: it must say what
+        # FOOTPRINT says (the parked body's length), or the two drift apart silently.
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Source", "Contention", "Private",
+                            "ContentionCivilFleet.cpp")
+        with open(path, encoding="utf-8") as f:
+            table = dict(re.findall(r'\{TEXT\("([a-z_]+)"\),\s*([0-9.]+)f\}', f.read()))
+        self.assertEqual(set(table), set(plan.BODIES))
+        for body in plan.BODIES:
+            self.assertAlmostEqual(float(table[body]), plan.FOOTPRINT[(body, "parked")][0], places=3, msg=body)
 
     def test_ids_are_body_then_state_then_paint(self):
         self.assertIn("city_bus_parked_ochre", plan.CAR_IDS)
