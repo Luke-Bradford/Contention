@@ -27,7 +27,7 @@ The protocol below is built around those failures.
 
 ## Tripwires (scripted, before any judge; a fail goes straight back to the author)
 - **Dimensions:** within 5% of the reference sheet (doors, storeys, footprint, height).
-- **Albedo:** 30-240 sRGB (dielectrics ideally 50+). Metals 186-255. No pure black or white.
+- **Albedo:** 30-240 sRGB (dielectrics ideally 50+). Metals 180-255 (sources give 180 or 186 as the floor). No pure black or white.
 - **Texel density:** within ±25% of target. No faces without UVs, no missing textures. Tris within budget.
 - **Luminance histogram vs photo:** mean, p5 and p95 within tolerance. Saturation not above the photo by more than a set margin.
 - **Regression:** any metric worse than the previous round is reported in the report's first lines, and the round does not

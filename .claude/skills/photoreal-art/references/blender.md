@@ -47,7 +47,7 @@ Sources for every number: `docs/research/art/02-blender-craft.md`. Prior art and
 11. **Base layer:** CC0 scans (ambientCG / Poly Haven) at calibrated albedo, unmodified. Log the licence per asset.
 12. **Albedo 30-240 sRGB** (50+ for dielectrics where possible).
     - No baked light or AO in base colour.
-    - Metallic is 0 or 1; rust and dirt are 0.
+    - Metallic is 0 or 1; rust and dirt are 0. Raw metal albedo 180-255.
     - Saturation no higher than the reference photo.
 13. **Roughness varies everywhere.** No constant roughness on any surface.
 14. **Wear has causes.**

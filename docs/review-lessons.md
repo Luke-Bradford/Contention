@@ -114,3 +114,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 25. A presenter that reads a sim accessor: grep the sim's construction site to confirm that input (e.g. `.buildings`)
     is passed in, not only that the accessor exists (#624). A validator test for an optional key passes with the key
     present or absent, never asserting it is missing; run it against the data lane's worktree before merging (#642).
+26. A skill or guide with a summary file and references: grep every number in a summary rule (m, °, sRGB) against the
+    references before pushing, and give each absolute rule its exceptions (#655).

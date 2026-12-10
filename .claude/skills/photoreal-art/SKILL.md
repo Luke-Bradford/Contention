@@ -9,7 +9,8 @@ The PO's bar: real places, as photographed, at RTS distance. Not a model village
 before". The PO judged the 2026-12-10 battle map "like a 4 year old's drawing". It had box houses with
 flat colour, one ground texture, no scale and no wear. Every rule below exists to stop that happening again.
 
-Research behind this skill, with sources: `docs/research/art/01-04`. Read the matching reference file
+Research behind this skill, with sources: `docs/research/art/01-04`. Where a research note and this skill disagree on a number,
+the skill and its references win: they reconcile the sources. Read the matching reference file
 before working:
 
 | Work | Read |
@@ -59,9 +60,11 @@ before working:
 ## Hard rules (the ones broken before)
 
 - **Metres, real sizes.**
-  - Doors are 1.98-2.1 m.
-  - Storeys are 2.8-3.1 m residential and 3.5-4.5 m for shop ground floors.
-  - Pitched village roofs are 35-50°.
+  - Door leaves are 1.98-2.1 m. Old town-house entrances with a transom have a head at 2.4-2.8 m.
+  - Storeys (floor-to-floor) are 2.8-3.0 m for post-war houses, 3.3-3.8 m for pre-1914 town houses and 3.5-4.5 m for
+    shop ground floors.
+  - Pitched village roofs default to 40-50°. Use 35° minimum, about 30° in the south and up to 60° in the north, as
+    `references/scale.md` says.
   - A wrong-size asset is wrong, however nice its texture.
 - **The game camera sees metre-scale form.** At 100 m one pixel is about 10 cm. Spend geometry on:
   - roof form and eaves (0.3-0.6 m);
