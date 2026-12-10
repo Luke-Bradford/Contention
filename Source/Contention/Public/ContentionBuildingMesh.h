@@ -112,12 +112,22 @@ struct FBuildingSpec
 	// order; the entry replaces State for the wall columns of that edge. Empty: State on every face, except that state 3
 	// draws one half of the house (chosen from Seed) as ruined, the half that falls (buildings.md 19.1).
 	TArray<uint8> FaceState;
+	// The ruin kit draws states 2 to 4 (#633, ContentionRuinKit): BuildBuilding then makes only KitBodyM of intact wall (FPlan::BodyM), not the torn columns and the rubble.
+	bool bKitRuin = false;
+	float KitBodyM = 0.f;
 };
 
 // The state the wall column centred on P (sim metres) of edge `Edge` (index into Spec.Polygon) is drawn in; see
 // FBuildingSpec::FaceState. FallenSign is +1 or -1: which side of Centre along LongAxis falls in state 3.
 int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, const FVector2f& Centre,
 	const FVector2f& LongAxis, float FallenSign);
+
+// The wall surface (Surface::Plaster ... ) the building's look has; the ruin kit's family follows it (#633).
+FName LookWallSurface(const FBuildingSpec& Spec);
+
+// +1 or -1: which side of the middle along the longest edge falls in state 3, by the building's seed (the same
+// choice for the procedural ruin and the ruin kit's plan).
+float FallenSignFor(uint32 Seed);
 
 // The floors a building still has (buildings.md 19.4): min(cap, max(1, floors - lost)); a cap of 0 is no cap. The caller
 // reads lost and cap from the sim's rules (combat_rules.json building_damage.states), never from here.

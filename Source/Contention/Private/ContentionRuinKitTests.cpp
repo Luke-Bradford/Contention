@@ -1,0 +1,216 @@
+#include "Algo/Reverse.h"
+#include "ContentionRuinKit.h"
+#include "Dom/JsonObject.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// Run: UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.RuinKit;Quit" -unattended -nullrhi
+// -nosplash -log
+// The ruin kit's plan (#633): coverage of the footprint, per-face states, determinism, and that every id it names is in the
+// kit's manifest (the run's manifest.json, read from CONTENTION_RUIN_KIT or D:/build/assets-r14-ruins-b; skipped when the
+// file is not there).
+
+using namespace ContentionBuildingMesh;
+using namespace ContentionRuinKit;
+
+namespace
+{
+FBuildingSpec House(int32 State, int32 Floors = 2, int32 Kept = 1, uint32 Seed = 11)
+{
+	FBuildingSpec S;
+	S.Id = TEXT("ruin_house");
+	S.Look = TEXT("house_rendered");
+	S.Polygon = {{476, 460}, {498, 460}, {498, 472}, {476, 472}}; // 22 x 12 m, counter-clockwise
+	S.HeightM = Floors * 3.5f;
+	S.Floors = Floors;
+	S.StoreyM = 3.5f;
+	S.Seed = Seed;
+	S.State = State;
+	S.FloorsKept = Kept;
+	return S;
+}
+
+// Metres of wall a plan lays along the polygon: 1 m per corner leg (two legs), the segment's width times its scale.
+float WallMetres(const FPlan& Plan)
+{
+	float Total = 0.f;
+	for (const FPiece& P : Plan.Pieces)
+	{
+		int32 W = 0;
+		if (P.Id.Contains(TEXT("_corner_")))
+		{
+			Total += 2.f;
+		}
+		else if (P.Id.Contains(TEXT("_breach_")) && !P.Id.Contains(TEXT("_fan_")))
+		{
+			Total += (P.Id.Contains(TEXT("_4m_")) ? 4.f : 2.f) * P.Scale.X;
+		}
+		else if (P.Id.Contains(TEXT("_wall_")))
+		{
+			FString After;
+			P.Id.Split(TEXT("_wall_"), nullptr, &After);
+			W = FCString::Atoi(*After);
+			Total += W * P.Scale.X;
+		}
+	}
+	return Total;
+}
+} // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRuinCoverageTest, "Contention.RuinKit.Coverage",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRuinCoverageTest::RunTest(const FString&)
+{
+	const float Perimeter = 2.f * (22.f + 12.f);
+	for (const uint32 Seed : {1u, 11u, 99u})
+	{
+		// Structural: every metre of the outline has a piece (corners 1 m on each leg, segments scaled to the run).
+		const FPlan Two = PlanRuin(House(StateStructural, 2, 1, Seed), EFamily::Render);
+		TestEqual(*FString::Printf(TEXT("seed %u: state 2 walls cover the perimeter"), Seed), WallMetres(Two), Perimeter, 0.05f);
+		TestEqual(TEXT("four corners"), Two.Pieces.FilterByPredicate([](const FPiece& P) { return P.Id.Contains(TEXT("_corner_")); }).Num(), 4);
+		// A ruin may have bays gone, never more than the outline.
+		const FPlan Four = PlanRuin(House(StateRuined, 2, 1, Seed), EFamily::Render);
+		TestTrue(TEXT("state 4 covers at most the perimeter"), WallMetres(Four) <= Perimeter + 0.05f);
+		TestTrue(TEXT("state 4 keeps most of it standing as stumps"), WallMetres(Four) > Perimeter * 0.5f);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRuinStatesTest, "Contention.RuinKit.States",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRuinStatesTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("an intact house draws no kit"), PlanRuin(House(StateIntact), EFamily::Brick).Pieces.Num(), 0);
+	const FPlan Light = PlanRuin(House(StateLight), EFamily::Brick);
+	TestEqual(TEXT("state 1 lays no wall pieces"), Light.Walls, 0);
+	TestTrue(TEXT("state 1 has decals"), Light.Decals.Num() > 0);
+	TestTrue(TEXT("state 1 has no roof bay (the procedural roof stands)"), Light.Roofs == 0);
+
+	// Wall pieces follow the face state (#614): all faces ruined = one-storey stumps, none of two storeys.
+	FBuildingSpec Faces = House(StateStructural, 3, 3);
+	Faces.FaceState = {4, 4, 4, 4};
+	for (const FPiece& P : PlanRuin(Faces, EFamily::Stone).Pieces)
+	{
+		TestFalse(TEXT("a ruined face has no 2- or 3-storey wall"), P.Id.Contains(TEXT("_2f_")) || P.Id.Contains(TEXT("_3f_")));
+	}
+	FBuildingSpec Standing = House(StateStructural, 3, 3);
+	Standing.FaceState = {2, 2, 2, 2};
+	int32 Tall = 0;
+	for (const FPiece& P : PlanRuin(Standing, EFamily::Stone).Pieces)
+	{
+		Tall += P.Id.Contains(TEXT("_3f_")) ? 1 : 0;
+	}
+	TestTrue(TEXT("a structural face keeps three storeys of wall"), Tall > 0);
+
+	// More floors left than a kit wall has: the rest is an intact wall body under the pieces.
+	const FPlan Tower = PlanRuin(House(StateStructural, 9, 8), EFamily::Render);
+	TestEqual(TEXT("eight floors left: five under the kit's three"), Tower.BodyM, 5 * 3.5f, 0.001f);
+	TestEqual(TEXT("two floors left: no body"), PlanRuin(House(StateStructural, 3, 2), EFamily::Render).BodyM, 0.f);
+	for (const FPiece& P : Tower.Pieces)
+	{
+		if (P.Id.Contains(TEXT("_wall_")) || P.Id.Contains(TEXT("_corner_")))
+		{
+			TestEqual(TEXT("wall pieces sit on the body"), P.ZM, Tower.BodyM, 0.001f);
+		}
+	}
+	// State 3 draws a half: the fallen half has fewer storeys than the standing half.
+	int32 Crest = 0, Stump = 0;
+	for (const FPiece& P : PlanRuin(House(StatePartial, 2, 1), EFamily::Brick).Pieces)
+	{
+		Crest += P.Id.Contains(TEXT("_wall_")) && (P.Id.Contains(TEXT("_crest_")) || P.Id.Contains(TEXT("_shelf_"))) ? 1 : 0;
+		Stump += P.Id.Contains(TEXT("_wall_")) && P.Id.Contains(TEXT("_stump_")) ? 1 : 0;
+	}
+	TestTrue(TEXT("state 3 has a standing half and a fallen half"), Crest > 0 && Stump > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRuinDeterminismTest, "Contention.RuinKit.Determinism",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRuinDeterminismTest::RunTest(const FString&)
+{
+	const FPlan A = PlanRuin(House(StateRuined, 2, 1, 5), EFamily::Brick);
+	const FPlan B = PlanRuin(House(StateRuined, 2, 1, 5), EFamily::Brick);
+	const FPlan C = PlanRuin(House(StateRuined, 2, 1, 6), EFamily::Brick);
+	TestEqual(TEXT("same seed, same piece count"), A.Pieces.Num(), B.Pieces.Num());
+	bool bSame = A.Pieces.Num() == B.Pieces.Num();
+	for (int32 I = 0; bSame && I < A.Pieces.Num(); ++I)
+	{
+		bSame = A.Pieces[I].Id == B.Pieces[I].Id && A.Pieces[I].AtM == B.Pieces[I].AtM && A.Pieces[I].YawRad == B.Pieces[I].YawRad;
+	}
+	TestTrue(TEXT("same seed, same pieces"), bSame);
+	bool bDiffers = A.Pieces.Num() != C.Pieces.Num();
+	for (int32 I = 0; !bDiffers && I < A.Pieces.Num(); ++I)
+	{
+		bDiffers = A.Pieces[I].Id != C.Pieces[I].Id || A.Pieces[I].AtM != C.Pieces[I].AtM;
+	}
+	TestTrue(TEXT("another seed, another ruin"), bDiffers);
+	// A reversed polygon is the same house: the same segments, in the same places.
+	FBuildingSpec Reversed = House(StateStructural);
+	FBuildingSpec Forward = House(StateStructural);
+	Algo::Reverse(Reversed.Polygon);
+	TestEqual(TEXT("winding does not change the wall run"), WallMetres(PlanRuin(Reversed, EFamily::Render)),
+		WallMetres(PlanRuin(Forward, EFamily::Render)), 0.05f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRuinManifestTest, "Contention.RuinKit.Manifest",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRuinManifestTest::RunTest(const FString&)
+{
+	FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("CONTENTION_RUIN_KIT"));
+	if (Dir.IsEmpty())
+	{
+		Dir = TEXT("D:/build/assets-r14-ruins-b");
+	}
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *(Dir / TEXT("manifest.json"))))
+	{
+		AddInfo(TEXT("the ruin kit manifest is not on this machine: ids not checked"));
+		return true;
+	}
+	TSharedPtr<FJsonObject> Root;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Text);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		AddError(TEXT("manifest.json does not parse"));
+		return false;
+	}
+	TSet<FString> Ids;
+	for (const TSharedPtr<FJsonValue>& V : Root->GetArrayField(TEXT("assets")))
+	{
+		Ids.Add(V->AsObject()->GetStringField(TEXT("id")));
+	}
+	TSet<FString> Used;
+	for (const EFamily Family : {EFamily::Render, EFamily::Brick, EFamily::Stone})
+	{
+		for (int32 State = StateLight; State <= StateRuined; ++State)
+		{
+			for (const uint32 Seed : {1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u})
+			{
+				for (const int32 Floors : {1, 2, 4})
+				{
+					for (const FPiece& P : PlanRuin(House(State, Floors, FMath::Max(1, Floors - 1), Seed), Family).Pieces)
+					{
+						Used.Add(P.Id);
+					}
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("the plans use a good share of the kit"), Used.Num() > 60);
+	for (const FString& Id : Used)
+	{
+		TestTrue(*FString::Printf(TEXT("%s is in the manifest"), *Id), Ids.Contains(Id));
+	}
+	return true;
+}
+
+#endif

@@ -419,6 +419,39 @@ float ColumnHeight(int32 ColState, const FBuildingSpec& Spec, float EavesM, uint
 	}
 }
 
+// States 2 to 4 drawn with the ruin kit (#633): the procedural part is only, for a
+// house with more floors left than a kit wall has (3), the intact wall under the kit's crown, windows and all. The wall
+// tops, rubble and roof pieces are ContentionRuinKit's, placed by AContentionMapView.
+void BuildKitBase(const FBuildingSpec& Spec, TConstArrayView<FEdge> Edges, float Base,
+	FBuildingResult& Out)
+{
+	FSurfaces& S = Out.Surfaces;
+	const float BodyM = Spec.KitBodyM;
+	if (BodyM <= 0.f)
+	{
+		return;
+	}
+	for (const FEdge& E : Edges)
+	{
+		const FVector Q[4] = {At(E.A, Base - SinkM), At(E.B, Base - SinkM), At(E.B, Base + BodyM), At(E.A, Base + BodyM)};
+		const FVector2D Uv[4] = {{E.PerimeterAt, SinkM}, {E.PerimeterAt + E.Length, SinkM}, {E.PerimeterAt + E.Length, -BodyM},
+			{E.PerimeterAt, -BodyM}};
+		const float Sh[4] = {0.72f, 0.72f, 1.f, 1.f};
+		S.FindOrAdd(Out.WallSurface).AddQuad(Q, Uv, FVector(E.N.X, E.N.Y, 0.f), Sh);
+		FFacadeWriter F(S, E, Base);
+		const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
+		for (int32 Floor = 0; (Floor + 1) * Spec.StoreyM <= BodyM + 0.01f; ++Floor)
+		{
+			for (int32 Slot = 0; Slot < Slots && E.Length >= 2.2f; ++Slot)
+			{
+				F.Window((Slot + 0.5f) * E.Length / Slots, Floor * Spec.StoreyM + 0.9f, 1.2f, 1.4f, true, false);
+				++Out.Windows;
+			}
+		}
+	}
+	Out.RidgeM = BodyM;
+}
+
 // States 2 to 4: the walls as torn columns, the roof gone, rubble inside and round the foot. `Poly` is counter-clockwise and
 // `Edges` its edges in order.
 void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TConstArrayView<FEdge> Edges, const FLook& L,
@@ -444,7 +477,7 @@ void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TC
 			Long = E.U;
 		}
 	}
-	const float FallenSign = Unit(Spec.Seed, 41, 43) < 0.5f ? 1.f : -1.f;
+	const float FallenSign = FallenSignFor(Spec.Seed);
 	auto Fallen = [&](const FVector2f& P) { return FVector2f::DotProduct(P - Centre, Long) * FallenSign > 0.f; };
 
 	// The ground the house stood on, dark.
@@ -538,6 +571,16 @@ int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, con
 		return State;
 	}
 	return FVector2f::DotProduct(P - Centre, LongAxis) * FallenSign > 0.f ? StateRuined : StatePartial;
+}
+
+FName LookWallSurface(const FBuildingSpec& Spec)
+{
+	return LookFor(Spec).Wall;
+}
+
+float FallenSignFor(uint32 Seed)
+{
+	return Unit(Seed, 41, 43) < 0.5f ? 1.f : -1.f;
 }
 
 int32 FloorsKept(int32 Floors, int32 FloorsLost, int32 FloorsCap)
@@ -643,6 +686,11 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 		Edges.Add(E);
 	}
 
+	if (State >= StateStructural && !Edges.IsEmpty() && Spec.bKitRuin)
+	{
+		BuildKitBase(Spec, Edges, Base, Out);
+		return true;
+	}
 	if (State >= StateStructural && !Edges.IsEmpty())
 	{
 		BuildDamaged(Spec, Poly, Edges, L, Base, H, Out);

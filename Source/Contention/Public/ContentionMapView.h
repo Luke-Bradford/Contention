@@ -9,6 +9,7 @@
 
 #include "ContentionMapView.generated.h"
 
+class UActorComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UProceduralMeshComponent;
@@ -64,6 +65,16 @@ private:
 	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
 	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
+	// The ruin kit's pieces and decals of a building in its drawn state (#633): false if the kit is not imported
+	// (tools/unreal/setup_ruins.py), when the caller draws the procedural ruin instead. Nothing is added then.
+	// The state per face of building `Index` drawn in `State` (FBuildingSpec::FaceState, #614): the sim's fallen half is
+	// ruined, a holed face is at least the rules' holed_state. Empty when the sim has no face data for it, nothing is
+	// holed or fallen yet, or the state is forced (look-dev): then State and the seed's half apply.
+	TArray<uint8> FaceStatesFor(int32 Index, int32 State) const;
+	bool DrawRuinKit(int32 Index);
+	void ClearRuinKit(int32 Index);
+	UStaticMesh* RuinMesh(const FString& Id);       // SM_<Id> of the kit, loaded once (a missing one is not tried again)
+	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
 	void SyncProps();                            // swaps every civilian car whose sim state differs from the drawn one (#628)
 	const class UContentionSimSubsystem* SimSubsystem() const; // looked up once, then kept: Tick runs every frame
@@ -91,6 +102,7 @@ private:
 		ContentionBuildingMesh::FBuildingSpec Spec; // polygon, floors, look: all but the state, which DrawBuilding sets
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
+		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
 	};
 	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
 	mutable TWeakObjectPtr<const class UContentionSimSubsystem> CachedSim;
@@ -106,6 +118,10 @@ private:
 	};
 	TArray<FCarProp> CarProps;
 	UStaticMesh* CarMesh(const FString& Body, const FString& State, FString* Used = nullptr) const; // with the fallbacks; null if none
+	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> RuinMeshes;       // kit meshes loaded so far
+	TSet<FString> RuinMeshesTried;                                         // kit mesh ids that failed to load
+	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> RuinDecals;
+	TSet<FName> RuinDecalsTried;
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
