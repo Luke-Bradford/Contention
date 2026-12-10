@@ -6,9 +6,11 @@ what is placed.
 The meshes are the rubble kit the art pipeline hands over (D:/build/assets-r4, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their own baked material, at
 /Game/Environment/Street/Assets/<id>/:
-  rubble_heap_small / _medium / _large   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size
-  rubble_spill                           the flat dust and chip spill at the toes of the medium and large heaps (#583),
-                                         in a darker material of its own (SPILL_TINT)
+  rubble_heap_small_dark / _medium_ / _large_   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size.
+                                         Round eight (#590) re-materialled the round-four heaps to the debris's value (median
+                                         luma about 82, round seven's debris 81.5; the pale originals were the brightest thing at 150 m)
+  rubble_spill_dark                      the flat dust and chip spill at the toes of the medium and large heaps (#583), dark
+                                         the same way: same geometry and pivots, so nothing else moved
   torn_corner, gutted_stack, shelled     the panel block's whole-block damage states (#585; torn_corner v2 in round
                                          seven, #588): they stand where the intact blocks were (BLOCK_STATES, set in
                                          setup_street_map.py)
@@ -32,13 +34,12 @@ import level_rig
 import street_debris_plan
 
 eal = unreal.EditorAssetLibrary
-mel = unreal.MaterialEditingLibrary
 TAG = "StreetDebris"
 STATE_TAG = "StreetBlockState"
 OLD_BAY_TAG = "StreetFacadeBay"   # the facade bays of #583, which the block states replaced: a level built then still has them
 ASSET_ROOT = "/Game/Environment/Street/Assets"
-HEAPS = {"small": "rubble_heap_small", "medium": "rubble_heap_medium", "large": "rubble_heap_large"}
-SPILL = "rubble_spill"
+HEAPS = {"small": "rubble_heap_small_dark", "medium": "rubble_heap_medium_dark", "large": "rubble_heap_large_dark"}
+SPILL = "rubble_spill_dark"
 # The stock: (asset id, share of the single pieces, scale multiplier on the plan's scale). The slab is 1.6 m at scale 1:
 # scattered at 0.45 it is a 70 cm fragment.
 STOCK = (("rubble_slab", 0.22, 0.45), ("rubble_brick", 0.28, 1.0), ("rubble_plaster", 0.2, 1.0),
@@ -50,9 +51,6 @@ FIELDS = (("debris_bank", "torn_corner", 18.4, -9.5), ("debris_gutted", "gutted_
           ("debris_shelled", "shelled", -1.85, -8.76))
 USED_FIELDS = ("debris_bank", "debris_gutted")   # the ones the street has a host for: loaded with the kit
 KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK), *STATES, *USED_FIELDS})
-# The spill's baked colour is pale plates on dark ground (#582): multiplied by this (linear) it sits in the asphalt and soil.
-SPILL_TINT = (0.34, 0.33, 0.31)
-SPILL_MATERIAL = "/Game/Environment/Street/M_StreetDebris_spill"
 # Meshes drawn out to the far cull distance (CULL_M[1]): the ones that read at the RTS camera. The rest are small.
 BIG = (*HEAPS.values(), SPILL, "rubble_slab")
 CULL_M = (180.0, 320.0)    # instances fade out between this and 1.4 times it, from the camera (small, big)
@@ -71,11 +69,11 @@ def stock_for(u):
     return STOCK[-1][0], STOCK[-1][2]
 
 
-def load_kit():
-    """{asset id: StaticMesh} for every KIT mesh. None when any asset's folder is missing or holds no mesh (the caller says
+def load_kit(ids=None):
+    """{asset id: StaticMesh} for every mesh of ids (default: KIT). None when any asset's folder is missing or holds no mesh (the caller says
     what to run); SystemExit when one holds more than one (a duplicate: the folder is not what an import made)."""
     meshes = {}
-    for asset_id in KIT:
+    for asset_id in (KIT if ids is None else ids):
         folder = f"{ASSET_ROOT}/{asset_id}"
         found = []
         if eal.does_directory_exist(folder):
@@ -103,54 +101,6 @@ def _transform(x, y, z, roll, pitch, yaw, scale):
     # Sim metres to world centimetres: north is -Y (ContentionCoords).
     return unreal.Transform(unreal.Vector(x * 100.0, -y * 100.0, z * 100.0),
                             unreal.Rotator(roll=roll, pitch=pitch, yaw=yaw), unreal.Vector(*scale))
-
-
-def empty_material(path):
-    """The material at path with no nodes: made, or, when the saved level already uses it, emptied in place (deleting
-    an asset a level references fails)."""
-    folder, name = path.rsplit("/", 1)
-    if eal.does_asset_exist(path):
-        mat = unreal.load_asset(path)
-        mel.delete_all_material_expressions(mat)
-        return mat
-    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
-
-
-def tinted_material(path, asset_id, tint):
-    """The material at path: asset_id's baked textures with the colour multiplied by tint (linear rgb). Rebuilt on every run."""
-    base = f"{ASSET_ROOT}/{asset_id}"
-    tex = {k: unreal.load_asset(f"{base}/T_{asset_id}_{k}") for k in ("base_color", "normal", "orm")}
-    for key, texture in tex.items():
-        if texture is None:
-            raise SystemExit(f"{base}/T_{asset_id}_{key} is missing: import the kit again")
-    mat = empty_material(path)
-    level_rig.setp(mat, used_with_nanite=True, used_with_instanced_static_meshes=True)
-    rows = {"y": 0}
-
-    def node(cls, x, **props):
-        e = mel.create_material_expression(mat, cls, x, rows["y"])
-        rows["y"] += 260
-        level_rig.setp(e, **props)
-        return e
-
-    def sample(key, sampler):
-        return node(unreal.MaterialExpressionTextureSample, -800, texture=tex[key], sampler_type=sampler)
-
-    colour = sample("base_color", unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    normal = sample("normal", unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    orm = sample("orm", unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
-    tint = node(unreal.MaterialExpressionConstant3Vector, -800, constant=unreal.LinearColor(*tint, 1.0))
-    dark = node(unreal.MaterialExpressionMultiply, -500)
-    if not (mel.connect_material_expressions(colour, "", dark, "A") and mel.connect_material_expressions(tint, "", dark, "B")):
-        raise SystemExit(f"{path}: cannot connect the tint")
-    mel.connect_material_property(dark, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    mel.connect_material_property(normal, "", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
-    mel.connect_material_property(orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
-    mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
-    mel.recompile_material(mat)
-    eal.save_loaded_asset(mat)
-    return mat
 
 
 def spawn_block_states(meshes, states):
@@ -211,7 +161,6 @@ def spawn_all(meshes, lines, damage, states=()):
         by_mesh.setdefault(name, []).append(_transform(
             p["x"], p["y"], p["z"] - PIECE_SINK_M, p["roll_deg"], p["pitch_deg"], p["yaw_deg"], (k, k, k)))
     # Everything that can fail (the plan, the materials' textures) has run: now the level changes.
-    spill_mat = tinted_material(SPILL_MATERIAL, SPILL, SPILL_TINT) if SPILL in by_mesh else None
     spawn_block_states(meshes, states)
     for name, transforms in sorted(by_mesh.items()):
         actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
@@ -220,8 +169,6 @@ def spawn_all(meshes, lines, damage, states=()):
         comp = unreal.new_object(unreal.HierarchicalInstancedStaticMeshComponent, outer=actor, name="Pieces")
         actor.set_editor_property("root_component", comp)
         comp.set_static_mesh(meshes[name])
-        if name == SPILL:
-            comp.set_material(0, spill_mat)
         comp.set_collision_profile_name("NoCollision")
         level_rig.setp(comp, cast_shadow=False)
         cull = CULL_M[1 if name in BIG else 0] * 100.0

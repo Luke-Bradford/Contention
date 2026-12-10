@@ -1,0 +1,82 @@
+"""The look-dev street's fought-over ground (#590, kit of round 8), Unreal side: shell craters in soil and asphalt, the yard
+clutter and its three assembled clusters, and tyre-rut strips, so the yards stop reading as clean blotchy grass. Run from
+setup_street_map.py (nothing runs on import); street_fought_plan.py (plain Python, tested) decides where, this file makes
+what is placed.
+
+The meshes are the round-eight kit (D:/build/assets-r8, imported by import_street_assets.py with
+CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their own baked material, at
+/Game/Environment/Street/Assets/<id>/. Every mesh lies on the ground (pivot at its centre, base at z = 0), so a placement is
+a position and a yaw. Soil craters, clutter and ruts stand on the yards' ground (z = 0); the asphalt craters on the sunken
+road (ROAD_TOP).
+
+Placement is one hierarchical instanced-mesh actor per mesh (one draw per mesh, culled by distance), tagged "StreetFought"
+so a rebuild removes exactly them. Cosmetic only (golden rule 3): nothing here has collision and no rule reads it.
+"""
+import unreal
+
+import level_rig
+import street_debris
+import street_fought_plan
+
+eal = unreal.EditorAssetLibrary
+TAG = "StreetFought"
+KIT = sorted({*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_asphalt_360", *street_fought_plan.PROPS,
+              *street_fought_plan.CLUSTERS, *street_fought_plan.RUTS})
+# Drawn out to the far cull distance: the ones that read at the RTS camera (craters, ruts, the clusters). The singles are small.
+BIG = (*street_fought_plan.SOIL_CRATERS, "crater_asphalt_180", "crater_asphalt_360", *street_fought_plan.CLUSTERS,
+       *street_fought_plan.RUTS)
+CULL_M = (150.0, 320.0)   # instances fade out between this and 1.4 times it, from the camera (small, big)
+SINK_M = {"crater": 0.0, "mud": 0.01}   # the ruts' sinking into the ground: they sit a little proud of it (z-fight)
+PROP_SINK_M = 0.02
+
+
+def load_kit():
+    """{asset id: StaticMesh} for the whole kit, or None when any asset is not imported (street_debris.load_kit)."""
+    return street_debris.load_kit(KIT)
+
+
+def remove_old():
+    actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    old = [a for a in actors.get_all_level_actors() if unreal.Name(TAG) in a.tags]
+    for a in old:
+        actors.destroy_actor(a)
+    return len(old)
+
+
+def spawn_all(meshes, yards, keep_out, damage, road_craters, road_top):
+    """Plan and place the fought-over ground. Returns the number of pieces."""
+    # The plan first: bad inputs stop here, before the level has been touched.
+    fought = street_fought_plan.plan(yards, keep_out, damage, road_craters)
+    by_mesh = {}
+    for c in fought["craters"]:
+        z = road_top if c["surface"] == "asphalt" else 0.0
+        # A sim yaw turns the other way in Unreal; the crater mesh is rotationally irregular, so any yaw is as good.
+        by_mesh.setdefault(c["id"], []).append(street_debris._transform(
+            c["x"], c["y"], z - SINK_M["crater"], 0.0, 0.0, -c["yaw_deg"], (c["scale"],) * 3))
+    for r in fought["ruts"]:
+        by_mesh.setdefault(r["id"], []).append(street_debris._transform(
+            r["x"], r["y"], -SINK_M["mud"], 0.0, 0.0, -r["yaw_deg"], (r["scale"],) * 3))
+    for c in fought["clusters"]:
+        by_mesh.setdefault(c["id"], []).append(street_debris._transform(
+            c["x"], c["y"], -PROP_SINK_M, 0.0, 0.0, -c["yaw_deg"], (c["scale"],) * 3))
+    for p in fought["props"]:
+        by_mesh.setdefault(p["id"], []).append(street_debris._transform(
+            p["x"], p["y"], -PROP_SINK_M, p["tilt_deg"], 0.0, -p["yaw_deg"], (p["scale"],) * 3))
+    for name, transforms in sorted(by_mesh.items()):
+        actor = level_rig.spawn(unreal.Actor, (0, 0, 0))
+        actor.set_actor_label(f"Fought_{name}")
+        actor.tags = [unreal.Name(TAG)]
+        comp = unreal.new_object(unreal.HierarchicalInstancedStaticMeshComponent, outer=actor, name="Pieces")
+        actor.set_editor_property("root_component", comp)
+        comp.set_static_mesh(meshes[name])
+        comp.set_collision_profile_name("NoCollision")
+        level_rig.setp(comp, cast_shadow=False)
+        cull = CULL_M[1 if name in BIG else 0] * 100.0
+        comp.set_editor_property("instance_start_cull_distance", int(cull))
+        comp.set_editor_property("instance_end_cull_distance", int(cull * 1.4))
+        comp.add_instances(transforms, False, False)
+        unreal.log(f"CONTENTION street fought: {name}: {len(transforms)} instances")
+    total = sum(len(v) for v in by_mesh.values())
+    unreal.log(f"CONTENTION street fought: {len(fought['craters'])} craters, {len(fought['clusters'])} clusters, "
+               f"{len(fought['props'])} props, {len(fought['ruts'])} ruts in {len(by_mesh)} instanced-mesh actors")
+    return total
