@@ -673,6 +673,30 @@ TEST_CASE("T-DESTR-11: craters: cover, concealment and costs; water, buildings a
     }
 }
 
+TEST_CASE("T-DESTR-11: a ground hit on a ruin cell leaves the ruin's costs and shows no crater") {
+    // The cell damage step rebuilds the costs of a cell whose ground state rose; a ruin cell (buildings.md
+    // 19.7: foot 3.0, tracked 3.0, wheels never) must keep the ruin row's numbers, not open ground's.
+    MapBuilding b{.id = "b", .kind = "house", .heightM = 7, .polygon = {{8, 8}, {16, 8}, {16, 16}, {8, 16}}};
+    const Dress dress = [&](GameplayGrid& g) {
+        for (const CellXY c : polygonCells(b.polygon, 64))
+            g.setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    };
+    auto r = rig(dress, &tables(), {b});
+    World& w = *r->world;
+    const std::uint32_t firer = spawn(w, 1, {120, 120}, unit("test_dummy"));
+    WorldTestAccess::addBuildingDamage(w, 0, 100000, firer, weapon("howitzer_155"));
+    w.step();
+    REQUIRE(w.buildingState(0) == 4);
+    REQUIRE(w.grid()->featureAt(5, 5) == Feature::Ruin);
+    const Costs before = costs(w, {5, 5});
+    CHECK(before == Costs{58, kNo, 67}); // the ruin row on this ground (open ground alone is 19 / 26 / 22)
+    impact(*r, "mortar_81", {11, 11});
+    REQUIRE(w.cellPoints({5, 5}, kGround) == 8);
+    CHECK(costs(w, {5, 5}) == before);
+    CHECK(w.grid()->craterStateAt(5, 5) == 0);
+    CHECK(w.grid()->featureAt(5, 5) == Feature::Ruin);
+}
+
 TEST_CASE("T-DESTR-15: a charge's gap is entered in the table even past the cap; the World owns its grid") {
     DataTables small = tables();
     small.combat->destruction.maxCellsDamaged = 1;

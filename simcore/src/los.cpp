@@ -66,7 +66,8 @@ Scalar losOpacity(const GameplayGrid* grid, const CombatRules& rules, CellXY a, 
     // at the end, since l needs S, the visit count, which is only known when the walk is done.
     Scalar perMetre = 0, features = 0, smokeSum = 0;
     // The destruction cell layers (#613) exist only once a wood or the ground has been damaged: until then
-    // the built read, with no call per cell.
+    // the built read, with no call per cell. `grid` is not null here: the first line of this function is
+    // `if (!grid || a == b) return 0;`.
     const bool cellLayers = grid->hasCellStates();
     const std::uint32_t visits = walkRay(a, b, [&](CellXY c) {
         if (c == b) return true; // b is the last visit and never an intermediate cell
