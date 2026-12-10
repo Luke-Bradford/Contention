@@ -2329,6 +2329,255 @@ class Breach(unittest.TestCase):
             "  - audio.json: blasts has no entry for a vfx.json blasts key 'breach_charge'"]))
 
 
+class Destruction(unittest.TestCase):
+    """#611: cross-checks on combat_rules.json `destruction` and vfx.json `destruction` (destruction.md §3, §8.3,
+    §17 item 1): one failing mutation per check, exact error lists, and the repository data clean. Check 9 (a map
+    entry's `state` key) is not written: map.schema.json has no such key until the prop sim issue (#612)."""
+
+    W = "combat_rules.json: destruction"
+    M = "maps/greybox_01/map.json"
+
+    def setUp(self):
+        import map_checks
+        self.mc = map_checks
+        self.doc = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        self.props = json.loads((validate.DATA / "props.json").read_text(encoding="utf-8"))
+        self.map = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
+        errors = []
+        self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        self.features = {r["id"]: r for r in validate.load_rows("features.csv", "features.schema.json", errors)}
+        self.terrain = {r["class"]: r for r in
+                        validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
+        self.assertEqual(errors, [])
+        self.d = self.doc["destruction"]
+        self.classes = self.d["classes"]
+
+    def check(self, props=True, terrain=True):
+        return validate.destruction_errors(self.doc, self.weapons, self.props if props else None, self.features,
+                                           self.terrain if terrain else None)
+
+    def test_repository_data_is_clean(self):
+        from jsonschema import Draft202012Validator
+        schema = validate.load_schema("combat_rules.schema.json")
+        self.assertEqual(list(Draft202012Validator(schema).iter_errors(self.doc)), [])
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.mc.destruction_map_errors(self.map, "greybox_01", self.doc), [])
+        vfx = json.loads((validate.DATA / "vfx.json").read_text(encoding="utf-8"))
+        self.assertIn("destruction", vfx)
+
+    def test_absent_block_checks_nothing(self):
+        del self.doc["destruction"]
+        self.assertEqual(self.check(), [])
+
+    def test_1_matrix_keys_are_the_non_sam_weapons(self):
+        del self.d["matrix"]["rifle_556"]
+        self.d["matrix"]["manpads"] = self.d["matrix"]["rifle_545"]
+        self.assertEqual(self.check(), [
+            f"{self.W}.matrix has no entry for a non-sam weapons.csv id 'rifle_556'",
+            f"{self.W}.matrix: 'manpads' is not a non-sam weapons.csv id"])
+
+    def test_2_splash_keys_are_he_weapons_and_the_breach_weapon(self):
+        del self.d["splash_cells"]["mortar_81"]
+        del self.d["splash_cells"]["breach_charge"]
+        self.d["splash_cells"]["rifle_556"] = 0
+        self.assertEqual(self.check(), [
+            f"{self.W}.splash_cells has no entry for a he.weapons key or breach.weapon 'breach_charge'",
+            f"{self.W}.splash_cells has no entry for a he.weapons key or breach.weapon 'mortar_81'",
+            f"{self.W}.splash_cells: 'rifle_556' is not a he.weapons key or breach.weapon"])
+
+    def test_2_class_keys_follow_props_json(self):
+        del self.props["props"]["bales"]
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes: 'bales' is not a props.json polygon type or destruction class"])
+
+    def test_3_duplicate_state_id(self):
+        self.classes["shed"]["states"][2]["id"] = "holed"
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.shed: state id 'holed' appears twice",
+            f"{self.W}.classes.shed.crush: 'flattened' must be a state of shed after state 0"])
+
+    def test_3_points_strictly_ascend_over_the_states_that_have_them(self):
+        self.classes["vehicle"]["states"][2]["points"] = 12  # equal to shot_up
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.vehicle.burning: points 12 must be above the previous threshold 12"])
+
+    def test_3_a_state_without_points_does_not_break_the_order(self):
+        # vehicle: parked, shot_up 12, burning 60, husk (no points), flipped, crushed: the repository is clean
+        self.assertNotIn("points", self.classes["vehicle"]["states"][3])
+        self.assertEqual(self.check(), [])
+
+    def test_3_crush_and_flip_name_a_later_state_of_the_class(self):
+        self.classes["vehicle"]["crush"] = "parked"
+        self.classes["vehicle"]["flip"] = "holed"
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.vehicle.crush: 'parked' must be a state of vehicle after state 0",
+            f"{self.W}.classes.vehicle.flip: 'holed' must be a state of vehicle after state 0"])
+
+    def test_3_then_names_a_state_after_its_own(self):
+        self.classes["vehicle"]["states"][2]["then"] = "shot_up"
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.vehicle.burning.then: 'shot_up' must be a state of vehicle after 'burning'"])
+
+    def test_3_then_naming_no_state_is_reported(self):
+        self.classes["vehicle"]["states"][2]["then"] = "ash"
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.vehicle.burning.then: 'ash' must be a state of vehicle after 'burning'"])
+
+    def test_4_flip_is_only_for_vehicle(self):
+        self.classes["shed"]["flip"] = "flattened"
+        self.assertEqual(self.check(), [f"{self.W}.classes.shed: flip is only for vehicle"])
+
+    def test_4_every_prop_class_and_forest_has_a_crush(self):
+        for name in ("vehicle", "shed", "pile", "bales", "forest"):
+            with self.subTest(name):
+                saved = self.classes[name].pop("crush")
+                self.assertEqual(self.check(), [f"{self.W}.classes.{name}: needs a crush state"])
+                self.classes[name]["crush"] = saved
+
+    def test_4_lines_and_ground_need_no_crush(self):
+        for name in ("fence", "hedge", "wall", "ground"):
+            self.assertNotIn("crush", self.classes[name])
+        self.assertEqual(self.check(), [])
+
+    def test_5_a_row_may_not_block_what_the_base_row_passes(self):
+        # one case per base table: props.json (vehicle foot), features.csv (hedge tracked), terrain.csv (forest foot)
+        self.classes["vehicle"]["states"][3]["row"]["mult_foot"] = 0
+        self.classes["hedge"]["states"][1]["row"]["mult_tracked"] = 0
+        self.classes["forest"]["states"][2]["row"]["mult_foot"] = 0
+        self.assertEqual(self.check(), [
+            f"{self.W}.classes.vehicle.husk.row.mult_foot: 0 blocks a class that is passable "
+            f"({self.props['props']['vehicle']['mult_foot']}) as built (passability never shrinks)",
+            f"{self.W}.classes.hedge.thinned.row.mult_tracked: 0 blocks a class that is passable "
+            f"({self.features['hedge']['mult_tracked']}) as built (passability never shrinks)",
+            f"{self.W}.classes.forest.felled.row.mult_foot: 0 blocks a class that is passable "
+            f"({self.terrain['forest']['mult_foot']}) as built (passability never shrinks)"])
+
+    def test_5_a_blocked_base_row_may_open(self):
+        # shed and vehicle wheeled are 0 in props.json: a state that passes them is not a shrink
+        self.assertEqual(self.props["props"]["shed"]["mult_foot"], 0)
+        self.assertGreater(self.classes["shed"]["states"][2]["row"]["mult_foot"], 0)
+        self.assertEqual(self.check(), [])
+
+    def test_5_a_missing_table_skips_its_classes(self):
+        self.classes["forest"]["states"][2]["row"]["mult_foot"] = 0
+        self.classes["vehicle"]["states"][3]["row"]["mult_foot"] = 0
+        self.assertEqual(self.check(terrain=False), [
+            f"{self.W}.classes.vehicle.husk.row.mult_foot: 0 blocks a class that is passable "
+            f"({self.props['props']['vehicle']['mult_foot']}) as built (passability never shrinks)"])
+        self.assertEqual(len(self.check(props=False)), 1)  # forest only (props unknown: vehicle skipped)
+
+    def test_6_holed_state_is_a_building_damage_state_below_4(self):
+        for bad in (4, -1):
+            with self.subTest(bad):
+                self.classes["building"]["holed_state"] = bad
+                self.assertEqual(self.check(), [
+                    f"{self.W}.classes.building.holed_state {bad} must be a building_damage state below 4"])
+        self.classes["building"]["holed_state"] = 3
+        self.assertEqual(self.check(), [])
+
+    # Check 7: a square 20 m x 20 m building (10 x 10 cells, 36 facade cells, 18 in each half) with a 19-man
+    # state-3 capacity; and a 10 m x 40 m one (5 x 20 cells, 46 facade cells, split on x with the middle column
+    # in neither half: 24 outside each half; split on y it would be 23).
+    GARRISON = {"max_floors": 2, "floor_height_m": 3.5, "max_capacity": 19, "m2_per_soldier": 10}
+
+    def halves_doc(self, max_capacity):
+        return {"garrison": {**self.GARRISON, "max_capacity": max_capacity},
+                "building_damage": {"states": [{}, {}, {}, {"floors_lost": 0, "capacity_pct": 100}]}}
+
+    def one_building(self, w_m, h_m, height_m=3.5):
+        return {"size_m": 100, "default_terrain": "open", "terrain": [], "features": [{"id": "b", "type": "building", "height_m": height_m,
+                                             "polygon": [[0, 0], [w_m, 0], [w_m, h_m], [0, h_m]]}]}
+
+    def test_7_halves_square_building(self):
+        m = self.one_building(20, 20)
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.halves_doc(18)), [])
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.halves_doc(19)), [
+            "maps/t/map.json: building 'b': 18 facade cells outside the low half < state-3 capacity 19 "
+            "(the half that falls must leave room)",
+            "maps/t/map.json: building 'b': 18 facade cells outside the high half < state-3 capacity 19 "
+            "(the half that falls must leave room)"])
+
+    def test_7_halves_split_across_the_long_side_and_skip_the_middle(self):
+        m = self.one_building(10, 40)
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.halves_doc(24)), [])
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.halves_doc(25)), [
+            "maps/t/map.json: building 'b': 24 facade cells outside the low half < state-3 capacity 25 "
+            "(the half that falls must leave room)",
+            "maps/t/map.json: building 'b': 24 facade cells outside the high half < state-3 capacity 25 "
+            "(the half that falls must leave room)"])
+
+    def test_7_state_3_floors_and_capacity_come_from_building_damage(self):
+        m = self.one_building(20, 20, height_m=7)  # two floors: 100 cells x 4 x 2 / 10 = 80 intact
+        doc = self.halves_doc(100)
+        doc["building_damage"]["states"][3]["capacity_pct"] = 40   # no cap: 32 men, above the 18 left
+        self.assertEqual(len(self.mc.destruction_map_errors(m, "t", doc)), 2)
+        doc["building_damage"]["states"][3]["floors_cap"] = 1      # one floor: 16 men
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", doc), [])
+        del doc["building_damage"]["states"][3]["floors_cap"]
+        doc["building_damage"]["states"][3]["floors_lost"] = 1     # floors_lost 1: also one floor
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", doc), [])
+
+    def test_7_repository_map_is_checked_through_main(self):
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["garrison"]["m2_per_soldier"] = 4
+            doc["garrison"]["max_capacity"] = 100
+            doc["building_damage"]["states"][3]["capacity_pct"] = 100
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertTrue(any("state-3 capacity" in line for line in lines), lines)
+
+    # Check 8: map caps, on exact counts either side of the limit.
+    def cap_map(self, polygon_props=0, hedge_cells=0):
+        size = 2 * (self.mc.MAX_LINE_CELLS + 10)
+        features = [{"id": f"p{i}", "type": "shed", "asset": "x", "polygon": [[0, 0], [2, 0], [2, 2], [0, 2]]}
+                    for i in range(polygon_props)]
+        if hedge_cells:
+            features.append({"id": "h", "type": "hedge", "line": [[0, 1], [2 * hedge_cells - 1, 1]]})
+        return {"size_m": size, "default_terrain": "open", "terrain": [], "features": features}
+
+    def test_8_polygon_props_cap(self):
+        n = self.mc.MAX_POLYGON_PROPS
+        self.assertEqual(self.mc.destruction_map_errors(self.cap_map(polygon_props=n), "t", self.doc), [])
+        self.assertEqual(self.mc.destruction_map_errors(self.cap_map(polygon_props=n + 1), "t", self.doc),
+                         [f"maps/t/map.json: {n + 1} polygon props, at most {n}"])
+
+    def test_8_line_cells_cap_counts_the_cells_of_fence_hedge_and_wall(self):
+        n = self.mc.MAX_LINE_CELLS
+        self.assertEqual(self.mc.destruction_map_errors(self.cap_map(hedge_cells=n), "t", self.doc), [])
+        self.assertEqual(self.mc.destruction_map_errors(self.cap_map(hedge_cells=n + 1), "t", self.doc),
+                         [f"maps/t/map.json: {n + 1} fence, hedge and wall cells, at most {n}"])
+
+    def test_8_a_line_prop_is_not_a_polygon_prop(self):
+        m = self.cap_map(polygon_props=self.mc.MAX_POLYGON_PROPS)
+        m["features"].append({"id": "f", "type": "fence", "asset": "x", "line": [[0, 1], [10, 1]]})
+        self.assertEqual(self.mc.destruction_map_errors(m, "t", self.doc), [])
+
+    def test_10_vfx_needs_a_destruction_block(self):
+        vfx = json.loads((validate.DATA / "vfx.json").read_text(encoding="utf-8"))
+        errors = []
+        features = {r["id"] for r in validate.load_rows("features.csv", "features.schema.json", errors)}
+        surfaces = set(validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | features
+        args = (set(self.weapons), surfaces, validate.blast_weapons(self.doc),
+                set(self.doc["smoke"]["sources"]) | set(self.doc["smoke"]["shells"]),
+                {f["id"] for f in json.loads((validate.DATA / "factions.json").read_text(encoding="utf-8"))["factions"]})
+        self.assertEqual(validate.vfx_errors(vfx, *args), [])
+        del vfx["destruction"]
+        self.assertEqual(validate.vfx_errors(vfx, *args), ["vfx.json: no destruction block (destruction.md §16)"])
+
+    def test_main_reports_a_matrix_gap(self):
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            del doc["destruction"]["matrix"]["rifle_556"]
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"  - {self.W}.matrix has no entry for a non-sam weapons.csv id 'rifle_556'", lines)
+
+
 class DuplicateKeys(unittest.TestCase):
     """#434: json.loads keeps the last of two equal keys silently; the validator names each repeat by path."""
 
