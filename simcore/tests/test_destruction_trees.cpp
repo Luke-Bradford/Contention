@@ -1043,13 +1043,13 @@ TEST_CASE("T-TREE-11: a snapshot's tree block is checked: a flag that disagrees,
         return !World::loadSnapshot(r->world->saveSnapshot(), r->config);
     };
     CHECK(bad([](auto& t) { t[0].dir = -1; })); // fallen with no direction
-    CHECK(bad([](auto& t) { t[0].dir = 8; }));
-    CHECK(bad([](auto& t) { t[1].dir = 3; })); // a direction on a tree that stands
+    CHECK(bad([](auto& t) { t[0].dir = 8; }));  // not one of eight
+    CHECK(bad([](auto& t) { t[1].dir = 3; }));  // a direction on a tree that stands
     CHECK(bad([](auto& t) {
         t[0].dir = -1; // fallen, no direction, and no trunk to give it away
         t[0].trunk.clear();
         t[0].cleared = true;
-    }));                                         // not one of eight
+    }));
     CHECK(bad([](auto& t) { t[0].state = 1; })); // a direction before the tree fell
     CHECK(bad([](auto& t) { t[0].state = 9; })); // past the class's states
     CHECK(bad([](auto& t) { t[0].state = -1; }));
