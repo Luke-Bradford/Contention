@@ -1,8 +1,10 @@
 #include "ContentionMapView.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Contention.h"
 #include "ContentionCoords.h"
+#include "ContentionCivilFleet.h"
 #include "ContentionDressing.h"
 #include "ContentionMapMesh.h"
 #include "ContentionProps.h"
@@ -76,8 +78,11 @@ void AContentionMapView::BuildProps()
 	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
 	TStaticArray<TArray<FTransform>, simcore::kFeatureCount> Blocks;
 	int32 Dressed = 0, Grey = 0, Panels = 0;
+	int32 PolygonProps = 0; // World::propState's index: the map's polygon props (all but fences) in file order
+	CarProps.Reset();
 	for (const simcore::MapProp& Prop : Map.props)
 	{
+		const int32 SimProp = Prop.type == simcore::Feature::Fence ? -1 : PolygonProps++;
 		TArray<FIntPoint> Cells;
 		Cells.Reserve(static_cast<int32>(Prop.cells.size()));
 		float LowM = TNumericLimits<float>::Max();
@@ -94,6 +99,35 @@ void AContentionMapView::BuildProps()
 		}
 		const FString Id = UTF8_TO_TCHAR(Prop.id.c_str());
 		const uint32 Hash = ContentionDressing::StableHash(Id, static_cast<uint32>(Plan.Seed));
+		if (bDressed && Prop.type == simcore::Feature::Vehicle && ContentionCivilFleet::IsCarAsset(UTF8_TO_TCHAR(Prop.asset.c_str())))
+		{
+			// A car of the civilian fleet (#628): a body that fits the footprint, in the sim's state for it.
+			const FBox2f Box = ContentionProps::CellBox(Cells);
+			const TConstArrayView<ContentionCivilFleet::FBody> Bodies = ContentionCivilFleet::Bodies();
+			const FVector2f BoxSize = Box.GetSize();
+			const FString Body = Bodies[ContentionCivilFleet::PickBody(Hash, FMath::Max(BoxSize.X, BoxSize.Y))].Id;
+			FCarProp Car;
+			Car.SimProp = SimProp;
+			Car.Body = Body;
+			Car.StartState = Prop.state.empty() ? FString(TEXT("parked")) : FString(UTF8_TO_TCHAR(Prop.state.c_str()));
+			UStaticMesh* Parked = CarMesh(Body, TEXT("parked"));
+			if (Parked)
+			{
+				const FVector Size = Parked->GetBoundingBox().GetSize() / CmPerMetre;
+				const ContentionProps::FPlacement P = ContentionProps::Fit(
+					Box, FVector2f(static_cast<float>(Size.X), static_cast<float>(Size.Y)), Hash, nullptr);
+				Car.Component = NewObject<UStaticMeshComponent>(this);
+				Car.Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Car.Component->SetupAttachment(RootComponent);
+				Car.Component->RegisterComponent();
+				const float CarBaseCm = LowM * CmPerMetre + ContentionMapMesh::GroundLiftCm - SinkCm;
+				Car.Component->SetWorldTransform(FTransform(FRotator(0.f, -P.YawDeg, 0.f), ContentionCoords::ToWorld(P.CentreM, CarBaseCm),
+					FVector(P.Scale)));
+				CarProps.Add(MoveTemp(Car));
+				++Dressed;
+				continue;
+			}
+		}
 		const TArray<UStaticMesh*> Meshes = MeshesFor(UTF8_TO_TCHAR(Prop.asset.c_str()));
 		UStaticMesh* Mesh = Meshes.IsEmpty() ? nullptr : Meshes[Hash % static_cast<uint32>(Meshes.Num())];
 		const float HeightM = static_cast<float>(Data.featureHeightM[Type]);
@@ -187,6 +221,70 @@ void AContentionMapView::BuildProps()
 				->AddInstances(Blocks[Index], false);
 		}
 	}
-	UE_LOG(LogContention, Display, TEXT("Map view: props %d (%d dressed, %d grey), %d fence panels"), static_cast<int32>(Map.props.size()),
-		Dressed, Grey, Panels);
+	SyncProps(); // the cars take their first mesh now: the sim's state, or the map's own
+	UE_LOG(LogContention, Display,
+		TEXT("Map view: props %d (%d dressed, %d of them civilian cars, %d grey), %d fence panels"),
+		static_cast<int32>(Map.props.size()), Dressed, CarProps.Num(), Grey, Panels);
+}
+
+UStaticMesh* AContentionMapView::CarMesh(const FString& Body, const FString& State, FString* Used) const
+{
+	for (const FString& Try : ContentionCivilFleet::StateFallbacks(State))
+	{
+		const FString Id = ContentionCivilFleet::AssetId(Body, Try);
+		if (UStaticMesh* Mesh = Id.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *ContentionCivilFleet::MeshPath(Id), nullptr, LOAD_NoWarn))
+		{
+			if (Used)
+			{
+				*Used = Try;
+			}
+			return Mesh;
+		}
+	}
+	return nullptr;
+}
+
+void AContentionMapView::SyncProps()
+{
+	if (CarProps.IsEmpty())
+	{
+		return;
+	}
+	const UContentionSimSubsystem* Subsystem = SimSubsystem();
+	const simcore::World* World = Subsystem ? Subsystem->GetSim() : nullptr;
+	const simcore::DataTables* Data = Subsystem ? Subsystem->GetData() : nullptr;
+	const simcore::DestructionRules* Rules = Data && Data->combat ? &Data->combat->destruction : nullptr;
+	const std::vector<simcore::DestructionState>* States =
+		Rules && Rules->enabled ? &Rules->cls(simcore::DestructionClass::Vehicle).states : nullptr;
+	for (FCarProp& Car : CarProps)
+	{
+		FString Want = Car.StartState;
+		if (World && States && Car.SimProp >= 0 && static_cast<uint32>(Car.SimProp) < World->propCount())
+		{
+			const int32 State = World->propState(static_cast<uint32>(Car.SimProp));
+			if (State >= 0 && static_cast<size_t>(State) < States->size())
+			{
+				Want = UTF8_TO_TCHAR((*States)[static_cast<size_t>(State)].id.c_str());
+			}
+		}
+		// A state the fleet has no look for keeps what is drawn (and a car with nothing drawn yet shows it parked).
+		FString Fleet = ContentionCivilFleet::FleetState(Want);
+		if (Fleet.IsEmpty())
+		{
+			Fleet = Car.Drawn.IsEmpty() ? FString(TEXT("parked")) : Car.Drawn;
+		}
+		if (Fleet != Car.Drawn && Fleet != Car.Tried && Car.Component)
+		{
+			// Drawn is set only with a mesh; a look with none is tried once (Tried), not loaded again every frame.
+			if (UStaticMesh* Mesh = CarMesh(Car.Body, Fleet))
+			{
+				Car.Component->SetStaticMesh(Mesh);
+				Car.Drawn = Fleet;
+			}
+			else
+			{
+				Car.Tried = Fleet;
+			}
+		}
+	}
 }

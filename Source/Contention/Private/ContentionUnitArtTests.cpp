@@ -41,6 +41,28 @@ bool FContentionUnitArtPathsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtVehicleLookTest, "Contention.Units.VehicleLook",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtVehicleLookTest::RunTest(const FString&)
+{
+	// Which model a vehicle wears (#628): dead beats immobilised beats sound, and the names are the assets
+	// tools/unreal/vehicle_states.py asset_name makes.
+	TestEqual(TEXT("sound"), VehicleLook(false, false), EVehicleLook::Sound);
+	TestEqual(TEXT("immobilised"), VehicleLook(false, true), EVehicleLook::Immobilised);
+	TestEqual(TEXT("dead"), VehicleLook(true, false), EVehicleLook::Wreck);
+	TestEqual(TEXT("dead and immobilised is a wreck"), VehicleLook(true, true), EVehicleLook::Wreck);
+	TestEqual(TEXT("sound hull"), FString(VehicleLookPart(EVehicleLook::Sound, false)), FString(TEXT("Hull")));
+	TestEqual(TEXT("sound turret"), FString(VehicleLookPart(EVehicleLook::Sound, true)), FString(TEXT("Turret")));
+	TestEqual(TEXT("immobilised hull"), FString(VehicleLookPart(EVehicleLook::Immobilised, false)), FString(TEXT("Hull_Damaged")));
+	TestEqual(TEXT("immobilised turret"), FString(VehicleLookPart(EVehicleLook::Immobilised, true)), FString(TEXT("Turret_Damaged")));
+	TestEqual(TEXT("wreck hull"), FString(VehicleLookPart(EVehicleLook::Wreck, false)), FString(TEXT("Hull_Wreck")));
+	TestNull(TEXT("a wreck has no turret of its own"), VehicleLookPart(EVehicleLook::Wreck, true));
+	TestEqual(TEXT("path of an immobilised hull"), VehiclePartPath(TEXT("adc_mbt"), VehicleLookPart(EVehicleLook::Immobilised, false)),
+		FString(TEXT("/Game/Units/Vehicles/SM_adc_mbt_Hull_Damaged.SM_adc_mbt_Hull_Damaged")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSideTintTest, "Contention.Units.SideTint",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

@@ -69,6 +69,21 @@ FString ContentionUnitArt::VehiclePartPath(const FString& UnitId, const TCHAR* P
 					   : ObjectPath(FString::Printf(TEXT("%s/Vehicles"), Root), FString::Printf(TEXT("SM_%s_%s"), *U, Part));
 }
 
+ContentionUnitArt::EVehicleLook ContentionUnitArt::VehicleLook(bool bDead, bool bImmobilised)
+{
+	return bDead ? EVehicleLook::Wreck : bImmobilised ? EVehicleLook::Immobilised : EVehicleLook::Sound;
+}
+
+const TCHAR* ContentionUnitArt::VehicleLookPart(EVehicleLook Look, bool bTurret)
+{
+	switch (Look)
+	{
+	case EVehicleLook::Immobilised: return bTurret ? TEXT("Turret_Damaged") : TEXT("Hull_Damaged");
+	case EVehicleLook::Wreck: return bTurret ? nullptr : TEXT("Hull_Wreck");
+	default: return bTurret ? TEXT("Turret") : TEXT("Hull");
+	}
+}
+
 float ContentionUnitArt::TurretYaw(float Current, float HullYaw, TOptional<float> TargetYaw, float MaxDegrees)
 {
 	return FMath::FixedTurn(Current, TargetYaw.Get(HullYaw), FMath::Max(0.f, MaxDegrees));

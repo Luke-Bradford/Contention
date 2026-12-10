@@ -83,8 +83,23 @@ CONTENTION_API FString RiflePath(const FString& Faction);
 CONTENTION_API FString SoldierMaterialPath(const FString& Faction);
 // The side-tint overlay every model soldier wears (#380): side colour faded in with distance (setup_units.py).
 inline constexpr const TCHAR* SoldierSideTintPath = TEXT("/Game/Units/Materials/M_SoldierSideTint.M_SoldierSideTint");
-// Part is "Hull" or "Turret".
+// Part is "Hull" or "Turret", or a state's part from VehicleLookPart.
 CONTENTION_API FString VehiclePartPath(const FString& UnitId, const TCHAR* Part);
+
+// How a model vehicle is drawn (#628): its sound hull and turret; the immobilised pair (tracks off, the sim's
+// soldierImmobilised); the wreck, which has no turret of its own (its thrown turret is in the hull mesh).
+// tools/unreal/vehicle_states.py (asset_name) makes the assets with these suffixes.
+enum class EVehicleLook : uint8
+{
+	Sound,
+	Immobilised,
+	Wreck,
+};
+// Dead beats immobilised beats sound: a vehicle the sim has killed is a wreck whatever it was.
+CONTENTION_API EVehicleLook VehicleLook(bool bDead, bool bImmobilised);
+// The part name for VehiclePartPath: "Hull", "Hull_Damaged", "Hull_Wreck", "Turret", "Turret_Damaged"; nullptr for a
+// wreck's turret (none).
+CONTENTION_API const TCHAR* VehicleLookPart(EVehicleLook Look, bool bTurret);
 
 // The turret's yaw (world degrees) this frame: toward the target if there is one, else back over the hull's front,
 // turning at most MaxDegrees from Current.
