@@ -165,15 +165,25 @@ FVector2f ClosestOnSpan(FVector2f At, const FSpan& S)
 class FScatterer
 {
 public:
-	FScatterer(const FPlan& InPlan, const FMapLayout& InLayout, const simcore::GameplayGrid& InGrid)
+	FScatterer(const FPlan& InPlan, const FMapLayout& InLayout, const simcore::GameplayGrid& InGrid,
+		const std::vector<simcore::MapTree>* InSimTrees)
 		: Plan(InPlan), Layout(InLayout), Grid(InGrid), W(static_cast<int32>(InGrid.width())), H(static_cast<int32>(InGrid.height()))
 	{
 		Taken.Init(false, W * H);
 		BuildingDistance = Distance([&](int32 X, int32 Y) { return Feat(X, Y) == Feature::Building; }, 3);
+		if (InSimTrees)
+		{
+			for (const simcore::MapTree& T : *InSimTrees)
+			{
+				SimTrees.Add(T);
+				SimAssets.Add(UTF8_TO_TCHAR(T.asset.c_str()));
+			}
+		}
 	}
 
 	FScatter Run()
 	{
+		PlaceSimTrees();
 		for (const FArea& Area : Plan.Areas)
 		{
 			const TArray<FIntPoint> Cells = AreaCells(Area);
@@ -251,8 +261,45 @@ private:
 		Out.NotDrawn.AddUnique(Asset);
 	}
 
+	// The map's lone trees (#641): one instance each at the sim's own point. Their cells are taken first, so nothing else
+	// the plan scatters lands on one. Variant and yaw come from a stream of the tree's id: the same map, the same trees.
+	void PlaceSimTrees()
+	{
+		for (int32 N = 0; N < SimTrees.Num(); ++N)
+		{
+			const simcore::MapTree& T = SimTrees[N];
+			const FString Asset = UTF8_TO_TCHAR(T.asset.c_str());
+			const FDraw* D = DrawFor(Asset);
+			if (!D)
+			{
+				NotDrawn(Asset); // an asset this pass has no mesh for: the sim still has the tree
+				continue;
+			}
+			FRandomStream R(static_cast<int32>(StableHash(UTF8_TO_TCHAR(T.id.c_str()), static_cast<uint32>(Plan.Seed))));
+			FInstance I;
+			I.Asset = Asset;
+			I.Variant = R.RandRange(0, D->Variants - 1);
+			I.Mesh = FName(*FString::Printf(TEXT("%s_%d"), D->Mesh, I.Variant));
+			I.AtM = FVector2f(T.x, T.y);
+			I.YawDeg = R.FRandRange(0.f, 360.f);
+			I.HeightM = T.heightM;
+			I.SimTree = N;
+			Out.Instances.Add(I);
+			Out.Placed.FindOrAdd(Asset)++;
+			const int32 X = FMath::FloorToInt(T.x / CellM), Y = FMath::FloorToInt(T.y / CellM);
+			if (In(X, Y))
+			{
+				Taken[Y * W + X] = true;
+			}
+		}
+	}
+
 	void PlaceItem(const FArea& Area, const FItem& Item, const TArray<FIntPoint>& Cells, const TArray<float>& Depth)
 	{
+		if (SimAssets.Contains(Item.Asset) && Area.Id != TEXT("woods"))
+		{
+			return; // the sim's trees are these (PlaceSimTrees); the woods' own trees stay the plan's
+		}
 		const FDraw* D = DrawFor(Item.Asset);
 		const FString* Class = Plan.AssetClass.Find(Item.Asset);
 		if (!D || (Class && *Class == TEXT("bulky")))
@@ -529,6 +576,11 @@ private:
 		Kept.Reserve(Out.Instances.Num());
 		for (FInstance& I : Out.Instances)
 		{
+			if (I.SimTree >= 0)
+			{
+				Kept.Add(MoveTemp(I)); // the sim's point: the map's generator already kept it clear of the wires (2.6.1)
+				continue;
+			}
 			FVector2f Away;
 			const float Need = Needed(I, I.AtM);
 			const float D = Need > 0.f ? Nearest(I.AtM, Away) : 0.f;
@@ -623,6 +675,8 @@ private:
 	const int32 W;
 	const int32 H;
 	TArray<bool> Taken;
+	TArray<simcore::MapTree> SimTrees; // copied: the map's trees (empty without them)
+	TSet<FString> SimAssets;           // the assets they use
 	TArray<float> BuildingDistance;
 	int32 NextPoleLine = 0;
 	FScatter Out;
@@ -1007,9 +1061,10 @@ bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FStr
 	return true;
 }
 
-FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid)
+FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
+	const std::vector<simcore::MapTree>* SimTrees)
 {
-	return FScatterer(Plan, Layout, Grid).Run();
+	return FScatterer(Plan, Layout, Grid, SimTrees).Run();
 }
 
 TMap<FString, FString> WallAssets(const FPlan& Plan, const FMapLayout& Layout)
