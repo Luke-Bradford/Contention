@@ -841,17 +841,18 @@ constexpr std::pair<std::string_view, DestructionClass> kDestructionClasses[] = 
     {"pile", DestructionClass::Pile},       {"bales", DestructionClass::Bales},
     {"fence", DestructionClass::Fence},     {"hedge", DestructionClass::Hedge},
     {"wall", DestructionClass::Wall},       {"forest", DestructionClass::Forest},
-    {"ground", DestructionClass::Ground},   {"building", DestructionClass::Building}};
+    {"ground", DestructionClass::Ground},   {"building", DestructionClass::Building},
+    {"tree", DestructionClass::Tree}};
 static_assert(std::size(kDestructionClasses) == kDestructionClassCount, "every class needs a spelling");
 
 // The classes whose non-initial rows are grid features (the others: forest and ground rows combine with the
 // cell's terrain; the building has no rows).
 constexpr bool isFeatureClass(DestructionClass c) {
-    return c <= DestructionClass::Wall;
+    return c <= DestructionClass::Wall || c == DestructionClass::Tree; // a tree's rows are its trunk (10)
 }
 // Low features (buildings.md 7.2): props of every type and hedges; a wall is not.
 constexpr bool isLowClass(DestructionClass c) {
-    return c <= DestructionClass::Hedge;
+    return c <= DestructionClass::Hedge || c == DestructionClass::Tree; // a lying trunk is low
 }
 
 void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
@@ -920,8 +921,11 @@ void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
                 if (!known) r.fail(path, "unknown class '" + member.first + "'");
             }
             std::array<std::int32_t, kDestructionClassCount> pts{};
-            for (const auto& [name, cls] : kDestructionClasses)
+            for (const auto& [name, cls] : kDestructionClasses) {
+                // The `tree` column is optional (#617): a row without it gives trees no points.
+                if (cls == DestructionClass::Tree && !row.find(name)) continue;
                 pts[static_cast<std::size_t>(cls)] = bounded(row, name, path, 0, out.maxPoints);
+            }
             out.matrix.emplace_back(id, pts);
         }
     }
@@ -935,6 +939,7 @@ void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
     }
     std::int32_t slots = 0;
     for (const auto& [name, cls] : kDestructionClasses) {
+        if (cls == DestructionClass::Tree && !cl->find(name)) continue; // optional (#617): no trees that fall
         const JsonValue* cv = r.object(*cl, name, "destruction.classes");
         if (!cv) continue;
         const std::string path = JsonReader::join("destruction.classes", name);
@@ -1126,6 +1131,18 @@ void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
         }
         if (cr.flip >= 0 && cls != DestructionClass::Vehicle)
             r.fail(JsonReader::join(path, "flip"), "vehicle only");
+        if (cls == DestructionClass::Tree) {
+            // destruction.md 10: `snapped` (the top half falls) and `felled` (the whole tree falls) are the
+            // two states with a trunk row; a crusher gives `crush`. The class needs both, in that order.
+            for (std::size_t k = 0; k < cr.states.size(); ++k) {
+                if (cr.states[k].id == "snapped") out.treeSnapped = std::int32_t(k);
+                if (cr.states[k].id == "felled") out.treeFelled = std::int32_t(k);
+            }
+            const auto rowOf = [&](std::int32_t k) { return k > 0 && cr.states[std::size_t(k)].slot >= 0; };
+            if (!(rowOf(out.treeSnapped) && rowOf(out.treeFelled) && out.treeSnapped < out.treeFelled))
+                r.fail(path, "needs states 'snapped' then 'felled', each with a trunk row");
+            if (cr.crush < 0) r.fail(path, "needs a crush state ('felled')");
+        }
     }
     out.slotsUsed = slots;
 }
@@ -2442,12 +2459,17 @@ std::uint64_t DataTables::contentHash() const {
                 h.add(k);
             }
             h.add(static_cast<std::uint64_t>(ds.matrix.size()));
+            // The `tree` column and class (#617) are hashed only when the class is there, so tables without
+            // them (hand-built, older data) hash exactly as they did before.
+            const bool trees = ds.treeSnapped >= 0;
             for (const auto& [id, pts] : ds.matrix) {
                 hashString(h, id);
-                for (const std::int32_t v : pts)
-                    h.add(v);
+                for (std::size_t c = 0; c < pts.size(); ++c)
+                    if (trees || c != static_cast<std::size_t>(DestructionClass::Tree)) h.add(pts[c]);
             }
-            for (const DestructionClassRules& cr : ds.classes) {
+            for (std::size_t c = 0; c < ds.classes.size(); ++c) {
+                if (!trees && c == static_cast<std::size_t>(DestructionClass::Tree)) continue;
+                const DestructionClassRules& cr = ds.classes[c];
                 h.add(cr.flip);
                 h.add(cr.crush);
                 h.add(cr.crushHalfCells);

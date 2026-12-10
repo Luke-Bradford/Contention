@@ -216,7 +216,8 @@ TEST_CASE("T-DESTR-1: the destruction block loads, and each bad shape fails nami
     CHECK(car.crush == 5);
     CHECK(car.states[1].slot == -1); // shot_up is as parked: no row of its own
     CHECK(car.states[2].slot >= 0);
-    CHECK(ds.slotsUsed == 13); // 4 vehicle + 2 shed + 1 pile + 2 bales + 2 hedge + 2 wall rows
+    CHECK(ds.slotsUsed ==
+          15); // 4 vehicle + 2 shed + 1 pile + 2 bales + 2 hedge + 2 wall + 2 tree (trunk) rows
     CHECK(rules().featureSight(destructionFeature(std::size_t(car.states[3].slot))).cover ==
           CoverClass::Heavy);
 
@@ -247,8 +248,8 @@ TEST_CASE("T-DESTR-1: the destruction block loads, and each bad shape fails nami
                "\"rifle_556\":         {\"vehicle\": 1,"),
           "destruction.matrix.rifle_556: missing 'shed'");
     fails(swap("\"rifle_556\":         {\"vehicle\": 1,",
-               "\"rifle_556\":         {\"tree\": 1, \"vehicle\": 1,"),
-          "destruction.matrix.rifle_556: unknown class 'tree'");
+               "\"rifle_556\":         {\"grass\": 1, \"vehicle\": 1,"),
+          "destruction.matrix.rifle_556: unknown class 'grass'");
     // A threshold that does not rise.
     fails(swap("{\"id\": \"burning\", \"points\": 60, \"lasts_s\": 120",
                "{\"id\": \"burning\", \"points\": 12, \"lasts_s\": 120"),
@@ -261,8 +262,8 @@ TEST_CASE("T-DESTR-1: the destruction block loads, and each bad shape fails nami
     fails(swap("\"lasts_s\": 120, \"then\": \"husk\",", "\"lasts_s\": 120,"), "needs a 'then' state");
     fails(swap("\"lasts_s\": 120, \"then\": \"husk\",", "\"then\": \"husk\","), "'then' needs lasts_s");
     // An unknown class.
-    fails(swap("\"classes\": {", "\"classes\": {\"tree\": {\"states\": []},"),
-          "destruction.classes: unknown class 'tree'");
+    fails(swap("\"classes\": {", "\"classes\": {\"grass\": {\"states\": []},"),
+          "destruction.classes: unknown class 'grass'");
     // A splash_cells key that is not an HE weapon.
     fails(swap("\"mortar_81\": 0, \"mortar_120\": 1,", "\"rifle_556\": 0, \"mortar_120\": 1,"),
           "destruction.splash_cells.rifle_556");

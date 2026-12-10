@@ -146,6 +146,31 @@
           }
         ]
       }
+    },
+    "trees": {
+      "type": "array",
+      "description": "Lone trees (destruction.md 10, #617): the trees the sim knows, outside the woods (avenue, yard, orchard, churchyard, lone). File order = the sim's tree index. A tree stands on a cell with no feature (the validator checks it: not a building, prop, wall, hedge or fence cell, nor water, road, track or forest). The dressing draws these trees instead of choosing its own.",
+      "maxItems": 1024,
+      "items": {
+        "type": "object",
+        "required": ["id", "at", "height_m", "asset"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"$ref": "#/$defs/id", "description": "Unique among the map's trees, and not the id of any terrain, relief or feature entry (validator check)."},
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {"type": "number", "minimum": 0},
+              {"type": "number", "minimum": 0}
+            ],
+            "items": false,
+            "minItems": 2,
+            "description": "[x, y] in metres, decimals allowed (at most 2); each must be < size_m (validator check). The cell it stands in is floor(x / 2), floor(y / 2)."
+          },
+          "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Tree height: a snapped tree's trunk is half of it long, a felled tree's all of it. Inside the asset's height_m range in dressing.json (validator check)."},
+          "asset": {"$ref": "#/$defs/id", "description": "A key of the map's dressing.json assets that has crown_radius_m (validator check). What is drawn there; the sim never reads it."}
+        }
+      }
     }
   }
 }

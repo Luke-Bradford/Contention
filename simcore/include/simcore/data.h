@@ -484,8 +484,9 @@ enum class DestructionClass : std::uint8_t {
     Forest = 7,
     Ground = 8,
     Building = 9,
+    Tree = 10, // lone trees (destruction.md 10, #617): the matrix column and the trunk rows
 };
-inline constexpr std::size_t kDestructionClassCount = 10;
+inline constexpr std::size_t kDestructionClassCount = 11;
 // The class of a polygon prop's type (Vehicle, Shed, Pile or Bales; anything else maps to Vehicle).
 constexpr DestructionClass destructionClassOf(Feature f) {
     switch (f) {
@@ -550,7 +551,10 @@ struct DestructionRules {
     std::vector<std::pair<std::string, std::array<std::int32_t, kDestructionClassCount>>> matrix;
     std::array<DestructionClassRules, kDestructionClassCount> classes;
     std::int32_t faceHoledPoints = 0, holedState = 0; // classes.building (8.2): read by #614
-    std::int32_t slotsUsed = 0;                       // feature slots allocated
+    // classes.tree (10, #617): the state indexes of `snapped` (the top half falls) and `felled` (the whole
+    // tree falls); -1 when the class is absent (tables without it have no trees that fall).
+    std::int32_t treeSnapped = -1, treeFelled = -1;
+    std::int32_t slotsUsed = 0; // feature slots allocated
 
     const DestructionClassRules& cls(DestructionClass c) const {
         return classes[static_cast<std::size_t>(c)];

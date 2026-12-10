@@ -1089,6 +1089,12 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 1000
+              },
+              "tree": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "Lone trees (destruction.md 10, #617): points per impact to a tree in cell(I), half within splash_cells. Optional: a row without it gives trees no points."
               }
             }
           }
@@ -1363,6 +1369,10 @@
                   "description": "A slot on a holed face reads building_damage.states[max(state, this)] cover and he_inside."
                 }
               }
+            },
+            "tree": {
+              "$ref": "#/$defs/destructionProp",
+              "description": "Lone trees (destruction.md 10, #617). Optional (tables without it have trees that do not fall). The sim needs states 'snapped' then 'felled', each with the trunk row (the one row allowed to stop wheels on a passable cell), and a crush state ('felled'); the validator also needs foot and tracked above 0."
             }
           }
         }

@@ -424,7 +424,8 @@ int main(int argc, char** argv) {
                                   .victory = victory,
                                   .sides = scenario ? &scenario->sides : nullptr,
                                   .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
-                                  .props = loadedMap.map ? &loadedMap.map->props : nullptr};
+                                  .props = loadedMap.map ? &loadedMap.map->props : nullptr,
+                                  .trees = loadedMap.map ? &loadedMap.map->trees : nullptr};
     // #96: a config the World refuses (data tables that passed the loader cannot cause one today).
     if (const std::string why = worldConfigError(worldConfig); !why.empty()) {
         std::fprintf(stderr, "cannot build the world: %s\n", why.c_str());
@@ -461,7 +462,8 @@ int main(int argc, char** argv) {
             w,
             {.seed = seed, .squads = squads, .size = size, .ticks = ticks, .mapSizeM = map, .data = tables});
     }
-    std::size_t propChanges = 0; // #612: PropDamaged events
+    std::size_t propChanges = 0;                   // #612: PropDamaged events
+    std::size_t treeChanges = 0, treesCleared = 0; // #617: TreeDamaged, TreeCleared events
     // #613: CellDamaged events by class: lines (fence, hedge, wall), forest, craters (ground, shown ones).
     std::size_t lineChanges = 0, forestChanges = 0, craterChanges = 0;
     std::size_t shots = 0, hits = 0, kills = 0, coverHits = 0, stateChanges = 0, captured = 0,
@@ -639,6 +641,8 @@ int main(int argc, char** argv) {
             kills += e.type == CombatEventType::Kill;
             coverHits += e.type == CombatEventType::CoverHit;
             propChanges += e.type == CombatEventType::PropDamaged;
+            treeChanges += e.type == CombatEventType::TreeDamaged;
+            treesCleared += e.type == CombatEventType::TreeCleared;
             if (e.type == CombatEventType::CellDamaged) {
                 lineChanges += e.cellClass == DestructionClass::Fence ||
                                e.cellClass == DestructionClass::Hedge ||
@@ -845,6 +849,15 @@ int main(int argc, char** argv) {
     if (!w.cellDamages().empty())
         std::printf("cells damaged %zu line changes %zu forest changes %zu craters %zu\n",
                     w.cellDamages().size(), lineChanges, forestChanges, craterChanges);
+    // Lone trees (#617, destruction.md 13): only when a tree changed state, the changes, the trunks cleared
+    // and each damaged tree as index:points:state:direction.
+    if (treeChanges > 0) {
+        std::printf("trees state changes %zu cleared %zu damaged", treeChanges, treesCleared);
+        for (std::uint32_t t = 0; t < w.treeCount(); ++t)
+            if (w.treeState(t) > 0)
+                std::printf(" %u:%d:%d:%d", t, w.treePoints(t), w.treeState(t), w.treeFallDir(t));
+        std::printf("\n");
+    }
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);
     return 0;

@@ -111,3 +111,6 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 24. Unreal: swapping a static mesh on a component that already has override MIDs calls `EmptyOverrideMaterials()`
     first, or the new mesh wears the old materials (#637). A test that edits a schema in a data copy clears
     `validate.load_schema`'s cache before and after (#639).
+25. A presenter that reads a sim accessor: grep the sim's construction site to confirm that input (e.g. `.buildings`)
+    is passed in, not only that the accessor exists (#624). A validator test for an optional key passes with the key
+    present or absent, never asserting it is missing; run it against the data lane's worktree before merging (#642).

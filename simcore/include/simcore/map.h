@@ -61,6 +61,18 @@ struct MapProp {
     std::vector<CellXY> cells;
 };
 
+// A lone tree (#617, destruction.md 10): a point in metres (decimals allowed: the dressing's jitter), its
+// height and the dressing asset that draws it. `height_m` sets the length of its trunk when it falls; the
+// asset is stored for drawing and never read by the sim. File order = the World's tree index.
+struct MapTree {
+    std::string id;
+    Scalar x = 0, y = 0; // metres, x east, y north; 0 <= x, y < size_m
+    Scalar heightM = 0;  // above 0, at most kMaxTreeHeightM
+    std::string asset;
+};
+inline constexpr std::size_t kMaxMapTrees = 1024;
+inline constexpr double kMaxTreeHeightM = 60;
+
 struct LoadedMap {
     std::string id;
     std::string name;
@@ -68,6 +80,7 @@ struct LoadedMap {
     GameplayGrid grid;       // terrain, heights, features and cost layers, ready for WorldConfig::grid
     std::vector<MapBuilding> buildings; // file order
     std::vector<MapProp> props;         // file order (#274)
+    std::vector<MapTree> trees;         // file order (#617); the optional top-level "trees" array
 };
 
 struct MapLoadResult {

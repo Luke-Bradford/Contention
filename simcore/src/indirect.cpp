@@ -326,6 +326,7 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
     const CellXY atCell = cellOf(at);
     addPropImpact(weapon, w, at); // destruction.md 3.3: the props near the burst (no draw)
     addCellImpact(weapon, at);    // and the cells: lines, woods, ground (#613)
+    addTreeImpact(weapon, at);    // and the lone trees (#617)
     // destruction.md 3.3: the building takes matrix[W].building, and the face nearest I gets the same (8.1).
     if (damageOn())
         if (const std::optional<std::uint32_t> b = buildingAt(atCell))

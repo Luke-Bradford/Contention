@@ -162,6 +162,32 @@ class Reader {
         return MapPoint{*x, *y};
     }
 
+    // One [x, y] point in metres as numbers (decimals allowed) with 0 <= x, y < limit; double-precision,
+    // narrowed to Scalar by the caller.
+    std::optional<std::pair<double, double>> metrePoint(const JsonValue& p, const std::string& at,
+                                                        std::int64_t limit) {
+        if (p.kind != JsonValue::Kind::Array || p.items.size() != 2) {
+            fail(at, "must be an [x, y] pair");
+            return std::nullopt;
+        }
+        double v[2] = {0, 0};
+        for (std::size_t k = 0; k < 2; ++k) {
+            const JsonValue& c = p.items[k];
+            bool ok = false;
+            if (c.kind == JsonValue::Kind::Number) {
+                const auto& t = c.text;
+                const auto [ptr, ec] = std::from_chars(t.data(), t.data() + t.size(), v[k]);
+                ok = ec == std::errc{} && ptr == t.data() + t.size() && std::isfinite(v[k]) && v[k] >= 0 &&
+                     v[k] < double(limit);
+            }
+            if (!ok) {
+                fail(at, "must lie in [0, " + std::to_string(limit) + ") as numbers");
+                return std::nullopt;
+            }
+        }
+        return std::pair<double, double>{v[0], v[1]};
+    }
+
   private:
     std::string_view file_;
     std::vector<std::string>& errors_;
@@ -524,6 +550,38 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
                 continue;
             }
             features.push_back(std::move(f));
+        }
+    }
+    // Lone trees (#617, destruction.md 10): the optional top-level "trees" array. Shape and range only: which
+    // cells may hold a tree is the validator's check (tools/data/map_checks.py tree_map_errors).
+    if (const JsonValue* arr = doc->find("trees")) {
+        if (arr->kind != JsonValue::Kind::Array) {
+            r.fail("trees", "must be an array");
+        } else if (arr->items.size() > kMaxMapTrees) {
+            r.fail("trees", "has more than " + std::to_string(kMaxMapTrees) + " entries");
+        } else {
+            for (std::size_t i = 0; i < arr->items.size(); ++i) {
+                const JsonValue& e = arr->items[i];
+                const std::string path = Reader::index("trees", i);
+                if (e.kind != JsonValue::Kind::Object) {
+                    r.fail(path, "must be an object");
+                    continue;
+                }
+                MapTree t;
+                if (auto v = r.string(e, "id", path)) {
+                    t.id = *v;
+                    for (const MapTree& other : map.trees)
+                        if (other.id == t.id) r.fail(Reader::join(path, "id"), "'" + t.id + "' listed twice");
+                }
+                if (auto v = r.string(e, "asset", path)) t.asset = *v;
+                if (auto h = r.positive(e, "height_m", path, kMaxTreeHeightM)) t.heightM = Scalar(*h);
+                if (const JsonValue* at = r.member(e, "at", path))
+                    if (const auto xy = r.metrePoint(*at, Reader::join(path, "at"), limit)) {
+                        t.x = Scalar(xy->first);
+                        t.y = Scalar(xy->second);
+                    }
+                map.trees.push_back(std::move(t));
+            }
         }
     }
     if (!out.errors.empty()) return out;

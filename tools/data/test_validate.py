@@ -2628,7 +2628,8 @@ class Destruction(unittest.TestCase):
             "crush": "felled"}
 
     def test_10_tree_class_is_optional_and_accepted(self):
-        self.assertNotIn("tree", self.classes)
+        self.classes.pop("tree", None)  # the shipped class (#617) or none: the check must accept either
+        self.assertEqual(self.check(), [])
         self.classes["tree"] = copy.deepcopy(self.TREE)
         self.assertEqual(self.check(), [])
 
@@ -2672,7 +2673,7 @@ class Trees(unittest.TestCase):
     def test_valid_trees_are_clean(self):
         self.assertEqual(self.check(), [])
 
-    def test_repository_map_has_no_trees_yet_and_is_clean(self):
+    def test_repository_map_is_clean(self):
         m = json.loads((validate.DATA / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
         self.assertEqual(self.mc.tree_map_errors(m, "greybox_01", self.dressing), [])
 
@@ -2751,6 +2752,7 @@ class Trees(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("  - maps/greybox_01/map.json: tree 'lone_1': asset 'nope' is not a tree asset of "
                       "dressing.json (needs crown_radius_m)", lines)
+
 
 class DuplicateKeys(unittest.TestCase):
     """#434: json.loads keeps the last of two equal keys silently; the validator names each repeat by path."""

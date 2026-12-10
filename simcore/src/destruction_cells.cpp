@@ -134,7 +134,11 @@ void World::settleCell(CellXY c) {
     if (cellsOn_ && cellLine_[at] != kNoLine) {
         const auto cls = static_cast<DestructionClass>(cellLine_[at]);
         const CellDamage* e = findCell(at, cls);
-        grid.setFeature(x, y, lineFeature(cls, e ? e->state : 0));
+        // A gone line cell may have a felled tree's trunk on it (#617: the walk stops at a feature, and a
+        // gone cell has none): the trunk's row stays until it is cleared, then the cell reads its terrain
+        // again.
+        const bool trunk = !trunkOwner_.empty() && trunkOwner_[at] != kNoTree;
+        grid.setFeature(x, y, trunk ? trunkFeature(trunkOwner_[at]) : lineFeature(cls, e ? e->state : 0));
     }
     if (cellsOn_ && !cellDamage_.empty()) {
         if (grid.terrainAt(x, y) == TerrainClass::Forest) {
