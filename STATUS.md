@@ -11,17 +11,18 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 ## Now
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
-| sim | (idle: no M5 role:sim issue left) | | #564 vehicles avoiding each other, #571 flank-draw rule (Post-slice) |
-| unreal | (idle) | place Codex round 11 (ash on burnt cars, clutter kit, puddle shapes), then M5 role:unreal | #209 (needs #234); look-dev street waits for the PO's look |
+| sim | #613 destruction B: walls, hedges, fences, woods, craters | #614 building faces and the fallen half, #617 lone trees | #564 vehicles avoiding each other, #571 flank-draw rule (Post-slice) |
+| unreal | #297 building damage states shown in battle | place the civilian fleet and army vehicles (Codex 12), then #615, #616 destruction presentation | #209 (needs #234); look-dev street waits for the PO's look |
 | design | (idle: no M5 role:design issue left) | | #570 broken-squad docs as built (Post-slice) |
-| art | Codex round 11: ash and soot on burnt cars, clutter kit, irregular puddle masks | smoke plume (VFX), roof over the torn corner | #558 facade family, #562 base z | asset method: Codex builds, Claude lanes integrate (below); PR #509 |
-| lead | #603 STATUS and review lessons after art rounds 9-10 | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue (re-reviews after branch updates, below) |
+| art | Codex run 13: eight army vehicles with parts kits and scanned layers | soldiers to the bar (plan in run 12-army), civilian parts kits | #558 facade family, #562 base z | asset method: Codex builds, Claude lanes integrate (below); PR #509 |
+| lead | #625 this update; #622 validator check 9 (running) | review-gate flake (approving review with no Verdict heading failed `review` once) | #470: no merge queue (re-reviews after branch updates, below) |
 
 Merged 2026-12-09 (lanes): #513 (#95), #515 (#212), #516/#521/#524 (#462 material, #507 exposure: 59 stacked post-process volumes, #485), #522 (#96), #523 (#506 slice roster), #526 (#518), #527 (#496), #528 (#512), #531 (#517), #532 (#97), #536 (#530 mortars vs MBT roofs), #537 (#519), #538 (#462 ground), #540 (#98), #544 (#462 grass, road water), #546 (#545), #552 (#161), #553 (#151 vehicle damage shown), #554 (#541 barriers, yard wall, fences), #555 (#539 docs), #559 (#550 `play.ps1 -Street`), #560 (#547, #162), #561 (#548), #565 (Part of #557 ground), #567 (#566 lead), #568 (#563 vehicle docs), #569 (#121 broken squads, rule B), #572 (#539: slice ADC 50.5% on 1,800 seeds, inside the band, no lever), #575 (#388 missiles), #577 (#425 sight ring eye), #578 (#450 breach order UI).
 
 Merged 2026-12-09/10 overnight (lanes, look-dev street #462): #582 (#574 rubble kit), #584 (#583 damaged bays, cones), #586 (#573 winter trees), #587 (#585 whole-block damage), #589 (#588 burnt corner, dark debris, roof damage), #591 (#590 craters, clutter, ruts). Game camera 102 fps uncapped, close 80 fps after #591. Filed for later: #581 breach-gap rubble (Post-slice).
 
 Merged 2026-12-10 (lanes, look-dev street #462): #595 (#592 yard ground from use and damage), #597 (#596 tree halos, crater colour, flecks), #598 (#543 car family, #542 poles and cables), #601 (#600 wet ground, puddles, road sheen), #602 (#599 burnt cars in rust, scorch, 34 m debris field). #601's full rebuild lost the brick house's round-7 roof (two models shared one asset id); #602 fixed it and made the rebuild check compare each actor's model. Game camera 96.7 fps, close 78.7 after #602.
+Then #607 (#605 smoke plume), #608 (#606 Codex round 11: ash wrecks, 1,773 clutter pieces, puddle stamps; frame time fell to 82.5 / 72.0), #621 (#609: the cost was 143 non-Nanite trees and their shadows; trees now Nanite, `r.TSR.History.ScreenPercentage=100` and `r.Shadow.Virtual.SMRT.RayCountDirectional=4` in DefaultEngine.ini; game camera 100-105 fps, close 88-91; puddles read as water). Destruction: #619 (#610 design: a weapon x scenery damage matrix in `combat_rules.json`, `docs/design/destruction.md`), #620 (#611 validator), #623 (#612 sim: prop states, struck rounds, blasts, crushing; 12 reference hashes moved, see `docs/determinism-runs.md`). Lead: #604 (#603).
 
 **Art pipeline (2026-12-09).** The PO's verdict on the look-dev street: it "still looks like a game from late 90s"; the cause is the self-built assets, not the renderer.
 - **Bake-off.** One brief, two contestants (Codex on the PO's ChatGPT quota, Claude on Sonnet), judged blind by Opus. Codex won both assets (31-21, 35-25 of 50) and was faster (30 min against 43).
@@ -37,7 +38,10 @@ Merged 2026-12-10 (lanes, look-dev street #462): #595 (#592 yard ground from use
 - **Round 3:** photo-matched passes against real reference packs (process in `D:\build\art-process\REFERENCE-MATCH.md`). The car got close; the buildings were far too mild. At 150 m, shape, damage severity, rubble volume and contrast matter; the texture source made almost no difference.
 - **Round 4:** rubble kit (#574) and `gutted` / `collapsed` facade states, 33 GLBs, 1 h 18 min. Heaps and gutted floors now read at 150 m. Still milder than the concept (one bay, roofline intact); the collapsed state (74k triangles) and the large heap (40k) are over budget, so the integration lane measures frame time.
 - **Rounds 5-8:** winter trees (#573), damage states for the nine-storey block (#585), burn, dark debris and roof damage (#588), craters, yard clutter and ruts (#590): 247k-864k tokens each, each placed by an Unreal lane on Sonnet. Rounds 9-10: car family and poles (618k tokens, over its 400k cap), burnt cars in rust and the wide debris field (262k). Codex checks debris brightness against the reference photos (rubble median luma 83, photo 82). The progress is on the look-check page.
-- **Open:** burnt cars need ash with the rust, sparse clutter, long regular puddles (round 11 running); no smoke plume; the roof over the torn corner; yards blue-grey at 5 m.
+- **Round 11** (222k tokens): ash on burnt cars, clutter kit, puddle stamps, all placed (#608).
+- **Run 12** (PO 2026-12-10 asked for variety and polish in one go): civilian fleet of nine bodies in seven states each (parked, abandoned, shot up, burnt, husk, crushed, flipped; 276k + 229k for a fix pass) and the eight slice army vehicles in three states (363k + 218k). Built in Blender; Unreal placement follows #297.
+- **Realism A/B and form research** (PO: "should look realistic"; 271k + 207k): judging in an outdoor overcast scene is the largest lever, CC0 scanned material layers next; high-to-low baking helps close up only; generated masks and higher model effort barely move it. The remaining gap is form: part density (stowage, hatches, fittings). Standard now: photo-matched blockout, per-family parts kits, scanned layers, outdoor acceptance (`D:\build\art-process\LESSONS.md` 11-12). Run 13 applies it to the army.
+- **Open:** crushed cars ripple like fabric; soldiers still a first pass; the roof over the torn corner; TSR 1x and 4 shadow rays may soften thin twigs (not yet compared).
 - **PO feedback (evening):**
   - the car is basic;
   - the game needs many facades and cars, from new to husk;
@@ -57,6 +61,15 @@ Merged 2026-12-10 (lanes, look-dev street #462): #595 (#592 yard ground from use
 2026-12-09: 32 PRs, 113 review rounds, **median 3**, max 12, 11 above 3. But only 23 rounds asked for changes (median 0; 19 of 32 PRs were never asked to change anything): the rest are fresh APPROVEs after `main` moved and the branch was updated (strict up-to-date rule, no merge queue, #470). Code quality is not the bottleneck; the update churn is.
 Target: median 1, none above 3.
 Rule and checklist: `docs/review-lessons.md` (from #474).
+
+## PO direction (2026-12-10)
+1. **Everything reacts to fire.** "Can't have a war game with indestructible terrain... Everything needs to react
+   and show damage. Might want to take out a building that is fortified or providing cover." Destruction is slice
+   scope: #610 design, #612-#617 build. Rules are sim data; the picture swaps prebuilt states; physics only for
+   capped cosmetic debris.
+2. **Variety and polish in one delivery**, not small iterations: vehicle families in every state; the armies to the
+   same bar as the street. Breadth for asset families is open again for the slice.
+3. **Look page** shows the latest frame per asset type only (no history).
 
 ## PO direction (2026-12-08 evening)
 1. **Depth before breadth.** "Looks like an N64 game." #462 takes one ruined street, one soldier, one vehicle
