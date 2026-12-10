@@ -48,6 +48,12 @@ public:
 	// applied. The view follows the sim's list every frame, so a battle loaded with gaps already in it draws them too.
 	int32 GetBreachesApplied() const { return BreachesApplied; }
 
+	// Building damage (#297): the state building `Index` (sim index) is drawn in, -1 if it is not drawn; and its spec.
+	int32 GetBuildingStateDrawn(int32 Index) const;
+	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
+	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
+	void ForceBuildingState(int32 Index, int32 State);
+
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
 	void SyncBreaches();
@@ -57,6 +63,8 @@ private:
 	void BuildFeatures();
 	void BuildProps(); // map props (#307): dressed meshes, or grey blocks and fence panels
 	void BuildBuildings();
+	void DrawBuilding(int32 Index, int32 State); // (re)draws one building in a damage state
+	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
 	void BuildStartZones();
 	bool LoadDressing();     // plan, map layout and materials; false = grey box
 	void BuildWalls();       // also rebuilds them without the cells a charge has opened (GapCells)
@@ -74,7 +82,16 @@ private:
 	UInstancedStaticMeshComponent* NewBlocks(const FLinearColor& Colour);
 
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Ground;
-	UPROPERTY() TObjectPtr<UProceduralMeshComponent> Buildings;
+	// One mesh per map building, redrawn when the sim's state for it changes (#297).
+	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> BuildingMeshes;
+	struct FBuildingDraw
+	{
+		ContentionBuildingMesh::FBuildingSpec Spec; // polygon, floors, look: all but the state, which DrawBuilding sets
+		FString Kind;                               // the map's building kind, for the grey box's colour
+		int32 Drawn = -1;                           // the state the mesh shows
+	};
+	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
+	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame

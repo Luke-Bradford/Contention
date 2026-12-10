@@ -3,6 +3,7 @@
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Contention.h"
+#include "ContentionBattleView.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionMapMesh.h"
@@ -10,6 +11,7 @@
 #include "ContentionSimSubsystem.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
+#include "EngineUtils.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
@@ -239,72 +241,154 @@ void AContentionMapView::BuildBuildings()
 {
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::LoadedMap& Map = *Sim->GetMap();
-	Buildings = NewObject<UProceduralMeshComponent>(this, TEXT("Buildings"));
-	Buildings->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Buildings->SetupAttachment(RootComponent);
-	Buildings->RegisterComponent();
-	int32 Section = 0;
+	const simcore::DataTables& Data = *Sim->GetData();
+	const simcore::World* SimWorld = Sim->GetSim();
+	BuildingDraws.Reset();
+	BuildingMeshes.Reset();
 	TMap<FString, int32> LookCount; // index among buildings of the same look: neighbours differ in colour
 	for (const simcore::MapBuilding& B : Map.buildings)
 	{
+		FBuildingDraw& Draw = BuildingDraws.AddDefaulted_GetRef();
+		BuildingMeshes.Add(nullptr);
 		if (B.polygon.size() < 3)
 		{
 			UE_LOG(LogContention, Warning, TEXT("Map view: building %hs has under 3 points; not drawn"), B.id.c_str());
 			continue;
 		}
-		TArray<FVector2f> Polygon;
+		Draw.Kind = UTF8_TO_TCHAR(B.kind.c_str());
+		Draw.Spec.Id = UTF8_TO_TCHAR(B.id.c_str());
 		float Base = TNumericLimits<float>::Max();
 		for (const simcore::MapPoint& P : B.polygon)
 		{
-			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
+			Draw.Spec.Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
 			Base = FMath::Min(Base, GroundM(Map.grid, P.x, P.y)); // sits into a slope
+		}
+		Draw.Spec.HeightM = static_cast<float>(B.heightM);
+		Draw.Spec.BaseM = Base;
+		if (Data.combat && Data.combat->garrison.floorHeightM > 0)
+		{
+			// The sim's floors(b) (buildings.md 3): clamp(floor(height / floor height), 1, max floors).
+			Draw.Spec.StoreyM = static_cast<float>(Data.combat->garrison.floorHeightM);
+			Draw.Spec.Floors = FMath::Clamp(FMath::FloorToInt(Draw.Spec.HeightM / Draw.Spec.StoreyM), 1,
+				FMath::Max(1, Data.combat->garrison.maxFloors));
 		}
 		if (bDressed)
 		{
 			// The real building (map01-dressing.md 2.4-2.5, 6) on the same polygon: storeys, windows and entrances.
-			ContentionBuildingMesh::FBuildingSpec Spec;
-			Spec.Id = UTF8_TO_TCHAR(B.id.c_str());
-			const ContentionDressing::FBuildingPlan* Look = Plan.Buildings.Find(Spec.Id);
-			Spec.Look = Look ? Look->Look : FString(TEXT("house_rendered"));
-			Spec.Polygon = Polygon;
-			Spec.HeightM = static_cast<float>(B.heightM);
-			const simcore::DataTables& Data = *Sim->GetData();
-			if (Data.combat && Data.combat->garrison.floorHeightM > 0)
-			{
-				// The sim's floors(b) (buildings.md 3): clamp(floor(height / floor height), 1, max floors).
-				Spec.StoreyM = static_cast<float>(Data.combat->garrison.floorHeightM);
-				Spec.Floors = FMath::Clamp(FMath::FloorToInt(Spec.HeightM / Spec.StoreyM), 1,
-					FMath::Max(1, Data.combat->garrison.maxFloors));
-			}
-			Spec.BaseM = Base;
+			const ContentionDressing::FBuildingPlan* Look = Plan.Buildings.Find(Draw.Spec.Id);
+			Draw.Spec.Look = Look ? Look->Look : FString(TEXT("house_rendered"));
 			if (Look)
 			{
-				Spec.Entrances = Look->Entrances;
+				Draw.Spec.Entrances = Look->Entrances;
 			}
-			Spec.Seed = ContentionDressing::StableHash(Spec.Id, static_cast<uint32>(Plan.Seed));
-			Spec.Variant = LookCount.FindOrAdd(Spec.Look)++;
-			ContentionBuildingMesh::FBuildingResult Built;
-			if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
-			{
-				UE_LOG(LogContention, Warning, TEXT("Map view: building %s has no area; not drawn"), *Spec.Id);
-				continue;
-			}
-			NewSurfaceMesh(*FString::Printf(TEXT("Building_%s"), *Spec.Id), Built.Surfaces, Built.WallSurface, Built.WallTint);
-			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors): %d windows, %d entrances, top %.1f m"),
-				*Spec.Id, *Spec.Look, Spec.Floors, Built.Windows, Built.Entrances, Built.RidgeM);
-			continue;
+			Draw.Spec.Seed = ContentionDressing::StableHash(Draw.Spec.Id, static_cast<uint32>(Plan.Seed));
+			Draw.Spec.Variant = LookCount.FindOrAdd(Draw.Spec.Look)++;
 		}
-		const float BaseCm = Base * CmPerMetre;
-		ContentionMapMesh::FSection Mesh;
-		if (!ContentionMapMesh::AddPrism(
-				Mesh, Polygon, BaseCm, BaseCm + static_cast<float>(B.heightM) * CmPerMetre + ContentionMapMesh::GroundLiftCm))
+		// Drawn as the sim has it now: a battle loaded with damage in it shows it, with no burst (events are for changes).
+		const int32 Index = BuildingDraws.Num() - 1;
+		DrawBuilding(Index, SimWorld && static_cast<uint32>(Index) < SimWorld->buildingCount() ? SimWorld->buildingState(static_cast<uint32>(Index)) : 0);
+	}
+}
+
+const ContentionBuildingMesh::FBuildingSpec* AContentionMapView::GetBuildingSpec(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) && BuildingMeshes[Index] ? &BuildingDraws[Index].Spec : nullptr;
+}
+
+int32 AContentionMapView::GetBuildingStateDrawn(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Drawn : -1;
+}
+
+void AContentionMapView::DrawBuilding(int32 Index, int32 State)
+{
+	FBuildingDraw& Draw = BuildingDraws[Index];
+	State = FMath::Clamp(State, ContentionBuildingMesh::StateIntact, ContentionBuildingMesh::StateRuined);
+	if (UProceduralMeshComponent* Old = BuildingMeshes[Index])
+	{
+		DressingMeshes.Remove(Old);
+		Old->DestroyComponent();
+		BuildingMeshes[Index] = nullptr;
+	}
+	Draw.Drawn = State;
+	const simcore::DataTables& Data = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetData();
+	ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
+	Spec.State = State;
+	Spec.FloorsKept = Spec.Floors;
+	if (Data.combat && Data.combat->buildingDamage.enabled())
+	{
+		const simcore::BuildingStateRule& Rule = Data.combat->buildingDamage.state(State);
+		Spec.FloorsKept = ContentionBuildingMesh::FloorsKept(Spec.Floors, Rule.floorsLost, Rule.floorsCap);
+	}
+	if (bDressed)
+	{
+		ContentionBuildingMesh::FBuildingResult Built;
+		if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
 		{
-			UE_LOG(LogContention, Warning, TEXT("Map view: building %hs has no area; not drawn"), B.id.c_str());
+			UE_LOG(LogContention, Warning, TEXT("Map view: building %s has no area; not drawn"), *Spec.Id);
+			return;
+		}
+		BuildingMeshes[Index] = NewSurfaceMesh(*FString::Printf(TEXT("Building_%s_s%d"), *Spec.Id, State), Built.Surfaces,
+			Built.WallSurface, Built.WallTint);
+		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m"),
+			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM);
+		return;
+	}
+	// The grey box (#297): the block, a floor shorter in state 2, one storey in state 3 (the half that falls is not
+	// shown), and a low slab of rubble over the footprint when ruined; darker with each state.
+	const float Storey = Spec.StoreyM;
+	float HeightM = Spec.HeightM;
+	if (State == ContentionBuildingMesh::StateStructural)
+	{
+		HeightM = FMath::Min(HeightM, FMath::Max(1, Spec.FloorsKept) * Storey);
+	}
+	else if (State == ContentionBuildingMesh::StatePartial)
+	{
+		HeightM = FMath::Min(HeightM, Storey);
+	}
+	else if (State == ContentionBuildingMesh::StateRuined)
+	{
+		HeightM = 0.8f;
+	}
+	const float BaseCm = Spec.BaseM * CmPerMetre;
+	ContentionMapMesh::FSection Mesh;
+	if (!ContentionMapMesh::AddPrism(Mesh, Spec.Polygon, BaseCm, BaseCm + HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: building %s has no area; not drawn"), *Spec.Id);
+		return;
+	}
+	UProceduralMeshComponent* Component = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Building_%s_s%d"), *Spec.Id, State));
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetupAttachment(RootComponent);
+	Component->CreateMeshSection(0, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, {}, {}, {}, false);
+	Component->SetMaterial(0, Tinted(ContentionMapMesh::BuildingColour(TCHAR_TO_UTF8(*Draw.Kind)) * (1.f - 0.18f * State)));
+	Component->RegisterComponent();
+	BuildingMeshes[Index] = Component;
+}
+
+void AContentionMapView::SyncBuildings()
+{
+	const simcore::World* SimWorld = GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetSim();
+	if (!SimWorld)
+	{
+		return;
+	}
+	for (int32 I = 0; I < BuildingDraws.Num(); ++I)
+	{
+		if (BuildingDraws[I].Spec.Polygon.Num() < 3)
+		{
 			continue;
 		}
-		Buildings->CreateMeshSection(Section, Mesh.Vertices, Mesh.Triangles, Mesh.Normals, {}, {}, {}, false);
-		Buildings->SetMaterial(Section, Tinted(ContentionMapMesh::BuildingColour(B.kind)));
-		++Section;
+		if (static_cast<uint32>(I) >= SimWorld->buildingCount())
+		{
+			break;
+		}
+		const int32* Forced = ForcedStates.Find(I);
+		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
+		if (State != BuildingDraws[I].Drawn)
+		{
+			DrawBuilding(I, State);
+		}
 	}
 }
 
@@ -519,6 +603,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	SyncBreaches();
+	SyncBuildings();
 }
 
 void AContentionMapView::SyncBreaches()
@@ -686,3 +771,44 @@ void AContentionMapView::BuildScatter()
 			*M.ToString());
 	}
 }
+
+void AContentionMapView::ForceBuildingState(int32 Index, int32 State)
+{
+	if (State < 0)
+	{
+		ForcedStates.Remove(Index); // back to the sim's state at the next tick
+	}
+	else
+	{
+		ForcedStates.Add(Index, State);
+	}
+}
+
+namespace
+{
+// Contention.BuildingState <building index> <state 0..4 | -1 for the sim's>: look-dev only. Draws one building in a damage
+// state (and the burst the sim's BuildingDamaged event would bring) without a fight, to look at the models at any
+// camera height. It is not sim state: nothing reads it, and the sim's own states win again with -1 (#297).
+FAutoConsoleCommandWithWorldAndArgs BuildingStateCommand(TEXT("Contention.BuildingState"),
+	TEXT("Contention.BuildingState <building index> <state 0..4, -1 = the sim's>: draw one building in a damage state (look-dev)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		int32 Index = 0, State = 0;
+		if (!World || Args.Num() != 2 || !LexTryParseString(Index, *Args[0]) || !LexTryParseString(State, *Args[1]) || Index < 0
+			|| State < -1 || State > ContentionBuildingMesh::StateRuined)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.BuildingState <building index> <state -1..4>"));
+			return;
+		}
+		for (TActorIterator<AContentionMapView> It(World); It; ++It)
+		{
+			It->ForceBuildingState(Index, State);
+		}
+		if (State > 0)
+		{
+			for (TActorIterator<AContentionBattleView> It(World); It; ++It)
+			{
+				It->PresentBuildingDamaged(static_cast<uint32>(Index), State, World->GetTimeSeconds());
+			}
+		}
+	}));
+} // namespace

@@ -66,6 +66,9 @@ public:
 	// Where the fighting is: the centre of where shots landed in the last few seconds; before contact, the
 	// centre of side 0's living soldiers. World space, cm. False if there is nothing to look at.
 	bool GetActionFocus(FVector& Out) const;
+	// The dust and smoke of building `Building` reaching damage state `State` (#297), at the current time. The sim's
+	// BuildingDamaged events call it; so does the look-dev command Contention.BuildingState.
+	void PresentBuildingDamaged(uint32 Building, int32 State, float Now);
 	// Launch warning (#388, vehicles.md 10.6): sim steps left before the missile the sim warned this own vehicle of
 	// arrives (its impact tick), 0 when the soldier has no warning. From the sim's MissileWarning events, never counted by
 	// the HUD itself.

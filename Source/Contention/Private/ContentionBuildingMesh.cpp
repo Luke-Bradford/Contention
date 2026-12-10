@@ -57,9 +57,9 @@ FVector2f Perp(const FVector2f& U) // outward for a counter-clockwise polygon ed
 }
 
 // An oriented box: centre (sim m), horizontal axis U (unit, sim), half sizes along U, across (U rotated +90 deg) and
-// up. All six faces except the bottom; metric UVs; Shade at its lower face edges.
+// up. All six faces except the bottom; metric UVs; Shade at its lower face edges, HighShade at the upper ones.
 void OrientedBox(FSurfaces& Out, FName Name, const FVector& Centre, const FVector2f& U, float HalfU, float HalfV,
-	float HalfZ, float LowShade = 1.f)
+	float HalfZ, float LowShade = 1.f, float HighShade = 1.f)
 {
 	FSurfaceMesh& M = Out.FindOrAdd(Name);
 	const FVector Ua(U.X, U.Y, 0.f);
@@ -67,7 +67,7 @@ void OrientedBox(FSurfaces& Out, FName Name, const FVector& Centre, const FVecto
 	auto P = [&](float Su, float Sv, float Sz) { return Centre + Ua * (Su * HalfU) + Va * (Sv * HalfV) + FVector(0, 0, Sz * HalfZ); };
 	const float Lo = static_cast<float>(Centre.Z - HalfZ);
 	const float Hi = static_cast<float>(Centre.Z + HalfZ);
-	const float Sh[4] = {LowShade, LowShade, 1.f, 1.f};
+	const float Sh[4] = {LowShade, LowShade, HighShade, HighShade};
 	// Sides: +U, -U (across V), +V, -V (along U).
 	{
 		const FVector Q[4] = {P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), P(1, -1, 1)};
@@ -92,7 +92,7 @@ void OrientedBox(FSurfaces& Out, FName Name, const FVector& Centre, const FVecto
 	{
 		const FVector Q[4] = {P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1)};
 		const FVector2D Uv[4] = {{0, 0}, {2 * HalfU, 0}, {2 * HalfU, 2 * HalfV}, {0, 2 * HalfV}};
-		const float Top[4] = {1.f, 1.f, 1.f, 1.f};
+		const float Top[4] = {HighShade, HighShade, HighShade, HighShade};
 		M.AddQuad(Q, Uv, FVector(0, 0, 1), Top);
 	}
 }
@@ -165,6 +165,7 @@ struct FEdge
 	FVector2f N; // outward, unit
 	float Length = 0.f;
 	float PerimeterAt = 0.f; // UV offset so textures run on round corners
+	int32 Src = 0;           // index of this edge in FBuildingSpec::Polygon (for FaceState)
 };
 
 // Builds openings, doors and frames on a facade, in a frame (s along the edge from A, z up from the base, out = n).
@@ -239,7 +240,311 @@ float EntranceWidth(FName Kind, const FEdge& E)
 	}
 	return 1.0f; // door
 }
+
+// --- Damage states (#297, buildings.md 19.1). Cosmetic and deterministic (every choice is a hash of the building's seed);
+// nothing here is read back by the sim.
+
+float Unit(uint32 Seed, int32 A, int32 B)
+{
+	return static_cast<float>(Mix(Mix(Seed, static_cast<uint32>(A)), static_cast<uint32>(B)) & 0xFFFF) / 65535.f;
+}
+
+// Signed distance from P to the polygon's outline: negative inside.
+float SignedDistance(TConstArrayView<FVector2f> Poly, const FVector2f& P)
+{
+	float Best = TNumericLimits<float>::Max();
+	bool bInside = false;
+	for (int32 I = 0; I < Poly.Num(); ++I)
+	{
+		const FVector2f& A = Poly[I];
+		const FVector2f& B = Poly[(I + 1) % Poly.Num()];
+		const FVector2f AB = B - A;
+		const float T = FMath::Clamp(FVector2f::DotProduct(P - A, AB) / FMath::Max(1e-6f, AB.SizeSquared()), 0.f, 1.f);
+		Best = FMath::Min(Best, FVector2f::Distance(P, A + AB * T));
+		if ((A.Y > P.Y) != (B.Y > P.Y) && P.X < (B.X - A.X) * (P.Y - A.Y) / (B.Y - A.Y) + A.X)
+		{
+			bInside = !bInside;
+		}
+	}
+	return bInside ? -Best : Best;
+}
+
+float PolygonArea(TConstArrayView<FVector2f> Poly)
+{
+	double Sum = 0.0;
+	for (int32 I = 0; I < Poly.Num(); ++I)
+	{
+		const FVector2f& A = Poly[I];
+		const FVector2f& B = Poly[(I + 1) % Poly.Num()];
+		Sum += static_cast<double>(A.X) * B.Y - static_cast<double>(B.X) * A.Y;
+	}
+	return static_cast<float>(FMath::Abs(Sum) * 0.5);
+}
+
+// Where a rubble piece may lie, measured from the footprint's outline.
+enum class ERegion : uint8
+{
+	Inside,
+	Ring // outside the footprint, up to RingReachM
+};
+constexpr float RingReachM = 2.5f;
+constexpr float BeamHalfM = 1.8f;  // the longest beam's half length: a piece reaches RingReachM + this past the outline
+constexpr float HeapDepthM = 5.f; // a heap reaches its peak this far in from the outline
+
+// Rubble over and around a footprint: boxes of concrete, brick, wall material, boards, roof sheets and charred timber, taller
+// toward the middle. One instance per building and state; Out.RubblePieces counts them.
+struct FRubble
+{
+	FSurfaces& S;
+	const FLook& L;
+	TConstArrayView<FVector2f> Poly;
+	float Base;
+	FRandomStream Rand;
+	int32 Pieces = 0;
+	float TopM = 0.f;
+
+	FRubble(FSurfaces& InS, const FLook& InL, TConstArrayView<FVector2f> InPoly, float InBase, uint32 Seed)
+		: S(InS), L(InL), Poly(InPoly), Base(InBase), Rand(static_cast<int32>(Seed & 0x7FFFFFFF))
+	{
+	}
+
+	// A piece is dark and dusty: shaded 0.35 to 0.65 (a brick or a slab of render lies weathered and in shadow; the plain
+	// materials read as white boxes from the RTS camera).
+	void Piece(FName Name, const FVector2f& P, float Yaw, float HalfU, float HalfV, float Top)
+	{
+		const FVector2f U(FMath::Cos(Yaw), FMath::Sin(Yaw));
+		const float Shade = Name == Surface::Opening ? 1.f : Rand.FRandRange(0.35f, 0.65f);
+		OrientedBox(S, Name, FVector(P.X, P.Y, Base + (Top - SinkM) / 2), U, HalfU, HalfV, (Top + SinkM) / 2, Shade * 0.6f, Shade);
+		TopM = FMath::Max(TopM, Top);
+		++Pieces;
+	}
+
+	// Count pieces in `Region`, heights Low (at the outline) to Peak (HeapDepthM in); Accept filters the position.
+	void Scatter(ERegion Region, int32 Count, float Low, float Peak, TFunctionRef<bool(const FVector2f&)> Accept)
+	{
+		FVector2f Lo(TNumericLimits<float>::Max()), Hi(-TNumericLimits<float>::Max());
+		for (const FVector2f& P : Poly)
+		{
+			Lo = FVector2f(FMath::Min(Lo.X, P.X), FMath::Min(Lo.Y, P.Y));
+			Hi = FVector2f(FMath::Max(Hi.X, P.X), FMath::Max(Hi.Y, P.Y));
+		}
+		Lo -= FVector2f(RingReachM);
+		Hi += FVector2f(RingReachM);
+		for (int32 Made = 0, Tries = 0; Made < Count && Tries < Count * 12; ++Tries)
+		{
+			const FVector2f P(Rand.FRandRange(Lo.X, Hi.X), Rand.FRandRange(Lo.Y, Hi.Y));
+			const float D = SignedDistance(Poly, P);
+			const bool bPlace = Region == ERegion::Inside ? D <= -0.2f : (D >= 0.3f && D <= RingReachM);
+			if (!bPlace || !Accept(P))
+			{
+				continue;
+			}
+			const float Depth = FMath::Clamp(-D / HeapDepthM, 0.f, 1.f);
+			const float Fade = Region == ERegion::Ring ? 1.f - D / RingReachM : 1.f;
+			const float Top = FMath::Max(0.12f, FMath::Lerp(Low, Peak, Depth * Depth * (3.f - 2.f * Depth)) * Fade * Rand.FRandRange(0.55f, 1.15f));
+			const float Roll = Rand.FRand();
+			const float Yaw = Rand.FRandRange(0.f, UE_TWO_PI);
+			const float W = Rand.FRandRange(0.35f, 1.0f);
+			if (Roll < 0.34f)
+			{
+				Piece(Surface::Concrete, P, Yaw, W, W * Rand.FRandRange(0.5f, 1.f), Top);
+			}
+			else if (Roll < 0.60f)
+			{
+				Piece(Surface::BrickRed, P, Yaw, W * 0.8f, W * 0.6f, Top);
+			}
+			else if (Roll < 0.78f)
+			{
+				Piece(Surface::PlasterOld, P, Yaw, W, W * 0.7f, Top); // the walls' render, in lumps (not L.Wall: that is the standing wall's tint)
+			}
+			else if (Roll < 0.88f)
+			{
+				Piece(Surface::Boards, P, Yaw, Rand.FRandRange(1.2f, BeamHalfM), 0.09f, Top); // a beam standing out of the heap
+			}
+			else
+			{
+				Piece(Surface::Opening, P, Yaw, W * 0.9f, W * 0.7f, Top * 0.8f); // burnt timber and plaster, near black
+			}
+			++Made;
+		}
+	}
+
+	// Sheets of the roof, flat on the heaps: `Count` of them lying 0.3 m to Peak up inside the footprint.
+	void RoofSheets(int32 Count, float Peak, TFunctionRef<bool(const FVector2f&)> Accept)
+	{
+		for (int32 Made = 0, Tries = 0; Made < Count && Tries < Count * 12; ++Tries)
+		{
+			FVector2f P(0.f);
+			for (const FVector2f& V : Poly)
+			{
+				P += V;
+			}
+			P /= static_cast<float>(Poly.Num());
+			P += FVector2f(Rand.FRandRange(-12.f, 12.f), Rand.FRandRange(-12.f, 12.f));
+			if (SignedDistance(Poly, P) > -0.6f || !Accept(P))
+			{
+				continue;
+			}
+			const float Z = Rand.FRandRange(0.4f, Peak);
+			const float Yaw = Rand.FRandRange(0.f, UE_TWO_PI);
+			OrientedBox(S, L.Roof, FVector(P.X, P.Y, Base + Z), FVector2f(FMath::Cos(Yaw), FMath::Sin(Yaw)), Rand.FRandRange(1.0f, 1.8f),
+				Rand.FRandRange(0.7f, 1.2f), 0.07f, 0.4f, 0.55f);
+			TopM = FMath::Max(TopM, Z + 0.07f);
+			++Pieces;
+			++Made;
+		}
+	}
+};
+
+// The wall columns of a damaged house, 1.5 to 2 m wide, each as high as its state leaves it: the standing parts have torn
+// crowns, the fallen half and a ruin only stubs.
+float ColumnHeight(int32 ColState, const FBuildingSpec& Spec, float EavesM, uint32 Seed, int32 Edge, int32 Col)
+{
+	const float R = Unit(Seed, Edge * 977 + 3, Col);
+	const float R2 = Unit(Seed, Edge * 977 + 5, Col);
+	const float Storey = Spec.StoreyM;
+	switch (ColState)
+	{
+	case StateStructural:
+	{
+		const float Top = FMath::Min(EavesM, FMath::Max(1, Spec.FloorsKept) * Storey);
+		return R2 < 0.2f ? Storey * 0.55f : Top * (0.72f + 0.28f * R); // a few bays torn down to the ground floor
+	}
+	case StatePartial:
+		return Storey * (0.62f + 0.38f * R);
+	case StateRuined:
+		return R2 < 0.25f ? 0.15f : 0.35f + 1.0f * R; // stubs, some gone
+	default:
+		return EavesM;
+	}
+}
+
+// States 2 to 4: the walls as torn columns, the roof gone, rubble inside and round the foot. `Poly` is counter-clockwise and
+// `Edges` its edges in order.
+void BuildDamaged(const FBuildingSpec& Spec, TConstArrayView<FVector2f> Poly, TConstArrayView<FEdge> Edges, const FLook& L,
+	float Base, float EavesM, FBuildingResult& Out)
+{
+	FSurfaces& S = Out.Surfaces;
+	const int32 State = FMath::Clamp(Spec.State, StateIntact, StateRuined);
+	const uint32 Seed = Mix(Spec.Seed, 1000 + State);
+	FVector2f Centre(0.f);
+	for (const FVector2f& P : Poly)
+	{
+		Centre += P;
+	}
+	Centre /= static_cast<float>(Poly.Num());
+	// The half that falls in state 3: the far side of the middle along the longest edge, which side by seed.
+	FVector2f Long = Edges[0].U;
+	float LongestM = 0.f;
+	for (const FEdge& E : Edges)
+	{
+		if (E.Length > LongestM)
+		{
+			LongestM = E.Length;
+			Long = E.U;
+		}
+	}
+	const float FallenSign = Unit(Spec.Seed, 41, 43) < 0.5f ? 1.f : -1.f;
+	auto Fallen = [&](const FVector2f& P) { return FVector2f::DotProduct(P - Centre, Long) * FallenSign > 0.f; };
+
+	// The ground the house stood on, dark.
+	for (int32 I = 0; I < Poly.Num(); ++I)
+	{
+		const FVector T[3] = {At(Poly[I], Base + 0.04f), At(Poly[(I + 1) % Poly.Num()], Base + 0.04f), At(Centre, Base + 0.04f)};
+		const FVector2D Uv[3] = {{Poly[I].X, Poly[I].Y}, {Poly[(I + 1) % Poly.Num()].X, Poly[(I + 1) % Poly.Num()].Y}, {Centre.X, Centre.Y}};
+		S.FindOrAdd(Surface::Concrete).AddTriangle(T, Uv, FVector(0, 0, 1), 0.45f);
+	}
+
+	constexpr float Thick = 0.35f;
+	float TopM = 0.f;
+	for (int32 I = 0; I < Edges.Num(); ++I)
+	{
+		const FEdge& E = Edges[I];
+		const int32 Cols = FMath::Max(1, FMath::RoundToInt(E.Length / 1.8f));
+		const float W = E.Length / Cols;
+		TArray<float> Heights;
+		for (int32 C = 0; C < Cols; ++C)
+		{
+			const FVector2f Mid = E.A + E.U * ((C + 0.5f) * W);
+			const int32 CS = ColumnState(Spec, E.Src, Mid, Centre, Long, FallenSign);
+			const float H = ColumnHeight(CS, Spec, EavesM, Seed, I, C);
+			Heights.Add(H);
+			TopM = FMath::Max(TopM, H);
+			const FVector2f Box = Mid - E.N * (Thick / 2);
+			OrientedBox(S, L.Wall, FVector(Box.X, Box.Y, Base + (H - SinkM) / 2), E.U, W / 2, Thick / 2, (H + SinkM) / 2);
+		}
+		// Windows still in the standing columns: black openings, no glass.
+		if (State < StateRuined)
+		{
+			FFacadeWriter F(S, E, Base);
+			const int32 Slots = FMath::Max(1, FMath::RoundToInt(E.Length / WindowSpacingM));
+			for (int32 Floor = 0; Floor < FMath::Max(1, Spec.FloorsKept); ++Floor)
+			{
+				const float Sill = Floor * Spec.StoreyM + 0.9f;
+				for (int32 Slot = 0; Slot < Slots; ++Slot)
+				{
+					const float Along = (Slot + 0.5f) * E.Length / Slots;
+					const float ColH = Heights[FMath::Min(Cols - 1, FMath::FloorToInt(Along / W))];
+					if (ColH >= Sill + 1.4f + 0.3f && E.Length >= 2.2f)
+					{
+						F.Window(Along, Sill, 1.2f, 1.4f, true, false);
+						++Out.Windows;
+					}
+				}
+			}
+		}
+	}
+
+	// Rubble and what fell off the roof.
+	FRubble Rubble(S, L, Poly, Base, Seed);
+	const float Area = PolygonArea(Poly);
+	auto Anywhere = [](const FVector2f&) { return true; };
+	auto OnFallen = [&](const FVector2f& P) { return Fallen(P); };
+	auto OnStanding = [&](const FVector2f& P) { return !Fallen(P); };
+	switch (State)
+	{
+	case StateStructural:
+		Rubble.Scatter(ERegion::Inside, FMath::RoundToInt(Area * 0.5f), 0.3f, 1.5f, Anywhere);
+		Rubble.Scatter(ERegion::Ring, FMath::RoundToInt(Area * 0.12f), 0.5f, 0.5f, Anywhere);
+		Rubble.RoofSheets(FMath::RoundToInt(Area / 40.f), 1.4f, Anywhere);
+		break;
+	case StatePartial:
+		Rubble.Scatter(ERegion::Inside, FMath::RoundToInt(Area * 0.9f), 0.5f, 2.4f, OnFallen);
+		Rubble.Scatter(ERegion::Inside, FMath::RoundToInt(Area * 0.15f), 0.3f, 0.9f, OnStanding);
+		Rubble.Scatter(ERegion::Ring, FMath::RoundToInt(Area * 0.2f), 0.6f, 0.6f, Anywhere);
+		Rubble.RoofSheets(FMath::RoundToInt(Area / 30.f), 2.0f, OnFallen);
+		break;
+	default:
+		Rubble.Scatter(ERegion::Inside, FMath::RoundToInt(Area * 1.3f), 0.6f, 2.6f, Anywhere);
+		Rubble.Scatter(ERegion::Ring, FMath::RoundToInt(Area * 0.25f), 0.6f, 0.6f, Anywhere);
+		Rubble.RoofSheets(FMath::RoundToInt(Area / 35.f), 2.2f, Anywhere);
+		break;
+	}
+	Out.RubblePieces = Rubble.Pieces;
+	Out.RidgeM = FMath::Max(TopM, Rubble.TopM);
+}
 } // namespace
+
+int32 ColumnState(const FBuildingSpec& Spec, int32 Edge, const FVector2f& P, const FVector2f& Centre, const FVector2f& LongAxis,
+	float FallenSign)
+{
+	if (Spec.FaceState.IsValidIndex(Edge))
+	{
+		return FMath::Clamp<int32>(Spec.FaceState[Edge], StateIntact, StateRuined);
+	}
+	const int32 State = FMath::Clamp(Spec.State, StateIntact, StateRuined);
+	if (State != StatePartial)
+	{
+		return State;
+	}
+	return FVector2f::DotProduct(P - Centre, LongAxis) * FallenSign > 0.f ? StateRuined : StatePartial;
+}
+
+int32 FloorsKept(int32 Floors, int32 FloorsLost, int32 FloorsCap)
+{
+	const int32 Left = FMath::Max(1, Floors - FloorsLost);
+	return FloorsCap > 0 ? FMath::Min(FloorsCap, Left) : Left;
+}
 
 void FSurfaceMesh::AddTriangle(const FVector (&P)[3], const FVector2D (&Uv)[3], const FVector& Facing, float Shade)
 {
@@ -305,7 +610,8 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 	{
 		return false;
 	}
-	if (Area2 < 0.0)
+	const bool bReversed = Area2 < 0.0;
+	if (bReversed)
 	{
 		Algo::Reverse(Poly); // counter-clockwise (x east, y north): edge normals (U.y, -U.x) point out
 	}
@@ -315,6 +621,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 	const float Base = Spec.BaseM;
 	const float H = FMath::Max(Spec.HeightM, 2.5f);
 	FSurfaces& S = Out.Surfaces;
+	const int32 State = FMath::Clamp(Spec.State, StateIntact, StateRuined);
 
 	TArray<FEdge> Edges;
 	float Perimeter = 0.f;
@@ -330,9 +637,16 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 		}
 		E.U = (E.B - E.A) / E.Length;
 		E.N = Perp(E.U);
+		E.Src = bReversed ? (2 * Poly.Num() - 2 - I) % Poly.Num() : I; // Algo::Reverse turned edge i of Spec.Polygon into this one
 		E.PerimeterAt = Perimeter;
 		Perimeter += E.Length;
 		Edges.Add(E);
+	}
+
+	if (State >= StateStructural && !Edges.IsEmpty())
+	{
+		BuildDamaged(Spec, Poly, Edges, L, Base, H, Out);
+		return true;
 	}
 
 	// Walls (and the barn's boarding above its brick), the plinth band.
@@ -435,9 +749,16 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				{
 					continue;
 				}
-				const bool bBroken = Mix(Spec.Seed, (I * 64 + T) * 64 + Slot) % 100 < 12;
+				// Light damage (state 1): every window out, and soot over it up the wall.
+				const bool bBroken = State >= StateLight || Mix(Spec.Seed, (I * 64 + T) * 64 + Slot) % 100 < 12;
 				F.Window(Along, Tier.Sill, Tier.Width, Tier.Height, bBroken, !L.bChurch);
 				++Out.Windows;
+				const float SootTop = Tier.Sill + Tier.Height;
+				const float SootH = FMath::Min(2.2f, H - 0.15f - SootTop);
+				if (State >= StateLight && SootH > 0.4f)
+				{
+					F.Panel(L.Wall, Along, SootTop, Tier.Width + 1.2f, SootH, 0.02f, 0.12f);
+				}
 			}
 		}
 		for (const TPair<float, FName>& En : EntrancesOn[I])
@@ -522,6 +843,24 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 				const FVector2D Fu[4] = {{0, 0.12}, {Len, 0.12}, {Len, 0}, {0, 0}};
 				const float Fs[4] = {0.7f, 0.7f, 0.7f, 0.7f};
 				S.FindOrAdd(Surface::Boards).AddQuad(F, Fu, FVector(Eave.N.X, Eave.N.Y, 0.f), Fs);
+				// Light damage: holes through the roof, two on the plane that faces the ridge's first side, one on the other.
+				const int32 Holes = State >= StateLight ? (Sign > 0.f ? 3 : 2) : 0;
+				for (int32 K = 0; K < Holes; ++K)
+				{
+					const float Da = FMath::Min(0.4f, 3.0f / Len);
+					const float Dt = FMath::Min(0.4f, 2.4f / Slope);
+					const float A0 = FMath::Lerp(0.1f, 0.85f - Da, Unit(Spec.Seed, 71 + K, static_cast<int32>(Sign)));
+					const float T0 = FMath::Lerp(0.15f, 0.8f - Dt, Unit(Spec.Seed, 83 + K, static_cast<int32>(Sign)));
+					auto OnPlane = [&](float A, float T) {
+						const FVector2f Lo = FMath::Lerp(EA, EB, A);
+						const FVector2f Hi = FMath::Lerp(RA, RB, A);
+						return At(FMath::Lerp(Lo, Hi, T), FMath::Lerp(Ze, Zr, T) + 0.05f);
+					};
+					const FVector HoleQ[4] = {OnPlane(A0, T0), OnPlane(A0 + Da, T0), OnPlane(A0 + Da, T0 + Dt), OnPlane(A0, T0 + Dt)};
+					const FVector2D HoleUv[4] = {{0, 0}, {Da * Len, 0}, {Da * Len, Dt * Slope}, {0, Dt * Slope}};
+					const float Dark[4] = {1.f, 1.f, 1.f, 1.f};
+					S.FindOrAdd(Surface::Opening).AddQuad(HoleQ, HoleUv, Up, Dark);
+				}
 			}
 		};
 		RoofPlane(E0, M3, M1, 1.f, 0.f, L.Roof, false);
@@ -539,7 +878,7 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			if (!L.bChurch && Ridge - H > 1.8f)
 			{
 				FFacadeWriter F(S, *G, Base);
-				F.Window(G->Length / 2, H + 0.35f, 0.7f, 0.8f, false, false);
+				F.Window(G->Length / 2, H + 0.35f, 0.7f, 0.8f, State >= StateLight, false);
 				++Out.Windows;
 			}
 		}
@@ -568,6 +907,28 @@ bool BuildBuilding(const FBuildingSpec& Spec, FBuildingResult& Out)
 			const FVector2D Uv[3] = {{E.A.X, E.A.Y}, {E.B.X, E.B.Y}, {Centroid.X, Centroid.Y}};
 			S.FindOrAdd(L.Roof).AddTriangle(T, Uv, FVector(0, 0, 1), 1.f);
 		}
+		if (State >= StateLight)
+		{
+			// Light damage: two holes in the flat roof.
+			for (int32 K = 0; K < 2; ++K)
+			{
+				const FVector2f C = Centroid + FVector2f(K == 0 ? 1.5f : -1.8f, K == 0 ? -1.0f : 1.2f);
+				const FVector Q[4] = {At(C + FVector2f(-0.9f, -0.7f), Base + H + 0.04f), At(C + FVector2f(0.9f, -0.7f), Base + H + 0.04f),
+					At(C + FVector2f(0.9f, 0.7f), Base + H + 0.04f), At(C + FVector2f(-0.9f, 0.7f), Base + H + 0.04f)};
+				const FVector2D Uv[4] = {{0, 0}, {1.8, 0}, {1.8, 1.4}, {0, 1.4}};
+				const float Dark[4] = {1.f, 1.f, 1.f, 1.f};
+				S.FindOrAdd(Surface::Opening).AddQuad(Q, Uv, FVector(0, 0, 1), Dark);
+			}
+		}
+	}
+
+	// Light damage: some of the wall lies at its foot.
+	if (State == StateLight)
+	{
+		FRubble Rubble(S, L, Poly, Base, Mix(Spec.Seed, 1000 + State));
+		Rubble.Scatter(ERegion::Ring, FMath::Clamp(FMath::RoundToInt(PolygonArea(Poly) * 0.05f), 6, 24), 0.35f, 0.35f,
+			[](const FVector2f&) { return true; });
+		Out.RubblePieces = Rubble.Pieces;
 	}
 
 	// Church: a square west tower inside the footprint to about 22 m with a pyramid spire (map01-dressing.md 6). Below

@@ -269,7 +269,7 @@
     "building_points": 30
   },
   "destruction": {
-    "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Designed, not built: the sim does not read this block until the sim issues of its section 17 land. matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
+    "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Props are built (#612, PR #623); the rest is in progress (#613, #614): the sim does not read the other classes until those land. matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,
     "flip_points": 100,
     "crush_mobility": ["tracked"],

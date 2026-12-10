@@ -16,7 +16,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 1. Comments, doc lines and the PR body say what the code does now. Re-read each after the last change;
    every factual claim is checked in the diff. A figure quoted from another PR is derived again from the
    code (a "300 m" may be a round 290 m) (#474, #527). Evidence the reviewer needs (a run on another OS,
-   command output) goes in the PR body: the review does not read PR comments (#554).
+   command output) goes in the PR body: the review does not read PR comments (#554). A code comment that cites
+   build flags or another file quotes the lines verbatim, or is dropped: the reviewer reads only the diff (#623).
 2. Every path a doc names exists (`git ls-files`), or says "arrives in #N" (#478). Recount every "N runs"
    claim, and every list of rows a PR moved, against its table (#478, #545). Renumbering a cited list keeps an
    old-to-new map (#545). When a constant changes, grep docs and the PR body for the old number (#490).
@@ -34,7 +35,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
    new output first, then replaces it; files another lane reads are written to a temp file then `os.replace`d (#487, #490).
    A lock is an OS file lock (`msvcrt.locking`, `fcntl.flock`), never a lock file's existence (#554).
 6. A number used twice is a named constant or a data key. New sim state is in `stateHash()` and the
-   snapshot round trip (#474). A new CSV column has both a `required` entry and a `properties` entry with its
+   snapshot round trip (#474). A snapshot block present only under some config carries an explicit presence flag
+   checked on load, tested both ways; a derived structure is built under the narrowest predicate (rules enabled
+   and polygon props present), not "list non-empty" (#623). A new CSV column has both a `required` entry and a `properties` entry with its
    range in the schema; if that entry is outside the diff, the PR body names its line (#560).
 
 ## Tests
@@ -62,7 +65,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     placed actor's mesh path, triangles, materials and instance count, not only counts: a swapped model lost on
     rebuild kept the counts equal (#601, found in #602). Two assets never share one asset id: an import
     overwrote the other (#602). Triangle counts come from one accessor,
-    `get_static_mesh_description(0).get_triangle_count()`; `get_num_triangles` is the Nanite fallback (#602).
+    `get_static_mesh_description(0).get_triangle_count()`; `get_num_triangles` is the Nanite fallback (#602). A cleanup helper that builds a delete path from an id
+    validates the id (non-empty, `[A-Za-z0-9_]+`) first: a null id emptied a shared Content folder (#608). A
+    documented rebuild order lists every kit that supplies an id the level needs (#608).
 13. When one option replaces others, build the result in one function that leaves them out, and test that no
     key order lets them win (#521). Two places that share a convention (sim y north = world -Y) call one
     function, and a test pins its sign (#538).
@@ -86,3 +91,7 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     `SubmitOrder` before logging success or changing UI state (disarming a mode) (#578).
 18. An override material on an ISM sets `used_with_instanced_static_meshes`; per-instance local space needs the
     Instance transform source. A scratch script named `inspect.py` shadows the stdlib module (#597).
+19. A property set from Python does not dirty its package, and `save_loaded_asset` skips clean packages yet returns
+    True: call `modify(True)`, save with `only_if_is_dirty=False`, and re-read in a fresh process. A Nanite mesh
+    draws the default material unless the material has `used_with_nanite`: grep the log for `usage flag`. Frame-time
+    comparisons take 3 or more repeats on the same content state; an ablation left in `Content/` spoils later runs (#621).

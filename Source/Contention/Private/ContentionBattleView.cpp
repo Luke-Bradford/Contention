@@ -1167,6 +1167,31 @@ TSet<int32> ContentionImpacts::StoppedShots(TConstArrayView<simcore::CombatEvent
 	return Stopped;
 }
 
+void AContentionBattleView::PresentBuildingDamaged(uint32 Building, int32 State, float Now)
+{
+	const simcore::LoadedMap* Map = Subsystem->GetMap();
+	if (!Vfx || !Map || Building >= Map->buildings.size())
+	{
+		return;
+	}
+	const std::vector<simcore::MapPoint>& Poly = Map->buildings[Building].polygon;
+	FVector2f Centre(0.f);
+	for (const simcore::MapPoint& P : Poly)
+	{
+		Centre += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+	}
+	Centre /= static_cast<float>(FMath::Max<size_t>(1, Poly.size()));
+	float RadiusM = 0.f;
+	for (const simcore::MapPoint& P : Poly)
+	{
+		RadiusM = FMath::Max(RadiusM, FVector2f::Distance(Centre, FVector2f(static_cast<float>(P.x), static_cast<float>(P.y))));
+	}
+	const AContentionMapView* MapView = Subsystem->GetMapView();
+	const float GroundM = MapView ? MapView->DrawnGroundM(Centre.X, Centre.Y) : 0.f;
+	Vfx->BuildingDamaged(ContentionCoords::ToWorld(Centre.X, Centre.Y, GroundM * ContentionCoords::CmPerMetre), RadiusM, State, Now,
+		HashCombine(Building, static_cast<uint32>(State)));
+}
+
 void AContentionBattleView::DrawEvents(float Now)
 {
 	const simcore::World* Sim = Subsystem->GetSim();
@@ -1195,6 +1220,14 @@ void AContentionBattleView::DrawEvents(float Now)
 			}
 		}
 		First = Last + 1;
+	}
+	// Buildings reaching a damage state (#297): the dust over the footprint where AContentionMapView swaps the model.
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type == simcore::CombatEventType::BuildingDamaged)
+		{
+			PresentBuildingDamaged(E.building, E.buildingState, Now);
+		}
 	}
 	// Launch warnings (#388): an own vehicle the sim warned is marked until its missile arrives. The arrival tick is the
 	// missile's impact tick in World::missiles(); a missile already resolved (several steps in one frame) needs no mark.

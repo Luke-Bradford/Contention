@@ -625,7 +625,7 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
     `terrain` map weapons.csv ids, features.csv ids and terrain.csv classes to their rows; `props_doc` and
     `terrain` are None when props.json or terrain.csv is unusable (the checks that need them are skipped).
     The schema owns shapes and ranges, exclusive row/gone, lasts_s with then, and state 0 as only an id.
-    Item 9 (a map entry's `state` key) waits for the prop sim issue (#612): map.schema.json has no `state` yet.
+    Item 9 (a map prop's `state`) is map_checks.prop_state_errors, run from destruction_map_errors.
     Per-map checks (halves, caps) are map_checks.destruction_map_errors."""
     if "destruction" not in doc:
         return []
