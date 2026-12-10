@@ -6,6 +6,7 @@ given:
                        R  fine "alligator" cracking (cell edges)       A  long cracks (large cell edges)
                        G, B  two slow fields, equalised (every level covers the same area): where water stands,
                              where the surface is worn, where one layer gives way to another
+  T_StreetSpecks     the yards' flecks and tufts (street_specks.py: R soil, G dead grass), read by world position.
   M_Street_road      asphalt scan, wet all over; darker and rougher along the cracks (fine cracking only in worn
                      patches); a worn centre line; grit where the edges crumble; water (dark, smooth but no
                      mirror, flat) along the gutters, a little in the wheel ruts and rarely on the open road, each
@@ -16,8 +17,9 @@ given:
                      the paths across the yards, and is darker and wetter towards the road; leaf litter; standing
                      water; gravel beside the hard surfaces. #592: what else varies the yards is placed, not noise
                      (street_marks.py): dark damp ground at buildings' feet and round craters, churned soil in the
-                     craters, soot round the damage, dark soil and litter under trees. Every layer's edge is frayed at the size of a
-                     tussock, so from the RTS camera a layer fades in and has no outline.
+                     craters, soot round the damage, dark soil and litter under trees. #596: flecks of bare soil and tufts of
+                     dead grass, scattered by use and damage (street_specks.py, T_StreetSpecks), break up the open
+                     yard at the RTS camera. Every layer's edge is frayed at the size of a tussock, so from the RTS camera a layer fades in and has no outline.
   M_Street_pavement  concrete slabs under the same soil and leaf litter, read from the same fields, so a patch runs
                      from the verge across the pavement.
 
@@ -34,6 +36,7 @@ import unreal
 
 import level_rig
 import street_marks
+import street_specks
 import street_surface
 import street_wear
 import vfx_textures
@@ -161,9 +164,10 @@ YARD_MACRO = {"value": (0.97, 1.03), "damp": (0.96, 0.8)}
 # left in dark damp ground at buildings' feet and round craters. "soil_dark": all bare soil, as a share of its scan
 # (trampled paths read against the grass). "churn_dark": bare churned soil, as a share of the soil's colour. "soot":
 # black dust round the damage (its colour, and how far the ground goes to it at most). "litter": dark soil and leaf
-# litter under trees (how much of each shows, and the share of the colour left).
+# litter under trees (how much of each shows, and the share of the colour left; #596: slight, under-tree ground was a
+# dark cloud round every clump at 150 m).
 MARKS = {"foot": 0.32, "soil_dark": 0.88, "churn_dark": 0.6, "soot": {"colour": (0.045, 0.043, 0.04), "cover": 0.9},
-         "litter": {"soil": 0.7, "leaves": 0.6, "dark": 0.75}}
+         "litter": {"soil": 0.3, "leaves": 0.25, "dark": 0.85}}
 
 
 def build_masks(folder, asset_tools):
@@ -496,10 +500,46 @@ def mud_colour(sample_name):
             f"mud = lerp(dot(mud, float3(0.30, 0.59, 0.11)).xxx, mud, {M['sat']:.3f});\n")
 
 
-def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None):
+# #596 the flecks: the texture's extent in metres (it covers the yards with a margin) and its pixels per metre, how much of the
+# soil's colour a soil fleck shows, how dark it is, and how much a dead-grass tuft shows and the factor it brightens the colour by.
+SPECKS = {"extent": (-90.0, -60.0, 90.0, 185.0), "px_per_m": 6, "soil": 0.8, "soil_dark": 0.8, "tuft": 0.6,
+          "tuft_gain": (1.28, 1.2, 1.02)}
+
+
+def build_specks(folder, asset_tools, damage, path_distance):
+    """T_StreetSpecks (street_specks.py): the yards' soil flecks and dead-grass tufts, by the damage list and the paths."""
+    soil_p, tuft_p = street_specks.chances(damage, path_distance)
+    w, h, rgba = street_specks.field(SPECKS["extent"], SPECKS["px_per_m"], soil_p, tuft_p)
+    out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Saved", "Street")
+    os.makedirs(out_dir, exist_ok=True)
+    source = os.path.abspath(os.path.join(out_dir, "T_StreetSpecks.png"))
+    vfx_textures.write_png(source, w, h, rgba)
+    task = unreal.AssetImportTask()
+    level_rig.setp(task, filename=source, destination_path=folder, destination_name="T_StreetSpecks", automated=True,
+                   replace_existing=True, save=False)
+    asset_tools.import_asset_tasks([task])
+    tex = unreal.load_asset(f"{folder}/T_StreetSpecks")
+    if tex is None:
+        raise SystemExit(f"import of {source} made no texture")
+    # Clamped: outside the extent the lookup reads the (clear) edge. Masks, linear, with mips (at 150 m a fleck is a pixel).
+    level_rig.setp(tex, compression_settings=unreal.TextureCompressionSettings.TC_MASKS, srgb=False,
+                   address_x=unreal.TextureAddress.TA_CLAMP, address_y=unreal.TextureAddress.TA_CLAMP)
+    eal.save_loaded_asset(tex)
+    return tex
+
+
+def specks_uv(g):
+    """A Custom node: the world position's place in T_StreetSpecks (u east, v from the north edge), float2."""
+    x0, y0, x1, y1 = SPECKS["extent"]
+    return g.custom("SpeckUV", F2, (
+        f"return float2((WX * 0.01 - {x0:.3f}) / {x1 - x0:.3f}, ({y1:.3f} + WY * 0.01) / {y1 - y0:.3f});"),
+        [("WX", g.world_axis("x"), ""), ("WY", g.world_axis("y"), "")])
+
+
+def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None, specks=None):
     """wear: where the ground is trodden and wet: {"rects": street_wear.check_rects(...), "segs":
     street_wear.segments(...)}. marks: street_marks.check()'s result (footprints, craters, damage, tree discs), or None
-    for a yard with none of them."""
+    for a yard with none of them. specks: T_StreetSpecks (build_specks), or None for a yard without flecks."""
     G = GROUND
     g = Graph(folder, "M_Street_ground", asset_tools)
     layers = {}
@@ -531,12 +571,17 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None):
     placed = g.custom("GroundMarks", F4, street_marks.hlsl(*(marks or ([], [], [], []))),
                       [("WX", g.world_axis("x"), ""), ("WY", g.world_axis("y"), ""), ("Rough", detail, "G")])
     K, soot, litter = MARKS, MARKS["soot"], MARKS["litter"]
+    # #596: flecks of bare soil and tufts of dead grass; with no texture the weights read zero.
+    fleck = g.sample(specks, "mask", specks_uv(g)) if specks is not None else g.node(
+        unreal.MaterialExpressionConstant4Vector, -1000, constant=unreal.LinearColor(0.0, 0.0, 0.0, 0.0))
     base = g.custom("GroundColour", F3, (
         f"float3 c = lerp(Grass, Grass2, S) * {vec(G['grass']['tint'])};\n"
         "c *= Macro.x;\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])}, W.x);\n"
         + mud_colour("Mud") +
         f"c = lerp(c, mud * {K['soil_dark']:.3f}, W.y);\n"
+        f"c = lerp(c, mud * {SPECKS['soil_dark']:.3f}, Fleck.r * {SPECKS['soil']:.3f});\n"
+        f"c = lerp(c, c * {vec(SPECKS['tuft_gain'])}, Fleck.g * {SPECKS['tuft']:.3f});\n"
         f"c = lerp(c, mud * {K['churn_dark']:.3f}, M.y);\n"
         f"c = lerp(c, mud * {litter['dark']:.3f}, M.w * {litter['soil']:.3f});\n"
         f"c = lerp(c, Leaves * {vec(G['leaves']['tint'])} * {litter['dark']:.3f}, M.w * {litter['leaves']:.3f});\n"
@@ -546,7 +591,7 @@ def build_ground(folder, asset_tools, texture_set, masks, wear, marks=None):
         f"c = lerp(c, {vec(soot['colour'])}, M.z * {soot['cover']:.3f});\n"
         "c *= Macro.y;\n"
         f"return lerp(c, {vec(G['water_colour'])}, W.w * {G['water_cover']:.3f});"),
-        [("M", placed, ""), ("Macro", macro, ""), ("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
+        [("M", placed, ""), ("Fleck", fleck, ""), ("Macro", macro, ""), ("Grass", layers["grass"]["color"], ""), ("Grass2", grass2["color"], ""), ("S", share, ""),
          ("Leaves", layers["leaves"]["color"], ""),
          ("Mud", layers["mud"]["color"], ""), ("Gravel", layers["gravel"]["color"], ""), ("W", mix, ""),
          ("Wet", wet, "")])
