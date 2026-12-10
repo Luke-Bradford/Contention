@@ -26,7 +26,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 ## Inputs and state
 
 4. Anything that reaches a command line, path, index or size is validated where it enters (pattern, range,
-   finite, on-map). Names use `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never `str.isalnum` (#474, #487).
+   finite, on-map). Names use `re.fullmatch(r"[A-Za-z0-9_]+", ...)`, never `str.isalnum` (#474, #487); `re.match`
+   with a trailing `$` lets a trailing newline through (#582). Dict-key states are checked against the known set
+   before any per-state table is indexed (#584).
 5. Parse every argument before the first long stage (#487). A tool that replaces output validates all the
    new output first, then replaces it; files another lane reads are written to a temp file then `os.replace`d (#487, #490).
    A lock is an OS file lock (`msvcrt.locking`, `fcntl.flock`), never a lock file's existence (#554).
@@ -37,7 +39,10 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 ## Tests
 
 7. Each new rule has a test that fails without the change. Where one check guards two limits, each limit gets
-   its own test at every caller. "Optional key" means a test without the key (#474, #522, #490).
+   its own test at every caller. "Optional key" means a test without the key (#474, #522, #490). Pin exact
+   per-kind counts, so the PR text and the constants cannot drift apart (#591). A placement with a radius is
+   tested on its whole extent against the bounds, not its centre (#591). In a seeded plan, a rejection draws no
+   extra random numbers, or a test shows it moves no other piece (#582).
 8. A test that claims to pin a table reads the table, not a literal copy. Generated code that mirrors a
    formula is evaluated at sample points against the formula; substring checks are not parity (#524, #538).
 9. Mesh claims ("closed") are tested on topology from a pure function (#504). Segmenting a whole element:
@@ -47,7 +52,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 ## Engine and tool scripts
 
 11. Pure rules of `bpy` or `unreal` scripts live in a plain module with tests from the first push (#487, #521, #538).
-    Run `python -m pyflakes tools` before the first push; `validate` runs it (#554).
+    Run `python -m pyflakes tools` before the first push; `validate` runs it (#554). An editor script runs every
+    plan, check and material build before its first spawn, hide or save, so a failure leaves the level as it was (#584).
 12. A script that empties and rebuilds a level asserts what it kept, by exact class and count, and logs what it
     removed: `isinstance(x, Brush)` also spares every PostProcessVolume (#521).
 13. When one option replaces others, build the result in one function that leaves them out, and test that no
