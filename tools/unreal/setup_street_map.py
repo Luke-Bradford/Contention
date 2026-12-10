@@ -27,6 +27,9 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             import_street_assets.py from D:/build/assets-r4): the level's debris actors (tag
                             StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
                             and says so when it is not. Default "0".
+  The street's own trees (rows and yard clumps, and a snapped tree beside the worst damage) are the winter-tree kit of #573
+  (street_trees.py) when import_street_assets.py has imported it from D:/build/assets-r5 (CONTENTION_STREET_MANIFEST=
+  manifest_fragment.json), else the dressing set's. Only a full run places them; the far belts are the dressing set's.
   CONTENTION_STREET_GROUND  "1": rebuild only the ground (T_StreetMasks and the road, yard-ground and pavement
                             materials), in place. The level is not opened, so the buildings that
                             import_street_assets.py placed stay. It does not move the trees off a changed PATHS:
@@ -56,6 +59,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder: the lighting rig shared with the battle and look-dev levels)
 import street_debris  # noqa: E402  (this folder: the debris's instanced rubble-kit meshes, #557 and #574)
 import street_ground  # noqa: E402  (this folder: the road and yard-ground materials and their mask texture)
+import street_tree_plan  # noqa: E402  (this folder: which winter tree stands where; plain Python, with tests)
+import street_trees  # noqa: E402  (this folder: the winter trees' instanced meshes, #573)
 import street_standins  # noqa: E402  (this folder: which blockout boxes are stand-ins, and for what; plain Python, with tests)
 import street_wear  # noqa: E402  (this folder: where the ground is trodden; plain Python, with tests)
 import vfx_textures  # noqa: E402  (this folder: the pure-Python noise and PNG writer of the effect sprites)
@@ -621,6 +626,14 @@ def build_backdrop(materials, sky):
     shrubs = [dressing_mesh(n) for n in SHRUBS]
     weeds = [dressing_mesh(n) for n in WEEDS]
     count = 0
+    # The street's own trees (rows and clumps): the winter-tree kit (#573) when it is imported, else the dressing set's. The
+    # sites and their draws are the same either way, so nothing else in the level moves with the kit.
+    tree_kit = street_trees.load_kit()
+    sites = []
+    if tree_kit is None:
+        print("CONTENTION street trees: the winter-tree kit is not imported, the dressing set's trees stand in. Run "
+              "import_street_assets.py with CONTENTION_STREET_ASSETS=D:/build/assets-r5 "
+              "CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
 
     def belt_tree():
         return rng.choice(snags) if rng.random() < 0.1 else rng.choice(bare)
@@ -661,8 +674,12 @@ def build_backdrop(materials, sky):
         while y < y1:
             ty = y + rng.uniform(-0.2, 0.2) * spacing
             if rng.random() >= gaps and clear(x, ty):
-                place(rng.choice(bare), f"Street_row{r}_{count}", x + rng.uniform(-0.6, 0.6), ty, 0,
-                      rng.uniform(*STREET_TREE_SCALE), rng.uniform(0, 360))
+                old, tx = rng.choice(bare), x + rng.uniform(-0.6, 0.6)
+                old_scale, old_yaw = rng.uniform(*STREET_TREE_SCALE), rng.uniform(0, 360)
+                if tree_kit is None:
+                    place(old, f"Street_row{r}_{count}", tx, ty, 0, old_scale, old_yaw)
+                else:
+                    sites.append(("row", tx, ty))
                 count += 1
             y += spacing
 
@@ -682,8 +699,11 @@ def build_backdrop(materials, sky):
             for _t in range(rng.randint(*CLUMP["trees"])):
                 tx, ty = around(x, y, CLUMP["radius"])
                 if clear(tx, ty):
-                    place(rng.choice(bare), f"Street_clump_tree_{count}", tx, ty, 0,
-                          rng.uniform(1.1, STREET_TREE_SCALE[1]), rng.uniform(0, 360))
+                    old, old_scale, old_yaw = rng.choice(bare), rng.uniform(1.1, STREET_TREE_SCALE[1]), rng.uniform(0, 360)
+                    if tree_kit is None:
+                        place(old, f"Street_clump_tree_{count}", tx, ty, 0, old_scale, old_yaw)
+                    else:
+                        sites.append(("clump", tx, ty))
                     count += 1
             for _shrub in range(rng.randint(*CLUMP["undergrowth"])):
                 sx, sy = around(x, y, CLUMP["undergrowth_radius"])
@@ -692,6 +712,11 @@ def build_backdrop(materials, sky):
                           rng.uniform(0, 360), shadow=False)
                     shrub_count += 1
             placed += 1
+
+    if tree_kit is not None:
+        # A storm-snapped tree beside the heaviest damage, then the whole plan as one instanced mesh per variant.
+        snag_at = street_tree_plan.snag_sites(DEBRIS_DAMAGE, [(x, y) for _k, x, y in sites], clear)
+        street_trees.spawn_all(tree_kit, street_tree_plan.plan(sites, snag_at))   # (count already holds the row and clump trees)
 
     # Ground contact. Lines to grow weeds along (x0, y0, x1, y1, the side the weeds stand on as a unit normal): both
     # faces of the yard wall, the pavements' outer edges, and round each building; dirt skirts round the buildings.
