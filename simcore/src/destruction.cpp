@@ -59,6 +59,7 @@ void World::initDestruction() {
                 destrSlotClass_[std::size_t(st.slot)] = DestructionClass(c);
     initCells();
     initProps();
+    initTrees();
 }
 
 // The movement numbers of the destruction rows on a copy of the terrain rules: each state's row for its
@@ -234,7 +235,7 @@ std::int32_t World::highestState(const DestructionClassRules& cr, std::int32_t p
 // state is up, if it is higher than the current one: one PropDamaged even when states were skipped. The costs
 // of every changed cell are rebuilt as the state is set; the path finder rescans once after the last prop.
 void World::updateDestruction() {
-    if (!propsOn() && !cellsOn_) return;
+    if (!propsOn() && !cellsOn_ && !treesOn()) return;
     const DestructionRules& d = rules_->destruction;
     bool changed = false;
     for (std::uint32_t p = 0; p < propInfo_.size(); ++p) {
@@ -254,14 +255,19 @@ void World::updateDestruction() {
         events_.push_back({.type = CombatEventType::PropDamaged, .prop = p, .propState = best});
     }
     updateCells(changed);
+    updateTrees(changed);
     if (changed) paths_->finder().refreshCosts();
+    if (trunkLaid_) { // 10: a trunk closed cells to wheels; their routes are checked with the new costs
+        trunkLaid_ = false;
+        repathBlocked();
+    }
 }
 
 // 12 step 8, before movement: the cell of every living crusher (a vehicle whose mobility is in
 // destruction.crush_mobility), in soldier index order.
 void World::noteCrushers() {
     crushStart_.clear();
-    if (!propsOn() && !cellsOn_) return;
+    if (!propsOn() && !cellsOn_ && !treesOn()) return;
     const DestructionRules& d = rules_->destruction;
     for (std::uint32_t i = 0; i < posX_.size(); ++i)
         if (hp_[i] > 0 && drives_[i] && !aboard(i) &&
@@ -293,9 +299,14 @@ void World::crushStep() {
                 }
             }
         if (cellsOn_) crushCells(now, changed);
+        if (treesOn()) crushTrees(from, now, changed);
     }
     crushStart_.clear();
     if (changed) paths_->finder().refreshCosts();
+    if (trunkLaid_) {
+        trunkLaid_ = false;
+        repathBlocked();
+    }
 }
 
 } // namespace simcore

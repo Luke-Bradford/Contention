@@ -194,6 +194,10 @@ struct WorldTestAccess {
     static bool cellsOn(const World& w) { return w.cellsOn_; }
     static void setCellsOn(World& w, bool on) { w.cellsOn_ = on; }
     static std::vector<CellDamage>& cellTable(World& w) { return w.cellDamage_; }
+    // Lone trees (#617): the per-tree state (to make one that cannot be: the snapshot load must refuse it),
+    // and the fall direction rule alone.
+    static auto& treeStates(World& w) { return w.trees_; }
+    static std::int32_t fallDirection(Vec2 away) { return World::fallDirection(away); }
     static void setCellState(World& w, CellXY c, DestructionClass cls, std::int32_t state) {
         CellDamage* e =
             w.touchCell(std::uint32_t(c.y) * w.config_.grid->width() + std::uint32_t(c.x), cls, true);

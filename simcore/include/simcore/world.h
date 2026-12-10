@@ -32,6 +32,7 @@ inline constexpr std::uint32_t kNoWeapon = UINT32_MAX;
 struct ScenarioSide;  // map.h
 struct MapBuilding;   // map.h
 struct MapProp;       // map.h
+struct MapTree;       // map.h
 class SnapshotReader; // snapshot.h
 
 // A squad's garrison state (buildings.md 2). Stored value; append only.
@@ -436,7 +437,12 @@ enum class CombatEventType : std::uint8_t {
     CellDamaged,
     // Destruction buildings (#614, destruction.md 8.2, 13): BuildingFaceHoled (`building`, `face`) once when
     // a face's points first reach face_holed_points, in the building damage step.
-    BuildingFaceHoled
+    BuildingFaceHoled,
+    // Lone trees (#617, destruction.md 10, 13): TreeDamaged (`tree` = the tree index, `treeState` = its new
+    // state) once when a tree's state rises, in the destruction step (or the crush step), even if states were
+    // skipped. TreeCleared (`tree`) once when a crusher entering a cell of its trunk clears the trunk.
+    TreeDamaged,
+    TreeCleared
 };
 
 struct CombatEvent {
@@ -471,7 +477,9 @@ struct CombatEvent {
     std::int32_t propState = 0;
     DestructionClass cellClass = DestructionClass::Fence; // CellDamaged (with `cell`)
     std::int32_t cellState = 0;                           // CellDamaged
-    std::uint32_t face = 0; // BuildingFaceHoled (with `building`): the face index
+    std::uint32_t face = 0;          // BuildingFaceHoled (with `building`): the face index
+    std::uint32_t tree = UINT32_MAX; // TreeDamaged, TreeCleared
+    std::int32_t treeState = 0;      // TreeDamaged
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -528,6 +536,10 @@ struct WorldConfig {
     // propCount() - 1 (fences are lines and are ignored here). Ignored without a grid or the destruction
     // rules. Null or empty = no props that wear.
     const std::vector<MapProp>* props = nullptr;
+    // The map's lone trees (#617, destruction.md 10): pass &LoadedMap::trees. Not owned; read only while the
+    // World is constructed; file order = the tree index. Ignored without a grid, the destruction rules or
+    // their `tree` class. Null or empty = no trees.
+    const std::vector<MapTree>* trees = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
     // Formations (#9). TEST / DATA-LESS FALLBACK, see #469: a World whose data has a formations table
@@ -814,6 +826,20 @@ class World {
     std::int32_t cellPoints(CellXY c, DestructionClass cls) const;
     std::int32_t cellGoneState(DestructionClass cls) const { return goneState(cls); }
     const std::vector<CellDamage>& cellDamages() const { return cellDamage_; }
+    // Lone trees (#617, destruction.md 10, 13), pure reads; trees t = 0 .. treeCount() - 1 are the map's
+    // `trees` in file order (0 without the destruction rules' tree class, a grid or trees). treeState(t)
+    // indexes classes.tree.states (0 standing, then stripped, snapped, felled); treeFallDir(t) is -1 until
+    // the tree falls, then 0..7 = E, NE, N, NW, W, SW, S, SE; treeTrunk(t) the cells of its trunk in walk
+    // order (empty until it falls and once a crusher has cleared it, treeCleared(t)); treeAt(t) its point.
+    std::uint32_t treeCount() const { return static_cast<std::uint32_t>(treeInfo_.size()); }
+    std::int32_t treeState(std::uint32_t t) const { return trees_[t].state; }
+    std::int32_t treePoints(std::uint32_t t) const { return trees_[t].points; }
+    std::int32_t treeFallDir(std::uint32_t t) const { return trees_[t].dir; }
+    bool treeCleared(std::uint32_t t) const { return trees_[t].cleared; }
+    const std::vector<CellXY>& treeTrunk(std::uint32_t t) const { return trees_[t].trunk; }
+    Vec2 treeAt(std::uint32_t t) const { return treeInfo_[t].at; }
+    CellXY treeCell(std::uint32_t t) const { return treeInfo_[t].cell; }
+    Scalar treeHeightM(std::uint32_t t) const { return treeInfo_[t].heightM; }
     // Garrisons (#226, buildings.md 12), pure reads. soldierSlot(i): the slot soldier i holds, nullopt when
     // it is not inside a building (the dead hold none). A soldier inside stands at its slot cell's centre.
     std::optional<SoldierSlot> soldierSlot(std::uint32_t i) const {
@@ -1185,6 +1211,25 @@ class World {
     bool breachableFeature(Feature f) const;
     void applyDestructionTerrain(TerrainRules& t) const;
 
+    // Lone trees (#617, destruction.md 10, 12); in destruction_trees.cpp. treesOn(): the rules have the tree
+    // class and the World has trees. Impacts: a tree in cell(I) gets matrix[W].tree, a tree within
+    // splash_cells[W] cells half. updateTrees (step 6, after the cells): state from points; a tree reaching
+    // snapped or felled lays its trunk on the grid. crushTrees (step 8): a crusher entering a trunk cell
+    // clears the trunk, then a crusher entering a tree's cell fells it along its step. repathBlocked(): every
+    // wheeled squad whose route crosses a cell that no longer admits wheels plans a new one.
+    bool treesOn() const { return !treeInfo_.empty(); }
+    void initTrees();
+    void addTreeImpact(std::uint32_t weapon, Vec2 at);
+    void updateTrees(bool& changed);
+    void crushTrees(CellXY from, CellXY now, bool& changed);
+    void layTrunk(std::uint32_t t, std::int32_t state);
+    Feature trunkFeature(std::uint32_t t) const; // the grid feature of tree t's trunk in its state
+    void clearTrunk(std::uint32_t t);
+    void repathBlocked();
+    static std::int32_t fallDirection(Vec2 away);
+    // The cell step of fall direction 0..7 (E, NE, N, NW, W, SW, S, SE).
+    static CellXY fallStep(std::int32_t dir);
+
     // Building damage (#295, buildings.md 19); in garrison.cpp. damageOn(): building_damage is loaded and
     // there are buildings. The cover row and HE exposure inside b in its current state (19.4).
     bool damageOn() const { return buildings_.count() > 0 && rules_ && rules_->buildingDamage.enabled(); }
@@ -1480,6 +1525,37 @@ class World {
     std::vector<std::int32_t> destrSplash_;
     std::vector<DestructionClass> destrSlotClass_;
     std::vector<std::pair<std::uint32_t, DestructionClass>> cellDirty_;
+    // Lone trees (#617). treeInfo_: the static table (the map's trees: cell, point, height, the next tree in
+    // the same cell). trees_: per tree the points, state, fall direction (-1 none), whether a crusher cleared
+    // the trunk, and the trunk cells; hashed with the rules and trees, and in the snapshot.
+    // treeFirst_[y * width + x]: the first tree in the cell, kNoTree for none; trunkOwner_[y * width + x]:
+    // the tree whose trunk lies on the cell, kNoTree for none (both derived: built at construction,
+    // trunkOwner_ from the trunks on load). treeBest_ / treeFrom_ / treeDirty_: this tick's heaviest impact
+    // per tree that took points, its point, and those trees (transient: empty between steps). trunkLaid_: a
+    // trunk was laid this step, so wheeled routes are checked once the step's costs are refreshed
+    // (transient).
+    static constexpr std::uint32_t kNoTree = UINT32_MAX;
+    struct TreeInfo {
+        CellXY cell{};
+        Vec2 at{};
+        Scalar heightM = 0;
+        std::uint32_t next = kNoTree;
+    };
+    struct TreeState {
+        std::int32_t points = 0;
+        std::int32_t state = 0;
+        std::int32_t dir = -1;
+        bool cleared = false;
+        std::vector<CellXY> trunk;
+    };
+    std::vector<TreeInfo> treeInfo_;
+    std::vector<TreeState> trees_;
+    std::vector<std::uint32_t> treeFirst_;
+    std::vector<std::uint32_t> trunkOwner_;
+    std::vector<std::int32_t> treeBest_;
+    std::vector<Vec2> treeFrom_;
+    std::vector<std::uint32_t> treeDirty_;
+    bool trunkLaid_ = false;
 
     std::vector<Command> pending_; // not yet executed, kept sorted
     Replay replay_;
