@@ -993,14 +993,13 @@ void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
             if (k == 0 && (st.find("points") || st.find("row") || st.find("lasts_s") || st.find("gone") ||
                            st.find("overlay")))
                 r.fail(spath, "state 0 is the map's own state: no points, row, overlay, lasts_s or gone");
-            if (const JsonValue* lv = st.find("lasts_s")) {
+            if (st.find("lasts_s")) {
                 s.timed = true;
                 s.lastsS = r.number(st, "lasts_s", spath);
                 if (!(s.lastsS > 0 && s.lastsS <= kMaxRuleSeconds))
                     r.fail(spath + ".lasts_s", "must be above 0 and at most " +
                                                    std::to_string(int(kMaxRuleSeconds)) + " seconds");
                 if (!st.find("then")) r.fail(spath, "lasts_s needs a 'then' state");
-                (void)lv;
             }
             if (const JsonValue* tv = st.find("then")) {
                 if (tv->kind == JsonValue::Kind::String && !tv->text.empty())

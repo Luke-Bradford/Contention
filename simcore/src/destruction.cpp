@@ -112,6 +112,9 @@ void World::addPropImpact(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at) 
     const CellXY ic = cellOf(at);
     if (!config_.grid->inBounds(ic.x, ic.y)) return; // no points anywhere
     const DestructionRules& d = rules_->destruction;
+    // The boundary tests (T-DESTR-4) use radii whose squares and the distances' squares are exact in float
+    // (0.5, 1, 2, 3, 4), and simcore/CMakeLists.txt builds with -ffp-contract=off (GCC/Clang) and /fp:precise
+    // (MSVC), so no fused multiply-add can move a comparison.
     const Scalar hitSq = w.vehicleHitM * w.vehicleHitM, innerSq = w.innerM * w.innerM;
     for (std::uint32_t p = 0; p < propInfo_.size(); ++p) {
         const PropInfo& info = propInfo_[p];
