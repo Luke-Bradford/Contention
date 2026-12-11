@@ -44,9 +44,10 @@ before working:
    - Tris within budget.
    - No missing UVs or textures.
    - Render luminance histogram near the photo's (mean, p5, p95).
-   - Roughness p5/p50/p95 logged per surface; p95 minus p5 at least 0.08 on worn non-glass surfaces.
+   - Roughness p5/p50/p95 logged per surface; p95 minus p5 at least 0.08 on worn non-glass surfaces
+     (provisional: from an outside review, not yet measured by us; #705 tests it).
    - Base colour holds no baked light; no pattern shared between sets (`references/material-light.md` section 2).
-   - Layout: nothing overlaps, floats or sits on a road; fences and hedges meet their neighbours and the road;
+   - Layout (checked by eye on the top-down frame; no script yet): nothing overlaps, floats or sits on a road; fences and hedges meet their neighbours and the road;
      every house has a door to its path.
 
    A tripwire is a floor, never a goal: a number met by a trick (stacked noise to reach a variation figure) fails.

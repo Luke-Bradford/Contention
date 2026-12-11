@@ -146,3 +146,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 35. Schemas: a new JSON Schema keyword (`prefixItems`) is checked against `$schema` and the validator's draft, with
     one accepted and one rejected sample in the `tools/data` tests (#701). glTF readers assert `byteStride` is absent
     or equals the element size and have a test on a small generated file (#702).
+36. Skills: a tripwire built from numbers the skill itself calls unmeasured carries "provisional" in the summary
+    file too; every new gate names the tool or script that checks it, or says it is checked by eye (#709).
