@@ -396,8 +396,73 @@ double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::in
 // ---------------------------------------------------------------------------
 // Maps
 
+namespace {
+// #712 (construction.md 4, 5.5): a building's `construction` key. Read as written (ids and the course height;
+// the art keys are ignored); with the constructions table each building is resolved and a failure is an error
+// naming the building and the key. Without the table nothing is checked.
+void readConstruction(Reader& r, const JsonValue& entry, const std::string& path, MapBuilding& b,
+                      const ConstructionRules* constructions) {
+    const JsonValue* c = entry.find("construction");
+    if (c && c->kind != JsonValue::Kind::Object) {
+        if (constructions)
+            r.fail(Reader::join(path, "construction"), "building '" + b.id + "': must be an object");
+        return;
+    }
+    if (c) {
+        MapConstruction k;
+        bool wellFormed = true;
+        const auto id = [&](std::string_view key) -> std::optional<std::string> {
+            const JsonValue* v = c->find(key);
+            if (!v) return std::nullopt;
+            if (v->kind != JsonValue::Kind::String) {
+                wellFormed = false;
+                if (constructions)
+                    r.fail(Reader::join(Reader::join(path, "construction"), key),
+                           "building '" + b.id + "': must be a string");
+                return std::nullopt;
+            }
+            return v->text;
+        };
+        if (auto w = id("walls"))
+            k.walls = *w;
+        else if (c->find("walls") == nullptr) {
+            wellFormed = false;
+            if (constructions)
+                r.fail(Reader::join(path, "construction"), "building '" + b.id + "': missing 'walls'");
+        }
+        k.upperWalls = id("upper_walls");
+        if (const JsonValue* v = c->find("upper_from_m")) {
+            double d = 0;
+            const auto [p, ec] = std::from_chars(v->text.data(), v->text.data() + v->text.size(), d);
+            if (v->kind == JsonValue::Kind::Number && ec == std::errc{} &&
+                p == v->text.data() + v->text.size() && std::isfinite(d) && d > 0 && d <= 30) {
+                k.upperFromM = Scalar(d);
+            } else {
+                wellFormed = false;
+                if (constructions)
+                    r.fail(Reader::join(Reader::join(path, "construction"), "upper_from_m"),
+                           "building '" + b.id + "': must be a number above 0 and at most 30");
+            }
+        }
+        if (!wellFormed) return;
+        b.construction = std::move(k);
+    }
+    if (!constructions) return;
+    ConstructionSpec spec;
+    std::string why;
+    if (!resolveConstruction(*constructions, b.kind, b.construction ? &*b.construction : nullptr, spec,
+                             why)) {
+        // `why` is "construction[.key]: message": the key part goes after the building's path.
+        const auto colon = why.find(": ");
+        const std::string where = colon == std::string::npos ? "construction" : why.substr(0, colon);
+        const std::string message = colon == std::string::npos ? why : why.substr(colon + 2);
+        r.fail(Reader::join(path, where), "building '" + b.id + "': " + message);
+    }
+}
+} // namespace
+
 MapLoadResult parseMapJson(std::string_view text, std::string_view file, const TerrainRules& rules,
-                           const DestructionRules* destruction) {
+                           const DestructionRules* destruction, const ConstructionRules* constructions) {
     MapLoadResult out;
     const auto doc = parseDocument(text, file, out.errors);
     if (!doc) return out;
@@ -542,6 +607,7 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
                     b.kind = *k;
                 }
                 b.polygon = f.shape;
+                readConstruction(r, e, path, b, constructions);
                 map.buildings.push_back(std::move(b));
             } else {
                 r.fail(Reader::join(path, "type"),
@@ -732,14 +798,14 @@ MapLoadResult parseMapJson(std::string_view text, std::string_view file, const T
 }
 
 MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules,
-                          const DestructionRules* destruction) {
+                          const DestructionRules* destruction, const ConstructionRules* constructions) {
     std::string text;
     if (!readFile(file, text)) {
         MapLoadResult out;
         out.errors.push_back(file.generic_string() + ": cannot open file");
         return out;
     }
-    return parseMapJson(text, file.filename().generic_string(), rules, destruction);
+    return parseMapJson(text, file.filename().generic_string(), rules, destruction, constructions);
 }
 
 // ---------------------------------------------------------------------------

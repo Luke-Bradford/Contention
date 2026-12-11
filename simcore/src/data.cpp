@@ -2126,6 +2126,154 @@ void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out) {
                                  ": is not a weapons.csv id");
 }
 
+std::optional<std::uint32_t> ConstructionRules::wallIndex(std::string_view id) const {
+    for (std::uint32_t i = 0; i < walls.size(); ++i)
+        if (walls[i].id == id) return i;
+    return std::nullopt;
+}
+
+const ConstructionSpec* ConstructionRules::defaultFor(std::string_view kind) const {
+    for (const auto& [k, spec] : defaults)
+        if (k == kind) return &spec;
+    return nullptr;
+}
+
+bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, const MapConstruction* key,
+                         ConstructionSpec& out, std::string& error) {
+    if (!key) {
+        const ConstructionSpec* d = rules.defaultFor(kind);
+        if (!d) {
+            error = "construction: no defaults entry for building kind '" + std::string(kind) + "'";
+            return false;
+        }
+        out = *d;
+        return true;
+    }
+    const auto wall = [&](const std::string& id, const char* field, std::uint32_t& index) {
+        const auto w = rules.wallIndex(id);
+        if (!w) {
+            error =
+                std::string("construction.") + field + ": '" + id + "' is not a wall of constructions.json";
+            return false;
+        }
+        if (!rules.walls[*w].hasSim) {
+            error = std::string("construction.") + field + ": wall '" + id + "' has no sim block";
+            return false;
+        }
+        index = *w;
+        return true;
+    };
+    ConstructionSpec spec;
+    if (!wall(key->walls, "walls", spec.walls)) return false;
+    if (key->upperWalls) {
+        if (!key->upperFromM) {
+            error = "construction.upper_walls: needs upper_from_m";
+            return false;
+        }
+        std::uint32_t upper = 0;
+        if (!wall(*key->upperWalls, "upper_walls", upper)) return false;
+        spec.upperWalls = upper;
+        spec.upperFromM = *key->upperFromM;
+    } else if (key->upperFromM) {
+        error = "construction.upper_from_m: needs upper_walls";
+        return false;
+    }
+    out = spec;
+    return true;
+}
+
+// constructions.json (construction.md 3, #712). Only what the sim reads; the art's keys are the validator's.
+void parseConstructionsJson(std::string_view text, std::string_view file, DataLoadResult& out) {
+    std::string syntax;
+    const auto doc = parseJson(text, syntax);
+    if (!doc) {
+        out.errors.push_back(std::string(file) + ": invalid JSON at " + syntax);
+        return;
+    }
+    if (doc->kind != JsonValue::Kind::Object) {
+        out.errors.push_back(std::string(file) + ": top level must be an object");
+        return;
+    }
+    const std::size_t errorsBefore = out.errors.size();
+    JsonReader r(file, out.errors);
+    ConstructionRules rules;
+    rules.aimHeightM = r.number(*doc, "aim_height_m", "");
+    if (!(rules.aimHeightM > 0 && rules.aimHeightM <= 3))
+        r.fail("aim_height_m", "must be above 0 and at most 3");
+    if (const JsonValue* walls = r.object(*doc, "walls", "")) {
+        for (const auto& [id, w] : walls->members) {
+            const std::string path = JsonReader::join("walls", id);
+            if (w.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            WallRule rule;
+            rule.id = id;
+            if (const JsonValue* sim = w.find("sim")) {
+                const std::string sp = JsonReader::join(path, "sim");
+                if (sim->kind != JsonValue::Kind::Object) {
+                    r.fail(sp, "must be an object");
+                } else {
+                    rule.hasSim = true;
+                    rule.blockChance = r.number(*sim, "block_chance", sp);
+                    if (!(rule.blockChance >= 0 && rule.blockChance <= 1))
+                        r.fail(JsonReader::join(sp, "block_chance"), "must be between 0 and 1");
+                    rule.stopsPen = r.integer(*sim, "stops_pen", sp);
+                    if (rule.stopsPen < 0 || rule.stopsPen > 50)
+                        r.fail(JsonReader::join(sp, "stops_pen"), "must be between 0 and 50");
+                    if (const JsonValue* pct = r.object(*sim, "points_pct", sp)) {
+                        const std::string pp = JsonReader::join(sp, "points_pct");
+                        const std::pair<std::string_view, WallGroup> groups[] = {
+                            {"bullet", WallGroup::Bullet},
+                            {"shaped", WallGroup::Shaped},
+                            {"blast", WallGroup::Blast},
+                            {"charge", WallGroup::Charge}};
+                        for (const auto& [name, g] : groups) {
+                            const std::int32_t v = r.integer(*pct, name, pp);
+                            if (v < 0 || v > 1000)
+                                r.fail(JsonReader::join(pp, name), "must be between 0 and 1000");
+                            rule.pointsPct[static_cast<std::size_t>(g)] = v;
+                        }
+                    }
+                }
+            }
+            rules.walls.push_back(std::move(rule));
+        }
+    }
+    // defaults: each building kind the data names, with walls (a wall with a sim block) and, together,
+    // upper_walls and upper_from_m. A kind a map building needs and the table lacks is the map loader's
+    // error.
+    if (const JsonValue* defaults = r.object(*doc, "defaults", "")) {
+        for (const auto& [kind, d] : defaults->members) {
+            const std::string path = JsonReader::join("defaults", kind);
+            if (d.kind != JsonValue::Kind::Object) {
+                r.fail(path, "must be an object");
+                continue;
+            }
+            MapConstruction key;
+            if (const JsonValue* v = d.find("walls"); v && v->kind == JsonValue::Kind::String)
+                key.walls = v->text;
+            else
+                r.fail(JsonReader::join(path, "walls"), "must be a wall id");
+            if (const JsonValue* v = d.find("upper_walls")) {
+                if (v->kind == JsonValue::Kind::String)
+                    key.upperWalls = v->text;
+                else
+                    r.fail(JsonReader::join(path, "upper_walls"), "must be a wall id");
+            }
+            if (d.find("upper_from_m")) key.upperFromM = r.number(d, "upper_from_m", path);
+            ConstructionSpec spec;
+            std::string why;
+            if (!resolveConstruction(rules, kind, &key, spec, why)) {
+                r.fail(path, why);
+                continue;
+            }
+            rules.defaults.emplace_back(kind, spec);
+        }
+    }
+    if (out.errors.size() == errorsBefore) out.tables.constructions = std::move(rules);
+}
+
 DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     DataLoadResult out;
     std::string text;
@@ -2140,6 +2288,13 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
             continue;
         }
         parse(text, name, out);
+    }
+    // constructions.json (#712) is optional: without it every building plays as before (construction.md 5.5).
+    if (std::error_code ec; std::filesystem::exists(dir / "constructions.json", ec)) {
+        if (readFile(dir / "constructions.json", text))
+            parseConstructionsJson(text, "constructions.json", out);
+        else
+            out.errors.push_back((dir / "constructions.json").generic_string() + ": cannot open file");
     }
     checkOpticsUnits("combat_rules.json", out);
     checkDestructionMatrix("combat_rules.json", out);
@@ -2504,6 +2659,31 @@ std::uint64_t DataTables::contentHash() const {
             }
             for (std::size_t k = 0; k < kDestructionFeatureSlots; ++k)
                 h.add(static_cast<std::uint8_t>(c.destructionLow[k]));
+        }
+    }
+    // #712 (construction.md 5.6): the rules numbers of constructions.json, only when the file is loaded, so
+    // tables without it keep their hash. The art keys are not in.
+    if (constructions) {
+        const ConstructionRules& k = *constructions;
+        h.add(k.aimHeightM);
+        h.add(static_cast<std::uint64_t>(k.walls.size()));
+        for (const WallRule& w : k.walls) {
+            hashString(h, w.id);
+            h.add(static_cast<std::uint8_t>(w.hasSim));
+            h.add(w.blockChance);
+            h.add(w.stopsPen);
+            for (const std::int32_t v : w.pointsPct)
+                h.add(v);
+        }
+        h.add(static_cast<std::uint64_t>(k.defaults.size()));
+        for (const auto& [kind, spec] : k.defaults) {
+            hashString(h, kind);
+            h.add(spec.walls);
+            h.add(static_cast<std::uint8_t>(spec.upperWalls.has_value()));
+            if (spec.upperWalls) {
+                h.add(*spec.upperWalls);
+                h.add(spec.upperFromM);
+            }
         }
     }
     // #104: formations.csv, every value of the three rows. Nothing for tables without it (hand-built).

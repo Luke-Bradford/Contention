@@ -787,6 +787,13 @@ class World {
     std::int32_t buildingFloors(std::uint32_t b) const { return bldFloors_[b]; }
     std::int32_t buildingCapacity(std::uint32_t b) const { return bldCapacity_[b]; }
     const BuildingInfo& buildingInfo(std::uint32_t b) const { return buildings_[b]; }
+    // Construction (#712, construction.md 5.6), pure reads. buildingWall(b, floor): the index of the wall a
+    // man on `floor` of b reads (his slot wall, 5.1); buildingStructureWall(b): floor 0's, the wall that
+    // carries the building. nullopt without constructions.json, or for a floor the building does not have.
+    // wallId(i): the id of wall i (empty for an index that is none).
+    std::optional<std::uint32_t> buildingWall(std::uint32_t b, std::int32_t floor) const;
+    std::optional<std::uint32_t> buildingStructureWall(std::uint32_t b) const;
+    std::string_view wallId(std::uint32_t wall) const;
     // Building damage (#295, buildings.md 19.9). buildingState(b): 0 intact .. 4 ruined
     // (BuildingDamageState); buildingDamage(b): D(b), the damage points (a battle result's buildings[] is
     // every b with D > 0); buildingStructure(b): SP(b). All 0 without combat rules' building_damage
@@ -1078,7 +1085,8 @@ class World {
     bool elevatedPair(std::uint32_t a, std::uint32_t b) const { return elevated(a) || elevated(b); }
     // The cover row of soldier i against a threat in cell `threat` (7.3): garrison.cover for a man inside,
     // else the combat.md 3.1 class of his cell and cover cells (None when !usesCover).
-    const CoverEffect& coverRow(std::uint32_t i, CellXY threat, bool usesCover) const;
+    // By value: inside a building the garrison row is capped by his slot wall (#712, construction.md 5.2).
+    CoverEffect coverRow(std::uint32_t i, CellXY threat, bool usesCover) const;
     // Some member is inside a building (states Entering, Garrisoned, Exiting).
     static bool hasInside(const Squad& s) {
         return s.garrisonState == GarrisonState::Entering || s.garrisonState == GarrisonState::Garrisoned ||
@@ -1235,7 +1243,9 @@ class World {
     bool damageOn() const { return buildings_.count() > 0 && rules_ && rules_->buildingDamage.enabled(); }
     // The row and exposure of man i's slot: b's state row, or state max(state, holed_state) when the face of
     // his slot cell is holed (destruction.md 8.2).
-    const CoverEffect& garrisonCover(std::uint32_t b, CellXY slotCell) const;
+    // With constructions.json (#712, construction.md 5.2): block_chance = min(row, slot wall), block_pen =
+    // the wall's stops_pen; `floor` is the man's slot floor.
+    CoverEffect garrisonCover(std::uint32_t b, CellXY slotCell, std::int32_t floor) const;
     Scalar heInside(std::uint32_t b, CellXY slotCell) const;
     std::size_t rowState(std::uint32_t b, CellXY slotCell) const;
     void initBuildingDamage(); // construction: SP, states 0, the battle file's damage (19.10)
@@ -1246,8 +1256,20 @@ class World {
     // path for impacts (blast), struck rounds on a garrison and the test hook.
     void addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon,
                            std::uint32_t face = kNoFace);
-    // destruction.md 3.2: matrix[weapon].building, 0 without the destruction rules.
-    std::int32_t buildingPointsOf(std::uint32_t weapon) const;
+    // destruction.md 3.2: matrix[weapon].building, 0 without the destruction rules. With constructions.json
+    // (#712, construction.md 5.3) the points are floor(matrix x pct / 100) of `wall` (a wall index) and the
+    // weapon group of the hit; kNoWall or no constructions: the matrix points as they are.
+    std::int32_t buildingPointsOf(std::uint32_t weapon, std::uint32_t wall = kNoWall,
+                                  WallGroup group = WallGroup::Bullet) const;
+    // construction.md 5.1, 5.3: derive every building's slot walls and structure wall (static; once).
+    void initConstructions();
+    std::uint32_t slotWallOf(std::uint32_t b, std::int32_t floor) const;
+    // The group of a struck round of `weapon` (shaped for kind atgm) and of an impact (charge for
+    // breach.weapon).
+    WallGroup struckGroup(std::uint32_t weapon) const;
+    WallGroup impactGroup(std::uint32_t weapon) const {
+        return weapon == breachWeapon_ ? WallGroup::Charge : WallGroup::Blast;
+    }
     // destruction.md 8.3: the half of b that falls when it reaches state 3 (more face points; a tie the low
     // half).
     std::uint8_t chooseFallenHalf(std::uint32_t b) const;
@@ -1429,6 +1451,11 @@ class World {
     // damageable buildings; then bldFace_[b][f] = F(b, f) and bldFallen_[b] (kHalf*) are state (hashed,
     // saved), and bldFaceHoled_[b][f] = F reached face_holed_points as of the last damage step (derived:
     // rebuilt on load).
+    // Constructions (#712): static, derived at load (not hashed per tick; the resolved walls join the hash).
+    // bldSlotWall_[b][floor] = the wall index of that floor's slot wall; bldStructWall_[b] = floor 0's.
+    // Empty without constructions.json.
+    std::vector<std::vector<std::uint32_t>> bldSlotWall_;
+    std::vector<std::uint32_t> bldStructWall_;
     std::vector<std::int32_t> bldDamage_, bldState_;
     std::vector<std::int32_t> bldSP_, bldFloors_, bldCapacity_;
     std::vector<std::uint32_t> lastFirer_, lastWeapon_;

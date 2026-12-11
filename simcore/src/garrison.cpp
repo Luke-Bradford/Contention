@@ -13,6 +13,7 @@
 
 #include "simcore/grid.h"
 #include "simcore/los.h"
+#include "simcore/map.h"
 #include "simcore/world.h"
 
 namespace simcore {
@@ -39,9 +40,9 @@ Vec2 centreOf(CellXY c) {
 // 7.3: a man inside has the garrison row against every shooter or threat; directional cover cells do not
 // apply to him (the walls are already in his row). Needs combat rules: every caller runs only with rules_
 // set (fire, near-miss and recovery are inside `if (rules_)` paths; blast needs the he rules).
-const CoverEffect& World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
+CoverEffect World::coverRow(std::uint32_t i, CellXY threat, bool usesCover) const {
     // 19.4: the row of b's current state; 8.2: a holed face reads state max(state, holed_state).
-    if (inside(i)) return garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]});
+    if (inside(i)) return garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]}, slotFloor_[i]);
     const CoverClass c =
         coverAgainst(config_.grid, *rules_, cellOf(soldierPosition(i)), threat, usesCover).cover;
     return rules_->cover[static_cast<std::size_t>(c)];
@@ -483,10 +484,18 @@ std::size_t World::rowState(std::uint32_t b, CellXY slotCell) const {
     return s;
 }
 
-const CoverEffect& World::garrisonCover(std::uint32_t b, CellXY slotCell) const {
+CoverEffect World::garrisonCover(std::uint32_t b, CellXY slotCell, std::int32_t floor) const {
+    CoverEffect row = rules_->garrison.cover;
     if (damageOn())
-        if (const auto& row = rules_->buildingDamage.state(rowState(b, slotCell)).cover) return *row;
-    return rules_->garrison.cover;
+        if (const auto& stateRow = rules_->buildingDamage.state(rowState(b, slotCell)).cover) row = *stateRow;
+    // construction.md 5.2: damage only makes a wall worse (a cap on block_chance); what the wall stops is
+    // its material (block_pen is set). hit_mult, supp_mult and recovery_mult stay the row's.
+    if (const std::uint32_t w = slotWallOf(b, floor); w != kNoWall) {
+        const WallRule& wall = config_.data->constructions->walls[w];
+        row.blockChance = std::min(row.blockChance, wall.blockChance);
+        row.blockPen = wall.stopsPen;
+    }
+    return row;
 }
 
 Scalar World::heInside(std::uint32_t b, CellXY slotCell) const {
@@ -495,9 +504,69 @@ Scalar World::heInside(std::uint32_t b, CellXY slotCell) const {
     return rules_->garrison.heExposureInside;
 }
 
-std::int32_t World::buildingPointsOf(std::uint32_t weapon) const {
+std::int32_t World::buildingPointsOf(std::uint32_t weapon, std::uint32_t wall, WallGroup group) const {
     if (weapon >= destrMatrix_.size()) return 0;
-    return destrMatrix_[weapon][static_cast<std::size_t>(DestructionClass::Building)];
+    const std::int32_t points = destrMatrix_[weapon][static_cast<std::size_t>(DestructionClass::Building)];
+    if (wall == kNoWall) return points;
+    // construction.md 5.3: P = floor(matrix x pct / 100), in 64 bits (a matrix cell x 1000 cannot overflow
+    // it).
+    const std::int32_t pct =
+        config_.data->constructions->walls[wall].pointsPct[static_cast<std::size_t>(group)];
+    return static_cast<std::int32_t>(std::int64_t(points) * pct / 100);
+}
+
+WallGroup World::struckGroup(std::uint32_t weapon) const {
+    return config_.data->weapons[weapon].kind == WeaponKind::Atgm ? WallGroup::Shaped : WallGroup::Bullet;
+}
+
+// construction.md 5.1: floor f of b reads wallAt(b, f x floor_height_m + aim_height_m); the structure wall is
+// floor 0's. Static: derived once from the map's keys (or defaults[kind]) and the table. A building that does
+// not resolve (the table and the map disagree; worldConfigError() refuses that config) has no construction.
+void World::initConstructions() {
+    bldSlotWall_.clear();
+    bldStructWall_.clear();
+    if (!config_.data || !config_.data->constructions || !rules_ || !config_.buildings) return;
+    const ConstructionRules& k = *config_.data->constructions;
+    const std::uint32_t n = buildings_.count();
+    bldSlotWall_.assign(n, {});
+    bldStructWall_.assign(n, kNoWall);
+    for (std::uint32_t b = 0; b < n && b < config_.buildings->size(); ++b) {
+        const MapBuilding& mb = (*config_.buildings)[b];
+        ConstructionSpec spec;
+        std::string why;
+        if (!resolveConstruction(k, mb.kind, mb.construction ? &*mb.construction : nullptr, spec, why)) {
+            bldSlotWall_[b].assign(std::size_t(buildings_[b].floors), kNoWall);
+            continue;
+        }
+        for (std::int32_t f = 0; f < buildings_[b].floors; ++f)
+            bldSlotWall_[b].push_back(
+                ConstructionRules::wallAt(spec, Scalar(f) * rules_->garrison.floorHeightM + k.aimHeightM));
+        bldStructWall_[b] = ConstructionRules::wallAt(spec, k.aimHeightM);
+    }
+}
+
+std::uint32_t World::slotWallOf(std::uint32_t b, std::int32_t floor) const {
+    if (b >= bldSlotWall_.size() || bldSlotWall_[b].empty()) return kNoWall;
+    const auto f = std::size_t(std::clamp<std::int32_t>(floor, 0, std::int32_t(bldSlotWall_[b].size()) - 1));
+    return bldSlotWall_[b][f];
+}
+
+std::optional<std::uint32_t> World::buildingWall(std::uint32_t b, std::int32_t floor) const {
+    if (b >= bldSlotWall_.size() || floor < 0 || std::size_t(floor) >= bldSlotWall_[b].size())
+        return std::nullopt;
+    const std::uint32_t w = bldSlotWall_[b][std::size_t(floor)];
+    return w == kNoWall ? std::nullopt : std::optional<std::uint32_t>(w);
+}
+
+std::optional<std::uint32_t> World::buildingStructureWall(std::uint32_t b) const {
+    if (b >= bldStructWall_.size() || bldStructWall_[b] == kNoWall) return std::nullopt;
+    return bldStructWall_[b];
+}
+
+std::string_view World::wallId(std::uint32_t wall) const {
+    if (!config_.data || !config_.data->constructions || wall >= config_.data->constructions->walls.size())
+        return {};
+    return config_.data->constructions->walls[wall].id;
 }
 
 // Construction: every building intact with its static floors and capacity; with building damage, SP(b) =

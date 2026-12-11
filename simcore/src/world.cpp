@@ -210,6 +210,17 @@ std::string worldConfigError(const WorldConfig& c) {
         return "WorldConfig::cornerWindowM must be finite and greater than 0";
     if (!(std::isfinite(c.standingSpeed) && c.standingSpeed >= 0))
         return "WorldConfig::standingSpeed must be finite and not negative";
+    // #712 (construction.md 5.5): with constructions.json every map building must resolve (the map loader
+    // checks this too, when it is given the table; a World built from a map loaded without it is checked
+    // here).
+    if (c.data && c.data->constructions && c.grid && c.buildings)
+        for (const MapBuilding& b : *c.buildings) {
+            ConstructionSpec spec;
+            std::string why;
+            if (!resolveConstruction(*c.data->constructions, b.kind,
+                                     b.construction ? &*b.construction : nullptr, spec, why))
+                return "building '" + b.id + "': " + why;
+        }
     if (c.data)
         for (const UnitDef& u : c.data->units) {
             if (u.size < 0 || u.size > kMaxSquadSize)
@@ -402,6 +413,7 @@ World::World(const WorldConfig& config)
     if (config.grid && config.buildings)
         buildings_ =
             BuildingTable::build(*config.buildings, *config.grid, rules_ ? &rules_->garrison : nullptr);
+    initConstructions();  // #712 (construction.md 5.1), after the table
     initBuildingDamage(); // #295 (buildings.md 19.3, 19.10), after the table
     if (config.victory) {
         // scenarios.md 2: the starting owner sets the meter to +C (A), -C (B) or 0 (none).
@@ -2178,7 +2190,7 @@ void World::updateSuppression() {
         if (supp_[i] > 0 && sinceLast >= quiet) {
             Scalar recoveryMult = 1;
             if (inside(i)) {
-                recoveryMult = garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]})
+                recoveryMult = garrisonCover(slotBuilding_[i], {slotX_[i], slotY_[i]}, slotFloor_[i])
                                    .recoveryMult; // 19.4: by state, 8.2
             } else {
                 const bool usesCover = rules_->classSight(classOf(i)).usesCover;
@@ -2398,8 +2410,9 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
         // destruction.md 3.3, 8.4: a garrisoned man's cover is his building's row: the round struck the
         // building, and the face of his slot cell takes the same points as D(b). No draw.
         if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn())
-            addBuildingDamage(b, buildingPointsOf(weapon), shooter, weapon,
-                              faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
+            addBuildingDamage(
+                b, buildingPointsOf(weapon, slotWallOf(b, slotFloor_[target]), struckGroup(weapon)), shooter,
+                weapon, faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
     }
     if (struck && pen <= cover.blockPen) {
         events_.push_back({.type = CombatEventType::CoverHit,
@@ -2727,6 +2740,18 @@ std::uint64_t World::stateHash() const {
                 h.add(p);
             h.add(bldFallen_[b]);
         }
+    // Constructions (#712, construction.md 5.6): the walls each building resolved to (its slot wall per floor
+    // and its structure wall; upper_from_m acts only through these), hashed only with constructions.json so
+    // worlds without it keep their hash. Static, but a map and a table that disagree must not look equal.
+    if (!bldSlotWall_.empty()) {
+        h.add(static_cast<std::uint64_t>(bldSlotWall_.size()));
+        for (std::size_t b = 0; b < bldSlotWall_.size(); ++b) {
+            h.add(static_cast<std::uint64_t>(bldSlotWall_[b].size()));
+            for (const std::uint32_t wall : bldSlotWall_[b])
+                h.add(wall);
+            h.add(bldStructWall_[b]);
+        }
+    }
     // Breaching (#448, engineers.md 12): hashed with the breach rules, so every --data hash moves once and
     // worlds without them keep theirs. The gap cells of the World's grid follow from the breach list, so the
     // grid is not hashed again.

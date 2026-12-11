@@ -43,6 +43,9 @@ struct MapBuilding {
     std::string kind; // house, shop, church, barn, shed
     Scalar heightM = 0;
     std::vector<MapPoint> polygon; // file order
+    // #712 (construction.md 4): the building's `construction` key as written (walls, upper_walls,
+    // upper_from_m; the art keys are ignored). Absent: constructions.json defaults[kind].
+    std::optional<MapConstruction> construction;
 };
 
 // A map prop (#274, props.md 2): a vehicle, shed, pile or bales polygon, or a fence line. Its rules live in
@@ -98,10 +101,17 @@ struct MapLoadResult {
 // written (MapProp::state; the World resolves it). With `destruction` (DataTables::combat->destruction) an id
 // that is not a state of the prop's type, or one with lasts_s, is a load error naming the entry; without it
 // the id is kept unchecked.
+//
+// construction.md 5.5 (#712): with `constructions` (DataTables::constructions) each building is resolved
+// (resolveConstruction) and a failure is a load error naming the building and the key: a wall that is not in
+// the file, a wall without a sim block, upper_walls without upper_from_m, a kind with no defaults entry.
+// Without it (no constructions.json) the key is read but not checked.
 MapLoadResult parseMapJson(std::string_view text, std::string_view fileLabel, const TerrainRules& rules,
-                           const DestructionRules* destruction = nullptr);
+                           const DestructionRules* destruction = nullptr,
+                           const ConstructionRules* constructions = nullptr);
 MapLoadResult loadMapFile(const std::filesystem::path& file, const TerrainRules& rules,
-                          const DestructionRules* destruction = nullptr);
+                          const DestructionRules* destruction = nullptr,
+                          const ConstructionRules* constructions = nullptr);
 
 // --- Rasterisation primitives (maps.md 1-2), exposed for tests and tools ---------------------------
 // `cells` is the grid's edge in cells; results are clipped to [0, cells).
