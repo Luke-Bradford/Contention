@@ -116,3 +116,6 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     present or absent, never asserting it is missing; run it against the data lane's worktree before merging (#642).
 26. A skill or guide with a summary file and references: grep every number in a summary rule (m, °, sRGB) against the
     references before pushing, and give each absolute rule its exceptions (#655).
+27. A PR that turns compiler warnings into errors (or adds flags) runs the new flags on every CI compiler and on the
+    Unreal build before merging, and attaches the result: the Unreal build treated shadowing as an error while
+    simcore only warned, so #643 broke the Unreal build on `main` (#648).
