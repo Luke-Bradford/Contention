@@ -25,7 +25,10 @@ def main():
     a = ap.parse_args()
     run = pathlib.Path(a.run)
     plan = json.loads((HERE / "town_edge_plan.json").read_text(encoding="utf-8"))
-    ids_png = sorted(run.glob("*_ids.png"))[0]
+    found = sorted(run.glob("*_ids.png"))
+    if not found:
+        raise SystemExit(f"no *_ids.png in {run}: run run_town_edge.ps1 (it ends with the id capture)")
+    ids_png = found[0]
     ids = mr.load_rgb(ids_png)
     h, w = ids.shape[:2]
     scene = json.loads((run / "ids.json").read_text(encoding="utf-8"))

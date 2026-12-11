@@ -493,22 +493,19 @@ def build_object(o, parent, ctx):
 
 
 def steps_faces(fr):
-    """Five broad steps (0.15 m rise) in front of the church facade: the facade is the short side AB; steps rise toward it."""
+    """Five broad steps (0.15 m rise) in front of the church facade, which is the short side AB of the footprint (the plan's base order),
+    at the -w end of the frame; the nave's base is read with its long side BC, so the long axis is w."""
+    if fr.lw < fr.lu:
+        raise RuntimeError("church_nave: the facade (side AB) must be the short side")
     faces = []
-    # the facade side is the one nearer the square; find it by the direction of travel along w: the steps go out of the side of the
-    # short axis facing the camera (smaller y)
-    long_axis_is_w = fr.lw >= fr.lu
     for k in range(5):
         depth = 0.5 * (5 - k)
-        # a step: a box 4 m wide centred on the facade, in front of it
-        if long_axis_is_w:
-            # facade lies on the u side (short side along u? no: u axis = AB = the facade); the steps extend along -w
-            c = fr.p(0.0, -(fr.lw / 2 + depth / 2), 0.0)
-            f2 = Frame([(c[0] - fr.u[0] * 2 - fr.w[0] * depth / 2, c[1] - fr.u[1] * 2 - fr.w[1] * depth / 2),
-                        (c[0] + fr.u[0] * 2 - fr.w[0] * depth / 2, c[1] + fr.u[1] * 2 - fr.w[1] * depth / 2),
-                        (c[0] + fr.u[0] * 2 + fr.w[0] * depth / 2, c[1] + fr.u[1] * 2 + fr.w[1] * depth / 2),
-                        (c[0] - fr.u[0] * 2 + fr.w[0] * depth / 2, c[1] - fr.u[1] * 2 + fr.w[1] * depth / 2)])
-            faces += box_faces(f2, 2.0, depth / 2, 0.0, 0.15 * (5 - k))
+        c = fr.p(0.0, -(fr.lw / 2 + depth / 2), 0.0)
+        quad = [(c[0] - fr.u[0] * 2 - fr.w[0] * depth / 2, c[1] - fr.u[1] * 2 - fr.w[1] * depth / 2),
+                (c[0] + fr.u[0] * 2 - fr.w[0] * depth / 2, c[1] + fr.u[1] * 2 - fr.w[1] * depth / 2),
+                (c[0] + fr.u[0] * 2 + fr.w[0] * depth / 2, c[1] + fr.u[1] * 2 + fr.w[1] * depth / 2),
+                (c[0] - fr.u[0] * 2 + fr.w[0] * depth / 2, c[1] - fr.u[1] * 2 + fr.w[1] * depth / 2)]
+        faces += box_faces(Frame(quad), 2.0, depth / 2, 0.0, 0.15 * (5 - k))
     return faces
 
 
@@ -543,7 +540,10 @@ def avenue_part(o, mat):
     n = len(pts) // 2
     left, right = pts[:n], pts[n:][::-1]
     material = o["material"]
-    z = {"walk": 0.16, "asphalt": 0.02, "tram": 0.06}[material]
+    heights = {"walk": 0.16, "asphalt": 0.02, "tram": 0.06}
+    if material not in heights:
+        raise RuntimeError(f"avenue part {o['id']}: unknown material {material} (one of {sorted(heights)})")
+    z = heights[material]
     faces = strip(left, right, z)
     # kerb faces down to the carriageway level on both sides of a raised part
     low = 0.0
@@ -680,6 +680,7 @@ def main():
     parent = build_parent()
     reg = Cam(plan)
     ctx = {"by_id": {o["id"]: o for o in objects}, "cam": reg}
+    # Crown sizes are derived here, in place, before any builder runs (build_object reads crown_z0, crown_z1 and crown_width_m).
     for o in objects:
         if o["kind"] == "tree":
             bx, by = o["base_world"]
@@ -704,15 +705,14 @@ def main():
             raise RuntimeError(f"object {o['id']} built no faces")
         built.append((o["id"], {names[i]: slots[names[i]] for i in keep}, [names[i] for i in keep], [mats[i] for i in keep], o["id"]))
     meshes = import_objs([write_obj(name, slots) for name, slots, _n, _m, _t in built])
+    triangles = sum(sm.get_static_mesh_description(0).get_triangle_count() for sm in meshes.values())   # read before the level is touched
 
     level_rig.open_empty_level(MAP_PATH)
     scene_light.ensure_lights(level_rig.OVERCAST)
     scene_light.apply_preset("lowsun", sun=100000, pitch=-28, yaw=165, ev=14.2, angle=0.7)
     count = 0
-    triangles = 0
     for name, _slots, names, mats, tag in built:
         actor = spawn_mesh(name, meshes[name], names, mats)
-        triangles += meshes[name].get_static_mesh_description(0).get_triangle_count()
         if tag is None:
             actor.set_editor_property("tags", [])
         else:

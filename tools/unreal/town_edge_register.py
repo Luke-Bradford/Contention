@@ -48,7 +48,7 @@ def add(**kw):
 
 
 def bld(id, outline, base, eave, ridge, roof, wall, wall_px, roof_px, storeys=2, material="plaster", roof_mat="tile", ridge_along="long", cls="building"):
-    add(id=id, kind="building", **{"class": cls}, outline=outline, base=base, eave=eave, ridge=ridge, roof=roof, wall=wall_px and wall,
+    add(id=id, kind="building", **{"class": cls}, outline=outline, base=base, eave=eave, ridge=ridge, roof=roof, wall=wall,
         wall_px=wall_px, roof_px=roof_px, storeys=storeys, material=material, roof_material=roof_mat, ridge_along=ridge_along)
 
 
@@ -344,12 +344,11 @@ def derive_avenue():
     return k1, out
 
 
-def outline_of_world(poly_xy, z=0.0, clip=True):
+def outline_of_world(poly_xy, z=0.0):
     pts = []
+    pos, fwd = camera_basis()[:2]
     for x, y in poly_xy:
-        pos, fwd, right, up, f = camera_basis()
-        v = np.array([x, y, z]) - pos
-        d = float(v @ fwd)
+        d = float((np.array([x, y, z]) - pos) @ fwd)
         if d < 3.0:
             continue
         pts.append(project((x, y, z)))
@@ -375,15 +374,11 @@ def clip_to_frame(poly):
             (lambda p: p[0] >= 0, lambda p, q: (0, p[1] + (q[1] - p[1]) * (0 - p[0]) / (q[0] - p[0]))),
             (lambda p: p[0] <= W, lambda p, q: (W, p[1] + (q[1] - p[1]) * (W - p[0]) / (q[0] - p[0]))),
             (lambda p: p[1] >= 0, lambda p, q: (p[0] + (q[0] - p[0]) * (0 - p[1]) / (q[1] - p[1]), 0)),
-            (lambda p: p[1] <= H_(), lambda p, q: (p[0] + (q[0] - p[0]) * (H_() - p[1]) / (q[1] - p[1]), H_()))):
+            (lambda p: p[1] <= FRAME[1], lambda p, q: (p[0] + (q[0] - p[0]) * (FRAME[1] - p[1]) / (q[1] - p[1]), FRAME[1]))):
         if not pts:
             break
         pts = clip(pts, inside, inter)
     return pts
-
-
-def H_():
-    return FRAME[1]
 
 
 def sample_colour(img, outline=None, point=None, patch=4):
