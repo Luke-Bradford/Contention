@@ -1,16 +1,16 @@
 // Light presets for look work (#665): switch the battle map's sun and sky between the overcast day it is built with
 // and a low sun, in a running game, so one launch (and one set of fixed cameras) shows both. Presentation only: the
 // sim never reads a light (golden rule 3). The numbers are the preset table below; the level's own values are what
-// "overcast" restores (read once, at the first use).
+// "overcast" restores (read from each world at its first use).
 #include "Contention.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/DirectionalLight.h"
-#include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/WeakObjectPtr.h"
 
 #if !UE_BUILD_SHIPPING
 namespace ContentionLook
@@ -23,20 +23,21 @@ struct FSunPreset
 	float SunLux;
 	float SourceAngle; // degrees: wide = soft shadows
 	float ShadowAmount;
-	FLinearColor SunColour;
+	FColor SunColour;
 	float SkyIntensity;
+	FColor SkyColour;
 };
 
-// "level" is filled from the level's own lights the first time a preset is asked for.
-FSunPreset LevelPreset = {TEXT("level"), 0.f, 0.f, 0.f, 0.f, 0.f, FLinearColor::White, 0.f};
-bool bLevelRead = false;
+// The level's own values ("overcast"), read from the world the first time a preset is asked for there. Keyed by the
+// world: a new world (another map, a restarted play session) reads its own lights, never the previous one's.
+FSunPreset LevelPreset = {TEXT("overcast"), 0.f, 0.f, 0.f, 0.f, 0.f, FColor::White, 0.f, FColor::White};
+TWeakObjectPtr<UWorld> LevelPresetWorld;
 
 const FSunPreset* FindPreset(const FString& Name)
 {
-	// Low sun (#665): 35 degrees, from the south-west so the village's long faces catch it and cast shadows toward
-	// the camera's far side; a 0.5 degree source (real sun) for readable shadow edges; sky fill about a fifth of the
-	// sun so the shadows keep colour without going black.
-	static const FSunPreset LowSun = {TEXT("lowsun"), -35.f, 215.f, 8.f, 0.5f, 1.0f, FLinearColor(1.f, 0.88f, 0.74f), 1.0f};
+	// Low sun (#665): 35 degrees, from the south-west so the village's long faces catch it; a 0.5 degree source (real
+	// sun) for readable shadow edges; sky fill about an eighth of the sun so the shadows keep colour without going black.
+	static const FSunPreset LowSun = {TEXT("lowsun"), -35.f, 215.f, 8.f, 0.5f, 1.0f, FColor(255, 224, 189), 1.0f, FColor::White};
 	if (Name == TEXT("lowsun"))
 	{
 		return &LowSun;
@@ -48,9 +49,7 @@ const FSunPreset* FindPreset(const FString& Name)
 	return nullptr;
 }
 } // namespace ContentionLook
-#endif
 
-#if !UE_BUILD_SHIPPING
 namespace
 {
 FAutoConsoleCommandWithWorldAndArgs LookSunCommand(TEXT("Contention.LookSun"),
@@ -58,51 +57,48 @@ FAutoConsoleCommandWithWorldAndArgs LookSunCommand(TEXT("Contention.LookSun"),
 		 "(overcast = the level's own values). For look captures; presentation only."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		using namespace ContentionLook;
-		ADirectionalLight* Sun = nullptr;
-		if (World)
+		const FSunPreset* Wanted = Args.Num() == 1 ? FindPreset(Args[0]) : nullptr;
+		if (!World || !Wanted)
 		{
-			for (TActorIterator<ADirectionalLight> It(World); It; ++It)
-			{
-				Sun = *It;
-				break;
-			}
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.LookSun <overcast|lowsun> (in a game)"));
+			return;
+		}
+		ADirectionalLight* Sun = nullptr;
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			Sun = *It;
+			break;
 		}
 		ASkyLight* Sky = nullptr;
-		if (World)
+		for (TActorIterator<ASkyLight> It(World); It; ++It)
 		{
-			for (TActorIterator<ASkyLight> It(World); It; ++It)
-			{
-				Sky = *It;
-				break;
-			}
+			Sky = *It;
+			break;
 		}
-		if (!Sun || !Sky || Args.Num() != 1)
+		UDirectionalLightComponent* SunC = Sun ? Cast<UDirectionalLightComponent>(Sun->GetLightComponent()) : nullptr;
+		USkyLightComponent* SkyC = Sky ? Sky->GetLightComponent() : nullptr;
+		if (!SunC || !SkyC)
 		{
-			UE_LOG(LogContention, Warning, TEXT("usage: Contention.LookSun <overcast|lowsun> (a level with a sun and a sky light)"));
+			UE_LOG(LogContention, Warning, TEXT("Contention.LookSun: the level has no directional light or no sky light"));
 			return;
 		}
-		UDirectionalLightComponent* SunC = Cast<UDirectionalLightComponent>(Sun->GetLightComponent());
-		USkyLightComponent* SkyC = Sky->GetLightComponent();
-		if (!bLevelRead)
+		if (LevelPresetWorld.Get() != World)
 		{
-			LevelPreset = {TEXT("overcast"), static_cast<float>(Sun->GetActorRotation().Pitch), static_cast<float>(Sun->GetActorRotation().Yaw),
-				static_cast<float>(SunC->Intensity), SunC->LightSourceAngle, SunC->ShadowAmount,
-				FLinearColor(SunC->GetLightColor()), static_cast<float>(SkyC->Intensity)};
-			bLevelRead = true;
+			// First use in this world: its lights are still the level's own (nothing else changes them).
+			LevelPreset = {TEXT("overcast"), static_cast<float>(Sun->GetActorRotation().Pitch),
+				static_cast<float>(Sun->GetActorRotation().Yaw), static_cast<float>(SunC->Intensity), static_cast<float>(SunC->LightSourceAngle),
+				static_cast<float>(SunC->ShadowAmount), FLinearColor(SunC->GetLightColor()).ToFColor(true), static_cast<float>(SkyC->Intensity),
+				FLinearColor(SkyC->GetLightColor()).ToFColor(true)};
+			LevelPresetWorld = World;
 		}
-		const FSunPreset* P = FindPreset(Args[0]);
-		if (!P)
-		{
-			UE_LOG(LogContention, Warning, TEXT("Contention.LookSun: unknown preset %s"), *Args[0]);
-			return;
-		}
+		const FSunPreset* P = Wanted;
 		Sun->SetActorRotation(FRotator(P->Pitch, P->Yaw, 0.f));
 		SunC->SetIntensity(P->SunLux);
 		SunC->SetLightSourceAngle(P->SourceAngle);
 		SunC->SetShadowAmount(P->ShadowAmount);
-		SunC->SetLightColor(P->SunColour.ToFColor(true));
+		SunC->SetLightColor(P->SunColour);
 		SkyC->SetIntensity(P->SkyIntensity);
-		SkyC->SetLightColor(FLinearColor::White.ToFColor(true));
+		SkyC->SetLightColor(P->SkyColour);
 		SkyC->RecaptureSky();
 		UE_LOG(LogContention, Display, TEXT("Contention.LookSun %s: sun %.1f lux at pitch %.0f yaw %.0f, sky %.2f"), P->Name,
 			P->SunLux, P->Pitch, P->Yaw, P->SkyIntensity);
