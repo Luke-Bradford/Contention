@@ -205,8 +205,9 @@ Other compromises, all **fun first**:
 - **Reeds are capped at 1.2 m.** Real common reed stands 2–3 m and would hide a squad, but the sim's
   marsh has no opacity. If tall reeds are wanted, marsh needs an `opacity_per_m` first (proposed 0.025 in
   `docs/research/24-map-props.md` §7, deferred until the props' balance effect is measured).
-- **Garden fences only where the map has them.** Six garden fences are `fence` props (they slow men and
-  stop wheels, hide nothing). Anywhere else a fence appears only inside hedge cells (post and wire) and
+- **Garden fences only where the map has them.** Twenty garden fences are `fence` props (they slow men and
+  stop wheels, hide nothing): the plots' street fronts, the east row's side and back boundaries and the
+  kitchen gardens (`map01-plots.md`, #682). Anywhere else a fence appears only inside hedge cells (post and wire) and
   as the railing on garden walls.
 - **Fields carry dry stalks and stubble, not standing crops.** The sim gives fields concealment 0.25 (a
   little hiding). Unharvested fallow up to 0.8 m reads as "a little hiding" and fits the story; standing
@@ -223,7 +224,8 @@ Other compromises, all **fun first**:
 | `field_n` | `field_n` | fresh ploughing, rows north-south | furrows, 2 craters |
 | `field_ne` | `field_ne` | winter wheat on the ridge's south slope, rows east-west | sprouts, 2 craters |
 | `farm` | `farmyard`, `farm_pond`, the wall and farm buildings | a working farm left mid-chore | fieldstone wall with piers at the gap, mud yard, 12 % puddles, 2 yard trees, barrels, tyres, churns, crates; pond with reed fringe and 2 willows; tractor, trailer, woodpiles, manure heap, car (props) |
-| `village` | `village`, its walls and 8 buildings | Brodek: two rows of rendered houses on the road, gardens behind, the church in its walled yard | garden grass and plots, paths to each entrance, kerbs and pavements on the road, 12 fruit trees, 40 gravestones, 2 churchyard limes, bins, meter boxes, street lamps every 30 m, name signs, scorch, craters, low rubble; cars, a burnt car, sheds, fences, bus shelter (props) |
+| `village` | `village`, its walls and 8 buildings | Brodek: two rows of rendered houses on the road, gardens behind, the church in its walled yard | garden grass, kerbs and pavements on the road, 21 fruit trees, 40 gravestones, 2 churchyard limes, bins, meter boxes, street lamps every 30 m, name signs, scorch, craters, low rubble; cars, a burnt car, sheds, fences, bus shelter (props) |
+| `plots` | the `garden_*` and `path_*` terrain and the `hedge_plot_*` hedges (#682, `map01-plots.md`) | every house, the shop, the church and the farm in its own plot | clipped garden hedges (`hedge_garden`), dug beds and grass on the vegetable plots, slabs on the paths (ruts to the farmhouse and the workshop) |
 | `marsh` | `marsh_e` (0.9 ha) | wet meadow gone to reed | 30 % standing water, low reeds 40 %, tussocks, 6 drowned willows, 4 alders |
 | `ridge` | within 160 m of `ridge_ne`'s crest, open cells | rough pasture on a low rise | grass, 5 low rocks, 3 lone birches, a wayside cross at the end of `track_ridge`; a hunter's high seat (`small`, open frame) |
 | `open_ground` | every `open` cell | meadow between everything else | rough grass, molehills, 16 craters (more near the village), a lone birch every ~3 ha |
