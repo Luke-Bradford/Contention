@@ -350,11 +350,13 @@ A tree is a point with points, a state and, once it falls, a trunk of cells alon
   `asset` a dressing asset with `crown_radius_m`, `height_m` inside its range, on a cell with no feature and no
   water, road, track or forest terrain, one to a cell, at most 1,024). *Differs from the first draft of this
   section:* the entries are not `features` entries (the validator and the tools read a feature's `asset` as a prop and expect a
-  polygon or a line). File order is the sim's tree index. Map 01 holds 123 since #682 (111 before; `simcore/tools/gen_map01_trees.py`
+  polygon or a line). File order is the sim's tree index. Map 01 holds 139 since #696 (123 after #682, 111 before; `simcore/tools/gen_map01_trees.py`
   placed them by the dressing's rules (since #685 it keeps the file's trees and `--regen` places them again), `map01-dressing.md` §2.6 and §2.6.1): **57 avenue limes** (east side only,
   since the power line took the west: the "about 115" counted two sides) and **54 others** (23 open-ground birches, 12
   fruit trees, 6 snags, 4 alders, 3 ridge birches, 2 churchyard limes, 2 willows, 2 yard trees), and since #682 12 more fruit trees in the plots (`tree_plot_*`,
-  `map01-plots.md` §3; `tree_fruit_002` moved), so 24 fruit trees. The woods' ~4,100 trees, the hedge standards
+  `map01-plots.md` §3; `tree_fruit_002` moved), so 24 fruit trees; since #696 10 more fruit trees, 2 yard trees and
+  4 Scots pines (`tree_pine_yard`) in orchard blocks and yards (`map01-village-density.md` §3.4; `tree_plot_e3_1`
+  moved), so 34 fruit trees, 4 yard trees. The woods' ~4,100 trees, the hedge standards
   and the small objects are not in it.
 - **Points** from the matrix column `tree` (= the forest column's numbers, §3.2), like a cell (§3.3): a tree in
   cell(I) gets `M[W].tree`, a tree in another cell within `splash_cells[W]` cells (Chebyshev, clipped) half,
@@ -613,7 +615,7 @@ points to t", "set state". Soldiers have 1,000 hp unless stated. Costs on open, 
   unknown id: a load error naming the entry.
 
 ## 16. Budget
-**Sim** (map 01: 22 polygon props; 255 fence, 355 wall, 1,127 hedge, 22,910 forest cells; 11 buildings; `maps.md`
+**Sim** (map 01: 29 polygon props; 213 fence, 367 wall, 1,123 hedge, 22,910 forest cells; 13 buildings; `maps.md`
 T-MAP-6, `props.md` §5):
 
 | Cost | Bound |

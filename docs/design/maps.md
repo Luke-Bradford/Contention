@@ -302,14 +302,15 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
 - **T-MAP-6 (map 01 oracle; with the gateways also T-VPATH-4, `vehicles.md` §9.10):** loading
   `data/maps/greybox_01/map.json` gives a 512 × 512 grid with exactly these cell counts (from an
   independent Python rasteriser of these rules; the map as it is since #161, with the three gateways, and
-  since #682 with the village and farm plots, `map01-plots.md`):
+  since #682 with the village and farm plots, `map01-plots.md`, and since #696 with the denser village,
+  `map01-village-density.md`):
 
   | terrain | cells | | feature | cells |
   | --- | --- | --- | --- | --- |
-  | open | 191,080 | | building | 525 |
-  | field | 38,458 | | hedge | 1,127 |
-  | forest | 22,910 | | wall | 355 |
-  | urban | 5,296 | | | |
+  | open | 191,214 | | building | 561 |
+  | field | 37,746 | | hedge | 1,123 |
+  | forest | 22,910 | | wall | 367 |
+  | urban | 5,874 | | | |
   | marsh | 2,210 | | | |
   | road | 1,573 | | | |
   | track | 537 | | | |

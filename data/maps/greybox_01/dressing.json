@@ -434,6 +434,86 @@
     }
    ]
   },
+  "lawn_mown": {
+   "class": "soft",
+   "what": "Mown lawn, 3-6 cm, worn bare at gates and under the washing line, moss in the shade",
+   "height_m": [
+    0.0,
+    0.06
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Grass004",
+     "local": true
+    }
+   ]
+  },
+  "veg_brassica": {
+   "class": "soft",
+   "what": "Rows of winter kale, cabbage and sprouts, 0.3-0.6 m, blue-green, gaps where heads were cut",
+   "height_m": [
+    0.3,
+    0.6
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (plant cards)",
+     "local": false
+    }
+   ]
+  },
+  "veg_leeks": {
+   "class": "soft",
+   "what": "Rows of leeks and the dead tops of carrots and parsnips, 0.2-0.5 m",
+   "height_m": [
+    0.2,
+    0.5
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (plant cards)",
+     "local": false
+    }
+   ]
+  },
+  "straw_mulch": {
+   "class": "soft",
+   "what": "Strawberry bed under pale straw, low clumps of red-brown leaves",
+   "height_m": [
+    0.0,
+    0.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "cane_fruit": {
+   "class": "soft",
+   "what": "Raspberry and currant canes on wires, leafless, cut back to 1.2 m; sparse, a man walks through the row gaps",
+   "height_m": [
+    0.8,
+    1.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (cane cards)",
+     "local": false
+    }
+   ]
+  },
   "paving_path": {
    "class": "soft",
    "what": "Concrete-slab or brick path from the street or yard to an entrance",
@@ -739,6 +819,23 @@
    "height_m": [
     18,
     25
+   ],
+   "footprint_m": 0.45,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "conifer generator (own, extend tools/art/vegetation)",
+     "local": false
+    }
+   ]
+  },
+  "tree_pine_yard": {
+   "class": "small",
+   "what": "Scots pine in a yard or garden corner: evergreen, orange upper bark, crown from 4-6 m up, bare trunk below (sight under it as under every lone tree)",
+   "height_m": [
+    10,
+    16
    ],
    "footprint_m": 0.45,
    "crown_radius_m": 3.0,
@@ -1134,6 +1231,102 @@
     }
    ]
   },
+  "water_butt": {
+   "class": "small",
+   "what": "Rain barrel under a downpipe: green or black plastic or an old oak cask, on bricks",
+   "height_m": [
+    0.9,
+    1.1
+   ],
+   "footprint_m": 0.7,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "bench": {
+   "class": "soft",
+   "what": "Backless plank bench on two log or brick legs, 0.45 m seat, against a house wall or under a yard tree: a man steps over it",
+   "height_m": [
+    0.4,
+    0.5
+   ],
+   "footprint_m": 1.4,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "log_stack": {
+   "class": "small",
+   "what": "Small stack of split logs or a chopping block with an axe: under 0.8 m across, under 1 m high (a woodpile bigger than that is the woodpile prop)",
+   "height_m": [
+    0.4,
+    1.0
+   ],
+   "footprint_m": 0.8,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "compost_bin": {
+   "class": "small",
+   "what": "Slatted timber or black plastic compost bin by the vegetable bed",
+   "height_m": [
+    0.8,
+    1.0
+   ],
+   "footprint_m": 0.8,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "wheelbarrow": {
+   "class": "small",
+   "what": "Steel wheelbarrow, often upturned against a shed",
+   "height_m": [
+    0.5,
+    0.7
+   ],
+   "footprint_m": 0.7,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "washing_line": {
+   "class": "small",
+   "what": "Two T-posts 6-8 m apart with a line; open frame (posts thin, line above 1.7 m)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 0.1,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
   "utility_box": {
    "class": "small",
    "what": "Electricity meter box on a post or at a gate",
@@ -1391,6 +1584,74 @@
     }
    ]
   },
+  "garage": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Single garage: rendered block or timber-clad, 3 x 6 m, 2.4 m to the eaves, mono-pitch felt or corrugated roof, a tilting or two-leaf door to the drive",
+   "height_m": [
+    2.3,
+    2.6
+   ],
+   "footprint_m": 6.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (building generator, garage preset)",
+     "local": false
+    }
+   ]
+  },
+  "privy": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Old outdoor privy or tool store: 1.2 x 1.5 m timber box, pent roof, plank door; now a store",
+   "height_m": [
+    2.0,
+    2.3
+   ],
+   "footprint_m": 1.5,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "hen_house": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Hen house: timber, 2 x 2 m on low posts, a wire run on one side (the run is drawn inside the same cells)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 2.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "lean_to": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Open-fronted lean-to on posts: corrugated roof, timber back wall, stacked boards and a mower under it",
+   "height_m": [
+    2.2,
+    2.5
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
   "fence_garden": {
    "class": "bulky",
    "prop": "fence",
@@ -1572,6 +1833,11 @@
      ],
      "cover_pct": 100,
      "rule": "strip on both sides of the hedge, outside its cells"
+    },
+    {
+     "asset": "tree_pine",
+     "spacing_m": 12,
+     "rule": "windbreak on hedge_w_east from y 440 to y 600 only: Scots pines alternating with the hedge's own standards, trunks in hedge cells, crowns from 5 m up"
     }
    ]
   },
@@ -1799,7 +2065,9 @@
      "village_house_4",
      "village_shop",
      "village_house_5",
-     "village_workshop"
+     "village_workshop",
+     "village_cottage",
+     "village_barn"
     ]
    },
    "items": [
@@ -1811,12 +2079,12 @@
     {
      "asset": "wall_brick_garden",
      "cover_pct": 100,
-     "rule": "on wall_village_* cells"
+     "rule": "on wall_village_* cells and wall_plot_w3_front (house 3's street front)"
     },
     {
      "asset": "grass_rough",
      "cover_pct": 70,
-     "rule": "front gardens, side yards and the churchyard (urban cells of the plots); the vegetable plots are in area plots"
+     "rule": "orchard grass: urban cells of the plots that the yards area leaves (under the fruit trees, along boundaries, the churchyard), long and tussocky with leaf litter; lawns are only where yards says"
     },
     {
      "asset": "pavement",
@@ -1835,8 +2103,8 @@
     },
     {
      "asset": "tree_fruit",
-     "count": 21,
-     "rule": "gardens, >= 2 cells from any building; the trees of each plot are listed in docs/design/map01-plots.md"
+     "count": 31,
+     "rule": "orchard blocks and single trees in the plots, >= 2 cells from any building; each tree is a map entry (docs/design/map01-plots.md, map01-village-density.md)"
     },
     {
      "asset": "tree_lime_avenue",
@@ -1911,12 +2179,40 @@
     },
     {
      "asset": "fence_garden",
-     "count": 18,
-     "rule": "street fronts of the plots (a 6 m gap at each gate), the east row's side and back boundaries, house 2's lane side and house 3's vegetable plot; picket or panels on a low brick plinth at the street, mesh behind"
+     "count": 14,
+     "rule": "street fronts of the plots (a 6 m gap at each gate), the east row's side and back boundaries (side boundaries 5 deg off square to the street), house 2's lane side; picket or panels on a low brick plinth at the street, mesh or posts and rails behind"
     },
     {
      "asset": "bus_shelter",
      "count": 1
+    },
+    {
+     "asset": "garage",
+     "count": 2
+    },
+    {
+     "asset": "privy",
+     "count": 2
+    },
+    {
+     "asset": "hen_house",
+     "count": 1
+    },
+    {
+     "asset": "lean_to",
+     "count": 1
+    },
+    {
+     "asset": "trailer",
+     "count": 1
+    },
+    {
+     "asset": "tree_yard",
+     "count": 2
+    },
+    {
+     "asset": "tree_pine_yard",
+     "count": 4
     }
    ]
   },
@@ -1940,7 +2236,9 @@
      "path_shop",
      "path_house_5",
      "path_workshop",
-     "path_farmhouse"
+     "path_farmhouse",
+     "garden_w1_b",
+     "garden_w3_b"
     ],
     "feature_ids": [
      "hedge_plot_w1_s",
@@ -1948,14 +2246,18 @@
      "hedge_plot_ch_w3",
      "hedge_plot_w3_n",
      "hedge_plot_e1_s",
-     "hedge_plot_e4_n"
+     "hedge_plot_e4_n",
+     "hedge_plot_w1_s_b",
+     "hedge_plot_w3_n_b",
+     "hedge_plot_e3_e4",
+     "wall_plot_w3_front"
     ]
    },
    "items": [
     {
      "asset": "hedge_garden",
      "cover_pct": 100,
-     "rule": "fills every hedge_plot_* cell and nothing else, never below 1.8 m (the sim's hedge blocks sight); a gap where a path cuts it"
+     "rule": "fills every hedge_plot_* cell and nothing else, never below 1.8 m (the sim's hedge blocks sight); hornbeam or privet, thuja (evergreen) on hedge_plot_w1_w2 and hedge_plot_e3_e4; ends rounded where a hedge stops at a gap"
     },
     {
      "asset": "grass_verge",
@@ -1985,6 +2287,1683 @@
      "asset": "track_dirt",
      "cover_pct": 100,
      "rule": "path_farmhouse and path_workshop: worn dirt and gravel ruts, no slabs"
+    }
+   ]
+  },
+  {
+   "id": "yards",
+   "what": "What each plot holds (#696): worked yards, drives, small lawns, crops per bed and yard clutter. Polygons in map metres; layout and counts per plot: docs/design/map01-village-density.md.",
+   "where": {
+    "feature_ids": [
+     "village_house_1",
+     "village_house_2",
+     "village_church",
+     "village_house_3",
+     "village_house_4",
+     "village_shop",
+     "village_house_5",
+     "village_workshop"
+    ]
+   },
+   "items": [
+    {
+     "asset": "mud_yard",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       462,
+       460
+      ],
+      [
+       478,
+       460
+      ],
+      [
+       478,
+       476
+      ],
+      [
+       462,
+       476
+      ]
+     ],
+     "rule": "W1: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "gravel",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       486,
+       472
+      ],
+      [
+       507,
+       472
+      ],
+      [
+       507,
+       480
+      ],
+      [
+       486,
+       480
+      ]
+     ],
+     "rule": "W1: the drive from the road verge to the garage and the parked car; the car stands on it"
+    },
+    {
+     "asset": "veg_brassica",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       444,
+       454
+      ],
+      [
+       458,
+       453
+      ],
+      [
+       459,
+       466
+      ],
+      [
+       444,
+       467
+      ]
+     ],
+     "rule": "W1: garden_w1 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "straw_mulch",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       462,
+       454
+      ],
+      [
+       470,
+       455
+      ],
+      [
+       470,
+       460
+      ],
+      [
+       462,
+       460
+      ]
+     ],
+     "rule": "W1: garden_w1_b in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "log_stack",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "compost_bin",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "wheelbarrow",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "washing_line",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       451
+      ],
+      [
+       507,
+       451
+      ],
+      [
+       507,
+       484
+      ],
+      [
+       474,
+       484
+      ],
+      [
+       442,
+       480
+      ]
+     ],
+     "rule": "W1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "gravel",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       464,
+       487
+      ],
+      [
+       480,
+       487
+      ],
+      [
+       480,
+       500
+      ],
+      [
+       464,
+       500
+      ]
+     ],
+     "rule": "W2: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "lawn_mown",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       499,
+       486
+      ],
+      [
+       507,
+       486
+      ],
+      [
+       507,
+       500
+      ],
+      [
+       499,
+       500
+      ]
+     ],
+     "rule": "W2: the plot's only lawn, the front garden"
+    },
+    {
+     "asset": "veg_leeks",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       446,
+       487
+      ],
+      [
+       462,
+       486
+      ],
+      [
+       463,
+       498
+      ],
+      [
+       446,
+       499
+      ]
+     ],
+     "rule": "W2: garden_w2 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       481
+      ],
+      [
+       474,
+       485
+      ],
+      [
+       507,
+       485
+      ],
+      [
+       507,
+       501
+      ],
+      [
+       442,
+       501
+      ]
+     ],
+     "rule": "W2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       481
+      ],
+      [
+       474,
+       485
+      ],
+      [
+       507,
+       485
+      ],
+      [
+       507,
+       501
+      ],
+      [
+       442,
+       501
+      ]
+     ],
+     "rule": "W2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       481
+      ],
+      [
+       474,
+       485
+      ],
+      [
+       507,
+       485
+      ],
+      [
+       507,
+       501
+      ],
+      [
+       442,
+       501
+      ]
+     ],
+     "rule": "W2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "compost_bin",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       481
+      ],
+      [
+       474,
+       485
+      ],
+      [
+       507,
+       485
+      ],
+      [
+       507,
+       501
+      ],
+      [
+       442,
+       501
+      ]
+     ],
+     "rule": "W2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "washing_line",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       481
+      ],
+      [
+       474,
+       485
+      ],
+      [
+       507,
+       485
+      ],
+      [
+       507,
+       501
+      ],
+      [
+       442,
+       501
+      ]
+     ],
+     "rule": "W2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 2,
+     "polygon": [
+      [
+       458,
+       514
+      ],
+      [
+       502,
+       514
+      ],
+      [
+       502,
+       544
+      ],
+      [
+       458,
+       544
+      ]
+     ],
+     "rule": "CH: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 1,
+     "polygon": [
+      [
+       458,
+       514
+      ],
+      [
+       502,
+       514
+      ],
+      [
+       502,
+       544
+      ],
+      [
+       458,
+       544
+      ]
+     ],
+     "rule": "CH: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 1,
+     "polygon": [
+      [
+       458,
+       514
+      ],
+      [
+       502,
+       514
+      ],
+      [
+       502,
+       544
+      ],
+      [
+       458,
+       544
+      ]
+     ],
+     "rule": "CH: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "mud_yard",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       466,
+       556
+      ],
+      [
+       478,
+       556
+      ],
+      [
+       478,
+       571
+      ],
+      [
+       466,
+       571
+      ]
+     ],
+     "rule": "W3: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "lawn_mown",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       499,
+       547
+      ],
+      [
+       507,
+       547
+      ],
+      [
+       507,
+       556
+      ],
+      [
+       499,
+       556
+      ]
+     ],
+     "rule": "W3: the plot's only lawn, the front garden"
+    },
+    {
+     "asset": "garden_plot",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       446,
+       548
+      ],
+      [
+       470,
+       549
+      ],
+      [
+       469,
+       557
+      ],
+      [
+       446,
+       557
+      ]
+     ],
+     "rule": "W3: garden_w3 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "cane_fruit",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       452,
+       578
+      ],
+      [
+       462,
+       577
+      ],
+      [
+       462,
+       586
+      ],
+      [
+       452,
+       586
+      ]
+     ],
+     "rule": "W3: garden_w3_b in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "log_stack",
+     "count": 2,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "compost_bin",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "wheelbarrow",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "washing_line",
+     "count": 1,
+     "polygon": [
+      [
+       442,
+       546
+      ],
+      [
+       507,
+       546
+      ],
+      [
+       507,
+       589
+      ],
+      [
+       442,
+       589
+      ]
+     ],
+     "rule": "W3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "gravel",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       546,
+       464
+      ],
+      [
+       558,
+       464
+      ],
+      [
+       558,
+       480
+      ],
+      [
+       546,
+       480
+      ]
+     ],
+     "rule": "E1: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "paving_path",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       523,
+       453
+      ],
+      [
+       538,
+       453
+      ],
+      [
+       538,
+       462
+      ],
+      [
+       523,
+       462
+      ]
+     ],
+     "rule": "E1: the drive from the road verge to the garage and the parked car; the car stands on it"
+    },
+    {
+     "asset": "lawn_mown",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       523,
+       463
+      ],
+      [
+       526,
+       463
+      ],
+      [
+       526,
+       481
+      ],
+      [
+       523,
+       481
+      ]
+     ],
+     "rule": "E1: the plot's only lawn, the front garden"
+    },
+    {
+     "asset": "garden_plot",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       560,
+       453
+      ],
+      [
+       574,
+       452
+      ],
+      [
+       575,
+       466
+      ],
+      [
+       560,
+       467
+      ]
+     ],
+     "rule": "E1: garden_e1 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       451
+      ],
+      [
+       577,
+       451
+      ],
+      [
+       577,
+       484
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       523,
+       487
+      ]
+     ],
+     "rule": "E1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       451
+      ],
+      [
+       577,
+       451
+      ],
+      [
+       577,
+       484
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       523,
+       487
+      ]
+     ],
+     "rule": "E1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       451
+      ],
+      [
+       577,
+       451
+      ],
+      [
+       577,
+       484
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       523,
+       487
+      ]
+     ],
+     "rule": "E1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "compost_bin",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       451
+      ],
+      [
+       577,
+       451
+      ],
+      [
+       577,
+       484
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       523,
+       487
+      ]
+     ],
+     "rule": "E1: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "gravel",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       544,
+       490
+      ],
+      [
+       564,
+       490
+      ],
+      [
+       564,
+       512
+      ],
+      [
+       544,
+       512
+      ]
+     ],
+     "rule": "E2: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "veg_brassica",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       566,
+       490
+      ],
+      [
+       574,
+       489
+      ],
+      [
+       574,
+       505
+      ],
+      [
+       567,
+       506
+      ]
+     ],
+     "rule": "E2: garden_e2 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "bin",
+     "count": 3,
+     "polygon": [
+      [
+       523,
+       487
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       572,
+       483
+      ],
+      [
+       576,
+       484
+      ],
+      [
+       576,
+       519
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       523,
+       515
+      ]
+     ],
+     "rule": "E2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bench",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       487
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       572,
+       483
+      ],
+      [
+       576,
+       484
+      ],
+      [
+       576,
+       519
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       523,
+       515
+      ]
+     ],
+     "rule": "E2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "gas_bottle",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       487
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       572,
+       483
+      ],
+      [
+       576,
+       484
+      ],
+      [
+       576,
+       519
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       523,
+       515
+      ]
+     ],
+     "rule": "E2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "crate",
+     "count": 4,
+     "polygon": [
+      [
+       523,
+       487
+      ],
+      [
+       528,
+       487
+      ],
+      [
+       572,
+       483
+      ],
+      [
+       576,
+       484
+      ],
+      [
+       576,
+       519
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       523,
+       515
+      ]
+     ],
+     "rule": "E2: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "mud_yard",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       548,
+       526
+      ],
+      [
+       566,
+       526
+      ],
+      [
+       566,
+       548
+      ],
+      [
+       548,
+       548
+      ]
+     ],
+     "rule": "E3: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "lawn_mown",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       523,
+       538
+      ],
+      [
+       532,
+       538
+      ],
+      [
+       532,
+       549
+      ],
+      [
+       523,
+       549
+      ]
+     ],
+     "rule": "E3: the plot's only lawn, the front garden"
+    },
+    {
+     "asset": "veg_leeks",
+     "cover_pct": 70,
+     "polygon": [
+      [
+       562,
+       520
+      ],
+      [
+       574,
+       521
+      ],
+      [
+       574,
+       532
+      ],
+      [
+       562,
+       531
+      ]
+     ],
+     "rule": "E3: garden_e3 in rows; the rest of the bed dug soil (garden_plot)"
+    },
+    {
+     "asset": "water_butt",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "log_stack",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "wheelbarrow",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "washing_line",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "compost_bin",
+     "count": 1,
+     "polygon": [
+      [
+       523,
+       515
+      ],
+      [
+       528,
+       515
+      ],
+      [
+       572,
+       519
+      ],
+      [
+       576,
+       520
+      ],
+      [
+       577,
+       547
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       523,
+       551
+      ]
+     ],
+     "rule": "E3: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "mud_yard",
+     "cover_pct": 100,
+     "polygon": [
+      [
+       523,
+       556
+      ],
+      [
+       560,
+       556
+      ],
+      [
+       560,
+       580
+      ],
+      [
+       523,
+       580
+      ]
+     ],
+     "rule": "E4: worked yard on urban cells, outbuildings on it; ruts or worn strips to each outbuilding door"
+    },
+    {
+     "asset": "bin",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       551
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       578,
+       547
+      ],
+      [
+       578,
+       589
+      ],
+      [
+       523,
+       589
+      ]
+     ],
+     "rule": "E4: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "barrel",
+     "count": 3,
+     "polygon": [
+      [
+       523,
+       551
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       578,
+       547
+      ],
+      [
+       578,
+       589
+      ],
+      [
+       523,
+       589
+      ]
+     ],
+     "rule": "E4: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "tyre",
+     "count": 4,
+     "polygon": [
+      [
+       523,
+       551
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       578,
+       547
+      ],
+      [
+       578,
+       589
+      ],
+      [
+       523,
+       589
+      ]
+     ],
+     "rule": "E4: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
+    },
+    {
+     "asset": "wheel_rim",
+     "count": 2,
+     "polygon": [
+      [
+       523,
+       551
+      ],
+      [
+       530,
+       551
+      ],
+      [
+       572,
+       547
+      ],
+      [
+       578,
+       547
+      ],
+      [
+       578,
+       589
+      ],
+      [
+       523,
+       589
+      ]
+     ],
+     "rule": "E4: on urban cells of the plot, by the house's back door, the yard or the outbuildings (2.6 keep-clear)"
     }
    ]
   },
@@ -3341,6 +5320,136 @@
      "eaves_m": 5.5,
      "ridge_m": 6,
      "roof": "flat"
+    }
+   ]
+  },
+  {
+   "id": "village_cottage",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      226,
+      284
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      223,
+      286
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      221,
+      284
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      223,
+      282
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       444,
+       566
+      ],
+      [
+       453,
+       566
+      ],
+      [
+       453,
+       573
+      ],
+      [
+       444,
+       573
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "village_barn",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      277,
+      269
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      280,
+      272
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      284,
+      269
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      280,
+      267
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       556,
+       536
+      ],
+      [
+       568,
+       536
+      ],
+      [
+       568,
+       544
+      ],
+      [
+       556,
+       544
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
     }
    ]
   }
