@@ -1,0 +1,419 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1136" height="1052" viewBox="0 0 1136 1052" font-family="sans-serif" font-size="12">
+<rect width="1136" height="1052" fill="#ffffff"/>
+<text x="16" y="20" font-weight="bold">Village, before</text>
+<clipPath id="c0"><rect x="16" y="28" width="544" height="608"/></clipPath>
+<g clip-path="url(#c0)"><rect x="16" y="28" width="544" height="608" fill="#f7f7f2" stroke="#999"/>
+<line x1="24" y1="636" x2="24" y2="28" stroke="#e4e4e4"/>
+<line x1="64" y1="636" x2="64" y2="28" stroke="#e4e4e4"/>
+<line x1="104" y1="636" x2="104" y2="28" stroke="#e4e4e4"/>
+<line x1="144" y1="636" x2="144" y2="28" stroke="#e4e4e4"/>
+<line x1="184" y1="636" x2="184" y2="28" stroke="#e4e4e4"/>
+<line x1="224" y1="636" x2="224" y2="28" stroke="#e4e4e4"/>
+<line x1="264" y1="636" x2="264" y2="28" stroke="#e4e4e4"/>
+<line x1="304" y1="636" x2="304" y2="28" stroke="#e4e4e4"/>
+<line x1="344" y1="636" x2="344" y2="28" stroke="#e4e4e4"/>
+<line x1="384" y1="636" x2="384" y2="28" stroke="#e4e4e4"/>
+<line x1="424" y1="636" x2="424" y2="28" stroke="#e4e4e4"/>
+<line x1="464" y1="636" x2="464" y2="28" stroke="#e4e4e4"/>
+<line x1="504" y1="636" x2="504" y2="28" stroke="#e4e4e4"/>
+<line x1="544" y1="636" x2="544" y2="28" stroke="#e4e4e4"/>
+<line x1="16" y1="612" x2="560" y2="612" stroke="#e4e4e4"/>
+<line x1="16" y1="572" x2="560" y2="572" stroke="#e4e4e4"/>
+<line x1="16" y1="532" x2="560" y2="532" stroke="#e4e4e4"/>
+<line x1="16" y1="492" x2="560" y2="492" stroke="#e4e4e4"/>
+<line x1="16" y1="452" x2="560" y2="452" stroke="#e4e4e4"/>
+<line x1="16" y1="412" x2="560" y2="412" stroke="#e4e4e4"/>
+<line x1="16" y1="372" x2="560" y2="372" stroke="#e4e4e4"/>
+<line x1="16" y1="332" x2="560" y2="332" stroke="#e4e4e4"/>
+<line x1="16" y1="292" x2="560" y2="292" stroke="#e4e4e4"/>
+<line x1="16" y1="252" x2="560" y2="252" stroke="#e4e4e4"/>
+<line x1="16" y1="212" x2="560" y2="212" stroke="#e4e4e4"/>
+<line x1="16" y1="172" x2="560" y2="172" stroke="#e4e4e4"/>
+<line x1="16" y1="132" x2="560" y2="132" stroke="#e4e4e4"/>
+<line x1="16" y1="92" x2="560" y2="92" stroke="#e4e4e4"/>
+<line x1="16" y1="52" x2="560" y2="52" stroke="#e4e4e4"/>
+<polyline points="264,364 -256,412 -736,732 -928,844" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="-736,732 -832,788" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="8,388 -40,392" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="-592,636 -640,668" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="280,-148 704,-388 1264,-548" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="224,2412 264,1212 272,364 280,-484 320,-1680" fill="none" stroke="#d8d0c0" stroke-width="24"/>
+<polyline points="-656,1212 224,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="344,1212 1124,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-576,1852 -576,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1104,1932 1104,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-776,652 24,652" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-736,12 -16,12" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-16,652 -16,12" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-576,-148 104,-148" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-576,-148 -576,-948" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-576,-948 104,-948" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="464,-788 1504,-788" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-1112,1012 -792,1012 -792,732 -1112,732 -1112,1012" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="56,356 232,356 232,236 56,236 56,356" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="104,612 224,612" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="328,612 448,612" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="104,52 224,52" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="328,52 464,52" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="464,652 1024,652" fill="none" stroke="#555555" stroke-width="3"/>
+<polygon points="-1072,828 -992,828 -992,772 -1072,772" fill="#cfc2b0" stroke="#222"/>
+<text x="-1032" y="800" text-anchor="middle" font-size="11">farmhouse</text>
+<polygon points="-952,972 -832,972 -832,892 -952,892" fill="#cfc2b0" stroke="#222"/>
+<text x="-892" y="932" text-anchor="middle" font-size="11">barn</text>
+<polygon points="-1072,972 -1008,972 -1008,924 -1072,924" fill="#cfc2b0" stroke="#222"/>
+<text x="-1040" y="948" text-anchor="middle" font-size="11">shed</text>
+<polygon points="128,572 216,572 216,524 128,524" fill="#cfc2b0" stroke="#222"/>
+<text x="172" y="548" text-anchor="middle" font-size="11">house 1</text>
+<polygon points="144,468 216,468 216,412 144,412" fill="#cfc2b0" stroke="#222"/>
+<text x="180" y="440" text-anchor="middle" font-size="11">house 2</text>
+<polygon points="80,332 208,332 208,268 80,268" fill="#cfc2b0" stroke="#222"/>
+<text x="144" y="300" text-anchor="middle" font-size="11">church</text>
+<polygon points="136,188 216,188 216,132 136,132" fill="#cfc2b0" stroke="#222"/>
+<text x="176" y="160" text-anchor="middle" font-size="11">house 3</text>
+<polygon points="328,548 408,548 408,492 328,492" fill="#cfc2b0" stroke="#222"/>
+<text x="368" y="520" text-anchor="middle" font-size="11">house 4</text>
+<polygon points="336,436 432,436 432,380 336,380" fill="#cfc2b0" stroke="#222"/>
+<text x="384" y="408" text-anchor="middle" font-size="11">shop</text>
+<polygon points="328,292 400,324 424,268 352,236" fill="#cfc2b0" stroke="#222"/>
+<text x="376" y="280" text-anchor="middle" font-size="11">house 5</text>
+<polygon points="344,172 464,172 464,100 344,100" fill="#cfc2b0" stroke="#222"/>
+<text x="404" y="136" text-anchor="middle" font-size="11">workshop</text>
+<polygon points="-912,868 -896,868 -896,852 -912,852" fill="#4060a0" stroke="#222"/>
+<polygon points="-880,868 -856,868 -856,860 -880,860" fill="#4060a0" stroke="#222"/>
+<polygon points="-976,812 -968,812 -968,796 -976,796" fill="#4060a0" stroke="#222"/>
+<polygon points="-1096,812 -1088,812 -1088,796 -1096,796" fill="#9a7b4f" stroke="#222"/>
+<polygon points="-1096,892 -1088,892 -1088,876 -1096,876" fill="#9a7b4f" stroke="#222"/>
+<polygon points="-984,996 -968,996 -968,980 -984,980" fill="#9a7b4f" stroke="#222"/>
+<polygon points="248,596 256,596 256,580 248,580" fill="#7a5c99" stroke="#222"/>
+<polygon points="304,588 312,588 312,572 304,572" fill="#4060a0" stroke="#222"/>
+<polygon points="304,476 312,476 312,460 304,460" fill="#4060a0" stroke="#222"/>
+<polygon points="224,508 240,508 240,500 224,500" fill="#4060a0" stroke="#222"/>
+<polygon points="488,148 496,148 496,132 488,132" fill="#4060a0" stroke="#222"/>
+<polygon points="88,556 104,556 104,548 88,548" fill="#9a7b4f" stroke="#222"/>
+<polygon points="88,172 104,172 104,164 88,164" fill="#9a7b4f" stroke="#222"/>
+<polygon points="480,412 496,412 496,404 480,404" fill="#9a7b4f" stroke="#222"/>
+<polygon points="88,444 96,444 96,436 88,436" fill="#7a5c99" stroke="#222"/>
+<polygon points="440,524 448,524 448,516 440,516" fill="#7a5c99" stroke="#222"/>
+<polygon points="472,284 480,284 480,276 472,276" fill="#7a5c99" stroke="#222"/>
+<polyline points="36,488 116,488" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="36,208 116,208" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="36,88 116,88" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="436,464 532,464" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="452,352 532,352" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="452,208 532,208" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polygon points="-336,1452 -320,1452 -320,1444 -336,1444" fill="#c8b040" stroke="#222"/>
+<polygon points="784,1532 800,1532 800,1524 784,1524" fill="#c8b040" stroke="#222"/>
+<polygon points="-496,156 -480,156 -480,148 -496,148" fill="#c8b040" stroke="#222"/>
+</g>
+<text x="576" y="20" font-weight="bold">Village, after</text>
+<clipPath id="c1"><rect x="576" y="28" width="544" height="608"/></clipPath>
+<g clip-path="url(#c1)"><rect x="576" y="28" width="544" height="608" fill="#f7f7f2" stroke="#999"/>
+<line x1="584" y1="636" x2="584" y2="28" stroke="#e4e4e4"/>
+<line x1="624" y1="636" x2="624" y2="28" stroke="#e4e4e4"/>
+<line x1="664" y1="636" x2="664" y2="28" stroke="#e4e4e4"/>
+<line x1="704" y1="636" x2="704" y2="28" stroke="#e4e4e4"/>
+<line x1="744" y1="636" x2="744" y2="28" stroke="#e4e4e4"/>
+<line x1="784" y1="636" x2="784" y2="28" stroke="#e4e4e4"/>
+<line x1="824" y1="636" x2="824" y2="28" stroke="#e4e4e4"/>
+<line x1="864" y1="636" x2="864" y2="28" stroke="#e4e4e4"/>
+<line x1="904" y1="636" x2="904" y2="28" stroke="#e4e4e4"/>
+<line x1="944" y1="636" x2="944" y2="28" stroke="#e4e4e4"/>
+<line x1="984" y1="636" x2="984" y2="28" stroke="#e4e4e4"/>
+<line x1="1024" y1="636" x2="1024" y2="28" stroke="#e4e4e4"/>
+<line x1="1064" y1="636" x2="1064" y2="28" stroke="#e4e4e4"/>
+<line x1="1104" y1="636" x2="1104" y2="28" stroke="#e4e4e4"/>
+<line x1="576" y1="612" x2="1120" y2="612" stroke="#e4e4e4"/>
+<line x1="576" y1="572" x2="1120" y2="572" stroke="#e4e4e4"/>
+<line x1="576" y1="532" x2="1120" y2="532" stroke="#e4e4e4"/>
+<line x1="576" y1="492" x2="1120" y2="492" stroke="#e4e4e4"/>
+<line x1="576" y1="452" x2="1120" y2="452" stroke="#e4e4e4"/>
+<line x1="576" y1="412" x2="1120" y2="412" stroke="#e4e4e4"/>
+<line x1="576" y1="372" x2="1120" y2="372" stroke="#e4e4e4"/>
+<line x1="576" y1="332" x2="1120" y2="332" stroke="#e4e4e4"/>
+<line x1="576" y1="292" x2="1120" y2="292" stroke="#e4e4e4"/>
+<line x1="576" y1="252" x2="1120" y2="252" stroke="#e4e4e4"/>
+<line x1="576" y1="212" x2="1120" y2="212" stroke="#e4e4e4"/>
+<line x1="576" y1="172" x2="1120" y2="172" stroke="#e4e4e4"/>
+<line x1="576" y1="132" x2="1120" y2="132" stroke="#e4e4e4"/>
+<line x1="576" y1="92" x2="1120" y2="92" stroke="#e4e4e4"/>
+<line x1="576" y1="52" x2="1120" y2="52" stroke="#e4e4e4"/>
+<polyline points="824,364 304,412 -176,732 -368,844" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="-176,732 -272,788" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="568,388 520,392" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="-32,636 -80,668" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="840,-148 1264,-388 1824,-548" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="784,2412 824,1212 832,364 840,-484 880,-1680" fill="none" stroke="#d8d0c0" stroke-width="24"/>
+<polyline points="-96,1212 784,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="904,1212 1684,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-16,1852 -16,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1664,1932 1664,1212" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-216,652 584,652" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-176,12 544,12" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="544,652 544,12" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-16,-148 664,-148" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-16,-148 -16,-948" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-16,-948 664,-948" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1024,-788 2064,-788" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="-552,1012 -232,1012 -232,732 -552,732 -552,1012" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="616,356 792,356 792,236 616,236 616,356" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="664,612 784,612" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="888,612 1008,612" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="664,52 784,52" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="888,52 1024,52" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1024,652 1584,652" fill="none" stroke="#555555" stroke-width="3"/>
+<polygon points="-512,812 -448,812 -448,780 -512,780" fill="#b5651d" stroke="#222"/>
+<polygon points="-512,836 -480,836 -480,812 -512,812" fill="#d9a066" stroke="#222"/>
+<text x="-480" y="809" text-anchor="middle" font-size="11">farmhouse</text>
+<polygon points="-384,956 -280,956 -280,908 -384,908" fill="#b5651d" stroke="#222"/>
+<text x="-332" y="932" text-anchor="middle" font-size="11">barn</text>
+<polygon points="-504,964 -456,964 -456,932 -504,932" fill="#d9a066" stroke="#222"/>
+<text x="-480" y="948" text-anchor="middle" font-size="11">shed</text>
+<polygon points="728,564 776,564 776,532 728,532" fill="#b5651d" stroke="#222"/>
+<polygon points="696,564 728,564 728,540 696,540" fill="#d9a066" stroke="#222"/>
+<text x="733" y="545" text-anchor="middle" font-size="11">house 1</text>
+<polygon points="744,468 776,468 776,420 744,420" fill="#b5651d" stroke="#222"/>
+<polygon points="704,468 744,468 744,444 704,444" fill="#d9a066" stroke="#222"/>
+<text x="741" y="444" text-anchor="middle" font-size="11">house 2</text>
+<polygon points="664,316 736,316 736,276 664,276" fill="#b5651d" stroke="#222"/>
+<polygon points="640,308 664,308 664,284 640,284" fill="#b5651d" stroke="#222"/>
+<polygon points="736,308 760,308 760,284 736,284" fill="#b5651d" stroke="#222"/>
+<text x="700" y="296" text-anchor="middle" font-size="11">church</text>
+<polygon points="736,188 776,188 776,140 736,140" fill="#b5651d" stroke="#222"/>
+<polygon points="696,164 736,164 736,140 696,140" fill="#d9a066" stroke="#222"/>
+<text x="736" y="164" text-anchor="middle" font-size="11">house 3</text>
+<polygon points="888,540 936,540 936,508 888,508" fill="#b5651d" stroke="#222"/>
+<polygon points="936,532 968,532 968,508 936,508" fill="#d9a066" stroke="#222"/>
+<text x="931" y="527" text-anchor="middle" font-size="11">house 4</text>
+<polygon points="888,436 928,436 928,380 888,380" fill="#b5651d" stroke="#222"/>
+<polygon points="928,412 960,412 960,380 928,380" fill="#d9a066" stroke="#222"/>
+<text x="925" y="409" text-anchor="middle" font-size="11">shop</text>
+<polygon points="896,288 940,308 948,288 952,280 908,260" fill="#b5651d" stroke="#222"/>
+<polygon points="940,308 972,324 980,304 948,288" fill="#d9a066" stroke="#222"/>
+<text x="942" y="293" text-anchor="middle" font-size="11">house 5</text>
+<polygon points="912,164 992,164 992,116 912,116" fill="#d9a066" stroke="#222"/>
+<polygon points="888,164 912,164 912,132 888,132" fill="#d9a066" stroke="#222"/>
+<text x="931" y="137" text-anchor="middle" font-size="11">workshop</text>
+<polygon points="-352,868 -336,868 -336,852 -352,852" fill="#4060a0" stroke="#222"/>
+<polygon points="-320,868 -296,868 -296,860 -320,860" fill="#4060a0" stroke="#222"/>
+<polygon points="-416,812 -408,812 -408,796 -416,796" fill="#4060a0" stroke="#222"/>
+<polygon points="-536,812 -528,812 -528,796 -536,796" fill="#9a7b4f" stroke="#222"/>
+<polygon points="-536,892 -528,892 -528,876 -536,876" fill="#9a7b4f" stroke="#222"/>
+<polygon points="-424,996 -408,996 -408,980 -424,980" fill="#9a7b4f" stroke="#222"/>
+<polygon points="808,596 816,596 816,580 808,580" fill="#7a5c99" stroke="#222"/>
+<polygon points="864,588 872,588 872,572 864,572" fill="#4060a0" stroke="#222"/>
+<polygon points="864,476 872,476 872,460 864,460" fill="#4060a0" stroke="#222"/>
+<polygon points="784,508 800,508 800,500 784,500" fill="#4060a0" stroke="#222"/>
+<polygon points="1048,148 1056,148 1056,132 1048,132" fill="#4060a0" stroke="#222"/>
+<polygon points="648,556 664,556 664,548 648,548" fill="#9a7b4f" stroke="#222"/>
+<polygon points="648,172 664,172 664,164 648,164" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1040,412 1056,412 1056,404 1040,404" fill="#9a7b4f" stroke="#222"/>
+<polygon points="648,444 656,444 656,436 648,436" fill="#7a5c99" stroke="#222"/>
+<polygon points="1000,524 1008,524 1008,516 1000,516" fill="#7a5c99" stroke="#222"/>
+<polygon points="1032,284 1040,284 1040,276 1032,276" fill="#7a5c99" stroke="#222"/>
+<polyline points="596,488 676,488" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="596,208 676,208" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="596,88 676,88" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="996,464 1092,464" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1012,352 1092,352" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1012,208 1092,208" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polygon points="224,1452 240,1452 240,1444 224,1444" fill="#c8b040" stroke="#222"/>
+<polygon points="1344,1532 1360,1532 1360,1524 1344,1524" fill="#c8b040" stroke="#222"/>
+<polygon points="64,156 80,156 80,148 64,148" fill="#c8b040" stroke="#222"/>
+</g>
+<text x="16" y="672" font-weight="bold">Farm, before</text>
+<clipPath id="c2"><rect x="16" y="680" width="368" height="328"/></clipPath>
+<g clip-path="url(#c2)"><rect x="16" y="680" width="368" height="328" fill="#f7f7f2" stroke="#999"/>
+<line x1="56" y1="1008" x2="56" y2="680" stroke="#e4e4e4"/>
+<line x1="96" y1="1008" x2="96" y2="680" stroke="#e4e4e4"/>
+<line x1="136" y1="1008" x2="136" y2="680" stroke="#e4e4e4"/>
+<line x1="176" y1="1008" x2="176" y2="680" stroke="#e4e4e4"/>
+<line x1="216" y1="1008" x2="216" y2="680" stroke="#e4e4e4"/>
+<line x1="256" y1="1008" x2="256" y2="680" stroke="#e4e4e4"/>
+<line x1="296" y1="1008" x2="296" y2="680" stroke="#e4e4e4"/>
+<line x1="336" y1="1008" x2="336" y2="680" stroke="#e4e4e4"/>
+<line x1="376" y1="1008" x2="376" y2="680" stroke="#e4e4e4"/>
+<line x1="16" y1="984" x2="384" y2="984" stroke="#e4e4e4"/>
+<line x1="16" y1="944" x2="384" y2="944" stroke="#e4e4e4"/>
+<line x1="16" y1="904" x2="384" y2="904" stroke="#e4e4e4"/>
+<line x1="16" y1="864" x2="384" y2="864" stroke="#e4e4e4"/>
+<line x1="16" y1="824" x2="384" y2="824" stroke="#e4e4e4"/>
+<line x1="16" y1="784" x2="384" y2="784" stroke="#e4e4e4"/>
+<line x1="16" y1="744" x2="384" y2="744" stroke="#e4e4e4"/>
+<line x1="16" y1="704" x2="384" y2="704" stroke="#e4e4e4"/>
+<polyline points="1416,336 896,384 416,704 224,816" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="416,704 320,760" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="1160,360 1112,364" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="560,608 512,640" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="1432,-176 1856,-416 2416,-576" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="1376,2384 1416,1184 1424,336 1432,-512 1472,-1708" fill="none" stroke="#d8d0c0" stroke-width="24"/>
+<polyline points="496,1184 1376,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1496,1184 2276,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="576,1824 576,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="2256,1904 2256,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="376,624 1176,624" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="416,-16 1136,-16" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1136,624 1136,-16" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="576,-176 1256,-176" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="576,-176 576,-976" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="576,-976 1256,-976" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1616,-816 2656,-816" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="40,984 360,984 360,704 40,704 40,984" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1208,328 1384,328 1384,208 1208,208 1208,328" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1256,584 1376,584" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1480,584 1600,584" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1256,24 1376,24" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1480,24 1616,24" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1616,624 2176,624" fill="none" stroke="#555555" stroke-width="3"/>
+<polygon points="80,800 160,800 160,744 80,744" fill="#cfc2b0" stroke="#222"/>
+<text x="120" y="772" text-anchor="middle" font-size="11">farmhouse</text>
+<polygon points="200,944 320,944 320,864 200,864" fill="#cfc2b0" stroke="#222"/>
+<text x="260" y="904" text-anchor="middle" font-size="11">barn</text>
+<polygon points="80,944 144,944 144,896 80,896" fill="#cfc2b0" stroke="#222"/>
+<text x="112" y="920" text-anchor="middle" font-size="11">shed</text>
+<polygon points="1280,544 1368,544 1368,496 1280,496" fill="#cfc2b0" stroke="#222"/>
+<text x="1324" y="520" text-anchor="middle" font-size="11">house 1</text>
+<polygon points="1296,440 1368,440 1368,384 1296,384" fill="#cfc2b0" stroke="#222"/>
+<text x="1332" y="412" text-anchor="middle" font-size="11">house 2</text>
+<polygon points="1232,304 1360,304 1360,240 1232,240" fill="#cfc2b0" stroke="#222"/>
+<text x="1296" y="272" text-anchor="middle" font-size="11">church</text>
+<polygon points="1288,160 1368,160 1368,104 1288,104" fill="#cfc2b0" stroke="#222"/>
+<text x="1328" y="132" text-anchor="middle" font-size="11">house 3</text>
+<polygon points="1480,520 1560,520 1560,464 1480,464" fill="#cfc2b0" stroke="#222"/>
+<text x="1520" y="492" text-anchor="middle" font-size="11">house 4</text>
+<polygon points="1488,408 1584,408 1584,352 1488,352" fill="#cfc2b0" stroke="#222"/>
+<text x="1536" y="380" text-anchor="middle" font-size="11">shop</text>
+<polygon points="1480,264 1552,296 1576,240 1504,208" fill="#cfc2b0" stroke="#222"/>
+<text x="1528" y="252" text-anchor="middle" font-size="11">house 5</text>
+<polygon points="1496,144 1616,144 1616,72 1496,72" fill="#cfc2b0" stroke="#222"/>
+<text x="1556" y="108" text-anchor="middle" font-size="11">workshop</text>
+<polygon points="240,840 256,840 256,824 240,824" fill="#4060a0" stroke="#222"/>
+<polygon points="272,840 296,840 296,832 272,832" fill="#4060a0" stroke="#222"/>
+<polygon points="176,784 184,784 184,768 176,768" fill="#4060a0" stroke="#222"/>
+<polygon points="56,784 64,784 64,768 56,768" fill="#9a7b4f" stroke="#222"/>
+<polygon points="56,864 64,864 64,848 56,848" fill="#9a7b4f" stroke="#222"/>
+<polygon points="168,968 184,968 184,952 168,952" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1400,568 1408,568 1408,552 1400,552" fill="#7a5c99" stroke="#222"/>
+<polygon points="1456,560 1464,560 1464,544 1456,544" fill="#4060a0" stroke="#222"/>
+<polygon points="1456,448 1464,448 1464,432 1456,432" fill="#4060a0" stroke="#222"/>
+<polygon points="1376,480 1392,480 1392,472 1376,472" fill="#4060a0" stroke="#222"/>
+<polygon points="1640,120 1648,120 1648,104 1640,104" fill="#4060a0" stroke="#222"/>
+<polygon points="1240,528 1256,528 1256,520 1240,520" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1240,144 1256,144 1256,136 1240,136" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1632,384 1648,384 1648,376 1632,376" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1240,416 1248,416 1248,408 1240,408" fill="#7a5c99" stroke="#222"/>
+<polygon points="1592,496 1600,496 1600,488 1592,488" fill="#7a5c99" stroke="#222"/>
+<polygon points="1624,256 1632,256 1632,248 1624,248" fill="#7a5c99" stroke="#222"/>
+<polyline points="1188,460 1268,460" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1188,180 1268,180" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1188,60 1268,60" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1588,436 1684,436" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1604,324 1684,324" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1604,180 1684,180" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polygon points="816,1424 832,1424 832,1416 816,1416" fill="#c8b040" stroke="#222"/>
+<polygon points="1936,1504 1952,1504 1952,1496 1936,1496" fill="#c8b040" stroke="#222"/>
+<polygon points="656,128 672,128 672,120 656,120" fill="#c8b040" stroke="#222"/>
+</g>
+<text x="400" y="672" font-weight="bold">Farm, after</text>
+<clipPath id="c3"><rect x="400" y="680" width="368" height="328"/></clipPath>
+<g clip-path="url(#c3)"><rect x="400" y="680" width="368" height="328" fill="#f7f7f2" stroke="#999"/>
+<line x1="440" y1="1008" x2="440" y2="680" stroke="#e4e4e4"/>
+<line x1="480" y1="1008" x2="480" y2="680" stroke="#e4e4e4"/>
+<line x1="520" y1="1008" x2="520" y2="680" stroke="#e4e4e4"/>
+<line x1="560" y1="1008" x2="560" y2="680" stroke="#e4e4e4"/>
+<line x1="600" y1="1008" x2="600" y2="680" stroke="#e4e4e4"/>
+<line x1="640" y1="1008" x2="640" y2="680" stroke="#e4e4e4"/>
+<line x1="680" y1="1008" x2="680" y2="680" stroke="#e4e4e4"/>
+<line x1="720" y1="1008" x2="720" y2="680" stroke="#e4e4e4"/>
+<line x1="760" y1="1008" x2="760" y2="680" stroke="#e4e4e4"/>
+<line x1="400" y1="984" x2="768" y2="984" stroke="#e4e4e4"/>
+<line x1="400" y1="944" x2="768" y2="944" stroke="#e4e4e4"/>
+<line x1="400" y1="904" x2="768" y2="904" stroke="#e4e4e4"/>
+<line x1="400" y1="864" x2="768" y2="864" stroke="#e4e4e4"/>
+<line x1="400" y1="824" x2="768" y2="824" stroke="#e4e4e4"/>
+<line x1="400" y1="784" x2="768" y2="784" stroke="#e4e4e4"/>
+<line x1="400" y1="744" x2="768" y2="744" stroke="#e4e4e4"/>
+<line x1="400" y1="704" x2="768" y2="704" stroke="#e4e4e4"/>
+<polyline points="1800,336 1280,384 800,704 608,816" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="800,704 704,760" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="1544,360 1496,364" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="944,608 896,640" fill="none" stroke="#e6dcc8" stroke-width="24"/>
+<polyline points="1816,-176 2240,-416 2800,-576" fill="none" stroke="#e6dcc8" stroke-width="8"/>
+<polyline points="1760,2384 1800,1184 1808,336 1816,-512 1856,-1708" fill="none" stroke="#d8d0c0" stroke-width="24"/>
+<polyline points="880,1184 1760,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1880,1184 2660,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="960,1824 960,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="2640,1904 2640,1184" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="760,624 1560,624" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="800,-16 1520,-16" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="1520,624 1520,-16" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="960,-176 1640,-176" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="960,-176 960,-976" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="960,-976 1640,-976" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="2000,-816 3040,-816" fill="none" stroke="#3f7f3f" stroke-width="3"/>
+<polyline points="424,984 744,984 744,704 424,704 424,984" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1592,328 1768,328 1768,208 1592,208 1592,328" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1640,584 1760,584" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1864,584 1984,584" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1640,24 1760,24" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="1864,24 2000,24" fill="none" stroke="#555555" stroke-width="3"/>
+<polyline points="2000,624 2560,624" fill="none" stroke="#555555" stroke-width="3"/>
+<polygon points="464,784 528,784 528,752 464,752" fill="#b5651d" stroke="#222"/>
+<polygon points="464,808 496,808 496,784 464,784" fill="#d9a066" stroke="#222"/>
+<text x="496" y="781" text-anchor="middle" font-size="11">farmhouse</text>
+<polygon points="592,928 696,928 696,880 592,880" fill="#b5651d" stroke="#222"/>
+<text x="644" y="904" text-anchor="middle" font-size="11">barn</text>
+<polygon points="472,936 520,936 520,904 472,904" fill="#d9a066" stroke="#222"/>
+<text x="496" y="920" text-anchor="middle" font-size="11">shed</text>
+<polygon points="1704,536 1752,536 1752,504 1704,504" fill="#b5651d" stroke="#222"/>
+<polygon points="1672,536 1704,536 1704,512 1672,512" fill="#d9a066" stroke="#222"/>
+<text x="1709" y="517" text-anchor="middle" font-size="11">house 1</text>
+<polygon points="1720,440 1752,440 1752,392 1720,392" fill="#b5651d" stroke="#222"/>
+<polygon points="1680,440 1720,440 1720,416 1680,416" fill="#d9a066" stroke="#222"/>
+<text x="1717" y="416" text-anchor="middle" font-size="11">house 2</text>
+<polygon points="1640,288 1712,288 1712,248 1640,248" fill="#b5651d" stroke="#222"/>
+<polygon points="1616,280 1640,280 1640,256 1616,256" fill="#b5651d" stroke="#222"/>
+<polygon points="1712,280 1736,280 1736,256 1712,256" fill="#b5651d" stroke="#222"/>
+<text x="1676" y="268" text-anchor="middle" font-size="11">church</text>
+<polygon points="1712,160 1752,160 1752,112 1712,112" fill="#b5651d" stroke="#222"/>
+<polygon points="1672,136 1712,136 1712,112 1672,112" fill="#d9a066" stroke="#222"/>
+<text x="1712" y="136" text-anchor="middle" font-size="11">house 3</text>
+<polygon points="1864,512 1912,512 1912,480 1864,480" fill="#b5651d" stroke="#222"/>
+<polygon points="1912,504 1944,504 1944,480 1912,480" fill="#d9a066" stroke="#222"/>
+<text x="1907" y="499" text-anchor="middle" font-size="11">house 4</text>
+<polygon points="1864,408 1904,408 1904,352 1864,352" fill="#b5651d" stroke="#222"/>
+<polygon points="1904,384 1936,384 1936,352 1904,352" fill="#d9a066" stroke="#222"/>
+<text x="1901" y="381" text-anchor="middle" font-size="11">shop</text>
+<polygon points="1872,260 1916,280 1924,260 1928,252 1884,232" fill="#b5651d" stroke="#222"/>
+<polygon points="1916,280 1948,296 1956,276 1924,260" fill="#d9a066" stroke="#222"/>
+<text x="1918" y="265" text-anchor="middle" font-size="11">house 5</text>
+<polygon points="1888,136 1968,136 1968,88 1888,88" fill="#d9a066" stroke="#222"/>
+<polygon points="1864,136 1888,136 1888,104 1864,104" fill="#d9a066" stroke="#222"/>
+<text x="1907" y="109" text-anchor="middle" font-size="11">workshop</text>
+<polygon points="624,840 640,840 640,824 624,824" fill="#4060a0" stroke="#222"/>
+<polygon points="656,840 680,840 680,832 656,832" fill="#4060a0" stroke="#222"/>
+<polygon points="560,784 568,784 568,768 560,768" fill="#4060a0" stroke="#222"/>
+<polygon points="440,784 448,784 448,768 440,768" fill="#9a7b4f" stroke="#222"/>
+<polygon points="440,864 448,864 448,848 440,848" fill="#9a7b4f" stroke="#222"/>
+<polygon points="552,968 568,968 568,952 552,952" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1784,568 1792,568 1792,552 1784,552" fill="#7a5c99" stroke="#222"/>
+<polygon points="1840,560 1848,560 1848,544 1840,544" fill="#4060a0" stroke="#222"/>
+<polygon points="1840,448 1848,448 1848,432 1840,432" fill="#4060a0" stroke="#222"/>
+<polygon points="1760,480 1776,480 1776,472 1760,472" fill="#4060a0" stroke="#222"/>
+<polygon points="2024,120 2032,120 2032,104 2024,104" fill="#4060a0" stroke="#222"/>
+<polygon points="1624,528 1640,528 1640,520 1624,520" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1624,144 1640,144 1640,136 1624,136" fill="#9a7b4f" stroke="#222"/>
+<polygon points="2016,384 2032,384 2032,376 2016,376" fill="#9a7b4f" stroke="#222"/>
+<polygon points="1624,416 1632,416 1632,408 1624,408" fill="#7a5c99" stroke="#222"/>
+<polygon points="1976,496 1984,496 1984,488 1976,488" fill="#7a5c99" stroke="#222"/>
+<polygon points="2008,256 2016,256 2016,248 2008,248" fill="#7a5c99" stroke="#222"/>
+<polyline points="1572,460 1652,460" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1572,180 1652,180" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1572,60 1652,60" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1972,436 2068,436" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1988,324 2068,324" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polyline points="1988,180 2068,180" fill="none" stroke="#8a6d3b" stroke-width="2"/>
+<polygon points="1200,1424 1216,1424 1216,1416 1200,1416" fill="#c8b040" stroke="#222"/>
+<polygon points="2320,1504 2336,1504 2336,1496 2320,1496" fill="#c8b040" stroke="#222"/>
+<polygon points="1040,128 1056,128 1056,120 1040,120" fill="#c8b040" stroke="#222"/>
+</g>
+<text x="16" y="1042" font-size="11">North up, 4 px = 1 m, grid 10 m. After: dark = main range (ridge 7 m or more), light = lower wing or outbuilding. Walls grey, hedges green, fences brown, props as their footprints.</text></svg>
