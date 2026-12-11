@@ -311,27 +311,29 @@ collapse roll stays one roll for every man inside (§19.5 step 2). State 4 is th
 `buildings.md` §19.3's "small arms … add nothing" becomes the matrix: rifles and the GPMG 0, the HMG 1, autocannon
 2–3, rockets and missiles 8–12 per struck round on a garrisoned soldier (§3.2). HE is unchanged except the
 charge (60). An IFV's 30 mm on a held house: 3 points per struck round, about 44 struck rounds to ruin a village
-house; it holes the face it fires at after 7.
+house (48 for `village_house_1`); it holes the face it fires at after 7.
 
-### 8.5 What it takes to bring a house down (map 01, `village_house_1`: SP 132, states at 20 / 53 / 93 / 132)
+### 8.5 What it takes to bring a house down (map 01, `village_house_1`: SP 144, states at 22 / 58 / 101 / 144)
 | Means | Points each | `structural` | `partial_collapse` | ruined |
 | --- | --- | --- | --- | --- |
-| tank HE (`cannon_120`) in the footprint | 20 | 3 rounds | 5 | 7 |
+| tank HE (`cannon_120`) in the footprint | 20 | 3 rounds | 6 | 8 |
 | breaching charges (one engineer squad has 3) | 60 | 1 | 2 | **3** |
-| 155 mm hits | 45 | 2 | skipped (3 hits: 135 → ruined) | 3 |
-| 81 mm bombs in the footprint | 8 | 7 | 12 | 17 |
-| 120 mm bombs | 24 | 3 | 4 | 6 |
-| ATGM struck rounds (garrison fired at) | 10 | 6 | 10 | 14 |
-| 30 mm struck rounds | 3 | 18 | 31 | 44 |
+| 155 mm hits | 45 | 2 | 3 | 4 |
+| 81 mm bombs in the footprint | 8 | 8 | 13 | 18 |
+| 120 mm bombs | 24 | 3 | 5 | 6 |
+| ATGM struck rounds (garrison fired at) | 10 | 6 | 11 | 15 |
+| 30 mm struck rounds | 3 | 20 | 34 | 48 |
 
-The church (SP 384): 20 tank rounds, 7 charges (more than two engineer squads), 9 155 mm hits. A fortified
+The house's outline and SP are #667's (`map01-buildings.md` §4: real-sized houses, `points_per_cell_floor` 2,
+so the counts stay near the ones tuned here on the first, larger outline). The church (SP 378): 19 tank rounds,
+7 charges (more than two engineer squads), 9 155 mm hits. A fortified
 house is a target you can take away, and the cost is counted in rounds and charges the player can see on the
 badge (§13). Each step takes away what `buildings.md` §19.4 lists: the upper floor and its view, half the room,
 then the house; its men take the collapse rolls, and the rubble (§19.7: heavy cover, foot ×3) is the next
 position.
 
 **Realism vs fun:** a 120 mm HE round blows a hole in a brick house but seven do not level it in reality
-(research §7); a 155 battery does. Fun first: seven tank rounds in a minute bringing a house down is what makes
+(research §7); a 155 battery does. Fun first: eight tank rounds in a minute bringing a house down is what makes
 "take out that strongpoint" a decision with a price, which the PO asked for.
 
 ## 9. Lone trees (avenue, yard, orchard, churchyard)

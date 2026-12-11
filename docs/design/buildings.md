@@ -40,7 +40,7 @@ states 0–4 are designed in §19, #267, not built).
 | --- | --- | --- |
 | `floor_height_m` | 3.5 | metres of building height per floor |
 | `max_floors` | 3 | floors are capped here (a tower is not a block of flats) |
-| `m2_per_soldier` | 40 | floor area per soldier for capacity |
+| `m2_per_soldier` | 24 | floor area per soldier for capacity (40 before #667's real-sized map 01 outlines; `docs/research/38-village-building-massing.md` §4) |
 | `max_capacity` | 24 | no building holds more |
 | `door_radius_m` | 2.0 | a man this close to his door cell's centre can go in |
 | `door_interval_s` | 0.5 | one man through the door per this many seconds, per squad (10 ticks) |
@@ -62,21 +62,22 @@ building damage (§19, not built) floors and capacity follow the damage state (�
 
 | b | id | height | cells | floors | capacity | facade cells | slots | door cells |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | farmhouse | 8 | 70 | 2 | 14 | 30 | 60 | 34 |
-| 1 | farm_barn | 9 | 150 | 2 | 24 | 46 | 92 | 50 |
-| 2 | farm_shed | 4 | 48 | 1 | 4 | 24 | 24 | 28 |
-| 3 | village_house_1 | 7 | 66 | 2 | 13 | 30 | 60 | 34 |
-| 4 | village_house_2 | 7 | 63 | 2 | 12 | 28 | 56 | 32 |
-| 5 | village_church | 12 | 128 | 3 | 24 | 44 | 132 | 48 |
-| 6 | village_house_3 | 7 | 70 | 2 | 14 | 30 | 60 | 34 |
-| 7 | village_house_4 | 7 | 70 | 2 | 14 | 30 | 60 | 34 |
-| 8 | village_shop | 8 | 84 | 2 | 16 | 34 | 68 | 38 |
-| 9 | village_house_5 | 7 | 75 | 2 | 15 | 28 | 56 | 32 |
-| 10 | village_workshop | 6 | 135 | 1 | 13 | 44 | 44 | 48 |
+| 0 | farmhouse | 9 | 44 | 2 | 14 | 25 | 50 | 29 |
+| 1 | farm_barn | 10 | 78 | 2 | 24 | 34 | 68 | 38 |
+| 2 | farm_shed | 4.5 | 24 | 1 | 4 | 16 | 16 | 20 |
+| 3 | village_house_1 | 9 | 36 | 2 | 12 | 23 | 46 | 27 |
+| 4 | village_house_2 | 9 | 39 | 2 | 13 | 25 | 50 | 29 |
+| 5 | village_church | 12 | 63 | 3 | 24 | 32 | 96 | 36 |
+| 6 | village_house_3 | 9 | 45 | 2 | 15 | 27 | 54 | 31 |
+| 7 | village_house_4 | 9 | 36 | 2 | 12 | 23 | 46 | 27 |
+| 8 | village_shop | 8 | 51 | 2 | 17 | 27 | 54 | 31 |
+| 9 | village_house_5 | 9 | 37 | 2 | 12 | 24 | 48 | 28 |
+| 10 | village_workshop | 6 | 72 | 1 | 12 | 33 | 33 | 37 |
 
-Total building cells 959, as `maps.md` T-MAP-6. A village house holds one 9-man rifle squad plus a 3-man
+Total building cells 525, as `maps.md` T-MAP-6. The outlines are those of `map01-buildings.md` §3 (#667):
+real-sized houses with a rear wing, which is why `m2_per_soldier` is 24. A village house holds one 9-man rifle squad plus a 3-man
 gun team; the church and the barn two and a half squads; the shed one small team. A building with
-capacity 0 (a footprint under 10 m² per floor) cannot be garrisoned.
+capacity 0 (footprint × floors under `m2_per_soldier`, 24 m²) cannot be garrisoned.
 
 ## 4. The order: `Garrison`
 - **Command:** `CommandType::Garrison = 9` (append only). Uses the existing `target` (a point on the
@@ -355,15 +356,15 @@ costly, which is the point.
   window (and the reverse).
 
 ## 14. Worked examples
-### 14.1 A rifle squad takes village_house_1 (b 3, capacity 13)
+### 14.1 A rifle squad takes village_house_1 (b 3, capacity 12)
 9 men approach from the south at normal pace; D = the door cell south of the house nearest their
-centroid. The leader is within 2 m of D's centre first: no EDP soldier inside, `0 + 0 + 9 ≤ 13`: `Entering`.
+centroid. The leader is within 2 m of D's centre first: no EDP soldier inside, `0 + 0 + 9 ≤ 12`: `Entering`.
 Q: no suppression, no spotted enemy, so the guess toward EDP's start zone (north; with no zones, straight
 ahead, also north). The leader takes the north
 facade slot nearest Qc, upper floor. The other 8 converge on D and go in at 10-tick intervals: the last man
 is in **4 s** after the leader (if he is close enough by then), and `GarrisonEntered` fires. The 9 hold
 the first 9 slots: about 5 cells (10 m) of the north wall, upper and ground floor. A 3-man MG team then
-fits (`9 + 3 = 12 ≤ 13`); a second rifle squad does not (`9 + 9 = 18`): `OrderDropped` at the door, it takes
+fits (`9 + 3 = 12 ≤ 12`); a second rifle squad does not (`9 + 9 = 18`): `OrderDropped` at the door, it takes
 cover beside the house.
 
 ### 14.2 What the house buys (GPMG at 300 m, base hit 0.19; HMG base 0.188)
@@ -391,8 +392,10 @@ The last man of 9 leaves 4 s after the first; until then he is inside, safe-ish,
 Unless stated: 128 × 128 grid (256 m), open terrain; building **B0** = polygon
 `[[100,100],[120,100],[120,112],[100,112]]`, height 7 → cells x = 50..59, y = 50..55 (60 cells), floors 2,
 capacity `60 × 4 × 2 / 40 = 12`, 28 facade cells, 56 slots, 32 door cells; generic infantry soldiers;
-squads of player 0; combat rules as shipped. Ticks allow ± 2 (a path request and float accumulation);
-rates use 20,000 trials. Where a test needs an impact at an exact point it uses the T-HE test hook
+squads of player 0; combat rules as shipped, except that tests on B0 and the other test buildings set
+`m2_per_soldier` 40 and `points_per_cell_floor` 1 (the values before #667, `map01-buildings.md` §4), so the
+numbers below stand; map 01's own numbers (T-BLD-1's table) use the shipped values. Ticks allow ± 2 (a path
+request and float accumulation); rates use 20,000 trials. Where a test needs an impact at an exact point it uses the T-HE test hook
 (`indirect-fire.md` §10).
 
 - **T-BLD-1 (buildings from the map):** map 01 gives the §3 table exactly (index, cells, floors,
@@ -544,7 +547,7 @@ The enum is append-only: ids and order are fixed by the schema, numbers are data
 ### 19.2 Data: `combat_rules.json` → `building_damage`
 | Key | Value | Meaning |
 | --- | --- | --- |
-| `points_per_cell_floor` | 1 | structure points SP(b) = `|cells(b)| × floors(b) × points_per_cell_floor` (intact floors, §1) |
+| `points_per_cell_floor` | 2 (1 before #667; B0's tests keep 1, §15) | structure points SP(b) = `|cells(b)| × floors(b) × points_per_cell_floor` (intact floors, §1) |
 | `structure_per_hit` | `mortar_81` 8, `mortar_120` 24, `mortar_120_guided` 24, `howitzer_152` 45, `howitzer_155` 45, `rocket_122` 40, `cannon_105/120/125` 20, `agl_40` 0 | damage points one HE impact of that weapon adds (§19.3). A weapon not listed adds 0 |
 | `states[k].min_pct` | 0, 15, 40, 70, 100 | state k is reached when `100 × D(b) ≥ min_pct_k × SP(b)` |
 | `states[k].floors_lost` | 0, 0, 1, 0 | floors in state k (§19.4) |
@@ -600,17 +603,17 @@ capacity / floors / slots in states 0–3):
 
 | b | id | SP | D for 1 / 2 / 3 / 4 | state 0 | state 1 | state 2 | state 3 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | farmhouse | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
-| 1 | farm_barn | 300 | 45 / 120 / 210 / 300 | 24 / 2 / 92 | 24 / 2 / 92 | 15 / 1 / 46 | 7 / 1 / 46 |
-| 2 | farm_shed | 48 | 8 / 20 / 34 / 48 | 4 / 1 / 24 | 4 / 1 / 24 | 4 / 1 / 24 | 2 / 1 / 24 |
-| 3 | village_house_1 | 132 | 20 / 53 / 93 / 132 | 13 / 2 / 60 | 13 / 2 / 60 | 6 / 1 / 30 | 3 / 1 / 30 |
-| 4 | village_house_2 | 126 | 19 / 51 / 89 / 126 | 12 / 2 / 56 | 12 / 2 / 56 | 6 / 1 / 28 | 3 / 1 / 28 |
-| 5 | village_church | 384 | 58 / 154 / 269 / 384 | 24 / 3 / 132 | 24 / 3 / 132 | 24 / 2 / 88 | 6 / 1 / 44 |
-| 6 | village_house_3 | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
-| 7 | village_house_4 | 140 | 21 / 56 / 98 / 140 | 14 / 2 / 60 | 14 / 2 / 60 | 7 / 1 / 30 | 3 / 1 / 30 |
-| 8 | village_shop | 168 | 26 / 68 / 118 / 168 | 16 / 2 / 68 | 16 / 2 / 68 | 8 / 1 / 34 | 4 / 1 / 34 |
-| 9 | village_house_5 | 150 | 23 / 60 / 105 / 150 | 15 / 2 / 56 | 15 / 2 / 56 | 7 / 1 / 28 | 3 / 1 / 28 |
-| 10 | village_workshop | 135 | 21 / 54 / 95 / 135 | 13 / 1 / 44 | 13 / 1 / 44 | 13 / 1 / 44 | 6 / 1 / 44 |
+| 0 | farmhouse | 176 | 27 / 71 / 124 / 176 | 14 / 2 / 50 | 14 / 2 / 50 | 7 / 1 / 25 | 3 / 1 / 25 |
+| 1 | farm_barn | 312 | 47 / 125 / 219 / 312 | 24 / 2 / 68 | 24 / 2 / 68 | 13 / 1 / 34 | 6 / 1 / 34 |
+| 2 | farm_shed | 48 | 8 / 20 / 34 / 48 | 4 / 1 / 16 | 4 / 1 / 16 | 4 / 1 / 16 | 2 / 1 / 16 |
+| 3 | village_house_1 | 144 | 22 / 58 / 101 / 144 | 12 / 2 / 46 | 12 / 2 / 46 | 6 / 1 / 23 | 3 / 1 / 23 |
+| 4 | village_house_2 | 156 | 24 / 63 / 110 / 156 | 13 / 2 / 50 | 13 / 2 / 50 | 6 / 1 / 25 | 3 / 1 / 25 |
+| 5 | village_church | 378 | 57 / 152 / 265 / 378 | 24 / 3 / 96 | 24 / 3 / 96 | 21 / 2 / 64 | 5 / 1 / 32 |
+| 6 | village_house_3 | 180 | 27 / 72 / 126 / 180 | 15 / 2 / 54 | 15 / 2 / 54 | 7 / 1 / 27 | 3 / 1 / 27 |
+| 7 | village_house_4 | 144 | 22 / 58 / 101 / 144 | 12 / 2 / 46 | 12 / 2 / 46 | 6 / 1 / 23 | 3 / 1 / 23 |
+| 8 | village_shop | 204 | 31 / 82 / 143 / 204 | 17 / 2 / 54 | 17 / 2 / 54 | 8 / 1 / 27 | 4 / 1 / 27 |
+| 9 | village_house_5 | 148 | 23 / 60 / 104 / 148 | 12 / 2 / 48 | 12 / 2 / 48 | 6 / 1 / 24 | 3 / 1 / 24 |
+| 10 | village_workshop | 144 | 22 / 58 / 101 / 144 | 12 / 1 / 33 | 12 / 1 / 33 | 12 / 1 / 33 | 6 / 1 / 33 |
 
 The church keeps two floors (and its observers) through `structural`: it is the last post in the village
 to lose its view. Every map 01 building has facade cells ≥ its intact capacity, so a full garrison always
@@ -715,17 +718,17 @@ roof, the upper floor and the garrison's protection is the price.
   `Rifle Squad 2 lost 3 men in the collapse` (red) when collapse kills hit an own squad.
 - **Debug overlay:** D / SP and the state number per building.
 
-### 19.12 Worked examples (map 01, village_house_1: SP 132, states at 20 / 53 / 93 / 132)
-- **An 81 mm mission:** 10 rounds at the house, final spread 12 m on a 16 × 8 m house: if 3 land in the
-  footprint (24 points, `light`). The garrison is suppressed, the house looks hit, nothing else changes.
-  Seven hits in the footprint make it `structural`, 12 `partial_collapse`, 17 `ruined`: the 81 mm is a
-  suppressor, not a demolisher.
-- **A tank firing HE:** 20 points a round: round 1 `light`, round 3 (60) `structural`, round 5 (100)
-  `partial_collapse`, round 7 (140 → 132) `ruined`. A tank empties a house in about a minute of firing.
-- **A 155 mm battery:** 45 a hit: hit 1 `light`, hit 2 (90) `structural`, hit 3 (135 → 132) `ruined`
-  (it skips state 3; one 0.5 collapse roll).
+### 19.12 Worked examples (map 01, village_house_1: SP 144, states at 22 / 58 / 101 / 144)
+- **An 81 mm mission:** 10 rounds at the house, final spread 12 m on a 12 × 8 m house with its 8 × 6 m wing:
+  if 3 land in the footprint (24 points, `light`). The garrison is suppressed, the house looks hit, nothing
+  else changes. Eight hits in the footprint make it `structural`, 13 `partial_collapse`, 18 `ruined`: the
+  81 mm is a suppressor, not a demolisher.
+- **A tank firing HE:** 20 points a round: round 2 (40) `light`, round 3 (60) `structural`, round 6 (120)
+  `partial_collapse`, round 8 (160 → 144) `ruined`. A tank empties a house in about a minute of firing.
+- **A 155 mm battery:** 45 a hit: hit 1 `light`, hit 2 (90) `structural`, hit 3 (135) `partial_collapse`,
+  hit 4 (180 → 144) `ruined` (a 0.2 collapse roll, then a 0.5 one).
 - **The garrison of §14.1 (9 men) when the house goes `structural`:** upper floor gone; the men on floor 1
-  drop to floor 0 and the squad reslots on the 30 ground-floor slots; each man +20 points and 2 s without
+  drop to floor 0 and the squad reslots on the 23 ground-floor slots; each man +20 points and 2 s without
   firing if his slot changed. Capacity is now 6: the MG team of §14.1 can no longer come in, but nobody is
   pushed out. GPMG at 300 m: 0.19 × 0.45 × 0.5 = **0.043** to hurt per shot (was 0.030). Nobody upstairs:
   the hedge the garrison saw over now blocks.
@@ -736,9 +739,9 @@ roof, the upper floor and the garrison's protection is the price.
   crawl over and a truck cannot cross.
 
 ### 19.13 Tests the sim must pass (T-BLD, damage)
-B0 of §15: 60 cells, floors 2, **SP 120**; states at D = **18 / 48 / 84 / 120**; capacity / floors / slots
-12 / 2 / 56, 12 / 2 / 56, **6 / 1 / 28**, **3 / 1 / 28**. Impacts use the T-HE hook (`indirect-fire.md`
-§10), one per tick unless stated. The sim lane also adds a test-only way to add P damage points to b in
+B0 of §15 (with §15's test values): 60 cells, floors 2, **SP 120**; states at D = **18 / 48 / 84 / 120**;
+capacity / floors / slots 12 / 2 / 56, 12 / 2 / 56, **6 / 1 / 28**, **3 / 1 / 28**. Impacts use the T-HE
+hook (`indirect-fire.md` §10), one per tick unless stated. The sim lane also adds a test-only way to add P damage points to b in
 step 5 for firer F and weapon W (it must use the same code as an impact's points, §19.3): "hook P".
 - **T-BLD-13 (points and states):** empty B0. `mortar_81` impacts at (111, 107) (cell (55, 53), in B0):
   D after 1, 2, 3, 5, 6, 10, 11, 14, 15 impacts = 8, 16, 24, 40, 48, 80, 88, 112, 120; state 0, 0, 1, 1,

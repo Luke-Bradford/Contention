@@ -144,7 +144,7 @@
   "garrison": {
     "floor_height_m": 3.5,
     "max_floors": 3,
-    "m2_per_soldier": 40,
+    "m2_per_soldier": 24,
     "max_capacity": 24,
     "door_radius_m": 2.0,
     "door_interval_s": 0.5,
@@ -156,7 +156,7 @@
   },
   "building_damage": {
     "doc": "docs/design/buildings.md section 19 (#267). Building points come from destruction.matrix[weapon].building (destruction.md 3.2, #614).",
-    "points_per_cell_floor": 1,
+    "points_per_cell_floor": 2,
     "states": [
       {"id": "intact", "min_pct": 0, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},
       {"id": "light", "min_pct": 15, "floors_lost": 0, "capacity_pct": 100, "collapse_kill": 0.0, "collapse_supp": 0},

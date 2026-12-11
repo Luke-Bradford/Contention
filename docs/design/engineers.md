@@ -287,9 +287,9 @@ Commander state per squad: `breachSent`, `sentCharges`, `noBreachUntil`, in `Com
    second `Breach`, not R5's `Move`. That is §14.4's "two charges and a minute of work", and it is wanted
    (**fun first:** the AI finishes the job it started; **realism:** a section that has just blown a wall and
    still takes fire from the house goes again). A squad can therefore spend all three charges on one house:
-   a village house is `structural` after two (§9); three are 90 points, which leaves `village_house_1`
-   (SP 132, `partial_collapse` from 93) `structural` and takes `village_house_2` (SP 126, from 89) to
-   `partial_collapse` (`buildings.md` §19.4 table). R5's `Move` follows the blast only when step 3 sends no
+   a village house is `structural` after two (§9); three are 90 points, which leaves every map 01 village
+   house `structural`: `village_house_1` and `village_house_4` (SP 144) reach `partial_collapse` only at
+   101, the lowest of the five houses (`buildings.md` §19.4 table). R5's `Move` follows the blast only when step 3 sends no
    `Breach` (the house is no longer a candidate, or no charge is left).
 2. **`hasLastMove` is cleared when the `Breach` is sent**, not only after a successful blast: the `Breach`
    has replaced the commander's `Move` as the order that placed the squad (`opponent-ai.md` §4.3). So after a
@@ -386,14 +386,14 @@ p = 2/6 × 0.6 = **0.20**.
 Whoever holds that wall loses it as a firing line at the gap: a charge is an answer to an MG behind it.
 
 ### 14.3 The churchyard wall (stand point clipped)
-`Breach` at (480, 515) from (480, 490): A = (240, 257), P = (240, 256), centre (481, 513), u = (0, −1).
-`S_20` = (481, 493) is in `village_house_2`; k steps down to 13: (481, 500), cell (240, 250), free:
-**S = (481, 500)**, 15 m from I: the squad shelters in the lane between the house and the wall. Gap
-(239..241, 257), wall on urban: wheeled → 21.
+`Breach` at (492, 515) from (504, 490): A = (246, 257), P = (246, 256), centre (493, 513), u = (0, −1).
+`S_20` = (493, 493) is in `village_house_2` (its main range, x 490–498, y 486–498); k steps down to 15:
+(493, 498), cell (246, 249), free: **S = (493, 498)**, 17 m from I: the squad shelters in the lane between the
+house and the wall. Gap (245..247, 257), wall on urban: wheeled → 21.
 
-### 14.4 A charge on a held house (`village_house_1`, b 3, SP 132, states at 20 / 53 / 93 / 132)
+### 14.4 A charge on a held house (`village_house_1`, b 3, SP 144, states at 22 / 58 / 101 / 144)
 An EDP squad of 9 holds the house (`buildings.md` §14.1). ADC's engineers at (487, 430) get `Breach` at
-(487, 461): A = (243, 230) (south facade), P = (243, 229), S = (487, 439). The blast at (487, 461): a man in
+(487, 463): A = (243, 231) (south facade), P = (243, 230), S = (487, 441). The blast at (487, 463): a man in
 the slot on A's cell (d 0) is hit with p = 1 × 0.6 = **0.6**; one 2 cells along the facade (d 4) with
 (8 − 4)/6 × 0.6 = **0.4**; beyond 8 m nothing. Each man within 25 m gains up to 10 suppression (× 1
 inside). D = 30: `light`. A second charge: D = 60, `structural`: the upper floor goes, the men on it drop
