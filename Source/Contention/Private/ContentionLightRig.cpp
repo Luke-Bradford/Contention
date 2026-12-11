@@ -251,9 +251,20 @@ void ApplyRig(UWorld* World, const FRig& R)
 
 void RestoreLevel(UWorld* World)
 {
+	// The volume first: ExposureLock alone also saved it, and "off" undoes that without a rig having been applied.
+	bool bRestoredVolume = false;
+	if (SavedPostWorld.Get() == World)
+	{
+		if (APostProcessVolume* Volume = FindVolume(World))
+		{
+			Volume->Settings = SavedPost;
+			Volume->MarkComponentsRenderStateDirty();
+			bRestoredVolume = true;
+		}
+	}
 	if (SavedWorld.Get() != World || !Saved.bValid)
 	{
-		UE_LOG(LogContention, Display, TEXT("Contention.LightRig off: no rig was applied here"));
+		UE_LOG(LogContention, Display, TEXT("Contention.LightRig off: no rig was applied here%s"), bRestoredVolume ? TEXT("; the exposure lock was undone") : TEXT(""));
 		return;
 	}
 	ADirectionalLight* Sun = nullptr;
@@ -283,14 +294,6 @@ void RestoreLevel(UWorld* World)
 		SkyC->CloudAmbientOcclusionStrength = Saved.CloudAo;
 		SunC->MarkRenderStateDirty();
 		SkyC->RecaptureSky();
-	}
-	if (APostProcessVolume* Volume = FindVolume(World))
-	{
-		if (SavedPostWorld.Get() == World)
-		{
-			Volume->Settings = SavedPost;
-			Volume->MarkComponentsRenderStateDirty();
-		}
 	}
 	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
 	{
