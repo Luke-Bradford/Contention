@@ -61,7 +61,8 @@ overlap in the match camera. All values [estimate].
   [disk: property names]. Optional near grass-tip WPO 2-4 cm, disable distance 35-50 m [estimate].
 - Trees and big bushes cast virtual shadows; grass and small clutter do not [estimate].
 - Canopies over-occlude under software Lumen [practice]; if dark patches appear, trial
-  `r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipFoliageHits 0` [disk; practice: single report].
+  `r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipFoliageHits 0` [disk: `LumenScreenProbeTracing.cpp`, default 1; the
+  benefit is one practitioner report, so A/B it].
 
 ## 5. Distance
 

@@ -2,8 +2,9 @@
 
 Read this only to check where a value comes from. The 2026-12-11 research notes are committed under
 `docs/research/art-2026-12/`: `audit.md` (what the pipeline does), `audit-verify.md` (its independent check; it wins
-where they differ), `unreal.md`, `blender.md`, `engine-inventory.md`, `community.md`, and `outside-review-plan.md` (the
-outside reviewer's gap ranking, town-edge build breakdown and skill faults). Older notes: `docs/research/art/01-04`.
+where they differ), `unreal.md`, `blender.md`, `engine-inventory.md`, `community.md`, `outside-review-plan.md` (the
+outside reviewer's gap ranking, town-edge build breakdown and skill faults), and `skill-critique.md` (the independent
+critique of this skill's first draft). Older notes: `docs/research/art/01-04`.
 
 ## Project files ([disk])
 

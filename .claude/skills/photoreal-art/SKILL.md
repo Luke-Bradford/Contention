@@ -18,7 +18,8 @@ stops and reports. Research: `docs/research/art/01-04` and `docs/research/art-20
 - **[gate]**: a binding threshold. Work that misses it fails. **[gate, provisional]**: binding too, but set by
   judgement. Only the lead changes a gate number. If you think one is wrong, report the measured value and your
   reason; never relabel it, never pass on it.
-- **[estimate]**: a starting value of a setting or a size. Tune it freely and log the value you used.
+- **[estimate]**: a starting value of a setting or a size. Tune it freely and log the value you used. A gate number
+  may itself have begun as a judgement; once tagged `[gate, provisional]` it binds all the same.
 - **[disk]** confirmed in the local UE 5.8 install, Blender 5.3 or our code; **[doc]** official documentation;
   **[practice]** a named practitioner, studio or forum report. These say where a value comes from.
 - Process counts (photos per sheet, fix rounds) are project policy.
@@ -65,7 +66,7 @@ ground, then building and vehicle surfaces. Evidence goes to `D:\build\art-proce
 | 3 Light | grey-card ratios and depth wedge in band (`cards.txt`, `depth_wedge.png`) | yes | an accepted preset | an accepted preset | yes | an accepted preset |
 | 4 Blockout | land-use coverage per depth tier within 10 points, landmark area within 15% [gate, provisional] (`blur_pair.png`, `bands.txt`) | yes | no | no | no | no |
 | 5 Mass and depth | canopy cover and tiers in `bands.txt`; skyline matches before any surface work | yes | in its scene | no | no | no |
-| 6 Asset | dimensions within 5% [gate, provisional]; base colour and metallic checks; hand-off tests passed | per family | yes | yes | no | sprites only |
+| 6 Asset | dimensions within 5% [gate, provisional]; base colour and metallic checks; hand-off tests passed (or BLOCKED, see below) | per family | yes | yes | no | sprites only |
 | 7 Dressing | `layout_check.txt` empty [gate]; ground parity [gate, provisional] | yes | no | no | no | no |
 | 8 Verify | sheet, measured checks, frame time, fault list, judge (`review.md`) | yes | yes | yes | yes | yes |
 | 9 PO | the PO accepts the sheet; an AI pass means "ready for the PO" | yes | yes | yes | yes | yes |
@@ -75,7 +76,9 @@ the family is rolled out (ADR-0012). A lone asset on a pad is not evidence.
 
 ## Tools the gates need
 
-A gate whose tool is missing is **BLOCKED**, never "failed" and never "skipped". The art issue does not build the
+A gate whose tool is missing is **BLOCKED**, never "failed" and never "skipped". A blocked gate does not stop the
+issue: the work may merge with the gate listed as BLOCKED in the PR and the report, it is not called ready for the
+PO on that gate, and the family is not rolled out past its one proof asset until the gate has run. The art issue does not build the
 tool ad hoc: stop that gate, report BLOCKED with the tool's name, carry on with the steps that are not blocked, and
 the lead files a tooling issue. Never describe a blocked gate as passed.
 

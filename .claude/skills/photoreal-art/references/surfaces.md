@@ -22,7 +22,8 @@ pipeline's (`pipeline.md` section 2); this file says what goes into it.
 
 Measure each surface as the sRGB encoding of the median linear luminance (`0.2126 R + 0.7152 G + 0.0722 B`) inside
 that surface's mask: on the layer's colour before dirt, on `bc.png` per layer slot, and in the engine's Base Color
-buffer. Non-metals 50-243 [gate]; below 50 only for the named dark rows [gate, provisional]; metallic exactly 0 or 1
+buffer. Non-metals 50-243 [gate] (the outer limit for any surface; each row's own range below is narrower and provisional);
+below 50 only for the named dark rows [gate, provisional]; metallic exactly 0 or 1
 [gate]. Each row's range is [gate, provisional] unless marked [doc]. BLOCKED until the albedo checker and its data file
 exist (SKILL.md "Tools the gates need"); this table becomes that file.
 
