@@ -62,13 +62,14 @@ public:
 	// The move pace armed from the order bar for the next right click, if any.
 	TOptional<ContentionHud::EPace> GetArmedPace() const { return ArmedPace; }
 
-	// Garrison (buildings.md 13, #297): a right click on a building with infantry selected sends them in at normal
-	// pace; the cursor over one shows "6 room" (red FULL when the selected men exceed it), and nothing over a ruin.
+	// Garrison (buildings.md 13, #297): a right click on a building with infantry selected sends them in (fast on a
+	// double click, careful with Ctrl: GarrisonClick); the cursor over one shows "6 room" (red FULL when the selected men exceed it), and nothing over a ruin.
 	// The sim alone accepts or refuses it (OrderDropped); the cursor is only a hint.
 	TOptional<ContentionBuildingHud::FEnterCursor> GetEnterHover() const { return EnterHover; }
 	// Every selected infantry squad garrisons the building on this sim point (metres). False (nothing sent) without a
 	// battle, infantry in the selection, a finite point inside the map, or a building (a ruin included) on it.
-	bool OrderGarrison(FVector2f TargetMetres);
+	// Pace: normal, fast (double right click) or careful (Ctrl + right click), as moves.
+	bool OrderGarrison(FVector2f TargetMetres, ContentionHud::EPace Pace = ContentionHud::EPace::Normal);
 	// Where the pointer is: the mouse, or the pixel Contention.CursorAt set for an unattended capture (no mouse on the
 	// server). False with neither.
 	bool GetPointerPixel(float& OutX, float& OutY) const;
@@ -131,6 +132,13 @@ private:
 	void OnSelectPressed(const FInputActionValue& Value);
 	void OnSelectReleased(const FInputActionValue& Value);
 	void OnMove(const FInputActionValue& Value);
+	// A right click on a standing building with infantry selected (buildings.md 13): see GarrisonClickPace. A plain first
+	// click is held until the double-click time has passed (FlushGarrison, PlayerTick), then goes out at normal pace.
+	void GarrisonClick(FVector2f TargetMetres);
+	// Sends the held first click, if any (a later order, or its time up).
+	void FlushGarrison(bool bOnlyIfDue);
+	// Submits Garrison for these squads (rider squads only): the shared end of OrderGarrison and a held first click.
+	bool SendGarrison(const TArray<uint32>& Squads, FVector2f TargetMetres, ContentionHud::EPace Pace);
 	void OnStop(const FInputActionValue& Value);
 	void OnDismount(const FInputActionValue& Value);
 	void OnBreach(const FInputActionValue& Value);
@@ -194,6 +202,15 @@ private:
 	int32 MountHover = INDEX_NONE; // GetMountHover
 	EEngageHover EngageHover = EEngageHover::None;
 	TOptional<ContentionHud::EPace> ArmedPace;
+	// A first right click on a building, held for the double-click time (GarrisonClick).
+	struct FPendingGarrison
+	{
+		FVector2f Target = FVector2f::ZeroVector;
+		TArray<uint32> Squads;
+		float Time = 0.f;
+		int32 Battle = 0;
+	};
+	TOptional<FPendingGarrison> PendingGarrison;
 	bool bBreachArmed = false;
 	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
 	TOptional<ContentionBuildingHud::FEnterCursor> EnterHover; // GetEnterHover

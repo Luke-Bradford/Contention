@@ -777,9 +777,8 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	simcore::CellXY BuildingCell;
 	if (BuildingAtPixel(Pixel, BuildingCell) && SelectedInfantryLiving() > 0)
 	{
-		ArmedPace.Reset();
 		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(BuildingCell.x), static_cast<uint32>(BuildingCell.y));
-		OrderGarrison(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)));
+		GarrisonClick(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)));
 		return;
 	}
 	FVector Ground;
@@ -846,7 +845,13 @@ bool AContentionPlayerController::GetPointerPixel(float& OutX, float& OutY) cons
 	return GetMousePosition(OutX, OutY);
 }
 
-bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
+bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres, ContentionHud::EPace Pace)
+{
+	SetSelection(Selection);
+	return SendGarrison(Selection, TargetMetres, Pace);
+}
+
+bool AContentionPlayerController::SendGarrison(const TArray<uint32>& Squads, FVector2f TargetMetres, ContentionHud::EPace Pace)
 {
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver() || !FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
@@ -860,8 +865,7 @@ bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
 	{
 		return false; // no building there, or a ruin: ground, the sim would refuse it too
 	}
-	SetSelection(Selection);
-	TArray<uint32> Infantry = Selection.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });
+	const TArray<uint32> Infantry = Squads.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });
 	TArray<uint32> Sent;
 	simcore::Tick RunsOn = 0;
 	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
@@ -872,7 +876,9 @@ bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
 		Cmd.type = simcore::CommandType::Garrison;
 		Cmd.squad = Q;
 		Cmd.target = Centre;
-		Cmd.pace = simcore::MovePace::Normal; // double and Ctrl clicks wait for #118 as moves
+		Cmd.pace = Pace == ContentionHud::EPace::Fast ? simcore::MovePace::Fast
+			: Pace == ContentionHud::EPace::Careful   ? simcore::MovePace::Careful
+													  : simcore::MovePace::Normal;
 		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0) // 0: the sim took none
 		{
 			RunsOn = On;
@@ -883,13 +889,68 @@ bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
 	{
 		return false;
 	}
-	UE_LOG(LogContention, Display, TEXT("Orders: squads %s garrison the building at cell (%d, %d) on tick %u"), *SquadList(Sent),
-		Cell.x, Cell.y, RunsOn);
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s garrison the building at cell (%d, %d) at %s pace on tick %u"),
+		*SquadList(Sent), Cell.x, Cell.y, Pace == ContentionHud::EPace::Fast ? TEXT("fast") : Pace == ContentionHud::EPace::Careful ? TEXT("careful") : TEXT("normal"), RunsOn);
 	return true;
+}
+
+void AContentionPlayerController::GarrisonClick(FVector2f TargetMetres)
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const float DoubleClick = GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
+	const bool bCtrl = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
+	const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{TargetMetres.X, TargetMetres.Y});
+	const std::optional<std::uint32_t> Building = Sim->GetSim()->buildingAt(Cell);
+	bool bSecond = false;
+	if (PendingGarrison && Building && PendingGarrison->Battle == Sim->GetBattleSerial() && Now - PendingGarrison->Time <= DoubleClick)
+	{
+		const simcore::CellXY Held = simcore::cellOf(simcore::Vec2{PendingGarrison->Target.X, PendingGarrison->Target.Y});
+		bSecond = Sim->GetSim()->buildingAt(Held) == Building; // the same building, wherever on it the click fell
+	}
+	const TOptional<ContentionHud::EPace> Pace = ContentionBuildingHud::GarrisonClickPace(ArmedPace, bCtrl, bSecond);
+	ArmedPace.Reset();
+	if (Pace)
+	{
+		PendingGarrison.Reset(); // the held click is replaced, not sent twice
+		OrderGarrison(TargetMetres, *Pace);
+		return;
+	}
+	FlushGarrison(false); // another building, or one too long ago: that click goes out at normal pace first
+	FPendingGarrison Held;
+	Held.Target = TargetMetres;
+	Held.Squads = Selection.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });
+	Held.Time = Now;
+	Held.Battle = Sim->GetBattleSerial();
+	PendingGarrison = MoveTemp(Held);
+}
+
+void AContentionPlayerController::FlushGarrison(bool bOnlyIfDue)
+{
+	if (!PendingGarrison)
+	{
+		return;
+	}
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (bOnlyIfDue && Sim && GetWorld()->GetRealTimeSeconds() - PendingGarrison->Time <= GetDefault<UContentionHudSettings>()->DoubleClickSeconds)
+	{
+		return;
+	}
+	const FPendingGarrison Held = *PendingGarrison;
+	PendingGarrison.Reset();
+	if (Sim && Held.Battle == Sim->GetBattleSerial())
+	{
+		SendGarrison(Held.Squads, Held.Target, ContentionHud::EPace::Normal);
+	}
 }
 
 bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
@@ -946,6 +1007,7 @@ bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 
 bool AContentionPlayerController::OrderEngage(uint32 EnemySquad)
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver() || EnemySquad >= Sim->GetSim()->squads().size()
 		|| static_cast<int32>(Sim->GetSim()->squads()[EnemySquad].owner) == Settings->LocalPlayer)
@@ -1043,6 +1105,7 @@ int32 AContentionPlayerController::SelectedRidersLiving(uint32 Carrier) const
 
 bool AContentionPlayerController::OrderMount(uint32 Carrier)
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver() || Carrier >= Sim->GetSim()->squads().size()
 		|| static_cast<int32>(Sim->GetSim()->squads()[Carrier].owner) != Settings->LocalPlayer
@@ -1091,6 +1154,7 @@ void AContentionPlayerController::OnDismount(const FInputActionValue&)
 
 void AContentionPlayerController::OrderDismount()
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
@@ -1231,6 +1295,7 @@ bool AContentionPlayerController::OrderBreachAt(FVector2D Pixel, bool bFast)
 
 bool AContentionPlayerController::OrderBreach(FVector2f TargetMetres, bool bFast)
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
@@ -1280,6 +1345,7 @@ bool AContentionPlayerController::OrderBreach(FVector2f TargetMetres, bool bFast
 
 void AContentionPlayerController::OrderStop()
 {
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim || !Settings || Sim->IsMatchOver())
 	{
@@ -1317,6 +1383,7 @@ void AContentionPlayerController::PlayerTick(float DeltaTime)
 		MatchOverSince = GetWorld()->GetRealTimeSeconds();
 	}
 	RunScheduled();
+	FlushGarrison(true); // a first click on a building whose double-click time is up
 	Sim = GetSim(); // a scheduled command may have started a new battle
 	if (!Sim)
 	{
@@ -1481,16 +1548,23 @@ FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClic
 	}));
 
 FAutoConsoleCommandWithWorldAndArgs GarrisonCommand(TEXT("Contention.Garrison"),
-	TEXT("Contention.Garrison <x> <y>: the selected infantry squads garrison the building on this sim point (metres)."),
+	TEXT("Contention.Garrison <x> <y> [fast|careful]: the selected infantry squads garrison the building on this sim point "
+		 "(metres), at normal pace unless given one."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		AContentionPlayerController* PC = FindController(World);
 		float X = 0.f;
 		float Y = 0.f;
-		if (!PC || Args.Num() != 2 || !LexTryParseString(X, *Args[0]) || !LexTryParseString(Y, *Args[1]) || !FMath::IsFinite(X)
-			|| !FMath::IsFinite(Y) || !PC->OrderGarrison(FVector2f(X, Y)))
+		ContentionHud::EPace Pace = ContentionHud::EPace::Normal;
+		const bool bPaceOk = Args.Num() == 2 || (Args.Num() == 3 && (Args[2] == TEXT("fast") || Args[2] == TEXT("careful")));
+		if (Args.Num() == 3 && bPaceOk)
+		{
+			Pace = Args[2] == TEXT("fast") ? ContentionHud::EPace::Fast : ContentionHud::EPace::Careful;
+		}
+		if (!PC || !bPaceOk || !LexTryParseString(X, *Args[0]) || !LexTryParseString(Y, *Args[1]) || !FMath::IsFinite(X)
+			|| !FMath::IsFinite(Y) || !PC->OrderGarrison(FVector2f(X, Y), Pace))
 		{
 			UE_LOG(LogContention, Warning,
-				TEXT("usage: Contention.Garrison <x> <y> (metres, on a building, in a game, infantry selected)"));
+				TEXT("usage: Contention.Garrison <x> <y> [fast|careful] (metres, on a building, in a game, infantry selected)"));
 		}
 	}));
 

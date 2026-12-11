@@ -4,6 +4,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
+#include "ContentionBuildingHud.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
@@ -908,21 +909,47 @@ float AContentionBattleView::GetSoldierChestCm(uint32 Soldier) const
 	return ContentionUnitArt::SoldierChestCm(DrawnStance(Soldier));
 }
 
+namespace
+{
+constexpr float DeadFallCmPerSec = 600.f; // a dead man's drop from his window: a storey in about a second (presentation only)
+} // namespace
+
 void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds)
 {
 	const simcore::World* Sim = Subsystem->GetSim();
 	FSoldierView& V = Views[I];
 	const uint32 S = static_cast<uint32>(I);
 	const simcore::Vec2 Cur = Sim->soldierPosition(S);
-	const FVector2f Prev = Subsystem->GetPrevPosition(S);
+	const bool Alive = Sim->soldierAlive(S);
+	// Garrison (buildings.md 13): a man inside is drawn at his window; entering and leaving have no animation, so he
+	// appears there (and at the door) instead of gliding across the wall for the tick he changes place.
+	const bool bWasInWindow = V.bInWindow;
+	if (!Alive)
+	{
+		// A man killed at his window falls from it to the ground (he keeps his place at the wall, not his height).
+		V.LiftCm = FMath::Max(0.f, V.LiftCm - DeadFallCmPerSec * DeltaSeconds);
+	}
+	else
+	{
+		if (const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(S))
+		{
+			SetWindow(V, *Slot);
+		}
+		else
+		{
+			V.bInWindow = false;
+			V.LiftCm = 0.f;
+		}
+	}
+	const bool bSnap = V.bInWindow || bWasInWindow;
+	const FVector2f Prev = bSnap ? FVector2f(Cur.x, Cur.y) : Subsystem->GetPrevPosition(S);
 	const float Alpha = Subsystem->GetAlpha();
-	const FVector2f P = FMath::Lerp(Prev, FVector2f(Cur.x, Cur.y), Alpha);
+	const FVector2f P = V.bInWindow ? V.WindowAt : FMath::Lerp(Prev, FVector2f(Cur.x, Cur.y), Alpha);
 	if (FVector2f::DistSquared(P, V.LastTraced) > 0.25f)
 	{
 		V.GroundZ = GroundAt(P);
 		V.LastTraced = P;
 	}
-	const bool Alive = Sim->soldierAlive(S);
 	const float Speed = FVector2f::Distance(Prev, FVector2f(Cur.x, Cur.y)) / simcore::kTickSeconds;
 
 	// Face the current target; otherwise the way we are walking. A vehicle with a model: the hull keeps the sim's
@@ -996,7 +1023,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 		}
 	}
-	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ);
+	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm);
 	V.Location = Location;
 	V.bPlaced = true;
 
@@ -1053,7 +1080,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			ContentionUnitArt::FSoldierAnimInput In;
 			In.SpeedMps = DrawnSpeed;
 			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
-			In.StillSeconds = Now - V.StillSince;
+			// Crouched behind the window while he holds a slot (buildings.md 13).
+			In.StillSeconds = V.bInWindow ? ContentionUnitArt::KneelAfterSeconds : Now - V.StillSince;
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
 			const ESoldierAnim Was = V.Anim;
@@ -1343,25 +1371,25 @@ void AContentionBattleView::DrawEvents(float Now)
 		{
 			continue;
 		}
-		const simcore::Vec2 A = Sim->soldierPosition(E.shooter);
-		const simcore::Vec2 B = Sim->soldierPosition(E.target);
+		const FVector2f A = DrawnSimAt(E.shooter); // a man inside shoots from, and is hit at, his window (#228)
+		const FVector2f B = DrawnSimAt(E.target);
 		const FSoldierView& From = Views[E.shooter];
 		const FSoldierView& To = Views[E.target];
 		const bool Heavy = Data->weapons[E.weapon].kind == simcore::WeaponKind::Cannon
 			|| Data->weapons[E.weapon].kind == simcore::WeaponKind::Atgm;
 		const FVector Muzzle =
-			ContentionCoords::ToWorld(A.x, A.y, From.GroundZ + (From.Vehicle ? 210.f : GetSoldierMuzzleCm(E.shooter)));
-		FVector Impact = ContentionCoords::ToWorld(B.x, B.y, To.GroundZ + (To.Vehicle ? 120.f : GetSoldierChestCm(E.target)));
+			ContentionCoords::ToWorld(A.X, A.Y, From.GroundZ + From.LiftCm + (From.Vehicle ? 210.f : GetSoldierMuzzleCm(E.shooter)));
+		FVector Impact = ContentionCoords::ToWorld(B.X, B.Y, To.GroundZ + To.LiftCm + (To.Vehicle ? 120.f : GetSoldierChestCm(E.target)));
 		const bool bOnCover = (E.type == simcore::CombatEventType::CoverHit || Stopped.Contains(EventIndex))
 			&& Data->combat.has_value();
 		if (bOnCover)
 		{
 			// Chest-high on the cover, at the ground height between the target and the shooter.
 			const FVector2f P = ContentionImpacts::CoverImpactPoint(Subsystem->GetGrid(), *Data->combat,
-				FVector2f(A.x, A.y), FVector2f(B.x, B.y));
-			const float Along = FVector2f(B.x - A.x, B.y - A.y).Size();
-			const float T = Along > 0.f ? 1.f - FVector2f(B.x - P.X, B.y - P.Y).Size() / Along : 1.f;
-			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ, To.GroundZ, T) + 100.f);
+				A, B);
+			const float Along = (B - A).Size();
+			const float T = Along > 0.f ? 1.f - FVector2f(B.X - P.X, B.Y - P.Y).Size() / Along : 1.f;
+			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ + From.LiftCm, To.GroundZ + To.LiftCm, T) + 100.f);
 		}
 		// Debug lines and markers are an overlay (`Contention.Overlay shots`), off by default: the game view stays clean
 		// until real tracers and impact effects land (#223).
@@ -1479,6 +1507,39 @@ bool AContentionBattleView::GetSideCentre(int32 Side, FVector& Out) const
 	}
 	Out = Sum / N;
 	return true;
+}
+
+void AContentionBattleView::SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const
+{
+	const simcore::World* Sim = Subsystem->GetSim();
+	// The slot cell's centre moved onto the wall face: toward its first 4-neighbour outside the building, E, N, W, S.
+	const auto Outside = [&](int32 Dx, int32 Dy) {
+		const std::optional<std::uint32_t> B = Sim->buildingAt({Slot.cell.x + Dx, Slot.cell.y + Dy});
+		return !B || *B != Slot.building;
+	};
+	const simcore::Vec2 Centre =
+		simcore::GameplayGrid::cellCentre(static_cast<uint32>(Slot.cell.x), static_cast<uint32>(Slot.cell.y));
+	const FVector2f Off = ContentionBuildingHud::WindowOffset(Outside(1, 0), Outside(0, 1), Outside(-1, 0), Outside(0, -1));
+	const simcore::DataTables* Data = Subsystem->GetData();
+	const float StoreyM = Data && Data->combat ? static_cast<float>(Data->combat->garrison.floorHeightM) : 3.5f;
+	V.bInWindow = true;
+	V.WindowAt = FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)) + Off;
+	V.LiftCm = ContentionBuildingHud::WindowHeightM(Slot.floor, StoreyM) * CmPerMetre;
+}
+
+FVector2f AContentionBattleView::DrawnSimAt(uint32 Soldier) const
+{
+	if (Views.IsValidIndex(static_cast<int32>(Soldier)) && Views[Soldier].bInWindow)
+	{
+		return Views[Soldier].WindowAt;
+	}
+	const simcore::Vec2 P = Subsystem->GetSim()->soldierPosition(Soldier);
+	return FVector2f(P.x, P.y);
+}
+
+float AContentionBattleView::DrawnLiftCm(uint32 Soldier) const
+{
+	return Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].LiftCm : 0.f;
 }
 
 bool AContentionBattleView::GetSoldierLocation(uint32 Soldier, FVector& Out) const

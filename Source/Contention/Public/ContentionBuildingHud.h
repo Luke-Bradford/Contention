@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionHudModel.h"
 
 // What the player is told about a building (#297, docs/design/buildings.md 13 and 19.11): the damage pips and count
 // badge over its roof, the enter cursor, the collapse toasts and the debug overlay line. Pure rules, tested in
@@ -72,6 +73,43 @@ struct FStepEvent
 // was an own man and fills the squad and the building he stood in before the step. In event order.
 CONTENTION_API TArray<FCollapseNews> CollapseNewsOfStep(TConstArrayView<FStepEvent> Events, TConstArrayView<uint8> OwnGarrisonBefore,
 	TFunctionRef<bool(uint32 Target, uint32& OutSquad, uint32& OutBuilding)> OwnManStoodIn);
+
+// Where a garrisoned man is drawn (buildings.md 13): his slot cell's centre moved WindowInsetM toward the first of the
+// cell's 4-neighbours that is outside the building, tried in the order E, N, W, S (sim x east, y north), onto the wall
+// face; and WindowSillM above his floor. Presentation only: the sim keeps him at the cell centre (rule 3).
+constexpr float WindowInsetM = 0.8f;
+constexpr float WindowSillM = 0.5f;
+// The offset in sim metres for the four neighbours' outside flags (E, N, W, S); zero when none is outside.
+CONTENTION_API FVector2f WindowOffset(bool bOutsideEast, bool bOutsideNorth, bool bOutsideWest, bool bOutsideSouth);
+// Height above the ground at the slot: floor x storey height + the sill. Floor 0 is the ground floor.
+CONTENTION_API float WindowHeightM(int32 Floor, float StoreyM);
+
+// The roof marker of a building (buildings.md 13): own garrisons show the count in the owner's colour; an enemy building
+// shows its marker (no count) only while one of its occupants is spotted. Enemy men never raise a count here.
+enum class EMarker : uint8
+{
+	None,
+	OwnCount,
+	EnemySpotted,
+};
+CONTENTION_API EMarker MarkerOf(int32 OwnInside, int32 EnemySpotted);
+
+// The pace of a right click on a building (buildings.md 13, as moves in orders.md 2): an armed pace from the order bar, else
+// Ctrl = careful, else the second click on the same building within the double-click time = fast; unset for a first plain
+// click, which waits out the double-click time (the sim refuses a Garrison to a building the squad is already approaching, so
+// the first click cannot go out as normal and be raised to fast by the second).
+CONTENTION_API TOptional<ContentionHud::EPace> GarrisonClickPace(TOptional<ContentionHud::EPace> Armed, bool bCtrl, bool bSecondClick);
+
+// Garrison toasts (buildings.md 13): an own GarrisonEntered always, an own GarrisonExited only when the squad broke (it ran
+// out), never an enemy's. Whether an event is news.
+CONTENTION_API bool GarrisonIsNews(bool bOwnSquad, bool bEntered, bool bLeftBroken);
+// One garrison event the HUD tells the player of, found by the subsystem in the step that did it.
+struct FGarrisonNews
+{
+	uint32 Squad = 0;
+	uint32 Building = 0;
+	bool bEntered = true; // false: left, after breaking
+};
 
 // Debug overlay (buildings.md 19.11): "b12 house D 48 SP 132 S2" - the building's index and kind, damage points,
 // structure points and state number.

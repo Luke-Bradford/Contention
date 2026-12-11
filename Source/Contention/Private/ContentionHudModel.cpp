@@ -134,6 +134,9 @@ enum class ELabel : uint8
 	BrokenRunning,
 	Broken,
 	FallingBack,
+	Entering,
+	Garrisoned,
+	Exiting,
 	Moving,
 	ContactHalt,
 	TakingCover,
@@ -149,6 +152,18 @@ ELabel Classify(const FOrderInputs& In, uint32 ContactHaltTicks)
 	if (In.bFallingBack)
 	{
 		return ELabel::FallingBack;
+	}
+	// buildings.md 13: after falling back, before moving (a squad walking to the door or out of it is not "Moving").
+	switch (In.Garrison)
+	{
+	case EGarrison::Entering:
+		return ELabel::Entering;
+	case EGarrison::Garrisoned:
+		return ELabel::Garrisoned;
+	case EGarrison::Exiting:
+		return ELabel::Exiting;
+	case EGarrison::None:
+		break;
 	}
 	if (In.bMoving)
 	{
@@ -176,6 +191,12 @@ FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Broken");
 	case ELabel::FallingBack:
 		return TEXT("Falling back");
+	case ELabel::Entering:
+		return FString::Printf(TEXT("Entering %d/%d"), In.GarrisonInside, In.GarrisonLiving);
+	case ELabel::Garrisoned:
+		return In.GarrisonKind.IsEmpty() ? FString(TEXT("Garrisoned")) : FString::Printf(TEXT("Garrisoned · %s"), *In.GarrisonKind);
+	case ELabel::Exiting:
+		return FString::Printf(TEXT("Exiting %d inside"), In.GarrisonInside);
 	case ELabel::Moving:
 		return In.Pace == EPace::Fast ? TEXT("Moving fast") : In.Pace == EPace::Careful ? TEXT("Moving careful") : TEXT("Moving");
 	case ELabel::ContactHalt:
@@ -197,6 +218,12 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Broken");
 	case ELabel::FallingBack:
 		return TEXT("Back");
+	case ELabel::Entering:
+		return TEXT("Enter");
+	case ELabel::Garrisoned:
+		return TEXT("Garr.");
+	case ELabel::Exiting:
+		return TEXT("Exit");
 	case ELabel::Moving:
 		return In.Pace == EPace::Fast ? TEXT("Fast") : In.Pace == EPace::Careful ? TEXT("Careful") : TEXT("Move");
 	case ELabel::ContactHalt:
@@ -207,6 +234,16 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 		break;
 	}
 	return TEXT("Hold");
+}
+
+FString GarrisonEnteredText(const FString& Squad, const FString& Kind)
+{
+	return FString::Printf(TEXT("%s entered the %s"), *Squad, *Kind);
+}
+
+FString GarrisonLeftText(const FString& Squad, const FString& Kind)
+{
+	return FString::Printf(TEXT("%s left the %s"), *Squad, *Kind);
 }
 
 FString MountLabel(EMount Mount, int32 Aboard, int32 Living, const FString& Carrier, bool bSmall)

@@ -163,4 +163,55 @@ bool FContentionBuildingDebugTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingWindowTest, "Contention.BuildingHud.Window",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingWindowTest::RunTest(const FString&)
+{
+	// buildings.md 13: 0.8 m toward the first outside 4-neighbour, order E, N, W, S (sim y north).
+	TestEqual(TEXT("east first"), WindowOffset(true, true, true, true), FVector2f(0.8f, 0.f));
+	TestEqual(TEXT("north when east is inside"), WindowOffset(false, true, true, true), FVector2f(0.f, 0.8f));
+	TestEqual(TEXT("west next"), WindowOffset(false, false, true, true), FVector2f(-0.8f, 0.f));
+	TestEqual(TEXT("south last"), WindowOffset(false, false, false, true), FVector2f(0.f, -0.8f));
+	TestEqual(TEXT("an inner cell stays put"), WindowOffset(false, false, false, false), FVector2f::ZeroVector);
+	// Height floor x 3.5 + 0.5 with the data's storey height.
+	TestEqual(TEXT("ground floor"), WindowHeightM(0, 3.5f), 0.5f);
+	TestEqual(TEXT("first floor"), WindowHeightM(1, 3.5f), 4.0f);
+	TestEqual(TEXT("second floor"), WindowHeightM(2, 3.5f), 7.5f);
+	TestEqual(TEXT("a negative floor is the ground floor"), WindowHeightM(-1, 3.5f), 0.5f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingGarrisonClickTest, "Contention.BuildingHud.GarrisonClick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingGarrisonClickTest::RunTest(const FString&)
+{
+	using ContentionHud::EPace;
+	TestFalse(TEXT("a first plain click waits"), GarrisonClickPace({}, false, false).IsSet());
+	TestEqual(TEXT("second click: fast"), GarrisonClickPace({}, false, true).Get(EPace::Normal), EPace::Fast);
+	TestEqual(TEXT("Ctrl: careful"), GarrisonClickPace({}, true, false).Get(EPace::Normal), EPace::Careful);
+	TestEqual(TEXT("Ctrl on a second click: careful"), GarrisonClickPace({}, true, true).Get(EPace::Normal), EPace::Careful);
+	TestEqual(TEXT("armed careful wins over a double click"), GarrisonClickPace(EPace::Careful, false, true).Get(EPace::Fast), EPace::Careful);
+	TestEqual(TEXT("armed normal goes out at once"), GarrisonClickPace(EPace::Normal, false, false).Get(EPace::Fast), EPace::Normal);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingGarrisonNewsTest, "Contention.BuildingHud.GarrisonNews",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingGarrisonNewsTest::RunTest(const FString&)
+{
+	TestTrue(TEXT("own squad all inside"), GarrisonIsNews(true, true, false));
+	TestFalse(TEXT("own squad out, not broken: no toast"), GarrisonIsNews(true, false, false));
+	TestTrue(TEXT("own squad out after breaking"), GarrisonIsNews(true, false, true));
+	TestFalse(TEXT("an enemy squad all inside"), GarrisonIsNews(false, true, false));
+	TestFalse(TEXT("an enemy squad out broken"), GarrisonIsNews(false, false, true));
+	// The roof marker: our count wins; the enemy's marker needs a spotted man; nothing when none is.
+	TestTrue(TEXT("own men: count"), MarkerOf(3, 0) == EMarker::OwnCount);
+	TestTrue(TEXT("enemy spotted: marker"), MarkerOf(0, 2) == EMarker::EnemySpotted);
+	TestTrue(TEXT("enemy inside, none spotted: nothing"), MarkerOf(0, 0) == EMarker::None);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
