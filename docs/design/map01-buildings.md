@@ -196,10 +196,10 @@ follower-goal gap 30 m of 60), and the `scenario advance` fire check. What fails
     `pointsPerCellFloor` 2);
   - **19 fixture tests** on B0 and other test buildings: T-BLD-2, T-BLD-7 (2 cases), T-BLD-13 to -20 (8),
     T-DESTR-12 (2 cases), T-DESTR-13 to -15 (3), T-ENG-1, T-ENG-10 and the max-clamp test. They run with the
-    old values, §4.
-  Measured with `points_per_cell_floor` left at 1, the count is 12; the damage number adds 13
-  damage-fixture cases. In
-  `tools/data/test_validate.py`, 5 tests fail (the map-01 table, facades, entrances and window slots); they
+    old values, §4. (Measured with `points_per_cell_floor` left at 1, the count is 12: the damage number
+    adds 13 damage-fixture cases.)
+
+  In `tools/data/test_validate.py`, 5 tests fail (the map-01 table, facades, entrances and window slots); they
   need the lead's OK, since `tools/data/` is the lead's.
 - **#675 (`role:lead`, Post-slice):** validator checks 1 and 2 of §2 (parts tile the footprint;
   `parts[0].ridge_m` = `height_m`).
