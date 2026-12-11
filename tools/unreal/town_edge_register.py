@@ -499,8 +499,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
             centre = (a + c) / 2
             d["centre_world"] = [round(float(centre[0]), 2), round(float(centre[1]), 2)]
             dist = float(np.linalg.norm(np.array([*centre, 0.0]) - pos))
-            if True:
-                fit_height(d, min(p[1] for p in d["outline"]))
+            fit_height(d, min(p[1] for p in d["outline"]))
             d["facing_deg"] = round(math.degrees(math.atan2((b - a)[1], (b - a)[0])) - 90.0, 1)
         elif kind in ("tree", "stack", "person", "vehicle"):
             b = to_ground(*d["base"])[:2]

@@ -96,6 +96,19 @@ class Plan(unittest.TestCase):
         """The independent reading (729) found nothing at the top left that is a field: the far slabs fill it."""
         self.assertNotIn("fields_far_l", {o["id"] for o in PLAN["objects"]})
 
+    def test_every_material_and_tone_has_a_flat_colour(self):
+        """The builder (setup_town_edge.check_materials) refuses a plan with a material or tone it cannot colour; the plan must not have one."""
+        ground = {"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"}
+        avenue = {"asphalt", "tram", "walk"}
+        tones = {"scrub", "mixed", "ochre", "far"}
+        for o in PLAN["objects"]:
+            if o["kind"] == "ground":
+                self.assertIn(o["material"], ground, o["id"])
+            elif o["kind"] == "avenue_part":
+                self.assertIn(o["material"], avenue, o["id"])
+            elif o["kind"] == "canopy_group":
+                self.assertIn(o.get("tone"), tones, o["id"])
+
     def test_camera_file_is_the_plans_camera(self):
         c = PLAN["camera"]
         self.assertEqual(CAMERA["eye_sim_m"], [c["x"], c["y"]])

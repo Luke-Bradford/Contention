@@ -304,6 +304,25 @@ CAL = {"grass": (104, 100, 54), "asphalt": (100, 98, 98), "tram": (92, 92, 54), 
 TONES = {"conifer": (46, 66, 40), "bare": (104, 88, 70), "dark": (66, 74, 44), "red": (150, 64, 40), "ochre": (176, 134, 48), "gold": (196, 160, 52)}
 
 
+GROUND_MATERIALS = {"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"}
+AVENUE_MATERIALS = {"asphalt", "tram", "walk"}
+
+
+def check_materials(objects):
+    """Every ground, avenue and canopy entry names a material or tone this builder has a flat colour for: a plan the builder cannot colour fails
+    here, before the level is touched, with the id of the entry."""
+    for o in objects:
+        if o["kind"] == "ground" and o["material"] not in GROUND_MATERIALS:
+            raise RuntimeError(f"ground {o['id']}: material '{o['material']}' has no flat colour (one of {sorted(GROUND_MATERIALS)})")
+        if o["kind"] == "avenue_part" and o["material"] not in AVENUE_MATERIALS:
+            raise RuntimeError(f"avenue part {o['id']}: material '{o['material']}' has no flat colour (one of {sorted(AVENUE_MATERIALS)})")
+        if o["kind"] == "canopy_group" and o.get("tone") not in PALETTES_KEYS:
+            raise RuntimeError(f"canopy group {o['id']}: tone '{o.get('tone')}' has no palette (one of {sorted(PALETTES_KEYS)})")
+
+
+PALETTES_KEYS = ("scrub", "mixed", "ochre", "far")
+
+
 def build_parent():
     path = f"{DIR}/M_TownFlat"
     if eal.does_asset_exist(path):
@@ -438,7 +457,7 @@ def conifer_faces(cx, cy, z0, z1, width):
     """A conifer: three stacked cones, widest at the bottom."""
     faces = []
     h = z1 - z0
-    for k, (f0, f1, w) in enumerate(((0.0, 0.55, 0.5), (0.3, 0.8, 0.38), (0.55, 1.0, 0.24))):
+    for f0, f1, w in (((0.0, 0.55, 0.5), (0.3, 0.8, 0.38), (0.55, 1.0, 0.24))):
         faces += cylinder(cx, cy, z0 + h * f0, z0 + h * f1, width * w, 0.0, 8)
     return faces
 
@@ -741,7 +760,7 @@ def columns(o, cam, rng, w_px=(40, 80), gap_px=(0, 6)):
     return out
 
 
-def belt_faces(o, xy, cam=None):
+def belt_faces(o, xy, cam):
     """A tree belt or the hills of the horizon: overlapping low lobes along the registered outline, each as tall as its column of the outline."""
     rng = rng_for(o["id"])
     faces = []
@@ -831,7 +850,7 @@ def canopy_group(o, mat, ctx):
     far = o["tier"] == "far"
     scrub = o["tone"] == "scrub"
     keep_out = exclusions(ctx)
-    spacing = {"scrub": 4.6, "mixed": 13.0, "ochre": 8.0, "far": 30.0}.get(o["tone"], 8.0) * (1.0 if not far else 1.0)
+    spacing = {"scrub": 4.6, "mixed": 13.0, "ochre": 8.0, "far": 30.0}.get(o["tone"], 8.0)
     pal = PALETTES.get(o["tone"], PALETTES["mixed"])
     by_tone = {}
     cap = 500
@@ -902,6 +921,7 @@ def main():
     ids = [o["id"] for o in objects]
     if len(set(ids)) != len(ids) or any(not re.fullmatch(r"[A-Za-z0-9_]+", i) for i in ids) or "ground_base" in ids:
         raise RuntimeError("the plan's ids must be unique names of letters, digits and underscores (they become asset names)")
+    check_materials(objects)
     # Everything that can fail is made before the level is emptied: plan checks, material instances, the meshes and their import.
     parent = build_parent()
     reg = Cam(plan)
