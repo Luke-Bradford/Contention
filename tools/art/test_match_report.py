@@ -117,6 +117,21 @@ class Objects(unittest.TestCase):
         rep = self.report({"house": (5, 0), "roof": (0, 0), "wood": (0, 0)})
         self.assertEqual(self.by_id(rep)["house"]["status"], "off")
 
+    def test_offset_only_class_is_gated_on_offset_and_reports_overlap(self):
+        """Lead ruling #731: a stand-in class passes on offset alone; its overlap is in the report and out of the gate."""
+        shift = {"house": (0, 9), "roof": (0, 0), "wood": (0, 0)}       # 9 px of 100 = 9 % up: overlap 40 x 11 over 1,160 = 0.38
+        reg = register()
+        reg["tolerance"] = {"near": {"offset": 0.10}}
+        plain = mr.build_report(flat((9, 9, 9)), flat((9, 9, 9)), id_capture(shift), reg)
+        self.assertEqual(self.by_id(plain)["house"]["status"], "off")             # the overlap gate fails it
+        reg["offset_only_classes"] = ["walls"]
+        rep = mr.build_report(flat((9, 9, 9)), flat((9, 9, 9)), id_capture(shift), reg)
+        house = self.by_id(rep)["house"]
+        self.assertLess(house["iou"], 0.6)
+        self.assertEqual(house["status"], "ok")
+        self.assertFalse(house["iou_gated"])
+        self.assertTrue(self.by_id(plain)["house"]["iou_gated"])
+
     def test_register_tolerance_overrides(self):
         reg = register()
         reg["tolerance"] = {"near": {"offset": 0.10}}
