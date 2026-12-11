@@ -60,3 +60,17 @@ The PO's decisions, restated on 2026-12-08:
   scanned surfaces from Fab, the licence check in `docs/setup/fab-assets.md` still has to be done first.
 - Engine capture runs for this loop follow #461 (off-screen, low priority, small look-dev map), because the
   loop produces many renders.
+
+## Amendment, 2026-12-11 (PO)
+
+- **Own work.** No third-party meshes, however licensed, and nothing anyone could point at and name the source of.
+  Generic CC0 surface textures and CC0 sky images are allowed, licence logged. Reference photos and generated concept
+  pictures are for looking only. Existing breaches are tracked: downloaded dressing props (#720); the soldiers' body
+  base from a third-party human generator (no new use; replaced by a self-built body in a later issue).
+- **Target frames.** The PO accepted eight generated concept frames of one fictional district as the look target.
+  A target frame is rebuilt like for like: an object register, a frozen match camera, per-object checks, and the two
+  pictures side by side from the first rough pass (#719).
+- **Cameras.** Decision 4's "about 150 m, close at about 5 m" is replaced by the game cameras at 40, 90 and 150 m,
+  each with its own pitch; close views are for diagnosis only.
+- **Order of work** is scene before asset: layout and depth, vegetation mass, light, ground, then surfaces
+  (`.claude/skills/photoreal-art`, research in `docs/research/art-2026-12/`).

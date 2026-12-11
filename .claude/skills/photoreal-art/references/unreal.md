@@ -1,66 +1,100 @@
-# Unreal 5.8 look rules for Contention
+# Unreal 5.8: scripting, materials, instancing, features, budgets, forbidden content
 
-Sources: `docs/research/art/03-unreal-photoreal.md`. Lines marked [practice] there are recommendations to test,
-not Epic facts.
+Tags and gates: see SKILL.md. Unreal only presents; the sim owns state. Everything under `Source/`, `Config/`,
+`tools/unreal/` and `Contention.uproject` is unreal-lane work.
 
-Unreal only presents. The sim owns state; PCG and materials never decide gameplay.
+## 1. Scripting
 
-## Light and exposure (fix this before judging any asset)
-1. **Sun and sky.**
-   - Sun about 100k lux on a clear day; 10-20k lux behind overcast.
-   - Sky Atmosphere with Atmosphere Sun Light on.
-   - Sky Light set to Real Time Capture.
-   - Sun:sky about 5:1 when clear. Too much sky fill flattens everything.
-2. **Turn on "Extend default luminance range" and pre-exposure once.** Never change them later; that breaks every exposure value.
-3. **Use fixed exposure:** Min = Max EV100, about 14-15 sunny and 12-13 overcast, in one unbound Post Process Volume. No eye adaptation drift while panning. Keep Local Exposure on with Lumen (contrast 0.6-1).
-4. **Set the tonemapper once, project-wide.** Grade only in Color Grading. Bloom and vignette stay subtle.
-5. **Aerial perspective and height fog are always on.** Distance must desaturate and lighten, or the map reads as a miniature from 150 m.
-6. **Keep the sun static during a battle,** so the VSM and Lumen caches hold.
+- Properties through `set_editor_property` [doc]. Post Process Volume: set each value's `override_<name>` flag true;
+  read `settings`, change it, write it back with `set_editor_property("settings", pp)` every time [doc; practice].
+- Masters built once by script with `unreal.MaterialEditingLibrary` (`create_material_expression`,
+  `connect_material_expressions`, `connect_material_property`, `set_material_usage`, `recompile_material`,
+  `layout_material_expressions`) [disk]; then parameters and custom data only.
+- Use engine functions through `MaterialExpressionMaterialFunctionCall` instead of rebuilding them node by node:
+  `WorldAlignedTexture`, `WorldAlignedBlend`, `MacroUVs`, `DetailTexturing`, `Texture_Bombing`, `CameraDepthFade`; the
+  BaseMaterial hex-tile coordinate frames and `MF_Blend_HeightMask2`/`3` [disk]. Today the scripts use only
+  `DitherTemporalAA` [disk]. Function pins are not visible to Claude: list them first (Q28).
+- Headless: `-run=pythonscript -script=...` loads no level by itself; `-ExecutePythonScript` starts the full editor
+  [doc]. Asynchronous work (PCG generation, streaming, shader compiles) needs the editor ticking (a Slate pre-tick
+  callback, `unreal.register_slate_pre_tick_callback` [disk]) and polling until the result exists [practice].
+- Where Python stops (Landscape creation, PlanarCut fracture, TextureGraph graphs), a C++ editor helper is the route.
+- Restart-required cvars go in `Config/DefaultEngine.ini`; runtime ones through the capture launcher.
 
-## Geometry at scale
-7. **Nanite on everything static:** buildings, rubble, rocks.
-   - Nanite instances go in **ISM**. HISM is only for non-Nanite meshes.
-   - Buildings are one actor each (City Sample pattern). Scatter goes in ISM.
-8. **Trees use Nanite Foliage** (assemblies + Voxelize, skinned wind; 5.7+ experimental).
-   - Set an animation min screen size so distant trees freeze.
-   - No WPO wind on anything that casts VSM shadows. One report saw 2 ms become 20 ms.
-9. **Grass and clutter** cast no VSM shadows and are not visible in ray tracing. Give them a WPO disable distance.
-10. **No Nanite tessellation or displacement on the ground** at RTS height (it roughly halves fps). Use normal and parallax detail.
-11. **World Partition** grid about 128 m, with HLODs for the far ring. FastGeo (5.8 experimental) is only for static, non-destructible scenery.
+## 2. Masters and variation
 
-## Ground (the biggest giveaway at 150 m is visible texture repeat)
-12. **Stay on Landscape.** Mesh Terrain is experimental, slow to load and has no water.
-13. **Material.**
-    - 4-6 height-blended layers from our own sets or generic CC0 scans.
-    - Two-scale sampling.
-    - World-XY macro noise at 50-200 m.
-    - A data-driven **field tint texture**, so each field differs.
+- One master per surface family. Per-building variation from Custom Primitive Data, per-instance variation from
+  `PerInstanceCustomData` with `NumCustomDataFloats` set before instances are added [disk; practice]; suggested floats
+  0-3: seed, tint, weather exposure, state [estimate]. Written from C++ when the sim state changes. No material
+  instance per building (run 20 has one per building per set [disk]); the pipeline's one instance per layer per asset
+  stays (`surfaces.md` section 1).
+- Wetness: one material parameter collection value read by ground, walls, roofs and vehicles.
+- Substrate is off [disk]; any use is a branch trial on one material with frame time logged (Q13).
 
-    No visible 2-4 m repeat from 150 m. Never "camouflage blotches" (#592).
-14. **Runtime virtual texture.** Put the shaded landscape in a world-space-normal RVT.
-    - Rocks, building bases, road edges and rubble blend into it.
-    - Roads, tracks, ruts and craters are written into it, not added as hundreds of decal actors.
-15. **Layer weights come from map JSON, never hand-painted.** Python rasterises the class polygons into feathered, noised PNGs, and a C++ editor tool imports them (`FLandscapeImportLayerInfo`). Scatter density comes from the same masks.
+## 3. Nanite and instancing (log the choice per family; check with `r.Nanite.Visualize overdraw` on the worst pan)
 
-## Buildings, variation, destruction
-16. **One master material per surface family.** Variation (tint, dirt, damage, moss) comes through **per-instance custom data** written from C++ when the sim state changes. No per-building material instances.
-17. **Base dressing on every building.**
-    - A height-from-ground grime gradient.
-    - Vertex-colour edge wear from Blender.
-    - 1-3 stain or damage decals.
+| Family | Representation |
+|---|---|
+| Building shells, rubble, ruins, static props | Nanite, opaque [doc]; the street importer turns Nanite on above 20,000 triangles [disk] |
+| Glass, translucent parts | separate non-Nanite meshes (Nanite takes opaque and masked only) [doc] |
+| Vehicles and moving parts | mesh LODs, non-Nanite [disk: today] |
+| Soldiers | skeletal meshes; Nanite skinning gives nothing visible at 12-46 px [estimate] |
+| Trees, hedges, grass | `vegetation.md` section 4 |
 
-    Bare modules never ship.
-18. **PCG (5.4+ Shape Grammar)** may assemble façades from footprint and style. It is seeded from map data and presents only. Runtime generation is allowed only for grass and clutter near the camera. Hierarchical and partitioned grids: big meshes on big cells, grass on small cells.
-19. **Destruction** = sim-owned damage-state mesh swaps (intact, damaged, ruin), plus a short, seeded, cosmetic debris burst that settles into static rubble. Never one big Geometry Collection per building. Debris has a lifetime. Small or moving props have *Affects Distance Field Lighting* off.
+Near-coplanar layers draw twice: check overdraw [doc]. Clamp `MaxWorldPositionOffsetDisplacement` on WPO materials
+[doc]. Buildings stay one identifiable actor each so the sim can swap damage states; HLOD only for non-interactive
+far groups [estimate]. Small or moving props: Affect Distance Field Lighting off [estimate].
 
-## Budgets and profiling
-20. **Profile** with `stat gpu` / `ProfileGPU` at the 150 m view over the densest village before accepting density. Targets:
-    - Lumen ≤ 4 ms (try Lumen Lite).
-    - Shadow depths ≤ 2-3 ms.
-    - Hardware RT instances < 100k.
-21. **Lumen settings.** Lower Lumen Scene Detail moderately and raise view and trace distance for the 150 m camera. Set `MaxRoughnessToTraceForFoliage 0`.
+## 4. Destruction
 
-## Captures for review
-22. **Use the quiet launcher (#461):** off-screen, BelowNormal priority, named shot list. Movie Render Queue/Graph from a Python executor with temporal AA samples for review sheets. `HighResShot` is only for quick checks, with several ticks between shots.
-23. **Judge in engine, not in the editor viewport.** A stale Nanite build lies. Use the gameplay camera band (40, 90 and 150 m at 45-60°) beside the reference, plus the same named cameras before and after in every PR.
-24. **The UE import gate for new assets:** scale (1 uu = 1 cm), collision, LODs/Nanite, material slots, then one in-engine shot beside the Blender sheet.
+Persistent state: sim-owned damage-state mesh swaps (intact, damaged, ruin) built from the construction data and
+pre-cut offline (Blender Boolean `EXACT`, or Geometry Script booleans in the editor) [disk]. Transition: a short,
+seeded, cosmetic debris burst settling into static rubble, with a lifetime cap [disk: `docs/research/37-destruction.md`].
+Never one geometry collection per building; for a hero collapse, one per repeatable element rendered through its root
+proxy until it breaks [practice], watertight [doc]. Broken openings show the structure behind the skin.
+
+## 5. Engine features and forbidden content
+
+| Feature | Status here | Use |
+|---|---|---|
+| BaseMaterial functions, engine material functions | enabled by default (BaseMaterial beta) [disk] | now |
+| Geometry Script (editor) | pulled in by an enabled-by-default plugin [disk] | bakes, pre-cut damage; terrain only after an ADR |
+| PCG | enabled by default [disk] | instancing our own placements; trial |
+| Niagara | enabled by default [disk] | smoke, fire, dust |
+| Spline meshes, DBuffer decals, Local Fog Volumes, render targets | core [disk] | now |
+| Cable component | enabled by default [disk] | only for wires that swing after a hit; static wires are catenary meshes |
+| Movie Render Graph (`MovieRenderPipeline`) | not enabled [disk] | reference stills; enable in `Contention.uproject` (unreal lane) |
+| Functional screenshot tests (`FunctionalTestingEditor`) | not enabled [disk] | look regression; enable (unreal lane) |
+| Niagara Fluids | beta, not enabled [disk] | offline flipbooks; enable (unreal lane) |
+| Impostor Baker | not enabled; Blueprint and Editor Utility Widget content only [disk] | far tree belts; enable, then prove a headless call (Q30) |
+| SunPosition | not enabled [disk] | sun direction per mission; enable (unreal lane) |
+| Geometry collections, Fracture, Chaos Cache | beta or experimental, not enabled [disk] | hero collapses only, trial |
+| Hardware Lumen, path tracer, MegaLights | need ray tracing compiled in (`r.RayTracing` default 0) [disk] | Q1 |
+| Nanite displacement, Nanite Foliage, Substrate, Lumen "Lite" | experimental or beta [disk; practice] | branch trials (Q5, Q7, Q13, Q4) |
+| Landscape, Mesh Terrain, World Partition, Water | not used | terrain: ADR-0004 and Q2/Q3; the rest later |
+| Mutable, motion matching, Chaos vehicles and Mover, TextureGraph authoring, runtime booleans, DLSS and similar | skip | not visible at this camera, fights the sim, or third-party binaries |
+
+**Forbidden content** (the only full list):
+- Bridge (Megascans link) and Fab: enabled by default and not yet disabled in the project [disk]; disabling them is
+  issue #721. Never open or import through them.
+- `Plugins/MegascansPlugin/Content/MSPresets` (Megascans materials and textures) [disk].
+- PCG Biome sample content (meshes, materials, a level) [disk]: read its graphs as patterns only.
+- Procedural Vegetation Editor presets and their functions (`PVE_Preset_*`, `MF_*_MS`, `MSVTTextures`,
+  `MF_MegaPlantAttributes`) [disk]; Epic says the editor uses Fab assets [doc].
+- AnimToTexture sample characters [disk]; City Sample trees and crowds; Game Animation Sample; MetaHuman; any Fab
+  pack (fences, wind, weather, decay, building kits); SpeedTree.
+- Third-party tree generators' bundled textures; the tools themselves wait for a lead ruling (`open-questions.md`).
+
+## 6. Budgets and profiling (`frametime.txt`)
+
+- Target 60 fps on the 2080 Ti class card, 16.7 ms [estimate]. Hypotheses to test: Lumen at or under 4 ms, shadow
+  depths at or under 2-3 ms [estimate]; hardware ray tracing under 100,000 instances after culling [doc].
+- After #609 the GPU frame was 10.1 ms at the RTS camera and 11.7 ms at 5 m [disk: `Config/DefaultEngine.ini`
+  comment], bought by lowering shadow rays and TSR history globally.
+- Measure on the same machine, build and tier, after warm-up, standing and during a 10-15 s pan through the densest
+  point: `stat unit`, `stat gpu`, `ProfileGPU`. Record median and p95 CPU and GPU, the Lumen, shadow and base-pass
+  split, resolution, screen percentage, tier and visible instance counts.
+
+## 7. Project facts that catch agents out
+
+- `GameDefaultMap` and `EditorStartupMap` point at the engine's OpenWorld template [disk]: every launch names a map.
+- World Partition, Landscape, PCG, RVT and Movie Render Queue are not used today [disk].
