@@ -1389,7 +1389,7 @@ void AContentionBattleView::DrawEvents(float Now)
 				A, B);
 			const float Along = (B - A).Size();
 			const float T = Along > 0.f ? 1.f - FVector2f(B.X - P.X, B.Y - P.Y).Size() / Along : 1.f;
-			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ, To.GroundZ, T) + 100.f);
+			Impact = ContentionCoords::ToWorld(P.X, P.Y, FMath::Lerp(From.GroundZ + From.LiftCm, To.GroundZ + To.LiftCm, T) + 100.f);
 		}
 		// Debug lines and markers are an overlay (`Contention.Overlay shots`), off by default: the game view stays clean
 		// until real tracers and impact effects land (#223).

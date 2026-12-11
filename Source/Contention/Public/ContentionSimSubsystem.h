@@ -128,6 +128,7 @@ private:
 	// step, standing in the building that fell.
 	void TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore);
 	void NoteBrokenExits(simcore::PlayerId Local);
+	void PruneBrokenExits();
 	static constexpr int32 MaxPendingMatchEvents = 64;
 
 	TUniquePtr<simcore::DataLoadResult> Data;

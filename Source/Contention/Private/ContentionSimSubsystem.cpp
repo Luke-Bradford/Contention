@@ -363,8 +363,6 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 					E.cells, E.cell.x, E.cell.y, Stepped);
 				AddMatchEvent(E);
 				break;
-			// Scenery damage (destruction.md 13): the views read the states, so these lines only let a run's log say
-			// which prop or tree a fight changed (#651).
 			// Garrisons (buildings.md 13): own squads all inside, and out after breaking, are toasts.
 			case simcore::CombatEventType::GarrisonEntered:
 			case simcore::CombatEventType::GarrisonExited:
@@ -385,6 +383,8 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 				break;
 			}
+			// Scenery damage (destruction.md 13): the views read the states, so these lines only let a run's log say
+			// which prop or tree a fight changed (#651).
 			case simcore::CombatEventType::PropDamaged:
 				UE_LOG(LogContention, Display, TEXT("Scenery: prop %u is now state %d (tick %u)"), E.prop, E.propState, Stepped);
 				break;
@@ -402,6 +402,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				break;
 			}
 		}
+		PruneBrokenExits(); // after the events: a GarrisonExited above still reads its entry
 		// Log the hash at fixed points so a run can be checked against simcli with the same map and scenario (or
 		// --demo 1; 4800 for the --advance-to reference run). Per step, so a frame that runs several cannot skip one.
 		const simcore::Tick T = Sim->tick();
@@ -481,6 +482,19 @@ void UContentionSimSubsystem::NoteBrokenExits(simcore::PlayerId Local)
 		if (Squads[Q].owner == Local && Squads[Q].broken && Squads[Q].garrisonState == simcore::GarrisonState::Exiting)
 		{
 			BrokenExits.Add(Q);
+		}
+	}
+}
+
+void UContentionSimSubsystem::PruneBrokenExits()
+{
+	// A squad that rallied, died or went in again is no longer leaving: its entry must not mark a later exit as broken.
+	const std::vector<simcore::Squad>& Squads = Sim->squads();
+	for (auto It = BrokenExits.CreateIterator(); It; ++It)
+	{
+		if (*It >= Squads.size() || Squads[*It].garrisonState != simcore::GarrisonState::Exiting)
+		{
+			It.RemoveCurrent();
 		}
 	}
 }
