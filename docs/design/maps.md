@@ -246,7 +246,7 @@ along the north edge (y > 904). A road runs north–south through the village in
 | Feature | Where | Tactical choice it creates |
 | --- | --- | --- |
 | **Village** (8 buildings, urban ground, garden walls) | centre, x 450–580, y 440–600 | The obvious objective, equal distance from both starts (~310 m). Buildings block sight completely, so whoever holds it sees little *through* it; walls on its south and north edges are hard cover facing each attacker. The one street is the 6 m main road between the two rows of houses: a vehicle in it is within 15 m of infantry with rockets. |
-| **Churchyard wall** around the 12 m church | west side of the village | A ready-made strongpoint: heavy cover on all four sides, with 2–4 clear cells (4–8 m) between wall and church (west and south 2, east 3, north 4), so a squad can line it. Later the tallest building is the natural observation post (height LOS). |
+| **Churchyard wall** around the church (14 m nave, tower drawn to 26 m) | west side of the village | A ready-made strongpoint: heavy cover on all four sides, with 3–5 clear cells (6–10 m) between wall and church (west 3 to the tower, east 4 to the chancel, south and north 5 to the nave; `map01-buildings.md` §5), so a squad can line it. Later the tallest building is the natural observation post (height LOS). |
 | **Main road** | north–south, 6 m | Fast for wheels (×1.0) and the only way for them past the hedges and walls. Predictable: the MG that covers the road covers every truck. |
 | **Hedge line at y 300** (two halves, gap at the road) | ADC side, 180 m from its start | ADC's first firing line: soldiers right behind it see out (peek) but cannot be seen while still (concealment 0.6, combat.md 2.4). It also blocks EDP's view of anything moving behind it. The 30 m gap at the road is the only wheeled crossing. |
 | **Fields** (crops) | between hedges | Concealment 0.25 and slower going (×1.4 on foot): a field slows an advance and hides it a little, unlike the open meadow, which is fast and naked. |
@@ -305,7 +305,7 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
 
   | terrain | cells | | feature | cells |
   | --- | --- | --- | --- | --- |
-  | open | 191,252 | | building | 959 |
+  | open | 191,252 | | building | 525 |
   | field | 37,369 | | hedge | 1,041 |
   | forest | 22,910 | | wall | 356 |
   | urban | 6,284 | | | |

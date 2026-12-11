@@ -148,7 +148,7 @@
       "description": "One entry per building feature of the map.",
       "items": {
         "type": "object",
-        "required": ["id", "look", "front", "entrances"],
+        "required": ["id", "look", "front", "entrances", "parts"],
         "additionalProperties": false,
         "properties": {
           "id": {"$ref": "#/$defs/id", "description": "A building feature id of the map."},
@@ -170,8 +170,36 @@
                   "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
                   "items": false,
                   "minItems": 2,
-                  "description": "The door cell (buildings.md section 1) in front of the entrance: the middle door cell of that side. Cell (cx, cy) has its centre at (2cx + 1, 2cy + 1) m."
+                  "description": "The door cell (buildings.md section 1) in front of the entrance: the middle door cell of that side of the main part (parts[0]), or of the whole building when the main part has no door cell on that side (docs/design/map01-dressing.md section 2.5). Cell (cx, cy) has its centre at (2cx + 1, 2cy + 1) m."
                 }
+              }
+            }
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "description": "Massing for the art run (#667, docs/design/map01-buildings.md section 3): the blocks the model is built from. Presentation only; the sim reads only the map polygon and height_m. The parts' cells (rule P) tile the building's cells exactly, and parts[0] is the main range, whose ridge_m equals the building's height_m.",
+            "items": {
+              "type": "object",
+              "required": ["name", "polygon", "eaves_m", "ridge_m", "roof"],
+              "additionalProperties": false,
+              "properties": {
+                "name": {"$ref": "#/$defs/id", "description": "Unique within the building: house, wing, nave, tower, ..."},
+                "polygon": {
+                  "type": "array",
+                  "minItems": 3,
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}],
+                    "items": false,
+                    "minItems": 2
+                  },
+                  "description": "Map metres, like the map polygon. A rectangle, or a near-rectangle when the building is turned."
+                },
+                "eaves_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30, "description": "Wall top above the ground (a tower: the belfry top)."},
+                "ridge_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Highest point of the part (a tower: the spire tip). At least eaves_m."},
+                "roof": {"enum": ["gable", "hip", "mono", "flat", "spire"], "description": "gable and hip: ridge on the part's long axis; mono: one slope, falling away from parts[0] (on parts[0], toward the back); flat: behind a parapet at ridge_m; spire: square tower with a pyramid spire."}
               }
             }
           }
