@@ -585,6 +585,10 @@ struct MapConstruction {
     std::string walls;
     std::optional<std::string> upperWalls;
     std::optional<Scalar> upperFromM;
+    // Empty when the key was well formed. Otherwise the first thing wrong with it, as resolveConstruction's
+    // error ("construction.upper_from_m: ..."): the map loader keeps a malformed key instead of dropping it,
+    // so a World given the table refuses the map (resolveConstruction fails on it).
+    std::string malformed;
 };
 
 // A building's construction resolved against the table: wall indices (into ConstructionRules::walls).

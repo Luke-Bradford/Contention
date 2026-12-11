@@ -2163,6 +2163,10 @@ bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, 
         index = *w;
         return true;
     };
+    if (!key->malformed.empty()) {
+        error = key->malformed;
+        return false;
+    }
     ConstructionSpec spec;
     if (!wall(key->walls, "walls", spec.walls)) return false;
     if (key->upperWalls) {

@@ -326,6 +326,39 @@ TEST_CASE("T-CON-1: a World refuses a map whose building the table cannot resolv
     CHECK(World::create(c, &error));
 }
 
+TEST_CASE("T-CON-1: a malformed key loaded without the table is refused by a World that has it") {
+    // The map loader keeps a key it cannot read (it is not checked without the table); a World with the table
+    // must not quietly read defaults[kind] in its place.
+    struct Bad {
+        const char* construction;
+        const char* where;
+    };
+    for (const Bad& bad :
+         {Bad{R"({"walls": "brick_250", "upper_from_m": "high", "roof": "r"})", "construction.upper_from_m"},
+          Bad{R"({"walls": 5, "roof": "r"})", "construction.walls"},
+          Bad{R"({"roof": "r"})", "construction.walls"},
+          Bad{R"({"walls": "brick_250", "upper_walls": 7, "upper_from_m": 2.5, "roof": "r"})",
+              "construction.upper_walls"},
+          Bad{"3", "construction:"}}) {
+        CAPTURE(bad.construction);
+        MapLoadResult r = parseMapJson(mapText(houseWith(bad.construction)), "t.json", tables().terrain);
+        REQUIRE(r.ok());
+        REQUIRE(r.map->buildings[0].construction);
+        CHECK_FALSE(r.map->buildings[0].construction->malformed.empty());
+        std::string error;
+        const WorldConfig config{
+            .seed = 1, .data = &tables(), .grid = &r.map->grid, .buildings = &r.map->buildings};
+        CHECK_FALSE(World::create(config, &error));
+        CHECK(error.find("building 'h1'") != std::string::npos);
+        CHECK(error.find(bad.where) != std::string::npos);
+        // With the table at load time it is a map error naming the same key.
+        const MapLoadResult checked = parseMapJson(mapText(houseWith(bad.construction)), "t.json",
+                                                   tables().terrain, nullptr, &*tables().constructions);
+        REQUIRE_FALSE(checked.ok());
+        CHECK(checked.errors[0].find(bad.where) != std::string::npos);
+    }
+}
+
 TEST_CASE("T-CON-2: courses: the wall a floor reads") {
     const auto walls = [](std::optional<MapConstruction> c) {
         auto r = rig({.construction = std::move(c)});

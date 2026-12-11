@@ -398,53 +398,47 @@ double ridgeHeightAt(const std::vector<MapPoint>& crest, double heightM, std::in
 
 namespace {
 // #712 (construction.md 4, 5.5): a building's `construction` key. Read as written (ids and the course height;
-// the art keys are ignored); with the constructions table each building is resolved and a failure is an error
-// naming the building and the key. Without the table nothing is checked.
+// the art keys are ignored). A key that is not well formed is kept with the first thing wrong in
+// MapConstruction::malformed, so a World given the constructions table later refuses the map instead of
+// quietly reading defaults[kind]. With the table here each building is resolved and a failure is an error
+// naming the building and the key; without it nothing is checked.
 void readConstruction(Reader& r, const JsonValue& entry, const std::string& path, MapBuilding& b,
                       const ConstructionRules* constructions) {
-    const JsonValue* c = entry.find("construction");
-    if (c && c->kind != JsonValue::Kind::Object) {
-        if (constructions)
-            r.fail(Reader::join(path, "construction"), "building '" + b.id + "': must be an object");
-        return;
-    }
-    if (c) {
+    if (const JsonValue* c = entry.find("construction")) {
         MapConstruction k;
-        bool wellFormed = true;
+        const auto bad = [&](std::string_view key, const std::string& message) {
+            if (k.malformed.empty())
+                k.malformed =
+                    (key.empty() ? std::string("construction") : "construction." + std::string(key)) + ": " +
+                    message;
+        };
         const auto id = [&](std::string_view key) -> std::optional<std::string> {
             const JsonValue* v = c->find(key);
             if (!v) return std::nullopt;
             if (v->kind != JsonValue::Kind::String) {
-                wellFormed = false;
-                if (constructions)
-                    r.fail(Reader::join(Reader::join(path, "construction"), key),
-                           "building '" + b.id + "': must be a string");
+                bad(key, "must be a string");
                 return std::nullopt;
             }
             return v->text;
         };
-        if (auto w = id("walls"))
-            k.walls = *w;
-        else if (c->find("walls") == nullptr) {
-            wellFormed = false;
-            if (constructions)
-                r.fail(Reader::join(path, "construction"), "building '" + b.id + "': missing 'walls'");
-        }
-        k.upperWalls = id("upper_walls");
-        if (const JsonValue* v = c->find("upper_from_m")) {
-            double d = 0;
-            const auto [p, ec] = std::from_chars(v->text.data(), v->text.data() + v->text.size(), d);
-            if (v->kind == JsonValue::Kind::Number && ec == std::errc{} &&
-                p == v->text.data() + v->text.size() && std::isfinite(d) && d > 0 && d <= 30) {
-                k.upperFromM = Scalar(d);
-            } else {
-                wellFormed = false;
-                if (constructions)
-                    r.fail(Reader::join(Reader::join(path, "construction"), "upper_from_m"),
-                           "building '" + b.id + "': must be a number above 0 and at most 30");
+        if (c->kind != JsonValue::Kind::Object) {
+            bad("", "must be an object");
+        } else {
+            if (auto w = id("walls"))
+                k.walls = *w;
+            else if (!c->find("walls"))
+                bad("walls", "is missing");
+            k.upperWalls = id("upper_walls");
+            if (const JsonValue* v = c->find("upper_from_m")) {
+                double d = 0;
+                const auto [p, ec] = std::from_chars(v->text.data(), v->text.data() + v->text.size(), d);
+                if (v->kind == JsonValue::Kind::Number && ec == std::errc{} &&
+                    p == v->text.data() + v->text.size() && std::isfinite(d) && d > 0 && d <= 30)
+                    k.upperFromM = Scalar(d);
+                else
+                    bad("upper_from_m", "must be a number above 0 and at most 30");
             }
         }
-        if (!wellFormed) return;
         b.construction = std::move(k);
     }
     if (!constructions) return;
