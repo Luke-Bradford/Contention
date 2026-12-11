@@ -231,9 +231,9 @@ part of breaching that changes a match nobody breaches in (§11 "Measured").
 A building's door cells are already every free cell along its walls (`buildings.md` §1: there is no door
 data, fun first; computed once at map load, so a gap next to a house adds **no** door in v1), so a hole "into" a house would add nothing to `Garrison`. What a charge on a house does
 instead is what an assault engineer is for: it **hurts the garrison** (inside exposure, `he_inside` 0.6 for an
-intact house, from a blast **at** the wall) and **brings the house down a state** (30 points: a village
-house, SP 126–150, goes `light` with one charge and `structural` with two; the church, SP 384, needs two
-charges (60 ≥ 58) just to reach `light`). Holes as door data are later work (§17).
+intact house, from a blast **at** the wall) and **brings the house down a state** (60 points, the
+`breach_charge` row of `destruction.md` §3.2: a map 01 village house, SP 144–180, goes `light` with one charge,
+`structural` or worse with two and is ruined by three; the church, SP 378, reaches `light` with one (60 ≥ 57)). Holes as door data are later work (§17).
 
 ## 10. Order of a tick (adds to `buildings.md` §11, `transport.md` §10)
 1. Commands: broken filter, then validity, including `Breach` (§4) and §4.1.
@@ -287,9 +287,8 @@ Commander state per squad: `breachSent`, `sentCharges`, `noBreachUntil`, in `Com
    second `Breach`, not R5's `Move`. That is §14.4's "two charges and a minute of work", and it is wanted
    (**fun first:** the AI finishes the job it started; **realism:** a section that has just blown a wall and
    still takes fire from the house goes again). A squad can therefore spend all three charges on one house:
-   a village house is `structural` after two (§9); three are 90 points, which leaves every map 01 village
-   house `structural`: `village_house_1` and `village_house_4` (SP 144) reach `partial_collapse` only at
-   101, the lowest of the five houses (`buildings.md` §19.4 table). R5's `Move` follows the blast only when step 3 sends no
+   a village house is `structural` or worse after two (§9); three are 180 points, which ruins every map 01
+   village house (SP 144–180, `buildings.md` §19.4 table). R5's `Move` follows the blast only when step 3 sends no
    `Breach` (the house is no longer a candidate, or no charge is left).
 2. **`hasLastMove` is cleared when the `Breach` is sent**, not only after a successful blast: the `Breach`
    has replaced the commander's `Move` as the order that placed the squad (`opponent-ai.md` §4.3). So after a
@@ -396,9 +395,9 @@ An EDP squad of 9 holds the house (`buildings.md` §14.1). ADC's engineers at (4
 (487, 463): A = (243, 231) (south facade), P = (243, 230), S = (487, 441). The blast at (487, 463): a man in
 the slot on A's cell (d 0) is hit with p = 1 × 0.6 = **0.6**; one 2 cells along the facade (d 4) with
 (8 − 4)/6 × 0.6 = **0.4**; beyond 8 m nothing. Each man within 25 m gains up to 10 suppression (× 1
-inside). D = 30: `light`. A second charge: D = 60, `structural`: the upper floor goes, the men on it drop
-and reslot, everyone +20 (`buildings.md` §19.5). Two charges and a minute of work against the wall of a
-house that sees the street: a strong move that costs a squad if the house sees the engineers coming.
+inside). D = 60: `structural` at once: the upper floor goes, the men on it drop and reslot, everyone +20
+(`buildings.md` §19.5). A second charge: D = 120, `partial_collapse` (from 101). Two charges and a minute of
+work against the wall of a house that sees the street: a strong move that costs a squad if the house sees the engineers coming.
 
 ### 14.5 Timeline of one breach (§5, ticks)
 Order accepted (on any tick from 1, §15); first man within 2.5 m of centre(P) on tick t₀ (Placing, progress 1 on t₀);
