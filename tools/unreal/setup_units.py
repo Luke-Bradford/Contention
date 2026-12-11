@@ -369,16 +369,27 @@ SOLDIER_FACE_ROUGHNESS = 0.55                  # skin: the run's report asks for
 # #659: the kit's albedo is dark on purpose (sRGB median 54, as the photos' uniforms), and Blender's display transform
 # lifts darks that the engine's does not: in the engine's look-dev lineup the lit kit read luma ~40 (and ~27 with the sun
 # behind the men) against the Blender sheet's 51-57. The kit's base colour is scaled by this before lighting.
-KIT_BRIGHTNESS = float(os.environ.get("CONTENTION_KIT_BRIGHTNESS", "2.0"))
-if not (0.1 <= KIT_BRIGHTNESS <= 8.0):  # also false for nan
-    raise SystemExit(f"CONTENTION_KIT_BRIGHTNESS must be in [0.1, 8], got {KIT_BRIGHTNESS}")
+def _kit_brightness():
+    raw = os.environ.get("CONTENTION_KIT_BRIGHTNESS", "2.0")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise SystemExit(f"CONTENTION_KIT_BRIGHTNESS must be a number in [0.1, 8], got {raw!r}")
+    if not (0.1 <= value <= 8.0):  # also false for nan
+        raise SystemExit(f"CONTENTION_KIT_BRIGHTNESS must be in [0.1, 8], got {raw!r}")
+    return value
+
+
+KIT_BRIGHTNESS = _kit_brightness()
 
 
 def soldier_master(name, orm_default=None, kit=False, in_place=False):
     """M_SoldierKit / M_SoldierFace: textures by parameter. The kit takes its normal (green flipped on import) and its
     linear ORM (R ambient occlusion, G roughness, B metallic); the face has the atlas and a constant skin roughness."""
-    m = unreal.load_asset(f"{MAT_DIR}/{name}") if in_place else None
-    if m is not None:  # the kit's look turn (CONTENTION_UNITS_ONLY=kit): its instances and the weapons keep their parent
+    if in_place:  # the kit's look turn (CONTENTION_UNITS_ONLY=kit): its instances and the weapons keep their parent
+        m = unreal.load_asset(f"{MAT_DIR}/{name}")
+        if m is None:
+            raise RuntimeError(f"{MAT_DIR}/{name} is missing: run tools/unreal/setup_units.py in full first")
         mel.delete_all_material_expressions(m)
     else:
         m = fresh(name, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
@@ -841,7 +852,10 @@ def main():
     # usage flags (none of these needs FBX files).
     only = os.environ.get("CONTENTION_UNITS_ONLY", "")
     if only == "kit":  # #659: only the kit master's brightness; the textures, instances and meshes stay
-        soldier_master("M_SoldierKit", unreal.load_asset(f"{TEX_DIR}/T_SoldierKit_adc_ORM"), kit=True, in_place=True)
+        orm = unreal.load_asset(f"{TEX_DIR}/T_SoldierKit_adc_ORM")
+        if orm is None:
+            raise RuntimeError(f"{TEX_DIR}/T_SoldierKit_adc_ORM is missing: run tools/unreal/setup_units.py in full first")
+        soldier_master("M_SoldierKit", orm, kit=True, in_place=True)
         eal.save_directory(MAT_DIR, only_if_is_dirty=True, recursive=False)
         log(f"M_SoldierKit rebuilt, Brightness {KIT_BRIGHTNESS}")
         return
