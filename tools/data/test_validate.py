@@ -445,10 +445,11 @@ class Garrison(unittest.TestCase):
                   ("village_house_2", 39, 2, 13, 25, 50, 29), ("village_church", 63, 3, 24, 32, 96, 36),
                   ("village_house_3", 45, 2, 15, 27, 54, 31), ("village_house_4", 36, 2, 12, 23, 46, 27),
                   ("village_shop", 51, 2, 17, 27, 54, 31), ("village_house_5", 37, 2, 12, 24, 48, 28),
-                  ("village_workshop", 72, 1, 12, 33, 33, 37)]
+                  ("village_workshop", 72, 1, 12, 33, 33, 37),
+                  ("village_cottage", 12, 1, 2, 10, 10, 14), ("village_barn", 24, 2, 8, 16, 32, 20)]
         rows = self.mc.building_table(self.map, self.g, self.mult_foot)
         self.assertEqual([tuple(r.values()) for r in rows], oracle)
-        self.assertEqual(sum(r["cells"] for r in rows), 525)
+        self.assertEqual(sum(r["cells"] for r in rows), 561)
         self.assertEqual(self.check(), [])
 
     def test_buildings_must_not_share_a_cell(self):                        # 1
@@ -481,7 +482,10 @@ class Garrison(unittest.TestCase):
             f"{self.W}: building 'village_house_3': 27 facade cells < capacity 30 {floor}",
             f"{self.W}: building 'village_house_4': 23 facade cells < capacity 30 {floor}",
             f"{self.W}: building 'village_shop': 27 facade cells < capacity 30 {floor}",
-            f"{self.W}: building 'village_house_5': 24 facade cells < capacity 30 {floor}"])
+            f"{self.W}: building 'village_house_5': 24 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_cottage': 10 window slots < capacity 12",
+            f"{self.W}: building 'village_cottage': 10 facade cells < capacity 12 {floor}",
+            f"{self.W}: building 'village_barn': 16 facade cells < capacity 30 {floor}"])
 
     def test_rules_door_radius_and_reslot_hold(self):                      # 4
         self.assertEqual(validate.garrison_errors(self.doc), [])
@@ -1389,8 +1393,9 @@ class CompleteTableOk(unittest.TestCase):
         self.assertEqual(errors, ["formations.csv:2: back_spacing_m: 0 was expected"])
 
 
-# props.md §5's map 01 prop entries (110 cells), verbatim, except the four village fences (w1, e1, e2, e3) that
-# map01-plots.md §2 removed (#682): each sat on a line that is now a plot boundary. Map 01 holds all 22 already.
+# props.md §5's map 01 prop entries, verbatim, except the six village fences (w1, w2, w3, e1, e2, e3) that
+# map01-plots.md §2 (#682) and the village density data (#696) removed: each sat on a line that is now a plot
+# boundary or a gap. Map 01 holds all 20 already.
 PROPS_MAP01 = json.loads("""[
 {"id": "farm_tractor", "type": "vehicle", "asset": "tractor", "polygon": [[216, 386], [220, 386], [220, 390], [216, 390]]},
 {"id": "farm_trailer", "type": "vehicle", "asset": "trailer", "polygon": [[224, 386], [230, 386], [230, 388], [224, 388]]},
@@ -1409,8 +1414,6 @@ PROPS_MAP01 = json.loads("""[
 {"id": "village_shed_1", "type": "shed", "asset": "garden_shed", "polygon": [[466, 492], [468, 492], [468, 494], [466, 494]]},
 {"id": "village_shed_2", "type": "shed", "asset": "garden_shed", "polygon": [[554, 472], [556, 472], [556, 474], [554, 474]]},
 {"id": "village_shed_3", "type": "shed", "asset": "garden_shed", "polygon": [[562, 532], [564, 532], [564, 534], [562, 534]]},
-{"id": "village_fence_w2", "type": "fence", "asset": "fence_garden", "line": [[453, 551], [473, 551]]},
-{"id": "village_fence_w3", "type": "fence", "asset": "fence_garden", "line": [[453, 581], [473, 581]]},
 {"id": "field_sw_bales", "type": "bales", "asset": "hay_bales", "polygon": [[360, 240], [364, 240], [364, 242], [360, 242]]},
 {"id": "field_se_bales", "type": "bales", "asset": "hay_bales", "polygon": [[640, 220], [644, 220], [644, 222], [640, 222]]},
 {"id": "field_w_bales", "type": "bales", "asset": "hay_bales", "polygon": [[320, 564], [324, 564], [324, 566], [320, 566]]}
@@ -1470,13 +1473,13 @@ class Props(unittest.TestCase):
         self.assertEqual(self.spawn_check("hold_wall"), [])
 
     def test_section5_cell_counts_and_doors(self):
-        """T-PROP-6's counts (vehicle 17, pile 14, shed 7, fence 255, bales 6) and every building keeps its
+        """T-PROP-6's counts (vehicle 19, pile 14, shed 24, fence 213, bales 6) and every building keeps its
         door cells and dressing entrances with the props in place."""
         counts = {}
         for f, cells in self.mc.feature_cells(self.map):
             if self.mc.is_prop(f):
                 counts[f["type"]] = counts.get(f["type"], 0) + len(cells)
-        self.assertEqual(counts, {"vehicle": 17, "pile": 14, "shed": 7, "fence": 255, "bales": 6})
+        self.assertEqual(counts, {"vehicle": 19, "pile": 14, "shed": 24, "fence": 213, "bales": 6})
         errors = []
         mult_foot = {r["class"]: r["mult_foot"]
                      for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
@@ -1502,7 +1505,8 @@ class Props(unittest.TestCase):
         self.assertEqual(self.map_check(), [
             f"{self.W}: prop '{p}': type 'shed' needs a line, not a polygon"
             for p in ("village_bus_shelter", "village_shed_1", "village_shed_2", "village_shed_3",
-                       "shed_plot_w1", "shed_plot_w3")])
+                       "shed_plot_w1", "shed_plot_w3", "privy_w1", "garage_w1", "hen_house_w3", "garage_e1",
+                       "privy_e3", "lean_to_e4")])
 
     def test_polygon_prop_covering_no_cell(self):
         self.prop("farm_car")["polygon"] = [[218, 388], [219, 388], [219, 389], [218, 389]]
@@ -1556,10 +1560,10 @@ class Props(unittest.TestCase):
 
     def test_ring_gap_cell(self):
         """A fence across the main road: its gap cells are road cells, so the fence is within 0 cells of road."""
-        self.prop("village_fence_w2")["line"] = [[480, 600], [540, 600]]
-        self.assertEqual(self.map_check(), [f"{self.W}: prop 'village_fence_w2': cell (254, 300) is within 1 cell "
+        self.prop("fence_plot_w2_lane")["line"] = [[480, 600], [540, 600]]
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'fence_plot_w2_lane': cell (254, 300) is within 1 cell "
                                             "of road terrain at (255, 299) (clear ring: 2 cells)"])
-        cells = dict((f["id"], c) for f, c in self.mc.feature_cells(self.map))["village_fence_w2"]
+        cells = dict((f["id"], c) for f, c in self.mc.feature_cells(self.map))["fence_plot_w2_lane"]
         self.assertNotIn((255, 300), cells)  # the gap: a road cell is no fence cell
 
     def test_asset_unknown(self):
@@ -1582,11 +1586,11 @@ class Props(unittest.TestCase):
     def test_bulky_count_mismatch(self):
         self.map["features"] = [f for f in self.map["features"] if f["id"] != "fence_plot_e3_e4"]
         self.assertEqual(self.asset_check(), [
-            f"{self.W}: bulky asset 'fence_garden': dressing.json areas count 20, map entries draw 19"])
+            f"{self.W}: bulky asset 'fence_garden': dressing.json areas count 16, map entries draw 15"])
 
     def test_props_without_dressing(self):
         self.assertEqual(self.mc.props_asset_errors(self.map, "greybox_01", None),
-                         [f"{self.W}: 42 prop entries name assets, but there is no dressing.json"])
+                         [f"{self.W}: 45 prop entries name assets, but there is no dressing.json"])
 
     def test_spawn_near_prop(self):
         # village_shed_2 cell (277, 236), centre (555, 473): 38 m (Chebyshev). The east plot back fence is 32 m away

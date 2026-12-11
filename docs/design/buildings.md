@@ -73,8 +73,11 @@ building damage (§19, not built) floors and capacity follow the damage state (�
 | 8 | village_shop | 8 | 51 | 2 | 17 | 27 | 54 | 31 |
 | 9 | village_house_5 | 9 | 37 | 2 | 12 | 24 | 48 | 28 |
 | 10 | village_workshop | 6 | 72 | 1 | 12 | 33 | 33 | 37 |
+| 11 | village_cottage | 6 | 12 | 1 | 2 | 10 | 10 | 14 |
+| 12 | village_barn | 7 | 24 | 2 | 8 | 16 | 32 | 20 |
 
-Total building cells 525, as `maps.md` T-MAP-6. The outlines are those of `map01-buildings.md` §3 (#667):
+Total building cells 561, as `maps.md` T-MAP-6. The outlines are those of `map01-buildings.md` §3 (#667), plus
+the cottage and the small barn of `map01-village-density.md` §3.6 (#696):
 real-sized houses with a rear wing, which is why `m2_per_soldier` is 24. A village house holds one 9-man rifle squad plus a 3-man
 gun team; the church and the barn two and a half squads; the shed one small team. A building with
 capacity 0 (footprint × floors under `m2_per_soldier`, 24 m²) cannot be garrisoned.
