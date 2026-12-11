@@ -19,6 +19,7 @@ before working:
 | Blender modelling, materials, bpy, export | `references/blender.md` |
 | Unreal lighting, terrain, PCG, instancing, destruction, captures | `references/unreal.md` |
 | Judging any image, yours or another agent's | `references/review.md` |
+| Textures, the engine material, light presets, section depth, the evidence sheet | `references/material-light.md` |
 
 ## The loop (gates; nothing advances without its evidence)
 
@@ -30,6 +31,9 @@ before working:
 1. **Bar.** Name the accepted bar image for the family (photo plus our best accepted render, see
    `references/review.md`). You compare against it. You never set a bar; only the PO does.
 2. **Build big to small.** Work in this order: massing, then silhouette breakers, then openings and depth, then trim, then material, then wear.
+   - Material before wear: a surface must read as what it is made of before any stain goes on it.
+   - Prove one building in the engine (light rig, material, section depth) before any rollout.
+   - Before a rebuild, list what the last version got right; the rebuild keeps every item on the list.
    - Check the silhouette against the photo before adding detail.
    - Build parametric generators and kits, never one-off hand meshes.
    - Rebuild from parameters; don't patch meshes.
@@ -40,9 +44,17 @@ before working:
    - Tris within budget.
    - No missing UVs or textures.
    - Render luminance histogram near the photo's (mean, p5, p95).
+   - Roughness p5/p50/p95 logged per surface; p95 minus p5 at least 0.08 on worn non-glass surfaces.
+   - Base colour holds no baked light; no pattern shared between sets (`references/material-light.md` section 2).
+   - Layout: nothing overlaps, floats or sits on a road; fences and hedges meet their neighbours and the road;
+     every house has a door to its path.
+
+   A tripwire is a floor, never a goal: a number met by a trick (stacked noise to reach a variation figure) fails.
 
    A failure goes back to step 2 with no judge call.
-4. **Check sheet.** Photo | render at the same framing, plus greyscale and blurred versions of both.
+4. **Check sheet.** Photo | render at the same framing, plus greyscale and blurred versions of both. For anything
+   that ships, the sheet is the engine evidence sheet (`references/material-light.md` section 6): engine frames
+   under both light presets with base colour, roughness and normal views. A Blender render validates the export only.
    - Use the fixed cameras: 150 m, 100 m and 40 m at 45-60° down, plus a 5 m close-up.
    - Use the same HDRI or physical exposure every time.
    - A 1.8 m figure and a 1 m staff appear in every frame.
@@ -50,7 +62,11 @@ before working:
 5. **Judge = not the author.** A fresh session, preferably a different model, sees only the sheet and the rubric.
    - It lists at least 5 located defects first.
    - It then answers pairwise (new vs last accepted, new vs photo), asking again with A/B swapped. A disagreement between the two orders is a fail.
-   - It runs the "primitive" test (see review.md).
+   - It runs the "primitive" test (see review.md) and the material-read test (`references/material-light.md` section 7).
+   - Scores and votes come second to the gates: fog or grading can lift a score while the material stays wrong.
+   - The author and the lead never publish their own score. The lead's guesses ran 1.5 points above the judge.
+   - From time to time a different model reviews the method itself (frames, texture files, material script, this
+     skill), not only the picture. The first such review found what four judged rounds had missed.
 6. **Fix round.** Fix every listed defect. A verifier re-renders and confirms each fix.
    - Keep the best version so far. If a round is not better, revert.
    - About 4 rounds, then stop and report the gap honestly. Never loop forever, and never pass on fatigue.
@@ -71,33 +87,44 @@ before working:
   - window and door recesses (10-25 cm) with sills and lintels;
   - chimneys, dormers, annexes, and the plinth.
 
-  Anything under 10 cm is texture.
+  Fine grain under 10 cm is texture. A sill, reveal, lip or rib that casts a readable shadow or changes the
+  silhouette stays geometry, whatever its size.
 - **No flat anything.**
   - Bevel every hard edge.
   - Roughness varies everywhere.
   - Every stain has a cause: streaks under sills, a splash zone at 0-0.5 m, moss on north faces, soot over chimneys.
   - Then cut the dirt back about 30%.
-- **Scanned materials are the base.**
-  - Use CC0 ambientCG / Poly Haven, unmodified, as the base layer.
-  - Add wear with masks (cavity, up-facing, height), not by painting new colours.
-  - Bake procedural Blender materials to textures.
+- **Material sets with real relief are the base.**
+  - Our own generated sets (base colour, height, normal, roughness) are the default; generic CC0 surfaces are allowed.
+  - Relief reaches the engine as displacement or parallax, not only as a normal map.
+  - Add wear with masks computed from the building's geometry (under sills, below eaves, near ground, shaded
+    side), not by painting new colours and never with procedural noise as colour or relief.
+  - Wear changes colour, roughness and relief together.
+- **Light is part of the asset.** Two fixed presets (overcast, low sun) with sky fill, bounce light, haze and
+  fixed exposure, checked with grey cards (`references/material-light.md` section 4). Flat light makes any
+  material read as plastic.
+- **What it is made of is data.** Each building part has a construction record shared by the sim and art; it
+  sets the surface, how the part breaks and what shows inside a hole.
+- **A model is judged in its setting**: ground contact, neighbours, clutter and horizon in frame.
 - **Variety without copy-paste.**
   - Two-level randomness: style per street, variant per house.
   - Seed it from a stable id.
   - Vary width, storeys, ±5° pitch, eave height and colour.
   - Split façades so textures never mirror.
   - Adjacent houses differ.
-- **Organic subjects come from libraries or dedicated generators** (trees, foliage, humans). Primitive
-  modelling of organics is the most reported AI failure.
-- **Judge at play distance first.** A close-up cannot rescue a bad 150 m read. Engine shots beat Blender
-  shots. Editor viewport impressions don't count.
+- **Organic subjects come from our own dedicated generators** (trees, foliage, humans), never from third-party
+  model libraries. Primitive modelling of organics is the most reported AI failure.
+- **Judge at play distance first.** A close-up cannot rescue a bad 150 m read. Only engine shots count for the
+  look; a Blender gain that does not reach the engine is no gain. Editor viewport impressions don't count.
 - **Report numbers honestly.** If your own metric got worse, say so and do not pass. (r16 called cars done while
   their luma gap rose from 51 to 56.)
 - **Never self-approve.** "Looks good" without a defect list is invalid.
 
 ## Project constraints
 
-- Free assets only: CC0 or own work. Log the licence per asset. Never commit Fab, Megascans or `Content/`.
+- Own work: meshes are always self-built, never third-party. Textures are our own or generic CC0; log the licence
+  per asset. Nothing anyone could point at and name its source: reference photos are for looking only, places are
+  like real ones, never copies. Never commit Fab, Megascans or `Content/`.
 - Fictional names only. No real logos or brands on signs or vehicles.
 - Blender runs headless: `blender -b --factory-startup -P script.py -- args`. Cycles on CPU only (the 2080 Ti
   crashes on GPU volumes). Engine captures use the quiet off-screen launcher (#461).

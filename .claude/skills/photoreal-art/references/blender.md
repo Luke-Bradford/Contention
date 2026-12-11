@@ -10,7 +10,7 @@ Sources for every number: `docs/research/art/02-blender-craft.md`. Prior art and
   - GN sockets are made with `node_group.interface.new_socket`.
 - **Work in small steps, stated in metres.** One object per step. Seed all randomness from a stable id, so output is reproducible and diffable.
 - **Write generators, not meshes.** Parametric scripts, kits and modifiers produce variants and damage states (intact, damaged, ruin). When two fixes in a row create new problems, change parameters and regenerate.
-- **Hard-surface and architecture are AI strengths. Organics are not.** Trees, foliage and humans come from libraries, scans or dedicated generators.
+- **Hard-surface and architecture are AI strengths. Organics are not.** Trees, foliage and humans come from our own dedicated generators, never from third-party model libraries.
 
 ## Form (what reads from 40-150 m)
 1. **Build from large to small:**
@@ -21,7 +21,7 @@ Sources for every number: `docs/research/art/02-blender-craft.md`. Prior art and
 
    Check the silhouette against the photo before any detail.
 2. **The recess is the biggest single change.** Set windows and doors 10-25 cm into the wall, with projecting sills and lintels. A flat box with window decals is the "4-year-old" look.
-3. **Spend polys on metre-scale relief.** At 100 m one pixel is about 10 cm, so anything smaller belongs in normal, roughness or albedo.
+3. **Spend polys on metre-scale relief.** At 100 m one pixel is about 10 cm, so fine grain below that belongs in height, normal, roughness or albedo; a sill, reveal, lip or rib that casts a readable shadow stays geometry (`material-light.md` section 5).
 4. **Bevel every visible hard edge.** Use a constant world-space width: masonry 1-3 cm, timber 0.5-1.5 cm, metal 2-5 mm. Apply scale first, then add Weighted Normal (Face Area, Keep Sharp).
 5. **Damage is geometry.** Broken edges, offset boards, an inner layer (lath, brick, insulation) behind holes. Decals only supplement it.
 
@@ -44,7 +44,7 @@ Sources for every number: `docs/research/art/02-blender-craft.md`. Prior art and
 10. **Repetition test.** Lay out a 3x3 grid, or a 40-house street for kits. If a tile or module is obvious at 100 m, add variation.
 
 ## Materials
-11. **Base layer:** CC0 scans (ambientCG / Poly Haven) at calibrated albedo, unmodified. Log the licence per asset.
+11. **Base layer:** our own generated sets with a height map (`material-light.md` section 2), or generic CC0 surface scans (ambientCG / Poly Haven) at calibrated albedo. Log the licence per asset.
 12. **Albedo 30-240 sRGB** (50+ for dielectrics where possible).
     - No baked light or AO in base colour.
     - Metallic is 0 or 1; rust and dirt are 0. Raw metal albedo 180-255.
@@ -89,7 +89,7 @@ Sources for every number: `docs/research/art/02-blender-craft.md`. Prior art and
 21. **Headless, on CPU.** Run `blender -b --factory-startup -P script.py -- args`. Cycles on CPU only (the GPU volume crash on the 2080 Ti).
 22. **The check scene is fixed and shared.**
     - Overcast HDRI and a sunny HDRI with recorded exposure.
-    - A ground with real scans.
+    - A ground with real relief (our own sets or generic CC0 scans).
     - Contact shadows.
     - A 1.8 m figure and a 1 m staff.
     - The camera band from `review.md`.

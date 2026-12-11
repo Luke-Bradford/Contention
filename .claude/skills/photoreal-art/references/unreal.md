@@ -31,7 +31,7 @@ Unreal only presents. The sim owns state; PCG and materials never decide gamepla
 ## Ground (the biggest giveaway at 150 m is visible texture repeat)
 12. **Stay on Landscape.** Mesh Terrain is experimental, slow to load and has no water.
 13. **Material.**
-    - 4-6 height-blended layers from CC0 scans.
+    - 4-6 height-blended layers from our own sets or generic CC0 scans.
     - Two-scale sampling.
     - World-XY macro noise at 50-200 m.
     - A data-driven **field tint texture**, so each field differs.
