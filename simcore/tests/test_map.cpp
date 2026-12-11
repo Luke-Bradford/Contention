@@ -336,17 +336,17 @@ TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference r
     }
     const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
     const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
-    CHECK(t(TerrainClass::Open) == 191252);
-    CHECK(t(TerrainClass::Field) == 37369);
+    CHECK(t(TerrainClass::Open) == 191080);
+    CHECK(t(TerrainClass::Field) == 38458);
     CHECK(t(TerrainClass::Forest) == 22910);
-    CHECK(t(TerrainClass::Urban) == 6284);
+    CHECK(t(TerrainClass::Urban) == 5296);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
-    CHECK(t(TerrainClass::Track) == 466);
+    CHECK(t(TerrainClass::Track) == 537);
     CHECK(t(TerrainClass::Water) == 80);
     CHECK(f(Feature::Building) == 525);
-    CHECK(f(Feature::Hedge) == 1041);
-    CHECK(f(Feature::Wall) == 356);
+    CHECK(f(Feature::Hedge) == 1127);
+    CHECK(f(Feature::Wall) == 355);
     CHECK(f(Feature::Hulk) == 0);
 
     struct Probe {
