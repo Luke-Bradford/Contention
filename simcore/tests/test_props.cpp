@@ -389,20 +389,20 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
         }
     const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
     const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
-    CHECK(f(Feature::Vehicle) == 17);
+    CHECK(f(Feature::Vehicle) == 19);
     CHECK(f(Feature::Pile) == 14);
-    CHECK(f(Feature::Shed) == 7);
-    CHECK(f(Feature::Fence) == 255);
+    CHECK(f(Feature::Shed) == 24);
+    CHECK(f(Feature::Fence) == 213);
     CHECK(f(Feature::Bales) == 6);
     // Unchanged from T-MAP-6.
-    CHECK(f(Feature::Building) == 525);
-    CHECK(f(Feature::Hedge) == 1127);
-    CHECK(f(Feature::Wall) == 355);
+    CHECK(f(Feature::Building) == 561);
+    CHECK(f(Feature::Hedge) == 1123);
+    CHECK(f(Feature::Wall) == 367);
     CHECK(f(Feature::Hulk) == 0);
-    CHECK(t(TerrainClass::Open) == 191080);
-    CHECK(t(TerrainClass::Field) == 38458);
+    CHECK(t(TerrainClass::Open) == 191214);
+    CHECK(t(TerrainClass::Field) == 37746);
     CHECK(t(TerrainClass::Forest) == 22910);
-    CHECK(t(TerrainClass::Urban) == 5296);
+    CHECK(t(TerrainClass::Urban) == 5874);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
     CHECK(t(TerrainClass::Track) == 537);
@@ -420,9 +420,13 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
         {99, 177, TerrainClass::Open, false, Feature::Pile},
         {253, 228, TerrainClass::Open, false, Feature::Shed},
         {260, 229, TerrainClass::Open, false, Feature::Vehicle},
-        {226, 240, TerrainClass::Open, false, Feature::Hedge},
-        {236, 240, TerrainClass::Open, false, Feature::Hedge},
-        {237, 240, TerrainClass::Urban, true, Feature::Hedge},
+        {222, 240, TerrainClass::Open, false, Feature::Hedge},
+        {236, 242, TerrainClass::Open, false, Feature::Hedge},   // both on hedge_plot_w1_w2
+        {226, 240, TerrainClass::Open, false, Feature::None},    // a hedge before #696
+        {244, 237, TerrainClass::Open, false, Feature::Shed},    // garage_w1
+        {232, 236, TerrainClass::Open, false, Feature::Shed},    // privy_w1
+        {276, 248, TerrainClass::Open, false, Feature::Vehicle}, // trailer_e2
+        {253, 282, TerrainClass::Open, false, Feature::Wall},    // wall_plot_w3_front
         {181, 120, TerrainClass::Open, false, Feature::Bales},
         {182, 120, TerrainClass::Field, true, Feature::None},
     };
@@ -433,8 +437,8 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
         if (p.checkTerrain) CHECK(g.terrainAt(p.x, p.y) == p.terrain);
     }
 
-    // The 42 entries, in file order, each drawing its own cells (299 in all, none lost to precedence).
-    REQUIRE(r.map->props.size() == 42);
+    // The 45 entries, in file order, each drawing its own cells (276 in all, none lost to precedence).
+    REQUIRE(r.map->props.size() == 45);
     CHECK(r.map->props.front().id == "farm_tractor");
     CHECK(r.map->props.front().asset == "tractor");
     CHECK(r.map->props.back().id == "field_w_bales");
@@ -447,7 +451,7 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
             CHECK(g.featureAt(std::uint32_t(c.x), std::uint32_t(c.y)) == p.type);
         drawn += p.cells.size();
     }
-    CHECK(drawn == 299); // vehicle 17 + pile 14 + shed 7 + fence 255 + bales 6, as the oracle above
+    CHECK(drawn == 276); // vehicle 19 + pile 14 + shed 24 + fence 213 + bales 6, as the oracle above
 
     // No building loses a door cell: the same map with the prop cells cleared has the same doors.
     GameplayGrid bare = g;
