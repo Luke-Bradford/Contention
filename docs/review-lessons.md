@@ -119,3 +119,16 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 27. A PR that turns compiler warnings into errors (or adds flags) runs the new flags on every CI compiler and on the
     Unreal build before merging, and attaches the result: the Unreal build treated shadowing as an error while
     simcore only warned, so #643 broke the Unreal build on `main` (#648).
+28. Unreal presenters: a role-to-variant or enum-to-asset mapping that falls back to index 0 logs a warning; an
+    added `Arts[0]`-style read has a `Num() > 0` check before it; a presenter that reads a map accessor guards
+    `GetMap()` (null on the open plain) and `Data->combat` in every event case (#658, #662).
+29. Python tools: `all()` over a manifest is guarded with `if manifest and` (`all([])` is True); `float(os.environ...)`
+    sits in try/except ValueError so every bad value leaves through the same SystemExit; an in-place asset rebuild
+    fails loudly when the asset or a dependency is missing instead of creating a new one (#658, #660).
+30. Instance bookkeeping: a counter tied to an instance is paired when the instance is hidden or replaced; a skipped
+    draw is not recorded as drawn; change detection that gates applying a state compares the state, never a hash; a
+    swap that adds instances reuses or guards against repeats; a per-squad "remembered" set is pruned when the squad
+    leaves the state, not only on the closing event (#661, #664).
+31. A new vertical offset on a presented object goes into every reader of its position (muzzle, impact, cover lerp);
+    after inserting a `case`, re-read the comment directly above it. A PR title names only its own issue: any other
+    `#N` there fails `verify-issue-link` (#664, #657).
