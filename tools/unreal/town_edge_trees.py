@@ -8,8 +8,8 @@ the atlas times the vertex-colour shading times a per-state tint, a per-instance
 Trees are not Nanite (masked leaf cards cost nearly as much as drawn ones under Nanite, vegetation.md section 4) and have no wind (static, #733).
 
 A register tree is one StaticMeshActor tagged reg:<id>; a canopy group is one actor with an instanced component per mesh and leaf state, tagged reg:<id>
-(the id capture paints every mesh component of a tagged actor in the object's flat colour); the cards are painted whole there, so a tree's id
-silhouette is its envelope of cards, not its leaf coverage.
+(the id capture paints every mesh component of a tagged actor in the object's flat colour); the id frame of #733 shows
+ragged leaf-clump silhouettes with branches (read from the picture, not from the capture code).
 """
 import json
 import os
