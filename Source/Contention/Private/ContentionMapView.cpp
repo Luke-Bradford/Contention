@@ -747,7 +747,7 @@ void AContentionMapView::SyncBuildings()
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
 		FaceStatesFor(I, State, FaceScratch);
-		if (State != BuildingDraws[I].Drawn || (bModelsChanged && State == ContentionBuildingMesh::StateIntact) || FaceScratch != BuildingDraws[I].Spec.FaceState)
+		if (State != BuildingDraws[I].Drawn || (bModelsChanged && State <= ContentionBuildingMesh::StateLight) || FaceScratch != BuildingDraws[I].Spec.FaceState)
 		{
 			DrawBuilding(I, State);
 		}

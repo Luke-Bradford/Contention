@@ -38,6 +38,10 @@ bool FContentionBuildingModelRulesTest::RunTest(const FString&)
 	TestTrue(TEXT("placed at the centroid, north is -Y, ground height in cm"),
 		T.GetLocation().Equals(FVector(C.X * 100.f, -C.Y * 100.f, 200.f), 0.01));
 
+	// The importer's basis, pinned without any asset: mesh +X is east, mesh -Y is north (the same rule as ContentionCoords).
+	TestTrue(TEXT("mesh axes to sim: +X east, -Y north"), MeshToSimLocal(FVector(300.0, -500.0, 70.0)).Equals(FVector2f(3.f, 5.f), 1e-5f));
+	TestTrue(TEXT("zero yaw: the baked yaw is the mesh's"), PlacementFor(L, 0.f).GetRotation().Equals(FQuat::Identity));
+
 	// A 16 x 8 m footprint centred on its centroid: a model with eaves 0.6 m past it fits; a 12 m wide one, or one 5 m too big, does not.
 	const TArray<FVector2f> Box = {{0, 0}, {16, 0}, {16, 8}, {0, 8}};
 	auto Bounds = [](float HalfE, float HalfN) { return FBox(FVector(-HalfE * 100.f, -HalfN * 100.f, 0.f), FVector(HalfE * 100.f, HalfN * 100.f, 900.f)); };
@@ -104,7 +108,9 @@ bool FContentionBuildingModelMap01Test::RunTest(const FString&)
 #endif
 		++Checked;
 	}
-	AddInfo(FString::Printf(TEXT("%d of %d buildings have an imported model"), Checked, static_cast<int32>(Map.map->buildings.size())));
+	// Without Content/ (CI) nothing is checked: say so in the log, so a skip is visible (the model tests run on the machine that has it).
+	AddInfo(FString::Printf(TEXT("%d of %d buildings have an imported model%s"), Checked, static_cast<int32>(Map.map->buildings.size()),
+		Checked == 0 ? TEXT(" (skipped: tools/unreal/setup_buildings_r20.py not run here)") : TEXT("")));
 	return true;
 }
 

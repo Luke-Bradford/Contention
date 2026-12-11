@@ -35,6 +35,7 @@ FVector2f MeshToSimLocal(const FVector& MeshLocalCm)
 	return FVector2f(static_cast<float>(MeshLocalCm.X) / ContentionCoords::CmPerMetre, static_cast<float>(-MeshLocalCm.Y) / ContentionCoords::CmPerMetre);
 }
 
+// Yaw is zero on purpose: the run's meshes have each building's yaw baked in (UNREAL.md "Placement"), so only the pivot is placed.
 FTransform PlacementFor(const TArray<FVector2f>& Polygon, float GroundM)
 {
 	return FTransform(FRotator::ZeroRotator, ContentionCoords::ToWorld(PolygonCentroid(Polygon), GroundM * ContentionCoords::CmPerMetre));

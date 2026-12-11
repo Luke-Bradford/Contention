@@ -15,7 +15,7 @@ that exist (FORCE re-imports them in place) and rebuilds the master material and
   Materials/M_Building    the opaque master (UNREAL.md "Master material": shared base x vertex tint, dirt, moss, repairs,
                           Wetness); parameters BC, N, ORM, Ageing, Tint, Wetness
   Materials/MI_B_<id>_<set>  one instance per building and shared set, set on the mesh slot of that set's name
-The GLBs are first rewritten without their texture references (ruin_kit.strip_glb) into D:/build/683/glb, so the importer
+The GLBs are first rewritten without their texture references (ruin_kit.strip_glb) into CONTENTION_BUILDINGS_STAGE (default D:/build/683/glb), so the importer
 makes no textures or materials of its own. A mesh whose imported size differs from the file's by more than 5 cm (axes
 compared sorted) stops the run.
 """
@@ -32,7 +32,7 @@ import ruin_kit  # noqa: E402  (this folder: strip_glb)
 
 SOURCE = os.environ.get("CONTENTION_BUILDINGS_R20", "D:/build/assets-r20-map01-buildings")
 FORCE = os.environ.get("CONTENTION_BUILDINGS_FORCE", "0") == "1"
-STAGE = "D:/build/683/glb"
+STAGE = os.environ.get("CONTENTION_BUILDINGS_STAGE", "D:/build/683/glb")   # the image-free GLB copies
 ROOT = "/Game/Environment/Buildings"
 DIRT_COLOUR = (0.46, 0.37, 0.30)     # UNREAL.md steps 1-3, linear
 MOSS_COLOUR = (0.047, 0.070, 0.025)
