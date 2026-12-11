@@ -32,11 +32,12 @@ MESH_SRC = os.environ.get("CONTENTION_DRESSING_MESHES",
                           os.path.join(os.path.dirname(__file__), "..", "..", "Saved", "Dressing"))
 
 # Surfaces for buildings and walls: ambientCG set, metres per texture repeat, tint (multiplies the CC0 colour),
-# lowest roughness. Names are the C++ contract (ContentionDressing.h, SurfaceName).
+# lowest roughness. Names are the C++ contract (ContentionDressing.h, SurfaceName). Wall tints (Plaster, PlasterOld,
+# Whitewash, Concrete, Frame) were lowered in #665: sunlit walls were reaching sRGB 237 in the low-sun view (wanted under 225).
 SURFACES = {
-    "Plaster":      {"set": "Plaster007", "tile": 3.0, "tint": (1.0, 1.0, 1.0), "rough": 0.8},
-    "PlasterOld":   {"set": "PaintedPlaster017", "tile": 3.0, "tint": (1.0, 1.0, 1.0), "rough": 0.8},
-    "Whitewash":    {"set": "Plaster001", "tile": 3.0, "tint": (0.95, 0.95, 0.93), "rough": 0.85},
+    "Plaster":      {"set": "Plaster007", "tile": 3.0, "tint": (0.74, 0.74, 0.73), "rough": 0.8},
+    "PlasterOld":   {"set": "PaintedPlaster017", "tile": 3.0, "tint": (0.74, 0.74, 0.73), "rough": 0.8},
+    "Whitewash":    {"set": "Plaster001", "tile": 3.0, "tint": (0.46, 0.46, 0.45), "rough": 0.85},
     "Brick":        {"set": "Bricks105", "tile": 2.0, "tint": (0.85, 0.85, 0.85), "rough": 0.8},
     "BrickRed":     {"set": "Bricks106A", "tile": 1.6, "tint": (0.8, 0.8, 0.8), "rough": 0.8},
     "Fieldstone":   {"set": "Rock063", "tile": 2.5, "tint": (0.85, 0.83, 0.8), "rough": 0.8},
@@ -46,8 +47,8 @@ SURFACES = {
     "ChurchRoof":   {"set": "Metal027", "tile": 3.0, "tint": (0.30, 0.38, 0.34), "rough": 0.5},
     "Boards":       {"set": "Wood098", "tile": 2.0, "tint": (0.28, 0.25, 0.22), "rough": 0.8},
     "Door":         {"set": "Wood099", "tile": 1.5, "tint": (0.55, 0.42, 0.32), "rough": 0.7},
-    "Concrete":     {"set": "Concrete046", "tile": 3.0, "tint": (0.75, 0.75, 0.73), "rough": 0.8},
-    "Frame":        {"set": "Plaster002", "tile": 1.0, "tint": (1.1, 1.1, 1.08), "rough": 0.5},
+    "Concrete":     {"set": "Concrete046", "tile": 3.0, "tint": (0.70, 0.70, 0.68), "rough": 0.8},
+    "Frame":        {"set": "Plaster002", "tile": 1.0, "tint": (0.85, 0.85, 0.83), "rough": 0.5},
     "Glass":        {"set": None, "colour": (0.012, 0.014, 0.016), "rough": 0.08},
     "Opening":      {"set": None, "colour": (0.006, 0.006, 0.006), "rough": 1.0},
     "Stone":        {"set": "Rock064", "tile": 1.5, "tint": (0.7, 0.7, 0.68), "rough": 0.7},
@@ -63,7 +64,7 @@ PLANTS = {
     "bark_pine":  {"dark": (0.12, 0.05, 0.025), "light": (0.35, 0.15, 0.06), "scale_m": 0.6, "rough": 0.8},
     "needles":    {"dark": (0.006, 0.011, 0.005), "light": (0.022, 0.032, 0.013), "scale_m": 1.3, "rough": 0.75},
     "leaves_dry": {"dark": (0.035, 0.018, 0.008), "light": (0.10, 0.055, 0.025), "scale_m": 0.8, "rough": 0.8},
-    "hedge":      {"dark": (0.012, 0.028, 0.008), "light": (0.06, 0.085, 0.03), "scale_m": 0.9, "rough": 0.85,
+    "hedge":      {"dark": (0.009, 0.015, 0.006), "light": (0.040, 0.050, 0.020), "scale_m": 0.9, "rough": 0.85,
                    "texture": "ScatteredLeaves009"},
     "stone":      {"dark": (0.18, 0.18, 0.17), "light": (0.38, 0.38, 0.36), "scale_m": 0.5, "rough": 0.75},
     "soil":       {"dark": (0.035, 0.028, 0.02), "light": (0.11, 0.085, 0.065), "scale_m": 0.3, "rough": 0.7},
