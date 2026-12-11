@@ -115,34 +115,40 @@ void AContentionMapView::ApplyTree(int32 Index, int32 State, int32 Dir, int32 Ce
 	Tree.DrawnState = State;
 	Tree.DrawnDir = Dir;
 	Tree.bDrawnCleared = bCleared;
-	UInstancedStaticMeshComponent* Standing = Tree.Ism.Get();
+	DrawTreeState(Tree.Ism.Get(), Tree.Index, Tree.AtM, Tree.GroundCm, Tree.HeightM, Tree.MeshHeightCm, Tree.YawDeg, Tree.Variant,
+		Tree.Mesh, State, Dir, Cells, bCleared, Tree.Pieces);
+}
+
+void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm,
+	float HeightM, float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
+	TArray<FCellInstance>& PiecesDrawn)
+{
 	if (!Standing)
 	{
 		return;
 	}
-	const FVector Foot = ContentionCoords::ToWorld(Tree.AtM, Tree.GroundCm - 5.f);
-	const TArray<ContentionTrees::FPiece> Pieces = ContentionTrees::PiecesFor(State, Dir, Cells, bCleared, Tree.HeightM);
+	const FVector Foot = ContentionCoords::ToWorld(AtM, GroundCm - 5.f);
+	const TArray<ContentionTrees::FPiece> Pieces = ContentionTrees::PiecesFor(State, Dir, Cells, bCleared, HeightM);
 	// Sim state is the only input: the pieces of the previous state are hidden, the standing tree too once it is not drawn.
-	for (const FCellInstance& Old : Tree.Pieces)
+	for (const FCellInstance& Old : PiecesDrawn)
 	{
 		if (UInstancedStaticMeshComponent* Ism = Old.Ism.Get())
 		{
 			Ism->UpdateInstanceTransform(Old.Index, FTransform(FQuat::Identity, Foot, HiddenScale), true, true, true);
 		}
 	}
-	Tree.Pieces.Reset();
+	PiecesDrawn.Reset();
 	const bool bStandingDrawn = Pieces.Num() == 1 && Pieces[0].Kind == ContentionTrees::EPiece::Crown;
 	if (bStandingDrawn)
 	{
-		const float S = Tree.HeightM * CmPerMetre / FMath::Max(Tree.MeshHeightCm, 1.f);
-		Standing->UpdateInstanceTransform(Tree.Index,
-			FTransform(FRotator(0.f, -Tree.YawDeg, 0.f), Foot, FVector(S, S, S)), true, true, true);
+		const float S = HeightM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
+		Standing->UpdateInstanceTransform(StandingIndex, FTransform(FRotator(0.f, -YawDeg, 0.f), Foot, FVector(S, S, S)), true, true, true);
 		return;
 	}
-	Standing->UpdateInstanceTransform(Tree.Index, FTransform(FQuat::Identity, Foot, HiddenScale), true, true, true);
+	Standing->UpdateInstanceTransform(StandingIndex, FTransform(FQuat::Identity, Foot, HiddenScale), true, true, true);
 	for (const ContentionTrees::FPiece& P : Pieces)
 	{
-		const FName Name = ContentionTrees::MeshFor(P.Kind, Tree.Mesh, Tree.Variant);
+		const FName Name = ContentionTrees::MeshFor(P.Kind, TreeMesh, Variant);
 		float MeshCm = 0.f;
 		if (!TreePieceMesh(Name, MeshCm) || MeshCm < 1.f)
 		{
@@ -158,23 +164,23 @@ void AContentionMapView::ApplyTree(int32 Index, int32 State, int32 Dir, int32 Ce
 		{
 		case ContentionTrees::EPiece::Snag:
 		{
-			const float S = Tree.HeightM * CmPerMetre / MeshCm;
-			At = FTransform(ContentionTrees::StandingRotation(Tree.YawDeg), Foot, FVector(S, S, S));
+			const float S = HeightM * CmPerMetre / MeshCm;
+			At = FTransform(ContentionTrees::StandingRotation(YawDeg), Foot, FVector(S, S, S));
 			break;
 		}
 		case ContentionTrees::EPiece::Stump:
 		{
-			const float S = FMath::Clamp(Tree.HeightM * StumpPerHeight, StumpMinM, StumpMaxM) * CmPerMetre / MeshCm;
-			At = FTransform(ContentionTrees::StandingRotation(Tree.YawDeg), Foot, FVector(S, S, S));
+			const float S = FMath::Clamp(HeightM * StumpPerHeight, StumpMinM, StumpMaxM) * CmPerMetre / MeshCm;
+			At = FTransform(ContentionTrees::StandingRotation(YawDeg), Foot, FVector(S, S, S));
 			break;
 		}
 		case ContentionTrees::EPiece::Lying:
 		{
 			// The tree's own mesh, its top turned to the sim's fall direction; across the trunk it keeps the tree's scale,
 			// along it the sim's length.
-			const float Across = Tree.HeightM * CmPerMetre / FMath::Max(Tree.MeshHeightCm, 1.f);
-			const float Along = P.LengthM * CmPerMetre / FMath::Max(Tree.MeshHeightCm, 1.f);
-			const FVector Lifted = Foot + FVector(0.0, 0.0, Tree.HeightM * LyingLiftPerHeight * CmPerMetre);
+			const float Across = HeightM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
+			const float Along = P.LengthM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
+			const FVector Lifted = Foot + FVector(0.0, 0.0, HeightM * LyingLiftPerHeight * CmPerMetre);
 			At = FTransform(ContentionTrees::LyingRotation(P.YawDeg), Lifted, FVector(Across, Across, Along));
 			break;
 		}
@@ -184,6 +190,6 @@ void AContentionMapView::ApplyTree(int32 Index, int32 State, int32 Dir, int32 Ce
 		FCellInstance Ref;
 		Ref.Ism = Ism;
 		Ref.Index = Ism->AddInstance(At, true);
-		Tree.Pieces.Add(Ref);
+		PiecesDrawn.Add(Ref);
 	}
 }

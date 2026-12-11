@@ -76,6 +76,15 @@ void AContentionMapView::BuildProps()
 	}
 
 	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+	// Parallel to ByMesh: what each instance is, so its state can swap it later (#615): PropDraws index, or FencePanels index.
+	struct FRef
+	{
+		int32 Prop = -1;
+		int32 Fence = -1;
+	};
+	TMap<UStaticMesh*, TArray<FRef>> Refs;
+	PropDraws.Reset();
+	FencePanels.Reset();
 	TStaticArray<TArray<FTransform>, simcore::kFeatureCount> Blocks;
 	int32 Dressed = 0, Grey = 0, Panels = 0;
 	int32 PolygonProps = 0; // World::propState's index: the map's polygon props (all but fences) in file order
@@ -148,6 +157,10 @@ void AContentionMapView::BuildProps()
 				if (Mesh && MeshLongM > 0.f)
 				{
 					ByMesh.FindOrAdd(Mesh).Emplace(Yaw, ContentionCoords::ToWorld(Mid, GroundCm), FVector(LengthM / MeshLongM, 1.0, 1.0));
+					FRef Ref;
+					Ref.Fence = FencePanels.Num();
+					Refs.FindOrAdd(Mesh).Add(Ref);
+					FencePanels.AddDefaulted_GetRef().Cell = FIntPoint(FMath::FloorToInt(Mid.X / 2.f), FMath::FloorToInt(Mid.Y / 2.f));
 				}
 				else
 				{
@@ -188,6 +201,16 @@ void AContentionMapView::BuildProps()
 			// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative.
 			ByMesh.FindOrAdd(Mesh).Emplace(FRotator(0.f, -P.YawDeg, 0.f), ContentionCoords::ToWorld(P.CentreM, BaseCm),
 				FVector(P.Scale));
+			FRef Ref;
+			if (SimProp >= 0)
+			{
+				Ref.Prop = PropDraws.Num();
+				FPropDraw& Draw = PropDraws.AddDefaulted_GetRef();
+				Draw.SimProp = SimProp;
+				Draw.Class = simcore::destructionClassOf(Prop.type);
+				Draw.StandHeightM = HeightM;
+			}
+			Refs.FindOrAdd(Mesh).Add(Ref);
 			++Dressed;
 			continue;
 		}
@@ -212,6 +235,17 @@ void AContentionMapView::BuildProps()
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
 		Ism->AddInstances(M.Value, false);
+		const TArray<FRef>& Rs = Refs.FindChecked(M.Key);
+		for (int32 I = 0; I < M.Value.Num() && I < Rs.Num(); ++I)
+		{
+			FScenePiece* Piece = Rs[I].Prop >= 0 ? &PropDraws[Rs[I].Prop].Piece : Rs[I].Fence >= 0 ? &FencePanels[Rs[I].Fence].Piece : nullptr;
+			if (Piece)
+			{
+				Piece->Ism = Ism;
+				Piece->Index = I;
+				Piece->Base = M.Value[I];
+			}
+		}
 	}
 	for (int32 Index = 0; Index < static_cast<int32>(simcore::kFeatureCount); ++Index)
 	{

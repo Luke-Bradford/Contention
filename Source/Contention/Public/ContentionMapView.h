@@ -5,6 +5,7 @@
 #include "ContentionBuildingMesh.h"
 #include "ContentionDressing.h"
 #include "ContentionTerrainMesh.h"
+#include "simcore/data.h"
 #include "simcore/grid.h"
 
 #include "ContentionMapView.generated.h"
@@ -81,6 +82,11 @@ private:
 	UMaterialInterface* RuinDecalMaterial(FName Id); // M_RuinDecal_<Id>, once
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
 	void SyncProps();                            // swaps every civilian car whose sim state differs from the drawn one (#628)
+	void SyncScenery(); // rule swaps of the other props, line cells, woods and craters, the frame the sim's state changes (#615)
+	void ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut);
+	void ApplyPropState(int32 Index, int32 State);
+	void DrawDestructionDebug() const;           // Contention.DestructionDebug 1: prop states, cell states, craters
+	UStaticMesh* CraterMesh(bool bLarge);        // the imported crater meshes (small, large), loaded once; null if missing
 	void SyncTrees();                            // redraws every lone tree whose sim state differs from the drawn one (#641)
 	void ApplyTree(int32 Index, int32 State, int32 Dir, int32 Cells, bool bCleared); // one tree, the frame its state changes
 	UStaticMesh* TreePieceMesh(FName Name, float& OutHeightCm); // dressing mesh (cached) and its height; null if missing
@@ -145,6 +151,11 @@ private:
 		int32 Index = 0;
 	};
 	TMap<FIntPoint, TArray<FCellInstance>> CellInstances;
+	// Draws a tree (a lone one or one of a wood) in a sim state: hides its last pieces, then either stands it or lays the state's
+	// pieces (snag, stump, lying) on its foot. One instance of the standing mesh is the tree; it is hidden while pieces show.
+	void DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm, float HeightM,
+		float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
+		TArray<FCellInstance>& PiecesDrawn);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.
 	struct FSimTree
 	{
@@ -167,6 +178,57 @@ private:
 	UPROPERTY() TMap<FName, TObjectPtr<UInstancedStaticMeshComponent>> TreePieceIsms;
 	UPROPERTY() TMap<FName, TObjectPtr<UStaticMesh>> TreePieceMeshes;
 	TSet<FName> TreePieceMissing;                 // meshes that failed to load: not tried again
+	// Destruction A (#615). A standing piece of the scenery: one instance of one ISM, hidden by scaling it to nothing.
+	struct FScenePiece
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ism;
+		int32 Index = -1;
+		FTransform Base; // as drawn in state 0
+	};
+	// A dressed map prop that is not a civilian car (shed, pile, bales, tractor, trailer): swapped by its sim state.
+	struct FPropDraw
+	{
+		int32 SimProp = -1;
+		simcore::DestructionClass Class = simcore::DestructionClass::Vehicle;
+		FScenePiece Piece;
+		float StandHeightM = 1.f; // the state 0 row's height
+		int32 Drawn = 0;
+		TArray<FCellInstance> Extra; // pieces laid by a state (flipped body, ash), hidden again at the next change
+	};
+	TArray<FPropDraw> PropDraws;
+	struct FFencePanel
+	{
+		FScenePiece Piece;
+		FIntPoint Cell; // the cell the panel's middle is in
+	};
+	TArray<FFencePanel> FencePanels;
+	// A tree of a wood (dressing trees on forest cells, not the sim's lone trees): swapped by its cell's forest state.
+	struct FWoodTree
+	{
+		FScenePiece Piece;
+		FIntPoint Cell;
+		FVector2f AtM = FVector2f::ZeroVector;
+		float GroundCm = 0.f;
+		float HeightM = 0.f;
+		float MeshHeightCm = 0.f;
+		float YawDeg = 0.f;
+		int32 Variant = 0;
+		int32 Ordinal = 0; // by dressing order, so "one in three" is the same every run
+		int32 Drawn = 0;
+		FName Mesh;
+		TArray<FCellInstance> Pieces;
+	};
+	TArray<FWoodTree> WoodTrees;
+	TMap<FIntPoint, TArray<int32>> WoodByCell;
+	TMap<uint32, int32> DrawnCells; // (cell index * 16 + class) -> the cell state drawn
+	uint32 SceneryKey = 0;          // a signature of the sim's cell table: nothing is compared while it is unchanged
+	int32 CratersDrawn = 0;
+	TMap<FIntPoint, int32> CraterSmallIndex; // cell -> its small crater's instance, until a large one replaces it
+	UPROPERTY() TObjectPtr<UStaticMesh> CraterSmall;
+	UPROPERTY() TObjectPtr<UStaticMesh> CraterLarge;
+	bool bCraterTried = false;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmSmall;
+	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> CraterIsmLarge;
 	TSet<FIntPoint> GapCells; // every cell of every breach drawn so far
 	int32 BreachesApplied = 0;
 	UPROPERTY() TObjectPtr<UProceduralMeshComponent> WallsMesh;
