@@ -52,6 +52,11 @@ TAutoConsoleVariable<int32> CVarVehicleMarksTest(TEXT("Contention.HudVehicleMark
 	TEXT("1: draw every vehicle damage sign (missile warning, immobilised, gun out, shaken) on every own living vehicle, whatever the sim "
 		 "says, to check how they look. 0 (default): the sim's state."));
 
+// Look-dev and frame-time comparison only: 0 draws the tactical icons at every height, as before #330.
+TAutoConsoleVariable<int32> CVarStrategicSymbols(TEXT("Contention.StrategicSymbols"), 1,
+	TEXT("1 (default): from StrategicHeightMetres up squads are drawn as strategic symbols. 0: the tactical icons at every "
+		 "height (to compare the two)."));
+
 FLinearColor Lin(const FColor& C)
 {
 	return FLinearColor::FromSRGBColor(C);
@@ -183,6 +188,7 @@ void AContentionHUD::RefreshIdentity(const UContentionSimSubsystem& Sim)
 	const simcore::DataTables* Data = Sim.GetData();
 	TArray<FSquadKey> Keys;
 	Glyphs.Reset();
+	SymbolGlyphs.Reset();
 	for (const simcore::Squad& S : World.squads())
 	{
 		const uint32 Type = S.members.empty() ? simcore::kNoUnitType : World.soldierUnitType(S.members[0]);
@@ -190,6 +196,8 @@ void AContentionHUD::RefreshIdentity(const UContentionSimSubsystem& Sim)
 		Keys.Add({S.owner, bTyped ? Type : simcore::kNoUnitType});
 		Glyphs.Add(bTyped ? GlyphFor(Data->units[Type].unitClass, Data->units[Type].role)
 						  : GlyphFor(simcore::UnitClass::Infantry, simcore::UnitRole::Rifle));
+		SymbolGlyphs.Add(bTyped ? StrategicGlyphFor(Data->units[Type].unitClass, Data->units[Type].role)
+								: StrategicGlyphFor(simcore::UnitClass::Infantry, simcore::UnitRole::Rifle));
 	}
 	Names = DisplayNames(Keys, [Data](uint32 Type) { return FString(UTF8_TO_TCHAR(Data->units[Type].name.c_str())); });
 
@@ -473,8 +481,17 @@ void AContentionHUD::DrawPlayerHud()
 	// consumer of Squads see own squads only.
 	TArray<FSquadView> Icons = Squads;
 	BuildEnemyViews(*Sim, Icons);
+	const AContentionCameraPawn* Rts = PlayerOwner ? Cast<AContentionCameraPawn>(PlayerOwner->GetPawn()) : nullptr;
+	bStrategic = Rts && CVarStrategicSymbols.GetValueOnGameThread() != 0 && IsStrategicZoom(Rts->GetHeightMetres(), HudSettings->StrategicHeightMetres);
 	DrawGhosts(*Sim); // faded, under the live icons
-	DrawIcons(Icons);
+	if (bStrategic)
+	{
+		DrawSymbols(Icons);
+	}
+	else
+	{
+		DrawIcons(Icons);
+	}
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
 	if (!Sim->IsMatchOver())
@@ -573,6 +590,20 @@ void AContentionHUD::DrawGlyph(const FGlyph& Glyph, const FBox2D& R, const FLine
 	case EGlyph::Armoured:
 		Oval(E * FVector2D(0.85, 0.6));
 		Cross(FBox2D(C - E * FVector2D(0.5, 0.4), C + E * FVector2D(0.5, 0.4)));
+		break;
+	case EGlyph::Recon:
+		DrawLine(R.Min.X, R.Max.Y, R.Max.X, R.Min.Y, Colour, T);
+		break;
+	case EGlyph::Mortar:
+	{
+		Oval(FVector2D(E.Y * 0.8, E.Y * 0.8));
+		const float D = Px(3.f);
+		DrawRect(Colour, C.X - D * 0.5f, C.Y - D * 0.5f, D, D);
+		break;
+	}
+	case EGlyph::Wheeled:
+		Oval(E * FVector2D(0.85, 0.6));
+		DrawLine(C.X - E.X * 0.85f, C.Y, C.X + E.X * 0.85f, C.Y, Colour, T);
 		break;
 	case EGlyph::Letter:
 	{
@@ -798,7 +829,7 @@ void AContentionHUD::DrawGhosts(const UContentionSimSubsystem& Sim)
 		return;
 	}
 	const ContentionFog::FGhostRules Rules = HudSettings->GetGhostRules();
-	const FVector2D Frame = HudSettings->EnemyFramePixels * Scale;
+	const FVector2D Frame = (bStrategic ? HudSettings->SymbolEnemyPixels : HudSettings->EnemyFramePixels) * Scale;
 	const float Up = HudSettings->AnchorUpMetres * CmPerMetre;
 	for (const ContentionFog::FGhost& G : Sim.GetFog().GetGhosts().GhostsAt(World.tick(), Rules))
 	{
@@ -814,10 +845,20 @@ void AContentionHUD::DrawGhosts(const UContentionSimSubsystem& Sim)
 			? PlayerColours[World.squads()[G.Squad].owner]
 			: Lin(HudSettings->NoFactionColour);
 		const FLinearColor Line = WithAlpha(Colour, *Opacity);
-		DrawDiamond(Rect, FLinearColor::Transparent, Line, FMath::Max(1.f, Px(1.5f)));
-		const FVector2D Size = TextSizePx(TEXT("?"), HudSettings->TextPixels);
 		const FVector2D C = Rect.GetCenter();
-		DrawTextPx(TEXT("?"), C.X - Size.X * 0.5f, C.Y - Size.Y * 0.5f, HudSettings->TextPixels, WithAlpha(White, *Opacity));
+		if (bStrategic)
+		{
+			// campaign-battles.md 11: a ghost is a dashed frame, here with the unit's own glyph (the "?" is for the close view).
+			DrawDashedFrame(Rect, true, Line, FMath::Max(1.f, Px(1.5f)));
+			const FVector2D E = Rect.GetExtent() * 0.45;
+			DrawGlyph(SymbolGlyphs[G.Squad], FBox2D(C - E, C + E), WithAlpha(White, *Opacity));
+		}
+		else
+		{
+			DrawDiamond(Rect, FLinearColor::Transparent, Line, FMath::Max(1.f, Px(1.5f)));
+			const FVector2D Size = TextSizePx(TEXT("?"), HudSettings->TextPixels);
+			DrawTextPx(TEXT("?"), C.X - Size.X * 0.5f, C.Y - Size.Y * 0.5f, HudSettings->TextPixels, WithAlpha(White, *Opacity));
+		}
 		GhostHits.Add({C, G.Squad});
 	}
 }
@@ -917,6 +958,165 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 		FContentionHudHit Hit;
 		Hit.Kind = FContentionHudHit::EKind::Icon;
 		Hit.Squads = {Q.Index};
+		Hits.Add({Rect, Hit});
+	}
+}
+
+void AContentionHUD::DrawDashedFrame(const FBox2D& Rect, bool bDiamond, const FLinearColor& Colour, float Thickness)
+{
+	const FVector2D C = Rect.GetCenter();
+	const FVector2D Corners[4] = {FVector2D(Rect.Min.X, Rect.Min.Y), FVector2D(Rect.Max.X, Rect.Min.Y),
+		FVector2D(Rect.Max.X, Rect.Max.Y), FVector2D(Rect.Min.X, Rect.Max.Y)};
+	const FVector2D Diamond[4] = {FVector2D(C.X, Rect.Min.Y), FVector2D(Rect.Max.X, C.Y), FVector2D(C.X, Rect.Max.Y),
+		FVector2D(Rect.Min.X, C.Y)};
+	const FVector2D* Ring = bDiamond ? Diamond : Corners;
+	const float Dash = Px(HudSettings->SymbolDashPixels);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const FVector2D A = Ring[I];
+		const FVector2D B = Ring[(I + 1) % 4];
+		const float Length = static_cast<float>(FVector2D::Distance(A, B));
+		const FVector2D Step = (B - A) / FMath::Max(Length, 1.f);
+		for (float At = 0.f; At < Length; At += 2.f * Dash)
+		{
+			const FVector2D From = A + Step * At;
+			const FVector2D To = A + Step * FMath::Min(At + Dash, Length);
+			DrawLine(From.X, From.Y, To.X, To.Y, Colour, Thickness);
+		}
+	}
+}
+
+void AContentionHUD::DrawSymbols(const TArray<FSquadView>& Squads)
+{
+	// campaign-battles.md 11 (#330): own = rectangle, enemy = diamond, glyph by unit type, the men left as a number; symbols
+	// of one side and type closer than SymbolMergePixels become one with "xN"; clicking a merged own one selects them all.
+	// Every squad the player sees is here (own, spotted enemy, the ghosts in DrawGhosts): nothing is read from the picture.
+	struct FShown
+	{
+		const FSquadView* Q;
+		FVector2D Anchor;
+	};
+	TArray<FShown> Shown;
+	TArray<FSymbolItem> Items;
+	for (const FSquadView& Q : Squads)
+	{
+		if (Q.Mount == EMount::Aboard)
+		{
+			continue; // carried: the carrier's symbol stands for the group (transport.md 13)
+		}
+		const FVector S = Project(Q.Anchor, false);
+		if (S.Z <= 0.f)
+		{
+			continue;
+		}
+		Shown.Add({&Q, FVector2D(S.X, S.Y)});
+		Items.Add({FVector2D(S.X, S.Y), Q.bEnemy ? 1000u + Q.Owner : Q.Owner, Q.UnitType, Q.bSelected});
+	}
+	const TArray<TArray<int32>> Groups = MergeSymbols(Items, Px(HudSettings->SymbolMergePixels));
+
+	TArray<FIconBox> Boxes;
+	for (const TArray<int32>& G : Groups)
+	{
+		const FSquadView& First = *Shown[G[0]].Q;
+		FVector2D Mean = FVector2D::ZeroVector;
+		bool bSel = false;
+		for (int32 I : G)
+		{
+			Mean += Shown[I].Anchor;
+			bSel |= Shown[I].Q->bSelected;
+		}
+		Mean /= G.Num();
+		const FVector2D Size = (First.bEnemy ? HudSettings->SymbolEnemyPixels : HudSettings->SymbolPixels) * Scale;
+		// FIconBox wants the bottom centre: the symbol is centred on the anchor.
+		Boxes.Add({Mean + FVector2D(0.0, Size.Y * 0.5), Size, bSel, First.Index});
+	}
+	const TArray<FVector2D> At = Declutter(Boxes, Px(HudSettings->DeclutterGapPixels), HudSettings->DeclutterMaxMoves);
+
+	for (int32 K = 0; K < Groups.Num(); ++K)
+	{
+		const TArray<int32>& G = Groups[K];
+		const FSquadView& First = *Shown[G[0]].Q;
+		const FVector2D Size = Boxes[K].Size;
+		const FBox2D Rect(At[K] - FVector2D(Size.X * 0.5, Size.Y), At[K] + FVector2D(Size.X * 0.5, 0.0));
+		const FVector2D C = Rect.GetCenter();
+		if (!At[K].Equals(Boxes[K].Anchor, 0.5))
+		{
+			DrawLine(C.X, C.Y, Boxes[K].Anchor.X, Boxes[K].Anchor.Y - Size.Y * 0.5f, White, 1.f); // moved: tie it to its squad
+		}
+		const FLinearColor Colour = PlayerColours.IsValidIndex(static_cast<int32>(First.Owner))
+			? PlayerColours[First.Owner]
+			: Lin(HudSettings->NoFactionColour);
+		int32 Men = 0;
+		bool bUnderFire = false;
+		bool bHover = false;
+		ESquadState Worst = ESquadState::Ok;
+		TArray<uint32> Squad;
+		for (int32 I : G)
+		{
+			const FSquadView& Q = *Shown[I].Q;
+			Men += Q.Living;
+			bUnderFire |= Q.bUnderFire;
+			bHover |= Q.bHover;
+			Worst = static_cast<uint8>(Q.State) > static_cast<uint8>(Worst) ? Q.State : Worst;
+			Squad.Add(Q.Index);
+		}
+		// The number under the symbol: "x3" for a merge; else an own infantry squad's men left. A vehicle is one, and an enemy's strength is
+		// not known to the player (hud.md 7.1).
+		FString Label;
+		if (G.Num() > 1)
+		{
+			Label = FString::Printf(TEXT("\u00D7%d"), G.Num());
+		}
+		else if (!First.bEnemy && !First.bVehicle)
+		{
+			Label = FString::FromInt(Men);
+		}
+		const FGlyph& Glyph = SymbolGlyphs[First.Index];
+		if (!Label.IsEmpty())
+		{
+			// The number sits under the symbol, so the frame is all glyph: it is 28 px, not wide enough for both.
+			const FVector2D Text = TextSizePx(Label, HudSettings->TextPixels);
+			DrawTextPx(Label, C.X - Text.X * 0.5f, Rect.Max.Y + Px(1.f), HudSettings->TextPixels, White);
+		}
+		if (First.bEnemy)
+		{
+			DrawDiamond(Rect, WithAlpha(Colour, HudSettings->FrameOpacity), White, FMath::Max(1.f, Px(1.f)));
+			const FVector2D E = Rect.GetExtent() * 0.4;
+			DrawGlyph(Glyph, FBox2D(C - E, C + E), White);
+			DrawStateGlyph(Worst, FVector2D(C.X, Rect.Min.Y - Px(3.f)));
+			FContentionHudHit Hit;
+			Hit.Kind = FContentionHudHit::EKind::Icon;
+			Hit.Squads = {First.Index};
+			EnemyIconHits.Add({Rect, Hit});
+			continue;
+		}
+		DrawUnitFrame(Rect, Glyph, FString(), Colour);
+		if (First.bSelected)
+		{
+			const float O = Px(2.f);
+			DrawBox(FBox2D(Rect.Min - O, Rect.Max + O), SelectionGreen, Px(2.f));
+		}
+		if (bUnderFire)
+		{
+			const float Gap = Px(4.f);
+			const float Arm = Px(3.f);
+			const float T = FMath::Max(1.f, Px(1.5f));
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const float X = Side < 0 ? Rect.Min.X - Gap : Rect.Max.X + Gap;
+				DrawLine(X, Rect.Min.Y, X, Rect.Max.Y, White, T);
+				DrawLine(X, Rect.Min.Y, X - Side * Arm, Rect.Min.Y, White, T);
+				DrawLine(X, Rect.Max.Y, X - Side * Arm, Rect.Max.Y, White, T);
+			}
+		}
+		DrawStateGlyph(Worst, FVector2D(C.X, Rect.Min.Y - Px(3.f)));
+		if (bHover)
+		{
+			DrawBox(FBox2D(Rect.Min - 1.f, Rect.Max + 1.f), White, 1.f);
+		}
+		FContentionHudHit Hit;
+		Hit.Kind = FContentionHudHit::EKind::Icon;
+		Hit.Squads = Squad;
 		Hits.Add({Rect, Hit});
 	}
 }

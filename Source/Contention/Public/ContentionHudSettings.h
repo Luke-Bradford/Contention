@@ -62,6 +62,16 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 UnderFireTicks = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") float BrokenFlashHz = 0.f;
 
+	// Strategic zoom (campaign-battles.md 11, #330): at or above this camera height every squad is drawn as a symbol (own
+	// rectangle, hostile diamond; the men left as a number) and symbols of one side and type closer than
+	// SymbolMergePixels merge into one "xN" symbol.
+	UPROPERTY(Config, EditAnywhere, Category = "Strategic") float StrategicHeightMetres = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Strategic") FVector2D SymbolPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Strategic") FVector2D SymbolEnemyPixels = FVector2D::ZeroVector;
+	UPROPERTY(Config, EditAnywhere, Category = "Strategic") float SymbolMergePixels = 0.f;
+	// Ghosts at the strategic zoom are dashed frames: this long on, this long off.
+	UPROPERTY(Config, EditAnywhere, Category = "Strategic") float SymbolDashPixels = 0.f;
+
 	// Text heights (hud.md section 3).
 	UPROPERTY(Config, EditAnywhere, Category = "Text") float TextPixels = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Text") float NamePixels = 0.f;
