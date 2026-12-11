@@ -432,6 +432,7 @@ void AContentionHUD::DrawPlayerHud()
 	RefreshIdentity(*Sim);
 	TakeMatchEvents(*Sim);
 	DrawPointMarkers(*Sim); // on the ground: under the icons
+	DrawBuildingBadges(*Sim); // over the roofs: under the icons too
 	TArray<FSquadView> Squads;
 	BuildSquadViews(*Sim, Squads);
 	DrawCoverDots(*Sim->GetBattleView(), Squads); // on the men: under the icons
@@ -1295,7 +1296,7 @@ void AContentionHUD::DrawCursorText()
 	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
 	float X = 0.f;
 	float Y = 0.f;
-	if (!PC || !PC->GetMousePosition(X, Y))
+	if (!PC || !PC->GetPointerPixel(X, Y))
 	{
 		return;
 	}
@@ -1312,6 +1313,12 @@ void AContentionHUD::DrawCursorText()
 		const bool bFull = MountFull(PC->SelectedRidersLiving(static_cast<uint32>(Carrier)), Aboard, Seats);
 		const FString Badge = SeatsBadge(Aboard, Seats) + (bFull ? TEXT(" FULL") : TEXT(""));
 		DrawTextPx(Badge, X + Offset, Y + Offset, HudSettings->TextPixels, bFull ? Lin(HudSettings->EngageColour) : White);
+		return;
+	}
+	if (const TOptional<ContentionBuildingHud::FEnterCursor> Enter = PC->GetEnterHover())
+	{
+		// buildings.md 13: "6 room" over a building the selected infantry could enter, red with FULL when they do not fit.
+		DrawTextPx(Enter->Text, X + Offset, Y + Offset, HudSettings->TextPixels, Enter->bFull ? Lin(HudSettings->EngageColour) : White);
 		return;
 	}
 	const FString Text = PC->GetCursorText();

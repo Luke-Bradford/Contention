@@ -22,7 +22,8 @@ enum EOverlay : uint32
 	Grid = 1 << 3,     // gameplay grid cells around the screen centre: terrain class, features, foot-impassable
 	SimTime = 1 << 4,  // sim tick, cost of a sim step (last / average / worst over the last second)
 	Shots = 1 << 5,    // debug tracer lines and impact markers (off by default: the game view has none, #221)
-	All = Squads | Spotting | Los | Grid | SimTime | Shots,
+	Buildings = 1 << 6, // per building: D / SP and the state number (buildings.md 19.11)
+	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings,
 };
 
 // Name and one-line description of each overlay, in display order.

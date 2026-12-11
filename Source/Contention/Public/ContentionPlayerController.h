@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionBuildingHud.h"
 #include "ContentionFog.h"
 #include "ContentionHudModel.h"
 #include "ContentionSelection.h"
@@ -60,6 +61,18 @@ public:
 	EEngageHover GetEngageHover() const { return EngageHover; }
 	// The move pace armed from the order bar for the next right click, if any.
 	TOptional<ContentionHud::EPace> GetArmedPace() const { return ArmedPace; }
+
+	// Garrison (buildings.md 13, #297): a right click on a building with infantry selected sends them in at normal
+	// pace; the cursor over one shows "6 room" (red FULL when the selected men exceed it), and nothing over a ruin.
+	// The sim alone accepts or refuses it (OrderDropped); the cursor is only a hint.
+	TOptional<ContentionBuildingHud::FEnterCursor> GetEnterHover() const { return EnterHover; }
+	// Every selected infantry squad garrisons the building on this sim point (metres). False (nothing sent) without a
+	// battle, infantry in the selection, a finite point inside the map, or a building (a ruin included) on it.
+	bool OrderGarrison(FVector2f TargetMetres);
+	// Where the pointer is: the mouse, or the pixel Contention.CursorAt set for an unattended capture (no mouse on the
+	// server). False with neither.
+	bool GetPointerPixel(float& OutX, float& OutY) const;
+	void SetVirtualPointer(TOptional<FVector2D> Pixel) { VirtualPointer = Pixel; }
 
 	// A left click at Pixel as the mouse gives it: on the player HUD (cards, buttons, icons) it acts there, else it
 	// selects in the world (SelectAt). bAdd: the add key is held.
@@ -124,6 +137,10 @@ private:
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
 	// drawn height it passes under. Input picking only: the sim never reads it (rule 3).
 	bool PixelToBreachCell(FVector2D Pixel, simcore::CellXY& OutCell) const;
+	// The standing building under the pixel (a ruin is none: it is ground), with the cell the ray met. Same picking.
+	TOptional<uint32> BuildingAtPixel(FVector2D Pixel, simcore::CellXY& OutCell) const;
+	// Living men of the selected infantry squads (the enter cursor's FULL hint).
+	int32 SelectedInfantryLiving() const;
 	void OnCancel(const FInputActionValue& Value);
 	void OnRestart(const FInputActionValue& Value);
 	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
@@ -179,6 +196,8 @@ private:
 	TOptional<ContentionHud::EPace> ArmedPace;
 	bool bBreachArmed = false;
 	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
+	TOptional<ContentionBuildingHud::FEnterCursor> EnterHover; // GetEnterHover
+	TOptional<FVector2D> VirtualPointer; // SetVirtualPointer
 	bool bForceShowAll = false;
 	int32 LastCardSquad = INDEX_NONE; // for double clicks on a card
 	float LastCardTime = -1.f;

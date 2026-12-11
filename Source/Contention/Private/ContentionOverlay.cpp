@@ -15,6 +15,7 @@ const FOverlayInfo GOverlays[] = {
 	{Grid, TEXT("grid"), TEXT("gameplay grid around the screen centre: terrain, features, impassable on foot")},
 	{SimTime, TEXT("simtime"), TEXT("sim tick and step cost (ms: last / average / worst over the last second)")},
 	{Shots, TEXT("shots"), TEXT("debug tracer lines and impact markers for every shot")},
+	{Buildings, TEXT("buildings"), TEXT("per building: damage points D, structure points SP and the state number")},
 };
 
 const FOverlayInfo* FindOverlay(const FString& Name)

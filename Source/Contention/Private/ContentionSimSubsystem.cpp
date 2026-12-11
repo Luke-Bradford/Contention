@@ -195,6 +195,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingShooterSeen.Reset();
 	PendingEventTicks.Reset();
 	PendingMatchEvents.Reset();
+	PendingCollapseNews.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
 	for (uint32& Count : VehicleOutcomes)
@@ -256,6 +257,19 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		}
 		const simcore::PlayerId Local = GetLocalPlayer();
 		Fog.BeforeStep(*Sim, Local); // outside the timed step: presentation memory, not sim cost
+		TArray<uint8> OwnGarrisonBefore;
+		OwnGarrisonBefore.SetNumZeroed(static_cast<int32>(Sim->buildingCount()));
+		if (OwnGarrisonBefore.Num() > 0)
+		{
+			for (uint32 I = 0; I < Count; ++I) // one pass over the men: each building holds one side (buildings.md 5.2)
+			{
+				const std::optional<simcore::SoldierSlot> Slot = Sim->soldierSlot(I);
+				if (Slot && Slot->building < Sim->buildingCount() && Sim->soldierOwner(I) == Local)
+				{
+					OwnGarrisonBefore[static_cast<int32>(Slot->building)] = 1;
+				}
+			}
+		}
 		const double StepStart = FPlatformTime::Seconds();
 		Sim->step();
 		StepTiming.Add((FPlatformTime::Seconds() - StepStart) * 1000.0);
@@ -268,6 +282,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 			// the view may draw it a frame later, when the shooter is dead or out of sight.
 			PendingShooterSeen.Add(E.shooter < Sim->soldierCount() && Fog.SeenDuringStep(*Sim, Local, E.shooter));
 		}
+		TakeCollapseNews(OwnGarrisonBefore);
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
 		while (PendingEventTicks.Num() < PendingEvents.Num())
 		{
@@ -385,6 +400,59 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		// the fraction so interpolation doesn't snap.
 		Accumulator = FMath::Fmod(Accumulator, TickSeconds);
 	}
+}
+
+void UContentionSimSubsystem::TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore)
+{
+	using namespace ContentionBuildingHud;
+	const simcore::PlayerId Local = GetLocalPlayer();
+	const uint32 Soldiers = static_cast<uint32>(Sim->soldierCount());
+	TArray<FStepEvent> Events;
+	for (const simcore::CombatEvent& E : Sim->events())
+	{
+		switch (E.type)
+		{
+		case simcore::CombatEventType::BuildingDamaged:
+			Events.Add({EStepEvent::BuildingDamaged, E.building, E.buildingState, 0});
+			break;
+		case simcore::CombatEventType::Kill:
+			Events.Add({EStepEvent::Kill, 0, 0, E.target});
+			break;
+		case simcore::CombatEventType::Hit:
+			Events.Add({EStepEvent::Hit, 0, 0, E.target});
+			break;
+		default:
+			break;
+		}
+	}
+	const auto OwnManStoodIn = [&](uint32 Target, uint32& OutSquad, uint32& OutBuilding) {
+		if (Target >= Soldiers || Target >= static_cast<uint32>(PrevPositions.Num()) || Sim->soldierOwner(Target) != Local)
+		{
+			return false;
+		}
+		const simcore::Vec2 At{PrevPositions[Target].X, PrevPositions[Target].Y}; // where he stood before the step
+		const std::optional<std::uint32_t> In = Sim->buildingAt(simcore::cellOf(At));
+		OutSquad = Sim->soldierSquad(Target);
+		OutBuilding = In ? *In : simcore::kNoBuilding;
+		return In.has_value();
+	};
+	for (FCollapseNews& News : CollapseNewsOfStep(Events, OwnGarrisonBefore, OwnManStoodIn))
+	{
+		UE_LOG(LogContention, Display, TEXT("Building %u reached state %d with an own garrison; %d own squads lost men (tick %u)"),
+			News.Building, News.State, News.Lost.Num(), Sim->tick() - 1);
+		if (PendingCollapseNews.Num() >= MaxPendingMatchEvents)
+		{
+			PendingCollapseNews.RemoveAt(0); // bounded like the match events: nothing reading it must not grow it
+		}
+		PendingCollapseNews.Add(MoveTemp(News));
+	}
+}
+
+TArray<ContentionBuildingHud::FCollapseNews> UContentionSimSubsystem::ConsumeCollapseNews()
+{
+	TArray<ContentionBuildingHud::FCollapseNews> Out = MoveTemp(PendingCollapseNews);
+	PendingCollapseNews.Reset();
+	return Out;
 }
 
 void UContentionSimSubsystem::AddMatchEvent(const simcore::CombatEvent& E)
