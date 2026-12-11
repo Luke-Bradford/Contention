@@ -1,14 +1,22 @@
-"""Build the TownEdge look-dev level (#719) by script (CLAUDE.md rule 5): the town-edge target frame rebuilt object for object, rough pass.
+"""Build the TownEdge look-dev level (#719, #729, #731) by script (CLAUDE.md rule 5): the town-edge target frame rebuilt object for object.
 
-Run headless from the repo root (the plan comes first: `python tools/unreal/town_edge_register.py write`):
+Run headless from the repo root (the plan and the ground maps come first):
+  python tools/unreal/town_edge_register.py write
+  python tools/unreal/town_edge_ground.py write
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/setup_town_edge.py" -unattended
 
 Reads tools/unreal/town_edge_plan.json (the object register, with positions in metres and colours sampled from the target) and builds
 /Game/Maps/TownEdge: no sim, no gameplay. One actor per register entry, labelled and tagged `reg:<id>` so `Contention.IdCapture` and
-tools/art/match_report.py can find it. Everything is a simple dimensioned stand-in built here from the plan (flat colour from a
-parent material, no surface detail): walls, hip and gable roofs, a tower and spire, crown proxies made of blobs (with holes), boxes for
-vehicles, ground polygons with real grades (kerbs 0.15 m, tram reservation 0.06 m, ballast bank 0.6 m, church steps).
-Creates under /Game (Content/ is Perforce, never git): /Game/TownEdge/M_TownFlat (+ one instance per colour) and /Game/TownEdge/Meshes/*.
+tools/art/match_report.py can find it. Pass 3 (#731) makes real form and real ground:
+  ground     one splat plane (town_edge_surfaces.M_TownSplat: seven CC0 sets blended by the masks of town_edge_ground.py, soft patch edges, large-scale
+             variation); asphalt, walks, the tram verge, the cobbled square and the ballast bank are textured sets with kerbs and rails on them. The
+             register's open-ground patches (yard, gardens, far field) stay in the level for the id capture and are hidden in the beauty frame.
+  buildings  walls with recessed openings in rows (panel_quads), string courses, gable ends, chimneys, shopfronts in 7-11 m bays, church portal,
+             lancet windows and a belfry; surfaces are the #705 sets (LimeRender, FiredBrick, ClayTile, ProfileSheet) through M_TownSurf with the
+             target's colour as the tint. The far blocks use a window-banding facade texture. Crowns are still stand-in blobs (clumps, size spread).
+  dressing   poles and wires, lamps, benches, fences, rails and sleepers, the yard's stacks (line_props): untagged, so the id capture hides them.
+  light      the lowsun rig from the sun direction measured in the target's shadows (town_edge_sun.py) and a shadowless fill (FILL).
+Creates under /Game (Content/ is Perforce, never git): /Game/TownEdge/M_TownFlat, M_TownSurf, M_TownSplat (+ instances), Tex/*, Meshes/*.
 The level belongs to this script: every run removes all its actors and respawns them. Same plan, same level (seeded by id).
 """
 import json
@@ -23,6 +31,8 @@ import unreal
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402
 import scene_light  # noqa: E402
+import town_edge_surfaces as SF  # noqa: E402
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAN = os.path.join(HERE, "town_edge_plan.json")
@@ -30,7 +40,12 @@ DIR = "/Game/TownEdge"
 MESH_DIR = DIR + "/Meshes"
 MAP_PATH = "/Game/Maps/TownEdge"
 ALBEDO_GAIN = 1.06     # the target's colours are lit values: albedo = lit sample x this (a calibration: with this rig the open grey card reads about 0.94 of its albedo, run_cards.ps1)
-SKY = 4.8              # sky light intensity of the lowsun rig (its own value is 3.0): softer shadows as in the target; the grey-card ratio is in cards.txt of the evidence (gate 2.5-4)
+SKY = 5.8              # sky light intensity of the lowsun rig (its own value is 3.0): the target's shade is mid-bright; the grey-card ratio is in cards.txt of the evidence (gate 2.5-4)
+SUN_SOURCE_ANGLE = 2.5  # degrees: soft edges (the rig's own is 0.7)
+# A shadowless fill light (#731). The target's shadow lines put the sun to the east-north-east (tools/unreal/town_edge_sun.py), yet its camera-facing
+# walls are lit and the brightness bands only match a sun behind the camera: the picture does not agree with itself. The sun is set from the
+# shadows (the ruling); the fill carries what the walls show: a second directional light from the south-east, no shadows, 45% of the sun's lux.
+FILL = {"lux": 36000.0, "pitch": -35.0, "yaw": -125.0, "colour": (1.0, 0.94, 0.86)}
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -297,15 +312,13 @@ def albedo(srgb):
 
 # Flat colours (sRGB, lit values as the target shows them, read patch by patch from the target's clean areas and kept neutral where the
 # light adds a warm cast), one per ground class: the ground split of #729 (grass, dirt yard, garden soil, path, cobble, asphalt, verge, ballast).
-CAL = {"grass": (104, 100, 54), "asphalt": (100, 98, 98), "tram": (92, 92, 54), "walk": (132, 122, 112), "cobble": (152, 134, 118), "yard_concrete": (122, 104, 88),
+CAL = {"grass": (104, 100, 54), "asphalt": (100, 98, 98), "tram": (92, 92, 54), "walk": (132, 122, 112), "cobble": (122, 112, 102), "yard_concrete": (122, 104, 88),
        "ballast": (112, 96, 82), "garden": (96, 84, 52), "soil": (82, 62, 46), "path": (128, 108, 84), "field": (150, 128, 84), "tree_belt": (84, 86, 60),
        "paint": (214, 210, 200), "rail": (60, 56, 54), "kerb": (150, 146, 140)}
 # Crowns: tone -> sRGB of the leaf colour when the sampled one is not usable (conifers and bare crowns), and a crown shape.
 TONES = {"conifer": (46, 66, 40), "bare": (104, 88, 70), "dark": (66, 74, 44), "red": (150, 64, 40), "ochre": (176, 134, 48), "gold": (196, 160, 52)}
 
 
-GROUND_MATERIALS = {"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"}
-AVENUE_MATERIALS = {"asphalt", "tram", "walk"}
 
 
 def check_materials(objects):
@@ -316,11 +329,8 @@ def check_materials(objects):
             raise RuntimeError(f"ground {o['id']}: material '{o['material']}' has no flat colour (one of {sorted(GROUND_MATERIALS)})")
         if o["kind"] == "avenue_part" and o["material"] not in AVENUE_MATERIALS:
             raise RuntimeError(f"avenue part {o['id']}: material '{o['material']}' has no flat colour (one of {sorted(AVENUE_MATERIALS)})")
-        if o["kind"] == "canopy_group" and o.get("tone") not in PALETTES_KEYS:
-            raise RuntimeError(f"canopy group {o['id']}: tone '{o.get('tone')}' has no palette (one of {sorted(PALETTES_KEYS)})")
-
-
-PALETTES_KEYS = ("scrub", "mixed", "ochre", "far")
+        if o["kind"] == "canopy_group" and o.get("tone") not in PALETTES:
+            raise RuntimeError(f"canopy group {o['id']}: tone '{o.get('tone')}' has no palette (one of {sorted(PALETTES)})")
 
 
 def build_parent():
@@ -328,7 +338,7 @@ def build_parent():
     if eal.does_asset_exist(path):
         eal.delete_asset(path)
     mat = assets.create_asset("M_TownFlat", DIR, unreal.Material, unreal.MaterialFactoryNew())
-    level_rig.setp(mat, two_sided=True)
+    level_rig.setp(mat, two_sided=True, used_with_nanite=True)
     col = mel.create_material_expression(mat, unreal.MaterialExpressionVectorParameter, -400, 0)
     level_rig.setp(col, parameter_name="Color", default_value=unreal.LinearColor(0.2, 0.2, 0.2, 1.0))
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
@@ -338,6 +348,64 @@ def build_parent():
     mel.recompile_material(mat)
     eal.save_loaded_asset(mat)
     return mat
+
+
+class Surf:
+    """The scene's textured surfaces (town_edge_surfaces.py): the master, the sets and one instance per set and tint, with the calibration
+    (tint = the target's lit colour as albedo / the set's mean) applied in one place."""
+    WALL = {"plaster": "LimeRender", "ochre": "LimeRender", "green_grey": "LimeRender", "concrete": "LimeRender", "brick": "FiredBrick", "timber": "ProfileSheet",
+            "zinc": "ProfileSheet", "glass": "LimeRender"}
+    ROOF = {"tile": "ClayTile", "slate": "ClayTile", "zinc": "ProfileSheet", "bitumen": "LimeRender", "glass": "LimeRender"}
+    # CC0 sets (ambientCG ids in town_edge_ground.SETS) and the metres one tile covers
+    GROUND_TILE = {"grass": 3.0, "asphalt": 2.4, "walk": 3.0, "cobble": 2.4, "ballast": 2.0}
+
+    def __init__(self):
+        SF.import_common()
+        self.cc0 = {k: SF.cc0_set(k) for k in ("grass", "litter", "soil", "gravel", "stubble", "path", "mud", "cobble", "asphalt", "walk", "ballast")}
+        self.r21 = {k: SF.r21(k) for k in ("LimeRender", "FiredBrick", "ClayTile", "ProfileSheet")}
+        self.facade_tex = (SF.import_texture(os.path.join(SF.GROUND_OUT, "facade.png"), "T_TownFacade_BC", "colour"),
+                           SF.import_texture(os.path.join(SF.GROUND_OUT, "flat_n.png"), "T_TownFlat_N", "normal"))
+        self.master = SF.build_surface_master(self.cc0["grass"])
+        self.splat_master = SF.build_splat_master(self.cc0)
+
+    def wall(self, kind, srgb, lift=1.0, rough=0.9):
+        st = self.WALL[kind]
+        t = SF.tint_for("r21_" + st, [min(255, c * lift) for c in srgb])
+        return SF.surf_instance(self.master, "W_" + st, self.r21[st], 4.0, t, rough=rough, vary=0.14)
+
+    def roof(self, kind, srgb, rough=0.75, lift=1.0):
+        """`lift` < 1 where the sampled slope was lit more than the horizontal ground the calibration assumes (the church's pale slate)."""
+        st = self.ROOF[kind]
+        t = SF.tint_for("r21_" + st, [c * lift for c in srgb])
+        return SF.surf_instance(self.master, "R_" + st, self.r21[st], 4.0, t, rough=rough, vary=0.16)
+
+    def ground(self, key, srgb, rough=0.9, vary=0.18):
+        t = SF.tint_for(key, srgb)
+        return SF.surf_instance(self.master, "G_" + key, self.cc0[key], self.GROUND_TILE[key], t, rough=rough, vary=vary)
+
+    def facade(self, srgb):
+        t = SF.tint_for("facade", srgb)
+        return SF.surf_instance(self.master, "F", self.facade_tex, 12.0, t, rough=0.85, vary=0.10)
+
+    def splat(self, targets):
+        """The open ground: one instance of M_TownSplat with a tint per class (calibrated against the target colours in `targets`)."""
+        path = f"{SF.DIR}/MI/MIS_Ground"
+        if eal.does_asset_exist(path):
+            eal.delete_asset(path)
+        mic = assets.create_asset("MIS_Ground", f"{SF.DIR}/MI", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        mic.set_editor_property("parent", self.splat_master)
+        for key, srgb in targets.items():
+            base = "grass" if key == "dry" else key
+            t = SF.tint_for(base, srgb)
+            mel.set_material_instance_vector_parameter_value(mic, "Tint_" + key, unreal.LinearColor(*t, 1.0))
+        mel.update_material_instance(mic)
+        eal.save_loaded_asset(mic)
+        return mic
+
+
+# Lit values of the open ground classes read from the target's clean patches (sRGB), calibrated through the set means (Surf.splat)
+SPLAT_TARGET = {"grass": (104, 100, 56), "dry": (130, 112, 66), "litter": (122, 96, 56), "soil": (86, 66, 48), "gravel": (128, 114, 100), "stubble": (150, 128, 84),
+                "path": (130, 110, 86), "mud": (92, 78, 58)}
 
 
 _mics = {}
@@ -365,10 +433,11 @@ OBJ_DIR = os.path.join(os.path.dirname(HERE), "..", "Saved", "TownEdge", "obj")
 
 def write_obj(name, slots):
     """One OBJ per object, in sim centimetres: the engine's OBJ import maps (x, y, z) to (x, -y, z), which is the project's sim-to-world
-    convention (ContentionCoords). One material group per slot; one UV (the stand-ins are flat colour). Faces are fans of convex polygons."""
+    convention (ContentionCoords). One material group per slot; one UV per vertex, in metres in the face's own plane (face_uv). Faces are fans of
+    convex polygons."""
     os.makedirs(OBJ_DIR, exist_ok=True)
     path = os.path.normpath(os.path.join(OBJ_DIR, f"{name}.obj"))
-    lines = [f"o {name}", "vt 0 0"]
+    lines = [f"o {name}"]
     n = 0
     for slot, polys in slots.items():
         lines.append(f"usemtl {slot}")
@@ -376,14 +445,32 @@ def write_obj(name, slots):
             if len(poly) < 3:
                 continue
             base = n
+            nrm = newell(poly)
             for p in poly:
                 lines.append(f"v {p[0] * 100.0:.2f} {p[1] * 100.0:.2f} {p[2] * 100.0:.2f}")
+                u, v = face_uv(p, nrm)
+                lines.append(f"vt {u:.4f} {v:.4f}")
                 n += 1
             for k in range(1, len(poly) - 1):
-                lines.append(f"f {base + 1}/1 {base + k + 1}/1 {base + k + 2}/1")
+                lines.append(f"f {base + 1}/{base + 1} {base + k + 1}/{base + k + 1} {base + k + 2}/{base + k + 2}")
     with open(path, "w", encoding="ascii") as f:
         f.write("\n".join(lines) + "\n")
     return path
+
+
+def face_uv(p, nrm):
+    """UV in metres from a face's own plane: u along the horizontal tangent (x for a floor, along the wall for a wall), v up the slope (the
+    ground's y for a floor, height for a wall, up-slope for a roof). One rule for every face, so a set's scale is the same on every surface."""
+    ln = math.sqrt(dot(nrm, nrm)) or 1.0
+    n = (nrm[0] / ln, nrm[1] / ln, nrm[2] / ln)
+    if abs(n[2]) > 0.98:
+        t = (1.0, 0.0, 0.0)
+    else:
+        t = cross((0.0, 0.0, 1.0), n)
+        lt = math.hypot(t[0], t[1]) or 1.0
+        t = (t[0] / lt, t[1] / lt, 0.0)
+    s = cross(n, t)
+    return dot(p, t), dot(p, s)
 
 
 def import_objs(paths):
@@ -470,52 +557,23 @@ def build_object(o, parent, ctx):
     kind = o["kind"]
     oid = o["id"]
     mat = lambda srgb: material_for(parent, albedo(srgb))
+    S = ctx["S"]
     if kind == "building":
-        fr = Frame(o["quad_world"])
-        z_foot = 0.0
-        if oid == "church_tower":
-            # the tower stands in the facade: it starts a metre below the nave's eave, so its lower part is the nave's own wall and only the part above is the tower
-            z_foot = ctx["by_id"]["church_nave"]["eave"] - 1.0
-        eave, ridge = o["eave"], o["ridge"]
-        walls = box_faces(fr, fr.lu / 2, fr.lw / 2, z_foot, eave)
-        roof = roof_faces(fr, o["roof"], eave, ridge, along=o.get("ridge_along", "long"))
-        slots = {"wall": walls, "roof": roof}
-        if o["roof"] in ("hip", "gable") and o["storeys"] >= 2 and oid != "church_nave":
-            slots["chimney"] = chimney_faces(fr, eave, ridge, o.get("ridge_along", "long"), rng_for(oid))
-        if oid == "church_nave":
-            slots["wall"] = slots["wall"] + steps_faces(fr)
-        mats = [mat(o["wall_srgb"]), mat(o["roof_srgb"])]
-        if "chimney" in slots:
-            mats.append(mat([128, 70, 52]))
-        return slots, mats
+        return building(o, ctx, S)
     if kind == "shop":
-        f0, f1 = o["front"]
-        d = (f1[0] - f0[0], f1[1] - f0[1])
-        length = math.hypot(*d)
-        u = (d[0] / length, d[1] / length)
-        n = (-u[1], u[0])       # to the left of the frontage line: away from the square
-        if n[1] < 0:
-            n = (-n[0], -n[1])
-        depth = o["depth"]
-        quad = [f0, f1, (f1[0] + n[0] * depth, f1[1] + n[1] * depth), (f0[0] + n[0] * depth, f0[1] + n[1] * depth)]
-        fr = Frame(quad)
-        h = o["height"]
-        # a low gable parallel to the frontage (ridge along the long side), so the bays step down the row with a pitched roof each
-        return {"wall": box_faces(fr, fr.lu / 2, fr.lw / 2, 0.0, h), "roof": roof_faces(fr, "gable", h, h + 1.6, 0.25, "long" if fr.lu >= fr.lw else "short")}, \
-            [mat(o["wall_srgb"]), mat(o["roof_srgb"])]
+        return shop_row(o, ctx, S)
     if kind == "spire":
         tower = ctx["by_id"][o["tower"]]
         fr = Frame(tower["quad_world"])
         top = tower["eave"] + 0.45
         r = min(fr.lu, fr.lw) / 2 * 1.0
-        return {"roof": cylinder(fr.centre[0], fr.centre[1], top, top + o["height"], r * 1.08, 0.0, 8)}, [mat(o["roof_srgb"])]
+        # a tall octagonal spire (eight slate faces), the foot a little wider than the tower's roof, so the tower reads with a spire and not a cone
+        return {"roof": cylinder(fr.centre[0], fr.centre[1], top, top + o["height"], r * 1.08, 0.0, 8)}, [S.roof("slate", o["roof_srgb"], rough=0.55)]
     if kind == "stack":
         bx, by = o["base_world"]
         h = o["height"]
-        plume = []
-        for k in range(4):      # cosmetic smoke, drifting to the left of the picture (the target shows it blown to image left)
-            plume += blob(bx - 2.2 * (k + 1), by + 0.4 * k, h + 1.2 + 1.3 * k, 0.9 + 0.5 * k, 0.9 + 0.5 * k, 0.8 + 0.4 * k, 7, 4)
-        return {"wall": cylinder(bx, by, 0.0, h, o["diameter"] / 2 + 0.15, o["diameter"] / 2 - 0.1, 10), "plume": plume}, [mat(o["srgb"]), mat([150, 148, 146])]
+        # the chimney only: the plume is cosmetic dressing and is built by line_props (an untagged actor), so the register object is the chimney's own shape
+        return {"wall": cylinder(bx, by, 0.0, h, o["diameter"] / 2 + 0.15, o["diameter"] / 2 - 0.1, 10)}, [mat(o["srgb"])]
     if kind == "tree":
         rng = rng_for(oid)
         bx, by = o["base_world"]
@@ -532,7 +590,7 @@ def build_object(o, parent, ctx):
         if oid.startswith("t_sq_"):
             island = prism([(bx - 2.5, by - 2.5), (bx + 2.5, by - 2.5), (bx + 2.5, by + 2.5), (bx - 2.5, by + 2.5)], 0.0, 0.25)
             slots["island"] = island
-            mats.append(mat([95, 85, 55]))
+            mats.append(ctx["S"].ground("grass", (98, 94, 52)))
         return slots, mats
     if kind == "person":
         bx, by = o["base_world"]
@@ -541,9 +599,9 @@ def build_object(o, parent, ctx):
     if kind == "vehicle":
         return vehicle(o, mat)
     if kind == "avenue_part":
-        return avenue_part(o, mat)
+        return avenue_part(o, mat, ctx)
     if kind == "rail":
-        return rail_bank(o, mat)
+        return rail_bank(o, mat, ctx)
     if kind == "mass":
         return mass(o, mat, ctx)
     if kind == "canopy_group":
@@ -551,6 +609,266 @@ def build_object(o, parent, ctx):
     if kind == "ground":
         return ground_poly(o, mat, ctx)
     raise RuntimeError(f"no builder for kind {kind} (object {oid})")
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Building form (#731): walls with real openings. An opening is a recess: a dark back face 0.28 m behind the wall plane and four reveals, so the
+# wall's own light and shadow draw the window at this camera (distance-read.md: 1 m and larger openings are geometry, not texture).
+
+OPEN_DEPTH = 0.28
+
+
+def panel_quads(P0, d, out, L, z0, z1, openings):
+    """The wall plane of one side as quads with holes. P0 start point (x, y), d unit direction along the side, out unit outward normal, L length,
+    z0..z1 height range, openings [(s0, s1, oz0, oz1)]. Returns (wall quads at the plane, [back quad, reveals] per opening as a flat list)."""
+    def pt(s, z, dep=0.0):
+        return (P0[0] + d[0] * s - out[0] * dep, P0[1] + d[1] * s - out[1] * dep, z)
+    zs = sorted({z0, z1} | {o[2] for o in openings} | {o[3] for o in openings})
+    wall = []
+    for za, zb in zip(zs, zs[1:]):
+        if zb - za < 1e-4:
+            continue
+        cover = sorted((o for o in openings if o[2] <= za + 1e-6 and o[3] >= zb - 1e-6), key=lambda o: o[0])
+        pos = 0.0
+        for o in cover:
+            if o[0] > pos + 1e-4:
+                wall.append([pt(pos, za), pt(o[0], za), pt(o[0], zb), pt(pos, zb)])
+            pos = max(pos, o[1])
+        if pos < L - 1e-4:
+            wall.append([pt(pos, za), pt(L, za), pt(L, zb), pt(pos, zb)])
+    holes = []
+    for s0, s1, oz0, oz1 in openings:
+        holes.append([pt(s0, oz0, OPEN_DEPTH), pt(s1, oz0, OPEN_DEPTH), pt(s1, oz1, OPEN_DEPTH), pt(s0, oz1, OPEN_DEPTH)])          # the back of the recess
+        holes.append([pt(s0, oz0), pt(s0, oz0, OPEN_DEPTH), pt(s0, oz1, OPEN_DEPTH), pt(s0, oz1)])                                      # left reveal
+        holes.append([pt(s1, oz0), pt(s1, oz0, OPEN_DEPTH), pt(s1, oz1, OPEN_DEPTH), pt(s1, oz1)])                                      # right
+        holes.append([pt(s0, oz1), pt(s1, oz1), pt(s1, oz1, OPEN_DEPTH), pt(s0, oz1, OPEN_DEPTH)])                                      # lintel soffit
+        holes.append([pt(s0, oz0), pt(s1, oz0), pt(s1, oz0, OPEN_DEPTH), pt(s0, oz0, OPEN_DEPTH)])                                      # sill
+    return wall, holes
+
+
+def sides_of(fr):
+    """The four sides of an oriented rectangle: (P0, d, out, L, name) with name 'u+', 'w+', 'u-', 'w-' for the side on that end of the frame."""
+    hu, hw = fr.lu / 2, fr.lw / 2
+    cs = [fr.p(-hu, -hw, 0), fr.p(hu, -hw, 0), fr.p(hu, hw, 0), fr.p(-hu, hw, 0)]
+    names = ["w-", "u+", "w+", "u-"]
+    out = []
+    for k in range(4):
+        a, b = cs[k], cs[(k + 1) % 4]
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        d = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        o = (mid[0] - fr.centre[0], mid[1] - fr.centre[1])
+        ol = math.hypot(*o)
+        out.append(((a[0], a[1]), d, (o[0] / ol, o[1] / ol), L, names[k]))
+    return out
+
+
+def window_rows(L, eave, floors, rng, door_bay=None, w=1.05, h=1.45, sill=0.95, pitch=3.1):
+    """Openings [(s0, s1, z0, z1)] of a wall: floors rows of windows on a regular bay grid; `door_bay` (an index) makes the ground-floor bay a door."""
+    n = max(0, int(round((L - 1.4) / pitch)))
+    fh = eave / floors
+    ops = []
+    for i in range(floors):
+        for j in range(n):
+            c = (j + 0.5) * L / n
+            if i == 0 and door_bay is not None and j == door_bay:
+                ops.append((c - 0.55, c + 0.55, 0.0, 2.15))
+            else:
+                z0 = i * fh + sill + (0.08 if i == 0 else 0.0)
+                ops.append((c - w / 2, c + w / 2, z0, z0 + h))
+    return ops
+
+
+DARK_ROOM, SKY_GLASS = (62, 66, 72), (116, 126, 138)       # lit values of a window pane in the target: a mid grey-blue, never black (mid p5 of the target is 0.03)
+
+
+def box_walls(fr, z0, z1, rng, ops_for, sky_share=0.28):
+    """The four walls of a box with openings: ops_for(name, L, out) -> [(s0, s1, oz0, oz1)] per side. Returns slots wall, open_a (dark rooms),
+    open_b (sky in the glass; `sky_share` of the openings)."""
+    slots = {"wall": [], "open_a": [], "open_b": []}
+    for P0, d, out, L, name in sides_of(fr):
+        ops = ops_for(name, L, out)
+        wall, holes = panel_quads(P0, d, out, L, z0, z1, ops)
+        slots["wall"] += wall
+        for k in range(0, len(holes), 5):
+            slots["open_b" if rng.random() < sky_share else "open_a"] += holes[k:k + 5]
+    return slots
+
+
+def string_courses(fr, eave, floors):
+    """A pale band 0.24 m tall standing 6 cm off the wall at each floor line (not at the ground or the eave)."""
+    out = []
+    fh = eave / floors
+    for P0, d, o, L, _n in sides_of(fr):
+        for i in range(1, floors):
+            out += wall_strip_quad(P0, d, o, L, i * fh - 0.12, i * fh + 0.12, 0.06)
+    return out
+
+
+def wall_strip_quad(P0, d, out, L, z0, z1, proud):
+    """A thin band standing `proud` m off a wall (a string course): front face and top and bottom returns."""
+    a = (P0[0] + out[0] * proud, P0[1] + out[1] * proud)
+    b = (P0[0] + d[0] * L + out[0] * proud, P0[1] + d[1] * L + out[1] * proud)
+    p0 = (P0[0], P0[1])
+    p1 = (P0[0] + d[0] * L, P0[1] + d[1] * L)
+    return [[(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)],
+            [(p0[0], p0[1], z1), (p1[0], p1[1], z1), (b[0], b[1], z1), (a[0], a[1], z1)]]
+
+
+def split_gable(faces):
+    """A roof's faces into (pitched faces, vertical gable ends): the ends are wall, not roof."""
+    roof, ends = [], []
+    for f in faces:
+        n = newell(f)
+        ln = math.sqrt(dot(n, n)) or 1.0
+        (ends if abs(n[2]) / ln < 0.2 else roof).append(f)
+    return roof, ends
+
+
+def lighter(rgb, k=1.12):
+    return tuple(min(255, int(c * k)) for c in rgb)
+
+
+def finish_slots(slots, mats_for, ctx):
+    """Drop the empty slots and return (slots, materials) in the same order. `mats_for` maps slot name -> material."""
+    names = [k for k, v in slots.items() if v]
+    return {k: slots[k] for k in names}, [mats_for[k] for k in names]
+
+
+def building(o, ctx, S):
+    oid, fr = o["id"], Frame(o["quad_world"])
+    eave, ridge = o["eave"], o["ridge"]
+    rng = rng_for(oid)
+    flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
+    m = {"wall": S.wall(o["wall"], o["wall_srgb"]), "roof": S.roof(o["roof_material"], o["roof_srgb"], lift=0.8 if oid == "church_nave" else 1.0), "open_a": flat(DARK_ROOM), "open_b": flat(SKY_GLASS),
+         "band": S.wall(o["wall"], o["wall_srgb"], 1.15), "chimney": S.wall("brick", (150, 88, 66))}
+    if oid == "church_tower":
+        return church_tower(o, ctx, S, fr, rng, m)
+    if oid == "church_nave":
+        return church_nave(o, ctx, S, fr, rng, m)
+    if o["roof"] == "flat" and o["storeys"] >= 3:
+        # a block of flats seen from far: plain box, the window banding is the facade texture
+        slots = {"wall": box_faces(fr, fr.lu / 2, fr.lw / 2, 0.0, eave), "roof": roof_faces(fr, "flat", eave, ridge)}
+        m["wall"] = S.facade(o["wall_srgb"])
+        return finish_slots(slots, m, ctx)
+    floors = max(1, int(round(eave / 3.0))) if eave >= 4.2 else 1
+    if oid.startswith("hall"):
+        pitch = 9.0
+
+        def ops(name, L, out):
+            n = max(1, int(round(L / pitch)))
+            res = []
+            for j in range(n):          # tall sliding doors at the foot, a row of high windows under the eave
+                c = (j + 0.5) * L / n
+                res.append((c - 1.5, c + 1.5, 0.0, 3.3))
+                res.append((c - 3.0, c - 1.9, eave - 1.7, eave - 0.6))
+                res.append((c + 1.9, c + 3.0, eave - 1.7, eave - 0.6))
+            return res if out[1] < 0.4 or name in ("u-", "w-") else []
+        slots = box_walls(fr, 0.0, eave, rng, ops, 0.2)
+    elif eave < 3.8:
+        def ops(name, L, out):      # a shed: one door on the side that faces the camera
+            return [(L / 2 - 0.5, L / 2 + 0.5, 0.0, min(1.95, eave - 0.25))] if out[1] < -0.3 and L > 1.8 else []
+        slots = box_walls(fr, 0.0, eave, rng, ops, 0.0)
+    else:
+        long_axis = "w" if fr.lu >= fr.lw else "u"
+
+        def ops(name, L, out):
+            n_bays = max(0, int(round((L - 1.4) / 3.1)))
+            door = n_bays // 2 if (name[0] == long_axis and out[1] < -0.2 and n_bays > 0) else None
+            return window_rows(L, eave, floors, rng, door_bay=door)
+        slots = box_walls(fr, 0.0, eave, rng, ops)
+        slots["band"] = string_courses(fr, eave, floors)
+    roof, ends = split_gable(roof_faces(fr, o["roof"], eave, ridge, along=o.get("ridge_along", "long")))
+    slots["wall"] += ends
+    slots["roof"] = roof
+    if o["roof"] in ("hip", "gable") and o["storeys"] >= 2:
+        slots["chimney"] = chimney_faces(fr, eave, ridge, o.get("ridge_along", "long"), rng)
+    return finish_slots(slots, m, ctx)
+
+
+def church_nave(o, ctx, S, fr, rng, m):
+    eave, ridge = o["eave"], o["ridge"]
+
+    def ops(name, L, out):
+        if name == "w-":            # the facade: portal and a round window above it (the facade is the short side, and has the steps)
+            return [(L / 2 - 1.2, L / 2 + 1.2, 0.0, 3.9), (L / 2 - 0.85, L / 2 + 0.85, 6.3, 8.0)]
+        if name == "w+":
+            return []
+        n = max(1, int(round((L - 3.0) / 4.3)))
+        return [((j + 0.5) * L / n - 0.6, (j + 0.5) * L / n + 0.6, 2.7, 6.9) for j in range(n)]       # tall lancet windows, one per bay
+    slots = box_walls(fr, 0.0, eave, rng, ops, 0.4)
+    roof, ends = split_gable(roof_faces(fr, "gable", eave, ridge, 0.4, o.get("ridge_along", "long")))
+    slots["wall"] += ends + steps_faces(fr)
+    slots["roof"] = roof
+    m["roof"] = S.roof("slate", o["roof_srgb"], rough=0.55, lift=0.7)       # the sampled slope is lit more than the horizontal ground the calibration assumes
+    return finish_slots(slots, m, ctx)
+
+
+def church_tower(o, ctx, S, fr, rng, m):
+    eave = o["eave"]
+    z_foot = ctx["by_id"]["church_nave"]["eave"] - 1.0
+
+    def ops(name, L, out):
+        # belfry: two tall louvred openings per side near the top, a small window below them, and a clock-sized dark disc (a square) in the middle
+        belfry = [(L * 0.28 - 0.6, L * 0.28 + 0.6, eave - 5.6, eave - 1.9), (L * 0.72 - 0.6, L * 0.72 + 0.6, eave - 5.6, eave - 1.9)]
+        return belfry + [(L / 2 - 0.4, L / 2 + 0.4, z_foot + 3.0, z_foot + 4.3)]
+    slots = box_walls(fr, z_foot, eave, rng, ops, 0.5)
+    slots["roof"] = roof_faces(fr, "flat", eave, o["ridge"])
+    slots["band"] = []
+    for P0, d, out, L, _n in sides_of(fr):
+        slots["band"] += wall_strip_quad(P0, d, out, L, eave - 0.9, eave - 0.6, 0.1)
+    m["roof"] = S.roof("slate", o["roof_srgb"], rough=0.55)
+    return finish_slots(slots, m, ctx)
+
+
+def shop_row(o, ctx, S):
+    """A shopfront run (#731): bays of 7-11 m along the frontage, each its own height, colour and low pitched roof, dark shopfront openings on the
+    ground floor under a fascia band, upper windows where the bay is two storeys. The row faces the square."""
+    f0, f1 = o["front"]
+    d = (f1[0] - f0[0], f1[1] - f0[1])
+    length = math.hypot(*d)
+    u = (d[0] / length, d[1] / length)
+    n = (-u[1], u[0])
+    if n[1] < 0:
+        n = (-n[0], -n[1])
+    depth = o["depth"]
+    rng = rng_for(o["id"])
+    flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
+    bays = max(1, int(round(length / 9.5)))
+    slots, mats = {"open_a": [], "open_b": [], "band": [], "roof": []}, {"open_a": flat(DARK_ROOM), "open_b": flat(SKY_GLASS), "roof": S.roof("zinc", o["roof_srgb"])}
+    mats["band"] = S.wall("plaster", lighter(o["wall_srgb"], 0.85))
+    for k in range(bays):
+        a, b = k / bays, (k + 1) / bays
+        p0 = (f0[0] + d[0] * a, f0[1] + d[1] * a)
+        p1 = (f0[0] + d[0] * b, f0[1] + d[1] * b)
+        h = o["height"] + rng.uniform(-0.7, 0.9)
+        quad = [p0, p1, (p1[0] + n[0] * depth, p1[1] + n[1] * depth), (p0[0] + n[0] * depth, p0[1] + n[1] * depth)]
+        fr = Frame(quad)
+        base = rng.choice([(206, 188, 156), (186, 182, 172), (198, 176, 136), (190, 180, 150), (176, 160, 136), (170, 150, 122)])
+        tint = [min(255, int(c * rng.uniform(0.9, 1.08))) for c in base]
+        key = f"wall_{k}"
+        mats[key] = S.wall("plaster", tint)
+
+        def ops(name, L, out, h=h):
+            if out[0] * n[0] + out[1] * n[1] > -0.5:        # only the frontage, the side that faces the square (away from the depth direction n)
+                return []
+            res = [(0.7, L - 0.7, 0.35, 2.85)]                               # the shopfront: one wide dark opening
+            if h > 5.2:
+                for j in range(max(1, int(L // 2.8))):
+                    c = (j + 0.5) * L / max(1, int(L // 2.8))
+                    res.append((c - 0.55, c + 0.55, 3.6, 5.0))
+            return res
+        w = box_walls(fr, 0.0, h, rng, ops, 0.3)
+        slots[key] = w["wall"]
+        slots["open_a"] += w["open_a"]
+        slots["open_b"] += w["open_b"]
+        for P0, dd, out, L, name in sides_of(fr):
+            if out[0] * n[0] + out[1] * n[1] < -0.5:
+                slots["band"] += wall_strip_quad(P0, dd, out, L, 2.95, 3.55, 0.18)
+        roof, ends = split_gable(roof_faces(fr, "gable", h, h + 1.5, 0.3, "long" if fr.lu >= fr.lw else "short"))
+        slots[key] += ends
+        slots["roof"] += roof
+    return finish_slots(slots, mats, ctx)
 
 
 def chimney_faces(fr, eave, ridge, along, rng):
@@ -609,7 +927,7 @@ def vehicle(o, mat):
     return {"body": box_faces(fr, 2.15, 0.875, 0.25, 0.95) + box_faces(cab, 1.1, 0.8, 0.95, 1.45)}, [body_c]
 
 
-def avenue_part(o, mat):
+def avenue_part(o, mat, ctx):
     pts = o["world"]
     n = len(pts) // 2
     left, right = pts[:n], pts[n:][::-1]
@@ -653,7 +971,9 @@ def avenue_part(o, mat):
     low = 0.0
     side = wall_strip([(p[0], p[1]) for p in left], low, z, -1) + wall_strip([(p[0], p[1]) for p in right], low, z, 1)
     slots = {"top": faces, "side": side}
-    mats = [mat(CAL[{"asphalt": "asphalt", "tram": "tram", "walk": "walk"}[material]]), mat(CAL["kerb"])]
+    S = ctx["S"]
+    top = {"asphalt": lambda: S.ground("asphalt", CAL["asphalt"]), "walk": lambda: S.ground("walk", CAL["walk"]), "tram": lambda: S.ground("grass", CAL["tram"], vary=0.3)}[material]()
+    mats = [top, S.ground("walk", CAL["kerb"])]
     for k in marks:
         if newell(k)[2] < 0:
             k.reverse()
@@ -666,7 +986,7 @@ def avenue_part(o, mat):
     return slots, mats
 
 
-def rail_bank(o, mat):
+def rail_bank(o, mat, ctx):
     centre = o["centre"]
     # trapezoid: 3.6 m on top, 6 m at the foot, 0.6 m high
     def offset(d):
@@ -686,7 +1006,7 @@ def rail_bank(o, mat):
             if newell(q)[2] < 0:
                 q.reverse()
             faces.append(q)
-    return {"bank": faces}, [mat(CAL["ballast"])]
+    return {"bank": faces}, [ctx["S"].ground("ballast", CAL["ballast"])]
 
 
 def ground_poly(o, mat, ctx):
@@ -701,10 +1021,30 @@ def ground_poly(o, mat, ctx):
     if material == "tree_belt":       # a hedge row of low overlapping lobes along the belt, not a flat plate
         return {"crown": belt_faces(o, xy, ctx["cam"])}, [mat(CAL["tree_belt"])]
     slots = {"top": flat_polygon(xy, z, True)}
-    mats = [mat(CAL[{"garden": "grass"}.get(material, material)])]
+    S = ctx["S"]
+    mats = [S.ground("cobble", CAL["cobble"], rough=0.8, vary=0.26) if material == "cobble" else mat(CAL[{"garden": "grass"}.get(material, material)])]
+    if material == "cobble":
+        # a kerb band round the square: a raised pale strip 0.45 m wide and 0.15 m proud of the setts, with its face
+        cx = sum(p[0] for p in xy) / len(xy)
+        cy = sum(p[1] for p in xy) / len(xy)
+        top, side = [], []
+        for i in range(len(xy)):
+            a, b = xy[i], xy[(i + 1) % len(xy)]
+            ln = math.hypot(b[0] - a[0], b[1] - a[1]) or 1.0
+            nx, ny = -(b[1] - a[1]) / ln, (b[0] - a[0]) / ln
+            if nx * (cx - a[0]) + ny * (cy - a[1]) < 0:
+                nx, ny = -nx, -ny
+            q = [(a[0], a[1], z + 0.15), (b[0], b[1], z + 0.15), (b[0] + nx * 0.45, b[1] + ny * 0.45, z + 0.15), (a[0] + nx * 0.45, a[1] + ny * 0.45, z + 0.15)]
+            if newell(q)[2] < 0:
+                q.reverse()
+            top.append(q)
+            side.append([(a[0], a[1], z), (b[0], b[1], z), (b[0], b[1], z + 0.15), (a[0], a[1], z + 0.15)])
+        slots["kerb"] = top
+        slots["kerb_face"] = side
+        mats += [S.ground("walk", CAL["kerb"]), S.ground("walk", CAL["kerb"], rough=0.9)]
     if o["id"] == "zebra":
         # the crossing: asphalt under ten white bars across the carriageways (the registered quad's long sides are the bars' direction)
-        mats = [mat(CAL["asphalt"])]
+        mats = [S.ground("asphalt", CAL["asphalt"])]
         p0, p1, p2, p3 = xy[:4]
         bars = []
         for k in range(10):
@@ -764,11 +1104,12 @@ def belt_faces(o, xy, cam):
     """A tree belt or the hills of the horizon: overlapping low lobes along the registered outline, each as tall as its column of the outline."""
     rng = rng_for(o["id"])
     faces = []
-    for g, top, w_px in columns(o, cam, rng, (30, 60), (-8, 0)):
+    for g, top, w_px in columns(o, cam, rng, (14, 30), (-10, 0)):
         dist = math.dist((g[0], g[1]), (cam.CAMERA["x"], cam.CAMERA["y"]))
         width = max(8.0, w_px * dist / cam.f)
         h = max(3.0, min(60.0, height_for_v(cam, g[0], g[1], top)))
-        faces += blob(g[0], g[1] + width * 0.3, 0.0, width * 0.6, width * 0.5, h, 7, 4)
+        width = max(width, h * 1.5)       # a treeline is broad lobes, not spikes
+        faces += blob(g[0], g[1] + width * 0.3, 0.0, width * 0.7, width * 0.5, h, 8, 4)
     return faces
 
 
@@ -784,7 +1125,7 @@ def far_house_set(rng, xy, spacing, cap, height):
         while y < max(ys) and n < cap:
             px, py = x + rng.uniform(-0.3, 0.3) * spacing, y + rng.uniform(-0.3, 0.3) * spacing
             if inside_poly((px, py), xy):
-                if rng.random() < 0.55:
+                if rng.random() < 0.6:
                     ang = math.radians(rng.choice([-6, 84, -6, 84, 14, 104]))
                     u = (math.cos(ang), math.sin(ang))
                     w = (-u[1], u[0])
@@ -793,11 +1134,11 @@ def far_house_set(rng, xy, spacing, cap, height):
                             (px + u[0] * lu / 2 + w[0] * lw / 2, py + u[1] * lu / 2 + w[1] * lw / 2), (px - u[0] * lu / 2 + w[0] * lw / 2, py - u[1] * lu / 2 + w[1] * lw / 2)]
                     fr = Frame(quad)
                     walls += box_faces(fr, fr.lu / 2, fr.lw / 2, 0.0, height * 0.6)
-                    colour = rng.choice([(150, 84, 62), (120, 108, 100), (140, 96, 70), (170, 150, 120), (104, 96, 94)])
+                    colour = rng.choice([(150, 84, 62), (158, 90, 66), (128, 70, 52), (140, 96, 70), (120, 66, 50), (118, 106, 98), (102, 92, 88)])
                     roofs.setdefault(colour, []).extend(roof_faces(fr, "gable", height * 0.6, height, 0.2))
                     n += 1
                 else:
-                    trees += crown_faces(rng, px, py, 2.0, rng.uniform(7, 11), rng.uniform(5, 8), 4, 0.7)
+                    trees += crown_faces(rng, px, py, 2.0, rng.uniform(8, 13), rng.uniform(6, 10), 4, 0.7)
             y += spacing
         x += spacing
     if n == 0:
@@ -808,7 +1149,7 @@ def far_house_set(rng, xy, spacing, cap, height):
     return walls, roofs, trees
 
 
-def scatter_houses(o, mat, ctx, spacing=26.0, cap=900):
+def scatter_houses(o, mat, ctx, spacing=17.0, cap=1500):
     rng = rng_for(o["id"])
     xy = [(p[0], p[1]) for p in o["world"]]
     wall, roofs, trees = far_house_set(rng, xy, spacing, cap, 7.0)
@@ -837,8 +1178,38 @@ def exclusions(ctx):
 
 
 # Leaf palettes for tree groups and the cap on how many lobes one group may add (the scene stays light).
-PALETTES = {"scrub": [(120, 98, 52), (150, 120, 56), (100, 92, 54), (172, 138, 60)], "mixed": [(176, 134, 48), (96, 104, 56), (150, 70, 40), (196, 160, 52), (70, 86, 48)],
-            "ochre": [(176, 134, 48), (196, 160, 52), (150, 100, 40)], "far": [(96, 96, 70)]}
+
+
+def poly_area(xy):
+    return sum(xy[i][0] * xy[(i + 1) % len(xy)][1] - xy[(i + 1) % len(xy)][0] * xy[i][1] for i in range(len(xy))) / 2.0
+
+
+def scatter_points(rng, xy, n, spacing, keep_out):
+    """n points inside a polygon, out of the keep-out polygons: in clumps (about half of them gather round a few centres) with a minimum gap of a
+    third of the spacing, so a group has thickets and clearings and no rows."""
+    xs, ys = [p[0] for p in xy], [p[1] for p in xy]
+    centres = []
+    for _ in range(200):
+        c = (rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)))
+        if inside_poly(c, xy):
+            centres.append(c)
+        if len(centres) >= max(2, n // 7):
+            break
+    pts = []
+    for _ in range(n * 12):
+        if len(pts) >= n:
+            break
+        if centres and rng.random() < 0.55:
+            c = rng.choice(centres)
+            p = (rng.gauss(c[0], spacing * 1.5), rng.gauss(c[1], spacing * 1.5))
+        else:
+            p = (rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys)))
+        if not inside_poly(p, xy) or any(inside_poly(p, k) for k in keep_out):
+            continue
+        if any(math.hypot(p[0] - q[0], p[1] - q[1]) < spacing * 0.34 for q in pts):
+            continue
+        pts.append(p)
+    return pts
 
 
 def canopy_group(o, mat, ctx):
@@ -854,35 +1225,27 @@ def canopy_group(o, mat, ctx):
     pal = PALETTES.get(o["tone"], PALETTES["mixed"])
     by_tone = {}
     cap = 500
-    n = 0
-    x = min(xs)
-    while x < max(xs) and n < cap:
-        y = min(ys)
-        while y < max(ys) and n < cap:
-            if rng.random() < o.get("density", 0.7) * (1.1 if scrub else 0.6):
-                px, py = x + rng.uniform(-0.4, 0.4) * spacing, y + rng.uniform(-0.4, 0.4) * spacing
-                if inside_poly((px, py), xy) and not any(inside_poly((px, py), k) for k in keep_out):
-                    if scrub:
-                        h, w = rng.uniform(1.6, 3.6), rng.uniform(2.4, 4.2)
-                        if rng.random() < 0.15:
-                            h, w = rng.uniform(5.5, 8.5), rng.uniform(4.0, 6.0)
-                    elif o["tone"] == "far":
-                        h, w = rng.uniform(9, 14), rng.uniform(18, 30)
-                    elif o["tone"] == "ochre":
-                        h, w = rng.uniform(4.5, 7.5), rng.uniform(3.5, 6.0)
-                    else:
-                        h, w = rng.uniform(7.0, 12.5), rng.uniform(5.5, 9.5)
-                    tone = pal[rng.randrange(len(pal))]
-                    f = by_tone.setdefault(tone, [])
-                    if h > 7.5 and not far and rng.random() < 0.18:
-                        f += conifer_faces(px, py, 0.4, h * 1.1, w * 0.7)
-                    else:
-                        f += crown_faces(rng, px, py, h * 0.3 if not far else 0.0, h, w, 4, 0.7)
-                        if not far:
-                            f += cylinder(px, py, 0.0, h * 0.4, 0.12 + 0.02 * w, 0.08, 5)
-                    n += 1
-            y += spacing
-        x += spacing
+    p_fill = o.get("density", 0.7) * (1.1 if scrub else 0.6)
+    n_target = min(cap, int(abs(poly_area(xy)) / (spacing * spacing) * p_fill))
+    for px, py in scatter_points(rng, xy, n_target, spacing, keep_out):
+        if scrub:
+            h, w = rng.uniform(1.6, 3.6), rng.uniform(2.4, 4.2)
+            if rng.random() < 0.15:
+                h, w = rng.uniform(5.5, 8.5), rng.uniform(4.0, 6.0)
+        elif o["tone"] == "far":
+            h, w = rng.uniform(9, 14), rng.uniform(18, 30)
+        elif o["tone"] == "ochre":
+            h, w = rng.uniform(4.5, 7.5), rng.uniform(3.5, 6.0)
+        else:
+            h, w = rng.lognormvariate(math.log(8.5), 0.3), rng.lognormvariate(math.log(7.0), 0.3)       # a size spread, not one tree repeated
+        tone = pal[rng.randrange(len(pal))]
+        f = by_tone.setdefault(tone, [])
+        if h > 7.5 and not far and rng.random() < 0.18:
+            f += conifer_faces(px, py, 0.4, h * 1.1, w * 0.7)
+        else:
+            f += crown_faces(rng, px, py, h * 0.3 if not far else 0.0, h, w, 4, 0.7)
+            if not far:
+                f += cylinder(px, py, 0.0, h * 0.4, 0.12 + 0.02 * w, 0.08, 5)
     slots = {f"crown_{i}": faces for i, (_t, faces) in enumerate(by_tone.items())}
     mats = [mat(t) for t in by_tone]
     if not slots:
@@ -895,21 +1258,211 @@ def mass(o, mat, ctx):
     the registered outline, each as tall as the outline's top edge says at its column (so the silhouette is the register's by construction)."""
     rng = rng_for(o["id"])
     if o["mass"] == "houses":
-        return scatter_houses(o, mat, ctx, spacing=26.0, cap=900)
+        return scatter_houses(o, mat, ctx)
     cam = ctx["cam"]
     faces_w = []
     fwd = (-math.sin(math.radians(cam.CAMERA["yaw_toward_minus_x"])), math.cos(math.radians(cam.CAMERA["yaw_toward_minus_x"])))
     right = (fwd[1], -fwd[0])
-    for g, top, w_px in columns(o, cam, rng, (55, 110), (0, 8)):
+    for g, top, w_px in columns(o, cam, rng, (26, 78), (3, 12)):
         width = w_px * 0.92 * math.dist((g[0], g[1]), (cam.CAMERA["x"], cam.CAMERA["y"])) / cam.f
         depth = 16.0
         rear = (g[0] + fwd[0] * depth, g[1] + fwd[1] * depth)
-        h = max(6.0, min(60.0, height_for_v(cam, rear[0], rear[1], top)))
+        h = max(6.0, min(60.0, height_for_v(cam, rear[0], rear[1], top) * rng.uniform(0.82, 1.02)))
         quad = [(g[0] - right[0] * width / 2, g[1] - right[1] * width / 2), (g[0] + right[0] * width / 2, g[1] + right[1] * width / 2),
                 (rear[0] + right[0] * width / 2, rear[1] + right[1] * width / 2), (rear[0] - right[0] * width / 2, rear[1] - right[1] * width / 2)]
         fr = Frame(quad)
         faces_w += box_faces(fr, fr.lu / 2, fr.lw / 2, 0.0, h)
-    return {"wall": faces_w}, [mat(o["srgb"])]
+    return {"wall": faces_w}, [ctx["S"].facade(o["srgb"])]
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Linear props, the rail line, the yard (#731): simple self-built pieces (rule #720), placed from the plan's lines. Not register objects: no tag,
+# so the id capture hides them (the match report scores the register, not the dressing).
+
+
+def seg_box(a, b, width, z0, z1):
+    """A box along the segment a-b (x, y), `width` m wide, from z0 to z1."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    ln = math.hypot(dx, dy) or 1.0
+    nx, ny = -dy / ln * width / 2, dx / ln * width / 2
+    quad = [(a[0] - nx, a[1] - ny), (b[0] - nx, b[1] - ny), (b[0] + nx, b[1] + ny), (a[0] + nx, a[1] + ny)]
+    fr = Frame(quad)
+    return box_faces(fr, fr.lu / 2, fr.lw / 2, z0, z1)
+
+
+def polyline_at(pts, step):
+    """Points every `step` metres along a polyline, each with the unit tangent."""
+    out = []
+    to_next = 0.0
+    for a, b in zip(pts, pts[1:]):
+        ln = math.hypot(b[0] - a[0], b[1] - a[1])
+        if ln < 1e-6:
+            continue
+        t = ((b[0] - a[0]) / ln, (b[1] - a[1]) / ln)
+        d = to_next
+        while d <= ln:
+            out.append(((a[0] + t[0] * d, a[1] + t[1] * d), t))
+            d += step
+        to_next = d - ln
+    return out
+
+
+def offset_line(pts, d):
+    out = []
+    for i, p in enumerate(pts):
+        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]
+        t = (b[0] - a[0], b[1] - a[1])
+        ln = math.hypot(*t) or 1.0
+        out.append((p[0] - t[1] / ln * d, p[1] + t[0] / ln * d))
+    return out
+
+
+def decimate(pts, step):
+    """Polyline points about `step` m apart (the avenue's own sections are 3 m)."""
+    out = [pts[0]]
+    for p in pts[1:]:
+        if math.hypot(p[0] - out[-1][0], p[1] - out[-1][1]) >= step:
+            out.append(p)
+    return out
+
+
+def wire_faces(a, b, z, sag, width=0.1):
+    """A catenary-ish wire between two points at height z: 4 straight pieces, the middle lower by `sag` (a ribbon `width` m wide)."""
+    faces = []
+    prev = None
+    for k in range(5):
+        t = k / 4.0
+        p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z - sag * 4 * t * (1 - t))
+        if prev is not None:
+            q = [(prev[0], prev[1], prev[2]), (p[0], p[1], p[2]), (p[0], p[1], p[2] + width), (prev[0], prev[1], prev[2] + width)]
+            faces.append(q)
+        prev = p
+    return faces
+
+
+def line_props(ctx, plan_objects):
+    """Returns [(name, slots, materials)]: tram poles and wires, street lamps, square lamps and benches, fences, the rail and sleepers, yard stacks."""
+    by = ctx["by_id"]
+    cam = ctx["cam"]
+    flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
+    out = []
+    tram = by["avenue_tram"]["world"]
+    n = len(tram) // 2
+    mid = [((tram[i][0] + tram[2 * n - 1 - i][0]) / 2, (tram[i][1] + tram[2 * n - 1 - i][1]) / 2) for i in range(n)]
+    mid = [p for p in mid if -45 <= p[1] <= 1100]
+    # tram poles on both sides of the reservation, every 34 m, 8.5 m high, a cross-arm; two contact wires over the two tracks; far poles are thicker so they read
+    poles, arms, wires = [], [], []
+    spans = polyline_at(mid, 34.0)
+    left_pts, right_pts = [], []
+    for (p, t) in spans:
+        w = (-t[1], t[0])
+        for side in (-1, 1):
+            c = (p[0] + w[0] * 3.9 * side, p[1] + w[1] * 3.9 * side)
+            dist = math.dist(c, (cam.CAMERA["x"], cam.CAMERA["y"]))
+            r = 0.1 + dist * 0.0002
+            poles += cylinder(c[0], c[1], 0.0, 8.5, r, r * 0.8, 5)
+            arms += seg_box((c[0], c[1]), (c[0] - w[0] * 3.1 * side, c[1] - w[1] * 3.1 * side), 0.08 + dist * 0.0002, 7.9, 8.05)
+        for off in (-2.0, 2.0):
+            (left_pts if off < 0 else right_pts).append((p[0] + w[0] * off, p[1] + w[1] * off))
+    for pts in (left_pts, right_pts):
+        for a, b in zip(pts, pts[1:]):
+            wires += wire_faces(a, b, 6.2, 0.45, 0.04 + math.dist(a, (cam.CAMERA["x"], cam.CAMERA["y"])) * 0.00012)
+    out.append(("prop_tram_line", {"poles": poles, "arms": arms, "wires": wires}, [flat((70, 66, 62)), flat((60, 58, 56)), flat((38, 36, 36))]))
+    # street lamps on the outer edge of both walks, every 42 m, offset half a span from the tram poles, 7 m with a short arm over the carriageway
+    lamps, heads = [], []
+    for key, side in (("avenue_walk_l", -1), ("avenue_walk_r", 1)):
+        pts = by[key]["world"]
+        m = len(pts) // 2
+        edge = (pts[:m] if side < 0 else pts[m:][::-1])
+        edge = [p for p in edge if -45 <= p[1] <= 700]
+        for (p, t) in polyline_at(edge, 42.0):
+            w = (-t[1], t[0])
+            q = (p[0] + w[0] * 0.6 * side, p[1] + w[1] * 0.6 * side)
+            lamps += cylinder(q[0], q[1], 0.0, 7.0, 0.1, 0.07, 5)
+            e = (q[0] - w[0] * 1.6 * side, q[1] - w[1] * 1.6 * side)
+            heads += seg_box((q[0], q[1]), e, 0.12, 6.9, 7.0) + seg_box((e[0] - 0.4 * t[0], e[1] - 0.4 * t[1]), (e[0] + 0.4 * t[0], e[1] + 0.4 * t[1]), 0.3, 6.8, 6.95)
+    out.append(("prop_street_lamps", {"poles": lamps, "heads": heads}, [flat((58, 56, 54)), flat((200, 196, 170))]))
+    # the square: six lamps (bases read off the target, back-projected), benches beside the tree islands
+    sq_lamps, sq_heads = [], []
+    for u, v in ((900, 584), (1165, 580), (1048, 526), (1307, 482), (1180, 421), (914, 446)):
+        g = cam.to_ground(u, v, 0.0)
+        sq_lamps += cylinder(g[0], g[1], 0.0, 4.4, 0.09, 0.06, 5)
+        sq_heads += blob(g[0], g[1], 4.7, 0.42, 0.42, 0.35, 6, 3)
+    benches = []
+    for oid, o in by.items():
+        if oid.startswith("t_sq_"):
+            bx, by_ = o["base_world"]
+            for dx, dy in ((-3.0, 0.0), (3.0, 0.4)):
+                benches += seg_box((bx + dx - 0.9, by_ + dy), (bx + dx + 0.9, by_ + dy), 0.5, 0.0, 0.5)
+    out.append(("prop_square_furniture", {"lamps": sq_lamps, "heads": sq_heads, "benches": benches}, [flat((50, 48, 46)), flat((220, 210, 180)), flat((96, 66, 40))]))
+    # fences: concrete panels 2.2 m along the yard's street side (a polyline read off the target), timber fences round the garden plots
+    conc = []
+    px = [(30, 570), (120, 532), (200, 498), (320, 432)]
+    gp = [cam.to_ground(u, v, 0.0)[:2] for u, v in px]
+    for a, b in zip(gp, gp[1:]):
+        conc += seg_box(a, b, 0.12, 0.0, 2.2)
+    for (p, t) in polyline_at(gp, 2.5):
+        conc += seg_box((p[0] - t[0] * 0.15, p[1] - t[1] * 0.15), (p[0] + t[0] * 0.15, p[1] + t[1] * 0.15), 0.3, 0.0, 2.35)
+    timber = []
+    for oid in ("garden_beds_r",):
+        poly = [(q[0], q[1]) for q in by[oid]["world"]]
+        for i in range(len(poly)):
+            a, b = poly[i], poly[(i + 1) % len(poly)]
+            if math.hypot(b[0] - a[0], b[1] - a[1]) < 3.0:
+                continue
+            timber += seg_box(a, b, 0.06, 0.0, 1.35)
+    out.append(("prop_fences", {"concrete": conc, "timber": timber}, [flat((158, 154, 146)), flat((128, 100, 70))]))
+    # the chimney's plume, drifting to the left of the picture as in the target: grey blobs growing with height
+    stack = by["stack"]
+    sx, sy = stack["base_world"]
+    plume = []
+    for k in range(4):
+        plume += blob(sx - 2.2 * (k + 1), sy + 0.4 * k, stack["height"] + 1.2 + 1.3 * k, 0.9 + 0.5 * k, 0.9 + 0.5 * k, 0.8 + 0.4 * k, 7, 4)
+    out.append(("prop_plume", {"plume": plume}, [flat((150, 148, 146))]))
+    # the rail: two rails (1.435 m gauge, 0.14 m) and sleepers every 1.5 m along the ballast's centre line
+    centre = by["rail_line"]["centre"]
+    rails, sleepers = [], []
+    for off in (-0.72, 0.72):
+        line = offset_line(centre, off)
+        for a, b in zip(line, line[1:]):
+            rails += seg_box(a, b, 0.14, 0.58, 0.72)
+    for (p, t) in polyline_at(centre, 1.5):
+        w = (-t[1], t[0])
+        sleepers += seg_box((p[0] - w[0] * 1.3, p[1] - w[1] * 1.3), (p[0] + w[0] * 1.3, p[1] + w[1] * 1.3), 0.26, 0.58, 0.66)
+    out.append(("prop_rail", {"rails": rails, "sleepers": sleepers}, [flat((66, 60, 58)), flat((82, 68, 56))]))
+    # the yard's stacks: pallets, crates and a few containers scattered over the yard polygon, out of the buildings' footprints and the shed row
+    yard = [(q[0], q[1]) for q in by["yard"]["world"]]
+    keep = [[(q[0], q[1]) for q in o["quad_world"]] for o in by.values() if o["kind"] == "building" and o["tier"] != "far"]
+    rng = rng_for("yard_stacks")
+    crates, pallets, boxes = [], [], []
+    xs, ys = [q[0] for q in yard], [q[1] for q in yard]
+    tries = 0
+    placed = 0
+    while placed < 46 and tries < 2000:
+        tries += 1
+        x, y = rng.uniform(min(xs), max(xs)), rng.uniform(min(ys), max(ys))
+        if not inside_poly((x, y), yard) or any(inside_poly((x + dx, y + dy), k) for k in keep for dx, dy in ((0, 0), (3, 0), (-3, 0), (0, 3), (0, -3))):
+            continue
+        ang = math.radians(rng.choice([-8, 82, 12, 100]))
+        u = (math.cos(ang), math.sin(ang))
+        w_ = (-u[1], u[0])
+        kind = rng.random()
+        if kind < 0.2:
+            lu, lw, h = 6.0, 2.4, 2.6
+            target = boxes
+        elif kind < 0.6:
+            lu, lw, h = rng.uniform(1.2, 2.4), 1.2, rng.uniform(0.8, 1.7)
+            target = pallets
+        else:
+            lu, lw, h = rng.uniform(1.0, 1.8), rng.uniform(1.0, 1.4), rng.uniform(0.7, 1.4)
+            target = crates
+        quad = [(x - u[0] * lu / 2 - w_[0] * lw / 2, y - u[1] * lu / 2 - w_[1] * lw / 2), (x + u[0] * lu / 2 - w_[0] * lw / 2, y + u[1] * lu / 2 - w_[1] * lw / 2),
+                (x + u[0] * lu / 2 + w_[0] * lw / 2, y + u[1] * lu / 2 + w_[1] * lw / 2), (x - u[0] * lu / 2 + w_[0] * lw / 2, y - u[1] * lu / 2 + w_[1] * lw / 2)]
+        fr = Frame(quad)
+        target += box_faces(fr, fr.lu / 2, fr.lw / 2, 0.05, 0.05 + h)
+        placed += 1
+    out.append(("prop_yard", {"pallets": pallets, "crates": crates, "containers": boxes}, [flat((172, 156, 128)), flat((132, 116, 98)), flat((112, 70, 52))]))
+    return out
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -919,13 +1472,14 @@ def main():
     plan = json.load(open(PLAN, encoding="utf-8"))
     objects = plan["objects"]
     ids = [o["id"] for o in objects]
-    if len(set(ids)) != len(ids) or any(not re.fullmatch(r"[A-Za-z0-9_]+", i) for i in ids) or "ground_base" in ids:
-        raise RuntimeError("the plan's ids must be unique names of letters, digits and underscores (they become asset names)")
+    if len(set(ids)) != len(ids) or any(not re.fullmatch(r"[A-Za-z0-9_]+", i) for i in ids) or "ground_base" in ids or any(i.startswith("prop_") for i in ids):
+        raise RuntimeError("the plan's ids must be unique names of letters, digits and underscores (they become asset names; ground_base and prop_* are the builder's own)")
     check_materials(objects)
     # Everything that can fail is made before the level is emptied: plan checks, material instances, the meshes and their import.
     parent = build_parent()
+    surf = Surf()
     reg = Cam(plan)
-    ctx = {"by_id": {o["id"]: o for o in objects}, "cam": reg}
+    ctx = {"by_id": {o["id"]: o for o in objects}, "cam": reg, "S": surf, "parent": parent}
     # Crown sizes are derived here, in place, before any builder runs (build_object reads crown_z0, crown_z1 and crown_width_m).
     for o in objects:
         if o["kind"] == "tree":
@@ -941,8 +1495,8 @@ def main():
             if o["crown_z1"] - o["crown_z0"] < 2.0:
                 o["crown_z0"] = o["crown_z1"] - 2.0
     # the ground below everything: a big plane in the field tone (not a register object: hidden in the id capture, drawn in the beauty frame)
-    built = [("ground_base", {"top": flat_polygon([(-6000, -6000), (6000, -6000), (6000, 6000), (-6000, 6000)], -0.3, True)},
-              ["top"], [material_for(parent, albedo(CAL["grass"]))], None)]
+    built = [("ground_base", {"top": flat_polygon([(-6000, -6000), (6000, -6000), (6000, 6000), (-6000, 6000)], 0.0, True)},
+              ["top"], [surf.splat(SPLAT_TARGET)], None)]
     for o in objects:
         slots, mats = build_object(o, parent, ctx)
         keep = [i for i, (_k, v) in enumerate(slots.items()) if v]
@@ -950,15 +1504,29 @@ def main():
         if not keep:
             raise RuntimeError(f"object {o['id']} built no faces")
         built.append((o["id"], {names[i]: slots[names[i]] for i in keep}, [names[i] for i in keep], [mats[i] for i in keep], o["id"]))
+    for name, slots, mats in line_props(ctx, objects):
+        keep = [i for i, (_k, v) in enumerate(slots.items()) if v]
+        names = list(slots.keys())
+        built.append((name, {names[i]: slots[names[i]] for i in keep}, [names[i] for i in keep], [mats[i] for i in keep], None))
     meshes = import_objs([write_obj(name, slots) for name, slots, _n, _m, _t in built])
     triangles = sum(sm.get_static_mesh_description(0).get_triangle_count() for sm in meshes.values())   # read before the level is touched
 
     level_rig.open_empty_level(MAP_PATH)
     scene_light.ensure_lights(level_rig.OVERCAST)
-    scene_light.apply_preset("lowsun", sun=80000, pitch=-36, yaw=-125, ev=14.2, angle=0.7, sky=SKY)
+    scene_light.apply_preset("lowsun", sun=80000, pitch=-27, yaw=152, ev=14.2, angle=SUN_SOURCE_ANGLE, sky=SKY)
+    if os.environ.get("TOWN_EDGE_FILL", "1") != "0":      # TOWN_EDGE_FILL=0 builds the level with the sun and the sky only (the grey-card gate's own reading)
+        fill = level_rig.spawn(unreal.DirectionalLight, (0, 0, 50000), (0, FILL["pitch"], FILL["yaw"]))      # after the sun: the rig drives the first directional light
+        fill.set_actor_label("TownFill")
+        level_rig.setp(fill.get_component_by_class(unreal.DirectionalLightComponent), intensity=FILL["lux"], light_color=level_rig.colour(FILL["colour"]),
+                       mobility=unreal.ComponentMobility.MOVABLE, cast_shadows=False, atmosphere_sun_light=False, light_source_angle=3.0)
     count = 0
+    # the register's open-ground patches (yard, gardens, the far field) are in the id capture and not in the beauty frame: the splat plane draws them,
+    # with soft edges and no polygon outline (Contention.IdCapture shows hidden components for the id frame)
+    hidden = {o["id"] for o in objects if o["kind"] == "ground" and o["material"] in ("yard_concrete", "garden", "field")}
     for name, _slots, names, mats, tag in built:
         actor = spawn_mesh(name, meshes[name], names, mats)
+        if name in hidden:
+            actor.static_mesh_component.set_editor_property("hidden_in_game", True)
         if tag is None:
             actor.set_editor_property("tags", [])
         else:
@@ -1016,4 +1584,5 @@ def height_for_v(reg, bx, by, v_target):
     return (lo + hi) / 2
 
 
-main()
+if os.environ.get("TOWN_EDGE_NO_MAIN") != "1":       # the unit tests (test_town_edge_form.py) import the geometry without an engine
+    main()

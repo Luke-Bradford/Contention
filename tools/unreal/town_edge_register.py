@@ -226,11 +226,12 @@ for pid, (px, py) in {"p_1": (813, 505), "p_2": (880, 524), "p_3": (900, 530), "
     add(id=pid, kind="person", **{"class": "people"}, outline=[[px - 3, py - 14], [px + 3, py - 14], [px + 3, py], [px - 3, py]], base=[px, py + 1])
 
 # --------------------------------------------------------------------------------------------------------------------
-# Objects the viewer can single out that this first pass does not build (listed in the report, not in the scene).
+# Objects the viewer can single out that the scene does not build yet (listed in the report, not in the scene). Pass 3 (#731) built the avenue's
+# poles and wires, the lamps, the benches, the plot and yard fences, the rail's sleepers and the yard's stacks as dressing: they are not register
+# objects, so the match report does not score them.
 DEFERRED = {
-    "avenue_poles": "tram and lamp poles along the avenue (22-36 m spacing)", "plaza_lamps": "6-10 plaza lamps",
-    "benches": "benches on the four islands", "plot_fences": "plot fences, walls and hedges", "tram_wires": "overhead wires",
-    "rail_fence": "concrete fence along the yard", "yard_clutter": "pallets, drums, stacked masonry", "plot_beds": "worked garden beds",
+    "plot_hedges": "hedges along the plots and the low stone wall of the church plot", "road_furniture": "tram stops, signs, bins, the bollards at the crossing",
+    "pavement_trees": "the street trees along the walks (they are canopy-group stand-ins)", "plot_clutter": "the sheds' wood piles, water butts, cold frames, washing lines",
 }
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -379,6 +380,17 @@ def clip_to_frame(poly):
             break
         pts = clip(pts, inside, inter)
     return pts
+
+
+def lit_colour(img, point, patch=14):
+    """The lit value of a surface (#731): the median of the brighter half of the pixels in a patch around a point. Windows, shadow, a chimney or
+    a gap in the patch are the darker half; the wall or roof is what is left. The pass 2 sampler (median of a 9 x 9 patch) read several walls
+    near black."""
+    arr = np.asarray(img, dtype=np.uint8)
+    x, y = int(point[0]), int(point[1])
+    px = arr[max(0, y - patch):y + patch + 1, max(0, x - patch):x + patch + 1].reshape(-1, 3).astype(float)
+    lum = px @ np.array([0.2126, 0.7152, 0.0722])
+    return [int(v) for v in np.median(px[lum >= np.median(lum)], axis=0)]
 
 
 def sample_colour(img, outline=None, point=None, patch=4):
@@ -531,10 +543,10 @@ def write_plan(out=HERE / "town_edge_plan.json"):
         d["tier"] = tier_of(dist)
         # Colours from the target (sRGB), looked at once and written down.
         if kind in ("building", "shop"):
-            d["wall_srgb"] = sample_colour(img, point=d["wall_px"])
-            d["roof_srgb"] = sample_colour(img, point=d["roof_px"])
+            d["wall_srgb"] = lit_colour(img, d["wall_px"])
+            d["roof_srgb"] = lit_colour(img, d["roof_px"])
         elif kind == "spire":
-            d["roof_srgb"] = sample_colour(img, point=d["roof_px"])
+            d["roof_srgb"] = lit_colour(img, d["roof_px"])
         elif kind == "tree":
             d["crown_srgb"] = crown_colour(img, d["outline"])
         else:
@@ -544,7 +556,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
     plan = {"frame": list(FRAME), "target": "D:/build/concept-city/town_edge_sun.png (look-only)", "camera": CAMERA,
             "datum": "x east, y north (sim metres); (0,0) is the tram median beside the foreground zebra; ground z = 0",
             "tolerance": {"near": {"offset": 0.02, "iou": 0.6}, "mid": {"offset": 0.02, "iou": 0.6}, "far": {"offset": 0.03, "iou": 0.5}},
-            "coverage_gate_pp": 10, "deferred": DEFERRED, "objects": plan_objects}
+            "coverage_gate_pp": 10, "offset_only_classes": ["canopy", "people"], "deferred": DEFERRED, "objects": plan_objects}
     out.write_text(json.dumps(plan, indent=1), encoding="utf-8")
     print(f"{len(plan_objects)} objects -> {out}")
     from collections import Counter

@@ -21,6 +21,8 @@ Inputs of `report`
                      "mid":  {"offset": 0.02, "iou": 0.6},  and on the outline overlap; these are the first-pass numbers
                      "far":  {"offset": 0.03, "iou": 0.5}}, of the skill (a provisional gate)
        "coverage_gate_pp": 10,                              land-use coverage: percentage points allowed per class and tier
+       "offset_only_classes": ["canopy", "people"],         optional (lead ruling, #731): stand-ins (a ball for a tree) are gated on the centre
+                                                            offset only; their overlap is reported, not gated
        "objects": [{"id": "house_a", "class": "roofs", "tier": "near", "outline": [[x, y], ...]}, ...]}
   --scene-ids optional `ids.json` the engine wrote when it applied the id capture ({"house_a": [r, g, b], ...}): the objects
               the scene actually has. Without it the scene is taken to be whatever shows up in the id capture.
@@ -224,13 +226,17 @@ def build_report(target: np.ndarray, game: np.ndarray, ids: np.ndarray, register
         elif m["offset"] is None:
             status = "off"      # the registered outline is wholly outside the frame: nothing to compare with
         else:
-            status = "ok" if (m["offset"] <= tol["offset"] and m["iou"] >= tol["iou"]) else "off"
-        per_object.append({"id": o["id"], "class": o["class"], "tier": o["tier"], "tolerance": tol, "status": status, **m})
+            offset_only = o["class"] in register.get("offset_only_classes", ())
+            status = "ok" if (m["offset"] <= tol["offset"] and (offset_only or m["iou"] >= tol["iou"])) else "off"
+        per_object.append({"id": o["id"], "class": o["class"], "tier": o["tier"], "tolerance": tol, "status": status,
+                           "iou_gated": o["class"] not in register.get("offset_only_classes", ()), **m})
 
     present = [r for r in per_object if r["status"] in ("ok", "off")]
     def badness(r):
         if r["offset"] is None:     # an outline wholly off the frame: worse than any measured miss
             return float("inf")
+        if not r["iou_gated"]:
+            return r["offset"] / r["tolerance"]["offset"]
         return max(r["offset"] / r["tolerance"]["offset"], r["tolerance"]["iou"] / max(r["iou"], 1e-9))
     worst = sorted(present, key=badness, reverse=True)[:10]
 
@@ -337,12 +343,13 @@ def overlay_image(target: np.ndarray, game: np.ndarray, alpha: float = 0.5) -> n
 def format_report(rep: dict) -> str:
     out = [f"match report: frame {rep['size'][0]} x {rep['size'][1]}, {len(rep['objects'])} registered objects, "
            f"gate {'PASS' if rep['gate_pass'] else 'FAIL'}", ""]
-    out.append(f"{'id':<22}{'tier':<6}{'dx %':>8}{'dy %':>8}{'max %':>8}{'iou':>7}  status")
+    out.append(f"{'id':<22}{'tier':<6}{'dx %':>8}{'dy %':>8}{'max %':>8}{'iou':>7}  status  (iou in brackets: reported, not gated)")
     for r in rep["objects"]:
         if r["offset"] is None or r["status"] not in ("ok", "off"):
             out.append(f"{r['id']:<22}{r['tier']:<6}{'-':>8}{'-':>8}{'-':>8}{'-':>7}  {r['status']}")
         else:
-            out.append(f"{r['id']:<22}{r['tier']:<6}{100 * r['dx']:>8.2f}{100 * r['dy']:>8.2f}{100 * r['offset']:>8.2f}{r['iou']:>7.2f}  {r['status']}")
+            iou = f"{r['iou']:.2f}" if r["iou_gated"] else f"({r['iou']:.2f})"
+            out.append(f"{r['id']:<22}{r['tier']:<6}{100 * r['dx']:>8.2f}{100 * r['dy']:>8.2f}{100 * r['offset']:>8.2f}{iou:>7}  {r['status']}")
     out += ["", "worst ten: " + (", ".join(rep["worst"]) or "none")]
     out.append("in the register, not in the scene: " + (", ".join(rep["not_in_scene"]) or "none"))
     out.append("in the scene, not visible from the camera: " + (", ".join(rep["not_visible"]) or "none"))

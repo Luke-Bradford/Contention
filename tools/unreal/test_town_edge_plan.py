@@ -11,6 +11,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "art"))
 import match_report  # noqa: E402
+sys.path.insert(0, HERE)
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES  # noqa: E402
 
 PLAN = json.load(open(os.path.join(HERE, "town_edge_plan.json"), encoding="utf-8"))
 CAMERA = json.load(open(os.path.join(HERE, "town_edge_camera.json"), encoding="utf-8"))
@@ -98,16 +100,13 @@ class Plan(unittest.TestCase):
 
     def test_every_material_and_tone_has_a_flat_colour(self):
         """The builder (setup_town_edge.check_materials) refuses a plan with a material or tone it cannot colour; the plan must not have one."""
-        ground = {"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"}
-        avenue = {"asphalt", "tram", "walk"}
-        tones = {"scrub", "mixed", "ochre", "far"}
         for o in PLAN["objects"]:
             if o["kind"] == "ground":
-                self.assertIn(o["material"], ground, o["id"])
+                self.assertIn(o["material"], GROUND_MATERIALS, o["id"])
             elif o["kind"] == "avenue_part":
-                self.assertIn(o["material"], avenue, o["id"])
+                self.assertIn(o["material"], AVENUE_MATERIALS, o["id"])
             elif o["kind"] == "canopy_group":
-                self.assertIn(o.get("tone"), tones, o["id"])
+                self.assertIn(o.get("tone"), PALETTES, o["id"])
 
     def test_camera_file_is_the_plans_camera(self):
         c = PLAN["camera"]
@@ -117,9 +116,10 @@ class Plan(unittest.TestCase):
         self.assertEqual(CAMERA["yaw_deg"], -90 - c["yaw_toward_minus_x"])
         self.assertEqual(CAMERA["fov_h_deg"], c["hfov"])
 
-    def test_deferred_objects_are_listed_not_built(self):
-        self.assertIn("avenue_poles", PLAN["deferred"])
-        self.assertNotIn("avenue_poles", {o["id"] for o in PLAN["objects"]})
+    def test_deferred_objects_are_listed_not_registered(self):
+        """What the scene does not build yet is listed in the plan; none of it is a register object (the match report scores the register)."""
+        self.assertTrue(PLAN["deferred"])
+        self.assertFalse(set(PLAN["deferred"]) & {o["id"] for o in PLAN["objects"]})
 
 
 if __name__ == "__main__":
