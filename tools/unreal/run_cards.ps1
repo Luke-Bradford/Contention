@@ -4,9 +4,9 @@
 # buffer and reads their luminance from the pre-tonemap colour. The ratio A : B is the sun against the sky (targets, REVIEW.md section 4:
 # overcast 1.1-1.5 : 1, low sun 2.5-4 : 1). The level needs the rig's actors (tools/unreal/scene_light.py ensure_lights) and open ground at the
 # cards; cards sit 22 m apart (A west of the centre, B east), the camera looks straight down from 45 m.
-# Usage: & tools/unreal/run_cards.ps1 -Out D:\build\725\cards [-Level LookDev|Street|<level>] [-Centre "0 0"] [-Presets overcast,lowsun]
+# Usage: & tools/unreal/run_cards.ps1 -Out D:\build\725\cards [-Level LookDev|Street|<level>] [-Centre "0 0"] [-Presets overcast,lowsun] [-RigArgs "sun=100000 pitch=-28 yaw=165 ev=14.2"]
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Level = "LookDev", [string]$Centre = "0 0", [string[]]$Presets = @("overcast", "lowsun"),
-      [string[]]$Extra = @(), [string]$Engine = "D:\UE\5.8")
+      [string[]]$Extra = @(), [string]$RigArgs = "", [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
@@ -17,7 +17,7 @@ $b = "{0} {1}" -f ($cx + 11), $cy
 $s = @("2=showhud", "4=Contention.CameraLook $cx $cy -90", "4.2=Contention.CameraHeight 45", "4.4=Contention.CameraPitch -89", "4.6=r.SaveEXR.CompressionQuality 0")
 $t = 5.0
 foreach ($p in $Presets) {
-    $s += "$t=Contention.LightRig $p"
+    $s += "$t=Contention.LightRig $p $RigArgs"
     $s += "$($t + 1)=Contention.Cards $a $b"
     $s += "$($t + 10)=HighResShot 1 0 0 0 0 0 1 1"
     $t += 14.0
