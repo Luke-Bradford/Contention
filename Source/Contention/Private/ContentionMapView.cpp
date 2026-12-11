@@ -847,6 +847,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncBuildings();
 	SyncProps();
 	SyncTrees();
+	SyncScenery();
 }
 
 void AContentionMapView::SyncBreaches()
@@ -958,6 +959,9 @@ void AContentionMapView::BuildScatter()
 	TMap<FName, TArray<FTransform>> ByMesh;
 	TMap<FName, TArray<FIntPoint>> HedgeCellsByMesh; // parallel to ByMesh: the hedge cell an instance stands on, else (-1, -1)
 	TMap<FName, TArray<int32>> SimTreeByMesh;        // parallel to ByMesh: the sim tree an instance is, else -1
+	TMap<FName, TArray<int32>> WoodByMesh; // parallel to ByMesh: the WoodTrees entry of an instance on a forest cell, else -1
+	WoodTrees.Reset();
+	WoodByCell.Reset();
 	SimTrees.Reset();
 	SimTrees.SetNum(Sim->GetMap() ? static_cast<int32>(Sim->GetMap()->trees.size()) : 0);
 	for (const ContentionDressing::FInstance& I : Scatter.Instances)
@@ -982,6 +986,24 @@ void AContentionMapView::BuildScatter()
 		const bool bOnHedge = Grid.inBounds(Cell.x, Cell.y)
 			&& Grid.featureAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::Feature::Hedge;
 		HedgeCellsByMesh.FindOrAdd(I.Mesh).Add(bOnHedge ? FIntPoint(Cell.x, Cell.y) : FIntPoint(-1, -1));
+		// A tree of a wood (#615): swapped by the sim's forest state of its cell. Lone trees have their own sim state.
+		const bool bInWood = I.SimTree < 0 && I.HeightM <= 0.f && Grid.inBounds(Cell.x, Cell.y)
+			&& Grid.terrainAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::TerrainClass::Forest
+			&& I.Asset.StartsWith(TEXT("tree_"));
+		if (bInWood)
+		{
+			FWoodTree& W = WoodTrees.AddDefaulted_GetRef();
+			W.Cell = FIntPoint(Cell.x, Cell.y);
+			W.AtM = I.AtM;
+			W.GroundCm = GroundCm;
+			W.YawDeg = I.YawDeg;
+			W.Variant = I.Variant;
+			W.Mesh = I.Mesh;
+			W.Ordinal = WoodTrees.Num() - 1;
+			W.HeightM = 0.f;
+			WoodByCell.FindOrAdd(W.Cell).Add(W.Ordinal);
+		}
+		WoodByMesh.FindOrAdd(I.Mesh).Add(bInWood ? WoodTrees.Num() - 1 : -1);
 	}
 	int32 Drawn = 0;
 	TArray<FName> Missing;
@@ -1022,6 +1044,19 @@ void AContentionMapView::BuildScatter()
 			{
 				SimTrees[TreeIds[I]].Ism = Ism;
 				SimTrees[TreeIds[I]].Index = I;
+			}
+		}
+		const TArray<int32>& Woods = WoodByMesh.FindChecked(M.Key);
+		for (int32 I = 0; I < Woods.Num() && I < M.Value.Num(); ++I)
+		{
+			if (Woods[I] >= 0)
+			{
+				FWoodTree& W = WoodTrees[Woods[I]];
+				W.Piece.Ism = Ism;
+				W.Piece.Index = I;
+				W.Piece.Base = M.Value[I];
+				W.MeshHeightCm = MeshHeightCm;
+				W.HeightM = MeshHeightCm * M.Value[I].GetScale3D().Z / CmPerMetre;
 			}
 		}
 		const TArray<FIntPoint>& Cells = HedgeCellsByMesh.FindChecked(M.Key);

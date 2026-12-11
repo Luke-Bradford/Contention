@@ -122,4 +122,31 @@ bool FContentionPropsColourTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPropsStateTest, "Contention.Map.Props.State",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionPropsStateTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("burnt hides"), StateLook(TEXT("burnt"), false, 1.f), EStateLook::Hide);
+	TestEqual(TEXT("a gone state hides"), StateLook(TEXT("whatever"), true, 1.f), EStateLook::Hide);
+	TestEqual(TEXT("flipped flips"), StateLook(TEXT("flipped"), false, 1.f), EStateLook::Flip);
+	TestEqual(TEXT("a low row squashes"), StateLook(TEXT("flattened"), false, 0.2f), EStateLook::Squash);
+	TestEqual(TEXT("an unchanged row stands"), StateLook(TEXT("holed"), false, 1.f), EStateLook::Stand);
+
+	// A 4 m x 2 m x 1.5 m prop whose mesh middle is (0, 0, 75) cm, drawn at (1000, 0, 0) cm, unrotated, scale 1.
+	const FBoxSphereBounds Bounds(FVector(0, 0, 75), FVector(200, 100, 75), 250);
+	const FTransform Base(FQuat::Identity, FVector(1000, 0, 0), FVector::OneVector);
+	const FTransform Squashed = StateTransform(Base, EStateLook::Squash, 0.4f, Bounds);
+	TestTrue(TEXT("squash keeps the foot"), Squashed.GetTranslation().Equals(Base.GetTranslation()));
+	TestTrue(TEXT("squash lowers the height"), FMath::IsNearlyEqual(Squashed.GetScale3D().Z, 0.4f));
+	TestTrue(TEXT("squash spreads a little"), Squashed.GetScale3D().X > 1.f && Squashed.GetScale3D().X < 1.2f);
+	const FTransform Flipped = StateTransform(Base, EStateLook::Flip, 1.f, Bounds);
+	// The middle of the mesh (z 75) stays at the same world point: on its back, as high as it stood.
+	TestTrue(TEXT("flip keeps the middle"),
+		Flipped.TransformPosition(Bounds.Origin).Equals(Base.TransformPosition(Bounds.Origin), 0.01));
+	TestTrue(TEXT("flip puts the roof down"), Flipped.TransformPosition(FVector(0, 0, 150)).Z < 1.f);
+	TestTrue(TEXT("hide scales to nothing"), StateTransform(Base, EStateLook::Hide, 1.f, Bounds).GetScale3D().X < 0.01f);
+	return true;
+}
+
 #endif

@@ -167,4 +167,49 @@ FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVecto
 	}
 	return Out;
 }
+
+EStateLook StateLook(const FString& StateId, bool bGone, float HeightRatio)
+{
+	if (bGone || StateId == TEXT("burnt"))
+	{
+		return EStateLook::Hide;
+	}
+	if (StateId == TEXT("flipped"))
+	{
+		return EStateLook::Flip;
+	}
+	return HeightRatio < 0.95f ? EStateLook::Squash : EStateLook::Stand;
+}
+
+FTransform StateTransform(const FTransform& Base, EStateLook Look, float HeightRatio, const FBoxSphereBounds& LocalBounds)
+{
+	FTransform At = Base;
+	const FVector Scale = Base.GetScale3D();
+	switch (Look)
+	{
+	case EStateLook::Hide:
+		At.SetScale3D(FVector(KINDA_SMALL_NUMBER));
+		break;
+	case EStateLook::Squash:
+	{
+		const float Spread = 1.f + (1.f - HeightRatio) * 0.25f;
+		At.SetScale3D(FVector(Scale.X * Spread, Scale.Y * Spread, Scale.Z * HeightRatio));
+		break;
+	}
+	case EStateLook::Flip:
+	{
+		// Half a turn about the horizontal axis along the mesh's longer side, through the middle of the mesh: the bounds'
+		// middle stays where it was, so the roof ends where the wheels were and the height is unchanged.
+		const FVector Axis = LocalBounds.BoxExtent.X >= LocalBounds.BoxExtent.Y ? FVector::XAxisVector : FVector::YAxisVector;
+		const FVector Middle = LocalBounds.Origin * Scale;
+		const FQuat Turned = Base.GetRotation() * FQuat(Axis, UE_PI);
+		At.SetRotation(Turned);
+		At.SetTranslation(Base.GetTranslation() + Base.GetRotation().RotateVector(Middle) - Turned.RotateVector(Middle));
+		break;
+	}
+	default:
+		break;
+	}
+	return At;
+}
 } // namespace ContentionProps

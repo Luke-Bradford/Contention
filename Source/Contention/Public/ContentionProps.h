@@ -57,4 +57,18 @@ struct FPlacement
 // Hash picks one, so the same prop always looks the same. The mesh shrinks (never grows) to keep within the box plus
 // OverhangM a side.
 FPlacement Fit(const FBox2f& Box, FVector2f MeshSizeM, uint32 Hash, const FVector2f* FaceToward = nullptr);
+
+// How a map prop is drawn in a sim state (#615, destruction.md 4, 16): its standing mesh moved, never a new mesh (the
+// assets have no state meshes yet). Squash: flattened / scattered / crushed, the mesh squashed to HeightRatio of its
+// height and spread a little; Flip: rolled over about its long axis; Hide: burnt or gone.
+enum class EStateLook : uint8 { Stand, Squash, Flip, Hide };
+
+// The look of a state id ("flipped", "burnt", ...). `bGone` is the rules' own `gone` flag; HeightRatio the state row's
+// height over the standing row's (1 = no change): below 0.95 the prop is squashed.
+CONTENTION_API EStateLook StateLook(const FString& StateId, bool bGone, float HeightRatio);
+
+// The transform of a prop whose standing transform is `Base` in `Look`. `LocalBounds` are its mesh's own bounds (before
+// Base's scale and rotation): a flip turns it about the middle of its long horizontal side, so any pivot lands it on its
+// back at the same height.
+CONTENTION_API FTransform StateTransform(const FTransform& Base, EStateLook Look, float HeightRatio, const FBoxSphereBounds& LocalBounds);
 } // namespace ContentionProps
