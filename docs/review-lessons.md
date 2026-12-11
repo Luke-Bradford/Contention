@@ -137,3 +137,14 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     count, re-run the tests before quoting the count; a cell total in a doc is the net change, not the cells walked.
     No build-machine paths in repo docs. Unreal console commands null-check every `Cast<>` and component getter and
     keep cached level state per `UWorld`, not in a global (#679, #678, #687, #677).
+33. Unreal drawing code: components spawned while drawing an object are tracked and destroyed at the next redraw;
+    `NewObject` with a repeated name gets `MakeUniqueObjectName`; a look-dev switch redraws every state it covers; a
+    skipped test logs a visible skip note; after inserting a CVar, re-read the comment above it (#688).
+34. Unreal placement code: a new `FeatureIds.IsEmpty()` gate is checked for asset-specific conditions; no by-value
+    loop over a large array (`for (Type X : Array)`); when a per-instance mesh is swapped, every field derived from
+    it (`MeshHeightCm`) is recomputed, with a fallback where the loader can return 0 (#693).
+35. Schemas: a new JSON Schema keyword (`prefixItems`) is checked against `$schema` and the validator's draft, with
+    one accepted and one rejected sample in the `tools/data` tests (#701). glTF readers assert `byteStride` is absent
+    or equals the element size and have a test on a small generated file (#702).
+36. Skills: a tripwire built from numbers the skill itself calls unmeasured carries "provisional" in the summary
+    file too; every new gate names the tool or script that checks it, or says it is checked by eye (#709).
