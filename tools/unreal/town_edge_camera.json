@@ -1,0 +1,11 @@
+{
+ "eye_sim_m": [
+  50.0,
+  -75.0
+ ],
+ "eye_z_m": 49.0,
+ "pitch_deg": -17.5,
+ "yaw_deg": -103.0,
+ "fov_h_deg": 56.0,
+ "note": "town-edge match camera (#719): frozen; start values of docs/research/art-2026-12/outside-review-plan.md section 2"
+}

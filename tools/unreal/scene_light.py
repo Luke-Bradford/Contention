@@ -24,14 +24,17 @@ import level_rig  # noqa: E402
 PRESETS = ("overcast", "lowsun")
 
 
+def _actors(cls):
+    return [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors() if isinstance(a, cls)]
+
+
 def _count(cls):
-    return len(unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors_of_class(cls))
+    return len(_actors(cls))
 
 
 def has_rig_actors():
     """True when the open level has everything Contention.LightRig drives: a sun, sky light, height fog and an unbound volume."""
-    volumes = [a for a in unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors_of_class(unreal.PostProcessVolume)
-               if a.get_editor_property("unbound")]
+    volumes = [a for a in _actors(unreal.PostProcessVolume) if a.get_editor_property("unbound")]
     return bool(_count(unreal.DirectionalLight) and _count(unreal.SkyLight) and _count(unreal.ExponentialHeightFog) and volumes)
 
 
