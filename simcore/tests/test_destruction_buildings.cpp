@@ -34,6 +34,10 @@ DataTables makeTables() {
     DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
     DataTables d = r.tables;
+    // Written before map 01 moved to 24 m2 per soldier and 2 points per cell-floor (#667/#676): these
+    // fixtures keep the numbers their expectations were derived with.
+    d.combat->garrison.m2PerSoldier = 40;
+    d.combat->buildingDamage.pointsPerCellFloor = 1;
     UnitDef u = d.units[*d.unitIndex("adc_rifle_squad")];
     u.id = "test_dummy";
     u.size = 1;
