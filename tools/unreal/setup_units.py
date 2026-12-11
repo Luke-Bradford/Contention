@@ -316,7 +316,7 @@ def retarget_anims(rtg, src_mesh, tgt_mesh, folder, tag):
 
 def soldiers(master):
     manifest = json.load(open(os.path.join(SRC, "soldiers_game.json"), encoding="utf-8"))
-    if all("lods" in rec for rec in manifest):  # Codex run 15-b (#650): authored LODs, Kit and Face materials
+    if manifest and all("lods" in rec for rec in manifest):  # Codex run 15-b (#650): authored LODs, Kit and Face materials
         soldiers_r15(manifest)
         return
     manny = unreal.load_asset(MANNY)
@@ -358,7 +358,7 @@ def soldiers(master):
 SOLDIER_FACE_ROUGHNESS = 0.55                  # skin: the run's report asks for a skin response on the Face slot
 
 
-def soldier_master(name, orm_default=None):
+def soldier_master(name, orm_default=None, kit=False):
     """M_SoldierKit / M_SoldierFace: textures by parameter. The kit takes its normal (green flipped on import) and its
     linear ORM (R ambient occlusion, G roughness, B metallic); the face has the atlas and a constant skin roughness."""
     m = fresh(name, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
@@ -367,7 +367,7 @@ def soldier_master(name, orm_default=None):
     base = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 0, parameter_name="BaseColor",
                 texture=default_tex, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
     mel.connect_material_property(base, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
-    if orm_default is not None:  # a masks texture to default to: the engine checks the sampler type against it
+    if kit:  # orm_default: a masks texture to default to, the engine checks the sampler type against it
         flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
         normal = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 260, parameter_name="Normal",
                       texture=flat, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
@@ -441,6 +441,8 @@ def clear_retarget_assets():
     paths = [str(p).split(".")[0] for p in eal.list_assets(RETARGET_DIR, recursive=False, include_folder=False)]
     content = unreal.Paths.project_content_dir()
     for path in sorted(paths, key=lambda p: not p.rsplit("/", 1)[1].startswith("RTG_")):
+        if not path.startswith(RETARGET_DIR + "/"):
+            raise RuntimeError(f"{path} is not under {RETARGET_DIR}")
         ok = eal.delete_asset(path)
         # The commandlet's delete leaves the file, and the registry then still lists the asset: remove the file too.
         on_disk = os.path.join(content, path[len("/Game/"):] + ".uasset")
@@ -470,7 +472,7 @@ def soldiers_r15(manifest):
                    "Normal": soldier_texture(os.path.join(SRC, k["Normal"]), f"T_SoldierKit_{fid}_Normal", "normal"),
                    "ORM": soldier_texture(os.path.join(SRC, k["ORM"]), f"T_SoldierKit_{fid}_ORM", "masks")}
             if kit_master is None:
-                kit_master = soldier_master("M_SoldierKit", tex["ORM"])
+                kit_master = soldier_master("M_SoldierKit", tex["ORM"], kit=True)
             kits[fid] = texture_instance(f"MI_SoldierKit_{fid}", kit_master, tex)
         face_file = mats["Face"]["BaseColor"]
         face_name = os.path.splitext(os.path.basename(face_file))[0].replace("_BaseColor", "")

@@ -340,7 +340,9 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		{
 			break; // variants are numbered from 0 without gaps
 		}
-		if (Mesh->GetLODNum() == UE_ARRAY_COUNT(ContentionUnitArt::SoldierLodScreenSizes)) // the authored LODs (#650)
+		// The authored LODs (#650). The old five-LOD first-pass soldiers keep the engine's default sizes. This changes the
+		// loaded asset in memory only; the game never saves it.
+		if (Mesh->GetLODNum() == UE_ARRAY_COUNT(ContentionUnitArt::SoldierLodScreenSizes))
 		{
 			for (int32 L = 0; L < Mesh->GetLODNum(); ++L)
 			{
@@ -372,7 +374,9 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 				*MeshPath);
 			continue;
 		}
-		UStaticMesh* Weapon = ContentionUnitArt::SoldierHoldsLmg(static_cast<ContentionUnitArt::ESoldierRole>(N)) && Lmg ? Lmg : Rifle;
+		// Variant N is role N; N can only exceed the roles if MaxSoldierVariants grows, then it is a rifleman.
+		const bool bGunner = N == static_cast<int32>(ContentionUnitArt::ESoldierRole::Gunner);
+		UStaticMesh* Weapon = bGunner && ContentionUnitArt::SoldierHoldsLmg(ContentionUnitArt::ESoldierRole::Gunner) && Lmg ? Lmg : Rifle;
 		Art.Rifle = Weapon;
 		Art.RifleBone = ContentionUnitArt::RifleBone;
 		Loaded.Add(Mesh);
@@ -396,6 +400,11 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 	if (Arts.Num() == 0)
 	{
 		Arts = Placeholders; // no model for this faction (yet): tinted mannequins
+	}
+	if (!Arts[0].bTinted && Arts.Num() < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Battle view: faction %s has %d of %d soldier variants: the missing roles are drawn as the rifleman"),
+			*Faction, Arts.Num(), static_cast<int32>(ContentionUnitArt::ESoldierRole::Count));
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle view: faction %s drawn with %d %s"), *Faction, Arts.Num(),
 		Arts.Num() > 0 && !Arts[0].bTinted ? TEXT("soldier model variant(s)") : TEXT("placeholder mannequin(s)"));
@@ -650,7 +659,8 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 		for (int32 N = 0; N < Arts.Num() && !Arts[N].bTinted; ++N)
 		{
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
-			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(N)); // side tint as the vehicle rows: the first faction is side 0
+			// Side tint as the vehicle rows: the first faction is side 0.
+			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(N));
 			const FVector2f P(At.X + 3.f * Column++, At.Y);
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
