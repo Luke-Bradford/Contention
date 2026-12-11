@@ -90,7 +90,8 @@ def material(slot: str, atlas: str | None = None, tint=(1, 1, 1)):
             nt.links.new(img.outputs["Alpha"], b.inputs["Alpha"])
         nt.links.new(mix.outputs[2], b.inputs["Base Color"])
         b.inputs["Roughness"].default_value = 0.7
-        m.blend_method = "HASHED" if hasattr(m, "blend_method") else None
+        if hasattr(m, "blend_method"):
+            m.blend_method = "HASHED"
     _mats[key] = m
     return m
 

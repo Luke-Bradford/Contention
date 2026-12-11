@@ -122,7 +122,8 @@ def group_tree(rng, tone, x, y, h, w, dims, eye, entries, conifer_share=0.0):
     lod = lod_for(x, y, eye)
     if conifer_share and rng.random() < conifer_share:
         form = rng.randrange(2)
-        k = clamp(h / entries[f"conifer_c{form}"]["height_m"], 0.4, 1.4)
+        e = entries[f"conifer_c{form}"]
+        k = clamp(min(h / e["height_m"], w / e["crown_width_m"]), 0.4, 1.4)       # no wider than the crown cap
         return {"mesh": mesh_name("conifer", form, "conifer", lod), "state": "conifer", "x": x, "y": y, "yaw": rng.uniform(0, 360), "scale": (k, k, k)}
     state = pick_weighted(rng, STATE_WEIGHTS.get(tone, STATE_WEIGHTS["mixed"]))
     shape = pick_shape(rng, dims, w, max(h * 0.62, 1.5))

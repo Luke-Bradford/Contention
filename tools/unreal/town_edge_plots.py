@@ -87,7 +87,7 @@ def garden_plots(objects):
     by = {o["id"]: o for o in objects}
     keep = []
     for o in objects:
-        if o["kind"] == "building" and o["tier"] != "far":
+        if o["kind"] == "building" and o.get("tier") != "far" and o.get("quad_world"):       # the plan test requires both keys of every building
             keep.append(_grow([(p[0], p[1]) for p in o["quad_world"]], 2.5))
         elif o["kind"] in ("avenue_part", "rail") or o["id"] in ("square", "zebra"):
             keep.append([(p[0], p[1]) for p in o["world"]])

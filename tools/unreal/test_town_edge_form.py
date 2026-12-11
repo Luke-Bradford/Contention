@@ -171,9 +171,6 @@ class GroundMaps(unittest.TestCase):
         self.assertGreater(v.std(), 20.0)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class ShopRow(unittest.TestCase):
     """The shop row's frontage on a diagonal (#732 review): the shop fronts face away from the depth direction, whatever the row's angle."""
@@ -215,3 +212,7 @@ class ShopRow(unittest.TestCase):
             for f in opens:
                 nrm = te.newell(f)
                 self.assertLess(nrm[0] * n[0] + nrm[1] * n[1], 1e-6, f"an opening of {front} faces into the building")
+
+
+if __name__ == "__main__":
+    unittest.main()
