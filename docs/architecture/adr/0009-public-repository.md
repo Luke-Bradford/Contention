@@ -38,3 +38,9 @@ Consequences for this project:
 - **Not covered:** scanned humans/characters and MetaHuman. They have separate terms that have not been
   checked yet, and must be checked before use.
 - Revisit this if Epic changes the Fab terms. The binding EULA text, not the summary, is what counts.
+
+## Amendment, 2026-12-11
+
+The 2026-12-06 addendum's allowance of Megascans in the game is superseded by ADR-0012 and its 2026-12-11
+amendment: no Megascans or Fab content in the game or in look-dev tools. The engine plugins that link to them are to
+be disabled in the project (#721).

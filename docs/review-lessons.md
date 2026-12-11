@@ -148,3 +148,9 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     or equals the element size and have a test on a small generated file (#702).
 36. Skills: a tripwire built from numbers the skill itself calls unmeasured carries "provisional" in the summary
     file too; every new gate names the tool or script that checks it, or says it is checked by eye (#709).
+37. Unreal: a name-to-material map is checked against the keys of the dict it indexes; no `Instances.Last()` after a
+    call that may skip adding (#710).
+38. Loaders: a loader that drops a malformed optional key when no validation table is present needs a World-side
+    check that sees the raw state; grep `if (!wellFormed) return;` (#718).
+39. Findings from one agent are checked by a second before they drive work or reach the PO: the 2026-12-11 art audit
+    had 1 of 11 claims wrong and 5 partly wrong, and the first skill draft had an invented console variable (#723).

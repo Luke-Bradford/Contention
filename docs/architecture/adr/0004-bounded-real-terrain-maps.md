@@ -14,3 +14,9 @@ Battle maps of **8×8 km** at first, architected for 16–32 km. Terrain comes f
 - Uses the PO's data-engineering skills.
 - The first map is generic Eastern European terrain (rolling farmland, forest belts, villages, a river valley, a small town) taken from an open-data source and renamed. The source area is chosen in M2, avoiding active conflict zones.
 - Detail: research 02.
+
+## Note, 2026-12-11
+
+How the terrain is represented in Unreal (the engine's Landscape, the current runtime procedural mesh, or meshes
+baked per map) is under review. The current mesh may be invisible to Lumen and cannot take a runtime virtual texture;
+#721 measures that. A superseding ADR follows if the representation changes. Until then no art issue changes it.

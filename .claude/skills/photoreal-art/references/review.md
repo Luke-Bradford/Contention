@@ -1,95 +1,114 @@
-# Review protocol: how any image of ours is judged
+# Verification: captures, measured checks, fault list, judge
 
-Sources: `docs/research/art/04-quality-process.md`. That file also explains why AI judges fail:
-- they rate 3D quality worse than humans;
-- they prefer their own output;
-- they are swayed by image order;
-- they miss fine spatial detail.
+Tags and gates: see SKILL.md. AI judges rate 3D quality worse than people, prefer their own output, are swayed by image
+order and miss fine detail (`docs/research/art/04-quality-process.md`). Only like-for-like comparisons count.
 
-The protocol below is built around those failures.
+## 1. What counts as a comparison
 
-## Bars
-- **Where bars live.** A bar is one image per asset family: reference photo plus our best PO-accepted render. Bars live in
-  `D:\build\art-process\bars\<family>\` (`bar.png` plus `bar.md`, which records who accepted it and when). Until the PO accepts
-  one, the bar is the reference photos alone. "Better than before" is never the bar.
-- **Who sets bars.** Only the PO raises or sets a bar. Agents enforce bars; they never declare one.
+- **Valid:** same subject, same camera, same light. A scene against its target through the frozen match camera; an
+  asset against its photos (proportion in a photo-matched Blender camera, then the read in engine at the game cameras
+  beside the photo under the matching preset); a Lumen frame against a path-traced frame of the same scene once ray
+  tracing is compiled in (Q1).
+- **Not valid as evidence of realism:** our own before and after (progress only); a photo of another place, season,
+  light or view height; a generated image that shows different things. `grade_compare.py` says so of its own
+  reference [disk].
+- Bars: `D:\build\art-process\bars\<family>\` (`bar.png`, `bar.md`: who accepted it and when). Empty today [disk].
 
-## Check sheet (the unit of review)
-- **One PNG per asset or scene.** Each row is a camera:
-  - **Cameras:** 150 m, 100 m and 40 m at 45-60° down; 5 m close; a silhouette (black on white).
-  - **Columns:** reference photo | render | greyscale of both | Gaussian blur (squint) of both.
-  - **Framing:** same framing and same size per row.
-- **Always:** a 1.8 m figure and a 1 m staff in the render; the same HDRI or physical exposure (EV recorded); native-pixel crops for
-  the far rows. Never upscale small renders to hide or exaggerate.
-- **Kits and tiles:** add a 3x3 repetition panel. **Villages:** add a 40-house street panel.
-- **References:** use one reference per subject. A single generic photo reused across many subjects is not a reference.
-- **Rendering:** render without its reference beside it = not reviewable.
+## 2. Capture protocol
 
-## Tripwires (scripted, before any judge; a fail goes straight back to the author)
-- **Dimensions:** within 5% of the reference sheet (doors, storeys, footprint, height).
-- **Albedo:** 30-240 sRGB (dielectrics ideally 50+). Metals 180-255 (sources give 180 or 186 as the floor). No pure black or white.
-- **Texel density:** within ±25% of target. No faces without UVs, no missing textures. Tris within budget.
-- **Luminance histogram vs photo:** mean, p5 and p95 within tolerance. Saturation not above the photo by more than a set margin.
-- **Regression:** any metric worse than the previous round is reported in the report's first lines, and the round does not
-  pass (r16 hid a 51 → 56 luma gap).
-- **Image metrics:** CLIP, LPIPS and FID may reject; they never approve. CLIP is semantic only: a primitive house still scores "house".
+- The quiet off-screen launcher (#461), named shot lists, the same shots before and after. Engine frames only.
+- Fixed exposure, fixed sun, frozen time of day; 1920x1080, screen percentage 100, dynamic resolution off, the High
+  tier (`light.md` section 6); everything logged in `camera.json` per shot [estimate].
+- Game-camera pitch per height (`distance-read.md` section 1). The village look-shot script holds -52 at 40 m [disk];
+  until the launcher sets the game pitch, label those frames "pitch -52".
+- One screenshot per engine tick, driven from `unreal.register_slate_pre_tick_callback`, one camera per tick [disk;
+  practice].
+- Warm-up: after every camera cut wait a fixed number of frames and log it; never wait by clock time. Lumen's radiance
+  cache, shadow cache, TSR history and RVT residency all settle over frames [doc; practice]. Start at 60 frames
+  [estimate]; raise it if two captures of one shot differ (Q14).
+- No depth of field, motion blur, bloom, vignette, grain or lens effects. `Contention.SoldierTint 0` for realism
+  frames, 1 for gameplay frames, labelled [disk].
+- Native-pixel crops for far rows; never rescale to hide or exaggerate. One 10-15 s pan and zoom through 40, 90 and
+  150 m over the densest point at shipping resolution, for shimmer, popping, grass rings and shadows in motion.
 
-## The judge
-- **Who:** a fresh session, preferably a different model, and never the author. It gets the sheet, the bar and this rubric, and nothing
-  else: no author notes or claims.
-- **Order of work:**
-  1. **Defects first.** List at least 5 concrete differences from the photo, each with its place in the image. "Looks good" with no
-     defect list is invalid.
-  2. **One criterion per question, yes/no plus a named defect:**
-     - proportion and scale (against the 1.8 m figure);
-     - silhouette;
-     - depth (recesses, eaves);
-     - material read;
-     - wear logic;
-     - value structure (greyscale);
-     - detail density at play distance;
-     - variety (copy-paste check).
-  3. **Pairwise.** Is A or B closer to the photo: new vs last accepted, and new vs bar? Ask again with A and B swapped. If the two
-     orders disagree, it fails.
-  4. **The primitive test.** "If a professional environment artist saw this beside the photo, would they call it primitive? Name
-     the three biggest tells." Any of these tells fails the gate:
-     - box primitives or flat slab roofs;
-     - flat single colours or constant roughness;
-     - no bevels or trim, or openings with no depth;
-     - no wear, or wear without a cause;
-     - identical repeated units or mirrored textures;
-     - floating or interpenetrating objects, or no ground contact;
-     - wrong proportions against the figure;
-     - toy-like saturation;
-     - no atmospheric depth at 150 m.
-- **Distance first.** The 150 m row is judged first. A close-up cannot rescue a bad play-distance read, and close-ups must not look
-  primitive either.
-- **Fix rounds.** A verifier re-renders and confirms that each listed defect was fixed. Keep the best version so far; if a round is
-  not better, revert. Stop after about 4 rounds and report the remaining gap plainly.
-- **Calibration.** Before a judge prompt or model is trusted, run it on the PO-rejected sheets (the 2026-12-10 battle map
-  `D:\build\633\ba_house.png`, `D:\build\641\shots\after_01_rts150_standing.png`, and the r16 car sheet `D:\build\assets-r16-detail\evidence\sheets\cars.jpg`). It must reject every one.
-  Re-run whenever the rubric or model changes.
+## 3. Evidence sheet (`sheet.png`)
 
-## Village and town scenes: dressing checklist
-For each item, record it as present or as consciously omitted with a reason:
-- **Kerbs, gutters, drains:** verges where there are no kerbs.
-- **Overhead services:** poles and wires (telecom and power across and along streets), street lights.
-- **Signs:** street, traffic and shop signs (fictional, no brands). Bus stop, benches, bins.
-- **Vehicles:** cars parked where they fit, plus farm vehicles and trailers.
-- **Plots:** each plot has a boundary (wall, fence, hedge, gate), a garden use (vegetable beds, sheds, woodpiles) and a path.
-- **Wear and vegetation:** weeds in joints and at wall bases, moss on north and damp faces, overgrown verges, puddles in low spots.
-- **Roofs:** colour and age varied, patched tiles, chimneys, dishes and aerials.
-- **Windows:** curtains, shutters open or closed, flower boxes, some broken.
-- **A landmark:** church, memorial or similar.
-- **Neighbours:** no two adjacent façades are identical. A street reads as one place.
-- **Placement:** props sit where they would be used. Ask how it works: deliveries, power, drainage.
+One row per camera: target or photo | render | greyscale of both | 8 px and 24 px blur of both. Rows: match camera
+(scenes), 150 m, 90 m, 40 m; a 10 m row for diagnosis only. Both presets. Beside each beauty frame: Base Color,
+Roughness and World Normal views. A raking-light sweep of one wall and one roof; a 3x3 repeat panel for kits and
+tiling sets (place nine copies through `kitbatch.py` places); a whole-block panel at 150 m for villages. The 1.8 m
+figure and 1 m staff in calibration frames only. `compare_sheet.py` builds the side-by-side part today; the greyscale,
+blur and patch columns need the missing analysis tool.
 
-## Logging
-For every iteration, keep:
-- the sheet;
-- the tripwire numbers;
-- the judge's answers;
-- later, the PO verdict.
+## 4. Measured checks (a fail goes back to the author with no judge call)
 
-Store them in `D:\build\art-process\log\`. When the PO and an AI judge disagree, the difference becomes a new rubric line here, like
-`docs/review-lessons.md` does for code.
+| Check | Threshold | Tool |
+|---|---|---|
+| Patches (plaster, roof, bare soil, lit asphalt, shaded asphalt, canopy): linear median and p5/p95 against the target's matching patch | median within 20% [gate, provisional] | missing |
+| Depth tiers: mean luminance, contrast (p95/p5), saturation per tier; fade from near to far in the same direction | direction matches; values logged | missing |
+| Blur pair: coverage and landmark area (`scene.md` section 4) | 10 points, 15% [gate, provisional] | missing |
+| Dimensions against the reference sheet | within 5% [gate, provisional] | manifest `size_m` [disk] |
+| Base colour, metallic (`surfaces.md` section 2) | the table [gate, provisional]; metallic 0 or 1 [gate] | missing |
+| Layout and ground parity (`scene.md` section 6) | zero failures [gate]; 0.10 m [gate, provisional] | missing |
+| Whole-image histogram | only between frames with the same camera, content and exposure | |
+| Regression | any metric worse than the last accepted round is reported first and the round does not pass [gate] | |
+| Look regression | functional screenshot tests at Low tolerance with noisy features disabled [doc]; a change outside the touched area fails | missing (plugin not enabled) |
+
+Image metrics (CLIP, LPIPS) may reject, never approve: a primitive house still scores "house".
+
+## 5. Diagnostic views (`buffers/`; exact commands)
+
+| View | Command |
+|---|---|
+| Base Color, Roughness, World Normal | `viewmode VisualizeBuffer` with `r.BufferVisualizationTarget BaseColor` (or `Roughness`, `WorldNormal`) [disk] |
+| Lighting only | `viewmode lightingonly` |
+| Lumen scene; surface cache coverage (pink = none) | `ShowFlag.VisualizeLumen 1` with `r.Lumen.Visualize 3`; `r.Lumen.Visualize 5` [disk] |
+| Lumen cards | `r.Lumen.Visualize.CardPlacement 1` [disk] |
+| Mesh distance fields | `ShowFlag.VisualizeMeshDistanceFields 1` [disk] |
+| Nanite | `r.Nanite.Visualize overview`, `r.Nanite.Visualize overdraw` [disk] |
+| Shadow casters | `r.Shadow.Virtual.Visualize casters` [disk] |
+| Metering | `ShowFlag.VisualizeHDR 1` [disk] |
+| RVT residency, TSR | `r.VT.Residency.Show 1`; `r.TSR.Visualize` [disk] |
+
+The launcher cannot set these per shot yet (missing launcher flags). Fix the input a view shows is wrong; do not
+compensate elsewhere.
+
+## 6. Fault list by a second agent (`faults.md`)
+
+A fresh agent that did not do the work gets the sheet, the target, the views and the issue text, nothing from the
+author. It lists at least 5 located faults, each with its place, layer and depth tier, and at least one from each of
+the three highest-cost layers that apply (scene: layout and depth, canopy, light; asset: silhouette and form, surface,
+contact). The author answers each with a fix or a measured reason; a verifier re-renders and confirms each fix.
+
+## 7. The blind judge
+
+- A fresh session, preferably a different model, never the author; it gets the sheet, the bar and this rubric only.
+- Calibrate first: it must reject every PO-rejected sheet (`D:\build\633\ba_house.png`,
+  `D:\build\641\shots\after_01_rts150_standing.png`, `D:\build\assets-r16-detail\evidence\sheets\cars.jpg`). Re-run when
+  the rubric or model changes.
+- Order: (1) at least 5 located differences from the target; (2) one yes/no per criterion with a named defect: layout
+  and depth tiers, canopy mass, light (key to fill, shadow detail, haze with distance), ground transitions,
+  proportion against the figure, silhouette, section depth, material read, wear logic, greyscale value structure,
+  detail at play distance, variety; (3) pairwise, new against last accepted and new against the bar, asked again with
+  A and B swapped; disagreement fails; (4) "would a professional environment artist call this primitive beside the
+  target? Name the three biggest tells."
+- Tells that fail: box primitives or slab roofs; printed roof fields; flat colour or constant roughness; no bevels,
+  faceted tubes; openings without depth; a grey panel under every window; evenly spaced streak bars; wear without a
+  cause; repeated or mirrored units; floating, sunk or intersecting objects; roads below fields; empty lawns and
+  isolated "lollipop" trees; toy saturation; no haze with distance; a straight horizon or a world edge.
+- **Material-read test, done by the judge session:** from a 40 m engine crop of one wall and one roof it names what each
+  is made of; wrong or unsure fails.
+- The 150 m row is judged first. The author and the lead never publish their own score.
+
+## 8. Fix rounds and logging
+
+Keep the best version; revert a round that is not better; stop after about 4 rounds and report the gap. Log the sheet,
+the checks, the fault list, the judge's answers and later the PO verdict in `D:\build\art-process\log\`. A PO and judge
+disagreement becomes a new rubric line here.
+
+## 9. Dressing checklist (village and town)
+
+Present, or omitted with a reason: kerbs, gutters and drains, or verges; poles and wires ending at supports; street
+lights; fictional signs; benches, bins, a bus stop; parked cars where they fit; every plot with a boundary, a use and a
+path to the door; weeds at joints and wall bases, moss on north faces, uncut verges, puddles in low spots; varied roof
+age and repairs, chimneys, dishes; curtains, shutters, some broken panes; a landmark; no two adjacent facades alike.

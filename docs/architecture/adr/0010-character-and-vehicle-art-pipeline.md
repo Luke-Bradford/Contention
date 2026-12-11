@@ -72,3 +72,8 @@ tooling for markings and variants. Realism comes from:
   excluded).
 
 Order: the environment (a ruined street at RTS height) first, because it carries most of the image.
+
+## Amendment, 2026-12-11
+
+Superseded in part by the ADR-0012 amendment of the same date: third-party models are no longer an allowed input
+(CC0 textures and sky images only), and the third-party body base under the soldiers gets no new use.
