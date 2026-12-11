@@ -731,6 +731,20 @@ void UContentionVfxComponent::BuildingDamaged(const FVector& At, float RadiusM, 
 	}
 }
 
+void UContentionVfxComponent::AddFire(const FVector& At, float Now, uint32 Seed)
+{
+	FBurning& B = Burning.AddDefaulted_GetRef();
+	B.At = At;
+	B.Start = Now;
+	B.Random.Initialize(static_cast<int32>(Seed));
+}
+
+void UContentionVfxComponent::SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed)
+{
+	// The same grey plaster dust as a building's first damage state, over the swapped thing's footprint.
+	BuildingDamaged(At, FMath::Max(1.f, RadiusM), 1, Time, Seed);
+}
+
 void UContentionVfxComponent::SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
 {
 	// A smoke shell bursting (vfx.json smoke.<weapon>.burst "streamers"): a dull pop and a few white streamers thrown

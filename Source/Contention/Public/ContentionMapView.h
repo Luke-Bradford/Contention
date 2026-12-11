@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/data.h"
@@ -58,6 +59,30 @@ public:
 	// Look-dev (Contention.TreeState): draw lone tree `Index` (sim index) in `State` (0..3) falling toward `Dir` (0..7) whatever
 	// the sim says; a negative state ends it. Not sim state: nothing reads it.
 	void ForceTreeState(int32 Index, int32 State, int32 Dir);
+
+	// Destruction B (#616, destruction.md 11): the cosmetic layer's hooks into what this view draws. Nothing here is read by the sim.
+	// An impact at ImpactM (sim metres) marks the building section nearest it: 1 -> a scorch over the wall, 2 -> a hole piece in it.
+	// False when no building is within MarginM of the impact (a blast inside a footprint always marks).
+	bool MarkSection(FVector2f ImpactM, float MarginM);
+	// The middle of the face `Face` of building `Building` (sim index), as a mark of 2: the sim holed that face.
+	bool MarkFaceHoled(int32 Building, int32 Face);
+	// The sim metres of the middle of a building's face; false for a building that is not drawn or a bad face.
+	bool FaceMiddle(int32 Building, int32 Face, FVector2f& OutM) const;
+	// A world-space decal on the scenery: a wall decal of the ruin kit ("soot_plume", "shell_pocks_small") facing In (a world
+	// direction, from the surface into it), scaled; owned by this actor. Null when the kit's decal is not imported.
+	class UDecalComponent* AddMarkDecal(FName Id, const FVector& WorldAt, const FVector& Into, float Scale, float Opacity, float FadeAfterS);
+	// A tinted shape material for debris (the grey box's material with a colour).
+	UMaterialInterface* DebrisMaterial(const FLinearColor& Colour) { return Tinted(Colour); }
+	UStaticMesh* DebrisCube() const { return Cube; }
+	// Foliage shake: blasts at AtM (sim metres) from StartS (game seconds). The view tilts the trees of woods, the lone trees and
+	// the hedge cells within RadiusM of each live blast while it lasts, and puts them back (the sim's state wins at every swap).
+	struct FShakeSource
+	{
+		FVector2f AtM = FVector2f::ZeroVector;
+		float StartS = 0.f;
+	};
+	void ShakeFoliage(TConstArrayView<FShakeSource> Sources, float Now, float RadiusM, float DurationS);
+	int32 ShakenNow() const { return Shaken.Num(); } // plants tilted this frame
 
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
@@ -118,7 +143,22 @@ private:
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
+		// Destruction B (#616): the sections the war has marked, and what is drawn for them in the drawn state.
+		ContentionDestructionFx::FSectionMarks Marks;
+		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
+		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 	};
+	void DrawSections(int32 Index); // (re)draws the marked sections of a building that are still standing in its drawn state
+	void ClearSections(int32 Index);
+	// A tilted plant: its instance, the transform it had, and the one this view last wrote (so a swap by anyone else is seen).
+	struct FShaken
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ism;
+		int32 Index = 0;
+		FTransform Base;
+		FTransform Written;
+	};
+	TArray<FShaken> Shaken;
 	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
 	mutable TWeakObjectPtr<const class UContentionSimSubsystem> CachedSim;
 	// A car prop drawn as a civilian fleet body (#628): one mesh component, its mesh swapped with the prop's state.
