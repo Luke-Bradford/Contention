@@ -118,3 +118,60 @@ FString DebugLine(uint32 Building, const FString& Kind, int32 Damage, int32 Stru
 	return FString::Printf(TEXT("b%u %s D %d SP %d S%d"), Building, *Kind, Damage, Structure, State);
 }
 } // namespace ContentionBuildingHud
+
+FVector2f ContentionBuildingHud::WindowOffset(bool bOutsideEast, bool bOutsideNorth, bool bOutsideWest, bool bOutsideSouth)
+{
+	if (bOutsideEast)
+	{
+		return FVector2f(WindowInsetM, 0.f);
+	}
+	if (bOutsideNorth)
+	{
+		return FVector2f(0.f, WindowInsetM);
+	}
+	if (bOutsideWest)
+	{
+		return FVector2f(-WindowInsetM, 0.f);
+	}
+	if (bOutsideSouth)
+	{
+		return FVector2f(0.f, -WindowInsetM);
+	}
+	return FVector2f::ZeroVector;
+}
+
+float ContentionBuildingHud::WindowHeightM(int32 Floor, float StoreyM)
+{
+	return static_cast<float>(FMath::Max(0, Floor)) * StoreyM + WindowSillM;
+}
+
+ContentionBuildingHud::EMarker ContentionBuildingHud::MarkerOf(int32 OwnInside, int32 EnemySpotted)
+{
+	if (OwnInside > 0)
+	{
+		return EMarker::OwnCount;
+	}
+	return EnemySpotted > 0 ? EMarker::EnemySpotted : EMarker::None;
+}
+
+bool ContentionBuildingHud::GarrisonIsNews(bool bOwnSquad, bool bEntered, bool bLeftBroken)
+{
+	return bOwnSquad && (bEntered || bLeftBroken);
+}
+
+TOptional<ContentionHud::EPace> ContentionBuildingHud::GarrisonClickPace(TOptional<ContentionHud::EPace> Armed, bool bCtrl, bool bSecondClick)
+{
+	if (Armed)
+	{
+		return Armed;
+	}
+	if (bCtrl)
+	{
+		return ContentionHud::EPace::Careful;
+	}
+	if (bSecondClick)
+	{
+		return ContentionHud::EPace::Fast;
+	}
+	return {};
+}

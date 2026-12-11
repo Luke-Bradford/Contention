@@ -196,6 +196,8 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingEventTicks.Reset();
 	PendingMatchEvents.Reset();
 	PendingCollapseNews.Reset();
+	PendingGarrisonNews.Reset();
+	BrokenExits.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
 	for (uint32& Count : VehicleOutcomes)
@@ -273,6 +275,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		const double StepStart = FPlatformTime::Seconds();
 		Sim->step();
 		StepTiming.Add((FPlatformTime::Seconds() - StepStart) * 1000.0);
+		NoteBrokenExits(Local);
 		Fog.AfterStep(*Sim, Local, TConstArrayView<simcore::CombatEvent>(Sim->events().data(),
 			static_cast<int32>(Sim->events().size())));
 		PendingEvents.Append(Sim->events().data(), static_cast<int32>(Sim->events().size()));
@@ -362,6 +365,26 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				break;
 			// Scenery damage (destruction.md 13): the views read the states, so these lines only let a run's log say
 			// which prop or tree a fight changed (#651).
+			// Garrisons (buildings.md 13): own squads all inside, and out after breaking, are toasts.
+			case simcore::CombatEventType::GarrisonEntered:
+			case simcore::CombatEventType::GarrisonExited:
+			{
+				const bool bEntered = E.type == simcore::CombatEventType::GarrisonEntered;
+				const bool bOwn = E.squad < Sim->squads().size() && Sim->squads()[E.squad].owner == GetLocalPlayer();
+				const bool bBroken = !bEntered && bOwn && (BrokenExits.Contains(E.squad) || Sim->squads()[E.squad].broken);
+				BrokenExits.Remove(E.squad);
+				UE_LOG(LogContention, Display, TEXT("Garrison: squad %u %s building %u%s (tick %u)"), E.squad,
+					bEntered ? TEXT("is in") : TEXT("is out of"), E.building, bBroken ? TEXT(", broken") : TEXT(""), Stepped);
+				if (ContentionBuildingHud::GarrisonIsNews(bOwn, bEntered, bBroken))
+				{
+					if (PendingGarrisonNews.Num() >= MaxPendingMatchEvents)
+					{
+						PendingGarrisonNews.RemoveAt(0); // bounded like the match events
+					}
+					PendingGarrisonNews.Add({E.squad, E.building, bEntered});
+				}
+				break;
+			}
 			case simcore::CombatEventType::PropDamaged:
 				UE_LOG(LogContention, Display, TEXT("Scenery: prop %u is now state %d (tick %u)"), E.prop, E.propState, Stepped);
 				break;
@@ -446,6 +469,27 @@ void UContentionSimSubsystem::TakeCollapseNews(const TArray<uint8>& OwnGarrisonB
 		}
 		PendingCollapseNews.Add(MoveTemp(News));
 	}
+}
+
+void UContentionSimSubsystem::NoteBrokenExits(simcore::PlayerId Local)
+{
+	// A squad that breaks inside leaves running (buildings.md 9); it may rally before its last man is out, so the break is
+	// remembered while the exit is under way and read at its GarrisonExited.
+	const std::vector<simcore::Squad>& Squads = Sim->squads();
+	for (uint32 Q = 0; Q < Squads.size(); ++Q)
+	{
+		if (Squads[Q].owner == Local && Squads[Q].broken && Squads[Q].garrisonState == simcore::GarrisonState::Exiting)
+		{
+			BrokenExits.Add(Q);
+		}
+	}
+}
+
+TArray<ContentionBuildingHud::FGarrisonNews> UContentionSimSubsystem::ConsumeGarrisonNews()
+{
+	TArray<ContentionBuildingHud::FGarrisonNews> Out = MoveTemp(PendingGarrisonNews);
+	PendingGarrisonNews.Reset();
+	return Out;
 }
 
 TArray<ContentionBuildingHud::FCollapseNews> UContentionSimSubsystem::ConsumeCollapseNews()
@@ -592,8 +636,9 @@ FAutoConsoleCommandWithWorldAndArgs BattleCommand(TEXT("Contention.Battle"),
 // Developer orders the HUD has no button for yet (fire missions #188, smoke #197), for unattended checks of what they
 // look like (#223). Each is a Command through SubmitOrder, so it is recorded in the replay like any order.
 FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
-	TEXT("Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | spawn <unit id> <player> <x> <y>: a smoke "
-		 "grenade or discharger toward the squad's first member + (dx, dy), a fire mission at (x, y), or a new squad (metres)."),
+	TEXT("Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | garrison <squad> <x> <y> | spawn <unit id> "
+		 "<player> <x> <y>: a smoke grenade or discharger toward the squad's first member + (dx, dy), a fire mission at (x, y), "
+		 "the squad garrisons the building at (x, y) (any side: for the enemy marker's captures), or a new squad (metres)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		UContentionSimSubsystem* Subsystem = World ? World->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 		const simcore::World* Sim = Subsystem ? Subsystem->GetSim() : nullptr;
@@ -622,7 +667,7 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 		}
 		else if (bOk && Args.Num() == 4 && LexTryParseString(Index, *Args[1]) && Index >= 0
 			&& static_cast<size_t>(Index) < Sim->squads().size() && !Sim->squads()[Index].members.empty()
-			&& (Args[0] == TEXT("smoke") || Args[0] == TEXT("mission")))
+			&& (Args[0] == TEXT("smoke") || Args[0] == TEXT("mission") || Args[0] == TEXT("garrison")))
 		{
 			const simcore::Squad& Squad = Sim->squads()[Index];
 			Cmd.squad = static_cast<uint32>(Index);
@@ -632,6 +677,12 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 				const simcore::Vec2 At = Sim->soldierPosition(Squad.members[0]);
 				Cmd.type = simcore::CommandType::Smoke;
 				Cmd.target = {At.x + X, At.y + Y};
+			}
+			else if (Args[0] == TEXT("garrison"))
+			{
+				Cmd.type = simcore::CommandType::Garrison;
+				Cmd.target = {X, Y};
+				Cmd.pace = simcore::MovePace::Normal;
 			}
 			else
 			{
@@ -646,7 +697,7 @@ FAutoConsoleCommandWithWorldAndArgs OrderCommand(TEXT("Contention.Order"),
 		if (!bOk || Subsystem->SubmitOrder(Cmd, 1) == 0)
 		{
 			UE_LOG(LogContention, Warning,
-				TEXT("usage: Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | spawn <unit id> <player> <x> <y> "
+				TEXT("usage: Contention.Order smoke <squad> <dx> <dy> | mission <squad> <x> <y> | garrison <squad> <x> <y> | spawn <unit id> <player> <x> <y> "
 					 "(in a battle; no order sent)"));
 			return;
 		}

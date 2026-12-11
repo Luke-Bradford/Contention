@@ -236,6 +236,7 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		V.bVehicle = S.members.size() == 1 && World.soldierIsVehicle(S.members[0]);
 		const bool bHasCoverThreat = World.squadCoverThreat(Q).has_value();
 		FCoverCounts Cover;
+		int32 Inside = 0; // living men holding a slot in a building (buildings.md 13)
 		for (uint32 M : S.members)
 		{
 			if (!World.soldierAlive(M))
@@ -243,6 +244,8 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 				continue;
 			}
 			++V.Living;
+			const bool bInside = World.soldierSlot(M).has_value();
+			Inside += bInside ? 1 : 0;
 			V.Aboard += World.soldierAboard(M) ? 1 : 0;
 			if (IsSuppressibleClass(Data, World.soldierUnitType(M)))
 			{
@@ -277,13 +280,21 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 				if (Rank >= 2)
 				{
 					++Cover.Rank2;
-					V.CoverDots.Add(M);
+					if (!bInside) // no close-band dots for men inside a building: their window is the cover (buildings.md 13)
+					{
+						V.CoverDots.Add(M);
+					}
 				}
 			}
 		}
 		// Ranks against the last halt's threat mean nothing on the move: no pip, count or dots then.
 		V.CoverPip = CoverPip(S.moving, bHasCoverThreat, Cover);
 		V.InCover = Cover.Rank2;
+		const simcore::SquadGarrison Garrison = World.squadGarrison(Q);
+		if (Garrison.state == simcore::GarrisonState::Garrisoned)
+		{
+			V.CoverPip = ECoverPip::Filled; // a garrisoned squad is always in cover (buildings.md 13)
+		}
 		if (V.bVehicle && Data && V.UnitType < Data->units.size() && Data->units[V.UnitType].hp > 0)
 		{
 			V.HpFraction = FMath::Clamp(static_cast<float>(World.soldierHp(S.members[0]))
@@ -317,6 +328,28 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		}
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
+		switch (Garrison.state)
+		{
+		case simcore::GarrisonState::Approaching:
+		case simcore::GarrisonState::Entering:
+			V.Order.Garrison = EGarrison::Entering;
+			break;
+		case simcore::GarrisonState::Garrisoned:
+			V.Order.Garrison = EGarrison::Garrisoned;
+			break;
+		case simcore::GarrisonState::Exiting:
+			V.Order.Garrison = EGarrison::Exiting;
+			break;
+		case simcore::GarrisonState::None:
+			break;
+		}
+		V.Order.GarrisonInside = Inside;
+		V.Order.GarrisonLiving = V.Living;
+		if (const simcore::LoadedMap* Map = Sim.GetMap();
+			Map && Garrison.state != simcore::GarrisonState::None && Garrison.building < Map->buildings.size())
+		{
+			V.Order.GarrisonKind = UTF8_TO_TCHAR(Map->buildings[Garrison.building].kind.c_str());
+		}
 		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
 		// TODO(#118): V.Order.TicksSinceContactHalt from the ContactHalt event.
 		const float Up = V.bVehicle ? HudSettings->VehicleAnchorUpMetres : HudSettings->AnchorUpMetres;

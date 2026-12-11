@@ -22,6 +22,7 @@ namespace simcore
 class GameplayGrid;
 struct CombatRules;
 struct CombatEvent;
+struct SoldierSlot;
 } // namespace simcore
 
 namespace ContentionImpacts
@@ -79,6 +80,10 @@ public:
 	// Where a soldier is drawn this frame: feet on the ground, interpolated between sim ticks (world space, cm). False
 	// if it is not drawn (yet). For selection and order markers; presentation only.
 	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
+	// Where soldier Soldier is drawn (sim metres) and how high above the ground (cm): his window while he holds a slot,
+	// else the sim's position and 0. Shots start and end here (#228).
+	FVector2f DrawnSimAt(uint32 Soldier) const;
+	float DrawnLiftCm(uint32 Soldier) const;
 	// The drawn ground's height under a point (sim metres), world cm. For markers placed where nobody stands (ghosts).
 	float GroundAt(FVector2f Metres) const;
 	// The own breaching charges as props, and their countdowns for the HUD (#450).
@@ -160,6 +165,11 @@ private:
 		float RampExitAt = -1.f;           // infantry: when he got out (< 0: not walking off the ramp)
 		float DieAt = 0.f;  // a man killed by a round still in flight falls when it arrives (combat-vfx.md 4.5)
 		FVector2f LastTraced = FVector2f(1e9f, 1e9f);
+		// Garrison (buildings.md 13, #228): while he holds a slot he is drawn at his window, WindowAt (sim metres), LiftCm
+		// above the ground; a man killed inside keeps it. Presentation only, the sim keeps him at the cell centre.
+		bool bInWindow = false;
+		FVector2f WindowAt = FVector2f::ZeroVector;
+		float LiftCm = 0.f;
 	};
 
 	void CreateViews();
@@ -175,6 +185,8 @@ private:
 	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.
 	void SetVehicleLook(FSoldierView& V, ContentionUnitArt::EVehicleLook Look) const;
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
+	// Puts V at the window of Slot (see FSoldierView::bInWindow).
+	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;
 	void BuildLookDev(FVector2f At); // Contention.LookDev
 	void PlaceRifle(FSoldierView& V) const;
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).

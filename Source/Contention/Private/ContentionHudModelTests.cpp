@@ -267,6 +267,47 @@ bool FContentionHudButtonsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudGarrisonLabelTest, "Contention.Hud.GarrisonLabel",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudGarrisonLabelTest::RunTest(const FString&)
+{
+	// buildings.md 13: after falling back (rule 2), before moving.
+	FOrderInputs In;
+	In.bMoving = true;
+	In.GarrisonInside = 3;
+	In.GarrisonLiving = 9;
+	In.GarrisonKind = TEXT("house");
+	In.Garrison = EGarrison::Entering;
+	TestEqual(TEXT("entering"), OrderLabel(In, 10), FString(TEXT("Entering 3/9")));
+	TestEqual(TEXT("entering, small"), OrderWord(In, 10), FString(TEXT("Enter")));
+	In.Garrison = EGarrison::Garrisoned;
+	In.bMoving = false;
+	In.GarrisonInside = 9;
+	TestEqual(TEXT("garrisoned, big card"), OrderLabel(In, 10), FString(TEXT("Garrisoned · house")));
+	TestEqual(TEXT("garrisoned, small"), OrderWord(In, 10), FString(TEXT("Garr.")));
+	In.GarrisonKind.Reset();
+	TestEqual(TEXT("garrisoned, no kind known"), OrderLabel(In, 10), FString(TEXT("Garrisoned")));
+	In.Garrison = EGarrison::Exiting;
+	In.GarrisonInside = 5;
+	In.bMoving = true;
+	TestEqual(TEXT("exiting"), OrderLabel(In, 10), FString(TEXT("Exiting 5 inside")));
+	TestEqual(TEXT("exiting, small"), OrderWord(In, 10), FString(TEXT("Exit")));
+	In.bFallingBack = true;
+	TestEqual(TEXT("falling back wins"), OrderLabel(In, 10), FString(TEXT("Falling back")));
+	In.bFallingBack = false;
+	In.bBroken = true;
+	TestEqual(TEXT("broken wins"), OrderLabel(In, 10), FString(TEXT("Broken: running")));
+	In = FOrderInputs();
+	In.bMoving = true;
+	TestEqual(TEXT("no garrison: moving"), OrderLabel(In, 10), FString(TEXT("Moving")));
+	TestEqual(TEXT("entered toast"), GarrisonEnteredText(TEXT("Rifle Squad 2"), TEXT("church")),
+		FString(TEXT("Rifle Squad 2 entered the church")));
+	TestEqual(TEXT("left toast"), GarrisonLeftText(TEXT("Rifle Squad 2"), TEXT("church")),
+		FString(TEXT("Rifle Squad 2 left the church")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudTransportTest, "Contention.Hud.Transport",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

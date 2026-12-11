@@ -135,6 +135,9 @@ private:
 	// A building collapsing under an own garrison (buildings.md 19.11): "<building> collapsed" (yellow) and, for each own
 	// squad that lost men to it, "<squad> lost N men in the collapse" (red). The subsystem finds them in the step.
 	void TakeCollapseNews(UContentionSimSubsystem& Sim, float Now);
+	// An own squad all inside a building ("Rifle Squad 2 entered the church", white) or out of it after breaking ("... left
+	// the church", yellow): buildings.md 13. The subsystem decides which events are news.
+	void TakeGarrisonNews(UContentionSimSubsystem& Sim, float Now);
 	void DrawBanner(const simcore::World& World);
 	// The building badge over each roof (buildings.md 13 and 19.11), ContentionHUDBuildings.cpp: damage pips for states 1
 	// to 3, the count of an own garrison against its current capacity (red when over), a mark for a holed face. A ruin has

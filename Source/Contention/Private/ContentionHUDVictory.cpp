@@ -162,6 +162,7 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		}
 	}
 	TakeCollapseNews(Sim, Now);
+	TakeGarrisonNews(Sim, Now);
 	const simcore::VictoryConfig* V = World.victory();
 	if (!V)
 	{
@@ -214,6 +215,24 @@ void AContentionHUD::TakeCollapseNews(UContentionSimSubsystem& Sim, float Now)
 			PushFeedLine(Toasts, {ContentionBuildingHud::CollapseLossText(Squad, Loss.Value), Lin(HudSettings->EngageColour), Now},
 				HudSettings->MaxToasts);
 		}
+	}
+}
+
+void AContentionHUD::TakeGarrisonNews(UContentionSimSubsystem& Sim, float Now)
+{
+	const simcore::LoadedMap* Map = Sim.GetMap();
+	for (const ContentionBuildingHud::FGarrisonNews& News : Sim.ConsumeGarrisonNews())
+	{
+		if (!Map || News.Building >= Map->buildings.size())
+		{
+			continue;
+		}
+		const FString Kind = UTF8_TO_TCHAR(Map->buildings[News.Building].kind.c_str());
+		const FString Squad = Names.IsValidIndex(static_cast<int32>(News.Squad)) ? Names[News.Squad].Name : FString(TEXT("Squad"));
+		PushFeedLine(Toasts,
+			{News.bEntered ? GarrisonEnteredText(Squad, Kind) : GarrisonLeftText(Squad, Kind),
+				News.bEntered ? White : Lin(HudSettings->SuppressedColour), Now},
+			HudSettings->MaxToasts);
 	}
 }
 

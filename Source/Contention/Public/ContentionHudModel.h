@@ -102,6 +102,15 @@ CONTENTION_API const TCHAR* FireModeWord(EFireMode Mode); // "FIRE AT WILL", ...
 // No ContactHalt event seen for the squad.
 inline constexpr uint32 NoContactHalt = MAX_uint32;
 
+// A squad's garrison state as the card shows it (simcore::GarrisonState; Approaching and Entering are both "entering").
+enum class EGarrison : uint8
+{
+	None,
+	Entering,    // walking to the door, or some men in and some out
+	Garrisoned,  // every living man inside
+	Exiting,     // leaving through the exit door, one man per door interval
+};
+
 struct FOrderInputs
 {
 	bool bBroken = false;
@@ -112,14 +121,25 @@ struct FOrderInputs
 	uint32 TicksSinceContactHalt = NoContactHalt;
 	// Halted, and a living member with a cover cell is more than arriveRadius from its centre (formations.md 11.7).
 	bool bTakingCover = false;
+	// Garrison (buildings.md 13, #228): the state, the living men inside, the living men, and the building's kind ("house").
+	EGarrison Garrison = EGarrison::None;
+	int32 GarrisonInside = 0;
+	int32 GarrisonLiving = 0;
+	FString GarrisonKind;
 };
 
-// The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; "Moving" / "Moving fast" /
+// The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; "Entering 3/9" (inside /
+// living), "Garrisoned" (the big card adds " · house"), "Exiting 5 inside" (buildings.md 13); "Moving" / "Moving fast" /
 // "Moving careful"; "Halted: contact" while TicksSinceContactHalt <= ContactHaltTicks; "Taking cover" (halted and
 // bTakingCover); "Holding".
 CONTENTION_API FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks);
-// The small card's one word, same precedence: Broken, Back, Move/Fast/Careful, Halt, Cover, Hold.
+// The small card's one word, same precedence: Broken, Back, Enter, Garr., Exit, Move/Fast/Careful, Halt, Cover, Hold.
 CONTENTION_API FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks);
+
+// Garrison toasts (buildings.md 13, hud.md 9.2): "Rifle Squad 2 entered the church" (own GarrisonEntered, white) and
+// "Rifle Squad 2 left the church" (own GarrisonExited after the squad broke, yellow). Kind is the building's kind.
+CONTENTION_API FString GarrisonEnteredText(const FString& Squad, const FString& Kind);
+CONTENTION_API FString GarrisonLeftText(const FString& Squad, const FString& Kind);
 
 // --- Infantry transport (transport.md section 13, #402) -------------------------------------------------------------
 

@@ -89,6 +89,9 @@ public:
 	// Building collapses (buildings.md 19.11) stepped since the last call, in order: each building that reached state 3 or
 	// 4 while an own squad was garrisoned in it, with the own men its collapse killed. One reader: the HUD's feed.
 	TArray<ContentionBuildingHud::FCollapseNews> ConsumeCollapseNews();
+	// Garrison news (buildings.md 13) stepped since the last call, in order: an own squad all inside, an own squad out after
+	// breaking. One reader: the HUD's feed.
+	TArray<ContentionBuildingHud::FGarrisonNews> ConsumeGarrisonNews();
 
 	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
 	// presentation stops play). Always false without a victory block.
@@ -124,6 +127,7 @@ private:
 	// PrevPositions says where each man stood. A collapse kill is a Kill of an own man with no Hit on him in the same
 	// step, standing in the building that fell.
 	void TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore);
+	void NoteBrokenExits(simcore::PlayerId Local);
 	static constexpr int32 MaxPendingMatchEvents = 64;
 
 	TUniquePtr<simcore::DataLoadResult> Data;
@@ -140,6 +144,8 @@ private:
 	TArray<simcore::Tick> PendingEventTicks; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
+	TArray<ContentionBuildingHud::FGarrisonNews> PendingGarrisonNews;
+	TSet<uint32> BrokenExits; // own squads seen leaving a building while broken, until their GarrisonExited
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;
 	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)

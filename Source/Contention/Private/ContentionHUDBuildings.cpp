@@ -6,6 +6,7 @@
 #include "CanvasTypes.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionCoords.h"
+#include "ContentionFog.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapView.h"
@@ -119,15 +120,30 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 		return;
 	}
 	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
-	// Own men inside each building: one pass over the soldiers (a building holds one side, buildings.md 5.2).
+	// Men inside each building: one pass over the soldiers (a building holds one side, buildings.md 5.2). Our own count;
+	// for the enemy only the men the local side spots, and who they are (an enemy building shows nothing until then).
 	TArray<int32> OwnInside;
+	TArray<int32> EnemySpotted;
+	TArray<int32> EnemyPlayer;
 	OwnInside.SetNumZeroed(static_cast<int32>(Count));
+	EnemySpotted.SetNumZeroed(static_cast<int32>(Count));
+	EnemyPlayer.Init(INDEX_NONE, static_cast<int32>(Count));
 	for (uint32 I = 0; I < World.soldierCount(); ++I)
 	{
-		if (const std::optional<simcore::SoldierSlot> Slot = World.soldierSlot(I);
-			Slot && Slot->building < Count && World.soldierOwner(I) == Local)
+		const std::optional<simcore::SoldierSlot> Slot = World.soldierSlot(I);
+		if (!Slot || Slot->building >= Count)
 		{
-			++OwnInside[static_cast<int32>(Slot->building)];
+			continue;
+		}
+		const int32 B = static_cast<int32>(Slot->building);
+		if (World.soldierOwner(I) == Local)
+		{
+			++OwnInside[B];
+		}
+		else if (ContentionFog::IsShown(World, Sim.GetFog(), Local, I))
+		{
+			++EnemySpotted[B];
+			EnemyPlayer[B] = static_cast<int32>(World.soldierOwner(I));
 		}
 	}
 	const float CrackW = Px(CrackWidthPixels * BadgeScale);
@@ -150,7 +166,9 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 			Holed = Forced->Holed;
 			Capacity = Forced->Capacity;
 		}
-		if (!ContentionBuildingHud::HasBadge(State, Inside, Holed))
+		const ContentionBuildingHud::EMarker Marker = ContentionBuildingHud::MarkerOf(Inside, EnemySpotted[static_cast<int32>(B)]);
+		const bool bEnemyMarker = Marker == ContentionBuildingHud::EMarker::EnemySpotted && State < ContentionBuildingHud::RuinState;
+		if (!ContentionBuildingHud::HasBadge(State, Inside, Holed) && !bEnemyMarker)
 		{
 			continue; // intact and empty, or a ruin
 		}
@@ -186,11 +204,23 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 			Width += Hole;
 			++Parts;
 		}
+		if (bEnemyMarker)
+		{
+			Width += Hole; // the marker's diamond: the enemy's colour, no count (fog of war)
+			++Parts;
+		}
 		Width += Gap * (Parts - 1);
 		const float Height = FMath::Max(CrackH, FMath::Max(static_cast<float>(CountSize.Y), Hole)) + 2.f * Pad;
 		const float Left = S.X - Width * 0.5f;
 		const float Top = S.Y - Height;
 		DrawRect(Backing, Left, Top, Width, Height);
+		// Faction colour (buildings.md 13): a bar along the top edge in the owner's colour, ours or the spotted enemy's.
+		const int32 BadgeOwner = bCount ? static_cast<int32>(Local) : EnemyPlayer[static_cast<int32>(B)];
+		if (BadgeOwner != INDEX_NONE)
+		{
+			DrawRect(PlayerColours.IsValidIndex(BadgeOwner) ? PlayerColours[BadgeOwner] : Lin(HudSettings->NoFactionColour), Left, Top, Width,
+				FMath::Max(2.f, Px(3.f * BadgeScale)));
+		}
 		float X = Left + Pad;
 		const float MidY = Top + Height * 0.5f;
 		// The crack's colour rises with the state: yellow, orange, red (the squad state colours).
@@ -211,6 +241,14 @@ void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
 		if (Holed > 0)
 		{
 			DrawDiamond(FBox2D(FVector2D(X, MidY - Hole * 0.5f), FVector2D(X + Hole, MidY + Hole * 0.5f)), HoleFill, HoleLine, Stroke);
+			X += Hole + Gap;
+		}
+		if (bEnemyMarker)
+		{
+			const FLinearColor EnemyColour = PlayerColours.IsValidIndex(EnemyPlayer[static_cast<int32>(B)])
+				? PlayerColours[EnemyPlayer[static_cast<int32>(B)]]
+				: Lin(HudSettings->NoFactionColour);
+			DrawDiamond(FBox2D(FVector2D(X, MidY - Hole * 0.5f), FVector2D(X + Hole, MidY + Hole * 0.5f)), EnemyColour, White, Stroke);
 		}
 	}
 }
