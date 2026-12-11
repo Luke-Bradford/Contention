@@ -38,6 +38,10 @@ DataTables makeTables(std::optional<Scalar> ruinKill) {
     DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
     DataTables d = r.tables;
+    // Written before map 01 moved to 24 m2 per soldier and 2 points per cell-floor (#667/#676): these
+    // fixtures keep the numbers their expectations were derived with.
+    d.combat->garrison.m2PerSoldier = 40;
+    d.combat->buildingDamage.pointsPerCellFloor = 1;
     UnitDef u = d.units[*d.unitIndex("adc_rifle_squad")];
     u.id = "test_dummy";
     u.size = 1;
@@ -741,7 +745,7 @@ TEST_CASE("building damage: combat_rules.json building_damage is checked at load
         REQUIRE(r.ok());
         const BuildingDamageRules& d = r.tables.combat->buildingDamage;
         CHECK(d.enabled());
-        CHECK(d.pointsPerCellFloor == 1);
+        CHECK(d.pointsPerCellFloor == 2);
         CHECK(d.states[3].floorsCap == 1);
         CHECK(d.states[2].cover.has_value());
         CHECK_FALSE(d.states[1].cover.has_value());

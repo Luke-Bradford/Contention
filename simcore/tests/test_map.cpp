@@ -344,7 +344,7 @@ TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference r
     CHECK(t(TerrainClass::Road) == 1573);
     CHECK(t(TerrainClass::Track) == 466);
     CHECK(t(TerrainClass::Water) == 80);
-    CHECK(f(Feature::Building) == 959);
+    CHECK(f(Feature::Building) == 525);
     CHECK(f(Feature::Hedge) == 1041);
     CHECK(f(Feature::Wall) == 356);
     CHECK(f(Feature::Hulk) == 0);
@@ -359,7 +359,7 @@ TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference r
         {0, 0, TerrainClass::Open, Feature::None, 0},
         {255, 256, TerrainClass::Road, Feature::None, 0},
         {250, 150, TerrainClass::Open, Feature::Hedge, -1},
-        {240, 230, TerrainClass::Urban, Feature::Building, -1},
+        {245, 232, TerrainClass::Urban, Feature::Building, -1},
         {115, 175, TerrainClass::Urban, Feature::Wall, -1},
         {100, 380, TerrainClass::Forest, Feature::None, -1},
         {420, 150, TerrainClass::Forest, Feature::None, -1},
@@ -648,14 +648,14 @@ TEST_CASE("map loader: the loaded grid blocks line of sight and enters the World
     REQUIRE(map.ok());
     const GameplayGrid* grid = &map.map->grid;
     // losOpacity takes cells (CellXY), not metres. Build the endpoints from world points so the units are
-    // explicit: x 461 m / 501 m -> cells 230 / 250, y 461 m -> row 230. The ray runs along row 230 through
-    // the village building cell (240, 230) (village: x 450-580 m, y 440-600 m).
-    const CellXY building{240, 230};
+    // explicit: x 461 m / 501 m -> cells 230 / 250, y 465 m -> row 232. The ray runs along row 232 through
+    // the village_house_1 cell (245, 232) (village: x 450-580 m, y 440-600 m).
+    const CellXY building{245, 232};
     REQUIRE(grid->featureAt(std::uint32_t(building.x), std::uint32_t(building.y)) == Feature::Building);
-    const CellXY west = cellOf({Scalar(2 * 230 + 1), Scalar(2 * 230 + 1)});
-    const CellXY east = cellOf({Scalar(2 * 250 + 1), Scalar(2 * 230 + 1)});
-    REQUIRE(west == CellXY{230, 230});
-    REQUIRE(east == CellXY{250, 230});
+    const CellXY west = cellOf({Scalar(2 * 230 + 1), Scalar(2 * 232 + 1)});
+    const CellXY east = cellOf({Scalar(2 * 250 + 1), Scalar(2 * 232 + 1)});
+    REQUIRE(west == CellXY{230, 232});
+    REQUIRE(east == CellXY{250, 232});
     bool crossesBuilding = false;
     walkRay(west, east, [&](CellXY c) {
         crossesBuilding |= c == building;

@@ -82,7 +82,7 @@ field experience, not lab data; the game rounds them to a few readable states (f
   fire or three engineer charges, not a quarter of an hour.
 - **Charges:** a real demolition of a house with prepared charges is an engineer task measured in tens of
   kilograms; a breaching charge (the game's `breach_charge`) only opens a wall. *Design:* 60 points a charge
-  (was 30) so that one engineer squad's three charges bring down a village house (SP 126–168): the deliberate,
+  (was 30) so that one engineer squad's three charges bring down a village house (SP 126–168 then; 144–180 on #667's outlines): the deliberate,
   close-range way to demolish a fortified building, at the price of putting a squad against its wall.
 
 ## 8. Performance (what the engine side needs)

@@ -440,15 +440,15 @@ class Garrison(unittest.TestCase):
         self.assertEqual(self.mc.walk((3, 0), (0, 0)), [(3, 0), (2, 0), (1, 0), (0, 0)])
 
     def test_map_01_matches_the_buildings_md_table(self):                  # buildings.md §3, T-BLD-1
-        oracle = [("farmhouse", 70, 2, 14, 30, 60, 34), ("farm_barn", 150, 2, 24, 46, 92, 50),
-                  ("farm_shed", 48, 1, 4, 24, 24, 28), ("village_house_1", 66, 2, 13, 30, 60, 34),
-                  ("village_house_2", 63, 2, 12, 28, 56, 32), ("village_church", 128, 3, 24, 44, 132, 48),
-                  ("village_house_3", 70, 2, 14, 30, 60, 34), ("village_house_4", 70, 2, 14, 30, 60, 34),
-                  ("village_shop", 84, 2, 16, 34, 68, 38), ("village_house_5", 75, 2, 15, 28, 56, 32),
-                  ("village_workshop", 135, 1, 13, 44, 44, 48)]
+        oracle = [("farmhouse", 44, 2, 14, 25, 50, 29), ("farm_barn", 78, 2, 24, 34, 68, 38),
+                  ("farm_shed", 24, 1, 4, 16, 16, 20), ("village_house_1", 36, 2, 12, 23, 46, 27),
+                  ("village_house_2", 39, 2, 13, 25, 50, 29), ("village_church", 63, 3, 24, 32, 96, 36),
+                  ("village_house_3", 45, 2, 15, 27, 54, 31), ("village_house_4", 36, 2, 12, 23, 46, 27),
+                  ("village_shop", 51, 2, 17, 27, 54, 31), ("village_house_5", 37, 2, 12, 24, 48, 28),
+                  ("village_workshop", 72, 1, 12, 33, 33, 37)]
         rows = self.mc.building_table(self.map, self.g, self.mult_foot)
         self.assertEqual([tuple(r.values()) for r in rows], oracle)
-        self.assertEqual(sum(r["cells"] for r in rows), 959)
+        self.assertEqual(sum(r["cells"] for r in rows), 525)
         self.assertEqual(self.check(), [])
 
     def test_buildings_must_not_share_a_cell(self):                        # 1
@@ -461,7 +461,7 @@ class Garrison(unittest.TestCase):
         self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed' has no door cell"])
 
     def test_wall_cells_are_not_doors_but_road_gaps_are(self):             # 2, maps.md §3 step 3
-        ring = [[175, 359], [193, 359], [193, 373], [175, 373], [175, 359]]
+        ring = [[177, 361], [191, 361], [191, 371], [177, 371], [177, 361]]  # the shed's 20 door cells
         self.map["features"].append({"id": "shed_wall", "type": "wall", "line": ring})
         self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed' has no door cell"])
         self.map["terrain"].append({"id": "shed_lane", "class": "track", "half_width_cells": 0,
@@ -472,10 +472,16 @@ class Garrison(unittest.TestCase):
         self.g["m2_per_soldier"], self.g["max_capacity"] = 4, 30
         # slots = facade x floors, so too few slots always means too few facade cells too (#296, check 4).
         floor = "(a full garrison must fit on the ground floor)"
-        self.assertEqual(self.check(), [f"{self.W}: building 'farm_shed': 24 window slots < capacity 30",
-                                        f"{self.W}: building 'farm_shed': 24 facade cells < capacity 30 {floor}",
-                                        f"{self.W}: building 'village_house_2': 28 facade cells < capacity 30 {floor}",
-                                        f"{self.W}: building 'village_house_5': 28 facade cells < capacity 30 {floor}"])
+        self.assertEqual(self.check(), [
+            f"{self.W}: building 'farmhouse': 25 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'farm_shed': 16 window slots < capacity 24",
+            f"{self.W}: building 'farm_shed': 16 facade cells < capacity 24 {floor}",
+            f"{self.W}: building 'village_house_1': 23 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_house_2': 25 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_house_3': 27 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_house_4': 23 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_shop': 27 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'village_house_5': 24 facade cells < capacity 30 {floor}"])
 
     def test_rules_door_radius_and_reslot_hold(self):                      # 4
         self.assertEqual(validate.garrison_errors(self.doc), [])
@@ -548,8 +554,8 @@ class Dressing(unittest.TestCase):
         e[3]["cell"] = [93, 200]                 # inside the farmhouse, not a door cell
         self.assertEqual(self.check(), [
             f"{self.W}: building 'farmhouse': two entrances on side S",
-            f"{self.W}: building 'farmhouse': W entrance cell (98, 201) is not on the building's W side",
-            f"{self.W}: building 'farmhouse': S entrance cell (93, 205) is not on the building's S side",
+            f"{self.W}: building 'farmhouse': W entrance cell (96, 201) is not on the building's W side",
+            f"{self.W}: building 'farmhouse': S entrance cell (91, 204) is not on the building's S side",
             f"{self.W}: building 'farmhouse': E entrance cell (87, 201) is not on the building's E side",
             f"{self.W}: building 'farmhouse': S entrance cell (93, 200) is not a door cell"])
 
@@ -1676,7 +1682,7 @@ class BuildingDamage(unittest.TestCase):
 
     def test_map_01_facades_hold_a_full_garrison(self):                    # 3, §19.4 table
         rows = self.mc.building_table(self.map, self.g, self.mult_foot)
-        self.assertEqual(min(r["facade"] - r["capacity"] for r in rows), 13)  # village_house_5: 28 - 15
+        self.assertEqual(min(r["facade"] - r["capacity"] for r in rows), 8)  # village_church: 32 - 24
         self.assertEqual(self.mc.garrison_map_errors(self.map, "greybox_01", self.g, self.mult_foot), [])
 
     def test_facade_must_cover_capacity(self):                             # 3

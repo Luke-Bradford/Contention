@@ -2100,7 +2100,7 @@
  "looks": {
   "house_rendered": {
    "storey_m": 3.5,
-   "roof": "gable, 40 deg, ridge on the long axis; clay pantiles (half) or grey corrugated fibre-cement sheets (half); one or two brick chimneys",
+   "roof": "form, eaves and ridge per part (buildings[].parts, map01-buildings.md 2): main range about 37 deg, wings about 45 deg; clay pantiles (half) or grey corrugated fibre-cement sheets (half); one or two brick chimneys on the main range",
    "walls": "lime render over brick in faded cream, ochre, pale green, grey or dusty pink; 5-15% of the render fallen off showing brick; 0.6 m dark plinth with grime and splash",
    "windows": "1.2 x 1.4 m, sill at storey x 3.5 + 0.9 m, every 2 cells along each facade on each floor; wooden double casements (white or brown) or newer white PVC; some glass broken; a small attic window in each gable",
    "doors": "front: panelled timber door 1.0 x 2.1 m with a concrete step and wall lamp; back: plank door",
@@ -2150,7 +2150,7 @@
   },
   "shop": {
    "storey_m": 3.5,
-   "roof": "low-pitched (10 deg) sheet-metal roof behind a parapet",
+   "roof": "flat sheet-metal roof behind a parapet on the shop; the store behind has a mono-pitch sheet roof (buildings[].parts)",
    "walls": "grey render, cracked, with a blank sign board over the shopfront",
    "windows": "ground floor: two shopfront windows 2.5 x 2.0 m with roller shutters half down; upper floor as house_rendered",
    "doors": "front: glazed shop door with a roller shutter; back: steel door to the yard",
@@ -2185,7 +2185,7 @@
   },
   "church": {
    "storey_m": 3.5,
-   "roof": "steep gable (50 deg) on the nave in grey-green painted sheet metal; a square west tower about 7 x 7 m inside the footprint, to about 22 m, with a pyramid spire",
+   "roof": "steep gable (45 deg) on the nave and chancel in grey-green painted sheet metal; the square west tower is its own part (buildings[].parts: belfry top 18 m, pyramid spire to 26 m)",
    "walls": "whitewashed render over brick, stained grey at the base, red-brick quoins",
    "windows": "round-headed windows 1.6 m wide on the long sides: a tall lower tier (sill 3.2 m, head 6.2 m) and a round upper tier (7.2-8.6 m) so every slot height (0.5, 4.0, 7.5 m) has an opening nearby; small windows low in the tower",
    "doors": "front: double timber door 2.0 x 3.5 m in the tower's west face; side: a timber door in the south wall",
@@ -2215,7 +2215,7 @@
   },
   "barn_farm": {
    "storey_m": 3.5,
-   "roof": "gable, 35 deg, rusted corrugated iron with patched holes",
+   "roof": "gable, 40 deg, rusted corrugated iron with patched holes",
    "walls": "red brick to 2.5 m, weathered vertical boards above with gaps between them",
    "windows": "small square vents 0.6 x 0.6 m every 2 cells at ground level; a loft hatch and board gaps on the upper floor",
    "doors": "big double doors 4 x 4.5 m in both gable ends (E, W); a sliding door 3 m wide on the yard side (N)",
@@ -2250,7 +2250,7 @@
   },
   "workshop": {
    "storey_m": 3.5,
-   "roof": "shallow gable (15 deg), corrugated fibre-cement sheets, mossy",
+   "roof": "shallow gable (18 deg), corrugated fibre-cement sheets, mossy, on the hall; flat roof on the street office (buildings[].parts)",
    "walls": "grey concrete block, partly rendered, oil-stained at the base",
    "windows": "steel-framed strip windows 1.0-2.0 m above ground on the long sides, many panes broken",
    "doors": "front: steel roller door 4 x 3.5 m facing the road; back: steel door",
@@ -2280,7 +2280,7 @@
   },
   "shed": {
    "storey_m": 3.5,
-   "roof": "mono-pitch, tarred felt over boards",
+   "roof": "mono-pitch (about 10 deg), tarred felt over boards",
    "walls": "tarred vertical boards on a low brick base",
    "windows": "one small window on each side",
    "doors": "front: plank door on the yard side",
@@ -2309,7 +2309,7 @@
      "side": "E",
      "kind": "entry_window",
      "cell": [
-      98,
+      96,
       201
      ]
     },
@@ -2317,8 +2317,8 @@
      "side": "N",
      "kind": "door",
      "cell": [
-      93,
-      205
+      91,
+      204
      ]
     },
     {
@@ -2334,8 +2334,58 @@
      "kind": "door",
      "cell": [
       93,
-      197
+      199
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       176,
+       400
+      ],
+      [
+       192,
+       400
+      ],
+      [
+       192,
+       408
+      ],
+      [
+       176,
+       408
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       176,
+       394
+      ],
+      [
+       184,
+       394
+      ],
+      [
+       184,
+       400
+      ],
+      [
+       176,
+       400
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 6.5,
+     "roof": "gable"
     }
    ]
   },
@@ -2348,8 +2398,8 @@
      "side": "E",
      "kind": "big_door",
      "cell": [
-      118,
-      185
+      117,
+      184
      ]
     },
     {
@@ -2357,15 +2407,15 @@
      "kind": "big_door",
      "cell": [
       110,
-      190
+      188
      ]
     },
     {
      "side": "W",
      "kind": "big_door",
      "cell": [
-      102,
-      185
+      103,
+      184
      ]
     },
     {
@@ -2373,8 +2423,34 @@
      "kind": "entry_window",
      "cell": [
       110,
-      179
+      181
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       208,
+       364
+      ],
+      [
+       234,
+       364
+      ],
+      [
+       234,
+       376
+      ],
+      [
+       208,
+       376
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
     }
    ]
   },
@@ -2387,33 +2463,59 @@
      "side": "E",
      "kind": "entry_window",
      "cell": [
-      96,
-      183
+      95,
+      182
      ]
     },
     {
      "side": "N",
      "kind": "door",
      "cell": [
-      92,
-      186
+      91,
+      185
      ]
     },
     {
      "side": "W",
      "kind": "entry_window",
      "cell": [
-      87,
-      183
+      88,
+      182
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      92,
-      179
+      91,
+      180
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       178,
+       362
+      ],
+      [
+       190,
+       362
+      ],
+      [
+       190,
+       370
+      ],
+      [
+       178,
+       370
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
     }
    ]
   },
@@ -2427,32 +2529,82 @@
      "kind": "door",
      "cell": [
       249,
-      233
+      232
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      243,
-      236
+      245,
+      235
      ]
     },
     {
      "side": "W",
      "kind": "door",
      "cell": [
-      237,
-      233
+      242,
+      234
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      243,
-      229
+      245,
+      230
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       486,
+       462
+      ],
+      [
+       498,
+       462
+      ],
+      [
+       498,
+       470
+      ],
+      [
+       486,
+       470
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       478,
+       462
+      ],
+      [
+       486,
+       462
+      ],
+      [
+       486,
+       468
+      ],
+      [
+       478,
+       468
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable"
     }
    ]
   },
@@ -2466,32 +2618,82 @@
      "kind": "door",
      "cell": [
       249,
-      246
+      245
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      244,
-      250
+      246,
+      249
      ]
     },
     {
      "side": "W",
      "kind": "door",
      "cell": [
-      239,
-      246
+      244,
+      247
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      244,
+      246,
       242
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       490,
+       486
+      ],
+      [
+       498,
+       486
+      ],
+      [
+       498,
+       498
+      ],
+      [
+       490,
+       498
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       480,
+       486
+      ],
+      [
+       490,
+       486
+      ],
+      [
+       490,
+       492
+      ],
+      [
+       480,
+       492
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable"
     }
    ]
   },
@@ -2504,33 +2706,107 @@
      "side": "E",
      "kind": "entry_window",
      "cell": [
-      248,
-      264
+      244,
+      262
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      240,
-      268
+      239,
+      267
      ]
     },
     {
      "side": "W",
      "kind": "door",
      "cell": [
-      231,
-      264
+      234,
+      262
      ]
     },
     {
      "side": "S",
      "kind": "door",
      "cell": [
-      240,
-      259
+      239,
+      261
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "nave",
+     "polygon": [
+      [
+       470,
+       524
+      ],
+      [
+       488,
+       524
+      ],
+      [
+       488,
+       534
+      ],
+      [
+       470,
+       534
+      ]
+     ],
+     "eaves_m": 9,
+     "ridge_m": 14,
+     "roof": "gable"
+    },
+    {
+     "name": "tower",
+     "polygon": [
+      [
+       464,
+       526
+      ],
+      [
+       470,
+       526
+      ],
+      [
+       470,
+       532
+      ],
+      [
+       464,
+       532
+      ]
+     ],
+     "eaves_m": 18,
+     "ridge_m": 26,
+     "roof": "spire"
+    },
+    {
+     "name": "chancel",
+     "polygon": [
+      [
+       488,
+       526
+      ],
+      [
+       494,
+       526
+      ],
+      [
+       494,
+       532
+      ],
+      [
+       488,
+       532
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 10,
+     "roof": "gable"
     }
    ]
   },
@@ -2544,32 +2820,82 @@
      "kind": "door",
      "cell": [
       249,
-      281
+      280
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      244,
-      285
+      246,
+      284
      ]
     },
     {
      "side": "W",
      "kind": "door",
      "cell": [
-      238,
-      281
+      243,
+      279
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      244,
+      246,
       277
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       488,
+       556
+      ],
+      [
+       498,
+       556
+      ],
+      [
+       498,
+       568
+      ],
+      [
+       488,
+       568
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       478,
+       562
+      ],
+      [
+       488,
+       562
+      ],
+      [
+       488,
+       568
+      ],
+      [
+       478,
+       568
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable"
     }
    ]
   },
@@ -2582,16 +2908,16 @@
      "side": "E",
      "kind": "door",
      "cell": [
-      273,
-      236
+      269,
+      234
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      268,
-      240
+      265,
+      238
      ]
     },
     {
@@ -2599,16 +2925,66 @@
      "kind": "door",
      "cell": [
       262,
-      236
+      235
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      268,
-      232
+      265,
+      233
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       526,
+       468
+      ],
+      [
+       538,
+       468
+      ],
+      [
+       538,
+       476
+      ],
+      [
+       526,
+       476
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       538,
+       470
+      ],
+      [
+       546,
+       470
+      ],
+      [
+       546,
+       476
+      ],
+      [
+       538,
+       476
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable"
     }
    ]
   },
@@ -2621,15 +2997,15 @@
      "side": "E",
      "kind": "door",
      "cell": [
-      276,
-      250
+      268,
+      248
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      270,
+      265,
       254
      ]
     },
@@ -2637,7 +3013,7 @@
      "side": "W",
      "kind": "shopfront",
      "cell": [
-      263,
+      262,
       250
      ]
     },
@@ -2645,9 +3021,59 @@
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      270,
+      265,
       246
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shop",
+     "polygon": [
+      [
+       526,
+       494
+      ],
+      [
+       536,
+       494
+      ],
+      [
+       536,
+       508
+      ],
+      [
+       526,
+       508
+      ]
+     ],
+     "eaves_m": 7.5,
+     "ridge_m": 8,
+     "roof": "flat"
+    },
+    {
+     "name": "store",
+     "polygon": [
+      [
+       536,
+       500
+      ],
+      [
+       544,
+       500
+      ],
+      [
+       544,
+       508
+      ],
+      [
+       536,
+       508
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 4.5,
+     "roof": "mono"
     }
    ]
   },
@@ -2660,7 +3086,7 @@
      "side": "E",
      "kind": "door",
      "cell": [
-      274,
+      271,
       266
      ]
     },
@@ -2668,8 +3094,8 @@
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      269,
-      270
+      267,
+      268
      ]
     },
     {
@@ -2677,16 +3103,70 @@
      "kind": "door",
      "cell": [
       263,
-      266
+      265
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      269,
-      261
+      267,
+      263
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       528,
+       531
+      ],
+      [
+       539,
+       526
+      ],
+      [
+       541,
+       531
+      ],
+      [
+       542,
+       533
+      ],
+      [
+       531,
+       538
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "hip"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       539,
+       526
+      ],
+      [
+       547,
+       522
+      ],
+      [
+       549,
+       527
+      ],
+      [
+       541,
+       531
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable"
     }
    ]
   },
@@ -2699,33 +3179,83 @@
      "side": "E",
      "kind": "door",
      "cell": [
-      280,
-      284
+      276,
+      283
      ]
     },
     {
      "side": "N",
      "kind": "entry_window",
      "cell": [
-      272,
-      289
+      270,
+      287
      ]
     },
     {
      "side": "W",
      "kind": "big_door",
      "cell": [
-      264,
-      284
+      265,
+      285
      ]
     },
     {
      "side": "S",
      "kind": "entry_window",
      "cell": [
-      272,
-      279
+      270,
+      280
      ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "hall",
+     "polygon": [
+      [
+       532,
+       562
+      ],
+      [
+       552,
+       562
+      ],
+      [
+       552,
+       574
+      ],
+      [
+       532,
+       574
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 6,
+     "roof": "gable"
+    },
+    {
+     "name": "office",
+     "polygon": [
+      [
+       526,
+       562
+      ],
+      [
+       532,
+       562
+      ],
+      [
+       532,
+       570
+      ],
+      [
+       526,
+       570
+      ]
+     ],
+     "eaves_m": 5.5,
+     "ridge_m": 6,
+     "roof": "flat"
     }
    ]
   }

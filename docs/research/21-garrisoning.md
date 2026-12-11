@@ -62,7 +62,7 @@ as the answer, firing only from the sides that face the enemy.**
 | --- | --- | --- |
 | floor height | 3.5 m | a storey with its floor slab; map 01's 7 m houses get 2 floors, the 12 m church 3, the 4 m shed 1 |
 | max floors | 3 | map buildings are villages; a tower is not three times a house |
-| floor area per soldier | 40 m² | gives a 2-storey village house (≈ 250–300 m² footprint) 12–15 men: one rifle squad plus a gun team, which is the doctrine size and the CoH feel |
+| floor area per soldier | 24 m² (40 before #667) | gives a 2-storey village house (a 12 × 8 m range with a wing, ≈ 140–180 m² footprint) 12–15 men: one rifle squad plus a gun team, which is the doctrine size and the CoH feel. 40 m² fitted map 01's first, oversized footprints (250–300 m²); `docs/research/38-village-building-massing.md` §4 |
 | max capacity | 24 | two and a half squads in the church or the barn; more turns one building into the whole fight |
 | door radius | 2.0 m | a man within one cell of the door cell's centre is at the door |
 | door interval | 0.5 s | one man through the door every half second: a 9-man squad takes 4 s to get in, about the real time to stack and enter, and long enough that entering under fire is a risk |
