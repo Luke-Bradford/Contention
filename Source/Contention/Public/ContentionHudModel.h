@@ -26,6 +26,10 @@ enum class EGlyph : uint8
 	Tracked,     // oval (mbt)
 	Armoured,    // oval with a cross inside (ifv, apc)
 	Letter,      // the class id's first letter (truck, artillery, aa, air)
+	// Strategic symbols only (StrategicGlyphFor, #330): GlyphFor never returns these.
+	Recon,       // one diagonal line
+	Mortar,      // a ring with a dot
+	Wheeled,     // an oval with a bar across it (ltv)
 };
 
 struct FGlyph
@@ -35,6 +39,29 @@ struct FGlyph
 };
 
 CONTENTION_API FGlyph GlyphFor(simcore::UnitClass Class, simcore::UnitRole Role);
+
+// --- Strategic zoom (campaign-battles.md 11, #330) -----------------------------------------------------------------
+
+// The glyph of a strategic symbol: GlyphFor, except that recon, mortar and ltv squads get a glyph of their own (a
+// mortar section and a scout team are not rifle squads once the 3D men are too small to tell apart).
+CONTENTION_API FGlyph StrategicGlyphFor(simcore::UnitClass Class, simcore::UnitRole Role);
+
+// Whether the camera is high enough to draw squads as symbols: at or above ThresholdMetres.
+CONTENTION_API bool IsStrategicZoom(float HeightMetres, float ThresholdMetres);
+
+// One symbol before merging: where it is on screen, whose it is, which unit type.
+struct FSymbolItem
+{
+	FVector2D Anchor; // screen pixels
+	uint32 Owner = 0;
+	uint32 UnitType = simcore::kNoUnitType;
+	bool bSelected = false; // a selected symbol merges only with other selected ones, so the selection stays visible
+};
+
+// Declutter by merging (campaign-battles.md 11): symbols of one owner and one unit type (and one selected state) whose
+// anchors are closer than MergePixels to the group's first symbol become one group. Groups come out in the order of their
+// first symbol; each lists its symbols' indexes in input order. Every input index is in exactly one group.
+CONTENTION_API TArray<TArray<int32>> MergeSymbols(TConstArrayView<FSymbolItem> Items, float MergePixels);
 
 // One squad as the namer sees it. UnitType simcore::kNoUnitType is a generic squad (tests, benchmarks).
 struct FSquadKey

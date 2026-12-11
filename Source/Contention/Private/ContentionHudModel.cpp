@@ -39,6 +39,59 @@ FGlyph GlyphFor(simcore::UnitClass Class, simcore::UnitRole Role)
 	return {EGlyph::Infantry};
 }
 
+FGlyph StrategicGlyphFor(simcore::UnitClass Class, simcore::UnitRole Role)
+{
+	using simcore::UnitClass;
+	using simcore::UnitRole;
+	if (Class == UnitClass::Infantry && Role == UnitRole::Recon)
+	{
+		return {EGlyph::Recon};
+	}
+	if (Class == UnitClass::Infantry && Role == UnitRole::Mortar)
+	{
+		return {EGlyph::Mortar};
+	}
+	if (Class == UnitClass::Truck && Role == UnitRole::Ltv)
+	{
+		return {EGlyph::Wheeled};
+	}
+	return GlyphFor(Class, Role);
+}
+
+bool IsStrategicZoom(float HeightMetres, float ThresholdMetres)
+{
+	return HeightMetres >= ThresholdMetres;
+}
+
+TArray<TArray<int32>> MergeSymbols(TConstArrayView<FSymbolItem> Items, float MergePixels)
+{
+	TArray<TArray<int32>> Groups;
+	TArray<bool> Taken;
+	Taken.Init(false, Items.Num());
+	const double MergeSq = static_cast<double>(MergePixels) * MergePixels;
+	for (int32 I = 0; I < Items.Num(); ++I)
+	{
+		if (Taken[I])
+		{
+			continue;
+		}
+		TArray<int32>& Group = Groups.AddDefaulted_GetRef();
+		Group.Add(I);
+		Taken[I] = true;
+		for (int32 J = I + 1; J < Items.Num(); ++J)
+		{
+			if (!Taken[J] && Items[J].Owner == Items[I].Owner && Items[J].UnitType == Items[I].UnitType
+				&& Items[J].bSelected == Items[I].bSelected
+				&& FVector2D::DistSquared(Items[J].Anchor, Items[I].Anchor) < MergeSq)
+			{
+				Group.Add(J);
+				Taken[J] = true;
+			}
+		}
+	}
+	return Groups;
+}
+
 TArray<FSquadName> DisplayNames(TConstArrayView<FSquadKey> Squads, TFunctionRef<FString(uint32 UnitType)> UnitName)
 {
 	// How many squads each owner has of each type, then hand out ordinals in index order.

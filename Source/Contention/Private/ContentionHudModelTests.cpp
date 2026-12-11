@@ -568,4 +568,105 @@ bool FContentionHudBannerTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudStrategicTest, "Contention.Hud.Strategic",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudStrategicTest::RunTest(const FString&)
+{
+	// #330: the strategic zoom is a threshold on the camera height.
+	TestFalse(TEXT("tactical band (90 m) is not strategic"), IsStrategicZoom(90.f, 200.f));
+	TestTrue(TEXT("at the threshold"), IsStrategicZoom(200.f, 200.f));
+	TestTrue(TEXT("operational band"), IsStrategicZoom(1500.f, 200.f));
+
+	// Every unit type the slice fields (slice.md 2: ten roles, two sides) gets a symbol glyph that is never a letter or a
+	// missing role; the roles of the table that GlyphFor folds into the rifle cross keep their own symbol.
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	if (!TestTrue(TEXT("data loads"), Data.ok()))
+	{
+		return false;
+	}
+	const char* SliceTypes[] = {"adc_rifle_squad", "adc_mg_team", "adc_at_team", "adc_recon_team", "adc_guided_mortar",
+		"adc_combat_engineers", "adc_ltv", "adc_apc", "adc_ifv", "adc_mbt", "edp_rifle_squad", "edp_mg_team", "edp_at_team",
+		"edp_recon_team", "edp_mortar_team", "edp_engineers", "edp_ltv", "edp_apc", "edp_ifv", "edp_mbt"};
+	TMap<simcore::UnitRole, EGlyph> ByRole;
+	int32 Found = 0;
+	for (const char* Id : SliceTypes)
+	{
+		const simcore::UnitDef* Unit = nullptr;
+		for (const simcore::UnitDef& U : Data.tables.units)
+		{
+			if (U.id == Id)
+			{
+				Unit = &U;
+			}
+		}
+		if (!TestNotNull(UTF8_TO_TCHAR(Id), Unit))
+		{
+			continue;
+		}
+		++Found;
+		const FGlyph G = StrategicGlyphFor(Unit->unitClass, Unit->role);
+		TestTrue(*FString::Printf(TEXT("%s has a drawn symbol, not a letter"), UTF8_TO_TCHAR(Id)), G.Kind != EGlyph::Letter);
+		if (const EGlyph* Seen = ByRole.Find(Unit->role))
+		{
+			TestTrue(*FString::Printf(TEXT("%s: both sides share one glyph per role"), UTF8_TO_TCHAR(Id)), *Seen == G.Kind);
+		}
+		ByRole.Add(Unit->role, G.Kind);
+	}
+	TestEqual(TEXT("all twenty slice types found"), Found, 20);
+	TSet<EGlyph> Distinct;
+	for (const TPair<simcore::UnitRole, EGlyph>& P : ByRole)
+	{
+		Distinct.Add(P.Value);
+	}
+	// Ten roles, nine symbols: the IFV and the APC share the mechanised oval (hud.md 4).
+	TestEqual(TEXT("ten roles"), ByRole.Num(), 10);
+	TestEqual(TEXT("nine distinct symbols"), Distinct.Num(), 9);
+	TestTrue(TEXT("GlyphFor is unchanged for recon"), GlyphFor(simcore::UnitClass::Infantry, simcore::UnitRole::Recon).Kind == EGlyph::Infantry);
+
+	// Each strategic setting is checked on its own: zeroing any one makes the settings unusable.
+	{
+		const UContentionHudSettings* Shipped = GetDefault<UContentionHudSettings>();
+		TestEqual(TEXT("the shipped settings are valid"), Shipped->Validate(), FString());
+		const TPair<const TCHAR*, TFunction<void(UContentionHudSettings&)>> Breaks[] = {
+			{TEXT("StrategicHeightMetres"), [](UContentionHudSettings& S) { S.StrategicHeightMetres = 0.f; }},
+			{TEXT("SymbolPixels"), [](UContentionHudSettings& S) { S.SymbolPixels = FVector2D::ZeroVector; }},
+			{TEXT("SymbolEnemyPixels"), [](UContentionHudSettings& S) { S.SymbolEnemyPixels = FVector2D::ZeroVector; }},
+			{TEXT("SymbolMergePixels"), [](UContentionHudSettings& S) { S.SymbolMergePixels = 0.f; }},
+			{TEXT("SymbolDashPixels"), [](UContentionHudSettings& S) { S.SymbolDashPixels = 0.f; }},
+		};
+		for (const auto& Break : Breaks)
+		{
+			UContentionHudSettings* Bad = DuplicateObject(Shipped, GetTransientPackage());
+			Break.Value(*Bad);
+			TestFalse(*FString::Printf(TEXT("%s of zero is refused"), Break.Key), Bad->Validate().IsEmpty());
+		}
+	}
+
+	// Merge: same owner, type and selected state, closer than 24 px to the group's first symbol.
+	TArray<FSymbolItem> Items;
+	Items.Add({FVector2D(100, 100), 0, 1, false}); // 0
+	Items.Add({FVector2D(110, 100), 0, 1, false}); // 1: 10 px from 0, merges
+	Items.Add({FVector2D(100, 120), 0, 2, false}); // 2: another type
+	Items.Add({FVector2D(105, 100), 1, 1, false}); // 3: another owner
+	Items.Add({FVector2D(120, 100), 0, 1, true});  // 4: selected, stays apart
+	Items.Add({FVector2D(124, 100), 0, 1, false}); // 5: exactly 24 px from 0: not closer, so apart
+	Items.Add({FVector2D(100, 123), 0, 1, false}); // 6: 23 px: merges
+	const TArray<TArray<int32>> Groups = MergeSymbols(Items, 24.f);
+	TestEqual(TEXT("group count"), Groups.Num(), 5);
+	TestTrue(TEXT("0, 1 and 6 merge"), Groups[0] == TArray<int32>({0, 1, 6}));
+	TestTrue(TEXT("other type alone"), Groups[1] == TArray<int32>({2}));
+	TestTrue(TEXT("other owner alone"), Groups[2] == TArray<int32>({3}));
+	TestTrue(TEXT("selected alone"), Groups[3] == TArray<int32>({4}));
+	TestTrue(TEXT("24 px apart is not merged"), Groups[4] == TArray<int32>({5}));
+	int32 Total = 0;
+	for (const TArray<int32>& G : Groups)
+	{
+		Total += G.Num();
+	}
+	TestEqual(TEXT("every symbol in one group"), Total, Items.Num());
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
