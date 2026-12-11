@@ -23,7 +23,7 @@ after:
 
 | Before (#682) | After (this spec) |
 | --- | --- |
-| one straight boundary per side, parallel to the road, one material | east side boundaries at 5° to the street; the east back fence kinks; west boundaries mix hedge, hedge gap and open side yard; a hedge, a gap and a fence on one east boundary; a low wall on one street front |
+| one straight boundary per side, square to the road, one material | east side boundaries 5° off square to the street; the east back fence kinks; west boundaries mix hedge, hedge gap and open side yard; a hedge, a gap and a fence on one east boundary; a low wall on one street front |
 | one vegetable rectangle per plot, 65-300 cells, 999 cells in the village | 1-2 beds per plot, 12-49 cells each, 287 cells in the village, each bed a different crop (§3.2) |
 | 0-2 outbuildings, all the same garden shed | 0-4 per plot: shed, garage, privy, hen house, lean-to, woodpile, a barn, a cottage (§3.3) |
 | 1-3 bare fruit trees scattered per plot | orchard blocks of 3-7, one big yard tree by two houses, four Scots pines, a pine windbreak on the field hedge (§3.4) |
@@ -52,7 +52,7 @@ Nothing here is a new rule: each object uses a map entry type the sim already ha
 | water butt, bin, compost bin, log stack, wheelbarrow | dressing `small` | none (under the caps of `map01-dressing.md` §2) | none | no | none (cosmetic, `destruction.md` §11) |
 | plank bench, washing line | dressing `soft` / `small` (thin posts) | none | none | no | none |
 
-Capacity and floors follow `buildings.md` §2: floors = floor(height / 3.5 m) (6 m → 1, 7 m → 2), capacity =
+Capacity and floors follow `buildings.md` §1: floors = floor(height / 3.5 m) (6 m → 1, 7 m → 2), capacity =
 floor(cells × 4 m² × floors / 24 m²). The cottage's look is `house_rendered`,
 the barn's `barn_farm`; their `parts` and entrances are in `dressing.json` → `buildings`.
 
@@ -66,13 +66,13 @@ passes on the data (§8).
 | Plot | Change | Entries |
 | --- | --- | --- |
 | W1 south edge | the hedge gets a 4 m (2-cell) gap onto the verge | `hedge_plot_w1_s` now `[[442,450],[452,450]]` (10 m, 6 cells); new `hedge_plot_w1_s_b` `[[458,450],[468,450]]` (10 m, 6 cells) |
-| W1 / W2 | the hedge runs at 7° to the plots, stops 6 m short of house 2; the side yard between the houses is open | `hedge_plot_w1_w2` now `[[442,480],[474,484]]` (32 m, 19 cells; was 60 m straight on y 481) |
+| W1 / W2 | the hedge runs 7° off square to the street, stops 6 m short of house 2; the side yard between the houses is open | `hedge_plot_w1_w2` now `[[442,480],[474,484]]` (32 m, 19 cells; was 60 m straight on y 481) |
 | W1 street front | open forecourt and drive (garage and car), no fence | removed `fence_plot_w1_front` |
 | W3 north edge | a 4 m (2-cell) gap | `hedge_plot_w3_n` now `[[442,590],[454,590]]` (12 m, 7 cells); new `hedge_plot_w3_n_b` `[[460,590],[468,590]]` (8 m, 5 cells) |
 | W3 street front (north part) | low brick wall with railings instead of a fence | removed `fence_plot_w3_front_n`; new `wall_plot_w3_front` `[[507,564],[507,587]]` (23 m, 12 cells; asset `wall_brick_garden`) |
 | W3 vegetable plot | the two fences round the old big plot go | removed `village_fence_w2`, `village_fence_w3` |
-| E1 / E2 | at 5° to the street | `fence_plot_e1_e2` now `[[528,487],[572,483]]` (44 m, 27 cells) |
-| E2 / E3 | at 5° the other way, so E2 widens toward the back | `fence_plot_e2_e3` now `[[528,515],[572,519]]` (44 m, 27 cells) |
+| E1 / E2 | 5° off square to the street | `fence_plot_e1_e2` now `[[528,487],[572,483]]` (44 m, 27 cells) |
+| E2 / E3 | 5° off square the other way, so E2 widens toward the back | `fence_plot_e2_e3` now `[[528,515],[572,519]]` (44 m, 27 cells) |
 | E3 / E4 | a thuja hedge by the houses, a 4 m (2-cell) gap, then a fence | new `hedge_plot_e3_e4` `[[530,551],[548,549]]` (18 m, 12 cells); `fence_plot_e3_e4` now `[[554,549],[572,547]]` (18 m, 12 cells) |
 | east back | kinked: in 2 m at y 520 | `fence_plot_east_back` now `[[578,466],[576,520],[579,587]]` (121 m, 65 cells) |
 
@@ -80,8 +80,8 @@ Side fences stop at x 572 so the kinked back fence keeps its 2-cell ring from th
 
 **Why only one new sight-blocking piece on the east row** (fun first). The east row's hedges tilted the
 demo hard to ADC in #682 (`map01-plots.md` §4 and §6.2). The one hedge piece added here, 18 m by the houses
-on the E3 / E4 line, is short and the ablations (§6.2) show it does not tip the demo; the long east lines
-stay fences.
+on the E3 / E4 line, is short: with it the demo is 60.1 % ADC against main's 58.2 % (§6.2); the long east
+lines stay fences.
 
 ### 3.2 Vegetable beds (`field` terrain)
 | Plot | Bed (polygon) | Cells | Crop (dressing) |
@@ -152,7 +152,8 @@ Every car stands on a drive, a verge pull-in or a yard, never on a lawn:
 
 Both stand outside the village point's 30 m circle (the cottage's centre about 80 m, the barn's about 54 m
 from (512, 520)), so they give no one a new firing post on the objective itself. They add depth behind it: a
-squad can hold the barn to cover the east gardens (it holds a squad), or the cottage, two men, to watch the field hedge.
+squad can hold the barn to cover the east gardens (it holds a squad), or put two men in the cottage to
+watch the field hedge.
 
 ### 3.7 Yard clutter (dressing, counted per plot)
 | Plot | water butt | bin | compost bin | log stack | wheelbarrow | bench | washing line | other |
@@ -181,8 +182,8 @@ Cells inside each capture point's 30 m circle, buildings left out (same count as
 | Village (512, 520) | 28 → 28 | 434 → 432 | 172 → 174 | 0 → 0 |
 | Ridge (690, 720) | 0 → 0 | 0 → 0 | 716 → 716 | 0 → 0 |
 
-The fight on the points is untouched: the two cells in the village circle that lose light cover are the
-angled side fences crossing its edge. The change is around the point. Across the village box (x 440-580,
+The fight on the points is untouched: the two cells in the village circle that lose light cover are
+cells (269, 258) and (270, 258), where the angled `fence_plot_e2_e3` now runs. The change is around the point. Across the village box (x 440-580,
 y 450-590, 4,900 cells), sight-blocking cells go from 516 (10.5 %) to 567 (11.6 %) (new buildings, sheds and
 hedge pieces, less the W1 / W2 hedge that got shorter), light-cover cells from 2,796 to 3,348 (the beds given
 back to `urban`, the new sheds) and heavy-cover cells from 498 to 548 (the two buildings' 36 cells,
@@ -192,8 +193,9 @@ back to `urban`, the new sheds) and heavy-cover cells from 498 to 548 (the two b
 - **Entrances.** All 52 dressing entrances (13 buildings × 4 sides) are reachable on foot from road cell
   (255, 200), and every one is a door cell (validator).
 - **Vehicles.** Wheeled and tracked vehicles still reach the road's north end (262, 511) and the farm yard
-  (106, 196) from (250, 0). No new prop is within 2 cells of a road or track cell (validator ring), so the
-  tight-cell rule (`vehicles.md` §9.3) adds no cost on the street.
+  (106, 196) from (250, 0). No new prop is within 2 cells of a road or track cell (validator ring), and the
+  new wall takes exactly the cells of the fence it replaces (both stop wheels), so the tight-cell rule
+  (`vehicles.md` §9.3) adds no cost on the street.
 - **Paths.** The nine `path_*` tracks of #682 are unchanged; with the W1 front fence gone, `path_house_1`
   crosses an open forecourt instead of a gate.
 
@@ -253,20 +255,69 @@ with an open side yard.
   clutter counts of §3.7, each with its polygon.
 - **`village` area:** `grass_rough` becomes orchard grass, long and tussocky with leaf litter, on the urban
   plot cells the yards leave; `wall_brick_garden` also on `wall_plot_w3_front`; counts follow the map
-  (`fence_garden` 18 → 15, `tree_fruit` 21 → 31, plus `garage` 2, `privy` 2, `hen_house` 1, `lean_to` 1,
+  (`fence_garden` 18 → 14, `tree_fruit` 21 → 31, plus `garage` 2, `privy` 2, `hen_house` 1, `lean_to` 1,
   `trailer` 1, `tree_yard` 2, `tree_pine_yard` 4); the two new buildings join its `where`.
 - **`plots` area:** the new beds and hedge pieces join its `where`; `hedge_garden` is thuja on
   `hedge_plot_w1_w2` and `hedge_plot_e3_e4`, ends rounded at every gap.
 - **`hedges` area:** `tree_pine` every 12 m on `hedge_w_east` (y 440-600), the windbreak.
 
 ## 8. Applying it (follow-ups)
-The data (`map.json`, `dressing.json`) and the design-doc numbers it moves are on branch
-**`feature/696-village-density-data`**. The sim issue lands them with the test literals they move; the
-`tools/data/` tests need the lead. Measured on the scratch build with that data: SIMTESTS
+The data (`map.json`, `dressing.json`) and the design-doc numbers it moves (`maps.md` T-MAP-6, `buildings.md`
+§3 table, `props.md` §5 and T-PROP-6, `destruction.md` §10 and §16, `map01-dressing.md` §5) are on branch
+**`feature/696-village-density-data`** (one commit on top of this spec). The sim issue #698 lands them
+with the test literals they move; the `tools/data/` tests need the lead. Measured on a scratch build of main
+`ef8073b` with that data:
+
+- **`simcore/tests`, 5 cases fail, all on literals** (full `ctest`):
+  - `T-MAP-6 / T-VPATH-4` (test_map.cpp): the T-MAP-6 table (open 191,214, field 37,746, urban 5,874,
+    building 561, hedge 1,123, wall 367; the rest unchanged);
+  - `T-PROP-6` (test_props.cpp): 45 prop entries; prop cells vehicle 19, shed 24, fence 213 (pile 14, bales 6
+    unchanged); its probes (226, 240), (236, 240), (237, 240) are no longer hedge: the new probes are in
+    `props.md` T-PROP-6;
+  - `T-BLD-1` (test_building.cpp) and "buildings: the static table changes no behaviour" (its
+    `buildingCount() == 11`): 13 buildings, the two new rows of `buildings.md` §3;
+  - `T-TREE-12` (test_destruction_trees.cpp): 139 trees; per prefix `tree_plot_` 22 (was 12), `tree_yard_` 4
+    (was 2), new `tree_pine_` 4. Its generator `simcore/tools/gen_map01_trees.py` must learn the new trees and
+    the moved `tree_plot_e3_1`, or the file and the generator disagree.
+- **Behaviour checks that pass with the data:** T-AI-2 (village taken in all 10 seeds), T-AI-12 (ADC 21,
+  EDP 18, 1 draw; village captured in 38 of 40), T-COV-12 (seeds 1-10: ADC dead 105 with cover / 132 without,
+  cover hits 85 / 31), T-SLICE-2 and -3, the map-01 pathmove bound, `scenario advance`, the slice snapshot test.
+- **`tools/data/test_validate.py`, 10 of 316 cases fail:**
+  - `Garrison.test_map_01_matches_the_buildings_md_table` and `test_window_slots_must_cover_capacity`: the
+    two new buildings (`buildings.md` §3 rows 11 and 12);
+  - 8 in `Props`, whose fixture (`add_map01_props`) adds back `props.md` §5's first placement that the map
+    lacks, so `village_fence_w2` and `village_fence_w3` return (`fence_garden` drawn 18 times against the
+    dressing's 16), and whose shape test lists the map's polygon sheds by name (now also `privy_w1`,
+    `garage_w1`, `hen_house_w3`, `garage_e1`, `privy_e3`, `lean_to_e4`). Suggested fix: leave the removed ids
+    out of `PROPS_MAP01`, list the new sheds, take T-PROP-6's numbers from `props.md`. The lead updates them
+    (`tools/data/` is the lead's).
+- **Reference hashes** (the `simcore.yml` lines, seed 1, measured on the scratch build; main's data → the
+  data branch). The 9 runs on map 01 move; the rules are not touched, so the other 4 and `pathbench` keep
+  theirs. The lead re-runs them.
+
+  | run | main | density | |
+  | --- | --- | --- | --- |
+  | `simcli` (no data) | `b24a0d3b8a47a760` | `b24a0d3b8a47a760` | same |
+  | `simcli-armed` | `6bd185dfacae334a` | `6bd185dfacae334a` | same |
+  | `simcli-demo` | `cc5221c141bd80a7` | `cc5221c141bd80a7` | same |
+  | `simcli-duel` | `29240ac58bb6398b` | `29240ac58bb6398b` | same |
+  | `simcli-map` | `3a62a9e9ee46088c` | `d34557ea0577943f` | moves |
+  | `simcli-advance` | `242d14789d086059` | `c45c48b05dc22bbe` | moves |
+  | `simcli-hold-wall` | `582fd3d203eb75e1` | `a45c554c4539158d` | moves |
+  | `simcli-smoke` | `46a01b2894511612` | `88be013de6d68ce0` | moves |
+  | `simcli-ai` | `379354c50fe5ada6` | `1377dbc6f45307f1` | moves |
+  | `simcli-slice` | `f2dd03f2cf79321b` | `898127dab43453a0` | moves |
+  | `simcli-delegate` | `69e02a5b105d3a9a` | `e40d2503f359f56d` | moves |
+  | `simcli-village` | `5ebb60c7e3392a4a` | `974515e9e8a1b339` | moves |
+  | `simcli-breach` | `ae4b8cd8f34ef9b3` | `f886b78c125e3284` | moves |
+- **Unreal:** draws the new props, trees and buildings' footprints from the sim already (#651, #641, #624);
+  the new models and the `yards` dressing are #699 (Post-slice).
 
 ## 9. Tests the data must pass
-- **T-DENS-1 (cells and entries):** map 01 loads with CELLS.
-- **T-DENS-2 (buildings):** 13 buildings; `village_cottage` 12 cells, 6 m, capacity 2, one floor;
+- **T-DENS-1 (cells and entries):** map 01 loads with terrain open 191,214, field 37,746, urban 5,874, track
+  537 (forest, marsh, road, water unchanged), building 561, hedge 1,123, wall 367, prop cells vehicle 19,
+  pile 14, shed 24, fence 213, bales 6, 45 prop entries, 139 trees.
+- **T-DENS-2 (buildings):** 13 buildings, as `buildings.md` §3; `village_cottage` 12 cells, 6 m, capacity 2, one floor;
   `village_barn` 24 cells, 7 m, capacity 8, two floors; every dressing entrance is a door cell on its side.
 - **T-DENS-3 (reach):** every dressing entrance cell is reachable on foot from road cell (255, 200); a
   wheeled vehicle reaches (262, 511) and the farm yard (106, 196) from (250, 0).
@@ -275,7 +326,7 @@ The data (`map.json`, `dressing.json`) and the design-doc numbers it moves are o
   still hold (no path changes).
 
 ## 10. Validator checks wanted (lead, `tools/data/`)
-None blocks this data: the validator passes on it as it stands. Wanted, Post-slice:
+None blocks this data: the validator passes on it as it stands. Wanted, Post-slice (#700):
 1. A dressing item's `polygon` lies inside the map and covers at least one cell of its area.
 2. `count` items with a `polygon`: the polygon holds at least `count` cells that 2.6 allows (else the
    presentation cannot place them).
@@ -283,6 +334,6 @@ None blocks this data: the validator passes on it as it stands. Wanted, Post-sli
 ## 11. Art and Unreal
 - **Models** (Codex / Blender, ADR-0012, own work): `garage`, `privy`, `hen_house`, `lean_to`, the cottage and
   the small barn (from the run-20 building generator), `tree_pine_yard` and the windbreak pine (conifer
-  generator), the clutter set. Post-slice art issue (§8).
-- **Unreal** (#686 dresses the plots, Post-slice): reads the `yards` polygons; draws thuja on the two named
+  generator), the clutter set: #699 (Post-slice).
+- **Unreal** (#699, with #686 which dresses the plots; both Post-slice): reads the `yards` polygons; draws thuja on the two named
   hedges; the windbreak.

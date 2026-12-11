@@ -5,8 +5,8 @@ real place is copied (PO 2026-12-11, ADR-0008). Builds on research 39 (the plot 
 
 ## 1. The problem
 A blind judge scored the in-game village after #693 at 3.4 of 10: "a tidy model railway layout, not a real
-village". Its first gap was layout and density, its second trees. Seen from the game camera (frames
-`D:/build/692/after2`, pairs `D:/build/692/pairs`), every plot was one rectangle: a straight fence or hedge
+village". Its first gap was layout and density, its second trees. Seen from the game camera (the #693 village
+captures beside aerial photos), every plot was one rectangle: a straight fence or hedge
 on each side parallel to the road, one brown vegetable rectangle of 65-300 cells, one or two bare fruit trees,
 one shed, and grass everywhere else. Next to an aerial photo of a real street village the difference is
 plain:
