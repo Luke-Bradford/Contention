@@ -401,6 +401,45 @@ def building_damage_errors(doc: dict) -> list[str]:
         if not cur["min_pct"] > prev["min_pct"]:
             errors.append(f"{where}.states.{cur['id']}: min_pct {cur['min_pct']} must be above "
                           f"{prev['id']} min_pct {prev['min_pct']}")
+    pen = doc["garrison"]["cover"]["block_pen"]                                                     # 3 (#711)
+    for st in states:
+        if "cover" in st and st["cover"]["block_pen"] != pen:
+            errors.append(f"{where}.states.{st['id']}.cover: block_pen {st['cover']['block_pen']} must equal "
+                          f"garrison.cover.block_pen {pen} (construction.md §5.2: the wall sets block_pen)")
+    return errors
+
+
+# construction.md §11 item 1 (#711), check 2: the layers a record's material key may name, per table.
+CONSTRUCTION_LAYERS = (
+    ("walls", "structure", ("structure",)),
+    ("walls", "frame", ("frame",)),
+    ("roofs", "covering", ("covering",)),
+    ("roofs", "structure", ("frame", "structure")),
+    ("floors", "structure", ("frame", "structure")),
+    ("openings", "material", ("glazing", "structure", "covering")),  # windows: glazing; doors: boards or sheet
+)
+
+
+def constructions_errors(doc: dict) -> list[str]:
+    """Cross-checks on a schema-valid data/constructions.json (#711, construction.md §11 item 1): check 2, every
+    material a wall, roof, floor or opening names exists with the layer its key needs; checks 3 and 4 on
+    `defaults`. Checks 3-6 on maps are map_checks.construction_map_errors and construction_dressing_errors."""
+    errors: list[str] = []
+    for table, key, layers in CONSTRUCTION_LAYERS:
+        for name, record in doc[table].items():
+            if key not in record:  # only walls[].frame is optional
+                continue
+            where = f"{map_checks.CONSTRUCTIONS_FILE}: {table}.{name}.{key}"
+            material = doc["materials"].get(record[key])
+            if material is None:
+                errors.append(f"{where}: '{record[key]}' is not a materials key")
+            elif material["layer"] not in layers:
+                errors.append(f"{where}: '{record[key]}' is a material of layer '{material['layer']}', "
+                              f"needs {' or '.join(repr(layer) for layer in layers)}")
+    for kind, c in doc["defaults"].items():
+        where = f"{map_checks.CONSTRUCTIONS_FILE}: defaults.{kind}"
+        errors.extend(map_checks.construction_ref_errors(where, c, doc))
+        errors.extend(map_checks.construction_sim_errors(where, c, doc))
     return errors
 
 
@@ -944,6 +983,16 @@ def main() -> int:
             rules_doc, {w["id"]: w for w in weapons}, props_doc if props_ok else None,
             {r["id"]: r for r in feature_rows}, {r["class"]: r for r in rule_tables[0]} if table_ok[0] else None))
 
+    # Construction records (#706, #711): what building parts are made of. Map and dressing checks below need it.
+    constructions_doc = load_json(DATA / map_checks.CONSTRUCTIONS_FILE, errors)
+    constructions_schema_errors = ["(not loaded)"] if constructions_doc is None else schema_errors(
+        map_checks.CONSTRUCTIONS_FILE, constructions_doc, "constructions.schema.json")
+    if constructions_doc is not None:
+        errors.extend(constructions_schema_errors)
+    constructions_ok = not constructions_schema_errors  # else its keys are unknown, not wrong
+    if constructions_ok:
+        errors.extend(constructions_errors(constructions_doc))
+
     # Maps and their scenarios (#73, #92): data/maps/<id>/map.json + scenario_<name>.json.
     map_count = scenario_count = battle_count = 0
     unit_faction = {u["id"]: u.get("faction") for u in units}
@@ -960,6 +1009,8 @@ def main() -> int:
         errors.extend(map_checks.geo_errors(m, folder.name))  # georeference (#303)
         if not rules_schema_errors and mult_foot is not None:  # garrison rules give floors and capacity
             errors.extend(map_checks.garrison_map_errors(m, folder.name, rules_doc["garrison"], mult_foot))
+        if constructions_ok:  # #711 checks 3-5
+            errors.extend(map_checks.construction_map_errors(m, folder.name, constructions_doc))
         if props_ok:
             errors.extend(map_checks.props_map_errors(m, folder.name, props_doc))
         if not rules_schema_errors and "destruction" in rules_doc:  # halves and caps (#611)
@@ -975,6 +1026,8 @@ def main() -> int:
                 dressing_ok = not d_errors
                 if not d_errors and mult_foot is not None:
                     errors.extend(map_checks.dressing_errors(dressing, folder.name, m, mult_foot))
+                if not d_errors and constructions_ok:  # #711 check 6
+                    errors.extend(map_checks.construction_dressing_errors(dressing, folder.name, constructions_doc))
         if dressing_ok:  # a broken dressing.json is reported above; its assets are unknown, not wrong
             errors.extend(map_checks.props_asset_errors(m, folder.name, dressing))
             errors.extend(map_checks.tree_map_errors(m, folder.name, dressing))  # lone trees (#617)
