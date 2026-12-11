@@ -76,8 +76,8 @@ def write(folder):
     from PIL import Image
     import os
     os.makedirs(folder, exist_ok=True)
-    Image.fromarray(weather(), "RGB").save(os.path.join(folder, "B_Weather.png"))
-    Image.fromarray(tile_tone(), "L").convert("RGB").save(os.path.join(folder, "B_TileTone.png"))
+    Image.fromarray(weather()).save(os.path.join(folder, "B_Weather.png"))
+    Image.fromarray(np.repeat(tile_tone()[..., None], 3, axis=-1)).save(os.path.join(folder, "B_TileTone.png"))
     return [os.path.join(folder, "B_Weather.png"), os.path.join(folder, "B_TileTone.png")]
 
 

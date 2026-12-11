@@ -301,6 +301,10 @@ def import_building(b, instances):
 
 
 def main():
+    for name in ("B_Weather.png", "B_TileTone.png"):
+        if not os.path.isfile(os.path.join(WEATHER_DIR, name)):
+            raise SystemExit(f"{name} is not in {WEATHER_DIR}: run `python tools/unreal/building_weather.py <dir>` and set "
+                             "CONTENTION_BUILDINGS_WEATHER to that folder")
     with open(os.path.join(SOURCE, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
     problems = building_r20.check_manifest(manifest)

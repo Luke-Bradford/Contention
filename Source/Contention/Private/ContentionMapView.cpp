@@ -1124,8 +1124,10 @@ void AContentionMapView::BuildScatter()
 	};
 	int32 StreetTreesDrawn = 0;
 	const bool bOldTrees = FParse::Param(FCommandLine::Get(), TEXT("ContentionOldTrees")); // A/B: the dressing's own tree meshes
-	for (ContentionDressing::FInstance I : Scatter.Instances)
+	for (const ContentionDressing::FInstance& I : Scatter.Instances)
 	{
+		FName UseMesh = I.Mesh; // the street model when one is chosen below
+		float UseScale = I.Scale;
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 		FVector2f LeanDeg = FVector2f::ZeroVector;
 		{
@@ -1147,14 +1149,15 @@ void AContentionMapView::BuildScatter()
 					WantedM = OldCm / CmPerMetre * I.Scale;
 				}
 				// stable per tree: its sim index, else its place (to a quarter metre)
-				const uint32 Key = I.SimTree >= 0 ? static_cast<uint32>(I.SimTree) * 7919u + 13u
-					: static_cast<uint32>(FMath::RoundToInt(I.AtM.X * 4.f)) * 73856093u ^ static_cast<uint32>(FMath::RoundToInt(I.AtM.Y * 4.f)) * 19349663u;
+				const uint32 PlaceX = static_cast<uint32>(FMath::RoundToInt(I.AtM.X * 4.f)); // the map is 0..1024 m: never negative
+				const uint32 PlaceY = static_cast<uint32>(FMath::RoundToInt(I.AtM.Y * 4.f));
+				const uint32 Key = I.SimTree >= 0 ? static_cast<uint32>(I.SimTree) * 7919u + 13u : (PlaceX * 73856093u) ^ (PlaceY * 19349663u);
 				const ContentionStreetTrees::FChoice Pick =
 					ContentionStreetTrees::Choose(I.Asset, WantedM, Key, I.SimTree < 0, HeightOfMeshM);
 				if (!Pick.Model.IsNone())
 				{
-					I.Mesh = Pick.Model;
-					I.Scale = Pick.Scale;
+					UseMesh = Pick.Model;
+					UseScale = Pick.Scale;
 					LeanDeg = FVector2f(Pick.LeanPitchDeg, Pick.LeanRollDeg);
 					++StreetTreesDrawn;
 				}
@@ -1168,18 +1171,18 @@ void AContentionMapView::BuildScatter()
 			T.GroundCm = GroundCm;
 			T.YawDeg = I.YawDeg;
 			T.Variant = I.Variant;
-			T.Mesh = I.Mesh;
+			T.Mesh = UseMesh;
 			T.LeanDeg = LeanDeg;
 		}
-		SimTreeByMesh.FindOrAdd(I.Mesh).Add(I.SimTree);
+		SimTreeByMesh.FindOrAdd(UseMesh).Add(I.SimTree);
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
 		// so trunks and hedge feet never float on a slope.
-		ByMesh.FindOrAdd(I.Mesh).Emplace(ContentionStreetTrees::LeanRotation(I.YawDeg, LeanDeg.X, LeanDeg.Y),
-			ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f), FVector(I.Scale, I.Scale, I.Scale * I.ScaleZ));
+		ByMesh.FindOrAdd(UseMesh).Emplace(ContentionStreetTrees::LeanRotation(I.YawDeg, LeanDeg.X, LeanDeg.Y),
+			ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f), FVector(UseScale, UseScale, UseScale * I.ScaleZ));
 		const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
 		const bool bOnHedge = Grid.inBounds(Cell.x, Cell.y)
 			&& Grid.featureAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::Feature::Hedge;
-		HedgeCellsByMesh.FindOrAdd(I.Mesh).Add(bOnHedge ? FIntPoint(Cell.x, Cell.y) : FIntPoint(-1, -1));
+		HedgeCellsByMesh.FindOrAdd(UseMesh).Add(bOnHedge ? FIntPoint(Cell.x, Cell.y) : FIntPoint(-1, -1));
 		// A tree of a wood (#615): swapped by the sim's forest state of its cell. Lone trees have their own sim state.
 		const bool bInWood = I.SimTree < 0 && I.HeightM <= 0.f && Grid.inBounds(Cell.x, Cell.y)
 			&& Grid.terrainAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::TerrainClass::Forest
@@ -1192,13 +1195,13 @@ void AContentionMapView::BuildScatter()
 			W.GroundCm = GroundCm;
 			W.YawDeg = I.YawDeg;
 			W.Variant = I.Variant;
-			W.Mesh = I.Mesh;
+			W.Mesh = UseMesh;
 			W.LeanDeg = LeanDeg;
 			W.Ordinal = WoodTrees.Num() - 1;
 			W.HeightM = 0.f;
 			WoodByCell.FindOrAdd(W.Cell).Add(W.Ordinal);
 		}
-		WoodByMesh.FindOrAdd(I.Mesh).Add(bInWood ? WoodTrees.Num() - 1 : -1);
+		WoodByMesh.FindOrAdd(UseMesh).Add(bInWood ? WoodTrees.Num() - 1 : -1);
 	}
 	int32 Drawn = 0;
 	TArray<FName> Missing;

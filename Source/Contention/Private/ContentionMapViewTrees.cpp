@@ -5,10 +5,10 @@
 #include "ContentionCoords.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionStreetTrees.h"
-#include "Materials/MaterialInterface.h"
 #include "ContentionTreeSwap.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 
 // Lone trees as sim objects (#641, destruction.md 10 and 16): the dressing draws the map's trees where the sim has them,
 // and this swaps each to the picture of its sim state the frame the state changes (a rule swap: never queued).

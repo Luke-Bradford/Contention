@@ -336,7 +336,7 @@ private:
 			Source.Init(false, W * H);
 			// An area with hedge or fence lines gets its strip from the lines alone: a plots area also lists its garden cells
 			// (for the soil and the path), and a strip from every garden cell was the whole garden under verge grass (#692).
-			const bool bLineSource = !A.FeatureIds.IsEmpty();
+			const bool bLineSource = !A.FeatureIds.IsEmpty() && !A.TerrainIds.IsEmpty(); // only the plots area lists both (pinned in Contention.Dressing.Ground)
 			for (const TArray<FString>* Ids : {&A.TerrainIds, &A.FeatureIds})
 			{
 				if (bLineSource && Ids == &A.TerrainIds)

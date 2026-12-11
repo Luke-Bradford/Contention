@@ -100,7 +100,7 @@ FChoice Choose(const FString& Asset, float WantedHeightM, uint32 Key, bool bJitt
 	Out.Model = Fit[FMath::Min(static_cast<int32>(Unit(Key, 1) * Fit.Num()), Fit.Num() - 1)];
 	const float Jitter = bJitterScale ? 0.92f + 0.16f * Unit(Key, 2) : 1.f;
 	Out.Scale = WantedHeightM / ModelHeightM(Out.Model) * Jitter;
-	// A few degrees of lean, more on the spreading trees' scale than the narrow: enough that neighbours do not line up.
+	// Up to 3.5 degrees of lean each way, the same for every model: enough that neighbours do not line up.
 	Out.LeanPitchDeg = (Unit(Key, 3) - 0.5f) * 7.f;
 	Out.LeanRollDeg = (Unit(Key, 4) - 0.5f) * 7.f;
 	return Out;
