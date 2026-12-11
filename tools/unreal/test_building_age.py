@@ -2,8 +2,11 @@
 
 They build a one-room box house in memory (four walls with UV1 charts, a gable roof, one window, one chimney) so they need no GLB.
 """
+import json
 import os
+import struct
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -117,6 +120,49 @@ class AgeingTest(unittest.TestCase):
             age, neglect = building_age.building_character(seed)
             self.assertTrue(0.7 <= age <= 1.3 and 0.7 <= neglect <= 1.3)
         self.assertNotEqual(building_age.building_character(1), building_age.building_character(2))
+
+
+def tiny_glb(stride=None):
+    """One triangle GLB with POSITION, NORMAL, TEXCOORD_1 and indices; glTF axes (x east, y up, z south)."""
+    pos = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], "<f4")
+    nrm = np.array([[0, 0, 1]] * 3, "<f4")
+    uv = np.array([[0, 0], [1, 0], [0, 1]], "<f4")
+    idx = np.array([0, 1, 2], "<u4")
+    blob = b"".join(a.tobytes() for a in (pos, nrm, uv, idx))
+    views = [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+             {"buffer": 0, "byteOffset": 72, "byteLength": 24}, {"buffer": 0, "byteOffset": 96, "byteLength": 12}]
+    if stride:
+        views[0]["byteStride"] = stride
+    doc = {"asset": {"version": "2.0"}, "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_1": 2}, "indices": 3, "material": 0}]}],
+           "materials": [{"name": "LimeRender"}], "bufferViews": views, "buffers": [{"byteLength": len(blob)}],
+           "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                         {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                         {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"},
+                         {"bufferView": 3, "componentType": 5125, "count": 3, "type": "SCALAR"}]}
+    js = json.dumps(doc).encode()
+    js += b" " * (-len(js) % 4)
+    body = struct.pack("<II", len(js), 0x4E4F534A) + js + struct.pack("<II", len(blob), 0x004E4942) + blob
+    return struct.pack("<III", 0x46546C67, 2, 12 + len(body)) + body
+
+
+class LoadGlbTest(unittest.TestCase):
+    def _write(self, data):
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "t.glb")
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    def test_axes_become_east_north_up(self):
+        prims = building_age.load_glb(self._write(tiny_glb()))
+        p = prims["LimeRender"]["P"]
+        self.assertEqual(p.tolist(), [[0, 0, 0], [1, 0, 0], [0, 0, 1]])    # glTF y (up) becomes z; glTF z (south) becomes -y
+        self.assertEqual(prims["LimeRender"]["N"][0].tolist(), [0, -1, 0])
+        self.assertEqual(prims["LimeRender"]["I"].tolist(), [[0, 1, 2]])
+
+    def test_interleaved_accessors_are_refused(self):
+        with self.assertRaises(ValueError):
+            building_age.load_glb(self._write(tiny_glb(stride=12)))
 
 
 if __name__ == "__main__":

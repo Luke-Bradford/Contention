@@ -44,6 +44,8 @@ def load_glb(path):
     def accessor(i):
         a = doc["accessors"][i]
         view = doc["bufferViews"][a["bufferView"]]
+        if view.get("byteStride") not in (None, 0):
+            raise ValueError(f"{path}: interleaved accessor (byteStride {view['byteStride']}) is not supported")
         width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[a["type"]]
         dtype = {5126: "<f4", 5125: "<u4", 5123: "<u2", 5121: "u1"}[a["componentType"]]
         return np.frombuffer(blob, dtype, a["count"] * width, view.get("byteOffset", 0) + a.get("byteOffset", 0)).reshape(-1, width)
