@@ -52,7 +52,7 @@ three classes (`combat.md` §3.2), so the question for each prop is "none, light
 - A precast concrete bus shelter would be real cover on three sides, but it has an open front and a glass
   or mesh panel; one per map, so it joins sheds rather than adding a type.
 - **Choice: light, opacity 1.0, no peek** (a solid wall 2 m+ high: you cannot look over it), impassable
-  on foot like a building but **not** garrisoned (too small for the 40 m²/man rule of `buildings.md` §3).
+  on foot like a building but **not** garrisoned (too small for the floor-area-per-man rule of `buildings.md` §3).
   A tank pushes through (×3.0).
 
 ## 6. Garden fences
