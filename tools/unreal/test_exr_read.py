@@ -67,6 +67,13 @@ class Exr(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compression"):
             exr_read.read_exr(self.path("z.exr"))
 
+    def test_truncated_file_is_a_clear_error(self):
+        write_exr(self.path("t.exr"), {"R": np.ones((4, 4), np.float16)})
+        data = open(self.path("t.exr"), "rb").read()
+        open(self.path("t.exr"), "wb").write(data[:-20])
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            exr_read.read_exr(self.path("t.exr"))
+
     def test_not_exr(self):
         with open(self.path("n.exr"), "wb") as f:
             f.write(b"PNG....")

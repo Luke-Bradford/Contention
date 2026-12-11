@@ -102,10 +102,21 @@ struct FSaved
 	float CloudBottom, CloudHeight;
 	FRotator SunRot;
 	FLinearColor SunColour, SkyColour;
-	FPostProcessSettings Post;
 };
 FSaved Saved;
 TWeakObjectPtr<UWorld> SavedWorld;
+// The volume is saved on its first touch by either ExposureLock or a rig, so a rig applied after an exposure lock still restores the level's own.
+FPostProcessSettings SavedPost;
+TWeakObjectPtr<UWorld> SavedPostWorld;
+
+void SavePostOnce(UWorld* World, const APostProcessVolume* Volume)
+{
+	if (SavedPostWorld.Get() != World)
+	{
+		SavedPost = Volume->Settings;
+		SavedPostWorld = World;
+	}
+}
 
 APostProcessVolume* FindVolume(UWorld* World)
 {
@@ -119,7 +130,7 @@ APostProcessVolume* FindVolume(UWorld* World)
 	return nullptr;
 }
 
-void LockExposure(UWorld* World, TOptional<float> Ev)
+void LockExposure(UWorld* World, float Ev)
 {
 	APostProcessVolume* Volume = FindVolume(World);
 	if (!Volume)
@@ -127,19 +138,17 @@ void LockExposure(UWorld* World, TOptional<float> Ev)
 		UE_LOG(LogContention, Warning, TEXT("Contention.ExposureLock: no unbound post-process volume"));
 		return;
 	}
+	SavePostOnce(World, Volume);
 	FPostProcessSettings& S = Volume->Settings;
-	if (Ev.IsSet())
-	{
-		S.bOverride_AutoExposureMethod = true;
-		S.AutoExposureMethod = AEM_Histogram;
-		S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
-		S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = Ev.GetValue();
-		S.bOverride_AutoExposureBias = true;
-		S.AutoExposureBias = 0.f;
-		S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
-		S.AutoExposureApplyPhysicalCameraExposure = false;
-		UE_LOG(LogContention, Display, TEXT("Contention.ExposureLock: EV100 %.2f fixed"), Ev.GetValue());
-	}
+	S.bOverride_AutoExposureMethod = true;
+	S.AutoExposureMethod = AEM_Histogram;
+	S.bOverride_AutoExposureMinBrightness = S.bOverride_AutoExposureMaxBrightness = true;
+	S.AutoExposureMinBrightness = S.AutoExposureMaxBrightness = Ev;
+	S.bOverride_AutoExposureBias = true;
+	S.AutoExposureBias = 0.f;
+	S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	S.AutoExposureApplyPhysicalCameraExposure = false;
+	UE_LOG(LogContention, Display, TEXT("Contention.ExposureLock: EV100 %.2f fixed"), Ev);
 }
 
 void ApplyRig(UWorld* World, const FRig& R)
@@ -186,9 +195,10 @@ void ApplyRig(UWorld* World, const FRig& R)
 			Fog->FogDensity, Fog->FogHeightFalloff, Fog->VolumetricFogDistance, Fog->VolumetricFogScatteringDistribution,
 			Atmo ? Atmo->AerialPespectiveViewDistanceScale : 1.f, Atmo ? Atmo->AerialPerspectiveStartDepth : 0.f,
 			Cloud ? Cloud->LayerBottomAltitude : 0.f, Cloud ? Cloud->LayerHeight : 0.f, Sun->GetActorRotation(),
-			SunC->GetLightColor(), SkyC->GetLightColor(), Volume->Settings};
+			SunC->GetLightColor(), SkyC->GetLightColor()};
 		SavedWorld = World;
 	}
+	SavePostOnce(World, Volume);
 	Sun->SetActorRotation(FRotator(R.SunPitch, R.SunYaw, 0.f));
 	SunC->SetIntensity(R.SunLux);
 	SunC->SetLightSourceAngle(R.SourceAngle);
@@ -271,11 +281,16 @@ void RestoreLevel(UWorld* World)
 		SkyC->SetIntensity(Saved.SkyIntensity);
 		SkyC->SetLightColor(Saved.SkyColour);
 		SkyC->CloudAmbientOcclusionStrength = Saved.CloudAo;
+		SunC->MarkRenderStateDirty();
 		SkyC->RecaptureSky();
 	}
 	if (APostProcessVolume* Volume = FindVolume(World))
 	{
-		Volume->Settings = Saved.Post;
+		if (SavedPostWorld.Get() == World)
+		{
+			Volume->Settings = SavedPost;
+			Volume->MarkComponentsRenderStateDirty();
+		}
 	}
 	for (TActorIterator<AExponentialHeightFog> It(World); It; ++It)
 	{
@@ -288,7 +303,17 @@ void RestoreLevel(UWorld* World)
 		Fog->SetFogHeightFalloff(Saved.FogFalloff);
 		Fog->SetVolumetricFogDistance(Saved.VolDist);
 		Fog->SetVolumetricFogScatteringDistribution(Saved.VolScatter);
+		Fog->MarkRenderStateDirty();
 		break;
+	}
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		if (UVolumetricCloudComponent* Cloud = It->FindComponentByClass<UVolumetricCloudComponent>())
+		{
+			Cloud->SetLayerBottomAltitude(Saved.CloudBottom);
+			Cloud->SetLayerHeight(Saved.CloudHeight);
+			break;
+		}
 	}
 	for (TActorIterator<AActor> It(World); It; ++It)
 	{

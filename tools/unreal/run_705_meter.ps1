@@ -14,6 +14,7 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $shots = "$repo\Saved\Screenshots\WindowsEditor"
 $names = @($Variants | ForEach-Object { ($_ -replace "[^A-Za-z0-9=.]+", "_") })
+if (@($names | Select-Object -Unique).Count -ne $names.Count) { throw "variants map to the same output name: $($names -join ', ')" }
 $s = @("2=showhud", "50=Contention.CameraLook 441 485 -90", "50.2=Contention.CameraHeight 45", "50.4=Contention.CameraPitch -89", "50.6=r.SaveEXR.CompressionQuality 0")
 $t = 51.0
 foreach ($v in $Variants) {

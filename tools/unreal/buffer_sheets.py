@@ -48,6 +48,9 @@ def main(folder, names):
         for surface, (x0, y0, x1, y1) in CROPS.get(view, {}).items():
             c = rough["R"][int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
             kept = c[c > GLASS_BELOW]    # panes and cables (roughness under 0.2) are other surfaces: left out, and counted
+            if kept.size == 0:
+                lines.append(f"  {surface}: no pixels above {GLASS_BELOW} in the crop (wrong view or all glass)")
+                continue
             p5, p50, p95 = np.percentile(kept, [5, 50, 95])
             lines.append(f"  {surface}: p5 {p5:.3f}  p50 {p50:.3f}  p95 {p95:.3f}  (p95-p5 {p95 - p5:.3f}; {kept.size} px, {c.size - kept.size} left out under {GLASS_BELOW})")
         with open(os.path.join(folder, f"roughness_{name}.txt"), "w") as f:

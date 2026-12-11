@@ -47,10 +47,13 @@ def read_exr(path):
     table = pos
     out = {n: np.zeros((h, w), np.float32) for n, _ in chans}
     for i in range(h):
-        off = struct.unpack_from("<Q", data, table + 8 * i)[0]
-        y, size = struct.unpack_from("<ii", data, off)
-        if size != row_bytes:
-            raise ValueError("unexpected scanline size")
+        try:
+            off = struct.unpack_from("<Q", data, table + 8 * i)[0]
+            y, size = struct.unpack_from("<ii", data, off)
+        except struct.error:
+            raise ValueError("truncated EXR: scanline table or block header is past the end of the file") from None
+        if size != row_bytes or not 0 <= y - y0 < h or off + 8 + row_bytes > len(data):
+            raise ValueError("unexpected or truncated scanline")
         q = off + 8
         for name, ptype in chans:
             n = w * sizes[ptype]
