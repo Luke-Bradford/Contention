@@ -209,7 +209,7 @@
     {"id": "tree_plot_w2_1", "at": [452.5, 489.5], "height_m": 4.8, "asset": "tree_fruit"},
     {"id": "tree_plot_w2_2", "at": [458.5, 496.5], "height_m": 3.9, "asset": "tree_fruit"},
     {"id": "tree_plot_e2_1", "at": [571.5, 507.5], "height_m": 4.4, "asset": "tree_fruit"},
-    {"id": "tree_plot_e2_2", "at": [572.5, 495.5], "height_m": 5.0, "asset": "tree_fruit"},
+    {"id": "tree_plot_e2_2", "at": [572.5, 495.5], "height_m": 5, "asset": "tree_fruit"},
     {"id": "tree_plot_e3_1", "at": [567.5, 543.5], "height_m": 4.1, "asset": "tree_fruit"},
     {"id": "tree_plot_e3_2", "at": [572.5, 525.5], "height_m": 5.3, "asset": "tree_fruit"},
     {"id": "tree_plot_e4_1", "at": [574.5, 577.5], "height_m": 4.5, "asset": "tree_fruit"},

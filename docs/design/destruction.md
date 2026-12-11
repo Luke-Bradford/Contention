@@ -351,7 +351,7 @@ A tree is a point with points, a state and, once it falls, a trunk of cells alon
   water, road, track or forest terrain, one to a cell, at most 1,024). *Differs from the first draft of this
   section:* the entries are not `features` entries (the validator and the tools read a feature's `asset` as a prop and expect a
   polygon or a line). File order is the sim's tree index. Map 01 holds 123 since #682 (111 before; `simcore/tools/gen_map01_trees.py`
-  places them by the dressing's rules, `map01-dressing.md` §2.6 and §2.6.1): **57 avenue limes** (east side only,
+  placed them by the dressing's rules (since #685 it keeps the file's trees and `--regen` places them again), `map01-dressing.md` §2.6 and §2.6.1): **57 avenue limes** (east side only,
   since the power line took the west: the "about 115" counted two sides) and **54 others** (23 open-ground birches, 12
   fruit trees, 6 snags, 4 alders, 3 ridge birches, 2 churchyard limes, 2 willows, 2 yard trees), and since #682 12 more fruit trees in the plots (`tree_plot_*`,
   `map01-plots.md` §3; `tree_fruit_002` moved), so 24 fruit trees. The woods' ~4,100 trees, the hedge standards
