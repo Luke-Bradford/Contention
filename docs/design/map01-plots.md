@@ -171,7 +171,7 @@ village captured in 39 of 40).
 ## 8. Applying it (follow-ups)
 The data (`map.json`, `dressing.json`) and the design-doc numbers that follow from it (`maps.md` T-MAP-6,
 `props.md` §5 and T-PROP-6, `destruction.md` §10 and §16, `map01-dressing.md` §4-5, `formations.md` T-COV-12)
-are on branch **`feature/682-map01-plots-data`** (commit `9593629` on main `7f80267`). A `role:sim` issue lands them with the test literals they
+are on branch **`feature/682-map01-plots-data`** (commit `9593629` on main `7f80267`). Sim issue #685 lands them with the test literals they
 move; `tools/data/` tests need the lead. Measured on the scratch build with that data:
 
 - **`simcore/tests`, 3 cases fail on numbers, 1 on a chaotic count** (full `ctest` on the scratch build):
@@ -217,7 +217,7 @@ move; `tools/data/` tests need the lead. Measured on the scratch build with that
   | `simcli-village` | `8d81b12459e261cc` | `5ebb60c7e3392a4a` | moves |
   | `simcli-breach` | `b5eb996b68c8f491` | `ae4b8cd8f34ef9b3` | moves |
 - **Unreal:** draws the new hedges, fences, sheds, trees and paths from the sim already (#615, #641, #651);
-  a `role:unreal` follow-up dresses the plots per §7 (garden hedge look, beds, slabs).
+  #686 (`role:unreal`, Post-slice) dresses the plots per §7 (garden hedge look, beds, slabs).
 
 ## 9. Tests the data must pass
 - **T-PLOT-1 (cells):** map 01 loads with terrain open 191,080, field 38,458, urban 5,296, track 537
