@@ -130,7 +130,10 @@ private:
 		{
 			for (int32 K = 0; K < UE_ARRAY_COUNT(FieldKinds); ++K)
 			{
-				if (!HasItem(A, FieldKinds[K]))
+				// A plots area's garden_plot (#682, #692) is dug soil in beds: the ploughed kind's dark earth and furrows (index 2),
+				// not the fallow the field cells fall back to.
+				const bool bGardenSoil = K == 2 && HasItem(A, TEXT("garden_plot"));
+				if (!HasItem(A, FieldKinds[K]) && !bGardenSoil)
 				{
 					continue;
 				}
@@ -331,11 +334,25 @@ private:
 			const float ToM = Item->BandTo < 0.f ? 2.f : Item->BandTo;
 			TArray<bool> Source;
 			Source.Init(false, W * H);
-			for (const FIntPoint& C : Cells(A))
+			// An area with hedge or fence lines gets its strip from the lines alone: a plots area also lists its garden cells
+			// (for the soil and the path), and a strip from every garden cell was the whole garden under verge grass (#692).
+			const bool bLineSource = !A.FeatureIds.IsEmpty() && !A.TerrainIds.IsEmpty(); // only the plots area lists both (pinned in Contention.Dressing.Ground)
+			for (const TArray<FString>* Ids : {&A.TerrainIds, &A.FeatureIds})
 			{
-				if (In(C.X, C.Y))
+				if (bLineSource && Ids == &A.TerrainIds)
 				{
-					Source[C.Y * W + C.X] = true;
+					continue;
+				}
+				for (const FString& Id : *Ids)
+				{
+					const TArray<FIntPoint>* Cs = Layout.Cells.Find(Id);
+					for (const FIntPoint& C : Cs ? *Cs : TArray<FIntPoint>())
+					{
+						if (In(C.X, C.Y))
+						{
+							Source[C.Y * W + C.X] = true;
+						}
+					}
 				}
 			}
 			const float CellM = static_cast<float>(simcore::kCellSizeM);

@@ -485,6 +485,34 @@ bool FContentionDressingGroundTest::RunTest(const FString&)
 		return false;
 	}
 	TestTrue(TEXT("paint is deterministic"), Paint.Layers == Again.Layers && Paint.FieldKind == Again.FieldKind);
+	// A verge strip comes from an area's hedge lines alone when the area lists terrain cells too (ContentionGroundPaint.cpp,
+	// PaintVerges): the plots area is the only grass_verge area that lists both, so no other area's verge changed.
+	{
+		int32 BothKinds = 0;
+		FString Which;
+		for (const ContentionDressing::FArea& A : Plan.Areas)
+		{
+			if (A.Items.ContainsByPredicate([](const ContentionDressing::FItem& I) { return I.Asset == TEXT("grass_verge"); })
+				&& !A.TerrainIds.IsEmpty() && !A.FeatureIds.IsEmpty())
+			{
+				++BothKinds;
+				Which = A.Id;
+			}
+		}
+		TestEqual(TEXT("one grass_verge area lists terrain and feature ids"), BothKinds, 1);
+		TestEqual(TEXT("and it is the plots area"), Which, FString(TEXT("plots")));
+	}
+	// The plots (#682, #692): the middle of village garden_w1 (457 m, 466 m) is field terrain painted as dug soil (the ploughed kind,
+	// 2/3) with no verge grass over it; the plots area's verge strip belongs to its hedge lines, not to every garden cell.
+	{
+		const int32 Gx = 228, Gy = 233; // cell of (457, 466)
+		if (TestTrue(TEXT("map 01 has the garden at 457, 466"), Grid.terrainAt(Gx, Gy) == TerrainClass::Field))
+		{
+			const int32 Corner = Gy * (W + 1) + Gx;
+			TestTrue(TEXT("garden soil is the ploughed kind"), FMath::IsNearlyEqual(Paint.FieldKind[Corner], 2.f / 3.f, 0.01f));
+			TestEqual(TEXT("no verge grass over the garden"), Paint.Layers[Corner].Z, 0.f);
+		}
+	}
 	bool bInRange = true;
 	FVector4f Sum(0.f, 0.f, 0.f, 0.f);
 	for (const FVector4f& L : Paint.Layers)

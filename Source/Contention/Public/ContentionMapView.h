@@ -207,7 +207,11 @@ private:
 	// pieces (snag, stump, lying) on its foot. One instance of the standing mesh is the tree; it is hidden while pieces show.
 	void DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm, float HeightM,
 		float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
-		TArray<FCellInstance>& PiecesDrawn);
+		TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg = FVector2f::ZeroVector);
+	// A tree mesh by name: the dressing set's, or one of the street's winter trees (#692, ContentionStreetTrees), cached.
+	UStaticMesh* LoadTreeMesh(FName Name);
+	// A new instanced component for a tree mesh: no collision, and a street model gets its bark override and no distance-field shadow.
+	UInstancedStaticMeshComponent* NewTreeIsm(UStaticMesh* Mesh, FName Name);
 	// One lone tree of the map's `trees` (#641): its standing instance, and what is drawn for its sim state now.
 	struct FSimTree
 	{
@@ -218,7 +222,8 @@ private:
 		float GroundCm = 0.f;
 		float YawDeg = 0.f;
 		int32 Variant = 0;
-		FName Mesh;           // the tree's own mesh (tree_lime_1)
+		FName Mesh;           // the tree's own mesh (tree_lime_1, or winter_maple)
+		FVector2f LeanDeg = FVector2f::ZeroVector; // pitch, roll of a standing tree (#692)
 		float MeshHeightCm = 0.f;
 		int32 DrawnState = 0; // the sim state, direction and cleared flag the pieces show
 		int32 DrawnDir = -1;
@@ -267,6 +272,7 @@ private:
 		int32 Ordinal = 0; // by dressing order, so "one in three" is the same every run
 		int32 DrawnTreeState = -1; // the ContentionTrees::EState drawn, so the same look is not laid twice
 		FName Mesh;
+		FVector2f LeanDeg = FVector2f::ZeroVector;
 		TArray<FCellInstance> Pieces;
 	};
 	TArray<FWoodTree> WoodTrees;

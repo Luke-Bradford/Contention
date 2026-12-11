@@ -38,6 +38,12 @@ DIRT_COLOUR = (0.46, 0.37, 0.30)     # UNREAL.md steps 1-3, linear
 MOSS_COLOUR = (0.047, 0.070, 0.025)
 DIRT_GAIN, MOSS_GAIN, REPAIR_GAIN = 0.79, 0.78, 0.29
 WET_DARKEN, WET_ROUGHNESS = 0.18, 0.33
+# #692: roofs read as blur when the ageing mask (one 2K UV1 island per roof) carries their stains. On the roof sets the master swaps
+# it, by RoofDetail, for building_weather.py's tiling weathering in world XY (WeatherTile, one repeat every
+# building_r20.WEATHER_REPEAT_M metres), and ClayTile's tile courses get one tone per tile (TileTone on UV0, ToneAmount).
+WEATHER_DIR = os.environ.get("CONTENTION_BUILDINGS_WEATHER", "D:/build/692/tex")   # python building_weather.py <dir> writes them
+ROOF_DETAIL = {"ClayTile": (0.8, 1.0), "ProfileSheet": (0.5, 0.0)}   # set -> (RoofDetail, ToneAmount)
+ROOF_DARKEN, ROOF_MOSS_GAIN, TONE_LOW, TONE_SPAN, GRAIN_LOW, GRAIN_SPAN = 0.38, 0.22, 0.68, 0.6, 0.88, 0.24
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -118,16 +124,36 @@ def build_master(defaults):
     uv1 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=1)
     ageing = g.node(TS, parameter_name="Ageing", sampler_type=SAMPLERS.SAMPLERTYPE_MASKS, texture=defaults["Ageing"])
     g.link(uv1, "", ageing, "UVs")
+    uv0 = g.node(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0)
+    world = g.node(unreal.MaterialExpressionWorldPosition)
+    world_xy = g.node(unreal.MaterialExpressionComponentMask, r=True, g=True, b=False, a=False)
+    g.link(world, "", world_xy, "")
+    world_uv = g.node(unreal.MaterialExpressionMultiply, const_b=1.0 / (building_r20.WEATHER_REPEAT_M * 100.0))
+    g.link(world_xy, "", world_uv, "A")
+    weather = g.node(TS, parameter_name="WeatherTile", sampler_type=SAMPLERS.SAMPLERTYPE_MASKS, texture=defaults["WeatherTile"])
+    g.link(world_uv, "", weather, "UVs")
+    tone = g.node(TS, parameter_name="TileTone", sampler_type=SAMPLERS.SAMPLERTYPE_MASKS, texture=defaults["TileTone"])
+    g.link(uv0, "", tone, "UVs")
+    roof = g.node(unreal.MaterialExpressionScalarParameter, parameter_name="RoofDetail", default_value=0.0)
+    tone_amount = g.node(unreal.MaterialExpressionScalarParameter, parameter_name="ToneAmount", default_value=0.0)
     vertex = g.node(unreal.MaterialExpressionVertexColor)
     tint = g.node(unreal.MaterialExpressionVectorParameter, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     wet = g.node(unreal.MaterialExpressionScalarParameter, parameter_name="Wetness", default_value=0.0)
     ones = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(1, 1, 1, 1))
+    ones_s = g.node(unreal.MaterialExpressionConstant, r=1.0)
+    zero_s = g.node(unreal.MaterialExpressionConstant, r=0.0)
     dirt_colour = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*DIRT_COLOUR, 1))
     moss_colour = g.node(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(*MOSS_COLOUR, 1))
 
     def scaled(src, out, gain):
         m = g.node(unreal.MaterialExpressionMultiply, x=-450, const_b=gain)
         g.link(src, out, m, "A")
+        return m
+
+    def g_mul(weather_node, alpha):
+        m = g.node(unreal.MaterialExpressionMultiply, x=-450)
+        g.link(weather_node, "R", m, "A")
+        g.link(alpha, "", m, "B")
         return m
 
     def lerp(a, a_out, b, b_out, alpha, alpha_out):
@@ -137,11 +163,33 @@ def build_master(defaults):
         g.link(alpha, alpha_out, m, "Alpha")
         return m
 
+    # Colour factor from the tile tones (ClayTile) and the fine grain (roof sets): 1 where RoofDetail and ToneAmount are 0.
+    tone_f = g.node(unreal.MaterialExpressionAdd, x=-450, const_b=TONE_LOW)
+    g.link(scaled(tone, "R", TONE_SPAN), "", tone_f, "A")
+    tone_mix = lerp(ones_s, "", tone_f, "", tone_amount, "")
+    grain_f = g.node(unreal.MaterialExpressionAdd, x=-450, const_b=GRAIN_LOW)
+    g.link(scaled(weather, "B", GRAIN_SPAN), "", grain_f, "A")
+    grain_mix = lerp(ones_s, "", grain_f, "", roof, "")
+    # Roof stains darken the roof's own colour (a pale brown film on slate reads as a pale cloud), by the weathering's R.
+    stain = g.node(unreal.MaterialExpressionOneMinus, x=-450)
+    g.link(scaled(g_mul(weather, roof), "", ROOF_DARKEN), "", stain, "")
+    toned0 = g.node(unreal.MaterialExpressionMultiply, x=-400)
+    g.link(tone_mix, "", toned0, "A")
+    g.link(grain_mix, "", toned0, "B")
+    toned = g.node(unreal.MaterialExpressionMultiply, x=-400)
+    g.link(toned0, "", toned, "A")
+    g.link(stain, "", toned, "B")
     tinted = g.node(unreal.MaterialExpressionMultiply, x=-450)
     g.link(base, "RGB", tinted, "A")
     g.link(vertex, "", tinted, "B")
-    dirty = lerp(tinted, "", dirt_colour, "", scaled(ageing, "R", DIRT_GAIN), "")
-    mossy = lerp(dirty, "", moss_colour, "", scaled(ageing, "G", MOSS_GAIN), "")
+    tinted2 = g.node(unreal.MaterialExpressionMultiply, x=-400)
+    g.link(tinted, "", tinted2, "A")
+    g.link(toned, "", tinted2, "B")
+    # Stains and growth: the building's mask on walls, the tiling weathering on roofs.
+    dirt_w = lerp(scaled(ageing, "R", DIRT_GAIN), "", zero_s, "", roof, "")
+    moss_w = lerp(scaled(ageing, "G", MOSS_GAIN), "", scaled(weather, "G", ROOF_MOSS_GAIN), "", roof, "")
+    dirty = lerp(tinted2, "", dirt_colour, "", dirt_w, "")
+    mossy = lerp(dirty, "", moss_colour, "", moss_w, "")
     repair = lerp(ones, "", tint, "", scaled(ageing, "B", REPAIR_GAIN), "")
     mended = g.node(unreal.MaterialExpressionMultiply, x=-250)
     g.link(mossy, "", mended, "A")
@@ -175,6 +223,9 @@ def build_instance(master, bid, set_name, shared, ageing):
     for key, tex in (("BC", shared[set_name]["BC"]), ("N", shared[set_name]["N"]), ("ORM", shared[set_name]["ORM"]),
                      ("Ageing", ageing)):
         mel.set_material_instance_texture_parameter_value(mi, key, tex)
+    detail, tone_amount = ROOF_DETAIL.get(set_name, (0.0, 0.0))
+    mel.set_material_instance_scalar_parameter_value(mi, "RoofDetail", detail)
+    mel.set_material_instance_scalar_parameter_value(mi, "ToneAmount", tone_amount)
     t = building_r20.REPAIR_TINT[set_name]
     mel.set_material_instance_vector_parameter_value(mi, "Tint", unreal.LinearColor(t[0], t[1], t[2], 1.0))
     mel.update_material_instance(mi)
@@ -250,6 +301,10 @@ def import_building(b, instances):
 
 
 def main():
+    for name in ("B_Weather.png", "B_TileTone.png"):
+        if not os.path.isfile(os.path.join(WEATHER_DIR, name)):
+            raise SystemExit(f"{name} is not in {WEATHER_DIR}: run `python tools/unreal/building_weather.py <dir>` and set "
+                             "CONTENTION_BUILDINGS_WEATHER to that folder")
     with open(os.path.join(SOURCE, "manifest.json"), encoding="utf-8") as f:
         manifest = json.load(f)
     problems = building_r20.check_manifest(manifest)
@@ -262,7 +317,9 @@ def main():
                         "N": texture(files["normal"], f"T_B_{name}_N", "normal"),
                         "ORM": texture(files["orm"], f"T_B_{name}_ORM", "mask")}
     first = manifest["buildings"][0]["id"]
-    master = build_master({**shared["LimeRender"], "Ageing": texture(manifest["buildings"][0]["ageing_mask"]["file"], f"T_B_{first}_Ageing", "ageing")})
+    weather_tex = {"WeatherTile": texture(os.path.join(WEATHER_DIR, "B_Weather.png"), "T_B_WeatherTile", "mask"),
+                   "TileTone": texture(os.path.join(WEATHER_DIR, "B_TileTone.png"), "T_B_TileTone", "mask")}
+    master = build_master({**shared["LimeRender"], **weather_tex, "Ageing": texture(manifest["buildings"][0]["ageing_mask"]["file"], f"T_B_{first}_Ageing", "ageing")})
     done = kept = 0
     for b in manifest["buildings"]:
         ageing = texture(b["ageing_mask"]["file"], f"T_B_{b['id']}_Ageing", "ageing")

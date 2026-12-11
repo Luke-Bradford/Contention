@@ -4,9 +4,11 @@
 #include "Contention.h"
 #include "ContentionCoords.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionStreetTrees.h"
 #include "ContentionTreeSwap.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 
 // Lone trees as sim objects (#641, destruction.md 10 and 16): the dressing draws the map's trees where the sim has them,
 // and this swaps each to the picture of its sim state the frame the state changes (a rule swap: never queued).
@@ -30,6 +32,35 @@ constexpr float LyingLiftPerHeight = 0.05f;
 const FVector HiddenScale(KINDA_SMALL_NUMBER);
 } // namespace
 
+UStaticMesh* AContentionMapView::LoadTreeMesh(FName Name)
+{
+	const FString Path = ContentionStreetTrees::IsStreetModel(Name)
+		? ContentionStreetTrees::MeshPath(Name)
+		: FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
+	return LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+}
+
+UInstancedStaticMeshComponent* AContentionMapView::NewTreeIsm(UStaticMesh* Mesh, FName Name)
+{
+	UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
+	Ism->SetStaticMesh(Mesh);
+	Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
+	if (ContentionStreetTrees::IsStreetModel(Name))
+	{
+		// As the street sets them up (street_overrides_plan.TREE_FLAGS): the dimmed-foot bark, and out of the distance
+		// fields, where a winter crown is a solid blob that shades the ground round it.
+		Ism->bAffectDistanceFieldLighting = false;
+		if (UMaterialInterface* Bark = LoadObject<UMaterialInterface>(nullptr, *ContentionStreetTrees::OverridePath(Name), nullptr,
+				LOAD_NoWarn | LOAD_Quiet))
+		{
+			Ism->SetMaterial(0, Bark);
+		}
+	}
+	Ism->SetupAttachment(RootComponent);
+	Ism->RegisterComponent();
+	return Ism;
+}
+
 UStaticMesh* AContentionMapView::TreePieceMesh(FName Name, float& OutHeightCm)
 {
 	OutHeightCm = 0.f;
@@ -41,8 +72,7 @@ UStaticMesh* AContentionMapView::TreePieceMesh(FName Name, float& OutHeightCm)
 	UStaticMesh* Mesh = Cached ? Cached->Get() : nullptr;
 	if (!Mesh)
 	{
-		const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *Name.ToString(), *Name.ToString());
-		Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		Mesh = LoadTreeMesh(Name);
 		if (!Mesh)
 		{
 			TreePieceMissing.Add(Name); // tried once, not on every state change
@@ -68,11 +98,7 @@ UInstancedStaticMeshComponent* AContentionMapView::TreePieceIsm(FName Name)
 	{
 		return nullptr;
 	}
-	UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
-	Ism->SetStaticMesh(Mesh);
-	Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
-	Ism->SetupAttachment(RootComponent);
-	Ism->RegisterComponent();
+	UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, Name);
 	TreePieceIsms.Add(Name, Ism);
 	return Ism;
 }
@@ -116,12 +142,12 @@ void AContentionMapView::ApplyTree(int32 Index, int32 State, int32 Dir, int32 Ce
 	Tree.DrawnDir = Dir;
 	Tree.bDrawnCleared = bCleared;
 	DrawTreeState(Tree.Ism.Get(), Tree.Index, Tree.AtM, Tree.GroundCm, Tree.HeightM, Tree.MeshHeightCm, Tree.YawDeg, Tree.Variant,
-		Tree.Mesh, State, Dir, Cells, bCleared, Tree.Pieces);
+		Tree.Mesh, State, Dir, Cells, bCleared, Tree.Pieces, Tree.LeanDeg);
 }
 
 void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, int32 StandingIndex, const FVector2f& AtM, float GroundCm,
 	float HeightM, float MeshHeightCm, float YawDeg, int32 Variant, FName TreeMesh, int32 State, int32 Dir, int32 Cells, bool bCleared,
-	TArray<FCellInstance>& PiecesDrawn)
+	TArray<FCellInstance>& PiecesDrawn, const FVector2f& LeanDeg)
 {
 	if (!Standing)
 	{
@@ -142,7 +168,7 @@ void AContentionMapView::DrawTreeState(UInstancedStaticMeshComponent* Standing, 
 	if (bStandingDrawn)
 	{
 		const float S = HeightM * CmPerMetre / FMath::Max(MeshHeightCm, 1.f);
-		Standing->UpdateInstanceTransform(StandingIndex, FTransform(FRotator(0.f, -YawDeg, 0.f), Foot, FVector(S, S, S)), true, true, true);
+		Standing->UpdateInstanceTransform(StandingIndex, FTransform(ContentionStreetTrees::LeanRotation(YawDeg, LeanDeg.X, LeanDeg.Y), Foot, FVector(S, S, S)), true, true, true);
 		return;
 	}
 	Standing->UpdateInstanceTransform(StandingIndex, FTransform(FQuat::Identity, Foot, HiddenScale), true, true, true);

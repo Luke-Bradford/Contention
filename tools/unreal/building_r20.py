@@ -23,6 +23,8 @@ REPAIR_TINT = {
     "PaintedJoinery": (1.0, 1.0, 1.0),
     "OpaqueGlazing": (1.0, 1.0, 1.0),
 }
+# #692: the repeat (metres) of the tiling roof weathering texture (building_weather.py makes it; the master samples it in world XY).
+WEATHER_REPEAT_M = 8.0
 LODS = ("lod0", "lod1", "lod2")
 EXPECTED_BUILDINGS = 11
 SIZE_TOLERANCE_M = 0.05
