@@ -4,11 +4,11 @@
 #   & tools/unreal/run_town_edge.ps1 -Out D:\build\719\r1 [-Camera tools/unreal/town_edge_camera.json] [-Sun 80000] [-SunPitch -36] [-SunYaw -125] [-Ev100 14.2] [-Sky 4.8] [-RigExtra "fog=0.012"]
 #
 # Shots: match (6 s), game camera 150 m, 90 m, 40 m over the square (11, 15, 19 s), then the match camera again for the id capture
-# (which the launcher appends: -IdRegister, flat id colours from the same eye). The light is the #705 low-sun rig: 80,000 lux at 27 degrees, travelling toward 242 degrees (WSW): the sun is behind the scene on the right, as the target's shadow lines say (tools/unreal/town_edge_sun.py, #731), 0.7 degree
-# source, sky 4.8, fog 0.012, EV100 14.2 fixed (pass 3 of #731: yaw and pitch measured from the target's shadows; passes 1-2 set them by eye, 28-36 degrees and a sun from the camera's right-rear, the opposite side); the keys are the console's own.
+# (which the launcher appends: -IdRegister, flat id colours from the same eye). The light is the #705 low-sun rig: 80,000 lux at 27 degrees (the pitch the target's shadow lengths give), yaw -125: one sun that lights the camera-facing walls the target shows lit (town_edge_tables.SUN: the target's shadow azimuth cannot light them, a known departure, #733), 0.7 degree
+# source, sky 4.8, fog 0.012, EV100 14.2 fixed, no fill light; the keys are the console's own.
 # Judging frames run at the High quality tier (-Scalability 2, light.md section 6).
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [string]$Register = "$PSScriptRoot\town_edge_plan.json",
-      [double]$Sun = 80000, [double]$SunPitch = -27, [double]$SunYaw = 152, [double]$Ev100 = 14.2, [double]$Angle = 2.5, [double]$Sky = 5.8, [string]$RigExtra = "fog=0.012", [string[]]$Extra = @(),
+      [double]$Sun = 80000, [double]$SunPitch = -27, [double]$SunYaw = -125, [double]$Ev100 = 14.2, [double]$Angle = 2.5, [double]$Sky = 5.8, [string]$RigExtra = "fog=0.012", [string[]]$Extra = @(),
       [switch]$MatchOnly, [int]$Scalability = 2, [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import pathlib
 import random
 import sys
@@ -25,8 +26,18 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import town_edge_plots as plots  # noqa: E402
 PLAN = HERE / "town_edge_plan.json"
-CC0 = pathlib.Path("D:/Tools/cc0/ambientcg")
+
+
+def _folder(env):
+    """A folder named by an environment variable (CONTENTION_CC0: the ambientCG folder, CLAUDE.md "Machines"; CONTENTION_R21: our #705 sets), or None."""
+    v = os.environ.get(env)
+    return pathlib.Path(v) if v else None
+
+
+CC0 = _folder("CONTENTION_CC0")
 EXTENT = (-520.0, -120.0, 520.0, 1250.0)       # x0, y0, x1, y1 in metres
 PX_M = 0.75                                   # metres per mask pixel
 
@@ -40,11 +51,13 @@ def srgb_to_lin(a):
     return np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
 
 
-R21 = pathlib.Path("D:/build/assets-r21-materials/sets")        # our own generated sets (#705): wall and roof surfaces
+R21 = _folder("CONTENTION_R21")        # our own generated sets (#705): wall and roof surfaces (.../assets-r21-materials/sets)
 R21_SETS = ("LimeRender", "FiredBrick", "ClayTile", "ProfileSheet")
 
 
 def means():
+    if CC0 is None or R21 is None:
+        raise SystemExit("set CONTENTION_CC0 (the ambientCG folder) and CONTENTION_R21 (the #705 sets folder, assets-r21-materials/sets) before writing the ground maps")
     out = {}
     for k, name in SETS.items():
         im = Image.open(CC0 / name / f"{name}_2K-JPG_Color.jpg").convert("RGB").resize((256, 256), Image.BILINEAR)
@@ -157,11 +170,40 @@ def write(out):
     paint(draw["gravel"], poly("yard"))
     for oid in ("garden_beds_r", "plots_mid_l"):
         paint(draw["dry"], poly(oid), 140)
-        dug_rows(draw["soil"], poly(oid), rng, angle_deg=-8.0 if oid.endswith("_r") else 6.0)
+    # the patchwork of plots (town_edge_plots.py, the same plots the fences, hedges and sheds are built from): beds in dug rows, orchards on leaf litter, fallow
+    # plots in dry grass, an earth path round every plot
+    gardens = plots.garden_plots(plan["objects"])
+    for oid, ps in gardens.items():
+        paint(draw["dry"], poly(oid), 150)
+        for pl in ps:
+            q = pl["quad"]
+            if pl["use"] == "beds":
+                dug_rows(draw["soil"], q, rng, angle_deg=pl["rows_angle"], row=0.9, gap=0.7)
+                paint(draw["dry"], q, 60)
+            elif pl["use"] == "orchard":
+                paint(draw["litter"], q, 150)
+            else:
+                paint(draw["dry"], q, 255)
+            for k in range(4):
+                a, b = q[k], q[(k + 1) % 4]
+                cx, cy = pl["centre"]
+                mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                ln = math.hypot(mx - cx, my - cy) or 1.0
+                o = 0.9
+                draw["path"].line([to_px((a[0] + (mx - cx) / ln * o, a[1] + (my - cy) / ln * o)), to_px((b[0] + (mx - cx) / ln * o, b[1] + (my - cy) / ln * o))], fill=230, width=max(1, int(1.2 / PX_M)))
     paint(draw["stubble"], poly("field_far_r"))
     # the districts' green between the roofs: dry grass patches; leaf litter and mud under the rail-side scrub and the left belt
     for oid in ("scrub_rail_l", "scrub_rail_r", "belt_mid_l", "belt_gardens_r"):
         paint(draw["litter"], poly(oid), 255)
+    # the canopy groups of pass 4 (#733): leaf litter under the crowns, thinner where the group is a row of street trees
+    for oid in ("street_trees_l", "yard_trees_l", "av_trees_far_r", "church_trees"):
+        paint(draw["litter"], poly(oid), 190)
+    # no lawn of one grass: slow dry and litter blotches over the open ground (a mown patch, a dry one, a swept one), the scale of a plot or two
+    for k, (cells, seed, layer, thr) in enumerate(((70, 41, "dry", 0.52), (90, 43, "litter", 0.64))):
+        n = value_noise(256, cells, seed)
+        img = Image.fromarray(((n > thr) * 200).astype(np.uint8)).resize((w, h), Image.BICUBIC)
+        layers[layer] = Image.fromarray(np.maximum(np.asarray(layers[layer]), np.asarray(img)))
+        draw[layer] = ImageDraw.Draw(layers[layer])
     # leaf litter under every tree of the register: a disc 0.9 x the crown's radius (the crown's width is the outline's, taken to metres through the camera)
     cam = plan["camera"]
     f = (plan["frame"][0] / 2) / math.tan(math.radians(cam["hfov"]) / 2)
