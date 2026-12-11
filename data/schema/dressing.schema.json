@@ -58,7 +58,13 @@
           "minItems": 2,
           "description": "[from, to] metres from the area's edge (inward for an area; outward from the cells for a line feature). null = no limit."
         },
-        "rule": {"type": "string", "minLength": 1}
+        "rule": {"type": "string", "minLength": 1},
+        "polygon": {
+          "type": "array",
+          "minItems": 3,
+          "items": {"type": "array", "prefixItems": [{"type": "integer", "minimum": 0}, {"type": "integer", "minimum": 0}], "items": false, "minItems": 2},
+          "description": "Optional (#696): map metres, like the map polygon. The item is placed only inside this polygon (and still only on its area's cells); a density is then of the polygon, not of the whole area."
+        }
       }
     }
   },
