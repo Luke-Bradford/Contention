@@ -375,8 +375,9 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 			continue;
 		}
 		// Variant N is role N; N can only exceed the roles if MaxSoldierVariants grows, then it is a rifleman.
-		const bool bGunner = N == static_cast<int32>(ContentionUnitArt::ESoldierRole::Gunner);
-		UStaticMesh* Weapon = bGunner && ContentionUnitArt::SoldierHoldsLmg(ContentionUnitArt::ESoldierRole::Gunner) && Lmg ? Lmg : Rifle;
+		const bool bGunner = N < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count) &&
+							 ContentionUnitArt::SoldierHoldsLmg(static_cast<ContentionUnitArt::ESoldierRole>(N));
+		UStaticMesh* Weapon = bGunner && Lmg ? Lmg : Rifle;
 		Art.Rifle = Weapon;
 		Art.RifleBone = ContentionUnitArt::RifleBone;
 		Loaded.Add(Mesh);
@@ -401,7 +402,7 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 	{
 		Arts = Placeholders; // no model for this faction (yet): tinted mannequins
 	}
-	if (!Arts[0].bTinted && Arts.Num() < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count))
+	if (Arts.Num() > 0 && !Arts[0].bTinted && Arts.Num() < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count))
 	{
 		UE_LOG(LogContention, Warning, TEXT("Battle view: faction %s has %d of %d soldier variants: the missing roles are drawn as the rifleman"),
 			*Faction, Arts.Num(), static_cast<int32>(ContentionUnitArt::ESoldierRole::Count));
