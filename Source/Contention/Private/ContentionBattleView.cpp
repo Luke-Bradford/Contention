@@ -16,6 +16,7 @@
 #include "ContentionSoldierAnimInstance.h"
 #include "ContentionUnitArt.h"
 #include "ContentionBreachComponent.h"
+#include "ContentionDestructionFxComponent.h"
 #include "ContentionVfxComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
@@ -234,6 +235,8 @@ AContentionBattleView::AContentionBattleView()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Vfx = CreateDefaultSubobject<UContentionVfxComponent>(TEXT("CombatEffects"));
 	Vfx->SetupAttachment(RootComponent);
+	DestructionFx = CreateDefaultSubobject<UContentionDestructionFxComponent>(TEXT("DestructionEffects"));
+	DestructionFx->SetupAttachment(RootComponent);
 	Breach = CreateDefaultSubobject<UContentionBreachComponent>(TEXT("BreachCharges"));
 	Breach->SetupAttachment(RootComponent);
 }
@@ -1298,6 +1301,7 @@ void AContentionBattleView::DrawEvents(float Now)
 		}
 		First = Last + 1;
 	}
+	DestructionFx->Present(Events, Now); // the cosmetic layer of destruction (#616): dust, debris, chips, sections, fire, shake
 	// Buildings reaching a damage state (#297): the dust over the footprint where AContentionMapView swaps the model.
 	for (const simcore::CombatEvent& E : Events)
 	{
@@ -1502,6 +1506,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		bVfxTried = true;
 		Vfx->Init(Subsystem, this); // logs and draws nothing if data/vfx.json or the /Game/Vfx assets are missing
 		bBreachReady = Breach->Init(Subsystem);
+		DestructionFx->Init(Subsystem, Vfx);
 	}
 	DrawEvents(Now);
 	if (GLookDevAt.IsSet())
@@ -1557,6 +1562,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	Vfx->Render(Now, DeltaSeconds);
+	DestructionFx->Render(Now, DeltaSeconds);
 	if (bBreachReady)
 	{
 		Breach->Sync();
@@ -1591,6 +1597,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
+		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Subsystem->VehicleDamageSummary());
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}

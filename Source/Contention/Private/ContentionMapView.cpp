@@ -334,6 +334,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 	checkSlow(Spec.State == State); // set above: PlanRuin and DrawRuinKit read Spec.State
 	FaceStatesFor(Index, State, Spec.FaceState);
 	ClearRuinKit(Index);
+	ClearSections(Index);
 	if (bDressed)
 	{
 		// The ruin kit (#633) draws states 2 to 4 (and decals and debris on 1); when its meshes are not imported the
@@ -361,6 +362,7 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): %d windows, %d entrances, %d rubble, top %.1f m%s"),
 			*Spec.Id, *Spec.Look, Spec.Floors, State, Built.Windows, Built.Entrances, Built.RubblePieces, Built.RidgeM,
 			bKit ? TEXT(", ruin kit") : TEXT(""));
+		DrawSections(Index); // the war's marks on the walls that still stand in this state (#616)
 		return;
 	}
 	// The grey box (#297): the block, a floor shorter in state 2, one storey in state 3 (the half that falls is not

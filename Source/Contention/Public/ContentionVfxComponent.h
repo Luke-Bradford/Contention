@@ -45,6 +45,10 @@ public:
 	// A building reaching damage state 1..4 (#297): dust and smoke over its footprint (centre At, cm; RadiusM its half
 	// diagonal), falling plaster from state 2. The battle view calls it for each BuildingDamaged event.
 	void BuildingDamaged(const FVector& At, float RadiusM, int32 State, float Time, uint32 Seed);
+	// Destruction B (#616): flames and a smoke column over a burning prop at At (cm) from Now for the vehicle fire's duration
+	// (vfx.json brew_up burn_s), and a small puff of dust where a swap happened (Radius m across). Cosmetic, from sim events.
+	void AddFire(const FVector& At, float Now, uint32 Seed);
+	void SwapDust(const FVector& At, float RadiusM, float Time, uint32 Seed);
 	// Look-dev only (`Contention.VfxTest`): one of each effect at the camera's focus, no sim event behind it.
 	void DebugBurst(float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.

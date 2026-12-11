@@ -62,6 +62,8 @@ public:
 	const simcore::GameplayGrid* GetGrid() const { return Map.IsValid() ? &Map->grid : nullptr; }
 	// The actor drawing the map's ground, buildings and features; null on the open plain or once the battle ends.
 	const AContentionMapView* GetMapView() const { return MapView.Get(); }
+	// The same actor, for the presentation layers that hand it cosmetic marks (destruction B, #616); the sim never sees it.
+	AContentionMapView* GetMapViewForPresentation() const { return MapView.Get(); }
 	// The loaded map (grid plus building polygons for drawing) and scenario (start zones), or null on the open plain.
 	const simcore::LoadedMap* GetMap() const { return Map.Get(); }
 	const simcore::LoadedScenario* GetScenario() const { return Scenario.Get(); }
