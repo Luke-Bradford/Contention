@@ -1,0 +1,30 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+// The two light rigs of the material and light proof (#705) as plain data, so a test can read them: Contention.LightRig (look captures
+// only, ContentionLightRig.cpp) applies one to the open battle level. Presentation only; the sim never reads a light (golden rule 3).
+// The numbers start from REVIEW.md section 4 (D:/build/gpt-critique); the PR records where measurement moved them.
+namespace ContentionLightRig
+{
+struct FRig
+{
+	const TCHAR* Name;
+	float SunLux, SunPitch, SunYaw, SourceAngle, SunShadowAmount;
+	float SkyIntensity, CloudShadow, CloudAo;
+	float CloudBottomKm, CloudHeightKm;
+	float AerialScale, AerialStartKm;
+	float FogDensity, FogFalloff, VolFogDistanceM, VolScatter;
+	float FixedEv;        // EV100, min = max on the volume's exposure: no auto exposure
+	FLinearColor SkyTint; // sky light colour: a captured clear sky is blue; an overcast one is grey
+	float SkyLuminance;   // SkyAtmosphere SkyLuminanceFactor: the sky (and so the sky light) brighter without touching the sun
+};
+
+CONTENTION_API const FRig& Overcast();
+CONTENTION_API const FRig& LowSun();
+
+// The preset with the "key=number" arguments of Contention.LightRig applied (Args[0] is the preset's name and is skipped). Keys: sun,
+// pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, ev. A malformed argument or an unknown key is ignored and
+// logged; the preset's own value stays.
+CONTENTION_API FRig WithOverrides(FRig Rig, const TArray<FString>& Args);
+} // namespace ContentionLightRig
