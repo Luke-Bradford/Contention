@@ -22,7 +22,7 @@ constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
 constexpr float PoleMeshM = 6.13f;
 constexpr float CrossarmAt = 0.93f;       // share of the pole's height where the wires hang
 constexpr float CrossarmHalfM = 0.65f;    // outer wires either side of the middle one
-constexpr float WireSagPerM = 0.022f;     // sag at mid-span per metre of span
+constexpr float WireSagPerM = 0.03f;     // sag at mid-span per metre of span
 constexpr float WireThickCm = 2.2f;
 constexpr float ServiceDropHeightM = 5.0f;
 
@@ -203,10 +203,16 @@ void AContentionMapView::BuildWires(const ContentionDressing::FScatter& Scatter)
 	auto Wire = [&](const FVector& A, const FVector& B) {
 		constexpr int32 Segments = 12;
 		const float SpanM = FVector::Dist2D(A, B) / CmPerMetre;
-		const float SagCm = WireSagPerM * SpanM * CmPerMetre;
+		// Each wire hangs its own way (#697): sag 70-130 % of the nominal, set by where the span starts, and the wire drifts
+		// a little to one side at mid-span (wind, uneven tension), so the three wires of a span are not parallel curves.
+		const uint32 Key = static_cast<uint32>(FMath::RoundToInt(A.X * 0.37f)) * 73856093u ^ static_cast<uint32>(FMath::RoundToInt(A.Y * 0.37f)) * 19349663u
+			^ static_cast<uint32>(FMath::RoundToInt((A.Z + B.Z) * 0.5f)) * 83492791u;
+		const float Var = static_cast<float>(Key & 0xFFFu) / 4095.f, Drift = static_cast<float>((Key >> 12) & 0xFFFu) / 4095.f - 0.5f;
+		const float SagCm = WireSagPerM * (0.7f + 0.6f * Var) * SpanM * CmPerMetre;
+		const FVector SideDir = FVector::CrossProduct(B - A, FVector::UpVector).GetSafeNormal();
 		auto At = [&](int32 K) {
 			const float T = static_cast<float>(K) / Segments;
-			return FMath::Lerp(A, B, T) - FVector(0.f, 0.f, SagCm * 4.f * T * (1.f - T));
+			return FMath::Lerp(A, B, T) - FVector(0.f, 0.f, SagCm * 4.f * T * (1.f - T)) + SideDir * (Drift * 0.012f * SpanM * CmPerMetre * 4.f * T * (1.f - T));
 		};
 		const FVector Side = FVector::CrossProduct(B - A, FVector::UpVector).GetSafeNormal() * (WireThickCm * 0.5f);
 		const FVector Up(0.f, 0.f, WireThickCm * 0.5f);

@@ -64,8 +64,14 @@ PLANTS = {
     "bark_pine":  {"dark": (0.12, 0.05, 0.025), "light": (0.35, 0.15, 0.06), "scale_m": 0.6, "rough": 0.8},
     "needles":    {"dark": (0.006, 0.011, 0.005), "light": (0.022, 0.032, 0.013), "scale_m": 1.3, "rough": 0.75},
     "leaves_dry": {"dark": (0.035, 0.018, 0.008), "light": (0.10, 0.055, 0.025), "scale_m": 0.8, "rough": 0.8},
-    "hedge":      {"dark": (0.009, 0.015, 0.006), "light": (0.040, 0.050, 0.020), "scale_m": 0.9, "rough": 0.85,
+    # Hedges (#697): the hawthorn mass was one dark green; lifted a little, with a copper beech/hornbeam stretch (dead leaves
+    # held into winter) and a dark evergreen (holly) one, picked along the run by the game (hedge_4..5, hedge_6).
+    "hedge":      {"dark": (0.014, 0.021, 0.008), "light": (0.060, 0.068, 0.027), "scale_m": 0.9, "rough": 0.85,
                    "texture": "ScatteredLeaves009"},
+    "hedge_dry":  {"dark": (0.026, 0.016, 0.008), "light": (0.080, 0.048, 0.022), "scale_m": 0.8, "rough": 0.85,
+                   "texture": "ScatteredLeaves009"},
+    "hedge_holly": {"dark": (0.004, 0.011, 0.006), "light": (0.020, 0.040, 0.020), "scale_m": 0.7, "rough": 0.6,
+                    "texture": "ScatteredLeaves009"},
     "stone":      {"dark": (0.18, 0.18, 0.17), "light": (0.38, 0.38, 0.36), "scale_m": 0.5, "rough": 0.75},
     "soil":       {"dark": (0.035, 0.028, 0.02), "light": (0.11, 0.085, 0.065), "scale_m": 0.3, "rough": 0.7},
 }
@@ -81,9 +87,9 @@ PROPS = {
     "char":          {"dark": (0.012, 0.011, 0.010), "light": (0.045, 0.040, 0.036), "scale_m": 0.4, "rough": 0.9},
     "rubber":        {"dark": (0.010, 0.010, 0.010), "light": (0.028, 0.027, 0.026), "scale_m": 0.5, "rough": 0.8},
     "glass":         {"dark": (0.008, 0.009, 0.011), "light": (0.025, 0.028, 0.032), "scale_m": 2.0, "rough": 0.1},
-    "tin":           {"dark": (0.035, 0.034, 0.033), "light": (0.085, 0.082, 0.078), "scale_m": 0.6, "rough": 0.55},
+    "tin":           {"dark": (0.12, 0.12, 0.115), "light": (0.26, 0.255, 0.245), "scale_m": 0.6, "rough": 0.55},
     "boards":        {"dark": (0.025, 0.017, 0.011), "light": (0.075, 0.052, 0.033), "scale_m": 0.3, "rough": 0.85},
-    "fence_wood":    {"dark": (0.04, 0.035, 0.027), "light": (0.10, 0.088, 0.065), "scale_m": 0.4, "rough": 0.85},
+    "fence_wood":    {"dark": (0.075, 0.066, 0.052), "light": (0.17, 0.15, 0.12), "scale_m": 0.4, "rough": 0.85},
     "firewood":      {"dark": (0.06, 0.035, 0.017), "light": (0.20, 0.12, 0.055), "scale_m": 0.25, "rough": 0.85},
     "bale_wrap":     {"dark": (0.20, 0.215, 0.19), "light": (0.34, 0.36, 0.32), "scale_m": 0.5, "rough": 0.4},
     "manure":        {"dark": (0.025, 0.018, 0.012), "light": (0.07, 0.05, 0.03), "scale_m": 0.4, "rough": 0.6},
@@ -100,6 +106,14 @@ COVER = {
     "reed":    {"root": (0.070, 0.062, 0.036), "tip": (0.36, 0.30, 0.17), "height_cm": 110.0},
 }
 # Meshes drawn as ground cover: no Nanite (HISM distance fade), cast no shadows (set by the game).
+# Poly Haven props arrive with no material (the FBX carries none): their slots are bound by name to the map-prop materials
+# (#697: a bin, a barrel and a utility box drew as black blocks, the "black specks" in the yards).
+PH_SLOTS = {
+    "metal_trash_can": "tin", "metal_trash_can_rust": "rust", "metal_trash_can_rust_001": "rust",
+    "Barrel_01": "paint_blue", "utility_box_01": "paint_green", "old_tyre": "rubber",
+    "modular_electricity_poles_pieces": "boards", "modular_electricity_poles": "boards", "street_lamp_01": "tin",
+}
+
 COVER_MESHES = ("grass_", "tussock_", "weeds_", "bracken_", "reeds_", "log_", "stump_", "molehill_", "rock_")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -365,10 +379,10 @@ def build_cover(name, c):
 # Ground decals (#293, ContentionDressing.h FDecal): procedural shapes over the decal's own UVs, broken up by a CC0 noise
 # mask. colour = (centre, edge); rough; opacity peak. The C++ side loads M_Decal_<kind>.
 DECALS = {
-    "crater": {"centre": (0.030, 0.026, 0.022), "edge": (0.11, 0.09, 0.07), "rough": 0.7, "opacity": 0.95},
-    "scorch": {"centre": (0.012, 0.011, 0.010), "edge": (0.03, 0.028, 0.025), "rough": 0.9, "opacity": 0.85},
+    "crater": {"centre": (0.055, 0.046, 0.036), "edge": (0.13, 0.108, 0.082), "rough": 0.7, "opacity": 0.95},
+    "scorch": {"centre": (0.030, 0.027, 0.024), "edge": (0.06, 0.055, 0.048), "rough": 0.9, "opacity": 0.6},
     "ruts":   {"centre": (0.035, 0.028, 0.020), "edge": (0.06, 0.05, 0.035), "rough": 0.25, "opacity": 0.9},
-    "mud":    {"centre": (0.040, 0.032, 0.022), "edge": (0.07, 0.055, 0.04), "rough": 0.3, "opacity": 0.9},
+    "mud":    {"centre": (0.075, 0.058, 0.040), "edge": (0.11, 0.088, 0.062), "rough": 0.3, "opacity": 0.75},
     "plot":   {"centre": (0.050, 0.036, 0.024), "edge": (0.075, 0.055, 0.036), "rough": 0.8, "opacity": 0.9},
 }
 
@@ -479,6 +493,8 @@ def import_meshes(plants):
             slot = str(m.get_editor_property("material_slot_name"))
             if slot in plants:
                 sm.set_material(i, plants[slot])
+            elif slot in PH_SLOTS:
+                sm.set_material(i, plants[PH_SLOTS[slot]])
         unreal.EditorStaticMeshLibrary.remove_collisions(sm)
         eal.save_loaded_asset(sm)
         bounds = sm.get_bounding_box()

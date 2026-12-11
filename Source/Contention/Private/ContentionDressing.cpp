@@ -39,7 +39,7 @@ const FDraw Draws[] = {
 	{TEXT("snag_dead"), TEXT("snag"), 2, 0.8f, 1.2f, true},
 	{TEXT("shrub_understorey"), TEXT("shrub"), 3, 0.9f, 1.1f, false},
 	{TEXT("hedge_standard"), TEXT("tree_oak"), 2, 1.1f, 1.3f, false},
-	{TEXT("gravestone"), TEXT("gravestone"), 2, 0.9f, 1.1f, false},
+	{TEXT("gravestone"), TEXT("gravestone"), 3, 0.92f, 1.08f, false},
 	{TEXT("power_pole"), TEXT("pole"), 1, 1.3f, 1.4f, false},
 	{TEXT("street_lamp"), TEXT("lamp"), 1, 1.6f, 1.7f, false},
 	{TEXT("barrel"), TEXT("barrel"), 1, 0.95f, 1.05f, false},
@@ -361,7 +361,13 @@ private:
 				Pool.RemoveAtSwap(Pick);
 				if (Clear(C.X, C.Y, D->bTree))
 				{
-					Emit(*D, R, C.X, C.Y, 1.f, Item.Asset == TEXT("gravestone") ? 0.2f : 0.8f);
+					const bool bGrave = Item.Asset == TEXT("gravestone");
+					Emit(*D, R, C.X, C.Y, 1.f, bGrave ? 0.12f : 0.8f);
+					if (bGrave)
+					{
+						// Churchyard stones stand in rows, all facing the same way, give or take a few degrees (#697).
+						Out.Instances.Last().YawDeg = R.FRandRange(-3.f, 3.f);
+					}
 				}
 			}
 			return;
@@ -385,7 +391,14 @@ private:
 			{
 				if (P.Key.EndsWith(TEXT("#inside")) && P.Key.Contains(TEXT("church")))
 				{
-					Pool.Append(P.Value);
+					for (const FIntPoint& C : P.Value)
+					{
+						// Gravestones go in rows (every other cell row), not scattered (#697).
+						if (Item.Asset != TEXT("gravestone") || (C.Y & 1) == 0)
+						{
+							Pool.Add(C);
+						}
+					}
 				}
 			}
 			return Pool;
@@ -652,11 +665,26 @@ private:
 				const bool bAlongX = (In(X + 1, Y) && Feat(X + 1, Y) == Feature::Hedge) || (In(X - 1, Y) && Feat(X - 1, Y) == Feature::Hedge);
 				FInstance I;
 				I.Asset = TEXT("hedge_mass");
-				I.Mesh = FName(*FString::Printf(TEXT("hedge_%d"), R.RandRange(0, 3)));
-				I.AtM = FVector2f((X + 0.5f) * CellM + R.FRandRange(-0.15f, 0.15f), (Y + 0.5f) * CellM + R.FRandRange(-0.15f, 0.15f));
+				// Hedges are not one tube (#697): height, width and species change along a run, on smooth noise, so a stretch is
+				// clipped low, another is left to grow, a few cells are thin, and a stretch is a different plant. Cosmetic only:
+				// the sim's hedge cell is the cover (rule 3). Stable per place (the same map, the same hedge).
+				const float Px = (X + 0.5f) * CellM, Py = (Y + 0.5f) * CellM;
+				const float Tall = ValueNoise(Px / 14.f, Py / 14.f, Plan.Seed + 11u);
+				const float Wide = ValueNoise(Px / 9.f, Py / 9.f, Plan.Seed + 23u);
+				const float Gap = ValueNoise(Px / 5.f, Py / 5.f, Plan.Seed + 37u);
+				const float Kind = ValueNoise(Px / 22.f, Py / 22.f, Plan.Seed + 51u);
+				const int32 Pick = R.RandRange(0, 3);
+				I.Mesh = FName(*FString::Printf(TEXT("hedge_%d"), Kind > 0.78f ? 4 + (Pick & 1) : (Kind < 0.2f ? 6 : Pick)));
+				I.AtM = FVector2f(Px + R.FRandRange(-0.15f, 0.15f), Py + R.FRandRange(-0.15f, 0.15f));
 				I.YawDeg = (bAlongX ? 0.f : 90.f) + (R.FRand() < 0.5f ? 180.f : 0.f);
 				I.Scale = R.FRandRange(0.95f, 1.05f);
-				I.ScaleZ = R.FRandRange(0.88f, 1.0f); // mass top 1.8-2.2 m (features.csv 2.0 m)
+				I.ScaleY = FMath::Lerp(0.72f, 1.3f, Wide);
+				I.ScaleZ = FMath::Lerp(0.62f, 1.12f, Tall) * R.FRandRange(0.94f, 1.0f); // a clipped 1.2 m to a grown-out 2.3 m
+				if (Gap < 0.14f)
+				{
+					I.ScaleZ *= 0.5f; // a thin stretch: stems and the post-and-wire fence show through
+					I.ScaleY *= 0.7f;
+				}
 				I.bSim = true;
 				Out.Instances.Add(I);
 				Out.Placed.FindOrAdd(TEXT("hedge_mass"))++;
