@@ -83,7 +83,8 @@ private:
 	void SyncBuildings();                        // redraws every building whose sim state differs from the drawn one
 	void SyncProps();                            // swaps every civilian car whose sim state differs from the drawn one (#628)
 	void SyncScenery(); // rule swaps of the other props, line cells, woods and craters, the frame the sim's state changes (#615)
-	void ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut);
+	// Draws one worn cell; false when the draw has to wait (a crater under a feature), so it is not recorded as drawn.
+	bool ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut);
 	void ApplyPropState(int32 Index, int32 State);
 	void DrawDestructionDebug() const;           // Contention.DestructionDebug 1: prop states, cell states, craters
 	UStaticMesh* CraterMesh(bool bLarge);        // the imported crater meshes (small, large), loaded once; null if missing
@@ -193,7 +194,6 @@ private:
 		FScenePiece Piece;
 		float StandHeightM = 1.f; // the state 0 row's height
 		int32 Drawn = 0;
-		TArray<FCellInstance> Extra; // pieces laid by a state (flipped body, ash), hidden again at the next change
 	};
 	TArray<FPropDraw> PropDraws;
 	struct FFencePanel
@@ -214,14 +214,13 @@ private:
 		float YawDeg = 0.f;
 		int32 Variant = 0;
 		int32 Ordinal = 0; // by dressing order, so "one in three" is the same every run
-		int32 Drawn = 0;
 		FName Mesh;
 		TArray<FCellInstance> Pieces;
 	};
 	TArray<FWoodTree> WoodTrees;
 	TMap<FIntPoint, TArray<int32>> WoodByCell;
 	TMap<uint32, int32> DrawnCells; // (cell index * 16 + class) -> the cell state drawn
-	uint32 SceneryKey = 0;          // a signature of the sim's cell table: nothing is compared while it is unchanged
+	uint64 SceneryKey = 0;          // a signature of the sim's cell table: nothing is compared while it is unchanged
 	int32 CratersDrawn = 0;
 	TMap<FIntPoint, int32> CraterSmallIndex; // cell -> its small crater's instance, until a large one replaces it
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterSmall;

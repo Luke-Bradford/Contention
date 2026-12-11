@@ -5,6 +5,7 @@
 #include "ContentionCivilFleet.h"
 #include "ContentionCoords.h"
 #include "ContentionMapMesh.h"
+#include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionTreeSwap.h"
 #include "DrawDebugHelpers.h"
@@ -71,7 +72,7 @@ void AContentionMapView::SyncScenery()
 	const simcore::World* World = Subsystem && Subsystem->IsRunning() ? Subsystem->GetSim() : nullptr;
 	const simcore::DataTables* Data = Subsystem ? Subsystem->GetData() : nullptr;
 	const simcore::DestructionRules* Rules = Data && Data->combat ? &Data->combat->destruction : nullptr;
-	if (!World || !Rules || !Rules->enabled)
+	if (!World || !Rules || !Rules->enabled || !Subsystem->GetGrid())
 	{
 		return;
 	}
@@ -85,10 +86,10 @@ void AContentionMapView::SyncScenery()
 	}
 	// The cell table is sorted and holds only worn cells: a rolling key says whether any entry moved since the last frame.
 	const std::vector<simcore::CellDamage>& Table = World->cellDamages();
-	uint32 Key = static_cast<uint32>(Table.size());
+	uint64 Key = 1469598103934665603ull ^ static_cast<uint64>(Table.size());
 	for (const simcore::CellDamage& E : Table)
 	{
-		Key = (Key * 16777619u) ^ (E.cell * 31u + static_cast<uint32>(E.cls) * 7u + static_cast<uint32>(E.state));
+		Key = (Key ^ (static_cast<uint64>(E.cell) << 8 | static_cast<uint64>(E.cls) << 4 | static_cast<uint64>(E.state & 15))) * 1099511628211ull;
 	}
 	if (Key != SceneryKey)
 	{
@@ -101,9 +102,12 @@ void AContentionMapView::SyncScenery()
 			int32* Drawn = DrawnCells.Find(CellKey(E.cell, E.cls));
 			if ((Drawn ? *Drawn : 0) != E.state)
 			{
-				ApplyCellState(FIntPoint(static_cast<int32>(E.cell % Width), static_cast<int32>(E.cell / Width)), E.cls, E.state, bWallsCut);
-				DrawnCells.Add(CellKey(E.cell, E.cls), E.state);
-				++Swapped;
+				// A draw that had to wait (a crater under a feature) is tried again at the next change of the table.
+				if (ApplyCellState(FIntPoint(static_cast<int32>(E.cell % Width), static_cast<int32>(E.cell / Width)), E.cls, E.state, bWallsCut))
+				{
+					DrawnCells.Add(CellKey(E.cell, E.cls), E.state);
+					++Swapped;
+				}
 			}
 		}
 		if (bWallsCut && bDressed)
@@ -134,32 +138,15 @@ void AContentionMapView::ApplyPropState(int32 Index, int32 State)
 	}
 	const simcore::DestructionState& S = Rules.states[static_cast<size_t>(State)];
 	const FString Id = FString(UTF8_TO_TCHAR(S.id.c_str()));
-	FTransform At = P.Piece.Base;
 	const float Ratio = S.row ? FMath::Clamp(S.row->heightM / FMath::Max(P.StandHeightM, 0.1f), 0.1f, 1.f) : 1.f;
-	if (S.gone || Id == TEXT("burnt"))
-	{
-		At.SetScale3D(Hidden); // bales: an ash patch (no ash mesh yet), the cell reads its terrain alone
-	}
-	else if (Id == TEXT("flipped"))
-	{
-		// On its roof: rolled half a turn about its long axis through its middle, so it stands as high as before on its back.
-		const FVector Scale = At.GetScale3D();
-		At.SetRotation(At.GetRotation() * FQuat(FVector::XAxisVector, UE_PI));
-		At.AddToTranslation(FVector(0.0, 0.0, P.StandHeightM * CmPerMetre * 0.9));
-		At.SetScale3D(Scale);
-	}
-	else if (Ratio < 0.95f)
-	{
-		// flattened / scattered / crushed: the same mesh squashed to the state row's height, spread a little where it spilled.
-		const FVector Scale = At.GetScale3D();
-		const float Spread = 1.f + (1.f - Ratio) * 0.25f;
-		At.SetScale3D(FVector(Scale.X * Spread, Scale.Y * Spread, Scale.Z * Ratio));
-	}
+	const ContentionProps::EStateLook Look = ContentionProps::StateLook(Id, S.gone, Ratio);
+	const UStaticMesh* Mesh = Ism->GetStaticMesh();
+	const FTransform At = ContentionProps::StateTransform(P.Piece.Base, Look, Ratio, Mesh ? Mesh->GetBounds() : FBoxSphereBounds(ForceInit));
 	Ism->UpdateInstanceTransform(P.Piece.Index, At, true, true, true);
 	UE_LOG(LogContention, Display, TEXT("Map view: prop %d (class %d) drawn as %s"), P.SimProp, static_cast<int32>(P.Class), *Id);
 }
 
-void AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut)
+bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClass Class, int32 State, bool& bWallsCut)
 {
 	const UContentionSimSubsystem* Subsystem = SimSubsystem();
 	const simcore::DataTables& Data = *Subsystem->GetData();
@@ -205,9 +192,9 @@ void AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 			const FVector Size(R.FRandRange(0.25f, 0.7f), R.FRandRange(0.2f, 0.5f), R.FRandRange(0.12f, 0.38f));
 			RubbleAt.Add(OnCell(Size.Z * 0.4f, FRotator(R.FRandRange(-12.f, 12.f), R.FRandRange(0.f, 360.f), R.FRandRange(-12.f, 12.f)), Size, 0.9f));
 		}
-		if ((bGone || Id == TEXT("rubble")) && !bBreached)
+		if ((bGone || Id == TEXT("rubble")) && !bBreached && bDressed)
 		{
-			GapCells.Add(Cell); // the wall mesh is rebuilt without the cell (BuildWalls); a holed wall keeps its span
+			GapCells.Add(Cell); // dressed maps only (below); the wall mesh is rebuilt without the cell (BuildWalls); a holed wall keeps its span
 			bWallsCut = true;
 		}
 		break;
@@ -264,16 +251,19 @@ void AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 				const int32 Cells = FMath::Max(1, FMath::CeilToInt(W.HeightM / 2.f));
 				DrawTreeState(W.Piece.Ism.Get(), W.Piece.Index, W.AtM, W.GroundCm, W.HeightM, W.MeshHeightCm, W.YawDeg, W.Variant, W.Mesh,
 					TreeState, Dir, Cells, false, W.Pieces);
-				W.Drawn = State;
 			}
 		}
 		break;
 	case simcore::DestructionClass::Ground:
 	{
 		// A crater under a prop or line cell waits for its feature to go (destruction.md 6); here a feature-less cell shows it.
-		if (CratersDrawn >= CratersLive || Grid.featureAt(static_cast<uint32>(Cell.X), static_cast<uint32>(Cell.Y)) != simcore::Feature::None)
+		if (Grid.featureAt(static_cast<uint32>(Cell.X), static_cast<uint32>(Cell.Y)) != simcore::Feature::None)
 		{
-			break;
+			return false; // waits under the feature: not recorded as drawn, tried again when the table next changes
+		}
+		if (CratersDrawn >= CratersLive)
+		{
+			break; // past the cap (destruction.md 16): no more crater meshes
 		}
 		const bool bLarge = State >= 2;
 		UStaticMesh* Mesh = CraterMesh(bLarge);
@@ -300,6 +290,7 @@ void AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 					CraterIsmSmall->UpdateInstanceTransform(*Small, FTransform(FQuat::Identity, FVector::ZeroVector, Hidden), true, true, true);
 				}
 				CraterSmallIndex.Remove(Cell);
+				--CratersDrawn; // the replaced small crater no longer counts against the cap
 			}
 		}
 		const FBoxSphereBounds B = Mesh->GetBounds();
@@ -322,6 +313,7 @@ void AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 	Lay(RubbleBlocks, FLinearColor(0.2f, 0.18f, 0.16f), RubbleAt);
 	Lay(BranchSticks, FLinearColor(0.22f, 0.15f, 0.09f), SticksAt);
 	Lay(LeafClumps, FLinearColor(0.17f, 0.27f, 0.1f), LeavesAt);
+	return true;
 }
 
 void AContentionMapView::DrawDestructionDebug() const
