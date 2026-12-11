@@ -301,17 +301,18 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
   (1.8 × 3.0 = 5.4 foot) costs 86 on foot; a marsh cell with a wall tracked (4.0 × 2.5 = 10) costs 160.
 - **T-MAP-6 (map 01 oracle; with the gateways also T-VPATH-4, `vehicles.md` §9.10):** loading
   `data/maps/greybox_01/map.json` gives a 512 × 512 grid with exactly these cell counts (from an
-  independent Python rasteriser of these rules; the map as it is since #161, with the three gateways):
+  independent Python rasteriser of these rules; the map as it is since #161, with the three gateways, and
+  since #682 with the village and farm plots, `map01-plots.md`):
 
   | terrain | cells | | feature | cells |
   | --- | --- | --- | --- | --- |
-  | open | 191,252 | | building | 525 |
-  | field | 37,369 | | hedge | 1,041 |
-  | forest | 22,910 | | wall | 356 |
-  | urban | 6,284 | | | |
+  | open | 191,080 | | building | 525 |
+  | field | 38,458 | | hedge | 1,127 |
+  | forest | 22,910 | | wall | 355 |
+  | urban | 5,296 | | | |
   | marsh | 2,210 | | | |
   | road | 1,573 | | | |
-  | track | 466 | | | |
+  | track | 537 | | | |
   | water | 80 | | | |
 
   and these probes (cell → terrain, feature, height ± 1e-3 m):

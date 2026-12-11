@@ -162,6 +162,11 @@ rectangles (`[[2x0, 2y0], [2x1+2, 2y0], [2x1+2, 2y1+2], [2x0, 2y1+2]]`), fences 
 | `field_se_bales` | bales | hay_bales | 320–321 | 110 | middle of field_se |
 | `field_w_bales` | bales | hay_bales | 160–161 | 282 | north part of field_w, west of the track |
 
+**Since #682** the village and farm plots (`map01-plots.md` §2-3) remove `village_fence_w1`, `village_fence_e1`,
+`village_fence_e2` and `village_fence_e3` (their lines are now full plot boundaries) and add 18 fences
+(`fence_plot_*`) and 2 garden sheds (`shed_plot_w1`, `shed_plot_w3`): 42 prop entries on map 01. All are in
+`map.json`; the table above is the first placement.
+
 The entries for `map.json`, appended to `features` after the buildings (order does not matter):
 ```json
 {"id": "farm_tractor", "type": "vehicle", "asset": "tractor", "polygon": [[216, 386], [220, 386], [220, 390], [216, 390]]},
@@ -231,11 +236,12 @@ nearest to a `hold_wall` spawn 48 m (`village_shed_2` to the rifle squad at (600
   road cell; a polygon prop covering no cell centre; a 3 × 3-cell pile `[[0,0],[6,0],[6,6],[0,6]]`
   (9 > `max_cells`); `"type": "hulk"`; a fence with a `polygon`; `props.json` without `fence` or with
   an extra key.
-- **T-PROP-6 (map 01 oracle):** loading map 01 with the section 5 entries gives prop cells vehicle 17,
-  pile 14, shed 5, fence 68, bales 6 (110), and hedge, wall, building and every terrain count exactly as
-  T-MAP-6 (before or after the #161 gateways). Probes: (108, 193) vehicle · (114, 193) vehicle ·
-  (99, 177) pile · (253, 228) shed · (260, 229) vehicle · (226, 240) fence · (236, 240) fence ·
-  (237, 240) urban, no feature · (181, 120) bales · (182, 120) field, no feature. Every building keeps all
+- **T-PROP-6 (map 01 oracle):** loading map 01 (since #682 with its 42 prop entries, `map01-plots.md`) gives
+  prop cells vehicle 17, pile 14, shed 7, fence 255, bales 6 (299), and hedge, wall, building and every
+  terrain count exactly as T-MAP-6. Probes: (108, 193) vehicle · (114, 193) vehicle ·
+  (99, 177) pile · (253, 228) shed · (260, 229) vehicle · (226, 240) hedge · (236, 240) hedge ·
+  (237, 240) hedge (all three on `hedge_plot_w1_w2`; before #682 fence, fence, no feature) · (181, 120) bales ·
+  (182, 120) field, no feature. Every building keeps all
   its door cells (`buildings.md` §1).
 
 ## 8. Drawing (Unreal)

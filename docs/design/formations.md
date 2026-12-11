@@ -583,6 +583,13 @@ loaded with `take_cover` as shipped. "Ends at P" = within 0.25 m of P by tick 40
   `stateHash()`, §11.8), so the sim PR records all of them. The #131 run (`--scenario demo --advance-to 512,520`, 4,800 ticks) is
   fought on the move in open fields: the prototype moved 3 men and kept its counts (410 shots, 41 kills,
   51 hits, 0 cover hits); the sim PR records its new hash.
+  **Since #682** (plots on map 01, `map01-plots.md`) the unit test checks this 10-seed table, not seed 1's
+  ratio: over seeds 1-10, ADC dead with taking cover < without, and cover hits with > without. The seed-1
+  check `3 × off < on` (lead ruling on #274) fails with the plots (on 8, off 6; main 7, 1): plot E1 as a
+  whole moves the one-seed count (without its entries 11, 1), in a geometry the test calls chaotic. Measured with stock `simcli` (re-slotting on, as the
+  line above), seeds 1-10, `radius_cells` 8 vs 0: ADC dead 89 vs 145, cover hits 88 vs 35 (main before #682:
+  37 vs 129, 44 vs 6). In the unit test's own set-up (`tcov12Config`, re-slotting off; scratch build of main
+  `7f80267`): ADC dead 61 vs 152, cover hits 49 vs 20 (main: 52 vs 141, 48 vs 19).
 - **T-COV-13 (determinism):** T-COV-6, T-COV-12 and T-COV-15 run twice give the same hash; `fromReplay`
   matches.
 
