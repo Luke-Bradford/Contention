@@ -113,6 +113,7 @@ PH_SLOTS = {
     "Barrel_01": "paint_blue", "utility_box_01": "paint_green", "old_tyre": "rubber",
     "modular_electricity_poles_pieces": "boards", "modular_electricity_poles": "boards", "street_lamp_01": "tin",
 }
+assert all(v in PROPS for v in PH_SLOTS.values()), "PH_SLOTS names a material PROPS lacks"
 
 COVER_MESHES = ("grass_", "tussock_", "weeds_", "bracken_", "reeds_", "log_", "stump_", "molehill_", "rock_")
 

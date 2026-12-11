@@ -22,7 +22,7 @@ constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
 constexpr float PoleMeshM = 6.13f;
 constexpr float CrossarmAt = 0.93f;       // share of the pole's height where the wires hang
 constexpr float CrossarmHalfM = 0.65f;    // outer wires either side of the middle one
-constexpr float WireSagPerM = 0.03f;     // sag at mid-span per metre of span
+constexpr float WireSagPerM = 0.03f;      // sag at mid-span per metre of span
 constexpr float WireThickCm = 2.2f;
 constexpr float ServiceDropHeightM = 5.0f;
 

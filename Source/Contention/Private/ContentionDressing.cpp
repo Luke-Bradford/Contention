@@ -362,8 +362,9 @@ private:
 				if (Clear(C.X, C.Y, D->bTree))
 				{
 					const bool bGrave = Item.Asset == TEXT("gravestone");
+					const int32 Before = Out.Instances.Num();
 					Emit(*D, R, C.X, C.Y, 1.f, bGrave ? 0.12f : 0.8f);
-					if (bGrave)
+					if (bGrave && Out.Instances.Num() > Before) // Emit always adds one; the check keeps Last() from ever being another stone
 					{
 						// Churchyard stones stand in rows, all facing the same way, give or take a few degrees (#697).
 						Out.Instances.Last().YawDeg = R.FRandRange(-3.f, 3.f);
