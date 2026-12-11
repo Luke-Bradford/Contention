@@ -14,6 +14,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionStreetTrees.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -1088,9 +1089,77 @@ void AContentionMapView::BuildScatter()
 	WoodByCell.Reset();
 	SimTrees.Reset();
 	SimTrees.SetNum(Sim->GetMap() ? static_cast<int32>(Sim->GetMap()->trees.size()) : 0);
-	for (const ContentionDressing::FInstance& I : Scatter.Instances)
+	// The street's winter trees (#692) draw the lone trees, hedge standards and the wood edges; models are loaded once for their height.
+	TMap<FName, float> ModelHeightsM;
+	const auto HeightOfMeshM = [&](FName Name) -> float {
+		if (const float* Found = ModelHeightsM.Find(Name))
+		{
+			return *Found;
+		}
+		float H = 0.f;
+		if (const UStaticMesh* M = LoadTreeMesh(Name))
+		{
+			const FBoxSphereBounds B = M->GetBounds();
+			H = static_cast<float>(B.Origin.Z + B.BoxExtent.Z) / CmPerMetre;
+		}
+		ModelHeightsM.Add(Name, H);
+		return H;
+	};
+	// A tree of a wood is a street tree only along the wood's edge (its cell has a non-forest cell within EdgeCells), as the
+	// interior is deep haze at the game camera and the plan has about 3,400 trees there.
+	constexpr int32 EdgeCells = 5;
+	const auto OnWoodEdge = [&](int32 X, int32 Y) {
+		for (int32 DY = -EdgeCells; DY <= EdgeCells; DY += 1)
+		{
+			for (int32 DX = -EdgeCells; DX <= EdgeCells; DX += 1)
+			{
+				if (Grid.inBounds(X + DX, Y + DY)
+					&& Grid.terrainAt(static_cast<uint32>(X + DX), static_cast<uint32>(Y + DY)) != simcore::TerrainClass::Forest)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	int32 StreetTreesDrawn = 0;
+	const bool bOldTrees = FParse::Param(FCommandLine::Get(), TEXT("ContentionOldTrees")); // A/B: the dressing's own tree meshes
+	for (ContentionDressing::FInstance I : Scatter.Instances)
 	{
 		const float GroundCm = GroundM(Grid, I.AtM.X, I.AtM.Y) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
+		FVector2f LeanDeg = FVector2f::ZeroVector;
+		{
+			const simcore::CellXY C = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
+			const bool bInForest = Grid.inBounds(C.x, C.y)
+				&& Grid.terrainAt(static_cast<uint32>(C.x), static_cast<uint32>(C.y)) == simcore::TerrainClass::Forest;
+			const bool bLone = I.SimTree >= 0 || I.HeightM > 0.f;
+			if (!bOldTrees && (bLone || I.Asset == TEXT("hedge_standard") || (bInForest && I.Asset.StartsWith(TEXT("tree_")) && OnWoodEdge(C.x, C.y))))
+			{
+				float WantedM = I.HeightM;
+				if (WantedM <= 0.f)
+				{
+					// not a sim tree: as tall as the dressing mesh it replaces would have been at its scale
+					const float OldCm = [&]() {
+						float Cm = 0.f;
+						TreePieceMesh(I.Mesh, Cm);
+						return Cm;
+					}();
+					WantedM = OldCm / CmPerMetre * I.Scale;
+				}
+				// stable per tree: its sim index, else its place (to a quarter metre)
+				const uint32 Key = I.SimTree >= 0 ? static_cast<uint32>(I.SimTree) * 7919u + 13u
+					: static_cast<uint32>(FMath::RoundToInt(I.AtM.X * 4.f)) * 73856093u ^ static_cast<uint32>(FMath::RoundToInt(I.AtM.Y * 4.f)) * 19349663u;
+				const ContentionStreetTrees::FChoice Pick =
+					ContentionStreetTrees::Choose(I.Asset, WantedM, Key, I.SimTree < 0, HeightOfMeshM);
+				if (!Pick.Model.IsNone())
+				{
+					I.Mesh = Pick.Model;
+					I.Scale = Pick.Scale;
+					LeanDeg = FVector2f(Pick.LeanPitchDeg, Pick.LeanRollDeg);
+					++StreetTreesDrawn;
+				}
+			}
+		}
 		if (I.SimTree >= 0 && SimTrees.IsValidIndex(I.SimTree))
 		{
 			FSimTree& T = SimTrees[I.SimTree];
@@ -1100,12 +1169,13 @@ void AContentionMapView::BuildScatter()
 			T.YawDeg = I.YawDeg;
 			T.Variant = I.Variant;
 			T.Mesh = I.Mesh;
+			T.LeanDeg = LeanDeg;
 		}
 		SimTreeByMesh.FindOrAdd(I.Mesh).Add(I.SimTree);
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
 		// so trunks and hedge feet never float on a slope.
-		ByMesh.FindOrAdd(I.Mesh).Emplace(FRotator(0.f, -I.YawDeg, 0.f), ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f),
-			FVector(I.Scale, I.Scale, I.Scale * I.ScaleZ));
+		ByMesh.FindOrAdd(I.Mesh).Emplace(ContentionStreetTrees::LeanRotation(I.YawDeg, LeanDeg.X, LeanDeg.Y),
+			ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f), FVector(I.Scale, I.Scale, I.Scale * I.ScaleZ));
 		const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
 		const bool bOnHedge = Grid.inBounds(Cell.x, Cell.y)
 			&& Grid.featureAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::Feature::Hedge;
@@ -1123,6 +1193,7 @@ void AContentionMapView::BuildScatter()
 			W.YawDeg = I.YawDeg;
 			W.Variant = I.Variant;
 			W.Mesh = I.Mesh;
+			W.LeanDeg = LeanDeg;
 			W.Ordinal = WoodTrees.Num() - 1;
 			W.HeightM = 0.f;
 			WoodByCell.FindOrAdd(W.Cell).Add(W.Ordinal);
@@ -1134,8 +1205,7 @@ void AContentionMapView::BuildScatter()
 	ByMesh.KeySort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 	for (TPair<FName, TArray<FTransform>>& M : ByMesh)
 	{
-		const FString Path = FString::Printf(TEXT("%s/Meshes/SM_%s.SM_%s"), DressingDir, *M.Key.ToString(), *M.Key.ToString());
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UStaticMesh* Mesh = LoadTreeMesh(M.Key);
 		if (!Mesh)
 		{
 			Missing.Add(M.Key);
@@ -1156,11 +1226,7 @@ void AContentionMapView::BuildScatter()
 				M.Value[I].SetScale3D(FVector(S, S, S));
 			}
 		}
-		UInstancedStaticMeshComponent* Ism = NewObject<UInstancedStaticMeshComponent>(this);
-		Ism->SetStaticMesh(Mesh);
-		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
-		Ism->SetupAttachment(RootComponent);
-		Ism->RegisterComponent();
+		UInstancedStaticMeshComponent* Ism = NewTreeIsm(Mesh, M.Key);
 		Ism->AddInstances(M.Value, false);
 		for (int32 I = 0; I < TreeIds.Num(); ++I)
 		{
@@ -1207,6 +1273,7 @@ void AContentionMapView::BuildScatter()
 		SimTreesDrawn += T.Ism.IsValid() ? 1 : 0;
 	}
 	UE_LOG(LogContention, Display, TEXT("Map view: lone trees %d of the sim's %d drawn (#641)"), SimTreesDrawn, SimTrees.Num());
+	UE_LOG(LogContention, Display, TEXT("Map view: %d trees drawn as the street's winter trees (#692)"), StreetTreesDrawn);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing %d objects:%s"), Drawn, *Counts);
 	UE_LOG(LogContention, Display, TEXT("Map view: dressing not drawn yet: %s"), *FString::Join(Scatter.NotDrawn, TEXT(", ")));
 	UE_LOG(LogContention, Display, TEXT("Map view: wire clearance (2.6.1): %d trees moved, %d dropped"), Scatter.WireMoved,

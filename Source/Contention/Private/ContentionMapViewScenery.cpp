@@ -267,7 +267,7 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 				}
 				W.DrawnTreeState = TreeState;
 				DrawTreeState(W.Piece.Ism.Get(), W.Piece.Index, W.AtM, W.GroundCm, W.HeightM, W.MeshHeightCm, W.YawDeg, W.Variant, W.Mesh,
-					TreeState, Dir, Cells, false, W.Pieces);
+					TreeState, Dir, Cells, false, W.Pieces, W.LeanDeg);
 			}
 		}
 		break;
