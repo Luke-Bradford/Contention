@@ -35,6 +35,12 @@ constexpr float LargeCraterM = 3.8f;
 constexpr int32 CratersLive = 2000;
 const FVector Hidden(KINDA_SMALL_NUMBER);
 
+// One table entry in one number: cell index, class and state, exactly (the cell below 2^32, the class and state below 256).
+uint64 PackCell(const simcore::CellDamage& E)
+{
+	return static_cast<uint64>(E.cell) << 16 | static_cast<uint64>(E.cls) << 8 | static_cast<uint64>(E.state & 255);
+}
+
 uint32 CellKey(uint32 CellIndex, simcore::DestructionClass Class)
 {
 	return CellIndex * 16u + static_cast<uint32>(Class);
@@ -84,16 +90,22 @@ void AContentionMapView::SyncScenery()
 			ApplyPropState(I, World->propState(static_cast<uint32>(P.SimProp)));
 		}
 	}
-	// The cell table is sorted and holds only worn cells: a rolling key says whether any entry moved since the last frame.
+	// The cell table is sorted and holds only worn cells. It is compared entry by entry with the last one seen (no hash, so no
+	// collision can hide a change), and with the number of breaches: a cut can free a cell a crater waits under.
 	const std::vector<simcore::CellDamage>& Table = World->cellDamages();
-	uint64 Key = 1469598103934665603ull ^ static_cast<uint64>(Table.size());
-	for (const simcore::CellDamage& E : Table)
+	bool bChanged = Table.size() != SceneryTable.Num() || World->breaches().size() != SceneryBreaches;
+	for (size_t I = 0; !bChanged && I < Table.size(); ++I)
 	{
-		Key = (Key ^ (static_cast<uint64>(E.cell) << 8 | static_cast<uint64>(E.cls) << 4 | static_cast<uint64>(E.state & 15))) * 1099511628211ull;
+		bChanged = SceneryTable[static_cast<int32>(I)] != PackCell(Table[I]);
 	}
-	if (Key != SceneryKey)
+	if (bChanged)
 	{
-		SceneryKey = Key;
+		SceneryTable.Reset();
+		for (const simcore::CellDamage& E : Table)
+		{
+			SceneryTable.Add(PackCell(E));
+		}
+		SceneryBreaches = World->breaches().size();
 		const uint32 Width = Subsystem->GetGrid()->width();
 		bool bWallsCut = false;
 		int32 Swapped = 0;
@@ -249,6 +261,11 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 				}
 				const int32 Dir = static_cast<int32>((static_cast<uint32>(W.Ordinal) * 2654435761u >> 7) % 8u);
 				const int32 Cells = FMath::Max(1, FMath::CeilToInt(W.HeightM / 2.f));
+				if (W.DrawnTreeState == TreeState)
+				{
+					continue; // the same look again would hide and lay its pieces anew
+				}
+				W.DrawnTreeState = TreeState;
 				DrawTreeState(W.Piece.Ism.Get(), W.Piece.Index, W.AtM, W.GroundCm, W.HeightM, W.MeshHeightCm, W.YawDeg, W.Variant, W.Mesh,
 					TreeState, Dir, Cells, false, W.Pieces);
 			}

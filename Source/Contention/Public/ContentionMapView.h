@@ -214,13 +214,15 @@ private:
 		float YawDeg = 0.f;
 		int32 Variant = 0;
 		int32 Ordinal = 0; // by dressing order, so "one in three" is the same every run
+		int32 DrawnTreeState = -1; // the ContentionTrees::EState drawn, so the same look is not laid twice
 		FName Mesh;
 		TArray<FCellInstance> Pieces;
 	};
 	TArray<FWoodTree> WoodTrees;
 	TMap<FIntPoint, TArray<int32>> WoodByCell;
 	TMap<uint32, int32> DrawnCells; // (cell index * 16 + class) -> the cell state drawn
-	uint64 SceneryKey = 0;          // a signature of the sim's cell table: nothing is compared while it is unchanged
+	TArray<uint64> SceneryTable;    // the sim's cell table as last seen (packed), and its breach count: compared entry by entry
+	size_t SceneryBreaches = 0;
 	int32 CratersDrawn = 0;
 	TMap<FIntPoint, int32> CraterSmallIndex; // cell -> its small crater's instance, until a large one replaces it
 	UPROPERTY() TObjectPtr<UStaticMesh> CraterSmall;
