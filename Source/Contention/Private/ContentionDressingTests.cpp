@@ -370,6 +370,31 @@ bool FContentionDressingMap01Test::RunTest(const FString&)
 	TestTrue(TEXT("woods are dense"), WoodTrees > 2000 && WoodTrees < 4500);
 	TestTrue(TEXT("avenue and poles placed"), S.Placed.FindRef(TEXT("tree_lime_avenue")) > 50 && S.Placed.FindRef(TEXT("power_pole")) > 20);
 	TestTrue(TEXT("gravestones in the churchyard"), S.Placed.FindRef(TEXT("gravestone")) > 20);
+	// #697: stones stand in rows (even cell rows) all facing one way; hedges differ in height, width and plant along a run.
+	bool bRows = true, bFacing = true;
+	float LowZ = 10.f, HighZ = 0.f, LowY = 10.f, HighY = 0.f;
+	TSet<FName> HedgeMeshes;
+	for (const ContentionDressing::FInstance& I : S.Instances)
+	{
+		if (I.Asset == TEXT("gravestone"))
+		{
+			bRows &= (FMath::FloorToInt(I.AtM.Y / 2.f) & 1) == 0;
+			bFacing &= FMath::Abs(I.YawDeg) <= 3.f;
+		}
+		else if (I.Asset == TEXT("hedge_mass"))
+		{
+			LowZ = FMath::Min(LowZ, I.ScaleZ);
+			HighZ = FMath::Max(HighZ, I.ScaleZ);
+			LowY = FMath::Min(LowY, I.ScaleY);
+			HighY = FMath::Max(HighY, I.ScaleY);
+			HedgeMeshes.Add(I.Mesh);
+		}
+	}
+	TestTrue(TEXT("gravestones in rows"), bRows);
+	TestTrue(TEXT("gravestones all face one way"), bFacing);
+	TestTrue(TEXT("hedge height varies along the map"), HighZ - LowZ > 0.4f);
+	TestTrue(TEXT("hedge width varies along the map"), HighY - LowY > 0.4f);
+	TestTrue(TEXT("more than one hedge plant"), HedgeMeshes.Contains(FName(TEXT("hedge_6"))) && HedgeMeshes.Num() >= 5);
 
 	// Walls on the real map: the farm wall's track gap gets a pier each side.
 	const FWallResult W = BuildWalls(

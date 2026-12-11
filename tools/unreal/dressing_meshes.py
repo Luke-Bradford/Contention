@@ -17,7 +17,8 @@ Meshes (docs/design/map01-dressing.md, data/maps/greybox_01/dressing.json -> ass
     snag_0..1         dead standing trunk, broken top, a few stubs
     shrub_0..2        multi-stemmed bare hazel/elder clumps, ~2 m (scaled per band in the game)
     hedge_0..3        one 2 m hedge cell: a dense, lumpy twig-and-ivy mass, 2 m wide, ~2 m tall, with twigs poking out
-    gravestone_0..1   upright slab on a plinth, ~1 m
+    hedge_4..5        the same, in copper (beech / hornbeam holding its dead leaves); hedge_6 dark evergreen (holly) (#697)
+    gravestone_0..2   upright stones, thin along Y (#697): a slab, a round-headed slab, a cross; all on a low plinth, ~0.9-1.1 m
     pole_0            a timber power pole from the Poly Haven kit (one of its presets, joined)
     lamp_0, barrel_0, tyre_0, bin_0, utility_box_0   Poly Haven props, joined
     grass_0..2, tussock_0, weeds_0..1, bracken_0..1, reeds_0..1   ground cover clumps (#293), thin two-sided blades
@@ -204,7 +205,7 @@ def shrub(name: str, seed: int):
 
 # ---- hedge ------------------------------------------------------------------------------------------------------
 
-def hedge(name: str, seed: int):
+def hedge(name: str, seed: int, leaf: str = "hedge"):
     """One hedge cell: a dense, continuous mass filling the 2 m cell, 1.8-2.3 m tall, built so that cells laid end to end
     run together (#665: the old nine separate lumps read as a string of balls from the game camera). A core of three
     overlapping masses runs through the cell and out past both ends; the crown lumps are periodic along X (a lump near one
@@ -236,19 +237,37 @@ def hedge(name: str, seed: int):
     bm.to_mesh(me)
     bm.free()
     ob = new_object(name, me)
-    me.materials.append(material("hedge"))
+    me.materials.append(material(leaf))
     me.materials.append(material("bark"))
     return ob
 
 
-def gravestone(name: str, seed: int):
+def gravestone(name: str, seed: int, kind: int = 0):
+    """An upright churchyard stone, thin along Y (the game faces every stone the same way, in rows): a low plinth, then a
+    slab (kind 0), a round-headed slab (1) or a cross (2). Before #697 the plinth was 0.9 m deep and the slab stood at its
+    back edge: from above it read as a chair."""
     rng = random.Random(seed)
     bm = bmesh.new()
-    w, t = rng.uniform(0.5, 0.7), 0.12
-    h = rng.uniform(0.7, 1.0)
-    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.LocRotScale(Vector((0, 0, 0.1)), None, Vector((w + 0.3, 0.9, 0.2))))
-    bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.LocRotScale(Vector((0, 0.3, 0.2 + h / 2)), None,
-                                                                 Vector((w, t, h))))
+
+    def box(cx, cy, cz, sx, sy, sz):
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.LocRotScale(Vector((cx, cy, cz)), None, Vector((sx, sy, sz))))
+
+    w = rng.uniform(0.5, 0.62)
+    box(0, 0, 0.05, w + 0.14, 0.26, 0.10)  # plinth
+    if kind == 0:
+        h = rng.uniform(0.8, 1.0)
+        box(0, 0, 0.10 + h / 2, w, 0.10, h)
+    elif kind == 1:
+        h = rng.uniform(0.75, 0.9)
+        box(0, 0, 0.10 + h / 2, w, 0.10, h)
+        # Round head: a half-cylinder (12 sides) across the top of the slab, radius w / 2.
+        bmesh.ops.create_cone(bm, cap_ends=True, segments=12, radius1=w / 2, radius2=w / 2, depth=0.10,
+                                    matrix=Matrix.LocRotScale(Vector((0, 0, 0.10 + h)), None, None) @
+                                    Matrix.Rotation(math.pi / 2, 4, "X"))
+    else:
+        h = rng.uniform(1.0, 1.2)
+        box(0, 0, 0.10 + h / 2, 0.14, 0.12, h)           # shaft
+        box(0, 0, 0.10 + h * 0.72, w * 0.95, 0.12, 0.13)  # arms
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -630,12 +649,25 @@ def export(ob, out: pathlib.Path):
     bpy.data.objects.remove(ob)
 
 
+def export_hedges(out):
+    for i in range(4):
+        export(hedge(f"hedge_{i}", 2100 + i), out)
+    for i in (4, 5):
+        export(hedge(f"hedge_{i}", 2100 + i, "hedge_dry"), out)
+    export(hedge("hedge_6", 2106, "hedge_holly"), out)
+
+
+def export_gravestones(out):
+    for i in range(3):
+        export(gravestone(f"gravestone_{i}", 2200 + i, i), out)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--cc0", default="D:/Tools/cc0")
-    ap.add_argument("--only", choices=["hedge"], help="export just this family (a re-run of one family, #665)")
+    ap.add_argument("--only", choices=["hedge", "gravestone"], help="export just this family (a re-run of one family, #665)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -643,9 +675,12 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
     if a.only == "hedge":
-        for i in range(4):
-            export(hedge(f"hedge_{i}", 2100 + i), out)
+        export_hedges(out)
         print("[dressing] hedges done", flush=True)
+        return
+    if a.only == "gravestone":
+        export_gravestones(out)
+        print("[dressing] gravestones done", flush=True)
         return
 
     for i in range(3):
@@ -662,9 +697,8 @@ def main():
         export(shrub(f"shrub_{i}", 2000 + i), out)
     for i in range(2):
         export(snag(f"snag_{i}", 1900 + i, 7.0 + 2 * i), out)
-        export(gravestone(f"gravestone_{i}", 2200 + i), out)
-    for i in range(4):
-        export(hedge(f"hedge_{i}", 2100 + i), out)
+    export_hedges(out)
+    export_gravestones(out)
     for i in range(3):
         export(grass_tuft(f"grass_{i}", 2300 + i, 30, (0.15, 0.45), 0.2), out)
     for i in range(2):

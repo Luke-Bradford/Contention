@@ -5,7 +5,9 @@
 #include "Contention.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/DirectionalLight.h"
+#include "Engine/ExponentialHeightFog.h"
 #include "Engine/SkyLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -26,18 +28,23 @@ struct FSunPreset
 	FColor SunColour;
 	float SkyIntensity;
 	FColor SkyColour;
+	float FogDensity;  // height fog density; 0 in the level preset means "leave it" until read from the level
+	FColor FogColour;  // its in-scattering colour
 };
 
 // The level's own values ("overcast"), read from the world the first time a preset is asked for there. Keyed by the
 // world: a new world (another map, a restarted play session) reads its own lights, never the previous one's.
-FSunPreset LevelPreset = {TEXT("overcast"), 0.f, 0.f, 0.f, 0.f, 0.f, FColor::White, 0.f, FColor::White};
+FSunPreset LevelPreset = {TEXT("overcast"), 0.f, 0.f, 0.f, 0.f, 0.f, FColor::White, 0.f, FColor::White, 0.f, FColor::White};
 TWeakObjectPtr<UWorld> LevelPresetWorld;
 
 const FSunPreset* FindPreset(const FString& Name)
 {
 	// Low sun (#665): 35 degrees, from the south-west so the village's long faces catch it; a 0.5 degree source (real
-	// sun) for readable shadow edges; sky fill about an eighth of the sun so the shadows keep colour without going black.
-	static const FSunPreset LowSun = {TEXT("lowsun"), -35.f, 215.f, 8.f, 0.5f, 1.0f, FColor(255, 224, 189), 1.0f, FColor::White};
+	// sun) for readable shadow edges. #697: the sky fill was an eighth of the sun and building shadows went solid black; it is
+	// now a blue sky bounce at about a third of the sun, and the height fog is a little denser and warm, so a 150 m view has
+	// the haze of a low sun (the 40 m view barely changes: fog starts 40 m out).
+	static const FSunPreset LowSun = {TEXT("lowsun"), -35.f, 215.f, 8.f, 0.5f, 0.85f, FColor(255, 224, 189), 3.0f, FColor(190, 212, 255),
+		0.011f, FColor(214, 200, 180)};
 	if (Name == TEXT("lowsun"))
 	{
 		return &LowSun;
