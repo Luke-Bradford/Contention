@@ -36,13 +36,15 @@ public:
 					static_cast<uint32>(Plan.Seed))));
 				if (Item.Asset == TEXT("crater_decal") && Item.Count > 0)
 				{
-					Scatter(TEXT("crater"), Item.Count, Cells, FVector2f(3.f, 6.f), R, [](int32, int32) { return true; });
+					// Not on the road: a round dark patch in a cobbled street, with no broken cobbles round it, read as a hole (#697).
+					Scatter(TEXT("crater"), Item.Count, Cells, FVector2f(3.f, 6.f), R, [&](int32 X, int32 Y) { return Terr(X, Y) != TerrainClass::Road && Terr(X, Y) != TerrainClass::Urban; });
 				}
 				else if (Item.Asset == TEXT("scorch_decal") && Item.Count > 0)
 				{
-					// Facades and the street: next to a building or on the road.
-					Scatter(TEXT("scorch"), Item.Count, Cells, FVector2f(2.f, 4.f), R,
-						[&](int32 X, int32 Y) { return NearFeature(X, Y, Feature::Building) || Terr(X, Y) == TerrainClass::Road; });
+					// Scorch is a burn at a facade (#697: not on the road, where a round black patch with nothing beside it
+					// read as a hole), and smaller than before, so it reads as soot, not a pit.
+					Scatter(TEXT("scorch"), Item.Count, Cells, FVector2f(1.5f, 3.f), R,
+						[&](int32 X, int32 Y) { return NearFeature(X, Y, Feature::Building) && Terr(X, Y) != TerrainClass::Road; });
 				}
 				else if (Item.Asset == TEXT("track_dirt"))
 				{
@@ -215,8 +217,11 @@ private:
 					continue;
 				}
 				Done.Add(Key);
-				const float Size = R.FRandRange(5.f, 7.f);
-				Add(TEXT("mud"), FVector2f((X + 0.5f) * CellM, (Y + 0.5f) * CellM), R.FRandRange(0.f, 360.f), FVector2f(Size, Size * 0.8f));
+				// Tracked-out mud (#697): a long, narrow smear along the way the track runs, not a round blob at the hedge end.
+				const bool bTrackAlongX = (In(X + 1, Y) && Terr(X + 1, Y) == TerrainClass::Track) || (In(X - 1, Y) && Terr(X - 1, Y) == TerrainClass::Track);
+				const float Len = R.FRandRange(4.f, 6.f);
+				Add(TEXT("mud"), FVector2f((X + 0.5f) * CellM, (Y + 0.5f) * CellM), (bTrackAlongX ? 0.f : 90.f) + R.FRandRange(-6.f, 6.f),
+					FVector2f(Len, Len * 0.4f));
 			}
 		}
 	}

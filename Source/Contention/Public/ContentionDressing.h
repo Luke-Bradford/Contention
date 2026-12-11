@@ -92,6 +92,7 @@ struct FInstance
 	float YawDeg = 0.f;  // sim yaw (from +x toward +y)
 	float Scale = 1.f;   // uniform
 	float ScaleZ = 1.f;  // extra vertical scale (hedges)
+	float ScaleY = 1.f;  // extra scale across the mesh's length axis (hedge width)
 	bool bSim = false;   // draws a sim feature (hedge mass)
 	int32 Line = -1;     // power poles: which pole line (wires join consecutive poles of one line, in order)
 	// A lone tree of the map's `trees` (#641): the sim's tree index, its height (the view scales the mesh to it) and the

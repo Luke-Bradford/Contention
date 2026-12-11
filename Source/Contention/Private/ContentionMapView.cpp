@@ -1163,6 +1163,14 @@ void AContentionMapView::BuildScatter()
 				}
 			}
 		}
+		if (I.Asset == TEXT("gravestone"))
+		{
+			// Stones stand; years of frost give them a small lean, stable per place (#697).
+			const uint32 Lx = static_cast<uint32>(FMath::RoundToInt(I.AtM.X * 4.f)) * 73856093u;
+			const uint32 Ly = static_cast<uint32>(FMath::RoundToInt(I.AtM.Y * 4.f)) * 19349663u;
+			const float A = static_cast<float>((Lx ^ Ly) & 0xFFFu) / 4095.f, B = static_cast<float>(((Lx ^ Ly) >> 12) & 0xFFFu) / 4095.f;
+			LeanDeg = FVector2f(FMath::Lerp(-2.5f, 2.5f, A), FMath::Lerp(-2.5f, 2.5f, B));
+		}
 		if (I.SimTree >= 0 && SimTrees.IsValidIndex(I.SimTree))
 		{
 			FSimTree& T = SimTrees[I.SimTree];
@@ -1183,7 +1191,7 @@ void AContentionMapView::BuildScatter()
 		// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative. Sunk 5 cm
 		// so trunks and hedge feet never float on a slope.
 		ByMesh.FindOrAdd(UseMesh).Emplace(ContentionStreetTrees::LeanRotation(I.YawDeg, LeanDeg.X, LeanDeg.Y),
-			ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f), FVector(UseScale, UseScale, UseScale * I.ScaleZ));
+			ContentionCoords::ToWorld(I.AtM, GroundCm - 5.f), FVector(UseScale, UseScale * I.ScaleY, UseScale * I.ScaleZ));
 		const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{I.AtM.X, I.AtM.Y});
 		const bool bOnHedge = Grid.inBounds(Cell.x, Cell.y)
 			&& Grid.featureAt(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y)) == simcore::Feature::Hedge;
