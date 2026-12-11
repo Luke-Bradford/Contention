@@ -245,7 +245,10 @@ with an open side yard.
 ## 7. Dressing (`dressing.json`, presentation only)
 - **Schema:** an item may carry an optional `polygon` (map metres): the item is placed only inside it, still
   only on its area's cells, and its density is of the polygon. Unreal's reader ignores unknown keys today, so
-  nothing breaks before #686 reads it.
+  nothing breaks before #686 reads it. The schema is draft 2020-12 (`$schema`), which `tools/data/validate.py`
+  checks with `Draft202012Validator`: a point is exactly two integers ≥ 0 (`prefixItems` + `items: false`), at
+  least 3 points. Checked on the item sub-schema: a valid triangle and an item without `polygon` pass; 2 points,
+  a negative or non-integer coordinate and a 3-number point fail. Tests for it in `tools/data` are #700's.
 - **New assets:** `bulky` `garage`, `privy`, `hen_house`, `lean_to` (all `prop: shed`); `small`
   `water_butt`, `log_stack`, `compost_bin`, `wheelbarrow`, `washing_line`, `tree_pine_yard` (crown 3 m);
   `soft` `bench`, `lawn_mown`, `veg_brassica`, `veg_leeks`, `straw_mulch`, `cane_fruit` (canes cut back to
