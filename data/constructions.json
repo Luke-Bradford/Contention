@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "doc": "Construction records (#706): what each building part is made of, read by the sim (walls: cover and damage points) and by the art (what each damage step shows, what falls, what burns). Rules, map 01's assignment and the tests: docs/design/construction.md. Research: docs/research/41-building-construction.md. The sim does not read this file until the sim issue of construction.md section 11.",
+  "aim_height_m": 1.0,
+  "materials": {
+    "lime_render": {
+      "layer": "skin",
+      "what": "Lime render 2 cm over brick, limewashed in a pale colour",
+      "struck": "pocks to the brick; render spalls in plates 0.3-1 m round the pock, edges feathered, brick showing in the scar",
+      "rubble": "render plates 1-3 cm thick, pale side up or brick side up, in the dust",
+      "dust": "pale cream-grey",
+      "burns": false,
+      "burnt": "soot plumes above each window and hole; the render cracks and loosens"
+    },
+    "cement_render": {
+      "layer": "skin",
+      "what": "Grey cement render 2 cm, harder than lime",
+      "struck": "pocks with a ring of cracks; falls in larger, flatter slabs that leave sharp edges",
+      "rubble": "flat grey slabs with a grid of cracks",
+      "dust": "grey",
+      "burns": false,
+      "burnt": "soot above openings; crazed surface"
+    },
+    "whitewash_render": {
+      "layer": "skin",
+      "what": "Lime render whitewashed white (church)",
+      "struck": "as lime_render; the white makes every scar read from far off",
+      "rubble": "white plates and lumps",
+      "dust": "white",
+      "burns": false,
+      "burnt": "black soot tongues above windows on white"
+    },
+    "tar_coat": {
+      "layer": "skin",
+      "what": "Black tar or creosote coat on boards",
+      "struck": "splinters show pale raw wood through the black",
+      "rubble": "black boards with pale broken ends",
+      "dust": "brown wood dust",
+      "burns": true,
+      "burnt": "gone with the boards"
+    },
+    "brick": {
+      "layer": "structure",
+      "what": "Solid fired clay brick 25 x 12 x 6.5 cm in lime mortar, red to orange-brown",
+      "struck": "chips to orange; a brick face cracks; mortar joints crumble",
+      "rubble": "whole and half bricks, mortar lumps, a mound at 35-40 degrees",
+      "dust": "red-brown over the pale skin dust",
+      "burns": false,
+      "burnt": "stands; blackened, the faces above openings crack and darken"
+    },
+    "fieldstone": {
+      "layer": "structure",
+      "what": "Rounded and split fieldstones, dry or in lime mortar",
+      "struck": "chips to fresh pale stone",
+      "rubble": "rounded stones 15-40 cm, spread low",
+      "dust": "grey-brown",
+      "burns": false,
+      "burnt": "stands"
+    },
+    "concrete_block": {
+      "layer": "structure",
+      "what": "Hollow concrete blocks 40 x 20 x 20 cm, two cores each",
+      "struck": "chips to light grey; a face shell cracks off and shows the hollow core",
+      "rubble": "broken block halves with open cores, flat grey shards",
+      "dust": "light grey",
+      "burns": false,
+      "burnt": "stands; spalled faces"
+    },
+    "timber_boards": {
+      "layer": "structure",
+      "what": "Vertical sawn boards 2.5 cm on rails, gaps between them",
+      "struck": "a clean hole each round, splinters bursting out on the far side",
+      "rubble": "loose boards, splinters, a board hanging by one nail",
+      "dust": "brown wood dust",
+      "burns": true,
+      "burnt": "nothing above the brick base; nails and charcoal"
+    },
+    "timber_frame": {
+      "layer": "frame",
+      "what": "Sawn timber posts, rails, rafters and joists",
+      "struck": "splintered faces",
+      "rubble": "beams snapped at angles, ends splintered, lying across the heap",
+      "dust": "brown",
+      "burns": true,
+      "burnt": "charred stubs and black beams fallen onto the floor below"
+    },
+    "steel_frame": {
+      "layer": "frame",
+      "what": "Steel posts and purlins, bolted",
+      "struck": "dents; paint flakes",
+      "rubble": "bent members, twisted at the bolts",
+      "dust": "none",
+      "burns": false,
+      "burnt": "sags and twists in the heat; rust-red and black"
+    },
+    "reinforced_concrete": {
+      "layer": "structure",
+      "what": "Cast concrete slab 16 cm with steel bars",
+      "struck": "spalls to the bars",
+      "rubble": "slab pieces 0.5-2 m with bent bars sticking out; one end down, the other hanging on its bars",
+      "dust": "grey",
+      "burns": false,
+      "burnt": "stands; underside spalled and black"
+    },
+    "clay_pantile": {
+      "layer": "covering",
+      "what": "Red-brown clay pantiles on battens",
+      "struck": "a ring of tiles cracked and slid round each hole",
+      "rubble": "broken tile shards, curved, red; tiles slid down to the gutter",
+      "dust": "red",
+      "burns": false,
+      "burnt": "fall in with the battens; shards on the ash"
+    },
+    "fibre_cement_sheet": {
+      "layer": "covering",
+      "what": "Grey corrugated fibre-cement sheets, mossy",
+      "struck": "a sheet cracks across its corrugations; a jagged hole",
+      "rubble": "brittle grey shards with corrugated edges",
+      "dust": "grey",
+      "burns": false,
+      "burnt": "sheets crack and pop in the heat and fall in as shards"
+    },
+    "steel_sheet": {
+      "layer": "covering",
+      "what": "Corrugated steel sheet, painted or rusted",
+      "struck": "a hole with petalled edges; sheets dent and lift at the screws",
+      "rubble": "whole sheets folded and bent, draped over beams",
+      "dust": "none",
+      "burns": false,
+      "burnt": "sheets slump onto the ash, rust-red and black"
+    },
+    "roofing_felt": {
+      "layer": "covering",
+      "what": "Black bitumen felt",
+      "struck": "torn flaps",
+      "rubble": "black torn sheets",
+      "dust": "none",
+      "burns": true,
+      "burnt": "gone; the boards under it burn"
+    },
+    "glass": {
+      "layer": "glazing",
+      "what": "Window glass in a frame",
+      "struck": "glass out; shards on the sill and the ground below",
+      "rubble": "glitter of shards",
+      "dust": "none",
+      "burns": false,
+      "burnt": "glass gone, frame black"
+    }
+  },
+  "walls": {
+    "brick_380": {
+      "what": "Solid brick, one and a half bricks thick (38 cm), the common load-bearing wall of a village house",
+      "structure": "brick",
+      "thickness_cm": 38,
+      "sim": {"block_chance": 0.6, "stops_pen": 2, "points_pct": {"bullet": 100, "shaped": 100, "blast": 100, "charge": 100}},
+      "steps": {
+        "struck": "the skin's struck look; the brick behind chipped",
+        "holed": "a ragged hole 1-1.5 m across; bricks come out along the joints so the edge is stepped; the 38 cm reveal shows the bond; inside: plastered room wall, ceiling, furniture",
+        "structural": "the upper storey's wall tops and the gable crack and lose bricks; window heads drop where lintels failed",
+        "partial_collapse": "the fallen half's bays fall into a brick mound; the standing walls end in toothed, stepped edges at first-floor level",
+        "ruined": "a mound of brick, tile and timber with wall stubs 0.5-2 m and a chimney stack that may stand"
+      }
+    },
+    "brick_250": {
+      "what": "Solid brick, one brick thick (25 cm): rear wings, barns and outbuildings",
+      "structure": "brick",
+      "thickness_cm": 25,
+      "sim": {"block_chance": 0.6, "stops_pen": 2, "points_pct": {"bullet": 125, "shaped": 125, "blast": 125, "charge": 100}},
+      "steps": {
+        "struck": "the skin's struck look; the brick behind chipped",
+        "holed": "a hole 1-2 m across with a stepped edge; the 25 cm reveal is a single brick end",
+        "structural": "wall heads lose bricks; the wall leans out where the roof pushed it",
+        "partial_collapse": "the fallen half's wall panels fall outward in slabs that break into bricks",
+        "ruined": "a low brick mound with stubs under 1 m"
+      }
+    },
+    "brick_600": {
+      "what": "Solid brick 60 cm, the church's walls and tower",
+      "structure": "brick",
+      "thickness_cm": 60,
+      "sim": {"block_chance": 0.6, "stops_pen": 3, "points_pct": {"bullet": 50, "shaped": 50, "blast": 60, "charge": 100}},
+      "steps": {
+        "struck": "the skin's struck look; the brick behind barely chipped",
+        "holed": "a deep crater in the wall face, then a hole under 1 m; the reveal is a 60 cm tunnel",
+        "structural": "the nave roof falls in; the walls stand to the eaves; tracery and window heads broken",
+        "partial_collapse": "the fallen half's long wall comes down in a high brick mound; the tower stands",
+        "ruined": "the tower stands to the belfry floor as a shell; the nave is a mound with wall stubs 2-4 m"
+      }
+    },
+    "block_200": {
+      "what": "Hollow concrete block 20 cm, workshops and garages",
+      "structure": "concrete_block",
+      "thickness_cm": 20,
+      "sim": {"block_chance": 0.6, "stops_pen": 0, "points_pct": {"bullet": 150, "shaped": 125, "blast": 125, "charge": 100}},
+      "steps": {
+        "struck": "chips to light grey; face shells crack off showing the cores",
+        "holed": "a hole with a stepped edge of broken blocks; open cores in the reveal",
+        "structural": "wall panels crack along the joints in a stair pattern; the roof sheets drop",
+        "partial_collapse": "the fallen half's panels fall in large pieces that break into blocks",
+        "ruined": "broken blocks and sheet roofing, a few panels standing"
+      }
+    },
+    "boards_on_frame": {
+      "what": "Vertical boards on a timber frame: barn upper walls, sheds",
+      "structure": "timber_boards",
+      "thickness_cm": 3,
+      "frame": "timber_frame",
+      "sim": {"block_chance": 0.0, "stops_pen": 0, "points_pct": {"bullet": 200, "shaped": 200, "blast": 200, "charge": 150}},
+      "steps": {
+        "struck": "clean holes, splinters out on the far side, light through the holes",
+        "holed": "boards gone in a patch 1-2 m across; the posts and rails stand in the gap",
+        "structural": "boards hang and fall; the frame shows in long stretches",
+        "partial_collapse": "the fallen half's frame leans and falls; boards lie scattered",
+        "ruined": "the brick base, a few posts, boards and sheets on the heap"
+      }
+    },
+    "fieldstone_600": {
+      "what": "Dry fieldstone wall 60 cm with a lime-mortar cap: field and farmyard walls",
+      "structure": "fieldstone",
+      "thickness_cm": 60,
+      "steps": {
+        "struck": "chips to pale stone",
+        "holed": "a notch where the top stones are knocked off and spread",
+        "ruined": "a low spread of stones"
+      }
+    },
+    "concrete_panel_160": {
+      "what": "Precast reinforced concrete panel 16 cm: bus shelters, newer outbuildings",
+      "structure": "reinforced_concrete",
+      "thickness_cm": 16,
+      "steps": {
+        "struck": "spalled pocks, grey",
+        "holed": "a hole through the panel with bent bars across it",
+        "ruined": "the panel cracked through and fallen, hanging on its bars"
+      }
+    },
+    "timber_pickets": {
+      "what": "Timber picket or post-and-mesh garden fence 1.2 m",
+      "structure": "timber_boards",
+      "thickness_cm": 2,
+      "steps": {
+        "struck": "a picket splintered",
+        "holed": "pickets snapped, a gap",
+        "ruined": "flat on the ground, posts snapped"
+      }
+    }
+  },
+  "roofs": {
+    "pantile_on_timber": {
+      "what": "Clay pantiles on battens on timber rafters",
+      "covering": "clay_pantile",
+      "structure": "timber_frame",
+      "steps": {
+        "light": "holes where rounds came through, each ringed by cracked and slid tiles; dark battens show",
+        "structural": "tiles stripped from half the slope; bare rafters and battens; the ridge sags",
+        "partial_collapse": "over the fallen half the roof is gone; rafters hang down into the room",
+        "ruined": "tile shards and rafters on the heap"
+      }
+    },
+    "fibre_cement_on_timber": {
+      "what": "Corrugated fibre-cement sheets on timber purlins",
+      "covering": "fibre_cement_sheet",
+      "structure": "timber_frame",
+      "steps": {
+        "light": "jagged holes, cracked sheets",
+        "structural": "whole sheets gone; purlins and rafters bare",
+        "partial_collapse": "over the fallen half the roof is gone; purlins hang",
+        "ruined": "grey shards and timber on the heap"
+      }
+    },
+    "steel_sheet_on_timber": {
+      "what": "Corrugated steel sheets on timber trusses",
+      "covering": "steel_sheet",
+      "structure": "timber_frame",
+      "steps": {
+        "light": "petalled holes, sheets lifted at the screws",
+        "structural": "sheets torn off and hanging; trusses show",
+        "partial_collapse": "over the fallen half the sheets lie folded on the floor with the trusses",
+        "ruined": "sheets draped over the heap"
+      }
+    },
+    "felt_on_boards": {
+      "what": "Bitumen felt on boards on timber joists (sheds, mono-pitch)",
+      "covering": "roofing_felt",
+      "structure": "timber_frame",
+      "steps": {
+        "light": "torn felt flaps, holes in the boards",
+        "structural": "boards fallen in; joists bare",
+        "partial_collapse": "over the fallen half the roof lies on the floor",
+        "ruined": "boards and felt on the heap"
+      }
+    },
+    "felt_on_slab": {
+      "what": "Bitumen felt on a reinforced concrete slab behind a parapet (flat roofs)",
+      "covering": "roofing_felt",
+      "structure": "reinforced_concrete",
+      "steps": {
+        "light": "holes in the felt, the parapet chipped",
+        "structural": "the slab cracks; one bay sags onto the floor below",
+        "partial_collapse": "over the fallen half the slab has dropped at one end and hangs on its bars from the other",
+        "ruined": "slab pieces with bars on the heap"
+      }
+    }
+  },
+  "floors": {
+    "timber_joists": {
+      "what": "Timber joists with floor boards and a lath-and-plaster ceiling",
+      "structure": "timber_frame",
+      "steps": {
+        "structural": "the upper floor falls: joists hang from one wall into the ground floor, boards and ceiling plaster on the floor below",
+        "ruined": "joists sticking out of the heap"
+      }
+    },
+    "rc_slab": {
+      "what": "Reinforced concrete slab 16 cm",
+      "structure": "reinforced_concrete",
+      "steps": {
+        "structural": "the slab drops: one end down on the ground floor, the other hanging on its bars",
+        "ruined": "slab pieces with bars in the heap"
+      }
+    }
+  },
+  "openings": {
+    "timber_casement": {"what": "Timber double casement window", "material": "glass", "steps": {"struck": "glass out, a casement hanging", "holed": "the frame gone with the hole"}},
+    "pvc_casement": {"what": "White PVC casement window", "material": "glass", "steps": {"struck": "glass out, the white frame cracked", "holed": "the frame gone with the hole"}},
+    "shopfront": {"what": "Shop window 2.5 x 2.0 m with a roller shutter", "material": "glass", "steps": {"struck": "glass out, the shutter holed and buckled", "holed": "shutter hanging off its guide"}},
+    "steel_strip": {"what": "Steel-framed strip window, small panes", "material": "glass", "steps": {"struck": "panes out in patches", "holed": "the frame bent into the hole"}},
+    "church_window": {"what": "Round-headed window with small leaded panes", "material": "glass", "steps": {"struck": "panes out, the lead bent", "holed": "the head arch broken"}},
+    "timber_door": {"what": "Panelled or plank timber door", "material": "timber_boards", "steps": {"struck": "splinter holes", "holed": "door blown in"}},
+    "steel_door": {"what": "Steel door or up-and-over garage door", "material": "steel_sheet", "steps": {"struck": "dents and holes", "holed": "door buckled in its frame"}},
+    "roller_door": {"what": "Steel roller door 4 x 3.5 m", "material": "steel_sheet", "steps": {"struck": "holes and dents", "holed": "the curtain torn and bowed in"}},
+    "barn_door": {"what": "Big double plank doors 4 x 4.5 m", "material": "timber_boards", "steps": {"struck": "splinter holes", "holed": "one leaf hanging"}}
+  },
+  "defaults": {
+    "house": {"walls": "brick_380", "skin": "lime_render", "roof": "pantile_on_timber", "floors": "timber_joists", "openings": ["timber_casement", "timber_door"]},
+    "shop": {"walls": "brick_380", "skin": "cement_render", "roof": "felt_on_slab", "floors": "rc_slab", "openings": ["shopfront", "timber_casement", "steel_door"]},
+    "church": {"walls": "brick_600", "skin": "whitewash_render", "roof": "steel_sheet_on_timber", "floors": "timber_joists", "openings": ["church_window", "timber_door"]},
+    "barn": {"walls": "brick_250", "upper_walls": "boards_on_frame", "upper_from_m": 2.5, "roof": "steel_sheet_on_timber", "floors": "timber_joists", "openings": ["barn_door", "timber_door"]},
+    "shed": {"walls": "brick_250", "upper_walls": "boards_on_frame", "upper_from_m": 0.6, "upper_skin": "tar_coat", "roof": "felt_on_boards", "openings": ["timber_door"]}
+  }
+}
