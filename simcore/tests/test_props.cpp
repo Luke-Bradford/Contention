@@ -395,7 +395,7 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
     CHECK(f(Feature::Fence) == 68);
     CHECK(f(Feature::Bales) == 6);
     // Unchanged from T-MAP-6.
-    CHECK(f(Feature::Building) == 959);
+    CHECK(f(Feature::Building) == 525);
     CHECK(f(Feature::Hedge) == 1041);
     CHECK(f(Feature::Wall) == 356);
     CHECK(f(Feature::Hulk) == 0);

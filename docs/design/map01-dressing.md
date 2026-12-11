@@ -112,7 +112,8 @@ its centroid, so it can enter from any side that has passable ground. On map 01 
 building has door cells. So:
 - every side gets **one entrance**: a `door`, `big_door` or `shopfront` on the front and back, an
   `entry_window` (a ground-floor window with its sill at 0.9 m, glass out, shutters open) on the others;
-- the entrance sits over the side's **middle door cell** (listed per building in `dressing.json` →
+- the entrance sits over the side's **middle door cell** of the building's main part (`parts[0]`, #667,
+  `map01-buildings.md` §2; of the whole building if the main part has none on that side) (listed per building in `dressing.json` →
   `buildings` → `entrances` → `cell`; centre at `(2cx + 1, 2cy + 1)` m);
 - a man entering disappears at his door cell (`buildings.md` §13). If a later pass animates it, he walks to
   the nearest entrance on that side.
@@ -239,16 +240,16 @@ rasteriser of the `buildings.md` rules, run for this plan).
 
 | Building | kind, height | Floors | Look | Front | Entrances (side: kind) |
 | --- | --- | --- | --- | --- | --- |
-| `farmhouse` | house 8 m | 2 | `house_rendered`, more weathered | S, to the yard | S: door, N: door, E and W: entry window |
-| `farm_barn` | barn 9 m | 2 | `barn_farm`: brick base, boarded upper, rusted corrugated roof | N, to the yard | E, W (gable ends) and N: big door; S: entry window |
-| `farm_shed` | shed 4 m | 1 | `shed`: tarred boards, felt mono-pitch | N | N: door; E, W, S: entry window |
-| `village_house_1..3` | house 7 m | 2 | `house_rendered` | E, to the road | E: door (front), W: door (garden); N and S: entry window |
-| `village_house_4`, `village_house_5` | house 7 m | 2 | `house_rendered` | W, to the road | W: door (front), E: door; N and S: entry window |
+| `farmhouse` | house 9 m | 2 | `house_rendered`, more weathered | S, to the yard | S: door, N: door, E and W: entry window |
+| `farm_barn` | barn 10 m | 2 | `barn_farm`: brick base, boarded upper, rusted corrugated roof | N, to the yard | E, W (gable ends) and N: big door; S: entry window |
+| `farm_shed` | shed 4.5 m | 1 | `shed`: tarred boards, felt mono-pitch | N | N: door; E, W, S: entry window |
+| `village_house_1..3` | house 9 m | 2 | `house_rendered` | E, to the road | E: door (front), W: door (garden); N and S: entry window |
+| `village_house_4`, `village_house_5` | house 9 m | 2 | `house_rendered` | W, to the road | W: door (front), E: door; N and S: entry window |
 | `village_shop` | shop 8 m | 2 | `shop`: grey render, shutters half down, blank sign | W, to the road | W: shopfront, E: door; N and S: entry window |
-| `village_church` | church 12 m | 3 | `church`: white render, west tower to ~22 m with a pyramid spire | W (tower) | W: door, S: door; N and E: entry window |
+| `village_church` | church 14 m | 3 | `church`: white render, west tower to 26 m with a pyramid spire | W (tower) | W: door, S: door; N and E: entry window |
 | `village_workshop` | barn 6 m | 1 | `workshop`: concrete block, roller door, broken strip windows | W, to the road | W: big door (roller), E: door; N and S: entry window |
 
-**The church has three floors in the sim** (12 m), so its windows must give an opening near each slot
+**The church has three floors in the sim** (14 m, capped at 3), so its windows must give an opening near each slot
 height (0.5, 4.0 and 7.5 m): a tall lower tier of round-headed windows (sill 3.2 m, head 6.2 m), a round
 upper tier (7.2–8.6 m), and small low windows in the tower. The tower and spire above 12 m are
 cosmetic. When height LOS lands they may need a sim height of their own.

@@ -77,21 +77,22 @@ bool hasError(const std::vector<std::string>& errors, const std::string& needle)
 TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
     struct Row {
         const char* id;
-        int height, cells, floors, capacity, facade, slots, doors;
+        double height;
+        int cells, floors, capacity, facade, slots, doors;
     };
     // buildings.md 3, from an independent Python rasteriser (tools/data/map_checks.py building_table()).
     constexpr std::array<Row, 11> kTable{{
-        {"farmhouse", 8, 70, 2, 14, 30, 60, 34},
-        {"farm_barn", 9, 150, 2, 24, 46, 92, 50},
-        {"farm_shed", 4, 48, 1, 4, 24, 24, 28},
-        {"village_house_1", 7, 66, 2, 13, 30, 60, 34},
-        {"village_house_2", 7, 63, 2, 12, 28, 56, 32},
-        {"village_church", 12, 128, 3, 24, 44, 132, 48},
-        {"village_house_3", 7, 70, 2, 14, 30, 60, 34},
-        {"village_house_4", 7, 70, 2, 14, 30, 60, 34},
-        {"village_shop", 8, 84, 2, 16, 34, 68, 38},
-        {"village_house_5", 7, 75, 2, 15, 28, 56, 32},
-        {"village_workshop", 6, 135, 1, 13, 44, 44, 48},
+        {"farmhouse", 9, 44, 2, 14, 25, 50, 29},
+        {"farm_barn", 10, 78, 2, 24, 34, 68, 38},
+        {"farm_shed", 4.5, 24, 1, 4, 16, 16, 20},
+        {"village_house_1", 9, 36, 2, 12, 23, 46, 27},
+        {"village_house_2", 9, 39, 2, 13, 25, 50, 29},
+        {"village_church", 14, 63, 3, 24, 32, 96, 36},
+        {"village_house_3", 9, 45, 2, 15, 27, 54, 31},
+        {"village_house_4", 9, 36, 2, 12, 23, 46, 27},
+        {"village_shop", 8, 51, 2, 17, 27, 54, 31},
+        {"village_house_5", 9, 37, 2, 12, 24, 48, 28},
+        {"village_workshop", 6, 72, 1, 12, 33, 33, 37},
     }};
     const LoadedMap& m = map01();
     const World w({.seed = 1, .data = &realData(), .grid = &m.grid, .buildings = &m.buildings});
@@ -121,7 +122,7 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
             CHECK(m.grid.passable(std::uint32_t(d.x), std::uint32_t(d.y), Mobility::Foot));
         }
     }
-    CHECK(total == 959); // maps.md T-MAP-6
+    CHECK(total == 525); // maps.md T-MAP-6
 
     // buildingAt is none everywhere else: the building cells are exactly the grid's building features.
     std::size_t indexed = 0;
@@ -132,7 +133,7 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
                    (m.grid.featureAt(std::uint32_t(x), std::uint32_t(y)) == Feature::Building)));
             indexed += b.has_value();
         }
-    CHECK(indexed == 959);
+    CHECK(indexed == 525);
     CHECK_FALSE(w.buildingAt({-1, 0}));
     CHECK_FALSE(w.buildingAt({512, 0}));
     CHECK_FALSE(w.buildingAt({0, 512}));
@@ -146,7 +147,7 @@ TEST_CASE("T-BLD-1: a 4-cell building has 1 floor and capacity 0; facade and doo
     const BuildingInfo& b = w.buildingInfo(0);
     CHECK(b.cells == std::vector<CellXY>{{5, 5}, {6, 5}, {5, 6}, {6, 6}});
     CHECK(w.buildingFloors(0) == 1);   // floor(3 / 3.5) = 0, clamped to 1
-    CHECK(w.buildingCapacity(0) == 0); // 4 x 4 x 1 / 40 = 0: cannot be garrisoned
+    CHECK(w.buildingCapacity(0) == 0); // 4 x 4 x 1 / 24 = 0: cannot be garrisoned
     CHECK(b.facade == b.cells);        // every cell of a 2 x 2 block has an outside neighbour
     CHECK(b.doors == std::vector<CellXY>{{5, 4}, {6, 4}, {4, 5}, {7, 5}, {4, 6}, {7, 6}, {5, 7}, {6, 7}});
     CHECK_FALSE(w.buildingAt({4, 5}));
@@ -154,7 +155,7 @@ TEST_CASE("T-BLD-1: a 4-cell building has 1 floor and capacity 0; facade and doo
 }
 
 TEST_CASE("buildings: floors and capacity clamp to max_floors and max_capacity") {
-    // 20 x 20 m = 100 cells; 60 m tall = 17 floors -> 3; 100 x 4 x 3 / 40 = 30 -> 24.
+    // 20 x 20 m = 100 cells; 60 m tall = 17 floors -> 3; 100 x 4 x 3 / 24 = 50 -> 24.
     const std::vector<MapBuilding> list{building({{20, 20}, {40, 20}, {40, 40}, {20, 40}}, 60),
                                         building({{0, 50}, {8, 50}, {8, 60}, {0, 60}}, Scalar(10.5))};
     const GameplayGrid g = gridWith(list);
@@ -164,10 +165,10 @@ TEST_CASE("buildings: floors and capacity clamp to max_floors and max_capacity")
     CHECK(w.buildingFloors(0) == 3);
     CHECK(w.buildingCapacity(0) == 24);
     CHECK(w.buildingInfo(0).facade.size() == 36); // the ring of a 10 x 10 block
-    // 10.5 / 3.5 = 3 floors exactly; 20 cells x 4 x 3 / 40 = 6. On the west edge of the map: the off-map side
-    // is facade but never a door.
+    // 10.5 / 3.5 = 3 floors exactly; 20 cells x 4 x 3 / 24 = 10. On the west edge of the map: the off-map
+    // side is facade but never a door.
     CHECK(w.buildingFloors(1) == 3);
-    CHECK(w.buildingCapacity(1) == 6);
+    CHECK(w.buildingCapacity(1) == 10);
     for (const CellXY d : w.buildingInfo(1).doors)
         CHECK(d.x >= 0);
     CHECK(w.buildingInfo(1).doors.size() == 4 + 5 + 4); // south row, east column, north row
@@ -292,7 +293,7 @@ TEST_CASE("buildings: the garrison block loads with the designed numbers, range-
     const GarrisonRules& g = realData().combat->garrison;
     CHECK(g.floorHeightM == doctest::Approx(3.5));
     CHECK(g.maxFloors == 3);
-    CHECK(g.m2PerSoldier == 40);
+    CHECK(g.m2PerSoldier == 24);
     CHECK(g.maxCapacity == 24);
     CHECK(g.doorRadiusM == doctest::Approx(2.0));
     CHECK(g.doorIntervalS == doctest::Approx(0.5));
@@ -321,7 +322,7 @@ TEST_CASE("buildings: the garrison block loads with the designed numbers, range-
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
              {"\"floor_height_m\": 3.5", "\"floor_height_m\": 3.6"},
              {"\"max_floors\": 3", "\"max_floors\": 4"},
-             {"\"m2_per_soldier\": 40", "\"m2_per_soldier\": 41"},
+             {"\"m2_per_soldier\": 24", "\"m2_per_soldier\": 25"},
              {"\"max_capacity\": 24", "\"max_capacity\": 25"},
              {"\"door_radius_m\": 2.0", "\"door_radius_m\": 2.5"},
              {"\"door_interval_s\": 0.5", "\"door_interval_s\": 0.6"},
@@ -344,7 +345,7 @@ TEST_CASE("buildings: the garrison block loads with the designed numbers, range-
     for (const auto& [from, to, path] : std::vector<std::array<std::string, 3>>{
              {"\"floor_height_m\": 3.5", "\"floor_height_m\": 0", "garrison.floor_height_m"},
              {"\"max_floors\": 3", "\"max_floors\": 0", "garrison.max_floors"},
-             {"\"m2_per_soldier\": 40", "\"m2_per_soldier\": 0", "garrison.m2_per_soldier"},
+             {"\"m2_per_soldier\": 24", "\"m2_per_soldier\": 0", "garrison.m2_per_soldier"},
              {"\"max_capacity\": 24", "\"max_capacity\": 101", "garrison.max_capacity"},
              {"\"door_radius_m\": 2.0", "\"door_radius_m\": 0", "garrison.door_radius_m"},
              {"\"door_interval_s\": 0.5", "\"door_interval_s\": 0.01", "garrison.door_interval_s"},
