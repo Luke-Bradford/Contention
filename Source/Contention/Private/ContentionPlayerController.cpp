@@ -507,11 +507,12 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 	HoverSquad = INDEX_NONE;
 	MountHover = INDEX_NONE;
 	BreachHover.Reset();
+	EnterHover.Reset();
 	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
 	float X = 0.f;
 	float Y = 0.f;
-	if (Settings && GetSim() && GetMousePosition(X, Y))
+	if (Settings && GetSim() && GetPointerPixel(X, Y))
 	{
 		const FVector2D Pixel(X, Y);
 		const AContentionHUD* Hud = GetContentionHud();
@@ -550,6 +551,29 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 			{
 				EngageHover = bGhost ? EEngageHover::Ghost : EEngageHover::Spotted;
 				Cursor = EMouseCursor::Crosshairs;
+			}
+			else if (!Selection.IsEmpty() && !GetSim()->IsMatchOver() && SelectedInfantryLiving() > 0)
+			{
+				// A building under the cursor with infantry selected: "N room" (buildings.md 13), none over a ruin.
+				simcore::CellXY Cell;
+				if (const TOptional<uint32> B = BuildingAtPixel(Pixel, Cell))
+				{
+					const simcore::World& World = *GetSim()->GetSim();
+					const std::optional<simcore::PlayerId> InsideOwner = World.buildingOwner(*B);
+					const int32 Own = InsideOwner && static_cast<int32>(*InsideOwner) == Settings->LocalPlayer
+						? static_cast<int32>(World.buildingOccupants(*B))
+						: 0; // enemy men inside are not shown (fog of war): the room counts only our own
+					EnterHover = ContentionBuildingHud::EnterCursor(
+						World.buildingState(*B), World.buildingCapacity(*B), Own, SelectedInfantryLiving());
+				}
+				if (EnterHover)
+				{
+					Cursor = EMouseCursor::CardinalCross;
+				}
+				else if (!PixelToGround(Pixel, Ground))
+				{
+					Cursor = EMouseCursor::SlashedCircle;
+				}
 			}
 			else if (!Selection.IsEmpty() && !PixelToGround(Pixel, Ground))
 			{
@@ -749,6 +773,15 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 		OrderMount(static_cast<uint32>(Carrier));
 		return;
 	}
+	// A standing building with infantry selected: they go in (buildings.md 13). The sim refuses what does not fit.
+	simcore::CellXY BuildingCell;
+	if (BuildingAtPixel(Pixel, BuildingCell) && SelectedInfantryLiving() > 0)
+	{
+		ArmedPace.Reset();
+		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(BuildingCell.x), static_cast<uint32>(BuildingCell.y));
+		OrderGarrison(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)));
+		return;
+	}
 	FVector Ground;
 	if (!PixelToGround(Pixel, Ground))
 	{
@@ -761,6 +794,98 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 		LastOrderWhere = Ground; // flash only for an order that was actually given
 		LastOrderTime = GetWorld()->GetTimeSeconds();
 	}
+}
+
+TOptional<uint32> AContentionPlayerController::BuildingAtPixel(FVector2D Pixel, simcore::CellXY& OutCell) const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	// PixelToBreachCell stops at the first wall, hedge or standing building the ray passes under; a ruin is none of them.
+	if (!Sim || !PixelToBreachCell(Pixel, OutCell))
+	{
+		return {};
+	}
+	const simcore::World& World = *Sim->GetSim();
+	const std::optional<std::uint32_t> B = World.buildingAt(OutCell);
+	if (!B || World.buildingState(*B) >= ContentionBuildingHud::RuinState)
+	{
+		return {};
+	}
+	return *B;
+}
+
+int32 AContentionPlayerController::SelectedInfantryLiving() const
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim)
+	{
+		return 0;
+	}
+	int32 Living = 0;
+	for (uint32 Q : Selection)
+	{
+		if (!IsRider(Q))
+		{
+			continue;
+		}
+		for (uint32 M : Sim->GetSim()->squads()[Q].members)
+		{
+			Living += Sim->GetSim()->soldierAlive(M) ? 1 : 0;
+		}
+	}
+	return Living;
+}
+
+bool AContentionPlayerController::GetPointerPixel(float& OutX, float& OutY) const
+{
+	if (VirtualPointer)
+	{
+		OutX = static_cast<float>(VirtualPointer->X);
+		OutY = static_cast<float>(VirtualPointer->Y);
+		return true;
+	}
+	return GetMousePosition(OutX, OutY);
+}
+
+bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
+{
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver() || !FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
+		|| FMath::Abs(TargetMetres.X) > BoundsHalfExtentMetres || FMath::Abs(TargetMetres.Y) > BoundsHalfExtentMetres)
+	{
+		return false;
+	}
+	const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{TargetMetres.X, TargetMetres.Y});
+	const std::optional<std::uint32_t> Building = Sim->GetSim()->buildingAt(Cell);
+	if (!Building || Sim->GetSim()->buildingState(*Building) >= ContentionBuildingHud::RuinState)
+	{
+		return false; // no building there, or a ruin: ground, the sim would refuse it too
+	}
+	SetSelection(Selection);
+	TArray<uint32> Infantry = Selection.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });
+	TArray<uint32> Sent;
+	simcore::Tick RunsOn = 0;
+	const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(Cell.x), static_cast<uint32>(Cell.y));
+	for (uint32 Q : Infantry)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Garrison;
+		Cmd.squad = Q;
+		Cmd.target = Centre;
+		Cmd.pace = simcore::MovePace::Normal; // double and Ctrl clicks wait for #118 as moves
+		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0) // 0: the sim took none
+		{
+			RunsOn = On;
+			Sent.Add(Q);
+		}
+	}
+	if (Sent.IsEmpty())
+	{
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s garrison the building at cell (%d, %d) on tick %u"), *SquadList(Sent),
+		Cell.x, Cell.y, RunsOn);
+	return true;
 }
 
 bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
@@ -1352,6 +1477,41 @@ FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClic
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightClick <x> <y> (viewport pixels, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs GarrisonCommand(TEXT("Contention.Garrison"),
+	TEXT("Contention.Garrison <x> <y>: the selected infantry squads garrison the building on this sim point (metres)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		float X = 0.f;
+		float Y = 0.f;
+		if (!PC || Args.Num() != 2 || !LexTryParseString(X, *Args[0]) || !LexTryParseString(Y, *Args[1]) || !FMath::IsFinite(X)
+			|| !FMath::IsFinite(Y) || !PC->OrderGarrison(FVector2f(X, Y)))
+		{
+			UE_LOG(LogContention, Warning,
+				TEXT("usage: Contention.Garrison <x> <y> (metres, on a building, in a game, infantry selected)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CursorAtCommand(TEXT("Contention.CursorAt"),
+	TEXT("Contention.CursorAt <x> <y> | off: put the pointer at these viewport pixels (the server has no mouse), so the cursor "
+		 "text and hover hints can be captured; `off` gives the mouse back."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		TArray<float> P;
+		bool bAdd = false;
+		if (PC && Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			PC->SetVirtualPointer({});
+		}
+		else if (PC && ParsePixels(Args, 2, P, bAdd) && !bAdd)
+		{
+			PC->SetVirtualPointer(FVector2D(P[0], P[1]));
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CursorAt <x> <y> | off (viewport pixels, in a game)"));
 		}
 	}));
 

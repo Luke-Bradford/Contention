@@ -128,6 +128,10 @@ void AContentionHUD::DrawOverlays()
 	{
 		DrawSquadLabels();
 	}
+	if (IsOn(Buildings))
+	{
+		DrawBuildingOverlay();
+	}
 	DrawSimTime(); // also says which overlays are on
 }
 

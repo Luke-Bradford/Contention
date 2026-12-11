@@ -1,0 +1,245 @@
+// The building badge over each roof and the buildings debug overlay (#297, docs/design/buildings.md 13 and 19.11). Every
+// number drawn is read from simcore (state, capacity, own men inside, holed faces); the roof point comes from the map's
+// polygon and the drawn ground. Rules for the text and counts: ContentionBuildingHud.h.
+
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
+#include "ContentionBuildingHud.h"
+#include "ContentionCoords.h"
+#include "ContentionHUD.h"
+#include "ContentionHudSettings.h"
+#include "ContentionMapView.h"
+#include "ContentionOrderSettings.h"
+#include "ContentionOverlay.h"
+#include "ContentionSimSubsystem.h"
+#include "Engine/Canvas.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "simcore/world.h"
+
+namespace
+{
+using ContentionCoords::CmPerMetre;
+constexpr float BadgeScale = 1.7f;      // the badge is read from 150 m: larger than the cards' own text and glyphs
+constexpr float AboveRoofM = 1.5f;      // the badge floats this far over the roof line
+constexpr float CrackWidthPixels = 6.f; // one damage pip: a zigzag crack (reference px)
+constexpr float CrackHeightPixels = 11.f;
+constexpr float HoleSizePixels = 9.f;   // the holed-face mark: a dark diamond
+constexpr float PartGapPixels = 3.f;
+constexpr float PadPixels = 3.f;
+constexpr float StrokePixels = 1.5f;
+constexpr float OverlayHeightM = 5.f; // the debug line floats this far over the roof line: clear of the badge (AboveRoofM)
+const FLinearColor White(1.f, 1.f, 1.f, 1.f);
+const FLinearColor Backing(0.06f, 0.07f, 0.08f, 0.72f);
+const FLinearColor HoleFill(0.f, 0.f, 0.f, 0.9f);
+const FLinearColor HoleLine(1.f, 0.55f, 0.15f, 1.f);
+const FLinearColor Dim(0.8f, 0.8f, 0.78f, 1.f);
+
+FLinearColor Lin(const FColor& C)
+{
+	return FLinearColor::FromSRGBColor(C);
+}
+
+// Where the roof of Building is, in world space: the polygon's centre at its drawn ground plus its height.
+bool RoofPoint(const UContentionSimSubsystem& Sim, uint32 Building, float AboveM, FVector& Out)
+{
+	const simcore::LoadedMap* Map = Sim.GetMap();
+	const AContentionMapView* MapView = Sim.GetMapView();
+	if (!Map || !MapView || Building >= Map->buildings.size() || Map->buildings[Building].polygon.empty())
+	{
+		return false;
+	}
+	const simcore::MapBuilding& B = Map->buildings[Building];
+	FVector2f Centre(0.f);
+	for (const simcore::MapPoint& P : B.polygon)
+	{
+		Centre += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+	}
+	Centre /= static_cast<float>(B.polygon.size());
+	const float GroundM = MapView->DrawnGroundM(Centre.X, Centre.Y);
+	Out = ContentionCoords::ToWorld(Centre.X, Centre.Y, (GroundM + static_cast<float>(B.heightM) + AboveM) * CmPerMetre);
+	return true;
+}
+
+// Contention.BadgeTest: look-dev only, as Contention.BuildingState is for the models. Draws one building's badge as if it
+// were in this state with these men inside, whatever the sim says (the server has no fight to make a 9/6 garrison on
+// demand). Nothing reads it but the badge drawing below.
+struct FForcedBadge
+{
+	int32 State = 0;
+	int32 Inside = 0;
+	int32 Capacity = 0;
+	int32 Holed = 0;
+};
+TMap<uint32, FForcedBadge> GForcedBadges;
+
+FAutoConsoleCommandWithWorldAndArgs BadgeTestCommand(TEXT("Contention.BadgeTest"),
+	TEXT("Contention.BadgeTest <building> <state 0..4> <own men inside> <capacity> <holed faces> | <building> off | off: draw a "
+		 "building's badge as if (look-dev); `off` clears one or all."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*) {
+		int32 B = 0;
+		FForcedBadge F;
+		if (Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			GForcedBadges.Reset();
+		}
+		else if (Args.Num() == 2 && Args[1] == TEXT("off") && LexTryParseString(B, *Args[0]) && B >= 0)
+		{
+			GForcedBadges.Remove(static_cast<uint32>(B));
+		}
+		else if (Args.Num() == 5 && LexTryParseString(B, *Args[0]) && LexTryParseString(F.State, *Args[1])
+			&& LexTryParseString(F.Inside, *Args[2]) && LexTryParseString(F.Capacity, *Args[3]) && LexTryParseString(F.Holed, *Args[4])
+			&& B >= 0 && F.State >= 0 && F.State <= ContentionBuildingHud::RuinState && F.Inside >= 0 && F.Capacity >= 0 && F.Holed >= 0)
+		{
+			GForcedBadges.Add(static_cast<uint32>(B), F);
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("usage: Contention.BadgeTest <building> <state 0..4> <inside> <capacity> <holed> | <building> off | off"));
+		}
+	}));
+
+int32 HoledFaces(const simcore::World& World, uint32 Building)
+{
+	int32 N = 0;
+	for (uint32 F = 0; F < World.buildingFaceCount(Building); ++F)
+	{
+		N += World.buildingFaceHoled(Building, F) ? 1 : 0;
+	}
+	return N;
+}
+} // namespace
+
+void AContentionHUD::DrawBuildingBadges(const UContentionSimSubsystem& Sim)
+{
+	const simcore::World& World = *Sim.GetSim();
+	const uint32 Count = static_cast<uint32>(World.buildingCount());
+	if (Count == 0 || !Canvas)
+	{
+		return;
+	}
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	// Own men inside each building: one pass over the soldiers (a building holds one side, buildings.md 5.2).
+	TArray<int32> OwnInside;
+	OwnInside.SetNumZeroed(static_cast<int32>(Count));
+	for (uint32 I = 0; I < World.soldierCount(); ++I)
+	{
+		if (const std::optional<simcore::SoldierSlot> Slot = World.soldierSlot(I);
+			Slot && Slot->building < Count && World.soldierOwner(I) == Local)
+		{
+			++OwnInside[static_cast<int32>(Slot->building)];
+		}
+	}
+	const float CrackW = Px(CrackWidthPixels * BadgeScale);
+	const float CrackH = Px(CrackHeightPixels * BadgeScale);
+	const float Hole = Px(HoleSizePixels * BadgeScale);
+	const float Gap = Px(PartGapPixels * BadgeScale);
+	const float Pad = Px(PadPixels * BadgeScale);
+	const float Stroke = FMath::Max(1.f, Px(StrokePixels * BadgeScale));
+	const float TextPx = HudSettings->TextPixels * BadgeScale;
+	for (uint32 B = 0; B < Count; ++B)
+	{
+		int32 State = World.buildingState(B);
+		int32 Inside = OwnInside[static_cast<int32>(B)];
+		int32 Holed = HoledFaces(World, B);
+		int32 Capacity = World.buildingCapacity(B);
+		if (const FForcedBadge* Forced = GForcedBadges.Find(B))
+		{
+			State = Forced->State;
+			Inside = Forced->Inside;
+			Holed = Forced->Holed;
+			Capacity = Forced->Capacity;
+		}
+		if (!ContentionBuildingHud::HasBadge(State, Inside, Holed))
+		{
+			continue; // intact and empty, or a ruin
+		}
+		FVector Roof;
+		if (!RoofPoint(Sim, B, AboveRoofM, Roof))
+		{
+			continue;
+		}
+		const FVector S = Project(Roof, false);
+		if (S.Z <= 0.f || S.X < 0.f || S.Y < 0.f || S.X > Canvas->ClipX || S.Y > Canvas->ClipY)
+		{
+			continue;
+		}
+		const int32 Pips = ContentionBuildingHud::PipCount(State);
+		const bool bCount = Inside > 0;
+		const FString CountText = bCount ? ContentionBuildingHud::CountText(Inside, Capacity) : FString();
+		const FVector2D CountSize = bCount ? TextSizePx(CountText, TextPx) : FVector2D::ZeroVector;
+		// Left to right: cracks, count, hole. The badge is centred over the roof point, its bottom on it.
+		float Width = 2.f * Pad;
+		int32 Parts = 0;
+		if (Pips > 0)
+		{
+			Width += Pips * CrackW + (Pips - 1) * Gap;
+			++Parts;
+		}
+		if (bCount)
+		{
+			Width += CountSize.X;
+			++Parts;
+		}
+		if (Holed > 0)
+		{
+			Width += Hole;
+			++Parts;
+		}
+		Width += Gap * (Parts - 1);
+		const float Height = FMath::Max(CrackH, FMath::Max(static_cast<float>(CountSize.Y), Hole)) + 2.f * Pad;
+		const float Left = S.X - Width * 0.5f;
+		const float Top = S.Y - Height;
+		DrawRect(Backing, Left, Top, Width, Height);
+		float X = Left + Pad;
+		const float MidY = Top + Height * 0.5f;
+		// The crack's colour rises with the state: yellow, orange, red (the squad state colours).
+		const FLinearColor CrackColour = Lin(State >= 3 ? HudSettings->BrokenColour : State == 2 ? HudSettings->PinnedColour : HudSettings->SuppressedColour);
+		for (int32 P = 0; P < Pips; ++P)
+		{
+			const TArray<FVector2D> Zig = {FVector2D(X + CrackW * 0.6f, MidY - CrackH * 0.5f), FVector2D(X + CrackW * 0.15f, MidY - CrackH * 0.15f),
+				FVector2D(X + CrackW * 0.85f, MidY + CrackH * 0.15f), FVector2D(X + CrackW * 0.4f, MidY + CrackH * 0.5f)};
+			DrawPolyline(Zig, CrackColour, Stroke, false);
+			X += CrackW + Gap;
+		}
+		if (bCount)
+		{
+			const bool bOver = ContentionBuildingHud::IsOverCapacity(Inside, Capacity);
+			DrawTextPx(CountText, X, MidY - CountSize.Y * 0.5f, TextPx, bOver ? Lin(HudSettings->EngageColour) : White);
+			X += CountSize.X + Gap;
+		}
+		if (Holed > 0)
+		{
+			DrawDiamond(FBox2D(FVector2D(X, MidY - Hole * 0.5f), FVector2D(X + Hole, MidY + Hole * 0.5f)), HoleFill, HoleLine, Stroke);
+		}
+	}
+}
+
+void AContentionHUD::DrawBuildingOverlay()
+{
+	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	const simcore::LoadedMap* Map = Sim && Sim->IsRunning() ? Sim->GetMap() : nullptr;
+	if (!Map || !Sim->GetSim())
+	{
+		return;
+	}
+	const simcore::World& World = *Sim->GetSim();
+	for (uint32 B = 0; B < World.buildingCount() && B < Map->buildings.size(); ++B)
+	{
+		FVector Roof;
+		if (!RoofPoint(*Sim, B, OverlayHeightM, Roof))
+		{
+			continue;
+		}
+		const int32 State = World.buildingState(B);
+		const FString Line = ContentionBuildingHud::DebugLine(B, FString(UTF8_TO_TCHAR(Map->buildings[B].kind.c_str())),
+			World.buildingDamage(B), World.buildingStructure(B), State);
+		// Dim while untouched, then the badge's colours: yellow, orange, red; a ruin grey.
+		const FLinearColor Colour = State == 0 ? Dim
+			: State >= ContentionBuildingHud::RuinState ? FLinearColor(0.6f, 0.6f, 0.6f)
+			: State >= 3 ? FLinearColor(1.f, 0.3f, 0.25f)
+			: State == 2 ? FLinearColor(1.f, 0.55f, 0.15f)
+					     : FLinearColor(1.f, 0.85f, 0.3f);
+		DrawWorldText(Line, Roof, Colour);
+	}
+}

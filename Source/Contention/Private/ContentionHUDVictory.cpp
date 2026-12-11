@@ -11,6 +11,7 @@
 #include "CanvasTypes.h"
 #include "ContentionBreach.h"
 #include "ContentionCoords.h"
+#include "ContentionBuildingHud.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapMesh.h"
@@ -160,6 +161,7 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 			TakeBreachEvent(Sim, E, Now);
 		}
 	}
+	TakeCollapseNews(Sim, Now);
 	const simcore::VictoryConfig* V = World.victory();
 	if (!V)
 	{
@@ -191,6 +193,27 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 			? CapturedToast(PointName(*V, E.point), bOurs)
 			: NeutralisedToast(PointName(*V, E.point), bOurs);
 		PushFeedLine(Toasts, {T.Text, T.bGoodForUs ? OwnColour : EnemyColour, Now}, HudSettings->MaxToasts);
+	}
+}
+
+void AContentionHUD::TakeCollapseNews(UContentionSimSubsystem& Sim, float Now)
+{
+	const simcore::LoadedMap* Map = Sim.GetMap();
+	for (const ContentionBuildingHud::FCollapseNews& News : Sim.ConsumeCollapseNews())
+	{
+		if (!Map || News.Building >= Map->buildings.size())
+		{
+			continue;
+		}
+		const FString Name = UTF8_TO_TCHAR(Map->buildings[News.Building].id.c_str());
+		PushFeedLine(Toasts, {ContentionBuildingHud::CollapsedText(Name), Lin(HudSettings->SuppressedColour), Now},
+			HudSettings->MaxToasts);
+		for (const TPair<uint32, int32>& Loss : News.Lost)
+		{
+			const FString Squad = Names.IsValidIndex(static_cast<int32>(Loss.Key)) ? Names[Loss.Key].Name : FString(TEXT("Squad"));
+			PushFeedLine(Toasts, {ContentionBuildingHud::CollapseLossText(Squad, Loss.Value), Lin(HudSettings->EngageColour), Now},
+				HudSettings->MaxToasts);
+		}
 	}
 }
 

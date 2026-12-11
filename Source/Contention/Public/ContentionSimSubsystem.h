@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ContentionBuildingHud.h"
 #include "ContentionFog.h"
 #include "ContentionOverlay.h"
 #include "Templates/UniquePtr.h"
@@ -85,6 +86,9 @@ public:
 	// CrewBailed: #151) stepped since the last call, in order. One reader: the HUD (#129). Kept apart from
 	// ConsumeEvents so neither reader steals the other's events.
 	TArray<simcore::CombatEvent> ConsumeMatchEvents();
+	// Building collapses (buildings.md 19.11) stepped since the last call, in order: each building that reached state 3 or
+	// 4 while an own squad was garrisoned in it, with the own men its collapse killed. One reader: the HUD's feed.
+	TArray<ContentionBuildingHud::FCollapseNews> ConsumeCollapseNews();
 
 	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
 	// presentation stops play). Always false without a victory block.
@@ -115,6 +119,11 @@ public:
 private:
 	void LogMatchEnd() const;
 	void AddMatchEvent(const simcore::CombatEvent& E);
+	// After a step: queue the collapse news for the step's BuildingDamaged events. OwnGarrisonBefore (one flag per
+	// building) says where an own squad was garrisoned before the step (a ruin's squads are out by the time it ends);
+	// PrevPositions says where each man stood. A collapse kill is a Kill of an own man with no Hit on him in the same
+	// step, standing in the building that fell.
+	void TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore);
 	static constexpr int32 MaxPendingMatchEvents = 64;
 
 	TUniquePtr<simcore::DataLoadResult> Data;
@@ -130,6 +139,7 @@ private:
 	TArray<bool> PendingShooterSeen; // parallel to PendingEvents
 	TArray<simcore::Tick> PendingEventTicks; // parallel to PendingEvents
 	TArray<simcore::CombatEvent> PendingMatchEvents;
+	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;
 	uint32 PointsCaptured = 0; // counted over the run for the match-end log line (as simcli's)

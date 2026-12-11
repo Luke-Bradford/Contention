@@ -132,7 +132,16 @@ private:
 	void TakeVehicleEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
 	// A Breached event (#450): "<squad>: breach blown" for ours, "Wall breached" for an enemy one the player saw.
 	void TakeBreachEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
+	// A building collapsing under an own garrison (buildings.md 19.11): "<building> collapsed" (yellow) and, for each own
+	// squad that lost men to it, "<squad> lost N men in the collapse" (red). The subsystem finds them in the step.
+	void TakeCollapseNews(UContentionSimSubsystem& Sim, float Now);
 	void DrawBanner(const simcore::World& World);
+	// The building badge over each roof (buildings.md 13 and 19.11), ContentionHUDBuildings.cpp: damage pips for states 1
+	// to 3, the count of an own garrison against its current capacity (red when over), a mark for a holed face. A ruin has
+	// none. Under the squad icons.
+	void DrawBuildingBadges(const UContentionSimSubsystem& Sim);
+	// The debug overlay's line per building (ContentionOverlay::Buildings): index, kind, D, SP and state.
+	void DrawBuildingOverlay();
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
 	// with its name to the right if bName. Returns the box it covers.
 	FBox2D DrawPointChip(const simcore::World& World, uint32 Point, FVector2D Centre, bool bName);
