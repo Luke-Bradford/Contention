@@ -561,6 +561,65 @@ struct DestructionRules {
     }
 };
 
+// data/constructions.json (docs/design/construction.md 3, #712): what each building wall is made of, as far
+// as the rules go. The art keys of the file (materials, roofs, floors, openings, thickness, steps) are not
+// read here. The file is optional: tables without it play exactly as before (5.5).
+// The columns of a wall's points_pct, by weapon group (5.3): a struck bullet round, a struck shaped-charge
+// round (a weapon of kind atgm), an HE impact, and the blast of breach.weapon. Stored order; append only.
+enum class WallGroup : std::uint8_t { Bullet = 0, Shaped = 1, Blast = 2, Charge = 3 };
+inline constexpr std::size_t kWallGroupCount = 4;
+inline constexpr std::uint32_t kNoWall = UINT32_MAX; // 'no wall': no construction applies
+
+struct WallRule {
+    std::string id;
+    bool hasSim = false; // the wall has a `sim` block; a wall a building reads must have one
+    Scalar blockChance = 0;
+    std::int32_t stopsPen = 0;
+    std::array<std::int32_t, kWallGroupCount>
+        pointsPct{}; // by WallGroup; 100 = the matrix points as they are
+};
+
+// What a map building's `construction` key says (walls, upper_walls, upper_from_m), as written: ids, not
+// yet checked against the table. The art keys are ignored.
+struct MapConstruction {
+    std::string walls;
+    std::optional<std::string> upperWalls;
+    std::optional<Scalar> upperFromM;
+    // Empty when the key was well formed. Otherwise the first thing wrong with it, as resolveConstruction's
+    // error ("construction.upper_from_m: ..."): the map loader keeps a malformed key instead of dropping it,
+    // so a World given the table refuses the map (resolveConstruction fails on it).
+    std::string malformed;
+};
+
+// A building's construction resolved against the table: wall indices (into ConstructionRules::walls).
+struct ConstructionSpec {
+    std::uint32_t walls = 0;
+    std::optional<std::uint32_t> upperWalls;
+    Scalar upperFromM = 0; // the course change height; meaningful with upperWalls
+    friend bool operator==(const ConstructionSpec&, const ConstructionSpec&) = default;
+};
+
+struct ConstructionRules {
+    Scalar aimHeightM = 1;       // the height above his floor at which a garrisoned man fires (5.1)
+    std::vector<WallRule> walls; // file order
+    std::vector<std::pair<std::string, ConstructionSpec>> defaults; // by building kind; file order
+
+    std::optional<std::uint32_t> wallIndex(std::string_view id) const;
+    const ConstructionSpec* defaultFor(std::string_view kind) const;
+    // 5.1 wallAt(b, h): the course of `spec` at height h m above the ground (the wall's index).
+    static std::uint32_t wallAt(const ConstructionSpec& spec, Scalar heightM) {
+        return spec.upperWalls && heightM >= spec.upperFromM ? *spec.upperWalls : spec.walls;
+    }
+};
+
+// Resolves one building: its map key (nullptr = absent: defaults[kind]) against `rules`. On failure returns
+// false and sets `error` to "<key>: <message>" (the key as it is in the map file's construction object, e.g.
+// "construction.walls", or "construction" for a kind missing from defaults); callers prefix the file and
+// building. 5.5: an unknown wall, a wall without `sim`, upper_walls without upper_from_m, a kind with no
+// defaults entry.
+bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, const MapConstruction* key,
+                         ConstructionSpec& out, std::string& error);
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -663,6 +722,9 @@ struct DataTables {
     // From formations.csv (#104). loadDataDirectory() always fills it. A World whose tables have none (tables
     // built by hand, or no data at all) uses WorldConfig's fallback formation numbers (#469).
     std::optional<FormationTable> formations;
+    // From constructions.json (#712, construction.md 3). Optional: loadDataDirectory() fills it when the file
+    // exists. Absent = every building plays as before (5.5).
+    std::optional<ConstructionRules> constructions;
 
     std::optional<std::uint32_t> weaponIndex(std::string_view id) const;
     std::optional<std::uint32_t> unitIndex(std::string_view id) const;
@@ -715,6 +777,12 @@ void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out);
 // destruction.md 3.2 (#612): once weapons.csv and combat_rules.json are loaded, every weapon that is not
 // surface-to-air has a matrix row and every matrix row is a weapon. loadDataDirectory() runs it.
 void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out);
+// constructions.json (construction.md 3, #712): aim_height_m, each wall's `sim` block (block_chance,
+// stops_pen, points_pct.{bullet, shaped, blast, charge}) and `defaults` by building kind. A wall without
+// `sim` is kept (hasSim false); a default must name a wall with one, and upper_walls comes with
+// upper_from_m. Everything else (the art keys) is not read. Sets DataTables::constructions only when the
+// whole file is good.
+void parseConstructionsJson(std::string_view text, std::string_view fileLabel, DataLoadResult& out);
 
 // Enum spellings used by the data and map files ("open", "road", ...; "hedge", "wall", ..., "vehicle",
 // "fence"). nullopt if unknown. Feature::None has no spelling.

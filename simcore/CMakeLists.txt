@@ -104,6 +104,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_garrison.cpp
         tests/test_transport.cpp
         tests/test_building_damage.cpp
+        tests/test_construction.cpp
         tests/test_vehicle.cpp
         tests/test_vehicle_damage.cpp
         tests/test_vpath.cpp

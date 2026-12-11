@@ -330,7 +330,9 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
     // destruction.md 3.3: the building takes matrix[W].building, and the face nearest I gets the same (8.1).
     if (damageOn())
         if (const std::optional<std::uint32_t> b = buildingAt(atCell))
-            addBuildingDamage(*b, buildingPointsOf(weapon), firer, weapon, nearestFace(buildings_[*b], at));
+            addBuildingDamage(
+                *b, buildingPointsOf(weapon, slotWallOf(*b, 0), impactGroup(weapon)), // 5.3: structure wall
+                firer, weapon, nearestFace(buildings_[*b], at));
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
         if (hp_[j] <= 0 || aboard(j)) continue; // transport.md 6: a passenger is never hit or suppressed
         const ClassSight& cs = rules_->classSight(classOf(j));

@@ -153,6 +153,13 @@ struct WorldTestAccess {
         w.bldFace_[b][f] = std::min(w.bldFace_[b][f] + points, w.rules_->destruction.maxPoints);
     }
     static void setFallenHalf(World& w, std::uint32_t b, std::uint8_t half) { w.bldFallen_[b] = half; }
+    // D(b) and every face of b back to 0, holed flags too (the state does not move below state 1's
+    // threshold): a tally of the points one step adds.
+    static void clearBuildingDamage(World& w, std::uint32_t b) {
+        w.bldDamage_[b] = 0;
+        std::fill(w.bldFace_[b].begin(), w.bldFace_[b].end(), 0);
+        std::fill(w.bldFaceHoled_[b].begin(), w.bldFaceHoled_[b].end(), 0);
+    }
     // A struck round of `weapon` on garrisoned man `target` from `shooter`'s position (the hit roll passes
     // and the block roll strikes: p 1, block_chance 1; block_pen 99 so the round stops and nobody is hurt),
     // through World::resolveShot. Called between steps; the points count in the next damage step.
