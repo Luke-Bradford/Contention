@@ -1,8 +1,10 @@
 #include "ContentionMapView.h"
 
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ContentionBuildingModel.h"
 #include "ContentionRuinKit.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
@@ -34,6 +36,9 @@ constexpr float ZoneLineHeightCm = 40.f;
 
 // Contention.RuinKit 0: damaged buildings are drawn with the procedural ruin instead of the ruin kit (#633), for a before and
 // after and for frame-time comparisons; it applies to the next redraw of a building.
+TAutoConsoleVariable<int32> CVarBuildingModels(TEXT("Contention.BuildingModels"), 1,
+	TEXT("1: map 01's intact buildings are drawn from the run-20 models when imported (#683); 0: the procedural buildings (before and after shots)."),
+	ECVF_Default);
 TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 	TEXT("1 draws building damage with the ruin kit (setup_ruins.py), 0 with the procedural ruin"));
 
@@ -296,6 +301,7 @@ void AContentionMapView::BuildBuildings()
 	const simcore::World* SimWorld = Sim->GetSim();
 	BuildingDraws.Reset();
 	BuildingMeshes.Reset();
+	BuildingModelsSeen = CVarBuildingModels.GetValueOnGameThread();
 	TMap<FString, int32> LookCount; // index among buildings of the same look: neighbours differ in colour
 	for (const simcore::MapBuilding& B : Map.buildings)
 	{
@@ -343,7 +349,58 @@ void AContentionMapView::BuildBuildings()
 
 const ContentionBuildingMesh::FBuildingSpec* AContentionMapView::GetBuildingSpec(int32 Index) const
 {
-	return BuildingDraws.IsValidIndex(Index) && BuildingMeshes[Index] ? &BuildingDraws[Index].Spec : nullptr;
+	return BuildingDraws.IsValidIndex(Index) && (BuildingMeshes[Index] || BuildingDraws[Index].Model.IsValid()) ? &BuildingDraws[Index].Spec : nullptr;
+}
+
+UStaticMeshComponent* AContentionMapView::GetBuildingModel(int32 Index) const
+{
+	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Model.Get() : nullptr;
+}
+
+UStaticMesh* AContentionMapView::BuildingModel(const FString& Id)
+{
+	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Id))
+	{
+		return *Found;
+	}
+	if (BuildingModelsTried.Contains(Id))
+	{
+		return nullptr;
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Mesh)
+	{
+		BuildingModelsTried.Add(Id);
+		return nullptr;
+	}
+	BuildingModels.Add(Id, Mesh);
+	return Mesh;
+}
+
+bool AContentionMapView::DrawBuildingModel(int32 Index)
+{
+	FBuildingDraw& Draw = BuildingDraws[Index];
+	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id);
+	if (!Mesh)
+	{
+		return false;
+	}
+	if (!ContentionBuildingModel::FitsPolygon(Draw.Spec.Polygon, Mesh->GetBoundingBox()))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: the model of %s does not fit its polygon (the map changed since the model was made); drawing the procedural building"), *Draw.Spec.Id);
+		return false;
+	}
+	// Stands on the lowest ground under the footprint, sunk a little so a slope shows no gap under the plinth.
+	const float GroundM = Draw.Spec.BaseM - 0.1f;
+	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this,
+		MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("BuildingModel_%s"), *Draw.Spec.Id))); // a redraw must not reuse the name of the component being destroyed
+	Component->SetStaticMesh(Mesh);
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
+	Component->SetupAttachment(RootComponent);
+	Component->SetWorldTransform(ContentionBuildingModel::PlacementFor(Draw.Spec.Polygon, GroundM));
+	Component->RegisterComponent();
+	Draw.Model = Component;
+	return true;
 }
 
 int32 AContentionMapView::GetBuildingStateDrawn(int32 Index) const
@@ -362,6 +419,11 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		BuildingMeshes[Index] = nullptr;
 	}
 	Draw.Drawn = State;
+	if (UStaticMeshComponent* OldModel = Draw.Model.Get())
+	{
+		OldModel->DestroyComponent();
+	}
+	Draw.Model.Reset();
 	const simcore::DataTables& Data = *GetWorld()->GetSubsystem<UContentionSimSubsystem>()->GetData();
 	ContentionBuildingMesh::FBuildingSpec& Spec = Draw.Spec;
 	Spec.State = State;
@@ -389,6 +451,20 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		{
 			Spec.bKitRuin = true;
 			Spec.KitBodyM = State >= ContentionBuildingMesh::StateStructural ? ContentionRuinKit::PlanRuin(Spec, Family).BodyM : 0.f;
+		}
+		// The run-20 model (#683) is the building at state 0, and at state 1 (light damage: the kit's soot and debris on its
+		// walls, no torn shell) when the kit is imported. States 2 to 4 are drawn by the procedural shell and the ruin kit; the
+		// model has no torn variant. A face damaged on its own (FaceState) also falls back to the shell.
+		const bool bModelState = State == ContentionBuildingMesh::StateIntact || (State == ContentionBuildingMesh::StateLight && Spec.bKitRuin);
+		if (bModelState && Spec.FaceState.IsEmpty() && CVarBuildingModels.GetValueOnGameThread() != 0 && DrawBuildingModel(Index))
+		{
+			if (State == ContentionBuildingMesh::StateLight)
+			{
+				DrawRuinKit(Index, {}); // decals and debris only: the model has no roof holes
+			}
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): run-20 model"), *Spec.Id, *Spec.Look, Spec.Floors, State);
+			DrawSections(Index);
+			return;
 		}
 		ContentionBuildingMesh::FBuildingResult Built;
 		if (!ContentionBuildingMesh::BuildBuilding(Spec, Built))
@@ -655,6 +731,9 @@ void AContentionMapView::SyncBuildings()
 	{
 		return;
 	}
+	const int32 ModelsNow = CVarBuildingModels.GetValueOnGameThread();
+	const bool bModelsChanged = ModelsNow != BuildingModelsSeen; // look-dev switch (before and after shots)
+	BuildingModelsSeen = ModelsNow;
 	for (int32 I = 0; I < BuildingDraws.Num(); ++I)
 	{
 		if (BuildingDraws[I].Spec.Polygon.Num() < 3)
@@ -668,7 +747,7 @@ void AContentionMapView::SyncBuildings()
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
 		FaceStatesFor(I, State, FaceScratch);
-		if (State != BuildingDraws[I].Drawn || FaceScratch != BuildingDraws[I].Spec.FaceState)
+		if (State != BuildingDraws[I].Drawn || (bModelsChanged && State == ContentionBuildingMesh::StateIntact) || FaceScratch != BuildingDraws[I].Spec.FaceState)
 		{
 			DrawBuilding(I, State);
 		}

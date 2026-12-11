@@ -1,0 +1,111 @@
+#include "Algo/Reverse.h"
+#include "ContentionBuildingModel.h"
+
+#include "ContentionCoords.h"
+#include "Engine/StaticMesh.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
+#if WITH_EDITOR
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+#endif
+#include "simcore/data.h"
+#include "simcore/map.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+// Run: UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.BuildingModel;Quit" -unattended
+// -nullrhi -nosplash -log
+// The run-20 building models (#683): the pure placement rules, and (when tools/unreal/setup_buildings_r20.py has imported the
+// models; skipped otherwise) that every model stands on its map polygon: each polygon corner has a model vertex at ground
+// level within 0.2 m of where the placement puts it, so centroid, yaw and mirroring are all checked.
+
+using namespace ContentionBuildingModel;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingModelRulesTest, "Contention.BuildingModel.Rules",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingModelRulesTest::RunTest(const FString&)
+{
+	// An L: a 2 x 1 box (centroid 1, .5) and a 1 x 1 box (.5, 1.5) -> (5/6, 5/6), either winding.
+	TArray<FVector2f> L = {{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}};
+	const FVector2f C = PolygonCentroid(L);
+	TestTrue(TEXT("L centroid"), FMath::IsNearlyEqual(C.X, 5.f / 6.f, 1e-5f) && FMath::IsNearlyEqual(C.Y, 5.f / 6.f, 1e-5f));
+	Algo::Reverse(L);
+	TestTrue(TEXT("same centroid, other winding"), PolygonCentroid(L).Equals(C, 1e-5f));
+
+	const FTransform T = PlacementFor(L, 2.f);
+	TestTrue(TEXT("placed at the centroid, north is -Y, ground height in cm"),
+		T.GetLocation().Equals(FVector(C.X * 100.f, -C.Y * 100.f, 200.f), 0.01));
+
+	// A 16 x 8 m footprint centred on its centroid: a model with eaves 0.6 m past it fits; a 12 m wide one, or one 5 m too big, does not.
+	const TArray<FVector2f> Box = {{0, 0}, {16, 0}, {16, 8}, {0, 8}};
+	auto Bounds = [](float HalfE, float HalfN) { return FBox(FVector(-HalfE * 100.f, -HalfN * 100.f, 0.f), FVector(HalfE * 100.f, HalfN * 100.f, 900.f)); };
+	TestTrue(TEXT("eaves past the footprint fit"), FitsPolygon(Box, Bounds(8.6f, 4.6f)));
+	TestFalse(TEXT("a model narrower than the polygon does not"), FitsPolygon(Box, Bounds(6.f, 4.f)));
+	TestFalse(TEXT("a model far larger does not"), FitsPolygon(Box, Bounds(13.f, 4.f)));
+	TestFalse(TEXT("an empty box does not"), FitsPolygon(Box, FBox(ForceInit)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionBuildingModelMap01Test, "Contention.BuildingModel.Map01",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionBuildingModelMap01Test::RunTest(const FString&)
+{
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	const simcore::MapLoadResult Map = simcore::loadMapFile(
+		TCHAR_TO_UTF8(*FPaths::Combine(DataDir, TEXT("maps"), TEXT("greybox_01"), TEXT("map.json"))), Data.tables.terrain);
+	if (!TestTrue(TEXT("data and map load"), Data.ok() && Map.ok()))
+	{
+		return false;
+	}
+	int32 Checked = 0;
+	for (const simcore::MapBuilding& B : Map.map->buildings)
+	{
+		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath(Id), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (!Mesh)
+		{
+			continue; // not imported on this machine
+		}
+		TArray<FVector2f> Polygon;
+		for (const simcore::MapPoint& P : B.polygon)
+		{
+			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
+		}
+		TestTrue(*FString::Printf(TEXT("%s fits its polygon"), *Id), FitsPolygon(Polygon, Mesh->GetBoundingBox()));
+		TestTrue(*FString::Printf(TEXT("%s is a Nanite mesh with 3 authored LODs"), *Id), Mesh->IsNaniteEnabled() && Mesh->GetNumSourceModels() == 3);
+#if WITH_EDITOR
+		const FMeshDescription* Description = Mesh->GetMeshDescription(0);
+		if (!TestNotNull(*FString::Printf(TEXT("%s has a LOD 0 mesh description"), *Id), Description))
+		{
+			continue;
+		}
+		const FStaticMeshConstAttributes Attributes(*Description);
+		const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		const FVector2f Centre = PolygonCentroid(Polygon);
+		for (int32 I = 0; I < Polygon.Num(); ++I)
+		{
+			const FVector2f Want = Polygon[I] - Centre;
+			float Best = TNumericLimits<float>::Max();
+			for (const FVertexID V : Description->Vertices().GetElementIDs())
+			{
+				const FVector3f P = Positions[V];
+				if (P.Z > 50.f) // the ground ring only (cm)
+				{
+					continue;
+				}
+				Best = FMath::Min(Best, FVector2f::Distance(MeshToSimLocal(FVector(P)), Want));
+			}
+			TestTrue(*FString::Printf(TEXT("%s corner %d within 0.2 m (nearest %.3f m)"), *Id, I, Best), Best <= 0.2f);
+		}
+#endif
+		++Checked;
+	}
+	AddInfo(FString::Printf(TEXT("%d of %d buildings have an imported model"), Checked, static_cast<int32>(Map.map->buildings.size())));
+	return true;
+}
+
+#endif

@@ -16,6 +16,7 @@ class UInstancedStaticMeshComponent;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 class UStaticMesh;
+class UStaticMeshComponent;
 
 // Draws the map the sim is running on as a grey box (#91, docs/design/maps.md "Drawing it"):
 // - ground: the sim's grid, coloured by terrain class at each cell's height (ContentionMapMesh::BuildGround);
@@ -54,6 +55,8 @@ public:
 	// Building damage (#297): the state building `Index` (sim index) is drawn in, -1 if it is not drawn; and its spec.
 	int32 GetBuildingStateDrawn(int32 Index) const;
 	const ContentionBuildingMesh::FBuildingSpec* GetBuildingSpec(int32 Index) const;
+	// The run-20 model standing for building `Index` (#683: drawn at the intact state when imported and fitting), else null.
+	UStaticMeshComponent* GetBuildingModel(int32 Index) const;
 	// Look-dev (Contention.BuildingState): draw building `Index` in `State` whatever the sim says; a negative state ends it.
 	void ForceBuildingState(int32 Index, int32 State);
 	// Look-dev (Contention.TreeState): draw lone tree `Index` (sim index) in `State` (0..3) falling toward `Dir` (0..7) whatever
@@ -142,6 +145,7 @@ private:
 		ContentionBuildingMesh::FBuildingSpec Spec; // polygon, floors, look: all but the state, which DrawBuilding sets
 		FString Kind;                               // the map's building kind, for the grey box's colour
 		int32 Drawn = -1;                           // the state the mesh shows
+		TWeakObjectPtr<UStaticMeshComponent> Model; // the run-20 model drawn instead of the procedural mesh at state 0 (#683)
 		TArray<TWeakObjectPtr<UActorComponent>> KitParts; // the ruin kit's instanced pieces and decals (DrawRuinKit)
 		// Destruction B (#616): the sections the war has marked, and what is drawn for them in the drawn state.
 		ContentionDestructionFx::FSectionMarks Marks;
@@ -178,6 +182,11 @@ private:
 	UPROPERTY() TMap<FName, TObjectPtr<UMaterialInterface>> RuinDecals;
 	TSet<FName> RuinDecalsTried;
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
+	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
+	TSet<FString> BuildingModelsTried;
+	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
+	UStaticMesh* BuildingModel(const FString& Id);
+	bool DrawBuildingModel(int32 Index); // the model at the intact state; false (nothing drawn) when not imported or not fitting the polygon
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainDrawMaterial; // TerrainMaterial with the baked ground mask (#665)

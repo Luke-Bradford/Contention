@@ -22,6 +22,12 @@ public class Contention : ModuleRules
 		// Map grey box (#91): procedural ground and buildings, polygon triangulation, factions.json colours.
 		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "GeometryCore", "Json" });
 
+		// The run-20 building models' tests read the imported meshes' source vertices (#683): editor only.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });
+		}
+
 		string SimcoreRoot = Path.GetFullPath(Path.Combine(ModuleDirectory, "..", "..", "simcore"));
 		string SimcoreInclude = Path.Combine(SimcoreRoot, "include");
 		string SimcoreSrc = Path.Combine(SimcoreRoot, "src");
