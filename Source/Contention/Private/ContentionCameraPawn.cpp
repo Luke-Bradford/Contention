@@ -657,7 +657,7 @@ FAutoConsoleCommandWithWorldAndArgs CameraMatchCommand(TEXT("Contention.CameraMa
 			const TArray<TSharedPtr<FJsonValue>>* Sim = nullptr;
 			double Z = 0, Pitch = 0, Yaw = 0, Fov = 0;
 			if (!FFileHelper::LoadFileToString(Text, *Args[1]) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()
-				|| !Root->TryGetArrayField(TEXT("eye_sim_m"), Sim) || Sim->Num() != 2 || !Root->TryGetNumberField(TEXT("eye_z_m"), Z)
+				|| !Root->TryGetArrayField(TEXT("eye_sim_m"), Sim) || Sim->Num() != 2 || (*Sim)[0]->Type != EJson::Number || (*Sim)[1]->Type != EJson::Number || !Root->TryGetNumberField(TEXT("eye_z_m"), Z)
 				|| !Root->TryGetNumberField(TEXT("pitch_deg"), Pitch) || !Root->TryGetNumberField(TEXT("yaw_deg"), Yaw)
 				|| !Root->TryGetNumberField(TEXT("fov_h_deg"), Fov))
 			{

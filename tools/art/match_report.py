@@ -221,13 +221,18 @@ def build_report(target: np.ndarray, game: np.ndarray, ids: np.ndarray, register
             status = "not in scene"
         elif m["game_px"] < MIN_VISIBLE_PX:
             status = "not visible"
+        elif m["offset"] is None:
+            status = "off"      # the registered outline is wholly outside the frame: nothing to compare with
         else:
             status = "ok" if (m["offset"] <= tol["offset"] and m["iou"] >= tol["iou"]) else "off"
         per_object.append({"id": o["id"], "class": o["class"], "tier": o["tier"], "tolerance": tol, "status": status, **m})
 
     present = [r for r in per_object if r["status"] in ("ok", "off")]
-    worst = sorted(present, key=lambda r: max(r["offset"] / r["tolerance"]["offset"], r["tolerance"]["iou"] / max(r["iou"], 1e-9)),
-                   reverse=True)[:10]
+    def badness(r):
+        if r["offset"] is None:     # an outline wholly off the frame: worse than any measured miss
+            return float("inf")
+        return max(r["offset"] / r["tolerance"]["offset"], r["tolerance"]["iou"] / max(r["iou"], 1e-9))
+    worst = sorted(present, key=badness, reverse=True)[:10]
 
     # Objects in the id capture that the register does not know: an extra scene id, or an unknown colour.
     registered = {o["id"] for o in objects}
@@ -239,11 +244,15 @@ def build_report(target: np.ndarray, game: np.ndarray, ids: np.ndarray, register
         known |= id_mask(ids, scene_ids[k])
     unknown = np.any(ids > ID_TOLERANCE, axis=-1) & ~known
     unregistered = []
-    if unknown.mean() >= UNREGISTERED_MIN_SHARE:
+    if unknown.any():
         cols, counts = np.unique(ids[unknown].reshape(-1, 3), axis=0, return_counts=True)
         for c, n in sorted(zip(cols.tolist(), counts.tolist()), key=lambda cn: -cn[1])[:10]:
-            if n / (h * w) >= UNREGISTERED_MIN_SHARE:
-                unregistered.append({"colour": c, "share": n / (h * w)})
+            if n / (h * w) < UNREGISTERED_MIN_SHARE:
+                continue
+            # Edge blends of two objects are lines of in-between colours: only a colour that holds regions of its own counts.
+            solid = int(id_mask(ids, c, tol=0).sum())
+            if solid / (h * w) >= UNREGISTERED_MIN_SHARE:
+                unregistered.append({"colour": c, "share": solid / (h * w)})
 
     # Bands: brightness and land-use coverage per depth tier.
     lum_t, lum_g = luminance(target), luminance(game)

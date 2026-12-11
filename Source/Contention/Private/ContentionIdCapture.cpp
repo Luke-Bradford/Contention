@@ -18,6 +18,7 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
@@ -46,6 +47,7 @@ struct FSavedComponent
 {
 	TWeakObjectPtr<UMeshComponent> Component;
 	TArray<TObjectPtr<UMaterialInterface>> Materials;
+	bool bWasHidden = false;
 };
 
 struct FIdCaptureState
@@ -54,6 +56,7 @@ struct FIdCaptureState
 	TArray<FSavedComponent> Painted;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> Hidden;
 	int32 Antialiasing = 0;
+	TMap<FString, bool> ShowFlagWasOn; // the viewport's flags before the capture
 	bool bOn = false;
 };
 FIdCaptureState GIdCapture;
@@ -87,6 +90,7 @@ void Undo(UWorld* World)
 			{
 				Mesh->SetMaterial(Slot, Saved.Materials[Slot]);
 			}
+			Mesh->SetHiddenInGame(Saved.bWasHidden);
 		}
 	}
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Hidden : GIdCapture.Hidden)
@@ -100,7 +104,8 @@ void Undo(UWorld* World)
 	{
 		for (const TCHAR* Flag : ShowFlags)
 		{
-			GEngine->Exec(World, *FString::Printf(TEXT("showflag.%s 1"), Flag));
+			const bool* WasOn = GIdCapture.ShowFlagWasOn.Find(Flag);
+			GEngine->Exec(World, *FString::Printf(TEXT("showflag.%s %d"), Flag, (!WasOn || *WasOn) ? 1 : 0));
 		}
 		GEngine->Exec(World, *FString::Printf(TEXT("r.AntiAliasingMethod %d"), GIdCapture.Antialiasing));
 	}
@@ -163,6 +168,7 @@ void Apply(UWorld* World, const FString& RegisterPath, const FString& IdsPath)
 			{
 				FSavedComponent Saved;
 				Saved.Component = Mesh;
+				Saved.bWasHidden = Mesh->bHiddenInGame;
 				for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
 				{
 					Saved.Materials.Add(Mesh->GetMaterial(Slot));
@@ -200,8 +206,11 @@ void Apply(UWorld* World, const FString& RegisterPath, const FString& IdsPath)
 	}
 	if (GEngine)
 	{
+		const FEngineShowFlags* Flags = World->GetGameViewport() ? &World->GetGameViewport()->EngineShowFlags : nullptr;
 		for (const TCHAR* Flag : ShowFlags)
 		{
+			const int32 Index = FEngineShowFlags::FindIndexByName(Flag);
+			GIdCapture.ShowFlagWasOn.Add(Flag, !Flags || Index == INDEX_NONE || Flags->GetSingleFlag(Index));
 			GEngine->Exec(World, *FString::Printf(TEXT("showflag.%s 0"), Flag));
 		}
 		GEngine->Exec(World, TEXT("r.AntiAliasingMethod 0"));

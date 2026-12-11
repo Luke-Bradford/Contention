@@ -98,7 +98,10 @@ function Invoke-ContentionCapture {
     if (-not [double]::IsNaN($ExposureEv)) { $pre += ("1.2=Contention.ExposureLock {0}" -f $ExposureEv.ToString([cultureinfo]::InvariantCulture)) }
     if ($MatchCamera -ne "") {
         if (-not (Test-Path $MatchCamera)) { throw "capture '$Name': -MatchCamera file $MatchCamera does not exist" }
-        $pre += "1.4=Contention.CameraMatch file $((Resolve-Path $MatchCamera).Path -replace '\\', '/')"
+        $resolved = (Resolve-Path $MatchCamera).Path
+        # The resolved path is what reaches the game (a relative one can resolve into a folder with a space): checked again.
+        if ($resolved -notmatch '^[A-Za-z0-9_:/\\.\-]+$') { throw "capture '$Name': -MatchCamera resolves to '$resolved', which has a space or another character that cannot go on the game's command line" }
+        $pre += "1.4=Contention.CameraMatch file $($resolved -replace '\\', '/')"
     }
     if (($pre.Count -gt 0) -and $shotTimes.Count -gt 0 -and (($shotTimes | Measure-Object -Minimum).Minimum -lt 4.0)) {
         throw "capture '$Name': a light, exposure or match-camera flag is set and a shot is before 4 s (the settings need warm-up frames: shoot at 6 s or later)"
@@ -131,8 +134,10 @@ function Invoke-ContentionCapture {
         if (-not (Test-Path $IdRegister)) { throw "capture '$Name': -IdRegister file $IdRegister does not exist" }
         $times = @($Schedule | ForEach-Object { [double]($_ -split '=', 2)[0] })
         $last = ($times | Measure-Object -Maximum).Maximum
+        $resolvedRegister = (Resolve-Path $IdRegister).Path
+        if ($resolvedRegister -notmatch '^[A-Za-z0-9_:/\\.\-]+$') { throw "capture '$Name': -IdRegister resolves to '$resolvedRegister', which has a space or another character that cannot go on the game's command line" }
         $Schedule += ("{0}=Contention.IdCapture {1} {2}" -f ($last + 1.5).ToString([cultureinfo]::InvariantCulture),
-            ((Resolve-Path $IdRegister).Path -replace '\\', '/'), ((Join-Path $Out "ids.json") -replace '\\', '/'))
+            ($resolvedRegister -replace '\\', '/'), ((Join-Path $Out "ids.json") -replace '\\', '/'))
         $Schedule += ("{0}=Shot" -f ($last + 3.0).ToString([cultureinfo]::InvariantCulture))
         $ShotNames += "ids"
         $Seconds = [math]::Max($Seconds, [int][math]::Ceiling($last + 6.0))

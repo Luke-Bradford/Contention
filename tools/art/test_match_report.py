@@ -177,6 +177,21 @@ class Objects(unittest.TestCase):
         self.assertEqual(int(mr.id_mask(ids, mr.id_colour(1)).sum()), 0)
         self.assertEqual(int(mr.id_mask(ids, mr.id_colour(2)).sum()), 40 * 40)   # the whole 40 x 40 block survives
 
+    def test_outline_wholly_outside_the_frame(self):
+        reg = register()
+        reg["objects"][0]["outline"] = rect_outline(500, 500, 540, 520)     # the frame is 200 x 100
+        rep = mr.build_report(flat((9, 9, 9)), flat((9, 9, 9)), id_capture({"house": (0, 0), "roof": (0, 0), "wood": (0, 0)}), reg)
+        self.assertEqual(self.by_id(rep)["house"]["status"], "off")
+        self.assertFalse(rep["gate_pass"])
+        mr.format_report(rep)
+
+    def test_edge_blends_between_objects_are_not_unregistered(self):
+        ids = id_capture({"house": (0, 0), "roof": (0, 0), "wood": (0, 0)})
+        ids[:, 80] = (200, 200, 200)      # a one-pixel column of an unknown colour, 100 px: well over the share limit once repeated
+        ids[:, 81] = (190, 190, 190)
+        rep = mr.build_report(flat((9, 9, 9)), flat((9, 9, 9)), ids, register())
+        self.assertEqual(rep["unregistered_colours"], [])
+
     def test_register_errors(self):
         for bad in ({"objects": []}, {"objects": [{"id": "a", "class": "c", "tier": "near"}]},
                     {"objects": [{"id": "a", "class": "c", "tier": "huge", "outline": rect_outline(0, 0, 5, 5)}]},
