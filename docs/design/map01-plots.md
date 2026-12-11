@@ -7,6 +7,10 @@ Background and sources: `docs/research/39-village-plots.md`. Builds on the #667 
 (`map01-buildings.md`). The data is applied in a follow-up `role:sim` issue (§8): it moves map 01 numbers that
 tests in `simcore/tests` and `tools/data/test_validate.py` hard-code.*
 
+*Revised by `map01-village-density.md` (#696): boundaries, beds, outbuildings and trees of the village plots
+change there, and its T-DENS-1 replaces T-PLOT-1's counts once #698 lands the data. The tables below are the
+#682 layout.*
+
 Design aim: **from the game camera a village block reads as plots, not houses on grass, and the plots are
 ground the infantry fight over.** **Realistic:** the plot order (street fence and gate, front garden, yard,
 vegetable plot, fruit trees, back boundary), sizes and gate widths. **Fun first:** which boundaries are hedges
