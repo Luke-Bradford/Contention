@@ -1,19 +1,19 @@
 # TownEdge captures (#719): the match camera frame, the object-id capture from the same camera, and the game cameras at 40, 90 and 150 m
 # over the same site, through the quiet launcher (#461): off-screen, below-normal priority, one named shot list.
 #
-#   & tools/unreal/run_town_edge.ps1 -Out D:\build\719\r1 [-Camera tools/unreal/town_edge_camera.json] [-Sun 100000] [-SunPitch -28] [-SunYaw 165] [-Ev100 14.2]
+#   & tools/unreal/run_town_edge.ps1 -Out D:\build\719\r1 [-Camera tools/unreal/town_edge_camera.json] [-Sun 80000] [-SunPitch -36] [-SunYaw -125] [-Ev100 14.2] [-Sky 4.8] [-RigExtra "fog=0.012"]
 #
 # Shots: match (6 s), game camera 150 m, 90 m, 40 m over the square (11, 15, 19 s), then the match camera again for the id capture
-# (which the launcher appends: -IdRegister, flat id colours from the same eye). The light is the #705 low-sun rig with the sun preset's numbers
-# (photoreal-art light.md section 2: 100,000 lux, 28 degrees up, 0.7 degree source, EV100 14.2 fixed); the keys are the console's own.
+# (which the launcher appends: -IdRegister, flat id colours from the same eye). The light is the #705 low-sun rig: 80,000 lux at 36 degrees up from behind the camera's right (the target's lit faces and short shadows), 0.7 degree
+# source, sky 4.8, fog 0.012, EV100 14.2 fixed (pass 2 of #729; pass 1 used 100,000 lux, 28 degrees, yaw 165); the keys are the console's own.
 # Judging frames run at the High quality tier (-Scalability 2, light.md section 6).
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [string]$Register = "$PSScriptRoot\town_edge_plan.json",
-      [double]$Sun = 100000, [double]$SunPitch = -28, [double]$SunYaw = 165, [double]$Ev100 = 14.2, [double]$Angle = 0.7, [string[]]$Extra = @(),
+      [double]$Sun = 80000, [double]$SunPitch = -36, [double]$SunYaw = -125, [double]$Ev100 = 14.2, [double]$Angle = 0.7, [double]$Sky = 4.8, [string]$RigExtra = "fog=0.012", [string[]]$Extra = @(),
       [switch]$MatchOnly, [int]$Scalability = 2, [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
 $inv = [cultureinfo]::InvariantCulture
-$rig = "Contention.LightRig lowsun sun=$($Sun.ToString($inv)) pitch=$($SunPitch.ToString($inv)) yaw=$($SunYaw.ToString($inv)) ev=$($Ev100.ToString($inv)) angle=$($Angle.ToString($inv))"
+$rig = "Contention.LightRig lowsun sun=$($Sun.ToString($inv)) pitch=$($SunPitch.ToString($inv)) yaw=$($SunYaw.ToString($inv)) ev=$($Ev100.ToString($inv)) angle=$($Angle.ToString($inv)) sky=$($Sky.ToString($inv)) $RigExtra"
 $cam = ((Resolve-Path $Camera).Path) -replace '\\', '/'
 $s = @("1.0=$rig", "2=showhud")
 $names = @("match")

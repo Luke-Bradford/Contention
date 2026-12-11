@@ -80,7 +80,6 @@ ground("district_far_r", [[1150, 60], [1340, 60], [1340, 110], [1672, 112], [167
 ground("district_mid_r", [[1380, 112], [1672, 118], [1672, 262], [1560, 255], [1420, 235], [1380, 190]], "garden_roofs", cls="building")
 ground("garden_beds_r", [[1275, 740], [1672, 650], [1672, 941], [1280, 941], [1230, 860]], "garden")
 ground("plots_mid_l", [[640, 200], [780, 195], [820, 285], [700, 290], [650, 260]], "garden")
-ground("fields_far_l", [[0, 6], [900, 2], [900, 28], [560, 30], [0, 40]], "field")
 
 # --------------------------------------------------------------------------------------------------------------------
 # Buildings, near to far. base = three image points at ground level (left, front, right corner); the hidden back corner follows.
@@ -116,9 +115,9 @@ bld("shed_e", [[1488, 820], [1505, 800], [1520, 808], [1518, 838], [1490, 838]],
 # Church: a nave, the tower and the spire as three objects.
 bld("church_nave", [[1283, 330], [1335, 290], [1378, 275], [1441, 253], [1483, 304], [1482, 385], [1436, 408], [1378, 412], [1283, 405]],
     [[1279, 402], [1380, 412], [1483, 388]], 9.5, 14.5, "gable", "brick", [1440, 370], [1440, 295], 1, "brick", "slate", ridge_along="long")
-bld("church_tower", [[1318, 305], [1318, 250], [1327, 235], [1376, 235], [1378, 250], [1378, 305]],
-    [[1320, 400], [1380, 412], [1392, 380]], 20.0, 20.0, "flat", "brick", [1348, 270], [1348, 270], 1, "brick", "slate")
-add(id="church_spire", kind="spire", **{"class": "building"}, outline=[[1351, 153], [1378, 240], [1318, 240]], tower="church_tower", height=10.0,
+bld("church_tower", [[1318, 305], [1318, 245], [1327, 227], [1376, 227], [1378, 245], [1378, 305]],
+    [[1318, 398], [1350, 410], [1380, 396]], 20.0, 20.0, "flat", "brick", [1348, 270], [1348, 270], 1, "brick", "slate")
+add(id="church_spire", kind="spire", **{"class": "building"}, outline=[[1351, 153], [1378, 232], [1318, 232]], tower="church_tower", height=10.0,
     roof_px=[1350, 205], roof_material="slate")
 
 # Shop row: a frontage line (two image points at ground level) and a depth; masses are consecutive pieces of it.
@@ -133,7 +132,7 @@ SHOP_PIECES = [("shop_a", 815, 905, 4.6, [855, 450], [850, 395]), ("shop_b", 905
 # Houses behind the square and the shops.
 for hid, ol, b, e, r, w, wp, rp in [
         ("midhouse_1", [[896, 262], [930, 252], [985, 255], [1015, 272], [1013, 305], [985, 320], [935, 325], [900, 300]], [[900, 308], [950, 328], [1012, 308]], 6.5, 9.5, "ochre", [940, 300], [960, 268]),
-        ("midhouse_2", [[1072, 262], [1110, 245], [1160, 255], [1172, 290], [1105, 300], [1072, 288]], [[1072, 292], [1108, 302], [1172, 292]], 6.0, 9.0, "ochre", [1110, 285], [1120, 258]),
+        ("midhouse_2", [[1072, 258], [1112, 232], [1160, 246], [1172, 290], [1105, 300], [1072, 288]], [[1072, 292], [1108, 302], [1172, 292]], 6.0, 9.0, "ochre", [1110, 285], [1120, 258]),
         ("midhouse_3", [[1118, 285], [1160, 262], [1215, 268], [1232, 300], [1215, 325], [1150, 330], [1118, 310]], [[1120, 318], [1155, 332], [1230, 318]], 6.0, 9.2, "ochre", [1170, 310], [1180, 280]),
         ("midhouse_4", [[1172, 225], [1200, 205], [1245, 215], [1250, 238], [1180, 245]], [[1175, 245], [1210, 250], [1252, 240]], 6.0, 9.0, "ochre", [1210, 232], [1210, 215]),
         ("midhouse_5", [[1248, 262], [1290, 242], [1305, 255], [1300, 282], [1252, 285]], [[1252, 285], [1285, 290], [1303, 282]], 5.8, 8.5, "ochre", [1280, 272], [1280, 252])]:
@@ -143,8 +142,8 @@ for hid, ol, b, e, r, w, wp, rp in [
 bld("hall_a", [[241, 262], [285, 245], [420, 230], [443, 250], [443, 300], [420, 306], [300, 308], [244, 300]],
     [[244, 300], [441, 307], [446, 262]], 6.2, 8.2, "gable", "concrete", [340, 285], [350, 252], 1, "concrete", "zinc")
 bld("hall_b_brick", [[22, 360], [70, 312], [135, 296], [230, 300], [317, 320], [318, 380], [250, 398], [120, 398], [38, 395]],
-    [[24, 400], [130, 400], [318, 385]], 5.8, 8.2, "gable", "brick", [140, 385], [200, 330], 1, "brick", "zinc")
-add(id="stack", kind="stack", **{"class": "building"}, outline=[[145, 268], [158, 268], [158, 378], [145, 378]], base=[152, 380], height=20.0, diameter=1.5)
+    [[24, 384], [222, 402], [318, 386]], 5.8, 8.2, "gable", "brick", [140, 385], [200, 330], 1, "brick", "zinc")
+add(id="stack", kind="stack", **{"class": "building"}, outline=[[145, 268], [158, 268], [158, 393], [145, 393]], base=[152, 393], height=20.0, diameter=1.5)
 bld("shed_yard_1", [[460, 258], [480, 252], [497, 258], [497, 276], [462, 278]], [[462, 278], [497, 278], [500, 262]], 2.8, 3.6, "gable", "plaster", [480, 272], [480, 258], 1, "plaster", "zinc")
 bld("shed_yard_2", [[672, 285], [700, 275], [730, 285], [730, 300], [672, 300]], [[672, 302], [730, 302], [734, 290]], 2.8, 3.6, "gable", "concrete", [700, 295], [700, 280], 1, "concrete", "zinc")
 bld("shed_yard_3", [[345, 330], [375, 322], [405, 332], [405, 348], [345, 350]], [[345, 352], [405, 350], [410, 338]], 3.0, 4.0, "gable", "concrete", [375, 342], [375, 328], 1, "concrete", "zinc")
@@ -180,7 +179,7 @@ add(id="houses_far_r3", kind="mass", **{"class": "building"}, outline=[[1380, 20
 for tid, cx, cy, rx, ry, base, tone, leaf in [
         ("t_sq_1", 1135, 430, 36, 28, (1135, 462), "bare", 0.25), ("t_sq_2", 1360, 452, 32, 40, (1362, 500), "bare", 0.3),
         ("t_sq_3", 1220, 556, 38, 42, (1225, 600), "ochre", 0.5), ("t_sq_4", 980, 505, 45, 38, (982, 548), "ochre", 0.55),
-        ("t_church_1", 1260, 330, 38, 50, (1262, 395), "ochre", 0.7), ("t_church_2", 1505, 345, 52, 62, (1500, 430), "ochre", 0.7),
+        ("t_church_1", 1260, 330, 38, 50, (1262, 395), "ochre", 0.7), ("t_church_2", 1507, 365, 52, 54, (1500, 435), "ochre", 0.7),
         ("t_church_3", 1200, 330, 30, 40, (1205, 385), "ochre", 0.6), ("t_shop_1", 825, 345, 38, 48, (835, 425), "ochre", 0.7),
         ("t_shop_2", 790, 440, 30, 55, (800, 520), "ochre", 0.7), ("t_av_1", 740, 540, 30, 25, (740, 565), "bare", 0.2),
         ("t_av_2", 620, 440, 22, 26, (640, 470), "bare", 0.3), ("t_house_1", 920, 740, 40, 40, (920, 790), "ochre", 0.7),
@@ -194,6 +193,7 @@ for tid, cx, cy, rx, ry, base, tone, leaf in [
         ("t_yard_2", 360, 330, 25, 35, (365, 370), "ochre", 0.7), ("t_mid_av_1", 695, 235, 35, 40, (700, 280), "ochre", 0.7),
         ("t_mid_av_2", 590, 240, 28, 30, (590, 275), "ochre", 0.7), ("t_mid_av_3", 820, 185, 22, 28, (822, 205), "ochre", 0.8),
         ("t_far_1", 475, 160, 35, 30, (480, 185), "dark", 0.9), ("t_far_2", 395, 170, 30, 30, (400, 192), "ochre", 0.8),
+        ("conifer_1", 386, 133, 15, 26, (386, 158), "conifer", 0.95), ("conifer_2", 437, 214, 9, 18, (437, 232), "conifer", 0.95),
         ("t_church_4", 1380, 590, 30, 30, (1380, 640), "ochre", 0.6), ("t_far_r_1", 1480, 130, 40, 30, (1480, 160), "ochre", 0.8),
         ("t_far_r_2", 1430, 210, 28, 30, (1430, 235), "ochre", 0.8), ("t_far_r_3", 1120, 440, 22, 25, (1122, 470), "ochre", 0.5)]:
     tree(tid, cx, cy, rx, ry, base, tone, leaf)
@@ -223,7 +223,7 @@ for vid, kind, ol, base, facing in [
 for pid, (px, py) in {"p_1": (813, 505), "p_2": (880, 524), "p_3": (900, 530), "p_4": (1040, 417), "p_5": (1232, 414), "p_6": (1294, 430),
                       "p_7": (1291, 450), "p_8": (1264, 541), "p_9": (1322, 596), "p_10": (1135, 622), "p_11": (1142, 622), "p_12": (1453, 483),
                       "p_13": (1414, 540), "p_14": (880, 510), "p_15": (685, 590), "p_16": (1089, 380)}.items():
-    add(id=pid, kind="person", **{"class": "people"}, outline=[[px - 4, py - 15], [px + 4, py - 15], [px + 4, py], [px - 4, py]], base=[px, py + 1])
+    add(id=pid, kind="person", **{"class": "people"}, outline=[[px - 3, py - 14], [px + 3, py - 14], [px + 3, py], [px - 3, py]], base=[px, py + 1])
 
 # --------------------------------------------------------------------------------------------------------------------
 # Objects the viewer can single out that this first pass does not build (listed in the report, not in the scene).
@@ -398,6 +398,57 @@ def sample_colour(img, outline=None, point=None, patch=4):
     return [int(v) for v in np.median(px, axis=0)]
 
 
+def crown_colour(img, outline):
+    """Crown colour: the median of the lit crown pixels inside the ellipse, leaving out the darkest third (gaps, trunk, shade between leaves)
+    and the brightest tenth (sky through the crown), so a crown reads as its leaf colour and not as the mean of leaf and gap."""
+    from PIL import Image, ImageDraw
+    arr = np.asarray(img, dtype=np.uint8)
+    mask = Image.new("L", (FRAME[0], FRAME[1]), 0)
+    ImageDraw.Draw(mask).polygon([tuple(p) for p in outline], fill=1)
+    px = arr[np.asarray(mask, bool)].astype(float)
+    if len(px) < 10:
+        return sample_colour(img, outline=outline)
+    lum = px @ np.array([0.2126, 0.7152, 0.0722])
+    lo, hi = np.percentile(lum, 33), np.percentile(lum, 90)
+    keep = px[(lum >= lo) & (lum <= hi)]
+    return [int(v) for v in np.median(keep, axis=0)]
+
+
+def fit_height(d, top_v):
+    """The register's outline says where the top of a building shows. Pitched roofs: the ridge height that puts the highest projected roof point on
+    that row (eave kept); flat roofs: the eave height. Corners are the building's ground quad (read from the target), so this reads the register only.
+    Changes are limited to 45% of the first value, and recorded in `height_fit`."""
+    a, b, c, e = [np.array(p) for p in d["quad_world"]]
+    centre = (a + b + c + e) / 4.0
+    ab, bc = np.linalg.norm(b - a), np.linalg.norm(c - b)
+    long_axis = (b - a) / ab if ab >= bc else (c - b) / bc
+    hr = max(ab, bc) / 2.0
+    hc = min(ab, bc) / 2.0
+    flat = d["roof"] == "flat"
+    ridge_half = max(hr - hc, 0.0) if d["roof"] == "hip" else hr
+
+    def top_row(eave, ridge):
+        z_top = eave + 0.45 if flat else ridge
+        pts = [(*(centre + long_axis * k), z_top) for k in (-ridge_half, ridge_half)] + [(*q, eave + (0.45 if flat else 0.0)) for q in (a, b, c, e)]
+        return min(project(p)[1] for p in pts)
+
+    first = (d["eave"], d["ridge"])
+    lo, hi = (first[0] * 0.55, first[0] * 1.45) if flat else (first[0] + 0.8, first[1] * 1.45)
+    if top_row(*( (hi, hi) if flat else (first[0], hi))) > top_v or top_row(*((lo, lo) if flat else (first[0], lo))) < top_v:
+        return                      # the target's top row lies outside what a 45% change reaches: keep the register's heights, the report shows it
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        row = top_row(mid, mid) if flat else top_row(first[0], mid)
+        lo, hi = (mid, hi) if row > top_v else (lo, mid)
+    h = round((lo + hi) / 2, 2)
+    if flat:
+        d["eave"], d["ridge"] = h, round(h + 0.5, 2)
+    else:
+        rise_cap = 1.2 * hc if d["storeys"] >= 2 else 0.45 * hc      # a pitched roof rises at most 0.6 of its span (houses); halls and sheds are shallower
+        d["ridge"] = round(min(h, d["eave"] + rise_cap), 2) if d["id"] != "church_nave" else h
+    d["height_fit"] = {"from": [first[0], first[1]], "to": [d["eave"], d["ridge"]], "top_row_px": round(top_v, 1)}
+
+
 def full_register():
     """The register in file order: authored objects, then the shop row pieces, the avenue parts and the rail line (derived)."""
     objs = [dict(o) for o in OBJECTS]
@@ -448,11 +499,21 @@ def write_plan(out=HERE / "town_edge_plan.json"):
             centre = (a + c) / 2
             d["centre_world"] = [round(float(centre[0]), 2), round(float(centre[1]), 2)]
             dist = float(np.linalg.norm(np.array([*centre, 0.0]) - pos))
+            fit_height(d, min(p[1] for p in d["outline"]))
             d["facing_deg"] = round(math.degrees(math.atan2((b - a)[1], (b - a)[0])) - 90.0, 1)
         elif kind in ("tree", "stack", "person", "vehicle"):
             b = to_ground(*d["base"])[:2]
             d["base_world"] = [round(float(b[0]), 2), round(float(b[1]), 2)]
             dist = float(np.linalg.norm(np.array([*b, 0.0]) - pos))
+            if kind == "stack":
+                top_v = min(p[1] for p in d["outline"])
+                lo_h, hi_h = 5.0, 60.0
+                for _ in range(40):
+                    mid = (lo_h + hi_h) / 2
+                    lo_h, hi_h = (mid, hi_h) if project((b[0], b[1], mid))[1] > top_v else (lo_h, mid)
+                d["height"] = round((lo_h + hi_h) / 2, 2)
+                width_px = max(p[0] for p in d["outline"]) - min(p[0] for p in d["outline"])
+                d["diameter"] = round(width_px * dist / camera_basis()[4], 2)
         elif kind == "shop":
             m = (np.array(d["front"][0]) + np.array(d["front"][1])) / 2
             dist = float(np.linalg.norm(np.array([*m, 0.0]) - pos))
@@ -475,7 +536,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
         elif kind == "spire":
             d["roof_srgb"] = sample_colour(img, point=d["roof_px"])
         elif kind == "tree":
-            d["crown_srgb"] = sample_colour(img, outline=d["outline"])
+            d["crown_srgb"] = crown_colour(img, d["outline"])
         else:
             d["srgb"] = sample_colour(img, outline=d["outline"])
         plan_objects.append(d)
