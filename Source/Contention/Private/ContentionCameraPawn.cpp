@@ -22,6 +22,15 @@
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
 
+#include "ContentionLightRig.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Misc/FileHelper.h"
+#include "Policies/PrettyJsonPrintPolicy.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "Engine/Engine.h"
+
 namespace
 {
 using ContentionCoords::CmPerMetre;
@@ -150,7 +159,7 @@ void AContentionCameraPawn::SetupPlayerInputComponent(UInputComponent* PlayerInp
 
 void AContentionCameraPawn::OnZoom(const FInputActionValue& Value)
 {
-	if (Settings)
+	if (Settings && !bMatchFrozen)
 	{
 		// Wheel up (positive) zooms in.
 		TargetHeight = ContentionCamera::ZoomHeight(Settings->Bands, TargetHeight, Value.Get<float>(),
@@ -174,6 +183,7 @@ void AContentionCameraPawn::SetFollow(bool bOn)
 
 void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegrees)
 {
+	ReleaseMatch();
 	SetFollow(false);
 	const FVector Where = ContentionCoords::ToWorld(SimMetres);
 	Focus.X = Where.X;
@@ -187,11 +197,62 @@ void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegr
 
 void AContentionCameraPawn::SetHeight(float HeightMetres)
 {
+	ReleaseMatch();
 	if (Settings)
 	{
 		Height = TargetHeight =
 			ContentionCamera::ZoomHeight(Settings->Bands, HeightMetres, 0.f, Settings->ZoomStepFraction);
 	}
+}
+
+void AContentionCameraPawn::FreezeMatch(const FVector& EyeCm, const FRotator& Rotation, float HorizontalFov)
+{
+	SetFollow(false);
+	bMatchFrozen = true;
+	SetActorLocation(EyeCm);
+	Camera->SetWorldRotation(Rotation);
+	Camera->SetFieldOfView(HorizontalFov);
+}
+
+void AContentionCameraPawn::ReleaseMatch()
+{
+	if (bMatchFrozen)
+	{
+		bMatchFrozen = false;
+		if (Settings)
+		{
+			Camera->SetFieldOfView(Settings->FieldOfView);
+		}
+	}
+}
+
+FVector AContentionCameraPawn::GetEyeCm() const
+{
+	return Camera->GetComponentLocation();
+}
+
+FRotator AContentionCameraPawn::GetViewRotation() const
+{
+	return Camera->GetComponentRotation();
+}
+
+float AContentionCameraPawn::GetHorizontalFov() const
+{
+	return Camera->FieldOfView;
+}
+
+void AContentionCameraPawn::SetHorizontalFov(float Degrees)
+{
+	Camera->SetFieldOfView(Degrees);
+}
+
+float AContentionCameraPawn::GetPitchDegrees() const
+{
+	if (PitchOverride.IsSet())
+	{
+		return PitchOverride.GetValue();
+	}
+	return Settings ? ContentionCamera::PitchForHeight(Settings->Bands, Height) : 0.f;
 }
 
 FVector2D AContentionCameraPawn::GatherPan() const
@@ -335,7 +396,7 @@ void AContentionCameraPawn::PlaceEye()
 void AContentionCameraPawn::Tick(float RawDeltaSeconds)
 {
 	Super::Tick(RawDeltaSeconds);
-	if (!Settings)
+	if (!Settings || bMatchFrozen)
 	{
 		return;
 	}
@@ -464,5 +525,195 @@ FAutoConsoleCommandWithWorldAndArgs CameraPresetCommand(TEXT("Contention.CameraP
 			}
 		}
 		UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraPreset <ref100|rts150|off> (in a game with the RTS camera)"));
+	}));
+// ---- Match camera (#725) ------------------------------------------------------------------------------------------------
+// A capture that rebuilds a target frame needs the camera frozen at a solved position, rotation and horizontal field of view,
+// written to and read from camera.json (photoreal-art scene.md section 2). Developer commands, presentation only.
+//   Contention.CameraFov <degrees>                    horizontal field of view of the eye (config's value until the next release)
+//   Contention.CameraMatch <x> <y> <z> <pitch> <yaw> <hfov>   freeze: x, y sim metres, z metres above sea level (world Z / 100)
+//   Contention.CameraMatch file <camera.json>         freeze at what a camera.json says (the file CameraWrite makes)
+//   Contention.CameraMatch off                        release: the zoom bands move the eye again
+//   Contention.CameraWrite <camera.json>              write the view as drawn now
+//   Contention.CameraGame <height m>                  the real game camera at this height: the zoom bands' own pitch, no override
+bool ReadNumbers(const TArray<FString>& Args, int32 First, int32 Count, double* Out)
+{
+	if (Args.Num() != First + Count)
+	{
+		return false;
+	}
+	for (int32 I = 0; I < Count; ++I)
+	{
+		if (!LexTryParseString(Out[I], *Args[First + I]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+int32 IntCVar(const TCHAR* Name, int32 Fallback)
+{
+	const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name);
+	return Var ? Var->GetInt() : Fallback;
+}
+
+void WriteCameraJson(UWorld* World, AContentionCameraPawn* Cam, const FString& Path)
+{
+	const FVector Eye = Cam->GetEyeCm();
+	const FRotator Rot = Cam->GetViewRotation();
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	auto Numbers = [](std::initializer_list<double> Values) {
+		TArray<TSharedPtr<FJsonValue>> Out;
+		for (const double V : Values)
+		{
+			Out.Add(MakeShared<FJsonValueNumber>(V));
+		}
+		return Out;
+	};
+	const FVector2f Sim = ContentionCoords::ToSim(Eye);
+	Root->SetArrayField(TEXT("eye_sim_m"), Numbers({Sim.X, Sim.Y}));
+	Root->SetNumberField(TEXT("eye_z_m"), Eye.Z / CmPerMetre);
+	Root->SetArrayField(TEXT("eye_world_cm"), Numbers({Eye.X, Eye.Y, Eye.Z}));
+	Root->SetNumberField(TEXT("pitch_deg"), Rot.Pitch);
+	Root->SetNumberField(TEXT("yaw_deg"), Rot.Yaw);
+	Root->SetNumberField(TEXT("roll_deg"), Rot.Roll);
+	Root->SetNumberField(TEXT("fov_h_deg"), Cam->GetHorizontalFov());
+	Root->SetStringField(TEXT("fov_axis"), TEXT("horizontal"));
+	// Height above the ground under the eye, and the slant range along the view axis to the first thing it hits.
+	FHitResult Hit;
+	FCollisionQueryParams Params(TEXT("ContentionCameraWrite"), false, Cam);
+	if (World->LineTraceSingleByChannel(Hit, Eye, Eye - FVector(0, 0, 500000.0), ECC_Visibility, Params))
+	{
+		Root->SetNumberField(TEXT("height_above_ground_m"), (Eye.Z - Hit.ImpactPoint.Z) / CmPerMetre);
+	}
+	if (World->LineTraceSingleByChannel(Hit, Eye, Eye + Rot.Vector() * 1000000.0, ECC_Visibility, Params))
+	{
+		Root->SetNumberField(TEXT("slant_to_centre_m"), Hit.Distance / CmPerMetre);
+	}
+	FIntPoint Size(0, 0);
+	if (GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport)
+	{
+		Size = GEngine->GameViewport->Viewport->GetSizeXY();
+	}
+	Root->SetArrayField(TEXT("output_size"), Numbers({static_cast<double>(Size.X), static_cast<double>(Size.Y)}));
+	const IConsoleVariable* Sp = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage"));
+	// Written as read: the capture runs of #725 read 0 here.
+	Root->SetNumberField(TEXT("screen_percentage"), Sp ? Sp->GetFloat() : 100.0);
+	Root->SetNumberField(TEXT("dynamic_resolution_mode"), IntCVar(TEXT("r.DynamicRes.OperationMode"), 0));
+	Root->SetNumberField(TEXT("scalability_level"), IntCVar(TEXT("sg.ShadowQuality"), -1));
+	const TOptional<float> Ev = ContentionLightRig::LockedEv();
+	if (Ev.IsSet())
+	{
+		Root->SetNumberField(TEXT("ev100"), Ev.GetValue());
+	}
+	Root->SetStringField(TEXT("light_preset"), ContentionLightRig::CurrentRigName());
+	Root->SetBoolField(TEXT("frozen"), Cam->IsMatchFrozen());
+	FString Text;
+	TSharedRef<TJsonWriter<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>> Writer = TJsonWriterFactory<TCHAR, TPrettyJsonPrintPolicy<TCHAR>>::Create(&Text);
+	FJsonSerializer::Serialize(Root, Writer);
+	if (FFileHelper::SaveStringToFile(Text, *Path))
+	{
+		UE_LOG(LogContention, Display, TEXT("Contention.CameraWrite: %s (eye %.2f %.2f %.2f m, pitch %.2f, yaw %.2f, hfov %.2f)"), *Path, Sim.X, Sim.Y,
+			Eye.Z / CmPerMetre, Rot.Pitch, Rot.Yaw, Cam->GetHorizontalFov());
+	}
+	else
+	{
+		UE_LOG(LogContention, Error, TEXT("Contention.CameraWrite: cannot write %s"), *Path);
+	}
+}
+
+FAutoConsoleCommandWithWorldAndArgs CameraFovCommand(TEXT("Contention.CameraFov"),
+	TEXT("Contention.CameraFov <degrees>: horizontal field of view of the RTS camera (10..120) until Contention.CameraMatch off or the next run."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		double V[1];
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && ReadNumbers(Args, 0, 1, V) && V[0] >= 10.0 && V[0] <= 120.0)
+		{
+			Cam->SetHorizontalFov(static_cast<float>(V[0]));
+			UE_LOG(LogContention, Display, TEXT("Contention.CameraFov: horizontal %.2f degrees"), V[0]);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraFov <10..120 degrees> (in a game with the RTS camera)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CameraMatchCommand(TEXT("Contention.CameraMatch"),
+	TEXT("Contention.CameraMatch <x> <y> <z> <pitch> <yaw> <hfov> | file <camera.json> | off: freeze the eye at a solved match camera "
+		 "(x, y sim metres, z metres above sea level; pitch negative looks down; yaw -90 looks north), or release it."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionCameraPawn* Cam = FindCamera(World);
+		double V[6];
+		if (Cam && Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			Cam->ReleaseMatch();
+			UE_LOG(LogContention, Display, TEXT("Contention.CameraMatch: released"));
+			return;
+		}
+		if (Cam && Args.Num() == 2 && Args[0] == TEXT("file"))
+		{
+			FString Text;
+			TSharedPtr<FJsonObject> Root;
+			const TArray<TSharedPtr<FJsonValue>>* Sim = nullptr;
+			double Z = 0, Pitch = 0, Yaw = 0, Fov = 0;
+			if (!FFileHelper::LoadFileToString(Text, *Args[1]) || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid()
+				|| !Root->TryGetArrayField(TEXT("eye_sim_m"), Sim) || Sim->Num() != 2 || !Root->TryGetNumberField(TEXT("eye_z_m"), Z)
+				|| !Root->TryGetNumberField(TEXT("pitch_deg"), Pitch) || !Root->TryGetNumberField(TEXT("yaw_deg"), Yaw)
+				|| !Root->TryGetNumberField(TEXT("fov_h_deg"), Fov))
+			{
+				UE_LOG(LogContention, Error, TEXT("Contention.CameraMatch: cannot read a camera from %s (eye_sim_m, eye_z_m, pitch_deg, yaw_deg, fov_h_deg)"), *Args[1]);
+				return;
+			}
+			V[0] = (*Sim)[0]->AsNumber();
+			V[1] = (*Sim)[1]->AsNumber();
+			V[2] = Z;
+			V[3] = Pitch;
+			V[4] = Yaw;
+			V[5] = Fov;
+		}
+		else if (!(Cam && ReadNumbers(Args, 0, 6, V)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraMatch <x> <y> <z> <pitch> <yaw> <hfov> | file <camera.json> | off (in a game with the RTS camera)"));
+			return;
+		}
+		if (V[5] < 10.0 || V[5] > 120.0 || V[3] < -90.0 || V[3] > 90.0)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.CameraMatch: pitch must be -90..90 and the horizontal field of view 10..120 degrees"));
+			return;
+		}
+		Cam->FreezeMatch(ContentionCoords::ToWorld(static_cast<float>(V[0]), static_cast<float>(V[1]), V[2] * CmPerMetre),
+			FRotator(V[3], V[4], 0.0), static_cast<float>(V[5]));
+		UE_LOG(LogContention, Display, TEXT("Contention.CameraMatch: frozen at %.2f %.2f %.2f m, pitch %.2f, yaw %.2f, hfov %.2f"), V[0], V[1], V[2], V[3], V[4], V[5]);
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CameraWriteCommand(TEXT("Contention.CameraWrite"),
+	TEXT("Contention.CameraWrite <camera.json>: write the camera as drawn (eye, rotation, field of view, output size, screen percentage, scalability, EV100, light preset)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && Args.Num() == 1)
+		{
+			WriteCameraJson(World, Cam, Args[0]);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraWrite <path of camera.json> (in a game with the RTS camera)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CameraGameCommand(TEXT("Contention.CameraGame"),
+	TEXT("Contention.CameraGame <height m>: the game camera at this height with its zoom bands' own pitch (no override), match camera released; logs the pitch."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		double V[1];
+		AContentionCameraPawn* Cam = FindCamera(World);
+		if (Cam && ReadNumbers(Args, 0, 1, V))
+		{
+			Cam->SetPitchOverride({});
+			Cam->SetHeight(static_cast<float>(V[0])); // also releases a match camera
+			UE_LOG(LogContention, Display, TEXT("Contention.CameraGame: %.0f m, pitch %.1f (bands)"), V[0], Cam->GetPitchDegrees());
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraGame <height m> (in a game with the RTS camera)"));
+		}
 	}));
 } // namespace

@@ -40,6 +40,22 @@
 
 namespace ContentionLightRig
 {
+namespace
+{
+TOptional<float> GLockedEv;
+FString GRigName = TEXT("none");
+} // namespace
+
+TOptional<float> LockedEv()
+{
+	return GLockedEv;
+}
+
+FString CurrentRigName()
+{
+	return GRigName;
+}
+
 // Overcast: a bright diffuse sky with the sun as a wide soft source (cloud layer at 1.2 km, thick low haze; the cloud coverage itself is
 // the engine cloud material's and is not set here). Low sun: 16 degrees, a real-sized source, a higher thinner cloud layer, long shadows. Sky intensity, SkyLuminance and SkyTint are what the grey-card meter
 // (run_705_meter.ps1) moved from the review's 1.0 / 1.0 / white: the captured sky was too weak and too blue for the target ratios.
@@ -148,6 +164,7 @@ void LockExposure(UWorld* World, float Ev)
 	S.AutoExposureBias = 0.f;
 	S.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	S.AutoExposureApplyPhysicalCameraExposure = false;
+	ContentionLightRig::GLockedEv = Ev;
 	UE_LOG(LogContention, Display, TEXT("Contention.ExposureLock: EV100 %.2f fixed"), Ev);
 }
 
@@ -245,12 +262,15 @@ void ApplyRig(UWorld* World, const FRig& R)
 	SunC->MarkRenderStateDirty();
 	Fog->MarkRenderStateDirty();
 	SkyC->RecaptureSky();
+	ContentionLightRig::GRigName = R.Name;
 	UE_LOG(LogContention, Display, TEXT("Contention.LightRig %s: sun %.0f lux pitch %.0f, sky %.2f, fog %.4f, EV100 %.1f"), R.Name, R.SunLux, R.SunPitch,
 		R.SkyIntensity, R.FogDensity, R.FixedEv);
 }
 
 void RestoreLevel(UWorld* World)
 {
+	ContentionLightRig::GLockedEv.Reset();
+	ContentionLightRig::GRigName = TEXT("none");
 	// The volume first: ExposureLock alone also saved it, and "off" undoes that without a rig having been applied.
 	bool bRestoredVolume = false;
 	if (SavedPostWorld.Get() == World)

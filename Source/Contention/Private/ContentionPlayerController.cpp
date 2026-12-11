@@ -52,6 +52,14 @@ FString SquadList(TConstArrayView<uint32> Squads)
 	return FString::Printf(TEXT("[%s]"), *FString::Join(Parts, TEXT(", ")));
 }
 
+// Scheduled commands that write a picture (#725): the engine takes one screenshot request per frame, so two at the same game second
+// must land on two ticks, not one.
+bool WritesPicture(const FString& Command)
+{
+	return Command == TEXT("Shot") || Command.StartsWith(TEXT("Shot ")) || Command.StartsWith(TEXT("HighResShot"));
+}
+
+uint64 GStartFrame = 0;
 } // namespace
 
 void AContentionPlayerController::BeginPlay()
@@ -79,6 +87,7 @@ void AContentionPlayerController::BeginPlay()
 		Schedule.StableSort([](const FScheduled& A, const FScheduled& B) { return A.Seconds < B.Seconds; });
 	}
 	StartSeconds = GetWorld()->GetTimeSeconds();
+	GStartFrame = GFrameCounter;
 	LoadSettings();
 }
 
@@ -114,11 +123,27 @@ bool AContentionPlayerController::LoadSettings()
 void AContentionPlayerController::RunScheduled()
 {
 	const float Now = GetWorld()->GetTimeSeconds() - StartSeconds;
+	bool bPictureThisFrame = false;
 	while (!Schedule.IsEmpty() && Schedule[0].Seconds <= Now)
 	{
 		const FString Command = Schedule[0].Command;
+		const bool bPicture = WritesPicture(Command);
+		if (bPicture && bPictureThisFrame)
+		{
+			break; // the next frame
+		}
 		Schedule.RemoveAt(0);
-		UE_LOG(LogContention, Display, TEXT("-ContentionAt %.1f s: %s"), Now, *Command);
+		if (bPicture)
+		{
+			bPictureThisFrame = true;
+			// The warm-up a still had: frames rendered since the level began (Lumen, virtual shadows and streaming settle over frames).
+			UE_LOG(LogContention, Display, TEXT("-ContentionAt %.1f s: %s (capture after %llu frames of warm-up)"), Now, *Command,
+				static_cast<unsigned long long>(GFrameCounter - GStartFrame));
+		}
+		else
+		{
+			UE_LOG(LogContention, Display, TEXT("-ContentionAt %.1f s: %s"), Now, *Command);
+		}
 		ConsoleCommand(Command);
 	}
 }

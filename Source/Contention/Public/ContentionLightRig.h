@@ -26,5 +26,10 @@ CONTENTION_API const FRig& LowSun();
 // The preset with the "key=number" arguments of Contention.LightRig applied (Args[0] is the preset's name and is skipped). Keys: sun,
 // pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, ev. A malformed argument or an unknown key is ignored and
 // logged; the preset's own value stays.
+// What a capture run has set (#725, written to camera.json): the EV100 fixed by Contention.ExposureLock or a rig (unset: automatic exposure), and the
+// last rig applied ("none" before any, or after Contention.LightRig off).
+CONTENTION_API TOptional<float> LockedEv();
+CONTENTION_API FString CurrentRigName();
+
 CONTENTION_API FRig WithOverrides(FRig Rig, const TArray<FString>& Args);
 } // namespace ContentionLightRig

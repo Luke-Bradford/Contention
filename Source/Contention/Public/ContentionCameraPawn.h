@@ -49,6 +49,22 @@ public:
 	float GetHeightMetres() const { return Height; }
 	const FVector& GetFocus() const { return Focus; }
 
+	// Match camera (#725): hold the eye at an exact world position, rotation and horizontal field of view, whatever the zoom,
+	// pan, follow or terrain do, until ReleaseMatch. For capture runs that rebuild a target frame; the player's camera never
+	// calls it. LookAt and SetHeight release it (they would otherwise do nothing).
+	void FreezeMatch(const FVector& EyeCm, const FRotator& Rotation, float HorizontalFov);
+	void ReleaseMatch();
+	bool IsMatchFrozen() const { return bMatchFrozen; }
+	// The view as drawn now: eye (world cm), rotation, horizontal field of view (degrees; the camera's axis constraint is
+	// maintain-X, so the configured value is the horizontal one at any aspect ratio).
+	FVector GetEyeCm() const;
+	FRotator GetViewRotation() const;
+	float GetHorizontalFov() const;
+	// Sets the horizontal field of view (degrees) of the eye, until ReleaseMatch or the next BeginPlay.
+	void SetHorizontalFov(float Degrees);
+	// The pitch (degrees) the zoom bands give at the current height, or the console override when one is set.
+	float GetPitchDegrees() const;
+
 private:
 	void BuildInput();
 	void OnZoom(const FInputActionValue& Value);
@@ -74,6 +90,7 @@ private:
 	TOptional<float> PitchOverride; // Contention.CameraPitch
 	int32 Band = INDEX_NONE;  // nearest zoom band, for the log line when it changes
 	bool bFollow = false;
+	bool bMatchFrozen = false; // Contention.CameraMatch: Tick leaves the eye alone
 	bool bEdgePan = false;
 	bool bFocusPlaced = false; // jumped to the player's forces once the battle appears
 	bool bGroundKnown = false;
