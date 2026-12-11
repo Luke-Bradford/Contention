@@ -116,10 +116,12 @@ FString UContentionHudSettings::Validate() const
 	// Soldier side tint (#380).
 	if (!(SoldierTintNearMetres >= 0.f) || !(SoldierTintFarMetres > SoldierTintNearMetres)
 		|| !(SoldierTintOpacity >= 0.f && SoldierTintOpacity <= 1.f)
-		|| !(SoldierTintRimOpacity >= 0.f && SoldierTintRimOpacity <= 1.f) || !(SoldierTintGlow > 0.f))
+		|| !(SoldierTintRimOpacity >= 0.f && SoldierTintRimOpacity <= 1.f)
+		|| !(SoldierTintTopOpacity >= 0.f && SoldierTintTopOpacity <= 1.f) || !(SoldierTintGlow > 0.f))
 	{
 		return TEXT("SoldierTintNearMetres must not be negative, SoldierTintFarMetres must be beyond it, "
-					"SoldierTintOpacity and SoldierTintRimOpacity must be in [0, 1] and SoldierTintGlow positive");
+					"SoldierTintOpacity, SoldierTintRimOpacity and SoldierTintTopOpacity must be in [0, 1] and "
+					"SoldierTintGlow positive");
 	}
 	return FString();
 }

@@ -11,11 +11,9 @@
 #   (a long lens: the RTS camera keeps its height, fov 12), side tint off; two shots per clip, 0.7 s apart: Idle Kneel
 #   KneelFire Prone ProneFire Crawl Walk Run Hit Dead from the front quarter, then Prone ProneFire Crawl Dead (killed
 #   lying) Kneel side on.
-# -Set slice (battle): the M5 slice on map 01, both sides at their start zones, fog off (5 s after each camera move so
-#   it settles; the first ~45 s are shader preparation).
-#   1 ADC vehicles and squads, reference framing (100 m, 45 degrees)   2 the same from the RTS preset (150 m)
-#   3 EDP vehicles and squads, reference framing                       4 the same from the RTS preset
-#   5 ADC rifle squad close (~20 m)    6 ADC vehicles close (~25 m)    7 EDP rifle squad close    8 EDP vehicles close
+# -Set slice (battle): the M5 slice on map 01 in its first 35 s, both sides still at their start zones, fog off.
+#   1 ADC engineers beside the vehicles at 40 m (height 28, pitch -45)   2 the same at 100 m (reference framing)   3 150 m (RTS)
+#   4 EDP rifle squad beside the vehicles at 40 m   5 the same at 150 m
 # -Set fight (battle): the plain demo's infantry clash at ~41-47 s (reference framing twice, then ~30 m).
 # -Set both: slice, then fight.
 param(
@@ -71,19 +69,18 @@ if ($Set -eq "poses") {
     Invoke-Set "poses" $schedule $names ($t + 2) @() $true
 }
 if ($Set -in @("slice", "both")) {
+    # Early in the battle, before the squads march off (#659: the old schedule looked at 44-98 s, when the men had left
+    # the start zone and the frames showed empty fields). ADC's engineers and the LTV/IFV/APC/MBT stand at about
+    # (232-332, 60-100) at the start; EDP's rifle squad and four vehicles at (640-710, 920-964).
     $schedule = @(
-        "44=Contention.CameraLook 512 80 -90", "44.5=Contention.CameraPreset ref100", "50=Shot showui",
-        "51=Contention.CameraPreset rts150", "56=Shot showui",
-        "57=Contention.CameraLook 512 950 90", "57.5=Contention.CameraPreset ref100", "63=Shot showui",
-        "64=Contention.CameraPreset rts150", "69=Shot showui",
-        "70=Contention.CameraPreset off", "70.5=Contention.CameraLook 400 62 -90", "71=Contention.CameraHeight 12",
-        "71.5=Contention.CameraPitch -40", "77=Shot showui",
-        "78=Contention.CameraLook 512 80 -90", "78.5=Contention.CameraHeight 16", "84=Shot showui",
-        "85=Contention.CameraLook 300 962 90", "85.5=Contention.CameraHeight 12", "91=Shot showui",
-        "92=Contention.CameraLook 512 940 90", "92.5=Contention.CameraHeight 16", "98=Shot showui")
-    $names = @("adc_ref100", "adc_rts150", "edp_ref100", "edp_rts150", "adc_rifles_close", "adc_vehicles_close",
-        "edp_rifles_close", "edp_vehicles_close")
-    Invoke-Set "slice" $schedule $names 100 $slice $false
+        "8=Contention.CameraLook 300 80 -90", "8.5=Contention.CameraHeight 28", "9=Contention.CameraPitch -45", "12=Shot showui",
+        "12.5=Contention.CameraPitch off", "13=Contention.CameraPreset ref100", "16=Shot showui",
+        "16.5=Contention.CameraPreset rts150", "19=Shot showui",
+        "19.5=Contention.CameraLook 690 945 90", "20=Contention.CameraPreset off", "20.5=Contention.CameraHeight 28",
+        "21=Contention.CameraPitch -45", "24=Shot showui",
+        "24.5=Contention.CameraPitch off", "25=Contention.CameraPreset rts150", "28=Shot showui")
+    $names = @("adc_40m", "adc_ref100", "adc_rts150", "edp_40m", "edp_rts150")
+    Invoke-Set "slice" $schedule $names 34 $slice $false
 }
 if ($Set -in @("fight", "both")) {
     $schedule = @(

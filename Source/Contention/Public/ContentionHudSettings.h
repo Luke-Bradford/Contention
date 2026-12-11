@@ -155,10 +155,13 @@ public:
 	// at SoldierTintNearMetres to full at SoldierTintFarMetres: SoldierTintOpacity over the body plus up to
 	// SoldierTintRimOpacity toward the silhouette's edge, at SoldierTintGlow screen brightness (1 ~ the colour at full
 	// brightness, whatever the lighting). Close up he is the plain model.
+	// SoldierTintTopOpacity (#659) adds a side-coloured cap on the up-facing surfaces (helmet, shoulders, pack: what an
+	// overhead camera sees) so the side reads at range while the camouflage stays visible on the rest of the body.
 	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintNearMetres = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintFarMetres = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintOpacity = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintRimOpacity = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintTopOpacity = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Soldiers") float SoldierTintGlow = 0.f;
 
 	// Empty if the settings are usable; otherwise what is wrong with them.
