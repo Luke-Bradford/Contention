@@ -1172,6 +1172,8 @@ void AContentionMapView::BuildScatter()
 			T.YawDeg = I.YawDeg;
 			T.Variant = I.Variant;
 			T.Mesh = UseMesh;
+			// from the mesh actually drawn (a street model or the dressing's), so DrawTreeState rescales a state change from the right height
+			T.MeshHeightCm = HeightOfMeshM(UseMesh) * CmPerMetre;
 			T.LeanDeg = LeanDeg;
 		}
 		SimTreeByMesh.FindOrAdd(UseMesh).Add(I.SimTree);
