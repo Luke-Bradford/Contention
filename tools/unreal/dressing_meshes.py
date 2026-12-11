@@ -205,20 +205,33 @@ def shrub(name: str, seed: int):
 # ---- hedge ------------------------------------------------------------------------------------------------------
 
 def hedge(name: str, seed: int):
-    """One hedge cell: lumps filling a 2 x 2 m footprint to ~2 m (never under 1.8 m), with twigs poking out of the
-    top and sides so the silhouette is not a smooth box. Laid along X; the game rotates and jitters it."""
+    """One hedge cell: a dense, continuous mass filling the 2 m cell, 1.8-2.3 m tall, built so that cells laid end to end
+    run together (#665: the old nine separate lumps read as a string of balls from the game camera). A core of three
+    overlapping masses runs through the cell and out past both ends; the crown lumps are periodic along X (a lump near one
+    end has a copy a cell length away, so the neighbour's mesh starts inside the same crown); twigs poke out of the top
+    and sides. Laid along X; the game rotates and jitters it."""
     rng = random.Random(seed)
     bm = bmesh.new()
-    for _ in range(9):
-        c = Vector((rng.uniform(-0.75, 0.75), rng.uniform(-0.35, 0.35), rng.uniform(0.6, 1.3)))
-        blob(bm, c, Vector((rng.uniform(0.6, 0.85), rng.uniform(0.6, 0.75), rng.uniform(0.65, 0.85))), rng,
-             subdiv=2, rough=0.3)
+    cell = 2.0
+    # Core: three fat masses along the cell, wider than the lumps above, so there is no daylight under the crown.
+    for cx in (-0.8, 0.0, 0.8):
+        blob(bm, Vector((cx, rng.uniform(-0.1, 0.1), rng.uniform(0.8, 0.9))),
+             Vector((rng.uniform(0.8, 0.95), rng.uniform(0.7, 0.85), rng.uniform(0.7, 0.85))), rng, subdiv=3, rough=0.22)
+    # Crown lumps: varied size and height, so the top is lumpy and a little uneven; periodic copies across the cell ends.
+    for _ in range(11):
+        x = rng.uniform(-1.0, 1.0)
+        c = Vector((x, rng.uniform(-0.4, 0.4), rng.uniform(1.05, 1.4)))
+        r = Vector((rng.uniform(0.5, 0.8), rng.uniform(0.5, 0.72), rng.uniform(0.45, 0.65)))
+        sd = rng.randrange(1 << 30)
+        copies = [0.0] + ([-cell] if x > 0.3 else [cell] if x < -0.3 else [])
+        for dx in copies:
+            blob(bm, c + Vector((dx, 0, 0)), r, random.Random(sd), subdiv=3, rough=0.35)
     # Twigs: thin spikes out of the mass (bare hawthorn/blackthorn tips).
-    for _ in range(70):
+    for _ in range(90):
         ang = rng.uniform(0, 2 * math.pi)
-        a = Vector((rng.uniform(-0.9, 0.9), math.sin(ang) * 0.6, rng.uniform(1.2, 1.9)))
+        a = Vector((rng.uniform(-1.0, 1.0), math.sin(ang) * 0.6, rng.uniform(1.1, 1.8)))
         d = Vector((rng.gauss(0, 0.4), math.sin(ang) * 0.8, rng.uniform(0.3, 1.0))).normalized()
-        cylinder(bm, a, a + d * rng.uniform(0.25, 0.55), 0.015, 0.004, 4, 1)
+        cylinder(bm, a, a + d * rng.uniform(0.25, 0.6), 0.015, 0.004, 4, 1)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
@@ -622,11 +635,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--cc0", default="D:/Tools/cc0")
+    ap.add_argument("--only", choices=["hedge"], help="export just this family (a re-run of one family, #665)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     cc0 = pathlib.Path(a.cc0)
     bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    if a.only == "hedge":
+        for i in range(4):
+            export(hedge(f"hedge_{i}", 2100 + i), out)
+        print("[dressing] hedges done", flush=True)
+        return
 
     for i in range(3):
         export(deciduous(f"tree_birch_{i}", 1100 + i, 12.0 + i, "bark_birch"), out)
