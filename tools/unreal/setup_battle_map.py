@@ -54,11 +54,11 @@ LAYERS = [
      "mix": ("Grass004", 3.0, 0.35)},
     {"name": "stubble", "set": "Ground054", "tile": 4.0, "tint": (0.62, 0.53, 0.38), "rough": 0.85,
      "mix": ("Ground109", 4.0, 0.35),
-     "rows": ("y", 0.7, (0.30, 0.25, 0.19), 0.45)},
+     "rows": ("y", 0.7, (0.30, 0.25, 0.19), 0.45), "tram": ((0.34, 0.28, 0.20), 0.5)},
     {"name": "ploughed", "set": "Ground106", "tile": 4.5, "tint": (0.42, 0.34, 0.28), "rough": 0.6,
      "rows": ("x", 0.9, (0.16, 0.13, 0.10), 0.55), "furrow": 0.7, "wet": 0.3},
     {"name": "wheat", "set": "Ground106", "tile": 4.5, "tint": (0.52, 0.44, 0.35), "rough": 0.75,
-     "rows": ("y", 0.45, (0.14, 0.20, 0.07), 0.55)},
+     "rows": ("y", 0.45, (0.14, 0.20, 0.07), 0.55), "tram": ((0.36, 0.30, 0.22), 0.7)},
     # Wet leaf litter and needles under the trees (#222, dressing.json woods -> leaf_litter).
     {"name": "forest", "set": "ScatteredLeaves009", "tile": 3.0, "tint": (0.30, 0.28, 0.26), "rough": 0.8},
     {"name": "marsh", "set": "Ground109", "tile": 4.0, "tint": (0.36, 0.40, 0.30), "rough": 0.35, "wet": 0.35},
@@ -97,6 +97,18 @@ LOOK = {
     # blacks (p1 luma 66 at 150 m, wanted near 10-30) and the pale walls at 237 in the low sun (wanted under 225).
     # Fog starts later and thins; exposure sits half a stop lower; a little more contrast.
     "fog_density": 0.0035, "fog_start_cm": 4000.0, "exposure_bias": -0.3, "contrast": 1.12,
+    # Ground from the baked mask (#665, ContentionGroundMask.h: R wear, G field, B metres in from a field's edge, A hedge
+    # foot). Distances in metres.
+    "crop_margin_m": 1.4,         # uncropped grass between a field's edge (hedge, road) and its crop
+    "headland_m": 6.0,            # the turning strip round a field: rows run across the field's rows here
+    "tram_spacing_m": 24.0, "tram_width_m": 0.8,   # sprayer tramlines, parallel to the rows
+    "far_row_scale": 4.0,         # at distance the rows give way to coarse banding at this many row periods
+    "field_tint": ((0.88, 0.94, 1.06), (1.12, 1.05, 0.90)),  # per-field hash blends between these multipliers
+    "wear_colour_gain": 1.0, "wear_edge_noise": 0.8, "wear_edge_gain": 5.0,
+    "road_edge_noise": 0.9, "road_edge_gain": 5.0,
+    "hedge_foot": (0.62, 0.55, 0.45),             # leaf litter under hedges: multiplier on the grass colour
+    "hedge_foot_strength": 0.55,
+    "grass_micro_tile_m": 0.45, "grass_micro_strength": 0.9,
 }
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -191,6 +203,11 @@ class Graph:
                 self.link(v, out, e, pin)
         return e
 
+    def node_abs(self, col, a, a_out=""):
+        e = self.node(unreal.MaterialExpressionAbs, col)
+        self.link(a, a_out, e, "")
+        return e
+
     def sat(self, col, a, a_out=""):
         e = self.node(unreal.MaterialExpressionSaturate, col)
         self.link(a, a_out, e, "")
@@ -228,6 +245,11 @@ def build_terrain_material():
             uvs[tile_m] = g.mul(9, metres, 1.0 / tile_m)
         return uvs[tile_m]
 
+    cx = g.node(unreal.MaterialExpressionComponentMask, 6, r=True, g=False, b=False, a=False)
+    cy = g.node(unreal.MaterialExpressionComponentMask, 6, r=False, g=True, b=False, a=False)
+    for m in (cx, cy):
+        g.link(metres, "", m, "")
+
     samples = {}  # (set, map, tile) -> node: layers that share a set and scale share the sample
 
     def sample(aid, key, tile_m, kind="color"):
@@ -264,9 +286,49 @@ def build_terrain_material():
     garden_p, paving_p = stream("uv2", "R"), stream("uv2", "G")
     verge_p, shoulder = stream("uv3", "R"), stream("uv3", "G")
 
-    hard = g.add(6, g.add(6, g.add(6, road, track), urban), water)
+    # The baked ground mask (#665, ContentionGroundMask.h). MaskOn is 0 until the map view has made the texture (then the
+    # ground is the mesh paint alone, as before); the map view sets the texture, its size in metres and MaskOn = 1.
+    black = unreal.load_asset("/Engine/EngineResources/Black")
+    mask_on = g.node(unreal.MaterialExpressionScalarParameter, 12, parameter_name="MaskOn", default_value=0.0)
+    map_m = g.node(unreal.MaterialExpressionScalarParameter, 12, parameter_name="MaskMapM", default_value=1024.0)
+    mu = g.op(unreal.MaterialExpressionDivide, 9, cx, map_m)
+    mv = g.op(unreal.MaterialExpressionDivide, 9, g.mul(9, cy, -1.0), map_m)  # world +Y is south
+    muv = g.node(unreal.MaterialExpressionAppendVector, 8)
+    g.link(mu, "", muv, "A")
+    g.link(mv, "", muv, "B")
+    mk = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name="GroundMask", texture=black,
+                sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
+                sampler_source=unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+    # (The default texture is sRGB, so the sampler says Color; the map view's texture is linear and clamped, which the
+    # sampler source already says: the world group's clamp sampler, so no extra sampler is spent.)
+    g.link(muv, "", mk, "UVs")
+
+    def mch(c):
+        return g.add(6, mk, 0.0, a_out=c)  # pass-through of one channel
+
+    wear_m, fld_g, edge_b, hedge_a = mch("R"), mch("G"), mch("B"), mch("A")
+    # Edge noise (1.9 m and 0.6 m): ragged road edges, worn strips, crumbling field margins.
+    n_edge = g.lerp(5, sample(MACRO_SET, "height", 1.9, "mask"), sample(MACRO_SET, "height", 0.6, "mask"), 0.35,
+                    a_out="R", b_out="R")
+
+    def ragged(w, noise_amt, gain):
+        return g.sat(5, g.mul(5, g.add(5, g.sub(5, w, 0.55), g.mul(5, g.sub(5, n_edge, 0.5), noise_amt)), gain))
+
+    road_b = ragged(road, LOOK["road_edge_noise"], LOOK["road_edge_gain"])
+    track_b = ragged(track, LOOK["road_edge_noise"], LOOK["road_edge_gain"])
+
+    hard = g.add(6, g.add(6, g.add(6, road_b, track_b), urban), water)
     verge = g.mul(6, verge_p, g.sat(6, g.sub(6, 1.0, hard)))
-    field_v = g.mul(6, field, g.sat(6, g.sub(6, 1.0, verge)))
+    # Fields: crisp edge and an uncropped margin from the mask (the metres in from the field's edge), the field's rows
+    # along its long side, a turning headland whose rows run across, and a hash per field.
+    d_m = g.mul(6, edge_b, 12.0)
+    is_field = g.sat(6, g.mul(6, fld_g, 500.0))
+    crop = g.mul(6, is_field, g.sat(6, g.mul(6, g.sub(6, d_m, LOOK["crop_margin_m"]), 5.0)))
+    crop = g.lerp(6, 1.0, crop, mask_on)
+    field_in = g.lerp(6, field, g.sat(6, g.mul(6, field, 2.0)), mask_on)
+    margin = g.mul(6, field_in, g.sub(6, 1.0, crop))
+    verge = g.add(6, verge, g.mul(6, margin, g.sat(6, g.sub(6, 1.0, hard))))
+    field_v = g.mul(6, g.mul(6, field_in, crop), g.sat(6, g.sub(6, 1.0, verge)))
     kind3 = g.mul(6, kind, 3.0)
 
     def field_kind(n):  # the field share, at kind n; nothing one kind away
@@ -274,25 +336,30 @@ def build_terrain_material():
         g.link(g.sub(6, kind3, float(n)), "", d, "")
         return g.mul(6, field_v, g.sat(6, g.sub(6, 1.0, d)))
 
+    headland = g.sat(6, g.mul(6, g.sub(6, LOOK["headland_m"], d_m), 4.0))
+    axis_x = g.sat(6, g.mul(6, g.sub(6, fld_g, 0.5), 1000.0))  # 1: rows run along x
+    # xor with the headland: across the field's rows there
+    axis_eff = g.sub(6, g.add(6, axis_x, headland), g.mul(6, g.mul(6, axis_x, headland), 2.0))
+    cross = g.lerp(6, cx, cy, axis_eff)  # the coordinate the rows are stripes of: y when they run along x
+    fhash = g.node(unreal.MaterialExpressionFrac, 6)
+    g.link(g.mul(6, fld_g, 255.0 / 128.0), "", fhash, "")
+    cross = g.add(6, cross, g.mul(6, fhash, 17.3))
+
     raw = {
         "verge": verge, "fallow": field_kind(0), "stubble": field_kind(1), "ploughed": field_kind(2),
         "wheat": field_kind(3), "forest": forest, "marsh": marsh,
         "garden": g.mul(6, urban, garden_p), "paving": g.mul(6, urban, paving_p),
         "yard": g.mul(6, urban, g.sat(6, g.sub(6, g.sub(6, g.sub(6, 1.0, garden_p), paving_p), shoulder))),
-        "shoulder": shoulder, "road": road, "track": track, "water": water,
+        "shoulder": shoulder, "road": road_b, "track": track_b, "water": water,
     }
     others = None
     for k in ("verge", "forest", "marsh", "road", "track", "water", "shoulder"):
         others = raw[k] if others is None else g.add(6, others, raw[k])
-    others = g.add(6, g.add(6, others, field), urban)
+    others = g.add(6, g.add(6, others, field_in), urban)
     raw["open"] = g.sat(6, g.sub(6, 1.0, others))
 
     # Per-layer colour, normal, roughness and a blend height (the colour's brightness).
     luma = g.const3(6, (0.3, 0.59, 0.11))
-    coord = {"x": g.node(unreal.MaterialExpressionComponentMask, 6, r=True, g=False, b=False, a=False),
-             "y": g.node(unreal.MaterialExpressionComponentMask, 6, r=False, g=True, b=False, a=False)}
-    for m in coord.values():
-        g.link(metres, "", m, "")
     layers = {}
     for layer in LAYERS:
         name = layer["name"]
@@ -323,20 +390,36 @@ def build_terrain_material():
             nrm = sample(aid, "normal", tile, "normal")
             rows = layer.get("rows")
             if rows:
-                axis, period, row_col, strength = rows
-                cycles = g.mul(4, coord[axis], 1.0 / period)  # Sine/Cosine with period 1 take cycles
+                _axis, period, row_col, strength = rows  # the axis is per field now (mask G), see `cross`
+                cycles = g.mul(4, cross, 1.0 / period)  # Sine/Cosine with period 1 take cycles
                 sn = g.node(unreal.MaterialExpressionSine, 4, period=1.0)
                 g.link(cycles, "", sn, "")
                 stripe = g.sat(4, g.add(4, g.mul(4, sn, 1.6), 0.2))
-                amount = g.mul(4, g.mul(4, stripe, strength), near_detail)
+                # Far away the rows would alias: coarse banding takes over, the same stripes at far_row_scale periods.
+                far_sn = g.node(unreal.MaterialExpressionSine, 4, period=1.0)
+                g.link(g.mul(4, cross, 1.0 / (period * LOOK["far_row_scale"])), "", far_sn, "")
+                far_stripe = g.sat(4, g.add(4, g.mul(4, far_sn, 1.6), 0.2))
+                near_amt = g.mul(4, g.mul(4, stripe, strength), g.lerp(4, 0.6, 1.2, n_edge))
+                far_amt = g.mul(4, g.mul(4, far_stripe, strength * 0.32), g.lerp(4, 0.55, 1.25, macro_b, alpha_out="R"))
+                amount = g.lerp(4, far_amt, near_amt, near_detail)
                 col = g.lerp(3, col, g.const3(3, row_col), amount)
+                tram = layer.get("tram")
+                if tram:
+                    # Sprayer tramlines: bare lines parallel to the rows, every tram_spacing_m, not in the headland.
+                    sp = LOOK["tram_spacing_m"]
+                    ph = g.node(unreal.MaterialExpressionFrac, 4)
+                    g.link(g.add(4, g.mul(4, cross, 1.0 / sp), fhash), "", ph, "")
+                    dist = g.mul(4, g.node_abs(4, g.sub(4, ph, 0.5)), sp)
+                    line = g.sat(4, g.mul(4, g.sub(4, LOOK["tram_width_m"] / 2.0, dist), 3.0))
+                    line = g.mul(4, g.mul(4, line, g.sat(4, g.sub(4, 1.0, headland))), tram[1])
+                    col = g.lerp(3, col, g.const3(3, tram[0]), line)
                 tilt = layer.get("furrow")
                 if tilt:
                     # Furrow slopes: tilt the normal across the rows by the ridge's slope (cos of the same phase).
                     cs = g.node(unreal.MaterialExpressionCosine, 4, period=1.0)
                     g.link(cycles, "", cs, "")
                     t = g.mul(4, g.mul(4, cs, tilt), near_detail)
-                    across = g.const3(3, (1.0, 0.0, 0.0) if axis == "x" else (0.0, 1.0, 0.0))
+                    across = g.lerp(3, g.const3(3, (1.0, 0.0, 0.0)), g.const3(3, (0.0, 1.0, 0.0)), axis_eff)
                     nrm = g.add(3, nrm, g.mul(3, across, t))
             rgh = g.lerp(4, layer["rough"], 1.0, sample(aid, "rough", tile, "mask"), alpha_out="R")
             dot = g.node(unreal.MaterialExpressionDotProduct, 3)
@@ -383,6 +466,9 @@ def build_terrain_material():
     # Broad brightness variation so no two stretches of ground look alike.
     vary = g.lerp(0, LOOK["macro_brightness"][0], LOOK["macro_brightness"][1], macro_b, alpha_out="R")
     base = g.mul(0, base, vary)
+    # Each field its own crop stage: the field's hash steers a tint, so neighbours of one kind still differ.
+    ftint = g.lerp(0, g.const3(0, LOOK["field_tint"][0]), g.const3(0, LOOK["field_tint"][1]), fhash)
+    base = g.lerp(0, base, g.mul(0, base, ftint), g.mul(0, field_v, mask_on))
 
     # Lived-in grass (#665): the lawns and meadows were one flat green. Three terms on the grass-like layers only:
     #  - a 97 m field steers the hue between a cool green and a dead-grass straw, so each stretch of meadow differs;
@@ -398,13 +484,31 @@ def build_terrain_material():
     g.link(base, "", grey, "A")
     g.link(luma, "", grey, "B")
     base = g.lerp(0, base, grey, g.mul(0, grassy, LOOK["grass_desaturate"]))
+    # Worn, bare ground (#665): beside roads and tracks, at gates, round every building (mask R), ragged at the edge.
+    # Not on hard surfaces, paving or water. It takes the track layer's earth, normal and roughness.
+    off_wear = g.add(0, g.add(0, g.add(0, road_b, track_b), water), g.add(0, raw["paving"], shoulder))
+    wearable = g.sat(0, g.sub(0, 1.0, off_wear))
+    wear = g.mul(0, g.sat(0, g.mul(0, g.sub(0, g.sub(0, wear_m, 0.3), g.mul(0, g.sub(0, n_edge, 0.5), LOOK["wear_edge_noise"])),
+                                   LOOK["wear_edge_gain"])), g.mul(0, wearable, mask_on))
+    wear = g.mul(0, wear, 0.7)
+    base = g.lerp(0, base, g.mul(0, layers["track"]["col"], LOOK["wear_colour_gain"]), wear)
+    # Leaf litter and shade at the foot of hedges and walls (mask A).
+    foot = g.mul(0, g.mul(0, hedge_a, mask_on), g.mul(0, wearable, LOOK["hedge_foot_strength"]))
+    base = g.lerp(0, base, g.mul(0, base, g.const3(0, LOOK["hedge_foot"])), foot)
     base = g.lerp(0, base, g.mul(0, base, 0.35), puddle)
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    nrm = g.lerp(0, blend("nrm"), g.const3(0, (0.0, 0.0, 1.0)), puddle)
+    # Blade relief on lawns and meadows near the camera: a fine grass normal added to the layer normal.
+    micro = sample("Grass004", "normal", LOOK["grass_micro_tile_m"], "normal")
+    micro_amt = g.mul(0, g.mul(0, grassy, near_detail), LOOK["grass_micro_strength"])
+    micro_amt = g.mul(0, micro_amt, g.sub(0, 1.0, wear))
+    nrm = g.add(0, blend("nrm"), g.mul(0, g.sub(0, micro, g.const3(0, (0.0, 0.0, 1.0))), micro_amt))
+    nrm = g.lerp(0, nrm, layers["track"]["nrm"], wear)
+    nrm = g.lerp(0, nrm, g.const3(0, (0.0, 0.0, 1.0)), puddle)
     nrm_n = g.node(unreal.MaterialExpressionNormalize, 0)
     g.link(nrm, "", nrm_n, "")
     mel.connect_material_property(nrm_n, "", unreal.MaterialProperty.MP_NORMAL)
-    mel.connect_material_property(g.lerp(0, blend("rgh"), 0.3, puddle), "", unreal.MaterialProperty.MP_ROUGHNESS)
+    rgh = g.lerp(0, blend("rgh"), layers["track"]["rgh"], wear)
+    mel.connect_material_property(g.lerp(0, rgh, 0.3, puddle), "", unreal.MaterialProperty.MP_ROUGHNESS)
     spec = g.node(unreal.MaterialExpressionConstant, 0, r=LOOK["specular"])
     mel.connect_material_property(spec, "", unreal.MaterialProperty.MP_SPECULAR)
 

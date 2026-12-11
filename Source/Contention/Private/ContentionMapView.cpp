@@ -8,6 +8,8 @@
 #include "ContentionBattleView.h"
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
+#include "ContentionGroundMask.h"
+#include "Engine/Texture2D.h"
 #include "ContentionMapMesh.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
@@ -167,6 +169,44 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	// Gardens, paving, verges, shoulders and field kinds from the dressing plan (#293); unpainted without one.
 	Paint = bDressed ? ContentionDressing::PaintGround(Plan, Layout, Grid) : ContentionTerrain::FPaint();
 	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
+	// The baked ground mask (#665): wear, field rows and edges, hedge feet, at 0.5 m, read by M_Terrain.
+	TerrainDrawMaterial = TerrainMaterial;
+	GroundMaskTexture = nullptr;
+	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); Sim && Sim->GetMap())
+	{
+		TArray<TArray<FVector2f>> Outlines;
+		for (const simcore::MapBuilding& B : Sim->GetMap()->buildings)
+		{
+			TArray<FVector2f>& Ring = Outlines.AddDefaulted_GetRef();
+			for (const simcore::MapPoint& P : B.polygon)
+			{
+				Ring.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
+			}
+		}
+		const double MaskStart = FPlatformTime::Seconds();
+		const ContentionGroundMask::FMask Mask = ContentionGroundMask::Build(Grid, Outlines);
+		if (Mask.Size > 0)
+		{
+			GroundMaskTexture = UTexture2D::CreateTransient(Mask.Size, Mask.Size, PF_B8G8R8A8);
+			GroundMaskTexture->SRGB = false;
+			GroundMaskTexture->Filter = TF_Bilinear;
+			GroundMaskTexture->AddressX = TA_Clamp;
+			GroundMaskTexture->AddressY = TA_Clamp;
+			GroundMaskTexture->MipGenSettings = TMGS_NoMipmaps;
+			FTexture2DMipMap& Mip = GroundMaskTexture->GetPlatformData()->Mips[0];
+			void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+			FMemory::Memcpy(Data, Mask.Texels.GetData(), Mask.Texels.Num() * sizeof(FColor));
+			Mip.BulkData.Unlock();
+			GroundMaskTexture->UpdateResource();
+			UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(TerrainMaterial, this);
+			Mid->SetTextureParameterValue(TEXT("GroundMask"), GroundMaskTexture);
+			Mid->SetScalarParameterValue(TEXT("MaskMapM"), Mask.Size * Mask.TexelM);
+			Mid->SetScalarParameterValue(TEXT("MaskOn"), 1.f);
+			TerrainDrawMaterial = Mid;
+			UE_LOG(LogContention, Display, TEXT("Map view: ground mask %dx%d texels of %.2f m in %.0f ms"), Mask.Size,
+				Mask.Size, Mask.TexelM, (FPlatformTime::Seconds() - MaskStart) * 1000.0);
+		}
+	}
 	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid, 64, PaintPtr);
 	Chunks.Add(ContentionTerrain::BuildSkirt(Grid, PaintPtr));
 	int32 Triangles = 0;
@@ -178,7 +218,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 		Mesh->SetupAttachment(RootComponent);
 		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours,
 			{}, /*bCreateCollision=*/true);
-		Mesh->SetMaterial(0, TerrainMaterial);
+		Mesh->SetMaterial(0, TerrainDrawMaterial);
 		// Only the ground blocks the visibility channel: the camera rides it, clicks and soldiers' feet land on it.
 		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 		Mesh->SetCollisionResponseToAllChannels(ECR_Block);

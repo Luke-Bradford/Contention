@@ -29,7 +29,7 @@ struct FCoverDraw
 	float GoneAtM;
 };
 const FCoverDraw CoverDraws[] = {
-	{TEXT("grass_rough"), TEXT("grass"), 3, 0.8f, 1.3f, 0.40f, 110.f, 170.f},
+	{TEXT("grass_rough"), TEXT("grass"), 3, 0.9f, 1.5f, 0.90f, 110.f, 170.f}, // 0.40 per m2 before #665: no relief at 40 m
 	{TEXT("grass_verge"), TEXT("tussock"), 1, 0.9f, 1.4f, 0.45f, 130.f, 200.f},
 	{TEXT("sedge_tussock"), TEXT("tussock"), 1, 0.8f, 1.2f, 0.40f, 130.f, 200.f},
 	{TEXT("field_fallow"), TEXT("weeds"), 2, 0.8f, 1.2f, 0.10f, 120.f, 180.f},

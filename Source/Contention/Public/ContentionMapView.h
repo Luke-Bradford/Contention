@@ -180,6 +180,8 @@ private:
 	TArray<FBuildingDraw> BuildingDraws;            // by sim building index (= map.buildings order)
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainDrawMaterial; // TerrainMaterial with the baked ground mask (#665)
+	UPROPERTY() TObjectPtr<UTexture2D> GroundMaskTexture;
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
