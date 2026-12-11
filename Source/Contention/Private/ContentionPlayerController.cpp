@@ -855,9 +855,10 @@ bool AContentionPlayerController::OrderGarrison(FVector2f TargetMetres)
 		return false;
 	}
 	const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{TargetMetres.X, TargetMetres.Y});
-	if (!Sim->GetSim()->buildingAt(Cell))
+	const std::optional<std::uint32_t> Building = Sim->GetSim()->buildingAt(Cell);
+	if (!Building || Sim->GetSim()->buildingState(*Building) >= ContentionBuildingHud::RuinState)
 	{
-		return false;
+		return false; // no building there, or a ruin: ground, the sim would refuse it too
 	}
 	SetSelection(Selection);
 	TArray<uint32> Infantry = Selection.FilterByPredicate([this](uint32 Q) { return IsRider(Q); });

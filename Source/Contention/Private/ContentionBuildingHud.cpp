@@ -77,6 +77,14 @@ TArray<FCollapseNews> CollapseNewsOfStep(TConstArrayView<FStepEvent> Events, TCo
 	TFunctionRef<bool(uint32 Target, uint32& OutSquad, uint32& OutBuilding)> OwnManStoodIn)
 {
 	TArray<FCollapseNews> Out;
+	TSet<uint32> Shot; // the men a round hit in this step
+	for (const FStepEvent& H : Events)
+	{
+		if (H.Type == EStepEvent::Hit)
+		{
+			Shot.Add(H.Target);
+		}
+	}
 	for (const FStepEvent& E : Events)
 	{
 		if (E.Type != EStepEvent::BuildingDamaged || E.State < FirstCollapseState
@@ -93,10 +101,9 @@ TArray<FCollapseNews> CollapseNewsOfStep(TConstArrayView<FStepEvent> Events, TCo
 			{
 				continue;
 			}
-			const bool bShot = Events.ContainsByPredicate([&K](const FStepEvent& H) { return H.Type == EStepEvent::Hit && H.Target == K.Target; });
 			uint32 Squad = 0;
 			uint32 In = 0;
-			if (!bShot && OwnManStoodIn(K.Target, Squad, In) && In == E.Building)
+			if (!Shot.Contains(K.Target) && OwnManStoodIn(K.Target, Squad, In) && In == E.Building)
 			{
 				AddLoss(News, Squad);
 			}

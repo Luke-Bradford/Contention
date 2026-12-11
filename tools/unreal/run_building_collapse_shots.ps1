@@ -29,7 +29,7 @@ $schedule += @("20=Contention.Select $rifle", "20.5=Contention.Garrison $X $Y", 
 $names = @("garrisoned_150m")
 $schedule += @("51=Contention.CameraPreset off", "51.3=Contention.CameraHeight 40", "51.6=Contention.CameraPitch -48", "53=Shot showui")
 $names += "garrisoned_40m"
-# Two waves of missions (the impacts spread 25-100 m, so a house takes a few salvos), then shots every 8 s over the rest.
+# Five waves of missions (the impacts spread 25-100 m, so a house takes a few salvos), then shots every 8 s over the rest.
 foreach ($t0 in @(56.0, 96.0, 136.0, 176.0, 216.0)) {
     $t = $t0
     foreach ($k in 0..($Howitzers - 1)) {
