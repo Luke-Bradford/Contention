@@ -154,3 +154,6 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     check that sees the raw state; grep `if (!wellFormed) return;` (#718).
 39. Findings from one agent are checked by a second before they drive work or reach the PO: the 2026-12-11 art audit
     had 1 of 11 claims wrong and 5 partly wrong, and the first skill draft had an invented console variable (#723).
+40. Save and restore: for every property saved in a restore struct, grep that the restore writes it back; a
+    save-once guard covers every command that mutates the saved state, and restore never returns early before undoing
+    it. Scripts that derive file names from user strings assert the names are unique (#722).
