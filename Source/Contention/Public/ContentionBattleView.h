@@ -97,8 +97,7 @@ private:
 	struct FSoldierArt
 	{
 		USkeletalMesh* Mesh = nullptr;
-		UMaterialInterface* Material = nullptr; // models: the faction's camo instance on every slot
-		UStaticMesh* Rifle = nullptr;
+		UStaticMesh* Rifle = nullptr;           // his weapon: the faction rifle, or its LMG for the gunner (#650)
 		FName RifleBone;
 		UAnimSequence* Anims[static_cast<int32>(ESoldierAnim::Count)] = {}; // Idle and Walk always set
 		TArray<UAnimSequence*> Deaths;
@@ -166,7 +165,10 @@ private:
 	// The looks for a faction (loaded once): its model variants, or the mannequin placeholders if it has none.
 	const TArray<FSoldierArt>& SoldierArtFor(const FString& Faction);
 	const FVehicleArt& VehicleArtFor(const FString& UnitId);
-	void MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction);
+	// Index: the sim soldier (picks among the placeholder mannequins); ModelRole: which model variant a faction model soldier
+	// wears (#650: variant n is role n, ContentionUnitArt::ESoldierRole).
+	void MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction,
+		ContentionUnitArt::ESoldierRole ModelRole = ContentionUnitArt::ESoldierRole::Rifleman);
 	void MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId);
 	// A model vehicle's hull and turret swapped to the models of Look (#628); a look the model has no mesh for keeps
 	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.

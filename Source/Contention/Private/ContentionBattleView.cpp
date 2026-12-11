@@ -326,15 +326,12 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		return *Found;
 	}
 	TArray<FSoldierArt>& Arts = SoldierArts.Add(Faction);
-	UStaticMesh* Rifle = nullptr;
-	// The faction's M_Unit instance (camo), set on the component too: the mesh asset's own slot can be the importer's.
-	const FString MaterialPath = ContentionUnitArt::SoldierMaterialPath(Faction);
-	UMaterialInterface* Material =
-		MaterialPath.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *MaterialPath, nullptr, LOAD_NoWarn);
-	if (Material)
-	{
-		Loaded.Add(Material);
-	}
+	// The faction's rifle, and its LMG for the gunner variant (#650); the meshes carry their own Kit and Face materials.
+	auto LoadWeapon = [&](const FString& Path) {
+		return Path.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn);
+	};
+	UStaticMesh* Rifle = LoadWeapon(ContentionUnitArt::RiflePath(Faction));
+	UStaticMesh* Lmg = LoadWeapon(ContentionUnitArt::LmgPath(Faction));
 	for (int32 N = 0; N < ContentionUnitArt::MaxSoldierVariants; ++N)
 	{
 		const FString MeshPath = ContentionUnitArt::SoldierMeshPath(Faction, N);
@@ -342,6 +339,18 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		if (!Mesh)
 		{
 			break; // variants are numbered from 0 without gaps
+		}
+		// The authored LODs (#650). The old five-LOD first-pass soldiers keep the engine's default sizes. This changes the
+		// loaded asset in memory only; the game never saves it.
+		if (Mesh->GetLODNum() == UE_ARRAY_COUNT(ContentionUnitArt::SoldierLodScreenSizes))
+		{
+			for (int32 L = 0; L < Mesh->GetLODNum(); ++L)
+			{
+				if (FSkeletalMeshLODInfo* Info = Mesh->GetLODInfo(L))
+				{
+					Info->ScreenSize.Default = ContentionUnitArt::SoldierLodScreenSizes[L];
+				}
+			}
 		}
 		auto Anim = [&](const FString& Name) {
 			return LoadObject<UAnimSequence>(nullptr, *ContentionUnitArt::SoldierAnimPath(Faction, N, Name), nullptr, LOAD_NoWarn);
@@ -365,13 +374,12 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 				*MeshPath);
 			continue;
 		}
-		if (!Rifle)
-		{
-			Rifle = LoadObject<UStaticMesh>(nullptr, *ContentionUnitArt::RiflePath(Faction), nullptr, LOAD_NoWarn);
-		}
-		Art.Rifle = Rifle;
+		// Variant N is role N; N can only exceed the roles if MaxSoldierVariants grows, then it is a rifleman.
+		const bool bGunner = N < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count) &&
+							 ContentionUnitArt::SoldierHoldsLmg(static_cast<ContentionUnitArt::ESoldierRole>(N));
+		UStaticMesh* Weapon = bGunner && Lmg ? Lmg : Rifle;
+		Art.Rifle = Weapon;
 		Art.RifleBone = ContentionUnitArt::RifleBone;
-		Art.Material = Material;
 		Loaded.Add(Mesh);
 		for (UAnimSequence* Clip : Art.Anims)
 		{
@@ -384,15 +392,20 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		{
 			Loaded.Add(Death);
 		}
-		if (Rifle)
+		if (Weapon)
 		{
-			Loaded.Add(Rifle);
+			Loaded.Add(Weapon);
 		}
 		Arts.Add(MoveTemp(Art));
 	}
 	if (Arts.Num() == 0)
 	{
 		Arts = Placeholders; // no model for this faction (yet): tinted mannequins
+	}
+	if (Arts.Num() > 0 && !Arts[0].bTinted && Arts.Num() < static_cast<int32>(ContentionUnitArt::ESoldierRole::Count))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Battle view: faction %s has %d of %d soldier variants: the missing roles are drawn as the rifleman"),
+			*Faction, Arts.Num(), static_cast<int32>(ContentionUnitArt::ESoldierRole::Count));
 	}
 	UE_LOG(LogContention, Display, TEXT("Battle view: faction %s drawn with %d %s"), *Faction, Arts.Num(),
 		Arts.Num() > 0 && !Arts[0].bTinted ? TEXT("soldier model variant(s)") : TEXT("placeholder mannequin(s)"));
@@ -431,15 +444,19 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 	return Art;
 }
 
-void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction)
+void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction,
+	ContentionUnitArt::ESoldierRole ModelRole)
 {
 	const TArray<FSoldierArt>& Arts = SoldierArtFor(Faction);
 	if (Arts.Num() == 0)
 	{
 		return; // nothing to draw him with
 	}
-	// Placeholders: Manny twice, Quinn once (as before #360); models: variants in turn.
-	const int32 Pick = Arts[0].bTinted && Arts.Num() == 2 ? (Index % 3 == 2 ? 1 : 0) : Index % Arts.Num();
+	// Placeholders: Manny twice, Quinn once (as before #360); models: the variant of his role (#650), the rifleman if the
+	// faction has fewer variants than roles.
+	const int32 RoleVariant = static_cast<int32>(ModelRole);
+	const int32 Pick = Arts[0].bTinted ? (Arts.Num() == 2 ? (Index % 3 == 2 ? 1 : 0) : Index % Arts.Num())
+									   : (RoleVariant < Arts.Num() ? RoleVariant : 0);
 	const FSoldierArt& Art = Arts[Pick];
 	V.Art = &Art;
 	V.Body = NewObject<USkeletalMeshComponent>(this);
@@ -458,13 +475,6 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 	// see-through close up (TSR blends the frames) and were all but gone at 100 m, leaving the rifle and the shadow.
 	V.Body->bComponentUseFixedSkelBounds = !Art.bTinted;
 	V.Body->RegisterComponent();
-	if (Art.Material)
-	{
-		for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
-		{
-			V.Body->SetMaterial(M, Art.Material);
-		}
-	}
 	if (Art.bTinted)
 	{
 		for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
@@ -650,7 +660,8 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 		for (int32 N = 0; N < Arts.Num() && !Arts[N].bTinted; ++N)
 		{
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
-			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F]); // side tint as the vehicle rows: the first faction is side 0
+			// Side tint as the vehicle rows: the first faction is side 0.
+			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(N));
 			const FVector2f P(At.X + 3.f * Column++, At.Y);
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
@@ -722,7 +733,13 @@ void AContentionBattleView::CreateViews()
 		}
 		else
 		{
-			MakeSoldier(V, I, Side, Faction);
+			// His model follows what the sim gave him (#650): the squad's leader, a launcher carrier or a machine gunner.
+			const uint32 SquadIndex = Sim->soldierSquad(S);
+			const bool bLeader = SquadIndex < Sim->squads().size() && Sim->squads()[SquadIndex].leader == S;
+			const uint32 WeaponIndex = Sim->soldierWeapon(S);
+			const simcore::WeaponKind Kind = WeaponIndex < Data->weapons.size() ? Data->weapons[WeaponIndex].kind : simcore::WeaponKind::SmallArms;
+			MakeSoldier(V, I, Side, Faction,
+				ContentionUnitArt::ChooseSoldierRole(bLeader, Kind == simcore::WeaponKind::MachineGun, Kind == simcore::WeaponKind::Atgm));
 		}
 	}
 }

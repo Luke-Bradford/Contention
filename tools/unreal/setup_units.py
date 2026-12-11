@@ -12,6 +12,8 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
                               grime from a low-frequency noise so flat colours do not read as plastic
   Materials/MI_Soldier_<f>, MI_Vehicle_<f>, MI_Rifle   one instance per faction (its camo texture) and one for rifles
   Materials/M_SoldierSideTint  the side-coloured overlay that fades in with distance (#380; CONTENTION_UNITS_ONLY=tint)
+  Materials/M_SoldierKit, M_SoldierFace, MI_SoldierKit_<f>, MI_SoldierFace_<face>   (Codex run 15-b, #650: when the manifest
+                              has `lods`) the Kit slot (sRGB base colour, normal, linear ORM) and the Face slot (sRGB atlas)
   Textures/T_Camo_<f>         the faction camo from tools/art/camo.py (palette colours only, ADR-0008)
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
   Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle and the combat clips tools/unreal/soldier_anims.py authors (run
@@ -70,6 +72,9 @@ CC0 = os.environ.get("CONTENTION_CC0", r"D:\Tools\cc0\ambientcg")  # ambientCG s
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
 eal = unreal.EditorAssetLibrary
+# get_editor_subsystem gives None in a commandlet (as in setup_vehicles_r13.py)
+STATIC_MESH_TOOLS = unreal.new_object(unreal.StaticMeshEditorSubsystem)
+SKELETAL_MESH_TOOLS = unreal.new_object(unreal.SkeletalMeshEditorSubsystem)
 SRC_SIDE = unreal.RetargetSourceOrTarget.SOURCE
 TGT_SIDE = unreal.RetargetSourceOrTarget.TARGET
 
@@ -96,7 +101,8 @@ def import_file(path, dest_dir, dest_name):
 def fresh(name, folder, cls, factory):
     path = f"{folder}/{name}"
     if eal.does_asset_exist(path):
-        eal.delete_asset(path)
+        if not eal.delete_asset(path):
+            raise RuntimeError(f"cannot delete {path} to rebuild it")
     return assets.create_asset(name, folder, cls, factory)
 
 
@@ -310,6 +316,9 @@ def retarget_anims(rtg, src_mesh, tgt_mesh, folder, tag):
 
 def soldiers(master):
     manifest = json.load(open(os.path.join(SRC, "soldiers_game.json"), encoding="utf-8"))
+    if manifest and all("lods" in rec for rec in manifest):  # Codex run 15-b (#650): authored LODs, Kit and Face materials
+        soldiers_r15(manifest)
+        return
     manny = unreal.load_asset(MANNY)
     if manny is None:
         raise RuntimeError(f"missing {MANNY} (template mannequin in Content/Characters, STATUS.md)")
@@ -339,6 +348,169 @@ def soldiers(master):
         rtg = retargeter(f"RTG_Manny_to_{tag}", src_rig, tgt_rig, manny, mesh)
         retarget_anims(rtg, manny, mesh, f"{SOLDIER_DIR}/Anims_{tag}", tag)
         log(f"soldier {tag}: {rec['tris']} tris")
+
+
+# --- Codex run 15-b soldiers (#650) ------------------------------------------------------------------------------------
+# Eight skinned soldiers (two factions x rifleman, gunner, leader, anti-armour) with their three authored LODs, a Kit slot
+# (sRGB base colour, OpenGL normal, linear ORM) and a Face slot (sRGB atlas), and the faction rifle and LMG with theirs.
+# (The LOD switch distances are the battle view's: python cannot reach a skeletal mesh's LOD screen sizes, see
+# ContentionUnitArt::SoldierLodScreenSizes.)
+SOLDIER_FACE_ROUGHNESS = 0.55                  # skin: the run's report asks for a skin response on the Face slot
+
+
+def soldier_master(name, orm_default=None, kit=False):
+    """M_SoldierKit / M_SoldierFace: textures by parameter. The kit takes its normal (green flipped on import) and its
+    linear ORM (R ambient occlusion, G roughness, B metallic); the face has the atlas and a constant skin roughness."""
+    m = fresh(name, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    m.set_editor_property("used_with_skeletal_mesh", True)
+    default_tex = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
+    base = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 0, parameter_name="BaseColor",
+                texture=default_tex, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
+    mel.connect_material_property(base, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    if kit:  # orm_default: a masks texture to default to, the engine checks the sampler type against it
+        flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
+        normal = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 260, parameter_name="Normal",
+                      texture=flat, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+        orm = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 520, parameter_name="ORM",
+                   texture=orm_default, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+        mel.connect_material_property(normal, "RGB", unreal.MaterialProperty.MP_NORMAL)
+        mel.connect_material_property(orm, "R", unreal.MaterialProperty.MP_AMBIENT_OCCLUSION)
+        mel.connect_material_property(orm, "G", unreal.MaterialProperty.MP_ROUGHNESS)
+        mel.connect_material_property(orm, "B", unreal.MaterialProperty.MP_METALLIC)
+    else:
+        rough = node(m, unreal.MaterialExpressionScalarParameter, -400, 300, parameter_name="Roughness",
+                     default_value=SOLDIER_FACE_ROUGHNESS)
+        mel.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    mel.recompile_material(m)
+    eal.save_loaded_asset(m)
+    return m
+
+
+def soldier_texture(path, name, kind):
+    tex = import_file(path, TEX_DIR, name)
+    if kind == "color":
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_DEFAULT)
+        tex.set_editor_property("srgb", True)
+    elif kind == "normal":
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+        tex.set_editor_property("srgb", False)
+        tex.set_editor_property("flip_green_channel", True)  # the run's normals are OpenGL (+Y up)
+    else:
+        tex.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_MASKS)
+        tex.set_editor_property("srgb", False)
+    tex.set_editor_property("never_stream", True)
+    eal.save_loaded_asset(tex)
+    return tex
+
+
+def texture_instance(name, master, textures):
+    mi = fresh(name, MAT_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel.set_material_instance_parent(mi, master)
+    for param, tex in textures.items():
+        mel.set_material_instance_texture_parameter_value(mi, param, tex)
+    mel.update_material_instance(mi)
+    eal.save_loaded_asset(mi)
+    return mi
+
+
+def check_lod_records(rec):
+    """The manifest's authored LODs: levels 0, 1, 2 in order, for the soldier and for his weapon."""
+    for key in ("lods", "weapon_lods"):
+        if [e["level"] for e in rec[key]] != [0, 1, 2]:
+            raise RuntimeError(f"{rec['faction']}_{rec['variant']}: {key} levels are not 0, 1, 2")
+
+
+def import_weapon(fbx, lods, name, slot_materials):
+    mesh = import_file(os.path.join(SRC, fbx), WEAPON_DIR, name)
+    for lod in lods[1:]:
+        if STATIC_MESH_TOOLS.import_lod(mesh, lod["level"], os.path.join(SRC, lod["fbx"])) != lod["level"]:
+            raise RuntimeError(f"{name}: LOD {lod['level']} was not imported")
+    nanite = mesh.get_editor_property("nanite_settings")
+    nanite.set_editor_property("enabled", False)  # the authored LODs stand; auto-Nanite broke a damage mesh before (#557)
+    mesh.set_editor_property("nanite_settings", nanite)
+    STATIC_MESH_TOOLS.remove_collisions(mesh)
+    for i, slot in enumerate(mesh.static_materials):
+        mesh.set_material(i, slot_materials["Face" if str(slot.material_slot_name) == "Face" else "Kit"])
+    eal.save_loaded_asset(mesh)
+    return mesh
+
+
+def clear_retarget_assets():
+    """The retargeters first, then the IK rigs they point at: the engine will not delete a rig something still references
+    (the commandlet cannot ask), and `fresh` would then fail with "already exists"."""
+    paths = [str(p).split(".")[0] for p in eal.list_assets(RETARGET_DIR, recursive=False, include_folder=False)]
+    content = unreal.Paths.project_content_dir()
+    for path in sorted(paths, key=lambda p: not p.rsplit("/", 1)[1].startswith("RTG_")):
+        if not path.startswith(RETARGET_DIR + "/"):
+            raise RuntimeError(f"{path} is not under {RETARGET_DIR}")
+        ok = eal.delete_asset(path)
+        # The commandlet's delete leaves the file, and the registry then still lists the asset: remove the file too.
+        on_disk = os.path.join(content, path[len("/Game/"):] + ".uasset")
+        if os.path.exists(on_disk):
+            os.remove(on_disk)
+        log(f"cleared {path}: {ok}")
+    unreal.SystemLibrary.collect_garbage()
+    unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous([RETARGET_DIR], True)
+
+
+def soldiers_r15(manifest):
+    manny = unreal.load_asset(MANNY)
+    if manny is None:
+        raise RuntimeError(f"missing {MANNY} (template mannequin in Content/Characters, STATUS.md)")
+    clear_retarget_assets()
+    src_rig = ik_rig("IK_Manny", manny)
+    face_master = soldier_master("M_SoldierFace")
+    kit_master = None
+    kits, faces, weapons = {}, {}, set()
+    for rec in manifest:
+        check_lod_records(rec)
+        fid, n = rec["faction"], rec["variant"]
+        mats = rec["materials"]
+        if fid not in kits:
+            k = mats["Kit"]
+            tex = {"BaseColor": soldier_texture(os.path.join(SRC, k["BaseColor"]), f"T_SoldierKit_{fid}_BaseColor", "color"),
+                   "Normal": soldier_texture(os.path.join(SRC, k["Normal"]), f"T_SoldierKit_{fid}_Normal", "normal"),
+                   "ORM": soldier_texture(os.path.join(SRC, k["ORM"]), f"T_SoldierKit_{fid}_ORM", "masks")}
+            if kit_master is None:
+                kit_master = soldier_master("M_SoldierKit", tex["ORM"], kit=True)
+            kits[fid] = texture_instance(f"MI_SoldierKit_{fid}", kit_master, tex)
+        face_file = mats["Face"]["BaseColor"]
+        face_name = os.path.splitext(os.path.basename(face_file))[0].replace("_BaseColor", "")
+        if face_name not in faces:
+            faces[face_name] = texture_instance(f"MI_SoldierFace_{face_name}", face_master, {
+                "BaseColor": soldier_texture(os.path.join(SRC, face_file), f"T_SoldierFace_{face_name}", "color")})
+        slot_mats = {"Kit": kits[fid], "Face": faces[face_name]}
+        # The weapon he holds, once per faction (the rifle for three variants, the LMG for the gunner).
+        wname = ("SM_Lmg_" if rec["role"] == "gunner" else "SM_Rifle_") + fid
+        if wname not in weapons:
+            import_weapon(rec["weapon"], rec["weapon_lods"], wname, slot_mats)
+            weapons.add(wname)
+        tag = f"{fid}_{n}"
+        mesh = import_file(os.path.join(SRC, rec["fbx"]), SOLDIER_DIR, f"SK_Soldier_{tag}")
+        for lod in rec["lods"][1:]:
+            if SKELETAL_MESH_TOOLS.import_lod(mesh, lod["level"], os.path.join(SRC, lod["fbx"])) != lod["level"]:
+                raise RuntimeError(f"SK_Soldier_{tag}: LOD {lod['level']} was not imported")
+        extra = list(range(len(rec["lods"]), SKELETAL_MESH_TOOLS.get_lod_count(mesh)))
+        if extra:  # a re-import keeps the LODs an earlier import made (the generated 3 and 4 of the first-pass soldiers)
+            SKELETAL_MESH_TOOLS.remove_lods(mesh, extra)
+        if SKELETAL_MESH_TOOLS.get_lod_count(mesh) != len(rec["lods"]):
+            raise RuntimeError(f"SK_Soldier_{tag}: {SKELETAL_MESH_TOOLS.get_lod_count(mesh)} LODs, expected {len(rec['lods'])}")
+        # Fresh structs: the ones get_editor_property returns are copies. One material per slot name: Kit and Face.
+        slots = []
+        for sm in mesh.get_editor_property("materials"):
+            slot_name = str(sm.get_editor_property("material_slot_name"))
+            if slot_name not in slot_mats:
+                raise RuntimeError(f"SK_Soldier_{tag}: unexpected material slot {slot_name!r} (expected Kit and Face)")
+            slots.append(unreal.SkeletalMaterial(material_interface=slot_mats[slot_name],
+                                                 material_slot_name=sm.get_editor_property("material_slot_name")))
+        mesh.set_editor_property("materials", slots)
+        eal.save_loaded_asset(mesh)
+        log(f"soldier {tag} ({rec['role']}): {SKELETAL_MESH_TOOLS.get_lod_count(mesh)} LODs, slots "
+            f"{[str(s.get_editor_property('material_slot_name')) for s in mesh.get_editor_property('materials')]}")
+        tgt_rig = ik_rig(f"IK_Soldier_{tag}", mesh)
+        rtg = retargeter(f"RTG_Manny_to_{tag}", src_rig, tgt_rig, manny, mesh)
+        retarget_anims(rtg, manny, mesh, f"{SOLDIER_DIR}/Anims_{tag}", tag)
+        log(f"soldier {tag}: {rec['tris']} tris at LOD0")
 
 
 def soldier_anims_only():
