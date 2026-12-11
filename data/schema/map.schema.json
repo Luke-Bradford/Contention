@@ -15,7 +15,24 @@
     "polygon": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 3, "description": "Closed implicitly (the last vertex joins the first). Any winding; must not self-intersect."},
     "line": {"type": "array", "items": {"$ref": "#/$defs/point"}, "minItems": 2, "description": "Open polyline."},
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
-    "terrainClass": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"], "description": "Classes of data/terrain.csv."}
+    "terrainClass": {"enum": ["open", "road", "track", "field", "forest", "urban", "marsh", "water"], "description": "Classes of data/terrain.csv."},
+    "construction": {
+      "type": "object",
+      "required": ["walls", "roof"],
+      "additionalProperties": false,
+      "dependentRequired": {"upper_walls": ["upper_from_m"], "upper_from_m": ["upper_walls"], "upper_skin": ["upper_walls"]},
+      "description": "What the building is made of (#706, docs/design/construction.md section 4): keys of data/constructions.json (validator check). The sim reads walls, upper_walls and upper_from_m (section 5); the rest is the art's. Same shape as constructions.schema.json $defs/construction.",
+      "properties": {
+        "walls": {"$ref": "#/$defs/id", "description": "constructions.json walls key: the wall from the ground up (to upper_from_m when upper_walls is given)."},
+        "upper_walls": {"$ref": "#/$defs/id", "description": "constructions.json walls key: the wall from upper_from_m up."},
+        "upper_from_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30, "description": "Height above the ground where upper_walls starts."},
+        "skin": {"$ref": "#/$defs/id", "description": "constructions.json materials key of layer skin on walls; absent = bare."},
+        "upper_skin": {"$ref": "#/$defs/id", "description": "Skin on upper_walls; absent = bare."},
+        "roof": {"$ref": "#/$defs/id", "description": "constructions.json roofs key."},
+        "floors": {"$ref": "#/$defs/id", "description": "constructions.json floors key; absent for a one-storey building."},
+        "openings": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true, "description": "constructions.json openings keys the building uses (the look places them)."}
+      }
+    }
   },
   "properties": {
     "version": {"const": 1},
@@ -116,7 +133,8 @@
               "type": {"const": "building"},
               "polygon": {"$ref": "#/$defs/polygon"},
               "height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Block height for drawing; also gives the building's floors and garrison capacity (docs/design/buildings.md section 3, #201)."},
-              "kind": {"enum": ["house", "shop", "church", "barn", "shed"], "description": "Presentation only (block colour, label); no rule reads it."}
+              "kind": {"enum": ["house", "shop", "church", "barn", "shed"], "description": "Presentation (block colour, label), and which constructions.json defaults entry a building without 'construction' reads (#706)."},
+              "construction": {"$ref": "#/$defs/construction"}
             }
           },
           {

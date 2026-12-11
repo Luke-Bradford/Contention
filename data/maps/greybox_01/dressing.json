@@ -68,11 +68,14 @@
      "ref": "Rock064",
      "local": true
     }
-   ]
+   ],
+   "construction": {
+    "walls": "fieldstone_600"
+   }
   },
   "wall_brick_garden": {
    "class": "sim",
-   "what": "Garden wall: brick plinth 0.6 m with painted steel railing to 1.2 m, or rendered block wall",
+   "what": "Garden wall: solid brick 25 cm to 1.2 m under lime render with a brick coping (solid to the top: the sim reads it as heavy cover, construction.md section 9)",
    "height_m": [
     1.1,
     1.3
@@ -94,7 +97,11 @@
      "ref": "Metal027",
      "local": true
     }
-   ]
+   ],
+   "construction": {
+    "walls": "brick_250",
+    "skin": "lime_render"
+   }
   },
   "wall_churchyard": {
    "class": "sim",
@@ -120,7 +127,11 @@
      "ref": "RoofingTiles014A",
      "local": true
     }
-   ]
+   ],
+   "construction": {
+    "walls": "brick_380",
+    "skin": "whitewash_render"
+   }
   },
   "wall_pier": {
    "class": "sim",
@@ -136,7 +147,10 @@
      "ref": "Bricks106A",
      "local": true
     }
-   ]
+   ],
+   "construction": {
+    "walls": "brick_380"
+   }
   },
   "grass_rough": {
    "class": "soft",
@@ -1582,7 +1596,15 @@
      "ref": "own",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "skin": "tar_coat",
+    "roof": "felt_on_boards",
+    "openings": [
+     "timber_door"
+    ]
+   }
   },
   "garage": {
    "class": "bulky",
@@ -1599,7 +1621,15 @@
      "ref": "own (building generator, garage preset)",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "block_200",
+    "skin": "cement_render",
+    "roof": "felt_on_boards",
+    "openings": [
+     "steel_door"
+    ]
+   }
   },
   "privy": {
    "class": "bulky",
@@ -1616,7 +1646,14 @@
      "ref": "own",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "felt_on_boards",
+    "openings": [
+     "timber_door"
+    ]
+   }
   },
   "hen_house": {
    "class": "bulky",
@@ -1633,7 +1670,11 @@
      "ref": "own",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "felt_on_boards"
+   }
   },
   "lean_to": {
    "class": "bulky",
@@ -1650,7 +1691,11 @@
      "ref": "own",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "steel_sheet_on_timber"
+   }
   },
   "fence_garden": {
    "class": "bulky",
@@ -1667,7 +1712,10 @@
      "ref": "modular_chainlink_fence",
      "local": true
     }
-   ]
+   ],
+   "construction": {
+    "walls": "timber_pickets"
+   }
   },
   "high_seat": {
    "class": "small",
@@ -1700,7 +1748,11 @@
      "ref": "own",
      "local": false
     }
-   ]
+   ],
+   "construction": {
+    "walls": "concrete_panel_160",
+    "roof": "felt_on_slab"
+   }
   }
  },
  "areas": [
@@ -4214,7 +4266,7 @@
   },
   "shop": {
    "storey_m": 3.5,
-   "roof": "flat sheet-metal roof behind a parapet on the shop; the store behind has a mono-pitch sheet roof (buildings[].parts)",
+   "roof": "flat roof (bitumen felt on a concrete slab) behind a parapet on the shop; the store behind has a mono-pitch corrugated steel roof (buildings[].parts; constructions in map.json and the parts)",
    "walls": "grey render, cracked, with a blank sign board over the shopfront",
    "windows": "ground floor: two shopfront windows 2.5 x 2.0 m with roller shutters half down; upper floor as house_rendered",
    "doors": "front: glazed shop door with a roller shutter; back: steel door to the yard",
@@ -4449,7 +4501,10 @@
      ],
      "eaves_m": 3.5,
      "ridge_m": 6.5,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -4668,7 +4723,10 @@
      ],
      "eaves_m": 3,
      "ridge_m": 6,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -4757,7 +4815,10 @@
      ],
      "eaves_m": 3,
      "ridge_m": 6,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -4959,7 +5020,10 @@
      ],
      "eaves_m": 3,
      "ridge_m": 6,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -5048,7 +5112,10 @@
      ],
      "eaves_m": 3,
      "ridge_m": 6,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -5137,7 +5204,11 @@
      ],
      "eaves_m": 3.5,
      "ridge_m": 4.5,
-     "roof": "mono"
+     "roof": "mono",
+     "construction": {
+      "walls": "brick_250",
+      "roof": "steel_sheet_on_timber"
+     }
     }
    ]
   },
@@ -5230,7 +5301,10 @@
      ],
      "eaves_m": 3,
      "ridge_m": 6,
-     "roof": "gable"
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
     }
    ]
   },
@@ -5319,7 +5393,10 @@
      ],
      "eaves_m": 5.5,
      "ridge_m": 6,
-     "roof": "flat"
+     "roof": "flat",
+     "construction": {
+      "roof": "felt_on_slab"
+     }
     }
    ]
   },

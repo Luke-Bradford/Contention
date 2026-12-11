@@ -17,6 +17,23 @@
         "local": {"type": "boolean", "description": "true when the asset is already in the home server's CC0 library (D:\\Tools\\cc0, CONTENTION_CC0)."}
       }
     },
+    "construction": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "dependentRequired": {"upper_walls": ["upper_from_m"], "upper_from_m": ["upper_walls"], "upper_skin": ["upper_walls"]},
+      "description": "What a part or an asset is made of (#706, docs/design/construction.md section 4): keys of data/constructions.json (validator check). On a building part it overrides the map entry's construction key by key, for the art only (the sim reads the map entry). Same keys as map.schema.json $defs/construction, all optional.",
+      "properties": {
+        "walls": {"$ref": "#/$defs/id", "description": "constructions.json walls key."},
+        "upper_walls": {"$ref": "#/$defs/id", "description": "constructions.json walls key from upper_from_m up."},
+        "upper_from_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30},
+        "skin": {"$ref": "#/$defs/id", "description": "constructions.json materials key of layer skin."},
+        "upper_skin": {"$ref": "#/$defs/id"},
+        "roof": {"$ref": "#/$defs/id", "description": "constructions.json roofs key."},
+        "floors": {"$ref": "#/$defs/id", "description": "constructions.json floors key."},
+        "openings": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true}
+      }
+    },
     "asset": {
       "type": "object",
       "required": ["class", "what", "height_m", "footprint_m", "sources"],
@@ -31,7 +48,8 @@
         "height_m": {"type": "array", "prefixItems": [{"type": "number", "minimum": 0}, {"type": "number", "minimum": 0}], "items": false, "minItems": 2, "description": "[min, max] height above ground; [0, 0] for decals and facade-mounted items."},
         "footprint_m": {"type": "number", "minimum": 0, "description": "Largest horizontal size of one rigid object (0 for ground cover)."},
         "crown_radius_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 15, "description": "Trees only (required there): horizontal crown radius of a typical specimen, for the power-line clearance rule."},
-        "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "minItems": 1}
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}, "minItems": 1},
+        "construction": {"$ref": "#/$defs/construction", "description": "Shed props, walls, piers and fences: what the asset is built of, so its damage states show the right material (construction.md section 9)."}
       }
     },
     "item": {
@@ -205,7 +223,8 @@
                 },
                 "eaves_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30, "description": "Wall top above the ground (a tower: the belfry top)."},
                 "ridge_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Highest point of the part (a tower: the spire tip). At least eaves_m."},
-                "roof": {"enum": ["gable", "hip", "mono", "flat", "spire"], "description": "gable and hip: ridge on the part's long axis; mono: one slope, falling away from parts[0] (on parts[0], toward the back); flat: behind a parapet at ridge_m; spire: square tower with a pyramid spire."}
+                "roof": {"enum": ["gable", "hip", "mono", "flat", "spire"], "description": "gable and hip: ridge on the part's long axis; mono: one slope, falling away from parts[0] (on parts[0], toward the back); flat: behind a parapet at ridge_m; spire: square tower with a pyramid spire."},
+                "construction": {"$ref": "#/$defs/construction"}
               }
             }
           }

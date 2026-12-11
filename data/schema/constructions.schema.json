@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Construction records (data/constructions.json, #706): what building parts are made of. The sim reads walls[].sim (cover and damage points, docs/design/construction.md section 5); the art reads everything else (section 7). Cross-references (a wall's structure is a material of layer structure, defaults name existing records, ...) are validator checks listed in construction.md section 11.",
+  "type": "object",
+  "required": ["version", "doc", "aim_height_m", "materials", "walls", "roofs", "floors", "openings", "defaults"],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "text": {"type": "string", "minLength": 1},
+    "pct": {"type": "integer", "minimum": 0, "maximum": 1000},
+    "material": {
+      "type": "object",
+      "required": ["layer", "what", "struck", "rubble", "dust", "burns", "burnt"],
+      "additionalProperties": false,
+      "properties": {
+        "layer": {"enum": ["skin", "structure", "frame", "covering", "glazing"], "description": "Which layer of a part it can be: a skin covers a wall; a structure is a wall's, roof's or floor's body; a frame carries boards, sheets or a roof; a covering keeps the weather off a roof; glazing fills an opening."},
+        "what": {"$ref": "#/$defs/text"},
+        "struck": {"$ref": "#/$defs/text", "description": "What a hit shows on this layer (bullet pock, splinter, spall)."},
+        "rubble": {"$ref": "#/$defs/text", "description": "What falls and lies on the ground: shapes, sizes, how it spreads."},
+        "dust": {"$ref": "#/$defs/text", "description": "Dust colour at a hit or a collapse; 'none' when it makes none."},
+        "burns": {"type": "boolean", "description": "Whether the layer itself burns (construction.md section 8)."},
+        "burnt": {"$ref": "#/$defs/text", "description": "What is left of it after the building burns."}
+      }
+    },
+    "construction": {
+      "type": "object",
+      "required": ["walls", "roof"],
+      "additionalProperties": false,
+      "dependentRequired": {"upper_walls": ["upper_from_m"], "upper_from_m": ["upper_walls"], "upper_skin": ["upper_walls"]},
+      "description": "One building's construction (construction.md section 4). Kept the same in map.schema.json $defs/construction and, all keys optional, dressing.schema.json $defs/construction.",
+      "properties": {
+        "walls": {"$ref": "#/$defs/id", "description": "A key of walls: the wall from the ground up (to upper_from_m when upper_walls is given)."},
+        "upper_walls": {"$ref": "#/$defs/id", "description": "A key of walls: the wall from upper_from_m up."},
+        "upper_from_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30, "description": "Height above the ground where upper_walls starts."},
+        "skin": {"$ref": "#/$defs/id", "description": "A material of layer skin on walls; absent = bare."},
+        "upper_skin": {"$ref": "#/$defs/id", "description": "A material of layer skin on upper_walls; absent = bare."},
+        "roof": {"$ref": "#/$defs/id", "description": "A key of roofs."},
+        "floors": {"$ref": "#/$defs/id", "description": "A key of floors; absent for a one-storey building."},
+        "openings": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 1, "uniqueItems": true, "description": "Keys of openings the building uses (the look places them)."}
+      }
+    },
+    "steps": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "struck": {"$ref": "#/$defs/text", "description": "A 2 m section with one impact mark, or bullet chips (construction.md section 6)."},
+        "holed": {"$ref": "#/$defs/text", "description": "A section with two marks: the hole piece; and what is seen through it."},
+        "light": {"$ref": "#/$defs/text", "description": "Building state 1 (roofs)."},
+        "structural": {"$ref": "#/$defs/text", "description": "Building state 2."},
+        "partial_collapse": {"$ref": "#/$defs/text", "description": "Building state 3, on the fallen half."},
+        "ruined": {"$ref": "#/$defs/text", "description": "Building state 4, or a wall cell's rubble state."}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "doc": {"$ref": "#/$defs/text"},
+    "aim_height_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 3, "description": "Height above a floor at which a garrisoned man fires; picks the wall course his slot reads (construction.md section 5.1): floor f reads the course at f x garrison.floor_height_m + aim_height_m."},
+    "materials": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/material"}
+    },
+    "walls": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["what", "structure", "thickness_cm", "steps"],
+        "additionalProperties": false,
+        "if": {"required": ["sim"]},
+        "then": {"properties": {"steps": {"required": ["struck", "holed", "structural", "partial_collapse", "ruined"]}}},
+        "else": {"properties": {"steps": {"required": ["struck", "holed", "ruined"]}}},
+        "properties": {
+          "what": {"$ref": "#/$defs/text"},
+          "structure": {"$ref": "#/$defs/id", "description": "A material of layer structure."},
+          "thickness_cm": {"type": "integer", "minimum": 1, "maximum": 200},
+          "frame": {"$ref": "#/$defs/id", "description": "A material of layer frame that carries the structure (boards on a frame)."},
+          "sim": {
+            "type": "object",
+            "required": ["block_chance", "stops_pen", "points_pct"],
+            "additionalProperties": false,
+            "description": "What the sim reads (construction.md section 5). Required for every wall a building names (validator); absent on line-feature walls, whose cells read the wall class rows (destruction.md section 5).",
+            "properties": {
+              "block_chance": {"type": "number", "minimum": 0, "maximum": 1, "description": "Cap on the garrison cover row's block_chance for a slot on this course: min(row, this)."},
+              "stops_pen": {"type": "integer", "minimum": 0, "maximum": 50, "description": "The highest weapon penetration (max of ke_pen, he_pen) this wall stops: replaces the row's block_pen for a slot on this course (construction.md section 5.2)."},
+              "points_pct": {
+                "type": "object",
+                "required": ["bullet", "shaped", "blast", "charge"],
+                "additionalProperties": false,
+                "description": "Percent of destruction.matrix[W].building a hit gives the building: bullet (a struck round of a small-arms, MG or cannon weapon), shaped (a struck round of an atgm-kind weapon), blast (an HE impact), charge (breach.weapon's blast). Rounded down.",
+                "properties": {
+                  "bullet": {"$ref": "#/$defs/pct"},
+                  "shaped": {"$ref": "#/$defs/pct"},
+                  "blast": {"$ref": "#/$defs/pct"},
+                  "charge": {"$ref": "#/$defs/pct"}
+                }
+              }
+            }
+          },
+          "steps": {"$ref": "#/$defs/steps"}
+        }
+      }
+    },
+    "roofs": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["what", "covering", "structure", "steps"],
+        "additionalProperties": false,
+        "properties": {
+          "what": {"$ref": "#/$defs/text"},
+          "covering": {"$ref": "#/$defs/id", "description": "A material of layer covering."},
+          "structure": {"$ref": "#/$defs/id", "description": "A material of layer frame or structure."},
+          "steps": {"allOf": [{"$ref": "#/$defs/steps"}, {"required": ["light", "structural", "partial_collapse", "ruined"]}]}
+        }
+      }
+    },
+    "floors": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["what", "structure", "steps"],
+        "additionalProperties": false,
+        "properties": {
+          "what": {"$ref": "#/$defs/text"},
+          "structure": {"$ref": "#/$defs/id", "description": "A material of layer frame or structure."},
+          "steps": {"allOf": [{"$ref": "#/$defs/steps"}, {"required": ["structural", "ruined"]}]}
+        }
+      }
+    },
+    "openings": {
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["what", "material", "steps"],
+        "additionalProperties": false,
+        "properties": {
+          "what": {"$ref": "#/$defs/text"},
+          "material": {"$ref": "#/$defs/id", "description": "A material (glazing for windows, boards or sheet for doors)."},
+          "steps": {"allOf": [{"$ref": "#/$defs/steps"}, {"required": ["struck", "holed"]}]}
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "required": ["house", "shop", "church", "barn", "shed"],
+      "additionalProperties": false,
+      "description": "The construction a building of each map.schema.json kind reads when its map entry has no 'construction'. Same shape as map.schema.json $defs/construction.",
+      "properties": {
+        "house": {"$ref": "#/$defs/construction"},
+        "shop": {"$ref": "#/$defs/construction"},
+        "church": {"$ref": "#/$defs/construction"},
+        "barn": {"$ref": "#/$defs/construction"},
+        "shed": {"$ref": "#/$defs/construction"}
+      }
+    }
+  }
+}
