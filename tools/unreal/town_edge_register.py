@@ -203,6 +203,18 @@ add(id="scrub_rail_r", kind="canopy_group", **{"class": "canopy"}, outline=[[380
 add(id="belt_mid_l", kind="canopy_group", **{"class": "canopy"}, outline=[[330, 130], [620, 120], [650, 190], [520, 215], [350, 205]], tone="mixed", density=0.8)
 add(id="belt_gardens_r", kind="canopy_group", **{"class": "canopy"}, outline=[[1160, 760], [1300, 730], [1340, 800], [1270, 880], [1170, 850]], tone="ochre", density=0.7)
 add(id="belt_horizon", kind="canopy_group", **{"class": "canopy"}, outline=[[0, 2], [1672, 2], [1672, 12], [0, 14]], tone="far", density=0.8)
+# Canopy the pass-3 register did not have (#733): the crowns that hide the target's ground. Outlines read from the target (and from tools/art/canopy_mask.py's
+# colour mask); the trees are the tree set's, scattered over each outline by setup_town_edge.group_instances.
+KERB_L = KERB_LEFT_PX
+add(id="street_trees_l", kind="canopy_group", **{"class": "canopy"}, tone="ochre", z_mid=6.0, density=0.8,
+    outline=[[max(0, x - 10), max(2, y - 55)] for x, y in KERB_L[:13]] + [[max(0, x - 60), max(2, y - 170)] for x, y in reversed(KERB_L[:13])])
+add(id="yard_trees_l", kind="canopy_group", **{"class": "canopy"}, outline=[[0, 300], [120, 270], [240, 230], [330, 205], [355, 250], [250, 310], [120, 365], [0, 410]], tone="mixed", z_mid=6.0, density=0.6)
+add(id="av_trees_far_r", kind="canopy_group", **{"class": "canopy"}, outline=[[870, 300], [920, 220], [1000, 150], [1060, 90], [1100, 62], [1092, 115], [1030, 195], [965, 285], [905, 345]], tone="ochre", z_mid=6.0, density=0.7)
+add(id="plots_mid_trees", kind="canopy_group", **{"class": "canopy"}, outline=[[640, 205], [780, 198], [820, 285], [700, 292], [650, 262]], tone="mixed", z_mid=6.0, density=0.7)
+add(id="church_trees", kind="canopy_group", **{"class": "canopy"}, outline=[[1090, 290], [1230, 250], [1290, 300], [1250, 370], [1130, 385], [1100, 350]], tone="ochre", z_mid=6.0, density=0.6)
+add(id="back_gardens_r", kind="canopy_group", **{"class": "canopy"}, outline=[[1380, 305], [1500, 282], [1672, 300], [1672, 350], [1540, 362], [1400, 352]], tone="ochre", z_mid=6.0, density=0.7)
+add(id="gardens_r_mid", kind="canopy_group", **{"class": "canopy"}, outline=[[1490, 545], [1600, 522], [1672, 502], [1672, 600], [1560, 622], [1495, 602]], tone="mixed", z_mid=6.0, density=0.6)
+add(id="gardens_r_low", kind="canopy_group", **{"class": "canopy"}, outline=[[1190, 722], [1300, 706], [1460, 692], [1560, 652], [1672, 632], [1672, 941], [1240, 941], [1195, 872]], tone="mixed", z_mid=6.0, density=0.55)
 
 # --------------------------------------------------------------------------------------------------------------------
 # Vehicles (outline = the body as drawn; base = ground contact centre; yaw facing along the avenue away from the camera unless "toward").
@@ -535,7 +547,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
             else:
                 # Masses and canopy groups: the outline is where the objects show, at about half their height, so the ground region they stand
                 # on is found at that height (the far houses, slabs and belts line up with their outline instead of standing behind it).
-                z_mid = {"mass": d.get("height", 0.0) / 2, "canopy_group": 8.0 if d["outline"][0][1] < 120 else 3.5}.get(kind, 0.0)
+                z_mid = {"mass": d.get("height", 0.0) / 2, "canopy_group": d.get("z_mid", 8.0 if d["outline"][0][1] < 120 else 3.5)}.get(kind, 0.0)
                 pts = np.array([to_ground(u, v, z_mid)[:2] for u, v in d["outline"]])
             d["world"] = [[round(float(x), 2), round(float(y), 2)] for x, y in pts] if "world" not in d else d["world"]
             dist = float(np.linalg.norm(np.array([*pts.mean(axis=0), 0.0]) - pos))
@@ -556,7 +568,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
     plan = {"frame": list(FRAME), "target": "D:/build/concept-city/town_edge_sun.png (look-only)", "camera": CAMERA,
             "datum": "x east, y north (sim metres); (0,0) is the tram median beside the foreground zebra; ground z = 0",
             "tolerance": {"near": {"offset": 0.02, "iou": 0.6}, "mid": {"offset": 0.02, "iou": 0.6}, "far": {"offset": 0.03, "iou": 0.5}},
-            "coverage_gate_pp": 10, "offset_only_classes": ["canopy", "people"], "deferred": DEFERRED, "objects": plan_objects}
+            "coverage_gate_pp": 10, "offset_only_classes": ["people"], "deferred": DEFERRED, "objects": plan_objects}
     out.write_text(json.dumps(plan, indent=1), encoding="utf-8")
     print(f"{len(plan_objects)} objects -> {out}")
     from collections import Counter

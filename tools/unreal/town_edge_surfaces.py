@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DIR = "/Game/TownEdge"
 TEX = DIR + "/Tex"
 GROUND_OUT = os.path.normpath(os.path.join(HERE, "..", "..", "Saved", "TownEdge", "ground"))
-CC0 = "D:/Tools/cc0/ambientcg"
+CC0 = os.environ.get("CONTENTION_CC0")      # the ambientCG folder (CLAUDE.md "Machines")
 R21_TEX = "/Game/Environment/Buildings/Textures/T_R21_{}_{}"
 ALBEDO_GAIN = 1.06     # as setup_town_edge.ALBEDO_GAIN
 
@@ -76,6 +76,8 @@ def import_texture(path, name, kind):
 
 def cc0_set(key):
     """Colour and normal textures of the CC0 set the ground table names for `key`."""
+    if not CC0:
+        raise RuntimeError("set CONTENTION_CC0 to the ambientCG folder before running setup_town_edge.py")
     name = ground_file("means.json")["sets"][key]
     base = f"{CC0}/{name}/{name}_2K-JPG"
     return import_texture(base + "_Color.jpg", f"T_{name}_BC", "colour"), import_texture(base + "_NormalDX.jpg", f"T_{name}_N", "normal")

@@ -118,7 +118,7 @@ class Scatter(unittest.TestCase):
         self.assertLess(sum(gaps) / len(gaps), grid_gap)
 
 
-@unittest.skipUnless(tg.CC0.exists() and tg.R21.exists(), "needs D:/Tools/cc0/ambientcg and the #705 sets of the home server")
+@unittest.skipUnless(tg.CC0 and tg.R21 and tg.CC0.exists() and tg.R21.exists(), "needs CONTENTION_CC0 (ambientCG) and CONTENTION_R21 (the #705 sets) of the home server")
 class GroundMaps(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -169,6 +169,49 @@ class GroundMaps(unittest.TestCase):
             v = np.asarray(im, dtype=float)
         self.assertLess(abs(v[:, 0] - v[:, -1]).mean(), 8.0)                   # the wrap: opposite edges are neighbours in the noise
         self.assertGreater(v.std(), 20.0)
+
+
+
+class ShopRow(unittest.TestCase):
+    """The shop row's frontage on a diagonal (#732 review): the shop fronts face away from the depth direction, whatever the row's angle."""
+
+    def row(self, front):
+        o = {"id": "shop_test", "front": front, "depth": 9.0, "height": 6.0, "wall_srgb": (200, 190, 170), "roof_srgb": (120, 110, 100)}
+        slots, _mats = te.shop_row(o, {"parent": mock.MagicMock(), "S": mock.MagicMock()}, mock.MagicMock())
+        return o, slots
+
+    def test_the_building_stands_on_the_depth_side_of_the_front_line(self):
+        for front in (((0.0, 0.0), (30.0, 0.0)), ((0.0, 0.0), (30.0, 20.0)), ((0.0, 0.0), (-20.0, 30.0)), ((30.0, 20.0), (0.0, 0.0))):
+            o, slots = self.row(front)
+            (x0, y0), (x1, y1) = front
+            d = (x1 - x0, y1 - y0)
+            ln = math.hypot(*d)
+            n = (-d[1] / ln, d[0] / ln)
+            if n[1] < 0:
+                n = (-n[0], -n[1])
+            for name, faces in slots.items():
+                if not name.startswith("wall_"):
+                    continue
+                for f in faces:
+                    for p in f:
+                        along_n = (p[0] - x0) * n[0] + (p[1] - y0) * n[1]
+                        self.assertGreaterEqual(along_n, -0.4, f"{name} of {front} pokes out in front of the line")
+                        self.assertLessEqual(along_n, 9.0 + 0.4)
+
+    def test_shopfront_openings_face_the_square(self):
+        for front in (((0.0, 0.0), (30.0, 0.0)), ((0.0, 0.0), (30.0, 20.0)), ((0.0, 0.0), (-20.0, 30.0))):
+            o, slots = self.row(front)
+            (x0, y0), (x1, y1) = front
+            d = (x1 - x0, y1 - y0)
+            ln = math.hypot(*d)
+            n = (-d[1] / ln, d[0] / ln)
+            if n[1] < 0:
+                n = (-n[0], -n[1])
+            opens = slots.get("open_a", []) + slots.get("open_b", [])
+            self.assertTrue(opens, f"no shopfront openings for {front}")
+            for f in opens:
+                nrm = te.newell(f)
+                self.assertLess(nrm[0] * n[0] + nrm[1] * n[1], 1e-6, f"an opening of {front} faces into the building")
 
 
 if __name__ == "__main__":
