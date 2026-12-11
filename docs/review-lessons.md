@@ -132,3 +132,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 31. A new vertical offset on a presented object goes into every reader of its position (muzzle, impact, cover lerp);
     after inserting a `case`, re-read the comment directly above it. A PR title names only its own issue: any other
     `#N` there fails `verify-issue-link` (#664, #657).
+32. Map and design numbers: after editing a doc table that mirrors data (e.g. `buildings.md` section 3), diff every
+    value against the data file and the test table before pushing; after a data change that moves a failing-test
+    count, re-run the tests before quoting the count; a cell total in a doc is the net change, not the cells walked.
+    No build-machine paths in repo docs. Unreal console commands null-check every `Cast<>` and component getter and
+    keep cached level state per `UWorld`, not in a global (#679, #678, #687, #677).
