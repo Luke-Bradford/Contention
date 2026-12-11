@@ -16,7 +16,7 @@ its own seeded generator (the run-time one is Unreal's FRandomStream, so the pos
     line's spans by its crown radius + wire_clear_m (map01-dressing.md 2.6.1).
 
 Keeping the file (#685): the map's trees are data, and the generator last ran before #667 gave the buildings
-their new outlines, so a fresh run would move about 30 trees and every hash with them. By default the script
+their new outlines, so a fresh run would move 27 of the 123 trees and every hash with them. By default the script
 therefore keeps the `trees` block as it is and only applies `MOVED` (`tree_fruit_002`, which the plots spec
 moves to a plot corner, map01-plots.md 3) and adds any `tree_plot_*` entry of `HAND`; run twice it changes
 nothing. `--regen` places the generated trees by the rules above again (hand-placed `tree_plot_*` entries are
