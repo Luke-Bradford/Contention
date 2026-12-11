@@ -73,7 +73,7 @@ The farm yard is the whole walled box outside the buildings and the kitchen gard
 dressing paints it worked mud (`mud_yard`). `track_farm` already runs from the road into the yard through the
 wall's gate; `path_farmhouse` carries it on to the farmhouse door.
 
-**Totals.** Added: 6 hedges (160 m, 86 cells), 18 fences (fence cells 68 → 255 after the 4 removals), 2 sheds, 12 fruit trees (map 01: 111 → 123 trees), 9 paths (71 track cells), 7 vegetable plots
+**Totals.** Added: 6 hedges (160 m, 86 cells), 18 fences (fence cells 68 → 255 after the 4 removals), 2 sheds, 12 fruit trees (map 01: 111 → 123 trees), 9 paths (72 cells; 71 new `track` cells, 466 → 537, as one path cell was track already), 7 vegetable plots
 (1,089 `field` cells). Removed: 4 fences, 1 wall cell (the church gate). Exact cell counts: §8 T-PLOT-1.
 
 **No terrain class is missing.** The sim needs only "dug ground" (`field`) and "built-up ground" (`urban`)
