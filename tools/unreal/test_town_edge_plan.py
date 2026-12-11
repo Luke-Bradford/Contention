@@ -64,6 +64,38 @@ class Plan(unittest.TestCase):
                 self.assertTrue(o["ridge"] >= o["eave"] > 1.0, o["id"])
                 self.assertTrue(all(1.5 <= s <= 150.0 for s in o["size_m"]), f"{o['id']} footprint {o['size_m']}")
 
+    def test_height_fit_is_recorded_and_bounded(self):
+        """fit_height (register writer) moves a building's ridge or flat eave to the row of its registered top, by at most 45%, and says so."""
+        fitted = [o for o in PLAN["objects"] if "height_fit" in o]
+        self.assertGreater(len(fitted), 15)
+        for o in fitted:
+            e0, (e1, r1) = o["height_fit"]["from"][0], o["height_fit"]["to"]
+            if o["roof"] == "flat":
+                self.assertLessEqual(abs(e1 - e0), 0.45 * e0 + 1e-6, o["id"])
+            else:
+                self.assertEqual(e1, e0, o["id"])           # a pitched roof keeps its eave
+                if o["id"] == "church_nave":
+                    continue
+                span = min(o["size_m"])
+                cap = 0.6 * span if o["storeys"] >= 2 else 0.225 * span      # houses rise at most 0.6 of the span, halls and sheds 0.225
+                self.assertLessEqual(r1 - e1, cap + 0.05, o["id"])
+
+    def test_stack_height_and_conifers_come_from_the_register(self):
+        stack = next(o for o in PLAN["objects"] if o["kind"] == "stack")
+        self.assertGreater(stack["height"], 10.0)
+        self.assertGreater(stack["diameter"], 0.8)
+        self.assertEqual(sum(1 for o in PLAN["objects"] if o.get("tone") == "conifer"), 2)
+
+    def test_people_boxes_are_as_wide_as_people(self):
+        for o in PLAN["objects"]:
+            if o["kind"] == "person":
+                xs = [p[0] for p in o["outline"]]
+                self.assertEqual(max(xs) - min(xs), 6, o["id"])
+
+    def test_register_has_no_field_band_over_the_far_blocks(self):
+        """The independent reading (729) found nothing at the top left that is a field: the far slabs fill it."""
+        self.assertNotIn("fields_far_l", {o["id"] for o in PLAN["objects"]})
+
     def test_camera_file_is_the_plans_camera(self):
         c = PLAN["camera"]
         self.assertEqual(CAMERA["eye_sim_m"], [c["x"], c["y"]])
