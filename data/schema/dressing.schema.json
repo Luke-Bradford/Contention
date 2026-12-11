@@ -179,7 +179,7 @@
             "type": "array",
             "minItems": 1,
             "maxItems": 6,
-            "description": "Massing for the art run (#667, docs/design/map01-buildings.md section 3): the blocks the model is built from. Presentation only; the sim reads only the map polygon and height_m. The parts' cells (rule P) tile the building's cells exactly, and parts[0] is the main range, whose ridge_m equals the building's height_m.",
+            "description": "Massing for the art run (#667, docs/design/map01-buildings.md section 2): the blocks the model is built from. Presentation only; the sim reads only the map polygon and height_m. The parts' cells (rule P) tile the building's cells exactly, and parts[0] is the main range, whose ridge_m equals the building's height_m.",
             "items": {
               "type": "object",
               "required": ["name", "polygon", "eaves_m", "ridge_m", "roof"],
