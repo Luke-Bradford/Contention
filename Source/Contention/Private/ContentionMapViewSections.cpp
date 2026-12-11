@@ -125,9 +125,7 @@ bool AContentionMapView::MarkFaceHoled(int32 Building, int32 Face)
 		return false;
 	}
 	Draw.MarkedAt.Add(S.Key(), S);
-	while (Draw.Marks.Hit(S.Key()) == 1)
-	{
-	}
+	Draw.Marks.Raise(S.Key(), 2);
 	DrawSections(Building);
 	return true;
 }

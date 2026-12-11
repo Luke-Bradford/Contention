@@ -150,9 +150,10 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 				Queue(J);
 			}
 			// A blast that wears woods, hedges or lone trees shakes the foliage around it (the oldest source goes past the cap).
-			if (WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Forest)) > 0
+			if (Config.ShakeSourcesLive > 0
+				&& (WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Forest)) > 0
 				|| WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Tree)) > 0
-				|| WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Hedge)) > 0)
+				|| WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Hedge)) > 0))
 			{
 				Shakes.Add({At, Now});
 				++NumShakes;
@@ -181,7 +182,7 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 			break;
 		case CombatEventType::PropDamaged:
 		{
-			if (E.prop >= Sim->propCount() || Sim->propCells(E.prop).empty())
+			if (!Data->combat || E.prop >= Sim->propCount() || Sim->propCells(E.prop).empty())
 			{
 				break;
 			}
@@ -241,7 +242,7 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 		}
 		case CombatEventType::TreeDamaged:
 		{
-			if (E.tree < static_cast<uint32>(Subsystem->GetMap()->trees.size()))
+			if (Subsystem->GetMap() && E.tree < static_cast<uint32>(Subsystem->GetMap()->trees.size()))
 			{
 				const simcore::MapTree& T = Subsystem->GetMap()->trees[E.tree];
 				FJob Dust;
@@ -323,6 +324,8 @@ void UContentionDestructionFxComponent::Run(const FJob& Job, float Now)
 		SpawnDebris(Job, Now);
 		break;
 	case EJob::Fire:
+		// fires_live is counted by FireFullS from each start: the sim can end a burn sooner (its state mesh changes), which only leaves
+		// a slot unused until FireFullS is up.
 		FireEnds.RemoveAll([Now](float End) { return End <= Now; });
 		if (Vfx && FireEnds.Num() < Config.FiresLive) // past the cap a burning prop has no flames: its state mesh is the ember
 		{
@@ -373,7 +376,7 @@ void UContentionDestructionFxComponent::SpawnDebris(const FJob& Job, float Now)
 		return;
 	}
 	const int32 Allowed = DebrisAllowed(Job.A, LiveBodies.Num(), Config.DebrisBodiesLive);
-	NumDebrisSprites += Job.A - Allowed; // past the cap the swap's dust is all there is
+	NumDebrisSprites += Job.A - Allowed; // pieces past the cap: the swap's dust is all there is
 	TObjectPtr<UMaterialInterface>* Found = DebrisMaterials.Find(KindName(Job.B));
 	UMaterialInterface* Material = Found ? Found->Get() : nullptr;
 	if (!Material)
@@ -473,7 +476,7 @@ void UContentionDestructionFxComponent::Render(float Now, float)
 FString UContentionDestructionFxComponent::Summary() const
 {
 	return FString::Printf(
-		TEXT("Destruction fx: %d jobs run (max %d in a frame, %d queued at most), dust %d, debris %d bodies (peak %d live, %d sprites only), chips %d, "
+		TEXT("Destruction fx: %d jobs run (max %d in a frame, %d queued at most), dust %d, debris %d bodies (peak %d live, %d pieces over the cap: dust only), chips %d, "
 			 "section marks %d, face holes %d, fires %d, shakes %d (peak %d plants)"),
 		NumJobsRun, MaxJobsInFrame, PeakQueued, NumDust, NumDebrisSpawned, PeakLiveBodies, NumDebrisSprites, NumChips, NumSectionMarks,
 		NumFaceHoles, NumFires, NumShakes, PeakShaken);

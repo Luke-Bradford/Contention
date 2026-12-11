@@ -145,6 +145,12 @@ int32 FSectionMarks::Hit(uint32 Key)
 	return ++L;
 }
 
+void FSectionMarks::Raise(uint32 Key, int32 ToLevel)
+{
+	uint8& L = Level.FindOrAdd(Key, 0);
+	L = static_cast<uint8>(FMath::Max<int32>(L, FMath::Clamp(ToLevel, 1, 2)));
+}
+
 int32 TreeLookFor(int32 ForestPoints, int32 StripPoints)
 {
 	if (StripPoints <= 0 || ForestPoints < StripPoints)

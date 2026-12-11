@@ -129,6 +129,10 @@ bool FContentionDestructionFxSectionTest::RunTest(const FString&)
 	TestEqual(TEXT("second: a hole"), Marks.Hit(7), 2);
 	TestEqual(TEXT("third: nothing new"), Marks.Hit(7), 0);
 	TestEqual(TEXT("another section starts at 1"), Marks.Hit(8), 1);
+	Marks.Raise(9, 2);
+	TestEqual(TEXT("a holed face is a hole at once"), Marks.Hit(9), 0);
+	Marks.Raise(8, 1);
+	TestEqual(TEXT("Raise never lowers a mark"), Marks.Hit(8), 2);
 	return true;
 }
 

@@ -102,6 +102,8 @@ struct FSectionMarks
 	TMap<uint32, uint8> Level; // FSection::Key -> 1 or 2
 	// Records one more impact on a section; returns its new level, or 0 when it was already at 2 (nothing new to draw).
 	int32 Hit(uint32 Key);
+	// Sets a section's mark to at least ToLevel (1 or 2): a face the sim holed is a hole whatever it was.
+	void Raise(uint32 Key, int32 ToLevel);
 };
 
 // What a lone tree does under an impact (destruction.md 11): the forest points of the weapon against the strip threshold.
