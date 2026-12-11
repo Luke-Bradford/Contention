@@ -67,7 +67,7 @@ building damage (ยง19, not built) floors and capacity follow the damage state (ย
 | 2 | farm_shed | 4.5 | 24 | 1 | 4 | 16 | 16 | 20 |
 | 3 | village_house_1 | 9 | 36 | 2 | 12 | 23 | 46 | 27 |
 | 4 | village_house_2 | 9 | 39 | 2 | 13 | 25 | 50 | 29 |
-| 5 | village_church | 12 | 63 | 3 | 24 | 32 | 96 | 36 |
+| 5 | village_church | 14 | 63 | 3 | 24 | 32 | 96 | 36 |
 | 6 | village_house_3 | 9 | 45 | 2 | 15 | 27 | 54 | 31 |
 | 7 | village_house_4 | 9 | 36 | 2 | 12 | 23 | 46 | 27 |
 | 8 | village_shop | 8 | 51 | 2 | 17 | 27 | 54 | 31 |
