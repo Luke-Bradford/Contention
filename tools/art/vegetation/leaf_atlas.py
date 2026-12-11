@@ -15,7 +15,7 @@ import pathlib
 import random
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 SS = 3   # supersampling
 

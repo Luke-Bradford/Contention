@@ -44,7 +44,7 @@ DIR = "/Game/TownEdge"
 MESH_DIR = DIR + "/Meshes"
 MAP_PATH = "/Game/Maps/TownEdge"
 ALBEDO_GAIN = 1.06     # the target's colours are lit values: albedo = lit sample x this (a calibration: with this rig the open grey card reads about 0.94 of its albedo, run_cards.ps1)
-SKY = 5.8              # sky light intensity of the lowsun rig (its own value is 3.0): the target's shade is mid-bright; the grey-card ratio is in cards.txt of the evidence (gate 2.5-4)
+SKY = 1.6              # sky light intensity of the lowsun rig (its own value is 3.0): the grey-card ratio of open to shaded card is 2.54 with it (cards.txt of the evidence, gate 2.5-4); 5.8 gave 1.81 without the fill light
 SUN_SOURCE_ANGLE = 2.5  # degrees: soft edges (the rig's own is 0.7)
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -1043,7 +1043,7 @@ def square_edges(xy, z):
         if nx * (cx - a[0]) + ny * (cy - a[1]) < 0:
             nx, ny = -nx, -ny
         # (nx, ny) points into the square: the kerb stands on the square's side of its edge, the pavement beyond the edge
-        k0, k1 = 0.28, 0.0
+        k0 = 0.28
         q = [(a[0], a[1], z + 0.16), (b[0], b[1], z + 0.16), (b[0] + nx * k0, b[1] + ny * k0, z + 0.16), (a[0] + nx * k0, a[1] + ny * k0, z + 0.16)]
         if newell(q)[2] < 0:
             q.reverse()
@@ -1215,9 +1215,9 @@ def scatter_points(rng, xy, n, spacing, keep_out):
 GROUP_SPACING = {"scrub": 3.2, "mixed": 6.5, "ochre": 5.0, "far": 14.0, "dark": 5.5, "red": 6.5}
 
 
-def image_group(o, ctx, tone, cover=2.5, cap=1500):
+def image_group(o, ctx, tone, cover=2.0, cap=1500):
     """A canopy group placed in the picture (#733): crowns are dropped inside the group's registered outline (image pixels) by dart throwing with a minimum gap
-    of 0.4 of the crowns' summed radii, so the crowns overlap and, their leaf cards being airy (about half the disc), cover about half of `cover` times the outline's area; each crown's trunk stands where the ray through its centre
+    of 0.62 of the crowns' summed radii, so the crowns overlap and, their leaf cards being airy (about half the disc), cover about half of `cover` times the outline's area; each crown's trunk stands where the ray through its centre
     meets the plane at the crown's own mid-height (Cam.to_ground), and a crown whose trunk would stand on a building, the avenue, the rail or the square is dropped.
     Sizes by the tone, the world size of a crown fixing its size in pixels. Same group, same trees."""
     rng = rng_for(o["id"])
@@ -1240,9 +1240,9 @@ def image_group(o, ctx, tone, cover=2.5, cap=1500):
             h = rng.uniform(1.6, 3.2) if rng.random() < 0.8 else rng.uniform(5.0, 8.0)
             w = rng.uniform(2.2, 4.0) if h < 4 else rng.uniform(3.5, 6.0)
         elif tone == "ochre":
-            h, w = rng.uniform(7.0, 12.0), rng.uniform(5.5, 9.5)
+            h, w = rng.uniform(6.5, 11.0), rng.uniform(5.0, 8.5)
         else:
-            h, w = rng.uniform(5.5, 11.0), rng.uniform(4.5, 8.5)
+            h, w = rng.uniform(5.5, 10.0), rng.uniform(4.5, 7.5)
         hc = h * 0.62
         x, y, _z = reg.to_ground(u, v, hc)
         if any(x0 <= x <= x1 and y0 <= y <= y1 and inside_poly((x, y), k) for x0, y0, x1, y1, k in keep_out):
@@ -1250,7 +1250,7 @@ def image_group(o, ctx, tone, cover=2.5, cap=1500):
         dist = math.hypot(x - eye[0], y - eye[1])
         r_px = (w / 2.0) * camera_f(reg) / max(dist, 1.0)
         cu, cv = int(u // CELL), int(v // CELL)
-        if any(math.hypot(u - pu, v - pv) < 0.4 * (r_px + pr) for du in (-1, 0, 1) for dv in (-1, 0, 1) for pu, pv, pr in grid.get((cu + du, cv + dv), ())):
+        if any(math.hypot(u - pu, v - pv) < 0.62 * (r_px + pr) for du in (-1, 0, 1) for dv in (-1, 0, 1) for pu, pv, pr in grid.get((cu + du, cv + dv), ())):
             continue
         grid.setdefault((cu, cv), []).append((u, v, r_px))
         placed.append((u, v, r_px))
@@ -1454,7 +1454,7 @@ def line_props(ctx, plan_objects):
         g = cam.to_ground(u, v, 0.0)
         sq_lamps += cylinder(g[0], g[1], 0.0, 4.4, 0.09, 0.06, 5)
         sq_heads += blob(g[0], g[1], 4.7, 0.42, 0.42, 0.35, 6, 3)
-    benches, beds, curbs, soil, back = [], [], [], [], []
+    benches, curbs, soil, back = [], [], [], []
     shrubs = ctx["islands"]
     srng = rng_for("square_islands")
     for oid, o in by.items():
@@ -1555,7 +1555,7 @@ def plot_props(ctx, flat):
     rng = rng_for("plot_props")
     cam = ctx["cam"].CAMERA
     eye = (cam["x"], cam["y"])
-    paling, posts, walls, roofs, doors = [], [], [], [], []
+    paling, posts, walls, roofs = [], [], [], []
     for oid, ps in ctx["plots"].items():
         for pl in ps:
             for kind, a, b in pl["edges"]:

@@ -291,7 +291,6 @@ def conifer(seed: int, form: int, lod: int = 0) -> dict:
     rmax = 2.1 if form == 0 else 3.0
     tiers = 10 if form == 0 else 8
     bark, leaf = Slot(), Slot()
-    top = np.array([0.0, 0.0, h])
     for z0, z1, r0, r1 in ((0.0, h * 0.5, 0.22, 0.12), (h * 0.5, h, 0.12, 0.01)):
         add_branch(bark, np.array([0.0, 0.0, z0]), np.array([0.0, 0.0, z1]), r0, r1, 6)
     for t in range(tiers):

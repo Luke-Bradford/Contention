@@ -5,10 +5,10 @@
 #
 # Shots: match (6 s), game camera 150 m, 90 m, 40 m over the square (11, 15, 19 s), then the match camera again for the id capture
 # (which the launcher appends: -IdRegister, flat id colours from the same eye). The light is the #705 low-sun rig: 80,000 lux at 27 degrees (the pitch the target's shadow lengths give), yaw -125: one sun that lights the camera-facing walls the target shows lit (town_edge_tables.SUN: the target's shadow azimuth cannot light them, a known departure, #733), 0.7 degree
-# source, sky 4.8, fog 0.012, EV100 14.2 fixed, no fill light; the keys are the console's own.
+# source, sky 1.6 (the grey-card ratio of open to shaded card: 2.54 with this sky, gate 2.5 to 4; 5.8 gave 1.81, #733), fog 0.012, EV100 14.2 fixed, no fill light; the keys are the console's own.
 # Judging frames run at the High quality tier (-Scalability 2, light.md section 6).
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [string]$Register = "$PSScriptRoot\town_edge_plan.json",
-      [double]$Sun = 80000, [double]$SunPitch = -27, [double]$SunYaw = -125, [double]$Ev100 = 14.2, [double]$Angle = 2.5, [double]$Sky = 5.8, [string]$RigExtra = "fog=0.012", [string[]]$Extra = @(),
+      [double]$Sun = 80000, [double]$SunPitch = -27, [double]$SunYaw = -125, [double]$Ev100 = 14.2, [double]$Angle = 2.5, [double]$Sky = 1.6, [string]$RigExtra = "fog=0.012", [string[]]$Extra = @(),
       [switch]$MatchOnly, [int]$Scalability = 2, [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
