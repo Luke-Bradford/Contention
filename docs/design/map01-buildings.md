@@ -66,7 +66,8 @@ uses; the scratch build's `T-BLD-1` reproduces them). Capacity uses the new `m2_
 | 9 | village_house_5 | 20 × 15 turned, 7 | house ≈ 12 × 7.6 turned like before (6 / 9 hip) + wing ≈ 8.9 × 5.4 behind (3 / 6) | 7 → 9 | 75 → 37 | 2 | 15 → 12 | 28 → 24 | 56 → 48 | 32 → 28 |
 | 10 | village_workshop | 30 × 18, 6 | hall 20 × 12 (4 / 6 gable) + office 6 × 8 at the street (5.5 / 6 flat) | 6 | 135 → 72 | 1 | 13 → 12 | 44 → 33 | 44 → 33 | 48 → 37 |
 
-Totals: building cells **959 → 525**; capacity **163 → 159**. Every house holds a 9-man rifle squad and a
+Parts never overlap (§2 rule 1), so cells add up: `village_house_1` is 12 × 8 m (24 cells) + 8 × 6 m (12) =
+36. Totals: building cells **959 → 525**; capacity **163 → 159**. Every house holds a 9-man rifle squad and a
 3-man gun team (12 or more), as `buildings.md` §3 promises. The church and the barn still hold 24. Every
 building still has facade cells ≥ capacity (validator, `buildings.md` §19.15).
 
@@ -174,7 +175,9 @@ tickets when the 30-minute clock runs out.
   The 4 seeds that differ are the only ones where the damage number changed the result. The church's
   height does not change its floors (3 either way).
 - Seed 1 (CI's `simcli-slice` command): main ADC on tickets at tick 28,320, hash `9b00f37994144fdd`; this
-  change EDP on tickets at tick 21,200, hash `326699a705456e66`.
+  change EDP on tickets at tick 21,200, hash `326699a705456e66`. To reproduce, check out branch
+  `feature/667-map01-data` at `cbc8eb3` (main `398ccee` + the data) and run the `simcli-slice` line of
+  `.github/workflows/simcore.yml`.
 
 **Sim tests on the scratch build (main `398ccee` + the data of `feature/667-map01-data`).** The behaviour
 checks pass with the new map and rules: T-AI-2 (village taken in all 10 seeds), T-AI-12 (seeds 1–40: ADC 21,
@@ -186,11 +189,16 @@ follower-goal gap 30 m of 60), and the `scenario advance` fire check. What fails
 - **#676 (`role:sim`):** the data commits on branch `feature/667-map01-data` (`map.json`,
   `dressing.json` with `parts`, `combat_rules.json`, the dressing schema, and the design-doc numbers that
   depend on them) plus the test literals they move. In `simcore/tests`, 25 test cases fail on the scratch
-  build (main `398ccee` + the branch's data). Map literals: T-BLD-1 (the §3 table), T-MAP-6 and T-PROP-6
-  (959 → 525 building cells), and the map-loader LOS test (its cell (240, 230) is now open ground; (245, 232) is
-  in house_1). Rule-load literals: the garrison and building-damage load tests (`m2PerSoldier` 24,
-  `pointsPerCellFloor` 2). The rest are fixture tests on B0 and other test buildings (T-BLD-2, -7, -13 to -20,
-  T-DESTR-12 to -15, T-ENG-1, T-ENG-10, the max-clamp test): they run with the old values, §4. In
+  build (main `398ccee` + the branch's data at `cbc8eb3`), in three groups:
+  - **4 map literals:** T-BLD-1 (the §3 table), T-MAP-6 and T-PROP-6 (959 → 525 building cells), and the
+    map-loader LOS test (its cell (240, 230) is now open ground; (245, 232) is in house_1);
+  - **2 rule-load literals:** the garrison and building-damage load tests (`m2PerSoldier` 24,
+    `pointsPerCellFloor` 2);
+  - **19 fixture tests** on B0 and other test buildings: T-BLD-2, T-BLD-7 (2 cases), T-BLD-13 to -20 (8),
+    T-DESTR-12 (2 cases), T-DESTR-13 to -15 (3), T-ENG-1, T-ENG-10 and the max-clamp test. They run with the
+    old values, §4.
+  Measured with `points_per_cell_floor` left at 1, the count is 12; the damage number adds 13
+  damage-fixture cases. In
   `tools/data/test_validate.py`, 5 tests fail (the map-01 table, facades, entrances and window slots); they
   need the lead's OK, since `tools/data/` is the lead's.
 - **#675 (`role:lead`, Post-slice):** validator checks 1 and 2 of §2 (parts tile the footprint;
@@ -202,7 +210,7 @@ follower-goal gap 30 m of 60), and the `scenario advance` fire check. What fails
   `dc3cea21d73b3ec7` → `6bd185dfacae334a`, `simcli-demo` `c385e4c7bca87fbc` → `cc5221c141bd80a7`,
   `simcli-duel` `193912efe09a96b2` → `29240ac58bb6398b`, `simcli-slice` `9b00f37994144fdd` →
   `326699a705456e66` (§6.1). The other map-01 runs move too: `simcli-map`,
-  `simcli-advance`, `simcli-hold-wall`, `simcli-smoke`, `simcli-ai`, `simcli-slice`, `simcli-delegate`,
+  `simcli-advance`, `simcli-hold-wall`, `simcli-smoke`, `simcli-ai`, `simcli-delegate`,
   `simcli-village` and `simcli-breach`. Unchanged: `simcli` without `--data` (`5c1ed59a9d5f88db`) and
   `pathbench`. Every design-doc hash quoted for a map-01 or data run (`slice.md`, `opponent-ai.md`,
   `vehicles.md`, `maps.md`) is history: each names the build it came from. The lead re-runs them.

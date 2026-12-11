@@ -5,7 +5,7 @@ buildings fit together only. No real place is copied (PO 2026-12-11, ADR-0008).*
 
 ## 1. The problem in one number
 Map 01's six houses were 18–22 m × 12–14 m blocks under a 7 m ridge. Run 19's house generator built them
-exactly as written (`D:/build/assets-r19-map01-buildings/sheet.jpg`), and they read as sheds. The roof
+exactly as written (its export check sheet, 2026-12-11, is a build-machine file and not in git), and they read as sheds. The roof
 explains it. On a gable roof, rise = half the span × tan(pitch). With a 13 m span and a 7 m ridge over a
 3.5 m wall, the rise is 3.5 m over 6.5 m, which is a **28°** pitch. The roof covers more than half of what
 the camera sees, and a big shallow roof on a low wall is how a shed or a barn looks, not a house. At the game
@@ -73,7 +73,7 @@ wall.
 ## Sources
 - Peasant cottage from Chrobrze (open-air museum page; plan and roof type, no dimensions):
   https://mwk.com.pl/aktualnosci/151-obiekty-qr/6870-peasant-cottage-from-chrobrze
-- Residential architecture in Poland (overview): https://www.wikipedia.org/wiki/Houses_in_Poland
+- Residential architecture in Poland (overview): https://en.wikipedia.org/wiki/Houses_in_Poland
 - FM 3-06.11, Combined Arms Operations in Urban Terrain (2002; superseded by ATTP 3-06.11):
   https://www.globalsecurity.org/military/library/policy/army/fm/3-06-11/ch3.htm
 - CALL 01-9 (squad-level urban fight: a floor or a single small building):
