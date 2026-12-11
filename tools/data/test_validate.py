@@ -1089,7 +1089,9 @@ class MapChecks(unittest.TestCase):
                       self.map_errors())
 
     def test_building_on_road_fails(self):
-        self.feature("village_house_4")["polygon"] = [[506, 466], [524, 466], [524, 480], [506, 480]]
+        # Straddles main_road between path_house_4 (y 471) and path_house_2 (y 491), clear of both by more than
+        # their 2 m reach, so main_road is the only track or road it can meet.
+        self.feature("village_house_4")["polygon"] = [[506, 474], [524, 474], [524, 486], [506, 486]]
         self.assertIn("maps/greybox_01/map.json: building 'village_house_4' sits on 'main_road'",
                       self.map_errors())
 
@@ -1387,7 +1389,8 @@ class CompleteTableOk(unittest.TestCase):
         self.assertEqual(errors, ["formations.csv:2: back_spacing_m: 0 was expected"])
 
 
-# props.md §5: the 26 map 01 prop entries (110 cells), verbatim. Not in map.json until the props loader (#248).
+# props.md §5's map 01 prop entries (110 cells), verbatim, except the four village fences (w1, e1, e2, e3) that
+# map01-plots.md §2 removed (#682): each sat on a line that is now a plot boundary. Map 01 holds all 22 already.
 PROPS_MAP01 = json.loads("""[
 {"id": "farm_tractor", "type": "vehicle", "asset": "tractor", "polygon": [[216, 386], [220, 386], [220, 390], [216, 390]]},
 {"id": "farm_trailer", "type": "vehicle", "asset": "trailer", "polygon": [[224, 386], [230, 386], [230, 388], [224, 388]]},
@@ -1406,12 +1409,8 @@ PROPS_MAP01 = json.loads("""[
 {"id": "village_shed_1", "type": "shed", "asset": "garden_shed", "polygon": [[466, 492], [468, 492], [468, 494], [466, 494]]},
 {"id": "village_shed_2", "type": "shed", "asset": "garden_shed", "polygon": [[554, 472], [556, 472], [556, 474], [554, 474]]},
 {"id": "village_shed_3", "type": "shed", "asset": "garden_shed", "polygon": [[562, 532], [564, 532], [564, 534], [562, 534]]},
-{"id": "village_fence_w1", "type": "fence", "asset": "fence_garden", "line": [[453, 481], [473, 481]]},
 {"id": "village_fence_w2", "type": "fence", "asset": "fence_garden", "line": [[453, 551], [473, 551]]},
 {"id": "village_fence_w3", "type": "fence", "asset": "fence_garden", "line": [[453, 581], [473, 581]]},
-{"id": "village_fence_e1", "type": "fence", "asset": "fence_garden", "line": [[553, 487], [577, 487]]},
-{"id": "village_fence_e2", "type": "fence", "asset": "fence_garden", "line": [[557, 515], [577, 515]]},
-{"id": "village_fence_e3", "type": "fence", "asset": "fence_garden", "line": [[557, 551], [577, 551]]},
 {"id": "field_sw_bales", "type": "bales", "asset": "hay_bales", "polygon": [[360, 240], [364, 240], [364, 242], [360, 242]]},
 {"id": "field_se_bales", "type": "bales", "asset": "hay_bales", "polygon": [[640, 220], [644, 220], [644, 222], [640, 222]]},
 {"id": "field_w_bales", "type": "bales", "asset": "hay_bales", "polygon": [[320, 564], [324, 564], [324, 566], [320, 566]]}
@@ -1432,7 +1431,7 @@ def cell_rect(x0, y0, x1, y1):
 
 
 class Props(unittest.TestCase):
-    """#273: map props (props.md §2, §4) on map 01 with the 26 section 5 entries, exact error lists."""
+    """#273: map props (props.md §2, §4) on map 01 with the section 5 entries and the plots, exact error lists."""
 
     W = "maps/greybox_01/map.json"
 
@@ -1471,13 +1470,13 @@ class Props(unittest.TestCase):
         self.assertEqual(self.spawn_check("hold_wall"), [])
 
     def test_section5_cell_counts_and_doors(self):
-        """T-PROP-6's counts (vehicle 17, pile 14, shed 5, fence 68, bales 6) and every building keeps its
+        """T-PROP-6's counts (vehicle 17, pile 14, shed 7, fence 255, bales 6) and every building keeps its
         door cells and dressing entrances with the props in place."""
         counts = {}
         for f, cells in self.mc.feature_cells(self.map):
             if self.mc.is_prop(f):
                 counts[f["type"]] = counts.get(f["type"], 0) + len(cells)
-        self.assertEqual(counts, {"vehicle": 17, "pile": 14, "shed": 5, "fence": 68, "bales": 6})
+        self.assertEqual(counts, {"vehicle": 17, "pile": 14, "shed": 7, "fence": 255, "bales": 6})
         errors = []
         mult_foot = {r["class"]: r["mult_foot"]
                      for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
@@ -1502,7 +1501,8 @@ class Props(unittest.TestCase):
         self.props["props"]["shed"]["shape"] = "line"
         self.assertEqual(self.map_check(), [
             f"{self.W}: prop '{p}': type 'shed' needs a line, not a polygon"
-            for p in ("village_bus_shelter", "village_shed_1", "village_shed_2", "village_shed_3")])
+            for p in ("village_bus_shelter", "village_shed_1", "village_shed_2", "village_shed_3",
+                       "shed_plot_w1", "shed_plot_w3")])
 
     def test_polygon_prop_covering_no_cell(self):
         self.prop("farm_car")["polygon"] = [[218, 388], [219, 388], [219, 389], [218, 389]]
@@ -1556,10 +1556,10 @@ class Props(unittest.TestCase):
 
     def test_ring_gap_cell(self):
         """A fence across the main road: its gap cells are road cells, so the fence is within 0 cells of road."""
-        self.prop("village_fence_w1")["line"] = [[480, 600], [540, 600]]
-        self.assertEqual(self.map_check(), [f"{self.W}: prop 'village_fence_w1': cell (254, 300) is within 1 cell "
+        self.prop("village_fence_w2")["line"] = [[480, 600], [540, 600]]
+        self.assertEqual(self.map_check(), [f"{self.W}: prop 'village_fence_w2': cell (254, 300) is within 1 cell "
                                             "of road terrain at (255, 299) (clear ring: 2 cells)"])
-        cells = dict((f["id"], c) for f, c in self.mc.feature_cells(self.map))["village_fence_w1"]
+        cells = dict((f["id"], c) for f, c in self.mc.feature_cells(self.map))["village_fence_w2"]
         self.assertNotIn((255, 300), cells)  # the gap: a road cell is no fence cell
 
     def test_asset_unknown(self):
@@ -1580,19 +1580,23 @@ class Props(unittest.TestCase):
             f"{self.W}: bulky asset 'woodpile': dressing.json areas count 5, map entries draw 6"])
 
     def test_bulky_count_mismatch(self):
-        self.map["features"] = [f for f in self.map["features"] if f["id"] != "village_fence_e3"]
+        self.map["features"] = [f for f in self.map["features"] if f["id"] != "fence_plot_e3_e4"]
         self.assertEqual(self.asset_check(), [
-            f"{self.W}: bulky asset 'fence_garden': dressing.json areas count 6, map entries draw 5"])
+            f"{self.W}: bulky asset 'fence_garden': dressing.json areas count 20, map entries draw 19"])
 
     def test_props_without_dressing(self):
         self.assertEqual(self.mc.props_asset_errors(self.map, "greybox_01", None),
-                         [f"{self.W}: 26 prop entries name assets, but there is no dressing.json"])
+                         [f"{self.W}: 42 prop entries name assets, but there is no dressing.json"])
 
     def test_spawn_near_prop(self):
-        self.scn["hold_wall"]["forces"][0]["at"] = [590, 435]  # village_shed_2 cell (277, 236), centre (555, 473)
+        # village_shed_2 cell (277, 236), centre (555, 473): 38 m (Chebyshev). The east plot back fence is 32 m away
+        # (cell (289, 233), centre (579, 467)), a correct second finding now that the plots stand.
+        self.scn["hold_wall"]["forces"][0]["at"] = [590, 435]
         self.assertEqual(self.spawn_check("hold_wall"), [
             "maps/greybox_01/scenario_hold_wall.json: force 0 (adc_rifle_squad): (590, 435) is 38 m from prop "
-            "'village_shed_2' cell (277, 236), needs 40 m"])
+            "'village_shed_2' cell (277, 236), needs 40 m",
+            "maps/greybox_01/scenario_hold_wall.json: force 0 (adc_rifle_squad): (590, 435) is 32 m from prop "
+            "'fence_plot_east_back' cell (289, 233), needs 40 m"])
 
     def test_demo_spawn_near_feature(self):
         self.scn["demo"]["forces"][1]["at"] = [398, 60]
