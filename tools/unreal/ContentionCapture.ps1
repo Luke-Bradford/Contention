@@ -33,6 +33,24 @@
 # an error or writes a different number of stills than the schedule asked for: a missing shot must never shift the
 # names onto the wrong pictures.
 #
+# Scene-gate flags (#725; the photoreal-art skill's engine captures, light and match camera gates). All off by default: a run
+# without them is the run it always was (same schedule, same settings).
+#   -LightPreset overcast|lowsun   applies the #705 light rig (Contention.LightRig) at game second 1.0, on any level that has a sun,
+#                                  sky light, height fog and an unbound post-process volume (tools/unreal/scene_light.py adds them to a map)
+#   -ExposureEv <ev100>            fixes the exposure (Contention.ExposureLock) at 1.2 s; after a preset it overrides the preset's own EV
+#   -Scalability 0..4              sg.* quality groups low..epic (r.ScreenPercentage is left alone); camera.json records sg.ShadowQuality as the level
+#   -MatchCamera <camera.json>     freezes the eye at a solved match camera (Contention.CameraMatch file) at 1.4 s
+#   -WriteCamera                   writes <Out>\camera.json 0.3 s before the first shot: transform, FOV, size, screen percentage, scalability,
+#                                  EV100 and light preset of the frame the shot takes
+#   -BufferViews base,roughness,normal,lighting   each Shot becomes a HighResShot that also dumps the buffer targets; written next to the
+#                                  still as <name>_<view>.png (base colour sRGB, roughness grey, world normal as colour, lighting-only
+#                                  view). Shots need 2 s of clear schedule after them (the lighting-only view is taken 1 s later)
+#   -IdRegister <register.json>    after the last shot, one more still named `ids` with Contention.IdCapture (every registered object in its
+#                                  flat id colour, no sky, fog or post process; <Out>\ids.json lists the colours) for tools/art/match_report.py
+# Every scheduled picture is its own engine tick (the game holds a second picture over to the next frame), and each still's log line
+# says how many frames of warm-up it had ("capture after N frames of warm-up"). For the real game camera use `Contention.CameraGame <height>`
+# in the schedule: the zoom bands' own pitch, never a pitch override.
+#
 # Returns an object: Stills (the copied files), Sources (the screenshots as the game wrote them), Start, WallSeconds,
 # CpuSeconds and PeakMemoryMB (the game process: wall time, CPU time, peak working set), ExitCode, Log.
 
@@ -51,23 +69,99 @@ function Invoke-ContentionCapture {
         [int]$MaxFrames = 40,
         [switch]$OnScreen,
         [string]$LogPattern = "fps|hash|Error",
-        [string]$Engine = "D:\UE\5.8"
+        [string]$Engine = "D:\UE\5.8",
+        [ValidateSet("", "overcast", "lowsun")][string]$LightPreset = "",
+        [double]$ExposureEv = [double]::NaN,
+        [ValidateRange(-1, 4)][int]$Scalability = -1,
+        [string]$MatchCamera = "",
+        [switch]$WriteCamera,
+        [ValidateSet("base", "roughness", "normal", "lighting")][string[]]$BufferViews = @(),
+        [string]$IdRegister = ""
     )
     $ErrorActionPreference = "Stop"
     $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 
+    # Scene-gate flags (#725): more schedule entries, ahead of and after the caller's own.
+    # Paths reach the game inside the -ContentionAt list, which splits on ';' and whose commands split on spaces: letters, digits and
+    # \ / : . _ - only.
+    foreach ($pair in @(@("-MatchCamera", $MatchCamera), @("-IdRegister", $IdRegister), @("-Out", $Out))) {
+        if ($pair[1] -ne "" -and $pair[1] -notmatch '^[A-Za-z0-9_:/\\.\-]+$') {
+            if ($pair[0] -eq "-Out" -and -not ($WriteCamera -or $IdRegister -ne "")) { continue }
+            throw "capture '$Name': $($pair[0]) '$($pair[1])' has a space or another character that cannot go on the game's command line (letters, digits and \ / : . _ - only)"
+        }
+    }
+    $Schedule = @($Schedule)
+    $ShotNames = @($ShotNames)
+    $shotTimes = @($Schedule | Where-Object { $_ -match '=\s*Shot(\s|$)' } | ForEach-Object { [double]($_ -split '=', 2)[0] })
+    $pre = @()
+    if ($LightPreset -ne "") { $pre += "1.0=Contention.LightRig $LightPreset" }
+    if (-not [double]::IsNaN($ExposureEv)) { $pre += ("1.2=Contention.ExposureLock {0}" -f $ExposureEv.ToString([cultureinfo]::InvariantCulture)) }
+    if ($MatchCamera -ne "") {
+        if (-not (Test-Path $MatchCamera)) { throw "capture '$Name': -MatchCamera file $MatchCamera does not exist" }
+        $resolved = (Resolve-Path $MatchCamera).Path
+        # The resolved path is what reaches the game (a relative one can resolve into a folder with a space): checked again.
+        if ($resolved -notmatch '^[A-Za-z0-9_:/\\.\-]+$') { throw "capture '$Name': -MatchCamera resolves to '$resolved', which has a space or another character that cannot go on the game's command line" }
+        $pre += "1.4=Contention.CameraMatch file $($resolved -replace '\\', '/')"
+    }
+    if (($pre.Count -gt 0) -and $shotTimes.Count -gt 0 -and (($shotTimes | Measure-Object -Minimum).Minimum -lt 4.0)) {
+        throw "capture '$Name': a light, exposure or match-camera flag is set and a shot is before 4 s (the settings need warm-up frames: shoot at 6 s or later)"
+    }
+    if ($WriteCamera -and $shotTimes.Count -gt 0) {
+        $pre += ("{0}=Contention.CameraWrite {1}" -f (([double](($shotTimes | Measure-Object -Minimum).Minimum) - 0.3).ToString([cultureinfo]::InvariantCulture)),
+            ((Join-Path $Out "camera.json") -replace '\\', '/'))
+    }
+    $Schedule = @($pre) + $Schedule
+    if ($BufferViews.Count -gt 0) {
+        # Each Shot becomes a HighResShot that dumps the buffer targets, and a lighting-only one a second later.
+        $withLighting = $BufferViews -contains "lighting"
+        $new = @("0.9=r.SaveEXR.CompressionQuality 0")
+        $names = @()
+        foreach ($entry in $Schedule) {
+            if ($entry -match '^\s*([0-9.]+)\s*=\s*Shot(\s|$)') {
+                $t = [double]$Matches[1]
+                $new += ("{0}=HighResShot 1 0 0 0 0 0 1 1" -f $t.ToString([cultureinfo]::InvariantCulture))
+                if ($withLighting) {
+                    $new += ("{0}=viewmode lightingonly" -f ($t + 0.5).ToString([cultureinfo]::InvariantCulture))
+                    $new += ("{0}=HighResShot 1" -f ($t + 1.0).ToString([cultureinfo]::InvariantCulture))
+                    $new += ("{0}=viewmode lit" -f ($t + 1.5).ToString([cultureinfo]::InvariantCulture))
+                }
+            } else { $new += $entry }
+        }
+        $Schedule = $new
+        $Seconds = [math]::Max($Seconds, [int][math]::Ceiling((($Schedule | ForEach-Object { [double]($_ -split '=', 2)[0] } | Measure-Object -Maximum).Maximum) + 3.0))
+    }
+    if ($IdRegister -ne "") {
+        if (-not (Test-Path $IdRegister)) { throw "capture '$Name': -IdRegister file $IdRegister does not exist" }
+        $times = @($Schedule | ForEach-Object { [double]($_ -split '=', 2)[0] })
+        $last = ($times | Measure-Object -Maximum).Maximum
+        $resolvedRegister = (Resolve-Path $IdRegister).Path
+        if ($resolvedRegister -notmatch '^[A-Za-z0-9_:/\\.\-]+$') { throw "capture '$Name': -IdRegister resolves to '$resolvedRegister', which has a space or another character that cannot go on the game's command line" }
+        $Schedule += ("{0}=Contention.IdCapture {1} {2}" -f ($last + 1.5).ToString([cultureinfo]::InvariantCulture),
+            ($resolvedRegister -replace '\\', '/'), ((Join-Path $Out "ids.json") -replace '\\', '/'))
+        $Schedule += ("{0}=Shot" -f ($last + 3.0).ToString([cultureinfo]::InvariantCulture))
+        $ShotNames += "ids"
+        $Seconds = [math]::Max($Seconds, [int][math]::Ceiling($last + 6.0))
+    }
+
     # The frame budget: stills plus burst frames asked for by the schedule.
     $frames = 0
+    $bufferShots = 0
     foreach ($entry in $Schedule) {
         if ($entry -match '=\s*Shot(\s|$)') { $frames++ }
+        elseif ($entry -match '=\s*HighResShot\s+1\s+0 0 0 0 0 1 1') { $frames++; $bufferShots++ }
+        elseif ($entry -match '=\s*HighResShot') { $frames++ }
         elseif ($entry -match '=\s*Contention\.CaptureBurst\s+(\d+)') { $frames += [int]$Matches[1] }
     }
     if ($frames -gt $MaxFrames) {
         throw "capture '$Name' asks for $frames frames, over the budget of $MaxFrames (-MaxFrames): shoot a named list of views, not a tour (#461)"
     }
+    # Stills the schedule writes: every Shot, and in buffer mode every HighResShot too (each writes its picture).
+    $hrStills = @($Schedule | Where-Object { $_ -match '=\s*HighResShot' }).Count
     $expected = @($Schedule | Where-Object { $_ -match '=\s*Shot(\s|$)' }).Count
-    if ($ShotNames.Count -gt 0 -and $expected -ne $ShotNames.Count) {
-        throw "capture '$Name': -ShotNames has $($ShotNames.Count) names for $expected Shot entries"
+    if ($BufferViews.Count -gt 0) { $expected += $hrStills }
+    $nameCount = if ($BufferViews.Count -gt 0) { $expected - $hrStills + $bufferShots } else { $expected }
+    if ($ShotNames.Count -gt 0 -and $nameCount -ne $ShotNames.Count) {
+        throw "capture '$Name': -ShotNames has $($ShotNames.Count) names for $nameCount Shot entries"
     }
 
     if ($Level -ne "") { $LookDev = $true }
@@ -86,6 +180,12 @@ function Invoke-ContentionCapture {
     if (-not $OnScreen) {
         $launch += @("-RenderOffScreen", "-unattended", "-nosplash", "-nosound")
         if ($MaxFps -gt 0) { $execCmds += "t.MaxFPS $MaxFps" }
+    }
+    if ($Scalability -ge 0) {
+        # The ten quality groups (0 low .. 4 epic).
+        foreach ($group in @("ViewDistance", "AntiAliasing", "Shadow", "GlobalIllumination", "Reflection", "PostProcess", "Texture", "Effects", "Foliage", "Shading")) {
+            $execCmds += "sg.${group}Quality $Scalability"
+        }
     }
     foreach ($arg in $GameArgs) {
         if ($arg -match '^-ExecCmds=(.*)$') { $execCmds += $Matches[1].Trim('"') } else { $launch += $arg }
@@ -125,12 +225,39 @@ function Invoke-ContentionCapture {
         Sort-Object LastWriteTime)
     $stills = @()
     $complete = $sources.Count -eq $expected
+    # The name of each still in the order the game writes them. Buffer mode writes a beauty HighResShot and, with the lighting view, a
+    # lighting-only one per shot, then the id capture.
+    $sequence = @()
+    if ($BufferViews.Count -gt 0) {
+        $k = 0
+        foreach ($entry in @($Schedule | Sort-Object { [double]($_ -split '=', 2)[0] })) {
+            if ($entry -match '=\s*HighResShot 1 0 0 0 0 0 1 1') { $sequence += $(if ($k -lt $ShotNames.Count) { $ShotNames[$k] } else { "" }); $k++ }
+            elseif ($entry -match '=\s*HighResShot 1$') { $sequence += $(if ($k -le $ShotNames.Count -and $k -gt 0) { "$($ShotNames[$k - 1])_lighting" } else { "" }) }
+            elseif ($entry -match '=\s*Shot(\s|$)') { $sequence += $(if ($k -lt $ShotNames.Count) { $ShotNames[$k] } else { "" }); $k++ }
+        }
+    } else { $sequence = $ShotNames }
     for ($i = 0; $i -lt $sources.Count; $i++) {
         # Names only when every shot is there: with one missing, each later name would sit on the wrong picture.
-        $label = if ($complete -and $i -lt $ShotNames.Count) { "_$($ShotNames[$i])" } else { "" }
+        $label = if ($complete -and $i -lt $sequence.Count -and $sequence[$i] -ne "") { "_$($sequence[$i])" } else { "" }
         $dest = Join-Path $Out ("{0}_{1:d2}{2}.png" -f $Name, ($i + 1), $label)
         Copy-Item $sources[$i].FullName $dest
         $stills += $dest
+    }
+    if ($BufferViews.Count -gt 0 -and $complete) {
+        # The buffer targets of each beauty dump (the ones that are not the lighting-only still), as pictures next to it.
+        $kinds = @{ base = "BaseColor"; roughness = "Roughness"; normal = "WorldNormal" }
+        for ($i = 0; $i -lt $sources.Count; $i++) {
+            if ($sequence[$i] -like "*_lighting") { continue }
+            $stem = [System.IO.Path]::GetFileNameWithoutExtension($sources[$i].Name)
+            foreach ($view in @($BufferViews | Where-Object { $kinds.ContainsKey($_) })) {
+                $exr = Join-Path $stillDir "${stem}_$($kinds[$view]).exr"
+                $png = $stills[$i] -replace '\.png$', "_$view.png"
+                if (Test-Path $exr) { & python "$PSScriptRoot\buffer_pngs.py" $exr $png $view } else { Write-Warning "no $view buffer for $stem" }
+            }
+        }
+    }
+    if ($BufferViews.Count -gt 0) {
+        Get-ChildItem $stillDir -Filter "HighresScreenshot*" -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $start } | Remove-Item -ErrorAction SilentlyContinue
     }
     $log = Join-Path $Out "$Name.log"
     Copy-Item (Join-Path $repo "Saved\Logs\Contention.log") $log
