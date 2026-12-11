@@ -773,3 +773,81 @@ def destruction_map_errors(m: dict, folder: str, doc: dict) -> list[str]:
     if len(line_cells) > MAX_LINE_CELLS:
         errors.append(f"{where}: {len(line_cells)} fence, hedge and wall cells, at most {MAX_LINE_CELLS}")
     return errors
+
+
+# construction.md §11 item 1 (#711): data/constructions.json cross-references.
+CONSTRUCTIONS_FILE = "constructions.json"
+LAYER_SKIN = "skin"
+WALL_KEYS = ("walls", "upper_walls")        # construction keys naming a `walls` record
+SKIN_KEYS = ("skin", "upper_skin")          # construction keys naming a material of layer skin
+RECORD_TABLES = {"walls": "walls", "upper_walls": "walls", "roof": "roofs", "floors": "floors"}  # key -> table
+OPENINGS_KEY = "openings"                   # list of `openings` keys
+
+
+def construction_ref_errors(where: str, c: dict, con: dict) -> list[str]:
+    """Check 3 of #711 on one construction `c` (a map building's, a default, a part's or an asset's): every
+    record it names exists in `con` (constructions.json) and every skin is a material of layer skin."""
+    errors: list[str] = []
+    for key, table in RECORD_TABLES.items():
+        if key in c and c[key] not in con[table]:
+            errors.append(f"{where}.{key}: '{c[key]}' is not a {table} key in {CONSTRUCTIONS_FILE}")
+    for i, name in enumerate(c.get(OPENINGS_KEY, [])):
+        if name not in con[OPENINGS_KEY]:
+            errors.append(f"{where}.{OPENINGS_KEY}[{i}]: '{name}' is not an {OPENINGS_KEY} key in {CONSTRUCTIONS_FILE}")
+    for key in SKIN_KEYS:
+        if key not in c:
+            continue
+        material = con["materials"].get(c[key])
+        if material is None:
+            errors.append(f"{where}.{key}: '{c[key]}' is not a materials key in {CONSTRUCTIONS_FILE}")
+        elif material["layer"] != LAYER_SKIN:
+            errors.append(f"{where}.{key}: '{c[key]}' is a material of layer '{material['layer']}', "
+                          f"not '{LAYER_SKIN}'")
+    return errors
+
+
+def construction_sim_errors(where: str, c: dict, con: dict) -> list[str]:
+    """Check 4 of #711: every wall a building's construction (or a default) names has a `sim` block, which the
+    sim reads (construction.md §5). A name that is not a wall is check 3's, not this one's."""
+    return [f"{where}.{key}: wall '{c[key]}' has no sim block (a building's wall needs one)"
+            for key in WALL_KEYS if key in c and c[key] in con["walls"] and "sim" not in con["walls"][c[key]]]
+
+
+def building_construction(f: dict, con: dict) -> dict:
+    """con(b) (construction.md §1): the map entry's `construction`, else `defaults[kind]`."""
+    return f["construction"] if "construction" in f else con["defaults"][f["kind"]]
+
+
+def construction_map_errors(m: dict, folder: str, con: dict) -> list[str]:
+    """Checks 3-5 of #711 on one schema-valid map against a schema-valid constructions.json: a building's own
+    `construction` names real records and sim walls; its (or its default's) `upper_from_m` is below its height_m."""
+    errors: list[str] = []
+    for f in m["features"]:
+        if f["type"] != "building":
+            continue
+        where = f"maps/{folder}/map.json: building '{f['id']}': construction"
+        c = building_construction(f, con)
+        if "construction" in f:  # a default is checked once, under defaults.<kind>
+            errors += construction_ref_errors(where, c, con)
+            errors += construction_sim_errors(where, c, con)
+        if "upper_from_m" in c and not c["upper_from_m"] < f["height_m"]:                    # 5
+            errors.append(f"{where}.upper_from_m {c['upper_from_m']} must be below height_m {f['height_m']}")
+    return errors
+
+
+def construction_dressing_errors(d: dict, folder: str, con: dict) -> list[str]:
+    """Check 6 of #711 on one schema-valid dressing.json: each part's `construction` and each asset's
+    `construction` pass check 3. A part is checked on the keys it sets: merged over its building's construction
+    (construction.md §4) every other key is the building's own, which construction_map_errors reports. A part or
+    asset names no sim wall (art only), so check 4 does not apply."""
+    where = f"maps/{folder}/dressing.json"
+    errors: list[str] = []
+    for b in d["buildings"]:
+        for part in b["parts"]:
+            if "construction" in part:
+                errors += construction_ref_errors(f"{where}: building '{b['id']}': part '{part['name']}': construction",
+                                                  part["construction"], con)
+    for name, asset in d["assets"].items():
+        if "construction" in asset:
+            errors += construction_ref_errors(f"{where}: asset '{name}': construction", asset["construction"], con)
+    return errors

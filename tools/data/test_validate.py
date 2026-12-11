@@ -2768,6 +2768,254 @@ class Trees(unittest.TestCase):
                       "dressing.json (needs crown_radius_m)", lines)
 
 
+class Constructions(unittest.TestCase):
+    """#711: data/constructions.json and its cross-file checks (construction.md §11 item 1), exact error lists."""
+
+    C = "constructions.json"
+    M = "maps/greybox_01/map.json: building"
+    D = "maps/greybox_01/dressing.json"
+
+    def setUp(self):
+        import map_checks
+        self.mc = map_checks
+        data = Path(__file__).resolve().parents[2] / "data"
+        self.con = json.loads((data / "constructions.json").read_text(encoding="utf-8"))
+        self.map = json.loads((data / "maps" / "greybox_01" / "map.json").read_text(encoding="utf-8"))
+        self.d = json.loads((data / "maps" / "greybox_01" / "dressing.json").read_text(encoding="utf-8"))
+        self.rules = json.loads((data / "combat_rules.json").read_text(encoding="utf-8"))
+
+    def building(self, bid):
+        return next(f for f in self.map["features"] if f["id"] == bid)
+
+    def part(self, bid, name):
+        b = next(b for b in self.d["buildings"] if b["id"] == bid)
+        return next(p for p in b["parts"] if p["name"] == name)
+
+    def file_check(self):
+        return validate.constructions_errors(self.con)
+
+    def map_check(self):
+        return self.mc.construction_map_errors(self.map, "greybox_01", self.con)
+
+    def dressing_check(self):
+        return self.mc.construction_dressing_errors(self.d, "greybox_01", self.con)
+
+    def test_repository_data_is_clean(self):                               # accepting case, every check
+        self.assertEqual(self.file_check(), [])
+        self.assertEqual(self.map_check(), [])
+        self.assertEqual(self.dressing_check(), [])
+        self.assertEqual(validate.building_damage_errors(self.rules), [])
+
+    def test_repository_file_is_schema_valid(self):                        # 1
+        self.assertEqual(validate.schema_errors(self.C, self.con, "constructions.schema.json"), [])
+
+    def test_schema_error_is_reported_and_cross_checks_wait(self):         # 1
+        def edit(data):
+            doc = json.loads((data / self.C).read_text(encoding="utf-8"))
+            del doc["aim_height_m"]
+            doc["defaults"]["house"]["walls"] = "no_such_wall"  # not reported: the file's keys are unknown
+            (data / self.C).write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(run_main_on_copy(edit), (1, [
+            "Data validation FAILED:", f"  - {self.C}: 'aim_height_m' is a required property"]))
+
+    def test_main_reports_a_map_entry_naming_an_unknown_wall(self):        # 1, wiring of 3
+        def edit(data):
+            path = data / "maps" / "greybox_01" / "map.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            next(f for f in doc["features"] if f["id"] == "farmhouse")["construction"]["walls"] = "no_such_wall"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(run_main_on_copy(edit), (1, [
+            "Data validation FAILED:",
+            f"  - {self.M} 'farmhouse': construction.walls: 'no_such_wall' is not a walls key in {self.C}"]))
+
+    def test_main_reports_a_part_naming_an_unknown_roof(self):            # wiring of 6
+        def edit(data):
+            path = data / "maps" / "greybox_01" / "dressing.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            next(b for b in doc["buildings"] if b["id"] == "village_shop")["parts"][1]["construction"]["roof"] = "thatch"
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        code, lines = run_main_on_copy(edit)
+        self.assertEqual((code, lines), (1, [
+            "Data validation FAILED:",
+            f"  - {self.D}: building 'village_shop': part 'store': construction.roof: 'thatch' "
+            f"is not a roofs key in {self.C}"]))
+
+    def test_main_reports_a_state_block_pen_off_the_garrison_row(self):   # wiring of 7
+        def edit(data):
+            path = data / "combat_rules.json"
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc["building_damage"]["states"][2]["cover"]["block_pen"] = 3
+            path.write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(run_main_on_copy(edit), (1, [
+            "Data validation FAILED:",
+            "  - combat_rules.json: building_damage.states.structural.cover: block_pen 3 must equal "
+            "garrison.cover.block_pen 2 (construction.md §5.2: the wall sets block_pen)"]))
+
+    def test_each_material_key_needs_its_layer(self):                      # 2
+        self.con["walls"]["brick_380"]["structure"] = "lime_render"
+        self.con["walls"]["boards_on_frame"]["frame"] = "brick"
+        self.con["roofs"]["pantile_on_timber"]["covering"] = "brick"
+        self.con["roofs"]["felt_on_slab"]["structure"] = "glass"
+        self.con["floors"]["rc_slab"]["structure"] = "clay_pantile"
+        self.con["openings"]["timber_door"]["material"] = "timber_frame"
+        self.assertEqual(self.file_check(), [
+            f"{self.C}: walls.brick_380.structure: 'lime_render' is a material of layer 'skin', needs 'structure'",
+            f"{self.C}: walls.boards_on_frame.frame: 'brick' is a material of layer 'structure', needs 'frame'",
+            f"{self.C}: roofs.pantile_on_timber.covering: 'brick' is a material of layer 'structure', "
+            "needs 'covering'",
+            f"{self.C}: roofs.felt_on_slab.structure: 'glass' is a material of layer 'glazing', "
+            "needs 'frame' or 'structure'",
+            f"{self.C}: floors.rc_slab.structure: 'clay_pantile' is a material of layer 'covering', "
+            "needs 'frame' or 'structure'",
+            f"{self.C}: openings.timber_door.material: 'timber_frame' is a material of layer 'frame', "
+            "needs 'glazing' or 'structure' or 'covering'"])
+
+    def test_main_reports_a_wrong_layer_in_the_file(self):                 # wiring of 2
+        def edit(data):
+            doc = json.loads((data / self.C).read_text(encoding="utf-8"))
+            doc["roofs"]["felt_on_slab"]["covering"] = "brick"
+            (data / self.C).write_text(json.dumps(doc), encoding="utf-8")
+        self.assertEqual(run_main_on_copy(edit), (1, [
+            "Data validation FAILED:",
+            f"  - {self.C}: roofs.felt_on_slab.covering: 'brick' is a material of layer 'structure', "
+            "needs 'covering'"]))
+
+    def test_unknown_material_is_named(self):                              # 2
+        self.con["walls"]["brick_380"]["structure"] = "adobe"
+        self.con["walls"]["boards_on_frame"]["frame"] = "bamboo"
+        self.con["roofs"]["felt_on_slab"]["covering"] = "thatch"
+        self.con["floors"]["timber_joists"]["structure"] = "stone"
+        self.con["openings"]["barn_door"]["material"] = "oak"
+        self.assertEqual(self.file_check(), [
+            f"{self.C}: walls.brick_380.structure: 'adobe' is not a materials key",
+            f"{self.C}: walls.boards_on_frame.frame: 'bamboo' is not a materials key",
+            f"{self.C}: roofs.felt_on_slab.covering: 'thatch' is not a materials key",
+            f"{self.C}: floors.timber_joists.structure: 'stone' is not a materials key",
+            f"{self.C}: openings.barn_door.material: 'oak' is not a materials key"])
+
+    def test_wall_frame_may_be_absent(self):                               # 2, optional key
+        self.assertNotIn("frame", self.con["walls"]["brick_380"])
+        self.assertEqual(self.file_check(), [])
+
+    def test_map_entry_names_existing_records(self):                       # 3
+        c = self.building("farm_barn")["construction"]
+        c.update(walls="brick_999", upper_walls="boards_999", roof="tin", floors="marble", openings=["barn_door", "portcullis"])
+        self.assertEqual(self.map_check(), [
+            f"{self.M} 'farm_barn': construction.walls: 'brick_999' is not a walls key in {self.C}",
+            f"{self.M} 'farm_barn': construction.upper_walls: 'boards_999' is not a walls key in {self.C}",
+            f"{self.M} 'farm_barn': construction.roof: 'tin' is not a roofs key in {self.C}",
+            f"{self.M} 'farm_barn': construction.floors: 'marble' is not a floors key in {self.C}",
+            f"{self.M} 'farm_barn': construction.openings[1]: 'portcullis' is not an openings key in {self.C}"])
+
+    def test_skins_are_materials_of_layer_skin(self):                      # 3
+        self.building("farmhouse")["construction"]["skin"] = "brick"
+        self.building("farm_shed")["construction"]["upper_skin"] = "paint"
+        self.assertEqual(self.map_check(), [
+            f"{self.M} 'farmhouse': construction.skin: 'brick' is a material of layer 'structure', not 'skin'",
+            f"{self.M} 'farm_shed': construction.upper_skin: 'paint' is not a materials key in {self.C}"])
+
+    def test_defaults_name_existing_records(self):                         # 3
+        d = self.con["defaults"]
+        d["house"].update(walls="brick_999", skin="brick")
+        d["shop"].update(roof="tin", floors="marble", openings=["portcullis"])
+        d["barn"].update(upper_walls="boards_999")
+        d["shed"]["skin"] = "paint"
+        self.assertEqual(self.file_check(), [
+            f"{self.C}: defaults.house.walls: 'brick_999' is not a walls key in {self.C}",
+            f"{self.C}: defaults.house.skin: 'brick' is a material of layer 'structure', not 'skin'",
+            f"{self.C}: defaults.shop.roof: 'tin' is not a roofs key in {self.C}",
+            f"{self.C}: defaults.shop.floors: 'marble' is not a floors key in {self.C}",
+            f"{self.C}: defaults.shop.openings[0]: 'portcullis' is not an openings key in {self.C}",
+            f"{self.C}: defaults.barn.upper_walls: 'boards_999' is not a walls key in {self.C}",
+            f"{self.C}: defaults.shed.skin: 'paint' is not a materials key in {self.C}"])
+
+    def test_building_walls_need_a_sim_block(self):                        # 4
+        self.assertNotIn("sim", self.con["walls"]["fieldstone_600"])
+        self.building("village_house_1")["construction"]["walls"] = "fieldstone_600"
+        self.building("farm_barn")["construction"]["upper_walls"] = "concrete_panel_160"
+        self.assertEqual(self.map_check(), [
+            f"{self.M} 'farm_barn': construction.upper_walls: wall 'concrete_panel_160' has no sim block "
+            "(a building's wall needs one)",
+            f"{self.M} 'village_house_1': construction.walls: wall 'fieldstone_600' has no sim block "
+            "(a building's wall needs one)"])
+
+    def test_default_walls_need_a_sim_block(self):                         # 4
+        self.con["defaults"]["house"]["walls"] = "fieldstone_600"
+        self.con["defaults"]["barn"]["upper_walls"] = "timber_pickets"
+        self.assertEqual(self.file_check(), [
+            f"{self.C}: defaults.house.walls: wall 'fieldstone_600' has no sim block (a building's wall needs one)",
+            f"{self.C}: defaults.barn.upper_walls: wall 'timber_pickets' has no sim block (a building's wall needs one)"])
+
+    def test_unknown_wall_is_check_3_not_check_4(self):                    # 4
+        self.building("farmhouse")["construction"]["walls"] = "no_such_wall"
+        self.assertEqual(self.map_check(),
+                         [f"{self.M} 'farmhouse': construction.walls: 'no_such_wall' is not a walls key in {self.C}"])
+
+    def test_upper_from_m_must_be_below_height(self):                      # 5
+        c = self.building("farmhouse")["construction"]                     # a 9 m house
+        c.update(upper_walls="boards_on_frame", upper_from_m=8.9)
+        self.assertEqual(self.map_check(), [])
+        c["upper_from_m"] = 9
+        self.assertEqual(self.map_check(), [f"{self.M} 'farmhouse': construction.upper_from_m 9 must be below height_m 9"])
+        c["upper_from_m"] = 12
+        self.assertEqual(self.map_check(), [f"{self.M} 'farmhouse': construction.upper_from_m 12 must be below height_m 9"])
+
+    def test_upper_from_m_of_a_default_is_checked_against_each_building_on_it(self):  # 5
+        del self.building("village_cottage")["construction"]               # a 6 m house on defaults.house
+        self.con["defaults"]["house"].update(upper_walls="boards_on_frame", upper_from_m=7)
+        self.assertEqual(self.map_check(), [
+            f"{self.M} 'village_cottage': construction.upper_from_m 7 must be below height_m 6"])
+
+    def test_part_override_names_existing_records(self):                   # 6
+        self.part("farmhouse", "wing")["construction"] = {"roof": "thatch", "skin": "brick", "floors": "marble"}
+        self.part("village_shop", "shop")["construction"] = {"walls": "brick_999", "openings": ["portcullis"]}
+        self.assertEqual(self.dressing_check(), [
+            f"{self.D}: building 'farmhouse': part 'wing': construction.roof: 'thatch' is not a roofs key in {self.C}",
+            f"{self.D}: building 'farmhouse': part 'wing': construction.floors: 'marble' is not a floors key in {self.C}",
+            f"{self.D}: building 'farmhouse': part 'wing': construction.skin: 'brick' is a material of layer "
+            "'structure', not 'skin'",
+            f"{self.D}: building 'village_shop': part 'shop': construction.walls: 'brick_999' is not a walls key "
+            f"in {self.C}",
+            f"{self.D}: building 'village_shop': part 'shop': construction.openings[0]: 'portcullis' is not an "
+            f"openings key in {self.C}"])
+
+    def test_part_override_does_not_repeat_its_buildings_errors(self):     # 6
+        self.building("farmhouse")["construction"]["roof"] = "thatch"      # the building's own error: check 3
+        self.part("farmhouse", "wing")["construction"] = {"walls": "brick_380"}
+        self.assertEqual(self.dressing_check(), [])
+        self.assertEqual(self.map_check(),
+                         [f"{self.M} 'farmhouse': construction.roof: 'thatch' is not a roofs key in {self.C}"])
+
+    def test_part_override_may_name_a_wall_without_sim(self):              # 6: parts are art only
+        self.part("farmhouse", "wing")["construction"] = {"walls": "fieldstone_600"}
+        self.assertEqual(self.dressing_check(), [])
+
+    def test_asset_construction_names_existing_records(self):              # 6
+        self.d["assets"]["garden_shed"]["construction"].update(walls="planks", skin="brick")
+        self.d["assets"]["fence_garden"]["construction"]["walls"] = "railings"
+        self.assertEqual(self.dressing_check(), [
+            f"{self.D}: asset 'garden_shed': construction.walls: 'planks' is not a walls key in {self.C}",
+            f"{self.D}: asset 'garden_shed': construction.skin: 'brick' is a material of layer 'structure', "
+            "not 'skin'",
+            f"{self.D}: asset 'fence_garden': construction.walls: 'railings' is not a walls key in {self.C}"])
+
+    def test_state_cover_block_pen_equals_the_garrison_row(self):          # 7
+        states = self.rules["building_damage"]["states"]
+        with_cover = [st for st in states if "cover" in st]
+        self.assertEqual(len(with_cover), 2)                               # states without a cover row are fine
+        with_cover[0]["cover"]["block_pen"] = 3
+        with_cover[1]["cover"]["block_pen"] = 1
+        self.assertEqual(validate.building_damage_errors(self.rules), [
+            "combat_rules.json: building_damage.states.structural.cover: block_pen 3 must equal "
+            "garrison.cover.block_pen 2 (construction.md §5.2: the wall sets block_pen)",
+            "combat_rules.json: building_damage.states.partial_collapse.cover: block_pen 1 must equal "
+            "garrison.cover.block_pen 2 (construction.md §5.2: the wall sets block_pen)"])
+
+    def test_garrison_block_pen_change_moves_the_expected_value(self):     # 7
+        self.rules["garrison"]["cover"]["block_pen"] = 3
+        self.assertEqual(len(validate.building_damage_errors(self.rules)), 2)
+
+
 class DuplicateKeys(unittest.TestCase):
     """#434: json.loads keeps the last of two equal keys silently; the validator names each repeat by path."""
 
