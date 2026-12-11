@@ -104,6 +104,7 @@ bool FContentionUnitArtSideTintTest::RunTest(const FString&)
 		{TEXT("opacity above 1"), [](UContentionHudSettings& S) { S.SoldierTintOpacity = 1.1f; }},
 		{TEXT("opacity negative"), [](UContentionHudSettings& S) { S.SoldierTintOpacity = -0.1f; }},
 		{TEXT("rim above 1"), [](UContentionHudSettings& S) { S.SoldierTintRimOpacity = 1.1f; }},
+		{TEXT("top above 1"), [](UContentionHudSettings& S) { S.SoldierTintTopOpacity = 1.1f; }},
 		{TEXT("no glow"), [](UContentionHudSettings& S) { S.SoldierTintGlow = 0.f; }},
 		{TEXT("not a number"), [](UContentionHudSettings& S) { S.SoldierTintFarMetres = NAN; }},
 	};

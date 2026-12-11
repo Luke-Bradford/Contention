@@ -214,8 +214,18 @@ def build_side_tint():
     body_op = scalar("Opacity", 0.5, -1000, 650)
     rim_w = op(unreal.MaterialExpressionMultiply, rim, rim_op, -800, 400)
     both = op(unreal.MaterialExpressionAdd, rim_w, body_op, -600, 400)
-    capped = node(m, unreal.MaterialExpressionSaturate, -400, 400)
-    link(both, "", capped, "")
+    # #659: a cap on the up-facing surfaces (world normal Z): what an overhead camera sees of a man is his helmet, shoulders
+    # and pack, so the side colour sits there and the camouflage stays visible on the rest of him.
+    up = node(m, unreal.MaterialExpressionPixelNormalWS, -1000, 800)
+    up_z = node(m, unreal.MaterialExpressionComponentMask, -800, 800, r=False, g=False, b=True, a=False)
+    link(up, "", up_z, "")
+    up_s = node(m, unreal.MaterialExpressionSaturate, -600, 800)
+    link(up_z, "", up_s, "")
+    top_op = scalar("TopOpacity", 0.5, -800, 950)
+    top_w = op(unreal.MaterialExpressionMultiply, up_s, top_op, -400, 800)
+    with_top = op(unreal.MaterialExpressionAdd, both, top_w, -500, 500)
+    capped = node(m, unreal.MaterialExpressionSaturate, -300, 400)
+    link(with_top, "", capped, "")
     opacity = op(unreal.MaterialExpressionMultiply, fade, capped, -200, 200)
     mel.connect_material_property(opacity, "", unreal.MaterialProperty.MP_OPACITY)
     # Colour: SideColour x Glow / eye adaptation.
@@ -356,17 +366,46 @@ def soldiers(master):
 # (The LOD switch distances are the battle view's: python cannot reach a skeletal mesh's LOD screen sizes, see
 # ContentionUnitArt::SoldierLodScreenSizes.)
 SOLDIER_FACE_ROUGHNESS = 0.55                  # skin: the run's report asks for a skin response on the Face slot
+# #659: the kit's albedo is dark on purpose (sRGB median 54, as the photos' uniforms), and Blender's display transform
+# lifts darks that the engine's does not: in the engine's look-dev lineup the lit kit read luma ~40 (and ~27 with the sun
+# behind the men) against the Blender sheet's 51-57. The kit's base colour is scaled by this before lighting.
+def _kit_brightness():
+    raw = os.environ.get("CONTENTION_KIT_BRIGHTNESS", "2.0")
+    try:
+        value = float(raw)
+    except ValueError:
+        raise SystemExit(f"CONTENTION_KIT_BRIGHTNESS must be a number in [0.1, 8], got {raw!r}")
+    if not (0.1 <= value <= 8.0):  # also false for nan
+        raise SystemExit(f"CONTENTION_KIT_BRIGHTNESS must be in [0.1, 8], got {raw!r}")
+    return value
 
 
-def soldier_master(name, orm_default=None, kit=False):
+KIT_BRIGHTNESS = _kit_brightness()
+
+
+def soldier_master(name, orm_default=None, kit=False, in_place=False):
     """M_SoldierKit / M_SoldierFace: textures by parameter. The kit takes its normal (green flipped on import) and its
     linear ORM (R ambient occlusion, G roughness, B metallic); the face has the atlas and a constant skin roughness."""
-    m = fresh(name, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
+    if in_place:  # the kit's look turn (CONTENTION_UNITS_ONLY=kit): its instances and the weapons keep their parent
+        m = unreal.load_asset(f"{MAT_DIR}/{name}")
+        if m is None:
+            raise RuntimeError(f"{MAT_DIR}/{name} is missing: run tools/unreal/setup_units.py in full first")
+        mel.delete_all_material_expressions(m)
+    else:
+        m = fresh(name, MAT_DIR, unreal.Material, unreal.MaterialFactoryNew())
     m.set_editor_property("used_with_skeletal_mesh", True)
     default_tex = unreal.load_asset("/Engine/EngineResources/WhiteSquareTexture")
     base = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 0, parameter_name="BaseColor",
                 texture=default_tex, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR)
-    mel.connect_material_property(base, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    if kit:
+        gain = node(m, unreal.MaterialExpressionScalarParameter, -800, -120, parameter_name="Brightness",
+                    default_value=KIT_BRIGHTNESS)
+        lit = node(m, unreal.MaterialExpressionMultiply, -500, 0)
+        link(base, "RGB", lit, "A")
+        link(gain, "", lit, "B")
+        mel.connect_material_property(lit, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    else:
+        mel.connect_material_property(base, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
     if kit:  # orm_default: a masks texture to default to, the engine checks the sampler type against it
         flat = unreal.load_asset("/Engine/EngineMaterials/DefaultNormal")
         normal = node(m, unreal.MaterialExpressionTextureSampleParameter2D, -800, 260, parameter_name="Normal",
@@ -812,6 +851,14 @@ def main():
     # =tint rebuilds only the soldiers' side-tint overlay, =anims only the soldiers' animations, =usage only sets M_Unit's
     # usage flags (none of these needs FBX files).
     only = os.environ.get("CONTENTION_UNITS_ONLY", "")
+    if only == "kit":  # #659: only the kit master's brightness; the textures, instances and meshes stay
+        orm = unreal.load_asset(f"{TEX_DIR}/T_SoldierKit_adc_ORM")
+        if orm is None:
+            raise RuntimeError(f"{TEX_DIR}/T_SoldierKit_adc_ORM is missing: run tools/unreal/setup_units.py in full first")
+        soldier_master("M_SoldierKit", orm, kit=True, in_place=True)
+        eal.save_directory(MAT_DIR, only_if_is_dirty=True, recursive=False)
+        log(f"M_SoldierKit rebuilt, Brightness {KIT_BRIGHTNESS}")
+        return
     if only == "anims":
         soldier_anims_only()
         eal.save_directory(SOLDIER_DIR, only_if_is_dirty=False, recursive=True)

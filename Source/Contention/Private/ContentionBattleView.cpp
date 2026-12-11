@@ -533,6 +533,7 @@ UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
 			MID->SetScalarParameterValue(TEXT("FarMetres"), Settings->SoldierTintFarMetres);
 			MID->SetScalarParameterValue(TEXT("Opacity"), Settings->SoldierTintOpacity);
 			MID->SetScalarParameterValue(TEXT("RimOpacity"), Settings->SoldierTintRimOpacity);
+			MID->SetScalarParameterValue(TEXT("TopOpacity"), Settings->SoldierTintTopOpacity);
 			MID->SetScalarParameterValue(TEXT("Glow"), Settings->SoldierTintGlow);
 			SideTints[S] = MID;
 			Loaded.Add(MID);
