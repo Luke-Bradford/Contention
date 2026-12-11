@@ -88,7 +88,15 @@ LOOK = {
     "puddle_threshold": 0.74,     # higher = fewer puddles; wet layers lower it by up to puddle_wet_reach
     "puddle_wet_reach": 0.14,
     "patch_threshold": 0.62,      # road patches where the 31 m macro mask is above this
+    # Grass hue field, mottle and desaturation (#665): hue_field_* remap the 97 m mask to 0..1; green and straw are the
+    # two multipliers it blends between.
+    "hue_field_low": 0.40, "hue_field_gain": 3.0, "hue_green": (0.92, 1.0, 0.86), "hue_straw": (1.16, 1.0, 0.72),
+    "mottle": (0.84, 1.12), "grass_desaturate": 0.3,
     **level_rig.OVERCAST,         # sun, sky, fog, clouds, exposure and grade: shared with the look-dev level
+    # Picture tuning for the village look pass (#665), battle map only: the overcast defaults left the haze lifting the
+    # blacks (p1 luma 66 at 150 m, wanted near 10-30) and the pale walls at 237 in the low sun (wanted under 225).
+    # Fog starts later and thins; exposure sits half a stop lower; a little more contrast.
+    "fog_density": 0.0035, "fog_start_cm": 4000.0, "exposure_bias": -0.3, "contrast": 1.12,
 }
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -375,6 +383,21 @@ def build_terrain_material():
     # Broad brightness variation so no two stretches of ground look alike.
     vary = g.lerp(0, LOOK["macro_brightness"][0], LOOK["macro_brightness"][1], macro_b, alpha_out="R")
     base = g.mul(0, base, vary)
+
+    # Lived-in grass (#665): the lawns and meadows were one flat green. Three terms on the grass-like layers only:
+    #  - a 97 m field steers the hue between a cool green and a dead-grass straw, so each stretch of meadow differs;
+    #  - a 9 m mottle (the puddle mask) breaks the grass into clumps of lighter and darker growth;
+    #  - the scan's saturation is pulled toward its grey (a winter lawn is not lime).
+    grassy = g.sat(0, g.add(0, g.add(0, g.add(0, raw["open"], raw["garden"]), raw["verge"]), raw["fallow"]))
+    big = g.sat(0, g.mul(0, g.sub(0, macro_a, LOOK["hue_field_low"], "R"), LOOK["hue_field_gain"]))
+    hue = g.lerp(0, g.const3(0, LOOK["hue_green"]), g.const3(0, LOOK["hue_straw"]), big)
+    base = g.lerp(0, base, g.mul(0, base, hue), grassy)
+    mottle = g.lerp(0, LOOK["mottle"][0], LOOK["mottle"][1], puddle_n, alpha_out="R")
+    base = g.lerp(0, base, g.mul(0, base, mottle), grassy)
+    grey = g.node(unreal.MaterialExpressionDotProduct, 0)
+    g.link(base, "", grey, "A")
+    g.link(luma, "", grey, "B")
+    base = g.lerp(0, base, grey, g.mul(0, grassy, LOOK["grass_desaturate"]))
     base = g.lerp(0, base, g.mul(0, base, 0.35), puddle)
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     nrm = g.lerp(0, blend("nrm"), g.const3(0, (0.0, 0.0, 1.0)), puddle)
