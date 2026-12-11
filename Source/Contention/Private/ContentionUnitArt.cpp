@@ -56,10 +56,28 @@ FString ContentionUnitArt::RiflePath(const FString& Faction)
 	return F.IsEmpty() ? FString() : ObjectPath(FString::Printf(TEXT("%s/Weapons"), Root), TEXT("SM_Rifle_") + F);
 }
 
-FString ContentionUnitArt::SoldierMaterialPath(const FString& Faction)
+FString ContentionUnitArt::LmgPath(const FString& Faction)
 {
 	const FString F = AssetId(Faction);
-	return F.IsEmpty() ? FString() : ObjectPath(FString::Printf(TEXT("%s/Materials"), Root), TEXT("MI_Soldier_") + F);
+	return F.IsEmpty() ? FString() : ObjectPath(FString::Printf(TEXT("%s/Weapons"), Root), TEXT("SM_Lmg_") + F);
+}
+
+ContentionUnitArt::ESoldierRole ContentionUnitArt::ChooseSoldierRole(bool bSquadLeader, bool bMachineGun, bool bLauncher)
+{
+	if (bSquadLeader)
+	{
+		return ESoldierRole::Leader;
+	}
+	if (bLauncher)
+	{
+		return ESoldierRole::AntiArmour;
+	}
+	return bMachineGun ? ESoldierRole::Gunner : ESoldierRole::Rifleman;
+}
+
+bool ContentionUnitArt::SoldierHoldsLmg(ESoldierRole Role)
+{
+	return Role == ESoldierRole::Gunner;
 }
 
 FString ContentionUnitArt::VehiclePartPath(const FString& UnitId, const TCHAR* Part)

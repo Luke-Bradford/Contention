@@ -41,6 +41,29 @@ bool FContentionUnitArtPathsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtRoleTest, "Contention.Units.Role",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtRoleTest::RunTest(const FString&)
+{
+	// Which of a faction's four models a man wears (#650): variant n of SK_Soldier_<f>_<n> is role n.
+	TestEqual(TEXT("rifleman"), ChooseSoldierRole(false, false, false), ESoldierRole::Rifleman);
+	TestEqual(TEXT("machine gunner"), ChooseSoldierRole(false, true, false), ESoldierRole::Gunner);
+	TestEqual(TEXT("launcher carrier"), ChooseSoldierRole(false, false, true), ESoldierRole::AntiArmour);
+	TestEqual(TEXT("leader"), ChooseSoldierRole(true, false, false), ESoldierRole::Leader);
+	TestEqual(TEXT("the leader stays the leader with a machine gun"), ChooseSoldierRole(true, true, false), ESoldierRole::Leader);
+	TestEqual(TEXT("a launcher beats a machine gun"), ChooseSoldierRole(false, true, true), ESoldierRole::AntiArmour);
+	TestEqual(TEXT("variants are the roles in order"), static_cast<int32>(ESoldierRole::Leader), 2);
+	TestEqual(TEXT("four roles, four variants"), static_cast<int32>(ESoldierRole::Count), MaxSoldierVariants);
+	TestTrue(TEXT("the gunner holds the LMG"), SoldierHoldsLmg(ESoldierRole::Gunner));
+	TestFalse(TEXT("the rifleman holds the rifle"), SoldierHoldsLmg(ESoldierRole::Rifleman));
+	TestFalse(TEXT("the leader holds the rifle"), SoldierHoldsLmg(ESoldierRole::Leader));
+	TestFalse(TEXT("the launcher carrier holds the rifle"), SoldierHoldsLmg(ESoldierRole::AntiArmour));
+	TestEqual(TEXT("lmg"), LmgPath(TEXT("edp")), FString(TEXT("/Game/Units/Weapons/SM_Lmg_edp.SM_Lmg_edp")));
+	TestTrue(TEXT("no usable id, no LMG path"), LmgPath(TEXT("../")).IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtVehicleLookTest, "Contention.Units.VehicleLook",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

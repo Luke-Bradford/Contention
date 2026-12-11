@@ -73,6 +73,26 @@ inline const FName TurretSocket(TEXT("Turret"));
 // (soldier_meshes.py); its place in the bone's frame is GRifleInHand in ContentionBattleView.cpp.
 inline const FName RifleBone(TEXT("hand_r"));
 
+// The soldier model a man wears (#650, Codex run 15-b): variant n of a faction is role n, so SK_Soldier_<f>_<n> matches this
+// enum. Cosmetic only: the sim decides who carries what, the picture reads it.
+enum class ESoldierRole : uint8
+{
+	Rifleman = 0,
+	Gunner = 1,     // carries a machine gun (the LMG model, with the LMG in his hands)
+	Leader = 2,     // the squad's leader (radio)
+	AntiArmour = 3, // carries a missile or rocket launcher (stowed on his back)
+	Count
+};
+// The role of a man: the squad leader is the leader whatever he carries; then a launcher carrier; then a machine gunner;
+// everyone else is a rifleman.
+CONTENTION_API ESoldierRole ChooseSoldierRole(bool bSquadLeader, bool bMachineGun, bool bLauncher);
+// The screen size (the model's bounds against the screen height) each of a soldier model's three authored LODs takes over
+// at, LOD0 first. LOD1 (5-6k triangles) is for ~40 m and LOD2 (1.6-1.8k) for ~150 m, where the run's sheets judged them;
+// python cannot set these on a skeletal mesh, so the battle view does when it loads one.
+inline constexpr float SoldierLodScreenSizes[] = {1.0f, 0.07f, 0.025f};
+// His weapon model: the LMG for a gunner, else the faction rifle (the anti-armour man's launcher is on the soldier mesh).
+CONTENTION_API bool SoldierHoldsLmg(ESoldierRole Role);
+
 // A data id made safe for an asset name: lower-case letters, digits and '_' kept, anything else dropped. Unit and
 // faction ids come from data/*.csv (trusted, but they end up in a package path).
 CONTENTION_API FString AssetId(const FString& Id);
@@ -80,7 +100,8 @@ CONTENTION_API FString AssetId(const FString& Id);
 CONTENTION_API FString SoldierMeshPath(const FString& Faction, int32 Variant);
 CONTENTION_API FString SoldierAnimPath(const FString& Faction, int32 Variant, const FString& Anim);
 CONTENTION_API FString RiflePath(const FString& Faction);
-CONTENTION_API FString SoldierMaterialPath(const FString& Faction);
+// The faction's LMG (SM_Lmg_<f>, #650); empty if the id has nothing usable in it.
+CONTENTION_API FString LmgPath(const FString& Faction);
 // The side-tint overlay every model soldier wears (#380): side colour faded in with distance (setup_units.py).
 inline constexpr const TCHAR* SoldierSideTintPath = TEXT("/Game/Units/Materials/M_SoldierSideTint.M_SoldierSideTint");
 // Part is "Hull" or "Turret", or a state's part from VehicleLookPart.
