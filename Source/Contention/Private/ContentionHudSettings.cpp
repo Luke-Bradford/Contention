@@ -54,6 +54,14 @@ FString UContentionHudSettings::Validate() const
 					"DeclutterMaxMoves must not be negative");
 	}
 
+	// Strategic zoom (#330).
+	if (!(StrategicHeightMetres > 0.f) || !(SymbolMergePixels > 0.f) || !(SymbolDashPixels > 0.f) || !(SymbolPixels.X > 0.0)
+		|| !(SymbolPixels.Y > 0.0) || !(SymbolEnemyPixels.X > 0.0) || !(SymbolEnemyPixels.Y > 0.0))
+	{
+		return TEXT("StrategicHeightMetres, SymbolPixels, SymbolEnemyPixels, SymbolMergePixels and SymbolDashPixels must be "
+					"positive");
+	}
+
 	// Victory HUD (#129).
 	if (NeutralPointColour.A == 0)
 	{

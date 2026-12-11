@@ -92,6 +92,11 @@ private:
 	void DrawDiamond(const FBox2D& Rect, const FLinearColor& Fill, const FLinearColor& Line, float Thickness);
 	void DrawPlayerHud();
 	void DrawIcons(const TArray<FSquadView>& Squads);
+	// Strategic zoom (#330, campaign-battles.md 11): the same squads as 28 px symbols, merged under 24 px. Replaces DrawIcons
+	// while the camera is at or above StrategicHeightMetres.
+	void DrawSymbols(const TArray<FSquadView>& Squads);
+	// A rectangle, or a diamond inscribed in Rect, drawn as dashes (a ghost at the strategic zoom).
+	void DrawDashedFrame(const FBox2D& Rect, bool bDiamond, const FLinearColor& Colour, float Thickness);
 	void DrawPanel(const TArray<FSquadView>& Squads);
 	void DrawBigCard(const FSquadView& Q, FVector2D TopLeft);
 	void DrawSmallCard(const FSquadView& Q, FVector2D TopLeft);
@@ -179,6 +184,8 @@ private:
 	int32 IdentityBattle = 0;
 	TArray<ContentionHud::FSquadName> Names; // by squad index
 	TArray<ContentionHud::FGlyph> Glyphs;    // by squad index
+	TArray<ContentionHud::FGlyph> SymbolGlyphs; // by squad index: StrategicGlyphFor, for the strategic symbols
+	bool bStrategic = false;                 // this frame: the camera is at the strategic zoom
 	TArray<FLinearColor> PlayerColours;      // by player id
 	TArray<FString> PlayerShortIds;          // by player id ("ADC")
 
