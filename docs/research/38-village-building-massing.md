@@ -5,12 +5,12 @@ buildings fit together only. No real place is copied (PO 2026-12-11, ADR-0008).*
 
 ## 1. The problem in one number
 Map 01's six houses were 18–22 m × 12–14 m blocks under a 7 m ridge. Run 19's house generator built them
-exactly as written (its export check sheet, 2026-12-11, is a build-machine file and not in git), and they
-read as sheds. The roof explains it. On a gable roof, rise = half the span × tan(pitch). With a 13 m span and a 7 m ridge over a
-3.5 m wall, the rise is 3.5 m over 6.5 m, which is a **28°** pitch. The roof covers more than half of what
-the camera sees, and a big shallow roof on a low wall is how a shed or a barn looks, not a house. At the game
-camera (40–150 m) the outline and roof are read before any window or texture, so no amount of texture
-detail fixes it.
+exactly as written (its export check sheet, 2026-12-11, is a build-machine file and not in git), and they read
+as sheds. The roof explains it. On a gable roof, rise = half the span × tan(pitch). With a 13 m span and a 7 m
+ridge over a 3.5 m wall, the rise is 3.5 m over 6.5 m, which is a **28°** pitch. The roof covers more than
+half of what the camera sees, and a big shallow roof on a low wall is how a shed or a barn looks, not a house.
+At the game camera (40–150 m) the outline and roof are read before any window or texture, so no amount of
+texture detail fixes it.
 
 ## 2. What the buildings of a lowland Central European village are like
 These are the proportions the issue sets (lead, from the region's rural building), checked against the

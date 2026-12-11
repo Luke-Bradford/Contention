@@ -117,8 +117,9 @@ SP `36 × 2 × 2` = **144**. States at `100 × D ≥ min_pct × 144`: D = 22 / 5
 `partial_collapse` after 6, ruined after 8 (was 1 / 3 / 5 / 7). Breaching charges (60): `structural` after 1,
 `partial_collapse` after 2, ruined after 3 (unchanged).
 
-SP before → after: farmhouse 140 → 176, barn 300 → 312, shed 48 → 48, house_1 132 → 144, house_2 126 → 156,
-church 384 → 378, house_3 140 → 180, house_4 140 → 144, shop 168 → 204, house_5 150 → 148, workshop 135 → 144.
+SP before → after: farmhouse 140 → 176, barn 300 → 312, shed 48 → 48, house_1 132 → 144,
+house_2 126 → 156, church 384 → 378, house_3 140 → 180, house_4 140 → 144, shop 168 → 204,
+house_5 150 → 148, workshop 135 → 144.
 
 **Test fixtures.** B0 and the other test buildings of `buildings.md` §15 and §19.13 keep their written
 numbers by running with the old values, `m2_per_soldier` 40 and `points_per_cell_floor` 1, set in the test.
@@ -138,7 +139,8 @@ nothing else touches a building):
   and south 2 cells, east 3, north 4). A squad lining the wall has room behind it, and the two churchyard
   limes (y 538–540) stand in the north strip.
 - **Farmyard.** The east-west gap from the farmhouse to the barn is 16 m (was 10). The tractor, trailer, car,
-  woodpiles and the manure heap keep their places; the yard trees (187, 388) and (194, 355) stay clear of every building.
+  woodpiles and the manure heap keep their places; the yard trees (187, 388) and (194, 355) stay clear of
+  every building.
 
 ## 6. What it changes in the battle
 ![Village and farm, before and after, top-down](img/map01-buildings-before-after.svg)
