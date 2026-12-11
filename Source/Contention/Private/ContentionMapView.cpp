@@ -9,12 +9,12 @@
 #include "ContentionCoords.h"
 #include "ContentionFactions.h"
 #include "ContentionGroundMask.h"
-#include "Engine/Texture2D.h"
 #include "ContentionMapMesh.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionTerrainMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
@@ -172,7 +172,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	// The baked ground mask (#665): wear, field rows and edges, hedge feet, at 0.5 m, read by M_Terrain.
 	TerrainDrawMaterial = TerrainMaterial;
 	GroundMaskTexture = nullptr;
-	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); Sim && Sim->GetMap())
+	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); TerrainMaterial && Sim && Sim->GetMap())
 	{
 		TArray<TArray<FVector2f>> Outlines;
 		for (const simcore::MapBuilding& B : Sim->GetMap()->buildings)
