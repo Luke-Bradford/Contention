@@ -15,6 +15,14 @@ its own seeded generator (the run-time one is Unreal's FRandomStream, so the pos
     cells from a building (the churchyard limes: 1 from the walls), one per cell, and clear of the power
     line's spans by its crown radius + wire_clear_m (map01-dressing.md 2.6.1).
 
+Keeping the file (#685): the map's trees are data, and the generator last ran before #667 gave the buildings
+their new outlines, so a fresh run would move 27 of the 123 trees and every hash with them. By default the script
+therefore keeps the `trees` block as it is and only applies `MOVED` (`tree_fruit_002`, which the plots spec
+moves to a plot corner, map01-plots.md 3) and adds any `tree_plot_*` entry of `HAND`; run twice it changes
+nothing. `--regen` places the generated trees by the rules above again (hand-placed `tree_plot_*` entries are
+kept and their cells taken, then `MOVED` applies); use it only when the rules or the map are meant to move the
+trees, and say so in the PR (the reference hashes move).
+
 Not here: trees of the woods (forest cells), hedge standards (inside hedge cells) and the dressing's other
 small objects. Run from the repository root: `python simcore/tools/gen_map01_trees.py`; it rewrites the
 `trees` block in place and leaves the rest of map.json byte for byte as it was. Deterministic: the same
@@ -33,6 +41,8 @@ import map_checks as mc  # noqa: E402  (the validator's rasteriser: one definiti
 MAP = ROOT / "data" / "maps" / "greybox_01" / "map.json"
 DRESSING = ROOT / "data" / "maps" / "greybox_01" / "dressing.json"
 CELL = 2.0
+HAND_PREFIX = "tree_plot_"  # hand-placed, per plot: never generated, always kept (map01-plots.md 3)
+MOVED = {"tree_fruit_002": (556.5, 481.5)}  # generated id -> the spec's position
 MASK = (1 << 64) - 1
 
 
@@ -294,23 +304,44 @@ def block(trees: list[dict]) -> str:
 
 
 def main() -> int:
+    args = sys.argv[1:]
+    if any(a != "--regen" for a in args):
+        print("usage: gen_map01_trees.py [--regen]", file=sys.stderr)
+        return 2
+    regen = bool(args)
     raw = MAP.read_bytes().decode("utf-8")
     if "\r\n" in raw:
         print("map.json has CRLF line ends: expected LF", file=sys.stderr)
         return 1
     m = json.loads(raw)
     d = json.loads(DRESSING.read_text(encoding="utf-8"))
-    m.pop("trees", None)  # the world is built without the old trees
-    w = World(m, d)
-    avenue(w)
-    others(w)
-    head = re.sub(r',\n  "trees": \[.*\]\n\}\n$', "", raw, flags=re.S) if '"trees"' in raw else raw
-    if not head.endswith("\n}\n"):
+    old = m.pop("trees", [])  # the world is built without the old trees
+    hand = [t for t in old if t["id"].startswith(HAND_PREFIX)]
+    if regen or not old:
+        w = World(m, d)
+        for t in hand:
+            w.taken.add(cell_of(t["at"]))
+        avenue(w)
+        others(w)
+        trees = w.trees
+        note = ", ".join(f"{k} {v}" for k, v in sorted(w.counts.items())) + f", hand {len(hand)}"
+    else:
+        trees = [t for t in old if not t["id"].startswith(HAND_PREFIX)]
+        note = f"kept, hand {len(hand)}"
+    for t in trees:
+        if t["id"] in MOVED:
+            t["at"] = [round(v, 2) for v in MOVED[t["id"]]]
+    last_fruit = max((i for i, t in enumerate(trees) if t["asset"] == "tree_fruit"), default=-1)
+    trees = trees[: last_fruit + 1] + hand + trees[last_fruit + 1:]
+    if '"trees"' in raw:
+        head = re.sub(r',\n  "trees": \[.*\]\n\}\n$', "", raw, flags=re.S)
+    elif raw.endswith("\n}\n"):
+        head = raw[: -len("\n}\n")]
+    else:
         print("map.json does not end with a closing brace on its own line", file=sys.stderr)
         return 1
-    out = head[: -len("\n}\n")] + block(w.trees)
-    MAP.write_bytes(out.encode("utf-8"))
-    print(f"{len(w.trees)} trees: " + ", ".join(f"{k} {v}" for k, v in sorted(w.counts.items())))
+    MAP.write_bytes((head + block(trees)).encode("utf-8"))
+    print(f"{len(trees)} trees: {note}")
     return 0
 
 

@@ -33,6 +33,22 @@
     }
    ]
   },
+  "hedge_garden": {
+   "class": "sim",
+   "what": "Clipped garden hedge between plots: privet, hornbeam or thuja, dense to the ground, flat top; bare twigs in late autumn but opaque (hornbeam keeps its dry leaves, thuja is evergreen)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 1.2,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation (clipped hedge variant, own)",
+     "local": false
+    }
+   ]
+  },
   "wall_fieldstone": {
    "class": "sim",
    "what": "Dry fieldstone wall with lime-mortar cap, 0.6 m thick",
@@ -1673,7 +1689,7 @@
     {
      "asset": "mud_yard",
      "cover_pct": 100,
-     "rule": "whole farmyard polygon outside building cells"
+     "rule": "whole farmyard polygon outside building cells and garden_farm: the worked yard; ruts from the gate to the barn doors and the shed"
     },
     {
      "asset": "puddle",
@@ -1750,6 +1766,16 @@
     {
      "asset": "car_parked",
      "count": 1
+    },
+    {
+     "asset": "fence_garden",
+     "count": 2,
+     "rule": "kitchen garden behind the farmhouse; the gap at its east corner is its gate"
+    },
+    {
+     "asset": "tree_fruit",
+     "count": 3,
+     "rule": "kitchen garden (garden_farm)"
     }
    ]
   },
@@ -1789,18 +1815,8 @@
     },
     {
      "asset": "grass_rough",
-     "cover_pct": 50,
-     "rule": "gardens"
-    },
-    {
-     "asset": "garden_plot",
-     "cover_pct": 15,
-     "rule": "behind the houses"
-    },
-    {
-     "asset": "paving_path",
-     "count": 8,
-     "rule": "one from the street to the front entrance of each of the 8 village buildings"
+     "cover_pct": 70,
+     "rule": "front gardens, side yards and the churchyard (urban cells of the plots); the vegetable plots are in area plots"
     },
     {
      "asset": "pavement",
@@ -1819,8 +1835,8 @@
     },
     {
      "asset": "tree_fruit",
-     "count": 12,
-     "rule": "gardens, >= 2 cells from any building"
+     "count": 21,
+     "rule": "gardens, >= 2 cells from any building; the trees of each plot are listed in docs/design/map01-plots.md"
     },
     {
      "asset": "tree_lime_avenue",
@@ -1891,15 +1907,84 @@
     },
     {
      "asset": "garden_shed",
-     "count": 3
+     "count": 5
     },
     {
      "asset": "fence_garden",
-     "count": 6
+     "count": 18,
+     "rule": "street fronts of the plots (a 6 m gap at each gate), the east row's side and back boundaries, house 2's lane side and house 3's vegetable plot; picket or panels on a low brick plinth at the street, mesh behind"
     },
     {
      "asset": "bus_shelter",
      "count": 1
+    }
+   ]
+  },
+  {
+   "id": "plots",
+   "what": "Plots of the village and the farm (#682): garden hedges between neighbours, vegetable plots, worn paths from gate to door. Layout, per-plot table and rules: docs/design/map01-plots.md.",
+   "where": {
+    "terrain_ids": [
+     "garden_w1",
+     "garden_w2",
+     "garden_w3",
+     "garden_e1",
+     "garden_e2",
+     "garden_e3",
+     "garden_farm",
+     "path_house_1",
+     "path_house_2",
+     "path_church",
+     "path_house_3",
+     "path_house_4",
+     "path_shop",
+     "path_house_5",
+     "path_workshop",
+     "path_farmhouse"
+    ],
+    "feature_ids": [
+     "hedge_plot_w1_s",
+     "hedge_plot_w1_w2",
+     "hedge_plot_ch_w3",
+     "hedge_plot_w3_n",
+     "hedge_plot_e1_s",
+     "hedge_plot_e4_n"
+    ]
+   },
+   "items": [
+    {
+     "asset": "hedge_garden",
+     "cover_pct": 100,
+     "rule": "fills every hedge_plot_* cell and nothing else, never below 1.8 m (the sim's hedge blocks sight); a gap where a path cuts it"
+    },
+    {
+     "asset": "grass_verge",
+     "band_m": [
+      0,
+      1
+     ],
+     "cover_pct": 100,
+     "rule": "strip on both sides of each hedge_plot_* line, outside its cells"
+    },
+    {
+     "asset": "garden_plot",
+     "cover_pct": 60,
+     "rule": "garden_* cells: dug beds in rows across the plot, cabbage stumps, bean poles under 0.5 m"
+    },
+    {
+     "asset": "grass_rough",
+     "cover_pct": 40,
+     "rule": "garden_* cells between and around the beds"
+    },
+    {
+     "asset": "paving_path",
+     "cover_pct": 100,
+     "rule": "path_* cells except path_farmhouse and path_workshop: slabs or brick from the street to the door"
+    },
+    {
+     "asset": "track_dirt",
+     "cover_pct": 100,
+     "rule": "path_farmhouse and path_workshop: worn dirt and gravel ruts, no slabs"
     }
    ]
   },

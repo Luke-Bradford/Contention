@@ -1085,7 +1085,7 @@ TEST_CASE("T-TREE-12: the map 01 trees: the file's numbers, every tree on a clea
     // simcore/tools/gen_map01_trees.py).
     std::vector<std::pair<std::string, std::size_t>> kinds = {
         {"tree_avenue_", 57}, {"tree_open_", 23}, {"tree_fruit_", 12}, {"tree_snag_", 6}, {"tree_alder_", 4},
-        {"tree_ridge_", 3},   {"tree_lime_", 2},  {"tree_willow_", 2}, {"tree_yard_", 2}};
+        {"tree_ridge_", 3},   {"tree_lime_", 2},  {"tree_willow_", 2}, {"tree_yard_", 2}, {"tree_plot_", 12}};
     std::size_t total = 0;
     for (const auto& [prefix, n] : kinds) {
         const auto count =
@@ -1096,7 +1096,7 @@ TEST_CASE("T-TREE-12: the map 01 trees: the file's numbers, every tree on a clea
         total += n;
     }
     CHECK(map.trees.size() == total);
-    CHECK(total == 111);
+    CHECK(total == 123);
     // Every tree stands on a cell with no feature and no water, road, track or forest; one to a cell.
     std::vector<CellXY> cells;
     for (const MapTree& t : map.trees) {

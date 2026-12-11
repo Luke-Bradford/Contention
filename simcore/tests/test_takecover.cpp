@@ -629,15 +629,16 @@ const DataTables& withoutFormations(const DataTables& d) {
     return keep.back();
 }
 
-WorldConfig tcov12Config(const DataTables& d) {
+WorldConfig tcov12Config(const DataTables& d, std::uint64_t seed = 1) {
     WorldConfig c = holdWallConfig(withoutFormations(d));
+    c.seed = seed;
     c.formationReslotCos = Scalar(-2);
     return c;
 }
 
 // T-COV-12's run: simcli --seed 1 --ticks 9600 ... --scenario hold_wall --advance-to 620,428.
-World runHoldWall(const DataTables& d, std::size_t& coverHits) {
-    World w(tcov12Config(d));
+World runHoldWall(const DataTables& d, std::size_t& coverHits, std::uint64_t seed = 1) {
+    World w(tcov12Config(d, seed));
     submitScenario(w, *holdWall().scenario.scenario);
     submitScenarioAdvance(w, *holdWall().scenario.scenario, {620, 428});
     coverHits = 0;
@@ -647,6 +648,14 @@ World runHoldWall(const DataTables& d, std::size_t& coverHits) {
             coverHits += e.type == CombatEventType::CoverHit;
     }
     return w;
+}
+
+// Player 0's (ADC) dead at the end of a run.
+std::size_t deadOf(const World& w, PlayerId player) {
+    std::size_t dead = 0;
+    for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+        dead += w.soldierOwner(i) == player && !w.soldierAlive(i);
+    return dead;
 }
 
 // #233 (formations.md 11.3 rule 3, 11.8): scenario sides with a rectangular start zone, metres.
@@ -688,11 +697,24 @@ TEST_CASE("take cover: T-COV-12 defenders halting by the map 01 wall take hits i
     const DataTables d0 = withRadius(0);
     runHoldWall(d0, off);
     CHECK(on > 0);
-    // Taking cover is what puts men behind the wall. The prototype saw 0 cover hits with radius 0; since the
-    // map 01 props (#274) changed the battle's flow, an EDP MG fires at a new angle and a defender who halted
-    // on the wall's south row takes 2 incidental hits from the wall (11 with taking cover on), so the check
-    // is "several times more with than without" (lead ruling on #274), not "none without".
-    CHECK(3 * off < on);
+    // Seed 1 alone is no longer a ratio: the map 01 props (#274) moved it to "several times more with than
+    // without" (lead ruling on #274), and the plots (#682: E1 moves the one-seed count) to on 8, off 6
+    // (main 7, 1), in a geometry the set-up calls chaotic. The check is the 10-seed table of formations.md
+    // T-COV-12 (lead ruling on #685): over seeds 1-10 the defenders (ADC, player 0) lose fewer men with
+    // taking cover than without, and the wall takes more hits with it. Measured on this branch (re-slotting
+    // off, radius 8 vs 0): dead 61 vs 152, cover hits 49 vs 20 (main: 52 vs 141, 48 vs 19).
+    std::size_t deadOn = 0, deadOff = 0, hitsOn = 0, hitsOff = 0;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        std::size_t h = 0;
+        deadOn += deadOf(runHoldWall(realData(), h, seed), 0);
+        hitsOn += h;
+        deadOff += deadOf(runHoldWall(d0, h, seed), 0);
+        hitsOff += h;
+    }
+    MESSAGE("seeds 1-10, taking cover on / off: ADC dead ", deadOn, " / ", deadOff, ", cover hits ", hitsOn,
+            " / ", hitsOff);
+    CHECK(deadOn < deadOff);
+    CHECK(hitsOn > hitsOff);
 }
 
 TEST_CASE("take cover: T-COV-13 taking cover is deterministic and replays") {
