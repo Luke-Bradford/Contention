@@ -34,11 +34,14 @@ using ContentionCoords::CmPerMetre;
 constexpr float ZoneLineWidthCm = 150.f;
 constexpr float ZoneLineHeightCm = 40.f;
 
-// Contention.RuinKit 0: damaged buildings are drawn with the procedural ruin instead of the ruin kit (#633), for a before and
-// after and for frame-time comparisons; it applies to the next redraw of a building.
+// Contention.BuildingModels 0: map 01's buildings are drawn procedurally instead of from the run-20 models (#683), for a before
+// and after; the intact and lightly damaged buildings are redrawn at the next sync.
 TAutoConsoleVariable<int32> CVarBuildingModels(TEXT("Contention.BuildingModels"), 1,
 	TEXT("1: map 01's intact buildings are drawn from the run-20 models when imported (#683); 0: the procedural buildings (before and after shots)."),
 	ECVF_Default);
+
+// Contention.RuinKit 0: damaged buildings are drawn with the procedural ruin instead of the ruin kit (#633), for a before and
+// after and for frame-time comparisons; it applies to the next redraw of a building.
 TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 	TEXT("1 draws building damage with the ruin kit (setup_ruins.py), 0 with the procedural ruin"));
 
