@@ -304,7 +304,11 @@ def block(trees: list[dict]) -> str:
 
 
 def main() -> int:
-    regen = "--regen" in sys.argv[1:]
+    args = sys.argv[1:]
+    if any(a != "--regen" for a in args):
+        print("usage: gen_map01_trees.py [--regen]", file=sys.stderr)
+        return 2
+    regen = bool(args)
     raw = MAP.read_bytes().decode("utf-8")
     if "\r\n" in raw:
         print("map.json has CRLF line ends: expected LF", file=sys.stderr)
