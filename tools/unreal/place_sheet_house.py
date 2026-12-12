@@ -63,6 +63,9 @@ def prepare(sm):
     sm.set_editor_property("nanite_settings", nanite)
     normals = {name: import_normal(name) for name in TEXTURED}
     colours = {name: unreal.load_asset(f"{DIR}/house_yellow/Textures/{name}") for name in TEXTURED}
+    missing = [n for n, t in colours.items() if t is None]
+    if missing:
+        raise RuntimeError(f"the glTF import made no colour texture for {missing} under {DIR}/house_yellow/Textures: the importer's layout changed")
     master, flat_master = build_masters(colours["front"], normals["front"])
     mel = unreal.MaterialEditingLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
