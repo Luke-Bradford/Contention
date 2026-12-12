@@ -115,9 +115,13 @@ carrier while their living men fit (an MG team and an AT team, 6 of 9).
 | `Move`, `FallBack` | mount cancelled (state `None`); the order runs as built | dismount (§7) with it as the stored order | stored order replaced |
 | `Garrison` | mount cancelled; the order runs as built | dismount with it stored; the approach to the building starts when the last man is out | stored order replaced |
 | `Mount` (other carrier) | §4.1 | §4.1 (dismount, Mount stored) | stored order replaced |
-| `Stop` | mount cancelled; halts | no effect, no event | stored order `Stop` |
+| `Stop` | mount cancelled; halts | no effect, no event (broken: `OrderDropped`, below) | stored order `Stop` (broken: `OrderDropped`) |
 | `SetFireMode` | as built | accepted and stored (passengers never fire) | as built |
 | `Engage`, `Face`, `Smoke`, `FireMission` | as built (`Face` turns the walking formation) | `OrderDropped` | `OrderDropped` |
+
+A **broken** squad's orders meet the broken filter (`orders.md` §6.2, built in #121) before this table
+(§10 step 1): `Stop`, `Engage`, `Face` and a `Move` toward the threat get `OrderDropped`; a `Move` it lets
+through arrives here as a run (pace fast); `FallBack`, `SetFireMode` and `Dismount` pass unchanged.
 
 Orders to the **carrier** are unchanged: it moves, faces, fires, smokes as built with men aboard. A `Move`
 to a carrier while a squad is `Dismounting` from it simply drives off: men still aboard ride along and
@@ -259,7 +263,8 @@ casualty points are given out:
   as built). Why: the carrier, a few metres away, is better shelter than open ground 50 m back; a garrison
   differs because its door men must run back out through the fire.
 - **Breaking while `Aboard`:** cannot happen (no suppression aboard). A squad that boarded broken (it broke
-  while `Boarding`) stays broken until it rallies aboard; a `Dismount` or move order then works by §4.
+  while `Boarding`) stays broken until it rallies aboard; a `Dismount`, `FallBack` or `Move` then works by
+  §4, a `Move` only if the broken filter lets it through (§4.3, below the table).
 - **Rallying while `Boarding` or `Aboard`:** only the broken state ends (`fallingBack` false, `hasRunFrom`
   false, as built); the built rally halt (`stopSquad`, take cover) is **skipped**, so stragglers keep
   walking to the ramp and passengers stay aboard.
