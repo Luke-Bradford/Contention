@@ -12,7 +12,12 @@
        on disk; the checkpoint is what restores them.
     2. Git: `git bundle create --all` of the local repository (all branches and
        tags, including work not pushed yet).
-    3. Rotation: keeps the newest -Keep checkpoints (in P4ROOT and in the
+    3. Content: copies the Unreal `Content/` folder of the main checkout
+       (git-ignored, and not in Perforce until the depot is populated) into
+       one of two alternating folders, `content-a` on even days of the year
+       and `content-b` on odd days. A file damaged today therefore still has
+       yesterday's copy; there is no longer history than that.
+    4. Rotation: keeps the newest -Keep checkpoints (in P4ROOT and in the
        backup) and the newest -Keep git bundles.
 
     Archives are copied with robocopy /E, never /MIR: deleting a file on the
@@ -21,7 +26,8 @@
     Restore (Perforce): stop the service, empty a new P4ROOT, copy the depot
     archive folders back, then `p4d -r <root> -jr -z checkpoint.N.gz` followed
     by every later journal (`p4d -r <root> -jr journal.N`). Restore (git):
-    `git clone <bundle> Contention`.
+    `git clone <bundle> Contention`. Restore (Content): copy the newer of
+    `content-a` / `content-b` (see the log) back to `<checkout>\Content`.
 
     Exit code 0 = everything succeeded; 1 = at least one step failed (details
     in the log). Designed to run as SYSTEM from Task Scheduler; see
@@ -39,6 +45,7 @@ param(
     [string]$P4d = 'C:\Program Files\Perforce\Server\p4d.exe',
     [string]$RepoPath = 'D:\Repos\Contention',
     [string]$Git = 'C:\Program Files\Git\cmd\git.exe',
+    [string]$ContentPath = '',
     [Parameter(Mandatory)][string]$Destination,
     [ValidateRange(1, 365)][int]$Keep = 14
 )
@@ -153,6 +160,26 @@ Invoke-Step 'Git bundle' {
     $verify = & $Git @gitArgs bundle verify $bundle 2>&1
     if ($LASTEXITCODE -ne 0) { throw "git bundle verify failed: $verify" }
     Add-BackupLog ("   {0} ({1:N1} MB, verified)" -f (Split-Path $bundle -Leaf), ((Get-Item $bundle).Length / 1MB))
+}
+
+Invoke-Step 'Content copy' {
+    $source = if ($ContentPath) { $ContentPath } else { Join-Path $RepoPath 'Content' }
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Content folder not found at $source" }
+    # An empty or wrong folder must not be mirrored over a good copy.
+    $probe = Get-ChildItem -LiteralPath $source -Recurse -File -Include '*.uasset', '*.umap' | Select-Object -First 1
+    if (-not $probe) { throw "no .uasset or .umap under $source; refusing to mirror it" }
+    $generation = if ((Get-Date).DayOfYear % 2 -eq 0) { 'content-a' } else { 'content-b' }
+    $target = Join-Path $Destination $generation
+    New-Item -ItemType Directory -Force $target | Out-Null
+    # /MIR here (unlike the Perforce archives): each generation is a snapshot
+    # of the folder as it is, and the other generation is the older copy.
+    # /XJ never follows a junction out of the folder. Data only: nothing in
+    # the copied tree is executed.
+    $rcArgs = @($source, $target, '/MIR', '/XJ', '/COPY:DAT', '/DCOPY:DAT', '/R:2', '/W:5', '/NP', '/NFL', '/NDL')
+    $out = & robocopy @rcArgs 2>&1
+    $out | Where-Object { $_.Trim() } | Select-Object -Last 12 | ForEach-Object { Add-BackupLog "   $_" }
+    if ($LASTEXITCODE -ge 8) { throw "robocopy exited $LASTEXITCODE" }
+    Add-BackupLog "   $source -> $generation"
 }
 
 Invoke-Step 'Rotation' {
