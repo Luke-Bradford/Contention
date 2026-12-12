@@ -5,10 +5,10 @@
 (#83: `simcore/src/los.cpp`, `world.cpp`). Cover (section 3) is **built** (#84: `coverAgainst` in
 `los.cpp`, the hit and block rolls in `World::fire`, tests in `simcore/tests/test_cover.cpp`).
 Smoke (section 6, #181) is **designed, not built**. Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
-in `simcore/tests/test_suppression.cpp`), with three parts deferred (4.7). All #72 numbers are in
+in `simcore/tests/test_suppression.cpp`); the three parts #85 deferred are built since (4.7: #121, #143). All #72 numbers are in
 `data/combat_rules.json` (schema `data/schema/combat_rules.schema.json`), and the sim issues that build
 them are listed at the end. Where a rule says "(built)", it is in the sim; what is still to build is in
-4.7 and "Not yet". Background and sources:
+"Not yet" (4.7 lists what #85 deferred, all built since). Background and sources:
 `docs/research/09-los-cover-suppression.md`.*
 
 Design aim: **the fight is decided by position, not just range.** A squad that walks across an open
@@ -504,10 +504,12 @@ broken). A squad that is not broken **breaks** when the mean ≥ `broken.enter_m
   normal pathfinder. If centroid = lastThreat, no move.
 - While broken: members do not fire (they keep no target; cooldowns still count down) and move at full
   speed (ignore `speed_mult`). The fall-back is the player's Fall back order (`orders.md` §6), so it runs
-  at the fast pace (2.4 m/s).
-- Orders while broken (**PO taste call open**; recommended default, `orders.md` §6.2 rule B): the
-  player may steer the run (Fall back, or a Move no closer to the threat); Stop, Engage, Face and moves
-  toward the threat are dropped with an `OrderDropped` event; a fire-mode change is kept for the rally.
+  at the fast pace (2.4 m/s) with `fallingBack` set (built, #121: a broken squad moves by the fast pace
+  rule, `World::paceRule()`; the break's own run leaves `Squad::pace` as it was).
+- Orders while broken (built, #121: `orders.md` §6.2 rule B, the recommended default; the PO's taste call
+  between rules A, B and C stays open until a playtest): the player may steer the run (Fall back, or a
+  Move no closer to the threat, which becomes a run at pace fast); Stop, Engage, Face and moves toward the
+  threat are dropped with an `OrderDropped` event; a fire-mode change is kept for the rally.
 - On rallying: the squad stops where it is, its members' states apply again, orders work again.
 
 **Fun first:** breaking takes sustained fire on most of a squad (a mean of 80); an MG alone usually
@@ -548,18 +550,18 @@ Float accumulation may shift a transition by one tick; tests allow ± 1 tick.
   but unbroken squad would fire), breaks the same tick: it fires no `Shot` while broken, moves
   west, and a player move order toward the threat sent while it is broken has no effect (the full
   order rules are T-ORD-10 in `orders.md`); once the mean decays below 40 it rallies and stops where it is.
-  Built (#85) except the "move order toward the threat" clause, which is #121's T-ORD-10 (4.7).
+  Built (#85; the run at 2.4 m/s with #121, checked in `test_suppression.cpp`; the "move order toward
+  the threat" clause with #121, checked as part of T-ORD-10 in `test_orders.cpp`).
 
 ### 4.7 Built and deferred (#85)
-Everything in 4.1 to 4.6 is built (#85, PR #142), read from `combat_rules.json` → `suppression`, with
-these three exceptions. Each is a rule above that the sim does differently **for now**; the issue named
-brings it in line, and nothing else needs to change.
+Everything in 4.1 to 4.6 is built (#85, PR #142), read from `combat_rules.json` → `suppression`. #85
+left three rules for later; all three are built now, so the sim matches the text above.
 
-| Rule (section) | Designed | Built now | Brought in line by |
+| Rule (section) | Designed | Built | By |
 | --- | --- | --- | --- |
-| Orders while broken (4.4; T-SUP-3's move-toward-threat clause) | `orders.md` §6.2 rule B: steer the run, drop Stop, Engage, Face and moves toward the threat with `OrderDropped` | not filtered: every player order applies to a broken squad as normal. The sim stores `Squad::broken`, `runFrom`, `hasRunFrom` for the filter | #121 (T-ORD-10) |
-| Fall-back pace (4.4) | fast pace, 2.4 m/s | "full speed" = 1.6 m/s, the one built foot speed (ignores `speed_mult`) | #118 (paces), then #121 |
-| Fall-back path (4.4) | through the normal pathfinder | straight line, like every World move order today; clamped into the map at the edge cell centres | when World move orders use A* paths (the fall-back is a normal move, so it gains pathing with Move) |
+| Orders while broken (4.4; T-SUP-3's move-toward-threat clause) | `orders.md` §6.2 rule B: steer the run, drop Stop, Engage, Face and moves toward the threat with `OrderDropped` | as designed: `World::brokenFilter()` runs after the ownership check and the Move-point check, before every other order rule (so before the garrison and transport tables: a broken garrison or a broken `Boarding`/`Aboard` squad given `Stop` gets `OrderDropped`, `orders.md` §6.2). A `Move` it accepts sets `Squad::pace = Fast` and `fallingBack` | #121 (PR #569, T-ORD-10) |
+| Fall-back pace (4.4) | fast pace, 2.4 m/s | as designed: a broken squad moves by the fast pace rule (`World::paceRule()`), and the break's run sets `fallingBack` (no fire, `speed_mult` ignored) | #118 (paces), then #121 (PR #569) |
+| Fall-back path (4.4) | through the normal pathfinder | as designed: the fall-back is a normal move, and World move orders follow A* paths on the loaded grid; the point is clamped into the map at the edge cell centres | #143 (PR #156) |
 
 Testing note: a weapon with `suppression` 0 gives no points, so a hit-rate test that must not see its
 target break and run uses such a weapon (`test_cover.cpp` does).
@@ -567,7 +569,7 @@ target break and run uses such a weapon (`test_cover.cpp` does).
 ---
 
 ## 5. Order of a tick (built)
-1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2; #121, not built, 4.7).
+1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2; built, #121, 4.7).
    1b. **Smoke** (section 6.7, #181, not built): expired clouds removed, the smoke layer rebuilt.
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).

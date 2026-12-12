@@ -182,7 +182,7 @@ better one freed up.
 | --- | --- |
 | `Move`, `FallBack`, `Garrison` (another building) | exit (§10) with it as the stored order |
 | `Garrison` (the same building) | `Entering`/`Garrisoned`: refused (§4 rule 5); `Exiting`: refused too (M1: no turning back at the door) |
-| `Stop` | `Entering`/`Garrisoned`: no effect, no event (a garrison is already "in cover"). `Exiting`: the stored order becomes Stop (§10.3) |
+| `Stop` | `Entering`/`Garrisoned`: no effect, no event (a garrison is already "in cover"); a **broken** garrison gets `OrderDropped` instead (the broken filter, `orders.md` §6.2, runs before this table; #121). `Exiting`: the stored order becomes Stop (§10.3); broken: `OrderDropped` |
 | `SetFireMode`, `Engage` | as built (`orders.md` §4); inside men pick targets from their windows |
 | `Face` | `Entering`/`Garrisoned`: Q = the point, reslot now (§6.3): the player turns the garrison toward a threat. `Exiting`: refused |
 | `FireMission`, `Smoke` | refused (`OrderDropped`): no mortars under a roof, no grenades from windows in M1 |
@@ -259,9 +259,9 @@ per death within 15 m, so the squad must lose about eight men without one round 
 Fun: the garrison is still out of the fight (no fire, and broken men do not hold capture points,
 `scenarios.md` §3.1); fire that lands after the break does not start a run (built: a squad breaks once);
 the player can still order it out (`orders.md` §6.2 rule B accepts any `Move` when `hasRunFrom` is false;
-it becomes the exit's stored order). *For #121 (rule B, not built yet):* a `Move` that the broken filter
-turns into a run is stored **as a run** (pace fast, `fallingBack` true when it starts, §10.2), not as the
-plain Move the player sent.
+it becomes the exit's stored order). Built (#121, PR #569): a `Move` that the broken filter turns into a
+run is stored **as a run** (pace fast, `fallingBack` true when it starts, §10.2), not as the plain Move the
+player sent.
 
 **Rallying during the exit.** A squad that rallies while `Exiting` with the fall-back stored finishes the
 exit, but the stored order becomes `Stop` (the run ends at the rally, as built): once the last man is out it
