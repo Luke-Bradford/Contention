@@ -20,6 +20,7 @@ PLAN = os.path.join(HERE, "town_edge_plan.json")
 ELEVEN = ["house_sw", "house_yellow", "house_green", "house_brick_r", "house_green_r", "house_brown_r", "house_bottom_r", "shop_row", "church", "hall_a", "hall_b_brick"]
 GROUPS = {"shop_row": ["shop_a", "shop_b", "shop_c", "shop_d"], "church": ["church_nave", "church_tower", "church_spire"]}
 MATCH = (1920, 1080)
+TARGET_SIZE = (1672, 941)
 
 
 def load_objects(path=PLAN):
@@ -51,7 +52,6 @@ def patch_mean(img, px, half=12):
     return a.reshape(-1, 3).mean(axis=0)
 
 
-TARGET_SIZE = (1672, 941)
 
 
 def main():

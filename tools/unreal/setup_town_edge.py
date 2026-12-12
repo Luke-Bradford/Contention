@@ -847,7 +847,7 @@ def shop_row(o, ctx, S):
         a, b = k / bays, (k + 1) / bays
         p0 = (f0[0] + d[0] * a, f0[1] + d[1] * a)
         p1 = (f0[0] + d[0] * b, f0[1] + d[1] * b)
-        bs = SHOP_BAYS[(bay_index + k) % len(SHOP_BAYS)]
+        bs = SHOP_BAYS[bay_index]
         h = bs["h"] + rng.uniform(-0.15, 0.15)
         quad = [p0, p1, (p1[0] + n[0] * depth, p1[1] + n[1] * depth), (p0[0] + n[0] * depth, p0[1] + n[1] * depth)]
         if poly_area(quad) < 0:

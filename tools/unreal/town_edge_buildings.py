@@ -695,7 +695,6 @@ def shop_bay(rect: Rect, spec: dict, uid: str, front_dir, slots=None):
             # pavement 3 m wide with a kerb on its outer edge, and the step to the door
             b.box_side(sd, "pave", -1.5, L + 1.5, -0.02, 0.1, 3.0)
             b.box_side(sd, "kerb", -1.5, L + 1.5, -0.02, 0.15, 3.0 + 0.18)
-            b.box_side(sd, "pave", -1.5, L + 1.5, -0.02, 0.1, 3.0)
     roof = spec.get("roof", "gable")
     if roof == "flat":
         flat_roof(b)
