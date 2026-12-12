@@ -21,7 +21,7 @@ struct FRig
 	FLinearColor FogInscatter = FLinearColor(-1.f, -1.f, -1.f, 1.f); // height fog inscattering luminance per channel; a negative channel keeps the level's own (the fogr/fogg/fogb keys, #735)
 	float FogMaxOpacity = -1.f;                                   // height fog max opacity; negative = keep the level's own (fogmax key)
 	// Sky atmosphere aerosol (Mie) for a hazy day (#754): scattering and absorption scale (1 = the engine's clear-air default), anisotropy, and the altitude in km
-	// at which aerosol falls to 40 %. A negative value keeps the level's own (mie, mieabs, mieaniso, miedist keys).
+	// at which aerosol falls to 40 %. A negative value keeps the level's own (mie, mieabs, mieaniso, miedist keys); 0 is a value (no aerosol, isotropic).
 	float MieScale = -1.f, MieAbsorptionScale = -1.f, MieAnisotropy = -1.f, MieDistKm = -1.f;
 };
 

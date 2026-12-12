@@ -126,11 +126,11 @@ def measure(folder, label=""):
         for view in ("sun", "away"):
             d = {k: read_exr(os.path.join(folder, f"p{n}_{view}_{k}.exr")) for k in ("pre", "base", "normal")}
             rgb = {}
-            for (r, facing, _c), v in meter_view(d["pre"], d["base"], d["normal"], sun_h, rgb).items():
+            for (r, facing, comp), v in meter_view(d["pre"], d["base"], d["normal"], sun_h, rgb).items():
                 if facing in ("up", view):          # the other side's vertical card is seen from behind: its flipped normal says nothing
                     vals.setdefault((r, facing), []).append(v)
                     if (r, facing) == (0.18, "away"):
-                        away_rgb.append(rgb[(r, facing, _c)])
+                        away_rgb.append(rgb[(r, facing, comp)])
         want = {(r, f) for r in REFLECT for f in ("up", "sun", "away")}
         if want - set(vals):
             raise ValueError(f"place p{n} {p}: cards not found for {sorted(want - set(vals))} (a card in shadow, hidden or outside the frame?)")
@@ -153,6 +153,8 @@ def measure(folder, label=""):
     lines.append(f"median over places: sun-facing : away-facing {sa:.2f}   up : away {ua:.2f}   sun-facing : up {su:.2f}")
     lines.append(f"linearity (0.80 / 0.18 card, want {LINEAR_TARGET:.2f} +-5 %): up {lin_all[0]:.2f}, sun {lin_all[1]:.2f}, away {lin_all[2]:.2f} -> {'LINEAR' if ok else 'NOT LINEAR'}")
     # Shade colour (#754 gate 2): the away-facing 18 % card's blue-to-red ratio, scene-linear (a shaded face lit by the sky alone).
+    if not away_rgb or float(np.median(np.array(away_rgb), axis=0)[0]) <= 0.0:
+        raise ValueError("no away-facing 18 % card with a red value to read the shade colour from")
     shade = np.median(np.array(away_rgb), axis=0)
     br = float(shade[2] / shade[0])
     lines.append(f"away-facing 18 % card colour (linear R G B) {shade[0]:.4f} {shade[1]:.4f} {shade[2]:.4f}: B/R {br:.3f}")

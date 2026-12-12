@@ -44,6 +44,8 @@ def set_sky_source(sky):
 def main(argv):
     sky = dict(SKY)
     if argv:
+        if len(argv) > 2 or not (argv[0] == "captured" or argv[0].startswith("/Game/")):
+            raise RuntimeError(f"expected `<asset path | captured> [angle]`, got {argv}")
         sky = {"cubemap": None if argv[0] == "captured" else argv[0], "angle": float(argv[1]) if len(argv) > 1 else 0.0}
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     if not les.load_level(MAP_PATH):

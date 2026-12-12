@@ -131,6 +131,7 @@ struct FSaved
 	FLinearColor SunColour, SkyColour;
 	float FogMaxOpacity = 1.f;
 	FLinearColor FogInscatter = FLinearColor::Black;
+	bool bMie = false; // the aerosol values below were read from the level's atmosphere; restore only then
 	float MieScale = 1.f, MieAbsorptionScale = 1.f, MieAnisotropy = 0.8f, MieDistKm = 1.2f;
 };
 FSaved Saved;
@@ -231,6 +232,7 @@ void ApplyRig(UWorld* World, const FRig& R)
 		Saved.FogInscatter = Fog->FogInscatteringLuminance;
 		if (Atmo)
 		{
+			Saved.bMie = true;
 			Saved.MieScale = Atmo->MieScatteringScale;
 			Saved.MieAbsorptionScale = Atmo->MieAbsorptionScale;
 			Saved.MieAnisotropy = Atmo->MieAnisotropy;
@@ -381,10 +383,13 @@ void RestoreLevel(UWorld* World)
 			Atmo->SetSkyLuminanceFactor(FLinearColor::White);
 			Atmo->SetAerialPespectiveViewDistanceScale(Saved.AerialScale);
 			Atmo->SetAerialPerspectiveStartDepth(Saved.AerialStart);
-			Atmo->SetMieScatteringScale(Saved.MieScale);
-			Atmo->SetMieAbsorptionScale(Saved.MieAbsorptionScale);
-			Atmo->SetMieAnisotropy(Saved.MieAnisotropy);
-			Atmo->SetMieExponentialDistribution(Saved.MieDistKm);
+			if (Saved.bMie)
+			{
+				Atmo->SetMieScatteringScale(Saved.MieScale);
+				Atmo->SetMieAbsorptionScale(Saved.MieAbsorptionScale);
+				Atmo->SetMieAnisotropy(Saved.MieAnisotropy);
+				Atmo->SetMieExponentialDistribution(Saved.MieDistKm);
+			}
 			break;
 		}
 	}

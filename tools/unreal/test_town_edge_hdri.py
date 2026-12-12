@@ -91,6 +91,32 @@ class Probe(unittest.TestCase):
         self.assertAlmostEqual(along, 0.0, places=6)
 
 
+class Arms(unittest.TestCase):
+    def test_every_arm_has_a_sun_a_sky_and_the_same_rig_keys_the_console_takes(self):
+        for name, arm in T.ARMS.items():
+            self.assertEqual(set(arm), {"sun", "sky", "light"}, name)
+            self.assertEqual(arm["sun"]["yaw"], 151.8, name)               # the measured direction, in every arm
+            for key in ("ev", "angle", "sky", "fog", "tintg", "tintb", "fogr", "fogg", "fogb", "aerial"):
+                self.assertIn(key, arm["light"], f"{name}: {key}")
+
+    def test_the_level_carries_748_until_a_run_asks_for_another_arm(self):
+        self.assertEqual(T.ACTIVE, os.environ.get("TOWN_EDGE_ARM", "748"))
+        if "TOWN_EDGE_ARM" not in os.environ:
+            self.assertEqual(T.LIGHT["sky"], 18.0)
+
+    def test_the_haze_and_hdri_arms_keep_the_sky_light_multiplier_at_one(self):
+        for name in ("haze", "hdri"):
+            self.assertEqual(T.ARMS[name]["light"]["sky"], 1.0, name)
+            self.assertEqual((T.ARMS[name]["light"]["tintg"], T.ARMS[name]["light"]["tintb"]), (1.0, 1.0), name)
+
+    def test_only_the_haze_arm_names_aerosol_and_it_reaches_the_console_line(self):
+        self.assertNotIn("mie", T.ARMS["hdri"]["light"])
+        line = " ".join(f"{k}={v:g}" for k, v in T.ARMS["haze"]["light"].items())
+        for key in ("mie=0.53", "mieabs=0.059", "mieaniso=0.7"):
+            self.assertIn(key, line)
+        self.assertTrue(T.ARMS["hdri"]["sky"]["cubemap"].startswith("/Game/"))
+
+
 class ShadeColour(unittest.TestCase):
     def test_the_card_meter_reads_the_colour_channels_for_the_blue_to_red_gate(self):
         import town_edge_cards as C
@@ -107,6 +133,22 @@ class ShadeColour(unittest.TestCase):
         (key, value), = rgb.items()
         self.assertEqual(key[:2], (0.18, "up"))
         self.assertAlmostEqual(value[2] / value[0], 1.25, places=5)
+
+    def test_a_folder_with_no_cards_fails_with_a_message_not_a_division(self):
+        import town_edge_cards as C
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                C.measure(folder)
+
+    def test_a_truncated_sky_file_is_named_not_an_index_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.hdr")
+            H.write_hdr(path, np.ones((8, 16, 3), np.float32))
+            data = open(path, "rb").read()
+            open(path, "wb").write(data[:len(data) // 2])
+            with self.assertRaises((ValueError, IndexError)) as ctx:
+                H.read_hdr(path)
+            self.assertIsInstance(ctx.exception, ValueError)
 
 
 if __name__ == "__main__":

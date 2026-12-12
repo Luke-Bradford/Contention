@@ -23,10 +23,14 @@ def read_hdr(path):
         while f.readline().strip() != b"":
             pass
         res = f.readline().split()
+        if len(res) != 4 or res[0] != b"-Y" or res[2] != b"+X":
+            raise ValueError(f"{path}: resolution line {res!r} is not the standard -Y height +X width")
         h, w = int(res[1]), int(res[3])
         img = np.zeros((h, w, 4), np.uint8)
         for y in range(h):
             head = f.read(4)
+            if len(head) != 4:
+                raise ValueError(f"{path}: file ends inside scanline {y} of {h}")
             if head[0] != 2 or head[1] != 2 or (head[2] << 8 | head[3]) != w:
                 raise ValueError("only run-length scanlines are supported")
             for c in range(4):
