@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "art"))
 import match_report  # noqa: E402
 sys.path.insert(0, HERE)
-from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES  # noqa: E402
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, LIGHT, PALETTES, SUN, check_plan_keys  # noqa: E402
 
 PLAN = json.load(open(os.path.join(HERE, "town_edge_plan.json"), encoding="utf-8"))
 CAMERA = json.load(open(os.path.join(HERE, "town_edge_camera.json"), encoding="utf-8"))
@@ -120,6 +120,70 @@ class Plan(unittest.TestCase):
         """What the scene does not build yet is listed in the plan; none of it is a register object (the match report scores the register)."""
         self.assertTrue(PLAN["deferred"])
         self.assertFalse(set(PLAN["deferred"]) & {o["id"] for o in PLAN["objects"]})
+
+
+class PlanKeys(unittest.TestCase):
+    """check_plan_keys: the plan load fails with the object's id when a required key is missing (review of #734)."""
+
+    def test_the_plan_passes(self):
+        check_plan_keys(PLAN["objects"])
+
+    def test_a_building_without_quad_world_is_named(self):
+        bad = [dict(o) for o in PLAN["objects"] if o["kind"] == "building"][:1]
+        del bad[0]["quad_world"]
+        with self.assertRaisesRegex(ValueError, bad[0]["id"] + r".*quad_world"):
+            check_plan_keys(bad)
+
+    def test_a_missing_or_unknown_tier_fails(self):
+        o = dict(PLAN["objects"][0])
+        del o["tier"]
+        with self.assertRaisesRegex(ValueError, "tier"):
+            check_plan_keys([o])
+        o["tier"] = "middle"
+        with self.assertRaisesRegex(ValueError, "middle"):
+            check_plan_keys([o])
+
+
+class TestFiles(unittest.TestCase):
+    def test_no_test_class_follows_the_main_guard(self):
+        """A TestCase defined after `if __name__ == "__main__"` is not collected by `python -m unittest` (review of #734)."""
+        import glob
+        import re
+        for path in glob.glob(os.path.join(HERE, "test_town_edge_*.py")):
+            text = open(path, encoding="utf-8").read()
+            m = re.search(r'^if __name__ == "__main__":', text, re.M)
+            if m:
+                self.assertIsNone(re.search(r"^(class\s|def test_)", text[m.end():], re.M), path)
+
+
+
+class LightDefaults(unittest.TestCase):
+    """The capture scripts repeat the rig as parameter defaults; they must match the table the level builder reads (review of #735)."""
+
+    def test_the_capture_scripts_use_the_tables_numbers(self):
+        import re
+        for name in ("run_town_edge.ps1", "run_town_edge_frametime.ps1"):
+            text = open(os.path.join(HERE, name), encoding="utf-8").read()
+            if name == "run_town_edge.ps1":
+                for key, want in (("Sun", SUN["lux"]), ("Ev100", LIGHT["ev"]), ("Angle", LIGHT["angle"]), ("Sky", LIGHT["sky"])):
+                    m = re.search(r"\[double\]\$" + key + r" = ([0-9.]+)", text)
+                    self.assertIsNotNone(m, (name, key))
+                    self.assertEqual(float(m.group(1)), want, (name, key))
+            else:
+                for key, want in (("sun", SUN["lux"]), ("ev", LIGHT["ev"]), ("angle", LIGHT["angle"]), ("sky", LIGHT["sky"])):
+                    m = re.search(r"\b" + key + r"=([0-9.]+)", text)
+                    self.assertIsNotNone(m, (name, key))
+                    self.assertEqual(float(m.group(1)), want, (name, key))
+
+    def test_the_two_scripts_share_pitch_and_the_fog_and_tint_keys(self):
+        """The frametime script's rig line is the capture script's: the same pitch and the same RigExtra keys (fog, tint, fog colour, aerial)."""
+        import re
+        cap = open(os.path.join(HERE, "run_town_edge.ps1"), encoding="utf-8").read()
+        ft = open(os.path.join(HERE, "run_town_edge_frametime.ps1"), encoding="utf-8").read()
+        extra = re.search(r'\[string\]\$RigExtra = "([^"]+)"', cap).group(1)
+        self.assertIn(extra, ft)
+        self.assertIn("pitch=" + str(int(SUN["pitch"])), ft)
+        self.assertEqual(float(re.search(r"\[double\]\$SunPitch = (-?[0-9.]+)", cap).group(1)), SUN["pitch"])
 
 
 if __name__ == "__main__":

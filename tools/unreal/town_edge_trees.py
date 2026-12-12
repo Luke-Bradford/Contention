@@ -24,7 +24,7 @@ DIR = "/Game/TownEdge/Trees"
 TREES_OUT = os.environ.get("CONTENTION_TREES") or os.path.normpath(os.path.join(HERE, "..", "..", "Saved", "TownEdge", "trees"))
 # Lit leaf colours of the target (sRGB, read from its crowns) per leaf state; the material multiplies the grey atlas (mean about 0.75) by the vertex
 # shading (mean about 0.8), so the tint is the target colour as albedo over that product.
-LEAF_SRGB = {"green": (104, 108, 52), "gold": (196, 150, 48), "rust": (166, 88, 44), "bare": (112, 94, 72), "conifer": (50, 64, 42), "dry": (140, 112, 58)}
+LEAF_SRGB = {"green": (136, 126, 70), "gold": (190, 150, 82), "rust": (162, 96, 62), "bare": (112, 96, 78), "conifer": (50, 64, 42), "dry": (150, 120, 72)}
 LEAF_GAIN = 1.0 / 0.46
 ALBEDO_GAIN = 1.06
 

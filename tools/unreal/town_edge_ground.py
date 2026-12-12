@@ -39,7 +39,7 @@ def _folder(env):
 
 CC0 = _folder("CONTENTION_CC0")
 EXTENT = (-520.0, -120.0, 520.0, 1250.0)       # x0, y0, x1, y1 in metres
-PX_M = 0.75                                   # metres per mask pixel
+PX_M = 0.5                                    # metres per mask pixel
 
 # the sets the ground uses: id of the CC0 folder per material class (setup_town_edge.py reads the same table through means.json)
 SETS = {"grass": "Grass004", "litter": "ScatteredLeaves009", "soil": "Ground106", "gravel": "Ground108", "stubble": "Ground109", "path": "Ground112",
@@ -178,7 +178,7 @@ def write(out):
         for pl in ps:
             q = pl["quad"]
             if pl["use"] == "beds":
-                dug_rows(draw["soil"], q, rng, angle_deg=pl["rows_angle"], row=0.9, gap=0.7)
+                dug_rows(draw["soil"], q, rng, angle_deg=pl["rows_angle"], row=1.5, gap=1.1)      # beds wide enough to read at the match camera (a bed of 0.9 m was under 2 px, #735)
                 paint(draw["dry"], q, 60)
             elif pl["use"] == "orchard":
                 paint(draw["litter"], q, 150)

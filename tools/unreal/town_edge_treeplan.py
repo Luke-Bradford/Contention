@@ -14,10 +14,10 @@ SHAPES = range(6)
 # leaf state -> mesh state: green and gold crowns are in full leaf, rust crowns are thinning, a bare crown shows its branches
 MESH_STATE = {"green": "full", "gold": "full", "rust": "thin", "bare": "bare", "dry": "thin", "conifer": "full"}
 STATE_WEIGHTS = {
-    "ochre": {"gold": 0.36, "rust": 0.14, "green": 0.2, "dry": 0.14, "bare": 0.16},
+    "ochre": {"gold": 0.4, "rust": 0.14, "green": 0.1, "dry": 0.2, "bare": 0.16},
     "red": {"rust": 0.7, "gold": 0.3},
-    "dark": {"green": 0.7, "gold": 0.3},
-    "mixed": {"gold": 0.26, "rust": 0.14, "green": 0.28, "dry": 0.14, "bare": 0.18},
+    "dark": {"green": 0.35, "gold": 0.3, "dry": 0.35},
+    "mixed": {"gold": 0.34, "rust": 0.14, "green": 0.12, "dry": 0.2, "bare": 0.2},
     "scrub": {"dry": 0.5, "gold": 0.2, "bare": 0.3},
     "far": {"green": 0.5, "dry": 0.5},
 }
