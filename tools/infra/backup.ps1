@@ -168,7 +168,10 @@ Invoke-Step 'Content copy' {
     $source = if ($ContentPath) { $ContentPath } else { Join-Path $RepoPath 'Content' }
     if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Content folder not found at $source" }
     # An empty or wrong folder must not be mirrored over a good copy. Stops at the first asset found.
-    $probe = [System.IO.Directory]::EnumerateFiles($source, '*', [System.IO.SearchOption]::AllDirectories) |
+    # Skips what it cannot read, and junctions and links (robocopy /XJ skips them too).
+    $walk = [System.IO.EnumerationOptions]@{ RecurseSubdirectories = $true; IgnoreInaccessible = $true
+        AttributesToSkip = [System.IO.FileAttributes]::ReparsePoint }
+    $probe = [System.IO.Directory]::EnumerateFiles($source, '*', $walk) |
         Where-Object { $_ -match '\.(uasset|umap)$' } | Select-Object -First 1
     if (-not $probe) { throw "no .uasset or .umap under $source; refusing to mirror it" }
 
@@ -179,7 +182,14 @@ Invoke-Step 'Content copy' {
     # marker. The newest complete copy is therefore never the one written.
     $generations = foreach ($name in 'content-a', 'content-b') {
         $marker = Join-Path $Destination "$name.complete"
-        $done = if (Test-Path -LiteralPath $marker) { (Get-Item -LiteralPath $marker).LastWriteTimeUtc } else { [datetime]::MinValue }
+        # The time is read from the marker's text, not its file time; a marker that does not parse counts as none.
+        $done = [datetime]::MinValue
+        if (Test-Path -LiteralPath $marker) {
+            $text = [string](Get-Content -LiteralPath $marker -TotalCount 1)
+            $parsed = [datetime]::MinValue
+            $style = [Globalization.DateTimeStyles]::RoundtripKind
+            if ([datetime]::TryParseExact($text.Trim(), 'o', [Globalization.CultureInfo]::InvariantCulture, $style, [ref]$parsed)) { $done = $parsed }
+        }
         [pscustomobject]@{ Name = $name; Marker = $marker; Done = $done }
     }
     $pick = $generations | Sort-Object Done, Name | Select-Object -First 1
