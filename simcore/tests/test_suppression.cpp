@@ -48,6 +48,7 @@ std::string repoCombatRules() {
 const DataTables& tables() {
     static const DataLoadResult r = [] {
         DataLoadResult out;
+        parseTestFormations(out);
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
         parseTestMobility(out);

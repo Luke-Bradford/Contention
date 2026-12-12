@@ -53,6 +53,7 @@ enum : std::uint32_t { TankT, TruckT, SquadT, SpgT, WifvT, UavT };
 const DataTables& tables() {
     static const DataTables t = [] {
         DataLoadResult r;
+        parseTestFormations(r);
         parseWeaponsCsv(kWeapons, "w", r);
         parseUnitsCsv(kUnits, "u", r);
         parseTestMobility(r);

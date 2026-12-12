@@ -719,8 +719,8 @@ struct DataTables {
     // From combat_rules.json (#83). loadDataDirectory() always fills it. Tables built by hand without it
     // fight by the v0 rules of #12: no spotting, no line of sight (everyone is visible).
     std::optional<CombatRules> combat;
-    // From formations.csv (#104). loadDataDirectory() always fills it. A World whose tables have none (tables
-    // built by hand, or no data at all) uses WorldConfig's fallback formation numbers (#469).
+    // From formations.csv (#104). loadDataDirectory() always fills it. Tables built by hand, or no data at
+    // all, need WorldConfig::formations instead: a World refuses a config with neither (#469).
     std::optional<FormationTable> formations;
     // From constructions.json (#712, construction.md 3). Optional: loadDataDirectory() fills it when the file
     // exists. Absent = every building plays as before (5.5).

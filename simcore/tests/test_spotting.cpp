@@ -39,6 +39,7 @@ std::string repoCombatRules() {
 
 DataTables makeTables() {
     DataLoadResult r;
+    parseTestFormations(r);
     parseWeaponsCsv(kWeapons, "w", r);
     parseUnitsCsv(kUnits, "u", r);
     parseTestMobility(r);

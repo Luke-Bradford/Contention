@@ -50,7 +50,7 @@ constexpr Scalar kHalted = Scalar(0.26);
 // Runs a 4-man squad from the origin to (100, 0), heading east, and returns the world once it has arrived.
 // It spawns facing east, so the move is no turn and the slots stay in member order (#420).
 World marchEast(Formation f) {
-    World w({.seed = 3});
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, {0, 0}, 4, 0, {1, 0}));
     w.submit(move(1, 0, {100, 0}, f));
     w.stepN(3000);
@@ -61,21 +61,23 @@ World marchEast(Formation f) {
 } // namespace
 
 TEST_CASE("formation: slot offsets for each shape (x = right, y = forward)") {
-    const WorldConfig c{};
-    checkAt(formationOffset(Formation::Wedge, 0, c), {0, 0}); // the leader
-    checkAt(formationOffset(Formation::Line, 1, c), {5, 0});
-    checkAt(formationOffset(Formation::Line, 2, c), {-5, 0});
-    checkAt(formationOffset(Formation::Line, 3, c), {10, 0});
-    checkAt(formationOffset(Formation::Wedge, 1, c), {5, -5});
-    checkAt(formationOffset(Formation::Wedge, 2, c), {-5, -5});
-    checkAt(formationOffset(Formation::Wedge, 3, c), {10, -10});
-    checkAt(formationOffset(Formation::Column, 1, c), {0, -4});
-    checkAt(formationOffset(Formation::Column, 3, c), {0, -12});
-    checkAt(formationOffset(Formation::Auto, 3, c), formationOffset(Formation::Wedge, 3, c));
+    const FormationTable& t = testFormations();
+    const auto c = [&](Formation f) -> const FormationRow& { return t.row(f); };
+    checkAt(formationOffset(Formation::Wedge, 0, c(Formation::Wedge)), {0, 0}); // the leader
+    checkAt(formationOffset(Formation::Line, 1, c(Formation::Line)), {5, 0});
+    checkAt(formationOffset(Formation::Line, 2, c(Formation::Line)), {-5, 0});
+    checkAt(formationOffset(Formation::Line, 3, c(Formation::Line)), {10, 0});
+    checkAt(formationOffset(Formation::Wedge, 1, c(Formation::Wedge)), {5, -5});
+    checkAt(formationOffset(Formation::Wedge, 2, c(Formation::Wedge)), {-5, -5});
+    checkAt(formationOffset(Formation::Wedge, 3, c(Formation::Wedge)), {10, -10});
+    checkAt(formationOffset(Formation::Column, 1, c(Formation::Column)), {0, -4});
+    checkAt(formationOffset(Formation::Column, 3, c(Formation::Column)), {0, -12});
+    checkAt(formationOffset(Formation::Auto, 3, c(Formation::Auto)),
+            formationOffset(Formation::Wedge, 3, c(Formation::Wedge)));
 }
 
 TEST_CASE("formation: spawn makes the first member leader, in a wedge facing north") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     w.submit(spawn(0, {50, 50}, 5));
     w.step();
     const Squad& s = w.squads()[0];
@@ -114,7 +116,7 @@ TEST_CASE("formation: line and column arrive in their own shapes") {
 }
 
 TEST_CASE("formation: a column on the march strings out behind the leader") {
-    World w({.seed = 3});
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, {0, 0}, 4));
     w.submit(move(1, 0, {400, 0}, Formation::Column));
     w.stepN(1200); // 60 s: well under way, far from the end
@@ -128,8 +130,8 @@ TEST_CASE("formation: a column on the march strings out behind the leader") {
 }
 
 TEST_CASE("formation: soldierGoal shows each member's slot (#111)") {
-    const WorldConfig cfg{};
-    World w({.seed = 3});
+    const FormationRow& wedge = testFormations().row(Formation::Wedge);
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, {0, 0}, 4, 0, {1, 0})); // facing the march: slots in member order (#420)
     // Before any move the goal is where the soldier stands.
     w.step();
@@ -143,16 +145,16 @@ TEST_CASE("formation: soldierGoal shows each member's slot (#111)") {
     // No grid: the leader aims straight at the destination.
     checkAt(w.soldierGoal(s.leader), {400, 0});
     // Followers: slot offsets (x right, y forward) turned onto the squad heading, around one shared point
-    // formationLeadSeconds ahead of the leader.
+    // the row's lead_s ahead of the leader.
     const Vec2 h = s.heading;
     const auto toWorld = [&](Vec2 local) { return Vec2{h.y, -h.x} * local.x + h * local.y; };
-    const Vec2 ahead = w.soldierGoal(1) - toWorld(formationOffset(Formation::Wedge, 1, cfg));
+    const Vec2 ahead = w.soldierGoal(1) - toWorld(formationOffset(Formation::Wedge, 1, wedge));
     for (std::uint32_t k = 2; k < 4; ++k)
-        checkAt(w.soldierGoal(k) - toWorld(formationOffset(Formation::Wedge, k, cfg)), ahead);
+        checkAt(w.soldierGoal(k) - toWorld(formationOffset(Formation::Wedge, k, wedge)), ahead);
     // The point was taken before this tick's step, so allow the leader one step of travel.
     const Vec2 gap = ahead - w.soldierPosition(s.leader);
     const Scalar lead = gap.x * h.x + gap.y * h.y; // along the heading
-    CHECK(lead == doctest::Approx(cfg.soldierSpeed * cfg.formationLeadSeconds).epsilon(0.05));
+    CHECK(lead == doctest::Approx(WorldConfig{}.soldierSpeed * wedge.leadS).epsilon(0.05));
 
     // Arrived: the goals are the halt slots (spawn jitter tilts the heading a hair).
     const World done = marchEast(Formation::Wedge);
@@ -163,15 +165,15 @@ TEST_CASE("formation: soldierGoal shows each member's slot (#111)") {
 }
 
 TEST_CASE("formation: followers behind their slot catch up, the leader keeps the base speed") {
-    const WorldConfig cfg{};
-    World w({.seed = 3});
+    const FormationRow& row = testFormations().row(Formation::Line);
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, {0, 0}, 4));
     // March north in column (followers 4, 8 and 12 m back), then shake out into line on the move: the
     // followers are now behind their slots abreast of the leader and must run to catch up.
     w.submit(move(1, 0, {0, 1000}, Formation::Column));
     w.submit(move(600, 0, {0, 1000}, Formation::Line));
     w.stepN(601);
-    const Scalar base = cfg.soldierSpeed * kTickSeconds;
+    const Scalar base = WorldConfig{}.soldierSpeed * kTickSeconds;
     Scalar fastest = 0;
     // Gaining 0.4 m/s while also stepping sideways, the last man needs about 30 s.
     for (int t = 0; t < 1200; ++t) {
@@ -182,20 +184,21 @@ TEST_CASE("formation: followers behind their slot catch up, the leader keeps the
         CHECK(length(w.soldierPosition(0) - before[0]) <= base * 1.0001f);
         for (std::uint32_t i = 1; i < 4; ++i) {
             const Scalar d = length(w.soldierPosition(i) - before[i]);
-            CHECK(d <= base * cfg.catchUpSpeedFactor * 1.0001f);
+            CHECK(d <= base * row.hurryFactor * 1.0001f);
             fastest = d > fastest ? d : fastest;
         }
     }
     CHECK(fastest > base * 1.2f); // somebody actually ran to catch up
-    // ...and the line has formed: everyone within catchUpDistance of abreast.
+    // ...and the line has formed: everyone within pace_band_m of abreast.
     for (std::uint32_t i = 1; i < 4; ++i)
-        CHECK(std::abs(w.soldierPosition(i).y - w.soldierPosition(0).y) <= cfg.catchUpDistance + 0.01f);
+        CHECK(std::abs(w.soldierPosition(i).y - w.soldierPosition(0).y) <= row.paceBandM + 0.01f);
 }
 
 TEST_CASE("formation: when the leader dies, the lowest living member leads and the squad goes on") {
     // An always-hit rifle 30 m in front of a north-facing wedge: the leader at the point is the nearest
     // target, so it dies first.
     DataLoadResult r;
+    parseTestFormations(r);
     parseWeaponsCsv("id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
                     "sure,Sure Rifle,small_arms,400,60,1.0,1.0,1,0,0,1\n",
                     "w", r);
@@ -231,7 +234,7 @@ TEST_CASE("formation: when the leader dies, the lowest living member leads and t
 }
 
 TEST_CASE("formation: the formation is part of the state hash") {
-    World a({.seed = 3}), b({.seed = 3});
+    World a({.seed = 3, .formations = &testFormations()}), b({.seed = 3, .formations = &testFormations()});
     for (World* w : {&a, &b})
         w->submit(spawn(0, {0, 0}, 4));
     a.submit(move(1, 0, {100, 0}, Formation::Line));
@@ -248,7 +251,7 @@ namespace {
 // A 3-man wedge facing north with the leader exactly at (100, 100) and the men at exact points (spawn
 // jitter removed), ready for an order on tick 1.
 World wedgeAt(Vec2 man1, Vec2 man2) {
-    World w({.seed = 7});
+    World w({.seed = 7, .formations = &testFormations()});
     w.submit(spawn(0, {100, 100}, 3));
     w.step();
     WorldTestAccess::place(w, 0, {100, 100});
@@ -284,7 +287,7 @@ TEST_CASE("formation: a small turn keeps the slot order; the order holds until t
     w.step();
     CHECK(w.squads()[0].slotOrder.empty());
 
-    // The threshold is 60 degrees (formationReslotCos 0.5): 50 degrees keeps the order and turns at the
+    // The threshold is 60 degrees (reslot_deg 60): 50 degrees keeps the order and turns at the
     // capped rate; 70 degrees re-slots and faces the new way at once.
     const auto turnBy = [](double degrees) {
         World t = wedgeAt({105, 95}, {95, 95});
@@ -425,45 +428,51 @@ Turn turnFifty(const WorldConfig& cfg) {
 
 } // namespace
 
-TEST_CASE("formations.csv: the repository's rows load, and equal the fallback numbers they replace") {
+TEST_CASE("formations.csv: the repository's rows load with the values #77 built in") {
     const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     for (const auto& e : r.errors)
         MESSAGE(e);
     REQUIRE(r.ok());
     REQUIRE(r.tables.formations);
     const FormationTable& t = *r.tables.formations;
-    const WorldConfig c{}; // the fallback (#469): what every data run used before #104
-    CHECK(t.row(Formation::Line).sideSpacingM == c.lineSpacing);
+    CHECK(t.row(Formation::Line).sideSpacingM == Scalar(5));
     CHECK(t.row(Formation::Line).backSpacingM == Scalar(0));
-    CHECK(t.row(Formation::Wedge).sideSpacingM == c.wedgeSpacingSide);
-    CHECK(t.row(Formation::Wedge).backSpacingM == c.wedgeSpacingBack);
+    CHECK(t.row(Formation::Wedge).sideSpacingM == Scalar(5));
+    CHECK(t.row(Formation::Wedge).backSpacingM == Scalar(5));
     CHECK(t.row(Formation::Column).sideSpacingM == Scalar(0));
-    CHECK(t.row(Formation::Column).backSpacingM == c.columnSpacing);
+    CHECK(t.row(Formation::Column).backSpacingM == Scalar(4));
     CHECK(&t.row(Formation::Auto) == &t.row(Formation::Wedge));
     for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column}) {
         CAPTURE(int(f));
         const FormationRow& row = t.row(f);
-        CHECK(row.leadS == c.formationLeadSeconds);
-        CHECK(row.paceBandM == c.catchUpDistance);
-        CHECK(row.hurryFactor == c.catchUpSpeedFactor);
-        CHECK(row.easeFactor == c.slowDownSpeedFactor);
+        CHECK(row.leadS == Scalar(2));
+        CHECK(row.paceBandM == Scalar(2));
+        CHECK(row.hurryFactor == Scalar(1.25));
+        CHECK(row.easeFactor == Scalar(0.75));
         CHECK(row.turnRateDegS == Scalar(90));
         CHECK(row.reslotDeg == Scalar(60));
-        // The two derived numbers equal the old literals up to the rounding of the conversion (the literal
-        // 1.5708 is 90 degrees to five digits; the series' cos 60 is 0.5 to a few ulp): no behaviour change
-        // beyond that.
-        const Scalar radS = row.turnRateDegS * (Scalar(3.14159265358979) / Scalar(180));
-        CHECK(double(radS) == doctest::Approx(double(c.formationTurnRate)).epsilon(0.00001));
-        CHECK(double(cosDegreesSeries(row.reslotDeg)) ==
-              doctest::Approx(double(c.formationReslotCos)).epsilon(0.000001));
     }
-    // The slot layout from the data equals the fallback's, slot for slot.
-    for (const Formation f : {Formation::Auto, Formation::Line, Formation::Wedge, Formation::Column})
-        for (std::uint32_t slot = 0; slot < 12; ++slot) {
-            const Vec2 a = formationOffset(f, slot, t.row(f)), b = formationOffset(f, slot, c);
-            CHECK(a.x == b.x);
-            CHECK(a.y == b.y);
-        }
+}
+
+TEST_CASE("formations.csv: the shared test table matches the shipped data (#469)") {
+    // testFormations() (test_helpers.h) stands in for the file in every data-less World of these tests:
+    // every field of every row must be the file's, so the two cannot drift apart.
+    const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    REQUIRE(r.tables.formations);
+    for (const Formation f : {Formation::Auto, Formation::Line, Formation::Wedge, Formation::Column}) {
+        CAPTURE(int(f));
+        const FormationRow& a = r.tables.formations->row(f);
+        const FormationRow& b = testFormations().row(f);
+        CHECK(a.sideSpacingM == b.sideSpacingM);
+        CHECK(a.backSpacingM == b.backSpacingM);
+        CHECK(a.leadS == b.leadS);
+        CHECK(a.paceBandM == b.paceBandM);
+        CHECK(a.hurryFactor == b.hurryFactor);
+        CHECK(a.easeFactor == b.easeFactor);
+        CHECK(a.turnRateDegS == b.turnRateDegS);
+        CHECK(a.reslotDeg == b.reslotDeg);
+    }
 }
 
 TEST_CASE("formations.csv: load errors") {
@@ -539,14 +548,13 @@ TEST_CASE("formations.csv: a wedge side of 7 moves slot 3 to {14, -10}, and the 
     CHECK(formationIndex(Formation::Auto) == formationIndex(Formation::Wedge));
     CHECK(formationIndex(Formation::Column) == 3);
 
-    // The World reads the data's table, not WorldConfig's fallback: slot 3 spawns 14 m right, 10 m back
-    // (spawn jitter is under 1 m); without the table it is the fallback's 10 m.
+    // The World reads the data's table: slot 3 spawns 14 m right, 10 m back (spawn jitter is under 1 m).
     World w({.seed = 1, .data = &wide});
     w.submit(spawn(0, {50, 50}, 4));
     w.step();
     checkAt(w.soldierPosition(3), {64, 40}, Scalar(1.01));
-    const DataTables none;
-    World v({.seed = 1, .data = &none});
+    // WorldConfig::formations replaces the data's table (#469): the same data with the test table is 10 m.
+    World v({.seed = 1, .data = &wide, .formations = &testFormations()});
     v.submit(spawn(0, {50, 50}, 4));
     v.step();
     checkAt(v.soldierPosition(3), {60, 40}, Scalar(1.01));
@@ -597,10 +605,13 @@ TEST_CASE("formations.csv: turn_rate_deg_s and reslot_deg drive the capped turn 
     CHECK_FALSE(t.snapped);
     CHECK(double(t.maxStep) == doctest::Approx(double(Scalar(4.5) * kDeg)).epsilon(0.01));
 
-    // Without a table the WorldConfig fallback applies (#469), and with one it is ignored.
-    WorldConfig cfg{.seed = 5};
-    cfg.formationReslotCos = Scalar(0.9); // about 26 degrees
+    // WorldConfig::formations replaces the data's table (#469): a 26 degree threshold re-slots a 50 degree
+    // turn that the shipped 60 does not.
+    FormationTable tight = testFormations();
+    for (FormationRow& row : tight.rows)
+        row.reslotDeg = 26;
+    WorldConfig cfg{.seed = 5, .data = &shipped, .formations = &tight};
     CHECK(turnFifty(cfg).snapped);
-    cfg.data = &shipped;
+    cfg.formations = nullptr;
     CHECK_FALSE(turnFifty(cfg).snapped);
 }

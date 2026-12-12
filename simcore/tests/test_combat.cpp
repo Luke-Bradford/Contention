@@ -38,6 +38,7 @@ enum : std::uint32_t { Sure, Blank, SquadT, Tank, Uav, MortarT, Half, Target };
 const DataTables& tables() {
     static const DataTables t = [] {
         DataLoadResult r;
+        parseTestFormations(r);
         parseWeaponsCsv(kWeapons, "w", r);
         parseUnitsCsv(kUnits, "u", r);
         parseTestMobility(r);
@@ -73,7 +74,7 @@ World world(std::uint64_t seed = 1) {
 } // namespace
 
 TEST_CASE("combat: worlds without data never fight") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     Command a = spawn(0, {0, 0}, kNoUnitType), b = spawn(1, {5, 0}, kNoUnitType);
     a.count = b.count = 4;
     w.submit(a);
@@ -205,7 +206,7 @@ TEST_CASE("combat: typed squads take size, hp and weapons from the unit row") {
 TEST_CASE("combat: an unknown unit type is ignored") {
     World w = world();
     w.submit(spawn(0, {0, 0}, 999));
-    World untyped({.seed = 1});
+    World untyped({.seed = 1, .formations = &testFormations()});
     untyped.submit(spawn(0, {0, 0}, Sure)); // typed spawn without data
     w.stepN(2);
     untyped.stepN(2);

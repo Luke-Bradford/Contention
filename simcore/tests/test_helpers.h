@@ -310,6 +310,37 @@ inline void parseTestMobility(DataLoadResult& out) {
     parseMobilityCsv(kTestMobilityCsv, "mobility.csv", out);
 }
 
+// #469: simcore has no formation numbers of its own, so a World built without data/ takes a table. This one
+// holds data/formations.csv's values as of #420 (test_formation.cpp's "formations.csv: the shared test table
+// matches the shipped data (#469)" reads the file and compares every field, so the two cannot drift). Use
+// `.formations = &testFormations()` in a WorldConfig, or `tables.formations = testFormations()` in a
+// hand-built DataTables.
+inline const FormationTable& testFormations() {
+    static const FormationTable table = [] {
+        FormationTable t;
+        for (FormationRow& r : t.rows) {
+            r.leadS = 2;
+            r.paceBandM = 2;
+            r.hurryFactor = Scalar(1.25);
+            r.easeFactor = Scalar(0.75);
+            r.turnRateDegS = 90;
+            r.reslotDeg = 60;
+        }
+        t.row(Formation::Line).sideSpacingM = 5;
+        t.row(Formation::Wedge).sideSpacingM = 5;
+        t.row(Formation::Wedge).backSpacingM = 5;
+        t.row(Formation::Column).backSpacingM = 4;
+        return t;
+    }();
+    return table;
+}
+
+// A fixture that parses its tables from CSV text gives them the test formations right after declaring its
+// DataLoadResult (#469): a World refuses tables without a formations table.
+inline void parseTestFormations(DataLoadResult& out) {
+    out.tables.formations = testFormations();
+}
+
 // #96: generic SpawnSquad commands for `player` at `at`, this tick, that bring the World to exactly `total`
 // soldiers (full squads of kMaxSquadSize, then the rest), and one step to run them.
 inline void fillToSoldiers(World& w, std::uint32_t total, PlayerId player = 0, Vec2 at = {0, 0}) {

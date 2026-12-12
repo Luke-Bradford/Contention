@@ -250,12 +250,17 @@ PathResult readResult(SnapshotReader& in) {
 // content hashes). A snapshot loads only under the same numbers.
 std::uint64_t configFingerprint(const WorldConfig& c) {
     StateHasher h;
-    for (const Scalar x :
-         {c.soldierSpeed, c.arriveRadius, c.lineSpacing, c.wedgeSpacingSide, c.wedgeSpacingBack,
-          c.columnSpacing, c.formationLeadSeconds, c.catchUpDistance, c.catchUpSpeedFactor,
-          c.slowDownSpeedFactor, c.vehicleArriveRadius, c.vehicleLookaheadMinM, c.vehicleLookaheadS,
-          c.formationTurnRate, c.formationReslotCos, c.backoffM, c.cornerWindowM, c.standingSpeed})
+    for (const Scalar x : {c.soldierSpeed, c.arriveRadius, c.vehicleArriveRadius, c.vehicleLookaheadMinM,
+                           c.vehicleLookaheadS, c.backoffM, c.cornerWindowM, c.standingSpeed})
         h.add(x);
+    // #469: a replacement formation table (WorldConfig::formations) is not covered by the data's content
+    // hash.
+    h.add(c.formations != nullptr);
+    if (c.formations)
+        for (const FormationRow& r : c.formations->rows)
+            for (const Scalar x : {r.sideSpacingM, r.backSpacingM, r.leadS, r.paceBandM, r.hurryFactor,
+                                   r.easeFactor, r.turnRateDegS, r.reslotDeg})
+                h.add(x);
     h.add(c.maxBackoffs);
     h.add(c.kturnMaxLegs);
     h.add(c.pathExpansionsPerTick);

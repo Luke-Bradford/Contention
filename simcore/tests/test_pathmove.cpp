@@ -113,40 +113,46 @@ TEST_CASE("pathmove: waypoints keep the 2nd cell, turns, the 2nd-to-last cell an
     CHECK(pathWaypoints({{5, 5}, {6, 5}}, dest) == std::vector<Vec2>{dest});
 }
 
-TEST_CASE("pathmove: a formation's heading turns at most formationTurnRate per second (#411)") {
+TEST_CASE("pathmove: a formation's heading turns at most its row's turn rate per second (#411)") {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
     g->rebuildCosts(openRules());
-    // An order's big turn snaps the heading instead (#420): switched off here to time the capped turn
-    // itself, which is what a path's corners get.
-    WorldConfig cfg{.seed = 5, .grid = &*g};
-    cfg.formationReslotCos = Scalar(-2);
+    // A move that turns the squad by more than the row's reslot_deg snaps the heading instead (#420). The
+    // largest reslot_deg the data allows is 90 (the loader's cap), so the squad starts 85 degrees off the
+    // route: it is then the capped turn that is timed, which is what a path's corners get.
+    FormationTable table = testFormations();
+    for (FormationRow& r : table.rows)
+        r.reslotDeg = 90;
+    const WorldConfig cfg{.seed = 5, .grid = &*g, .formations = &table};
     World w(cfg);
-    w.submit(spawnGeneric({121, 121}, 5));
-    w.step();                               // spawns face north
-    w.submit(move(0, {121, 21}, w.tick())); // due south: an about-turn
-    const Scalar maxStep = WorldConfig{}.formationTurnRate * kTickSeconds;
+    Command spawnEast = spawnGeneric({121, 121}, 5);
+    spawnEast.heading = {Scalar(0.99619), Scalar(-0.08716)}; // 85 degrees from due south
+    w.submit(spawnEast);
+    w.step();
+    w.submit(move(0, {121, 21}, w.tick())); // due south
+    const Scalar maxStep = table.row(Formation::Wedge).turnRateDegS * kRadiansPerDegree * kTickSeconds;
     Vec2 was = w.squads()[0].heading;
-    int turning = 0;
+    int capped = 0; // ticks that turned by the full cap
     for (int t = 0; t < 20 * 10; ++t) {
         w.step();
         const Vec2 h = w.squads()[0].heading;
         const Scalar c = std::clamp(h.x * was.x + h.y * was.y, Scalar(-1), Scalar(1));
         CHECK(std::acos(c) <= maxStep + Scalar(1e-3));
-        turning += h.x != was.x || h.y != was.y;
+        capped += std::acos(c) >= maxStep - Scalar(1e-3);
         was = h;
     }
     CHECK(was.y == doctest::Approx(-1)); // faces south in the end
-    // 180 degrees at 90 deg/s: about 40 ticks of turning (the path request takes a tick or two first).
-    CHECK(turning >= 38);
-    CHECK(turning <= 42);
+    // 85 degrees at 90 deg/s = 4.5 degrees a tick: 18 full steps (the path request takes a tick or two
+    // first), then the last few degrees as the heading settles on the route.
+    CHECK(capped >= 17);
+    CHECK(capped <= 19);
 }
 
 // #411 acceptance: a squad ordered along a diagonal that is not 45 degrees on an open grid. Each tick, the
 // squad's mean direction is the sum of its members' steps; a follower whose step points against it
 // (dot < 0) walks backwards. Before #411 the formation faced the next A* waypoint, so the staircase swung the
-// wedge at every zig and the arms walked back and forth; now it faces a point formationLeadSeconds along
-// the route and turns at most formationTurnRate, and no follower walks back on more than one tick.
+// wedge at every zig and the arms walked back and forth; now it faces a point lead_s seconds along
+// the route and turns at most turn_rate_deg_s, and no follower walks back on more than one tick.
 TEST_CASE("pathmove: on a diagonal move no follower walks against the squad for more than one tick") {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
@@ -154,7 +160,7 @@ TEST_CASE("pathmove: on a diagonal move no follower walks against the squad for 
     for (const Vec2 dest : {Vec2{201, 121}, Vec2{121, 201}, Vec2{201, 81}}) {
         CAPTURE(dest.x);
         CAPTURE(dest.y);
-        World w({.seed = 5, .grid = &*g});
+        World w({.seed = 5, .grid = &*g, .formations = &testFormations()});
         w.submit(spawnGeneric({41, 41}, 9));
         w.step(); // spawn
         // Face the destination and settle into the wedge first (spawns face north), so the count covers
@@ -239,7 +245,7 @@ TEST_CASE("pathmove: a foot path along the village follows the road where it is 
 
 TEST_CASE("pathmove: a squad crossing map 01 past the walled farm never enters a building") {
     const GameplayGrid& g = map01();
-    World w({.seed = 3, .grid = &g});
+    World w({.seed = 3, .grid = &g, .formations = &testFormations()});
     // East of the farm to the west of it along y 403: the straight line runs through the farmhouse.
     w.submit(spawnGeneric({320, 403}, 9));
     const Vec2 dest{120, 403};
@@ -257,7 +263,7 @@ TEST_CASE("pathmove: a squad crossing map 01 past the walled farm never enters a
 
 TEST_CASE("pathmove: a squad walks into the map 01 farmyard through its gap and every soldier ends inside") {
     const GameplayGrid& g = map01();
-    World w({.seed = 4, .grid = &g});
+    World w({.seed = 4, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric({300, 430}, 9));
     w.submit(move(0, {206, 390})); // between the barn and the farmhouse
     const std::uint32_t ticks = runUntilHalted(w, g, 20 * 400);
@@ -275,7 +281,7 @@ TEST_CASE("pathmove: a squad walks into the map 01 farmyard through its gap and 
 TEST_CASE("pathmove: followers blocked by a wall take the leader's breadcrumbs through the gap") {
     // Building ring x, y 40..80 with a 5-cell gap in the east side (rows 58..62): impassable to all.
     const GameplayGrid g = ringGrid(40, 80, 58, 62);
-    World w({.seed = 5, .grid = &g});
+    World w({.seed = 5, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 60), 9));
     const Vec2 dest = GameplayGrid::cellCentre(55, 60);
     w.submit(move(0, dest));
@@ -294,7 +300,7 @@ TEST_CASE("pathmove: followers blocked by a wall take the leader's breadcrumbs t
 TEST_CASE("pathmove: no way in halts the squad with MoveFailed") {
     SUBCASE("closed ring: NoPath") {
         const GameplayGrid g = ringGrid(40, 80, 1, 0);
-        World w({.seed = 6, .grid = &g});
+        World w({.seed = 6, .grid = &g, .formations = &testFormations()});
         w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 60), 4));
         w.step();
         const Vec2 before = w.soldierPosition(0);
@@ -319,7 +325,7 @@ TEST_CASE("pathmove: no way in halts the squad with MoveFailed") {
             for (std::uint32_t x = 40; x <= 80; ++x)
                 g->setFeature(x, y, Feature::Building);
         g->rebuildCosts(blockRules());
-        World w({.seed = 6, .grid = &*g, .goalSnapCells = 3});
+        World w({.seed = 6, .grid = &*g, .formations = &testFormations(), .goalSnapCells = 3});
         w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 60), 4));
         w.submit(move(0, GameplayGrid::cellCentre(60, 60)));
         w.step();
@@ -333,7 +339,7 @@ TEST_CASE("pathmove: no way in halts the squad with MoveFailed") {
 
 TEST_CASE("pathmove: a destination on a building moves to the nearest enterable cell") {
     const GameplayGrid g = ringGrid(40, 80, 58, 62);
-    World w({.seed = 7, .grid = &g});
+    World w({.seed = 7, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(100, 20), 1));
     w.submit(move(0, GameplayGrid::cellCentre(80, 20 + 20))); // cell (80, 40): the ring's corner
     w.step();
@@ -381,7 +387,7 @@ TEST_CASE("pathmove: a destination on a building snaps to the cell of the first 
     for (const Case& c : cases) {
         CAPTURE(c.leader.x);
         CAPTURE(c.leader.y);
-        World w({.seed = 7, .grid = &g});
+        World w({.seed = 7, .grid = &g, .formations = &testFormations()});
         w.submit(spawnGeneric(centreOf(c.leader), 1));
         w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
         w.step();
@@ -396,7 +402,7 @@ TEST_CASE("pathmove: two ring cells equally near the leader: the lowest y, then 
     // (54, 54) and (54, 56) tied (lowest y wins).
     {
         const GameplayGrid g = blockGrid(55, 55, 54, 55);
-        World w({.seed = 7, .grid = &g});
+        World w({.seed = 7, .grid = &g, .formations = &testFormations()});
         w.submit(spawnGeneric(GameplayGrid::cellCentre(55, 40), 1));
         w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
         w.step();
@@ -404,7 +410,7 @@ TEST_CASE("pathmove: two ring cells equally near the leader: the lowest y, then 
     }
     {
         const GameplayGrid g = blockGrid(54, 55, 55, 55);
-        World w({.seed = 7, .grid = &g});
+        World w({.seed = 7, .grid = &g, .formations = &testFormations()});
         w.submit(spawnGeneric(GameplayGrid::cellCentre(40, 55), 1));
         w.submit(move(0, GameplayGrid::cellCentre(55, 55)));
         w.step();
@@ -421,7 +427,7 @@ TEST_CASE("pathmove: two ring cells equally near the leader: the lowest y, then 
 TEST_CASE("pathmove: a follower whose slot is inside a building goes to the nearest open cell beside it, "
           "not to the leader's waypoint (#174 P2a)") {
     const GameplayGrid g = blockGrid(30, 100, 52, 60);
-    World w({.seed = 9, .grid = &g});
+    World w({.seed = 9, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(20, 50), 5));
     Command go = move(0, GameplayGrid::cellCentre(80, 50));
     go.formation = Formation::Wedge;
@@ -457,7 +463,7 @@ TEST_CASE("pathmove: a follower whose slot is inside a building goes to the near
 TEST_CASE("pathmove: breadcrumbs reach back four waypoints from the leader's current one, no further "
           "(#174 P2b)") {
     const GameplayGrid g = blockGrid(20, 20, 0, 127);
-    World w({.seed = 3, .grid = &g});
+    World w({.seed = 3, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(10, 10), 2));
     w.step();
     WorldTestAccess::place(w, 1, GameplayGrid::cellCentre(10, 10));
@@ -488,7 +494,7 @@ TEST_CASE("pathmove: breadcrumbs reach back four waypoints from the leader's cur
 TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the first open ring nearest "
           "the follower; ties lowest y, then x (#174 P2a)") {
     const GameplayGrid g = blockGrid(50, 59, 50, 59);
-    World w({.seed = 3, .grid = &g});
+    World w({.seed = 3, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(40, 40), 2));
     w.step();
     const std::vector<Vec2> path{GameplayGrid::cellCentre(40, 40)};
@@ -517,7 +523,7 @@ TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the
     // A tie on distance: building cells (55, 54) and (55, 55), slot (55, 55), follower due south at
     // (55, 40). (54, 54) and (56, 54) are equally near him: the lowest x.
     const GameplayGrid g2 = blockGrid(55, 55, 54, 55);
-    World w2({.seed = 3, .grid = &g2});
+    World w2({.seed = 3, .grid = &g2, .formations = &testFormations()});
     w2.submit(spawnGeneric(GameplayGrid::cellCentre(40, 40), 2));
     w2.step();
     WorldTestAccess::place(w2, 1, GameplayGrid::cellCentre(55, 40));
@@ -568,8 +574,8 @@ TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever 
 
 TEST_CASE("pathmove: a squad waiting for its path holds, then walks the same path as with a big budget") {
     const GameplayGrid& g = map01();
-    World slow({.seed = 8, .grid = &g, .pathExpansionsPerTick = 7});
-    World fast({.seed = 8, .grid = &g});
+    World slow({.seed = 8, .grid = &g, .formations = &testFormations(), .pathExpansionsPerTick = 7});
+    World fast({.seed = 8, .grid = &g, .formations = &testFormations()});
     for (World* w : {&slow, &fast}) {
         w->submit(spawnGeneric({320, 403}, 5));
         w->submit(move(0, {120, 403}, 1));
@@ -655,16 +661,17 @@ TEST_CASE("pathmove: same commands give the same hashes, and a replay matches") 
         }
         return hashes;
     };
-    World a({.seed = 10, .grid = &g, .pathExpansionsPerTick = 500});
-    World b({.seed = 10, .grid = &g, .pathExpansionsPerTick = 500});
+    World a({.seed = 10, .grid = &g, .formations = &testFormations(), .pathExpansionsPerTick = 500});
+    World b({.seed = 10, .grid = &g, .formations = &testFormations(), .pathExpansionsPerTick = 500});
     const auto ha = run(a);
     CHECK(ha == run(b));
-    const World r = World::fromReplay(a.replay(), a.tick(), {.grid = &g, .pathExpansionsPerTick = 500});
+    const World r = World::fromReplay(
+        a.replay(), a.tick(), {.grid = &g, .formations = &testFormations(), .pathExpansionsPerTick = 500});
     CHECK(r.stateHash() == a.stateHash());
 }
 
 TEST_CASE("pathmove: a gridless world keeps the straight-line move and has no paths") {
-    World w({.seed = 11});
+    World w({.seed = 11, .formations = &testFormations()});
     w.submit(spawnGeneric({0, 0}, 1));
     w.submit(move(0, {10, 0}));
     w.step();
@@ -676,7 +683,7 @@ TEST_CASE("pathmove: a gridless world keeps the straight-line move and has no pa
 
 TEST_CASE("pathmove: when the leader dies mid-path the next member re-paths from where it stands") {
     const GameplayGrid& g = map01();
-    World w({.seed = 12, .grid = &g});
+    World w({.seed = 12, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric({320, 403}, 9));
     const Vec2 dest{120, 403};
     w.submit(move(0, dest));
@@ -697,7 +704,7 @@ TEST_CASE("pathmove: a follower far behind its slot keeps the move going until i
     REQUIRE(grid);
     grid->rebuildCosts(openRules());
     const GameplayGrid& g = *grid;
-    World w({.seed = 13, .grid = &g});
+    World w({.seed = 13, .grid = &g, .formations = &testFormations()});
     w.submit(spawnGeneric(GameplayGrid::cellCentre(60, 60), 3));
     w.step();
     WorldTestAccess::place(w, 2, GameplayGrid::cellCentre(60, 30)); // 60 m south of the leader

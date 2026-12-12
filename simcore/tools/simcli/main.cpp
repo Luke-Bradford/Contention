@@ -3,10 +3,15 @@
 // hash on Linux CI, the Windows server and the gaming PC).
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
+//          [--formations FILE]
 //          [--duel 1]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
+//
+// --formations FILE (#104, #469): the formation numbers of a run without --data (the movement benchmark),
+// default data/formations.csv relative to the working directory. With --data the data's own table is used
+// and the option is ignored. simcore has no formation numbers of its own.
 //
 // --breach X,Y (whole metres, with --scenario; #448, docs/design/engineers.md) on tick 1 gives a Breach at
 // that point to every squad of player 0 that has breaching charges (its engineer squads). It prints "breach
@@ -70,7 +75,9 @@
 #include <cstring>
 
 #include <filesystem>
+#include <fstream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -205,7 +212,7 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
-    std::string dataDir, mapFile, scenarioName;
+    std::string dataDir, mapFile, scenarioName, formationsFile = "data/formations.csv";
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
@@ -222,6 +229,8 @@ int main(int argc, char** argv) {
         const auto v = std::strtoull(argv[i + 1], nullptr, 10);
         if (!std::strcmp(k, "--data"))
             dataDir = argv[i + 1];
+        else if (!std::strcmp(k, "--formations"))
+            formationsFile = argv[i + 1];
         else if (!std::strcmp(k, "--map-file"))
             mapFile = argv[i + 1];
         else if (!std::strcmp(k, "--scenario"))
@@ -284,6 +293,22 @@ int main(int argc, char** argv) {
         if (!data.ok()) return 1;
     }
     const DataTables* tables = dataDir.empty() ? nullptr : &data.tables;
+    // #469: a run without --data still needs formation numbers; read them from formations.csv.
+    DataLoadResult formationData;
+    if (dataDir.empty()) {
+        std::ifstream in(formationsFile, std::ios::binary);
+        std::ostringstream text;
+        text << in.rdbuf();
+        if (!in) {
+            std::fprintf(stderr, "cannot read %s (--formations FILE, or run from the repository root)\n",
+                         formationsFile.c_str());
+            return 1;
+        }
+        parseFormationsCsv(text.str(), formationsFile, formationData);
+        for (const auto& e : formationData.errors)
+            std::fprintf(stderr, "%s\n", e.c_str());
+        if (!formationData.ok() || !formationData.tables.formations) return 1;
+    }
     if ((!mapFile.empty() || !scenarioName.empty()) && (!tables || mapFile.empty())) {
         std::fprintf(stderr, "--map-file needs --data; --scenario needs --map-file\n");
         return 2;
@@ -417,15 +442,16 @@ int main(int argc, char** argv) {
             return reject("need --data with AI levels and a valid --ai-level");
         handovers.push_back({.arg = *d, .point = *point});
     }
-    const WorldConfig worldConfig{.seed = seed,
-                                  .data = tables,
-                                  .grid = loadedMap.map ? &loadedMap.map->grid
-                                                        : (openGrid ? &*openGrid : nullptr),
-                                  .victory = victory,
-                                  .sides = scenario ? &scenario->sides : nullptr,
-                                  .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
-                                  .props = loadedMap.map ? &loadedMap.map->props : nullptr,
-                                  .trees = loadedMap.map ? &loadedMap.map->trees : nullptr};
+    const WorldConfig worldConfig{
+        .seed = seed,
+        .data = tables,
+        .grid = loadedMap.map ? &loadedMap.map->grid : (openGrid ? &*openGrid : nullptr),
+        .victory = victory,
+        .sides = scenario ? &scenario->sides : nullptr,
+        .buildings = loadedMap.map ? &loadedMap.map->buildings : nullptr,
+        .props = loadedMap.map ? &loadedMap.map->props : nullptr,
+        .trees = loadedMap.map ? &loadedMap.map->trees : nullptr,
+        .formations = formationData.tables.formations ? &*formationData.tables.formations : nullptr};
     // #96: a config the World refuses (data tables that passed the loader cannot cause one today).
     if (const std::string why = worldConfigError(worldConfig); !why.empty()) {
         std::fprintf(stderr, "cannot build the world: %s\n", why.c_str());
