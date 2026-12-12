@@ -1,10 +1,10 @@
-# Player orders (v1: #115 designed; Move and Stop built in #94; paces #118 and fire control #119 built)
+# Player orders (v1: #115 designed; Move and Stop built in #94; paces #118, fire control #119, face and fall back #120 and broken squads #121 built)
 
 *The order set for M1 squads and vehicles in the playable grey-box. Move (right click) and Stop (X) are
 built (#94, `CommandType::Move` / `Stop` in `simcore/include/simcore/command.h`); the paces of §3 are
 built in the sim (#118, PR #169), and fire control (§4: fire modes, Engage, `OrderDropped`) too (#119,
-PR #176). Everything else on this page is **designed, not built**; the sim and Unreal issues that build it
-are in §9. Numbers are in
+PR #176), and so are Face and Fall back (§5, §6: #120, PR #193) and the orders to broken squads (§6.2
+rule B: #121, PR #569). The sim and Unreal issues that build this page are in §9. Numbers are in
 `data/combat_rules.json` → `orders` (schema `data/schema/combat_rules.schema.json`). Background and
 sources: `docs/research/12-player-orders.md`. Where a rule says "(built)" or "(#115)", that is its state.*
 
@@ -22,27 +22,30 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | fire mode | when a squad's members may pick targets: fire at will, return fire, hold fire (§4) |
 | focus | an enemy squad the player told this squad to shoot first (§4.3) |
 | contact | a member *could* engage someone: a living enemy ground soldier is spotted by its side, within the member's weapon range, and `opacity < 1` (`combat.md` §2.3), whatever the fire mode |
-| broken, pinned, suppressed | suppression states, `combat.md` §4 (built, #85; orders while broken are #121) |
+| broken, pinned, suppressed | suppression states, `combat.md` §4 (built, #85; orders while broken built in #121, §6.2) |
 | `OrderDropped` | new output event (squad, command type): a valid order for the player's own squad that a rule refused. Same channel as `SquadBroken`; never read by the sim |
 
 ## 2. The order set
 | Order | `Command` (sim) | Input (Unreal) | What it does |
 | --- | --- | --- | --- |
 | Move (built) | `Move`, `pace = Normal` | right click on ground | walk to the point (§3) |
-| Move fast | `Move`, `pace = Fast` | double right click on ground | sprint, no shooting on the move (§3) |
-| Move careful | `Move`, `pace = Careful` | Ctrl + right click on ground | half speed, hard to see, halts on contact (§3) |
+| Move fast (built) | `Move`, `pace = Fast` | double right click on ground | sprint, no shooting on the move (§3) |
+| Move careful (built) | `Move`, `pace = Careful` | Ctrl + right click on ground | half speed, hard to see, halts on contact (§3) |
 | Stop (built) | `Stop` | X | halt where everyone stands |
-| Engage | `Engage`, `targetSquad` | right click on an enemy soldier | shoot that squad first; does not move (§4.3) |
-| Fire at will | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
-| Return fire | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
-| Hold fire | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
-| Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
-| Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
-| Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
-| Mount | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
-| Dismount | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
-| Breach | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
-| Smoke | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
+| Engage (built) | `Engage`, `targetSquad` | right click on an enemy soldier | shoot that squad first; does not move (§4.3) |
+| Fire at will (built) | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
+| Return fire (built) | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
+| Hold fire (built) | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
+| Face (built) | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
+| Fall back (built) | `FallBack` | R | run 50 m directly away from the threat (§6) |
+| Fire mission (built) | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
+| Mount (built) | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
+| Dismount (built) | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
+| Breach (built) | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
+| Smoke (built) | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
+
+"(built)" in this table means the sim handles the `Command` (`World::apply` in `simcore/src/world.cpp`). Which
+Unreal inputs exist is tracked by §9's Unreal issues (#122 and #123 are still open).
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
   three paces. Engage and Face send the same target to each selected squad.
@@ -146,7 +149,7 @@ accepted: the focus applies once it is.
 M1 has no class-based priority (anti-tank weapons choosing tanks): every weapon still prefers the
 nearest allowed target. A later issue, once weapons can choose.
 
-## 5. Face (`Face`, target point P)
+## 5. Face (`Face`, target point P) (built in the sim, #120 / PR #193: `World::orderFace`)
 Turns the squad to face P where it stands. P must be finite and inside the map.
 - **Infantry squad:** `destination = leader position`, `heading = normalise(P − leader)`, `moving = true`,
   pace normal. The built heading rule only turns the heading while the leader is more than `arriveRadius`
@@ -168,13 +171,13 @@ Turns the squad to face P where it stands. P must be finite and inside the map.
 Facing does nothing to combat yet (no armour facing, no firing arcs); it sets the formation's shape on
 the ground, which matters for cover (a line facing a hedge puts every man behind it).
 
-## 6. Fall back (`FallBack`, no target)
+## 6. Fall back (`FallBack`, no target) (built in the sim, #120 / PR #193: `World::orderFallBack`; threat rule 1 #121)
 Run directly away from what is hurting the squad. One key, no aiming: the moment you need it is the
 moment you have no time to click.
 
 **Threat point**, the first that applies:
-1. *(once #85 is built)* the `lastThreat` of the living member with the highest suppression value that
-   has one (tie: lower index);
+1. (built, #121) the `lastThreat` of the living member with the highest suppression value that has one
+   (tie: lower index); while broken, the squad's `runFrom` (§6.2) comes first if it has one;
 2. the position of the enemy ground soldier spotted by the squad's side that is nearest the centroid
    (squared distance; tie: lower soldier index);
 3. none.
@@ -209,8 +212,9 @@ Squad centroid (100, 100); nearest spotted enemy at (100, 200) (no suppression y
 shooting. With #85, a pinned member keeps 2.4 m/s; a pinned member given `Move` fast instead crawls at 0.48.
 
 ### 6.2 Broken squads and orders: the open taste call
-`combat.md` §4.4 (built, #85; the orders filter is #121) says: *while broken, the player's orders to the squad are dropped.* The
-PO has not decided whether that is right. Options:
+Rule B is **built** (#121, PR #569: `World::brokenFilter()` in `world.cpp`, test T-ORD-10). The first
+draft of `combat.md` §4.4 said: *while broken, the player's orders to the squad are dropped.* The PO has not
+decided which rule is right; B stays the default until a playtest says otherwise. Options:
 
 | | Rule while broken | For | Against |
 | --- | --- | --- | --- |
@@ -236,11 +240,23 @@ Rule B exactly (step 1 of the tick, for a broken squad Q):
 - `Stop`, `Engage`, `Face`, `Smoke` (`combat.md` §6.3): dropped.
 - On rallying (built rule: stops where it is) `fallingBack = false`, `hasRunFrom = false`.
 
+As built (#121), three consequences worth knowing:
+- **The filter runs before the garrison and transport order tables** (step 1 of §7; `transport.md` §10
+  step 1). So a broken squad that is `Boarding` or `Aboard` (`transport.md` §4.3), or a broken garrison
+  (`Entering` or `Garrisoned`, `buildings.md` §6.4), given `Stop` gets `OrderDropped`, where an unbroken
+  one gets "no effect, no event". A `Move` it lets through then goes to those tables as a run (pace fast).
+- **A `Move` accepted while broken sets `Squad::pace = Fast`**, so the pace stays fast after the rally
+  until the next `Move` sets it. The break's own run does not touch `Squad::pace`: a broken squad moves by
+  the fast pace rule whatever `pace` says (`World::paceRule()`), and after a rally with no new order it is
+  back on the pace it had.
+- The orders that refuse a broken squad themselves (`Garrison`, `Mount`, `Breach`, `Smoke`, `FireMission`)
+  are not in the filter; their own checks drop them with the same `OrderDropped`.
+
 Unreal shows a broken squad with a clear marker and shows each `OrderDropped` at the squad (§9 U2).
 
 ## 7. Order of a tick (adds to `combat.md` §5)
 1. **Commands.** Ownership check (built: other players' squads are ignored silently). Then the broken
-   filter (§6.2), then validity (Engage target, Face point, wheeled Face), each refusal emitting
+   filter (§6.2, built, #121), then validity (Engage target, Face point, wheeled Face), each refusal emitting
    `OrderDropped`. A command with an out-of-range enum value (pace, fire mode, type) is ignored silently,
    like an unknown unit type. A `Move` point that cannot be used is refused before any other rule sees the
    order, and a `SpawnSquad` with a centre that is not finite is ignored: "Move and spawn points" below.
@@ -299,11 +315,12 @@ enum class FireMode : std::uint8_t { FireAtWill = 0, ReturnFire = 1, HoldFire = 
 enum class CommandType : std::uint8_t {
     SpawnSquad = 0, Move = 1, Stop = 2,          // built
     SetFireMode = 3, Engage = 4,                  // built (#119)
-    Face = 5, FallBack = 6,
+    Face = 5, FallBack = 6,                       // built (#120)
     FireMission = 7,                              // indirect-fire.md §3.1 (#180)
     Smoke = 8,                                    // combat.md §6.3 (#181)
     Garrison = 9,                                 // buildings.md §4 (#201)
     Mount = 10, Dismount = 11,                    // transport.md §4 (#324); Mount uses targetSquad + pace
+    Breach = 12,                                  // engineers.md §4 (#326); uses target + pace
 };
 enum class Shell : std::uint8_t { HE = 0, Smoke = 1 };                         // append only (#181)
 // new Command fields (defaults keep old replays identical):
@@ -331,16 +348,16 @@ Sim (each with its T-ORD tests, all `role:sim`):
    Needs #83 (built). Hashes change.
 2. **#119 S2: fire control** (built, PR #176). `SetFireMode`, `Engage`, `lastShotSquad`, `OrderDropped` event, §4. Tests
    T-ORD-5 to 7. After S1 (same files).
-3. **#120 S3: face and fall back.** `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
-   joins with #85). Tests T-ORD-8, 9. After S2.
-4. **#121 S4 (in or after #85): broken and orders**, §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
+3. **#120 S3: face and fall back** (built, PR #193). `Face`, `FallBack`, `fallingBack`, §5 and §6 (threat rules 2 and 3; rule 1
+   came with #121, S4). Tests T-ORD-8, 9. After S2.
+4. **#121 S4: broken and orders** (built, PR #569), §6.2 rule B, fall-back threat rule 1. Test T-ORD-10.
 
 Unreal (`role:unreal`); how each of these looks on screen (card, order bar, cursor, lines, flashes) is
 specified in `hud.md` §5–7 (#135):
 - **#122 U1** (after S1 + S2): pace inputs, Engage on right click at an enemy, fire mode keys, settings and
   `Validate()`; HUD: per selected squad a short tag (`FAST`, `CAREFUL`, `HOLD`, `RETURN`), a red line from
   the squad to its focus squad.
-- **#123 U2** (after S3; S4 when it lands): Face (V) and Fall back (R); a broken marker; an `OrderDropped`
+- **#123 U2** (after S3 and S4, both built): Face (V) and Fall back (R); a broken marker; an `OrderDropped`
   red flash at the squad's leader.
 
 No validator change: the schema covers `orders` (required keys, ranges, booleans), and
