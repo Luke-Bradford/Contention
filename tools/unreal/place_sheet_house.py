@@ -27,7 +27,7 @@ GLB = os.environ.get("CONTENTION_HOUSE_GLB", "D:/Contention/work/744/asset/house
 DIR = "/Game/TownEdge/House744"
 MAP_PATH = "/Game/Maps/TownEdge"
 ID = "house_yellow"
-MODEL_SIZE = (11.6, 8.4)        # the model's long side and depth in metres (build_house.py: L, W; the eave overhang is on top of these)
+MODEL_SIZE = (11.6, 8.4)        # the model's long side and depth in metres (build_house.py: L, W; the eave overhang is on top of these; sheet_house_maps.SHEETS has the same widths: keep them equal)
 YAW_BASE = float(os.environ.get("CONTENTION_HOUSE_YAW_BASE", "0"))   # extra yaw if the importer turns the model (measured: the glTF import keeps x as the long axis, so 0)
 GAIN = float(os.environ.get("CONTENTION_HOUSE_GAIN", "0.6"))         # albedo multiplier on the sheets (they are photographs of lit walls: the scene lights them again)
 MAPS = os.environ.get("CONTENTION_HOUSE_MAPS", "D:/Contention/work/744/maps")      # normal maps from tools/unreal/sheet_house_maps.py
@@ -49,7 +49,7 @@ def import_glb():
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
     paths = [str(p) for p in t.get_editor_property("imported_object_paths")]
     print(f"CONTENTION house import: {len(paths)} objects: {paths}")
-    meshes = [a for a in (unreal.load_asset(p) for p in eal.list_assets(DIR, recursive=True)) if isinstance(a, unreal.StaticMesh)]
+    meshes = [a for a in (unreal.load_asset(p) for p in paths) if isinstance(a, unreal.StaticMesh)]      # this import's own objects, not the folder
     if len(meshes) != 1:
         raise RuntimeError(f"expected one static mesh from {GLB}, got {len(meshes)}")
     return meshes[0]
@@ -112,31 +112,35 @@ def build_masters(default_bc, default_n):
     """M_SheetHouse (BC, N, Gain, Rough) and M_SheetFlat (Color, Rough): two-sided, Nanite-compatible, no specular tricks."""
     import town_edge_surfaces as SF
     mel = unreal.MaterialEditingLibrary
-    SF.DIR = DIR            # the surface helpers write to SF.DIR; keep this house's assets in its own folder
+    saved_dir, SF.DIR = SF.DIR, DIR            # the surface helpers write to SF.DIR; keep this house's assets in its own folder, restored below
     eal.make_directory(DIR + "/MI")
     out = []
-    for name in ("M_SheetHouse", "M_SheetFlat"):
-        mat = SF.new_material(name)
-        level_rig.setp(mat, two_sided=True, used_with_nanite=True)
-        g = SF.G(mat)
-        if name == "M_SheetHouse":
-            uv = (g.n(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0), "")
-            bc = g.tex("BC", SF.SAMPLER.SAMPLERTYPE_COLOR, default_bc, uv)
-            n = g.tex("N", SF.SAMPLER.SAMPLERTYPE_NORMAL, default_n, uv)
-            col = g.mul((bc, "RGB"), g.scalar("Gain", 0.6))
-            mel.connect_material_property(n, "", unreal.MaterialProperty.MP_NORMAL)
-        else:
-            col = g.vec("Color", (0.2, 0.2, 0.2, 1.0))
-        rough = g.scalar("Rough", 0.9)
-        mel.connect_material_property(col[0], col[1], unreal.MaterialProperty.MP_BASE_COLOR)
-        mel.connect_material_property(rough[0], rough[1], unreal.MaterialProperty.MP_ROUGHNESS)
-        SF.finish(mat)
-        out.append(mat)
+    try:
+        for name in ("M_SheetHouse", "M_SheetFlat"):
+            mat = SF.new_material(name)
+            level_rig.setp(mat, two_sided=True, used_with_nanite=True)
+            g = SF.G(mat)
+            if name == "M_SheetHouse":
+                uv = (g.n(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0), "")
+                bc = g.tex("BC", SF.SAMPLER.SAMPLERTYPE_COLOR, default_bc, uv)
+                n = g.tex("N", SF.SAMPLER.SAMPLERTYPE_NORMAL, default_n, uv)
+                col = g.mul((bc, "RGB"), g.scalar("Gain", 0.6))
+                mel.connect_material_property(n, "", unreal.MaterialProperty.MP_NORMAL)
+            else:
+                col = g.vec("Color", (0.2, 0.2, 0.2, 1.0))
+            rough = g.scalar("Rough", 0.9)
+            mel.connect_material_property(col[0], col[1], unreal.MaterialProperty.MP_BASE_COLOR)
+            mel.connect_material_property(rough[0], rough[1], unreal.MaterialProperty.MP_ROUGHNESS)
+            SF.finish(mat)
+            out.append(mat)
+    finally:
+        SF.DIR = saved_dir
     return out
 
 
 def main():
-    plan = json.load(open(PLAN, encoding="utf-8"))
+    with open(PLAN, encoding="utf-8") as f:
+        plan = json.load(f)
     o = next(x for x in plan["objects"] if x["id"] == ID)
     a, b, c, _d = [tuple(p) for p in o["quad_world"]]
     centre = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)
@@ -145,12 +149,6 @@ def main():
     lu, lw = math.hypot(*ab), math.hypot(*bc)
     theta = math.degrees(math.atan2(ab[1], ab[0]))          # sim angle (counter-clockwise from east) of the long axis
     sx, sy = lu / MODEL_SIZE[0], lw / MODEL_SIZE[1]
-    sm = import_glb()
-    prepare(sm)
-    tris = sm.get_static_mesh_description(0).get_triangle_count()
-    mats = sm.get_editor_property("static_materials")
-    box = sm.get_bounds()
-    print(f"CONTENTION house mesh: {tris} triangles, {len(mats)} material sections, bounds origin {box.origin} extent {box.box_extent}")
     print(f"CONTENTION house placement: centre {centre}, long axis {theta:.1f} deg (sim), scale x {sx:.3f} y {sy:.3f}")
 
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -162,6 +160,12 @@ def main():
         if tag in [str(t) for t in act.get_editor_property("tags")] or act.get_actor_label() == ID + "_sheet":
             print(f"CONTENTION house: removing {act.get_actor_label()}")
             actors.destroy_actor(act)
+    sm = import_glb()            # after the old actor is gone: nothing in the level references the mesh being replaced
+    prepare(sm)
+    tris = sm.get_static_mesh_description(0).get_triangle_count()
+    mats = sm.get_editor_property("static_materials")
+    box = sm.get_bounds()
+    print(f"CONTENTION house mesh: {tris} triangles, {len(mats)} material sections, bounds origin {box.origin} extent {box.box_extent}")
     # sim (x east, y north, metres) to world: x * 100, -y * 100; the yaw of an anticlockwise sim angle is clockwise in the engine
     actor = level_rig.spawn(unreal.StaticMeshActor, (centre[0] * 100.0, -centre[1] * 100.0, 0.0), (0, 0, -theta + YAW_BASE))
     actor.set_actor_label(ID + "_sheet")

@@ -34,7 +34,9 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     for pair in a.heights:
-        name, path = pair.split("=", 1)
+        name, sep, path = pair.partition("=")
+        if not sep or name not in SHEETS:
+            raise SystemExit(f"bad --heights entry {pair!r}: expected name=path with name one of {sorted(SHEETS)}")
         width, depth = SHEETS[name]
         out = os.path.join(a.out, f"{name}_n.png")
         normal_from_height(path, width, depth).save(out)
