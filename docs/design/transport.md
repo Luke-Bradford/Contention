@@ -431,8 +431,8 @@ seeds: ADC the same three figures; EDP 403, 403, 279, and squads 13, 14 and 15 i
 turns the hull toward the enemy zone's centre, about 12° here, moving R by under 1 m): ≈ 77 m at fast pace
 (1.6 × 1.5 = 2.4 m/s) ≈ 32 s;
 boarding until the last straggler is in ≈ 18 s (§14.1); a 300 m drive at 60 km/h (16.7 m/s) with the built
-wheeled 1.8 m/s² start (9.3 s, 77 m; `mobility.csv`'s 1.5 once #97 lands adds about 1 s) and 5 m/s² brake
-(3.3 s, 28 m) ≈ 9.3 + 195 / 16.7 + 3.3 ≈ 24 s; the ramp 5 s: at a stage goal 300 m away ≈ 80 s after the
+wheeled 1.5 m/s² start (`mobility.csv`, #97; 11.1 s, 93 m) and 5 m/s² brake
+(3.3 s, 28 m) ≈ 11.1 + 179 / 16.7 + 3.3 ≈ 25 s; the ramp 5 s: at a stage goal 300 m away ≈ 80 s after the
 first think, against 300 / 1.6 ≈ 190 s on foot at the AI's normal stage pace.
 
 **The wait (#455).** The 35 s walk above is the best case: measured on the #401 build, squads cover only
