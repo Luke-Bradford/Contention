@@ -1,7 +1,7 @@
 """Build the battle map's look (#3, #221) by script (CLAUDE.md rule 5): ground materials, lighting and atmosphere.
 
 Run headless from the repo root (CONTENTION_CC0 = the ambientCG folder that tools/assets/fetch_cc0.py fills):
-  set CONTENTION_CC0=D:/Tools/cc0/ambientcg
+  set CONTENTION_CC0=D:/Contention/tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="tools/unreal/setup_battle_map.py" -unattended
 
 Creates, under /Game (Content/ lives in Perforce, never git):

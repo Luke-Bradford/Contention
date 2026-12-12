@@ -1,7 +1,7 @@
 """Measure a game screenshot's grade against a reference image (#462): brightness, contrast, saturation and colour
 cast per zone of the frame, as numbers, so the overcast look is matched by measurement and not by eye alone.
 
-  python tools/unreal/grade_compare.py --ref D:/Tools/refs/2026-12-07_codex_street_rts.png --shot shot.png
+  python tools/unreal/grade_compare.py --ref D:/Contention/tools/refs/2026-12-07_codex_street_rts.png --shot shot.png
       [--side side_by_side.png] [--json stats.json] [--crop-top 0]
 
 Zones are horizontal bands of the frame, which is what an oblique RTS view gives: `far` (top fifth: sky, haze and

@@ -1,6 +1,6 @@
 """A canopy mask of a target frame, for reading where the crowns are (#733): colour segmentation, not a gate.
 
-  python tools/art/canopy_mask.py --target D:/build/concept-city/town_edge_sun.png --register tools/unreal/town_edge_plan.json --out D:/build/733/canopy_mask.png
+  python tools/art/canopy_mask.py --target D:/Contention/work/concept-city/town_edge_sun.png --register tools/unreal/town_edge_plan.json --out D:/Contention/work/733/canopy_mask.png
 
 Foliage is warm yellow, orange, rust or olive green and strongly saturated; roofs, plaster and bare soil are close in hue, so the pixels of every registered
 building, shop, vehicle and avenue outline are taken out first (they are the register's objects, so they are not canopy), and what is left is cleaned

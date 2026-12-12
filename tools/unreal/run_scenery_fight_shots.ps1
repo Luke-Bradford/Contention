@@ -4,7 +4,7 @@
 # one view; the hedge at (350, 440) (hedge_w_south, a line from (250, 440) to (450, 440)) has the other. Before shots, then the same two views after.
 # Run on the slice scenario with fog off, off screen, below normal priority, 60 fps cap (ContentionCapture.ps1, #461).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_scenery_fight_shots.ps1 -Out D:\build\651\run1 [-Howitzers 1]
+#   & tools/unreal/run_scenery_fight_shots.ps1 -Out D:\Contention\work\651\run1 [-Howitzers 1]
 # -Howitzers: howitzers per target (default 1: 3 in all; the impacts spread 25-100 m, so 4 gives a small target a chance).
 # The game log (<Name>.log in -Out) has one "Scenery: prop|tree|cell ... is now state S" line per change (craters excluded), and the hash lines.
 param(

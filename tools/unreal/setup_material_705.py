@@ -4,7 +4,7 @@ pane id, and section-depth kit pieces (plinth, lintels) added to the two meshes.
 
 Run headless from the repo root, in the background (it imports 16 textures and two meshes with three LODs; a tool timeout
 would kill the editor, review-lessons 21):
-  set CONTENTION_R21_SETS=D:/build/assets-r21-materials/sets      (default)
+  set CONTENTION_R21_SETS=D:/Contention/work/assets-r21-materials/sets      (default)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/setup_material_705.py"
 
 Reads the run-20 manifest and ageing masks that setup_buildings_r20.py used (CONTENTION_BUILDINGS_R20, _AGE, _WEATHER) and
@@ -31,9 +31,9 @@ import building_r20  # noqa: E402
 import level_rig  # noqa: E402
 import ruin_kit  # noqa: E402
 
-SETS_DIR = os.environ.get("CONTENTION_R21_SETS", "D:/build/assets-r21-materials/sets")
-SOURCE = os.environ.get("CONTENTION_BUILDINGS_R20", "D:/build/assets-r20-map01-buildings")
-STAGE = os.environ.get("CONTENTION_705_STAGE", "D:/build/705/glb")
+SETS_DIR = os.environ.get("CONTENTION_R21_SETS", "D:/Contention/work/assets-r21-materials/sets")
+SOURCE = os.environ.get("CONTENTION_BUILDINGS_R20", "D:/Contention/work/assets-r20-map01-buildings")
+STAGE = os.environ.get("CONTENTION_705_STAGE", "D:/Contention/work/705/glb")
 ROOT = "/Game/Environment/Buildings"
 BUILDINGS = ("village_house_2", "village_church")
 # Set -> (run-20 UV0 repeat in metres, height range in mm as exported). The run-21 sets cover 4 m; UV0 is in units of the old repeat.
@@ -54,8 +54,8 @@ CAVITY_DARK = {"LimeRender": 0.10, "FiredBrick": 0.35, "ClayTile": 0.45, "Profil
 ROOF_DARKEN, ROOF_MOSS_GAIN = 0.30, 0.65
 GLASS_DARK = (0.006, 0.07)    # linear luminance of a dark room behind a pane, per pane id
 GLASS_ROUGH_CLEAN, GLASS_ROUGH_GRIME = 0.07, 0.24
-WEATHER_DIR = os.environ.get("CONTENTION_BUILDINGS_WEATHER", "D:/build/692/tex")
-AGE_DIR = os.environ.get("CONTENTION_BUILDINGS_AGE", "D:/build/695/masks")
+WEATHER_DIR = os.environ.get("CONTENTION_BUILDINGS_WEATHER", "D:/Contention/work/692/tex")
+AGE_DIR = os.environ.get("CONTENTION_BUILDINGS_AGE", "D:/Contention/work/695/masks")
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary

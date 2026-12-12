@@ -1,8 +1,8 @@
 # Missiles in flight, lost missiles and launch warning (#388): staged fights on map 01 and the views that show what the
 # sim's missile events look like in the game. Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_missile_shots.ps1 -Out D:\build\388\after -Scene a            # missiles in flight and lost
-#   & tools/unreal/run_missile_shots.ps1 -Out D:\build\388\after -Scene b            # the launch warning
-#   & tools/unreal/run_missile_shots.ps1 -Out D:\build\388\probe -Scene b -Probe     # no shots: only the log, to read the times
+#   & tools/unreal/run_missile_shots.ps1 -Out D:\Contention\work\388\after -Scene a            # missiles in flight and lost
+#   & tools/unreal/run_missile_shots.ps1 -Out D:\Contention\work\388\after -Scene b            # the launch warning
+#   & tools/unreal/run_missile_shots.ps1 -Out D:\Contention\work\388\probe -Scene b -Probe     # no shots: only the log, to read the times
 # Off screen, low priority, 60 fps cap (ContentionCapture.ps1), on the battle map (the change is about the battle), with a
 # fixed 1/60 s step so the staged fight plays the same way each run.
 #

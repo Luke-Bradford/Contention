@@ -8,7 +8,7 @@
 
 ## Context
 On 2026-12-08 the PO reviewed the game in Unreal and judged that it looks nothing like the target
-(`docs/art/visual-target.md`; concept frames in `D:\Tools\refs`). The frames showed a flat farm field with
+(`docs/art/visual-target.md`; concept frames in `D:\Contention\tools\refs`). The frames showed a flat farm field with
 soldiers and vehicles assembled from primitives.
 
 Three things caused it:

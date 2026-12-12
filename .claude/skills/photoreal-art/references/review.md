@@ -12,7 +12,7 @@ order and miss fine detail (`docs/research/art/04-quality-process.md`). Only lik
 - **Not valid as evidence of realism:** our own before and after (progress only); a photo of another place, season,
   light or view height; a generated image that shows different things. `grade_compare.py` says so of its own
   reference [disk].
-- Bars: `D:\build\art-process\bars\<family>\` (`bar.png`, `bar.md`: who accepted it and when). Empty today [disk].
+- Bars: `D:\Contention\work\art-process\bars\<family>\` (`bar.png`, `bar.md`: who accepted it and when). Empty today [disk].
 
 ## 2. Capture protocol
 
@@ -83,8 +83,8 @@ contact). The author answers each with a fix or a measured reason; a verifier re
 ## 7. The blind judge
 
 - A fresh session, preferably a different model, never the author; it gets the sheet, the bar and this rubric only.
-- Calibrate first: it must reject every PO-rejected sheet (`D:\build\633\ba_house.png`,
-  `D:\build\641\shots\after_01_rts150_standing.png`, `D:\build\assets-r16-detail\evidence\sheets\cars.jpg`). Re-run when
+- Calibrate first: it must reject every PO-rejected sheet (`D:\Contention\work\633\ba_house.png`,
+  `D:\Contention\work\641\shots\after_01_rts150_standing.png`, `D:\Contention\work\assets-r16-detail\evidence\sheets\cars.jpg`). Re-run when
   the rubric or model changes.
 - Order: (1) at least 5 located differences from the target; (2) one yes/no per criterion with a named defect: layout
   and depth tiers, canopy mass, light (key to fill, shadow detail, haze with distance), ground transitions,
@@ -103,7 +103,7 @@ contact). The author answers each with a fix or a measured reason; a verifier re
 ## 8. Fix rounds and logging
 
 Keep the best version; revert a round that is not better; stop after about 4 rounds and report the gap. Log the sheet,
-the checks, the fault list, the judge's answers and later the PO verdict in `D:\build\art-process\log\`. A PO and judge
+the checks, the fault list, the judge's answers and later the PO verdict in `D:\Contention\work\art-process\log\`. A PO and judge
 disagreement becomes a new rubric line here.
 
 ## 9. Dressing checklist (village and town)

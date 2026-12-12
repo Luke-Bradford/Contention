@@ -1,7 +1,7 @@
 # TownEdge captures (#719): the match camera frame, the object-id capture from the same camera, and the game cameras at 40, 90 and 150 m
 # over the same site, through the quiet launcher (#461): off-screen, below-normal priority, one named shot list.
 #
-#   & tools/unreal/run_town_edge.ps1 -Out D:\build\719\r1 [-Camera tools/unreal/town_edge_camera.json] [-Sun 80000] [-SunPitch -36] [-SunYaw -125] [-Ev100 14.2] [-Sky 4.8] [-RigExtra "fog=0.012"]
+#   & tools/unreal/run_town_edge.ps1 -Out D:\Contention\work\719\r1 [-Camera tools/unreal/town_edge_camera.json] [-Sun 80000] [-SunPitch -36] [-SunYaw -125] [-Ev100 14.2] [-Sky 4.8] [-RigExtra "fog=0.012"]
 #
 # Shots: match (6 s), game camera 150 m, 90 m, 40 m over the square (11, 15, 19 s), then the match camera again for the id capture
 # (which the launcher appends: -IdRegister, flat id colours from the same eye).

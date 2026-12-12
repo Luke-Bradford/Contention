@@ -1,7 +1,7 @@
 """Dump what the look-dev street's actors draw, for the rebuild check (street_rebuild_diff.py; #600, #599).
 
 Run headless, in a level that is saved (it opens /Game/Maps/Street and changes nothing):
-  set CONTENTION_STREET_DUMP=D:/build/599/dump_before.json
+  set CONTENTION_STREET_DUMP=D:/Contention/work/599/dump_before.json
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/street_rebuild_dump.py"
 Do it before and after a rebuild, then: python tools/unreal/street_rebuild_diff.py before.json after.json
 Per actor: class, tags, location (sim metres), and per mesh component: the mesh asset path, the mesh's bounds in cm, its triangle

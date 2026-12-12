@@ -3,7 +3,7 @@ clutter and its assembled clusters, and tyre-rut strips, so the yards stop readi
 setup_street_map.py (nothing runs on import); street_fought_plan.py (plain Python, tested) decides where, this file makes
 what is placed.
 
-The meshes are the round-eight kit (D:/build/assets-r8, imported by import_street_assets.py with
+The meshes are the round-eight kit (D:/Contention/work/assets-r8, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their own baked material, at
 /Game/Environment/Street/Assets/<id>/. Every mesh lies on the ground (pivot at its centre, base at z = 0), so a placement is
 a position and a yaw. Soil craters, clutter and ruts stand on the yards' ground (z = 0); the asphalt craters on the sunken

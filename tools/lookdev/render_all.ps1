@@ -5,8 +5,8 @@ param(
     [string]$Res = "1920x1080",
     [string[]]$Moods = @("overcast", "golden", "dusk_fire", "rain", "night"),
     [string[]]$Shots = @("rts", "close"),
-    [string]$Blender = "D:\Tools\blender-5.3.0-windows-x64\blender.exe",
-    [string]$Assets = "D:/Tools/lookdev",
+    [string]$Blender = "D:\Contention\tools\blender-5.3.0-windows-x64\blender.exe",
+    [string]$Assets = "D:/Contention/tools/lookdev",
     [string]$Out = "build/lookdev"
 )
 $ErrorActionPreference = "Stop"

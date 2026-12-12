@@ -1,7 +1,7 @@
 """Split the army vehicles of Codex run 13 into the hull and turret meshes the battle view draws (#628).
 
 Run with Blender 5.x (headless, CPU only, a few minutes):
-    blender -b --factory-startup -P tools/unreal/vehicle_split.py -- --handover D:/build/assets-r13-army --out D:/build/628/army
+    blender -b --factory-startup -P tools/unreal/vehicle_split.py -- --handover D:/Contention/work/assets-r13-army --out D:/Contention/work/628/army
 
 Reads manifest.json of the hand-over and, for every unit, state and LOD, imports the GLB and writes (vehicle_states.py has
 the rule and the names):

@@ -1,7 +1,7 @@
 """The town-edge evidence sheet (#719): concept | game from the match camera, then the 150 m game view, in one picture, plus the
 50% overlay. tools/art/match_report.py writes the blur pair, outlines, tables and the drag-slider pair; this adds the pieces it does not:
 
-    python tools/unreal/town_edge_sheet.py --target D:/build/concept-city/town_edge_sun.png --run D:/build/719/r1 --out D:/build/719/r1
+    python tools/unreal/town_edge_sheet.py --target D:/Contention/work/concept-city/town_edge_sun.png --run D:/Contention/work/719/r1 --out D:/Contention/work/719/r1
 
 --run is the folder run_town_edge.ps1 wrote (town_edge_01_match.png, town_edge_02_game_150m.png ...); writes
 sheet.png (target | match frame, above the 150 m, 90 m and 40 m game views) and overlay.png (target at 50% over the match frame).

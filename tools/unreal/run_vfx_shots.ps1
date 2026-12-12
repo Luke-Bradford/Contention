@@ -2,7 +2,7 @@
 # run) and takes before/after screenshot pairs mid-firefight at the standard framings: each pair is taken half a second
 # apart, first with the effects hidden (`Contention.Vfx 0`, the view as it was before #223), then shown (camera framing
 # is not repeatable between runs, so both come from one run).
-# Usage (from the repo root):  & tools/unreal/run_vfx_shots.ps1 -Out D:\build\223\after [-Staged] [-Rounds 56,75]
+# Usage (from the repo root):  & tools/unreal/run_vfx_shots.ps1 -Out D:\Contention\work\223\after [-Staged] [-Rounds 56,75]
 #   [-Extra "-ContentionOverlay=shots"]
 # Default: the camera follows the fighting (follow on to frame it, off a moment before each pair, so the pair shares one
 # still framing and a moving camera does not smear it). On map 01 the fighting is heaviest at about 55-95 s and again

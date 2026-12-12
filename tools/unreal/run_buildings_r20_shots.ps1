@@ -3,7 +3,7 @@
 # village house through the damage states (Contention.BuildingState <index> <state>: the swap from the model to the ruin
 # kit's states, same footprint). Off screen through ContentionCapture.ps1 (the #461 launcher), battle map, HUD hidden.
 # Usage (PowerShell tool, from the repo root; about 2 min):
-#   & tools/unreal/run_buildings_r20_shots.ps1 -Out D:\build\683\extra
+#   & tools/unreal/run_buildings_r20_shots.ps1 -Out D:\Contention\work\683\extra
 # Shots: farm_150_model, street_model, street_procedural, farm_150_procedural, house1_s0 .. house1_s4 (building index 3 =
 # village_house_1, 40 m, pitch -52, looking north).
 param(

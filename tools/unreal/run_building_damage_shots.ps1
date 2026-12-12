@@ -2,8 +2,8 @@
 # (Contention.BuildingState, look-dev: the drawing is forced, the sim is not touched) at the RTS camera's 150 m framing and
 # at 40 m, plus one shot inside the burst the sim's BuildingDamaged event brings.
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_building_damage_shots.ps1 -Out D:\build\297\after                      # village_house_1 (index 3)
-#   & tools/unreal/run_building_damage_shots.ps1 -Out D:\build\297\church -Building 5 -X 480 -Y 528
+#   & tools/unreal/run_building_damage_shots.ps1 -Out D:\Contention\work\297\after                      # village_house_1 (index 3)
+#   & tools/unreal/run_building_damage_shots.ps1 -Out D:\Contention\work\297\church -Building 5 -X 480 -Y 528
 # Off screen, low priority, 60 fps cap (ContentionCapture.ps1), on the battle map (the change is about the battle), with a
 # fixed 1/60 s step. -Building is the sim's building index (map.json order), -X/-Y its centre in sim metres.
 param(

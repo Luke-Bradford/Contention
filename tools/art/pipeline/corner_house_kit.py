@@ -1,7 +1,7 @@
 """A three-storey plastered brick house with a tiled pitched roof, war-worn (#491, #462 slot `corner_house`).
 
 Run headless in Blender 5.x:
-    blender -b -P tools/art/pipeline/corner_house_kit.py -- --out D:/build/462-assets --place=21,24,90
+    blender -b -P tools/art/pipeline/corner_house_kit.py -- --out D:/Contention/work/462-assets --place=21,24,90
         [--bays 10] [--storeys 3] [--seed 5] [--plaster-loss 0.3] [--roof-loss 0.25] [--wear 0.6]
         [--no-bake] [--preview DIR]
 

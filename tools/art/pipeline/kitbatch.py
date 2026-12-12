@@ -1,8 +1,8 @@
 """Builds a list of kit assets into a staging folder, then publishes the good ones to the shared asset folder.
 
-    python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/build/541/staging
-        [--preview D:/build/541/v1] [--only barrier_a --only yard_wall_b] [--no-bake] [--jobs 2]
-        [--publish D:/build/462-assets]
+    python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/Contention/work/541/staging
+        [--preview D:/Contention/work/541/v1] [--only barrier_a --only yard_wall_b] [--no-bake] [--jobs 2]
+        [--publish D:/Contention/work/462-assets]
 
 The batch file is the record of what stands on the street: each asset's kit, its arguments and its places.
 
@@ -38,7 +38,7 @@ KIT_PATTERN = r"[a-z0-9_]+_kit\.py"
 ARG_PATTERN = r"-{0,2}[A-Za-z0-9_.]+(-[A-Za-z0-9_.]+)*"   # a flag, a word or a number: never a path, never --flag=value
 OWN_ARGS = ("--id", "--out", "--place", "--preview", "--mask-size", "--no-bake", "--cc0", "--hdri")
 MASK_SIZES = (1024, 2048, 4096, 8192)
-DEFAULT_BLENDER = "D:/Tools/blender-5.3.0-windows-x64/blender.exe"
+DEFAULT_BLENDER = "D:/Contention/tools/blender-5.3.0-windows-x64/blender.exe"
 
 
 class BatchError(Exception):

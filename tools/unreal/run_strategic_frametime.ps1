@@ -1,7 +1,7 @@
 # Frame rate of the slice battle seen from a strategic height (#330), with the symbols (Contention.StrategicSymbols 1) and
 # with the tactical icons at every height (0: what the HUD drew before the symbols), -Repeats times each, uncapped, in turn.
 # Usage (PowerShell tool, from the repo root; about 80 s per run):
-#   & tools/unreal/run_strategic_frametime.ps1 -Out D:\build\330\frametime -Repeats 3 -Height 800
+#   & tools/unreal/run_strategic_frametime.ps1 -Out D:\Contention\work\330\frametime -Repeats 3 -Height 800
 # Every run is the same length and the camera is placed at 46 s, so the fps line of "Battle view done" differs only by what
 # the HUD drew. Prints one line per run and the median of each.
 param(

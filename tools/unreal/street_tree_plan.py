@@ -1,7 +1,7 @@
 """Which winter tree stands where on the look-dev street (#573). Plain Python, no Unreal, so the rules have tests
 (test_street_tree_plan.py); street_trees.py turns the plan into instanced meshes, setup_street_map.py supplies the sites.
 
-The kit is the art pipeline's winter trees (D:/build/assets-r5, imported by import_street_assets.py with
+The kit is the art pipeline's winter trees (D:/Contention/work/assets-r5, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json): six variants, three LODs each.
   winter_poplar, winter_poplar_young   narrow upright street trees, old (19.7 m) and young (13.3 m)
   winter_pollard                       a pollarded willow (9.1 m)

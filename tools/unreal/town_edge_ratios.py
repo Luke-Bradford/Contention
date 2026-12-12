@@ -1,6 +1,6 @@
 """Lit-to-shaded ratios of the town-edge target and of a game frame, on the same kinds of surface (#735, lead ruling).
 
-    python tools/unreal/town_edge_ratios.py --game D:/build/735/final/town_edge_01_match.png [--out light_ratios.txt]
+    python tools/unreal/town_edge_ratios.py --game D:/Contention/work/735/final/town_edge_01_match.png [--out light_ratios.txt]
 
 Each surface is a pair of 17 x 17 px patches (1920 x 1080 frame, the match camera) of the SAME surface, one in sun, one in shade; the ratio is the
 median linear luminance of the lit patch over the shaded one. The target's patches were read off its own shadows (square paving under a tree and
@@ -13,7 +13,7 @@ import pathlib
 import numpy as np
 from PIL import Image
 
-TARGET = "D:/build/concept-city/town_edge_sun.png"
+TARGET = "D:/Contention/work/concept-city/town_edge_sun.png"
 HALF = 8
 TOLERANCE = 0.20
 # name: ((lit x, y), (shaded x, y)) per image, in 1920 x 1080 frame pixels

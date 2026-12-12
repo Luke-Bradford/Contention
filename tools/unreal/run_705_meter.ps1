@@ -5,7 +5,7 @@
 # that is how a building's shadow behaves too. Tried and dropped: switching the sun off to read the sky alone (a frozen sky capture
 # is black), and a 10 m x 14 m board (it measured its own share of the sky: ratio 1.75 whatever the sun did).
 # Targets (REVIEW.md section 4): overcast 1.1-1.5 : 1, low sun 2.5-4 : 1.
-# Usage: & tools/unreal/run_705_meter.ps1 -Out D:\build\705\meter [-Variants "overcast sky=3","lowsun"]
+# Usage: & tools/unreal/run_705_meter.ps1 -Out D:\Contention\work\705\meter [-Variants "overcast sky=3","lowsun"]
 param([Parameter(Mandatory = $true)][string]$Out, [string[]]$Extra = @(), [string]$Engine = "D:\UE\5.8",
       [string]$A = "430 485", [string]$B = "452 485", [switch]$Level,
       [string[]]$Variants = @("overcast", "lowsun"))   # each: a Contention.LightRig argument string, e.g. "overcast sky=4 sun=800"

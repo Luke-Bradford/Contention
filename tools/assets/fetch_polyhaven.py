@@ -7,7 +7,7 @@ type, source page, licence and files, so the provenance is auditable.
 
 Downloads honour HTTPS_PROXY (use the home server's throttle proxy, see STATUS.md):
     set HTTPS_PROXY=http://127.0.0.1:3128
-    python tools/assets/fetch_polyhaven.py --out D:/Tools/cc0/polyhaven [--hdris 8] [--dry-run]
+    python tools/assets/fetch_polyhaven.py --out D:/Contention/tools/cc0/polyhaven [--hdris 8] [--dry-run]
 
 The API response and the downloads are untrusted input, handled like tools/assets/fetch_cc0.py:
 - every request, and the final URL after redirects, must be on api.polyhaven.com or dl.polyhaven.org;
@@ -201,7 +201,7 @@ def non_negative(v: str) -> int:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True, help="folder outside the repo, e.g. D:/Tools/cc0/polyhaven")
+    ap.add_argument("--out", required=True, help="folder outside the repo, e.g. D:/Contention/tools/cc0/polyhaven")
     ap.add_argument("--hdris", type=non_negative, default=8)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()

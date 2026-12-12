@@ -1,7 +1,7 @@
 """Read and check the look-dev street's asset manifest (#462): the hand-over from the Blender asset pipeline
 (tools/art/pipeline) to Unreal. Plain Python, no Unreal: import_street_assets.py imports this, and so do its tests.
 
-The manifest is `manifest.json` in the asset folder (default D:/build/462-assets). Version 1:
+The manifest is `manifest.json` in the asset folder (default D:/Contention/work/462-assets). Version 1:
 
   {"version": 1,
    "assets": [

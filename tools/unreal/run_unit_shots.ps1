@@ -3,7 +3,7 @@
 # capped at 60 fps (ContentionCapture.ps1). Copies the screenshots to an output folder as <set>_<nn>_<view>.png with
 # the game logs (<set>.log).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_unit_shots.ps1 -Out D:\build\360\after [-Set lineup|poses|slice|fight|both] [-Extra "-arg"]
+#   & tools/unreal/run_unit_shots.ps1 -Out D:\Contention\work\360\after [-Set lineup|poses|slice|fight|both] [-Extra "-arg"]
 #   (-Extra: more game arguments, one array element each; a local developer tool)
 # -Set lineup (the default; look-dev level): the Contention.LookDev lineup of every model.
 #   1 soldiers ~20 m   2 the first faction's vehicles ~25 m   3 the second faction's vehicles

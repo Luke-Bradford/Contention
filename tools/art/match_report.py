@@ -6,7 +6,7 @@ camera, how far each registered object is from where the target has it. Plain Py
 supplies the pictures.
 
     python tools/art/match_report.py report --target target.png --game game.png --ids ids.png \
-        --register register.json --out D:/build/725/report [--scene-ids ids.json]
+        --register register.json --out D:/Contention/work/725/report [--scene-ids ids.json]
     python tools/art/match_report.py overlay --target target.png --game game.png --out overlay.png [--alpha 0.5]
 
 Inputs of `report`

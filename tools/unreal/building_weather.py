@@ -83,5 +83,5 @@ def write(folder):
 
 if __name__ == "__main__":
     import sys
-    for p in write(sys.argv[1] if len(sys.argv) > 1 else "D:/build/692/tex"):
+    for p in write(sys.argv[1] if len(sys.argv) > 1 else "D:/Contention/work/692/tex"):
         print(p)

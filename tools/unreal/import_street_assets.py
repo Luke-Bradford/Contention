@@ -1,9 +1,9 @@
 """Import the look-dev street's assets from the Blender pipeline's manifest and stand them on the street (#462).
 
 Run headless from the repo root, after setup_street_map.py has built the level:
-  set CONTENTION_STREET_ASSETS=D:/build/462-assets        (the folder with manifest.json; this is the default)
+  set CONTENTION_STREET_ASSETS=D:/Contention/work/462-assets        (the folder with manifest.json; this is the default)
   set CONTENTION_STREET_MANIFEST=manifest_fragment.json   (optional: the manifest's file name in that folder, default
-                                                           manifest.json; a hand-over such as D:/build/assets-r4 is read
+                                                           manifest.json; a hand-over such as D:/Contention/work/assets-r4 is read
                                                            in place, only the assets it lists are touched)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended
       -script="<repo>/tools/unreal/import_street_assets.py"
@@ -65,7 +65,7 @@ import street_building  # noqa: E402  (this folder: the building material and it
 import street_layers  # noqa: E402  (this folder: an asset's layers manifest, its format and checks)
 import street_manifest  # noqa: E402  (this folder: the manifest's format and checks)
 
-SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/build/462-assets")
+SOURCE = os.environ.get("CONTENTION_STREET_ASSETS", "D:/Contention/work/462-assets")
 MANIFEST_FILE = os.environ.get("CONTENTION_STREET_MANIFEST", "manifest.json")
 ASSET_ROOT = "/Game/Environment/Street/Assets"
 MAP_PATH = "/Game/Maps/Street"

@@ -3,8 +3,8 @@
 # SP 132, states at 20 / 53 / 93 / 132; a 155 mm hit is 45 points). Slice scenario, fog off, off screen, below normal priority,
 # 60 fps cap (#461). -FrameTime instead measures the frame rate of the same fight with the cosmetic layer on and off
 # (Contention.DestructionFx 1 / 0), -Repeats times each, uncapped, no shots.
-# Usage: & tools/unreal/run_destruction_b_shots.ps1 -Out D:\build\616\run1 [-Howitzers 2]
-#        & tools/unreal/run_destruction_b_shots.ps1 -Out D:\build\616\ft -FrameTime -Repeats 3
+# Usage: & tools/unreal/run_destruction_b_shots.ps1 -Out D:\Contention\work\616\run1 [-Howitzers 2]
+#        & tools/unreal/run_destruction_b_shots.ps1 -Out D:\Contention\work\616\ft -FrameTime -Repeats 3
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateRange(1, 6)][int]$Howitzers = 4,

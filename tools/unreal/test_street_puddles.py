@@ -9,7 +9,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import street_puddles as pud  # noqa: E402
 
-PACK = "D:/build/assets-r11/puddle_masks"
+PACK = "D:/Contention/work/assets-r11/puddle_masks"
 YARDS = [(-75.0, -55.0, -9.5, 175.0), (9.0, -55.0, 85.0, 175.0)]
 KEEP = [(-60.0, 60.0, -20.0, 80.0)]
 DAMAGE = [(-22.0, 64.0, 14.0, 0.45), (19.0, 36.0, 10.0, 0.5)]

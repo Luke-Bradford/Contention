@@ -2,8 +2,8 @@
 an overcast sky, rendered from the gameplay (RTS) camera and from street level.
 
 Run inside Blender 5.x:
-    blender -b -P tools/art/buildings/street_scene.py -- --spec D:/Tools/gen/facades/panel9_layout.json
-        --texture D:/Tools/gen/facades/panel9_a.png --cc0 D:/Tools/cc0 --out build/art/street [--samples 96]
+    blender -b -P tools/art/buildings/street_scene.py -- --spec D:/Contention/tools/gen/facades/panel9_layout.json
+        --texture D:/Contention/tools/gen/facades/panel9_a.png --cc0 D:/Contention/tools/cc0 --out build/art/street [--samples 96]
 
 Uses ambientCG materials (<cc0>/ambientcg) and Poly Haven models and skies (<cc0>/polyhaven), fetched by
 tools/assets/fetch_cc0.py and fetch_polyhaven.py. Outputs street_rts.png and street_ground.png.

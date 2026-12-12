@@ -261,7 +261,7 @@ corrugated fibre-cement); no two neighbours the same colour.
 
 ## 7. Sources
 Free and self-made only (ADR-0010 addendum). **No Fab or Megascans** until #39's licence check is done.
-- **Already local** (`local: true` in the JSON; `D:\Tools\cc0`, `CONTENTION_CC0`): ambientCG textures for
+- **Already local** (`local: true` in the JSON; `D:\Contention\tools\cc0`, `CONTENTION_CC0`): ambientCG textures for
   brick, plaster, roof tiles, rock, ground, gravel, asphalt, paving, concrete, metal and wood; Poly Haven
   models for power poles and wires, street lamps, gutters, roller shutters, barrels, tyres, wheel rims,
   crates, gas bottles, bins, utility boxes, an air-con unit, a security light, a manhole cover, a

@@ -4,7 +4,7 @@
 # and the collapse toasts all come from the sim's own state. Views at 40 m and 150 m before, then a run of shots over the
 # collapse. Slice scenario, fog off, off screen, below normal priority, 60 fps cap (ContentionCapture.ps1, #461).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_building_collapse_shots.ps1 -Out D:\build\297\collapse [-Howitzers 6]
+#   & tools/unreal/run_building_collapse_shots.ps1 -Out D:\Contention\work\297\collapse [-Howitzers 6]
 # The game log (<Name>.log in -Out) has one "Building N reached state S with an own garrison" line per collapse and the
 # "Orders: squads ... garrison" line.
 param(

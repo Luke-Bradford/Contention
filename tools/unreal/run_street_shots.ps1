@@ -1,7 +1,7 @@
 # The look-dev street's shots (#462), and the reference-compare loop's inputs: each run takes the same three views of
 # /Game/Maps/Street (setup_street_map.py) and measures the grade of the first against the concept frame.
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_street_shots.ps1 -Out D:\build\462\shell [-Ref D:\Tools\refs\2026-12-07_codex_street_rts.png]
+#   & tools/unreal/run_street_shots.ps1 -Out D:\Contention\work\462\shell [-Ref D:\Contention\tools\refs\2026-12-07_codex_street_rts.png]
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1). Views (scene only, no HUD):
 #   1 concept   the concept frame's own camera, as near as the RTS camera gets: 26 m up, looking north up the street at
 #               -11 degrees from far enough back that the nine-storey block stands whole with sky above it, as in the
@@ -11,10 +11,10 @@
 # Then tools/unreal/grade_compare.py prints the per-zone table for view 1 against -Ref and writes, for each view,
 # <view>_vs_concept.png (concept left, game right) for the visible-gap review; grade.json keeps the numbers.
 # Exit code: 0 when view 1's grade is within tolerance in every zone, 1 when the table marks a metric OFF.
-# The concept image is not in git (D:\Tools\refs, generated on the PO's account): without it the shots are still taken.
+# The concept image is not in git (D:\Contention\tools\refs, generated on the PO's account): without it the shots are still taken.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$Ref = "D:\Tools\refs\2026-12-07_codex_street_rts.png",
+    [string]$Ref = "D:\Contention\tools\refs\2026-12-07_codex_street_rts.png",
     [string[]]$Extra = @(),
     [string]$Engine = "D:\UE\5.8"
 )

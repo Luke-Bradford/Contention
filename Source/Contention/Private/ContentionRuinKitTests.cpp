@@ -11,7 +11,7 @@
 // Run: UnrealEditor-Cmd.exe Contention.uproject -ExecCmds="Automation RunTests Contention.RuinKit;Quit" -unattended -nullrhi
 // -nosplash -log
 // The ruin kit's plan (#633): coverage of the footprint, per-face states, determinism, and that every id it names is in the
-// kit's manifest (the run's manifest.json, read from CONTENTION_RUIN_KIT or D:/build/assets-r14-ruins-b; skipped when the
+// kit's manifest (the run's manifest.json, read from CONTENTION_RUIN_KIT or D:/Contention/work/assets-r14-ruins-b; skipped when the
 // file is not there).
 
 using namespace ContentionBuildingMesh;
@@ -272,7 +272,7 @@ bool FContentionRuinManifestTest::RunTest(const FString&)
 	FString Dir = FPlatformMisc::GetEnvironmentVariable(TEXT("CONTENTION_RUIN_KIT"));
 	if (Dir.IsEmpty())
 	{
-		Dir = TEXT("D:/build/assets-r14-ruins-b");
+		Dir = TEXT("D:/Contention/work/assets-r14-ruins-b");
 	}
 	FString Text;
 	if (!FFileHelper::LoadFileToString(Text, *(Dir / TEXT("manifest.json"))))

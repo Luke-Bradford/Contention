@@ -9,7 +9,7 @@
 #   proof_<nn>_<label>_off.png (effects hidden, `Contention.Vfx 0`), proof_<nn>_<label>_on.png (shown), both 0.25 s apart in the same framing
 #   (framing is not repeatable between runs), then <frames> consecutive frames with effects shown into <label>/.
 # Framings: ref100 (100 m up, 45 degrees), rts150 (150 m, 48 degrees). The camera looks at -Look (sim x y yaw).
-# Usage (from the repo root, PowerShell):  & tools/unreal/run_vfx_proof.ps1 -Out D:\build\341\proof [-Shots ...]
+# Usage (from the repo root, PowerShell):  & tools/unreal/run_vfx_proof.ps1 -Out D:\Contention\work\341\proof [-Shots ...]
 # The run uses a fixed 1/60 s time step, so a burst's frames are 1/60 s of game time apart however slowly each PNG is
 # written (unfixed, a frame being saved took about 0.2 s of game time). Measure the frame rate in a normal run instead
 # (-Measure: real time step; give it -Shots with 0 frames): the fps of a fixed-step run includes the PNG writing.

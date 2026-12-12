@@ -2,7 +2,7 @@
 
 Run headless from the repo root, in the background (an import of 837 files takes well over two minutes: a tool timeout
 would kill the editor, review-lessons 21):
-  set CONTENTION_RUIN_KIT=D:/build/assets-r14-ruins-b          (the folder with manifest.json; this is the default)
+  set CONTENTION_RUIN_KIT=D:/Contention/work/assets-r14-ruins-b          (the folder with manifest.json; this is the default)
   set CONTENTION_RUIN_ONLY=brick_wall_4m                       (optional: only ids containing this text; look-dev)
   set CONTENTION_RUIN_FORCE=1                                  (optional: import meshes that already exist again)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/setup_ruins.py"
@@ -16,7 +16,7 @@ Writes under /Game/Environment/Ruins/ (Content/ lives in Perforce, never git):
   Materials/M_Ruin_<family>_Dust   translucent, opacity from vertex alpha, same atlas.
   Decals/M_RuinDecal_<id>  deferred decal materials for the five decal sets (RGB base colour, mask as opacity, the
                            pock stamps with their normal map); scalar parameter Opacity.
-The GLBs are first rewritten without their embedded images (ruin_kit.strip_glb) into D:/build/633/glb, so the importer makes
+The GLBs are first rewritten without their embedded images (ruin_kit.strip_glb) into D:/Contention/work/633/glb, so the importer makes
 no textures of its own. A mesh whose imported size differs from the manifest's by more than 5% (axes compared sorted:
 the importer may turn the file's axes) stops the run.
 """
@@ -29,10 +29,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402  (this folder)
 import ruin_kit  # noqa: E402  (this folder: pure rules and tests)
 
-SOURCE = os.environ.get("CONTENTION_RUIN_KIT", "D:/build/assets-r14-ruins-b")
+SOURCE = os.environ.get("CONTENTION_RUIN_KIT", "D:/Contention/work/assets-r14-ruins-b")
 ONLY = os.environ.get("CONTENTION_RUIN_ONLY", "")
 FORCE = os.environ.get("CONTENTION_RUIN_FORCE", "0") == "1"
-STAGE = "D:/build/633/glb"
+STAGE = "D:/Contention/work/633/glb"
 ROOT = "/Game/Environment/Ruins"
 SIZE_TOLERANCE = 0.05
 DUST_OPACITY = 0.5   # multiplier on the dust skirt's vertex alpha

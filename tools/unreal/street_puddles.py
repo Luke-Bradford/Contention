@@ -1,5 +1,5 @@
 """The look-dev street's puddles (#606, stamps of art round 11): eight irregular puddle stamps (a coverage map and a depth map
-each, D:/build/assets-r11/puddle_masks) placed in low spots and drawn into two mask textures that the road and yard-ground
+each, D:/Contention/work/assets-r11/puddle_masks) placed in low spots and drawn into two mask textures that the road and yard-ground
 materials read by world position. Replaces the long regular strips the road's gutter band drew. Plain Python, no Unreal, so
 the rules have tests (test_street_puddles.py); street_ground.py puts the textures on the materials.
 

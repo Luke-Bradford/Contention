@@ -35,7 +35,7 @@
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Used in Invoke-Step scriptblocks')]
 [CmdletBinding()]
 param(
-    [string]$P4Root = 'D:\p4root',
+    [string]$P4Root = 'D:\Contention\perforce',
     [string]$P4d = 'C:\Program Files\Perforce\Server\p4d.exe',
     [string]$RepoPath = 'D:\Repos\Contention',
     [string]$Git = 'C:\Program Files\Git\cmd\git.exe',

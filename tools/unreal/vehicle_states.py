@@ -1,4 +1,4 @@
-"""The army vehicle models of Codex run 13 (D:/build/assets-r13-army, #628) as the battle view uses them: plain Python,
+"""The army vehicle models of Codex run 13 (D:/Contention/work/assets-r13-army, #628) as the battle view uses them: plain Python,
 no Blender and no Unreal, so vehicle_split.py (Blender), setup_vehicles_r13.py (Unreal) and the tests share one rule.
 
 The hand-over has, per unit (data/units.csv id), three states of one GLB node tree each (root > hull > turret_pivot >

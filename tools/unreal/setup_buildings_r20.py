@@ -2,7 +2,7 @@
 
 Run headless from the repo root, in the background (it imports 11 meshes with three LODs and 35 textures; a tool timeout
 would kill the editor, review-lessons 21):
-  set CONTENTION_BUILDINGS_R20=D:/build/assets-r20-map01-buildings   (the folder with manifest.json; this is the default)
+  set CONTENTION_BUILDINGS_R20=D:/Contention/work/assets-r20-map01-buildings   (the folder with manifest.json; this is the default)
   set CONTENTION_BUILDINGS_FORCE=1     (optional: import meshes and textures that already exist again)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/setup_buildings_r20.py"
 
@@ -15,7 +15,7 @@ that exist (FORCE re-imports them in place) and rebuilds the master material and
   Materials/M_Building    the opaque master (UNREAL.md "Master material": shared base x vertex tint, dirt, moss, repairs,
                           Wetness); parameters BC, N, ORM, Ageing, Tint, Wetness
   Materials/MI_B_<id>_<set>  one instance per building and shared set, set on the mesh slot of that set's name
-The GLBs are first rewritten without their texture references (ruin_kit.strip_glb) into CONTENTION_BUILDINGS_STAGE (default D:/build/683/glb), so the importer
+The GLBs are first rewritten without their texture references (ruin_kit.strip_glb) into CONTENTION_BUILDINGS_STAGE (default D:/Contention/work/683/glb), so the importer
 makes no textures or materials of its own. A mesh whose imported size differs from the file's by more than 5 cm (axes
 compared sorted) stops the run.
 """
@@ -30,9 +30,9 @@ import building_r20  # noqa: E402  (this folder: pure rules and tests)
 import level_rig  # noqa: E402  (this folder)
 import ruin_kit  # noqa: E402  (this folder: strip_glb)
 
-SOURCE = os.environ.get("CONTENTION_BUILDINGS_R20", "D:/build/assets-r20-map01-buildings")
+SOURCE = os.environ.get("CONTENTION_BUILDINGS_R20", "D:/Contention/work/assets-r20-map01-buildings")
 FORCE = os.environ.get("CONTENTION_BUILDINGS_FORCE", "0") == "1"
-STAGE = os.environ.get("CONTENTION_BUILDINGS_STAGE", "D:/build/683/glb")   # the image-free GLB copies
+STAGE = os.environ.get("CONTENTION_BUILDINGS_STAGE", "D:/Contention/work/683/glb")   # the image-free GLB copies
 ROOT = "/Game/Environment/Buildings"
 DIRT_COLOUR = (0.11, 0.10, 0.085)    # #695: rain streaks must be darker than a pale render (UNREAL.md's (0.46, 0.37, 0.30) matched its colour)
 MOSS_COLOUR = (0.047, 0.070, 0.025)
@@ -41,13 +41,13 @@ WET_DARKEN, WET_ROUGHNESS = 0.18, 0.33
 # #692: roofs read as blur when the ageing mask (one 2K UV1 island per roof) carries their stains. On the roof sets the master swaps
 # it, by RoofDetail, for building_weather.py's tiling weathering in world XY (WeatherTile, one repeat every
 # building_r20.WEATHER_REPEAT_M metres), and ClayTile's tile courses get one tone per tile (TileTone on UV0, ToneAmount).
-WEATHER_DIR = os.environ.get("CONTENTION_BUILDINGS_WEATHER", "D:/build/692/tex")   # python building_weather.py <dir> writes them
+WEATHER_DIR = os.environ.get("CONTENTION_BUILDINGS_WEATHER", "D:/Contention/work/692/tex")   # python building_weather.py <dir> writes them
 ROOF_DETAIL = {"ClayTile": (0.8, 1.0), "ProfileSheet": (0.5, 0.0)}   # set -> (RoofDetail, ToneAmount)
 ROOF_DARKEN, ROOF_MOSS_GAIN, TONE_LOW, TONE_SPAN, GRAIN_LOW, GRAIN_SPAN = 0.38, 0.65, 0.68, 0.6, 0.88, 0.24
 
 # #695: building_age.py writes, per building, <id>_Ageing.png (R dirt, G moss, B repairs) and <id>_Ageing2.png (R coat off, G faded, B soot)
 # from the building's own geometry into the GLB's UV1 charts; they are imported as T_B_<id>_Age and T_B_<id>_Age2.
-AGE_DIR = os.environ.get("CONTENTION_BUILDINGS_AGE", "D:/build/695/masks")
+AGE_DIR = os.environ.get("CONTENTION_BUILDINGS_AGE", "D:/Contention/work/695/masks")
 FORCE_AGE = os.environ.get("CONTENTION_BUILDINGS_FORCE_AGE", "0") == "1"
 BRICK_COLOUR = (0.13, 0.075, 0.055)    # what shows where the render has come off (linear)
 SOOT_COLOUR = (0.012, 0.011, 0.010)

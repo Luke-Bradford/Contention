@@ -2,7 +2,7 @@
 tools/unreal/setup_dressing.py to import (CLAUDE.md rule 5: assets made by script, never committed).
 
 Run with Blender 5.x (headless, ~1-2 min):
-    blender -b -P tools/unreal/dressing_meshes.py -- --out Saved/Dressing [--cc0 D:/Tools/cc0]
+    blender -b -P tools/unreal/dressing_meshes.py -- --out Saved/Dressing [--cc0 D:/Contention/tools/cc0]
 
 Everything is self-made (ADR-0010 addendum) except the Poly Haven props (CC0, from <cc0>/polyhaven/models, fetched by
 tools/assets/fetch_polyhaven.py). Same seed, same meshes. Each mesh stands on its origin (z = 0 is the ground), +Z up,
@@ -666,7 +666,7 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--cc0", default="D:/Tools/cc0")
+    ap.add_argument("--cc0", default="D:/Contention/tools/cc0")
     ap.add_argument("--only", choices=["hedge", "gravestone"], help="export just this family (a re-run of one family, #665)")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out).resolve()

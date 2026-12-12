@@ -1,7 +1,7 @@
 # Art pipeline audit, 2026-12-11 (read-only)
 
 Scope: what the code does today, and what the frames show. Repo `d:/Repos/Contention` at `main` c2f62a1, plus the
-uncommitted #705 worktree `d:/Repos/Contention/.claude/worktrees/unreal-705`. **The `D:/build/705/after` frames come from that
+uncommitted #705 worktree `d:/Repos/Contention/.claude/worktrees/unreal-705`. **The `D:/Contention/work/705/after` frames come from that
 worktree, not from main.** Its light rig (`ContentionLightRig.cpp`), layered master (`setup_material_705.py`) and kit additions
 (`building_kit_705.py`) are untracked files and are not on `main`. "WT:" below marks a path in that worktree.
 Unmarked `tools/...` and `Source/...` paths are on main.
@@ -36,7 +36,7 @@ Unmarked `tools/...` and `Source/...` paths are on main.
 - Both rigs force neutral film (saturation, contrast and gain 1, bloom 0.1, vignette 0; `:216-222`). They set Lumen scene
   detail, quality and final gather to 1, view distance 400 m, trace distance 150 m (`:224-231`).
 - Exposure is pinned as histogram with min = max (`:132-139`).
-- Grey cards were measured (`D:/build/705/meter.txt`): overcast open/blocked ratio **1.48**, low sun **3.04**. This is the
+- Grey cards were measured (`D:/Contention/work/705/meter.txt`): overcast open/blocked ratio **1.48**, low sun **3.04**. This is the
   first light measurement in the project.
 - The overcast values are not physical: a 1,500 lux sun, 45× sky luminance and an orange-tinted sky light were tuned until the
   card ratio fit. The skill's `references/unreal.md:9-15` asks for 10-20k lux behind overcast and EV 12-13.
@@ -53,7 +53,7 @@ Unmarked `tools/...` and `Source/...` paths are on main.
 
 - **Representation.** No Landscape. `ContentionMapView.cpp:225-228` builds a `UProceduralMeshComponent` per 64×64-cell chunk
   from the sim grid. Cells are 2 m (`simcore/include/simcore/grid.h:28`): 512×512 cells, 64 chunks plus a skirt, 658,952 tris
-  (log `D:/build/705/after/s705.log`).
+  (log `D:/Contention/work/705/after/s705.log`).
 - **Relief.** Relief is the sim's height plus 0.34×(45 m noise) + 0.16×(13 m noise), at most about 0.5 m
   (`ContentionTerrainMesh.cpp:123-126`). It is zeroed on road, urban and water cells (`:128-133`), so villages and roads are
   dead flat. There is no micro-relief (ruts, kerbs, ditches) in the geometry.
@@ -94,7 +94,7 @@ Unmarked `tools/...` and `Source/...` paths are on main.
   `ContentionMapView.cpp:671-709` places only ruin decals.
 
 **Texture sets**
-- Run 20 (`D:/build/assets-r20-map01-buildings/source/textures.py`):
+- Run 20 (`D:/Contention/work/assets-r20-map01-buildings/source/textures.py`):
   - **512²** for LimeRender, CastMineral, TimberBoard, PaintedJoinery, ProfileSheet and Glazing; **1024²** for ClayTile and
     FiredBrick. Each set repeats every 0.68-1.8 m (`:23-32`).
   - Colour is "normalized": `target + (rgb - mean) * strength` (`:57-59`). The strength for lime is **0.22**, which keeps 22%
@@ -102,10 +102,10 @@ Unmarked `tools/...` and `Source/...` paths are on main.
   - Roughness for lime is compressed to 0.77 ± 0.06 (`:137-139`).
   - AO is derived from height and packed in ORM.R (`:210`). Normal is derived from height at 18-34 mm depth.
   - ProfileSheet metallic is **0.56** (`:156`).
-- Run 21 (WT #705 only; `D:/build/assets-r21-materials/build_sets.py`): 2048² sets over 4 m = 512 px/m (`:471`).
+- Run 21 (WT #705 only; `D:/Contention/work/assets-r21-materials/build_sets.py`): 2048² sets over 4 m = 512 px/m (`:471`).
   - Built from Gaussian random fields plus source photos (`lime()` `:137-190`). Lime relief range is 5 mm.
   - **Broad luminance is removed at 0.49 m** (`:449-452`), so no variation wider than about half a metre survives in base colour.
-  - Lime BC luma p5/p95 is 174/197, roughness p5/p95 0.62/0.81 (`D:/build/705/source_sets.txt`).
+  - Lime BC luma p5/p95 is 174/197, roughness p5/p95 0.62/0.81 (`D:/Contention/work/705/source_sets.txt`).
 
 **Weathering**
 - `tools/unreal/building_age.py` bakes masks into the run's UV1 atlas: a 6×4 grid of **340×508 px** cells, one per wall or
@@ -135,7 +135,7 @@ Unmarked `tools/...` and `Source/...` paths are on main.
 
 ## 4. Building geometry (Blender-side generator, run 20)
 
-`D:/build/assets-r20-map01-buildings/source/` (`buildings.py`, 1,176 lines; `model.py`; `glb.py`). The meshes are written
+`D:/Contention/work/assets-r20-map01-buildings/source/` (`buildings.py`, 1,176 lines; `model.py`; `glb.py`). The meshes are written
 straight to glTF by a custom writer, not by the Blender exporter.
 
 - **No bevels.** Every solid is a `prism` or `block` from raw faces (`model.py:240-266`).
@@ -161,7 +161,7 @@ straight to glTF by a custom writer, not by the Blender exporter.
 
 ## 5. Vehicles and soldiers
 
-**Vehicles** (`D:/build/assets-r13-army/source/materials.py`)
+**Vehicles** (`D:/Contention/work/assets-r13-army/source/materials.py`)
 - All paint, wear and camo are numpy noise: bicubic-upscaled random grids (`:30-34`).
 - EDP camo is **nearest-neighbour** 22×17 and 11×9 grids (`:128`), which gives blocky pixel camo.
 - Roughness is 0.63 + chalk × 0.16 + dirt × 0.08 - oil × 0.23 (`:65`).
@@ -178,7 +178,7 @@ straight to glTF by a custom writer, not by the Blender exporter.
 - An **unlit, translucent side-colour overlay** fades in from 40 m to 110 m. It is 50% body opacity plus a 50% top cap and
   fresnel, emissive and divided by eye adaptation (`:180-238`).
 
-**Why they look pale and flat in `D:/build/659/b20`** (inferred, partly measured)
+**Why they look pale and flat in `D:/Contention/work/659/b20`** (inferred, partly measured)
 - The frames are shot on the look-dev pad. Its albedo is 0.10 (`setup_lookdev_map.py:32-34`) under **histogram auto exposure**:
   the comment there says "the exposure is automatic, so the ground sets how bright a model on it is shown".
 - The pad renders at sRGB about 125, where 0.10 albedo at correct exposure would be about 89, so the frame is lifted.
@@ -260,7 +260,7 @@ straight to glTF by a custom writer, not by the Blender exporter.
   frames "never show the same things" (`:11-13`).
 - The house-bench judge scores against anchors. The 10-point anchor `score10_photo.jpg` is a sunny spring drone view of a
   different village, from a low oblique, in a different season and light (`BENCH.md` "comparable house at comparable view").
-- `D:/build/art-process/bars/` is **empty**: no PO-accepted bar exists.
+- `D:/Contention/work/art-process/bars/` is **empty**: no PO-accepted bar exists.
 - **No comparison anywhere is same subject, same camera and same light as a reference.** The only calibrated measurement is
   the #705 grey-card ratio.
 
@@ -290,7 +290,7 @@ straight to glTF by a custom writer, not by the Blender exporter.
 10. The distance is empty: the skirt to 6 km shows flat field, and the low-sun fog values are never applied
     (`ContentionLookPreset.cpp:102-109`). The oblique and horizon views show no depth layering. *Confirmed in code; visual inferred from frames.*
 11. Nothing is judged against a same-subject, same-camera, same-light photo. The bars folder is empty, and the pairs are
-    before/after (`D:/build/705/pairs`). The loop cannot measure the gap it is trying to close. *Confirmed.*
+    before/after (`D:/Contention/work/705/pairs`). The loop cannot measure the gap it is trying to close. *Confirmed.*
 12. Building weathering, r21 relief, terrain rows and vehicle paint are all procedural noise (`building_weather.py:11`,
     `build_sets.py:137-190`, `materials.py:30-66`), against the skill's own rule. The surfaces lack the specific structure of
     real materials. *Confirmed in code.*

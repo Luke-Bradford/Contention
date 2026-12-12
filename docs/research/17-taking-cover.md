@@ -107,7 +107,7 @@ the player sees; no new numbers). C1: the walk to a cover cell visits no feature
 C1 but only for features that rank the target (more code, same result in every case found). Chosen: **G2
 + C1**.
 
-**Prototype.** A scratch copy of simcore (`D:\Tools\scratch\design-219`, env switches `C1`, `G2`; the
+**Prototype.** A scratch copy of simcore (`D:\Contention\tools\scratch\design-219`, env switches `C1`, `G2`; the
 zones as rectangles, aiming at the rectangle's nearest point rather than the nearest cell centre, at most
 1 m apart).
 

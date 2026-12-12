@@ -1,8 +1,8 @@
 """Build a precast panel apartment block from a facade spec and its painted texture (#52, ADR-0010 hybrid).
 
 Run inside Blender 5.x:
-    blender -b -P tools/art/buildings/panel_block.py -- --spec D:/Tools/gen/facades/panel9_layout.json
-        --texture D:/Tools/gen/facades/panel9_a.png --out build/art/buildings [--sections 2] [--state ruined]
+    blender -b -P tools/art/buildings/panel_block.py -- --spec D:/Contention/tools/gen/facades/panel9_layout.json
+        --texture D:/Contention/tools/gen/facades/panel9_a.png --out build/art/buildings [--sections 2] [--state ruined]
         [--seed 3] [--preview]
 
 The facade spec (tools/art/facade_spec.py) fixes every panel, opening and joint in metres. The geometry is

@@ -4,9 +4,9 @@ span down on the ground. Run from setup_street_map.py after the trees, the debri
 (nothing runs on import); street_roadside_plan.py (plain Python, tested) decides what stands where, this file makes it and
 checks it against what the level already holds.
 
-The meshes are the round-nine pack (D:/build/assets-r9, imported by import_street_assets.py with
+The meshes are the round-nine pack (D:/Contention/work/assets-r9, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json) and the spans generated for the pairs of poles that are not both upright
-(manifest_543.json in the copy of the pack at D:/build/543/pack, with the kit's make_span.py), three LODs each, with their own
+(manifest_543.json in the copy of the pack at D:/Contention/work/543/pack, with the kit's make_span.py), three LODs each, with their own
 baked material, at /Game/Environment/Street/Assets/<id>/. Cars face +X, every base is on the grade, so a placement is a position
 and a yaw; the ground's height (road, pavement, yard) is the caller's ground_z(x, y).
 
@@ -61,7 +61,7 @@ def scorch_material():
     textures = {k: unreal.load_asset(f"{folder}/T_{SCORCH}_{k}") for k in ("base_color", "normal", "orm")}
     missing = [k for k, t in textures.items() if t is None]
     if missing:
-        raise SystemExit(f"{folder} has no texture for {', '.join(missing)}: import D:/build/assets-r10 first")
+        raise SystemExit(f"{folder} has no texture for {', '.join(missing)}: import D:/Contention/work/assets-r10 first")
     mel = unreal.MaterialEditingLibrary
     name = SCORCH_MATERIAL.rsplit("/", 1)[1]
     if eal.does_asset_exist(SCORCH_MATERIAL):

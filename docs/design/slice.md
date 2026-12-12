@@ -424,7 +424,7 @@ readable. The next change to the race is the AI riding to the stage line (#401: 
 `transport.md` §12), then recon optics (#423) and engineers (#448/#449). **Re-measure (#336 stays open)**
 after #401 and #423, 600 seeds; if ADC is still below 40 %, the first lever is the line-squad count.
 (Done: §9.6.)
-Scratch recipe: `D:\Tools\scratch\design-336\` (`race.py` wins and race, `order.py` first points,
+Scratch recipe: `D:\Contention\tools\scratch\design-336\` (`race.py` wins and race, `order.py` first points,
 `share.py` bound 3, `gen.py` / `sweep.py` variants, `swap.py` in `design-327`).
 
 ### 9.6 Re-measure with transport, optics, engineers and damage by facing built (#336), main `b1656bc`
@@ -499,7 +499,7 @@ vehicle boxes 160 m off the road axis, to opposite sides, leaves no MBT dead by 
 **not applied here**: #492 (`M5 Slice`) decides it on 600 seeds. (Done: §9.7. On seeds 1–300 of the same
 main that 160 m placement gave ADC only 31 %; the 40 was a lucky first hundred.)
 
-Scratch recipe: `D:\Tools\scratch\design-482\` (`tr.py` wins, rides, ends; `mbt.py` vehicle deaths by time;
+Scratch recipe: `D:\Contention\tools\scratch\design-482\` (`tr.py` wins, rides, ends; `mbt.py` vehicle deaths by time;
 `early.py` losses by 120 s; `gen.py` variants; `race.py`, `share.py`, `order.py` from `design-336`).
 
 ### 9.7 The vehicle boxes leave the road (#492), main `f1f1bcc`
@@ -688,7 +688,7 @@ the data content hash; `docs/determinism-runs.md`, both at seed 1 on main `7d8dd
 prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`). T-SLICE-1 … 3 and the rest of the sim's
 tests pass unchanged on the new data (§10).
 
-Scratch recipe: `D:\Tools\scratch\design-492\` (`soak.py NAME SEEDS idx:x,y …` builds a placement, runs it
+Scratch recipe: `D:\Contention\tools\scratch\design-492\` (`soak.py NAME SEEDS idx:x,y …` builds a placement, runs it
 and prints `summ.py`'s table; `sweep1.py` … `sweep3.py` the rows above; `early.py` who kills whom and where
 by 120 s; `trace.py` kills and vehicle positions per seed; `geom.py` first targets, stage points and ride
 pairings of a scenario file; `old_29c9660\` and `old_f1f1bcc\` the earlier mains' runs; `build\simcli.exe` = main `7d8dda0` with the `VSTAT=1` kill and position log,
@@ -846,7 +846,7 @@ standing question from §9.5 stays open in a new form: the slice is balanced by 
 brings, not by anything ADC's dearer units do, so a change to the village race (the AI's staging, a
 second map) needs this measured again on at least 1,200 seeds.
 
-Scratch recipe: `D:\Tools\scratch\design-506\` (`soak.py NAME SEEDS [edit …]` builds a data variant
+Scratch recipe: `D:\Contention\tools\scratch\design-506\` (`soak.py NAME SEEDS [edit …]` builds a data variant
 (`j=` a JSON value, `drop=` / `add=` / `u=` a force, `n:x,y` a move), runs it and stores `runs_*.json`;
 `sweep1.py` … `sweep3.py` the rows above; `open.py` the opening bounds per variant; `crew.py` crew
 figures; `sq.py` where a squad goes and who takes which point; `riders.py` who rides; `summ.py` in
@@ -1059,7 +1059,7 @@ way, half go straight). On map 01 that keeps ADC's (237, 187) and EDP's (655, 91
 and (493, 755). It changes the draw for every plan in every battle, so it needs its own measurement on at
 least 1,200 seeds; the lead files it.
 
-Scratch recipe: `D:\Tools\scratch\design-539\` (`soak.py NAME a-b [edit …]` with `TAG` = `main`
+Scratch recipe: `D:\Contention\tools\scratch\design-539\` (`soak.py NAME a-b [edit …]` with `TAG` = `main`
 (`04e62e6`), `p540` (the #98 build), `m161` (`8e51610`), `abd` (`abd91c0`) or `abdF` (`abd91c0` with the flank-draw rule;
 `FLANKRULE=0` turns it off, `FLANKLOG=1` prints each draw): §9.8's edits plus `g=` a hedge opening and
 `t=` a track gateway; 16 processes at below-normal priority; `figs.py` every table above; `xtab.py` and

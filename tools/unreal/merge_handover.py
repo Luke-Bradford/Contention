@@ -1,11 +1,11 @@
 """Merge two art hand-overs into one folder the street importer can read (#628).
 
-Codex run 12-civ delivered the civilian fleet (D:/build/assets-r12-civ) and run 12-civ-b drop-in replacements with the
-same asset ids (D:/build/assets-r12-civ-b). import_street_assets.py reads one manifest in one folder (every path
+Codex run 12-civ delivered the civilian fleet (D:/Contention/work/assets-r12-civ) and run 12-civ-b drop-in replacements with the
+same asset ids (D:/Contention/work/assets-r12-civ-b). import_street_assets.py reads one manifest in one folder (every path
 inside it, street_manifest.py), so the two are merged first:
 
-  python tools/unreal/merge_handover.py --out D:/build/628/civ  D:/build/assets-r12-civ/manifest_fragment.json
-         D:/build/assets-r12-civ-b/manifest_fragment.json
+  python tools/unreal/merge_handover.py --out D:/Contention/work/628/civ  D:/Contention/work/assets-r12-civ/manifest_fragment.json
+         D:/Contention/work/assets-r12-civ-b/manifest_fragment.json
 
 Later manifests win by asset id (a replacement keeps its place in the list); an id that appears twice in one manifest is
 an error. The files are hard-linked into --out under their manifest paths (copied when the folders are on different

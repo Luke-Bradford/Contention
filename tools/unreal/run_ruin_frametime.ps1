@@ -1,7 +1,7 @@
 # Frame rate at the RTS 150 m camera over the village with its buildings ruined (#633): the ruin kit against the procedural
 # ruin (Contention.RuinKit 0) and against undamaged buildings, in turn, -Repeats times each, uncapped.
 # Usage (PowerShell tool, from the repo root; about 100 s per run):
-#   & tools/unreal/run_ruin_frametime.ps1 -Out D:\build\633\frametime -Repeats 3
+#   & tools/unreal/run_ruin_frametime.ps1 -Out D:\Contention\work\633\frametime -Repeats 3
 # Every run is the same length: the camera is placed at 46 s, the buildings of the village are put in states 2 to 4 at 50 s
 # (Contention.BuildingState: look-dev, the sim is not touched), and the fps line of "Battle view done" covers the whole run, so
 # the three configurations differ only in what the buildings are drawn as. Prints one line per run and the median of each.

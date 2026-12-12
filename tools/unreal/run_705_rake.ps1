@@ -1,7 +1,7 @@
 # Raking-light sweep of one wall (village_house_2's east face) and one roof slope (its east slope) for #705: the low-sun rig with the sun
 # at 8 degrees (wall) or 14 degrees (roof) from the north then from the south, i.e. along the surface, so relief throws shadow;
 # then the same raking light with Nanite tessellation off (r.Nanite.Tessellation 0), so the displacement's share is visible.
-# Shots: wall_n, wall_s, wall_notess, roof_n, roof_s, roof_notess. Usage: & tools/unreal/run_705_rake.ps1 -Out D:\build\705\rake
+# Shots: wall_n, wall_s, wall_notess, roof_n, roof_s, roof_notess. Usage: & tools/unreal/run_705_rake.ps1 -Out D:\Contention\work\705\rake
 param([Parameter(Mandatory = $true)][string]$Out, [string[]]$Extra = @(), [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"

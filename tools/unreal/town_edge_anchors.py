@@ -1,7 +1,7 @@
 """Anchor check of the town-edge match camera (#719): the spire tip, the zebra crossing and the square's corners, as the game frame has them
 against where the target has them, as a share of the frame (gate, provisional: anchors within 2%, corners within 3%).
 
-    python tools/unreal/town_edge_anchors.py --run D:/build/719/r4 --out D:/build/719/r4/anchors.txt
+    python tools/unreal/town_edge_anchors.py --run D:/Contention/work/719/r4 --out D:/Contention/work/719/r4/anchors.txt
 
 Reads the id capture (town_edge_*_ids.png + ids.json) of a run_town_edge.ps1 run and tools/unreal/town_edge_plan.json. The church portal has no
 object of its own in this pass (the facade is one wall): reported as not measured. Plain Python (numpy, Pillow)."""

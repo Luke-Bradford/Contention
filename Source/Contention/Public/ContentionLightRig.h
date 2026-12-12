@@ -4,7 +4,7 @@
 
 // The two light rigs of the material and light proof (#705) as plain data, so a test can read them: Contention.LightRig (look captures
 // only, ContentionLightRig.cpp) applies one to the open battle level. Presentation only; the sim never reads a light (golden rule 3).
-// The numbers start from REVIEW.md section 4 (D:/build/gpt-critique); the PR records where measurement moved them.
+// The numbers start from REVIEW.md section 4 (D:/Contention/work/gpt-critique); the PR records where measurement moved them.
 namespace ContentionLightRig
 {
 struct FRig
