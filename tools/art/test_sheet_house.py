@@ -74,12 +74,15 @@ class Chroma(unittest.TestCase):
 
 
 class Frame(unittest.TestCase):
+    def test_a_box_with_x0_past_x1_is_refused(self):
+        with self.assertRaises(ValueError):
+            MR.region_mean(Image.new("RGB", (100, 50), (1, 2, 3)), [40, 10, 20, 40], (1.0, 1.0))
+
     def test_a_region_outside_the_frame_is_refused_not_averaged(self):
         with self.assertRaises(ValueError):
             MR.region_mean(Image.new("RGB", (100, 50), (1, 2, 3)), [90, 10, 120, 40], (1.0, 1.0))
 
     def test_apply_does_not_write_nan_gains(self):
-        import tempfile
         d = tempfile.mkdtemp()
         spec = {"id": "h", "gain": {"long": [1, 1, 1]}, "regions": {"r": {"box": [0, 0, 10, 10], "sheet": "long"}}}
         sp = os.path.join(d, "h.json")
@@ -111,14 +114,18 @@ class SpecKeys(unittest.TestCase):
                 extra = set(json.load(fh)) - self.READ_BY_BUILDER - self.READ_BY_TOOLS
             self.assertFalse(extra, f"{f}: keys nothing reads: {sorted(extra)}")
 
-    def test_the_builder_and_tools_read_every_listed_key(self):
-        text = ""
-        for name in ("build_house.py", "prep_sheets.py", "measure_regions.py", os.path.join("..", "..", "unreal", "place_sheet_house.py"),
-                     os.path.join("..", "..", "unreal", "sheet_house_maps.py"), os.path.join("..", "..", "unreal", "sheet_house_rules.py")):
+    # which file reads each key (a quoted occurrence in that file)
+    READERS = {"id": "build_house.py", "L": "build_house.py", "W": "build_house.py", "eave": "build_house.py", "ridge": "build_house.py",
+               "ends": "build_house.py", "oh_eave": "build_house.py", "oh_verge": "build_house.py", "front": "../../unreal/sheet_house_rules.py",
+               "plinth_m": "prep_sheets.py", "sheet_m": "build_house.py", "chimneys": "build_house.py", "trim": "build_house.py",
+               "gain": "../../unreal/place_sheet_house.py", "sat": "../../unreal/place_sheet_house.py", "gain_tie": "measure_regions.py",
+               "regions": "measure_regions.py", "openings": "prep_sheets.py", "relief_m": "../../unreal/sheet_house_maps.py"}
+
+    def test_every_listed_key_is_read_by_its_named_file(self):
+        self.assertEqual(set(self.READERS), self.READ_BY_BUILDER | self.READ_BY_TOOLS)
+        for key, name in self.READERS.items():
             with open(os.path.join(HERE, "sheet_house", name), encoding="utf-8") as fh:
-                text += fh.read()
-        for key in self.READ_BY_BUILDER | self.READ_BY_TOOLS:
-            self.assertIn(f'"{key}"', text, key)
+                self.assertIn(f'"{key}"', fh.read(), f"{key} in {name}")
 
 
 class Regions(unittest.TestCase):

@@ -21,9 +21,9 @@ from PIL import Image
 def region_mean(img, box, scale_xy):
     sx, sy = scale_xy
     x0, y0, x1, y1 = [int(round(v)) for v in (box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy)]
+    if not (0 <= x0 < x1 <= img.width and 0 <= y0 < y1 <= img.height):
+        raise ValueError(f"region box {box} (pixels {x0},{y0},{x1},{y1}) is empty or not inside the {img.width} x {img.height} frame")
     a = np.asarray(img.convert("RGB"), dtype=float)[y0:y1, x0:x1]
-    if a.size == 0 or x0 < 0 or y0 < 0 or x1 > img.width or y1 > img.height:
-        raise ValueError(f"region box {box} (pixels {x0},{y0},{x1},{y1}) is not inside the {img.width} x {img.height} frame")
     return a.reshape(-1, 3).mean(axis=0)
 
 
@@ -80,7 +80,7 @@ def main():
                 # saturation: the sheet's own colour is pulled towards grey (or pushed away) until the region's chroma matches the target's
                 sat = spec.setdefault("sat", {}).get(r["sheet"], 1.0)
                 k = chroma(r["target"]) / max(1e-6, chroma(r["game"]))
-                spec["sat"][r["sheet"]] = round(float(np.clip(sat * k ** a.sat_gamma, 0.2, 1.5)), 4)
+                spec["sat"][r["sheet"]] = round(float(np.clip(sat * k ** a.sat_gamma, 0.2, 2.0)), 4)
         if a.apply:
             for sheet, other in spec.get("gain_tie", {}).items():
                 spec["gain"][sheet] = list(spec["gain"][other])
