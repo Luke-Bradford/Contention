@@ -267,8 +267,8 @@ Each **shown**, living vehicle (a soldier whose unit drives, `simcore::vehicleMo
 at its position: engine, and tracks if its chassis has them. Unseen enemy vehicles are silent (fog wins over
 "hear the tanks before you see them", §16). A vehicle's `Kill` fades its loops out over 0.5 s.
 
-**Chassis** = `vehicles.by_class[unit class][mobility]`, mobility from `simcore::vehicleMobility(class)` today
-and from the `units.csv` `mobility` column once #97 lands (`vehicles.md` §2.2–§3):
+**Chassis** = `vehicles.by_class[unit class][mobility]`, mobility from the `units.csv` `mobility`
+column (`vehicles.md` §2.2–§3; built in #97, which deleted `simcore::vehicleMobility(class)`):
 
 | Chassis | Classes | Engine set | Tracks set | idle / full dB | load dB | pitch idle → full | tracks dB, full at | max_m |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
