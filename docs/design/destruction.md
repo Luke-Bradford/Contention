@@ -76,6 +76,7 @@ The sim does not read this block until the sim issues of §17; the loader will t
 | `max_points` | 10000 | cap on every P |
 | `flip_points` | 100 | a `vehicle` prop hit by one impact with `M[W].vehicle ≥` this (at the hit distance) is flipped (§4.2) |
 | `crush_mobility` | `["tracked"]` | mobilities that crush (§4.3, §5.2, §7) |
+| `max_cells_damaged` | 65536 | cap on the entries of the cell damage table (§13, §16) |
 | `splash_cells` | `mortar_81` 0, `mortar_120` 1, `mortar_120_guided` 1, `howitzer_152` 2, `howitzer_155` 2, `rocket_122` 1, `cannon_105/120/125` 0, `agl_40` 0, `breach_charge` 1 | k(W) (§3.3); every HE weapon of `he.weapons` plus `breach.weapon` |
 | `matrix` | §3.2 | M[W][c] for every `weapons.csv` id that is not kind `sam`; the eleventh column `tree` (§10) is optional |
 | `classes` | §4–§8 | per class: its states (each a row, absent = the class's own map row, or `gone`), point thresholds, crush result, timers |
@@ -450,12 +451,18 @@ Driven only by sim events and reads; nothing here changes a result, a hash or th
 - **State** (in `World::stateHash()` and the snapshot round trip): per prop `P`, `state`, `stateTick`; per
   building the face points `F(b, f)` and `fallenHalf(b)` (none / low / high); a **cell damage table**: for every
   cell that has any points, `{cell index, P, state}` per class it holds (line, forest, ground), kept sorted by
-  cell index and hashed in that order; per lone tree (§10) `P`, `state`, the fall direction, `cleared` and the
+  cell index and hashed in that order. A line cell crushed or breached away holds its class's **gone state**:
+  `fence` its own `down` (1); `wall` and `hedge`, which list no gone state, one past their last (3). The read is
+  `cellGoneState(class)`; per lone tree (§10) `P`, `state`, the fall direction, `cleared` and the
   trunk's cells. Flip marks and the tick's heaviest impact per tree are transient.
 - **Events** (output only): `PropDamaged` (p, state); `TreeDamaged` (tree, state) and `TreeCleared` (tree); `CellDamaged` (cell, class, state; one per cell whose
-  state rose this step; the crush step's cells too); `BuildingFaceHoled` (b, f); `BuildingDamaged` as built.
+  state rose this step; the crush step's cells too). A **ground** entry whose crater does not show (water, a
+  building cell, a cell that still has its feature, §6) rises with no event: the cell's own line, forest or prop
+  event covers it, and `cellState(c, ground)` tells the presentation where a crater will show once the
+  feature goes (T-DESTR-8: `cannon_120` on a wall cell gives one `CellDamaged`, the wall's, although the
+  ground under it reaches `crater`); `BuildingFaceHoled` (b, f); `BuildingDamaged` as built.
   `CoverHit` and `Hit` gain the **struck cell** when the round struck cover. Charges keep `Breached`.
-- **Read API:** `propCount()`, `propState(p)`, `propPoints(p)`; `cellState(c, class)`, `cellPoints(c, class)`;
+- **Read API:** `propCount()`, `propState(p)`, `propPoints(p)`; `cellState(c, class)`, `cellPoints(c, class)`, `cellGoneState(class)`, `cellDamages()` (the table);
   `buildingFacePoints(b, f)`, `buildingFaceHoled(b, f)`, `buildingFallenHalf(b)`; `featureAt(c)` none for gone
   cells; `treeCount()`, `treeState(t)`, `treePoints(t)`, `treeFallDir(t)` (-1 until it falls, then 0..7),
   `treeCleared(t)`, `treeTrunk(t)` (cells), `treeAt(t)`, `treeCell(t)`, `treeHeightM(t)`.
@@ -553,7 +560,8 @@ points to t", "set state". Soldiers have 1,000 hp unless stated. Costs on open, 
   29 / — / 22; bales 58 / — / 34, 115 / — / 34, 29 / — / 22, 19 / 26 / 22 (`burnt`).
 - **T-DESTR-8 (lines, HE):** G0 with a wall `[[61,21],[61,81]]` (cells (30, 10..40)), a hedge `[[81,21],[81,81]]`
   (column 40) and a fence `[[101,21],[101,81]]` (column 50); a fresh grid per bullet:
-  - `cannon_120` at (61, 51) → (30, 25) `holed` (P 20), one `CellDamaged`; at (63, 51) → nothing (not a wall
+  - `cannon_120` at (61, 51) → (30, 25) `holed` (P 20), one `CellDamaged` (the ground entry under it reaches `crater`, P 8, with no event:
+    the wall keeps its row, §6, §13); at (63, 51) → nothing (not a wall
     cell, splash 0);
   - `mortar_81` at (61, 51): P 8, no event; three of them: P 24, `holed` on the third;
   - `howitzer_155` at (63, 51) (cell (31, 25)): wall cells (30, 23..27) +22 each → 5 `holed`; then
@@ -575,8 +583,13 @@ points to t", "set state". Soldiers have 1,000 hp unless stated. Costs on open, 
   nothing; a second: `stripped`. `cannon_120` there: 1 cell `stripped`. `howitzer_155` at (41, 51) (cell
   (20, 25)): 15 cells `stripped` (x 20..22, y 23..27; x 18..19 are not forest; the ring gets 30). `agl_40`: P 4,
   nothing. LOS cell (19, 25) → (45, 25): 1.0 (blocked); after `howitzer_155` at (65, 51): 0.9 (clear). Two
-  `howitzer_155` at (65, 51): (32, 25) P 120 `felled` (heavy / 0.3; costs 48 / — / 64), the rest of its 5 × 5
-  `stripped` (P 60; costs 35 / — / 48; light / 0.3). An `mbt` driven through strips exactly the cells its
+  `howitzer_155` at (65, 51): (32, 25) P 120 `felled`, the rest of its 5 × 5 `stripped` (P 60). The same two
+  impacts crater all 25 cells `crater_large` (ground 45 + 45 at the centre, 22 + 22 = 44 ≥ 40 in the ring), and
+  the crater combines with the forest row (§6, §7: better cover, larger concealment, multipliers multiplied):
+  `felled` + `crater_large` costs round(3.0 × 1.5 × 16) = 72 / — / round(4.0 × 1.3 × 16) = 83, heavy / 0.3;
+  `stripped` + `crater_large` costs round(2.2 × 1.5 × 16) = 53 / — / round(3.0 × 1.3 × 16) = 62, **heavy**
+  (the crater's) / 0.3. The forest rows alone (a cell set to the state with no crater under it): `felled`
+  48 / — / 64, heavy / 0.3; `stripped` 35 / — / 48, light / 0.3. An `mbt` driven through strips exactly the cells its
   position enters.
 - **T-DESTR-11 (craters):** `mortar_81` at (11, 11) (cell (5, 5), open): `crater`, a man in it has cover light,
   concealment 0.2; costs 23 / 38 / 25. `howitzer_155` there: (5, 5) `crater_large` (heavy / 0.3, costs
@@ -625,7 +638,7 @@ T-MAP-6, `props.md` §5):
 | per impact | ≤ 11 × 11 cells for props; ≤ 5 × 5 cells (k ≤ 2) for lines, forest and ground; one face search |
 | per crusher per tick | one cell compare and one lookup |
 | cost refresh | at most twice a tick (steps 6 and 8), only in a tick with a change; it may be skipped when no changed cell's new cost is below the pathfinder's current lowest for that mobility (a higher cost cannot break the heuristic) |
-| per-map caps | the validator caps a map at 256 polygon props and 8,192 line cells (§17); the cell damage table is capped at `max_cells_damaged` 65,536 entries: past it, new cells take no points (logged once) |
+| per-map caps | the validator caps a map at 256 polygon props and 8,192 line cells (§17); the cell damage table is capped at `max_cells_damaged` 65,536 entries: past it no new entry is made, so a cell not yet in the table takes no points and is not crushed (the sim has no log: `cellDamages().size()` at the cap is the read); cells already in it keep taking points. The one exception is a charge's gap (`engineers.md` §7): its cells are always entered, in the gone state, because the gap must open |
 
 Each sim PR reports `simcli` benchmark and AI vs AI tick times before and after.
 
