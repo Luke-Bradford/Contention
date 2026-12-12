@@ -289,8 +289,10 @@ building, and are recorded here as design. Only a World with a gameplay grid use
 ### 10.1 The rules
 1. **Destination.** A `Move` (or a broken squad's fall-back, `combat.md` §4.4) clamps its point into the
    map at the edge cell centres. If the point's cell cannot be entered with the leader's mobility (foot, or
-   the vehicle's), it moves to the centre of the nearest enterable cell within `goalSnapCells` (16)
-   Chebyshev rings; within a ring the lowest y, then the lowest x wins. No such cell, the leader off the
+   the vehicle's), it moves to the centre of an enterable cell in the first of the `goalSnapCells` (16)
+   Chebyshev rings round it that has one; within that ring the cell nearest the **leader's cell** wins
+   (squared distance in whole cells), ties lowest y, then lowest x (built, #174, PR #505:
+   `World::snapGoal`). No such cell, the leader off the
    grid, or an A* result of `NoPath` / `ExpansionLimit` → the squad halts where it stands and the
    `MoveFailed` event (squad) is emitted (`hud.md` toast).
 2. **Waiting.** The leader's path is an A* request (leader's cell → destination cell, leader's mobility).
@@ -308,8 +310,11 @@ building, and are recorded here as design. Only a World with a gameplay grid use
    (it waits for a fresh path).
 6. **Followers.** Slots hang off the leader as in §4.2. If the straight walk (`walkClear`, the ray walk of
    `combat.md` §1.1 over passability) from a follower to its slot goal crosses a cell it cannot enter,
-   its goal this tick is the **latest** of the leader's waypoints `path[0..pathNext]` it *can* walk
-   straight to (a breadcrumb back through the gap the leader used); none → the slot goal stays.
+   its goal this tick is the **latest** of the leader's waypoints `path[pathNext − 4 .. pathNext]` (from
+   `path[0]` early on) it *can* walk straight to (a breadcrumb back through the gap the leader used);
+   none → the slot goal stays. A slot goal on a cell the follower cannot enter first moves to a cell
+   found by rule 1's ring search, nearest the **follower's** cell (built, #174, PR #505:
+   `World::followerGoal`, `kBreadcrumbReach` = 4).
 7. **Blocked steps.** On a grid a soldier on foot never steps into a cell it cannot enter, or off the map:
    the step is tried whole, then along x only, then along y only, else it stays put. A diagonal cell
    change also needs both side cells enterable (no squeezing between two blocked corners).
@@ -318,7 +323,8 @@ building, and are recorded here as design. Only a World with a gameplay grid use
    once the leader is.
 
 ### 10.2 Review as design (#145)
-Read as a player would see them, rules 1–8 are sound except two cases, filed as sim follow-ups:
+Read as a player would see them, rules 1–8 are sound except two cases, filed as sim follow-ups. Both
+are built (#174, PR #505) and folded into rules 1 and 6 above; the table keeps the reasons:
 
 | # | Rule | What the player sees | Proposed fix | Issue |
 | --- | --- | --- | --- | --- |
@@ -639,7 +645,7 @@ zones. Common set-up as above, with no zones unless stated; zones are given as `
 ## 12. Build order for §10.2 and §11 (sim and Unreal issues)
 1. **#173 S-COVER** (role:sim): §11.2–11.8 and T-COV-4..13. Loads `take_cover`; new state hashed, so every
    gridded reference hash changes (map-file and #131 runs); gridless hashes do not.
-2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER.
+2. **#174 S-SNAP** (role:sim): §10.2 P1 and P2. Independent of S-COVER. Built: PR #505.
 3. **#175 U-COVER** (role:unreal, after #173): §11.7 label, pip, card count, close-band dots.
 4. When #118 (careful pace) lands, its `ContactHalt` is a halt (§11.2 rule 5): one line, in #118 or after.
 5. **#219 follow-ups:** #233 S-COVER-2 (role:sim): §11.3 rule 3, §11.4 step 3's feature check, §11.8 zones and

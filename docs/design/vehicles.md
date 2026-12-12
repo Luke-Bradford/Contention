@@ -1,12 +1,14 @@
-# Vehicle rules: movement (v1: #13 built, #79 designed), damage (v1: #136 designed), paths (#155 designed; built in #161 and #162, as-built notes #563)
+# Vehicle rules: movement (v1: #13 built; #79 designed, built in #97 and #98), damage (v1: #136 designed, built in #149 and #150), paths (#155 designed; built in #161 and #162, as-built notes #563)
 
-*Movement is sections 1–7. Damage by facing and subsystem is section 8 (#136, designed, not built).
+*Movement is sections 1–7. Damage by facing and subsystem is section 8 (#136; built in #149, PR #366, and #150, PR #500; as-built check #762).
 Following A* paths (clearance, corners, three-point turns) is section 9 (#155; built in #161, PR #552, and #547 + #162, PR #560).
 Anti-tank missiles are section 10 (#367); indirect fire against heavy armour is section 11 (#530).*
 
-*The kinematic mover is built (#13, `simcore/src/vehicle.cpp`), but its chassis numbers are placeholders
-in `WorldConfig` and the wheeled/tracked choice comes from an interim map by unit class
-(`vehicleMobility()`). This page moves both into data (#79). Background and sources:
+*The kinematic mover is built (#13, `simcore/src/vehicle.cpp`). Its chassis numbers and the
+wheeled/tracked choice were placeholders (`WorldConfig::tracked/wheeled` and an interim map by unit class,
+`vehicleMobility()`); this page moved both into data (#79), built in #97 (PR #532): the loader reads
+`mobility.csv` into `DataTables::chassis` and each unit's `units.csv` `mobility`, and the placeholders
+are deleted. The cornering limit (§4.4) is built in #98 (PR #540). Background and sources:
 `docs/research/10-vehicle-chassis.md`; the model comes from `docs/research/05-vehicles-air-logistics.md`
 §2.2. Where a rule says "(built)" or "(#79)", that is its state.*
 
@@ -25,8 +27,8 @@ needs room to turn. Realistic in shape, fun first in the numbers (each number be
 | curvature k | 1 / turn radius (1/m); 0 = straight on |
 
 ## 2. Data
-### 2.1 `data/mobility.csv`: one row per ground mobility type (build: #97)
-Existing column `max_grade_pct` stays. New columns, in this order after it:
+### 2.1 `data/mobility.csv`: one row per ground mobility type (built, #97)
+Existing column `max_grade_pct` stays. New columns, in this order after it (the #98 and §9 columns follow them):
 
 | Column | Unit | Meaning | foot | wheeled | tracked |
 | --- | --- | --- | --- | --- | --- |
@@ -36,12 +38,13 @@ Existing column `max_grade_pct` stays. New columns, in this order after it:
 | `min_turn_radius_m` | m | wheeled: tightest turn; yaw rate = speed / radius | 0 | **9** | 0 |
 | `pivot_angle_deg` | ° | tracked: stop and pivot when the goal is more than this off the nose | 0 | 0 | **45** |
 
-The file after the change, exactly:
+The file on `main`, exactly: the #97 columns above, then `max_lateral_accel_ms2` (§4.4, #98), then
+`tight_cost_mult` and `manoeuvre_speed_ms` (§9.2, #161 and #162):
 ```csv
-id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg
-foot,100,0,0,0,0,0
-wheeled,40,1.5,5.0,0,9,0
-tracked,60,1.2,4.0,20,0,45
+id,max_grade_pct,accel_ms2,decel_ms2,turn_rate_degs,min_turn_radius_m,pivot_angle_deg,max_lateral_accel_ms2,tight_cost_mult,manoeuvre_speed_ms
+foot,100,0,0,0,0,0,0,1,0
+wheeled,40,1.5,5.0,0,9,0,3.0,8,2.0
+tracked,60,1.2,4.0,20,0,45,3.0,8,2.0
 ```
 - The `foot` row is all zeros: infantry do not use the vehicle mover. Zeros (not blanks) because every
   column is a number in every row; the schema forces them to 0 so nobody tunes a value that does nothing.
@@ -52,7 +55,7 @@ tracked,60,1.2,4.0,20,0,45
 - Max speed is not here: it stays per unit, `speed_offroad_kmh` in `units.csv` (built). Road speed comes
   with terrain-aware movement (later).
 
-### 2.2 `data/units.csv`: new column `mobility` (build: #97)
+### 2.2 `data/units.csv`: new column `mobility` (built, #97)
 Placed after `speed_offroad_kmh`. Values `foot`, `wheeled`, `tracked`, `air`. Every row has one.
 Rules (the schema enforces them per row):
 
@@ -66,7 +69,7 @@ Rules (the schema enforces them per row):
 helicopters and drones today. When an engineer vehicle arrives it gets its own class (or the class rule
 above is widened); it is not modelled yet.
 
-## 3. Which ground vehicles are tracked (#79)
+## 3. Which ground vehicles are tracked (#79; built, #97)
 Chosen per unit from its `reference_class` (research 10). **Tracked (17):**
 
 | Faction | Units |
@@ -85,7 +88,11 @@ plus `psa_ifv`, `psa_assault_gun`, `scu_ifv`, `scu_tank_destroyer`). Infantry an
 Versus the #13 interim map (mbt/ifv tracked; apc/truck/artillery/aa wheeled), 10 units change:
 `adc_artillery`, `edp_artillery`, `iof_artillery`, `edp_air_defence`, `iof_air_defence`,
 `iof_company_hq` become tracked; `psa_ifv`, `psa_assault_gun`, `scu_ifv`, `scu_tank_destroyer` become
-wheeled. **This changes the demo and armed reference hashes** if any of these are in them.
+wheeled. **As built (#97, PR #532):** every `--data` reference hash moved, because the data's content
+hash changed; for the demo and armed runs that was all. Behaviour changed in the map 01 battle, smoke,
+AI vs AI, slice and delegate runs, from the new chassis numbers (tracked turn rate 30 → 20°/s, wheeled
+accel 1.8 → 1.5 m/s²). The slice's ADC win share went from 47.4 % to 45.6 % on 1,200 seeds (sim lane,
+#529).
 
 ## 4. Movement rules
 ### 4.1 Speed (built)
@@ -97,14 +104,14 @@ lowest of:
    from which the vehicle can still brake to a stop about half an arrive radius short of the goal;
 3. the turn limits in 4.2–4.4.
 
-### 4.2 Tracked turn plan (built; numbers from data in #97)
+### 4.2 Tracked turn plan (built; numbers from data, #97)
 - Goal more than `pivot_angle_deg` off the nose → target speed 0, and the hull yaws toward the goal at
   `turn_rate_degs` (it may still be rolling to a stop while it turns). This is the **pivot**.
 - Otherwise drive the arc through the goal (curvature k = 2·sin(angle off nose)/distance), at a speed
   no higher than `turn_rate / k` so the arc fits the turn rate (a tank never orbits its goal).
 - Yaw per tick is at most `turn_rate × dt`.
 
-### 4.3 Wheeled turn plan (built; numbers from data in #97)
+### 4.3 Wheeled turn plan (built; numbers from data, #97)
 - Never turns without moving; yaw per tick = distance rolled × curvature, curvature ≤ 1 / `min_turn_radius_m`.
 - Goal ahead and reachable: follow the arc through it. Goal ahead but inside the turning circle: drive
   past it. Goal behind: drive on until it is comfortably outside the circle, then loop back at the
@@ -112,12 +119,12 @@ lowest of:
   A moving carrot (not the path's last point) inside the circle is not driven past: rule V2 (§9.4) turns
   at full lock toward it.
 
-### 4.4 Cornering speed limit (built, #98)
+### 4.4 Cornering speed limit (built, #98, PR #540)
 New column `max_lateral_accel_ms2` in `mobility.csv`: **3.0** for wheeled and tracked, 0 for foot.
 Whenever a vehicle is turning with curvature k > 0 this tick, its target speed is also capped at
 `sqrt(max_lateral_accel / k)` (from lateral acceleration a = v² · k).
-- Wheeled: k is the curvature the turn plan chose (4.3). The mover must choose k **before** it updates
-  the speed (today it does it after), so the cap applies on the same tick.
+- Wheeled: k is the curvature the turn plan chose (4.3). The mover chooses k **before** it updates
+  the speed (built, #98; before #98 it did it after), so the cap applies on the same tick.
 - Tracked: k is the arc curvature from 4.2. During a pivot the target speed is already 0, so the cap does
   not matter there.
 - Straight on (k = 0): no cap.
@@ -156,24 +163,24 @@ row. That is a new design issue, not part of #79.
 ## 6. Edge cases
 - Unit with `mobility` = `foot` or `air`: never uses the vehicle mover (same as infantry and drones today).
 - A mobility row the mover cannot use (accel or decel 0, or neither a turn rate nor a radius): the schema
-  rejects it, and the loader must reject it too (the mover already parks an invalid chassis, built).
+  rejects it, and so does the loader (built, #97; the mover also parks an invalid chassis).
 - The unit's `mobility` also chooses the pathfinding cost layer (`PathRequest::mobility`) for its paths,
   so a tracked artillery piece now climbs 60% grades and crosses tracked-only terrain.
 - No reversing order, no road speed, no terrain speed multipliers on the mover yet (all later issues);
   reversing exists only in the §9 manoeuvres.
 
-## 7. Build order (sim issues)
-1. **#97 (`role:sim`):** read the new columns (§2.1, §2.2) and the `mobility` column, use
+## 7. Build order (sim issues, done)
+1. **#97 (`role:sim`, built, PR #532):** read the new columns (§2.1, §2.2) and the `mobility` column, use
    them instead of `WorldConfig::tracked/wheeled` and `vehicleMobility()`, delete the placeholders. The
    same PR adds the columns to the two CSV files (the loader rejects unknown and missing columns, so data
    and loader land together) and lists the new columns in the schemas' `required`.
-2. **#98 (`role:sim`), after #97:** the cornering limit (§4.4) with its `max_lateral_accel_ms2`
+2. **#98 (`role:sim`, built, PR #540), after #97:** the cornering limit (§4.4) with its `max_lateral_accel_ms2`
    column.
-3. Path following (§9): #161 then #162, see §9.13.
+3. Path following (§9): #161 then #162, see §9.13 (built, PRs #552 and #560).
 
 ---
 
-## 8. Damage by facing and subsystem (#136, designed)
+## 8. Damage by facing and subsystem (#136; built in #149, PR #366, and #150, PR #500; as-built check #762)
 
 *Replaces the built armour step in `World::fire` (`combat.md` §3.3, "a hit damages the target only if
 that penetration reaches its armour", front armour always). Background and sources:
@@ -318,15 +325,15 @@ After the apply loop, for each queued bail-out in vehicle index order:
 The crew are ordinary infantry from then on (they spot, fight with personal weapons, gain suppression
 and count for anything infantry counts for). Re-crewing a vehicle is not modelled.
 
-**Crew rows** (added by sim issue B, §8.12, together with a new unit role `crew`). Appended at the end
-of `data/units.csv`, exactly (plus the `mobility` value `foot` if #97 has landed by then):
+**Crew rows** (added by sim issue B, §8.12, together with a new unit role `crew`; built, #150, PR #500).
+At the end of `data/units.csv`, exactly (with #97's `mobility` column, `foot`, after `speed_offroad_kmh`):
 ```csv
-adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-edp_vehicle_crew,edp,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_545,0,dismounted vehicle crew with personal weapons
-psa_vehicle_crew,psa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_bullpup,0,dismounted vehicle crew with personal weapons
-scu_vehicle_crew,scu,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-dsa_vehicle_crew,dsa,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
-iof_vehicle_crew,iof,Vehicle Crew,infantry,crew,4,1,6,5,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+adc_vehicle_crew,adc,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+edp_vehicle_crew,edp,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_545,0,dismounted vehicle crew with personal weapons
+psa_vehicle_crew,psa,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_bullpup,0,dismounted vehicle crew with personal weapons
+scu_vehicle_crew,scu,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+dsa_vehicle_crew,dsa,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
+iof_vehicle_crew,iof,Vehicle Crew,infantry,crew,4,1,6,5,foot,0,0,0,0,rifle_556,0,dismounted vehicle crew with personal weapons
 ```
 Size 4 = the largest crew (the spawn overrides it with k), hp 1, the faction's rifle as a personal
 weapon, cost 0. Why a new role and not `rifle`: the armed reference battle (`submitReferenceScenario`)
@@ -466,7 +473,7 @@ they cannot penetrate; per-unit crew size (3-man autoloader tanks). Carried infa
    bail-out parts), 9, 10, 11. A knock-out simply kills the vehicle.
 3. **`role:sim` B, after A:** crew bail-out (§8.6), `CrewBailed`; the bail-out parts of T-VDM-7 and
    T-VDM-8. The same PR adds role `crew` (loader + units schema) and the six crew rows, because the
-   loader rejects an unknown role (data and loader land together, as #97 does). Sim A must not resolve
+   loader rejects an unknown role (data and loader land together, as #97 did). Sim A must not resolve
    `crew_units` (its ids do not exist until B).
 4. **`role:lead`, right after B:** validator check 4b below (it would fail on `main` before B).
 5. **`role:unreal`, after A (and B for crews):** show `Bounce` (spark, ricochet) vs `Penetration`

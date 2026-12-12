@@ -29,20 +29,23 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | Order | `Command` (sim) | Input (Unreal) | What it does |
 | --- | --- | --- | --- |
 | Move (built) | `Move`, `pace = Normal` | right click on ground | walk to the point (§3) |
-| Move fast | `Move`, `pace = Fast` | double right click on ground | sprint, no shooting on the move (§3) |
-| Move careful | `Move`, `pace = Careful` | Ctrl + right click on ground | half speed, hard to see, halts on contact (§3) |
+| Move fast (built) | `Move`, `pace = Fast` | double right click on ground | sprint, no shooting on the move (§3) |
+| Move careful (built) | `Move`, `pace = Careful` | Ctrl + right click on ground | half speed, hard to see, halts on contact (§3) |
 | Stop (built) | `Stop` | X | halt where everyone stands |
-| Engage | `Engage`, `targetSquad` | right click on an enemy soldier | shoot that squad first; does not move (§4.3) |
-| Fire at will | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
-| Return fire | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
-| Hold fire | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
-| Face | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
-| Fall back | `FallBack` | R | run 50 m directly away from the threat (§6) |
-| Fire mission | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
-| Mount | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
-| Dismount | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
-| Breach | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
-| Smoke | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
+| Engage (built) | `Engage`, `targetSquad` | right click on an enemy soldier | shoot that squad first; does not move (§4.3) |
+| Fire at will (built) | `SetFireMode`, `FireAtWill` | Z | default: shoot anything allowed (§4) |
+| Return fire (built) | `SetFireMode`, `ReturnFire` | C | shoot only at enemies shooting at this squad (§4) |
+| Hold fire (built) | `SetFireMode`, `HoldFire` | G | never shoot; stay hidden (§4) |
+| Face (built) | `Face`, `target` | V (toward the cursor) | turn the formation (or a tracked hull) to face a point (§5) |
+| Fall back (built) | `FallBack` | R | run 50 m directly away from the threat (§6) |
+| Fire mission (built) | `FireMission`, `target` | T, then left click on ground | indirect squads only: shell a point (`indirect-fire.md` §3, #180) |
+| Mount (built) | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
+| Dismount (built) | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
+| Breach (built) | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
+| Smoke (built) | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
+
+"(built)" in this table means the sim handles the `Command` (`World::apply` in `simcore/src/world.cpp`). Which
+Unreal inputs exist is tracked by §9's Unreal issues (#122 and #123 are still open).
 
 - Every order goes to **every selected squad** (#94). Group moves keep the built layout spread (#94) for all
   three paces. Engage and Face send the same target to each selected squad.
@@ -146,7 +149,7 @@ accepted: the focus applies once it is.
 M1 has no class-based priority (anti-tank weapons choosing tanks): every weapon still prefers the
 nearest allowed target. A later issue, once weapons can choose.
 
-## 5. Face (`Face`, target point P)
+## 5. Face (`Face`, target point P) (built in the sim, #120 / PR #193: `World::orderFace`)
 Turns the squad to face P where it stands. P must be finite and inside the map.
 - **Infantry squad:** `destination = leader position`, `heading = normalise(P − leader)`, `moving = true`,
   pace normal. The built heading rule only turns the heading while the leader is more than `arriveRadius`
@@ -168,7 +171,7 @@ Turns the squad to face P where it stands. P must be finite and inside the map.
 Facing does nothing to combat yet (no armour facing, no firing arcs); it sets the formation's shape on
 the ground, which matters for cover (a line facing a hedge puts every man behind it).
 
-## 6. Fall back (`FallBack`, no target)
+## 6. Fall back (`FallBack`, no target) (built in the sim, #120 / PR #193: `World::orderFallBack`; threat rule 1 #121)
 Run directly away from what is hurting the squad. One key, no aiming: the moment you need it is the
 moment you have no time to click.
 
@@ -312,11 +315,12 @@ enum class FireMode : std::uint8_t { FireAtWill = 0, ReturnFire = 1, HoldFire = 
 enum class CommandType : std::uint8_t {
     SpawnSquad = 0, Move = 1, Stop = 2,          // built
     SetFireMode = 3, Engage = 4,                  // built (#119)
-    Face = 5, FallBack = 6,
+    Face = 5, FallBack = 6,                       // built (#120)
     FireMission = 7,                              // indirect-fire.md §3.1 (#180)
     Smoke = 8,                                    // combat.md §6.3 (#181)
     Garrison = 9,                                 // buildings.md §4 (#201)
     Mount = 10, Dismount = 11,                    // transport.md §4 (#324); Mount uses targetSquad + pace
+    Breach = 12,                                  // engineers.md §4 (#326); uses target + pace
 };
 enum class Shell : std::uint8_t { HE = 0, Smoke = 1 };                         // append only (#181)
 // new Command fields (defaults keep old replays identical):
