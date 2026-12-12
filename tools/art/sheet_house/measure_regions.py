@@ -22,6 +22,8 @@ def region_mean(img, box, scale_xy):
     sx, sy = scale_xy
     x0, y0, x1, y1 = [int(round(v)) for v in (box[0] * sx, box[1] * sy, box[2] * sx, box[3] * sy)]
     a = np.asarray(img.convert("RGB"), dtype=float)[y0:y1, x0:x1]
+    if a.size == 0 or x0 < 0 or y0 < 0 or x1 > img.width or y1 > img.height:
+        raise ValueError(f"region box {box} (pixels {x0},{y0},{x1},{y1}) is not inside the {img.width} x {img.height} frame")
     return a.reshape(-1, 3).mean(axis=0)
 
 
@@ -71,6 +73,8 @@ def main():
             print(f"  {name:12s} target {r['target'].round().astype(int).tolist()} game {r['game'].round().astype(int).tolist()} "
                   f"ratio {[round(float(v), 3) for v in r['ratio']]} chroma t/g {chroma(r['target']):.2f}/{chroma(r['game']):.2f} {'OK' if ok else 'OUT'}  (sheet {r['sheet']})")
             if a.apply and not ok:
+                if not (np.isfinite(r["ratio"]).all() and (r["ratio"] > 0).all()):
+                    raise SystemExit(f"{spec['id']} {name}: ratio {r['ratio']} is not usable; spec not changed")
                 gain = np.array(spec["gain"][r["sheet"]])
                 spec["gain"][r["sheet"]] = [round(float(v), 4) for v in limit_chroma(gain * (1.0 / r["ratio"]) ** a.gamma, a.chroma_limit)]
                 # saturation: the sheet's own colour is pulled towards grey (or pushed away) until the region's chroma matches the target's

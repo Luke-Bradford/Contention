@@ -5,7 +5,6 @@
  "eave": 6.4,
  "ridge": 11.1,
  "oh_eave": 0.7,
- "oh_end": 0.7,
  "front": "long",
  "plinth_m": 0.9,
  "sheet_m": {

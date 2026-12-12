@@ -192,6 +192,8 @@ def main():
             k = MAX_SIDE / max(im.size)
             im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
             im.save(png)
+        if name == "end" and spec.get("ends") == "gable":
+            continue                                        # the gable sheet is read below, with its own plinth and eave lines
         arr = np.asarray(im, dtype=float)
         rects = find_openings(luma(arr), plinth_v, arr[..., 0] - arr[..., 2])
         manual = spec.get("openings", {}).get(name)

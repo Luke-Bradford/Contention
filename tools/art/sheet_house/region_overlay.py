@@ -27,11 +27,11 @@ def main():
     cx, cy, w, h = (x0 + x1) / 2, (y0 + y1) / 2, max(x1 - x0, 260), max(y1 - y0, 200)
     crop = (int(cx - w), int(cy - h), int(cx + w), int(cy + h))
     outs = []
-    for im, s in ((t, 1.0), (g, k)):
+    for im, s, key in ((t, 1.0, "box"), (g, k, "game_box")):
         c = im.crop(tuple(int(v * s) for v in crop)).resize((2 * (crop[2] - crop[0]) * 1, 2 * (crop[3] - crop[1]) * 1), Image.LANCZOS)
         d = ImageDraw.Draw(c)
         for name, r in spec["regions"].items():
-            bx = [int((v - crop[i % 2]) * 2) for i, v in enumerate(r["box"])]
+            bx = [int((v - crop[i % 2]) * 2) for i, v in enumerate(r.get(key, r["box"]))]
             d.rectangle(bx, outline=(0, 255, 0), width=2)
             d.text((bx[0] + 2, bx[1] + 2), name, fill=(255, 255, 0))
         outs.append(c)

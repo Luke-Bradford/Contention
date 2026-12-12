@@ -73,6 +73,54 @@ class Chroma(unittest.TestCase):
         self.assertEqual(MR.chroma(np.array([80.0, 80.0, 80.0])), 0.0)
 
 
+class Frame(unittest.TestCase):
+    def test_a_region_outside_the_frame_is_refused_not_averaged(self):
+        with self.assertRaises(ValueError):
+            MR.region_mean(Image.new("RGB", (100, 50), (1, 2, 3)), [90, 10, 120, 40], (1.0, 1.0))
+
+    def test_apply_does_not_write_nan_gains(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        spec = {"id": "h", "gain": {"long": [1, 1, 1]}, "regions": {"r": {"box": [0, 0, 10, 10], "sheet": "long"}}}
+        sp = os.path.join(d, "h.json")
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump(spec, f)
+        t, g = os.path.join(d, "t.png"), os.path.join(d, "g.png")
+        Image.new("RGB", (20, 20), (100, 100, 100)).save(t)
+        Image.new("RGB", (20, 20), (0, 0, 0)).save(g)          # a black game frame: ratio 0
+        old = sys.argv
+        sys.argv = ["m", "--target", t, "--game", g, "--spec", sp, "--apply"]
+        try:
+            with self.assertRaises(SystemExit):
+                MR.main()
+        finally:
+            sys.argv = old
+        with open(sp, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["gain"]["long"], [1, 1, 1])
+
+
+class SpecKeys(unittest.TestCase):
+    # every key a spec may carry, and where it is read
+    READ_BY_BUILDER = {"id", "L", "W", "eave", "ridge", "ends", "oh_eave", "oh_verge", "front", "plinth_m", "sheet_m", "chimneys", "trim"}
+    READ_BY_TOOLS = {"gain", "sat", "gain_tie", "regions", "openings", "relief_m"}
+
+    def test_no_spec_carries_a_key_nothing_reads(self):
+        specs = os.path.join(HERE, "sheet_house", "specs")
+        for f in sorted(os.listdir(specs)):
+            with open(os.path.join(specs, f), encoding="utf-8") as fh:
+                extra = set(json.load(fh)) - self.READ_BY_BUILDER - self.READ_BY_TOOLS
+            self.assertFalse(extra, f"{f}: keys nothing reads: {sorted(extra)}")
+
+    def test_the_builder_and_tools_read_every_listed_key(self):
+        text = ""
+        for name in ("build_house.py", "prep_sheets.py", "measure_regions.py", os.path.join("..", "..", "unreal", "place_sheet_house.py"),
+                     os.path.join("..", "..", "unreal", "sheet_house_maps.py"), os.path.join("..", "..", "unreal", "sheet_house_rules.py")):
+            with open(os.path.join(HERE, "sheet_house", name), encoding="utf-8") as fh:
+                text += fh.read()
+        for key in self.READ_BY_BUILDER | self.READ_BY_TOOLS:
+            self.assertIn(f'"{key}"', text, key)
+
+
 class Regions(unittest.TestCase):
     def test_ratio_is_game_over_target_and_boxes_scale_with_the_game_frame(self):
         target = Image.new("RGB", (100, 50), (100, 100, 100))

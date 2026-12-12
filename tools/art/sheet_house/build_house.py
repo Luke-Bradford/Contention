@@ -38,6 +38,9 @@ OHV = SPEC.get("oh_verge", 0.35)
 rng = random.Random(746 + sum(map(ord, ID)))
 with open(os.path.join(GEN, ID, "openings.json"), encoding="utf-8") as f:
     OPEN = json.load(f)
+for _key in ("plinth", "long", "end") + (("gable",) if ENDS == "gable" else ()):
+    if _key not in OPEN:
+        raise SystemExit(f"{ID}: openings.json has no {_key!r}: run prep_sheets.py with this spec first")
 PLINTH_V = OPEN["plinth"]
 GABLE = OPEN.get("gable")             # gable ends: {"plinth", "v_eave", "v_apex"} as shares of the end sheet's height
 
@@ -184,9 +187,8 @@ def roof_plane(name, e0, e1, r1, r0, mat, u_axis, nu, nv):
         p.z -= 0.060 * span * (0.5 + 0.5 * v) + 0.030 * span * (1 - v)                              # sag, deeper along the eave
         p.z += 0.014 * math.sin(u * 17.0 + v * 3.1) * (1 - 0.5 * v) + 0.010 * math.sin(v * 41.0 + u * 5.3)   # wavy courses
         if j == 0:                                                                                  # ragged tile ends at the eave
-            h = random.Random(i * 7919 + int(E0.x * 31) + int(E0.y * 17)).uniform(-1, 1)
+            h = random.Random(f"{ID}/{round(E0.x * 100)}/{round(E0.y * 100)}/{i}").uniform(-1, 1)
             p.z += 0.025 * h
-            p += (E0 - R0).normalized() * 0.0 + Vector((0, 0, 0))
         key = (round(p.x, 4), round(p.y, 4), round(p.z, 4))
         if key not in cache:
             cache[key] = bm.verts.new(p)
