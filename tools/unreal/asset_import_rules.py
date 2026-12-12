@@ -1,0 +1,76 @@
+"""Pure rules of the shared importer (#758): reading and checking a hand-off record. No Unreal imports, so CI can test them.
+
+A record is the JSON the art side writes beside each FBX (docs/art/claude-brief.md "Handoff for each asset"):
+    name    asset name: letters, digits and underscores only (it becomes part of an asset path)
+    units   "metres"         front  "-Y"
+    size    [x, y, z] metres (Blender axes)
+    slots   material slot names in source order
+    bounds_min_m / bounds_max_m   optional, Blender axes: with them the pivot is checked as well as the size
+Blender (x, y, z) metres become Unreal (x, -y, z) * 100 with the export settings in the brief.
+"""
+import json
+import re
+
+SIZE_TOLERANCE_CM = 1.0
+NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+class HandoffError(RuntimeError):
+    pass
+
+
+def check_record(rec, source="record"):
+    """Returns the record, or raises HandoffError naming what is wrong with it."""
+    if not isinstance(rec, dict):
+        raise HandoffError(f"{source}: a record is a JSON object")
+    for key in ("name", "size", "slots"):
+        if key not in rec:
+            raise HandoffError(f"{source}: record lacks '{key}'")
+    name = rec["name"]
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        raise HandoffError(f"{source}: name {name!r} must be letters, digits and underscores, starting with a letter")
+    if rec.get("units", "metres") != "metres" or rec.get("front", "-Y") != "-Y":
+        raise HandoffError(f"{name}: only metres and front -Y are supported (got {rec.get('units')}, {rec.get('front')})")
+    for key in ("size", "bounds_min_m", "bounds_max_m"):
+        if key in rec and not (isinstance(rec[key], list) and len(rec[key]) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") for v in rec[key])):
+            raise HandoffError(f"{name}: '{key}' must be three finite numbers")
+    if any(v <= 0 for v in rec["size"]):
+        raise HandoffError(f"{name}: size must be positive")
+    if ("bounds_min_m" in rec) != ("bounds_max_m" in rec):
+        raise HandoffError(f"{name}: give both bounds_min_m and bounds_max_m or neither")
+    slots = rec["slots"]
+    if not (isinstance(slots, list) and slots and all(isinstance(s, str) and s for s in slots) and len(set(slots)) == len(slots)):
+        raise HandoffError(f"{name}: slots must be a list of distinct, non-empty names")
+    return rec
+
+
+def read_record(path):
+    with open(path, encoding="utf-8") as f:
+        try:
+            rec = json.load(f)
+        except ValueError as e:
+            raise HandoffError(f"{path}: not JSON ({e})") from e
+    return check_record(rec, path)
+
+
+def expected_bounds_cm(rec):
+    """((min x, y, z), (max x, y, z)) in Unreal centimetres from the record's Blender-axis bounds, or None when it gives only a size."""
+    if "bounds_min_m" not in rec:
+        return None
+    lo, hi = rec["bounds_min_m"], rec["bounds_max_m"]
+    return (lo[0] * 100.0, -hi[1] * 100.0, lo[2] * 100.0), (hi[0] * 100.0, -lo[1] * 100.0, hi[2] * 100.0)
+
+
+def problems(rec, got_min_cm, got_max_cm, got_slots):
+    """What differs between an imported mesh (bounds in Unreal cm, slot names in order) and its record; [] when it matches."""
+    name, out = rec["name"], []
+    got = tuple(b - a for a, b in zip(got_min_cm, got_max_cm))
+    want = tuple(v * 100.0 for v in rec["size"])
+    if any(abs(g - w) > SIZE_TOLERANCE_CM for g, w in zip(got, want)):
+        out.append(f"{name}: imported size {tuple(round(g, 1) for g in got)} cm, record says {want} cm (wrong units or scale?)")
+    if list(got_slots) != list(rec["slots"]):
+        out.append(f"{name}: imported slots {list(got_slots)}, record says {rec['slots']}")
+    eb = expected_bounds_cm(rec)
+    if eb and any(abs(a - c) > SIZE_TOLERANCE_CM for a, c in zip(tuple(got_min_cm) + tuple(got_max_cm), eb[0] + eb[1])):
+        out.append(f"{name}: imported bounds {tuple(round(v, 1) for v in tuple(got_min_cm) + tuple(got_max_cm))} cm, record says {eb[0] + eb[1]} cm (pivot moved?)")
+    return out
