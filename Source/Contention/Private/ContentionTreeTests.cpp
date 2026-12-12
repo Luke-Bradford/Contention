@@ -142,10 +142,19 @@ bool FContentionTreeMap01Test::RunTest(const FString&)
 	}
 	TestTrue(TEXT("every sim tree is drawn once, at its own point and height"), bEach && bAtSim);
 	TestTrue(TEXT("each has a tree or snag mesh"), bKnownVariant);
+	for (const simcore::MapTree& T : Trees)
+	{
+		// A tree asset with no draw entry is silently skipped (#726: tree_pine_yard was): every sim tree asset must be drawn.
+		if (With.NotDrawn.Contains(UTF8_TO_TCHAR(T.asset.c_str())))
+		{
+			AddError(FString::Printf(TEXT("sim tree asset %s has no mesh"), UTF8_TO_TCHAR(T.asset.c_str())));
+			break;
+		}
+	}
 	TestTrue(TEXT("same map, same trees"), bSame);
 
 	// The plan's own lone trees are not placed as well: per asset, the sim's count (the woods' own trees stay the plan's).
-	for (const TCHAR* Asset : {TEXT("tree_lime_avenue"), TEXT("tree_yard"), TEXT("tree_willow"), TEXT("tree_fruit"), TEXT("tree_alder")})
+	for (const TCHAR* Asset : {TEXT("tree_lime_avenue"), TEXT("tree_yard"), TEXT("tree_willow"), TEXT("tree_fruit"), TEXT("tree_alder"), TEXT("tree_pine_yard")})
 	{
 		int32 Sim = 0;
 		for (const simcore::MapTree& T : Trees)
