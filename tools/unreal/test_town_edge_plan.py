@@ -153,7 +153,7 @@ class TestFiles(unittest.TestCase):
             text = open(path, encoding="utf-8").read()
             m = re.search(r'^if __name__ == "__main__":', text, re.M)
             if m:
-                self.assertIsNone(re.search(r"^(class|def test_)\w*", text[m.end():], re.M), path)
+                self.assertIsNone(re.search(r"^(class\s|def test_)", text[m.end():], re.M), path)
 
 
 
@@ -174,6 +174,16 @@ class LightDefaults(unittest.TestCase):
                     m = re.search(r"\b" + key + r"=([0-9.]+)", text)
                     self.assertIsNotNone(m, (name, key))
                     self.assertEqual(float(m.group(1)), want, (name, key))
+
+    def test_the_two_scripts_share_pitch_and_the_fog_and_tint_keys(self):
+        """The frametime script's rig line is the capture script's: the same pitch and the same RigExtra keys (fog, tint, fog colour, aerial)."""
+        import re
+        cap = open(os.path.join(HERE, "run_town_edge.ps1"), encoding="utf-8").read()
+        ft = open(os.path.join(HERE, "run_town_edge_frametime.ps1"), encoding="utf-8").read()
+        extra = re.search(r'\[string\]\$RigExtra = "([^"]+)"', cap).group(1)
+        self.assertIn(extra, ft)
+        self.assertIn("pitch=" + str(int(SUN["pitch"])), ft)
+        self.assertEqual(float(re.search(r"\[double\]\$SunPitch = (-?[0-9.]+)", cap).group(1)), SUN["pitch"])
 
 
 if __name__ == "__main__":
