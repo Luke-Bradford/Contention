@@ -157,3 +157,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 40. Save and restore: for every property saved in a restore struct, grep that the restore writes it back; a
     save-once guard covers every command that mutates the saved state, and restore never returns early before undoing
     it. Scripts that derive file names from user strings assert the names are unique (#722).
+41. A documented shell capture of a Windows value strips `\r` (`tr -d '\r\n'`), exports only when non-empty, and is
+    run as written before the PR: check the captured length and the command it feeds (#742).
