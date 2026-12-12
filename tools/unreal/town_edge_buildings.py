@@ -397,7 +397,7 @@ class Build:
         self.box("pot", r - 0.14, r + 0.14, c - 0.12, c + 0.12, z1 + 0.09, z1 + 0.3)
         self.box("cap", r - w / 2 - 0.05, r + w / 2 + 0.05, c - d / 2 - 0.05, c + d / 2 + 0.05, zr + 0.02, zr + 0.14)      # the flashing course
 
-    def downpipe(self, r, c, outn):
+    def downpipe(self, r, c):
         self.box("gutter", r - 0.05, r + 0.05, c - 0.05, c + 0.05, 0.25, self.eave - 0.1)
 
 
@@ -405,7 +405,7 @@ class Build:
 # houses and halls
 
 
-def window_ops(L, floors, eave, n, rng, door_s=None, wh=1.5, ww=1.0, sill0=0.95, plinth=0.0, first_floor_sill=None, kinds=None):
+def window_ops(L, floors, eave, n, rng, door_s=None, wh=1.5, ww=1.0, sill0=0.95, plinth=0.0):
     """Openings on a wall of length L: n bays per floor, a door in the ground floor at bay `door_s` (index) if given."""
     ops = []
     fh = eave / floors
@@ -415,7 +415,7 @@ def window_ops(L, floors, eave, n, rng, door_s=None, wh=1.5, ww=1.0, sill0=0.95,
             if i == 0 and door_s is not None and j == door_s:
                 ops.append(dict(s0=c - 0.55, s1=c + 0.55, z0=0.0, z1=2.15, kind="door"))
                 continue
-            z0 = i * fh + (sill0 if i == 0 else 0.95 + (first_floor_sill or 0.0))
+            z0 = i * fh + (sill0 if i == 0 else 0.95)
             z0 = max(z0, plinth + 0.3) if i == 0 else z0
             ops.append(dict(s0=c - ww / 2, s1=c + ww / 2, z0=z0, z1=z0 + wh, kind="win", glass=rng.choice(["glass_a", "glass_a", "glass_b", "glass_c"]),
                             lintel=True))
@@ -511,7 +511,7 @@ def build_house(rect: Rect, spec: dict, uid: str, slots=None):
             door = None
             if is_long and spec.get("door") is not None and b.V((sd["n"][0], sd["n"][1], 0))[1] < 0 and spec.get("doors_front", True):
                 door = spec["door"] if spec["door"] < n else n // 2
-            ops = window_ops(L, floors, eave, n, rng, door_s=door, wh=spec.get("wh", 1.5), ww=spec.get("ww", 1.0), plinth=plinth, kinds=None)
+            ops = window_ops(L, floors, eave, n, rng, door_s=door, wh=spec.get("wh", 1.5), ww=spec.get("ww", 1.0), plinth=plinth)
             if not is_long and spec.get("end_windows") == "narrow":
                 for o in ops:
                     o["s0"] += 0.15
@@ -534,7 +534,7 @@ def build_house(rect: Rect, spec: dict, uid: str, slots=None):
     for sd_name, s_at in spec.get("downpipes", [("c-", 0.04)]):
         sd = sds[sd_name]
         pr = b.pt(sd, sd["L"] * s_at, 0, -0.06)
-        b.downpipe(pr[0], pr[1], sd["n"])
+        b.downpipe(pr[0], pr[1])
     if spec.get("rooflights"):
         rooflights(b, ends, spec["rooflights"])
     if spec.get("monitor"):
