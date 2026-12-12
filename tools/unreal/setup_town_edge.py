@@ -1740,7 +1740,7 @@ def main():
 
     level_rig.open_empty_level(MAP_PATH)
     scene_light.ensure_lights(level_rig.OVERCAST)
-    scene_light.apply_preset("lowsun", sun=SUN["lux"], pitch=SUN["pitch"], yaw=SUN["yaw"], ev=LIGHT["ev"], angle=LIGHT["angle"], sky=LIGHT["sky"])
+    scene_light.apply_preset("lowsun", sun=SUN["lux"], pitch=SUN["pitch"], yaw=SUN["yaw"], **LIGHT)      # the table's whole set, as the capture scripts apply it
     # the register's open-ground patches (yard, gardens, the far field) are in the id capture and not in the beauty frame: the splat plane draws them,
     # with soft edges and no polygon outline (Contention.IdCapture shows hidden components for the id frame)
     hidden = {o["id"] for o in objects if o["kind"] == "ground" and o["material"] in ("yard_concrete", "garden", "field", "tree_belt")}

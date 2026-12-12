@@ -16,12 +16,24 @@ from PIL import Image
 TARGET = "D:/Contention/work/concept-city/town_edge_sun.png"
 HALF = 8
 TOLERANCE = 0.20
-# name: ((lit x, y), (shaded x, y)) per image, in 1920 x 1080 frame pixels
+# name: ((lit x, y), (shaded x, y)) per image, in 1920 x 1080 frame pixels. The target's are the lead's of #735. The game's were re-picked once (#748), on the frame
+# of the measured sun direction, before any tuning round: for each, the darkest (shadow) and the brightest (sun) 17 px window of low texture inside the box of the
+# named shadow / the sunlit surface beside it (scan boxes in `.../748/patches.txt`); they are not moved between rounds, so a round changes light and nothing else.
 SURFACES = {
-    "square paving, tree shadow": {"target": ((1280, 630), (1397, 575)), "game": ((1250, 600), (1330, 640))},
-    "square paving, tree/lamp shadow": {"target": ((1200, 565), (1225, 528)), "game": ((1150, 640), (1070, 590))},
-    "road, building shadow": {"target": ((633, 823), (683, 790)), "game": ((840, 490), (830, 520))},
-    "pale plaster wall, lit face vs shaded face": {"target": ((1340, 860), (1240, 860)), "game": ((975, 780), (870, 780))},
+    "square paving, tree shadow": {"target": ((1280, 630), (1397, 575)), "game": ((1380, 603), (1434, 588))},
+    "square paving, tree/lamp shadow": {"target": ((1200, 565), (1225, 528)), "game": ((1156, 514), (1224, 534))},
+    "road, building shadow": {"target": ((633, 823), (683, 790)), "game": ((653, 922), (700, 840))},
+}
+# Faces and roof planes (#748): the median linear luminance over a polygon of one lit and one shaded face of the same kind, in the target and in the game. The walls:
+# the east gable (lit) against the south front (shaded) of a plaster house, as the lead's pale-plaster pair was; the roofs: a lit plane against a shaded plane of one
+# roof, on two houses. A polygon, not a 17 px patch: the faces are small and full of windows, and a median over the face does not care where a window falls.
+FACES = {
+    "pale plaster wall, lit gable vs shaded front": {"target": ([(1310, 850), (1362, 850), (1362, 925), (1310, 925)], [(1090, 820), (1295, 880), (1295, 935), (1090, 895)]),
+                                                     "game": ([(990, 745), (1070, 745), (1070, 788), (990, 788)], [(836, 764), (974, 809), (974, 842), (836, 826)])},
+    "roof, hipped house, lit plane vs shaded plane": {"target": ([(1305, 825), (1360, 838), (1315, 865)], [(1110, 785), (1245, 765), (1275, 845), (1135, 812)]),
+                                                      "game": ([(1285, 760), (1370, 815), (1310, 870)], [(1115, 815), (1255, 760), (1275, 880), (1160, 850)])},
+    "roof, terrace house, lit plane vs shaded plane": {"target": ([(850, 975), (960, 995), (900, 1050)], [(705, 935), (840, 925), (840, 990), (705, 1010)]),
+                                                       "game": ([(905, 935), (990, 930), (960, 1000)], [(790, 985), (850, 965), (870, 1030), (800, 1050)])},
 }
 
 
@@ -34,6 +46,13 @@ def luminance(path):
 def patch(y_img, xy):
     x, y = xy
     return float(np.median(y_img[y - HALF:y + HALF + 1, x - HALF:x + HALF + 1]))
+
+
+def face(y_img, polygon):
+    from PIL import ImageDraw
+    m = Image.new("L", (1920, 1080), 0)
+    ImageDraw.Draw(m).polygon(polygon, fill=255)
+    return float(np.median(y_img[np.asarray(m) > 0]))
 
 
 def ratios(path, which):
@@ -88,16 +107,24 @@ def area_ratios(game_path, ids_path, scene_ids, register):
 
 def report(game_path):
     t, g = ratios(TARGET, "target"), ratios(game_path, "game")
-    lines = [f"lit-to-shaded ratio, same surface (patches {2 * HALF + 1} px, median linear luminance); gate: game within {TOLERANCE:.0%} of the target", ""]
+    lines = [f"lit-to-shaded ratio, same surface (patches {2 * HALF + 1} px, median linear luminance of the PNG; faces: median over a polygon); gate: game within {TOLERANCE:.0%} of the target", ""]
     ok = True
     for n in SURFACES:
         rt, rg = t[n][0] / t[n][1], g[n][0] / g[n][1]
         off = rg / rt - 1
         hit = abs(off) <= TOLERANCE
         ok &= hit
-        lines.append(f"{n:<46} target {t[n][0]:.4f}/{t[n][1]:.4f} = {rt:.2f}   game {g[n][0]:.4f}/{g[n][1]:.4f} = {rg:.2f}   {off:+.0%}  {'ok' if hit else 'MISS'}")
+        lines.append(f"{n:<48} target {t[n][0]:.4f}/{t[n][1]:.4f} = {rt:.2f}   game {g[n][0]:.4f}/{g[n][1]:.4f} = {rg:.2f}   {off:+.0%}  {'ok' if hit else 'MISS'}")
+    yt, yg = luminance(TARGET), luminance(game_path)
+    for n, f in FACES.items():
+        tl, ts, gl, gs = face(yt, f["target"][0]), face(yt, f["target"][1]), face(yg, f["game"][0]), face(yg, f["game"][1])
+        rt, rg = tl / ts, gl / gs
+        off = rg / rt - 1
+        hit = abs(off) <= TOLERANCE
+        ok &= hit
+        lines.append(f"{n:<48} target {tl:.4f}/{ts:.4f} = {rt:.2f}   game {gl:.4f}/{gs:.4f} = {rg:.2f}   {off:+.0%}  {'ok' if hit else 'MISS'}")
     lines.append("")
-    lines.append("all within 20 %" if ok else "gate MISSED on at least one surface")
+    lines.append("all within 20 %: GATE PASSED" if ok else "gate MISSED on at least one surface")
     return "\n".join(lines), ok
 
 

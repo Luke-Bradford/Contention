@@ -1,15 +1,26 @@
 """The material and tone names the TownEdge builder (setup_town_edge.py) can colour: one table, read by the builder and by the plan test
 (test_town_edge_plan.py), so the two cannot drift apart (#731, review of #730). Pure Python: no engine, no numpy."""
 
-# The scene's one sun (#733, lead ruling). The target's shadow lines put the sun to the east-north-east (yaw 151.8, tools/unreal/town_edge_sun.py), but its
-# camera-facing walls and roof planes are lit, which that sun cannot do: the picture does not agree with itself. The scene keeps ONE physically consistent
-# sun, with the pitch from the shadow lengths and the yaw chosen to light the faces the target shows lit (they face the camera, south-south-east, so the
-# light travels north-west-ward: yaw -125). Known departure from the target: its shadows fall towards the west-south-west (azimuth 242 degrees), ours towards
-# the north-north-west (azimuth 325), 83 degrees apart.
-SUN = {"yaw": -125.0, "pitch": -27.0, "lux": 90000.0, "measured_yaw": 151.8}
-# The rest of the rig (#735), one set of numbers: run_town_edge.ps1 and run_town_edge_frametime.ps1 repeat them as parameter defaults, and test_town_edge_plan.py
-# reads those scripts and fails if they drift from this table.
-LIGHT = {"ev": 14.1, "angle": 6.0, "sky": 4.0}
+# The scene's one sun. #733 turned it to light the camera-facing faces (yaw -125), 83 degrees from the target's own shadows; with it every face the match camera
+# sees is lit, so the lit gable : shaded front of a plaster house measured 1.60 on the sheet houses (target 3.9 to 4.6). #748 sets the yaw to the direction measured in
+# the target's shadows (tools/unreal/town_edge_sun.py: yaw 151.8, shadows fall west-south-west, azimuth 242 degrees): that one change took the same ratio to 16.1.
+# The pitch is the shadow lengths' (27 degrees). Lux 59,000 and sky light multiplier 18 are round 4 of the ratio tuning (D:/Contention/work/748/light_ratios.txt): the
+# sky light is a capture of the sky atmosphere, which scales with the sun, so the lit-to-shaded ratio follows the multiplier and the level of light follows the lux.
+# 1.0 is the physical sky; the target's shaded faces need about 18 times that.
+SUN = {"yaw": 151.8, "pitch": -27.0, "lux": 59000.0, "measured_yaw": 151.8}
+# The rest of the rig (#735, #748), one set of numbers. The level's saved rig (setup_town_edge.py), every capture script (they call town_edge_rig.py for the
+# `Contention.LightRig` line) and the card meter read this table and nothing else. Keys are the console command's own (ContentionLightRig.cpp).
+LIGHT = {"ev": 14.1, "angle": 6.0, "sky": 18.0, "fog": 0.03, "tintg": 0.96, "tintb": 0.88, "fogr": 1.0, "fogg": 0.97, "fogb": 0.92, "aerial": 2.0}
+# Where the grey-card sets stand (#748): sim metres (x east, y north), open ground with no shadow of a building or tree on the six-card row under the scene's sun (the lawn between the houses and the avenue). Chosen for the sun of the rig below: a new sun direction needs new places.
+CARD_PLACES = [(18.0, 36.0), (28.0, 38.0), (40.0, 32.0)]
+
+
+def rig_command(overrides=None):
+    """The `Contention.LightRig lowsun ...` console line for the scene: SUN and LIGHT, with `overrides` (a dict of key: number) replacing keys (tuning runs)."""
+    values = {"sun": SUN["lux"], "pitch": SUN["pitch"], "yaw": SUN["yaw"]}
+    values.update(LIGHT)
+    values.update(overrides or {})
+    return "Contention.LightRig lowsun " + " ".join(f"{k}={float(v):g}" for k, v in values.items())
 
 GROUND_MATERIALS = frozenset({"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"})
 AVENUE_MATERIALS = frozenset({"asphalt", "tram", "walk"})
