@@ -1,7 +1,7 @@
 """Building form for the TownEdge scene (#737, pass 6): the eleven buildings that carry the frame, built from a written spec (docs in the PR: specs.md).
 
 Pure Python (no engine): every builder returns slots {slot name: [polygons]}, polygons being lists of (x, y, z) in sim metres, wound outward. setup_town_edge.py
-turns the slots into an OBJ and gives each slot a material (`SLOT_*` below say which colour or set each slot takes).
+turns the slots into an OBJ and gives each slot a material (setup_town_edge.house_materials maps each slot to a set or a flat colour from `FLAT` and `ROOF_TONES` below).
 
 A house is built in its own local frame (r along the ridge, c across it, z up) and placed through a `Rect` (the plan's ground quad):
   roof      gable, hip or half-hip ends, eave overhang, a fascia and gutter, rake boards, ridge and hip caps; the covering is geometry: tile courses are
@@ -82,9 +82,7 @@ class Rect:
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# materials: a slot name -> where its colour comes from (setup_town_edge.house_materials reads this table)
-#   ("wall", k)  the plan's wall set and colour times k          ("roof", k, rough)  the roof set and the plan's roof colour times k
-#   ("flat", srgb) a flat colour                                  ("brick", srgb)     the fired brick set
+# materials: slot names are mapped to sets and colours by setup_town_edge.house_materials (FLAT, ROOF_TONES and PATCH below)
 ROOF_TONES = {      # tone slots of a roof: (colour factor, weight); the last tone is the repair batch (colour given by the spec's `patch` unless None)
     "tile": [(0.9, 0.3), (1.0, 0.36), (1.08, 0.22), (0.8, 0.12)],
     "sheet": [(0.92, 0.3), (1.0, 0.32), (1.08, 0.24), (0.82, 0.14)],
@@ -331,13 +329,17 @@ class Build:
             seam = 0.034
             for j in range(cols):
                 sa, sb = j / cols, (j + 1) / cols
-                slot = f"roof{pick()}"
-                for (t0, t1, s0, s1) in patches:
-                    if s0 <= (j + 0.5) / cols <= s1:
-                        slot = f"roof{ntone - 1}"
+                base_slot = f"roof{pick()}"
                 a0, a1 = lerp(B0, B1, sa), lerp(B0, B1, sb)
                 b0, b1 = lerp(T0, T1, sa), lerp(T0, T1, sb)
-                self.emit(slot, [a0, a1, b1, b0], out=nrm)
+                nseg = 5          # a panel is cut along the slope so a repair batch covers only the courses (t0..t1) it names
+                for m in range(nseg):
+                    slot = base_slot
+                    for (t0, t1, s0, s1) in patches:
+                        if s0 <= (j + 0.5) / cols <= s1 and t0 <= (m + 0.5) / nseg <= t1:
+                            slot = f"roof{ntone - 1}"
+                    ma, mb = m / nseg, (m + 1) / nseg
+                    self.emit(slot, [lerp(a0, b0, ma), lerp(a1, b1, ma), lerp(a1, b1, mb), lerp(a0, b0, mb)], out=nrm)
                 if j:           # the seam: a raised rib on the joint to the previous panel
                     e0, e1 = lerp(B0, B1, sa), lerp(T0, T1, sa)
                     lift = mul(nrm, seam)
@@ -351,11 +353,10 @@ class Build:
         patches = patches or {}
         for k, pl in enumerate(planes):
             self.plane_cover(pl, f"{self.uid}{k}", self.kind, patches.get(k, ()))
-        ridge, hc, hr, eave = self.ridge, self.hc, self.hr, self.eave
+        ridge = self.ridge
         # ridge cap and hip caps
         self.beam("ridge", (-tm, 0, ridge + 0.05), (tp, 0, ridge + 0.05), 0.3, 0.14)
-        for (end, t, rr) in (("hip", tp, rp), ("hip", tm, -rm)):
-            pass
+        self.hip_ends = (ends, rm, rp, tm, tp, ze)
         if ends[1] == "hip":
             for sgn in (-1, 1):
                 self.beam("ridge", (tp, 0, ridge + 0.04), (rp, sgn * c, ze + 0.04), 0.22, 0.1)
@@ -363,7 +364,6 @@ class Build:
             for sgn in (-1, 1):
                 self.beam("ridge", (-tm, 0, ridge + 0.04), (-rm, sgn * c, ze + 0.04), 0.22, 0.1)
         # eave fascia and gutter along the long sides; verge boards on the rake of the gable ends
-        slope = (ridge - eave) / hc
         for sgn in (-1, 1):
             self.beam("gutter", (-rm, sgn * (c + 0.03), ze - 0.06), (rp, sgn * (c + 0.03), ze - 0.06), 0.13, 0.17)
         for end, rr, tt, sg in ((ends[0], -rm, -tm, -1), (ends[1], rp, tp, 1)):
@@ -384,6 +384,13 @@ class Build:
     # -- chimneys, downpipes
     def chimney(self, r, c, w=0.62, d=0.54, h=1.25):
         zr = self.eave + (self.ridge - self.eave) * max(0.0, 1 - abs(c) / self.hc)
+        he = getattr(self, "hip_ends", None)
+        if he:            # a stack near a hip stands on the hip plane, which falls from the ridge end to the eave
+            ends, rm, rp, tm, tp, ze = he
+            if ends[1] == "hip" and r > tp:
+                zr = min(zr, self.ridge - (self.ridge - ze) * min(1.0, (r - tp) / max(rp - tp, 0.1)))
+            if ends[0] == "hip" and r < -tm:
+                zr = min(zr, self.ridge - (self.ridge - ze) * min(1.0, (-tm - r) / max(rm - tm, 0.1)))
         z0, z1 = zr - 0.5, zr + h
         self.box("chimney", r - w / 2, r + w / 2, c - d / 2, c + d / 2, z0, z1)
         self.box("cap", r - w / 2 - 0.05, r + w / 2 + 0.05, c - d / 2 - 0.05, c + d / 2 + 0.05, z1, z1 + 0.09)
@@ -392,10 +399,6 @@ class Build:
 
     def downpipe(self, r, c, outn):
         self.box("gutter", r - 0.05, r + 0.05, c - 0.05, c + 0.05, 0.25, self.eave - 0.1)
-
-
-def hash01(*a) -> float:
-    return (zlib.crc32(repr(a).encode()) % 10007) / 10007.0
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -497,7 +500,6 @@ def build_house(rect: Rect, spec: dict, uid: str, slots=None):
     ends = spec.get("ends", ("gable", "gable"))
     floors, eave = spec.get("floors", 2), b.eave
     plinth = spec.get("plinth", 0.8)
-    door_side = spec.get("door_side", "c-")
     sds = b.sides()
     for name, sd in sds.items():
         is_long = name[0] == "c"
@@ -506,7 +508,6 @@ def build_house(rect: Rect, spec: dict, uid: str, slots=None):
             ops = hall_ops(b, sd, name, spec, rng)
         else:
             n = spec["n_long"] if is_long else spec.get("n_end", 2)
-            front = b.faces_camera(sd)
             door = None
             if is_long and spec.get("door") is not None and b.V((sd["n"][0], sd["n"][1], 0))[1] < 0 and spec.get("doors_front", True):
                 door = spec["door"] if spec["door"] < n else n // 2
@@ -689,15 +690,12 @@ def shop_bay(rect: Rect, spec: dict, uid: str, front_dir, slots=None):
             if spec.get("awning"):
                 for o in ops:
                     if o["kind"] == "shop":
-                        n3 = (sd["n"][0], sd["n"][1], 0.0)
                         p = lambda s, z, d=0.0: b.pt(sd, s, z, -d)
                         b.emit("awning", [p(o["s0"] - 0.2, 2.95, 0.14), p(o["s1"] + 0.2, 2.95, 0.14), p(o["s1"] + 0.2, 2.5, 1.1), p(o["s0"] - 0.2, 2.5, 1.1)], out=(sd["n"][0], sd["n"][1], 1.0))
             # pavement 3 m wide with a kerb on its outer edge, and the step to the door
             b.box_side(sd, "pave", -1.5, L + 1.5, -0.02, 0.1, 3.0)
             b.box_side(sd, "kerb", -1.5, L + 1.5, -0.02, 0.15, 3.0 + 0.18)
             b.box_side(sd, "pave", -1.5, L + 1.5, -0.02, 0.1, 3.0)
-        if name[0] == "c" and name != front and rng.random() < 0.0:
-            pass
     roof = spec.get("roof", "gable")
     if roof == "flat":
         flat_roof(b)

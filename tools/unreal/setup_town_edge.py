@@ -822,8 +822,8 @@ def church_tower(o, ctx, S, fr, rng, m):
     return finish_slots(slots, m, ctx)
 
 
-SHOP_BAYS = [dict(roof="flat", awning=False, chimneys=[], dh=0.0, kind="sheet"), dict(roof="gable", awning=True, chimneys=[(-0.5, 0.0), (0.1, 0.0), (0.6, 0.0)], dh=1.0, kind="sheet"),
-             dict(roof="gable", awning=True, chimneys=[(-0.3, 0.0), (0.5, 0.0)], dh=0.4, kind="sheet"), dict(roof="hip", awning=True, chimneys=[(0.2, 0.0)], dh=0.2, kind="tile")]
+SHOP_BAYS = [dict(roof="flat", awning=False, chimneys=[], h=4.6, kind="sheet"), dict(roof="gable", awning=True, chimneys=[(-0.5, 0.0), (0.1, 0.0), (0.6, 0.0)], h=5.6, kind="sheet"),
+             dict(roof="gable", awning=True, chimneys=[(-0.3, 0.0), (0.5, 0.0)], h=5.0, kind="sheet"), dict(roof="hip", awning=True, chimneys=[(0.2, 0.0)], h=5.2, kind="tile")]   # h: eave height from the spec (a 4.6, b 5.6, c 5.0, d 5.2)
 
 
 def shop_row(o, ctx, S):
@@ -842,13 +842,13 @@ def shop_row(o, ctx, S):
     flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
     bays = max(1, int(round(length / 9.5)))
     out, mats = {}, {}
-    bay_index = int(o["id"][-1] == "b") + 2 * int(o["id"][-1] == "c") + 3 * int(o["id"][-1] == "d")
+    bay_index = {"shop_a": 0, "shop_b": 1, "shop_c": 2, "shop_d": 3}[o["id"]]       # a KeyError names a shop id the spec does not cover
     for k in range(bays):
         a, b = k / bays, (k + 1) / bays
         p0 = (f0[0] + d[0] * a, f0[1] + d[1] * a)
         p1 = (f0[0] + d[0] * b, f0[1] + d[1] * b)
         bs = SHOP_BAYS[(bay_index + k) % len(SHOP_BAYS)]
-        h = max(4.2, min(6.0, o["height"] + bs["dh"] * 0.0 + rng.uniform(-0.4, 0.5)))
+        h = bs["h"] + rng.uniform(-0.15, 0.15)
         quad = [p0, p1, (p1[0] + n[0] * depth, p1[1] + n[1] * depth), (p0[0] + n[0] * depth, p0[1] + n[1] * depth)]
         if poly_area(quad) < 0:
             quad.reverse()

@@ -176,7 +176,7 @@ class ShopRow(unittest.TestCase):
     """The shop row's frontage on a diagonal (#732 review): the shop fronts face away from the depth direction, whatever the row's angle."""
 
     def row(self, front):
-        o = {"id": "shop_test", "front": front, "depth": 9.0, "height": 6.0, "wall_srgb": (200, 190, 170), "roof_srgb": (120, 110, 100)}
+        o = {"id": "shop_b", "front": front, "depth": 9.0, "height": 6.0, "wall_srgb": (200, 190, 170), "roof_srgb": (120, 110, 100)}
         slots, _mats = te.shop_row(o, {"parent": mock.MagicMock(), "S": mock.MagicMock()}, mock.MagicMock())
         return o, slots
 
