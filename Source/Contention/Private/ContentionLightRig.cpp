@@ -98,9 +98,9 @@ FRig WithOverrides(FRig R, const TArray<FString>& Args)
 		else if (Key == TEXT("fog")) R.FogDensity = V;
 		else if (Key == TEXT("fogfalloff")) R.FogFalloff = V;
 		else if (Key == TEXT("aerial")) R.AerialScale = V;
-		else if (Key == TEXT("fogr")) { R.FogInscatter.R = V; R.FogInscatter.A = 1.f; }
-		else if (Key == TEXT("fogg")) { R.FogInscatter.G = V; R.FogInscatter.A = 1.f; }
-		else if (Key == TEXT("fogb")) { R.FogInscatter.B = V; R.FogInscatter.A = 1.f; }
+		else if (Key == TEXT("fogr")) R.FogInscatter.R = V;
+		else if (Key == TEXT("fogg")) R.FogInscatter.G = V;
+		else if (Key == TEXT("fogb")) R.FogInscatter.B = V;
 		else if (Key == TEXT("fogmax")) R.FogMaxOpacity = V;
 		else UE_LOG(LogContention, Warning, TEXT("Contention.LightRig: unknown key '%s'"), *Key);
 	}
@@ -125,7 +125,7 @@ struct FSaved
 	FRotator SunRot;
 	FLinearColor SunColour, SkyColour;
 	float FogMaxOpacity = 1.f;
-	FLinearColor FogInscatter;
+	FLinearColor FogInscatter = FLinearColor::Black;
 };
 FSaved Saved;
 TWeakObjectPtr<UWorld> SavedWorld;
@@ -237,9 +237,11 @@ void ApplyRig(UWorld* World, const FRig& R)
 	SkyC->CloudAmbientOcclusionStrength = R.CloudAo;
 	Fog->SetFogDensity(R.FogDensity);
 	Fog->SetFogHeightFalloff(R.FogFalloff);
-	if (R.FogInscatter.A > 0.f)
 	{
-		Fog->FogInscatteringLuminance = FLinearColor(R.FogInscatter.R, R.FogInscatter.G, R.FogInscatter.B, 1.f);
+		// a channel the rig does not name keeps the level's own, so fogr alone changes red and nothing else
+		FLinearColor Own = Fog->FogInscatteringLuminance;
+		Fog->FogInscatteringLuminance = FLinearColor(R.FogInscatter.R >= 0.f ? R.FogInscatter.R : Own.R, R.FogInscatter.G >= 0.f ? R.FogInscatter.G : Own.G,
+			R.FogInscatter.B >= 0.f ? R.FogInscatter.B : Own.B, 1.f);
 	}
 	if (R.FogMaxOpacity >= 0.f) Fog->SetFogMaxOpacity(R.FogMaxOpacity);
 	Fog->SetVolumetricFogDistance(R.VolFogDistanceM * 100.f);

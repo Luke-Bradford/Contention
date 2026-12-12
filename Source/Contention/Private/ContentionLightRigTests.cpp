@@ -55,10 +55,12 @@ bool FContentionLightRigOverridesTest::RunTest(const FString&)
 	TestEqual(TEXT("fog inscatter r"), Tuned.FogInscatter.R, 1.f);
 	TestEqual(TEXT("fog inscatter g"), Tuned.FogInscatter.G, 0.9f);
 	TestEqual(TEXT("fog inscatter b"), Tuned.FogInscatter.B, 0.8f);
-	TestTrue(TEXT("a fog colour key marks the colour as set"), Tuned.FogInscatter.A > 0.f);
 	TestEqual(TEXT("fog max opacity"), Tuned.FogMaxOpacity, 0.7f);
 	TestEqual(TEXT("untouched value stays"), Tuned.CloudBottomKm, Base.CloudBottomKm);
-	TestTrue(TEXT("a preset leaves the fog colour and max opacity to the level"), Base.FogInscatter.A == 0.f && Base.FogMaxOpacity < 0.f);
+	TestTrue(TEXT("a preset leaves the fog colour and max opacity to the level"), Base.FogInscatter.R < 0.f && Base.FogInscatter.G < 0.f && Base.FogInscatter.B < 0.f && Base.FogMaxOpacity < 0.f);
+	const FRig OneChannel = WithOverrides(Base, {TEXT("lowsun"), TEXT("fogr=0.5")});
+	TestEqual(TEXT("fogr alone sets red"), OneChannel.FogInscatter.R, 0.5f);
+	TestTrue(TEXT("fogr alone leaves green and blue to the level"), OneChannel.FogInscatter.G < 0.f && OneChannel.FogInscatter.B < 0.f);
 
 	// A malformed argument or an unknown key changes nothing (each logs a warning, which the test expects).
 	AddExpectedError(TEXT("ignoring"), EAutomationExpectedErrorFlags::Contains, 2);

@@ -53,13 +53,13 @@ def main():
     ap.add_argument("--trees", default=",".join(SIX + MORE))
     ap.add_argument("--register", default=str(HERE / "town_edge_plan.json"))
     a = ap.parse_args()
-    reg = json.load(open(a.register, encoding="utf-8"))
+    reg = json.loads(pathlib.Path(a.register).read_text(encoding="utf-8"))
     by = {o["id"]: o for o in reg["objects"]}
     size = (1920, 1080)
     T = np.asarray(Image.open(a.target).convert("RGB").resize(size, Image.LANCZOS), float) / 255
     G = np.asarray(Image.open(a.game).convert("RGB").resize(size), float) / 255
     I = np.asarray(Image.open(a.ids).convert("RGB").resize(size, Image.NEAREST))
-    sid = json.load(open(a.scene_ids))
+    sid = json.loads(pathlib.Path(a.scene_ids).read_text(encoding="utf-8"))
     th, ts = hsv_arrays(T)
     gh, gs = hsv_arrays(G)
     lines = ["tree           target rgb          sat   cover%   game rgb            sat   cover%   d rgb   d sat  d cover   verdict"]
@@ -90,7 +90,7 @@ def main():
     text = "\n".join(lines)
     print(text)
     if a.out:
-        pathlib.Path(a.out).write_text(text + "\n")
+        pathlib.Path(a.out).write_text(text + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

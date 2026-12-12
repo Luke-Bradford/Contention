@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "art"))
 import match_report  # noqa: E402
 sys.path.insert(0, HERE)
-from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES, check_plan_keys  # noqa: E402
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, LIGHT, PALETTES, SUN, check_plan_keys  # noqa: E402
 
 PLAN = json.load(open(os.path.join(HERE, "town_edge_plan.json"), encoding="utf-8"))
 CAMERA = json.load(open(os.path.join(HERE, "town_edge_camera.json"), encoding="utf-8"))
@@ -153,7 +153,27 @@ class TestFiles(unittest.TestCase):
             text = open(path, encoding="utf-8").read()
             m = re.search(r'^if __name__ == "__main__":', text, re.M)
             if m:
-                self.assertIsNone(re.search(r"^class \w+", text[m.end():], re.M), path)
+                self.assertIsNone(re.search(r"^(class|def test_)\w*", text[m.end():], re.M), path)
+
+
+
+class LightDefaults(unittest.TestCase):
+    """The capture scripts repeat the rig as parameter defaults; they must match the table the level builder reads (review of #735)."""
+
+    def test_the_capture_scripts_use_the_tables_numbers(self):
+        import re
+        for name in ("run_town_edge.ps1", "run_town_edge_frametime.ps1"):
+            text = open(os.path.join(HERE, name), encoding="utf-8").read()
+            if name == "run_town_edge.ps1":
+                for key, want in (("Sun", SUN["lux"]), ("Ev100", LIGHT["ev"]), ("Angle", LIGHT["angle"]), ("Sky", LIGHT["sky"])):
+                    m = re.search(r"\[double\]\$" + key + r" = ([0-9.]+)", text)
+                    self.assertIsNotNone(m, (name, key))
+                    self.assertEqual(float(m.group(1)), want, (name, key))
+            else:
+                for key, want in (("sun", SUN["lux"]), ("ev", LIGHT["ev"]), ("angle", LIGHT["angle"]), ("sky", LIGHT["sky"])):
+                    m = re.search(r"\b" + key + r"=([0-9.]+)", text)
+                    self.assertIsNotNone(m, (name, key))
+                    self.assertEqual(float(m.group(1)), want, (name, key))
 
 
 if __name__ == "__main__":

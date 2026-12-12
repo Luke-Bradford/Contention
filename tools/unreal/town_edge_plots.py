@@ -11,6 +11,8 @@ Same polygon and seed, same plots. town_edge_ground.py paints the beds and paths
 import math
 import random
 
+from town_edge_tables import check_plan_keys
+
 CELL = (10.0, 15.0)        # plot size along and across the rows, metres (a plot of the target's patchwork is about 8 x 13 m)
 PATH_W = 1.5               # the earth path between plots
 USES = {"beds": 0.5, "orchard": 0.3, "fallow": 0.2}
@@ -84,6 +86,7 @@ def _grow(poly, d):
 
 def garden_plots(objects):
     """{garden id: [plots]} for the plan's garden polygons, kept off the buildings (2 m clear), the avenue, the rail and the square."""
+    check_plan_keys(objects)        # the loops below index tier and quad_world directly
     by = {o["id"]: o for o in objects}
     keep = []
     for o in objects:

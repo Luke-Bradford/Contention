@@ -7,6 +7,9 @@
 # light travels north-west-ward: yaw -125). Known departure from the target: its shadows fall towards the west-south-west (azimuth 242 degrees), ours towards
 # the north-north-west (azimuth 325), 83 degrees apart.
 SUN = {"yaw": -125.0, "pitch": -27.0, "lux": 40000.0, "measured_yaw": 151.8}
+# The rest of the rig (#735), one set of numbers: run_town_edge.ps1 and run_town_edge_frametime.ps1 repeat them as parameter defaults, and test_town_edge_plan.py
+# reads those scripts and fails if they drift from this table.
+LIGHT = {"ev": 13.25, "angle": 6.0, "sky": 8.0}
 
 GROUND_MATERIALS = frozenset({"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"})
 AVENUE_MATERIALS = frozenset({"asphalt", "tram", "walk"})
@@ -24,8 +27,11 @@ TIERS = ("near", "mid", "far")
 def check_plan_keys(objects):
     """Raise ValueError naming the object and the key when a plan object lacks a required key (or has a tier that is not near, mid or far)."""
     for o in objects:
+        if not isinstance(o, dict):
+            raise ValueError(f"plan object {o!r} is not a dict")
+        name = o.get("id", "?")
         for key in REQUIRED_KEYS["*"] + REQUIRED_KEYS.get(o.get("kind"), ()):
             if key not in o:
-                raise ValueError(f"plan object {o.get('id', '?')} ({o.get('kind', '?')}) has no '{key}'")
+                raise ValueError(f"plan object {name} ({o.get('kind', '?')}) has no '{key}'")
         if o["tier"] not in TIERS:
-            raise ValueError(f"plan object {o['id']}: tier '{o['tier']}' is not one of {TIERS}")
+            raise ValueError(f"plan object {name}: tier '{o['tier']}' is not one of {TIERS}")

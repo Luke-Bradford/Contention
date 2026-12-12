@@ -18,7 +18,7 @@ struct FRig
 	float FixedEv;        // EV100, min = max on the volume's exposure: no auto exposure
 	FLinearColor SkyTint; // sky light colour: a captured clear sky is blue; an overcast one is grey
 	float SkyLuminance;   // SkyAtmosphere SkyLuminanceFactor: the sky (and so the sky light) brighter without touching the sun
-	FLinearColor FogInscatter = FLinearColor(0.f, 0.f, 0.f, 0.f); // height fog inscattering luminance; alpha 0 = keep the level's own (set by the fogr/fogg/fogb keys, #735)
+	FLinearColor FogInscatter = FLinearColor(-1.f, -1.f, -1.f, 1.f); // height fog inscattering luminance per channel; a negative channel keeps the level's own (the fogr/fogg/fogb keys, #735)
 	float FogMaxOpacity = -1.f;                                   // height fog max opacity; negative = keep the level's own (fogmax key)
 };
 

@@ -36,7 +36,7 @@ import town_edge_surfaces as SF  # noqa: E402
 import town_edge_plots as PL  # noqa: E402
 import town_edge_trees as TT  # noqa: E402
 import town_edge_treeplan as TP  # noqa: E402
-from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES, SUN, check_plan_keys  # noqa: E402
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, LIGHT, PALETTES, SUN, check_plan_keys  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAN = os.path.join(HERE, "town_edge_plan.json")
@@ -44,8 +44,6 @@ DIR = "/Game/TownEdge"
 MESH_DIR = DIR + "/Meshes"
 MAP_PATH = "/Game/Maps/TownEdge"
 ALBEDO_GAIN = 1.06     # the target's colours are lit values: albedo = lit sample x this (a calibration of the pass-3 rig, kept)
-SKY = 8.0              # sky light intensity of the saved level's lowsun rig (#735: a strong sky against a 40,000 lux sun, tuned against the target's lit-to-shaded ratios; run_town_edge.ps1 sets the rig again from its own parameters)
-SUN_SOURCE_ANGLE = 6.0  # degrees: soft edges (the rig's own is 0.7)
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
 eal = unreal.EditorAssetLibrary
@@ -1690,7 +1688,7 @@ def main():
 
     level_rig.open_empty_level(MAP_PATH)
     scene_light.ensure_lights(level_rig.OVERCAST)
-    scene_light.apply_preset("lowsun", sun=SUN["lux"], pitch=SUN["pitch"], yaw=SUN["yaw"], ev=13.25, angle=SUN_SOURCE_ANGLE, sky=SKY)
+    scene_light.apply_preset("lowsun", sun=SUN["lux"], pitch=SUN["pitch"], yaw=SUN["yaw"], ev=LIGHT["ev"], angle=LIGHT["angle"], sky=LIGHT["sky"])
     # the register's open-ground patches (yard, gardens, the far field) are in the id capture and not in the beauty frame: the splat plane draws them,
     # with soft edges and no polygon outline (Contention.IdCapture shows hidden components for the id frame)
     hidden = {o["id"] for o in objects if o["kind"] == "ground" and o["material"] in ("yard_concrete", "garden", "field", "tree_belt")}

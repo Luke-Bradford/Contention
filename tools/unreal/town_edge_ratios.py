@@ -64,9 +64,9 @@ def area_ratios(game_path, ids_path, scene_ids, register):
     sys.path.insert(0, str(sys_path))
     import match_report as mr
     from PIL import ImageDraw
-    reg = json.load(open(register, encoding="utf-8"))
+    reg = json.loads(pathlib.Path(register).read_text(encoding="utf-8"))
     by = {o["id"]: o for o in reg["objects"]}
-    sid = json.load(open(scene_ids, encoding="utf-8"))
+    sid = json.loads(pathlib.Path(scene_ids).read_text(encoding="utf-8"))
     ids = np.asarray(Image.open(ids_path).convert("RGB").resize((1920, 1080), Image.NEAREST))
     yt, yg = luminance(TARGET), luminance(game_path)
     k = 1920 / reg["frame"][0]
@@ -114,4 +114,4 @@ if __name__ == "__main__":
         text += "\n\n" + area_ratios(a.game, a.ids, a.scene_ids, a.register)
     print(text)
     if a.out:
-        pathlib.Path(a.out).write_text(text + "\n")
+        pathlib.Path(a.out).write_text(text + "\n", encoding="utf-8")
