@@ -35,6 +35,7 @@ const FDraw Draws[] = {
 	{TEXT("tree_willow"), TEXT("tree_willow"), 1, 1.1f, 1.3f, true},
 	{TEXT("tree_lime_avenue"), TEXT("tree_lime"), 2, 1.1f, 1.3f, true},
 	{TEXT("tree_yard"), TEXT("tree_lime"), 2, 0.9f, 1.1f, true},
+	{TEXT("tree_pine_yard"), TEXT("tree_pine"), 3, 0.85f, 1.1f, true}, // the yard pines (#698): the woods' pine mesh, sized by the sim tree's height
 	{TEXT("tree_fruit"), TEXT("tree_fruit"), 2, 0.9f, 1.2f, true},
 	{TEXT("snag_dead"), TEXT("snag"), 2, 0.8f, 1.2f, true},
 	{TEXT("shrub_understorey"), TEXT("shrub"), 3, 0.9f, 1.1f, false},

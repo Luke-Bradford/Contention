@@ -527,11 +527,11 @@ bool FContentionDressingGroundTest::RunTest(const FString&)
 		TestEqual(TEXT("one grass_verge area lists terrain and feature ids"), BothKinds, 1);
 		TestEqual(TEXT("and it is the plots area"), Which, FString(TEXT("plots")));
 	}
-	// The plots (#682, #692): the middle of village garden_w1 (457 m, 466 m) is field terrain painted as dug soil (the ploughed kind,
+	// The plots (#682, #692): the middle of village garden_w1 (451 m, 460 m) is field terrain painted as dug soil (the ploughed kind,
 	// 2/3) with no verge grass over it; the plots area's verge strip belongs to its hedge lines, not to every garden cell.
 	{
-		const int32 Gx = 228, Gy = 233; // cell of (457, 466)
-		if (TestTrue(TEXT("map 01 has the garden at 457, 466"), Grid.terrainAt(Gx, Gy) == TerrainClass::Field))
+		const int32 Gx = 225, Gy = 230; // cell of (451, 460)
+		if (TestTrue(TEXT("map 01 has the garden at 451, 460"), Grid.terrainAt(Gx, Gy) == TerrainClass::Field))
 		{
 			const int32 Corner = Gy * (W + 1) + Gx;
 			TestTrue(TEXT("garden soil is the ploughed kind"), FMath::IsNearlyEqual(Paint.FieldKind[Corner], 2.f / 3.f, 0.01f));
