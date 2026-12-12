@@ -103,6 +103,10 @@ FRig WithOverrides(FRig R, const TArray<FString>& Args)
 		else if (Key == TEXT("fogg")) R.FogInscatter.G = V;
 		else if (Key == TEXT("fogb")) R.FogInscatter.B = V;
 		else if (Key == TEXT("fogmax")) R.FogMaxOpacity = V;
+		else if (Key == TEXT("mie")) R.MieScale = V;
+		else if (Key == TEXT("mieabs")) R.MieAbsorptionScale = V;
+		else if (Key == TEXT("mieaniso")) R.MieAnisotropy = V;
+		else if (Key == TEXT("miedist")) R.MieDistKm = V;
 		else UE_LOG(LogContention, Warning, TEXT("Contention.LightRig: unknown key '%s'"), *Key);
 	}
 	return R;
@@ -127,6 +131,8 @@ struct FSaved
 	FLinearColor SunColour, SkyColour;
 	float FogMaxOpacity = 1.f;
 	FLinearColor FogInscatter = FLinearColor::Black;
+	bool bMie = false; // the aerosol values below were read from the level's atmosphere; restore only then
+	float MieScale = 1.f, MieAbsorptionScale = 1.f, MieAnisotropy = 0.8f, MieDistKm = 1.2f;
 };
 FSaved Saved;
 TWeakObjectPtr<UWorld> SavedWorld;
@@ -224,6 +230,14 @@ void ApplyRig(UWorld* World, const FRig& R)
 			SunC->GetLightColor(), SkyC->GetLightColor()};
 		Saved.FogMaxOpacity = Fog->FogMaxOpacity;
 		Saved.FogInscatter = Fog->FogInscatteringLuminance;
+		if (Atmo)
+		{
+			Saved.bMie = true;
+			Saved.MieScale = Atmo->MieScatteringScale;
+			Saved.MieAbsorptionScale = Atmo->MieAbsorptionScale;
+			Saved.MieAnisotropy = Atmo->MieAnisotropy;
+			Saved.MieDistKm = Atmo->MieExponentialDistribution;
+		}
 		SavedWorld = World;
 	}
 	SavePostOnce(World, Volume);
@@ -252,6 +266,10 @@ void ApplyRig(UWorld* World, const FRig& R)
 		Atmo->SetAerialPespectiveViewDistanceScale(R.AerialScale);
 		Atmo->SetSkyLuminanceFactor(FLinearColor(R.SkyLuminance, R.SkyLuminance, R.SkyLuminance));
 		Atmo->SetAerialPerspectiveStartDepth(R.AerialStartKm);
+		if (R.MieScale >= 0.f) Atmo->SetMieScatteringScale(R.MieScale);
+		if (R.MieAbsorptionScale >= 0.f) Atmo->SetMieAbsorptionScale(R.MieAbsorptionScale);
+		if (R.MieAnisotropy >= 0.f) Atmo->SetMieAnisotropy(R.MieAnisotropy);
+		if (R.MieDistKm >= 0.f) Atmo->SetMieExponentialDistribution(R.MieDistKm);
 	}
 	if (Cloud)
 	{
@@ -365,6 +383,13 @@ void RestoreLevel(UWorld* World)
 			Atmo->SetSkyLuminanceFactor(FLinearColor::White);
 			Atmo->SetAerialPespectiveViewDistanceScale(Saved.AerialScale);
 			Atmo->SetAerialPerspectiveStartDepth(Saved.AerialStart);
+			if (Saved.bMie)
+			{
+				Atmo->SetMieScatteringScale(Saved.MieScale);
+				Atmo->SetMieAbsorptionScale(Saved.MieAbsorptionScale);
+				Atmo->SetMieAnisotropy(Saved.MieAnisotropy);
+				Atmo->SetMieExponentialDistribution(Saved.MieDistKm);
+			}
 			break;
 		}
 	}
@@ -379,7 +404,7 @@ float GroundCm(UWorld* World, float X, float Y)
 }
 
 FAutoConsoleCommandWithWorldAndArgs LightRigCommand(TEXT("Contention.LightRig"),
-	TEXT("Contention.LightRig <overcast|lowsun|off> [sun=lux] [pitch=deg] [yaw=deg] [sky=x] [skylum=x] [ev=x] [angle=deg] [shadow=x] [cloudshadow=x] [fog=x] [fogfalloff=x] [aerial=x] [fogr|fogg|fogb=x] [fogmax=x]: apply a light rig of #705 "
+	TEXT("Contention.LightRig <overcast|lowsun|off> [sun=lux] [pitch=deg] [yaw=deg] [sky=x] [skylum=x] [ev=x] [angle=deg] [shadow=x] [cloudshadow=x] [fog=x] [fogfalloff=x] [aerial=x] [fogr|fogg|fogb=x] [fogmax=x] [mie|mieabs|mieaniso|miedist=x]: apply a light rig of #705 "
 		 "(sun, sky, clouds, fog, fixed exposure, Lumen) to the open level; the keys override one value of the preset (tuning runs)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		if (!World || Args.Num() < 1)
@@ -571,6 +596,36 @@ FAutoConsoleCommandWithWorldAndArgs LightCardsCommand(TEXT("Contention.LightCard
 				Card->Tags.Add(TEXT("ContentionLightCard"));
 				Card->SetActorLabel(FString::Printf(TEXT("LightCard_%d_%s_%d"), P / 2, Facing == 0 ? TEXT("up") : (Facing == 1 ? TEXT("sun") : TEXT("away")), FMath::RoundToInt(R * 100)));
 				++Placed;
+			}
+		}
+		// One 2 m probe sphere (base colour 0.5, so the card meter never mistakes it for a card) beside each row, 10.5 m along Across: its shading shows the light
+		// that arrives from every direction (#754): a metered normal against its colour gives the sky's direction and what the ground bounces up (normals facing
+		// down are lit by the ground alone).
+		UStaticMesh* Ball = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		for (int32 P = 0; Ball && P + 1 < Args.Num(); P += 2)
+		{
+			float X = 0.f, Y = 0.f;
+			LexTryParseString(X, *Args[P]);
+			LexTryParseString(Y, *Args[P + 1]);
+			const FVector Centre = ContentionCoords::ToWorld(X, Y, 0.0) + Across * 1050.0;
+			double GroundZ = 0.0;
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Centre + FVector(0, 0, 5000.0), Centre - FVector(0, 0, 5000.0), ECC_Visibility))
+			{
+				GroundZ = Hit.ImpactPoint.Z;
+			}
+			if (AStaticMeshActor* Probe = World->SpawnActor<AStaticMeshActor>(Centre + FVector(0, 0, GroundZ + 150.0), FRotator::ZeroRotator))
+			{
+				Probe->SetMobility(EComponentMobility::Movable);
+				UStaticMeshComponent* M = Probe->GetStaticMeshComponent();
+				M->SetStaticMesh(Ball);
+				Probe->SetActorScale3D(FVector(2.0, 2.0, 2.0));
+				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, Probe);
+				Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.5f, 0.5f, 0.5f));
+				M->SetMaterial(0, Mid);
+				M->SetCastShadow(false);
+				Probe->Tags.Add(TEXT("ContentionLightCard"));
+				Probe->SetActorLabel(FString::Printf(TEXT("LightProbe_%d"), P / 2));
 			}
 		}
 		UE_LOG(LogContention, Display, TEXT("Contention.LightCards: %d cards at %d places, sun travelling %.2f %.2f"), Placed, Args.Num() / 2, H.X, H.Y);
