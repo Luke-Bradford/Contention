@@ -9,7 +9,7 @@ register's true footprint, eave and ridge) and arrives as one glTF mesh with a m
 here. Its own frame: x along the ridge, the long wall at -y, ground at z = 0, centred on the footprint, scale 1. This script only places
 it: the register's footprint centre and the yaw that turns the model's front (the long wall, or the end wall when the spec says
 `"front": "end"`) to the register's facing_deg; the tag `reg:<id>` so Contention.IdCapture still finds it. Materials are ours (the sheet,
-desaturated by the spec's `sat`, times a per-channel gain from the spec, the normal map from the height sheet, rough plaster); the importer's stay unused. The level's other
+as generated (gain 1.0, saturation 1.0: #748), the normal map from the height sheet, rough plaster); the importer's stay unused. The level's other
 actors are not touched; running the script again replaces its own actors and imports.
 Prints per house the triangle count and material sections, and the estimated texture memory (BC7 colour + BC5 normal with mips).
 """
@@ -55,7 +55,7 @@ def import_glb(house, directory):
 
 
 def prepare(sm, house, spec, directory):
-    """Nanite on, and our materials in place of the importer's: the sheet times a per-channel gain, the height-derived normal, rough plaster;
+    """Nanite on, and our materials in place of the importer's: the sheet as generated, the height-derived normal, rough plaster;
     flat colours for the trim. The roof sheet is mirrored where a plane is larger than it. The importer's own materials stay unused."""
     nanite = sm.get_editor_property("nanite_settings")
     nanite.set_editor_property("enabled", True)
@@ -79,12 +79,13 @@ def prepare(sm, house, spec, directory):
             eal.delete_asset(f"{directory}/MI/MI_Sheet_{name}")
         mi = tools.create_asset("MI_Sheet_" + name, directory + "/MI", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         if name in TEXTURED:
-            g = spec["gain"][name]
             mi.set_editor_property("parent", master)
             mel.set_material_instance_texture_parameter_value(mi, "BC", colours[name])
             mel.set_material_instance_texture_parameter_value(mi, "N", normals[name])
-            mel.set_material_instance_vector_parameter_value(mi, "Gain", unreal.LinearColor(g[0], g[1], g[2], 1.0))
-            mel.set_material_instance_scalar_parameter_value(mi, "Sat", float(spec.get("sat", {}).get(name, 1.0)))
+            # The sheet as generated (#748): gain 1.0, saturation 1.0. The spec's per-sheet gain and saturation (#746) were an albedo multiplier tuned until shaded
+            # pixels matched the target, which compensates for the light and is forbidden (photoreal-art "Forbidden"); they stay in the spec file, unused.
+            mel.set_material_instance_vector_parameter_value(mi, "Gain", unreal.LinearColor(1.0, 1.0, 1.0, 1.0))
+            mel.set_material_instance_scalar_parameter_value(mi, "Sat", 1.0)
             mel.set_material_instance_scalar_parameter_value(mi, "Rough", 0.92 if name == "roof" else 0.9)
         elif name in flat:
             mi.set_editor_property("parent", flat_master)
@@ -97,7 +98,7 @@ def prepare(sm, house, spec, directory):
         eal.save_loaded_asset(mi)
         sm.set_material(i, mi)
     eal.save_loaded_asset(sm)
-    print(f"CONTENTION house materials: {house} slots {names}, gains {spec['gain']}, sat {spec.get('sat', {})}")
+    print(f"CONTENTION house materials: {house} slots {names}, gain 1.0 and saturation 1.0 on every sheet (the spec's gain and sat are not applied)")
     return normals, colours
 
 

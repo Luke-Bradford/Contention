@@ -160,30 +160,26 @@ class TestFiles(unittest.TestCase):
 class LightDefaults(unittest.TestCase):
     """The capture scripts repeat the rig as parameter defaults; they must match the table the level builder reads (review of #735)."""
 
-    def test_the_capture_scripts_use_the_tables_numbers(self):
+    def test_the_rig_line_is_the_tables_numbers(self):
+        """One source (#748): the console line the capture scripts apply is built from SUN and LIGHT only; overrides replace keys and nothing else."""
         import re
-        for name in ("run_town_edge.ps1", "run_town_edge_frametime.ps1"):
+        import subprocess
+        from town_edge_tables import rig_command
+        line = rig_command()
+        self.assertTrue(line.startswith("Contention.LightRig lowsun "))
+        pairs = dict(kv.split("=") for kv in line.split()[2:])
+        self.assertEqual(float(pairs["sun"]), SUN["lux"])
+        self.assertEqual(float(pairs["pitch"]), SUN["pitch"])
+        self.assertEqual(float(pairs["yaw"]), SUN["yaw"])
+        for key, want in LIGHT.items():
+            self.assertEqual(float(pairs[key]), want, key)
+        self.assertEqual(float(dict(kv.split("=") for kv in rig_command({"sky": 1.5}).split()[2:])["sky"]), 1.5)
+        printed = subprocess.run([sys.executable, os.path.join(HERE, "town_edge_rig.py")], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(printed, line)
+        for name in ("run_town_edge.ps1", "run_town_edge_frametime.ps1"):       # the scripts take the line from the printer, no numbers of their own
             text = open(os.path.join(HERE, name), encoding="utf-8").read()
-            if name == "run_town_edge.ps1":
-                for key, want in (("Sun", SUN["lux"]), ("Ev100", LIGHT["ev"]), ("Angle", LIGHT["angle"]), ("Sky", LIGHT["sky"])):
-                    m = re.search(r"\[double\]\$" + key + r" = ([0-9.]+)", text)
-                    self.assertIsNotNone(m, (name, key))
-                    self.assertEqual(float(m.group(1)), want, (name, key))
-            else:
-                for key, want in (("sun", SUN["lux"]), ("ev", LIGHT["ev"]), ("angle", LIGHT["angle"]), ("sky", LIGHT["sky"])):
-                    m = re.search(r"\b" + key + r"=([0-9.]+)", text)
-                    self.assertIsNotNone(m, (name, key))
-                    self.assertEqual(float(m.group(1)), want, (name, key))
-
-    def test_the_two_scripts_share_pitch_and_the_fog_and_tint_keys(self):
-        """The frametime script's rig line is the capture script's: the same pitch and the same RigExtra keys (fog, tint, fog colour, aerial)."""
-        import re
-        cap = open(os.path.join(HERE, "run_town_edge.ps1"), encoding="utf-8").read()
-        ft = open(os.path.join(HERE, "run_town_edge_frametime.ps1"), encoding="utf-8").read()
-        extra = re.search(r'\[string\]\$RigExtra = "([^"]+)"', cap).group(1)
-        self.assertIn(extra, ft)
-        self.assertIn("pitch=" + str(int(SUN["pitch"])), ft)
-        self.assertEqual(float(re.search(r"\[double\]\$SunPitch = (-?[0-9.]+)", cap).group(1)), SUN["pitch"])
+            self.assertIn("town_edge_rig.py", text, name)
+            self.assertIsNone(re.search(r"sun=\d|ev=\d|sky=\d", text), name)
 
 
 if __name__ == "__main__":

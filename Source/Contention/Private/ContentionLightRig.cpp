@@ -32,6 +32,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "Math/RotationMatrix.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
@@ -485,6 +486,94 @@ FAutoConsoleCommandWithWorldAndArgs CardsCommand(TEXT("Contention.Cards"),
 		}
 		UE_LOG(LogContention, Display, TEXT("Contention.Cards: cards placed, shade board %.1f m up-sun of B (sun elevation %.1f degrees, travelling %.2f %.2f)"), Back / 100.0,
 			FMath::RadiansToDegrees(Elevation), Horizontal.X, Horizontal.Y);
+	}));
+
+// Contention.LightCards <x> <y> [<x> <y> ...] | off (#748): grey-card sets for metering the light of a scene. One set per sim point: a row of six 2 m
+// square matte cards 3 m apart along the line at right angles to the sun's horizontal direction (so no card's shadow falls on another): reflectance 0.18 and
+// 0.80, each facing up, facing the sun (vertical) and facing away from it (vertical). Every card is a one-sided plane on a matte material (roughness 1,
+// no specular: M_LightCard from tools/unreal/setup_light_cards.py), tagged ContentionLightCard so a capture can remove them with `off`. They sit in the
+// level only while a metering run wants them, so look captures never see them. Presentation only; the sim never reads them.
+FAutoConsoleCommandWithWorldAndArgs LightCardsCommand(TEXT("Contention.LightCards"),
+	TEXT("Contention.LightCards <x> <y> [<x> <y> ...] | off: grey-card sets (18 % and 80 %, facing up, the sun and away from it) at sim points; off removes them."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		if (!World)
+		{
+			return;
+		}
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (It->Tags.Contains(TEXT("ContentionLightCard")))
+			{
+				It->Destroy();
+			}
+		}
+		if (Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			UE_LOG(LogContention, Display, TEXT("Contention.LightCards: removed"));
+			return;
+		}
+		UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+		UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/TownEdge/M_LightCard.M_LightCard"));
+		ADirectionalLight* Sun = nullptr;
+		for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+		{
+			Sun = *It;
+			break;
+		}
+		if (Args.Num() < 2 || Args.Num() % 2 != 0 || !Plane || !Base || !Sun)
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.LightCards <x> <y> [<x> <y> ...] | off (engine plane, /Game/TownEdge/M_LightCard from setup_light_cards.py and a sun needed)"));
+			return;
+		}
+		const FVector Forward = Sun->GetActorForwardVector(); // the way the light travels
+		const FVector2D H = FVector2D(Forward.X, Forward.Y).GetSafeNormal();
+		const FVector ToSun(-H.X, -H.Y, 0.0);
+		const FVector Across(-H.Y, H.X, 0.0);
+		const float Reflectance[2] = {0.18f, 0.80f};
+		int32 Placed = 0;
+		for (int32 P = 0; P + 1 < Args.Num(); P += 2)
+		{
+			float X = 0.f, Y = 0.f;
+			if (!LexTryParseString(X, *Args[P]) || !LexTryParseString(Y, *Args[P + 1]))
+			{
+				UE_LOG(LogContention, Warning, TEXT("Contention.LightCards: '%s' '%s' are not numbers"), *Args[P], *Args[P + 1]);
+				return;
+			}
+			const FVector Centre = ContentionCoords::ToWorld(X, Y, 0.0);
+			// ground height under the set: the first hit of a vertical trace through the middle of the row
+			double GroundZ = 0.0;
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Centre + FVector(0, 0, 5000.0), Centre - FVector(0, 0, 5000.0), ECC_Visibility))
+			{
+				GroundZ = Hit.ImpactPoint.Z;
+			}
+			// the six cards: orientation 0 up, 1 sun, 2 away; reflectance 0.18 then 0.80
+			for (int32 Slot = 0; Slot < 6; ++Slot)
+			{
+				const int32 Facing = Slot / 2;
+				const FVector Normal = Facing == 0 ? FVector::UpVector : (Facing == 1 ? ToSun : -ToSun);
+				FVector At = Centre + Across * ((Slot - 2.5) * 300.0);
+				At.Z = GroundZ + (Facing == 0 ? 15.0 : 100.0);
+				AStaticMeshActor* Card = World->SpawnActor<AStaticMeshActor>(At, FRotationMatrix::MakeFromZ(Normal).Rotator());
+				if (!Card)
+				{
+					continue;
+				}
+				Card->SetMobility(EComponentMobility::Movable);
+				UStaticMeshComponent* M = Card->GetStaticMeshComponent();
+				M->SetStaticMesh(Plane);
+				Card->SetActorScale3D(FVector(2.0, 2.0, 1.0));
+				UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Base, Card);
+				const float R = Reflectance[Slot % 2];
+				Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(R, R, R));
+				M->SetMaterial(0, Mid);
+				M->SetCastShadow(false);
+				Card->Tags.Add(TEXT("ContentionLightCard"));
+				Card->SetActorLabel(FString::Printf(TEXT("LightCard_%d_%s_%d"), P / 2, Facing == 0 ? TEXT("up") : (Facing == 1 ? TEXT("sun") : TEXT("away")), FMath::RoundToInt(R * 100)));
+				++Placed;
+			}
+		}
+		UE_LOG(LogContention, Display, TEXT("Contention.LightCards: %d cards at %d places, sun travelling %.2f %.2f"), Placed, Args.Num() / 2, H.X, H.Y);
 	}));
 
 // Contention.CoatLoss <x> <y> <z> <r>: look-dev switch of the layered building material (#705): inside r metres of the sim point (x, y)

@@ -1,10 +1,12 @@
 # Frame time of TownEdge (#719): the match camera and the game camera at 150 m, each held for 20 s with the frame cap off, quiet launcher.
 #   & tools/unreal/run_town_edge_frametime.ps1 -Out D:\Contention\work\719\frametime
 # The launcher's log line "Battle view done: N frames in S s wall clock = F fps" is the number (it includes the first seconds of warm-up).
-param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [double]$SunYaw = -125, [string]$Engine = "D:\UE\5.8")
+param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
-$rig = "1.0=Contention.LightRig lowsun sun=90000 pitch=-27 yaw=$($SunYaw.ToString([cultureinfo]::InvariantCulture)) ev=14.1 angle=6 sky=4 fog=0.03 tintg=0.96 tintb=0.88 fogr=1.0 fogg=0.97 fogb=0.92 aerial=2"   # the rig of run_town_edge.ps1 (#735)
+$rigLine = (python "$PSScriptRoot\town_edge_rig.py")   # the scene's rig, one source (#748)
+if ($LASTEXITCODE -ne 0 -or $rigLine -notmatch '^Contention\.LightRig lowsun ') { throw "town_edge_rig.py gave no rig line (exit $LASTEXITCODE): '$rigLine'" }
+$rig = "1.0=" + $rigLine
 foreach ($view in @("match", "game150")) {
     $s = @($rig, "2=showhud")
     if ($view -eq "game150") { $s += @("1.4=Contention.CameraLook 42 72 -103", "1.6=Contention.CameraGame 150") }

@@ -118,7 +118,7 @@ class SpecKeys(unittest.TestCase):
     READERS = {"id": "build_house.py", "L": "build_house.py", "W": "build_house.py", "eave": "build_house.py", "ridge": "build_house.py",
                "ends": "build_house.py", "oh_eave": "build_house.py", "oh_verge": "build_house.py", "front": "../../unreal/sheet_house_rules.py",
                "plinth_m": "prep_sheets.py", "sheet_m": "build_house.py", "chimneys": "build_house.py", "trim": "build_house.py",
-               "gain": "../../unreal/place_sheet_house.py", "sat": "../../unreal/place_sheet_house.py", "gain_tie": "measure_regions.py",
+               "gain": "../../unreal/sheet_house_rules.py", "sat": "measure_regions.py", "gain_tie": "measure_regions.py",
                "regions": "measure_regions.py", "openings": "prep_sheets.py", "relief_m": "../../unreal/sheet_house_maps.py"}
 
     def test_every_listed_key_is_read_by_its_named_file(self):
