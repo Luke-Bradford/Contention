@@ -34,6 +34,7 @@ import level_rig  # noqa: E402
 import scene_light  # noqa: E402
 import town_edge_surfaces as SF  # noqa: E402
 import town_edge_plots as PL  # noqa: E402
+import town_edge_buildings as BH  # noqa: E402
 import town_edge_trees as TT  # noqa: E402
 import town_edge_treeplan as TP  # noqa: E402
 from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, LIGHT, PALETTES, SUN, check_plan_keys  # noqa: E402
@@ -43,6 +44,9 @@ PLAN = os.path.join(HERE, "town_edge_plan.json")
 DIR = "/Game/TownEdge"
 MESH_DIR = DIR + "/Meshes"
 MAP_PATH = "/Game/Maps/TownEdge"
+BUILDING_GROUPS = {"house_sw": ["house_sw"], "house_yellow": ["house_yellow"], "house_green": ["house_green"], "house_brick_r": ["house_brick_r"], "house_green_r": ["house_green_r"],
+                   "house_brown_r": ["house_brown_r"], "house_bottom_r": ["house_bottom_r"], "shop_row": ["shop_a", "shop_b", "shop_c", "shop_d"],
+                   "church": ["church_nave", "church_tower", "church_spire"], "hall_a": ["hall_a"], "hall_b_brick": ["hall_b_brick"]}
 ALBEDO_GAIN = 1.06     # the target's colours are lit values: albedo = lit sample x this (a calibration of the pass-3 rig, kept)
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary
@@ -532,6 +536,11 @@ def build_object(o, parent, ctx):
         return shop_row(o, ctx, S)
     if kind == "spire":
         tower = ctx["by_id"][o["tower"]]
+        if not os.environ.get("TOWN_EDGE_LEGACY"):
+            flat = lambda srgb: material_for(parent, albedo(srgb))
+            o2 = dict(o, wall="brick", wall_srgb=tower["wall_srgb"])
+            slots = BH.spire(BH.Rect(tower["quad_world"]), tower["eave"], o["height"], o["id"])
+            return finish_slots(dict(slots), house_materials(o2, S, flat, rough=0.55), ctx)
         fr = Frame(tower["quad_world"])
         top = tower["eave"] + 0.45
         r = min(fr.lu, fr.lw) / 2 * 1.0
@@ -683,8 +692,52 @@ def finish_slots(slots, mats_for, ctx):
     return {k: slots[k] for k in names}, [mats_for[k] for k in names]
 
 
+def house_materials(o, S, flat, roof_lift=1.0, rough=0.75):
+    """Material per slot of town_edge_buildings: the plan's wall and roof sets and colours (calibrated through the sets), flat colours for trim and glass."""
+    wall, roof = o["wall_srgb"], o["roof_srgb"]
+    mul = lambda c, k: tuple(min(255, int(v * k)) for v in c)
+    rk = o["roof_material"]
+    kind = "sheet" if rk in ("zinc",) else "tile"
+    m = {k: flat(v) for k, v in BH.FLAT.items()}
+    m.update({"wall": S.wall(o["wall"], wall), "stain": S.wall(o["wall"], mul(wall, 0.8)), "plinth": S.wall("concrete", (138, 130, 118)),
+              "sill": S.wall("concrete", (190, 180, 162)), "stone": S.wall("concrete", (178, 160, 136)), "chimney": S.wall("brick", (150, 88, 66)),
+              "ridge": S.roof(rk, mul(roof, 0.62), rough=rough, lift=roof_lift)})
+    for i, (f, _w) in enumerate(BH.ROOF_TONES[kind]):
+        m[f"roof{i}"] = S.roof(rk, mul(roof, f * roof_lift), rough=rough)
+    m[f"roof{len(BH.ROOF_TONES[kind])}"] = S.roof("zinc" if kind == "sheet" else "tile", BH.PATCH[kind])
+    return m
+
+
+def house_object(o, ctx, S, spec_extra=None):
+    """A house or hall from town_edge_buildings (#737): real roof form, covering as geometry, windows with frames, sills, stains."""
+    spec = dict(BH.SPECS[o["id"]])
+    spec["eave"], spec["ridge"] = o["eave"], o["ridge"]
+    spec.update(spec_extra or {})
+    flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
+    slots = BH.build_house(BH.Rect(o["quad_world"]), spec, o["id"])
+    return finish_slots(dict(slots), house_materials(o, S, flat), ctx)
+
+
+def church_object(o, ctx, S):
+    """The nave (brick, buttresses, round-headed windows, portal, rose window, steps, slate roof) and the tower (three stages, belfry louvres), #737."""
+    flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
+    mats = house_materials(o, S, flat, roof_lift=0.7 if o["id"] == "church_nave" else 1.0, rough=0.55)
+    rect = BH.Rect(o["quad_world"])
+    if o["id"] == "church_nave":
+        slots = BH.church_nave(rect, {"eave": o["eave"], "ridge": o["ridge"], "roof_kind": "tile"}, o["id"])
+    else:
+        z_foot = ctx["by_id"]["church_nave"]["eave"] - 1.0
+        slots = BH.church_tower(rect, {"eave": o["eave"]}, o["id"], z_foot)
+    return finish_slots(dict(slots), mats, ctx)
+
+
 def building(o, ctx, S):
     oid, fr = o["id"], Frame(o["quad_world"])
+    legacy = os.environ.get("TOWN_EDGE_LEGACY")       # TOWN_EDGE_LEGACY=1 builds the pass-5 boxes (for the before counts of #737)
+    if oid in BH.SPECS and not legacy:
+        return house_object(o, ctx, S)
+    if oid in ("church_nave", "church_tower") and not legacy:
+        return church_object(o, ctx, S)
     eave, ridge = o["eave"], o["ridge"]
     rng = rng_for(oid)
     flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
@@ -769,9 +822,14 @@ def church_tower(o, ctx, S, fr, rng, m):
     return finish_slots(slots, m, ctx)
 
 
+SHOP_BAYS = [dict(roof="flat", awning=False, chimneys=[], h=4.6, kind="sheet"), dict(roof="gable", awning=True, chimneys=[(-0.5, 0.0), (0.1, 0.0), (0.6, 0.0)], h=5.6, kind="sheet"),
+             dict(roof="gable", awning=True, chimneys=[(-0.3, 0.0), (0.5, 0.0)], h=5.0, kind="sheet"), dict(roof="hip", awning=True, chimneys=[(0.2, 0.0)], h=5.2, kind="tile")]   # h: eave height from the spec (a 4.6, b 5.6, c 5.0, d 5.2)
+
+
 def shop_row(o, ctx, S):
-    """A shopfront run (#731): bays of 7-11 m along the frontage, each its own height, colour and low pitched roof, dark shopfront openings on the
-    ground floor under a fascia band, upper windows where the bay is two storeys. The row faces the square."""
+    """The shop row (#737, from the written spec): bays of 7-11 m along the frontage, each single storey with its own height, colour, roof (flat with a parapet,
+    a low gable, a pitched sheet roof, terracotta tile), a shopfront under a fascia with glazed bays and a door, awnings on three bays, a pavement with a kerb in
+    front. The row faces the square; every bay is its own block of town_edge_buildings."""
     f0, f1 = o["front"]
     d = (f1[0] - f0[0], f1[1] - f0[1])
     length = math.hypot(*d)
@@ -783,42 +841,31 @@ def shop_row(o, ctx, S):
     rng = rng_for(o["id"])
     flat = lambda srgb: material_for(ctx["parent"], albedo(srgb))
     bays = max(1, int(round(length / 9.5)))
-    slots, mats = {"open_a": [], "open_b": [], "band": [], "roof": []}, {"open_a": flat(DARK_ROOM), "open_b": flat(SKY_GLASS), "roof": S.roof("zinc", o["roof_srgb"])}
-    mats["band"] = S.wall("plaster", lighter(o["wall_srgb"], 0.85))
+    out, mats = {}, {}
+    bay_index = {"shop_a": 0, "shop_b": 1, "shop_c": 2, "shop_d": 3}[o["id"]]       # a KeyError names a shop id the spec does not cover
     for k in range(bays):
         a, b = k / bays, (k + 1) / bays
         p0 = (f0[0] + d[0] * a, f0[1] + d[1] * a)
         p1 = (f0[0] + d[0] * b, f0[1] + d[1] * b)
-        h = o["height"] + rng.uniform(-0.7, 0.9)
+        bs = SHOP_BAYS[bay_index]
+        h = bs["h"] + rng.uniform(-0.15, 0.15)
         quad = [p0, p1, (p1[0] + n[0] * depth, p1[1] + n[1] * depth), (p0[0] + n[0] * depth, p0[1] + n[1] * depth)]
-        if poly_area(quad) < 0:       # n is the right-hand normal of the frontage (a row running up to the left): the walls need a counter-clockwise quad (#732 review)
+        if poly_area(quad) < 0:
             quad.reverse()
-        fr = Frame(quad)
         base = rng.choice([(206, 188, 156), (186, 182, 172), (198, 176, 136), (190, 180, 150), (176, 160, 136), (170, 150, 122)])
-        tint = [min(255, int(c * rng.uniform(0.9, 1.08))) for c in base]
-        key = f"wall_{k}"
-        mats[key] = S.wall("plaster", tint)
-
-        def ops(name, L, out, h=h):
-            if out[0] * n[0] + out[1] * n[1] > -0.5:        # only the frontage, the side that faces the square (away from the depth direction n)
-                return []
-            res = [(0.7, L - 0.7, 0.35, 2.85)]                               # the shopfront: one wide dark opening
-            if h > 5.2:
-                for j in range(max(1, int(L // 2.8))):
-                    c = (j + 0.5) * L / max(1, int(L // 2.8))
-                    res.append((c - 0.55, c + 0.55, 3.6, 5.0))
-            return res
-        w = box_walls(fr, 0.0, h, rng, ops, 0.3)
-        slots[key] = w["wall"]
-        slots["open_a"] += w["open_a"]
-        slots["open_b"] += w["open_b"]
-        for P0, dd, out, L, name in sides_of(fr):
-            if out[0] * n[0] + out[1] * n[1] < -0.5:
-                slots["band"] += wall_strip_quad(P0, dd, out, L, 2.95, 3.55, 0.18)
-        roof, ends = split_gable(roof_faces(fr, "gable", h, h + 1.5, 0.3, "long" if fr.lu >= fr.lw else "short"))
-        slots[key] += ends
-        slots["roof"] += roof
-    return finish_slots(slots, mats, ctx)
+        tint = tuple(min(255, int(c * rng.uniform(0.9, 1.08))) for c in base)
+        spec = {"eave": h, "ridge": h + 1.5, "roof": bs["roof"], "roof_kind": bs["kind"], "awning": bs["awning"], "chimneys": bs["chimneys"]}
+        sl = BH.shop_bay(BH.Rect(quad), spec, f"{o['id']}_{k}", (-n[0], -n[1]))
+        po = dict(o, wall="plaster", wall_srgb=tint, roof_material="zinc" if bs["kind"] == "sheet" else "tile",
+                  roof_srgb=o["roof_srgb"] if bs["kind"] == "sheet" else (150, 98, 78))
+        bm = house_materials(po, S, flat)
+        for slot, polys in sl.items():
+            own = slot in ("wall", "stain", "plinth", "chimney", "ridge", "fascia") or slot.startswith("roof")
+            key = f"{slot}_{k}" if own else slot
+            out.setdefault(key, []).extend(polys)
+            mats[key] = bm[slot]
+    names = [k for k, v in out.items() if v]
+    return {k: out[k] for k in names}, [mats[k] for k in names]
 
 
 def chimney_faces(fr, eave, ridge, along, rng):
@@ -1228,7 +1275,8 @@ def scatter_points(rng, xy, n, spacing, keep_out):
 GROUP_SPACING = {"scrub": 3.2, "mixed": 6.5, "ochre": 5.0, "far": 14.0, "dark": 5.5, "red": 6.5}
 
 
-GROUP_COVER = {"gardens_r_low": 0.7, "belt_gardens_r": 0.9, "gardens_r_mid": 1.5, "back_gardens_r": 1.6, "plots_mid_trees": 0.8, "yard_trees_l": 0.9}   # crown area over outline area: the gardens are plots with a few crowns, not woods
+GROUP_COVER = {"gardens_r_low": 0.7, "belt_gardens_r": 0.9, "gardens_r_mid": 1.5, "back_gardens_r": 1.6, "plots_mid_trees": 0.8, "yard_trees_l": 0.9,
+               "scrub_rail_l": 0.5, "scrub_rail_r": 0.5, "street_trees_l": 1.0}   # crown area over outline area: the gardens are plots with a few crowns, not woods
 OPEN_GROUND_KEEP = 0.06      # share of the crowns dropped inside a garden plot or the yard that are kept
 
 
@@ -1685,6 +1733,10 @@ def main():
     tree_count = sum(len(inst) for _i, inst, _s in plantings)
     tree_tris = sum(tree_set[i["mesh"]]["triangles"] for _o, inst, _s in plantings for i in inst)
     triangles = sum(sm.get_static_mesh_description(0).get_triangle_count() for sm in meshes.values())   # read before the level is touched
+    for group, members in BUILDING_GROUPS.items():      # triangles and material sections (one draw call each, per view) of the eleven buildings of #737
+        tris = sum(meshes[i].get_static_mesh_description(0).get_triangle_count() for i in members if i in meshes)
+        secs = sum(len(meshes[i].get_editor_property("static_materials")) for i in members if i in meshes)
+        print(f"CONTENTION building counts {group}: {tris} triangles, {secs} material sections")
 
     level_rig.open_empty_level(MAP_PATH)
     scene_light.ensure_lights(level_rig.OVERCAST)

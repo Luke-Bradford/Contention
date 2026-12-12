@@ -176,7 +176,7 @@ class ShopRow(unittest.TestCase):
     """The shop row's frontage on a diagonal (#732 review): the shop fronts face away from the depth direction, whatever the row's angle."""
 
     def row(self, front):
-        o = {"id": "shop_test", "front": front, "depth": 9.0, "height": 6.0, "wall_srgb": (200, 190, 170), "roof_srgb": (120, 110, 100)}
+        o = {"id": "shop_b", "front": front, "depth": 9.0, "height": 6.0, "wall_srgb": (200, 190, 170), "roof_srgb": (120, 110, 100)}
         slots, _mats = te.shop_row(o, {"parent": mock.MagicMock(), "S": mock.MagicMock()}, mock.MagicMock())
         return o, slots
 
@@ -207,7 +207,7 @@ class ShopRow(unittest.TestCase):
             n = (-d[1] / ln, d[0] / ln)
             if n[1] < 0:
                 n = (-n[0], -n[1])
-            opens = slots.get("open_a", []) + slots.get("open_b", [])
+            opens = [f for k, v in slots.items() if k.startswith("glass_") or k == "door" for f in v]    # the shopfront glass and the door (#737: town_edge_buildings slots)
             self.assertTrue(opens, f"no shopfront openings for {front}")
             for f in opens:
                 nrm = te.newell(f)

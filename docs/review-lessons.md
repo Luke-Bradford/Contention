@@ -159,3 +159,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
     it. Scripts that derive file names from user strings assert the names are unique (#722).
 41. A documented shell capture of a Windows value strips `\r` (`tr -d '\r\n'`), exports only when non-empty, and is
     run as written before the PR: check the captured length and the command it feeds (#742).
+42. A per-id spec table is indexed by the id alone, never shifted by a sub-index (`% len(table)`); consecutive identical emit/`box_side` calls are one call (#740).
