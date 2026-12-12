@@ -30,7 +30,12 @@ function Get-OwnEditor {
     if (-not (Test-Path -LiteralPath $PidFile)) { return $null }
     $rec = Get-Content -LiteralPath $PidFile -Raw | ConvertFrom-Json
     $p = Get-Process -Id $rec.pid -ErrorAction SilentlyContinue
-    if ($p -and $p.ProcessName -eq 'UnrealEditor' -and $p.StartTime.ToUniversalTime().ToString('o') -eq $rec.started) { return $p }
+    # Same id, same program, started at the recorded time. Two seconds of tolerance: the time Start-Process reports and the time
+    # Get-Process reports for one process differ by a few ticks (found on 2026-12-12: an exact comparison orphaned the editor).
+    # ConvertFrom-Json may hand the time back as a DateTime or as text, so it is parsed either way.
+    if (-not $p -or $p.ProcessName -ne 'UnrealEditor') { return $null }
+    $recorded = if ($rec.started -is [datetime]) { $rec.started.ToUniversalTime() } else { [datetime]::Parse($rec.started, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
+    if ([math]::Abs(($p.StartTime.ToUniversalTime() - $recorded).TotalSeconds) -le 2) { return $p }
     return $null
 }
 
@@ -43,7 +48,17 @@ function Remove-OwnLock {
 if ($Stop) {
     if (-not (Test-Path -LiteralPath $PidFile)) { 'no editor of this script is recorded: nothing stopped, lock untouched'; exit 0 }
     $own = Get-OwnEditor
-    if ($own) { $own | Stop-Process -Force; $own.WaitForExit(15000) | Out-Null; 'stopped the editor this script started' } else { 'the recorded editor is no longer running' }
+    if ($own) {
+        $own | Stop-Process -Force
+        $own.WaitForExit(15000) | Out-Null
+        'stopped the editor this script started'
+    } elseif (Get-Process UnrealEditor -ErrorAction SilentlyContinue) {
+        # the record does not match a running editor, but one is running: it may be ours under a reused record, or another session's.
+        # Releasing the lock now could let a second editor start beside it, so stop here and leave everything as it is.
+        throw "an Unreal editor is running that does not match $PidFile; nothing stopped, lock kept: check it by hand"
+    } else {
+        'the recorded editor is no longer running'
+    }
     Remove-OwnLock
     'lock released'
     exit 0

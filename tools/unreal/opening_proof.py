@@ -161,7 +161,8 @@ def main():
             refusals[label] = "NOT REFUSED"
         except asset_import.HandoffError as e:
             refusals[label] = str(e)
-    eal.delete_asset(f"{DIR}/SM_OpeningTest_Bad")
+    if eal.does_asset_exist(f"{DIR}/SM_OpeningTest_Bad"):       # a refused new asset must not exist; if it does, that is the failure
+        raise RuntimeError("a refused mesh was left in the project: SM_OpeningTest_Bad")
     facts["refusals"] = refusals
 
     # the proof level: each mesh at 3 positions x 4 yaws; rows by yaw so one camera per yaw sees its six actors from the front
