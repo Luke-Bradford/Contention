@@ -43,7 +43,7 @@ def spray(rng, size, kind):
     rgb = Image.new("RGB", (s, s), (0, 0, 0))
     a = Image.new("L", (s, s), 0)
     d_rgb, d_a = ImageDraw.Draw(rgb), ImageDraw.Draw(a)
-    L = s * (0.17 if kind != 2 else 0.14)      # leaf length
+    L = s * (0.13 if kind != 2 else 0.11)      # leaf length
     W = L * 0.40
     if kind == 0:            # a twig with leaves in pairs along it, tip up
         x0, y0 = s * 0.5, s * 0.96
@@ -62,14 +62,14 @@ def spray(rng, size, kind):
         for k in range(3):
             leaf(d_rgb, d_a, tipx, tipy, L, W, -math.pi / 2 + (k - 1) * 0.45, rng.uniform(0.7, 1.0))
     elif kind == 1:          # a loose cluster: leaves scattered in an irregular blob with gaps
-        for _ in range(44):
-            r = abs(rng.gauss(0, 0.17)) * s
+        for _ in range(26):
+            r = abs(rng.gauss(0, 0.21)) * s
             a0 = rng.uniform(0, 2 * math.pi)
             px, py = s * 0.5 + math.cos(a0) * r, s * 0.5 + math.sin(a0) * r * 0.85
             leaf(d_rgb, d_a, px, py, L * rng.uniform(0.9, 1.4), W, a0 + rng.uniform(-0.9, 0.9), rng.uniform(0.6, 1.0))
-    elif kind == 2:          # a dense clump of small leaves
-        for _ in range(80):
-            r = abs(rng.gauss(0, 0.15)) * s
+    elif kind == 2:          # a clump of small leaves (sparse: the target's crowns are about half see-through, #735)
+        for _ in range(48):
+            r = abs(rng.gauss(0, 0.19)) * s
             a0 = rng.uniform(0, 2 * math.pi)
             px, py = s * 0.5 + math.cos(a0) * r, s * 0.5 + math.sin(a0) * r
             leaf(d_rgb, d_a, px, py, L * rng.uniform(0.8, 1.3), W, rng.uniform(0, 2 * math.pi), rng.uniform(0.55, 1.0))

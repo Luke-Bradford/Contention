@@ -22,7 +22,7 @@ import bpy
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import tree_gen as T  # noqa: E402
 
-DENSITY = {"full": 1.0, "thin": 0.7, "bare": 0.10}
+DENSITY = {"full": 0.95, "thin": 0.62, "bare": 0.10}
 STATE_TINT = {"green": (0.20, 0.26, 0.06), "gold": (0.55, 0.36, 0.05), "rust": (0.42, 0.14, 0.04), "bare": (0.20, 0.14, 0.08)}
 
 

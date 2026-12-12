@@ -259,7 +259,7 @@ def broadleaf_params(shape: int, state_bare: bool = False) -> Params:
         stems, hole, hr = _trunk(h, h * 0.24), 2, 1.3
     s = h / 10.0
     return Params(height=h, volumes=vol, stems=stems, n_attractors=int((1500 if state_bare else 900) * (0.6 + 0.4 * s)), step=0.30 * s, influence=2.6 * s,
-                  kill=0.55 * s, r_tip=0.016 * s, card=0.95 * s, holes=hole + 1, hole_r=hr * 1.1 * s, leaf_site_radius=0.075 * s, cards_per_site=3.0, leaf_min_q=0.48, max_nodes=2600)
+                  kill=0.55 * s, r_tip=0.020 * s, card=0.74 * s, holes=hole + 1, hole_r=hr * 1.1 * s, leaf_site_radius=0.075 * s, cards_per_site=3.0, leaf_min_q=0.40, max_nodes=2600)
 
 
 def shrub_params(form: str) -> tuple[Params, float]:

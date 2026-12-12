@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "art"))
 import match_report  # noqa: E402
 sys.path.insert(0, HERE)
-from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES  # noqa: E402
+from town_edge_tables import AVENUE_MATERIALS, GROUND_MATERIALS, PALETTES, check_plan_keys  # noqa: E402
 
 PLAN = json.load(open(os.path.join(HERE, "town_edge_plan.json"), encoding="utf-8"))
 CAMERA = json.load(open(os.path.join(HERE, "town_edge_camera.json"), encoding="utf-8"))
@@ -120,6 +120,40 @@ class Plan(unittest.TestCase):
         """What the scene does not build yet is listed in the plan; none of it is a register object (the match report scores the register)."""
         self.assertTrue(PLAN["deferred"])
         self.assertFalse(set(PLAN["deferred"]) & {o["id"] for o in PLAN["objects"]})
+
+
+class PlanKeys(unittest.TestCase):
+    """check_plan_keys: the plan load fails with the object's id when a required key is missing (review of #734)."""
+
+    def test_the_plan_passes(self):
+        check_plan_keys(PLAN["objects"])
+
+    def test_a_building_without_quad_world_is_named(self):
+        bad = [dict(o) for o in PLAN["objects"] if o["kind"] == "building"][:1]
+        del bad[0]["quad_world"]
+        with self.assertRaisesRegex(ValueError, bad[0]["id"] + r".*quad_world"):
+            check_plan_keys(bad)
+
+    def test_a_missing_or_unknown_tier_fails(self):
+        o = dict(PLAN["objects"][0])
+        del o["tier"]
+        with self.assertRaisesRegex(ValueError, "tier"):
+            check_plan_keys([o])
+        o["tier"] = "middle"
+        with self.assertRaisesRegex(ValueError, "middle"):
+            check_plan_keys([o])
+
+
+class TestFiles(unittest.TestCase):
+    def test_no_test_class_follows_the_main_guard(self):
+        """A TestCase defined after `if __name__ == "__main__"` is not collected by `python -m unittest` (review of #734)."""
+        import glob
+        import re
+        for path in glob.glob(os.path.join(HERE, "test_town_edge_*.py")):
+            text = open(path, encoding="utf-8").read()
+            m = re.search(r'^if __name__ == "__main__":', text, re.M)
+            if m:
+                self.assertIsNone(re.search(r"^class \w+", text[m.end():], re.M), path)
 
 
 if __name__ == "__main__":

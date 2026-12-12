@@ -37,7 +37,7 @@ bool FContentionLightRigOverridesTest::RunTest(const FString&)
 	using namespace ContentionLightRig;
 	const FRig Base = LowSun();
 	const FRig Tuned = WithOverrides(Base, {TEXT("lowsun"), TEXT("sun=700"), TEXT("pitch=-8"), TEXT("yaw=90"), TEXT("ev=11.5"), TEXT("sky=4"),
-		TEXT("skylum=2"), TEXT("tintg=0.5"), TEXT("tintb=0.25"), TEXT("angle=3"), TEXT("shadow=0.4"), TEXT("cloudshadow=0.9"), TEXT("fog=0.01")});
+		TEXT("skylum=2"), TEXT("tintg=0.5"), TEXT("tintb=0.25"), TEXT("angle=3"), TEXT("shadow=0.4"), TEXT("cloudshadow=0.9"), TEXT("fog=0.01"), TEXT("fogfalloff=0.05"), TEXT("aerial=2"), TEXT("fogr=1"), TEXT("fogg=0.9"), TEXT("fogb=0.8"), TEXT("fogmax=0.7")});
 	TestEqual(TEXT("sun"), Tuned.SunLux, 700.f);
 	TestEqual(TEXT("pitch"), Tuned.SunPitch, -8.f);
 	TestEqual(TEXT("yaw"), Tuned.SunYaw, 90.f);
@@ -50,7 +50,15 @@ bool FContentionLightRigOverridesTest::RunTest(const FString&)
 	TestEqual(TEXT("shadow"), Tuned.SunShadowAmount, 0.4f);
 	TestEqual(TEXT("cloud shadow"), Tuned.CloudShadow, 0.9f);
 	TestEqual(TEXT("fog"), Tuned.FogDensity, 0.01f);
+	TestEqual(TEXT("fog falloff"), Tuned.FogFalloff, 0.05f);
+	TestEqual(TEXT("aerial perspective scale"), Tuned.AerialScale, 2.f);
+	TestEqual(TEXT("fog inscatter r"), Tuned.FogInscatter.R, 1.f);
+	TestEqual(TEXT("fog inscatter g"), Tuned.FogInscatter.G, 0.9f);
+	TestEqual(TEXT("fog inscatter b"), Tuned.FogInscatter.B, 0.8f);
+	TestTrue(TEXT("a fog colour key marks the colour as set"), Tuned.FogInscatter.A > 0.f);
+	TestEqual(TEXT("fog max opacity"), Tuned.FogMaxOpacity, 0.7f);
 	TestEqual(TEXT("untouched value stays"), Tuned.CloudBottomKm, Base.CloudBottomKm);
+	TestTrue(TEXT("a preset leaves the fog colour and max opacity to the level"), Base.FogInscatter.A == 0.f && Base.FogMaxOpacity < 0.f);
 
 	// A malformed argument or an unknown key changes nothing (each logs a warning, which the test expects).
 	AddExpectedError(TEXT("ignoring"), EAutomationExpectedErrorFlags::Contains, 2);

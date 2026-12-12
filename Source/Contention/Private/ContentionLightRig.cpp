@@ -96,6 +96,12 @@ FRig WithOverrides(FRig R, const TArray<FString>& Args)
 		else if (Key == TEXT("shadow")) R.SunShadowAmount = V;
 		else if (Key == TEXT("cloudshadow")) R.CloudShadow = V;
 		else if (Key == TEXT("fog")) R.FogDensity = V;
+		else if (Key == TEXT("fogfalloff")) R.FogFalloff = V;
+		else if (Key == TEXT("aerial")) R.AerialScale = V;
+		else if (Key == TEXT("fogr")) { R.FogInscatter.R = V; R.FogInscatter.A = 1.f; }
+		else if (Key == TEXT("fogg")) { R.FogInscatter.G = V; R.FogInscatter.A = 1.f; }
+		else if (Key == TEXT("fogb")) { R.FogInscatter.B = V; R.FogInscatter.A = 1.f; }
+		else if (Key == TEXT("fogmax")) R.FogMaxOpacity = V;
 		else UE_LOG(LogContention, Warning, TEXT("Contention.LightRig: unknown key '%s'"), *Key);
 	}
 	return R;
@@ -118,6 +124,8 @@ struct FSaved
 	float CloudBottom, CloudHeight;
 	FRotator SunRot;
 	FLinearColor SunColour, SkyColour;
+	float FogMaxOpacity = 1.f;
+	FLinearColor FogInscatter;
 };
 FSaved Saved;
 TWeakObjectPtr<UWorld> SavedWorld;
@@ -213,6 +221,8 @@ void ApplyRig(UWorld* World, const FRig& R)
 			Atmo ? Atmo->AerialPespectiveViewDistanceScale : 1.f, Atmo ? Atmo->AerialPerspectiveStartDepth : 0.f,
 			Cloud ? Cloud->LayerBottomAltitude : 0.f, Cloud ? Cloud->LayerHeight : 0.f, Sun->GetActorRotation(),
 			SunC->GetLightColor(), SkyC->GetLightColor()};
+		Saved.FogMaxOpacity = Fog->FogMaxOpacity;
+		Saved.FogInscatter = Fog->FogInscatteringLuminance;
 		SavedWorld = World;
 	}
 	SavePostOnce(World, Volume);
@@ -227,6 +237,11 @@ void ApplyRig(UWorld* World, const FRig& R)
 	SkyC->CloudAmbientOcclusionStrength = R.CloudAo;
 	Fog->SetFogDensity(R.FogDensity);
 	Fog->SetFogHeightFalloff(R.FogFalloff);
+	if (R.FogInscatter.A > 0.f)
+	{
+		Fog->FogInscatteringLuminance = FLinearColor(R.FogInscatter.R, R.FogInscatter.G, R.FogInscatter.B, 1.f);
+	}
+	if (R.FogMaxOpacity >= 0.f) Fog->SetFogMaxOpacity(R.FogMaxOpacity);
 	Fog->SetVolumetricFogDistance(R.VolFogDistanceM * 100.f);
 	Fog->SetVolumetricFogScatteringDistribution(R.VolScatter);
 	if (Atmo)
@@ -326,6 +341,8 @@ void RestoreLevel(UWorld* World)
 		Fog->SetFogHeightFalloff(Saved.FogFalloff);
 		Fog->SetVolumetricFogDistance(Saved.VolDist);
 		Fog->SetVolumetricFogScatteringDistribution(Saved.VolScatter);
+		Fog->SetFogMaxOpacity(Saved.FogMaxOpacity);
+		Fog->FogInscatteringLuminance = Saved.FogInscatter;
 		Fog->MarkRenderStateDirty();
 		break;
 	}
@@ -359,7 +376,7 @@ float GroundCm(UWorld* World, float X, float Y)
 }
 
 FAutoConsoleCommandWithWorldAndArgs LightRigCommand(TEXT("Contention.LightRig"),
-	TEXT("Contention.LightRig <overcast|lowsun|off> [sun=lux] [pitch=deg] [yaw=deg] [sky=x] [skylum=x] [ev=x] [angle=deg] [shadow=x] [cloudshadow=x] [fog=x]: apply a light rig of #705 "
+	TEXT("Contention.LightRig <overcast|lowsun|off> [sun=lux] [pitch=deg] [yaw=deg] [sky=x] [skylum=x] [ev=x] [angle=deg] [shadow=x] [cloudshadow=x] [fog=x] [fogfalloff=x] [aerial=x] [fogr|fogg|fogb=x] [fogmax=x]: apply a light rig of #705 "
 		 "(sun, sky, clouds, fog, fixed exposure, Lumen) to the open level; the keys override one value of the preset (tuning runs)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		if (!World || Args.Num() < 1)

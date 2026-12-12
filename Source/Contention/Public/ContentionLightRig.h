@@ -18,6 +18,8 @@ struct FRig
 	float FixedEv;        // EV100, min = max on the volume's exposure: no auto exposure
 	FLinearColor SkyTint; // sky light colour: a captured clear sky is blue; an overcast one is grey
 	float SkyLuminance;   // SkyAtmosphere SkyLuminanceFactor: the sky (and so the sky light) brighter without touching the sun
+	FLinearColor FogInscatter = FLinearColor(0.f, 0.f, 0.f, 0.f); // height fog inscattering luminance; alpha 0 = keep the level's own (set by the fogr/fogg/fogb keys, #735)
+	float FogMaxOpacity = -1.f;                                   // height fog max opacity; negative = keep the level's own (fogmax key)
 };
 
 CONTENTION_API const FRig& Overcast();
@@ -29,7 +31,7 @@ CONTENTION_API TOptional<float> LockedEv();
 CONTENTION_API FString CurrentRigName();
 
 // The preset with the "key=number" arguments of Contention.LightRig applied (Args[0] is the preset's name and is skipped). Keys: sun,
-// pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, ev. A malformed argument or an unknown key is ignored and
+// pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, fogfalloff, aerial, fogr, fogg, fogb, fogmax, ev. A malformed argument or an unknown key is ignored and
 // logged; the preset's own value stays.
 CONTENTION_API FRig WithOverrides(FRig Rig, const TArray<FString>& Args);
 } // namespace ContentionLightRig
