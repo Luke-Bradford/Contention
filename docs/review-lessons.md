@@ -163,3 +163,5 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 43. Unreal scripts: never assign another module's attribute (`SF.DIR = ...`) without restoring it in a `finally`; find what an import made from `imported_object_paths`, never by listing the destination folder (#745).
 44. A tool that writes calibrated numbers into a file (`--apply`) checks every input box lies inside the image and every ratio is finite before writing; a test feeds it a black frame (#747).
 45. Every key a spec JSON carries is read by a builder or tool, and a test lists them; seeds for jitter come from stable rounded values, not truncated floats (#747).
+46. Rotating backup targets are never chosen by calendar parity (`DayOfYear % 2` repeats at the year boundary), and a mirror (`/MIR`) into a rolling target writes a completion marker only after success and never overwrites the newest complete copy (#751).
+47. A recursive file walk over a user tree (`EnumerateFiles`, `AllDirectories`) uses `EnumerationOptions` with `IgnoreInaccessible` and skips reparse points; order by a time written in the file, not the file's own timestamp (#751).

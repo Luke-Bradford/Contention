@@ -12,7 +12,14 @@
        on disk; the checkpoint is what restores them.
     2. Git: `git bundle create --all` of the local repository (all branches and
        tags, including work not pushed yet).
-    3. Rotation: keeps the newest -Keep checkpoints (in P4ROOT and in the
+    3. Content: copies the Unreal `Content/` folder of the main checkout
+       (git-ignored, and not in Perforce until the depot is populated) into
+       one of two folders, `content-a` and `content-b`. Each run overwrites
+       the one without a `<name>.complete` marker, else the one whose marker
+       is older, and writes the marker only after the copy succeeds. The
+       newest complete copy is never the one being written; history is one
+       run deep.
+    4. Rotation: keeps the newest -Keep checkpoints (in P4ROOT and in the
        backup) and the newest -Keep git bundles.
 
     Archives are copied with robocopy /E, never /MIR: deleting a file on the
@@ -21,7 +28,8 @@
     Restore (Perforce): stop the service, empty a new P4ROOT, copy the depot
     archive folders back, then `p4d -r <root> -jr -z checkpoint.N.gz` followed
     by every later journal (`p4d -r <root> -jr journal.N`). Restore (git):
-    `git clone <bundle> Contention`.
+    `git clone <bundle> Contention`. Restore (Content): copy the generation with the
+    newer `.complete` marker back to `<checkout>\Content`.
 
     Exit code 0 = everything succeeded; 1 = at least one step failed (details
     in the log). Designed to run as SYSTEM from Task Scheduler; see
@@ -39,6 +47,7 @@ param(
     [string]$P4d = 'C:\Program Files\Perforce\Server\p4d.exe',
     [string]$RepoPath = 'D:\Repos\Contention',
     [string]$Git = 'C:\Program Files\Git\cmd\git.exe',
+    [string]$ContentPath = '',
     [Parameter(Mandatory)][string]$Destination,
     [ValidateRange(1, 365)][int]$Keep = 14
 )
@@ -153,6 +162,49 @@ Invoke-Step 'Git bundle' {
     $verify = & $Git @gitArgs bundle verify $bundle 2>&1
     if ($LASTEXITCODE -ne 0) { throw "git bundle verify failed: $verify" }
     Add-BackupLog ("   {0} ({1:N1} MB, verified)" -f (Split-Path $bundle -Leaf), ((Get-Item $bundle).Length / 1MB))
+}
+
+Invoke-Step 'Content copy' {
+    $source = if ($ContentPath) { $ContentPath } else { Join-Path $RepoPath 'Content' }
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Content folder not found at $source" }
+    # An empty or wrong folder must not be mirrored over a good copy. Stops at the first asset found.
+    # Skips what it cannot read, and junctions and links (robocopy /XJ skips them too).
+    $walk = [System.IO.EnumerationOptions]@{ RecurseSubdirectories = $true; IgnoreInaccessible = $true
+        AttributesToSkip = [System.IO.FileAttributes]::ReparsePoint }
+    $probe = [System.IO.Directory]::EnumerateFiles($source, '*', $walk) |
+        Where-Object { $_ -match '\.(uasset|umap)$' } | Select-Object -First 1
+    if (-not $probe) { throw "no .uasset or .umap under $source; refusing to mirror it" }
+
+    # Two generations. A generation is good only while its marker file
+    # (beside it, not in it) exists; the marker holds the UTC time the copy
+    # finished. Tonight's target is a generation with no marker (never
+    # written, or a run that failed part way), else the one with the older
+    # marker. The newest complete copy is therefore never the one written.
+    $generations = foreach ($name in 'content-a', 'content-b') {
+        $marker = Join-Path $Destination "$name.complete"
+        # The time is read from the marker's text, not its file time; a marker that does not parse counts as none.
+        $done = [datetime]::MinValue
+        if (Test-Path -LiteralPath $marker) {
+            $text = [string](Get-Content -LiteralPath $marker -TotalCount 1)
+            $parsed = [datetime]::MinValue
+            $style = [Globalization.DateTimeStyles]::RoundtripKind
+            if ([datetime]::TryParseExact($text.Trim(), 'o', [Globalization.CultureInfo]::InvariantCulture, $style, [ref]$parsed)) { $done = $parsed }
+        }
+        [pscustomobject]@{ Name = $name; Marker = $marker; Done = $done }
+    }
+    $pick = $generations | Sort-Object Done, Name | Select-Object -First 1
+    $target = Join-Path $Destination $pick.Name
+    New-Item -ItemType Directory -Force $target | Out-Null
+    if (Test-Path -LiteralPath $pick.Marker) { Remove-Item -LiteralPath $pick.Marker -Force }
+    # /MIR here (unlike the Perforce archives): each generation is a snapshot
+    # of the folder as it is. /XJ never follows a junction out of the folder.
+    # Data only: nothing in the copied tree is executed.
+    $rcArgs = @($source, $target, '/MIR', '/XJ', '/COPY:DAT', '/DCOPY:DAT', '/R:2', '/W:5', '/NP', '/NFL', '/NDL')
+    $out = & robocopy @rcArgs 2>&1
+    $out | Where-Object { $_.Trim() } | Select-Object -Last 12 | ForEach-Object { Add-BackupLog "   $_" }
+    if ($LASTEXITCODE -ge 8) { throw "robocopy exited $LASTEXITCODE; $($pick.Name) is incomplete and has no marker" }
+    Set-Content -LiteralPath $pick.Marker -Value (Get-Date).ToUniversalTime().ToString('o')
+    Add-BackupLog "   $source -> $($pick.Name), complete (marker $($pick.Name).complete)"
 }
 
 Invoke-Step 'Rotation' {
