@@ -8,11 +8,13 @@
 
 #include "simcore/map.h"
 #include "simcore/scenario.h"
+#include "test_helpers.h"
 
 using namespace simcore;
 
 TEST_CASE("reference scenario: spawns squads x size soldiers and is repeatable") {
-    const ReferenceScenario s{.seed = 3, .squads = 20, .size = 4, .ticks = 200};
+    const ReferenceScenario s{
+        .seed = 3, .squads = 20, .size = 4, .ticks = 200, .formations = &testFormations()};
     const World a = runReferenceScenario(s);
     const World b = runReferenceScenario(s);
     CHECK(a.soldierCount() == 80);
@@ -22,8 +24,9 @@ TEST_CASE("reference scenario: spawns squads x size soldiers and is repeatable")
 }
 
 TEST_CASE("reference scenario: run == submit + manual stepping (what simcli does)") {
-    const ReferenceScenario s{.seed = 9, .squads = 12, .size = 3, .ticks = 120};
-    World manual({.seed = s.seed});
+    const ReferenceScenario s{
+        .seed = 9, .squads = 12, .size = 3, .ticks = 120, .formations = &testFormations()};
+    World manual({.seed = s.seed, .formations = &testFormations()});
     submitReferenceScenario(manual, s);
     for (std::uint32_t t = 0; t < s.ticks; ++t)
         manual.step();
@@ -31,13 +34,16 @@ TEST_CASE("reference scenario: run == submit + manual stepping (what simcli does
 }
 
 TEST_CASE("reference scenario: seed changes the result") {
-    const World a = runReferenceScenario({.seed = 1, .squads = 10, .size = 4, .ticks = 100});
-    const World b = runReferenceScenario({.seed = 2, .squads = 10, .size = 4, .ticks = 100});
+    const World a = runReferenceScenario(
+        {.seed = 1, .squads = 10, .size = 4, .ticks = 100, .formations = &testFormations()});
+    const World b = runReferenceScenario(
+        {.seed = 2, .squads = 10, .size = 4, .ticks = 100, .formations = &testFormations()});
     CHECK(a.stateHash() != b.stateHash());
 }
 
 TEST_CASE("reference scenario: map size bounds spawns and changes the result") {
-    ReferenceScenario small{.seed = 4, .squads = 30, .size = 4, .ticks = 1, .mapSizeM = 200};
+    ReferenceScenario small{
+        .seed = 4, .squads = 30, .size = 4, .ticks = 1, .mapSizeM = 200, .formations = &testFormations()};
     const World w = runReferenceScenario(small);
     // Formation spread is at most size * spacing around a spawn point inside [0, mapSizeM).
     const double slack = 4 * 3.0 + 1.0;
@@ -54,7 +60,8 @@ TEST_CASE("reference scenario: map size bounds spawns and changes the result") {
 }
 
 TEST_CASE("reference scenario: zero map size is well-defined") {
-    const ReferenceScenario s{.seed = 5, .squads = 6, .size = 2, .ticks = 60, .mapSizeM = 0};
+    const ReferenceScenario s{
+        .seed = 5, .squads = 6, .size = 2, .ticks = 60, .mapSizeM = 0, .formations = &testFormations()};
     const World a = runReferenceScenario(s);
     CHECK(a.soldierCount() == 12);
     CHECK(a.stateHash() == runReferenceScenario(s).stateHash());
@@ -87,7 +94,7 @@ TEST_CASE("T-SPAWN-1: SpawnSquad faces its heading, normalised; absent, zero or 
     for (const auto& c : cases) {
         CAPTURE(c.given.x);
         CAPTURE(c.given.y);
-        World w({.seed = 1});
+        World w({.seed = 1, .formations = &testFormations()});
         Command spawn;
         spawn.type = CommandType::SpawnSquad;
         spawn.target = {100, 100};
@@ -108,7 +115,7 @@ TEST_CASE("T-SPAWN-1: the formation is laid out around the spawn heading") {
     // north and south cancel the slot, giving j; then facing east must put each slot turned 90 degrees right.
     const Vec2 c{500, 500};
     const auto place = [&](Vec2 heading) {
-        World w({.seed = 1});
+        World w({.seed = 1, .formations = &testFormations()});
         Command spawn;
         spawn.type = CommandType::SpawnSquad;
         spawn.target = c;
@@ -182,7 +189,7 @@ TEST_CASE("T-SPAWN-1: a force's face point sets its heading, face == at gives (0
     CHECK(scenarioSpawnHeading(LoadedScenario{}, sc.forces[0]) == Vec2{300, 0});
 
     // submitScenario carries it onto the SpawnSquad (the World normalises it: first T-SPAWN-1 case).
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     submitScenario(w, sc);
     const auto& cmds = w.replay().commands;
     REQUIRE(cmds.size() == 3);
@@ -197,7 +204,7 @@ TEST_CASE("T-SPAWN-1: submitScenario puts the heading on each SpawnSquad") {
     sc.sides.push_back({.player = 1, .startZone = {{0, 800}, {200, 800}, {200, 1000}, {0, 1000}}});
     sc.forces.push_back({.player = 0, .unitType = 0, .at = {100, 100}});
     sc.forces.push_back({.player = 1, .unitType = 0, .at = {100, 900}});
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     submitScenario(w, sc);
     const auto& cmds = w.replay().commands;
     REQUIRE(cmds.size() == 2);
@@ -206,7 +213,7 @@ TEST_CASE("T-SPAWN-1: submitScenario puts the heading on each SpawnSquad") {
 }
 
 TEST_CASE("T-SPAWN-1: the reference battle keeps spawning facing (0, 1)") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     submitReferenceScenario(w, {.seed = 1, .squads = 20, .size = 4, .ticks = 40});
     for (const Command& c : w.replay().commands)
         if (c.type == CommandType::SpawnSquad) CHECK(c.heading == Vec2{0, 1});
@@ -231,6 +238,7 @@ TEST_CASE("reference scenario: with data, squads are rifle-role units and they f
     CHECK(dead > 0);
     ReferenceScenario unarmed = s;
     unarmed.data = nullptr;
+    unarmed.formations = &testFormations();
     CHECK(runReferenceScenario(unarmed).stateHash() != a.stateHash());
 }
 
@@ -343,7 +351,7 @@ TEST_CASE("T-DEMO-2: toy demo balance, seeds 1-40: both sides lose, dead split 4
 }
 
 TEST_CASE("demo skirmish: refuses data without its units and queues nothing") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     CHECK_FALSE(submitDemoSkirmish(w, DataTables{}));
     w.step();
     CHECK(w.soldierCount() == 0);

@@ -509,7 +509,7 @@ TEST_CASE("take cover: a squad is taking cover while any one member is still wal
 }
 
 TEST_CASE("take cover: without a grid nobody has a cover cell, so nobody is walking to cover") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     w.submit(spawnGeneric({10, 10}, 3));
     w.submit(move(0, {10, 20}, 1));
     w.submit(stop(0, 50));
@@ -611,28 +611,29 @@ WorldConfig holdWallConfig(const DataTables& d) {
             .sides = &h.scenario.scenario->sides}; // as simcli --scenario (#233)
 }
 
-// T-COV-12's config: hold_wall with nearest-man re-slotting off (formationReslotCos -2, the run the check
+// T-COV-12's config: hold_wall with the re-slot threshold at 90 degrees (the run the check
 // was tuned on; lead ruling on #420). The advance turns the defenders ~80 degrees, so with re-slotting on
 // other men end by the wall, and at these counts the geometry is chaotic. Cover hits, taking cover on /
 // radius 0, by re-slot threshold (PR #420): off 12/3, 90 deg 2/4, 60 deg (default) 8/4, 45 deg 8/4,
 // always 7/2. Taking cover after a re-slot is checked by construction in "after a re-slotting about-turn"
 // above.
 //
-// Since #104 a World reads its formation numbers from the data's formations table and uses WorldConfig's
-// only without one, so the pinned config runs on a copy of the data with the table taken out: the fallback
-// numbers (the same as before #104, turn rate literal included) and the re-slot cosine below then apply.
-// The copies live as long as the test program (a World points at its data).
-const DataTables& withoutFormations(const DataTables& d) {
-    static std::deque<DataTables> keep; // a deque never moves its elements
-    keep.push_back(d);
-    keep.back().formations.reset();
+// The pinned config is a copy of the data's formations table with every reslot_deg at 90, the largest the
+// loader allows (#469: simcore has no fallback numbers, and the table cannot switch re-slotting off as the
+// old cosine of -2 did). A World points at the table, so the copies live as long as the test program.
+const FormationTable& pinnedFormations(const DataTables& d) {
+    static std::deque<FormationTable> keep; // a deque never moves its elements
+    REQUIRE(d.formations);
+    keep.push_back(*d.formations);
+    for (FormationRow& r : keep.back().rows)
+        r.reslotDeg = 90;
     return keep.back();
 }
 
 WorldConfig tcov12Config(const DataTables& d, std::uint64_t seed = 1) {
-    WorldConfig c = holdWallConfig(withoutFormations(d));
+    WorldConfig c = holdWallConfig(d);
     c.seed = seed;
-    c.formationReslotCos = Scalar(-2);
+    c.formations = &pinnedFormations(d);
     return c;
 }
 
@@ -890,7 +891,8 @@ TEST_CASE("take cover: start zones are hashed only when present") {
     CHECK(hashOf(&swapped) != hashOf(&a));
     CHECK(hashOf(&a) == hashOf(&a));
     // Gridless worlds hash the zones the same way (no cells are derived, but the input is still input).
-    CHECK(World({.seed = 1, .sides = &a}).stateHash() != World({.seed = 1}).stateHash());
+    CHECK(World({.seed = 1, .sides = &a, .formations = &testFormations()}).stateHash() !=
+          World({.seed = 1, .formations = &testFormations()}).stateHash());
 }
 
 TEST_CASE("take cover: T-COV-17 the #219 repro: the ADC Weapons Team stays south of the hold_wall wall") {

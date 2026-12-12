@@ -87,6 +87,7 @@ std::string repoCombatRules() {
 const DataTables& repoTables() {
     static const DataLoadResult r = [] {
         DataLoadResult out;
+        parseTestFormations(out);
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
         parseTestMobility(out);
@@ -978,6 +979,7 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
     const std::string repo = repoCombatRules();
     {
         DataLoadResult ok;
+        parseTestFormations(ok);
         parseCombatRulesJson(repo, "combat_rules.json", ok);
         REQUIRE(ok.ok());
         const VehicleDamageRules& vd = ok.tables.combat->vehicleDamage;
@@ -1085,6 +1087,7 @@ TEST_CASE("vehicle_damage loader: the repository block loads, and bad values are
             text.replace(at, end - at, c.to);
         }
         DataLoadResult r;
+        parseTestFormations(r);
         parseCombatRulesJson(text, "combat_rules.json", r);
         bool found = false;
         for (const auto& e : r.errors)

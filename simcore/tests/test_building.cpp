@@ -223,7 +223,10 @@ TEST_CASE("buildings: none without a grid or a building list; no garrison rules 
     const GameplayGrid g = gridWith(list);
     CHECK(World({.seed = 1, .data = &realData(), .buildings = &list}).buildingCount() == 0);
     CHECK(World({.seed = 1, .data = &realData(), .grid = &g}).buildingCount() == 0);
-    const World bare({.seed = 1, .grid = &g, .buildings = &list}); // no data: no garrison rules
+    const World bare({.seed = 1,
+                      .grid = &g,
+                      .buildings = &list,
+                      .formations = &testFormations()}); // no data: no garrison rules
     REQUIRE(bare.buildingCount() == 1);
     CHECK(bare.buildingFloors(0) == 1);
     CHECK(bare.buildingCapacity(0) == 0);

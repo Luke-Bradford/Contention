@@ -509,7 +509,8 @@ TEST_CASE("snapshot: a ruined building's state, floors and ruin cells come back"
 TEST_CASE("snapshot: gridless worlds (the movement and armed reference set-ups) round-trip") {
     for (const bool armed : {false, true}) {
         CAPTURE(armed);
-        const WorldConfig cfg{.seed = 1, .data = armed ? &tables() : nullptr};
+        const WorldConfig cfg{
+            .seed = 1, .data = armed ? &tables() : nullptr, .formations = &testFormations()};
         const auto make = [&] {
             Host h{World(cfg), {}, std::nullopt};
             const auto rifle = tables().unitIndex("adc_rifle_squad");
@@ -534,7 +535,7 @@ TEST_CASE("snapshot: gridless worlds (the movement and armed reference set-ups) 
 }
 
 TEST_CASE("snapshot: a queued SpawnSquad keeps its heading through a save (version 4, #386)") {
-    const WorldConfig cfg{.seed = 2};
+    const WorldConfig cfg{.seed = 2, .formations = &testFormations()};
     World w(cfg);
     w.submit(
         {.tick = 5, .type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3, .heading = {-2, 0}});
@@ -552,7 +553,7 @@ TEST_CASE("snapshot: a queued SpawnSquad keeps its heading through a save (versi
 }
 
 TEST_CASE("snapshot: a squad's slot order round-trips; one that is not a permutation is refused (v5, #420)") {
-    const WorldConfig cfg{.seed = 2};
+    const WorldConfig cfg{.seed = 2, .formations = &testFormations()};
     const auto make = [&](std::vector<std::uint32_t> order) {
         World w(cfg);
         w.submit({.type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3});
@@ -580,7 +581,7 @@ TEST_CASE("snapshot: a squad's slot order round-trips; one that is not a permuta
 // kMaxSquads) is checked on load. Commands cannot build a World past a cap, so the "one more" Worlds come
 // from WorldTestAccess::spawnUnchecked (World::spawnSquad itself, a consistent World in every other way).
 TEST_CASE("snapshot #96: a save with exactly kMaxSoldiers loads; one soldier more is refused") {
-    const WorldConfig cfg{.seed = 3};
+    const WorldConfig cfg{.seed = 3, .formations = &testFormations()};
     World w(cfg);
     fillToSoldiers(w, kMaxSoldiers);
     REQUIRE(w.soldierCount() == kMaxSoldiers);
@@ -594,7 +595,7 @@ TEST_CASE("snapshot #96: a save with exactly kMaxSoldiers loads; one soldier mor
 }
 
 TEST_CASE("snapshot #96: a save with exactly kMaxSquads loads; one squad more is refused") {
-    const WorldConfig cfg{.seed = 3};
+    const WorldConfig cfg{.seed = 3, .formations = &testFormations()};
     World w(cfg);
     for (std::uint32_t k = 0; k < kMaxSquads; ++k)
         w.submit({.type = CommandType::SpawnSquad, .target = {0, 0}, .count = k == 0 ? 2u : 0u});
@@ -612,13 +613,13 @@ TEST_CASE("snapshot #96: a save with exactly kMaxSquads loads; one squad more is
 // #96: an inert World still writes a (tick 0, empty) save whose fingerprints match its own refused config;
 // loading it under that config must not hand back a World.
 TEST_CASE("snapshot #96: no snapshot loads under a config the World refuses") {
-    WorldConfig bad{.seed = 3};
+    WorldConfig bad{.seed = 3, .formations = &testFormations()};
     bad.vehicleArriveRadius = 0;
     const World inert(bad);
     REQUIRE_FALSE(inert.configError().empty());
     CHECK_FALSE(World::loadSnapshot(inert.saveSnapshot(), bad));
     // The same bytes' shape under a good config loads (so the refusal above is the config's).
-    const WorldConfig good{.seed = 3};
+    const WorldConfig good{.seed = 3, .formations = &testFormations()};
     CHECK(World::loadSnapshot(World(good).saveSnapshot(), good));
 }
 
@@ -656,7 +657,15 @@ TEST_CASE("snapshot: a load refuses other static input, another version and dama
         other.units.push_back(other.units.front());
         other.units.back().id = "test_extra";
         CHECK_FALSE(World::loadSnapshot(bytes, WorldConfig{.seed = 7, .data = &other}));
-        CHECK_FALSE(World::loadSnapshot(bytes, WorldConfig{.seed = 7}));
+        CHECK_FALSE(World::loadSnapshot(bytes, WorldConfig{.seed = 7, .formations = &testFormations()}));
+        // #469: a replacement formation table is part of the config fingerprint (the data's own table is in
+        // the data hash): any replacement, or a different one, refuses the load.
+        FormationTable wider = testFormations();
+        wider.row(Formation::Wedge).sideSpacingM = 7;
+        CHECK_FALSE(
+            World::loadSnapshot(bytes, WorldConfig{.seed = 7, .data = &tables(), .formations = &wider}));
+        CHECK_FALSE(World::loadSnapshot(
+            bytes, WorldConfig{.seed = 7, .data = &tables(), .formations = &testFormations()}));
         auto grid = GameplayGrid::create(64, 64);
         REQUIRE(grid);
         grid->rebuildCosts(openRules());
