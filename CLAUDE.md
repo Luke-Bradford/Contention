@@ -110,6 +110,9 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
 2. **One issue = one fresh session = one PR.** The lead starts it headless as a background task,
    in its own worktree with its role file, logging to `D:/Contention/work/lanes/`:
    `claude -p --worktree <lane>-<issue#> --agent <lane> --permission-mode auto "Work on issue #N. Lead session: <name>" > D:/Contention/work/lanes/<lane>-<issue#>.log 2>&1`.
+   Set the long-lived token for the lane first, or it runs on the stored sign-in, which expires within days
+   (#741): `export CLAUDE_CODE_OAUTH_TOKEN="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN','User')")"`.
+   A lane log that starts with `this sign-in can end at any time` did not get it.
    Never `claude --bg`: it can sit blocked for hours on a permission prompt; `-p` can't wait for
    one. The exit notifies the lead, which reviews, merges or rules, and starts the next issue.
    The session follows the Workflow above to a merged PR (it may merge its own PR with
