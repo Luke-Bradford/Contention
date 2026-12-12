@@ -311,8 +311,8 @@ inline void parseTestMobility(DataLoadResult& out) {
 }
 
 // #469: simcore has no formation numbers of its own, so a World built without data/ takes a table. This one
-// holds data/formations.csv's values as of #420 (test_formation.cpp's "formations: the test table matches the
-// shipped data" reads the file and compares every field, so the two cannot drift apart). Use
+// holds data/formations.csv's values as of #420 (test_formation.cpp's "formations.csv: the shared test table
+// matches the shipped data (#469)" reads the file and compares every field, so the two cannot drift). Use
 // `.formations = &testFormations()` in a WorldConfig, or `tables.formations = testFormations()` in a
 // hand-built DataTables.
 inline const FormationTable& testFormations() {
