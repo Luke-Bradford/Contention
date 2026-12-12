@@ -17,6 +17,7 @@ $ErrorActionPreference = "Stop"
 if ($Camera -eq "") { $Camera = "$PSScriptRoot\town_edge_camera.json" }      # not in the param block: $PSScriptRoot is empty there when the script is started with -File
 if ($Register -eq "") { $Register = "$PSScriptRoot\town_edge_plan.json" }
 $rig = if ($Rig -ne "") { $Rig } else { (python "$PSScriptRoot\town_edge_rig.py") }
+if ($LASTEXITCODE -ne 0 -or $rig -notmatch '^Contention\.LightRig lowsun ') { throw "town_edge_rig.py gave no rig line (exit $LASTEXITCODE): '$rig'" }
 $cam = ((Resolve-Path $Camera).Path) -replace '\\', '/'
 $s = @("1.0=$rig", "2=showhud")
 $names = @("match")

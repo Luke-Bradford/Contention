@@ -4,7 +4,9 @@
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
-$rig = "1.0=" + (python "$PSScriptRoot\town_edge_rig.py")   # the scene's rig, one source (#748)
+$rigLine = (python "$PSScriptRoot\town_edge_rig.py")   # the scene's rig, one source (#748)
+if ($LASTEXITCODE -ne 0 -or $rigLine -notmatch '^Contention\.LightRig lowsun ') { throw "town_edge_rig.py gave no rig line (exit $LASTEXITCODE): '$rigLine'" }
+$rig = "1.0=" + $rigLine
 foreach ($view in @("match", "game150")) {
     $s = @($rig, "2=showhud")
     if ($view -eq "game150") { $s += @("1.4=Contention.CameraLook 42 72 -103", "1.6=Contention.CameraGame 150") }

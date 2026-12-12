@@ -84,9 +84,8 @@ def decode(v):
     return 2.0 * v - 1.0      # WorldNormal buffer: n * 0.5 + 0.5
 
 
-def meter_view(pre, base, normal, sun_h, want_facing):
-    """{(reflectance, facing): median luminance} for the cards of one view. `want_facing` is the vertical card this camera meters ('sun' or 'away');
-    the up cards are metered in both views (facing 'up')."""
+def meter_view(pre, base, normal, sun_h):
+    """{(reflectance, facing, component): median luminance} for the cards of one view; the caller keeps the vertical card this camera faces and the up cards."""
     lum = luminance(pre)
     bh, bw = base["R"].shape
     lh, lw = lum.shape
@@ -123,9 +122,12 @@ def measure(folder, label=""):
         vals = {}
         for view in ("sun", "away"):
             d = {k: read_exr(os.path.join(folder, f"p{n}_{view}_{k}.exr")) for k in ("pre", "base", "normal")}
-            for (r, facing, _c), v in meter_view(d["pre"], d["base"], d["normal"], sun_h, view).items():
+            for (r, facing, _c), v in meter_view(d["pre"], d["base"], d["normal"], sun_h).items():
                 if facing in ("up", view):          # the other side's vertical card is seen from behind: its flipped normal says nothing
                     vals.setdefault((r, facing), []).append(v)
+        want = {(r, f) for r in REFLECT for f in ("up", "sun", "away")}
+        if want - set(vals):
+            raise ValueError(f"place p{n} {p}: cards not found for {sorted(want - set(vals))} (a card in shadow, hidden or outside the frame?)")
         rows.append({k: float(np.median(v)) for k, v in vals.items()})
     lines.append(f"grey cards, TownEdge, scene-linear luminance (PreTonemapHDRColor, fixed EV {T.LIGHT['ev']}), median of eroded card pixels {label}".rstrip())
     lines.append("place (sim m)      up18      up80      sun18     sun80     away18    away80   | sun:away  up:away  sun:up  | 80/18 up  sun  away")

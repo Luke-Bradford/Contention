@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 $shots = "$repo\Saved\Screenshots\WindowsEditor"
 $rig = if ($Rig -ne "") { $Rig } else { (python "$PSScriptRoot\town_edge_rig.py") }
+if ($LASTEXITCODE -ne 0 -or $rig -notmatch '^Contention\.LightRig lowsun ') { throw "town_edge_rig.py gave no rig line (exit $LASTEXITCODE): '$rig'" }
 $plan = @(python "$PSScriptRoot\town_edge_cards.py" schedule)
 $s = @("1.0=$rig", "2=showhud", "3=r.SaveEXR.CompressionQuality 0")
 $t = 3.5

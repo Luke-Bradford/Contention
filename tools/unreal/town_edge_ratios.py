@@ -18,7 +18,7 @@ HALF = 8
 TOLERANCE = 0.20
 # name: ((lit x, y), (shaded x, y)) per image, in 1920 x 1080 frame pixels. The target's are the lead's of #735. The game's were re-picked once (#748), on the frame
 # of the measured sun direction, before any tuning round: for each, the darkest (shadow) and the brightest (sun) 17 px window of low texture inside the box of the
-# named shadow / the sunlit surface beside it (scan boxes in `.../748/patches.txt`); they are not moved between rounds, so a round changes light and nothing else.
+# named shadow / the sunlit surface beside it (boxes read off the frame by eye; the picks are in the lines below); they are not moved between rounds, so a round changes light and nothing else.
 SURFACES = {
     "square paving, tree shadow": {"target": ((1280, 630), (1397, 575)), "game": ((1380, 603), (1434, 588))},
     "square paving, tree/lamp shadow": {"target": ((1200, 565), (1225, 528)), "game": ((1156, 514), (1224, 534))},

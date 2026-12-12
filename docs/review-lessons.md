@@ -163,3 +163,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 43. Unreal scripts: never assign another module's attribute (`SF.DIR = ...`) without restoring it in a `finally`; find what an import made from `imported_object_paths`, never by listing the destination folder (#745).
 44. A tool that writes calibrated numbers into a file (`--apply`) checks every input box lies inside the image and every ratio is finite before writing; a test feeds it a black frame (#747).
 45. Every key a spec JSON carries is read by a builder or tool, and a test lists them; seeds for jitter come from stable rounded values, not truncated floats (#747).
+46. A PowerShell script that takes a value from a `python` call checks `$LASTEXITCODE` and the shape of the output before using it; a meter that divides by looked-up rows raises a message naming the place and the missing row first (#753).

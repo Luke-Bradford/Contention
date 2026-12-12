@@ -56,7 +56,7 @@ class Meter(unittest.TestCase):
 
     def test_cards_are_found_by_base_colour_and_read_after_erosion(self):
         pre, base, normal = self.scene()
-        out = C.meter_view(pre, base, normal, (1.0, 0.0), "sun")
+        out = C.meter_view(pre, base, normal, (1.0, 0.0))
         vals = {k[:2]: v for k, v in out.items()}
         self.assertAlmostEqual(vals[(0.18, "up")], 0.1, places=5)
         self.assertAlmostEqual(vals[(0.80, "up")], 0.1 * 0.80 / 0.18, places=5)
@@ -67,8 +67,18 @@ class Meter(unittest.TestCase):
         for card, (nx, want) in enumerate(((-1.0, "sun"), (1.0, "away"))):
             n = {c: np.full((60, 100), 0.5, np.float32) for c in "RGB"}
             n["R"][:] = 0.5 + 0.5 * nx
-            out = C.meter_view(pre, base, n, sun_h, "sun")
+            out = C.meter_view(pre, base, n, sun_h)
             self.assertTrue(any(k[1] == want for k in out), (nx, out.keys()))
+
+    def test_an_empty_folder_fails_loudly_not_with_nan(self):
+        import shutil
+        import tempfile
+        folder = tempfile.mkdtemp()
+        try:
+            with self.assertRaises((FileNotFoundError, ValueError)):
+                C.measure(folder)
+        finally:
+            shutil.rmtree(folder)
 
     def test_erode_removes_the_edge_and_labels_separate_cards(self):
         m = np.zeros((20, 40), bool)
