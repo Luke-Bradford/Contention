@@ -36,5 +36,14 @@ class NormalMaps(unittest.TestCase):
         self.assertLess(n[32, 32, 1], 120)
 
 
+class SpecJobs(unittest.TestCase):
+    def test_every_sheet_of_a_house_spec_gets_a_job_with_its_width(self):
+        spec = os.path.join(HERE, "..", "art", "sheet_house", "specs", "house_yellow.json")
+        jobs = {name: (path, width, depth) for name, path, width, depth in M.spec_jobs(spec, "/gen")}
+        self.assertEqual(sorted(jobs), ["chimney", "end", "long", "roof"])
+        self.assertEqual(jobs["long"][1], 10.84)
+        self.assertTrue(jobs["roof"][0].replace("\\", "/").endswith("/gen/house_yellow/roof/roof_height.png"))
+
+
 if __name__ == "__main__":
     unittest.main()

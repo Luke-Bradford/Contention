@@ -1,18 +1,19 @@
-"""Stand the sheet-method house (#743, #744) in the town-edge level at house_yellow, in place of the pass-6 building.
+"""Stand the sheet-method houses (#743, #744, #746) in the town-edge level at their register entries, in place of the pass-6 buildings.
 
 Run headless from the repo root, after setup_town_edge.py has built the level:
-  set CONTENTION_HOUSE_GLB=D:/Contention/work/744/asset/house_yellow.glb          (default)
+  set CONTENTION_HOUSES=house_yellow,house_green,house_sw,house_brick_r                      (default: all four)
   UnrealEditor-Cmd.exe <repo>\\Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/place_sheet_house.py" -unattended
 
-The model is made in Blender (D:/Contention/work/744/build_house.py: image-model orthographic sheets on real geometry) and arrives as one glTF
-mesh with a material slot per surface: it is imported, never rebuilt here. Its own frame: x along the long side, the front wall at -y, ground at
-z = 0, centred on the footprint. This script only places it: the register's footprint centre, the long side along the footprint's first edge (the
-register's facing_deg says which way the front looks), a scale that fits the footprint's width and depth (uniform in z), the tag `reg:house_yellow`
-so Contention.IdCapture still finds it. The level's other actors are not touched; running the script again replaces its own actor and import.
-Prints the triangle count and the material sections of the house (numbers the PR reports; the texture memory is estimated from the sheets' sizes).
+Each house is made in Blender (tools/art/sheet_house/build_house.py: image-model orthographic sheets on real geometry, built at the
+register's true footprint, eave and ridge) and arrives as one glTF mesh with a material slot per surface: it is imported, never rebuilt
+here. Its own frame: x along the ridge, the long wall at -y, ground at z = 0, centred on the footprint, scale 1. This script only places
+it: the register's footprint centre and the yaw that turns the model's front (the long wall, or the end wall when the spec says
+`"front": "end"`) to the register's facing_deg; the tag `reg:<id>` so Contention.IdCapture still finds it. Materials are ours (the sheet,
+desaturated by the spec's `sat`, times a per-channel gain from the spec, the normal map from the height sheet, rough plaster); the importer's stay unused. The level's other
+actors are not touched; running the script again replaces its own actors and imports.
+Prints per house the triangle count and material sections, and the estimated texture memory (BC7 colour + BC5 normal with mips).
 """
 import json
-import math
 import os
 import sys
 
@@ -20,29 +21,27 @@ import unreal
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import level_rig  # noqa: E402
+import sheet_house_rules as rules  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAN = os.path.join(HERE, "town_edge_plan.json")
-GLB = os.environ.get("CONTENTION_HOUSE_GLB", "D:/Contention/work/744/asset/house_yellow.glb")
-DIR = "/Game/TownEdge/House744"
+SPECS = os.path.join(HERE, "..", "art", "sheet_house", "specs")
+WORK = os.environ.get("CONTENTION_HOUSE_WORK", "D:/Contention/work/746")      # <WORK>/glb/<id>.glb from build_house.py, <WORK>/maps/<id>/<sheet>_n.png from sheet_house_maps.py
 MAP_PATH = "/Game/Maps/TownEdge"
-ID = "house_yellow"
-MODEL_SIZE = (11.6, 8.4)        # the model's long side and depth in metres (build_house.py: L, W; the eave overhang is on top of these; sheet_house_maps.SHEETS has the same widths: keep them equal)
-YAW_BASE = float(os.environ.get("CONTENTION_HOUSE_YAW_BASE", "0"))   # extra yaw if the importer turns the model (measured: the glTF import keeps x as the long axis, so 0)
-GAIN = float(os.environ.get("CONTENTION_HOUSE_GAIN", "0.6"))         # albedo multiplier on the sheets (they are photographs of lit walls: the scene lights them again)
-MAPS = os.environ.get("CONTENTION_HOUSE_MAPS", "D:/Contention/work/744/maps")      # normal maps from tools/unreal/sheet_house_maps.py
-TEXTURED = ("front", "gable", "roof", "chimney")
-FLAT = {"gutter": ((0.16, 0.16, 0.155), 0.45), "fascia": ((0.09, 0.07, 0.06), 0.8), "cap": ((0.07, 0.065, 0.06), 0.8),
-        "ridge": ((0.16, 0.13, 0.115), 0.9), "pipe": ((0.13, 0.115, 0.10), 0.5)}    # the Blender model's flat materials (linear colour, roughness)
+HOUSES = rules.parse_houses(os.environ.get("CONTENTION_HOUSES", "house_yellow,house_green,house_sw,house_brick_r"))
+TEXTURED = ("long", "end", "roof", "chimney")
+FLAT_ROUGH = {"gutter": 0.5, "pipe": 0.5}       # roughness of the Blender model's flat materials; the rest 0.85 (their colour comes from the spec's "trim")
+FLAT_EXTRA = {"sill": (0.30, 0.29, 0.27)}       # flat materials the builder makes that are not in the spec's trim
 eal = unreal.EditorAssetLibrary
 
 
-def import_glb():
-    if not os.path.isfile(GLB):
-        raise RuntimeError(f"no model at {GLB}")
+def import_glb(house, directory):
+    glb = f"{WORK}/glb/{house}.glb"
+    if not os.path.isfile(glb):
+        raise RuntimeError(f"no model at {glb}")
     t = unreal.AssetImportTask()
-    t.set_editor_property("filename", GLB)
-    t.set_editor_property("destination_path", DIR)
+    t.set_editor_property("filename", glb)
+    t.set_editor_property("destination_path", directory)
     t.set_editor_property("automated", True)
     t.set_editor_property("save", True)
     t.set_editor_property("replace_existing", True)
@@ -51,72 +50,83 @@ def import_glb():
     print(f"CONTENTION house import: {len(paths)} objects: {paths}")
     meshes = [a for a in (unreal.load_asset(p) for p in paths) if isinstance(a, unreal.StaticMesh)]      # this import's own objects, not the folder
     if len(meshes) != 1:
-        raise RuntimeError(f"expected one static mesh from {GLB}, got {len(meshes)}")
+        raise RuntimeError(f"expected one static mesh from {glb}, got {len(meshes)}")
     return meshes[0]
 
 
-def prepare(sm):
-    """Nanite on (the roof is a dense displaced grid), and our materials in place of the importer's: the sheet as base colour times a gain, the
-    height-derived normal, rough plaster; flat colours for the trim. The importer's own materials stay in the folder, unused."""
+def prepare(sm, house, spec, directory):
+    """Nanite on, and our materials in place of the importer's: the sheet times a per-channel gain, the height-derived normal, rough plaster;
+    flat colours for the trim. The roof sheet is mirrored where a plane is larger than it. The importer's own materials stay unused."""
     nanite = sm.get_editor_property("nanite_settings")
     nanite.set_editor_property("enabled", True)
     sm.set_editor_property("nanite_settings", nanite)
-    normals = {name: import_normal(name) for name in TEXTURED}
-    colours = {name: unreal.load_asset(f"{DIR}/house_yellow/Textures/{name}") for name in TEXTURED}
+    mirror = {"roof": True}
+    normals = {name: import_normal(house, name, directory, mirror.get(name, False)) for name in TEXTURED}
+    colours = {name: unreal.load_asset(f"{directory}/{house}/Textures/{name}") for name in TEXTURED}
     missing = [n for n, t in colours.items() if t is None]
     if missing:
-        raise RuntimeError(f"the glTF import made no colour texture for {missing} under {DIR}/house_yellow/Textures: the importer's layout changed")
-    master, flat_master = build_masters(colours["front"], normals["front"])
+        raise RuntimeError(f"the glTF import made no colour texture for {missing} under {directory}/{house}/Textures: the importer's layout changed")
+    for name in mirror:
+        level_rig.setp(colours[name], address_x=unreal.TextureAddress.TA_MIRROR, address_y=unreal.TextureAddress.TA_MIRROR)
+    master, flat_master = build_masters(colours["long"], normals["long"], directory)
     mel = unreal.MaterialEditingLibrary
     tools = unreal.AssetToolsHelpers.get_asset_tools()
+    flat = {k: tuple(v) for k, v in spec["trim"].items()}
+    flat.update(FLAT_EXTRA)
     names = [str(m.get_editor_property("material_slot_name")) for m in sm.get_editor_property("static_materials")]
     for i, name in enumerate(names):
-        if eal.does_asset_exist(f"{DIR}/MI/MI_Sheet_{name}"):
-            eal.delete_asset(f"{DIR}/MI/MI_Sheet_{name}")
-        mi = tools.create_asset("MI_Sheet_" + name, DIR + "/MI", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+        if eal.does_asset_exist(f"{directory}/MI/MI_Sheet_{name}"):
+            eal.delete_asset(f"{directory}/MI/MI_Sheet_{name}")
+        mi = tools.create_asset("MI_Sheet_" + name, directory + "/MI", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
         if name in TEXTURED:
+            g = spec["gain"][name]
             mi.set_editor_property("parent", master)
             mel.set_material_instance_texture_parameter_value(mi, "BC", colours[name])
             mel.set_material_instance_texture_parameter_value(mi, "N", normals[name])
-            mel.set_material_instance_scalar_parameter_value(mi, "Gain", GAIN)
+            mel.set_material_instance_vector_parameter_value(mi, "Gain", unreal.LinearColor(g[0], g[1], g[2], 1.0))
+            mel.set_material_instance_scalar_parameter_value(mi, "Sat", float(spec.get("sat", {}).get(name, 1.0)))
             mel.set_material_instance_scalar_parameter_value(mi, "Rough", 0.92 if name == "roof" else 0.9)
-        elif name in FLAT:
+        elif name in flat:
             mi.set_editor_property("parent", flat_master)
-            col, rough = FLAT[name]
+            col = flat[name]
             mel.set_material_instance_vector_parameter_value(mi, "Color", unreal.LinearColor(col[0], col[1], col[2], 1.0))
-            mel.set_material_instance_scalar_parameter_value(mi, "Rough", rough)
+            mel.set_material_instance_scalar_parameter_value(mi, "Rough", FLAT_ROUGH.get(name, 0.85))
         else:
-            raise RuntimeError(f"material slot {name!r} of the house has no rule here")
+            raise RuntimeError(f"material slot {name!r} of {house} has no rule here")
         mel.update_material_instance(mi)
         eal.save_loaded_asset(mi)
         sm.set_material(i, mi)
     eal.save_loaded_asset(sm)
-    print(f"CONTENTION house materials: slots {names}, gain {GAIN}")
+    print(f"CONTENTION house materials: {house} slots {names}, gains {spec['gain']}, sat {spec.get('sat', {})}")
+    return normals, colours
 
 
-def import_normal(name):
+def import_normal(house, name, directory, mirror):
+    path = f"{WORK}/maps/{house}/{name}_n.png"
     t = unreal.AssetImportTask()
-    t.set_editor_property("filename", f"{MAPS}/{name}_n.png")
-    t.set_editor_property("destination_path", DIR + "/Tex")
+    t.set_editor_property("filename", path)
+    t.set_editor_property("destination_path", directory + "/Tex")
     t.set_editor_property("destination_name", f"T_Sheet_{name}_N")
     t.set_editor_property("automated", True)
     t.set_editor_property("replace_existing", True)
     t.set_editor_property("save", False)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])
-    tex = unreal.load_asset(f"{DIR}/Tex/T_Sheet_{name}_N")
+    tex = unreal.load_asset(f"{directory}/Tex/T_Sheet_{name}_N")
     if tex is None:
-        raise RuntimeError(f"no normal map for {name} in {MAPS} (run tools/unreal/sheet_house_maps.py)")
+        raise RuntimeError(f"no normal map {path} (run tools/unreal/sheet_house_maps.py --spec)")
     level_rig.setp(tex, compression_settings=unreal.TextureCompressionSettings.TC_NORMALMAP, srgb=False)
+    if mirror:
+        level_rig.setp(tex, address_x=unreal.TextureAddress.TA_MIRROR, address_y=unreal.TextureAddress.TA_MIRROR)
     eal.save_loaded_asset(tex)
     return tex
 
 
-def build_masters(default_bc, default_n):
-    """M_SheetHouse (BC, N, Gain, Rough) and M_SheetFlat (Color, Rough): two-sided, Nanite-compatible, no specular tricks."""
+def build_masters(default_bc, default_n, directory):
+    """M_SheetHouse (BC, N, Gain as a colour, Rough) and M_SheetFlat (Color, Rough): two-sided, Nanite-compatible, no specular tricks."""
     import town_edge_surfaces as SF
     mel = unreal.MaterialEditingLibrary
-    saved_dir, SF.DIR = SF.DIR, DIR            # the surface helpers write to SF.DIR; keep this house's assets in its own folder, restored below
-    eal.make_directory(DIR + "/MI")
+    saved_dir, SF.DIR = SF.DIR, directory       # the surface helpers write to SF.DIR; keep this house's assets in its own folder, restored below
+    eal.make_directory(directory + "/MI")
     out = []
     try:
         for name in ("M_SheetHouse", "M_SheetFlat"):
@@ -127,7 +137,10 @@ def build_masters(default_bc, default_n):
                 uv = (g.n(unreal.MaterialExpressionTextureCoordinate, coordinate_index=0), "")
                 bc = g.tex("BC", SF.SAMPLER.SAMPLERTYPE_COLOR, default_bc, uv)
                 n = g.tex("N", SF.SAMPLER.SAMPLERTYPE_NORMAL, default_n, uv)
-                col = g.mul((bc, "RGB"), g.scalar("Gain", 0.6))
+                luma = (g.n(unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.2126, 0.7152, 0.0722, 1.0)), "")
+                grey = g.op(unreal.MaterialExpressionDotProduct, A=(bc, "RGB"), B=luma)          # the sheet's brightness as a grey
+                coloured = g.lerp(grey, (bc, "RGB"), g.scalar("Sat", 1.0))                    # Sat 1 keeps the sheet's colour, 0 is grey
+                col = g.mul(coloured, g.vec("Gain", (0.6, 0.6, 0.6, 1.0)))
                 mel.connect_material_property(n, "", unreal.MaterialProperty.MP_NORMAL)
             else:
                 col = g.vec("Color", (0.2, 0.2, 0.2, 1.0))
@@ -141,45 +154,69 @@ def build_masters(default_bc, default_n):
     return out
 
 
+def texture_memory_mb(textures):
+    """Estimated GPU memory of the house's textures: colour BC7 and normal BC5 are 1 byte a pixel, a full mip chain adds a third."""
+    px = sum(t.blueprint_get_size_x() * t.blueprint_get_size_y() for t in textures)
+    return px * 1.0 * 4.0 / 3.0 / (1024 * 1024)
+
+
+def place(house, plan, les, actors):
+    spec = rules.load_spec(SPECS, house)
+    o = next(x for x in plan["objects"] if x["id"] == house)
+    a, _b, c, _d = [tuple(p) for p in o["quad_world"]]
+    centre = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)
+    # the model's front normal is -y (the long wall) or -x (the end wall); the register's facing_deg is the direction the front looks, in
+    # sim degrees counter-clockwise from east: the model is turned by facing + 90 (long wall) or facing + 180 (end wall)
+    turn = rules.model_turn(o["facing_deg"], spec["front"])
+    print(f"CONTENTION house placement: {house} centre {centre}, facing {o['facing_deg']:.1f}, model turned {turn:.1f} deg (sim), footprint {spec['L']} x {spec['W']}")
+    directory = f"/Game/TownEdge/House746/{house}"
+    tag = f"reg:{house}"
+    for act in actors.get_all_level_actors():
+        if tag in [str(t) for t in act.get_editor_property("tags")] or act.get_actor_label() == house + "_sheet":
+            print(f"CONTENTION house: removing {act.get_actor_label()}")
+            actors.destroy_actor(act)
+    sm = import_glb(house, directory)            # after the old actor is gone: nothing in the level references the mesh being replaced
+    normals, colours = prepare(sm, house, spec, directory)
+    tris = sm.get_static_mesh_description(0).get_triangle_count()
+    mats = sm.get_editor_property("static_materials")
+    box = sm.get_bounds()
+    print(f"CONTENTION house mesh: {house} {tris} triangles, {len(mats)} material sections, bounds origin {box.origin} extent {box.box_extent}")
+    sizes = {n: (t.blueprint_get_size_x(), t.blueprint_get_size_y()) for n, t in colours.items()}
+    print(f"CONTENTION house textures: {house} {sizes}, about {texture_memory_mb(list(colours.values()) + list(normals.values())):.1f} MB (BC7 colour + BC5 normal, mips)")
+    # sim (x east, y north, metres) to world: x * 100, -y * 100; the yaw of an anticlockwise sim angle is clockwise in the engine
+    actor = level_rig.spawn(unreal.StaticMeshActor, (centre[0] * 100.0, -centre[1] * 100.0, 0.0), (0, 0, -turn))
+    actor.set_actor_label(house + "_sheet")
+    comp = actor.static_mesh_component
+    comp.set_static_mesh(sm)
+    comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
+    actor.set_editor_property("tags", [unreal.Name(tag)])
+
+
+def check_inputs(plan):
+    """Every house's spec, register entry, model and normal maps, before the level is touched: a missing file stops the run with the level as it was."""
+    for house in HOUSES:
+        rules.load_spec(SPECS, house)
+        if not any(x["id"] == house for x in plan["objects"]):
+            raise RuntimeError(f"{house} is not in the register {PLAN}")
+        files = [f"{WORK}/glb/{house}.glb"] + [f"{WORK}/maps/{house}/{name}_n.png" for name in TEXTURED]
+        missing = [f for f in files if not os.path.isfile(f)]
+        if missing:
+            raise RuntimeError(f"{house}: missing {missing} (build_house.py, sheet_house_maps.py)")
+
+
 def main():
     with open(PLAN, encoding="utf-8") as f:
         plan = json.load(f)
-    o = next(x for x in plan["objects"] if x["id"] == ID)
-    a, b, c, _d = [tuple(p) for p in o["quad_world"]]
-    centre = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)
-    ab = (b[0] - a[0], b[1] - a[1])
-    bc = (c[0] - b[0], c[1] - b[1])
-    lu, lw = math.hypot(*ab), math.hypot(*bc)
-    theta = math.degrees(math.atan2(ab[1], ab[0]))          # sim angle (counter-clockwise from east) of the long axis
-    sx, sy = lu / MODEL_SIZE[0], lw / MODEL_SIZE[1]
-    print(f"CONTENTION house placement: centre {centre}, long axis {theta:.1f} deg (sim), scale x {sx:.3f} y {sy:.3f}")
-
+    check_inputs(plan)
     les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     if not les.load_level(MAP_PATH):
         raise RuntimeError(f"cannot load {MAP_PATH}")
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    tag = f"reg:{ID}"
-    for act in actors.get_all_level_actors():
-        if tag in [str(t) for t in act.get_editor_property("tags")] or act.get_actor_label() == ID + "_sheet":
-            print(f"CONTENTION house: removing {act.get_actor_label()}")
-            actors.destroy_actor(act)
-    sm = import_glb()            # after the old actor is gone: nothing in the level references the mesh being replaced
-    prepare(sm)
-    tris = sm.get_static_mesh_description(0).get_triangle_count()
-    mats = sm.get_editor_property("static_materials")
-    box = sm.get_bounds()
-    print(f"CONTENTION house mesh: {tris} triangles, {len(mats)} material sections, bounds origin {box.origin} extent {box.box_extent}")
-    # sim (x east, y north, metres) to world: x * 100, -y * 100; the yaw of an anticlockwise sim angle is clockwise in the engine
-    actor = level_rig.spawn(unreal.StaticMeshActor, (centre[0] * 100.0, -centre[1] * 100.0, 0.0), (0, 0, -theta + YAW_BASE))
-    actor.set_actor_label(ID + "_sheet")
-    comp = actor.static_mesh_component
-    comp.set_static_mesh(sm)
-    actor.set_actor_scale3d(unreal.Vector(sx, sy, 1.0))
-    comp.set_editor_property("mobility", unreal.ComponentMobility.STATIC)
-    actor.set_editor_property("tags", [unreal.Name(tag)])
+    for house in HOUSES:
+        place(house, plan, les, actors)
     if not les.save_current_level():
         raise RuntimeError("cannot save the level")
-    print("CONTENTION house placed and the level saved")
+    print("CONTENTION house placed and the level saved: " + ", ".join(HOUSES))
 
 
 main()
