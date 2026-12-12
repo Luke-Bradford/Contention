@@ -17,6 +17,14 @@ import numpy as np
 LUMA = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
+def _take(f, n, path):
+    """n bytes from the file, or a ValueError naming the file when it ends first (a truncated download must not surface as an IndexError)."""
+    data = f.read(n)
+    if len(data) != n:
+        raise ValueError(f"{path}: file ends early (wanted {n} bytes, got {len(data)})")
+    return data
+
+
 def read_hdr(path):
     """Radiance RGBE (new-style run-length scanlines, as Poly Haven writes them) -> float32 (h, w, 3)."""
     with open(path, "rb") as f:
@@ -28,20 +36,18 @@ def read_hdr(path):
         h, w = int(res[1]), int(res[3])
         img = np.zeros((h, w, 4), np.uint8)
         for y in range(h):
-            head = f.read(4)
-            if len(head) != 4:
-                raise ValueError(f"{path}: file ends inside scanline {y} of {h}")
+            head = _take(f, 4, path)
             if head[0] != 2 or head[1] != 2 or (head[2] << 8 | head[3]) != w:
                 raise ValueError("only run-length scanlines are supported")
             for c in range(4):
                 x = 0
                 while x < w:
-                    n = f.read(1)[0]
+                    n = _take(f, 1, path)[0]
                     if n > 128:
                         n -= 128
-                        img[y, x:x + n, c] = f.read(1)[0]
+                        img[y, x:x + n, c] = _take(f, 1, path)[0]
                     else:
-                        img[y, x:x + n, c] = np.frombuffer(f.read(n), np.uint8)
+                        img[y, x:x + n, c] = np.frombuffer(_take(f, n, path), np.uint8)
                     x += n
     e = img[..., 3].astype(np.int32)
     mant = np.where(e > 0, np.ldexp(1.0, e - 136), 0.0)

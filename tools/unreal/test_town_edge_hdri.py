@@ -134,21 +134,24 @@ class ShadeColour(unittest.TestCase):
         self.assertEqual(key[:2], (0.18, "up"))
         self.assertAlmostEqual(value[2] / value[0], 1.25, places=5)
 
-    def test_a_folder_with_no_cards_fails_with_a_message_not_a_division(self):
+    def test_no_away_card_and_a_zero_red_card_each_fail_with_a_message(self):
         import town_edge_cards as C
-        with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaises((FileNotFoundError, ValueError)):
-                C.measure(folder)
+        with self.assertRaisesRegex(ValueError, "no away-facing"):
+            C.shade_colour([])
+        with self.assertRaisesRegex(ValueError, "no red value"):
+            C.shade_colour([(0.0, 0.01, 0.02)])
+        shade, br = C.shade_colour([(0.04, 0.05, 0.06), (0.05, 0.05, 0.05)])
+        self.assertAlmostEqual(br, 0.055 / 0.045, places=6)
 
-    def test_a_truncated_sky_file_is_named_not_an_index_error(self):
+    def test_a_sky_file_cut_at_any_point_raises_a_value_error_naming_it(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "t.hdr")
             H.write_hdr(path, np.ones((8, 16, 3), np.float32))
             data = open(path, "rb").read()
-            open(path, "wb").write(data[:len(data) // 2])
-            with self.assertRaises((ValueError, IndexError)) as ctx:
-                H.read_hdr(path)
-            self.assertIsInstance(ctx.exception, ValueError)
+            for keep in (len(data) // 2, len(data) - 3, 60):          # inside a scanline body, inside the last one, inside the header
+                open(path, "wb").write(data[:keep])
+                with self.assertRaisesRegex(ValueError, "t.hdr"):
+                    H.read_hdr(path)
 
 
 if __name__ == "__main__":

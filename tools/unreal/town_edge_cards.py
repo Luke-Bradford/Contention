@@ -117,6 +117,16 @@ def meter_view(pre, base, normal, sun_h, rgb=None):
     return out
 
 
+def shade_colour(away_rgb):
+    """(median (R, G, B), B/R) of the away-facing 18 % card readings; a ValueError when there is none or its red is zero (a blue-to-red ratio of nothing)."""
+    if not away_rgb:
+        raise ValueError("no away-facing 18 % card was found to read the shade colour from")
+    shade = np.median(np.array(away_rgb), axis=0)
+    if shade[0] <= 0.0:
+        raise ValueError("the away-facing 18 % card has no red value: no blue-to-red ratio")
+    return shade, float(shade[2] / shade[0])
+
+
 def measure(folder, label=""):
     from exr_read import read_exr
     sun_h = (math.cos(math.radians(T.SUN["yaw"])), math.sin(math.radians(T.SUN["yaw"])))
@@ -153,10 +163,7 @@ def measure(folder, label=""):
     lines.append(f"median over places: sun-facing : away-facing {sa:.2f}   up : away {ua:.2f}   sun-facing : up {su:.2f}")
     lines.append(f"linearity (0.80 / 0.18 card, want {LINEAR_TARGET:.2f} +-5 %): up {lin_all[0]:.2f}, sun {lin_all[1]:.2f}, away {lin_all[2]:.2f} -> {'LINEAR' if ok else 'NOT LINEAR'}")
     # Shade colour (#754 gate 2): the away-facing 18 % card's blue-to-red ratio, scene-linear (a shaded face lit by the sky alone).
-    if not away_rgb or float(np.median(np.array(away_rgb), axis=0)[0]) <= 0.0:
-        raise ValueError("no away-facing 18 % card with a red value to read the shade colour from")
-    shade = np.median(np.array(away_rgb), axis=0)
-    br = float(shade[2] / shade[0])
+    shade, br = shade_colour(away_rgb)
     lines.append(f"away-facing 18 % card colour (linear R G B) {shade[0]:.4f} {shade[1]:.4f} {shade[2]:.4f}: B/R {br:.3f}")
     return lines, {"sun_away": sa, "up_away": ua, "sun_up": su, "linear": ok, "away_br": br, "up18": med[(0.18, "up")], "sun18": med[(0.18, "sun")], "away18": med[(0.18, "away")]}
 
