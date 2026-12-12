@@ -86,7 +86,9 @@ def new_material(name):
     path = f"{DIR}/{name}"
     if eal.does_asset_exist(path):
         eal.delete_asset(path)
-    return assets.create_asset(name, DIR, unreal.Material, unreal.MaterialFactoryNew())
+    m = assets.create_asset(name, DIR, unreal.Material, unreal.MaterialFactoryNew())
+    level_rig.setp(m, used_with_nanite=True)      # all benchmark meshes are Nanite; without the flag the game logs a warning per instance
+    return m
 
 
 def if_(g, a, b, gt, eq, lt):
@@ -94,9 +96,16 @@ def if_(g, a, b, gt, eq, lt):
     return g.op(unreal.MaterialExpressionIf, **{"A": a, "B": b, "A > B": gt, "A == B": eq, "A < B": lt})
 
 
-def wall_coords(g):
-    """(horizontal, height) along a wall in cm, from world position; horizontal is world X on faces whose normal points along Y, else world Y."""
+def wall_coords(g, local=False):
+    """(horizontal, height) along a wall in cm; horizontal is X on faces whose normal points along Y, else Y.
+    local=True measures in the mesh's own space (for per-opening values that must not move with the actor); the face test still uses
+    the world normal, which is the same choice for a building turned by any multiple of 90 degrees."""
     w = (g.n(unreal.MaterialExpressionWorldPosition), "")
+    if local:
+        t = g.n(unreal.MaterialExpressionTransformPosition, transform_source_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_WORLD,
+                transform_type=unreal.MaterialPositionTransformSource.TRANSFORMPOSSOURCE_LOCAL)
+        g.link(w[0], w[1], t, "")
+        w = (t, "")
     nrm = g._unary(unreal.MaterialExpressionAbs, (g.n(unreal.MaterialExpressionVertexNormalWS), ""))
     along_y = if_(g, g.mask(nrm, "g"), g.mask(nrm, "r"), g.const(1), g.const(1), g.const(0))
     horiz = g.lerp(g.mask(w, "g"), g.mask(w, "r"), along_y)
@@ -123,9 +132,15 @@ def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed, scan=False,
     horiz, height, w, nrm = wall_coords(g)
     seed = g.scalar("Seed", 0.0)
 
+    # upward faces (ground, roofs, ledges): grime laid top-down by world X/Y; walls: along the wall and up it
+    up_sel = if_(g, g.mask((g.n(unreal.MaterialExpressionVertexNormalWS), ""), "b"), g.const(0.7), g.const(1), g.const(1), g.const(0))
+    gu_src = g.lerp(horiz, g.mask(w, "r"), up_sel)
+    gv_src = g.lerp(height, g.mask(w, "g"), up_sel)
+
     def grime(h_m, z_m, chan, off):
-        u = g.add(g.mul(horiz, 1.0 / (h_m * 100.0)), g.add(seed, off))
-        v = g.mul(height, -1.0 / (z_m * 100.0))
+        z_m = g.lerp(g.const(z_m), g.const(h_m), up_sel)       # no vertical stretch on flat ground
+        u = g.add(g.mul(gu_src, 1.0 / (h_m * 100.0)), g.add(seed, off))
+        v = g.op(unreal.MaterialExpressionDivide, A=g.mul(gv_src, -0.01), B=z_m)
         t = g.tex("Grunge", ST.SAMPLERTYPE_MASKS, d_grunge, g.append2(u, v))
         return (t, chan)
 
@@ -135,7 +150,7 @@ def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed, scan=False,
     macro = grime(23.0, 23.0, "R", 0.19)
     # splash-back: strongest in the first metre above the ground, gone by SplashHeight
     splash_h = g.scalar("SplashHeight", 160.0)
-    splash = g.sat(g.add(g.mul(g.op(unreal.MaterialExpressionDivide, A=height, B=splash_h), -1.0), 1.0))
+    splash = g.mul(g.sat(g.add(g.mul(g.op(unreal.MaterialExpressionDivide, A=height, B=splash_h), -1.0), 1.0)), g.add(g.mul(up_sel, -1.0), 1.0))
     # upward faces (ledges, sills, roofs) collect more dirt
     up = g.sat(g.mask((g.n(unreal.MaterialExpressionVertexNormalWS), ""), "b"))
     amount = g.scalar("DirtAmount", 0.6)
@@ -152,8 +167,9 @@ def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed, scan=False,
         # There the surface becomes dark glass with its own per-window darkness; grime stays off it.
         glass = g.sat(g.mul(g.add(g.mul(rough_src, -1.0), g.scalar("GlassRoughBelow", 0.28)), 12.0))
         fl = unreal.MaterialExpressionFloor
-        cx = g._unary(fl, g.mul(horiz, 1.0 / 100.0))
-        cz = g._unary(fl, g.mul(height, 1.0 / 350.0))
+        lh, lz, _, _ = wall_coords(g, local=True)
+        cx = g._unary(fl, g.op(unreal.MaterialExpressionDivide, A=lh, B=g.scalar("CellW", 50.0)))
+        cz = g._unary(fl, g.op(unreal.MaterialExpressionDivide, A=g.add(lz, g.mul(g.scalar("CellZ0", 150.0), -1.0)), B=g.scalar("CellH", 460.0)))
         hsh = g._unary(unreal.MaterialExpressionFrac, g.mul(g._unary(unreal.MaterialExpressionSine, g.add(g.mul(cx, 12.9898), g.mul(cz, 78.233))), 43758.5453))
         pane = g.lerp(g.const(0.012), g.const(0.07), hsh)
         pane3 = g.append2(g.append2(pane, g.mul(pane, 1.04)), g.mul(pane, 1.12))
@@ -179,12 +195,13 @@ def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed, scan=False,
 def build_glass(name):
     m = new_material(name)
     g = G(m)
-    horiz, height, w, nrm = wall_coords(g)
-    # one cell per pane group: CellW x CellH on the wall, plus the wall's own position so opposite walls differ
-    cw, ch = g.scalar("CellW", 150.0), g.scalar("CellH", 300.0)
+    horiz, height, w, nrm = wall_coords(g, local=True)
+    # one cell per bay and storey in the mesh's own space: CellW x CellH from CellZ0 (the height of the first storey line), so a cell
+    # boundary falls on the storey joint and the bay joint, never across a pane
+    cw, ch = g.scalar("CellW", 300.0), g.scalar("CellH", 300.0)
     fl = unreal.MaterialExpressionFloor
     cx = g._unary(fl, g.op(unreal.MaterialExpressionDivide, A=horiz, B=cw))
-    cz = g._unary(fl, g.op(unreal.MaterialExpressionDivide, A=height, B=ch))
+    cz = g._unary(fl, g.op(unreal.MaterialExpressionDivide, A=g.add(height, g.mul(g.scalar("CellZ0", 125.0), -1.0)), B=ch))
     depth = g._unary(fl, g.mul(g.add(g.mask(w, "r"), g.mask(w, "g")), 1.0 / 400.0))
 
     def hash01(k1, k2, k3):
@@ -257,7 +274,7 @@ def main():
         names = [str(s.material_slot_name) for s in mesh.static_materials]
         for slot, mat in slots.items():
             if slot not in names:
-                raise RuntimeError(f"{mesh_path} has no slot '{slot}' (has {names})")
+                continue        # one slot table serves several meshes of a kit; a mesh takes the slots it has
             mesh.set_material(names.index(slot), made[mat])
         eal.save_loaded_asset(mesh)
     unreal.log(f"CONTENTION bench materials: {len(tex)} textures, {len(made)} materials")
