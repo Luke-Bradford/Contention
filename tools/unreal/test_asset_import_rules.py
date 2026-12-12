@@ -37,6 +37,16 @@ class Record(unittest.TestCase):
             self.assertEqual(R.read_record(p)["name"], "SM_OpeningTest")
 
 
+    def test_the_pair_form_of_bounds_is_the_same_as_the_two_keys(self):
+        rec = R.check_record(dict(REC, bounds=[[-3.7, -0.14, 0.0], [3.7, 0.21, 7.5]]))
+        self.assertEqual(rec["bounds_min_m"], [-3.7, -0.14, 0.0])
+        self.assertEqual(R.check_record(rec), rec)      # checking a checked record changes nothing (the importer checks what read_record returned)
+        self.assertEqual(R.problems(rec, MIN, MAX, REC["slots"]), [])
+        for bad in (dict(REC, bounds=[[0, 0, 0]]), dict(REC, bounds=[[0, 0, 0], [1, 1]]), dict(REC, bounds=[[0, 0, 0], [1, 1, 1]], bounds_min_m=[0, 0, 0])):
+            with self.assertRaises(R.HandoffError):
+                R.check_record(bad)
+
+
 class Match(unittest.TestCase):
     def test_the_imported_test_mesh_matches_its_record(self):
         self.assertEqual(R.problems(REC, MIN, MAX, ["Base", "Stone", "Pane"]), [])

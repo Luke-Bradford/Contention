@@ -5,7 +5,7 @@ A record is the JSON the art side writes beside each FBX (docs/art/claude-brief.
     units   "metres"         front  "-Y"
     size    [x, y, z] metres (Blender axes)
     slots   material slot names in source order
-    bounds_min_m / bounds_max_m   optional, Blender axes: with them the pivot is checked as well as the size
+    bounds_min_m / bounds_max_m, or bounds [[min], [max]]   optional, Blender axes: with them the pivot is checked as well as the size
 Blender (x, y, z) metres become Unreal (x, -y, z) * 100 with the export settings in the brief.
 """
 import json
@@ -31,6 +31,11 @@ def check_record(rec, source="record"):
         raise HandoffError(f"{source}: name {name!r} must be letters, digits and underscores, starting with a letter")
     if rec.get("units", "metres") != "metres" or rec.get("front", "-Y") != "-Y":
         raise HandoffError(f"{name}: only metres and front -Y are supported (got {rec.get('units')}, {rec.get('front')})")
+    if "bounds" in rec:           # the art side's form: [[min x, y, z], [max x, y, z]]; same meaning as bounds_min_m / bounds_max_m
+        pair = rec["bounds"]
+        if not (isinstance(pair, list) and len(pair) == 2) or "bounds_min_m" in rec or "bounds_max_m" in rec:
+            raise HandoffError(f"{name}: 'bounds' must be [min, max] and replaces bounds_min_m / bounds_max_m")
+        rec = dict({k: v for k, v in rec.items() if k != "bounds"}, bounds_min_m=pair[0], bounds_max_m=pair[1])   # one form from here on
     for key in ("size", "bounds_min_m", "bounds_max_m"):
         if key in rec and not (isinstance(rec[key], list) and len(rec[key]) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") for v in rec[key])):
             raise HandoffError(f"{name}: '{key}' must be three finite numbers")
