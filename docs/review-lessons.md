@@ -172,3 +172,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 52. An importer checks what arrived against its record before anything is saved, and removes a refused new asset; "refuses" in a docstring means nothing reached the disk (#759).
 53. A stop script ends only the process it started (recorded id and start time) and releases only its own lock; no `Stop-Process` by name. A readiness loop is bounded by a clock and by a per-call timeout, and reads an exit code, not a name in the output (#759).
 54. A refused replacement must not leave a refused copy in the session either: check an import in a scratch location and import over the real asset only after it passes; engine "reload" calls may open dialogs headless (#759).
+55. Cleanup of a temporary asset runs in a `finally` that cannot raise; a loaded asset is checked for type before it is bound or used (`load_asset` may return None or the wrong class) (#759).

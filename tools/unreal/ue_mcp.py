@@ -41,7 +41,7 @@ def rpc(method, params=None):
     _id += 1
     out = _post({"jsonrpc": "2.0", "id": _id, "method": method, "params": params or {}})
     if out is None:
-        raise RuntimeError(f"no reply to {method}")
+        raise RuntimeError(f"no reply to {method} (request id {_id}): the server answered, but no message in its reply carried this id")
     if "error" in out:
         raise RuntimeError(json.dumps(out["error"]))
     return out["result"]

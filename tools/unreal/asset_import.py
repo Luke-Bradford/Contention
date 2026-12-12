@@ -51,15 +51,20 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
     if record:
         # checked in a scratch folder first: a refused mesh never replaces the real asset, on disk or in this session
         scratch = _import_once(fbx_path, SCRATCH, name, ui)
-        refused = None
         try:
             check_against_record(scratch, record)
         except HandoffError as e:
-            refused = e
-        if not eal.delete_loaded_asset(scratch):      # reported, never allowed to hide the refusal
-            unreal.log_warning(f"CONTENTION import: could not delete the scratch copy {SCRATCH}/{name}")
-        if refused:
-            raise HandoffError(f"{refused}; not imported") from refused
+            raise HandoffError(f"{e}; not imported") from e
+        finally:
+            # runs on any exception, never raises itself: a failed delete is logged, and the original error (if any) propagates
+            try:
+                deleted = eal.delete_loaded_asset(scratch)
+            except Exception as cleanup:                    # noqa: BLE001 (logged; must not hide the check's result)
+                deleted, why = False, cleanup
+            else:
+                why = "delete returned false"
+            if not deleted:
+                unreal.log_warning(f"CONTENTION import: could not delete the scratch copy {SCRATCH}/{name}: {why}")
     mesh = _import_once(fbx_path, folder, name, ui)
     if record:
         # the same file again, checked before the save: a mismatch here means the importer is not deterministic; the unsaved copy

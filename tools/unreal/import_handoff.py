@@ -44,8 +44,11 @@ def main():
         if mats:
             for i, slot in enumerate(rec["slots"]):
                 path = f"{mats}/{prefix}{slot}"
-                if eal.does_asset_exist(path):
-                    mesh.set_material(i, unreal.load_asset(path))
+                material = unreal.load_asset(path) if eal.does_asset_exist(path) else None
+                if isinstance(material, unreal.MaterialInterface):
+                    mesh.set_material(i, material)
+                elif material is not None:
+                    raise asset_import.HandoffError(f"{rec['name']}: {path} exists but is not a material (or failed to load); slot {slot} left as it was")
                 else:
                     unbound.append(slot)
             eal.save_loaded_asset(mesh)
