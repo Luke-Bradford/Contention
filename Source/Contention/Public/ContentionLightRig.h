@@ -20,6 +20,9 @@ struct FRig
 	float SkyLuminance;   // SkyAtmosphere SkyLuminanceFactor: the sky (and so the sky light) brighter without touching the sun
 	FLinearColor FogInscatter = FLinearColor(-1.f, -1.f, -1.f, 1.f); // height fog inscattering luminance per channel; a negative channel keeps the level's own (the fogr/fogg/fogb keys, #735)
 	float FogMaxOpacity = -1.f;                                   // height fog max opacity; negative = keep the level's own (fogmax key)
+	// Sky atmosphere aerosol (Mie) for a hazy day (#754): scattering and absorption scale (1 = the engine's clear-air default), anisotropy, and the altitude in km
+	// at which aerosol falls to 40 %. A negative value keeps the level's own (mie, mieabs, mieaniso, miedist keys).
+	float MieScale = -1.f, MieAbsorptionScale = -1.f, MieAnisotropy = -1.f, MieDistKm = -1.f;
 };
 
 CONTENTION_API const FRig& Overcast();
@@ -31,7 +34,7 @@ CONTENTION_API TOptional<float> LockedEv();
 CONTENTION_API FString CurrentRigName();
 
 // The preset with the "key=number" arguments of Contention.LightRig applied (Args[0] is the preset's name and is skipped). Keys: sun,
-// pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, fogfalloff, aerial, fogr, fogg, fogb, fogmax, ev. A malformed argument or an unknown key is ignored and
+// pitch, yaw, angle, shadow, sky, skylum, tintg, tintb, cloudshadow, fog, fogfalloff, aerial, fogr, fogg, fogb, fogmax, mie, mieabs, mieaniso, miedist, ev. A malformed argument or an unknown key is ignored and
 // logged; the preset's own value stays.
 CONTENTION_API FRig WithOverrides(FRig Rig, const TArray<FString>& Args);
 } // namespace ContentionLightRig

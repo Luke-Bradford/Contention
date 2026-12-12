@@ -1,16 +1,30 @@
 """The material and tone names the TownEdge builder (setup_town_edge.py) can colour: one table, read by the builder and by the plan test
 (test_town_edge_plan.py), so the two cannot drift apart (#731, review of #730). Pure Python: no engine, no numpy."""
 
-# The scene's one sun. #733 turned it to light the camera-facing faces (yaw -125), 83 degrees from the target's own shadows; with it every face the match camera
-# sees is lit, so the lit gable : shaded front of a plaster house measured 1.60 on the sheet houses (target 3.9 to 4.6). #748 sets the yaw to the direction measured in
-# the target's shadows (tools/unreal/town_edge_sun.py: yaw 151.8, shadows fall west-south-west, azimuth 242 degrees): that one change took the same ratio to 16.1.
-# The pitch is the shadow lengths' (27 degrees). Lux 59,000 and sky light multiplier 18 are round 4 of the ratio tuning (D:/Contention/work/748/light_ratios.txt): the
-# sky light is a capture of the sky atmosphere, which scales with the sun, so the lit-to-shaded ratio follows the multiplier and the level of light follows the lux.
-# 1.0 is the physical sky; the target's shaded faces need about 18 times that.
-SUN = {"yaw": 151.8, "pitch": -27.0, "lux": 59000.0, "measured_yaw": 151.8}
-# The rest of the rig (#735, #748), one set of numbers. The level's saved rig (setup_town_edge.py), every capture script (they call town_edge_rig.py for the
-# `Contention.LightRig` line) and the card meter read this table and nothing else. Keys are the console command's own (ContentionLightRig.cpp).
-LIGHT = {"ev": 14.1, "angle": 6.0, "sky": 18.0, "fog": 0.03, "tintg": 0.96, "tintb": 0.88, "fogr": 1.0, "fogg": 0.97, "fogb": 0.92, "aerial": 2.0}
+# The scene's one sun and its sky, arm A of #754 (a hazy low autumn sun from the atmosphere itself). The direction is #748's: yaw 151.8 is the azimuth measured in the
+# target's shadows (tools/unreal/town_edge_sun.py; #733's -125 was 83 degrees off and lit every camera-facing face), pitch 27 degrees the shadow lengths'. #748's sky light
+# multiplier of 18 (a clear sky scaled up: blue shade, washed frame) is gone: the sky light multiplier is 1.0, the physical sky, and stays there.
+# The sun is the atmosphere's: 127,500 lux is the illuminance above the atmosphere (solar constant x luminous efficacy [doc]); its colour and strength at the ground are the
+# sky atmosphere's own transmittance at 27 degrees, with no tint on the light.
+SUN = {"yaw": 151.8, "pitch": -27.0, "lux": 127500.0, "measured_yaw": 151.8}
+# The rest of the rig (#735, #748, #754), one set of numbers. The level's saved rig (setup_town_edge.py, apply_town_edge_light.py), every capture script (they call
+# town_edge_rig.py for the `Contention.LightRig` line) and the card meter read this table and nothing else. Keys are the console command's own (ContentionLightRig.cpp).
+# Haze: aerosol (Mie) scattering 0.53 and absorption 0.059 per km, the engine's own units (its clear-air defaults are 0.003996 and 0.000444, single-scattering albedo 0.9
+# kept): a horizontal visibility of about 6.5 km by Koschmieder (V = 3.912 / extinction, aerosol 0.59 + air 0.012 per km). Anisotropy 0.7 (a hazy sky scatters less
+# forward than clean air's 0.8 [practice]). Height fog 0.0059 is the same aerosol's ground extinction in the fog's own units (extinction per km = density x 100 [disk:
+# FogDensity / 1000 per cm]), its inscattering black so the atmosphere colours it (the match frame shows the fog coloured by the atmosphere with black inscattering, so the sky-affects-height-fog support is on in this project). Aerial perspective
+# distance scale 1: no hand lever. Sky tint white. EV100 11.9 is the incident-meter exposure for this light: the haze takes about three quarters of #748's clear-sky light,
+# and the up-facing 18 % card reads the same 0.20 at 11.9 as it did at 14.1 in #748 (a fixed exposure, no compensation in the volume).
+LIGHT = {"ev": 11.9, "angle": 6.0, "sky": 1.0, "fog": 0.0059, "tintg": 1.0, "tintb": 1.0, "fogr": 0.0, "fogg": 0.0, "fogb": 0.0, "aerial": 1.0,
+         "mie": 0.53, "mieabs": 0.059, "mieaniso": 0.7}
+# The sky light's source (#754, set by apply_town_edge_light.py; the rig line cannot say it): None = a live capture of the sky atmosphere, or a cubemap asset and its angle.
+SKY = {"cubemap": None}
+# Arm B of #754, kept for the record and not applied: a CC0 HDRI (Poly Haven kloofendal_28d_misty, sun 28.5 degrees, turned so its sun sits on SUN's direction: turn 25.72 degrees
+# in town_edge_hdri.py, the engine's long-lat map azimuth = file azimuth + 90 degrees, measured with the probe sphere), the sun and its aureole to 12 degrees taken out, the
+# sky scaled by 4760 so its horizontal irradiance matches arm A's metered up-facing card, a directional sun of 5,000 lux (round 2: 10,130 lux carried what the removed
+# aureole did, and measured sun-facing : away-facing 5.5), the atmosphere left clear. Gates, tiers and the judge: D:/Contention/work/754.
+ARM_B = {"sun_lux": 5000.0, "sky": {"cubemap": "/Game/Lighting/TownEdgeSkyB2", "angle": 0.0}, "hdri_turn": 25.72, "hdri_scale": 4760.0, "hdri_sun_radius": 12.0,
+         "light": {"ev": 11.9, "angle": 6.0, "sky": 1.0, "fog": 0.0059, "tintg": 1.0, "tintb": 1.0, "fogr": 0.0, "fogg": 0.0, "fogb": 0.0, "aerial": 1.0}}
 # Where the grey-card sets stand (#748): sim metres (x east, y north), open ground with no shadow of a building or tree on the six-card row under the scene's sun (the lawn between the houses and the avenue). Chosen for the sun of the rig below: a new sun direction needs new places.
 CARD_PLACES = [(18.0, 36.0), (28.0, 38.0), (40.0, 32.0)]
 

@@ -37,7 +37,7 @@ bool FContentionLightRigOverridesTest::RunTest(const FString&)
 	using namespace ContentionLightRig;
 	const FRig Base = LowSun();
 	const FRig Tuned = WithOverrides(Base, {TEXT("lowsun"), TEXT("sun=700"), TEXT("pitch=-8"), TEXT("yaw=90"), TEXT("ev=11.5"), TEXT("sky=4"),
-		TEXT("skylum=2"), TEXT("tintg=0.5"), TEXT("tintb=0.25"), TEXT("angle=3"), TEXT("shadow=0.4"), TEXT("cloudshadow=0.9"), TEXT("fog=0.01"), TEXT("fogfalloff=0.05"), TEXT("aerial=2"), TEXT("fogr=1"), TEXT("fogg=0.9"), TEXT("fogb=0.8"), TEXT("fogmax=0.7")});
+		TEXT("skylum=2"), TEXT("tintg=0.5"), TEXT("tintb=0.25"), TEXT("angle=3"), TEXT("shadow=0.4"), TEXT("cloudshadow=0.9"), TEXT("fog=0.01"), TEXT("fogfalloff=0.05"), TEXT("aerial=2"), TEXT("fogr=1"), TEXT("fogg=0.9"), TEXT("fogb=0.8"), TEXT("fogmax=0.7"), TEXT("mie=6"), TEXT("mieabs=3"), TEXT("mieaniso=0.7"), TEXT("miedist=2")});
 	TestEqual(TEXT("sun"), Tuned.SunLux, 700.f);
 	TestEqual(TEXT("pitch"), Tuned.SunPitch, -8.f);
 	TestEqual(TEXT("yaw"), Tuned.SunYaw, 90.f);
@@ -56,6 +56,11 @@ bool FContentionLightRigOverridesTest::RunTest(const FString&)
 	TestEqual(TEXT("fog inscatter g"), Tuned.FogInscatter.G, 0.9f);
 	TestEqual(TEXT("fog inscatter b"), Tuned.FogInscatter.B, 0.8f);
 	TestEqual(TEXT("fog max opacity"), Tuned.FogMaxOpacity, 0.7f);
+	TestEqual(TEXT("mie scale"), Tuned.MieScale, 6.f);
+	TestEqual(TEXT("mie absorption scale"), Tuned.MieAbsorptionScale, 3.f);
+	TestEqual(TEXT("mie anisotropy"), Tuned.MieAnisotropy, 0.7f);
+	TestEqual(TEXT("mie distribution"), Tuned.MieDistKm, 2.f);
+	TestTrue(TEXT("a preset leaves the aerosol to the level"), Base.MieScale < 0.f && Base.MieAbsorptionScale < 0.f && Base.MieAnisotropy < 0.f && Base.MieDistKm < 0.f);
 	TestEqual(TEXT("untouched value stays"), Tuned.CloudBottomKm, Base.CloudBottomKm);
 	TestTrue(TEXT("a preset leaves the fog colour and max opacity to the level"), Base.FogInscatter.R < 0.f && Base.FogInscatter.G < 0.f && Base.FogInscatter.B < 0.f && Base.FogMaxOpacity < 0.f);
 	const FRig OneChannel = WithOverrides(Base, {TEXT("lowsun"), TEXT("fogr=0.5")});

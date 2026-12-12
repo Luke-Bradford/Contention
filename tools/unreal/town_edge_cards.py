@@ -84,8 +84,9 @@ def decode(v):
     return 2.0 * v - 1.0      # WorldNormal buffer: n * 0.5 + 0.5
 
 
-def meter_view(pre, base, normal, sun_h):
-    """{(reflectance, facing, component): median luminance} for the cards of one view; the caller keeps the vertical card this camera faces and the up cards."""
+def meter_view(pre, base, normal, sun_h, rgb=None):
+    """{(reflectance, facing, component): median luminance} for the cards of one view; the caller keeps the vertical card this camera faces and the up cards.
+    With `rgb` (a dict) the same keys also get the median of each colour channel there, (R, G, B): the shade colour gate (#754) reads the blue-to-red ratio."""
     lum = luminance(pre)
     bh, bw = base["R"].shape
     lh, lw = lum.shape
@@ -111,20 +112,25 @@ def meter_view(pre, base, normal, sun_h):
                 continue
             ly, lx = np.minimum(ys * lh // bh, lh - 1), np.minimum(xs * lw // bw, lw - 1)
             out[(r, facing, c)] = float(np.median(lum[ly, lx]))
+            if rgb is not None:
+                rgb[(r, facing, c)] = tuple(float(np.median(pre[k][ly, lx])) for k in "RGB")
     return out
 
 
 def measure(folder, label=""):
     from exr_read import read_exr
     sun_h = (math.cos(math.radians(T.SUN["yaw"])), math.sin(math.radians(T.SUN["yaw"])))
-    rows, lines = [], []
+    rows, lines, away_rgb = [], [], []
     for n, p in enumerate(T.CARD_PLACES):
         vals = {}
         for view in ("sun", "away"):
             d = {k: read_exr(os.path.join(folder, f"p{n}_{view}_{k}.exr")) for k in ("pre", "base", "normal")}
-            for (r, facing, _c), v in meter_view(d["pre"], d["base"], d["normal"], sun_h).items():
+            rgb = {}
+            for (r, facing, _c), v in meter_view(d["pre"], d["base"], d["normal"], sun_h, rgb).items():
                 if facing in ("up", view):          # the other side's vertical card is seen from behind: its flipped normal says nothing
                     vals.setdefault((r, facing), []).append(v)
+                    if (r, facing) == (0.18, "away"):
+                        away_rgb.append(rgb[(r, facing, _c)])
         want = {(r, f) for r in REFLECT for f in ("up", "sun", "away")}
         if want - set(vals):
             raise ValueError(f"place p{n} {p}: cards not found for {sorted(want - set(vals))} (a card in shadow, hidden or outside the frame?)")
@@ -146,7 +152,11 @@ def measure(folder, label=""):
     ok = all(abs(x / LINEAR_TARGET - 1) <= LINEAR_TOL for x in lin_all)
     lines.append(f"median over places: sun-facing : away-facing {sa:.2f}   up : away {ua:.2f}   sun-facing : up {su:.2f}")
     lines.append(f"linearity (0.80 / 0.18 card, want {LINEAR_TARGET:.2f} +-5 %): up {lin_all[0]:.2f}, sun {lin_all[1]:.2f}, away {lin_all[2]:.2f} -> {'LINEAR' if ok else 'NOT LINEAR'}")
-    return lines, {"sun_away": sa, "up_away": ua, "sun_up": su, "linear": ok}
+    # Shade colour (#754 gate 2): the away-facing 18 % card's blue-to-red ratio, scene-linear (a shaded face lit by the sky alone).
+    shade = np.median(np.array(away_rgb), axis=0)
+    br = float(shade[2] / shade[0])
+    lines.append(f"away-facing 18 % card colour (linear R G B) {shade[0]:.4f} {shade[1]:.4f} {shade[2]:.4f}: B/R {br:.3f}")
+    return lines, {"sun_away": sa, "up_away": ua, "sun_up": su, "linear": ok, "away_br": br, "up18": med[(0.18, "up")], "sun18": med[(0.18, "sun")], "away18": med[(0.18, "away")]}
 
 
 if __name__ == "__main__":
