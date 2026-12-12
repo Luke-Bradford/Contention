@@ -2,7 +2,7 @@
 # setup_lookdev_map.py); only -Set slice loads the battle. Every run is off screen, at low priority and capped at
 # 60 fps (ContentionCapture.ps1). Copies the screenshots to an output folder as <set>_<nn>_<view>.png with the game
 # log (<set>.log). Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_vehicle_shots.ps1 -Out D:\build\379\after [-Set lineup|slice|both] [-Extra "-arg"]
+#   & tools/unreal/run_vehicle_shots.ps1 -Out D:\Contention\work\379\after [-Set lineup|slice|both] [-Extra "-arg"]
 # -Set lineup (the default; look-dev level): the Contention.LookDev lineup (every vehicle with a model per faction, then
 #   the same vehicles destroyed).
 #   1 lineup ~30 m   2 lineup 100 m (ref100)   3 lineup 150 m (rts150)   4 first faction's row close

@@ -1,6 +1,6 @@
 # Shots and frame times for the sim's lone trees (#641). Every run is off screen, at low priority (ContentionCapture.ps1, #461).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_tree_shots.ps1 -Out D:\build\641\x -Set probe|shots|frametime [-Repeats 3]
+#   & tools/unreal/run_tree_shots.ps1 -Out D:\Contention\work\641\x -Set probe|shots|frametime [-Repeats 3]
 # The change is about the battle, so these runs load map 01 (demo skirmish forces, the first ~45 s are shader preparation).
 # The look is at avenue tree 5 (509.2, 67.2) on the main road.
 # -Set probe      3 close views in time, to find when the tree falls

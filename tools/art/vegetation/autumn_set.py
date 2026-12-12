@@ -1,6 +1,6 @@
 """Build the autumn tree set (#733) in Blender and export it for Unreal (self-built, rule 6 and ADR-0012: no third-party mesh or atlas).
 
-  blender -b --factory-startup -P tools/art/vegetation/autumn_set.py -- --out D:/build/733/trees --atlas D:/build/733/trees/leaf_atlas.png [--preview]
+  blender -b --factory-startup -P tools/art/vegetation/autumn_set.py -- --out D:/Contention/work/733/trees --atlas D:/Contention/work/733/trees/leaf_atlas.png [--preview]
 
 Writes <out>/fbx/<name>.fbx (metres, Z up, pivot at the base; slots "bark" and "leaf"; one UV, a vertex colour carrying the leaf shading)
 and <out>/set.json (every mesh: name, kind, shape, state, lod, nominal height, triangles). Geometry comes from tree_gen.py (tested without

@@ -1,7 +1,7 @@
 # Buffer views of the #705 after frames: for each named view and preset, one `HighResShot 1 0 0 0 0 0 1 1` (uncompressed EXR of every
 # buffer visualisation target) and, from it, a sheet beauty | base colour | roughness | world normal (buffer_<view>_<preset>.jpg), plus
 # roughness percentiles (p5 / p50 / p95) over a wall crop and a roof crop of the frame (roughness_<view>_<preset>.txt).
-# Views: house2_obl, church_obl (as run_705_shots.ps1). Uses the #705 rigs. Usage: & tools/unreal/run_705_buffers.ps1 -Out D:\build\705\buffers
+# Views: house2_obl, church_obl (as run_705_shots.ps1). Uses the #705 rigs. Usage: & tools/unreal/run_705_buffers.ps1 -Out D:\Contention\work\705\buffers
 param([Parameter(Mandatory = $true)][string]$Out, [string[]]$Extra = @(), [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"

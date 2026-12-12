@@ -2,7 +2,7 @@
 
 How every environment and vehicle asset is built from now on. Code: `tools/art/pipeline/`. First asset
 through it: the panel apartment block (`panel_block_kit.py`). Outputs never go into git (ADR-0009); they go to
-`D:\build\462-assets\`, which the Unreal street level imports.
+`D:\Contention\work\462-assets\`, which the Unreal street level imports.
 
 ## The method in six steps
 1. **Model it.** Real geometry in metres with `assetlib.MeshBuilder`: boxes, slabs with openings, tubes. A
@@ -24,24 +24,24 @@ through it: the panel apartment block (`panel_block_kit.py`). Outputs never go i
 ## Commands
 ```powershell
 # full run: masks, previews, baked textures, FBX + LOD, manifest entry (about 4.5 min on CPU, 4K masks)
-blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out D:/build/462-assets `
-    --place=-42,78,0 --preview D:/build/479/v7
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out D:/Contention/work/462-assets `
+    --place=-42,78,0 --preview D:/Contention/work/479/v7
 
 # fast look at geometry and layers only (about 45 s)
-blender -b -P tools/art/pipeline/panel_block_kit.py -- --out D:/build/462-assets --no-bake --preview D:/build/479/try
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --out D:/Contention/work/462-assets --no-bake --preview D:/Contention/work/479/try
 
 # whole pipeline on a tiny block, as a smoke test after changing the library (about 15 s)
-blender -b -P tools/art/pipeline/panel_block_kit.py -- --id smoke_block --out D:/build/479/smoke `
+blender -b -P tools/art/pipeline/panel_block_kit.py -- --id smoke_block --out D:/Contention/work/479/smoke `
     --bays 3 --storeys 2 --mask-size 1024
 
-python tools/art/pipeline/compare_sheet.py --ref D:/Tools/refs/2026-12-07_concept_overview.png `
-    --crop 60,95,420,350 --render D:/build/479/v7/panel_block_a_rts.png --out D:/build/479/v7/compare.png
+python tools/art/pipeline/compare_sheet.py --ref D:/Contention/tools/refs/2026-12-07_concept_overview.png `
+    --crop 60,95,420,350 --render D:/Contention/work/479/v7/panel_block_a_rts.png --out D:/Contention/work/479/v7/compare.png
 ```
 Start Blender at below-normal priority on the home server (`Start-Process -PassThru`, then
 `.PriorityClass = 'BelowNormal'`). Rendering and baking are on CPU (GPU volume fault, STATUS 2026-12-06).
 
 ## What is handed to Unreal
-`D:\build\462-assets\manifest.json` (format fixed by the lead on #462) lists each asset: FBX and LOD, metres,
+`D:\Contention\work\462-assets\manifest.json` (format fixed by the lead on #462) lists each asset: FBX and LOD, metres,
 Z up, pivot at the base centre, and four textures on UV0: `bc` (albedo with dirt and wear baked in), `n`
 (tangent normal, OpenGL), `orm` (AO, roughness, metallic), `masks` (R wear, G dirt, B wetness, none yet).
 
@@ -74,7 +74,7 @@ foot and reaches about 11 m beyond the footprint. `--wear` sets the share of oth
 broken or boarded (more near the collapse). Loggias get cupboards and washing lines; some coping is missing.
 Streaks, ledge drips and dirt are stronger, tuned at the 150 m camera.
 
-Measured against the street concept (`D:/Tools/refs/2026-12-07_codex_street_rts.png`, crop 60,20,760,560):
+Measured against the street concept (`D:/Contention/tools/refs/2026-12-07_codex_street_rts.png`, crop 60,20,760,560):
 close camera luminance +0.00, saturation +0.01; RTS camera luminance +0.09, saturation -0.02 (the preview
 has no fog or grade). Full run 11 min at 4K (530,000 triangles; the mask bake is 400 s of it).
 
@@ -140,13 +140,13 @@ in the folder and nothing reads it).
 
 ```powershell
 # everything, into staging (14 assets: about 30 min with the machine shared)
-python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/build/541/staging
+python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/Contention/work/541/staging
 # a few of them again, then publish those
-python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/build/541/staging `
-    --only barrier_a --only barrier_b --publish D:/build/462-assets
+python tools/art/pipeline/kitbatch.py tools/art/pipeline/street_props.json --staging D:/Contention/work/541/staging `
+    --only barrier_a --only barrier_b --publish D:/Contention/work/462-assets
 # the props standing on the street, from the street shots' cameras and four close ones (about 6 min)
-blender -b --python-exit-code 1 -P tools/art/pipeline/street_preview.py -- --assets D:/build/462-assets `
-    --assets D:/build/541/staging --out D:/build/541/v2
+blender -b --python-exit-code 1 -P tools/art/pipeline/street_preview.py -- --assets D:/Contention/work/462-assets `
+    --assets D:/Contention/work/541/staging --out D:/Contention/work/541/v2
 ```
 `street_preview.py` is the compare loop's render for props: a barrier alone on a plane says little, so every asset
 of the manifests stands at its `place[]` on a stand-in of the street (road, pavements, verge, no trees, no fog)

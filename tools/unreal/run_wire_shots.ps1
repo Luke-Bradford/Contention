@@ -1,6 +1,6 @@
 # Screenshots of map 01's power lines at the 100 m camera (#372: trees kept out of the wire spans, map01-dressing.md
 # 2.6.1), for before/after checks.
-# Usage (from the repo root):  & tools/unreal/run_wire_shots.ps1 -Out D:\build\372\after
+# Usage (from the repo root):  & tools/unreal/run_wire_shots.ps1 -Out D:\Contention\work\372\after
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1). The shots are copied as
 # wire_<nn>_<view>.png, with the game log as wire.log. The views (seconds of game time; the first ~45 s are shader
 # preparation), each at 100 m and 45 degrees (Contention.CameraPreset ref100) looking north:

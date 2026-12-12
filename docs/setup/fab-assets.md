@@ -28,5 +28,5 @@ Claim whole collections where they exist; otherwise take a handful of each:
 Downloads are large and the line is shared:
 1. Open the Epic Games Launcher on the **home server** → Fab Library (or UE 5.8 editor → Fab window,
    once the editor build is done), and choose **2K** quality, not 4K/8K.
-2. Download to `D:\Tools\fab\megascans` (Claude will sort them into the UE project and Perforce from there).
+2. Download to `D:\Contention\tools\fab\megascans` (Claude will sort them into the UE project and Perforce from there).
 3. Tell Claude when it is done, or just leave it: Claude checks that folder at the start of each session.

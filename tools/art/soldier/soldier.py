@@ -2,7 +2,7 @@
 
 Run inside Blender 5.x with MPFB and the MakeHuman system asset pack installed:
     blender -b -P tools/art/soldier/soldier.py -- --out build/art/soldier --camo build/art/camo
-        [--factions adc,dsa] [--seed 7] [--ground D:/Tools/cc0/ambientcg/Ground054] [--samples 64]
+        [--factions adc,dsa] [--seed 7] [--ground D:/Contention/tools/cc0/ambientcg/Ground054] [--samples 64]
 
 Per faction (data/factions.json): an MPFB body (body.py), the CC0 MakeHuman field-jacket suit retextured with the
 faction camouflage from tools/art/camo.py, recoloured boots, and kit built from primitives here: helmet (high-cut,

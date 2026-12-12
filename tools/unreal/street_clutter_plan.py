@@ -1,4 +1,4 @@
-"""Where the look-dev street's scattered clutter lies (#606, the 16-piece clutter kit of art round 11, D:/build/assets-r11): sofas,
+"""Where the look-dev street's scattered clutter lies (#606, the 16-piece clutter kit of art round 11, D:/Contention/work/assets-r11): sofas,
 mattresses, boards, tyres, bricks, film and the rest, on the yards, the pavements by the kerb and the road. Plain Python, no
 Unreal, so the rules have tests (test_street_clutter_plan.py); street_fought.py turns the plan into instanced meshes.
 

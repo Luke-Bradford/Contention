@@ -2,7 +2,7 @@
 dressing set's clay trunks (tools/art/vegetation/bare_tree.py, whose Blender bark does not survive the GLB export). Run
 from setup_street_map.py (nothing runs on import); street_tree_plan.py (plain Python, tested) picks the variants.
 
-The meshes are the six variants of D:/build/assets-r5 (imported by import_street_assets.py with
+The meshes are the six variants of D:/Contention/work/assets-r5 (imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each and a baked bark material of their own, at
 /Game/Environment/Street/Assets/<id>/ (street_tree_plan.py lists them). The far tree belts stay the dressing set's: they
 stand in the haze, beyond where this bark would read.

@@ -4,7 +4,7 @@
 # and the farmyard wall, near (205, 385)) and the village edge (garden shed, woodpile and the wall (470..500, 450), near
 # (482, 470)). Every change is drawn from the sim's own impacts (props: World::propState, cells: cellDamages). Slice scenario,
 # fog off, off screen, below normal priority, 60 fps cap (#461).
-# Usage: & tools/unreal/run_destruction_a_shots.ps1 -Out D:\build\615\run1 [-Howitzers 3]
+# Usage: & tools/unreal/run_destruction_a_shots.ps1 -Out D:\Contention\work\615\run1 [-Howitzers 3]
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateRange(1, 4)][int]$Howitzers = 3,

@@ -4,8 +4,8 @@ A prop is judged where it stands, not alone on a plane: this puts every asset of
 place[] on the street's road, pavements and verge, and renders the street shots' three cameras for the compare
 sheet. It is a preview in Blender, not the game: no fog, no grade, no trees, no weeds.
 
-    blender -b --python-exit-code 1 -P tools/art/pipeline/street_preview.py -- --assets D:/build/462-assets
-        --assets D:/build/541/staging --out D:/build/541/v1 [--skip panel_block_b] [--samples 48]
+    blender -b --python-exit-code 1 -P tools/art/pipeline/street_preview.py -- --assets D:/Contention/work/462-assets
+        --assets D:/Contention/work/541/staging --out D:/Contention/work/541/v1 [--skip panel_block_b] [--samples 48]
 
 --assets may be given several times; an id found in a later folder replaces the same id from an earlier one. A
 building (an asset with a layers_manifest and more than BIG_M metres across) is shown by its first LOD. Every
@@ -102,9 +102,9 @@ def main():
     ap.add_argument("--samples", type=int, default=48, choices=range(1, 513), metavar="1..512")
     ap.add_argument("--shot", action="append", default=[], choices=[c[0] for c in CAMERAS],
                     help="render only this shot (repeatable); all of them when not given")
-    ap.add_argument("--cc0", type=pathlib.Path, default=pathlib.Path("D:/Tools/cc0/ambientcg"))
+    ap.add_argument("--cc0", type=pathlib.Path, default=pathlib.Path("D:/Contention/tools/cc0/ambientcg"))
     ap.add_argument("--hdri", type=pathlib.Path,
-                    default=pathlib.Path("D:/Tools/cc0/polyhaven/hdri/overcast_soil_puresky/overcast_soil_puresky_2k.hdr"))
+                    default=pathlib.Path("D:/Contention/tools/cc0/polyhaven/hdri/overcast_soil_puresky/overcast_soil_puresky_2k.hdr"))
     a = ap.parse_args(sys.argv[sys.argv.index("--") + 1:])
     entries = {}
     for root in a.assets:   # everything is read and checked before the scene is touched

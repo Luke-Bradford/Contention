@@ -57,7 +57,7 @@ look-dev map with no simulation (the look-dev street, a target-scene map) art ma
 ## Order of work
 
 Cost to realism at this camera runs, from highest: layout and depth, canopy and vegetation mass, light and exposure,
-ground, then building and vehicle surfaces. Evidence goes to `D:\build\art-process\log\<issue>\`.
+ground, then building and vehicle surfaces. Evidence goes to `D:\Contention\work\art-process\log\<issue>\`.
 
 | Step | Gate (evidence) | Scene | Asset family | Material | Light | Effect |
 |---|---|---|---|---|---|---|
@@ -138,7 +138,7 @@ the lead files a tooling issue. Never describe a blocked gate as passed.
 ## Project constraints
 
 - Blender 5.3, headless, CPU: `<blender> -b --factory-startup -P script.py -- args`, where `<blender>` is the
-  environment variable `CONTENTION_BLENDER` if set, else `D:/Tools/blender-5.3.0-windows-x64/blender.exe` (the default
+  environment variable `CONTENTION_BLENDER` if set, else `D:/Contention/tools/blender-5.3.0-windows-x64/blender.exe` (the default
   in `tools/art/pipeline/kitbatch.py` [disk]; Blender is not on PATH). GPU volumes crash the 2080 Ti. Engine captures
   use the quiet off-screen launcher (#461).
-- Bars live in `D:\build\art-process\bars\<family>\`. Only the PO sets or raises a bar; agents enforce it.
+- Bars live in `D:\Contention\work\art-process\bars\<family>\`. Only the PO sets or raises a bar; agents enforce it.

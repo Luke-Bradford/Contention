@@ -1,6 +1,6 @@
 # Shots and frame times for the civilian fleet and the army vehicles (#628). Every run is off screen, at low priority
 # (ContentionCapture.ps1, #461). Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_fleet_shots.ps1 -Out D:\build\628\after -Set street|frametime|battle|all [-Repeats 3]
+#   & tools/unreal/run_fleet_shots.ps1 -Out D:\Contention\work\628\after -Set street|frametime|battle|all [-Repeats 3]
 # -Set street     the look-dev street, capped at 60 fps: 1 rts150 (the RTS preset, 150 m)  2 close40 (40 m up, looking north)
 # -Set frametime  the same two views uncapped, 25 s, -Repeats times each (the issue wants 3): one line per run,
 #                 "<view> run <n>: <fps> fps" in frametime.txt, and the median per view

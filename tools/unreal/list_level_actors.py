@@ -1,6 +1,6 @@
 """Lists the actors of a level with a mesh (label, location in sim metres, size in metres) so a scene's object register can name them (#725).
 
-  UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/list_level_actors.py"   with CONTENTION_LIST_ARGS="/Game/Maps/Street D:/build/725/street_actors.txt"
+  UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/list_level_actors.py"   with CONTENTION_LIST_ARGS="/Game/Maps/Street D:/Contention/work/725/street_actors.txt"
 
 Arguments in the environment variable CONTENTION_LIST_ARGS (the commandlet passes none): the level (default /Game/Maps/Street) and the text file to write (default: the log only). One line per actor:
 label, class, x y (sim metres: x east, y north = -world Y), size x y z in metres. A register object's "actors" list names labels from here."""

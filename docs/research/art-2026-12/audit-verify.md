@@ -40,7 +40,7 @@ engine `InstancedStaticMesh.cpp:1767-1778`, `Shaders/Private/Nanite/NaniteCullin
   | `log_fallen`, `stump` | | 220 m | 320 m |
   | `rock_low` | | 260 m | 360 m |
 
-  The log `D:/build/705/after/s705.log:1506` shows 8,489 verge, 11,095 bracken, 775 sedge and 2,241 reed clumps placed.
+  The log `D:/Contention/work/705/after/s705.log:1506` shows 8,489 verge, 11,095 bracken, 775 sedge and 2,241 reed clumps placed.
 - **The 40 m view.** Ground distances are about 43-66 m, so grass is fully drawn.
 
 ## 2. Main has auto exposure; sun is 1 lux (overcast) and 8 lux (low sun); the low-sun preset never applies its fog. CONFIRMED, one side remark wrong
@@ -63,8 +63,8 @@ Read: `tools/unreal/level_rig.py:15-31,117-191`; `level_rules.py:49-56`; `setup_
 
 ## 3. Wall colour is one tint over sets whose variation was cut to about 22%; r21 removes all variation wider than 0.5 m; only ±8% macro is added back. PARTLY (the r21 half is wrong)
 
-Read: `D:/build/assets-r20-map01-buildings/source/textures.py:22-31,54-63,145-200`; `buildings.py:43-73,663,695-699`;
-`tools/unreal/setup_buildings_r20.py:145-353`; `D:/build/assets-r21-materials/build_sets.py:28-55,447-452`;
+Read: `D:/Contention/work/assets-r20-map01-buildings/source/textures.py:22-31,54-63,145-200`; `buildings.py:43-73,663,695-699`;
+`tools/unreal/setup_buildings_r20.py:145-353`; `D:/Contention/work/assets-r21-materials/build_sets.py:28-55,447-452`;
 WT `setup_material_705.py:39,49,273-280,305`.
 
 - **One tint per building: true.** Walls get `tint=style.facade` (buildings.py:695) as a flat vertex colour, which
@@ -174,9 +174,9 @@ Read: `tools/unreal/setup_buildings_r20.py:54,316-344`; WT `setup_material_705.p
 
 ## 10. Vehicle paint has partial metallic and a pale chalk layer; soldiers get an unlit side-colour overlay at 40 m; soldier colour is multiplied up for exposure. PARTLY
 
-Read: `D:/build/assets-r13-army/source/materials.py:25-131`; `tools/unreal/setup_vehicles_r13.py:150-200,250-255`;
+Read: `D:/Contention/work/assets-r13-army/source/materials.py:25-131`; `tools/unreal/setup_vehicles_r13.py:150-200,250-255`;
 `tools/unreal/setup_units.py:180-238,366-406`; `Config/DefaultGame.ini:153-160`;
-`Source/Contention/Private/ContentionBattleView.cpp:122,506-553`; `D:/build/assets-r15-soldiers-b/source/atlas.py:44-116`.
+`Source/Contention/Private/ContentionBattleView.cpp:122,506-553`; `D:/Contention/work/assets-r15-soldiers-b/source/atlas.py:44-116`.
 
 - **Vehicle metallic: true.** `metal = 0.02 + chip*0.30`. The paint is 0.02 everywhere and up to 0.32 at chips. Other
   parts are fractional too: steel .58, "light" .19, "dark" .15. Unreal passes ORM.B straight to Metallic.
@@ -196,7 +196,7 @@ Read: `D:/build/assets-r13-army/source/materials.py:25-131`; `tools/unreal/setup
 
 ## 11. About 60 dressing items are logged as not drawn. WRONG as stated
 
-Read: `D:/build/705/after/s705.log:1495-1508`; `Source/Contention/Private/ContentionMapView.cpp:1286-1294`;
+Read: `D:/Contention/work/705/after/s705.log:1495-1508`; `Source/Contention/Private/ContentionMapView.cpp:1286-1294`;
 `ContentionDressing.cpp:259-275,310,381,460`; `ContentionCivilFleet.cpp:37`; `ContentionMapViewTrim.cpp:138`.
 
 - **What the log line is.** `NotDrawn` belongs to the prop or tree scatter pass alone. Its line lists 66 names, but many

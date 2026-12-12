@@ -1,7 +1,7 @@
 """Street props for the look-dev street (#541, part of #462): what stands between the buildings.
 
 Run headless in Blender 5.x (CPU; under a minute each at 2K masks):
-    blender -b -P tools/art/pipeline/street_props_kit.py -- --kind barrier --id barrier_a --out D:/build/541/staging
+    blender -b -P tools/art/pipeline/street_props_kit.py -- --kind barrier --id barrier_a --out D:/Contention/work/541/staging
         [--seed 3] [--damage 0.5] [--tipped] [--count 11] [--end-post] [--place "0.6,33,2;3.7,33.2,-3"]
         [--no-bake] [--preview DIR]
 

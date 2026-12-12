@@ -108,7 +108,7 @@ class JobsTest(unittest.TestCase):
     def test_the_real_hand_over_has_the_slice_roster_if_it_is_there(self):
         import json
         import os
-        path = "D:/build/assets-r13-army/manifest.json"
+        path = "D:/Contention/work/assets-r13-army/manifest.json"
         if not os.path.isfile(path):
             self.skipTest("the hand-over is on the home server only")
         with open(path, encoding="utf-8") as f:

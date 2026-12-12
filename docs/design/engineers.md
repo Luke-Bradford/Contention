@@ -367,7 +367,7 @@ player holds on the point, which is what a player who garrisons the village chur
   and replays draw gaps from `breaches()` at load.
 - **Toast** (#140): `Sapper Section: breach blown` (own), `Wall breached` (enemy breach seen).
 
-## 14. Worked examples (map 01, from `D:\Tools\scratch\design-326\oracle.py`, the `maps.md` rasteriser)
+## 14. Worked examples (map 01, from `D:\Contention\tools\scratch\design-326\oracle.py`, the `maps.md` rasteriser)
 ### 14.1 A second crossing for the APCs (ADC, y 300 hedge)
 ADC's Combat Engineer Section stands at (400, 240), south of `hedge_s_west`. `Breach` at (400, 301):
 A = (200, 150), P = (200, 149), S = (401, 279), I = (401, 301). The squad walks 59 m (≈ 37 s at 1.6 m/s);

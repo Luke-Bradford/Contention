@@ -3,8 +3,8 @@ meshes made by tools/unreal/dressing_meshes.py. AContentionMapView places them a
 data/maps/<map>/dressing.json (ContentionDressing.h); nothing is placed in the level by hand.
 
 Run headless from the repo root, after the Blender step:
-  D:/Tools/blender-5.3.0-windows-x64/blender.exe -b -P tools/unreal/dressing_meshes.py -- --out Saved/Dressing
-  set CONTENTION_CC0=D:/Tools/cc0/ambientcg
+  D:/Contention/tools/blender-5.3.0-windows-x64/blender.exe -b -P tools/unreal/dressing_meshes.py -- --out Saved/Dressing
+  set CONTENTION_CC0=D:/Contention/tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="tools/unreal/setup_dressing.py" -unattended
 
 Creates, under /Game/Environment/Dressing (Content/ lives in Perforce, never git):

@@ -1,5 +1,5 @@
 """The TownEdge object register (#719): every object a viewer can single out in the target frame
-`D:/build/concept-city/town_edge_sun.png`, studied object by object (look-only reference: never traced, projected or used as a texture;
+`D:/Contention/work/concept-city/town_edge_sun.png`, studied object by object (look-only reference: never traced, projected or used as a texture;
 the outlines below are hand-read from it and nothing is copied but the layout).
 
 Two parts:
@@ -25,7 +25,7 @@ import sys
 import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
-TARGET = pathlib.Path("D:/build/concept-city/town_edge_sun.png")
+TARGET = pathlib.Path("D:/Contention/work/concept-city/town_edge_sun.png")
 FRAME = (1672, 941)
 
 # Match camera (sim metres, z above the datum), horizontal field of view in degrees; yaw is the heading measured from +Y toward -X.
@@ -565,7 +565,7 @@ def write_plan(out=HERE / "town_edge_plan.json"):
             d["srgb"] = sample_colour(img, outline=d["outline"])
         plan_objects.append(d)
         register.append({"id": d["id"], "class": d["class"], "tier": d["tier"], "outline": d["outline"]})
-    plan = {"frame": list(FRAME), "target": "D:/build/concept-city/town_edge_sun.png (look-only)", "camera": CAMERA,
+    plan = {"frame": list(FRAME), "target": "D:/Contention/work/concept-city/town_edge_sun.png (look-only)", "camera": CAMERA,
             "datum": "x east, y north (sim metres); (0,0) is the tram median beside the foreground zebra; ground z = 0",
             "tolerance": {"near": {"offset": 0.02, "iou": 0.6}, "mid": {"offset": 0.02, "iou": 0.6}, "far": {"offset": 0.03, "iou": 0.5}},
             "coverage_gate_pp": 10, "offset_only_classes": ["people"], "deferred": DEFERRED, "objects": plan_objects}

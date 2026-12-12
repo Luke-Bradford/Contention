@@ -2,7 +2,7 @@
 
 Run inside Blender (MPFB 2.0.18+ installed as an extension):
     blender -b -P tools/art/soldier/body.py -- --out build/art/soldier --count 4 --seed 1 [--rig game_engine]
-        [--skin D:/Tools/mpfb/assets] [--preview]
+        [--skin D:/Contention/tools/mpfb/assets] [--preview]
 
 For each body: a seeded variation of build, height, age and appearance within the range of serving soldiers,
 a game-engine skeleton (or cmu_mb, which matches the CMU motion-capture skeleton), the CC0 skin if the

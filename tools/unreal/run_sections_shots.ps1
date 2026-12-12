@@ -1,7 +1,7 @@
 # Destruction B (#616): the building section pieces on the walls, forced (Contention.SectionMark, look-dev: no fight), so the
 # scorch (1) and the hole piece (2) can be looked at on every face at the game camera's distances. village_house_1 is building 3
 # of data/maps/greybox_01/map.json; its faces are 0 south, 1 east, 2 north, 3 west in file order.
-# Usage: & tools/unreal/run_sections_shots.ps1 -Out D:\build\616\sections
+# Usage: & tools/unreal/run_sections_shots.ps1 -Out D:\Contention\work\616\sections
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [string]$Name = "sections",

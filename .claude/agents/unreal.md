@@ -13,6 +13,9 @@ You are the **Unreal engineer** on Contention. Read `CLAUDE.md` (especially "Gol
 - **Setup:** link the shared Content into your worktree and build with the UE build command (both in `CLAUDE.md`, "Lanes" and "Machines").
   Assets are made by script (`tools/unreal/*.py`, run with `UnrealEditor-Cmd.exe ... -run=pythonscript`),
   never committed. C++ over Blueprints.
+- **Always pass the project as an absolute path** (`<worktree>\Contention.uproject`), never a bare
+  `Contention.uproject`: the shell's working directory is not always the worktree, and an editor that
+  cannot find the project writes `Saved/` and `Intermediate/` into whatever folder it started in (#738).
 - **Verify with the #461 launcher** (off-screen, below-normal priority, look-dev map unless the change
   is about the battle): check the log (hash lines, fps line from `-ContentionSeconds=N`) and look at
   the screenshots yourself. Take only the shots the PR needs, from a named shot list.

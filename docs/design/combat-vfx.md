@@ -403,7 +403,7 @@ Example: an mg miss on a field (puff 0.6 m, life 1.0 s) leaves dust for 3 s grow
 of puffs and columns, the core's white, particle counts and velocities. They change how an effect is
 shaded, not how big it is or how long it lasts.
 
-Proof (#341, `D:\build\341\proof\`, not in git): the ref100 and rts150 pairs (`*_off`/`*_on`) and the
+Proof (#341, `D:\Contention\work\341\proof\`, not in git): the ref100 and rts150 pairs (`*_off`/`*_on`) and the
 blast burst sheet.
 
 ## 8. Realism vs readability: where we exaggerate on purpose

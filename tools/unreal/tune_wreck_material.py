@@ -1,5 +1,5 @@
 """Darken the wreck atlas material of the run-13 vehicles (#633): at 150 m the burnt-out wrecks of #634 read ash-white
-beside the Blender sheet (D:/build/assets-r13-army/evidence/states), which has them rust-brown and soot-black.
+beside the Blender sheet (D:/Contention/work/assets-r13-army/evidence/states), which has them rust-brown and soot-black.
 
 Run headless from the repo root (seconds, no reimport):
   set CONTENTION_WRECK_VALUE=0.5      (optional: the multiplier on the base colour, 0.05 to 1; default wreck_look.WRECK_VALUE)

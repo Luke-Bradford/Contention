@@ -8,7 +8,7 @@
 //                                                read from a PreTonemapHDRColor dump by run_705_meter.ps1 / exr_read.py
 //   Contention.CoatLoss <x> <y> <z> <r>          the layered building material's render coat is lost within r metres (look-dev)
 //
-// The numbers are REVIEW.md section 4 (D:/build/gpt-critique) as a start, with the deviations and the measured card
+// The numbers are REVIEW.md section 4 (D:/Contention/work/gpt-critique) as a start, with the deviations and the measured card
 // ratios recorded in the PR (#705). The sun, sky and fog values are physical units, the level's own are the project's
 // relative ones, so a rig always sets the exposure too.
 #include "ContentionLightRig.h"

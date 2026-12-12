@@ -1,5 +1,5 @@
 """Where the look-dev street's cars and utility poles stand (#543 car family, #542 poles and cables; kit of art round 9,
-D:/build/assets-r9). Plain Python, no Unreal, so the rules have tests (test_street_roadside_plan.py); street_roadside.py turns
+D:/Contention/work/assets-r9). Plain Python, no Unreal, so the rules have tests (test_street_roadside_plan.py); street_roadside.py turns
 the plan into instanced meshes and checks it against what the level already holds.
 
 Everything is in metres on the street's own axes (x east, y north), yaw anticlockwise from east, like street_debris_plan.py.
@@ -15,7 +15,7 @@ towards the street, or snapped with its upper part fallen across it), with a spa
 their crossarm across the line, so a pole at yaw 90 has its line running north and its arm east-west; the kit's lean is towards
 local +Y, which at yaw 90 is west, towards the road when the line is on the east side. A span is the kit's 35 m mesh when both
 poles are upright and 35 m apart; otherwise it is generated for the pair (span_config: the three conductors run from the first
-pole's insulators to the next one's, as the kit's generator, D:/build/assets-r9/source/make_span.py, takes them), and is a
+pole's insulators to the next one's, as the kit's generator, D:/Contention/work/assets-r9/source/make_span.py, takes them), and is a
 "severed" span (the outer conductors down on the ground, the middle one dragged to the stump) when one end is snapped.
 
 CLEARANCE. Everything that stands is a capsule (a segment with a radius; a circle is one with both ends the same): a car's
@@ -31,8 +31,8 @@ NEIGHBOUR_M = 25.0   # cars this close are neighbours: they are never the same v
 CAR_MARGIN_M = 0.3   # clear space kept between a car and what it must not overlap
 POLE_MARGIN_M = 0.2
 
-# The civilian fleet (#628: Codex runs 12-civ and 12-civ-b, D:/build/assets-r12-civ, -civ-b): nine bodies, seven states each. The
-# first two bodies and their parked, abandoned, burnt and husk states are round nine's (#543, D:/build/assets-r9).
+# The civilian fleet (#628: Codex runs 12-civ and 12-civ-b, D:/Contention/work/assets-r12-civ, -civ-b): nine bodies, seven states each. The
+# first two bodies and their parked, abandoned, burnt and husk states are round nine's (#543, D:/Contention/work/assets-r9).
 BODIES = ("saloon", "hatch", "panel_van", "box_lorry", "mpv", "estate", "minibus", "pickup", "city_bus")
 STATES = ("parked", "abandoned", "shot_up", "burnt", "husk", "crushed", "flipped")
 # The paints of a parked or abandoned car: the asset id is <body>_<state><suffix>. Round nine's two bodies have three of each; the

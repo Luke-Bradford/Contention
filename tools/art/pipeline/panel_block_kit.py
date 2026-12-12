@@ -1,12 +1,12 @@
 """Precast panel apartment block, modelled (not painted): the first asset through the hero pipeline (#479, #462).
 
 Run headless in Blender 5.x (CPU, a few minutes):
-    blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out D:/build/462-assets
+    blender -b -P tools/art/pipeline/panel_block_kit.py -- --id panel_block_a --out D:/Contention/work/462-assets
         [--bays 14] [--storeys 9] [--seed 3] [--burnt 0.0] [--place -42,78,0] [--no-bake] [--preview DIR]
 
 Every panel, joint, reveal, frame, sill, loggia, parapet, rail, door, canopy, drainpipe and roof fitting is
 geometry. Surfaces are layers (assetlib.Layer): CC0 tiling sets projected in object space, dirtied and worn by
-baked masks. Output follows the #462 hand-off (D:/build/462-assets/manifest.json): <id>/<id>.fbx, a LOD, baked
+baked masks. Output follows the #462 hand-off (D:/Contention/work/462-assets/manifest.json): <id>/<id>.fbx, a LOD, baked
 bc/n/orm/masks on one unique UV set, plus <id>/<id>.json with the layer list for a world-aligned master material.
 Fictional and generic: no real building series is copied (ADR-0008). Nothing is written into the repo.
 """

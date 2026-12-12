@@ -1,7 +1,7 @@
 # Measure first, proposed migrations, rulings
 
 Tags and gates: see SKILL.md. Nothing here is a rule until its test has run on this machine (UE 5.8.4, Blender 5.3)
-and the result is logged in `D:\build\art-process\log\measure\<id>.md`. The lead then moves it into the right reference.
+and the result is logged in `D:\Contention\work\art-process\log\measure\<id>.md`. The lead then moves it into the right reference.
 Until then, use the default given.
 
 ## 1. Measurements
@@ -63,4 +63,4 @@ Until then, use the default given.
 - Third-party generator tools (a GPL or MIT tree add-on) under the own-work rule; meanwhile our own generators.
 - Whether the 12 m close band [disk] needs its own bar.
 - Terrain representation (section 2): an ADR amending ADR-0004.
-- Acceptance status of `D:\build\gpt-critique2\target_*.png`.
+- Acceptance status of `D:\Contention\work\gpt-critique2\target_*.png`.

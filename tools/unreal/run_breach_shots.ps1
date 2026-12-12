@@ -2,9 +2,9 @@
 # through the same paths the mouse uses (Contention.BreachArm = key N, Contention.Click = the left click, whose pixel goes
 # through the cursor ray), then the views that show the card, the charge prop and its countdown, the blast and the gap.
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_breach_shots.ps1 -Out D:\build\450\after -Scene wall            # a wall of the village (y 450)
-#   & tools/unreal/run_breach_shots.ps1 -Out D:\build\450\after -Scene hedge           # a hedge line (y 300)
-#   & tools/unreal/run_breach_shots.ps1 -Out D:\build\450\probe -Scene wall -Probe     # no shots: only the log, for the times
+#   & tools/unreal/run_breach_shots.ps1 -Out D:\Contention\work\450\after -Scene wall            # a wall of the village (y 450)
+#   & tools/unreal/run_breach_shots.ps1 -Out D:\Contention\work\450\after -Scene hedge           # a hedge line (y 300)
+#   & tools/unreal/run_breach_shots.ps1 -Out D:\Contention\work\450\probe -Scene wall -Probe     # no shots: only the log, for the times
 # Off screen, low priority, 60 fps cap (ContentionCapture.ps1), on the battle map (the change is about the battle), with a
 # fixed 1/60 s step so the staged run plays the same way each time.
 #

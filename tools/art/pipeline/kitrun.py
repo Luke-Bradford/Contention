@@ -24,9 +24,9 @@ def add_common_args(ap, default_id: str):
     ap.add_argument("--mask-size", type=int, default=4096, choices=(1024, 2048, 4096, 8192))
     ap.add_argument("--no-bake", action="store_true", help="geometry and previews only (fast iteration)")
     ap.add_argument("--preview", type=pathlib.Path)
-    ap.add_argument("--cc0", type=pathlib.Path, default=pathlib.Path("D:/Tools/cc0/ambientcg"))
+    ap.add_argument("--cc0", type=pathlib.Path, default=pathlib.Path("D:/Contention/tools/cc0/ambientcg"))
     ap.add_argument("--hdri", type=pathlib.Path,
-                    default=pathlib.Path("D:/Tools/cc0/polyhaven/hdri/overcast_soil_puresky/overcast_soil_puresky_2k.hdr"))
+                    default=pathlib.Path("D:/Contention/tools/cc0/polyhaven/hdri/overcast_soil_puresky/overcast_soil_puresky_2k.hdr"))
 
 
 def bake_textures(obj, folder: pathlib.Path, mask_png: pathlib.Path, size: int):

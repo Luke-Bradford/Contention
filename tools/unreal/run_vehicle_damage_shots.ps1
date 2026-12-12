@@ -1,6 +1,6 @@
 # Vehicle damage check (#151): a staged tank fight on map 01, and the views that show what the sim's vehicle damage
 # events look like in the game. Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_vehicle_damage_shots.ps1 -Out D:\build\151\after
+#   & tools/unreal/run_vehicle_damage_shots.ps1 -Out D:\Contention\work\151\after
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1), on the battle map (the change is
 # about the battle), with a fixed 1/60 s time step so the staged fight plays the same way each run.
 #

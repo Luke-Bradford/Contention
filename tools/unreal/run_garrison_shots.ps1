@@ -5,7 +5,7 @@
 # enemy marker shows only for a spotted man) and off. Slice scenario, off screen, below normal priority, 60 fps cap
 # (ContentionCapture.ps1, #461).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_garrison_shots.ps1 -Out D:\build\228\a [-Name garrison]
+#   & tools/unreal/run_garrison_shots.ps1 -Out D:\Contention\work\228\a [-Name garrison]
 # The game log (<Name>.log in -Out) has "Orders: squads ... garrison ... at <pace> pace" and "Garrison: squad N is in building B"
 # lines with their ticks.
 param(

@@ -108,8 +108,8 @@ Work runs in lanes, each a separate Claude session, plus one **lead** session.
 1. **Issues are the board.** Each issue carries one `role:sim`, `role:unreal` or `role:design`
    label; `ai-ready` means a lane may pick it up. Lead-only work is `role:lead`.
 2. **One issue = one fresh session = one PR.** The lead starts it headless as a background task,
-   in its own worktree with its role file, logging to `D:/build/lanes/`:
-   `claude -p --worktree <lane>-<issue#> --agent <lane> --permission-mode auto "Work on issue #N. Lead session: <name>" > D:/build/lanes/<lane>-<issue#>.log 2>&1`.
+   in its own worktree with its role file, logging to `D:/Contention/work/lanes/`:
+   `claude -p --worktree <lane>-<issue#> --agent <lane> --permission-mode auto "Work on issue #N. Lead session: <name>" > D:/Contention/work/lanes/<lane>-<issue#>.log 2>&1`.
    Never `claude --bg`: it can sit blocked for hours on a permission prompt; `-p` can't wait for
    one. The exit notifies the lead, which reviews, merges or rules, and starts the next issue.
    The session follows the Workflow above to a merged PR (it may merge its own PR with
@@ -152,6 +152,11 @@ for an answer, keep working on what you can.
   CI runner (UE builds, soak tests), shared DDC, terrain pipeline, backups.
   Paths: main checkout `D:\Repos\Contention`, engine `D:\UE\5.8` (UE build:
   `D:\UE\5.8\Engine\Build\BatchFiles\Build.bat ContentionEditor Win64 Development "-Project=<checkout>\Contention.uproject" -WaitMutex`),
-  CC0 textures `D:\Tools\cc0\ambientcg` (`CONTENTION_CC0`).
+  CC0 textures `D:\Contention\tools\cc0\ambientcg` (`CONTENTION_CC0`).
+  Everything of ours outside the repo and the engine is under `D:\Contention` (#738), nothing loose in
+  the drive root: `work\` (per-issue captures `work\<issue#>`, asset kit runs `work\assets-*`, lane logs
+  `work\lanes`), `tools\` (Blender, CC0 textures, references), `perforce\` (server root, nightly
+  checkpoints), `shares\` (SMB: builds, DDC). Windows Update is set to download and wait (no restart
+  on its own, #738): install and restart by hand when no lane is running.
 - **Gaming PC** (strong GPU): playtesting, performance measurement, visual tuning.
 - **Claude's sandbox** (Linux, no GPU): builds/tests `simcore`, data and docs only.

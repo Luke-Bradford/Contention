@@ -1,8 +1,8 @@
 """Puts renders of an asset beside a reference image, with measured colour statistics (ADR-0012 compare loop).
 
-    python tools/art/pipeline/compare_sheet.py --ref D:/Tools/refs/concept.png --crop 60,90,400,350
-        --render D:/build/479/v6/panel_block_a_rts.png --render D:/build/479/v6/panel_block_a_close.png
-        --out D:/build/479/v6/compare.png
+    python tools/art/pipeline/compare_sheet.py --ref D:/Contention/tools/refs/concept.png --crop 60,90,400,350
+        --render D:/Contention/work/479/v6/panel_block_a_rts.png --render D:/Contention/work/479/v6/panel_block_a_close.png
+        --out D:/Contention/work/479/v6/compare.png
 
 The numbers guide the work and never replace looking: mean luminance, mean saturation and the share of
 near-black pixels, for the reference crop and for each render. Needs Pillow. Writes only to --out.

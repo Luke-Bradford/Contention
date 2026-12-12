@@ -7,7 +7,7 @@ render can be reproduced exactly; no third-party binaries live in git.
 
     blender -b -P tools/lookdev/build_scene.py -- \
         --extract build/terrain/sochaczew.json --centre 800,700 --half 150 \
-        --assets D:/Tools/lookdev --staging tools/lookdev/staging_sochaczew.json \
+        --assets D:/Contention/tools/lookdev --staging tools/lookdev/staging_sochaczew.json \
         --mood overcast --shot rts --out build/lookdev/overcast_rts.png
 
 Coordinates: extract metres, x east, y north; Blender x east, y north, z up (no flips).

@@ -4,7 +4,7 @@
 # face (look-dev: the server has no fight that leaves exactly that). Cursor: Contention.CursorAt puts the pointer on the
 # screen centre (the server has no mouse) with squad 0 selected, so it sits over the house: "14 room" for the intact one.
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_building_badge_shots.ps1 -Out D:\build\297\badge
+#   & tools/unreal/run_building_badge_shots.ps1 -Out D:\Contention\work\297\badge
 # Off screen, low priority, 60 fps cap (ContentionCapture.ps1), fixed 1/60 s step, on the slice scenario with fog off.
 param(
     [Parameter(Mandatory = $true)][string]$Out,

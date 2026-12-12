@@ -20,17 +20,17 @@ GRADE.
           contrast, saturation and colour cast per zone to the concept's (tools/unreal/grade_compare.py).
 
 Run headless from the repo root (CONTENTION_CC0 = the ambientCG folder that tools/assets/fetch_cc0.py fills):
-  set CONTENTION_CC0=D:/Tools/cc0/ambientcg
+  set CONTENTION_CC0=D:/Contention/tools/cc0/ambientcg
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -script="<repo>/tools/unreal/setup_street_map.py" -unattended
 then shoot it with tools/unreal/run_street_shots.ps1.
   CONTENTION_STREET_DEBRIS  "1": rebuild only the debris (#557, #574: street_debris.py; needs the rubble kit imported by
-                            import_street_assets.py from D:/build/assets-r4): the level's debris actors (tag
+                            import_street_assets.py from D:/Contention/work/assets-r4): the level's debris actors (tag
                             StreetDebris), in the level as it stands. A full run builds it too when the kit is imported,
                             and says so when it is not. Default "0". It also builds the fought-over ground (#590,
-                            street_fought.py: craters, yard clutter and ruts; needs D:/build/assets-r8 imported the same way)
+                            street_fought.py: craters, yard clutter and ruts; needs D:/Contention/work/assets-r8 imported the same way)
                             and then the cars, poles and cables (#543, #542: street_roadside.py; needs the car and pole kit,
-                            D:/build/assets-r9, imported the same way, and the spans generated for the pole pairs that are
-                            not both upright, manifest_543.json in D:/build/543/pack). They are checked against the trees,
+                            D:/Contention/work/assets-r9, imported the same way, and the spans generated for the pole pairs that are
+                            not both upright, manifest_543.json in D:/Contention/work/543/pack). They are checked against the trees,
                             heaps, craters and buildings the level holds, and the build stops, naming both, on an overlap.
   CONTENTION_STREET_OVERRIDES  "1": (#596, street_overrides.py) rebuild the craters' and trees' own materials (a crater with its
                             pale apron faded out, bark dimmed at the foot of the trunk) and put them, and the trees' render
@@ -40,10 +40,10 @@ then shoot it with tools/unreal/run_street_shots.ps1.
                             the meshes and the usage flag on the bark materials); this run does that in place. Default "0".
   FULL REBUILD, in this order (#600, #599; CONTENTION_STREET_MANIFEST=manifest_fragment.json for every kit but the first):
     1. this script, no switches (the level, with stand-in boxes)
-    2. import_street_assets.py from D:/build/462-assets (the first street: the buildings, fences, barriers; manifest.json)
+    2. import_street_assets.py from D:/Contention/work/462-assets (the first street: the buildings, fences, barriers; manifest.json)
     3. import_street_assets.py for each later kit, in round order: assets-r4, r5, r6 (shelled and gutted_stack, which no later kit
        has), r7, r8, r9, 543/pack (manifest_543.json), r10, r11 (#606: the four wrecks replace r10's and the clutter kit is new; with
-       CONTENTION_STREET_PUDDLES the art pack's puddle stamps, default D:/build/assets-r11/puddle_masks).
+       CONTENTION_STREET_PUDDLES the art pack's puddle stamps, default D:/Contention/work/assets-r11/puddle_masks).
        Delete a kit's asset folders under Content/Environment/Street/Assets before importing it again ("cannot clear").
        r7 (the corner house with the damaged roof) shares an id with step 2's brick house and replaces it: skip it and the
        swap stands the old house, with the same actor count (#599; street_debris.state_problem stops the build on it).
@@ -57,7 +57,7 @@ then shoot it with tools/unreal/run_street_shots.ps1.
     Check it with street_rebuild_dump.py before and after: street_rebuild_diff.py compares every actor's mesh path, mesh size,
     triangle count, materials and instance count, not only how many there are.
   The street's own trees (rows and yard clumps, and a snapped tree beside the worst damage) are the winter-tree kit of #573
-  (street_trees.py) when import_street_assets.py has imported it from D:/build/assets-r5 (CONTENTION_STREET_MANIFEST=
+  (street_trees.py) when import_street_assets.py has imported it from D:/Contention/work/assets-r5 (CONTENTION_STREET_MANIFEST=
   manifest_fragment.json), else the dressing set's. Only a full run places them; the far belts are the dressing set's.
   CONTENTION_STREET_GROUND  "1": rebuild only the ground (T_StreetMasks and the road, yard-ground and pavement
                             materials), in place. The level is not opened, so the buildings that
@@ -719,7 +719,7 @@ def build_backdrop(materials, sky):
     sites = []
     if tree_kit is None:
         print("CONTENTION street trees: the winter-tree kit is not imported, the dressing set's trees stand in. Run "
-              "import_street_assets.py with CONTENTION_STREET_ASSETS=D:/build/assets-r5 "
+              "import_street_assets.py with CONTENTION_STREET_ASSETS=D:/Contention/work/assets-r5 "
               "CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
 
     def belt_tree():
@@ -877,7 +877,7 @@ def ground_marks(trees):
     return street_marks.check(footprints, craters, FOUGHT_DAMAGE, yard_trees)
 
 
-PUDDLE_STAMPS = os.environ.get("CONTENTION_STREET_PUDDLES", "D:/build/assets-r11/puddle_masks")   # the art pack's stamps (#606)
+PUDDLE_STAMPS = os.environ.get("CONTENTION_STREET_PUDDLES", "D:/Contention/work/assets-r11/puddle_masks")   # the art pack's stamps (#606)
 
 
 def build_puddle_textures():
@@ -925,7 +925,7 @@ def build_debris():
     meshes = street_debris.load_kit()
     if meshes is None:
         print("CONTENTION street debris NOT built: the rubble kit is not imported. Run import_street_assets.py with "
-              "CONTENTION_STREET_ASSETS=D:/build/assets-r4 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this "
+              "CONTENTION_STREET_ASSETS=D:/Contention/work/assets-r4 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this "
               "script with CONTENTION_STREET_DEBRIS=1")
         return False
     removed = street_debris.remove_old()
@@ -934,7 +934,7 @@ def build_debris():
     fought = street_fought.load_kit()
     if fought is None:
         print("CONTENTION street fought ground NOT built: the round-eight kit is not imported. Run import_street_assets.py with "
-              "CONTENTION_STREET_ASSETS=D:/build/assets-r8 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
+              "CONTENTION_STREET_ASSETS=D:/Contention/work/assets-r8 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then this script")
         return True
     print(f"CONTENTION street fought: removed {street_fought.remove_old()} earlier actors")
     street_fought.spawn_all(fought, FOUGHT_YARDS, fought_keep_out(), FOUGHT_DAMAGE, FOUGHT_ROAD_CRATERS, ROAD_TOP, CLUTTER_ZONES)
@@ -960,8 +960,8 @@ def build_roadside():
     meshes = street_roadside.load_kit(street_roadside.kit_ids(cars, line))
     if meshes is None:
         print("CONTENTION street roadside NOT built: the car and pole kit is not imported. Run import_street_assets.py with "
-              "CONTENTION_STREET_ASSETS=D:/build/assets-r9 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then again with "
-              "CONTENTION_STREET_ASSETS=D:/build/543/pack CONTENTION_STREET_MANIFEST=manifest_543.json (the generated spans), "
+              "CONTENTION_STREET_ASSETS=D:/Contention/work/assets-r9 CONTENTION_STREET_MANIFEST=manifest_fragment.json, then again with "
+              "CONTENTION_STREET_ASSETS=D:/Contention/work/543/pack CONTENTION_STREET_MANIFEST=manifest_543.json (the generated spans), "
               "then this script")
         return False
     street_roadside.spawn_all(meshes, cars, line, ground_z)   # checks the plan first; only then removes the old and places

@@ -1,18 +1,18 @@
 # Scene first: target, match camera, blockout, mass, layout
 
-Tags and gates: see SKILL.md. Evidence goes to `D:\build\art-process\log\<issue>\`. A gate whose tool is missing
+Tags and gates: see SKILL.md. Evidence goes to `D:\Contention\work\art-process\log\<issue>\`. A gate whose tool is missing
 (SKILL.md "Tools the gates need") is reported BLOCKED.
 
 ## 1. Targets
 
 | Target | Where | Status |
 |---|---|---|
-| Eight city and town-edge concept frames (`town_edge_sun.png`, `city_street_40m_fog.png` and others) | `D:\build\concept-city\` | accepted by the PO on 2026-12-11 as the look to aim at; the city is built after the village |
-| `target_town_edge_sun.png`, `target_street_40m.png` (outside reviewer's copies) | `D:\build\gpt-critique2\` | not confirmed as accepted; ask the lead before using them as a bar |
-| The village | none accepted; `D:\build\art-process\bars\` is empty | use credited photos of the subject type and region until the PO accepts a bar |
+| Eight city and town-edge concept frames (`town_edge_sun.png`, `city_street_40m_fog.png` and others) | `D:\Contention\work\concept-city\` | accepted by the PO on 2026-12-11 as the look to aim at; the city is built after the village |
+| `target_town_edge_sun.png`, `target_street_40m.png` (outside reviewer's copies) | `D:\Contention\work\gpt-critique2\` | not confirmed as accepted; ask the lead before using them as a bar |
+| The village | none accepted; `D:\Contention\work\art-process\bars\` is empty | use credited photos of the subject type and region until the PO accepts a bar |
 
 Concept images set layout, density, palette and light. Real photos decide the shape and material of each object
-type. Copy the target an issue uses to `D:\build\art-process\bars\<scene>\target.png`.
+type. Copy the target an issue uses to `D:\Contention\work\art-process\bars\<scene>\target.png`.
 
 `target.md` holds: the target path; one row per layer (terrain and distance; ground; roads and paving; houses and
 plots; landmarks; larger blocks; furniture and services; clutter; vehicles and people; canopy, hedges, shrubs, ground

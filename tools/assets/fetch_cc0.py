@@ -7,7 +7,7 @@ id, source URL and licence so the provenance is auditable.
 
 Downloads honour HTTPS_PROXY (use the home server's throttle proxy, see STATUS.md):
     set HTTPS_PROXY=http://127.0.0.1:3128
-    python -I tools/assets/fetch_cc0.py --out D:/Tools/cc0/ambientcg
+    python -I tools/assets/fetch_cc0.py --out D:/Contention/tools/cc0/ambientcg
 
 The API response and the archives are untrusted input:
 - every request, and the final URL after redirects, must be on https://ambientcg.com/;
@@ -209,7 +209,7 @@ def save_manifest(path: pathlib.Path, manifest: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True, help="folder outside the repo, e.g. D:/Tools/cc0/ambientcg")
+    ap.add_argument("--out", required=True, help="folder outside the repo, e.g. D:/Contention/tools/cc0/ambientcg")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     out = pathlib.Path(a.out)

@@ -1,9 +1,9 @@
-# Critique of the photoreal-art skill draft (D:/build/art-research/gap-1211/skill-draft/), 2026-12-11
+# Critique of the photoreal-art skill draft (D:/Contention/work/art-research/gap-1211/skill-draft/), 2026-12-11
 
 Reviewer: independent read. Nothing else was changed. No editor, no build, no Blender run. Engine names were checked by a
 text scan of `D:/UE/5.8/Engine/{Source,Plugins,Config,Shaders}` (.cpp/.h/.ini/.ush/.usf/.py/.uplugin) plus the list of
 `.uasset` names under `Engine/Content` and `Engine/Plugins/**/Content`. Blender names were checked against the installed
-Blender 5.3.0 (`D:/Tools/blender-5.3.0-windows-x64`): the add-on sources under `5.3/scripts` and the strings in
+Blender 5.3.0 (`D:/Contention/tools/blender-5.3.0-windows-x64`): the add-on sources under `5.3/scripts` and the strings in
 `blender.exe`. docs.blender.org returned HTTP 403 to the fetcher, as blender.md also reports.
 
 Paths below are relative to `skill-draft/` unless they start with a drive or a repo folder. Severity: BLOCKING (agents
@@ -49,7 +49,7 @@ Counts: **6 BLOCKING, 21 WARNING, 8 NIT.**
 
   **Fix:** one table of exact commands, and the shot list in the launcher.
 - **W9 WARNING, `SKILL.md:130`, `references/blender.md:8`:** `blender -b ...`. Blender is not on PATH on the server. The
-  project convention is `CONTENTION_BLENDER`, defaulting to `D:/Tools/blender-5.3.0-windows-x64/blender.exe`
+  project convention is `CONTENTION_BLENDER`, defaulting to `D:/Contention/tools/blender-5.3.0-windows-x64/blender.exe`
   (`tools/art/pipeline/kitbatch.py:41,128`; `tools/lookdev/render_all.ps1:8`). An agent's first command fails.
   **Fix:** name the variable and the path. Say "Blender 5.3".
 - **W10 WARNING, `references/handoff.md:22-29`:** the Interchange "defaults [disk]" are C++ member initialisers
@@ -310,13 +310,13 @@ Arithmetic re-derived and correct:
     holds grade, dressing density and season.
 
   **Fix:** a deliverable → lane table.
-- **W18 WARNING, every "Sources" section:** sources point at `D:/build/art-research/gap-1211/*.md` and
-  `D:/build/gpt-critique2/PLAN.md`. These are uncommitted scratch files on one machine: a PR reviewer cannot see them, and they
+- **W18 WARNING, every "Sources" section:** sources point at `D:/Contention/work/art-research/gap-1211/*.md` and
+  `D:/Contention/work/gpt-critique2/PLAN.md`. These are uncommitted scratch files on one machine: a PR reviewer cannot see them, and they
   will be cleaned away. **Fix:** commit the seven notes under `docs/research/art/` (05-...) in the same PR and cite repo paths.
 - **W19 WARNING, `SKILL.md:44-46`, `references/scene-first.md:10-12`:** "the accepted target frame" is never located.
-  - `target_town_edge_sun.png` and `target_street_40m.png` live in `D:/build/gpt-critique2/`, and their PO-acceptance status is
+  - `target_town_edge_sun.png` and `target_street_40m.png` live in `D:/Contention/work/gpt-critique2/`, and their PO-acceptance status is
     not stated.
-  - The PO-accepted city frames (`D:/build/concept-city/`) are not mentioned.
+  - The PO-accepted city frames (`D:/Contention/work/concept-city/`) are not mentioned.
   - The worked examples are all town-edge, while the current work is the village.
 
   **Fix:** a "targets" list with paths and acceptance status.
@@ -375,7 +375,7 @@ Arithmetic re-derived and correct:
 - **Lane ownership:** W17. Grade and density edits belong to the design lane's `data/maps`.
 - **Stale references:**
   - `STATUS.md:43` names `references/material-light.md` (noted in CHANGES).
-  - `D:/build/lanes/LEAD-HANDOFF.md` also names it.
+  - `D:/Contention/work/lanes/LEAD-HANDOFF.md` also names it.
   - The old SKILL pointer "Research: docs/research/art/01-04" is not carried into the new SKILL.md; add it.
 - **No breach found** of fictional names, public-repo content or the own-work rule. Generic CC0 HDRI skies are within "generic
   CC0 textures", and the forbidden-content list is thorough.

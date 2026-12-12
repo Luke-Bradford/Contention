@@ -1,7 +1,7 @@
 # Runs the battle map in -game, takes the standard set of look screenshots, and copies them to an output folder.
 # For changes to the battle map's look (ground, lighting, dressing): a model, pose or material check belongs on the
 # look-dev level instead (run_unit_shots.ps1 -Set lineup, run_vehicle_shots.ps1; ContentionCapture.ps1 says why).
-# Usage (from the repo root):  & tools/unreal/run_shots.ps1 -Out D:\build\222\before [-Extra "-ContentionOverlay=cells"]
+# Usage (from the repo root):  & tools/unreal/run_shots.ps1 -Out D:\Contention\work\222\before [-Extra "-ContentionOverlay=cells"]
 # (-Extra is extra game arguments, one array element each; this is a local developer tool.)
 # The run is off screen, at low priority and capped at 60 fps (ContentionCapture.ps1): the "fps" on the log's summary
 # line is the capped rate, not a measurement. The shots are copied as shot_<nn>_<view>.png, with the game log as

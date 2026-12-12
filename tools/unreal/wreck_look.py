@@ -1,7 +1,7 @@
 """The value of the run-13 wreck material (#633): no `unreal` import, so tests run anywhere.
 
-The burnt-out wrecks of #634 read ash-white at 150 m (D:/build/634/fight/vd_06_burnt_out.png) where the Blender sheet
-(D:/build/assets-r13-army/evidence/states) has them rust-brown and soot-black. tune_wreck_material.py and setup_vehicles_r13.py
+The burnt-out wrecks of #634 read ash-white at 150 m (D:/Contention/work/634/fight/vd_06_burnt_out.png) where the Blender sheet
+(D:/Contention/work/assets-r13-army/evidence/states) has them rust-brown and soot-black. tune_wreck_material.py and setup_vehicles_r13.py
 multiply the wreck atlas material's base colour by WRECK_VALUE, through the scalar parameter PARAMETER.
 """
 PARAMETER = "WreckValue"

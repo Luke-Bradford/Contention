@@ -14,7 +14,7 @@
       "properties": {
         "kind": {"enum": ["ambientcg", "polyhaven", "own", "tbd"], "description": "ambientcg / polyhaven: CC0 asset id; own: our Blender pipeline (tools/art); tbd: not found yet, ref says what to search for or build. Never Fab/Megascans until #39."},
         "ref": {"type": "string", "minLength": 1},
-        "local": {"type": "boolean", "description": "true when the asset is already in the home server's CC0 library (D:\\Tools\\cc0, CONTENTION_CC0)."}
+        "local": {"type": "boolean", "description": "true when the asset is already in the home server's CC0 library (D:\\Contention\\tools\\cc0, CONTENTION_CC0)."}
       }
     },
     "construction": {

@@ -2,7 +2,7 @@
 # heights where the HUD changes: 90 m (tactical icons), 150 m (the default RTS framing, icons), 200 m (the first height of
 # symbols), 400 m, 800 m and 1,500 m (the operational band, the whole map).
 # Usage (PowerShell tool, from the repo root; one run, about 90 s):
-#   & tools/unreal/run_strategic_shots.ps1 -Out D:\build\330\shots
+#   & tools/unreal/run_strategic_shots.ps1 -Out D:\Contention\work\330\shots
 # Off screen, low priority, 60 fps cap (ContentionCapture.ps1). The camera looks north from the ADC line and the HUD is drawn
 # into the stills (Shot showui). Fog is on: no symbol for the EDP side until it is spotted (the first seconds).
 param(

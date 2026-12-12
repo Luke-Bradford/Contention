@@ -3,7 +3,7 @@ pieces along the kerbs, the feet of walls and the bases of damaged buildings, th
 setup_street_map.py (nothing runs on import); street_debris_plan.py (plain Python, tested) decides where, this file makes
 what is placed.
 
-The meshes are the rubble kit the art pipeline hands over (D:/build/assets-r4, imported by import_street_assets.py with
+The meshes are the rubble kit the art pipeline hands over (D:/Contention/work/assets-r4, imported by import_street_assets.py with
 CONTENTION_STREET_MANIFEST=manifest_fragment.json), three LODs each, with their own baked material, at
 /Game/Environment/Street/Assets/<id>/:
   rubble_heap_small_dark, rubble_heap_medium_dark, rubble_heap_large_dark   the heaps (2, 4 and 6 m across): placed where the plan has a pile, by its size.
@@ -57,7 +57,7 @@ FIELDS = (("debris_bank", "torn_corner", 18.4, -9.5, 0.0, 0.0), ("debris_gutted"
 USED_FIELDS = ("debris_bank", "debris_gutted", "debris_field_wide", "road_slab_deck", "road_slab_wall")   # loaded with the kit
 # A state's mesh must have about the source triangle count of the kit's (the manifest of its round): the round-seven corner_house
 # (211,492 at LOD 0) shares its id with the first street's brick house (267,334, the same bounds within a metre or two, so size
-# cannot tell them apart), so an import of D:/build/462-assets replaces it with the old mesh at the same path, and the swap then
+# cannot tell them apart), so an import of D:/Contention/work/462-assets replaces it with the old mesh at the same path, and the swap then
 # stands the old house (#599). Only this state has an older namesake. (state: (triangles, fraction either way))
 STATE_TRIANGLES = {"corner_house": (211492, 0.1)}
 KIT = sorted({*HEAPS.values(), SPILL, *(s[0] for s in STOCK), *STATES, *USED_FIELDS})
@@ -109,8 +109,8 @@ def state_problem(state, mesh):
     if abs(got - want) <= spread * want:
         return None
     return (f"{state}'s mesh has {got} triangles, not about {want}: it is an older import under the same id (the first "
-            "street's). Import D:/build/assets-r7 (CONTENTION_STREET_MANIFEST=manifest_fragment.json) after "
-            "D:/build/462-assets, then run this again. Nothing was changed.")
+            "street's). Import D:/Contention/work/assets-r7 (CONTENTION_STREET_MANIFEST=manifest_fragment.json) after "
+            "D:/Contention/work/462-assets, then run this again. Nothing was changed.")
 
 
 def remove_old():

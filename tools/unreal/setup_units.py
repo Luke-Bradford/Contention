@@ -67,7 +67,7 @@ SOLDIER_LODS = 5  # LOD n keeps ~0.5^n of the triangles (engine default reductio
 # Vehicle LODs (#379): (share of LOD0 triangles, screen size it starts at). A 7 m hull is ~0.1 of the screen from the
 # 100 m reference camera and ~0.06 from the 150 m RTS camera.
 VEHICLE_LODS = [(1.0, 1.0), (0.45, 0.3), (0.2, 0.12), (0.08, 0.045)]
-CC0 = os.environ.get("CONTENTION_CC0", r"D:\Tools\cc0\ambientcg")  # ambientCG set (tools/assets/fetch_cc0.py)
+CC0 = os.environ.get("CONTENTION_CC0", r"D:\Contention\tools\cc0\ambientcg")  # ambientCG set (tools/assets/fetch_cc0.py)
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 mel = unreal.MaterialEditingLibrary

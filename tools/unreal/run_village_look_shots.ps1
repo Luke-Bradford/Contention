@@ -2,8 +2,8 @@
 # every later run (before, after, any tuning trial) uses the same views. Off screen, BelowNormal, 60 fps cap
 # (ContentionCapture.ps1), the battle map with the village's buildings as they stand.
 # Usage (PowerShell tool, from the repo root; about 2 min):
-#   & tools/unreal/run_village_look_shots.ps1 -Out D:\build\665\after
-#   & tools/unreal/run_village_look_shots.ps1 -Out D:\build\665\ft -FrameTime -Repeats 3   # fps, uncapped, 150 m view
+#   & tools/unreal/run_village_look_shots.ps1 -Out D:\Contention\work\665\after
+#   & tools/unreal/run_village_look_shots.ps1 -Out D:\Contention\work\665\ft -FrameTime -Repeats 3   # fps, uncapped, 150 m view
 # Views (Contention.CameraLook 510 520, yaw -90 = north up; pitch -52, in the 50-55 degree band of the issue):
 #   overcast_150   150 m, the level's own overcast light         overcast_40   40 m, same
 #   lowsun_40      40 m, Contention.LookSun lowsun (35 degrees)   lowsun_150    150 m, same

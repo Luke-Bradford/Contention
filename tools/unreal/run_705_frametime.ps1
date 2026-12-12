@@ -1,7 +1,7 @@
 # Frame time (uncapped fps) of the #705 views, same launcher and schedule every run, for before/after tables.
 # Usage (PowerShell tool, from the repo root; ~100 s per run):
-#   & tools/unreal/run_705_frametime.ps1 -Out D:\build\705\ft_before                  # level lights, 150 m then 40 m, 3 runs each
-#   & tools/unreal/run_705_frametime.ps1 -Out D:\build\705\ft_after -Rig               # the #705 overcast rig
+#   & tools/unreal/run_705_frametime.ps1 -Out D:\Contention\work\705\ft_before                  # level lights, 150 m then 40 m, 3 runs each
+#   & tools/unreal/run_705_frametime.ps1 -Out D:\Contention\work\705\ft_after -Rig               # the #705 overcast rig
 # -Look "x y yaw" picks the framing (default the village block); -Extra passes game args / ExecCmds (cvar trials).
 param(
     [Parameter(Mandatory = $true)][string]$Out,

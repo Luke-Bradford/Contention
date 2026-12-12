@@ -1,7 +1,7 @@
 # The extra frames of the village capture set (#692), beside run_village_look_shots.ps1's four fixed cameras: the farm at 150 m,
 # the street-level frame of #688, and the two rows of village plots at 40 m (hedges, fences, gardens, paths, sheds). Same off-screen
 # launcher, battle map, HUD hidden. -OldTrees draws the dressing's own tree meshes (the BEFORE of the tree change, same run settings).
-# Usage (PowerShell tool, from the repo root; about 2 min):   & tools/unreal/run_village_692_shots.ps1 -Out D:\build\692\after
+# Usage (PowerShell tool, from the repo root; about 2 min):   & tools/unreal/run_village_692_shots.ps1 -Out D:\Contention\work\692\after
 # Shots: farm_150, street, plots_west_40, plots_east_40.
 param(
     [Parameter(Mandatory = $true)][string]$Out,

@@ -139,7 +139,7 @@ Levers considered and not measured:
   so it would protect light armour as much as tanks. The roofs were the wrong number.
 
 ## 5. Scratch recipe
-`D:\Tools\scratch\design-530\`: `patch.py CHECKOUT TAG` copies a checkout's `simcore` and patches its
+`D:\Contention\tools\scratch\design-530\`: `patch.py CHECKOUT TAG` copies a checkout's `simcore` and patches its
 `simcli` to print a `d530` line (HE launches per weapon; `H` / `P` / `B` per roof hit or missile hit on
 a vehicle with ticks since it moved, speed, immobilised, distance from the mission point, hp; `D` per
 `VehicleDamaged`; `K` per vehicle death); `build.bat TAG`; `soak.py TAG NAME a-b [c=file.csv:row:col=v |

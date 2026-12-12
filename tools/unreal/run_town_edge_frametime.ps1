@@ -1,5 +1,5 @@
 # Frame time of TownEdge (#719): the match camera and the game camera at 150 m, each held for 20 s with the frame cap off, quiet launcher.
-#   & tools/unreal/run_town_edge_frametime.ps1 -Out D:\build\719\frametime
+#   & tools/unreal/run_town_edge_frametime.ps1 -Out D:\Contention\work\719\frametime
 # The launcher's log line "Battle view done: N frames in S s wall clock = F fps" is the number (it includes the first seconds of warm-up).
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [double]$SunYaw = -125, [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"

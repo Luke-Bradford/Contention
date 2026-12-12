@@ -73,7 +73,7 @@ keep this layout.
   `VertexColor^2.2` and the soldier kit's x2 base-colour gain are such compensations [disk].
 
 Hand-off tests (BLOCKED until the test scene exists; then required once per path and after any Blender, engine or
-pipeline-setting change; results in `D:\build\art-process\log\handoff\`):
+pipeline-setting change; results in `D:\Contention\work\art-process\log\handoff\`):
 
 | Id | Build | Pass |
 |---|---|---|

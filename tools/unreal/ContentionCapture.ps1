@@ -1,7 +1,7 @@
 # The one launcher for unattended capture runs (#461). Every run_*_shots.ps1 dot-sources this file and calls
 # Invoke-ContentionCapture, so the way the game is started for screenshots is written once:
 #   . "$PSScriptRoot\ContentionCapture.ps1"
-#   $run = Invoke-ContentionCapture -Out D:\build\461\x -Name lineup -Schedule @("20=Contention.LookDev 0 0", "26=Shot showui") `
+#   $run = Invoke-ContentionCapture -Out D:\Contention\work\461\x -Name lineup -Schedule @("20=Contention.LookDev 0 0", "26=Shot showui") `
 #       -Seconds 28 -LookDev -ShotNames @("lineup_20m")
 #
 # How a capture run starts (PO direction 2026-12-08: the engine must not open on the home server's desktop or load it):

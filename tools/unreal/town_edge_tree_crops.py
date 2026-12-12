@@ -1,6 +1,6 @@
 """Six trees beside the target's, at the same size (#733): `tree_crops.png`.
 
-    python tools/unreal/town_edge_tree_crops.py --target D:/build/concept-city/town_edge_sun.png --game D:/build/733/final/town_edge_01_match.png --out D:/build/733/final/tree_crops.png [--ids t_church_2,t_ll_gold,...]
+    python tools/unreal/town_edge_tree_crops.py --target D:/Contention/work/concept-city/town_edge_sun.png --game D:/Contention/work/733/final/town_edge_01_match.png --out D:/Contention/work/733/final/tree_crops.png [--ids t_church_2,t_ll_gold,...]
 
 For each register tree: the target's crop above, the game's crop below, both cut from the same pixel box of the match frame (centre of the registered crown, the crown's
 size plus a margin) and enlarged by the same factor with nearest-neighbour, so a viewer compares leaf mass, openness, colour and branches like for like.

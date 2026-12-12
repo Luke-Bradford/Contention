@@ -1,8 +1,8 @@
 """Put the army vehicles of Codex run 13 into the battle (#628): the eight slice vehicles, three states each, replacing the
 first-pass hulls and turrets (setup_units.py / vehicle_meshes.py, #379). Run vehicle_split.py (Blender) first.
 
-  set CONTENTION_VEHICLE_FBX=D:/build/634/army            (vehicle_split.py's output; this is the default)
-  set CONTENTION_VEHICLE_HANDOVER=D:/build/assets-r13-army  (manifest.json and textures/; this is the default)
+  set CONTENTION_VEHICLE_FBX=D:/Contention/work/634/army            (vehicle_split.py's output; this is the default)
+  set CONTENTION_VEHICLE_HANDOVER=D:/Contention/work/assets-r13-army  (manifest.json and textures/; this is the default)
   UnrealEditor-Cmd.exe Contention.uproject -run=pythonscript -unattended -script="<repo>/tools/unreal/setup_vehicles_r13.py"
 
 Creates under /Game/Units/Vehicles (Content/ lives in Perforce, never git); vehicle_states.py has the names and the rule:
@@ -36,8 +36,8 @@ import level_rig  # noqa: E402  (this folder)
 import vehicle_states  # noqa: E402  (this folder: names, the split and the material rule)
 import wreck_look  # noqa: E402  (this folder: the wreck material's value, #633)
 
-FBX = os.environ.get("CONTENTION_VEHICLE_FBX", "D:/build/634/army")
-HANDOVER = os.environ.get("CONTENTION_VEHICLE_HANDOVER", "D:/build/assets-r13-army")
+FBX = os.environ.get("CONTENTION_VEHICLE_FBX", "D:/Contention/work/634/army")
+HANDOVER = os.environ.get("CONTENTION_VEHICLE_HANDOVER", "D:/Contention/work/assets-r13-army")
 ROOT = "/Game/Units/Vehicles"
 LOOK = f"{ROOT}/Run13"
 STAGING = f"{ROOT}/_incoming"

@@ -1,8 +1,8 @@
 # The #705 evidence cameras: the village block at 150 m and 40 m (as #665/#697), plus house 2 and the church at 40 m and
 # at a near oblique, each under both light presets, from one launch so the session, exposure and scalability are the same.
 # Usage (PowerShell tool, from the repo root; about 3 min):
-#   & tools/unreal/run_705_shots.ps1 -Out D:\build\705\before -EvOvercast 9 -EvLowSun 10     # level lights, exposure fixed
-#   & tools/unreal/run_705_shots.ps1 -Out D:\build\705\after -Rig                            # #705 rigs (their own fixed EV)
+#   & tools/unreal/run_705_shots.ps1 -Out D:\Contention\work\705\before -EvOvercast 9 -EvLowSun 10     # level lights, exposure fixed
+#   & tools/unreal/run_705_shots.ps1 -Out D:\Contention\work\705\after -Rig                            # #705 rigs (their own fixed EV)
 # -Rig applies Contention.LightRig <preset>; without it the level's own overcast and Contention.LookSun lowsun are used
 # and only the exposure is locked (-EvOvercast / -EvLowSun, EV100), so a before and an after differ in light and material only.
 # -View <name> shoots one named view per preset (calibration runs); default shoots all of them.
