@@ -117,12 +117,12 @@ def bind(mesh, by_slot):
 
 def verify_after_restart(out):
     """In a fresh process: both proof meshes must describe exactly as they did when imported (facts.json)."""
-    with open(os.path.join(out, "facts.json")) as f:
+    with open(os.path.join(out, "facts.json"), encoding="utf-8") as f:
         facts = json.load(f)
     now = [asset_import.describe(unreal.load_asset(f"{DIR}/SM_OpeningTest_{tag}")) for tag in ("UV", "VC")]
     then = [facts["imports"][2], facts["imports"][3]]
     result = {"same_after_restart": now == then, "now": now}
-    with open(os.path.join(out, "verify.json"), "w") as f:
+    with open(os.path.join(out, "verify.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     if not result["same_after_restart"]:
         raise RuntimeError(f"proof meshes changed across a restart: {now} != {then}")
@@ -161,7 +161,16 @@ def main():
             refusals[label] = "NOT REFUSED"
         except asset_import.HandoffError as e:
             refusals[label] = str(e)
-    if eal.does_asset_exist(f"{DIR}/SM_OpeningTest_Bad"):       # a refused new asset must not exist; if it does, that is the failure
+    # a refused REPLACEMENT of an existing asset: the saved asset and the session copy must both stay as they were
+    before = asset_import.describe(unreal.load_asset(f"{DIR}/SM_OpeningTest_UV"))
+    try:
+        asset_import.import_mesh(fbx, DIR, dict(rec, name="SM_OpeningTest_UV", slots=list(reversed(rec["slots"]))))
+        refusals["replacement"] = "NOT REFUSED"
+    except asset_import.HandoffError as e:
+        refusals["replacement"] = str(e)
+    after = asset_import.describe(unreal.load_asset(f"{DIR}/SM_OpeningTest_UV"))
+    facts["replacement_session_unchanged"] = before == after
+    if eal.does_asset_exist(f"{DIR}/SM_OpeningTest_Bad") or eal.does_asset_exist("/Game/Dev/ImportCheck/SM_OpeningTest_Bad"):   # nothing of a refused mesh may remain
         raise RuntimeError("a refused mesh was left in the project: SM_OpeningTest_Bad")
     facts["refusals"] = refusals
 
@@ -185,9 +194,9 @@ def main():
                 placements.append({"label": actor.get_actor_label(), "channel": tag, "yaw": yaw, "location": [loc.x, loc.y, loc.z]})
     if not unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).save_current_level():
         raise RuntimeError(f"could not save {MAP}")
-    with open(os.path.join(out, "placements.json"), "w") as f:
+    with open(os.path.join(out, "placements.json"), "w", encoding="utf-8") as f:
         json.dump({"record": rec, "placements": placements}, f, indent=1)
-    with open(os.path.join(out, "facts.json"), "w") as f:
+    with open(os.path.join(out, "facts.json"), "w", encoding="utf-8") as f:
         json.dump(facts, f, indent=1)
     unreal.log(f"CONTENTION opening proof: {len(placements)} actors, a_stable {facts['a_stable']}, b_untouched {facts['b_untouched']}, refusals {refusals}")
 

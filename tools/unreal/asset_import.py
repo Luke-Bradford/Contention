@@ -22,6 +22,7 @@ from asset_import_rules import HandoffError, read_record  # noqa: F401  (re-expo
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 eal = unreal.EditorAssetLibrary
+SCRATCH = "/Game/Dev/ImportCheck"     # meshes are imported here first and checked against their record; nothing stays
 
 
 def check_against_record(mesh, rec):
@@ -47,28 +48,33 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
                      normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS,
                      vertex_color_import_option=unreal.VertexColorImportOption.REPLACE if vertex_colours else unreal.VertexColorImportOption.IGNORE).items():
         sm.set_editor_property(k, v)
-    path = f"{folder}/{name}"
-    existed = eal.does_asset_exist(path)
-    task = unreal.AssetImportTask()
-    for k, v in dict(filename=fbx_path, destination_path=folder, destination_name=name, automated=True, replace_existing=True, save=False, options=ui).items():
-        task.set_editor_property(k, v)
-    assets.import_asset_tasks([task])
-    mesh = unreal.load_asset(path)
-    if mesh is None:
-        raise HandoffError(f"{name}: import of {fbx_path} produced no mesh")
     if record:
-        # checked before anything is saved: a refused mesh never reaches the disk. A refused new asset is removed from the session
-        # too; a refused replacement leaves the saved asset as it was (only the unsaved in-memory copy changed).
+        # checked in a scratch folder first: a refused mesh never replaces the real asset, on disk or in this session
+        scratch = _import_once(fbx_path, SCRATCH, name, ui)
         try:
-            check_against_record(mesh, record)
+            check_against_record(scratch, record)
         except HandoffError as e:
-            if not existed:
-                eal.delete_loaded_asset(mesh)
-            raise HandoffError(f"{e}; not saved" + ("" if not existed else f" (the saved {path} is unchanged)")) from e
+            raise HandoffError(f"{e}; not imported") from e
+        finally:
+            eal.delete_loaded_asset(scratch)
+    mesh = _import_once(fbx_path, folder, name, ui)
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = bool(nanite)
     mesh.set_editor_property("nanite_settings", ns)
     eal.save_loaded_asset(mesh)
+    if record:
+        check_against_record(mesh, record)        # the same file again: a mismatch now would mean the importer is not deterministic
+    return mesh
+
+
+def _import_once(fbx_path, folder, name, ui):
+    task = unreal.AssetImportTask()
+    for k, v in dict(filename=fbx_path, destination_path=folder, destination_name=name, automated=True, replace_existing=True, save=False, options=ui).items():
+        task.set_editor_property(k, v)
+    assets.import_asset_tasks([task])
+    mesh = unreal.load_asset(f"{folder}/{name}")
+    if mesh is None:
+        raise HandoffError(f"{name}: import of {fbx_path} into {folder} produced no mesh")
     return mesh
 
 

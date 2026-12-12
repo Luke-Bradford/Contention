@@ -9,7 +9,7 @@ Environment:
                             CONTENTION_HANDOFF_PREFIX); a slot with no such material keeps the engine default and is listed
   CONTENTION_HANDOFF_OUT    JSON report path
 Every record and file is checked before the first import. A mesh that then does not match its record raises HandoffError: it is
-not saved, nothing after it is imported, and the meshes before it in the list stay imported.
+checked in a scratch folder and never replaces the real asset; nothing after it is imported; the meshes before it stay imported.
 """
 import json
 import os

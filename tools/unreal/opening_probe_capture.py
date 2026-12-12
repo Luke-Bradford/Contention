@@ -32,7 +32,7 @@ def call(toolset, tool, args):
 def main():
     placements_path, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
-    with open(placements_path) as f:
+    with open(placements_path, encoding="utf-8") as f:
         data = json.load(f)
     windows = data["record"]["windows"]
     ids = [w["id"] for w in windows]
