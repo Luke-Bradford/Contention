@@ -4,7 +4,7 @@
 param([Parameter(Mandatory = $true)][string]$Out, [string]$Camera = "$PSScriptRoot\town_edge_camera.json", [double]$SunYaw = -125, [string]$Engine = "D:\UE\5.8")
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
-$rig = "1.0=Contention.LightRig lowsun sun=40000 pitch=-27 yaw=$($SunYaw.ToString([cultureinfo]::InvariantCulture)) ev=13.25 angle=6 sky=8 fog=0.03 tintg=0.93 tintb=0.78 fogr=1.0 fogg=0.95 fogb=0.85 aerial=2"   # the rig of run_town_edge.ps1 (#735)
+$rig = "1.0=Contention.LightRig lowsun sun=90000 pitch=-27 yaw=$($SunYaw.ToString([cultureinfo]::InvariantCulture)) ev=14.1 angle=6 sky=4 fog=0.03 tintg=0.96 tintb=0.88 fogr=1.0 fogg=0.97 fogb=0.92 aerial=2"   # the rig of run_town_edge.ps1 (#735)
 foreach ($view in @("match", "game150")) {
     $s = @($rig, "2=showhud")
     if ($view -eq "game150") { $s += @("1.4=Contention.CameraLook 42 72 -103", "1.6=Contention.CameraGame 150") }

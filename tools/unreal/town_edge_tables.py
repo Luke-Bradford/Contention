@@ -6,10 +6,10 @@
 # sun, with the pitch from the shadow lengths and the yaw chosen to light the faces the target shows lit (they face the camera, south-south-east, so the
 # light travels north-west-ward: yaw -125). Known departure from the target: its shadows fall towards the west-south-west (azimuth 242 degrees), ours towards
 # the north-north-west (azimuth 325), 83 degrees apart.
-SUN = {"yaw": -125.0, "pitch": -27.0, "lux": 40000.0, "measured_yaw": 151.8}
+SUN = {"yaw": -125.0, "pitch": -27.0, "lux": 90000.0, "measured_yaw": 151.8}
 # The rest of the rig (#735), one set of numbers: run_town_edge.ps1 and run_town_edge_frametime.ps1 repeat them as parameter defaults, and test_town_edge_plan.py
 # reads those scripts and fails if they drift from this table.
-LIGHT = {"ev": 13.25, "angle": 6.0, "sky": 8.0}
+LIGHT = {"ev": 14.1, "angle": 6.0, "sky": 4.0}
 
 GROUND_MATERIALS = frozenset({"cobble", "paint", "yard_concrete", "garden", "field", "tree_belt", "garden_roofs"})
 AVENUE_MATERIALS = frozenset({"asphalt", "tram", "walk"})
