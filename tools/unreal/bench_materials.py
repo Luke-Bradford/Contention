@@ -34,8 +34,8 @@ ST = unreal.MaterialSamplerType
 MP = unreal.MaterialProperty
 
 
-def import_texture(path, name, kind):
-    """kind: colour | normal_gl | normal_dx | linear"""
+def import_texture(path, name, kind, max_size=0):
+    """kind: colour | normal_gl | normal_dx | linear; max_size caps the built size (0 = as authored)"""
     if not os.path.isfile(path):
         raise RuntimeError(f"texture file not found: {path}")
     t = unreal.AssetImportTask()
@@ -50,6 +50,8 @@ def import_texture(path, name, kind):
         level_rig.setp(tex, compression_settings=unreal.TextureCompressionSettings.TC_NORMALMAP, srgb=False, flip_green_channel=kind == "normal_gl")
     else:
         level_rig.setp(tex, srgb=False, compression_settings=unreal.TextureCompressionSettings.TC_MASKS)
+    if max_size:
+        level_rig.setp(tex, max_texture_size=int(max_size))
     eal.save_loaded_asset(tex)
     return tex
 
@@ -101,10 +103,10 @@ def wall_coords(g):
     return horiz, g.mask(w, "b"), w, nrm
 
 
-def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed):
+def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed, scan=False, d_ao=None):
     m = new_material(name)
     g = G(m)
-    if packed:
+    if packed or scan:
         uv = (g.n(unreal.MaterialExpressionTextureCoordinate), "")
         uvt = g.mul(uv, g.scalar("Tile", 1.0))
     else:
@@ -145,7 +147,24 @@ def build_surface(name, d_colour, d_normal, d_orm, d_grunge, packed):
     dirt_col = g.vec("DirtColour", (0.42, 0.40, 0.37, 1))
     colour = g.lerp(base, g.mul(base, dirt_col), dirt)
     rough_src = (orm, "G") if packed else (orm, "R")
-    rough = g.lerp(g.mul(rough_src, g.scalar("RoughnessScale", 1.0)), g.const(0.93), g.mul(dirt, 0.6))
+    if scan:
+        # scanned facades carry their glass in the same texture set: the panes are the only smooth, pale areas (roughness under ~0.25).
+        # There the surface becomes dark glass with its own per-window darkness; grime stays off it.
+        glass = g.sat(g.mul(g.add(g.mul(rough_src, -1.0), g.scalar("GlassRoughBelow", 0.28)), 12.0))
+        fl = unreal.MaterialExpressionFloor
+        cx = g._unary(fl, g.mul(horiz, 1.0 / 100.0))
+        cz = g._unary(fl, g.mul(height, 1.0 / 350.0))
+        hsh = g._unary(unreal.MaterialExpressionFrac, g.mul(g._unary(unreal.MaterialExpressionSine, g.add(g.mul(cx, 12.9898), g.mul(cz, 78.233))), 43758.5453))
+        pane = g.lerp(g.const(0.012), g.const(0.07), hsh)
+        pane3 = g.append2(g.append2(pane, g.mul(pane, 1.04)), g.mul(pane, 1.12))
+        dirt = g.mul(dirt, g.add(g.mul(glass, -1.0), 1.0))
+        colour = g.lerp(g.lerp(base, g.mul(base, dirt_col), dirt), pane3, glass)
+        rough = g.lerp(g.lerp(g.mul(rough_src, g.scalar("RoughnessScale", 1.0)), g.const(0.93), g.mul(dirt, 0.6)), g.const(0.07), glass)
+        aot = g.tex("AO", ST.SAMPLERTYPE_MASKS, d_ao, uvt)
+        ao = g.lerp((aot, "R"), g.const(1.0), glass)
+        mel.connect_material_property(ao[0], ao[1], MP.MP_AMBIENT_OCCLUSION)
+    else:
+        rough = g.lerp(g.mul(rough_src, g.scalar("RoughnessScale", 1.0)), g.const(0.93), g.mul(dirt, 0.6))
     mel.connect_material_property(colour[0], colour[1], MP.MP_BASE_COLOR)
     mel.connect_material_property(nm, "RGB", MP.MP_NORMAL)
     mel.connect_material_property(rough[0], rough[1], MP.MP_ROUGHNESS)
@@ -212,15 +231,20 @@ def main():
         spec = json.load(f)
     for m in spec.get("import_meshes", []):
         import_mesh(m["file"], m["folder"], m["name"], m.get("nanite", True))
-    tex = {name: import_texture(t["file"], name, t["kind"]) for name, t in spec["textures"].items()}
+    tex = {name: import_texture(t["file"], name, t["kind"], t.get("max_size", 0)) for name, t in spec["textures"].items()}
     d = spec["defaults"]
     surf = build_surface("M_BenchSurface", tex[d["colour"]], tex[d["normal"]], tex[d["orm"]], tex[d["grunge"]], packed=True)
     surf_r = build_surface("M_BenchSurfaceR", tex[d["colour"]], tex[d["normal"]], tex[d["roughness"]], tex[d["grunge"]], packed=False)
+    scan = build_surface("M_BenchScan", tex[d["colour"]], tex[d["normal"]], tex[d["roughness"]], tex[d["grunge"]], packed=False, scan=True, d_ao=tex[d["roughness"]])
     glass = build_glass("M_BenchGlass")
     made = {"M_BenchGlass": glass}
     for name, i in spec["instances"].items():
         if i["parent"] == "glass":
             made[name] = instance(name, glass, scalars=i.get("scalars"), vectors=i.get("vectors"))
+            continue
+        if i["parent"] == "scan":
+            t = {"BaseColor": tex[i["colour"]], "Normal": tex[i["normal"]], "Roughness": tex[i["roughness"]], "AO": tex[i["ao"]], "Grunge": tex[d["grunge"]]}
+            made[name] = instance(name, scan, t, i.get("scalars"), i.get("vectors"))
             continue
         packed = "orm" in i
         t = {"BaseColor": tex[i["colour"]], "Normal": tex[i["normal"]], "Grunge": tex[d["grunge"]]}
