@@ -8,7 +8,8 @@ Environment:
   CONTENTION_HANDOFF_MATS   optional content folder holding materials named M_Court_<slot> (or <prefix><slot> with
                             CONTENTION_HANDOFF_PREFIX); a slot with no such material keeps the engine default and is listed
   CONTENTION_HANDOFF_OUT    JSON report path
-A mesh that does not match its record raises HandoffError and nothing after it is imported.
+Every record and file is checked before the first import. A mesh that then does not match its record raises HandoffError: it is
+not saved, nothing after it is imported, and the meshes before it in the list stay imported.
 """
 import json
 import os
@@ -29,9 +30,15 @@ def main():
     if not re.fullmatch(r"/Game(/[A-Za-z0-9_]+)+", dest):
         raise RuntimeError(f"destination {dest!r} is not a content folder path")
     mats, prefix = os.environ.get("CONTENTION_HANDOFF_MATS"), os.environ.get("CONTENTION_HANDOFF_PREFIX", "M_Court_")
+    records = []
+    for fbx in files:                      # all inputs first: a bad record or a missing file stops the run before anything is touched
+        if not os.path.isfile(fbx):
+            raise asset_import.HandoffError(f"mesh file not found: {fbx}")
+        records.append(asset_import.read_record(os.path.splitext(fbx)[0] + ".json"))
+    if len({r["name"] for r in records}) != len(records):
+        raise asset_import.HandoffError(f"two records share a name: {[r['name'] for r in records]}")
     report = []
-    for fbx in files:
-        rec = asset_import.read_record(os.path.splitext(fbx)[0] + ".json")
+    for fbx, rec in zip(files, records):
         mesh = asset_import.import_mesh(fbx, dest, rec)
         unbound = []
         if mats:
@@ -43,7 +50,7 @@ def main():
                     unbound.append(slot)
             eal.save_loaded_asset(mesh)
         report.append(dict(asset_import.describe(mesh), record=rec["name"], state=rec.get("state"), unbound_slots=unbound))
-    with open(os.environ["CONTENTION_HANDOFF_OUT"], "w") as f:
+    with open(os.environ["CONTENTION_HANDOFF_OUT"], "w", encoding="utf-8") as f:
         json.dump(report, f, indent=1)
     unreal.log(f"CONTENTION handoff import: {[r['asset'] for r in report]}")
 

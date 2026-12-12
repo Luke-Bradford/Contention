@@ -47,19 +47,28 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
                      normal_import_method=unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS,
                      vertex_color_import_option=unreal.VertexColorImportOption.REPLACE if vertex_colours else unreal.VertexColorImportOption.IGNORE).items():
         sm.set_editor_property(k, v)
+    path = f"{folder}/{name}"
+    existed = eal.does_asset_exist(path)
     task = unreal.AssetImportTask()
-    for k, v in dict(filename=fbx_path, destination_path=folder, destination_name=name, automated=True, replace_existing=True, save=True, options=ui).items():
+    for k, v in dict(filename=fbx_path, destination_path=folder, destination_name=name, automated=True, replace_existing=True, save=False, options=ui).items():
         task.set_editor_property(k, v)
     assets.import_asset_tasks([task])
-    mesh = unreal.load_asset(f"{folder}/{name}")
+    mesh = unreal.load_asset(path)
     if mesh is None:
         raise HandoffError(f"{name}: import of {fbx_path} produced no mesh")
+    if record:
+        # checked before anything is saved: a refused mesh never reaches the disk. A refused new asset is removed from the session
+        # too; a refused replacement leaves the saved asset as it was (only the unsaved in-memory copy changed).
+        try:
+            check_against_record(mesh, record)
+        except HandoffError as e:
+            if not existed:
+                eal.delete_loaded_asset(mesh)
+            raise HandoffError(f"{e}; not saved" + ("" if not existed else f" (the saved {path} is unchanged)")) from e
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = bool(nanite)
     mesh.set_editor_property("nanite_settings", ns)
     eal.save_loaded_asset(mesh)
-    if record:
-        check_against_record(mesh, record)
     return mesh
 
 

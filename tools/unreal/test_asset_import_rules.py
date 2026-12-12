@@ -36,7 +36,6 @@ class Record(unittest.TestCase):
                 json.dump(REC, f)
             self.assertEqual(R.read_record(p)["name"], "SM_OpeningTest")
 
-
     def test_the_pair_form_of_bounds_is_the_same_as_the_two_keys(self):
         rec = R.check_record(dict(REC, bounds=[[-3.7, -0.14, 0.0], [3.7, 0.21, 7.5]]))
         self.assertEqual(rec["bounds_min_m"], [-3.7, -0.14, 0.0])

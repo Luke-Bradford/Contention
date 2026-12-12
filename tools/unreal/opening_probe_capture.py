@@ -17,6 +17,7 @@ import ue_mcp
 APP = "EditorToolset.EditorAppToolset"
 MI = "editor_toolset.toolsets.material_instance.MaterialInstanceTools"
 PROOF = "/Game/Bench/Proof"
+WHITE_MIN, DARK_MAX = 0.85, 0.35      # mean of a 3 x 3 patch, 0..1: a hit pane is emissive white, a miss is black; anything between is not a reading
 NO_OVERLAY = {"gridSpacing": 0, "gridExtent": 0, "gridHeight": 0, "maxLabelDistance": 0, "classFilter": {"refPath": "/Script/Engine.Actor"}, "maxLabels": 0}
 
 
@@ -69,19 +70,21 @@ def main():
                 x, y = sc.get("x", sc.get("X")), sc.get("y", sc.get("Y"))
                 px, py = int(round(x * (img.width - 1))), int(round(y * (img.height - 1)))
                 lum = sum(sum(img.getpixel((min(max(px + dx, 0), img.width - 1), min(max(py + dy, 0), img.height - 1)))) for dx in (-1, 0, 1) for dy in (-1, 0, 1)) / (27 * 255.0)
-                lit, want = lum > 0.6, probe == w["id"]
+                lit = True if lum >= WHITE_MIN else False if lum <= DARK_MAX else None      # None: neither white nor dark (occluded, off the pane)
+                want = probe == w["id"]
                 rows.append({"actor": p["label"], "channel": p["channel"], "yaw": yaw, "window": w["id"], "probe": probe, "lum": round(lum, 3), "lit": lit, "want": want})
-                if lit != want:
+                if lit is not want:
                     failures.append(rows[-1])
-    with open(os.path.join(out, "probe_results.json"), "w") as f:
+    with open(os.path.join(out, "probe_results.json"), "w", encoding="utf-8") as f:
         json.dump({"rows": rows, "failures": failures}, f, indent=1)
     for ch in ("UV", "VC"):
         n = [r for r in rows if r["channel"] == ch]
         bad = [r for r in failures if r["channel"] == ch]
-        hits = sum(1 for r in n if r["want"] and r["lit"])
+        hits = sum(1 for r in n if r["want"] and r["lit"] is True)
         print(f"{ch}: {len(n)} pane readings, {hits} of {sum(1 for r in n if r['want'])} expected hits lit, {len(bad)} wrong")
     for r in failures[:12]:
         print("  wrong:", r)
+    sys.exit(1 if failures else 0)
 
 
 if __name__ == "__main__":

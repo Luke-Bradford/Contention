@@ -2,10 +2,12 @@
 # python ue_mcp.py list | describe <toolset> | call <toolset> <tool> '<json args>' [--save out.png]
 import base64
 import json
+import os
 import sys
 import urllib.request
 
 URL = "http://127.0.0.1:8000/mcp"
+TIMEOUT_S = float(os.environ.get("UE_MCP_TIMEOUT", "600"))     # a readiness check sets a few seconds; an import may take minutes
 _session = None
 _id = 0
 
@@ -18,18 +20,19 @@ def _post(payload, expect_reply=True):
     if _session:
         req.add_header("Mcp-Session-Id", _session)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # never through a proxy
-    with opener.open(req, timeout=600) as r:
+    with opener.open(req, timeout=TIMEOUT_S) as r:
         _session = r.headers.get("Mcp-Session-Id") or _session
         body = r.read().decode("utf-8", "replace")
         ctype = r.headers.get("Content-Type", "")
     if not expect_reply or not body.strip():
         return None
     if "text/event-stream" in ctype:
-        last = None
-        for line in body.splitlines():
-            if line.startswith("data:"):
-                last = json.loads(line[5:].strip())
-        return last
+        # a stream may carry progress notifications before or after the reply: take the message that answers this request
+        messages = [json.loads(line[5:].strip()) for line in body.splitlines() if line.startswith("data:") and line[5:].strip()]
+        for m in messages:
+            if isinstance(m, dict) and m.get("id") == payload.get("id") and ("result" in m or "error" in m):
+                return m
+        return None
     return json.loads(body)
 
 
@@ -72,6 +75,7 @@ def show(result, save=None):
                 print(text)
     if result.get("isError"):
         print("[tool reported an error]")
+    return not result.get("isError")
 
 
 if __name__ == "__main__":
@@ -84,11 +88,15 @@ if __name__ == "__main__":
     connect()
     if args[0] == "tools":
         print(json.dumps(rpc("tools/list"), indent=1)[:6000])
+        ok = True
     elif args[0] == "list":
-        show(tool("list_toolsets", {}))
+        ok = show(tool("list_toolsets", {}))
     elif args[0] == "describe":
-        show(tool("describe_toolset", json.loads(args[1]) if args[1].startswith("{") else {"toolset_name": args[1]}))
+        ok = show(tool("describe_toolset", json.loads(args[1]) if args[1].startswith("{") else {"toolset_name": args[1]}))
     elif args[0] == "call":
-        show(tool("call_tool", json.loads(args[1])), save)
+        ok = show(tool("call_tool", json.loads(args[1])), save)
     elif args[0] == "raw":
-        show(tool(args[1], json.loads(args[2]) if len(args) > 2 else {}), save)
+        ok = show(tool(args[1], json.loads(args[2]) if len(args) > 2 else {}), save)
+    else:
+        sys.exit(f"unknown command {args[0]!r}")
+    sys.exit(0 if ok else 1)

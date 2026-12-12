@@ -9,6 +9,7 @@ A record is the JSON the art side writes beside each FBX (docs/art/claude-brief.
 Blender (x, y, z) metres become Unreal (x, -y, z) * 100 with the export settings in the brief.
 """
 import json
+import math
 import re
 
 SIZE_TOLERANCE_CM = 1.0
@@ -37,7 +38,7 @@ def check_record(rec, source="record"):
             raise HandoffError(f"{name}: 'bounds' must be [min, max] and replaces bounds_min_m / bounds_max_m")
         rec = dict({k: v for k, v in rec.items() if k != "bounds"}, bounds_min_m=pair[0], bounds_max_m=pair[1])   # one form from here on
     for key in ("size", "bounds_min_m", "bounds_max_m"):
-        if key in rec and not (isinstance(rec[key], list) and len(rec[key]) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf") for v in rec[key])):
+        if key in rec and not (isinstance(rec[key], list) and len(rec[key]) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in rec[key])):
             raise HandoffError(f"{name}: '{key}' must be three finite numbers")
     if any(v <= 0 for v in rec["size"]):
         raise HandoffError(f"{name}: size must be positive")
