@@ -51,19 +51,27 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
     if record:
         # checked in a scratch folder first: a refused mesh never replaces the real asset, on disk or in this session
         scratch = _import_once(fbx_path, SCRATCH, name, ui)
+        refused = None
         try:
             check_against_record(scratch, record)
         except HandoffError as e:
-            raise HandoffError(f"{e}; not imported") from e
-        finally:
-            eal.delete_loaded_asset(scratch)
+            refused = e
+        if not eal.delete_loaded_asset(scratch):      # reported, never allowed to hide the refusal
+            unreal.log_warning(f"CONTENTION import: could not delete the scratch copy {SCRATCH}/{name}")
+        if refused:
+            raise HandoffError(f"{refused}; not imported") from refused
     mesh = _import_once(fbx_path, folder, name, ui)
+    if record:
+        # the same file again, checked before the save: a mismatch here means the importer is not deterministic; the unsaved copy
+        # is in this session only, so the run must stop without saving anything (the caller's commandlet exits non-zero)
+        try:
+            check_against_record(mesh, record)
+        except HandoffError as e:
+            raise HandoffError(f"{e}; the second import differed from the checked one: NOT saved, do not save this session") from e
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = bool(nanite)
     mesh.set_editor_property("nanite_settings", ns)
     eal.save_loaded_asset(mesh)
-    if record:
-        check_against_record(mesh, record)        # the same file again: a mismatch now would mean the importer is not deterministic
     return mesh
 
 
