@@ -199,6 +199,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingMatchEvents.Reset();
 	PendingCollapseNews.Reset();
 	PendingGarrisonNews.Reset();
+	OrderDrops.Reset();
 	BrokenExits.Reset();
 	PointsCaptured = 0;
 	PointsNeutralised = 0;
@@ -385,6 +386,19 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 				break;
 			}
+			// A refused order for an own squad (orders.md 1): the HUD flashes it at the leader (#123).
+			case simcore::CombatEventType::OrderDropped:
+				if (E.squad < Sim->squads().size() && Sim->squads()[E.squad].owner == GetLocalPlayer())
+				{
+					UE_LOG(LogContention, Display, TEXT("Orders: squad %u's order (type %d) was dropped (tick %u)"), E.squad,
+						static_cast<int32>(E.order), Stepped);
+					if (OrderDrops.Num() >= MaxPendingMatchEvents)
+					{
+						OrderDrops.RemoveAt(0); // bounded like the match events
+					}
+					OrderDrops.Add({E.squad, Stepped});
+				}
+				break;
 			// Scenery damage (destruction.md 13): the views read the states, so these lines only let a run's log say
 			// which prop or tree a fight changed (#651).
 			case simcore::CombatEventType::PropDamaged:
