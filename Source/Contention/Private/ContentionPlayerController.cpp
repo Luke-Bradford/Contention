@@ -409,6 +409,7 @@ bool AContentionPlayerController::HandleHudClick(const FContentionHudHit& Hit, b
 		if (Hit.Jump)
 		{
 			LookAtSim(*Hit.Jump); // hud.md 9.2: the point fixed when the toast was made
+			UE_LOG(LogContention, Display, TEXT("Toast clicked: camera to (%.0f, %.0f)"), Hit.Jump->X, Hit.Jump->Y);
 		}
 		return true;
 	case EKind::Button:
