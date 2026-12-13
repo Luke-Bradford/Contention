@@ -574,28 +574,35 @@ bool FContentionHudVehicleDamageTest::RunTest(const FString&)
 	TestFalse(TEXT("our crew lost: enemy colour"), Lost->bGoodForUs);
 	TestTrue(TEXT("their crew lost: own colour"), CrewLostToast(TEXT("Enemy IFV"), 0, false)->bGoodForUs);
 
-	// The feed: newest on top, at most MaxLines, and a repeated text is one line with a fresh timer.
-	TArray<FFeedLine> Feed;
-	PushFeedLine(Feed, {TEXT("Ardent 2: Crew shaken"), FLinearColor::Red, 1.f}, 4);
-	PushFeedLine(Feed, {TEXT("Enemy tank: Knocked out"), FLinearColor::Blue, 2.f}, 4);
-	TestEqual(TEXT("two lines"), Feed.Num(), 2);
-	TestEqual(TEXT("newest on top"), Feed[0].Text, FString(TEXT("Enemy tank: Knocked out")));
-	PushFeedLine(Feed, {TEXT("Ardent 2: Crew shaken"), FLinearColor::Red, 7.f}, 4);
-	TestEqual(TEXT("the same text again: still two lines"), Feed.Num(), 2);
-	TestEqual(TEXT("... moved to the top"), Feed[0].Text, FString(TEXT("Ardent 2: Crew shaken")));
-	TestEqual(TEXT("... with the new time"), Feed[0].BornSeconds, 7.f);
+	// The feed: newest on top, at most MaxLines, and a repeated text is one line with a fresh timer (more in
+	// Contention.Toasts.Feed, T-HUD-8).
+	FToastFeed Feed;
+	auto Line = [](const TCHAR* Text, float Born) {
+		FFeedLine L;
+		L.Text = Text;
+		L.BornSeconds = Born;
+		return L;
+	};
+	Feed.Push(Line(TEXT("Ardent 2: Crew shaken"), 1.f), 4, 10.f);
+	Feed.Push(Line(TEXT("Enemy tank: Knocked out"), 2.f), 4, 10.f);
+	TestEqual(TEXT("two lines"), Feed.Lines().Num(), 2);
+	TestEqual(TEXT("newest on top"), Feed.Lines()[0].Text, FString(TEXT("Enemy tank: Knocked out")));
+	Feed.Push(Line(TEXT("Ardent 2: Crew shaken"), 7.f), 4, 10.f);
+	TestEqual(TEXT("the same text again: still two lines"), Feed.Lines().Num(), 2);
+	TestEqual(TEXT("... moved to the top"), Feed.Lines()[0].Text, FString(TEXT("Ardent 2: Crew shaken")));
+	TestEqual(TEXT("... with the new time"), Feed.Lines()[0].BornSeconds, 7.f);
 	for (int32 I = 0; I < 5; ++I)
 	{
-		PushFeedLine(Feed, {FString::Printf(TEXT("line %d"), I), FLinearColor::White, 8.f + I}, 4);
+		Feed.Push(Line(*FString::Printf(TEXT("line %d"), I), 8.f + I), 4, 10.f);
 	}
-	TestEqual(TEXT("a fifth pushes the oldest out"), Feed.Num(), 4);
-	TestEqual(TEXT("newest kept"), Feed[0].Text, FString(TEXT("line 4")));
-	TestEqual(TEXT("oldest kept is line 1"), Feed[3].Text, FString(TEXT("line 1")));
-	PushFeedLine(Feed, Feed[3], 4); // pushing a line of the list itself is safe
-	TestEqual(TEXT("re-pushed from the list: on top"), Feed[0].Text, FString(TEXT("line 1")));
-	TestEqual(TEXT("re-pushed from the list: still four"), Feed.Num(), 4);
-	PushFeedLine(Feed, {TEXT("last"), FLinearColor::White, 20.f}, 0);
-	TestEqual(TEXT("a limit below 1 keeps one line"), Feed.Num(), 1);
+	TestEqual(TEXT("a fifth pushes the oldest out"), Feed.Lines().Num(), 4);
+	TestEqual(TEXT("newest kept"), Feed.Lines()[0].Text, FString(TEXT("line 4")));
+	TestEqual(TEXT("oldest kept is line 1"), Feed.Lines()[3].Text, FString(TEXT("line 1")));
+	Feed.Push(Feed.Lines()[3], 4, 10.f); // pushing a line of the list itself is safe
+	TestEqual(TEXT("re-pushed from the list: on top"), Feed.Lines()[0].Text, FString(TEXT("line 1")));
+	TestEqual(TEXT("re-pushed from the list: still four"), Feed.Lines().Num(), 4);
+	Feed.Push(Line(TEXT("last"), 20.f), 0, 10.f);
+	TestEqual(TEXT("a limit below 1 keeps one line"), Feed.Lines().Num(), 1);
 
 	// Enemy vehicles are called by class, never by name (hud.md 9.2).
 	TestEqual(TEXT("mbt"), EnemyVehicleWord(simcore::UnitClass::Mbt), FString(TEXT("Enemy tank")));

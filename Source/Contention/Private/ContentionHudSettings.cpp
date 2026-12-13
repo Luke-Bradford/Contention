@@ -99,6 +99,11 @@ FString UContentionHudSettings::Validate() const
 	{
 		return TEXT("ClockRedTicks must not be negative and MaxToasts must be at least 1");
 	}
+	if (!(ToastMergeSeconds >= 0.f) || UnderFireQuietTicks < 1 || EnemyVehicleUnspottedTicks < 1)
+	{
+		return TEXT("ToastMergeSeconds must not be negative; UnderFireQuietTicks and EnemyVehicleUnspottedTicks must be "
+					"at least 1");
+	}
 
 	// Fog of war (#139).
 	if (!(GhostStartOpacity > 0.f && GhostStartOpacity <= 1.f) || !(GhostFadeOpacity >= 0.f)

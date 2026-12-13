@@ -325,17 +325,47 @@ CONTENTION_API FPointToast CapturedToast(const FString& PointName, bool bByUs);
 // PointNeutralised: "Farm lost" (it was ours) / "Ridge neutralised" (it was theirs).
 CONTENTION_API FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs);
 
-// One line of the feed (hud.md 9.2), newest first in its list.
+// One line of the feed (hud.md 9.2).
 struct FFeedLine
 {
 	FString Text;
 	FLinearColor Colour = FLinearColor::White;
-	float BornSeconds = 0.f; // real time
+	float BornSeconds = 0.f; // real time it was made, or last merged into
+	int32 Count = 1;         // how many times the same text came within the merge window: "x2", "x3"
+	// Sim metres: where a click on it, or Space while it is the newest, centres the camera. Fixed when the line is made
+	// (a merged line takes the newest one's); unset for a line with nowhere to go.
+	TOptional<FVector2f> Jump;
 };
-// A new line on top of the feed. A line with the same text already showing is replaced by it (so it moves to the top
-// with a fresh timer: a vehicle shaken again every few seconds is one line, not four); then the oldest lines past
-// MaxLines go. MaxLines below 1 keeps one line.
-CONTENTION_API void PushFeedLine(TArray<FFeedLine>& Lines, const FFeedLine& Line, int32 MaxLines);
+// The text drawn for a line: "Rifle Squad 2 under fire", then " ×2" once it has merged.
+CONTENTION_API FString FeedLineText(const FFeedLine& Line);
+
+// The toast feed (hud.md 9.2): at most MaxLines on screen, newest on top; a line lasts LifeSeconds of real time. The same
+// text again within MergeSeconds of the last time it came does not add a line: the line moves to the top with a fresh
+// timer, the newest colour and jump point, and its count goes up ("x2"). The window is kept for MergeSeconds even after
+// the line has faded, so a repeat 8 s later still merges.
+class CONTENTION_API FToastFeed
+{
+public:
+	void Reset();
+	// Line.BornSeconds is now; Line.Count is ignored (the feed counts). MaxLines below 1 keeps one line.
+	void Push(const FFeedLine& Line, int32 MaxLines, float MergeSeconds);
+	// Drop the lines older than LifeSeconds (BornSeconds + LifeSeconds <= Now).
+	void Expire(float Now, float LifeSeconds);
+	// Newest first.
+	const TArray<FFeedLine>& Lines() const { return Shown; }
+	// The newest line's jump point, if it has one (Space).
+	TOptional<FVector2f> NewestJump() const;
+
+private:
+	struct FRecent
+	{
+		FString Text;
+		float LastSeconds = 0.f;
+		int32 Count = 0;
+	};
+	TArray<FFeedLine> Shown;
+	TArray<FRecent> Recent; // each text that came within the last merge window
+};
 
 // --- Vehicle damage (#151, vehicles.md 8.5 and 8.6) ----------------------------------------------------------------
 

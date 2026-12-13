@@ -4,8 +4,10 @@
 // MatchEnded events; it decides nothing (CLAUDE.md rule 3). The formatting rules are in ContentionHudModel.h, tested on
 // their own (T-HUD-9 and Contention.Hud.Points / Banner).
 //
-// The toasts here are the point toasts and the vehicle damage lines (#151: VehicleDamaged, CrewBailed), newest on top;
-// the full feed (other events, x2 merging, Space jump) is #140, which takes these over.
+// The toast feed (hud.md 9.2, #140) is drawn here too: the point toasts, the vehicle damage lines (#151), breaches,
+// collapses and garrisons, and the feed's own news (ContentionToasts.h: under fire, broken, rallied, lost, enemy vehicle
+// spotted, enemy squad destroyed). Each line keeps a jump point; a click on it, or Space for the newest, centres the
+// camera there (AContentionPlayerController).
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
@@ -17,6 +19,7 @@
 #include "ContentionMapMesh.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionToasts.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "simcore/world.h"
@@ -163,6 +166,7 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 	}
 	TakeCollapseNews(Sim, Now);
 	TakeGarrisonNews(Sim, Now);
+	TakeToastNews(Sim, Now);
 	const simcore::VictoryConfig* V = World.victory();
 	if (!V)
 	{
@@ -193,7 +197,9 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		const FPointToast T = E.type == simcore::CombatEventType::PointCaptured
 			? CapturedToast(PointName(*V, E.point), bOurs)
 			: NeutralisedToast(PointName(*V, E.point), bOurs);
-		PushFeedLine(Toasts, {T.Text, T.bGoodForUs ? OwnColour : EnemyColour, Now}, HudSettings->MaxToasts);
+		const simcore::Vec2 C = V->points[E.point].centre;
+		PushToast(T.Text, T.bGoodForUs ? OwnColour : EnemyColour, Now,
+			FVector2f(static_cast<float>(C.x), static_cast<float>(C.y)));
 	}
 }
 
@@ -207,13 +213,12 @@ void AContentionHUD::TakeCollapseNews(UContentionSimSubsystem& Sim, float Now)
 			continue;
 		}
 		const FString Name = UTF8_TO_TCHAR(Map->buildings[News.Building].id.c_str());
-		PushFeedLine(Toasts, {ContentionBuildingHud::CollapsedText(Name), Lin(HudSettings->SuppressedColour), Now},
-			HudSettings->MaxToasts);
+		const TOptional<FVector2f> Jump = BuildingCentre(*Sim.GetSim(), News.Building);
+		PushToast(ContentionBuildingHud::CollapsedText(Name), Lin(HudSettings->SuppressedColour), Now, Jump);
 		for (const TPair<uint32, int32>& Loss : News.Lost)
 		{
 			const FString Squad = Names.IsValidIndex(static_cast<int32>(Loss.Key)) ? Names[Loss.Key].Name : FString(TEXT("Squad"));
-			PushFeedLine(Toasts, {ContentionBuildingHud::CollapseLossText(Squad, Loss.Value), Lin(HudSettings->EngageColour), Now},
-				HudSettings->MaxToasts);
+			PushToast(ContentionBuildingHud::CollapseLossText(Squad, Loss.Value), Lin(HudSettings->EngageColour), Now, Jump);
 		}
 	}
 }
@@ -229,10 +234,8 @@ void AContentionHUD::TakeGarrisonNews(UContentionSimSubsystem& Sim, float Now)
 		}
 		const FString Kind = UTF8_TO_TCHAR(Map->buildings[News.Building].kind.c_str());
 		const FString Squad = Names.IsValidIndex(static_cast<int32>(News.Squad)) ? Names[News.Squad].Name : FString(TEXT("Squad"));
-		PushFeedLine(Toasts,
-			{News.bEntered ? GarrisonEnteredText(Squad, Kind) : GarrisonLeftText(Squad, Kind),
-				News.bEntered ? White : Lin(HudSettings->SuppressedColour), Now},
-			HudSettings->MaxToasts);
+		PushToast(News.bEntered ? GarrisonEnteredText(Squad, Kind) : GarrisonLeftText(Squad, Kind),
+			News.bEntered ? White : Lin(HudSettings->SuppressedColour), Now, BuildingCentre(*Sim.GetSim(), News.Building));
 	}
 }
 
@@ -272,7 +275,8 @@ void AContentionHUD::TakeVehicleEvent(const UContentionSimSubsystem& Sim, const 
 	// Good for us in our colour, bad in the enemy's, as the point toasts; white for a spectator.
 	const int32 Own = LocalSide(World);
 	const FLinearColor Colour = Own == INDEX_NONE ? White : SideColour(World, T->bGoodForUs ? Own : 1 - Own);
-	PushFeedLine(Toasts, {T->Text, Colour, Now}, HudSettings->MaxToasts);
+	const simcore::Vec2 At = World.soldierPosition(E.target);
+	PushToast(T->Text, Colour, Now, FVector2f(static_cast<float>(At.x), static_cast<float>(At.y)));
 }
 
 void AContentionHUD::TakeBreachEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& E, float Now)
@@ -294,7 +298,65 @@ void AContentionHUD::TakeBreachEvent(const UContentionSimSubsystem& Sim, const s
 	const FPointToast T = ContentionBreach::BreachToast(Who, bOurs);
 	const int32 Own = LocalSide(World);
 	const FLinearColor Colour = Own == INDEX_NONE ? White : SideColour(World, T.bGoodForUs ? Own : 1 - Own);
-	PushFeedLine(Toasts, {T.Text, Colour, Now}, HudSettings->MaxToasts);
+	const simcore::Vec2 At = simcore::GameplayGrid::cellCentre(static_cast<uint32>(E.cell.x), static_cast<uint32>(E.cell.y));
+	PushToast(T.Text, Colour, Now, FVector2f(static_cast<float>(At.x), static_cast<float>(At.y)));
+}
+
+void AContentionHUD::TakeToastNews(UContentionSimSubsystem& Sim, float Now)
+{
+	using namespace ContentionToasts;
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	// "Own colour" (hud.md 9.2) is the local player's faction colour, with or without a victory block.
+	const FLinearColor OwnColour = PlayerColours.IsValidIndex(Local) ? PlayerColours[Local] : White;
+	const FLinearColor Yellow = Lin(HudSettings->SuppressedColour);
+	const FLinearColor Red = Lin(HudSettings->BrokenColour);
+	for (const FNews& N : Sim.ConsumeToastNews())
+	{
+		const FString Squad = Names.IsValidIndex(static_cast<int32>(N.Squad)) ? Names[N.Squad].Name : FString(TEXT("Squad"));
+		FString Word = TEXT("unit");
+		if (N.Soldier < World.soldierCount() && Data && World.soldierUnitType(N.Soldier) < Data->units.size())
+		{
+			const simcore::UnitDef& Unit = Data->units[World.soldierUnitType(N.Soldier)];
+			Word = EnemyWord(Unit.unitClass, Unit.role);
+		}
+		switch (N.Kind)
+		{
+		case ENews::UnderFire: PushToast(UnderFireText(Squad), Yellow, Now, N.Where); break;
+		case ENews::Broken: PushToast(BrokenText(Squad), Red, Now, N.Where); break;
+		case ENews::Rallied: PushToast(RalliedText(Squad), White, Now, N.Where); break;
+		case ENews::SquadLost: PushToast(LostText(Squad), Red, Now, N.Where); break;
+		case ENews::EnemySpotted: PushToast(EnemySpottedText(Word), Yellow, Now, N.Where); break;
+		case ENews::EnemyDestroyed: PushToast(EnemyDestroyedText(Word), OwnColour, Now, N.Where); break;
+		}
+	}
+}
+
+void AContentionHUD::PushToast(const FString& Text, const FLinearColor& Colour, float Now, TOptional<FVector2f> Jump)
+{
+	FFeedLine Line;
+	Line.Text = Text;
+	Line.Colour = Colour;
+	Line.BornSeconds = Now;
+	Line.Jump = Jump;
+	Toasts.Push(Line, HudSettings->MaxToasts, HudSettings->ToastMergeSeconds);
+}
+
+TOptional<FVector2f> AContentionHUD::BuildingCentre(const simcore::World& World, uint32 Building) const
+{
+	if (Building >= World.buildingCount() || World.buildingInfo(Building).cells.empty())
+	{
+		return {};
+	}
+	FVector2f Sum = FVector2f::ZeroVector;
+	const std::vector<simcore::CellXY>& Cells = World.buildingInfo(Building).cells;
+	for (const simcore::CellXY& C : Cells)
+	{
+		const simcore::Vec2 P = simcore::GameplayGrid::cellCentre(static_cast<uint32>(C.x), static_cast<uint32>(C.y));
+		Sum += FVector2f(static_cast<float>(P.x), static_cast<float>(P.y));
+	}
+	return Sum / static_cast<float>(Cells.size());
 }
 
 void AContentionHUD::DrawPointMarkers(const UContentionSimSubsystem& Sim)
@@ -520,22 +582,27 @@ void AContentionHUD::DrawTopBar(const simcore::World& World)
 
 void AContentionHUD::DrawToasts()
 {
-	// hud.md 9.2 (point toasts and vehicle damage lines; #140 builds the rest of the feed): left edge, under the top
-	// bar, newest on top; each lasts ToastSeconds of real time, fading over the last ToastFadeSeconds.
+	// hud.md 9.2: left edge, under the top bar, newest on top; each lasts ToastSeconds of real time, fading over the
+	// last ToastFadeSeconds. A click on a line centres the camera on its jump point (the controller reads the hit).
 	const float Now = GetWorld()->GetRealTimeSeconds();
-	Toasts.RemoveAll([this, Now](const FFeedLine& T) { return Now - T.BornSeconds >= HudSettings->ToastSeconds; });
+	Toasts.Expire(Now, HudSettings->ToastSeconds);
 	const FVector2D Size(Px(HudSettings->ToastPixels.X), Px(HudSettings->ToastPixels.Y));
 	float Y = Px(HudSettings->ToastTopPixels);
-	for (const FFeedLine& T : Toasts)
+	for (const FFeedLine& T : Toasts.Lines())
 	{
 		const float Left = HudSettings->ToastSeconds - (Now - T.BornSeconds);
 		const float Alpha = HudSettings->ToastFadeSeconds > 0.f ? FMath::Clamp(Left / HudSettings->ToastFadeSeconds, 0.f, 1.f) : 1.f;
 		const float X = Px(HudSettings->MarginPixels);
 		DrawRect(WithAlpha(Lin(HudSettings->PanelColour), Alpha), X, Y, Size.X, Size.Y);
 		DrawRect(WithAlpha(T.Colour, Alpha), X, Y, Px(4.f), Size.Y); // a stripe in the toast's colour
-		const FVector2D TextSize = TextSizePx(T.Text, HudSettings->NamePixels);
-		DrawTextPx(T.Text, X + Px(PadPixels) + Px(4.f), Y + (Size.Y - TextSize.Y) * 0.5f, HudSettings->NamePixels,
+		const FString Text = FeedLineText(T);
+		const FVector2D TextSize = TextSizePx(Text, HudSettings->NamePixels);
+		DrawTextPx(Text, X + Px(PadPixels) + Px(4.f), Y + (Size.Y - TextSize.Y) * 0.5f, HudSettings->NamePixels,
 			WithAlpha(White, Alpha));
+		FContentionHudHit Hit;
+		Hit.Kind = FContentionHudHit::EKind::Toast;
+		Hit.Jump = T.Jump;
+		Hits.Add({FBox2D(FVector2D(X, Y), FVector2D(X + Size.X, Y + Size.Y)), Hit});
 		Y += Size.Y + Px(4.f);
 	}
 }

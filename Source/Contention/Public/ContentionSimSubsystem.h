@@ -5,6 +5,7 @@
 #include "ContentionBuildingHud.h"
 #include "ContentionFog.h"
 #include "ContentionOverlay.h"
+#include "ContentionToasts.h"
 #include "Templates/UniquePtr.h"
 #include "simcore/data.h"
 #include "simcore/map.h"
@@ -92,6 +93,9 @@ public:
 	// Garrison news (buildings.md 13) stepped since the last call, in order: an own squad all inside, an own squad out after
 	// breaking. One reader: the HUD's feed.
 	TArray<ContentionBuildingHud::FGarrisonNews> ConsumeGarrisonNews();
+	// The toast feed's own news (#140, hud.md 9.2, ContentionToasts.h) stepped since the last call, in order: own squads
+	// under fire, broken, rallied, lost; enemy vehicles spotted; enemy squads destroyed in sight. One reader: the HUD.
+	TArray<ContentionToasts::FNews> ConsumeToastNews();
 	// An own squad's order that a rule refused (OrderDropped, orders.md 1, #123): the squad and the sim tick it was
 	// stepped on. Presentation memory for the HUD's red flash at the leader; the sim never reads it.
 	struct FOrderDrop
@@ -136,6 +140,8 @@ private:
 	// PrevPositions says where each man stood. A collapse kill is a Kill of an own man with no Hit on him in the same
 	// step, standing in the building that fell.
 	void TakeCollapseNews(const TArray<uint8>& OwnGarrisonBefore);
+	// After a step: the toast feed's own news (ContentionToasts::FNewsTracker), logged and queued for the HUD.
+	void TakeToastNews(simcore::PlayerId Local, simcore::Tick Stepped);
 	void NoteBrokenExits(simcore::PlayerId Local);
 	void PruneBrokenExits();
 	static constexpr int32 MaxPendingMatchEvents = 64;
@@ -155,6 +161,9 @@ private:
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
 	TArray<ContentionBuildingHud::FGarrisonNews> PendingGarrisonNews;
+	TArray<ContentionToasts::FNews> PendingToastNews;
+	ContentionToasts::FNewsTracker ToastNews;
+	TArray<ContentionToasts::FNews> StepNews; // scratch for one step
 	TArray<FOrderDrop> OrderDrops;
 	TSet<uint32> BrokenExits; // own squads seen leaving a building while broken, until their GarrisonExited
 	FString BattleMap;      // what StartBattle last started, for RestartBattle

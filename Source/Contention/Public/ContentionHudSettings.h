@@ -129,12 +129,18 @@ public:
 	// A bleeding side's ticket bar brightens for this long each time it loses tickets (real seconds).
 	UPROPERTY(Config, EditAnywhere, Category = "Top bar") float BleedPulseSeconds = 0.f;
 
-	// Point toasts (hud.md 9.2; the full feed is #140): left edge, under the top bar, newest on top.
+	// The toast feed (hud.md 9.2, #140): left edge, under the top bar, newest on top, MaxToasts at most; each lasts
+	// ToastSeconds of real time, fading over the last ToastFadeSeconds; the same text again within ToastMergeSeconds is
+	// one line ("x2"). An own squad is "under fire" on its first Shot or the first after UnderFireQuietTicks sim steps
+	// without one; an enemy vehicle is "spotted" the first time or after EnemyVehicleUnspottedTicks steps unspotted.
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") FVector2D ToastPixels = FVector2D::ZeroVector;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastTopPixels = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") int32 MaxToasts = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastSeconds = 0.f;
 	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastFadeSeconds = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") float ToastMergeSeconds = 0.f;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") int32 UnderFireQuietTicks = 0;
+	UPROPERTY(Config, EditAnywhere, Category = "Toasts") int32 EnemyVehicleUnspottedTicks = 0;
 
 	// Fog of war (hud.md 8, #139). Ghosts: an enemy squad's last known position, at GhostStartOpacity when just lost,
 	// fading by GhostFadeOpacity over GhostFadeTicks sim steps, gone at GhostLifeTicks. A right click within

@@ -28,11 +28,13 @@ struct FContentionHudHit
 		Button,      // an order bar button: Button
 		Panel,       // the panel or bar background: swallows the click, does nothing
 		PointChip,   // a capture point's chip on the top bar (#129): Point has the point
+		Toast,       // a line of the toast feed (#140): Jump has where it centres the camera, if anywhere
 	};
 	EKind Kind = EKind::None;
 	TArray<uint32> Squads;
 	ContentionHud::EOrderButton Button = ContentionHud::EOrderButton::Count;
 	uint32 Point = 0;
+	TOptional<FVector2f> Jump; // sim metres
 };
 
 // Screen overlay for selection and orders (#11): a ring at the feet of every selected soldier, a line from each
@@ -63,6 +65,8 @@ public:
 	// The enemy squad whose ghost (hud.md 8.2) was drawn within GhostPickPixels of this pixel on the last frame (the
 	// nearest), or INDEX_NONE.
 	int32 PickGhost(FVector2D Pixel) const;
+	// The newest toast's jump point (hud.md 9.2: Space), if a toast is showing and it has one.
+	TOptional<FVector2f> NewestToastJump() const { return Toasts.NewestJump(); }
 
 private:
 	// A ground ring around Where (world, cm), seen in perspective: RadiusPixels wide on screen, at least MinRadiusCm.
@@ -139,6 +143,13 @@ private:
 	void DrawPointMarkers(const UContentionSimSubsystem& Sim);
 	void DrawTopBar(const simcore::World& World);
 	void DrawToasts();
+	// The feed's own news (#140, ContentionToasts.h): own squads under fire, broken, rallied, lost; enemy vehicles
+	// spotted; enemy squads destroyed in sight. Worded here (squad names, enemy class words) and pushed with their jump.
+	void TakeToastNews(UContentionSimSubsystem& Sim, float Now);
+	// One line on the feed with the shipped limits (MaxToasts, ToastMergeSeconds).
+	void PushToast(const FString& Text, const FLinearColor& Colour, float Now, TOptional<FVector2f> Jump);
+	// The centre of a building's cells (sim metres), the jump point of its toasts; unset for a bad index.
+	TOptional<FVector2f> BuildingCentre(const simcore::World& World, uint32 Building) const;
 	// The feed lines of a VehicleDamaged or CrewBailed event (#151): own vehicles by name, enemy ones by class and
 	// only while the local side sees them.
 	void TakeVehicleEvent(const UContentionSimSubsystem& Sim, const simcore::CombatEvent& Event, float Now);
@@ -169,7 +180,7 @@ private:
 	bool IsContestedFlashOn() const;
 
 	int32 VictoryBattle = 0;     // battle serial the toasts and pulses below belong to
-	TArray<ContentionHud::FFeedLine> Toasts; // newest first (ContentionHud::PushFeedLine)
+	ContentionHud::FToastFeed Toasts;
 	uint32 SeenTickets[2] = {0, 0};
 	float PulseUntil[2] = {0.f, 0.f}; // real time a side's ticket bar stops pulsing
 

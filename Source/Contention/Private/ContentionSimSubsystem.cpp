@@ -2,6 +2,7 @@
 
 #include "Contention.h"
 #include "ContentionBattleView.h"
+#include "ContentionHudSettings.h"
 #include "ContentionMapView.h"
 #include "ContentionOrderSettings.h"
 #include "Engine/World.h"
@@ -199,6 +200,8 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	PendingMatchEvents.Reset();
 	PendingCollapseNews.Reset();
 	PendingGarrisonNews.Reset();
+	PendingToastNews.Reset();
+	ToastNews.Reset();
 	OrderDrops.Reset();
 	BrokenExits.Reset();
 	PointsCaptured = 0;
@@ -290,6 +293,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		}
 		TakeCollapseNews(OwnGarrisonBefore);
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
+		TakeToastNews(Local, Stepped);
 		while (PendingEventTicks.Num() < PendingEvents.Num())
 		{
 			PendingEventTicks.Add(Stepped);
@@ -343,7 +347,7 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				AddMatchEvent(E);
 				break;
 			}
-			// Transport (transport.md 11): logged until the toast feed (#140) shows PassengersHit.
+			// Transport (transport.md 11): logged only (PassengersHit is not one of hud.md 9.2's toasts).
 			case simcore::CombatEventType::Mounted:
 				UE_LOG(LogContention, Display, TEXT("Transport: squad %u is aboard carrier %u (tick %u)"), E.squad,
 					E.carrier, Stepped);
@@ -519,6 +523,38 @@ TArray<ContentionBuildingHud::FGarrisonNews> UContentionSimSubsystem::ConsumeGar
 {
 	TArray<ContentionBuildingHud::FGarrisonNews> Out = MoveTemp(PendingGarrisonNews);
 	PendingGarrisonNews.Reset();
+	return Out;
+}
+
+void UContentionSimSubsystem::TakeToastNews(simcore::PlayerId Local, simcore::Tick Stepped)
+{
+	const UContentionHudSettings* Hud = GetDefault<UContentionHudSettings>();
+	const ContentionToasts::FNewsRules Rules{static_cast<uint32>(FMath::Max(1, Hud->UnderFireQuietTicks)),
+		static_cast<uint32>(FMath::Max(1, Hud->EnemyVehicleUnspottedTicks))};
+	StepNews.Reset();
+	ToastNews.AfterStep(*Sim, Local, Fog,
+		TConstArrayView<simcore::CombatEvent>(Sim->events().data(), static_cast<int32>(Sim->events().size())), Stepped, Rules,
+		StepNews);
+	static const TCHAR* const KindNames[] = {TEXT("under fire"), TEXT("broken"), TEXT("rallied"), TEXT("squad lost"),
+		TEXT("enemy vehicle spotted"), TEXT("enemy squad destroyed")};
+	static_assert(UE_ARRAY_COUNT(KindNames) == static_cast<int32>(ContentionToasts::ENews::EnemyDestroyed) + 1);
+	for (const ContentionToasts::FNews& N : StepNews)
+	{
+		// One line per piece of news, so a run's log says what the feed showed (#140).
+		UE_LOG(LogContention, Display, TEXT("Toast: %s, squad %u, soldier %u, at (%.0f, %.0f) (tick %u)"),
+			KindNames[static_cast<int32>(N.Kind)], N.Squad, N.Soldier, N.Where.X, N.Where.Y, Stepped);
+		if (PendingToastNews.Num() >= MaxPendingMatchEvents)
+		{
+			PendingToastNews.RemoveAt(0); // bounded like the match events
+		}
+		PendingToastNews.Add(N);
+	}
+}
+
+TArray<ContentionToasts::FNews> UContentionSimSubsystem::ConsumeToastNews()
+{
+	TArray<ContentionToasts::FNews> Out = MoveTemp(PendingToastNews);
+	PendingToastNews.Reset();
 	return Out;
 }
 

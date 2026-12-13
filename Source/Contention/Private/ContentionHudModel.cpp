@@ -636,17 +636,50 @@ FPointToast NeutralisedToast(const FString& PointName, bool bWasOurs)
 					: FPointToast{PointName + TEXT(" neutralised"), true};
 }
 
-void PushFeedLine(TArray<FFeedLine>& Lines, const FFeedLine& Line, int32 MaxLines)
+FString FeedLineText(const FFeedLine& Line)
 {
-	const FString Text = Line.Text; // a copy: Line may be an element of Lines
-	const FFeedLine New = Line;
-	Lines.RemoveAll([&Text](const FFeedLine& L) { return L.Text == Text; });
-	Lines.Insert(New, 0);
-	const int32 Keep = FMath::Max(1, MaxLines);
-	if (Lines.Num() > Keep)
+	return Line.Count > 1 ? FString::Printf(TEXT("%s \u00D7%d"), *Line.Text, Line.Count) : Line.Text;
+}
+
+void FToastFeed::Reset()
+{
+	Shown.Reset();
+	Recent.Reset();
+}
+
+void FToastFeed::Push(const FFeedLine& Line, int32 MaxLines, float MergeSeconds)
+{
+	FFeedLine New = Line; // a copy: Line may be an element of Shown
+	const float Now = New.BornSeconds;
+	Recent.RemoveAll([Now, MergeSeconds](const FRecent& R) { return Now - R.LastSeconds >= MergeSeconds; });
+	FRecent* Seen = Recent.FindByPredicate([&New](const FRecent& R) { return R.Text == New.Text; });
+	if (Seen)
 	{
-		Lines.SetNum(Keep); // the oldest go
+		++Seen->Count;
+		Seen->LastSeconds = Now;
 	}
+	else
+	{
+		Seen = &Recent.Add_GetRef({New.Text, Now, 1});
+	}
+	New.Count = Seen->Count;
+	Shown.RemoveAll([&New](const FFeedLine& L) { return L.Text == New.Text; });
+	Shown.Insert(MoveTemp(New), 0);
+	const int32 Keep = FMath::Max(1, MaxLines);
+	if (Shown.Num() > Keep)
+	{
+		Shown.SetNum(Keep); // the oldest go
+	}
+}
+
+void FToastFeed::Expire(float Now, float LifeSeconds)
+{
+	Shown.RemoveAll([Now, LifeSeconds](const FFeedLine& L) { return Now - L.BornSeconds >= LifeSeconds; });
+}
+
+TOptional<FVector2f> FToastFeed::NewestJump() const
+{
+	return Shown.IsEmpty() ? TOptional<FVector2f>() : Shown[0].Jump;
 }
 
 int32 ShakenTicksLeft(uint32 Now, uint32 Until)
