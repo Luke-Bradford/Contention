@@ -61,6 +61,8 @@ public:
 	// "Under fire" brackets: a Shot at a member within this many sim steps.
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 UnderFireTicks = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") float BrokenFlashHz = 0.f;
+	// A refused order (OrderDropped, #123) flashes red at the squad's leader for this many sim steps; required.
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 OrderDroppedFlashTicks = 0;
 
 	// Strategic zoom (campaign-battles.md 11, #330): at or above this camera height every squad is drawn as a symbol (own
 	// rectangle, hostile diamond; the men left as a number) and symbols of one side and type closer than

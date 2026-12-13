@@ -430,7 +430,7 @@ bool IsButtonAvailable(EOrderButton Button)
 		return true; // arm the pace for the next right click on ground (#122)
 	case EOrderButton::Face:
 	case EOrderButton::FallBack:
-		return false; // TODO(#120): Face and Fall back orders
+		return true; // #123
 	case EOrderButton::FireAtWill:
 	case EOrderButton::ReturnFire:
 	case EOrderButton::HoldFire:
