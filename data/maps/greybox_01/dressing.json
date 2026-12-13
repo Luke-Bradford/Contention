@@ -1844,6 +1844,127 @@
    ]
   },
   {
+   "id": "copses",
+   "what": "Copses and field-corner woods (#811): the woods' mix, smaller; cover on the open approaches, ruled as forest.",
+   "where": {
+    "terrain_ids": [
+     "copse_sw",
+     "copse_se_s",
+     "copse_e",
+     "copse_s_road_w",
+     "copse_s_road_e",
+     "copse_se_n",
+     "copse_n_road",
+     "copse_n_road_w",
+     "copse_ridge"
+    ]
+   },
+   "items": [
+    {
+     "asset": "tree_pine",
+     "per_ha": 180,
+     "band_m": [
+      6,
+      null
+     ],
+     "rule": "clumped in groups of 5-15; none within 6 m of the edge"
+    },
+    {
+     "asset": "tree_birch",
+     "per_ha": 110,
+     "rule": "favours the edge band and gaps"
+    },
+    {
+     "asset": "tree_oak",
+     "per_ha": 60,
+     "rule": "scattered singles, larger crowns"
+    },
+    {
+     "asset": "tree_hornbeam",
+     "per_ha": 80,
+     "band_m": [
+      10,
+      null
+     ],
+     "rule": "understorey tree under pines"
+    },
+    {
+     "asset": "snag_dead",
+     "per_ha": 10
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 5,
+     "band_m": [
+      0,
+      10
+     ],
+     "rule": "height <= 1.0 m in this band"
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 20,
+     "band_m": [
+      10,
+      25
+     ],
+     "rule": "height <= 1.5 m"
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 35,
+     "band_m": [
+      25,
+      null
+     ],
+     "rule": "height up to 2.5 m"
+    },
+    {
+     "asset": "bracken_dead",
+     "cover_pct": 40
+    },
+    {
+     "asset": "leaf_litter",
+     "cover_pct": 100
+    },
+    {
+     "asset": "log_fallen",
+     "per_ha": 25
+    },
+    {
+     "asset": "stump",
+     "per_ha": 30
+    }
+   ]
+  },
+  {
+   "id": "orchards",
+   "what": "Old orchards beside the farm and the village (#811): rows of apple and plum 5 m apart, long grass, a few dead trees. Ruled as forest (light cover, sight 50 m).",
+   "where": {
+    "terrain_ids": [
+     "orchard_farm_s",
+     "orchard_village_e",
+     "orchard_village_n",
+     "orchard_farm_n"
+    ]
+   },
+   "items": [
+    {
+     "asset": "tree_fruit",
+     "per_ha": 400,
+     "rule": "rows 5 m apart, trees 5 m apart in the row, rows run north-south; 10 % missing"
+    },
+    {
+     "asset": "snag_dead",
+     "per_ha": 8
+    },
+    {
+     "asset": "grass_rough",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
    "id": "hedges",
    "what": "Every hedge feature: a continuous 2 m hedge on exactly its cells, gaps where roads and tracks cut it.",
    "where": {
@@ -1858,7 +1979,25 @@
      "hedge_n_south",
      "hedge_n_west",
      "hedge_n_north",
-     "hedge_ne_south"
+     "hedge_ne_south",
+     "hedge_sw_mid_w",
+     "hedge_sw_mid_e",
+     "hedge_sw_field_mid",
+     "hedge_se_field_mid",
+     "hedge_e_1w",
+     "hedge_e_1e",
+     "hedge_e_2w",
+     "hedge_e_2e",
+     "hedge_w_mid",
+     "hedge_n_mid",
+     "hedge_ne_mid_w",
+     "hedge_ne_mid_e",
+     "hedge_n_stub",
+     "hedge_farm_nw_w",
+     "hedge_farm_nw_e",
+     "hedge_ne_north_w",
+     "hedge_ne_north_e",
+     "hedge_marsh_n"
     ]
    },
    "items": [
@@ -4115,6 +4254,11 @@
      "asset": "tree_birch",
      "per_ha": 0.3,
      "rule": "lone trees"
+    },
+    {
+     "asset": "hay_bales",
+     "count": 4,
+     "rule": "round-bale stacks left in the fields (#811)"
     }
    ]
   },
@@ -4170,6 +4314,11 @@
      "asset": "power_wire",
      "spacing_m": 40,
      "rule": "pole to pole; a service drop from the nearest pole to each house and the shop; trees keep clear of every span and drop (2.6.1)"
+    },
+    {
+     "asset": "car_burnt",
+     "count": 4,
+     "rule": "burnt-out wrecks pushed onto the verge (#811)"
     }
    ]
   },
@@ -4209,6 +4358,34 @@
      "asset": "power_wire",
      "spacing_m": 40,
      "rule": "track_farm only; trees keep clear of every span (2.6.1)"
+    }
+   ]
+  },
+  {
+   "id": "field_cover",
+   "what": "Paddock walls and field barns on the open approaches (#811).",
+   "where": {
+    "feature_ids": [
+     "wall_s_paddock",
+     "wall_n_paddock",
+     "field_barn_e",
+     "field_barn_n"
+    ]
+   },
+   "items": [
+    {
+     "asset": "wall_fieldstone",
+     "cover_pct": 100,
+     "rule": "on the paddock wall cells"
+    },
+    {
+     "asset": "mud_yard",
+     "band_m": [
+      0,
+      6
+     ],
+     "cover_pct": 60,
+     "rule": "round the barn doors"
     }
    ]
   }
@@ -5522,6 +5699,136 @@
       [
        556,
        544
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "field_barn_e",
+   "look": "barn_farm",
+   "front": "S",
+   "entrances": [
+    {
+     "side": "S",
+     "kind": "big_door",
+     "cell": [
+      402,
+      249
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      402,
+      254
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      406,
+      251
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      399,
+      251
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       800,
+       500
+      ],
+      [
+       812,
+       500
+      ],
+      [
+       812,
+       508
+      ],
+      [
+       800,
+       508
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "field_barn_n",
+   "look": "barn_farm",
+   "front": "S",
+   "entrances": [
+    {
+     "side": "S",
+     "kind": "big_door",
+     "cell": [
+      272,
+      384
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      272,
+      389
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      276,
+      386
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      269,
+      386
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       540,
+       770
+      ],
+      [
+       552,
+       770
+      ],
+      [
+       552,
+       778
+      ],
+      [
+       540,
+       778
       ]
      ],
      "eaves_m": 4,

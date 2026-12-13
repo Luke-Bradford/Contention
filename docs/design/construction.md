@@ -273,7 +273,7 @@ whose roof or floor structure burns with charred timbers and soot, as most such 
 buildings (what lights it, how long it burns, what it takes away) is filed for after the slice (#714, §11 item 4).
 
 ## 9. Map 01
-### 9.1 The 13 buildings (`map.json` → `construction`)
+### 9.1 The 15 buildings (`map.json` → `construction`)
 | b | id | walls (slot wall by floor) | skin | roof | floors | sim change |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | farmhouse | `brick_380` (0, 1); wing `brick_250` (art) | `lime_render` | `pantile_on_timber` | `timber_joists` | none |
@@ -289,6 +289,8 @@ buildings (what lights it, how long it burns, what it takes away) is filed for a
 | 10 | village_workshop | `block_200` (0); office roof `felt_on_slab` (art) | `cement_render` | `fibre_cement_on_timber` | — | yes |
 | 11 | village_cottage | `brick_380` (0) | `lime_render` | `pantile_on_timber` | — | none |
 | 12 | village_barn | `brick_250` (0), `boards_on_frame` (1) | — | `steel_sheet_on_timber` | `timber_joists` | yes |
+| 13 | field_barn_e | `brick_250` (0), `boards_on_frame` (1) | — | `steel_sheet_on_timber` | `timber_joists` | yes |
+| 14 | field_barn_n | `brick_250` (0), `boards_on_frame` (1) | — | `steel_sheet_on_timber` | `timber_joists` | yes |
 
 Houses 2 and 4 have `pvc_casement` windows, the others `timber_casement`; the shop `shopfront`, the workshop
 `roller_door` and `steel_strip`, the barns `barn_door`, the church `church_window` (the map entries list them).
@@ -428,7 +430,8 @@ construction named in each test. Impacts use the T-HE hook (`indirect-fire.md` �
   `constructions.json`.
 - **T-CON-6 (map 01):** `buildingWall` for (b, floor): farm_barn (1, 0) `brick_250`, (1, 1) `boards_on_frame`;
   farm_shed (2, 0) `boards_on_frame`; village_church (5, 0..2) `brick_600`; village_workshop (10, 0) `block_200`;
-  village_barn (12, 1) `boards_on_frame`; every other building `brick_380` on each of its floors.
+  village_barn (12, 1), field_barn_e (13, 1) and field_barn_n (14, 1) `boards_on_frame` (floor 0 `brick_250`);
+  every other building `brick_380` on each of its floors.
 - **T-CON-7 (hash):** changing one `points_pct` changes `contentHash()`; changing a material's words does not. Two
   runs agree; `fromReplay` matches; Linux = Windows.
 - **T-CON-8 (slice soak, reported, not a gate):** §10.3's table on the PR's main and the PR, seeds 1-1,800.

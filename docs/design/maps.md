@@ -302,18 +302,18 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
 - **T-MAP-6 (map 01 oracle; with the gateways also T-VPATH-4, `vehicles.md` §9.10):** loading
   `data/maps/greybox_01/map.json` gives a 512 × 512 grid with exactly these cell counts (from an
   independent Python rasteriser of these rules; the map as it is since #161, with the three gateways, and
-  since #682 with the village and farm plots, `map01-plots.md`, and since #696 with the denser village,
-  `map01-village-density.md`):
+  since #682 with the village and farm plots, `map01-plots.md`, since #696 with the denser village,
+  `map01-village-density.md`, and since #811 with the cover on the approaches, `map01-cover.md`):
 
   | terrain | cells | | feature | cells |
   | --- | --- | --- | --- | --- |
-  | open | 191,214 | | building | 561 |
-  | field | 37,746 | | hedge | 1,123 |
-  | forest | 22,910 | | wall | 367 |
+  | open | 183,241 | | building | 609 |
+  | field | 36,977 | | hedge | 1,945 |
+  | forest | 31,628 | | wall | 443 |
   | urban | 5,874 | | | |
   | marsh | 2,210 | | | |
   | road | 1,573 | | | |
-  | track | 537 | | | |
+  | track | 561 | | | |
   | water | 80 | | | |
 
   and these probes (cell → terrain, feature, height ± 1e-3 m):
@@ -325,7 +325,8 @@ The M5 vertical-slice battle: ten unit types a side, three neutral points. Force
   and the cell past each end still holds its hedge or wall ((141, 220) and (149, 220); (220, 250) and
   (220, 255); (123, 203) and (123, 209)). Wheeled cost: 20 in the middle of a gateway ((145, 220) and
   (123, 206): a track cell, `round(1.25 × 16)`, not tight), 160 at its end cell (123, 204) (tight,
-  20 × 8). Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
+  20 × 8). Since #811 a fourth gateway, `gate_field_w_mid`, cuts `hedge_w_mid` at (175, 238..242): no feature
+  there, hedge at (175, 237) and (175, 243). Highest cell 8.0 m; steepest grade 9.875% (all mobility classes pass).
 
   **Before the gateways (to #161):** open 191,300 · field 37,391 · urban 6,300 · track 380 ·
   hedge 1,048 · wall 360 (everything else the same). Gaps: hedge_w_south at (144..146, 220),
