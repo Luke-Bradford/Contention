@@ -77,7 +77,6 @@ struct FTubeSize
 	float LengthCm = 130.f;
 	float DiameterCm = 10.f;
 	float BaseplateCm = 55.f; // across
-	float BipodCm = 95.f;     // leg length
 };
 CONTENTION_API FTubeSize TubeSize(const FString& WeaponId);
 inline constexpr float BaseplateThickCm = 6.f;

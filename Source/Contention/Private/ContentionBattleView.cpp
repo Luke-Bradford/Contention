@@ -1052,7 +1052,13 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			V.Yaw = FMath::FixedTurn(V.Yaw, V.CrewYaw, TurnDegPerSec * DeltaSeconds);
 		}
 	}
-	if (V.CrewWeight > 0.f)
+	if (!Alive && V.CrewWeight > 0.f)
+	{
+		Drawn = V.CrewDrawn; // killed at (or on his way to) the tube: he lies where he was drawn when he fell
+		V.GroundZ = GroundAt(Drawn);
+		V.LastTraced = Drawn;
+	}
+	else if (V.CrewWeight > 0.f)
 	{
 		// At his spot the sim's small moves (his formation place settling) no longer move him.
 		const float AtSpot = FMath::SmoothStep(0.f, 1.f, V.CrewWeight);
@@ -1124,9 +1130,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.SpeedMps = DrawnSpeed;
 			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
 			// Crouched behind the window while he holds a slot (buildings.md 13).
-			// So is a mortar crewman at his tube (#812).
-			In.StillSeconds = V.bInWindow || (V.bCrewWanted && V.CrewWeight >= 1.f) ? FMath::Max(Now - V.StillSince, ContentionUnitArt::KneelAfterSeconds)
-																				   : Now - V.StillSince;
+			In.StillSeconds = V.bInWindow ? ContentionUnitArt::KneelAfterSeconds : Now - V.StillSince;
+			if (!V.bInWindow && V.bCrewWanted && V.CrewWeight >= 1.f)
+			{
+				// So is a mortar crewman at his tube (#812), at once.
+				In.StillSeconds = FMath::Max(In.StillSeconds, ContentionUnitArt::KneelAfterSeconds);
+			}
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
 			const ESoldierAnim Was = V.Anim;
@@ -1734,13 +1743,20 @@ void AContentionBattleView::UpdateTubes(float Now)
 		}
 		const uint32 Weapon = Sim->soldierWeapon(Gunner);
 		const simcore::HeWeaponRule* He = Sim->heRule(Weapon);
+		if (!He)
+		{
+			// The new gunner's weapon has no he rule (a team that lost every man with the tube's weapon): nothing to set
+			// up, so it is carried. A tube already on the ground stays there.
+			T.State = T.State == ETubeState::Deployed ? T.State : ETubeState::Carried;
+			continue;
+		}
 		FTeamInput In;
 		In.bMoving = S.moving;
 		In.bMissionActive = S.missionActive;
 		In.bInside = S.garrisonState != simcore::GarrisonState::None || S.mountState != simcore::MountState::None
 			|| Sim->soldierAboard(Gunner).has_value();
 		In.HaltedSeconds = static_cast<float>(Sim->tick() - FMath::Min(Sim->tick(), S.setUpTick)) * simcore::kTickSeconds;
-		In.SetUpSeconds = He ? static_cast<float>(He->setupS) : 0.f;
+		In.SetUpSeconds = static_cast<float>(He->setupS);
 		const ETubeState Was = T.State;
 		T.State = TubeState(In);
 		const simcore::Vec2 G = Sim->soldierPosition(Gunner);

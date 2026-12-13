@@ -65,7 +65,7 @@ FTubeSize TubeSize(const FString& WeaponId)
 {
 	if (WeaponId.Contains(TEXT("120")))
 	{
-		return {175.f, 14.f, 75.f, 115.f};
+		return {175.f, 14.f, 75.f};
 	}
 	return {};
 }
