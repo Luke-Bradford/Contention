@@ -400,6 +400,9 @@ CONTENTION_API FVector2D SmallCardTopLeft(int32 Index, int32 Count, int32 PerRow
 // does). Trailing spaces before the "…" are dropped. Used for the tail of a summary line: counts are cut, not the name.
 CONTENTION_API FString CutWithEllipsis(const FString& Text, float PxRef, float MaxWidth, FTextWidth Width);
 
+// Label-to-key gap inside an order button, reference px: the HUD and T-HUD-11 both use it.
+inline constexpr float OrderKeyGapPixels = 6.f;
+
 struct FOrderBarMetrics
 {
 	float ButtonHeight = 0.f;

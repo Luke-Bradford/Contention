@@ -1492,7 +1492,11 @@ void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVec
 		TX += DrawTextPx(FString::Printf(TEXT("%s × %d"), *TypeName, Group.Num()), TX, TextY, HudSettings->TextPixels,
 				  White) + Px(ColumnGapPixels);
 		// The counts after the name are cut from the right to fit the panel (hud.md 5.4), never the name.
-		const FString Counts = FString::Printf(TEXT("%d/%d  %s"), Living, Total, *FString::Join(States, TEXT(" · ")));
+		FString Counts = FString::Printf(TEXT("%d/%d"), Living, Total);
+		if (!States.IsEmpty())
+		{
+			Counts += TEXT("  ") + FString::Join(States, TEXT(" · "));
+		}
 		const float Room = (Panel.Max.X - Pad - TX) / Scale;
 		DrawTextPx(CutWithEllipsis(Counts, HudSettings->TextPixels, Room, RefWidth), TX, TextY, HudSettings->TextPixels, White);
 		Hits.Add({FBox2D(FVector2D(Panel.Min.X, Y), FVector2D(Panel.Max.X, Y + LineH)), Hit});
@@ -1527,7 +1531,7 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	Metrics.ButtonHeight = HudSettings->ButtonHeightPixels;
 	Metrics.Padding = HudSettings->ButtonPaddingPixels;
 	Metrics.Gap = HudSettings->ButtonGapPixels;
-	Metrics.KeyGap = SmallPadPixels;
+	Metrics.KeyGap = OrderKeyGapPixels;
 	Metrics.LabelPx = LabelPx;
 	Metrics.KeyPx = KeyPx;
 	Metrics.Margin = HudSettings->MarginPixels;

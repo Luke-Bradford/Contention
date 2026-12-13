@@ -758,7 +758,7 @@ TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float 
 	M.ButtonHeight = S.ButtonHeightPixels;
 	M.Padding = S.ButtonPaddingPixels;
 	M.Gap = S.ButtonGapPixels;
-	M.KeyGap = 6.f; // SmallPadPixels in ContentionHUDPlayer.cpp
+	M.KeyGap = OrderKeyGapPixels;
 	M.LabelPx = S.TextPixels;
 	M.KeyPx = S.TextPixels * 0.85f;
 	M.Margin = S.MarginPixels;
