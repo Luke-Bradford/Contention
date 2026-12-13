@@ -202,7 +202,9 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 			GroundMaskTexture->Filter = TF_Bilinear;
 			GroundMaskTexture->AddressX = TA_Clamp;
 			GroundMaskTexture->AddressY = TA_Clamp;
+#if WITH_EDITORONLY_DATA // a transient texture made here has one mip anyway; the setting exists only with editor data (#798)
 			GroundMaskTexture->MipGenSettings = TMGS_NoMipmaps;
+#endif
 			FTexture2DMipMap& Mip = GroundMaskTexture->GetPlatformData()->Mips[0];
 			void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
 			FMemory::Memcpy(Data, Mask.Texels.GetData(), Mask.Texels.Num() * sizeof(FColor));
