@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "proof_court",
+  "name": "Proof court (#760)",
+  "doc": "Test-only map for the building-state proof (#760): one building, court12, a 21 x 12 m footprint on flat open ground, nothing else. Not a gameplay map: its scenario exists only so the battle starts.",
+  "size_m": 512,
+  "default_terrain": "open",
+  "terrain": [],
+  "relief": [],
+  "features": [
+    {
+      "id": "court12",
+      "type": "building",
+      "kind": "house",
+      "height_m": 18,
+      "construction": {
+        "walls": "brick_380",
+        "skin": "lime_render",
+        "roof": "pantile_on_timber",
+        "floors": "timber_joists",
+        "openings": [
+          "timber_casement",
+          "timber_door"
+        ]
+      },
+      "polygon": [
+        [
+          246,
+          250
+        ],
+        [
+          267,
+          250
+        ],
+        [
+          267,
+          262
+        ],
+        [
+          246,
+          262
+        ]
+      ]
+    }
+  ]
+}

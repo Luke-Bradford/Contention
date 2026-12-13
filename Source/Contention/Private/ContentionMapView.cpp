@@ -5,6 +5,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "ContentionBuildingModel.h"
+#include "Engine/StaticMeshSocket.h"
 #include "ContentionRuinKit.h"
 #include "Contention.h"
 #include "ContentionBattleView.h"
@@ -361,43 +362,53 @@ UStaticMeshComponent* AContentionMapView::GetBuildingModel(int32 Index) const
 	return BuildingDraws.IsValidIndex(Index) ? BuildingDraws[Index].Model.Get() : nullptr;
 }
 
-UStaticMesh* AContentionMapView::BuildingModel(const FString& Id)
+UStaticMesh* AContentionMapView::BuildingModel(const FString& Id, int32 State)
 {
-	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Id))
+	const FString Key = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id; // the asset name, so each state caches on its own
+	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Key))
 	{
 		return *Found;
 	}
-	if (BuildingModelsTried.Contains(Id))
+	if (BuildingModelsTried.Contains(Key))
 	{
 		return nullptr;
 	}
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id, State), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mesh)
 	{
-		BuildingModelsTried.Add(Id);
+		BuildingModelsTried.Add(Key);
 		return nullptr;
 	}
-	BuildingModels.Add(Id, Mesh);
+	BuildingModels.Add(Key, Mesh);
 	return Mesh;
 }
 
-bool AContentionMapView::DrawBuildingModel(int32 Index)
+bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State)
 {
 	FBuildingDraw& Draw = BuildingDraws[Index];
-	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id);
+	UStaticMesh* Mesh = BuildingModel(Draw.Spec.Id, State);
 	if (!Mesh)
 	{
 		return false;
 	}
-	if (!ContentionBuildingModel::FitsPolygon(Draw.Spec.Polygon, Mesh->GetBoundingBox()))
+	// The wall-line footprint, when the model carries it (two sockets from the importer's record, #760): steps and canopies may
+	// then overhang the polygon; without it the mesh bounds are tested with the fixed outer margin.
+	TOptional<FBox> Footprint;
+	const UStaticMeshSocket* FootMin = Mesh->FindSocket(ContentionBuildingModel::FootprintMinSocket);
+	const UStaticMeshSocket* FootMax = Mesh->FindSocket(ContentionBuildingModel::FootprintMaxSocket);
+	if (FootMin && FootMax)
 	{
-		UE_LOG(LogContention, Warning, TEXT("Map view: the model of %s does not fit its polygon (the map changed since the model was made); drawing the procedural building"), *Draw.Spec.Id);
+		Footprint = FBox(FootMin->RelativeLocation, FootMax->RelativeLocation);
+	}
+	if (!ContentionBuildingModel::FitsModel(Draw.Spec.Polygon, Mesh->GetBoundingBox(), Footprint))
+	{
+		UE_LOG(LogContention, Warning, TEXT("Map view: the model of %s (state %d) does not fit its polygon (the map changed since the model was made); drawing the procedural building"), *Draw.Spec.Id, State);
 		return false;
 	}
 	// Stands on the lowest ground under the footprint, sunk a little so a slope shows no gap under the plinth.
 	const float GroundM = Draw.Spec.BaseM - 0.1f;
 	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(this,
-		MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("BuildingModel_%s"), *Draw.Spec.Id))); // a redraw must not reuse the name of the component being destroyed
+		MakeUniqueObjectName(this, UStaticMeshComponent::StaticClass(), *FString::Printf(TEXT("BuildingModel_%s_s%d"), *Draw.Spec.Id, State))); // a redraw must not reuse the name of the component being destroyed
 	Component->SetStaticMesh(Mesh);
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision); // presentation only: the sim decides cover and sight
 	Component->SetupAttachment(RootComponent);
@@ -460,7 +471,16 @@ void AContentionMapView::DrawBuilding(int32 Index, int32 State)
 		// walls, no torn shell) when the kit is imported. States 2 to 4 are drawn by the procedural shell and the ruin kit; the
 		// model has no torn variant. A face damaged on its own (FaceState) also falls back to the shell.
 		const bool bModelState = State == ContentionBuildingMesh::StateIntact || (State == ContentionBuildingMesh::StateLight && Spec.bKitRuin);
-		if (bModelState && Spec.FaceState.IsEmpty() && CVarBuildingModels.GetValueOnGameThread() != 0 && DrawBuildingModel(Index))
+		const bool bModels = CVarBuildingModels.GetValueOnGameThread() != 0;
+		// An authored model of this very state (SM_<id>_s<N>, #760) wins over the shell and the ruin kit, at the same pivot; the
+		// face-by-face damage of a standing building is the shell's, so it does not apply to a model that is the whole state.
+		if (bModels && State > ContentionBuildingMesh::StateIntact && DrawBuildingModel(Index, State))
+		{
+			UE_LOG(LogContention, Display, TEXT("Map view: building %s (%s, %d floors, state %d): authored model SM_%s_s%d"), *Spec.Id, *Spec.Look, Spec.Floors, State, *Spec.Id, State);
+			DrawSections(Index);
+			return;
+		}
+		if (bModelState && Spec.FaceState.IsEmpty() && bModels && DrawBuildingModel(Index, ContentionBuildingMesh::StateIntact))
 		{
 			if (State == ContentionBuildingMesh::StateLight)
 			{
@@ -751,7 +771,7 @@ void AContentionMapView::SyncBuildings()
 		const int32* Forced = ForcedStates.Find(I);
 		const int32 State = Forced ? *Forced : SimWorld->buildingState(static_cast<uint32>(I));
 		FaceStatesFor(I, State, FaceScratch);
-		if (State != BuildingDraws[I].Drawn || (bModelsChanged && State <= ContentionBuildingMesh::StateLight) || FaceScratch != BuildingDraws[I].Spec.FaceState)
+		if (State != BuildingDraws[I].Drawn || bModelsChanged || FaceScratch != BuildingDraws[I].Spec.FaceState)
 		{
 			DrawBuilding(I, State);
 		}

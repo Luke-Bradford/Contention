@@ -7,6 +7,8 @@ Environment:
   CONTENTION_HANDOFF_DEST   content folder to import into, e.g. /Game/Bench/Swap
   CONTENTION_HANDOFF_MATS   optional content folder holding materials named M_Court_<slot> (or <prefix><slot> with
                             CONTENTION_HANDOFF_PREFIX); a slot with no such material keeps the engine default and is listed
+  CONTENTION_HANDOFF_NAMES  optional ';'-separated asset names, one per FBX in order (default: the record's name): the game's building
+                            models are SM_<building id> and SM_<building id>_s<state> (#760), not the art side's revision names
   CONTENTION_HANDOFF_OUT    JSON report path
 Every record and file is checked before the first import. A mesh that then does not match its record raises HandoffError: it is
 checked in a scratch folder and never replaces the real asset; nothing after it is imported; the meshes before it stay imported.
@@ -37,9 +39,12 @@ def main():
         records.append(asset_import.read_record(os.path.splitext(fbx)[0] + ".json"))
     if len({r["name"] for r in records}) != len(records):
         raise asset_import.HandoffError(f"two records share a name: {[r['name'] for r in records]}")
+    names = [n for n in os.environ.get("CONTENTION_HANDOFF_NAMES", "").split(";") if n] or [r["name"] for r in records]
+    if len(names) != len(files) or len(set(names)) != len(names) or not all(re.fullmatch(asset_import.rules.NAME, n) for n in names):
+        raise asset_import.HandoffError(f"CONTENTION_HANDOFF_NAMES must give one distinct asset name (letters, digits, _) per file: {names}")
     report = []
-    for fbx, rec in zip(files, records):
-        mesh = asset_import.import_mesh(fbx, dest, rec)
+    for fbx, rec, name in zip(files, records, names):
+        mesh = asset_import.import_mesh(fbx, dest, rec, name=name)
         unbound = []
         if mats:
             for i, slot in enumerate(rec["slots"]):

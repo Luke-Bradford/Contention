@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "map": "proof_court",
+  "doc": "Minimal dressing plan so the proof map draws its building like a dressed map does (the building models are used only then, #760). Presentation only; nothing here feeds the sim.",
+  "seed": 760,
+  "mood": {
+    "season": "late_autumn",
+    "sky": "overcast",
+    "hdri": "overcast_soil_puresky",
+    "wetness": 0.7,
+    "puddle_cover_pct": 12,
+    "haze": "light, 300 m visibility softening",
+    "foliage": "deciduous bare except oaks (dry brown leaves); pines evergreen; grass dull yellow-green; no snow"
+  },
+  "power_lines": {
+    "wire_clear_m": 2.0,
+    "woods_corridor_m": 10.0
+  },
+  "assets": {},
+  "areas": [],
+  "looks": {
+    "house_rendered": {
+      "storey_m": 3.5,
+      "roof": "form, eaves and ridge per part (buildings[].parts, map01-buildings.md 2): main range about 37 deg, wings about 45 deg; clay pantiles (half) or grey corrugated fibre-cement sheets (half); one or two brick chimneys on the main range",
+      "walls": "lime render over brick in faded cream, ochre, pale green, grey or dusty pink; 5-15% of the render fallen off showing brick; 0.6 m dark plinth with grime and splash",
+      "windows": "1.2 x 1.4 m, sill at storey x 3.5 + 0.9 m, every 2 cells along each facade on each floor; wooden double casements (white or brown) or newer white PVC; some glass broken; a small attic window in each gable",
+      "doors": "front: panelled timber door 1.0 x 2.1 m with a concrete step and wall lamp; back: plank door",
+      "extras": "gutters and downpipes, satellite dish on half, meter box, house number plate (number only)",
+      "sources": [
+        {
+          "kind": "ambientcg",
+          "ref": "Plaster001",
+          "local": true
+        },
+        {
+          "kind": "ambientcg",
+          "ref": "Plaster007",
+          "local": true
+        },
+        {
+          "kind": "ambientcg",
+          "ref": "PaintedPlaster017",
+          "local": true
+        },
+        {
+          "kind": "ambientcg",
+          "ref": "Bricks105",
+          "local": true
+        },
+        {
+          "kind": "ambientcg",
+          "ref": "RoofingTiles012A",
+          "local": true
+        },
+        {
+          "kind": "ambientcg",
+          "ref": "RoofingTiles013A",
+          "local": true
+        },
+        {
+          "kind": "polyhaven",
+          "ref": "modular_metal_gutter",
+          "local": true
+        },
+        {
+          "kind": "tbd",
+          "ref": "rural house generator (own, tools/art/buildings, alongside panel_block.py)",
+          "local": false
+        }
+      ]
+    }
+  },
+  "buildings": [
+    {
+      "id": "court12",
+      "look": "house_rendered",
+      "front": "S",
+      "entrances": [
+        {
+          "side": "S",
+          "kind": "door",
+          "cell": [
+            128,
+            124
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "name": "house",
+          "polygon": [
+            [
+              246,
+              250
+            ],
+            [
+              267,
+              250
+            ],
+            [
+              267,
+              262
+            ],
+            [
+              246,
+              262
+            ]
+          ],
+          "eaves_m": 16,
+          "ridge_m": 18,
+          "roof": "gable"
+        }
+      ]
+    }
+  ]
+}

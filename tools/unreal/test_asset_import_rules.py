@@ -76,6 +76,16 @@ class Match(unittest.TestCase):
         self.assertIn("pivot", moved[0])
         self.assertIsNone(R.expected_bounds_cm(REC))
 
+    def test_footprint_becomes_two_sockets_centred_on_the_pivot(self):
+        self.assertIsNone(R.footprint_sockets_cm(REC))
+        rec = R.check_record(dict(REC, footprint_m=[21, 12]))
+        self.assertEqual(R.footprint_sockets_cm(rec), ((-1050.0, -600.0, 0.0), (1050.0, 600.0, 0.0)))
+
+    def test_a_bad_footprint_is_refused(self):
+        for fp in ([21], [21, 0], [21, -1], [21, "x"], [21, True], [21, float("inf")], "21x12"):
+            with self.assertRaises(R.HandoffError, msg=str(fp)):
+                R.check_record(dict(REC, footprint_m=fp))
+
 
 if __name__ == "__main__":
     unittest.main()
