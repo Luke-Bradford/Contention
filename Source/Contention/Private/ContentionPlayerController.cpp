@@ -434,14 +434,17 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 	{
 	case ContentionHud::EOrderButton::Move:
 		// A move needs a point: the button arms the pace for the next right click on ground (hud.md 6.1).
+		bFaceArmed = false; // one armed order at a time (#123)
 		ArmedPace = ContentionHud::EPace::Normal;
 		UE_LOG(LogContention, Display, TEXT("Orders: move armed"));
 		break;
 	case ContentionHud::EOrderButton::Fast:
+		bFaceArmed = false;
 		ArmedPace = ContentionHud::EPace::Fast;
 		UE_LOG(LogContention, Display, TEXT("Orders: fast move armed"));
 		break;
 	case ContentionHud::EOrderButton::Careful:
+		bFaceArmed = false;
 		ArmedPace = ContentionHud::EPace::Careful;
 		UE_LOG(LogContention, Display, TEXT("Orders: careful move armed"));
 		break;
@@ -1251,6 +1254,7 @@ bool AContentionPlayerController::OrderFallBack()
 		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
 	}
 	bFaceArmed = false;
+	bBreachArmed = false;
 	ArmedPace.Reset();
 	UE_LOG(LogContention, Display, TEXT("Orders: squads %s fall back on tick %u"), *SquadList(Selection), RunsOn);
 	return true;
