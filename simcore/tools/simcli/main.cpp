@@ -214,12 +214,12 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
     return true;
 }
 
-constexpr std::uint32_t kMaxFirefightSeeds =
+constexpr std::uint64_t kMaxFirefightSeeds =
     10000; // --seeds: a typo (or a negative wrapped by strtoull) is refused
 
 // --firefight (#816): parse "R,COVER_A,COVER_B", run the seeds, print the lines.
 int runFirefightMode(const std::string& arg, const std::string& dataDir, std::uint64_t firstSeed,
-                     std::uint32_t seedCount) {
+                     std::uint64_t seedCount) {
     const auto bad = [&] {
         std::fprintf(stderr, "--firefight needs R,COVER_A,COVER_B (R whole metres 1-700; covers open or "
                              "light; --seeds 1-10000)\n");
@@ -254,7 +254,7 @@ int runFirefightMode(const std::string& arg, const std::string& dataDir, std::ui
     if (!data.ok()) return 1;
     std::vector<double> durations;
     std::uint32_t aFirst = 0;
-    for (std::uint32_t k = 0; k < seedCount; ++k) {
+    for (std::uint64_t k = 0; k < seedCount; ++k) {
         FirefightResult res;
         const std::uint64_t seed = firstSeed + k;
         if (!runFirefight(data.tables, r, a, b, seed, res)) {
@@ -288,7 +288,7 @@ int main(int argc, char** argv) {
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
     std::optional<std::string> aiArg, aiLevel, firefightArg;
-    std::uint32_t seedCount = 1;
+    std::uint64_t seedCount = 1;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
     bool demo = false, duel = false;
@@ -320,7 +320,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(k, "--firefight"))
             firefightArg = argv[i + 1];
         else if (!std::strcmp(k, "--seeds"))
-            seedCount = std::uint32_t(v);
+            seedCount = v;
         else if (!std::strcmp(k, "--ai"))
             aiArg = argv[i + 1];
         else if (!std::strcmp(k, "--ai-level"))
