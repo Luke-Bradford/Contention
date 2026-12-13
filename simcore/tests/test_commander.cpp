@@ -2140,19 +2140,24 @@ TEST_CASE("ai: T-AI-ENG-1 in the assault the engineers breach the held house; no
             REQUIRE(loaded);
             CHECK(loaded->stateHash() == c.stateHash());
             CHECK(loaded->saveSnapshot() == bytes);
-            // The three memo fields are in the hash: squad 0's memo is the first entry, after the header (8),
-            // the player (1), the level fingerprint (8), the rng (32) and the count (8); breachSent is its
-            // byte 36, then sentCharges (4 bytes) and noBreachUntil (4).
-            const std::size_t at = 8 + 1 + 8 + 32 + 8 + 36;
-            REQUIRE(bytes.size() > at + 9);
-            REQUIRE(bytes[at] == 1);     // breachSent
-            REQUIRE(bytes[at + 1] == 3); // sentCharges
-            for (const std::size_t k : {at, at + 1, at + 5}) {
-                auto other = bytes;
-                other[k] ^= 1;
-                const auto changed = Commander::loadSnapshot(other, lv);
-                REQUIRE(changed);
-                CHECK(changed->stateHash() != c.stateHash());
+            // The three memo fields are in the hash: change each in a copy of the commander (the engineers'
+            // squad's memo; a commander that never sent a Breach has the defaults) and the hash moves.
+            const std::uint32_t sq = EngRig::kEngineers;
+            REQUIRE(loaded->stateHash() == c.stateHash());
+            {
+                auto d = *loaded;
+                CommanderTestAccess::setBreachSent(d, sq, false);
+                CHECK(d.stateHash() != c.stateHash());
+            }
+            {
+                auto d = *loaded;
+                CommanderTestAccess::setSentCharges(d, sq, 2);
+                CHECK(d.stateHash() != c.stateHash());
+            }
+            {
+                auto d = *loaded;
+                CommanderTestAccess::setNoBreachUntil(d, sq, 12345);
+                CHECK(d.stateHash() != c.stateHash());
             }
             lv.breachMaxM = 0; // another level: refused
             CHECK_FALSE(Commander::loadSnapshot(bytes, lv));
