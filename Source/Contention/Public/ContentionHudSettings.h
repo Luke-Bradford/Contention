@@ -89,6 +89,8 @@ public:
 	// Small cards wrap after this many, so a full row stays clear of the centred order bar (8 x 100 px would not).
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 SmallCardsPerRow = 0;
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SummaryLinePixels = 0.f;
+	// Width of the summary panel, so a line is at most this wide; text past it is cut with an ellipsis (hud.md 5.4).
+	UPROPERTY(Config, EditAnywhere, Category = "Panel") float SummaryMaxWidthPixels = 0.f;
 	// "Halted: contact" shows for this many sim steps after the event (hud.md 5.3).
 	UPROPERTY(Config, EditAnywhere, Category = "Panel") int32 ContactHaltTicks = 0;
 	// Two clicks on the same card within this many seconds: centre the camera on its leader.
