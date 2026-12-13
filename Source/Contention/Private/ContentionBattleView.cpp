@@ -1054,7 +1054,9 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	if (!Alive && V.CrewWeight > 0.f)
 	{
-		Drawn = V.CrewDrawn; // killed at (or on his way to) the tube: he lies where he was drawn when he fell
+		// Killed at (or on his way to) the tube: he lies where he was drawn when he fell. CrewDrawn is set: the weight only
+		// rises while he is alive, and the frame it first rises the branch below writes CrewDrawn.
+		Drawn = V.CrewDrawn;
 		V.GroundZ = GroundAt(Drawn);
 		V.LastTraced = Drawn;
 	}
@@ -1743,20 +1745,15 @@ void AContentionBattleView::UpdateTubes(float Now)
 		}
 		const uint32 Weapon = Sim->soldierWeapon(Gunner);
 		const simcore::HeWeaponRule* He = Sim->heRule(Weapon);
-		if (!He)
-		{
-			// The new gunner's weapon has no he rule (a team that lost every man with the tube's weapon): nothing to set
-			// up, so it is carried. A tube already on the ground stays there.
-			T.State = T.State == ETubeState::Deployed ? T.State : ETubeState::Carried;
-			continue;
-		}
 		FTeamInput In;
 		In.bMoving = S.moving;
 		In.bMissionActive = S.missionActive;
 		In.bInside = S.garrisonState != simcore::GarrisonState::None || S.mountState != simcore::MountState::None
 			|| Sim->soldierAboard(Gunner).has_value();
 		In.HaltedSeconds = static_cast<float>(Sim->tick() - FMath::Min(Sim->tick(), S.setUpTick)) * simcore::kTickSeconds;
-		In.SetUpSeconds = static_cast<float>(He->setupS);
+		// A gunner whose weapon has no he rule (the tube's weapon gone with its men) never digs in on halting: the tube goes
+		// down only for a mission, which the sim will not give him, so it is carried (and picked up, crew and all, if down).
+		In.SetUpSeconds = He ? static_cast<float>(He->setupS) : TNumericLimits<float>::Max();
 		const ETubeState Was = T.State;
 		T.State = TubeState(In);
 		const simcore::Vec2 G = Sim->soldierPosition(Gunner);

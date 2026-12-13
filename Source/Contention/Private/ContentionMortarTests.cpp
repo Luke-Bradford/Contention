@@ -32,6 +32,11 @@ bool FContentionMortarStateTest::RunTest(const FString&)
 	In.bMissionActive = true;
 	In.bInside = true;
 	TestTrue(TEXT("inside with a mission (refused by the sim anyway): carried"), TubeState(In) == ETubeState::Carried);
+	// A gunner with no he rule: the battle view asks with an endless set-up, so halting alone never puts the tube down.
+	FTeamInput NoRule;
+	NoRule.SetUpSeconds = TNumericLimits<float>::Max();
+	NoRule.HaltedSeconds = 1e6f;
+	TestTrue(TEXT("no he rule, halted for ever: carried"), TubeState(NoRule) == ETubeState::Carried);
 	return true;
 }
 
