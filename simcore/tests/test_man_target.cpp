@@ -215,6 +215,22 @@ TEST_CASE("man target: the loader refuses a bad block, takes a missing one, and 
             found = found || e.find(path) != std::string::npos;
         CHECK(found);
     }
+    // A block missing half_m or posture is refused, not loaded with factors of 1.
+    for (const auto& [from, to, path] : std::vector<std::array<std::string, 3>>{
+             {"\"half_m\": {\"small_arms\": 150, \"mg\": 200},", "", "man_target: missing 'half_m'"},
+             {"\"posture\": {\"moving\": 1.0, \"stationary\": 0.6, \"pinned\": 0.3}", "\"unused\": {}",
+              "man_target: missing 'posture'"},
+             {"\"moving\": 1.0, \"stationary\": 0.6, \"pinned\": 0.3", "\"moving\": 1.0, \"stationary\": 0.6",
+              "man_target.posture: missing 'pinned'"}}) {
+        CAPTURE(path);
+        const DataLoadResult bad = load(from, to);
+        CHECK_FALSE(bad.ok());
+        CHECK_FALSE(bad.tables.combat);
+        bool found = false;
+        for (const auto& e : bad.errors)
+            found = found || e.find(path) != std::string::npos;
+        CHECK(found);
+    }
     // No block (a hand-built or older file): loads, the rule is off, and the hash is the block's absence.
     const std::string without = [&] {
         std::string s = text;
@@ -308,5 +324,10 @@ TEST_CASE("man target: the firefight fixture is deterministic and refuses data w
     CHECK(a.firstShotTick > 0);
     FirefightResult untouched;
     CHECK_FALSE(runFirefight(tables(), 200, FirefightCover::Open, FirefightCover::Open, 1, untouched));
+    for (const std::uint32_t range : {0u, kFirefightMaxRangeM + 1u, 100000u})
+        CHECK_FALSE(
+            runFirefight(real.tables, range, FirefightCover::Open, FirefightCover::Open, 1, untouched));
+    CHECK(runFirefight(real.tables, kFirefightMaxRangeM, FirefightCover::Light, FirefightCover::Light, 1,
+                       untouched));
     CHECK(untouched.firstShotTick == -1);
 }

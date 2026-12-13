@@ -66,7 +66,9 @@ struct FirefightResult {
     // the fight has no end or no first shot.
     double durationS = 400;
 };
-// Runs one seed. Returns false (result untouched) when the data has no combat rules or lacks the two units.
+inline constexpr std::uint32_t kFirefightMaxRangeM = 700;
+// Runs one seed. Returns false (result untouched) when the data has no combat rules or lacks the two units,
+// or rangeM is not 1 to kFirefightMaxRangeM.
 bool runFirefight(const DataTables& data, std::uint32_t rangeM, FirefightCover coverA, FirefightCover coverB,
                   std::uint64_t seed, FirefightResult& out, Tick maxTicks = 8000);
 

@@ -143,6 +143,9 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_firefight_bad_cover COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,heavy,light" -DEXPECT_EXIT=2
             "-DEXPECT=--firefight needs R,COVER_A,COVER_B" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_firefight_seeds_cap COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|10001" -DEXPECT_EXIT=2
+            "-DEXPECT=--seeds 1-10000" -P ${SIMCLI_CHECK})
         # T-SMK-10 (#195, combat.md 6.10): map 01's advance with every carrier using smoke at contact; the
         # grenades and salvos go out (the counts and the hash are in the PR that added it).
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>

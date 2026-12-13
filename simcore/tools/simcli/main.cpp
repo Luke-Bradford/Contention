@@ -11,10 +11,10 @@
 //
 // --firefight R,COVER_A,COVER_B (with --data; #816, docs/design/combat.md 3.6.5) runs the firefight fixture
 // (runFirefight): adc_rifle_squad against edp_rifle_squad R metres apart (an integer, 1 to 700) on an open
-// grid, each side on COVER open or light, for seeds --seed .. --seed + N - 1 (--seeds N, default 1). Per seed
-// it prints "firefight seed S first_shot T end broken|wiped|none squad Q dur_s D alive A B" (a seed with no
-// end counts as 400 s), then "firefight median_s M seeds N a_first F" (F = seeds where side A broke or died
-// first). It prints no hash.
+// grid, each side on COVER open or light, for seeds --seed .. --seed + N - 1 (--seeds N, 1 to 10,000, default
+// 1). Per seed it prints "firefight seed S first_shot T end broken|wiped|none squad Q dur_s D alive A B" (a
+// seed with no end counts as 400 s), then "firefight median_s M seeds N a_first F" (F = seeds where side A
+// broke or died first). It prints no hash.
 //
 // --formations FILE (#104, #469): the formation numbers of a run without --data (the movement benchmark),
 // default data/formations.csv relative to the working directory. With --data the data's own table is used
@@ -214,12 +214,15 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
     return true;
 }
 
+constexpr std::uint32_t kMaxFirefightSeeds =
+    10000; // --seeds: a typo (or a negative wrapped by strtoull) is refused
+
 // --firefight (#816): parse "R,COVER_A,COVER_B", run the seeds, print the lines.
 int runFirefightMode(const std::string& arg, const std::string& dataDir, std::uint64_t firstSeed,
                      std::uint32_t seedCount) {
     const auto bad = [&] {
-        std::fprintf(stderr,
-                     "--firefight needs R,COVER_A,COVER_B (R whole metres 1-700; covers open or light)\n");
+        std::fprintf(stderr, "--firefight needs R,COVER_A,COVER_B (R whole metres 1-700; covers open or "
+                             "light; --seeds 1-10000)\n");
         return 2;
     };
     const auto c1 = arg.find(','), c2 = c1 == std::string::npos ? c1 : arg.find(',', c1 + 1);
@@ -238,7 +241,9 @@ int runFirefightMode(const std::string& arg, const std::string& dataDir, std::ui
         return true;
     };
     FirefightCover a{}, b{};
-    if (r < 1 || r > 700 || !cover(coverA, a) || !cover(coverB, b) || seedCount < 1) return bad();
+    if (r < 1 || r > 700 || !cover(coverA, a) || !cover(coverB, b) || seedCount < 1 ||
+        seedCount > kMaxFirefightSeeds)
+        return bad();
     if (dataDir.empty()) {
         std::fprintf(stderr, "--firefight needs --data\n");
         return 2;

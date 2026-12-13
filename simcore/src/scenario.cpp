@@ -130,7 +130,8 @@ bool submitMortarDuel(World& world, const DataTables& data) {
 bool runFirefight(const DataTables& data, std::uint32_t rangeM, FirefightCover coverA, FirefightCover coverB,
                   std::uint64_t seed, FirefightResult& out, Tick maxTicks) {
     const auto unitA = data.unitIndex("adc_rifle_squad"), unitB = data.unitIndex("edp_rifle_squad");
-    if (!data.combat || !unitA || !unitB) return false;
+    // Both patches and both spawns stay on the 1,024 m grid: 150 + rangeM + 30 m is under it up to 700 m.
+    if (!data.combat || !unitA || !unitB || rangeM < 1 || rangeM > kFirefightMaxRangeM) return false;
     auto grid = GameplayGrid::create(512, 512);
     if (!grid) return false;
     const Scalar ax = 150, ay = 512, bx = Scalar(150 + rangeM), by = 512;
