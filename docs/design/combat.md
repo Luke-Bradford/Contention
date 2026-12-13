@@ -767,6 +767,7 @@ target break and run uses such a weapon (`test_cover.cpp` does).
    Shots resolve against the state at the start of the tick.
 6. **Apply** damage (built), suppression gains (4.1), casualty suppression for this tick's deaths.
 7. **Decay** (4.2), **states** (4.3), **broken / rallied** (4.4).
+7b. **Drills** (designed, #820): react to contact, bounding, smoke on the move, the drag (`drills.md` §7).
 8. Movement with `speed_mult` (built movement).
 
 New state, all in `World::stateHash()`: suppression value, state, `lastSuppressedTick`,
