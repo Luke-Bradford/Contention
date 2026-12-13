@@ -200,14 +200,15 @@ void AContentionMapView::FadeCrowns(TConstArrayView<FVector> Targets, const FVec
 	}
 	if (Wanted.Num() > R.MaxFaded)
 	{
-		Wanted.ValueSort([](double A, double B) { return A < B; });
-		int32 Kept = 0;
-		for (auto It = Wanted.CreateIterator(); It; ++It)
+		// Keep the MaxFaded nearest; equal distances go by tree index, so the same scene always keeps the same trees.
+		TArray<TPair<int32, double>> ByDistance = Wanted.Array();
+		ByDistance.Sort([](const TPair<int32, double>& A, const TPair<int32, double>& B) {
+			return A.Value != B.Value ? A.Value < B.Value : A.Key < B.Key;
+		});
+		Wanted.Reset();
+		for (int32 I = 0; I < R.MaxFaded; ++I)
 		{
-			if (++Kept > R.MaxFaded)
-			{
-				It.RemoveCurrent();
-			}
+			Wanted.Add(ByDistance[I].Key, ByDistance[I].Value);
 		}
 	}
 
