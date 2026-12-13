@@ -1259,13 +1259,12 @@ void AContentionHUD::DrawPanel(const TArray<FSquadView>& Squads)
 	{
 		// Rows of SmallCardsPerRow, first row on top, so the cards stay clear of the order bar in the middle.
 		const int32 PerRow = HudSettings->SmallCardsPerRow;
-		const int32 Rows = (Selected.Num() + PerRow - 1) / PerRow;
-		const float StepX = Px(HudSettings->SmallCardPixels.X + HudSettings->SmallCardGapPixels);
-		const float StepY = Px(HudSettings->SmallCardPixels.Y + HudSettings->SmallCardGapPixels);
-		const float Top = Bottom - Px(HudSettings->SmallCardPixels.Y) - (Rows - 1) * StepY;
 		for (int32 I = 0; I < Selected.Num(); ++I)
 		{
-			DrawSmallCard(*Selected[I], FVector2D(M + (I % PerRow) * StepX, Top + (I / PerRow) * StepY));
+			// Reference px (hud.md 5.4, tested in T-HUD-11), scaled to the viewport.
+			DrawSmallCard(*Selected[I],
+				SmallCardTopLeft(I, Selected.Num(), PerRow, HudSettings->SmallCardPixels, HudSettings->SmallCardGapPixels,
+					HudSettings->MarginPixels, HudSettings->ReferenceHeightPixels) * Scale);
 		}
 	}
 	else
@@ -1438,8 +1437,9 @@ void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVec
 		ByType.FindOrAdd(Q->UnitType).Add(Q);
 	}
 	const float LineH = Px(HudSettings->SummaryLinePixels);
+	const auto RefWidth = [this](const FString& Text, float PxRef) { return TextSizePx(Text, PxRef).X / Scale; };
 	const float Pad = Px(SmallPadPixels);
-	const float Width = Px(HudSettings->BigCardPixels.X) * 1.3f;
+	const float Width = Px(HudSettings->SummaryMaxWidthPixels);
 	const float Height = LineH * Types.Num() + Pad * 2.f;
 	const FBox2D Panel(FVector2D(BottomLeft.X, BottomLeft.Y - Height), FVector2D(BottomLeft.X + Width, BottomLeft.Y));
 	DrawRect(Lin(HudSettings->PanelColour), Panel.Min.X, Panel.Min.Y, Width, Height);
@@ -1491,8 +1491,10 @@ void AContentionHUD::DrawSummary(const TArray<const FSquadView*>& Selected, FVec
 		float TX = X + Frame.X + Px(CardPadPixels);
 		TX += DrawTextPx(FString::Printf(TEXT("%s × %d"), *TypeName, Group.Num()), TX, TextY, HudSettings->TextPixels,
 				  White) + Px(ColumnGapPixels);
-		TX += DrawTextPx(FString::Printf(TEXT("%d/%d"), Living, Total), TX, TextY, HudSettings->TextPixels, White) + Px(ColumnGapPixels);
-		DrawTextPx(FString::Join(States, TEXT(" · ")), TX, TextY, HudSettings->TextPixels, WithAlpha(White, 0.8f));
+		// The counts after the name are cut from the right to fit the panel (hud.md 5.4), never the name.
+		const FString Counts = FString::Printf(TEXT("%d/%d  %s"), Living, Total, *FString::Join(States, TEXT(" · ")));
+		const float Room = (Panel.Max.X - Pad - TX) / Scale;
+		DrawTextPx(CutWithEllipsis(Counts, HudSettings->TextPixels, Room, RefWidth), TX, TextY, HudSettings->TextPixels, White);
 		Hits.Add({FBox2D(FVector2D(Panel.Min.X, Y), FVector2D(Panel.Max.X, Y + LineH)), Hit});
 		Y += LineH;
 	}
@@ -1504,21 +1506,10 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
 	const float H = Px(HudSettings->ButtonHeightPixels);
 	const float Pad = Px(HudSettings->ButtonPaddingPixels);
-	const float Gap = Px(HudSettings->ButtonGapPixels);
 	const float KeyPx = HudSettings->TextPixels * 0.85f;
 	const float LabelPx = HudSettings->TextPixels;
 
-	// The key a button stands for, shown in its corner; none for Fast (a double click) and the orders still to come (#123).
-	auto KeyText = [Orders](EOrderButton B) -> FString {
-		const TArray<FKey>* Keys = B == EOrderButton::Move	 ? &Orders->MoveKeys
-			: B == EOrderButton::Careful					 ? &Orders->CarefulKeys
-			: B == EOrderButton::Stop						 ? &Orders->StopKeys
-			: B == EOrderButton::FireAtWill					 ? &Orders->FireAtWillKeys
-			: B == EOrderButton::ReturnFire					 ? &Orders->ReturnFireKeys
-			: B == EOrderButton::HoldFire					 ? &Orders->HoldFireKeys
-															 : nullptr;
-		return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
-	};
+	auto KeyText = [Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); };
 	// Fire mode shown lit when every selected squad has it.
 	auto IsLit = [&Selected](EOrderButton B) {
 		const EFireMode Mode = B == EOrderButton::FireAtWill ? EFireMode::FireAtWill
@@ -1529,60 +1520,49 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	};
 	const TOptional<EPace> Armed = PC ? PC->GetArmedPace() : TOptional<EPace>();
 
-	// Two rows, each centred; row 0 on top.
-	TArray<EOrderButton> Rows[2];
-	for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
-	{
-		const EOrderButton B = static_cast<EOrderButton>(I);
-		Rows[ButtonRow(B)].Add(B);
-	}
-	const float BarBottom = Canvas->ClipY - Px(HudSettings->MarginPixels);
-	const float BarTop = BarBottom - 2.f * H - Gap;
+	// Two rows, each centred, row 0 on top: laid out in reference px (ContentionHud::LayoutOrderBar, hud.md 6.1 and 5.4, tested
+	// in T-HUD-11), then scaled to the viewport.
+	const auto RefWidth = [this](const FString& Text, float PxRef) { return TextSizePx(Text, PxRef).X / Scale; };
+	FOrderBarMetrics Metrics;
+	Metrics.ButtonHeight = HudSettings->ButtonHeightPixels;
+	Metrics.Padding = HudSettings->ButtonPaddingPixels;
+	Metrics.Gap = HudSettings->ButtonGapPixels;
+	Metrics.KeyGap = SmallPadPixels;
+	Metrics.LabelPx = LabelPx;
+	Metrics.KeyPx = KeyPx;
+	Metrics.Margin = HudSettings->MarginPixels;
+	const TArray<FOrderButtonRect> Layout = LayoutOrderBar(Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText);
 	FBox2D BarRect(ForceInit);
-	for (int32 Row = 0; Row < 2; ++Row)
+	for (const FOrderButtonRect& Placed : Layout)
 	{
-		TArray<float> Widths;
-		float Total = 0.f;
-		for (EOrderButton B : Rows[Row])
+		const EOrderButton B = Placed.Button;
+		const FBox2D Rect(Placed.Rect.Min * Scale, Placed.Rect.Max * Scale);
+		const float Y = Rect.Min.Y;
+		BarRect += Rect;
+		const bool bAvailable = IsButtonAvailable(B);
+		const bool bLit = (ButtonRow(B) == 1 && IsLit(B))
+			|| (Armed.IsSet() && ((B == EOrderButton::Move && Armed.GetValue() == EPace::Normal)
+				|| (B == EOrderButton::Fast && Armed.GetValue() == EPace::Fast)
+				|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)));
+		DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Rect.Max.X - Rect.Min.X, H);
+		FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
+		if (B == EOrderButton::FallBack)
 		{
-			const float KeyW = KeyText(B).IsEmpty() ? 0.f : TextSizePx(KeyText(B), KeyPx).X + Px(SmallPadPixels);
-			Widths.Add(TextSizePx(ButtonLabel(B), LabelPx).X + KeyW + Pad * 2.f);
-			Total += Widths.Last();
+			Edge = Lin(HudSettings->BrokenColour); // always red-outlined: found in a hurry (hud.md 6.1)
 		}
-		Total += Gap * (Rows[Row].Num() - 1);
-		float X = (Canvas->ClipX - Total) * 0.5f;
-		const float Y = BarTop + Row * (H + Gap);
-		for (int32 I = 0; I < Rows[Row].Num(); ++I)
+		DrawBox(Rect, Edge, bLit || B == EOrderButton::FallBack ? Px(2.f) : 1.f);
+		const FLinearColor TextColour = bAvailable || bLit ? White : Lin(HudSettings->DisabledColour);
+		DrawTextPx(ButtonLabel(B), Rect.Min.X + Pad, Y + (H - Px(LabelPx)) * 0.5f, LabelPx, TextColour);
+		const FString Key = KeyText(B);
+		if (!Key.IsEmpty())
 		{
-			const EOrderButton B = Rows[Row][I];
-			const FBox2D Rect(FVector2D(X, Y), FVector2D(X + Widths[I], Y + H));
-			BarRect += Rect;
-			const bool bAvailable = IsButtonAvailable(B);
-			const bool bLit = (ButtonRow(B) == 1 && IsLit(B))
-				|| (Armed.IsSet() && ((B == EOrderButton::Move && Armed.GetValue() == EPace::Normal)
-					|| (B == EOrderButton::Fast && Armed.GetValue() == EPace::Fast)
-					|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)));
-			DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Widths[I], H);
-			FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
-			if (B == EOrderButton::FallBack)
-			{
-				Edge = Lin(HudSettings->BrokenColour); // always red-outlined: found in a hurry (hud.md 6.1)
-			}
-			DrawBox(Rect, Edge, bLit || B == EOrderButton::FallBack ? Px(2.f) : 1.f);
-			const FLinearColor TextColour = bAvailable || bLit ? White : Lin(HudSettings->DisabledColour);
-			DrawTextPx(ButtonLabel(B), Rect.Min.X + Pad, Y + (H - Px(LabelPx)) * 0.5f, LabelPx, TextColour);
-			const FString Key = KeyText(B);
-			if (!Key.IsEmpty())
-			{
-				const FVector2D KS = TextSizePx(Key, KeyPx);
-				DrawTextPx(Key, Rect.Max.X - Px(3.f) - KS.X, Rect.Max.Y - Px(2.f) - KS.Y, KeyPx, WithAlpha(White, 0.6f));
-			}
-			FContentionHudHit Hit;
-			Hit.Kind = FContentionHudHit::EKind::Button;
-			Hit.Button = B;
-			Hits.Add({Rect, Hit});
-			X += Widths[I] + Gap;
+			const FVector2D KS = TextSizePx(Key, KeyPx);
+			DrawTextPx(Key, Rect.Max.X - Px(3.f) - KS.X, Rect.Max.Y - Px(2.f) - KS.Y, KeyPx, WithAlpha(White, 0.6f));
 		}
+		FContentionHudHit Hit;
+		Hit.Kind = FContentionHudHit::EKind::Button;
+		Hit.Button = B;
+		Hits.Add({Rect, Hit});
 	}
 	// Clicks in the gaps between buttons are swallowed too (added first: buttons are on top).
 	FContentionHudHit BarHit;

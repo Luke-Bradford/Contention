@@ -29,13 +29,13 @@ FString UContentionHudSettings::Validate() const
 		}
 	}
 	const float Positive[] = {StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels,
-		SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz, DoubleClickSeconds};
+		SummaryLinePixels, SummaryMaxWidthPixels, ButtonHeightPixels, BrokenFlashHz, DoubleClickSeconds};
 	for (float V : Positive)
 	{
 		if (!(V > 0.f))
 		{
 			return TEXT("StateGlyphPixels, CoverDotPixels, TextPixels, NamePixels, CardTitlePixels, MarginPixels, "
-						"SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
+						"SummaryLinePixels, SummaryMaxWidthPixels, ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
 		}
 	}
 	if (OrderDroppedFlashTicks <= 0)
