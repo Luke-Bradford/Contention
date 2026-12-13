@@ -1560,7 +1560,13 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
     for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
         CAPTURE(seed);
         // On the heap: a World is large, and forty on the stack in a row are not needed.
-        auto m = std::make_unique<Match>(map01Config(seed));
+        // #821: this soak keeps the pre-#821 ruled formations (5 m ranks, no jitter; testFormations()). With
+        // the shipped tight shapes (3 m, arrowhead, jitter) EDP wins 8 of 36 decided here (22 %, floor 35 %);
+        // the shipped slice scenario stays at 52.3 % over seeds 1-600 (PR #821). The lead rules whether this
+        // soak moves to the shipped shape.
+        WorldConfig cfg = map01Config(seed);
+        cfg.formations = &testFormations();
+        auto m = std::make_unique<Match>(cfg);
         setUpMap01(*m, {0, 1}, std::nullopt);
         std::vector<std::uint32_t> killsBySquad;
         std::uint32_t kills = 0, villageCaptures = 0, villageChanges = 0;

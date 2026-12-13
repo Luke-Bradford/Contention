@@ -24,6 +24,12 @@
 // ticks before). It prints "reversals steps N walkbacks W soldiers-3plus M": M soldiers had 3 or more
 // walk-backs. Read-only: the final hash is the same with or without it.
 //
+// --move-stats 1 (#821, docs/research/43-soldier-movement.md section 2) prints "move-stats" lines: the
+// footprint (width, depth, nearest mate) of moving squads with 4 or more seekers, the halt spread and cover
+// rank shares, how many men under fire stand in the open against their own shooter and have cover within 3
+// and 8 cells, and the moving speed, suppressed / pinned share and path-wait share. Read-only: the final
+// hash is the same with or without it. (Options take a value, so the flag is `--move-stats 1`.)
+//
 // --snapshot-at TICK (#265) saves the World, every commander and every Delegation between two steps when the
 // World reaches TICK, loads them back and runs on with the loaded ones. It prints "snapshot at T bytes N same
 // hash" (N = all blobs together), so any run's final hash with it must equal the run without it. Exit 1 if
@@ -207,6 +213,130 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
     return true;
 }
 
+// --move-stats (#821, docs/research/43-soldier-movement.md section 2): read-only metrics of how squads move.
+// A "seeker" is a living soldier whose class uses cover, in a squad whose garrison and mount states are None.
+struct MoveStats {
+    // Footprint of moving squads with 4 or more seekers (every 20th tick).
+    double width = 0, depth = 0, mate = 0;
+    std::vector<double> widths, depths;
+    std::size_t footprints = 0;
+    // Halt spread (every 20th tick, halted squads) and cover rank shares at a halt.
+    double spread = 0;
+    std::size_t haltSquads = 0, haltMen = 0, haltRank1 = 0, haltRank2 = 0;
+    // Under fire: seekers of halted squads suppressed within 100 ticks, with a lastThreat.
+    std::size_t fireMen = 0, fireRank0 = 0, fireRank2 = 0, fireNear3 = 0, fireNear8 = 0;
+    // Pace: seekers of moving squads that do not wait for a path (every tick).
+    double speedSum = 0;
+    std::size_t paceMen = 0, paceSupp = 0, pacePinned = 0, moveSquadTicks = 0, waitSquadTicks = 0;
+    std::vector<Vec2> last; // positions before the step
+};
+
+bool isSeeker(const World& w, const Squad& sq, std::uint32_t squadIndex, std::uint32_t m) {
+    return w.soldierAlive(m) && w.soldierUsesCover(m) &&
+           w.squadGarrison(squadIndex).state == GarrisonState::None &&
+           w.squadMount(squadIndex).state == MountState::None && sq.leader != kNoSoldier;
+}
+
+// Called after a step: `sample` is true on every 20th tick (footprint, halt, cover), the pace every tick.
+void sampleMoveStats(MoveStats& st, const World& w, bool sample) {
+    const auto n = static_cast<std::uint32_t>(w.soldierCount());
+    for (std::uint32_t s = 0; s < w.squads().size(); ++s) {
+        const Squad& sq = w.squads()[s];
+        std::vector<std::uint32_t> seekers;
+        for (const std::uint32_t m : sq.members)
+            if (isSeeker(w, sq, s, m)) seekers.push_back(m);
+        if (seekers.empty()) continue;
+        const bool waiting = w.squadPathPending(s);
+        if (sq.moving) {
+            ++st.moveSquadTicks;
+            st.waitSquadTicks += waiting;
+        }
+        if (sq.moving && !waiting)
+            for (const std::uint32_t m : seekers) {
+                if (m >= st.last.size()) continue;
+                st.speedSum += double(length(w.soldierPosition(m) - st.last[m])) * kTicksPerSecond;
+                ++st.paceMen;
+                const SuppressionState ss = w.soldierSuppressionState(m);
+                st.paceSupp += ss == SuppressionState::Suppressed;
+                st.pacePinned += ss == SuppressionState::Pinned;
+            }
+        if (!sample) continue;
+        if (sq.moving && !waiting && !sq.broken && seekers.size() >= 4) {
+            const Vec2 h = sq.heading, right{h.y, -h.x};
+            double x0 = 1e30, x1 = -1e30, y0 = 1e30, y1 = -1e30, mate = 0;
+            for (const std::uint32_t m : seekers) {
+                const Vec2 p = w.soldierPosition(m);
+                const double x = double(p.x * right.x + p.y * right.y), y = double(p.x * h.x + p.y * h.y);
+                x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+                double near = 1e30;
+                for (const std::uint32_t o : seekers)
+                    if (o != m) near = std::min(near, double(length(w.soldierPosition(o) - p)));
+                mate += near;
+            }
+            st.widths.push_back(x1 - x0);
+            st.depths.push_back(y1 - y0);
+            st.width += x1 - x0;
+            st.depth += y1 - y0;
+            st.mate += mate / double(seekers.size());
+            ++st.footprints;
+        }
+        if (sq.moving) continue;
+        Vec2 centre{0, 0};
+        for (const std::uint32_t m : seekers)
+            centre = centre + w.soldierPosition(m);
+        centre = centre * (Scalar(1) / Scalar(seekers.size()));
+        double spread = 0;
+        for (const std::uint32_t m : seekers) {
+            spread += double(length(w.soldierPosition(m) - centre));
+            const std::uint32_t rank = w.soldierCoverRank(m);
+            ++st.haltMen;
+            st.haltRank1 += rank >= 1;
+            st.haltRank2 += rank == 2;
+            const Tick last = w.soldierLastSuppressedTick(m);
+            const auto threat = w.soldierLastThreat(m);
+            if (last == kNeverTick || w.tick() - last > 100 || !threat) continue;
+            ++st.fireMen;
+            const std::uint32_t own = w.soldierCoverRankAgainst(m, *threat);
+            st.fireRank0 += own == 0;
+            st.fireRank2 += own == 2;
+            if (own == 0) {
+                st.fireNear3 += w.soldierBestCoverNear(m, *threat, 3) >= 1;
+                st.fireNear8 += w.soldierBestCoverNear(m, *threat, 8) >= 1;
+            }
+        }
+        st.spread += spread / double(seekers.size());
+        ++st.haltSquads;
+    }
+    st.last.resize(n);
+    for (std::uint32_t i = 0; i < n; ++i)
+        st.last[i] = w.soldierPosition(i);
+}
+
+double percentile90(std::vector<double> v) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return v[(v.size() - 1) * 9 / 10];
+}
+
+void printMoveStats(const MoveStats& st) {
+    const auto share = [](std::size_t a, std::size_t b) { return b ? 100.0 * double(a) / double(b) : 0.0; };
+    const auto mean = [](double sum, std::size_t n) { return n ? sum / double(n) : 0.0; };
+    std::printf("move-stats footprint samples %zu width %.2f (p90 %.2f) depth %.2f (p90 %.2f) mate %.2f\n",
+                st.footprints, mean(st.width, st.footprints), percentile90(st.widths),
+                mean(st.depth, st.footprints), percentile90(st.depths), mean(st.mate, st.footprints));
+    std::printf("move-stats halt squads %zu spread %.2f men %zu rank1+ %.1f%% rank2 %.1f%%\n", st.haltSquads,
+                mean(st.spread, st.haltSquads), st.haltMen, share(st.haltRank1, st.haltMen),
+                share(st.haltRank2, st.haltMen));
+    std::printf("move-stats under-fire men %zu rank0 %.1f%% rank2 %.1f%% of rank0: cover within 3 cells "
+                "%.1f%% within 8 cells %.1f%%\n",
+                st.fireMen, share(st.fireRank0, st.fireMen), share(st.fireRank2, st.fireMen),
+                share(st.fireNear3, st.fireRank0), share(st.fireNear8, st.fireRank0));
+    std::printf("move-stats pace soldier-ticks %zu speed %.2f m/s suppressed %.1f%% pinned %.1f%% "
+                "path-wait %.1f%%\n",
+                st.paceMen, mean(st.speedSum, st.paceMen), share(st.paceSupp, st.paceMen),
+                share(st.pacePinned, st.paceMen), share(st.waitSquadTicks, st.moveSquadTicks));
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -219,7 +349,7 @@ int main(int argc, char** argv) {
     std::optional<std::string> aiArg, aiLevel;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
-    bool demo = false, duel = false;
+    bool demo = false, duel = false, moveStats = false;
     if (argc % 2 == 0) {
         std::fprintf(stderr, "option %s needs a value\n", argv[argc - 1]);
         return 2;
@@ -255,6 +385,8 @@ int main(int argc, char** argv) {
             passive = std::uint32_t(v);
         else if (!std::strcmp(k, "--village"))
             village = std::uint32_t(v);
+        else if (!std::strcmp(k, "--move-stats"))
+            moveStats = v != 0;
         else if (!std::strcmp(k, "--demo"))
             demo = v != 0;
         else if (!std::strcmp(k, "--duel"))
@@ -535,6 +667,7 @@ int main(int argc, char** argv) {
     constexpr std::size_t kWindow = 10;
     constexpr Tick kWalkbackGap = 3;
     std::vector<std::array<Vec2, kWindow>> steps;
+    MoveStats moveStatsAcc;
     std::vector<std::size_t> stepCount, walkbacks;
     std::vector<Tick> lastReversal;
     std::vector<Vec2> lastPos;
@@ -637,7 +770,13 @@ int main(int argc, char** argv) {
             for (std::uint32_t i = 0; i < n; ++i)
                 lastPos[i] = w.soldierPosition(i);
         }
+        if (moveStats && moveStatsAcc.last.empty()) { // positions before the first step
+            moveStatsAcc.last.resize(w.soldierCount());
+            for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+                moveStatsAcc.last[i] = w.soldierPosition(i);
+        }
         w.step();
+        if (moveStats) sampleMoveStats(moveStatsAcc, w, w.tick() % 20 == 0);
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
             for (std::uint32_t i = 0; i < w.soldierCount() && i < lastPos.size(); ++i) {
                 if (!w.soldierAlive(i)) continue;
@@ -737,6 +876,7 @@ int main(int argc, char** argv) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
     std::printf("soldiers %zu squads %zu ticks %u\n", w.soldierCount(), w.squads().size(), w.tick());
+    if (moveStats) printMoveStats(moveStatsAcc);
     if (reversalTicks) {
         std::size_t all = 0, three = 0;
         for (const std::size_t r : walkbacks) {

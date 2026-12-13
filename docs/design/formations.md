@@ -32,17 +32,18 @@ see terrain (§7). Validated by `data/schema/formations.schema.json` (wired into
 
 | Column | Unit | Meaning | line | wedge | column |
 | --- | --- | --- | --- | --- | --- |
-| `side_spacing_m` | m | sideways per rank | **5** | **5** | 0 |
-| `back_spacing_m` | m | behind the leader per rank (wedge) or per slot (column) | 0 | **5** | **4** |
+| `side_spacing_m` | m | sideways per rank | **3** | **3** | 0 |
+| `back_spacing_m` | m | behind the leader per rank (wedge) or per slot (column) | 0 | **2.5** | **3** |
 | `lead_s` | s | slots are placed around where the leader will be this far ahead | 2 | 2 | 2 |
 | `pace_band_m` | m | distance over which a follower's speed factor reaches its limit (§4.3) | 2 | 2 | 2 |
 | `hurry_factor` | × | speed multiplier, well behind the slot | 1.25 | 1.25 | 1.25 |
 | `ease_factor` | × | speed multiplier, well ahead of the slot | 0.75 | 0.75 | 0.75 |
 | `turn_rate_deg_s` | °/s | most a moving formation's heading turns per second (§4.1, #417) | 90 | 90 | 90 |
 | `reslot_deg` | ° | a move order turning the squad more than this re-assigns slots by nearest man (§3.3, #420) | 60 | 60 | 60 |
+| `wide_ranks` | ranks | wedge: the first this many ranks widen the arrowhead, later ranks trail straight behind (§13.2, #821) | 0 | **2** | 0 |
+| `jitter_m` | m | each follower's fixed per-man slot offset, each axis within ± this (§13.2, #821) | 0.75 | 0.75 | 0.75 |
 
-**Designed in #810 (§13.2), not yet in the file:** spacing line 3, wedge 3 × 2.5, column 3; new columns
-`wide_ranks` (0 / 2 / 0) and `jitter_m` (0.75 in every row). The sim PR that builds §13.2 changes the file.
+Shipped in #821 (§13.2): the tight spacings above, `wide_ranks` and `jitter_m`.
 
 Per-row rules (schema): `line` has `back_spacing_m = 0`; `column` has `side_spacing_m = 0`; the other
 spacing is > 0; `wedge` needs both > 0. `hurry_factor` 1–2, `ease_factor` in (0, 1], `pace_band_m` > 0,

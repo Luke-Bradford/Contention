@@ -583,6 +583,11 @@ struct WorldConfig {
 // `row` is the formation's own row (FormationTable::row(formation)).
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row);
 
+// formations.md 13.2 (#821): soldier `soldier` (World index)'s fixed slot offset in the formation frame, each
+// axis within +/- row.jitterM, from a hash of the index alone (no RNG, no state). Followers only: the leader
+// gets none, and the 3.3 re-slot assignment lays slots out without it.
+Vec2 formationJitter(std::uint32_t soldier, const FormationRow& row);
+
 // #96: why a World cannot be built from `config`, or "" if it can. Refused:
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
 // - backoffM is not finite or not > 0 (a back-off leg could never end);
@@ -709,6 +714,13 @@ class World {
         return squads_[s].hasCoverThreat ? std::optional<Vec2>(squads_[s].coverThreat) : std::nullopt;
     }
     std::uint32_t soldierCoverRank(std::uint32_t i) const;
+    // Pure reads for simcli --move-stats (#821, research 43 section 2); no state behind them. Whether soldier
+    // i's class uses cover; the rank (11.1) of his own cell against a threat at `threat`; and the best rank
+    // (0 = none) of a cell within `radiusCells` cells (a square) that 11.4 step 3 would accept (walkable on
+    // foot, no feature, a clear straight walk), reservations ignored. 0 without a grid or combat rules.
+    bool soldierUsesCover(std::uint32_t i) const;
+    std::uint32_t soldierCoverRankAgainst(std::uint32_t i, Vec2 threat) const;
+    std::uint32_t soldierBestCoverNear(std::uint32_t i, Vec2 threat, std::uint32_t radiusCells) const;
     // "Walking to cover" (#212, formations.md 11.7), pure reads for the HUD's `Taking cover` label; no state
     // behind them. Soldier i is walking to cover when he is alive, has a cover cell, his goal is that cell's
     // centre (within kCoverGoalToleranceM) and he is more than WorldConfig::arriveRadius from it. Only a man

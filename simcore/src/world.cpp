@@ -175,7 +175,20 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow
     case Formation::Wedge:
         break;
     }
-    return {side * row.sideSpacingM, -rank * row.backSpacingM};
+    // formations.md 13.2: the first wide_ranks ranks widen the arrowhead, later ranks trail straight behind
+    // the outermost man of their side.
+    const Scalar wide = std::min(rank, static_cast<Scalar>(row.wideRanks));
+    return {(slot % 2 == 1 ? wide : -wide) * row.sideSpacingM, -rank * row.backSpacingM};
+}
+
+Vec2 formationJitter(std::uint32_t soldier, const FormationRow& row) {
+    std::uint32_t h = (soldier + 1u) * 0x9E3779B1u;
+    h ^= h >> 16;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    const std::uint32_t kx = h & 1023u, ky = (h >> 10) & 1023u;
+    return {row.jitterM * (static_cast<Scalar>(kx) / Scalar(511.5) - Scalar(1)),
+            row.jitterM * (static_cast<Scalar>(ky) / Scalar(511.5) - Scalar(1))};
 }
 
 // The caps leave "none" (UINT32_MAX) and every uint32 counter far out of reach.
@@ -1287,6 +1300,34 @@ std::uint32_t World::soldierCoverRank(std::uint32_t i) const {
     return coverRank(cellOf(soldierPosition(i)), cellOf(s.coverThreat));
 }
 
+bool World::soldierUsesCover(std::uint32_t i) const {
+    return rules_ && rules_->classSight(classOf(i)).usesCover;
+}
+
+std::uint32_t World::soldierCoverRankAgainst(std::uint32_t i, Vec2 threat) const {
+    if (!config_.grid || !soldierUsesCover(i)) return 0;
+    return coverRank(cellOf(soldierPosition(i)), cellOf(threat));
+}
+
+std::uint32_t World::soldierBestCoverNear(std::uint32_t i, Vec2 threat, std::uint32_t radiusCells) const {
+    if (!config_.grid || !soldierUsesCover(i)) return 0;
+    const GameplayGrid& grid = *config_.grid;
+    const CellXY at = cellOf(soldierPosition(i)), q = cellOf(threat);
+    const auto r = static_cast<std::int32_t>(radiusCells);
+    std::uint32_t best = 0;
+    for (std::int32_t dy = -r; dy <= r; ++dy)
+        for (std::int32_t dx = -r; dx <= r; ++dx) {
+            const CellXY c{at.x + dx, at.y + dy};
+            if ((dx == 0 && dy == 0) || !grid.inBounds(c.x, c.y) ||
+                !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
+                featureOfCell(config_.grid, c) != Feature::None)
+                continue;
+            const std::uint32_t rank = coverRank(c, q);
+            if (rank > best && coverWalkClear(at, c)) best = rank;
+        }
+    return best;
+}
+
 bool World::soldierWalkingToCover(std::uint32_t i) const {
     if (hp_[i] <= 0 || !hasCover_[i]) return false; // dead, or no cover cell (none yet, or a move gave it up)
     const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(coverX_[i]), std::uint32_t(coverY_[i]));
@@ -1514,7 +1555,8 @@ void World::updateFormations() {
             // walks to P (engineers.md 5 step 2).
             if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer) continue;
             std::uint32_t& next = oneFile ? slotNext : (side_[m] == 0 ? slotRight : slotLeft);
-            const Vec2 offset = toWorld(formationOffset(s.formation, next, form), s.heading);
+            const Vec2 offset =
+                toWorld(formationOffset(s.formation, next, form) + formationJitter(m, form), s.heading);
             next += oneFile ? 1 : 2;
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
