@@ -2,7 +2,11 @@
 #include "ContentionOverlay.h"
 #include "ContentionProps.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "simcore/data.h"
 #include "simcore/grid.h"
+#include "simcore/map.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -100,6 +104,88 @@ bool FContentionPropsRoadTest::RunTest(const FString&)
 	TestTrue(TEXT("nearest road cell centre"), Near(At, FVector2f(21.f, 11.f)) || Near(At, FVector2f(21.f, 13.f)));
 	TestFalse(TEXT("garden shed further in: none"), NearestRoad(Grid, TArray<FIntPoint>{{5, 5}}, RoadReachCells, At));
 	TestFalse(TEXT("no cells: none"), NearestRoad(Grid, {}, RoadReachCells, At));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionPropsNoRoadTest, "Contention.Map.Props.NoRoad",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionPropsNoRoadTest::RunTest(const FString&)
+{
+	// props.md 8 / #275: a bulky prop never reaches a road cell. Over map 01, every drawn prop's footprint, as
+	// ContentionMapViewProps.cpp places it (Fit for polygon props, FenceSegments for fences), is checked against every
+	// road and track cell. Polygon props are checked with mesh sizes from tiny to far larger than the box: Fit shrinks the
+	// mesh to the box plus OverhangM, so the worst case is the clamped one whatever the real mesh measures.
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Data = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	const simcore::MapLoadResult Map = simcore::loadMapFile(
+		TCHAR_TO_UTF8(*FPaths::Combine(DataDir, TEXT("maps"), TEXT("greybox_01"), TEXT("map.json"))), Data.tables.terrain);
+	if (!TestTrue(TEXT("data and map load"), Data.ok() && Map.ok()))
+	{
+		return false;
+	}
+	const simcore::GameplayGrid& Grid = Map.map->grid;
+	const int32 W = static_cast<int32>(Grid.width()), H = static_cast<int32>(Grid.height());
+	// Does the rectangle [Lo, Hi] (sim metres) overlap the inside of any road or track cell? Shrunk by 1 mm so touching
+	// an edge is not overlapping.
+	auto HitsRoad = [&](FVector2f Lo, FVector2f Hi, FIntPoint& Where) {
+		constexpr float Eps = 1e-3f;
+		for (int32 Y = FMath::Max(0, FMath::FloorToInt(Lo.Y / 2.f)); Y <= FMath::Min(H - 1, FMath::FloorToInt(Hi.Y / 2.f)); ++Y)
+		{
+			for (int32 X = FMath::Max(0, FMath::FloorToInt(Lo.X / 2.f)); X <= FMath::Min(W - 1, FMath::FloorToInt(Hi.X / 2.f)); ++X)
+			{
+				const simcore::TerrainClass T = Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y));
+				if ((T == simcore::TerrainClass::Road || T == simcore::TerrainClass::Track)
+					&& Lo.X < 2.f * (X + 1) - Eps && Hi.X > 2.f * X + Eps && Lo.Y < 2.f * (Y + 1) - Eps && Hi.Y > 2.f * Y + Eps)
+				{
+					Where = FIntPoint(X, Y);
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	static const FVector2f MeshSizes[] = {{0.5f, 0.5f}, {1.f, 2.f}, {4.2f, 1.8f}, {12.f, 6.f}, {3.f, 40.f}, {60.f, 60.f}};
+	int32 Props = 0, Fences = 0;
+	for (const simcore::MapProp& Prop : Map.map->props)
+	{
+		TArray<FIntPoint> Cells;
+		for (const simcore::CellXY& C : Prop.cells)
+		{
+			Cells.Emplace(static_cast<int32>(C.x), static_cast<int32>(C.y));
+		}
+		if (Cells.IsEmpty() || !IsProp(Prop.type))
+		{
+			continue;
+		}
+		const FString Id = UTF8_TO_TCHAR(Prop.id.c_str());
+		FIntPoint Where;
+		if (Prop.type == simcore::Feature::Fence)
+		{
+			++Fences;
+			for (const FSegment& S : FenceSegments(Cells))
+			{
+				TestFalse(*FString::Printf(TEXT("fence %s panel clear of roads"), *Id),
+					HitsRoad(S.From.ComponentMin(S.To), S.From.ComponentMax(S.To), Where));
+			}
+			continue;
+		}
+		++Props;
+		const FBox2f Box = CellBox(Cells);
+		for (const FVector2f& Mesh : MeshSizes)
+		{
+			for (uint32 Hash = 0; Hash < 4; ++Hash)
+			{
+				const FPlacement P = Fit(Box, Mesh, Hash);
+				const bool bQuarter = FMath::IsNearlyEqual(FMath::Fmod(P.YawDeg, 180.f), 90.f);
+				const FVector2f Half = (bQuarter ? FVector2f(Mesh.Y, Mesh.X) : Mesh) * (0.5f * P.Scale);
+				TestFalse(*FString::Printf(TEXT("prop %s (mesh %.1f x %.1f, hash %u) clear of roads"), *Id, Mesh.X, Mesh.Y, Hash),
+					HitsRoad(P.CentreM - Half, P.CentreM + Half, Where));
+			}
+		}
+	}
+	TestTrue(TEXT("map 01 has polygon props to check"), Props > 0);
+	TestTrue(TEXT("map 01 has fences to check"), Fences > 0);
 	return true;
 }
 
