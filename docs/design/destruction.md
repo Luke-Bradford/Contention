@@ -10,6 +10,10 @@ model swaps. Numbers: `data/combat_rules.json` → `destruction` (sim) and `data
 (presentation caps). Background, sources and why each number: `docs/research/37-destruction.md`. Nothing here
 is built; the issues are in §17.*
 
+**v2 (#833, designed, not built): `destruction-v2.md`.** Damage where it lands: wall sections per 2 m bay and storey,
+roof cells, storeys that fall on their own, room blasts, grenades, a tank ram, crater depth, rubble spill and ruts,
+and the contract the engine hands the art. It changes §8.1 (the face of a direct hit) and §8.2 (a slot's row) there.
+
 **PO direction 2026-12-10:** "Can't have a war game with indestructible terrain when throwing rounds about,
 grenades, mortars, tank shells. Everything needs to react and show damage. Might want to take out a building
 that is fortified or providing cover; needs to be adaptable scenery."
@@ -697,4 +701,5 @@ All in `M5 Slice`, by role, not `ai-ready` until the lead releases them, except 
 ## 18. Not yet
 Fire that spreads (hedges, fields, buildings, props); burning props as sim smoke sources (`combat.md` §6);
 military vehicle hulks as map features (`vehicles.md` §8.11); engineers clearing trunks, rubble and craters;
-repair; tree bursts (shells bursting in crowns); props pushed rather than crushed; per-floor building damage.
+repair; tree bursts (shells bursting in crowns); props pushed rather than crushed. Per-floor building damage, damage
+where it lands and ground deformation: `destruction-v2.md` (#833).
