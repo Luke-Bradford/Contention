@@ -932,6 +932,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         faceY_.push_back(0);
         facing_.push_back(0);
         drives_.push_back(def && def->drives() ? 1 : 0);
+        side_.push_back(i % 2 == 0 && i != 0 ? 1 : 0); // formations.md 3.3: odd k right (0), even k left (1)
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -1078,6 +1079,8 @@ void World::assignSlots(Squad& s, Vec2 target) {
     std::vector<std::uint32_t> order(n);
     for (std::uint32_t i = 0; i < n; ++i)
         order[column[i]] = men[i];
+    for (std::uint32_t j = 0; j < n; ++j) // slot j + 1 is on the right when odd (formations.md 3.3, #106)
+        side_[order[j]] = j % 2 == 0 ? 0 : 1;
     for (const auto m : s.members) // the leader and the dead, ascending (skipped when slots are handed out)
         if (m == s.leader || hp_[m] <= 0) order.push_back(m);
     s.slotOrder = std::move(order);
@@ -1501,12 +1504,18 @@ void World::updateFormations() {
         if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
                                    formationTurnStep_[formationIndex(s.formation)]);
-        std::uint32_t slot = 1;
+        // formations.md 3.3 (#106): a line or wedge follower keeps his side: the living right-side followers
+        // take slots 1, 3, 5, ..., the left-side ones 2, 4, 6, ..., each in slot order. A column is one
+        // file: every follower takes the next slot.
+        const bool oneFile = s.formation == Formation::Column;
+        std::uint32_t slotRight = 1, slotLeft = 2, slotNext = 1;
         for (auto m : s.slotOrder.empty() ? s.members : s.slotOrder) { // #420
             // Men inside or aboard: skipped (buildings.md 10.2, transport.md 7.2); so is the placer, who
             // walks to P (engineers.md 5 step 2).
             if (m == s.leader || hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer) continue;
-            const Vec2 offset = toWorld(formationOffset(s.formation, slot++, form), s.heading);
+            std::uint32_t& next = oneFile ? slotNext : (side_[m] == 0 ? slotRight : slotLeft);
+            const Vec2 offset = toWorld(formationOffset(s.formation, next, form), s.heading);
+            next += oneFile ? 1 : 2;
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
             goalY_[m] = goal.y;
@@ -2511,6 +2520,7 @@ std::uint64_t World::stateHash() const {
         h.add(owner_[i]);
         h.add(squadOf_[i]);
         h.add(unitType_[i]);
+        h.add(side_[i]); // formation side (#106)
         h.add(hp_[i]);
         h.add(weapon_[i]);
         h.add(cooldown_[i]);
