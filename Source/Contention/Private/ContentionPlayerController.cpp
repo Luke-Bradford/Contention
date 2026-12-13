@@ -857,13 +857,19 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel, bool bCareful, bo
 	FVector Ground;
 	if (!PixelToGround(Pixel, Ground))
 	{
+		LastGroundClickTime = PreviousGroundClick; // a click that hit nothing neither starts nor ends a double click
 		return;
 	}
 	// The second click of a double click (orders.md 2): the first has already gone out as a normal move; this one
 	// replaces it at fast pace. An armed pace is spent by this click (hud.md 6.1).
 	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim)
+	{
+		return;
+	}
 	const float Now = GetWorld()->GetRealTimeSeconds();
-	const bool bSecond = Sim && PreviousGroundClick >= 0.f && LastGroundClickBattle == Sim->GetBattleSerial()
+	const bool bArmed = ArmedPace.IsSet();
+	const bool bSecond = PreviousGroundClick >= 0.f && LastGroundClickBattle == Sim->GetBattleSerial()
 		&& Now - PreviousGroundClick <= GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
 	const ContentionHud::EPace Pace = ContentionHud::GroundClickPace(ArmedPace, bCareful, bAdd, bSecond);
 	ArmedPace.Reset();
@@ -871,7 +877,7 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel, bool bCareful, bo
 	{
 		LastOrderWhere = Ground; // flash only for an order that was actually given
 		LastOrderTime = GetWorld()->GetTimeSeconds();
-		if (Pace == ContentionHud::EPace::Normal && !bAdd && !bSecond)
+		if (Pace == ContentionHud::EPace::Normal && !bArmed && !bAdd && !bSecond)
 		{
 			LastGroundClickTime = Now;
 			LastGroundClickBattle = Sim->GetBattleSerial();
@@ -1691,8 +1697,9 @@ FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClic
 		bool bFlags = Args.Num() >= 2 && Args.Num() <= 4;
 		for (int32 I = 2; bFlags && I < Args.Num(); ++I)
 		{
-			(Args[I] == TEXT("ctrl") ? bCtrl : bShift) = true;
 			bFlags = Args[I] == TEXT("ctrl") || Args[I] == TEXT("shift");
+			bCtrl = bCtrl || Args[I] == TEXT("ctrl");
+			bShift = bShift || Args[I] == TEXT("shift");
 		}
 		if (PC && bFlags && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1]) && FMath::IsFinite(X)
 			&& FMath::IsFinite(Y))
