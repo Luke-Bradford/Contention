@@ -49,6 +49,24 @@ bool FContentionBuildingModelRulesTest::RunTest(const FString&)
 	TestFalse(TEXT("a model narrower than the polygon does not"), FitsPolygon(Box, Bounds(6.f, 4.f)));
 	TestFalse(TEXT("a model far larger does not"), FitsPolygon(Box, Bounds(13.f, 4.f)));
 	TestFalse(TEXT("an empty box does not"), FitsPolygon(Box, FBox(ForceInit)));
+
+	// A state model's asset name (#760): state 0 is SM_<id>, state N > 0 is SM_<id>_s<N>, same folder.
+	TestEqual(TEXT("state 0 path"), MeshPath(TEXT("court12")), FString(TEXT("/Game/Environment/Buildings/Meshes/SM_court12.SM_court12")));
+	TestEqual(TEXT("state 0 explicit"), MeshPath(TEXT("court12"), 0), MeshPath(TEXT("court12")));
+	TestEqual(TEXT("state 2 path"), MeshPath(TEXT("court12"), 2), FString(TEXT("/Game/Environment/Buildings/Meshes/SM_court12_s2.SM_court12_s2")));
+
+	// Court 12 R2: a 21 x 12 m footprint, a mesh 16.9 m deep (2.45 m past each long side, steps and canopies). The fixed 2 m margin
+	// refuses it; its Footprint_Min/Max sockets (the wall line, 0.25 m either way) accept it, and still refuse a wrong footprint.
+	const TArray<FVector2f> Court = {{0, 0}, {21, 0}, {21, 12}, {0, 12}};
+	const FBox Court12(FVector(-1097.f, -845.4f, 0.f), FVector(1097.f, 845.4f, 1840.f));
+	const FBox Walls(FVector(-1050.f, -600.f, 0.f), FVector(1050.f, 600.f, 0.f));
+	TestFalse(TEXT("2.45 m past the footprint: refused without sockets"), FitsModel(Court, Court12, TOptional<FBox>()));
+	TestTrue(TEXT("with sockets the wall line is tested"), FitsModel(Court, Court12, TOptional<FBox>(Walls)));
+	TestTrue(TEXT("a wall line 0.2 m inside still fits"), FitsModel(Court, Court12, TOptional<FBox>(FBox(FVector(-1030.f, -580.f, 0.f), FVector(1030.f, 580.f, 0.f)))));
+	TestFalse(TEXT("a wall line 0.5 m inside does not"), FitsModel(Court, Court12, TOptional<FBox>(FBox(FVector(-1000.f, -550.f, 0.f), FVector(1000.f, 550.f, 0.f)))));
+	TestFalse(TEXT("a wall line 0.5 m outside does not"), FitsModel(Court, Court12, TOptional<FBox>(FBox(FVector(-1100.f, -650.f, 0.f), FVector(1100.f, 650.f, 0.f)))));
+	TestFalse(TEXT("an empty mesh is no model, sockets or not"), FitsModel(Court, FBox(ForceInit), TOptional<FBox>(Walls)));
+	TestTrue(TEXT("no sockets: unchanged from FitsPolygon"), FitsModel(Box, Bounds(8.6f, 4.6f), TOptional<FBox>()) == FitsPolygon(Box, Bounds(8.6f, 4.6f)));
 	return true;
 }
 
