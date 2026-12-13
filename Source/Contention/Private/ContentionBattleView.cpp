@@ -1328,6 +1328,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 						  : Pace == simcore::MovePace::Careful ? ContentionUnitArt::ESoldierPace::Careful
 															   : ContentionUnitArt::ESoldierPace::Normal;
 			}
+			// TurnDegPerSec: this file's unchanged soldier turn rate, `constexpr float TurnDegPerSec = 360.f;` near its top.
 			In.TurnDegPerSec = ContentionUnitArt::SoldierTurnDegPerSec(YawBefore, V.Yaw, DeltaSeconds, TurnDegPerSec);
 			In.Was = V.Anim;
 			if (const UContentionSoldierAnimInstance* Playing = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))

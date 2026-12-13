@@ -65,7 +65,7 @@ inline constexpr float RunMps = 1.9f;        // faster than this runs: a fast pa
 inline constexpr float TurnInPlaceDegPerSec = 45.f; // a standing man turning faster than this steps round
 // How fast he is drawn turning, from his yaw last frame and now (degrees per second, positive to his right). A change
 // larger than MaxDegPerSec allows in that time is a yaw set outright (leaving a ramp, a window), not a turn: 0.
-float SoldierTurnDegPerSec(float YawBefore, float YawNow, float DeltaSeconds, float MaxDegPerSec);
+CONTENTION_API float SoldierTurnDegPerSec(float YawBefore, float YawNow, float DeltaSeconds, float MaxDegPerSec);
 // A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
 inline constexpr float RampExitSeconds = 1.2f;
 inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels

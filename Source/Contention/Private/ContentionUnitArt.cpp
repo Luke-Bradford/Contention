@@ -260,10 +260,15 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
 }
 
+namespace
+{
+constexpr float TurnRateSlack = 1.01f; // float rounding: a turn at exactly the drawn rate still counts
+} // namespace
+
 float ContentionUnitArt::SoldierTurnDegPerSec(float YawBefore, float YawNow, float DeltaSeconds, float MaxDegPerSec)
 {
 	const float Turned = FMath::FindDeltaAngleDegrees(YawBefore, YawNow);
-	if (DeltaSeconds <= 0.f || FMath::Abs(Turned) > MaxDegPerSec * DeltaSeconds * 1.01f)
+	if (DeltaSeconds <= 0.f || FMath::Abs(Turned) > MaxDegPerSec * DeltaSeconds * TurnRateSlack)
 	{
 		return 0.f;
 	}
