@@ -542,22 +542,25 @@ exposures for **indirect** HE in an **intact** building (now × 0.5 on an intact
 between), and T-DESTR-12's face of an impact (now face(c*) for direct hits).
 
 ## 15. Build order and issues
-1. **Lead (validator), before the data:** `destruction_v2` cross-checks: thresholds ascending, `in_window` length
-   `max_floor + 1` and `max_floor < garrison.max_floors`, `grenade.weapon` in `weapons.csv` (from the grenade issue
-   on), ram classes in `units.csv` with tracked mobility, `ruts.terrain_pct` keys = `terrain.csv` classes, passability
-   never shrinks for spill and rut states.
-2. **Sim A (M5):** loader for `destruction_v2` (data branch), sections, roof cells, storey points and the storey rule,
-   §5.1 cover and breach roll, §5.2 breach doors, §7.1 storey factor, events and read API of §11, hash. T-DV2-1-8,
-   12-14.
-3. **Sim B (M5), after A:** `Ram` (§8). T-DV2-10.
-4. **Sim C (M5), after A:** hand grenades (§7.2): the `weapons.csv` row and matrix row, carriers, the throw, room
-   blast. T-DV2-9.
-5. **Sim D (M5), after A:** ground offsets and spill (§9). T-DV2-11.
-6. **Unreal E (M5), after A:** buildings drawn by section from §11 (events, read API, frames), grey-box openings until
-   Codex's section kit arrives; the debug overlay shows WP / RP / FP.
-7. **Unreal F (M5), after D:** ground height from `groundHeightM` (craters, spill) on the battle ground mesh, units
-   placed on it, dirty tiles; measure Codex's trial budget.
-8. **Post-slice:** sim ruts (§10, scenario `ground`), Unreal ruts and mud.
+All filed without `ai-ready`: the lead releases them. Data: branch `feature/833-destruction-v2-data` (the
+`destruction_v2` block of §3 and its schema), brought in by #848.
+1. **#847 (role:lead, validator, M5), before the data:** `destruction_v2` cross-checks: thresholds ascending,
+   `in_window` length `max_floor + 1` and `max_floor < garrison.max_floors`, `grenade.weapon` in `weapons.csv`
+   (once #850 adds it), ram classes in `units.csv` with tracked mobility, `ground.crater_cm` keys the crater states,
+   `ruts.terrain_pct` keys = `terrain.csv` classes, passability never shrinks for spill and rut states.
+2. **#848 (role:sim, M5), after #847:** loader for `destruction_v2` (the data branch), sections, roof cells, storey
+   points and the storey rule, §5.1 cover and breach roll, §5.2 breach doors, §7.1 storey factor, events and read
+   API of §11, hash. T-DV2-1-8, 12-14.
+3. **#849 (role:sim, M5), after #848:** `Ram` (§8). T-DV2-10.
+4. **#850 (role:sim, M5), after #848:** hand grenades (§7.2): the `weapons.csv` row and matrix row, carriers, the
+   throw, the room blast. T-DV2-9.
+5. **#851 (role:sim, M5), after #848:** ground offsets and spill (§9). T-DV2-11.
+6. **#852 (role:unreal, M5), after #848:** buildings drawn by section from §11 (events, read API, frames), grey-box
+   openings until Codex's section kit arrives; the debug overlay shows WP / RP / FP. The section kit itself is the
+   art lane's (Codex).
+7. **#853 (role:unreal, M5), after #851:** ground height from `groundHeightM` (craters, spill) on the battle ground
+   mesh, units placed on it, dirty tiles; measure Codex's trial budget.
+8. **Post-slice:** #854 (role:sim) ruts (§10, scenario `ground`); #855 (role:unreal) rut and track marks.
 
 ## 16. Not yet
 Driving through a house (a tank inside a building); men moving between storeys or rooms by choice; rooms as sim data
