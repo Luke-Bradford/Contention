@@ -325,6 +325,43 @@ bool MountFull(int32 RidersLiving, int32 Aboard, int32 Seats)
 	return RidersLiving > FMath::Max(0, Seats - Aboard);
 }
 
+EPace PaceOf(simcore::MovePace Pace)
+{
+	return Pace == simcore::MovePace::Fast ? EPace::Fast : Pace == simcore::MovePace::Careful ? EPace::Careful : EPace::Normal;
+}
+
+simcore::MovePace ToSim(EPace Pace)
+{
+	return Pace == EPace::Fast ? simcore::MovePace::Fast : Pace == EPace::Careful ? simcore::MovePace::Careful : simcore::MovePace::Normal;
+}
+
+EFireMode FireModeOf(simcore::FireMode Mode)
+{
+	return Mode == simcore::FireMode::HoldFire ? EFireMode::HoldFire
+		: Mode == simcore::FireMode::ReturnFire ? EFireMode::ReturnFire
+												: EFireMode::FireAtWill;
+}
+
+simcore::FireMode ToSim(EFireMode Mode)
+{
+	return Mode == EFireMode::HoldFire ? simcore::FireMode::HoldFire
+		: Mode == EFireMode::ReturnFire ? simcore::FireMode::ReturnFire
+										: simcore::FireMode::FireAtWill;
+}
+
+EPace GroundClickPace(TOptional<EPace> Armed, bool bCarefulHeld, bool bAddHeld, bool bSecondClick)
+{
+	if (Armed)
+	{
+		return *Armed;
+	}
+	if (bCarefulHeld)
+	{
+		return EPace::Careful;
+	}
+	return bSecondClick && !bAddHeld ? EPace::Fast : EPace::Normal;
+}
+
 EMoveLine MoveLineFor(const FOrderInputs& In)
 {
 	if (In.bFallingBack || In.bBroken)
@@ -390,14 +427,14 @@ bool IsButtonAvailable(EOrderButton Button)
 		return true;
 	case EOrderButton::Fast:
 	case EOrderButton::Careful:
-		return false; // TODO(#118): move paces
+		return true; // arm the pace for the next right click on ground (#122)
 	case EOrderButton::Face:
 	case EOrderButton::FallBack:
 		return false; // TODO(#120): Face and Fall back orders
 	case EOrderButton::FireAtWill:
 	case EOrderButton::ReturnFire:
 	case EOrderButton::HoldFire:
-		return false; // TODO(#119): fire modes
+		return true; // #122
 	case EOrderButton::Count:
 		break;
 	}

@@ -156,6 +156,9 @@ void AContentionPlayerController::BuildInput()
 	MoveAction = MakeAction(this, TEXT("Move"));
 	StopAction = MakeAction(this, TEXT("Stop"));
 	DismountAction = MakeAction(this, TEXT("Dismount"));
+	FireAtWillAction = MakeAction(this, TEXT("FireAtWill"));
+	ReturnFireAction = MakeAction(this, TEXT("ReturnFire"));
+	HoldFireAction = MakeAction(this, TEXT("HoldFire"));
 	BreachAction = MakeAction(this, TEXT("Breach"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
@@ -165,6 +168,9 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
 	MapKeys(Mapping, DismountAction, Config->DismountKeys);
+	MapKeys(Mapping, FireAtWillAction, Config->FireAtWillKeys);
+	MapKeys(Mapping, ReturnFireAction, Config->ReturnFireKeys);
+	MapKeys(Mapping, HoldFireAction, Config->HoldFireKeys);
 	MapKeys(Mapping, BreachAction, Config->BreachKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
@@ -199,6 +205,9 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(MoveAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnMove);
 	Input->BindAction(StopAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnStop);
 	Input->BindAction(DismountAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnDismount);
+	Input->BindAction(FireAtWillAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireAtWill);
+	Input->BindAction(ReturnFireAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnReturnFire);
+	Input->BindAction(HoldFireAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnHoldFire);
 	Input->BindAction(BreachAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnBreach);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
@@ -232,9 +241,13 @@ FString AContentionPlayerController::GetCursorText() const
 		const bool bFast = IsAddHeld();
 		return BreachHover.IsSet() ? FString(bFast ? TEXT("BREACH FAST") : TEXT("BREACH")) : FString(TEXT("NO"));
 	}
-	if (!ArmedPace.IsSet() || Selection.IsEmpty())
+	if (Selection.IsEmpty())
 	{
 		return FString();
+	}
+	if (!ArmedPace.IsSet())
+	{
+		return IsCarefulHeld() ? FString(TEXT("CAREFUL")) : FString(); // hud.md 6.3: beside the arrow when Ctrl is held
 	}
 	switch (ArmedPace.GetValue())
 	{
@@ -408,12 +421,28 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		ArmedPace = ContentionHud::EPace::Normal;
 		UE_LOG(LogContention, Display, TEXT("Orders: move armed"));
 		break;
+	case ContentionHud::EOrderButton::Fast:
+		ArmedPace = ContentionHud::EPace::Fast;
+		UE_LOG(LogContention, Display, TEXT("Orders: fast move armed"));
+		break;
+	case ContentionHud::EOrderButton::Careful:
+		ArmedPace = ContentionHud::EPace::Careful;
+		UE_LOG(LogContention, Display, TEXT("Orders: careful move armed"));
+		break;
 	case ContentionHud::EOrderButton::Stop:
 		OrderStop();
 		break;
+	case ContentionHud::EOrderButton::FireAtWill:
+		OrderSetFireMode(ContentionHud::EFireMode::FireAtWill);
+		break;
+	case ContentionHud::EOrderButton::ReturnFire:
+		OrderSetFireMode(ContentionHud::EFireMode::ReturnFire);
+		break;
+	case ContentionHud::EOrderButton::HoldFire:
+		OrderSetFireMode(ContentionHud::EFireMode::HoldFire);
+		break;
 	default:
-		// TODO(#118, #119, #120): Fast/Careful arm their pace; Face arms a face point; Fall back and the fire modes
-		// send their command. IsButtonAvailable keeps them from getting here until then.
+		// TODO(#123): Face arms a face point; Fall back sends its command. IsButtonAvailable keeps them from getting here.
 		break;
 	}
 }
@@ -766,11 +795,27 @@ void AContentionPlayerController::OnMove(const FInputActionValue&)
 	float Y = 0.f;
 	if (GetMousePosition(X, Y))
 	{
-		OrderMoveAt(FVector2D(X, Y));
+		OrderMoveAt(FVector2D(X, Y), IsCarefulHeld(), IsAddHeld());
 	}
 }
 
-void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
+bool AContentionPlayerController::IsCarefulHeld() const
+{
+	if (!Settings)
+	{
+		return false;
+	}
+	for (const FKey& Key : Settings->CarefulKeys)
+	{
+		if (IsInputKeyDown(Key))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void AContentionPlayerController::OrderMoveAt(FVector2D Pixel, bool bCareful, bool bAdd)
 {
 	const AContentionHUD* Hud = GetContentionHud();
 	if (Hud && Hud->HitTest(Pixel).Kind != FContentionHudHit::EKind::None)
@@ -781,6 +826,9 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	{
 		return;
 	}
+	// Only a plain click on ground can be the first of a double click (set below, once it has gone out).
+	const float PreviousGroundClick = LastGroundClickTime;
+	LastGroundClickTime = -1.f;
 	// An enemy the player can see (or its icon, or where it was last seen): Engage it (hud.md 6.3). An unspotted enemy
 	// is not there for the cursor: the click falls through to a move.
 	bool bGhost = false;
@@ -803,20 +851,37 @@ void AContentionPlayerController::OrderMoveAt(FVector2D Pixel)
 	if (BuildingAtPixel(Pixel, BuildingCell) && SelectedInfantryLiving() > 0)
 	{
 		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(BuildingCell.x), static_cast<uint32>(BuildingCell.y));
-		GarrisonClick(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)));
+		GarrisonClick(FVector2f(static_cast<float>(Centre.x), static_cast<float>(Centre.y)), bCareful);
 		return;
 	}
 	FVector Ground;
 	if (!PixelToGround(Pixel, Ground))
 	{
+		LastGroundClickTime = PreviousGroundClick; // a click that hit nothing neither starts nor ends a double click
 		return;
 	}
-	// An armed pace is spent by this click (hud.md 6.1). TODO(#118): send it with the Move once paces exist.
+	// The second click of a double click (orders.md 2): the first has already gone out as a normal move; this one
+	// replaces it at fast pace. An armed pace is spent by this click (hud.md 6.1).
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim)
+	{
+		return;
+	}
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const bool bArmed = ArmedPace.IsSet();
+	const bool bSecond = PreviousGroundClick >= 0.f && LastGroundClickBattle == Sim->GetBattleSerial()
+		&& Now - PreviousGroundClick <= GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
+	const ContentionHud::EPace Pace = ContentionHud::GroundClickPace(ArmedPace, bCareful, bAdd, bSecond);
 	ArmedPace.Reset();
-	if (OrderMove(ContentionCoords::ToSim(Ground)))
+	if (OrderMove(ContentionCoords::ToSim(Ground), Pace))
 	{
 		LastOrderWhere = Ground; // flash only for an order that was actually given
 		LastOrderTime = GetWorld()->GetTimeSeconds();
+		if (Pace == ContentionHud::EPace::Normal && !bArmed && !bAdd && !bSecond)
+		{
+			LastGroundClickTime = Now;
+			LastGroundClickBattle = Sim->GetBattleSerial();
+		}
 	}
 }
 
@@ -919,7 +984,7 @@ bool AContentionPlayerController::SendGarrison(const TArray<uint32>& Squads, FVe
 	return true;
 }
 
-void AContentionPlayerController::GarrisonClick(FVector2f TargetMetres)
+void AContentionPlayerController::GarrisonClick(FVector2f TargetMetres, bool bCareful)
 {
 	const UContentionSimSubsystem* Sim = GetSim();
 	if (!Sim)
@@ -928,7 +993,6 @@ void AContentionPlayerController::GarrisonClick(FVector2f TargetMetres)
 	}
 	const float Now = GetWorld()->GetRealTimeSeconds();
 	const float DoubleClick = GetDefault<UContentionHudSettings>()->DoubleClickSeconds;
-	const bool bCtrl = IsInputKeyDown(EKeys::LeftControl) || IsInputKeyDown(EKeys::RightControl);
 	const simcore::CellXY Cell = simcore::cellOf(simcore::Vec2{TargetMetres.X, TargetMetres.Y});
 	const std::optional<std::uint32_t> Building = Sim->GetSim()->buildingAt(Cell);
 	bool bSecond = false;
@@ -937,7 +1001,7 @@ void AContentionPlayerController::GarrisonClick(FVector2f TargetMetres)
 		const simcore::CellXY Held = simcore::cellOf(simcore::Vec2{PendingGarrison->Target.X, PendingGarrison->Target.Y});
 		bSecond = Sim->GetSim()->buildingAt(Held) == Building; // the same building, wherever on it the click fell
 	}
-	const TOptional<ContentionHud::EPace> Pace = ContentionBuildingHud::GarrisonClickPace(ArmedPace, bCtrl, bSecond);
+	const TOptional<ContentionHud::EPace> Pace = ContentionBuildingHud::GarrisonClickPace(ArmedPace, bCareful, bSecond);
 	ArmedPace.Reset();
 	if (Pace)
 	{
@@ -973,7 +1037,7 @@ void AContentionPlayerController::FlushGarrison(bool bOnlyIfDue)
 	}
 }
 
-bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
+bool AContentionPlayerController::OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace)
 {
 	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
 	UContentionSimSubsystem* Sim = GetSim();
@@ -1023,10 +1087,13 @@ bool AContentionPlayerController::OrderMove(FVector2f TargetMetres)
 		Cmd.squad = Selection[I];
 		Cmd.target = {Targets[I].X, Targets[I].Y};
 		Cmd.formation = simcore::Formation::Auto;
+		Cmd.pace = ContentionHud::ToSim(Pace);
 		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
 	}
-	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m on tick %u"), *SquadList(Selection),
-		TargetMetres.X, TargetMetres.Y, RunsOn);
+	UE_LOG(LogContention, Display, TEXT("Orders: move squads %s to (%.1f, %.1f) m at %s pace on tick %u"),
+		*SquadList(Selection), TargetMetres.X, TargetMetres.Y,
+		Pace == ContentionHud::EPace::Fast ? TEXT("fast") : Pace == ContentionHud::EPace::Careful ? TEXT("careful") : TEXT("normal"),
+		RunsOn);
 	return true;
 }
 
@@ -1062,6 +1129,49 @@ bool AContentionPlayerController::OrderEngage(uint32 EnemySquad)
 void AContentionPlayerController::OnStop(const FInputActionValue&)
 {
 	OrderStop();
+}
+
+void AContentionPlayerController::OnFireAtWill(const FInputActionValue&)
+{
+	OrderSetFireMode(ContentionHud::EFireMode::FireAtWill);
+}
+
+void AContentionPlayerController::OnReturnFire(const FInputActionValue&)
+{
+	OrderSetFireMode(ContentionHud::EFireMode::ReturnFire);
+}
+
+void AContentionPlayerController::OnHoldFire(const FInputActionValue&)
+{
+	OrderSetFireMode(ContentionHud::EFireMode::HoldFire);
+}
+
+bool AContentionPlayerController::OrderSetFireMode(ContentionHud::EFireMode Mode)
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	if (Selection.IsEmpty())
+	{
+		return false;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::SetFireMode;
+		Cmd.squad = Q;
+		Cmd.fireMode = ContentionHud::ToSim(Mode);
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s fire mode %s on tick %u"), *SquadList(Selection),
+		ContentionHud::FireModeWord(Mode), RunsOn);
+	return true;
 }
 
 bool AContentionPlayerController::IsRider(uint32 Squad) const
@@ -1144,7 +1254,7 @@ bool AContentionPlayerController::OrderMount(uint32 Carrier)
 	{
 		return false;
 	}
-	// Vehicles in the selection get nothing from this click. Pace: normal (double / Ctrl clicks wait for #118 as moves).
+	// Vehicles in the selection get nothing from this click. Pace: normal (Mount has no fast or careful input yet).
 	// Seats are not checked here: several squads may share a carrier, and the sim refuses a squad that could never fit
 	// (OrderDropped) and admits men at the ramp while there is room (transport.md 4.1, 5.2). The cursor's FULL is the
 	// player's warning.
@@ -1488,19 +1598,39 @@ FAutoConsoleCommandWithWorldAndArgs EngageCommand(TEXT("Contention.Engage"),
 	}));
 
 FAutoConsoleCommandWithWorldAndArgs MoveCommand(TEXT("Contention.Move"),
-	TEXT("Contention.Move <x> <y>: order the selected squads to move to this sim point (metres)."),
+	TEXT("Contention.Move <x> <y> [fast|careful]: order the selected squads to move to this sim point (metres), at normal pace unless given one."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		AContentionPlayerController* PC = FindController(World);
 		float X = 0.f;
 		float Y = 0.f;
-		if (PC && Args.Num() == 2 && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1])
-			&& FMath::IsFinite(X) && FMath::IsFinite(Y))
+		ContentionHud::EPace Pace = ContentionHud::EPace::Normal;
+		const bool bPaceOk = Args.Num() == 2 || (Args.Num() == 3 && (Args[2] == TEXT("fast") || Args[2] == TEXT("careful")));
+		if (Args.Num() == 3 && bPaceOk)
 		{
-			PC->OrderMove(FVector2f(X, Y));
+			Pace = Args[2] == TEXT("fast") ? ContentionHud::EPace::Fast : ContentionHud::EPace::Careful;
+		}
+		if (PC && bPaceOk && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1]) && FMath::IsFinite(X)
+			&& FMath::IsFinite(Y))
+		{
+			PC->OrderMove(FVector2f(X, Y), Pace);
 		}
 		else
 		{
-			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Move <x> <y> (metres, in a game)"));
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Move <x> <y> [fast|careful] (metres, in a game)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs FireModeCommand(TEXT("Contention.FireMode"),
+	TEXT("Contention.FireMode <will|return|hold>: the Z / C / G keys: the selected squads' fire mode (orders.md 4)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		const bool bValid = Args.Num() == 1 && (Args[0] == TEXT("will") || Args[0] == TEXT("return") || Args[0] == TEXT("hold"));
+		if (!PC || !bValid
+			|| !PC->OrderSetFireMode(Args[0] == TEXT("will")	  ? ContentionHud::EFireMode::FireAtWill
+					: Args[0] == TEXT("return") ? ContentionHud::EFireMode::ReturnFire
+												: ContentionHud::EFireMode::HoldFire))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FireMode <will|return|hold> (in a game, with a selection; no order sent)"));
 		}
 	}));
 
@@ -1557,18 +1687,28 @@ FAutoConsoleCommandWithWorldAndArgs DragCommand(TEXT("Contention.Drag"),
 	}));
 
 FAutoConsoleCommandWithWorldAndArgs RightClickCommand(TEXT("Contention.RightClick"),
-	TEXT("Contention.RightClick <x> <y>: right click at these viewport pixels: the selection engages the enemy there, else moves there."),
+	TEXT("Contention.RightClick <x> <y> [ctrl] [shift]: right click at these viewport pixels: the selection engages the enemy there, else moves there (ctrl: careful, shift: plain move). Two within DoubleClickSeconds: the second is fast."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
 		AContentionPlayerController* PC = FindController(World);
-		TArray<float> P;
-		bool bAdd = false;
-		if (PC && ParsePixels(Args, 2, P, bAdd) && !bAdd)
+		float X = 0.f;
+		float Y = 0.f;
+		bool bCtrl = false;
+		bool bShift = false;
+		bool bFlags = Args.Num() >= 2 && Args.Num() <= 4;
+		for (int32 I = 2; bFlags && I < Args.Num(); ++I)
 		{
-			PC->OrderMoveAt(FVector2D(P[0], P[1]));
+			bFlags = Args[I] == TEXT("ctrl") || Args[I] == TEXT("shift");
+			bCtrl = bCtrl || Args[I] == TEXT("ctrl");
+			bShift = bShift || Args[I] == TEXT("shift");
+		}
+		if (PC && bFlags && LexTryParseString(X, *Args[0]) && LexTryParseString(Y, *Args[1]) && FMath::IsFinite(X)
+			&& FMath::IsFinite(Y))
+		{
+			PC->OrderMoveAt(FVector2D(X, Y), bCtrl, bShift);
 		}
 		else
 		{
-			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightClick <x> <y> (viewport pixels, in a game)"));
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.RightClick <x> <y> [ctrl] [shift] (viewport pixels, in a game)"));
 		}
 	}));
 
