@@ -21,6 +21,8 @@ public class Contention : ModuleRules
 		PrivateDependencyModuleNames.Add("RenderCore");
 		// Map grey box (#91): procedural ground and buildings, polygon triangulation, factions.json colours.
 		PrivateDependencyModuleNames.AddRange(new string[] { "ProceduralMeshComponent", "GeometryCore", "Json" });
+		// Combat audio (#353): the /Game/Audio file index.
+		PrivateDependencyModuleNames.Add("AssetRegistry");
 
 		// The run-20 building models' tests read the imported meshes' source vertices (#683): editor only.
 		if (Target.bBuildEditor)

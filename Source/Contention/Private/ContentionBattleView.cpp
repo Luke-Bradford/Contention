@@ -19,6 +19,7 @@
 #include "ContentionBreachComponent.h"
 #include "ContentionDestructionFxComponent.h"
 #include "ContentionVfxComponent.h"
+#include "ContentionAudioComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -235,6 +236,8 @@ AContentionBattleView::AContentionBattleView()
 	PrimaryActorTick.bCanEverTick = true;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	Vfx = CreateDefaultSubobject<UContentionVfxComponent>(TEXT("CombatEffects"));
+	Audio = CreateDefaultSubobject<UContentionAudioComponent>(TEXT("CombatAudio"));
+	Audio->SetupAttachment(RootComponent);
 	Vfx->SetupAttachment(RootComponent);
 	DestructionFx = CreateDefaultSubobject<UContentionDestructionFxComponent>(TEXT("DestructionEffects"));
 	DestructionFx->SetupAttachment(RootComponent);
@@ -1320,6 +1323,9 @@ void AContentionBattleView::DrawEvents(float Now)
 		Vfx->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
 			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
 			static_cast<uint32>(Ticks[First]), Now, DeathDelay);
+		Audio->PresentStep(TConstArrayView<simcore::CombatEvent>(Events.GetData() + First, Count),
+			ShooterSeen.Num() == Events.Num() ? TConstArrayView<bool>(ShooterSeen.GetData() + First, Count) : TConstArrayView<bool>(),
+			static_cast<uint32>(Ticks[First]), Now);
 		for (const TPair<uint32, float>& D : DeathDelay)
 		{
 			if (Views.IsValidIndex(static_cast<int32>(D.Key)))
@@ -1568,6 +1574,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Vfx->Init(Subsystem, this); // logs and draws nothing if data/vfx.json or the /Game/Vfx assets are missing
 		bBreachReady = Breach->Init(Subsystem);
 		DestructionFx->Init(Subsystem, Vfx);
+		Audio->Init(Subsystem, this); // logs and plays nothing if data/audio.json does not load; sets with no files are silent
 	}
 	DrawEvents(Now);
 	if (GLookDevAt.IsSet())
@@ -1623,6 +1630,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 	}
 	Vfx->Render(Now, DeltaSeconds);
+	Audio->Update(Now, DeltaSeconds);
 	DestructionFx->Render(Now, DeltaSeconds);
 	if (bBreachReady)
 	{
@@ -1658,6 +1666,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
+		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Subsystem->VehicleDamageSummary());
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));

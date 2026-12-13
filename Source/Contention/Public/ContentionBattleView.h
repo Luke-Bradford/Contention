@@ -16,6 +16,7 @@ class USkeletalMesh;
 class UContentionSimSubsystem;
 class UContentionDestructionFxComponent;
 class UContentionVfxComponent;
+class UContentionAudioComponent;
 class UContentionBreachComponent;
 namespace simcore
 {
@@ -214,6 +215,7 @@ private:
 
 	UPROPERTY() TObjectPtr<UContentionSimSubsystem> Subsystem;
 	UPROPERTY() TObjectPtr<UContentionVfxComponent> Vfx;
+	UPROPERTY() TObjectPtr<UContentionAudioComponent> Audio; // combat audio (#353), fed the same steps as Vfx
 	UPROPERTY() TObjectPtr<UContentionDestructionFxComponent> DestructionFx; // dust, debris, chips, sections, shake (#616)
 	UPROPERTY() TObjectPtr<UContentionBreachComponent> Breach; // own placed charges as props (#450)
 	UPROPERTY() TArray<TObjectPtr<UObject>> Loaded; // keeps the assets below alive
