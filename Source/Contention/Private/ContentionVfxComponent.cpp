@@ -17,6 +17,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Containers/Ticker.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "simcore/data.h"
@@ -57,7 +58,15 @@ constexpr float PuffLift = 0.35f;    // puff centre above its point, x its size
 constexpr float BurstGapS = 0.07f;   // 3.5: flashes of one Shot's visual rounds
 constexpr float MuzzleUpCm[2] = {145.f, 210.f}; // soldier, vehicle (1: muzzle)
 constexpr float AimUpCm[2] = {110.f, 120.f};    // soldier, vehicle (1: aim point)
-constexpr float MissileTrailSpacingCm = 150.f;  // a missile's smoke puffs along its flight (#388)
+// #819: a rocket's or missile's motor, a hot point riding the head of its streak (cm; never under MotorMinPx on screen).
+constexpr float MotorCm = 70.f;
+constexpr float MotorMinPx = 3.f;
+const FLinearColor MotorColour(1.f, 0.72f, 0.4f);
+// #819: lingering smoke puffs live at once (blast smoke that hangs, rocket and missile streaks). Past it no new ones are
+// left; the live ones play out.
+constexpr int32 LingerCap = 1200;
+const FLinearColor LingerSmoke(0.2f, 0.19f, 0.18f);
+const FLinearColor StreakSmoke(0.55f, 0.55f, 0.53f);
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
 // Reading at RTS distance (#341): soldier-scale effects are drawn larger with camera distance (ContentionVfx::ReadScale,
 // real size within the close band, up to vfx.json distance.max_scale), tracers leave a fading afterglow, muzzles a
@@ -97,6 +106,71 @@ FAutoConsoleCommandWithWorld VfxTestCommand(TEXT("Contention.VfxTest"),
 				It->DebugBurst(World->GetTimeSeconds());
 			}
 		}
+	}));
+#endif
+
+#if !UE_BUILD_SHIPPING
+// #819: frame time over a window of the run, for measuring a barrage against a quiet spell in the same session (runs minutes
+// apart on the shared server differ by 30 %). Wall clock, so it is only meaningful in a run without -UseFixedTimeStep.
+struct FFrameWindow
+{
+	FString Label;
+	double End = 0.0;
+	double Last = 0.0;
+	TArray<float> Ms;
+	int32 PeakParticles = 0;
+	bool bActive = false;
+};
+FFrameWindow GFrameWindow;
+
+bool TickFrameWindow(float)
+{
+	FFrameWindow& W = GFrameWindow;
+	const double Now = FPlatformTime::Seconds();
+	if (W.Last > 0.0)
+	{
+		W.Ms.Add(static_cast<float>((Now - W.Last) * 1000.0));
+	}
+	W.Last = Now;
+	for (TObjectIterator<UContentionVfxComponent> It; It; ++It)
+	{
+		W.PeakParticles = FMath::Max(W.PeakParticles, It->LiveParticles());
+	}
+	if (Now < W.End)
+	{
+		return true;
+	}
+	TArray<float> Sorted = W.Ms;
+	Sorted.Sort();
+	double Sum = 0.0;
+	for (const float M : Sorted)
+	{
+		Sum += M;
+	}
+	const int32 N = Sorted.Num();
+	const float Mean = N > 0 ? static_cast<float>(Sum / N) : 0.f;
+	UE_LOG(LogContention, Display, TEXT("Frame window %s: %d frames, mean %.2f ms (%.1f fps), p95 %.2f ms, worst %.2f ms; peak %d effect particles"),
+		*W.Label, N, Mean, Mean > 0.f ? 1000.f / Mean : 0.f, N > 0 ? Sorted[FMath::Min(N - 1, FMath::FloorToInt(N * 0.95f))] : 0.f,
+		N > 0 ? Sorted.Last() : 0.f, W.PeakParticles);
+	W.bActive = false;
+	return false;
+}
+
+FAutoConsoleCommandWithWorldAndArgs FrameWindowCommand(TEXT("Contention.FrameWindow"),
+	TEXT("Contention.FrameWindow <seconds> <label>: logs the wall-clock frame times of the next <seconds> (mean, p95, worst) and the "
+		 "peak of live combat-effect particles (#819). One window at a time."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*) {
+		if (Args.Num() < 2 || GFrameWindow.bActive)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.FrameWindow <seconds> <label> (%s)"),
+				GFrameWindow.bActive ? TEXT("a window is already open") : TEXT("usage"));
+			return;
+		}
+		GFrameWindow = FFrameWindow();
+		GFrameWindow.Label = Args[1];
+		GFrameWindow.End = FPlatformTime::Seconds() + FMath::Max(0.1, FCString::Atod(*Args[0]));
+		GFrameWindow.bActive = true;
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&TickFrameWindow));
 	}));
 #endif
 
@@ -369,6 +443,10 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 		}
 		return;
 	}
+	if (HasMotor(Class.Name))
+	{
+		Backblast(At, Dir, Time, Seed); // #819
+	}
 	const bool bBack = Class.Name == TEXT("rocket");
 	const int32 Count = Class.Name == TEXT("rocket") || Class.Name == TEXT("missile") ? 5 : 1;
 	for (int32 K = 0; K < Count; ++K)
@@ -557,9 +635,62 @@ void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float 
 	LightRequests.Add({At, Time, 0.2f, 6.f * Scale * CmPerMetre, BlastLightCandela * 0.3f, true});
 }
 
+bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1,
+	const FLinearColor& Colour, float Alpha, float RiseCmps, FRandomStream& R)
+{
+	if (LingerLive >= LingerCap)
+	{
+		return false;
+	}
+	++LingerLive; // counted again from the live list every frame (Render)
+	// Effect 0: outside the pools, so the eviction of an old blast does not wipe the smoke it left.
+	FParticle& P = Add(EKind::Puff, At, Time, LifeS * R.FRandRange(0.8f, 1.2f), Size0, Size1, Colour * R.FRandRange(0.85f, 1.1f), 0);
+	const FVector Drift = ContentionCoords::ToWorld(SmokeDriftXMps, SmokeDriftYMps) - ContentionCoords::ToWorld(0.f, 0.f);
+	P.Vel = Drift * R.FRandRange(0.7f, 1.3f) + FVector(R.FRandRange(-15.f, 15.f), R.FRandRange(-15.f, 15.f), RiseCmps);
+	P.Alpha0 = Alpha;
+	P.FadeIn = 0.15f;
+	P.Cell = static_cast<uint8>(R.RandRange(0, 3));
+	P.Roll = R.FRandRange(0.f, 360.f);
+	P.Spin = R.FRandRange(-4.f, 4.f);
+	P.Read = Config.ReadBlast;
+	P.bLinger = true;
+	return true;
+}
+
+void UContentionVfxComponent::Backblast(const FVector& At, const FVector& Dir, float Time, uint32 Seed)
+{
+	// The motor lights in the tube: a flash out of the back, a cone of dust and grit blown along the ground behind, and the
+	// launch cloud left hanging over the firing point, which gives the position away for a while.
+	FRandomStream R(static_cast<int32>(HashCombine(Seed, 0xB4C6u)));
+	const FVector Back = -FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal();
+	const FVector Rear = At + Back * 80.f;
+	FParticle& F = Add(EKind::Glow, Rear, Time, 0.12f, 220.f, 320.f, WarmFlash * FireballGlow, 0);
+	F.MinPx = Config.FlashMinPx;
+	F.Read = Config.ReadSecondary;
+	const FVector Low(At.X, At.Y, Ground(ContentionCoords::ToSim(At)).Z + 40.f);
+	for (int32 K = 0; K < 8; ++K)
+	{
+		const FVector Out = Back.RotateAngleAxis(R.FRandRange(-25.f, 25.f), FVector::UpVector);
+		FParticle& P = Add(EKind::Puff, Low + Back * 120.f, Time + 0.02f * K, R.FRandRange(1.5f, 2.5f), 80.f, 420.f,
+			FLinearColor(0.34f, 0.30f, 0.24f), 0);
+		P.Vel = Out * R.FRandRange(900.f, 1600.f) + FVector(0, 0, R.FRandRange(40.f, 160.f));
+		P.Drag = 2.5f;
+		P.Alpha0 = 0.75f;
+		P.FadeIn = 0.03f;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+		P.Read = Config.ReadSecondary;
+	}
+	for (int32 K = 0; K < 3; ++K)
+	{
+		Linger(Low + Back * R.FRandRange(150.f, 450.f), Time + 0.3f, 10.f, 250.f, 700.f, StreakSmoke, 0.35f, 25.f, R);
+	}
+}
+
 void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
 {
 	const FBlast& B = Config.BlastOf(WeaponId);
+	const FBlastWeight W = BlastWeightOf(BlastSizeOf(WeaponId, Config.ClassOf(WeaponId).Name)); // #819
 	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + B.ColumnS, Time);
 	++NumBlasts;
 	FRandomStream R(static_cast<int32>(Seed));
@@ -579,7 +710,40 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 	FParticle& Star = Add(EKind::Flash, Base + FVector(0, 0, FlashCm * 0.3f), Time, 0.08f, FlashCm * 2.f, FlashCm * 2.4f, Fireball * FireballGlow, Id);
 	Star.Roll = R.FRandRange(0.f, 360.f);
 	Add(EKind::Glow, Base + FVector(0, 0, FlashCm * 0.4f), Time, 0.3f, FlashCm * 1.4f, FlashCm * 1.8f, Fireball * (FireballGlow * 0.25f), Id);
-	LightRequests.Add({Base + FVector(0, 0, 150.f), Time, 0.15f, 8.f * B.FlashM * CmPerMetre, BlastLightCandela * B.FlashM / 3.f, true});
+	LightRequests.Add({Base + FVector(0, 0, 150.f), Time, FMath::Max(0.15f, W.FireballS), 8.f * B.FlashM * CmPerMetre,
+		BlastLightCandela * B.FlashM / 3.f, true});
+
+	// 1b (#819). Fireball: a few rolling orange glows that swell and rise for fireball_s and burn out, with a sooty shell
+	// born around them as they go. Not on water (a spout, not a fireball).
+	if (W.FireballM > 0.f && !bWater)
+	{
+		++NumFireballs;
+		const float BallCm = FMath::Max(W.FireballM * CmPerMetre, PxToCm(At, Config.BlastFlashMinPx));
+		for (int32 K = 0; K < 5; ++K)
+		{
+			const FVector Off = FVector(R.FRandRange(-0.3f, 0.3f), R.FRandRange(-0.3f, 0.3f), R.FRandRange(0.1f, 0.5f)) * BallCm;
+			FParticle& P = Add(EKind::Glow, Base + Off, Time + 0.02f * K, W.FireballS * R.FRandRange(0.7f, 1.2f), BallCm * 0.35f,
+				BallCm * R.FRandRange(0.6f, 0.9f), FLinearColor(1.f, 0.48f, 0.16f) * FireballGlow, Id);
+			P.Vel = FVector(R.FRandRange(-60.f, 60.f), R.FRandRange(-60.f, 60.f), R.FRandRange(200.f, 450.f)) * (BallCm / 300.f);
+			P.Drag = 3.f;
+			P.Read = Config.ReadBlast;
+			P.MinPx = Config.FlashMinPx;
+		}
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const FVector Off = FVector(R.FRandRange(-0.4f, 0.4f), R.FRandRange(-0.4f, 0.4f), R.FRandRange(0.3f, 0.7f)) * BallCm;
+			FParticle& P = Add(EKind::Puff, Base + Off, Time + W.FireballS * 0.5f, B.ColumnS * 1.3f, BallCm * 0.5f, BallCm * 1.4f,
+				FLinearColor(0.07f, 0.065f, 0.06f), Id);
+			P.Vel = FVector(0, 0, R.FRandRange(150.f, 350.f)) * (BallCm / 300.f);
+			P.Drag = 1.5f;
+			P.Alpha0 = 0.85f;
+			P.FadeIn = 0.1f;
+			P.Read = Config.ReadBlast;
+			P.Cell = static_cast<uint8>(K % 4);
+			P.Roll = R.FRandRange(0.f, 360.f);
+			P.Spin = R.FRandRange(-15.f, 15.f);
+		}
+	}
 
 	// 2. Dirt column: soil and smoke thrown up to column_m in the first 0.4 s, hanging and thinning over column_s,
 	// coloured from the surface lifted toward pale dust (#341: the spec's darkened soil vanished against the grass at 100 m).
@@ -623,12 +787,14 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		// Clods falling back.
 		if (!IsFar())
 		{
-			for (int32 K = 0; K < 14; ++K)
+			// #819: count and top speed by size class.
+			const float TopCmps = W.DebrisMps > 0.f ? W.DebrisMps * CmPerMetre : 1300.f * FMath::Sqrt(B.ColumnM / 8.f);
+			for (int32 K = 0; K < (W.Debris > 0 ? W.Debris : 14); ++K)
 			{
-				const float Vz = R.FRandRange(500.f, 1300.f) * FMath::Sqrt(B.ColumnM / 8.f);
+				const float Vz = R.FRandRange(0.4f, 1.f) * TopCmps;
 				const float Size = R.FRandRange(10.f, 25.f) * FMath::Sqrt(B.FlashM / 3.f);
 				FParticle& P = Add(EKind::Puff, Base, Time, 2.f * Vz / 980.f, Size, Size, Soil * 0.5f, Id);
-				P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * 450.f + FVector(0, 0, Vz);
+				P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * 0.35f * TopCmps + FVector(0, 0, Vz);
 				P.Gravity = 980.f;
 				P.Cell = static_cast<uint8>(K % 4);
 				P.Read = Config.ReadPrimary; // debris: a 20 cm clod is 3 px at 100 m
@@ -650,6 +816,41 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 			P.Read = Config.ReadBlast;
 			P.Cell = static_cast<uint8>(K % 4);
 			P.Roll = R.FRandRange(0.f, 360.f);
+		}
+		// 3b (#819). Shock ring: a thin pale ring racing out along the ground in the first fraction of a second, ahead of
+		// the slow dust skirt: the overpressure lifting the dust it passes over.
+		if (W.ShockRingM > 0.f && W.ShockRingS > 0.f)
+		{
+			const float RingCm = W.ShockRingM * CmPerMetre * Grow;
+			constexpr int32 Shock = 28;
+			for (int32 K = 0; K < Shock; ++K)
+			{
+				const float A = (K + R.FRandRange(-0.2f, 0.2f)) * UE_TWO_PI / Shock;
+				const FVector Out(FMath::Cos(A), FMath::Sin(A), 0.f);
+				FParticle& P = Add(EKind::Puff, Base + Out * FlashCm * 0.2f, Time, W.ShockRingS * 3.f, RingCm * 0.08f, RingCm * 0.22f,
+					FMath::Lerp(Dust, FLinearColor::White, 0.35f), Id);
+				// v0 = radius / ring_s with drag 1 / ring_s: it reaches ~95 % of the radius by 3 x ring_s.
+				P.Vel = Out * RingCm / W.ShockRingS;
+				P.Drag = 1.f / W.ShockRingS;
+				P.Alpha0 = 0.55f;
+				P.FadeIn = 0.02f;
+				P.Read = Config.ReadBlast;
+				P.Cell = static_cast<uint8>(K % 4);
+				P.Roll = R.FRandRange(0.f, 360.f);
+			}
+		}
+	}
+	// 3c (#819). Lingering smoke: what is left once the column has thinned, hanging over the strike and leaning with the
+	// breeze for linger_s. It outlives the blast's budget record (Linger: effect 0), so a barrage leaves a haze behind it.
+	if (W.LingerPuffs > 0 && !bWater)
+	{
+		const float LingerCm = W.LingerM * CmPerMetre * Grow;
+		const FLinearColor Smoke = bBuilding ? FMath::Lerp(LingerSmoke, ColumnSoil(Ground.Colour, true, Config), 0.5f) : LingerSmoke;
+		for (int32 K = 0; K < W.LingerPuffs; ++K)
+		{
+			const FVector Off = FVector(R.FRandRange(-0.25f, 0.25f), R.FRandRange(-0.25f, 0.25f), R.FRandRange(0.05f, 0.4f)) * LingerCm;
+			Linger(Base + Off, Time + B.ColumnS * R.FRandRange(0.3f, 0.6f), W.LingerS, LingerCm * 0.4f, LingerCm, Smoke, 0.45f,
+				R.FRandRange(20.f, 50.f), R);
 		}
 	}
 	// 4. Scorch decal (not on water or a building).
@@ -866,23 +1067,20 @@ void UContentionVfxComponent::TrailMissiles(float Now)
 		{
 			continue;
 		}
-		// A thin grey smoke ribbon behind the head, a puff every MissileTrailSpacingCm, fading over 2 s (combat-vfx.md 3.3).
+		// A grey smoke streak behind the head along the path it really flew (the head follows its target), hanging and
+		// widening for StreakLingerS (combat-vfx.md 3.3, #819).
 		const float Along = static_cast<float>(FVector::Dist(T.From, T.To));
 		const float A = FMath::Clamp((Now - T.Born) / FMath::Max(0.02f, T.Arrive - T.Born), 0.f, 1.f);
 		if (Along < 1.f)
 		{
 			continue;
 		}
-		const float Step = MissileTrailSpacingCm / Along;
-		int32 K = 0;
-		for (float At = T.TrailA + Step; At <= A; At += Step, ++K)
+		const float Step = StreakSpacingCm(Along) / Along;
+		for (float At = T.TrailA + Step; At <= A; At += Step)
 		{
-			FParticle& P = Add(EKind::Puff, FMath::Lerp(T.From, T.To, At), Now, 2.2f, 70.f, 240.f, FLinearColor(0.55f, 0.55f, 0.53f), T.Effect);
-			P.Alpha0 = 0.4f;
-			P.FadeIn = 0.05f;
-			P.Read = Config.ReadSecondary;
-			P.Cell = static_cast<uint8>(K % 4);
-			P.Roll = static_cast<float>((T.ImpactTick * 13u + static_cast<uint32>(At * 977.f)) % 360u);
+			FRandomStream R(static_cast<int32>(HashCombine(HashCombine(T.ImpactTick, T.Shooter * 31u + T.Target),
+				static_cast<uint32>(At * 65536.f))));
+			Linger(FMath::Lerp(T.From, T.To, At), Now, StreakLingerS, 60.f, 60.f * StreakGrowX * 2.f, StreakSmoke, 0.45f, 10.f, R);
 			T.TrailA = At;
 		}
 	}
@@ -1041,6 +1239,7 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 					Colour * TracerGlow, Id);
 				FTracer& T = Tracers.Last();
 				T.bMissile = true;
+				T.bMotor = true;
 				T.Shooter = E.shooter;
 				T.Target = E.target;
 				T.Weapon = E.weapon;
@@ -1059,20 +1258,18 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			if (Id != 0)
 			{
 				AddTracer(From, End, Born, Arrive, Spec.LengthM * CmPerMetre, Spec.WidthCm, Colour * TracerGlow, Id);
+				Tracers.Last().bMotor = HasMotor(Class.Name); // #819: an unguided rocket's motor glow
 				if (Spec.bTrail)
 				{
-					// A thin grey smoke ribbon left along the path, fading over 2 s (3.3).
-					const int32 K = FMath::Clamp(FMath::RoundToInt(static_cast<float>(FVector::Dist(From, End)) / 400.f), 4, 40);
+					// A grey smoke streak left along the path it flew, each puff laid as the head passes, hanging and widening
+					// for StreakLingerS (3.3, #819).
+					const float AlongCm = static_cast<float>(FVector::Dist(From, End));
+					const int32 K = FMath::Clamp(FMath::CeilToInt(AlongCm / StreakSpacingCm(AlongCm)), 4, StreakMaxPuffs);
 					for (int32 J = 0; J <= K; ++J)
 					{
 						const float A = static_cast<float>(J) / K;
-						FParticle& P = Add(EKind::Puff, FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), 2.f, 40.f, 160.f,
-							FLinearColor(0.5f, 0.5f, 0.48f), Id);
-						P.Alpha0 = 0.35f;
-						P.FadeIn = 0.05f;
-						P.Read = Config.ReadSecondary;
-						P.Cell = static_cast<uint8>(J % 4);
-						P.Roll = R.FRandRange(0.f, 360.f);
+						Linger(FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), StreakLingerS, 50.f, 50.f * StreakGrowX * 2.f,
+							StreakSmoke, 0.4f, 10.f, R);
 					}
 				}
 			}
@@ -1691,6 +1888,12 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 	TArray<float> PuffData, GlowData, FlashData, StreakData, PuffDist;
 	Particles.RemoveAllSwap([Now](const FParticle& P) { return P.Born < 0.f || Now > P.Born + P.Life; });
 	PeakParticles = FMath::Max(PeakParticles, Particles.Num());
+	LingerLive = 0;
+	for (const FParticle& P : Particles)
+	{
+		LingerLive += P.bLinger ? 1 : 0;
+	}
+	PeakLinger = FMath::Max(PeakLinger, LingerLive);
 	for (FParticle& P : Particles)
 	{
 		if (Now < P.Born)
@@ -1783,6 +1986,15 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		const float White = TracerCoreWhite * FMath::Min(1.f, T.Colour.GetMax() / TracerGlow);
 		const FLinearColor Core = (T.Colour + FLinearColor(White, White, White)) * (GlowScale * Fade);
 		Streak(Tail, Head, Width * Config.TracerHaloWidthX, T.Colour * (GlowScale * Fade * Config.TracerHaloGlow));
+		if (T.bMotor && Now <= T.Arrive)
+		{
+			// #819: the motor, a hot point at the head while it flies, flickering a little.
+			const float Flicker = 0.85f + 0.15f * FMath::Sin(Now * 61.f + T.Born * 17.f);
+			const float MotorSize = FMath::Max(MotorCm * Scale, PxToCm(Head, MotorMinPx));
+			GlowXf.Add(Billboard(Head, MotorSize, 0.f));
+			const FLinearColor C = MotorColour * (FireballGlow * GlowScale * Flicker);
+			GlowData.Append({C.R, C.G, C.B});
+		}
 		Streak(Tail, Head, Width, Core);
 		// The afterglow: a dimmer streak behind the bright one, as the eye (and a camera) smears a fast light.
 		const float Behind = static_cast<float>(FVector::Dist(T.From, Tail));
@@ -1844,7 +2056,7 @@ FString UContentionVfxComponent::Summary() const
 {
 	return FString::Printf(TEXT("Combat effects: %d tracers, %d muzzle flashes, %d impacts, %d blasts, %d dropped (caps), "
 								"peak %d particles, up to %d smoke clouds; armour: %d bounces, %d penetrations, %d brewed up; "
-								"missiles: %d launched, %d struck, %d lost, %d missed"),
+								"missiles: %d launched, %d struck, %d lost, %d missed; %d fireballs, peak %d lingering smoke puffs"),
 		NumTracers, NumFlashes, NumImpacts, NumBlasts, NumDropped, PeakParticles, PeakClouds, NumBounces, NumPenetrations,
-		NumBrewUps, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed);
+		NumBrewUps, NumMissilesLaunched, NumMissilesStruck, NumMissilesLost, NumMissilesMissed, NumFireballs, PeakLinger);
 }

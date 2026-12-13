@@ -584,6 +584,106 @@ int32 BrewUpDue(float FromS, float ToS, float PerS, float Level)
 	return FMath::Max(0, FMath::FloorToInt32(ToS * Rate) - FMath::FloorToInt32(FromS * Rate));
 }
 
+EBlastSize BlastSizeOf(const FString& WeaponId, const FString& ClassName)
+{
+	if (WeaponId.Contains(TEXT("charge")) || WeaponId.Contains(TEXT("demolition")))
+	{
+		return EBlastSize::Charge;
+	}
+	if (ClassName == TEXT("agl") || WeaponId.Contains(TEXT("grenade")))
+	{
+		return EBlastSize::Grenade;
+	}
+	if (ClassName == TEXT("howitzer") || ClassName == TEXT("mlrs"))
+	{
+		return EBlastSize::Heavy;
+	}
+	if (ClassName == TEXT("tank_gun") || ClassName == TEXT("autocannon") || ClassName == TEXT("rocket"))
+	{
+		return EBlastSize::TankHe;
+	}
+	return EBlastSize::Mortar; // mortars, and any HE weapon not named above
+}
+
+FBlastWeight BlastWeightOf(EBlastSize Size)
+{
+	// Fireball, shock ring, debris, lingering smoke. Starting values from reference footage of the size classes (an 81 mm
+	// bomb throws a short fireball 2-4 m across and leaves its smoke hanging for half a minute in still air); the final
+	// look is Codex's (#819).
+	FBlastWeight W;
+	switch (Size)
+	{
+	case EBlastSize::Grenade:
+		W.ShockRingM = 5.f;
+		W.ShockRingS = 0.15f;
+		W.Debris = 8;
+		W.DebrisMps = 9.f;
+		W.LingerPuffs = 3;
+		W.LingerS = 10.f;
+		W.LingerM = 4.f;
+		break;
+	case EBlastSize::Mortar:
+		W.FireballM = 3.f;
+		W.FireballS = 0.35f;
+		W.ShockRingM = 14.f;
+		W.ShockRingS = 0.2f;
+		W.Debris = 18;
+		W.DebrisMps = 14.f;
+		W.LingerPuffs = 6;
+		W.LingerS = 25.f;
+		W.LingerM = 9.f;
+		break;
+	case EBlastSize::TankHe:
+		W.FireballM = 3.5f;
+		W.FireballS = 0.3f;
+		W.ShockRingM = 12.f;
+		W.ShockRingS = 0.18f;
+		W.Debris = 16;
+		W.DebrisMps = 15.f;
+		W.LingerPuffs = 5;
+		W.LingerS = 20.f;
+		W.LingerM = 8.f;
+		break;
+	case EBlastSize::Charge:
+		W.FireballM = 6.f;
+		W.FireballS = 0.6f;
+		W.ShockRingM = 16.f;
+		W.ShockRingS = 0.22f;
+		W.Debris = 30;
+		W.DebrisMps = 16.f;
+		W.LingerPuffs = 9;
+		W.LingerS = 35.f;
+		W.LingerM = 12.f;
+		break;
+	case EBlastSize::Heavy:
+		W.FireballM = 8.f;
+		W.FireballS = 0.6f;
+		W.ShockRingM = 30.f;
+		W.ShockRingS = 0.3f;
+		W.Debris = 30;
+		W.DebrisMps = 22.f;
+		W.LingerPuffs = 10;
+		W.LingerS = 40.f;
+		W.LingerM = 16.f;
+		break;
+	}
+	return W;
+}
+
+float StreakSpacingCm(float AlongCm)
+{
+	if (!(AlongCm > 0.f))
+	{
+		return StreakSpacingMinCm;
+	}
+	return FMath::Max(StreakSpacingMinCm, AlongCm / static_cast<float>(StreakMaxPuffs));
+}
+
+bool HasMotor(const FString& ClassName)
+{
+	return ClassName == TEXT("rocket") || ClassName == TEXT("missile");
+}
+
 float ShakeAmplitude(const FBlast& Blast, float DistanceM, float CameraHeightM, const FConfig& Config)
 {
 	const float Near = FMath::Max(0.f, 1.f - DistanceM / FMath::Max(1.f, Blast.ShakeRadiusM));

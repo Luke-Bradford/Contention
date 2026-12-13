@@ -528,4 +528,57 @@ bool FContentionVfxMissileTest::RunTest(const FString&)
 	return true;
 }
 
+// #819: blasts with weight. Every HE weapon with a blast row has a size class; the classes grow in the right order; a
+// rocket's or missile's streak keeps its puff count bounded on a long flight.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionVfxBlastWeightTest, "Contention.Vfx.BlastWeight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionVfxBlastWeightTest::RunTest(const FString&)
+{
+	FConfig Config;
+	if (!LoadShipped(*this, Config))
+	{
+		return false;
+	}
+	auto SizeOf = [&](const TCHAR* Id) { return BlastSizeOf(Id, Config.ClassOf(Id).Name); };
+	TestEqual(TEXT("agl_40 is a grenade"), SizeOf(TEXT("agl_40")), EBlastSize::Grenade);
+	TestEqual(TEXT("mortar_81 is a mortar"), SizeOf(TEXT("mortar_81")), EBlastSize::Mortar);
+	TestEqual(TEXT("mortar_120 is a mortar"), SizeOf(TEXT("mortar_120")), EBlastSize::Mortar);
+	TestEqual(TEXT("cannon_120 is tank HE"), SizeOf(TEXT("cannon_120")), EBlastSize::TankHe);
+	TestEqual(TEXT("breach_charge is a charge"), SizeOf(TEXT("breach_charge")), EBlastSize::Charge);
+	TestEqual(TEXT("howitzer_155 is heavy"), SizeOf(TEXT("howitzer_155")), EBlastSize::Heavy);
+	TestEqual(TEXT("rocket_122 is heavy"), SizeOf(TEXT("rocket_122")), EBlastSize::Heavy);
+	TestEqual(TEXT("an unknown HE weapon draws as a mortar"), BlastSizeOf(TEXT("he_unknown"), TEXT("none")), EBlastSize::Mortar);
+	// Every blast row resolves to a class whose pieces are sane.
+	for (const TPair<FString, FBlast>& Row : Config.Blasts)
+	{
+		const FBlastWeight W = BlastWeightOf(SizeOf(*Row.Key));
+		TestTrue(FString::Printf(TEXT("%s: debris and lingering smoke"), *Row.Key), W.Debris > 0 && W.LingerPuffs > 0 && W.LingerS > 0.f);
+		TestTrue(FString::Printf(TEXT("%s: a shock ring has a time"), *Row.Key), W.ShockRingM <= 0.f || W.ShockRingS > 0.f);
+		TestTrue(FString::Printf(TEXT("%s: a fireball has a time"), *Row.Key), W.FireballM <= 0.f || W.FireballS > 0.f);
+	}
+	const FBlastWeight G = BlastWeightOf(EBlastSize::Grenade);
+	const FBlastWeight M = BlastWeightOf(EBlastSize::Mortar);
+	const FBlastWeight H = BlastWeightOf(EBlastSize::Heavy);
+	const FBlastWeight C = BlastWeightOf(EBlastSize::Charge);
+	TestEqual(TEXT("a grenade has no fireball"), G.FireballM, 0.f);
+	TestTrue(TEXT("fireballs grow: mortar < heavy"), M.FireballM > 0.f && H.FireballM > M.FireballM);
+	TestTrue(TEXT("a charge's fireball outgrows a mortar's"), C.FireballM > M.FireballM);
+	TestTrue(TEXT("shock rings grow"), G.ShockRingM < M.ShockRingM && M.ShockRingM < H.ShockRingM);
+	TestTrue(TEXT("smoke hangs longer for bigger blasts"), G.LingerS < M.LingerS && M.LingerS < H.LingerS);
+	TestTrue(TEXT("debris flies faster for bigger blasts"), G.DebrisMps < M.DebrisMps && M.DebrisMps < H.DebrisMps);
+
+	TestTrue(TEXT("rockets have a motor"), HasMotor(TEXT("rocket")));
+	TestTrue(TEXT("missiles have a motor"), HasMotor(TEXT("missile")));
+	TestFalse(TEXT("tank guns do not"), HasMotor(TEXT("tank_gun")));
+	TestFalse(TEXT("mortars do not"), HasMotor(TEXT("mortar")));
+
+	TestEqual(TEXT("a short streak: the minimum spacing"), StreakSpacingCm(1000.f), StreakSpacingMinCm);
+	TestEqual(TEXT("zero length: the minimum"), StreakSpacingCm(0.f), StreakSpacingMinCm);
+	TestEqual(TEXT("NaN: the minimum"), StreakSpacingCm(std::numeric_limits<float>::quiet_NaN()), StreakSpacingMinCm);
+	const float Long = 400000.f; // a 4 km missile shot
+	TestTrue(TEXT("a long streak stays under the puff cap"), Long / StreakSpacingCm(Long) <= static_cast<float>(StreakMaxPuffs) + 0.01f);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
