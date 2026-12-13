@@ -48,6 +48,26 @@ void UContentionSoldierAnimInstance::Restart(float InBlendSeconds)
 	}
 }
 
+bool UContentionSoldierAnimInstance::IsCurrentDone() const
+{
+	return Current.Sequence && !Current.bLoop && Current.Time >= Current.Sequence->GetPlayLength() - UE_KINDA_SMALL_NUMBER;
+}
+
+void UContentionSoldierAnimInstance::SetPose(const TArray<FTransform>& LocalByMeshBone)
+{
+	Pose = LocalByMeshBone;
+	++PoseVersion;
+}
+
+void UContentionSoldierAnimInstance::ClearPose()
+{
+	if (Pose.Num() > 0)
+	{
+		Pose.Reset();
+		++PoseVersion;
+	}
+}
+
 void UContentionSoldierAnimInstance::Advance(FContentionSoldierClip& Clip, float DeltaSeconds)
 {
 	if (!Clip.Sequence)
@@ -104,6 +124,11 @@ void FContentionSoldierAnimProxy::PreUpdate(UAnimInstance* InAnimInstance, float
 	Current = Instance->Current;
 	Previous = Instance->Previous;
 	CurrentWeight = Instance->CurrentWeight;
+	if (PoseVersion != Instance->PoseVersion)
+	{
+		Pose = Instance->Pose; // a ragdoll moving: every frame until it settles, then never again
+		PoseVersion = Instance->PoseVersion;
+	}
 }
 
 namespace
@@ -118,6 +143,19 @@ void Sample(const FContentionSoldierClip& Clip, FPoseContext& Out)
 
 bool FContentionSoldierAnimProxy::Evaluate(FPoseContext& Output)
 {
+	if (Pose.Num() > 0)
+	{
+		const FBoneContainer& Bones = Output.Pose.GetBoneContainer();
+		for (const FCompactPoseBoneIndex Index : Output.Pose.ForEachBoneIndex())
+		{
+			const int32 Mesh = Bones.MakeMeshPoseIndex(Index).GetInt();
+			if (Pose.IsValidIndex(Mesh))
+			{
+				Output.Pose[Index] = Pose[Mesh];
+			}
+		}
+		return true;
+	}
 	if (!Current.Sequence)
 	{
 		Output.ResetToRefPose();

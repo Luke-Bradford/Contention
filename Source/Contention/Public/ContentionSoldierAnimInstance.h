@@ -29,6 +29,8 @@ struct CONTENTION_API FContentionSoldierAnimProxy : public FAnimInstanceProxy
 	FContentionSoldierClip Current;
 	FContentionSoldierClip Previous;
 	float CurrentWeight = 1.f; // 1: only Current
+	TArray<FTransform> Pose;   // set: drawn instead of the clips (local transform per mesh bone)
+	uint32 PoseVersion = 0;
 };
 
 // The battle view's soldier animation (#378): plays one sequence at a time like a single-node instance, but cross-fades
@@ -50,6 +52,13 @@ public:
 	const UAnimSequence* GetSequence() const { return Current.Sequence; }
 	// Seconds into the current clip.
 	float GetTime() const { return Current.Time; }
+	// True once a clip that does not loop has reached its end (and holds its last frame).
+	bool IsCurrentDone() const;
+	// A fixed pose drawn instead of the clips (the ragdoll, #818): each mesh bone's local transform, in mesh bone order.
+	// Setting a clip again (Play) does not clear it; ClearPose does.
+	void SetPose(const TArray<FTransform>& LocalByMeshBone);
+	void ClearPose();
+	bool HasPose() const { return Pose.Num() > 0; }
 
 	// Moves the clip times on: Clip by DeltaSeconds (looping or holding the end), blend weight toward 1.
 	static void Advance(FContentionSoldierClip& Clip, float DeltaSeconds);
@@ -66,4 +75,6 @@ private:
 	FContentionSoldierClip Previous;
 	float BlendSeconds = 0.f;
 	float CurrentWeight = 1.f;
+	TArray<FTransform> Pose;
+	uint32 PoseVersion = 0; // bumped on every SetPose / ClearPose: the proxy copies the pose only when it changed
 };

@@ -26,6 +26,10 @@ enum class ESoldierAnim : uint8
 	ProneFire,
 	ProneHit,
 	Crawl,     // pinned and moving
+	CrouchWalk, // moving bent low: careful pace, or under fire (suppressed) (#818)
+	Dive,       // dropping to the ground when pinned (one-shot, ends in the prone pose) (#818)
+	TurnLeft,   // standing, stepping round on the spot (#818)
+	TurnRight,
 	Count
 };
 // The asset name part (A_<name>, SRC_<name>).
@@ -34,31 +38,51 @@ CONTENTION_API const TCHAR* SoldierAnimName(ESoldierAnim Anim);
 CONTENTION_API ESoldierAnim SoldierAnimFallback(ESoldierAnim Anim);
 inline constexpr int32 DeathAnimCount = 5; // Death0..Death4
 
+// His squad's pace (the sim's MovePace, orders.md 3), as the clips read it.
+enum class ESoldierPace : uint8
+{
+	Normal,
+	Fast,    // a rush: he runs
+	Careful, // half speed, hard to see: he moves bent low
+};
+
 // What a soldier is doing, read from the sim each frame by the battle view (presentation only, CLAUDE.md rule 3).
 struct FSoldierAnimInput
 {
 	float SpeedMps = 0.f;       // drawn speed: his move over the last tick
 	bool bPinned = false;       // suppression state pinned: lying flat, crawls when he moves
+	bool bSuppressed = false;   // suppression state suppressed (not pinned): kneels at once, moves bent low (#818)
+	ESoldierPace Pace = ESoldierPace::Normal;
 	float StillSeconds = 0.f;   // how long he has stood still (0 while moving)
+	float TurnDegPerSec = 0.f;  // how fast he is drawn turning (positive: to his right, as Unreal yaw)
 	bool bFiring = false;       // fired within the last FireHoldSeconds
 	bool bHit = false;          // hit and alive, or a near miss (gained suppression), within the last HitHoldSeconds
+	ESoldierAnim Was = ESoldierAnim::Count; // the clip playing now (Count: none yet)
+	bool bWasDone = false;      // that clip does not loop and has reached its end
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 inline constexpr float RunMps = 1.9f;        // faster than this runs: a fast pace or catching up (pace normal ~1.4-1.7)
+inline constexpr float TurnInPlaceDegPerSec = 45.f; // a standing man turning faster than this steps round
+// How fast he is drawn turning, from his yaw last frame and now (degrees per second, positive to his right). A change
+// larger than MaxDegPerSec allows in that time is a yaw set outright (leaving a ramp, a window), not a turn: 0.
+CONTENTION_API float SoldierTurnDegPerSec(float YawBefore, float YawNow, float DeltaSeconds, float MaxDegPerSec);
 // A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
 inline constexpr float RampExitSeconds = 1.2f;
 inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels
 inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
 inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch at most once in this long after one
-// The clip for that state: pinned -> prone (crawl if moving); moving -> walk or run; still -> stand, then kneel; firing
-// and hits use the stance's own fire / hit clip (a moving man keeps walking).
+// The clip for that state: pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; a dive
+// under way plays to its end; moving -> run on a fast pace, crouch-walk on a careful one or suppressed, else walk or run
+// by speed; still -> stand (stepping round while he turns), then kneel (at once when suppressed); firing and hits use the
+// stance's own fire / hit clip (a moving man keeps walking).
 CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
 // Play rate: walking, running and crawling clips follow his speed (so feet do not slide much), others 1.
 CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
-// Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone.
+// Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone; quick
+// into a dive (it starts from the pose he is in) and from it to the ground clips (it ends in their pose).
 CONTENTION_API float SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim To);
-// Hit reactions play once; every other clip loops.
+// Hit reactions and the dive play once; every other clip loops.
 CONTENTION_API bool SoldierAnimLoops(ESoldierAnim Anim);
 // A man killed while on the ground (prone, crawling) stays there: the template death clips start standing, so he would
 // rise to fall. He plays his prone hit once instead and holds its last (prone) frame.
