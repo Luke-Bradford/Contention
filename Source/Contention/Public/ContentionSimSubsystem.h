@@ -7,6 +7,7 @@
 #include "ContentionOverlay.h"
 #include "ContentionToasts.h"
 #include "Templates/UniquePtr.h"
+#include "simcore/commander.h"
 #include "simcore/data.h"
 #include "simcore/map.h"
 #include "simcore/world.h"
@@ -26,6 +27,10 @@ class AContentionMapView;
 //
 // A scenario with a `victory` block plays it (#128, scenarios.md): the World gets the block through
 // WorldConfig::victory, and once the outcome is set the sim is no longer stepped (the HUD shows the banner, #129).
+// The opponent commander AI (#209, opponent-ai.md 2 and 9): in a scenario with a `victory` block every side but the local
+// player's is played by a simcore::Commander, run before each World::step() (after the player's orders, ascending player
+// id). -ContentionNoAI turns it off, -ContentionAI=0,1 names the AI players (both: spectate), -ContentionAILevel=NAME picks
+// the level. Commands go through World::submit, so the replay holds them.
 // -ContentionAdvanceTo=X,Y (whole metres, on a map) orders every squad of both sides to that point on tick 0, as
 // `simcli --advance-to X,Y`, so a capture and a match end can be watched unattended (developer switch; applies to
 // every battle of the run, restarts included).
@@ -106,6 +111,10 @@ public:
 	// The recent drops, oldest first (bounded; the HUD ignores those older than its flash).
 	const TArray<FOrderDrop>& GetOrderDrops() const { return OrderDrops; }
 
+	// The commanders of the running battle, ascending player id (empty without AI). Debug overlay only: it reads
+	// Commander::intent(), which is not fog-limited.
+	const std::vector<simcore::Commander>& GetCommanders() const { return Commanders; }
+
 	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
 	// presentation stops play). Always false without a victory block.
 	bool IsMatchOver() const;
@@ -133,6 +142,8 @@ public:
 	simcore::Tick SubmitOrder(simcore::Command Cmd, int32 DelayTicks);
 
 private:
+	// After the new battle's world is in place: one commander per AI player (ContentionAi::ChoosePlayers).
+	void StartCommanders();
 	void LogMatchEnd() const;
 	void AddMatchEvent(const simcore::CombatEvent& E);
 	// After a step: queue the collapse news for the step's BuildingDamaged events. OwnGarrisonBefore (one flag per
@@ -150,6 +161,7 @@ private:
 	TUniquePtr<simcore::LoadedMap> Map;
 	TUniquePtr<simcore::LoadedScenario> Scenario;
 	TUniquePtr<simcore::World> Sim; // points into Data and Map: reset it before they change
+	std::vector<simcore::Commander> Commanders; // each holds a copy of its level and reads the World only in update()
 	TWeakObjectPtr<AContentionBattleView> View;
 	TWeakObjectPtr<AContentionMapView> MapView;
 	double Accumulator = 0.0;

@@ -1,6 +1,7 @@
 #include "ContentionSimSubsystem.h"
 
 #include "Contention.h"
+#include "ContentionAi.h"
 #include "ContentionBattleView.h"
 #include "ContentionHudSettings.h"
 #include "ContentionMapView.h"
@@ -192,6 +193,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	Map = MoveTemp(NewMap);
 	Scenario = MoveTemp(NewScenario);
 	Sim = MoveTemp(NewSim);
+	StartCommanders();
 	Accumulator = 0.0;
 	PrevPositions.Reset();
 	PendingEvents.Reset();
@@ -231,6 +233,47 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 					  static_cast<long long>(Advance->y))
 				: TEXT(""));
 	return true;
+}
+
+void UContentionSimSubsystem::StartCommanders()
+{
+	Commanders.clear(); // also drops the old battle's, whatever this one turns out to be
+	const ContentionAi::FSwitches Switches = ContentionAi::ParseSwitches(FCommandLine::Get());
+	if (!Switches.Error.IsEmpty())
+	{
+		UE_LOG(LogContention, Warning, TEXT("AI: -ContentionAI=: %s (ignored)"), *Switches.Error);
+	}
+	const simcore::VictoryConfig* Victory = Sim->victory();
+	const TArray<simcore::PlayerId> Players = ContentionAi::ChoosePlayers(Switches, Victory != nullptr,
+		Victory ? Victory->sideA : 0, Victory ? Victory->sideB : 0, GetLocalPlayer());
+	if (Players.IsEmpty())
+	{
+		return;
+	}
+	const simcore::AiRules* Rules = Data.IsValid() && Data->tables.combat ? &Data->tables.combat->ai : nullptr;
+	const simcore::AiLevel* Level = Rules ? Rules->level(TCHAR_TO_UTF8(*Switches.Level)) : nullptr;
+	FString LevelName = Switches.Level;
+	if (Rules && !Level && !Switches.Level.IsEmpty())
+	{
+		UE_LOG(LogContention, Warning, TEXT("AI: no level '%s' in combat_rules.json ai.levels: using '%hs'"), *Switches.Level,
+			Rules->defaultLevel.c_str());
+		Level = Rules->level();
+		LevelName.Reset();
+	}
+	if (!Level)
+	{
+		UE_LOG(LogContention, Warning, TEXT("AI: combat_rules.json has no ai level: no commander"));
+		return;
+	}
+	if (LevelName.IsEmpty())
+	{
+		LevelName = UTF8_TO_TCHAR(Rules->defaultLevel.c_str());
+	}
+	for (simcore::PlayerId P : Players) // ascending, the order the commanders run in
+	{
+		Commanders.emplace_back(P, *Level, Sim->replay().seed); // the match seed (opponent-ai.md 2)
+		UE_LOG(LogContention, Display, TEXT("AI: player %u is a commander (level %s)"), static_cast<uint32>(P), *LevelName);
+	}
 }
 
 simcore::Tick UContentionSimSubsystem::SubmitOrder(simcore::Command Cmd, int32 DelayTicks)
@@ -277,6 +320,11 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 					OwnGarrisonBefore[static_cast<int32>(Slot->building)] = 1;
 				}
 			}
+		}
+		// opponent-ai.md 2: the player's orders are in (SubmitOrder), then each commander in ascending player id, then the step.
+		for (simcore::Commander& Commander : Commanders)
+		{
+			Commander.update(*Sim);
 		}
 		const double StepStart = FPlatformTime::Seconds();
 		Sim->step();
@@ -620,6 +668,11 @@ void UContentionSimSubsystem::LogMatchEnd() const
 		const simcore::PointStatus& St = Sim->pointStatus()[P];
 		Line += FString::Printf(TEXT(" %hs:%s:%d:%u/%u"), Victory->points[P].id.c_str(),
 			Owner ? *FString::FromInt(*Owner) : TEXT("-"), St.meter, St.presentA, St.presentB);
+	}
+	for (const simcore::Commander& Commander : Commanders) // as simcli's "ai commands" line
+	{
+		Line += FString::Printf(TEXT(" ai%u:%llu commands"), static_cast<uint32>(Commander.player()),
+			static_cast<unsigned long long>(Commander.commandsIssued()));
 	}
 	UE_LOG(LogContention, Display, TEXT("Match ended: %s (hash %016llx)"), *Line,
 		static_cast<unsigned long long>(Sim->stateHash()));

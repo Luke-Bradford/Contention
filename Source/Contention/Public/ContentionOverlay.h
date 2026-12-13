@@ -24,7 +24,8 @@ enum EOverlay : uint32
 	Shots = 1 << 5,    // debug tracer lines and impact markers (off by default: the game view has none, #221)
 	Buildings = 1 << 6, // per building: D / SP and the state number (buildings.md 19.11)
 	Smoke = 1 << 7,     // every cell with smoke(c) > 0, tinted by its density (combat.md 6.8, #197)
-	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings | Smoke,
+	Ai = 1 << 8,        // each commander's squads: goal line, job and phase; plan stage and target; contacts (#209)
+	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings | Smoke | Ai,
 };
 
 // Name and one-line description of each overlay, in display order.

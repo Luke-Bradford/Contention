@@ -4,6 +4,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "CanvasItem.h"
+#include "ContentionAi.h"
 #include "ContentionBattleView.h"
 #include "ContentionHUD.h"
 #include "ContentionCoords.h"
@@ -135,6 +136,10 @@ void AContentionHUD::DrawOverlays()
 	if (IsOn(Smoke))
 	{
 		DrawSmokeCells();
+	}
+	if (IsOn(Ai))
+	{
+		DrawAiIntent();
 	}
 	DrawSimTime(); // also says which overlays are on
 }
@@ -508,6 +513,82 @@ void AContentionHUD::DrawSmokeCells()
 		FCanvasTriangleItem Item(Tris, GWhiteTexture);
 		Item.BlendMode = SE_BLEND_Translucent;
 		Canvas->DrawItem(Item);
+	}
+}
+
+void AContentionHUD::DrawAiIntent()
+{
+	const FOverlayContext C = GetContext(GetWorld());
+	if (!C.Sim || !C.View || !Canvas)
+	{
+		return;
+	}
+	const simcore::World& Sim = *C.Sim;
+	const simcore::VictoryConfig* Victory = Sim.victory();
+	const simcore::PlayerId Local = LocalPlayer();
+	// The sim's own point names (file order, as the commander's point indices); empty when the index is none or unknown.
+	auto PointName = [Victory](uint32 Point) -> FString
+	{
+		return Victory && Point < Victory->points.size() ? FString(UTF8_TO_TCHAR(Victory->points[Point].name.c_str())) : FString();
+	};
+	auto GroundPoint = [&C](simcore::Vec2 P, float LiftCm)
+	{
+		return ContentionCoords::ToWorld(static_cast<float>(P.x), static_cast<float>(P.y),
+			C.View->GroundAt(FVector2f(static_cast<float>(P.x), static_cast<float>(P.y))) + LiftCm);
+	};
+	for (const simcore::Commander& Commander : C.Subsystem->GetCommanders())
+	{
+		const FLinearColor Colour = Commander.player() == Local ? OwnColour : EnemyColour;
+		const simcore::AiIntent& Intent = Commander.intent();
+		for (const simcore::AiSquadIntent& SquadIntent : Intent.squads)
+		{
+			if (SquadIntent.squad >= Sim.squads().size())
+			{
+				continue;
+			}
+			FVector From;
+			const uint32 Leader = Sim.squads()[SquadIntent.squad].leader;
+			if (Leader == simcore::kNoSoldier || !C.View->GetSoldierLocation(Leader, From))
+			{
+				continue;
+			}
+			From.Z += EyeHeightCm;
+			if (SquadIntent.hasGoal)
+			{
+				DrawWorldLine(From, GroundPoint(SquadIntent.goal, EyeHeightCm), Colour, 12.f, 8.f);
+				DrawGroundRing(GroundPoint(SquadIntent.goal, 20.f), 0.f, 150.f, Colour);
+			}
+			DrawWorldText(ContentionAi::SquadLabel(SquadIntent.job, PointName(SquadIntent.point), SquadIntent.phase,
+							  SquadIntent.resting),
+				From + FVector(0.f, 0.f, LabelHeightCm - EyeHeightCm), Colour);
+		}
+		const simcore::AiPlanIntent& Plan = Intent.plan;
+		if (Plan.active)
+		{
+			const FLinearColor PlanColour(1.f, 0.85f, 0.2f, 1.f);
+			const FVector Stage = GroundPoint(Plan.stage, 30.f);
+			DrawGroundRing(Stage, 0.f, 500.f, PlanColour); // the stage point S
+			DrawWorldText(ContentionAi::PlanLabel(PointName(Plan.target), Plan.phase, Intent.standing),
+				Stage + FVector(0.f, 0.f, 400.f), PlanColour);
+			if (Victory && Plan.target < Victory->points.size())
+			{
+				const simcore::VictoryPointConfig& Target = Victory->points[Plan.target];
+				const FVector Centre = GroundPoint(Target.centre, 30.f);
+				DrawGroundRing(Centre, 0.f, static_cast<float>(Target.radius) * CmPerMetre, PlanColour); // the target ring
+				DrawWorldLine(Stage, Centre, PlanColour, 24.f, 12.f);
+			}
+		}
+		for (const simcore::AiContact& Contact : Intent.contacts)
+		{
+			// A cross, faded by age (opponent-ai.md 9); canvas lines ignore alpha, so fade the colour toward black.
+			const float Fade = ContentionAi::ContactAlpha(Sim.tick() > Contact.seen ? Sim.tick() - Contact.seen : 0);
+			const FLinearColor Faded(EnemyColour.R * Fade, EnemyColour.G * Fade, EnemyColour.B * Fade, 1.f);
+			const FVector At = GroundPoint(Contact.pos, 60.f);
+			constexpr float ArmCm = 150.f;
+			DrawWorldLine(At + FVector(-ArmCm, -ArmCm, 0.f), At + FVector(ArmCm, ArmCm, 0.f), Faded);
+			DrawWorldLine(At + FVector(-ArmCm, ArmCm, 0.f), At + FVector(ArmCm, -ArmCm, 0.f), Faded);
+			DrawWorldText(ContentionAi::ContactLabel(Contact.men, Contact.vehicle), At + FVector(0.f, 0.f, 250.f), Faded);
+		}
 	}
 }
 
