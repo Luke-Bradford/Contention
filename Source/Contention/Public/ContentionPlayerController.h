@@ -84,6 +84,9 @@ public:
 	bool Restart();
 	// The camera looks at capture point Point (a click on its top-bar chip, hud.md 9.1).
 	void CentreOnPoint(uint32 Point);
+	// Space (hud.md 9.2): the camera looks at the newest toast's jump point. False (nothing done) with no toast showing,
+	// or one with nowhere to go.
+	bool JumpToNewestToast();
 	void SetForceShowAll(bool bOn) { bForceShowAll = bOn; }
 
 	// What the mouse and keys do, callable by console commands for unattended checks (viewport pixels). A press at
@@ -189,6 +192,8 @@ private:
 	int32 SelectedInfantryLiving() const;
 	void OnCancel(const FInputActionValue& Value);
 	void OnRestart(const FInputActionValue& Value);
+	void OnJumpToToast(const FInputActionValue& Value);
+	void LookAtSim(FVector2f WhereMetres); // the camera looks at this sim point
 	bool IsMatchOver() const; // no orders, order bar or cursor orders once it is (hud.md 9.3)
 	// The match is over and EndOfMatchKeyDelaySeconds have passed since: Enter and Esc restart and quit.
 	bool AreEndKeysLive() const;
@@ -231,6 +236,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
 	UPROPERTY() TObjectPtr<UInputAction> RestartAction;
+	UPROPERTY() TObjectPtr<UInputAction> JumpToToastAction;
 
 	const UContentionOrderSettings* Settings = nullptr; // null if the config is invalid: no keys, selection or orders
 	bool bSettingsChecked = false;

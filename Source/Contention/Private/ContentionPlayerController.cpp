@@ -168,6 +168,7 @@ void AContentionPlayerController::BuildInput()
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
 	RestartAction = MakeAction(this, TEXT("Restart"));
+	JumpToToastAction = MakeAction(this, TEXT("JumpToToast"));
 	MapKeys(Mapping, SelectAction, Config->SelectKeys);
 	MapKeys(Mapping, MoveAction, Config->MoveKeys);
 	MapKeys(Mapping, StopAction, Config->StopKeys);
@@ -183,7 +184,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
 	MapKeys(Mapping, RestartAction, Config->RestartKeys);
-	// TODO(#140): JumpToToastKeys bind to the toast feed's jump; validated (Validate) but unbound until then.
+	MapKeys(Mapping, JumpToToastAction, Config->JumpToToastKeys);
 }
 
 void AContentionPlayerController::SetupInputComponent()
@@ -221,6 +222,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(SmokeAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnSmoke);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
+	Input->BindAction(JumpToToastAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnJumpToToast);
 }
 
 AContentionHUD* AContentionPlayerController::GetContentionHud() const
@@ -330,6 +332,31 @@ void AContentionPlayerController::OnRestart(const FInputActionValue&)
 	Restart();
 }
 
+void AContentionPlayerController::OnJumpToToast(const FInputActionValue&)
+{
+	JumpToNewestToast();
+}
+
+bool AContentionPlayerController::JumpToNewestToast()
+{
+	const AContentionHUD* Hud = GetContentionHud();
+	const TOptional<FVector2f> Jump = Hud ? Hud->NewestToastJump() : TOptional<FVector2f>();
+	if (!Jump || !GetSim())
+	{
+		return false;
+	}
+	LookAtSim(*Jump);
+	return true;
+}
+
+void AContentionPlayerController::LookAtSim(FVector2f WhereMetres)
+{
+	if (AContentionCameraPawn* Camera = Cast<AContentionCameraPawn>(GetPawn()))
+	{
+		Camera->LookAt(WhereMetres, {});
+	}
+}
+
 bool AContentionPlayerController::Restart()
 {
 	// hud.md 9.3: Enter restarts, only once the match is over (mid-match it would throw the battle away).
@@ -397,6 +424,13 @@ bool AContentionPlayerController::HandleHudClick(const FContentionHudHit& Hit, b
 		return true;
 	case EKind::PointChip:
 		CentreOnPoint(Hit.Point); // hud.md 9.1
+		return true;
+	case EKind::Toast:
+		if (Hit.Jump)
+		{
+			LookAtSim(*Hit.Jump); // hud.md 9.2: the point fixed when the toast was made
+			UE_LOG(LogContention, Display, TEXT("Toast clicked: camera to (%.0f, %.0f)"), Hit.Jump->X, Hit.Jump->Y);
+		}
 		return true;
 	case EKind::Button:
 		PressButton(Hit.Button);
@@ -1864,6 +1898,20 @@ FAutoConsoleCommandWithWorld RestartCommand(TEXT("Contention.Restart"),
 		if (!PC || !PC->Restart())
 		{
 			UE_LOG(LogContention, Warning, TEXT("Contention.Restart: only once a match is over and EndOfMatchKeyDelaySeconds have passed"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorld JumpToToastCommand(TEXT("Contention.JumpToToast"),
+	TEXT("Contention.JumpToToast: what Space does (hud.md 9.2): centre the camera on the newest toast's jump point."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		if (!PC || !PC->JumpToNewestToast())
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.JumpToToast: no toast showing, or it has nowhere to go"));
+		}
+		else
+		{
+			UE_LOG(LogContention, Display, TEXT("Contention.JumpToToast: camera moved to the newest toast"));
 		}
 	}));
 

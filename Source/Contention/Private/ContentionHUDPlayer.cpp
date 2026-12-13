@@ -4,7 +4,7 @@
 // rule 3). The rules (names, states, labels, declutter) are in ContentionHudModel.h, tested on their own.
 //
 // Not built yet, drawn as their defaults until the sim exposes them (each TODO names the issue):
-// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118). Toasts are #140.
+// pace (#118), fire mode, focus and Engage (#119), fall back and Face (#120), ContactHalt (#118).
 // Fog of war (#139, hud.md 8): enemy icons over spotted members only, and ghosts where lost squads were last seen.
 
 #include "CanvasItem.h"

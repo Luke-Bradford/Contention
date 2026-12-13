@@ -57,7 +57,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> AddToSelectionKeys;
 	// HUD keys (docs/design/hud.md 6.2, #138). Cancel (Esc): disarm a pace or face armed from the order bar, else clear
 	// the selection; required. Held: show the move lines of every own squad. Jump: centre the camera on the newest
-	// toast (the toast feed is #140; bound and checked here so nothing else can take the key).
+	// toast (hud.md 9.2, #140).
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CancelKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ShowAllMoveLinesKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> JumpToToastKeys;
