@@ -83,7 +83,7 @@ def bandnoise(rng, sr, n, lo, hi):
 
 
 def pop(rng, sr, hard=1.0):
-    """A dull pop: a 120 Hz thump (exp decay 35 ms) and a low-passed noise burst (12 ms)."""
+    """A dull pop: a thump chirping down from 140 Hz (exp decay 35 ms) and a low-passed noise burst (12 ms)."""
     n = int(sr * 0.25)
     t = np.arange(n) / sr
     thump = np.sin(2 * np.pi * (140 - 400 * t) * t) * np.exp(-t / 0.035)
@@ -132,7 +132,7 @@ def incoming(sr, seed, heavy):
     n = int(sr * 2.0)
     t = np.arange(n) / sr
     u = t / 2.0
-    gain = (0.05 + 0.95 * u**2.2) * np.minimum(1, (2.0 - t) / 0.01 + 0.0)
+    gain = (0.05 + 0.95 * u**2.2) * np.minimum(1, (2.0 - t) / 0.01)
     if heavy:
         w = bandnoise(rng, sr, n, 300, 3500)
         spec = np.fft.rfft(w)
