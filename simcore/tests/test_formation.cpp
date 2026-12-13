@@ -207,6 +207,8 @@ TEST_CASE("formation: the pace factor is continuous: hurry a band behind, 1 at t
     CHECK(formationPaceFactor(row, -0.5f) == 0.9375f);
     CHECK(formationPaceFactor(row, -2.0f) == 0.75f);
     CHECK(formationPaceFactor(row, -5.0f) == 0.75f);
+    row.paceBandM = 0; // not loadable, but the function must not divide by it
+    CHECK(formationPaceFactor(row, 3.0f) == 1.0f);
 }
 
 TEST_CASE(
@@ -216,9 +218,14 @@ TEST_CASE(
     World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, {0, 0}, 2));
     w.submit(move(1, 0, {0, 1000}, Formation::Line));
-    w.stepN(std::uint64_t(20 / kTickSeconds));
+    Scalar lowest = 100; // the smallest `behind` seen: a follower that overshot would go well below 0
+    for (std::uint64_t t = 0; t < std::uint64_t(20 / kTickSeconds); ++t) {
+        w.step();
+        lowest = std::min(lowest, w.soldierPosition(0).y - w.soldierPosition(1).y);
+    }
     const Scalar behind = w.soldierPosition(0).y - w.soldierPosition(1).y;
     CHECK(std::abs(behind) < 0.25f);
+    CHECK(lowest > -0.25f);
 }
 
 TEST_CASE("formation: when the leader dies, the lowest living member leads and the squad goes on") {

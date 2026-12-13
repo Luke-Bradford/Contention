@@ -690,6 +690,8 @@ inline constexpr std::size_t kFormationCount = 4; // Formation values, Auto incl
 // ease_factor one band ahead, saturating beyond, so a straggler closes the last metres instead of stopping at
 // the band edge.
 inline Scalar formationPaceFactor(const FormationRow& row, Scalar behind) {
+    if (row.paceBandM <= Scalar(0))
+        return Scalar(1); // the loader rejects a band of 0 or less; no divide by it here
     if (behind >= Scalar(0)) {
         const Scalar t = std::min(behind / row.paceBandM, Scalar(1));
         return Scalar(1) + t * (row.hurryFactor - Scalar(1));
