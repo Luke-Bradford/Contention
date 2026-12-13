@@ -175,6 +175,7 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow
     case Formation::Wedge:
         break;
     }
+    // Line and Column returned above (they ignore wide_ranks); only the wedge (and Auto) reaches here.
     // formations.md 13.2: the first wide_ranks ranks widen the arrowhead, later ranks trail straight behind
     // the outermost man of their side.
     const Scalar wide = std::min(rank, static_cast<Scalar>(row.wideRanks));

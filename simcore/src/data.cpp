@@ -695,7 +695,8 @@ void parseFormationsCsv(std::string_view text, std::string_view file, DataLoadRe
         else
             need(wide == 0, "line and column need wide_ranks 0");
         need(r.jitterM >= 0 && r.jitterM <= Scalar(1.5), "jitter_m must be between 0 and 1.5");
-        if (wide >= 0 && wide <= 8) r.wideRanks = static_cast<std::uint32_t>(wide);
+        // A NaN or out-of-range `wide` was reported above, and the table is dropped on any error.
+        if (wide >= 0 && wide <= 8) r.wideRanks = static_cast<std::uint32_t>(wide); // the cast is in range
         table.rows[static_cast<std::size_t>(f)] = r;
     });
     for (const auto& [name, f] : kFormationIds)
