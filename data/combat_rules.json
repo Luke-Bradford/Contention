@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. garrison (#201): docs/design/buildings.md. optics (#325, read by simcore from #423): docs/design/combat.md section 2.6. Each block is read by simcore only once its role:sim issue lands.",
+  "doc": "Line of sight, spotting, cover and suppression (#72): docs/design/combat.md. Orders (#115): docs/design/orders.md. take_cover (#159): docs/design/formations.md section 11. vehicle_damage (#136): docs/design/vehicles.md section 8. he (#180): docs/design/indirect-fire.md. smoke (#181): docs/design/combat.md section 6. garrison (#201): docs/design/buildings.md. optics (#325, read by simcore from #423): docs/design/combat.md section 2.6. man_target (#809, read by simcore once its role:sim issue lands): docs/design/combat.md section 3.6. Each block is read by simcore only once its role:sim issue lands.",
   "los": {
     "peek_cells": 2,
     "cover_reach_cells": 2
@@ -20,6 +20,10 @@
     "none":  {"hit_mult": 1.0, "block_chance": 0.0, "block_pen": 0, "supp_mult": 1.0, "recovery_mult": 1.0},
     "light": {"hit_mult": 0.7, "block_chance": 0.0, "block_pen": 0, "supp_mult": 0.8, "recovery_mult": 1.5},
     "heavy": {"hit_mult": 0.6, "block_chance": 0.5, "block_pen": 2, "supp_mult": 0.5, "recovery_mult": 2.0}
+  },
+  "man_target": {
+    "half_m": {"small_arms": 150, "mg": 200},
+    "posture": {"moving": 1.0, "stationary": 0.6, "pinned": 0.3}
   },
   "terrain": {
     "open":   {"cover": "none",  "concealment": 0.0,  "opacity_per_m": 0.0},
