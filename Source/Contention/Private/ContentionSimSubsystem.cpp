@@ -144,8 +144,10 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
 		.victory = Victory,
-		// .sides (simcli passes &scenario->sides) is left out until #234: it only feeds taking-cover's guess of
-		// where the enemy is (11.3 rule 3), a difference the sim lane owns.
+		// The scenario's sides, as simcli passes them (#234): each side's start zone feeds taking-cover's guess of where
+		// the enemy is (formations.md 11.3 rule 3) and is hashed, so a scenario run matches `simcli --scenario`. Heap
+		// owned by NewScenario, so the pointer survives the move below; null on --demo and look-dev (no zones).
+		.sides = NewScenario.IsValid() ? &NewScenario->sides : nullptr,
 		// The map's buildings, as simcli passes them: without this the world has none, so nothing garrisons and no
 		// building takes damage (#297); the grid already has their cells either way.
 		.buildings = NewMap.IsValid() ? &NewMap->buildings : nullptr,
