@@ -185,8 +185,8 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<UStaticMesh>> BuildingModels; // run-20 models by building id (#683)
 	TSet<FString> BuildingModelsTried;
 	int32 BuildingModelsSeen = 1; // Contention.BuildingModels as last drawn: a change redraws the intact buildings
-	UStaticMesh* BuildingModel(const FString& Id);
-	bool DrawBuildingModel(int32 Index); // the model at the intact state; false (nothing drawn) when not imported or not fitting the polygon
+	UStaticMesh* BuildingModel(const FString& Id, int32 State); // SM_<id> (state 0) or SM_<id>_s<state>; null when not imported
+	bool DrawBuildingModel(int32 Index, int32 State); // the model of that state; false (nothing drawn) when not imported or not fitting the polygon
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainDrawMaterial; // TerrainMaterial with the baked ground mask (#665)

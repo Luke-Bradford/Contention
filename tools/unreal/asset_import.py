@@ -22,6 +22,7 @@ from asset_import_rules import HandoffError, read_record  # noqa: F401  (re-expo
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
 eal = unreal.EditorAssetLibrary
+FOOTPRINT_SOCKETS = ("Footprint_Min", "Footprint_Max")   # ContentionBuildingModel::FootprintMinSocket / FootprintMaxSocket
 SCRATCH = "/Game/Dev/ImportCheck"     # meshes are imported here first and checked against their record; nothing stays
 
 
@@ -73,11 +74,30 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
             check_against_record(mesh, record)
         except HandoffError as e:
             raise HandoffError(f"{e}; the second import differed from the checked one: NOT saved, do not save this session") from e
+    if record:
+        _set_footprint_sockets(mesh, record)
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = bool(nanite)
     mesh.set_editor_property("nanite_settings", ns)
     eal.save_loaded_asset(mesh)
     return mesh
+
+
+def _set_footprint_sockets(mesh, rec):
+    """Footprint_Min / Footprint_Max sockets from the record's footprint_m (#760), or none when it has none: the game then tests the mesh
+    bounds. A re-import replaces the asset, so no old socket survives; any left over are removed first all the same."""
+    for socket_name in FOOTPRINT_SOCKETS:
+        old = mesh.find_socket(socket_name)
+        if old:
+            mesh.remove_socket(old)
+    corners = rules.footprint_sockets_cm(rec)
+    if not corners:
+        return
+    for socket_name, (x, y, z) in zip(FOOTPRINT_SOCKETS, corners):
+        socket = unreal.StaticMeshSocket(outer=mesh)
+        socket.set_editor_property("socket_name", socket_name)
+        socket.set_editor_property("relative_location", unreal.Vector(x, y, z))
+        mesh.add_socket(socket)
 
 
 def _import_once(fbx_path, folder, name, ui):

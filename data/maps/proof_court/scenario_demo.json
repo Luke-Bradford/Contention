@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "id": "demo",
+  "map": "proof_court",
+  "doc": "One rifle squad a side at the map's corners, no orders: only so the proof battle starts (#760).",
+  "sides": [
+    {
+      "player": 0,
+      "faction": "adc",
+      "start_zone": [
+        [
+          0,
+          0
+        ],
+        [
+          511,
+          0
+        ],
+        [
+          511,
+          40
+        ],
+        [
+          0,
+          40
+        ]
+      ]
+    },
+    {
+      "player": 1,
+      "faction": "edp",
+      "start_zone": [
+        [
+          0,
+          471
+        ],
+        [
+          511,
+          471
+        ],
+        [
+          511,
+          511
+        ],
+        [
+          0,
+          511
+        ]
+      ]
+    }
+  ],
+  "victory": {
+    "mode": "control",
+    "tickets": 300,
+    "bleed_interval_s": 2,
+    "capture_s": 30,
+    "time_limit_s": 1800,
+    "points": [
+      {
+        "id": "court",
+        "name": "Court",
+        "at": [
+          256,
+          330
+        ],
+        "radius_m": 30,
+        "owner": null
+      }
+    ]
+  },
+  "forces": [
+    {
+      "player": 0,
+      "unit": "adc_rifle_squad",
+      "at": [
+        200,
+        20
+      ]
+    },
+    {
+      "player": 1,
+      "unit": "edp_rifle_squad",
+      "at": [
+        300,
+        490
+      ]
+    }
+  ]
+}

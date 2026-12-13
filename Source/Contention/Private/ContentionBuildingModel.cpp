@@ -4,9 +4,10 @@
 
 namespace ContentionBuildingModel
 {
-FString MeshPath(const FString& Id)
+FString MeshPath(const FString& Id, int32 State)
 {
-	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Id, *Id);
+	const FString Name = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id;
+	return FString::Printf(TEXT("%s/SM_%s.SM_%s"), MeshFolder, *Name, *Name);
 }
 
 FVector2f PolygonCentroid(const TArray<FVector2f>& Polygon)
@@ -69,5 +70,18 @@ bool FitsPolygon(const TArray<FVector2f>& Polygon, const FBox& MeshBoundsCm, flo
 		}
 	}
 	return true;
+}
+
+bool FitsModel(const TArray<FVector2f>& Polygon, const FBox& MeshBoundsCm, const TOptional<FBox>& FootprintCm)
+{
+	if (!FootprintCm.IsSet())
+	{
+		return FitsPolygon(Polygon, MeshBoundsCm);
+	}
+	if (!MeshBoundsCm.IsValid) // an empty mesh is no model, whatever its sockets say
+	{
+		return false;
+	}
+	return FitsPolygon(Polygon, *FootprintCm, FootprintMarginM, FootprintMarginM);
 }
 } // namespace ContentionBuildingModel
