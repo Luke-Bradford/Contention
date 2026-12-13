@@ -68,8 +68,8 @@ def steadiest(d, sr, len_s, lo_s=0.0, hi_s=None):
         raise ValueError(f"source has {hi_s - lo_s:.1f} s between {lo_s} s and {hi_s:.1f} s, a {len_s} s loop was asked for")
     best, best_t = 1e9, lo_s
     win = int(len_s * sr)
-    t = lo_s
-    while t + len_s <= hi_s:
+    for k in range(int((hi_s - lo_s - len_s) * 2) + 1):  # windows every 0.5 s: at least one, as the check above passed
+        t = lo_s + k * 0.5
         a = int(t * sr)
         seg = d[a : a + win]
         blocks = len(seg) // (sr // 10)
@@ -77,7 +77,6 @@ def steadiest(d, sr, len_s, lo_s=0.0, hi_s=None):
         cv = rms.std() / (rms.mean() + 1e-9)
         if cv < best:
             best, best_t = cv, t
-        t += 0.5
     return best_t
 
 
