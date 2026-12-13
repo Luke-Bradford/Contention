@@ -557,7 +557,7 @@ dummy target with 1,000,000 hp; open grid; 20,000 shots; tolerance ± 4 standard
   0.3473 × (1 / (1 + (4/150)²) = 0.99929) × 0.6 × 0.4 = **0.0833**, `CoverHit` share 0.5 (± 0.02 as built); T-COV-3
   (HMG, kind `mg`): `Hit` / shots = 0.2196 × (1 / (1 + (4/200)²) = 0.9996) × 0.6 × 0.4 = **0.0527**. These replace T-COV-2 and T-COV-3's
   numbers; T-SUP-1's wall case becomes 6 × 0.4 = 2.4 points a shot: suppressed at the 11th shot (tick 60),
-pinned at the 25th (tick 144).
+  pinned at the 25th (tick 144).
 - **T-MAN-5 (the #809 targets, firefight fixture 3.6.5, seeds 1–40, real `data/`):**
   - `300,light,light`: median duration **≥ 120 s**;
   - `100,light,light`: median duration **≤ 40 s**;
