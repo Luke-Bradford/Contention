@@ -242,6 +242,9 @@ as built (I for indirect rounds, the shooter for direct HE).
   is the whole effect of HE on a garrison. (Building damage is designed in §19, #267; not built.)
 - **Vehicles** cannot enter buildings (building cells stay impassable to every mobility class).
 
+**Designed on top (#833, `destruction-v2.md` §7.1, not built):** the exposure gains a storey factor (an intact roof
+cell takes the first bomb, × 0.3 per storey between); grenades thrown into windows are room blasts on one storey (§7.2).
+
 **Realism vs fun:** a mortar round on a roof bursts in the top floor; outside, walls stop nearly all
 fragments. 0.6 inside is lower than "standing in the open" because walls and floors split the room.
 

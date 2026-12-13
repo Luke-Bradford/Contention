@@ -253,6 +253,56 @@ CONTENTION_API float BrewUpLevel(float AgeS, const FBrewUp& Look);
 // positive.
 CONTENTION_API int32 BrewUpDue(float FromS, float ToS, float PerS, float Level);
 
+// --- #819: blasts with weight ---
+// The size class of an HE blast, from its weapon id and vfx.json weapon class: what extra pieces it draws on top of the 5.1
+// flash, column and ring. A presentation choice, not balance (the blast's sizes stay vfx.json blasts.<id>).
+enum class EBlastSize : uint8
+{
+	Grenade, // agl, hand grenades: a sharp pop, no fireball
+	Mortar,  // 81 / 120 mm bombs
+	TankHe,  // tank and autocannon HE, unguided rockets
+	Charge,  // breaching and demolition charges: a fat fireball and a lot of masonry dust
+	Heavy,   // howitzer shells and MLRS rockets
+};
+CONTENTION_API EBlastSize BlastSizeOf(const FString& WeaponId, const FString& ClassName);
+
+// The extra pieces of a blast by size class (#819). 0 turns a piece off.
+struct FBlastWeight
+{
+	float FireballM = 0.f;  // a rolling orange fireball's width at its largest; 0 = none
+	float FireballS = 0.f;  // how long it burns before it is all smoke
+	float ShockRingM = 0.f; // a thin pale ring racing out along the ground in the first moment
+	float ShockRingS = 0.f;
+	int32 Debris = 0;       // chunks thrown out (soil, stone) that fall back
+	float DebrisMps = 0.f;  // their highest launch speed
+	int32 LingerPuffs = 0;  // smoke left hanging and drifting after the column has gone
+	float LingerS = 0.f;
+	float LingerM = 0.f;    // a lingering puff's width at its largest
+};
+CONTENTION_API FBlastWeight BlastWeightOf(EBlastSize Size);
+
+// The cosmetic drift of smoke that hangs (lingering blast smoke, a missile's streak), in m/s along sim x and y: one steady
+// breeze for the whole battle, so every cloud on screen leans the same way. The sim has no wind; nothing here is read by it.
+inline constexpr float SmokeDriftXMps = 0.6f;
+inline constexpr float SmokeDriftYMps = 0.25f;
+
+// --- #819: rockets and missiles ---
+// A rocket's or guided missile's smoke streak hangs along the path it really flew for this long, widening as it goes.
+inline constexpr float StreakLingerS = 9.f;
+inline constexpr float StreakPuffCm = 150.f; // a streak puff's width when laid; it grows to StreakGrowX times this
+inline constexpr float StreakGrowX = 4.f;
+inline constexpr int32 StreakMaxPuffs = 100; // per flight: the puff spacing widens on a long shot to stay under it
+// The spacing between a streak's puffs over a flight of AlongCm: StreakSpacingMinCm, widened so a flight lays at most
+// StreakMaxPuffs. Non-positive or NaN lengths give the minimum.
+inline constexpr float StreakSpacingMinCm = 400.f;
+CONTENTION_API float StreakSpacingCm(float AlongCm);
+// An unguided rocket's streak, laid at once from muzzle to end: the number of intervals between its puffs, so it lays this
+// plus one puffs, at least StreakMinIntervals + 1 and at most StreakMaxPuffs. Non-positive or NaN lengths give the minimum.
+inline constexpr int32 StreakMinIntervals = 4;
+CONTENTION_API int32 StreakIntervals(float AlongCm);
+// Whether a weapon class launches with a backblast and flies with a glowing motor (rocket, missile).
+CONTENTION_API bool HasMotor(const FString& ClassName);
+
 // --- 5.2: camera shake ---
 // A = shake * max(0, 1 - D / radius)^2 * H(h), with H 1 at or below shake_full_below_m and 0 at or above
 // shake_none_above_m, linear between.
