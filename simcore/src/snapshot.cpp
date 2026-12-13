@@ -459,6 +459,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.array(*v);
     out.array(facing_);
     out.array(drives_);
+    out.array(side_);        // #106
     out.array(immobilised_); // #149
     out.array(disarmed_);
     out.array(shakenUntil_);
@@ -751,6 +752,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.arrayOf(*v, n);
     in.arrayOf(facing_, n);
     in.arrayOf(drives_, n);
+    in.arrayOf(side_, n);        // #106
     in.arrayOf(immobilised_, n); // #149
     in.arrayOf(disarmed_, n);
     in.arrayOf(shakenUntil_, n);
@@ -924,6 +926,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         // rifleman flagged as a vehicle) is refused here and never reaches them.
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
+        in.require(side_[i] <= 1);
         in.require(weapon_[i] < nWeapons || weapon_[i] == kNoWeapon);
         in.require(target_[i] < n || target_[i] == kNoTarget);
         in.require(suppState_[i] <= static_cast<std::uint8_t>(SuppressionState::Pinned));

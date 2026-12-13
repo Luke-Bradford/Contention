@@ -1317,6 +1317,9 @@ class World {
     // 1 if the unit type drives (UnitDef::drives()). Derived from the hashed unit type at spawn, cached so
     // the per-tick paths skip the data lookup for infantry; not separately hashed.
     std::vector<std::uint8_t> drives_;
+    // Formation side (#106, formations.md 3.3): 0 right, 1 left. Set at spawn (member k >= 1: odd right, even
+    // left; member 0 right) and by assignSlots(); a follower keeps it when a squad-mate dies. Hashed.
+    std::vector<std::uint8_t> side_;
     // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_
     // block of stateHash() (armoured classes all drive). shakenUntil_ 0 = never shaken.
     std::vector<std::uint8_t> immobilised_, disarmed_;

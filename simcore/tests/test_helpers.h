@@ -32,6 +32,8 @@ struct WorldTestAccess {
         w.hp_[i] = 0;
         w.leaveSlot(i); // as applyDamage: the dead hold no slot
     }
+    // #106: a soldier's formation side (0 right, 1 left; hash and snapshot tests).
+    static void setSide(World& w, std::uint32_t i, std::uint8_t side) { w.side_[i] = side; }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
     // #420: a squad's slot order alone (hash and snapshot tests).
     static void setSlotOrder(World& w, std::uint32_t squad, std::vector<std::uint32_t> order) {
