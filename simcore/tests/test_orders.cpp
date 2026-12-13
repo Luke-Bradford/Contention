@@ -47,6 +47,7 @@ std::string repoCombatRules() {
 
 DataTables makeTables() {
     DataLoadResult r;
+    parseTestFormations(r);
     parseWeaponsCsv(kWeapons, "w", r);
     parseUnitsCsv(kUnits, "u", r);
     parseTestMobility(r);
@@ -221,6 +222,7 @@ TEST_CASE("orders: a missing or malformed pace row is a load error") {
     std::string renamed = text;
     renamed.replace(at, 9, "\"carefull\"");
     DataLoadResult r;
+    parseTestFormations(r);
     parseCombatRulesJson(renamed, "combat_rules.json", r);
     CHECK_FALSE(r.ok());
     CHECK_FALSE(r.tables.combat);
@@ -230,6 +232,7 @@ TEST_CASE("orders: a missing or malformed pace row is a load error") {
     REQUIRE(f != std::string::npos);
     badBool.replace(f, 20, "\"fire_on_move\": 1");
     DataLoadResult r2;
+    parseTestFormations(r2);
     parseCombatRulesJson(badBool, "combat_rules.json", r2);
     CHECK_FALSE(r2.ok());
 }
@@ -509,6 +512,7 @@ TEST_CASE("orders: return_fire_s loads from combat_rules.json and is in the cont
     REQUIRE(at != std::string::npos);
     text.replace(at, 20, "\"return_fire_s\": \"5\"");
     DataLoadResult r;
+    parseTestFormations(r);
     parseCombatRulesJson(text, "combat_rules.json", r);
     CHECK_FALSE(r.ok());
 }
@@ -1098,7 +1102,7 @@ TEST_CASE("orders: a pinned soldier falling back runs at the fast pace") {
 }
 
 TEST_CASE("orders: FallBack without combat rules is dropped") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     Command sp;
     sp.type = CommandType::SpawnSquad;
     sp.target = {100, 100};

@@ -215,7 +215,12 @@ if(SIMCORE_BUILD_TESTS)
                 "-DEXPECT=--size is at most 64, --squads at most 65536" -P ${SIMCLI_CHECK})
         endforeach()
         add_test(NAME simcli_accepts_spawn_caps COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
-            "-DARGS=--seed|1|--ticks|1|--squads|1024|--size|64" -DEXPECT_EXIT=0 "-DEXPECT=final hash"
-            -P ${SIMCLI_CHECK})
+            "-DARGS=--seed|1|--ticks|1|--squads|1024|--size|64|--formations|${CMAKE_CURRENT_SOURCE_DIR}/../data/formations.csv"
+            -DEXPECT_EXIT=0 "-DEXPECT=final hash" -P ${SIMCLI_CHECK})
+        # #469: a run without --data reads its formation numbers from formations.csv; a missing file exits 1
+        # before the run (the repository's file is the only source: simcore has no numbers of its own).
+        add_test(NAME simcli_formations_missing COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--ticks|1|--formations|${CMAKE_CURRENT_BINARY_DIR}/no_such_formations.csv"
+            -DEXPECT_EXIT=1 "-DEXPECT=cannot read" -P ${SIMCLI_CHECK})
     endif()
 endif()

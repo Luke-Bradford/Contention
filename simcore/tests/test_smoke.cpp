@@ -47,6 +47,7 @@ std::string repoCombatRules() {
 
 DataLoadResult load(const std::string& rules) {
     DataLoadResult out;
+    parseTestFormations(out);
     parseWeaponsCsv(kWeapons, "w", out);
     parseUnitsCsv(kUnits, "u", out);
     parseTestMobility(out);

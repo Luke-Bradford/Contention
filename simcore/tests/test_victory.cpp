@@ -102,7 +102,7 @@ bool hasError(const std::vector<std::string>& errors, const std::string& needle)
 
 TEST_CASE("T-SCN-1: one soldier captures a neutral point in C ticks") {
     const VictoryConfig v = baseConfig();
-    World w({.seed = 1, .victory = &v});
+    World w({.seed = 1, .victory = &v, .formations = &testFormations()});
     farSoldiers(w);
     spawn(w, 0, {100, 100});
     CHECK(stepTo(w, 599, CombatEventType::PointCaptured) == 0);
@@ -128,7 +128,7 @@ TEST_CASE("T-SCN-1: one soldier captures a neutral point in C ticks") {
 TEST_CASE("T-SCN-2: neutralise, then capture") {
     VictoryConfig v = baseConfig();
     v.points[0].owner = 1;
-    World w({.seed = 1, .victory = &v});
+    World w({.seed = 1, .victory = &v, .formations = &testFormations()});
     CHECK(w.pointStatus()[0].meter == -600);
     CHECK(w.pointStatus()[0].owner == PointOwner::B);
     farSoldiers(w);
@@ -153,7 +153,7 @@ TEST_CASE("T-SCN-3: who counts") {
     const VictoryConfig v = baseConfig();
 
     SUBCASE("an enemy present contests; killing it frees the meter") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         spawn(w, 0, {100, 100});
         const std::uint32_t enemy = spawn(w, 1, {105, 100});
@@ -186,7 +186,7 @@ TEST_CASE("T-SCN-3: who counts") {
         CHECK(w.pointStatus()[0].meter == 0);
     }
     SUBCASE("on the circle counts, just outside does not, the dead do not") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         const std::uint32_t s = spawn(w, 0, {300, 300});
         w.step();
@@ -205,7 +205,7 @@ TEST_CASE("T-SCN-3: who counts") {
         CHECK(w.pointStatus()[0].presentA == 0);
     }
     SUBCASE("broken does not count; pinned does") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         const std::uint32_t s = spawn(w, 0, {100, 100});
         w.step();
@@ -238,7 +238,7 @@ TEST_CASE("T-SCN-3: who counts") {
         CHECK(p.pointStatus()[0].presentA == 1);
     }
     SUBCASE("a third player's soldiers never count") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         spawn(w, 2, {100, 100});
         w.stepN(10);
@@ -251,7 +251,7 @@ TEST_CASE("T-SCN-3: who counts") {
 TEST_CASE("T-SCN-4: an empty point decays toward home") {
     SUBCASE("half-captured neutral point runs back to 0") {
         const VictoryConfig v = baseConfig();
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         const std::uint32_t s = spawn(w, 0, {100, 100});
         w.stepN(300);
@@ -268,7 +268,7 @@ TEST_CASE("T-SCN-4: an empty point decays toward home") {
     SUBCASE("an owner pushed partway keeps the point and refills") {
         VictoryConfig v = baseConfig();
         v.points[0].owner = 0;
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         const std::uint32_t s = spawn(w, 1, {100, 100});
         for (int i = 0; i < 400; ++i) {
@@ -288,7 +288,7 @@ TEST_CASE("T-SCN-4: an empty point decays toward home") {
 TEST_CASE("T-SCN-5: tickets bleed by the difference in points held") {
     SUBCASE("A, A, B: B bleeds 1 per 40 ticks, out at 12,000") {
         const VictoryConfig v = threePoints(0, 0, 1);
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(39);
         CHECK(w.sideTickets(1) == 300);
@@ -309,7 +309,7 @@ TEST_CASE("T-SCN-5: tickets bleed by the difference in points held") {
     }
     SUBCASE("A, A, A: B out at 4,000") {
         const VictoryConfig v = threePoints(0, 0, 0);
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(3999);
         CHECK(w.sideTickets(1) == 3);
@@ -319,7 +319,7 @@ TEST_CASE("T-SCN-5: tickets bleed by the difference in points held") {
     }
     SUBCASE("A, B, none: no one bleeds") {
         const VictoryConfig v = threePoints(0, 1, std::nullopt);
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(1000);
         CHECK(w.sideTickets(0) == 300);
@@ -331,7 +331,7 @@ TEST_CASE("T-SCN-5: tickets bleed by the difference in points held") {
 TEST_CASE("T-SCN-6: annihilation") {
     const VictoryConfig v = baseConfig();
     SUBCASE("B's last soldiers die on the same step") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         const std::uint32_t b2 = spawn(w, 1, {300, 300});
         w.stepN(10);
@@ -345,7 +345,7 @@ TEST_CASE("T-SCN-6: annihilation") {
         CHECK(countEvents(w, CombatEventType::MatchEnded) == 1);
     }
     SUBCASE("both sides' last soldiers on the same step: draw") {
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(10);
         WorldTestAccess::kill(w, 0);
@@ -375,7 +375,7 @@ TEST_CASE("T-SCN-7: time limit") {
     SUBCASE("A, A, B: more tickets wins at the limit") {
         VictoryConfig v = threePoints(0, 0, 1);
         v.timeLimitTicks = 2000;
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(1999);
         CHECK(w.matchOutcome().state == MatchState::Running);
@@ -391,7 +391,7 @@ TEST_CASE("T-SCN-7: time limit") {
         VictoryConfig v = threePoints(0, 1, std::nullopt);
         v.points.pop_back();
         v.timeLimitTicks = 2000;
-        World w({.seed = 1, .victory = &v});
+        World w({.seed = 1, .victory = &v, .formations = &testFormations()});
         farSoldiers(w);
         w.stepN(1999);
         CHECK(w.matchOutcome().state == MatchState::Running);
@@ -403,7 +403,7 @@ TEST_CASE("T-SCN-7: time limit") {
 
 TEST_CASE("T-SCN-8: frozen after the end; hash; replay") {
     const VictoryConfig v = threePoints(0, 0, 1);
-    World w({.seed = 1, .victory = &v});
+    World w({.seed = 1, .victory = &v, .formations = &testFormations()});
     farSoldiers(w);
     spawn(w, 1, {300, 100}); // B on its own point: keeps pushing a full meter (no change)
     w.stepN(12000);
@@ -437,7 +437,8 @@ TEST_CASE("T-SCN-8: frozen after the end; hash; replay") {
     CHECK(w.matchOutcome().endTick == outcome.endTick);
 
     // The meter alone changes the hash.
-    World a({.seed = 1, .victory = &v}), b({.seed = 1, .victory = &v});
+    World a({.seed = 1, .victory = &v, .formations = &testFormations()}),
+        b({.seed = 1, .victory = &v, .formations = &testFormations()});
     farSoldiers(a);
     farSoldiers(b);
     a.stepN(5);
@@ -448,7 +449,7 @@ TEST_CASE("T-SCN-8: frozen after the end; hash; replay") {
 
     // Same commands, same hash; a victory config changes the hash, its absence keeps the old one.
     const auto run = [&](const VictoryConfig* cfg) {
-        World r({.seed = 7, .victory = cfg});
+        World r({.seed = 7, .victory = cfg, .formations = &testFormations()});
         farSoldiers(r);
         spawn(r, 0, {200, 100});
         r.stepN(1500);
@@ -456,7 +457,7 @@ TEST_CASE("T-SCN-8: frozen after the end; hash; replay") {
     };
     CHECK(run(&v) == run(&v));
     CHECK(run(&v) != run(nullptr));
-    World sandbox({.seed = 1});
+    World sandbox({.seed = 1, .formations = &testFormations()});
     CHECK(sandbox.pointStatus().empty());
     CHECK(sandbox.victory() == nullptr);
     CHECK(sandbox.ticksRemaining() == 0);

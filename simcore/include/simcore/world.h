@@ -92,7 +92,7 @@ struct Squad {
     Formation formation = Formation::Wedge;
     // Slot order (#420): the order in which members take formation slots 1, 2, ... (leader, dead and men
     // inside skipped). Empty = `members` order. A move order that turns the formation by more than
-    // WorldConfig::formationReslotCos sets it to the nearest-man assignment for the new heading (and snaps
+    // the formation row's reslot_deg sets it to the nearest-man assignment for the new heading (and snaps
     // `heading` to it); it holds until the next such order. Always empty or a permutation of `members`.
     std::vector<std::uint32_t> slotOrder;
     // Suppression (#85, combat.md 4.4). A broken squad does not fire and runs at full speed; it rallies
@@ -542,27 +542,12 @@ struct WorldConfig {
     const std::vector<MapTree>* trees = nullptr;
     Scalar soldierSpeed = Scalar(1.6); // metres per second, steady walk/jog
     Scalar arriveRadius = Scalar(0.25);
-    // Formations (#9). TEST / DATA-LESS FALLBACK, see #469: a World whose data has a formations table
-    // (formations.csv, #104: every loadDataDirectory() run) reads that table and ignores these ten fields.
-    // They apply only to tables built by hand without one and to worlds with no data (unit tests, the
-    // movement benchmark). Spacing in metres.
-    Scalar lineSpacing = Scalar(5);          // between neighbours abreast
-    Scalar wedgeSpacingSide = Scalar(5);     // per rank, to each side
-    Scalar wedgeSpacingBack = Scalar(5);     // per rank, behind the leader
-    Scalar columnSpacing = Scalar(4);        // between files
-    Scalar formationLeadSeconds = Scalar(2); // slots are placed where the leader will be this far ahead
-    Scalar catchUpDistance = Scalar(2);      // further behind the slot than this: hurry
-    Scalar catchUpSpeedFactor = Scalar(1.25);
-    Scalar slowDownSpeedFactor = Scalar(0.75); // ahead of the slot: ease off
-    // How fast a moving formation's heading may turn, radians per second (#411): 90 deg/s, so a path's
-    // corner turns the wedge over a second or so instead of swinging every slot in one tick. Fallback
-    // (#469), as above: the data's turn_rate_deg_s replaces it.
-    Scalar formationTurnRate = Scalar(1.5708);
-    // A move order whose direction (leader to target) is more than this far from the squad's heading
-    // re-assigns follower slots by nearest man and turns the formation to it at once (#420), as the cosine
-    // of the angle. 60 deg (lead ruling; 0/45/60/90 measured in the #420 PR). Fallback (#469), as above:
-    // the data's reslot_deg replaces it.
-    Scalar formationReslotCos = Scalar(0.5);
+    // Formations (#9, #104): spacing, pacing, turn rate and re-slot angle come from a FormationTable
+    // (formations.csv). A World whose data has `formations` reads it; this pointer, when set, replaces it
+    // (a test's variant table, or the table of a data-less run such as the movement benchmark). Not owned:
+    // must outlive the World. With neither, worldConfigError() refuses the config: there are no
+    // formation numbers in simcore.
+    const FormationTable* formations = nullptr;
     // Vehicles (#13): units whose mobility is wheeled or tracked (UnitDef::drives()) use the kinematic mover
     // in vehicle.h with their chassis row of data/mobility.csv (DataTables::chassis, #97) and a top speed of
     // their own speed_offroad_kmh (the mover has no terrain speeds yet).
@@ -597,17 +582,13 @@ struct WorldConfig {
 // 1, 2, ... in member order; Line and Wedge alternate right, left, further right, ...
 // `row` is the formation's own row (FormationTable::row(formation)).
 Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow& row);
-// The same from WorldConfig's fallback numbers (#469).
-Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& config);
-// WorldConfig's fallback formation numbers as a table (degrees left 0: the World takes the fallback turn
-// rate and re-slot cosine from the config directly).
-FormationTable fallbackFormations(const WorldConfig& config);
 
 // #96: why a World cannot be built from `config`, or "" if it can. Refused:
 // - vehicleArriveRadius is not finite or not > 0 (a vehicle could never arrive);
 // - backoffM is not finite or not > 0 (a back-off leg could never end);
 // - cornerWindowM is not finite or not > 0 (no chord to measure a bend over);
 // - standingSpeed is not finite or is negative;
+// - no formation table: neither WorldConfig::formations nor config.data->formations (#469);
 // - a unit row of config.data has a size outside 0..kMaxSquadSize;
 // - a unit row that drives (UnitDef::drives()) has a speed_offroad_kmh that is not finite or is negative
 //   (its top speed), or its mobility's chassis (DataTables::chassis, #97) fails chassisValid(): every
@@ -1374,8 +1355,8 @@ class World {
     // themselves): a unit's listed spot range and stationary posture, 0 = not listed. Both empty when no
     // unit is listed.
     std::vector<Scalar> opticsEye_, opticsStill_;
-    // Formations (#104), resolved once and not hashed: the data's table (hashed through contentHash), else
-    // WorldConfig's fallback (#469). By formationIndex(): the largest turn of the heading in one tick,
+    // Formations (#104), resolved once and not hashed: WorldConfig::formations, else the data's table (hashed
+    // through contentHash) (#469). By formationIndex(): the largest turn of the heading in one tick,
     // radians, and the cosine of the re-slot angle.
     FormationTable formations_;
     std::array<Scalar, kFormationCount> formationTurnStep_{}, formationReslotCos_{};
