@@ -53,6 +53,8 @@ public:
 	void DebugBurst(float Now);
 	// "N tracers, M flashes, ..." for the -ContentionSeconds summary line.
 	FString Summary() const;
+	// Live particles now (the `Contention.FrameWindow` measurement, #819).
+	int32 LiveParticles() const { return Particles.Num(); }
 
 private:
 	enum class EKind : uint8 { Puff, Glow, Flash, Streak };
@@ -76,6 +78,7 @@ private:
 		float MinPx = 0.f;   // never smaller on screen (7.1)
 		float Read = 0.f;    // 0..1: how much of the distance ReadScale its size takes (#341)
 		uint32 Effect = 0;   // budget record, 0 = none
+		bool bLinger = false; // smoke left hanging after a blast or along a streak (#819): outside the pools, capped by LingerCap
 		EKind Kind = EKind::Puff;
 		uint8 Cell = 0; // puff atlas cell 0..3
 	};
@@ -91,6 +94,7 @@ private:
 		float WidthCm = 4.f;
 		FLinearColor Colour = FLinearColor::White;
 		bool bStatic = false; // the whole From-To segment at once (unseen streak)
+		bool bMotor = false;  // a rocket or missile (#819): a glowing motor rides the head while it flies
 		uint32 Effect = 0;
 		// A guided missile in flight (#388): To follows the target every frame until the sim resolves the missile
 		// (bResolved), and a smoke trail is laid behind the head (TrailA: the fraction of the flight trailed so far).
@@ -168,6 +172,11 @@ private:
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// #819: a rocket's or missile's launch: a flash and a dust cone thrown out behind the launcher, then a cloud that hangs.
+	void Backblast(const FVector& At, const FVector& Dir, float Time, uint32 Seed);
+	// #819: smoke left hanging at At from Time, drifting with the cosmetic breeze; false once LingerCap puffs are live.
+	bool Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1, const FLinearColor& Colour, float Alpha,
+		float RiseCmps, float Read, FRandomStream& R);
 	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	// Guided missiles (#388). The Shot is the launch (PresentStep makes the flying missile, timed by the sim's own impact
 	// tick); the sim's Hit, CoverHit or MissileLost on that tick ends it (EndMissile, from PresentStep), and one that
@@ -230,4 +239,6 @@ private:
 	int32 NumBounces = 0, NumPenetrations = 0, NumBrewUps = 0;
 	// Missiles (#388): launched, struck (Hit or CoverHit), lost (MissileLost) and missed (vanished with no event).
 	int32 NumMissilesLaunched = 0, NumMissilesStruck = 0, NumMissilesLost = 0, NumMissilesMissed = 0;
+	// #819: lingering smoke puffs live (counted each frame) and their peak; fireballs drawn.
+	int32 LingerLive = 0, PeakLinger = 0, NumFireballs = 0;
 };
