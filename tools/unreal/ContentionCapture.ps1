@@ -38,7 +38,7 @@
 #   -LightPreset overcast|lowsun   applies the #705 light rig (Contention.LightRig) at game second 1.0, on any level that has a sun,
 #                                  sky light, height fog and an unbound post-process volume (tools/unreal/scene_light.py adds them to a map)
 #   -ExposureEv <ev100>            fixes the exposure (Contention.ExposureLock) at 1.2 s; after a preset it overrides the preset's own EV
-#   -Scalability 0..4              sg.* quality groups low..epic (r.ScreenPercentage is left alone); camera.json records sg.ShadowQuality as the level
+#   -Scalability 0..4              sg.* quality groups low, medium, high, epic, cinematic (r.ScreenPercentage is left alone); camera.json records sg.ShadowQuality as the level
 #   -MatchCamera <camera.json>     freezes the eye at a solved match camera (Contention.CameraMatch file) at 1.4 s
 #   -WriteCamera                   writes <Out>\camera.json 0.3 s before the first shot: transform, FOV, size, screen percentage, scalability,
 #                                  EV100 and light preset of the frame the shot takes
@@ -182,7 +182,7 @@ function Invoke-ContentionCapture {
         if ($MaxFps -gt 0) { $execCmds += "t.MaxFPS $MaxFps" }
     }
     if ($Scalability -ge 0) {
-        # The ten quality groups (0 low .. 4 epic).
+        # The ten quality groups (0 low .. 3 epic, 4 cinematic).
         foreach ($group in @("ViewDistance", "AntiAliasing", "Shadow", "GlobalIllumination", "Reflection", "PostProcess", "Texture", "Effects", "Foliage", "Shading")) {
             $execCmds += "sg.${group}Quality $Scalability"
         }
@@ -194,30 +194,45 @@ function Invoke-ContentionCapture {
 
     New-Item -ItemType Directory -Force $Out | Out-Null
     $stillDir = Join-Path $repo "Saved\Screenshots\WindowsEditor"
+    # The game saves sg.* changes made from the console into its user settings when it exits, so a -Scalability run would
+    # leave every later run, game and playtest of this checkout at that level (#721: a cinematic run made the next runs
+    # cinematic). The file is kept and put back after such a run; with no file before, the one the run wrote is removed.
+    $userSettings = Join-Path $repo "Saved\Config\WindowsEditor\GameUserSettings.ini"
+    $savedSettings = $null
+    if ($Scalability -ge 0 -and (Test-Path $userSettings)) { $savedSettings = [System.IO.File]::ReadAllBytes($userSettings) }
     $start = Get-Date
-    # A process created by a BelowNormal parent is BelowNormal from its first instruction (CreateProcess hands down
-    # the Idle and BelowNormal classes), so this shell drops to it for the launch: nothing the game starts early can
-    # run at normal priority. Setting the class after the start would leave that window open.
-    $self = [System.Diagnostics.Process]::GetCurrentProcess()
-    $ownPriority = $self.PriorityClass
+    # The restore is in a finally, so a throw between the launch and the game's exit still puts the file back (if the game is
+    # still running then, its own save on exit comes later and wins; the next -Scalability run restores from that).
     try {
-        if (-not $OnScreen) { $self.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
-        $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
-    } finally {
-        $self.PriorityClass = $ownPriority
-    }
-    $priority = "unknown"
-    try { $priority = $game.PriorityClass } catch { }  # reported on the summary line, so a wrong class shows
-    # Wait for the game itself only (-Wait would also wait for helper processes it leaves running), sampling its memory:
-    # the counters cannot be read once it has exited.
-    $peak = 0L
-    $cpu = 0.0
-    while (-not $game.WaitForExit(1000)) {
+        # A process created by a BelowNormal parent is BelowNormal from its first instruction (CreateProcess hands down
+        # the Idle and BelowNormal classes), so this shell drops to it for the launch: nothing the game starts early can
+        # run at normal priority. Setting the class after the start would leave that window open.
+        $self = [System.Diagnostics.Process]::GetCurrentProcess()
+        $ownPriority = $self.PriorityClass
         try {
-            $game.Refresh()
-            $peak = [math]::Max($peak, $game.PeakWorkingSet64)
-            $cpu = $game.TotalProcessorTime.TotalSeconds
-        } catch { }  # exited between the wait and the read
+            if (-not $OnScreen) { $self.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
+            $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
+        } finally {
+            $self.PriorityClass = $ownPriority
+        }
+        $priority = "unknown"
+        try { $priority = $game.PriorityClass } catch { }  # reported on the summary line, so a wrong class shows
+        # Wait for the game itself only (-Wait would also wait for helper processes it leaves running), sampling its memory:
+        # the counters cannot be read once it has exited.
+        $peak = 0L
+        $cpu = 0.0
+        while (-not $game.WaitForExit(1000)) {
+            try {
+                $game.Refresh()
+                $peak = [math]::Max($peak, $game.PeakWorkingSet64)
+                $cpu = $game.TotalProcessorTime.TotalSeconds
+            } catch { }  # exited between the wait and the read
+        }
+    } finally {
+        if ($Scalability -ge 0) {
+            if ($null -ne $savedSettings) { [System.IO.File]::WriteAllBytes($userSettings, $savedSettings) }
+            elseif (Test-Path $userSettings) { Remove-Item $userSettings }
+        }
     }
     $wall = ((Get-Date) - $start).TotalSeconds
 
