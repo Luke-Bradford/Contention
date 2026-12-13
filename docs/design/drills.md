@@ -59,7 +59,11 @@ drill off); when present every key above is required; `fresh_s`, `threat_s`, `ma
 ≤ 30 (inside the grenade's `throw_range_m`, §5); `offset_m` 0–20; `wounded_share` 0–1; `crawl_mps` and `drag_mps`
 > 0 and ≤ 2; `crawl_radius_cells` 0–4, `drag_radius_cells` 0–8 (integers); `drag_reach_m` 0–50; `min_fighters`
 integer 1–8. Schema cannot compare `far_m` with `ahead_m`; the loader refuses `far_m ≤ ahead_m` (a config error,
-like other cross-key checks), and a `role:lead` validator check may follow (§12).
+like other cross-key checks), and a `role:lead` validator check may follow (§12). Until #836 lands nothing
+checks it: `validate.py` would accept a bad pair (the shipped 12 < 24 is fine), and the sim does not read the block.
+
+`crawl_radius_cells` (§6, the wounded man's own search) and `take_cover.under_fire_radius_cells` (§3's dive, #823)
+are independent: neither reads the other.
 
 The block ships with this page and is **inert** until the sim issues of §12 read it: the combat-rules loader ignores
 unknown top-level keys and the data hash is built from the parsed tables, so no reference hash moves with this
@@ -211,7 +215,8 @@ rule B: stored). Sim state per squad, hashed.
 the living member nearest P, ties lower index; `smokeCharges −= 1`; `smokeReadyTick = tick + cooldown`; one cloud
 at cell(P), `startTick = tick + delay`) at
 
-`P = A + normalise(Q − A) × screen.offset_m`, clamped into the map like an impact point. If `|Q − A|` < 0.5 m
+`P = A + (Q − A) × (screen.offset_m / length(Q − A))`, with `length` = `simcore::length` (`types.h`: `std::sqrt`
+of the squared length, correctly rounded under IEEE 754, no trig or other libm call), clamped into the map like an impact point. If `|Q − A|` < 0.5 m
 (the enemy stands on the route ahead) nothing is thrown: no direction to screen, and no division by zero.
 
 The event is `SmokeLaunched` with a new field `drill = true` (false for an ordered `Smoke` and the vehicle reflex).
@@ -245,7 +250,8 @@ new contact): the men go to ground and the smoke is already on its way, the "con
 ## 6. Casualties: wounded, crawl, drag (sim follow-up S-CASUALTY)
 **Wounded or killed.** In the apply step (`combat.md` §5 step 6), for each soldier who died this tick (`deaths_`,
 ascending) whose class is `suppressible` (infantry, engineers), who is not aboard a carrier and not inside a
-building: one draw `u = rng.uniform()`; **wounded** if `u < wounded_share`, else killed. Nobody else draws (so the
+building: one draw `u = rng_.unit()` (the World's `simcore::Rng`, the stream every other sim draw uses; deaths in
+ascending soldier index, the stable order of ADR-0003); **wounded** if `u < wounded_share`, else killed. Nobody else draws (so the
 stream depends only on which suppressible men fell). The draw comes after the hp step and before casualty points.
 A wounded man is dead for every rule outside this section: hp 0, `soldierAlive` false, `Kill` as built, no cover
 cell, not a target, not spotted, not counted by squads, victory or the AI; his casualty points go out as built.
@@ -329,7 +335,9 @@ own. (The campaign could later count dragged wounded as recovered, `campaign-bat
 - **Per squad:** `lastShotAt` (Tick, never), `reactUntil` (Tick), `contactPoint` (`Vec2`), `contactTick` (Tick),
   `hasContact`, `boundPhase` (uint8: 0 None, 1 A, 2 B), `boundTick` (Tick), `boundFrom` (`Vec2`), `screenMoves`
   (bool). **Per soldier:** `wounded` (bool), `dragging` (soldier index or none; the wounded man's `draggedBy` is
-  derived). All in `World::stateHash()` and the snapshot round trip.
+  not stored: it is rebuilt from `dragging` on load, so it is neither hashed nor saved). All stored fields are in
+  `World::stateHash()` and the snapshot round trip; `Vec2` fields hash as their `x` then `y` `Scalar`s, the way
+  soldier positions already do, `Tick` fields as integers.
 - **Events** (output only, not hashed, never read by the sim): `ContactReact` (`squad`, `at`), `Wounded`
   (`target`), `DragStarted` / `DragEnded` (`shooter` = dragger, `target` = wounded), and `SmokeLaunched` gains
   `drill` (bool).
