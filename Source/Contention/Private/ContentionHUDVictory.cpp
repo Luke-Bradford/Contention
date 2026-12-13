@@ -329,6 +329,7 @@ void AContentionHUD::TakeToastNews(UContentionSimSubsystem& Sim, float Now)
 		case ENews::SquadLost: PushToast(LostText(Squad), Red, Now, N.Where); break;
 		case ENews::EnemySpotted: PushToast(EnemySpottedText(Word), Yellow, Now, N.Where); break;
 		case ENews::EnemyDestroyed: PushToast(EnemyDestroyedText(Word), OwnColour, Now, N.Where); break;
+		case ENews::Shellfire: PushToast(ShellfireText(Squad), Yellow, Now, N.Where); break;
 		}
 	}
 }

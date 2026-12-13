@@ -10,6 +10,7 @@
 #include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
 #include "ContentionSelection.h"
+#include "ContentionFireMission.h"
 #include "ContentionSmoke.h"
 #include "ContentionSimSubsystem.h"
 #include "Engine/LocalPlayer.h"
@@ -164,6 +165,7 @@ void AContentionPlayerController::BuildInput()
 	FallBackAction = MakeAction(this, TEXT("FallBack"));
 	BreachAction = MakeAction(this, TEXT("Breach"));
 	SmokeAction = MakeAction(this, TEXT("Smoke"));
+	FireMissionAction = MakeAction(this, TEXT("FireMission"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
@@ -180,6 +182,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, FallBackAction, Config->FallBackKeys);
 	MapKeys(Mapping, BreachAction, Config->BreachKeys);
 	MapKeys(Mapping, SmokeAction, Config->SmokeKeys);
+	MapKeys(Mapping, FireMissionAction, Config->FireMissionKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
@@ -220,6 +223,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(FallBackAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFallBack);
 	Input->BindAction(BreachAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnBreach);
 	Input->BindAction(SmokeAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnSmoke);
+	Input->BindAction(FireMissionAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireMission);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 	Input->BindAction(JumpToToastAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnJumpToToast);
@@ -246,6 +250,11 @@ FString AContentionPlayerController::GetCursorText() const
 		return TEXT("ENGAGE (last seen)");
 	case EEngageHover::None:
 		break;
+	}
+	if (bFireMissionArmed)
+	{
+		// indirect-fire.md 9: FIRE MISSION in range, OUT OF RANGE outside (a hint: the sim decides); nothing off the ground.
+		return FireMissionCursorText;
 	}
 	if (bSmokeArmed)
 	{
@@ -304,6 +313,12 @@ void AContentionPlayerController::Cancel()
 	{
 		bSmokeArmed = false;
 		UE_LOG(LogContention, Display, TEXT("Orders: smoke disarmed"));
+		return;
+	}
+	if (bFireMissionArmed)
+	{
+		bFireMissionArmed = false;
+		UE_LOG(LogContention, Display, TEXT("Orders: fire mission disarmed"));
 		return;
 	}
 	if (bBreachArmed)
@@ -404,6 +419,11 @@ void AContentionPlayerController::ClickAt(FVector2D Pixel, bool bAdd)
 			OrderSmokeAt(Pixel); // the armed Smoke takes the click
 			return;
 		}
+		if (bFireMissionArmed)
+		{
+			OrderFireMissionAt(Pixel); // the armed fire mission takes the click
+			return;
+		}
 		if (bBreachArmed)
 		{
 			OrderBreachAt(Pixel, bAdd); // the armed Breach takes the click; Shift makes it fast
@@ -488,24 +508,31 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 	{
 		bSmokeArmed = false; // any other button press ends an armed Smoke (B pressed again toggles it below)
 	}
+	if (Button != ContentionHud::EOrderButton::FireMission)
+	{
+		bFireMissionArmed = false; // the same for a fire mission (T pressed again toggles it below)
+	}
 	switch (Button)
 	{
 	case ContentionHud::EOrderButton::Move:
 		// A move needs a point: the button arms the pace for the next right click on ground (hud.md 6.1).
 		bFaceArmed = false; // one armed order at a time (#123)
 		bSmokeArmed = false;
+		bFireMissionArmed = false;
 		ArmedPace = ContentionHud::EPace::Normal;
 		UE_LOG(LogContention, Display, TEXT("Orders: move armed"));
 		break;
 	case ContentionHud::EOrderButton::Fast:
 		bFaceArmed = false;
 		bSmokeArmed = false;
+		bFireMissionArmed = false;
 		ArmedPace = ContentionHud::EPace::Fast;
 		UE_LOG(LogContention, Display, TEXT("Orders: fast move armed"));
 		break;
 	case ContentionHud::EOrderButton::Careful:
 		bFaceArmed = false;
 		bSmokeArmed = false;
+		bFireMissionArmed = false;
 		ArmedPace = ContentionHud::EPace::Careful;
 		UE_LOG(LogContention, Display, TEXT("Orders: careful move armed"));
 		break;
@@ -527,6 +554,7 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		{
 			bBreachArmed = false;
 			bSmokeArmed = false;
+			bFireMissionArmed = false;
 			ArmedPace.Reset();
 			bFaceArmed = true;
 			UE_LOG(LogContention, Display, TEXT("Orders: face armed"));
@@ -537,6 +565,9 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		break;
 	case ContentionHud::EOrderButton::Smoke:
 		ToggleSmoke();
+		break;
+	case ContentionHud::EOrderButton::FireMission:
+		ToggleFireMission();
 		break;
 	default:
 		break;
@@ -659,6 +690,8 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 	BreachHover.Reset();
 	SmokeHover.Reset();
 	SmokeCursorText.Reset();
+	FireMissionHover.Reset();
+	FireMissionCursorText.Reset();
 	EnterHover.Reset();
 	EngageHover = EEngageHover::None;
 	EMouseCursor::Type Cursor = EMouseCursor::Default;
@@ -690,6 +723,19 @@ void AContentionPlayerController::UpdateHoverAndCursor()
 					ContentionSmoke::CursorFor(*GetSim()->GetSim(), *GetSim()->GetData(), Selection, simcore::Vec2{M.X, M.Y}));
 			}
 			Cursor = SmokeHover.IsSet() ? EMouseCursor::Crosshairs : EMouseCursor::SlashedCircle;
+		}
+		else if (Hit.Kind == FContentionHudHit::EKind::None && bFireMissionArmed)
+		{
+			// An armed fire mission takes the left click wherever it lands: a reticle, white in range, red OUT OF RANGE.
+			FVector Ground;
+			if (PixelToGround(Pixel, Ground) && GetSim()->GetData())
+			{
+				const FVector2f M = ContentionCoords::ToSim(Ground);
+				FireMissionHover = M;
+				FireMissionCursorText = ContentionFireMission::CursorText(ContentionFireMission::CursorFor(
+					*GetSim()->GetSim(), *GetSim()->GetData(), Selection, simcore::Vec2{M.X, M.Y}));
+			}
+			Cursor = FireMissionHover.IsSet() ? EMouseCursor::Crosshairs : EMouseCursor::SlashedCircle;
 		}
 		else if (Hit.Kind == FContentionHudHit::EKind::None && bBreachArmed)
 		{
@@ -782,6 +828,7 @@ void AContentionPlayerController::SetSelection(TArray<uint32> Squads)
 		bBreachArmed = false;
 		bFaceArmed = false;
 		bSmokeArmed = false;
+		bFireMissionArmed = false;
 		UE_LOG(LogContention, Display, TEXT("Selection: squads %s"), *SquadList(Selection));
 	}
 	if (const UContentionSimSubsystem* Sim = GetSim())
@@ -837,6 +884,12 @@ void AContentionPlayerController::OnSelectPressed(const FInputActionValue&)
 	{
 		// The armed Smoke takes this click (combat.md 6.8), so the release selects nothing. A click on no ground leaves it armed.
 		OrderSmokeAt(PressPixel);
+		bPressed = false;
+	}
+	else if (bPressed && bFireMissionArmed)
+	{
+		// The armed fire mission takes this click (indirect-fire.md 9), so the release selects nothing.
+		OrderFireMissionAt(PressPixel);
 		bPressed = false;
 	}
 	else if (bPressed && bFaceArmed)
@@ -920,6 +973,12 @@ void AContentionPlayerController::OnMove(const FInputActionValue&)
 	{
 		bSmokeArmed = false; // combat.md 6.8: a right click cancels the armed Smoke; it is not a move order
 		UE_LOG(LogContention, Display, TEXT("Orders: smoke disarmed"));
+		return;
+	}
+	if (bFireMissionArmed)
+	{
+		bFireMissionArmed = false; // indirect-fire.md 9: a right click cancels the armed fire mission
+		UE_LOG(LogContention, Display, TEXT("Orders: fire mission disarmed"));
 		return;
 	}
 	float X = 0.f;
@@ -1588,6 +1647,7 @@ void AContentionPlayerController::ToggleBreach()
 	ArmedPace.Reset();
 	bFaceArmed = false;
 	bSmokeArmed = false;
+	bFireMissionArmed = false;
 	bBreachArmed = true;
 	UE_LOG(LogContention, Display, TEXT("Orders: breach armed"));
 }
@@ -1718,6 +1778,7 @@ void AContentionPlayerController::DisarmAll()
 	bFaceArmed = false;
 	bBreachArmed = false;
 	bSmokeArmed = false;
+	bFireMissionArmed = false;
 }
 
 void AContentionPlayerController::ToggleSmoke()
@@ -1794,6 +1855,89 @@ bool AContentionPlayerController::OrderSmoke(FVector2f TargetMetres)
 	}
 	bSmokeArmed = false;
 	UE_LOG(LogContention, Display, TEXT("Orders: squads %s smoke (%.1f, %.1f) m on tick %u"), *SquadList(Sent), TargetMetres.X,
+		TargetMetres.Y, RunsOn);
+	return true;
+}
+
+void AContentionPlayerController::OnFireMission(const FInputActionValue&)
+{
+	ToggleFireMission();
+}
+
+void AContentionPlayerController::ToggleFireMission()
+{
+	const UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || Sim->IsMatchOver())
+	{
+		return;
+	}
+	if (bFireMissionArmed)
+	{
+		bFireMissionArmed = false;
+		UE_LOG(LogContention, Display, TEXT("Orders: fire mission disarmed"));
+		return;
+	}
+	SetSelection(Selection);
+	if (!ContentionFireMission::ShowsButton(*Sim->GetSim(), Selection))
+	{
+		UE_LOG(LogContention, Display, TEXT("Orders: a fire mission needs a mortar or gun squad selected"));
+		return;
+	}
+	DisarmAll();
+	bFireMissionArmed = true;
+	UE_LOG(LogContention, Display, TEXT("Orders: fire mission armed"));
+}
+
+bool AContentionPlayerController::OrderFireMissionAt(FVector2D Pixel)
+{
+	FVector Ground;
+	if (!PixelToGround(Pixel, Ground))
+	{
+		return false;
+	}
+	return OrderFireMission(ContentionCoords::ToSim(Ground));
+}
+
+bool AContentionPlayerController::OrderFireMission(FVector2f TargetMetres)
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	if (!FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
+		|| FMath::Abs(TargetMetres.X) > BoundsHalfExtentMetres || FMath::Abs(TargetMetres.Y) > BoundsHalfExtentMetres)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: (%.1f, %.1f) m is outside the map (+-%.0f m); no fire mission"), TargetMetres.X,
+			TargetMetres.Y, BoundsHalfExtentMetres);
+		return false;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	TArray<uint32> Sent;
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		if (!ContentionFireMission::MakeOrder(World, Q, simcore::Vec2{TargetMetres.X, TargetMetres.Y}, Cmd))
+		{
+			continue; // not an indirect squad: it ignores the click
+		}
+		if (const simcore::Tick On = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks); On != 0) // 0: the sim took none
+		{
+			RunsOn = On;
+			Sent.Add(Q);
+		}
+	}
+	if (Sent.IsEmpty())
+	{
+		UE_LOG(LogContention, Display, TEXT("Orders: no selected squad could take a fire mission; still armed"));
+		return false;
+	}
+	bFireMissionArmed = false;
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s fire mission (%.1f, %.1f) m on tick %u"), *SquadList(Sent), TargetMetres.X,
 		TargetMetres.Y, RunsOn);
 	return true;
 }
@@ -2160,6 +2304,25 @@ FAutoConsoleCommandWithWorld BreachArmCommand(TEXT("Contention.BreachArm"),
 		if (AContentionPlayerController* PC = FindController(World))
 		{
 			PC->ToggleBreach();
+		}
+	}));
+
+FAutoConsoleCommandWithWorld FireMissionArmCommand(TEXT("Contention.FireMissionArm"),
+	TEXT("Contention.FireMissionArm: what the T key does: arm (or disarm) a fire mission for the next left click."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World) {
+		if (AContentionPlayerController* PC = FindController(World))
+		{
+			PC->ToggleFireMission();
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs FireMissionCommand(TEXT("Contention.FireMission"),
+	TEXT("Contention.FireMission <x> <y>: the selected indirect squads fire a mission at this sim point (metres), as an armed left click."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		if (PC && Args.Num() >= 2)
+		{
+			PC->OrderFireMission(FVector2f(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])));
 		}
 	}));
 

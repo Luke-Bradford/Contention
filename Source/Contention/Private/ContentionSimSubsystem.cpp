@@ -584,8 +584,8 @@ void UContentionSimSubsystem::TakeToastNews(simcore::PlayerId Local, simcore::Ti
 		TConstArrayView<simcore::CombatEvent>(Sim->events().data(), static_cast<int32>(Sim->events().size())), Stepped, Rules,
 		StepNews);
 	static const TCHAR* const KindNames[] = {TEXT("under fire"), TEXT("broken"), TEXT("rallied"), TEXT("squad lost"),
-		TEXT("enemy vehicle spotted"), TEXT("enemy squad destroyed")};
-	static_assert(UE_ARRAY_COUNT(KindNames) == static_cast<int32>(ContentionToasts::ENews::EnemyDestroyed) + 1);
+		TEXT("enemy vehicle spotted"), TEXT("enemy squad destroyed"), TEXT("shellfire")};
+	static_assert(UE_ARRAY_COUNT(KindNames) == static_cast<int32>(ContentionToasts::ENews::Shellfire) + 1);
 	for (const ContentionToasts::FNews& N : StepNews)
 	{
 		// One line per piece of news, so a run's log says what the feed showed (#140).

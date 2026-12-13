@@ -42,6 +42,9 @@ public:
 	// Arm smoke (combat.md 6.8, #197): then a left click on ground throws it (a grenade, a vehicle's salvo, or a mortar's
 	// smoke mission); required. Esc disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> SmokeKeys;
+	// Arm a fire mission (indirect-fire.md 9, #188): then a left click on ground sends FireMission to each selected
+	// indirect squad; required. Esc or a right click disarms.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireMissionKeys;
 	// Fire control (orders.md 2, 4, #122): Z fire at will, C return fire, G hold fire for every selected squad; required.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireAtWillKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ReturnFireKeys;

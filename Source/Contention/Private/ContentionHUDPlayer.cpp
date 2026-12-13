@@ -20,6 +20,7 @@
 #include "ContentionOrderSettings.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionFireMission.h"
 #include "ContentionSmoke.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -341,7 +342,12 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		}
 		V.SmokeSource = S.smokeSource;
 		V.SmokeCharges = S.smokeCharges;
-		if (S.missionActive && S.missionShell == simcore::Shell::Smoke && S.leader != simcore::kNoSoldier)
+		if (ContentionFireMission::IsIndirectSquad(World, Q) && !(S.missionActive && S.missionShell == simcore::Shell::Smoke))
+		{
+			// indirect-fire.md 9: Setting up / Ranging k/n / Firing N left / Firing blind N left / Holding.
+			V.MissionText = ContentionFireMission::MissionLabel(ContentionFireMission::LabelInput(World, Q));
+		}
+		else if (S.missionActive && S.missionShell == simcore::Shell::Smoke && S.leader != simcore::kNoSoldier)
 		{
 			const simcore::HeWeaponRule* He = World.heRule(World.soldierWeapon(S.leader));
 			V.MissionText = ContentionSmoke::MissionLabel(true, S.missionShell, S.hasRanging, S.rangedCount,
@@ -1376,7 +1382,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	}
 	else if (!Q.MissionText.IsEmpty())
 	{
-		DrawTextPx(Q.MissionText, Left, Y, HudSettings->TextPixels, White); // a mortar section's smoke mission (combat.md 6.8)
+		DrawTextPx(Q.MissionText, Left, Y, HudSettings->TextPixels, White); // a mortar section's mission (indirect-fire.md 9, combat.md 6.8)
 	}
 	// The right of the row: charges (engineers), then smoke left (any squad that carries it).
 	// Each part is drawn on its own, right to left, dimmed when its own count is zero.
@@ -1583,8 +1589,9 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 		SelectedIds.Add(Q->Index);
 	}
 	const bool bSmokeShown = SmokeSim && SmokeSim->GetSim() && ContentionSmoke::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
-	const TArray<FOrderButtonRect> Layout =
-		LayoutOrderBar(Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown);
+	const bool bFireMissionShown = SmokeSim && SmokeSim->GetSim() && ContentionFireMission::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
+	const TArray<FOrderButtonRect> Layout = LayoutOrderBar(
+		Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown, bFireMissionShown);
 	FBox2D BarRect(ForceInit);
 	for (const FOrderButtonRect& Placed : Layout)
 	{
@@ -1597,7 +1604,8 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 			|| (Armed.IsSet() && ((B == EOrderButton::Move && Armed.GetValue() == EPace::Normal)
 				|| (B == EOrderButton::Fast && Armed.GetValue() == EPace::Fast)
 				|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)))
-			|| (B == EOrderButton::Smoke && PC && PC->IsSmokeArmed());
+			|| (B == EOrderButton::Smoke && PC && PC->IsSmokeArmed())
+			|| (B == EOrderButton::FireMission && PC && PC->IsFireMissionArmed());
 		DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Rect.Max.X - Rect.Min.X, H);
 		FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
 		if (B == EOrderButton::FallBack)

@@ -48,6 +48,7 @@ CONTENTION_API FString RalliedText(const FString& Squad);       // "Rifle Squad 
 CONTENTION_API FString LostText(const FString& Squad);          // "Rifle Squad 2 lost" / "Ardent lost"
 CONTENTION_API FString EnemySpottedText(const FString& Word);   // "Enemy tank spotted"
 CONTENTION_API FString EnemyDestroyedText(const FString& Word); // "Enemy anti-tank team destroyed"
+CONTENTION_API FString ShellfireText(const FString& Squad);     // "Rifle Squad 2 under shellfire" (indirect-fire.md 9)
 
 enum class ENews : uint8
 {
@@ -57,6 +58,7 @@ enum class ENews : uint8
 	SquadLost,      // own squad: a Kill left it no living member
 	EnemySpotted,   // enemy vehicle: spotted for the first time or after the unspotted gap
 	EnemyDestroyed, // enemy squad: its last members killed while the local side saw them (hud.md 8.2's seen kill)
+	Shellfire,      // own squad: an indirect HE Impact within supp_radius_m of a member, the first or after the quiet gap (#188)
 };
 
 // One piece of news, found after the step that made it.
@@ -81,16 +83,18 @@ class CONTENTION_API FNewsTracker
 public:
 	void Reset();
 	// After World::step() and FFogMemory::AfterStep(), with that step's events (Tick = the tick just run). Appends the
-	// step's news to Out in this order: the events' news in event order (under fire, broken, rallied; then lost and
+	// step's news to Out in this order: shellfire (impact order), then the events' news in event order (under fire, broken, rallied; then lost and
 	// destroyed squads, ascending), then enemy vehicles spotted, ascending soldier.
 	void AfterStep(const simcore::World& World, simcore::PlayerId Local, const ContentionFog::FFogMemory& Fog,
 		TConstArrayView<simcore::CombatEvent> Events, uint32 Tick, const FNewsRules& Rules, TArray<FNews>& Out);
 
 private:
 	FQuietGapRule UnderFire;    // by squad
+	FQuietGapRule Shellfire;    // by squad: indirect impacts near a member, the same quiet gap as under fire
 	FQuietGapRule VehicleSeen;  // by soldier
 	TArray<bool> Reported;      // by squad: its lost / destroyed line has been made (once a battle)
 	TArray<int32> EmptiedBy;    // scratch, by squad: the last Kill in this step that may have emptied it, or INDEX_NONE
 	TArray<bool> SeenKill;      // scratch, by squad: a member killed in this step while the local side saw it
+	TArray<bool> Shelled;       // scratch, by squad: shellfire news made in this step (it replaces that squad's under fire)
 };
 } // namespace ContentionToasts
