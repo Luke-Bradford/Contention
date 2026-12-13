@@ -194,6 +194,40 @@ TEST_CASE("formation: followers behind their slot catch up, the leader keeps the
         CHECK(std::abs(w.soldierPosition(i).y - w.soldierPosition(0).y) <= row.paceBandM + 0.01f);
 }
 
+TEST_CASE("formation: the pace factor is continuous: hurry a band behind, 1 at the slot, ease a band ahead "
+          "(#105)") {
+    FormationRow row;
+    row.paceBandM = 2;
+    row.hurryFactor = 1.25f;
+    row.easeFactor = 0.75f;
+    CHECK(formationPaceFactor(row, 4.0f) == 1.25f);
+    CHECK(formationPaceFactor(row, 2.0f) == 1.25f);
+    CHECK(formationPaceFactor(row, 1.0f) == 1.125f);
+    CHECK(formationPaceFactor(row, 0.0f) == 1.0f);
+    CHECK(formationPaceFactor(row, -0.5f) == 0.9375f);
+    CHECK(formationPaceFactor(row, -2.0f) == 0.75f);
+    CHECK(formationPaceFactor(row, -5.0f) == 0.75f);
+    row.paceBandM = 0; // not loadable, but the function must not divide by it
+    CHECK(formationPaceFactor(row, 3.0f) == 1.0f);
+}
+
+TEST_CASE(
+    "formation: a straggler closes the last metres to its slot instead of stopping at the band edge (#105)") {
+    // A wedge follower sits 5 m behind the leader; a line order puts its slot abreast of him, so he starts
+    // about 5 m behind the slot and the squad marches straight north.
+    World w({.seed = 3, .formations = &testFormations()});
+    w.submit(spawn(0, {0, 0}, 2));
+    w.submit(move(1, 0, {0, 1000}, Formation::Line));
+    Scalar lowest = 100; // the smallest `behind` seen: a follower that overshot would go well below 0
+    for (std::uint64_t t = 0; t < std::uint64_t(20 / kTickSeconds); ++t) {
+        w.step();
+        lowest = std::min(lowest, w.soldierPosition(0).y - w.soldierPosition(1).y);
+    }
+    const Scalar behind = w.soldierPosition(0).y - w.soldierPosition(1).y;
+    CHECK(std::abs(behind) < 0.25f);
+    CHECK(lowest > -0.25f);
+}
+
 TEST_CASE("formation: when the leader dies, the lowest living member leads and the squad goes on") {
     // An always-hit rifle 30 m in front of a north-facing wedge: the leader at the point is the nearest
     // target, so it dies first.
