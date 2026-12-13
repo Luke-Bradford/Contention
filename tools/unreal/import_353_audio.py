@@ -3,7 +3,7 @@
 Run inside the editor under the shared editor lock:
   UnrealEditor-Cmd.exe <worktree>\\Contention.uproject -run=pythonscript -script="tools/unreal/import_353_audio.py <wav dir>" -unattended -nullrhi
 <wav dir> is the output of tools/unreal/audio_prep_353.py: <set>/[<layer>/single/]<name>.wav.
-Idempotent: assets are replaced, the same ids stay. Sets in data/audio.json `loop: true` get SoundWave.looping.
+Re-runnable: wavs are replaced under the same ids; an existing MS_<set> is kept (the builder cannot overwrite a saved one). Sets in data/audio.json `loop: true` get SoundWave.looping.
 """
 import json
 import os
@@ -14,7 +14,8 @@ import unreal
 ROOT = "/Game/Audio"
 WAV_DIR = sys.argv[1] if len(sys.argv) > 1 else None
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-CFG = json.load(open(os.path.join(REPO, "data", "audio.json")))
+with open(os.path.join(REPO, "data", "audio.json"), encoding="utf-8") as _f:
+    CFG = json.load(_f)
 LOOPS = {k for k, v in CFG["sets"].items() if v.get("loop")}
 
 
@@ -44,7 +45,10 @@ def import_waves(wav_dir):
 
 def set_loops(paths):
     for p in paths:
-        top = p.split(ROOT + "/")[1].split("/")[0]
+        head, sep, tail = p.partition(ROOT + "/")
+        if not sep:
+            continue  # not under /Game/Audio
+        top = tail.split("/")[0]
         w = unreal.load_asset(p)
         if isinstance(w, unreal.SoundWave):
             w.set_editor_property("looping", top in LOOPS)
@@ -57,25 +61,29 @@ if WAV_DIR:
 
 # ---- master limiter and MetaSounds -------------------------------------------------------------------------------------------
 
+FAILURES = []
+
+
 def log(msg):
     unreal.log(f"Audio build: {msg}")
 
 
+def get_or_create(tools, name, cls, factory):
+    path = f"{ROOT}/{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
+    return tools.create_asset(name, ROOT, cls, factory)
+
+
 def make_limiter():
     """/Game/Audio/SM_CombatMaster: a submix (parent: the master) with a limiter on its effect chain; every sound under
-    /Game/Audio is routed to it, so the sum of the voices cannot clip however many start at once."""
+    /Game/Audio is routed to it, so the sum of the voices cannot clip however many start at once. Safe to re-run: both
+    assets are reused and their settings always re-applied, so a half-built earlier run is repaired."""
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    if unreal.EditorAssetLibrary.does_asset_exist(ROOT + "/SM_CombatMaster"):
-        return unreal.load_asset(ROOT + "/SM_CombatMaster")
-    sub = tools.create_asset("SM_CombatMaster", ROOT, unreal.SoundSubmix, unreal.SoundSubmixFactory())
-    pkg = unreal.find_object(None, ROOT + "/SE_CombatLimiter") or unreal.load_asset(ROOT + "/SE_CombatLimiter") \
-        if unreal.EditorAssetLibrary.does_asset_exist(ROOT + "/SE_CombatLimiter") else None
-    if pkg is None:
-        factory = getattr(unreal, "SoundEffectSubmixPresetFactory", None)
-        pkg = tools.create_asset("SE_CombatLimiter", ROOT, unreal.SubmixEffectDynamicsProcessorPreset,
-                                 factory() if factory else None)
+    sub = get_or_create(tools, "SM_CombatMaster", unreal.SoundSubmix, unreal.SoundSubmixFactory())
+    factory = getattr(unreal, "SoundEffectSubmixPresetFactory", None)
+    pkg = get_or_create(tools, "SE_CombatLimiter", unreal.SubmixEffectDynamicsProcessorPreset, factory() if factory else None)
     s = pkg.get_editor_property("settings")
-    log("limiter settings: " + ", ".join(p for p in dir(s) if not p.startswith("_") and not callable(getattr(s, p))))
     s.set_editor_property("dynamics_processor_type", unreal.SubmixEffectDynamicsProcessorType.LIMITER)
     s.set_editor_property("threshold_db", -3.0)
     s.set_editor_property("attack_time_msec", 2.0)
@@ -85,7 +93,7 @@ def make_limiter():
     sub.set_editor_property("submix_effect_chain", [pkg])
     unreal.EditorAssetLibrary.save_loaded_asset(pkg)
     unreal.EditorAssetLibrary.save_loaded_asset(sub)
-    log("limiter submix created")
+    log("limiter submix ready")
     return sub
 
 
@@ -142,6 +150,8 @@ def build_metasound(set_name, layers):
     out = sub.create_source_builder("MS_" + set_name, unreal.MetaSoundOutputAudioFormat.MONO, True)
     b, on_play, on_finished, audio_out = out[0], out[1], out[2], out[3]
     chain = None
+    # One-shot MetaSounds end when On Finished fires: take it from the longest layer so no tail is cut.
+    longest = max(layers, key=lambda k: unreal.load_asset(layers[k]).get_editor_property("duration"))
     for layer, wave_path in layers.items():
         wave = unreal.load_asset(wave_path)
         wp = add_first(b, "wave")
@@ -161,7 +171,7 @@ def build_metasound(set_name, layers):
             b.connect_nodes(chain, pin(b, add, "in", "PrimaryOperand"))
             b.connect_nodes(g_out, pin(b, add, "in", "AdditionalOperands"))
             chain = pin(b, add, "out", "Out")
-        if layer == list(layers)[-1]:
+        if layer == longest:
             b.connect_nodes(pin(b, wp, "out", "On Finished"), on_finished)
     lpf = add_first(b, "lpf")
     cut = b.add_graph_input_node("LowpassHz", "Float", lit(sub.create_float_meta_sound_literal(20000.0)))[0]
@@ -169,8 +179,15 @@ def build_metasound(set_name, layers):
     b.connect_nodes(cut, pin(b, lpf, "in", "Cutoff Frequency"))
     b.connect_nodes(pin(b, lpf, "out", "Out"), audio_out[0])
     ed = unreal.get_editor_subsystem(unreal.MetaSoundEditorSubsystem)
+    target = f"{ROOT}/{set_name}/MS_{set_name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(target):
+        # The builder cannot overwrite a saved MetaSound: a re-run keeps it. To rebuild, delete the asset (revert/delete in
+        # Perforce) and run again.
+        log(f"MS_{set_name} exists: kept")
+        return unreal.load_asset(target)
     ms = lit(ed.build_to_asset(b, "Contention", "MS_" + set_name, ROOT + "/" + set_name))
-    unreal.EditorAssetLibrary.save_loaded_asset(ms)
+    if ms is None or not unreal.EditorAssetLibrary.save_loaded_asset(ms):
+        raise RuntimeError(f"MS_{set_name} was not built or saved")
     log(f"MS_{set_name} built -> {ms}")
     return ms
 
@@ -191,6 +208,7 @@ def build_all_metasounds():
             build_metasound(s, layers)
         except Exception as e:  # noqa: BLE001
             log(f"MS_{s} FAILED: {e}")
+            FAILURES.append(s)
 
 
 if WAV_DIR:
@@ -199,3 +217,6 @@ if WAV_DIR:
         route_to_submix(make_limiter())
     except Exception as e:  # noqa: BLE001
         log(f"limiter FAILED: {e}")
+        FAILURES.append("limiter")
+    if FAILURES:
+        raise RuntimeError(f"Audio build failed for: {', '.join(FAILURES)}")  # the commandlet then exits non-zero

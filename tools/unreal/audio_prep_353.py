@@ -54,6 +54,8 @@ def fade(d, sr, head_s=0.002, tail_s=0.05):
 def loopable(d, sr, xf_s=1.0):
     """Equal-power crossfade of the end into the start: the result loops with no click."""
     n = int(xf_s * sr)
+    if len(d) < 2 * n:
+        raise ValueError(f"loop source of {len(d) / sr:.1f} s is shorter than two crossfades ({2 * xf_s} s)")
     t = np.linspace(0, np.pi / 2, n)
     head, tail = d[:n] * np.sin(t), d[-n:] * np.cos(t)
     return np.concatenate([head + tail, d[n : len(d) - n]])
@@ -62,6 +64,8 @@ def loopable(d, sr, xf_s=1.0):
 def steadiest(d, sr, len_s, lo_s=0.0, hi_s=None):
     """Start of the len_s window with the lowest RMS variation (a loop must not contain a gear change)."""
     hi_s = hi_s if hi_s is not None else len(d) / sr
+    if hi_s - lo_s < len_s:
+        raise ValueError(f"source has {hi_s - lo_s:.1f} s between {lo_s} s and {hi_s:.1f} s, a {len_s} s loop was asked for")
     best, best_t = 1e9, lo_s
     win = int(len_s * sr)
     t = lo_s
@@ -92,9 +96,9 @@ def n_wave(sr, width_ms, tail_ms, seed):
     w = max(4, int(sr * width_ms / 1000))
     n = np.concatenate([np.linspace(1, -1, w), np.zeros(1)])
     n[0] = 1.0
-    out = np.zeros(int(sr * (width_ms + tail_ms + 60) / 1000))
-    out[: len(n)] += n
     t = int(sr * tail_ms / 1000)
+    out = np.zeros(len(n) + t + int(sr * 0.02))  # 20 ms of silence after the tail
+    out[: len(n)] += n
     noise = np.diff(rng.standard_normal(t + 1)) * np.exp(-np.arange(t) / (t / 4.0))
     out[len(n) : len(n) + t] += 0.35 * noise / (np.abs(noise).max() + 1e-12)
     return out
