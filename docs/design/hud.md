@@ -447,7 +447,7 @@ is written back. "Built" = in `simcore/include/simcore/world.h` today.
 | Fog of war, ghosts (§8) | `spottedBy(local, i)`, `soldierPosition`, `Shot` shooter, `Kill` target | built |
 | Broken / rallied toasts | `SquadBroken`, `SquadRallied` events | built (#85) |
 | Points, top bar, chips, banner (§7.5, §9) | per point owner, `m`, `C`, `a`/`b`; per side tickets; ticks remaining; outcome; `PointCaptured`, `PointNeutralised`, `MatchEnded` | **#128** (designed, `scenarios.md` §7) |
-| Smoke clouds, charges, previews (`combat.md` §6.8) | `smokeClouds()`, `smokeDensity(cell)`, `Squad::smokeSource`, `smokeCharges`, `smokeReadyTick`; `SmokeLaunched`, `Impact.shell` | **missing: new**, #181 sim S1/S2 |
+| Smoke clouds, charges, previews (`combat.md` §6.8) | `smokeClouds()`, `smokeDensity(cell)`, `Squad::smokeSource`, `smokeCharges`, `smokeReadyTick`; `SmokeLaunched`, `Impact.shell` | built (sim #195, #196; HUD #197; gaps: `combat.md` §6.13) |
 | Positions to draw at | `AContentionBattleView::GetSoldierLocation` (Unreal, built) | built |
 
 **Missing, for the sim lane** (#137, §12):

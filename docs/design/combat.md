@@ -1,10 +1,11 @@
-# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built; smoke designed in #181)
+# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built; smoke designed in #181, built #195-#197)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
 `data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
 (#83: `simcore/src/los.cpp`, `world.cpp`). Cover (section 3) is **built** (#84: `coverAgainst` in
 `los.cpp`, the hit and block rolls in `World::fire`, tests in `simcore/tests/test_cover.cpp`).
-Smoke (section 6, #181) is **designed, not built**. Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
+Smoke (section 6, #181) is **built** (sim: #195, #196, `simcore/src/smoke.cpp`, tests in
+`simcore/tests/test_smoke.cpp` and `test_indirect.cpp`; Unreal: #197; gaps in 6.13). Suppression (section 4) is **built** (#85: `applyDamage` and `updateSuppression` in `world.cpp`, tests
 in `simcore/tests/test_suppression.cpp`); the three parts #85 deferred are built since (4.7: #121, #143). All #72 numbers are in
 `data/combat_rules.json` (schema `data/schema/combat_rules.schema.json`), and the sim issues that build
 them are listed at the end. Where a rule says "(built)", it is in the sim; what is still to build is in
@@ -79,7 +80,7 @@ opacity = Σ over intermediate cells c of:
 ```
 
 "Within k cells" always means **Chebyshev distance** `max(|cx − ex|, |cy − ey|) ≤ k`.
-Smoke adds one more term (section 6.6, #181, not built). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
+Smoke adds one more term (section 6.6, #181, built #195). LOS is **clear** when `opacity < 1`. Opacity is not clamped for the test; for use as a multiplier,
 `clear = 1 − min(opacity, 1)`.
 
 What blocks and what does not (values in `combat_rules.json`):
@@ -570,7 +571,7 @@ target break and run uses such a weapon (`test_cover.cpp` does).
 
 ## 5. Order of a tick (built)
 1. Commands (built). Orders to broken squads are filtered (`orders.md` §6.2; built, #121, 4.7).
-   1b. **Smoke** (section 6.7, #181, not built): expired clouds removed, the smoke layer rebuilt.
+   1b. **Smoke** (section 6.7, #181, built #195): expired clouds removed, the smoke layer rebuilt.
 2. **Spotting** (only when `tick % 5 == 0`).
 3. Cooldowns count down (built).
 4. **Targets**: keep or pick (2.3); broken squads pick none.
@@ -606,7 +607,7 @@ changes state on every run with shots, so #85 changed the armed hash.
 the same). Design docs give command lines and say whether a rule changes them, never the values:
 every sim change would make a copied value stale.
 
-## 6. Smoke (#181, designed; not built)
+## 6. Smoke (#181, built: sim #195, #196; Unreal #197; gaps in 6.13)
 
 Design aim: **smoke buys a crossing.** A squad that must cross an open road under a machine gun throws
 smoke and runs; a tank caught by an anti-tank team pops its dischargers and backs off; a mortar lays a
@@ -924,6 +925,27 @@ Sim (`role:sim`), after the validator checks (lead) merge:
 
 Unreal (`role:unreal`), after sim S1: `B` and the order bar button, cursor previews and reasons, card
 charges, launch arcs, cloud volumes matching §6.8, the debug overlay; mortar smoke presentation after S2.
+
+All three are built: S1 is #195 (PR #216), S2 is #196 (PR #323), Unreal is #197 (PR #783). The validator
+checks for the `smoke` block are #194 (PR #198).
+
+### 6.13 As built and not verified (#197)
+What PR #783 built against §6.8, and what it did not check:
+
+| §6.8 item | As built | Checked |
+| --- | --- | --- |
+| Order bar, `B` | `SMOKE` on row 2 after `HOLD FIRE`, shown only while a selected squad can use smoke; `B` is in the order-key `Validate()`. The armed click sends `FireMission (P, Smoke)` to indirect squads with a smoke shell and `Smoke (P)` to other squads with a source; broken squads are skipped. Esc, right click, a new selection or another armed order cancels | automation tests (key clashes, row 2 width at three screen widths, button absent without smoke); battle-map run: one click sent `Smoke` from a rifle section and an MBT |
+| Cursor previews | the discs of §6.8 per squad that would get an order; white if any would accept, else red with `NO SMOKE LEFT`, `RELOADING n s` or `OUT OF RANGE` | white preview seen on the battle map (4 discs); **the red reasons are unit-tested only**, never seen on screen |
+| Card | `Smoke 2` / `S2`; mortar `Firing smoke n left`, `Ranging smoke k/n` | automation test (labels); **the mortar labels were not seen on screen** |
+| Grenade launch | arc over `delay_s`, a thin trail, a landing puff; only for an own or spotted thrower | battle-map run |
+| Discharger launch | the pop that existed before #197: four grey puffs from the vehicle toward P. **Differs from §6.8:** no separate streak to each of the three discs. Accepted as built: the clouds appear one tick later and show where the discs are | not captured on its own |
+| Mortar smoke | the HE launch and incoming rules; impact is the existing pop and white burst; the destruction effects skip `Impact.shell = Smoke` (no section mark, no shaken foliage, no crater) | **not seen on screen** (neither `Ranging smoke` nor the impact pop was captured) |
+| No shellfire toast | nothing to suppress: **the HUD has no shellfire toast yet**. When one is added, it must skip `Impact.shell = Smoke` | n/a |
+| Clouds | one volume per active cloud, footprint radius `2r + 1` m, opacity ∝ `d`, sprites kept inside the footprint, steps of `r` eased (2 m per 0.5 s), waiting clouds not drawn | automation test (footprint, alpha); battle-map run with the overlay: clouds inside the smoked cells |
+| Debug overlay | `Contention.Overlay smoke` and `Contention.Debug Smoke 1` tint cells with `smoke(c) > 0`, alpha = `smoke(c)` (so a density-1 cell is fully opaque) | automation test (overlay) |
+
+Unattended checks: `Contention.SmokeArm` console command and `tools/unreal/run_smoke_shots.ps1`. The
+mortar presentation and the red reasons are the next things to capture with them.
 
 ---
 
