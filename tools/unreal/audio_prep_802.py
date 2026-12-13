@@ -223,7 +223,7 @@ def main(src, out):
     save(out, "impact_mud/mud_0", fade(d, sr, 0.001, 0.05), sr)
     d, sr = load(src, "554595")
     save(out, "impact_water/water_0", fade(d, sr, 0.001, 0.05), sr)
-    # heavy clang for a round that glanced off armour: the ricochet recording's tail is already in impact_stone
+    # a clang for a round that glanced off armour: the metal-hit recording again, high-passed so it rings thin and bright
     d, sr = load(src, "182263")
     for k, p in enumerate(peaks(d, sr, 2, 2.0)):
         save(out, f"hit_bounce/bounce_b_{k}", fade(highpass(event(d, sr, p, 0.01, 0.9), sr, 600), sr, 0.001, 0.08), sr)
@@ -255,4 +255,6 @@ def main(src, out):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("usage: python tools/unreal/audio_prep_802.py <dir with <freesound id>.mp3 files> <out dir>")
     main(sys.argv[1], sys.argv[2])
