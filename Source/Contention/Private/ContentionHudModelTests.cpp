@@ -256,14 +256,48 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudButtonsTest, "Contention.Hud.Butt
 
 bool FContentionHudButtonsTest::RunTest(const FString&)
 {
-	// Orders the sim has today: Move and Stop. The rest light up with #118-#120.
+	// Orders the Unreal side sends today: Move, the paces, Stop and the fire modes (#122). Face and Fall back wait for #123.
 	TestTrue(TEXT("move"), IsButtonAvailable(EOrderButton::Move));
 	TestTrue(TEXT("stop"), IsButtonAvailable(EOrderButton::Stop));
-	TestFalse(TEXT("fast (#118)"), IsButtonAvailable(EOrderButton::Fast));
-	TestFalse(TEXT("hold fire (#119)"), IsButtonAvailable(EOrderButton::HoldFire));
-	TestFalse(TEXT("fall back (#120)"), IsButtonAvailable(EOrderButton::FallBack));
+	TestTrue(TEXT("fast"), IsButtonAvailable(EOrderButton::Fast));
+	TestTrue(TEXT("careful"), IsButtonAvailable(EOrderButton::Careful));
+	TestTrue(TEXT("fire at will"), IsButtonAvailable(EOrderButton::FireAtWill));
+	TestTrue(TEXT("return fire"), IsButtonAvailable(EOrderButton::ReturnFire));
+	TestTrue(TEXT("hold fire"), IsButtonAvailable(EOrderButton::HoldFire));
+	TestFalse(TEXT("face (#123)"), IsButtonAvailable(EOrderButton::Face));
+	TestFalse(TEXT("fall back (#123)"), IsButtonAvailable(EOrderButton::FallBack));
 	TestEqual(TEXT("fall back is in the first row (0)"), ButtonRow(EOrderButton::FallBack), 0);
 	TestEqual(TEXT("fire modes are in the second row (1)"), ButtonRow(EOrderButton::FireAtWill), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudGroundClickPaceTest, "Contention.Hud.GroundClickPace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudGroundClickPaceTest::RunTest(const FString&)
+{
+	// orders.md 2: a plain click is normal, the second of a double click fast, Ctrl careful, Shift a plain move.
+	TestEqual(TEXT("plain"), GroundClickPace({}, false, false, false), EPace::Normal);
+	TestEqual(TEXT("second click: fast"), GroundClickPace({}, false, false, true), EPace::Fast);
+	TestEqual(TEXT("Ctrl: careful"), GroundClickPace({}, true, false, false), EPace::Careful);
+	TestEqual(TEXT("Ctrl on a second click: careful"), GroundClickPace({}, true, false, true), EPace::Careful);
+	TestEqual(TEXT("Shift on a second click: a plain move"), GroundClickPace({}, false, true, true), EPace::Normal);
+	TestEqual(TEXT("Ctrl + Shift: careful"), GroundClickPace({}, true, true, false), EPace::Careful);
+	TestEqual(TEXT("armed fast on a first click"), GroundClickPace(EPace::Fast, false, false, false), EPace::Fast);
+	TestEqual(TEXT("armed careful wins over a double click"), GroundClickPace(EPace::Careful, false, false, true), EPace::Careful);
+	TestEqual(TEXT("armed normal wins over a double click"), GroundClickPace(EPace::Normal, false, false, true), EPace::Normal);
+
+	// The HUD's names and the sim's agree both ways.
+	for (const simcore::MovePace Pace : {simcore::MovePace::Normal, simcore::MovePace::Fast, simcore::MovePace::Careful})
+	{
+		TestTrue(TEXT("pace round trip"), ToSim(PaceOf(Pace)) == Pace);
+	}
+	for (const simcore::FireMode Mode : {simcore::FireMode::FireAtWill, simcore::FireMode::ReturnFire, simcore::FireMode::HoldFire})
+	{
+		TestTrue(TEXT("fire mode round trip"), ToSim(FireModeOf(Mode)) == Mode);
+	}
+	TestEqual(TEXT("hold fire is the HUD's hold fire"), FireModeOf(simcore::FireMode::HoldFire), EFireMode::HoldFire);
+	TestEqual(TEXT("the sim's fast pace is the HUD's fast"), PaceOf(simcore::MovePace::Fast), EPace::Fast);
 	return true;
 }
 
@@ -381,6 +415,28 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* BreachOnCamera = DuplicateObject(Shipped, GetTransientPackage());
 	BreachOnCamera->BreachKeys = {EKeys::W};
 	TestTrue(TEXT("breach on a camera key"), !BreachOnCamera->Validate(Camera).IsEmpty());
+
+	// #122: Z, C, G and the careful key (Ctrl) are required, and may not clash with each other, an order or the camera.
+	TArray<FKey> UContentionOrderSettings::* const NewLists[] = {&UContentionOrderSettings::FireAtWillKeys,
+		&UContentionOrderSettings::ReturnFireKeys, &UContentionOrderSettings::HoldFireKeys,
+		&UContentionOrderSettings::CarefulKeys};
+	for (TArray<FKey> UContentionOrderSettings::* const List : NewLists)
+	{
+		UContentionOrderSettings* Empty = DuplicateObject(Shipped, GetTransientPackage());
+		(Empty->*List).Reset();
+		TestTrue(TEXT("a fire control or careful key list needs a key"), !Empty->Validate(Camera).IsEmpty());
+
+		UContentionOrderSettings* OnStop = DuplicateObject(Shipped, GetTransientPackage());
+		(OnStop->*List) = {EKeys::X};
+		TestTrue(TEXT("a fire control or careful key on the stop key"), !OnStop->Validate(Camera).IsEmpty());
+
+		UContentionOrderSettings* OnCamera = DuplicateObject(Shipped, GetTransientPackage());
+		(OnCamera->*List) = {EKeys::W};
+		TestTrue(TEXT("a fire control or careful key on a camera key"), !OnCamera->Validate(Camera).IsEmpty());
+	}
+	UContentionOrderSettings* HoldOnReturn = DuplicateObject(Shipped, GetTransientPackage());
+	HoldOnReturn->HoldFireKeys = HoldOnReturn->ReturnFireKeys;
+	TestTrue(TEXT("hold fire on the return fire key"), !HoldOnReturn->Validate(Camera).IsEmpty());
 
 	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
 	NoRestart->RestartKeys.Reset();

@@ -112,8 +112,8 @@ struct AContentionHUD::FSquadView
 	FStateCounts Counts;
 	ESquadState State = ESquadState::Ok;
 	FOrderInputs Order;
-	EFireMode FireMode = EFireMode::FireAtWill; // TODO(#119): simcore::Squad::fireMode
-	bool bEngaging = false;                     // TODO(#119): simcore::Squad::focusSquad
+	EFireMode FireMode = EFireMode::FireAtWill; // simcore::Squad::fireMode
+	bool bEngaging = false;                     // simcore::Squad::focusSquad is set
 	bool bUnderFire = false;
 	ECoverPip CoverPip = ECoverPip::None;
 	int32 InCover = 0;        // living seekers at cover rank 2 (heavy or hidden), while halted with a cover threat
@@ -358,8 +358,11 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		{
 			V.Order.GarrisonKind = UTF8_TO_TCHAR(Map->buildings[Garrison.building].kind.c_str());
 		}
-		// TODO(#118): V.Order.Pace from the squad's pace. TODO(#120): V.Order.bFallingBack from fallingBack.
-		// TODO(#118): V.Order.TicksSinceContactHalt from the ContactHalt event.
+		V.Order.Pace = PaceOf(S.pace);
+		V.Order.bFallingBack = S.fallingBack;
+		V.FireMode = FireModeOf(S.fireMode);
+		V.bEngaging = S.focusSquad != simcore::kNoSquad;
+		// TODO(#137): V.Order.TicksSinceContactHalt from the ContactHalt event.
 		const float Up = V.bVehicle ? HudSettings->VehicleAnchorUpMetres : HudSettings->AnchorUpMetres;
 		V.Anchor = LeaderAt + FVector(0.f, 0.f, Up * CmPerMetre);
 		Out.Add(V);
@@ -492,6 +495,7 @@ void AContentionHUD::DrawPlayerHud()
 	{
 		DrawIcons(Icons);
 	}
+	DrawEngageLines(*Sim); // over the icons, under the panel
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
 	if (!Sim->IsMatchOver())
@@ -860,6 +864,60 @@ void AContentionHUD::DrawGhosts(const UContentionSimSubsystem& Sim)
 			DrawTextPx(TEXT("?"), C.X - Size.X * 0.5f, C.Y - Size.Y * 0.5f, HudSettings->TextPixels, WithAlpha(White, *Opacity));
 		}
 		GhostHits.Add({C, G.Squad});
+	}
+}
+
+void AContentionHUD::DrawEngageLines(const UContentionSimSubsystem& Sim)
+{
+	// hud.md 7.3: a red line, 1.5 px, from the leader to the focus squad's enemy icon if it has one, else to its ghost
+	// (dashed), else none (a focus on a squad the player never saw: the card still says "Engaging enemy").
+	const AContentionPlayerController* PC = Cast<AContentionPlayerController>(PlayerOwner);
+	const AContentionBattleView* View = Sim.GetBattleView();
+	if (!PC || !View)
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const FLinearColor Red = Lin(HudSettings->BrokenColour);
+	const float Thickness = FMath::Max(1.f, Px(1.5f));
+	for (uint32 Q : PC->GetSelection())
+	{
+		FVector Leader;
+		if (Q >= World.squads().size() || World.squads()[Q].focusSquad == simcore::kNoSquad
+			|| World.squads()[Q].leader == simcore::kNoSoldier || !View->GetSoldierLocation(World.squads()[Q].leader, Leader))
+		{
+			continue;
+		}
+		const uint32 Focus = World.squads()[Q].focusSquad;
+		const FVector From = Project(Leader, false);
+		if (From.Z <= 0.f)
+		{
+			continue;
+		}
+		TOptional<FVector2D> To;
+		bool bDashed = false;
+		for (const FHitArea& Icon : EnemyIconHits)
+		{
+			if (Icon.Hit.Squads.Num() == 1 && Icon.Hit.Squads[0] == Focus)
+			{
+				To = Icon.Rect.GetCenter();
+			}
+		}
+		if (!To)
+		{
+			for (const ContentionSelection::FScreenMark& Ghost : GhostHits)
+			{
+				if (Ghost.Squad == Focus)
+				{
+					To = Ghost.Pixel;
+					bDashed = true;
+				}
+			}
+		}
+		if (To)
+		{
+			DrawScreenLine(FVector2D(From.X, From.Y), *To, Red, Thickness, bDashed ? Px(6.f) : 0.f, bDashed ? Px(4.f) : 0.f);
+		}
 	}
 }
 
@@ -1299,7 +1357,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		ModeColour);
 	Y += Px(CardRowPixels);
 
-	// 5. engaging (TODO(#119): lights up with the squad's focus); an engineer squad's charges at the right (#450).
+	// 5. engaging (the squad has a focus, orders.md 4.3); an engineer squad's charges at the right (#450).
 	if (Q.bEngaging)
 	{
 		DrawTextPx(TEXT("Engaging enemy"), Left, Y, HudSettings->TextPixels, Lin(HudSettings->BrokenColour));
@@ -1450,12 +1508,18 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	const float KeyPx = HudSettings->TextPixels * 0.85f;
 	const float LabelPx = HudSettings->TextPixels;
 
-	// The key a button stands for, shown in its corner; only for orders the sim has (the rest get theirs with #118-#120).
+	// The key a button stands for, shown in its corner; none for Fast (a double click) and the orders still to come (#123).
 	auto KeyText = [Orders](EOrderButton B) -> FString {
-		const TArray<FKey>* Keys = B == EOrderButton::Move ? &Orders->MoveKeys : B == EOrderButton::Stop ? &Orders->StopKeys : nullptr;
+		const TArray<FKey>* Keys = B == EOrderButton::Move	 ? &Orders->MoveKeys
+			: B == EOrderButton::Careful					 ? &Orders->CarefulKeys
+			: B == EOrderButton::Stop						 ? &Orders->StopKeys
+			: B == EOrderButton::FireAtWill					 ? &Orders->FireAtWillKeys
+			: B == EOrderButton::ReturnFire					 ? &Orders->ReturnFireKeys
+			: B == EOrderButton::HoldFire					 ? &Orders->HoldFireKeys
+															 : nullptr;
 		return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
 	};
-	// Fire mode shown lit when every selected squad has it (TODO(#119): every squad fires at will until then).
+	// Fire mode shown lit when every selected squad has it.
 	auto IsLit = [&Selected](EOrderButton B) {
 		const EFireMode Mode = B == EOrderButton::FireAtWill ? EFireMode::FireAtWill
 			: B == EOrderButton::ReturnFire				   ? EFireMode::ReturnFire
@@ -1494,8 +1558,10 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 			const FBox2D Rect(FVector2D(X, Y), FVector2D(X + Widths[I], Y + H));
 			BarRect += Rect;
 			const bool bAvailable = IsButtonAvailable(B);
-			const bool bLit = (ButtonRow(B) == 1 && IsLit(B)) || (B == EOrderButton::Move && Armed.IsSet()
-				&& Armed.GetValue() == EPace::Normal);
+			const bool bLit = (ButtonRow(B) == 1 && IsLit(B))
+				|| (Armed.IsSet() && ((B == EOrderButton::Move && Armed.GetValue() == EPace::Normal)
+					|| (B == EOrderButton::Fast && Armed.GetValue() == EPace::Fast)
+					|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)));
 			DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Widths[I], H);
 			FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
 			if (B == EOrderButton::FallBack)

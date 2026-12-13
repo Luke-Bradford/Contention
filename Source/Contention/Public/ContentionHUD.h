@@ -70,6 +70,9 @@ private:
 	// Line between two world points; skipped if either is behind the camera. Dashed: DashPixels on, GapPixels off.
 	void DrawWorldLine(const FVector& A, const FVector& B, const FLinearColor& Colour, float DashPixels = 0.f,
 		float GapPixels = 0.f);
+	// The same between two screen points. Dashed: DashPixels on, GapPixels off.
+	void DrawScreenLine(FVector2D From, FVector2D To, const FLinearColor& Colour, float Thickness, float DashPixels = 0.f,
+		float GapPixels = 0.f);
 	float CmPerPixelAt(const FVector& Where) const;
 	void DrawSelection();
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
@@ -88,6 +91,8 @@ private:
 	// Fog of war (#139, hud.md 7.1 and 8): enemy squads with a spotted member, and ghosts where the others were last seen.
 	void BuildEnemyViews(const UContentionSimSubsystem& Sim, TArray<FSquadView>& Out) const;
 	void DrawGhosts(const UContentionSimSubsystem& Sim);
+	// The Engage line (hud.md 7.3, #122): from each selected squad's leader to its focus squad's enemy icon, else its ghost.
+	void DrawEngageLines(const UContentionSimSubsystem& Sim);
 	// A diamond (APP-6 hostile) inscribed in Rect: filled in Fill unless its alpha is 0, outlined in Line.
 	void DrawDiamond(const FBox2D& Rect, const FLinearColor& Fill, const FLinearColor& Line, float Thickness);
 	void DrawPlayerHud();

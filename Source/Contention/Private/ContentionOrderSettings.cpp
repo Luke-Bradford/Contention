@@ -41,10 +41,12 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 		return TEXT("PickHeightMetres must not be negative");
 	}
 	if (SelectKeys.IsEmpty() || MoveKeys.IsEmpty() || StopKeys.IsEmpty() || DismountKeys.IsEmpty() || BreachKeys.IsEmpty()
+		|| FireAtWillKeys.IsEmpty() || ReturnFireKeys.IsEmpty() || HoldFireKeys.IsEmpty() || CarefulKeys.IsEmpty()
 		|| CancelKeys.IsEmpty()
 		|| RestartKeys.IsEmpty())
 	{
-		return TEXT("SelectKeys, MoveKeys, StopKeys, DismountKeys, BreachKeys, CancelKeys and RestartKeys need at least one key each");
+		return TEXT("SelectKeys, MoveKeys, StopKeys, DismountKeys, BreachKeys, FireAtWillKeys, ReturnFireKeys, HoldFireKeys, CarefulKeys, "
+					"CancelKeys and RestartKeys need at least one key each");
 	}
 	// One key, one meaning: a key that both pans the camera and stops a squad would do both at once.
 	struct FNamedKeys
@@ -54,6 +56,8 @@ FString UContentionOrderSettings::Validate(const UContentionCameraSettings* Came
 	};
 	TArray<FNamedKeys> All = {{TEXT("SelectKeys"), &SelectKeys}, {TEXT("MoveKeys"), &MoveKeys},
 		{TEXT("StopKeys"), &StopKeys}, {TEXT("DismountKeys"), &DismountKeys}, {TEXT("BreachKeys"), &BreachKeys},
+		{TEXT("FireAtWillKeys"), &FireAtWillKeys}, {TEXT("ReturnFireKeys"), &ReturnFireKeys},
+		{TEXT("HoldFireKeys"), &HoldFireKeys}, {TEXT("CarefulKeys"), &CarefulKeys},
 		{TEXT("AddToSelectionKeys"), &AddToSelectionKeys},
 		{TEXT("CancelKeys"), &CancelKeys}, {TEXT("ShowAllMoveLinesKeys"), &ShowAllMoveLinesKeys},
 		{TEXT("JumpToToastKeys"), &JumpToToastKeys}, {TEXT("RestartKeys"), &RestartKeys}};
