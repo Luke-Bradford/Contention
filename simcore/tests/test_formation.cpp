@@ -7,6 +7,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "simcore/data.h"
@@ -648,4 +649,94 @@ TEST_CASE("formations.csv: turn_rate_deg_s and reslot_deg drive the capped turn 
     CHECK(turnFifty(cfg).snapped);
     cfg.formations = nullptr;
     CHECK_FALSE(turnFifty(cfg).snapped);
+}
+
+// --- #106: followers keep their side when a squad-mate dies (formations.md 3.3) ----------------------------
+
+namespace {
+
+// An n-man wedge facing north, leader at (100, 100), every man on his slot exactly; `dead` is killed.
+// Ordered to walk north so the squad is moving and every follower has a slot goal.
+World keepSide(std::uint32_t n, std::uint32_t dead = kNoSoldier) {
+    World w({.seed = 7, .formations = &testFormations()});
+    w.submit(spawn(0, {100, 100}, n));
+    w.step();
+    const FormationRow& row = testFormations().row(Formation::Wedge);
+    for (std::uint32_t i = 0; i < n; ++i)
+        WorldTestAccess::place(w, i, Vec2{100, 100} + formationOffset(Formation::Wedge, i, row));
+    if (dead != kNoSoldier) WorldTestAccess::kill(w, dead);
+    // Straight north from whoever leads: no turn, so the slots are the squad's own offsets.
+    const Scalar leaderX = dead == 0 ? 105 : 100;
+    w.submit(move(w.tick() + 1, 0, {leaderX, 400}, Formation::Wedge));
+    w.stepN(2);
+    return w;
+}
+
+Vec2 moved(const World& after, const World& before, std::uint32_t m) {
+    return after.soldierGoal(m) - before.soldierGoal(m);
+}
+
+} // namespace
+
+TEST_CASE("formation: a dead right-front man closes up his own arm only (#106 example 2)") {
+    const World before = keepSide(9);
+    const World after = keepSide(9, 1);
+    // Right arm: m3, m5, m7 each move up the arm by one rank (5 m left, 5 m forward on the ground).
+    for (const std::uint32_t m : {3u, 5u, 7u}) {
+        checkAt(moved(after, before, m), {-5, 5});
+        CHECK(length(moved(after, before, m)) == doctest::Approx(7.07).epsilon(0.01));
+    }
+    for (const std::uint32_t m : {2u, 4u, 6u, 8u}) // the left arm does not move
+        checkAt(moved(after, before, m), {0, 0});
+}
+
+TEST_CASE("formation: when the leader dies, the right arm stays and the left shifts (#106 example 3)") {
+    const World w = keepSide(9, 0);
+    REQUIRE(w.squads()[0].leader == 1);
+    // The new leader m1 stands at x = 105 and walks north, so the formation frame keeps x = east. Slots
+    // around him: right m3, m5, m7 = 1, 3, 5 (x 110, 115, 120); left m2, m4, m6, m8 = 2, 4, 6, 8
+    // (x 100, 95, 90, 85). The right arm stood on exactly those x already (it does not move sideways).
+    const std::vector<std::pair<std::uint32_t, Scalar>> expectX{{3, 110}, {5, 115}, {7, 120}, {2, 100},
+                                                                {4, 95},  {6, 90},  {8, 85}};
+    for (const auto& [m, x] : expectX)
+        CHECK(w.soldierGoal(m).x == doctest::Approx(x).epsilon(0.001));
+    // Left men were at x 95, 90, 85, 80: each shifts 5 m east and 5 m back (7.07 m), the right arm 0.
+    const World before = keepSide(9);
+    CHECK(length(moved(w, before, 2) - moved(w, before, 4)) == doctest::Approx(0).epsilon(0.1));
+}
+
+TEST_CASE("formation: in a squad of 3 each man keeps his side (#106)") {
+    const World before = keepSide(3);
+    const World noTwo = keepSide(3, 2);
+    checkAt(moved(noTwo, before, 1), {0, 0});
+    const World noOne = keepSide(3, 1);
+    checkAt(moved(noOne, before, 2), {0, 0}); // m2 stays on the left; it does not take the right slot
+}
+
+TEST_CASE("formation: a column closes up in one file (#106)") {
+    const auto column = [](std::uint32_t dead) {
+        World w({.seed = 7, .formations = &testFormations()});
+        w.submit(spawn(0, {100, 100}, 6));
+        w.step();
+        if (dead != kNoSoldier) WorldTestAccess::kill(w, dead);
+        w.submit(move(w.tick() + 1, 0, {100, 400}, Formation::Column));
+        w.stepN(2);
+        return w;
+    };
+    const World before = column(kNoSoldier), after = column(3);
+    const Scalar back = testFormations().row(Formation::Column).backSpacingM;
+    checkAt(moved(after, before, 4), {0, back}, Scalar(0.02)); // m3 gone: m4 takes slot 3, one rank on
+    checkAt(moved(after, before, 5), {0, back}, Scalar(0.02));
+    checkAt(moved(after, before, 2), {0, 0}, Scalar(0.02));
+}
+
+TEST_CASE("formation: the side is spawned by member index and is part of the state hash (#106)") {
+    World a({.seed = 3, .formations = &testFormations()}), b({.seed = 3, .formations = &testFormations()});
+    for (World* w : {&a, &b}) {
+        w->submit(spawn(0, {0, 0}, 4));
+        w->step();
+    }
+    CHECK(a.stateHash() == b.stateHash());
+    WorldTestAccess::setSide(b, 2, 0); // m2 spawned on the left
+    CHECK(a.stateHash() != b.stateHash());
 }
