@@ -1422,9 +1422,9 @@ void World::takeCover(std::uint32_t si) {
 // - Each follower's goal is its slot around where the leader will be the row's lead_s from now, along
 //   his route (never past the destination), so the squad flows ahead instead of chasing the leader's back.
 //   The squad faces that point, turning at most the row's turn_rate_deg_s (#411).
-// - Speed: a follower more than the row's pace_band_m behind its slot around the leader's *current* position
-//   hurries (hurry_factor); one ahead of it eases off (ease_factor). Measured along the
-//   heading only, so sideways shuffling never changes pace.
+// - Speed: a follower's factor follows how far behind its slot around the leader's *current* position it is,
+//   continuously from ease_factor (a pace band ahead) through 1 (at the slot) to hurry_factor (a band behind)
+//   (formations.md 4.3, #105). Measured along the heading only, so sideways shuffling never changes pace.
 // Dead members drop out of the slot order, so the formation closes up. Once the leader is at the
 // destination, the slots are the halt positions.
 void World::updateFormations() {
@@ -1511,10 +1511,7 @@ void World::updateFormations() {
             goalX_[m] = goal.x;
             goalY_[m] = goal.y;
             const Scalar behind = dot(lead + offset - soldierPosition(m), s.heading);
-            if (behind > form.paceBandM)
-                speedFactor_[m] = form.hurryFactor;
-            else if (behind < 0)
-                speedFactor_[m] = form.easeFactor;
+            speedFactor_[m] = formationPaceFactor(form, behind);
         }
     }
 }

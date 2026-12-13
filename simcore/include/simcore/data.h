@@ -14,6 +14,7 @@
 // file gives the same bits on every machine (a German locale cannot turn
 // "0.35" into 0).
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -684,6 +685,20 @@ struct FormationRow {
     Scalar reslotDeg = 0;    // a move order turning the squad more than this re-assigns slots (#420)
 };
 inline constexpr std::size_t kFormationCount = 4; // Formation values, Auto included
+// formations.md 4.3 (#105): a follower's speed factor from `behind`, metres behind its slot along the heading
+// (negative = ahead). Continuous: 1 at the slot, rising to hurry_factor one pace band behind, falling to
+// ease_factor one band ahead, saturating beyond, so a straggler closes the last metres instead of stopping at
+// the band edge.
+inline Scalar formationPaceFactor(const FormationRow& row, Scalar behind) {
+    if (row.paceBandM <= Scalar(0))
+        return Scalar(1); // the loader rejects a band of 0 or less; no divide by it here
+    if (behind >= Scalar(0)) {
+        const Scalar t = std::min(behind / row.paceBandM, Scalar(1));
+        return Scalar(1) + t * (row.hurryFactor - Scalar(1));
+    }
+    const Scalar t = std::min(-behind / row.paceBandM, Scalar(1));
+    return Scalar(1) - t * (Scalar(1) - row.easeFactor);
+}
 
 // The index of a formation's numbers in a per-Formation array. Auto has no numbers of its own and resolves
 // to Wedge, and so does a value outside the enum (a Move command carries the byte unchecked, and the slot
