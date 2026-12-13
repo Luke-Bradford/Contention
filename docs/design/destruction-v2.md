@@ -73,8 +73,8 @@ collapse rolls, the half that falls, ruin cells, the matrix, props, lines, woods
 ## 3. Data: `combat_rules.json` → `destruction_v2`
 A new top-level block (the `destruction` loader rejects unknown keys, so v2 does not add keys there). It is added
 on a data branch and merged **with** the first sim issue (§15), which reads it; a later sim issue that needs a key
-reads it then. Tables without the block play exactly as v1 (T-DV2-1). Schema: `$defs` in
-`data/schema/combat_rules.schema.json`, on the same branch.
+reads it then. Tables without the block play exactly as v1 (T-DV2-1). Schema: a `destruction_v2`
+property in `data/schema/combat_rules.schema.json`, on the same branch.
 
 ```json
 "destruction_v2": {
