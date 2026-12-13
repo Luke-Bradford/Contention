@@ -959,21 +959,28 @@ class AudioSources(unittest.TestCase):
                     if f["status"] == "imported" and f["source"] == "freesound")
 
     def test_schema_content_path_rules(self):
-        """#801/#803: an imported file names where it went; a list names two or more distinct /Game/Audio/ folders."""
+        """#801/#803: an imported file names where it went; a list names two or more distinct /Game/Audio/ folders.
+        Each case starts from the clean repository document and must fail on its own rule: exactly one error, at
+        that entry's content_path, from the keyword named (a list case fails the array branch of the oneOf)."""
         i = self.imported()
+        self.assertEqual(self.schema_errors(), [])
+        clean = copy.deepcopy(self.doc)
         cases = {
-            "imported with a null path": None,
-            "a one-item list": ["/Game/Audio/shot_rifle/close/single"],
-            "a list item outside /Game/Audio/": ["/Game/Audio/shot_rifle/close/single", "/Game/Bench/x"],
-            "duplicate list items": ["/Game/Audio/shot_rifle/close/single"] * 2,
+            "imported with a null path": (None, "not"),
+            "a one-item list": (["/Game/Audio/shot_rifle/close/single"], "minItems"),
+            "a list item outside /Game/Audio/": (["/Game/Audio/shot_rifle/close/single", "/Game/Bench/x"], "pattern"),
+            "duplicate list items": (["/Game/Audio/shot_rifle/close/single"] * 2, "uniqueItems"),
         }
-        for name, path in cases.items():
+        for name, (path, keyword) in cases.items():
             with self.subTest(name):
+                self.doc = copy.deepcopy(clean)
                 self.doc["files"][i]["content_path"] = path
-                paths = [list(e.absolute_path) for e in self.schema_errors()]
-                self.assertTrue(paths, name)
-                self.assertTrue(all(p[:3] == ["files", i, "content_path"] for p in paths), (name, paths))
+                errors = self.schema_errors()
+                self.assertEqual([list(e.absolute_path) for e in errors], [["files", i, "content_path"]])
+                found = [errors[0].validator] + [c.validator for c in errors[0].context]
+                self.assertIn(keyword, found)
         with self.subTest("a candidate may have a null path"):
+            self.doc = copy.deepcopy(clean)
             self.doc["files"][i]["status"] = "candidate"
             self.doc["files"][i]["content_path"] = None
             self.assertEqual(self.schema_errors(), [])
@@ -983,7 +990,8 @@ class AudioSources(unittest.TestCase):
         i = next(i for i, f in enumerate(self.doc["files"]) if f["source"] == "script")
         self.assertEqual(self.schema_errors(), [])
         self.doc["files"][i]["licence"] = "CC0-1.0"
-        self.assertEqual(["'own' was expected"], [e.message for e in self.schema_errors()])
+        self.assertEqual([(list(e.absolute_path), e.validator) for e in self.schema_errors()],
+                         [(["files", i, "licence"], "const")])
 
     def test_file_set_is_an_audio_set(self):
         self.doc["files"][1]["set"] = "shot_laser"
