@@ -1,4 +1,4 @@
-# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built; smoke designed in #181, built #195-#197)
+# Combat rules (v1: designed in #72; #12, #83, #84 and #85 built; smoke designed in #181, built #195-#197; fire at men by range and posture designed in #809, sim #816)
 
 *Direct fire (v0, #12) is in `simcore/src/world.cpp` (`updateCombat`); every number it uses comes from
 `data/weapons.csv` and `data/units.csv`. Line of sight and spotting (sections 1 and 2) are **built**
@@ -383,6 +383,9 @@ each infantry soldier steps to the nearest cell within 16 m that protects it bet
 §11, #159; T-COV-4 onwards are there).
 
 ### 3.2 What cover does (`combat_rules.json` → `cover`)
+The table is the built set. #809 changes four of its numbers (light `hit_mult` 0.4, `supp_mult` 0.5;
+heavy `hit_mult` 0.4, `supp_mult` 0.4), applied with #816: section 3.6.1.
+
 | Class | Examples | `hit_mult` | `block_chance` | `block_pen` | `supp_mult` | `recovery_mult` |
 | --- | --- | --- | --- | --- | --- | --- |
 | none | open, road, field | 1.0 | 0 | 0 | 1.0 | 1.0 |
@@ -407,6 +410,8 @@ p = lerp(acc_short, acc_long, distance / range_m)     # built (#12)
   × cover(T vs S).hit_mult                            # built (#84)
   × state(S).acc_mult                                 # built (#85): suppressed 0.6, pinned 0.3, else 1
 ```
+Against a man (infantry or engineer) fired at by small arms or an MG, #809 adds a range factor and a posture
+factor right after the lerp (section 3.6.2; sim #816).
 RNG draws per shot, in this order (the order is part of determinism):
 1. `u1` (always): hit if `u1 < p`.
 2. Only if hit **and** `block_chance > 0`: `u2`; the cover is struck if `u2 < block_chance`. Then the
@@ -418,6 +423,7 @@ damage steps exactly as built. Against armoured targets (vehicles), those steps 
 a penetration roll and subsystem outcomes: `vehicles.md` §8 (#136, designed).
 
 ### 3.4 Worked example (cover)
+As built before #809; the same example with the #809 rules is in 3.6.4.
 GPMG (`acc_short` 0.25, `acc_long` 0.07, `range_m` 900, `ke_pen` 1) fires at 300 m at a rifleman
 behind a stone wall; 10 m of the ray crosses a wood edge (opacity 0.2); the gunner is suppressed.
 - base = 0.25 + (0.07 − 0.25) × 300/900 = 0.19
@@ -439,6 +445,187 @@ T-COV-1 is in `simcore/tests/test_los.cpp`; T-COV-2, T-COV-3 and the rest are in
   `CoverHit` / (`Hit` + `CoverHit`) = 0.5 (± 0.02); no `CoverHit` does damage.
 - **T-COV-3 (pen goes through):** as T-COV-2 with `hmg_127` (pen 3): base p = 0.22 + (0.06 − 0.22) × 4/1500
   = 0.2196; no `CoverHit` events; `Hit` / shots = 0.2196 × 0.6 = 0.132 (± 0.01).
+
+### 3.6 Fire at men: range fall-off, target posture and the new cover numbers (#809, designed; sim #816)
+**Why.** The PO's playtest (2026-12-13): "Enemies are too accurate at range, doesn't make for interesting
+or fun fire fights." Measured on main `f382574` (3.7): two rifle squads lying still in light cover 300 m
+apart wipe one another out in a median 9.8 s, and range hardly matters (100 m: 6.3 s). The aim (#809):
+**fire at range pins and wears a squad down and rarely kills outright, so a fight is won by suppression,
+flanking and closing in.** Background and sources: `docs/research/42-fire-at-range.md`.
+
+**3.6.1 Data** (`combat_rules.json` → `man_target`, schema-checked; read by simcore once #816 lands):
+```json
+"man_target": {
+  "half_m": {"small_arms": 150, "mg": 200},
+  "posture": {"moving": 1.0, "stationary": 0.6, "pinned": 0.3}
+}
+```
+and four numbers in `cover` change (applied by #816, which also updates the tests that copy them):
+
+| `cover` row | `hit_mult` built → #809 | `supp_mult` built → #809 | unchanged |
+| --- | --- | --- | --- |
+| none | 1.0 | 1.0 | everything |
+| light | 0.7 → **0.4** | 0.8 → **0.5** | `block_chance` 0, `block_pen` 0, `recovery_mult` 1.5 |
+| heavy | 0.6 → **0.4** | 0.5 → **0.4** | `block_chance` 0.5, `block_pen` 2, `recovery_mult` 2.0 |
+
+Heavy's `hit_mult` falls with light's so heavy cover is never worse than light against a round that goes
+through it (HMG, autocannon: pen above `block_pen`); against rifles and GPMGs heavy still halves the hits
+again with its block roll. Heavy's `supp_mult` stays below light's.
+
+**3.6.2 The rule.** A shot is **at a man** when the target's class has `uses_cover: true` (infantry,
+engineers) and the weapon's `kind` is a key of `man_target.half_m` (now `small_arms` and `mg`). Only then, the hit chance of 3.3 gets two more
+factors, applied right after the range lerp, in this order (float operations in this order, so every
+platform gets the same bits; no `pow` or `exp`):
+```
+p  = lerp(acc_short, acc_long, distance / range_m)       # as built
+r  = distance / half_m[kind]
+p  = p / (1 + r × r)                                      # range factor: 1 at 0 m, 0.5 at half_m, 0.2 at 2 × half_m
+p  = p × man_target.posture[posture(T)]                   # posture factor
+...then opacity, cover.hit_mult, state(S).acc_mult, shaken, exactly as built (3.3)
+```
+`posture(T)`, the first that applies (the same tests as spotting's 2.1, without "firing"):
+1. **pinned** (0.3): T's suppression state is pinned (4.3), lying flat;
+2. **moving** (1.0): T's position changed during the previous tick (the `moved` flag spotting reads; the
+   pace's `posture_mult`, which scales spotting's moving posture, is not applied here);
+3. **stationary** (0.6): otherwise, which includes a man firing from where he lies and a garrisoned man.
+
+Not at a man (no factor, as built): vehicles of any class (a tank is not a man; armour fights do not
+change), and weapons of kinds not listed (`cannon`, `atgm`; HE has its own rules in `indirect-fire.md`).
+A missile keeps the `p` it launched with (vehicles.md 10.5), but missiles are kind `atgm`, so this rule
+never touches them. Without combat rules loaded nothing changes (v0 rules). If `man_target` is missing
+from a hand-built `CombatRules` the factors are 1 (tests that build their own rules keep working).
+RNG: no new draws, same order (3.3).
+
+**Why machine guns get 200 m and rifles 150 m.** A bipod or tripod and a beaten zone keep an MG's rounds
+on a man further out than a rifleman's; and with 150 m for both, ADC (more rifles, one MG team) won 57.0 %
+of slice matches on 1,800 seeds, one 600-seed set at 59.7 %, at the edge of the 40 / 60 bound. With 200 m
+for MGs the slice is at 54.9 % and every set inside with three points to spare (3.7). EDP fields three MG
+teams and a GPMG in every rifle squad, so the MG number is the faction lever this rule has.
+
+**3.6.3 What the shooter's own suppression does (unchanged, and why).** `suppressed` 0.6 and `pinned` 0.3
+(4.3) stay: a pinned man already fires half as often and hits 0.3 as often, so two pinned squads in light
+cover at 300 m trade `0.0295 × 0.3 (pinned target) × 0.4 (light) × 0.3 (pinned shooter) = 0.0011` per rifle
+round; at half the rate of fire that is one hit in about half an hour per rifleman. Pinned squads are
+already harmless at range, so these two numbers were not swept; the issue's targets are met without them.
+
+**3.6.4 Worked examples.** `rifle_556` (0.35 / 0.08, 400 m, 60 rounds/min), `gpmg_762` (0.25 / 0.07,
+900 m, 200 rounds/min); target a still rifleman unless stated; calm shooter; no opacity.
+
+| Distance | rifle lerp | rifle range factor (150 m) | rifle, still man, open | rifle, still man, light cover | built (light) | GPMG range factor (200 m) | GPMG, still man, light cover, per round × rounds a second |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 50 m | 0.31625 | 0.9 | 0.1708 | **0.0683** | 0.2214 | 0.9412 | 0.0542 × 3.33 = 0.181 |
+| 100 m | 0.2825 | 0.6923 | 0.1174 | **0.0469** | 0.1978 | 0.8 | 0.0442 × 3.33 = 0.147 |
+| 200 m | 0.215 | 0.36 | 0.0464 | **0.0186** | 0.1505 | 0.5 | 0.0252 × 3.33 = 0.084 |
+| 300 m | 0.1475 | 0.2 | 0.0177 | **0.0071** | 0.1033 | 0.3077 | 0.0140 × 3.33 = 0.047 |
+
+- At 300 m in light cover a rifleman hits a still enemy about once in 140 rounds (built: once in 10); at
+  50 m once in 15. A man **moving** in the open at 300 m: 0.1475 × 0.2 × 1.0 = 0.0295.
+- The 3.4 example again (GPMG at 300 m, 10 m of wood edge, opacity 0.2, a still rifleman behind a stone
+  wall, gunner suppressed): 0.19 × 0.3077 × 0.6 × 0.8 × 0.4 × 0.6 = **0.00673**; half are stopped by the
+  wall, so **0.0034** a shot hurts him (built: 0.0274). The HMG (kind `mg`, 0.188 lerp, pen 3 goes through
+  the wall): 0.188 × 0.3077 × 0.6 × 0.8 × 0.4 × 0.6 = **0.0067** (built: 0.054).
+- Suppression is unchanged per round fired at the open (rifle 1 point, GPMG 6); in light cover a man now
+  takes 0.5 of it (was 0.8). With hits ten times rarer, suppression decides the fight: squads in cover
+  get pinned, wear down and break, they are rarely shot dead.
+
+**3.6.5 The firefight fixture** (new `simcli --firefight R,COVER_A,COVER_B` mode, #816; the scratch
+harness that measured 3.7 is the same set-up). Open terrain grid 512 × 512 cells (1,024 m). Side A
+(player 0) `adc_rifle_squad` spawned at (150, 512) m, heading (1, 0); side B (player 1) `edp_rifle_squad`
+spawned at (150 + R − 3, 512), heading (−1, 0), and ordered at tick 2 to `Move` to (150 + R, 512) so it is
+moving when spotting first runs (otherwise neither side, lying still on rubble, spots the other at 300 m).
+COVER `light` makes the cells x ∈ [cx/2 − 15, cx/2 + 15], y ∈ [cy/2 − 20, cy/2 + 20] (cx, cy in metres:
+(150, 512) for A, (150 + R, 512) for B; cell index = floor(m / 2)) terrain `urban` (light cover, no opacity); `open` changes
+nothing. The fight **ends** on the first `SquadBroken` event or when a squad has no living member,
+whichever comes first, at most 8,000 ticks. **Duration** = end tick − tick of the first `Shot`, in
+seconds. Per seed print: duration, how it ended (`broken`, `wiped`, `none`), the squad that broke or
+died, men alive per side.
+
+**3.6.6 Tests the sim must pass (T-MAN).** Weapon rows as `test_suppression.cpp`'s `rifle_fast` (0.35 /
+0.08, 400 m, 1,200 rounds/min so a shot a tick, suppression 0 so the target is never pinned by it); a
+dummy target with 1,000,000 hp; open grid; 20,000 shots; tolerance ± 4 standard errors,
+`4 × sqrt(p × (1 − p) / 20,000)` for the expected rate p (0.0177: ± 0.0037; 0.1174: ± 0.0091).
+- **T-MAN-1 (range factor, still man):** infantry dummy at 300 m: `Hit` / shots = 0.1475 × 0.2 × 0.6 =
+  **0.0177**; at 100 m: 0.2825 × 0.6923 × 0.6 = **0.1174**.
+- **T-MAN-2 (posture):** at 300 m with the dummy held pinned (suppression set to 100 every tick through
+  the test hook): 0.1475 × 0.2 × 0.3 = **0.00885**. With the dummy walking a 20 m back-and-forth Move
+  across the line of fire (moving every tick; distance stays 300 ± 1 m, so the lerp moves less than
+  0.001): **0.0295**.
+- **T-MAN-3 (vehicles and other kinds are not men):** the same rifle at an `mbt`-class target with armour
+  0 at 300 m: `Hit` / shots = **0.1475** as built. A `cannon`-kind weapon (0.35 / 0.08, 400 m, 1,200
+  rounds/min, suppression 0) at the infantry dummy at 300 m: **0.1475**.
+- **T-MAN-4 (cover rows):** T-COV-2's set-up (rifle at 4 m, wall west of T): (`Hit` + `CoverHit`) / shots =
+  0.3473 × (1 / (1 + (4/150)²) = 0.99929) × 0.6 × 0.4 = **0.0833**, `CoverHit` share 0.5 (± 0.02 as built); T-COV-3
+  (HMG, kind `mg`): `Hit` / shots = 0.2196 × (1 / (1 + (4/200)²) = 0.9996) × 0.6 × 0.4 = **0.0527**. These replace T-COV-2 and T-COV-3's
+  numbers; T-SUP-1's wall case becomes 6 × 0.4 = 2.4 points a shot: suppressed at the 11th shot (tick 60),
+  pinned at the 25th (tick 144).
+- **T-MAN-5 (the #809 targets, firefight fixture 3.6.5, seeds 1–40, real `data/`):**
+  - `300,light,light`: median duration **≥ 120 s**;
+  - `100,light,light`: median duration **≤ 40 s**;
+  - `300,open,light`: median duration **≤ 0.6 ×** the `300,light,light` median, and side A (in the open)
+    breaks or dies first in **≥ 28 of 40** seeds.
+  Prototype values on these seeds: 157.2 s, 17.0 s, 66.0 s (0.42 ×) and 34 of 40 (3.7). A seed with no end
+  counts as 400 s.
+
+**3.6.7 What else moves.** Every number that copies a cover row moves with it: T-COV-2, T-COV-3 and
+T-SUP-1's wall case (above), the 3.4 example (kept as the built record; 3.6.4 has the new one), and
+`indirect-fire.md`'s HE suppression in cover (it multiplies by `cover.supp_mult` too: a mortar burst now
+gives a man in light cover 0.5 of its points, was 0.8; heavy 0.4, was 0.5). Fewer hits on men behind walls
+also means fewer struck rounds on those walls (`destruction.md` 3.3). Not changed: spotting, take-cover
+choices (they compare cover classes, not multipliers), garrison rows (`buildings.md` 7.3 has its own), the
+vehicle hit chance, and the AI. Every reference run with infantry fire changes its hash (#816 records
+them in `docs/determinism-runs.md`).
+
+### 3.7 Measured (#809): prototype on main `f382574`
+A scratch copy of simcore with the rule behind switches (not in the repo; `D:\Contention\tools\scratch\design-809`:
+`proto.py` patches `World::fire`, `duel809.cpp` is the 3.6.5 fixture, `sweep.py` and `soak.py` run them).
+The built numbers come from the same build with the switches off (its slice seed-1 hash equals stock
+`simcli`'s).
+
+**Firefight fixture, seeds 1–100** (median duration; "broken / wiped / none" is how the 100 fights ended;
+"side A lost" counts fights in which A's squad broke or died first):
+
+| Fixture | Built (`f382574`) | #809 | #809: broken / wiped / none | #809: side A lost |
+| --- | --- | --- | --- | --- |
+| 300 m, light v light | 9.8 s | **148.4 s** (p10 89.3, p25 112.0) | 75 / 23 / 2 | 47 |
+| 200 m, light v light | 7.5 s | 50.0 s | 52 / 48 / 0 | 28 |
+| 100 m, light v light | 6.3 s | **17.7 s** | 17 / 83 / 0 | 26 |
+| 300 m, open (A) v light | 7.8 s | **66.0 s** | 69 / 31 / 0 | 84 |
+| 300 m, open v open | 7.3 s | 60.0 s | 71 / 29 / 0 | 32 |
+| 100 m, open v open | 4.9 s | 7.0 s | 11 / 89 / 0 | 16 |
+| 100 m, open (A) v light | 5.4 s | 12.6 s | 28 / 72 / 0 | 75 |
+
+Built: 92 of the 100 fights at 300 m in cover end in a wipe-out. **Read:** at 300 m in cover the squads now
+trade fire for about two and a half minutes and three fights in four end in a break, not a massacre; at
+100 m it is over in under 20 s; a squad caught in the open at 300 m loses 84 of 100 in less than half the
+time. Close fighting stays lethal (wipe-outs) and is the reward for getting there. Side A wins most close
+fights (100 m: 74 of 100 in cover, 84 in the open; built: 56 and 50): ADC's squad is a man larger (9 v 8),
+and slower fights let a small edge add up (not isolated further). The slice is where that has to stay
+inside the bound.
+
+How the values were found (seeds 1–40 each, medians of `300 light v light` / `300 open v light` / `100
+light v light`; both kinds' `half_m` equal until the last step):
+- range factor alone (`half_m` 100, built cover): 85 / 63 / 14 s; the open side is hardly worse off;
+- + posture (0.5 still, 0.3 pinned): 225 / 166 / 17 s; the open side still gains almost nothing;
+- + light cover 0.5 / 0.5: open and cover separate (about 2 ×), but light v light runs too long at `half_m`
+  100–120 (270–360 s; 6 to 13 of 40 fights never end);
+- `half_m` 150, still 0.6, light 0.4 / 0.5 (heavy follows, 3.6.1): 190 / 77 / 17 s; slice 57.0 % (below);
+- MGs to `half_m` 200 (250 tried: 300 m in cover drops to 122 s on 100 seeds, too near the target):
+  157 / 66 / 17 s; chosen.
+
+**Slice, AI v AI, seeds 1–1,800** (`simcli --data data --map-file data/maps/greybox_01/map.json
+--scenario slice --ticks 36000 --ai 0,1`; ADC's share of decided matches; bound 40–60 %):
+
+| Build | 1–600 | 601–1,200 | 1,201–1,800 | Pool | Draws | Men lost a match, ADC / EDP |
+| --- | --- | --- | --- | --- | --- | --- |
+| built (`f382574`) | 309 / 291, 51.5 % | 268 / 330, 44.8 % | 298 / 302, 49.7 % | 875 / 923, **48.7 %** | 2 | 53.4 / 54.3 |
+| #809, both `half_m` 150 | 358 / 242, 59.7 % | 331 / 269, 55.2 % | 337 / 263, 56.2 % | 1,026 / 774, **57.0 %** | 0 | 53.3 / 55.4 |
+| **#809 as specified** (MG 200) | 332 / 267, 55.4 % | 316 / 283, 52.8 % | 340 / 260, 56.7 % | 988 / 810, **54.9 %** | 2 | 53.7 / 55.0 |
+
+Median match length is 17.8 minutes in all three, and the men lost a match hardly move: the slice's
+deaths come mostly from mortars, vehicles and close fights (`slice.md` §9.6: each side's mortar took about
+40 % of its kills), which this rule does not touch. The PO's complaint is about what he sees between squads,
+which the fixture measures. The ADC lean (+6.2 points) is probably the close-fight edge above (not isolated); the slice stays inside
+its bound on every set. #816 re-measures on the real build.
 
 ---
 
