@@ -712,6 +712,78 @@ def destruction_errors(doc: dict, weapons: dict[str, dict], props_doc: dict | No
     return errors
 
 
+RAM_MOBILITY = "tracked"  # destruction-v2.md: only tracked hulls ram (issue #847 check 4)
+
+
+def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, dict],
+                          unit_classes: list[str], terrain_classes: list[str]) -> list[str]:
+    """Cross-checks on combat_rules.json `destruction_v2` (#847, destruction-v2.md §15 item 1), on a schema-valid
+    file. The block is optional: absent, nothing is checked (check 8). `weapons` and `units` map weapons.csv and
+    units.csv ids to their rows; `unit_classes` and `terrain_classes` are the schema enums. The schema owns each
+    key's type and range; these checks need other blocks or files. `garrison` is schema-required; `destruction` is
+    optional, so the checks that read it (3: the matrix row, 5: the ground states) are skipped without it."""
+    if "destruction_v2" not in doc:
+        return []
+    v, where = doc["destruction_v2"], "combat_rules.json: destruction_v2"
+    errors: list[str] = []
+    s, r = v["section"], v["roof"]                                                                  # 1
+    if not s["holed_points"] < s["breached_points"]:
+        errors.append(f"{where}.section.holed_points {s['holed_points']} must be below breached_points "
+                      f"{s['breached_points']}")
+    if not s["holed_state"] <= s["breached_state"]:
+        errors.append(f"{where}.section.holed_state {s['holed_state']} must not be above breached_state "
+                      f"{s['breached_state']}")
+    if not r["holed_points"] < r["open_points"]:
+        errors.append(f"{where}.roof.holed_points {r['holed_points']} must be below open_points {r['open_points']}")
+    g = v["grenade"]                                                                                # 2
+    if not g["min_range_m"] < g["throw_range_m"]:
+        errors.append(f"{where}.grenade.min_range_m {g['min_range_m']} must be below throw_range_m "
+                      f"{g['throw_range_m']}")
+    if not g["inner_m"] < g["outer_m"]:
+        errors.append(f"{where}.grenade.inner_m {g['inner_m']} must be below outer_m {g['outer_m']}")
+    if len(g["in_window"]) != g["max_floor"] + 1:
+        errors.append(f"{where}.grenade.in_window has {len(g['in_window'])} entries, needs max_floor + 1 = "
+                      f"{g['max_floor'] + 1} (one per floor from the ground floor)")
+    max_floors = doc["garrison"]["max_floors"]  # schema: garrison and its max_floors are required
+    if not g["max_floor"] < max_floors:
+        errors.append(f"{where}.grenade.max_floor {g['max_floor']} must be below garrison.max_floors {max_floors}")
+    w = g["weapon"]                                                                                 # 3
+    if w in weapons:  # the grenade's weapons.csv row comes with its sim issue; until then nothing to check
+        if weapons[w].get("kind") != "he":
+            errors.append(f"{where}.grenade.weapon: '{w}' is kind '{weapons[w].get('kind')}', not 'he'")
+        if "destruction" in doc and w not in doc["destruction"]["matrix"]:
+            errors.append(f"{where}.grenade.weapon: '{w}' has no destruction.matrix row")
+    for cls in v["ram"]["classes"]:                                                                 # 4
+        if cls not in unit_classes:
+            errors.append(f"{where}.ram.classes: '{cls}' is not a units.csv class")
+            continue
+        for uid, u in sorted(units.items()):
+            if u.get("class") == cls and u.get("mobility") != RAM_MOBILITY:
+                errors.append(f"{where}.ram.classes: '{cls}' unit '{uid}' has mobility '{u.get('mobility')}', "
+                              f"not '{RAM_MOBILITY}'")
+    ground = doc.get("destruction", {}).get("classes", {}).get("ground")                            # 5
+    if ground is not None:
+        errors += key_set_errors(f"{where}.ground.crater_cm", v["ground"]["crater_cm"],
+                                 {st["id"] for st in ground["states"][1:]},
+                                 "a destruction.classes.ground state after the first")
+    ruts = v["ruts"]                                                                                # 6
+    errors += key_set_errors(f"{where}.ruts.terrain_pct", ruts["terrain_pct"], set(terrain_classes),
+                             "a terrain.csv class")
+    graded = ruts["states"][1:]  # state 0 is only an id
+    for prev, st in zip(graded, graded[1:]):
+        if not st["points"] > prev["points"]:
+            errors.append(f"{where}.ruts.states.{st['id']}: points {st['points']} must be above the previous "
+                          f"threshold {prev['points']}")
+    overlays = [("ground.spill", v["ground"]["spill"])] + [(f"ruts.states.{st['id']}", st)          # 7
+                                                           for st in ruts["states"][1:]]
+    for label, row in overlays:
+        for mob in MOBILITIES:
+            key = f"mult_{mob}"
+            if not row[key] > 0:
+                errors.append(f"{where}.{label}.{key}: {row[key]} blocks the cell (passability never shrinks)")
+    return errors
+
+
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
                smoke_keys: set[str] | None, faction_ids: set[str] | None) -> list[str]:
     """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
@@ -961,6 +1033,10 @@ def main() -> int:
         errors.extend(transport_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(optics_errors(rules_doc, {u["id"]: u for u in units}))
         errors.extend(breach_errors(rules_doc, {w["id"]: w for w in weapons}, {u["id"]: u for u in units}))
+        errors.extend(destruction_v2_errors(
+            rules_doc, {w["id"]: w for w in weapons}, {u["id"]: u for u in units},
+            load_schema("units.schema.json")["properties"]["class"]["enum"],
+            load_schema("terrain.schema.json")["properties"]["class"]["enum"]))
 
     # Map features (#73, #92): one row per feature type in combat_rules.json, and nothing else.
     feature_rows = load_rows("features.csv", "features.schema.json", errors)
