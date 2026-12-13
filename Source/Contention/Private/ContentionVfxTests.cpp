@@ -576,8 +576,18 @@ bool FContentionVfxBlastWeightTest::RunTest(const FString&)
 	TestEqual(TEXT("a short streak: the minimum spacing"), StreakSpacingCm(1000.f), StreakSpacingMinCm);
 	TestEqual(TEXT("zero length: the minimum"), StreakSpacingCm(0.f), StreakSpacingMinCm);
 	TestEqual(TEXT("NaN: the minimum"), StreakSpacingCm(std::numeric_limits<float>::quiet_NaN()), StreakSpacingMinCm);
-	const float Long = 400000.f; // a 4 km missile shot
-	TestTrue(TEXT("a long streak stays under the puff cap"), Long / StreakSpacingCm(Long) <= static_cast<float>(StreakMaxPuffs) + 0.01f);
+	// The puffs the loops lay: an unguided streak lays StreakIntervals + 1 (both ends); a guided one lays one per spacing
+	// passed, floor(along / spacing), never more than that.
+	for (const float Along : {0.f, 1.f, 400.f, 1000.f, 39999.f, 40000.f, 40001.f, 60000.f, 400000.f, 4000000.f})
+	{
+		const int32 Unguided = StreakIntervals(Along) + 1;
+		TestTrue(FString::Printf(TEXT("unguided %.0f cm: %d puffs within %d..%d"), Along, Unguided, StreakMinIntervals + 1, StreakMaxPuffs),
+			Unguided >= StreakMinIntervals + 1 && Unguided <= StreakMaxPuffs);
+		const int32 Guided = FMath::FloorToInt(Along / StreakSpacingCm(Along) + 1e-3f);
+		TestTrue(FString::Printf(TEXT("guided %.0f cm: %d puffs, at most %d"), Along, Guided, StreakMaxPuffs), Guided <= StreakMaxPuffs);
+	}
+	TestEqual(TEXT("NaN: the minimum intervals"), StreakIntervals(std::numeric_limits<float>::quiet_NaN()), StreakMinIntervals);
+	TestEqual(TEXT("a 4 km streak lays exactly the cap"), StreakIntervals(400000.f) + 1, StreakMaxPuffs);
 	return true;
 }
 

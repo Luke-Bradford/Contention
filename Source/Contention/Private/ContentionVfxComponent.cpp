@@ -1265,9 +1265,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				{
 					// A grey smoke streak left along the path it flew, each puff laid as the head passes, hanging and widening
 					// for StreakLingerS (3.3, #819).
-					const float AlongCm = static_cast<float>(FVector::Dist(From, End));
-					const int32 K = FMath::Clamp(FMath::CeilToInt(AlongCm / StreakSpacingCm(AlongCm)), 4, StreakMaxPuffs);
-					for (int32 J = 0; J <= K; ++J)
+					const int32 K = StreakIntervals(static_cast<float>(FVector::Dist(From, End)));
+					for (int32 J = 0; J <= K; ++J) // K + 1 puffs, both ends included: at most StreakMaxPuffs
 					{
 						const float A = static_cast<float>(J) / K;
 						Linger(FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), StreakLingerS, StreakPuffCm, StreakPuffCm * StreakGrowX,

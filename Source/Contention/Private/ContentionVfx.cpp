@@ -679,6 +679,15 @@ float StreakSpacingCm(float AlongCm)
 	return FMath::Max(StreakSpacingMinCm, AlongCm / static_cast<float>(StreakMaxPuffs));
 }
 
+int32 StreakIntervals(float AlongCm)
+{
+	if (!(AlongCm > 0.f))
+	{
+		return StreakMinIntervals;
+	}
+	return FMath::Clamp(FMath::CeilToInt(AlongCm / StreakSpacingCm(AlongCm)), StreakMinIntervals, StreakMaxPuffs - 1);
+}
+
 bool HasMotor(const FString& ClassName)
 {
 	return ClassName == TEXT("rocket") || ClassName == TEXT("missile");

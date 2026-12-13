@@ -296,6 +296,10 @@ inline constexpr int32 StreakMaxPuffs = 100; // per flight: the puff spacing wid
 // StreakMaxPuffs. Non-positive or NaN lengths give the minimum.
 inline constexpr float StreakSpacingMinCm = 400.f;
 CONTENTION_API float StreakSpacingCm(float AlongCm);
+// An unguided rocket's streak, laid at once from muzzle to end: the number of intervals between its puffs, so it lays this
+// plus one puffs, at least StreakMinIntervals + 1 and at most StreakMaxPuffs. Non-positive or NaN lengths give the minimum.
+inline constexpr int32 StreakMinIntervals = 4;
+CONTENTION_API int32 StreakIntervals(float AlongCm);
 // Whether a weapon class launches with a backblast and flies with a glowing motor (rocket, missile).
 CONTENTION_API bool HasMotor(const FString& ClassName);
 
