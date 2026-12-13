@@ -62,9 +62,13 @@ Unreal inputs exist is tracked by §9's Unreal issues (#122 and #123 are still o
 ## 3. Move paces (`orders.pace`) (built in the sim, #118 / PR #169)
 | Pace | `speed_mult` | `posture_mult` | `fire_on_move` | `halt_on_contact` | Infantry speed |
 | --- | --- | --- | --- | --- | --- |
-| normal | 1.0 | 1.0 | yes | no | 1.6 m/s (built) |
-| fast | 1.5 | 1.2 | **no** | no | 2.4 m/s |
-| careful | 0.5 | 0.6 | yes | **yes** | 0.8 m/s |
+| normal | 1.0 | 1.0 | yes | no | 1.6 m/s (built); **2.2 m/s** designed (#810) |
+| fast | 1.5 | 1.2 | **no** | no | 2.4 m/s; **3.3 m/s** designed |
+| careful | 0.5 | 0.6 | yes | **yes** | 0.8 m/s; **1.1 m/s** designed |
+
+**Designed (#810, `formations.md` §13.3):** `soldierSpeed` below becomes `orders.walk_mps` (2.2) whenever the
+World has combat rules; `WorldConfig::soldierSpeed` (1.6) stays for Worlds without them. The worked
+examples of §3.1 use the built 1.6 m/s.
 
 Rules (each applies while the squad is moving under that pace; a squad's pace is stored on the squad and
 set by every `Move`, `Face` sets `normal`, `FallBack` sets `fast`):
