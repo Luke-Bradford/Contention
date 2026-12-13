@@ -38,8 +38,8 @@ point runs through long stretches with nothing to stop behind (§2 measure):
 cell within 16 m (`formations.md` §13.1, research 43 §5). That half is this issue's.
 
 ## 2. The measure
-A design yardstick, computed by a script on the map data (scratch oracle `cover.py`, §9); nothing in the sim
-reads it. Each rule mirrors the sim's own cover rank (`formations.md` §11.1) so "cover" here means what a
+A design yardstick, computed by a script on the map data (`docs/research/44-map-cover-oracle.py`, §9); nothing in the
+sim reads it. Each rule mirrors the sim's own cover rank (`formations.md` §11.1) so "cover" here means what a
 soldier there would get.
 
 ### 2.1 Cover cell
@@ -85,6 +85,8 @@ edge), EDP west ((300, 964) → (436, 520)), EDP east (ridge (690, 720) → (588
 - **Share within 15 m:** covered cells ÷ measured cells.
 - **Longest open crossing:** the longest run of consecutive uncovered cells, in metres along the path (2 m
   for the run's first cell, then 2 m per straight step and 2.83 m per diagonal).
+- **Covered route (§11 only):** the same path search with every uncovered cell's step cost × 3: the route a
+  squad that seeks cover would take. It is reported beside the cheapest path, not held to a target.
 
 ### 2.4 Targets
 | Number | Target | Why (research 44 §4) |
@@ -285,7 +287,7 @@ without `bales_s_road` and `hulk_road_s3`) met every cover target but took the s
 | without n_west / n_east / n_flank (one at a time) | 86-107 of 300 | 28.7-35.7 % |
 | without n_mid (EDP's centre cover) | 72 / 228 / 0 | 24.0 % |
 | **without s_mid** (ADC's centre cover) | 160 / 140 / 0 | **53.3 %** |
-| without one part of s_mid: the two start copses / the field-splitting hedges / the four props / the paddock hedge and wall / the orchard | 95 / 111 / 97 / 116 / 100 of 300 | 31.7 / 37.1 / 32.3 / 38.7 / 33.3 % |
+| without one part of s_mid: the two start copses / the field-splitting hedges / the four props / the paddock hedge and wall / the orchard | 95 / 111 / 97 / 116 / 100 of 300 | 31.7 / 37.0 / 32.3 / 38.7 / 33.3 % |
 | without the orchard and the paddock wall | 98 / 202 / 0 | 32.7 % |
 | without the orchard, the paddock hedge and the paddock wall | 144 / 156 / 0 | 48.0 % |
 | without the orchard and the paddock hedge, plus `bales_s_road` and `hulk_road_s3` (the first fix) | 145 / 155 / 0 | **48.3 %** |
@@ -362,7 +364,8 @@ passes on it. It does not travel with this spec because it moves literals that `
   the ridge point's cell (345, 360) from (250, 0); every dressing entrance is reachable on foot from road cell
   (255, 200).
 - **T-COVER-4 (balance):** T-AI-12 as written passes; the slice soak stays inside `slice.md`'s 40/60 bar.
-- **T-COVER-5 (the measure, design-side):** re-running the oracle (§2) on the landed data gives the §4 tables.
+- **T-COVER-5 (the measure, design-side):** `python docs/research/44-map-cover-oracle.py` (§2) on the landed data prints the §4
+  and §5.1 tables.
   This is the design lane's check, not a sim test.
 
 ## 10. Art (Codex dresses what the data places)

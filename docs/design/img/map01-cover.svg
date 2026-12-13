@@ -129,7 +129,7 @@
 <text x="258.4" y="248.8" font-family="sans-serif" font-size="10" fill="#900">village</text>
 <circle cx="322.5" cy="158.8" r="13.5" fill="none" stroke="#c00" stroke-dasharray="3,2"/>
 <text x="338.5" y="158.8" font-family="sans-serif" font-size="10" fill="#900">ridge</text>
-<text x="484" y="16" font-family="sans-serif" font-size="13">After #811: 44 new entries outlined in orange</text>
+<text x="484" y="16" font-family="sans-serif" font-size="13">After #811: 43 new entries in orange (gateway not drawn)</text>
 <rect x="484" y="22" width="460" height="460" fill="#dfe8c8" stroke="#333"/>
 <polygon points="619.0,419.8 700.0,419.8 700.0,347.8 619.0,347.8" fill="#e8d79a"/>
 <polygon points="727.0,428.8 808.0,428.8 808.0,347.8 727.0,347.8" fill="#e8d79a"/>

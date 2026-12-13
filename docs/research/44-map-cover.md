@@ -57,7 +57,7 @@ are seldom empty:
   dressing only, not a rule.
 - **Copses** (small field woods, often on wet corners or poor ground) and **orchards** at the edge of a farm
   or village (research 40 §2: standard fruit trees 6-10 m apart). **On the map:** `forest` polygons of
-  0.2-0.4 ha. An orchard is more open than a wood; ruling it as forest is a stand-in (light cover, sight
+  0.16-0.45 ha. An orchard is more open than a wood; ruling it as forest is a stand-in (light cover, sight
   through 50 m), noted in `map01-cover.md` §7.
 - **Field barns, paddock walls, bale stacks and wrecks:** a barn on the field away from the farm, a stone
   wall round a paddock behind the village, round bales left at a field edge, a burnt car pushed onto the verge
