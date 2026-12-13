@@ -23,7 +23,8 @@ enum EOverlay : uint32
 	SimTime = 1 << 4,  // sim tick, cost of a sim step (last / average / worst over the last second)
 	Shots = 1 << 5,    // debug tracer lines and impact markers (off by default: the game view has none, #221)
 	Buildings = 1 << 6, // per building: D / SP and the state number (buildings.md 19.11)
-	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings,
+	Smoke = 1 << 7,     // every cell with smoke(c) > 0, tinted by its density (combat.md 6.8, #197)
+	All = Squads | Spotting | Los | Grid | SimTime | Shots | Buildings | Smoke,
 };
 
 // Name and one-line description of each overlay, in display order.
@@ -49,6 +50,9 @@ CONTENTION_API TArray<FString> StartupTokens(const FString& CommandLineValue);
 // "squads los" (the names of the overlays on, in display order), or "none".
 CONTENTION_API FString Describe(uint32 Mask);
 
+// The tint of a cell with smoke density d (0..1] in the smoke overlay: alpha = d, as combat.md 6.8 has it; alpha 0 for
+// d <= 0 or NaN.
+CONTENTION_API FLinearColor SmokeCellColour(float Density);
 // Fill colour for a gameplay grid cell's terrain class (translucent).
 CONTENTION_API FLinearColor TerrainColour(simcore::TerrainClass Terrain);
 // Outline colour for a cell's feature; alpha 0 for Feature::None.

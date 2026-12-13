@@ -132,6 +132,10 @@ void AContentionHUD::DrawOverlays()
 	{
 		DrawBuildingOverlay();
 	}
+	if (IsOn(Smoke))
+	{
+		DrawSmokeCells();
+	}
 	DrawSimTime(); // also says which overlays are on
 }
 
@@ -439,6 +443,72 @@ void AContentionHUD::DrawGridCells()
 	const FString Label = Grid ? FString::Printf(TEXT("grid %ux%u cells"), Grid->width(), Grid->height())
 							   : FString(TEXT("no grid: open plain (WorldConfig.grid null until map 01 loads, #90)"));
 	DrawWorldText(Label, FVector(Centre.X, Centre.Y, Z), TextColour);
+}
+
+void AContentionHUD::DrawSmokeCells()
+{
+	const FOverlayContext C = GetContext(GetWorld());
+	if (!C.Sim || !C.View || !Canvas)
+	{
+		return;
+	}
+	// Every cell the sim says has smoke now: the cells of each active cloud's disc, read back through smokeDensity so the
+	// tint is the sim's own layer and not a second copy of the disc rule. A cell covered by two clouds is tinted once.
+	TSet<int64> Done;
+	TArray<FCanvasUVTri> Tris;
+	constexpr float LiftCm = 20.f;
+	const float CellM = static_cast<float>(simcore::kCellSizeM);
+	for (const simcore::SmokeCloudView& Cloud : C.Sim->smokeClouds())
+	{
+		if (Cloud.density <= 0)
+		{
+			continue; // waiting to start: no cell has smoke yet
+		}
+		const int32 R = static_cast<int32>(Cloud.radius);
+		for (int32 Dy = -R; Dy <= R; ++Dy)
+		{
+			for (int32 Dx = -R; Dx <= R; ++Dx)
+			{
+				const simcore::CellXY Cell{Cloud.centre.x + Dx, Cloud.centre.y + Dy};
+				const float D = static_cast<float>(C.Sim->smokeDensity(Cell));
+				bool bSeen = false;
+				Done.Add((static_cast<int64>(Cell.y) << 32) | static_cast<uint32>(Cell.x), &bSeen);
+				if (D <= 0.f || bSeen)
+				{
+					continue;
+				}
+				FVector Corner[4];
+				bool bVisible = true;
+				for (int32 K = 0; K < 4; ++K)
+				{
+					const float X = (Cell.x + (K == 1 || K == 2 ? 1 : 0)) * CellM;
+					const float Y = (Cell.y + (K >= 2 ? 1 : 0)) * CellM;
+					Corner[K] = Project(ContentionCoords::ToWorld(X, Y, C.View->GroundAt(FVector2f(X, Y)) + LiftCm), false);
+					bVisible = bVisible && Corner[K].Z > 0.f; // not behind the camera
+				}
+				if (!bVisible)
+				{
+					continue;
+				}
+				FCanvasUVTri T1;
+				T1.V0_Pos = FVector2D(Corner[0].X, Corner[0].Y);
+				T1.V1_Pos = FVector2D(Corner[1].X, Corner[1].Y);
+				T1.V2_Pos = FVector2D(Corner[2].X, Corner[2].Y);
+				T1.V0_Color = T1.V1_Color = T1.V2_Color = ContentionOverlay::SmokeCellColour(D);
+				FCanvasUVTri T2 = T1;
+				T2.V1_Pos = FVector2D(Corner[2].X, Corner[2].Y);
+				T2.V2_Pos = FVector2D(Corner[3].X, Corner[3].Y);
+				Tris.Add(T1);
+				Tris.Add(T2);
+			}
+		}
+	}
+	if (!Tris.IsEmpty())
+	{
+		FCanvasTriangleItem Item(Tris, GWhiteTexture);
+		Item.BlendMode = SE_BLEND_Translucent;
+		Canvas->DrawItem(Item);
+	}
 }
 
 void AContentionHUD::DrawSimTime()
