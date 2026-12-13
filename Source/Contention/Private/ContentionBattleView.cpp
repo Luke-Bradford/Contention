@@ -1567,12 +1567,18 @@ void AContentionBattleView::FadeCrowns(float DeltaSeconds)
 	// Crown fade (#309): the units the player sees now (alive, drawn: own, or spotted enemies, ContentionFog::IsShown) are the
 	// targets; a crown between one of them and the camera is drawn see-through by the map view.
 	AContentionMapView* Map = Subsystem->GetMapViewForPresentation();
-	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	if (!Map || !Player || !Player->PlayerCameraManager)
+	if (!Map)
 	{
-		return;
+		return; // no trees drawn, so none faded
 	}
 	CrownTargets.Reset();
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Player || !Player->PlayerCameraManager)
+	{
+		// No camera this frame: no targets, so crowns already faded still ease back and are restored.
+		Map->FadeCrowns(CrownTargets, FVector::ZeroVector, DeltaSeconds);
+		return;
+	}
 	for (const FSoldierView& V : Views)
 	{
 		if (V.bShown && V.bPlaced && V.Pose != EPose::Dead)
