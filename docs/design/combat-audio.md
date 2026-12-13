@@ -367,7 +367,7 @@ Every dropped Shot still counts for the battle bed (§9). Nothing dropped change
 | --- | --- | --- |
 | `CC0-1.0` (Freesound and other CC0 sites) | yes, no credit needed | yes, but we don't (§12.2) |
 | `sonniss-gdc` (#GameAudioGDC bundles, licence v2.0, 2026-08-27) | yes: commercial, royalty-free, no attribution | **never**: the licence forbids supplying the sounds as sound effects to anyone; the repo is public |
-| `own` (MetaSounds synthesis, our recordings) | yes | yes |
+| `own` (synthesis by a repo script or a MetaSound, our recordings) | yes | yes |
 
 Not allowed: CC-BY (needs a credits screen we do not have yet), CC-BY-NC and anything non-commercial, paid
 packs (until the PO says otherwise), anything ripped from video (Freesound uploads cut from news or military
@@ -378,10 +378,12 @@ Sonniss forbids using its files for AI/ML training; we never do.
 - Audio files go to **Perforce** under `Content/Audio/<set>/[<layer>/][single|volley/]` (git-ignored). The
   repo has only `data/audio_sources.json`.
 - **One manifest entry per source file**: set, status (`candidate`, `imported`, `rejected`), licence,
-  source (`freesound`, `sonniss`, `metasound`, `recording`), URL (the Freesound page; for Sonniss the bundle
+  source (`freesound`, `sonniss`, `metasound`, `script` (made by a repo script, e.g.
+  `tools/unreal/audio_prep_353.py`), `recording`), URL (the Freesound page; for Sonniss the bundle
   page, with the year and vendor folder in `title`/`notes`), author, title, `content_path` (`/Game/Audio/…`,
-  required once imported), notes. The schema forces Freesound entries to be CC0 with a freesound.org URL,
-  Sonniss entries to be `sonniss-gdc`, synthesis and recordings `own`.
+  required once imported; a list of folders when the file's cuts went to several layer folders, e.g. one MG
+  recording cut into `shot_mg/{close,mid,far,distant}/single`), notes. The schema forces Freesound entries to
+  be CC0 with a freesound.org URL, Sonniss entries to be `sonniss-gdc`, synthesis (`metasound`, `script`) and recordings `own`.
 - **Licence check per file:** before import, open the file's page and read the licence there (Freesound
   shows it on every sound page; a Sonniss vendor folder may carry its own licence text: read it). A file whose
   page says anything other than CC0 is not imported.
@@ -395,6 +397,22 @@ rejected. Gaps no CC0 field recording fills: **the supersonic crack** (synthesis
 a 0.3–1 ms rise, a linear fall through zero over ~0.3 ms for 5.56 mm to ~0.6 ms for 12.7 mm, then a short
 high-passed tail), **impacts by surface**, **smoke pops**, **modern MG and autocannon**: take them from the
 Sonniss bundles (2015–2026 bundles are all free; weapons, impacts and explosions are well covered there).
+
+### 12.4 Imported so far (#353, #797)
+On 2026-12-13 the 16 Freesound candidates and both crack sets went into Perforce (`status: imported`; licences
+re-read on each page that day, all CC0). The Freesound files are the site's HQ **previews** (lossy MP3,
+decoded to 16-bit WAV): the originals need a login. Replace each with its original when the PO downloads it;
+`content_path` stays the same. The cracks are 3 N-wave variants per set made by
+`tools/unreal/audio_prep_353.py` (`source: script`). No file was rejected on import.
+
+Sets with no file yet (they log once and play nothing, T-AUD-12): `shot_hmg`, `shot_autocannon`, `shot_agl`,
+every `launch_*`, every `impact_*` but `impact_stone`, every `hit_*`, `blast_small`/`medium`/`large`/`debris`,
+every `smoke_*` and `incoming_*`, `engine_tracked_*`, `amb_battle_bed`/`forest`/`village`. **Source rule for
+them, in order:** (1) a Sonniss #GameAudioGDC bundle vendor folder (free, `sonniss-gdc`, Perforce only;
+§12.3: weapons, impacts and explosions are well covered there); (2) a CC0 Freesound field recording
+that passes §12.1; (3) synthesis by script, only for sounds that are mostly shaped noise (smoke pop, the
+incoming whistle). Never a paid pack or a licence outside §12.1. Realism and fun agree here: a real recording
+reads as real at every distance layer, a synthesised gunshot or blast does not.
 
 ## 13. Realism vs fun
 | Choice | Real | Ours | Why |
