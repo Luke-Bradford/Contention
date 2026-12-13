@@ -540,7 +540,7 @@ TEST_CASE("formations.csv: load errors") {
     bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s\n"
         "line,5,0,2,2,1.25,0.75,90\n",
         "reslot_deg");
-    bad(h + kLine + kWedge + kColumn + "auto,5,5,2,2,1.25,0.75,90,60\n",
+    bad(h + kLine + kWedge + kColumn + "auto,5,5,2,2,1.25,0.75,90,60,2,0.75\n",
         "formations.csv:5:"); // Auto has no row
     bad(h + "line,-5,0,2,2,1.25,0.75,90,60,0,0.75\n" + kWedge + kColumn,
         "side_spacing_m must be between 0 and 20");
