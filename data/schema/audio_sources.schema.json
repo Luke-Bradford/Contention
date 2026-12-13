@@ -5,7 +5,8 @@
   "required": ["version", "doc", "licences", "files"],
   "additionalProperties": false,
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "game_path": {"type": "string", "pattern": "^/Game/Audio/"}
   },
   "properties": {
     "version": {"const": 1},
@@ -36,18 +37,20 @@
           "set": {"$ref": "#/$defs/id", "description": "An audio.json sets key (validator)."},
           "status": {"enum": ["candidate", "imported", "rejected"]},
           "licence": {"enum": ["CC0-1.0", "sonniss-gdc", "own"]},
-          "source": {"enum": ["freesound", "sonniss", "metasound", "recording"]},
+          "source": {"enum": ["freesound", "sonniss", "metasound", "script", "recording"], "description": "script = made by a repo script (e.g. tools/unreal/audio_prep_353.py), not a MetaSound."},
           "url": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^https://"}]},
           "author": {"type": "string", "minLength": 1},
           "title": {"type": "string", "minLength": 1},
-          "content_path": {"oneOf": [{"type": "null"}, {"type": "string", "pattern": "^/Game/Audio/"}]},
+          "content_path": {"description": "The Content folder the cuts of this file were imported to; a list when they went to several layer folders (#797).",
+            "oneOf": [{"type": "null"}, {"$ref": "#/$defs/game_path"},
+                      {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/game_path"}}]},
           "notes": {"type": "string"}
         },
         "allOf": [
-          {"if": {"properties": {"status": {"const": "imported"}}}, "then": {"properties": {"content_path": {"type": "string"}}}},
+          {"if": {"properties": {"status": {"const": "imported"}}}, "then": {"properties": {"content_path": {"not": {"type": "null"}}}}},
           {"if": {"properties": {"source": {"const": "freesound"}}}, "then": {"properties": {"licence": {"const": "CC0-1.0"}, "url": {"type": "string", "pattern": "^https://freesound\\.org/people/"}}}},
           {"if": {"properties": {"source": {"const": "sonniss"}}}, "then": {"properties": {"licence": {"const": "sonniss-gdc"}}}},
-          {"if": {"properties": {"source": {"enum": ["metasound", "recording"]}}}, "then": {"properties": {"licence": {"const": "own"}}}}
+          {"if": {"properties": {"source": {"enum": ["metasound", "script", "recording"]}}}, "then": {"properties": {"licence": {"const": "own"}}}}
         ]
       }
     }
