@@ -141,6 +141,10 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 		{
 		case CombatEventType::Impact:
 		{
+			if (E.shell == simcore::Shell::Smoke)
+			{
+				break; // a smoke round blasts nothing (combat.md 6.5): no section mark, no shaken foliage, no crater
+			}
 			const FVector2f At(static_cast<float>(E.at.x), static_cast<float>(E.at.y));
 			if (WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Building)) > 0)
 			{

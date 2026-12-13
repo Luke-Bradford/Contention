@@ -81,6 +81,10 @@ private:
 	// selected squad's breach is aimed at, and the countdown over each own charge.
 	void DrawBreach(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const simcore::World& World);
+	// Smoke armed (combat.md 6.8, #197): at the cursor, a disc for each selected squad that would get an order (a grenade's,
+	// a vehicle's three, a mortar's with its scatter ring): white when one would accept, else red.
+	void DrawSmokePreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const UContentionSimSubsystem& Sim);
 	// A refused order (OrderDropped, #123): a short red ring at the squad's leader.
 	void DrawOrderDrops(const UContentionSimSubsystem& Sim, const class AContentionBattleView& View);
 	void DrawCellBox(const class AContentionBattleView& View, int32 CellX, int32 CellY, const FLinearColor& Colour);
@@ -157,6 +161,8 @@ private:
 	void DrawBuildingBadges(const UContentionSimSubsystem& Sim);
 	// The debug overlay's line per building (ContentionOverlay::Buildings): index, kind, D, SP and state.
 	void DrawBuildingOverlay();
+	// The smoke overlay (ContentionOverlay::Smoke, combat.md 6.8): a tint on every cell with smoke(c) > 0, alpha = smoke(c).
+	void DrawSmokeCells();
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
 	// with its name to the right if bName. Returns the box it covers.
 	FBox2D DrawPointChip(const simcore::World& World, uint32 Point, FVector2D Centre, bool bName);

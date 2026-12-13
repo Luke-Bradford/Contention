@@ -141,6 +141,20 @@ public:
 	// (the sim refuses it: OrderDropped), which is how a console check shows the refusal.
 	bool OrderBreach(FVector2f TargetMetres, bool bFast);
 
+	// Smoke (combat.md 6.8, #197). Key B (or the SMOKE button) arms it, only while a selected squad carries smoke or is a
+	// mortar section with a smoke shell; the next left click on ground sends `FireMission(P, Smoke)` to each selected
+	// indirect squad with a smoke shell and `Smoke(P)` to each other squad with a source. Esc or a right click disarms; the
+	// click disarms it. The sim alone accepts or refuses each order (OrderDropped); the preview is only a hint.
+	void ToggleSmoke();
+	bool IsSmokeArmed() const { return bSmokeArmed; }
+	// The ground point under the cursor (sim metres) while armed over ground, else unset: where the preview discs go.
+	TOptional<FVector2f> GetSmokeHover() const { return SmokeHover; }
+	// A left click at Pixel while armed: the ground under it. False (nothing sent, stays armed) over no ground.
+	bool OrderSmokeAt(FVector2D Pixel);
+	// Every selected squad that carries smoke or is a mortar with a smoke shell gets its order at the point (sim metres).
+	// False (nothing sent) without a battle, such a squad, or for a point that is not finite or is off the map.
+	bool OrderSmoke(FVector2f TargetMetres);
+
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
 	void BuildInput();
@@ -163,6 +177,9 @@ private:
 	bool IsCarefulHeld() const; // a CarefulKeys key (Ctrl) is down
 	void OnDismount(const FInputActionValue& Value);
 	void OnBreach(const FInputActionValue& Value);
+	void OnSmoke(const FInputActionValue& Value);
+	// Disarms every armed order but the one about to be armed (one at a time, #123).
+	void DisarmAll();
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
 	// drawn height it passes under. Input picking only: the sim never reads it (rule 3).
 	bool PixelToBreachCell(FVector2D Pixel, simcore::CellXY& OutCell) const;
@@ -209,6 +226,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> FaceAction;
 	UPROPERTY() TObjectPtr<UInputAction> FallBackAction;
 	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
+	UPROPERTY() TObjectPtr<UInputAction> SmokeAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
@@ -243,6 +261,9 @@ private:
 	bool bBreachArmed = false;
 	bool bFaceArmed = false; // the FACE button waits for a left click on ground (#123)
 	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
+	bool bSmokeArmed = false;
+	TOptional<FVector2f> SmokeHover; // GetSmokeHover
+	FString SmokeCursorText;         // GetCursorText while armed
 	TOptional<ContentionBuildingHud::FEnterCursor> EnterHover; // GetEnterHover
 	TOptional<FVector2D> VirtualPointer; // SetVirtualPointer
 	bool bForceShowAll = false;

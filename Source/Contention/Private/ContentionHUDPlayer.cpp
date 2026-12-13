@@ -20,6 +20,7 @@
 #include "ContentionOrderSettings.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionSmoke.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -133,6 +134,10 @@ struct AContentionHUD::FSquadView
 	simcore::BreachState Breach = simcore::BreachState::None;
 	uint32 BreachProgress = 0;
 	uint32 BreachTicks = 0;
+	// Smoke (combat.md 6.8, #197): what the squad carries and uses left, and a mortar section's smoke mission label.
+	simcore::SmokeSource SmokeSource = simcore::SmokeSource::None;
+	uint32 SmokeCharges = 0;
+	FString MissionText;
 };
 
 namespace
@@ -333,6 +338,14 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 			V.Breach = B.state;
 			V.BreachProgress = B.progress;
 			V.BreachTicks = B.placeTicks;
+		}
+		V.SmokeSource = S.smokeSource;
+		V.SmokeCharges = S.smokeCharges;
+		if (S.missionActive && S.missionShell == simcore::Shell::Smoke && S.leader != simcore::kNoSoldier)
+		{
+			const simcore::HeWeaponRule* He = World.heRule(World.soldierWeapon(S.leader));
+			V.MissionText = ContentionSmoke::MissionLabel(true, S.missionShell, S.hasRanging, S.rangedCount,
+				He ? static_cast<uint32>(FMath::Max(0, He->adjustRounds)) : 0u, S.roundsLeft);
 		}
 		V.Order.bBroken = S.broken;
 		V.Order.bMoving = S.moving;
@@ -1361,11 +1374,26 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 	{
 		DrawTextPx(TEXT("Engaging enemy"), Left, Y, HudSettings->TextPixels, Lin(HudSettings->BrokenColour));
 	}
+	else if (!Q.MissionText.IsEmpty())
+	{
+		DrawTextPx(Q.MissionText, Left, Y, HudSettings->TextPixels, White); // a mortar section's smoke mission (combat.md 6.8)
+	}
+	// The right of the row: charges (engineers), then smoke left (any squad that carries it).
+	TArray<FString> Right;
 	if (Q.bEngineer)
 	{
-		const FString Charges = ContentionBreach::ChargesLabel(Q.Charges);
-		DrawTextPx(Charges, Card.Max.X - Pad - TextSizePx(Charges, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
-			Q.Charges == 0 ? WithAlpha(White, 0.6f) : White);
+		Right.Add(ContentionBreach::ChargesLabel(Q.Charges));
+	}
+	const FString Smoke = ContentionSmoke::CardLabel(Q.SmokeSource, Q.SmokeCharges, false);
+	if (!Smoke.IsEmpty())
+	{
+		Right.Add(Smoke);
+	}
+	if (!Right.IsEmpty())
+	{
+		const FString Text = FString::Join(Right, TEXT(" · "));
+		DrawTextPx(Text, Card.Max.X - Pad - TextSizePx(Text, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
+			(Q.bEngineer ? Q.Charges == 0 : Q.SmokeCharges == 0) ? WithAlpha(White, 0.6f) : White);
 	}
 	GreyIfAboard(Q, Card);
 
@@ -1415,6 +1443,13 @@ void AContentionHUD::DrawSmallCard(const FSquadView& Q, FVector2D TopLeft)
 	const FString MountWord = BreachWord.IsEmpty() ? MountLabel(Q.Mount, Q.Aboard, Q.Living, FString(), true) : BreachWord;
 	const FString Word = MountWord.IsEmpty() ? OrderWord(Q.Order, HudSettings->ContactHaltTicks) : MountWord;
 	DrawTextPx(Word, Card.Min.X + Pad, Card.Max.Y - Pad - Px(HudSettings->TextPixels), HudSettings->TextPixels, White);
+	if (const FString Smoke = ContentionSmoke::CardLabel(Q.SmokeSource, Q.SmokeCharges, true); !Smoke.IsEmpty())
+	{
+		// "S2": smoke left, bottom right (combat.md 6.8); dim once none is left.
+		DrawTextPx(Smoke, Card.Max.X - Pad - TextSizePx(Smoke, HudSettings->TextPixels).X,
+			Card.Max.Y - Pad - Px(HudSettings->TextPixels), HudSettings->TextPixels,
+			Q.SmokeCharges == 0 ? WithAlpha(White, 0.6f) : White);
+	}
 	GreyIfAboard(Q, Card);
 
 	FContentionHudHit Hit;
@@ -1516,6 +1551,10 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	auto KeyText = [Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); };
 	// Fire mode shown lit when every selected squad has it.
 	auto IsLit = [&Selected](EOrderButton B) {
+		if (B != EOrderButton::FireAtWill && B != EOrderButton::ReturnFire && B != EOrderButton::HoldFire)
+		{
+			return false; // SMOKE is lit while armed (below), not by a fire mode
+		}
 		const EFireMode Mode = B == EOrderButton::FireAtWill ? EFireMode::FireAtWill
 			: B == EOrderButton::ReturnFire				   ? EFireMode::ReturnFire
 														   : EFireMode::HoldFire;
@@ -1535,7 +1574,17 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	Metrics.LabelPx = LabelPx;
 	Metrics.KeyPx = KeyPx;
 	Metrics.Margin = HudSettings->MarginPixels;
-	const TArray<FOrderButtonRect> Layout = LayoutOrderBar(Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText);
+	// SMOKE shows when a selected squad has smoke charges or is a mortar with a smoke shell (combat.md 6.8); a squad's own
+	// state is read from the sim, as for the cards.
+	const UContentionSimSubsystem* SmokeSim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
+	TArray<uint32> SelectedIds;
+	for (const FSquadView* Q : Selected)
+	{
+		SelectedIds.Add(Q->Index);
+	}
+	const bool bSmokeShown = SmokeSim && SmokeSim->GetSim() && ContentionSmoke::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
+	const TArray<FOrderButtonRect> Layout =
+		LayoutOrderBar(Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown);
 	FBox2D BarRect(ForceInit);
 	for (const FOrderButtonRect& Placed : Layout)
 	{
@@ -1547,7 +1596,8 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 		const bool bLit = (ButtonRow(B) == 1 && IsLit(B))
 			|| (Armed.IsSet() && ((B == EOrderButton::Move && Armed.GetValue() == EPace::Normal)
 				|| (B == EOrderButton::Fast && Armed.GetValue() == EPace::Fast)
-				|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)));
+				|| (B == EOrderButton::Careful && Armed.GetValue() == EPace::Careful)))
+			|| (B == EOrderButton::Smoke && PC && PC->IsSmokeArmed());
 		DrawRect(Lin(HudSettings->PanelColour), Rect.Min.X, Rect.Min.Y, Rect.Max.X - Rect.Min.X, H);
 		FLinearColor Edge = bLit ? SelectionGreen : WithAlpha(White, bAvailable ? 0.5f : 0.2f);
 		if (B == EOrderButton::FallBack)
