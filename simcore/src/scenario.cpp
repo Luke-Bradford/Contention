@@ -126,7 +126,7 @@ bool submitMortarDuel(World& world, const DataTables& data) {
 }
 
 World runReferenceScenario(const ReferenceScenario& s) {
-    World world({.seed = s.seed, .data = s.data});
+    World world({.seed = s.seed, .data = s.data, .formations = s.formations});
     submitReferenceScenario(world, s);
     world.stepN(s.ticks);
     return world;

@@ -378,6 +378,7 @@ std::string withoutOptics() {
 // loadDataDirectory runs them.
 DataLoadResult loadWith(const std::string& rules) {
     DataLoadResult r;
+    parseTestFormations(r);
     const std::string dir = std::string(CONTENTION_DATA_DIR) + "/";
     for (const auto& [name, parse] :
          {std::pair{"weapons.csv", &parseWeaponsCsv}, std::pair{"units.csv", &parseUnitsCsv},
@@ -477,9 +478,11 @@ TEST_CASE("optics: T-OPT-5 load errors, by path") {
     // The parse alone cannot know (units.csv may not be loaded yet), and without combat rules there is
     // nothing to check.
     DataLoadResult alone;
+    parseTestFormations(alone);
     parseCombatRulesJson(withOpticsUnits(R"("nobody": {"spot_range_m": 600})"), "combat_rules.json", alone);
     CHECK(alone.ok());
     DataLoadResult none;
+    parseTestFormations(none);
     checkOpticsUnits("combat_rules.json", none);
     CHECK(none.ok());
 }

@@ -240,6 +240,7 @@ TEST_CASE("transport: a bad transport block is refused at load") {
     const std::string good = ss.str();
     const auto load = [](const std::string& text) {
         DataLoadResult r;
+        parseTestFormations(r);
         parseCombatRulesJson(text, "combat_rules.json", r);
         return r;
     };

@@ -178,25 +178,6 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow
     return {side * row.sideSpacingM, -rank * row.backSpacingM};
 }
 
-FormationTable fallbackFormations(const WorldConfig& c) {
-    FormationTable t;
-    for (FormationRow& r : t.rows) {
-        r.leadS = c.formationLeadSeconds;
-        r.paceBandM = c.catchUpDistance;
-        r.hurryFactor = c.catchUpSpeedFactor;
-        r.easeFactor = c.slowDownSpeedFactor;
-    }
-    t.row(Formation::Line).sideSpacingM = c.lineSpacing;
-    t.row(Formation::Wedge).sideSpacingM = c.wedgeSpacingSide;
-    t.row(Formation::Wedge).backSpacingM = c.wedgeSpacingBack;
-    t.row(Formation::Column).backSpacingM = c.columnSpacing;
-    return t;
-}
-
-Vec2 formationOffset(Formation formation, std::uint32_t slot, const WorldConfig& c) {
-    return formationOffset(formation, slot, fallbackFormations(c).row(formation));
-}
-
 // The caps leave "none" (UINT32_MAX) and every uint32 counter far out of reach.
 static_assert(kMaxSoldiers < kNoTarget && kMaxSquads < kNoSquad && kMaxSoldiers < kNoSoldier);
 static_assert(std::uint32_t(kMaxSquadSize) <= kMaxSoldiers);
@@ -210,6 +191,8 @@ std::string worldConfigError(const WorldConfig& c) {
         return "WorldConfig::cornerWindowM must be finite and greater than 0";
     if (!(std::isfinite(c.standingSpeed) && c.standingSpeed >= 0))
         return "WorldConfig::standingSpeed must be finite and not negative";
+    if (!c.formations && !(c.data && c.data->formations))
+        return "WorldConfig has no formation table: set WorldConfig::formations or load formations.csv";
     // #712 (construction.md 5.5): with constructions.json every map building must resolve (the map loader
     // checks this too, when it is given the table; a World built from a map loaded without it is checked
     // here).
@@ -347,16 +330,17 @@ World::World(const WorldConfig& config)
             if (const auto u = config.data->unitIndex(id); u && seatsOf_[*u] == 0)
                 seatsOf_[*u] = static_cast<std::uint32_t>(n);
     }
-    // Formations (#104): the data's table when it has one, else WorldConfig's fallback (#469). The per-tick
-    // turn is capped at 0.5 rad as before; degrees become radians and a cosine (the + and * only series of
-    // vehicles.md 4.6) here, once.
-    const bool formationData = config.data && config.data->formations;
-    formations_ = formationData ? *config.data->formations : fallbackFormations(config);
+    // Formations (#104): WorldConfig::formations when set, else the data's table (worldConfigError() refused
+    // a config with neither). The per-tick turn is capped at 0.5 rad as before; degrees become radians and a
+    // cosine (the + and * only series of vehicles.md 4.6) here, once.
+    if (config.formations)
+        formations_ = *config.formations;
+    else if (config.data && config.data->formations)
+        formations_ = *config.data->formations;
     for (std::size_t f = 0; f < kFormationCount; ++f) {
         const FormationRow& r = formations_.rows[f];
-        const Scalar radS = formationData ? r.turnRateDegS * kRadiansPerDegree : config.formationTurnRate;
-        formationTurnStep_[f] = std::min(radS * kTickSeconds, Scalar(0.5));
-        formationReslotCos_[f] = formationData ? cosDegreesSeries(r.reslotDeg) : config.formationReslotCos;
+        formationTurnStep_[f] = std::min(r.turnRateDegS * kRadiansPerDegree * kTickSeconds, Scalar(0.5));
+        formationReslotCos_[f] = cosDegreesSeries(r.reslotDeg);
     }
     // combat.md 2.6 (#423): optics by unit index; 0 = not listed, the class value applies (an id the units
     // table does not have is checkOpticsUnits()'s error and is ignored here; the first entry for an id wins).
@@ -1435,11 +1419,11 @@ void World::takeCover(std::uint32_t si) {
 // moving squad, in squad order:
 // - The leader (lowest living index) walks to the destination, straight without a grid or along its A*
 //   waypoints with one (#143).
-// - Each follower's goal is its slot around where the leader will be formationLeadSeconds from now, along
+// - Each follower's goal is its slot around where the leader will be the row's lead_s from now, along
 //   his route (never past the destination), so the squad flows ahead instead of chasing the leader's back.
-//   The squad faces that point, turning at most formationTurnRate (#411).
-// - Speed: a follower more than catchUpDistance behind its slot around the leader's *current* position
-//   hurries (catchUpSpeedFactor); one ahead of it eases off (slowDownSpeedFactor). Measured along the
+//   The squad faces that point, turning at most the row's turn_rate_deg_s (#411).
+// - Speed: a follower more than the row's pace_band_m behind its slot around the leader's *current* position
+//   hurries (hurry_factor); one ahead of it eases off (ease_factor). Measured along the
 //   heading only, so sideways shuffling never changes pace.
 // Dead members drop out of the slot order, so the formation closes up. Once the leader is at the
 // destination, the slots are the halt positions.
@@ -1510,7 +1494,7 @@ void World::updateFormations() {
         const Scalar ahead = std::min(paced * form.leadS, remaining);
         // #411: `predicted` is `ahead` metres along the leader's route (round the waypoints' corners, not
         // straight on along the current leg), and the formation turns toward it at no more than
-        // formationTurnRate. So a path's corners turn the wedge gradually and early, instead of swinging
+        // turn_rate_deg_s. So a path's corners turn the wedge gradually and early, instead of swinging
         // every follower's slot at once (which walked the men on the arms backwards).
         const Vec2 predicted = alongRoute(s.path, s.pathNext, lead, aim, ahead);
         const Vec2 look = predicted - lead;

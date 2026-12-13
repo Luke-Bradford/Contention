@@ -21,10 +21,14 @@ struct ReferenceScenario {
     // order (so `size` is ignored and squad sizes come from the units), and the world fights (#12).
     // Not owned; must outlive the world. Null = the unarmed movement-only scenario.
     const DataTables* data = nullptr;
+    // The formation numbers of a run without data (#469; with data, its formations.csv table is used). Not
+    // owned; must outlive the world.
+    const FormationTable* formations = nullptr;
 };
 
 // Queues the scenario's commands (spawns, then a move order wave every 20 ticks) into a fresh world
-// created with WorldConfig{.seed = s.seed, .data = s.data}. Does not step the world.
+// created with WorldConfig{.seed = s.seed, .data = s.data, .formations = s.formations}. Does not step the
+// world.
 void submitReferenceScenario(World& world, const ReferenceScenario& s);
 
 // A small mirrored infantry-and-armour skirmish used for in-engine look-dev and demos: per side four

@@ -33,7 +33,7 @@ Command move(Tick t, PlayerId p, std::uint32_t squad, Vec2 to) {
 } // namespace
 
 TEST_CASE("world: spawn creates soldiers in a squad") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     w.submit(spawn(0, 0, {0, 0}, 8));
     w.step();
     CHECK(w.soldierCount() == 8);
@@ -43,7 +43,7 @@ TEST_CASE("world: spawn creates soldiers in a squad") {
 }
 
 TEST_CASE("world: commands execute on their tick, not before") {
-    World w({.seed = 1});
+    World w({.seed = 1, .formations = &testFormations()});
     w.submit(spawn(5, 0, {0, 0}, 4));
     w.stepN(5);
     CHECK(w.soldierCount() == 0);
@@ -52,7 +52,7 @@ TEST_CASE("world: commands execute on their tick, not before") {
 }
 
 TEST_CASE("world: squad moves to destination and stops") {
-    World w({.seed = 3});
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, 0, {0, 0}, 4));
     Command order = move(1, 0, 0, {100, 0});
     order.formation = Formation::Line; // halts abreast, everyone at x = 100
@@ -69,7 +69,7 @@ TEST_CASE("world: squad moves to destination and stops") {
 }
 
 TEST_CASE("world: a player cannot order another player's squad") {
-    World w({.seed = 3});
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, 0, {0, 0}, 4));
     w.submit(move(1, /*player*/ 1, 0, {100, 0}));
     w.stepN(10);
@@ -77,7 +77,7 @@ TEST_CASE("world: a player cannot order another player's squad") {
 }
 
 TEST_CASE("world: soldiers move no faster than their speed") {
-    World w({.seed = 3});
+    World w({.seed = 3, .formations = &testFormations()});
     w.submit(spawn(0, 0, {0, 0}, 1));
     w.submit(move(1, 0, 0, {1000, 0}));
     w.stepN(2);
@@ -99,6 +99,7 @@ DataTables oneUnit(UnitClass unitClass, std::int32_t size, Scalar speedOffroadKm
     REQUIRE(loaded.ok());
     DataTables t;
     t.chassis = loaded.tables.chassis;
+    t.formations = testFormations();
     UnitDef u;
     u.id = "probe";
     u.faction = "a";
@@ -128,7 +129,7 @@ constexpr Scalar kInf = std::numeric_limits<Scalar>::infinity();
 } // namespace
 
 TEST_CASE("world #96: a SpawnSquad for more than kMaxSquadSize soldiers is ignored whole, never clamped") {
-    World w({.seed = 5});
+    World w({.seed = 5, .formations = &testFormations()});
     w.submit(spawn(0, 0, {0, 0}, std::uint32_t(kMaxSquadSize)));      // exactly the cap: spawns
     w.submit(spawn(0, 0, {50, 0}, std::uint32_t(kMaxSquadSize) + 1)); // one more: ignored
     w.submit(spawn(1, 0, {90, 0}, std::numeric_limits<std::uint32_t>::max()));
@@ -141,18 +142,18 @@ TEST_CASE("world #96: a SpawnSquad for more than kMaxSquadSize soldiers is ignor
     CHECK(w.squads()[1].owner == 1);
 
     // The ignored commands change nothing (no state, no RNG draw): the same run without them hashes the same.
-    World control({.seed = 5});
+    World control({.seed = 5, .formations = &testFormations()});
     control.submit(spawn(0, 0, {0, 0}, std::uint32_t(kMaxSquadSize)));
     control.submit(spawn(2, 1, {0, 80}, 3));
     control.stepN(10);
     CHECK(w.stateHash() == control.stateHash());
     // They stay in the replay, and the replay gives the same World again.
     CHECK(w.replay().commands.size() == 4);
-    CHECK(World::fromReplay(w.replay(), 10).stateHash() == w.stateHash());
+    CHECK(World::fromReplay(w.replay(), 10, {.formations = &testFormations()}).stateHash() == w.stateHash());
 }
 
 TEST_CASE("world #96: a spawn that would pass kMaxSoldiers is ignored whole; one that just fits spawns") {
-    World w({.seed = 6});
+    World w({.seed = 6, .formations = &testFormations()});
     fillToSoldiers(w, kMaxSoldiers - 4);
     REQUIRE(w.soldierCount() == kMaxSoldiers - 4);
     const std::size_t squads = w.squads().size();
@@ -191,7 +192,7 @@ TEST_CASE("world #96: a typed spawn obeys kMaxSoldiers with the unit's size") {
 }
 
 TEST_CASE("world #96: a spawn past kMaxSquads is ignored, empty squads included") {
-    World w({.seed = 7});
+    World w({.seed = 7, .formations = &testFormations()});
     for (std::uint32_t k = 0; k < kMaxSquads - 1; ++k)
         w.submit(spawn(0, 0, {0, 0}, 0));
     w.step();
@@ -205,7 +206,7 @@ TEST_CASE("world #96: a spawn past kMaxSquads is ignored, empty squads included"
 }
 
 TEST_CASE("world #96: worldConfigError names what it refuses, and accepts the edges") {
-    CHECK(worldConfigError({}).empty());
+    CHECK(worldConfigError({.formations = &testFormations()}).empty());
     const auto refused = [](const WorldConfig& c, const char* needle) {
         const std::string why = worldConfigError(c);
         CAPTURE(why);
@@ -218,6 +219,15 @@ TEST_CASE("world #96: worldConfigError names what it refuses, and accepts the ed
         CHECK_FALSE(World::create(c).has_value()); // no error wanted: still refused
         CHECK(World(c).configError() == why);
     };
+    // #469: simcore has no formation numbers of its own: a table from WorldConfig::formations or the data.
+    SUBCASE("no formation table") {
+        refused({}, "no formation table");
+        DataTables bare;
+        refused({.data = &bare}, "no formation table");
+        CHECK(worldConfigError({.data = &bare, .formations = &testFormations()}).empty());
+        bare.formations = testFormations();
+        CHECK(worldConfigError({.data = &bare}).empty());
+    }
     // #97: the chassis is the unit's row of mobility.csv (DataTables::chassis).
     SUBCASE("a tracked unit's chassis") {
         DataTables t = oneUnit(UnitClass::Mbt, 1);
@@ -338,7 +348,7 @@ TEST_CASE("world #96: worldConfigError names what it refuses, and accepts the ed
 
 TEST_CASE("world #96: World::create builds a working World from a good config") {
     std::string why = "untouched";
-    auto w = World::create({.seed = 3}, &why);
+    auto w = World::create({.seed = 3, .formations = &testFormations()}, &why);
     REQUIRE(w.has_value());
     CHECK(why == "untouched");
     CHECK(w->configError().empty());
@@ -394,7 +404,7 @@ TEST_CASE("world #96: an inert World ignores every command kind and 1,000 steps:
 }
 
 TEST_CASE("world #96: fromReplay under a refused config returns the inert World instead of looping") {
-    World recorded({.seed = 4});
+    World recorded({.seed = 4, .formations = &testFormations()});
     recorded.submit(spawn(0, 0, {0, 0}, 4));
     recorded.stepN(20);
     WorldConfig bad;

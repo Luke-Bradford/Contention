@@ -75,6 +75,7 @@ std::string repoCombatRules() {
 const DataTables& tables() {
     static const DataLoadResult r = [] {
         DataLoadResult out;
+        parseTestFormations(out);
         parseWeaponsCsv(kWeapons, "w", out);
         parseUnitsCsv(kUnits, "u", out);
         parseTestMobility(out);
@@ -215,6 +216,7 @@ TEST_CASE("indirect: the he block loads with the designed numbers and is in the 
     REQUIRE(outer != std::string::npos);
     bad.replace(outer, 13, "\"outer_m\": 3 ");
     DataLoadResult c;
+    parseTestFormations(c);
     parseCombatRulesJson(bad, "combat_rules.json", c);
     CHECK_FALSE(c.ok());
     CHECK_FALSE(c.tables.combat);
@@ -824,6 +826,7 @@ TEST_CASE("Combat rules: a suppression state's acc_mult must be greater than 0")
     REQUIRE(at != std::string::npos);
     text.replace(at, pinned.size(), "\"acc_mult\": 0.0,");
     DataLoadResult r;
+    parseTestFormations(r);
     parseCombatRulesJson(text, "combat_rules.json", r);
     CHECK_FALSE(r.ok());
 }
@@ -901,6 +904,7 @@ TEST_CASE("smoke shells: the smoke.shells block loads with the designed numbers 
         REQUIRE(k != std::string::npos);
         bad.replace(k, from.size(), to);
         DataLoadResult c;
+        parseTestFormations(c);
         parseCombatRulesJson(bad, "combat_rules.json", c);
         CHECK_FALSE(c.ok());
     }
