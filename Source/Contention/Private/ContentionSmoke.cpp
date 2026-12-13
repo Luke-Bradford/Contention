@@ -370,7 +370,8 @@ TArray<simcore::CellXY> DischargerCells(simcore::Vec2 From, simcore::Vec2 P, TCo
 	const float MaxY = static_cast<float>(MapCellsY) * CellM - CellM * 0.5f;
 	for (const simcore::Vec2& O : OffsetsM)
 	{
-		// Clamped into the map like an impact point (the sim's clampToMap: half a cell in from every edge).
+		// Clamped into the map like an impact point, as simcore/src/indirect.cpp World::clampToMap does: x and y each in
+		// [kCellSizeM / 2, size * kCellSizeM - kCellSizeM / 2].
 		const float X = FMath::Clamp(From.x + O.x * Ux + O.y * Vx, CellM * 0.5f, FMath::Max(CellM * 0.5f, MaxX));
 		const float Y = FMath::Clamp(From.y + O.x * Uy + O.y * Vy, CellM * 0.5f, FMath::Max(CellM * 0.5f, MaxY));
 		Out.Add(simcore::cellOf(simcore::Vec2{X, Y}));

@@ -450,6 +450,10 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		UE_LOG(LogContention, Display, TEXT("Orders: %s is not in the sim yet"), ContentionHud::ButtonLabel(Button));
 		return;
 	}
+	if (Button != ContentionHud::EOrderButton::Smoke)
+	{
+		bSmokeArmed = false; // any other button press ends an armed Smoke (B pressed again toggles it below)
+	}
 	switch (Button)
 	{
 	case ContentionHud::EOrderButton::Move:

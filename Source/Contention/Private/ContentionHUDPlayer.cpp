@@ -1379,21 +1379,21 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		DrawTextPx(Q.MissionText, Left, Y, HudSettings->TextPixels, White); // a mortar section's smoke mission (combat.md 6.8)
 	}
 	// The right of the row: charges (engineers), then smoke left (any squad that carries it).
-	TArray<FString> Right;
+	// Each part is drawn on its own, right to left, dimmed when its own count is zero.
+	float RightEdge = Card.Max.X - Pad;
+	const auto DrawRight = [&](const FString& Text, bool bDim) {
+		if (Text.IsEmpty())
+		{
+			return;
+		}
+		RightEdge -= TextSizePx(Text, HudSettings->TextPixels).X;
+		DrawTextPx(Text, RightEdge, Y, HudSettings->TextPixels, bDim ? WithAlpha(White, 0.6f) : White);
+		RightEdge -= Px(ColumnGapPixels);
+	};
+	DrawRight(ContentionSmoke::CardLabel(Q.SmokeSource, Q.SmokeCharges, false), Q.SmokeCharges == 0);
 	if (Q.bEngineer)
 	{
-		Right.Add(ContentionBreach::ChargesLabel(Q.Charges));
-	}
-	const FString Smoke = ContentionSmoke::CardLabel(Q.SmokeSource, Q.SmokeCharges, false);
-	if (!Smoke.IsEmpty())
-	{
-		Right.Add(Smoke);
-	}
-	if (!Right.IsEmpty())
-	{
-		const FString Text = FString::Join(Right, TEXT(" · "));
-		DrawTextPx(Text, Card.Max.X - Pad - TextSizePx(Text, HudSettings->TextPixels).X, Y, HudSettings->TextPixels,
-			(Q.bEngineer ? Q.Charges == 0 : Q.SmokeCharges == 0) ? WithAlpha(White, 0.6f) : White);
+		DrawRight(ContentionBreach::ChargesLabel(Q.Charges), Q.Charges == 0);
 	}
 	GreyIfAboard(Q, Card);
 
