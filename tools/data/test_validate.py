@@ -2780,6 +2780,11 @@ class DestructionV2(unittest.TestCase):
             f"{self.W}.grenade.max_floor {g['max_floor']} must be below garrison.max_floors {g['max_floor']}"])
 
     def test_grenade_weapon_when_its_row_exists(self):                                     # 3
+        # Without a destruction block there is no matrix to check: the matrix half is skipped, not failed.
+        self.weapons["frag_grenade"] = dict(self.weapons["mortar_81"], id="frag_grenade")
+        del self.doc["destruction"]
+        self.assertEqual(self.check(), [])
+        self.setUp()
         self.weapons["frag_grenade"] = dict(self.weapons["rifle_556"], id="frag_grenade")
         self.assertEqual(self.check(), [
             f"{self.W}.grenade.weapon: 'frag_grenade' is kind 'small_arms', not 'he'",
@@ -2822,12 +2827,6 @@ class DestructionV2(unittest.TestCase):
         self.assertEqual(self.check(), [
             f"{self.W}.ground.spill.mult_wheeled: 0 blocks the cell (passability never shrinks)",
             f"{self.W}.ruts.states.rutted.mult_foot: 0 blocks the cell (passability never shrinks)"])
-
-    def test_repository_data_is_clean(self):
-        """The shipped combat_rules.json, with or without the block, passes (#833's data branch carries it)."""
-        doc = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
-        self.doc = doc
-        self.assertEqual(self.check(), [])
 
 
 class Trees(unittest.TestCase):

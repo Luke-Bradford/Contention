@@ -720,7 +720,8 @@ def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, 
     """Cross-checks on combat_rules.json `destruction_v2` (#847, destruction-v2.md §15 item 1), on a schema-valid
     file. The block is optional: absent, nothing is checked (check 8). `weapons` and `units` map weapons.csv and
     units.csv ids to their rows; `unit_classes` and `terrain_classes` are the schema enums. The schema owns each
-    key's type and range; these checks need other blocks or files."""
+    key's type and range; these checks need other blocks or files. `garrison` is schema-required; `destruction` is
+    optional, so the checks that read it (3: the matrix row, 5: the ground states) are skipped without it."""
     if "destruction_v2" not in doc:
         return []
     v, where = doc["destruction_v2"], "combat_rules.json: destruction_v2"
@@ -743,7 +744,7 @@ def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, 
     if len(g["in_window"]) != g["max_floor"] + 1:
         errors.append(f"{where}.grenade.in_window has {len(g['in_window'])} entries, needs max_floor + 1 = "
                       f"{g['max_floor'] + 1} (one per floor from the ground floor)")
-    max_floors = doc["garrison"]["max_floors"]
+    max_floors = doc["garrison"]["max_floors"]  # schema: garrison and its max_floors are required
     if not g["max_floor"] < max_floors:
         errors.append(f"{where}.grenade.max_floor {g['max_floor']} must be below garrison.max_floors {max_floors}")
     w = g["weapon"]                                                                                 # 3
@@ -768,12 +769,11 @@ def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, 
     ruts = v["ruts"]                                                                                # 6
     errors += key_set_errors(f"{where}.ruts.terrain_pct", ruts["terrain_pct"], set(terrain_classes),
                              "a terrain.csv class")
-    prev = None
-    for st in ruts["states"][1:]:
-        if prev is not None and not st["points"] > prev:
+    graded = ruts["states"][1:]  # state 0 is only an id
+    for prev, st in zip(graded, graded[1:]):
+        if not st["points"] > prev["points"]:
             errors.append(f"{where}.ruts.states.{st['id']}: points {st['points']} must be above the previous "
-                          f"threshold {prev}")
-        prev = st["points"]
+                          f"threshold {prev['points']}")
     overlays = [("ground.spill", v["ground"]["spill"])] + [(f"ruts.states.{st['id']}", st)          # 7
                                                            for st in ruts["states"][1:]]
     for label, row in overlays:
