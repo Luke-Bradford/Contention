@@ -140,8 +140,11 @@ void FBody::Init(const FVector (&Points)[PointCount], const FVector& Velocity, c
 	Add(KneeR, ToeR, 0.85f, 1.15f);
 	Add(ElbowL, Chest, 0.6f, Big);
 	Add(ElbowR, Chest, 0.6f, Big);
-	Add(KneeL, Chest, 0.5f, Big);
-	Add(KneeR, Chest, 0.5f, Big);
+	// The hips fold only so far from the pose he died in: a body lies out at length, not in a heap on its knees.
+	Add(KneeL, Chest, 0.8f, Big);
+	Add(KneeR, Chest, 0.8f, Big);
+	Add(AnkleL, Chest, 0.85f, Big);
+	Add(AnkleR, Chest, 0.85f, Big);
 	Sticks.Add({static_cast<uint8>(KneeL), static_cast<uint8>(KneeR), 10.f, Big});
 	Sticks.Add({static_cast<uint8>(AnkleL), static_cast<uint8>(AnkleR), 10.f, Big});
 

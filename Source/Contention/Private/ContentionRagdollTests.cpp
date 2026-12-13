@@ -92,6 +92,8 @@ bool FContentionRagdollFallTest::RunTest(const FString&)
 	TestTrue(TEXT("lying: the head is down"), Body.P[Head].Z < 35.f);
 	TestTrue(TEXT("fell the way he was pushed"), Body.P[Head].X > 40.f);
 	TestTrue(TEXT("stayed near where he stood"), FVector2D(Body.P[Pelvis]).Size() < 150.f);
+	const FVector Feet = (Body.P[AnkleL] + Body.P[AnkleR]) * 0.5f;
+	TestTrue(TEXT("lies at length, not in a heap"), FVector2D(Body.P[Head] - Feet).Size() > 110.f);
 	for (int32 I = 0; I < PointCount; ++I)
 	{
 		TestTrue(FString::Printf(TEXT("point %d not under the ground"), I),
