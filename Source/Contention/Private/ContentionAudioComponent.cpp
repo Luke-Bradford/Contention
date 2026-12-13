@@ -574,7 +574,6 @@ void UContentionAudioComponent::FlushVolleys(uint32 UpToStep)
 	// 5: a window's voice is made once its last step has been read.
 	const int32 W = Config.Volley.WindowSteps;
 	TArray<FVolleyShot> Closed;
-	TArray<uint32> Seeds;
 	for (int32 I = VolleyPending.Num() - 1; I >= 0; --I)
 	{
 		const int64 LastStep = (VolleyWindow(VolleyPending[I].Shot.Step, Config.Volley) + 1) * W - 1;
@@ -604,23 +603,35 @@ void UContentionAudioComponent::FlushVolleys(uint32 UpToStep)
 	}
 }
 
+bool UContentionAudioComponent::CanStart(const FString& Set)
+{
+	if (CVarAudio.GetValueOnGameThread() == 0)
+	{
+		return false;
+	}
+	const FSetFiles* F = Files.Find(Set);
+	if (F && F->bAny)
+	{
+		return true;
+	}
+	++NumSilent;
+	if (Missing.Report(Set))
+	{
+		UE_LOG(LogContention, Display, TEXT("Combat audio: set %s has no files under %s/%s: it plays nothing"), *Set, *AudioRoot,
+			*Set);
+	}
+	return CVarAudioDryRun.GetValueOnGameThread() != 0;
+}
+
 bool UContentionAudioComponent::StartVoice(const FPending& P, float Now)
 {
 	FRandomStream R(static_cast<int32>(P.Seed));
 	bool bMetaSound = false;
 	const int32 Layer = P.bLayered ? static_cast<int32>(P.Gains.Strongest()) : INDEX_NONE;
 	USoundBase* Sound = PickFile(P.Set, Layer, P.bVolleyFiles, R, &bMetaSound);
-	if (!Sound)
+	if ((!Sound && CVarAudioDryRun.GetValueOnGameThread() == 0) || CVarAudio.GetValueOnGameThread() == 0)
 	{
-		++NumSilent;
-		if (CVarAudioDryRun.GetValueOnGameThread() == 0)
-		{
-			return false;
-		}
-	}
-	if (CVarAudio.GetValueOnGameThread() == 0)
-	{
-		return false;
+		return false; // CanStart said no already; kept so StartVoice is safe on its own
 	}
 	const float Lowpass = LowpassHz(P.HeardM, Config.Prop);
 	const float Volume = DbToGain(P.BaseDb + MixDb(Config, P.Category, CameraHeightM));
@@ -691,6 +702,10 @@ void UContentionAudioComponent::StartDue(float Now)
 	for (const int32 G : Go)
 	{
 		const FPending& P = Pending[DueIdx[G]];
+		if (!CanStart(P.Set))
+		{
+			continue; // nothing would play: never evict a playing voice for it
+		}
 		const int32 Group = static_cast<int32>(BudgetGroup(P.Category));
 		TArray<FVoiceKey> Playing;
 		TArray<int32> PlayingIdx;

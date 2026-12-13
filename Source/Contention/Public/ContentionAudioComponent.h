@@ -116,6 +116,9 @@ private:
 	void ScheduleAt(const FString& Set, FVector2f Source2, float HeardM, float LevelDb, float StartAt, const float* LayersM,
 		uint32 Step, int32 EventIndex, bool bVolleyFiles = false, bool bPenetration = false, float MaxM = 0.f);
 	void StartDue(float Now);
+	// Whether a due sound can play at all (Contention.Audio on, and the set has files or the dry run counts it); counts and
+	// logs (once per set) a set with no files. Checked before the budget picks a voice to replace.
+	bool CanStart(const FString& Set);
 	bool StartVoice(const FPending& P, float Now);
 	void UpdateLoops(float Now, float DeltaSeconds);
 	void WantLoop(const FString& Key, const FString& Set, ECategory Category, const FVector* At, float TargetDb, float Pitch,
@@ -146,7 +149,6 @@ private:
 	struct FVolleyEntry
 	{
 		ContentionAudio::FVolleyShot Shot;
-		uint32 Seed = 0;
 	};
 	TArray<FVolleyEntry> VolleyPending;
 	ContentionAudio::FBirdState Birds;
