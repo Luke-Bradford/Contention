@@ -384,6 +384,14 @@ Sonniss forbids using its files for AI/ML training; we never do.
   required once imported; a list of folders when the file's cuts went to several layer folders, e.g. one MG
   recording cut into `shot_mg/{close,mid,far,distant}/single`), notes. The schema forces Freesound entries to
   be CC0 with a freesound.org URL, Sonniss entries to be `sonniss-gdc`, synthesis (`metasound`, `script`) and recordings `own`.
+- **A file cut into several sets is still one entry** (the validator rejects a URL listed twice): `set` is the
+  set it is the real sound for, `content_path` lists every folder its cuts went to, in any set. Example: the
+  shoulder-launcher recording is `set: launch_rocket` with the `launch_rocket`, `launch_missile` and `launch_mlrs`
+  layer folders in `content_path`.
+- **`stand_in_for`** (optional, #806): the sets where the file plays only as a stand-in (a real file, not the
+  real sound), so it is to be replaced there (§12.4). Absent means the file is the real sound everywhere it
+  plays. When a real file replaces it, the new file gets its own entry and the old entry loses that set's
+  folders from `content_path` and the set from `stand_in_for`.
 - **Licence check per file:** before import, open the file's page and read the licence there (Freesound
   shows it on every sound page; a Sonniss vendor folder may carry its own licence text: read it). A file whose
   page says anything other than CC0 is not imported.
@@ -397,22 +405,67 @@ rejected. Gaps no CC0 field recording fills: **the supersonic crack** (synthesis
 a 0.3–1 ms rise, a linear fall through zero over ~0.3 ms for 5.56 mm to ~0.6 ms for 12.7 mm, then a short
 high-passed tail), **impacts by surface**, **smoke pops**, **modern MG and autocannon**: take them from the
 Sonniss bundles (2015–2026 bundles are all free; weapons, impacts and explosions are well covered there).
+The Sonniss site could not be reached by script in #802 (§12.4), so most of these gaps are now filled by
+Freesound stand-ins; the Sonniss files are still the target for them.
 
-### 12.4 Imported so far (#353, #797)
+### 12.4 Imported so far (#353, #797, #802)
 On 2026-12-13 the 16 Freesound candidates and both crack sets went into Perforce (`status: imported`; licences
 re-read on each page that day, all CC0). The Freesound files are the site's HQ **previews** (lossy MP3,
 decoded to 16-bit WAV): the originals need a login. Replace each with its original when the PO downloads it;
 `content_path` stays the same. The cracks are 3 N-wave variants per set made by
 `tools/unreal/audio_prep_353.py` (`source: script`). No file was rejected on import.
 
-Sets with no file yet (they log once and play nothing, T-AUD-12): `shot_hmg`, `shot_autocannon`, `shot_agl`,
-every `launch_*`, every `impact_*` but `impact_stone`, every `hit_*`, `blast_small`/`medium`/`large`/`debris`,
-every `smoke_*` and `incoming_*`, `engine_tracked_*`, `amb_battle_bed`/`forest`/`village`. **Source rule for
-them, in order:** (1) a Sonniss #GameAudioGDC bundle vendor folder (free, `sonniss-gdc`, Perforce only;
-§12.3: weapons, impacts and explosions are well covered there); (2) a CC0 Freesound field recording
-that passes §12.1; (3) synthesis by script, only for sounds that are mostly shaped noise (smoke pop, the
-incoming whistle). Never a paid pack or a licence outside §12.1. Realism and fun agree here: a real recording
-reads as real at every distance layer, a synthesised gunshot or blast does not.
+On 2026-12-13 #802 (PR #805) filled 32 of the 33 sets that were still empty: 146 files from 28 new CC0
+Freesound previews (same preview caveat as above), three files already listed (the 100 mm gun recording, and
+two far rifle shots mixed into the battle bed) and 5 synthesised sets, all made by
+`tools/unreal/audio_prep_802.py`. The Sonniss site answered the script with a browser challenge, so no Sonniss
+file came in. For #806 every one of the 29 Freesound pages was read again on 2026-12-13: all CC0, the
+author matches, and no description names a video, film or extraction (§12.1). `audio_sources.json` has one entry
+per source file (§12.2): 33 new entries, and the 100 mm gun and the two rifle shots have their extra folders
+added to their #353 entries.
+
+**The only empty set is `shot_autocannon`** (it logs once and plays nothing, T-AUD-12; the slice battle never
+schedules it). It needs a Sonniss file or a recording. **Source rule for an empty set or a stand-in, in
+order:** (1) a Sonniss #GameAudioGDC bundle vendor folder (free, `sonniss-gdc`, Perforce only; §12.3: weapons,
+impacts and explosions are well covered there); (2) a CC0 Freesound field recording that passes §12.1;
+(3) synthesis by script, only for sounds that are mostly shaped noise: the smoke grenade's pop and hiss, the
+discharger's ripple of pops, the smoke shell's muffled crack, and the incoming whistle and rush. Never a paid
+pack or a licence outside §12.1. Realism and fun agree here: a real recording reads as real at every distance
+layer, a synthesised gunshot or blast does not.
+
+**Synthesised smoke (decided in #806): allowed.** #802 synthesised `smoke_discharger` and `smoke_shell` as well
+as the two sounds rule 3 first named. Both stay, and rule 3 above now names them. They are short band-noise
+pops with no mechanism a listener knows (no bolt, no motor, no blast body): `audio.json` asks for "a ripple of
+dull pops" and "muffled crack, no blast". The test is the rule's own (mostly shaped noise), not the list of
+examples. They are not on the stand-in list; a real recording that sounds better may still replace them.
+
+**Stand-ins (to replace).** A stand-in is a real file that is not the real sound; it plays so the set is not
+silent. `stand_in_for` in `audio_sources.json` is the record (§12.2); this table is the summary on 2026-12-13.
+Replace them by the source rule above, the most-heard first: impacts and hits (every miss and hit near the
+camera), the tracked engines, the battle bed, then launches and blasts.
+
+| Set | Now (file) | Wanted |
+| --- | --- | --- |
+| `launch_missile` | the shoulder-launcher shots low-passed at 6 kHz (249298) | a missile's pop and motor roar |
+| `launch_mlrs` | the same shots at 0.85x speed (249298) | a rocket leaving the rail: roar, whoosh |
+| `launch_mortar` | the 100 mm gun's first 1.6 s, low-passed (252281) | a mortar tube's thoomp |
+| `blast_small` | a stun grenade (693421) | a 40 mm HE burst |
+| `blast_large` | the dynamite recording at 0.8x speed (251401) | a 120 mm mortar burst |
+| `impact_soil`, `impact_asphalt`, `impact_foliage`, `impact_concrete`, `impact_plaster`, `impact_mud`, `impact_water` | foley: rock on dirt, a sledge on asphalt, breaking twigs, a sledge on brick, bricks hit together, a mud splat, a stick into water | bullets striking each surface |
+| `impact_metal` | foley metal hit (182263); its other file, bullets on metal (116645), is real | bullets on a hulk |
+| `hit_soft` | a soft punch and a hand slap on a sweater (483999, 333516) | a bullet hitting a man through cloth and kit |
+| `hit_bounce` | foley metal hits (182263 high-passed, 406562) | a round glancing off armour, ricochet whine |
+| `hit_pen` | a metal toolbox dropped (556648) | armour penetrated: a heavy slam |
+| `engine_tracked_heavy` | a tracked bulldozer diesel (165199) | an MBT power pack |
+| `engine_tracked_medium` | a grader diesel (165200) | an IFV diesel |
+| `amb_battle_bed` | distant fireworks with far rifle shots mixed in (434225) | a distant battle |
+
+Not stand-ins, though close: `launch_rocket` (a real shoulder launcher), `launch_howitzer` (a real 100 mm
+artillery gun firing; the 0.8x variant deepens it towards a 155 mm), `blast_medium` (a real dynamite blast) and
+`shot_agl`. One `shot_agl` file (163458) is a recording whose uploader does not say where it was made; it
+passes §12.1 (no video is named) and is the first to drop when a Sonniss grenade launcher comes in. The levels
+and cuts of all #802 files were checked as numbers only (nobody has listened yet): the PO's ear is the test of
+whether a stand-in is good enough for the slice.
 
 ## 13. Realism vs fun
 | Choice | Real | Ours | Why |

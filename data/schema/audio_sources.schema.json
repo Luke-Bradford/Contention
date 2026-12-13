@@ -44,7 +44,9 @@
           "content_path": {"description": "The Content folder the cuts of this file were imported to; a list when they went to several layer folders (#797).",
             "oneOf": [{"type": "null"}, {"$ref": "#/$defs/game_path"},
                       {"type": "array", "minItems": 2, "uniqueItems": true, "items": {"$ref": "#/$defs/game_path"}}]},
-          "notes": {"type": "string"}
+          "notes": {"type": "string"},
+          "stand_in_for": {"description": "Sets where this file plays only as a stand-in (a real file, not the real sound): replace it there when a real recording exists (combat-audio.md 12.4, #806). Absent = the real sound everywhere it plays.",
+            "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
         },
         "allOf": [
           {"if": {"properties": {"status": {"const": "imported"}}}, "then": {"properties": {"content_path": {"not": {"type": "null"}}}}},
