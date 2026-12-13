@@ -949,6 +949,50 @@ class AudioSources(unittest.TestCase):
                       [e.message for e in Draft202012Validator(validate.load_schema("audio_sources.schema.json"))
                        .iter_errors(self.doc)])
 
+    def schema_errors(self):
+        from jsonschema import Draft202012Validator
+        return list(Draft202012Validator(validate.load_schema("audio_sources.schema.json")).iter_errors(self.doc))
+
+    def imported(self):
+        """Index of a freesound entry that is imported (CC0, so the script rule does not apply)."""
+        return next(i for i, f in enumerate(self.doc["files"])
+                    if f["status"] == "imported" and f["source"] == "freesound")
+
+    def test_schema_content_path_rules(self):
+        """#801/#803: an imported file names where it went; a list names two or more distinct /Game/Audio/ folders.
+        Each case starts from the clean repository document and must fail on its own rule: exactly one error, at
+        that entry's content_path, from the keyword named (a list case fails the array branch of the oneOf)."""
+        i = self.imported()
+        self.assertEqual(self.schema_errors(), [])
+        clean = copy.deepcopy(self.doc)
+        cases = {
+            "imported with a null path": (None, "not"),
+            "a one-item list": (["/Game/Audio/shot_rifle/close/single"], "minItems"),
+            "a list item outside /Game/Audio/": (["/Game/Audio/shot_rifle/close/single", "/Game/Bench/x"], "pattern"),
+            "duplicate list items": (["/Game/Audio/shot_rifle/close/single"] * 2, "uniqueItems"),
+        }
+        for name, (path, keyword) in cases.items():
+            with self.subTest(name):
+                self.doc = copy.deepcopy(clean)
+                self.doc["files"][i]["content_path"] = path
+                errors = self.schema_errors()
+                self.assertEqual([list(e.absolute_path) for e in errors], [["files", i, "content_path"]])
+                found = [errors[0].validator] + [c.validator for c in errors[0].context]
+                self.assertIn(keyword, found)
+        with self.subTest("a candidate may have a null path"):
+            self.doc = copy.deepcopy(clean)
+            self.doc["files"][i]["status"] = "candidate"
+            self.doc["files"][i]["content_path"] = None
+            self.assertEqual(self.schema_errors(), [])
+
+    def test_schema_script_source_is_own_licence(self):
+        """#801/#803: a file a repo script made is our own work, never CC0."""
+        i = next(i for i, f in enumerate(self.doc["files"]) if f["source"] == "script")
+        self.assertEqual(self.schema_errors(), [])
+        self.doc["files"][i]["licence"] = "CC0-1.0"
+        self.assertEqual([(list(e.absolute_path), e.validator) for e in self.schema_errors()],
+                         [(["files", i, "licence"], "const")])
+
     def test_file_set_is_an_audio_set(self):
         self.doc["files"][1]["set"] = "shot_laser"
         self.assertEqual(self.check(), ["audio_sources.json: files/1: set 'shot_laser' is not an audio.json sets key"])
