@@ -409,6 +409,8 @@ const TCHAR* ButtonLabel(EOrderButton Button)
 		return TEXT("RETURN FIRE");
 	case EOrderButton::HoldFire:
 		return TEXT("HOLD FIRE");
+	case EOrderButton::Smoke:
+		return TEXT("SMOKE");
 	case EOrderButton::Count:
 		break;
 	}
@@ -437,6 +439,8 @@ bool IsButtonAvailable(EOrderButton Button)
 	case EOrderButton::ReturnFire:
 	case EOrderButton::HoldFire:
 		return true; // #122
+	case EOrderButton::Smoke:
+		return true; // #197
 	case EOrderButton::Count:
 		break;
 	}
@@ -827,12 +831,13 @@ FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Butt
 		: Button == EOrderButton::FireAtWill				? &Orders.FireAtWillKeys
 		: Button == EOrderButton::ReturnFire				? &Orders.ReturnFireKeys
 		: Button == EOrderButton::HoldFire					? &Orders.HoldFireKeys
+		: Button == EOrderButton::Smoke						? &Orders.SmokeKeys
 															: nullptr;
 	return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
 }
 
 TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics, FTextWidth Width,
-	TFunctionRef<FString(EOrderButton)> KeyText)
+	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown)
 {
 	TArray<FOrderButtonRect> Out;
 	const float BarTop = ScreenHeight - Metrics.Margin - 2.f * Metrics.ButtonHeight - Metrics.Gap;
@@ -841,7 +846,7 @@ TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, c
 		TArray<EOrderButton> Buttons;
 		for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
 		{
-			if (ButtonRow(static_cast<EOrderButton>(I)) == Row)
+			if (ButtonRow(static_cast<EOrderButton>(I)) == Row && (bSmokeShown || static_cast<EOrderButton>(I) != EOrderButton::Smoke))
 			{
 				Buttons.Add(static_cast<EOrderButton>(I));
 			}

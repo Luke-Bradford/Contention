@@ -12,6 +12,7 @@
 #include "ContentionFog.h"
 #include "ContentionHudSettings.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionSmoke.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -1219,7 +1220,33 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 			}
 			break;
 		case CombatEventType::SmokeLaunched:
-			if (E.smokeSource == simcore::SmokeSource::Discharger && Valid(E.shooter) && SeenShooter(I))
+			if (E.smokeSource == simcore::SmokeSource::Grenade && Valid(E.shooter) && SeenShooter(I))
+			{
+				// combat.md 6.8: the grenade's arc from the thrower to P over the throw delay (20 steps), only for a thrower who
+				// is ours or spotted. The cloud itself is the sim's (DrawSmoke): it starts at the end of this arc.
+				const float FlightS = Data.combat ? FMath::Max(0.1f, static_cast<float>(Data.combat->smoke.source(simcore::SmokeSource::Grenade).delayS)) : 1.f;
+				const FVector From = Ground(Pos(E.shooter), 160.f);
+				const FVector To = Ground(FVector2f(E.at.x, E.at.y), 15.f);
+				constexpr float ArcGravity = 3200.f; // cm/s^2: an apex about 4 m up for a one second throw (a lob that reads from the camera)
+				const FVector Vel = (To - From) / FlightS + FVector(0.f, 0.f, 0.5f * ArcGravity * FlightS);
+				FParticle& Body = Add(EKind::Puff, From, Now, FlightS, 22.f, 22.f, FLinearColor(0.12f, 0.13f, 0.1f), 0);
+				Body.Vel = Vel;
+				Body.Gravity = ArcGravity;
+				Body.Alpha0 = 1.f;
+				Body.MinPx = 4.f;
+				// A thin grey trail: puffs left at the points the grenade passes, fading as it goes.
+				for (int32 K = 1; K <= 5; ++K)
+				{
+					const float T = FlightS * K / 6.f;
+					const FVector At = From + Vel * T + FVector(0.f, 0.f, -0.5f * ArcGravity * T * T);
+					FParticle& Trail = Add(EKind::Puff, At, Now + T, 0.5f, 18.f, 60.f, FLinearColor(0.6f, 0.6f, 0.58f), 0);
+					Trail.Alpha0 = 0.35f;
+					Trail.Cell = static_cast<uint8>(K % 4);
+				}
+				FParticle& Land = Add(EKind::Puff, To + FVector(0.f, 0.f, 20.f), Now + FlightS, 0.6f, 40.f, 140.f, FLinearColor(0.7f, 0.7f, 0.68f), 0);
+				Land.Alpha0 = 0.5f; // the canister's first hiss, as the cloud starts
+			}
+			else if (E.smokeSource == simcore::SmokeSource::Discharger && Valid(E.shooter) && SeenShooter(I))
 			{
 				// A pop and a short grey streak from the vehicle toward the screen point (6, burst: pop).
 				const FVector From = Ground(Pos(E.shooter), 250.f);
@@ -1450,6 +1477,10 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 	TSet<uint32> Seen;
 	for (const simcore::SmokeCloudView& C : Clouds)
 	{
+		if (C.density <= 0)
+		{
+			continue; // waiting to start: not drawn (combat.md 6.8); the launch is the throw arc or the discharger pop
+		}
 		Seen.Add(C.id);
 		// vfx.json smoke looks are keyed by source, and by weapon id for mortar shells (mortar_81, mortar_120).
 		FString Key = C.source == simcore::SmokeSource::Discharger ? TEXT("discharger") : TEXT("grenade");
@@ -1466,31 +1497,29 @@ void UContentionVfxComponent::DrawSmoke(float Now, float DeltaSeconds, TArray<FT
 		const simcore::Vec2 Centre = simcore::GameplayGrid::cellCentre(static_cast<uint32>(FMath::Max(0, C.centre.x)),
 			static_cast<uint32>(FMath::Max(0, C.centre.y)));
 		const FVector2f C2(Centre.x, Centre.y);
-		// combat.md 6.8: footprint radius 2 r + 1 m (r in cells), eased over at most 0.5 s.
-		const float Want = C.radius > 0 ? static_cast<float>(simcore::kCellSizeM) * C.radius + 1.f : 0.f;
-		float& Drawn = CloudRadius.FindOrAdd(C.id, 0.f);
-		Drawn = FMath::Lerp(Drawn, Want, FMath::Min(1.f, DeltaSeconds / 0.12f));
+		// combat.md 6.8: footprint radius 2 r + 1 m (r in cells) for the sim's current r. A cloud first seen is drawn at its
+		// size at once; each later step of r is eased in at 2 m per 0.5 s (a cell step), never past the sim's radius, so
+		// no dense smoke is drawn outside the footprint.
+		const float Want = ContentionSmoke::FootprintRadiusMetres(C.radius);
+		float* Known = CloudRadius.Find(C.id);
+		float& Drawn = Known ? *Known : CloudRadius.Add(C.id, Want);
+		Drawn = FMath::FInterpConstantTo(Drawn, Want, DeltaSeconds, static_cast<float>(simcore::kCellSizeM) / 0.5f);
 		const float Density = static_cast<float>(C.density);
 		FRandomStream R(static_cast<int32>(HashCombine(C.id, 0x5A0Bu)));
-		if (Drawn < 0.5f)
-		{
-			// Waiting to start: a canister hiss of thin smoke at P (6).
-			const FVector At = Ground(C2, 50.f + 40.f * FMath::Sin(Now * 3.f));
-			Xf.Add(Billboard(At, 120.f, Now * 40.f));
-			Data.Append({L.Colour.R, L.Colour.G, L.Colour.B, 0.35f, 0.f, 0.f});
-			Dist.Add(static_cast<float>(FVector::Dist(At, CameraView.Location)));
-			continue;
-		}
 		const int32 N = FMath::Clamp(FMath::RoundToInt(Drawn * 2.5f), 12, FMath::Max(12, Config.SmokeSpritesPerCloud));
 		const float Grown = FMath::Min(1.f, Drawn / 8.f); // the dome rises to `top` as the cloud reaches full size
-		const float Sprite = FMath::Max(2.f * Drawn * 1.6f / FMath::Sqrt(static_cast<float>(N)), 3.f) * CmPerMetre;
+		// A sprite never reaches past the footprint: its size is at most the footprint's diameter and its centre sits at
+		// most (footprint - half its size) from the cloud's centre.
+		const float SpriteM = FMath::Min(FMath::Max(2.f * Drawn * 1.6f / FMath::Sqrt(static_cast<float>(N)), 3.f), 2.f * Drawn);
+		const float Sprite = SpriteM * CmPerMetre;
+		const float MaxOffset = ContentionSmoke::MaxSpriteOffsetMetres(Drawn, SpriteM * 0.5f);
 		// Many overlapping, partly transparent sprites rather than a few opaque ones: the cloud thickens toward its
 		// heart and stays see-through at the rim (a few opaque lobes read as cotton wool).
-		const float Alpha = L.MaxAlpha * Density * 0.55f;
+		const float Alpha = ContentionSmoke::CloudAlpha(Density, L.MaxAlpha) * 0.55f;
 		for (int32 K = 0; K < N; ++K)
 		{
 			const float A = R.FRandRange(0.f, UE_TWO_PI);
-			const float Rad = FMath::Sqrt(R.FRand()) * 0.72f * Drawn;
+			const float Rad = FMath::Sqrt(R.FRand()) * MaxOffset;
 			const float Edge = Rad / FMath::Max(Drawn, 0.01f);
 			const float Up = L.TopM * Grown * (0.2f + 0.6f * (1.f - Edge * Edge)) * R.FRandRange(0.7f, 1.2f);
 			const FVector2f P2 = C2 + FVector2f(FMath::Cos(A), FMath::Sin(A)) * Rad;

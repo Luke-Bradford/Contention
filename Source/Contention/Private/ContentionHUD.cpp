@@ -10,6 +10,7 @@
 #include "ContentionOrderSettings.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionSmoke.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
@@ -165,6 +166,7 @@ void AContentionHUD::DrawSelection()
 	}
 	DrawMoveLines(*PC, World);
 	DrawBreach(*PC, *View, World);
+	DrawSmokePreview(*PC, *View, *Sim);
 	DrawOrderDrops(*Sim, *View);
 	FVector OrderWhere;
 	float Age = 0.f;
@@ -253,6 +255,51 @@ void AContentionHUD::DrawBreach(const AContentionPlayerController& PC, const ACo
 		for (const UContentionBreachComponent::FMark& Mark : Charges->GetOwnMarks())
 		{
 			DrawWorldText(Mark.Text, Mark.Where, Aim);
+		}
+	}
+}
+
+void AContentionHUD::DrawSmokePreview(const AContentionPlayerController& PC, const AContentionBattleView& View,
+	const UContentionSimSubsystem& Sim)
+{
+	const TOptional<FVector2f> Hover = PC.GetSmokeHover();
+	const simcore::DataTables* Data = Sim.GetData();
+	if (!PC.IsSmokeArmed() || !Hover || !Data || !LoadHudSettings())
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::Vec2 P{Hover->X, Hover->Y};
+	const ContentionSmoke::FCursor Cursor = ContentionSmoke::CursorFor(World, *Data, PC.GetSelection(), P);
+	if (!Cursor.bAny)
+	{
+		return;
+	}
+	// White when at least one selected squad would accept; red when none would.
+	const FLinearColor Colour = Cursor.bAccept ? FLinearColor::White : FLinearColor::FromSRGBColor(HudSettings->BrokenColour);
+	const FLinearColor Scatter(Colour.R * 0.6f, Colour.G * 0.6f, Colour.B * 0.6f, 1.f); // canvas lines ignore alpha: dim
+	constexpr int32 Segments = 48;
+	constexpr float LiftCm = 25.f;
+	const auto Ring = [&](simcore::Vec2 Centre, float RadiusM, const FLinearColor& Line) {
+		FVector Prev = FVector::ZeroVector;
+		for (int32 K = 0; K <= Segments; ++K)
+		{
+			const float A = UE_TWO_PI * static_cast<float>(K) / Segments;
+			const FVector2f M(Centre.x + RadiusM * FMath::Cos(A), Centre.y + RadiusM * FMath::Sin(A));
+			const FVector Here = ContentionCoords::ToWorld(M.X, M.Y, View.GroundAt(M) + LiftCm);
+			if (K > 0)
+			{
+				DrawWorldLine(Prev, Here, Line);
+			}
+			Prev = Here;
+		}
+	};
+	for (const ContentionSmoke::FDisc& Disc : ContentionSmoke::PreviewDiscs(World, *Data, PC.GetSelection(), P))
+	{
+		Ring(Disc.Centre, Disc.RadiusM, Colour);
+		if (Disc.SpreadM > 0.f)
+		{
+			Ring(Disc.Centre, Disc.SpreadM, Scatter);
 		}
 	}
 }

@@ -419,6 +419,29 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	BreachOnCamera->BreachKeys = {EKeys::W};
 	TestTrue(TEXT("breach on a camera key"), !BreachOnCamera->Validate(Camera).IsEmpty());
 
+	// #197: B (smoke) is required, and may not clash with an order, the camera or another list.
+	UContentionOrderSettings* NoSmoke = DuplicateObject(Shipped, GetTransientPackage());
+	NoSmoke->SmokeKeys.Reset();
+	TestTrue(TEXT("B (smoke) needs a key"), !NoSmoke->Validate(Camera).IsEmpty());
+	TestTrue(TEXT("B is the shipped smoke key"), Shipped->SmokeKeys.Contains(EKeys::B));
+
+	UContentionOrderSettings* SmokeOnStop = DuplicateObject(Shipped, GetTransientPackage());
+	SmokeOnStop->SmokeKeys = {EKeys::X};
+	TestTrue(TEXT("smoke on the stop key"), !SmokeOnStop->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* SmokeOnBreach = DuplicateObject(Shipped, GetTransientPackage());
+	SmokeOnBreach->SmokeKeys = Shipped->BreachKeys;
+	TestTrue(TEXT("smoke on the breach key"), !SmokeOnBreach->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* SmokeOnCamera = DuplicateObject(Shipped, GetTransientPackage());
+	SmokeOnCamera->SmokeKeys = {EKeys::W};
+	TestTrue(TEXT("smoke on a camera key"), !SmokeOnCamera->Validate(Camera).IsEmpty());
+
+	// Another list taking B: the clash is found whichever list holds it.
+	UContentionOrderSettings* BreachOnB = DuplicateObject(Shipped, GetTransientPackage());
+	BreachOnB->BreachKeys = {EKeys::B};
+	TestTrue(TEXT("breach on the smoke key"), !BreachOnB->Validate(Camera).IsEmpty());
+
 	// #122, #123: Z, C, G, V, R and the careful key (Ctrl) are required, and may not clash with each other, an order or the camera.
 	TArray<FKey> UContentionOrderSettings::* const NewLists[] = {&UContentionOrderSettings::FireAtWillKeys,
 		&UContentionOrderSettings::ReturnFireKeys, &UContentionOrderSettings::HoldFireKeys,
@@ -758,7 +781,7 @@ float RefTextWidth(const FString& Text, float PxRef)
 	return W;
 }
 
-TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth)
+TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true)
 {
 	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
 	FOrderBarMetrics M;
@@ -770,7 +793,7 @@ TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float 
 	M.KeyPx = S.TextPixels * 0.85f;
 	M.Margin = S.MarginPixels;
 	return LayoutOrderBar(ScreenWidth, S.ReferenceHeightPixels, M, RefTextWidth,
-		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); });
+		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown);
 }
 } // namespace
 
@@ -835,6 +858,21 @@ bool FContentionHudPanelLayoutTest::RunTest(const FString&)
 						 Row, RowBox.Min.X, PanelRight),
 				RowBox.Min.X >= PanelRight + 16.0);
 		}
+		// #197: SMOKE is the last button of row 2, and is left out (nothing else moves position by its absence beyond the
+		// centring) while no selected squad has smoke.
+		const FOrderButtonRect* Smoke = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Smoke; });
+		TestTrue(TEXT("SMOKE is placed"), Smoke != nullptr);
+		if (Smoke)
+		{
+			TestEqual(TEXT("SMOKE is on row 2"), ButtonRow(EOrderButton::Smoke), 1);
+			const FOrderButtonRect* Hold = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::HoldFire; });
+			TestTrue(TEXT("SMOKE is right of HOLD FIRE"), Hold && Smoke->Rect.Min.X >= Hold->Rect.Max.X);
+			TestEqual(TEXT("on the same line"), Smoke->Rect.Min.Y, Hold ? Hold->Rect.Min.Y : -1.0);
+			TestEqual(TEXT("SMOKE's key is B"), OrderButtonKey(*GetDefault<UContentionOrderSettings>(), EOrderButton::Smoke), FString(TEXT("B")));
+		}
+		const TArray<FOrderButtonRect> NoSmokeBar = ShippedOrderBar(*S, W, false);
+		TestEqual(TEXT("without smoke, one button fewer"), NoSmokeBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
+		TestFalse(TEXT("and it is not SMOKE"), NoSmokeBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Smoke; }));
 	}
 	return true;
 }

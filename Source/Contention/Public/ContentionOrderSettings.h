@@ -39,6 +39,9 @@ public:
 	// Arm a Breach (engineers.md 13, #450): then a left click on a wall, hedge or building sends it (Shift: fast pace);
 	// required. Esc disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> BreachKeys;
+	// Arm smoke (combat.md 6.8, #197): then a left click on ground throws it (a grenade, a vehicle's salvo, or a mortar's
+	// smoke mission); required. Esc disarms.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> SmokeKeys;
 	// Fire control (orders.md 2, 4, #122): Z fire at will, C return fire, G hold fire for every selected squad; required.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireAtWillKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ReturnFireKeys;
