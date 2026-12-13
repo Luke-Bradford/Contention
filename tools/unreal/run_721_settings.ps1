@@ -9,7 +9,8 @@
 #   project    Config/ as it is (the shipped settings)
 #   epic       the engine's Epic values for the two #609 cvars (8 directional shadow rays, TSR history 200 %), set from the console
 #   cine       every scalability group at 4 (cinematic: 16 shadow rays, TSR history 200 %, and the other groups' cinematic values)
-#   raytracing ray-tracing support compiled in (r.RayTracing=1 through -ini); Lumen stays on software tracing
+#   raytracing ray-tracing support compiled in (r.RayTracing=1 and the skin cache it needs, r.SkinCache.CompileShaders=1, through
+#              -ini); Lumen stays on software tracing
 #   substrate  Substrate materials (r.Substrate=1 through -ini)
 # raytracing and substrate need a full shader build: run -Mode warm with -Configs of one of them first (one 20 min run that
 # only compiles), or the frame-time runs measure the compiler.
@@ -31,7 +32,7 @@ $table = @{
     project    = @{ Args = @(); Scalability = -1 }
     epic       = @{ Args = @("-ExecCmds=`"r.Shadow.Virtual.SMRT.RayCountDirectional 8,r.TSR.History.ScreenPercentage 200`""); Scalability = -1 }
     cine       = @{ Args = @(); Scalability = 4 }
-    raytracing = @{ Args = @("-ini:Engine:[/Script/Engine.RendererSettings]:r.RayTracing=1"); Scalability = -1 }
+    raytracing = @{ Args = @("-ini:Engine:[/Script/Engine.RendererSettings]:r.RayTracing=1,[/Script/Engine.RendererSettings]:r.SkinCache.CompileShaders=1"); Scalability = -1 }
     substrate  = @{ Args = @("-ini:Engine:[/Script/Engine.RendererSettings]:r.Substrate=1"); Scalability = -1 }
 }
 # The village street (map 01): pole line, service drops to the houses, garden fences (run_wire_shots.ps1 view 3).
