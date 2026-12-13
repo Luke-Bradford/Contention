@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -772,23 +773,26 @@ TEST_CASE("T-DESTR-17: a map entry's starting state") {
     const MapLoadResult m = loadMapFile(path, tables().terrain, &ds);
     REQUIRE(m.ok());
     const std::vector<MapProp>& props = m.map->props;
-    std::uint32_t burnt = UINT32_MAX;
+    // village_car_burnt and, since #811, the four road wrecks start in husk (map01-cover.md 3).
+    const std::set<std::string> burntIds{"village_car_burnt", "hulk_road_s", "hulk_road_s2", "hulk_road_s3",
+                                         "hulk_road_n"};
+    std::set<std::uint32_t> burnt;
     std::uint32_t polygons = 0;
     for (const MapProp& p : props) {
         if (p.type == Feature::Fence) continue;
-        if (p.id == "village_car_burnt") {
-            burnt = polygons;
+        if (burntIds.count(p.id)) {
+            burnt.insert(polygons);
             CHECK(p.state == "husk");
         } else {
             CHECK(p.state.empty());
         }
         ++polygons;
     }
-    REQUIRE(burnt != UINT32_MAX);
+    REQUIRE(burnt.size() == burntIds.size());
     World w({.seed = 1, .data = &tables(), .grid = &m.map->grid, .props = &m.map->props});
     REQUIRE(w.propCount() == polygons);
     for (std::uint32_t p = 0; p < w.propCount(); ++p) {
-        CHECK(w.propState(p) == (p == burnt ? 3 : 0));
+        CHECK(w.propState(p) == (burnt.count(p) ? 3 : 0));
         CHECK(w.propPoints(p) == 0);
         CHECK(w.propStateTick(p) == 0);
     }

@@ -154,18 +154,36 @@ bool FContentionTreeMap01Test::RunTest(const FString&)
 	TestTrue(TEXT("same map, same trees"), bSame);
 
 	// The plan's own lone trees are not placed as well: per asset, the sim's count (the woods' own trees stay the plan's).
-	for (const TCHAR* Asset : {TEXT("tree_lime_avenue"), TEXT("tree_yard"), TEXT("tree_willow"), TEXT("tree_fruit"), TEXT("tree_alder"), TEXT("tree_pine_yard")})
-	{
-		int32 Sim = 0;
+	auto SimCount = [&Trees](const TCHAR* Asset) {
+		int32 N = 0;
 		for (const simcore::MapTree& T : Trees)
 		{
-			Sim += FString(UTF8_TO_TCHAR(T.asset.c_str())) == Asset;
+			N += FString(UTF8_TO_TCHAR(T.asset.c_str())) == Asset;
 		}
-		TestEqual(*FString::Printf(TEXT("%s: only the sim's"), Asset), With.Placed.FindRef(Asset), Sim);
+		return N;
+	};
+	for (const TCHAR* Asset : {TEXT("tree_lime_avenue"), TEXT("tree_yard"), TEXT("tree_willow"), TEXT("tree_alder"), TEXT("tree_pine_yard")})
+	{
+		TestEqual(*FString::Printf(TEXT("%s: only the sim's"), Asset), With.Placed.FindRef(Asset), SimCount(Asset));
+	}
+	// A wood mass (all cells forest: woods, copses, orchards, #811) keeps its own trees, even of an asset the sim's lone
+	// trees use: the orchards draw fruit trees beyond the sim's yard and plot ones (#828).
+	TestTrue(TEXT("tree_fruit: the orchards add their own"), With.Placed.FindRef(TEXT("tree_fruit")) > SimCount(TEXT("tree_fruit")));
+	// The wood masses' trees are the plan's; the only change the sim's trees make is the cells they take first. So each
+	// woods asset is short by at most the number of sim trees standing on forest cells, and never gains.
+	int32 SimOnForest = 0;
+	for (const simcore::MapTree& T : Trees)
+	{
+		const int32 X = static_cast<int32>(T.x / simcore::kCellSizeM);
+		const int32 Y = static_cast<int32>(T.y / simcore::kCellSizeM);
+		SimOnForest += X >= 0 && Y >= 0 && X < static_cast<int32>(Grid.width()) && Y < static_cast<int32>(Grid.height())
+			&& Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y)) == simcore::TerrainClass::Forest;
 	}
 	for (const TCHAR* Asset : {TEXT("tree_pine"), TEXT("tree_oak"), TEXT("tree_hornbeam")})
 	{
-		TestEqual(*FString::Printf(TEXT("%s: the woods are unchanged"), Asset), With.Placed.FindRef(Asset), Without.Placed.FindRef(Asset));
+		const int32 Short = Without.Placed.FindRef(Asset) - With.Placed.FindRef(Asset);
+		TestTrue(*FString::Printf(TEXT("%s: the woods keep their trees (short %d, sim trees on forest %d)"), Asset, Short, SimOnForest),
+			Short >= 0 && Short <= SimOnForest);
 	}
 	TestTrue(TEXT("without the map's trees the plan places its own avenue"), Without.Placed.FindRef(TEXT("tree_lime_avenue")) > 50);
 	// Birch and snags: the woods keep theirs, so the total is the woods' plus the sim's.

@@ -446,10 +446,11 @@ class Garrison(unittest.TestCase):
                   ("village_house_3", 45, 2, 15, 27, 54, 31), ("village_house_4", 36, 2, 12, 23, 46, 27),
                   ("village_shop", 51, 2, 17, 27, 54, 31), ("village_house_5", 37, 2, 12, 24, 48, 28),
                   ("village_workshop", 72, 1, 12, 33, 33, 37),
-                  ("village_cottage", 12, 1, 2, 10, 10, 14), ("village_barn", 24, 2, 8, 16, 32, 20)]
+                  ("village_cottage", 12, 1, 2, 10, 10, 14), ("village_barn", 24, 2, 8, 16, 32, 20),
+                  ("field_barn_e", 24, 2, 8, 16, 32, 20), ("field_barn_n", 24, 2, 8, 16, 32, 20)]
         rows = self.mc.building_table(self.map, self.g, self.mult_foot)
         self.assertEqual([tuple(r.values()) for r in rows], oracle)
-        self.assertEqual(sum(r["cells"] for r in rows), 561)
+        self.assertEqual(sum(r["cells"] for r in rows), 609)
         self.assertEqual(self.check(), [])
 
     def test_buildings_must_not_share_a_cell(self):                        # 1
@@ -485,7 +486,9 @@ class Garrison(unittest.TestCase):
             f"{self.W}: building 'village_house_5': 24 facade cells < capacity 30 {floor}",
             f"{self.W}: building 'village_cottage': 10 window slots < capacity 12",
             f"{self.W}: building 'village_cottage': 10 facade cells < capacity 12 {floor}",
-            f"{self.W}: building 'village_barn': 16 facade cells < capacity 30 {floor}"])
+            f"{self.W}: building 'village_barn': 16 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'field_barn_e': 16 facade cells < capacity 30 {floor}",
+            f"{self.W}: building 'field_barn_n': 16 facade cells < capacity 30 {floor}"])
 
     def test_rules_door_radius_and_reslot_hold(self):                      # 4
         self.assertEqual(validate.garrison_errors(self.doc), [])
@@ -1517,13 +1520,13 @@ class Props(unittest.TestCase):
         self.assertEqual(self.spawn_check("hold_wall"), [])
 
     def test_section5_cell_counts_and_doors(self):
-        """T-PROP-6's counts (vehicle 19, pile 14, shed 24, fence 213, bales 6) and every building keeps its
+        """T-PROP-6's counts (vehicle 27, pile 14, shed 24, fence 213, bales 14) and every building keeps its
         door cells and dressing entrances with the props in place."""
         counts = {}
         for f, cells in self.mc.feature_cells(self.map):
             if self.mc.is_prop(f):
                 counts[f["type"]] = counts.get(f["type"], 0) + len(cells)
-        self.assertEqual(counts, {"vehicle": 19, "pile": 14, "shed": 24, "fence": 213, "bales": 6})
+        self.assertEqual(counts, {"vehicle": 27, "pile": 14, "shed": 24, "fence": 213, "bales": 14})
         errors = []
         mult_foot = {r["class"]: r["mult_foot"]
                      for r in validate.load_complete_table("terrain.csv", "terrain.schema.json", "class", errors)[0]}
@@ -1542,7 +1545,8 @@ class Props(unittest.TestCase):
         del self.props["props"]["bales"]
         self.assertEqual(self.map_check(), [
             f"{self.W}: prop '{p}': type 'bales' is not in props.json"
-            for p in ("field_sw_bales", "field_se_bales", "field_w_bales")])
+            for p in ("field_sw_bales", "field_se_bales", "field_w_bales",
+                      "bales_sw_2", "bales_se_2", "bales_s_road", "bales_n_2")])
 
     def test_shape_must_match_type(self):
         self.props["props"]["shed"]["shape"] = "line"
@@ -1634,7 +1638,7 @@ class Props(unittest.TestCase):
 
     def test_props_without_dressing(self):
         self.assertEqual(self.mc.props_asset_errors(self.map, "greybox_01", None),
-                         [f"{self.W}: 45 prop entries name assets, but there is no dressing.json"])
+                         [f"{self.W}: 53 prop entries name assets, but there is no dressing.json"])
 
     def test_spawn_near_prop(self):
         # village_shed_2 cell (277, 236), centre (555, 473): 38 m (Chebyshev). The east plot back fence is 32 m away
