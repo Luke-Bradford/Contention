@@ -16,6 +16,7 @@ const FOverlayInfo GOverlays[] = {
 	{SimTime, TEXT("simtime"), TEXT("sim tick and step cost (ms: last / average / worst over the last second)")},
 	{Shots, TEXT("shots"), TEXT("debug tracer lines and impact markers for every shot")},
 	{Buildings, TEXT("buildings"), TEXT("per building: damage points D, structure points SP and the state number")},
+	{Smoke, TEXT("smoke"), TEXT("cells with smoke(c) > 0, tinted by density: what blocks sight (combat.md 6.8)")},
 };
 
 const FOverlayInfo* FindOverlay(const FString& Name)
@@ -119,6 +120,11 @@ FString Describe(uint32 Mask)
 		}
 	}
 	return Names.IsEmpty() ? FString(TEXT("none")) : FString::Join(Names, TEXT(" "));
+}
+
+FLinearColor SmokeCellColour(float Density)
+{
+	return FLinearColor(0.85f, 0.2f, 0.9f, Density > 0.f ? FMath::Min(Density, 1.f) : 0.f); // magenta: nothing else in the game is
 }
 
 FLinearColor TerrainColour(simcore::TerrainClass Value)
@@ -244,7 +250,7 @@ namespace
 {
 FAutoConsoleCommandWithArgsAndOutputDevice OverlayCommand(TEXT("Contention.Overlay"),
 	TEXT("Contention.Overlay [name|+name|-name|all|none ...]: toggle debug overlays (no arguments: list them). "
-		 "Names: squads spotting los grid simtime."),
+		 "Names: squads spotting los grid simtime shots buildings smoke."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Ar) {
 		if (Args.IsEmpty())
 		{
@@ -264,6 +270,30 @@ FAutoConsoleCommandWithArgsAndOutputDevice OverlayCommand(TEXT("Contention.Overl
 		else
 		{
 			Ar.Logf(ELogVerbosity::Warning, TEXT("Contention.Overlay: %s (names: %s)"), *Error, *Describe(All));
+		}
+	}));
+
+// `Contention.Debug <name> [0|1]` (combat.md 6.8: `Contention.Debug Smoke 1`): the same overlays by name, on (1, the default)
+// or off (0), one at a time.
+FAutoConsoleCommandWithArgsAndOutputDevice DebugCommand(TEXT("Contention.Debug"),
+	TEXT("Contention.Debug <overlay> [0|1]: turn one debug overlay on (1, default) or off (0), e.g. Contention.Debug Smoke 1."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Ar) {
+		if (Args.IsEmpty() || Args.Num() > 2 || (Args.Num() == 2 && Args[1] != TEXT("0") && Args[1] != TEXT("1")))
+		{
+			Ar.Logf(ELogVerbosity::Warning, TEXT("usage: Contention.Debug <overlay> [0|1] (overlays: %s)"), *Describe(All));
+			return;
+		}
+		const bool bOn = Args.Num() < 2 || Args[1] == TEXT("1");
+		FString Error;
+		const FString Token = (bOn ? TEXT("+") : TEXT("-")) + Args[0];
+		if (const TOptional<uint32> Mask = ApplyTokens(MakeArrayView(&Token, 1), GMask, Error))
+		{
+			SetMask(*Mask);
+			Ar.Logf(TEXT("Overlays: %s"), *Describe(GMask));
+		}
+		else
+		{
+			Ar.Logf(ELogVerbosity::Warning, TEXT("Contention.Debug: %s (overlays: %s)"), *Error, *Describe(All));
 		}
 	}));
 } // namespace
