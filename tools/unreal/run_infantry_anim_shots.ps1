@@ -11,7 +11,7 @@
 #   authored death clip lying, for comparison in the same run.
 # -Set fight (battle, plain demo): the infantry clash at ~41-47 s from the game camera at 40 m and 90 m.
 # -Set frametime (battle, plain demo, uncapped): the "Battle view done" fps line of a 60 s run with the camera on the
-#   clash at 90 m, -Repeats times; prints each run and the median.
+#   clash at 90 m, ragdoll deaths and death clips (Contention.Ragdoll 0) in turn, -Repeats times; prints the medians.
 # -Set crowd (look-dev level, uncapped; needs the #818 build): Contention.LookDevCrowd stands -Crowd soldiers in a grid
 #   playing a mix of clips, the camera at 90 m over them; the fps line of a run where they stay alive, then of a run
 #   where every one dies at 20 s (ragdolls falling and settling), -Repeats times each.
@@ -87,15 +87,24 @@ if ($Set -eq "fight") {
         -GameArgs @("-ContentionMap=plain") -LogPattern "fps|hash|ragdoll|Error" -Engine $Engine
 }
 if ($Set -eq "frametime") {
-    $fps = @()
+    # Ragdoll deaths and authored death clips (Contention.Ragdoll 0) in turn, so machine load hits both alike.
+    $configs = @(
+        @{ Name = "ragdoll"; Extra = @() },
+        @{ Name = "clips"; Extra = @("1=Contention.Ragdoll 0") }
+    )
+    $results = @{}
     foreach ($i in 1..$Repeats) {
-        $schedule = @("30=Contention.CameraLook 0 60 -90", "30.5=Contention.CameraGame 90")
-        $null = Invoke-ContentionCapture -Out "$Out\frametime_$i" -Name "frametime_$i" -Schedule $schedule -Seconds 60 -MaxFps 0 `
-            -GameArgs @("-ContentionMap=plain") -LogPattern "Battle view done|ragdoll|Error:" -Engine $Engine
-        $fps += Get-Fps "$Out\frametime_$i\frametime_$i.log"
-        Write-Output ("frametime run {0}: {1:N1} fps" -f $i, $fps[-1])
+        foreach ($c in $configs) {
+            $schedule = @("30=Contention.CameraLook 0 60 -90", "30.5=Contention.CameraGame 90") + $c.Extra
+            $name = "frametime_$($c.Name)_$i"
+            $null = Invoke-ContentionCapture -Out "$Out\$name" -Name $name -Schedule $schedule -Seconds 60 -MaxFps 0 `
+                -GameArgs @("-ContentionMap=plain") -LogPattern "Battle view done|ragdoll|Error:" -Engine $Engine
+            if (-not $results.ContainsKey($c.Name)) { $results[$c.Name] = @() }
+            $results[$c.Name] += Get-Fps "$Out\$name\$name.log"
+            Write-Output ("frametime {0} run {1}: {2:N1} fps" -f $c.Name, $i, $results[$c.Name][-1])
+        }
     }
-    Write-Median "frametime" $fps
+    foreach ($c in $configs) { Write-Median "frametime $($c.Name)" $results[$c.Name] }
 }
 if ($Set -eq "crowd") {
     # Contention.LookDevCrowd <x> <y> <count>: a grid 2 m apart, ~31 m square for 240; centre it under the camera.
