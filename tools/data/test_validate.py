@@ -2705,6 +2705,130 @@ class Destruction(unittest.TestCase):
             f"{self.W}.classes.tree.felled.row.mult_tracked: 0 blocks a lone tree's cell (only mult_wheeled may be 0)"])
 
 
+class DestructionV2(unittest.TestCase):
+    """#847: cross-checks on combat_rules.json `destruction_v2` (destruction-v2.md §15 item 1), on the #833 values as
+    a fixture until the data branch lands it; one rejected sample per check; exact error lists. Weapon and unit rows
+    come from the shipped CSVs."""
+
+    W = "combat_rules.json: destruction_v2"
+    BLOCK = {
+        "section": {"holed_points": 8, "breached_points": 40, "holed_state": 2, "breached_state": 3,
+                    "breach_kill": 0.25, "breach_supp": 30, "breach_door_interval_mult": 0.5},
+        "roof": {"holed_points": 8, "open_points": 24, "intact_burst_mult": 0.5},
+        "floors": {"collapse_pct": 50, "between_mult": 0.3, "collapse_kill": 0.1, "collapse_supp": 30},
+        "grenade": {"weapon": "frag_grenade", "carriers": ["infantry", "engineer"], "per_squad": 4,
+                    "min_range_m": 10, "throw_range_m": 25, "max_floor": 1, "in_window": [0.7, 0.4], "delay_s": 2,
+                    "cooldown_s": 10, "inner_m": 3, "outer_m": 10, "supp_radius_m": 15, "room_exposure": 0.9,
+                    "out_offset_m": 0.5},
+        "ram": {"classes": ["mbt"], "max_wall_cm": 40, "points": 40, "half_bays": 1, "upper_pct": 50,
+                "reach_m": 1.5},
+        "ground": {"crater_cm": {"crater": -30, "crater_large": -100},
+                   "spill": {"cm": 40, "cover": "light", "concealment": 0.2, "mult_foot": 1.5, "mult_wheeled": 2.0,
+                             "mult_tracked": 1.2}},
+        "ruts": {"pass_points": {"wheeled": 10, "tracked": 15},
+                 "terrain_pct": {"open": 60, "road": 0, "track": 40, "field": 100, "forest": 60, "urban": 0,
+                                 "marsh": 150, "water": 0},
+                 "wetness_pct": {"dry": 25, "wet": 100, "frozen": 0}, "max_cells": 65536,
+                 "states": [{"id": "none"},
+                            {"id": "rutted", "points": 30, "cm": -10, "mult_foot": 1.0, "mult_wheeled": 1.3,
+                             "mult_tracked": 1.0},
+                            {"id": "churned", "points": 120, "cm": -25, "mult_foot": 1.2, "mult_wheeled": 2.0,
+                             "mult_tracked": 1.1}]}}
+
+    def setUp(self):
+        self.doc = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        errors = []
+        self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", errors)}
+        self.assertEqual(errors, [])
+        self.assertNotIn("frag_grenade", self.weapons)  # the grenade row comes with its sim issue (#850)
+        self.doc["destruction_v2"] = copy.deepcopy(self.BLOCK)
+        self.v = self.doc["destruction_v2"]
+
+    def check(self):
+        return validate.destruction_v2_errors(
+            self.doc, self.weapons, self.units,
+            validate.load_schema("units.schema.json")["properties"]["class"]["enum"],
+            validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"])
+
+    def test_spec_block_is_clean(self):
+        self.assertEqual(self.check(), [])
+
+    def test_block_is_optional(self):                                                     # 8
+        del self.doc["destruction_v2"]
+        self.assertEqual(self.check(), [])
+
+    def test_section_and_roof_thresholds(self):                                            # 1
+        self.v["section"]["holed_points"] = 40
+        self.v["section"]["holed_state"] = 4
+        self.v["roof"]["open_points"] = 8
+        self.assertEqual(self.check(), [
+            f"{self.W}.section.holed_points 40 must be below breached_points 40",
+            f"{self.W}.section.holed_state 4 must not be above breached_state 3",
+            f"{self.W}.roof.holed_points 8 must be below open_points 8"])
+
+    def test_grenade_ranges_and_floors(self):                                              # 2
+        g = self.v["grenade"]
+        g["min_range_m"], g["inner_m"], g["in_window"] = 25, 10, [0.7]
+        self.assertEqual(self.check(), [
+            f"{self.W}.grenade.min_range_m 25 must be below throw_range_m 25",
+            f"{self.W}.grenade.inner_m 10 must be below outer_m 10",
+            f"{self.W}.grenade.in_window has 1 entries, needs max_floor + 1 = 2 (one per floor from the ground floor)"])
+        g["in_window"] = [0.7, 0.4, 0.2, 0.1]
+        g["max_floor"] = self.doc["garrison"]["max_floors"]
+        self.assertEqual(self.check()[2:], [
+            f"{self.W}.grenade.max_floor {g['max_floor']} must be below garrison.max_floors {g['max_floor']}"])
+
+    def test_grenade_weapon_when_its_row_exists(self):                                     # 3
+        # Without a destruction block there is no matrix to check: the matrix half is skipped, not failed.
+        self.weapons["frag_grenade"] = dict(self.weapons["mortar_81"], id="frag_grenade")
+        del self.doc["destruction"]
+        self.assertEqual(self.check(), [])
+        self.setUp()
+        self.weapons["frag_grenade"] = dict(self.weapons["rifle_556"], id="frag_grenade")
+        self.assertEqual(self.check(), [
+            f"{self.W}.grenade.weapon: 'frag_grenade' is kind 'small_arms', not 'he'",
+            f"{self.W}.grenade.weapon: 'frag_grenade' has no destruction.matrix row"])
+        self.weapons["frag_grenade"]["kind"] = "he"
+        matrix = self.doc["destruction"]["matrix"]
+        matrix["frag_grenade"] = copy.deepcopy(matrix["mortar_81"])
+        self.assertEqual(self.check(), [])
+
+    def test_ram_classes(self):                                                            # 4
+        self.v["ram"]["classes"] = ["mbt", "tank", "truck"]
+        trucks = sorted(uid for uid, u in self.units.items() if u.get("class") == "truck")
+        self.assertTrue(trucks)
+        self.assertEqual(self.check(), [f"{self.W}.ram.classes: 'tank' is not a units.csv class"] + [
+            f"{self.W}.ram.classes: 'truck' unit '{uid}' has mobility '{self.units[uid]['mobility']}', not 'tracked'"
+            for uid in trucks])
+
+    def test_crater_depths_name_the_ground_states(self):                                   # 5
+        self.v["ground"]["crater_cm"] = {"crater": -30, "pit": -60}
+        self.assertEqual(self.check(), [
+            f"{self.W}.ground.crater_cm has no entry for a destruction.classes.ground state after the first "
+            "'crater_large'",
+            f"{self.W}.ground.crater_cm: 'pit' is not a destruction.classes.ground state after the first"])
+        self.v["ground"]["crater_cm"]["none"] = 0
+        self.assertIn(f"{self.W}.ground.crater_cm: 'none' is not a destruction.classes.ground state after the first",
+                      self.check())
+
+    def test_rut_terrain_and_thresholds(self):                                             # 6
+        del self.v["ruts"]["terrain_pct"]["marsh"]
+        self.v["ruts"]["terrain_pct"]["swamp"] = 150
+        self.v["ruts"]["states"][2]["points"] = 30
+        self.assertEqual(self.check(), [
+            f"{self.W}.ruts.terrain_pct has no entry for a terrain.csv class 'marsh'",
+            f"{self.W}.ruts.terrain_pct: 'swamp' is not a terrain.csv class",
+            f"{self.W}.ruts.states.churned: points 30 must be above the previous threshold 30"])
+
+    def test_overlays_never_block(self):                                                   # 7
+        self.v["ground"]["spill"]["mult_wheeled"] = 0
+        self.v["ruts"]["states"][1]["mult_foot"] = 0
+        self.assertEqual(self.check(), [
+            f"{self.W}.ground.spill.mult_wheeled: 0 blocks the cell (passability never shrinks)",
+            f"{self.W}.ruts.states.rutted.mult_foot: 0 blocks the cell (passability never shrinks)"])
+
+
 class Trees(unittest.TestCase):
     """#617: map_checks.tree_map_errors on a map's `trees` array (lone trees), against the repository
     dressing.json; one failing mutation per rule, exact error lists."""

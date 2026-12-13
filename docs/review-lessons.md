@@ -178,3 +178,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 58. Division by a data value: grep added lines for `/ row.` and `/ form.`; a zero is rejected by the schema or guarded in the code. A PR that relaxes an existing test threshold states in its body what regression the old threshold caught (#772).
 59. A PR that widens a redraw or rebuild condition states its frame-time cost in the body; an importer that adds sockets or metadata reads them back after the save (#773).
 60. Unreal code that loads data files: grep for `ProjectDir()` and give an override or a documented location; a config struct that stores a pointer to a local says in a comment that the local must outlive the struct (#778).
+61. A new validator check reads only schema-required blocks with `doc["<block>"]`; an optional block is guarded with `in` / `.get`, and the docstring names which checks skip without it (#857).
