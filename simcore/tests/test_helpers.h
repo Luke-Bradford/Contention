@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
 
@@ -353,6 +354,14 @@ inline void fillToSoldiers(World& w, std::uint32_t total, PlayerId player = 0, V
         left -= n;
     }
     w.step();
+}
+
+// #681: the garrison and building-damage numbers the T-BLD fixtures' expectations were derived with. Map 01
+// moved to 24 m2 per soldier and 2 points per cell-floor (#667/#676); fixtures call this on their copy of
+// the tables so the override lives in one place.
+inline void applyFixtureBuildingRules(DataTables& d) {
+    d.combat->garrison.m2PerSoldier = 40;
+    d.combat->buildingDamage.pointsPerCellFloor = 1;
 }
 
 } // namespace simcore
