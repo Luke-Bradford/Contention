@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "ContentionMortar.h"
+#include "ContentionRagdoll.h"
 #include "ContentionUnitArt.h"
 
 #include "ContentionBattleView.generated.h"
@@ -113,6 +114,18 @@ private:
 		UAnimSequence* Get(ESoldierAnim Anim, ESoldierAnim& OutPlayed) const;
 		bool bTinted = false; // the placeholder's paint takes the side colour
 		bool bFacesY = true;  // modelled facing +Y (both the mannequin and the MPFB soldiers): turned -90 to face the yaw
+		ContentionRagdoll::FRig Rig; // the skeleton's bones for the ragdoll (#818); invalid: deaths play the death clips
+	};
+	// A dead soldier's ragdoll (#818): the falling points, the ground under him, the pose he died in (component space,
+	// per mesh bone) and where the points were then (component space), and the component's transform it is solved in.
+	struct FRagdollState
+	{
+		ContentionRagdoll::FBody Body;
+		ContentionRagdoll::FGround Ground;
+		TArray<FTransform> Start;
+		FVector StartPoints[ContentionRagdoll::PointCount];
+		FTransform Component;
+		TArray<FTransform> Local; // the solved pose, kept: no allocation each frame
 	};
 	// A vehicle model (#360): hull and turret meshes, or none (placeholder boxes).
 	struct FVehicleArt
@@ -157,6 +170,11 @@ private:
 		float StillSince = 0.f; // infantry: when he last moved
 		uint32 LastSuppressedTick = UINT32_MAX; // infantry: the sim's lastSuppressedTick last read (UINT32_MAX = kNeverTick);
 		                                        // a new one (a near miss) makes him flinch
+		TSharedPtr<FRagdollState> Ragdoll; // dead infantry (#818): his body falling, then lying still (Body.bSettled)
+		FVector HitFrom = FVector::ZeroVector; // infantry: where the last round that hit him came from (world, cm)
+		bool bHitFromSet = false;
+		bool bHeavyHit = false;                // that round was heavy (HE, a cannon): he is thrown, not knocked down
+		FVector MoveVelocity = FVector::ZeroVector; // infantry: how fast he is drawn moving (world cm/s), carried into his fall
 		float Yaw = 0.f;
 		float GroundZ = 0.f;
 		FVector Location = FVector::ZeroVector; // as drawn this frame
@@ -216,14 +234,22 @@ private:
 	void UpdateSoldier(int32 Index, float Now, float DeltaSeconds);
 	// Puts V at the window of Slot (see FSoldierView::bInWindow).
 	void SetWindow(FSoldierView& V, const simcore::SoldierSlot& Slot) const;
-	void BuildLookDev(FVector2f At); // Contention.LookDev
+	// Contention.LookDev: the lineup of every model; Crowd > 0 (Contention.LookDevCrowd, #818): that many soldiers instead.
+	void BuildLookDev(FVector2f At, int32 Crowd = 0);
 	void PlaceRifle(FSoldierView& V) const;
 	// Infantry: play Anim (cross-fading from the last clip) at the rate for Speed (m/s).
 	void PlaySoldierAnim(FSoldierView& View, ESoldierAnim Anim, float Speed) const;
 	// The stance soldier Soldier is drawn in, for muzzle and impact heights (the dead: how his body ends up).
 	ESoldierAnim DrawnStance(uint32 Soldier) const;
-	// Infantry: fall dead (death clip Index % the deaths there are) at time Now.
+	// Infantry: fall dead at time Now: a ragdoll (#818) when his skeleton has the bones for one and Contention.Ragdoll is
+	// on, else death clip Index % the deaths there are.
 	void PlayDeath(FSoldierView& View, int32 Index, float Now);
+	// Starts View's ragdoll from the pose he is drawn in now, pushed away from HitFrom; false if it cannot (no pose yet).
+	bool StartRagdoll(FSoldierView& View, float Now);
+	// Moves a ragdoll on by DeltaSeconds and draws the pose; nothing once it has settled.
+	void UpdateRagdoll(FSoldierView& View, float DeltaSeconds);
+	// Takes a ragdoll off (a look-dev man stood up again).
+	void StopRagdoll(FSoldierView& View) const;
 	// Dead infantry (#443): once the fall is over, the rifle leaves the hand and lies flat on the ground beside him (in
 	// the hand it would sink into the ground with the hand). RaiseRifle puts it back in the hand (a look-dev man stood up).
 	void DropRifle(FSoldierView& V, float Now) const;
@@ -286,5 +312,8 @@ private:
 	TArray<FVector> CrownTargets;     // FadeCrowns: kept, so no allocation each frame
 	static constexpr float CrownTargetLiftCm = 120.f; // a unit is looked at this high above his feet (a man's chest, a hull)
 	int32 MaxHidden = 0;      // most enemy soldiers hidden by fog in one frame, for the summary line
+	int32 RagdollsStarted = 0; // for the summary line (#818)
+	int32 RagdollsSettled = 0;
+	float RagdollSettleSum = 0.f; // seconds from death to settled, summed over RagdollsSettled
 	double WallStart = 0.0;
 };

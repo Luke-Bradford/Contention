@@ -60,6 +60,11 @@ ANIMS = {
     "ProneFire": f"{SRC_ANIMS}/SRC_ProneFire",
     "ProneHit": f"{SRC_ANIMS}/SRC_ProneHit",
     "Crawl": f"{SRC_ANIMS}/SRC_Crawl",
+    # #818: bent low, the drop to the ground, steps round on the spot.
+    "CrouchWalk": f"{SRC_ANIMS}/SRC_CrouchWalk",
+    "Dive": f"{SRC_ANIMS}/SRC_Dive",
+    "TurnLeft": f"{SRC_ANIMS}/SRC_TurnLeft",
+    "TurnRight": f"{SRC_ANIMS}/SRC_TurnRight",
     # The template deaths (MM_Death_*) with a collapse to lying on the ground added (#443).
     **{f"Death{d}": f"{SRC_ANIMS}/SRC_Death{d}" for d in range(5)},
 }

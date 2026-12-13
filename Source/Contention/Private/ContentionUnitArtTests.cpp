@@ -223,6 +223,95 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSoldierCombatAnimTest, "Contention.Units.SoldierCombatAnim",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtSoldierCombatAnimTest::RunTest(const FString&)
+{
+	// #818: pace, suppression, the drop when pinned, turning on the spot.
+	FSoldierAnimInput Moving;
+	Moving.SpeedMps = 1.2f;
+	Moving.Was = ESoldierAnim::Walk;
+	TestTrue(TEXT("normal pace walks"), ChooseSoldierAnim(Moving) == ESoldierAnim::Walk);
+	FSoldierAnimInput Rush = Moving;
+	Rush.Pace = ESoldierPace::Fast;
+	TestTrue(TEXT("a rush runs even at walking speed"), ChooseSoldierAnim(Rush) == ESoldierAnim::Run);
+	FSoldierAnimInput Careful = Moving;
+	Careful.Pace = ESoldierPace::Careful;
+	TestTrue(TEXT("careful pace goes bent low"), ChooseSoldierAnim(Careful) == ESoldierAnim::CrouchWalk);
+	FSoldierAnimInput UnderFire = Moving;
+	UnderFire.bSuppressed = true;
+	TestTrue(TEXT("suppressed and moving: bent low"), ChooseSoldierAnim(UnderFire) == ESoldierAnim::CrouchWalk);
+	UnderFire.Pace = ESoldierPace::Fast;
+	TestTrue(TEXT("suppressed on a rush still runs"), ChooseSoldierAnim(UnderFire) == ESoldierAnim::Run);
+
+	FSoldierAnimInput Still;
+	Still.Was = ESoldierAnim::Idle;
+	Still.StillSeconds = 0.1f;
+	TestTrue(TEXT("just stopped: stands"), ChooseSoldierAnim(Still) == ESoldierAnim::Idle);
+	Still.bSuppressed = true;
+	TestTrue(TEXT("suppressed: kneels at once"), ChooseSoldierAnim(Still) == ESoldierAnim::Kneel);
+	Still.bSuppressed = false;
+	Still.TurnDegPerSec = 120.f;
+	TestTrue(TEXT("turning right fast: steps round"), ChooseSoldierAnim(Still) == ESoldierAnim::TurnRight);
+	// The drawn turn rate: across the +-180 seam, and a yaw set outright (beyond the drawn turn rate) is no turn.
+	TestTrue(TEXT("turn rate right"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(10.f, 16.f, 0.05f, 360.f), 120.f, 0.01f));
+	TestTrue(TEXT("turn rate across the seam"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(178.f, -178.f, 0.05f, 360.f), 80.f, 0.01f));
+	TestTrue(TEXT("turn rate left"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(0.f, -6.f, 0.05f, 360.f), -120.f, 0.01f));
+	TestTrue(TEXT("full drawn rate counts"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(0.f, 18.f, 0.05f, 360.f), 360.f, 0.01f));
+	TestEqual(TEXT("a snapped yaw is no turn"), SoldierTurnDegPerSec(0.f, 90.f, 0.05f, 360.f), 0.f);
+	TestEqual(TEXT("no time, no turn"), SoldierTurnDegPerSec(0.f, 10.f, 0.f, 360.f), 0.f);
+	Still.TurnDegPerSec = -120.f;
+	TestTrue(TEXT("turning left fast: steps round"), ChooseSoldierAnim(Still) == ESoldierAnim::TurnLeft);
+	Still.TurnDegPerSec = TurnInPlaceDegPerSec * 0.5f;
+	TestTrue(TEXT("turning slowly: stands"), ChooseSoldierAnim(Still) == ESoldierAnim::Idle);
+	Still.TurnDegPerSec = 120.f;
+	Still.bFiring = true;
+	TestTrue(TEXT("firing beats turning"), ChooseSoldierAnim(Still) == ESoldierAnim::Fire);
+	Still.bFiring = false;
+	Still.StillSeconds = 5.f;
+	TestTrue(TEXT("a kneeling man turning stays kneeling"), ChooseSoldierAnim(Still) == ESoldierAnim::Kneel);
+
+	// Pinned: a man on his feet drops; the drop plays to its end; then he lies or crawls.
+	FSoldierAnimInput Pinned;
+	Pinned.bPinned = true;
+	Pinned.Was = ESoldierAnim::Run;
+	Pinned.SpeedMps = 2.f;
+	TestTrue(TEXT("pinned while running: drops"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Dive);
+	Pinned.Was = ESoldierAnim::Dive;
+	TestTrue(TEXT("the drop plays on"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Dive);
+	Pinned.bWasDone = true;
+	TestTrue(TEXT("dropped and still moving: crawls"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Crawl);
+	Pinned.SpeedMps = 0.f;
+	TestTrue(TEXT("dropped: prone"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Prone);
+	Pinned.Was = ESoldierAnim::Kneel;
+	TestTrue(TEXT("pinned while kneeling: goes down without the drop"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Prone);
+	Pinned.Was = ESoldierAnim::Count;
+	TestTrue(TEXT("first frame pinned: prone, no drop"), ChooseSoldierAnim(Pinned) == ESoldierAnim::Prone);
+	FSoldierAnimInput Released;
+	Released.Was = ESoldierAnim::Dive;
+	Released.StillSeconds = 0.1f;
+	TestTrue(TEXT("unpinned mid-drop: the drop still ends"), ChooseSoldierAnim(Released) == ESoldierAnim::Dive);
+
+	TestFalse(TEXT("the drop plays once"), SoldierAnimLoops(ESoldierAnim::Dive));
+	TestTrue(TEXT("crouch-walk loops"), SoldierAnimLoops(ESoldierAnim::CrouchWalk));
+	TestTrue(TEXT("no drop clip: the old blend to prone"), SoldierAnimFallback(ESoldierAnim::Dive) == ESoldierAnim::Prone);
+	TestTrue(TEXT("no crouch-walk: walks"), SoldierAnimFallback(ESoldierAnim::CrouchWalk) == ESoldierAnim::Walk);
+	TestTrue(TEXT("into the drop is quick"),
+		SoldierAnimBlendSeconds(ESoldierAnim::Run, ESoldierAnim::Dive) < SoldierAnimBlendSeconds(ESoldierAnim::Kneel, ESoldierAnim::Prone));
+	TestTrue(TEXT("out of the drop to prone is quick"),
+		SoldierAnimBlendSeconds(ESoldierAnim::Dive, ESoldierAnim::Prone) < SoldierAnimBlendSeconds(ESoldierAnim::Kneel, ESoldierAnim::Prone));
+	TestEqual(TEXT("getting up from the drop is the long blend"), SoldierAnimBlendSeconds(ESoldierAnim::Dive, ESoldierAnim::Idle),
+		SoldierAnimBlendSeconds(ESoldierAnim::Prone, ESoldierAnim::Idle));
+	TestEqual(TEXT("crouch-walk at careful speed"), SoldierAnimRate(ESoldierAnim::CrouchWalk, 0.8f), 0.8f / (2.98f * 0.6f), 0.001f);
+	TestTrue(TEXT("a man dropping is drawn low"), SoldierChestCm(ESoldierAnim::Dive) < SoldierChestCm(ESoldierAnim::Kneel));
+	for (ESoldierAnim A : {ESoldierAnim::CrouchWalk, ESoldierAnim::Dive, ESoldierAnim::TurnLeft, ESoldierAnim::TurnRight})
+	{
+		TestFalse(TEXT("new clips have asset names"), FString(SoldierAnimName(A)).IsEmpty());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionSoldierAnimInstanceTest, "Contention.Units.SoldierAnimClock",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
