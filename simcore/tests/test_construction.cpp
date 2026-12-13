@@ -35,8 +35,7 @@ DataTables makeTables(bool withConstructions) {
     DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
     DataTables d = r.tables;
-    d.combat->garrison.m2PerSoldier = 40; // the T-BLD fixtures' numbers (#667/#676 moved the shipped ones)
-    d.combat->buildingDamage.pointsPerCellFloor = 1;
+    applyFixtureBuildingRules(d);
     UnitDef u = d.units[*d.unitIndex("adc_rifle_squad")];
     u.id = "test_dummy";
     u.size = 1;
