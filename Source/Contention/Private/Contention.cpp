@@ -2,7 +2,9 @@
 
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "simcore/data.h"
 #include "simcore/scenario.h"
 
 DEFINE_LOG_CATEGORY(LogContention);
@@ -60,6 +62,21 @@ void RunSimSelfTest(const TArray<FString>& Args)
 		Scenario.size = static_cast<uint32>(Size);
 		Scenario.ticks = static_cast<uint32>(Ticks);
 	}
+
+	// The reference scenario has no data, and a World refuses a config without a formation table (#469, #767):
+	// give it data/formations.csv, as simcli does, so the printed hash is the parity hash.
+	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
+	const simcore::DataLoadResult Loaded = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
+	if (!Loaded.ok() || !Loaded.tables.formations)
+	{
+		for (const std::string& Error : Loaded.errors)
+		{
+			UE_LOG(LogContention, Error, TEXT("SimSelfTest data: %hs"), Error.c_str());
+		}
+		UE_LOG(LogContention, Error, TEXT("SimSelfTest: no formation table, not running"));
+		return;
+	}
+	Scenario.formations = &*Loaded.tables.formations;
 
 	const double Start = FPlatformTime::Seconds();
 	const simcore::World World = simcore::runReferenceScenario(Scenario);
