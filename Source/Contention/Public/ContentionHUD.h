@@ -174,6 +174,8 @@ private:
 	void DrawBuildingOverlay();
 	// The smoke overlay (ContentionOverlay::Smoke, combat.md 6.8): a tint on every cell with smoke(c) > 0, alpha = smoke(c).
 	void DrawSmokeCells();
+	// The AI overlay (ContentionOverlay::Ai, #209, opponent-ai.md 9): from each commander's intent(), whatever the fog.
+	void DrawAiIntent();
 	// A point's chip (initial in a disc of its owner's colour, meter ring, flashing while contested) centred at Centre,
 	// with its name to the right if bName. Returns the box it covers.
 	FBox2D DrawPointChip(const simcore::World& World, uint32 Point, FVector2D Centre, bool bName);

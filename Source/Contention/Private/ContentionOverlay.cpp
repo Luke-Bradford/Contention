@@ -17,6 +17,7 @@ const FOverlayInfo GOverlays[] = {
 	{Shots, TEXT("shots"), TEXT("debug tracer lines and impact markers for every shot")},
 	{Buildings, TEXT("buildings"), TEXT("per building: damage points D, structure points SP and the state number")},
 	{Smoke, TEXT("smoke"), TEXT("cells with smoke(c) > 0, tinted by density: what blocks sight (combat.md 6.8)")},
+	{Ai, TEXT("ai"), TEXT("opponent commanders (ignores fog): goal lines, job and phase labels, the plan's stage and target, contacts")},
 };
 
 const FOverlayInfo* FindOverlay(const FString& Name)
