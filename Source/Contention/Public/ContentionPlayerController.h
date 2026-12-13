@@ -90,14 +90,18 @@ public:
 	// From released at To: a click if they are within DragThresholdPixels, else a box. bAdd: the add key is held.
 	void SelectAt(FVector2D From, FVector2D To, bool bAdd);
 	// Right click at Pixel: the selection engages the enemy squad there (a shown soldier, its icon or its ghost, hud.md
-	// 6.3), else moves to the ground under it.
-	void OrderMoveAt(FVector2D Pixel);
+	// 6.3), else moves to the ground under it (orders.md 2): fast on the second click of a double click, careful with a
+	// careful key (Ctrl) held, a plain move with the add key (Shift) held. bCareful and bAdd: those keys are held (the
+	// mouse path reads them; console checks pass them).
+	void OrderMoveAt(FVector2D Pixel, bool bCareful = false, bool bAdd = false);
 	// The same orders without the screen. Squads that are not the local player's, or have nobody left alive, are
 	// dropped from a selection.
 	void SelectSquads(TConstArrayView<uint32> Squads);
 	// False (nothing sent) if there is no battle or selection, or the point is not finite or is off the map.
-	bool OrderMove(FVector2f TargetMetres);
+	bool OrderMove(FVector2f TargetMetres, ContentionHud::EPace Pace = ContentionHud::EPace::Normal);
 	void OrderStop();
+	// SetFireMode (orders.md 4): every selected squad takes this fire mode. False (nothing sent) without a battle or selection.
+	bool OrderSetFireMode(ContentionHud::EFireMode Mode);
 	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
 	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
 	bool OrderEngage(uint32 EnemySquad);
@@ -134,12 +138,16 @@ private:
 	void OnMove(const FInputActionValue& Value);
 	// A right click on a standing building with infantry selected (buildings.md 13): see GarrisonClickPace. A plain first
 	// click is held until the double-click time has passed (FlushGarrison, PlayerTick), then goes out at normal pace.
-	void GarrisonClick(FVector2f TargetMetres);
+	void GarrisonClick(FVector2f TargetMetres, bool bCareful);
 	// Sends the held first click, if any (a later order, or its time up).
 	void FlushGarrison(bool bOnlyIfDue);
 	// Submits Garrison for these squads (rider squads only): the shared end of OrderGarrison and a held first click.
 	bool SendGarrison(const TArray<uint32>& Squads, FVector2f TargetMetres, ContentionHud::EPace Pace);
 	void OnStop(const FInputActionValue& Value);
+	void OnFireAtWill(const FInputActionValue& Value);
+	void OnReturnFire(const FInputActionValue& Value);
+	void OnHoldFire(const FInputActionValue& Value);
+	bool IsCarefulHeld() const; // a CarefulKeys key (Ctrl) is down
 	void OnDismount(const FInputActionValue& Value);
 	void OnBreach(const FInputActionValue& Value);
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
@@ -182,6 +190,9 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> MoveAction;
 	UPROPERTY() TObjectPtr<UInputAction> StopAction;
 	UPROPERTY() TObjectPtr<UInputAction> DismountAction;
+	UPROPERTY() TObjectPtr<UInputAction> FireAtWillAction;
+	UPROPERTY() TObjectPtr<UInputAction> ReturnFireAction;
+	UPROPERTY() TObjectPtr<UInputAction> HoldFireAction;
 	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
@@ -202,6 +213,9 @@ private:
 	int32 MountHover = INDEX_NONE; // GetMountHover
 	EEngageHover EngageHover = EEngageHover::None;
 	TOptional<ContentionHud::EPace> ArmedPace;
+	// The last plain ground right click (real seconds, battle serial): a second one within DoubleClickSeconds is fast.
+	float LastGroundClickTime = -1.f;
+	int32 LastGroundClickBattle = 0;
 	// A first right click on a building, held for the double-click time (GarrisonClick).
 	struct FPendingGarrison
 	{

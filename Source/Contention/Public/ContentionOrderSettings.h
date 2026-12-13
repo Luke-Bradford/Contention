@@ -39,6 +39,13 @@ public:
 	// Arm a Breach (engineers.md 13, #450): then a left click on a wall, hedge or building sends it (Shift: fast pace);
 	// required. Esc disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> BreachKeys;
+	// Fire control (orders.md 2, 4, #122): Z fire at will, C return fire, G hold fire for every selected squad; required.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireAtWillKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ReturnFireKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> HoldFireKeys;
+	// Held with a right click on ground: the move is careful (orders.md 2); required. A modifier, not an action, so it
+	// may not be bound to anything else here or on the camera.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CarefulKeys;
 	// Held while selecting: add to the selection (a click on a selected squad removes it) instead of replacing it.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> AddToSelectionKeys;
 	// HUD keys (docs/design/hud.md 6.2, #138). Cancel (Esc): disarm a pace or face armed from the order bar, else clear
