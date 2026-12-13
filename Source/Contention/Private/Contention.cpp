@@ -64,18 +64,26 @@ void RunSimSelfTest(const TArray<FString>& Args)
 	}
 
 	// The reference scenario has no data, and a World refuses a config without a formation table (#469, #767):
-	// give it data/formations.csv, as simcli does, so the printed hash is the parity hash.
+	// give it data/formations.csv, as simcli does, so the printed hash is the parity hash. `data/` is read
+	// from beside the .uproject, the same place ContentionSimSubsystem loads it (the editor and -game run
+	// from the repo; a packaged build has no data/ and says so below).
 	const FString DataDir = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("data")));
 	const simcore::DataLoadResult Loaded = simcore::loadDataDirectory(TCHAR_TO_UTF8(*DataDir));
-	if (!Loaded.ok() || !Loaded.tables.formations)
+	if (!Loaded.ok())
 	{
 		for (const std::string& Error : Loaded.errors)
 		{
-			UE_LOG(LogContention, Error, TEXT("SimSelfTest data: %hs"), Error.c_str());
+			UE_LOG(LogContention, Error, TEXT("SimSelfTest data (%s): %hs"), *DataDir, Error.c_str());
 		}
-		UE_LOG(LogContention, Error, TEXT("SimSelfTest: no formation table, not running"));
 		return;
 	}
+	if (!Loaded.tables.formations)
+	{
+		UE_LOG(LogContention, Error, TEXT("SimSelfTest: %s loaded without a formation table, not running"), *DataDir);
+		return;
+	}
+	// Scenario.formations points into `Loaded`: it must outlive `World` below, and does (both are locals of
+	// this function, Loaded declared first).
 	Scenario.formations = &*Loaded.tables.formations;
 
 	const double Start = FPlatformTime::Seconds();
