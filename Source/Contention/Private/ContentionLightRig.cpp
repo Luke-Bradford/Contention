@@ -594,7 +594,9 @@ FAutoConsoleCommandWithWorldAndArgs LightCardsCommand(TEXT("Contention.LightCard
 				M->SetMaterial(0, Mid);
 				M->SetCastShadow(false);
 				Card->Tags.Add(TEXT("ContentionLightCard"));
+#if WITH_EDITOR // actor labels exist only in the editor (#798)
 				Card->SetActorLabel(FString::Printf(TEXT("LightCard_%d_%s_%d"), P / 2, Facing == 0 ? TEXT("up") : (Facing == 1 ? TEXT("sun") : TEXT("away")), FMath::RoundToInt(R * 100)));
+#endif
 				++Placed;
 			}
 		}
@@ -625,7 +627,9 @@ FAutoConsoleCommandWithWorldAndArgs LightCardsCommand(TEXT("Contention.LightCard
 				M->SetMaterial(0, Mid);
 				M->SetCastShadow(false);
 				Probe->Tags.Add(TEXT("ContentionLightCard"));
+#if WITH_EDITOR
 				Probe->SetActorLabel(FString::Printf(TEXT("LightProbe_%d"), P / 2));
+#endif
 			}
 		}
 		UE_LOG(LogContention, Display, TEXT("Contention.LightCards: %d cards at %d places, sun travelling %.2f %.2f"), Placed, Args.Num() / 2, H.X, H.Y);

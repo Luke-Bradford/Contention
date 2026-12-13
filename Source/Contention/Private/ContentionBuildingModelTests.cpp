@@ -98,8 +98,8 @@ bool FContentionBuildingModelMap01Test::RunTest(const FString&)
 			Polygon.Emplace(static_cast<float>(P.x), static_cast<float>(P.y));
 		}
 		TestTrue(*FString::Printf(TEXT("%s fits its polygon"), *Id), FitsPolygon(Polygon, Mesh->GetBoundingBox()));
+#if WITH_EDITOR // Nanite settings and source models are editor-only data; the stand-alone game target compiles this file too (#798)
 		TestTrue(*FString::Printf(TEXT("%s is a Nanite mesh with 3 authored LODs"), *Id), Mesh->IsNaniteEnabled() && Mesh->GetNumSourceModels() == 3);
-#if WITH_EDITOR
 		const FMeshDescription* Description = Mesh->GetMeshDescription(0);
 		if (!TestNotNull(*FString::Printf(TEXT("%s has a LOD 0 mesh description"), *Id), Description))
 		{
