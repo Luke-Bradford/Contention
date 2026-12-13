@@ -1408,6 +1408,63 @@
           }
         }
       }
+    },
+    "drills": {
+      "type": "object",
+      "description": "Squad drills (#820, drills.md): react to contact, bounding, smoke on the move, casualties. Optional: without it every drill is off.",
+      "required": ["react", "bound", "screen", "casualty"],
+      "additionalProperties": false,
+      "properties": {
+        "react": {
+          "type": "object",
+          "description": "React to contact (drills.md 3): a moving squad shot at after fresh_s of quiet goes to ground for pause_s (0 turns it off).",
+          "required": ["fresh_s", "pause_s"],
+          "additionalProperties": false,
+          "properties": {
+            "fresh_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+            "pause_s": {"type": "number", "minimum": 0, "maximum": 10}
+          }
+        },
+        "bound": {
+          "type": "object",
+          "description": "Bounding (drills.md 4): team A rushes length_m (0 turns bounding off), team B catches up within max_s; only while shot at within threat_s, with at least min_men living seekers.",
+          "required": ["length_m", "threat_s", "max_s", "min_men"],
+          "additionalProperties": false,
+          "properties": {
+            "length_m": {"type": "number", "minimum": 0, "maximum": 50},
+            "threat_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+            "max_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+            "min_men": {"type": "integer", "minimum": 2, "maximum": 12}
+          }
+        },
+        "screen": {
+          "type": "object",
+          "description": "Smoke on the move (drills.md 5): the route points at ahead_m and far_m must be open; the grenade lands offset_m from the first toward the threat. The loader refuses far_m <= ahead_m.",
+          "required": ["ahead_m", "far_m", "offset_m"],
+          "additionalProperties": false,
+          "properties": {
+            "ahead_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30},
+            "far_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 30},
+            "offset_m": {"type": "number", "minimum": 0, "maximum": 20}
+          }
+        },
+        "casualty": {
+          "type": "object",
+          "description": "Casualties (drills.md 6): wounded_share of suppressible casualties are wounded (0 turns the drill off); the crawl and the drag.",
+          "required": ["wounded_share", "crawl_mps", "crawl_radius_cells", "drag_quiet_s", "drag_reach_m", "drag_radius_cells", "drag_mps", "min_fighters"],
+          "additionalProperties": false,
+          "properties": {
+            "wounded_share": {"type": "number", "minimum": 0, "maximum": 1},
+            "crawl_mps": {"type": "number", "exclusiveMinimum": 0, "maximum": 2},
+            "crawl_radius_cells": {"type": "integer", "minimum": 0, "maximum": 4},
+            "drag_quiet_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+            "drag_reach_m": {"type": "number", "minimum": 0, "maximum": 50},
+            "drag_radius_cells": {"type": "integer", "minimum": 0, "maximum": 8},
+            "drag_mps": {"type": "number", "exclusiveMinimum": 0, "maximum": 2},
+            "min_fighters": {"type": "integer", "minimum": 1, "maximum": 8}
+          }
+        }
+      }
     }
   }
 }

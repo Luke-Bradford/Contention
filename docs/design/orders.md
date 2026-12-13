@@ -42,6 +42,7 @@ abilities (grenades; smoke is `combat.md` §6, #181), queued waypoints (§8).
 | Mount (built) | `Mount`, `targetSquad`, `pace` | right click on an own carrier | walk to the carrier and board it (`transport.md` §4.1) |
 | Dismount (built) | `Dismount` | U | get out at the ramp; any move order to a passenger squad also does (`transport.md` §4.2) |
 | Breach (built) | `Breach`, `target`, `pace` | N, then left click on a wall, hedge or building | engineer squads only: place a charge, pull back, blow a gap or hit a house (`engineers.md` §4, #326) |
+| Screen moves (designed, #820) | `SetScreen`, `on` | `SCREEN` toggle on the order bar | a squad with grenades smokes its own crossings of open ground in view of a known enemy (`drills.md` §5) |
 | Smoke (built) | `Smoke`, `target` (indirect squads: `FireMission`, `shell = Smoke`) | B, then left click on ground | throw a smoke grenade, fire the vehicle's dischargers toward the point, or fire a smoke mission (`combat.md` §6, #181) |
 
 "(built)" in this table means the sim handles the `Command` (`World::apply` in `simcore/src/world.cpp`). Which

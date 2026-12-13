@@ -413,5 +413,12 @@
         ]
       }
     }
+  },
+  "drills": {
+    "react": {"fresh_s": 10.0, "pause_s": 3.0},
+    "bound": {"length_m": 15.0, "threat_s": 10.0, "max_s": 8.0, "min_men": 4},
+    "screen": {"ahead_m": 12.0, "far_m": 24.0, "offset_m": 10.0},
+    "casualty": {"wounded_share": 0.75, "crawl_mps": 0.3, "crawl_radius_cells": 3, "drag_quiet_s": 5.0,
+                 "drag_reach_m": 25.0, "drag_radius_cells": 8, "drag_mps": 1.0, "min_fighters": 2}
   }
 }
