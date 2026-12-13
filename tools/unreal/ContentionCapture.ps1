@@ -201,33 +201,38 @@ function Invoke-ContentionCapture {
     $savedSettings = $null
     if ($Scalability -ge 0 -and (Test-Path $userSettings)) { $savedSettings = [System.IO.File]::ReadAllBytes($userSettings) }
     $start = Get-Date
-    # A process created by a BelowNormal parent is BelowNormal from its first instruction (CreateProcess hands down
-    # the Idle and BelowNormal classes), so this shell drops to it for the launch: nothing the game starts early can
-    # run at normal priority. Setting the class after the start would leave that window open.
-    $self = [System.Diagnostics.Process]::GetCurrentProcess()
-    $ownPriority = $self.PriorityClass
+    # The restore is in a finally, so a throw between the launch and the game's exit still puts the file back (if the game is
+    # still running then, its own save on exit comes later and wins; the next -Scalability run restores from that).
     try {
-        if (-not $OnScreen) { $self.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
-        $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
-    } finally {
-        $self.PriorityClass = $ownPriority
-    }
-    $priority = "unknown"
-    try { $priority = $game.PriorityClass } catch { }  # reported on the summary line, so a wrong class shows
-    # Wait for the game itself only (-Wait would also wait for helper processes it leaves running), sampling its memory:
-    # the counters cannot be read once it has exited.
-    $peak = 0L
-    $cpu = 0.0
-    while (-not $game.WaitForExit(1000)) {
+        # A process created by a BelowNormal parent is BelowNormal from its first instruction (CreateProcess hands down
+        # the Idle and BelowNormal classes), so this shell drops to it for the launch: nothing the game starts early can
+        # run at normal priority. Setting the class after the start would leave that window open.
+        $self = [System.Diagnostics.Process]::GetCurrentProcess()
+        $ownPriority = $self.PriorityClass
         try {
-            $game.Refresh()
-            $peak = [math]::Max($peak, $game.PeakWorkingSet64)
-            $cpu = $game.TotalProcessorTime.TotalSeconds
-        } catch { }  # exited between the wait and the read
-    }
-    if ($Scalability -ge 0) {
-        if ($null -ne $savedSettings) { [System.IO.File]::WriteAllBytes($userSettings, $savedSettings) }
-        elseif (Test-Path $userSettings) { Remove-Item $userSettings }
+            if (-not $OnScreen) { $self.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal }
+            $game = Start-Process -PassThru -FilePath "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" -ArgumentList $launch
+        } finally {
+            $self.PriorityClass = $ownPriority
+        }
+        $priority = "unknown"
+        try { $priority = $game.PriorityClass } catch { }  # reported on the summary line, so a wrong class shows
+        # Wait for the game itself only (-Wait would also wait for helper processes it leaves running), sampling its memory:
+        # the counters cannot be read once it has exited.
+        $peak = 0L
+        $cpu = 0.0
+        while (-not $game.WaitForExit(1000)) {
+            try {
+                $game.Refresh()
+                $peak = [math]::Max($peak, $game.PeakWorkingSet64)
+                $cpu = $game.TotalProcessorTime.TotalSeconds
+            } catch { }  # exited between the wait and the read
+        }
+    } finally {
+        if ($Scalability -ge 0) {
+            if ($null -ne $savedSettings) { [System.IO.File]::WriteAllBytes($userSettings, $savedSettings) }
+            elseif (Test-Path $userSettings) { Remove-Item $userSettings }
+        }
     }
     $wall = ((Get-Date) - $start).TotalSeconds
 

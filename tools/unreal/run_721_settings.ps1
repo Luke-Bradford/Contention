@@ -1,7 +1,7 @@
 # Engine settings evidence for #721, on the battle map (the change is about the battle frame: its wires, fences and
-# procedural terrain), through the #461 launcher. Three modes:
-#   frametime  uncapped fps of the whole run (the "Battle view done" line) per configuration, -Repeats times each, with the two
-#              cvars' values and one ProfileGPU dump logged at 70 s; prints one line per run and the median of each
+# procedural terrain), through the #461 launcher. Modes (warm: see below):
+#   frametime  uncapped fps of the whole run (the "Battle view done" line) per configuration, -Repeats times each, with the
+#              scalability levels and cvars logged at 70 s and one ProfileGPU dump at 75 s; prints one line per run and the median of each
 #   shots      per configuration, the village street's poles, wires and fences at 100 m (ref100) and at the 40 m game camera
 #   lumen      the project configuration only: the 100 m village view lit, as Lumen's scene (r.Lumen.Visualize 3), as its surface
 #              cache coverage (5), and as the mesh and global distance fields: is the ProceduralMeshComponent terrain in them?
