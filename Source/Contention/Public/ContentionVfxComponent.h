@@ -176,7 +176,7 @@ private:
 	void Backblast(const FVector& At, const FVector& Dir, float Time, uint32 Seed);
 	// #819: smoke left hanging at At from Time, drifting with the cosmetic breeze; false once LingerCap puffs are live.
 	bool Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1, const FLinearColor& Colour, float Alpha,
-		float RiseCmps, FRandomStream& R);
+		float RiseCmps, float Read, FRandomStream& R);
 	void SmokeRound(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	// Guided missiles (#388). The Shot is the launch (PresentStep makes the flying missile, timed by the sim's own impact
 	// tick); the sim's Hit, CoverHit or MissileLost on that tick ends it (EndMissile, from PresentStep), and one that

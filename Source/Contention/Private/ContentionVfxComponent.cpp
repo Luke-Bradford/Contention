@@ -65,6 +65,7 @@ const FLinearColor MotorColour(1.f, 0.72f, 0.4f);
 // #819: lingering smoke puffs live at once (blast smoke that hangs, rocket and missile streaks). Past it no new ones are
 // left; the live ones play out.
 constexpr int32 LingerCap = 1200;
+constexpr float LingerFadeInS = 0.25f;
 const FLinearColor LingerSmoke(0.2f, 0.19f, 0.18f);
 const FLinearColor StreakSmoke(0.55f, 0.55f, 0.53f);
 constexpr float VehicleHalfCm = 180.f;          // the placeholder hull's half width: the aim point is on its side
@@ -636,7 +637,7 @@ void UContentionVfxComponent::Penetration(const FVector& At, float Scale, float 
 }
 
 bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS, float Size0, float Size1,
-	const FLinearColor& Colour, float Alpha, float RiseCmps, FRandomStream& R)
+	const FLinearColor& Colour, float Alpha, float RiseCmps, float Read, FRandomStream& R)
 {
 	if (LingerLive >= LingerCap)
 	{
@@ -648,11 +649,11 @@ bool UContentionVfxComponent::Linger(const FVector& At, float Time, float LifeS,
 	const FVector Drift = ContentionCoords::ToWorld(SmokeDriftXMps, SmokeDriftYMps) - ContentionCoords::ToWorld(0.f, 0.f);
 	P.Vel = Drift * R.FRandRange(0.7f, 1.3f) + FVector(R.FRandRange(-15.f, 15.f), R.FRandRange(-15.f, 15.f), RiseCmps);
 	P.Alpha0 = Alpha;
-	P.FadeIn = 0.15f;
+	P.FadeIn = FMath::Min(0.15f, LingerFadeInS / P.Life); // a fraction of the life: a 9 s streak puff is there within 0.25 s
 	P.Cell = static_cast<uint8>(R.RandRange(0, 3));
 	P.Roll = R.FRandRange(0.f, 360.f);
 	P.Spin = R.FRandRange(-4.f, 4.f);
-	P.Read = Config.ReadBlast;
+	P.Read = Read;
 	P.bLinger = true;
 	return true;
 }
@@ -683,7 +684,7 @@ void UContentionVfxComponent::Backblast(const FVector& At, const FVector& Dir, f
 	}
 	for (int32 K = 0; K < 3; ++K)
 	{
-		Linger(Low + Back * R.FRandRange(150.f, 450.f), Time + 0.3f, 10.f, 250.f, 700.f, StreakSmoke, 0.35f, 25.f, R);
+		Linger(Low + Back * R.FRandRange(150.f, 450.f), Time + 0.3f, 10.f, 250.f, 700.f, StreakSmoke, 0.35f, 25.f, Config.ReadSecondary, R);
 	}
 }
 
@@ -850,7 +851,7 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		{
 			const FVector Off = FVector(R.FRandRange(-0.25f, 0.25f), R.FRandRange(-0.25f, 0.25f), R.FRandRange(0.05f, 0.4f)) * LingerCm;
 			Linger(Base + Off, Time + B.ColumnS * R.FRandRange(0.3f, 0.6f), W.LingerS, LingerCm * 0.4f, LingerCm, Smoke, 0.45f,
-				R.FRandRange(20.f, 50.f), R);
+				R.FRandRange(20.f, 50.f), Config.ReadBlast, R);
 		}
 	}
 	// 4. Scorch decal (not on water or a building).
@@ -1080,7 +1081,8 @@ void UContentionVfxComponent::TrailMissiles(float Now)
 		{
 			FRandomStream R(static_cast<int32>(HashCombine(HashCombine(T.ImpactTick, T.Shooter * 31u + T.Target),
 				static_cast<uint32>(At * 65536.f))));
-			Linger(FMath::Lerp(T.From, T.To, At), Now, StreakLingerS, 60.f, 60.f * StreakGrowX * 2.f, StreakSmoke, 0.45f, 10.f, R);
+			Linger(FMath::Lerp(T.From, T.To, At), Now, StreakLingerS, StreakPuffCm, StreakPuffCm * StreakGrowX, StreakSmoke, 0.5f, 10.f,
+				Config.ReadSecondary, R);
 			T.TrailA = At;
 		}
 	}
@@ -1268,8 +1270,8 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 					for (int32 J = 0; J <= K; ++J)
 					{
 						const float A = static_cast<float>(J) / K;
-						Linger(FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), StreakLingerS, 50.f, 50.f * StreakGrowX * 2.f,
-							StreakSmoke, 0.4f, 10.f, R);
+						Linger(FMath::Lerp(From, End, A), FMath::Lerp(Born, Arrive, A), StreakLingerS, StreakPuffCm, StreakPuffCm * StreakGrowX,
+							StreakSmoke, 0.5f, 10.f, Config.ReadSecondary, R);
 					}
 				}
 			}

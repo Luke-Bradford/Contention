@@ -289,11 +289,12 @@ inline constexpr float SmokeDriftYMps = 0.25f;
 // --- #819: rockets and missiles ---
 // A rocket's or guided missile's smoke streak hangs along the path it really flew for this long, widening as it goes.
 inline constexpr float StreakLingerS = 9.f;
-inline constexpr float StreakGrowX = 2.5f;
-inline constexpr int32 StreakMaxPuffs = 240; // per flight: the puff spacing widens on a long shot to stay under it
+inline constexpr float StreakPuffCm = 150.f; // a streak puff's width when laid; it grows to StreakGrowX times this
+inline constexpr float StreakGrowX = 4.f;
+inline constexpr int32 StreakMaxPuffs = 100; // per flight: the puff spacing widens on a long shot to stay under it
 // The spacing between a streak's puffs over a flight of AlongCm: StreakSpacingMinCm, widened so a flight lays at most
 // StreakMaxPuffs. Non-positive or NaN lengths give the minimum.
-inline constexpr float StreakSpacingMinCm = 150.f;
+inline constexpr float StreakSpacingMinCm = 400.f;
 CONTENTION_API float StreakSpacingCm(float AlongCm);
 // Whether a weapon class launches with a backblast and flies with a glowing motor (rocket, missile).
 CONTENTION_API bool HasMotor(const FString& ClassName);
