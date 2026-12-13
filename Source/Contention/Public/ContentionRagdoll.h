@@ -4,7 +4,7 @@
 
 struct FReferenceSkeleton;
 
-// A dead soldier's body falling and coming to rest (#818): a presentation-only ragdoll. Nineteen points at his joints, held
+// A dead soldier's body falling and coming to rest (#818): a presentation-only ragdoll. Eighteen points at his joints, held
 // together by sticks (Verlet integration, Jakobsen's method), fall under gravity onto the ground plane under him; once
 // they stop moving the body is settled and never moves again. The skeleton's bones are then turned to follow the points.
 //

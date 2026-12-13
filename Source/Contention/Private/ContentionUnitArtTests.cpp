@@ -254,6 +254,13 @@ bool FContentionUnitArtSoldierCombatAnimTest::RunTest(const FString&)
 	Still.bSuppressed = false;
 	Still.TurnDegPerSec = 120.f;
 	TestTrue(TEXT("turning right fast: steps round"), ChooseSoldierAnim(Still) == ESoldierAnim::TurnRight);
+	// The drawn turn rate: across the +-180 seam, and a yaw set outright (beyond the drawn turn rate) is no turn.
+	TestTrue(TEXT("turn rate right"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(10.f, 16.f, 0.05f, 360.f), 120.f, 0.01f));
+	TestTrue(TEXT("turn rate across the seam"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(178.f, -178.f, 0.05f, 360.f), 80.f, 0.01f));
+	TestTrue(TEXT("turn rate left"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(0.f, -6.f, 0.05f, 360.f), -120.f, 0.01f));
+	TestTrue(TEXT("full drawn rate counts"), FMath::IsNearlyEqual(SoldierTurnDegPerSec(0.f, 18.f, 0.05f, 360.f), 360.f, 0.01f));
+	TestEqual(TEXT("a snapped yaw is no turn"), SoldierTurnDegPerSec(0.f, 90.f, 0.05f, 360.f), 0.f);
+	TestEqual(TEXT("no time, no turn"), SoldierTurnDegPerSec(0.f, 10.f, 0.f, 360.f), 0.f);
 	Still.TurnDegPerSec = -120.f;
 	TestTrue(TEXT("turning left fast: steps round"), ChooseSoldierAnim(Still) == ESoldierAnim::TurnLeft);
 	Still.TurnDegPerSec = TurnInPlaceDegPerSec * 0.5f;
