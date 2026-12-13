@@ -81,6 +81,8 @@ private:
 	// selected squad's breach is aimed at, and the countdown over each own charge.
 	void DrawBreach(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const simcore::World& World);
+	// A refused order (OrderDropped, #123): a short red ring at the squad's leader.
+	void DrawOrderDrops(const UContentionSimSubsystem& Sim, const class AContentionBattleView& View);
 	void DrawCellBox(const class AContentionBattleView& View, int32 CellX, int32 CellY, const FLinearColor& Colour);
 
 	// Player HUD (#138), ContentionHUDPlayer.cpp.

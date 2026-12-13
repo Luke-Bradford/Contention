@@ -159,6 +159,8 @@ void AContentionPlayerController::BuildInput()
 	FireAtWillAction = MakeAction(this, TEXT("FireAtWill"));
 	ReturnFireAction = MakeAction(this, TEXT("ReturnFire"));
 	HoldFireAction = MakeAction(this, TEXT("HoldFire"));
+	FaceAction = MakeAction(this, TEXT("Face"));
+	FallBackAction = MakeAction(this, TEXT("FallBack"));
 	BreachAction = MakeAction(this, TEXT("Breach"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
@@ -171,6 +173,8 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, FireAtWillAction, Config->FireAtWillKeys);
 	MapKeys(Mapping, ReturnFireAction, Config->ReturnFireKeys);
 	MapKeys(Mapping, HoldFireAction, Config->HoldFireKeys);
+	MapKeys(Mapping, FaceAction, Config->FaceKeys);
+	MapKeys(Mapping, FallBackAction, Config->FallBackKeys);
 	MapKeys(Mapping, BreachAction, Config->BreachKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
@@ -208,6 +212,8 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(FireAtWillAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireAtWill);
 	Input->BindAction(ReturnFireAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnReturnFire);
 	Input->BindAction(HoldFireAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnHoldFire);
+	Input->BindAction(FaceAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFace);
+	Input->BindAction(FallBackAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFallBack);
 	Input->BindAction(BreachAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnBreach);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
@@ -244,6 +250,10 @@ FString AContentionPlayerController::GetCursorText() const
 	if (Selection.IsEmpty())
 	{
 		return FString();
+	}
+	if (bFaceArmed)
+	{
+		return TEXT("FACE");
 	}
 	if (!ArmedPace.IsSet())
 	{
@@ -283,6 +293,12 @@ void AContentionPlayerController::Cancel()
 	{
 		bBreachArmed = false;
 		UE_LOG(LogContention, Display, TEXT("Orders: breach disarmed"));
+		return;
+	}
+	if (bFaceArmed)
+	{
+		bFaceArmed = false;
+		UE_LOG(LogContention, Display, TEXT("Orders: face disarmed"));
 		return;
 	}
 	if (ArmedPace.IsSet())
@@ -418,14 +434,17 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 	{
 	case ContentionHud::EOrderButton::Move:
 		// A move needs a point: the button arms the pace for the next right click on ground (hud.md 6.1).
+		bFaceArmed = false; // one armed order at a time (#123)
 		ArmedPace = ContentionHud::EPace::Normal;
 		UE_LOG(LogContention, Display, TEXT("Orders: move armed"));
 		break;
 	case ContentionHud::EOrderButton::Fast:
+		bFaceArmed = false;
 		ArmedPace = ContentionHud::EPace::Fast;
 		UE_LOG(LogContention, Display, TEXT("Orders: fast move armed"));
 		break;
 	case ContentionHud::EOrderButton::Careful:
+		bFaceArmed = false;
 		ArmedPace = ContentionHud::EPace::Careful;
 		UE_LOG(LogContention, Display, TEXT("Orders: careful move armed"));
 		break;
@@ -441,8 +460,20 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 	case ContentionHud::EOrderButton::HoldFire:
 		OrderSetFireMode(ContentionHud::EFireMode::HoldFire);
 		break;
+	case ContentionHud::EOrderButton::Face:
+		// A face needs a point: the button arms it for the next left click on ground (V faces the cursor at once).
+		if (!Selection.IsEmpty())
+		{
+			bBreachArmed = false;
+			ArmedPace.Reset();
+			bFaceArmed = true;
+			UE_LOG(LogContention, Display, TEXT("Orders: face armed"));
+		}
+		break;
+	case ContentionHud::EOrderButton::FallBack:
+		OrderFallBack();
+		break;
 	default:
-		// TODO(#123): Face arms a face point; Fall back sends its command. IsButtonAvailable keeps them from getting here.
 		break;
 	}
 }
@@ -669,6 +700,7 @@ void AContentionPlayerController::SetSelection(TArray<uint32> Squads)
 		Selection = MoveTemp(Squads);
 		ArmedPace.Reset(); // a new selection disarms the order bar (hud.md 6.1)
 		bBreachArmed = false;
+		bFaceArmed = false;
 		UE_LOG(LogContention, Display, TEXT("Selection: squads %s"), *SquadList(Selection));
 	}
 	if (const UContentionSimSubsystem* Sim = GetSim())
@@ -720,7 +752,13 @@ void AContentionPlayerController::OnSelectPressed(const FInputActionValue&)
 		bPressOnHud = HandleHudClick(Hud->HitTest(PressPixel), IsAddHeld());
 		bPressed = !bPressOnHud;
 	}
-	if (bPressed && bBreachArmed)
+	if (bPressed && bFaceArmed)
+	{
+		// The armed Face takes this click, so the release selects nothing. A click on no ground leaves it armed.
+		OrderFaceAt(PressPixel);
+		bPressed = false;
+	}
+	else if (bPressed && bBreachArmed)
 	{
 		// The armed Breach takes this click (engineers.md 13), so the release selects nothing.
 		OrderBreachAt(PressPixel, IsAddHeld());
@@ -1126,6 +1164,102 @@ bool AContentionPlayerController::OrderEngage(uint32 EnemySquad)
 	return true;
 }
 
+void AContentionPlayerController::OnFace(const FInputActionValue&)
+{
+	float X = 0.f;
+	float Y = 0.f;
+	if (!GetPointerPixel(X, Y))
+	{
+		return;
+	}
+	const AContentionHUD* Hud = GetContentionHud();
+	if (Hud && Hud->HitTest(FVector2D(X, Y)).Kind != FContentionHudHit::EKind::None)
+	{
+		return; // the cursor is on the panel or bar: no ground under it
+	}
+	OrderFaceAt(FVector2D(X, Y));
+}
+
+void AContentionPlayerController::OnFallBack(const FInputActionValue&)
+{
+	OrderFallBack();
+}
+
+bool AContentionPlayerController::OrderFaceAt(FVector2D Pixel)
+{
+	FVector Ground;
+	if (!PixelToGround(Pixel, Ground))
+	{
+		return false;
+	}
+	return OrderFace(ContentionCoords::ToSim(Ground));
+}
+
+bool AContentionPlayerController::OrderFace(FVector2f TargetMetres)
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	if (!FMath::IsFinite(TargetMetres.X) || !FMath::IsFinite(TargetMetres.Y)
+		|| FMath::Abs(TargetMetres.X) > BoundsHalfExtentMetres || FMath::Abs(TargetMetres.Y) > BoundsHalfExtentMetres)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: (%.1f, %.1f) m is outside the map (+-%.0f m); no face order"),
+			TargetMetres.X, TargetMetres.Y, BoundsHalfExtentMetres);
+		return false;
+	}
+	SetSelection(Selection);
+	if (Selection.IsEmpty())
+	{
+		return false;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::Face;
+		Cmd.squad = Q;
+		Cmd.target = {TargetMetres.X, TargetMetres.Y};
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	bFaceArmed = false;
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s face (%.1f, %.1f) m on tick %u"), *SquadList(Selection),
+		TargetMetres.X, TargetMetres.Y, RunsOn);
+	return true;
+}
+
+bool AContentionPlayerController::OrderFallBack()
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	if (Selection.IsEmpty())
+	{
+		return false;
+	}
+	simcore::Tick RunsOn = 0;
+	for (uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::FallBack;
+		Cmd.squad = Q;
+		RunsOn = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+	}
+	bFaceArmed = false;
+	bBreachArmed = false;
+	ArmedPace.Reset();
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s fall back on tick %u"), *SquadList(Selection), RunsOn);
+	return true;
+}
+
 void AContentionPlayerController::OnStop(const FInputActionValue&)
 {
 	OrderStop();
@@ -1359,6 +1493,7 @@ void AContentionPlayerController::ToggleBreach()
 		return;
 	}
 	ArmedPace.Reset();
+	bFaceArmed = false;
 	bBreachArmed = true;
 	UE_LOG(LogContention, Display, TEXT("Orders: breach armed"));
 }
@@ -1594,6 +1729,29 @@ FAutoConsoleCommandWithWorldAndArgs EngageCommand(TEXT("Contention.Engage"),
 		{
 			UE_LOG(LogContention, Warning,
 				TEXT("usage: Contention.Engage <enemy squad> (in a game, with a selection, a squad your side has seen; no order sent)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs FaceCommand(TEXT("Contention.Face"),
+	TEXT("Contention.Face <x> <y>: the V key: the selected squads turn to face this sim point (metres, orders.md 5)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		float X = 0.f;
+		float Y = 0.f;
+		if (!PC || Args.Num() != 2 || !LexTryParseString(X, *Args[0]) || !LexTryParseString(Y, *Args[1])
+			|| !PC->OrderFace(FVector2f(X, Y)))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Face <x> <y> (metres, in a game, with a selection; no order sent)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs FallBackCommand(TEXT("Contention.FallBack"),
+	TEXT("Contention.FallBack: the R key: the selected squads run away from the threat (orders.md 6)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		if (!PC || Args.Num() != 0 || !PC->OrderFallBack())
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FallBack (in a game, with a selection; no order sent)"));
 		}
 	}));
 

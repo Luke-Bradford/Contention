@@ -102,6 +102,17 @@ public:
 	void OrderStop();
 	// SetFireMode (orders.md 4): every selected squad takes this fire mode. False (nothing sent) without a battle or selection.
 	bool OrderSetFireMode(ContentionHud::EFireMode Mode);
+	// Face (orders.md 5, #123): every selected squad turns where it stands to face this sim point (metres). False
+	// (nothing sent) without a battle or selection, or for a point that is not finite or is off the map. The sim alone
+	// refuses a point on the leader (OrderDropped).
+	bool OrderFace(FVector2f TargetMetres);
+	// The ground under the cursor (key V), or under Pixel: Face for the selection. False if the ray hits no ground.
+	bool OrderFaceAt(FVector2D Pixel);
+	// FallBack (orders.md 6, key R): every selected squad runs away from the threat. False (nothing sent) without a
+	// battle or selection.
+	bool OrderFallBack();
+	// The order bar's FACE button arms a face point: the next left click on ground sends it, Esc disarms.
+	bool IsFaceArmed() const { return bFaceArmed; }
 	// Engage (orders.md 4.3): the selection shoots EnemySquad first. The sim accepts it for a squad it cannot see yet and
 	// applies it once spotted (a ghost). False (nothing sent) without a battle or selection, or for a non-enemy squad.
 	bool OrderEngage(uint32 EnemySquad);
@@ -147,6 +158,8 @@ private:
 	void OnFireAtWill(const FInputActionValue& Value);
 	void OnReturnFire(const FInputActionValue& Value);
 	void OnHoldFire(const FInputActionValue& Value);
+	void OnFace(const FInputActionValue& Value);
+	void OnFallBack(const FInputActionValue& Value);
 	bool IsCarefulHeld() const; // a CarefulKeys key (Ctrl) is down
 	void OnDismount(const FInputActionValue& Value);
 	void OnBreach(const FInputActionValue& Value);
@@ -193,6 +206,8 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> FireAtWillAction;
 	UPROPERTY() TObjectPtr<UInputAction> ReturnFireAction;
 	UPROPERTY() TObjectPtr<UInputAction> HoldFireAction;
+	UPROPERTY() TObjectPtr<UInputAction> FaceAction;
+	UPROPERTY() TObjectPtr<UInputAction> FallBackAction;
 	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
@@ -226,6 +241,7 @@ private:
 	};
 	TOptional<FPendingGarrison> PendingGarrison;
 	bool bBreachArmed = false;
+	bool bFaceArmed = false; // the FACE button waits for a left click on ground (#123)
 	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
 	TOptional<ContentionBuildingHud::FEnterCursor> EnterHover; // GetEnterHover
 	TOptional<FVector2D> VirtualPointer; // SetVirtualPointer
