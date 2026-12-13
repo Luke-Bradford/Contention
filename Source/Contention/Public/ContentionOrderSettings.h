@@ -43,6 +43,10 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireAtWillKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ReturnFireKeys;
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> HoldFireKeys;
+	// Face (orders.md 5, #123): V turns every selected squad toward the ground under the cursor. Fall back (orders.md 6):
+	// R sends every selected squad running from the threat. Required.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FaceKeys;
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FallBackKeys;
 	// Held with a right click on ground: the move is careful (orders.md 2); required. A modifier, not an action, so it
 	// may not be bound to anything else here or on the camera.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> CarefulKeys;

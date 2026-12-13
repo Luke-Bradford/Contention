@@ -38,6 +38,10 @@ FString UContentionHudSettings::Validate() const
 						"SummaryLinePixels, ButtonHeightPixels, BrokenFlashHz and DoubleClickSeconds must be positive");
 		}
 	}
+	if (OrderDroppedFlashTicks <= 0)
+	{
+		return TEXT("OrderDroppedFlashTicks must be positive");
+	}
 	const float NotNegative[] = {PipGapPixels, AnchorUpMetres, VehicleAnchorUpMetres, DeclutterGapPixels,
 		SmallCardGapPixels, ButtonPaddingPixels, ButtonGapPixels, CursorTextOffsetPixels};
 	for (float V : NotNegative)

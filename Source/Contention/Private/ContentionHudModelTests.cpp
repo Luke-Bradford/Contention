@@ -256,7 +256,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudButtonsTest, "Contention.Hud.Butt
 
 bool FContentionHudButtonsTest::RunTest(const FString&)
 {
-	// Orders the Unreal side sends today: Move, the paces, Stop and the fire modes (#122). Face and Fall back wait for #123.
+	// Orders the Unreal side sends today: Move, the paces, Stop and the fire modes (#122). Face and Fall back (#123) too.
 	TestTrue(TEXT("move"), IsButtonAvailable(EOrderButton::Move));
 	TestTrue(TEXT("stop"), IsButtonAvailable(EOrderButton::Stop));
 	TestTrue(TEXT("fast"), IsButtonAvailable(EOrderButton::Fast));
@@ -264,8 +264,8 @@ bool FContentionHudButtonsTest::RunTest(const FString&)
 	TestTrue(TEXT("fire at will"), IsButtonAvailable(EOrderButton::FireAtWill));
 	TestTrue(TEXT("return fire"), IsButtonAvailable(EOrderButton::ReturnFire));
 	TestTrue(TEXT("hold fire"), IsButtonAvailable(EOrderButton::HoldFire));
-	TestFalse(TEXT("face (#123)"), IsButtonAvailable(EOrderButton::Face));
-	TestFalse(TEXT("fall back (#123)"), IsButtonAvailable(EOrderButton::FallBack));
+	TestTrue(TEXT("face"), IsButtonAvailable(EOrderButton::Face));
+	TestTrue(TEXT("fall back"), IsButtonAvailable(EOrderButton::FallBack));
 	TestEqual(TEXT("fall back is in the first row (0)"), ButtonRow(EOrderButton::FallBack), 0);
 	TestEqual(TEXT("fire modes are in the second row (1)"), ButtonRow(EOrderButton::FireAtWill), 1);
 	return true;
@@ -416,10 +416,10 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	BreachOnCamera->BreachKeys = {EKeys::W};
 	TestTrue(TEXT("breach on a camera key"), !BreachOnCamera->Validate(Camera).IsEmpty());
 
-	// #122: Z, C, G and the careful key (Ctrl) are required, and may not clash with each other, an order or the camera.
+	// #122, #123: Z, C, G, V, R and the careful key (Ctrl) are required, and may not clash with each other, an order or the camera.
 	TArray<FKey> UContentionOrderSettings::* const NewLists[] = {&UContentionOrderSettings::FireAtWillKeys,
 		&UContentionOrderSettings::ReturnFireKeys, &UContentionOrderSettings::HoldFireKeys,
-		&UContentionOrderSettings::CarefulKeys};
+		&UContentionOrderSettings::CarefulKeys, &UContentionOrderSettings::FaceKeys, &UContentionOrderSettings::FallBackKeys};
 	for (TArray<FKey> UContentionOrderSettings::* const List : NewLists)
 	{
 		UContentionOrderSettings* Empty = DuplicateObject(Shipped, GetTransientPackage());
@@ -437,6 +437,14 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* HoldOnReturn = DuplicateObject(Shipped, GetTransientPackage());
 	HoldOnReturn->HoldFireKeys = HoldOnReturn->ReturnFireKeys;
 	TestTrue(TEXT("hold fire on the return fire key"), !HoldOnReturn->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* FaceOnFallBack = DuplicateObject(Shipped, GetTransientPackage());
+	FaceOnFallBack->FaceKeys = FaceOnFallBack->FallBackKeys;
+	TestTrue(TEXT("face on the fall back key"), !FaceOnFallBack->Validate(Camera).IsEmpty());
+
+	UContentionHudSettings* NoDropFlash = DuplicateObject(GetDefault<UContentionHudSettings>(), GetTransientPackage());
+	NoDropFlash->OrderDroppedFlashTicks = 0;
+	TestTrue(TEXT("a refused-order flash needs a length"), !NoDropFlash->Validate().IsEmpty());
 
 	UContentionOrderSettings* NoRestart = DuplicateObject(Shipped, GetTransientPackage());
 	NoRestart->RestartKeys.Reset();

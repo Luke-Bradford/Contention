@@ -165,6 +165,7 @@ void AContentionHUD::DrawSelection()
 	}
 	DrawMoveLines(*PC, World);
 	DrawBreach(*PC, *View, World);
+	DrawOrderDrops(*Sim, *View);
 	FVector OrderWhere;
 	float Age = 0.f;
 	if (PC->GetLastOrder(OrderWhere, Age) && Age < OrderFlashSeconds)
@@ -172,6 +173,35 @@ void AContentionHUD::DrawSelection()
 		// The order flash grows and fades.
 		const float T = Age / OrderFlashSeconds;
 		DrawGroundRing(OrderWhere, FMath::Lerp(10.f, 22.f, T), 100.f, OrderColour * FLinearColor(1.f, 1.f, 1.f, 1.f - T));
+	}
+}
+
+void AContentionHUD::DrawOrderDrops(const UContentionSimSubsystem& Sim, const AContentionBattleView& View)
+{
+	// orders.md 9 U2: a refused order never looks like a bug: a short red flash at the squad's leader that shrinks to
+	// nothing over OrderDroppedFlashTicks. Drawn for any own squad, selected or not (a drop can outlive a deselect).
+	if (!LoadHudSettings())
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::Tick Now = World.tick();
+	const FLinearColor Red = FLinearColor::FromSRGBColor(HudSettings->BrokenColour);
+	for (const UContentionSimSubsystem::FOrderDrop& Drop : Sim.GetOrderDrops())
+	{
+		const int64 Age = static_cast<int64>(Now) - static_cast<int64>(Drop.Tick);
+		if (Age < 0 || Age >= HudSettings->OrderDroppedFlashTicks || Drop.Squad >= World.squads().size()
+			|| World.squads()[Drop.Squad].leader == simcore::kNoSoldier)
+		{
+			continue;
+		}
+		FVector Where;
+		if (!View.GetSoldierLocation(World.squads()[Drop.Squad].leader, Where))
+		{
+			continue;
+		}
+		const float T = static_cast<float>(Age) / static_cast<float>(HudSettings->OrderDroppedFlashTicks);
+		DrawGroundRing(Where, FMath::Lerp(26.f, 12.f, T), 120.f, Red * FLinearColor(1.f, 1.f, 1.f, 1.f - T));
 	}
 }
 

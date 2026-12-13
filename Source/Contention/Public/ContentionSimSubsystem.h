@@ -92,6 +92,15 @@ public:
 	// Garrison news (buildings.md 13) stepped since the last call, in order: an own squad all inside, an own squad out after
 	// breaking. One reader: the HUD's feed.
 	TArray<ContentionBuildingHud::FGarrisonNews> ConsumeGarrisonNews();
+	// An own squad's order that a rule refused (OrderDropped, orders.md 1, #123): the squad and the sim tick it was
+	// stepped on. Presentation memory for the HUD's red flash at the leader; the sim never reads it.
+	struct FOrderDrop
+	{
+		uint32 Squad = 0;
+		simcore::Tick Tick = 0;
+	};
+	// The recent drops, oldest first (bounded; the HUD ignores those older than its flash).
+	const TArray<FOrderDrop>& GetOrderDrops() const { return OrderDrops; }
 
 	// The match is over (scenarios.md 5): the outcome is set, and the sim is no longer stepped (scenarios.md 7: the
 	// presentation stops play). Always false without a victory block.
@@ -146,6 +155,7 @@ private:
 	TArray<simcore::CombatEvent> PendingMatchEvents;
 	TArray<ContentionBuildingHud::FCollapseNews> PendingCollapseNews;
 	TArray<ContentionBuildingHud::FGarrisonNews> PendingGarrisonNews;
+	TArray<FOrderDrop> OrderDrops;
 	TSet<uint32> BrokenExits; // own squads seen leaving a building while broken, until their GarrisonExited
 	FString BattleMap;      // what StartBattle last started, for RestartBattle
 	FString BattleScenario;
