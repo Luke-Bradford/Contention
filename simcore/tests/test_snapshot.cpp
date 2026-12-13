@@ -766,3 +766,18 @@ TEST_CASE("snapshot: the encoding is little-endian with exact float bits") {
     CHECK(in.u8() == 0); // past the end: fails, reads 0
     CHECK_FALSE(in.ok());
 }
+
+TEST_CASE("snapshot: a soldier's formation side round-trips (v17, #106)") {
+    const WorldConfig cfg{.seed = 2, .formations = &testFormations()};
+    World w(cfg);
+    w.submit({.type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3});
+    w.step();
+    WorldTestAccess::setSide(w, 2, 0); // m2 moved to the right
+    auto loaded = World::loadSnapshot(w.saveSnapshot(), cfg);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+    World other(cfg);
+    other.submit({.type = CommandType::SpawnSquad, .target = {50, 50}, .count = 3});
+    other.step();
+    CHECK(loaded->stateHash() != other.stateHash()); // the side survived the save
+}

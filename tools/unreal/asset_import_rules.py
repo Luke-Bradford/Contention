@@ -6,6 +6,8 @@ A record is the JSON the art side writes beside each FBX (docs/art/claude-brief.
     size    [x, y, z] metres (Blender axes)
     slots   material slot names in source order
     bounds_min_m / bounds_max_m, or bounds [[min], [max]]   optional, Blender axes: with them the pivot is checked as well as the size
+    footprint_m   optional [x, y] metres: the wall-line footprint centred on the pivot (#760). The importer turns it into two sockets,
+                  Footprint_Min and Footprint_Max, which the game tests against the map polygon instead of the mesh bounds.
 Blender (x, y, z) metres become Unreal (x, -y, z) * 100 with the export settings in the brief.
 """
 import json
@@ -40,6 +42,10 @@ def check_record(rec, source="record"):
     for key in ("size", "bounds_min_m", "bounds_max_m"):
         if key in rec and not (isinstance(rec[key], list) and len(rec[key]) == 3 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in rec[key])):
             raise HandoffError(f"{name}: '{key}' must be three finite numbers")
+    if "footprint_m" in rec:
+        fp = rec["footprint_m"]
+        if not (isinstance(fp, list) and len(fp) == 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 for v in fp)):
+            raise HandoffError(f"{name}: 'footprint_m' must be two positive finite numbers [x, y]")
     if any(v <= 0 for v in rec["size"]):
         raise HandoffError(f"{name}: size must be positive")
     if ("bounds_min_m" in rec) != ("bounds_max_m" in rec):
@@ -65,6 +71,15 @@ def expected_bounds_cm(rec):
         return None
     lo, hi = rec["bounds_min_m"], rec["bounds_max_m"]
     return (lo[0] * 100.0, -hi[1] * 100.0, lo[2] * 100.0), (hi[0] * 100.0, -lo[1] * 100.0, hi[2] * 100.0)
+
+
+def footprint_sockets_cm(rec):
+    """((min x, y, z), (max x, y, z)) in Unreal centimetres of the record's footprint_m, centred on the pivot at ground level; None when
+    the record has none. Blender y becomes -y, and the box is symmetric, so only the order of the two corners could differ."""
+    if "footprint_m" not in rec:
+        return None
+    fx, fy = rec["footprint_m"]
+    return (-fx * 50.0, -fy * 50.0, 0.0), (fx * 50.0, fy * 50.0, 0.0)
 
 
 def problems(rec, got_min_cm, got_max_cm, got_slots):
