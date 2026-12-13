@@ -107,8 +107,7 @@ CONTENTION_API const TCHAR* StateWord(ESquadState State); // "OK", "SUPPRESSED",
 
 // --- Orders as the HUD shows them (hud.md sections 5.3, 6, 7.2) --------------------------------------------------
 
-// Mirrors of sim order state the sim does not expose yet; the HUD shows the defaults until it does.
-// TODO(#118): read the squad's pace from simcore::Squad once move paces land.
+// The HUD's own names for the sim's move paces and fire modes (orders.md 3, 4), with the conversions both ways.
 enum class EPace : uint8
 {
 	Normal,
@@ -116,7 +115,6 @@ enum class EPace : uint8
 	Careful,
 };
 
-// TODO(#119): read the squad's fire mode from simcore::Squad once fire modes land.
 enum class EFireMode : uint8
 {
 	FireAtWill,
@@ -125,6 +123,15 @@ enum class EFireMode : uint8
 };
 
 CONTENTION_API const TCHAR* FireModeWord(EFireMode Mode); // "FIRE AT WILL", ...
+CONTENTION_API EPace PaceOf(simcore::MovePace Pace);
+CONTENTION_API simcore::MovePace ToSim(EPace Pace);
+CONTENTION_API EFireMode FireModeOf(simcore::FireMode Mode);
+CONTENTION_API simcore::FireMode ToSim(EFireMode Mode);
+
+// The pace of a right click on ground (orders.md 2), first that applies: a pace armed from the order bar; Ctrl held:
+// careful; the add key (Shift) held: normal, a plain move (no queue in M1); the second click of a double click: fast;
+// else normal. The first click of a double click has already gone out as a normal move; the second replaces it.
+CONTENTION_API EPace GroundClickPace(TOptional<EPace> Armed, bool bCarefulHeld, bool bAddHeld, bool bSecondClick);
 
 // No ContactHalt event seen for the squad.
 inline constexpr uint32 NoContactHalt = MAX_uint32;
@@ -142,9 +149,9 @@ struct FOrderInputs
 {
 	bool bBroken = false;
 	bool bMoving = false;
-	bool bFallingBack = false; // TODO(#120): simcore::Squad::fallingBack
+	bool bFallingBack = false; // simcore::Squad::fallingBack
 	EPace Pace = EPace::Normal;
-	// Sim ticks since the squad's last ContactHalt event (TODO(#118): the event, with careful pace), or NoContactHalt.
+	// Sim ticks since the squad's last ContactHalt event (TODO(#137): the event), or NoContactHalt.
 	uint32 TicksSinceContactHalt = NoContactHalt;
 	// Halted, and a living member with a cover cell is more than arriveRadius from its centre (formations.md 11.7).
 	bool bTakingCover = false;

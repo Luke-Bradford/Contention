@@ -88,14 +88,18 @@ void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLi
 	{
 		return;
 	}
+	DrawScreenLine(FVector2D(SA.X, SA.Y), FVector2D(SB.X, SB.Y), Colour, LinePixels, DashPixels, GapPixels);
+}
+
+void AContentionHUD::DrawScreenLine(FVector2D From, FVector2D To, const FLinearColor& Colour, float Thickness,
+	float DashPixels, float GapPixels)
+{
 	if (DashPixels <= 0.f)
 	{
-		DrawLine(SA.X, SA.Y, SB.X, SB.Y, Colour, LinePixels);
+		DrawLine(From.X, From.Y, To.X, To.Y, Colour, Thickness);
 		return;
 	}
 	// Dashed in screen space, so the pattern keeps its size at every zoom.
-	const FVector2D From(SA.X, SA.Y);
-	const FVector2D To(SB.X, SB.Y);
 	const double Length = FVector2D::Distance(From, To);
 	const FVector2D Dir = Length > 0.0 ? (To - From) / Length : FVector2D::ZeroVector;
 	// Only the part on the canvas: a point just in front of the camera projects thousands of screens away, and
@@ -113,7 +117,7 @@ void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLi
 	{
 		const FVector2D P = From + Dir * T;
 		const FVector2D Q = From + Dir * FMath::Min(Length, T + DashPixels);
-		DrawLine(P.X, P.Y, Q.X, Q.Y, Colour, LinePixels);
+		DrawLine(P.X, P.Y, Q.X, Q.Y, Colour, Thickness);
 	}
 }
 
@@ -250,7 +254,8 @@ void AContentionHUD::DrawMoveLines(const AContentionPlayerController& PC, const 
 		ContentionHud::FOrderInputs In;
 		In.bBroken = S.broken;
 		In.bMoving = S.moving;
-		// TODO(#118): In.Pace from the squad's pace. TODO(#120): In.bFallingBack from fallingBack.
+		In.Pace = ContentionHud::PaceOf(S.pace);
+		In.bFallingBack = S.fallingBack;
 		const ContentionHud::EMoveLine Kind = ContentionHud::MoveLineFor(In);
 		FLinearColor Colour = SelectedColour;
 		switch (Kind)
