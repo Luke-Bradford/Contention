@@ -83,9 +83,19 @@ bool FContentionBreachHintTest::RunTest(const FString&)
 	{
 		Grid.setFeature(static_cast<uint32>(C.x), static_cast<uint32>(C.y), simcore::Feature::Building);
 	}
+	// A World refuses a config without a formation table (#469); these tests never move a squad, so one
+	// plain table (pace band and turn rate non-zero, as the loader requires) is enough.
+	simcore::FormationTable Formations;
+	for (simcore::FormationRow& Row : Formations.rows)
+	{
+		Row = {.sideSpacingM = simcore::Scalar(2), .backSpacingM = simcore::Scalar(2), .leadS = simcore::Scalar(1),
+			.paceBandM = simcore::Scalar(4), .hurryFactor = simcore::Scalar(1.2), .easeFactor = simcore::Scalar(0.8),
+			.turnRateDegS = simcore::Scalar(90), .reslotDeg = simcore::Scalar(60)};
+	}
 	simcore::WorldConfig Config;
 	Config.grid = &Grid;
 	Config.buildings = &Buildings;
+	Config.formations = &Formations;
 	const simcore::World World(Config);
 
 	using ContentionBreach::AimHint;
