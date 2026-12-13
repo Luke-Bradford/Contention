@@ -16,7 +16,15 @@ Creates, under /Game/Units/SourceAnims (Content/ lives in Perforce, never git), 
   SRC_Fire, SRC_Hit                        standing: the rifle idle plus the template's recoil / a light hit reaction
   SRC_Walk, SRC_Run                        the template's rifle walk and jog with the root motion taken out (the sim moves
                                            the man; the battle view scales the play rate by his speed)
-  SRC_Death0..4                            the template deaths (MM_Death_*), then a fold to lying face down (#443)
+  SRC_Death0..4                            the template deaths (MM_Death_*), then a fold to lying face down (#443); since
+                                           #818 the game drops dead men as ragdolls and these are its fallback
+  SRC_CrouchWalk                           (#818) the rifle walk bent low: hips 28 cm down, knees bent, stride 0.6 as long,
+                                           trunk leaned into the rifle (careful pace, or moving under fire)
+  SRC_Dive                                 (#818) dropping to the ground under fire: from the rifle stance onto the right knee,
+                                           then falling forward onto the elbows into SRC_Prone's first frame (0.87 s)
+  SRC_TurnLeft, SRC_TurnRight              (#818) the template's sideways rifle walks in place: stepping round on the spot
+The clips are Epic's motion-captured template set (the rifle idle, walks, fire, hit reactions, deaths), posed by script;
+the kneel, prone, crawl, crouch-walk and dive are key poses made from the captured idle and walk, not captures of their own.
 Fire and hit are the template's additive clips (MM_Rifle_Fire, MM_HitReact_Front_Lgt_01) baked onto each pose: their
 per-bone change from their own first frame, in each bone's frame, so recoil works lying down as well as standing.
 Kneeling and prone hits take only the upper body's part (the legs stay where they are).
@@ -30,6 +38,8 @@ ROOT = "/Game/Units/SourceAnims"
 TEMPLATE = "/Game/Characters/Mannequins/Anims"
 IDLE = f"{TEMPLATE}/Rifle/MF_Rifle_Idle_ADS"
 WALK = f"{TEMPLATE}/Rifle/Walk/MF_Rifle_Walk_Fwd"
+WALK_LEFT = f"{TEMPLATE}/Rifle/Walk/MF_Rifle_Walk_Left"
+WALK_RIGHT = f"{TEMPLATE}/Rifle/Walk/MF_Rifle_Walk_Right"
 JOG = f"{TEMPLATE}/Rifle/Jog/MF_Rifle_Jog_Fwd"
 FIRE = f"{TEMPLATE}/Rifle/MM_Rifle_Fire"
 HIT = f"{TEMPLATE}/Rifle/HitReact/MM_HitReact_Front_Lgt_01"
@@ -449,7 +459,7 @@ def baked_loop(base_pose, delta=None, only=None):
 def in_place(src, name):
     """src with the root's travel taken out (the root bone kept at the origin)."""
     frames = AL.get_num_frames(src)
-    travel = Pose(src, frames - 1).pos("root")[1] - Pose(src, 0).pos("root")[1]
+    travel = length(sub(Pose(src, frames - 1).pos("root"), Pose(src, 0).pos("root")))
     log(f"{name}: root travels {travel:.1f} cm in {src.get_play_length():.3f} s = {travel / src.get_play_length() / 100:.2f} m/s")
 
     def make(i):
@@ -457,6 +467,52 @@ def in_place(src, name):
         p.set_world("root", (0.0, 0.0, 0.0), p.rot("root"))
         return p
     return write(name, src, frames, make)
+
+
+# --- #818: the crouch-walk, the drop to the ground, the steps round on the spot ---
+CROUCH_DROP = 28.0     # cm the hips come down
+CROUCH_STRIDE = 0.6    # the walk's feet, fore and aft of the hips, brought this much closer (ContentionUnitArt CrouchClipMps)
+CROUCH_LEAN = 14.0     # degrees the trunk leans forward; the aim keeps half of it back at the upper chest
+
+
+def crouch_walk(walk, f):
+    """Frame f of the in-place walk, bent low: the feet keep their timing, closer in and under lowered hips."""
+    p = Pose(walk, f)
+    p.set_world("root", (0.0, 0.0, 0.0), p.rot("root"))
+    feet = {s: (p.pos(f"foot_{s}"), p.rot(f"foot_{s}")) for s in ("l", "r")}
+    hips_y = p.pos("pelvis")[1]
+    p.move("pelvis", (0.0, 4.0, -CROUCH_DROP))
+    for s, sx in (("l", 1.0), ("r", -1.0)):
+        at, rot = feet[s]
+        target = (at[0], hips_y + (at[1] - hips_y) * CROUCH_STRIDE, at[2])
+        p.ik(f"thigh_{s}", f"calf_{s}", f"foot_{s}", target, (0.15 * sx, 1.0, 0.2), rot)
+    p.turn("spine_01", qaxis(X, -CROUCH_LEAN))
+    p.turn("spine_05", qaxis(X, CROUCH_LEAN * 0.5))
+    return p
+
+
+DIVE_KNEEL = 7      # frames (0.23 s) from the stance to down on the knee, leaning in
+DIVE_FALL = 15      # frames (0.5 s) from the knee to lying on the elbows: falling, so it speeds up (t squared)
+DIVE_HOLD = 4       # frames still at the end (the clip does not loop; SRC_Prone takes over from its first frame)
+
+
+def smooth(t):
+    return t * t * (3.0 - 2.0 * t)
+
+
+def dive(idle):
+    names = tracks(idle)
+    stand = Pose(idle, 0)
+    knee = kneel(idle, 0)
+    knee.turn("spine_01", qaxis(X, -22.0))  # leaning into the fall
+    down = prone(idle, 0)
+
+    def make(i):
+        if i < DIVE_KNEEL:
+            return blend(stand, knee, smooth(i / DIVE_KNEEL), names)
+        t = min(1.0, (i - DIVE_KNEEL + 1) / DIVE_FALL)
+        return blend(knee, down, t * t, names)
+    write("SRC_Dive", idle, DIVE_KNEEL + DIVE_FALL + DIVE_HOLD, make)
 
 
 def main():
@@ -488,6 +544,15 @@ def main():
     in_place(walk, "SRC_Walk")
     in_place(jog, "SRC_Run")
     deaths(idle)
+    # #818
+    walk_frames = AL.get_num_frames(walk)
+    write("SRC_CrouchWalk", walk, walk_frames, lambda i: crouch_walk(walk, i))
+    dive(idle)
+    for src_path, name in ((WALK_LEFT, "SRC_TurnLeft"), (WALK_RIGHT, "SRC_TurnRight")):
+        src = unreal.load_asset(src_path)
+        if src is None:
+            raise RuntimeError(f"missing template animation {src_path}")
+        in_place(src, name)
     eal.save_directory(ROOT, only_if_is_dirty=False, recursive=True)
     log("done")
 

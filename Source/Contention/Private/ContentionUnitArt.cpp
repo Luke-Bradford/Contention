@@ -152,6 +152,8 @@ using ContentionUnitArt::ESoldierAnim;
 constexpr float WalkClipMps = 2.98f;
 constexpr float RunClipMps = 6.09f;
 constexpr float CrawlClipMps = 0.3f;
+// The crouch-walk keeps the walk's step timing on a stride 0.6 as long (soldier_anims.py CROUCH_STRIDE).
+constexpr float CrouchClipMps = WalkClipMps * 0.6f;
 
 // 0 standing, 1 kneeling, 2 on the ground.
 int32 StanceOf(ESoldierAnim A)
@@ -164,7 +166,8 @@ int32 StanceOf(ESoldierAnim A)
 	case ESoldierAnim::Prone:
 	case ESoldierAnim::ProneFire:
 	case ESoldierAnim::ProneHit:
-	case ESoldierAnim::Crawl: return 2;
+	case ESoldierAnim::Crawl:
+	case ESoldierAnim::Dive: return 2; // drawn low at once: he is going down
 	default: return 0;
 	}
 }
@@ -186,6 +189,10 @@ const TCHAR* ContentionUnitArt::SoldierAnimName(ESoldierAnim Anim)
 	case ESoldierAnim::ProneFire: return TEXT("ProneFire");
 	case ESoldierAnim::ProneHit: return TEXT("ProneHit");
 	case ESoldierAnim::Crawl: return TEXT("Crawl");
+	case ESoldierAnim::CrouchWalk: return TEXT("CrouchWalk");
+	case ESoldierAnim::Dive: return TEXT("Dive");
+	case ESoldierAnim::TurnLeft: return TEXT("TurnLeft");
+	case ESoldierAnim::TurnRight: return TEXT("TurnRight");
 	default: return TEXT("");
 	}
 }
@@ -194,22 +201,32 @@ ESoldierAnim ContentionUnitArt::SoldierAnimFallback(ESoldierAnim Anim)
 {
 	switch (Anim)
 	{
-	case ESoldierAnim::Run: return ESoldierAnim::Walk;
+	case ESoldierAnim::Run:
+	case ESoldierAnim::CrouchWalk: return ESoldierAnim::Walk;
+	case ESoldierAnim::Dive: return ESoldierAnim::Prone; // no drop: the long blend down, as before #818
 	case ESoldierAnim::KneelFire:
 	case ESoldierAnim::KneelHit:
 	case ESoldierAnim::Prone: return ESoldierAnim::Kneel;
 	case ESoldierAnim::ProneFire:
 	case ESoldierAnim::ProneHit:
 	case ESoldierAnim::Crawl: return ESoldierAnim::Prone;
-	default: return ESoldierAnim::Idle; // Fire, Hit, Kneel; Idle and Walk have no fallback (every skeleton has them)
+	default: return ESoldierAnim::Idle; // Fire, Hit, Kneel, turns; Idle and Walk have no fallback (every skeleton has them)
 	}
 }
 
 ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 {
 	const bool bMoving = In.SpeedMps > MovingMps;
+	if (In.Was == ESoldierAnim::Dive && !In.bWasDone)
+	{
+		return ESoldierAnim::Dive; // a drop under way ends on the ground, whatever changed meanwhile
+	}
 	if (In.bPinned)
 	{
+		if (In.Was != ESoldierAnim::Count && StanceOf(In.Was) == 0)
+		{
+			return ESoldierAnim::Dive; // pinned on his feet: he drops (#818)
+		}
 		if (bMoving)
 		{
 			return ESoldierAnim::Crawl;
@@ -218,11 +235,27 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	}
 	if (bMoving)
 	{
+		if (In.Pace == ESoldierPace::Fast)
+		{
+			return ESoldierAnim::Run;
+		}
+		if (In.Pace == ESoldierPace::Careful || In.bSuppressed)
+		{
+			return ESoldierAnim::CrouchWalk;
+		}
 		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
 	}
-	if (In.StillSeconds < KneelAfterSeconds)
+	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed)
 	{
-		return In.bHit ? ESoldierAnim::Hit : In.bFiring ? ESoldierAnim::Fire : ESoldierAnim::Idle;
+		if (In.bHit || In.bFiring)
+		{
+			return In.bHit ? ESoldierAnim::Hit : ESoldierAnim::Fire;
+		}
+		if (FMath::Abs(In.TurnDegPerSec) > TurnInPlaceDegPerSec)
+		{
+			return In.TurnDegPerSec > 0.f ? ESoldierAnim::TurnRight : ESoldierAnim::TurnLeft;
+		}
+		return ESoldierAnim::Idle;
 	}
 	return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
 }
@@ -234,12 +267,21 @@ float ContentionUnitArt::SoldierAnimRate(ESoldierAnim Anim, float SpeedMps)
 	case ESoldierAnim::Walk: return FMath::Clamp(SpeedMps / WalkClipMps, 0.6f, 1.2f);
 	case ESoldierAnim::Run: return FMath::Clamp(SpeedMps / RunClipMps, 0.55f, 1.2f);
 	case ESoldierAnim::Crawl: return FMath::Clamp(SpeedMps / CrawlClipMps, 0.6f, 1.5f);
+	case ESoldierAnim::CrouchWalk: return FMath::Clamp(SpeedMps / CrouchClipMps, 0.4f, 1.3f);
 	default: return 1.f;
 	}
 }
 
 float ContentionUnitArt::SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim To)
 {
+	if (To == ESoldierAnim::Dive)
+	{
+		return 0.12f; // the drop starts from the pose he is in: quick
+	}
+	if (From == ESoldierAnim::Dive && StanceOf(To) == 2)
+	{
+		return 0.2f; // it ends in the prone pose already (getting up from it is the usual long blend)
+	}
 	const int32 A = StanceOf(From);
 	const int32 B = StanceOf(To);
 	if (A == B)
@@ -251,7 +293,8 @@ float ContentionUnitArt::SoldierAnimBlendSeconds(ESoldierAnim From, ESoldierAnim
 
 bool ContentionUnitArt::SoldierAnimLoops(ESoldierAnim Anim)
 {
-	return Anim != ESoldierAnim::Hit && Anim != ESoldierAnim::KneelHit && Anim != ESoldierAnim::ProneHit;
+	return Anim != ESoldierAnim::Hit && Anim != ESoldierAnim::KneelHit && Anim != ESoldierAnim::ProneHit &&
+		   Anim != ESoldierAnim::Dive;
 }
 
 bool ContentionUnitArt::SoldierDiesLying(ESoldierAnim Anim)

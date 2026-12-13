@@ -183,7 +183,8 @@ int32 LookDevDeath = 0; // the next death clip a look-dev soldier plays
 
 #if !UE_BUILD_SHIPPING
 FAutoConsoleCommandWithArgsAndOutputDevice LookDevPoseCommand(TEXT("Contention.LookDevPose"),
-	TEXT("Contention.LookDevPose <Idle|Walk|Run|Fire|Hit|Kneel|KneelFire|KneelHit|Prone|ProneFire|ProneHit|Crawl|Dead>: "
+	TEXT("Contention.LookDevPose <Idle|Walk|Run|Fire|Hit|Kneel|KneelFire|KneelHit|Prone|ProneFire|ProneHit|Crawl|"
+		 "CrouchWalk|Dive|TurnLeft|TurnRight|Dead>: "
 		 "play that clip on every look-dev soldier (Contention.LookDev). Look-dev only."),
 	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
 		using ContentionUnitArt::ESoldierAnim;
@@ -201,6 +202,39 @@ FAutoConsoleCommandWithArgsAndOutputDevice LookDevPoseCommand(TEXT("Contention.L
 			}
 		}
 		Out.Log(TEXT("usage: Contention.LookDevPose <clip name, e.g. Kneel, or Dead>"));
+	}));
+#endif
+
+// Dead soldiers fall as ragdolls (#818); Contention.Ragdoll 0 plays the authored death clips instead (#443), for
+// before/after shots in one run. Read when a man dies: bodies already down stay as they are.
+bool GRagdoll = true;
+FAutoConsoleVariableRef RagdollVar(TEXT("Contention.Ragdoll"), GRagdoll,
+	TEXT("1 (default): dead soldiers fall as ragdolls (#818); 0: they play the authored death clips."));
+
+// A look-dev crowd (#818): Contention.LookDevCrowd stands this many soldiers in a grid, each playing a clip, for frame
+// time with hundreds of men on screen. Built on the next tick, in place of the lineup.
+struct FLookDevCrowd
+{
+	FVector2f At;
+	int32 Count = 0;
+};
+TOptional<FLookDevCrowd> GLookDevCrowd;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice LookDevCrowdCommand(TEXT("Contention.LookDevCrowd"),
+	TEXT("Contention.LookDevCrowd <x> <y> <count>: stand <count> soldier models (1-2000) in a grid 2 m apart from this sim "
+		 "point (metres) going east and north, each playing a clip (walk, run, crouch-walk, kneel, prone, crawl, fire...). "
+		 "Contention.LookDevPose then sets them all. Look-dev only; the sim never sees them."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		FLookDevCrowd Crowd;
+		if (Args.Num() != 3 || !LexTryParseString(Crowd.At.X, *Args[0]) || !LexTryParseString(Crowd.At.Y, *Args[1])
+			|| !LexTryParseString(Crowd.Count, *Args[2]) || !FMath::IsFinite(Crowd.At.X) || !FMath::IsFinite(Crowd.At.Y)
+			|| FMath::Abs(Crowd.At.X) > 1e5f || FMath::Abs(Crowd.At.Y) > 1e5f || Crowd.Count < 1 || Crowd.Count > 2000)
+		{
+			Out.Log(TEXT("usage: Contention.LookDevCrowd <x> <y> <count 1-2000> (sim metres)"));
+			return;
+		}
+		GLookDevCrowd = Crowd;
 	}));
 #endif
 
@@ -309,6 +343,7 @@ void AContentionBattleView::BeginPlay()
 			FMemory::Memcpy(Art.Anims, PlaceholderAnims, sizeof(PlaceholderAnims));
 			Art.Deaths = PlaceholderDeaths;
 			Art.bTinted = true;
+			Art.Rig.Build(Mesh->GetRefSkeleton());
 		}
 	}
 	Cube = LoadAsset<UStaticMesh>(TEXT("/Engine/BasicShapes/Cube.Cube"), Loaded);
@@ -368,6 +403,11 @@ const TArray<AContentionBattleView::FSoldierArt>& AContentionBattleView::Soldier
 		};
 		FSoldierArt Art;
 		Art.Mesh = Mesh;
+		Art.Rig.Build(Mesh->GetRefSkeleton());
+		if (!Art.Rig.IsValid())
+		{
+			UE_LOG(LogContention, Warning, TEXT("Battle view: %s lacks a ragdoll bone: its men play death clips (#818)"), *MeshPath);
+		}
 		for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
 		{
 			Art.Anims[A] = Anim(ContentionUnitArt::SoldierAnimName(static_cast<ESoldierAnim>(A)));
@@ -633,7 +673,7 @@ void AContentionBattleView::PlaceRifle(FSoldierView& V) const
 	}
 }
 
-void AContentionBattleView::BuildLookDev(FVector2f At)
+void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 {
 	for (FSoldierView& V : LookDev)
 	{
@@ -665,6 +705,33 @@ void AContentionBattleView::BuildLookDev(FVector2f At)
 		Factions.AddUnique(UTF8_TO_TCHAR(U.faction.c_str()));
 	}
 	const float South = ContentionCoords::YawOf(0.f, -1.f);
+	if (Crowd > 0 && Factions.Num() > 0)
+	{
+		// Contention.LookDevCrowd (#818): the factions and roles in turn, a grid 2 m apart, each man in a clip of the mix.
+		static const ESoldierAnim Mix[] = {ESoldierAnim::Walk, ESoldierAnim::Run, ESoldierAnim::CrouchWalk, ESoldierAnim::Kneel,
+			ESoldierAnim::KneelFire, ESoldierAnim::Prone, ESoldierAnim::ProneFire, ESoldierAnim::Crawl, ESoldierAnim::Idle,
+			ESoldierAnim::Fire};
+		const int32 Columns = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(Crowd)));
+		for (int32 I = 0; I < Crowd; ++I)
+		{
+			const int32 F = I % Factions.Num();
+			const int32 RoleIndex = (I / Factions.Num()) % static_cast<int32>(ContentionUnitArt::ESoldierRole::Count);
+			FSoldierView& V = LookDev.AddDefaulted_GetRef();
+			MakeSoldier(V, I, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(RoleIndex));
+			if (!V.Body)
+			{
+				LookDev.Pop(); // no model and no mannequin to draw him with
+				continue;
+			}
+			const FVector2f P(At.X + 2.f * (I % Columns), At.Y + 2.f * (I / Columns));
+			V.Yaw = South;
+			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
+			PlaySoldierAnim(V, Mix[I % UE_ARRAY_COUNT(Mix)], ContentionUnitArt::RunMps);
+			PlaceRifle(V);
+		}
+		UE_LOG(LogContention, Display, TEXT("Battle view: look-dev crowd of %d soldiers at (%.0f, %.0f)"), LookDev.Num(), At.X, At.Y);
+		return;
+	}
 	int32 Column = 0;
 	for (int32 F = 0; F < Factions.Num(); ++F)
 	{
@@ -837,7 +904,8 @@ void AContentionBattleView::DropRifle(FSoldierView& V, float Now) const
 	V.Rifle->SetWorldRotation(FQuat::FindBetweenNormals(Long, Flat) * Rot);
 	const FBoxSphereBounds Laid = V.Rifle->CalcBounds(V.Rifle->GetComponentTransform());
 	const float Bottom = Laid.Origin.Z - Laid.BoxExtent.Z;
-	const float Ground = V.Body->GetComponentLocation().Z;
+	// A ragdoll's ground is under the body even when he died at a window (the component stays where he stood).
+	const float Ground = V.Ragdoll ? V.Ragdoll->Ground.HeightAt(Laid.Origin.X, Laid.Origin.Y) : V.Body->GetComponentLocation().Z;
 	V.Rifle->AddWorldOffset(FVector(0.f, 0.f, Ground + 0.5f - Bottom));
 }
 
@@ -873,6 +941,10 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 	View.SideTint = nullptr; // the dead lose the side colour: at distance it marks the living
 	ApplySideTint(View);
 	const FSoldierArt& Art = *View.Art;
+	if (GRagdoll && Art.Rig.IsValid() && StartRagdoll(View, Now))
+	{
+		return; // falls where the round put him (#818)
+	}
 	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
 	ESoldierAnim Played = ESoldierAnim::Count;
 	UAnimSequence* ProneHit = bLying ? Art.Get(ESoldierAnim::ProneHit, Played) : nullptr;
@@ -888,6 +960,106 @@ void AContentionBattleView::PlayDeath(FSoldierView& View, int32 Index, float Now
 			Instance->Play(Death, false, DeathBlendSeconds);
 			// Lying still by then (#443): the blend in, then the clip, whose last 0.2 s are already still (DEATH_HOLD).
 			View.RifleDownAt = Now + DeathBlendSeconds + Death->GetPlayLength();
+		}
+	}
+}
+
+namespace
+{
+// The push a killing round gives the body (cm/s, #818): a rifle round knocks him off his feet, a heavy one throws him.
+constexpr float RifleKnockCmPerSec = 160.f;
+constexpr float HeavyThrowCmPerSec = 450.f;
+constexpr float HeavyLiftCmPerSec = 300.f;
+constexpr float MaxCarriedCmPerSec = 800.f; // his own movement carried into the fall, at most (a window snap is a jump)
+constexpr float RagdollBoundsScale = 2.f; // a body lying full length reaches out of the standing bounds
+} // namespace
+
+bool AContentionBattleView::StartRagdoll(FSoldierView& View, float Now)
+{
+	using namespace ContentionRagdoll;
+	UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance());
+	const TArray<FTransform>& Pose = View.Body->GetComponentSpaceTransforms();
+	const FRig& Rig = View.Art->Rig;
+	if (!Instance || Pose.Num() != Rig.Parent.Num())
+	{
+		return false;
+	}
+	TSharedPtr<FRagdollState> R = MakeShared<FRagdollState>();
+	R->Component = View.Body->GetComponentTransform();
+	R->Start = Pose;
+	FVector Points[PointCount];
+	for (int32 I = 0; I < PointCount; ++I)
+	{
+		R->StartPoints[I] = Pose[Rig.PointBone[I]].GetLocation();
+		Points[I] = R->Component.TransformPosition(R->StartPoints[I]);
+	}
+	// The ground under him: a plane through the drawn ground here, a metre east and a metre north.
+	const FVector2f At = ContentionCoords::ToSim(R->Component.GetLocation());
+	const FVector Here = ContentionCoords::ToWorld(At, GroundAt(At));
+	const FVector East = ContentionCoords::ToWorld(At + FVector2f(1.f, 0.f), GroundAt(At + FVector2f(1.f, 0.f)));
+	const FVector North = ContentionCoords::ToWorld(At + FVector2f(0.f, 1.f), GroundAt(At + FVector2f(0.f, 1.f)));
+	R->Ground.Origin = Here;
+	R->Ground.SlopeX = FMath::Abs(East.X - Here.X) > 1.f ? (East.Z - Here.Z) / (East.X - Here.X) : 0.f;
+	R->Ground.SlopeY = FMath::Abs(North.Y - Here.Y) > 1.f ? (North.Z - Here.Z) / (North.Y - Here.Y) : 0.f;
+	// Pushed away from where the round came from (no shooter known: from in front of him), along the ground.
+	const FVector Facing = FRotator(0.f, View.Yaw, 0.f).Vector();
+	FVector Away = View.bHitFromSet ? R->Component.GetLocation() - View.HitFrom : -Facing;
+	Away.Z = 0.f;
+	Away = Away.GetSafeNormal(UE_SMALL_NUMBER, -Facing);
+	const FVector Push = View.bHeavyHit ? Away * HeavyThrowCmPerSec + FVector(0.f, 0.f, HeavyLiftCmPerSec) : Away * RifleKnockCmPerSec;
+	R->Body.Init(Points, View.MoveVelocity.GetClampedToMaxSize(MaxCarriedCmPerSec), Push);
+	View.Ragdoll = R;
+	View.Body->SetBoundsScale(RagdollBoundsScale);
+	View.RifleDownAt = Now + 0.35f; // it leaves his hands as he goes down
+	++RagdollsStarted;
+	UpdateRagdoll(View, 0.f); // this frame's pose: the one he died in
+	return true;
+}
+
+void AContentionBattleView::UpdateRagdoll(FSoldierView& View, float DeltaSeconds)
+{
+	using namespace ContentionRagdoll;
+	if (!View.Ragdoll || !View.Body || !View.Art)
+	{
+		return;
+	}
+	FRagdollState& R = *View.Ragdoll;
+	if (R.Body.bSettled && R.Local.Num() > 0)
+	{
+		return; // lying still: the anim instance keeps drawing the last pose
+	}
+	const bool bWasSettled = R.Body.bSettled;
+	R.Body.Advance(DeltaSeconds, R.Ground);
+	FVector Points[PointCount];
+	for (int32 I = 0; I < PointCount; ++I)
+	{
+		Points[I] = R.Component.InverseTransformPosition(R.Body.P[I]);
+	}
+	SolvePose(View.Art->Rig, R.Start, R.StartPoints, Points, R.Local);
+	if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance()))
+	{
+		Instance->SetPose(R.Local);
+	}
+	if (R.Body.bSettled && !bWasSettled)
+	{
+		++RagdollsSettled;
+		RagdollSettleSum += R.Body.Age;
+	}
+}
+
+void AContentionBattleView::StopRagdoll(FSoldierView& View) const
+{
+	if (!View.Ragdoll)
+	{
+		return;
+	}
+	View.Ragdoll.Reset();
+	if (View.Body)
+	{
+		View.Body->SetBoundsScale(1.f);
+		if (UContentionSoldierAnimInstance* Instance = Cast<UContentionSoldierAnimInstance>(View.Body->GetAnimInstance()))
+		{
+			Instance->ClearPose();
 		}
 	}
 }
@@ -928,6 +1100,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	const uint32 S = static_cast<uint32>(I);
 	const simcore::Vec2 Cur = Sim->soldierPosition(S);
 	const bool Alive = Sim->soldierAlive(S);
+	const float YawBefore = V.Yaw; // how fast he turns this frame picks the turn-in-place clip (#818)
 	// Garrison (buildings.md 13): a man inside is drawn at his window; entering and leaving have no animation, so he
 	// appears there (and at the door) instead of gliding across the wall for the tick he changes place.
 	const bool bWasInWindow = V.bInWindow;
@@ -1075,6 +1248,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.LastTraced = Drawn;
 	}
 	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm);
+	V.MoveVelocity = V.bPlaced && DeltaSeconds > 0.f ? (Location - V.Location) / DeltaSeconds : FVector::ZeroVector;
 	V.Location = Location;
 	V.bPlaced = true;
 
@@ -1101,12 +1275,17 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 
 	if (V.Body)
 	{
-		// Template mannequins and the MPFB soldiers face +Y, so turn them -90 degrees to face along the yaw.
-		V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - (V.Art && V.Art->bFacesY ? 90.f : 0.f), 0));
+		// Template mannequins and the MPFB soldiers face +Y, so turn them -90 degrees to face along the yaw. A ragdoll's
+		// body falls in world space from where he died: the component stays put under it.
+		if (!V.Ragdoll)
+		{
+			V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - (V.Art && V.Art->bFacesY ? 90.f : 0.f), 0));
+		}
 		PlaceRifle(V);
 		if (!Alive && Now >= V.DieAt)
 		{
 			PlayDeath(V, I, Now);
+			UpdateRagdoll(V, DeltaSeconds);
 			DropRifle(V, Now);
 		}
 		else if (V.Pose != EPose::Dead)
@@ -1130,7 +1309,24 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 			ContentionUnitArt::FSoldierAnimInput In;
 			In.SpeedMps = DrawnSpeed;
-			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
+			const simcore::SuppressionState Suppression = Sim->soldierSuppressionState(S);
+			In.bPinned = Alive && Suppression == simcore::SuppressionState::Pinned;
+			In.bSuppressed = Alive && Suppression == simcore::SuppressionState::Suppressed;
+			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
+			const uint32 SquadIndex = Sim->soldierSquad(S);
+			if (SquadIndex < Sim->squads().size())
+			{
+				const simcore::MovePace Pace = Sim->squads()[SquadIndex].pace;
+				In.Pace = Pace == simcore::MovePace::Fast	   ? ContentionUnitArt::ESoldierPace::Fast
+						  : Pace == simcore::MovePace::Careful ? ContentionUnitArt::ESoldierPace::Careful
+															   : ContentionUnitArt::ESoldierPace::Normal;
+			}
+			In.TurnDegPerSec = DeltaSeconds > 0.f ? FMath::FindDeltaAngleDegrees(YawBefore, V.Yaw) / DeltaSeconds : 0.f;
+			In.Was = V.Anim;
+			if (const UContentionSoldierAnimInstance* Playing = Cast<UContentionSoldierAnimInstance>(V.Body->GetAnimInstance()))
+			{
+				In.bWasDone = Playing->IsCurrentDone();
+			}
 			// Crouched behind the window while he holds a slot (buildings.md 13).
 			In.StillSeconds = V.bInWindow ? ContentionUnitArt::KneelAfterSeconds : Now - V.StillSince;
 			if (!V.bInWindow && V.bCrewWanted && V.CrewWeight >= 1.f)
@@ -1515,6 +1711,13 @@ void AContentionBattleView::DrawEvents(float Now)
 				Target.bHitAgain |= Now < Target.HitUntil;
 				Target.HitUntil = Now + ContentionUnitArt::HitHoldSeconds;
 			}
+			// Which way he falls if this round killed him (#818): away from the shooter, thrown by a heavy round.
+			if (Views.IsValidIndex(static_cast<int32>(E.shooter)))
+			{
+				Target.HitFrom = Views[E.shooter].Location;
+				Target.bHitFromSet = Views[E.shooter].bPlaced;
+			}
+			Target.bHeavyHit = Heavy;
 			if (Heavy && bDebugShots)
 			{
 				DrawDebugSphere(GetWorld(), Impact, 180.f, 12, FColor(255, 140, 40), false, 0.25f, 0, 4.f);
@@ -1931,6 +2134,12 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		GLookDevAt.Reset();
 		BuildLookDev(At);
 	}
+	if (GLookDevCrowd.IsSet())
+	{
+		const FLookDevCrowd Crowd = *GLookDevCrowd;
+		GLookDevCrowd.Reset();
+		BuildLookDev(Crowd.At, Crowd.Count);
+	}
 	for (FSoldierView& V : LookDev)
 	{
 		PlaceRifle(V);
@@ -1943,10 +2152,12 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			else
 			{
 				V.Pose = EPose::Alive; // a dead look-dev man stands up again
+				StopRagdoll(V);
 				RaiseRifle(V);
 				PlaySoldierAnim(V, *GLookDevPose, ContentionUnitArt::RunMps);
 			}
 		}
+		UpdateRagdoll(V, DeltaSeconds);
 		DropRifle(V, Now);
 		if (GLookDevDrive.IsSet() && V.bModelPaint && V.Pose != EPose::Dead)
 		{
@@ -2023,6 +2234,9 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		}
 		UE_LOG(LogContention, Display, TEXT("Mortar teams: %d tubes (%d deployed at the end), %d launches drawn with recoil"),
 			Tubes.Num(), Deployed, LaunchesDrawn);
+		UE_LOG(LogContention, Display, TEXT("Soldier ragdolls (#818): %d fell, %d settled (%.1f s on average), %d still falling"),
+			RagdollsStarted, RagdollsSettled, RagdollsSettled > 0 ? RagdollSettleSum / RagdollsSettled : 0.f,
+			RagdollsStarted - RagdollsSettled);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
