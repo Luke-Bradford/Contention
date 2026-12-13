@@ -20,13 +20,14 @@ const char* kWeapons =
     "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
     "rifle,Test Rifle,small_arms,400,60,0.5,0.5,1,0,0,1\n";
 
-const char* kUnits = "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
-                     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
-                     "watcher,a,Watcher,infantry,recon,1,1,6,5,0,0,0,0,,1,x,foot\n"        // 0: unarmed eyes
-                     "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle,1,x,foot\n" // 1
-                     "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x,foot\n" // 2: unarmed, tough
-                     "section,a,Section,infantry,rifle,4,1000,6,5,0,0,0,0,rifle,1,x,foot\n" // 3
-                     "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x,air\n";                  // 4: air
+const char* kUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "watcher,a,Watcher,infantry,recon,1,1000,6,5,0,0,0,0,,1,x,foot\n"      // 0: unarmed eyes, tough
+    "rifleman,a,Rifleman,infantry,rifle,1,1,6,5,0,0,0,0,rifle,1,x,foot\n"  // 1
+    "dummy,a,Dummy,infantry,rifle,1,1000,6,5,0,0,0,0,,1,x,foot\n"          // 2: unarmed, tough
+    "section,a,Section,infantry,rifle,4,1000,6,5,0,0,0,0,rifle,1,x,foot\n" // 3
+    "uav,a,UAV,drone,uav,1,1,120,120,0,0,0,0,,1,x,air\n";                  // 4: air
 
 enum : std::uint32_t { Watcher, Rifleman, Dummy, Section, Uav };
 
@@ -130,8 +131,9 @@ TEST_CASE("spotting: T-SPOT-1 posture, moving reveals and memory") {
 namespace {
 
 // T-SPOT-2's setup: hedge at x = 50, unarmed O at (0, 50), T right behind the hedge at (51, 50), 102 m
-// apart. Returns {tick of T's first shot, first tick O's side spotted T} over 200 ticks (kNeverTick if it
-// never happened).
+// apart. O has 1000 hp so it outlives T's tick-0 shot whatever the roll (T-SPOT-2: O alive at tick 5).
+// Returns {tick of T's first shot, first tick O's side spotted T} over 200 ticks (kNeverTick if it never
+// happened).
 //
 // combat.md's version adds a dummy on O's side at (151, 50) as T's target. It is left out: an armed T
 // already sees O (O stands in the open: R = 240 m) and fires at it, and the dummy, east of T, would spot T
@@ -149,7 +151,7 @@ std::pair<Tick, Tick> fireReveals(const DataTables& data, std::uint32_t tUnit) {
         if (firstShot == kNeverTick && countShots(w, 1) > 0) firstShot = now;
         if (firstSpotted == kNeverTick && w.spottedBy(0, 1)) firstSpotted = now;
     }
-    if (tUnit == Watcher) CHECK(w.spottedBy(1, 0)); // T sees O (an armed T soon kills it)
+    if (tUnit == Watcher) CHECK(w.spottedBy(1, 0)); // T sees O
     return {firstShot, firstSpotted};
 }
 
