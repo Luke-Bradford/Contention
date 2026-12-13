@@ -1,4 +1,4 @@
-# Squad formation rules (v2: #9 and #143 built, #76 and #159 designed)
+# Squad formation rules (v3: #9, #143, #76 and #159 built; #810 designed in §13)
 
 *Formation movement is built (#9, PR #77, `World::updateFormations()` in `simcore/src/world.cpp`), but its
 numbers are placeholders in `WorldConfig`. This page moves them into `data/formations.csv` (#76) and fixes
@@ -40,6 +40,9 @@ see terrain (§7). Validated by `data/schema/formations.schema.json` (wired into
 | `ease_factor` | × | speed multiplier, well ahead of the slot | 0.75 | 0.75 | 0.75 |
 | `turn_rate_deg_s` | °/s | most a moving formation's heading turns per second (§4.1, #417) | 90 | 90 | 90 |
 | `reslot_deg` | ° | a move order turning the squad more than this re-assigns slots by nearest man (§3.3, #420) | 60 | 60 | 60 |
+
+**Designed in #810 (§13.2), not yet in the file:** spacing line 3, wedge 3 × 2.5, column 3; new columns
+`wide_ranks` (0 / 2 / 0) and `jitter_m` (0.75 in every row). The sim PR that builds §13.2 changes the file.
 
 Per-row rules (schema): `line` has `back_spacing_m = 0`; `column` has `side_spacing_m = 0`; the other
 spacing is > 0; `wedge` needs both > 0. `hurry_factor` 1–2, `ease_factor` in (0, 1], `pace_band_m` > 0,
@@ -455,7 +458,8 @@ Nothing else clears it: a squad that halts again (a second `Stop`) runs §11.4 a
 are, and a man in cover counts his own reserved cell as `at` (it is not "reserved by another").
 
 ### 11.6 What is deliberately not in it
-- **No re-seek under fire.** The prototype tried two versions, each at most every 5 s: only the men in
+- **No re-seek under fire** (*replaced by §13.4, #810: a halted squad under fire re-seeks over 6 m, once per
+  5 s, at a run; the text below is the #159 history*). The prototype tried two versions, each at most every 5 s: only the men in
   the open who were shot at (hedge scenario 84 dead vs 75 over 10 seeds, wall 81 vs 75), or the whole
   squad (farm 95 vs 42). A man who stands up to move is seen (posture `moving`) and crosses open ground.
   The player moves a squad that is caught badly. Revisit with stance (prone) and a "flanked" rule.
@@ -652,3 +656,250 @@ zones. Common set-up as above, with no zones unless stated; zones are given as `
    their hash, T-COV-14..17; simcli passes the scenario's sides. #234 U-ZONES (role:unreal, after #233):
    the battle set-up passes the scenario's sides into `WorldConfig`, so UE and simcli stay on the same
    hash for scenario runs. No data or validator change.
+
+## 13. Moving like soldiers: tight shapes, cover under fire, a brisker walk (#810, designed)
+
+*From the PO's playtest of 2026-12-13 (`docs/playtests/2026-12-13-slice-demo.md`): "soldiers formations look
+silly, large v's, no using cover, slow to move". Each complaint was measured with simcli before anything was
+changed, and every rule below was prototyped and soaked on the slice. Research, prototype, metrics and the
+ablations: `docs/research/43-soldier-movement.md`. The automatic drills of #820 (react to contact, bounding,
+smoke, casualties) build on §13.4.*
+
+Design aim: **a squad looks like a squad of soldiers, not a parade and not a flock**: a tight shape that
+bends a little at each man, men who get down behind the nearest wall when shot at, and a walk that crosses a
+field in about two minutes instead of three. **Realism vs fun** is stated per rule.
+
+### 13.1 What the slice showed (measured, main `c122cc9`)
+Slice, AI vs AI, seeds 1–100, stock rules (research §2 defines each number; the soaks are research §3–6):
+
+| What | Today | What the player saw |
+| --- | --- | --- |
+| Moving squad of 4+ men, mean width × depth (heading frame) | **29.6 × 20.7 m** | "large v's": a 9-man wedge is 40 m wide at 4 ranks of 5 m |
+| Mean distance to the nearest squad-mate, moving | 7.26 m | spread like a firing line, not a squad |
+| Halted men under fire (suppressed in the last 5 s) standing in the open against **their own shooter** | **62.0 %** (rank 0), only 17.3 % at rank 2 | "no using cover" |
+| … of those, with a cover cell (rank ≥ 1, walkable, §11.4 step 3) within 6 m / 16 m | 21.4 % / 46.4 % | |
+| Mean speed of infantry in a moving squad | **1.56 m/s** | "slow to move": 300 m of open field takes 3 min 8 s |
+| Time a moving squad waits for its path | 0.0 % | (not the cause) |
+
+So the V is the formation numbers (§3.2: 5 m per rank, no cap); the slowness is the walk itself, 1.6 m/s, a
+real loaded soldier's quick-time pace; and the cover complaint is mostly the halt rule never running again
+once the shooting starts (§11.6), plus a map that has no cover near half the men who need it (that half is
+#811's, not this section's).
+
+### 13.2 Spacing and shape (data in `formations.csv`; sim follow-up S-SHAPE)
+**New numbers** (fun first; research §3):
+
+| Column | line | wedge | column |
+| --- | --- | --- | --- |
+| `side_spacing_m` | 5 → **3** | 5 → **3** | 0 |
+| `back_spacing_m` | 0 | 5 → **2.5** | 4 → **3** |
+| `wide_ranks` (new, wedge only) | 0 | **2** | 0 |
+| `jitter_m` (new) | **0.75** | **0.75** | **0.75** |
+
+**`wide_ranks`** (integer ≥ 0; must be ≥ 1 in the `wedge` row and 0 in the others, schema): in a wedge, a
+follower of rank `r` stands at `(side × min(r, wide_ranks) × side_spacing_m, −r × back_spacing_m)`. The
+first `wide_ranks` ranks form the arrowhead; every later rank trails straight behind the outermost man of
+its side. 0 in `line` and `column` (they ignore it). §3.1's wedge formula is the case `wide_ranks` ≥ the
+largest rank.
+
+**`jitter_m`** (number, 0–1.5, metres): each follower's slot offset moves by a fixed amount of his own,
+`(jx, jy)` in the formation frame, each in `[−jitter_m, +jitter_m]`, so a squad never stands in ruled
+lines. From the soldier's World index `i` (fixed at spawn; no RNG draw, no new state), in `uint32`
+arithmetic that wraps:
+```
+h  = (i + 1) × 0x9E3779B1
+h ^= h >> 16;   h = h × 0x85EBCA6B;   h ^= h >> 13
+kx = h & 1023;  ky = (h >> 10) & 1023
+jx = jitter_m × (kx / 511.5 − 1);   jy = jitter_m × (ky / 511.5 − 1)
+```
+(the divisions in `Scalar`). Added to the slot offset **before** `toWorld`, so it turns with the squad, and
+used for the follower's goal and his `behind` (§4.3), so halt positions carry it too. The re-slot assignment
+of §3.3 lays out the slots without jitter (the jitter belongs to the man, not to the slot).
+The leader (slot 0) gets none: the leader walks the path. A dead man's jitter goes with him; nobody else's
+changes (the offset belongs to the man, not the slot).
+Worked values, `jitter_m` 0.75: i = 0 → kx 382, ky 808 → (−0.190, +0.435); i = 1 → (932, 251) →
+(+0.617, −0.382); i = 2 → (243, 927) → (−0.394, +0.609); i = 4 → (885, 703) → (+0.548, +0.281).
+
+**A 9-man wedge** (leader + 8, `wide_ranks` 2, no jitter): slots 1–8 at (3, −2.5), (−3, −2.5), (6, −5),
+(−6, −5), (6, −7.5), (−6, −7.5), (6, −10), (−6, −10): **12 m wide, 10 m deep** (was 40 × 20). A 3-man team:
+(±3, −2.5), 6 m wide. A 9-man line is 24 m wide, a 9-man column 24 m long. With jitter each man is within
+1.07 m (0.75 √2) of these points, so two men one behind the other in a file stay at least 2.5 − 2 × 0.75
+= 1.0 m apart, and men side by side at least 3 − 1.5 = 1.5 m.
+
+**Realism vs fun.** Doctrine spaces a fire team about 10 m apart in the open, less in close terrain (research
+§3, and `docs/research/11-formations.md`). 3 m is the close-terrain end, chosen because at the 40–150 m
+camera the squad must read as one body: 12 m is about a house frontage. A real squad moves as two fire-team
+wedges, one behind the other; `wide_ranks` 2 gives that silhouette (an arrowhead with two files behind it)
+without a second leader. The price: 3 m is inside the 6 m near-miss radius (`combat.md` §4), so one burst
+suppresses more of the squad, and a shell catches more men. Measured, deaths a match did not rise
+(§13.6), and both sides use the same table.
+
+### 13.3 Pace (data in `combat_rules.json`; sim follow-up S-PACE)
+`WorldConfig::soldierSpeed` (1.6 m/s, a hard-coded stat against golden rule 4) moves to data as
+**`orders.walk_mps` = 2.2**: the infantry speed of the `normal` pace. The other paces keep their
+`speed_mult`, so `fast` is 3.3 m/s and `careful` 1.1 m/s. Every rule that reads `soldierSpeed` reads
+`walk_mps` when the World has combat rules (`orders.md` §3 rule 1, the look-ahead `ahead`, followers'
+`hurry`/`ease` factors, men walking to cover); a World without combat rules (benchmarks, gridless unit
+tests) keeps `WorldConfig::soldierSpeed` 1.6, so their hashes do not move. Vehicles are untouched (they
+use their chassis, `vehicles.md`).
+
+| Pace | Speed (was) | 300 m of open field (was) |
+| --- | --- | --- |
+| normal | **2.2 m/s** (1.6) | **2 min 16 s** (3 min 8 s) |
+| fast | **3.3 m/s** (2.4) | 1 min 31 s (2 min 5 s) |
+| careful | **1.1 m/s** (0.8) | 4 min 33 s (6 min 15 s) |
+| a follower catching up (`hurry_factor` 1.25) | 2.75 m/s (2.0) | |
+| pinned, normal (× 0.2) | 0.44 m/s (0.32) | |
+
+**Realism vs fun:** fun first. 1.6 m/s is real: quick time is 120 steps of 76 cm a minute, 1.52 m/s, and a
+loaded soldier's chosen walk is about 1.3–1.5 m/s (research §4). Double time is 2.74 m/s. 2.2 m/s is a hurried
+tactical walk between the two, which is what a squad *crossing* ground looks like in a film or a game; a
+map at real scale (map 01 is 1,024 m) makes the real walk read as slow motion at the RTS camera. `fast`
+at 3.3 m/s is a run with kit, slower than a real 3–5 s rush (4–5 m/s) but kept up for the whole move (no
+fatigue in M5).
+
+### 13.4 Taking cover under fire (amends §11.6; data in `take_cover`; sim follow-up S-COVER-3)
+A **halted** squad that is shot at runs §11.4 again, against the men who are shooting, over a short radius.
+This replaces the first bullet of §11.6 ("No re-seek under fire").
+
+**When.** In the take-cover step (`World::takeCoverAfterHalts`, after the halts of this step have taken
+cover), for each squad in index order, when **all** hold:
+1. the World has a grid and combat rules, and `take_cover.under_fire_radius_cells` > 0 (whatever
+   `radius_cells` is: 0 turns off the halt's search, not this one);
+2. the squad is not `moving`, is not broken, is not one of this step's halts (those just took cover), its
+   garrison state is `None` and its mount state is `None`;
+3. a living member gained suppression points in this step (`lastSuppressedTick` = this step's tick,
+   `combat.md` §4: shot at, or a squad-mate fell near him);
+4. this step's tick ≥ the squad's `coverRetryTick` (new state, starts at 0).
+
+**Then.** `coverRetryTick = tick + round(under_fire_gap_s × 20)` (5 s → 100 ticks), and the squad takes
+cover as in §11.3–11.4 with two differences:
+- the candidate radius is `under_fire_radius_cells` (**3**, 6 m), not `radius_cells` (8), visited in the
+  same tie order (§11.4 step 4). Build its own offsets list at construction (it is **not** a prefix of the
+  radius-8 list: (4, 1), distance² 17, comes before (3, 3), 18);
+- Q comes from §11.3 as always. Rule 1 normally applies (a member was just shot at), so Q is the shooter and
+  step 2's "guessed" exception does not; a man at rank 2 stays, a man at rank 0 or 1 moves if a strictly
+  better cell is in reach. If only casualty points triggered it and nobody has a `lastThreat` yet, Q falls
+  through to rules 2–4 as at a halt, and step 2 applies unchanged.
+Every other part of §11.4 holds (reservations, no cell with a feature, a clear straight walk that visits no
+feature cell). The squad's `coverThreat` becomes the new Q (the HUD's pip, §11.7, then judges against the
+real shooter).
+
+**The scramble.** A man walking to cover in a halted squad (`soldierWalkingToCover`, §11.7) **ignores his
+suppression state's `speed_mult`** until he arrives: he gets up and runs the few metres, as real men do,
+instead of crawling them at 0.44 m/s across the open. This applies to the walks the halt sends too
+(§11.4), not only to this rule. He is still `moving` for spotting (`combat.md` §2.1): getting up has a price.
+
+**Why these numbers** (research §5, slice seeds 1–100, today's formations and walk): the share of halted
+men under fire who stand in the open against their shooter falls from 62.0 % to **52.3 %** with this rule
+(rank 2: 17.3 % → **24.9 %**), and deaths do not rise (107.1 → 106.9 a match). Variants: only men at rank 0
+may move, 53.2 % (rank 2 21.5 %); the same without the scramble, 54.2 % (20.8 %); 8 m (4 cells, rank 0 only,
+scramble), 51.8 % (22.0 %) for longer runs in the open. **The #159 prototype** that rejected re-seeking under
+fire searched 16 m and walked at the suppressed speed; men died crossing open ground. 6 m, once per 5 s, at
+a run, is a dive into the nearest ditch, not a relocation.
+
+**Realism vs fun:** realistic. A soldier under fire goes to ground in the nearest cover without an order;
+he does not walk 16 m to a better wall. Fun: the player sees his men react to fire by themselves (the
+playtest's "no using cover"), and a squad left in the open at a halt still loses: half of the men in the
+open had no cover within 16 m at all, and that is the map's job (#811).
+
+**#820 builds on this.** Its "react to contact" drill extends the trigger to a moving squad (a contact halt,
+then this rule) and adds the dive and prone pose, return fire and the contact marker. This section is the
+halted case and the sim's cover search; #820 must not define a second one.
+
+### 13.5 What the player sees (Unreal follow-up U-MOVE)
+- **Facing the threat at a halt.** A halted infantryman who is not firing and not moving turns, at the
+  presentation's turn rate, to face his squad's `squadCoverThreat` (§11.8) when it has one. Today he keeps
+  the heading of his last step, so men who stepped sideways into cover face along the wall.
+- **Walk and run at the new speeds.** `RunMps` (1.9 m/s, `ContentionUnitArt.h`) is below the new normal
+  walk (2.2) and a follower's catch-up (2.75): raise it to **3.0 m/s**, so a normal move walks and only `fast`
+  (3.3) and broken or falling-back runs play the run. The walk clip (2.98 m/s native) then plays at 0.74×
+  at 2.2 m/s, inside its 0.6–1.2 clamp, instead of at the clamp's floor at 1.6 m/s (1.6 / 2.98 = 0.54).
+- **The scramble reads as a run.** A man walking to cover in a halted squad who is suppressed or pinned
+  plays the run (not the crawl) at his real speed, then drops to the pose his state gives on arrival.
+- No new HUD element: `Taking cover` (§11.7) already shows while men walk to cover, now also under fire.
+
+### 13.6 The whole change on the slice (prototype, research §6)
+Slice, AI vs AI, seeds 1–600, the §13.2–13.4 rules together (scratch prototype on main `c122cc9`) against
+main:
+
+| | main | #810 |
+| --- | --- | --- |
+| ADC share of decided games | 51.5 % (309–291) | **51.2 %** (306–292, 2 draws) |
+| Moving squad width × depth | 29.5 × 20.6 m | **11.7 × 9.5 m** |
+| Nearest squad-mate, moving | 7.25 m | 3.07 m |
+| Halted men under fire in the open vs their shooter | 59.3 % | **47.5 %** |
+| … at rank 2 | 18.5 % | 34.3 % |
+| Infantry speed while moving | 1.57 m/s | **2.14 m/s** |
+| Median match length | 17.8 min | 16.6 min |
+| Mean soldiers killed a match | 107.5 | 107.9 |
+
+The split does not move (−0.3 points, 3 wins in 600, inside one standard deviation of 12) and stays inside
+the lead's 44–52 % band (`slice.md` §9.10); matches end 1.2 min sooner and cost the same men. **Ablation**
+(seeds 1–100, in the open / rank 2): today 62.0 % / 17.3 %; the shape and the walk without §13.4, 56.5 % /
+24.7 %; all three, 48.5 % / 35.1 %. Each part does its share.
+
+### 13.7 Tests the sim must pass
+Unless stated, the §11.10 set-up (128 × 128 open grid, wall cells (x, 60) for x = 40..60, combat rules as
+shipped after the change, formations from the shipped `formations.csv`).
+- **T-FORM-1 (arrowhead):** `formationOffset(Wedge, s, row)` with side 3, back 2.5, `wide_ranks` 2, jitter
+  0: slots 1–8 give exactly the eight points of §13.2. With `wide_ranks` 8: slot 7 is (12, −10) (§3.1).
+  Line and column ignore `wide_ranks`.
+- **T-FORM-2 (jitter):** the jitter of soldier index 0, 1, 2 and 4 with `jitter_m` 0.75 equals §13.2's
+  worked values within 1e-4; soldier index 3 gives kx 237, ky 497 → (−0.402, −0.021). With `jitter_m` 0, every
+  goal is the old one (same hash as before the change on a run with a hand-built table that sets 0).
+- **T-FORM-3 (footprint):** a 9-man generic squad in wedge, spawned on its slots, ordered 200 m north on
+  the open grid: from tick 200 to the halt, every living member stays within 8 m of the leader sideways
+  and 12 m behind him (the shape plus jitter plus the pace band).
+- **T-PACE-1:** combat rules with `orders.walk_mps` 2.2: a lone soldier walks 100 m east in **907 ± 1**
+  ticks at normal (step 0.11 m; `orders.md` §3.1). Without combat rules: 1,247 ticks, as before.
+- **T-COV-18 (under fire, moves):** `radius_cells` 0 (no cover at the halt, to isolate the rule),
+  `under_fire_radius_cells` 3. A one-man squad of player 0 spawned at (101, 113) m (cell (50, 56)), never
+  ordered. An armed enemy (player 1, one man with a small-arms weapon and fire at will) at (101, 213) m.
+  When the first shot gives him points, he walks to (101, 117) m, cover cell (50, 58) (rank 2: the walk to
+  Qc = (50, 106) meets the wall at (50, 60)), and `squadCoverThreat` is the shooter's position.
+  Isolation: `under_fire_radius_cells` 0 → he stays at (101, 113); 1 → he stays ((50, 58) is 2 cells away).
+- **T-COV-19 (once per 5 s):** in T-COV-18, `coverRetryTick` = the trigger tick + 100, and a second gain
+  before then runs nothing (spy: the soldier's goal does not change when a hand-placed rank-2 cell is made
+  free nearer to him in between).
+- **T-COV-20 (who not):** the T-COV-18 shooter against (a) the same man in a squad still moving north
+  (no trigger while `moving`), (b) a broken squad (no trigger), (c) a man already at (101, 117) with cover
+  cell (50, 58) (rank 2: stays).
+- **T-COV-21 (scramble):** a man walking to cover in a halted squad while pinned steps
+  `walk_mps × 0.05` (0.11 m) a tick, not × 0.2; a pinned man of a *moving* squad still steps 0.022 m.
+- **T-COV-22 (determinism):** T-COV-18 and a slice run with the change, run twice, give the same hash;
+  `fromReplay` matches; a snapshot taken between trigger and arrival loads back to the same hash
+  (`coverRetryTick` is saved).
+- **T-SLICE (balance, recorded not asserted):** the sim PR soaks slice seeds 1–600 with stock simcli and
+  records the ADC share; outside 44–52 % goes to the lead before merging.
+- **simcli `--move-stats`** (read-only; hash unchanged; research §2 has the exact definitions): prints the
+  §13.1 numbers, so the PO's three complaints stay measurable after every change.
+
+### 13.8 New data, state and edge cases
+- `formations.csv`: columns `wide_ranks` and `jitter_m` after `reslot_deg`; schema: `wide_ranks` integer
+  0–8, `jitter_m` number 0–1.5, both required; `wedge` needs `wide_ranks` ≥ 1, `line` and `column` 0
+  (the `allOf` rows). The loader's column list grows by two (fixtures that write the header too).
+- `combat_rules.json`: `orders.walk_mps` (number, > 0, ≤ 5, required); `take_cover.under_fire_radius_cells`
+  (integer 0–8, required; 0 turns §13.4 off), `take_cover.under_fire_gap_s` (number > 0, ≤ 60, required).
+  The loader and the data hash take all three.
+- New sim state: per squad `coverRetryTick` (Tick), in `stateHash()` and the snapshot. No new event, no RNG.
+
+| Case | Rule |
+| --- | --- |
+| Squad of 2 or 3 | `wide_ranks` 2 never binds; jitter applies |
+| `wide_ranks` binds and a follower dies | His side's later men close up along their file (the slot rule of §3.3 is unchanged) |
+| Jitter puts a slot goal on a cell he cannot enter | §10.1 rule 6 snaps it, as any slot goal |
+| A shot gains points on a man inside a building or aboard | Garrisoned / mounted squads never trigger (rule 2) |
+| Under-fire search finds nothing better | Nobody moves; `coverRetryTick` is still set (no search every tick) |
+| Squad halted by a careful pace's contact halt | That step it takes cover as a halt (§11.2 rule 5); §13.4 from the next shot on |
+| The scramble and fall back | Falling back already ignores `speed_mult` (`orders.md` §6); unchanged |
+| A man walking to cover when the squad gets a move | §11.5: the cover cell clears; he moves with the squad at its pace and his state's `speed_mult` |
+
+### 13.9 Build order (issues filed by the #810 PR)
+1. **#821 S-SHAPE** (role:sim): §13.2 and its data and schema (the sim PR carries the `formations.csv` and schema
+   edits: the loader rejects unknown columns, so data cannot go first), T-FORM-1..3, `--move-stats`.
+2. **#822 S-PACE** (role:sim): §13.3 and its data and schema, T-PACE-1. Independent of S-SHAPE.
+3. **#823 S-COVER-3** (role:sim): §13.4 and its data and schema, T-COV-18..22. Independent of both.
+4. **#824 U-MOVE** (role:unreal, after S-PACE for the speeds; the facing works today): §13.5.
+Each sim PR moves every reference hash that loads data (`docs/determinism-runs.md`) and soaks the slice
+(T-SLICE); the last of the three to merge records the combined split against §13.6.
