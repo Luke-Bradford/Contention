@@ -403,6 +403,8 @@ const TCHAR* ButtonLabel(EOrderButton Button)
 		return TEXT("FACE");
 	case EOrderButton::FallBack:
 		return TEXT("FALL BACK");
+	case EOrderButton::FireMission:
+		return TEXT("FIRE MISSION");
 	case EOrderButton::FireAtWill:
 		return TEXT("FIRE AT WILL");
 	case EOrderButton::ReturnFire:
@@ -435,6 +437,8 @@ bool IsButtonAvailable(EOrderButton Button)
 	case EOrderButton::Face:
 	case EOrderButton::FallBack:
 		return true; // #123
+	case EOrderButton::FireMission:
+		return true; // #188
 	case EOrderButton::FireAtWill:
 	case EOrderButton::ReturnFire:
 	case EOrderButton::HoldFire:
@@ -832,12 +836,13 @@ FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Butt
 		: Button == EOrderButton::ReturnFire				? &Orders.ReturnFireKeys
 		: Button == EOrderButton::HoldFire					? &Orders.HoldFireKeys
 		: Button == EOrderButton::Smoke						? &Orders.SmokeKeys
+		: Button == EOrderButton::FireMission				? &Orders.FireMissionKeys
 															: nullptr;
 	return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
 }
 
 TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics, FTextWidth Width,
-	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown)
+	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown, bool bFireMissionShown)
 {
 	TArray<FOrderButtonRect> Out;
 	const float BarTop = ScreenHeight - Metrics.Margin - 2.f * Metrics.ButtonHeight - Metrics.Gap;
@@ -846,7 +851,8 @@ TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, c
 		TArray<EOrderButton> Buttons;
 		for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
 		{
-			if (ButtonRow(static_cast<EOrderButton>(I)) == Row && (bSmokeShown || static_cast<EOrderButton>(I) != EOrderButton::Smoke))
+			if (ButtonRow(static_cast<EOrderButton>(I)) == Row && (bSmokeShown || static_cast<EOrderButton>(I) != EOrderButton::Smoke)
+				&& (bFireMissionShown || static_cast<EOrderButton>(I) != EOrderButton::FireMission))
 			{
 				Buttons.Add(static_cast<EOrderButton>(I));
 			}

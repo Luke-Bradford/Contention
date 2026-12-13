@@ -219,6 +219,7 @@ enum class EOrderButton : uint8
 	Stop,
 	Face,
 	FallBack,
+	FireMission, // #188 (indirect-fire.md 9): row 1 after FALL BACK, drawn only while a selected squad is an indirect squad
 	FireAtWill,
 	ReturnFire,
 	HoldFire,
@@ -454,8 +455,9 @@ CONTENTION_API FString OrderButtonKey(const UContentionOrderSettings& Orders, EO
 // Both rows of the bar, each centred on ScreenWidth, row 0 on top, bottom row on the margin. KeyText gives the key shown
 // in a button's corner (empty for none). Every width is the label and key text plus padding, so a row's width is its
 // last Rect.Max.X minus its first Rect.Min.X.
-// bSmokeShown false leaves the SMOKE button out (the other buttons keep their places: it is the last of row 2).
+// bSmokeShown false leaves the SMOKE button out (the other buttons keep their places: it is the last of row 2);
+// bFireMissionShown false leaves FIRE MISSION out (the last of row 1).
 CONTENTION_API TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics,
-	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown = true);
+	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown = true, bool bFireMissionShown = true);
 
 } // namespace ContentionHud

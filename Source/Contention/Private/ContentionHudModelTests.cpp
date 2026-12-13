@@ -269,6 +269,7 @@ bool FContentionHudButtonsTest::RunTest(const FString&)
 	TestTrue(TEXT("hold fire"), IsButtonAvailable(EOrderButton::HoldFire));
 	TestTrue(TEXT("face"), IsButtonAvailable(EOrderButton::Face));
 	TestTrue(TEXT("fall back"), IsButtonAvailable(EOrderButton::FallBack));
+	TestTrue(TEXT("fire mission"), IsButtonAvailable(EOrderButton::FireMission));
 	TestEqual(TEXT("fall back is in the first row (0)"), ButtonRow(EOrderButton::FallBack), 0);
 	TestEqual(TEXT("fire modes are in the second row (1)"), ButtonRow(EOrderButton::FireAtWill), 1);
 	return true;
@@ -418,6 +419,24 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* BreachOnCamera = DuplicateObject(Shipped, GetTransientPackage());
 	BreachOnCamera->BreachKeys = {EKeys::W};
 	TestTrue(TEXT("breach on a camera key"), !BreachOnCamera->Validate(Camera).IsEmpty());
+
+	// #188: T (fire mission) is required, and may not clash with an order, the camera or another list.
+	UContentionOrderSettings* NoFireMission = DuplicateObject(Shipped, GetTransientPackage());
+	NoFireMission->FireMissionKeys.Reset();
+	TestTrue(TEXT("T (fire mission) needs a key"), !NoFireMission->Validate(Camera).IsEmpty());
+	TestTrue(TEXT("T is the shipped fire mission key"), Shipped->FireMissionKeys.Contains(EKeys::T));
+
+	UContentionOrderSettings* FireMissionOnStop = DuplicateObject(Shipped, GetTransientPackage());
+	FireMissionOnStop->FireMissionKeys = {EKeys::X};
+	TestTrue(TEXT("fire mission on the stop key"), !FireMissionOnStop->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* FireMissionOnSmoke = DuplicateObject(Shipped, GetTransientPackage());
+	FireMissionOnSmoke->FireMissionKeys = Shipped->SmokeKeys;
+	TestTrue(TEXT("fire mission on the smoke key"), !FireMissionOnSmoke->Validate(Camera).IsEmpty());
+
+	UContentionOrderSettings* FireMissionOnCamera = DuplicateObject(Shipped, GetTransientPackage());
+	FireMissionOnCamera->FireMissionKeys = {EKeys::W};
+	TestTrue(TEXT("fire mission on a camera key"), !FireMissionOnCamera->Validate(Camera).IsEmpty());
 
 	// #197: B (smoke) is required, and may not clash with an order, the camera or another list.
 	UContentionOrderSettings* NoSmoke = DuplicateObject(Shipped, GetTransientPackage());
@@ -781,7 +800,7 @@ float RefTextWidth(const FString& Text, float PxRef)
 	return W;
 }
 
-TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true)
+TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true, bool bFireMissionShown = true)
 {
 	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
 	FOrderBarMetrics M;
@@ -793,7 +812,7 @@ TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float 
 	M.KeyPx = S.TextPixels * 0.85f;
 	M.Margin = S.MarginPixels;
 	return LayoutOrderBar(ScreenWidth, S.ReferenceHeightPixels, M, RefTextWidth,
-		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown);
+		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown, bFireMissionShown);
 }
 } // namespace
 
@@ -870,6 +889,21 @@ bool FContentionHudPanelLayoutTest::RunTest(const FString&)
 			TestEqual(TEXT("on the same line"), Smoke->Rect.Min.Y, Hold ? Hold->Rect.Min.Y : -1.0);
 			TestEqual(TEXT("SMOKE's key is B"), OrderButtonKey(*GetDefault<UContentionOrderSettings>(), EOrderButton::Smoke), FString(TEXT("B")));
 		}
+		// #188: FIRE MISSION (T) is the last button of row 1, left out while no selected squad is an indirect squad.
+		const FOrderButtonRect* Fire = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::FireMission; });
+		TestTrue(TEXT("FIRE MISSION is placed"), Fire != nullptr);
+		if (Fire)
+		{
+			TestEqual(TEXT("FIRE MISSION is on row 1"), ButtonRow(EOrderButton::FireMission), 0);
+			const FOrderButtonRect* Back = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::FallBack; });
+			TestTrue(TEXT("FIRE MISSION is right of FALL BACK"), Back && Fire->Rect.Min.X >= Back->Rect.Max.X);
+			TestEqual(TEXT("on the same line"), Fire->Rect.Min.Y, Back ? Back->Rect.Min.Y : -1.0);
+			TestEqual(TEXT("its key is T"), OrderButtonKey(*GetDefault<UContentionOrderSettings>(), EOrderButton::FireMission), FString(TEXT("T")));
+			TestEqual(TEXT("its label"), FString(ButtonLabel(EOrderButton::FireMission)), FString(TEXT("FIRE MISSION")));
+		}
+		const TArray<FOrderButtonRect> NoFireBar = ShippedOrderBar(*S, W, true, false);
+		TestEqual(TEXT("without an indirect squad, one button fewer"), NoFireBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
+		TestFalse(TEXT("and it is not FIRE MISSION"), NoFireBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::FireMission; }));
 		const TArray<FOrderButtonRect> NoSmokeBar = ShippedOrderBar(*S, W, false);
 		TestEqual(TEXT("without smoke, one button fewer"), NoSmokeBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
 		TestFalse(TEXT("and it is not SMOKE"), NoSmokeBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Smoke; }));

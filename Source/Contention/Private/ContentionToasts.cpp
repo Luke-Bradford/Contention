@@ -2,6 +2,7 @@
 
 #include "ContentionToasts.h"
 
+#include "ContentionFireMission.h"
 #include "ContentionFog.h"
 #include "simcore/world.h"
 
@@ -72,6 +73,11 @@ FString LostText(const FString& Squad)
 	return Squad + TEXT(" lost");
 }
 
+FString ShellfireText(const FString& Squad)
+{
+	return Squad + TEXT(" under shellfire");
+}
+
 FString EnemySpottedText(const FString& Word)
 {
 	return TEXT("Enemy ") + Word + TEXT(" spotted");
@@ -85,6 +91,8 @@ FString EnemyDestroyedText(const FString& Word)
 void FNewsTracker::Reset()
 {
 	UnderFire.Reset();
+	Shellfire.Reset();
+	Shelled.Reset();
 	VehicleSeen.Reset();
 	Reported.Reset();
 	EmptiedBy.Reset();
@@ -122,11 +130,35 @@ void FNewsTracker::AfterStep(const simcore::World& World, simcore::PlayerId Loca
 	Reported.SetNum(static_cast<int32>(SquadCount)); // new squads (crews that bailed out) start unreported
 	EmptiedBy.Init(INDEX_NONE, static_cast<int32>(SquadCount));
 	SeenKill.Init(false, static_cast<int32>(SquadCount));
+	Shelled.Init(false, static_cast<int32>(SquadCount));
 	const auto Leader = [&](uint32 Q) {
 		const uint32 L = Squads[Q].leader;
 		return L < Soldiers ? L : (Squads[Q].members.empty() ? 0u : Squads[Q].members.front());
 	};
 	const auto Own = [&](uint32 Q) { return Squads[Q].owner == Local; };
+
+	// indirect-fire.md 9: an indirect HE Impact within supp_radius_m of an own squad's member is that squad's "under
+	// shellfire", the first or after the quiet gap, and it replaces the squad's under fire line for this step.
+	for (const simcore::CombatEvent& E : Events)
+	{
+		const simcore::HeWeaponRule* He = E.type == CombatEventType::Impact && E.indirect && E.shell == simcore::Shell::HE
+			? World.heRule(E.weapon)
+			: nullptr;
+		if (!He)
+		{
+			continue;
+		}
+		for (uint32 Q = 0; Q < SquadCount; ++Q)
+		{
+			if (Own(Q) && ContentionFireMission::ImpactNewsFor(World, Q, E.at, static_cast<float>(He->suppRadiusM))
+				&& Shellfire.Note(Q, Tick, Rules.UnderFireQuietTicks))
+			{
+				const uint32 L = Leader(Q);
+				Out.Add({ENews::Shellfire, Q, L, L < Soldiers ? At(World, L) : FVector2f(static_cast<float>(E.at.x), static_cast<float>(E.at.y)), Tick});
+				Shelled[Q] = true;
+			}
+		}
+	}
 
 	for (const simcore::CombatEvent& E : Events)
 	{
@@ -139,7 +171,7 @@ void FNewsTracker::AfterStep(const simcore::World& World, simcore::PlayerId Loca
 				break;
 			}
 			const uint32 Q = World.soldierSquad(E.target);
-			if (Q < SquadCount && UnderFire.Note(Q, Tick, Rules.UnderFireQuietTicks))
+			if (Q < SquadCount && !Shelled[Q] && UnderFire.Note(Q, Tick, Rules.UnderFireQuietTicks))
 			{
 				const uint32 L = Leader(Q);
 				Out.Add({ENews::UnderFire, Q, L, L < Soldiers ? At(World, L) : At(World, E.target), Tick});

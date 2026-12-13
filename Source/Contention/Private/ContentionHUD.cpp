@@ -10,6 +10,7 @@
 #include "ContentionOrderSettings.h"
 #include "ContentionPlayerController.h"
 #include "ContentionSimSubsystem.h"
+#include "ContentionFireMission.h"
 #include "ContentionSmoke.h"
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
@@ -167,6 +168,8 @@ void AContentionHUD::DrawSelection()
 	DrawMoveLines(*PC, World);
 	DrawBreach(*PC, *View, World);
 	DrawSmokePreview(*PC, *View, *Sim);
+	DrawFireMission(*PC, *View, *Sim);
+	DrawIncomingRings(*View, *Sim);
 	DrawOrderDrops(*Sim, *View);
 	FVector OrderWhere;
 	float Age = 0.f;
@@ -301,6 +304,124 @@ void AContentionHUD::DrawSmokePreview(const AContentionPlayerController& PC, con
 		{
 			Ring(Disc.Centre, Disc.SpreadM, Scatter);
 		}
+	}
+}
+
+void AContentionHUD::DrawGroundCircle(const AContentionBattleView& View, FVector2f Centre, float RadiusM, const FLinearColor& Colour,
+	bool bDashed)
+{
+	constexpr int32 Segments = 64;
+	constexpr float LiftCm = 25.f;
+	if (!(RadiusM > 0.f))
+	{
+		return;
+	}
+	FVector Prev = FVector::ZeroVector;
+	for (int32 K = 0; K <= Segments; ++K)
+	{
+		const float A = UE_TWO_PI * static_cast<float>(K) / Segments;
+		const FVector2f M(Centre.X + RadiusM * FMath::Cos(A), Centre.Y + RadiusM * FMath::Sin(A));
+		const FVector Here = ContentionCoords::ToWorld(M.X, M.Y, View.GroundAt(M) + LiftCm);
+		if (K > 0 && (!bDashed || K % 2 == 1))
+		{
+			DrawWorldLine(Prev, Here, Colour);
+		}
+		Prev = Here;
+	}
+}
+
+void AContentionHUD::DrawFireMission(const AContentionPlayerController& PC, const AContentionBattleView& View,
+	const UContentionSimSubsystem& Sim)
+{
+	const simcore::DataTables* Data = Sim.GetData();
+	if (!Data || !LoadHudSettings())
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const FLinearColor Red = FLinearColor::FromSRGBColor(HudSettings->BrokenColour);
+	const auto Dim = [](const FLinearColor& C, float F) { return FLinearColor(C.R * F, C.G * F, C.B * F, 1.f); }; // canvas lines ignore alpha
+	constexpr float LiftCm = 25.f;
+	if (PC.IsFireMissionArmed())
+	{
+		// The selected squads' bands: faint rings at min and max range round each tube.
+		for (const uint32 Q : PC.GetSelection())
+		{
+			ContentionFireMission::FBand Band;
+			const uint32 Tube = ContentionFireMission::TubeOf(World, Q);
+			if (Q >= World.squads().size() || Tube == simcore::kNoSoldier || !ContentionFireMission::BandOf(World, *Data, Q, Band))
+			{
+				continue;
+			}
+			const simcore::Vec2 At = World.soldierPosition(Tube);
+			const FVector2f From(At.x, At.y);
+			DrawGroundCircle(View, From, Band.MaxM, Dim(SelectedColour, 0.7f));
+			DrawGroundCircle(View, From, Band.MinM, Dim(SelectedColour, 0.45f), true);
+		}
+		// The reticle: a ring and a cross at the cursor's ground point.
+		if (const TOptional<FVector2f> Hover = PC.GetFireMissionHover())
+		{
+			const ContentionFireMission::FCursor Cursor = ContentionFireMission::CursorFor(World, *Data, PC.GetSelection(),
+				simcore::Vec2{Hover->X, Hover->Y});
+			if (Cursor.bAny)
+			{
+				const FLinearColor Colour = Cursor.bInRange ? FLinearColor::White : Red;
+				constexpr float ReticleM = 4.f;
+				DrawGroundCircle(View, *Hover, ReticleM, Colour);
+				const auto Spoke = [&](float Dx, float Dy) {
+					const FVector2f A(Hover->X + Dx * ReticleM * 0.5f, Hover->Y + Dy * ReticleM * 0.5f);
+					const FVector2f B(Hover->X + Dx * ReticleM * 1.5f, Hover->Y + Dy * ReticleM * 1.5f);
+					DrawWorldLine(ContentionCoords::ToWorld(A.X, A.Y, View.GroundAt(A) + LiftCm),
+						ContentionCoords::ToWorld(B.X, B.Y, View.GroundAt(B) + LiftCm), Colour);
+				};
+				Spoke(1.f, 0.f);
+				Spoke(-1.f, 0.f);
+				Spoke(0.f, 1.f);
+				Spoke(0.f, -1.f);
+			}
+		}
+	}
+	// The own mission marker: for each selected squad with a running mission.
+	const float Scaled = Canvas ? Canvas->ClipY / HudSettings->ReferenceHeightPixels : 1.f;
+	for (const uint32 Q : PC.GetSelection())
+	{
+		if (Q >= World.squads().size() || !ContentionFireMission::IsIndirectSquad(World, Q))
+		{
+			continue;
+		}
+		const simcore::Squad& S = World.squads()[Q];
+		const uint32 Tube = ContentionFireMission::TubeOf(World, Q);
+		if (!S.missionActive || Tube == simcore::kNoSoldier)
+		{
+			continue;
+		}
+		const FLinearColor Faction = PlayerColours.IsValidIndex(static_cast<int32>(S.owner)) ? PlayerColours[S.owner] : SelectedColour;
+		const FVector2f P(S.missionPoint.x, S.missionPoint.y);
+		DrawGroundCircle(View, P, static_cast<float>(World.missionSpread(Q)), Faction, true);
+		const simcore::Vec2 At = World.soldierPosition(Tube);
+		const FVector2f From(At.x, At.y);
+		DrawWorldLine(ContentionCoords::ToWorld(From.X, From.Y, View.GroundAt(From) + LiftCm),
+			ContentionCoords::ToWorld(P.X, P.Y, View.GroundAt(P) + LiftCm), Dim(Faction, SelectedLineBrightness), 6.f * Scaled, 4.f * Scaled);
+	}
+}
+
+void AContentionHUD::DrawIncomingRings(const AContentionBattleView& View, const UContentionSimSubsystem& Sim)
+{
+	if (!LoadHudSettings())
+	{
+		return;
+	}
+	const FLinearColor Red = FLinearColor::FromSRGBColor(HudSettings->BrokenColour);
+	const FLinearColor Yellow = FLinearColor::FromSRGBColor(HudSettings->SuppressedColour);
+	const float Time = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	for (const ContentionFireMission::FIncomingRing& Ring :
+		ContentionFireMission::IncomingRings(*Sim.GetSim(), UContentionSimSubsystem::GetLocalPlayer()))
+	{
+		// Faint, pulsing faster as it lands (canvas lines ignore alpha: the pulse darkens the line).
+		const float Pulse = 0.5f + 0.5f * FMath::Sin(Time * UE_TWO_PI * (1.5f + 3.f * Ring.Progress));
+		const float Brightness = 0.35f + 0.4f * Pulse;
+		const FLinearColor Base = Ring.bOwn ? Yellow : Red;
+		DrawGroundCircle(View, Ring.At, Ring.RadiusM, FLinearColor(Base.R * Brightness, Base.G * Brightness, Base.B * Brightness, 1.f));
 	}
 }
 

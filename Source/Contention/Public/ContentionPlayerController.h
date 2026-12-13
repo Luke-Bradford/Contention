@@ -150,6 +150,15 @@ public:
 	// click disarms it. The sim alone accepts or refuses each order (OrderDropped); the preview is only a hint.
 	void ToggleSmoke();
 	bool IsSmokeArmed() const { return bSmokeArmed; }
+	// Fire mission (indirect-fire.md 9, #188). Key T (or the FIRE MISSION button) arms it, only while a selected squad is an
+	// indirect squad; the next left click on ground sends `FireMission(P)` to each selected indirect squad (the others
+	// ignore it). Esc or a right click disarms.
+	void ToggleFireMission();
+	bool IsFireMissionArmed() const { return bFireMissionArmed; }
+	// The ground point under the cursor (sim metres) while armed, unset when it is over no ground or the HUD.
+	TOptional<FVector2f> GetFireMissionHover() const { return FireMissionHover; }
+	bool OrderFireMissionAt(FVector2D Pixel);
+	bool OrderFireMission(FVector2f TargetMetres);
 	// The ground point under the cursor (sim metres) while armed over ground, else unset: where the preview discs go.
 	TOptional<FVector2f> GetSmokeHover() const { return SmokeHover; }
 	// A left click at Pixel while armed: the ground under it. False (nothing sent, stays armed) over no ground.
@@ -181,6 +190,7 @@ private:
 	void OnDismount(const FInputActionValue& Value);
 	void OnBreach(const FInputActionValue& Value);
 	void OnSmoke(const FInputActionValue& Value);
+	void OnFireMission(const FInputActionValue& Value);
 	// Disarms every armed order but the one about to be armed (one at a time, #123).
 	void DisarmAll();
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
@@ -232,6 +242,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> FallBackAction;
 	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
 	UPROPERTY() TObjectPtr<UInputAction> SmokeAction;
+	UPROPERTY() TObjectPtr<UInputAction> FireMissionAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
@@ -268,6 +279,9 @@ private:
 	bool bFaceArmed = false; // the FACE button waits for a left click on ground (#123)
 	TOptional<simcore::CellXY> BreachHover; // GetBreachHover
 	bool bSmokeArmed = false;
+	bool bFireMissionArmed = false;
+	TOptional<FVector2f> FireMissionHover; // GetFireMissionHover
+	FString FireMissionCursorText;         // GetCursorText while armed
 	TOptional<FVector2f> SmokeHover; // GetSmokeHover
 	FString SmokeCursorText;         // GetCursorText while armed
 	TOptional<ContentionBuildingHud::FEnterCursor> EnterHover; // GetEnterHover

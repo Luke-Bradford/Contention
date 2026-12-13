@@ -89,6 +89,17 @@ private:
 	// a vehicle's three, a mortar's with its scatter ring): white when one would accept, else red.
 	void DrawSmokePreview(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
 		const UContentionSimSubsystem& Sim);
+	// Fire mission (indirect-fire.md 9, #188): while armed, the selected squads' min and max range rings and the cursor's
+	// reticle (white in range, red out of it); always, for each selected squad with a mission, a dashed circle of the
+	// scatter at P in the squad's faction colour and a line from the tube to P.
+	void DrawFireMission(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const UContentionSimSubsystem& Sim);
+	// The last 40 steps of a round in flight: a pulsing ring of the blast's outer radius at I (own rounds always, enemy
+	// rounds only near an own soldier).
+	void DrawIncomingRings(const class AContentionBattleView& View, const UContentionSimSubsystem& Sim);
+	// A circle on the ground at Centre (sim metres), RadiusM wide, following the terrain. Dashed: every other segment.
+	void DrawGroundCircle(const class AContentionBattleView& View, FVector2f Centre, float RadiusM, const FLinearColor& Colour,
+		bool bDashed = false);
 	// A refused order (OrderDropped, #123): a short red ring at the squad's leader.
 	void DrawOrderDrops(const UContentionSimSubsystem& Sim, const class AContentionBattleView& View);
 	void DrawCellBox(const class AContentionBattleView& View, int32 CellX, int32 CellY, const FLinearColor& Colour);
