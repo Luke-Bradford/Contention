@@ -599,11 +599,13 @@ bool FContentionDressingGroundTest::RunTest(const FString&)
 	const TArray<ContentionDressing::FDecal> DecalsAgain = ContentionDressing::PlaceDecals(Plan, Layout, Grid, Paint);
 	bool bDecalsSame = Decals.Num() == DecalsAgain.Num(), bDecalsIn = true;
 	TMap<FName, int32> Kinds;
+	constexpr float DecalCellM = static_cast<float>(simcore::kCellSizeM);
 	for (int32 I = 0; I < Decals.Num(); ++I)
 	{
 		const ContentionDressing::FDecal& D = Decals[I];
 		bDecalsSame &= bDecalsSame && D.Kind == DecalsAgain[I].Kind && D.AtM == DecalsAgain[I].AtM;
-		bDecalsIn &= D.AtM.X >= 0.f && D.AtM.Y >= 0.f && D.AtM.X < W * 2.f && D.AtM.Y < H * 2.f && D.SizeM.X > 0.f && D.SizeM.Y > 0.f;
+		bDecalsIn &= D.AtM.X >= 0.f && D.AtM.Y >= 0.f && D.AtM.X < W * DecalCellM && D.AtM.Y < H * DecalCellM && D.SizeM.X > 0.f
+			&& D.SizeM.Y > 0.f;
 		Kinds.FindOrAdd(D.Kind)++;
 	}
 	TestTrue(TEXT("decals are deterministic"), bDecalsSame);

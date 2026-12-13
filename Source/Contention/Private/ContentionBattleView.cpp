@@ -6,6 +6,7 @@
 #include "Contention.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionCoords.h"
+#include "ContentionCrownFade.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
 #include "ContentionHudModel.h"
@@ -23,7 +24,9 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
@@ -1559,6 +1562,33 @@ bool AContentionBattleView::GetSoldierLocation(uint32 Soldier, FVector& Out) con
 	return true;
 }
 
+void AContentionBattleView::FadeCrowns(float DeltaSeconds)
+{
+	// Crown fade (#309): the units the player sees now (alive, drawn: own, or spotted enemies, ContentionFog::IsShown) are the
+	// targets; a crown between one of them and the camera is drawn see-through by the map view.
+	AContentionMapView* Map = Subsystem->GetMapViewForPresentation();
+	if (!Map)
+	{
+		return; // no trees drawn, so none faded
+	}
+	CrownTargets.Reset();
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	if (!Player || !Player->PlayerCameraManager)
+	{
+		// No camera this frame: no targets, so crowns already faded still ease back and are restored.
+		Map->FadeCrowns(CrownTargets, FVector::ZeroVector, DeltaSeconds);
+		return;
+	}
+	for (const FSoldierView& V : Views)
+	{
+		if (V.bShown && V.bPlaced && V.Pose != EPose::Dead)
+		{
+			CrownTargets.Add(V.Location + FVector(0.f, 0.f, CrownTargetLiftCm));
+		}
+	}
+	Map->FadeCrowns(CrownTargets, Player->PlayerCameraManager->GetCameraLocation(), DeltaSeconds);
+}
+
 void AContentionBattleView::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -1618,6 +1648,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
+	FadeCrowns(DeltaSeconds);
 	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
 	{
 		bSideTintOn = GSoldierTint;
@@ -1669,6 +1700,11 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Subsystem->VehicleDamageSummary());
+		if (const AContentionMapView* Map = Subsystem->GetMapView())
+		{
+			UE_LOG(LogContention, Display, TEXT("Crown fade: %s, %d crowns see-through now, %d at most"),
+				ContentionCrownFade::IsOn() ? TEXT("on") : TEXT("off"), Map->CrownsFadedNow(), Map->CrownsFadedMost());
+		}
 		FPlatformMisc::RequestExit(false, TEXT("ContentionBattleView"));
 	}
 }

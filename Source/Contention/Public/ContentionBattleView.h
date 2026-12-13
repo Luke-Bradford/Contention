@@ -201,6 +201,7 @@ private:
 	void DropRifle(FSoldierView& V, float Now) const;
 	void RaiseRifle(FSoldierView& V) const;
 	void DrawEvents(float Now);
+	void FadeCrowns(float DeltaSeconds); // crown fade (#309): hands the map view the units the player sees and the camera
 	// The side-tint overlay (#380) for a side's model soldiers: one instance per side, made on first use; null if
 	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
 	UMaterialInstanceDynamic* SideTintFor(int32 Side);
@@ -245,6 +246,8 @@ private:
 	int32 TracersDrawn = 0; // Shot events drawn, for the -ContentionSeconds summary line
 	int32 CoverHitsDrawn = 0; // CoverHit impacts drawn on the cover (#125)
 	int32 TracersClipped = 0; // tracers from shooters the player cannot see, drawn short (hud.md 8.3)
+	TArray<FVector> CrownTargets;     // FadeCrowns: kept, so no allocation each frame
+	static constexpr float CrownTargetLiftCm = 120.f; // a unit is looked at this high above his feet (a man's chest, a hull)
 	int32 MaxHidden = 0;      // most enemy soldiers hidden by fog in one frame, for the summary line
 	double WallStart = 0.0;
 };

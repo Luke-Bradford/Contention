@@ -86,6 +86,11 @@ public:
 	};
 	void ShakeFoliage(TConstArrayView<FShakeSource> Sources, float Now, float RadiusM, float DurationS);
 	int32 ShakenNow() const { return Shaken.Num(); } // plants tilted this frame
+	// Crown fade (#309, ContentionCrownFade): every standing tree whose crown is between Camera and one of Targets (world cm,
+	// the units the player sees) is swapped for a see-through copy, faded in and out over a few frames. Call once a frame.
+	void FadeCrowns(TConstArrayView<FVector> Targets, const FVector& Camera, float DeltaSeconds);
+	int32 CrownsFadedNow() const { return FadedCrowns.Num(); } // trees drawn see-through this frame (fading in or out)
+	int32 CrownsFadedMost() const { return CrownsFadedPeak; }  // the most at once so far
 
 private:
 	// Cuts the wall or hedge over the cells of every breach not drawn yet and lays rubble or torn branches on them.
@@ -163,6 +168,36 @@ private:
 		FTransform Written;
 	};
 	TArray<FShaken> Shaken;
+	// Crown fade (#309): the trees that can be faded (the woods' and the lone ones), bucketed on the ground, and the faded ones.
+	struct FCrownTree
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ism;
+		int32 Index = 0;
+	};
+	struct FFadedCrown
+	{
+		int32 Tree = 0;         // CrownTrees index
+		FTransform Base;        // the tree's transform before it was faded: written back after
+		FTransform Marker;      // what this view wrote over it (hidden, below the ground): anything else means someone swapped it
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Ghost;
+		int32 GhostIndex = 0;
+		float Opacity = 1.f;
+		float LastWantedS = 0.f;
+	};
+	void BuildCrownTrees();
+	UInstancedStaticMeshComponent* CrownGhostIsm(UStaticMesh* Mesh); // the see-through copy's component for one mesh; null without M_CrownFade
+	void ReleaseCrown(const FFadedCrown& Faded, bool bRestore);
+	TArray<FCrownTree> CrownTrees;
+	TMap<FIntPoint, TArray<int32>> CrownGrid; // ground cell (CrownCellCm) -> CrownTrees
+	int32 CrownTreesBuiltFrom = -1;           // WoodTrees + SimTrees when CrownTrees was built
+	float CrownMaxRadiusCm = 0.f;
+	TArray<FFadedCrown> FadedCrowns;
+	int32 CrownsFadedPeak = 0;
+	float CrownClockS = 0.f;
+	UPROPERTY() TObjectPtr<UMaterialInterface> CrownFadeMaterial;
+	bool bCrownFadeTried = false;
+	UPROPERTY() TMap<TObjectPtr<UStaticMesh>, TObjectPtr<UInstancedStaticMeshComponent>> CrownGhosts;
+	TMap<UInstancedStaticMeshComponent*, TArray<int32>> CrownGhostFree; // hidden ghost instances to reuse
 	TMap<int32, int32> ForcedStates;                // look-dev only: building -> state to draw instead of the sim's
 	mutable TWeakObjectPtr<const class UContentionSimSubsystem> CachedSim;
 	// A car prop drawn as a civilian fleet body (#628): one mesh component, its mesh swapped with the prop's state.
