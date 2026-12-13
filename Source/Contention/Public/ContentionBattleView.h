@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionMortar.h"
 #include "ContentionUnitArt.h"
 
 #include "ContentionBattleView.generated.h"
@@ -171,6 +172,33 @@ private:
 		bool bInWindow = false;
 		FVector2f WindowAt = FVector2f::ZeroVector;
 		float LiftCm = 0.f;
+		// Mortar crew (#812): while his team's tube is down he kneels at his crew spot CrewAt (sim metres) facing CrewYaw;
+		// CrewWeight eases from 0 (where the sim has him) to 1 (at the spot) and back, so he walks there. Presentation
+		// only: the sim keeps him in his formation place.
+		bool bCrewWanted = false;
+		float CrewWeight = 0.f;
+		FVector2f CrewAt = FVector2f::ZeroVector;
+		float CrewYaw = 0.f;
+		FVector2f CrewDrawn = FVector2f::ZeroVector; // where he is drawn while CrewWeight > 0 (DrawnSimAt)
+	};
+	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
+	// team is deployed, on the gunner's back while it is carried.
+	struct FTubeView
+	{
+		uint32 Squad = 0;
+		ContentionMortar::FTubeSize Size;
+		ContentionMortar::ETubeState State = ContentionMortar::ETubeState::Carried;
+		UStaticMeshComponent* Tube = nullptr;
+		UStaticMeshComponent* Base = nullptr;
+		UStaticMeshComponent* Legs[2] = {};
+		uint32 Gunner = UINT32_MAX; // the soldier serving (or carrying) it now; UINT32_MAX: none
+		FVector2f At = FVector2f::ZeroVector;      // deployed: the baseplate (sim metres)
+		FVector2f Dir = FVector2f(0.f, 1.f);       // deployed: the line of fire (unit, sim frame)
+		float Elevation = ContentionMortar::ReadyElevationDeg;
+		float LaunchedAt = -1.f; // the last RoundLaunched (recoil), game seconds
+		bool bHasDir = false;
+		bool bShown = true;
+		bool bCarryLogged = false; // the bones it is carried between are logged once
 	};
 
 	void CreateViews();
@@ -201,6 +229,12 @@ private:
 	void DropRifle(FSoldierView& V, float Now) const;
 	void RaiseRifle(FSoldierView& V) const;
 	void DrawEvents(float Now);
+	// Mortar teams (#812): MakeTubes adds a tube for each new infantry indirect squad; UpdateTubes decides each tube's
+	// state and its crew spots from the sim (before the soldiers are drawn); PlaceTubes puts the props where the drawn
+	// men are (after).
+	void MakeTubes();
+	void UpdateTubes(float Now);
+	void PlaceTubes(float Now);
 	void FadeCrowns(float DeltaSeconds); // crown fade (#309): hands the map view the units the player sees and the camera
 	// The side-tint overlay (#380) for a side's model soldiers: one instance per side, made on first use; null if
 	// /Game/Units/Materials/M_SoldierSideTint is missing. ApplySideTint puts it on (or takes it off) one soldier.
@@ -230,6 +264,9 @@ private:
 
 	TArray<FSoldierView> Views;
 	TArray<FSoldierView> LookDev; // Contention.LookDev's lineup: models only, not sim soldiers
+	TArray<FTubeView> Tubes;      // mortar teams (#812)
+	int32 TubeSquadsSeen = 0;     // squads MakeTubes has looked at
+	int32 LaunchesDrawn = 0;      // RoundLaunched recoils drawn, for the -ContentionSeconds summary line
 	float StartTime = 0.f;
 	struct FShotMark { float Time; FVector Where; };
 	TArray<FShotMark> RecentShots; // where the fighting is, for the camera

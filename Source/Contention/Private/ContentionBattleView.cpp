@@ -8,6 +8,7 @@
 #include "ContentionCoords.h"
 #include "ContentionCrownFade.h"
 #include "ContentionFactions.h"
+#include "ContentionFireMission.h"
 #include "ContentionFog.h"
 #include "ContentionHudModel.h"
 #include "ContentionHudSettings.h"
@@ -1029,6 +1030,50 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 		}
 	}
+	// Mortar crew (#812): a man serving a deployed tube walks to his crew spot and kneels there facing along the line of
+	// fire; when the tube is picked up he walks back to where the sim has him. A dead man stays where he fell.
+	if (Alive)
+	{
+		const float Step = DeltaSeconds / ContentionMortar::CrewBlendSeconds;
+		const float WasWeight = V.CrewWeight;
+		V.CrewWeight = V.bCrewWanted && !Aboard ? FMath::Min(1.f, V.CrewWeight + Step) : FMath::Max(0.f, V.CrewWeight - Step);
+		if (V.CrewWeight != WasWeight)
+		{
+			// On his way: walking pace, facing where he goes.
+			const FVector2f Way = V.bCrewWanted ? V.CrewAt - Drawn : Drawn - V.CrewAt;
+			DrawnSpeed = FMath::Max(DrawnSpeed, Way.Size() / ContentionMortar::CrewBlendSeconds);
+			if (!TargetYaw.IsSet() && Way.SizeSquared() > 0.01f)
+			{
+				V.Yaw = FMath::FixedTurn(V.Yaw, ContentionCoords::YawOf(Way.X, Way.Y), TurnDegPerSec * DeltaSeconds);
+			}
+		}
+		else if (V.bCrewWanted && V.CrewWeight >= 1.f)
+		{
+			V.Yaw = FMath::FixedTurn(V.Yaw, V.CrewYaw, TurnDegPerSec * DeltaSeconds);
+		}
+	}
+	if (!Alive && V.CrewWeight > 0.f)
+	{
+		// Killed at (or on his way to) the tube: he lies where he was drawn when he fell. CrewDrawn is set: the weight only
+		// rises while he is alive, and the frame it first rises the branch below writes CrewDrawn.
+		Drawn = V.CrewDrawn;
+		V.GroundZ = GroundAt(Drawn);
+		V.LastTraced = Drawn;
+	}
+	else if (V.CrewWeight > 0.f)
+	{
+		// At his spot the sim's small moves (his formation place settling) no longer move him.
+		const float AtSpot = FMath::SmoothStep(0.f, 1.f, V.CrewWeight);
+		if (V.CrewWeight >= 1.f)
+		{
+			DrawnSpeed = 0.f;
+		}
+		Drawn = FMath::Lerp(Drawn, V.CrewAt, AtSpot);
+		V.CrewDrawn = Drawn;
+		// His ground, for his body and for the muzzle and impact heights that read GroundZ (with DrawnSimAt).
+		V.GroundZ = GroundAt(Drawn);
+		V.LastTraced = Drawn;
+	}
 	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm);
 	V.Location = Location;
 	V.bPlaced = true;
@@ -1088,6 +1133,11 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.bPinned = Alive && Sim->soldierSuppressionState(S) == simcore::SuppressionState::Pinned;
 			// Crouched behind the window while he holds a slot (buildings.md 13).
 			In.StillSeconds = V.bInWindow ? ContentionUnitArt::KneelAfterSeconds : Now - V.StillSince;
+			if (!V.bInWindow && V.bCrewWanted && V.CrewWeight >= 1.f)
+			{
+				// So is a mortar crewman at his tube (#812), at once.
+				In.StillSeconds = FMath::Max(In.StillSeconds, ContentionUnitArt::KneelAfterSeconds);
+			}
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
 			const ESoldierAnim Was = V.Anim;
@@ -1346,6 +1396,26 @@ void AContentionBattleView::DrawEvents(float Now)
 		{
 			PresentBuildingDamaged(E.building, E.buildingState, Now);
 		}
+		else if (E.type == simcore::CombatEventType::RoundLaunched)
+		{
+			// The tube recoils (#812) and the crew at it ducks away from the blast.
+			for (FTubeView& T : Tubes)
+			{
+				if (T.Squad != E.squad)
+				{
+					continue;
+				}
+				T.LaunchedAt = Now;
+				++LaunchesDrawn;
+				for (const uint32 M : Sim->squads()[E.squad].members)
+				{
+					if (Views.IsValidIndex(static_cast<int32>(M)) && Views[M].bCrewWanted && Views[M].CrewWeight >= 1.f)
+					{
+						Views[M].HitUntil = Now + ContentionMortar::CrewDuckSeconds;
+					}
+				}
+			}
+		}
 	}
 	// Launch warnings (#388): an own vehicle the sim warned is marked until its missile arrives. The arrival tick is the
 	// missile's impact tick in World::missiles(); a missile already resolved (several steps in one frame) needs no mark.
@@ -1542,6 +1612,10 @@ FVector2f AContentionBattleView::DrawnSimAt(uint32 Soldier) const
 	{
 		return Views[Soldier].WindowAt;
 	}
+	if (Views.IsValidIndex(static_cast<int32>(Soldier)) && Views[Soldier].CrewWeight > 0.f)
+	{
+		return Views[Soldier].CrewDrawn; // a mortar crewman at (or on his way to) his tube (#812)
+	}
 	const simcore::Vec2 P = Subsystem->GetSim()->soldierPosition(Soldier);
 	return FVector2f(P.x, P.y);
 }
@@ -1589,6 +1663,249 @@ void AContentionBattleView::FadeCrowns(float DeltaSeconds)
 	Map->FadeCrowns(CrownTargets, Player->PlayerCameraManager->GetCameraLocation(), DeltaSeconds);
 }
 
+namespace
+{
+// The placeholder mortar's paint (#812): dark olive, the engine shape material's Color.
+const FLinearColor TubePaint(0.035f, 0.04f, 0.028f);
+// Bones the carried tube is placed between (#812): the hips and the neck of the game skeleton (UE mannequin names, which
+// the run 15-b soldiers keep: pelvis and neck_01 found in the #812 capture); a skeleton without them carries it at fixed
+// heights. Which ones were found is logged once per tube.
+const FName CarryLowBones[] = {TEXT("pelvis"), TEXT("spine_01")};
+const FName CarryHighBones[] = {TEXT("neck_01"), TEXT("spine_05"), TEXT("spine_03"), TEXT("head")};
+
+// Puts a basic-shape cylinder (100 cm tall along Z, 100 cm across, pivot at its centre) between two world points.
+void PlaceRod(UStaticMeshComponent* C, const FVector& A, const FVector& B, float DiameterCm)
+{
+	const FVector Axis = B - A;
+	const double Length = Axis.Size();
+	if (Length < 1.0)
+	{
+		return;
+	}
+	C->SetWorldLocationAndRotation((A + B) * 0.5, FRotationMatrix::MakeFromZ(Axis / Length).Rotator());
+	C->SetWorldScale3D(FVector(DiameterCm / 100.f, DiameterCm / 100.f, Length / 100.0));
+}
+} // namespace
+
+void AContentionBattleView::MakeTubes()
+{
+	const simcore::World* Sim = Subsystem->GetSim();
+	const int32 Squads = static_cast<int32>(Sim->squads().size());
+	for (; TubeSquadsSeen < Squads; ++TubeSquadsSeen)
+	{
+		const uint32 Squad = static_cast<uint32>(TubeSquadsSeen);
+		const uint32 Tube = ContentionFireMission::TubeOf(*Sim, Squad);
+		// Infantry only: an indirect vehicle (a howitzer, a rocket launcher) has its gun in its model.
+		if (!ContentionFireMission::IsIndirectSquad(*Sim, Squad) || !Views.IsValidIndex(static_cast<int32>(Tube))
+			|| !Views[Tube].Body)
+		{
+			continue;
+		}
+		const uint32 Weapon = Sim->soldierWeapon(Tube);
+		const simcore::DataTables* Data = Subsystem->GetData();
+		FTubeView& T = Tubes.AddDefaulted_GetRef();
+		T.Squad = Squad;
+		T.Size = ContentionMortar::TubeSize(Weapon < Data->weapons.size() ? UTF8_TO_TCHAR(Data->weapons[Weapon].id.c_str()) : TEXT(""));
+		UMaterialInstanceDynamic* Paint = UMaterialInstanceDynamic::Create(ShapeMaterial, this);
+		Paint->SetVectorParameterValue(TEXT("Color"), TubePaint);
+		Loaded.Add(Paint);
+		auto Part = [&]() {
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetStaticMesh(Cylinder);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetMaterial(0, Paint);
+			C->SetupAttachment(RootComponent);
+			C->RegisterComponent();
+			return C;
+		};
+		T.Tube = Part();
+		T.Base = Part();
+		T.Legs[0] = Part();
+		T.Legs[1] = Part();
+	}
+}
+
+void AContentionBattleView::UpdateTubes(float Now)
+{
+	using namespace ContentionMortar;
+	const simcore::World* Sim = Subsystem->GetSim();
+	const simcore::DataTables* Data = Subsystem->GetData();
+	for (FSoldierView& V : Views)
+	{
+		V.bCrewWanted = false;
+	}
+	for (FTubeView& T : Tubes)
+	{
+		const simcore::Squad& S = Sim->squads()[T.Squad];
+		const uint32 Gunner = ContentionFireMission::TubeOf(*Sim, T.Squad);
+		T.Gunner = Gunner == simcore::kNoSoldier ? UINT32_MAX : Gunner;
+		if (T.Gunner == UINT32_MAX)
+		{
+			continue; // the whole team is dead: a tube on the ground stays there, a carried one is hidden by PlaceTubes
+		}
+		const uint32 Weapon = Sim->soldierWeapon(Gunner);
+		const simcore::HeWeaponRule* He = Sim->heRule(Weapon);
+		FTeamInput In;
+		In.bMoving = S.moving;
+		In.bMissionActive = S.missionActive;
+		In.bInside = S.garrisonState != simcore::GarrisonState::None || S.mountState != simcore::MountState::None
+			|| Sim->soldierAboard(Gunner).has_value();
+		In.HaltedSeconds = static_cast<float>(Sim->tick() - FMath::Min(Sim->tick(), S.setUpTick)) * simcore::kTickSeconds;
+		// A gunner whose weapon has no he rule (the tube's weapon gone with its men) never digs in on halting: the tube goes
+		// down only for a mission, which the sim will not give him, so it is carried (and picked up, crew and all, if down).
+		In.SetUpSeconds = He ? static_cast<float>(He->setupS) : TNumericLimits<float>::Max();
+		const ETubeState Was = T.State;
+		T.State = TubeState(In);
+		const simcore::Vec2 G = Sim->soldierPosition(Gunner);
+		if (T.State != Was)
+		{
+			UE_LOG(LogContention, Display, TEXT("Mortar team squad %u: tube %s by soldier %u at (%.1f, %.1f)"), T.Squad,
+				T.State == ETubeState::Deployed ? TEXT("down") : TEXT("picked up"), Gunner, static_cast<float>(G.x), static_cast<float>(G.y));
+		}
+		if (T.State == ETubeState::Deployed && Was != ETubeState::Deployed)
+		{
+			T.At = FVector2f(G.x, G.y); // the tube goes down where the gunner is: the sim launches from his position
+			if (!T.bHasDir) // no line of fire yet: the way he faces
+			{
+				const float Yaw = FMath::DegreesToRadians(Views[Gunner].Yaw);
+				T.Dir = FVector2f(FMath::Cos(Yaw), -FMath::Sin(Yaw));
+				T.bHasDir = true;
+			}
+		}
+		if (T.State != ETubeState::Deployed)
+		{
+			continue;
+		}
+		if (S.missionActive)
+		{
+			const FVector2f ToP(static_cast<float>(S.missionPoint.x) - T.At.X, static_cast<float>(S.missionPoint.y) - T.At.Y);
+			if (ToP.SizeSquared() > 1.f)
+			{
+				T.Dir = ToP.GetSafeNormal();
+				T.bHasDir = true;
+				const int32 Range = Weapon < Data->weapons.size() ? Data->weapons[Weapon].rangeM : 0;
+				T.Elevation = ElevationDeg(ToP.Size(), static_cast<float>(Range));
+			}
+		}
+		// The crew: the gunner, then the nearest other living man to the assistant's spot (not too far off).
+		uint32 Crew[CrewSlots] = {Gunner, simcore::kNoSoldier};
+		const FVector2f Spot1 = CrewSpotAt(1, T.At, T.Dir);
+		float Best = MaxCrewPullM * MaxCrewPullM;
+		for (const uint32 M : S.members)
+		{
+			if (M == Gunner || !Sim->soldierAlive(M) || !Views.IsValidIndex(static_cast<int32>(M)) || !Views[M].Body)
+			{
+				continue;
+			}
+			const simcore::Vec2 MP = Sim->soldierPosition(M);
+			const float D = FVector2f::DistSquared(FVector2f(MP.x, MP.y), Spot1);
+			if (D < Best)
+			{
+				Best = D;
+				Crew[1] = M;
+			}
+		}
+		for (int32 Slot = 0; Slot < CrewSlots; ++Slot)
+		{
+			if (Crew[Slot] == simcore::kNoSoldier)
+			{
+				continue;
+			}
+			FSoldierView& V = Views[Crew[Slot]];
+			V.bCrewWanted = true;
+			V.CrewAt = CrewSpotAt(Slot, T.At, T.Dir);
+			const float Turn = FMath::DegreesToRadians(CrewSpot(Slot).YawOffsetDeg);
+			const FVector2f Face(T.Dir.X * FMath::Cos(Turn) - T.Dir.Y * FMath::Sin(Turn), T.Dir.X * FMath::Sin(Turn) + T.Dir.Y * FMath::Cos(Turn));
+			V.CrewYaw = ContentionCoords::YawOf(Face.X, Face.Y);
+		}
+	}
+}
+
+void AContentionBattleView::PlaceTubes(float Now)
+{
+	using namespace ContentionMortar;
+	for (FTubeView& T : Tubes)
+	{
+		const FSoldierView* G = Views.IsValidIndex(static_cast<int32>(T.Gunner)) ? &Views[T.Gunner] : nullptr;
+		// Hidden: a carried tube with nobody to carry it, or whose carrier is not drawn (fog, aboard); a deployed one with a
+		// gunner the player cannot see (fog). A deployed tube whose team is dead stays where it is.
+		const bool bShown = T.State == ETubeState::Deployed ? (!G || G->bShown) : (G && G->bShown && G->Pose != EPose::Dead);
+		if (bShown != T.bShown)
+		{
+			T.bShown = bShown;
+			for (UStaticMeshComponent* C : {T.Tube, T.Base, T.Legs[0], T.Legs[1]})
+			{
+				C->SetVisibility(bShown);
+			}
+		}
+		if (!bShown || !G || !G->Body)
+		{
+			continue;
+		}
+		if (T.State == ETubeState::Carried)
+		{
+			// On his back, between hips and neck (so it follows him down when he goes prone or crawls), tilted across.
+			FName Found[2];
+			auto BoneAt = [&](TConstArrayView<FName> Names, float FallbackCm, FName& OutFound) {
+				for (const FName& Name : Names)
+				{
+					if (G->Body->GetBoneIndex(Name) != INDEX_NONE)
+					{
+						OutFound = Name;
+						return G->Body->GetBoneLocation(Name);
+					}
+				}
+				return G->Location + FVector(0.f, 0.f, FallbackCm);
+			};
+			const FVector Low = BoneAt(CarryLowBones, 95.f, Found[0]);
+			const FVector High = BoneAt(CarryHighBones, 150.f, Found[1]);
+			if (!T.bCarryLogged)
+			{
+				T.bCarryLogged = true;
+				UE_LOG(LogContention, Display, TEXT("Mortar team squad %u: tube carried between bones %s and %s"), T.Squad,
+					Found[0].IsNone() ? TEXT("(none: 95 cm up)") : *Found[0].ToString(),
+					Found[1].IsNone() ? TEXT("(none: 150 cm up)") : *Found[1].ToString());
+			}
+			const FVector Up = (High - Low).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+			const float YawRad = FMath::DegreesToRadians(G->Yaw);
+			const FVector Facing(FMath::Cos(YawRad), FMath::Sin(YawRad), 0.f);
+			const FVector Back = -(Facing - Up * FVector::DotProduct(Facing, Up)).GetSafeNormal(UE_SMALL_NUMBER, -Facing);
+			const FVector Side = FVector::CrossProduct(Up, Back);
+			const FVector Axis = (Up * 0.94f + Side * 0.34f).GetSafeNormal(); // about 20 degrees across the back
+			const FVector Mid = FMath::Lerp(Low, High, 0.5f) + Back * 18.f;
+			PlaceRod(T.Tube, Mid - Axis * (T.Size.LengthCm * 0.5f), Mid + Axis * (T.Size.LengthCm * 0.5f), T.Size.DiameterCm);
+			const FVector Plate = FMath::Lerp(Low, High, 0.3f) + Back * 24.f;
+			PlaceRod(T.Base, Plate - Back * 2.5f, Plate + Back * 2.5f, T.Size.BaseplateCm * 0.8f);
+			T.Legs[0]->SetVisibility(false);
+			T.Legs[1]->SetVisibility(false);
+			continue;
+		}
+		T.Legs[0]->SetVisibility(true);
+		T.Legs[1]->SetVisibility(true);
+		// Deployed: baseplate on the ground, tube from it along the line of fire at its elevation, bipod to the ground.
+		const FRecoil R = Recoil(T.LaunchedAt >= 0.f ? Now - T.LaunchedAt : -1.f);
+		const float Ground = GroundAt(T.At);
+		const FVector Plate = ContentionCoords::ToWorld(T.At, Ground - R.BaseCm);
+		const FVector PlateTop = Plate + FVector(0.f, 0.f, BaseplateThickCm);
+		PlaceRod(T.Base, Plate, PlateTop, T.Size.BaseplateCm);
+		const FVector Fire = ContentionCoords::ToWorld(T.Dir).GetSafeNormal2D();
+		const float E = FMath::DegreesToRadians(T.Elevation);
+		const FVector Axis = Fire * FMath::Cos(E) + FVector::UpVector * FMath::Sin(E);
+		const FVector Breech = PlateTop - Axis * R.TubeCm;
+		PlaceRod(T.Tube, Breech, Breech + Axis * T.Size.LengthCm, T.Size.DiameterCm);
+		// The bipod clamps on at about 60% of the tube and stands a little ahead of it, legs spread.
+		const FVector Clamp = Breech + Axis * (T.Size.LengthCm * BipodClampAlong);
+		const FVector Across = FVector::CrossProduct(FVector::UpVector, Fire);
+		const FVector2f FootMid = ContentionCoords::ToSim(Clamp) + T.Dir * BipodAheadM;
+		const float FootZ = GroundAt(FootMid);
+		for (int32 L = 0; L < 2; ++L)
+		{
+			const FVector Foot = ContentionCoords::ToWorld(FootMid, FootZ) + Across * (L == 0 ? BipodSpreadCm : -BipodSpreadCm);
+			PlaceRod(T.Legs[L], Foot, Clamp, BipodLegCm);
+		}
+	}
+}
+
 void AContentionBattleView::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -1598,6 +1915,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	}
 	const float Now = GetWorld()->GetTimeSeconds();
 	CreateViews();
+	MakeTubes();
 	if (!bVfxTried)
 	{
 		bVfxTried = true;
@@ -1642,11 +1960,13 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	GLookDevDrive.Reset();
 	GLookDevPose.Reset();
 	int32 Hidden = 0;
+	UpdateTubes(Now);
 	for (int32 I = 0; I < Views.Num(); ++I)
 	{
 		UpdateSoldier(I, Now, DeltaSeconds);
 		Hidden += Views[I].bShown ? 0 : 1;
 	}
+	PlaceTubes(Now);
 	MaxHidden = FMath::Max(MaxHidden, Hidden);
 	FadeCrowns(DeltaSeconds);
 	if (GSoldierTint != bSideTintOn) // Contention.SoldierTint
@@ -1696,6 +2016,13 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 			FrameCount, Wall, FrameCount / Wall, TracersDrawn, CoverHitsDrawn, TracersClipped,
 			ContentionFog::IsFogOn() ? TEXT("on") : TEXT("off"), MaxHidden, CaptureDir.IsEmpty() ? TEXT("") : TEXT(", frames in "),
 			*CaptureDir);
+		int32 Deployed = 0;
+		for (const FTubeView& T : Tubes)
+		{
+			Deployed += T.State == ContentionMortar::ETubeState::Deployed ? 1 : 0;
+		}
+		UE_LOG(LogContention, Display, TEXT("Mortar teams: %d tubes (%d deployed at the end), %d launches drawn with recoil"),
+			Tubes.Num(), Deployed, LaunchesDrawn);
 		UE_LOG(LogContention, Display, TEXT("%s"), *Vfx->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *Audio->Summary());
 		UE_LOG(LogContention, Display, TEXT("%s"), *DestructionFx->Summary());
