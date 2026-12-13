@@ -4,7 +4,7 @@ For each approach and flank route it prints the share of the path within 15 m of
 crossing, and the path length; then the wheeled and tracked route lengths of section 5.1. A design yardstick:
 nothing in the sim reads it.
 
-usage: python docs/research/44-map-cover-oracle.py [--data DATA_DIR]
+usage: python3 docs/research/44-map-cover-oracle.py [--data DATA_DIR]
   DATA_DIR defaults to the repository's data/ (needs numpy; reuses tools/data/map_checks.py's rasteriser).
 
 Rules (map01-cover.md section 2):
@@ -27,6 +27,10 @@ import numpy as np
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "tools", "data"))
+# tools/data/map_checks.py (the validator's reference rasteriser) on main, as used here:
+#   def line_cells(line: list[Point], half_width: int, n: int) -> set[Cell]:
+#   def polygon_cells(poly: list[Point], n: int) -> set[Cell]:
+#   def feature_cells(m: dict, terrain=None) -> list[tuple[dict, set[Cell]]]:
 import map_checks as mc  # noqa: E402
 
 CELL_M = 2
@@ -206,7 +210,8 @@ def measure(grid, cells, side, goal, threat):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=os.path.join(REPO, "data"))
-    grid = Grid(ap.parse_args().data)
+    args = ap.parse_args()
+    grid = Grid(args.data)
     foot = grid.mult["foot"]
     for name, (side, points, goal) in LANES.items():
         threat = goal or VILL

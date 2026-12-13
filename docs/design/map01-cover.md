@@ -364,7 +364,7 @@ passes on it. It does not travel with this spec because it moves literals that `
   the ridge point's cell (345, 360) from (250, 0); every dressing entrance is reachable on foot from road cell
   (255, 200).
 - **T-COVER-4 (balance):** T-AI-12 as written passes; the slice soak stays inside `slice.md`'s 40/60 bar.
-- **T-COVER-5 (the measure, design-side):** `python docs/research/44-map-cover-oracle.py` (§2) on the landed data prints the §4
+- **T-COVER-5 (the measure, design-side):** `python3 docs/research/44-map-cover-oracle.py` (§2) on the landed data prints the §4
   and §5.1 tables.
   This is the design lane's check, not a sim test.
 
@@ -390,4 +390,5 @@ needs the next covered stop within reach; this map puts one within 60 m on every
 kind of cover the Defilade reference shows soldiers using. The rule that would make the AI *choose* the covered
 route over the cheapest one (a path cost for uncovered cells) is #820's or a later AI issue's, not this map's;
 §2's "covered route" variant of the oracle (exposed cells cost ×3) already finds routes 77-100 % covered on every
-approach of the new map.
+approach of the new map (oracle output on the data branch: ADC west 85.8, centre-west 100, centre-east 100,
+east 96.4; EDP west 96.7, centre-west 93.2, centre-east 93.3, east 76.6 %; the four flanks 86.2-100 %).
