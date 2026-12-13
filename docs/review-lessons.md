@@ -173,3 +173,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 53. A stop script ends only the process it started (recorded id and start time) and releases only its own lock; no `Stop-Process` by name. A readiness loop is bounded by a clock and by a per-call timeout, and reads an exit code, not a name in the output (#759).
 54. A refused replacement must not leave a refused copy in the session either: check an import in a scratch location and import over the real asset only after it passes; engine "reload" calls may open dialogs headless (#759).
 55. Cleanup of a temporary asset runs in a `finally` that cannot raise; a loaded asset is checked for type before it is bound or used (`load_asset` may return None or the wrong class) (#759).
+56. A new tree asset in `data/maps/*/map.json` has a `Draws[]` entry in `ContentionDressing.cpp` (a test enforces it); after a map-data change, grep Unreal tests for hard-coded map coordinates (#765).
+57. A comment that names a test or case quotes its exact title (grep it); a test renamed in the same PR is re-checked in every comment that cites it (#768).
+58. Division by a data value: grep added lines for `/ row.` and `/ form.`; a zero is rejected by the schema or guarded in the code. A PR that relaxes an existing test threshold states in its body what regression the old threshold caught (#772).
+59. A PR that widens a redraw or rebuild condition states its frame-time cost in the body; an importer that adds sockets or metadata reads them back after the save (#773).
+60. Unreal code that loads data files: grep for `ProjectDir()` and give an override or a documented location; a config struct that stores a pointer to a local says in a comment that the local must outlive the struct (#778).
