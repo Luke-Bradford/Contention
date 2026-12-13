@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "simcore/commander.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 #include "simcore/world.h"
@@ -363,5 +364,17 @@ inline void applyFixtureBuildingRules(DataTables& d) {
     d.combat->garrison.m2PerSoldier = 40;
     d.combat->buildingDamage.pointsPerCellFloor = 1;
 }
+
+// Test-only access to a Commander's memo (friend in commander.h): sets one field of one squad's memo, so a
+// snapshot test can show that field is in the hash without knowing where the snapshot puts its bytes (#486).
+struct CommanderTestAccess {
+    static void setBreachSent(Commander& c, std::uint32_t squad, bool v) { c.memo_[squad].breachSent = v; }
+    static void setSentCharges(Commander& c, std::uint32_t squad, std::uint32_t v) {
+        c.memo_[squad].sentCharges = v;
+    }
+    static void setNoBreachUntil(Commander& c, std::uint32_t squad, Tick v) {
+        c.memo_[squad].noBreachUntil = v;
+    }
+};
 
 } // namespace simcore

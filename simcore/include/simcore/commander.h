@@ -182,6 +182,7 @@ class Commander {
     static std::optional<Commander> load(SnapshotReader& in, const AiLevel& level);
 
   private:
+    friend struct CommanderTestAccess; // tests only (test_helpers.h): set one memo field
     using Kind = AiSquadKind;
 
     // Per squad of P (indexed by squad index; entries of other players' squads stay default and unhashed).
