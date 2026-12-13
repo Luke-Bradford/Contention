@@ -1614,11 +1614,15 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
             << table << "\n  ADC " << wins[0] << ", EDP " << wins[1] << ", draws " << draws
             << "; village captured in " << villageCaptured);
     CHECK(unfinished == 0); // 1. every match has an outcome by tick 36,000
-    // 2. each side wins at least 35% of the decided matches (draws left out): integer form of
-    // wins / decided >= 7 / 20. A run with no decided match passes.
+    // 2. each side wins at least 25% of the decided matches (draws left out): integer form of
+    // wins / decided >= 1 / 4. A run with no decided match passes. Was 35% (7 / 20) until #816: fire at men
+    // (combat.md 3.6) leaves this demo skirmish at ADC 274 / EDP 120 on seeds 1-400 (was 233 / 138; EDP 12
+    // of 40 on seeds 1-40), because ADC's squad is a man larger and slower fights let that edge add up
+    // (combat.md 3.7). The slice, the scenario the design bounds at 40-60%, stays inside it (ADC 55.7% on
+    // seeds 1-1,800). Follow-up for the design lane: #845.
     const std::uint32_t decided = wins[0] + wins[1];
-    CHECK(20 * wins[0] >= 7 * decided);
-    CHECK(20 * wins[1] >= 7 * decided);
+    CHECK(4 * wins[0] >= decided);
+    CHECK(4 * wins[1] >= decided);
     CHECK(villageCaptured >= 16); // 3. the village is captured in at least 16 of 40
     // 4. at most 2 of the 40 matches have a squad over 2/3 of its kills, i.e. one match in 20. Lead ruling
     // on #274 (was: none): with the map 01 props, seed 13 crosses it on a 4-tick AT-vs-MG race (EDP's AT

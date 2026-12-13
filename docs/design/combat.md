@@ -627,6 +627,36 @@ deaths come mostly from mortars, vehicles and close fights (`slice.md` §9.6: ea
 which the fixture measures. The ADC lean (+6.2 points) is probably the close-fight edge above (not isolated); the slice stays inside
 its bound on every set. #816 re-measures on the real build.
 
+**Re-measured on the real build (#816, main `8ae0a50` plus the PR).** `simcli --data data --firefight R,A,B
+--seeds N` is the 3.6.5 fixture (it is `runFirefight`, which T-MAN-5 also runs). Medians in seconds; "A lost"
+is the seeds in which side A broke or died first; "broken / wiped" is how the fights ended (the rest never ended
+within 400 s):
+
+| Fixture | Seeds 1-40: median, A lost | Seeds 1-100: median, A lost | Seeds 1-100: broken / wiped | Prototype (above), seeds 1-100 |
+| --- | --- | --- | --- | --- |
+| 300 m, light v light | **154.0 s**, 18 | 147.5 s, 47 | 75 / 23 | 148.4 s, 47; 75 / 23 |
+| 200 m, light v light | 47.1 s, 11 | 50.0 s, 28 | 52 / 48 | 50.0 s, 28; 52 / 48 |
+| 100 m, light v light | **17.0 s**, 5 | 17.4 s, 26 | 17 / 83 | 17.7 s, 26; 17 / 83 |
+| 300 m, open (A) v light | **66.0 s** (0.43 x), **34** | 66.0 s, 84 | 69 / 31 | 66.0 s, 84; 69 / 31 |
+| 300 m, open v open | 64.0 s, 12 | 59.5 s, 32 | 71 / 29 | 60.0 s, 32; 71 / 29 |
+| 100 m, open v open | 7.0 s, 8 | 7.0 s, 16 | 11 / 89 | 7.0 s, 16; 11 / 89 |
+| 100 m, open (A) v light | 13.0 s, 28 | 12.4 s, 75 | 28 / 72 | 12.6 s, 75; 28 / 72 |
+
+T-MAN-5's targets (seeds 1-40): 154.0 s (at least 120), 17.0 s (at most 40), 66.0 s = 0.43 x the first (at most
+0.6 x), side A lost 34 of 40 (at least 28). The real build reproduces the prototype's 1-100 medians to within
+1 s (and 154.0 s against 157.2 s on seeds 1-40).
+
+**Slice, AI v AI, seeds 1-1,800 on the real build** (same command as above; ADC's share of decided matches):
+
+| 1-600 | 601-1,200 | 1,201-1,800 | Pool | Draws |
+| --- | --- | --- | --- | --- |
+| 322 / 277, 53.8 % | 334 / 266, 55.7 % | 346 / 254, 57.7 % | 1,002 / 797, **55.7 %** | 1 |
+
+Inside 40-60 % on every set. (The prototype's pool was 54.9 %; the real build is main `8ae0a50`, which has
+moved since `f382574`.) The map 01 *demo* AI v AI is not the slice: ADC 274 / EDP 120 on seeds 1-400
+(69.5 %; before #816 233 / 138, 62.8 %), which took T-AI-12's 35 % floor (EDP 12 of 40) to 25 %;
+follow-up #845.
+
 ---
 
 ## 4. Suppression (built, #85)

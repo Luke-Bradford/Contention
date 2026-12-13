@@ -111,6 +111,22 @@ bool within(double actual, double expected, double tol) {
     return actual >= expected - tol && actual <= expected + tol;
 }
 
+// combat.md 3.6.2: the hit chance at a still man `distM` metres away from a weapon of the kind with `halfM`,
+// before cover and opacity: base / (1 + (d / half)^2) x posture.stationary. The factors are read from the
+// loaded man_target block, so a data change moves these expectations with the rules.
+double atStillMan(double base, double distM, WeaponKind kind) {
+    const ManTargetRules& m = tables().combat->manTarget;
+    const double half = m.halfM[static_cast<std::size_t>(kind)];
+    const double r = distM / half;
+    return base / (1.0 + r * r) * m.stationary;
+}
+double heavyHit() {
+    return tables().combat->cover[std::size_t(CoverClass::Heavy)].hitMult;
+}
+double lightHit() {
+    return tables().combat->cover[std::size_t(CoverClass::Light)].hitMult;
+}
+
 GameplayGrid gridWith(std::uint32_t featureX, Feature f) {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
@@ -124,7 +140,9 @@ TEST_CASE("cover: T-COV-2 a wall halves the hits that land and stops every rifle
     const auto g = gridWith(51, Feature::Wall);
     const Tally t = shootAt(g, Rifleman, Dummy, 52, 20000);
     const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0; // 0.3473
-    CHECK(within(t.hitRate(), base * 0.6, 0.01));
+    // T-MAN-4 (combat.md 3.6.6): 0.3473 x 0.99929 (range, half_m 150) x 0.6 (still) x 0.4 (heavy) = 0.0833.
+    CHECK(within(t.hitRate(), atStillMan(base, 4, WeaponKind::SmallArms) * heavyHit(), 0.01));
+    CHECK(within(t.hitRate(), 0.0833, 0.01)); // the same number, from the design's literals
     CHECK(within(double(t.coverHits) / (t.hits + t.coverHits), 0.5, 0.02));
     CHECK(t.damage == doctest::Approx(t.hits)); // 1 damage per Hit; no CoverHit does damage
 }
@@ -134,13 +152,14 @@ TEST_CASE("cover: T-COV-2 a wall halves the hits that land and stops every rifle
 TEST_CASE("cover: T-PROP-4 a parked car stops rounds like a wall, bales only hide") {
     const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0; // 0.3473
     const Tally car = shootAt(gridWith(51, Feature::Vehicle), Rifleman, Dummy, 52, 20000);
-    CHECK(within(car.hitRate(), base * 0.6, 0.01)); // 0.208
+    CHECK(within(car.hitRate(), atStillMan(base, 4, WeaponKind::SmallArms) * heavyHit(), 0.01)); // 0.0833
     CHECK(within(double(car.coverHits) / (car.hits + car.coverHits), 0.5, 0.02));
     CHECK(car.damage == doctest::Approx(car.hits));
 
     const Tally bales = shootAt(gridWith(51, Feature::Bales), Rifleman, Dummy, 52, 20000);
     CHECK(bales.coverHits == 0);
-    CHECK(within(bales.throughRate(), base * 0.7, 0.01)); // 0.243
+    CHECK(
+        within(bales.throughRate(), atStillMan(base, 4, WeaponKind::SmallArms) * lightHit(), 0.01)); // 0.0833
 }
 
 TEST_CASE("cover: T-COV-3 a round with pen above block_pen goes through the wall") {
@@ -148,7 +167,9 @@ TEST_CASE("cover: T-COV-3 a round with pen above block_pen goes through the wall
     const Tally t = shootAt(g, Gunner, Dummy, 52, 20000);
     const double base = 0.22 + (0.06 - 0.22) * 4.0 / 1500.0; // 0.2196
     CHECK(t.coverHits == 0);
-    CHECK(within(t.throughRate(), base * 0.6, 0.01));
+    // T-MAN-4: 0.2196 x 0.9996 (range, mg half_m 200) x 0.6 x 0.4 = 0.0527.
+    CHECK(within(t.throughRate(), atStillMan(base, 4, WeaponKind::MachineGun) * heavyHit(), 0.01));
+    CHECK(within(t.throughRate(), 0.0527, 0.01));
     CHECK(t.damage == doctest::Approx(t.hits));
 }
 
@@ -157,7 +178,7 @@ TEST_CASE("cover: soft cover lowers the hit chance but stops nothing") {
     const Tally t = shootAt(g, Rifleman, Dummy, 52, 20000);
     const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0;
     CHECK(t.coverHits == 0);
-    CHECK(within(t.throughRate(), base * 0.7, 0.01));
+    CHECK(within(t.throughRate(), atStillMan(base, 4, WeaponKind::SmallArms) * lightHit(), 0.01));
 }
 
 TEST_CASE("cover: the wall counts only on the shooter's side, and only for classes that use cover") {
@@ -166,12 +187,12 @@ TEST_CASE("cover: the wall counts only on the shooter's side, and only for class
     const auto behind = gridWith(49, Feature::Wall);
     const Tally t = shootAt(behind, Rifleman, Dummy, 52, 10000);
     CHECK(t.coverHits == 0);
-    CHECK(within(t.throughRate(), base, 0.015));
+    CHECK(within(t.throughRate(), atStillMan(base, 4, WeaponKind::SmallArms), 0.015)); // a man: 0.2081
     // A tank behind the same wall as T-COV-2 gets no cover from it.
     const auto front = gridWith(51, Feature::Wall);
     const Tally tank = shootAt(front, Rifleman, SoftTank, 52, 10000);
     CHECK(tank.coverHits == 0);
-    CHECK(within(tank.throughRate(), base, 0.015));
+    CHECK(within(tank.throughRate(), base, 0.015)); // not a man: no range or posture factor (T-MAN-3)
 }
 
 TEST_CASE("cover: opacity along the ray scales the hit chance") {
@@ -183,7 +204,7 @@ TEST_CASE("cover: opacity along the ray scales the hit chance") {
     const Tally t = shootAt(*g, Rifleman, Dummy, 80, 20000);
     const double base = 0.35 + (0.08 - 0.35) * 60.0 / 400.0;
     CHECK(t.coverHits == 0);
-    CHECK(within(t.throughRate(), base * 0.6, 0.01));
+    CHECK(within(t.throughRate(), atStillMan(base, 60, WeaponKind::SmallArms) * 0.6, 0.01));
 }
 
 TEST_CASE("cover: map 01's walls give heavy cover from the loaded feature layer") {

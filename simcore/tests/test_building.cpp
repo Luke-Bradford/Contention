@@ -334,10 +334,13 @@ TEST_CASE("buildings: the garrison block loads with the designed numbers, range-
              {"\"reslot_s\": 5.0", "\"reslot_s\": 6.0"},
              {"\"reslot_hold_s\": 2.0", "\"reslot_hold_s\": 3.0"},
              {"\"elevated_spot_mult\": 1.2", "\"elevated_spot_mult\": 1.3"},
-             {"\"hit_mult\": 0.4", "\"hit_mult\": 0.5"},
+             // The garrison row's own numbers (data/combat_rules.json garrison.cover): hit_mult 0.4 and
+             // supp_mult 0.4 are also the heavy cover row's since #816, so each anchors on the garrison's
+             // neighbouring value (block_chance 0.6).
+             {"\"hit_mult\": 0.4, \"block_chance\": 0.6", "\"hit_mult\": 0.5, \"block_chance\": 0.6"},
              {"\"block_chance\": 0.6", "\"block_chance\": 0.7"},
-             {"\"block_pen\": 2, \"supp_mult\": 0.4", "\"block_pen\": 3, \"supp_mult\": 0.4"},
-             {"\"supp_mult\": 0.4", "\"supp_mult\": 0.3"},
+             {"\"block_chance\": 0.6, \"block_pen\": 2", "\"block_chance\": 0.6, \"block_pen\": 3"},
+             {"\"supp_mult\": 0.4, \"recovery_mult\": 2.5", "\"supp_mult\": 0.3, \"recovery_mult\": 2.5"},
              {"\"recovery_mult\": 2.5", "\"recovery_mult\": 3.0"},
              {"\"inside\": 0.6", "\"inside\": 0.7"},
              {"\"outside\": 0.15", "\"outside\": 0.2"}}) {

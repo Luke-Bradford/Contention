@@ -1193,6 +1193,57 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
         c.postureStationary = r.number(*po, "stationary", "posture");
         c.posturePinned = r.number(*po, "pinned", "posture");
     }
+    // man_target (#816, combat.md 3.6). Optional: absent = no factors. The schema's shape and ranges are
+    // checked here too: the World divides by half_m and multiplies by the posture numbers.
+    if (const JsonValue* mt = doc->find("man_target")) {
+        ManTargetRules& m = c.manTarget;
+        constexpr std::string_view p = "man_target";
+        if (mt->kind != JsonValue::Kind::Object) {
+            r.fail(p, "must be an object");
+        } else {
+            m.enabled = true;
+            for (const auto& member : mt->members)
+                if (member.first != "half_m" && member.first != "posture")
+                    r.fail(p, "unknown key '" + member.first + "'");
+            if (const JsonValue* hm = r.object(*mt, "half_m", p)) {
+                static constexpr std::pair<std::string_view, WeaponKind> kKinds[] = {
+                    {"small_arms", WeaponKind::SmallArms},
+                    {"mg", WeaponKind::MachineGun},
+                    {"cannon", WeaponKind::Cannon},
+                    {"atgm", WeaponKind::Atgm}};
+                if (hm->members.empty()) r.fail("man_target.half_m", "must list at least one weapon kind");
+                for (const auto& member : hm->members) {
+                    bool known = false;
+                    for (const auto& [name, kind] : kKinds) {
+                        if (name != member.first) continue;
+                        known = true;
+                        const Scalar v = r.number(*hm, name, "man_target.half_m");
+                        // Written as !(inside) so that a NaN fails too.
+                        if (!(v > 0 && v <= 100000))
+                            r.fail("man_target.half_m." + std::string(name),
+                                   "must be above 0 and at most 100000");
+                        else
+                            m.halfM[static_cast<std::size_t>(kind)] = v;
+                    }
+                    if (!known) r.fail("man_target.half_m", "unknown weapon kind '" + member.first + "'");
+                }
+            }
+            if (const JsonValue* po = r.object(*mt, "posture", p)) {
+                for (const auto& member : po->members)
+                    if (member.first != "moving" && member.first != "stationary" && member.first != "pinned")
+                        r.fail("man_target.posture", "unknown key '" + member.first + "'");
+                const auto factor = [&](const char* key) {
+                    const Scalar v = r.number(*po, key, "man_target.posture");
+                    if (!(v > 0 && v <= 1))
+                        r.fail(std::string("man_target.posture.") + key, "must be above 0 and at most 1");
+                    return v;
+                };
+                m.moving = factor("moving");
+                m.stationary = factor("stationary");
+                m.pinned = factor("pinned");
+            }
+        }
+    }
     r.table(*doc, "cover", kCoverClasses, [&](const JsonValue& row, const std::string& path, CoverClass cls) {
         CoverEffect& e = c.cover[static_cast<std::size_t>(cls)];
         e.hitMult = r.number(row, "hit_mult", path);
@@ -2567,6 +2618,14 @@ std::uint64_t DataTables::contentHash() const {
         for (Scalar v : {tr.rampOffsetM, tr.boardRadiusM, tr.rampMaxSpeedMps, tr.rampS, tr.intervalS,
                          vd.bailSurviveKnockedOut, vd.bailSurviveBrewedUp})
             h.add(v);
+        // #816 (combat.md 3.6): the World reads man_target. Nothing at all for tables without it, so they
+        // hash exactly as they did before the block existed.
+        if (const ManTargetRules& m = c.manTarget; m.enabled) {
+            for (Scalar v : m.halfM)
+                h.add(v);
+            for (Scalar v : {m.moving, m.stationary, m.pinned})
+                h.add(v);
+        }
         // #423 (combat.md 2.8 T-OPT-5): the optics entries, and nothing at all when no unit is listed, so
         // tables without entries hash exactly as they did before the block existed.
         if (!c.optics.units.empty()) {

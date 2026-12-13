@@ -1,8 +1,10 @@
 #include "simcore/scenario.h"
 
+#include <algorithm>
 #include <iterator>
 #include <vector>
 
+#include "simcore/grid.h"
 #include "simcore/rng.h"
 
 namespace simcore {
@@ -122,6 +124,79 @@ bool submitMortarDuel(World& world, const DataTables& data) {
         fire.target = kForces[target].at;
         world.submit(fire);
     }
+    return true;
+}
+
+bool runFirefight(const DataTables& data, std::uint32_t rangeM, FirefightCover coverA, FirefightCover coverB,
+                  std::uint64_t seed, FirefightResult& out, Tick maxTicks) {
+    const auto unitA = data.unitIndex("adc_rifle_squad"), unitB = data.unitIndex("edp_rifle_squad");
+    if (!data.combat || !unitA || !unitB) return false;
+    auto grid = GameplayGrid::create(512, 512);
+    if (!grid) return false;
+    const Scalar ax = 150, ay = 512, bx = Scalar(150 + rangeM), by = 512;
+    const auto patch = [&](Scalar cx, Scalar cy, FirefightCover cover) {
+        if (cover == FirefightCover::Open) return;
+        const std::int32_t x0 = std::int32_t(cx / 2) - 15, x1 = std::int32_t(cx / 2) + 15;
+        const std::int32_t y0 = std::int32_t(cy / 2) - 20, y1 = std::int32_t(cy / 2) + 20;
+        for (std::int32_t x = std::max(x0, 0); x <= std::min(x1, 511); ++x)
+            for (std::int32_t y = y0; y <= y1; ++y)
+                grid->setTerrain(std::uint32_t(x), std::uint32_t(y), TerrainClass::Urban);
+    };
+    patch(ax, ay, coverA);
+    patch(bx, by, coverB);
+    grid->rebuildCosts(data.terrain);
+
+    World w({.seed = seed, .data = &data, .grid = &*grid});
+    Command spawn;
+    spawn.type = CommandType::SpawnSquad;
+    spawn.player = 0;
+    spawn.target = {ax, ay};
+    spawn.unitType = *unitA;
+    spawn.heading = {1, 0};
+    w.submit(spawn);
+    spawn.player = 1;
+    spawn.target = {bx - 3, by};
+    spawn.unitType = *unitB;
+    spawn.heading = {-1, 0};
+    w.submit(spawn);
+    Command move;
+    move.tick = 2;
+    move.player = 1;
+    move.type = CommandType::Move;
+    move.squad = 1;
+    move.target = {bx, by};
+    w.submit(move);
+
+    const auto alive = [&](std::uint32_t squad) {
+        std::uint32_t n = 0;
+        for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+            n += w.soldierSquad(i) == squad && w.soldierAlive(i);
+        return n;
+    };
+    FirefightResult r;
+    for (Tick k = 0; k < maxTicks && r.end == FirefightEnd::None; ++k) {
+        w.step();
+        for (const CombatEvent& e : w.events()) {
+            if (e.type == CombatEventType::Shot && r.firstShotTick < 0) r.firstShotTick = w.tick();
+            if (e.type == CombatEventType::SquadBroken && r.end == FirefightEnd::None) {
+                r.end = FirefightEnd::Broken;
+                r.endSquad = e.squad;
+            }
+        }
+        if (r.end == FirefightEnd::None && w.tick() > 0)
+            for (std::uint32_t s = 0; s < 2; ++s)
+                if (alive(s) == 0 && w.squads().size() > s) {
+                    r.end = FirefightEnd::Wiped;
+                    r.endSquad = s;
+                    break;
+                }
+        if (r.end != FirefightEnd::None) r.endTick = w.tick();
+    }
+    r.alive[0] = alive(0);
+    r.alive[1] = alive(1);
+    if (r.end != FirefightEnd::None && r.firstShotTick >= 0)
+        r.durationS = double(r.endTick - r.firstShotTick) / double(kTicksPerSecond);
+    out = r;
     return true;
 }
 
