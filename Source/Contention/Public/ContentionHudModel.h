@@ -9,6 +9,8 @@
 // can check them (ContentionHudModelTests.cpp, T-HUD-1..4). Everything here is presentation: it reads values the sim
 // already decided and never feeds anything back (CLAUDE.md rule 3). Pixels are reference pixels (1600 x 900) unless
 // stated.
+class UContentionOrderSettings;
+
 namespace ContentionHud
 {
 // The selection green (#94): selection rings, drag box, selected outlines, normal-pace move lines (hud.md 1).
@@ -384,4 +386,44 @@ struct FBanner
 };
 // Unset while the match is running. A win is Victory if LocalPlayer is the winner, else Defeat.
 CONTENTION_API TOptional<FBanner> BannerFor(const simcore::MatchOutcome& Outcome, uint32 LocalPlayer);
+// --- Panel and order bar layout (hud.md 5.4, #178) ---------------------------------------------------------------
+
+// Width of a text run in the same unit as the layout around it, at a text height of PxRef reference pixels.
+using FTextWidth = TFunctionRef<float(const FString& Text, float PxRef)>;
+
+// Top-left of small card Index of Count, in reference pixels: rows of PerRow, filled left to right, first row on
+// top; the bottom row sits on the bottom margin and extra rows grow upward (hud.md 5.4).
+CONTENTION_API FVector2D SmallCardTopLeft(int32 Index, int32 Count, int32 PerRow, FVector2D Card, float Gap, float Margin,
+	float ScreenHeight);
+
+// Text that fits MaxWidth: the whole text, else the longest prefix followed by "…" that fits (empty if not even "…"
+// does). Trailing spaces before the "…" are dropped. Used for the tail of a summary line: counts are cut, not the name.
+CONTENTION_API FString CutWithEllipsis(const FString& Text, float PxRef, float MaxWidth, FTextWidth Width);
+
+// Label-to-key gap inside an order button, reference px: the HUD and T-HUD-11 both use it.
+inline constexpr float OrderKeyGapPixels = 6.f;
+
+struct FOrderBarMetrics
+{
+	float ButtonHeight = 0.f;
+	float Padding = 0.f;  // either side of a label
+	float Gap = 0.f;      // between buttons and between the rows
+	float KeyGap = 0.f;   // label to key
+	float LabelPx = 0.f;
+	float KeyPx = 0.f;
+	float Margin = 0.f;   // bottom screen margin
+};
+struct FOrderButtonRect
+{
+	EOrderButton Button = EOrderButton::Count;
+	FBox2D Rect = FBox2D(ForceInit);
+};
+// The key shown in a button's corner: its first bound key; empty for Fast (a double click) and the orders still to come (#123).
+CONTENTION_API FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Button);
+// Both rows of the bar, each centred on ScreenWidth, row 0 on top, bottom row on the margin. KeyText gives the key shown
+// in a button's corner (empty for none). Every width is the label and key text plus padding, so a row's width is its
+// last Rect.Max.X minus its first Rect.Min.X.
+CONTENTION_API TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics,
+	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText);
+
 } // namespace ContentionHud

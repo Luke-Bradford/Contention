@@ -2,6 +2,9 @@
 #include "ContentionHudModel.h"
 #include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "simcore/map.h"
@@ -730,6 +733,128 @@ bool FContentionHudStrategicTest::RunTest(const FString&)
 		Total += G.Num();
 	}
 	TestEqual(TEXT("every symbol in one group"), Total, Items.Num());
+	return true;
+}
+
+namespace
+{
+// Text width in reference px as the HUD measures it: UCanvas::TextSize on the small font scaled to the text height
+// (AContentionHUD::TextSizePx), at scale 1.
+float RefTextWidth(const FString& Text, float PxRef)
+{
+	UFont* Font = GEngine->GetSmallFont();
+	UCanvas* Canvas = NewObject<UCanvas>(GetTransientPackage());
+	const float TextScale = PxRef / FMath::Max(1.f, Font->GetMaxCharHeight());
+	float W = 0.f;
+	float H = 0.f;
+	Canvas->TextSize(Font, Text, W, H, TextScale, TextScale);
+	return W;
+}
+
+TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth)
+{
+	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
+	FOrderBarMetrics M;
+	M.ButtonHeight = S.ButtonHeightPixels;
+	M.Padding = S.ButtonPaddingPixels;
+	M.Gap = S.ButtonGapPixels;
+	M.KeyGap = OrderKeyGapPixels;
+	M.LabelPx = S.TextPixels;
+	M.KeyPx = S.TextPixels * 0.85f;
+	M.Margin = S.MarginPixels;
+	return LayoutOrderBar(ScreenWidth, S.ReferenceHeightPixels, M, RefTextWidth,
+		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); });
+}
+} // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudPanelLayoutTest, "Contention.Hud.PanelLayout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudPanelLayoutTest::RunTest(const FString&)
+{
+	// T-HUD-11 (hud.md 5.4, #178), with the shipped ini values.
+	const UContentionHudSettings* S = GetDefault<UContentionHudSettings>();
+	FString Why = S->Validate();
+	if (!TestTrue(TEXT("shipped HUD settings validate"), Why.IsEmpty()))
+	{
+		return false;
+	}
+	const auto CardAt = [S](int32 I, int32 N) {
+		return SmallCardTopLeft(I, N, S->SmallCardsPerRow, S->SmallCardPixels, S->SmallCardGapPixels, S->MarginPixels,
+			S->ReferenceHeightPixels);
+	};
+	const FVector2D Five[] = {{16, 752}, {116, 752}, {216, 752}, {316, 752}, {16, 820}};
+	for (int32 I = 0; I < 5; ++I)
+	{
+		TestEqual(*FString::Printf(TEXT("5 cards: card %d x"), I), CardAt(I, 5).X, Five[I].X);
+		TestEqual(*FString::Printf(TEXT("5 cards: card %d y"), I), CardAt(I, 5).Y, Five[I].Y);
+	}
+	for (int32 I = 0; I < 4; ++I)
+	{
+		TestEqual(*FString::Printf(TEXT("4 cards: card %d is on row y = 820"), I), CardAt(I, 4).Y, 820.0);
+	}
+	for (int32 I = 0; I < 8; ++I)
+	{
+		TestEqual(*FString::Printf(TEXT("8 cards: card %d row"), I), CardAt(I, 8).Y, I < 4 ? 752.0 : 820.0);
+	}
+
+	// Panel right edge: the last card of a full row.
+	const double PanelRight = CardAt(3, 8).X + S->SmallCardPixels.X;
+	TestEqual(TEXT("panel right edge"), PanelRight, 412.0);
+
+	// Order bar: each row at most 560 px wide, and 16 px right of the panel at 1,440 x 900 (16:10), 1,600 x 900 and
+	// 1,920 x 1,080 (everything x 1.2: the layout runs in reference px, so the screen width is 1,920 / 1.2).
+	constexpr float BudgetPixels = 560.f;
+	const float Widths[] = {1440.f, 1600.f, 1920.f / 1.2f};
+	for (float W : Widths)
+	{
+		const TArray<FOrderButtonRect> Bar = ShippedOrderBar(*S, W);
+		TestEqual(TEXT("every button is placed"), Bar.Num(), static_cast<int32>(EOrderButton::Count));
+		for (int32 Row = 0; Row < 2; ++Row)
+		{
+			FBox2D RowBox(ForceInit);
+			for (const FOrderButtonRect& B : Bar)
+			{
+				if (ButtonRow(B.Button) == Row)
+				{
+					RowBox += B.Rect;
+				}
+			}
+			const double RowWidth = RowBox.Max.X - RowBox.Min.X;
+			AddInfo(FString::Printf(TEXT("screen %.0f: row %d is %.1f px wide, left edge %.1f"), W, Row, RowWidth, RowBox.Min.X));
+			TestTrue(*FString::Printf(TEXT("screen %.0f: row %d is %.1f px, at most %.0f"), W, Row, RowWidth, BudgetPixels),
+				RowWidth <= BudgetPixels);
+			TestTrue(*FString::Printf(TEXT("screen %.0f: row %d starts at %.1f, at least 16 px right of the panel (%.0f)"), W,
+						 Row, RowBox.Min.X, PanelRight),
+				RowBox.Min.X >= PanelRight + 16.0);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionHudSummaryCutTest, "Contention.Hud.SummaryCut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionHudSummaryCutTest::RunTest(const FString&)
+{
+	// hud.md 5.4: text longer than the room ends in an ellipsis and fits; text that fits is untouched.
+	const auto Width = [](const FString& T, float) { return static_cast<float>(T.Len()) * 10.f; }; // 10 px a character
+	TestEqual(TEXT("fits"), CutWithEllipsis(TEXT("9/9  1 pinned"), 12.f, 130.f, Width), FString(TEXT("9/9  1 pinned")));
+	const FString Cut = CutWithEllipsis(TEXT("9/9  1 pinned"), 12.f, 100.f, Width);
+	TestEqual(TEXT("cut from the right, ellipsis last"), Cut, FString(TEXT("9/9  1 pi\u2026")));
+	TestTrue(TEXT("the cut fits"), Width(Cut, 12.f) <= 100.f);
+	TestEqual(TEXT("a space before the cut is dropped"), CutWithEllipsis(TEXT("ab cd"), 12.f, 30.f, Width), FString(TEXT("ab\u2026")));
+	TestTrue(TEXT("no room for even the ellipsis: empty"), CutWithEllipsis(TEXT("abc"), 12.f, 5.f, Width).IsEmpty());
+
+	// The shipped summary panel is 396 px (hud.md 5.4), and the widest line the roster can make (a long type name and
+	// three states) is cut inside it.
+	const UContentionHudSettings* S = GetDefault<UContentionHudSettings>();
+	TestEqual(TEXT("summary panel width"), S->SummaryMaxWidthPixels, 396.f);
+	const FString Long = TEXT("12/12  4 suppressed · 4 pinned · 4 broken · 4 suppressed · 4 pinned · 4 broken");
+	const float Room = S->SummaryMaxWidthPixels - 2.f * 6.f - S->SummaryLinePixels * 0.8f - 120.f;
+	const FString Fit = CutWithEllipsis(Long, S->TextPixels, Room, RefTextWidth);
+	TestTrue(TEXT("long counts are cut to the room"), RefTextWidth(Fit, S->TextPixels) <= Room);
+	TestTrue(TEXT("and end in an ellipsis"), Fit.EndsWith(TEXT("\u2026")));
 	return true;
 }
 

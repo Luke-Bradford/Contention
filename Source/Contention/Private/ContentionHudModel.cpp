@@ -1,4 +1,6 @@
 #include "ContentionHudModel.h"
+#include "ContentionOrderSettings.h"
+#include "InputCoreTypes.h"
 
 namespace ContentionHud
 {
@@ -755,5 +757,79 @@ TOptional<FBanner> BannerFor(const simcore::MatchOutcome& Outcome, uint32 LocalP
 		return FBanner{EBannerResult::Victory, TEXT("Victory"), Pick(TEXT("Enemy destroyed"), TEXT("Held more ground"))};
 	}
 	return FBanner{EBannerResult::Defeat, TEXT("Defeat"), Pick(TEXT("Our force destroyed"), TEXT("Enemy held more ground"))};
+}
+FVector2D SmallCardTopLeft(int32 Index, int32 Count, int32 PerRow, FVector2D Card, float Gap, float Margin, float ScreenHeight)
+{
+	const int32 Rows = (Count + PerRow - 1) / PerRow;
+	const int32 Row = Index / PerRow;
+	return FVector2D(Margin + (Index % PerRow) * (Card.X + Gap),
+		ScreenHeight - Margin - Card.Y - (Rows - 1 - Row) * (Card.Y + Gap));
+}
+
+FString CutWithEllipsis(const FString& Text, float PxRef, float MaxWidth, FTextWidth Width)
+{
+	if (Width(Text, PxRef) <= MaxWidth)
+	{
+		return Text;
+	}
+	const FString Ellipsis = TEXT("\u2026");
+	for (int32 Len = Text.Len() - 1; Len >= 0; --Len)
+	{
+		FString Cut = Text.Left(Len);
+		Cut.TrimEndInline();
+		Cut += Ellipsis;
+		if (Width(Cut, PxRef) <= MaxWidth)
+		{
+			return Cut;
+		}
+	}
+	return FString();
+}
+
+FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Button)
+{
+	const TArray<FKey>* Keys = Button == EOrderButton::Move ? &Orders.MoveKeys
+		: Button == EOrderButton::Careful					? &Orders.CarefulKeys
+		: Button == EOrderButton::Stop						? &Orders.StopKeys
+		: Button == EOrderButton::FireAtWill				? &Orders.FireAtWillKeys
+		: Button == EOrderButton::ReturnFire				? &Orders.ReturnFireKeys
+		: Button == EOrderButton::HoldFire					? &Orders.HoldFireKeys
+															: nullptr;
+	return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
+}
+
+TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics, FTextWidth Width,
+	TFunctionRef<FString(EOrderButton)> KeyText)
+{
+	TArray<FOrderButtonRect> Out;
+	const float BarTop = ScreenHeight - Metrics.Margin - 2.f * Metrics.ButtonHeight - Metrics.Gap;
+	for (int32 Row = 0; Row < 2; ++Row)
+	{
+		TArray<EOrderButton> Buttons;
+		for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
+		{
+			if (ButtonRow(static_cast<EOrderButton>(I)) == Row)
+			{
+				Buttons.Add(static_cast<EOrderButton>(I));
+			}
+		}
+		TArray<float> Widths;
+		float Total = Metrics.Gap * (Buttons.Num() - 1);
+		for (EOrderButton B : Buttons)
+		{
+			const FString Key = KeyText(B);
+			const float KeyW = Key.IsEmpty() ? 0.f : Width(Key, Metrics.KeyPx) + Metrics.KeyGap;
+			Widths.Add(Width(ButtonLabel(B), Metrics.LabelPx) + KeyW + Metrics.Padding * 2.f);
+			Total += Widths.Last();
+		}
+		float X = (ScreenWidth - Total) * 0.5f;
+		const float Y = BarTop + Row * (Metrics.ButtonHeight + Metrics.Gap);
+		for (int32 I = 0; I < Buttons.Num(); ++I)
+		{
+			Out.Add({Buttons[I], FBox2D(FVector2D(X, Y), FVector2D(X + Widths[I], Y + Metrics.ButtonHeight))});
+			X += Widths[I] + Metrics.Gap;
+		}
+	}
+	return Out;
 }
 } // namespace ContentionHud
