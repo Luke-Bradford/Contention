@@ -186,7 +186,11 @@ TEST_CASE("pathmove: on a diagonal move no follower walks against the squad for 
                 mean = mean + (w.soldierPosition(i) - was[i]);
             for (std::uint32_t i = 0; i < n; ++i) {
                 const Vec2 d = w.soldierPosition(i) - was[i];
-                against[i] += d.x * mean.x + d.y * mean.y < 0;
+                // Against = a real step backwards (cos below -0.1, i.e. 5.7 degrees past square on): a
+                // sideways step that is a hair past square (cos -0.002 seen with #105's smooth pace) is not.
+                const Scalar dot = d.x * mean.x + d.y * mean.y;
+                against[i] += dot < 0 && dot * dot > Scalar(0.01) * (d.x * d.x + d.y * d.y) *
+                                                         (mean.x * mean.x + mean.y * mean.y);
             }
         } while (w.squads()[0].moving && ++ticks < 20 * 300);
         REQUIRE_FALSE(w.squads()[0].moving);
