@@ -611,6 +611,34 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
                 out.i32(p);
             out.u8(bldFallen_[b]);
         }
+    // Destruction v2 (#848, version 23): present only with the destruction_v2 block and damageable buildings
+    // (the config decides); sections, roof cells, storey points, standing storeys and the revision.
+    out.boolean(sectionsOn_);
+    if (sectionsOn_)
+        for (std::size_t b = 0; b < sections_.size(); ++b) {
+            out.count(sections_[b].size());
+            for (const SectionState& s : sections_[b]) {
+                out.i32(s.points);
+                out.u8(s.state);
+                out.u8(s.u);
+            }
+            out.count(roofs_[b].size());
+            for (const RoofCell& r : roofs_[b]) {
+                out.i32(r.points);
+                out.u8(r.state);
+            }
+            out.array(floorPts_[b]);
+            out.i32(standing_[b]);
+            out.u32(bldRevision_[b]);
+        }
+    // Ram (#849, version 24): every squad's ram state, with the sections.
+    if (sectionsOn_)
+        for (const Squad& s : squads_) {
+            out.u8(static_cast<std::uint8_t>(s.ramState));
+            out.u32(s.ramBuilding);
+            writeCell(out, s.ramBay);
+            writeCell(out, s.ramApproach);
+        }
     // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
     out.count(charges_.size());
     for (const PlacedCharge& c : charges_) {
@@ -1038,6 +1066,87 @@ bool World::readSnapshot(SnapshotReader& in) {
                             (bldState_[b] != 3 || bldFallen_[b] != 0)))
                 return false;
         }
+
+    // Destruction v2 (#848): the flag must match the config. Each building's counts are the static ones
+    // (facade cells x floors sections, one roof cell per cell, one storey point per floor), every point
+    // within the cap, a state no higher than its points reach (a ruin's stay frozen below), u within the bay
+    // (20 decimetres), standing between 1 and the static floors. Each value is checked before it is stored;
+    // the floors and capacity then follow from the state and the storeys standing.
+    if (!in.require(in.boolean() == sectionsOn_)) return false;
+    if (sectionsOn_) {
+        const DestructionV2Rules& v = rules_->destructionV2;
+        const std::int32_t maxP = rules_->destruction.maxPoints;
+        for (std::size_t b = 0; b < sections_.size(); ++b) {
+            const BuildingInfo& info = buildings_[std::uint32_t(b)];
+            const bool ruin = bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined);
+            if (!in.require(in.count(6) == sections_[b].size())) return false;
+            for (SectionState& s : sections_[b]) {
+                const std::int32_t points = in.i32();
+                const std::uint8_t st = in.u8(), u = in.u8();
+                const std::uint8_t reach =
+                    points >= v.sectionBreachedPoints ? 2 : (points >= v.sectionHoledPoints ? 1 : 0);
+                // The destruction step raises every state to what its points reach, so between steps a
+                // building that is not a ruin has state == reach; a ruin keeps the states it had (4).
+                if (!in.require(points >= 0 && points <= maxP && (ruin ? st <= reach : st == reach) &&
+                                u <= 20))
+                    return false;
+                s.points = points;
+                s.state = st;
+                s.u = u;
+            }
+            if (!in.require(in.count(5) == roofs_[b].size())) return false;
+            for (RoofCell& r : roofs_[b]) {
+                const std::int32_t points = in.i32();
+                const std::uint8_t st = in.u8();
+                const std::uint8_t reach =
+                    points >= v.roofOpenPoints ? 2 : (points >= v.roofHoledPoints ? 1 : 0);
+                if (!in.require(points >= 0 && points <= maxP && (ruin ? st <= reach : st == reach)))
+                    return false;
+                r.points = points;
+                r.state = st;
+            }
+            std::vector<std::int32_t> fp;
+            in.arrayOf(fp, floorPts_[b].size());
+            if (!in.ok()) return false;
+            for (const std::int32_t p : fp)
+                if (!in.require(p >= 0 && p <= maxP)) return false;
+            floorPts_[b] = std::move(fp);
+            const std::int32_t standing = in.i32();
+            const std::uint32_t revision = in.u32();
+            if (!in.require(standing >= 1 && standing <= info.floors)) return false;
+            standing_[b] = standing;
+            bldRevision_[b] = revision;
+            if (standing != info.floors &&
+                bldState_[b] != static_cast<std::int32_t>(BuildingDamageState::Ruined))
+                applyFloors(std::uint32_t(b));
+        }
+        // Ram (#849): a ram is one vehicle's, on a building of the map whose bay c_t is a facade cell and
+        // whose approach cell A is one of its door cells (the step follows both unchecked); a squad with no
+        // ram has the empty values.
+        for (Squad& s : squads_) {
+            const auto ramSt = in.enumU8<RamState>(static_cast<std::uint8_t>(RamState::Landing));
+            const std::uint32_t building = in.u32();
+            const CellXY bay = readCell(in), approach = readCell(in);
+            if (!in.ok()) return false;
+            if (ramSt == RamState::None) {
+                if (!in.require(building == kNoBuilding && bay == CellXY{} && approach == CellXY{}))
+                    return false;
+            } else {
+                if (!in.require(s.members.size() == 1 && building < buildings_.count())) return false;
+                const BuildingInfo& info = buildings_[building];
+                const std::uint32_t face = faceOfFacadeCell(info, bay);
+                if (!in.require(facadeRank(info, bay) != kNoFace && face != kNoFace &&
+                                face < info.faceBays.size() && face < info.faceNormal.size() &&
+                                std::find(info.doors.begin(), info.doors.end(), approach) !=
+                                    info.doors.end()))
+                    return false;
+            }
+            s.ramState = ramSt;
+            s.ramBuilding = building;
+            s.ramBay = bay;
+            s.ramApproach = approach;
+        }
+    }
 
     // Breaching (#448, engineers.md 12): the charge list, then the breach list, whose gaps are re-applied to
     // the World's own grid (each gap cell: no feature, costs from its terrain; one cost refresh) before the

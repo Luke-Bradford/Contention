@@ -55,6 +55,36 @@ void buildFaces(BuildingInfo& info, const std::vector<MapPoint>& polygon) {
         info.facadeFace.push_back(nearestFace(info, centre));
         info.facadeHalf.push_back(halfOf(centre));
     }
+    // Destruction v2 (destruction-v2.md 1, 11.1): outward normals and the bays of each face. The sign of the
+    // polygon's area says which side is outside (counter-clockwise: the right of the edge).
+    std::int64_t twiceArea = 0;
+    for (std::size_t f = 0; f < n; ++f) {
+        const MapPoint& a = polygon[f];
+        const MapPoint& b = polygon[(f + 1) % n];
+        twiceArea += std::int64_t(a.x) * b.y - std::int64_t(b.x) * a.y;
+    }
+    for (const BuildingFace& face : info.faces) {
+        const Vec2 d = face.b - face.a;
+        const Scalar len = length(d);
+        const Vec2 dir = len > 0 ? d * (Scalar(1) / len) : Vec2{1, 0};
+        info.faceNormal.push_back(twiceArea >= 0 ? Vec2{dir.y, -dir.x} : Vec2{-dir.y, dir.x});
+    }
+    info.faceBays.assign(info.faces.size(), {});
+    for (std::uint32_t k = 0; k < info.facade.size(); ++k)
+        if (info.facadeFace[k] != kNoFace) info.faceBays[info.facadeFace[k]].push_back(k);
+    const auto tOf = [&](std::uint32_t face, std::uint32_t k) {
+        const Vec2 centre{Scalar(2 * info.facade[k].x + 1), Scalar(2 * info.facade[k].y + 1)};
+        const Vec2 p = centre - info.faces[face].a, e = info.faces[face].b - info.faces[face].a;
+        return p.x * e.x + p.y * e.y;
+    };
+    info.facadeBay.assign(info.facade.size(), 0);
+    for (std::uint32_t f = 0; f < info.faceBays.size(); ++f) {
+        // The facade is sorted (y, then x), so a stable sort on t keeps y, then x on a tie.
+        std::stable_sort(info.faceBays[f].begin(), info.faceBays[f].end(),
+                         [&](std::uint32_t a, std::uint32_t z) { return tOf(f, a) < tOf(f, z); });
+        for (std::uint32_t j = 0; j < info.faceBays[f].size(); ++j)
+            info.facadeBay[info.faceBays[f][j]] = j;
+    }
 }
 } // namespace
 
@@ -69,6 +99,20 @@ std::uint32_t nearestFace(const BuildingInfo& info, Vec2 p) {
         }
     }
     return best;
+}
+
+std::uint32_t facadeRank(const BuildingInfo& info, CellXY c) {
+    const auto it = std::lower_bound(info.facade.begin(), info.facade.end(), c,
+                                     [](CellXY a, CellXY z) { return a.y != z.y ? a.y < z.y : a.x < z.x; });
+    if (it == info.facade.end() || it->x != c.x || it->y != c.y) return kNoFace;
+    return std::uint32_t(it - info.facade.begin());
+}
+
+std::uint32_t cellRank(const BuildingInfo& info, CellXY c) {
+    const auto it = std::lower_bound(info.cells.begin(), info.cells.end(), c,
+                                     [](CellXY a, CellXY z) { return a.y != z.y ? a.y < z.y : a.x < z.x; });
+    if (it == info.cells.end() || it->x != c.x || it->y != c.y) return kNoFace;
+    return std::uint32_t(it - info.cells.begin());
 }
 
 std::uint32_t faceOfFacadeCell(const BuildingInfo& info, CellXY c) {

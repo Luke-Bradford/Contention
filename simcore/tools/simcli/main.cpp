@@ -1399,6 +1399,27 @@ int main(int argc, char** argv) {
         }
         if (!holed.empty() || !fallen.empty())
             std::printf("faces holed%s fallen%s\n", holed.c_str(), fallen.c_str());
+        // #848 (destruction-v2.md 12, T-DV2-14): wall sections by state (holed / breached), roof cells by
+        // state (holed / open), storeys that fell and the revision total, only with the destruction_v2 block.
+        if (w.sectionsOn()) {
+            unsigned holedSec = 0, breachedSec = 0, holedRoof = 0, openRoof = 0, lost = 0, revisions = 0;
+            for (std::uint32_t b = 0; b < w.buildingCount(); ++b) {
+                for (std::uint32_t i = 0; i < w.sectionCount(b); ++i) {
+                    const unsigned st = w.sectionAt(b, i).state;
+                    holedSec += st == 1;
+                    breachedSec += st == 2;
+                }
+                for (const CellXY c : w.buildingInfo(b).cells) {
+                    const int st = w.roofState(b, c);
+                    holedRoof += st == 1;
+                    openRoof += st == 2;
+                }
+                lost += unsigned(w.buildingInfo(b).floors - w.floorsStanding(b));
+                revisions += w.buildingRevision(b);
+            }
+            std::printf("sections holed %u breached %u roofs holed %u open %u storeys lost %u revisions %u\n",
+                        holedSec, breachedSec, holedRoof, openRoof, lost, revisions);
+        }
     }
     // Destruction (#612, destruction.md 13): only with props, the state changes and each damaged prop as
     // index:points:state.

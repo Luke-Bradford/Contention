@@ -29,7 +29,9 @@ add_library(simcore
     src/map.cpp
     src/missile.cpp
     src/path.cpp
+    src/ram.cpp
     src/scenario.cpp
+    src/sections.cpp
     src/smoke.cpp
     src/snapshot.cpp
     src/transport.cpp
@@ -76,6 +78,8 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_commander.cpp
         tests/test_cover.cpp
         tests/test_man_target.cpp
+        tests/test_ram.cpp
+        tests/test_sections.cpp
         tests/test_data.cpp
         tests/test_delegation.cpp
         tests/test_destruction.cpp

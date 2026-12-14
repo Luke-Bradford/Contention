@@ -423,5 +423,32 @@
         ]
       }
     }
+  },
+  "destruction_v2": {
+    "doc": "Destruction v2 (#833): docs/design/destruction-v2.md. Damage where it lands (wall sections per bay and storey, roof cells, storeys, room blasts, grenades, ram) and ground the fight shapes (crater depth, rubble spill, ruts). Read by the sim issues of that page's section 15; until then the sim ignores this top-level block.",
+    "section": {"holed_points": 8, "breached_points": 40, "holed_state": 2, "breached_state": 3,
+                "breach_kill": 0.25, "breach_supp": 30, "breach_door_interval_mult": 0.5},
+    "roof": {"holed_points": 8, "open_points": 24, "intact_burst_mult": 0.5},
+    "floors": {"collapse_pct": 50, "between_mult": 0.3, "collapse_kill": 0.1, "collapse_supp": 30},
+    "grenade": {"weapon": "frag_grenade", "carriers": ["infantry", "engineer"], "per_squad": 4,
+                "min_range_m": 10, "throw_range_m": 25, "max_floor": 1, "in_window": [0.7, 0.4],
+                "delay_s": 2, "cooldown_s": 10, "inner_m": 3, "outer_m": 10, "supp_radius_m": 15,
+                "room_exposure": 0.9, "out_offset_m": 0.5},
+    "ram": {"classes": ["mbt"], "max_wall_cm": 40, "points": 40, "half_bays": 1, "upper_pct": 50, "reach_m": 1.5},
+    "ground": {
+      "crater_cm": {"crater": -30, "crater_large": -100},
+      "spill": {"cm": 40, "cover": "light", "concealment": 0.2, "mult_foot": 1.5, "mult_wheeled": 2.0, "mult_tracked": 1.2}
+    },
+    "ruts": {
+      "pass_points": {"wheeled": 10, "tracked": 15},
+      "terrain_pct": {"open": 60, "road": 0, "track": 40, "field": 100, "forest": 60, "urban": 0, "marsh": 150, "water": 0},
+      "wetness_pct": {"dry": 25, "wet": 100, "frozen": 0},
+      "max_cells": 65536,
+      "states": [
+        {"id": "none"},
+        {"id": "rutted", "points": 30, "cm": -10, "mult_foot": 1.0, "mult_wheeled": 1.3, "mult_tracked": 1.0},
+        {"id": "churned", "points": 120, "cm": -25, "mult_foot": 1.2, "mult_wheeled": 2.0, "mult_tracked": 1.1}
+      ]
+    }
   }
 }

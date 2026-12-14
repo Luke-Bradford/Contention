@@ -940,11 +940,13 @@ TEST_CASE("T-BLD-6: HE against a garrison: exposure inside and outside his build
     const std::uint32_t firer = 1;
     const std::uint32_t mortar = weaponIndexOf("mortar_81");
     const auto p = [&](Vec2 at) { return WorldTestAccess::blastChance(w, 0, mortar, at); };
-    CHECK(p({111, 107}) == doctest::Approx(0.56).epsilon(1e-4)); // in B0, d = 4: 14/15 x 0.6
+    // In B0, d = 4: 14/15 x 0.6; a mortar bomb is a roof hit (destruction-v2.md 7.1): on an intact roof cell
+    // the man on the top storey takes x 0.5 (the data's destruction_v2 block, T-DV2-5).
+    CHECK(p({111, 107}) == doctest::Approx(0.28).epsilon(1e-4));
     CHECK(p({111, 117}) == doctest::Approx(0.12).epsilon(1e-4)); // outside, d = 6: 0.8 x 0.15
     CHECK(p({111, 123}) == doctest::Approx(0.06).epsilon(1e-4)); // in B1, not his: 6/15 x 0.15
     WorldTestAccess::setSuppression(w, 0, 70, SuppressionState::Pinned, w.tick(), std::nullopt);
-    CHECK(p({111, 107}) == doctest::Approx(0.56).epsilon(1e-4)); // no posture factor
+    CHECK(p({111, 107}) == doctest::Approx(0.28).epsilon(1e-4)); // no posture factor
     WorldTestAccess::setMoved(w, 0, true);
     CHECK(p({111, 117}) == doctest::Approx(0.12).epsilon(1e-4));
 
@@ -955,7 +957,7 @@ TEST_CASE("T-BLD-6: HE against a garrison: exposure inside and outside his build
         REQUIRE(hadEvent(w, CombatEventType::Impact, w.soldierSquad(firer)));
         return w.soldierSuppression(0);
     };
-    CHECK(pointsFrom({111, 107}) == doctest::Approx(17.7143).epsilon(1e-4 / 17.7143)); // m = 1
+    CHECK(pointsFrom({111, 107}) == doctest::Approx(8.85715).epsilon(1e-4 / 8.85715)); // m = s(k) = 0.5 (7.1)
     CHECK(pointsFrom({111, 117}) == doctest::Approx(6.6286).epsilon(1e-4 / 6.6286));   // m = 0.4
     REQUIRE(w.soldierLastThreat(0));
     CHECK(*w.soldierLastThreat(0) == Vec2{111, 117});
@@ -970,6 +972,7 @@ TEST_CASE("T-BLD-6: HE against a garrison: exposure inside and outside his build
         impacts += e.type == CombatEventType::Impact;
     }
     REQUIRE(impacts == 20000);
+    // The first bomb above holed roof cell (55, 53), so these 20,000 burst inside: base 1, the v1 rate (7.1).
     CHECK(double(hits) / 20000.0 == doctest::Approx(0.56).epsilon(0.01 / 0.56));
 }
 

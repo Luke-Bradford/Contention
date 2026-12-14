@@ -1412,6 +1412,173 @@
         }
       }
     },
+    "destruction_v2": {
+      "type": "object",
+      "description": "Destruction v2 (#833): docs/design/destruction-v2.md section 3. Optional: without it every building, roof and cell plays as v1 (destruction.md). Validator cross-checks (that page's section 15 item 1, role:lead): grenade.weapon in weapons.csv of kind he once the grenade issue adds it; ram.classes in units.csv with tracked mobility; ruts.terrain_pct keys = terrain.csv classes; spill and rut multipliers keep passability.",
+      "required": ["doc", "section", "roof", "floors", "grenade", "ram", "ground", "ruts"],
+      "additionalProperties": false,
+      "properties": {
+        "doc": {"type": "string"},
+        "section": {
+          "type": "object",
+          "description": "Wall sections, one per slot (destruction-v2.md 5, 5.1, 5.2).",
+          "required": ["holed_points", "breached_points", "holed_state", "breached_state", "breach_kill", "breach_supp", "breach_door_interval_mult"],
+          "additionalProperties": false,
+          "properties": {
+            "holed_points": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Section points for state 1 (holed). Below breached_points (validator)."},
+            "breached_points": {"type": "integer", "minimum": 2, "maximum": 10000, "description": "Section points for state 2 (breached)."},
+            "holed_state": {"type": "integer", "minimum": 1, "maximum": 3, "description": "A slot on a holed section reads building_damage.states[max(state, this)]."},
+            "breached_state": {"type": "integer", "minimum": 1, "maximum": 3, "description": "A slot on a breached section reads building_damage.states[max(state, this)]. At least holed_state (validator)."},
+            "breach_kill": {"type": "number", "minimum": 0, "maximum": 1, "description": "Chance a man on a section that becomes breached is killed (one draw)."},
+            "breach_supp": {"type": "integer", "minimum": 0, "maximum": 200, "description": "Suppression points a surviving man on that section gains."},
+            "breach_door_interval_mult": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "garrison.door_interval_s x this through a breach door."}
+          }
+        },
+        "roof": {
+          "type": "object",
+          "description": "Roof cells, one per building cell (destruction-v2.md 5, 7.1).",
+          "required": ["holed_points", "open_points", "intact_burst_mult"],
+          "additionalProperties": false,
+          "properties": {
+            "holed_points": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Roof cell points for state 1 (holed). Below open_points (validator)."},
+            "open_points": {"type": "integer", "minimum": 2, "maximum": 10000, "description": "Roof cell points for state 2 (open)."},
+            "intact_burst_mult": {"type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "A roof hit on an intact roof cell bursts on the roof: blast exposure inside x this."}
+          }
+        },
+        "floors": {
+          "type": "object",
+          "description": "Storey points and the storey factor (destruction-v2.md 6, 7.1).",
+          "required": ["collapse_pct", "between_mult", "collapse_kill", "collapse_supp"],
+          "additionalProperties": false,
+          "properties": {
+            "collapse_pct": {"type": "integer", "minimum": 1, "maximum": 100, "description": "The top standing storey (above the ground floor) falls when its points x 100 >= this x its share of SP."},
+            "between_mult": {"type": "number", "minimum": 0, "maximum": 1, "description": "Blast exposure inside x this per storey between the burst and the man."},
+            "collapse_kill": {"type": "number", "minimum": 0, "maximum": 1, "description": "Chance a man on a storey that falls is killed (one draw)."},
+            "collapse_supp": {"type": "integer", "minimum": 0, "maximum": 200, "description": "Suppression points a surviving man on that storey gains."}
+          }
+        },
+        "grenade": {
+          "type": "object",
+          "description": "Hand grenades thrown into windows (destruction-v2.md 7.2).",
+          "required": ["weapon", "carriers", "per_squad", "min_range_m", "throw_range_m", "max_floor", "in_window", "delay_s", "cooldown_s", "inner_m", "outer_m", "supp_radius_m", "room_exposure", "out_offset_m"],
+          "additionalProperties": false,
+          "properties": {
+            "weapon": {"type": "string", "pattern": "^[a-z0-9_]+$", "description": "The weapons.csv id of the grenade (kind he; added with the grenade sim issue)."},
+            "carriers": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["infantry", "engineer"]}, "description": "Unit classes whose squads carry grenades."},
+            "per_squad": {"type": "integer", "minimum": 0, "maximum": 50, "description": "Grenades per carrier squad per battle."},
+            "min_range_m": {"type": "number", "minimum": 0, "maximum": 100, "description": "Closest throw, thrower to the target's slot-cell centre. Below throw_range_m (validator)."},
+            "throw_range_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Longest throw."},
+            "max_floor": {"type": "integer", "minimum": 0, "maximum": 2, "description": "Highest storey a grenade is thrown at. Below garrison.max_floors (validator)."},
+            "in_window": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "number", "minimum": 0, "maximum": 1}, "description": "Chance the grenade goes in, by the target's storey (0, 1, ...). Length max_floor + 1 (validator)."},
+            "delay_s": {"type": "number", "minimum": 0, "maximum": 10, "description": "Seconds from throw to burst."},
+            "cooldown_s": {"type": "number", "minimum": 0, "maximum": 120, "description": "Seconds before the same man throws again."},
+            "inner_m": {"type": "number", "minimum": 0, "maximum": 20, "description": "Blast falloff inner radius (indirect-fire.md 5.1). Below outer_m (validator)."},
+            "outer_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 50, "description": "Blast falloff outer radius."},
+            "supp_radius_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Suppression radius."},
+            "room_exposure": {"type": "number", "minimum": 0, "maximum": 1, "description": "Exposure of a man in the room blast (replaces he_inside for a grenade in the window)."},
+            "out_offset_m": {"type": "number", "minimum": 0, "maximum": 5, "description": "A grenade that misses bursts this far outside the wall line."}
+          }
+        },
+        "ram": {
+          "type": "object",
+          "description": "The Ram order (destruction-v2.md 8).",
+          "required": ["classes", "max_wall_cm", "points", "half_bays", "upper_pct", "reach_m"],
+          "additionalProperties": false,
+          "properties": {
+            "classes": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z0-9_]+$"}, "description": "Unit classes that may ram (units.csv class, tracked mobility; validator)."},
+            "max_wall_cm": {"type": "integer", "minimum": 0, "maximum": 200, "description": "A building whose structure wall is thicker (constructions.json thickness_cm) refuses the ram."},
+            "points": {"type": "integer", "minimum": 1, "maximum": 10000, "description": "Points the ram gives (x the wall's blast points_pct / 100)."},
+            "half_bays": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Bays either side of the rammed bay that take the points."},
+            "upper_pct": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Share of the points the storey-1 sections above take."},
+            "reach_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 5, "description": "The ram happens when the vehicle is this close to the approach cell's centre."}
+          }
+        },
+        "ground": {
+          "type": "object",
+          "description": "Ground offsets (destruction-v2.md 9). Derived from crater and building states; not read by the slope rule.",
+          "required": ["crater_cm", "spill"],
+          "additionalProperties": false,
+          "properties": {
+            "crater_cm": {
+              "type": "object",
+              "description": "Offset of a showing crater by destruction.classes.ground state id (validator: keys are those ids except the first).",
+              "minProperties": 1,
+              "additionalProperties": {"type": "integer", "minimum": -200, "maximum": 0}
+            },
+            "spill": {
+              "type": "object",
+              "description": "The rubble-spill overlay on a damaged building's door cells (destruction-v2.md 9.2); combines with terrain and craters as a crater does.",
+              "required": ["cm", "cover", "concealment", "mult_foot", "mult_wheeled", "mult_tracked"],
+              "additionalProperties": false,
+              "properties": {
+                "cm": {"type": "integer", "minimum": 0, "maximum": 200},
+                "cover": {"enum": ["none", "light", "heavy"]},
+                "concealment": {"type": "number", "minimum": 0, "maximum": 1},
+                "mult_foot": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9},
+                "mult_wheeled": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9},
+                "mult_tracked": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9}
+              }
+            }
+          }
+        },
+        "ruts": {
+          "type": "object",
+          "description": "Ruts and mud (destruction-v2.md 10, Post-slice): loaded and checked by the first sim issue, read by the ruts issue.",
+          "required": ["pass_points", "terrain_pct", "wetness_pct", "max_cells", "states"],
+          "additionalProperties": false,
+          "properties": {
+            "pass_points": {
+              "type": "object",
+              "required": ["wheeled", "tracked"],
+              "additionalProperties": false,
+              "properties": {
+                "wheeled": {"type": "integer", "minimum": 0, "maximum": 1000},
+                "tracked": {"type": "integer", "minimum": 0, "maximum": 1000}
+              }
+            },
+            "terrain_pct": {
+              "type": "object",
+              "description": "Rut points per pass x this / 100, by terrain.csv class (validator: every class, no other).",
+              "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 500}
+            },
+            "wetness_pct": {
+              "type": "object",
+              "description": "x this / 100 by the scenario's ground (absent = wet).",
+              "required": ["dry", "wet", "frozen"],
+              "additionalProperties": false,
+              "properties": {
+                "dry": {"type": "integer", "minimum": 0, "maximum": 500},
+                "wet": {"type": "integer", "minimum": 0, "maximum": 500},
+                "frozen": {"type": "integer", "minimum": 0, "maximum": 500}
+              }
+            },
+            "max_cells": {"type": "integer", "minimum": 1024, "maximum": 1048576},
+            "states": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 8,
+              "description": "Rut states: the first is only {id}; the rest have ascending points (validator), an offset and multipliers above 0.",
+              "prefixItems": [
+                {"type": "object", "required": ["id"], "additionalProperties": false, "properties": {"id": {"const": "none"}}}
+              ],
+              "items": {
+                "type": "object",
+                "required": ["id", "points", "cm", "mult_foot", "mult_wheeled", "mult_tracked"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-z_]+$"},
+                  "points": {"type": "integer", "minimum": 1, "maximum": 10000},
+                  "cm": {"type": "integer", "minimum": -200, "maximum": 0},
+                  "mult_foot": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9},
+                  "mult_wheeled": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9},
+                  "mult_tracked": {"type": "number", "exclusiveMinimum": 0, "maximum": 15.9}
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "drills": {
       "type": "object",
       "description": "Squad drills (#820, drills.md): react to contact, bounding, smoke on the move, casualties. Optional: without it every drill is off.",

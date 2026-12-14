@@ -45,6 +45,14 @@ struct BuildingInfo {
     std::vector<BuildingFace> faces;
     std::vector<std::uint32_t> facadeFace;
     std::vector<std::uint8_t> faceHalf, facadeHalf;
+    // Destruction v2 (#848, destruction-v2.md 1, 11.1), static like the faces. faceNormal: the outward unit
+    // normal of each face (away from the polygon's interior). facadeBay: parallel to `facade`, the bay of the
+    // cell on its face (index into faceBays[face]; 0 when the face is kNoFace). faceBays: per face, the
+    // indices into `facade` of its facade cells ordered by t(c) = (centre(c) - v_f) . (v_f+1 - v_f), a tie y
+    // then x. A face may have no bay.
+    std::vector<Vec2> faceNormal;
+    std::vector<std::uint32_t> facadeBay;
+    std::vector<std::vector<std::uint32_t>> faceBays;
 };
 
 inline constexpr std::uint32_t kNoFace = UINT32_MAX;
@@ -53,6 +61,12 @@ inline constexpr std::uint32_t kNoFace = UINT32_MAX;
 std::uint32_t nearestFace(const BuildingInfo& info, Vec2 p);
 // The face of facade cell c of `info` (the cell must be one of info.facade), or kNoFace.
 std::uint32_t faceOfFacadeCell(const BuildingInfo& info, CellXY c);
+// The rank of facade cell c in `info.facade` (y, then x), or kNoFace when c is not a facade cell. The section
+// index of (c, storey k) is facadeRank * info.floors + k (destruction-v2.md 11.1).
+std::uint32_t facadeRank(const BuildingInfo& info, CellXY c);
+// The rank of cell c in `info.cells` (y, then x), or kNoFace when it is not a cell of the building: the roof
+// cell index.
+std::uint32_t cellRank(const BuildingInfo& info, CellXY c);
 
 class BuildingTable {
   public:

@@ -562,6 +562,58 @@ struct DestructionRules {
     }
 };
 
+// combat_rules.json -> destruction_v2 (#848, docs/design/destruction-v2.md 3). Optional: tables without it
+// play as v1. Everything the sim issues of that page read is here; `ruts` is loaded, checked and hashed and
+// read by the ruts issue (#854). Seconds stay seconds; the World turns them into ticks.
+struct DestructionV2Rules {
+    bool enabled = false;
+    // section (5, 5.1, 5.2)
+    std::int32_t sectionHoledPoints = 0, sectionBreachedPoints = 0, sectionHoledState = 0,
+                 sectionBreachedState = 0;
+    Scalar breachKill = 0;
+    std::int32_t breachSupp = 0;
+    Scalar breachDoorIntervalMult = 1;
+    // roof (5, 7.1)
+    std::int32_t roofHoledPoints = 0, roofOpenPoints = 0;
+    Scalar roofIntactBurstMult = 1;
+    // floors (6, 7.1)
+    std::int32_t collapsePct = 0, collapseSupp = 0;
+    Scalar betweenMult = 1, collapseKill = 0;
+    // grenade (7.2)
+    struct Grenade {
+        std::string weapon;
+        std::vector<UnitClass> carriers;
+        std::int32_t perSquad = 0, maxFloor = 0;
+        std::vector<Scalar> inWindow;
+        Scalar minRangeM = 0, throwRangeM = 0, delayS = 0, cooldownS = 0, innerM = 0, outerM = 0,
+               suppRadiusM = 0, roomExposure = 0, outOffsetM = 0;
+    } grenade;
+    // ram (8)
+    struct Ram {
+        std::vector<UnitClass> classes;
+        std::int32_t maxWallCm = 0, points = 0, halfBays = 0, upperPct = 0;
+        Scalar reachM = 0;
+    } ram;
+    // ground (9)
+    struct Spill {
+        std::int32_t cm = 0;
+        CoverClass cover = CoverClass::None;
+        Scalar concealment = 0, multFoot = 1, multWheeled = 1, multTracked = 1;
+    };
+    std::vector<std::pair<std::string, std::int32_t>> craterCm; // crater state id -> offset (cm); file order
+    Spill spill;
+    // ruts (10, Post-slice)
+    struct RutState {
+        std::string id;
+        std::int32_t points = 0, cm = 0;
+        Scalar multFoot = 1, multWheeled = 1, multTracked = 1;
+    };
+    std::int32_t rutPassWheeled = 0, rutPassTracked = 0, rutMaxCells = 0;
+    std::vector<std::pair<std::string, std::int32_t>> rutTerrainPct; // terrain class id -> pct; file order
+    std::int32_t wetnessDry = 0, wetnessWet = 0, wetnessFrozen = 0;
+    std::vector<RutState> rutStates; // [0] is `none`
+};
+
 // data/constructions.json (docs/design/construction.md 3, #712): what each building wall is made of, as far
 // as the rules go. The art keys of the file (materials, roofs, floors, openings, thickness, steps) are not
 // read here. The file is optional: tables without it play exactly as before (5.5).
@@ -574,6 +626,8 @@ inline constexpr std::uint32_t kNoWall = UINT32_MAX; // 'no wall': no constructi
 struct WallRule {
     std::string id;
     bool hasSim = false; // the wall has a `sim` block; a wall a building reads must have one
+    std::int32_t thicknessCm =
+        0; // `thickness_cm` (0 = absent): the ram refuses a wall thicker than max_wall_cm
     Scalar blockChance = 0;
     std::int32_t stopsPen = 0;
     std::array<std::int32_t, kWallGroupCount>
@@ -696,6 +750,7 @@ struct CombatRules {
     BreachRules breach;                 // #448 (engineers.md 2.1); not enabled = no breaching
     MissileRules missiles;              // #384 (vehicles.md 10.5); not enabled = every weapon is instant
     DestructionRules destruction;       // #612 (destruction.md 3); not enabled = nothing wears
+    DestructionV2Rules destructionV2;   // #848 (destruction-v2.md 3); not enabled = destruction v1 exactly
     // #207 (opponent-ai.md 8). Deliberately not in DataTables::contentHash(): the World never reads it, and
     // replays carry the AI's commands, not its settings. Commander::stateHash() covers the level's numbers.
     AiRules ai;
@@ -832,6 +887,9 @@ void checkOpticsUnits(std::string_view fileLabel, DataLoadResult& out);
 // destruction.md 3.2 (#612): once weapons.csv and combat_rules.json are loaded, every weapon that is not
 // surface-to-air has a matrix row and every matrix row is a weapon. loadDataDirectory() runs it.
 void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out);
+// destruction_v2 (#848): the checks that need other tables (grenade weapon kind, ram classes, crater states,
+// rut terrain classes). Run by loadDataDirectory; exposed for tests.
+void checkDestructionV2(std::string_view fileLabel, DataLoadResult& out);
 // constructions.json (construction.md 3, #712): aim_height_m, each wall's `sim` block (block_chance,
 // stops_pen, points_pct.{bullet, shaped, blast, charge}) and `defaults` by building kind. A wall without
 // `sim` is kept (hasSim false); a default must name a wall with one, and upper_walls comes with

@@ -470,12 +470,19 @@ void World::step() {
     noteCrushers(); // destruction.md 12 step 8: the crushers' cells before they move
     updateMovement();
     crushStep();           // then the props they entered
+    ramStep();             // destruction-v2.md 8: a tank within reach of its approach cell queues its ram
     updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
     updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
     updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
     takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
+    const Tick eventTick = tick_;
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
+    // destruction-v2.md 11.2: every event carries (tick, seq), its index in this step's list.
+    for (std::size_t i = 0; i < events_.size(); ++i) {
+        events_[i].tick = eventTick;
+        events_[i].seq = static_cast<std::uint32_t>(i);
+    }
 }
 
 void World::stepN(std::uint32_t ticks) {
@@ -526,18 +533,21 @@ void World::applyFiltered(const Command& cmd) {
     // as built, refused or not; a command ignored for an out-of-range pace changes nothing. SetFireMode,
     // Engage, Smoke and the rest leave the breach running. A charge already placed is nobody's to recall.
     if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
-        squads_[cmd.squad].breachState != BreachState::None)
+        (squads_[cmd.squad].breachState != BreachState::None ||
+         squads_[cmd.squad].ramState == RamState::Approaching))
         switch (cmd.type) {
         case CommandType::Move:
         case CommandType::Garrison:
         case CommandType::Mount:
         case CommandType::Breach:
+        case CommandType::Ram:
             if (static_cast<std::size_t>(cmd.pace) >= kMovePaceCount) break;
             [[fallthrough]];
         case CommandType::FallBack:
         case CommandType::Stop:
         case CommandType::Face:
             cancelBreach(squads_[cmd.squad]);
+            cancelRam(squads_[cmd.squad]); // destruction-v2.md 8: a ram being driven; a Landing one stays
             break;
         default:
             break;
@@ -659,6 +669,9 @@ void World::applyFiltered(const Command& cmd) {
         break;
     case CommandType::Breach: // engineers.md 4
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderBreach(cmd);
+        break;
+    case CommandType::Ram: // destruction-v2.md 8
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderRam(cmd);
         break;
     }
 }
@@ -860,6 +873,13 @@ void World::stopSquad(std::uint32_t squadIndex) {
     if (s.breachState == BreachState::Approaching) {
         cancelBreach(s);
         dropSquadOrder(squadIndex, CommandType::Breach);
+    }
+    // destruction-v2.md 8: a ram still Approaching whose move fails or is halted by anything but reaching A
+    // (MoveFailed, a contact halt) is dropped; the orders that halt the squad cancelled it before, with no
+    // event.
+    if (s.ramState == RamState::Approaching) {
+        cancelRam(s);
+        dropSquadOrder(squadIndex, CommandType::Ram);
     }
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
@@ -2049,6 +2069,7 @@ void World::updateCombat() {
     }
     resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
     blastCharges();   // engineers.md 10 step 5: charge blasts with the tick's impacts
+    landRams();       // destruction-v2.md 12 step 5: then the rams queued last tick
     launchRounds();   // step 5c
     applyDamage();
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
@@ -2978,10 +2999,15 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
         if (strikeCell) addStruckPoints(weapon, *strikeCell);
         // destruction.md 3.3, 8.4: a garrisoned man's cover is his building's row: the round struck the
         // building, and the face of his slot cell takes the same points as D(b). No draw.
-        if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn())
-            addBuildingDamage(
-                b, buildingPointsOf(weapon, slotWallOf(b, slotFloor_[target]), struckGroup(weapon)), shooter,
-                weapon, faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
+        if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn()) {
+            if (sectionsOn_) { // destruction-v2.md 4: and the section of his slot, and his storey
+                landStruckRound(target, shooter, weapon);
+            } else {
+                addBuildingDamage(
+                    b, buildingPointsOf(weapon, slotWallOf(b, slotFloor_[target]), struckGroup(weapon)),
+                    shooter, weapon, faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
+            }
+        }
     }
     if (struck && pen <= cover.blockPen) {
         events_.push_back({.type = CombatEventType::CoverHit,
@@ -3332,6 +3358,38 @@ std::uint64_t World::stateHash() const {
             for (const std::int32_t p : bldFace_[b])
                 h.add(p);
             h.add(bldFallen_[b]);
+        }
+    // Destruction v2 (#848, destruction-v2.md 12): wall sections, roof cells, storey points, the storeys
+    // standing and the revision of each building, in index order; hashed only with the destruction_v2 block,
+    // so tables without it keep their hash. Crater depth, spill and sectionFallen are derived. The per-tick
+    // marks of a hit (hitU, hitGroup) never outlive the destruction step, so they are not state.
+    if (sectionsOn_)
+        for (std::size_t b = 0; b < sections_.size(); ++b) {
+            h.add(static_cast<std::uint64_t>(sections_[b].size()));
+            for (const SectionState& s : sections_[b]) {
+                h.add(s.points);
+                h.add(s.state);
+                h.add(s.u);
+            }
+            h.add(static_cast<std::uint64_t>(roofs_[b].size()));
+            for (const RoofCell& r : roofs_[b]) {
+                h.add(r.points);
+                h.add(r.state);
+            }
+            for (const std::int32_t p : floorPts_[b])
+                h.add(p);
+            h.add(standing_[b]);
+            h.add(bldRevision_[b]);
+        }
+    // Ram (#849, destruction-v2.md 12): the ram state of every squad, hashed with the sections.
+    if (sectionsOn_)
+        for (const Squad& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.ramState));
+            h.add(s.ramBuilding);
+            h.add(s.ramBay.x);
+            h.add(s.ramBay.y);
+            h.add(s.ramApproach.x);
+            h.add(s.ramApproach.y);
         }
     // Constructions (#712, construction.md 5.6): the walls each building resolved to (its slot wall per floor
     // and its structure wall; upper_from_m acts only through these), hashed only with constructions.json so
