@@ -1367,7 +1367,7 @@ void AContentionHUD::DrawContactMarks(const UContentionSimSubsystem& Sim, const 
 	const float LineT = FMath::Max(1.f, Px(1.5f));
 	// drills.md 10 H-3's sizes (reference pixels): the ring on the enemy, the wedge's circle round the icon, the chevron.
 	constexpr float RingPx = 12.f, WedgeCirclePx = 48.f, ChevronHalfPx = 12.f, ChevronDepthPx = 6.f, QueryGapPx = 16.f;
-	constexpr int32 RingSegments = 24;
+	constexpr int32 ContactRingSegments = 24;
 	TArray<ContentionDrillHud::FSpottedEnemy> Spotted; // filled on the first mark that needs it
 	bool bSpottedBuilt = false;
 	for (const FSquadView& Q : Squads)
@@ -1418,9 +1418,9 @@ void AContentionHUD::DrawContactMarks(const UContentionSimSubsystem& Sim, const 
 			if (To)
 			{
 				TArray<FVector2D> Ring;
-				for (int32 K = 0; K < RingSegments; ++K)
+				for (int32 K = 0; K < ContactRingSegments; ++K)
 				{
-					const float A = UE_TWO_PI * static_cast<float>(K) / static_cast<float>(RingSegments);
+					const float A = UE_TWO_PI * static_cast<float>(K) / static_cast<float>(ContactRingSegments);
 					Ring.Add(*To + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Px(RingPx));
 				}
 				DrawPolyline(Ring, Red, LineT, true);

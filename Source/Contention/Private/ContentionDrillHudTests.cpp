@@ -67,6 +67,8 @@ bool FContentionDrillHudContactTest::RunTest(const FString&)
 		{10, FVector2f(100.f, -3.f)}};
 	TestEqual(TEXT("the nearest within 6 m; ties to the earlier"), ContactMarkFor(Leader, Contact, Near).Enemy, 1);
 	TestEqual(TEXT("exactly 6 m counts"), ContactMarkFor(Leader, Contact, {{FSpottedEnemy{3, FVector2f(106.f, 0.f)}}}).Enemy, 0);
+	TestEqual(TEXT("two exactly 6 m away: the earlier"),
+		ContactMarkFor(Leader, Contact, {{FSpottedEnemy{3, FVector2f(106.f, 0.f)}, FSpottedEnemy{4, FVector2f(94.f, 0.f)}}}).Enemy, 0);
 	TestTrue(TEXT("a contact on the leader: no bearing"), ContactMarkFor(Leader, Leader, {}).Bearing.IsZero());
 
 	// The mark shows for ShowSeconds of real time after each new contact tick, then goes.
