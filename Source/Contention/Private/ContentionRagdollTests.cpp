@@ -227,4 +227,93 @@ bool FContentionRagdollPoseTest::RunTest(const FString&)
 	return true;
 }
 
+namespace
+{
+// #861: how a foot sits on its shin, for a bent leg: the toe's angle out of the leg's plane (hip, knee, ankle) and its
+// share pointing the way the knee does, square to the shin (negative: the foot turned back behind the shin; a foot
+// pointed along the shin is 0); bBent false for a straight leg.
+struct FFootLie
+{
+	bool bBent = false;
+	float OffPlaneDeg = 0.f;
+	float Ahead = 1.f;
+	float FlexDeg = 0.f; // shin to foot, as tools/unreal/foot_rules.py: ~70 standing
+};
+
+FFootLie FootLie(const FBody& B, EPoint Hip, EPoint Knee, EPoint Ankle, EPoint Toe)
+{
+	FFootLie Out;
+	const FVector Shin = B.P[Ankle] - B.P[Knee];
+	const FVector Foot = (B.P[Toe] - B.P[Ankle]).GetSafeNormal();
+	Out.FlexDeg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Shin.GetSafeNormal(), Foot), -1.f, 1.f)));
+	const FVector Axis = (B.P[Ankle] - B.P[Hip]).GetSafeNormal();
+	const FVector Off = B.P[Knee] - B.P[Hip];
+	const FVector KneeOut = Off - Axis * FVector::DotProduct(Off, Axis);
+	if (KneeOut.Size() < 4.f) // under ~10 degrees of bend: no plane to measure in
+	{
+		return Out;
+	}
+	const FVector Normal = FVector::CrossProduct(B.P[Knee] - B.P[Hip], Shin).GetSafeNormal();
+	Out.OffPlaneDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Min(1.f, FMath::Abs(FVector::DotProduct(Foot, Normal)))));
+	const FVector ShinDir = Shin.GetSafeNormal();
+	Out.Ahead = FVector::DotProduct(Foot, (KneeOut - ShinDir * FVector::DotProduct(KneeOut, ShinDir)).GetSafeNormal());
+	Out.bBent = true;
+	return Out;
+}
+} // namespace
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionRagdollFeetTest, "Contention.Ragdoll.Feet",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionRagdollFeetTest::RunTest(const FString&)
+{
+	// #861 ("troops look like they had broken ankles"): while a body falls and once it lies, each foot stays on its ankle's
+	// hinge: near the leg's plane, pointing the way the knee does, the ankle neither folded flat nor bent over. Pushed
+	// from eight sides, lightly and hard, on flat ground and on a slope.
+	constexpr float MaxOffPlaneDeg = 40.f; // a real ankle gives some 20-30 degrees of roll and twist
+	constexpr float MinFlexDeg = 15.f;     // toes pointed fully: ~55 degrees from standing
+	constexpr float MaxFlexDeg = 125.f;    // shin bent over the foot: ~50 degrees from standing
+	FVector Start[PointCount];
+	Standing(Start);
+	FGround Slope;
+	Slope.SlopeY = 0.15f;
+	static const EPoint Legs[][4] = {{HipL, KneeL, AnkleL, ToeL}, {HipR, KneeR, AnkleR, ToeR}};
+	float WorstOff = 0.f, WorstAhead = 1.f, MinFlex = 180.f, MaxFlex = 0.f;
+	for (const FGround& G : {FGround(), Slope})
+	{
+		for (int32 Dir = 0; Dir < 8; ++Dir)
+		{
+			for (const float Speed : {160.f, 450.f})
+			{
+				const float A = Dir * UE_PI / 4.f;
+				FBody B;
+				B.Init(Start, FVector::ZeroVector, FVector(FMath::Cos(A), FMath::Sin(A), Speed > 200.f ? 0.4f : 0.f) * Speed);
+				for (float T = 0.f; T < 10.f && !B.bSettled; T += 1.f / 30.f)
+				{
+					B.Advance(1.f / 30.f, G);
+					for (const EPoint(&L)[4] : Legs)
+					{
+						const FFootLie F = FootLie(B, L[0], L[1], L[2], L[3]);
+						MinFlex = FMath::Min(MinFlex, F.FlexDeg);
+						MaxFlex = FMath::Max(MaxFlex, F.FlexDeg);
+						if (F.bBent)
+						{
+							WorstOff = FMath::Max(WorstOff, F.OffPlaneDeg);
+							WorstAhead = FMath::Min(WorstAhead, F.Ahead);
+						}
+					}
+				}
+				TestTrue(FString::Printf(TEXT("settled (push %d, %.0f cm/s)"), Dir, Speed), B.bSettled);
+			}
+		}
+	}
+	AddInfo(FString::Printf(TEXT("feet: off the leg's plane up to %.1f deg, ahead share down to %.2f, flex %.1f-%.1f deg"),
+		WorstOff, WorstAhead, MinFlex, MaxFlex));
+	TestTrue(TEXT("no foot turned off its hinge"), WorstOff <= MaxOffPlaneDeg);
+	TestTrue(TEXT("no foot turned back behind the shin"), WorstAhead >= 0.f);
+	TestTrue(TEXT("no ankle folded flat"), MinFlex >= MinFlexDeg);
+	TestTrue(TEXT("no ankle bent over"), MaxFlex <= MaxFlexDeg);
+	return true;
+}
+
 #endif
