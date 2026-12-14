@@ -549,6 +549,9 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u32(s.contactTick);
         out.boolean(s.hasContact);
         out.boolean(s.screenMoves); // #838 (version 20)
+        out.u8(s.boundPhase);       // #837 (version 22)
+        out.u32(s.boundTick);
+        out.vec2(s.boundFrom);
         out.boolean(s.missionActive);
         out.vec2(s.missionPoint);
         out.u32(s.roundsLeft);
@@ -853,6 +856,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.contactTick = in.u32();
         s.hasContact = in.boolean();
         s.screenMoves = in.boolean();
+        s.boundPhase = in.u8();
+        s.boundTick = in.u32();
+        s.boundFrom = in.vec2();
         s.missionActive = in.boolean();
         s.missionPoint = in.vec2();
         s.roundsLeft = in.u32();
@@ -921,6 +927,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         in.require(s.reactUntil <= tick_ + 10 * 20);
         in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
         in.require(s.contactTick <= tick_);
+        in.require(s.boundPhase <= 2 && std::isfinite(s.boundFrom.x) && std::isfinite(s.boundFrom.y)); // #837
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
         in.require(s.backoffs == 0 || !s.path.empty());

@@ -157,6 +157,11 @@ struct Squad {
     // drills.md 5 (#838): the player's option to screen the squad's own crossings with hand smoke. Set by
     // SetScreen, stored even while broken or without smoke; the slice AI never sets it.
     bool screenMoves = false;
+    // Bounding (#837, drills.md 4, 8): boundPhase 0 None, 1 A (the leader and side-0 followers rush), 2 B
+    // (side-1 followers rush); boundTick: the tick the phase began; boundFrom: the leader's position then.
+    std::uint8_t boundPhase = 0;
+    Tick boundTick = 0;
+    Vec2 boundFrom{};
     // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
     // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
     // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
@@ -776,6 +781,13 @@ class World {
         const Squad& q = squads_[s];
         return q.hasContact ? std::optional<Contact>(Contact{q.contactPoint, q.contactTick}) : std::nullopt;
     }
+    // Bounding (#837, drills.md 4, 8): squad `s`'s phase (0 None, 1 A, 2 B), which team soldier `i` is on (0
+    // A: the leader and the side-0 followers, 1 B: the side-1 followers), and whether he is rushing now (his
+    // team is the one on the move: he moves at the fast pace, ignores his suppression speed and picks no
+    // target).
+    std::uint8_t squadBoundPhase(std::uint32_t s) const { return squads_[s].boundPhase; }
+    std::uint8_t soldierBoundTeam(std::uint32_t i) const;
+    bool soldierRushing(std::uint32_t i) const;
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
     // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
@@ -1110,9 +1122,14 @@ class World {
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
     // Drills (#836, drills.md 3, 7 step 7b): react to contact, then lastShotAt for the squads shot at.
     void updateDrills();
-    bool drillEligible(const Squad& s) const; // drills.md 1 "eligible"
     // drills.md 5 (#838): smoke on the move. `shotNow`: a member of squad `si` was shot at this tick.
     void drillScreen(std::uint32_t si, bool shotNow);
+    bool drillEligible(const Squad& s, bool pathFound = true) const;   // drills.md 1 "eligible"
+    std::uint8_t boundTeam(std::uint32_t lead, std::uint32_t m) const; // 0 A, 1 B
+    std::uint32_t boundLeader(const Squad& s) const;
+    bool boundThreat(const Squad& s, bool pathFound) const; // drills.md 4 "under threat"
+    void dive(std::uint32_t squad);                         // drills.md 4 "dive"
+    void updateBound(std::uint32_t squad);                  // drills.md 4: one tick of the squad's bound
     void markShotAt(std::uint32_t soldier, std::uint32_t shooter); // a shot targeted or near-missed `soldier`
     // Casualties (#839, drills.md 6): the wounded draw in the apply step, the crawl, and the drag.
     void woundCasualties();

@@ -2400,3 +2400,627 @@ TEST_CASE("casualty: T-DRL-13 the drag is deterministic, replays, and a snapshot
     CHECK(loaded->soldierDragging(1) == kNoSoldier); // finished by then, alike in both
     CHECK(coverCellIs(*loaded, 1, {50, 62}));
 }
+
+// ---- #837 (drills.md 4, 11): bounding. A squad of at least four on the move at normal pace that was shot at
+// within 10 s moves in bounds: team A (the leader and the side-0 followers) rushes 15 m while team B holds;
+// then B rushes up to its slots around the leader's place while A holds. T-DRL-4..7, T-DRL-13 (bound part).
+// The set-up is the design's (the leader at (21, 180) going east to (241, 180), a shooter at (131, 280), fire
+// at will from tick 100); the grid is 256 x 256 cells (512 m) because the design's shooter is outside the
+// 128-cell test grid.
+// ----
+
+namespace {
+
+const char* kBdUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "quad,a,Quad,infantry,rifle,4,1000000,6,5,0,0,0,0,,1,x,foot\n"
+    "quadarmed,a,Quad armed,infantry,rifle,4,1000000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "trio,a,Trio,infantry,rifle,3,1000000,6,5,0,0,0,0,,1,x,foot\n"
+    "quint,a,Quint,infantry,rifle,5,1000000,6,5,0,0,0,0,,1,x,foot\n";
+enum : std::uint32_t { BdGunner, BdQuad, BdQuadArmed, BdTrio, BdQuint };
+
+DataTables bdTables(Scalar lengthM = Scalar(15)) {
+    DataLoadResult out;
+    parseTestFormations(out);
+    parseWeaponsCsv(kUfWeapons, "w", out);
+    parseUnitsCsv(kBdUnits, "u", out);
+    parseTestMobility(out);
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    parseCombatRulesJson(ss.str(), "combat_rules.json", out);
+    REQUIRE(out.ok());
+    out.tables.combat->takeCoverRadiusCells = 0;
+    out.tables.combat->takeCoverUnderFireRadiusCells = 3;
+    out.tables.combat->takeCoverUnderFireGapS = Scalar(5);
+    out.tables.combat->drills.boundLengthM = lengthM;
+    return out.tables;
+}
+
+GameplayGrid bdGrid() {
+    auto g = GameplayGrid::create(256, 256);
+    REQUIRE(g);
+    for (std::uint32_t y = 0; y < 256; ++y)
+        for (std::uint32_t x = 0; x < 256; ++x)
+            g->setTerrain(x, y, TerrainClass::Open);
+    g->rebuildCosts(realData().terrain);
+    return *g;
+}
+
+const Vec2 kBdLeader{21, 180};
+const Vec2 kBdShooter{131, 280};
+
+// Squad 0 (`unit`, its leader pinned at kBdLeader) ordered east to `to` on tick 2; squad 1 the shooter.
+World bdWorld(const GameplayGrid& g, const DataTables& d, std::uint32_t unit = BdQuad, Vec2 to = {241, 180},
+              Tick fireAt = 100, MovePace pace = MovePace::Normal, bool pinned = true, Tick moveAt = 2) {
+    World w({.seed = 837, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kBdLeader, unit));
+    w.submit(spawnAt(1, kBdShooter, BdGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    const std::uint32_t men = static_cast<std::uint32_t>(w.squads()[0].members.size());
+    if (pinned) { // a pin is not a command: a replay does not know it
+        pin(w, 0, kBdLeader);
+        pin(w, men, kBdShooter);
+    }
+    Command mv = move(0, to, moveAt);
+    mv.pace = pace;
+    mv.formation = Formation::Wedge;
+    w.submit(mv);
+    w.submit(setFire(1, FireMode::FireAtWill, fireAt));
+    return w;
+}
+
+std::vector<Vec2> positions(const World& w, std::uint32_t squad) {
+    std::vector<Vec2> p;
+    for (const auto m : w.squads()[squad].members)
+        p.push_back(w.soldierPosition(m));
+    return p;
+}
+
+// One recorded stretch of a bound phase.
+struct BoundPhase {
+    std::uint8_t phase;
+    Tick from, to; // the first step that ran in the phase and the last
+};
+
+// Steps to `until` and checks, step by step, what the design says of the men's movement in each phase. The
+// phase of a step is the one its drills step (7b) left, which the movement of the same step then used.
+// Returns the phases seen, each with the first and the last step that ran in it.
+std::vector<BoundPhase> runBound(World& w, Tick until) {
+    std::vector<BoundPhase> phases;
+    const Scalar rushStep = Scalar(2.2 * 0.05 * 1.5); // walk x fast speed_mult, per tick
+    while (w.tick() < until) {
+        const auto before = positions(w, 0);
+        const Tick t = w.tick();
+        w.step();
+        const std::uint8_t phase = w.squadBoundPhase(0);
+        if (phase == 0) continue;
+        if (phases.empty() || phases.back().phase != phase || phases.back().to + 1 != t)
+            phases.push_back({phase, t, t});
+        else
+            phases.back().to = t;
+        const auto after = positions(w, 0);
+        const std::uint32_t leader = w.squads()[0].leader;
+        for (std::size_t k = 0; k < before.size(); ++k) {
+            const std::uint32_t m = w.squads()[0].members[k];
+            const Scalar step = length(after[k] - before[k]);
+            INFO("step ", t, " phase ", int(phase), " man ", m, " team ", int(w.soldierBoundTeam(m)),
+                 " step ", step);
+            if (!w.soldierRushing(m)) {
+                // In the open: no cover cell to walk to, so he holds. Exact: a man at his goal returns before
+                // any arithmetic (moveOne), so his position is the same bits.
+                CHECK(step == Scalar(0));
+                continue;
+            }
+            // A rusher moves at the fast pace; the leader exactly so, a follower up to the hurry factor
+            // (formations.md 4.3, 1.25 in the shipped data) behind his slot.
+            if (m == leader)
+                CHECK(step == doctest::Approx(rushStep).epsilon(0.01));
+            else
+                CHECK(step <= rushStep * Scalar(1.26));
+        }
+    }
+    return phases;
+}
+
+} // namespace
+
+TEST_CASE("drills: T-DRL-4 a squad under fire moves in bounds, A then B") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d);
+    REQUIRE(w.squads()[0].members.size() == 4);
+    // Ticks 100-159: the reaction; the first bound begins when it ends.
+    int nReacts = 0;
+    while (w.tick() < 160) {
+        nReacts += reacts(w);
+        CHECK(w.squadBoundPhase(0) == 0);
+    }
+    CHECK(nReacts == 1);
+    CHECK(w.squads()[0].reactUntil == 160);
+    // The teams: the leader and the side-0 followers are A, the side-1 follower B.
+    const auto& members = w.squads()[0].members;
+    std::vector<std::uint32_t> a, b;
+    for (const auto m : members)
+        (w.soldierBoundTeam(m) == 0 ? a : b).push_back(m);
+    CHECK(a.size() == 3);
+    CHECK(b.size() == 1);
+    CHECK(w.soldierBoundTeam(w.squads()[0].leader) == 0);
+    // The rest of the stretch, 1,400 ticks, checked step by step.
+    const std::vector<BoundPhase> phases = runBound(w, 1560);
+    REQUIRE(phases.size() >= 6);
+    CHECK(phases[0].phase == 1);
+    CHECK(phases[0].from ==
+          160); // reactUntil: the drills step of tick 160 starts it, and that step's movement rushes
+    for (std::size_t k = 1; k < phases.size(); ++k)
+        CHECK(phases[k].phase == (phases[k - 1].phase == 1 ? 2 : 1)); // A, B, A, B ...
+    // A ends once the leader has gone 15 m in a straight line: 15 / 0.165 = 91 ticks.
+    for (const BoundPhase& p : phases)
+        if (p.phase == 1 && &p != &phases.back()) {
+            const Tick len = p.to - p.from + 1;
+            CHECK(len >= 90);
+            CHECK(len <= 93);
+        }
+    // B ends when it is at its slots, or after max_s (160 ticks).
+    for (const BoundPhase& p : phases)
+        if (p.phase == 2 && &p != &phases.back()) CHECK(p.to - p.from + 1 <= 161);
+}
+
+TEST_CASE("drills: T-DRL-4 phase B walks team B to its slots around the leader, where he is") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d);
+    while (w.squadBoundPhase(0) != 2) {
+        REQUIRE(w.tick() < 600);
+        w.step();
+    }
+    const std::uint32_t leader = w.squads()[0].leader;
+    const Vec2 lead = w.soldierPosition(leader);
+    const Vec2 heading = w.squads()[0].heading;
+    const Vec2 goalBefore = w.soldierGoal(leader);
+    w.step();
+    std::uint32_t bMen = 0;
+    for (const auto m : w.squads()[0].members) {
+        if (m == leader) continue;
+        if (w.soldierBoundTeam(m) == 1) {
+            ++bMen;
+            // His goal is a slot beside and behind the leader's present place: within 6 m of it, behind
+            // (the wedge puts its followers back from the leader).
+            CHECK(length(w.soldierGoal(m) - lead) < Scalar(10));
+            const Vec2 rel = w.soldierGoal(m) - lead;
+            CHECK(rel.x * heading.x + rel.y * heading.y <
+                  Scalar(-4)); // 5 m behind him (the wedge's slot), not 5 m less than a look-ahead
+        } else {
+            CHECK(length(w.soldierGoal(m) - w.soldierPosition(m)) <
+                  Scalar(1)); // team A holds (cover or here)
+        }
+    }
+    CHECK(bMen == 1);
+    CHECK(w.squads()[0].heading == heading);    // the heading does not turn
+    CHECK(w.soldierGoal(leader) == goalBefore); // and the leader gets no new goal
+    CHECK(w.soldierPosition(leader) == lead);   // he is down
+}
+
+TEST_CASE("drills: T-DRL-4 a rusher ignores his suppression speed_mult, a pinned man too") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d);
+    while (w.squadBoundPhase(0) != 1) {
+        REQUIRE(w.tick() < 400);
+        w.step();
+    }
+    const std::uint32_t leader = w.squads()[0].leader;
+    for (int k = 0; k < 10; ++k) {
+        WorldTestAccess::setSuppression(w, leader, Scalar(70), SuppressionState::Pinned, w.tick(),
+                                        kBdShooter);
+        const Vec2 at = w.soldierPosition(leader);
+        w.step();
+        CHECK(length(w.soldierPosition(leader) - at) == doctest::Approx(0.165).epsilon(0.01));
+    }
+}
+
+TEST_CASE("drills: T-DRL-5 rushers pick no target; the team on the ground fires") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d, BdQuadArmed);
+    std::size_t byRushers = 0, byResting = 0, byAnyUnbounded = 0;
+    while (w.tick() < 1500) {
+        std::vector<std::uint8_t> rushing;
+        const std::uint8_t phase = w.squadBoundPhase(0);
+        for (const auto m : w.squads()[0].members)
+            rushing.push_back(w.soldierRushing(m));
+        w.step();
+        for (const CombatEvent& e : w.events()) {
+            if (e.type != CombatEventType::Shot || e.shooter >= 4) continue;
+            if (rushing[e.shooter])
+                ++byRushers;
+            else if (phase != 0)
+                ++byResting;
+            else
+                ++byAnyUnbounded;
+        }
+    }
+    CHECK(byRushers == 0);
+    CHECK(byResting > 0);
+    CHECK(byAnyUnbounded > 0); // before the first bound they fire as usual
+}
+
+TEST_CASE(
+    "drills: T-DRL-6 bounding ends 201 ticks after the last shot, a trio never bounds, length_m 0 never") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    SUBCASE("the threat ends") {
+        World w = bdWorld(g, d);
+        w.submit(setFire(1, FireMode::HoldFire, 600));
+        while (w.tick() < 600)
+            w.step();
+        REQUIRE(w.squadBoundPhase(0) != 0);
+        const Tick last = w.squads()[0].lastShotAt;
+        REQUIRE(last < 600);
+        while (w.tick() < last + 201) // the step of tick last + 200 is the last in which it is under threat
+            w.step();
+        CHECK(w.squadBoundPhase(0) != 0);
+        w.step(); // tick last + 201: not shot at within 10 s any more
+        CHECK(w.squadBoundPhase(0) == 0);
+        for (const auto m : w.squads()[0].members)
+            CHECK_FALSE(w.soldierCoverCell(m).has_value()); // released
+        // Everyone walks on at the walk, 0.11 m a tick (a follower behind his slot hurries).
+        const std::uint32_t leader = w.squads()[0].leader;
+        const Vec2 at = w.soldierPosition(leader);
+        w.step();
+        CHECK(length(w.soldierPosition(leader) - at) == doctest::Approx(0.11).epsilon(0.01));
+        CHECK(w.squads()[0].moving);
+    }
+    SUBCASE("three men never bound (min_men 4)") {
+        World w = bdWorld(g, d, BdTrio);
+        while (w.tick() < 700) {
+            w.step();
+            CHECK(w.squadBoundPhase(0) == 0);
+        }
+        CHECK(w.squads()[0].lastShotAt != kNeverTick); // under fire all the time
+    }
+    SUBCASE("length_m 0 turns it off") {
+        const DataTables off = bdTables(Scalar(0));
+        World w = bdWorld(g, off);
+        while (w.tick() < 700) {
+            w.step();
+            CHECK(w.squadBoundPhase(0) == 0);
+        }
+    }
+    SUBCASE("a fast move is a rush the player chose: no bounding") {
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Fast);
+        while (w.tick() < 500) {
+            w.step();
+            CHECK(w.squadBoundPhase(0) == 0);
+        }
+        CHECK(w.squads()[0].lastShotAt != kNeverTick);
+    }
+}
+
+TEST_CASE("drills: T-DRL-7 a bounding squad arrives: the bound ends within 15 m of the destination") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d, BdQuad, {101, 180});
+    const Vec2 dest{101, 180};
+    w.stepN(3); // the Move is taken on the first step
+    Tick endedAt = kNeverTick;
+    Scalar leaderGap = 0;
+    bool wasBounding = false;
+    while (w.tick() < 3000 && w.squads()[0].moving) {
+        w.step();
+        const bool now = w.squadBoundPhase(0) != 0;
+        if (wasBounding && !now && endedAt == kNeverTick) {
+            endedAt = w.tick();
+            leaderGap = length(w.soldierPosition(w.squads()[0].leader) - dest);
+        }
+        wasBounding = now;
+    }
+    CHECK_FALSE(w.squads()[0].moving); // under fire to the last, and it still got there
+    REQUIRE(endedAt != kNeverTick);
+    CHECK(leaderGap <= Scalar(15.2)); // the leader was within 15 m (one tick of rushing past)
+    CHECK(w.squadBoundPhase(0) == 0);
+    // Arrived: every man at his goal, none left holding a place short of his slot.
+    for (const auto m : w.squads()[0].members)
+        CHECK(length(w.soldierGoal(m) - w.soldierPosition(m)) <= Scalar(0.26));
+    // The wedge they stand in is the one a squad that never bounded ends in (the same set-up with length_m
+    // 0): no man is left behind at a place he held.
+    const auto spread = [](const World& x) {
+        Scalar widest = 0;
+        for (const auto m : x.squads()[0].members)
+            widest = std::max(widest, length(x.soldierPosition(m) - x.soldierPosition(x.squads()[0].leader)));
+        return widest;
+    };
+    const DataTables off = bdTables(Scalar(0));
+    World c = bdWorld(g, off, BdQuad, {101, 180});
+    c.stepN(3);
+    while (c.tick() < 3000 && c.squads()[0].moving)
+        c.step();
+    REQUIRE_FALSE(c.squads()[0].moving);
+    CHECK(spread(w) <= spread(c) + Scalar(2));
+}
+
+TEST_CASE("drills: bounding survives a leader's death and a new Move, and ends with a Stop (#837)") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    SUBCASE("the leader falls in phase A: the next man leads and the phase goes on") {
+        World w = bdWorld(g, d, BdQuint);
+        while (w.squadBoundPhase(0) != 1) {
+            REQUIRE(w.tick() < 400);
+            w.step();
+        }
+        w.stepN(10);
+        WorldTestAccess::kill(w, w.squads()[0].leader);
+        for (int k = 0; k < 6; ++k) {
+            w.step();
+            CHECK(w.squadBoundPhase(0) != 0);
+        }
+        CHECK(w.squads()[0].leader != 0);
+    }
+    SUBCASE("the leader falls this very tick: the phase is judged from the man who leads next") {
+        World w = bdWorld(g, d, BdQuint);
+        while (w.squadBoundPhase(0) != 1) {
+            REQUIRE(w.tick() < 400);
+            w.step();
+        }
+        w.stepN(10);
+        const std::uint32_t fallen = w.squads()[0].leader;
+        WorldTestAccess::kill(w, fallen);
+        std::uint32_t next = kNoSoldier;
+        for (const auto m : w.squads()[0].members)
+            if (next == kNoSoldier && w.soldierAlive(m)) next = m;
+        REQUIRE(next != kNoSoldier);
+        // The start of this A phase is set so that the fallen man (where he lies) has gone 14.5 m from it and
+        // his successor, further back, 15 m or more: the bound ends this tick only when it is judged from the
+        // successor.
+        const Vec2 from = w.soldierPosition(fallen) + Vec2{Scalar(14.5), 0};
+        REQUIRE(length(w.soldierPosition(next) - from) >= Scalar(15.2));
+        WorldTestAccess::setBound(w, 0, 1, w.squads()[0].boundTick, from);
+        w.step();
+        CHECK(w.squads()[0].leader == next);
+        CHECK(w.squadBoundPhase(0) == 2);
+    }
+    SUBCASE("a new Move keeps the phase") {
+        World w = bdWorld(g, d);
+        while (w.squadBoundPhase(0) != 1) {
+            REQUIRE(w.tick() < 400);
+            w.step();
+        }
+        w.submit(move(0, {241, 150}, w.tick()));
+        w.stepN(3);
+        CHECK(w.squadBoundPhase(0) != 0);
+        CHECK(w.squads()[0].destination == Vec2{241, 150});
+    }
+    SUBCASE("Stop ends it, and a halted squad takes cover as built") {
+        World w = bdWorld(g, d);
+        while (w.squadBoundPhase(0) != 2) {
+            REQUIRE(w.tick() < 600);
+            w.step();
+        }
+        w.submit(stop(0, w.tick()));
+        w.step();
+        CHECK(w.squadBoundPhase(0) == 0);
+        CHECK_FALSE(w.squads()[0].moving);
+    }
+}
+
+TEST_CASE("drills: T-DRL-13 (bound) the bound is deterministic, replays and snapshots") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    const auto run = [&](Tick ticks) {
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        while (w.tick() < ticks)
+            w.step();
+        return w;
+    };
+    const World a = run(900), b = run(900);
+    CHECK(a.stateHash() == b.stateHash());
+    const World r = World::fromReplay(a.replay(), 900, {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == a.stateHash());
+    // Snapshots in phase A and in phase B load back to the same hash and go on alike.
+    for (const std::uint8_t phase : {std::uint8_t(1), std::uint8_t(2)}) {
+        World mid = bdWorld(g, d);
+        while (mid.squadBoundPhase(0) != phase) {
+            REQUIRE(mid.tick() < 700);
+            mid.step();
+        }
+        mid.stepN(20);
+        REQUIRE(mid.squadBoundPhase(0) == phase);
+        const auto blob = mid.saveSnapshot();
+        auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+        REQUIRE(loaded);
+        CHECK(loaded->stateHash() == mid.stateHash());
+        CHECK(loaded->squadBoundPhase(0) == phase);
+        CHECK(loaded->squads()[0].boundTick == mid.squads()[0].boundTick);
+        CHECK(loaded->squads()[0].boundFrom == mid.squads()[0].boundFrom);
+        mid.stepN(400);
+        loaded->stepN(400);
+        CHECK(loaded->stateHash() == mid.stateHash());
+    }
+    // The state is in the hash: a squad with a different bound length hashes differently.
+    const DataTables longer = bdTables(Scalar(20));
+    World c = bdWorld(g, longer);
+    c.stepN(900);
+    CHECK(c.stateHash() != a.stateHash());
+}
+
+TEST_CASE("drills: bounding trades speed for safety: the leader gets to a point later than with length_m 0") {
+    const GameplayGrid g = bdGrid();
+    const auto arrivalTick = [&](Scalar lengthM) {
+        const DataTables d = bdTables(lengthM);
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        while (w.tick() < 4000) {
+            w.step();
+            if (w.soldierPosition(w.squads()[0].leader).x >= 61) return w.tick();
+        }
+        return kNeverTick;
+    };
+    const Tick plain = arrivalTick(Scalar(0)), bounded = arrivalTick(Scalar(15));
+    REQUIRE(plain != kNeverTick);
+    REQUIRE(bounded != kNeverTick);
+    // The first 40 m only (two bounds and a part): the halts cost time, but the rush is 1.5 times the walk,
+    // so the cost is small (491 against 439 ticks). Further on the comparison turns round: one rifle's fire
+    // suppresses a man who walks (speed_mult 0.75, then 0.2) and a rusher ignores it (drills.md 4), which the
+    // design's arithmetic (1.7 against 2.2 m/s) leaves out.
+    CHECK(bounded > plain + 30); // measured: 491 against 439
+}
+
+TEST_CASE("drills: the bound state is in the hash, field by field (#837)") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+    w.stepN(40);
+    const auto hashWith = [&](std::uint8_t phase, Tick tick, Vec2 from) {
+        World c = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        c.stepN(40);
+        WorldTestAccess::setBound(c, 0, phase, tick, from);
+        return c.stateHash();
+    };
+    const std::uint64_t plain = w.stateHash();
+    CHECK(hashWith(0, 0, {}) == plain);
+    const std::uint64_t base = hashWith(1, 7, {3, 4});
+    CHECK(base != plain);
+    CHECK(hashWith(2, 7, {3, 4}) != base); // the phase
+    CHECK(hashWith(1, 8, {3, 4}) != base); // the tick
+    CHECK(hashWith(1, 7, {5, 4}) != base); // from.x
+    CHECK(hashWith(1, 7, {3, 6}) != base); // from.y
+}
+
+TEST_CASE("drills: max_s ends a B phase that never gets to its slots, and a squad bounding does not react") {
+    const GameplayGrid g = bdGrid();
+    SUBCASE("bound.max_s 1: every B phase is over within 21 ticks") {
+        DataTables d = bdTables();
+        d.combat->drills.boundMaxS = Scalar(1);
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        const std::vector<BoundPhase> phases = runBound(w, 900);
+        REQUIRE(phases.size() >= 4);
+        std::size_t bs = 0;
+        for (const BoundPhase& p : phases)
+            if (p.phase == 2 && &p != &phases.back()) {
+                ++bs;
+                CHECK(p.to - p.from + 1 <= 21);
+            }
+        CHECK(bs >= 2);
+    }
+    SUBCASE("react.fresh_s 2 would make a new contact in mid-bound: the bounding squad does not react") {
+        DataTables d = bdTables();
+        d.combat->drills.reactFreshS = Scalar(2);
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        // A gap in the fire from tick 300 to 400 (5 s): longer than fresh_s, shorter than threat_s.
+        w.submit(setFire(1, FireMode::HoldFire, 300));
+        w.submit(setFire(1, FireMode::FireAtWill, 400));
+        int n = 0;
+        bool boundedAcrossGap = true;
+        while (w.tick() < 700) {
+            n += reacts(w);
+            if (w.tick() > 305 && w.tick() < 420 && w.squadBoundPhase(0) == 0) boundedAcrossGap = false;
+        }
+        CHECK(boundedAcrossGap);
+        CHECK(n == 1); // the first contact only
+    }
+}
+
+TEST_CASE("drills: the team that rushes has no cover cell, the team that went to ground has (#837)") {
+    // A wall of cells (15..100, 96) (x 30-201 m, y 192-194 m) just north of the men's route (y 171-186 m): it
+    // stands between them and the shooter (131, 280), so men within 3 cells of it find rank-2 cover south of
+    // it.
+    auto grid = GameplayGrid::create(256, 256);
+    REQUIRE(grid);
+    for (std::uint32_t y = 0; y < 256; ++y)
+        for (std::uint32_t x = 0; x < 256; ++x)
+            grid->setTerrain(x, y, TerrainClass::Open);
+    for (std::uint32_t x = 15; x <= 100; ++x)
+        grid->setFeature(x, 96, Feature::Wall);
+    grid->rebuildCosts(realData().terrain);
+    const DataTables d = bdTables();
+    World w = bdWorld(*grid, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+    std::size_t restingInCover = 0, phasesSeen = 0;
+    std::uint8_t last = 0;
+    while (w.tick() < 900) {
+        w.step();
+        const std::uint8_t phase = w.squadBoundPhase(0);
+        phasesSeen += phase != last && phase != 0;
+        last = phase;
+        if (phase == 0) continue;
+        for (const auto m : w.squads()[0].members) {
+            INFO("tick ", w.tick(), " phase ", int(phase), " man ", m, " team ", int(w.soldierBoundTeam(m)));
+            if (w.soldierRushing(m))
+                CHECK_FALSE(w.soldierCoverCell(m).has_value()); // up and running: no cell held
+            else
+                restingInCover += w.soldierCoverCell(m).has_value();
+        }
+    }
+    CHECK(phasesSeen >= 4);
+    CHECK(restingInCover > 0); // the dive found cover for the men on the ground
+}
+
+TEST_CASE("drills: a bound cannot end by arrival, and a halt after the drills step ends it (#837)") {
+    const GameplayGrid g = bdGrid();
+    const DataTables d = bdTables();
+    SUBCASE("phase B with the last waypoint reached: team B at its slots does not end the move") {
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        while (w.squadBoundPhase(0) != 2) {
+            REQUIRE(w.tick() < 600);
+            w.step();
+        }
+        // The route's last leg is the long one (a path with its corner already passed).
+        WorldTestAccess::setPath(w, 0, {w.soldierPosition(w.squads()[0].leader), {241, 180}}, 1);
+        while (w.squadBoundPhase(0) == 2) {
+            REQUIRE(w.tick() < 900);
+            w.step();
+            CHECK(w.squads()[0].moving);
+        }
+        CHECK(w.squadBoundPhase(0) == 1);
+    }
+    SUBCASE("a team B man blocked on his way to his slot counts as there: phase B ends") {
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        while (w.squadBoundPhase(0) != 2) {
+            REQUIRE(w.tick() < 600);
+            w.step();
+        }
+        w.stepN(2); // team B is far from its slots
+        REQUIRE(w.squadBoundPhase(0) == 2);
+        for (const auto m : w.squads()[0].members)
+            if (w.soldierBoundTeam(m) == 1) WorldTestAccess::setBlocked(w, m, true);
+        w.step(); // the drills step reads the mark before movement clears it
+        CHECK(w.squadBoundPhase(0) == 1);
+    }
+    SUBCASE("a halt (a failed path, say) after the drills step ends the bound at once") {
+        World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+        while (w.squadBoundPhase(0) != 1) {
+            REQUIRE(w.tick() < 400);
+            w.step();
+        }
+        WorldTestAccess::haltSquad(w, 0);
+        CHECK(w.squadBoundPhase(0) == 0);
+        for (const auto m : w.squads()[0].members)
+            CHECK_FALSE(w.soldierRushing(m));
+    }
+}
+
+TEST_CASE("drills: with react off a squad still bounds at its first shot, and team B holds (#837)") {
+    const GameplayGrid g = bdGrid();
+    DataTables d = bdTables();
+    d.combat->drills.reactPauseS = Scalar(0);
+    World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false);
+    const std::vector<BoundPhase> phases = runBound(w, 600);
+    REQUIRE(phases.size() >= 2);
+    CHECK(phases[0].phase == 1);
+    CHECK(phases[0].from <= 103); // the first shot is on tick 100; lastShotAt is read from the tick after
+}
+
+TEST_CASE("drills: a squad whose path is still being found does not start a bound (#837)") {
+    const GameplayGrid g = bdGrid();
+    DataTables d = bdTables();
+    // Shot at from tick 100 while halted; the Move comes on tick 300. On that tick the move has no path yet
+    // (the drills step runs before the paths are taken): not eligible. A tick later it is.
+    World w = bdWorld(g, d, BdQuad, {241, 180}, 100, MovePace::Normal, false, 300);
+    while (w.tick() < 301)
+        w.step(); // the last step run is tick 300's
+    REQUIRE(w.squads()[0].moving);
+    CHECK(w.squadBoundPhase(0) == 0);
+    w.step();
+    CHECK(w.squadBoundPhase(0) == 1);
+}
