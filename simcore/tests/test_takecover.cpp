@@ -656,16 +656,28 @@ WorldConfig tcov12Config(const DataTables& d, std::uint64_t seed = 1) {
     return c;
 }
 
+// Rounds that reached the defenders (ADC, player 0): every Hit or CoverHit on one of them, and the CoverHits.
+struct DefenderRounds {
+    std::size_t reached = 0, stopped = 0;
+};
+
 // T-COV-12's run: simcli --seed 1 --ticks 9600 ... --scenario hold_wall --advance-to 620,428.
-World runHoldWall(const DataTables& d, std::size_t& coverHits, std::uint64_t seed = 1) {
+World runHoldWall(const DataTables& d, std::size_t& coverHits, std::uint64_t seed = 1,
+                  DefenderRounds* defenders = nullptr) {
     World w(tcov12Config(d, seed));
     submitScenario(w, *holdWall().scenario.scenario);
     submitScenarioAdvance(w, *holdWall().scenario.scenario, {620, 428});
     coverHits = 0;
     for (int t = 0; t < 9600; ++t) {
         w.step();
-        for (const auto& e : w.events())
-            coverHits += e.type == CombatEventType::CoverHit;
+        for (const auto& e : w.events()) {
+            const bool cover = e.type == CombatEventType::CoverHit;
+            coverHits += cover;
+            if (defenders && (cover || e.type == CombatEventType::Hit) && w.soldierOwner(e.target) == 0) {
+                ++defenders->reached;
+                defenders->stopped += cover;
+            }
+        }
     }
     return w;
 }
@@ -723,18 +735,31 @@ TEST_CASE("take cover: T-COV-12 defenders halting by the map 01 wall take hits i
     // T-COV-12 (lead ruling on #685): over seeds 1-10 the defenders (ADC, player 0) lose fewer men with
     // taking cover than without, and the wall takes more hits with it. Measured on this branch (re-slotting
     // off, radius 8 vs 0): dead 61 vs 152, cover hits 49 vs 20 (main: 52 vs 141, 48 vs 19).
+    //
+    // Since #816 (fire at men, combat.md 3.6) the wall's share of the rounds is checked, not its count: a
+    // round only reaches the wall after passing the hit roll, and the range fall-off, the posture factor and
+    // the new heavy hit_mult (0.4) cut those rolls, which combat.md 3.6.7 names ("fewer hits on men behind
+    // walls also means fewer struck rounds on those walls"). Taking cover still sends the defenders' rounds
+    // into the wall: measured (#816 merged with main 7929538) ADC dead 26 / 96, rounds reaching ADC
+    // stopped by cover 28 of 54 (52 %) / 29 of 125 (23 %); all cover hits 29 / 35. Main before #816: dead
+    // 100 / 196, stopped 81 of 181 (45 %) / 24 of 221 (11 %); all cover hits 84 / 24.
     std::size_t deadOn = 0, deadOff = 0, hitsOn = 0, hitsOff = 0;
+    DefenderRounds on10, off10;
     for (std::uint64_t seed = 1; seed <= 10; ++seed) {
         std::size_t h = 0;
-        deadOn += deadOf(runHoldWall(realData(), h, seed), 0);
+        deadOn += deadOf(runHoldWall(realData(), h, seed, &on10), 0);
         hitsOn += h;
-        deadOff += deadOf(runHoldWall(d0, h, seed), 0);
+        deadOff += deadOf(runHoldWall(d0, h, seed, &off10), 0);
         hitsOff += h;
     }
     MESSAGE("seeds 1-10, taking cover on / off: ADC dead ", deadOn, " / ", deadOff, ", cover hits ", hitsOn,
-            " / ", hitsOff);
+            " / ", hitsOff, ", rounds reaching ADC stopped by cover ", on10.stopped, " of ", on10.reached,
+            " / ", off10.stopped, " of ", off10.reached);
     CHECK(deadOn < deadOff);
-    CHECK(hitsOn > hitsOff);
+    // stopped / reached with cover > without, in integers (both runs reach ADC with some rounds).
+    REQUIRE(on10.reached > 0);
+    REQUIRE(off10.reached > 0);
+    CHECK(on10.stopped * off10.reached > off10.stopped * on10.reached);
 }
 
 TEST_CASE("take cover: T-COV-13 taking cover is deterministic and replays") {
