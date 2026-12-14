@@ -69,17 +69,21 @@ ContentionGroundMask::FVectorLayers GroundVectors(const FPlan& Plan, const FMapL
 	Layout.TerrainClassOf.GetKeys(TerrainIds);
 	TerrainIds.Sort();
 	TArray<FVector2f> GatePoints;
+	// Pass 1: every field polygon, so pass 2's gate test sees them all whatever the ids sort to.
 	for (const FString& Id : TerrainIds)
 	{
-		const FString& Class = Layout.TerrainClassOf[Id];
-		if (Class == TEXT("field"))
+		if (Layout.TerrainClassOf[Id] == TEXT("field"))
 		{
 			if (const TArray<FVector2f>* P = Layout.Polygons.Find(Id))
 			{
 				Out.FieldPolys.Add(*P);
 			}
-			continue;
 		}
+	}
+	// Pass 2: roads and tracks, their mud and gates.
+	for (const FString& Id : TerrainIds)
+	{
+		const FString& Class = Layout.TerrainClassOf[Id];
 		const TArray<FVector2f>* Line = Layout.Lines.Find(Id);
 		if (!Line || Line->Num() < 2 || (Class != TEXT("road") && Class != TEXT("track")))
 		{

@@ -259,6 +259,28 @@ bool FGroundMaskMap01Test::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGroundMaskGateOrderTest, "Contention.GroundMask.GateIdOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FGroundMaskGateOrderTest::RunTest(const FString&)
+{
+	// A gate is found whatever its id sorts to against the field's: "gate_a" sorts before "zfield".
+	ContentionDressing::FMapLayout Layout;
+	Layout.TerrainClassOf.Add(TEXT("zfield"), TEXT("field"));
+	Layout.Polygons.Add(TEXT("zfield"), {FVector2f(40.f, 40.f), FVector2f(100.f, 40.f), FVector2f(100.f, 80.f), FVector2f(40.f, 80.f)});
+	Layout.TerrainClassOf.Add(TEXT("gate_a"), TEXT("track"));
+	Layout.Lines.Add(TEXT("gate_a"), {FVector2f(30.f, 60.f), FVector2f(50.f, 60.f)}); // from outside, ends inside
+	Layout.HalfWidthCells.Add(TEXT("gate_a"), 1.f);
+	const simcore::GameplayGrid Grid = *simcore::GameplayGrid::create(Cells, Cells);
+	const FVectorLayers V = ContentionDressing::GroundVectors(ContentionDressing::FPlan(), Layout, Grid, ContentionTerrain::FPaint());
+	TestEqual(TEXT("one field polygon"), V.FieldPolys.Num(), 1);
+	TestEqual(TEXT("the gate whose id sorts before the field's"), V.Gates.Num(), 1);
+	if (V.Gates.Num() == 1)
+	{
+		TestTrue(TEXT("the way in is +x"), V.Gates[0].In.X > 0.99f);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGroundMaskGuardTest, "Contention.GroundMask.NonSquareGivesNothing",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FGroundMaskGuardTest::RunTest(const FString&)
