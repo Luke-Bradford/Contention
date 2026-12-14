@@ -273,6 +273,7 @@ bool FContentionRagdollFeetTest::RunTest(const FString&)
 	constexpr float MaxOffPlaneDeg = 40.f; // a real ankle gives some 20-30 degrees of roll and twist
 	constexpr float MinFlexDeg = 15.f;     // toes pointed fully: ~55 degrees from standing
 	constexpr float MaxFlexDeg = 125.f;    // shin bent over the foot: ~50 degrees from standing
+	constexpr float MinAhead = 0.2f;       // the foot's share pointing the knee's way (0.31 measured, #861)
 	FVector Start[PointCount];
 	Standing(Start);
 	FGround Slope;
@@ -313,7 +314,7 @@ bool FContentionRagdollFeetTest::RunTest(const FString&)
 		BentSamples, WorstOff, WorstAhead, MinFlex, MaxFlex));
 	TestTrue(TEXT("the legs bent (the hinge checks measured something)"), BentSamples > 0);
 	TestTrue(TEXT("no foot turned off its hinge"), WorstOff <= MaxOffPlaneDeg);
-	TestTrue(TEXT("no foot turned back behind the shin"), WorstAhead >= 0.f);
+	TestTrue(TEXT("no foot turned back toward the shin"), WorstAhead >= MinAhead);
 	TestTrue(TEXT("no ankle folded flat"), MinFlex >= MinFlexDeg);
 	TestTrue(TEXT("no ankle bent over"), MaxFlex <= MaxFlexDeg);
 	return true;
