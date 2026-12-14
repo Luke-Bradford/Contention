@@ -193,6 +193,52 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 	TestTrue(TEXT("pinned, hit"), Choose(0.f, true, 3.f, true, true) == ESoldierAnim::ProneHit);
 	TestTrue(TEXT("pinned and moving: crawls"), Choose(0.4f, true, 0.f, true, true) == ESoldierAnim::Crawl);
 
+	// Drills (drills.md 10 animation cues, #840).
+	auto Drill = [](ESoldierAnim Was, float Speed, auto Set) {
+		FSoldierAnimInput In;
+		In.Was = Was;
+		In.SpeedMps = Speed;
+		In.StillSeconds = 5.f;
+		Set(In);
+		return ChooseSoldierAnim(In);
+	};
+	const auto Reacting = [](FSoldierAnimInput& In) { In.bReacting = true; };
+	TestTrue(TEXT("contact: a standing man dives"), Drill(ESoldierAnim::Walk, 0.f, Reacting) == ESoldierAnim::Dive);
+	TestTrue(TEXT("contact: then lies"), Drill(ESoldierAnim::Kneel, 0.f, Reacting) == ESoldierAnim::Prone);
+	TestTrue(TEXT("contact: and fires from the ground"), Drill(ESoldierAnim::Prone, 0.f, [](FSoldierAnimInput& In) {
+		In.bReacting = true;
+		In.bFiring = true;
+	}) == ESoldierAnim::ProneFire);
+	TestTrue(TEXT("contact: a man sent to cover runs"), Drill(ESoldierAnim::Walk, 2.f, [](FSoldierAnimInput& In) {
+		In.bReacting = true;
+		In.bWalkingToCover = true;
+	}) == ESoldierAnim::Run);
+	TestTrue(TEXT("contact: and drops on arrival"), Drill(ESoldierAnim::Run, 0.f, Reacting) == ESoldierAnim::Dive);
+	TestTrue(TEXT("the dive plays out"), Drill(ESoldierAnim::Dive, 0.f, [](FSoldierAnimInput&) {}) == ESoldierAnim::Dive);
+	const auto Wounded = [](FSoldierAnimInput& In) { In.bWounded = true; };
+	TestTrue(TEXT("wounded on his feet: goes down"), Drill(ESoldierAnim::Walk, 0.f, Wounded) == ESoldierAnim::Dive);
+	TestTrue(TEXT("wounded: lies (no ragdoll)"), Drill(ESoldierAnim::Dive, 0.f, [](FSoldierAnimInput& In) {
+		In.bWounded = true;
+		In.bWasDone = true;
+	}) == ESoldierAnim::Prone);
+	TestTrue(TEXT("wounded and moving at crawl_mps (0.3 m/s): crawls"), Drill(ESoldierAnim::Prone, 0.3f, Wounded) == ESoldierAnim::Crawl);
+	TestTrue(TEXT("wounded and still: lies"), Drill(ESoldierAnim::Crawl, 0.f, Wounded) == ESoldierAnim::Prone);
+	TestTrue(TEXT("wounded and hauled: lies still"), Drill(ESoldierAnim::Prone, 1.f, [](FSoldierAnimInput& In) {
+		In.bWounded = true;
+		In.bHauled = true;
+	}) == ESoldierAnim::Prone);
+	TestTrue(TEXT("hauling: bent low"), Drill(ESoldierAnim::Walk, 1.f, [](FSoldierAnimInput& In) { In.bHauling = true; })
+			== ESoldierAnim::CrouchWalk);
+	TestTrue(TEXT("hauling, halted: as any halted man"), Drill(ESoldierAnim::Kneel, 0.f, [](FSoldierAnimInput& In) {
+		In.bHauling = true;
+	}) == ESoldierAnim::Kneel);
+
+	// The drag's stand-in: the wounded man drawn 0.9 m behind his dragger, against their move; kept where it ends.
+	TestTrue(TEXT("hauling: the sim has them on one spot"), IsHauling(FVector2f(10.f, 10.f), FVector2f(10.f, 10.02f)));
+	TestFalse(TEXT("not yet: the dragger is on his way"), IsHauling(FVector2f(10.f, 10.f), FVector2f(12.f, 10.f)));
+	TestTrue(TEXT("behind them"), HaulOffset(FVector2f(0.05f, 0.f), FVector2f::ZeroVector).Equals(FVector2f(-HaulBehindMetres, 0.f), 1e-5f));
+	TestTrue(TEXT("still: the last offset stays"), HaulOffset(FVector2f::ZeroVector, FVector2f(0.f, 0.9f)).Equals(FVector2f(0.f, 0.9f)));
+
 	// Every fallback chain ends at Idle within a few steps; Run falls back to Walk.
 	for (int32 A = 0; A < static_cast<int32>(ESoldierAnim::Count); ++A)
 	{

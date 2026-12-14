@@ -150,6 +150,32 @@ bool FContentionHudOrderLabelTest::RunTest(const FString&)
 	TestEqual(TEXT("holding"), OrderLabel(In, Window), FString(TEXT("Holding")));
 	TestEqual(TEXT("hold word"), OrderWord(In, Window), FString(TEXT("Hold")));
 
+	// Drills (drills.md 10 H-2, #840): after falling back, before the garrison and move labels.
+	FOrderInputs Drill;
+	Drill.bMoving = true;
+	Drill.bReacting = true;
+	Drill.bDragging = true;
+	Drill.Garrison = EGarrison::Entering;
+	Drill.TicksSinceContactHalt = 0;
+	Drill.bTakingCover = true;
+	Drill.bFallingBack = true;
+	TestEqual(TEXT("falling back beats contact"), OrderLabel(Drill, Window), FString(TEXT("Falling back")));
+	Drill.bFallingBack = false;
+	Drill.bBroken = true;
+	TestEqual(TEXT("broken beats contact"), OrderLabel(Drill, Window), FString(TEXT("Broken: running")));
+	Drill.bBroken = false;
+	TestEqual(TEXT("contact beats the garrison and moving"), OrderLabel(Drill, Window), FString(TEXT("Contact!")));
+	TestEqual(TEXT("contact word"), OrderWord(Drill, Window), FString(TEXT("Contact")));
+	Drill.bReacting = false;
+	TestEqual(TEXT("a drag needs the squad halted"), OrderLabel(Drill, Window), FString(TEXT("Entering 0/0")));
+	Drill.bMoving = false;
+	TestEqual(TEXT("dragging beats the garrison"), OrderLabel(Drill, Window), FString(TEXT("Dragging wounded")));
+	TestEqual(TEXT("drag word"), OrderWord(Drill, Window), FString(TEXT("Drag")));
+	Drill.Garrison = EGarrison::None;
+	TestEqual(TEXT("dragging beats a contact halt and taking cover"), OrderLabel(Drill, Window), FString(TEXT("Dragging wounded")));
+	Drill.bDragging = false;
+	TestEqual(TEXT("then the halt as before"), OrderLabel(Drill, Window), FString(TEXT("Halted: contact")));
+
 	// Move-line colours (hud.md 7.2).
 	FOrderInputs Line;
 	Line.bMoving = true;
@@ -455,6 +481,19 @@ bool FContentionHudKeysTest::RunTest(const FString&)
 	UContentionOrderSettings* SmokeOnCamera = DuplicateObject(Shipped, GetTransientPackage());
 	SmokeOnCamera->SmokeKeys = {EKeys::W};
 	TestTrue(TEXT("smoke on a camera key"), !SmokeOnCamera->Validate(Camera).IsEmpty());
+
+	// #840 (drills.md 10 H-7): K (SCREEN) is required and may not clash with an order, the camera or another list.
+	UContentionOrderSettings* NoScreen = DuplicateObject(Shipped, GetTransientPackage());
+	NoScreen->ScreenKeys.Reset();
+	TestTrue(TEXT("K (screen) needs a key"), !NoScreen->Validate(Camera).IsEmpty());
+	TestTrue(TEXT("K is the shipped screen key"), Shipped->ScreenKeys.Contains(EKeys::K));
+	for (const FKey& Taken : {EKeys::X, EKeys::B, EKeys::T, EKeys::Z, EKeys::V, EKeys::R, EKeys::U, EKeys::N, EKeys::W, EKeys::F,
+			 EKeys::Q, EKeys::SpaceBar, EKeys::Escape, EKeys::Enter, EKeys::LeftAlt, EKeys::LeftControl, EKeys::LeftShift})
+	{
+		UContentionOrderSettings* Clash = DuplicateObject(Shipped, GetTransientPackage());
+		Clash->ScreenKeys = {Taken};
+		TestTrue(*FString::Printf(TEXT("screen on %s is a clash"), *Taken.ToString()), !Clash->Validate(Camera).IsEmpty());
+	}
 
 	// Another list taking B: the clash is found whichever list holds it.
 	UContentionOrderSettings* BreachOnB = DuplicateObject(Shipped, GetTransientPackage());
@@ -800,7 +839,8 @@ float RefTextWidth(const FString& Text, float PxRef)
 	return W;
 }
 
-TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true, bool bFireMissionShown = true)
+TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float ScreenWidth, bool bSmokeShown = true, bool bFireMissionShown = true,
+	bool bScreenShown = true)
 {
 	const UContentionOrderSettings* Orders = GetDefault<UContentionOrderSettings>();
 	FOrderBarMetrics M;
@@ -812,7 +852,7 @@ TArray<FOrderButtonRect> ShippedOrderBar(const UContentionHudSettings& S, float 
 	M.KeyPx = S.TextPixels * 0.85f;
 	M.Margin = S.MarginPixels;
 	return LayoutOrderBar(ScreenWidth, S.ReferenceHeightPixels, M, RefTextWidth,
-		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown, bFireMissionShown);
+		[Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); }, bSmokeShown, bFireMissionShown, bScreenShown);
 }
 } // namespace
 
@@ -904,6 +944,19 @@ bool FContentionHudPanelLayoutTest::RunTest(const FString&)
 		const TArray<FOrderButtonRect> NoFireBar = ShippedOrderBar(*S, W, true, false);
 		TestEqual(TEXT("without an indirect squad, one button fewer"), NoFireBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
 		TestFalse(TEXT("and it is not FIRE MISSION"), NoFireBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::FireMission; }));
+		// #840: SCREEN (K) is the last button of row 2, after SMOKE, left out while no selected squad carries grenades.
+		const FOrderButtonRect* Screen = Bar.FindByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Screen; });
+		if (TestTrue(TEXT("SCREEN is placed"), Screen != nullptr && Smoke != nullptr))
+		{
+			TestEqual(TEXT("SCREEN is on row 2"), ButtonRow(EOrderButton::Screen), 1);
+			TestTrue(TEXT("SCREEN is right of SMOKE"), Screen->Rect.Min.X >= Smoke->Rect.Max.X);
+			TestEqual(TEXT("its key is K"), OrderButtonKey(*GetDefault<UContentionOrderSettings>(), EOrderButton::Screen), FString(TEXT("K")));
+			TestEqual(TEXT("its label"), FString(ButtonLabel(EOrderButton::Screen)), FString(TEXT("SCREEN")));
+			TestTrue(TEXT("SCREEN is in the sim"), IsButtonAvailable(EOrderButton::Screen));
+		}
+		const TArray<FOrderButtonRect> NoScreenBar = ShippedOrderBar(*S, W, true, true, false);
+		TestEqual(TEXT("without grenades, one button fewer"), NoScreenBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
+		TestFalse(TEXT("and it is not SCREEN"), NoScreenBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Screen; }));
 		const TArray<FOrderButtonRect> NoSmokeBar = ShippedOrderBar(*S, W, false);
 		TestEqual(TEXT("without smoke, one button fewer"), NoSmokeBar.Num(), static_cast<int32>(EOrderButton::Count) - 1);
 		TestFalse(TEXT("and it is not SMOKE"), NoSmokeBar.ContainsByPredicate([](const FOrderButtonRect& B) { return B.Button == EOrderButton::Smoke; }));
