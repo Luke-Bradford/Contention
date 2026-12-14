@@ -1668,8 +1668,9 @@ class World {
     std::vector<std::vector<std::int32_t>> floorPts_;
     std::vector<std::int32_t> standing_;
     std::vector<std::uint32_t> bldRevision_;
-    // bldTouched_[b]: b took a section, roof or storey hit this tick; set by the hit, cleared by the destruction
-    // step (so only the test hooks set it between steps). blast_: the building the current blast() hit (7.1).
+    // bldTouched_[b]: b took a section, roof or storey hit this tick; set by the hit, cleared by the
+    // destruction step (so only the test hooks set it between steps). blast_: the building the current
+    // blast() hit (7.1).
     std::vector<std::uint8_t> bldTouched_;
     BlastBuilding blast_;
     // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
