@@ -56,11 +56,13 @@ std::uint32_t unit(const char* id) {
     return *u;
 }
 
-MapBuilding b0(std::optional<MapConstruction> construction = std::nullopt) {
+MapBuilding b0(std::optional<MapConstruction> construction = std::nullopt,
+               std::vector<MapPoint> polygon = {}) {
+    if (polygon.empty()) polygon = {{100, 100}, {120, 100}, {120, 112}, {100, 112}};
     return {.id = "b0",
             .kind = "house",
             .heightM = 7,
-            .polygon = {{100, 100}, {120, 100}, {120, 112}, {100, 112}},
+            .polygon = std::move(polygon),
             .construction = std::move(construction)};
 }
 
@@ -75,19 +77,25 @@ struct Rig {
 struct RigOptions {
     std::vector<std::int32_t> damage;
     const DataTables* data = &tables();
+    std::vector<CellXY> water;                   // impassable cells outside B0
     std::vector<CellXY> walls;                   // wall cells outside B0
     std::optional<MapConstruction> construction; // B0's walls
+    std::vector<MapPoint> polygon;               // B0's outline instead of the rectangle
 };
 
 std::unique_ptr<Rig> rig(RigOptions o = {}) {
     auto g = GameplayGrid::create(128, 128);
     REQUIRE(g);
-    std::vector<MapBuilding> buildings{b0(o.construction)};
+    std::vector<MapBuilding> buildings{b0(o.construction, o.polygon)};
     for (const CellXY c : polygonCells(buildings[0].polygon, 128))
         g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
     for (const CellXY c : o.walls)
         g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Wall);
-    g->rebuildCosts(openRules());
+    for (const CellXY c : o.water)
+        g->setTerrain(std::uint32_t(c.x), std::uint32_t(c.y), TerrainClass::Water);
+    TerrainRules terrain = openRules();
+    if (!o.water.empty()) terrain.multiplier[std::size_t(TerrainClass::Water)].fill(Scalar(0));
+    g->rebuildCosts(terrain);
     auto r = std::make_unique<Rig>(Rig{*g, std::move(buildings), std::move(o.damage), nullptr, {}});
     r->config = {.seed = 7, .data = o.data, .grid = &r->grid, .buildings = &r->buildings};
     if (!r->damage.empty()) r->config.buildingDamage = &r->damage;
@@ -302,6 +310,49 @@ TEST_CASE("T-DV2-10: a point inside the house gives the nearest facade cell (tie
     s.w->step();
     CHECK(s.w->squadRam(s.tank).bay == CellXY{55, 55});
     CHECK(s.w->squadRam(s.tank).approach == CellXY{55, 56});
+}
+
+TEST_CASE("T-DV2-10: a 45 degree face: the approach axis tie goes to the lower y, then the lower x") {
+    // The edge (120, 110) -> (110, 120) has the outward normal (1, 1) / sqrt 2: east and south tie.
+    Scene s = scene({.polygon = {{100, 100}, {120, 100}, {120, 110}, {110, 120}, {100, 120}}});
+    World& w = *s.w;
+    const BuildingInfo& info = w.buildingInfo(0);
+    std::optional<CellXY> diag;
+    for (std::size_t k = 0; k < info.facade.size() && !diag; ++k) {
+        const std::uint32_t f = info.facadeFace[k];
+        if (f == kNoFace || std::abs(info.faceNormal[f].x - info.faceNormal[f].y) > Scalar(1e-3) ||
+            info.faceNormal[f].x < Scalar(0.5))
+            continue;
+        const CellXY c = info.facade[k];
+        const auto isDoor = [&](CellXY d) {
+            return std::find(info.doors.begin(), info.doors.end(), d) != info.doors.end();
+        };
+        if (isDoor({c.x + 1, c.y}) && isDoor({c.x, c.y + 1})) diag = c;
+    }
+    REQUIRE(diag);
+    ram(w, s.tank, {Scalar(diag->x * 2 + 1), Scalar(diag->y * 2 + 1)});
+    w.step();
+    REQUIRE(w.squadRam(s.tank).state == RamState::Approaching);
+    CHECK(w.squadRam(s.tank).bay == *diag);
+    CHECK(w.squadRam(s.tank).approach == CellXY{diag->x + 1, diag->y}); // east, not south
+}
+
+TEST_CASE("T-DV2-10: a move to A that fails inside the order drops the ram at once") {
+    // A = (55, 56) is surrounded by impassable water on its three open sides and the house cells next to it
+    // (this rig's grid lets vehicles through building cells, as it has no destruction costs), so the tank has
+    // no way to its centre.
+    Scene s = scene({.water = {{54, 56}, {56, 56}, {55, 57}, {54, 55}, {55, 55}, {56, 55}}});
+    World& w = *s.w;
+    ram(w, s.tank, {111, 110.5});
+    long dropped = 0;
+    for (int k = 0; k < 60; ++k) { // the order is applied on the first step; a failed path may take a few
+        w.step();
+        dropped += long(eventsOf(w, CombatEventType::OrderDropped).size());
+        if (w.squadRam(s.tank).state == RamState::None) break;
+    }
+    CHECK(w.squadRam(s.tank).state == RamState::None);
+    CHECK(dropped == 1);
+    CHECK(w.buildingDamage(0) == 0);
 }
 
 TEST_CASE("T-DV2-10: the east wall: the approach cell is the neighbour along the face's outward normal") {
@@ -567,16 +618,20 @@ TEST_CASE("T-DV2-12: a snapshot with a ram on no building bay or no door cell is
     const auto at = std::search(good.begin(), good.end(), needle.begin(), needle.end());
     REQUIRE(at != good.end());
     const auto off = std::size_t(at - good.begin());
+    // The ram block of one squad, from the state byte `off`: state u8 | building u32 | bay x, y (i32 each) |
+    // approach x, y (i32 each).
+    constexpr std::size_t kBuildingAt = 1, kBayYAt = 9, kApproachYAt = 17;
     const auto patched = [&](std::size_t pos, std::int32_t v) {
         std::vector<std::uint8_t> bad = good;
         for (int k = 0; k < 4; ++k)
             bad[pos + std::size_t(k)] = std::uint8_t((std::uint32_t(v) >> (8 * k)) & 0xFF);
         return bad;
     };
-    CHECK_FALSE(World::loadSnapshot(patched(off + 17, 60), s.rig->config)
+    CHECK_FALSE(World::loadSnapshot(patched(off + kApproachYAt, 60), s.rig->config)
                     .has_value()); // A (55, 60): no door cell of B0
-    CHECK_FALSE(World::loadSnapshot(patched(off + 5 + 4, 40), s.rig->config).has_value()); // bay (55, 40): no
-    CHECK_FALSE(World::loadSnapshot(patched(off + 1, 7), s.rig->config).has_value());      // building 7
+    CHECK_FALSE(
+        World::loadSnapshot(patched(off + kBayYAt, 40), s.rig->config).has_value()); // bay (55, 40): no
+    CHECK_FALSE(World::loadSnapshot(patched(off + kBuildingAt, 7), s.rig->config).has_value()); // building 7
     { // a state byte the enum lacks (3), and state None with a building still set
         for (const std::uint8_t state : {std::uint8_t(3), std::uint8_t(0)}) {
             std::vector<std::uint8_t> bad = good;

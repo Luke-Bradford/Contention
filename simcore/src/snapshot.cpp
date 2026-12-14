@@ -1134,7 +1134,9 @@ bool World::readSnapshot(SnapshotReader& in) {
             } else {
                 if (!in.require(s.members.size() == 1 && building < buildings_.count())) return false;
                 const BuildingInfo& info = buildings_[building];
-                if (!in.require(facadeRank(info, bay) != kNoFace &&
+                const std::uint32_t face = faceOfFacadeCell(info, bay);
+                if (!in.require(facadeRank(info, bay) != kNoFace && face != kNoFace &&
+                                face < info.faceBays.size() && face < info.faceNormal.size() &&
                                 std::find(info.doors.begin(), info.doors.end(), approach) !=
                                     info.doors.end()))
                     return false;

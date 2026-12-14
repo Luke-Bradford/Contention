@@ -29,7 +29,8 @@ Vec2 centreOf(CellXY c) {
 // Squared distance from a cell's centre to p, in double: exact (each float is exact in a double), so a tie is
 // a true tie.
 double distSqToCell(CellXY c, Vec2 p) {
-    const double dx = double(centreOf(c).x) - double(p.x), dy = double(centreOf(c).y) - double(p.y);
+    const Vec2 centre = centreOf(c);
+    const double dx = double(centre.x) - double(p.x), dy = double(centre.y) - double(p.y);
     return dx * dx + dy * dy;
 }
 
@@ -90,17 +91,20 @@ void World::orderRam(const Command& cmd) {
     if (face == kNoFace || face >= info.faceNormal.size()) return dropOrder(cmd);
     const Vec2 n = info.faceNormal[face];
     const std::array<CellXY, 4> axes{CellXY{0, -1}, CellXY{-1, 0}, CellXY{1, 0}, CellXY{0, 1}};
+    // The axis with the largest dot product with n; axes whose dot is within kAxisTieEps of it tie (a 45
+    // degree normal's two components differ by float rounding), and the first of them in the order above
+    // wins.
+    constexpr Scalar kAxisTieEps = Scalar(1e-4);
+    const auto dotOf = [&](CellXY a) { return Scalar(a.x) * n.x + Scalar(a.y) * n.y; };
+    Scalar bestDot = dotOf(axes[0]);
+    for (const CellXY a : axes)
+        bestDot = std::max(bestDot, dotOf(a));
     CellXY out = axes[0];
-    Scalar bestDot = 0;
-    bool firstAxis = true;
-    for (const CellXY a : axes) {
-        const Scalar dot = Scalar(a.x) * n.x + Scalar(a.y) * n.y;
-        if (firstAxis || dot > bestDot) {
-            bestDot = dot;
+    for (const CellXY a : axes)
+        if (dotOf(a) >= bestDot - kAxisTieEps) {
             out = a;
-            firstAxis = false;
+            break;
         }
-    }
     const CellXY approach{bay.x + out.x, bay.y + out.y};
     if (std::find(info.doors.begin(), info.doors.end(), approach) == info.doors.end()) return dropOrder(cmd);
     // Accepted. The state is set before the move is ordered, because a MoveFailed can fire inside orderMove
@@ -176,7 +180,11 @@ void World::landRams() {
         rammed.building = b;
         rammed.cell = bay;
         events_.push_back(rammed);
-        if (P <= 0 || rank == kNoFace) continue;
+        // The face index is used below: orderRam and the snapshot guarantee a facade cell, this guards the
+        // rest.
+        if (P <= 0 || rank == kNoFace || face == kNoFace || face >= info.faceBays.size() ||
+            face >= info.faceNormal.size())
+            continue;
         addBuildingDamage(b, P, vehicle, kNoWeapon, face);
         const std::int32_t maxP = rules_->destruction.maxPoints;
         const auto add = [&](std::int32_t& v, std::int32_t p) {
