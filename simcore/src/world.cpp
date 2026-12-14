@@ -1987,7 +1987,8 @@ void World::updateCombat() {
         const PaceRule* pace = paceRule(s);
         // drills.md 4 (#837): a rusher picks no target either (his team is the one on the move).
         if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
-            s.fallingBack || dragging_[i] != kNoSoldier || soldierRushing(i)) { // drills.md 6: a dragger picks no target
+            s.fallingBack || dragging_[i] != kNoSoldier ||
+            soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
             continue;
@@ -2704,7 +2705,8 @@ void World::updateDrills() {
         if (shooter != kNoSoldier && reactOn) {
             const bool contact = s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > fresh;
             // drills.md 3 rule 4: a squad already bounding does not react.
-            if (contact && tick_ >= s.reactUntil && s.boundPhase == 0 && drillEligible(s) && s.pace != MovePace::Fast) {
+            if (contact && tick_ >= s.reactUntil && s.boundPhase == 0 && drillEligible(s) &&
+                s.pace != MovePace::Fast) {
                 s.reactUntil = tick_ + pause;
                 for (const auto m : s.members)
                     if (hp_[m] > 0) {
@@ -2718,7 +2720,7 @@ void World::updateDrills() {
                 events_.push_back({.type = CombatEventType::ContactReact, .squad = si, .at = s.contactPoint});
             }
         }
-        updateBound(si); // drills.md 4, after the reaction
+        updateBound(si);                                           // drills.md 4, after the reaction
         if (s.screenMoves) drillScreen(si, shooter != kNoSoldier); // after 3 (and 4), drills.md 5
         if (tick_ % kTicksPerSecond == 0) drillDrag(si, shooter != kNoSoldier); // drills.md 6, once a second
     }

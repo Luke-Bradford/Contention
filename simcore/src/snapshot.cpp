@@ -549,7 +549,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.u32(s.contactTick);
         out.boolean(s.hasContact);
         out.boolean(s.screenMoves); // #838 (version 20)
-        out.u8(s.boundPhase); // #837 (version 22)
+        out.u8(s.boundPhase);       // #837 (version 22)
         out.u32(s.boundTick);
         out.vec2(s.boundFrom);
         out.boolean(s.missionActive);

@@ -641,13 +641,13 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--duel needs --data and excludes --demo and --map-file\n");
         return 2;
     }
-    if (!drillName.empty() &&
-        (!tables || demo || duel || !mapFile.empty() ||
-         (drillName != "react" && drillName != "casualty" && drillName != "bound" &&
-          !isScreenDrill(drillName)))) {
-        std::fprintf(stderr,
-                     "--drill needs --data, one of: react, bound, screen, screen_off, casualty; it excludes --demo, "
-                     "--duel and --map-file\n");
+    if (!drillName.empty() && (!tables || demo || duel || !mapFile.empty() ||
+                               (drillName != "react" && drillName != "casualty" && drillName != "bound" &&
+                                !isScreenDrill(drillName)))) {
+        std::fprintf(
+            stderr,
+            "--drill needs --data, one of: react, bound, screen, screen_off, casualty; it excludes --demo, "
+            "--duel and --map-file\n");
         return 2;
     }
     // drills.md 9 says 2,400: contact comes at about tick 2,730, and the leader needs about 5,100 ticks to
@@ -884,6 +884,7 @@ int main(int argc, char** argv) {
     Scalar boundAdvance = 0;
     std::uint8_t boundWas = 0;
     Vec2 boundLeaderFrom{};
+    Vec2 boundPreLead{};                    // the leader's position before the current step
     std::vector<std::uint8_t> boundRushers; // squad 0's members that were rushers before this step
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
@@ -1033,6 +1034,8 @@ int main(int argc, char** argv) {
         }
         if (drillName == "bound") {
             // Squads exist from the first step on (spawns run on tick 0).
+            if (!w.squads().empty() && w.squads()[0].leader != kNoSoldier)
+                boundPreLead = w.soldierPosition(w.squads()[0].leader);
             boundRushers.assign(w.squads().empty() ? 0 : w.squads()[0].members.size(), 0);
             for (std::size_t k = 0; k < boundRushers.size(); ++k)
                 boundRushers[k] = w.soldierRushing(w.squads()[0].members[k]);
@@ -1127,9 +1130,13 @@ int main(int argc, char** argv) {
                     boundRushers[e.shooter])
                     ++rusherShots; // squad 0's members are soldiers 0..n-1, in order
             const std::uint8_t now = w.squadBoundPhase(0);
-            const Vec2 lead = sq.leader == kNoSoldier ? boundLeaderFrom : w.soldierPosition(sq.leader);
+            // The leader as the step began: the sim measures a phase's advance (and sets boundFrom) before
+            // the tick's movement.
+            const Vec2 lead = boundPreLead;
             if (now != boundWas) {
-                if (boundWas == 1) {
+                // A phase counts when it ended in B's turn: one cut short (the threat ended, or the leader
+                // came within length_m of the destination) did not run its length.
+                if (boundWas == 1 && now == 2) {
                     boundATicks += w.tick() - boundPhaseFrom;
                     boundAdvance += length(lead - boundLeaderFrom);
                     ++boundAN;

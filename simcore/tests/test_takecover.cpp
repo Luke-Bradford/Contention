@@ -2401,7 +2401,6 @@ TEST_CASE("casualty: T-DRL-13 the drag is deterministic, replays, and a snapshot
     CHECK(coverCellIs(*loaded, 1, {50, 62}));
 }
 
-
 // ---- #837 (drills.md 4, 11): bounding. A squad of at least four on the move at normal pace that was shot at
 // within 10 s moves in bounds: team A (the leader and the side-0 followers) rushes 15 m while team B holds;
 // then B rushes up to its slots around the leader's place while A holds. T-DRL-4..7, T-DRL-13 (bound part).
