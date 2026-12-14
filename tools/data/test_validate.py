@@ -269,9 +269,15 @@ class HighExplosive(unittest.TestCase):
         self.assertEqual(self.check(), [])
 
     def grenade(self):
-        # #850's frag_grenade is a kind-he weapon whose numbers live in destruction_v2.grenade, so the real
-        # data lists it in he.not_yet; a test that replaces not_yet keeps it when the data has it.
-        return [w for w in self.he.get("not_yet", []) if w == "frag_grenade"]
+        # #850's frag_grenade is a kind-he weapon whose numbers live in destruction_v2.grenade, so the data lists
+        # it in he.not_yet. Keyed off the weapons.csv row; the row and the not_yet entry must come together.
+        errors = []
+        ids = {w["id"] for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        self.assertEqual(errors, [])
+        has_row = "frag_grenade" in ids
+        self.assertEqual(has_row, "frag_grenade" in self.he.get("not_yet", []),
+                         "the frag_grenade row and its he.not_yet entry land together (#850)")
+        return ["frag_grenade"] if has_row else []
 
     def test_unknown_weapon_and_both_lists_fail(self):                     # 1
         self.he["not_yet"] = ["breach_charge", *self.grenade(), "mortar_81", "rifle_9999"]
