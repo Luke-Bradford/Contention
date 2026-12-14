@@ -256,6 +256,11 @@ bool FContentionAppearanceSaveTest::RunTest(const FString&)
 	TestFalse(TEXT("placements differ"), A.Finish == C.Finish);
 	TestFalse(TEXT("finish and wear apart"), A.Finish == A.Wear);
 	float Floats[PlacementDataFloats];
+	// The largest fittings draw still writes below 1 (a plain float cast would give 1.0f).
+	FPlacementLook Top;
+	Top.Fittings = MAX_uint32;
+	PlacementData(Top, Floats);
+	TestTrue(TEXT("top fittings draw below 1"), Floats[6] < 1.f);
 	PlacementData(A, Floats);
 	for (const float F : Floats)
 	{

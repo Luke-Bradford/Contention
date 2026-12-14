@@ -141,6 +141,15 @@ double ContentionAppearance::Draw(const FString& Address, const FString& Channel
 	return static_cast<double>(Seed(Address, Channel)) / 4294967296.0;
 }
 
+namespace
+{
+// A [0, 1) double as a float still below 1: a plain cast rounds draws above 1 - 2^-25 up to 1.0f.
+float BelowOne(double V)
+{
+	return FMath::Min(static_cast<float>(V), 0.99999994f); // the largest float below 1
+}
+} // namespace
+
 double ContentionAppearance::Round4(double V)
 {
 	// std::nearbyint rounds half to even in the default rounding mode, as Python's round does.
@@ -522,10 +531,9 @@ ContentionAppearance::FPlacementLook ContentionAppearance::PlacementLook(const F
 {
 	const FString A = PlacementAddress(MapId, PlacementId);
 	FPlacementLook L;
-	L.Finish = FVector3f(static_cast<float>(Draw(A, TEXT("finish/palette"))), static_cast<float>(Draw(A, TEXT("finish/tone"))),
-		static_cast<float>(Draw(A, TEXT("finish/variant"))));
-	L.Wear = FVector3f(static_cast<float>(Draw(A, TEXT("wear/grime"))), static_cast<float>(Draw(A, TEXT("wear/damp"))),
-		static_cast<float>(Draw(A, TEXT("wear/fade"))));
+	L.Finish = FVector3f(BelowOne(Draw(A, TEXT("finish/palette"))), BelowOne(Draw(A, TEXT("finish/tone"))),
+		BelowOne(Draw(A, TEXT("finish/variant"))));
+	L.Wear = FVector3f(BelowOne(Draw(A, TEXT("wear/grime"))), BelowOne(Draw(A, TEXT("wear/damp"))), BelowOne(Draw(A, TEXT("wear/fade"))));
 	L.Fittings = Seed(A, TEXT("fittings"));
 	return L;
 }
@@ -538,7 +546,7 @@ void ContentionAppearance::PlacementData(const FPlacementLook& Look, float (&Out
 	Out[3] = Look.Wear.X;
 	Out[4] = Look.Wear.Y;
 	Out[5] = Look.Wear.Z;
-	Out[6] = static_cast<float>(static_cast<double>(Look.Fittings) / 4294967296.0);
+	Out[6] = BelowOne(static_cast<double>(Look.Fittings) / 4294967296.0);
 }
 
 void ContentionAppearance::SoldierData(const FSoldierLook& Look, float (&Out)[SoldierDataFloats])
