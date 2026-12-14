@@ -79,6 +79,10 @@ void World::applyDestructionTerrain(TerrainRules& t) const {
     const auto& ground = d.cls(DestructionClass::Ground).states;
     for (std::size_t k = 0; k < ground.size() && k < kCellStates; ++k)
         if (ground[k].overlay) t.cellCraterMult[k] = ground[k].overlay->mult;
+    if (rules_->destructionV2.enabled) { // #851: the rubble spill's movement multipliers
+        const DestructionV2Rules::Spill& sp = rules_->destructionV2.spill;
+        t.spillMult = {sp.multFoot, sp.multWheeled, sp.multTracked};
+    }
 }
 
 void World::initProps() {

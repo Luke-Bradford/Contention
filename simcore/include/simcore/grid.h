@@ -121,6 +121,9 @@ struct TerrainRules {
         return ones;
     }();
     std::array<std::array<Scalar, kMobilityCount>, kCellStates> cellCraterMult = cellForestMult;
+    // Rubble spill (#851, destruction-v2.md 9.2): a cell with the spill layer set multiplies its product by
+    // this (after the crater's). Starts at 1.
+    std::array<Scalar, kMobilityCount> spillMult = {Scalar(1), Scalar(1), Scalar(1)};
     std::array<bool, kCellStates> cellForestRow{};
     // Steepest grade (percent) each mobility class can climb.
     std::array<Scalar, kMobilityCount> maxGradePct{};
@@ -187,6 +190,15 @@ class GameplayGrid {
         if (forestState_.empty() && !allocCellStates(state)) return;
         craterState_[index(x, y)] = state;
     }
+    // The rubble-spill layer (#851, destruction-v2.md 9.2): 1 = the cell carries the spill overlay, set by
+    // the World from the building states (derived, not hashed); allocated with the other layers.
+    bool spillAt(std::uint32_t x, std::uint32_t y) const {
+        return forestState_.empty() ? false : spill_[index(x, y)] != 0;
+    }
+    void setSpill(std::uint32_t x, std::uint32_t y, bool on) {
+        if (forestState_.empty() && !allocCellStates(on ? 1 : 0)) return;
+        spill_[index(x, y)] = on ? 1 : 0;
+    }
 
     // Recompute every cost layer from terrain class, feature and slope (docs/design/maps.md 4). The
     // multiplier is terrain x feature (feature 1 if the cell has none), capped at kMaxCostMultiplier. A
@@ -245,11 +257,12 @@ class GameplayGrid {
         const std::size_t chunk = std::size_t(cy) * chunksX() + cx;
         return chunk * (kChunkCells * kChunkCells) + std::size_t(ly) * kChunkCells + lx;
     }
-    // Allocates both layers for a first non-zero state; false (and no allocation) for a zero.
+    // Allocates all three layers for a first non-zero state; false (and no allocation) for a zero.
     bool allocCellStates(std::uint8_t state) {
         if (state == 0) return false;
         forestState_.assign(feature_.size(), std::uint8_t{0});
         craterState_.assign(feature_.size(), std::uint8_t{0});
+        spill_.assign(feature_.size(), std::uint8_t{0});
         return true;
     }
     // One cell of rebuildCosts() before the tight-cell rule, into base_; riseLimit[m] = maxGradePct[m] x
@@ -263,7 +276,8 @@ class GameplayGrid {
     std::vector<Scalar> height_m_;
     std::vector<TerrainClass> terrain_;
     std::vector<Feature> feature_;
-    std::vector<std::uint8_t> forestState_, craterState_; // #613: both empty until a cell has a state
+    std::vector<std::uint8_t> forestState_, craterState_,
+        spill_; // #613, #851: all empty until a cell has a state
     std::array<std::vector<Cost>, kMobilityCount> cost_;
     std::array<std::vector<Cost>, kMobilityCount> base_; // costs before the tight-cell rule
 };

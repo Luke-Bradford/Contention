@@ -939,6 +939,17 @@ class World {
     std::uint32_t buildingRevision(std::uint32_t b) const;
     bool sectionFallen(std::uint32_t b, std::uint32_t i) const;
     std::vector<CellXY> breachDoors(std::uint32_t b) const;
+    // Ground (#851, destruction-v2.md 9, 11.3), pure reads; 0 / false / the plain terrain height without the
+    // destruction_v2 block. groundOffsetCm(c): the crater offset of a cell whose crater shows
+    // (ground.crater_cm of its state) plus ground.spill.cm if it carries the spill; derived, nothing stored.
+    // groundHeightM(x, y) = heightAt(x, y) + offset / 100 at the cell's centre (0 outside the grid); the
+    // slope rule reads heightAt alone. spillAt(c): the cell carries the rubble spill of a fallen half (state
+    // 3: the door cells 4-adjacent to a facade cell of that half) or of a ruin (state 4: every door cell).
+    // groundRevision(): a counter (hashed, saved) that rises once in each tick in which any offset changed.
+    std::int32_t groundOffsetCm(CellXY c) const;
+    Scalar groundHeightM(std::int32_t x, std::int32_t y) const;
+    bool spillAt(CellXY c) const;
+    std::uint32_t groundRevision() const { return groundRev_; }
     std::uint32_t buildingOccupants(std::uint32_t b) const;
     std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
     // Destruction (#612, destruction.md 13), pure reads. Props p = 0 .. propCount() - 1 are the map's polygon
@@ -1372,6 +1383,10 @@ class World {
     std::int32_t goneState(DestructionClass cls) const;
     // The cell's grid layers (its line feature, forest row, crater) from the table, then its costs.
     void settleCell(CellXY c);
+    // #851 (destruction-v2.md 9.2): the door cells of b that carry the rubble spill at its state, set on the
+    // grid with their costs rebuilt (one path refresh at the end); the state only rises, so a cell never
+    // loses it.
+    void applySpill(std::uint32_t b);
     // The first index of cellDamage_ not before (cell, cls), and the entry for it or null.
     std::size_t cellLowerBound(std::uint32_t cell, DestructionClass cls) const;
     CellDamage* findCell(std::uint32_t cell, DestructionClass cls);
@@ -1699,6 +1714,12 @@ class World {
         std::uint8_t state = 0;
     };
     bool sectionsOn_ = false;
+    // Ground (#851): craterCm_[state] = the offset of a showing crater of that ground state (0 for none);
+    // groundRev_ is state (hashed, saved); groundDirty_ marks an offset change this tick (the step makes it
+    // one increment at its end; never state between steps, except from the test hooks).
+    std::vector<std::int32_t> craterCm_;
+    std::uint32_t groundRev_ = 0;
+    bool groundDirty_ = false;
     std::vector<std::vector<SectionState>> sections_;
     std::vector<std::vector<RoofCell>> roofs_;
     std::vector<std::vector<std::int32_t>> floorPts_;

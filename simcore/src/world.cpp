@@ -476,6 +476,10 @@ void World::step() {
     updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
     takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
     const Tick eventTick = tick_;
+    if (groundDirty_) { // destruction-v2.md 9, 12: one increment per tick with any ground offset change
+        ++groundRev_;
+        groundDirty_ = false;
+    }
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
     // destruction-v2.md 11.2: every event carries (tick, seq), its index in this step's list.
@@ -3381,6 +3385,7 @@ std::uint64_t World::stateHash() const {
             h.add(standing_[b]);
             h.add(bldRevision_[b]);
         }
+    if (sectionsOn_) h.add(groundRev_); // #851 (destruction-v2.md 12)
     // Ram (#849, destruction-v2.md 12): the ram state of every squad, hashed with the sections.
     if (sectionsOn_)
         for (const Squad& s : squads_) {

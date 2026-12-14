@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <utility>
 
+#include "simcore/building.h"
 #include "simcore/los.h"
 #include "simcore/world.h"
 
@@ -130,6 +131,7 @@ std::int32_t World::cellPoints(CellXY c, DestructionClass cls) const {
 void World::settleCell(CellXY c) {
     const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
     GameplayGrid& grid = *ownGrid_;
+    const std::int32_t offsetBefore = groundOffsetCm(c);
     const std::uint32_t at = y * grid.width() + x;
     if (cellsOn_ && cellLine_[at] != kNoLine) {
         const auto cls = static_cast<DestructionClass>(cellLine_[at]);
@@ -151,6 +153,65 @@ void World::settleCell(CellXY c) {
         grid.setCraterState(x, y, std::uint8_t(shows ? g->state : 0));
     }
     grid.rebuildCostsAt(x, y, destrTerrain_);
+    if (groundOffsetCm(c) != offsetBefore) groundDirty_ = true;
+}
+
+// Ground (#851, destruction-v2.md 9): all derived from the grid's crater and spill layers.
+std::int32_t World::groundOffsetCm(CellXY c) const {
+    if (!sectionsOn_ || !ownGrid_ || !ownGrid_->inBounds(c.x, c.y)) return 0;
+    const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
+    std::int32_t cm = 0;
+    if (const std::uint8_t k = ownGrid_->craterStateAt(x, y); k > 0 && k < craterCm_.size())
+        cm = craterCm_[k];
+    if (ownGrid_->spillAt(x, y)) cm += rules_->destructionV2.spill.cm;
+    return cm;
+}
+
+Scalar World::groundHeightM(std::int32_t x, std::int32_t y) const {
+    if (!ownGrid_ || !ownGrid_->inBounds(x, y)) return 0;
+    return ownGrid_->heightAt(std::uint32_t(x), std::uint32_t(y)) +
+           Scalar(groundOffsetCm({x, y})) / Scalar(100);
+}
+
+bool World::spillAt(CellXY c) const {
+    return sectionsOn_ && ownGrid_ && ownGrid_->inBounds(c.x, c.y) &&
+           ownGrid_->spillAt(std::uint32_t(c.x), std::uint32_t(c.y));
+}
+
+// 9.2: at state 4 every door cell of b; at state 3 the door cells 4-adjacent to a facade cell of the fallen
+// half (none when no half is recorded). Doors are visited in their (y, x) order; a cell takes the spill once.
+void World::applySpill(std::uint32_t b) {
+    if (!sectionsOn_ || !ownGrid_ ||
+        bldState_[b] < static_cast<std::int32_t>(BuildingDamageState::PartialCollapse))
+        return;
+    const BuildingInfo& info = buildings_[b];
+    const bool ruin = bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined);
+    const std::uint8_t half = bldFallen_[b];
+    bool changed = false;
+    for (const CellXY d : info.doors) {
+        if (ownGrid_->spillAt(std::uint32_t(d.x), std::uint32_t(d.y))) continue;
+        bool on = ruin;
+        if (!on && half != 0)
+            for (const CellXY dir : {CellXY{1, 0}, CellXY{-1, 0}, CellXY{0, 1}, CellXY{0, -1}}) {
+                const CellXY n{d.x + dir.x, d.y + dir.y};
+                // facade is sorted by (y, x): the cell's rank is a binary search.
+                const auto it =
+                    std::lower_bound(info.facade.begin(), info.facade.end(), n,
+                                     [](CellXY a, CellXY k) { return a.y != k.y ? a.y < k.y : a.x < k.x; });
+                if (it == info.facade.end() || !(*it == n)) continue;
+                const auto rank = std::size_t(it - info.facade.begin());
+                if (rank < info.facadeHalf.size() && info.facadeHalf[rank] == half) {
+                    on = true;
+                    break;
+                }
+            }
+        if (!on) continue;
+        ownGrid_->setSpill(std::uint32_t(d.x), std::uint32_t(d.y), true);
+        settleCell(d); // its offset check starts after the layer is set, so the change is counted here
+        if (rules_->destructionV2.spill.cm != 0) groundDirty_ = true;
+        changed = true;
+    }
+    if (changed && paths_) paths_->finder().refreshCosts();
 }
 
 void World::addCellPoints(std::uint32_t cell, DestructionClass cls, std::int32_t points) {

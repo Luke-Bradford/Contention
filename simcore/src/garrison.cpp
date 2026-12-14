@@ -656,6 +656,11 @@ void World::initBuildingDamage() {
                 bldFallen_[b] = kHalfLow;
         }
     }
+    // destruction-v2.md 9.2: the doors of a building that starts in state 3 or 4 carry the spill from tick 0
+    // (the start is not a change: groundRevision starts at 0).
+    for (std::uint32_t b = 0; b < n; ++b)
+        applySpill(b);
+    groundDirty_ = false;
 }
 
 // 19.3: the highest k with 100 x D >= min_pct_k x SP (integers, exact). State 0's min_pct is 0.
@@ -778,6 +783,7 @@ void World::updateBuildingDamage() {
             reslotNeeded = true;
         }
         if (sectionsOn_ && (bldTouched_[b] || stateRose)) updateSections(b, stateRose, reslotNeeded);
+        if (sectionsOn_) applySpill(b); // destruction-v2.md 9.2: the doors of a fallen half or a ruin
         if (reslotNeeded && bldState_[b] != static_cast<std::int32_t>(BuildingDamageState::Ruined))
             dropAndReslot(b);
         lastFirer_[b] = kNoSoldier;
