@@ -31,8 +31,14 @@ Kneeling and prone hits take only the upper body's part (the legs stay where the
 Mannequin space: +Y forward, +X the man's left, +Z up, centimetres.
 """
 import math
+import os
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pose_edit import AL, APE, OPTS, Pose, set_keys, tracks  # noqa: E402
+from pose_math import X, Y, Z, add, length, mul, norm, qaxis, qbetween, qinv, qmul, qrot, slerp, sub  # noqa: E402
 
 ROOT = "/Game/Units/SourceAnims"
 TEMPLATE = "/Game/Characters/Mannequins/Anims"
@@ -44,153 +50,13 @@ JOG = f"{TEMPLATE}/Rifle/Jog/MF_Rifle_Jog_Fwd"
 FIRE = f"{TEMPLATE}/Rifle/MM_Rifle_Fire"
 HIT = f"{TEMPLATE}/Rifle/HitReact/MM_HitReact_Front_Lgt_01"
 
-APE = unreal.AnimPoseExtensions
-AL = unreal.AnimationLibrary
 eal = unreal.EditorAssetLibrary
-WS = unreal.AnimPoseSpaces.WORLD
-LS = unreal.AnimPoseSpaces.LOCAL
-OPTS = unreal.AnimPoseEvaluationOptions()
-X, Y, Z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
 # Bones below the waist: a kneeling or prone hit reaction leaves them alone.
 UPPER_ROOTS = ("spine_01",)
 
 
 def log(msg):
     unreal.log(f"[anims] {msg}")
-
-
-# --- small vector and quaternion maths on tuples (quaternions are (x, y, z, w), as FQuat) ---
-def add(a, b):
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def mul(a, s):
-    return (a[0] * s, a[1] * s, a[2] * s)
-
-
-def dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def length(a):
-    return math.sqrt(dot(a, a))
-
-
-def norm(a):
-    n = length(a)
-    return mul(a, 1.0 / n) if n > 1e-9 else (0.0, 0.0, 0.0)
-
-
-def qmul(a, b):
-    ax, ay, az, aw = a
-    bx, by, bz, bw = b
-    return (aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-            aw * bw - ax * bx - ay * by - az * bz)
-
-
-def qinv(q):
-    return (-q[0], -q[1], -q[2], q[3])
-
-
-def qrot(q, v):
-    p = qmul(qmul(q, (v[0], v[1], v[2], 0.0)), qinv(q))
-    return (p[0], p[1], p[2])
-
-
-def qaxis(axis, deg):
-    a = norm(axis)
-    h = math.radians(deg) * 0.5
-    s = math.sin(h)
-    return (a[0] * s, a[1] * s, a[2] * s, math.cos(h))
-
-
-def qbetween(u, v):
-    """The shortest rotation taking direction u to direction v."""
-    u, v = norm(u), norm(v)
-    c = cross(u, v)
-    w = 1.0 + dot(u, v)
-    if w < 1e-6:  # opposite: any perpendicular axis
-        c = cross(u, X) if abs(u[0]) < 0.9 else cross(u, Y)
-        w = 0.0
-    q = (c[0], c[1], c[2], w)
-    n = math.sqrt(sum(e * e for e in q))
-    return tuple(e / n for e in q)
-
-
-class Pose:
-    """An AnimPose with world-space edits: moving or turning a bone carries its children with it."""
-
-    def __init__(self, seq, frame, pose=None):
-        self.p = pose if pose is not None else APE.get_anim_pose_at_frame(seq, frame, OPTS)
-
-    def set_local(self, bone, t):
-        self.p = APE.set_bone_pose(self.p, t, bone, LS)
-
-    def pos(self, bone):
-        t = APE.get_bone_pose(self.p, bone, WS).translation
-        return (t.x, t.y, t.z)
-
-    def rot(self, bone):
-        q = APE.get_bone_pose(self.p, bone, WS).rotation
-        return (q.x, q.y, q.z, q.w)
-
-    def local(self, bone):
-        return APE.get_bone_pose(self.p, bone, LS)
-
-    def set_world(self, bone, pos, rot):
-        t = unreal.Transform()
-        t.translation = unreal.Vector(*pos)
-        t.rotation = unreal.Quat(*rot)
-        t.scale3d = APE.get_bone_pose(self.p, bone, WS).scale3d
-        self.p = APE.set_bone_pose(self.p, t, bone, WS)
-
-    def set_local_rot(self, bone, rot):
-        t = APE.get_bone_pose(self.p, bone, LS)
-        t.rotation = unreal.Quat(*rot)
-        self.p = APE.set_bone_pose(self.p, t, bone, LS)
-
-    def turn(self, bone, q, pivot=None):
-        """Turn a bone (and so its children) by world rotation q about pivot (default: the bone's own origin)."""
-        p = self.pos(bone)
-        if pivot is not None:
-            p = add(pivot, qrot(q, sub(p, pivot)))
-        self.set_world(bone, p, qmul(q, self.rot(bone)))
-
-    def move(self, bone, offset):
-        self.set_world(bone, add(self.pos(bone), offset), self.rot(bone))
-
-    def aim(self, bone, child, target):
-        """Turn bone so the direction to child points at target."""
-        self.turn(bone, qbetween(sub(self.pos(child), self.pos(bone)), sub(target, self.pos(bone))))
-
-    def ik(self, upper, lower, end, target, pole, end_rot=None):
-        """Two-bone IK: put end at target (as near as the limb reaches), its middle joint toward pole."""
-        keep = self.rot(end) if end_rot is None else end_rot
-        a, b, c = self.pos(upper), self.pos(lower), self.pos(end)
-        l1, l2 = length(sub(b, a)), length(sub(c, b))
-        to = sub(target, a)
-        d = min(max(length(to), abs(l1 - l2) + 0.1), l1 + l2 - 0.05)
-        f = norm(to)
-        cos_a = max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))
-        side = norm(sub(pole, mul(f, dot(pole, f))))
-        knee = add(a, add(mul(f, l1 * cos_a), mul(side, l1 * math.sqrt(1 - cos_a * cos_a))))
-        self.aim(upper, lower, knee)
-        self.aim(lower, end, add(a, mul(f, d)))
-        self.set_world(end, self.pos(end), keep)
-
-
-def tracks(seq):
-    return [str(n) for n in AL.get_animation_track_names(seq)]
 
 
 def write(name, base, frames, make):
@@ -201,22 +67,8 @@ def write(name, base, frames, make):
     seq = eal.duplicate_asset(base.get_path_name().split(".")[0], path)
     if seq is None:
         raise RuntimeError(f"cannot create {path}")
-    names = tracks(base)
-    keys = {n: ([], [], []) for n in names}
-    for i in range(frames):
-        pose = make(i)
-        for n in names:
-            t = pose.local(n)
-            keys[n][0].append(t.translation)
-            keys[n][1].append(t.rotation)
-            keys[n][2].append(t.scale3d)
     seq.set_editor_property("enable_root_motion", False)
-    ctrl = seq.get_editor_property("controller")
-    ctrl.open_bracket(unreal.Text(f"author {name}"))
-    ctrl.set_number_of_frames(unreal.FrameNumber(frames - 1))
-    for n in names:
-        ctrl.set_bone_track_keys(n, *keys[n])
-    ctrl.close_bracket()
+    set_keys(seq, frames, make, f"author {name}")
     eal.save_loaded_asset(seq)
     log(f"{name}: {frames} frames ({frames / 30.0:.2f} s)")
     return seq
@@ -276,10 +128,12 @@ def kneel(idle, f):
     p.ik("thigh_l", "calf_l", "foot_l", (hip_l[0] + 6.0, hip_l[1] + 40.0, 9.0), (0.1, 1.0, 0.6), lf)
     # Back (right) knee on the ground under the hip, foot behind it on its toes.
     hip_r = p.pos("thigh_r")
-    rf = p.rot("foot_r")
-    p.ik("thigh_r", "calf_r", "foot_r", (hip_r[0] - 6.0, hip_r[1] - 36.0, 12.0), (0.0, 0.4, -1.0), rf)
-    # Toes down behind the heel: turn the foot so the ball sits below and behind the ankle.
-    p.turn("foot_r", qbetween(sub(p.pos("ball_r"), p.pos("foot_r")), (0.0, -0.45, -1.0)))
+    ankle_r = p.ankle_rel("r")
+    p.ik("thigh_r", "calf_r", "foot_r", (hip_r[0] - 6.0, hip_r[1] - 36.0, 12.0), (0.0, 0.4, -1.0))
+    # Toes down behind the heel: the standing ankle on the new shin, then turned on its hinge only so the ball sits below
+    # and behind the ankle (#861: a world-space turn here rolled the boot onto its side, 60-80 degrees off the hinge).
+    p.set_ankle("r", ankle_r)
+    p.pitch_foot("r", (0.0, -0.45, -1.0))
     # Lean the trunk forward a little into the rifle, and take the lean back out of the aim at the upper chest.
     p.turn("spine_01", qaxis(X, -8.0))
     p.turn("spine_05", qaxis(X, 8.0))
@@ -346,21 +200,19 @@ DEATH_SETTLE = 12     # frames (0.4 s) from the clip's last frame to lying: fall
 DEATH_HOLD = 6        # frames held still at the end (the clip does not loop: the last frame stays)
 LIE_PELVIS_Z = 13.0   # cm: the pelvis bone of a man lying face down
 LIE_FORWARD = 45.0    # cm the pelvis comes down ahead of where the clip left it (the knees fold, he falls forward)
+# (bone, the lowest its origin may sit, cm): what keep_above_ground holds up; the knee joints as low as SRC_Prone puts
+# them (2 cm), so the dive ends on the prone pose it hands over to.
+GROUND_CONTACTS = (("ball_l", 0.0), ("ball_r", 0.0), ("foot_l", 5.0), ("foot_r", 5.0), ("calf_l", 2.0), ("calf_r", 2.0),
+                   ("pelvis", 11.0), ("head", 9.0))
 
 
-def slerp(a, b, t):
-    d = dot(a[:3], b[:3]) + a[3] * b[3]
-    if d < 0.0:
-        b, d = tuple(-e for e in b), -d
-    if d > 0.9995:
-        q = tuple(x + (y - x) * t for x, y in zip(a, b))
-    else:
-        th = math.acos(d)
-        s = math.sin(th)
-        wa, wb = math.sin((1 - t) * th) / s, math.sin(t * th) / s
-        q = tuple(wa * x + wb * y for x, y in zip(a, b))
-    n = math.sqrt(sum(e * e for e in q))
-    return tuple(e / n for e in q)
+def keep_above_ground(p):
+    """Lift the body (from the pelvis) so no contact point is under the ground: a bone-by-bone blend from bent over to
+    lying swings the legs through the floor on the way (#861: the boots went 35 cm under it)."""
+    low = min(p.pos(b)[2] - r for b, r in GROUND_CONTACTS)
+    if low < 0.0:
+        p.move("pelvis", (0.0, 0.0, -low))
+    return p
 
 
 def blend(a, b, t, names):
@@ -399,13 +251,16 @@ def lying(skeleton, last, head_side, arms, knees):
             hand, pole = (s * 24.0, pelvis_y + 2.0, 5.0), (s, 0.0, 0.3)
         p.ik(f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}", hand, pole)
     for side, s, drawn in (("l", 1.0, knees[0]), ("r", -1.0, knees[1])):
+        ankle = p.ankle_rel(side)
         if drawn:  # knee drawn up out to the side, lying on the ground
             foot, pole = (s * 42.0, pelvis_y - 58.0, 9.0), (s, 0.4, 0.1)
         else:      # straight back, a little apart, near straight
             foot, pole = (s * 16.0, pelvis_y - 92.0, 9.0), (s * 0.2, 0.0, -1.0)
         p.ik(f"thigh_{side}", f"calf_{side}", f"foot_{side}", foot, pole)
-        # Toes back along the ground, not dug into it.
-        p.turn(f"foot_{side}", qbetween(sub(p.pos(f"ball_{side}"), p.pos(f"foot_{side}")), (s * 0.25, -1.0, -0.35)))
+        # Toes back and down to the ground, the ankle relaxed: the reference ankle on the new shin, turned on its hinge
+        # only (#861: a world-space turn rolled the foot and pointed it fully, 17-21 degrees from the shin).
+        p.set_ankle(side, ankle)
+        p.pitch_foot(side, (s * 0.2, -0.75, -0.65))
     # Lay him the way he was falling: the clip's last pelvis-to-head direction, flat.
     lp, lh = last.pos("pelvis"), last.pos("head")
     along = norm((lh[0] - lp[0], lh[1] - lp[1], 0.0))
@@ -436,7 +291,9 @@ def deaths(idle):
             if i < n:
                 return Pose(src, i)
             t = min(1.0, (i - n + 1) / DEATH_SETTLE)
-            return blend(last, lie, t * t, names)
+            p = blend(last, lie, t * t, names)
+            p.legs_above_ground()
+            return keep_above_ground(p)
         write(f"SRC_Death{d}", src, n + DEATH_SETTLE + DEATH_HOLD, make)
 
 
@@ -473,6 +330,7 @@ def in_place(src, name):
 CROUCH_DROP = 28.0     # cm the hips come down
 CROUCH_STRIDE = 0.6    # the walk's feet, fore and aft of the hips, brought this much closer (ContentionUnitArt CrouchClipMps)
 CROUCH_LEAN = 14.0     # degrees the trunk leans forward; the aim keeps half of it back at the upper chest
+CROUCH_FLEX_MAX = 112.0  # shin-to-foot angle the ankle bends to (standing ~75: ~37 degrees of dorsiflexion), then the heel lifts
 
 
 def crouch_walk(walk, f):
@@ -486,6 +344,9 @@ def crouch_walk(walk, f):
         at, rot = feet[s]
         target = (at[0], hips_y + (at[1] - hips_y) * CROUCH_STRIDE, at[2])
         p.ik(f"thigh_{s}", f"calf_{s}", f"foot_{s}", target, (0.15 * sx, 1.0, 0.2), rot)
+        # Low hips over a short stride bend the shin far over a flat foot (to ~60 degrees past standing, #861): past
+        # what an ankle gives, the heel comes up instead.
+        p.lift_heel(s, CROUCH_FLEX_MAX, (0.15 * sx, 1.0, 0.2))
     p.turn("spine_01", qaxis(X, -CROUCH_LEAN))
     p.turn("spine_05", qaxis(X, CROUCH_LEAN * 0.5))
     return p
@@ -509,9 +370,13 @@ def dive(idle):
 
     def make(i):
         if i < DIVE_KNEEL:
-            return blend(stand, knee, smooth(i / DIVE_KNEEL), names)
-        t = min(1.0, (i - DIVE_KNEEL + 1) / DIVE_FALL)
-        return blend(knee, down, t * t, names)
+            p = blend(stand, knee, smooth(i / DIVE_KNEEL), names)
+        else:
+            t = min(1.0, (i - DIVE_KNEEL + 1) / DIVE_FALL)
+            p = blend(knee, down, t * t, names)
+        # The front leg swings from knee-up to lying back through the floor in a plain blend: fold it above (#861).
+        p.legs_above_ground()
+        return keep_above_ground(p)
     write("SRC_Dive", idle, DIVE_KNEEL + DIVE_FALL + DIVE_HOLD, make)
 
 
