@@ -141,6 +141,8 @@ struct Squad {
     // hasCoverThreat. Set only on a World with a grid and combat rules; never cleared (the HUD reads it).
     bool hasCoverThreat = false;
     Vec2 coverThreat{};
+    // formations.md 13.4 (#823): the first tick a halted squad shot at may search for cover again. Starts 0.
+    Tick coverRetryTick = 0;
     // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
     // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
     // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
@@ -1049,9 +1051,9 @@ class World {
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
-    void takeCoverAfterHalts();                        // end of movement: halted squads, in index order
-    void takeCover(std::uint32_t squad);               // 11.3 Q, then 11.4 per seeker
-    std::uint32_t coverRank(CellXY c, CellXY q) const; // 11.1 rank(c) against Q's cell
+    void takeCoverAfterHalts(); // end of movement: halted squads, in index order
+    void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
+    std::uint32_t coverRank(CellXY c, CellXY q) const;                       // 11.1 rank(c) against Q's cell
     // 11.3 rule 3: Q toward the nearest enemy start-zone cell, or nullopt when the rule gives nothing.
     std::optional<Vec2> zoneThreat(PlayerId owner, Vec2 centroid) const;
     // 11.4 step 3: the straight walk from `at` to `c` is clear on foot and visits no feature cell.
@@ -1378,6 +1380,7 @@ class World {
     std::vector<std::uint8_t> halted_;
     std::vector<std::uint64_t> reserved_;
     std::vector<CellXY> coverOffsets_;
+    std::vector<CellXY> underFireOffsets_; // #823: its own radius-3 list, same tie order (not a prefix)
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;
     std::vector<std::uint32_t> lastHitBy_;

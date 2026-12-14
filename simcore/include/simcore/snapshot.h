@@ -33,7 +33,7 @@ namespace simcore {
 // (#449); 10: missiles in flight (#384); 11: smoke reflexes (#385); 12: vehicle manoeuvres (#547, #162); 13:
 // props (#612); 14: destruction cells (#613); 15: building faces and fallen half (#614); 16: lone trees
 // (#617); 17: formation side per soldier (#106).
-inline constexpr std::uint32_t kSnapshotVersion = 17;
+inline constexpr std::uint32_t kSnapshotVersion = 18;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

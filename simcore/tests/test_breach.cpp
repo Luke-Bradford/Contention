@@ -695,9 +695,17 @@ TEST_CASE("T-ENG-5: the charge outlives its squad") {
 
 TEST_CASE("T-ENG-6: the blast's hit rates, suppression and lastThreat") {
     const std::uint32_t trials = 20000;
+    // The blast suppresses the target every trial, so with the under-fire search (formations.md 13.4, #823)
+    // he would walk off his cell: the rule is off here, as the rates are those of a man who stays where he
+    // is.
+    static const DataTables stayingPut = [] {
+        DataTables d = makeTables(true);
+        d.combat->takeCoverUnderFireRadiusCells = 0;
+        return d;
+    }();
     // The target 6 m north of I = (101, 101); no wall cell within 2 cells of him on the ray.
     const auto rate = [&](bool pinned) {
-        auto r = rig();
+        auto r = rig({.data = &stayingPut});
         World& w = *r->world;
         const std::uint32_t firer = dummy(w, 0, {21, 21});
         const std::uint32_t j = dummy(w, 1, {101, 107});

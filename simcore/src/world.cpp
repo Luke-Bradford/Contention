@@ -357,18 +357,22 @@ World::World(const WorldConfig& config)
         smokeLayer_.assign(std::size_t(config.grid->width()) * config.grid->height(), Scalar(0));
     // formations.md 11.4: candidates are visited in tie order (nearest first, then lowest y, then lowest x),
     // which for a fixed `at` is the order of (dx^2 + dy^2, dy, dx).
-    if (rules_ && rules_->takeCoverRadiusCells > 0) {
-        const std::int32_t r = rules_->takeCoverRadiusCells;
+    // formations.md 13.4 (#823): the under-fire search has its own list (radius 3 is not a prefix of radius
+    // 8: (4, 1), distance^2 17, comes before (3, 3), 18).
+    const auto buildOffsets = [](std::int32_t r, std::vector<CellXY>& out) {
         for (std::int32_t dy = -r; dy <= r; ++dy)
             for (std::int32_t dx = -r; dx <= r; ++dx)
-                if (dx != 0 || dy != 0) coverOffsets_.push_back({dx, dy});
-        std::sort(coverOffsets_.begin(), coverOffsets_.end(), [](CellXY a, CellXY b) {
+                if (dx != 0 || dy != 0) out.push_back({dx, dy});
+        std::sort(out.begin(), out.end(), [](CellXY a, CellXY b) {
             const std::int32_t da = a.x * a.x + a.y * a.y, db = b.x * b.x + b.y * b.y;
             if (da != db) return da < db;
             if (a.y != b.y) return a.y < b.y;
             return a.x < b.x;
         });
-    }
+    };
+    if (rules_ && rules_->takeCoverRadiusCells > 0) buildOffsets(rules_->takeCoverRadiusCells, coverOffsets_);
+    if (rules_ && rules_->takeCoverUnderFireRadiusCells > 0)
+        buildOffsets(rules_->takeCoverUnderFireRadiusCells, underFireOffsets_);
     // formations.md 11.8 (#233): start zones. Hashed by their input (player, then points in file order), so
     // the hash does not depend on the grid; cells are derived from it with the grid's edge.
     if (config.sides && !config.sides->empty()) {
@@ -1314,7 +1318,25 @@ void World::takeCoverAfterHalts() {
                 (squads_[si].mountState == MountState::None ||
                  squads_[si].mountState ==
                      MountState::Dismounting)) // transport.md 5.2: at the ramp, no cover
-                takeCover(si);
+                takeCover(si, coverOffsets_);
+    // formations.md 13.4 (#823): a halted squad that was shot at this step re-takes cover over a short
+    // radius, at most once per under_fire_gap_s. Not one of this step's halts (those just took cover), never
+    // moving, broken, garrisoned or mounted.
+    if (rules_ && config_.grid && rules_->takeCoverUnderFireRadiusCells > 0) {
+        const Tick gap = secondsToTicks(rules_->takeCoverUnderFireGapS);
+        for (std::uint32_t si = 0; si < squads_.size(); ++si) {
+            Squad& s = squads_[si];
+            if (halted_[si] || s.moving || s.broken || s.garrisonState != GarrisonState::None ||
+                s.mountState != MountState::None || tick_ < s.coverRetryTick)
+                continue;
+            const bool shotAt = std::any_of(s.members.begin(), s.members.end(), [&](std::uint32_t m) {
+                return hp_[m] > 0 && lastSuppressedTick_[m] == tick_;
+            });
+            if (!shotAt) continue;
+            s.coverRetryTick = tick_ + gap;
+            takeCover(si, underFireOffsets_);
+        }
+    }
     std::fill(halted_.begin(), halted_.end(), std::uint8_t(0));
 }
 
@@ -1340,7 +1362,7 @@ Vec2 World::threatPoint(const Squad& s, Vec2 centroid, bool& guessed) const {
     return centroid + s.heading * rules_->takeCoverGuessAheadM; // rule 4: the way the squad was going
 }
 
-void World::takeCover(std::uint32_t si) {
+void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     Squad& s = squads_[si];
     const CombatRules& rules = *rules_;
     const GameplayGrid& grid = *config_.grid;
@@ -1391,7 +1413,7 @@ void World::takeCover(std::uint32_t si) {
             // wins its rank, and the first of rank 2 cannot be beaten (the shortcut of 11.4 "Cost"). The
             // straight-walk check runs last, only for a candidate that would win.
             std::uint32_t bestRank = here;
-            for (const CellXY off : coverOffsets_) { // every offset within radius_cells (constructor)
+            for (const CellXY off : offsets) { // every offset within the search radius (constructor)
                 const CellXY c{at.x + off.x, at.y + off.y};
                 if (!grid.inBounds(c.x, c.y) ||
                     !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
@@ -1720,7 +1742,9 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     if (pace && s.moving && i != s.breachPlacer) step *= pace->speedMult;
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running or falling
     // back (orders.md 6).
-    if (const SuppressionStateRule* st = stateRule(i); st && !s.broken && !s.fallingBack)
+    // formations.md 13.4 (#823): a man of a halted squad walking to cover gets up and runs (no speed_mult).
+    if (const SuppressionStateRule* st = stateRule(i);
+        st && !s.broken && !s.fallingBack && (s.moving || !soldierWalkingToCover(i)))
         step *= st->speedMult;
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
@@ -2643,6 +2667,7 @@ std::uint64_t World::stateHash() const {
             h.add(static_cast<std::uint8_t>(s.hasCoverThreat));
             h.add(s.coverThreat.x);
             h.add(s.coverThreat.y);
+            h.add(s.coverRetryTick); // #823
         }
     }
     // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds

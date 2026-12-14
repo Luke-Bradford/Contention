@@ -142,6 +142,8 @@ static_assert(std::size(kVehicleOutcomes) == kVehicleOutcomeCount, "every outcom
 // take_cover bounds, the same as data/schema/combat_rules.schema.json (#173).
 constexpr std::int32_t kMaxTakeCoverRadiusCells = 16;
 constexpr Scalar kMaxTakeCoverGuessAheadM = 1000;
+constexpr std::int32_t kMaxTakeCoverUnderFireRadiusCells = 8;
+constexpr Scalar kMaxTakeCoverUnderFireGapS = 60;
 
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
@@ -1289,6 +1291,15 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* tc = r.object(*doc, "take_cover", "")) {
         c.takeCoverRadiusCells = r.integer(*tc, "radius_cells", "take_cover");
         c.takeCoverGuessAheadM = r.number(*tc, "guess_ahead_m", "take_cover");
+        c.takeCoverUnderFireRadiusCells = r.integer(*tc, "under_fire_radius_cells", "take_cover");
+        c.takeCoverUnderFireGapS = r.number(*tc, "under_fire_gap_s", "take_cover");
+        if (c.takeCoverUnderFireRadiusCells < 0 ||
+            c.takeCoverUnderFireRadiusCells > kMaxTakeCoverUnderFireRadiusCells)
+            r.fail("take_cover.under_fire_radius_cells",
+                   "must be between 0 and " + std::to_string(kMaxTakeCoverUnderFireRadiusCells));
+        if (!(c.takeCoverUnderFireGapS > 0 && c.takeCoverUnderFireGapS <= kMaxTakeCoverUnderFireGapS))
+            r.fail("take_cover.under_fire_gap_s",
+                   "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverUnderFireGapS)));
         if (c.takeCoverRadiusCells < 0 || c.takeCoverRadiusCells > kMaxTakeCoverRadiusCells)
             r.fail("take_cover.radius_cells",
                    "must be between 0 and " + std::to_string(kMaxTakeCoverRadiusCells));
@@ -2455,6 +2466,8 @@ std::uint64_t DataTables::contentHash() const {
         h.add(c.walkMps);              // #822
         h.add(c.takeCoverRadiusCells); // #173
         h.add(c.takeCoverGuessAheadM);
+        h.add(c.takeCoverUnderFireRadiusCells); // #823
+        h.add(c.takeCoverUnderFireGapS);
         // #149 (vehicles.md 8). cosF / cosR follow from the arcs, so the arcs alone are hashed. Every --data
         // reference hash moves with this block even where no vehicle fights (lead ruling, #149).
         const VehicleDamageRules& vd = c.vehicleDamage;
