@@ -1,4 +1,4 @@
-# Squad drills: react to contact, bounding, smoke on the move, casualties (v1: #820 designed)
+# Squad drills: react to contact, bounding, smoke on the move, casualties (v1: #820 designed; rulings after the build #873, §14)
 
 *What a squad does under fire without the player telling it: the men under fire get down in the nearest cover and
 fire back, the squad marks where the fire came from, half the squad covers while the other half rushes forward, a
@@ -521,3 +521,43 @@ under fire who stand in the open (rank 0) fall from 52.1 % to 49.1 % on seeds 60
 §5 (smoke on the move) is the player's option and the AI does not use it, so the soak cannot see it; §6 (wounded,
 crawl, drag) changes no rule but the drag, which needs a quiet moment (about a third of casualties get one within
 30 s, research §4.3). Each sim issue soaks the slice again (T-SLICE) on the rules as built.
+
+## 14. Rulings after the build (#873)
+Two points the sim lane raised while building #836 and #837. Both were measured with a scratch prototype of main
+`03f2de2` (switches off reproduce main's 40 seeds exactly), slice AI vs AI, seeds 1–1,200, `stage_m` 200 (before
+`slice.md` §9.11 moved it). Main on those seeds: ADC 534 / EDP 666 (44.5 % of decided).
+
+### 14.1 Blasts and "shot at" (#836)
+**As built:** only a small-arms or MG shot (`fire()`) marks a squad shot at (§1). A direct HE round (a tank or IFV
+firing HE at men, `World::fireHe`), an indirect round (mortar) and a demolition charge all go through `blast()`,
+which suppresses but marks nobody: a squad on the move under tank HE does not react or bound.
+
+**Ruling:**
+- **Direct HE should mark, as a rifle shot does:** the targeted man's squad, and every squad with a man the burst
+  suppresses (`> 0` points; the near-miss case), contact shooter = the firer. It is direct fire from a vehicle the
+  men can see; "react to contact" is the drill, and the contact mark points at the vehicle.
+- **Indirect rounds and charges never mark.** The drill for indirect fire is to keep moving out of the beaten
+  zone, not to go to ground for 3 s where the rounds land, and the "shooter" is a mortar out of sight, so a
+  contact mark would show the player where it is (`hud.md` §8.3).
+- **Not for the slice.** Measured, direct-HE marking moves the slice 44.5 % → 43.4 % (521 / 679; 183 of 1,200
+  winners change), about one point toward EDP and inside one set's noise. The slice is tuned on the rule as built;
+  the change is filed as **#896** (`role:sim`, Post-slice, not ready to start) with its tests (T-DRL-14), and
+  the slice is soaked again when it lands. **Realism vs fun:** realistic; a tank's HE is the fire a squad
+  most needs to see its men react to, which is the case for building it after the playtest.
+
+### 14.2 Rushers and suppression (#837)
+**As built (§4 "Rushers"):** a rusher ignores his suppression state's `speed_mult`, so under *sustained* fire a
+bounding squad can reach a far point sooner than a walking squad whose men are suppressed (0.75) or pinned (0.2).
+§9's `--drill bound` arithmetic ("about 1.7 m/s against the 2.2 m/s walk") left suppression out: it holds only
+for unsuppressed men.
+
+**Ruling: keep it as built.** That a bounding squad beats a suppressed walker under fire is the point of the
+drill, not a bug: fire and movement exists because men who walk upright under fire are pinned or shot, while
+short rushes covered by the other team's fire get across. Measured, the alternative (a pinned rusher keeps the
+pinned crawl, 0.2) moves the slice 44.5 % → 41.8 % (502 / 698; 314 winners change; per 600 seeds 40.5 / 43.2 %),
+the same direction #820's prototype found (§13: 44.7 %), and a pinned rusher would cross his 15 m at
+3.3 × 0.2 = 0.66 m/s, about 23 s upright in the open instead of 4.5 s. **Realism vs fun:** fun first; a pinned
+man in reality stays down until the fire slackens, and the bound's other team firing is what earns him the
+rush. He still fights as pinned once down (posture `pinned`, `acc_mult` 0.3, §4.1). The `--drill bound` "must"
+(slower to y = 600 than without bounding) holds for an unsuppressed squad; under sustained fire the bound is
+the faster way across, by design.

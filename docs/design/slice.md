@@ -1,4 +1,4 @@
-# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10)
+# The M5 vertical-slice battle (v1: #322 designed; v2: #327 balance pass; re-measured #336, §9.6; vehicle start boxes off the road #492, §9.7; EDP's fourth rifle squad becomes a third MG team #506, §9.8; mortars against tanks #530, §9.9; the +flank farm plan and the Bulwark at the road gap #539, §9.10; 50.5 % after #560 and the flank-draw rule measured, §9.10; re-tuned after the M5 combat batch, `stage_m` 150, #873, §9.11)
 
 *The one battle every lane builds toward for the M5 go/no-go playtest (`docs/00-master-plan.md` §8: "2
 factions × ~10 units, played on one map against the AI"). Data: `data/maps/greybox_01/scenario_slice.json`.
@@ -64,7 +64,7 @@ The slice is playable today with every type on the map; these make each type do 
 | vehicles on paths (gateways, K-turns) | #161, #162 | sim | yes: wheeled vehicles get stuck at the farm gate |
 | mortar smoke; AI smoke and mortars | #196, #208 | sim | no (HE works) |
 | slice tests and reference run | #329 (sim), #328 (CI) | sim, lead | no |
-| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6); ADC at 36.6 % with the boxes off the road (§9.7, §9.8): #506 **done** (§9.8: EDP's fourth rifle squad becomes a third MG team, ADC 48.1 % on 1,800 seeds) | design | was: yes |
+| slice balance pass | #327 (done: line-squad parity, §4, §9); re-measured after the gaps above, #336 (done: no change, §9.6); ADC at 36.6 % with the boxes off the road (§9.7, §9.8): #506 **done** (§9.8: EDP's fourth rifle squad becomes a third MG team, ADC 48.1 % on 1,800 seeds); after the M5 combat batch ADC 44.9 %: #873 **done** (§9.11: `ai.stage_m` 200 → 150, ADC 51.5 % on 1,800 seeds) | design | was: yes |
 | the AI counter-attacks when behind on tickets | #337 | design → sim | no (a human player attacks), but the AI opponent should |
 | T-AI-12 on 40 seeds | #338 | sim | no |
 | scenario sides into Unreal; AI in Unreal | #234, #209 | unreal | yes: the AI opponent must run in the game |
@@ -1066,6 +1066,76 @@ Scratch recipe: `D:\Contention\tools\scratch\design-539\` (`soak.py NAME a-b [ed
 `bycase.py` wins by who rode; `vdeath.py` where vehicles die; `ride.py` ride timing; `figs2.py`, `byplan.py`, `draws.py` and `pairs.py` the "After #560" tables). Each `build_TAG`
 is that sim with the `VSTAT=1` kill and position log, which prints nothing and changes nothing unless set.
 
+### 9.11 The re-tune after the M5 combat batch (#873), main `03f2de2`
+The M5 combat changes each moved the split and were each judged alone: fire at men (#816, `combat.md` §3.6),
+tight formations (#821), walk 2.2 m/s and the under-fire scramble (#822, #823), map 01 cover (#828), react,
+bound, screen and casualties (#836–#839, `drills.md`) and destruction v2 (#848–#851). This is the first measure
+of all of them together. Stock `simcli` of main `03f2de2` (`--scenario slice --ai 0,1 --ticks 36000`, the
+slice reference run's command), 28 processes; ADC share of decided matches; "dead" is men dead or wounded at the
+end, both sides; end tick is when the match was decided (36,000 if never).
+
+**Main, as asked (#873 item 1):**
+
+| Seeds | ADC / EDP / draw | ADC share | Median end tick | Mean dead (ADC + EDP) |
+| --- | --- | --- | --- | --- |
+| 1–1,200 | 534 / 666 / 0 | **44.5 %** | 19,720 (16:26) | 107.5 (55.2 + 52.3) |
+| 1–600 / 601–1,200 / 1,201–1,800 | 278 / 322; 256 / 344; 275 / 325 | 46.3 / 42.7 / 45.8 % | | |
+| 1–1,800 | 809 / 991 / 0 | 44.9 % | 19,720 | 107.7 |
+
+Under #873's 45–55 % band (and the lead's 44–52 % band of §9.10 only by its edge), so a data lever was needed.
+
+**Levers measured (data copies of main, same binary; seeds 1–600 unless marked, main 46.3 % on those seeds).**
+
+| Variant | ADC share | Notes |
+| --- | --- | --- |
+| **`ai.stage_m` 150** (from 200) | **49.5 %; 1–1,200: 49.8 %; 1–1,800: 51.5 %** | the lever, below |
+| `stage_m` 125 / 140 / 160 / 175 / 250 | 53.5 / 55.8 / 50.7 / 42.0 / 43.7 %; 175 on 1–1,200: 42.6 % | closer favours ADC; 150–160 is the even ground; 175 is no better than 200 |
+| `man_target.half_m.mg` 150 (from 200; EDP is MG-heavy) | 44.5 %; 1–1,200: 44.8 % | #809's lever no longer moves it (+2.1 then) |
+| `man_target.half_m.small_arms` 120 / 200 (from 150) | 46.5 / 45.8 % | nothing |
+| `man_target.posture.stationary` 0.7 (from 0.6) | 44.8 % | nothing |
+| `drills.react.pause_s` 0 (react off) | 45.7 % | nothing |
+| `drills.bound.length_m` 0 (bounding off) | 50.3 % | bounding is where the lean came from… |
+| `bound.length_m` 10 / 25, `threat_s` 5, `max_s` 5, `min_men` 6 | 46.2 / 45.2 / 46.0 / 45.7 / 44.0 % | …but none of its numbers move it; off is not a tune |
+
+**Decision: `ai.levels.normal.stage_m` 200 → 150 m** (`combat_rules.json`; `opponent-ai.md` §8 and §14.8).
+
+| `stage_m` 150 | ADC / EDP / draw | ADC share | Median end tick | Mean dead (ADC + EDP) |
+| --- | --- | --- | --- | --- |
+| 1–600 / 601–1,200 / 1,201–1,800 | 297 / 303; 301 / 299; 329 / 271 | 49.5 / 50.2 / 54.8 % | | |
+| 1–1,200 | 598 / 602 / 0 | 49.8 % | 19,120 (15:56) | 109.1 (55.6 + 53.6) |
+| **1–1,800** | **927 / 873 / 0** | **51.5 %** | 19,120 | 109.2 (55.5 + 53.7) |
+
+874 of the 1,800 winners change against main, so the sets are fresh draws; each set is inside 45–55 % (the
+third near its top, 54.8 %). Matches end about 30 s sooner and cost about 1.5 more men. Re-checked on main
+`5f48994` (after #850's hand grenades): seeds 1–1,200 give the same winner, end tick
+and dead in every match. Reference runs on `5f48994`: only the three with an AI commander move (`ai` is outside
+the data hash): AI vs AI `f27adb9f8bdf406a` → `849d5939ceb4f21e`, slice `930672118f306e0f` →
+`ff807d5814733c28`, delegate `aca5a49349b2d5f2` → `c17cf2808e7e2384`; the other ten hold.
+
+**Why this lever.** It is the one `opponent-ai.md` §14.2 names for map 01, and the one that answers what
+changed: fire at men (#816) made a rifle's chance against a walking man fall steeply with range (0.077 at
+200 m, 0.124 at 150 m), so where the attack group gathers now decides the firefight. One reading, not isolated: at
+200 m ADC's groups waited where EDP's GPMGs (900 m) still reached them and their rifles hit little; at 150 m they
+are close enough to trade. It touches both sides alike (the same `ai` level), adds no unit, and keeps T-SLICE-1's literals.
+Before #816 it did not move the slice (§9.1: 160–240 m on 40 seeds), which is why #506 used the roster. **Realism
+vs fun:** realistic; 150 m is still outside hand-grenade and close-quarters range, and the final walk is 23 s
+shorter. Bounding was where the lean came from (off: 50.3 %), but its numbers do not move it and turning it
+off removes the drill itself (`drills.md` §4), so it stays as built.
+
+**The two rulings asked (#873 item 3), measured on the same seeds 1–1,200 at `stage_m` 200 with a scratch
+prototype (both switches off reproduce main on 40 of 40 seeds):** a direct HE round marking a squad shot at,
+44.5 → 43.4 %; a pinned rusher keeping the pinned crawl, 44.5 → 41.8 %. Rulings in `drills.md` §14: direct HE
+should mark (Post-slice, #896), indirect rounds and charges should not; rushers keep ignoring suppression.
+
+**The demo and T-AI-12 (#873 item 4, #845, #859):** the demo is ADC 82.7 % on the shipped rules (seeds 1–400)
+and 79.3 % with `stage_m` 150, and no small roster change brings it near 35 %. T-AI-12 keeps its two pins as its
+ruled set-up (it passes on this branch: ADC 20 / EDP 18 / 2); balance is judged on the slice only
+(`opponent-ai.md` §14.8).
+
+**Not measured:** the opening targets of §9.10 (first kill, men lost by 120 s, MBT losses) and per-plan splits:
+the stock `simcli` prints only the outcome line; the scratch `VSTAT=1` build was not ported to this main. The
+Unreal automation tests are run under the engine test gate in the PR, not here.
+
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 58 soldiers, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
@@ -1117,6 +1187,10 @@ CI reference run: #328. The tests assert no hash and no winner, so a change to t
    it halves the gap between plans but leaves ADC's other flank at about 39 % and moves the split to
    45.3 %: filed as #571 (Post-slice). **For the PO:** is a losing opening plan one match in three
    acceptable AI variety, or should #571 be built?
+14. **The AI attacks from 150 m, not 200 m (#873, §9.11):** after the M5 combat batch EDP won 55 % of AI vs AI
+   matches (ADC 44.9 % on 1,800 seeds). Moving both commanders' stage line 50 m closer to the objective
+   brings it to 51.5 %; matches end about 30 s sooner. No unit changed. Bounding was where the lean came
+   from, but none of its numbers move it, so the drill stays as built.
 
 ## 12. Not in the slice
 Deployment phase before the battle (forces start where the file puts them), buying or calling in units,
