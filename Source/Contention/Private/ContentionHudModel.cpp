@@ -190,6 +190,7 @@ enum class ELabel : uint8
 	Broken,
 	FallingBack,
 	Contact,
+	Bounding,
 	Dragging,
 	Entering,
 	Garrisoned,
@@ -214,6 +215,10 @@ ELabel Classify(const FOrderInputs& In, uint32 ContactHaltTicks)
 	if (In.bReacting)
 	{
 		return ELabel::Contact;
+	}
+	if (In.BoundPhase != 0)
+	{
+		return ELabel::Bounding;
 	}
 	if (In.bDragging && !In.bMoving)
 	{
@@ -259,6 +264,8 @@ FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Falling back");
 	case ELabel::Contact:
 		return TEXT("Contact!");
+	case ELabel::Bounding:
+		return In.BoundPhase == 1 ? TEXT("Bounding: team A up") : TEXT("Bounding: team B up");
 	case ELabel::Dragging:
 		return TEXT("Dragging wounded");
 	case ELabel::Entering:
@@ -290,6 +297,8 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Back");
 	case ELabel::Contact:
 		return TEXT("Contact");
+	case ELabel::Bounding:
+		return TEXT("Bound");
 	case ELabel::Dragging:
 		return TEXT("Drag");
 	case ELabel::Entering:

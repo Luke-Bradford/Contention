@@ -237,6 +237,10 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	{
 		return ESoldierAnim::CrouchWalk; // walking backwards, bent low, the wounded man in tow
 	}
+	if (In.bRushing && bMoving)
+	{
+		return ESoldierAnim::Run; // a rush runs, even where the squad's pace is normal (drills.md 4)
+	}
 	if (bMoving && In.bWalkingToCover && (In.bPinned || In.bSuppressed || In.bReacting))
 	{
 		return ESoldierAnim::Run; // the scramble to cover under fire (#824); on arrival the dive drops him
@@ -274,7 +278,7 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
 	}
-	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed)
+	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed && !In.bBoundDown)
 	{
 		if (In.bHit || In.bFiring)
 		{
