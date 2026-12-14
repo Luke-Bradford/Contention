@@ -579,6 +579,35 @@ bool FContentionDressingGroundTest::RunTest(const FString&)
 	TestTrue(TEXT("cover is deterministic"), bCoverSame);
 	TestTrue(TEXT("plenty of grass"), Cover.Placed.FindRef(TEXT("grass_rough")) > 50000);
 	TestTrue(TEXT("reeds placed"), Cover.Placed.FindRef(TEXT("reeds_low")) > 0);
+	// #883: weeds in the ring round every hedge, fence and wall, and stubble clumps in the stubble fields; none of either
+	// before (ScatterCover with bGroundV2 off is the cover as it was).
+	TestTrue(TEXT("weeds along hedges and fences"), Cover.Placed.FindRef(TEXT("hedge_weeds")) > 2000);
+	TestTrue(TEXT("stubble clumps in the stubble fields"), Cover.Placed.FindRef(TEXT("field_stubble")) > 1000);
+	const ContentionDressing::FScatter OldCover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint, false);
+	TestEqual(TEXT("the old cover has no hedge weeds"), OldCover.Placed.FindRef(TEXT("hedge_weeds")), 0);
+	TestEqual(TEXT("the old cover has no stubble clumps"), OldCover.Placed.FindRef(TEXT("field_stubble")), 0);
+	TestEqual(TEXT("the old cover's grass is unchanged"), OldCover.Placed.FindRef(TEXT("grass_rough")), Cover.Placed.FindRef(TEXT("grass_rough")));
+	bool bWeedsByHedge = true;
+	for (const ContentionDressing::FInstance& I : Cover.Instances)
+	{
+		if (I.Asset != TEXT("hedge_weeds"))
+		{
+			continue;
+		}
+		constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+		const int32 X = FMath::FloorToInt(I.AtM.X / CellM), Y = FMath::FloorToInt(I.AtM.Y / CellM);
+		bool bNear = false;
+		for (int32 Dy = -1; Dy <= 1; ++Dy)
+		{
+			for (int32 Dx = -1; Dx <= 1; ++Dx)
+			{
+				const Feature F = Grid.featureAt(FMath::Clamp(X + Dx, 0, int32(Grid.width()) - 1), FMath::Clamp(Y + Dy, 0, int32(Grid.height()) - 1));
+				bNear |= F == Feature::Hedge || F == Feature::Fence || F == Feature::Wall;
+			}
+		}
+		bWeedsByHedge &= bNear;
+	}
+	TestTrue(TEXT("every hedge weed stands within a cell of a hedge, fence or wall"), bWeedsByHedge);
 	bool bCoverClear = true, bCulled = true;
 	for (const ContentionDressing::FInstance& I : Cover.Instances)
 	{

@@ -99,8 +99,9 @@ LOOK = {
     "fog_density": 0.0035, "fog_start_cm": 4000.0, "exposure_bias": -0.3, "contrast": 1.12,
     # Ground from the baked mask (#665, ContentionGroundMask.h: R wear, G field, B metres in from a field's edge, A hedge
     # foot). Distances in metres.
-    "crop_margin_m": 1.4,         # uncropped grass between a field's edge (hedge, road) and its crop
-    "headland_m": 6.0,            # the turning strip round a field: rows run across the field's rows here
+    "crop_margin_m": 1.9,         # uncropped grass between a field's edge (hedge, road) and its crop
+    "crop_edge_noise_m": 1.5,     # the crop's edge wanders by up to half this (#883), a ragged boundary, not a ruled line
+    "headland_m": 4.0,            # the turning strip round a field: rows run across the field's rows here
     "tram_spacing_m": 24.0, "tram_width_m": 0.8,   # sprayer tramlines, parallel to the rows
     "far_row_scale": 4.0,         # at distance the rows give way to coarse banding at this many row periods
     "field_tint": ((0.88, 0.94, 1.06), (1.12, 1.05, 0.90)),  # per-field hash blends between these multipliers
@@ -109,6 +110,17 @@ LOOK = {
     "hedge_foot": (0.62, 0.55, 0.45),             # leaf litter under hedges: multiplier on the grass colour
     "hedge_foot_strength": 0.55,
     "grass_micro_tile_m": 0.45, "grass_micro_strength": 0.9,
+    # Sub-cell ground from the vector mask (#883, ContentionGroundMask.h: GroundMask2 and GroundMoisture). Metres.
+    "asphalt_edge_noise_m": 0.7,  # a broken asphalt edge: the edge wanders by up to half this
+    "edge_wear_m": 0.5, "edge_wear_dark": 0.72,   # the worn lip just inside the asphalt edge: multiplier on the colour
+    "shoulder_m": 0.9,            # gravel shoulder outside the asphalt
+    "road_verge_m": 3.4,          # rough verge outside the shoulder, in open country (not inside the village paving)
+    "track_verge_m": 1.4,
+    "mown": (0.92, 1.05, 0.88),   # colour multiplier on mown lawn (greener, even), less mottle
+    "mown_mottle": 0.35,
+    "rough_straw": 0.2,           # extra straw hue on rough grass outside the plots
+    "wet_tint": (0.72, 0.84, 0.72), "dry_tint": (1.18, 1.12, 0.92), "wet_puddle": 0.10,
+    "rut_dark": 0.5, "rut_puddle": 0.28,
 }
 
 assets = unreal.AssetToolsHelpers.get_asset_tools()
@@ -307,6 +319,29 @@ def build_terrain_material():
         return g.add(6, mk, 0.0, a_out=c)  # pass-through of one channel
 
     wear_m, fld_g, edge_b, hedge_a = mch("R"), mch("G"), mch("B"), mch("A")
+
+    # The vector mask's second texture and the moisture map (#883, ContentionGroundMask.h). DetailOn is 0 until the map
+    # view has them; then the ground is the first mask and the mesh paint, as before.
+    detail_on = g.node(unreal.MaterialExpressionScalarParameter, 12, parameter_name="DetailOn", default_value=0.0)
+
+    def mask_texture(name):
+        t = g.node(unreal.MaterialExpressionTextureSampleParameter2D, 7, parameter_name=name, texture=black,
+                   sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_COLOR,
+                   sampler_source=unreal.SamplerSourceMode.SSM_CLAMP_WORLD_GROUP_SETTINGS)
+        g.link(muv, "", t, "UVs")
+        return t
+
+    mk2 = mask_texture("GroundMask2")
+    mkm = mask_texture("GroundMoisture")
+
+    def mch2(c):
+        return g.add(6, mk2, 0.0, a_out=c)
+
+    d_road_m = g.mul(5, g.sub(5, mch2("R"), 0.5), 2.0 * 8.0)    # metres from the asphalt edge, negative inside
+    d_track_m = g.mul(5, g.sub(5, mch2("G"), 0.5), 2.0 * 8.0)
+    lawn_m = mch2("B")
+    rut_m = mch2("A")
+    moist = g.lerp(5, 0.5, g.add(5, mkm, 0.0, a_out="R"), detail_on)
     # Edge noise (1.9 m and 0.6 m): ragged road edges, worn strips, crumbling field margins.
     n_edge = g.lerp(5, sample(MACRO_SET, "height", 1.9, "mask"), sample(MACRO_SET, "height", 0.6, "mask"), 0.35,
                     a_out="R", b_out="R")
@@ -316,6 +351,25 @@ def build_terrain_material():
 
     road_b = ragged(road, LOOK["road_edge_noise"], LOOK["road_edge_gain"])
     track_b = ragged(track, LOOK["road_edge_noise"], LOOK["road_edge_gain"])
+    # Vector edges (#883): asphalt and track bodies from the signed distance to their edges, the edge broken by noise.
+    # Outside the asphalt: gravel shoulder, then rough verge in open country (not in the village, where paving is).
+    en = g.mul(5, g.sub(5, n_edge, 0.5), LOOK["asphalt_edge_noise_m"])
+    road_v = g.sat(5, g.mul(5, g.sub(5, 0.0, g.add(5, d_road_m, en)), 6.0))
+    track_v = g.sat(5, g.mul(5, g.sub(5, 0.0, g.add(5, d_track_m, g.mul(5, en, 0.6))), 6.0))
+    road_b = g.lerp(5, road_b, road_v, detail_on)
+    track_b = g.lerp(5, track_b, track_v, detail_on)
+    not_paved = g.sat(5, g.sub(5, 1.0, g.mul(5, urban, 2.0)))  # no verge or road gravel inside the village's built-up ground
+    shoulder_v = g.mul(5, g.mul(5, g.sat(5, g.mul(5, g.sub(5, LOOK["shoulder_m"], g.sub(5, d_road_m, en)), 3.0)),
+                                g.sub(5, 1.0, road_v)), not_paved)
+    # The mesh's gravel is the road's own 2 m edge strip (replaced by the vector one) and the gravel yards at the shop and
+    # workshop (kept: they are more than 3 m from the asphalt).
+    yard_gravel = g.mul(5, shoulder, g.sub(5, 1.0, g.sat(5, g.sub(5, 3.0, d_road_m))))
+    shoulder = g.lerp(5, shoulder, g.sat(5, g.add(5, shoulder_v, yard_gravel)), detail_on)
+    road_verge = g.mul(5, g.sat(5, g.mul(5, g.sub(5, LOOK["road_verge_m"], g.sub(5, d_road_m, en)), 1.5)),
+                       g.mul(5, g.sub(5, 1.0, g.add(5, road_v, shoulder_v)), not_paved))
+    track_verge = g.mul(5, g.sat(5, g.mul(5, g.sub(5, LOOK["track_verge_m"], d_track_m), 1.5)), g.sub(5, 1.0, track_v))
+    verge_vec = g.sat(5, g.add(5, road_verge, g.mul(5, track_verge, g.sub(5, 1.0, road_v))))
+    verge_p = g.lerp(5, verge_p, g.maxi(5, verge_p, verge_vec), detail_on)
 
     hard = g.add(6, g.add(6, g.add(6, road_b, track_b), urban), water)
     verge = g.mul(6, verge_p, g.sat(6, g.sub(6, 1.0, hard)))
@@ -323,9 +377,13 @@ def build_terrain_material():
     # along its long side, a turning headland whose rows run across, and a hash per field.
     d_m = g.mul(6, edge_b, 12.0)
     is_field = g.sat(6, g.mul(6, fld_g, 500.0))
-    crop = g.mul(6, is_field, g.sat(6, g.mul(6, g.sub(6, d_m, LOOK["crop_margin_m"]), 5.0)))
+    # The crop's edge wanders (n_edge): a ragged boundary inside the hedge, not a ruled line (#883).
+    ragged_d = g.add(6, d_m, g.mul(6, g.sub(6, n_edge, 0.5), LOOK["crop_edge_noise_m"]))
+    crop = g.mul(6, is_field, g.sat(6, g.mul(6, g.sub(6, ragged_d, LOOK["crop_margin_m"]), 5.0)))
     crop = g.lerp(6, 1.0, crop, mask_on)
     field_in = g.lerp(6, field, g.sat(6, g.mul(6, field, 2.0)), mask_on)
+    # With the vector mask the field is where its polygon is (to a texel), not where the 2 m mesh corners say.
+    field_in = g.lerp(6, field_in, is_field, detail_on)
     margin = g.mul(6, field_in, g.sub(6, 1.0, crop))
     verge = g.add(6, verge, g.mul(6, margin, g.sat(6, g.sub(6, 1.0, hard))))
     field_v = g.mul(6, g.mul(6, field_in, crop), g.sat(6, g.sub(6, 1.0, verge)))
@@ -345,11 +403,13 @@ def build_terrain_material():
     g.link(g.mul(6, fld_g, 255.0 / 128.0), "", fhash, "")
     cross = g.add(6, cross, g.mul(6, fhash, 17.3))
 
+    # Mown lawn from the vector mask: a threshold of the paint's lawn share, so a lawn's edge is not a 2 m ramp (#883).
+    garden_e = g.lerp(6, garden_p, lawn_m, detail_on)
     raw = {
         "verge": verge, "fallow": field_kind(0), "stubble": field_kind(1), "ploughed": field_kind(2),
         "wheat": field_kind(3), "forest": forest, "marsh": marsh,
-        "garden": g.mul(6, urban, garden_p), "paving": g.mul(6, urban, paving_p),
-        "yard": g.mul(6, urban, g.sat(6, g.sub(6, g.sub(6, g.sub(6, 1.0, garden_p), paving_p), shoulder))),
+        "garden": g.mul(6, urban, garden_e), "paving": g.mul(6, urban, paving_p),
+        "yard": g.mul(6, urban, g.sat(6, g.sub(6, g.sub(6, g.sub(6, 1.0, garden_e), paving_p), shoulder))),
         "shoulder": shoulder, "road": road_b, "track": track_b, "water": water,
     }
     others = None
@@ -458,7 +518,9 @@ def build_terrain_material():
             term = g.mul(1, s[layer["name"]], layer["wet"])
             wet = term if wet is None else g.add(1, wet, term)
     wet = g.mul(1, wet, inv)
-    lifted = g.add(0, puddle_n, g.mul(0, wet, LOOK["puddle_wet_reach"]), "R")
+    rut = g.mul(0, rut_m, detail_on)
+    lifted = g.add(0, g.add(0, puddle_n, g.mul(0, wet, LOOK["puddle_wet_reach"]), "R"),
+                   g.add(0, g.mul(0, rut, LOOK["rut_puddle"]), g.mul(0, g.mul(0, g.sat(0, g.mul(0, g.sub(0, moist, 0.5), 2.0)), detail_on), LOOK["wet_puddle"])))
     puddle = g.sat(0, g.mul(0, g.sub(0, lifted, LOOK["puddle_threshold"]), 10.0))
     puddle = g.mul(0, puddle, g.sat(0, g.mul(0, g.sub(0, wet, 0.25), 4.0)))  # only on mostly wet ground
 
@@ -476,10 +538,21 @@ def build_terrain_material():
     #  - the scan's saturation is pulled toward its grey (a winter lawn is not lime).
     grassy = g.sat(0, g.add(0, g.add(0, g.add(0, raw["open"], raw["garden"]), raw["verge"]), raw["fallow"]))
     big = g.sat(0, g.mul(0, g.sub(0, macro_a, LOOK["hue_field_low"], "R"), LOOK["hue_field_gain"]))
+    # Mown lawn inside plots against rough grass outside them (#883): the lawn is greener and even, the rough grass strawier.
+    mown = g.mul(0, g.mul(0, lawn_m, detail_on), raw["garden"])
+    rough = g.mul(0, detail_on, g.sat(0, g.sub(0, 1.0, mown)))
+    big = g.sat(0, g.add(0, g.mul(0, big, g.sub(0, 1.0, g.mul(0, mown, 0.85))), g.mul(0, rough, LOOK["rough_straw"])))
     hue = g.lerp(0, g.const3(0, LOOK["hue_green"]), g.const3(0, LOOK["hue_straw"]), big)
     base = g.lerp(0, base, g.mul(0, base, hue), grassy)
     mottle = g.lerp(0, LOOK["mottle"][0], LOOK["mottle"][1], puddle_n, alpha_out="R")
+    mottle = g.lerp(0, mottle, 1.0, g.mul(0, mown, 1.0 - LOOK["mown_mottle"]))
     base = g.lerp(0, base, g.mul(0, base, mottle), grassy)
+    base = g.lerp(0, base, g.mul(0, base, g.const3(0, LOOK["mown"])), g.mul(0, mown, grassy))
+    # Wet hollows and dry rises (#883): wetter ground darker and greener, drier ground paler and strawier.
+    wet_amt = g.mul(0, g.sat(0, g.mul(0, g.sub(0, moist, 0.5), 2.0)), detail_on)
+    dry_amt = g.mul(0, g.sat(0, g.mul(0, g.sub(0, 0.5, moist), 2.0)), detail_on)
+    base = g.lerp(0, base, g.mul(0, base, g.const3(0, LOOK["wet_tint"])), g.mul(0, wet_amt, grassy))
+    base = g.lerp(0, base, g.mul(0, base, g.const3(0, LOOK["dry_tint"])), g.mul(0, dry_amt, grassy))
     grey = g.node(unreal.MaterialExpressionDotProduct, 0)
     g.link(base, "", grey, "A")
     g.link(luma, "", grey, "B")
@@ -495,6 +568,7 @@ def build_terrain_material():
     # Leaf litter and shade at the foot of hedges and walls (mask A).
     foot = g.mul(0, g.mul(0, hedge_a, mask_on), g.mul(0, wearable, LOOK["hedge_foot_strength"]))
     base = g.lerp(0, base, g.mul(0, base, g.const3(0, LOOK["hedge_foot"])), foot)
+    base = g.lerp(0, base, g.mul(0, base, 1.0 - LOOK["rut_dark"]), rut)  # wheel ruts: dark churned earth
     base = g.lerp(0, base, g.mul(0, base, 0.35), puddle)
     mel.connect_material_property(base, "", unreal.MaterialProperty.MP_BASE_COLOR)
     # Blade relief on lawns and meadows near the camera: a fine grass normal added to the layer normal.

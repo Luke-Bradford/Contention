@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentionBuildingMesh.h"
+#include "ContentionGroundMask.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/grid.h"
 #include "simcore/map.h"
@@ -77,6 +78,8 @@ struct FMapLayout
 	TMap<FString, TArray<FVector2f>> Lines;      // line features and line terrain (roads, tracks), metres
 	TMap<FString, float> HalfWidthCells;         // line terrain: half_width_cells
 	TMap<FString, FString> FeatureType;          // feature id -> hedge, wall, building
+	TMap<FString, TArray<FVector2f>> Polygons;   // terrain polygons (fields, woods, urban, marsh), metres, file order
+	TMap<FString, FString> TerrainClassOf;       // terrain id -> field, road, track, ...
 };
 bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FString& Error);
 
@@ -145,8 +148,10 @@ FScatter Scatter(const FPlan& Plan, const FMapLayout& Layout, const simcore::Gam
 // weeds, bracken_dead, reeds_low, log_fallen, stump, molehill, rock_low), scattered per cell with the plan's seed. Never
 // on a road, track or feature cell; built-up ground only where Paint has garden lawn; verge grass where Paint has
 // verge; reeds in marsh and round the pond's edge. Pure and deterministic. Drawn near the camera only (CullM).
+// bGroundV2 (#883): also stubble clumps in the stubble fields and weeds along hedges, fences and walls; false is the cover
+// as it was, for the frame-time A/B (-ContentionGroundCells).
 FScatter ScatterCover(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
-	const ContentionTerrain::FPaint& Paint);
+	const ContentionTerrain::FPaint& Paint, bool bGroundV2 = true);
 
 // A flat mark projected onto the ground (#293).
 struct FDecal
@@ -176,6 +181,14 @@ TArray<FDecal> PlaceDecals(const FPlan& Plan, const FMapLayout& Layout, const si
 // - verge: around the cells of each area with grass_verge, out to its band_m (2 m hedges and roads, 1 m tracks), on
 //   cells that are not built-up, road, track or water, with a little noise in the width.
 ContentionTerrain::FPaint PaintGround(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid);
+
+// The map's shapes for the ground mask's vector pass (#883): field polygons, road, track and hedge lines, worn desire
+// lines between each building's doors and the sheds and field gates near them, field gates (a track that ends in a
+// field), mud at track ends, and Paint's lawn share per corner. Pure and deterministic.
+// `Layout.TerrainClassOf` tells fields, roads and tracks apart; a line terrain's width is its half_width_cells, as the
+// sim rasterises it ((cells + 0.5) * a cell). Ids that start with `path_` are footpaths: tracks, no mud and no gate.
+ContentionGroundMask::FVectorLayers GroundVectors(const FPlan& Plan, const FMapLayout& Layout,
+	const simcore::GameplayGrid& Grid, const ContentionTerrain::FPaint& Paint);
 
 // The wall asset (wall_fieldstone, wall_brick_garden, wall_churchyard) the plan gives each wall feature id: a wall
 // whose id is an asset key takes it, else the wall asset of the area that lists the wall, else wall_fieldstone.

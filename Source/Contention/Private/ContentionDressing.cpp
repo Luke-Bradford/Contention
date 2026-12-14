@@ -1068,9 +1068,22 @@ bool ParseMapLayout(const FString& Json, uint32 GridCells, FMapLayout& Out, FStr
 				Out.FeatureType.Add(Id, Type);
 			}
 			std::vector<simcore::MapPoint> Pts;
+			if (!bFeatures)
+			{
+				FString Class;
+				if (O->TryGetStringField(TEXT("class"), Class))
+				{
+					Out.TerrainClassOf.Add(Id, Class);
+				}
+			}
 			if (Points(O, TEXT("polygon"), Pts))
 			{
 				Out.Cells.Add(Id, ToCells(simcore::polygonCells(Pts, GridCells), GridCells));
+				TArray<FVector2f>& P = Out.Polygons.Add(Id);
+				for (const simcore::MapPoint& Q : Pts)
+				{
+					P.Emplace(static_cast<float>(Q.x), static_cast<float>(Q.y));
+				}
 				continue;
 			}
 			Pts.clear();
