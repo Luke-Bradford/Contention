@@ -145,8 +145,10 @@ TEST_CASE("suppression: T-SUP-1 an MG suppresses then pins its target; near miss
     GameplayGrid walled = g;
     walled.setFeature(59, 50, Feature::Wall); // west of T's cell, between T and the gunner
     const BuildUp wall = buildUp(walled);
-    CHECK(near(wall.pinned, 114));
-    CHECK(wall.shots == 20);
+    // T-MAN-4 (combat.md 3.6.6): the wall's supp_mult is 0.4 now, so 6 x 0.4 = 2.4 points a shot: pinned at
+    // the 25th shot, tick 144.
+    CHECK(near(wall.pinned, 144));
+    CHECK(wall.shots == 25);
 }
 
 namespace {
@@ -228,7 +230,10 @@ TEST_CASE("suppression: T-SUP-3 a pinned shooter fires half as often and hits 0.
         CHECK(gap == (pinned ? 2 : 1));
         return double(hits) / shots;
     };
-    const double base = 0.35 + (0.08 - 0.35) * 4.0 / 400.0; // 0.3473, as T-COV-2
+    // 0.3473 as T-COV-2, at a still man 4 m away (combat.md 3.6.2): x 1 / (1 + (4 / 150)^2) x 0.6.
+    const ManTargetRules& man = tables().combat->manTarget;
+    const double r = 4.0 / man.halfM[std::size_t(WeaponKind::SmallArms)];
+    const double base = (0.35 + (0.08 - 0.35) * 4.0 / 400.0) / (1.0 + r * r) * man.stationary;
     CHECK(measure(false) == doctest::Approx(base).epsilon(0.03));
     const double pinnedRate = measure(true);
     CHECK(pinnedRate >= base * 0.3 - 0.01);

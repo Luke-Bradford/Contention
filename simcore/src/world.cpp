@@ -2791,6 +2791,18 @@ void World::fire(std::uint32_t shooter, std::uint32_t target, Scalar distance) {
         const CellXY from = cellOf(soldierPosition(shooter)), at = cellOf(soldierPosition(target));
         const Scalar opacity = sightOpacity(from, at, elevatedPair(shooter, target));
         const bool usesCover = rules_->classSight(classOf(target)).usesCover;
+        // combat.md 3.6.2: a shot at a man (his class uses cover, the weapon's kind has a half_m) loses range
+        // and posture right after the lerp, in this order; no draw, no pow.
+        if (const ManTargetRules& mt = rules_->manTarget; mt.enabled && usesCover) {
+            if (const Scalar half = mt.halfM[static_cast<std::size_t>(w.kind)]; half > Scalar(0)) {
+                const Scalar r = distance / half;
+                p = p / (Scalar(1) + r * r);
+                if (suppState_[target] == static_cast<std::uint8_t>(SuppressionState::Pinned))
+                    p = p * mt.pinned;
+                else
+                    p = p * (moved_[target] ? mt.moving : mt.stationary);
+            }
+        }
         cover = coverRow(target, from, usesCover); // buildings.md 7.3: the garrison row for a man inside
         p *= (Scalar(1) - std::min(opacity, Scalar(1))) * cover.hitMult;
         if (const SuppressionStateRule* st = stateRule(shooter)) p *= st->accMult;

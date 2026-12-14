@@ -75,6 +75,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_combat.cpp
         tests/test_commander.cpp
         tests/test_cover.cpp
+        tests/test_man_target.cpp
         tests/test_data.cpp
         tests/test_delegation.cpp
         tests/test_destruction.cpp
@@ -134,6 +135,20 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_duel COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--duel|1|--ticks|2400" -DEXPECT_EXIT=0
             "-DEXPECT=launches [1-9][0-9]* impacts [1-9][0-9]*" -P ${SIMCLI_CHECK})
+        # #816 (combat.md 3.6.5): the firefight fixture prints one line per seed and a median; a bad argument
+        # exits 2 with its own message.
+        add_test(NAME simcli_firefight COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|3" -DEXPECT_EXIT=0
+            "-DEXPECT=firefight seed 3 first_shot [1-9][0-9]* end (broken|wiped) squad [01] dur_s [0-9.]+ alive [0-9]+ [0-9]+\nfirefight median_s [0-9.]+ seeds 3 a_first [0-3]" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_firefight_bad_cover COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,heavy,light" -DEXPECT_EXIT=2
+            "-DEXPECT=--firefight needs R,COVER_A,COVER_B" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_firefight_seeds_cap COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|10001" -DEXPECT_EXIT=2
+            "-DEXPECT=--seeds 1-10000" -P ${SIMCLI_CHECK})
+        add_test(NAME simcli_firefight_seeds_wrap COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|4294967301" -DEXPECT_EXIT=2
+            "-DEXPECT=--seeds 1-10000" -P ${SIMCLI_CHECK})
         # T-SMK-10 (#195, combat.md 6.10): map 01's advance with every carrier using smoke at contact; the
         # grenades and salvos go out (the counts and the hash are in the PR that added it).
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>

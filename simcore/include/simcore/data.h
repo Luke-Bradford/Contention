@@ -621,6 +621,18 @@ struct ConstructionRules {
 bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, const MapConstruction* key,
                          ConstructionSpec& out, std::string& error);
 
+// Fire at men (combat_rules.json -> man_target, combat.md 3.6; #816). A direct shot by a weapon whose kind
+// has a half_m (above 0), at a target whose class uses cover, has its hit chance divided by 1 + (d /
+// half_m)^2 and multiplied by the posture factor. The block is optional: tables without it (built by hand,
+// older data) have `enabled` false, no factor, and hash as before.
+struct ManTargetRules {
+    bool enabled = false;
+    std::array<Scalar, 6> halfM{}; // by WeaponKind; 0 = the kind is not listed (not a shot at a man)
+    Scalar moving = 1;
+    Scalar stationary = 1;
+    Scalar pinned = 1;
+};
+
 // combat_rules.json -> drills (#820, drills.md 2; loaded by #836). Every sub-block is parsed, validated and
 // hashed once, though only `react` is read so far. `enabled` = the block was loaded; without it every drill
 // is off.
@@ -651,6 +663,7 @@ struct CombatRules {
     Scalar postureMoving = 0;
     Scalar postureStationary = 0;
     Scalar posturePinned = 0;
+    ManTargetRules manTarget;                               // #816 (combat.md 3.6); not enabled = no factors
     std::array<CoverEffect, kCoverClassCount> cover{};      // by CoverClass
     std::array<TerrainSight, kTerrainClassCount> terrain{}; // by TerrainClass
     // By Feature; [None] stays all zero. The slots from kFeatureCount on are destruction rows (#612), set by

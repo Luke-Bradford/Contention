@@ -632,16 +632,19 @@ TEST_CASE("T-BLD-19: exposures and cover by state") {
     };
     CHECK(pIn(48) == doctest::Approx(14.0 / 15.0 * 0.7).epsilon(1e-4)); // 0.6533
     CHECK(pIn(84) == doctest::Approx(14.0 / 15.0 * 0.8).epsilon(1e-4)); // 0.7467
+    // The rifle's range and the garrisoned man's posture (combat.md 3.6.2; #816): at 4 m the range factor is
+    // 1 / (1 + (4 / 150)^2) and he is stationary, x 0.6 (a garrisoned man is a man; man_target in data/).
+    const double atMan = 1.0 / (1.0 + (4.0 / 150.0) * (4.0 / 150.0)) * 0.6;
     SUBCASE("state 2 rifle: 0.3473 x 0.45 to hit or strike the wall, half of them stopped") {
         const Tally t = rifleAt(48, 20000);
         CHECK(double(t.hits + t.coverHits) / double(t.shots) ==
-              doctest::Approx(0.3473 * 0.45).epsilon(0.01 / 0.1563));
+              doctest::Approx(0.3473 * atMan * 0.45).epsilon(0.01 / (0.1563 * atMan)));
         CHECK(double(t.coverHits) / double(t.hits + t.coverHits) == doctest::Approx(0.5).epsilon(0.02 / 0.5));
     }
     SUBCASE("state 3 rifle: 0.3473 x 0.5, 40% stopped") {
         const Tally t = rifleAt(84, 20000);
         CHECK(double(t.hits + t.coverHits) / double(t.shots) ==
-              doctest::Approx(0.3473 * 0.5).epsilon(0.01 / 0.1737));
+              doctest::Approx(0.3473 * atMan * 0.5).epsilon(0.01 / (0.1737 * atMan)));
         CHECK(double(t.coverHits) / double(t.hits + t.coverHits) == doctest::Approx(0.4).epsilon(0.02 / 0.4));
     }
     SUBCASE("loaded at 112: the impacts that ruin it still meet state 3 (p 0.7467), then the ruin") {

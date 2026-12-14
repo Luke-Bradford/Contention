@@ -4,10 +4,17 @@
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--formations FILE]
-//          [--duel 1] [--drill NAME]
+//          [--duel 1] [--drill NAME] [--firefight R,COVER_A,COVER_B [--seeds N]]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
+//
+// --firefight R,COVER_A,COVER_B (with --data; #816, docs/design/combat.md 3.6.5) runs the firefight fixture
+// (runFirefight): adc_rifle_squad against edp_rifle_squad R metres apart (an integer, 1 to 700) on an open
+// grid, each side on COVER open or light, for seeds --seed .. --seed + N - 1 (--seeds N, 1 to 10,000, default
+// 1). Per seed it prints "firefight seed S first_shot T end broken|wiped|none squad Q dur_s D alive A B" (a
+// seed with no end counts as 400 s), then "firefight median_s M seeds N a_first F" (F = seeds where side A
+// broke or died first). It prints no hash.
 //
 // --formations FILE (#104, #469): the formation numbers of a run without --data (the movement benchmark),
 // default data/formations.csv relative to the working directory. With --data the data's own table is used
@@ -231,6 +238,70 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
     return true;
 }
 
+constexpr std::uint64_t kMaxFirefightSeeds =
+    10000; // --seeds: a typo (or a negative wrapped by strtoull) is refused
+
+// --firefight (#816): parse "R,COVER_A,COVER_B", run the seeds, print the lines.
+int runFirefightMode(const std::string& arg, const std::string& dataDir, std::uint64_t firstSeed,
+                     std::uint64_t seedCount) {
+    const auto bad = [&] {
+        std::fprintf(stderr, "--firefight needs R,COVER_A,COVER_B (R whole metres 1-700; covers open or "
+                             "light; --seeds 1-10000)\n");
+        return 2;
+    };
+    const auto c1 = arg.find(','), c2 = c1 == std::string::npos ? c1 : arg.find(',', c1 + 1);
+    if (c2 == std::string::npos || arg.find(',', c2 + 1) != std::string::npos || c1 == 0) return bad();
+    const std::string range = arg.substr(0, c1), coverA = arg.substr(c1 + 1, c2 - c1 - 1),
+                      coverB = arg.substr(c2 + 1);
+    if (range.size() > 3 || range.find_first_not_of("0123456789") != std::string::npos) return bad();
+    const unsigned r = unsigned(std::strtoul(range.c_str(), nullptr, 10));
+    const auto cover = [](const std::string& c, FirefightCover& out) {
+        if (c == "open")
+            out = FirefightCover::Open;
+        else if (c == "light")
+            out = FirefightCover::Light;
+        else
+            return false;
+        return true;
+    };
+    FirefightCover a{}, b{};
+    if (r < 1 || r > 700 || !cover(coverA, a) || !cover(coverB, b) || seedCount < 1 ||
+        seedCount > kMaxFirefightSeeds)
+        return bad();
+    if (dataDir.empty()) {
+        std::fprintf(stderr, "--firefight needs --data\n");
+        return 2;
+    }
+    const DataLoadResult data = loadDataDirectory(dataDir);
+    for (const auto& e : data.errors)
+        std::fprintf(stderr, "%s\n", e.c_str());
+    if (!data.ok()) return 1;
+    std::vector<double> durations;
+    std::uint32_t aFirst = 0;
+    for (std::uint64_t k = 0; k < seedCount; ++k) {
+        FirefightResult res;
+        const std::uint64_t seed = firstSeed + k;
+        if (!runFirefight(data.tables, r, a, b, seed, res)) {
+            std::fprintf(stderr, "--firefight needs --data with combat rules and the units adc_rifle_squad, "
+                                 "edp_rifle_squad\n");
+            return 1;
+        }
+        const char* end = res.end == FirefightEnd::Broken  ? "broken"
+                          : res.end == FirefightEnd::Wiped ? "wiped"
+                                                           : "none";
+        std::printf("firefight seed %llu first_shot %lld end %s squad %u dur_s %.1f alive %u %u\n",
+                    static_cast<unsigned long long>(seed), static_cast<long long>(res.firstShotTick), end,
+                    res.endSquad, res.durationS, res.alive[0], res.alive[1]);
+        durations.push_back(res.durationS);
+        aFirst += res.end != FirefightEnd::None && res.endSquad == 0;
+    }
+    std::sort(durations.begin(), durations.end());
+    const std::size_t n = durations.size();
+    const double median = n % 2 ? durations[n / 2] : (durations[n / 2 - 1] + durations[n / 2]) / 2;
+    std::printf("firefight median_s %.1f seeds %zu a_first %u\n", median, n, aFirst);
+    return 0;
+}
+
 // --move-stats (#821, docs/research/43-soldier-movement.md section 2): read-only metrics of how squads move.
 // A "seeker" is a living soldier whose class uses cover, in a squad whose garrison and mount states are None.
 struct MoveStats {
@@ -434,7 +505,8 @@ int main(int argc, char** argv) {
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
-    std::optional<std::string> aiArg, aiLevel;
+    std::optional<std::string> aiArg, aiLevel, firefightArg;
+    std::uint64_t seedCount = 1;
     std::optional<std::uint32_t> passive, village;
     std::vector<std::string> delegateArgs;
     bool demo = false, duel = false, moveStats = false;
@@ -465,6 +537,10 @@ int main(int argc, char** argv) {
             snapshotAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--reversals"))
             reversalTicks = std::uint32_t(v);
+        else if (!std::strcmp(k, "--firefight"))
+            firefightArg = argv[i + 1];
+        else if (!std::strcmp(k, "--seeds"))
+            seedCount = v;
         else if (!std::strcmp(k, "--ai"))
             aiArg = argv[i + 1];
         else if (!std::strcmp(k, "--ai-level"))
@@ -498,6 +574,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
+    if (firefightArg) return runFirefightMode(*firefightArg, dataDir, seed, seedCount);
     // #96: the World ignores a spawn above its caps, which would leave a benchmark quietly short of squads.
     if (size > std::uint32_t(kMaxSquadSize) || squads > kMaxSquads ||
         std::uint64_t(squads) * size > kMaxSoldiers) {

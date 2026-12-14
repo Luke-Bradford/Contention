@@ -18,8 +18,8 @@
   },
   "cover": {
     "none":  {"hit_mult": 1.0, "block_chance": 0.0, "block_pen": 0, "supp_mult": 1.0, "recovery_mult": 1.0},
-    "light": {"hit_mult": 0.7, "block_chance": 0.0, "block_pen": 0, "supp_mult": 0.8, "recovery_mult": 1.5},
-    "heavy": {"hit_mult": 0.6, "block_chance": 0.5, "block_pen": 2, "supp_mult": 0.5, "recovery_mult": 2.0}
+    "light": {"hit_mult": 0.4, "block_chance": 0.0, "block_pen": 0, "supp_mult": 0.5, "recovery_mult": 1.5},
+    "heavy": {"hit_mult": 0.4, "block_chance": 0.5, "block_pen": 2, "supp_mult": 0.4, "recovery_mult": 2.0}
   },
   "man_target": {
     "half_m": {"small_arms": 150, "mg": 200},

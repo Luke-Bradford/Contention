@@ -48,6 +48,30 @@ bool submitDemoSkirmish(World& world, const DataTables& data);
 // fresh world. simcli --duel runs it, so Linux and Windows hashes can be compared.
 bool submitMortarDuel(World& world, const DataTables& data);
 
+// The firefight fixture (#816, combat.md 3.6.5): two infantry squads on an open 512 x 512 cell (1,024 m)
+// grid, side A (player 0, adc_rifle_squad) at (150, 512) heading east, side B (player 1, edp_rifle_squad) at
+// (150 + rangeM - 3, 512) heading west and ordered at tick 2 to Move to (150 + rangeM, 512), so it is moving
+// when spotting first runs. Cover `Light` makes the urban patch x in [cx/2 - 15, cx/2 + 15], y in
+// [cy/2 - 20, cy/2 + 20] cells around that side's centre (cell = floor(m / 2)); `Open` leaves open ground.
+// The fight ends on the first SquadBroken or when a squad has no living man, at most maxTicks.
+enum class FirefightCover : std::uint8_t { Open, Light };
+enum class FirefightEnd : std::uint8_t { None, Broken, Wiped };
+struct FirefightResult {
+    std::int64_t firstShotTick = -1; // -1: nobody fired
+    std::int64_t endTick = -1;       // -1: no end within maxTicks
+    FirefightEnd end = FirefightEnd::None;
+    std::uint32_t endSquad = 0; // the squad that broke or died (0 = side A, 1 = side B)
+    std::uint32_t alive[2] = {0, 0};
+    // (endTick - firstShotTick) / kTicksPerSecond; the 400 s the targets count for a seed with no end when
+    // the fight has no end or no first shot.
+    double durationS = 400;
+};
+inline constexpr std::uint32_t kFirefightMaxRangeM = 700;
+// Runs one seed. Returns false (result untouched) when the data has no combat rules or lacks the two units,
+// or rangeM is not 1 to kFirefightMaxRangeM.
+bool runFirefight(const DataTables& data, std::uint32_t rangeM, FirefightCover coverA, FirefightCover coverB,
+                  std::uint64_t seed, FirefightResult& out, Tick maxTicks = 8000);
+
 // Creates the world, queues the scenario and steps it s.ticks times. Returns the final world.
 World runReferenceScenario(const ReferenceScenario& s);
 
