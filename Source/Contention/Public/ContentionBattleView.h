@@ -57,7 +57,8 @@ CONTENTION_API FVector2f CoverImpactPoint(const simcore::GameplayGrid* Grid, con
 // -ContentionSeconds=<n> quits after n game seconds and logs the real frame rate (default: run until
 // closed). -ContentionCapture=<dir> also writes one PNG per frame into <dir> (a developer switch on
 // your own command line; run with -UseFixedTimeStep -FPS=30 for an even frame rate); -ContentionCaptureFrom=<s> starts
-// those frames only at s game seconds (a short capture of a fight, #223).
+// those frames only at s game seconds (a short capture of a fight, #223); -ContentionCaptureUI draws the HUD into them
+// (the demo video's HUD shots, #893).
 UCLASS()
 class CONTENTION_API AContentionBattleView : public AActor
 {
@@ -84,6 +85,9 @@ public:
 	// Where a soldier is drawn this frame: feet on the ground, interpolated between sim ticks (world space, cm). False
 	// if it is not drawn (yet). For selection and order markers; presentation only.
 	bool GetSoldierLocation(uint32 Soldier, FVector& Out) const;
+	// Where a squad is drawn this frame (world cm): its leader, else its first drawn living man. False with none (the demo
+	// camera's squad track, #893).
+	bool GetSquadLocation(uint32 Squad, FVector& Out) const;
 	// Where soldier Soldier is drawn (sim metres) and how high above the ground (cm): his window while he holds a slot,
 	// else the sim's position and 0. Shots start and end here (#228).
 	FVector2f DrawnSimAt(uint32 Soldier) const;
@@ -316,6 +320,7 @@ private:
 	FString CaptureDir;
 	float CaptureSeconds = 0.f; // 0 = run until closed
 	float CaptureFrom = 0.f;    // game seconds before -ContentionCapture starts writing frames
+	bool bCaptureUI = false;    // -ContentionCaptureUI: the captured frames include the HUD
 	bool bAssetsReady = false;
 	bool bBreachReady = false; // UContentionBreachComponent::Init found the engine shapes
 	bool bVfxTried = false; // UContentionVfxComponent::Init runs once, when the battle first draws

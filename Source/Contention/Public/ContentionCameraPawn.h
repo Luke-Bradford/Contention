@@ -65,6 +65,17 @@ public:
 	// The pitch (degrees) the zoom bands give at the current height, or the console override when one is set.
 	float GetPitchDegrees() const;
 
+	// Demo camera (#893): a move to a pose over Seconds of game time, smoothstep eased (ContentionCamera::DemoMoveAlpha), from
+	// wherever the camera is now; a new move starts from the pose reached. The position is a sim point (metres), or an offset from
+	// the tracked squad while SetTrack is on. Yaw: unset keeps the current one. Pitch: Keep, the zoom bands' (Bands), or a value.
+	// Turns auto-follow off. For the shot list's console commands (Contention.CameraTo); the player's camera never calls it.
+	enum class EDemoPitch : uint8 { Keep, Bands, Value };
+	void BeginDemoMove(FVector2f SimMetres, float HeightMetres, TOptional<float> YawDegrees, EDemoPitch PitchMode,
+		float PitchDegrees, float Seconds);
+	// Follows a squad: the camera's focus is its drawn position plus a sim-metre offset (set by Contention.CameraTo).
+	// Squad -1 (or a squad with no living man) stops it; the focus stays where it was.
+	void SetTrack(int32 Squad, FVector2f OffsetMetres);
+
 private:
 	void BuildInput();
 	void OnZoom(const FInputActionValue& Value);
@@ -73,6 +84,8 @@ private:
 	bool TraceGround(const FVector& Where, float& OutZ) const; // false on a miss
 	void UpdateFocus(float DeltaSeconds, FVector2D Pan);
 	void PlaceEye();
+	void ApplyDemo(); // the demo move and the squad track, before the focus is eased to the ground
+	void CancelDemo(); // the player (pan, zoom) or a jump command takes the camera back: no demo move, hold or squad track
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UInputMappingContext> Mapping;
@@ -95,4 +108,20 @@ private:
 	bool bFocusPlaced = false; // jumped to the player's forces once the battle appears
 	bool bGroundKnown = false;
 	ContentionCamera::FEyeGroundMemory EyeGround; // last ground seen under the eye, for the clearance floor
+
+	// Demo camera (#893).
+	struct FDemoMove
+	{
+		double Start = 0.0; // world time, s
+		float Seconds = 0.f;
+		FVector2f FromXY = FVector2f::ZeroVector, ToXY = FVector2f::ZeroVector; // sim metres (offsets while tracking)
+		float FromHeight = 0.f, ToHeight = 0.f;
+		float FromYaw = 0.f, ToYaw = 0.f;
+		bool bPitch = false; // a pitch value is moved (else the override stays as it is)
+		float FromPitch = 0.f, ToPitch = 0.f;
+	};
+	TOptional<FDemoMove> DemoMove;
+	FVector2f DemoXY = FVector2f::ZeroVector; // where the last demo move left the position (offset while tracking)
+	bool bDemoHold = false;                   // a demo move has run: the position is DemoXY until LookAt or a new move
+	int32 TrackSquad = INDEX_NONE;
 };

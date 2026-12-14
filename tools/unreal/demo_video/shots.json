@@ -1,0 +1,86 @@
+{
+  "fps": 30, "width": 1920, "height": 1080, "max_seconds": 135,
+  "end_card": {"title": "CONTENTION", "lines": ["Map 01: Brodek crossroads", "Real-time strategy. One deterministic simulation."], "seconds": 4},
+  "shots": [
+    {"id": "01_cold_open", "caption": "Artillery on the village", "scenario": "slice", "ai": "none", "start": 70, "length": 6, "fade": 0,
+     "note": "g1: a rifle squad garrisons village_house_1 (29.6 s); six howitzers fire missions at it from 56 s, first impacts at 69.4 s",
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 487 452",
+       "5.5=Contention.Order spawn adc_artillery 0 360 -1200", "5.8=Contention.Order spawn adc_artillery 0 420 -1200",
+       "6.1=Contention.Order spawn adc_artillery 0 480 -1200", "6.4=Contention.Order spawn adc_artillery 0 540 -1200",
+       "6.7=Contention.Order spawn adc_artillery 0 600 -1200", "7=Contention.Order spawn adc_artillery 0 660 -1200",
+       "20=Contention.Select 28", "20.5=Contention.Garrison 487 466",
+       "56=Contention.Order mission 29 487 466", "56.3=Contention.Order mission 30 487 466", "56.6=Contention.Order mission 31 487 466",
+       "56.9=Contention.Order mission 32 487 466", "57.2=Contention.Order mission 33 487 466", "57.5=Contention.Order mission 34 487 466"],
+     "camera": [{"t": 0, "x": 487, "y": 470, "height": 60, "yaw": -90, "pitch": -30}, {"t": 6, "x": 487, "y": 466, "height": 45}]},
+
+    {"id": "02_aerial", "caption": "Brodek crossroads, low sun", "scenario": "slice", "ai": "none", "start": 6, "length": 7, "sky": "lowsun",
+     "camera": [{"t": 0, "x": 512, "y": 440, "height": 320, "yaw": -90, "pitch": -35}, {"t": 7, "x": 512, "y": 490, "height": 200}]},
+
+    {"id": "03_wedge", "caption": "A rifle squad advances in the arrowhead wedge", "scenario": "slice", "ai": "none", "start": 12, "length": 7,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 380 250", "8=Contention.Select 28", "8.3=Contention.Move 380 345"],
+     "camera": [{"t": 0, "x": 0, "y": 6, "height": 22, "yaw": -90, "pitch": -28, "track": 28}, {"t": 7, "x": 0, "y": 10, "height": 28, "yaw": -60}]},
+
+    {"id": "04_contact", "caption": "Contact: the squad goes to ground", "scenario": "slice", "ai": "none", "hud": true, "start": 6.5, "length": 6,
+     "note": "g4: rifle squad 28 at (300,300) walks north into an EDP MG team 120 m away; under fire at 5.7 s, bounding from 8.4 s",
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 300 300", "5.5=Contention.Order spawn edp_mg_team 1 300 420",
+       "8=Contention.Select 28", "8.3=Contention.Move 300 380"],
+     "camera": [{"t": 0, "x": 0, "y": 14, "height": 40, "yaw": -90, "pitch": -35, "track": 28}, {"t": 6, "x": 0, "y": 18, "height": 36}]},
+
+    {"id": "05_bounding", "caption": "Bounding under fire: one team covers, the other rushes", "scenario": "slice", "ai": "none", "hud": true,
+     "start": 12, "length": 8,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 300 300", "5.5=Contention.Order spawn edp_mg_team 1 300 420",
+       "8=Contention.Select 28", "8.3=Contention.Move 300 380", "20=Contention.Order smoke 28 0 25"],
+     "camera": [{"t": 0, "x": 0, "y": 14, "height": 38, "yaw": -90, "pitch": -38, "track": 28}, {"t": 8, "x": 0, "y": 18, "height": 34}]},
+
+    {"id": "06_smoke", "caption": "Smoke on the move: the squad screens its own crossing", "scenario": "slice", "ai": "none", "start": 19.5, "length": 9,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 300 300", "5.5=Contention.Order spawn edp_mg_team 1 300 420",
+       "8=Contention.Select 28", "8.3=Contention.Move 300 380", "20=Contention.Order smoke 28 0 25"],
+     "camera": [{"t": 0, "x": 0, "y": 14, "height": 40, "yaw": -90, "pitch": -35, "track": 28}, {"t": 9, "x": 0, "y": 20, "height": 46}]},
+
+    {"id": "07_casualty", "caption": "A wounded man is dragged to cover", "scenario": "slice", "ai": "none", "hud": true, "start": 44, "length": 9,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 300 300", "5.5=Contention.Order spawn edp_mg_team 1 300 420",
+       "8=Contention.Select 28", "8.3=Contention.Move 300 380", "20=Contention.Order smoke 28 0 25"],
+     "camera": [{"t": 0, "x": 0, "y": 8, "height": 30, "yaw": -90, "pitch": -40, "track": 28}, {"t": 9, "x": 0, "y": 8, "height": 26}]},
+
+    {"id": "08_garrison", "caption": "Garrisoning a house", "scenario": "slice", "ai": "none", "hud": true, "start": 21, "length": 9,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 487 452", "20=Contention.Select 28", "20.5=Contention.Garrison 487 466"],
+     "camera": [{"t": 0, "x": 0, "y": 8, "height": 34, "yaw": -90, "pitch": -35, "track": 28}, {"t": 9, "x": 0, "y": 14, "height": 30}]},
+
+    {"id": "09_armour", "caption": "Armour: missiles from the road, a tank knocked out", "scenario": "slice", "ai": "none", "start": 49.5, "length": 9,
+     "note": "g3: five AT teams at y 120 fire at two tanks at y 440 at 50.8 s; one tank knocked out and its crew bails out at 53.1 s",
+     "stage": ["50=Contention.Order spawn adc_at_team 0 500 120", "50.1=Contention.Order spawn adc_at_team 0 506 120",
+       "50.2=Contention.Order spawn adc_at_team 0 512 120", "50.3=Contention.Order spawn adc_at_team 0 518 120",
+       "50.4=Contention.Order spawn adc_at_team 0 524 120", "50.6=Contention.Order spawn edp_mbt 1 506 440",
+       "50.7=Contention.Order spawn edp_mbt 1 518 440"],
+     "camera": [{"t": 0, "x": 515, "y": 300, "height": 110, "yaw": 180, "pitch": -22}, {"t": 4, "x": 512, "y": 420, "height": 45}, {"t": 9, "x": 512, "y": 440, "height": 40}]},
+
+    {"id": "10_destruction", "caption": "Shells walk across the village", "scenario": "slice", "ai": "none", "start": 84, "length": 10,
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 487 452",
+       "5.5=Contention.Order spawn adc_artillery 0 360 -1200", "5.8=Contention.Order spawn adc_artillery 0 420 -1200",
+       "6.1=Contention.Order spawn adc_artillery 0 480 -1200", "6.4=Contention.Order spawn adc_artillery 0 540 -1200",
+       "6.7=Contention.Order spawn adc_artillery 0 600 -1200", "7=Contention.Order spawn adc_artillery 0 660 -1200",
+       "20=Contention.Select 28", "20.5=Contention.Garrison 487 466",
+       "56=Contention.Order mission 29 487 466", "56.3=Contention.Order mission 30 487 466", "56.6=Contention.Order mission 31 487 466",
+       "56.9=Contention.Order mission 32 487 466", "57.2=Contention.Order mission 33 487 466", "57.5=Contention.Order mission 34 487 466"],
+     "camera": [{"t": 0, "x": 520, "y": 440, "height": 90, "yaw": 160, "pitch": -28}, {"t": 10, "x": 480, "y": 470, "height": 70, "yaw": -100}]},
+
+    {"id": "11_scenery", "caption": "A parked car and a lone tree under fire", "scenario": "slice", "ai": "none", "start": 70, "length": 9,
+     "note": "g5: three howitzers: two fire at the car (521,486) and the lone tree (529.6,487.8), one at the hedge (350,440)",
+     "stage": ["5=Contention.Order spawn adc_artillery 0 300 -1200", "5.3=Contention.Order spawn adc_artillery 0 380 -1200",
+       "5.6=Contention.Order spawn adc_artillery 0 460 -1200",
+       "56=Contention.Order mission 28 521 486", "56.3=Contention.Order mission 29 529.6 487.8", "56.6=Contention.Order mission 30 350 440"],
+     "camera": [{"t": 0, "x": 525, "y": 487, "height": 45, "yaw": -90, "pitch": -35}, {"t": 9, "x": 525, "y": 487, "height": 32}]},
+
+    {"id": "12_pull_out", "caption": "Brodek, after the barrage", "scenario": "slice", "ai": "none", "start": 140, "length": 8, "sky": "lowsun",
+     "stage": ["5=Contention.Order spawn adc_rifle_squad 0 487 452",
+       "5.5=Contention.Order spawn adc_artillery 0 360 -1200", "5.8=Contention.Order spawn adc_artillery 0 420 -1200",
+       "6.1=Contention.Order spawn adc_artillery 0 480 -1200", "6.4=Contention.Order spawn adc_artillery 0 540 -1200",
+       "6.7=Contention.Order spawn adc_artillery 0 600 -1200", "7=Contention.Order spawn adc_artillery 0 660 -1200",
+       "20=Contention.Select 28", "20.5=Contention.Garrison 487 466",
+       "56=Contention.Order mission 29 487 466", "56.3=Contention.Order mission 30 487 466", "56.6=Contention.Order mission 31 487 466",
+       "56.9=Contention.Order mission 32 487 466", "57.2=Contention.Order mission 33 487 466", "57.5=Contention.Order mission 34 487 466",
+       "96=Contention.Order mission 29 487 466", "96.3=Contention.Order mission 30 487 466", "96.6=Contention.Order mission 31 487 466",
+       "96.9=Contention.Order mission 32 487 466", "97.2=Contention.Order mission 33 487 466", "97.5=Contention.Order mission 34 487 466"],
+     "camera": [{"t": 0, "x": 487, "y": 470, "height": 70, "yaw": -90, "pitch": -35}, {"t": 8, "x": 512, "y": 480, "height": 330, "pitch": -45}]}
+  ]
+}
