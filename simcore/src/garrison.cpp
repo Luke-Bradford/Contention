@@ -74,6 +74,14 @@ CellXY World::nearestDoor(std::uint32_t b, CellXY from) const {
     return best;
 }
 
+// buildings.md 5.1, 10.2 and destruction-v2.md 5.2: the door interval in ticks through door cell `door` of b,
+// shortened by breach_door_interval_mult through a breach door.
+Tick World::doorInterval(std::uint32_t b, CellXY door) const {
+    Scalar seconds = rules_->garrison.doorIntervalS;
+    if (isBreachDoor(b, door)) seconds *= rules_->destructionV2.breachDoorIntervalMult;
+    return ticksOf(seconds);
+}
+
 void World::emitGarrison(CombatEventType type, std::uint32_t squad, std::uint32_t b) {
     events_.push_back({.type = type,
                        .shooter = kNoSoldier,
@@ -107,19 +115,38 @@ void World::orderGarrison(const Command& cmd) {
     if (hasInside(s))
         startExit(cmd.squad, ExitOrder::Garrison, p, cmd.pace, Formation::Auto);
     else
-        beginApproach(cmd.squad, *b, cmd.pace);
+        beginApproach(cmd.squad, *b, cmd.pace, p);
 }
 
 // 4 "Accepted, nobody inside": D = the door nearest the centroid's cell; cover is given up (orderMove) and
 // the squad walks to D's centre at `pace` through the pathfinder. A failed path (MoveFailed) clears the state
 // again (stopSquad -> cancelApproach).
-void World::beginApproach(std::uint32_t si, std::uint32_t b, MovePace pace) {
+void World::beginApproach(std::uint32_t si, std::uint32_t b, MovePace pace, std::optional<Vec2> aim) {
     Squad& s = squads_[si];
     const std::optional<Vec2> centroid = centroidOf(s);
     if (!centroid) return;
     s.garrisonState = GarrisonState::Approaching;
     s.garrisonBuilding = b;
     s.door = nearestDoor(b, cellOf(*centroid));
+    // destruction-v2.md 5.2: aimed at a bay breached on storey 0, the squad goes in by that bay's breach door
+    // nearest the aim point (squared distance from the door cell's centre; doors are sorted y, then x, so a
+    // tie keeps the lower y, then x).
+    if (aim && sectionsOn_ && onMap(*aim)) {
+        const CellXY target = cellOf(*aim);
+        if (sectionHoledAt(b, target, 0, 2)) {
+            std::optional<CellXY> best;
+            Scalar bestSq = 0;
+            for (const CellXY d : buildings_[b].doors) {
+                if (std::abs(d.x - target.x) + std::abs(d.y - target.y) != 1) continue;
+                const Scalar dSq = lengthSq(centreOf(d) - *aim);
+                if (!best || dSq < bestSq) {
+                    best = d;
+                    bestSq = dSq;
+                }
+            }
+            if (best) s.door = *best;
+        }
+    }
     s.pace = pace;
     s.fallingBack = false;
     orderMove(si, centreOf(s.door), s.formation);
@@ -282,7 +309,7 @@ void World::exitStep(std::uint32_t si) {
             const Vec2 x = centreOf(s.door);
             posX_[next] = goalX_[next] = x.x;
             posY_[next] = goalY_[next] = x.y;
-            s.nextDoorTick = tick_ + ticksOf(rules_->garrison.doorIntervalS);
+            s.nextDoorTick = tick_ + doorInterval(s.garrisonBuilding, s.door);
             if (next == s.leader) {
                 if (!s.exitStarted)
                     beginExitOrder(si);
@@ -312,7 +339,7 @@ void World::finishExit(std::uint32_t si) {
         if (target && bldCapacity_[*target] <= 0)
             stopSquad(si);
         else if (target && hasLivingMember(s))
-            beginApproach(si, *target, s.exitPace);
+            beginApproach(si, *target, s.exitPace, s.exitTarget);
     } else if (s.exitOrder == ExitOrder::Mount) {
         // transport.md 4.1 (#400): the Mount as if just ordered (its checks again: the carrier may have died
         // or filled since), from the centroid now.
@@ -381,7 +408,7 @@ void World::entryStep(std::uint32_t si) {
             takeSlot(m, b, slot.cell, slot.floor);
             break;
         }
-        s.nextDoorTick = tick_ + ticksOf(g.doorIntervalS);
+        s.nextDoorTick = tick_ + doorInterval(b, s.door);
     }
     if (s.garrisonState != GarrisonState::Entering || !hasLivingMember(s)) return;
     for (const auto m : s.members)
@@ -475,11 +502,20 @@ bool World::isRuinCell(CellXY c) const {
 // destruction.md 8.2: a man on a slot of a facade cell of a holed face reads the row of state max(state(b),
 // holed_state), the others the row of state(b). The holed flag is the damage step's, so a face reaches it the
 // tick after its points arrive.
-std::size_t World::rowState(std::uint32_t b, CellXY slotCell) const {
+// destruction-v2.md 5.1: also the worst of the man's own section: holed reads at least holed_state, breached
+// at least breached_state.
+std::size_t World::rowState(std::uint32_t b, CellXY slotCell, std::int32_t floor) const {
     auto s = std::size_t(bldState_[b]);
     if (facesOn_) {
         const std::uint32_t f = faceOfFacadeCell(buildings_[b], slotCell);
         if (f != kNoFace && bldFaceHoled_[b][f]) s = std::max(s, std::size_t(rules_->destruction.holedState));
+    }
+    if (sectionsOn_) {
+        const DestructionV2Rules& v = rules_->destructionV2;
+        if (sectionHoledAt(b, slotCell, floor, 2))
+            s = std::max(s, std::size_t(v.sectionBreachedState));
+        else if (sectionHoledAt(b, slotCell, floor, 1))
+            s = std::max(s, std::size_t(v.sectionHoledState));
     }
     return s;
 }
@@ -487,7 +523,8 @@ std::size_t World::rowState(std::uint32_t b, CellXY slotCell) const {
 CoverEffect World::garrisonCover(std::uint32_t b, CellXY slotCell, std::int32_t floor) const {
     CoverEffect row = rules_->garrison.cover;
     if (damageOn())
-        if (const auto& stateRow = rules_->buildingDamage.state(rowState(b, slotCell)).cover) row = *stateRow;
+        if (const auto& stateRow = rules_->buildingDamage.state(rowState(b, slotCell, floor)).cover)
+            row = *stateRow;
     // construction.md 5.2: damage only makes a wall worse (a cap on block_chance); what the wall stops is
     // its material (block_pen is set). hit_mult, supp_mult and recovery_mult stay the row's.
     if (const std::uint32_t w = slotWallOf(b, floor); w != kNoWall) {
@@ -498,9 +535,9 @@ CoverEffect World::garrisonCover(std::uint32_t b, CellXY slotCell, std::int32_t 
     return row;
 }
 
-Scalar World::heInside(std::uint32_t b, CellXY slotCell) const {
+Scalar World::heInside(std::uint32_t b, CellXY slotCell, std::int32_t floor) const {
     if (damageOn())
-        if (const auto& v = rules_->buildingDamage.state(rowState(b, slotCell)).heInside) return *v;
+        if (const auto& v = rules_->buildingDamage.state(rowState(b, slotCell, floor)).heInside) return *v;
     return rules_->garrison.heExposureInside;
 }
 
@@ -595,6 +632,8 @@ void World::initBuildingDamage() {
     // Faces: the matrix is the source of the points (initDestruction ran before this), so with no matrix
     // there are no building points and no faces to keep.
     facesOn_ = !destrMatrix_.empty();
+    initSections(); // destruction-v2.md 12: before the battle file's damage sets states (applyFloors reads
+                    // it)
     ruinTerrain_ = config_.data->terrain;
     ruinTerrain_.featureMultiplier[static_cast<std::size_t>(Feature::Ruin)] = d.ruinMult;
     // The cell rules rebuild costs too (destruction_cells.cpp settleCell, breach gaps): one rule set for
@@ -644,14 +683,7 @@ void World::setBuildingState(std::uint32_t b, std::int32_t s) {
         paths_->finder().refreshCosts();
         return;
     }
-    const BuildingStateRule& r = rules_->buildingDamage.state(std::size_t(s));
-    std::int32_t floors = std::max(1, info.floors - r.floorsLost);
-    if (r.floorsCap > 0) floors = std::min(floors, r.floorsCap);
-    bldFloors_[b] = floors;
-    const GarrisonRules& g = rules_->garrison;
-    const std::int64_t room = std::int64_t(info.cells.size()) * 4 * floors * r.capacityPct /
-                              (std::int64_t(100) * std::max(1, g.m2PerSoldier));
-    bldCapacity_[b] = static_cast<std::int32_t>(std::min<std::int64_t>(g.maxCapacity, room));
+    applyFloors(b); // destruction-v2.md 6: floors_s and the storeys still standing
 }
 
 void World::addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon,
@@ -686,6 +718,8 @@ void World::updateBuildingDamage() {
     const BuildingDamageRules& d = rules_->buildingDamage;
     const std::size_t n = posX_.size();
     for (std::uint32_t b = 0; b < buildings_.count(); ++b) {
+        bool reslotNeeded = false; // 19.5 step 4, run once after the storey rule (destruction-v2.md 6)
+        bool stateRose = false;
         // destruction.md 8.2: a face that reached face_holed_points is holed from now on (faces in index
         // order).
         if (facesOn_ && rules_->destruction.faceHoledPoints > 0)
@@ -696,10 +730,13 @@ void World::updateBuildingDamage() {
                 }
         const std::int32_t s = stateFor(b, bldDamage_[b]);
         if (s <= bldState_[b]) {
+            if (sectionsOn_ && bldTouched_[b]) updateSections(b, false, reslotNeeded);
+            if (reslotNeeded) dropAndReslot(b);
             lastFirer_[b] = kNoSoldier;
             lastWeapon_[b] = kNoWeapon;
             continue;
         }
+        stateRose = true;
         const BuildingStateRule& rule = d.state(std::size_t(s));
         // 1. The new state (floors and capacity; a ruin's cells change after the men are out of their slots,
         // which is the same: nothing reads the grid in between).
@@ -736,20 +773,13 @@ void World::updateBuildingDamage() {
             ruinSquads(b); // 5. the ruin (19.6)
         } else {
             // 4. Floors lost: men above the top floor drop to it (same cell), then every Entering or
-            // Garrisoned squad of b reslots now with its Q, in squad index order.
-            const auto hold = static_cast<std::uint32_t>(ticksOf(rules_->garrison.reslotHoldS)); // as reslot
-            for (std::uint32_t j = 0; j < n; ++j)
-                if (slotBuilding_[j] == b && slotFloor_[j] >= bldFloors_[b]) {
-                    slotFloor_[j] = bldFloors_[b] - 1;
-                    cooldown_[j] = std::max(cooldown_[j], hold);
-                }
-            for (std::uint32_t si = 0; si < squads_.size(); ++si) {
-                const Squad& q = squads_[si];
-                if (q.garrisonBuilding == b && (q.garrisonState == GarrisonState::Entering ||
-                                                q.garrisonState == GarrisonState::Garrisoned))
-                    reslot(si);
-            }
+            // Garrisoned squad of b reslots now with its Q, in squad index order: dropAndReslot, once, after
+            // destruction v2's section, roof and storey steps (6).
+            reslotNeeded = true;
         }
+        if (sectionsOn_ && (bldTouched_[b] || stateRose)) updateSections(b, stateRose, reslotNeeded);
+        if (reslotNeeded && bldState_[b] != static_cast<std::int32_t>(BuildingDamageState::Ruined))
+            dropAndReslot(b);
         lastFirer_[b] = kNoSoldier;
         lastWeapon_[b] = kNoWeapon;
     }

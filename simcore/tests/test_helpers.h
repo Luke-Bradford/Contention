@@ -177,8 +177,15 @@ struct WorldTestAccess {
         w.spawnSquad(player, at, count, kNoUnitType, {0, 1});
     }
     // 5.2's p, the same function the blast draws against.
-    static Scalar blastChance(const World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at) {
-        return w.blastHitChance(j, *w.heRule(weapon), at);
+    // With destruction v2 (#848) the chance carries the storey factor of 7.1, as blast() sets it for the
+    // burst.
+    static Scalar blastChance(World& w, std::uint32_t j, std::uint32_t weapon, Vec2 at,
+                              std::uint32_t target = kNoSoldier) {
+        const HeWeaponRule& rule = *w.heRule(weapon);
+        w.blast_ = w.blastBuilding(weapon, rule, at, target);
+        const Scalar p = w.blastHitChance(j, rule, at);
+        w.blast_ = {};
+        return p;
     }
     // 3.4's scatter, the same function a launch uses (four draws from the world Rng).
     static Vec2 scatter(World& w, Vec2 from, Vec2 p, Scalar s) { return w.scatter(from, p, s); }
@@ -217,6 +224,14 @@ struct WorldTestAccess {
         w.bldDamage_[b] = 0;
         std::fill(w.bldFace_[b].begin(), w.bldFace_[b].end(), 0);
         std::fill(w.bldFaceHoled_[b].begin(), w.bldFaceHoled_[b].end(), 0);
+        if (w.sectionsOn_) { // destruction v2 (#848): sections, roof cells and storeys are building damage
+                             // too
+            for (World::SectionState& s : w.sections_[b])
+                s = World::SectionState{};
+            for (World::RoofCell& r : w.roofs_[b])
+                r = World::RoofCell{};
+            std::fill(w.floorPts_[b].begin(), w.floorPts_[b].end(), 0);
+        }
     }
     // A struck round of `weapon` on garrisoned man `target` from `shooter`'s position (the hit roll passes
     // and the block roll strikes: p 1, block_chance 1; block_pen 99 so the round stops and nobody is hurt),
@@ -234,7 +249,49 @@ struct WorldTestAccess {
         return w.coverRow(i, threat, true);
     }
     static Scalar heInsideOf(const World& w, std::uint32_t i) {
-        return w.heInside(w.slotBuilding_[i], {w.slotX_[i], w.slotY_[i]});
+        return w.heInside(w.slotBuilding_[i], {w.slotX_[i], w.slotY_[i]}, w.slotFloor_[i]);
+    }
+    // Destruction v2 (#848): a burst of `weapon` at I as a direct shot makes it (`target` aimed at), and the
+    // burst of the breach charge `blast()` runs for a charge at I. Called between steps; the points count in
+    // the next destruction step.
+    static void directBlast(World& w, std::uint32_t firer, std::uint32_t weapon, Vec2 at,
+                            std::uint32_t target) {
+        w.blast(firer, weapon, *w.heRule(weapon), at, at, target);
+    }
+    static void chargeBlast(World& w, std::uint32_t firer, Vec2 at) {
+        w.blast(firer, w.breachWeapon_, w.breachBlast_, at, at);
+    }
+    // Destruction v2 (#848, destruction-v2.md 14): a struck round's points on the section of target's slot,
+    // as resolveShot lands them (same code), and the destruction step that follows, between steps.
+    static void strikeBuilding(World& w, std::uint32_t shooter, std::uint32_t target, std::uint32_t weapon) {
+        w.landStruckRound(target, shooter, weapon);
+    }
+    // The same for slot (cell, floor) of building b with nobody on it (the man may have died).
+    static void strikeSlot(World& w, std::uint32_t shooter, std::uint32_t b, CellXY cell, std::int32_t floor,
+                           std::uint32_t weapon) {
+        w.landStruckAt(b, cell, floor, shooter, weapon);
+    }
+    // The wall section / roof cell / storey points of the tests, set directly (snapshot and hash tests).
+    static void setSectionPoints(World& w, std::uint32_t b, std::uint32_t i, std::int32_t p) {
+        w.sections_[b][i].points = p;
+    }
+    static void setFloorPoints(World& w, std::uint32_t b, std::int32_t k, std::int32_t p) {
+        w.floorPts_[b][std::size_t(k)] = p;
+        w.bldTouched_[b] = 1;
+    }
+    static void setSectionState(World& w, std::uint32_t b, std::uint32_t i, std::uint8_t s) {
+        w.sections_[b][i].state = s;
+    }
+    static void setStanding(World& w, std::uint32_t b, std::int32_t n) { w.standing_[b] = n; }
+    static void setRoofPoints(World& w, std::uint32_t b, CellXY c, std::int32_t p) {
+        w.roofs_[b][cellRank(w.buildings_[b], c)].points = p;
+    }
+    static void setRoofState(World& w, std::uint32_t b, CellXY c, std::uint8_t s) {
+        RoofCellRef(w, b, c).state = s;
+        RoofCellRef(w, b, c).points = std::max(RoofCellRef(w, b, c).points, s == 2 ? 24 : (s == 1 ? 8 : 0));
+    }
+    static World::RoofCell& RoofCellRef(World& w, std::uint32_t b, CellXY c) {
+        return w.roofs_[b][cellRank(w.buildings_[b], c)];
     }
     // Destruction (#612, destruction.md 15 "hooks"): P points on prop p through the capped add an impact
     // makes, and prop p set to state s as the destruction step does (rows, costs, stateTick = the current

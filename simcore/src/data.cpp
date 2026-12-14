@@ -1161,6 +1161,252 @@ void parseDestruction(const JsonValue& d, JsonReader& r, CombatRules& c) {
     out.slotsUsed = slots;
 }
 
+// destruction_v2 (#848, docs/design/destruction-v2.md 3). Optional: absent = v1 exactly. Strict keys at every
+// level and every bound of data/schema/combat_rules.schema.json (the schema is the contract; the cross-file
+// checks, which need the other tables, are checkDestructionV2). Each error names its path.
+void parseDestructionV2(const JsonValue& d, JsonReader& r, CombatRules& c) {
+    DestructionV2Rules& out = c.destructionV2;
+    constexpr std::string_view p = "destruction_v2";
+    if (d.kind != JsonValue::Kind::Object) {
+        r.fail(p, "must be an object");
+        return;
+    }
+    out.enabled = true;
+    const auto keys = [&](const JsonValue& obj, std::string_view path,
+                          std::initializer_list<std::string_view> allowed) {
+        for (const auto& m : obj.members)
+            if (std::find(allowed.begin(), allowed.end(), m.first) == allowed.end())
+                r.fail(path, "unknown key '" + m.first + "'");
+    };
+    const auto objectAt = [&](const JsonValue& obj, std::string_view key, std::string_view path) {
+        const JsonValue* v = r.object(obj, key, path);
+        return v;
+    };
+    const auto intIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, std::int32_t lo,
+                           std::int32_t hi) {
+        const std::int32_t v = r.integer(obj, key, path);
+        if (v < lo || v > hi)
+            r.fail(JsonReader::join(path, key),
+                   "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+        return v;
+    };
+    // [lo, hi], or (lo, hi] when `openLo`.
+    const auto numIn = [&](const JsonValue& obj, std::string_view key, std::string_view path, Scalar lo,
+                           Scalar hi, bool openLo = false) {
+        const Scalar v = r.number(obj, key, path);
+        if (!(openLo ? v > lo : v >= lo) || !(v <= hi))
+            r.fail(JsonReader::join(path, key),
+                   std::string("must be ") + (openLo ? "above " : "between ") + std::to_string(lo) +
+                       (openLo ? " and at most " : " and ") + std::to_string(hi));
+        return v;
+    };
+    keys(d, p, {"doc", "section", "roof", "floors", "grenade", "ram", "ground", "ruts"});
+    r.member(d, "doc", p);
+    if (const JsonValue* s = objectAt(d, "section", p)) {
+        const std::string path = "destruction_v2.section";
+        keys(*s, path,
+             {"holed_points", "breached_points", "holed_state", "breached_state", "breach_kill",
+              "breach_supp", "breach_door_interval_mult"});
+        out.sectionHoledPoints = intIn(*s, "holed_points", path, 1, 10000);
+        out.sectionBreachedPoints = intIn(*s, "breached_points", path, 2, 10000);
+        out.sectionHoledState = intIn(*s, "holed_state", path, 1, 3);
+        out.sectionBreachedState = intIn(*s, "breached_state", path, 1, 3);
+        out.breachKill = numIn(*s, "breach_kill", path, 0, 1);
+        out.breachSupp = intIn(*s, "breach_supp", path, 0, 200);
+        out.breachDoorIntervalMult = numIn(*s, "breach_door_interval_mult", path, 0, 1, true);
+        if (out.sectionHoledPoints >= out.sectionBreachedPoints)
+            r.fail(path + ".breached_points", "must be above holed_points");
+        if (out.sectionBreachedState < out.sectionHoledState)
+            r.fail(path + ".breached_state", "must be at least holed_state");
+    }
+    if (const JsonValue* s = objectAt(d, "roof", p)) {
+        const std::string path = "destruction_v2.roof";
+        keys(*s, path, {"holed_points", "open_points", "intact_burst_mult"});
+        out.roofHoledPoints = intIn(*s, "holed_points", path, 1, 10000);
+        out.roofOpenPoints = intIn(*s, "open_points", path, 2, 10000);
+        out.roofIntactBurstMult = numIn(*s, "intact_burst_mult", path, 0, 1, true);
+        if (out.roofHoledPoints >= out.roofOpenPoints)
+            r.fail(path + ".open_points", "must be above holed_points");
+    }
+    if (const JsonValue* s = objectAt(d, "floors", p)) {
+        const std::string path = "destruction_v2.floors";
+        keys(*s, path, {"collapse_pct", "between_mult", "collapse_kill", "collapse_supp"});
+        out.collapsePct = intIn(*s, "collapse_pct", path, 1, 100);
+        out.betweenMult = numIn(*s, "between_mult", path, 0, 1);
+        out.collapseKill = numIn(*s, "collapse_kill", path, 0, 1);
+        out.collapseSupp = intIn(*s, "collapse_supp", path, 0, 200);
+    }
+    const auto classList = [&](const JsonValue& obj, std::string_view key, std::string_view path,
+                               std::vector<UnitClass>& dst, bool carriersOnly) {
+        const JsonValue* a = r.member(obj, key, path);
+        if (!a) return;
+        const std::string kpath = JsonReader::join(path, key);
+        if (a->kind != JsonValue::Kind::Array || a->items.empty()) {
+            r.fail(kpath, "must be a non-empty array of unit classes");
+            return;
+        }
+        for (const JsonValue& item : a->items) {
+            const UnitClass* found = nullptr;
+            if (item.kind == JsonValue::Kind::String)
+                for (const auto& [name, cls] : kUnitClasses)
+                    if (name == item.text) found = &cls;
+            if (!found || (carriersOnly && *found != UnitClass::Infantry && *found != UnitClass::Engineer)) {
+                r.fail(kpath,
+                       carriersOnly
+                           ? "carriers are 'infantry' or 'engineer'"
+                           : "'" + (item.kind == JsonValue::Kind::String ? item.text : std::string("?")) +
+                                 "' is not a unit class");
+                continue;
+            }
+            if (std::find(dst.begin(), dst.end(), *found) != dst.end())
+                r.fail(kpath, "'" + item.text + "' is listed twice");
+            else
+                dst.push_back(*found);
+        }
+    };
+    if (const JsonValue* s = objectAt(d, "grenade", p)) {
+        const std::string path = "destruction_v2.grenade";
+        DestructionV2Rules::Grenade& g = out.grenade;
+        keys(*s, path,
+             {"weapon", "carriers", "per_squad", "min_range_m", "throw_range_m", "max_floor", "in_window",
+              "delay_s", "cooldown_s", "inner_m", "outer_m", "supp_radius_m", "room_exposure",
+              "out_offset_m"});
+        if (const JsonValue* w = r.member(*s, "weapon", path)) {
+            const bool ok = w->kind == JsonValue::Kind::String && !w->text.empty() &&
+                            std::all_of(w->text.begin(), w->text.end(), [](char ch) {
+                                return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_';
+                            });
+            if (ok)
+                g.weapon = w->text;
+            else
+                r.fail(path + ".weapon", "must be a weapons.csv id ([a-z0-9_]+)");
+        }
+        classList(*s, "carriers", path, g.carriers, true);
+        g.perSquad = intIn(*s, "per_squad", path, 0, 50);
+        g.minRangeM = numIn(*s, "min_range_m", path, 0, 100);
+        g.throwRangeM = numIn(*s, "throw_range_m", path, 0, 100, true);
+        g.maxFloor = intIn(*s, "max_floor", path, 0, 2);
+        if (const JsonValue* w = r.member(*s, "in_window", path)) {
+            if (w->kind != JsonValue::Kind::Array || w->items.empty() || w->items.size() > 3) {
+                r.fail(path + ".in_window", "must be an array of 1 to 3 chances");
+            } else {
+                for (std::size_t k = 0; k < w->items.size(); ++k) {
+                    JsonValue wrap;
+                    wrap.kind = JsonValue::Kind::Object;
+                    wrap.members.emplace_back("v", w->items[k]);
+                    g.inWindow.push_back(
+                        numIn(wrap, "v", path + ".in_window[" + std::to_string(k) + "]", 0, 1));
+                }
+                if (std::int32_t(g.inWindow.size()) != g.maxFloor + 1)
+                    r.fail(path + ".in_window", "must have max_floor + 1 entries");
+            }
+        }
+        g.delayS = numIn(*s, "delay_s", path, 0, 10);
+        g.cooldownS = numIn(*s, "cooldown_s", path, 0, 120);
+        g.innerM = numIn(*s, "inner_m", path, 0, 20);
+        g.outerM = numIn(*s, "outer_m", path, 0, 50, true);
+        g.suppRadiusM = numIn(*s, "supp_radius_m", path, 0, 100, true);
+        g.roomExposure = numIn(*s, "room_exposure", path, 0, 1);
+        g.outOffsetM = numIn(*s, "out_offset_m", path, 0, 5);
+        if (g.minRangeM >= g.throwRangeM) r.fail(path + ".throw_range_m", "must be above min_range_m");
+        if (g.innerM >= g.outerM) r.fail(path + ".outer_m", "must be above inner_m");
+    }
+    if (const JsonValue* s = objectAt(d, "ram", p)) {
+        const std::string path = "destruction_v2.ram";
+        keys(*s, path, {"classes", "max_wall_cm", "points", "half_bays", "upper_pct", "reach_m"});
+        classList(*s, "classes", path, out.ram.classes, false);
+        out.ram.maxWallCm = intIn(*s, "max_wall_cm", path, 0, 200);
+        out.ram.points = intIn(*s, "points", path, 1, 10000);
+        out.ram.halfBays = intIn(*s, "half_bays", path, 0, 3);
+        out.ram.upperPct = intIn(*s, "upper_pct", path, 0, 100);
+        out.ram.reachM = numIn(*s, "reach_m", path, 0, 5, true);
+    }
+    if (const JsonValue* s = objectAt(d, "ground", p)) {
+        const std::string path = "destruction_v2.ground";
+        keys(*s, path, {"crater_cm", "spill"});
+        if (const JsonValue* cc = objectAt(*s, "crater_cm", path)) {
+            if (cc->members.empty()) r.fail(path + ".crater_cm", "must have at least one crater state");
+            for (const auto& m : cc->members) {
+                JsonValue wrap;
+                wrap.kind = JsonValue::Kind::Object;
+                wrap.members.push_back(m);
+                out.craterCm.emplace_back(m.first, intIn(wrap, m.first, path + ".crater_cm", -200, 0));
+            }
+        }
+        if (const JsonValue* sp = objectAt(*s, "spill", path)) {
+            const std::string spath = path + ".spill";
+            keys(*sp, spath, {"cm", "cover", "concealment", "mult_foot", "mult_wheeled", "mult_tracked"});
+            out.spill.cm = intIn(*sp, "cm", spath, 0, 200);
+            constexpr std::pair<std::string_view, CoverClass> kCover[] = {
+                {"none", CoverClass::None}, {"light", CoverClass::Light}, {"heavy", CoverClass::Heavy}};
+            out.spill.cover = r.oneOf(*sp, "cover", spath, kCover);
+            out.spill.concealment = numIn(*sp, "concealment", spath, 0, 1);
+            out.spill.multFoot = numIn(*sp, "mult_foot", spath, 0, 15.9f, true);
+            out.spill.multWheeled = numIn(*sp, "mult_wheeled", spath, 0, 15.9f, true);
+            out.spill.multTracked = numIn(*sp, "mult_tracked", spath, 0, 15.9f, true);
+        }
+    }
+    if (const JsonValue* s = objectAt(d, "ruts", p)) {
+        const std::string path = "destruction_v2.ruts";
+        keys(*s, path, {"pass_points", "terrain_pct", "wetness_pct", "max_cells", "states"});
+        if (const JsonValue* pp = objectAt(*s, "pass_points", path)) {
+            keys(*pp, path + ".pass_points", {"wheeled", "tracked"});
+            out.rutPassWheeled = intIn(*pp, "wheeled", path + ".pass_points", 0, 1000);
+            out.rutPassTracked = intIn(*pp, "tracked", path + ".pass_points", 0, 1000);
+        }
+        if (const JsonValue* tp = objectAt(*s, "terrain_pct", path))
+            for (const auto& m : tp->members) {
+                JsonValue wrap;
+                wrap.kind = JsonValue::Kind::Object;
+                wrap.members.push_back(m);
+                out.rutTerrainPct.emplace_back(m.first, intIn(wrap, m.first, path + ".terrain_pct", 0, 500));
+            }
+        if (const JsonValue* wp = objectAt(*s, "wetness_pct", path)) {
+            keys(*wp, path + ".wetness_pct", {"dry", "wet", "frozen"});
+            out.wetnessDry = intIn(*wp, "dry", path + ".wetness_pct", 0, 500);
+            out.wetnessWet = intIn(*wp, "wet", path + ".wetness_pct", 0, 500);
+            out.wetnessFrozen = intIn(*wp, "frozen", path + ".wetness_pct", 0, 500);
+        }
+        out.rutMaxCells = intIn(*s, "max_cells", path, 1024, 1048576);
+        if (const JsonValue* st = r.member(*s, "states", path)) {
+            if (st->kind != JsonValue::Kind::Array || st->items.size() < 2 || st->items.size() > 8) {
+                r.fail(path + ".states", "must be an array of 2 to 8 states");
+            } else {
+                for (std::size_t k = 0; k < st->items.size(); ++k) {
+                    const JsonValue& item = st->items[k];
+                    const std::string spath = path + ".states[" + std::to_string(k) + "]";
+                    if (item.kind != JsonValue::Kind::Object) {
+                        r.fail(spath, "must be an object");
+                        continue;
+                    }
+                    DestructionV2Rules::RutState rs;
+                    if (const JsonValue* id = r.member(item, "id", spath)) {
+                        if (id->kind == JsonValue::Kind::String && !id->text.empty())
+                            rs.id = id->text;
+                        else
+                            r.fail(spath + ".id", "must be a state id");
+                    }
+                    if (k == 0) {
+                        keys(item, spath, {"id"});
+                        if (rs.id != "none") r.fail(spath + ".id", "the first state is 'none'");
+                    } else {
+                        keys(item, spath,
+                             {"id", "points", "cm", "mult_foot", "mult_wheeled", "mult_tracked"});
+                        rs.points = intIn(item, "points", spath, 1, 10000);
+                        rs.cm = intIn(item, "cm", spath, -200, 0);
+                        rs.multFoot = numIn(item, "mult_foot", spath, 0, 15.9f, true);
+                        rs.multWheeled = numIn(item, "mult_wheeled", spath, 0, 15.9f, true);
+                        rs.multTracked = numIn(item, "mult_tracked", spath, 0, 15.9f, true);
+                        if (k > 1 && rs.points <= out.rutStates.back().points)
+                            r.fail(spath + ".points", "must ascend");
+                    }
+                    out.rutStates.push_back(std::move(rs));
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoadResult& out) {
@@ -2177,6 +2423,7 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     }
     // destruction (#612): after he and breach, whose weapon ids splash_cells keys must be.
     if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
+    if (const JsonValue* d2 = doc->find("destruction_v2")) parseDestructionV2(*d2, r, c); // #848
     if (r.ok()) out.tables.combat = c;
 }
 
@@ -2272,6 +2519,37 @@ void checkDestructionMatrix(std::string_view fileLabel, DataLoadResult& out) {
         if (!out.tables.weaponIndex(row.first))
             out.errors.push_back(std::string(fileLabel) + ": destruction.matrix." + row.first +
                                  ": is not a weapons.csv id");
+}
+
+// destruction_v2 (#848): the checks that need other tables. The grenade weapon is not in weapons.csv until
+// the grenade issue (#850) adds it, so it is checked when it is there (kind he); ram classes must be unit
+// classes that some unit of units.csv has; crater_cm names ground states of `destruction`; ruts.terrain_pct
+// names terrain classes.
+void checkDestructionV2(std::string_view fileLabel, DataLoadResult& out) {
+    if (!out.tables.combat || !out.tables.combat->destructionV2.enabled) return;
+    const DestructionV2Rules& v = out.tables.combat->destructionV2;
+    const std::string label(fileLabel);
+    if (const auto w = out.tables.weaponIndex(v.grenade.weapon);
+        w && out.tables.weapons[*w].kind != WeaponKind::HighExplosive)
+        out.errors.push_back(label + ": destruction_v2.grenade.weapon: '" + v.grenade.weapon +
+                             "' is not of kind he");
+    for (const UnitClass u : v.ram.classes)
+        if (std::none_of(out.tables.units.begin(), out.tables.units.end(),
+                         [&](const UnitDef& d) { return d.unitClass == u; }))
+            out.errors.push_back(label + ": destruction_v2.ram.classes: no unit of that class in units.csv");
+    if (const DestructionRules& d = out.tables.combat->destruction; d.enabled) {
+        const auto& ground = d.cls(DestructionClass::Ground).states;
+        for (const auto& [id, cm] : v.craterCm)
+            if (std::none_of(ground.begin() + (ground.empty() ? 0 : 1), ground.end(),
+                             [&](const DestructionState& st) { return st.id == id; }))
+                out.errors.push_back(label + ": destruction_v2.ground.crater_cm." + id +
+                                     ": is not a ground state of destruction.classes.ground");
+    }
+    for (const auto& [id, pct] : v.rutTerrainPct)
+        if (std::none_of(std::begin(kTerrainClasses), std::end(kTerrainClasses),
+                         [&](const auto& e) { return e.first == id; }))
+            out.errors.push_back(label + ": destruction_v2.ruts.terrain_pct." + id +
+                                 ": is not a terrain class");
 }
 
 std::optional<std::uint32_t> ConstructionRules::wallIndex(std::string_view id) const {
@@ -2450,6 +2728,7 @@ DataLoadResult loadDataDirectory(const std::filesystem::path& dir) {
     }
     checkOpticsUnits("combat_rules.json", out);
     checkDestructionMatrix("combat_rules.json", out);
+    checkDestructionV2("combat_rules.json", out);
     return out;
 }
 
@@ -2833,6 +3112,62 @@ std::uint64_t DataTables::contentHash() const {
             }
             for (std::size_t k = 0; k < kDestructionFeatureSlots; ++k)
                 h.add(static_cast<std::uint8_t>(c.destructionLow[k]));
+        }
+        // #848 (destruction-v2.md 12): the parsed values of the destruction_v2 block, only when it is there.
+        if (const DestructionV2Rules& v = c.destructionV2; v.enabled) {
+            h.add(std::uint8_t{0xD2});
+            for (const std::int32_t x :
+                 {v.sectionHoledPoints, v.sectionBreachedPoints, v.sectionHoledState, v.sectionBreachedState,
+                  v.breachSupp, v.roofHoledPoints, v.roofOpenPoints, v.collapsePct, v.collapseSupp})
+                h.add(x);
+            for (const Scalar x : {v.breachKill, v.breachDoorIntervalMult, v.roofIntactBurstMult,
+                                   v.betweenMult, v.collapseKill})
+                h.add(x);
+            const DestructionV2Rules::Grenade& gr = v.grenade;
+            hashString(h, gr.weapon);
+            h.add(static_cast<std::uint64_t>(gr.carriers.size()));
+            for (const UnitClass u : gr.carriers)
+                h.add(static_cast<std::uint8_t>(u));
+            h.add(gr.perSquad);
+            h.add(gr.maxFloor);
+            h.add(static_cast<std::uint64_t>(gr.inWindow.size()));
+            for (const Scalar x : gr.inWindow)
+                h.add(x);
+            for (const Scalar x : {gr.minRangeM, gr.throwRangeM, gr.delayS, gr.cooldownS, gr.innerM,
+                                   gr.outerM, gr.suppRadiusM, gr.roomExposure, gr.outOffsetM})
+                h.add(x);
+            h.add(static_cast<std::uint64_t>(v.ram.classes.size()));
+            for (const UnitClass u : v.ram.classes)
+                h.add(static_cast<std::uint8_t>(u));
+            for (const std::int32_t x : {v.ram.maxWallCm, v.ram.points, v.ram.halfBays, v.ram.upperPct})
+                h.add(x);
+            h.add(v.ram.reachM);
+            h.add(static_cast<std::uint64_t>(v.craterCm.size()));
+            for (const auto& [id, cm] : v.craterCm) {
+                hashString(h, id);
+                h.add(cm);
+            }
+            h.add(v.spill.cm);
+            h.add(static_cast<std::uint8_t>(v.spill.cover));
+            for (const Scalar x :
+                 {v.spill.concealment, v.spill.multFoot, v.spill.multWheeled, v.spill.multTracked})
+                h.add(x);
+            for (const std::int32_t x : {v.rutPassWheeled, v.rutPassTracked, v.rutMaxCells, v.wetnessDry,
+                                         v.wetnessWet, v.wetnessFrozen})
+                h.add(x);
+            h.add(static_cast<std::uint64_t>(v.rutTerrainPct.size()));
+            for (const auto& [id, pct] : v.rutTerrainPct) {
+                hashString(h, id);
+                h.add(pct);
+            }
+            h.add(static_cast<std::uint64_t>(v.rutStates.size()));
+            for (const DestructionV2Rules::RutState& rs : v.rutStates) {
+                hashString(h, rs.id);
+                h.add(rs.points);
+                h.add(rs.cm);
+                for (const Scalar x : {rs.multFoot, rs.multWheeled, rs.multTracked})
+                    h.add(x);
+            }
         }
     }
     // #712 (construction.md 5.6): the rules numbers of constructions.json, only when the file is loaded, so

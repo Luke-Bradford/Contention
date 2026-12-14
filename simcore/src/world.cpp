@@ -474,8 +474,14 @@ void World::step() {
     updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
     updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
     takeCoverAfterHalts(); // formations.md 11.2: after the door step, so a first entry is no halt
+    const Tick eventTick = tick_;
     ++tick_;
     updateVictory(); // steps 9-11 (scenarios.md 6) read the new tick()
+    // destruction-v2.md 11.2: every event carries (tick, seq), its index in this step's list.
+    for (std::size_t i = 0; i < events_.size(); ++i) {
+        events_[i].tick = eventTick;
+        events_[i].seq = static_cast<std::uint32_t>(i);
+    }
 }
 
 void World::stepN(std::uint32_t ticks) {
@@ -2978,10 +2984,15 @@ void World::resolveShot(std::uint32_t shooter, std::uint32_t target, std::uint32
         if (strikeCell) addStruckPoints(weapon, *strikeCell);
         // destruction.md 3.3, 8.4: a garrisoned man's cover is his building's row: the round struck the
         // building, and the face of his slot cell takes the same points as D(b). No draw.
-        if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn())
-            addBuildingDamage(
-                b, buildingPointsOf(weapon, slotWallOf(b, slotFloor_[target]), struckGroup(weapon)), shooter,
-                weapon, faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
+        if (const std::uint32_t b = slotBuilding_[target]; b != kNoBuilding && damageOn()) {
+            if (sectionsOn_) { // destruction-v2.md 4: and the section of his slot, and his storey
+                landStruckRound(target, shooter, weapon);
+            } else {
+                addBuildingDamage(
+                    b, buildingPointsOf(weapon, slotWallOf(b, slotFloor_[target]), struckGroup(weapon)),
+                    shooter, weapon, faceOfFacadeCell(buildings_[b], {slotX_[target], slotY_[target]}));
+            }
+        }
     }
     if (struck && pen <= cover.blockPen) {
         events_.push_back({.type = CombatEventType::CoverHit,
@@ -3332,6 +3343,28 @@ std::uint64_t World::stateHash() const {
             for (const std::int32_t p : bldFace_[b])
                 h.add(p);
             h.add(bldFallen_[b]);
+        }
+    // Destruction v2 (#848, destruction-v2.md 12): wall sections, roof cells, storey points, the storeys
+    // standing and the revision of each building, in index order; hashed only with the destruction_v2 block,
+    // so tables without it keep their hash. Crater depth, spill and sectionFallen are derived. The per-tick
+    // marks of a hit (hitU, hitGroup) never outlive the destruction step, so they are not state.
+    if (sectionsOn_)
+        for (std::size_t b = 0; b < sections_.size(); ++b) {
+            h.add(static_cast<std::uint64_t>(sections_[b].size()));
+            for (const SectionState& s : sections_[b]) {
+                h.add(s.points);
+                h.add(s.state);
+                h.add(s.u);
+            }
+            h.add(static_cast<std::uint64_t>(roofs_[b].size()));
+            for (const RoofCell& r : roofs_[b]) {
+                h.add(r.points);
+                h.add(r.state);
+            }
+            for (const std::int32_t p : floorPts_[b])
+                h.add(p);
+            h.add(standing_[b]);
+            h.add(bldRevision_[b]);
         }
     // Constructions (#712, construction.md 5.6): the walls each building resolved to (its slot wall per floor
     // and its structure wall; upper_from_m acts only through these), hashed only with constructions.json so
