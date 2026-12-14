@@ -13,6 +13,7 @@
 #include "ContentionBreach.h"
 #include "ContentionCameraPawn.h"
 #include "ContentionCoords.h"
+#include "ContentionDrillHud.h"
 #include "ContentionFactions.h"
 #include "ContentionFog.h"
 #include "ContentionHUD.h"
@@ -47,6 +48,7 @@ constexpr float ColumnGapPixels = 12.f; // between text columns on a line
 constexpr int32 VehicleMarksTestShakenTicks = 140; // Contention.HudVehicleMarksTest: "Shaken 7 s"
 constexpr int32 VehicleMarksTestMissileTicks = 80;  // and "Missile 4 s"
 constexpr float VehicleMarkGapPixels = 5.f; // between a vehicle's damage signs (#151)
+constexpr float ScreenFlashHz = 4.f;        // the SCREEN cloud's flash after a drill throw (#840)
 
 // Look-dev only, as Contention.VfxTest is for the effects: which outcome a tank gets is the sim's roll, so a staged
 // fight cannot promise all three signs in one frame. Nothing reads this but the drawing below.
@@ -109,6 +111,7 @@ struct AContentionHUD::FSquadView
 	bool bVehicle = false;   // a one-member squad of a driving class: hp bar instead of pips
 	int32 Living = 0;
 	int32 Total = 0;
+	int32 Wounded = 0;       // members wounded, not killed (drills.md 6, 10 H-5): hollow pips with a red cross
 	float HpFraction = 1.f;  // vehicles: soldierHp / units.csv hp
 	FVehicleMarks Marks;     // own living vehicles: immobilised, gun out, shaken (#151); missile warned (#388)
 	FStateCounts Counts;
@@ -139,6 +142,9 @@ struct AContentionHUD::FSquadView
 	simcore::SmokeSource SmokeSource = simcore::SmokeSource::None;
 	uint32 SmokeCharges = 0;
 	FString MissionText;
+	// Smoke on the move (drills.md 5, 10 H-7, #840): the option is on; the squad has a grenade to throw.
+	bool bScreenOn = false;
+	bool bGrenades = false;
 };
 
 namespace
@@ -255,9 +261,12 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		{
 			if (!World.soldierAlive(M))
 			{
+				V.Wounded += World.soldierWounded(M) ? 1 : 0;
 				continue;
 			}
 			++V.Living;
+			// drills.md 10 H-2: a member dragging a wounded man (the label also needs the squad halted).
+			V.Order.bDragging = V.Order.bDragging || World.soldierDragging(M) != simcore::kNoSoldier;
 			const bool bInside = World.soldierSlot(M).has_value();
 			Inside += bInside ? 1 : 0;
 			V.Aboard += World.soldierAboard(M) ? 1 : 0;
@@ -342,6 +351,9 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		}
 		V.SmokeSource = S.smokeSource;
 		V.SmokeCharges = S.smokeCharges;
+		V.bScreenOn = World.squadScreenMoves(Q);
+		V.bGrenades = S.smokeSource == simcore::SmokeSource::Grenade && S.smokeCharges > 0;
+		V.Order.bReacting = World.squadReacting(Q);
 		if (ContentionFireMission::IsIndirectSquad(World, Q) && !(S.missionActive && S.missionShell == simcore::Shell::Smoke))
 		{
 			// indirect-fire.md 9: Setting up / Ranging k/n / Firing N left / Firing blind N left / Holding.
@@ -505,6 +517,7 @@ void AContentionHUD::DrawPlayerHud()
 	BuildEnemyViews(*Sim, Icons);
 	const AContentionCameraPawn* Rts = PlayerOwner ? Cast<AContentionCameraPawn>(PlayerOwner->GetPawn()) : nullptr;
 	bStrategic = Rts && CVarStrategicSymbols.GetValueOnGameThread() != 0 && IsStrategicZoom(Rts->GetHeightMetres(), HudSettings->StrategicHeightMetres);
+	DrawDrillGround(*Sim); // wounded crosses and drag lines on the ground: under the icons (drills.md 10 H-8)
 	DrawGhosts(*Sim); // faded, under the live icons
 	if (bStrategic)
 	{
@@ -514,6 +527,7 @@ void AContentionHUD::DrawPlayerHud()
 	{
 		DrawIcons(Icons);
 	}
+	DrawContactMarks(*Sim, Squads); // over the icons it points from (drills.md 10 H-3)
 	DrawEngageLines(*Sim); // over the icons, under the panel
 	DrawPanel(Squads);
 	DrawVictory(*Sim); // top bar, toasts, banner: over everything else
@@ -681,10 +695,24 @@ void AContentionHUD::DrawStrength(const FSquadView& Q, float CentreX, float Top,
 	const float Gap = Px(HudSettings->PipGapPixels * PipScale);
 	const float Span = Q.Total * W + FMath::Max(0, Q.Total - 1) * Gap;
 	float X = CentreX - Span * 0.5f;
-	// Filled first: which member died does not matter to the player, how many are left does.
-	for (int32 I = 0; I < Q.Total; ++I)
+	// Filled first, then the wounded, then the dead: which member it was does not matter to the player, how many does.
+	const FLinearColor Red = Lin(HudSettings->BrokenColour);
+	for (const ContentionDrillHud::EPip Pip : ContentionDrillHud::PipList(Q.Total, Q.Living, Q.Wounded))
 	{
-		DrawRect(I < Q.Living ? White : EmptyPip, X, Top, W, H);
+		if (Pip == ContentionDrillHud::EPip::Wounded)
+		{
+			// drills.md 10 H-5: hollow, with a red cross (dead stay empty).
+			DrawRect(EmptyPip, X, Top, W, H);
+			DrawBox(FBox2D(FVector2D(X, Top), FVector2D(X + W, Top + H)), White, 1.f);
+			const FVector2D C(X + W * 0.5f, Top + H * 0.5f);
+			const float Arm = FMath::Max(1.f, FMath::Min(W, H) * 0.35f);
+			DrawLine(C.X - Arm, C.Y, C.X + Arm, C.Y, Red, 1.f);
+			DrawLine(C.X, C.Y - Arm, C.X, C.Y + Arm, Red, 1.f);
+		}
+		else
+		{
+			DrawRect(Pip == ContentionDrillHud::EPip::Alive ? White : EmptyPip, X, Top, W, H);
+		}
 		X += W + Gap;
 	}
 }
@@ -1008,6 +1036,13 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 			}
 		}
 		DrawCoverPip(Q.CoverPip, FVector2D(Rect.Max.X + Px(7.f), Rect.GetCenter().Y)); // clear of the brackets
+		if (Q.bScreenOn)
+		{
+			// drills.md 10 H-7: the SCREEN option's cloud, left of the frame and clear of the under-fire brackets.
+			const float Now = GetWorld()->GetRealTimeSeconds();
+			const bool bFlash = ScreenFlashUntil.IsValidIndex(static_cast<int32>(Q.Index)) && Now < ScreenFlashUntil[Q.Index];
+			DrawScreenGlyph(FVector2D(Rect.Min.X - Px(7.f), Rect.GetCenter().Y), bFlash);
+		}
 		if (Q.Seats > 0)
 		{
 			// Own carriers only (enemy views never get here): aboard / seats on a chip of the owner's colour, left of the
@@ -1252,6 +1287,197 @@ void AContentionHUD::DrawCoverDots(const AContentionBattleView& View, const TArr
 	}
 }
 
+// --- Drills (drills.md 10, #840) ---------------------------------------------------------------------------------
+
+void AContentionHUD::DrawDrillGround(const UContentionSimSubsystem& Sim)
+{
+	const AContentionBattleView* View = Sim.GetBattleView();
+	if (!View)
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const ContentionFog::FFogMemory& Fog = Sim.GetFog();
+	const AContentionCameraPawn* Camera = PlayerOwner ? Cast<AContentionCameraPawn>(PlayerOwner->GetPawn()) : nullptr;
+	// H-5: the crosses at the close and tactical bands only (the strategic symbols carry the men as a number).
+	const bool bCrosses = !bStrategic && (!Camera || Camera->GetBand() <= 1);
+	const FLinearColor Red = Lin(HudSettings->BrokenColour);
+	const float Arm = Px(2.f); // a 4 px cross
+	const float T = FMath::Max(1.f, Px(1.5f));
+	const uint32 Soldiers = static_cast<uint32>(World.soldierCount());
+	for (uint32 M = 0; M < Soldiers; ++M)
+	{
+		const bool bWounded = World.soldierWounded(M);
+		const uint32 Dragged = World.soldierAlive(M) ? World.soldierDragging(M) : simcore::kNoSoldier;
+		if ((!bWounded || !bCrosses) && Dragged == simcore::kNoSoldier)
+		{
+			continue;
+		}
+		FVector Feet;
+		if (!ContentionFog::IsShown(World, Fog, Local, M) || !View->GetSoldierLocation(M, Feet))
+		{
+			continue; // an enemy the player is not shown (hud.md 8.1)
+		}
+		if (Dragged < Soldiers && ContentionFog::IsShown(World, Fog, Local, Dragged))
+		{
+			// H-6: the dragger and his wounded man share one 1 px white line on the ground.
+			FVector Other;
+			if (View->GetSoldierLocation(Dragged, Other))
+			{
+				DrawWorldLine(Feet, Other, White, 0.f, 0.f, 1.f);
+			}
+		}
+		if (bWounded && bCrosses)
+		{
+			const FVector S = Project(Feet, false);
+			if (S.Z > 0.f)
+			{
+				DrawLine(S.X - Arm, S.Y, S.X + Arm, S.Y, Red, T);
+				DrawLine(S.X, S.Y - Arm, S.X, S.Y + Arm, Red, T);
+			}
+		}
+	}
+}
+
+TOptional<FBox2D> AContentionHUD::IconRectOf(uint32 Squad, bool bEnemy) const
+{
+	for (const FHitArea& Area : bEnemy ? EnemyIconHits : Hits)
+	{
+		if (Area.Hit.Kind == FContentionHudHit::EKind::Icon && Area.Hit.Squads.Num() == 1 && Area.Hit.Squads[0] == Squad)
+		{
+			return Area.Rect;
+		}
+	}
+	return {};
+}
+
+void AContentionHUD::DrawContactMarks(const UContentionSimSubsystem& Sim, const TArray<FSquadView>& Squads)
+{
+	const AContentionBattleView* View = Sim.GetBattleView();
+	if (!View)
+	{
+		return;
+	}
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const bool bFog = ContentionFog::IsFogOn();
+	const float Now = GetWorld()->GetRealTimeSeconds();
+	const FLinearColor Red = Lin(HudSettings->BrokenColour);
+	const float LineT = FMath::Max(1.f, Px(1.5f));
+	// drills.md 10 H-3's sizes (reference pixels): the ring on the enemy, the wedge's circle round the icon, the chevron.
+	constexpr float RingPx = 12.f, WedgeCirclePx = 48.f, ChevronHalfPx = 12.f, ChevronDepthPx = 6.f, QueryGapPx = 16.f;
+	constexpr int32 ContactRingSegments = 24;
+	TArray<ContentionDrillHud::FSpottedEnemy> Spotted; // filled on the first mark that needs it
+	bool bSpottedBuilt = false;
+	for (const FSquadView& Q : Squads)
+	{
+		// Every own squad's clock runs, drawn or not, so a mark never starts late when its icon comes back on screen.
+		const std::optional<simcore::World::Contact> Contact = World.squadContact(Q.Index);
+		const bool bShow = ContactClock.Update(Q.Index, Contact ? TOptional<uint32>(Contact->tick) : TOptional<uint32>(),
+			Now, HudSettings->ContactShowSeconds);
+		const TOptional<FBox2D> Icon = IconRectOf(Q.Index, false);
+		if (!bShow || !Icon || Q.Leader == simcore::kNoSoldier)
+		{
+			continue;
+		}
+		if (!bSpottedBuilt)
+		{
+			bSpottedBuilt = true;
+			for (uint32 M = 0; M < static_cast<uint32>(World.soldierCount()); ++M)
+			{
+				if (World.soldierOwner(M) != Local && World.soldierAlive(M) && (!bFog || World.spottedBy(Local, M)))
+				{
+					const simcore::Vec2 At = World.soldierPosition(M);
+					Spotted.Add({M, FVector2f(At.x, At.y)});
+				}
+			}
+		}
+		const simcore::Vec2 L = World.soldierPosition(Q.Leader);
+		const FVector2f LeaderAt(L.x, L.y);
+		const ContentionDrillHud::FContactMark Mark = ContentionDrillHud::ContactMarkFor(LeaderAt,
+			FVector2f(static_cast<float>(Contact->point.x), static_cast<float>(Contact->point.y)), Spotted);
+		const FVector2D From = Icon->GetCenter();
+		if (Mark.Enemy != INDEX_NONE)
+		{
+			// On the enemy's icon if it has one, else on the man himself.
+			const uint32 Enemy = Spotted[Mark.Enemy].Soldier;
+			TOptional<FVector2D> To;
+			if (const TOptional<FBox2D> EnemyIcon = IconRectOf(World.soldierSquad(Enemy), true))
+			{
+				To = EnemyIcon->GetCenter();
+			}
+			else if (FVector Where; View->GetSoldierLocation(Enemy, Where))
+			{
+				const FVector S = Project(Where, false);
+				if (S.Z > 0.f)
+				{
+					To = FVector2D(S.X, S.Y);
+				}
+			}
+			if (To)
+			{
+				TArray<FVector2D> Ring;
+				for (int32 K = 0; K < ContactRingSegments; ++K)
+				{
+					const float A = UE_TWO_PI * static_cast<float>(K) / static_cast<float>(ContactRingSegments);
+					Ring.Add(*To + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Px(RingPx));
+				}
+				DrawPolyline(Ring, Red, LineT, true);
+				DrawScreenLine(From, *To, Red, LineT);
+				continue;
+			}
+		}
+		// The bearing wedge: a 24 px chevron on the 48 px circle round the icon, pointing along contact - leader on screen.
+		FVector LeaderWorld;
+		if (Mark.Bearing.IsNearlyZero() || !View->GetSoldierLocation(Q.Leader, LeaderWorld))
+		{
+			continue;
+		}
+		const FVector A = Project(LeaderWorld, false);
+		const FVector B = Project(LeaderWorld + FVector(ContentionCoords::ToWorld(Mark.Bearing.X, Mark.Bearing.Y, 0.f)) * 10.0, false);
+		FVector2D Dir(B.X - A.X, B.Y - A.Y);
+		if (A.Z <= 0.f || B.Z <= 0.f || !Dir.Normalize())
+		{
+			continue;
+		}
+		const FVector2D Side(-Dir.Y, Dir.X);
+		const FVector2D Tip = From + Dir * Px(WedgeCirclePx + ChevronDepthPx);
+		const FVector2D Back = From + Dir * Px(WedgeCirclePx - ChevronDepthPx);
+		const float ChevronT = FMath::Max(1.5f, Px(2.f));
+		DrawScreenLine(Back + Side * Px(ChevronHalfPx), Tip, Red, ChevronT);
+		DrawScreenLine(Back - Side * Px(ChevronHalfPx), Tip, Red, ChevronT);
+		const FVector2D Mark2 = From + Dir * Px(WedgeCirclePx + QueryGapPx);
+		const FVector2D Size = TextSizePx(TEXT("?"), HudSettings->TextPixels);
+		DrawTextPx(TEXT("?"), Mark2.X - Size.X * 0.5f, Mark2.Y - Size.Y * 0.5f, HudSettings->TextPixels, Red);
+	}
+}
+
+void AContentionHUD::DrawScreenGlyph(FVector2D RightCentre, bool bFlash)
+{
+	// A small cloud: three puffs, about 12 x 8 px, light grey. After a drill throw (drills.md 10 H-7) it flashes between
+	// white and the suppressed yellow, 4 times a second: never hidden, so a still always shows it. Opaque: the puffs overlap.
+	FLinearColor Colour(0.75f, 0.75f, 0.75f, 1.f);
+	if (bFlash)
+	{
+		Colour = WarningLit(GetWorld()->GetRealTimeSeconds(), ScreenFlashHz) ? White : Lin(HudSettings->SuppressedColour);
+	}
+	const float W = Px(12.f);
+	const FVector2D Base(RightCentre.X - W, RightCentre.Y + Px(3.f)); // bottom left
+	const auto Puff = [&](FVector2D C, float R) {
+		TArray<FVector2D> Ring;
+		for (int32 K = 0; K < 12; ++K)
+		{
+			const float A = UE_TWO_PI * static_cast<float>(K) / 12.f;
+			Ring.Add(C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
+		}
+		FillPolygon(Ring, C, Colour);
+	};
+	Puff(Base + FVector2D(Px(3.f), -Px(2.5f)), Px(2.5f));
+	Puff(Base + FVector2D(Px(6.5f), -Px(4.f)), Px(3.5f));
+	Puff(Base + FVector2D(Px(9.5f), -Px(2.5f)), Px(2.5f));
+}
+
 // --- Selection panel (hud.md 5) and order bar (6.1) ------------------------------------------------------------------
 
 void AContentionHUD::DrawPanel(const TArray<FSquadView>& Squads)
@@ -1329,7 +1555,7 @@ void AContentionHUD::DrawBigCard(const FSquadView& Q, FVector2D TopLeft)
 		: Px((HudSettings->PipPixels.X + HudSettings->PipGapPixels) * PipScale) * Q.Total;
 	DrawStrength(Q, Left + StrengthWidth * 0.5f, Y + Px(1.f), PipScale);
 	const FString Count = Q.bVehicle ? FString::Printf(TEXT("%d %%"), FMath::RoundToInt(Q.HpFraction * 100.f))
-									 : FString::Printf(TEXT("%d/%d"), Q.Living, Q.Total);
+									 : FString::Printf(TEXT("%d/%d"), Q.Living, Q.Total) + ContentionDrillHud::WoundedSuffix(Q.Wounded);
 	DrawTextPx(Count, Left + StrengthWidth + Px(CardPadPixels), Y - Px(1.f), HudSettings->TextPixels, White);
 	Y += Px(CardRowPixels);
 
@@ -1556,7 +1782,18 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 
 	auto KeyText = [Orders](EOrderButton B) { return OrderButtonKey(*Orders, B); };
 	// Fire mode shown lit when every selected squad has it.
-	auto IsLit = [&Selected](EOrderButton B) {
+	// SCREEN (drills.md 10 H-7): shown while a selected squad carries grenades, lit while every selected squad has it on.
+	TArray<ContentionDrillHud::FScreenSquad> ScreenSquads;
+	for (const FSquadView* Q : Selected)
+	{
+		ScreenSquads.Add({Q->bGrenades, Q->bScreenOn});
+	}
+	const ContentionDrillHud::FScreenButton Screen = ContentionDrillHud::ScreenButtonFor(ScreenSquads);
+	auto IsLit = [&Selected, &Screen](EOrderButton B) {
+		if (B == EOrderButton::Screen)
+		{
+			return Screen.bLit;
+		}
 		if (B != EOrderButton::FireAtWill && B != EOrderButton::ReturnFire && B != EOrderButton::HoldFire)
 		{
 			return false; // SMOKE is lit while armed (below), not by a fire mode
@@ -1591,7 +1828,8 @@ void AContentionHUD::DrawOrderBar(const TArray<const FSquadView*>& Selected)
 	const bool bSmokeShown = SmokeSim && SmokeSim->GetSim() && ContentionSmoke::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
 	const bool bFireMissionShown = SmokeSim && SmokeSim->GetSim() && ContentionFireMission::ShowsButton(*SmokeSim->GetSim(), SelectedIds);
 	const TArray<FOrderButtonRect> Layout = LayoutOrderBar(
-		Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown, bFireMissionShown);
+		Canvas->ClipX / Scale, HudSettings->ReferenceHeightPixels, Metrics, RefWidth, KeyText, bSmokeShown, bFireMissionShown,
+		Screen.bShown);
 	FBox2D BarRect(ForceInit);
 	for (const FOrderButtonRect& Placed : Layout)
 	{

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "ContentionAppearance.h"
 #include "ContentionBuildingHud.h"
 #include "ContentionFog.h"
 #include "ContentionOverlay.h"
@@ -132,6 +133,11 @@ public:
 	// The view drawing the current battle, if any (the RTS camera follows it).
 	AContentionBattleView* GetBattleView() const;
 
+	// Each soldier's resolved look this battle, by faction and roster key (#862): kept here, not in the battle view, so a
+	// rebuilt view or a replaced actor finds the same look. Presentation memory only; the sim never reads it.
+	ContentionAppearance::FSoldierLookBook& GetLooks() { return Looks; }
+	const ContentionAppearance::FSoldierLookBook& GetLooks() const { return Looks; }
+
 	// Counts battles started in this world; changes whenever squad and soldier indices start meaning something else
 	// (a selection made in an older battle must be dropped).
 	int32 GetBattleSerial() const { return BattleSerial; }
@@ -166,6 +172,7 @@ private:
 	TWeakObjectPtr<AContentionMapView> MapView;
 	double Accumulator = 0.0;
 	int32 BattleSerial = 0;
+	ContentionAppearance::FSoldierLookBook Looks;
 	TArray<FVector2f> PrevPositions;
 	TArray<simcore::CombatEvent> PendingEvents;
 	TArray<bool> PendingShooterSeen; // parallel to PendingEvents

@@ -735,7 +735,7 @@ without a second leader. The price: 3 m is inside the 6 m near-miss radius (`com
 suppresses more of the squad, and a shell catches more men. Measured, deaths a match did not rise
 (§13.6), and both sides use the same table.
 
-### 13.3 Pace (data in `combat_rules.json`; sim follow-up S-PACE)
+### 13.3 Pace (data in `combat_rules.json`; built, #822)
 `WorldConfig::soldierSpeed` (1.6 m/s, a hard-coded stat against golden rule 4) moves to data as
 **`orders.walk_mps` = 2.2**: the infantry speed of the `normal` pace. The other paces keep their
 `speed_mult`, so `fast` is 3.3 m/s and `careful` 1.1 m/s. Every rule that reads `soldierSpeed` reads

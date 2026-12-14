@@ -217,6 +217,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	LastShotAt.Reset();
 	Fog.Reset();
 	StepTiming.Reset();
+	Looks.Reset(); // a new battle's soldier indices are other men (#862)
 	BattleMap = MapId;
 	BattleScenario = ScenarioName;
 	++BattleSerial;
@@ -438,6 +439,31 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 				}
 				break;
 			}
+			// Drills (drills.md 8, #840): logged so a run's log says when a squad went to ground, which man was wounded and
+			// who dragged whom; a throw the squad's own drill made goes to the HUD (the SCREEN glyph flashes, H-7).
+			case simcore::CombatEventType::ContactReact:
+				UE_LOG(LogContention, Display, TEXT("Drill: squad %u contact at (%.0f, %.0f) (tick %u)"), E.squad,
+					static_cast<double>(E.at.x), static_cast<double>(E.at.y), Stepped);
+				break;
+			case simcore::CombatEventType::Wounded:
+				UE_LOG(LogContention, Display, TEXT("Drill: soldier %u wounded (tick %u)"), E.target, Stepped);
+				break;
+			case simcore::CombatEventType::DragStarted:
+			case simcore::CombatEventType::DragEnded:
+				UE_LOG(LogContention, Display, TEXT("Drill: soldier %u %s soldier %u (tick %u)"), E.shooter,
+					E.type == simcore::CombatEventType::DragStarted ? TEXT("drags")
+						: E.survived != 0							  ? TEXT("got to cover with")
+																	  : TEXT("dropped the drag of"),
+					E.target, Stepped);
+				break;
+			case simcore::CombatEventType::SmokeLaunched:
+				if (E.drill)
+				{
+					UE_LOG(LogContention, Display, TEXT("Drill: squad %u screened its crossing at (%.0f, %.0f) (tick %u)"), E.squad,
+						static_cast<double>(E.at.x), static_cast<double>(E.at.y), Stepped);
+					AddMatchEvent(E);
+				}
+				break;
 			// A refused order for an own squad (orders.md 1): the HUD flashes it at the leader (#123).
 			case simcore::CombatEventType::OrderDropped:
 				if (E.squad < Sim->squads().size() && Sim->squads()[E.squad].owner == GetLocalPlayer())
@@ -584,8 +610,8 @@ void UContentionSimSubsystem::TakeToastNews(simcore::PlayerId Local, simcore::Ti
 		TConstArrayView<simcore::CombatEvent>(Sim->events().data(), static_cast<int32>(Sim->events().size())), Stepped, Rules,
 		StepNews);
 	static const TCHAR* const KindNames[] = {TEXT("under fire"), TEXT("broken"), TEXT("rallied"), TEXT("squad lost"),
-		TEXT("enemy vehicle spotted"), TEXT("enemy squad destroyed"), TEXT("shellfire")};
-	static_assert(UE_ARRAY_COUNT(KindNames) == static_cast<int32>(ContentionToasts::ENews::Shellfire) + 1);
+		TEXT("enemy vehicle spotted"), TEXT("enemy squad destroyed"), TEXT("shellfire"), TEXT("contact")};
+	static_assert(UE_ARRAY_COUNT(KindNames) == static_cast<int32>(ContentionToasts::ENews::Contact) + 1);
 	for (const ContentionToasts::FNews& N : StepNews)
 	{
 		// One line per piece of news, so a run's log says what the feed showed (#140).

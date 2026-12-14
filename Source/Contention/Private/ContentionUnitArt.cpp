@@ -1,5 +1,7 @@
 #include "ContentionUnitArt.h"
 
+#include "ContentionCoords.h"
+
 namespace
 {
 const TCHAR* const Root = TEXT("/Game/Units");
@@ -221,6 +223,33 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	{
 		return ESoldierAnim::Dive; // a drop under way ends on the ground, whatever changed meanwhile
 	}
+	const bool bStanding = In.Was != ESoldierAnim::Count && StanceOf(In.Was) == 0;
+	if (In.bWounded)
+	{
+		// drills.md 10: no ragdoll for the wounded; he goes down, then lies, crawling while he moves on his own.
+		if (bStanding)
+		{
+			return ESoldierAnim::Dive;
+		}
+		return In.SpeedMps > WoundedMovingMps && !In.bHauled ? ESoldierAnim::Crawl : ESoldierAnim::Prone;
+	}
+	if (In.bHauling && bMoving)
+	{
+		return ESoldierAnim::CrouchWalk; // walking backwards, bent low, the wounded man in tow
+	}
+	if (bMoving && In.bWalkingToCover && (In.bPinned || In.bSuppressed || In.bReacting))
+	{
+		return ESoldierAnim::Run; // the scramble to cover under fire (#824); on arrival the dive drops him
+	}
+	if (In.bReacting && !bMoving)
+	{
+		// ContactReact (drills.md 3, 10): every man not running to cover goes to ground at once and fires from there.
+		if (bStanding)
+		{
+			return ESoldierAnim::Dive;
+		}
+		return In.bHit ? ESoldierAnim::ProneHit : In.bFiring ? ESoldierAnim::ProneFire : ESoldierAnim::Prone;
+	}
 	if (In.bPinned)
 	{
 		if (In.Was != ESoldierAnim::Count && StanceOf(In.Was) == 0)
@@ -258,6 +287,38 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		return ESoldierAnim::Idle;
 	}
 	return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
+}
+
+bool ContentionUnitArt::IsHauling(FVector2f Dragger, FVector2f Wounded)
+{
+	return FVector2f::DistSquared(Dragger, Wounded) <= HaulTogetherMetres * HaulTogetherMetres;
+}
+
+FVector2f ContentionUnitArt::HaulOffset(FVector2f Step, FVector2f Previous)
+{
+	return Step.SizeSquared() > 1e-6f ? -Step.GetSafeNormal() * HaulBehindMetres : Previous;
+}
+
+float ContentionUnitArt::SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step,
+	FVector2f Pos, TOptional<FVector2f> Threat)
+{
+	if (TargetYaw.IsSet())
+	{
+		return *TargetYaw;
+	}
+	if (bMoving)
+	{
+		return ContentionCoords::YawOf(Step.X, Step.Y);
+	}
+	if (Threat.IsSet())
+	{
+		const FVector2f To = *Threat - Pos;
+		if (To.SizeSquared() > 0.01f)
+		{
+			return ContentionCoords::YawOf(To.X, To.Y);
+		}
+	}
+	return CurrentYaw;
 }
 
 namespace

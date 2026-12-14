@@ -283,9 +283,9 @@ TEST_CASE("T-TRN-1: boarding, one man per ramp interval, Mounted on the ninth, r
             CHECK(log.board[k] - log.board[k - 1] >= 10);
         CHECK(mounted == log.board.back());
         CHECK(mounted < log.board.front() + 600);
-        // About 33 m at 1.6 m/s from the order (14.1): ~410 ticks.
-        CHECK(log.board.front() > ordered + 300);
-        CHECK(log.board.front() < ordered + 520);
+        // About 33 m at 2.2 m/s from the order (14.1): ~300 ticks.
+        CHECK(log.board.front() > ordered + 220);
+        CHECK(log.board.front() < ordered + 400);
         CHECK(w.squadMount(r.squad).state == MountState::Aboard);
         CHECK(w.carrierPassengers(r.carrier) == 9);
         const auto mounted_ = std::find_if(w.events().begin(), w.events().end(), [&](const CombatEvent& e) {

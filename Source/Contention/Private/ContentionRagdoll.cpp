@@ -11,6 +11,13 @@ constexpr float GroundFriction = 0.6f; // share of a point's sideways velocity t
 constexpr float OnGroundCm = 0.5f;     // a point this close above its floor is on the ground (friction)
 constexpr float KneeGiveCmPerSec = 20.f; // the knees' first push forward
 constexpr float Big = 1e9f;
+// The ankle's hinge (#861), as the angle between shin and foot (knee to ankle, ankle to toe; ~70 degrees standing): toes
+// pointed at most ~50 degrees, the shin over the foot at most ~45, and the foot out of the leg's plane at most 25 degrees
+// of roll and twist (a real ankle gives some 20-30).
+constexpr float FootFlexMinDeg = 20.f;
+constexpr float FootFlexMaxDeg = 115.f;
+constexpr float FootSideDeg = 25.f;
+constexpr float BentKneeCm = 4.f; // the knee this far off the hip-ankle line: the leg has a plane (~10 degrees of bend)
 
 // The orientation of a frame with its X along Side and Z along Up (Up made square to Side); identity if degenerate.
 FQuat Frame(const FVector& Side, const FVector& Up)
@@ -241,6 +248,43 @@ void FBody::Step(const FGround& Ground)
 		for (int32 I = 0; I < PointCount; ++I)
 		{
 			P[I].Z = FMath::Max(P[I].Z, Ground.HeightAt(P[I].X, P[I].Y) + PointRadius(static_cast<EPoint>(I)));
+		}
+		// Ankles (#861), after the ground so the ground cannot undo them: the toe stays on the ankle's hinge, pointing the
+		// way the knee does (out of the leg's plane by at most FootSideDeg), the ankle neither folded flat nor bent over
+		// the foot. The toe moves; where that puts it under the ground, the whole foot comes up (a toe dug in props the
+		// leg). The stick to the ankle alone let the foot swing round in any direction, and a boot rolled sideways or
+		// turned back behind the shin read as a broken ankle.
+		static const EPoint Feet[][4] = {{HipL, KneeL, AnkleL, ToeL}, {HipR, KneeR, AnkleR, ToeR}};
+		for (const EPoint(&Leg)[4] : Feet)
+		{
+			const FVector Shin = (P[Leg[2]] - P[Leg[1]]).GetSafeNormal();
+			const FVector Axis = (P[Leg[2]] - P[Leg[0]]).GetSafeNormal();
+			const FVector KneeOff = P[Leg[1]] - P[Leg[0]];
+			const FVector KneeOut = KneeOff - Axis * FVector::DotProduct(KneeOff, Axis);
+			const FVector Toward = KneeOut.Size() > BentKneeCm ? KneeOut : Forward; // a straight leg: the body's forward
+			const FVector KneeWay = (Toward - Shin * FVector::DotProduct(Toward, Shin)).GetSafeNormal();
+			const FVector D = P[Leg[3]] - P[Leg[2]];
+			const float Len = D.Size();
+			if (Shin.IsZero() || KneeWay.IsZero() || Len < UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const FVector Side = FVector::CrossProduct(Shin, KneeWay);
+			const float Flex = FMath::Acos(FMath::Clamp(FVector::DotProduct(D, Shin) / Len, -1.f, 1.f));
+			const float Turn = FMath::Atan2(FVector::DotProduct(D, Side), FVector::DotProduct(D, KneeWay));
+			const float FlexOk = FMath::Clamp(Flex, FMath::DegreesToRadians(FootFlexMinDeg), FMath::DegreesToRadians(FootFlexMaxDeg));
+			const float TurnOk = FMath::Clamp(Turn, -FMath::DegreesToRadians(FootSideDeg), FMath::DegreesToRadians(FootSideDeg));
+			if (FlexOk != Flex || TurnOk != Turn)
+			{
+				P[Leg[3]] = P[Leg[2]] +
+							(Shin * FMath::Cos(FlexOk) + (KneeWay * FMath::Cos(TurnOk) + Side * FMath::Sin(TurnOk)) * FMath::Sin(FlexOk)) * Len;
+				const float Under = Ground.HeightAt(P[Leg[3]].X, P[Leg[3]].Y) + PointRadius(Leg[3]) - P[Leg[3]].Z;
+				if (Under > 0.f)
+				{
+					P[Leg[3]].Z += Under;
+					P[Leg[2]].Z += Under;
+				}
+			}
 		}
 	}
 	// A point on the ground loses most of its sideways speed.

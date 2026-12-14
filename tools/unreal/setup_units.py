@@ -18,7 +18,8 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
   Soldiers/SK_Soldier_<f>_<n> skinned soldier meshes (MPFB body, suit and gear in one mesh, 5 LODs)
   Soldiers/Anims_<f>_<n>/     the mannequin's rifle idle and the combat clips tools/unreal/soldier_anims.py authors (run
                               it first: walk, run, fire, hit, kneel, prone, crawl, #378; deaths ending lying, #443), retargeted to that
-                              soldier's skeleton (CONTENTION_UNITS_ONLY=anims redoes only these)
+                              soldier's skeleton (CONTENTION_UNITS_ONLY=anims redoes only these); the kneeling clips then
+                              get a contact pass on that skeleton (kneel_contact, #861: the knee down on the ground)
   Weapons/SM_Rifle_<f>        the faction rifle (static, hung on the hand bone by the game)
   Vehicles/SM_<unit>_Hull, SM_<unit>_Turret   one per slice vehicle type (data/units.csv id), turret pivot at its origin,
                               4 LODs (#379). Since #628 the slice's eight come from Codex run 13 instead
@@ -30,8 +31,12 @@ Creates, under /Game/Units (Content/ lives in Perforce, never git):
 """
 import json
 import os
+import sys
 
 import unreal
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from pose_edit import AL, Pose, set_keys  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.environ.get("CONTENTION_UNIT_MESHES", os.path.join(HERE, "..", "..", "Saved", "Units"))
@@ -326,7 +331,41 @@ def retarget_anims(rtg, src_mesh, tgt_mesh, folder, tag):
         if not eal.rename_asset(str(new.package_name), dest):
             raise RuntimeError(f"cannot rename {new.package_name} to {dest}")
         out[key] = dest
+    kneel_contact(out, tag)
     return out
+
+
+# Kneeling contact (#861). The retargeter carries the feet over (its IK goals) but not the knee: on legs of other
+# proportions the knee on the ground came out 6-17 cm up (EDP 16-17 cm, the pad 8 cm over the ground). Per frame of each
+# kneeling clip, the hips go down (or up) until that knee's joint is KNEEL_KNEE_Z over the ground, and both legs are solved
+# back onto the feet where the retarget put them (the whole actor is not lowered: that would push the planted boots under).
+KNEEL_CLIPS = ("Kneel", "KneelFire", "KneelHit")
+KNEEL_KNEE_Z = 8.0  # cm: the right knee joint (calf_r) over the ground; ADC 0's 8.3 put its knee pad at 0.65 cm (Codex)
+KNEEL_POLES = {"l": (0.1, 1.0, 0.6), "r": (0.0, 0.4, -1.0)}  # soldier_anims.kneel: front knee up and ahead, back knee down
+
+
+def kneel_contact(paths, tag):
+    for key in KNEEL_CLIPS:
+        seq = unreal.load_asset(paths[key])
+        keys = AL.get_num_frames(seq) + 1  # get_num_frames counts frame intervals: soldier_anims.write keys N, sets N - 1
+        moved = []
+
+        def make(i, seq=seq, moved=moved):
+            p = Pose(seq, i)
+            feet = {s: (p.pos(f"foot_{s}"), p.rot(f"foot_{s}")) for s in ("l", "r")}
+            start = p.pos("pelvis")[2]
+            for _ in range(4):
+                drop = p.pos("calf_r")[2] - KNEEL_KNEE_Z
+                if abs(drop) < 0.2:
+                    break
+                p.move("pelvis", (0.0, 0.0, -drop))
+                for s in ("l", "r"):
+                    p.ik(f"thigh_{s}", f"calf_{s}", f"foot_{s}", feet[s][0], KNEEL_POLES[s], feet[s][1])
+            moved.append(p.pos("pelvis")[2] - start)
+            return p
+        set_keys(seq, keys, make, f"kneel contact {tag}")
+        eal.save_loaded_asset(seq)
+        log(f"{tag} {key}: kneeling knee to {KNEEL_KNEE_Z} cm, hips moved {min(moved):.1f} to {max(moved):.1f} cm")
 
 
 def soldiers(master):

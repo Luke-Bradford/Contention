@@ -73,6 +73,11 @@ FString LostText(const FString& Squad)
 	return Squad + TEXT(" lost");
 }
 
+FString ContactText(const FString& Squad)
+{
+	return FString::Printf(TEXT("%s: contact"), *Squad);
+}
+
 FString ShellfireText(const FString& Squad)
 {
 	return Squad + TEXT(" under shellfire");
@@ -131,6 +136,7 @@ void FNewsTracker::AfterStep(const simcore::World& World, simcore::PlayerId Loca
 	EmptiedBy.Init(INDEX_NONE, static_cast<int32>(SquadCount));
 	SeenKill.Init(false, static_cast<int32>(SquadCount));
 	Shelled.Init(false, static_cast<int32>(SquadCount));
+	Contacted.Init(false, static_cast<int32>(SquadCount));
 	const auto Leader = [&](uint32 Q) {
 		const uint32 L = Squads[Q].leader;
 		return L < Soldiers ? L : (Squads[Q].members.empty() ? 0u : Squads[Q].members.front());
@@ -160,6 +166,18 @@ void FNewsTracker::AfterStep(const simcore::World& World, simcore::PlayerId Loca
 		}
 	}
 
+	// drills.md 10 H-3: an own squad's ContactReact is news every time (the sim already waits react.fresh_s of quiet), and
+	// its under fire line of the same step does not go out (the quiet gap is still noted, so it does not come right after).
+	for (const simcore::CombatEvent& E : Events)
+	{
+		if (E.type == CombatEventType::ContactReact && E.squad < SquadCount && Own(E.squad) && !Contacted[E.squad])
+		{
+			const uint32 L = Leader(E.squad);
+			Out.Add({ENews::Contact, E.squad, L, L < Soldiers ? At(World, L) : FVector2f(static_cast<float>(E.at.x), static_cast<float>(E.at.y)), Tick});
+			Contacted[E.squad] = true;
+		}
+	}
+
 	for (const simcore::CombatEvent& E : Events)
 	{
 		switch (E.type)
@@ -171,7 +189,7 @@ void FNewsTracker::AfterStep(const simcore::World& World, simcore::PlayerId Loca
 				break;
 			}
 			const uint32 Q = World.soldierSquad(E.target);
-			if (Q < SquadCount && !Shelled[Q] && UnderFire.Note(Q, Tick, Rules.UnderFireQuietTicks))
+			if (Q < SquadCount && !Shelled[Q] && UnderFire.Note(Q, Tick, Rules.UnderFireQuietTicks) && !Contacted[Q])
 			{
 				const uint32 L = Leader(Q);
 				Out.Add({ENews::UnderFire, Q, L, L < Soldiers ? At(World, L) : At(World, E.target), Tick});

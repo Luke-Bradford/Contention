@@ -145,6 +145,8 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		// A new battle: nothing carried over.
 		VictoryBattle = Sim.GetBattleSerial();
 		Toasts.Reset();
+		ContactClock.Reset();
+		ScreenFlashUntil.Reset();
 		for (int32 Side = 0; Side < 2; ++Side)
 		{
 			SeenTickets[Side] = World.sideTickets(Side);
@@ -162,6 +164,15 @@ void AContentionHUD::TakeMatchEvents(UContentionSimSubsystem& Sim)
 		else if (E.type == simcore::CombatEventType::Breached)
 		{
 			TakeBreachEvent(Sim, E, Now);
+		}
+		else if (E.type == simcore::CombatEventType::SmokeLaunched && E.drill && E.squad < World.squads().size())
+		{
+			// drills.md 10 H-7: the squad's own drill threw a grenade: its SCREEN cloud flashes.
+			if (ScreenFlashUntil.Num() <= static_cast<int32>(E.squad))
+			{
+				ScreenFlashUntil.SetNumZeroed(static_cast<int32>(E.squad) + 1);
+			}
+			ScreenFlashUntil[E.squad] = Now + ContentionDrillHud::ScreenFlashSeconds;
 		}
 	}
 	TakeCollapseNews(Sim, Now);
@@ -330,6 +341,7 @@ void AContentionHUD::TakeToastNews(UContentionSimSubsystem& Sim, float Now)
 		case ENews::EnemySpotted: PushToast(EnemySpottedText(Word), Yellow, Now, N.Where); break;
 		case ENews::EnemyDestroyed: PushToast(EnemyDestroyedText(Word), OwnColour, Now, N.Where); break;
 		case ENews::Shellfire: PushToast(ShellfireText(Squad), Yellow, Now, N.Where); break;
+		case ENews::Contact: PushToast(ContactText(Squad), Yellow, Now, N.Where); break;
 		}
 	}
 }

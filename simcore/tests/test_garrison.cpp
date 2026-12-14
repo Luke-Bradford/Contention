@@ -171,7 +171,7 @@ bool sameSlot(const std::optional<SoldierSlot>& s, std::uint32_t b, CellXY c, st
 
 } // namespace
 
-TEST_CASE("T-BLD-2: one man enters on tick 224 at the north window upstairs") {
+TEST_CASE("T-BLD-2: one man enters on tick 163 at the north window upstairs") {
     auto r = rig();
     World& w = *r->world;
     REQUIRE(w.buildingCapacity(0) == 12);
@@ -184,8 +184,8 @@ TEST_CASE("T-BLD-2: one man enters on tick 224 at the north window upstairs") {
     CHECK(w.squadGarrison(0).building == 0);
     CHECK(w.squadGarrison(0).door == CellXY{55, 49});
     const Tick g = runUntilGarrisoned(w, 0);
-    CHECK(g >= 1 + 224 - 2);
-    CHECK(g <= 1 + 224 + 2);
+    CHECK(g >= 1 + 163 - 2); // 224 ticks at 1.6 m/s (#822: 2.2 m/s)
+    CHECK(g <= 1 + 163 + 2);
     CHECK(sameSlot(w.soldierSlot(0), 0, {55, 55}, 1));
     CHECK(w.soldierPosition(0).x == doctest::Approx(111));
     CHECK(w.soldierPosition(0).y == doctest::Approx(111));
@@ -496,7 +496,7 @@ TEST_CASE("garrison: a broken garrison with no threat is ordered out with a Move
     CHECK(w.squads()[0].pace == MovePace::Fast);
     const Vec2 was = w.soldierPosition(0);
     w.step();
-    CHECK(length(w.soldierPosition(0) - was) == doctest::Approx(2.4 / 20).epsilon(1e-2));
+    CHECK(length(w.soldierPosition(0) - was) == doctest::Approx(3.3 / 20).epsilon(1e-2));
 }
 
 TEST_CASE("T-BLD-10: the garrison reslots toward a spotted enemy, holds fire while moving, and Faces") {

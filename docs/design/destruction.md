@@ -632,7 +632,7 @@ points to t", "set state". Soldiers have 1,000 hp unless stated. Costs on open, 
   unknown id: a load error naming the entry.
 
 ## 16. Budget
-**Sim** (map 01: 29 polygon props; 213 fence, 367 wall, 1,123 hedge, 22,910 forest cells; 13 buildings; `maps.md`
+**Sim** (map 01: 37 polygon props; 213 fence, 443 wall, 1,945 hedge, 31,628 forest cells; 15 buildings; `maps.md`
 T-MAP-6, `props.md` §5):
 
 | Cost | Bound |

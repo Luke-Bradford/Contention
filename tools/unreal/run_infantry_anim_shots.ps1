@@ -1,7 +1,8 @@
 # Infantry animation captures and frame time (#818): the soldiers' clips and deaths seen from the game camera at 40 m and
 # 90 m, before and after a change, through the #461 launcher (off screen, low priority, 60 fps cap except for frame time).
 # Usage (PowerShell tool, from the repo root):
-#   & tools/unreal/run_infantry_anim_shots.ps1 -Out D:\Contention\work\818\after [-Set poses|close|fight|frametime|crowd]
+#   & tools/unreal/run_infantry_anim_shots.ps1 -Out D:\Contention\work\818\after [-Set poses|close|feet|fight|frametime|crowd]
+# -Set feet (look-dev level, #861): ankles close up on fixed match cameras, every clip, ADC and EDP (see the set below).
 # -Set poses (look-dev level): the lineup's soldiers in each clip (Contention.LookDevPose), from the game camera
 #   (Contention.CameraGame, the zoom bands' own pitch) at 40 m, then at 90 m. Clips: Walk Run CrouchWalk Kneel KneelFire
 #   Prone Crawl Dive Dead; a name the build does not know leaves the clip before it playing (the "before" build has no
@@ -17,7 +18,7 @@
 #   where every one dies at 20 s (ragdolls falling and settling), -Repeats times each.
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("poses", "close", "fight", "frametime", "crowd")][string]$Set = "poses",
+    [ValidateSet("poses", "close", "feet", "fight", "frametime", "crowd")][string]$Set = "poses",
     [ValidateRange(1, 10)][int]$Repeats = 3,
     [ValidateRange(8, 1000)][int]$Crowd = 240,
     [string]$Engine = "D:\UE\5.8"
@@ -77,6 +78,40 @@ if ($Set -eq "close") {
         "dead_clip_lying")
     $null = Invoke-ContentionCapture -Out $Out -Name "close" -Schedule $schedule -ShotNames $names -Seconds 36 `
         -LookDev -LogPattern "fps|look-dev|ragdoll|Error" -Engine $Engine
+}
+if ($Set -eq "feet") {
+    # Ankles close up (#861), on fixed match cameras (Contention.CameraMatch: no zoom-band drift between runs), for each
+    # clip: the first ADC soldier's feet from his left side at ankle height (lineup x 0; nobody stands west of him), his
+    # whole figure from the front quarter, and the first EDP soldier's (lineup x 12) from the same quarter. Dead is a ragdoll
+    # lying (Contention.Ragdoll 1, the default), DeadClip the authored death clip lying (Contention.Ragdoll 0).
+    $views = @(
+        @{ Name = "adc_feet"; Cam = "-4 0.6 0.35 -2 0 30" },
+        @{ Name = "adc_front"; Cam = "-3 -3.2 0.9 -2 -46.8 42" },
+        @{ Name = "edp_front"; Cam = "9 -3.2 0.9 -2 -46.8 42" }
+    )
+    $schedule = @("3=Contention.LookDev 0 0", "3.5=Contention.CameraPreset off", "4=Contention.SoldierTint 0")
+    $names = @()
+    $t = 6
+    foreach ($clip in @("Idle", "Walk", "Run", "CrouchWalk", "Kneel", "Prone", "Crawl", "TurnLeft", "Dive", "Dead", "DeadClip")) {
+        if ($clip -eq "DeadClip") { $schedule += @("$t=Contention.Ragdoll 0"); $t += 0.5 }
+        if ($clip -like "Dead*") {
+            # Stand him up, then let him fall and settle (a ragdoll sleeps within 6 s, the clip ends lying in ~3 s).
+            $schedule += @("$t=Contention.LookDevPose Idle", "$($t + 1)=Contention.LookDevPose Dead")
+            $t += 7
+        }
+        else {
+            # Dive ends lying on the elbows (0.87 s); the loops run 2 s so the shots catch mid-cycle frames.
+            $schedule += "$t=Contention.LookDevPose $clip"
+            $t += 2
+        }
+        foreach ($v in $views) {
+            $schedule += @("$t=Contention.CameraMatch $($v.Cam)", "$($t + 0.5)=Shot showui")
+            $names += "$($clip)_$($v.Name)"
+            $t += 0.8
+        }
+    }
+    $null = Invoke-ContentionCapture -Out $Out -Name "feet" -Schedule $schedule -ShotNames $names -Seconds ([int]$t + 2) `
+        -LookDev -LogPattern "look-dev|ragdoll|Error" -Engine $Engine
 }
 if ($Set -eq "fight") {
     $schedule = @(

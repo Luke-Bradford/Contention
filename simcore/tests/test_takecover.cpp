@@ -4,6 +4,8 @@
 // of player 0 at (101, 101) m, and the repository's data (take_cover as shipped: radius 8, guess 100 m).
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -164,6 +166,23 @@ TEST_CASE("take cover: take_cover loads from combat_rules.json, is range-checked
     CHECK_FALSE(parses("\"guess_ahead_m\": 100.0", "\"guess_ahead_m\": 1001"));
     CHECK(parses("\"guess_ahead_m\": 100.0", "\"guess_ahead_m\": 1000"));
     CHECK_FALSE(parses("\"take_cover\"", "\"take_cover_x\""));
+    // #823 (formations.md 13.8): the two under-fire keys are required and range-checked, each limit alone.
+    CHECK(realData().combat->takeCoverUnderFireRadiusCells == 3);
+    CHECK(realData().combat->takeCoverUnderFireGapS == Scalar(5));
+    CHECK(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 0"));
+    CHECK(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 8"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 9"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": -1"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 0"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 60.5"));
+    CHECK(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 60"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_x\": 5.0"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_x\": 3"));
+    DataTables ufRadius = realData(), ufGap = realData();
+    ufRadius.combat->takeCoverUnderFireRadiusCells = 0;
+    ufGap.combat->takeCoverUnderFireGapS = Scalar(6);
+    CHECK(ufRadius.contentHash() != realData().contentHash());
+    CHECK(ufGap.contentHash() != realData().contentHash());
 }
 
 TEST_CASE("take cover: T-COV-4 a soldier halting beside a wall steps behind it") {
@@ -404,7 +423,7 @@ TEST_CASE("take cover: a man sent to a new cell is walking to cover until he is 
         if (walkingTicks > 0 && !want) arrived = true;
         if (arrived) CHECK_FALSE(want); // once there he stays there
     }
-    CHECK(walkingTicks >= 60); // about 6 m at 1.6 m/s and 20 ticks a second: some 75 ticks
+    CHECK(walkingTicks >= 45); // about 6 m at 2.2 m/s and 20 ticks a second: some 55 ticks
     REQUIRE(arrived);
 
     SUBCASE("arrived, then a second Stop keeps him there: not walking") {
@@ -930,4 +949,1429 @@ TEST_CASE("take cover: T-COV-17 the #219 repro: the ADC Weapons Team stays south
         CHECK(h.squadCoverThreat(2)->y < Scalar(436)); // behind the squad (before #219 two men crossed here)
         CHECK(northOfWall(h) == 0);
     }
+}
+
+// ---- #823 (formations.md 13.4, 13.7): a halted squad that is shot at re-takes cover over a short radius.
+// ----
+
+namespace {
+
+// Weapon and unit rows as test_suppression.cpp's: a small-arms rifle, so the man is shot at but never broken.
+const char* kUfWeapons =
+    "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
+    "rifle_supp,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // as rifle_556: too weak to break a man
+const char* kUfUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"
+    "nine,a,Nine,infantry,rifle,9,1000000,6,5,0,0,0,0,,1,x,foot\n";
+enum : std::uint32_t { UfGunner, UfDummy, UfNine };
+
+// The repository's combat rules with the two take_cover knobs set (T-COV-18..22 set-up: radius_cells 0 to
+// isolate the rule, under_fire_radius_cells 3, gap 5 s).
+DataTables ufTables(std::int32_t radius, std::int32_t underFire = 3, Scalar gapS = Scalar(5)) {
+    DataLoadResult out;
+    parseTestFormations(out);
+    parseWeaponsCsv(kUfWeapons, "w", out);
+    parseUnitsCsv(kUfUnits, "u", out);
+    parseTestMobility(out);
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    parseCombatRulesJson(ss.str(), "combat_rules.json", out);
+    REQUIRE(out.ok());
+    out.tables.combat->takeCoverRadiusCells = radius;
+    out.tables.combat->takeCoverUnderFireRadiusCells = underFire;
+    out.tables.combat->takeCoverUnderFireGapS = gapS;
+    return out.tables;
+}
+
+Command spawnAt(PlayerId p, Vec2 at, std::uint32_t unit, Tick tick = 0) {
+    Command c = spawnGeneric(at, 0, p);
+    c.tick = tick;
+    c.unitType = unit;
+    return c;
+}
+
+const Vec2 kUfMan{101, 113};     // cell (50, 56)
+const Vec2 kUfShooter{101, 213}; // 100 m north
+
+struct UfRun {
+    World w;
+    Tick trigger = kNeverTick; // first tick the man's goal moved
+};
+
+// Man (player 0, squad 0) never ordered; the shooter (player 1, squad 1) fires at will. Both pinned on
+// tick 2.
+World ufWorld(const GameplayGrid& g, const DataTables& d) {
+    World w({.seed = 823, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kUfMan, UfDummy));
+    w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+    w.stepN(2);
+    pin(w, 0, kUfMan);
+    pin(w, 1, kUfShooter);
+    return w;
+}
+
+// Steps until the man's goal leaves the spot (or `ticks` pass); returns the tick it did, else kNeverTick.
+Tick runUntilMoved(World& w, Tick ticks) {
+    const Tick end = w.tick() + ticks;
+    while (w.tick() < end) {
+        w.step();
+        if (length(w.soldierGoal(0) - kUfMan) > Scalar(0.01)) return w.tick();
+    }
+    return kNeverTick;
+}
+
+} // namespace
+
+TEST_CASE("take cover: T-COV-18 a halted man shot at goes to rank-2 cover within 6 m") {
+    const GameplayGrid g = testGrid();
+    {
+        const DataTables d = ufTables(0);
+        World w = ufWorld(g, d);
+        CHECK(runUntilMoved(w, 400) != kNeverTick);
+        w.stepN(200);
+        CHECK(coverCellIs(w, 0, {50, 58}));
+        CHECK(length(w.soldierPosition(0) - Vec2{101, 117}) < Scalar(0.25));
+        REQUIRE(w.squadCoverThreat(0));
+        CHECK(length(*w.squadCoverThreat(0) - kUfShooter) < Scalar(0.01));
+    }
+    SUBCASE("isolation: under_fire_radius_cells 0 and 1 leave him where he is") {
+        for (const std::int32_t r : {0, 1}) {
+            const DataTables d = ufTables(0, r);
+            World w = ufWorld(g, d);
+            w.stepN(600);
+            INFO("under_fire_radius_cells ", r);
+            CHECK(length(w.soldierPosition(0) - kUfMan) < Scalar(0.01));
+        }
+    }
+}
+
+TEST_CASE("take cover: T-COV-19 once per gap") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    World w = ufWorld(g, d);
+    const Tick first = runUntilMoved(w, 400);
+    REQUIRE(first != kNeverTick);
+    CHECK(w.squads()[0].coverRetryTick == first - 1 + 100); // set on the step that ran, tick() has moved on
+    const Tick retry = w.squads()[0].coverRetryTick;
+    // Before the gap ends nothing re-runs, however much he is shot at: the retry tick never moves.
+    while (w.tick() < retry) {
+        w.step();
+        CHECK(w.squads()[0].coverRetryTick == retry);
+    }
+    SUBCASE("a smaller gap retries sooner") {
+        const DataTables d2 = ufTables(0, 3, Scalar(1));
+        World w2 = ufWorld(g, d2);
+        const Tick f2 = runUntilMoved(w2, 400);
+        REQUIRE(f2 != kNeverTick);
+        CHECK(w2.squads()[0].coverRetryTick == f2 - 1 + 20);
+    }
+}
+
+TEST_CASE("take cover: T-COV-20 a moving, broken or already covered squad does not re-take cover") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    SUBCASE("(a) moving north") {
+        World w = ufWorld(g, d);
+        w.submit(move(0, {101, 140}, w.tick()));
+        w.stepN(40);
+        CHECK(w.squads()[0].coverRetryTick == 0);
+    }
+    SUBCASE("(b) broken") {
+        World w = ufWorld(g, d);
+        // Broken is recomputed from the squad's mean suppression each step, so hold him above the enter mean.
+        for (int k = 0; k < 30; ++k) {
+            WorldTestAccess::setSuppression(w, 0, Scalar(200), SuppressionState::Pinned, kNeverTick,
+                                            kUfShooter);
+            WorldTestAccess::setBroken(w, 0, true);
+            w.step();
+            CHECK(w.squads()[0].coverRetryTick == 0);
+        }
+    }
+    SUBCASE("(c) already at rank 2: stays") {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        const Vec2 safe{101, 117}; // cell (50, 58)
+        w.submit(spawnAt(0, safe, UfDummy));
+        w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+        w.stepN(2);
+        pin(w, 0, safe);
+        pin(w, 1, kUfShooter);
+        w.stepN(300);
+        CHECK(w.squads()[0].coverRetryTick > 0);                   // it ran (he was shot at) ...
+        CHECK(length(w.soldierPosition(0) - safe) < Scalar(0.01)); // ... and he did not move
+    }
+}
+
+TEST_CASE("take cover: T-COV-21 a man walking to cover in a halted squad ignores his speed_mult") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    // A pinned man (speed_mult 0.2): his step is walk_mps x 0.05 = 0.11 m with the scramble, 0.022 m without.
+    const auto stepLength = [&](bool moving) {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        w.submit(spawnGeneric(kHome));
+        w.stepN(2);
+        pin(w, 0, kHome);
+        // Cover cell and goal two cells north, as a halt's walk leaves them.
+        WorldTestAccess::setCover(w, 0, {50, 52});
+        WorldTestAccess::setSuppression(w, 0, Scalar(70), SuppressionState::Pinned, kNeverTick, std::nullopt);
+        if (moving) w.submit(move(0, {101, 105}, w.tick()));
+        const Vec2 before = w.soldierPosition(0);
+        w.step();
+        return length(w.soldierPosition(0) - before);
+    };
+    CHECK(stepLength(false) == doctest::Approx(0.11).epsilon(0.02));
+    CHECK(stepLength(true) < Scalar(0.05));
+}
+
+TEST_CASE("take cover: T-COV-22 the under-fire search is deterministic, replays and snapshots") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    const auto run = [&](Tick ticks) {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        w.submit(spawnAt(0, kUfMan, UfDummy));
+        w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+        w.stepN(ticks);
+        return w;
+    };
+    const World a = run(300), b = run(300);
+    CHECK(a.stateHash() == b.stateHash());
+    CHECK(a.squads()[0].coverRetryTick > 0);
+    const World r = World::fromReplay(a.replay(), 300, {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == a.stateHash());
+    // A snapshot between the trigger and the arrival loads back to the same hash, and keeps running alike.
+    World mid = run(2);
+    Tick at = 0;
+    while (mid.squads()[0].coverRetryTick == 0 && at++ < 400)
+        mid.step();
+    REQUIRE(mid.squads()[0].coverRetryTick > 0);
+    const auto blob = mid.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == mid.stateHash());
+    CHECK(loaded->squads()[0].coverRetryTick == mid.squads()[0].coverRetryTick);
+    mid.stepN(150);
+    loaded->stepN(150);
+    CHECK(loaded->stateHash() == mid.stateHash());
+}
+
+// ---- #836 (drills.md 3, 11): react to contact. A man on the move who is shot at after 10 s of quiet goes to
+// ground for 3 s. T-DRL-1..3, T-DRL-13 (react part). The set-up is the design's: a one-man player-0 squad
+// (hp 1,000,000, so a hit never kills) walking east along row 56, a one-man player-1 shooter 100 m north.
+// ----
+
+namespace {
+
+const Vec2 kDrMan{61, 113};      // cell (30, 56)
+const Vec2 kDrShooter{101, 213}; // as T-COV-18's
+
+Command setFire(std::uint32_t squad, FireMode m, Tick tick) {
+    Command c;
+    c.tick = tick;
+    c.player = 1; // the shooter's
+    c.type = CommandType::SetFireMode;
+    c.squad = squad;
+    c.fireMode = m;
+    return c;
+}
+
+// The man is squad 0, the shooter squad 1 (on hold fire until `fireAt`). Both are placed exactly on tick 2
+// and the man's Move goes in on tick 2 as well (the design says tick 0: two ticks of walking are not a
+// difference the cells below see).
+World drWorld(const GameplayGrid& g, const DataTables& d, Tick fireAt, MovePace pace = MovePace::Normal,
+              bool pinned = true) {
+    World w({.seed = 836, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kDrMan, UfDummy));
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    if (pinned) { // a pin is not a command: a replay does not know it
+        pin(w, 0, kDrMan);
+        pin(w, 1, kDrShooter);
+    }
+    Command mv = move(0, {181, 113}, 2);
+    mv.pace = pace;
+    w.submit(mv);
+    w.submit(setFire(1, FireMode::FireAtWill, fireAt));
+    return w;
+}
+
+DataTables drTables(Scalar pauseS = Scalar(3), std::int32_t underFire = 3) {
+    DataTables d = ufTables(8, underFire);
+    d.combat->drills.reactPauseS = pauseS;
+    return d;
+}
+
+// Steps one tick and counts the ContactReact events of it.
+int reacts(World& w) {
+    w.step();
+    int n = 0;
+    for (const CombatEvent& e : w.events())
+        n += e.type == CombatEventType::ContactReact;
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("drills: the shipped drills block loads, validates and moves the data hash (#836)") {
+    const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
+    REQUIRE(r.ok());
+    const DrillRules& d = r.tables.combat->drills;
+    CHECK(d.enabled);
+    CHECK(d.reactFreshS == Scalar(10));
+    CHECK(d.reactPauseS == Scalar(3));
+    CHECK(d.boundLengthM == Scalar(15));
+    CHECK(d.boundMinMen == 4);
+    CHECK(d.screenFarM > d.screenAheadM);
+    CHECK(d.casDragRadiusCells == 8);
+    CHECK(d.casMinFighters == 2);
+    // Every sub-block is in the hash, not only react's.
+    const auto hashWith = [&](auto change) {
+        DataTables t = r.tables;
+        change(t.combat->drills);
+        return t.contentHash();
+    };
+    const std::uint64_t base = r.tables.contentHash();
+    CHECK(hashWith([](DrillRules& x) { x.reactPauseS = 4; }) != base);
+    CHECK(hashWith([](DrillRules& x) { x.boundLengthM = 16; }) != base);
+    CHECK(hashWith([](DrillRules& x) { x.screenOffsetM = 11; }) != base);
+    CHECK(hashWith([](DrillRules& x) { x.casDragMps = 1.5f; }) != base);
+    CHECK(hashWith([](DrillRules& x) { x.enabled = false; }) != base);
+}
+
+TEST_CASE("drills: the loader refuses a bad drills block, and a missing block is every drill off (#836)") {
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    const std::string good = ss.str();
+    const auto load = [&](const std::string& text) {
+        DataLoadResult out;
+        parseTestFormations(out);
+        parseCombatRulesJson(text, "combat_rules.json", out);
+        return out;
+    };
+    const auto swapped = [&](const std::string& from, const std::string& to) {
+        const std::size_t at = good.find(from);
+        REQUIRE(at != std::string::npos);
+        std::string t = good;
+        t.replace(at, from.size(), to);
+        return t;
+    };
+    CHECK(load(good).ok());
+    // far_m <= ahead_m is the loader's own check (the schema cannot compare two keys).
+    CHECK_FALSE(load(swapped("\"far_m\": 24.0", "\"far_m\": 12.0")).ok());
+    CHECK_FALSE(load(swapped("\"far_m\": 24.0", "\"far_m\": 6.0")).ok());
+    // Ranges of the schema, one per sub-block; a missing key; an unknown type.
+    CHECK_FALSE(load(swapped("\"pause_s\": 3.0", "\"pause_s\": 11.0")).ok());
+    CHECK_FALSE(load(swapped("\"fresh_s\": 10.0, \"pause_s\"", "\"fresh_s\": 0.0, \"pause_s\"")).ok());
+    CHECK_FALSE(load(swapped("\"min_men\": 4", "\"min_men\": 1")).ok());
+    CHECK_FALSE(load(swapped("\"wounded_share\": 0.75", "\"wounded_share\": 1.5")).ok());
+    CHECK_FALSE(load(swapped("\"drag_radius_cells\": 8", "\"drag_radius_cells\": 9")).ok());
+    CHECK_FALSE(load(swapped("\"min_fighters\": 2", "\"min_fighters\": 0")).ok());
+    CHECK_FALSE(load(swapped("\"react\": {\"fresh_s\": 10.0, \"pause_s\": 3.0},", "")).ok());
+    CHECK_FALSE(load(swapped("\"pause_s\": 3.0", "\"pause_s\": \"3\"")).ok());
+    // No block at all: loads, and every drill is off.
+    const std::size_t at = good.find("  \"drills\": {");
+    const std::size_t end = good.find("  \"destruction\": {");
+    REQUIRE(at != std::string::npos);
+    REQUIRE(end > at);
+    const DataLoadResult none = load(good.substr(0, at) + good.substr(end));
+    INFO((none.errors.empty() ? std::string() : none.errors[0]));
+    REQUIRE(none.ok());
+    CHECK_FALSE(none.tables.combat->drills.enabled);
+}
+
+TEST_CASE("drills: T-DRL-1 a man on the move shot at after quiet goes to ground for 3 s") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    World w = drWorld(g, d, 200);
+    w.stepN(198); // tick() is 200 now: the next step is tick 200
+    REQUIRE(w.tick() == 200);
+    CHECK(w.squads()[0].lastShotAt == kNeverTick);
+    CHECK(length(w.soldierPosition(0) - Vec2{83, 113}) < Scalar(1.5));
+    CHECK(reacts(w) == 1);
+    const CombatEvent* ev = nullptr;
+    for (const CombatEvent& e : w.events())
+        if (e.type == CombatEventType::ContactReact) ev = &e;
+    REQUIRE(ev);
+    CHECK(ev->squad == 0);
+    CHECK(length(ev->at - kDrShooter) < Scalar(0.01));
+    CHECK(w.squads()[0].reactUntil == 260);
+    CHECK(w.squadReacting(0));
+    CHECK(w.squads()[0].lastShotAt == 200);
+    REQUIRE(w.squadContact(0));
+    CHECK(w.squadContact(0)->tick == 200);
+    CHECK(length(w.squadContact(0)->point - kDrShooter) < Scalar(0.01));
+    // He dives to the rank-2 cell (41, 58) and stays a moving squad.
+    CHECK(coverCellIs(w, 0, {41, 58}));
+    CHECK(w.squads()[0].moving);
+    CHECK_FALSE(w.squadTakingCover(0));
+    // The pause: he walks only to the cover cell (no more than 10 m from where he stood), then stands.
+    const Vec2 from = w.soldierPosition(0);
+    while (w.tick() < 259) {
+        CHECK(reacts(w) == 0);
+        CHECK(w.squadReacting(0));
+        CHECK(w.squads()[0].moving);
+    }
+    CHECK(length(w.soldierPosition(0) - from) <= Scalar(10));
+    CHECK(length(w.soldierPosition(0) - Vec2{83, 117}) < Scalar(0.25));
+    w.step(); // tick 259 -> 260 runs the step of tick 259; the release is on tick 260
+    CHECK(w.squadReacting(0) == (w.tick() < 260));
+    w.step(); // tick 260: cover cells released, goals given again
+    CHECK_FALSE(w.squadReacting(0));
+    CHECK_FALSE(w.soldierCoverCell(0).has_value());
+    const Vec2 at260 = w.soldierPosition(0);
+    w.stepN(60);
+    CHECK(w.soldierPosition(0).x > at260.x + Scalar(5)); // walking on east
+    CHECK(w.squads()[0].moving);
+    CHECK(w.squads()[0].destination == Vec2{181, 113});
+    SUBCASE("isolation: pause_s 0 leaves him on his row, no event") {
+        const DataTables off = drTables(Scalar(0));
+        World o = drWorld(g, off, 200);
+        o.stepN(198);
+        int n = 0;
+        for (int t = 0; t < 120; ++t) {
+            n += reacts(o);
+            CHECK(std::abs(o.soldierPosition(0).y - Scalar(113)) < Scalar(0.25));
+        }
+        CHECK(n == 0);
+        CHECK(o.squads()[0].reactUntil == 0);
+        CHECK_FALSE(o.squadContact(0).has_value());
+    }
+}
+
+TEST_CASE("drills: T-DRL-2 a second shot is a new contact only after fresh_s of quiet") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    const auto count = [&](Tick resumeAt) {
+        World w = drWorld(g, d, 200);
+        w.submit(setFire(1, FireMode::HoldFire, 300));
+        w.submit(setFire(1, FireMode::FireAtWill, resumeAt));
+        int n = 0;
+        while (w.tick() < 700)
+            n += reacts(w);
+        return n;
+    };
+    CHECK(count(450) == 1); // <= 151 ticks after his last shot at him: not a contact
+    CHECK(count(520) == 2); // >= 221 ticks: a new one
+}
+
+TEST_CASE("drills: T-DRL-3 who does not react") {
+    const GameplayGrid g = testGrid();
+    const auto total = [&](World& w) {
+        int n = 0;
+        while (w.tick() < 330)
+            n += reacts(w);
+        return n;
+    };
+    const DataTables d = drTables();
+    SUBCASE("sanity: the plain set-up reacts") {
+        World w = drWorld(g, d, 200);
+        CHECK(total(w) == 1);
+    }
+    SUBCASE("(a) a fast pace is a rush the player chose") {
+        World w = drWorld(g, d, 200, MovePace::Fast);
+        CHECK(total(w) == 0);
+        CHECK(w.squads()[0].reactUntil == 0);
+        CHECK(w.squads()[0].lastShotAt != kNeverTick); // he was shot at all the same
+    }
+    SUBCASE("(b) a broken squad falling back") {
+        World w = drWorld(g, d, 200);
+        w.stepN(150);
+        int n = 0;
+        while (w.tick() < 330) {
+            WorldTestAccess::setSuppression(w, 0, Scalar(200), SuppressionState::Pinned, w.tick(),
+                                            kDrShooter);
+            n += reacts(w);
+        }
+        CHECK(w.squads()[0].broken);
+        CHECK(n == 0);
+    }
+    SUBCASE("(c) a halted squad takes cover by the halted rule, no event") {
+        World w = drWorld(g, d, 200);
+        w.submit(stop(0, 150));
+        CHECK(total(w) == 0);
+        CHECK_FALSE(w.squads()[0].moving);
+        CHECK(w.squads()[0].reactUntil == 0);
+    }
+    SUBCASE("(d) under_fire_radius_cells 0 turns it off") {
+        const DataTables off = drTables(Scalar(3), 0);
+        World w = drWorld(g, off, 200);
+        CHECK(total(w) == 0);
+    }
+    SUBCASE("(e) a tank squad is never shot at in the drill's sense") {
+        const DataTables& real = realData();
+        const std::optional<std::uint32_t> mbt = real.unitIndex("adc_mbt");
+        const std::optional<std::uint32_t> rifle = real.unitIndex("edp_rifle_squad");
+        REQUIRE(mbt);
+        REQUIRE(rifle);
+        GameplayGrid open = testGrid();
+        World w({.seed = 836, .data = &real, .grid = &open});
+        w.submit(spawnAt(0, kDrMan, *mbt));
+        w.submit(spawnAt(1, kDrShooter, *rifle));
+        w.stepN(2);
+        w.submit(move(0, {181, 113}, 2));
+        int n = 0;
+        while (w.tick() < 400)
+            n += reacts(w);
+        CHECK(n == 0);
+        CHECK(w.squads()[0].lastShotAt == kNeverTick);
+    }
+}
+
+TEST_CASE("drills: a new order, a stop or arrival ends a reaction (#836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    SUBCASE("a new Move on the ground: the pause ends, he walks to the new place") {
+        World w = drWorld(g, d, 200);
+        w.stepN(199);
+        REQUIRE(w.squadReacting(0));
+        w.submit(move(0, {21, 113}, w.tick()));
+        w.step();
+        CHECK_FALSE(w.squadReacting(0));
+        CHECK(w.squads()[0].destination == Vec2{21, 113});
+        const Scalar x0 = w.soldierPosition(0).x;
+        w.stepN(40);
+        CHECK(w.soldierPosition(0).x < x0 - Scalar(3)); // heading west at once, not held to tick 260
+    }
+    SUBCASE("a Stop on the ground: the pause is over, the squad is halted (the halted rule runs)") {
+        World w = drWorld(g, d, 200);
+        w.stepN(199);
+        REQUIRE(w.squadReacting(0));
+        w.submit(stop(0, w.tick()));
+        w.step();
+        CHECK_FALSE(w.squadReacting(0));
+        CHECK_FALSE(w.squads()[0].moving);
+    }
+    SUBCASE("the contact mark stays after the pause and a later contact overwrites it") {
+        World w = drWorld(g, d, 200);
+        w.submit(setFire(1, FireMode::HoldFire, 300));
+        w.submit(setFire(1, FireMode::FireAtWill, 520));
+        while (w.tick() < 400)
+            w.step();
+        REQUIRE(w.squadContact(0));
+        CHECK(w.squadContact(0)->tick == 200);
+        CHECK_FALSE(w.squadReacting(0));
+        while (w.tick() < 560)
+            w.step();
+        CHECK(w.squadContact(0)->tick == 520);
+    }
+}
+
+TEST_CASE("drills: a man diving to cover in a moving squad ignores his speed_mult (scramble, #836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    World w = drWorld(g, d, 200);
+    w.stepN(198);
+    REQUIRE(reacts(w) == 1);
+    REQUIRE(w.soldierCoverCell(0).has_value());
+    // Pinned (speed_mult 0.2): his step to the cover cell is still walk_mps x 0.05 = 0.11 m. Without the
+    // scramble it would be 0.022 m, as for any man of a moving squad.
+    WorldTestAccess::setSuppression(w, 0, Scalar(70), SuppressionState::Pinned, w.tick(), kDrShooter);
+    const Vec2 before = w.soldierPosition(0);
+    w.step();
+    CHECK(length(w.soldierPosition(0) - before) == doctest::Approx(0.11).epsilon(0.02));
+}
+
+TEST_CASE("drills: a near miss with points marks a squad shot at, a squad out of range is not (#836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    World w({.seed = 836, .data = &d, .grid = &g});
+    // Squad 1 is the nearest man to the shooter, so the shot targets him; squad 0 stands 3 m from him
+    // (inside near_miss_radius_m 6), squad 2 is 33 m from him (outside it) and farther from the shooter.
+    const Vec2 target = kDrMan + Vec2{3, 0}, beside = kDrMan, far = kDrMan - Vec2{30, 0};
+    w.submit(spawnAt(0, beside, UfDummy));
+    w.submit(spawnAt(0, target, UfDummy));
+    w.submit(spawnAt(0, far, UfDummy));
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(3, FireMode::HoldFire, 0));
+    w.stepN(2);
+    pin(w, 0, beside);
+    pin(w, 1, target);
+    pin(w, 2, far);
+    pin(w, 3, kDrShooter);
+    w.submit(setFire(3, FireMode::FireAtWill, 50));
+    w.stepN(100);
+    REQUIRE(w.squads()[1].lastShotAt != kNeverTick); // targeted
+    CHECK(w.squads()[0].lastShotAt != kNeverTick);   // a near miss with points
+    CHECK(w.squads()[2].lastShotAt == kNeverTick);
+}
+
+TEST_CASE("drills: a squad on its last leg does not arrive during the pause (#836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    // One waypoint, 24 m ahead: contact on tick 100 finds him on his last leg with every goal held at his
+    // feet, which would count as "everyone at goal" and end the move short of its destination.
+    World w({.seed = 836, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kDrMan, UfDummy));
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    pin(w, 0, kDrMan);
+    pin(w, 1, kDrShooter);
+    w.submit(move(0, {85, 113}, 2));
+    w.submit(setFire(1, FireMode::FireAtWill, 100));
+    while (w.tick() < 101)
+        w.step();
+    REQUIRE(w.squadReacting(0));
+    while (w.tick() < 159) {
+        w.step();
+        CHECK(w.squads()[0].moving);
+    }
+    // He arrives after the pause, at the destination (he then takes cover where he halts, as any halted man).
+    Tick guard = 0;
+    while (w.squads()[0].moving && guard++ < 600)
+        w.step();
+    REQUIRE_FALSE(w.squads()[0].moving);
+    CHECK(length(w.soldierPosition(0) - Vec2{85, 113}) < Scalar(1.5));
+}
+
+TEST_CASE("drills: the leader falling during the pause ends it, and the squad goes on (#836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    World w({.seed = 836, .data = &d, .grid = &g});
+    w.submit(spawnGeneric(kDrMan, 2, 0)); // a two-man squad: soldier 0 leads, soldier 1 follows
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    pin(w, 0, kDrMan);
+    pin(w, 1, kDrMan - Vec2{0, 2});
+    pin(w, 2, kDrShooter);
+    w.submit(move(0, {181, 113}, 2));
+    w.submit(setFire(1, FireMode::FireAtWill, 200));
+    while (w.tick() < 201)
+        w.step();
+    REQUIRE(w.squadReacting(0));
+    // The new leader's path is re-planned by the formation step (orderMove), which ends the pause.
+    WorldTestAccess::kill(w, 0);
+    w.stepN(3);
+    CHECK_FALSE(w.squadReacting(0));
+    CHECK(w.squads()[0].moving);
+    CHECK(w.squads()[0].leader == 1);
+    // He is the leader now and has a goal east of him again (the pause would have held it at his feet until
+    // tick 260).
+    w.stepN(30);
+    CHECK(w.tick() < 260);
+    CHECK(w.soldierGoal(1).x > w.soldierPosition(1).x);
+    CHECK(w.squadPath(0).size() > 0); // walking his re-planned path
+}
+
+TEST_CASE("drills: T-DRL-13 (react) the reaction is deterministic, replays and snapshots") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    const auto run = [&](Tick ticks) {
+        World w = drWorld(g, d, 200, MovePace::Normal, false);
+        while (w.tick() < ticks) // drWorld has stepped two already
+            w.step();
+        return w;
+    };
+    const World a = run(400), b = run(400);
+    CHECK(a.stateHash() == b.stateHash());
+    CHECK(a.squadContact(0).has_value());
+    const World r = World::fromReplay(a.replay(), 400, {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == a.stateHash());
+    // A snapshot taken mid-reaction loads back to the same hash and goes on alike.
+    World mid = run(230);
+    REQUIRE(mid.squadReacting(0));
+    const auto blob = mid.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == mid.stateHash());
+    CHECK(loaded->squads()[0].reactUntil == mid.squads()[0].reactUntil);
+    CHECK(loaded->squads()[0].lastShotAt == mid.squads()[0].lastShotAt);
+    CHECK(loaded->squadContact(0)->tick == mid.squadContact(0)->tick);
+    mid.stepN(200);
+    loaded->stepN(200);
+    CHECK(loaded->stateHash() == mid.stateHash());
+    // The drill state is in the hash: another reaction length gives another hash.
+    const DataTables longer = drTables(Scalar(4));
+    World c = drWorld(g, longer, 200);
+    c.stepN(400);
+    CHECK(c.stateHash() != a.stateHash());
+}
+
+// ---- #838 (drills.md 5, 11): smoke on the move. T-DRL-8, T-DRL-9. A nine-man player-0 squad (hp 1,000,000,
+// two grenades from its class) walks east along row 56 on an open grid, `SetScreen` on, hold fire; a gunner
+// 100 m north fires at will from `fireAt`.
+// ----
+
+namespace {
+
+GameplayGrid openScreenGrid(const std::function<void(GameplayGrid&)>& extra = {}) {
+    return testGrid(Feature::Wall, TerrainClass::Open, 1, 0, extra); // wallLo > wallHi: no wall at all
+}
+
+Command setScreen(std::uint32_t squad, bool on, Tick tick, PlayerId p = 0) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::SetScreen;
+    c.squad = squad;
+    c.on = on;
+    return c;
+}
+
+// The squad is squad 0 (leader soldier 0), the gunner squad 1 (soldier 9). Leader and gunner are placed on
+// tick 2, as drWorld does; the Move and SetScreen go in on tick 2.
+World scWorld(const GameplayGrid& g, const DataTables& d, Tick fireAt, bool screen = true,
+              Vec2 dest = Vec2{181, 113}, bool pinned = true) {
+    World w({.seed = 838, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kDrMan, UfNine));
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    if (pinned) { // a pin is not a command: a replay does not know it
+        pin(w, 0, kDrMan);
+        pin(w, 9, kDrShooter);
+    }
+    w.submit(move(0, dest, 2));
+    if (screen) w.submit(setScreen(0, true, 2));
+    w.submit(setFire(1, FireMode::FireAtWill, fireAt));
+    return w;
+}
+
+// Steps to `end` and collects every SmokeLaunched with `drill` set, with the tick it came on and the
+// leader's position just before that tick's step (the drill runs before movement).
+struct Throw {
+    Tick tick;
+    CombatEvent ev;
+    Vec2 leader;
+};
+std::vector<Throw> screenThrows(World& w, Tick end) {
+    std::vector<Throw> out;
+    while (w.tick() < end) {
+        const Tick t = w.tick();
+        const Vec2 lead = w.soldierPosition(0);
+        w.step();
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::SmokeLaunched && e.drill) out.push_back({t, e, lead});
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("drills: T-DRL-8 a squad with the option on screens the open ground ahead of it") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 200);
+    const auto throws = screenThrows(w, 202);
+    REQUIRE(throws.size() == 1);
+    const Throw& th = throws[0];
+    CHECK(th.tick == 200);
+    CHECK(th.ev.squad == 0);
+    CHECK(th.ev.drill);
+    CHECK(th.ev.smokeSource == SmokeSource::Grenade);
+    // P = A + normalise(Q - A) * 10, with A twelve metres ahead of the leader along the (east-running) path.
+    const Vec2 a = th.leader + Vec2{12, 0};
+    const Vec2 dir = kDrShooter - a;
+    const Vec2 expect = a + dir * (Scalar(10) / length(dir));
+    CHECK(length(th.ev.at - expect) < Scalar(0.01));
+    CHECK(w.squads()[0].smokeCharges == 1);
+    CHECK(w.squads()[0].smokeReadyTick == 400);
+    CHECK(w.squads()[0].screenMoves);
+    // The same tick is also a new contact (3): the squad goes to ground and the smoke is on its way.
+    CHECK(w.squadReacting(0));
+    SUBCASE("isolation: option off, no throw") {
+        World o = scWorld(g, d, 200, false);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE(
+        "isolation: not shot at and the leader stands in the open, no throw although the gunner is seen") {
+        World o = scWorld(g, d, 100000);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].lastShotAt == kNeverTick);
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: less than far_m of route left, no point B") {
+        World o =
+            scWorld(g, d, 200, true, Vec2{100, 113}); // the leader, at x ~ 83 on tick 200, has 17 m left
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: cover at A, no throw (the stretch is not open)") {
+        // A = (95, 113) on tick 200, cell (47, 56): a wall just north of it gives the cell cover against Q.
+        const GameplayGrid walled = openScreenGrid([](GameplayGrid& grid) {
+            for (std::uint32_t x = 45; x <= 49; ++x)
+                grid.setFeature(x, 57, Feature::Wall);
+        });
+        World o = scWorld(walled, d, 200);
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: cover at B, no throw (both points must be open)") {
+        // B = (107, 113) on tick 200, cell (53, 56); A's cell (47, 56) is five cells from the wall.
+        const GameplayGrid walled = openScreenGrid([](GameplayGrid& grid) {
+            for (std::uint32_t x = 52; x <= 56; ++x)
+                grid.setFeature(x, 57, Feature::Wall);
+        });
+        World o = scWorld(walled, d, 200);
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: a squad that has stopped is not on the move, no throw") {
+        World o = scWorld(g, d, 200);
+        o.stepN(98);
+        o.submit(stop(0, o.tick())); // tick 100: halted, still with its destination and a long way to go
+        o.step();
+        REQUIRE_FALSE(o.squads()[0].moving);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: the enemy stands on the route ahead, no direction to screen and no throw") {
+        World o = scWorld(g, d, 200);
+        o.stepN(197);
+        REQUIRE(o.tick() == 199);
+        pin(o, 0, Vec2{83, 113});
+        pin(o, 9, Vec2{95, 113}); // 12 m ahead of the leader: Q is within 0.5 m of A on tick 200
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].lastShotAt ==
+              200); // shot at, and the point B is open: only the direction is missing
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: a hand-made order of the same squad is not a drill throw") {
+        World o = scWorld(g, d, 100000, false);
+        o.stepN(10);
+        Command s;
+        s.tick = o.tick();
+        s.type = CommandType::Smoke;
+        s.squad = 0;
+        s.target = Vec2{75, 123};
+        o.submit(s);
+        o.step();
+        bool seen = false;
+        for (const CombatEvent& e : o.events())
+            if (e.type == CombatEventType::SmokeLaunched) {
+                seen = true;
+                CHECK_FALSE(e.drill);
+            }
+        CHECK(seen);
+    }
+}
+
+TEST_CASE("drills: T-DRL-8 a squad still hidden behind a wall screens its crossing without being shot at") {
+    // A wall just north of the leader, between him and the gunner: his cell ranks >= 1 against Q (rule 5,
+    // first alternative), the stretch of the route ahead of him is open. The gunner never fires.
+    const GameplayGrid g = openScreenGrid([](GameplayGrid& grid) {
+        for (std::uint32_t x = 28; x <= 32; ++x)
+            grid.setFeature(x, 57, Feature::Wall);
+    });
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 100000);
+    const auto throws = screenThrows(w, 400);
+    REQUIRE_FALSE(throws.empty());
+    CHECK(w.squads()[0].lastShotAt == kNeverTick);
+    CHECK(throws[0].ev.drill);
+    CHECK(w.squads()[0].smokeCharges == 1);
+}
+
+TEST_CASE("drills: T-DRL-9 no second screen while smoke stands on the stretch, one when it is open again") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    // Control: the squad on its own. Its second grenade goes the tick its first one is off cooldown.
+    World c = scWorld(g, d, 200);
+    const auto control = screenThrows(c, 1200);
+    REQUIRE(control.size() == 2);
+    CHECK(control[0].tick == 200);
+    CHECK(control[1].tick == 400);
+    CHECK(c.squads()[0].smokeCharges == 0);
+    // The stretch is open on a tick when sight from the gunner's cell to the cells 12 m and 24 m ahead of the
+    // leader (the path runs straight east; `lead` is where he stood before the tick's step) is clear of smoke
+    // and walls (the grid has none). Read after the tick's step: the layer then is that tick's.
+    const auto cellOfPoint = [](Vec2 p) { return CellXY{std::int32_t(p.x / 2), std::int32_t(p.y / 2)}; };
+    const auto stretchOpen = [&](const World& w, Vec2 lead) {
+        return WorldTestAccess::sight(w, cellOfPoint(kDrShooter), cellOfPoint(lead + Vec2{12, 0})) <
+                   Scalar(1) &&
+               WorldTestAccess::sight(w, cellOfPoint(kDrShooter), cellOfPoint(lead + Vec2{24, 0})) <
+                   Scalar(1);
+    };
+    // A second squad's grenade, ordered on tick 360 (it starts 20 ticks later and is 1 cell in radius on tick
+    // 400), lands 10 m from the A of the control's second throw toward the gunner, where the squad's own
+    // would: on the line from the gunner to A, so it blocks it.
+    World w = scWorld(g, d, 200);
+    w.submit(spawnAt(0, Vec2{100, 110}, UfDummy, 3)); // squad 2: one man, two grenades, in range of P
+    REQUIRE(screenThrows(w, 360).size() == 1);
+    const Vec2 a400 = control[1].leader + Vec2{12, 0};
+    Command s;
+    s.tick = 360;
+    s.type = CommandType::Smoke;
+    s.squad = 2;
+    s.target = a400 + (kDrShooter - a400) * (Scalar(10) / length(kDrShooter - a400));
+    w.submit(s);
+    const auto blocked = screenThrows(w, 400);
+    CHECK(blocked.empty());
+    REQUIRE(w.tick() == 400);
+    const Vec2 lead400 = w.soldierPosition(0);
+    const auto on400 = screenThrows(w, 401);
+    CHECK(w.squads()[2].smokeCharges == 1); // the other squad's grenade is the cloud on the stretch
+    CHECK(on400.empty());                   // the first tick off cooldown: smoke stands on A
+    CHECK_FALSE(stretchOpen(w, lead400));
+    // From tick 400 on, no tick with smoke on the stretch throws, and the first tick without any does.
+    Tick openAt = kNeverTick, threwAt = kNeverTick;
+    while (w.tick() < 1500 && threwAt == kNeverTick) {
+        const Tick now = w.tick();
+        const Vec2 lead = w.soldierPosition(0);
+        const auto t = screenThrows(w, now + 1);
+        if (openAt == kNeverTick && stretchOpen(w, lead)) openAt = now;
+        if (!t.empty()) threwAt = t[0].tick;
+    }
+    REQUIRE(openAt != kNeverTick);
+    CHECK(openAt > 400);
+    CHECK(threwAt == openAt);
+    CHECK(w.squads()[0].smokeCharges == 0);
+}
+
+TEST_CASE("drills: SetScreen is stored for any own squad, hashed, saved and replayed (#838)") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 100000, false, Vec2{181, 113}, false);
+    CHECK_FALSE(w.squadScreenMoves(0));
+    const std::uint64_t before = w.stateHash();
+    w.submit(setScreen(0, true, w.tick(), 1)); // another player's squad: ignored
+    w.step();
+    CHECK_FALSE(w.squadScreenMoves(0));
+    w.submit(setScreen(0, true, w.tick()));
+    w.submit(setScreen(7, true, w.tick())); // no such squad: ignored
+    w.step();
+    CHECK(w.squadScreenMoves(0));
+    CHECK(w.stateHash() != before);
+    World same = scWorld(g, d, 100000, false);
+    same.step(); // same tick count, option off
+    same.step();
+    CHECK(w.stateHash() != same.stateHash());
+    // Stored while broken (orders.md 6.2 rule B): a broken squad's option still changes.
+    World b = scWorld(g, d, 100000, false);
+    b.stepN(5);
+    for (const auto m : b.squads()[0].members)
+        WorldTestAccess::setSuppression(b, m, 85, SuppressionState::Pinned, b.tick(), kDrShooter);
+    b.step();
+    REQUIRE(b.squads()[0].broken);
+    b.submit(setScreen(0, true, b.tick()));
+    b.step();
+    CHECK(b.squadScreenMoves(0));
+    // Snapshot and replay.
+    const auto blob = w.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->squadScreenMoves(0));
+    CHECK(loaded->stateHash() == w.stateHash());
+    const World r = World::fromReplay(w.replay(), w.tick(), {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == w.stateHash());
+    CHECK(r.squadScreenMoves(0));
+    // A blob whose drill ticks cannot be true is refused (a reaction cannot run past 10 s from now).
+    const auto loads = [&](const std::function<void(Squad&)>& edit) {
+        World bad = scWorld(g, d, 100000, false, Vec2{181, 113}, false);
+        bad.stepN(5);
+        edit(WorldTestAccess::squad(bad, 0));
+        return World::loadSnapshot(bad.saveSnapshot(), {.data = &d, .grid = &g}).has_value();
+    };
+    CHECK(loads([](Squad&) {}));
+    CHECK_FALSE(loads([](Squad& s) { s.reactUntil = 100000; }));
+    CHECK_FALSE(loads([](Squad& s) { s.contactTick = 100000; }));
+    CHECK_FALSE(loads([](Squad& s) { s.lastShotAt = 100000; }));
+}
+
+// ---- #839 (drills.md 6, 11): casualties. A suppressible man who dies on open ground is wounded with
+// wounded_share (one draw each), crawls to cover, and a comrade drags him to cover when the squad has had
+// 5 s of quiet. T-DRL-10..12 and T-DRL-13 (drag part). Generic soldiers (hp 1, unarmed) unless stated.
+// ----
+
+namespace {
+
+// Units for the casualty tests: a rifleman with the test rifle (hp 1: one hit kills), a four-man squad of
+// riflemen with hp 1,000,000 (the armed drag variant), and the dummy a shooter shoots at for ever.
+const char* kCasUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "gunner,a,Gunner,infantry,rifle,1,1,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "four,a,Four,infantry,rifle,4,1000000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n";
+enum : std::uint32_t { CasGunner, CasFour, CasDummy };
+
+DataTables casTables(const std::function<void(DrillRules&)>& tweak = {}) {
+    DataLoadResult out;
+    parseTestFormations(out);
+    parseWeaponsCsv(kUfWeapons, "w", out);
+    parseUnitsCsv(kCasUnits, "u", out);
+    parseTestMobility(out);
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    parseCombatRulesJson(ss.str(), "combat_rules.json", out);
+    REQUIRE(out.ok());
+    if (tweak) tweak(out.tables.combat->drills);
+    return out.tables;
+}
+
+// T-DRL-12's set-up: a halted 4-man generic squad (index order: leader, A, B, W), an enemy soldier at
+// (101, 11) spotted from the start so Q is due south of everything, W wounded by "a shot from there".
+struct DragRun {
+    World w;
+    explicit DragRun(const GameplayGrid& g, const DataTables& d) : w({.seed = 839, .data = &d, .grid = &g}) {
+        w.submit(spawnGeneric({101, 141}, 4));
+        w.submit(spawnGeneric({101, 11}, 1, 1));
+        w.step();
+        const Vec2 at[4] = {{101, 141}, {105, 141}, {97, 141}, {101, 133}};
+        for (std::uint32_t i = 0; i < 4; ++i)
+            pin(w, i, at[i]);
+        pin(w, 4, {101, 11});
+        WorldTestAccess::setSuppression(w, 3, 0, SuppressionState::None, kNeverTick, Vec2{101, 11});
+        WorldTestAccess::wound(w, 3);
+        WorldTestAccess::setLastShotAt(w, 0, 0); // shot at on tick 0, as the design has it
+    }
+};
+
+int countEvents(const World& w, CombatEventType t) {
+    int n = 0;
+    for (const CombatEvent& e : w.events())
+        n += e.type == t;
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("casualty: T-DRL-12 a quiet halted squad drags its wounded man to the nearest rank-2 cell") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    DragRun r(g, d);
+    World& w = r.w;
+    REQUIRE(w.soldierWounded(3));
+    CHECK_FALSE(w.soldierAlive(3));
+    CHECK(length(w.soldierPosition(3) - Vec2{101, 133}) < Scalar(0.01)); // rank 0 everywhere near: no crawl
+    Tick started = kNeverTick, ended = kNeverTick;
+    while (w.tick() < 600 && ended == kNeverTick) {
+        w.step();
+        for (const CombatEvent& e : w.events()) {
+            if (e.type == CombatEventType::DragStarted) {
+                started = w.tick() - 1;
+                CHECK(e.shooter == 1); // (105, 141): ties with (97, 141) on distance, the lower index
+                CHECK(e.target == 3);
+                CHECK(w.soldierDragging(1) == 3);
+                CHECK(w.soldierDraggedBy(3) == 1);
+            }
+            if (e.type == CombatEventType::DragEnded) ended = w.tick() - 1;
+        }
+    }
+    CHECK(started == 100); // drag_quiet_s 5 s after the last shot at tick 1
+    REQUIRE(ended != kNeverTick);
+    CHECK(ended > started + 200);
+    CHECK(ended < started + 280); // 8.9 m at 0.11, then 7.75 m at 0.05
+    CHECK(w.soldierDragging(1) == kNoSoldier);
+    CHECK(w.soldierDraggedBy(3) == kNoSoldier);
+    CHECK(length(w.soldierPosition(3) - Vec2{101, 125}) < Scalar(0.25));
+    CHECK(coverCellIs(w, 1, {50, 62}));
+    CHECK(w.soldierAlive(1));
+    SUBCASE("isolation: min_fighters 3 leaves nobody to send") {
+        const DataTables d3 = casTables([](DrillRules& x) { x.casMinFighters = 3; });
+        DragRun r3(g, d3);
+        r3.w.stepN(400);
+        CHECK(r3.w.soldierDragging(1) == kNoSoldier);
+        CHECK(length(r3.w.soldierPosition(3) - Vec2{101, 133}) < Scalar(0.01));
+    }
+    SUBCASE("isolation: shot at inside the quiet time, no drag until 5 s after the last") {
+        DragRun r2(g, d);
+        r2.w.stepN(90);
+        WorldTestAccess::setLastShotAt(r2.w, 0, r2.w.tick()); // tick 91: quiet again from tick 191
+        r2.w.stepN(80);                                       // tick 171
+        CHECK(r2.w.soldierDragging(1) == kNoSoldier);
+        r2.w.stepN(40);
+        CHECK(r2.w.soldierDragging(1) == 3);
+    }
+}
+
+TEST_CASE("casualty: T-DRL-12 a drag goes on when the squad is shot at, and a Move order drops it") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    {
+        DragRun r(g, d);
+        r.w.stepN(150);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        WorldTestAccess::setLastShotAt(r.w, 0, r.w.tick()); // fire during the drag: not a reason to drop it
+        r.w.stepN(40);
+        CHECK(r.w.soldierDragging(1) == 3);
+    }
+    DragRun r(g, d);
+    r.w.stepN(200); // the dragger has the man and is part-way to the cell
+    REQUIRE(r.w.soldierDragging(1) == 3);
+    const Vec2 carried = r.w.soldierPosition(3);
+    CHECK(length(carried - r.w.soldierPosition(1)) < Scalar(0.01)); // his position follows the dragger's
+    r.w.submit(move(0, {101, 160}, r.w.tick()));
+    r.w.step();
+    int ended = 0;
+    for (const CombatEvent& e : r.w.events())
+        if (e.type == CombatEventType::DragEnded) {
+            ++ended;
+            CHECK(e.survived == 0); // dropped, not finished
+            CHECK(e.shooter == 1);
+            CHECK(e.target == 3);
+        }
+    CHECK(ended == 1);
+    CHECK(r.w.soldierDragging(1) == kNoSoldier);
+    CHECK(r.w.soldierDraggedBy(3) == kNoSoldier);
+    CHECK_FALSE(r.w.soldierCoverCell(1).has_value());    // no cover cell: he did not get there
+    CHECK(r.w.soldierGoal(3) == r.w.soldierPosition(3)); // and he does not crawl on to the safe cell
+    const Vec2 dropped = r.w.soldierPosition(3);
+    r.w.stepN(100);
+    CHECK(length(r.w.soldierPosition(3) - dropped) < Scalar(0.01)); // he stays where he was dropped
+}
+
+TEST_CASE("casualty: T-DRL-12 an armed dragger fires nothing while he drags") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    World w({.seed = 839, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, {101, 141}, CasFour));
+    w.submit(spawnAt(1, {101, 11}, CasDummy, 1));
+    w.step();
+    const Vec2 at[4] = {{101, 141}, {105, 141}, {97, 141}, {101, 133}};
+    for (std::uint32_t i = 0; i < 4; ++i)
+        pin(w, i, at[i]);
+    pin(w, 4, {101, 11});
+    WorldTestAccess::setSuppression(w, 3, 0, SuppressionState::None, kNeverTick, Vec2{101, 11});
+    WorldTestAccess::wound(w, 3);
+    WorldTestAccess::setLastShotAt(w, 0, 0);
+    bool dragging = false;
+    int firedOther = 0, firedDragger = 0;
+    for (Tick t = 0; t < 500; ++t) {
+        w.step();
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::Shot) (e.shooter == 1 && dragging ? firedDragger : firedOther)++;
+        dragging = w.soldierDragging(1) == 3;
+    }
+    CHECK(firedOther > 0); // the rest of the squad shoots the whole time
+    CHECK(firedDragger == 0);
+}
+
+TEST_CASE("casualty: nobody drags a wounded man who is already in cover or still crawling to it") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    SUBCASE("he fell on a rank-2 cell: not exposed") {
+        DragRun r(g, d);
+        r.w.step();
+        // Put him on the safe cell and re-wound there: nothing to do for him.
+        WorldTestAccess::place(r.w, 3, {101, 125});
+        r.w.stepN(300);
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+        CHECK(countEvents(r.w, CombatEventType::DragStarted) == 0);
+    }
+    SUBCASE("he is crawling (a rank-2 cell within 3 cells): the squad waits for the crawl") {
+        const DataTables d1 = casTables();
+        World w({.seed = 839, .data = &d1, .grid = &g});
+        w.submit(spawnGeneric({101, 135}, 4));
+        w.submit(spawnGeneric({101, 11}, 1, 1));
+        w.step();
+        const Vec2 at[4] = {{101, 135}, {105, 135}, {97, 135}, {101, 129}};
+        for (std::uint32_t i = 0; i < 4; ++i)
+            pin(w, i, at[i]);
+        pin(w, 4, {101, 11});
+        WorldTestAccess::setSuppression(w, 3, 0, SuppressionState::None, kNeverTick, Vec2{101, 11});
+        WorldTestAccess::wound(w, 3);
+        WorldTestAccess::setLastShotAt(w, 0, 0);
+        REQUIRE(length(w.soldierGoal(3) - w.soldierPosition(3)) > Scalar(1)); // a cell to crawl to
+        w.stepN(110); // past tick 100, when a drag could start: he is still crawling (0.3 m/s)
+        CHECK(w.soldierDragging(1) == kNoSoldier);
+        CHECK(w.soldierDragging(2) == kNoSoldier);
+    }
+}
+
+TEST_CASE("casualty: who is sent, and when a drag is dropped") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    const auto pinMan = [](World& w, std::uint32_t i) {
+        WorldTestAccess::setSuppression(w, i, Scalar(90), SuppressionState::Pinned, w.tick(), Vec2{101, 11});
+    };
+    const auto starter = [](World& w) {
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::DragStarted) return e.shooter;
+        return kNoSoldier;
+    };
+    SUBCASE("a pinned man is not sent: the next nearest goes") {
+        DragRun r(g, d);
+        r.w.stepN(99);
+        pinMan(r.w, 1);
+        r.w.step(); // the step of tick 100: the man is pinned when the drag is considered
+        CHECK(starter(r.w) == 2);
+    }
+    SUBCASE("a man walking to a cover cell is not sent") {
+        DragRun r(g, d);
+        r.w.stepN(99);
+        WorldTestAccess::setCover(r.w, 1, {50, 80}); // a cover cell far from where he stands
+        r.w.step();
+        CHECK(starter(r.w) == 2);
+    }
+    SUBCASE("drag_reach_m: nobody within reach, nobody sent") {
+        const DataTables dr = casTables([](DrillRules& x) { x.casDragReachM = Scalar(5); });
+        DragRun r(g, dr);
+        r.w.stepN(300);
+        CHECK(countEvents(r.w, CombatEventType::DragStarted) == 0);
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+    }
+    SUBCASE("a squad shot at on the tick itself starts nobody") {
+        DragRun r(g, d);
+        r.w.stepN(99);
+        WorldTestAccess::setShotAtBy(r.w, 0, 4);
+        r.w.step();
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+        CHECK(r.w.squads()[0].lastShotAt == r.w.tick() - 1);
+    }
+    SUBCASE("the dragger is pinned mid-drag: dropped, the man stays") {
+        DragRun r(g, d);
+        r.w.stepN(200);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        pinMan(r.w, 1);
+        r.w.step();
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+        CHECK(countEvents(r.w, CombatEventType::DragEnded) == 1);
+        CHECK(r.w.soldierGoal(3) == r.w.soldierPosition(3)); // he does not crawl on to the safe cell
+        const Vec2 at = r.w.soldierPosition(3);
+        r.w.stepN(60);
+        CHECK(r.w.soldierPosition(3) == at);
+    }
+    SUBCASE("the dragger is blocked: dropped") {
+        DragRun r(g, d);
+        r.w.stepN(200);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        WorldTestAccess::setBlocked(r.w, 1);
+        r.w.step();
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+    }
+    SUBCASE("the dragger dies mid-drag: dropped") {
+        DragRun r(g, d);
+        r.w.stepN(200);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        WorldTestAccess::kill(r.w, 1);
+        r.w.step();
+        CHECK(r.w.soldierDragging(1) == kNoSoldier);
+        CHECK(countEvents(r.w, CombatEventType::DragEnded) == 1);
+    }
+    SUBCASE("the squad is shot at and retakes cover: the dragger's goal is the drag's, not a cover cell") {
+        DragRun base(g, d);
+        Tick baseEnd = kNeverTick;
+        while (base.w.tick() < 600 && baseEnd == kNeverTick) {
+            base.w.step();
+            if (countEvents(base.w, CombatEventType::DragEnded) > 0) baseEnd = base.w.tick();
+        }
+        REQUIRE(baseEnd != kNeverTick);
+        DragRun r(g, d);
+        r.w.stepN(200);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        WorldTestAccess::setSuppression(r.w, 0, Scalar(5), SuppressionState::None, r.w.tick(), Vec2{101, 11});
+        Tick end = kNeverTick;
+        while (r.w.tick() < 600 && end == kNeverTick) {
+            r.w.step();
+            if (r.w.soldierDragging(1) == 3) CHECK_FALSE(r.w.soldierCoverCell(1).has_value()); // not a seeker
+            if (countEvents(r.w, CombatEventType::DragEnded) > 0) end = r.w.tick();
+        }
+        CHECK(end == baseEnd);
+    }
+}
+
+TEST_CASE("casualty: where a wounded man's crawl goes") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    const auto lone = [&](Vec2 at, std::optional<Vec2> threat) {
+        World w({.seed = 839, .data = &d, .grid = &g});
+        w.submit(spawnGeneric(at));
+        w.step();
+        pin(w, 0, at);
+        WorldTestAccess::setSuppression(w, 0, 0, SuppressionState::None, kNeverTick, threat);
+        return w;
+    };
+    SUBCASE("his own lastThreat, not the squad's guess: from the north no cover is near, so he stays") {
+        World w = lone({101, 113}, Vec2{101, 13});
+        WorldTestAccess::wound(w, 0);
+        CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+    SUBCASE("already at rank 2: he stays") {
+        World w = lone({101, 125}, Vec2{101, 11});
+        WorldTestAccess::wound(w, 0);
+        CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+    SUBCASE("a goal left from the walk he fell in is dropped") {
+        World w = lone({101, 113}, Vec2{101, 13});
+        WorldTestAccess::setGoal(w, 0, {101, 60});
+        WorldTestAccess::wound(w, 0);
+        CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+    SUBCASE("a crawl that cannot go on ends where he lies (blocked step)") {
+        const GameplayGrid lake = testGrid(Feature::Wall, TerrainClass::Open, 40, 60, [](GameplayGrid& gg) {
+            for (std::uint32_t x = 40; x <= 60; ++x)
+                gg.setTerrain(x, 70, TerrainClass::Water); // row 70: y 140-142 m
+        });
+        World w({.seed = 839, .data = &d, .grid = &lake});
+        w.submit(spawnGeneric({101, 139}));
+        w.step();
+        pin(w, 0, {101, 139});
+        WorldTestAccess::wound(w, 0);
+        WorldTestAccess::setGoal(w, 0, {101, 160}); // across the water
+        w.stepN(600);
+        CHECK(w.soldierPosition(0).y < Scalar(140));
+        CHECK(w.soldierGoal(0) == w.soldierPosition(0));
+    }
+}
+
+TEST_CASE("casualty: T-DRL-11 a wounded man crawls to the nearest rank-2 cell at crawl_mps") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    World w({.seed = 839, .data = &d, .grid = &g});
+    w.submit(spawnGeneric({101, 113}));
+    w.step();
+    pin(w, 0, {101, 113});
+    WorldTestAccess::setSuppression(w, 0, 0, SuppressionState::None, kNeverTick, Vec2{101, 213});
+    WorldTestAccess::wound(w, 0);
+    CHECK(length(w.soldierGoal(0) - Vec2{101, 117}) < Scalar(0.01));
+    w.stepN(240);
+    CHECK(length(w.soldierPosition(0) - Vec2{101, 117}) > Scalar(0.25));
+    w.stepN(20);
+    CHECK(length(w.soldierPosition(0) - Vec2{101, 117}) < Scalar(0.25)); // 3.75 m at 0.015 m a tick
+    const Vec2 there = w.soldierPosition(0);
+    w.stepN(100);
+    CHECK(w.soldierPosition(0) == there);
+    SUBCASE("isolation: crawl_radius_cells 1 and he stays") {
+        const DataTables d1 = casTables([](DrillRules& x) { x.casCrawlRadiusCells = 1; });
+        World s({.seed = 839, .data = &d1, .grid = &g});
+        s.submit(spawnGeneric({101, 113}));
+        s.step();
+        pin(s, 0, {101, 113});
+        WorldTestAccess::setSuppression(s, 0, 0, SuppressionState::None, kNeverTick, Vec2{101, 213});
+        WorldTestAccess::wound(s, 0);
+        s.stepN(100);
+        CHECK(length(s.soldierPosition(0) - Vec2{101, 113}) < Scalar(0.01));
+    }
+}
+
+TEST_CASE(
+    "casualty: T-DRL-10 every suppressible casualty draws once; wounded_share picks wounded or killed") {
+    const GameplayGrid g = testGrid();
+    struct Out {
+        std::vector<CombatEventType> seq; // Shot, Hit, Kill in order (Wounded and drags left out)
+        int kills = 0, wounded = 0, drawsAfter = 0;
+        std::uint64_t rng = 0;
+        bool woundedAfterKill = true;
+    };
+    const auto run = [&](Scalar share) {
+        const DataTables d = casTables([&](DrillRules& x) {
+            x.casWoundedShare = share;
+            x.casMinFighters = 8; // nobody drags: the fight cannot differ
+        });
+        World w({.seed = 839, .data = &d, .grid = &g});
+        w.submit(spawnAt(0, {101, 101}, CasGunner));
+        w.submit(spawnAt(0, {103, 101}, CasGunner));
+        w.submit(spawnAt(0, {99, 101}, CasGunner));
+        w.submit(spawnAt(1, {101, 201}, CasGunner, 1));
+        w.step();
+        Out o;
+        for (Tick t = 0; t < 1500; ++t) {
+            w.step();
+            std::vector<std::uint32_t> killed; // this step's Kills so far: a Wounded follows its man's Kill
+            for (const CombatEvent& e : w.events()) {
+                if (e.type == CombatEventType::Wounded) {
+                    ++o.wounded;
+                    o.woundedAfterKill = o.woundedAfterKill &&
+                                         std::find(killed.begin(), killed.end(), e.target) != killed.end();
+                    CHECK_FALSE(w.soldierAlive(e.target));
+                    CHECK(w.soldierWounded(e.target));
+                } else if (e.type == CombatEventType::Kill) {
+                    ++o.kills;
+                    killed.push_back(e.target);
+                    o.seq.push_back(e.type);
+                } else if (e.type == CombatEventType::Shot || e.type == CombatEventType::Hit) {
+                    o.seq.push_back(e.type);
+                }
+            }
+        }
+        return o;
+    };
+    const Out all = run(Scalar(1)), none = run(Scalar(0));
+    CHECK(all.kills >= 2);
+    CHECK(all.wounded == all.kills);
+    CHECK(all.woundedAfterKill);
+    CHECK(none.wounded == 0);
+    CHECK(all.seq == none.seq); // a wounded man changes nothing in the fight unless he is dragged
+}
+
+TEST_CASE("casualty: T-DRL-10 a man who falls inside a building or aboard is killed and draws nothing") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables([](DrillRules& x) { x.casWoundedShare = Scalar(1); });
+    const auto rngAfter = [&](std::initializer_list<std::uint32_t> hit, bool stubs, int* wounded) {
+        World w({.seed = 839, .data = &d, .grid = &g});
+        w.submit(spawnGeneric({101, 101}, 3));
+        w.step();
+        if (stubs) {
+            WorldTestAccess::markInside(w, 0);
+            WorldTestAccess::markAboard(w, 1);
+        }
+        WorldTestAccess::strike(w, hit);
+        if (wounded) *wounded = countEvents(w, CombatEventType::Wounded);
+        const Rng r = WorldTestAccess::rng(w);
+        return std::vector<std::uint64_t>(r.state(), r.state() + 4);
+    };
+    int wounded = 0;
+    const auto three = rngAfter({0, 1, 2}, true, &wounded);
+    CHECK(wounded == 1); // only the man outside is wounded (share 1)
+    const auto one = rngAfter({2}, true, nullptr);
+    const auto none = rngAfter({}, true, nullptr);
+    CHECK(three == one); // the men inside and aboard drew nothing
+    CHECK(one != none);  // the man outside drew once
+    const auto outside = rngAfter({0, 1, 2}, false, nullptr);
+    CHECK(outside != one); // all three outside: three draws
+}
+
+TEST_CASE("casualty: a snapshot whose drag links cannot be is refused") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    const WorldConfig cfg{.data = &d, .grid = &g};
+    const auto loads = [&](const std::function<void(World&)>& tamper, const DataTables* tables = nullptr) {
+        DragRun r(g, d);
+        r.w.stepN(150);
+        REQUIRE(r.w.soldierDragging(1) == 3);
+        tamper(r.w);
+        WorldConfig c = cfg;
+        if (tables) c.data = tables;
+        return World::loadSnapshot(r.w.saveSnapshot(), c).has_value();
+    };
+    CHECK(loads([](World&) {}));
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 1, 99); }));   // not a soldier
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 1, 2); }));    // a living man
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 1, 4); }));    // another squad's man
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 2, 3); }));    // two draggers, one man
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::kill(w, 1); }));              // a dead dragger
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setWounded(w, 2, true); }));  // wounded but alive
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setWounded(w, 3, false); })); // not wounded
+    // The same save into data with no drills block: no drag can exist.
+    const DataTables off = casTables([](DrillRules& x) { x.enabled = false; });
+    CHECK_FALSE(loads([](World&) {}, &off));
+}
+
+TEST_CASE("casualty: T-DRL-13 the drag is deterministic, replays, and a snapshot mid-drag loads back") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = casTables();
+    const auto run = [&](Tick ticks) {
+        DragRun r(g, d);
+        r.w.stepN(ticks);
+        return std::move(r.w);
+    };
+    const World a = run(200), b = run(200);
+    CHECK(a.stateHash() == b.stateHash());
+    REQUIRE(a.soldierDragging(1) == 3);
+    // The same hash with the casualty state differing is a different hash.
+    {
+        World c = run(200);
+        WorldTestAccess::wound(c, 2); // another man wounded: state differs
+        CHECK(c.stateHash() != a.stateHash());
+    }
+    const auto blob = a.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == a.stateHash());
+    CHECK(loaded->soldierDragging(1) == 3);
+    CHECK(loaded->soldierDraggedBy(3) == 1);
+    World cont = run(200);
+    cont.stepN(200);
+    loaded->stepN(200);
+    CHECK(loaded->stateHash() == cont.stateHash());
+    CHECK(loaded->soldierDragging(1) == kNoSoldier); // finished by then, alike in both
+    CHECK(coverCellIs(*loaded, 1, {50, 62}));
 }

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "ContentionAppearance.h"
 #include "ContentionMortar.h"
 #include "ContentionRagdoll.h"
 #include "ContentionUnitArt.h"
@@ -160,6 +161,8 @@ private:
 		FVector2f LastDrawn = FVector2f::ZeroVector; // vehicles: last frame's drawn position (sim metres)
 		ContentionUnitArt::FWreckPose Wreck;    // vehicles: how the turret sits once destroyed
 		UMaterialInstanceDynamic* SideTint = nullptr; // model soldiers: the side-tint overlay while alive (#380)
+		FString LookId;                         // model soldiers: the look he wears (#862, FSoldierLook::Id); empty: none
+		UStaticMeshComponent* Kit = nullptr;    // model soldiers: his carried kit model (#862), if it has one
 		EPose Pose = EPose::None;
 		ESoldierAnim Anim = ESoldierAnim::Count; // infantry: the clip playing (Count: none yet)
 		float FireUntil = 0.f;  // infantry: fired; holds the firing clip until this time
@@ -198,6 +201,9 @@ private:
 		FVector2f CrewAt = FVector2f::ZeroVector;
 		float CrewYaw = 0.f;
 		FVector2f CrewDrawn = FVector2f::ZeroVector; // where he is drawn while CrewWeight > 0 (DrawnSimAt)
+		// The drag (drills.md 10, #840): a wounded man is drawn this far (sim metres) from where the sim has him, behind his
+		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
+		FVector2f HaulOffset = FVector2f::ZeroVector;
 	};
 	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
 	// team is deployed, on the gunner's back while it is carried.
@@ -225,8 +231,15 @@ private:
 	const FVehicleArt& VehicleArtFor(const FString& UnitId);
 	// Index: the sim soldier (picks among the placeholder mannequins); ModelRole: which model variant a faction model soldier
 	// wears (#650: variant n is role n, ContentionUnitArt::ESoldierRole).
+	// Look: his resolved appearance (#862; ApplyLook), or null for none.
 	void MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction,
-		ContentionUnitArt::ESoldierRole ModelRole = ContentionUnitArt::ESoldierRole::Rifleman);
+		ContentionUnitArt::ESoldierRole ModelRole = ContentionUnitArt::ESoldierRole::Rifleman,
+		const ContentionAppearance::FSoldierLook* Look = nullptr);
+	// A model soldier's look (#862): Cut and Weather as custom primitive data (ContentionAppearance::SoldierData) and on
+	// those of his materials that have the Cut / Weather parameters, and his kit model on KitBone if one is imported.
+	void ApplyLook(FSoldierView& V, const ContentionAppearance::FSoldierLook& Look);
+	// The kit model for Look (loaded once per path); null for plain or when none is imported.
+	UStaticMesh* KitMeshFor(const ContentionAppearance::FSoldierLook& Look);
 	void MakeVehicle(FSoldierView& V, int32 Side, const FString& UnitId);
 	// A model vehicle's hull and turret swapped to the models of Look (#628); a look the model has no mesh for keeps
 	// what is drawn. The turret of a wreck is gone: it is in the wreck hull.
@@ -284,6 +297,8 @@ private:
 	TArray<FSoldierArt> Placeholders; // Manny and Quinn, tinted by side
 	TMap<FString, TArray<FSoldierArt>> SoldierArts; // by faction id
 	TMap<FString, FVehicleArt> VehicleArts;          // by unit id
+	TMap<FString, UStaticMesh*> KitMeshes;           // by asset path (#862); null: tried, not imported (kept alive by Loaded)
+	int32 LookMaterials = 0;                         // soldier materials given Cut / Weather instances (#862), for the log
 	UStaticMesh* Cube = nullptr;
 	UStaticMesh* Cylinder = nullptr;
 	UMaterialInterface* ShapeMaterial = nullptr;

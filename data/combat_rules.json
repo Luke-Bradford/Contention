@@ -75,11 +75,14 @@
       "fast":    {"speed_mult": 1.5, "posture_mult": 1.2, "fire_on_move": false, "halt_on_contact": false},
       "careful": {"speed_mult": 0.5, "posture_mult": 0.6, "fire_on_move": true,  "halt_on_contact": true}
     },
+    "walk_mps": 2.2,
     "return_fire_s": 5.0
   },
   "take_cover": {
     "radius_cells": 8,
-    "guess_ahead_m": 100.0
+    "guess_ahead_m": 100.0,
+    "under_fire_radius_cells": 3,
+    "under_fire_gap_s": 5.0
   },
   "vehicle_damage": {
     "front_half_arc_deg": 40,

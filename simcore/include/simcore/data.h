@@ -621,6 +621,23 @@ struct ConstructionRules {
 bool resolveConstruction(const ConstructionRules& rules, std::string_view kind, const MapConstruction* key,
                          ConstructionSpec& out, std::string& error);
 
+// combat_rules.json -> drills (#820, drills.md 2; loaded by #836). Every sub-block is parsed, validated and
+// hashed once, though only `react` is read so far. `enabled` = the block was loaded; without it every drill
+// is off.
+struct DrillRules {
+    bool enabled = false;
+    Scalar reactFreshS = 0, reactPauseS = 0;                  // react (3): pause_s 0 turns it off
+    Scalar boundLengthM = 0, boundThreatS = 0, boundMaxS = 0; // bound (4): length_m 0 turns it off
+    std::int32_t boundMinMen = 0;
+    Scalar screenAheadM = 0, screenFarM = 0, screenOffsetM = 0; // screen (5)
+    Scalar casWoundedShare = 0, casCrawlMps = 0;                // casualty (6): wounded_share 0 turns it off
+    std::int32_t casCrawlRadiusCells = 0;
+    Scalar casDragQuietS = 0, casDragReachM = 0;
+    std::int32_t casDragRadiusCells = 0;
+    Scalar casDragMps = 0;
+    std::int32_t casMinFighters = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -645,14 +662,20 @@ struct CombatRules {
     std::array<ClassSight, kUnitClassCount> classes{}; // by UnitClass
     SuppressionRules suppression{};
     std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
+    Scalar walkMps = 0;                           // orders.walk_mps (#822): infantry walk at the normal pace
     Scalar returnFireS = 0;                       // orders.return_fire_s (#119, orders.md 4.1 rule 4)
     // take_cover (#173, formations.md 11): Chebyshev search radius in cells around a halting soldier (0 =
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
+    // take_cover.under_fire_* (#823, formations.md 13.4): radius in cells of a halted squad's search when
+    // shot at (0 = off, whatever radius_cells is), and the seconds between two such searches by one squad.
+    std::int32_t takeCoverUnderFireRadiusCells = 0;
+    Scalar takeCoverUnderFireGapS = 0;
     VehicleDamageRules vehicleDamage;   // #149 (vehicles.md 8)
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
+    DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     TransportRules transport;           // #400 (transport.md 2)

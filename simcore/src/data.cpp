@@ -142,6 +142,8 @@ static_assert(std::size(kVehicleOutcomes) == kVehicleOutcomeCount, "every outcom
 // take_cover bounds, the same as data/schema/combat_rules.schema.json (#173).
 constexpr std::int32_t kMaxTakeCoverRadiusCells = 16;
 constexpr Scalar kMaxTakeCoverGuessAheadM = 1000;
+constexpr std::int32_t kMaxTakeCoverUnderFireRadiusCells = 8;
+constexpr Scalar kMaxTakeCoverUnderFireGapS = 60;
 
 // Column order here is the order rows are read in; the file may order its
 // columns differently. Must match "required" in the schema (which also sets
@@ -1278,6 +1280,10 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     // orders: the pace rows (#118, orders.md 3) and the return-fire window (#119, orders.md 4.1).
     if (const JsonValue* od = r.object(*doc, "orders", "")) {
         c.returnFireS = r.number(*od, "return_fire_s", "orders");
+        c.walkMps = r.number(*od, "walk_mps", "orders"); // #822
+        // The upper bound is the schema's job; zero would leave every squad moving forever (as for
+        // speed_mult).
+        if (!(c.walkMps > 0)) r.fail("orders.walk_mps", "must be greater than 0");
         r.table(
             *od, "pace", kMovePaces,
             [&](const JsonValue& row, const std::string& path, MovePace p) {
@@ -1297,6 +1303,15 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* tc = r.object(*doc, "take_cover", "")) {
         c.takeCoverRadiusCells = r.integer(*tc, "radius_cells", "take_cover");
         c.takeCoverGuessAheadM = r.number(*tc, "guess_ahead_m", "take_cover");
+        c.takeCoverUnderFireRadiusCells = r.integer(*tc, "under_fire_radius_cells", "take_cover");
+        c.takeCoverUnderFireGapS = r.number(*tc, "under_fire_gap_s", "take_cover");
+        if (c.takeCoverUnderFireRadiusCells < 0 ||
+            c.takeCoverUnderFireRadiusCells > kMaxTakeCoverUnderFireRadiusCells)
+            r.fail("take_cover.under_fire_radius_cells",
+                   "must be between 0 and " + std::to_string(kMaxTakeCoverUnderFireRadiusCells));
+        if (!(c.takeCoverUnderFireGapS > 0 && c.takeCoverUnderFireGapS <= kMaxTakeCoverUnderFireGapS))
+            r.fail("take_cover.under_fire_gap_s",
+                   "must be greater than 0 and at most " + std::to_string(int(kMaxTakeCoverUnderFireGapS)));
         if (c.takeCoverRadiusCells < 0 || c.takeCoverRadiusCells > kMaxTakeCoverRadiusCells)
             r.fail("take_cover.radius_cells",
                    "must be between 0 and " + std::to_string(kMaxTakeCoverRadiusCells));
@@ -2039,6 +2054,76 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
                        "must be between 0 and " + std::to_string(int(kMaxRuleSeconds)) + " seconds");
         }
     }
+    // drills (#820, #836, drills.md 2): the whole block, every key required when the block is present. The
+    // schema holds the ranges; they are checked here too. Only `react` is read by the World so far; the rest
+    // is parsed, validated and hashed now so the data hash moves once. The schema cannot compare two keys:
+    // far_m <= ahead_m is refused here.
+    if (const JsonValue* drv = doc->find("drills")) {
+        const JsonValue* dr = drv;
+        if (drv->kind != JsonValue::Kind::Object) {
+            r.fail("drills", "must be an object");
+            dr = nullptr;
+        }
+        if (dr) {
+            DrillRules& d = c.drills;
+            d.enabled = true;
+            const auto inRange = [&](Scalar v, bool openLow, Scalar lo, Scalar hi, const std::string& path) {
+                if (!((openLow ? v > lo : v >= lo) && v <= hi))
+                    r.fail(path, std::string("must be ") + (openLow ? "greater than " : "at least ") +
+                                     std::to_string(int(lo)) + " and at most " + std::to_string(int(hi)));
+            };
+            const auto inRangeInt = [&](std::int32_t v, std::int32_t lo, std::int32_t hi,
+                                        const std::string& path) {
+                if (v < lo || v > hi)
+                    r.fail(path, "must be between " + std::to_string(lo) + " and " + std::to_string(hi));
+            };
+            if (const JsonValue* re = r.object(*dr, "react", "drills")) {
+                d.reactFreshS = r.number(*re, "fresh_s", "drills.react");
+                d.reactPauseS = r.number(*re, "pause_s", "drills.react");
+                inRange(d.reactFreshS, true, 0, 60, "drills.react.fresh_s");
+                inRange(d.reactPauseS, false, 0, 10, "drills.react.pause_s");
+            }
+            if (const JsonValue* bo = r.object(*dr, "bound", "drills")) {
+                d.boundLengthM = r.number(*bo, "length_m", "drills.bound");
+                d.boundThreatS = r.number(*bo, "threat_s", "drills.bound");
+                d.boundMaxS = r.number(*bo, "max_s", "drills.bound");
+                d.boundMinMen = r.integer(*bo, "min_men", "drills.bound");
+                inRange(d.boundLengthM, false, 0, 50, "drills.bound.length_m");
+                inRange(d.boundThreatS, true, 0, 60, "drills.bound.threat_s");
+                inRange(d.boundMaxS, true, 0, 60, "drills.bound.max_s");
+                inRangeInt(d.boundMinMen, 2, 12, "drills.bound.min_men");
+            }
+            if (const JsonValue* sc = r.object(*dr, "screen", "drills")) {
+                d.screenAheadM = r.number(*sc, "ahead_m", "drills.screen");
+                d.screenFarM = r.number(*sc, "far_m", "drills.screen");
+                d.screenOffsetM = r.number(*sc, "offset_m", "drills.screen");
+                inRange(d.screenAheadM, true, 0, 30, "drills.screen.ahead_m");
+                inRange(d.screenFarM, true, 0, 30, "drills.screen.far_m");
+                inRange(d.screenOffsetM, false, 0, 20, "drills.screen.offset_m");
+                if (!(d.screenFarM > d.screenAheadM))
+                    r.fail("drills.screen.far_m", "must be greater than ahead_m");
+            }
+            if (const JsonValue* ca = r.object(*dr, "casualty", "drills")) {
+                constexpr std::string_view p = "drills.casualty";
+                d.casWoundedShare = r.number(*ca, "wounded_share", p);
+                d.casCrawlMps = r.number(*ca, "crawl_mps", p);
+                d.casCrawlRadiusCells = r.integer(*ca, "crawl_radius_cells", p);
+                d.casDragQuietS = r.number(*ca, "drag_quiet_s", p);
+                d.casDragReachM = r.number(*ca, "drag_reach_m", p);
+                d.casDragRadiusCells = r.integer(*ca, "drag_radius_cells", p);
+                d.casDragMps = r.number(*ca, "drag_mps", p);
+                d.casMinFighters = r.integer(*ca, "min_fighters", p);
+                inRange(d.casWoundedShare, false, 0, 1, "drills.casualty.wounded_share");
+                inRange(d.casCrawlMps, true, 0, 2, "drills.casualty.crawl_mps");
+                inRangeInt(d.casCrawlRadiusCells, 0, 4, "drills.casualty.crawl_radius_cells");
+                inRange(d.casDragQuietS, true, 0, 60, "drills.casualty.drag_quiet_s");
+                inRange(d.casDragReachM, false, 0, 50, "drills.casualty.drag_reach_m");
+                inRangeInt(d.casDragRadiusCells, 0, 8, "drills.casualty.drag_radius_cells");
+                inRange(d.casDragMps, true, 0, 2, "drills.casualty.drag_mps");
+                inRangeInt(d.casMinFighters, 1, 8, "drills.casualty.min_fighters");
+            }
+        }
+    }
     // destruction (#612): after he and breach, whose weapon ids splash_cells keys must be.
     if (const JsonValue* ds = doc->find("destruction")) parseDestruction(*ds, r, c);
     if (r.ok()) out.tables.combat = c;
@@ -2460,8 +2545,11 @@ std::uint64_t DataTables::contentHash() const {
             h.add(static_cast<std::uint8_t>(p.haltOnContact));
         }
         h.add(c.returnFireS);          // #119
+        h.add(c.walkMps);              // #822
         h.add(c.takeCoverRadiusCells); // #173
         h.add(c.takeCoverGuessAheadM);
+        h.add(c.takeCoverUnderFireRadiusCells); // #823
+        h.add(c.takeCoverUnderFireGapS);
         // #149 (vehicles.md 8). cosF / cosR follow from the arcs, so the arcs alone are hashed. Every --data
         // reference hash moves with this block even where no vehicle fights (lead ruling, #149).
         const VehicleDamageRules& vd = c.vehicleDamage;
@@ -2615,6 +2703,17 @@ std::uint64_t DataTables::contentHash() const {
             for (const bool listed : m.warningClasses)
                 h.add(static_cast<std::uint8_t>(listed));
             h.add(m.warningReactS);
+        }
+        // #836 (drills.md 2): the whole drills block, every sub-block, so the data hash moves once. Nothing
+        // for tables without it.
+        if (const DrillRules& d = c.drills; d.enabled) {
+            for (const Scalar v : {d.reactFreshS, d.reactPauseS, d.boundLengthM, d.boundThreatS, d.boundMaxS,
+                                   d.screenAheadM, d.screenFarM, d.screenOffsetM, d.casWoundedShare,
+                                   d.casCrawlMps, d.casDragQuietS, d.casDragReachM, d.casDragMps})
+                h.add(v);
+            for (const std::int32_t v :
+                 {d.boundMinMen, d.casCrawlRadiusCells, d.casDragRadiusCells, d.casMinFighters})
+                h.add(v);
         }
         // #612 (destruction.md 13): the World reads the destruction block. Nothing at all for tables without
         // it, so they hash exactly as they did before the block existed.

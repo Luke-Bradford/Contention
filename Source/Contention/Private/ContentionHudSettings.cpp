@@ -79,6 +79,10 @@ FString UContentionHudSettings::Validate() const
 	{
 		return TEXT("TicketBarPixels and ToastPixels must be positive");
 	}
+	if (!(ContactShowSeconds > 0.f))
+	{
+		return TEXT("ContactShowSeconds must be positive");
+	}
 	const float VictoryPositive[] = {PointLinePixels, ContestedFlashHz, TopBarPixels, ChipRowPixels, ClockPixels,
 		ChipPixels, BleedPulseSeconds, ToastSeconds, BannerTitlePixels, BannerReasonPixels};
 	for (float V : VictoryPositive)

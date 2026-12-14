@@ -26,6 +26,15 @@ struct WorldTestAccess {
         w.threatX_[i] = threat ? threat->x : 0;
         w.threatY_[i] = threat ? threat->y : 0;
     }
+    // #823: a man's cover cell and the goal on its centre, as a take-cover walk leaves them.
+    static void setCover(World& w, std::uint32_t i, CellXY c) {
+        w.hasCover_[i] = 1;
+        w.coverX_[i] = c.x;
+        w.coverY_[i] = c.y;
+        const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
+        w.goalX_[i] = centre.x;
+        w.goalY_[i] = centre.y;
+    }
     static void place(World& w, std::uint32_t i, Vec2 at) {
         w.posX_[i] = w.goalX_[i] = at.x;
         w.posY_[i] = w.goalY_[i] = at.y;
@@ -47,6 +56,37 @@ struct WorldTestAccess {
         w.squads_[squad].smokeCharges = n;
     }
     static void setHp(World& w, std::uint32_t i, Scalar hp) { w.hp_[i] = hp; }
+    // #839 (drills.md 6): a soldier wounded as the apply step does it (hp 0, no cover cell, no slot,
+    // `wounded`, then his crawl), with no shot behind it; and a squad's lastShotAt alone ("shot at" without a
+    // shooter).
+    static void wound(World& w, std::uint32_t i) {
+        w.hp_[i] = 0;
+        w.hasCover_[i] = 0;
+        w.leaveSlot(i);
+        w.wounded_[i] = 1;
+        w.startCrawl(i);
+    }
+    // #839: mark a man as inside building 0 or aboard squad 0's carrier without any table behind it, then run
+    // the apply step alone on a lethal hit to each of `hit`: the casualties of one step with no other rule.
+    static void markInside(World& w, std::uint32_t i) { w.slotBuilding_[i] = 0; }
+    static void markAboard(World& w, std::uint32_t i) { w.aboard_[i] = 0; }
+    static void strike(World& w, std::initializer_list<std::uint32_t> hit) {
+        w.events_.clear();
+        for (const auto i : hit)
+            w.pendingDamage_[i] = Scalar(100);
+        w.applyDamage();
+    }
+    // #839: soldier i's step was blocked last tick; a shot at squad `squad` landed this tick (the drills step
+    // reads both between the steps that write them).
+    static void setBlocked(World& w, std::uint32_t i) { w.blocked_[i] = 1; }
+    static void setShotAtBy(World& w, std::uint32_t squad, std::uint32_t shooter) {
+        if (w.shotAtBy_.size() <= squad) w.shotAtBy_.resize(w.squads_.size(), kNoSoldier);
+        w.shotAtBy_[squad] = shooter;
+    }
+    // #839: casualty links alone, for the snapshot refusals (a save whose links cannot be is refused).
+    static void setWounded(World& w, std::uint32_t i, bool v) { w.wounded_[i] = v ? 1 : 0; }
+    static void setDragging(World& w, std::uint32_t i, std::uint32_t target) { w.dragging_[i] = target; }
+    static void setLastShotAt(World& w, std::uint32_t squad, Tick t) { w.squads_[squad].lastShotAt = t; }
     // Vehicle damage (#149, vehicles.md 8.9): a hull heading (unit vector), a soldier's weapon (kNoWeapon
     // "removes the shooter's weapon"), and the three damage states directly (hash and snapshot tests).
     static void setHeading(World& w, std::uint32_t i, Vec2 h) {

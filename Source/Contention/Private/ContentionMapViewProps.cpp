@@ -3,6 +3,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Contention.h"
+#include "ContentionAppearance.h"
 #include "ContentionCoords.h"
 #include "ContentionCivilFleet.h"
 #include "ContentionDressing.h"
@@ -76,6 +77,15 @@ void AContentionMapView::BuildProps()
 	}
 
 	TMap<UStaticMesh*, TArray<FTransform>> ByMesh;
+	// Parallel to ByMesh: each instance's placement look (#862), PlacementDataFloats per instance, by "<map>/<prop id>"
+	// (a fence panel: "<prop id>/<panel>"), so a prop keeps its look through damage, draw order and culling.
+	const FString MapId = UTF8_TO_TCHAR(Map.id.c_str());
+	TMap<UStaticMesh*, TArray<float>> LookData;
+	auto AddLook = [&](UStaticMesh* Mesh, const FString& PlacementId) {
+		float Data[ContentionAppearance::PlacementDataFloats];
+		ContentionAppearance::PlacementData(ContentionAppearance::PlacementLook(MapId, PlacementId), Data);
+		LookData.FindOrAdd(Mesh).Append(Data, ContentionAppearance::PlacementDataFloats);
+	};
 	// Parallel to ByMesh: what each instance is, so its state can swap it later (#615): PropDraws index, or FencePanels index.
 	struct FRef
 	{
@@ -129,6 +139,7 @@ void AContentionMapView::BuildProps()
 				Car.Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				Car.Component->SetupAttachment(RootComponent);
 				Car.Component->RegisterComponent();
+				ContentionAppearance::SetPlacementData(*Car.Component, MapId, Id); // kept as its state swaps the mesh
 				const float CarBaseCm = LowM * CmPerMetre + ContentionMapMesh::GroundLiftCm - SinkCm;
 				Car.Component->SetWorldTransform(FTransform(FRotator(0.f, -P.YawDeg, 0.f), ContentionCoords::ToWorld(P.CentreM, CarBaseCm),
 					FVector(P.Scale)));
@@ -145,8 +156,10 @@ void AContentionMapView::BuildProps()
 		if (Prop.type == simcore::Feature::Fence)
 		{
 			const float MeshLongM = Mesh ? static_cast<float>(Mesh->GetBoundingBox().GetSize().X) / CmPerMetre : 0.f;
+			int32 Panel = 0;
 			for (const ContentionProps::FSegment& S : ContentionProps::FenceSegments(Cells))
 			{
+				const int32 ThisPanel = Panel++;
 				const FVector2f Along = S.To - S.From;
 				const float LengthM = Along.Size();
 				const FVector2f Mid = (S.From + S.To) * 0.5f;
@@ -157,6 +170,7 @@ void AContentionMapView::BuildProps()
 				if (Mesh && MeshLongM > 0.f)
 				{
 					ByMesh.FindOrAdd(Mesh).Emplace(Yaw, ContentionCoords::ToWorld(Mid, GroundCm), FVector(LengthM / MeshLongM, 1.0, 1.0));
+					AddLook(Mesh, FString::Printf(TEXT("%s/%d"), *Id, ThisPanel));
 					FRef Ref;
 					Ref.Fence = FencePanels.Num();
 					Refs.FindOrAdd(Mesh).Add(Ref);
@@ -201,6 +215,7 @@ void AContentionMapView::BuildProps()
 			// Sim yaw turns from +x toward +y (north); Unreal's y points south, so the world yaw is its negative.
 			ByMesh.FindOrAdd(Mesh).Emplace(FRotator(0.f, -P.YawDeg, 0.f), ContentionCoords::ToWorld(P.CentreM, BaseCm),
 				FVector(P.Scale));
+			AddLook(Mesh, Id);
 			FRef Ref;
 			if (SimProp >= 0)
 			{
@@ -234,7 +249,13 @@ void AContentionMapView::BuildProps()
 		Ism->SetCollisionEnabled(ECollisionEnabled::NoCollision); // never blocks a click, the camera or a soldier
 		Ism->SetupAttachment(RootComponent);
 		Ism->RegisterComponent();
+		Ism->SetNumCustomDataFloats(ContentionAppearance::PlacementDataFloats); // before the instances, so each gets room
 		Ism->AddInstances(M.Value, false);
+		const TArray<float>& Looks = LookData.FindChecked(M.Key);
+		if (Looks.Num() == M.Value.Num() * ContentionAppearance::PlacementDataFloats && M.Value.Num() > 0)
+		{
+			Ism->SetCustomData(0, M.Value.Num() - 1, Looks, true);
+		}
 		const TArray<FRef>& Rs = Refs.FindChecked(M.Key);
 		for (int32 I = 0; I < M.Value.Num() && I < Rs.Num(); ++I)
 		{
