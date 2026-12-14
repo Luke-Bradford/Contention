@@ -1106,8 +1106,11 @@ Under #873's 45–55 % band (and the lead's 44–52 % band of §9.10 only by its
 | **1–1,800** | **927 / 873 / 0** | **51.5 %** | 19,120 | 109.2 (55.5 + 53.7) |
 
 874 of the 1,800 winners change against main, so the sets are fresh draws; each set is inside 45–55 % (the
-third near its top, 54.8 %). Matches end about 30 s sooner and cost about 1.5 more men. Seed 1 final hash
-`3a2f1807ef536faa` (main: `f04820b79f84125d`).
+third near its top, 54.8 %). Matches end about 30 s sooner and cost about 1.5 more men. Re-checked on main
+`5f48994` (after #850's hand grenades): seeds 1–1,200 give the same winner, end tick
+and dead in every match. Reference runs on `5f48994`: only the three with an AI commander move (`ai` is outside
+the data hash): AI vs AI `f27adb9f8bdf406a` → `849d5939ceb4f21e`, slice `930672118f306e0f` →
+`ff807d5814733c28`, delegate `aca5a49349b2d5f2` → `c17cf2808e7e2384`; the other ten hold.
 
 **Why this lever.** It is the one `opponent-ai.md` §14.2 names for map 01, and the one that answers what
 changed: fire at men (#816) made a rifle's chance against a walking man fall steeply with range (0.077 at
