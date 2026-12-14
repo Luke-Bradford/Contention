@@ -1086,10 +1086,9 @@ class World {
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
     // Drills (#836, drills.md 3, 7 step 7b): react to contact, then lastShotAt for the squads shot at.
     void updateDrills();
-    bool drillEligible(const Squad& s) const;
-    void drillScreen(
-        std::uint32_t si,
-        bool shotNow); // drills.md 5: smoke on the move                      // drills.md 1 "eligible"
+    bool drillEligible(const Squad& s) const; // drills.md 1 "eligible"
+    // drills.md 5 (#838): smoke on the move. `shotNow`: a member of squad `si` was shot at this tick.
+    void drillScreen(std::uint32_t si, bool shotNow);
     void markShotAt(std::uint32_t soldier, std::uint32_t shooter); // a shot targeted or near-missed `soldier`
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker

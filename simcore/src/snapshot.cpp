@@ -908,8 +908,13 @@ bool World::readSnapshot(SnapshotReader& in) {
         // #547: a back-off exists only on a path (so only with a grid), and its count stops at the block
         // that fails the move.
         in.require(std::isfinite(s.manoeuvreLeft));
-        if (!in.require(std::isfinite(s.contactPoint.x) && std::isfinite(s.contactPoint.y)))
-            return false; // #836
+        in.require(std::isfinite(s.contactPoint.x) && std::isfinite(s.contactPoint.y)); // #836
+        // #836: a reaction runs at most pause_s (schema maximum 10 s = 200 ticks at 20 Hz) from a tick
+        // already played, so a blob cannot freeze a squad until a far-off tick; the shot and contact ticks
+        // lie in the past.
+        in.require(s.reactUntil <= tick_ + 10 * 20);
+        in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
+        in.require(s.contactTick <= tick_);
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
         in.require(s.backoffs == 0 || !s.path.empty());

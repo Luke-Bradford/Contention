@@ -1860,4 +1860,15 @@ TEST_CASE("drills: SetScreen is stored for any own squad, hashed, saved and repl
     const World r = World::fromReplay(w.replay(), w.tick(), {.data = &d, .grid = &g});
     CHECK(r.stateHash() == w.stateHash());
     CHECK(r.squadScreenMoves(0));
+    // A blob whose drill ticks cannot be true is refused (a reaction cannot run past 10 s from now).
+    const auto loads = [&](const std::function<void(Squad&)>& edit) {
+        World bad = scWorld(g, d, 100000, false, Vec2{181, 113}, false);
+        bad.stepN(5);
+        edit(WorldTestAccess::squad(bad, 0));
+        return World::loadSnapshot(bad.saveSnapshot(), {.data = &d, .grid = &g}).has_value();
+    };
+    CHECK(loads([](Squad&) {}));
+    CHECK_FALSE(loads([](Squad& s) { s.reactUntil = 100000; }));
+    CHECK_FALSE(loads([](Squad& s) { s.contactTick = 100000; }));
+    CHECK_FALSE(loads([](Squad& s) { s.lastShotAt = 100000; }));
 }
