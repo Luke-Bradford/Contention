@@ -2338,6 +2338,7 @@ TEST_CASE("casualty: a snapshot whose drag links cannot be is refused") {
     CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 1, 4); }));    // another squad's man
     CHECK_FALSE(loads([](World& w) { WorldTestAccess::setDragging(w, 2, 3); }));    // two draggers, one man
     CHECK_FALSE(loads([](World& w) { WorldTestAccess::kill(w, 1); }));              // a dead dragger
+    CHECK_FALSE(loads([](World& w) { WorldTestAccess::setWounded(w, 2, true); }));  // wounded but alive
     CHECK_FALSE(loads([](World& w) { WorldTestAccess::setWounded(w, 3, false); })); // not wounded
     // The same save into data with no drills block: no drag can exist.
     const DataTables off = casTables([](DrillRules& x) { x.enabled = false; });

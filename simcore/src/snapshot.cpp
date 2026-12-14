@@ -954,7 +954,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
         in.require(side_[i] <= 1);
-        in.require(wounded_[i] <= 1);
+        in.require(wounded_[i] <= 1 &&
+                   (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty
         // #839: a drag links a living man to a wounded one of his own squad, and no wounded man is dragged by
         // two (draggedBy_ is rebuilt from the links below).
         in.require(dragging_[i] == kNoSoldier || (dragging_[i] < n && hp_[i] > 0 && wounded_[dragging_[i]] &&
