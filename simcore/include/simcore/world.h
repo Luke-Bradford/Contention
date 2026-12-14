@@ -461,7 +461,14 @@ enum class CombatEventType : std::uint8_t {
     TreeCleared,
     // Drills (#836, drills.md 3, 8): ContactReact (`squad`, `at` = the contact point) once when a squad on
     // the move is shot at after react.fresh_s of quiet and goes to ground, in the drills step.
-    ContactReact
+    ContactReact,
+    // Casualties (#839, drills.md 6, 8): Wounded (`target`) follows the Kill of a casualty who was wounded,
+    // not killed. DragStarted / DragEnded (`shooter` = the dragger, `target` = the wounded man) bracket a
+    // drag; DragEnded is also sent for a drag that was dropped: `survived` is 1 for a finished drag, 0 for a
+    // drop.
+    Wounded,
+    DragStarted,
+    DragEnded
 };
 
 struct CombatEvent {
@@ -741,6 +748,11 @@ class World {
     bool squadReacting(std::uint32_t s) const { return tick_ < squads_[s].reactUntil; }
     // drills.md 5, 8 (#838): squad `s` has the smoke-on-the-move option on.
     bool squadScreenMoves(std::uint32_t s) const { return squads_[s].screenMoves; }
+    // Casualties (#839, drills.md 6, 8): a wounded man is dead for every other rule (hp 0, not alive) and
+    // lies where he fell, crawls to cover, or is dragged. kNoSoldier = none.
+    bool soldierWounded(std::uint32_t i) const { return wounded_[i] != 0; }
+    std::uint32_t soldierDragging(std::uint32_t i) const { return dragging_[i]; }
+    std::uint32_t soldierDraggedBy(std::uint32_t i) const { return draggedBy_[i]; }
     // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
     // The simcli fixtures read it (#838). Pure.
     bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
@@ -1090,6 +1102,16 @@ class World {
     // drills.md 5 (#838): smoke on the move. `shotNow`: a member of squad `si` was shot at this tick.
     void drillScreen(std::uint32_t si, bool shotNow);
     void markShotAt(std::uint32_t soldier, std::uint32_t shooter); // a shot targeted or near-missed `soldier`
+    // Casualties (#839, drills.md 6): the wounded draw in the apply step, the crawl, and the drag.
+    void woundCasualties();
+    void startCrawl(std::uint32_t w);
+    std::optional<CellXY> nearestSafeCell(CellXY from, CellXY q, const std::vector<CellXY>& offsets) const;
+    Vec2 casualtyThreat(const Squad& s, std::uint32_t w) const; // Q for a wounded man of squad `s`
+    void drillDrag(std::uint32_t si, bool shotNow);             // assignment, once a second
+    void updateDrags();                                         // per tick: carry, end, drop
+    void dropDrag(std::uint32_t dragger);                       // link cleared, DragEnded, W stays
+    bool dragCarrying(std::uint32_t dragger) const;             // the dragger has reached his man
+    void crawlWounded();                                        // step 8: the wounded crawl
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
     std::uint32_t coverRank(CellXY c, CellXY q) const;                       // 11.1 rank(c) against Q's cell
@@ -1364,6 +1386,14 @@ class World {
     // Formation side (#106, formations.md 3.3): 0 right, 1 left. Set at spawn (member k >= 1: odd right, even
     // left; member 0 right) and by assignSlots(); a follower keeps it when a squad-mate dies. Hashed.
     std::vector<std::uint8_t> side_;
+    // Casualties (#839, drills.md 6, 8): wounded_ is 1 for a casualty who was wounded, not killed; dragging_
+    // is the wounded man this soldier drags (kNoSoldier = none). Both hashed with a drills block and saved.
+    // draggedBy_ is the reverse link, rebuilt from dragging_ (not hashed, not saved).
+    std::vector<std::uint8_t> wounded_;
+    std::vector<std::uint32_t> dragging_, draggedBy_;
+    // Scratch of one apply step: the deaths that draw for wounded, in ascending index (not hashed).
+    std::vector<std::uint32_t> woundCandidates_;
+    std::vector<CellXY> crawlOffsets_, dragOffsets_; // #839: radius lists, same tie order
     // Vehicle damage (#149, vehicles.md 8.7): set only on armoured targets, so hashed inside the drives_
     // block of stateHash() (armoured classes all drive). shakenUntil_ 0 = never shaken.
     std::vector<std::uint8_t> immobilised_, disarmed_;
