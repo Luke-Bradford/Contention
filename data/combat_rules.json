@@ -80,7 +80,9 @@
   },
   "take_cover": {
     "radius_cells": 8,
-    "guess_ahead_m": 100.0
+    "guess_ahead_m": 100.0,
+    "under_fire_radius_cells": 3,
+    "under_fire_gap_s": 5.0
   },
   "vehicle_damage": {
     "front_half_arc_deg": 40,

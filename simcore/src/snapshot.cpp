@@ -536,6 +536,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.boolean(s.fallingBack);
         out.boolean(s.hasCoverThreat);
         out.vec2(s.coverThreat);
+        out.u32(s.coverRetryTick); // #823 (version 18)
         out.boolean(s.missionActive);
         out.vec2(s.missionPoint);
         out.u32(s.roundsLeft);
@@ -831,6 +832,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.fallingBack = in.boolean();
         s.hasCoverThreat = in.boolean();
         s.coverThreat = in.vec2();
+        s.coverRetryTick = in.u32();
         s.missionActive = in.boolean();
         s.missionPoint = in.vec2();
         s.roundsLeft = in.u32();

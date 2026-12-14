@@ -803,11 +803,13 @@
     "take_cover": {
       "description": "Taking cover when a squad halts (#159). Rules and tests: docs/design/formations.md section 11.",
       "type": "object",
-      "required": ["radius_cells", "guess_ahead_m"],
+      "required": ["radius_cells", "guess_ahead_m", "under_fire_radius_cells", "under_fire_gap_s"],
       "additionalProperties": false,
       "properties": {
         "radius_cells": {"type": "integer", "minimum": 0, "maximum": 16, "description": "Chebyshev search radius around a soldier's cell (8 = 16 m); 0 turns taking cover off"},
-        "guess_ahead_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "description": "no known threat: the threat point is this far ahead of the centroid along the squad's heading"}
+        "guess_ahead_m": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000, "description": "no known threat: the threat point is this far ahead of the centroid along the squad's heading"},
+        "under_fire_radius_cells": {"type": "integer", "minimum": 0, "maximum": 8, "description": "A halted squad that is shot at re-takes cover within this Chebyshev radius (3 = 6 m); 0 turns it off. formations.md 13.4 (#823)"},
+        "under_fire_gap_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60, "description": "Seconds between two such searches by one squad (5 = 100 ticks). formations.md 13.4 (#823)"}
       }
     },
     "vehicle_damage": {
