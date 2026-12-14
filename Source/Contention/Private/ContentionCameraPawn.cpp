@@ -162,6 +162,7 @@ void AContentionCameraPawn::OnZoom(const FInputActionValue& Value)
 	if (Settings && !bMatchFrozen)
 	{
 		// Wheel up (positive) zooms in.
+		CancelDemo(); // the player's wheel takes the height back from a demo move
 		TargetHeight = ContentionCamera::ZoomHeight(Settings->Bands, TargetHeight, Value.Get<float>(),
 			Settings->ZoomStepFraction);
 	}
@@ -185,8 +186,7 @@ void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegr
 {
 	ReleaseMatch();
 	SetFollow(false);
-	DemoMove.Reset(); // a jump ends a demo move and its hold; a squad track stays (its offset is the jump's job)
-	bDemoHold = false;
+	CancelDemo(); // a jump takes the camera back from a demo move, its hold and a squad track
 	const FVector Where = ContentionCoords::ToWorld(SimMetres);
 	Focus.X = Where.X;
 	Focus.Y = Where.Y;
@@ -200,6 +200,7 @@ void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegr
 void AContentionCameraPawn::SetHeight(float HeightMetres)
 {
 	ReleaseMatch();
+	CancelDemo();
 	if (Settings)
 	{
 		Height = TargetHeight =
@@ -256,6 +257,13 @@ void AContentionCameraPawn::SetTrack(int32 Squad, FVector2f OffsetMetres)
 	{
 		bDemoHold = false; // the focus stays where the track left it
 	}
+}
+
+void AContentionCameraPawn::CancelDemo()
+{
+	DemoMove.Reset();
+	bDemoHold = false;
+	TrackSquad = INDEX_NONE;
 }
 
 void AContentionCameraPawn::ApplyDemo()
@@ -419,6 +427,7 @@ void AContentionCameraPawn::UpdateFocus(float DeltaSeconds, FVector2D Pan)
 	if (!Pan.IsNearlyZero())
 	{
 		SetFollow(false);
+		CancelDemo(); // the player's pan takes the focus back from a demo move or a squad track
 		const float Speed = Settings->PanSpeedPerHeight * Height * CmPerMetre; // cm/s
 		const FRotator Heading(0.f, Yaw, 0.f);
 		const FVector Move = Heading.RotateVector(FVector(Pan.Y, Pan.X, 0.0)) * Speed * DeltaSeconds;

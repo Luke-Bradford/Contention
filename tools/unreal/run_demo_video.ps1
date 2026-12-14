@@ -40,6 +40,8 @@ function Invoke-Plan {
     return $lines
 }
 
+$script:LockHeld = $false   # true only between this run's successful claim and its release: it never removes a lock it did not make
+
 function Enter-EditorLock {
     # The shared editor lock (CLAUDE.md, 2026-12-12): one UnrealEditor at a time on this machine. Returns when this run holds it.
     $deadline = (Get-Date).AddMinutes($LockWaitMinutes)
@@ -48,7 +50,7 @@ function Enter-EditorLock {
         $running = @(Get-Process -Name "UnrealEditor*" -ErrorAction SilentlyContinue)
         if ($running.Count -eq 0) {
             # mkdir without -Force fails when the folder exists: that is the atomic claim.
-            try { New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null; return } catch { }
+            try { New-Item -ItemType Directory -Path $LockDir -ErrorAction Stop | Out-Null; $script:LockHeld = $true; return } catch { }
         }
         if ((Get-Date) -gt $deadline) { throw "editor lock $LockDir not free after $LockWaitMinutes minutes" }
         Start-Sleep -Seconds 60
@@ -56,7 +58,10 @@ function Enter-EditorLock {
 }
 
 function Exit-EditorLock {
-    if (Test-Path -LiteralPath $LockDir) { Remove-Item -LiteralPath $LockDir -Force -ErrorAction SilentlyContinue }
+    if ($script:LockHeld) {
+        $script:LockHeld = $false
+        Remove-Item -LiteralPath $LockDir -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $spec = Get-Content -LiteralPath $ShotList -Raw | ConvertFrom-Json

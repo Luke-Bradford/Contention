@@ -145,10 +145,19 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	// -ContentionSeed=N: the world's seed (default 1), so a recorded shot names its run (the demo video's shot list, #893).
 	uint64 Seed = 1;
 	FString SeedArg;
-	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionSeed="), SeedArg) && (SeedArg.StartsWith(TEXT("-")) || !LexTryParseString(Seed, *SeedArg)))
+	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionSeed="), SeedArg))
 	{
-		UE_LOG(LogContention, Error, TEXT("-ContentionSeed=%s: want a whole number (0 or more)"), *SeedArg);
-		return false;
+		// Digits only, at most 18 of them: the parser alone would take a sign, or `5abc` as 5.
+		bool bDigits = !SeedArg.IsEmpty() && SeedArg.Len() <= 18;
+		for (int32 I = 0; bDigits && I < SeedArg.Len(); ++I)
+		{
+			bDigits = FChar::IsDigit(SeedArg[I]);
+		}
+		if (!bDigits || !LexTryParseString(Seed, *SeedArg))
+		{
+			UE_LOG(LogContention, Error, TEXT("-ContentionSeed=%s: want a whole number of 1 to 18 digits (0 or more)"), *SeedArg);
+			return false;
+		}
 	}
 	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = Seed,
 		.data = &Loaded->tables,

@@ -38,6 +38,7 @@ MAP_NAME = re.compile(r"[A-Za-z0-9_\-]+")
 # command on spaces. Only Contention.* commands (no Shot: the frames come from -ContentionCapture), no ';' or quotes.
 STAGE = re.compile(r"(\d+(?:\.\d+)?)=(Contention\.[A-Za-z]+(?: [A-Za-z0-9_.\-]+)*)")
 CAPTION = re.compile(r"[ -~]{0,90}")
+MAX_SHOWN_CAPTION = 80   # characters of the lower third as drawn (with the slow-motion label): about what fits at 36 px on 1920
 SKIES = (None, "overcast", "lowsun")
 SHOT_KEYS = {"id", "caption", "map", "scenario", "seed", "ai", "fog", "start", "length", "hud", "sky", "slowmo", "stage", "camera",
              "fade", "note"}
@@ -121,6 +122,9 @@ def validate_shot(shot, fps):
         _text(shot.get("map", "greybox_01"), "map", MAP_NAME)
         _text(shot.get("scenario", "slice"), "scenario", MAP_NAME)
         _int(shot.get("seed", 1), "seed", 0, 2**32 - 1)
+        shown = caption(shot, fps)
+        if len(shown) > MAX_SHOWN_CAPTION:
+            raise PlanError(f"caption as drawn is {len(shown)} characters, over {MAX_SHOWN_CAPTION}: {shown!r}")
         if shot.get("ai", "enemy") not in AI_MODES:
             raise PlanError(f"ai: want one of {AI_MODES}")
         if not isinstance(shot.get("fog", False), bool) or not isinstance(shot.get("hud", False), bool):

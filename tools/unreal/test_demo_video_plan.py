@@ -43,6 +43,7 @@ class TestValidate(unittest.TestCase):
             "bool as number": good_shot(start=True), "sky": good_shot(sky="night"), "ai": good_shot(ai="all"),
             "slowmo": good_shot(slowmo=5), "seed negative": good_shot(seed=-1), "seed float": good_shot(seed=1.5),
             "map path": good_shot(map="../x"), "caption non-ascii": good_shot(caption="caf\u00e9"), "fade": good_shot(fade=9),
+            "caption too long once the slow-motion label is added": good_shot(caption="x" * 60, slowmo=2),
             "unknown key": good_shot(colour="red"), "fog": good_shot(fog="no"),
         }
         for name, shot in cases.items():

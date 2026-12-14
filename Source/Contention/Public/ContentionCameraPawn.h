@@ -85,6 +85,7 @@ private:
 	void UpdateFocus(float DeltaSeconds, FVector2D Pan);
 	void PlaceEye();
 	void ApplyDemo(); // the demo move and the squad track, before the focus is eased to the ground
+	void CancelDemo(); // the player (pan, zoom) or a jump command takes the camera back: no demo move, hold or squad track
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
 	UPROPERTY() TObjectPtr<UInputMappingContext> Mapping;
