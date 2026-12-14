@@ -2399,7 +2399,11 @@ void World::updateBound(std::uint32_t si) {
                 goalY_[m] = posY_[m];
             }
     } else if (s.boundPhase == 1) {
-        // 3. Phase A ends after the leader has gone length_m (straight line): A dives, B goes.
+        // 3. Phase A ends after the leader has gone length_m (straight line): A dives, B goes. The dive is
+        // the whole squad's search (soldierWalkingToCover and takeCover do not read the phase), so team B
+        // gets cover cells too; releaseTeam below takes them away again, as drills.md 4 says (B is the team
+        // that moves now: the formation step gives it slot goals this same tick). Test: "the team that rushes
+        // has no cover cell" checks the rushing team after every flip.
         if (length(soldierPosition(lead) - s.boundFrom) < length_m) return;
         dive(si);
         s.boundPhase = 2;
@@ -2413,7 +2417,7 @@ void World::updateBound(std::uint32_t si) {
         for (const auto m : s.members)
             if (hp_[m] > 0 && boundTeam(lead, m) == 1 && !atGoal(m) && !blocked_[m]) there = false;
         if (!there && tick_ - s.boundTick < secondsToTicks(d.boundMaxS)) return;
-        dive(si);
+        dive(si); // as in 3: every man searches; team A's cells are released below, it is the team that moves
         s.boundPhase = 1;
         s.boundTick = tick_;
         s.boundFrom = soldierPosition(lead);

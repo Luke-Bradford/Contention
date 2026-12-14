@@ -1438,6 +1438,8 @@ int main(int argc, char** argv) {
             casFirstDrag == kNeverTick ? -1 : int(casFirstDrag), casQuietBefore, casDraggerShots);
     } else if (drillName == "bound") {
         // The same set-up with bound.length_m 0, for the tick the leader passes y = 600 without bounding.
+        // DataTables::combat is a std::optional<CombatRules> (a value, data.h): this copy leaves `tables`
+        // alone.
         DataTables off = *tables;
         off.combat->drills.boundLengthM = 0;
         WorldConfig offConfig = worldConfig;

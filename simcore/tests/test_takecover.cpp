@@ -2511,7 +2511,9 @@ std::vector<BoundPhase> runBound(World& w, Tick until) {
             INFO("step ", t, " phase ", int(phase), " man ", m, " team ", int(w.soldierBoundTeam(m)),
                  " step ", step);
             if (!w.soldierRushing(m)) {
-                CHECK(step == Scalar(0)); // in the open: no cover cell to walk to, so he holds
+                // In the open: no cover cell to walk to, so he holds. Exact: a man at his goal returns before
+                // any arithmetic (moveOne), so his position is the same bits.
+                CHECK(step == Scalar(0));
                 continue;
             }
             // A rusher moves at the fast pace; the leader exactly so, a follower up to the hurry factor
