@@ -633,6 +633,23 @@ struct ManTargetRules {
     Scalar pinned = 1;
 };
 
+// combat_rules.json -> drills (#820, drills.md 2; loaded by #836). Every sub-block is parsed, validated and
+// hashed once, though only `react` is read so far. `enabled` = the block was loaded; without it every drill
+// is off.
+struct DrillRules {
+    bool enabled = false;
+    Scalar reactFreshS = 0, reactPauseS = 0;                  // react (3): pause_s 0 turns it off
+    Scalar boundLengthM = 0, boundThreatS = 0, boundMaxS = 0; // bound (4): length_m 0 turns it off
+    std::int32_t boundMinMen = 0;
+    Scalar screenAheadM = 0, screenFarM = 0, screenOffsetM = 0; // screen (5)
+    Scalar casWoundedShare = 0, casCrawlMps = 0;                // casualty (6): wounded_share 0 turns it off
+    std::int32_t casCrawlRadiusCells = 0;
+    Scalar casDragQuietS = 0, casDragReachM = 0;
+    std::int32_t casDragRadiusCells = 0;
+    Scalar casDragMps = 0;
+    std::int32_t casMinFighters = 0;
+};
+
 struct CombatRules {
     // los
     std::int32_t peekCells = 0;
@@ -671,6 +688,7 @@ struct CombatRules {
     VehicleDamageRules vehicleDamage;   // #149 (vehicles.md 8)
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)
+    DrillRules drills;                  // #820, #836 (drills.md 2); not enabled = every drill off
     GarrisonRules garrison;             // #225 (buildings.md 2)
     BuildingDamageRules buildingDamage; // #295 (buildings.md 19)
     TransportRules transport;           // #400 (transport.md 2)

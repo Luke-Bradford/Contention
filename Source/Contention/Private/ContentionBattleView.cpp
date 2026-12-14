@@ -64,6 +64,9 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 
 using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
+// The speed look-dev poses play their clips at: ContentionUnitArt::RunMps before #824 raised it to 3.0, kept so the look-dev
+// crowd and pose shots play as before.
+constexpr float LookDevSpeedMps = 1.9f;
 constexpr float DeathBlendSeconds = 0.2f; // a death clip blends in from the pose he was in
 
 template <typename T>
@@ -84,6 +87,23 @@ T* LoadAsset(const TCHAR* Path, TArray<TObjectPtr<UObject>>& Keep)
 bool IsVehicle(simcore::UnitClass C)
 {
 	return C != simcore::UnitClass::Infantry && C != simcore::UnitClass::Engineer;
+}
+
+// The looks so far (#862): how many, the new ones, the book's fingerprint (equal across a rebuilt view, a restart of the
+// same battle and a reload) and the kits per faction.
+void LogLooks(const ContentionAppearance::FSoldierLookBook& Looks, int32 Added)
+{
+	FString Kits;
+	for (const TPair<FString, TMap<FString, int32>>& F : Looks.KitCounts())
+	{
+		Kits += FString::Printf(TEXT(" %s:"), *F.Key);
+		for (const TPair<FString, int32>& K : F.Value)
+		{
+			Kits += FString::Printf(TEXT(" %s %d"), *K.Key, K.Value);
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: looks %d (%d new), fingerprint %016llx, kits%s"), Looks.Num(), Added,
+		static_cast<unsigned long long>(Looks.Fingerprint()), *Kits);
 }
 
 // The model rifle in the hand bone's frame (#360): cm and degrees, tuned by eye on the retargeted rifle idle (a
@@ -136,6 +156,24 @@ FAutoConsoleCommandWithArgsAndOutputDevice SoldierTintCommand(TEXT("Contention.S
 			return;
 		}
 		GSoldierTint = Args[0] == TEXT("1");
+	}));
+#endif
+
+// Individual looks (#862) on or off for the soldiers made from now on: Contention.SoldierLooks 0 makes them as before
+// (shared materials, no custom data, no kit), for frame-time A/B in one run. Men already drawn keep theirs.
+bool GSoldierLooks = true;
+
+#if !UE_BUILD_SHIPPING
+FAutoConsoleCommandWithArgsAndOutputDevice SoldierLooksCommand(TEXT("Contention.SoldierLooks"),
+	TEXT("Contention.SoldierLooks <0|1>: give soldiers made from now on their individual look (Cut, Weather, kit) or not."),
+	FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateLambda([](const TArray<FString>& Args, FOutputDevice& Out) {
+		if (Args.Num() != 1 || (Args[0] != TEXT("0") && Args[0] != TEXT("1")))
+		{
+			Out.Log(TEXT("usage: Contention.SoldierLooks <0|1>"));
+			return;
+		}
+		GSoldierLooks = Args[0] == TEXT("1");
+		UE_LOG(LogContention, Display, TEXT("Soldier looks %s for soldiers made from now on"), GSoldierLooks ? TEXT("on") : TEXT("off"));
 	}));
 #endif
 
@@ -496,7 +534,7 @@ const AContentionBattleView::FVehicleArt& AContentionBattleView::VehicleArtFor(c
 }
 
 void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side, const FString& Faction,
-	ContentionUnitArt::ESoldierRole ModelRole)
+	ContentionUnitArt::ESoldierRole ModelRole, const ContentionAppearance::FSoldierLook* Look)
 {
 	const TArray<FSoldierArt>& Arts = SoldierArtFor(Faction);
 	if (Arts.Num() == 0)
@@ -548,6 +586,78 @@ void AContentionBattleView::MakeSoldier(FSoldierView& V, int32 Index, int32 Side
 		V.Rifle->SetupAttachment(V.Body, Art.RifleBone);
 		V.Rifle->RegisterComponent();
 	}
+	if (Look && GSoldierLooks && !Art.bTinted) // the mannequin placeholders have no kit or cloth parameters
+	{
+		ApplyLook(V, *Look);
+	}
+}
+
+void AContentionBattleView::ApplyLook(FSoldierView& V, const ContentionAppearance::FSoldierLook& Look)
+{
+	if (!V.Body)
+	{
+		return;
+	}
+	V.LookId = Look.Id;
+	// Custom primitive data costs no material instance: a material reads it or ignores it.
+	float Data[ContentionAppearance::SoldierDataFloats];
+	ContentionAppearance::SoldierData(Look, Data);
+	for (int32 I = 0; I < ContentionAppearance::SoldierDataFloats; ++I)
+	{
+		V.Body->SetCustomPrimitiveDataFloat(I, Data[I]);
+	}
+	// The art side's cloth materials take Cut and Weather as vector parameters (claude-brief.md, 13 December): an
+	// instance only where a material has one of them, so other models keep their shared materials.
+	const FLinearColor Cut(static_cast<float>(Look.Cut.X), static_cast<float>(Look.Cut.Y), static_cast<float>(Look.Cut.Z), 0.f);
+	const FLinearColor Weather(static_cast<float>(Look.Weather.X), static_cast<float>(Look.Weather.Y),
+		static_cast<float>(Look.Weather.Z), 0.f);
+	for (int32 M = 0; M < V.Body->GetNumMaterials(); ++M)
+	{
+		const UMaterialInterface* Material = V.Body->GetMaterial(M);
+		FLinearColor Unused;
+		const bool bCut = Material && Material->GetVectorParameterValue(FHashedMaterialParameterInfo(ContentionAppearance::CutParam), Unused);
+		const bool bWeather =
+			Material && Material->GetVectorParameterValue(FHashedMaterialParameterInfo(ContentionAppearance::WeatherParam), Unused);
+		if (bCut || bWeather)
+		{
+			UMaterialInstanceDynamic* MID = V.Body->CreateDynamicMaterialInstance(M);
+			MID->SetVectorParameterValue(ContentionAppearance::CutParam, Cut);
+			MID->SetVectorParameterValue(ContentionAppearance::WeatherParam, Weather);
+			++LookMaterials;
+		}
+	}
+	// His kit (march_cast.py: snapped to spine_03, no weld, no collision); plain, or a kit not imported, adds nothing.
+	UStaticMesh* KitMesh = KitMeshFor(Look);
+	if (KitMesh && V.Body->GetBoneIndex(ContentionAppearance::KitBone) != INDEX_NONE)
+	{
+		V.Kit = NewObject<UStaticMeshComponent>(this);
+		V.Kit->SetStaticMesh(KitMesh);
+		V.Kit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		V.Kit->SetupAttachment(V.Body, ContentionAppearance::KitBone);
+		V.Kit->RegisterComponent();
+		ApplySideTint(V);
+	}
+}
+
+UStaticMesh* AContentionBattleView::KitMeshFor(const ContentionAppearance::FSoldierLook& Look)
+{
+	const FString Path = ContentionAppearance::KitModelPath(Look);
+	if (Path.IsEmpty())
+	{
+		return nullptr;
+	}
+	if (UStaticMesh* const* Found = KitMeshes.Find(Path))
+	{
+		return *Found;
+	}
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Path, nullptr, LOAD_NoWarn);
+	KitMeshes.Add(Path, Mesh);
+	if (Mesh)
+	{
+		Loaded.Add(Mesh);
+	}
+	UE_LOG(LogContention, Display, TEXT("Battle view: kit model %s %s"), *Path, Mesh ? TEXT("loaded") : TEXT("not imported (plain)"));
+	return Mesh;
 }
 
 UMaterialInstanceDynamic* AContentionBattleView::SideTintFor(int32 Side)
@@ -598,6 +708,10 @@ void AContentionBattleView::ApplySideTint(FSoldierView& V) const
 	if (V.Body && V.Art && !V.Art->bTinted)
 	{
 		V.Body->SetOverlayMaterial(bSideTintOn ? V.SideTint : nullptr);
+		if (V.Kit)
+		{
+			V.Kit->SetOverlayMaterial(bSideTintOn ? V.SideTint : nullptr); // his pack reads as his side too (#862)
+		}
 	}
 }
 
@@ -712,12 +826,27 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			ESoldierAnim::KneelFire, ESoldierAnim::Prone, ESoldierAnim::ProneFire, ESoldierAnim::Crawl, ESoldierAnim::Idle,
 			ESoldierAnim::Fire};
 		const int32 Columns = FMath::CeilToInt(FMath::Sqrt(static_cast<float>(Crowd)));
+		// Their own looks (#862), keyed lookdev<I>, balanced per faction as a battle's are; not the battle's book.
+		auto RoleOf = [&Factions](int32 I) { return (I / Factions.Num()) % static_cast<int32>(ContentionUnitArt::ESoldierRole::Count); };
+		auto KeyOf = [](int32 I) { return FString::Printf(TEXT("lookdev%d"), I); };
+		ContentionAppearance::FSoldierLookBook CrowdLooks;
+		for (int32 F = 0; F < Factions.Num(); ++F)
+		{
+			TArray<ContentionAppearance::FSoldierLookBook::FPerson> People;
+			for (int32 I = F; I < Crowd; I += Factions.Num())
+			{
+				People.Add({KeyOf(I), RoleOf(I)});
+			}
+			CrowdLooks.Assign(Factions[F], People);
+		}
+		LogLooks(CrowdLooks, CrowdLooks.Num());
 		for (int32 I = 0; I < Crowd; ++I)
 		{
 			const int32 F = I % Factions.Num();
-			const int32 RoleIndex = (I / Factions.Num()) % static_cast<int32>(ContentionUnitArt::ESoldierRole::Count);
+			const int32 RoleIndex = RoleOf(I);
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
-			MakeSoldier(V, I, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(RoleIndex));
+			MakeSoldier(V, I, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(RoleIndex),
+				CrowdLooks.Find(Factions[F], KeyOf(I)));
 			if (!V.Body)
 			{
 				LookDev.Pop(); // no model and no mannequin to draw him with
@@ -726,10 +855,18 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			const FVector2f P(At.X + 2.f * (I % Columns), At.Y + 2.f * (I / Columns));
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
-			PlaySoldierAnim(V, Mix[I % UE_ARRAY_COUNT(Mix)], ContentionUnitArt::RunMps);
+			PlaySoldierAnim(V, Mix[I % UE_ARRAY_COUNT(Mix)], LookDevSpeedMps);
 			PlaceRifle(V);
 		}
-		UE_LOG(LogContention, Display, TEXT("Battle view: look-dev crowd of %d soldiers at (%.0f, %.0f)"), LookDev.Num(), At.X, At.Y);
+		int32 WithLook = 0, WithKit = 0;
+		for (const FSoldierView& V : LookDev)
+		{
+			WithLook += V.LookId.IsEmpty() ? 0 : 1;
+			WithKit += V.Kit ? 1 : 0;
+		}
+		UE_LOG(LogContention, Display,
+			TEXT("Battle view: look-dev crowd of %d soldiers at (%.0f, %.0f); %d with their look, %d with a kit model, %d look materials so far"),
+			LookDev.Num(), At.X, At.Y, WithLook, WithKit, LookMaterials);
 		return;
 	}
 	int32 Column = 0;
@@ -739,8 +876,11 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 		for (int32 N = 0; N < Arts.Num() && !Arts[N].bTinted; ++N)
 		{
 			FSoldierView& V = LookDev.AddDefaulted_GetRef();
-			// Side tint as the vehicle rows: the first faction is side 0.
-			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(N));
+			// Side tint as the vehicle rows: the first faction is side 0. Each model in the look of a man keyed lineup<N> (#862).
+			const ContentionAppearance::FSoldierLook Look =
+				ContentionAppearance::SoldierLook(Factions[F], N, FString::Printf(TEXT("lineup%d"), N),
+					ContentionAppearance::KitsFor(Factions[F])[N % ContentionAppearance::KitsFor(Factions[F]).Num()]);
+			MakeSoldier(V, N, F == 0 ? 0 : 1, Factions[F], static_cast<ContentionUnitArt::ESoldierRole>(N), &Look);
 			const FVector2f P(At.X + 3.f * Column++, At.Y);
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
@@ -796,6 +936,14 @@ void AContentionBattleView::CreateViews()
 	const simcore::World* Sim = Subsystem->GetSim();
 	const simcore::DataTables* Data = Subsystem->GetData();
 	const int32 Count = static_cast<int32>(Sim->soldierCount());
+	ContentionAppearance::FSoldierLookBook& Looks = Subsystem->GetLooks();
+	if (Count > Views.Num())
+	{
+		// Every man on foot so far gets his look before any is drawn, so the kits balance across the faction (#862); men
+		// with one (an earlier batch, or a view rebuilt in this battle) keep it.
+		const int32 Added = ContentionAppearance::AssignBattle(Looks, *Sim, *Data);
+		LogLooks(Looks, Added);
+	}
 	for (int32 I = Views.Num(); I < Count; ++I)
 	{
 		FSoldierView& V = Views.AddDefaulted_GetRef();
@@ -812,13 +960,11 @@ void AContentionBattleView::CreateViews()
 		}
 		else
 		{
-			// His model follows what the sim gave him (#650): the squad's leader, a launcher carrier or a machine gunner.
-			const uint32 SquadIndex = Sim->soldierSquad(S);
-			const bool bLeader = SquadIndex < Sim->squads().size() && Sim->squads()[SquadIndex].leader == S;
-			const uint32 WeaponIndex = Sim->soldierWeapon(S);
-			const simcore::WeaponKind Kind = WeaponIndex < Data->weapons.size() ? Data->weapons[WeaponIndex].kind : simcore::WeaponKind::SmallArms;
+			// His model follows what the sim gave him (#650): the squad's leader, a launcher carrier or a machine gunner. His
+			// look is his own (#862), by roster key, whatever view or actor draws him.
 			MakeSoldier(V, I, Side, Faction,
-				ContentionUnitArt::ChooseSoldierRole(bLeader, Kind == simcore::WeaponKind::MachineGun, Kind == simcore::WeaponKind::Atgm));
+				static_cast<ContentionUnitArt::ESoldierRole>(ContentionAppearance::SoldierRole(*Sim, *Data, S)),
+				Looks.Find(Faction, ContentionAppearance::SoldierRosterKey(S)));
 		}
 	}
 }
@@ -1160,14 +1306,20 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	else
 	{
-		if (TargetYaw.IsSet())
+		// Halted with no target, an infantryman faces his squad's cover threat point Q (#824, formations.md 13.5), so a man
+		// who stepped sideways into cover looks over it, not along it. Not a mortar crewman at (or on his way to or from)
+		// his tube: the crew code below turns him.
+		TOptional<FVector2f> Threat;
+		const uint32 ThreatSquad = Sim->soldierSquad(S);
+		if (Alive && V.Body && !V.bCrewWanted && V.CrewWeight <= 0.f && ThreatSquad < Sim->squads().size())
 		{
-			WantYaw = *TargetYaw;
+			if (const std::optional<simcore::Vec2> Q = Sim->squadCoverThreat(ThreatSquad))
+			{
+				Threat = FVector2f(Q->x, Q->y);
+			}
 		}
-		else if (Alive && Speed > ContentionUnitArt::MovingMps)
-		{
-			WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
-		}
+		WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, TargetYaw, Alive && Speed > ContentionUnitArt::MovingMps,
+			FVector2f(Cur.x - Prev.X, Cur.y - Prev.Y), FVector2f(Cur.x, Cur.y), Threat);
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
 	// Transport (transport.md 13): a passenger is not drawn; a man who just got out walks from the hull to the ramp
@@ -1319,6 +1471,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			const simcore::SuppressionState Suppression = Sim->soldierSuppressionState(S);
 			In.bPinned = Alive && Suppression == simcore::SuppressionState::Pinned;
 			In.bSuppressed = Alive && Suppression == simcore::SuppressionState::Suppressed;
+			In.bWalkingToCover = Alive && Sim->soldierWalkingToCover(S); // the scramble under fire runs (#824)
 			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
 			const uint32 SquadIndex = Sim->soldierSquad(S);
 			if (SquadIndex < Sim->squads().size())
@@ -2162,7 +2315,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 				V.Pose = EPose::Alive; // a dead look-dev man stands up again
 				StopRagdoll(V);
 				RaiseRifle(V);
-				PlaySoldierAnim(V, *GLookDevPose, ContentionUnitArt::RunMps);
+				PlaySoldierAnim(V, *GLookDevPose, LookDevSpeedMps);
 			}
 		}
 		UpdateRagdoll(V, DeltaSeconds);

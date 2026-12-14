@@ -4,7 +4,7 @@
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--formations FILE]
-//          [--duel 1] [--firefight R,COVER_A,COVER_B [--seeds N]]
+//          [--duel 1] [--drill NAME] [--firefight R,COVER_A,COVER_B [--seeds N]]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
@@ -40,6 +40,23 @@
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
 // --duel 1 (with --data) runs the mortar duel (#186, submitMortarDuel) on an open 1,024 m grid: indirect
 // fire, ranging and blasts; "launches" and "impacts" count its rounds.
+// --drill NAME (with --data; #836, docs/design/drills.md 9) runs a drill fixture on an open 512 x 512 cell
+// (1,024 m) grid for 3,000 ticks (the design says 2,400, but the squad reaches the MG's 400 m spotting range
+// only at about tick 2,730) and prints one "drill NAME: ..." line. `react`: an adc_rifle_squad at
+// (500, 100) ordered to (500, 900) at normal pace, an edp_mg_team at (500, 800) on fire at will, a wall on
+// cells (252..258, 205). The line: the first tick the squad is shot at, ContactReact events, men who walked
+// to a cover cell during the first pause, the distance moved in it by the man who led at the contact (m), and
+// the ticks the first pause ran from and to. `screen` (#838, drills.md 5): an adc_rifle_squad at (300, 300)
+// on hold fire with SetScreen on, ordered east to (700, 300); an edp_mg_team at (500, 420) on fire at will; a
+// hedge on cells (140..170, 155). `screen_off` is the same run without SetScreen. The line: the drill throws
+// (tick, P, and how far P is from the point 10 m from A toward Q, A being 12 m along the leader's route),
+// grenades left, squad casualties, and the share of the squad's soldier-ticks within 250 m of the MG whose
+// line from the MG is blocked (opacity >= 1 with smoke).
+// `casualty` (#839, drills.md 6): an adc_rifle_squad halted at (500, 300) with a wall on cells (240..260,
+// 154) (y 308-310 m), an edp_mg_team at (500, 450) on fire at will until tick 600 and then on hold fire, and
+// wounded_share 1. The line: wounded, crawls started and how many ended at rank 2, drags started and finished
+// (and how many finished at rank 2), the first DragStarted tick and how long after the squad was last shot at
+// it came, and Shot events by men who were dragging.
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders) and gives
 // the World its sides' start zones (taking cover guesses the enemy from them, #233).
@@ -83,6 +100,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -278,12 +296,82 @@ int runFirefightMode(const std::string& arg, const std::string& dataDir, std::ui
     return 0;
 }
 
+CellXY cellAt(Vec2 p) { // a cell is 2 m square
+    return {std::int32_t(p.x / 2), std::int32_t(p.y / 2)};
+}
+
+// --drill casualty (drills.md 9, #839): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
+bool submitDrillCasualty(World& w, const DataTables& d) {
+    const auto rifle = d.unitIndex("adc_rifle_squad");
+    const auto mg = d.unitIndex("edp_mg_team");
+    if (!rifle || !mg) return false;
+    w.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {500, 300}, .unitType = *rifle});
+    w.submit({.player = 1, .type = CommandType::SpawnSquad, .target = {500, 450}, .unitType = *mg});
+    w.submit({.tick = 600,
+              .player = 1,
+              .type = CommandType::SetFireMode,
+              .squad = 1,
+              .fireMode = FireMode::HoldFire});
+    return true;
+}
+
+bool isScreenDrill(const std::string& name) {
+    return name == "screen" || name == "screen_off";
+}
+
+// --drill screen (drills.md 9, #838): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
+bool submitDrillScreen(World& w, const DataTables& d, bool option) {
+    const auto rifle = d.unitIndex("adc_rifle_squad");
+    const auto mg = d.unitIndex("edp_mg_team");
+    if (!rifle || !mg) return false;
+    w.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {300, 300}, .unitType = *rifle});
+    w.submit({.player = 1, .type = CommandType::SpawnSquad, .target = {500, 420}, .unitType = *mg});
+    w.submit({.player = 0, .type = CommandType::SetFireMode, .squad = 0, .fireMode = FireMode::HoldFire});
+    if (option) w.submit({.player = 0, .type = CommandType::SetScreen, .squad = 0, .on = true});
+    w.submit({.player = 0,
+              .type = CommandType::Move,
+              .squad = 0,
+              .target = {700, 300},
+              .formation = Formation::Wedge,
+              .pace = MovePace::Normal});
+    return true;
+}
+
+// The point `ahead` metres along a route (the leader's look-ahead, as World's own alongRoute walks it).
+Vec2 routePoint(const std::vector<Vec2>& path, std::uint32_t next, Vec2 from, Vec2 aim, Scalar ahead) {
+    Vec2 to = aim;
+    for (std::size_t k = next;;) {
+        const Scalar len = length(to - from);
+        if (len >= ahead) return len > 0 ? from + (to - from) * (ahead / len) : to;
+        ahead -= len;
+        from = to;
+        if (++k >= path.size()) return to;
+        to = path[k];
+    }
+}
+
+// --drill react (drills.md 9): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
+bool submitDrillReact(World& w, const DataTables& d) {
+    const auto rifle = d.unitIndex("adc_rifle_squad");
+    const auto mg = d.unitIndex("edp_mg_team");
+    if (!rifle || !mg) return false;
+    w.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {500, 100}, .unitType = *rifle});
+    w.submit({.player = 1, .type = CommandType::SpawnSquad, .target = {500, 800}, .unitType = *mg});
+    w.submit({.player = 0,
+              .type = CommandType::Move,
+              .squad = 0,
+              .target = {500, 900},
+              .formation = Formation::Wedge,
+              .pace = MovePace::Normal});
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
-    std::string dataDir, mapFile, scenarioName, formationsFile = "data/formations.csv";
+    std::string dataDir, mapFile, scenarioName, formationsFile = "data/formations.csv", drillName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
@@ -311,6 +399,8 @@ int main(int argc, char** argv) {
             advanceTo = argv[i + 1];
         else if (!std::strcmp(k, "--breach"))
             breachArg = argv[i + 1];
+        else if (!std::strcmp(k, "--drill"))
+            drillName = argv[i + 1];
         else if (!std::strcmp(k, "--smoke-at"))
             smokeAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--snapshot-at"))
@@ -369,6 +459,9 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "%s\n", e.c_str());
         if (!data.ok()) return 1;
     }
+    // --drill casualty: every infantry casualty is wounded (drills.md 9), set before the World reads the
+    // data.
+    if (drillName == "casualty" && data.tables.combat) data.tables.combat->drills.casWoundedShare = Scalar(1);
     const DataTables* tables = dataDir.empty() ? nullptr : &data.tables;
     // #469: a run without --data still needs formation numbers; read them from formations.csv.
     DataLoadResult formationData;
@@ -411,10 +504,29 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--duel needs --data and excludes --demo and --map-file\n");
         return 2;
     }
-    // --duel: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain rules.
+    if (!drillName.empty() &&
+        (!tables || demo || duel || !mapFile.empty() ||
+         (drillName != "react" && drillName != "casualty" && !isScreenDrill(drillName)))) {
+        std::fprintf(stderr,
+                     "--drill needs --data, one of: react, screen, screen_off, casualty; it excludes --demo, "
+                     "--duel and --map-file\n");
+        return 2;
+    }
+    if (!drillName.empty()) ticks = 3000; // drills.md 9 says 2,400: contact comes at about tick 2,730 (below)
+    // --duel and --drill: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain
+    // rules; --drill react adds its wall on cells (252..258, 205).
     std::optional<GameplayGrid> openGrid;
-    if (duel) {
+    if (duel || !drillName.empty()) {
         openGrid = GameplayGrid::create(512, 512);
+        if (drillName == "react")
+            for (std::uint32_t x = 252; x <= 258; ++x)
+                openGrid->setFeature(x, 205, Feature::Wall);
+        if (drillName == "casualty")
+            for (std::uint32_t x = 240; x <= 260; ++x)
+                openGrid->setFeature(x, 154, Feature::Wall);
+        if (isScreenDrill(drillName))
+            for (std::uint32_t x = 140; x <= 170; ++x)
+                openGrid->setFeature(x, 155, Feature::Hedge);
         openGrid->rebuildCosts(tables->terrain);
     }
     MapLoadResult loadedMap;
@@ -555,6 +667,14 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--duel needs --data with the duel's units\n");
             return 1;
         }
+    } else if (!drillName.empty()) {
+        if (!(isScreenDrill(drillName)  ? submitDrillScreen(w, *tables, drillName == "screen")
+              : drillName == "casualty" ? submitDrillCasualty(w, *tables)
+                                        : submitDrillReact(w, *tables))) {
+            std::fprintf(stderr, "--drill %s needs --data with adc_rifle_squad and edp_mg_team\n",
+                         drillName.c_str());
+            return 1;
+        }
     } else if (demo) {
         if (!tables || !submitDemoSkirmish(w, *tables)) {
             std::fprintf(stderr, "--demo needs --data with the demo skirmish units\n");
@@ -586,6 +706,36 @@ int main(int argc, char** argv) {
                tables->units[w.soldierUnitType(soldier)].unitClass == UnitClass::Mbt;
     };
     std::vector<std::size_t> mounted, dismounted; // #401: per player
+    // --drill react (#836): the first tick the rifle squad was shot at, ContactReact events, the men who
+    // walked to a cover cell during the first pause, the leader's start of it and the farthest he went.
+    Tick drillFirstShot = kNeverTick, drillPauseFrom = 0, drillPauseTo = 0;
+    std::size_t drillReacts = 0;
+    std::vector<std::uint32_t> drillWalkers;
+    std::size_t contactReacts = 0; // #836: ContactReact events of every squad, over the run
+    std::uint32_t drillLeader = kNoSoldier;
+    Vec2 drillStart{};
+    Scalar drillMoved = 0;
+    // --drill screen (#838): the drill throws (tick, P, P's error against A + 10 m toward Q), and the blocked
+    // share of the squad's soldier-ticks within 250 m of the MG.
+    struct ScreenThrow {
+        Tick tick;
+        Vec2 p;
+        Scalar err;
+    };
+    std::vector<ScreenThrow> screenThrows;
+    // --drill casualty (#839): counts over the run, the first DragStarted and how long the squad had been
+    // quiet.
+    std::size_t casWounded = 0, casCrawls = 0, casCrawlsAtRank2 = 0, casDragsStarted = 0, casDragsEnded = 0,
+                casDragsAtRank2 = 0, casDraggerShots = 0;
+    Tick casFirstDrag = kNeverTick, casQuietBefore = 0;
+    std::vector<std::uint32_t> casCrawlers;
+    // Casualty counts of any run (#839): wounded, those with cover in reach (already at rank 2 or a crawl
+    // goal), drags started (and within 30 s of the wound), finished and dropped.
+    std::size_t woundedAll = 0, woundedReach = 0, dragsStarted = 0, dragsQuick = 0, dragsFinished = 0,
+                dragsDropped = 0;
+    std::vector<Tick> woundedAt;
+    std::vector<std::uint8_t> casWasDragging;
+    std::size_t screenSeen = 0, screenBlocked = 0;
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -714,6 +864,18 @@ int main(int argc, char** argv) {
             for (std::uint32_t i = 0; i < n; ++i)
                 lastPos[i] = w.soldierPosition(i);
         }
+        // --drill screen: the leader's route as the squad's drill step sees it (before the tick's movement).
+        Vec2 preLead{}, preA{};
+        if (isScreenDrill(drillName) && !w.squads().empty()) { // empty until the first step spawns them
+            const Squad& sq = w.squads()[0];
+            if (sq.leader != kNoSoldier && w.soldierAlive(sq.leader)) {
+                preLead = w.soldierPosition(sq.leader);
+                const Vec2 aim = sq.path.empty()
+                                     ? sq.destination
+                                     : sq.path[std::min<std::size_t>(sq.pathNext, sq.path.size() - 1)];
+                preA = routePoint(sq.path, sq.pathNext, preLead, aim, tables->combat->drills.screenAheadM);
+            }
+        }
         w.step();
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
             for (std::uint32_t i = 0; i < w.soldierCount() && i < lastPos.size(); ++i) {
@@ -733,12 +895,109 @@ int main(int argc, char** argv) {
                 steps[i][stepCount[i] % kWindow] = d;
                 ++stepCount[i];
             }
+        if (isScreenDrill(drillName) && w.squads().size() >= 2) {
+            for (const auto& e : w.events())
+                if (e.type == CombatEventType::SmokeLaunched && e.drill && e.squad == 0) {
+                    // Q: the MG man nearest the squad's centroid (formations.md 11.3 rule 2). Rule 1 (the
+                    // most suppressed man's last threat) can name another MG man once shots land: then `err`
+                    // shows it.
+                    Vec2 centroid{};
+                    std::size_t living = 0;
+                    for (const auto m : w.squads()[0].members)
+                        if (w.soldierAlive(m)) {
+                            centroid = centroid + w.soldierPosition(m);
+                            ++living;
+                        }
+                    centroid = centroid * (Scalar(1) / Scalar(living));
+                    Vec2 q{};
+                    Scalar best = std::numeric_limits<Scalar>::infinity();
+                    for (const auto m : w.squads()[1].members)
+                        if (w.soldierAlive(m) && lengthSq(w.soldierPosition(m) - centroid) < best) {
+                            best = lengthSq(w.soldierPosition(m) - centroid);
+                            q = w.soldierPosition(m);
+                        }
+                    const Vec2 dir = q - preA;
+                    const Vec2 expect = preA + dir * (tables->combat->drills.screenOffsetM / length(dir));
+                    screenThrows.push_back({w.tick() - 1, e.at, length(e.at - expect)});
+                }
+            const Squad& sq = w.squads()[0];
+            const Squad& mgSquad = w.squads()[1];
+            if (mgSquad.leader != kNoSoldier && w.soldierAlive(mgSquad.leader)) {
+                const Vec2 mgAt = w.soldierPosition(mgSquad.leader);
+                for (const auto m : sq.members) {
+                    if (!w.soldierAlive(m) || length(w.soldierPosition(m) - mgAt) > Scalar(250)) continue;
+                    ++screenSeen;
+                    screenBlocked += w.sightBlocked(cellAt(mgAt), cellAt(w.soldierPosition(m)));
+                }
+            }
+        }
+        if (drillName == "casualty") {
+            casWasDragging.resize(w.soldierCount(), 0);
+            for (const auto& e : w.events()) {
+                if (e.type == CombatEventType::Wounded) {
+                    ++casWounded;
+                    if (length(w.soldierGoal(e.target) - w.soldierPosition(e.target)) > Scalar(0.25)) {
+                        ++casCrawls; // he has somewhere to crawl to
+                        casCrawlers.push_back(e.target);
+                    }
+                } else if (e.type == CombatEventType::DragStarted) {
+                    ++casDragsStarted;
+                    if (casFirstDrag == kNeverTick) {
+                        casFirstDrag = w.tick() - 1;
+                        const Tick last = w.squads()[0].lastShotAt;
+                        casQuietBefore = last == kNeverTick ? casFirstDrag : casFirstDrag - last;
+                    }
+                } else if (e.type == CombatEventType::DragEnded && w.soldierWounded(e.target)) {
+                    ++casDragsEnded;
+                    casDragsAtRank2 += w.soldierCoverRank(e.target) == 2;
+                } else if (e.type == CombatEventType::Shot &&
+                           (w.soldierDragging(e.shooter) != kNoSoldier || casWasDragging[e.shooter])) {
+                    ++casDraggerShots;
+                }
+            }
+            for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
+                casWasDragging[i] = w.soldierDragging(i) != kNoSoldier;
+        }
+        if (!drillName.empty() && !isScreenDrill(drillName) && drillName != "casualty") {
+            const Squad& sq = w.squads()[0];
+            if (drillFirstShot == kNeverTick && sq.lastShotAt != kNeverTick) drillFirstShot = sq.lastShotAt;
+            for (const auto& e : w.events()) {
+                if (e.type != CombatEventType::ContactReact || e.squad != 0) continue;
+                if (drillReacts++ == 0) {
+                    drillPauseFrom = w.tick() - 1;
+                    drillPauseTo = sq.reactUntil;
+                    drillLeader = sq.leader;
+                    drillStart = w.soldierPosition(drillLeader);
+                }
+            }
+            if (drillReacts > 0 && w.tick() - 1 >= drillPauseFrom && w.tick() <= drillPauseTo) {
+                // The man who led at the contact, while he lives (a dead one stays where he fell).
+                drillMoved = std::max(drillMoved, length(w.soldierPosition(drillLeader) - drillStart));
+                for (const auto m : sq.members)
+                    if (w.soldierWalkingToCover(m) &&
+                        std::find(drillWalkers.begin(), drillWalkers.end(), m) == drillWalkers.end())
+                        drillWalkers.push_back(m);
+            }
+        }
         for (const auto& e : w.events()) {
             if (victory && !commanders.empty() &&
                 (e.type == CombatEventType::PointCaptured || e.type == CombatEventType::PointNeutralised))
                 pointLog += " " + victory->points[e.point].id + ":" +
                             (e.type == CombatEventType::PointCaptured ? std::to_string(e.player) : "-") +
                             "@" + std::to_string(w.tick());
+            contactReacts += e.type == CombatEventType::ContactReact;
+            if (e.type == CombatEventType::Wounded) {
+                ++woundedAll;
+                woundedReach += w.soldierCoverRank(e.target) == 2 ||
+                                length(w.soldierGoal(e.target) - w.soldierPosition(e.target)) > Scalar(0.25);
+                woundedAt.resize(w.soldierCount(), kNeverTick);
+                woundedAt[e.target] = w.tick() - 1;
+            }
+            if (e.type == CombatEventType::DragStarted) {
+                ++dragsStarted;
+                dragsQuick += woundedAt.size() > e.target && w.tick() - 1 - woundedAt[e.target] <= 600;
+            }
+            if (e.type == CombatEventType::DragEnded) (e.survived ? dragsFinished : dragsDropped)++;
             shots += e.type == CombatEventType::Shot;
             hits += e.type == CombatEventType::Hit;
             kills += e.type == CombatEventType::Kill;
@@ -827,6 +1086,7 @@ int main(int argc, char** argv) {
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
         std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
         if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
+        if (contactReacts > 0) std::printf("contact reacts %zu\n", contactReacts); // #836, drills.md 3
         if (breachAt) {                                                            // #448
             std::size_t cells = 0;
             for (const BreachGap& g : w.breaches())
@@ -864,6 +1124,10 @@ int main(int argc, char** argv) {
         for (std::size_t p = 0; p < dead.size(); ++p)
             std::printf(" %zu:%zu", p, dead[p]);
         std::printf("\n");
+        if (woundedAll > 0) // #839
+            std::printf("casualties wounded %zu in reach of rank 2 %zu drags started %zu within 30 s %zu "
+                        "finished %zu dropped %zu\n",
+                        woundedAll, woundedReach, dragsStarted, dragsQuick, dragsFinished, dragsDropped);
         // #384: the missile line only when one was launched, the MBT line only when the run has an MBT, so
         // runs without either print what they did before.
         std::size_t mbts = 0;
@@ -961,6 +1225,31 @@ int main(int argc, char** argv) {
                 std::printf(" %u:%d:%d:%d", t, w.treePoints(t), w.treeState(t), w.treeFallDir(t));
         std::printf("\n");
     }
+    if (isScreenDrill(drillName)) {
+        std::size_t dead = 0;
+        for (const auto m : w.squads()[0].members)
+            dead += !w.soldierAlive(m);
+        std::printf("drill %s: drill throws %zu", drillName.c_str(), screenThrows.size());
+        for (const ScreenThrow& st : screenThrows)
+            std::printf(" [tick %u P (%.2f, %.2f) err %.4f m]", st.tick, double(st.p.x), double(st.p.y),
+                        double(st.err));
+        std::printf(" charges left %u casualties %zu blocked share %.4f (%zu of %zu soldier-ticks)\n",
+                    w.squads()[0].smokeCharges, dead,
+                    screenSeen ? double(screenBlocked) / double(screenSeen) : 0.0, screenBlocked, screenSeen);
+    } else if (drillName == "casualty") {
+        // Crawlers who were not dragged afterwards lie at rank 2 now; a dragged one is counted by its drag.
+        for (const auto c : casCrawlers)
+            casCrawlsAtRank2 += w.soldierCoverRank(c) == 2;
+        std::printf(
+            "drill casualty: wounded %zu crawls %zu at rank 2 %zu drags started %zu finished %zu at rank 2 "
+            "%zu first drag at %d (quiet %u ticks) dragger shots %zu\n",
+            casWounded, casCrawls, casCrawlsAtRank2, casDragsStarted, casDragsEnded, casDragsAtRank2,
+            casFirstDrag == kNeverTick ? -1 : int(casFirstDrag), casQuietBefore, casDraggerShots);
+    } else if (!drillName.empty())
+        std::printf(
+            "drill %s: first shot at %d reacts %zu walked to cover %zu leader moved %.2f m pause %u..%u\n",
+            drillName.c_str(), drillFirstShot == kNeverTick ? -1 : int(drillFirstShot), drillReacts,
+            drillWalkers.size(), double(drillMoved), drillPauseFrom, drillPauseTo);
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);
     return 0;

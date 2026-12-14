@@ -547,7 +547,7 @@ TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the
 // (206, 385), seed 1. A follower beside the farm wall had its goal at the start of the leader's path, 278 m
 // back. With breadcrumbs reaching back four waypoints, no follower's goal is ever far from his leader.
 TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever more than 60 m, scaled with "
-          "walk_mps, from his leader (#174 P2b)") {
+          "walk_mps, from his leader unless it is one of the four breadcrumb waypoints (#174 P2b)") {
     const MapLoadResult map = loadMapFile(
         std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", realData().terrain);
     REQUIRE(map.ok());
@@ -557,8 +557,16 @@ TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever 
     World w({.seed = 1, .data = &realData(), .grid = &map.map->grid, .buildings = &map.map->buildings});
     submitScenario(w, *scenario.scenario);
     submitScenarioAdvance(w, *scenario.scenario, {206, 385});
+    // 60 m at 1.6 m/s; the look-ahead grows with the walk speed (#822). 278 m was the bug.
+    const Scalar bound = Scalar(60) * realData().combat->walkMps / Scalar(1.6); // 82.5 m at 2.2 m/s
+    // A follower who cannot walk straight to his slot heads for the latest of the leader's waypoints he can
+    // see, reaching back kBreadcrumbReach = 4 of them from the one the leader walks to (world.cpp). Where he
+    // stands behind a wall that waypoint can be farther than `bound` from the leader (96.0 m on this seed
+    // after react to contact, #836, changed the squads' timing). The bug was a goal at the path's start,
+    // more than four waypoints back, so a goal beyond `bound` must be one of those five.
+    constexpr std::size_t kReach = 4;
     Scalar worst = 0;
-    std::uint32_t checked = 0;
+    std::uint32_t checked = 0, breadcrumbs = 0;
     for (int t = 0; t < 4800; ++t) {
         w.step();
         for (std::uint32_t si = 0; si < w.squads().size(); ++si) {
@@ -566,15 +574,22 @@ TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever 
             if (w.squadPath(si).empty() || s.leader == kNoSoldier) continue;
             for (const auto m : s.members) {
                 if (m == s.leader || !w.soldierAlive(m)) continue;
-                worst = std::max(worst, length(w.soldierGoal(m) - w.soldierPosition(s.leader)));
+                const Scalar d = length(w.soldierGoal(m) - w.soldierPosition(s.leader));
+                worst = std::max(worst, d);
                 ++checked;
+                if (d <= bound) continue;
+                ++breadcrumbs;
+                const std::size_t last = std::min<std::size_t>(s.pathNext, s.path.size() - 1);
+                bool allowed = false;
+                for (std::size_t k = last >= kReach ? last - kReach : 0; k <= last; ++k)
+                    allowed = allowed || w.soldierGoal(m) == s.path[k];
+                CHECK(allowed);
             }
         }
     }
-    MESSAGE("largest follower-goal to leader distance (m): " << worst);
+    MESSAGE("largest follower-goal to leader distance (m): " << worst << ", beyond " << bound
+                                                             << " m (breadcrumbs): " << breadcrumbs);
     CHECK(checked > 10000);
-    // 60 m at 1.6 m/s; the look-ahead grows with the walk speed (#822). 278 m was the bug.
-    CHECK(worst <= Scalar(60) * realData().combat->walkMps / Scalar(1.6)); // 82.5 m at 2.2 m/s
 }
 
 TEST_CASE("pathmove: a squad waiting for its path holds, then walks the same path as with a big budget") {

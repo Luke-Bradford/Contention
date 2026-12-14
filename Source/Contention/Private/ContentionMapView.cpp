@@ -4,6 +4,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "ContentionAppearance.h"
 #include "ContentionBuildingModel.h"
 #include "ContentionRuinKit.h"
 #include "Contention.h"
@@ -416,6 +417,11 @@ bool AContentionMapView::DrawBuildingModel(int32 Index, int32 State)
 	Component->SetupAttachment(RootComponent);
 	Component->SetWorldTransform(ContentionBuildingModel::PlacementFor(Draw.Spec.Polygon, GroundM));
 	Component->RegisterComponent();
+	// Its look by building id (#862): the same in every state, since each state's model is a new component.
+	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); Sim && Sim->GetMap())
+	{
+		ContentionAppearance::SetPlacementData(*Component, UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), Draw.Spec.Id);
+	}
 	Draw.Model = Component;
 	return true;
 }

@@ -1,5 +1,7 @@
 #include "ContentionUnitArt.h"
 
+#include "ContentionCoords.h"
+
 namespace
 {
 const TCHAR* const Root = TEXT("/Game/Units");
@@ -221,6 +223,10 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 	{
 		return ESoldierAnim::Dive; // a drop under way ends on the ground, whatever changed meanwhile
 	}
+	if (bMoving && In.bWalkingToCover && (In.bPinned || In.bSuppressed))
+	{
+		return ESoldierAnim::Run; // the scramble to cover under fire (#824); on arrival the pinned branch drops him
+	}
 	if (In.bPinned)
 	{
 		if (In.Was != ESoldierAnim::Count && StanceOf(In.Was) == 0)
@@ -258,6 +264,28 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		return ESoldierAnim::Idle;
 	}
 	return In.bHit ? ESoldierAnim::KneelHit : In.bFiring ? ESoldierAnim::KneelFire : ESoldierAnim::Kneel;
+}
+
+float ContentionUnitArt::SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step,
+	FVector2f Pos, TOptional<FVector2f> Threat)
+{
+	if (TargetYaw.IsSet())
+	{
+		return *TargetYaw;
+	}
+	if (bMoving)
+	{
+		return ContentionCoords::YawOf(Step.X, Step.Y);
+	}
+	if (Threat.IsSet())
+	{
+		const FVector2f To = *Threat - Pos;
+		if (To.SizeSquared() > 0.01f)
+		{
+			return ContentionCoords::YawOf(To.X, To.Y);
+		}
+	}
+	return CurrentYaw;
 }
 
 namespace

@@ -153,6 +153,7 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.u8(static_cast<std::uint8_t>(c.fireMode));
     out.u32(c.targetSquad);
     out.u8(static_cast<std::uint8_t>(c.shell));
+    out.boolean(c.on); // #838 (version 20)
 }
 
 // Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
@@ -172,9 +173,10 @@ Command readCommand(SnapshotReader& in) {
     c.fireMode = static_cast<FireMode>(in.u8());
     c.targetSquad = in.u32();
     c.shell = static_cast<Shell>(in.u8());
+    c.on = in.boolean();
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());
@@ -507,6 +509,8 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(speedFactor_);
     out.array(blocked_);
     out.array(spotSignature_);
+    out.array(wounded_); // #839 (version 21)
+    out.array(dragging_);
 
     out.count(squads_.size());
     for (const Squad& s : squads_) {
@@ -537,6 +541,12 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.boolean(s.hasCoverThreat);
         out.vec2(s.coverThreat);
         out.u32(s.coverRetryTick); // #823 (version 18)
+        out.u32(s.lastShotAt);     // #836 (version 19)
+        out.u32(s.reactUntil);
+        out.vec2(s.contactPoint);
+        out.u32(s.contactTick);
+        out.boolean(s.hasContact);
+        out.boolean(s.screenMoves); // #838 (version 20)
         out.boolean(s.missionActive);
         out.vec2(s.missionPoint);
         out.u32(s.roundsLeft);
@@ -800,6 +810,8 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(speedFactor_, n);
     in.arrayOf(blocked_, n);
     in.arrayOf(spotSignature_, n);
+    in.arrayOf(wounded_, n);
+    in.arrayOf(dragging_, n);
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);
@@ -833,6 +845,12 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.hasCoverThreat = in.boolean();
         s.coverThreat = in.vec2();
         s.coverRetryTick = in.u32();
+        s.lastShotAt = in.u32();
+        s.reactUntil = in.u32();
+        s.contactPoint = in.vec2();
+        s.contactTick = in.u32();
+        s.hasContact = in.boolean();
+        s.screenMoves = in.boolean();
         s.missionActive = in.boolean();
         s.missionPoint = in.vec2();
         s.roundsLeft = in.u32();
@@ -894,6 +912,13 @@ bool World::readSnapshot(SnapshotReader& in) {
         // #547: a back-off exists only on a path (so only with a grid), and its count stops at the block
         // that fails the move.
         in.require(std::isfinite(s.manoeuvreLeft));
+        in.require(std::isfinite(s.contactPoint.x) && std::isfinite(s.contactPoint.y)); // #836
+        // #836: a reaction runs at most pause_s (schema maximum 10 s = 200 ticks at 20 Hz) from a tick
+        // already played, so a blob cannot freeze a squad until a far-off tick; the shot and contact ticks
+        // lie in the past.
+        in.require(s.reactUntil <= tick_ + 10 * 20);
+        in.require(s.lastShotAt == kNeverTick || s.lastShotAt <= tick_);
+        in.require(s.contactTick <= tick_);
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
         in.require(s.backoffs == 0 || !s.path.empty());
@@ -929,6 +954,12 @@ bool World::readSnapshot(SnapshotReader& in) {
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
         in.require(side_[i] <= 1);
+        in.require(wounded_[i] <= 1 &&
+                   (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty
+        // #839: a drag links a living man to a wounded one of his own squad, and no wounded man is dragged by
+        // two (draggedBy_ is rebuilt from the links below).
+        in.require(dragging_[i] == kNoSoldier || (dragging_[i] < n && hp_[i] > 0 && wounded_[dragging_[i]] &&
+                                                  squadOf_[dragging_[i]] == squadOf_[i]));
         in.require(weapon_[i] < nWeapons || weapon_[i] == kNoWeapon);
         in.require(target_[i] < n || target_[i] == kNoTarget);
         in.require(suppState_[i] <= static_cast<std::uint8_t>(SuppressionState::Pinned));
@@ -944,6 +975,15 @@ bool World::readSnapshot(SnapshotReader& in) {
         for (const auto i : *v)
             in.require(i < n);
     in.require(spottedUntil_.size() <= 256); // one row per PlayerId at most
+    // #839: the reverse drag link, rebuilt. Drags need a drills block and a grid, and no man is dragged
+    // twice.
+    draggedBy_.assign(n, kNoSoldier);
+    for (std::uint32_t i = 0; i < n && in.ok(); ++i) {
+        if (dragging_[i] == kNoSoldier) continue;
+        in.require(rules_ && rules_->drills.enabled && config_.grid &&
+                   draggedBy_[dragging_[i]] == kNoSoldier);
+        if (in.ok()) draggedBy_[dragging_[i]] = i;
+    }
     if (!in.ok()) return false;
 
     readCommands(in, pending_);
