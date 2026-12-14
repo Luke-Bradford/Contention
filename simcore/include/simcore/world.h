@@ -154,6 +154,9 @@ struct Squad {
     Vec2 contactPoint{};
     Tick contactTick = 0;
     bool hasContact = false;
+    // drills.md 5 (#838): the player's option to screen the squad's own crossings with hand smoke. Set by
+    // SetScreen, stored even while broken or without smoke; the slice AI never sets it.
+    bool screenMoves = false;
     // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
     // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
     // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
@@ -475,8 +478,9 @@ struct CombatEvent {
     bool indirect = false;                           // Impact: true for an indirect round
     Shell shell = Shell::HE;                         // RoundLaunched, Impact (#196); HE for direct HE
     SmokeSource smokeSource = SmokeSource::None;     // SmokeLaunched
-    std::uint32_t building = kNoBuilding;            // GarrisonEntered / GarrisonExited / BuildingDamaged
-    std::int32_t buildingState = 0;                  // BuildingDamaged: the new state (buildings.md 19.1)
+    bool drill = false; // SmokeLaunched (#838): true for a throw the squad's own drill made (drills.md 5)
+    std::uint32_t building = kNoBuilding;              // GarrisonEntered / GarrisonExited / BuildingDamaged
+    std::int32_t buildingState = 0;                    // BuildingDamaged: the new state (buildings.md 19.1)
     VehicleOutcome outcome = VehicleOutcome::NoEffect; // VehicleDamaged (#149)
     std::uint32_t carrier = kNoSquad;                  // Mounted, Dismounted, PassengersHit: carrier squad
     std::uint32_t killed = 0, survived = 0;            // PassengersHit; CrewBailed: survived
@@ -735,6 +739,11 @@ class World {
     // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
     // its contact mark (empty until the first reaction; a later contact overwrites it).
     bool squadReacting(std::uint32_t s) const { return tick_ < squads_[s].reactUntil; }
+    // drills.md 5, 8 (#838): squad `s` has the smoke-on-the-move option on.
+    bool squadScreenMoves(std::uint32_t s) const { return squads_[s].screenMoves; }
+    // combat.md 6.6: a clear line from cell a to cell b is blocked now (opacity >= 1 with this tick's smoke)?
+    // The simcli fixtures read it (#838). Pure.
+    bool sightBlocked(CellXY a, CellXY b) const { return rules_ && sightOpacity(a, b) >= Scalar(1); }
     struct Contact {
         Vec2 point;
         Tick tick;
@@ -1077,7 +1086,10 @@ class World {
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
     // Drills (#836, drills.md 3, 7 step 7b): react to contact, then lastShotAt for the squads shot at.
     void updateDrills();
-    bool drillEligible(const Squad& s) const;                      // drills.md 1 "eligible"
+    bool drillEligible(const Squad& s) const;
+    void drillScreen(
+        std::uint32_t si,
+        bool shotNow); // drills.md 5: smoke on the move                      // drills.md 1 "eligible"
     void markShotAt(std::uint32_t soldier, std::uint32_t shooter); // a shot targeted or near-missed `soldier`
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
@@ -1317,7 +1329,7 @@ class World {
     // 6.3-6.4's rules for squad `squad` and point P, and the throw or salvo if they all pass (charge,
     // cooldown, clouds, SmokeLaunched). False, with nothing changed, when a rule refuses. The Smoke order and
     // the crew's smoke reflex (vehicles.md 10.6) both go through it.
-    bool launchSmoke(std::uint32_t squad, Vec2 p);
+    bool launchSmoke(std::uint32_t squad, Vec2 p, bool drill = false);
     // 6.2: append a cloud of `source` (Grenade or Discharger) centred on cell `centre`, active from
     // `startTick`; a full list first drops its lowest id. Used by the Smoke order and the test hook.
     void addCloud(SmokeSource source, CellXY centre, Tick startTick);

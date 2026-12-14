@@ -119,7 +119,7 @@ void World::orderSmoke(const Command& cmd) {
     if (!launchSmoke(cmd.squad, cmd.target)) dropOrder(cmd);
 }
 
-bool World::launchSmoke(std::uint32_t squad, Vec2 p) {
+bool World::launchSmoke(std::uint32_t squad, Vec2 p, bool drill) {
     Squad& s = squads_[squad];
     if (s.broken) return false; // orders.md 6.2 rule B: smoke is not running away
     if (s.smokeSource == SmokeSource::None || s.smokeCharges == 0) return false;
@@ -167,7 +167,8 @@ bool World::launchSmoke(std::uint32_t squad, Vec2 p) {
                        .weapon = kNoWeapon,
                        .squad = squad,
                        .at = p,
-                       .smokeSource = s.smokeSource});
+                       .smokeSource = s.smokeSource,
+                       .drill = drill});
     return true;
 }
 

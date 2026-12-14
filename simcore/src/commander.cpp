@@ -1502,6 +1502,7 @@ std::uint64_t Commander::stateHash() const {
             h.add(static_cast<std::uint8_t>(c.fireMode));
             h.add(c.targetSquad);
             h.add(static_cast<std::uint8_t>(c.shell));
+            h.add(static_cast<std::uint8_t>(c.on));
         }
     }
     return h.value();

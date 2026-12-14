@@ -69,6 +69,7 @@ enum class CommandType : std::uint8_t {
     Dismount = 11, // passenger squad, or every squad of carrier `squad`, gets out (transport.md 4.2)
     Breach = 12,   // engineer squad places a charge on the wall, hedge or building at `target`, walking at
                    // `pace` (engineers.md 4)
+    SetScreen = 13, // squad's screenMoves option = `on` (drills.md 5)
 };
 
 struct Command {
@@ -99,6 +100,8 @@ struct Command {
     std::uint32_t targetSquad = kNoSquad;
     // FireMission only: the shell (combat.md 6.5). A value outside Shell makes the command ignored.
     Shell shell = Shell::HE;
+    // SetScreen only: the squad's screenMoves option (drills.md 5).
+    bool on = false;
 
     friend bool operator==(const Command&, const Command&) = default;
 };

@@ -583,6 +583,10 @@ void World::applyFiltered(const Command& cmd) {
             static_cast<std::size_t>(cmd.fireMode) < kFireModeCount)
             squads_[cmd.squad].fireMode = cmd.fireMode;
         break;
+    case CommandType::SetScreen: // drills.md 5: stored even while broken or without smoke
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player)
+            squads_[cmd.squad].screenMoves = cmd.on;
+        break;
     case CommandType::Engage:
         // orders.md 4.3: the target must be another player's squad with a living member, else OrderDropped.
         // It need not be spotted: the focus applies once it is.
@@ -2217,6 +2221,47 @@ bool World::drillEligible(const Squad& s) const {
            suppressible(s.leader) && s.breachPlacer == kNoSoldier && s.pathTicket == 0;
 }
 
+// drills.md 5 (#838), after the squad's reaction: a squad with `screenMoves` on that is about to cross open
+// ground under a known threat throws one grenade between the two, exactly as an accepted Smoke order. Every
+// condition below is a rule of 5; a failed one spends nothing. `shotNow`: a member was shot at this tick
+// (lastShotAt is only written at the end of 7b).
+void World::drillScreen(std::uint32_t si, bool shotNow) {
+    Squad& s = squads_[si];
+    const DrillRules& d = rules_->drills;
+    if (!config_.grid || !drillEligible(s) || s.smokeSource != SmokeSource::Grenade || s.smokeCharges == 0 ||
+        tick_ < s.smokeReadyTick)
+        return;
+    const std::optional<Vec2> centroid = centroidOf(s);
+    if (!centroid) return;
+    const std::optional<Vec2> seen = seenThreat(s, *centroid); // rules 1 and 2 only: no grenade on a guess
+    if (!seen) return;
+    const Vec2 q = *seen;
+    // The leader's route, as updateFormations walks it: to path[pathNext] (the destination without a path),
+    // then on. Both points must lie on it, so the rest of it must be at least far_m long.
+    const Vec2 lead = soldierPosition(s.leader);
+    Vec2 aim = s.destination;
+    if (!s.path.empty()) aim = s.path[std::min<std::size_t>(s.pathNext, s.path.size() - 1)];
+    Scalar remaining = length(aim - lead);
+    for (std::size_t k = std::size_t(s.pathNext) + 1; k < s.path.size(); ++k)
+        remaining += length(s.path[k] - s.path[k - 1]);
+    if (remaining < d.screenFarM) return;
+    const Vec2 a = alongRoute(s.path, s.pathNext, lead, aim, d.screenAheadM);
+    const Vec2 b = alongRoute(s.path, s.pathNext, lead, aim, d.screenFarM);
+    const CellXY qc = cellOf(q);
+    for (const Vec2 x : {a, b}) {
+        const CellXY xc = cellOf(x);
+        if (coverRank(xc, qc) != 0 || sightOpacity(qc, xc) >= Scalar(1)) return; // not open, or screened
+    }
+    // The crossing is starting (the leader is still in cover or hidden) or under fire now.
+    const bool shotRecently =
+        shotNow || (s.lastShotAt != kNeverTick && tick_ - s.lastShotAt <= secondsToTicks(d.boundThreatS));
+    if (coverRank(cellOf(lead), qc) < 1 && !shotRecently) return;
+    const Vec2 dir = q - a;
+    const Scalar len = length(dir);
+    if (!(len >= Scalar(0.5))) return; // the enemy stands on the route: no direction, no division by zero
+    launchSmoke(si, clampToMap(a + dir * (d.screenOffsetM / len)), true);
+}
+
 // Tick step 7b (drills.md 7, #836), squads in index order: end or cancel a reaction, start one (3), then
 // lastShotAt for the squads shot at this tick, so the freshness test reads the value from before this tick.
 void World::updateDrills() {
@@ -2240,20 +2285,23 @@ void World::updateDrills() {
             releaseCover(s); // after the pause the move goes on: the formation step gives goals again
         }
         const std::uint32_t shooter = shotAtBy_[si];
-        if (shooter == kNoSoldier || !reactOn) continue;
-        const bool contact = s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > fresh;
-        if (!contact || tick_ < s.reactUntil || !drillEligible(s) || s.pace == MovePace::Fast) continue;
-        s.reactUntil = tick_ + pause;
-        for (const auto m : s.members)
-            if (hp_[m] > 0) {
-                goalX_[m] = posX_[m];
-                goalY_[m] = posY_[m];
+        if (shooter != kNoSoldier && reactOn) {
+            const bool contact = s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > fresh;
+            if (contact && tick_ >= s.reactUntil && drillEligible(s) && s.pace != MovePace::Fast) {
+                s.reactUntil = tick_ + pause;
+                for (const auto m : s.members)
+                    if (hp_[m] > 0) {
+                        goalX_[m] = posX_[m];
+                        goalY_[m] = posY_[m];
+                    }
+                takeCover(si, underFireOffsets_); // the same search #823 gives a halted squad, never a second
+                s.contactPoint = soldierPosition(shooter);
+                s.contactTick = tick_;
+                s.hasContact = true;
+                events_.push_back({.type = CombatEventType::ContactReact, .squad = si, .at = s.contactPoint});
             }
-        takeCover(si, underFireOffsets_); // the same search #823 gives a halted squad, never a second one
-        s.contactPoint = soldierPosition(shooter);
-        s.contactTick = tick_;
-        s.hasContact = true;
-        events_.push_back({.type = CombatEventType::ContactReact, .squad = si, .at = s.contactPoint});
+        }
+        if (s.screenMoves) drillScreen(si, shooter != kNoSoldier); // after 3 (and 4), drills.md 5
     }
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         if (shotAtBy_[si] != kNoSoldier) squads_[si].lastShotAt = tick_;
@@ -2754,6 +2802,7 @@ std::uint64_t World::stateHash() const {
             h.add(s.contactPoint.x);
             h.add(s.contactPoint.y);
             h.add(s.contactTick);
+            h.add(static_cast<std::uint8_t>(s.screenMoves));
         }
     // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds
     // without a scenario keep their hashes.

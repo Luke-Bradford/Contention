@@ -963,8 +963,9 @@ const char* kUfUnits =
     "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
     "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
     "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
-    "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n";
-enum : std::uint32_t { UfGunner, UfDummy };
+    "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n"
+    "nine,a,Nine,infantry,rifle,9,1000000,6,5,0,0,0,0,,1,x,foot\n";
+enum : std::uint32_t { UfGunner, UfDummy, UfNine };
 
 // The repository's combat rules with the two take_cover knobs set (T-COV-18..22 set-up: radius_cells 0 to
 // isolate the rule, under_fire_radius_cells 3, gap 5 s).
@@ -1588,4 +1589,275 @@ TEST_CASE("drills: T-DRL-13 (react) the reaction is deterministic, replays and s
     World c = drWorld(g, longer, 200);
     c.stepN(400);
     CHECK(c.stateHash() != a.stateHash());
+}
+
+// ---- #838 (drills.md 5, 11): smoke on the move. T-DRL-8, T-DRL-9. A nine-man player-0 squad (hp 1,000,000,
+// two grenades from its class) walks east along row 56 on an open grid, `SetScreen` on, hold fire; a gunner
+// 100 m north fires at will from `fireAt`.
+// ----
+
+namespace {
+
+GameplayGrid openScreenGrid(const std::function<void(GameplayGrid&)>& extra = {}) {
+    return testGrid(Feature::Wall, TerrainClass::Open, 1, 0, extra); // wallLo > wallHi: no wall at all
+}
+
+Command setScreen(std::uint32_t squad, bool on, Tick tick, PlayerId p = 0) {
+    Command c;
+    c.tick = tick;
+    c.player = p;
+    c.type = CommandType::SetScreen;
+    c.squad = squad;
+    c.on = on;
+    return c;
+}
+
+// The squad is squad 0 (leader soldier 0), the gunner squad 1 (soldier 9). Leader and gunner are placed on
+// tick 2, as drWorld does; the Move and SetScreen go in on tick 2.
+World scWorld(const GameplayGrid& g, const DataTables& d, Tick fireAt, bool screen = true,
+              Vec2 dest = Vec2{181, 113}, bool pinned = true) {
+    World w({.seed = 838, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kDrMan, UfNine));
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    if (pinned) { // a pin is not a command: a replay does not know it
+        pin(w, 0, kDrMan);
+        pin(w, 9, kDrShooter);
+    }
+    w.submit(move(0, dest, 2));
+    if (screen) w.submit(setScreen(0, true, 2));
+    w.submit(setFire(1, FireMode::FireAtWill, fireAt));
+    return w;
+}
+
+// Steps to `end` and collects every SmokeLaunched with `drill` set, with the tick it came on and the
+// leader's position just before that tick's step (the drill runs before movement).
+struct Throw {
+    Tick tick;
+    CombatEvent ev;
+    Vec2 leader;
+};
+std::vector<Throw> screenThrows(World& w, Tick end) {
+    std::vector<Throw> out;
+    while (w.tick() < end) {
+        const Tick t = w.tick();
+        const Vec2 lead = w.soldierPosition(0);
+        w.step();
+        for (const CombatEvent& e : w.events())
+            if (e.type == CombatEventType::SmokeLaunched && e.drill) out.push_back({t, e, lead});
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("drills: T-DRL-8 a squad with the option on screens the open ground ahead of it") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 200);
+    const auto throws = screenThrows(w, 202);
+    REQUIRE(throws.size() == 1);
+    const Throw& th = throws[0];
+    CHECK(th.tick == 200);
+    CHECK(th.ev.squad == 0);
+    CHECK(th.ev.drill);
+    CHECK(th.ev.smokeSource == SmokeSource::Grenade);
+    // P = A + normalise(Q - A) * 10, with A twelve metres ahead of the leader along the (east-running) path.
+    const Vec2 a = th.leader + Vec2{12, 0};
+    const Vec2 dir = kDrShooter - a;
+    const Vec2 expect = a + dir * (Scalar(10) / length(dir));
+    CHECK(length(th.ev.at - expect) < Scalar(0.01));
+    CHECK(w.squads()[0].smokeCharges == 1);
+    CHECK(w.squads()[0].smokeReadyTick == 400);
+    CHECK(w.squads()[0].screenMoves);
+    // The same tick is also a new contact (3): the squad goes to ground and the smoke is on its way.
+    CHECK(w.squadReacting(0));
+    SUBCASE("isolation: option off, no throw") {
+        World o = scWorld(g, d, 200, false);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE(
+        "isolation: not shot at and the leader stands in the open, no throw although the gunner is seen") {
+        World o = scWorld(g, d, 100000);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].lastShotAt == kNeverTick);
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: less than far_m of route left, no point B") {
+        World o =
+            scWorld(g, d, 200, true, Vec2{100, 113}); // the leader, at x ~ 83 on tick 200, has 17 m left
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: cover at A, no throw (the stretch is not open)") {
+        // A = (95, 113) on tick 200, cell (47, 56): a wall just north of it gives the cell cover against Q.
+        const GameplayGrid walled = openScreenGrid([](GameplayGrid& grid) {
+            for (std::uint32_t x = 45; x <= 49; ++x)
+                grid.setFeature(x, 57, Feature::Wall);
+        });
+        World o = scWorld(walled, d, 200);
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: cover at B, no throw (both points must be open)") {
+        // B = (107, 113) on tick 200, cell (53, 56); A's cell (47, 56) is five cells from the wall.
+        const GameplayGrid walled = openScreenGrid([](GameplayGrid& grid) {
+            for (std::uint32_t x = 52; x <= 56; ++x)
+                grid.setFeature(x, 57, Feature::Wall);
+        });
+        World o = scWorld(walled, d, 200);
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: a squad that has stopped is not on the move, no throw") {
+        World o = scWorld(g, d, 200);
+        o.stepN(98);
+        o.submit(stop(0, o.tick())); // tick 100: halted, still with its destination and a long way to go
+        o.step();
+        REQUIRE_FALSE(o.squads()[0].moving);
+        CHECK(screenThrows(o, 600).empty());
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: the enemy stands on the route ahead, no direction to screen and no throw") {
+        World o = scWorld(g, d, 200);
+        o.stepN(197);
+        REQUIRE(o.tick() == 199);
+        pin(o, 0, Vec2{83, 113});
+        pin(o, 9, Vec2{95, 113}); // 12 m ahead of the leader: Q is within 0.5 m of A on tick 200
+        CHECK(screenThrows(o, 202).empty());
+        CHECK(o.squads()[0].lastShotAt ==
+              200); // shot at, and the point B is open: only the direction is missing
+        CHECK(o.squads()[0].smokeCharges == 2);
+    }
+    SUBCASE("isolation: a hand-made order of the same squad is not a drill throw") {
+        World o = scWorld(g, d, 100000, false);
+        o.stepN(10);
+        Command s;
+        s.tick = o.tick();
+        s.type = CommandType::Smoke;
+        s.squad = 0;
+        s.target = Vec2{75, 123};
+        o.submit(s);
+        o.step();
+        bool seen = false;
+        for (const CombatEvent& e : o.events())
+            if (e.type == CombatEventType::SmokeLaunched) {
+                seen = true;
+                CHECK_FALSE(e.drill);
+            }
+        CHECK(seen);
+    }
+}
+
+TEST_CASE("drills: T-DRL-8 a squad still hidden behind a wall screens its crossing without being shot at") {
+    // A wall just north of the leader, between him and the gunner: his cell ranks >= 1 against Q (rule 5,
+    // first alternative), the stretch of the route ahead of him is open. The gunner never fires.
+    const GameplayGrid g = openScreenGrid([](GameplayGrid& grid) {
+        for (std::uint32_t x = 28; x <= 32; ++x)
+            grid.setFeature(x, 57, Feature::Wall);
+    });
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 100000);
+    const auto throws = screenThrows(w, 400);
+    REQUIRE_FALSE(throws.empty());
+    CHECK(w.squads()[0].lastShotAt == kNeverTick);
+    CHECK(throws[0].ev.drill);
+    CHECK(w.squads()[0].smokeCharges == 1);
+}
+
+TEST_CASE("drills: T-DRL-9 no second screen while smoke stands on the stretch, one when it is open again") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    // Control: the squad on its own. Its second grenade goes the tick its first one is off cooldown.
+    World c = scWorld(g, d, 200);
+    const auto control = screenThrows(c, 1200);
+    REQUIRE(control.size() == 2);
+    CHECK(control[0].tick == 200);
+    CHECK(control[1].tick == 400);
+    CHECK(c.squads()[0].smokeCharges == 0);
+    // The stretch is open on a tick when sight from the gunner's cell to the cells 12 m and 24 m ahead of the
+    // leader (the path runs straight east; `lead` is where he stood before the tick's step) is clear of smoke
+    // and walls (the grid has none). Read after the tick's step: the layer then is that tick's.
+    const auto cellOfPoint = [](Vec2 p) { return CellXY{std::int32_t(p.x / 2), std::int32_t(p.y / 2)}; };
+    const auto stretchOpen = [&](const World& w, Vec2 lead) {
+        return WorldTestAccess::sight(w, cellOfPoint(kDrShooter), cellOfPoint(lead + Vec2{12, 0})) <
+                   Scalar(1) &&
+               WorldTestAccess::sight(w, cellOfPoint(kDrShooter), cellOfPoint(lead + Vec2{24, 0})) <
+                   Scalar(1);
+    };
+    // A second squad's grenade, ordered on tick 360 (it starts 20 ticks later and is 1 cell in radius on tick
+    // 400), lands 10 m from the A of the control's second throw toward the gunner, where the squad's own
+    // would: on the line from the gunner to A, so it blocks it.
+    World w = scWorld(g, d, 200);
+    w.submit(spawnAt(0, Vec2{100, 110}, UfDummy, 3)); // squad 2: one man, two grenades, in range of P
+    REQUIRE(screenThrows(w, 360).size() == 1);
+    const Vec2 a400 = control[1].leader + Vec2{12, 0};
+    Command s;
+    s.tick = 360;
+    s.type = CommandType::Smoke;
+    s.squad = 2;
+    s.target = a400 + (kDrShooter - a400) * (Scalar(10) / length(kDrShooter - a400));
+    w.submit(s);
+    const auto blocked = screenThrows(w, 400);
+    CHECK(blocked.empty());
+    REQUIRE(w.tick() == 400);
+    const Vec2 lead400 = w.soldierPosition(0);
+    const auto on400 = screenThrows(w, 401);
+    CHECK(w.squads()[2].smokeCharges == 1); // the other squad's grenade is the cloud on the stretch
+    CHECK(on400.empty());                   // the first tick off cooldown: smoke stands on A
+    CHECK_FALSE(stretchOpen(w, lead400));
+    // From tick 400 on, no tick with smoke on the stretch throws, and the first tick without any does.
+    Tick openAt = kNeverTick, threwAt = kNeverTick;
+    while (w.tick() < 1500 && threwAt == kNeverTick) {
+        const Tick now = w.tick();
+        const Vec2 lead = w.soldierPosition(0);
+        const auto t = screenThrows(w, now + 1);
+        if (openAt == kNeverTick && stretchOpen(w, lead)) openAt = now;
+        if (!t.empty()) threwAt = t[0].tick;
+    }
+    REQUIRE(openAt != kNeverTick);
+    CHECK(openAt > 400);
+    CHECK(threwAt == openAt);
+    CHECK(w.squads()[0].smokeCharges == 0);
+}
+
+TEST_CASE("drills: SetScreen is stored for any own squad, hashed, saved and replayed (#838)") {
+    const GameplayGrid g = openScreenGrid();
+    const DataTables d = drTables();
+    World w = scWorld(g, d, 100000, false, Vec2{181, 113}, false);
+    CHECK_FALSE(w.squadScreenMoves(0));
+    const std::uint64_t before = w.stateHash();
+    w.submit(setScreen(0, true, w.tick(), 1)); // another player's squad: ignored
+    w.step();
+    CHECK_FALSE(w.squadScreenMoves(0));
+    w.submit(setScreen(0, true, w.tick()));
+    w.submit(setScreen(7, true, w.tick())); // no such squad: ignored
+    w.step();
+    CHECK(w.squadScreenMoves(0));
+    CHECK(w.stateHash() != before);
+    World same = scWorld(g, d, 100000, false);
+    same.step(); // same tick count, option off
+    same.step();
+    CHECK(w.stateHash() != same.stateHash());
+    // Stored while broken (orders.md 6.2 rule B): a broken squad's option still changes.
+    World b = scWorld(g, d, 100000, false);
+    b.stepN(5);
+    for (const auto m : b.squads()[0].members)
+        WorldTestAccess::setSuppression(b, m, 85, SuppressionState::Pinned, b.tick(), kDrShooter);
+    b.step();
+    REQUIRE(b.squads()[0].broken);
+    b.submit(setScreen(0, true, b.tick()));
+    b.step();
+    CHECK(b.squadScreenMoves(0));
+    // Snapshot and replay.
+    const auto blob = w.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->squadScreenMoves(0));
+    CHECK(loaded->stateHash() == w.stateHash());
+    const World r = World::fromReplay(w.replay(), w.tick(), {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == w.stateHash());
+    CHECK(r.squadScreenMoves(0));
 }

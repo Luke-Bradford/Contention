@@ -35,11 +35,16 @@
 // fire, ranging and blasts; "launches" and "impacts" count its rounds.
 // --drill NAME (with --data; #836, docs/design/drills.md 9) runs a drill fixture on an open 512 x 512 cell
 // (1,024 m) grid for 3,000 ticks (the design says 2,400, but the squad reaches the MG's 400 m spotting range
-// only at about tick 2,730) and prints one "drill NAME: ..." line. Only `react` so far: an adc_rifle_squad at
+// only at about tick 2,730) and prints one "drill NAME: ..." line. `react`: an adc_rifle_squad at
 // (500, 100) ordered to (500, 900) at normal pace, an edp_mg_team at (500, 800) on fire at will, a wall on
 // cells (252..258, 205). The line: the first tick the squad is shot at, ContactReact events, men who walked
 // to a cover cell during the first pause, the distance moved in it by the man who led at the contact (m), and
-// the ticks the first pause ran from and to.
+// the ticks the first pause ran from and to. `screen` (#838, drills.md 5): an adc_rifle_squad at (300, 300)
+// on hold fire with SetScreen on, ordered east to (700, 300); an edp_mg_team at (500, 420) on fire at will; a
+// hedge on cells (140..170, 155). `screen_off` is the same run without SetScreen. The line: the drill throws
+// (tick, P, and how far P is from the point 10 m from A toward Q, A being 12 m along the leader's route),
+// grenades left, squad casualties, and the share of the squad's soldier-ticks within 250 m of the MG whose
+// line from the MG is blocked (opacity >= 1 with smoke).
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders) and gives
 // the World its sides' start zones (taking cover guesses the enemy from them, #233).
@@ -83,6 +88,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -212,6 +218,45 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
         ++squad;
     }
     return true;
+}
+
+CellXY cellAt(Vec2 p) { // a cell is 2 m square
+    return {std::int32_t(p.x / 2), std::int32_t(p.y / 2)};
+}
+
+bool isScreenDrill(const std::string& name) {
+    return name == "screen" || name == "screen_off";
+}
+
+// --drill screen (drills.md 9, #838): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
+bool submitDrillScreen(World& w, const DataTables& d, bool option) {
+    const auto rifle = d.unitIndex("adc_rifle_squad");
+    const auto mg = d.unitIndex("edp_mg_team");
+    if (!rifle || !mg) return false;
+    w.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {300, 300}, .unitType = *rifle});
+    w.submit({.player = 1, .type = CommandType::SpawnSquad, .target = {500, 420}, .unitType = *mg});
+    w.submit({.player = 0, .type = CommandType::SetFireMode, .squad = 0, .fireMode = FireMode::HoldFire});
+    if (option) w.submit({.player = 0, .type = CommandType::SetScreen, .squad = 0, .on = true});
+    w.submit({.player = 0,
+              .type = CommandType::Move,
+              .squad = 0,
+              .target = {700, 300},
+              .formation = Formation::Wedge,
+              .pace = MovePace::Normal});
+    return true;
+}
+
+// The point `ahead` metres along a route (the leader's look-ahead, as World's own alongRoute walks it).
+Vec2 routePoint(const std::vector<Vec2>& path, std::uint32_t next, Vec2 from, Vec2 aim, Scalar ahead) {
+    Vec2 to = aim;
+    for (std::size_t k = next;;) {
+        const Scalar len = length(to - from);
+        if (len >= ahead) return len > 0 ? from + (to - from) * (ahead / len) : to;
+        ahead -= len;
+        from = to;
+        if (++k >= path.size()) return to;
+        to = path[k];
+    }
 }
 
 // --drill react (drills.md 9): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
@@ -359,9 +404,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--duel needs --data and excludes --demo and --map-file\n");
         return 2;
     }
-    if (!drillName.empty() && (!tables || demo || duel || !mapFile.empty() || drillName != "react")) {
-        std::fprintf(stderr,
-                     "--drill needs --data, one of: react; it excludes --demo, --duel and --map-file\n");
+    if (!drillName.empty() && (!tables || demo || duel || !mapFile.empty() ||
+                               (drillName != "react" && !isScreenDrill(drillName)))) {
+        std::fprintf(stderr, "--drill needs --data, one of: react, screen, screen_off; it excludes --demo, "
+                             "--duel and --map-file\n");
         return 2;
     }
     if (!drillName.empty()) ticks = 3000; // drills.md 9 says 2,400: contact comes at about tick 2,730 (below)
@@ -370,9 +416,12 @@ int main(int argc, char** argv) {
     std::optional<GameplayGrid> openGrid;
     if (duel || !drillName.empty()) {
         openGrid = GameplayGrid::create(512, 512);
-        if (!drillName.empty())
+        if (drillName == "react")
             for (std::uint32_t x = 252; x <= 258; ++x)
                 openGrid->setFeature(x, 205, Feature::Wall);
+        if (isScreenDrill(drillName))
+            for (std::uint32_t x = 140; x <= 170; ++x)
+                openGrid->setFeature(x, 155, Feature::Hedge);
         openGrid->rebuildCosts(tables->terrain);
     }
     MapLoadResult loadedMap;
@@ -514,8 +563,10 @@ int main(int argc, char** argv) {
             return 1;
         }
     } else if (!drillName.empty()) {
-        if (!submitDrillReact(w, *tables)) {
-            std::fprintf(stderr, "--drill react needs --data with adc_rifle_squad and edp_mg_team\n");
+        if (!(isScreenDrill(drillName) ? submitDrillScreen(w, *tables, drillName == "screen")
+                                       : submitDrillReact(w, *tables))) {
+            std::fprintf(stderr, "--drill %s needs --data with adc_rifle_squad and edp_mg_team\n",
+                         drillName.c_str());
             return 1;
         }
     } else if (demo) {
@@ -558,6 +609,15 @@ int main(int argc, char** argv) {
     std::uint32_t drillLeader = kNoSoldier;
     Vec2 drillStart{};
     Scalar drillMoved = 0;
+    // --drill screen (#838): the drill throws (tick, P, P's error against A + 10 m toward Q), and the blocked
+    // share of the squad's soldier-ticks within 250 m of the MG.
+    struct ScreenThrow {
+        Tick tick;
+        Vec2 p;
+        Scalar err;
+    };
+    std::vector<ScreenThrow> screenThrows;
+    std::size_t screenSeen = 0, screenBlocked = 0;
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -686,6 +746,18 @@ int main(int argc, char** argv) {
             for (std::uint32_t i = 0; i < n; ++i)
                 lastPos[i] = w.soldierPosition(i);
         }
+        // --drill screen: the leader's route as the squad's drill step sees it (before the tick's movement).
+        Vec2 preLead{}, preA{};
+        if (isScreenDrill(drillName) && !w.squads().empty()) { // empty until the first step spawns them
+            const Squad& sq = w.squads()[0];
+            if (sq.leader != kNoSoldier && w.soldierAlive(sq.leader)) {
+                preLead = w.soldierPosition(sq.leader);
+                const Vec2 aim = sq.path.empty()
+                                     ? sq.destination
+                                     : sq.path[std::min<std::size_t>(sq.pathNext, sq.path.size() - 1)];
+                preA = routePoint(sq.path, sq.pathNext, preLead, aim, tables->combat->drills.screenAheadM);
+            }
+        }
         w.step();
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
             for (std::uint32_t i = 0; i < w.soldierCount() && i < lastPos.size(); ++i) {
@@ -705,7 +777,43 @@ int main(int argc, char** argv) {
                 steps[i][stepCount[i] % kWindow] = d;
                 ++stepCount[i];
             }
-        if (!drillName.empty()) {
+        if (isScreenDrill(drillName) && w.squads().size() >= 2) {
+            for (const auto& e : w.events())
+                if (e.type == CombatEventType::SmokeLaunched && e.drill && e.squad == 0) {
+                    // Q: the MG man nearest the squad's centroid (formations.md 11.3 rule 2). Rule 1 (the
+                    // most suppressed man's last threat) can name another MG man once shots land: then `err`
+                    // shows it.
+                    Vec2 centroid{};
+                    std::size_t living = 0;
+                    for (const auto m : w.squads()[0].members)
+                        if (w.soldierAlive(m)) {
+                            centroid = centroid + w.soldierPosition(m);
+                            ++living;
+                        }
+                    centroid = centroid * (Scalar(1) / Scalar(living));
+                    Vec2 q{};
+                    Scalar best = std::numeric_limits<Scalar>::infinity();
+                    for (const auto m : w.squads()[1].members)
+                        if (w.soldierAlive(m) && lengthSq(w.soldierPosition(m) - centroid) < best) {
+                            best = lengthSq(w.soldierPosition(m) - centroid);
+                            q = w.soldierPosition(m);
+                        }
+                    const Vec2 dir = q - preA;
+                    const Vec2 expect = preA + dir * (tables->combat->drills.screenOffsetM / length(dir));
+                    screenThrows.push_back({w.tick() - 1, e.at, length(e.at - expect)});
+                }
+            const Squad& sq = w.squads()[0];
+            const Squad& mgSquad = w.squads()[1];
+            if (mgSquad.leader != kNoSoldier && w.soldierAlive(mgSquad.leader)) {
+                const Vec2 mgAt = w.soldierPosition(mgSquad.leader);
+                for (const auto m : sq.members) {
+                    if (!w.soldierAlive(m) || length(w.soldierPosition(m) - mgAt) > Scalar(250)) continue;
+                    ++screenSeen;
+                    screenBlocked += w.sightBlocked(cellAt(mgAt), cellAt(w.soldierPosition(m)));
+                }
+            }
+        }
+        if (!drillName.empty() && !isScreenDrill(drillName)) {
             const Squad& sq = w.squads()[0];
             if (drillFirstShot == kNeverTick && sq.lastShotAt != kNeverTick) drillFirstShot = sq.lastShotAt;
             for (const auto& e : w.events()) {
@@ -956,7 +1064,18 @@ int main(int argc, char** argv) {
                 std::printf(" %u:%d:%d:%d", t, w.treePoints(t), w.treeState(t), w.treeFallDir(t));
         std::printf("\n");
     }
-    if (!drillName.empty())
+    if (isScreenDrill(drillName)) {
+        std::size_t dead = 0;
+        for (const auto m : w.squads()[0].members)
+            dead += !w.soldierAlive(m);
+        std::printf("drill %s: drill throws %zu", drillName.c_str(), screenThrows.size());
+        for (const ScreenThrow& st : screenThrows)
+            std::printf(" [tick %u P (%.2f, %.2f) err %.4f m]", st.tick, double(st.p.x), double(st.p.y),
+                        double(st.err));
+        std::printf(" charges left %u casualties %zu blocked share %.4f (%zu of %zu soldier-ticks)\n",
+                    w.squads()[0].smokeCharges, dead,
+                    screenSeen ? double(screenBlocked) / double(screenSeen) : 0.0, screenBlocked, screenSeen);
+    } else if (!drillName.empty())
         std::printf(
             "drill %s: first shot at %d reacts %zu walked to cover %zu leader moved %.2f m pause %u..%u\n",
             drillName.c_str(), drillFirstShot == kNeverTick ? -1 : int(drillFirstShot), drillReacts,

@@ -153,6 +153,7 @@ void writeCommand(SnapshotWriter& out, const Command& c) {
     out.u8(static_cast<std::uint8_t>(c.fireMode));
     out.u32(c.targetSquad);
     out.u8(static_cast<std::uint8_t>(c.shell));
+    out.boolean(c.on); // #838 (version 20)
 }
 
 // Commands are stored as given: an out-of-range enum is a valid command that the World ignores (orders.md 7),
@@ -172,9 +173,10 @@ Command readCommand(SnapshotReader& in) {
     c.fireMode = static_cast<FireMode>(in.u8());
     c.targetSquad = in.u32();
     c.shell = static_cast<Shell>(in.u8());
+    c.on = in.boolean();
     return c;
 }
-constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1;
+constexpr std::size_t kCommandBytes = 4 + 1 + 1 + 4 + 8 + 4 + 4 + 8 + 1 + 1 + 1 + 4 + 1 + 1;
 
 void writeCommands(SnapshotWriter& out, const std::vector<Command>& v) {
     out.count(v.size());
@@ -542,6 +544,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.vec2(s.contactPoint);
         out.u32(s.contactTick);
         out.boolean(s.hasContact);
+        out.boolean(s.screenMoves); // #838 (version 20)
         out.boolean(s.missionActive);
         out.vec2(s.missionPoint);
         out.u32(s.roundsLeft);
@@ -843,6 +846,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.contactPoint = in.vec2();
         s.contactTick = in.u32();
         s.hasContact = in.boolean();
+        s.screenMoves = in.boolean();
         s.missionActive = in.boolean();
         s.missionPoint = in.vec2();
         s.roundsLeft = in.u32();
