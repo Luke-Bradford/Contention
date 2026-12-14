@@ -147,7 +147,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionDrillHudContactNewsTest, "Contention
 // H-3's toast from a real fight, staged as tools/unreal/run_drill_shots.ps1 stages it (map 01, scenario hold_wall: the drills
 // need the map's grid; the look-dev world has none, so no squad reacts there). An EDP MG team 435 m north of own rifle
 // squad 0 (past the 400 m an infantryman spots at, so nobody fires before the move); squad 0 walks north across the open
-// field toward it. Its ContactReact is a "contact" line, and that step's "under fire" line for the squad does not go out.
+// field toward it (to y 720). Its ContactReact is a "contact" line, and that step's "under fire" line for the squad does not go out.
 bool FContentionDrillHudContactNewsTest::RunTest(const FString&)
 {
 	using namespace ContentionToasts;
@@ -170,7 +170,7 @@ bool FContentionDrillHudContactNewsTest::RunTest(const FString&)
 	Move.type = simcore::CommandType::Move;
 	Move.player = Local;
 	Move.squad = Own;
-	Move.target = {590.f, 560.f};
+	Move.target = {590.f, 720.f}; // the MG team opens fire at about y 540, so the move must still be under way then (a halted squad does not react)
 	TestTrue(TEXT("move ordered"), Subsystem->SubmitOrder(Move, 1) != 0);
 
 	int32 Contacts = 0;
