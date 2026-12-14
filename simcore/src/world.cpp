@@ -470,6 +470,7 @@ void World::step() {
     noteCrushers(); // destruction.md 12 step 8: the crushers' cells before they move
     updateMovement();
     crushStep();           // then the props they entered
+    ramStep();             // destruction-v2.md 8: a tank within reach of its approach cell queues its ram
     updateGarrisons();     // step 8a-c (buildings.md 11): exits, entries, reslots
     updateTransport();     // transport.md 10 step 8b-c: passengers ride, then the ramp step
     updateBreaches();      // engineers.md 10 step 8d: placing, before the take-cover step
@@ -532,18 +533,21 @@ void World::applyFiltered(const Command& cmd) {
     // as built, refused or not; a command ignored for an out-of-range pace changes nothing. SetFireMode,
     // Engage, Smoke and the rest leave the breach running. A charge already placed is nobody's to recall.
     if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player &&
-        squads_[cmd.squad].breachState != BreachState::None)
+        (squads_[cmd.squad].breachState != BreachState::None ||
+         squads_[cmd.squad].ramState == RamState::Approaching))
         switch (cmd.type) {
         case CommandType::Move:
         case CommandType::Garrison:
         case CommandType::Mount:
         case CommandType::Breach:
+        case CommandType::Ram:
             if (static_cast<std::size_t>(cmd.pace) >= kMovePaceCount) break;
             [[fallthrough]];
         case CommandType::FallBack:
         case CommandType::Stop:
         case CommandType::Face:
             cancelBreach(squads_[cmd.squad]);
+            cancelRam(squads_[cmd.squad]); // destruction-v2.md 8: a ram being driven; a Landing one stays
             break;
         default:
             break;
@@ -665,6 +669,9 @@ void World::applyFiltered(const Command& cmd) {
         break;
     case CommandType::Breach: // engineers.md 4
         if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderBreach(cmd);
+        break;
+    case CommandType::Ram: // destruction-v2.md 8
+        if (cmd.squad < squads_.size() && squads_[cmd.squad].owner == cmd.player) orderRam(cmd);
         break;
     }
 }
@@ -866,6 +873,13 @@ void World::stopSquad(std::uint32_t squadIndex) {
     if (s.breachState == BreachState::Approaching) {
         cancelBreach(s);
         dropSquadOrder(squadIndex, CommandType::Breach);
+    }
+    // destruction-v2.md 8: a ram still Approaching whose move fails or is halted by anything but reaching A
+    // (MoveFailed, a contact halt) is dropped; the orders that halt the squad cancelled it before, with no
+    // event.
+    if (s.ramState == RamState::Approaching) {
+        cancelRam(s);
+        dropSquadOrder(squadIndex, CommandType::Ram);
     }
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
@@ -2055,6 +2069,7 @@ void World::updateCombat() {
     }
     resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
     blastCharges();   // engineers.md 10 step 5: charge blasts with the tick's impacts
+    landRams();       // destruction-v2.md 12 step 5: then the rams queued last tick
     launchRounds();   // step 5c
     applyDamage();
     updateBuildingDamage(); // buildings.md 19.5: end of step 6, after the hits and casualty points
@@ -3365,6 +3380,16 @@ std::uint64_t World::stateHash() const {
                 h.add(p);
             h.add(standing_[b]);
             h.add(bldRevision_[b]);
+        }
+    // Ram (#849, destruction-v2.md 12): the ram state of every squad, hashed with the sections.
+    if (sectionsOn_)
+        for (const Squad& s : squads_) {
+            h.add(static_cast<std::uint8_t>(s.ramState));
+            h.add(s.ramBuilding);
+            h.add(s.ramBay.x);
+            h.add(s.ramBay.y);
+            h.add(s.ramApproach.x);
+            h.add(s.ramApproach.y);
         }
     // Constructions (#712, construction.md 5.6): the walls each building resolved to (its slot wall per floor
     // and its structure wall; upper_from_m acts only through these), hashed only with constructions.json so

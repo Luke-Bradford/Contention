@@ -2639,6 +2639,11 @@ void parseConstructionsJson(std::string_view text, std::string_view file, DataLo
             }
             WallRule rule;
             rule.id = id;
+            if (w.find("thickness_cm")) {
+                rule.thicknessCm = r.integer(w, "thickness_cm", path);
+                if (rule.thicknessCm < 1 || rule.thicknessCm > 200)
+                    r.fail(JsonReader::join(path, "thickness_cm"), "must be between 1 and 200");
+            }
             if (const JsonValue* sim = w.find("sim")) {
                 const std::string sp = JsonReader::join(path, "sim");
                 if (sim->kind != JsonValue::Kind::Object) {
@@ -3183,6 +3188,9 @@ std::uint64_t DataTables::contentHash() const {
             h.add(w.stopsPen);
             for (const std::int32_t v : w.pointsPct)
                 h.add(v);
+            // #849: the ram reads thickness_cm, so it counts when the destruction_v2 block is there (tables
+            // without the block keep the hash they had).
+            if (combat && combat->destructionV2.enabled) h.add(w.thicknessCm);
         }
         h.add(static_cast<std::uint64_t>(k.defaults.size()));
         for (const auto& [kind, spec] : k.defaults) {

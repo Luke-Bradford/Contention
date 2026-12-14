@@ -70,6 +70,13 @@ enum class BreachState : std::uint8_t {
     Placing = 2,     // the placer is at P or walking to it
 };
 
+// A squad's ram state (destruction-v2.md 8). Stored value; append only.
+enum class RamState : std::uint8_t {
+    None = 0,
+    Approaching = 1, // Ram accepted, the tank drives to the approach cell A
+    Landing = 2, // within reach of A: the hit lands in step 5 of the next tick, whatever happens to the tank
+};
+
 // What a vehicle on a path is doing besides normal driving (vehicles.md 9.7-9.8). Stored values (snapshot):
 // append only.
 enum class VehicleManoeuvre : std::uint8_t {
@@ -225,6 +232,11 @@ struct Squad {
     Tick placeStart = 0;
     std::uint32_t breachProgress = 0;
     std::uint32_t breachPlacer = kNoSoldier;
+    // Ram (#849, destruction-v2.md 8): the building, the rammed bay c_t and the approach cell A while
+    // ramState is not None (kNoBuilding otherwise). Hashed and saved with the destruction_v2 sections.
+    RamState ramState = RamState::None;
+    std::uint32_t ramBuilding = kNoBuilding;
+    CellXY ramBay{}, ramApproach{};
 
     // Every field: a save game round-trips squads exactly (#265). A new field also goes in
     // World::saveSnapshot / readSnapshot (snapshot.cpp); the round-trip test compares squads with this.
@@ -258,6 +270,14 @@ struct SquadBreach {
     CellXY aim{}, placing{};
     std::uint32_t progress = 0;
     std::uint32_t placeTicks = 0;
+};
+
+// squadRam(s) (destruction-v2.md 8): the ram state, the building, the rammed bay c_t and the approach cell A
+// (meaningful unless None).
+struct SquadRam {
+    RamState state = RamState::None;
+    std::uint32_t building = kNoBuilding;
+    CellXY bay{}, approach{};
 };
 
 // A placed charge waiting for its fuse (engineers.md 6). Sim state, hashed. It never moves and outlives its
@@ -484,7 +504,10 @@ enum class CombatEventType : std::uint8_t {
     BuildingHit,
     SectionDamaged,
     RoofDamaged,
-    FloorLost
+    FloorLost,
+    // Ram (#849, destruction-v2.md 8): `shooter` = the vehicle, `building`, `cell` = the rammed bay c_t. Sent
+    // when the hit lands (step 5), before its BuildingHit events (one per section it gave points to).
+    BuildingRammed
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -989,6 +1012,10 @@ class World {
         const Squad& q = squads_[s];
         return {q.breachState, q.breachA, q.breachP, q.breachProgress, placeTicks_};
     }
+    SquadRam squadRam(std::uint32_t s) const {
+        const Squad& q = squads_[s];
+        return {q.ramState, q.ramBuilding, q.ramBay, q.ramApproach};
+    }
     const std::vector<PlacedCharge>& charges() const { return charges_; }
     const std::vector<BreachGap>& breaches() const { return breaches_; }
     bool isBreachedCell(CellXY c) const;
@@ -1295,6 +1322,15 @@ class World {
     std::uint32_t pickPlacer(const Squad& s) const;
     void blastCharges(); // 6, step 5: the charges due this tick, in list order, then off the list
     void openGaps();     // 7, step 6: the gaps of this tick's blasts, then one cost refresh
+
+    // Ram (#849, destruction-v2.md 8); in ram.cpp. orderRam: the command step, after the ownership check;
+    // cancelRam: an Approaching ram ends with no event (a Landing one is never recalled); ramStep: step 8
+    // after the crush step, the arrival within reach_m of A queues the hit; landRams: step 5 (after the
+    // charges), the queued hits in squad index order.
+    void orderRam(const Command& cmd);
+    void cancelRam(Squad& s);
+    void ramStep();
+    void landRams();
 
     // Destruction (#612, destruction.md 3-4, 12); in destruction.cpp. propsOn(): the destruction rules are
     // loaded and the World has props. initDestruction(): construction (the matrix and splash by weapon, the

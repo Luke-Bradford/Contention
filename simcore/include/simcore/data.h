@@ -626,6 +626,8 @@ inline constexpr std::uint32_t kNoWall = UINT32_MAX; // 'no wall': no constructi
 struct WallRule {
     std::string id;
     bool hasSim = false; // the wall has a `sim` block; a wall a building reads must have one
+    std::int32_t thicknessCm =
+        0; // `thickness_cm` (0 = absent): the ram refuses a wall thicker than max_wall_cm
     Scalar blockChance = 0;
     std::int32_t stopsPen = 0;
     std::array<std::int32_t, kWallGroupCount>

@@ -70,6 +70,7 @@ enum class CommandType : std::uint8_t {
     Breach = 12,   // engineer squad places a charge on the wall, hedge or building at `target`, walking at
                    // `pace` (engineers.md 4)
     SetScreen = 13, // squad's screenMoves option = `on` (drills.md 5)
+    Ram = 14,       // a tank drives to the house wall at `target` and noses into it (destruction-v2.md 8)
 };
 
 struct Command {
