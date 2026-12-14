@@ -12,6 +12,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "simcore/data.h"
@@ -238,8 +239,8 @@ TEST_CASE("orders: a missing or malformed pace row is a load error") {
 }
 
 TEST_CASE("orders: T-ORD-1 pace speed, infantry") {
-    for (const auto& [pace, expected] : {std::pair{MovePace::Normal, 1247}, std::pair{MovePace::Fast, 832},
-                                         std::pair{MovePace::Careful, 2494}}) {
+    for (const auto& [pace, expected] : {std::pair{MovePace::Normal, 907}, std::pair{MovePace::Fast, 605},
+                                         std::pair{MovePace::Careful, 1814}}) {
         CAPTURE(static_cast<int>(pace));
         // orders.md 10 says (10, 50) to (110, 50); on a grid the A* path's first waypoint is the next cell's
         // centre (#143), which would add a 0.4 m dog-leg. Cell centres one metre on keep the walk straight.
@@ -250,6 +251,49 @@ TEST_CASE("orders: T-ORD-1 pace speed, infantry") {
         CHECK(ticks <= expected + 1);
         CHECK(w.squads()[0].pace == pace);
     }
+}
+
+TEST_CASE("orders: T-PACE-1 walk_mps loads, is hashed and checked; a World without combat rules keeps 1.6") {
+    CHECK(tables().combat->walkMps == Scalar(2.2));
+    DataTables changed = tables();
+    changed.combat->walkMps = Scalar(2.3);
+    CHECK(changed.contentHash() != tables().contentHash());
+
+    for (const char* bad : {"\"walk_mps\": 0.0", "\"walk_mps\": \"2.2\""}) {
+        std::string text = repoCombatRules();
+        const std::string_view good = "\"walk_mps\": 2.2";
+        const auto at = text.find(good);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, good.size(), bad);
+        DataLoadResult r;
+        parseTestFormations(r);
+        parseCombatRulesJson(text, "combat_rules.json", r);
+        CHECK_FALSE(r.ok());
+    }
+    {
+        std::string text = repoCombatRules();
+        const std::string_view line = "\"walk_mps\": 2.2,";
+        const auto at = text.find(line);
+        REQUIRE(at != std::string::npos);
+        text.erase(at, line.size());
+        DataLoadResult r;
+        parseTestFormations(r);
+        parseCombatRulesJson(text, "combat_rules.json", r);
+        CHECK_FALSE(r.ok()); // required
+    }
+    // Without combat rules (no data) the 1.6 m/s of WorldConfig applies: 1,247 ticks for 100 m.
+    World w({.seed = 1, .formations = &testFormations()});
+    Command sp;
+    sp.type = CommandType::SpawnSquad;
+    sp.target = {10, 50};
+    sp.count = 1;
+    w.submit(sp);
+    w.step();
+    WorldTestAccess::place(w, 0, {10, 50});
+    w.submit(move(0, 0, w.tick(), {110, 50}, MovePace::Normal));
+    const int ticks = ticksToArrive(w, 3000);
+    CHECK(ticks >= 1246);
+    CHECK(ticks <= 1248);
 }
 
 TEST_CASE("orders: T-ORD-1 pace speed, tracked vehicle") {
@@ -446,7 +490,7 @@ TEST_CASE("orders: a replay with every pace and a contact halt reproduces the ma
     CHECK(r.squads()[1].pace == MovePace::Normal);
 }
 
-// Lead ruling (#118, #121): pace is sticky; a broken squad moves by the Fast pace rule (2.4 m/s, never halts
+// Lead ruling (#118, #121): pace is sticky; a broken squad moves by the Fast pace rule (3.3 m/s, never halts
 // on contact) whatever its ordered pace, and the ordered pace is kept for after the rally.
 TEST_CASE("orders: a squad that breaks on a careful move runs fast and keeps its pace") {
     World w = makeWorld({{0, {100, 100}, SoldierT}, {1, {100, 500}, DummyT}});
@@ -471,7 +515,7 @@ TEST_CASE("orders: a squad that breaks on a careful move runs fast and keeps its
         w.step();
         halts += count(w, CombatEventType::ContactHalt);
         CHECK(length(w.soldierPosition(0) - was) ==
-              doctest::Approx(2.4 / 20).epsilon(1e-4)); // fast, not careful (0.04) or normal (0.08)
+              doctest::Approx(3.3 / 20).epsilon(1e-4)); // fast, not careful (0.055) or normal (0.11)
     }
     CHECK(halts == 0);
     CHECK(w.squads()[0].pace == MovePace::Careful);
@@ -1025,9 +1069,9 @@ TEST_CASE("orders: T-ORD-9 fall back") {
     REQUIRE_FALSE(w.squads()[0].fallingBack);
     CHECK_FALSE(w.squads()[0].moving);
     CHECK(length(w.soldierPosition(0) - Vec2{100, 50}) < Scalar(5)); // the leader's wedge point
-    // ~50 m at 2.4 m/s is ~417 ticks; formation followers take a little longer.
-    CHECK(ticks > 400);
-    CHECK(ticks < 520);
+    // ~50 m at 3.3 m/s is ~303 ticks; formation followers take a little longer.
+    CHECK(ticks > 300);
+    CHECK(ticks < 420);
     w.step();
     CHECK_FALSE(shotsBy(w, 0).empty()); // fights again the tick after
 }
@@ -1085,7 +1129,7 @@ TEST_CASE("orders: T-ORD-9 FallBack again recomputes; Stop and Move end the run"
 
 TEST_CASE("orders: a pinned soldier falling back runs at the fast pace") {
     // One unarmed soldier at a cell centre, pinned (value 70: pinned, not broken). Fall back (no enemy) runs
-    // south at 1.6 x 1.5 = 2.4 m/s; a fast Move instead crawls at 2.4 x 0.2.
+    // south at 2.2 x 1.5 = 3.3 m/s; a fast Move instead crawls at 3.3 x 0.2.
     for (const bool fallingBack : {true, false}) {
         CAPTURE(fallingBack);
         World w = makeWorld({{0, {101, 101}, DummyT}});
@@ -1097,7 +1141,7 @@ TEST_CASE("orders: a pinned soldier falling back runs at the fast pace") {
         const Vec2 was = w.soldierPosition(0);
         w.step();
         const Scalar step = length(w.soldierPosition(0) - was);
-        CHECK(step == doctest::Approx(fallingBack ? 0.12 : 0.024).epsilon(1e-3));
+        CHECK(step == doctest::Approx(fallingBack ? 0.165 : 0.033).epsilon(1e-3));
     }
 }
 
@@ -1185,9 +1229,9 @@ TEST_CASE("orders: T-ORD-10 a broken squad runs, accepts what keeps it running a
     CHECK(w.squads()[0].moving);
     CHECK(w.squads()[0].fallingBack);
     CHECK(w.squads()[0].pace == MovePace::Normal);
-    // Every member is pinned, yet the leader moves 0.12 m a tick (2.4 m/s).
+    // Every member is pinned, yet the leader moves 0.165 m a tick (3.3 m/s).
     CHECK(w.soldierSuppressionState(0) == SuppressionState::Pinned);
-    CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+    CHECK(b.leaderStep() == doctest::Approx(3.3 / 20).epsilon(1e-3));
 
     const Vec2 c = b.centroid();
     const Vec2 runFrom = w.squads()[0].runFrom;
@@ -1222,7 +1266,7 @@ TEST_CASE("orders: T-ORD-10 a broken squad runs, accepts what keeps it running a
             CHECK(w.squads()[0].fallingBack);
             CHECK(w.squads()[0].moving);
             CHECK_FALSE(firedBy(w, 0));
-            CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+            CHECK(b.leaderStep() == doctest::Approx(3.3 / 20).epsilon(1e-3));
         }
     }
     SUBCASE("Stop, Engage and Face are dropped, one OrderDropped each") {
@@ -1319,7 +1363,7 @@ TEST_CASE("orders: T-ORD-10 a broken squad with no threat accepts any Move, as a
     CHECK(w.squads()[0].moving);
     CHECK(w.squads()[0].fallingBack);
     CHECK(w.squads()[0].pace == MovePace::Fast);
-    CHECK(b.leaderStep() == doctest::Approx(2.4 / 20).epsilon(1e-3));
+    CHECK(b.leaderStep() == doctest::Approx(3.3 / 20).epsilon(1e-3));
     // Stop still goes by the filter.
     w.submit(stop(0, 0, w.tick()));
     w.step();

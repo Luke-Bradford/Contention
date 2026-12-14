@@ -560,7 +560,7 @@
     "orders": {
       "description": "Player orders (#115): move paces and return fire. Fall back runs suppression.broken.fallback_m (one distance for both). Rules: docs/design/orders.md.",
       "type": "object",
-      "required": ["pace", "return_fire_s"],
+      "required": ["pace", "walk_mps", "return_fire_s"],
       "additionalProperties": false,
       "properties": {
         "pace": {
@@ -573,6 +573,7 @@
             "careful": {"$ref": "#/$defs/paceRow"}
           }
         },
+        "walk_mps": {"description": "Infantry speed of the normal pace, m/s (#822); WorldConfig::soldierSpeed (1.6) applies only to Worlds without combat rules.", "type": "number", "exclusiveMinimum": 0, "maximum": 5},
         "return_fire_s": {"type": "number", "minimum": 0, "maximum": 60}
       }
     },

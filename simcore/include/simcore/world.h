@@ -1018,6 +1018,9 @@ class World {
     // Orders (#118, orders.md 3). The pace rule squad `s` moves by: its pace, Fast while broken (6.2);
     // nullptr without combat rules (paces then change nothing).
     const PaceRule* paceRule(const Squad& s) const;
+    // Infantry walk at the normal pace (#822): orders.walk_mps with combat rules, else
+    // WorldConfig::soldierSpeed.
+    Scalar walkSpeed() const { return rules_ ? rules_->walkMps : config_.soldierSpeed; }
     // Rule 4: a living member of the squad could engage someone (orders.md 1 "contact").
     bool inContact(const Squad& s) const;
     void haltOnContact(); // tick step 4, after targets

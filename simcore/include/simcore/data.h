@@ -645,6 +645,7 @@ struct CombatRules {
     std::array<ClassSight, kUnitClassCount> classes{}; // by UnitClass
     SuppressionRules suppression{};
     std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
+    Scalar walkMps = 0;                           // orders.walk_mps (#822): infantry walk at the normal pace
     Scalar returnFireS = 0;                       // orders.return_fire_s (#119, orders.md 4.1 rule 4)
     // take_cover (#173, formations.md 11): Chebyshev search radius in cells around a halting soldier (0 =
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
