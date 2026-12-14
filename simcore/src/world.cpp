@@ -177,7 +177,7 @@ Vec2 formationOffset(Formation formation, std::uint32_t slot, const FormationRow
     }
     // Line and Column returned above (they ignore wide_ranks); only the wedge (and Auto) reaches here.
     // formations.md 13.2: the first wide_ranks ranks widen the arrowhead, later ranks trail straight behind
-    // the outermost man of their side. (Drill RNG and snapshot-format changes seen in the merge are main's #872.)
+    // the outermost man of their side. (Drill RNG and snapshot changes in the merge are main's #872.)
     const Scalar wide = std::min(rank, static_cast<Scalar>(row.wideRanks));
     return {(slot % 2 == 1 ? wide : -wide) * row.sideSpacingM, -rank * row.backSpacingM};
 }
