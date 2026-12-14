@@ -275,7 +275,7 @@ void World::fireHe(std::uint32_t shooter, std::uint32_t target, Scalar distance,
                        .squad = squadOf_[shooter],
                        .at = impact,
                        .indirect = false});
-    blast(shooter, weapon, w, impact, from);
+    blast(shooter, weapon, w, impact, from, target);
 }
 
 // buildings.md 8: the burst is in soldier j's own building (j is inside and cell(I) is a cell of his
@@ -295,8 +295,9 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
     const Scalar f = d <= w.innerM ? Scalar(1) : (w.outerM - d) / (w.outerM - w.innerM);
     if (inside(j)) { // buildings.md 19.4: inside, the exposure of his building's current state
         const GarrisonRules& g = rules_->garrison;
-        return f * (burstInHisBuilding(j, cellOf(at)) ? heInside(slotBuilding_[j], {slotX_[j], slotY_[j]})
-                                                      : g.heExposureOutside);
+        return f * (burstInHisBuilding(j, cellOf(at))
+                        ? heInside(slotBuilding_[j], {slotX_[j], slotY_[j]}, slotFloor_[j]) * storeyFactor(j)
+                        : g.heExposureOutside);
     }
     const HeRules& he = rules_->he;
     Scalar posture = he.exposureHalted;
@@ -321,18 +322,19 @@ Scalar World::blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) co
 // - Building damage (buildings.md 19.3, #295): a burst whose cell is a cell of building b adds
 //   matrix[weapon].building points to D(b) and to the face nearest I (no draw); the state changes only in the
 //   damage step, so this tick's exposures above read the state the building had at the start of the tick.
-void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat) {
+void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat,
+                  std::uint32_t target) {
     const WeaponDef& wd = config_.data->weapons[weapon];
     const CellXY atCell = cellOf(at);
     addPropImpact(weapon, w, at); // destruction.md 3.3: the props near the burst (no draw)
     addCellImpact(weapon, at);    // and the cells: lines, woods, ground (#613)
     addTreeImpact(weapon, at);    // and the lone trees (#617)
     // destruction.md 3.3: the building takes matrix[W].building, and the face nearest I gets the same (8.1).
+    // With destruction v2 (destruction-v2.md 4) the same points also land on a wall section or roof cell and
+    // a storey; the exposures below read the storey factor of 7.1 (sections.cpp).
+    blast_ = blastBuilding(weapon, w, at, target);
     if (damageOn())
-        if (const std::optional<std::uint32_t> b = buildingAt(atCell))
-            addBuildingDamage(
-                *b, buildingPointsOf(weapon, slotWallOf(*b, 0), impactGroup(weapon)), // 5.3: structure wall
-                firer, weapon, nearestFace(buildings_[*b], at));
+        if (buildingAt(atCell)) landImpactOnBuilding(firer, weapon, w, at, target);
     for (std::uint32_t j = 0; j < posX_.size(); ++j) {
         if (hp_[j] <= 0 || aboard(j)) continue; // transport.md 6: a passenger is never hit or suppressed
         const ClassSight& cs = rules_->classSight(classOf(j));
@@ -363,10 +365,14 @@ void World::blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule&
             // buildings.md 8: a man inside takes m = 1 from a burst in his building, else the garrison
             // row's supp_mult; everyone else the cover class against cell(I) (5.3).
             Scalar m = 1;
-            if (!burstInHisBuilding(j, atCell)) m = coverRow(j, atCell, cs.usesCover).suppMult;
+            if (!burstInHisBuilding(j, atCell))
+                m = coverRow(j, atCell, cs.usesCover).suppMult;
+            else
+                m = storeyFactor(j); // destruction-v2.md 7.1: 1 without sections
             gainSuppression(j, wd.suppression * (Scalar(1) - d / w.suppRadiusM) * m, &threat);
         }
     }
+    blast_ = {};
 }
 
 } // namespace simcore

@@ -473,8 +473,21 @@ enum class CombatEventType : std::uint8_t {
     // drop.
     Wounded,
     DragStarted,
-    DragEnded
+    DragEnded,
+    // Destruction v2 (#848, destruction-v2.md 11.2). BuildingHit: `building`, `sectionKind` (wall or roof),
+    // `cell` (the section's facade cell or the roof cell), `storey`, `face`, `bay`, `at` = I (struck rounds:
+    // the cell centre + n x 1 m), `weapon`, `hitGroup`, `points` = P; one per hit with P > 0, in step 5.
+    // SectionDamaged: `building`, `cell`, `storey`, `face`, `bay`, `sectionState` (1 holed, 2 breached), `u`
+    // (decimetres from the bay's start), `hitGroup`; one per section per tick, in the destruction step.
+    // RoofDamaged: `building`, `cell`, `sectionState` (1 holed, 2 open). FloorLost: `building`, `storey` (the
+    // storey that fell). Output only, never read by the sim.
+    BuildingHit,
+    SectionDamaged,
+    RoofDamaged,
+    FloorLost
 };
+
+enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
 
 struct CombatEvent {
     CombatEventType type = CombatEventType::Shot;
@@ -512,6 +525,18 @@ struct CombatEvent {
     std::uint32_t face = 0;          // BuildingFaceHoled (with `building`): the face index
     std::uint32_t tree = UINT32_MAX; // TreeDamaged, TreeCleared
     std::int32_t treeState = 0;      // TreeDamaged
+    // Event id (#848, destruction-v2.md 11.2): the tick the event was made in and its index in that tick's
+    // event list, set when the step ends: (tick, seq) is unique in a run and stable on replay.
+    Tick tick = 0;
+    std::uint32_t seq = 0;
+    // Destruction v2 events (see BuildingHit .. FloorLost).
+    HitKind sectionKind = HitKind::Wall;
+    WallGroup hitGroup = WallGroup::Bullet;
+    std::int32_t storey = 0;
+    std::uint32_t bay = 0;
+    std::int32_t sectionState = 0;
+    std::uint32_t u = 0;
+    std::int32_t points = 0;
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -864,6 +889,33 @@ class World {
     std::int32_t buildingFacePoints(std::uint32_t b, std::uint32_t f) const { return bldFace_[b][f]; }
     bool buildingFaceHoled(std::uint32_t b, std::uint32_t f) const { return bldFaceHoled_[b][f] != 0; }
     std::uint8_t buildingFallenHalf(std::uint32_t b) const { return bldFallen_[b]; }
+    // Destruction v2 (#848, destruction-v2.md 11.3), pure reads; all 0 / empty without the destruction_v2
+    // block (sectionsOn() false). A wall section (b, c, k) is the facade cell c of b on storey k: its index
+    // is facadeRank(c) * floors(b) + k (floors(b) = buildingInfo(b).floors, the static count);
+    // sectionCount(b) = facade cells x floors. roofState / roofPoints(b, c): the roof cell over cell c of b
+    // (0 intact, 1 holed, 2 open). floorPoints(b, k): FP(b, k); floorsStanding(b): the storeys still standing
+    // by the storey rule (6); floorsNow(b): the storeys that hold slots (buildings.md 19.4, min of state and
+    // standing). buildingRevision(b) rises once per destruction step in which any section, roof cell, storey
+    // or state of b changed. sectionFallen(b, i): derived: the section's cell is in the fallen half, its
+    // storey is not standing, or b is a ruin. breachDoors(b): the door cells 4-adjacent to a facade cell
+    // whose storey-0 section is breached, in (y, x) order (5.2).
+    struct SectionView {
+        CellXY cell{};
+        std::uint32_t face = kNoFace, bay = 0;
+        std::int32_t storey = 0, points = 0;
+        std::uint8_t state = 0, u = 0;
+    };
+    bool sectionsOn() const { return sectionsOn_; }
+    std::uint32_t sectionCount(std::uint32_t b) const;
+    SectionView sectionAt(std::uint32_t b, std::uint32_t i) const;
+    std::int32_t roofState(std::uint32_t b, CellXY c) const;
+    std::int32_t roofPoints(std::uint32_t b, CellXY c) const;
+    std::int32_t floorPoints(std::uint32_t b, std::int32_t k) const;
+    std::int32_t floorsStanding(std::uint32_t b) const;
+    std::int32_t floorsNow(std::uint32_t b) const { return bldFloors_[b]; }
+    std::uint32_t buildingRevision(std::uint32_t b) const;
+    bool sectionFallen(std::uint32_t b, std::uint32_t i) const;
+    std::vector<CellXY> breachDoors(std::uint32_t b) const;
     std::uint32_t buildingOccupants(std::uint32_t b) const;
     std::optional<PlayerId> buildingOwner(std::uint32_t b) const;
     // Destruction (#612, destruction.md 13), pure reads. Props p = 0 .. propCount() - 1 are the map's polygon
@@ -1171,7 +1223,10 @@ class World {
     void orderGarrison(const Command& cmd); // 4, after the ownership check
     // The door cell of b nearest `from` (squared cell distance; ties lower y, then lower x).
     CellXY nearestDoor(std::uint32_t b, CellXY from) const;
-    void beginApproach(std::uint32_t squad, std::uint32_t b, MovePace pace); // 4: walk to D
+    // 4: walk to D. `aim` (destruction-v2.md 5.2): a Garrison aimed at a breached storey-0 bay goes in by
+    // that bay's breach door nearest it.
+    void beginApproach(std::uint32_t squad, std::uint32_t b, MovePace pace,
+                       std::optional<Vec2> aim = std::nullopt);
     void cancelApproach(Squad& s); // an Approaching squad given another order, halted or broken: state None
     // 10.1: start (or re-aim) the exit with `order` stored; the order starts at once if the leader is out.
     void startExit(std::uint32_t squad, ExitOrder order, Vec2 target, MovePace pace, Formation formation);
@@ -1322,8 +1377,8 @@ class World {
     // With constructions.json (#712, construction.md 5.2): block_chance = min(row, slot wall), block_pen =
     // the wall's stops_pen; `floor` is the man's slot floor.
     CoverEffect garrisonCover(std::uint32_t b, CellXY slotCell, std::int32_t floor) const;
-    Scalar heInside(std::uint32_t b, CellXY slotCell) const;
-    std::size_t rowState(std::uint32_t b, CellXY slotCell) const;
+    Scalar heInside(std::uint32_t b, CellXY slotCell, std::int32_t floor) const;
+    std::size_t rowState(std::uint32_t b, CellXY slotCell, std::int32_t floor) const;
     void initBuildingDamage(); // construction: SP, states 0, the battle file's damage (19.10)
     std::int32_t stateFor(std::uint32_t b, std::int32_t damage) const; // 19.3: the highest k reached
     void setBuildingState(std::uint32_t b, std::int32_t s);            // state, floors, capacity; ruin cells
@@ -1332,6 +1387,44 @@ class World {
     // path for impacts (blast), struck rounds on a garrison and the test hook.
     void addBuildingDamage(std::uint32_t b, std::int32_t points, std::uint32_t firer, std::uint32_t weapon,
                            std::uint32_t face = kNoFace);
+    // Destruction v2 (#848; sections.cpp). One hit of destruction-v2.md 4: P to D(b), a face, a wall section
+    // or roof cell, and a storey; splash along the wall or the roof; the BuildingHit event. `aimCell` is the
+    // section's facade cell (wall) or the roof cell; `at` is I (`atKnown` false: the bay centre).
+    struct BuildingHitSpec {
+        std::uint32_t b = kNoBuilding;
+        HitKind kind = HitKind::Wall;
+        CellXY cell{};
+        std::int32_t storey = 0, points = 0;
+        Vec2 at{};
+        bool atKnown = false;
+        WallGroup group = WallGroup::Bullet;
+        std::uint32_t weapon = kNoWeapon, firer = kNoSoldier, face = kNoFace;
+    };
+    void landBuildingHit(const BuildingHitSpec& h);
+    void initSections();
+    void updateSections(std::uint32_t b, bool stateRose, bool& reslotNeeded); // destruction step
+    // 4: the three deliveries of blast() and a struck round on a garrisoned man.
+    void landImpactOnBuilding(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at,
+                              std::uint32_t target);
+    void landStruckRound(std::uint32_t target, std::uint32_t firer, std::uint32_t weapon);
+    void landStruckAt(std::uint32_t b, CellXY slotCell, std::int32_t floor, std::uint32_t firer,
+                      std::uint32_t weapon);
+    void applyFloors(std::uint32_t b);   // floors and capacity from state and standing
+    void dropAndReslot(std::uint32_t b); // 19.5 step 4
+    std::uint32_t sectionIndexOf(std::uint32_t b, CellXY c, std::int32_t k) const;
+    bool sectionHoledAt(std::uint32_t b, CellXY c, std::int32_t k, std::uint8_t atLeast) const;
+    bool isBreachDoor(std::uint32_t b, CellXY door) const;
+    Tick doorInterval(std::uint32_t b, CellXY door) const;
+    // The storey factor of 7.1 for a burst at cell(I) in b: set by blast() for its soldiers.
+    struct BlastBuilding {
+        bool on = false;
+        std::uint32_t b = kNoBuilding;
+        std::int32_t hitStorey = 0;
+        Scalar base = 1;
+    };
+    BlastBuilding blastBuilding(std::uint32_t weapon, const HeWeaponRule& w, Vec2 at,
+                                std::uint32_t target) const;
+    Scalar storeyFactor(std::uint32_t j) const;
     // destruction.md 3.2: matrix[weapon].building, 0 without the destruction rules. With constructions.json
     // (#712, construction.md 5.3) the points are floor(matrix x pct / 100) of `wall` (a wall index) and the
     // weapon group of the hit; kNoWall or no constructions: the matrix points as they are.
@@ -1369,7 +1462,8 @@ class World {
     void launchRounds();                    // step 5c
     void landRound(const RoundInFlight& r); // 3.6: blast, ranging count, Impact event
     // 5: the blast of weapon `weapon` at I for `firer`; `threat` is lastThreat for the suppression it gives.
-    void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat);
+    void blast(std::uint32_t firer, std::uint32_t weapon, const HeWeaponRule& w, Vec2 at, Vec2 threat,
+               std::uint32_t target = kNoSoldier);
     // 5.2's p for soldier j (a soft target) against a burst at I; 0 at or beyond outer_m.
     Scalar blastHitChance(std::uint32_t j, const HeWeaponRule& w, Vec2 at) const;
     // buildings.md 8: j is inside and the burst cell is a cell of his building.
@@ -1555,6 +1649,30 @@ class World {
     std::vector<std::vector<std::int32_t>> bldFace_;
     std::vector<std::vector<std::uint8_t>> bldFaceHoled_;
     std::vector<std::uint8_t> bldFallen_;
+    // Destruction v2 (#848, destruction-v2.md 12): sectionsOn_ = destruction_v2 is loaded and buildings are
+    // damageable with faces. Per building: sections_[b][sectionIndex], roofs_[b][cellRank], floorPts_[b][k],
+    // standing_[b], bldRevision_[b] are state (hashed, saved). hitU / hitGroup of a section are this tick's
+    // last hit (output for SectionDamaged; reset by the destruction step, never set between steps).
+    struct SectionState {
+        std::int32_t points = 0;
+        std::uint8_t state = 0, u = 0, hitU = 255;
+        WallGroup hitGroup = WallGroup::Bullet;
+    };
+    struct RoofCell {
+        std::int32_t points = 0;
+        std::uint8_t state = 0;
+    };
+    bool sectionsOn_ = false;
+    std::vector<std::vector<SectionState>> sections_;
+    std::vector<std::vector<RoofCell>> roofs_;
+    std::vector<std::vector<std::int32_t>> floorPts_;
+    std::vector<std::int32_t> standing_;
+    std::vector<std::uint32_t> bldRevision_;
+    // bldTouched_[b]: b took a section, roof or storey hit this tick; set by the hit, cleared by the
+    // destruction step (so only the test hooks set it between steps). blast_: the building the current
+    // blast() hit (7.1).
+    std::vector<std::uint8_t> bldTouched_;
+    BlastBuilding blast_;
     // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
     // WorldConfig::grid (config_.grid then points here), so a ruin can change its cells (19.6-19.7) and a
     // charge can open a gap (engineers.md 7). Heap-held so its address survives a move of
