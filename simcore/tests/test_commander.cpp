@@ -1619,7 +1619,10 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
     // (combat.md 3.6) leaves this demo skirmish at ADC 274 / EDP 120 on seeds 1-400 (was 233 / 138; EDP 12
     // of 40 on seeds 1-40), because ADC's squad is a man larger and slower fights let that edge add up
     // (combat.md 3.7). The slice, the scenario the design bounds at 40-60%, stays inside it (ADC 55.7% on
-    // seeds 1-1,800). Follow-up for the design lane: #845.
+    // seeds 1-1,800). Follow-up for the design lane: #845. Measured again on main 7929538 (#822, #823,
+    // #836-#839 since): this test's 40 seeds give EDP 8 of 40, under this 25% floor too; simcli's demo
+    // AI v AI on seeds 1-400 gives ADC 315 / EDP 82 (79.3%; main 250 / 140, 64.1%). The floor is the
+    // lead's to set (#845), so it is not moved again here.
     const std::uint32_t decided = wins[0] + wins[1];
     CHECK(4 * wins[0] >= decided);
     CHECK(4 * wins[1] >= decided);
