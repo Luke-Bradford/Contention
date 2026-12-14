@@ -5,6 +5,7 @@
 #include "ContentionBuildingMesh.h"
 #include "ContentionDestructionFx.h"
 #include "ContentionDressing.h"
+#include "ContentionSections.h"
 #include "ContentionTerrainMesh.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
@@ -32,7 +33,7 @@ class UStaticMeshComponent;
 // map file is parsed here, and nothing here feeds back into the sim (CLAUDE.md rule 3). Only the ground has collision,
 // for camera height and the player's clicks.
 UCLASS()
-class CONTENTION_API AContentionMapView : public AActor
+class CONTENTION_API AContentionMapView : public AActor, public ContentionSections::IPresenter
 {
 	GENERATED_BODY()
 
@@ -71,6 +72,23 @@ public:
 	bool MarkFaceHoled(int32 Building, int32 Face);
 	// The sim metres of the middle of a building's face; false for a building that is not drawn or a bad face.
 	bool FaceMiddle(int32 Building, int32 Face, FVector2f& OutM) const;
+
+	// Buildings by section (#852, destruction-v2.md 11): the sim's section events come in through AcceptSectionEvent (dedupe by
+	// (tick, seq); true when the event is new), and each Tick the changed sections and roof cells are drawn through the presenter
+	// (this actor is the grey-box one until Codex's section kit fills ContentionSections::IPresenter).
+	bool AcceptSectionEvent(const simcore::CombatEvent& E) { return SectionLedger.Accept(E); }
+	// Where a hit lands, for the cosmetic marks: the point on the building's wall (at the storey's aim height) or roof, in world cm.
+	bool BuildingSurfacePoint(uint32 Building, bool bRoof, FVector2f AtM, int32 Storey, FVector& OutWorld) const;
+	// What the grey box has drawn: sections, roof cells (the tests and the -ContentionSeconds line read these).
+	int32 GetSectionPiecesDrawn() const { return SectionPiecesDrawn; }
+	int32 GetSectionRebuilds() const { return SectionRebuilds; }
+	// ContentionSections::IPresenter, the grey box: a dark opening box per holed or breached section, a dark square per holed
+	// or open roof cell; a fallen section is hidden; state 4 keeps the ruin.
+	virtual void DrawSection(const ContentionSections::FSectionDraw& Draw) override;
+	virtual void DrawRoofCell(const ContentionSections::FRoofDraw& Draw) override;
+	virtual void ClearBuilding(uint32 Building) override;
+	// Look-dev (Contention.SectionDemo): draws demo openings on a building without a fight. Not sim state.
+	void DemoSections(uint32 Building);
 	// A world-space decal on the scenery: a wall decal of the ruin kit ("soot_plume", "shell_pocks_small") facing In (a world
 	// direction, from the surface into it), scaled; owned by this actor. Null when the kit's decal is not imported.
 	class UDecalComponent* AddMarkDecal(FName Id, const FVector& WorldAt, const FVector& Into, float Scale, float Opacity, float FadeAfterS);
@@ -157,6 +175,18 @@ private:
 		TMap<uint32, ContentionDestructionFx::FSection> MarkedAt; // FSection::Key -> where
 		TArray<TWeakObjectPtr<UActorComponent>> SectionParts;
 	};
+	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
+	void SyncSections();
+	void RebuildSections(uint32 Building, const simcore::World& Sim);
+	bool FillSectionDraw(uint32 Building, const ContentionSections::FSectionRec& R, const simcore::World& Sim, ContentionSections::FSectionDraw& D) const;
+	bool FillRoofDraw(uint32 Building, const ContentionSections::FRoofRec& R, ContentionSections::FRoofDraw& D) const;
+	ContentionSections::FLedger SectionLedger;
+	TMap<uint32, TMap<uint64, TArray<TWeakObjectPtr<UActorComponent>>>> SectionPieces; // building -> piece key -> parts
+	TMap<uint32, uint32> SectionRevisionSeen;                                          // building -> sim buildingRevision when last read
+	const void* SectionsSimPtr = nullptr;                                              // identity of the sim the ledger follows
+	uint64 SectionsLastTick = 0;
+	int32 SectionPiecesDrawn = 0, SectionRebuilds = 0;
+	UStaticMeshComponent* AddSectionBox(uint32 Building, uint64 Key, const FVector& CentreWorld, float YawDeg, const FVector& SizeM);
 	void DrawSections(int32 Index); // (re)draws the marked sections of a building that are still standing in its drawn state
 	void ClearSections(int32 Index);
 	// A tilted plant: its instance, the transform it had, and the one this view last wrote (so a swap by anyone else is seen).

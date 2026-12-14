@@ -5,6 +5,7 @@
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "ContentionBuildingHud.h"
+#include "ContentionSections.h"
 #include "ContentionCoords.h"
 #include "ContentionFog.h"
 #include "ContentionHUD.h"
@@ -270,8 +271,13 @@ void AContentionHUD::DrawBuildingOverlay()
 			continue;
 		}
 		const int32 State = World.buildingState(B);
-		const FString Line = ContentionBuildingHud::DebugLine(B, FString(UTF8_TO_TCHAR(Map->buildings[B].kind.c_str())),
+		FString Line = ContentionBuildingHud::DebugLine(B, FString(UTF8_TO_TCHAR(Map->buildings[B].kind.c_str())),
 			World.buildingDamage(B), World.buildingStructure(B), State);
+		const FString Points = ContentionSections::DebugPoints(World, B); // WP / RP / FP (#852)
+		if (!Points.IsEmpty())
+		{
+			Line += TEXT("  ") + Points;
+		}
 		// Dim while untouched, then the badge's colours: yellow, orange, red; a ruin grey.
 		const FLinearColor Colour = State == 0 ? Dim
 			: State >= ContentionBuildingHud::RuinState ? FLinearColor(0.6f, 0.6f, 0.6f)

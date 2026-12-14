@@ -1020,6 +1020,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	SyncBreaches();
 	SyncBuildings();
+	SyncSections();
 	SyncProps();
 	SyncTrees();
 	SyncScenery();
