@@ -79,5 +79,5 @@ private:
 	bool bReady = false;
 	// Tallies for the summary line.
 	int32 NumDust = 0, NumDebrisSpawned = 0, NumDebrisSprites = 0, NumChips = 0, NumSectionMarks = 0, NumFaceHoles = 0, NumFires = 0,
-		  NumShakes = 0, PeakQueued = 0, PeakShaken = 0, PeakLiveBodies = 0, NumJobsRun = 0, MaxJobsInFrame = 0;
+		  NumShakes = 0, NumBuildingHits = 0, NumSectionEvents = 0, PeakQueued = 0, PeakShaken = 0, PeakLiveBodies = 0, NumJobsRun = 0, MaxJobsInFrame = 0;
 };

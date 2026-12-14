@@ -137,6 +137,9 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 	for (const simcore::CombatEvent& E : Events)
 	{
 		uint32 Seed = HashCombine(static_cast<uint32>(E.type), HashCombine(E.prop, HashCombine(E.building, E.cell.x * 4099u + E.cell.y)));
+		const bool bNewSection = View->AcceptSectionEvent(E); // destruction v2 (#852): dedupe by (tick, seq), and the view draws the pieces
+		NumBuildingHits += bNewSection && E.type == CombatEventType::BuildingHit;
+		NumSectionEvents += bNewSection && (E.type == CombatEventType::SectionDamaged || E.type == CombatEventType::RoofDamaged);
 		switch (E.type)
 		{
 		case CombatEventType::Impact:
@@ -146,7 +149,7 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 				break; // a smoke round blasts nothing (combat.md 6.5): no section mark, no shaken foliage, no crater
 			}
 			const FVector2f At(static_cast<float>(E.at.x), static_cast<float>(E.at.y));
-			if (WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Building)) > 0)
+			if (!Sim->sectionsOn() && WeaponPoints(E.weapon, static_cast<int32>(simcore::DestructionClass::Building)) > 0) // v2: BuildingHit marks the section
 			{
 				FJob J;
 				J.Kind = EJob::SectionMark;
@@ -259,6 +262,48 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 			}
 			break;
 		}
+		case CombatEventType::BuildingHit:
+		{
+			// A hit on a wall section or roof cell (11.2): a chip or a scorch at I on the surface, through the chips' cap.
+			FVector Surface;
+			if (!bNewSection || !View->BuildingSurfacePoint(E.building, E.sectionKind == simcore::HitKind::Roof, FVector2f(static_cast<float>(E.at.x), static_cast<float>(E.at.y)), E.storey, Surface))
+			{
+				break;
+			}
+			FJob J;
+			J.Kind = EJob::Chip;
+			J.At = Surface;
+			J.A = E.hitGroup == simcore::WallGroup::Bullet ? 0 : 1; // bullets pock, everything else scorches
+			J.Seed = Seed;
+			if (E.sectionKind == simcore::HitKind::Roof)
+			{
+				J.Dir = FVector(0.f, 0.f, -1.f);
+			}
+			else
+			{
+				const simcore::BuildingInfo& Info = Sim->buildingInfo(E.building);
+				const simcore::Vec2 N = E.face < Info.faceNormal.size() ? Info.faceNormal[E.face] : simcore::Vec2{};
+				J.Dir = FVector(-static_cast<float>(N.x), static_cast<float>(N.y), 0.f); // into the wall; sim y flips into world -Y
+			}
+			Queue(J);
+			break;
+		}
+		case CombatEventType::SectionDamaged:
+		{
+			if (!bNewSection)
+			{
+				break;
+			}
+			const FVector2f Mid = CellCentre(E.cell);
+			FJob Dust;
+			Dust.Kind = EJob::Dust;
+			Dust.AtM = Mid;
+			Dust.At = WorldAt(Mid, (static_cast<float>(E.storey) * 3.5f + 1.2f) * CmPerMetre);
+			Dust.RadiusM = E.sectionState >= 2 ? 2.5f : 1.2f;
+			Dust.Seed = Seed;
+			Queue(Dust);
+			break;
+		}
 		case CombatEventType::BuildingFaceHoled:
 		{
 			FVector2f Mid;
@@ -267,10 +312,13 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 				break;
 			}
 			FJob Hole;
-			Hole.Kind = EJob::FaceHoled;
+			Hole.Kind = EJob::FaceHoled; // v1 only: with sections the sim's SectionDamaged draws the hole where it landed
 			Hole.A = static_cast<int32>(E.building);
 			Hole.B = static_cast<int32>(E.face);
-			Queue(Hole);
+			if (!Sim->sectionsOn())
+			{
+				Queue(Hole);
+			}
 			FJob Dust;
 			Dust.Kind = EJob::Dust;
 			Dust.AtM = Mid;
@@ -341,7 +389,8 @@ void UContentionDestructionFxComponent::Run(const FJob& Job, float Now)
 	case EJob::Chip:
 		if (View && Config.ChipsLive > 0)
 		{
-			if (UDecalComponent* D = View->AddMarkDecal(TEXT("shell_pocks_small"), Job.At, Job.Dir, 0.3f, 1.f, 0.f))
+			const bool bScorch = Job.A == 1; // a BuildingHit that was not a bullet (#852)
+			if (UDecalComponent* D = View->AddMarkDecal(bScorch ? TEXT("soot_plume") : TEXT("shell_pocks_small"), Job.At, Job.Dir, bScorch ? 0.6f : 0.3f, 1.f, 0.f))
 			{
 				TArray<TWeakObjectPtr<UDecalComponent>> Out;
 				Chips.Add(D, Config.ChipsLive, Out);
@@ -479,9 +528,11 @@ void UContentionDestructionFxComponent::Render(float Now, float)
 
 FString UContentionDestructionFxComponent::Summary() const
 {
+	const AContentionMapView* View = Subsystem ? Subsystem->GetMapView() : nullptr;
 	return FString::Printf(
 		TEXT("Destruction fx: %d jobs run (max %d in a frame, %d queued at most), dust %d, debris %d bodies (peak %d live, %d pieces over the cap: dust only), chips %d, "
-			 "section marks %d, face holes %d, fires %d, shakes %d (peak %d plants)"),
+			 "section marks %d, face holes %d, fires %d, shakes %d (peak %d plants); sections: %d building hits, %d section/roof events, %d pieces drawn, %d rebuilds"),
 		NumJobsRun, MaxJobsInFrame, PeakQueued, NumDust, NumDebrisSpawned, PeakLiveBodies, NumDebrisSprites, NumChips, NumSectionMarks,
-		NumFaceHoles, NumFires, NumShakes, PeakShaken);
+		NumFaceHoles, NumFires, NumShakes, PeakShaken, NumBuildingHits, NumSectionEvents, View ? View->GetSectionPiecesDrawn() : 0,
+		View ? View->GetSectionRebuilds() : 0);
 }
