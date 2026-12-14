@@ -183,6 +183,8 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 	// The baked ground mask (#665): wear, field rows and edges, hedge feet, at 0.5 m, read by M_Terrain.
 	TerrainDrawMaterial = TerrainMaterial;
 	GroundMaskTexture = nullptr;
+	GroundDetailTexture = nullptr;
+	GroundMoistureTexture = nullptr;
 	if (const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>(); TerrainMaterial && Sim && Sim->GetMap())
 	{
 		TArray<TArray<FVector2f>> Outlines;
@@ -195,26 +197,45 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 			}
 		}
 		const double MaskStart = FPlatformTime::Seconds();
-		const ContentionGroundMask::FMask Mask = ContentionGroundMask::Build(Grid, Outlines);
+		// The map's own shapes (#883): field edges, road and track edges, hedge feet and gate ruts from the polygons and
+		// lines, not from 2 m cells; without a dressing plan the mask falls back to the cells.
+		ContentionGroundMask::FVectorLayers Vectors;
+		if (bDressed && !FParse::Param(FCommandLine::Get(), TEXT("ContentionGroundCells"))) // the old cell mask, for the A/B
+		{
+			Vectors = ContentionDressing::GroundVectors(Plan, Layout, Grid, Paint);
+		}
+		const ContentionGroundMask::FMask Mask = ContentionGroundMask::Build(Grid, Outlines, &Vectors);
 		if (Mask.Size > 0)
 		{
-			GroundMaskTexture = UTexture2D::CreateTransient(Mask.Size, Mask.Size, PF_B8G8R8A8);
-			GroundMaskTexture->SRGB = false;
-			GroundMaskTexture->Filter = TF_Bilinear;
-			GroundMaskTexture->AddressX = TA_Clamp;
-			GroundMaskTexture->AddressY = TA_Clamp;
+			const auto MakeTexture = [](int32 Size, const TArray<FColor>& Texels, TextureFilter Filter) {
+				UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+				Tex->SRGB = false;
+				Tex->Filter = Filter;
+				Tex->AddressX = TA_Clamp;
+				Tex->AddressY = TA_Clamp;
 #if WITH_EDITORONLY_DATA // a transient texture made here has one mip anyway; the setting exists only with editor data (#798)
-			GroundMaskTexture->MipGenSettings = TMGS_NoMipmaps;
+				Tex->MipGenSettings = TMGS_NoMipmaps;
 #endif
-			FTexture2DMipMap& Mip = GroundMaskTexture->GetPlatformData()->Mips[0];
-			void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
-			FMemory::Memcpy(Data, Mask.Texels.GetData(), Mask.Texels.Num() * sizeof(FColor));
-			Mip.BulkData.Unlock();
-			GroundMaskTexture->UpdateResource();
+				FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+				void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+				FMemory::Memcpy(Data, Texels.GetData(), Texels.Num() * sizeof(FColor));
+				Mip.BulkData.Unlock();
+				Tex->UpdateResource();
+				return Tex;
+			};
+			GroundMaskTexture = MakeTexture(Mask.Size, Mask.Texels, TF_Bilinear);
 			UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(TerrainMaterial, this);
 			Mid->SetTextureParameterValue(TEXT("GroundMask"), GroundMaskTexture);
 			Mid->SetScalarParameterValue(TEXT("MaskMapM"), Mask.Size * Mask.TexelM);
 			Mid->SetScalarParameterValue(TEXT("MaskOn"), 1.f);
+			if (!Mask.Detail.IsEmpty() && Mask.MoistureSize > 0)
+			{
+				GroundDetailTexture = MakeTexture(Mask.Size, Mask.Detail, TF_Bilinear);
+				GroundMoistureTexture = MakeTexture(Mask.MoistureSize, Mask.Moisture, TF_Bilinear);
+				Mid->SetTextureParameterValue(TEXT("GroundMask2"), GroundDetailTexture);
+				Mid->SetTextureParameterValue(TEXT("GroundMoisture"), GroundMoistureTexture);
+				Mid->SetScalarParameterValue(TEXT("DetailOn"), 1.f);
+			}
 			TerrainDrawMaterial = Mid;
 			UE_LOG(LogContention, Display, TEXT("Map view: ground mask %dx%d texels of %.2f m in %.0f ms"), Mask.Size,
 				Mask.Size, Mask.TexelM, (FPlatformTime::Seconds() - MaskStart) * 1000.0);
@@ -867,7 +888,8 @@ void AContentionMapView::BuildCover()
 {
 	const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
 	const simcore::GameplayGrid& Grid = *Sim->GetGrid();
-	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint);
+	const ContentionDressing::FScatter Cover = ContentionDressing::ScatterCover(Plan, Layout, Grid, Paint,
+		!FParse::Param(FCommandLine::Get(), TEXT("ContentionGroundCells")));
 	TMap<FName, TArray<FTransform>> ByMesh;
 	for (const ContentionDressing::FInstance& I : Cover.Instances)
 	{

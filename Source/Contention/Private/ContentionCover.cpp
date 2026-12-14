@@ -33,6 +33,9 @@ const FCoverDraw CoverDraws[] = {
 	{TEXT("grass_verge"), TEXT("tussock"), 1, 0.9f, 1.4f, 0.45f, 130.f, 200.f},
 	{TEXT("sedge_tussock"), TEXT("tussock"), 1, 0.8f, 1.2f, 0.40f, 130.f, 200.f},
 	{TEXT("field_fallow"), TEXT("weeds"), 2, 0.8f, 1.2f, 0.10f, 120.f, 180.f},
+	// Crop stubble (#883): short dead clumps over the stubble fields, the weeds mesh at a third of its size until the
+	// scatter meshes from art arrive. A mesh's fade is shared by every asset that draws it, so these fade with the weeds.
+	{TEXT("field_stubble"), TEXT("weeds"), 2, 0.30f, 0.55f, 0.22f, 120.f, 180.f},
 	{TEXT("bracken_dead"), TEXT("bracken"), 2, 0.8f, 1.2f, 0.30f, 150.f, 230.f},
 	// Reeds stay under 1.2 m (map01-dressing.md 4): the mesh tops out at 1.15 m.
 	{TEXT("reeds_low"), TEXT("reeds"), 2, 0.8f, 1.0f, 0.55f, 160.f, 240.f},
@@ -41,6 +44,9 @@ const FCoverDraw CoverDraws[] = {
 	{TEXT("molehill"), TEXT("molehill"), 1, 0.7f, 1.1f, 0.f, 100.f, 150.f},
 	{TEXT("rock_low"), TEXT("rock"), 2, 0.5f, 0.75f, 0.f, 260.f, 360.f},
 };
+
+// Weeds along fences, hedges and walls (#883): rank growth in the strip the mower and the plough miss, one cell wide each side.
+const FCoverDraw HedgeWeedDraw = {TEXT("hedge_weeds"), TEXT("weeds"), 2, 0.9f, 1.5f, 0.55f, 120.f, 180.f};
 
 const FCoverDraw* CoverDrawFor(const FString& Asset)
 {
@@ -75,8 +81,8 @@ class FCoverer
 {
 public:
 	FCoverer(const FPlan& InPlan, const FMapLayout& InLayout, const simcore::GameplayGrid& InGrid,
-		const ContentionTerrain::FPaint& InPaint)
-		: Plan(InPlan), Layout(InLayout), Grid(InGrid), Paint(InPaint), W(static_cast<int32>(InGrid.width())),
+		const ContentionTerrain::FPaint& InPaint, bool bInGroundV2)
+		: Plan(InPlan), Layout(InLayout), Grid(InGrid), Paint(InPaint), bGroundV2(bInGroundV2), W(static_cast<int32>(InGrid.width())),
 		  H(static_cast<int32>(InGrid.height()))
 	{
 		NearWater = DistanceField(W, H, [&](int32 X, int32 Y) { return Terr(X, Y) == TerrainClass::Water; }, 4);
@@ -97,6 +103,10 @@ public:
 			for (const FItem& Item : Area.Items)
 			{
 				const FCoverDraw* D = CoverDrawFor(Item.Asset);
+				if (!bGroundV2 && Item.Asset == TEXT("field_stubble"))
+				{
+					continue;
+				}
 				if (!D || (Item.Asset == TEXT("grass_verge") && Once.Contains(Item.Asset)))
 				{
 					continue;
@@ -143,6 +153,10 @@ public:
 				}
 			}
 		}
+		if (bGroundV2)
+		{
+			PlaceHedgeWeeds(Out);
+		}
 		for (const FCoverDraw& D : CoverDraws)
 		{
 			for (int32 V = 0; V < D.Variants; ++V)
@@ -154,6 +168,44 @@ public:
 	}
 
 private:
+	// Weeds in the one-cell ring round every hedge, fence and wall cell, not on a feature, road, track, water or built-up
+	// cell, patchy like the rest of the cover. Same seed, same weeds.
+	void PlaceHedgeWeeds(FScatter& Out)
+	{
+		FRandomStream R(static_cast<int32>(StableHash(TEXT("cover/hedge_weeds"), static_cast<uint32>(Plan.Seed))));
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				if (!Allowed(HedgeWeedDraw.Asset, X, Y))
+				{
+					continue;
+				}
+				bool bNear = false;
+				for (int32 DY = -1; DY <= 1 && !bNear; ++DY)
+				{
+					for (int32 DX = -1; DX <= 1 && !bNear; ++DX)
+					{
+						const Feature F = In(X + DX, Y + DY) ? Feat(X + DX, Y + DY) : Feature::None;
+						bNear = F == Feature::Hedge || F == Feature::Fence || F == Feature::Wall;
+					}
+				}
+				if (!bNear)
+				{
+					continue;
+				}
+				const float Patch = 0.3f + 1.4f * Smooth(X / 5.f, Y / 5.f, StableHash(HedgeWeedDraw.Asset, 11u));
+				const float Want = HedgeWeedDraw.PerM2 * CellM * CellM * Patch;
+				const int32 N = FMath::FloorToInt32(Want) + (R.FRand() < FMath::Frac(Want) ? 1 : 0);
+				for (int32 K = 0; K < N; ++K)
+				{
+					Emit(HedgeWeedDraw, R,
+						FVector2f((X + R.FRandRange(0.02f, 0.98f)) * CellM, (Y + R.FRandRange(0.02f, 0.98f)) * CellM), Out);
+				}
+			}
+		}
+	}
+
 	bool In(int32 X, int32 Y) const { return X >= 0 && Y >= 0 && X < W && Y < H; }
 	Feature Feat(int32 X, int32 Y) const { return Grid.featureAt(static_cast<uint32>(X), static_cast<uint32>(Y)); }
 	TerrainClass Terr(int32 X, int32 Y) const { return Grid.terrainAt(static_cast<uint32>(X), static_cast<uint32>(Y)); }
@@ -288,6 +340,7 @@ private:
 	const FMapLayout& Layout;
 	const simcore::GameplayGrid& Grid;
 	const ContentionTerrain::FPaint& Paint;
+	const bool bGroundV2; // false: the cover as before #883 (for the frame-time A/B)
 	const int32 W;
 	const int32 H;
 	TArray<float> NearWater;
@@ -296,8 +349,8 @@ private:
 } // namespace
 
 FScatter ScatterCover(const FPlan& Plan, const FMapLayout& Layout, const simcore::GameplayGrid& Grid,
-	const ContentionTerrain::FPaint& Paint)
+	const ContentionTerrain::FPaint& Paint, bool bGroundV2)
 {
-	return FCoverer(Plan, Layout, Grid, Paint).Run();
+	return FCoverer(Plan, Layout, Grid, Paint, bGroundV2).Run();
 }
 } // namespace ContentionDressing

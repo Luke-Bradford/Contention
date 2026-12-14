@@ -226,6 +226,8 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainDrawMaterial; // TerrainMaterial with the baked ground mask (#665)
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMaskTexture;
+	UPROPERTY() TObjectPtr<UTexture2D> GroundDetailTexture;   // #883: road and track edges, lawn, ruts
+	UPROPERTY() TObjectPtr<UTexture2D> GroundMoistureTexture; // #883: wet hollows, dry rises
 	ContentionTerrain::FSurfaceHeights Surface; // the lit terrain's corner heights, for DrawnGroundM every frame
 	UPROPERTY() TObjectPtr<UStaticMesh> Cube;
 	UPROPERTY() TObjectPtr<UMaterialInterface> ShapeMaterial;
