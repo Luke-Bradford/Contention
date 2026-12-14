@@ -631,6 +631,14 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             out.i32(standing_[b]);
             out.u32(bldRevision_[b]);
         }
+    // Ram (#849, version 24): every squad's ram state, with the sections.
+    if (sectionsOn_)
+        for (const Squad& s : squads_) {
+            out.u8(static_cast<std::uint8_t>(s.ramState));
+            out.u32(s.ramBuilding);
+            writeCell(out, s.ramBay);
+            writeCell(out, s.ramApproach);
+        }
     // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
     out.count(charges_.size());
     for (const PlacedCharge& c : charges_) {
@@ -1111,6 +1119,32 @@ bool World::readSnapshot(SnapshotReader& in) {
             if (standing != info.floors &&
                 bldState_[b] != static_cast<std::int32_t>(BuildingDamageState::Ruined))
                 applyFloors(std::uint32_t(b));
+        }
+        // Ram (#849): a ram is one vehicle's, on a building of the map whose bay c_t is a facade cell and
+        // whose approach cell A is one of its door cells (the step follows both unchecked); a squad with no
+        // ram has the empty values.
+        for (Squad& s : squads_) {
+            const auto ramSt = in.enumU8<RamState>(static_cast<std::uint8_t>(RamState::Landing));
+            const std::uint32_t building = in.u32();
+            const CellXY bay = readCell(in), approach = readCell(in);
+            if (!in.ok()) return false;
+            if (ramSt == RamState::None) {
+                if (!in.require(building == kNoBuilding && bay == CellXY{} && approach == CellXY{}))
+                    return false;
+            } else {
+                if (!in.require(s.members.size() == 1 && building < buildings_.count())) return false;
+                const BuildingInfo& info = buildings_[building];
+                const std::uint32_t face = faceOfFacadeCell(info, bay);
+                if (!in.require(facadeRank(info, bay) != kNoFace && face != kNoFace &&
+                                face < info.faceBays.size() && face < info.faceNormal.size() &&
+                                std::find(info.doors.begin(), info.doors.end(), approach) !=
+                                    info.doors.end()))
+                    return false;
+            }
+            s.ramState = ramSt;
+            s.ramBuilding = building;
+            s.ramBay = bay;
+            s.ramApproach = approach;
         }
     }
 
