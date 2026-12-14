@@ -218,6 +218,19 @@ struct WorldTestAccess {
         w.bldFace_[b][f] = std::min(w.bldFace_[b][f] + points, w.rules_->destruction.maxPoints);
     }
     static void setFallenHalf(World& w, std::uint32_t b, std::uint8_t half) { w.bldFallen_[b] = half; }
+    // Hand grenades (#850, destruction-v2.md 7.2): a grenade in the air as a throw leaves it, a squad's
+    // grenades left and a soldier's ready tick, set alone (hash, snapshot and landing tests).
+    static void addGrenade(World& w, std::uint32_t thrower, std::uint32_t b, Vec2 at, std::int32_t storey,
+                           bool in, Tick landTick) {
+        w.grenadesAir_.push_back(
+            {.thrower = thrower, .building = b, .at = at, .storey = storey, .in = in, .landTick = landTick});
+    }
+    // World::throwGrenade called directly, as step 4 calls it for a man who would fire at `target` now.
+    static bool throwGrenade(World& w, std::uint32_t thrower, std::uint32_t target) {
+        return w.throwGrenade(thrower, target);
+    }
+    static void setGrenades(World& w, std::uint32_t squad, std::uint32_t n) { w.squads_[squad].grenades = n; }
+    static void setGrenadeReady(World& w, std::uint32_t i, Tick t) { w.grenadeReady_[i] = t; }
     // D(b) and every face of b back to 0, holed flags too (the state does not move below state 1's
     // threshold): a tally of the points one step adds.
     static void clearBuildingDamage(World& w, std::uint32_t b) {

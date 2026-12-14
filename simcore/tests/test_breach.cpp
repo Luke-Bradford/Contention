@@ -281,7 +281,10 @@ TEST_CASE("breach: combat_rules.json breach loads, joins the content hash, and h
     CHECK(b.outerM == doctest::Approx(8.0));
     CHECK(b.suppRadiusM == doctest::Approx(25.0));
     CHECK(b.vehicleHitM == doctest::Approx(1.0));
-    CHECK(r.tables.combat->he.notYet.empty()); // engineers.md 2.1: the charge has its rules now
+    // engineers.md 2.1: the charge has its rules now; #850: the hand grenade's numbers are
+    // destruction_v2.grenade, so it is the one he weapon that has no he.weapons row (validate.py asks for a
+    // row or a not_yet entry for every kind-he weapon).
+    CHECK(r.tables.combat->he.notYet == std::vector<std::string>{"frag_grenade"});
     const std::uint64_t h = r.tables.contentHash();
     for (int k = 0; k < 13; ++k) {
         DataTables d = r.tables;

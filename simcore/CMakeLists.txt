@@ -22,6 +22,7 @@ add_library(simcore
     src/destruction_cells.cpp
     src/destruction_trees.cpp
     src/garrison.cpp
+    src/grenade.cpp
     src/grid.cpp
     src/indirect.cpp
     src/json.cpp
@@ -107,6 +108,7 @@ if(SIMCORE_BUILD_TESTS)
         tests/test_world.cpp
         tests/test_formation.cpp
         tests/test_garrison.cpp
+        tests/test_grenade.cpp
         tests/test_transport.cpp
         tests/test_building_damage.cpp
         tests/test_construction.cpp

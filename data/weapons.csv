@@ -19,6 +19,7 @@ autocannon_30,30mm autocannon,cannon,2000,200,0.45,0.20,8,5,2,3
 autocannon_35,35mm air defence gun,cannon,4000,550,0.40,0.20,8,6,2,3
 agl_40,G-40 automatic grenade launcher,he,1800,60,0.30,0.10,10,0,2,2
 breach_charge,linear breaching charge,he,50,1,0.95,0.95,10,0,15,10
+frag_grenade,G-5 fragmentation hand grenade,he,25,6,0.00,0.00,8,0,1,2
 mortar_81,81mm mortar,he,5000,15,0.00,0.00,20,0,3,6
 mortar_120,120mm mortar,he,7000,10,0.00,0.00,30,0,4,8
 mortar_120_guided,GM-120 guided mortar,he,8000,4,0.80,0.70,25,0,4,8

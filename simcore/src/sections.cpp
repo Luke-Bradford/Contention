@@ -42,6 +42,8 @@ double distSqToCell(CellXY c, Vec2 p) {
 // of b, one storey point per storey, `standing` = the static floor count. All zero, state 0.
 void World::initSections() {
     sectionsOn_ = false;
+    grenadeWeapon_ = kNoWeapon;
+    grenadesAir_.clear();
     sections_.clear();
     roofs_.clear();
     floorPts_.clear();
@@ -62,6 +64,20 @@ void World::initSections() {
         for (std::size_t k = 1; k < ground.size(); ++k)
             for (const auto& [id, cm] : rules_->destructionV2.craterCm)
                 if (id == ground[k].id) craterCm_[k] = cm;
+    }
+    // destruction-v2.md 7.2 (#850): the grenade's weapons row and its blast numbers as an HE rule (a direct
+    // blast with no vehicle hit: the grenade is no anti-armour round). An id the weapons table does not have
+    // is the validator's error; grenades are then off.
+    grenadeBlast_ = {};
+    if (const auto w = config_.data->weaponIndex(rules_->destructionV2.grenade.weapon)) {
+        const DestructionV2Rules::Grenade& g = rules_->destructionV2.grenade;
+        grenadeWeapon_ = *w;
+        grenadeBlast_.weapon = g.weapon;
+        grenadeBlast_.delivery = HeDelivery::Direct;
+        grenadeBlast_.innerM = g.innerM;
+        grenadeBlast_.outerM = g.outerM;
+        grenadeBlast_.suppRadiusM = g.suppRadiusM;
+        grenadeBlast_.vehicleHitM = 0;
     }
     const std::uint32_t n = buildings_.count();
     sections_.assign(n, {});

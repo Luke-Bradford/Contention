@@ -964,6 +964,13 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
     // engineers.md 1: an engineer squad (its unit carries breach.weapon) starts with breach.charges.
     const bool engineers = def && breachOn() && engineerUnit_[unitType];
     if (engineers) squad.breachCharges = static_cast<std::uint32_t>(rules_->breach.charges);
+    // destruction-v2.md 7.2 (#850): a typed infantry or engineer squad carries
+    // destruction_v2.grenade.per_squad.
+    if (def && grenadeOn()) {
+        const auto& carriers = rules_->destructionV2.grenade.carriers;
+        if (std::find(carriers.begin(), carriers.end(), def->unitClass) != carriers.end())
+            squad.grenades = static_cast<std::uint32_t>(rules_->destructionV2.grenade.perSquad);
+    }
     squad.leader = count > 0 ? static_cast<std::uint32_t>(posX_.size()) : kNoSoldier;
     const auto squadIndex = static_cast<std::uint32_t>(squads_.size());
     for (std::uint32_t i = 0; i < count; ++i) {
@@ -1006,6 +1013,7 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         target_.push_back(kNoTarget);
         lastShotTick_.push_back(kNeverTick);
         lastShotSquad_.push_back(kNoSquad);
+        grenadeReady_.push_back(0); // #850: hashed and saved only with the destruction_v2 sections
         moved_.push_back(0);
         blocked_.push_back(0);
         supp_.push_back(0);
@@ -2053,10 +2061,13 @@ void World::updateCombat() {
         // the target's class choose the round (direct_soft: HE at a soft target, the built AP shot at
         // armour).
         const Scalar dist = length(soldierPosition(t) - soldierPosition(i));
-        if (const HeWeaponRule* he = directHeRule(i, t))
-            fireHe(i, t, dist, *he);
-        else
-            fire(i, t, dist);
+        // destruction-v2.md 7.2 (#850): a carrier throws a grenade at a man in a window instead of firing.
+        if (!throwGrenade(i, t)) {
+            if (const HeWeaponRule* he = directHeRule(i, t))
+                fireHe(i, t, dist, *he);
+            else
+                fire(i, t, dist);
+        }
         const SuppressionStateRule* st = stateRule(i);
         Scalar mult = st ? st->cooldownMult : Scalar(1);
         // vehicles.md 8.5: a shaken crew reloads slower (vehicles are never suppressed, so st is null there).
@@ -2071,6 +2082,7 @@ void World::updateCombat() {
         lastShotTick_[i] = tick_;
         lastShotSquad_[i] = squadOf_[target_[i]];
     }
+    landGrenades();   // destruction-v2.md 12 step 5: the grenades landing this tick first
     resolveImpacts(); // step 5b (indirect-fire.md 8): impacts before launches
     blastCharges();   // engineers.md 10 step 5: charge blasts with the tick's impacts
     landRams();       // destruction-v2.md 12 step 5: then the rams queued last tick
@@ -3396,6 +3408,24 @@ std::uint64_t World::stateHash() const {
             h.add(s.ramApproach.x);
             h.add(s.ramApproach.y);
         }
+    // Hand grenades (#850, destruction-v2.md 12): each squad's grenades left, each soldier's ready tick and
+    // the grenades in the air, hashed with the sections.
+    if (sectionsOn_) {
+        for (const Squad& s : squads_)
+            h.add(s.grenades);
+        for (const Tick t : grenadeReady_)
+            h.add(t);
+        h.add(static_cast<std::uint64_t>(grenadesAir_.size()));
+        for (const GrenadeInFlight& g : grenadesAir_) {
+            h.add(g.thrower);
+            h.add(g.building);
+            h.add(g.at.x);
+            h.add(g.at.y);
+            h.add(g.storey);
+            h.add(static_cast<std::uint8_t>(g.in));
+            h.add(g.landTick);
+        }
+    }
     // Constructions (#712, construction.md 5.6): the walls each building resolved to (its slot wall per floor
     // and its structure wall; upper_from_m acts only through these), hashed only with constructions.json so
     // worlds without it keep their hash. Static, but a map and a table that disagree must not look equal.
