@@ -706,6 +706,10 @@ struct FormationRow {
     Scalar easeFactor = 1;   // ahead of the slot: ease off
     Scalar turnRateDegS = 0; // a moving formation's heading turns at most this fast (#411, #417)
     Scalar reslotDeg = 0;    // a move order turning the squad more than this re-assigns slots (#420)
+    // formations.md 13.2 (#821). The defaults (8 = the largest rank, 0 = no jitter) are the pre-#821 shape,
+    // so a hand-built table that sets neither keeps ruled lines and the full wedge.
+    std::uint32_t wideRanks = 8; // wedge: ranks beyond this trail straight behind the outermost man
+    Scalar jitterM = 0;          // per-man slot offset, each axis within +/- this many metres
 };
 inline constexpr std::size_t kFormationCount = 4; // Formation values, Auto included
 // formations.md 4.3 (#105): a follower's speed factor from `behind`, metres behind its slot along the heading

@@ -179,9 +179,9 @@ constexpr std::string_view kMobilityColumns[] = {"id",
                                                  "max_lateral_accel_ms2",
                                                  "tight_cost_mult",
                                                  "manoeuvre_speed_ms"};
-constexpr std::string_view kFormationColumns[] = {"id",          "side_spacing_m",  "back_spacing_m",
-                                                  "lead_s",      "pace_band_m",     "hurry_factor",
-                                                  "ease_factor", "turn_rate_deg_s", "reslot_deg"};
+constexpr std::string_view kFormationColumns[] = {
+    "id",          "side_spacing_m",  "back_spacing_m", "lead_s",     "pace_band_m", "hurry_factor",
+    "ease_factor", "turn_rate_deg_s", "reslot_deg",     "wide_ranks", "jitter_m"};
 // Auto has no row (it resolves to wedge), so it has no spelling here.
 constexpr std::pair<std::string_view, Formation> kFormationIds[] = {
     {"line", Formation::Line}, {"wedge", Formation::Wedge}, {"column", Formation::Column}};
@@ -657,6 +657,8 @@ void parseFormationsCsv(std::string_view text, std::string_view file, DataLoadRe
         r.easeFactor = row.number(6);
         r.turnRateDegS = row.number(7);
         r.reslotDeg = row.number(8);
+        const Scalar wide = row.number(9);
+        r.jitterM = row.number(10);
         if (!row.ok()) return;
         auto& done = seen[static_cast<std::size_t>(f)];
         if (done) {
@@ -687,6 +689,16 @@ void parseFormationsCsv(std::string_view text, std::string_view file, DataLoadRe
         need(r.easeFactor > 0 && r.easeFactor <= 1, "ease_factor must be above 0 and at most 1");
         need(r.turnRateDegS > 0 && r.turnRateDegS <= 572, "turn_rate_deg_s must be above 0 and at most 572");
         need(r.reslotDeg >= 0 && r.reslotDeg <= 90, "reslot_deg must be between 0 and 90");
+        // formations.md 13.8: wide_ranks is an integer 0-8, at least 1 in the wedge and 0 in the others.
+        need(wide >= 0 && wide <= 8 && wide == std::floor(wide),
+             "wide_ranks must be a whole number between 0 and 8");
+        if (f == Formation::Wedge)
+            need(wide >= 1, "wedge needs wide_ranks of at least 1");
+        else
+            need(wide == 0, "line and column need wide_ranks 0");
+        need(r.jitterM >= 0 && r.jitterM <= Scalar(1.5), "jitter_m must be between 0 and 1.5");
+        // A NaN or out-of-range `wide` was reported above, and the table is dropped on any error.
+        if (wide >= 0 && wide <= 8) r.wideRanks = static_cast<std::uint32_t>(wide); // the cast is in range
         table.rows[static_cast<std::size_t>(f)] = r;
     });
     for (const auto& [name, f] : kFormationIds)
@@ -2794,8 +2806,9 @@ std::uint64_t DataTables::contentHash() const {
         for (const auto& [name, f] : kFormationIds) {
             const FormationRow& r = formations->row(f);
             for (Scalar v : {r.sideSpacingM, r.backSpacingM, r.leadS, r.paceBandM, r.hurryFactor,
-                             r.easeFactor, r.turnRateDegS, r.reslotDeg})
+                             r.easeFactor, r.turnRateDegS, r.reslotDeg, r.jitterM})
                 h.add(v);
+            h.add(r.wideRanks);
         }
     return h.value();
 }
