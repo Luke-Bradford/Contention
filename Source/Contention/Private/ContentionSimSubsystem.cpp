@@ -217,6 +217,7 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	LastShotAt.Reset();
 	Fog.Reset();
 	StepTiming.Reset();
+	Looks.Reset(); // a new battle's soldier indices are other men (#862)
 	BattleMap = MapId;
 	BattleScenario = ScenarioName;
 	++BattleSerial;
