@@ -64,6 +64,9 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 
 using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
+// The speed look-dev poses play their clips at: ContentionUnitArt::RunMps before #824 raised it to 3.0, kept so the look-dev
+// crowd and pose shots play as before.
+constexpr float LookDevSpeedMps = 1.9f;
 constexpr float DeathBlendSeconds = 0.2f; // a death clip blends in from the pose he was in
 
 template <typename T>
@@ -726,7 +729,7 @@ void AContentionBattleView::BuildLookDev(FVector2f At, int32 Crowd)
 			const FVector2f P(At.X + 2.f * (I % Columns), At.Y + 2.f * (I / Columns));
 			V.Yaw = South;
 			V.Body->SetWorldLocationAndRotation(ContentionCoords::ToWorld(P, GroundAt(P)), FRotator(0, South - 90.f, 0));
-			PlaySoldierAnim(V, Mix[I % UE_ARRAY_COUNT(Mix)], ContentionUnitArt::RunMps);
+			PlaySoldierAnim(V, Mix[I % UE_ARRAY_COUNT(Mix)], LookDevSpeedMps);
 			PlaceRifle(V);
 		}
 		UE_LOG(LogContention, Display, TEXT("Battle view: look-dev crowd of %d soldiers at (%.0f, %.0f)"), LookDev.Num(), At.X, At.Y);
@@ -1160,14 +1163,20 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	}
 	else
 	{
-		if (TargetYaw.IsSet())
+		// Halted with no target, an infantryman faces his squad's cover threat point Q (#824, formations.md 13.5), so a man
+		// who stepped sideways into cover looks over it, not along it. Not a mortar crewman at (or on his way to or from)
+		// his tube: the crew code below turns him.
+		TOptional<FVector2f> Threat;
+		const uint32 ThreatSquad = Sim->soldierSquad(S);
+		if (Alive && V.Body && !V.bCrewWanted && V.CrewWeight <= 0.f && ThreatSquad < Sim->squads().size())
 		{
-			WantYaw = *TargetYaw;
+			if (const std::optional<simcore::Vec2> Q = Sim->squadCoverThreat(ThreatSquad))
+			{
+				Threat = FVector2f(Q->x, Q->y);
+			}
 		}
-		else if (Alive && Speed > ContentionUnitArt::MovingMps)
-		{
-			WantYaw = ContentionCoords::YawOf(Cur.x - Prev.X, Cur.y - Prev.Y);
-		}
+		WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, TargetYaw, Alive && Speed > ContentionUnitArt::MovingMps,
+			FVector2f(Cur.x - Prev.X, Cur.y - Prev.Y), FVector2f(Cur.x, Cur.y), Threat);
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
 	// Transport (transport.md 13): a passenger is not drawn; a man who just got out walks from the hull to the ramp
@@ -1319,6 +1328,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			const simcore::SuppressionState Suppression = Sim->soldierSuppressionState(S);
 			In.bPinned = Alive && Suppression == simcore::SuppressionState::Pinned;
 			In.bSuppressed = Alive && Suppression == simcore::SuppressionState::Suppressed;
+			In.bWalkingToCover = Alive && Sim->soldierWalkingToCover(S); // the scramble under fire runs (#824)
 			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
 			const uint32 SquadIndex = Sim->soldierSquad(S);
 			if (SquadIndex < Sim->squads().size())
@@ -2162,7 +2172,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 				V.Pose = EPose::Alive; // a dead look-dev man stands up again
 				StopRagdoll(V);
 				RaiseRifle(V);
-				PlaySoldierAnim(V, *GLookDevPose, ContentionUnitArt::RunMps);
+				PlaySoldierAnim(V, *GLookDevPose, LookDevSpeedMps);
 			}
 		}
 		UpdateRagdoll(V, DeltaSeconds);
