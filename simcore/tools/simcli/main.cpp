@@ -924,7 +924,7 @@ int main(int argc, char** argv) {
             moveStatsAcc.last.resize(w.soldierCount());
             for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
                 moveStatsAcc.last[i] = w.soldierPosition(i);
-}
+        }
         // --drill screen: the leader's route as the squad's drill step sees it (before the tick's movement).
         Vec2 preLead{}, preA{};
         if (isScreenDrill(drillName) && !w.squads().empty()) { // empty until the first step spawns them
