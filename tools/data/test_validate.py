@@ -855,6 +855,7 @@ class Audio(unittest.TestCase):
             "audio.json: weapon_classes.mg.crack.set: set 'crack_small' must have layered false",
             "audio.json: hits.soft.set: set 'hit_soft' must have layered false",
             "audio.json: blasts.agl_40.set: set 'blast_small' must have loop false",
+            "audio.json: blasts.frag_grenade.set: set 'blast_small' must have loop false",
             "audio.json: ambience.wind.set: set 'amb_wind' must have loop true"])
 
     def test_categories(self):
@@ -2697,7 +2698,8 @@ class Destruction(unittest.TestCase):
         args = (set(self.weapons), surfaces, validate.blast_weapons(self.doc),
                 set(self.doc["smoke"]["sources"]) | set(self.doc["smoke"]["shells"]),
                 {f["id"] for f in json.loads(
-                    (validate.DATA / "factions.json").read_text(encoding="utf-8"))["factions"]})
+                    (validate.DATA / "factions.json").read_text(encoding="utf-8"))["factions"]},
+                validate.optional_blast_weapons(self.doc))
         self.assertEqual(validate.vfx_errors(vfx, *args), [])
         del vfx["destruction"]
         self.assertEqual(validate.vfx_errors(vfx, *args), ["vfx.json: no destruction block (destruction.md §16)"])
