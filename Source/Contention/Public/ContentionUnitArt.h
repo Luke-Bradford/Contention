@@ -65,6 +65,10 @@ struct FSoldierAnimInput
 	bool bWounded = false;  // a casualty wounded, not killed (World::soldierWounded): lies, crawls, no ragdoll
 	bool bHauled = false;   // wounded and being pulled by a dragger: he lies still while the body slides
 	bool bHauling = false;  // alive and pulling a wounded man (World::soldierDragging, with the man in tow)
+	// Bounding (drills.md 4, 10, #837/#840): his team is on the move (World::soldierRushing: he runs), or his squad is
+	// bounding and his team is the one holding (he kneels at once and fires; pinned, he stays flat).
+	bool bRushing = false;
+	bool bBoundDown = false;
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 // A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above

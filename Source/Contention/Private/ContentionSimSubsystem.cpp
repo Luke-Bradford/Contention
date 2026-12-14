@@ -343,6 +343,17 @@ void UContentionSimSubsystem::Tick(float DeltaTime)
 		TakeCollapseNews(OwnGarrisonBefore);
 		const simcore::Tick Stepped = Sim->tick() - 1; // the events belong to the tick just run
 		TakeToastNews(Local, Stepped);
+		// A bound phase change is not an event: the run's log says when a squad starts and ends bounding (capture timing).
+		LoggedBoundPhase.SetNumZeroed(static_cast<int32>(Sim->squads().size()));
+		for (uint32 Q = 0; Q < Sim->squads().size(); ++Q)
+		{
+			const uint8 Phase = Sim->squadBoundPhase(Q);
+			if (Phase != LoggedBoundPhase[Q])
+			{
+				UE_LOG(LogContention, Display, TEXT("Drill: squad %u bound phase %u (tick %u)"), Q, Phase, Stepped);
+				LoggedBoundPhase[Q] = Phase;
+			}
+		}
 		while (PendingEventTicks.Num() < PendingEvents.Num())
 		{
 			PendingEventTicks.Add(Stepped);

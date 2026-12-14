@@ -167,6 +167,18 @@ bool FContentionHudOrderLabelTest::RunTest(const FString&)
 	TestEqual(TEXT("contact beats the garrison and moving"), OrderLabel(Drill, Window), FString(TEXT("Contact!")));
 	TestEqual(TEXT("contact word"), OrderWord(Drill, Window), FString(TEXT("Contact")));
 	Drill.bReacting = false;
+	Drill.BoundPhase = 1;
+	TestEqual(TEXT("bounding, team A up: beats the garrison, the drag and moving"), OrderLabel(Drill, Window), FString(TEXT("Bounding: team A up")));
+	TestEqual(TEXT("bound word"), OrderWord(Drill, Window), FString(TEXT("Bound")));
+	Drill.BoundPhase = 2;
+	TestEqual(TEXT("bounding, team B up"), OrderLabel(Drill, Window), FString(TEXT("Bounding: team B up")));
+	Drill.bReacting = true;
+	TestEqual(TEXT("contact beats bounding"), OrderLabel(Drill, Window), FString(TEXT("Contact!")));
+	Drill.bFallingBack = true;
+	TestEqual(TEXT("falling back beats bounding"), OrderLabel(Drill, Window), FString(TEXT("Falling back")));
+	Drill.bFallingBack = false;
+	Drill.bReacting = false;
+	Drill.BoundPhase = 0;
 	TestEqual(TEXT("a drag needs the squad halted"), OrderLabel(Drill, Window), FString(TEXT("Entering 0/0")));
 	Drill.bMoving = false;
 	TestEqual(TEXT("dragging beats the garrison"), OrderLabel(Drill, Window), FString(TEXT("Dragging wounded")));

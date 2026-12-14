@@ -15,8 +15,10 @@
 # -Set shots: the named views below at 40 m and 90 m (Contention.CameraGame, the zoom bands' own pitch).
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [ValidateSet("probe", "shots")][string]$Set = "shots",
-    [string]$Engine = "D:\UE\5.8"
+    [ValidateSet("probe", "shots", "bound")][string]$Set = "shots",
+    [string]$Engine = "D:\UE\5.8",
+    [double]$MoveY = 560,     # the squad's destination y; the bound sets go further north, into the MG's reach (#840)
+    [int]$Seconds = 120
 )
 $ErrorActionPreference = "Stop"
 . "$PSScriptRoot\ContentionCapture.ps1"
@@ -25,16 +27,32 @@ $stage = @(
     "4=Contention.Order spawn edp_mg_team 1 590 860",
     "5=Contention.Select 0",
     "5.3=Contention.Screen on",
-    "5.6=Contention.Move 590 560",
-    "6=Contention.CameraLook 585 525 -90",
+    ("5.6=Contention.Move 590 {0}" -f $MoveY),
+    ("6=Contention.CameraLook 585 {0} -90" -f ($MoveY - 35)),
     "6.3=Contention.CursorAt 1700 150"
 )
 $gameArgs = @("-ContentionMap=greybox_01", "-ContentionScenario=hold_wall")
 $pattern = "Drill|Toast|Orders|Error:|fps|hash"
 
 if ($Set -eq "probe") {
-    $null = Invoke-ContentionCapture -Out $Out -Name "probe" -Schedule $stage -Seconds 120 -GameArgs $gameArgs `
+    $null = Invoke-ContentionCapture -Out $Out -Name "probe" -Schedule $stage -Seconds $Seconds -GameArgs $gameArgs `
         -LogPattern $pattern -Engine $Engine
+}
+if ($Set -eq "bound") {
+    # H-4 (bounding), staged further north (-MoveY 650 -Seconds 160) so the MG reaches the squad: from a probe run of that
+    # staging, squad 0 bounds with team A up from tick 1510 (75.5 s) to 1601, team B up to 1651 (82.5 s), then again from
+    # tick 1810 (90.5 s). The crawl of the camera is 1.2 s before each still.
+    $views = @("77|40|bound_a_40|566", "81.5|40|bound_b_40|570", "92|90|bound_a_90|572")
+    $schedule = $stage
+    $names = @()
+    foreach ($v in $views) {
+        $t, $h, $n, $y = $v -split '\|'
+        $schedule += @(("{0}=Contention.CameraLook 590 {1} -90" -f ([double]$t - 1.4), $y),
+            ("{0}=Contention.CameraGame {1}" -f ([double]$t - 1.2), $h), "$t=Shot showui")
+        $names += $n
+    }
+    $null = Invoke-ContentionCapture -Out $Out -Name "bound" -Schedule $schedule -ShotNames $names -Seconds $Seconds `
+        -GameArgs $gameArgs -LogPattern $pattern -Engine $Engine
 }
 if ($Set -eq "shots") {
     # Each view: "<game seconds>|<camera height m>|<name>". Times from a probe run of the same staging (the sim is
@@ -56,6 +74,6 @@ if ($Set -eq "shots") {
         $schedule += @(("{0}=Contention.CameraGame {1}" -f ([double]$t - 1.2), $h), "$t=Shot showui")
         $names += $n
     }
-    $null = Invoke-ContentionCapture -Out $Out -Name "drills" -Schedule $schedule -ShotNames $names -Seconds 120 `
+    $null = Invoke-ContentionCapture -Out $Out -Name "drills" -Schedule $schedule -ShotNames $names -Seconds $Seconds `
         -GameArgs $gameArgs -LogPattern $pattern -Engine $Engine
 }

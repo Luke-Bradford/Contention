@@ -1515,6 +1515,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
 			const uint32 SquadIndex = Sim->soldierSquad(S);
 			In.bReacting = Alive && SquadIndex < Sim->squads().size() && Sim->squadReacting(SquadIndex);
+			In.bRushing = Alive && Sim->soldierRushing(S);
+			In.bBoundDown = Alive && !In.bRushing && SquadIndex < Sim->squads().size() && Sim->squadBoundPhase(SquadIndex) != 0;
 			if (SquadIndex < Sim->squads().size())
 			{
 				const simcore::MovePace Pace = Sim->squads()[SquadIndex].pace;

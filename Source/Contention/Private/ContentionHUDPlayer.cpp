@@ -354,6 +354,7 @@ void AContentionHUD::BuildSquadViews(const UContentionSimSubsystem& Sim, TArray<
 		V.bScreenOn = World.squadScreenMoves(Q);
 		V.bGrenades = S.smokeSource == simcore::SmokeSource::Grenade && S.smokeCharges > 0;
 		V.Order.bReacting = World.squadReacting(Q);
+		V.Order.BoundPhase = World.squadBoundPhase(Q);
 		if (ContentionFireMission::IsIndirectSquad(World, Q) && !(S.missionActive && S.missionShell == simcore::Shell::Smoke))
 		{
 			// indirect-fire.md 9: Setting up / Ranging k/n / Firing N left / Firing blind N left / Holding.
@@ -1036,6 +1037,10 @@ void AContentionHUD::DrawIcons(const TArray<FSquadView>& Squads)
 			}
 		}
 		DrawCoverPip(Q.CoverPip, FVector2D(Rect.Max.X + Px(7.f), Rect.GetCenter().Y)); // clear of the brackets
+		if (Q.Order.BoundPhase != 0)
+		{
+			DrawBoundGlyph(FVector2D(Rect.Max.X + Px(17.f), Rect.GetCenter().Y)); // drills.md 10 H-4, right of the cover pip
+		}
 		if (Q.bScreenOn)
 		{
 			// drills.md 10 H-7: the SCREEN option's cloud, left of the frame and clear of the under-fire brackets.
@@ -1306,6 +1311,10 @@ void AContentionHUD::DrawDrillGround(const UContentionSimSubsystem& Sim)
 	const float Arm = Px(2.f); // a 4 px cross
 	const float T = FMath::Max(1.f, Px(1.5f));
 	const uint32 Soldiers = static_cast<uint32>(World.soldierCount());
+	if (!bStrategic)
+	{
+		DrawBoundMarks(Sim);
+	}
 	for (uint32 M = 0; M < Soldiers; ++M)
 	{
 		const bool bWounded = World.soldierWounded(M);
@@ -1337,6 +1346,106 @@ void AContentionHUD::DrawDrillGround(const UContentionSimSubsystem& Sim)
 				DrawLine(S.X, S.Y - Arm, S.X, S.Y + Arm, Red, T);
 			}
 		}
+	}
+}
+
+void AContentionHUD::DrawBoundMarks(const UContentionSimSubsystem& Sim)
+{
+	const AContentionBattleView* ViewPtr = Sim.GetBattleView();
+	if (!ViewPtr)
+	{
+		return;
+	}
+	const AContentionBattleView& View = *ViewPtr;
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const ContentionFog::FFogMemory& Fog = Sim.GetFog();
+	// drills.md 10 H-4, sim state only (soldierRushing, squadBoundPhase, squadCoverThreat): each rusher a 6 px white chevron on
+	// the ground just ahead of his feet along his move (toward his goal); each man of the team on the ground an 8 px line
+	// from his feet toward the squad's cover threat (his arc of fire). Both are drawn on the ground, never over the icon.
+	constexpr float ChevronAheadMetres = 1.2f; // the chevron's apex, ahead of his feet
+	constexpr float ChevronArmPx = 6.f;
+	constexpr float ChevronSpreadDeg = 40.f; // each arm, either side of straight back
+	constexpr float ArcLinePx = 8.f;
+	const float T = FMath::Max(1.f, Px(1.f));
+	const uint32 Soldiers = static_cast<uint32>(World.soldierCount());
+	for (uint32 M = 0; M < Soldiers; ++M)
+	{
+		const uint32 Squad = World.soldierSquad(M);
+		if (!World.soldierAlive(M) || Squad >= World.squads().size() || World.squadBoundPhase(Squad) == 0)
+		{
+			continue;
+		}
+		FVector Feet;
+		if (!ContentionFog::IsShown(World, Fog, Local, M) || !View.GetSoldierLocation(M, Feet))
+		{
+			continue;
+		}
+		const simcore::Vec2 At = World.soldierPosition(M);
+		const bool bRushing = World.soldierRushing(M);
+		simcore::Vec2 Way{};
+		if (bRushing)
+		{
+			Way = {World.soldierGoal(M).x - At.x, World.soldierGoal(M).y - At.y};
+		}
+		else if (const std::optional<simcore::Vec2> Q = World.squadCoverThreat(Squad))
+		{
+			Way = {Q->x - At.x, Q->y - At.y};
+		}
+		const FVector2f Dir = FVector2f(Way.x, Way.y).GetSafeNormal();
+		if (Dir.IsNearlyZero())
+		{
+			continue;
+		}
+		// A metre step along the way (ContentionCoords: world y is the sim's -y), projected, gives the screen direction at any
+		// camera.
+		const FVector Ahead = Feet + FVector(Dir.X, -Dir.Y, 0.f) * ContentionCoords::CmPerMetre;
+		const FVector S0 = Project(Feet, false);
+		const FVector S1 = Project(Ahead, false);
+		if (S0.Z <= 0.f || S1.Z <= 0.f)
+		{
+			continue;
+		}
+		const FVector2D Screen = FVector2D(S1.X - S0.X, S1.Y - S0.Y).GetSafeNormal();
+		if (Screen.IsNearlyZero())
+		{
+			continue;
+		}
+		if (bRushing)
+		{
+			const FVector2D Apex = FVector2D(S0.X, S0.Y) + FVector2D(S1.X - S0.X, S1.Y - S0.Y) * ChevronAheadMetres;
+			const float Arm = Px(ChevronArmPx);
+			for (int32 Side = -1; Side <= 1; Side += 2)
+			{
+				const FVector2D Back = (-Screen).GetRotated(Side * ChevronSpreadDeg);
+				DrawLine(Apex.X, Apex.Y, Apex.X + Back.X * Arm, Apex.Y + Back.Y * Arm, White, T);
+			}
+		}
+		else
+		{
+			const FVector2D From(S0.X, S0.Y);
+			const FVector2D To = From + Screen * Px(ArcLinePx);
+			DrawLine(From.X, From.Y, To.X, To.Y, White, T);
+		}
+	}
+}
+
+void AContentionHUD::DrawBoundGlyph(FVector2D Centre)
+{
+	// Two arrows, one up and one down (the squad leaps in halves), about 10 px tall, light grey, right of the frame.
+	const FLinearColor Colour(0.75f, 0.75f, 0.75f, 1.f);
+	const float T = FMath::Max(1.f, Px(1.2f));
+	const float H = Px(5.f);
+	const float Head = Px(2.f);
+	const float Gap = Px(2.f);
+	for (int32 Dir = -1; Dir <= 1; Dir += 2) // -1: up arrow on the left, +1: down arrow on the right
+	{
+		const float X = Centre.X + Dir * Gap;
+		const float Tip = Centre.Y + Dir * H;
+		const float Tail = Centre.Y - Dir * H;
+		DrawLine(X, Tail, X, Tip, Colour, T);
+		DrawLine(X, Tip, X - Head, Tip - Dir * Head, Colour, T);
+		DrawLine(X, Tip, X + Head, Tip - Dir * Head, Colour, T);
 	}
 }
 

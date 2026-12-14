@@ -233,6 +233,32 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 		In.bHauling = true;
 	}) == ESoldierAnim::Kneel);
 
+	// Bounding (drills.md 4, 10, #840): a rusher runs even at a normal pace and a slow catch-up; the team on the ground kneels
+	// at once and fires; pinned, it stays flat; a wounded man is unchanged.
+	TestTrue(TEXT("rusher: runs at a normal pace"), Drill(ESoldierAnim::Walk, 2.2f, [](FSoldierAnimInput& In) { In.bRushing = true; })
+			== ESoldierAnim::Run);
+	TestTrue(TEXT("rusher stopped: as any halted man"), Drill(ESoldierAnim::Run, 0.f, [](FSoldierAnimInput& In) {
+		In.bRushing = true;
+		In.StillSeconds = 0.f;
+	}) == ESoldierAnim::Idle);
+	const auto Down = [](FSoldierAnimInput& In) {
+		In.bBoundDown = true;
+		In.StillSeconds = 0.f; // just stopped: any other man would still stand a moment
+	};
+	TestTrue(TEXT("team on the ground: kneels at once"), Drill(ESoldierAnim::Idle, 0.f, Down) == ESoldierAnim::Kneel);
+	TestTrue(TEXT("team on the ground: fires from a knee"), Drill(ESoldierAnim::Kneel, 0.f, [&](FSoldierAnimInput& In) {
+		Down(In);
+		In.bFiring = true;
+	}) == ESoldierAnim::KneelFire);
+	TestTrue(TEXT("team on the ground, pinned: flat"), Drill(ESoldierAnim::Prone, 0.f, [&](FSoldierAnimInput& In) {
+		Down(In);
+		In.bPinned = true;
+	}) == ESoldierAnim::Prone);
+	TestTrue(TEXT("team on the ground, wounded: lies"), Drill(ESoldierAnim::Prone, 0.f, [&](FSoldierAnimInput& In) {
+		Down(In);
+		In.bWounded = true;
+	}) == ESoldierAnim::Prone);
+
 	// The drag's stand-in: the wounded man drawn 0.9 m behind his dragger, against their move; kept where it ends.
 	TestTrue(TEXT("hauling: the sim has them on one spot"), IsHauling(FVector2f(10.f, 10.f), FVector2f(10.f, 10.02f)));
 	TestFalse(TEXT("not yet: the dragger is on his way"), IsHauling(FVector2f(10.f, 10.f), FVector2f(12.f, 10.f)));

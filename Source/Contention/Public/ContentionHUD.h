@@ -161,6 +161,8 @@ private:
 	// The SCREEN option's cloud glyph left of an own icon (drills.md 10 H-7), centred on RightCentre's left; flashing after
 	// a drill throw.
 	void DrawScreenGlyph(FVector2D RightCentre, bool bFlash);
+	void DrawBoundGlyph(FVector2D Centre);
+	void DrawBoundMarks(const UContentionSimSubsystem& Sim);
 	// The icon rect drawn this frame for squad Q (own icons, or enemy icons), if any.
 	TOptional<FBox2D> IconRectOf(uint32 Squad, bool bEnemy) const;
 	void DrawBox(const FBox2D& Rect, const FLinearColor& Colour, float Thickness);

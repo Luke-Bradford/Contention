@@ -166,15 +166,17 @@ struct FOrderInputs
 	// member is dragging a wounded man (World::soldierDragging) while the squad is halted.
 	bool bReacting = false;
 	bool bDragging = false;
+	// World::squadBoundPhase (drills.md 10 H-2): 0 none, 1 team A is up (moving), 2 team B is up.
+	uint8 BoundPhase = 0;
 };
 
 // The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; the drills (drills.md 10 H-2):
-// "Contact!" while bReacting, "Dragging wounded" while bDragging and not moving; "Entering 3/9" (inside /
+// "Contact!" while bReacting, "Bounding: team A up" / "team B up" while BoundPhase is 1 / 2, "Dragging wounded" while bDragging and not moving; "Entering 3/9" (inside /
 // living), "Garrisoned" (the big card adds " · house"), "Exiting 5 inside" (buildings.md 13); "Moving" / "Moving fast" /
 // "Moving careful"; "Halted: contact" while TicksSinceContactHalt <= ContactHaltTicks; "Taking cover" (halted and
 // bTakingCover); "Holding".
 CONTENTION_API FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks);
-// The small card's one word, same precedence: Broken, Back, Contact, Drag, Enter, Garr., Exit, Move/Fast/Careful, Halt,
+// The small card's one word, same precedence: Broken, Back, Contact, Bound, Drag, Enter, Garr., Exit, Move/Fast/Careful, Halt,
 // Cover, Hold.
 CONTENTION_API FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks);
 
