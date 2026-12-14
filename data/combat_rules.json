@@ -194,7 +194,7 @@
         "threat_radius_m": 150.0,
         "retake_bonus_m": 300.0,
         "switch_margin_m": 100.0,
-        "stage_m": 200.0,
+        "stage_m": 150.0,
         "flank": 0.7,
         "frontage_m": 40.0,
         "slot_spacing_m": 10.0,
