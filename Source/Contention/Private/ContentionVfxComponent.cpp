@@ -688,6 +688,33 @@ void UContentionVfxComponent::Backblast(const FVector& At, const FVector& Dir, f
 	}
 }
 
+void UContentionVfxComponent::WindowPuff(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
+{
+	const FBlast& B = Config.BlastOf(WeaponId);
+	const uint32 Id = Admit(EPool::Blasts, ERung::Never, At, Time + B.ColumnS, Time);
+	++NumBlasts;
+	FRandomStream R(static_cast<int32>(Seed));
+	const FLinearColor Dust = ColumnSoil(Config.SurfaceOf(TEXT("building")).Colour, true, Config);
+	const FVector Base = At + FVector(0, 0, 30.f);
+	const float FlashCm = FMath::Max(B.FlashM * CmPerMetre * 0.6f, PxToCm(At, Config.BlastFlashMinPx));
+	Add(EKind::Glow, Base, Time, 0.1f, FlashCm * 1.2f, FlashCm * 1.5f, FLinearColor(1.f, 0.7f, 0.4f) * FireballGlow, Id);
+	const float Width = B.ColumnM * CmPerMetre * 0.4f;
+	for (int32 K = 0; K < 8; ++K)
+	{
+		FParticle& P = Add(EKind::Puff, Base + FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), 0.f) * 20.f,
+			Time + R.FRandRange(0.f, 0.05f), B.ColumnS * R.FRandRange(0.7f, 1.2f), Width * 0.3f, Width, Dust * R.FRandRange(0.7f, 1.1f), Id);
+		P.Vel = FVector(R.FRandRange(-1.f, 1.f), R.FRandRange(-1.f, 1.f), R.FRandRange(0.2f, 0.8f)) * Width * 2.f;
+		P.Drag = 2.5f;
+		P.Gravity = 30.f;
+		P.Alpha0 = ColumnAlpha;
+		P.Read = Config.ReadBlast;
+		P.FadeIn = 0.02f;
+		P.Cell = static_cast<uint8>(K % 4);
+		P.Roll = R.FRandRange(0.f, 360.f);
+	}
+	Linger(Base, Time + 0.2f, 6.f, Width * 0.6f, Width * 1.6f, StreakSmoke, 0.3f, 25.f, Config.ReadSecondary, R);
+}
+
 void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed)
 {
 	const FBlast& B = Config.BlastOf(WeaponId);
@@ -1349,6 +1376,10 @@ void UContentionVfxComponent::PresentStep(TConstArrayView<CombatEvent> Events, T
 				if (E.shell == simcore::Shell::Smoke)
 				{
 					SmokeRound(Weapon, At, Now, Seed); // no blast and no Hit (combat.md 6.5); the cloud comes from the sim
+				}
+				else if (E.interior)
+				{
+					WindowPuff(Weapon, At, Now, Seed); // #888: a grenade in a window shows smoke from the window only
 				}
 				else
 				{
