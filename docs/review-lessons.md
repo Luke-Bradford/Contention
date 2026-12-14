@@ -186,3 +186,8 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 66. Run the pinned clang-format 22.1.3 after every edit, comments included (the system 23.x disagrees), then re-read declaration blocks so trailing `//` comments stayed on their line (#858, #871).
 67. A test fixture that mirrors a sim rule picks the same soldier the rule picks (#871).
 68. Bring a PR branch up to date by rebase or `gh pr update-branch`, not by merging main (the reviewer reads main's code as the PR's); branch from main, not from another open PR (verify-issue-link fails until retarget); after a rebase, re-read the PR body for stale versions and numbers (#858, #870).
+69. A test that stages an under-fire reaction keeps the move target well past where fire starts, and checks the squad is still moving when the shot lands (#881).
+70. A PR that adds a data row (`weapons.csv`, `units.csv` ...) runs `python -m unittest discover -s tools/data -p test_validate.py` before the first push and lists any failure with a lead issue; a guard that mutation shows unreachable is removed, not kept (#886).
+71. Dedupe before any early return that changes state; check a queue's early-out guard before popping (or re-queue); a catch-up read keys on "revision moved / new sim", not on an empty delta list; packed keys bound every field width (#889, #891).
+72. Two PRs that both bump the snapshot version conflict in `snapshot.h`: the one that merges second takes the next number and moves its comment and the `test_vpath.cpp` pin with it (#886).
+73. Lane hygiene: check the `Content` junction (`Test-Path Content\Maps\Battle.umap`) before any editor run; multi-line edits with the Edit tool, not `perl -0pi`; never a bare `cat > file` before a heredoc in a chained command (#840, #889).
