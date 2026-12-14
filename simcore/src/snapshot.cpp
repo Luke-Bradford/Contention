@@ -537,6 +537,11 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
         out.boolean(s.hasCoverThreat);
         out.vec2(s.coverThreat);
         out.u32(s.coverRetryTick); // #823 (version 18)
+        out.u32(s.lastShotAt);     // #836 (version 19)
+        out.u32(s.reactUntil);
+        out.vec2(s.contactPoint);
+        out.u32(s.contactTick);
+        out.boolean(s.hasContact);
         out.boolean(s.missionActive);
         out.vec2(s.missionPoint);
         out.u32(s.roundsLeft);
@@ -833,6 +838,11 @@ bool World::readSnapshot(SnapshotReader& in) {
         s.hasCoverThreat = in.boolean();
         s.coverThreat = in.vec2();
         s.coverRetryTick = in.u32();
+        s.lastShotAt = in.u32();
+        s.reactUntil = in.u32();
+        s.contactPoint = in.vec2();
+        s.contactTick = in.u32();
+        s.hasContact = in.boolean();
         s.missionActive = in.boolean();
         s.missionPoint = in.vec2();
         s.roundsLeft = in.u32();
@@ -894,6 +904,8 @@ bool World::readSnapshot(SnapshotReader& in) {
         // #547: a back-off exists only on a path (so only with a grid), and its count stops at the block
         // that fails the move.
         in.require(std::isfinite(s.manoeuvreLeft));
+        if (!in.require(std::isfinite(s.contactPoint.x) && std::isfinite(s.contactPoint.y)))
+            return false; // #836
         in.require(s.manoeuvre == VehicleManoeuvre::None ||
                    (s.moving && !s.path.empty() && s.pathTicket == 0));
         in.require(s.backoffs == 0 || !s.path.empty());

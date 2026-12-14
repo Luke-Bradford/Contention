@@ -4,7 +4,7 @@
 //
 //   simcli [--seed N] [--squads N] [--size N] [--ticks N] [--every N] [--map METRES] [--data DIR] [--demo 1]
 //          [--formations FILE]
-//          [--duel 1]
+//          [--duel 1] [--drill NAME]
 //          [--map-file PATH [--scenario NAME [--advance-to X,Y [--smoke-at TICK]]]]
 //          [--ai P[,P] [--ai-level NAME]] [--passive P] [--village MODE] [--delegate
 //          P:S,S,...:POINT[@TICK]]... [--snapshot-at TICK] [--reversals TICKS] [--breach X,Y]
@@ -33,6 +33,13 @@
 // --demo 1 (with --data) runs the mirrored demo skirmish instead, the battle the Unreal view shows (#3).
 // --duel 1 (with --data) runs the mortar duel (#186, submitMortarDuel) on an open 1,024 m grid: indirect
 // fire, ranging and blasts; "launches" and "impacts" count its rounds.
+// --drill NAME (with --data; #836, docs/design/drills.md 9) runs a drill fixture on an open 512 x 512 cell
+// (1,024 m) grid for 3,000 ticks (the design says 2,400, but the squad reaches the MG's 400 m spotting range
+// only at about tick 2,730) and prints one "drill NAME: ..." line. Only `react` so far: an adc_rifle_squad at
+// (500, 100) ordered to (500, 900) at normal pace, an edp_mg_team at (500, 800) on fire at will, a wall on
+// cells (252..258, 205). The line: the first tick the squad is shot at, ContactReact events, men who walked
+// to a cover cell during the first pause, the distance moved in it by the man who led at the contact (m), and
+// the ticks the first pause ran from and to.
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders) and gives
 // the World its sides' start zones (taking cover guesses the enemy from them, #233).
@@ -207,12 +214,28 @@ bool submitVillage(World& w, const DataTables& d, const std::vector<MapBuilding>
     return true;
 }
 
+// --drill react (drills.md 9): see the header. Squad 0 is the rifle squad, squad 1 the MG team.
+bool submitDrillReact(World& w, const DataTables& d) {
+    const auto rifle = d.unitIndex("adc_rifle_squad");
+    const auto mg = d.unitIndex("edp_mg_team");
+    if (!rifle || !mg) return false;
+    w.submit({.player = 0, .type = CommandType::SpawnSquad, .target = {500, 100}, .unitType = *rifle});
+    w.submit({.player = 1, .type = CommandType::SpawnSquad, .target = {500, 800}, .unitType = *mg});
+    w.submit({.player = 0,
+              .type = CommandType::Move,
+              .squad = 0,
+              .target = {500, 900},
+              .formation = Formation::Wedge,
+              .pace = MovePace::Normal});
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     std::uint64_t seed = 1;
     std::uint32_t squads = 250, size = 8, ticks = 1200, every = 0, map = 8000;
-    std::string dataDir, mapFile, scenarioName, formationsFile = "data/formations.csv";
+    std::string dataDir, mapFile, scenarioName, formationsFile = "data/formations.csv", drillName;
     std::optional<std::string> advanceTo; // set when given, even if empty (an empty point is rejected)
     std::optional<std::string> breachArg;
     std::optional<std::uint32_t> smokeAt, snapshotAt, reversalTicks;
@@ -239,6 +262,8 @@ int main(int argc, char** argv) {
             advanceTo = argv[i + 1];
         else if (!std::strcmp(k, "--breach"))
             breachArg = argv[i + 1];
+        else if (!std::strcmp(k, "--drill"))
+            drillName = argv[i + 1];
         else if (!std::strcmp(k, "--smoke-at"))
             smokeAt = std::uint32_t(v);
         else if (!std::strcmp(k, "--snapshot-at"))
@@ -334,10 +359,20 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "--duel needs --data and excludes --demo and --map-file\n");
         return 2;
     }
-    // --duel: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain rules.
+    if (!drillName.empty() && (!tables || demo || duel || !mapFile.empty() || drillName != "react")) {
+        std::fprintf(stderr,
+                     "--drill needs --data, one of: react; it excludes --demo, --duel and --map-file\n");
+        return 2;
+    }
+    if (!drillName.empty()) ticks = 3000; // drills.md 9 says 2,400: contact comes at about tick 2,730 (below)
+    // --duel and --drill: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain
+    // rules; --drill react adds its wall on cells (252..258, 205).
     std::optional<GameplayGrid> openGrid;
-    if (duel) {
+    if (duel || !drillName.empty()) {
         openGrid = GameplayGrid::create(512, 512);
+        if (!drillName.empty())
+            for (std::uint32_t x = 252; x <= 258; ++x)
+                openGrid->setFeature(x, 205, Feature::Wall);
         openGrid->rebuildCosts(tables->terrain);
     }
     MapLoadResult loadedMap;
@@ -478,6 +513,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--duel needs --data with the duel's units\n");
             return 1;
         }
+    } else if (!drillName.empty()) {
+        if (!submitDrillReact(w, *tables)) {
+            std::fprintf(stderr, "--drill react needs --data with adc_rifle_squad and edp_mg_team\n");
+            return 1;
+        }
     } else if (demo) {
         if (!tables || !submitDemoSkirmish(w, *tables)) {
             std::fprintf(stderr, "--demo needs --data with the demo skirmish units\n");
@@ -509,6 +549,15 @@ int main(int argc, char** argv) {
                tables->units[w.soldierUnitType(soldier)].unitClass == UnitClass::Mbt;
     };
     std::vector<std::size_t> mounted, dismounted; // #401: per player
+    // --drill react (#836): the first tick the rifle squad was shot at, ContactReact events, the men who
+    // walked to a cover cell during the first pause, the leader's start of it and the farthest he went.
+    Tick drillFirstShot = kNeverTick, drillPauseFrom = 0, drillPauseTo = 0;
+    std::size_t drillReacts = 0;
+    std::vector<std::uint32_t> drillWalkers;
+    std::size_t contactReacts = 0; // #836: ContactReact events of every squad, over the run
+    std::uint32_t drillLeader = kNoSoldier;
+    Vec2 drillStart{};
+    Scalar drillMoved = 0;
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -656,12 +705,34 @@ int main(int argc, char** argv) {
                 steps[i][stepCount[i] % kWindow] = d;
                 ++stepCount[i];
             }
+        if (!drillName.empty()) {
+            const Squad& sq = w.squads()[0];
+            if (drillFirstShot == kNeverTick && sq.lastShotAt != kNeverTick) drillFirstShot = sq.lastShotAt;
+            for (const auto& e : w.events()) {
+                if (e.type != CombatEventType::ContactReact || e.squad != 0) continue;
+                if (drillReacts++ == 0) {
+                    drillPauseFrom = w.tick() - 1;
+                    drillPauseTo = sq.reactUntil;
+                    drillLeader = sq.leader;
+                    drillStart = w.soldierPosition(drillLeader);
+                }
+            }
+            if (drillReacts > 0 && w.tick() - 1 >= drillPauseFrom && w.tick() <= drillPauseTo) {
+                // The man who led at the contact, while he lives (a dead one stays where he fell).
+                drillMoved = std::max(drillMoved, length(w.soldierPosition(drillLeader) - drillStart));
+                for (const auto m : sq.members)
+                    if (w.soldierWalkingToCover(m) &&
+                        std::find(drillWalkers.begin(), drillWalkers.end(), m) == drillWalkers.end())
+                        drillWalkers.push_back(m);
+            }
+        }
         for (const auto& e : w.events()) {
             if (victory && !commanders.empty() &&
                 (e.type == CombatEventType::PointCaptured || e.type == CombatEventType::PointNeutralised))
                 pointLog += " " + victory->points[e.point].id + ":" +
                             (e.type == CombatEventType::PointCaptured ? std::to_string(e.player) : "-") +
                             "@" + std::to_string(w.tick());
+            contactReacts += e.type == CombatEventType::ContactReact;
             shots += e.type == CombatEventType::Shot;
             hits += e.type == CombatEventType::Hit;
             kills += e.type == CombatEventType::Kill;
@@ -750,6 +821,7 @@ int main(int argc, char** argv) {
         std::printf("hits %zu cover hits %zu suppression changes %zu\n", hits, coverHits, stateChanges);
         std::printf("launches %zu impacts %zu\n", launches, impacts);              // #186
         if (smokeAt) std::printf("smoke %zu dropped %zu\n", smokes, smokeDropped); // #195
+        if (contactReacts > 0) std::printf("contact reacts %zu\n", contactReacts); // #836, drills.md 3
         if (breachAt) {                                                            // #448
             std::size_t cells = 0;
             for (const BreachGap& g : w.breaches())
@@ -884,6 +956,11 @@ int main(int argc, char** argv) {
                 std::printf(" %u:%d:%d:%d", t, w.treePoints(t), w.treeState(t), w.treeFallDir(t));
         std::printf("\n");
     }
+    if (!drillName.empty())
+        std::printf(
+            "drill %s: first shot at %d reacts %zu walked to cover %zu leader moved %.2f m pause %u..%u\n",
+            drillName.c_str(), drillFirstShot == kNeverTick ? -1 : int(drillFirstShot), drillReacts,
+            drillWalkers.size(), double(drillMoved), drillPauseFrom, drillPauseTo);
     std::printf("final hash %016llx\n", (unsigned long long)w.stateHash());
     std::printf("total %.1f ms, %.3f ms/tick (budget at 20 Hz: 50 ms)\n", ms, ms / ticks);
     return 0;

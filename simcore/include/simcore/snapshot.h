@@ -32,8 +32,9 @@ namespace simcore {
 // 8: breach state, charge and breach lists, the per-victim hit weapon (#448); 9: Commander breach state
 // (#449); 10: missiles in flight (#384); 11: smoke reflexes (#385); 12: vehicle manoeuvres (#547, #162); 13:
 // props (#612); 14: destruction cells (#613); 15: building faces and fallen half (#614); 16: lone trees
-// (#617); 17: formation side per soldier (#106); 18: Squad::coverRetryTick (#823).
-inline constexpr std::uint32_t kSnapshotVersion = 18;
+// (#617); 17: formation side per soldier (#106); 18: Squad::coverRetryTick (#823); 19: the drills'
+// per-squad state (#836).
+inline constexpr std::uint32_t kSnapshotVersion = 19;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"
