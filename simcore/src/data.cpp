@@ -1267,7 +1267,9 @@ void parseCombatRulesJson(std::string_view text, std::string_view file, DataLoad
     if (const JsonValue* od = r.object(*doc, "orders", "")) {
         c.returnFireS = r.number(*od, "return_fire_s", "orders");
         c.walkMps = r.number(*od, "walk_mps", "orders"); // #822
-        if (!(c.walkMps > 0 && c.walkMps <= 5)) r.fail("orders.walk_mps", "must be above 0 and at most 5");
+        // The upper bound is the schema's job; zero would leave every squad moving forever (as for
+        // speed_mult).
+        if (!(c.walkMps > 0)) r.fail("orders.walk_mps", "must be greater than 0");
         r.table(
             *od, "pace", kMovePaces,
             [&](const JsonValue& row, const std::string& path, MovePace p) {

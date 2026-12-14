@@ -12,6 +12,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "simcore/data.h"
@@ -252,17 +253,18 @@ TEST_CASE("orders: T-ORD-1 pace speed, infantry") {
     }
 }
 
-TEST_CASE("orders: T-PACE-1 walk_mps loads, is hashed and bounded; a World without combat rules keeps 1.6") {
+TEST_CASE("orders: T-PACE-1 walk_mps loads, is hashed and checked; a World without combat rules keeps 1.6") {
     CHECK(tables().combat->walkMps == Scalar(2.2));
     DataTables changed = tables();
     changed.combat->walkMps = Scalar(2.3);
     CHECK(changed.contentHash() != tables().contentHash());
 
-    for (const char* bad : {"\"walk_mps\": 0.0", "\"walk_mps\": 6.0", "\"walk_mps\": \"2.2\""}) {
+    for (const char* bad : {"\"walk_mps\": 0.0", "\"walk_mps\": \"2.2\""}) {
         std::string text = repoCombatRules();
-        const auto at = text.find("\"walk_mps\": 2.2");
+        const std::string_view good = "\"walk_mps\": 2.2";
+        const auto at = text.find(good);
         REQUIRE(at != std::string::npos);
-        text.replace(at, 15, bad);
+        text.replace(at, good.size(), bad);
         DataLoadResult r;
         parseTestFormations(r);
         parseCombatRulesJson(text, "combat_rules.json", r);
@@ -270,9 +272,10 @@ TEST_CASE("orders: T-PACE-1 walk_mps loads, is hashed and bounded; a World witho
     }
     {
         std::string text = repoCombatRules();
-        const auto at = text.find("\"walk_mps\": 2.2,");
+        const std::string_view line = "\"walk_mps\": 2.2,";
+        const auto at = text.find(line);
         REQUIRE(at != std::string::npos);
-        text.erase(at, 17);
+        text.erase(at, line.size());
         DataLoadResult r;
         parseTestFormations(r);
         parseCombatRulesJson(text, "combat_rules.json", r);
