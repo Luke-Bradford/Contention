@@ -19,6 +19,8 @@ AL = unreal.AnimationLibrary
 WS = unreal.AnimPoseSpaces.WORLD
 LS = unreal.AnimPoseSpaces.LOCAL
 OPTS = unreal.AnimPoseEvaluationOptions()
+
+
 class Pose:
     """An AnimPose with world-space edits: moving or turning a bone carries its children with it."""
 

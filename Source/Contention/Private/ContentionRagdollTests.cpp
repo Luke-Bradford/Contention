@@ -279,6 +279,7 @@ bool FContentionRagdollFeetTest::RunTest(const FString&)
 	Slope.SlopeY = 0.15f;
 	static const EPoint Legs[][4] = {{HipL, KneeL, AnkleL, ToeL}, {HipR, KneeR, AnkleR, ToeR}};
 	float WorstOff = 0.f, WorstAhead = 1.f, MinFlex = 180.f, MaxFlex = 0.f;
+	int32 BentSamples = 0; // frames where a leg had a plane: the off-plane and ahead checks saw something
 	for (const FGround& G : {FGround(), Slope})
 	{
 		for (int32 Dir = 0; Dir < 8; ++Dir)
@@ -300,6 +301,7 @@ bool FContentionRagdollFeetTest::RunTest(const FString&)
 						{
 							WorstOff = FMath::Max(WorstOff, F.OffPlaneDeg);
 							WorstAhead = FMath::Min(WorstAhead, F.Ahead);
+							++BentSamples;
 						}
 					}
 				}
@@ -307,8 +309,9 @@ bool FContentionRagdollFeetTest::RunTest(const FString&)
 			}
 		}
 	}
-	AddInfo(FString::Printf(TEXT("feet: off the leg's plane up to %.1f deg, ahead share down to %.2f, flex %.1f-%.1f deg"),
-		WorstOff, WorstAhead, MinFlex, MaxFlex));
+	AddInfo(FString::Printf(TEXT("feet: %d bent-leg samples, off the leg's plane up to %.1f deg, ahead share down to %.2f, flex %.1f-%.1f deg"),
+		BentSamples, WorstOff, WorstAhead, MinFlex, MaxFlex));
+	TestTrue(TEXT("the legs bent (the hinge checks measured something)"), BentSamples > 0);
 	TestTrue(TEXT("no foot turned off its hinge"), WorstOff <= MaxOffPlaneDeg);
 	TestTrue(TEXT("no foot turned back behind the shin"), WorstAhead >= 0.f);
 	TestTrue(TEXT("no ankle folded flat"), MinFlex >= MinFlexDeg);
