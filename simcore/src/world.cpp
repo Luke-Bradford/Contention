@@ -2402,8 +2402,9 @@ void World::updateBound(std::uint32_t si) {
         // 3. Phase A ends after the leader has gone length_m (straight line): A dives, B goes. The dive is
         // the whole squad's search (soldierWalkingToCover and takeCover do not read the phase), so team B
         // gets cover cells too; releaseTeam below takes them away again, as drills.md 4 says (B is the team
-        // that moves now: the formation step gives it slot goals this same tick). Test: "the team that rushes
-        // has no cover cell" checks the rushing team after every flip.
+        // that moves now: World::step runs updateDrills() and then updateMovement(), whose first call is
+        // updateFormations(), so B gets its slot goals in this same tick, after the dive). Test: "the team
+        // that rushes has no cover cell" checks the rushing team after every flip.
         if (length(soldierPosition(lead) - s.boundFrom) < length_m) return;
         dive(si);
         s.boundPhase = 2;
