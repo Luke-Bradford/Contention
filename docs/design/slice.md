@@ -1133,10 +1133,6 @@ ruled set-up (it passes on this branch: ADC 20 / EDP 18 / 2); balance is judged 
 the stock `simcli` prints only the outcome line; the scratch `VSTAT=1` build was not ported to this main. The
 Unreal automation tests are run under the engine test gate in the PR, not here.
 
-Scratch recipe: `D:\Contention\tools\scratch\design-873\` (`soak.py NAME a-b DATA` with `EXE`, `SCEN`, `JOBS`;
-`mkdata.py` data copies with `j=` json and `add=` scenario edits; `cmp.py` the tables above; `setup.py` the
-`HEMARK` / `RUSHSUPP` prototype; `batch1-6.sh` every run above).
-
 ## 10. Tests
 Sim (#329): **T-SLICE-1** (load: 28 forces, 13 + 15, 62 + 58 soldiers, force 13 an `edp_mg_team`, three neutral points; before #506 62 + 63 and a rifle squad; v1 was 29,
 13 + 16, 62 + 71), **T-SLICE-2**
