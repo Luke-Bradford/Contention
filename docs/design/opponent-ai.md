@@ -171,7 +171,7 @@ On a new target Q:
 - `u` = `normalise(Q − G)`, `v` = `(−u.y, u.x)`. **Flank draw** (the only RNG use): `x = rng.unit()`;
   `f = −flank` if `x < 1/3`, `0` if `x < 2/3`, else `+flank` (`flank` 0.7, about 35°). `u' = normalise(u +
   f·v)`, `v' = (−u'.y, u'.x)`.
-- **Stage point** `S = Q − u' × stage_m` (200 m), clamped into the map (edge cell centres, like a Move).
+- **Stage point** `S = Q − u' × stage_m` (150 m since #873, §14.8; 200 m before), clamped into the map (edge cell centres, like a Move).
 - Phase = `Stage`. With the group's squads in index order, `k` = 0..n−1:
   - squad k's stage goal = `S + (k − (n−1)/2) × frontage_m × v'` (40 m apart), clamped;
   - squad k's slot = `Q + (k − (n−1)/2) × slot_spacing_m × v'` (10 m apart, so up to 5 squads stay
@@ -504,7 +504,7 @@ which is the point. Measure it with T-AI-12 before merging.
 | `threat_radius_m` | 150.0 | contacts counted at a point: rifle squads within 150 m of it fight for it |
 | `retake_bonus_m` | 300.0 | a lost home point is worth 300 m of walking more than another point |
 | `switch_margin_m` | 100.0 | hysteresis: no flip-flopping between targets |
-| `stage_m` | 200.0 | stage line distance, half the rifle range (400 m): the assault walk is ≈ 2 min at 1.6 m/s, and rifles at 200 m hit at 0.22 against 0.35 close in (`weapons.csv`), so the group gathers where the defenders' fire is weaker. Not out of sight: a still or careful man is seen at 240 m in the open. **The balance lever on map 01** (§14.2): 150 m gives ADC 16 of 20 matches, 250 m gives EDP 14 of 20 |
+| `stage_m` | 150.0 | stage line distance (200 m until #873, §14.8). At 200 m it was half the rifle range (400 m) and rifles hit at 0.22 against 0.35 close in (`weapons.csv`), so the group gathered where the defenders' fire was weaker. Fire at men (#816, `combat.md` §3.6) cut a rifle's chance at a walking man to 0.215 / (1 + (200/150)²) ≈ 0.077 at 200 m and 0.249 / 2 ≈ 0.124 at 150 m, so 150 m still gathers where fire is thin and shortens the walk into the objective by 50 m (≈ 23 s at 2.2 m/s). Not out of sight: a still or careful man is seen at 240 m in the open. **The balance lever on map 01** (§14.2, §14.8): on the slice 150 m gives ADC 51.5 % of 1,800 seeds against 44.9 % at 200 m |
 | `flank` | 0.7 | flank blend: about 35° off the direct line |
 | `frontage_m` | 40.0 | stage spacing between squads: two squads 40 m apart are not caught by one MG burst (near-miss radius 6 m) yet support each other |
 | `slot_spacing_m` | 10.0 | assault slots, 5 squads fit in a 30 m circle |
@@ -1098,3 +1098,39 @@ annihilation. Demo: 3 draws (seeds 33, 53, 89); at tick 12,100 each side has onl
 remnants and teams or vehicles (seed 53: also one 2–3 man `Attack` squad each, which never take the
 village): nothing more §5.6 may move. The demo's other quiet tails (51 in all) are matches where the side ahead has only its home `Guard`
 left, unchanged by this rule (§14.6).
+
+### 14.8 `stage_m` 150 for the slice, and what T-AI-12 measures (#873, #845, #859)
+**`stage_m` 200 → 150 m.** After the M5 combat batch (fire at men #816, tight formations #821, walk 2.2 m/s and the
+under-fire scramble #822/#823, react, bound, screen and casualties #836–#839, destruction v2 #848–#851) the slice
+fell to ADC 44.9 % of 1,800 seeds on main `03f2de2`, under the 45–55 % band of #873. `stage_m` 150 brings it to
+51.5 % (each 600-seed set 49.5 / 50.2 / 54.8 %); table and the levers that did not move it in `slice.md` §9.11. This
+is §14.2 item 5's lever, which did not move the slice before #816 (`slice.md` §9.1: 160–240 m on 40 seeds) and
+does now: fire at men made range matter (rifles at a walking man 0.077 at 200 m, 0.124 at 150 m: the `stage_m` row of §8), so
+where the group gathers decides who out-shoots whom. **Realism vs fun:** realistic; an assault position 150 m from
+the objective is still beyond grenade and close-range fire, and the last walk in is 23 s shorter.
+
+**T-AI-12 (rules for #845 and #859).** The two pins in T-AI-12 (`preFireAtMenTables()`, the rules before #816,
+and `testFormations()`, the shapes before #821) **stay, as the test's ruled set-up**; their comments stop saying
+"until the design lane fixes the lean". Why:
+- The demo skirmish is not a balanced battle and is not tuned to be one: four line squads a side, ADC's of 9 men
+  with an LMG against EDP's 8 with a GPMG, and the Ardent that wins the tank duel (§14.1). On the shipped rules it
+  is ADC 329 / EDP 69 / 2 draws of seeds 1–400 (82.7 % of decided) at `stage_m` 200 and 315 / 82 / 3 (79.3 %)
+  at 150. Roster changes do not bring it near the 35 % floor: EDP +1 rifle squad 286 / 110 / 4 (72.2 %),
+  +2 rifle squads 248 / 150 / 2 (62.3 %), +1 MG team 297 / 100 / 3 (74.8 %) (all at 150, seeds 1–400).
+  Re-tuning it would mean a new demo roster, for a scenario nobody balances against.
+- T-AI-12 is a **tripwire for the commander's behaviour** (§14.5: "the tripwire, not the measurement"): every
+  match ends, the village is taken, both sides can win, nobody wins by one squad camping. On the frozen rules
+  it still sees any change to the commander; with the pins on `stage_m` 150 it reads ADC 20 / EDP 18 / 2 draws,
+  village taken in 38 of 40 (local ctest on this branch), inside every bound.
+- Moving T-AI-12 to the slice on the shipped rules would make the two agree on one scenario, and a 40-seed
+  slice soak false-fails bound 2 only about 4 % of the time at a 51.5 % split (exact binomial; 2 of the 45
+  forty-seed blocks of seeds 1–1,800 fail it at `stage_m` 150, 4 at 200). It is not done because of cost:
+  one slice match took 5.3 s against the demo's 2.4 s (seed 1, `simcli`, home server, idle), so 40 slice
+  matches in place of 40 demo matches add about 2 minutes (212 s against 96 s) to every CI build on both
+  operating systems, for a bound that 40 seeds cannot judge anyway (§14.5). If the slice's commander
+  behaviour ever needs its own tripwire, that is a new Post-slice test, not this one.
+- **So the bounds agree like this:** balance is judged on the slice only, with the shipped rules: the design
+  bar is 40–60 % of decided matches (`slice.md`), and a re-tune aims for 45–55 % on at least 1,200 seeds in
+  600-seed sets (#873). The demo's 35 % floor is a behaviour bound on its frozen rules, not a balance bound. A
+  change that moves T-AI-12 is a commander change and goes to the design lane as before; a change that moves the
+  shipped balance shows on the slice (T-SLICE soaks in each sim PR).

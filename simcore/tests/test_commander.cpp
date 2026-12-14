@@ -249,7 +249,7 @@ TEST_CASE("ai: combat_rules.json ai loads the designed numbers and stays out of 
     CHECK(n.reactionS == doctest::Approx(1.0));
     CHECK(n.homeGuardSquads == 1);
     CHECK(n.minSquadsEnemyPoint == 2);
-    CHECK(n.stageM == doctest::Approx(200.0));
+    CHECK(n.stageM == doctest::Approx(150.0)); // #873: 200 -> 150 (slice re-tune, opponent-ai.md 14.8)
     CHECK(n.faceMinCos == doctest::Approx(0.7071));
     CHECK(n.assaultRatioCurve[0] == doctest::Approx(2.0));
     CHECK(n.threatCostCurve[0] == doctest::Approx(80.0));
@@ -319,7 +319,7 @@ TEST_CASE("ai: a bad ai block is a load error") {
                    "ai.default_level: 'hard' is not an entry of ai.levels"));
     CHECK(hasError(withReplaced("\"think_s\": 2.0", "\"think_s\": 0.01"),
                    "ai.levels.normal.think_s: must be at least one tick"));
-    CHECK(hasError(withReplaced("\"stage_m\": 200.0,", ""), "ai.levels.normal: missing 'stage_m'"));
+    CHECK(hasError(withReplaced("\"stage_m\": 150.0,", ""), "ai.levels.normal: missing 'stage_m'"));
     CHECK(hasError(withReplaced("\"discharger_at_m\": 400.0,", ""),
                    "ai.levels.normal: missing 'discharger_at_m'"));
     CHECK(hasError(withReplaced("\"discharger_back_m\": 100.0", "\"discharger_back_m\": -1"),
@@ -1577,8 +1577,8 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
         // On the heap: a World is large, and forty on the stack in a row are not needed.
         // #821: this soak keeps the pre-#821 ruled formations (5 m ranks, no jitter; testFormations()). With
         // the shipped tight shapes (3 m, arrowhead, jitter) EDP wins 8 of 36 decided here (22 %, floor 35 %);
-        // the shipped slice scenario stays at 52.3 % over seeds 1-600 (PR #821). Tracked in #859: re-tune,
-        // then drop this pin.
+        // the shipped slice scenario stays at 52.3 % over seeds 1-600 (PR #821). #859 ruled (#873,
+        // opponent-ai.md 14.8): the pin stays as this soak's set-up.
         // #816 (fire at men, combat.md 3.6): the same kind of pin. With the shipped rule and cover rows this
         // skirmish is ADC 32 / EDP 8 on these 40 seeds (simcli's demo AI v AI on seeds 1-400: 79.3% ADC, main
         // 64.1%), because ADC's squad is a man larger and slower fights let that edge add up (combat.md
@@ -1586,7 +1586,8 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
         // set that gives 28 / 12 fails T-MAN-5), so this soak runs with `man_target` off and the pre-#816
         // cover rows, which is main's balance (all 12 reference hashes equal under that data). The rule is
         // tested by T-MAN-1..5 and the slice, the scenario the design bounds at 40-60%, is measured at 50.4%
-        // on seeds 1-1,800. The pin goes when the design lane fixes the lean: #845 (and #859 for formations).
+        // on seeds 1-1,800. #845 ruled (#873, opponent-ai.md 14.8): both pins stay; balance is judged on the
+        // slice.
         WorldConfig cfg = map01Config(seed);
         cfg.formations = &testFormations();
         cfg.data = &preFireAtMenTables();
@@ -1646,7 +1647,7 @@ TEST_CASE("ai: T-AI-12 AI vs AI balance soak on map 01 (seeds 1-40)") {
     CHECK(unfinished == 0); // 1. every match has an outcome by tick 36,000
     // 2. each side wins at least 35% of the decided matches (draws left out): integer form of
     // wins / decided >= 7 / 20. A run with no decided match passes. Not loosened by #816: this soak runs
-    // with fire at men and the new cover rows off (pinned above, until #845).
+    // with fire at men and the new cover rows off (pinned above; #845, opponent-ai.md 14.8).
     const std::uint32_t decided = wins[0] + wins[1];
     CHECK(20 * wins[0] >= 7 * decided);
     CHECK(20 * wins[1] >= 7 * decided);
