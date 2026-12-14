@@ -34,8 +34,8 @@ namespace simcore {
 // props (#612); 14: destruction cells (#613); 15: building faces and fallen half (#614); 16: lone trees
 // (#617); 17: formation side per soldier (#106); 18: Squad::coverRetryTick (#823); 19: the drills'
 // per-squad state (#836); 20: Squad::screenMoves and the SetScreen command's `on` (#838); 21: per soldier
-// `wounded` and the soldier he drags (#839).
-inline constexpr std::uint32_t kSnapshotVersion = 21;
+// `wounded` and the soldier he drags (#839); 22: the bound phase (#837).
+inline constexpr std::uint32_t kSnapshotVersion = 22;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

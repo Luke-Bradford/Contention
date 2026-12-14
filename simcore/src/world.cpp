@@ -864,6 +864,7 @@ void World::stopSquad(std::uint32_t squadIndex) {
     if (s.moving) s.setUpTick = tick_; // indirect-fire.md 3.2: a real halt (lead ruling #186)
     s.moving = false;
     s.reactUntil = 0;        // drills.md 3: the move is over, so is the reaction
+    s.boundPhase = 0;        // drills.md 4: and the bounding (a halted squad takes cover, 11.2)
     s.fallingBack = false;   // orders.md 6: the run ends with the move
     halted_[squadIndex] = 1; // formations.md 11.2: every halt (Stop, rally, MoveFailed, contact) takes cover
     for (const auto m : s.members)
@@ -1554,6 +1555,10 @@ void World::updateFormations() {
         if (!s.moving || s.leader == kNoSoldier || s.pathTicket != 0) continue; // waiting: hold
         if (tick_ < s.reactUntil) continue; // drills.md 3: on the ground after a contact, no new goals
         const Vec2 lead = soldierPosition(s.leader);
+        // drills.md 4 "the formation step during a bound": phase A, team B gets no new goal (it holds or
+        // walks to its cover cells); phase B, only team B gets goals, around where the leader IS (the leader
+        // is down: no look-ahead, no new heading, no goal for him or team A).
+        const bool phaseB = s.boundPhase == 2;
         // With a path (#143) the leader walks to path[pathNext]; on foot it moves on to the next waypoint
         // once within arriveRadius (a vehicle's pursuePath() does that itself, in moveOne()). `remaining`
         // runs along the rest of the path, so follower goals still stop at the destination.
@@ -1569,8 +1574,10 @@ void World::updateFormations() {
         Scalar remaining = length(aim - lead);
         for (std::size_t k = std::size_t(s.pathNext) + 1; k < s.path.size(); ++k)
             remaining += length(s.path[k] - s.path[k - 1]);
-        goalX_[s.leader] = aim.x;
-        goalY_[s.leader] = aim.y;
+        if (!phaseB) {
+            goalX_[s.leader] = aim.x;
+            goalY_[s.leader] = aim.y;
+        }
         // orders.md 3 rule 1: the look-ahead uses the paced speed.
         const PaceRule* pace = paceRule(s);
         const Scalar paced = walkSpeed() * (pace ? pace->speedMult : Scalar(1));
@@ -1580,8 +1587,8 @@ void World::updateFormations() {
         // straight on along the current leg), and the formation turns toward it at no more than
         // turn_rate_deg_s. So a path's corners turn the wedge gradually and early, instead of swinging
         // every follower's slot at once (which walked the men on the arms backwards).
-        const Vec2 predicted = alongRoute(s.path, s.pathNext, lead, aim, ahead);
-        const Vec2 look = predicted - lead;
+        const Vec2 predicted = phaseB ? lead : alongRoute(s.path, s.pathNext, lead, aim, ahead);
+        const Vec2 look = predicted - lead; // zero in phase B: the heading does not turn
         if (const Scalar lookLen = length(look); lookLen > config_.arriveRadius)
             s.heading = turnToward(s.heading, look * (Scalar(1) / lookLen),
                                    formationTurnStep_[formationIndex(s.formation)]);
@@ -1598,6 +1605,9 @@ void World::updateFormations() {
             const Vec2 offset =
                 toWorld(formationOffset(s.formation, next, form) + formationJitter(m, form), s.heading);
             next += oneFile ? 1 : 2;
+            // The resting team keeps its goals; the slot counters above still count it, so the rushing team's
+            // slots are the ones the whole squad would have.
+            if (s.boundPhase != 0 && boundTeam(s.leader, m) == (phaseB ? 0 : 1)) continue;
             const Vec2 goal = followerGoal(s, m, predicted + offset);
             goalX_[m] = goal.x;
             goalY_[m] = goal.y;
@@ -1641,6 +1651,9 @@ void World::updateMovement() {
         // drills.md 3: a squad on the ground holds its dive positions as goals, so every man is "at goal" and
         // the move would end short of its destination. It ends after the pause, as built.
         if (tick_ < s.reactUntil) continue;
+        // drills.md 4 "arrival": a move cannot end in the middle of a bound; the bound ends within length_m
+        // of the destination, so the last stretch is walked together.
+        if (s.boundPhase != 0) continue;
         bool arrived = true;
         for (auto m : s.members) {
             // buildings.md 10.2: an exiting squad's move cannot end while a man is still inside.
@@ -1807,14 +1820,18 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     // while the squad moves: a halted squad's men walking to cover go at soldierSpeed x suppression
     // (formations.md 11.4).
     // engineers.md 5 step 2: the placer walks to P as a cover seeker does, whatever his squad is doing.
+    // drills.md 4 "rushers" (#837): a man of the team that is bounding moves at walk x the fast pace's
+    // speed_mult (and the follower factor as built), whatever the squad's pace.
+    const bool rushing = soldierRushing(i);
     Scalar step = baseStep * speedFactor_[i];
-    if (pace && s.moving && i != s.breachPlacer) step *= pace->speedMult;
+    if (pace && s.moving && i != s.breachPlacer)
+        step *= rushing ? rules_->pace(MovePace::Fast).speedMult : pace->speedMult;
     // combat.md 4.3-4.4: suppression slows a soldier down, unless its squad is broken and running or falling
     // back (orders.md 6).
     // formations.md 13.4 (#823), drills.md 3 (#836): a man walking to a cover cell gets up and runs (no
     // speed_mult), whether his squad is halted or on the move (a reaction's dive).
     if (const SuppressionStateRule* st = stateRule(i);
-        st && !s.broken && !s.fallingBack && !soldierWalkingToCover(i))
+        st && !s.broken && !s.fallingBack && !soldierWalkingToCover(i) && !rushing) // a rush ignores it (4)
         step *= st->speedMult;
     // drills.md 6: a dragger with his man in tow goes at drag_mps, whatever his suppression or pace.
     if (dragging_[i] != kNoSoldier && dragCarrying(i)) step = rules_->drills.casDragMps * kTickSeconds;
@@ -1968,8 +1985,9 @@ void World::updateCombat() {
         // falling back (6), or on hold fire, picks no target and drops the one it had; cooldowns still count
         // down. (Rule 1, broken, is below; it has the same effect.)
         const PaceRule* pace = paceRule(s);
+        // drills.md 4 (#837): a rusher picks no target either (his team is the one on the move).
         if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
-            s.fallingBack || dragging_[i] != kNoSoldier) { // drills.md 6: a dragger picks no target
+            s.fallingBack || dragging_[i] != kNoSoldier || soldierRushing(i)) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
             continue;
@@ -2280,10 +2298,127 @@ void World::markShotAt(std::uint32_t soldier, std::uint32_t shooter) {
 
 // drills.md 1 "eligible": a squad whose drills may run: on the move, in order, not broken or falling back,
 // not garrisoned or mounted, led by a man on foot, no breach placer, and its path found.
-bool World::drillEligible(const Squad& s) const {
+// `pathFound` false leaves the pending-path test out: a bound outlives a re-plan (drills.md 4.1, leader
+// dies).
+bool World::drillEligible(const Squad& s, bool pathFound) const {
     return s.moving && !s.broken && !s.fallingBack && s.garrisonState == GarrisonState::None &&
            s.mountState == MountState::None && s.leader != kNoSoldier && !drives_[s.leader] &&
-           suppressible(s.leader) && s.breachPlacer == kNoSoldier && s.pathTicket == 0;
+           suppressible(s.leader) && s.breachPlacer == kNoSoldier && (!pathFound || s.pathTicket == 0);
+}
+
+// drills.md 4: the bounding halves. A = the leader and the living side-0 followers, B = the side-1 followers
+// (0 = A, 1 = B). `lead` is the leader to use: Squad::leader may be a man who fell this tick (refreshLeader
+// runs in the movement step), so the drills step passes the first living member instead.
+std::uint8_t World::boundTeam(std::uint32_t lead, std::uint32_t m) const {
+    return m == lead || side_[m] == 0 ? 0 : 1;
+}
+
+std::uint8_t World::soldierBoundTeam(std::uint32_t i) const {
+    return boundTeam(squads_[squadOf_[i]].leader, i);
+}
+
+bool World::soldierRushing(std::uint32_t i) const {
+    const Squad& s = squads_[squadOf_[i]];
+    if (s.boundPhase == 0 || hp_[i] <= 0 || i == s.breachPlacer) return false;
+    return boundTeam(s.leader, i) == (s.boundPhase == 1 ? 0 : 1);
+}
+
+// The squad's leader for the bound: Squad::leader if alive, else the first living member (refreshLeader's
+// choice), else kNoSoldier.
+std::uint32_t World::boundLeader(const Squad& s) const {
+    if (s.leader != kNoSoldier && hp_[s.leader] > 0) return s.leader;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) return m;
+    return kNoSoldier;
+}
+
+// drills.md 4 "under threat": eligible, pace normal, at least min_men living seekers and a living man in each
+// team, not reacting, shot at within threat_s.
+bool World::boundThreat(const Squad& s, bool pathFound) const {
+    const DrillRules& d = rules_->drills;
+    if (!drillEligible(s, pathFound) || s.pace != MovePace::Normal || tick_ < s.reactUntil ||
+        s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > secondsToTicks(d.boundThreatS))
+        return false;
+    const std::uint32_t lead = boundLeader(s);
+    if (lead == kNoSoldier) return false;
+    std::int32_t seekers = 0, inA = 0, inB = 0;
+    for (const auto m : s.members) {
+        if (hp_[m] <= 0) continue;
+        seekers += rules_->classSight(classOf(m)).usesCover;
+        (boundTeam(lead, m) == 0 ? inA : inB) += 1;
+    }
+    return seekers >= d.boundMinMen && inA > 0 && inB > 0;
+}
+
+// drills.md 4 "dive": every living member not already walking to a cover cell holds where he is, then the
+// squad takes cover as a reaction does (formations.md 13.4's search, Q from 11.3, the scramble).
+void World::dive(std::uint32_t si) {
+    Squad& s = squads_[si];
+    for (const auto m : s.members)
+        if (hp_[m] > 0 && !soldierWalkingToCover(m)) {
+            goalX_[m] = posX_[m];
+            goalY_[m] = posY_[m];
+        }
+    takeCover(si, underFireOffsets_);
+}
+
+// drills.md 4, the four steps of one tick for squad `si` (the drills step, after the reaction).
+void World::updateBound(std::uint32_t si) {
+    Squad& s = squads_[si];
+    const DrillRules& d = rules_->drills;
+    if (!config_.grid || !(d.boundLengthM > 0)) return;
+    const Scalar length_m = d.boundLengthM;
+    const auto releaseTeam = [&](std::uint8_t team, std::uint32_t lead) {
+        for (const auto m : s.members)
+            if (boundTeam(lead, m) == team) hasCover_[m] = 0;
+    };
+    // 1. The threat is over, or phase A has come within length_m of the destination: the squad walks on
+    // together (the formation step gives everyone goals again).
+    if (s.boundPhase != 0) {
+        const std::uint32_t lead = boundLeader(s);
+        const bool closeIn = s.boundPhase == 1 && lead != kNoSoldier &&
+                             length(s.destination - soldierPosition(lead)) <= length_m;
+        if (!boundThreat(s, false) || closeIn) {
+            s.boundPhase = 0;
+            releaseCover(s);
+        }
+    }
+    const std::uint32_t lead = boundLeader(s);
+    if (s.boundPhase == 0) {
+        // 2. Start: team A rushes, team B holds where it is.
+        if (lead == kNoSoldier || !boundThreat(s, true) ||
+            !(length(s.destination - soldierPosition(lead)) > length_m))
+            return;
+        s.boundPhase = 1;
+        s.boundTick = tick_;
+        s.boundFrom = soldierPosition(lead);
+        releaseTeam(0, lead);
+        for (const auto m : s.members)
+            if (hp_[m] > 0 && boundTeam(lead, m) == 1 && !soldierWalkingToCover(m)) {
+                goalX_[m] = posX_[m];
+                goalY_[m] = posY_[m];
+            }
+    } else if (s.boundPhase == 1) {
+        // 3. Phase A ends after the leader has gone length_m (straight line): A dives, B goes.
+        if (length(soldierPosition(lead) - s.boundFrom) < length_m) return;
+        dive(si);
+        s.boundPhase = 2;
+        s.boundTick = tick_;
+        s.boundFrom = soldierPosition(lead);
+        releaseTeam(1, lead);
+    } else {
+        // 4. Phase B ends when every living team B man is at his goal (or was blocked on the way there), or
+        // after max_s: B dives, A goes again.
+        bool there = true;
+        for (const auto m : s.members)
+            if (hp_[m] > 0 && boundTeam(lead, m) == 1 && !atGoal(m) && !blocked_[m]) there = false;
+        if (!there && tick_ - s.boundTick < secondsToTicks(d.boundMaxS)) return;
+        dive(si);
+        s.boundPhase = 1;
+        s.boundTick = tick_;
+        s.boundFrom = soldierPosition(lead);
+        releaseTeam(0, lead);
+    }
 }
 
 // drills.md 5 (#838), after the squad's reaction: a squad with `screenMoves` on that is about to cross open
@@ -2563,7 +2698,8 @@ void World::updateDrills() {
         const std::uint32_t shooter = shotAtBy_[si];
         if (shooter != kNoSoldier && reactOn) {
             const bool contact = s.lastShotAt == kNeverTick || tick_ - s.lastShotAt > fresh;
-            if (contact && tick_ >= s.reactUntil && drillEligible(s) && s.pace != MovePace::Fast) {
+            // drills.md 3 rule 4: a squad already bounding does not react.
+            if (contact && tick_ >= s.reactUntil && s.boundPhase == 0 && drillEligible(s) && s.pace != MovePace::Fast) {
                 s.reactUntil = tick_ + pause;
                 for (const auto m : s.members)
                     if (hp_[m] > 0) {
@@ -2577,6 +2713,7 @@ void World::updateDrills() {
                 events_.push_back({.type = CombatEventType::ContactReact, .squad = si, .at = s.contactPoint});
             }
         }
+        updateBound(si); // drills.md 4, after the reaction
         if (s.screenMoves) drillScreen(si, shooter != kNoSoldier); // after 3 (and 4), drills.md 5
         if (tick_ % kTicksPerSecond == 0) drillDrag(si, shooter != kNoSoldier); // drills.md 6, once a second
     }
@@ -3092,6 +3229,10 @@ std::uint64_t World::stateHash() const {
             h.add(s.contactPoint.y);
             h.add(s.contactTick);
             h.add(static_cast<std::uint8_t>(s.screenMoves));
+            h.add(s.boundPhase); // #837
+            h.add(s.boundTick);
+            h.add(s.boundFrom.x);
+            h.add(s.boundFrom.y);
         }
     // Casualties (#839, drills.md 8): hashed with the same block. draggedBy_ is rebuilt from dragging_.
     if (rules_ && rules_->drills.enabled)

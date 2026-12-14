@@ -63,6 +63,11 @@
 // wounded_share 1. The line: wounded, crawls started and how many ended at rank 2, drags started and finished
 // (and how many finished at rank 2), the first DragStarted tick and how long after the squad was last shot at
 // it came, and Shot events by men who were dragging.
+// --drill bound (#837, drills.md 9) is the same set-up for 7,000 ticks (the squad needs about 5,100 to
+// reach y = 600 under bounding). The line: bound phases started, the mean length in ticks of A and of B
+// phases, the mean leader advance of an A phase (m), the Shot events fired by men while rushers, and the
+// tick the leader passes y = 600 with bounding on and with bound.length_m 0 (a second run of the same
+// set-up).
 // --map-file (with --data) loads a vector map (docs/design/maps.md, #90), prints its grid hash and fights
 // on it; --scenario NAME places the forces of scenario_NAME.json from the map's folder (no orders) and gives
 // the World its sides' start zones (taking cover guesses the enemy from them, #233).
@@ -638,13 +643,16 @@ int main(int argc, char** argv) {
     }
     if (!drillName.empty() &&
         (!tables || demo || duel || !mapFile.empty() ||
-         (drillName != "react" && drillName != "casualty" && !isScreenDrill(drillName)))) {
+         (drillName != "react" && drillName != "casualty" && drillName != "bound" &&
+          !isScreenDrill(drillName)))) {
         std::fprintf(stderr,
-                     "--drill needs --data, one of: react, screen, screen_off, casualty; it excludes --demo, "
+                     "--drill needs --data, one of: react, bound, screen, screen_off, casualty; it excludes --demo, "
                      "--duel and --map-file\n");
         return 2;
     }
-    if (!drillName.empty()) ticks = 3000; // drills.md 9 says 2,400: contact comes at about tick 2,730 (below)
+    // drills.md 9 says 2,400: contact comes at about tick 2,730, and the leader needs about 5,100 ticks to
+    // reach y = 600 under bounding.
+    if (!drillName.empty()) ticks = drillName == "bound" ? 7000 : 3000;
     // --duel and --drill: an open 512 x 512 cell (1,024 m) grid, every cell walkable by the data's terrain
     // rules; --drill react adds its wall on cells (252..258, 205).
     std::optional<GameplayGrid> openGrid;
@@ -868,6 +876,15 @@ int main(int argc, char** argv) {
     std::vector<Tick> woundedAt;
     std::vector<std::uint8_t> casWasDragging;
     std::size_t screenSeen = 0, screenBlocked = 0;
+    // --drill bound (#837): phases started, tick sums of finished A / B phases, A's leader advances, shots by
+    // rushers, and the tick the leader first passes y = 600.
+    std::size_t boundStarts = 0, boundAN = 0, boundBN = 0, rusherShots = 0;
+    Tick boundATicks = 0, boundBTicks = 0, boundPhaseFrom = 0, boundY600 = kNeverTick;
+    Scalar boundMaxY = 0;
+    Scalar boundAdvance = 0;
+    std::uint8_t boundWas = 0;
+    Vec2 boundLeaderFrom{};
+    std::vector<std::uint8_t> boundRushers; // squad 0's members that were rushers before this step
     std::vector<Commander> commanders;
     for (const PlayerId p : aiPlayers)
         commanders.emplace_back(p, *tables->combat->ai.level(aiLevel.value_or("")), seed);
@@ -1014,6 +1031,12 @@ int main(int argc, char** argv) {
                 preA = routePoint(sq.path, sq.pathNext, preLead, aim, tables->combat->drills.screenAheadM);
             }
         }
+        if (drillName == "bound") {
+            // Squads exist from the first step on (spawns run on tick 0).
+            boundRushers.assign(w.squads().empty() ? 0 : w.squads()[0].members.size(), 0);
+            for (std::size_t k = 0; k < boundRushers.size(); ++k)
+                boundRushers[k] = w.soldierRushing(w.squads()[0].members[k]);
+        }
         w.step();
         if (moveStats) sampleMoveStats(moveStatsAcc, w, w.tick() % 20 == 0);
         if (reversalTicks && w.tick() <= *reversalTicks && !lastPos.empty())
@@ -1096,6 +1119,34 @@ int main(int argc, char** argv) {
             }
             for (std::uint32_t i = 0; i < w.soldierCount(); ++i)
                 casWasDragging[i] = w.soldierDragging(i) != kNoSoldier;
+        }
+        if (drillName == "bound") {
+            const Squad& sq = w.squads()[0];
+            for (const auto& e : w.events())
+                if (e.type == CombatEventType::Shot && e.shooter < sq.members.size() &&
+                    boundRushers[e.shooter])
+                    ++rusherShots; // squad 0's members are soldiers 0..n-1, in order
+            const std::uint8_t now = w.squadBoundPhase(0);
+            const Vec2 lead = sq.leader == kNoSoldier ? boundLeaderFrom : w.soldierPosition(sq.leader);
+            if (now != boundWas) {
+                if (boundWas == 1) {
+                    boundATicks += w.tick() - boundPhaseFrom;
+                    boundAdvance += length(lead - boundLeaderFrom);
+                    ++boundAN;
+                } else if (boundWas == 2) {
+                    boundBTicks += w.tick() - boundPhaseFrom;
+                    ++boundBN;
+                }
+                boundStarts += now != 0;
+                boundPhaseFrom = w.tick();
+                boundLeaderFrom = lead;
+                boundWas = now;
+            }
+            if (sq.leader != kNoSoldier) {
+                const Scalar y = w.soldierPosition(sq.leader).y;
+                if (boundY600 == kNeverTick && y >= 600) boundY600 = w.tick();
+                boundMaxY = std::max(boundMaxY, y);
+            }
         }
         if (!drillName.empty() && !isScreenDrill(drillName) && drillName != "casualty") {
             const Squad& sq = w.squads()[0];
@@ -1385,6 +1436,31 @@ int main(int argc, char** argv) {
             "%zu first drag at %d (quiet %u ticks) dragger shots %zu\n",
             casWounded, casCrawls, casCrawlsAtRank2, casDragsStarted, casDragsEnded, casDragsAtRank2,
             casFirstDrag == kNeverTick ? -1 : int(casFirstDrag), casQuietBefore, casDraggerShots);
+    } else if (drillName == "bound") {
+        // The same set-up with bound.length_m 0, for the tick the leader passes y = 600 without bounding.
+        DataTables off = *tables;
+        off.combat->drills.boundLengthM = 0;
+        WorldConfig offConfig = worldConfig;
+        offConfig.data = &off;
+        World ref(offConfig);
+        submitDrillReact(ref, off);
+        Tick refY600 = kNeverTick;
+        Scalar refMaxY = 0;
+        for (std::uint32_t t = 0; t < ticks; ++t) {
+            ref.step();
+            const std::uint32_t lead = ref.squads()[0].leader;
+            if (lead == kNoSoldier) continue;
+            const Scalar y = ref.soldierPosition(lead).y;
+            if (refY600 == kNeverTick && y >= 600) refY600 = ref.tick();
+            refMaxY = std::max(refMaxY, y);
+        }
+        std::printf("drill bound: phases %zu A %zu mean %.1f ticks, B %zu mean %.1f ticks, A advance %.2f m, "
+                    "rusher shots %zu, y600 at %d (length_m 0: %d), farthest y %.1f (length_m 0: %.1f)\n",
+                    boundStarts, boundAN, boundAN ? double(boundATicks) / double(boundAN) : 0.0, boundBN,
+                    boundBN ? double(boundBTicks) / double(boundBN) : 0.0,
+                    boundAN ? double(boundAdvance) / double(boundAN) : 0.0, rusherShots,
+                    boundY600 == kNeverTick ? -1 : int(boundY600), refY600 == kNeverTick ? -1 : int(refY600),
+                    double(boundMaxY), double(refMaxY));
     } else if (!drillName.empty())
         std::printf(
             "drill %s: first shot at %d reacts %zu walked to cover %zu leader moved %.2f m pause %u..%u\n",

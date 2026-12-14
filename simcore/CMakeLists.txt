@@ -149,6 +149,11 @@ if(SIMCORE_BUILD_TESTS)
         add_test(NAME simcli_firefight_seeds_wrap COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
             "-DARGS=--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--firefight|100,light,light|--seeds|4294967301" -DEXPECT_EXIT=2
             "-DEXPECT=--seeds 1-10000" -P ${SIMCLI_CHECK})
+        # --drill bound (#837, drills.md 9): the squad bounds (A and B phases), team A's leader goes at least 15 m
+        # in an A phase on average, and no rusher fires.
+        add_test(NAME simcli_drill_bound COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>
+            "-DARGS=--seed|1|--data|${CMAKE_CURRENT_SOURCE_DIR}/../data|--drill|bound" -DEXPECT_EXIT=0
+            "-DEXPECT=drill bound: phases [1-9][0-9]* A [1-9][0-9]* mean [0-9.]+ ticks, B [1-9][0-9]* mean [0-9.]+ ticks, A advance (1[5-9]|[2-9][0-9])[.][0-9]+ m, rusher shots 0," -P ${SIMCLI_CHECK})
         # T-SMK-10 (#195, combat.md 6.10): map 01's advance with every carrier using smoke at contact; the
         # grenades and salvos go out (the counts and the hash are in the PR that added it).
         add_test(NAME simcli_smoke COMMAND ${CMAKE_COMMAND} -DSIMCLI=$<TARGET_FILE:simcli>

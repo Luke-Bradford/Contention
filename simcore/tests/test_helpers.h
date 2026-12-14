@@ -46,6 +46,20 @@ struct WorldTestAccess {
     // #106: a soldier's formation side (0 right, 1 left; hash and snapshot tests).
     static void setSide(World& w, std::uint32_t i, std::uint8_t side) { w.side_[i] = side; }
     static void setBroken(World& w, std::uint32_t squad, bool broken) { w.squads_[squad].broken = broken; }
+    // #837: a squad's path and its next waypoint (the arrival check reads them), a halt as the movement
+    // step's MoveFailed makes it (after the drills step), and a man's "blocked this tick" mark.
+    static void setPath(World& w, std::uint32_t squad, std::vector<Vec2> path, std::uint32_t next) {
+        w.squads_[squad].path = std::move(path);
+        w.squads_[squad].pathNext = next;
+    }
+    static void haltSquad(World& w, std::uint32_t squad) { w.stopSquad(squad); }
+    static void setBlocked(World& w, std::uint32_t i, bool blocked) { w.blocked_[i] = blocked ? 1 : 0; }
+    // #837: a squad's bound state (hash and snapshot tests).
+    static void setBound(World& w, std::uint32_t squad, std::uint8_t phase, Tick tick, Vec2 from) {
+        w.squads_[squad].boundPhase = phase;
+        w.squads_[squad].boundTick = tick;
+        w.squads_[squad].boundFrom = from;
+    }
     // #420: a squad's slot order alone (hash and snapshot tests).
     static void setSlotOrder(World& w, std::uint32_t squad, std::vector<std::uint32_t> order) {
         w.squads_[squad].slotOrder = std::move(order);
