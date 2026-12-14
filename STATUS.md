@@ -11,11 +11,13 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 ## Now
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
-| sim | (idle: M5 sim queue finished 2026-12-13) | none in M5; #769 crushing past the cell cap is Post-slice | #564, #571, #629 (Post-slice) |
-| unreal | #197 smoke order; engine track #767 (formation table for data-less Worlds) | #140 event toasts, #188 fire missions (requeued on opus after a model refusal), #721 engine settings, #353 combat audio, #309 crown fade | #209 commander AI (blocked) |
-| design | (idle by decision: the remaining design issues are expansion) | | |
+| sim | destruction v2: #848 wall sections, roof cells, storeys, then #849 Ram, #850 grenades into windows, #851 crater depth and spill | then the unreal side, #852 and #853 | #769, #564, #571, #629 (Post-slice) |
+| unreal | #840 bounding label and rusher animations (the rest of the drills HUD), then #876 (the `DrillHud.ContactNews` test fails on main) | #852 and #853 after the sim side | #875 mortar art (Codex, Post-slice); #802 sound files need the PO to download them in a browser (Post-slice); #353 closed, waiting on the PO listening pass |
+| design | #873 slice balance re-tune after the M5 combat batch (starts after the sim queue) | | the slice is at ADC 38.3% after #837, below the 44-52% band |
 | art | **Codex owns visual production** (PO 2026-12-12): its session works in the main checkout on `feature/757-benchmark-mcp`; coordination in `docs/art/claude-brief.md` (Codex's file). Claude lanes do engine, gameplay and integration only | | PR #509 (old paths, needs rebase) |
 | lead | #781 this update | CLAUDE.md and skills from what worked on the benchmark (directive); sort `D:\Contention\work` | #470: no merge queue |
+
+Merged 2026-12-14 (lanes): #858 (#821 tighter squads), #846 (#816 fire at men), #870 (#837 bounding; #866 closed because #836 landed in #871), #871 (#838, #836), #872 (#839), #874 (Part of #840). Closed: #812 (rest in #875), #353, #835 (already fixed on main). Reference hashes re-run at c3d35d4: all 14 match (#877).
 
 Merged 2026-12-09 (lanes): #513 (#95), #515 (#212), #516/#521/#524 (#462 material, #507 exposure: 59 stacked post-process volumes, #485), #522 (#96), #523 (#506 slice roster), #526 (#518), #527 (#496), #528 (#512), #531 (#517), #532 (#97), #536 (#530 mortars vs MBT roofs), #537 (#519), #538 (#462 ground), #540 (#98), #544 (#462 grass, road water), #546 (#545), #552 (#161), #553 (#151 vehicle damage shown), #554 (#541 barriers, yard wall, fences), #555 (#539 docs), #559 (#550 `play.ps1 -Street`), #560 (#547, #162), #561 (#548), #565 (Part of #557 ground), #567 (#566 lead), #568 (#563 vehicle docs), #569 (#121 broken squads, rule B), #572 (#539: slice ADC 50.5% on 1,800 seeds, inside the band, no lever), #575 (#388 missiles), #577 (#425 sight ring eye), #578 (#450 breach order UI).
 
