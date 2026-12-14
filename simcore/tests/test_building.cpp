@@ -81,7 +81,7 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
         int cells, floors, capacity, facade, slots, doors;
     };
     // buildings.md 3, from an independent Python rasteriser (tools/data/map_checks.py building_table()).
-    constexpr std::array<Row, 13> kTable{{
+    constexpr std::array<Row, 15> kTable{{
         {"farmhouse", 9, 44, 2, 14, 25, 50, 29},
         {"farm_barn", 10, 78, 2, 24, 34, 68, 38},
         {"farm_shed", 4.5, 24, 1, 4, 16, 16, 20},
@@ -95,6 +95,8 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
         {"village_workshop", 6, 72, 1, 12, 33, 33, 37},
         {"village_cottage", 6, 12, 1, 2, 10, 10, 14},
         {"village_barn", 7, 24, 2, 8, 16, 32, 20},
+        {"field_barn_e", 7, 24, 2, 8, 16, 32, 20},
+        {"field_barn_n", 7, 24, 2, 8, 16, 32, 20},
     }};
     const LoadedMap& m = map01();
     const World w({.seed = 1, .data = &realData(), .grid = &m.grid, .buildings = &m.buildings});
@@ -124,7 +126,7 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
             CHECK(m.grid.passable(std::uint32_t(d.x), std::uint32_t(d.y), Mobility::Foot));
         }
     }
-    CHECK(total == 561); // maps.md T-MAP-6
+    CHECK(total == 609); // maps.md T-MAP-6
 
     // buildingAt is none everywhere else: the building cells are exactly the grid's building features.
     std::size_t indexed = 0;
@@ -135,7 +137,7 @@ TEST_CASE("T-BLD-1: map 01 gives the buildings.md 3 table exactly") {
                    (m.grid.featureAt(std::uint32_t(x), std::uint32_t(y)) == Feature::Building)));
             indexed += b.has_value();
         }
-    CHECK(indexed == 561);
+    CHECK(indexed == 609);
     CHECK_FALSE(w.buildingAt({-1, 0}));
     CHECK_FALSE(w.buildingAt({512, 0}));
     CHECK_FALSE(w.buildingAt({0, 512}));
@@ -258,7 +260,7 @@ TEST_CASE("buildings: the static table changes no behaviour; only their damage s
         }
         REQUIRE(with.events().size() == without.events().size());
     }
-    CHECK(with.buildingCount() == 13);
+    CHECK(with.buildingCount() == 15);
     CHECK(with.stateHash() != without.stateHash());
 }
 

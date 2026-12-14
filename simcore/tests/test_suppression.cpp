@@ -277,8 +277,8 @@ TEST_CASE("suppression: T-SUP-3 a squad at 85 breaks, stops firing, runs west an
                 CHECK(w.soldierTarget(i) == kNoTarget);
         }
     }
-    // Fast while broken, though pinned: the leader runs 2.4 m/s / 20 a tick (pinned would be 0.2 x).
-    CHECK(length(at11 - at10) == doctest::Approx(2.4 / 20));
+    // Fast while broken, though pinned: the leader runs 3.3 m/s / 20 a tick (pinned would be 0.2 x).
+    CHECK(length(at11 - at10) == doctest::Approx(3.3 / 20));
     // 85 -> below 40: 0.2 a tick from tick 41, 0.4 from tick 161: about tick 214.
     CHECK(rallied > 200);
     CHECK(rallied < 230);
@@ -360,7 +360,7 @@ TEST_CASE("suppression: a suppressed soldier walks at 0.75 speed and a pinned on
     w.step(); // the order lands, and the soldier takes its first step
     const Scalar y0 = w.soldierPosition(0).y;
     w.step();
-    CHECK(w.soldierPosition(0).y - y0 == doctest::Approx(1.6 / 20 * 0.75));
+    CHECK(w.soldierPosition(0).y - y0 == doctest::Approx(2.2 / 20 * 0.75));
 
     // Spotting posture: a stationary dummy is seen at 400 x 0.6 = 240 m, a pinned one at 400 x 0.4 = 160 m.
     auto seen = [&](bool pinned) {

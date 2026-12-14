@@ -658,11 +658,16 @@ struct CombatRules {
     std::array<ClassSight, kUnitClassCount> classes{}; // by UnitClass
     SuppressionRules suppression{};
     std::array<PaceRule, kMovePaceCount> paces{}; // by MovePace (orders, #118)
+    Scalar walkMps = 0;                           // orders.walk_mps (#822): infantry walk at the normal pace
     Scalar returnFireS = 0;                       // orders.return_fire_s (#119, orders.md 4.1 rule 4)
     // take_cover (#173, formations.md 11): Chebyshev search radius in cells around a halting soldier (0 =
     // off), and how far ahead of the centroid along the heading the threat is guessed when none is known.
     std::int32_t takeCoverRadiusCells = 0;
     Scalar takeCoverGuessAheadM = 0;
+    // take_cover.under_fire_* (#823, formations.md 13.4): radius in cells of a halted squad's search when
+    // shot at (0 = off, whatever radius_cells is), and the seconds between two such searches by one squad.
+    std::int32_t takeCoverUnderFireRadiusCells = 0;
+    Scalar takeCoverUnderFireGapS = 0;
     VehicleDamageRules vehicleDamage;   // #149 (vehicles.md 8)
     HeRules he;                         // #186 (indirect-fire.md 2)
     SmokeRules smoke;                   // #195, #196 (combat.md 6)

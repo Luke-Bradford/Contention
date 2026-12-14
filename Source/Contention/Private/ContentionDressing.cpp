@@ -196,9 +196,16 @@ public:
 			}
 			// Metres from the area's edge (to the nearest cell outside it), for band_m.
 			const TArray<float> Depth = Distance([&](int32 X, int32 Y) { return !InArea[Y * W + X]; }, 200);
+			// A wood mass (every cell forest: the woods, copses, orchards) keeps its own trees; elsewhere the sim's lone
+			// trees are the only ones of their assets. Decided by the sim's terrain, not the area's id (#828).
+			bool bWoodMass = !Cells.IsEmpty();
+			for (const FIntPoint& C : Cells)
+			{
+				bWoodMass &= Terr(C.X, C.Y) == TerrainClass::Forest;
+			}
 			for (const FItem& Item : Area.Items)
 			{
-				PlaceItem(Area, Item, Cells, Depth);
+				PlaceItem(Area, Item, Cells, Depth, bWoodMass);
 			}
 		}
 		PlaceHedges();
@@ -295,11 +302,12 @@ private:
 		}
 	}
 
-	void PlaceItem(const FArea& Area, const FItem& Item, const TArray<FIntPoint>& Cells, const TArray<float>& Depth)
+	void PlaceItem(const FArea& Area, const FItem& Item, const TArray<FIntPoint>& Cells, const TArray<float>& Depth,
+		bool bWoodMass)
 	{
-		if (SimAssets.Contains(Item.Asset) && Area.Id != TEXT("woods"))
+		if (SimAssets.Contains(Item.Asset) && !bWoodMass)
 		{
-			return; // the sim's trees are these (PlaceSimTrees); the woods' own trees stay the plan's
+			return; // the sim's trees are these (PlaceSimTrees); a wood mass's own trees stay the plan's
 		}
 		const FDraw* D = DrawFor(Item.Asset);
 		const FString* Class = Plan.AssetClass.Find(Item.Asset);

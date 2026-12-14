@@ -170,7 +170,9 @@ rectangles (`[[2x0, 2y0], [2x1+2, 2y0], [2x1+2, 2y1+2], [2x0, 2y1+2]]`), fences 
 **Since #696** the denser village (`map01-village-density.md` §3) removes `fence_plot_w1_front`,
 `fence_plot_w3_front_n` (now the wall `wall_plot_w3_front`), `village_fence_w2` and `village_fence_w3`, re-draws
 `fence_plot_e1_e2`, `fence_plot_e2_e3`, `fence_plot_e3_e4` and `fence_plot_east_back`, and adds 2 garages, 2
-privies, a hen house, a lean-to (all `shed`) and a trailer (`vehicle`): 45 prop entries on map 01.
+privies, a hen house, a lean-to (all `shed`) and a trailer (`vehicle`): 45 prop entries on map 01. **Since #811**
+the cover on the approaches (`map01-cover.md` §3) adds four burnt-out cars (`vehicle`, state husk) and four bale
+stacks (`bales`): 53.
 
 The entries for `map.json`, appended to `features` after the buildings (order does not matter):
 ```json
@@ -241,8 +243,8 @@ nearest to a `hold_wall` spawn 48 m (`village_shed_2` to the rifle squad at (600
   road cell; a polygon prop covering no cell centre; a 3 × 3-cell pile `[[0,0],[6,0],[6,6],[0,6]]`
   (9 > `max_cells`); `"type": "hulk"`; a fence with a `polygon`; `props.json` without `fence` or with
   an extra key.
-- **T-PROP-6 (map 01 oracle):** loading map 01 (since #696 with its 45 prop entries, `map01-village-density.md`)
-  gives prop cells vehicle 19, pile 14, shed 24, fence 213, bales 6 (276), and hedge, wall, building and every
+- **T-PROP-6 (map 01 oracle):** loading map 01 (since #811 with its 53 prop entries, `map01-cover.md`)
+  gives prop cells vehicle 27, pile 14, shed 24, fence 213, bales 14 (292), and hedge, wall, building and every
   terrain count exactly as T-MAP-6. Probes: (108, 193) vehicle · (114, 193) vehicle ·
   (99, 177) pile · (253, 228) shed · (260, 229) vehicle · (222, 240) hedge · (236, 242) hedge (both on
   `hedge_plot_w1_w2`) · (226, 240) no feature (hedge before #696) · (244, 237) shed (`garage_w1`) · (232, 236) shed

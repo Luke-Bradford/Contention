@@ -75,9 +75,12 @@ building damage (§19, not built) floors and capacity follow the damage state (�
 | 10 | village_workshop | 6 | 72 | 1 | 12 | 33 | 33 | 37 |
 | 11 | village_cottage | 6 | 12 | 1 | 2 | 10 | 10 | 14 |
 | 12 | village_barn | 7 | 24 | 2 | 8 | 16 | 32 | 20 |
+| 13 | field_barn_e | 7 | 24 | 2 | 8 | 16 | 32 | 20 |
+| 14 | field_barn_n | 7 | 24 | 2 | 8 | 16 | 32 | 20 |
 
-Total building cells 561, as `maps.md` T-MAP-6. The outlines are those of `map01-buildings.md` §3 (#667), plus
-the cottage and the small barn of `map01-village-density.md` §3.6 (#696):
+Total building cells 609, as `maps.md` T-MAP-6. The outlines are those of `map01-buildings.md` §3 (#667), plus
+the cottage and the small barn of `map01-village-density.md` §3.6 (#696), plus two field barns of the same size
+(`map01-cover.md` §5.4, #811):
 real-sized houses with a rear wing, which is why `m2_per_soldier` is 24. A village house holds one 9-man rifle squad plus a 3-man
 gun team; the church and the barn two and a half squads; the shed one small team. A building with
 capacity 0 (footprint × floors under `m2_per_soldier`, 24 m²) cannot be garrisoned.
@@ -238,6 +241,9 @@ as built (I for indirect rounds, the shooter for direct HE).
 - **Buildings are indestructible in M1**: no damage state, no collapse, no rubble, no holes. The rule above
   is the whole effect of HE on a garrison. (Building damage is designed in §19, #267; not built.)
 - **Vehicles** cannot enter buildings (building cells stay impassable to every mobility class).
+
+**Designed on top (#833, `destruction-v2.md` §7.1, not built):** the exposure gains a storey factor (an intact roof
+cell takes the first bomb, × 0.3 per storey between); grenades thrown into windows are room blasts on one storey (§7.2).
 
 **Realism vs fun:** a mortar round on a roof bursts in the top floor; outside, walls stop nearly all
 fragments. 0.6 inside is lower than "standing in the open" because walls and floors split the room.

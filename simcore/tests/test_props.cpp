@@ -389,23 +389,23 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
         }
     const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
     const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
-    CHECK(f(Feature::Vehicle) == 19);
+    CHECK(f(Feature::Vehicle) == 27);
     CHECK(f(Feature::Pile) == 14);
     CHECK(f(Feature::Shed) == 24);
     CHECK(f(Feature::Fence) == 213);
-    CHECK(f(Feature::Bales) == 6);
-    // Unchanged from T-MAP-6.
-    CHECK(f(Feature::Building) == 561);
-    CHECK(f(Feature::Hedge) == 1123);
-    CHECK(f(Feature::Wall) == 367);
+    CHECK(f(Feature::Bales) == 14);
+    // As T-MAP-6 (the #811 cover data moved them).
+    CHECK(f(Feature::Building) == 609);
+    CHECK(f(Feature::Hedge) == 1945);
+    CHECK(f(Feature::Wall) == 443);
     CHECK(f(Feature::Hulk) == 0);
-    CHECK(t(TerrainClass::Open) == 191214);
-    CHECK(t(TerrainClass::Field) == 37746);
-    CHECK(t(TerrainClass::Forest) == 22910);
+    CHECK(t(TerrainClass::Open) == 183241);
+    CHECK(t(TerrainClass::Field) == 36977);
+    CHECK(t(TerrainClass::Forest) == 31628);
     CHECK(t(TerrainClass::Urban) == 5874);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
-    CHECK(t(TerrainClass::Track) == 537);
+    CHECK(t(TerrainClass::Track) == 561);
     CHECK(t(TerrainClass::Water) == 80);
 
     struct Probe {
@@ -437,11 +437,11 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
         if (p.checkTerrain) CHECK(g.terrainAt(p.x, p.y) == p.terrain);
     }
 
-    // The 45 entries, in file order, each drawing its own cells (276 in all, none lost to precedence).
-    REQUIRE(r.map->props.size() == 45);
+    // The 53 entries, in file order, each drawing its own cells (292 in all, none lost to precedence).
+    REQUIRE(r.map->props.size() == 53);
     CHECK(r.map->props.front().id == "farm_tractor");
     CHECK(r.map->props.front().asset == "tractor");
-    CHECK(r.map->props.back().id == "field_w_bales");
+    CHECK(r.map->props.back().id == "bales_n_2");
     std::size_t drawn = 0;
     for (const MapProp& p : r.map->props) {
         CAPTURE(p.id);
@@ -451,7 +451,7 @@ TEST_CASE("T-PROP-6: map 01 props oracle") {
             CHECK(g.featureAt(std::uint32_t(c.x), std::uint32_t(c.y)) == p.type);
         drawn += p.cells.size();
     }
-    CHECK(drawn == 276); // vehicle 19 + pile 14 + shed 24 + fence 213 + bales 6, as the oracle above
+    CHECK(drawn == 292); // vehicle 27 + pile 14 + shed 24 + fence 213 + bales 14, as the oracle above
 
     // No building loses a door cell: the same map with the prop cells cleared has the same doors.
     GameplayGrid bare = g;

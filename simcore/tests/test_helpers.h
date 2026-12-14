@@ -26,6 +26,15 @@ struct WorldTestAccess {
         w.threatX_[i] = threat ? threat->x : 0;
         w.threatY_[i] = threat ? threat->y : 0;
     }
+    // #823: a man's cover cell and the goal on its centre, as a take-cover walk leaves them.
+    static void setCover(World& w, std::uint32_t i, CellXY c) {
+        w.hasCover_[i] = 1;
+        w.coverX_[i] = c.x;
+        w.coverY_[i] = c.y;
+        const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
+        w.goalX_[i] = centre.x;
+        w.goalY_[i] = centre.y;
+    }
     static void place(World& w, std::uint32_t i, Vec2 at) {
         w.posX_[i] = w.goalX_[i] = at.x;
         w.posY_[i] = w.goalY_[i] = at.y;

@@ -623,10 +623,11 @@ TEST_CASE("T-CON-6: map 01's buildings read the walls the design names") {
         const auto id = w.buildingWall(b, floor);
         return id ? std::string(w.wallId(*id)) : std::string("none");
     };
-    REQUIRE(w.buildingCount() == 13);
+    REQUIRE(w.buildingCount() == 15);
     const std::uint32_t barn = index("farm_barn"), shed = index("farm_shed"),
                         church = index("village_church"), workshop = index("village_workshop"),
-                        vbarn = index("village_barn");
+                        vbarn = index("village_barn"), fbarnE = index("field_barn_e"),
+                        fbarnN = index("field_barn_n");
     CHECK(wallOf(barn, 0) == "brick_250");
     CHECK(wallOf(barn, 1) == "boards_on_frame");
     CHECK(wallOf(shed, 0) == "boards_on_frame");
@@ -636,7 +637,15 @@ TEST_CASE("T-CON-6: map 01's buildings read the walls the design names") {
     CHECK(wallOf(workshop, 0) == "block_200");
     CHECK(wallOf(vbarn, 1) == "boards_on_frame");
     CHECK(wallOf(vbarn, 0) == "brick_250");
-    const std::uint32_t changed[] = {barn, shed, church, workshop, vbarn};
+    // The two field barns (map01-cover.md 5.4), rows 13 and 14: as the village barn.
+    CHECK(fbarnE == 13);
+    CHECK(fbarnN == 14);
+    for (const std::uint32_t fb : {fbarnE, fbarnN}) {
+        CAPTURE(fb);
+        CHECK(wallOf(fb, 0) == "brick_250");
+        CHECK(wallOf(fb, 1) == "boards_on_frame");
+    }
+    const std::uint32_t changed[] = {barn, shed, church, workshop, vbarn, fbarnE, fbarnN};
     for (std::uint32_t b = 0; b < w.buildingCount(); ++b) {
         CAPTURE(s.map.map->buildings[b].id);
         const auto structure = w.buildingStructureWall(b);

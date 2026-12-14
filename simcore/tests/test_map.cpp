@@ -336,17 +336,17 @@ TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference r
     }
     const auto t = [&](TerrainClass c) { return terrain[static_cast<std::size_t>(c)]; };
     const auto f = [&](Feature c) { return features[static_cast<std::size_t>(c)]; };
-    CHECK(t(TerrainClass::Open) == 191214);
-    CHECK(t(TerrainClass::Field) == 37746);
-    CHECK(t(TerrainClass::Forest) == 22910);
+    CHECK(t(TerrainClass::Open) == 183241);
+    CHECK(t(TerrainClass::Field) == 36977);
+    CHECK(t(TerrainClass::Forest) == 31628);
     CHECK(t(TerrainClass::Urban) == 5874);
     CHECK(t(TerrainClass::Marsh) == 2210);
     CHECK(t(TerrainClass::Road) == 1573);
-    CHECK(t(TerrainClass::Track) == 537);
+    CHECK(t(TerrainClass::Track) == 561);
     CHECK(t(TerrainClass::Water) == 80);
-    CHECK(f(Feature::Building) == 561);
-    CHECK(f(Feature::Hedge) == 1123);
-    CHECK(f(Feature::Wall) == 367);
+    CHECK(f(Feature::Building) == 609);
+    CHECK(f(Feature::Hedge) == 1945);
+    CHECK(f(Feature::Wall) == 443);
     CHECK(f(Feature::Hulk) == 0);
 
     struct Probe {
@@ -390,6 +390,12 @@ TEST_CASE("T-MAP-6 / T-VPATH-4: map 01 with its gateways matches the reference r
         CHECK(g.featureAt(123, y) == Feature::None);
     CHECK(g.featureAt(123, 203) == Feature::Wall);
     CHECK(g.featureAt(123, 209) == Feature::Wall);
+    // Since #811 a fourth gateway, gate_field_w_mid, cuts hedge_w_mid; the cells past its ends keep the
+    // hedge.
+    for (std::uint32_t y = 238; y <= 242; ++y)
+        CHECK(g.featureAt(175, y) == Feature::None);
+    CHECK(g.featureAt(175, 237) == Feature::Hedge);
+    CHECK(g.featureAt(175, 243) == Feature::Hedge);
     // The map rule (9.11): a gap meant for vehicles is at least 3 cells wide, so its middle is not tight
     // for wheels (a track cell costs round(1.25 x 16) = 20; the gap's end cells 20 x 8).
     CHECK(g.costAt(145, 220, Mobility::Wheeled) == 20);

@@ -164,6 +164,23 @@ TEST_CASE("take cover: take_cover loads from combat_rules.json, is range-checked
     CHECK_FALSE(parses("\"guess_ahead_m\": 100.0", "\"guess_ahead_m\": 1001"));
     CHECK(parses("\"guess_ahead_m\": 100.0", "\"guess_ahead_m\": 1000"));
     CHECK_FALSE(parses("\"take_cover\"", "\"take_cover_x\""));
+    // #823 (formations.md 13.8): the two under-fire keys are required and range-checked, each limit alone.
+    CHECK(realData().combat->takeCoverUnderFireRadiusCells == 3);
+    CHECK(realData().combat->takeCoverUnderFireGapS == Scalar(5));
+    CHECK(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 0"));
+    CHECK(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 8"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": 9"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_cells\": -1"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 0"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 60.5"));
+    CHECK(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_s\": 60"));
+    CHECK_FALSE(parses("\"under_fire_gap_s\": 5.0", "\"under_fire_gap_x\": 5.0"));
+    CHECK_FALSE(parses("\"under_fire_radius_cells\": 3", "\"under_fire_radius_x\": 3"));
+    DataTables ufRadius = realData(), ufGap = realData();
+    ufRadius.combat->takeCoverUnderFireRadiusCells = 0;
+    ufGap.combat->takeCoverUnderFireGapS = Scalar(6);
+    CHECK(ufRadius.contentHash() != realData().contentHash());
+    CHECK(ufGap.contentHash() != realData().contentHash());
 }
 
 TEST_CASE("take cover: T-COV-4 a soldier halting beside a wall steps behind it") {
@@ -404,7 +421,7 @@ TEST_CASE("take cover: a man sent to a new cell is walking to cover until he is 
         if (walkingTicks > 0 && !want) arrived = true;
         if (arrived) CHECK_FALSE(want); // once there he stays there
     }
-    CHECK(walkingTicks >= 60); // about 6 m at 1.6 m/s and 20 ticks a second: some 75 ticks
+    CHECK(walkingTicks >= 45); // about 6 m at 2.2 m/s and 20 ticks a second: some 55 ticks
     REQUIRE(arrived);
 
     SUBCASE("arrived, then a second Stop keeps him there: not walking") {
@@ -930,4 +947,209 @@ TEST_CASE("take cover: T-COV-17 the #219 repro: the ADC Weapons Team stays south
         CHECK(h.squadCoverThreat(2)->y < Scalar(436)); // behind the squad (before #219 two men crossed here)
         CHECK(northOfWall(h) == 0);
     }
+}
+
+// ---- #823 (formations.md 13.4, 13.7): a halted squad that is shot at re-takes cover over a short radius.
+// ----
+
+namespace {
+
+// Weapon and unit rows as test_suppression.cpp's: a small-arms rifle, so the man is shot at but never broken.
+const char* kUfWeapons =
+    "id,name,kind,range_m,rof_per_min,acc_short,acc_long,suppression,ke_pen,he_pen,damage\n"
+    "rifle_supp,Test Rifle,small_arms,400,60,0.35,0.08,1,0,0,1\n"; // as rifle_556: too weak to break a man
+const char* kUfUnits =
+    "id,faction,name,class,role,size,hp,speed_road_kmh,speed_offroad_kmh,"
+    "armour_front,armour_side,armour_rear,armour_top,weapons,cost,reference_class,mobility\n"
+    "gunner,a,Gunner,infantry,rifle,1,1000,6,5,0,0,0,0,rifle_supp,1,x,foot\n"
+    "dummy,a,Dummy,infantry,rifle,1,1000000,6,5,0,0,0,0,,1,x,foot\n";
+enum : std::uint32_t { UfGunner, UfDummy };
+
+// The repository's combat rules with the two take_cover knobs set (T-COV-18..22 set-up: radius_cells 0 to
+// isolate the rule, under_fire_radius_cells 3, gap 5 s).
+DataTables ufTables(std::int32_t radius, std::int32_t underFire = 3, Scalar gapS = Scalar(5)) {
+    DataLoadResult out;
+    parseTestFormations(out);
+    parseWeaponsCsv(kUfWeapons, "w", out);
+    parseUnitsCsv(kUfUnits, "u", out);
+    parseTestMobility(out);
+    std::ifstream in(std::string(CONTENTION_DATA_DIR) + "/combat_rules.json", std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    parseCombatRulesJson(ss.str(), "combat_rules.json", out);
+    REQUIRE(out.ok());
+    out.tables.combat->takeCoverRadiusCells = radius;
+    out.tables.combat->takeCoverUnderFireRadiusCells = underFire;
+    out.tables.combat->takeCoverUnderFireGapS = gapS;
+    return out.tables;
+}
+
+Command spawnAt(PlayerId p, Vec2 at, std::uint32_t unit, Tick tick = 0) {
+    Command c = spawnGeneric(at, 0, p);
+    c.tick = tick;
+    c.unitType = unit;
+    return c;
+}
+
+const Vec2 kUfMan{101, 113};     // cell (50, 56)
+const Vec2 kUfShooter{101, 213}; // 100 m north
+
+struct UfRun {
+    World w;
+    Tick trigger = kNeverTick; // first tick the man's goal moved
+};
+
+// Man (player 0, squad 0) never ordered; the shooter (player 1, squad 1) fires at will. Both pinned on
+// tick 2.
+World ufWorld(const GameplayGrid& g, const DataTables& d) {
+    World w({.seed = 823, .data = &d, .grid = &g});
+    w.submit(spawnAt(0, kUfMan, UfDummy));
+    w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+    w.stepN(2);
+    pin(w, 0, kUfMan);
+    pin(w, 1, kUfShooter);
+    return w;
+}
+
+// Steps until the man's goal leaves the spot (or `ticks` pass); returns the tick it did, else kNeverTick.
+Tick runUntilMoved(World& w, Tick ticks) {
+    const Tick end = w.tick() + ticks;
+    while (w.tick() < end) {
+        w.step();
+        if (length(w.soldierGoal(0) - kUfMan) > Scalar(0.01)) return w.tick();
+    }
+    return kNeverTick;
+}
+
+} // namespace
+
+TEST_CASE("take cover: T-COV-18 a halted man shot at goes to rank-2 cover within 6 m") {
+    const GameplayGrid g = testGrid();
+    {
+        const DataTables d = ufTables(0);
+        World w = ufWorld(g, d);
+        CHECK(runUntilMoved(w, 400) != kNeverTick);
+        w.stepN(200);
+        CHECK(coverCellIs(w, 0, {50, 58}));
+        CHECK(length(w.soldierPosition(0) - Vec2{101, 117}) < Scalar(0.25));
+        REQUIRE(w.squadCoverThreat(0));
+        CHECK(length(*w.squadCoverThreat(0) - kUfShooter) < Scalar(0.01));
+    }
+    SUBCASE("isolation: under_fire_radius_cells 0 and 1 leave him where he is") {
+        for (const std::int32_t r : {0, 1}) {
+            const DataTables d = ufTables(0, r);
+            World w = ufWorld(g, d);
+            w.stepN(600);
+            INFO("under_fire_radius_cells ", r);
+            CHECK(length(w.soldierPosition(0) - kUfMan) < Scalar(0.01));
+        }
+    }
+}
+
+TEST_CASE("take cover: T-COV-19 once per gap") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    World w = ufWorld(g, d);
+    const Tick first = runUntilMoved(w, 400);
+    REQUIRE(first != kNeverTick);
+    CHECK(w.squads()[0].coverRetryTick == first - 1 + 100); // set on the step that ran, tick() has moved on
+    const Tick retry = w.squads()[0].coverRetryTick;
+    // Before the gap ends nothing re-runs, however much he is shot at: the retry tick never moves.
+    while (w.tick() < retry) {
+        w.step();
+        CHECK(w.squads()[0].coverRetryTick == retry);
+    }
+    SUBCASE("a smaller gap retries sooner") {
+        const DataTables d2 = ufTables(0, 3, Scalar(1));
+        World w2 = ufWorld(g, d2);
+        const Tick f2 = runUntilMoved(w2, 400);
+        REQUIRE(f2 != kNeverTick);
+        CHECK(w2.squads()[0].coverRetryTick == f2 - 1 + 20);
+    }
+}
+
+TEST_CASE("take cover: T-COV-20 a moving, broken or already covered squad does not re-take cover") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    SUBCASE("(a) moving north") {
+        World w = ufWorld(g, d);
+        w.submit(move(0, {101, 140}, w.tick()));
+        w.stepN(40);
+        CHECK(w.squads()[0].coverRetryTick == 0);
+    }
+    SUBCASE("(b) broken") {
+        World w = ufWorld(g, d);
+        // Broken is recomputed from the squad's mean suppression each step, so hold him above the enter mean.
+        for (int k = 0; k < 30; ++k) {
+            WorldTestAccess::setSuppression(w, 0, Scalar(200), SuppressionState::Pinned, kNeverTick,
+                                            kUfShooter);
+            WorldTestAccess::setBroken(w, 0, true);
+            w.step();
+            CHECK(w.squads()[0].coverRetryTick == 0);
+        }
+    }
+    SUBCASE("(c) already at rank 2: stays") {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        const Vec2 safe{101, 117}; // cell (50, 58)
+        w.submit(spawnAt(0, safe, UfDummy));
+        w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+        w.stepN(2);
+        pin(w, 0, safe);
+        pin(w, 1, kUfShooter);
+        w.stepN(300);
+        CHECK(w.squads()[0].coverRetryTick > 0);                   // it ran (he was shot at) ...
+        CHECK(length(w.soldierPosition(0) - safe) < Scalar(0.01)); // ... and he did not move
+    }
+}
+
+TEST_CASE("take cover: T-COV-21 a man walking to cover in a halted squad ignores his speed_mult") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    // A pinned man (speed_mult 0.2): his step is walk_mps x 0.05 = 0.11 m with the scramble, 0.022 m without.
+    const auto stepLength = [&](bool moving) {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        w.submit(spawnGeneric(kHome));
+        w.stepN(2);
+        pin(w, 0, kHome);
+        // Cover cell and goal two cells north, as a halt's walk leaves them.
+        WorldTestAccess::setCover(w, 0, {50, 52});
+        WorldTestAccess::setSuppression(w, 0, Scalar(70), SuppressionState::Pinned, kNeverTick, std::nullopt);
+        if (moving) w.submit(move(0, {101, 105}, w.tick()));
+        const Vec2 before = w.soldierPosition(0);
+        w.step();
+        return length(w.soldierPosition(0) - before);
+    };
+    CHECK(stepLength(false) == doctest::Approx(0.11).epsilon(0.02));
+    CHECK(stepLength(true) < Scalar(0.05));
+}
+
+TEST_CASE("take cover: T-COV-22 the under-fire search is deterministic, replays and snapshots") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = ufTables(0);
+    const auto run = [&](Tick ticks) {
+        World w({.seed = 823, .data = &d, .grid = &g});
+        w.submit(spawnAt(0, kUfMan, UfDummy));
+        w.submit(spawnAt(1, kUfShooter, UfGunner, 1));
+        w.stepN(ticks);
+        return w;
+    };
+    const World a = run(300), b = run(300);
+    CHECK(a.stateHash() == b.stateHash());
+    CHECK(a.squads()[0].coverRetryTick > 0);
+    const World r = World::fromReplay(a.replay(), 300, {.data = &d, .grid = &g});
+    CHECK(r.stateHash() == a.stateHash());
+    // A snapshot between the trigger and the arrival loads back to the same hash, and keeps running alike.
+    World mid = run(2);
+    Tick at = 0;
+    while (mid.squads()[0].coverRetryTick == 0 && at++ < 400)
+        mid.step();
+    REQUIRE(mid.squads()[0].coverRetryTick > 0);
+    const auto blob = mid.saveSnapshot();
+    auto loaded = World::loadSnapshot(blob, {.data = &d, .grid = &g});
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == mid.stateHash());
+    CHECK(loaded->squads()[0].coverRetryTick == mid.squads()[0].coverRetryTick);
+    mid.stepN(150);
+    loaded->stepN(150);
+    CHECK(loaded->stateHash() == mid.stateHash());
 }

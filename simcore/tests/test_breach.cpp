@@ -695,9 +695,17 @@ TEST_CASE("T-ENG-5: the charge outlives its squad") {
 
 TEST_CASE("T-ENG-6: the blast's hit rates, suppression and lastThreat") {
     const std::uint32_t trials = 20000;
+    // The blast suppresses the target every trial, so with the under-fire search (formations.md 13.4, #823)
+    // he would walk off his cell: the rule is off here, as the rates are those of a man who stays where he
+    // is.
+    static const DataTables stayingPut = [] {
+        DataTables d = makeTables(true);
+        d.combat->takeCoverUnderFireRadiusCells = 0;
+        return d;
+    }();
     // The target 6 m north of I = (101, 101); no wall cell within 2 cells of him on the ray.
     const auto rate = [&](bool pinned) {
-        auto r = rig();
+        auto r = rig({.data = &stayingPut});
         World& w = *r->world;
         const std::uint32_t firer = dummy(w, 0, {21, 21});
         const std::uint32_t j = dummy(w, 1, {101, 107});
@@ -1373,7 +1381,7 @@ TEST_CASE("breach: the placer is no cover seeker and does not hold the squad's m
     CHECK(haltedAt < tr.placed); // the rest halted (and took cover) while he worked
 }
 
-TEST_CASE("breach: a placer who is not the leader walks at soldierSpeed and does not hold the move open") {
+TEST_CASE("breach: a placer who is not the leader walks at walk_mps and does not hold the move open") {
     // A fast approach. On the first Placing tick the leader (the placer) is killed and the last member is
     // put 2.4 m south of P's centre: within reach, so he is the new placer, and not the new leader (the
     // lowest living index), whose squad is still on its way.
@@ -1397,10 +1405,10 @@ TEST_CASE("breach: a placer who is not the leader walks at soldierSpeed and does
     REQUIRE(q.moving);
     CHECK(q.pace == MovePace::Fast);
     CHECK(w.soldierPosition(last) == hold);
-    // One tick's walk toward P: soldierSpeed x 1 tick = 0.08 m, not the squad's fast pace (x 1.5).
+    // One tick's walk toward P: walk_mps x 1 tick = 0.11 m, not the squad's fast pace (x 1.5).
     w.step();
     REQUIRE(q.moving);
-    CHECK(length(w.soldierPosition(last) - hold) == doctest::Approx(1.6 / 20).epsilon(0.001));
+    CHECK(length(w.soldierPosition(last) - hold) == doctest::Approx(2.2 / 20).epsilon(0.001));
     // Held 2.4 m short of P (his position put back every tick; his goal stays P's centre, so he is never at
     // it) and pinned (so he places nothing): the rest still arrive and halt.
     bool halted = false;
