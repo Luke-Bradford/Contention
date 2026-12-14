@@ -158,7 +158,8 @@ void World::settleCell(CellXY c) {
 
 // Ground (#851, destruction-v2.md 9): all derived from the grid's crater and spill layers.
 std::int32_t World::groundOffsetCm(CellXY c) const {
-    if (!sectionsOn_ || !ownGrid_ || !ownGrid_->inBounds(c.x, c.y)) return 0;
+    if (!sectionsOn_ || !rules_->destructionV2.enabled || !ownGrid_ || !ownGrid_->inBounds(c.x, c.y))
+        return 0;
     const auto x = std::uint32_t(c.x), y = std::uint32_t(c.y);
     std::int32_t cm = 0;
     if (const std::uint8_t k = ownGrid_->craterStateAt(x, y); k > 0 && k < craterCm_.size())

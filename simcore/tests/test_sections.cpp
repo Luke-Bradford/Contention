@@ -1250,7 +1250,7 @@ TEST_CASE(
 TEST_CASE("T-DV2-11: tables without the block have no offsets, no spill and no revision") {
     DataTables off = tables();
     off.combat->destructionV2 = {};
-    Scene s = scene({.data = &off, .damage = {120}});
+    Scene s = scene({.damage = {120}, .data = &off});
     World& w = *s.w;
     impact(s, "howitzer_155", {41, 41});
     REQUIRE(w.grid()->craterStateAt(20, 20) == 2);
@@ -1282,6 +1282,14 @@ TEST_CASE(
         CHECK(loaded->groundOffsetCm(c) == w.groundOffsetCm(c));
         CHECK(groundCosts(*loaded, c) == groundCosts(w, c));
     }
+    // Every cell of the grid: offset, spill and the three costs match the original (the spill's costs are
+    // rebuilt on load, before the cell table settles the craters).
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x) {
+            CHECK(loaded->groundOffsetCm({x, y}) == w.groundOffsetCm({x, y}));
+            CHECK(loaded->spillAt({x, y}) == w.spillAt({x, y}));
+            CHECK(groundCosts(*loaded, {x, y}) == groundCosts(w, {x, y}));
+        }
     // The loaded World and the original step on alike (a spill the load rebuilt makes the same costs).
     for (int k = 0; k < 5; ++k) {
         loaded->step();
@@ -1295,6 +1303,23 @@ TEST_CASE(
     CHECK(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
     WorldTestAccess::setGroundRevision(w, w.tick() + 1);
     CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+}
+
+TEST_CASE("T-DV2-12: a ruin's spill with a crater under it loads to the same costs and offsets") {
+    Scene s = scene({.damage = {120}});
+    World& w = *s.w;
+    const CellXY d = w.buildingInfo(0).doors.front();
+    WorldTestAccess::addCellPoints(w, d, DestructionClass::Ground, 40);
+    w.step();
+    REQUIRE(w.groundOffsetCm(d) == -100 + 40);
+    std::optional<World> loaded = World::loadSnapshot(w.saveSnapshot(), s.rig->config);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+    CHECK(spillCells(*loaded).size() == 32);
+    CHECK(loaded->groundOffsetCm(d) == -60);
+    CHECK(groundCosts(*loaded, d) == groundCosts(w, d));
+    for (const CellXY c : w.buildingInfo(0).doors)
+        CHECK(groundCosts(*loaded, c) == groundCosts(w, c));
 }
 
 TEST_CASE("T-DV2-13: craters, a ruin's spill and a replay: the same World twice, and by replay") {

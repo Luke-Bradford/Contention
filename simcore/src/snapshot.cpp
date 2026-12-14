@@ -1123,6 +1123,9 @@ bool World::readSnapshot(SnapshotReader& in) {
         }
         // Ground (#851, version 25): groundRevision rises at most once per tick, so it cannot exceed the
         // saved tick. The rubble spill is derived from the states and fallen halves loaded above.
+        // `this` is a World just built from the same config, so its grid holds no spill yet (the saved
+        // building states and fallen halves above are what applySpill reads); the crater layers come with the
+        // cell table below, each cell settled once more then.
         groundRev_ = in.u32();
         if (!in.require(groundRev_ <= tick_)) return false;
         for (std::uint32_t b = 0; b < sections_.size(); ++b)
