@@ -178,6 +178,9 @@ private:
 	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
 	void SyncSections();
 	void RebuildSections(uint32 Building, const simcore::World& Sim);
+	bool KeepPiece(uint32 Building, uint64 Key, uint32 Sig); // a piece already drawn with this state and u: kept (and marked kept in a rebuild)
+	TMap<uint32, TMap<uint64, uint32>> SectionSigs; // building -> piece key -> what it was drawn as (state << 8 | u)
+	TSet<uint64>* RebuildKeep = nullptr;           // the pieces a whole read is keeping or drawing (null outside one)
 	bool FillSectionDraw(uint32 Building, const ContentionSections::FSectionRec& R, const simcore::World& Sim, ContentionSections::FSectionDraw& D) const;
 	bool FillRoofDraw(uint32 Building, const ContentionSections::FRoofRec& R, ContentionSections::FRoofDraw& D) const;
 	ContentionSections::FLedger SectionLedger;

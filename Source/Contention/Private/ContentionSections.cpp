@@ -125,19 +125,27 @@ bool ReadBuilding(const simcore::World& World, uint32 B, FBuildingSections& Out)
 	return true;
 }
 
+bool KeyFits(const simcore::CombatEvent& E)
+{
+	// SectionKey packs the building and cell into 16 bits each and the storey into 15: an event past that would share a key with another
+	// piece, so it is refused (the sim's own caps are far below: a map has tens of buildings and cells under 4,096 a side).
+	return E.building < 0x10000u && E.cell.x >= 0 && E.cell.x < 0x10000 && E.cell.y >= 0 && E.cell.y < 0x10000 && E.storey >= 0 && E.storey < 0x8000;
+}
+
 bool FLedger::Accept(const simcore::CombatEvent& E)
 {
 	using simcore::CombatEventType;
-	if (E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3)
-	{
-		StaleBuildings.Add(E.building); // the half that fell, or a ruin: which sections are fallen is the sim's to say (sectionFallen)
-		return true;
-	}
-	if (!IsSectionEvent(E.type))
+	const bool bDown = E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3;
+	if (!bDown && !IsSectionEvent(E.type))
 	{
 		return false;
 	}
-	const uint64 Id = (static_cast<uint64>(E.tick) << 32) | E.seq;
+	if (!KeyFits(E))
+	{
+		return false;
+	}
+	// The dedupe runs first, before any state is touched, for every event kind (a replayed BuildingDamaged must not queue a second rebuild).
+	const TTuple<uint64, uint32> Id(static_cast<uint64>(E.tick), E.seq);
 	if (Seen.Contains(Id))
 	{
 		++Duplicates;
@@ -149,11 +157,17 @@ bool FLedger::Accept(const simcore::CombatEvent& E)
 	{
 		for (auto It = Seen.CreateIterator(); It; ++It)
 		{
-			if ((*It >> 32) + PruneTicks < static_cast<uint64>(NewestTick))
+			if (It->Get<0>() + PruneTicks < static_cast<uint64>(NewestTick))
 			{
 				It.RemoveCurrent();
 			}
 		}
+	}
+	if (bDown)
+	{
+		StaleBuildings.Add(E.building); // the half that fell, or a ruin: which sections are fallen is the sim's to say (sectionFallen)
+		++Accepted;
+		return true;
 	}
 	++Accepted;
 	switch (E.type)
@@ -316,10 +330,7 @@ FString DebugPoints(const simcore::World& World, uint32 B)
 	}
 	return FString::Printf(TEXT("WP %d (%dh %db) RP %d (%d) FP %s"), Wp, Holed, Breached, Rp, Roofs, *Fp);
 }
-} // namespace ContentionSections
 
-namespace ContentionSections
-{
 bool FLedger::HasPending(uint32 Building) const
 {
 	for (const TPair<uint64, FDirty>& P : Pending)
@@ -331,10 +342,7 @@ bool FLedger::HasPending(uint32 Building) const
 	}
 	return false;
 }
-} // namespace ContentionSections
 
-namespace ContentionSections
-{
 void ApplyDirty(FBuildingSections& Into, const FLedger::FDirty& Piece)
 {
 	if (Piece.bRoof)

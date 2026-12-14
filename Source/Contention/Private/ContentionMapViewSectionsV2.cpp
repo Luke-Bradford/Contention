@@ -91,6 +91,7 @@ void AContentionMapView::ClearBuilding(uint32 Building)
 		}
 		Parts->Reset();
 	}
+	SectionSigs.Remove(Building);
 }
 
 namespace
@@ -117,8 +118,14 @@ void ClearPiece(TMap<uint32, TMap<uint64, TArray<TWeakObjectPtr<UActorComponent>
 void AContentionMapView::DrawSection(const FSectionDraw& Draw)
 {
 	const uint64 Key = PieceKey(Draw.Face, Draw.Bay, Draw.Storey);
-	ClearPiece(SectionPieces, Draw.Building, Key);
 	const FOpening O = OpeningFor(Draw.State, Draw.Storey, Draw.U);
+	const uint32 Sig = (static_cast<uint32>(Draw.State) << 8) | Draw.U;
+	if (O.bDrawn && KeepPiece(Draw.Building, Key, Sig))
+	{
+		return; // already drawn exactly so (a whole read after the events that made it)
+	}
+	ClearPiece(SectionPieces, Draw.Building, Key);
+	SectionSigs.FindOrAdd(Draw.Building).Remove(Key);
 	if (!O.bDrawn || !BuildingDraws.IsValidIndex(static_cast<int32>(Draw.Building)))
 	{
 		return; // intact: nothing to add; fallen: hidden (the whole ruin or the half that fell is the building mesh's)
@@ -129,21 +136,54 @@ void AContentionMapView::DrawSection(const FSectionDraw& Draw)
 	const float ZCm = (B.Spec.BaseM + F.BaseHeightM + O.UpM) * CmPerMetre + ContentionMapMesh::GroundLiftCm;
 	const float YawDeg = -FMath::RadiansToDegrees(FMath::Atan2(F.TangentM.Y, F.TangentM.X)); // sim y flips into world -Y
 	AddSectionBox(Draw.Building, Key, ContentionCoords::ToWorld(At, ZCm), YawDeg, FVector(O.WidthM, BoxThicknessM, O.HeightM));
+	SectionSigs.FindOrAdd(Draw.Building).Add(Key, Sig);
+	if (RebuildKeep)
+	{
+		RebuildKeep->Add(Key);
+	}
+}
+
+bool AContentionMapView::KeepPiece(uint32 Building, uint64 Key, uint32 Sig)
+{
+	// A piece drawn with the same state and u is kept (a rebuild after the events that drew it changes nothing on screen).
+	const TMap<uint64, uint32>* Sigs = SectionSigs.Find(Building);
+	const uint32* Old = Sigs ? Sigs->Find(Key) : nullptr;
+	const TMap<uint64, TArray<TWeakObjectPtr<UActorComponent>>>* Parts = SectionPieces.Find(Building);
+	if (!Old || *Old != Sig || !Parts || !Parts->Contains(Key))
+	{
+		return false;
+	}
+	if (RebuildKeep)
+	{
+		RebuildKeep->Add(Key);
+	}
+	return true;
 }
 
 void AContentionMapView::DrawRoofCell(const FRoofDraw& Draw)
 {
 	const uint64 Key = RoofPieceKey(Draw.CellX, Draw.CellY);
-	ClearPiece(SectionPieces, Draw.Building, Key);
 	const float Side = RoofOpeningM(Draw.State);
+	const uint32 Sig = static_cast<uint32>(Draw.State);
+	if (Side > 0.f && KeepPiece(Draw.Building, Key, Sig))
+	{
+		return;
+	}
+	ClearPiece(SectionPieces, Draw.Building, Key);
+	SectionSigs.FindOrAdd(Draw.Building).Remove(Key);
 	if (Side <= 0.f || !BuildingDraws.IsValidIndex(static_cast<int32>(Draw.Building)))
 	{
 		return;
 	}
 	const FBuildingDraw& B = BuildingDraws[Draw.Building];
 	const FVector2f Centre = Draw.CellMinM + FVector2f(1.f, 1.f);
-	const float ZCm = (B.Spec.BaseM + Draw.TopM) * CmPerMetre + ContentionMapMesh::GroundLiftCm + RoofSlabM * 50.f;
+	const float ZCm = (B.Spec.BaseM + Draw.TopM) * CmPerMetre + ContentionMapMesh::GroundLiftCm + RoofSlabM * CmPerMetre * 0.5f; // half the slab above the roof
 	AddSectionBox(Draw.Building, Key, ContentionCoords::ToWorld(Centre, ZCm), 0.f, FVector(Side, Side, RoofSlabM));
+	SectionSigs.FindOrAdd(Draw.Building).Add(Key, Sig);
+	if (RebuildKeep)
+	{
+		RebuildKeep->Add(Key);
+	}
 }
 
 bool AContentionMapView::BuildingSurfacePoint(uint32 Building, bool bRoof, FVector2f AtM, int32 Storey, FVector& OutWorld) const
@@ -224,18 +264,22 @@ bool AContentionMapView::FillRoofDraw(uint32 Building, const FRoofRec& R, FRoofD
 
 void AContentionMapView::RebuildSections(uint32 Building, const simcore::World& Sim)
 {
-	ClearBuilding(Building);
 	++SectionRebuilds;
 	FBuildingSections Read;
 	if (!ReadBuilding(Sim, Building, Read))
 	{
+		ClearBuilding(Building);
 		return;
 	}
 	SectionRevisionSeen.Add(Building, Read.Revision);
 	if (Read.BuildingState >= ContentionBuildingMesh::StateRuined)
 	{
+		ClearBuilding(Building);
 		return; // a ruin is the whole ruin mesh: no sections left to open
 	}
+	// A whole read draws what the sim holds and drops what it no longer shows; a piece already drawn as it is read is left alone.
+	TSet<uint64> Keep;
+	RebuildKeep = &Keep;
 	TArray<uint64> Keys;
 	Read.Sections.GetKeys(Keys);
 	Keys.Sort();
@@ -256,6 +300,23 @@ void AContentionMapView::RebuildSections(uint32 Building, const simcore::World& 
 		if (FillRoofDraw(Building, Read.Roofs[K], D))
 		{
 			DrawRoofCell(D);
+		}
+	}
+	RebuildKeep = nullptr;
+	if (TMap<uint64, TArray<TWeakObjectPtr<UActorComponent>>>* Parts = SectionPieces.Find(Building))
+	{
+		TArray<uint64> Drawn;
+		Parts->GetKeys(Drawn);
+		for (const uint64 K : Drawn)
+		{
+			if (!Keep.Contains(K))
+			{
+				ClearPiece(SectionPieces, Building, K);
+				if (TMap<uint64, uint32>* Sigs = SectionSigs.Find(Building))
+				{
+					Sigs->Remove(K);
+				}
+			}
 		}
 	}
 }
@@ -299,7 +360,6 @@ void AContentionMapView::SyncSections()
 		}
 	}
 	// The pieces that changed this frame, each once (the ledger coalesced them); a rebuilt building's pieces are not here.
-	TSet<uint32> Touched;
 	for (const FLedger::FDirty& P : Frame.Pieces)
 	{
 		if (P.Building >= Count)
@@ -322,12 +382,9 @@ void AContentionMapView::SyncSections()
 				DrawSection(D);
 			}
 		}
-		Touched.Add(P.Building);
 	}
-	for (const uint32 B : Touched)
-	{
-		SectionRevisionSeen.Add(B, Sim->buildingRevision(B)); // what the events said is now drawn; a revision past this is a stale read
-	}
+	// The revision is not advanced here: the next frame reads each of these buildings whole (nothing waits for it any more), and a piece
+	// already drawn as the read says is kept, so a missed or reordered event is repaired by the sim's own answer, not lost.
 }
 
 void AContentionMapView::DemoSections(uint32 Building)

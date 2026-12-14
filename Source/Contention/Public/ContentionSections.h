@@ -84,8 +84,9 @@ public:
 		TArray<uint32> Rebuild;     // buildings to rebuild whole from ReadBuilding (a floor or a state change, or a stale revision)
 	};
 
-	// False when the event was already seen (same tick and seq) or is not a destruction v2 event (BuildingDamaged at state 3 or more is
-	// taken without a dedupe key: it only asks for a whole read, which is idempotent). The state of a piece only rises.
+	// False when the event was already seen (same tick and seq), is not a destruction v2 event (or BuildingDamaged below state 3), or does
+	// not fit the key (building or cell past 16 bits). BuildingDamaged at state 3 or more is deduped like the rest and only asks for a whole
+	// read; the dedupe runs before anything else changes. The state of a piece only rises.
 	bool Accept(const simcore::CombatEvent& E);
 	// The coalesced changes since the last call; clears them. A building in Rebuild is not in Pieces (its rebuild covers them).
 	FFrame TakeDirty();
@@ -100,7 +101,7 @@ public:
 	int32 DuplicateCount() const { return Duplicates; }
 
 private:
-	TSet<uint64> Seen; // tick << 32 | seq, pruned to the last PruneTicks ticks
+	TSet<TTuple<uint64, uint32>> Seen; // (tick, seq), pruned to the last PruneTicks ticks
 	simcore::Tick NewestTick = 0;
 	TMap<uint64, FDirty> Pending;
 	TSet<uint32> StaleBuildings;
@@ -163,10 +164,7 @@ FString RoofIdString(const FString& BuildingId, int32 CellX, int32 CellY);      
 // Debug line per building, e.g. "WP 48 (2h 1b) RP 8 (1) FP 12,0": the sum of every section's points (how many are holed, breached), the sum of
 // roof-cell points (how many cells have any), and the points of each storey.
 FString DebugPoints(const simcore::World& World, uint32 B);
-} // namespace ContentionSections
 
-namespace ContentionSections
-{
 // Applies one coalesced piece to a building's model (what a presenter that keeps no state of its own would hold). States only rise.
 void ApplyDirty(FBuildingSections& Into, const FLedger::FDirty& Piece);
 } // namespace ContentionSections

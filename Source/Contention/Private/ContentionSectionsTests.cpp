@@ -68,6 +68,25 @@ bool FContentionSectionsDedupeTest::RunTest(const FString&)
 	TestEqual(TEXT("the replay added no piece: three sections"), Frame.Pieces.Num(), 3);
 	TestFalse(TEXT("after a reset the same id is new again (a new battle)"), (Ledger.Reset(), !Ledger.Accept(A)));
 
+	// BuildingDamaged at state 3 asks for a whole read, and a replay of it asks for nothing (the dedupe runs before any state changes).
+	CombatEvent Down;
+	Down.type = CombatEventType::BuildingDamaged;
+	Down.building = 2;
+	Down.buildingState = 3;
+	Down.tick = 300;
+	Down.seq = 9;
+	TestTrue(TEXT("a collapse is accepted once"), Ledger.Accept(Down));
+	TestFalse(TEXT("and its replay is not"), Ledger.Accept(Down));
+	const FLedger::FFrame DownFrame = Ledger.TakeDirty();
+	TestTrue(TEXT("one rebuild of that building, not two"), DownFrame.Rebuild.Num() == 1 && DownFrame.Rebuild[0] == 2);
+	Down.buildingState = 2;
+	Down.seq = 10;
+	TestFalse(TEXT("a state below 3 is not a section event"), Ledger.Accept(Down));
+	// A piece whose building or cell does not fit the packed key is refused, not shared with another piece.
+	TestFalse(TEXT("a building past 16 bits is refused"), Ledger.Accept(Section(0x10000, 50, 50, 0, 1, 7, 400, 0)));
+	TestFalse(TEXT("a cell past 16 bits is refused"), Ledger.Accept(Section(0, 0x10000, 50, 0, 1, 7, 400, 1)));
+	TestFalse(TEXT("a negative storey is refused"), Ledger.Accept(Section(0, 50, 50, -1, 1, 7, 400, 2)));
+
 	CombatEvent Shot;
 	Shot.type = CombatEventType::Impact;
 	Shot.tick = 5;
@@ -396,7 +415,7 @@ bool FContentionSectionsLiveTest::RunTest(const FString&)
 	int32 Fresh = 0;
 	for (const CombatEvent& E : All)
 	{
-		Fresh += Ledger.Accept(E) && E.type != CombatEventType::BuildingDamaged;
+		Fresh += Ledger.Accept(E);
 	}
 	TestEqual(TEXT("a replay of the run's events is all duplicates"), Fresh, 0);
 	return true;
