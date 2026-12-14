@@ -60,8 +60,16 @@ struct FSoldierAnimInput
 	bool bHit = false;          // hit and alive, or a near miss (gained suppression), within the last HitHoldSeconds
 	ESoldierAnim Was = ESoldierAnim::Count; // the clip playing now (Count: none yet)
 	bool bWasDone = false;      // that clip does not loop and has reached its end
+	// Drills (drills.md 10 animation cues, #840), all sim state (CLAUDE.md rule 3):
+	bool bReacting = false; // his squad is on the ground after a contact (World::squadReacting)
+	bool bWounded = false;  // a casualty wounded, not killed (World::soldierWounded): lies, crawls, no ragdoll
+	bool bHauled = false;   // wounded and being pulled by a dragger: he lies still while the body slides
+	bool bHauling = false;  // alive and pulling a wounded man (World::soldierDragging, with the man in tow)
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
+// A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above
+// this instead. Nothing else moves a casualty, so there is no noise to filter.
+inline constexpr float WoundedMovingMps = 0.05f;
 // Faster than this runs (#824, formations.md 13.5): a normal move (2.2 m/s) and a follower catching up (2.75) walk, the fast
 // pace (3.3) runs.
 inline constexpr float RunMps = 3.0f;
@@ -69,14 +77,26 @@ inline constexpr float TurnInPlaceDegPerSec = 45.f; // a standing man turning fa
 // How fast he is drawn turning, from his yaw last frame and now (degrees per second, positive to his right). A change
 // larger than MaxDegPerSec allows in that time is a yaw set outright (leaving a ramp, a window), not a turn: 0.
 CONTENTION_API float SoldierTurnDegPerSec(float YawBefore, float YawNow, float DeltaSeconds, float MaxDegPerSec);
+// The drag (drills.md 6, 10, #840): the sim puts a hauled wounded man on his dragger's own position every tick, so he is
+// drawn this far behind him, against the way they move, and stays that far off where the drag ends.
+inline constexpr float HaulBehindMetres = 0.9f;
+// The two count as hauling (not the dragger still walking to him) while the sim has them this close (metres).
+inline constexpr float HaulTogetherMetres = 0.05f;
+CONTENTION_API bool IsHauling(FVector2f Dragger, FVector2f Wounded);
+// Where a hauled man is drawn from his sim position: HaulBehindMetres back along Step (their move this tick); Previous when
+// they did not move (so he stays put where the drag ends).
+CONTENTION_API FVector2f HaulOffset(FVector2f Step, FVector2f Previous);
 // A man getting out of a carrier walks from the hull centre to the ramp point over this long (transport.md 13).
 inline constexpr float RampExitSeconds = 1.2f;
 inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a moment, then kneels
 inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
 inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch at most once in this long after one
-// The clip for that state: a dive under way plays to its end; moving to cover while suppressed or pinned -> run (the
-// scramble, #824); pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run
+// The clip for that state: a dive under way plays to its end; wounded -> prone (crawl while he moves on his own, still
+// while hauled), falling there first (Dive) from a standing clip; hauling and moving -> crouch-walk (the drag's stand-in
+// until the pair clip, #826); moving to cover while suppressed, pinned or reacting -> run (the scramble, #824); reacting
+// to a contact -> prone, diving there first from a standing clip (drills.md 10);
+// pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run
 // on a fast pace, crouch-walk on a careful one or suppressed, else walk or run by speed; still -> stand (stepping round
 // while he turns), then kneel (at once when suppressed); firing and hits use the stance's own fire / hit clip (a moving
 // man keeps walking).

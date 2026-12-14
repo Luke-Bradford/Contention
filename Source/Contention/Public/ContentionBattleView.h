@@ -201,6 +201,9 @@ private:
 		FVector2f CrewAt = FVector2f::ZeroVector;
 		float CrewYaw = 0.f;
 		FVector2f CrewDrawn = FVector2f::ZeroVector; // where he is drawn while CrewWeight > 0 (DrawnSimAt)
+		// The drag (drills.md 10, #840): a wounded man is drawn this far (sim metres) from where the sim has him, behind his
+		// dragger, from the first hauled step on (ContentionUnitArt::HaulOffset). Presentation only.
+		FVector2f HaulOffset = FVector2f::ZeroVector;
 	};
 	// A mortar team's tube (#812, ContentionMortar): baseplate, tube and bipod from engine shapes, on the ground while the
 	// team is deployed, on the gunner's back while it is carried.

@@ -42,6 +42,9 @@ public:
 	// Arm smoke (combat.md 6.8, #197): then a left click on ground throws it (a grenade, a vehicle's salvo, or a mortar's
 	// smoke mission); required. Esc disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> SmokeKeys;
+	// Toggle smoke on the move (drills.md 5 and 10 H-7, #840): every selected squad's screenMoves option goes on, or off
+	// when all of them have it on already (the SCREEN button); required.
+	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> ScreenKeys;
 	// Arm a fire mission (indirect-fire.md 9, #188): then a left click on ground sends FireMission to each selected
 	// indirect squad; required. Esc or a right click disarms.
 	UPROPERTY(Config, EditAnywhere, Category = "Keys") TArray<FKey> FireMissionKeys;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentionDrillHud.h"
 #include "ContentionHudModel.h"
 #include "ContentionSelection.h"
 #include "GameFramework/HUD.h"
@@ -70,15 +71,21 @@ public:
 
 private:
 	// A ground ring around Where (world, cm), seen in perspective: RadiusPixels wide on screen, at least MinRadiusCm.
-	void DrawGroundRing(const FVector& Where, float RadiusPixels, float MinRadiusCm, const FLinearColor& Colour);
+	void DrawGroundRing(const FVector& Where, float RadiusPixels, float MinRadiusCm, const FLinearColor& Colour,
+		float Thickness = 2.f);
 	// Line between two world points; skipped if either is behind the camera. Dashed: DashPixels on, GapPixels off.
 	void DrawWorldLine(const FVector& A, const FVector& B, const FLinearColor& Colour, float DashPixels = 0.f,
-		float GapPixels = 0.f);
+		float GapPixels = 0.f, float Thickness = 2.f);
 	// The same between two screen points. Dashed: DashPixels on, GapPixels off.
 	void DrawScreenLine(FVector2D From, FVector2D To, const FLinearColor& Colour, float Thickness, float DashPixels = 0.f,
 		float GapPixels = 0.f);
 	float CmPerPixelAt(const FVector& Where) const;
 	void DrawSelection();
+	// Whose man is this (drills.md 10 H-1, #840): a 1 px ground ring under every living member of each selected squad
+	// (selection green) and of the hovered own squad (white), and a 1 px line from a straggler's ring (more than 25 m
+	// from his leader) to the squad icon's anchor.
+	void DrawMemberRings(const class AContentionPlayerController& PC, const class AContentionBattleView& View,
+		const UContentionSimSubsystem& Sim);
 	void DrawMoveLines(const class AContentionPlayerController& PC, const simcore::World& World);
 	void DrawDragBox();
 	// Breaching (engineers.md 13, #450): the facade cell a click would aim at while a Breach is armed, the cell each
@@ -143,6 +150,19 @@ private:
 	void DrawVehicleMarks(const ContentionHud::FVehicleMarks& Marks, FVector2D BottomCentre);
 	void DrawCoverPip(ContentionHud::ECoverPip Pip, FVector2D LeftCentre);
 	void DrawCoverDots(const class AContentionBattleView& View, const TArray<FSquadView>& Squads);
+	// Drills on the ground (drills.md 10 H-5, H-6, H-8, #840), under the icons: a small red cross at the feet of each wounded
+	// man (own, and enemy ones the player is shown; not at the strategic zoom) and a 1 px white line between a dragger and
+	// the man he drags.
+	void DrawDrillGround(const UContentionSimSubsystem& Sim);
+	// Where the contact is (drills.md 10 H-3, #840), over the icons: for each own squad within ContactShowSeconds of its
+	// last ContactReact, a red ring on the spotted enemy near the contact point and a line to it from the squad's icon,
+	// else a red bearing wedge with "?" around the icon. Never the unseen point itself (hud.md 8.1).
+	void DrawContactMarks(const UContentionSimSubsystem& Sim, const TArray<FSquadView>& Squads);
+	// The SCREEN option's cloud glyph left of an own icon (drills.md 10 H-7), centred on RightCentre's left; flashing after
+	// a drill throw.
+	void DrawScreenGlyph(FVector2D RightCentre, bool bFlash);
+	// The icon rect drawn this frame for squad Q (own icons, or enemy icons), if any.
+	TOptional<FBox2D> IconRectOf(uint32 Squad, bool bEnemy) const;
 	void DrawBox(const FBox2D& Rect, const FLinearColor& Colour, float Thickness);
 	// Text Px reference pixels tall at (X, Y) = its top left; returns its width in screen pixels.
 	float DrawTextPx(const FString& Text, float X, float Y, float Px, const FLinearColor& Colour);
@@ -199,6 +219,10 @@ private:
 	bool IsContestedFlashOn() const;
 
 	int32 VictoryBattle = 0;     // battle serial the toasts and pulses below belong to
+	// Drills (#840): when each squad's contact mark started showing, and when its SCREEN glyph stops flashing (real time,
+	// by squad). Reset with the toasts on a new battle.
+	ContentionDrillHud::FContactClock ContactClock;
+	TArray<float> ScreenFlashUntil;
 	ContentionHud::FToastFeed Toasts;
 	uint32 SeenTickets[2] = {0, 0};
 	float PulseUntil[2] = {0.f, 0.f}; // real time a side's ticket bar stops pulsing
