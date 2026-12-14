@@ -551,6 +551,15 @@ def blast_weapons(doc: dict) -> set[str]:
     return keys
 
 
+def optional_blast_weapons(doc: dict) -> set[str]:
+    """Weapons that may have a vfx.json (and so audio.json) `blasts` entry but need not: the hand grenade of
+    destruction_v2.grenade.weapon (#850, #900). It is kind he but listed in he.not_yet (its numbers are
+    destruction_v2.grenade), so it is not in blast_weapons(); without a row its blast draws as the fallback."""
+    if "destruction_v2" in doc:
+        return {doc["destruction_v2"]["grenade"]["weapon"]}
+    return set()
+
+
 def breach_errors(doc: dict, weapons: dict[str, dict], units: dict[str, dict]) -> list[str]:
     """Cross-checks on combat_rules.json `breach` and ai.levels.*.breach_max_m (#446, engineers.md §18). The
     block is optional until the data lands (#447 adds it, breach_max_m and their schema): absent, only the
@@ -785,12 +794,14 @@ def destruction_v2_errors(doc: dict, weapons: dict[str, dict], units: dict[str, 
 
 
 def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapons: set[str] | None,
-               smoke_keys: set[str] | None, faction_ids: set[str] | None) -> list[str]:
+               smoke_keys: set[str] | None, faction_ids: set[str] | None,
+               optional_blasts: set[str] = frozenset()) -> list[str]:
     """Cross-checks on a schema-valid data/vfx.json (#245, docs/design/combat-vfx.md; #255). `surface_ids`
     is the terrain classes plus the features.csv ids. `he_weapons` and `smoke_keys` (blast_weapons(): the
     combat_rules.json he.weapons keys and breach.weapon; smoke.sources plus smoke.shells keys) are None when
     combat_rules.json failed its schema, and `faction_ids` when factions.json did: those checks are skipped
-    rather than report every key."""
+    rather than report every key. `optional_blasts` (optional_blast_weapons()) may have a blasts entry.
+    """
     errors: list[str] = []
     w = "vfx.json"
     if "destruction" not in doc:                                                                      # 1 (#611)
@@ -805,8 +816,9 @@ def vfx_errors(doc: dict, weapon_ids: set[str], surface_ids: set[str], he_weapon
     errors += key_set_errors(f"{w}: surfaces", doc["surfaces"], surface_ids,                          # 5
                              "a terrain class or features.csv id")
     if he_weapons is not None:                                                                        # 6
-        errors += key_set_errors(f"{w}: blasts", doc["blasts"], he_weapons,
-                                 "a combat_rules.json he weapon or breach.weapon")
+        present = set(doc["blasts"]) & set(optional_blasts)
+        errors += key_set_errors(f"{w}: blasts", doc["blasts"], he_weapons | present,
+                                 "a combat_rules.json he weapon, breach.weapon or the grenade weapon")
     if smoke_keys is not None:                                                                        # 7
         errors += key_set_errors(f"{w}: smoke", doc["smoke"], smoke_keys,
                                  "a combat_rules.json smoke source or shell")
@@ -1146,7 +1158,8 @@ def main() -> int:
                 set(load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | {r["id"] for r in feature_rows},
                 blast_weapons(rules_doc) if rules_ok else None,
                 set(rules_doc["smoke"]["sources"]) | set(rules_doc["smoke"]["shells"]) if rules_ok else None,
-                faction_ids if factions_ok else None))
+                faction_ids if factions_ok else None,
+                optional_blast_weapons(rules_doc) if rules_ok else set()))
 
     # Combat audio (#321, #352): presentation only, like vfx.json. Keys follow vfx.json, every set named must
     # exist and fit its use, and every source file names a real set and licence. A check against a file that

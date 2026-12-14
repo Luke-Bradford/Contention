@@ -599,12 +599,14 @@ class Vfx(unittest.TestCase):
         self.assertEqual(errors, [])
         self.surfaces = set(validate.load_schema("terrain.schema.json")["properties"]["class"]["enum"]) | features
         self.he = validate.blast_weapons(rules)  # he.weapons keys, plus breach.weapon once #447 adds it (#446)
+        self.optional = validate.optional_blast_weapons(rules)  # the hand grenade (#850, #900)
         self.smoke = set(rules["smoke"]["sources"]) | set(rules["smoke"]["shells"])
         self.factions = {f["id"] for f in factions["factions"]}
 
     def check(self, he=True, smoke=True, factions=True):
         return validate.vfx_errors(self.doc, self.weapons, self.surfaces, self.he if he else None,
-                                   self.smoke if smoke else None, self.factions if factions else None)
+                                   self.smoke if smoke else None, self.factions if factions else None,
+                                   self.optional)
 
     def test_repository_vfx_is_clean_and_schema_valid(self):
         from jsonschema import Draft202012Validator
@@ -652,9 +654,27 @@ class Vfx(unittest.TestCase):
         del self.doc["blasts"]["mortar_81"]
         self.doc["blasts"]["hmg_127"] = self.doc["blasts"]["mortar_120"]
         self.assertEqual(self.check(), [
-            "vfx.json: blasts has no entry for a combat_rules.json he weapon or breach.weapon 'mortar_81'",
-            "vfx.json: blasts: 'hmg_127' is not a combat_rules.json he weapon or breach.weapon"])
+            "vfx.json: blasts has no entry for a combat_rules.json he weapon, breach.weapon or the grenade weapon "
+            "'mortar_81'",
+            "vfx.json: blasts: 'hmg_127' is not a combat_rules.json he weapon, breach.weapon or the grenade weapon"])
         self.assertEqual(self.check(he=False), [])
+
+    def test_grenade_blast_is_optional(self):                              # 6 (#900)
+        self.assertEqual(self.optional, {"frag_grenade"})
+        self.doc["blasts"].pop("frag_grenade", None)
+        self.assertEqual(self.check(), [])  # absent: the blast draws as the fallback
+        self.doc["blasts"]["frag_grenade"] = self.doc["blasts"]["mortar_81"]
+        self.assertEqual(self.check(), [])  # present: allowed
+        self.optional = set()               # a combat_rules.json without destruction_v2: the row is an extra key
+        self.assertEqual(self.check(), [
+            "vfx.json: blasts: 'frag_grenade' is not a combat_rules.json he weapon, breach.weapon or the grenade "
+            "weapon"])
+
+    def test_optional_blast_weapons_needs_destruction_v2(self):            # 6 (#900)
+        rules = json.loads((validate.DATA / "combat_rules.json").read_text(encoding="utf-8"))
+        self.assertEqual(validate.optional_blast_weapons(rules), {rules["destruction_v2"]["grenade"]["weapon"]})
+        del rules["destruction_v2"]
+        self.assertEqual(validate.optional_blast_weapons(rules), set())
 
     def test_smoke_missing_and_extra(self):
         del self.doc["smoke"]["discharger"]
@@ -2411,7 +2431,8 @@ class Breach(unittest.TestCase):
         with mock.patch.object(validate, "load_schema", uncached_schema):
             code, lines = run_main_on_copy(lambda d: self.edit_copy(d, vfx=drop, audio=drop))
         self.assertEqual((code, lines[1:]), (1, [
-            "  - vfx.json: blasts has no entry for a combat_rules.json he weapon or breach.weapon 'breach_charge'"]))
+            "  - vfx.json: blasts has no entry for a combat_rules.json he weapon, breach.weapon or the grenade weapon '"
+            "breach_charge'"]))
 
     def test_audio_blasts_need_the_breach_weapon(self):                    # 6, audio.json
         def drop(doc):
