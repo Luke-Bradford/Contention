@@ -1,0 +1,46 @@
+// Wrist-space coordinates from both hands. The two half-precision ranges
+// sit clear of the wet cloth and collar. No additional texture fetches.
+[branch] if (Wash.g<.15) {
+    float2 mm=float2((Layout.x-.625)*840.,(.875-Layout.y)*1200.);
+    float a=mm.x,b=mm.y+70.;
+    float dorsal=smoothstep(.047,.115,.16-Wash.g);
+    float crossLine=b-.19*a+.0048*a*a;
+    float thumbEdge=a-26.-.65*(b-54.)+.009*(b-54.)*(b-54.);
+    float padDist=length((mm-float2(-5.,-17.))*float2(.021,.026));
+    float pad=(1.-smoothstep(.87,1.01,padDist))*(1.-smoothstep(-2.,3.,thumbEdge));
+    float roll=1.-smoothstep(5.,10.,abs(crossLine-103.));
+    float tips=smoothstep(123.,135.,b-.22*a+.009*a*a);
+    float thumb=smoothstep(-3.,4.,thumbEdge)*smoothstep(23.,47.,a);
+    float wrist=1.-smoothstep(1.,9.,b);
+    float leather=saturate(max(max(tips,thumb),max(wrist,lerp(.68+.31*pad,.68*roll,dorsal))));
+    float nap=cloth.grain(p.yxz*1.9+CutInfo.x);
+    float speck=cloth.grain(p*6.3-CutInfo.x);
+    float worn=saturate(.41*CutInfo.z+.31*nap+.19*speck+.23*tips+.11*roll);
+    float3 skinDye=lerp(float3(.058,.043,.028),float3(.245,.173,.105),worn);
+    float3 knit=lerp(Ink0,Ink2,.15+.33*CutInfo.y);
+    float3 hide=lerp(skinDye,Ink1,.32);
+    float3 fabricTint=lerp(knit,hide,leather);
+    float palmEdge=min(43.*abs(padDist-.87),abs(thumbEdge+2.));
+    float backEdge=min(abs(abs(crossLine-103.)-9.),abs(a+.19*b+24.));
+    float2 welt=min(abs(b-7.),float2(palmEdge,backEdge));
+    float2 clarity=float2(1.-smoothstep(.16,.48,dorsal),smoothstep(.52,.84,dorsal));
+    float piping=dot(1.-smoothstep(.45,2.2,welt),clarity);
+    float thread=dot(1.-smoothstep(.3,1.1,abs(welt-2.6)),clarity)*smoothstep(.16,.41,frac((a+b)*.177));
+    float creases=1.-smoothstep(.7,2.9,min(abs(crossLine-122.),abs(crossLine-145.)));
+    float grainValue=(.55*speck+.45*nap)-.5;
+    float relief=nearFade*(.41*piping+.24*creases+.26*roll*(1.-dorsal));
+    base=fabricTint*(1.03+.6*grainValue)*(1.-relief)*(.82+.41*Wash.r);
+    base=lerp(base,Ink2*1.43,nearFade*thread*.38);
+    FinishORM=float3(saturate(2.17*Wash.r)*(1.-.38*relief),lerp(.88,.59,leather)+.11*grainValue,0.);
+    Warp=normalize(float3(Tooth.xy*.45+nearFade*.15*float2(speck-nap,nap-.5),1.));
+} else if (Wash.g<.415 && cover>.5) {
+    float rimDist=1.-abs(2.*(Wash.g-.24)/.16-1.);
+    float edgeLine=1.-smoothstep(.08,.3,rimDist);
+    float hem=1.-smoothstep(.017,.106,abs(rimDist-.33));
+    float rip=sin(p.x*13.5+p.y*15.7+seed);
+    float3 woven=lerp(Ink3,Ink0,.28+.41*CutInfo.y+.21*CutInfo.z);
+    base=lerp(woven,Ink2,.09*fine)*(.83+.23*seed+.29*(detail-.5)+nearFade*.05*rip);
+    base*=1.-.46*edgeLine;
+    base=lerp(base,Ink2,nearFade*hem*(.27+.16*rip));
+    FinishORM=float3(.92-.35*edgeLine,.87+.06*detail,0.);
+}

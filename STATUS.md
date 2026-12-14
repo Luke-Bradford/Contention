@@ -9,12 +9,29 @@ only `M5 Slice` issues; `Post-slice` waits for the PO's playtest note in `docs/p
 "Lanes" rule 4). Art follows ADR-0012: self-built, depth before breadth, and the PO accepts visual work.
 
 ## Now
+
+**Model gallery (14 December 2026).** Open `Saved/Art/index.html` locally.
+The [showcase](tools/art/court/PROOF.md) has 76 current renders. Browse
+[52 vehicles](tools/art/court/MOTORPOOL.md) from six factions, 14 [infantry
+and crew views](tools/art/court/DEPOT.md) from ADC and EDP and ten locations.
+The published folder excludes old versions, concepts and comparison shots.
+The [Brodek Vale trial](tools/art/court/BRODEK_VALE.md) includes the stone
+church, a paved churchyard walk and a revised road. The gallery passed
+desktop and mobile checks. Visual acceptance, damage states and game
+integration remain open. See the [production backlog](tools/art/court/PRODUCTION.md)
+and the [ground handoff](tools/art/court/BRODEK_DEMO.md) for #883.
+
+**Work split.** [Claude and Codex handoff](docs/art/claude-brief.md) records agreement. Codex owns art.
+Claude verified both window channels in #758 and merged per-state model selection in #760
+(PR #773). The separate Court R2 test still needs the corrected `/Game/Bench/Court/Proof`
+materials and a repeat profile. Engine work stays in its own worktree.
+
 | Track | Running | Next | Blocked / waiting |
 |---|---|---|---|
 | sim | (idle: #698 village density data merged, PR #704) | sim follow-up from #706 | #564 vehicles avoiding each other, #571 flank-draw rule, #629 breach UI cells (Post-slice) |
 | unreal | #748 town-edge light by grey cards and ratios, sheet colour gains removed | footprints and forms of the four foreground houses measured from the target; then ground and yard dressing of that block; then the houses rebuilt at gain 1.0 | #209 (needs #234); #686 dress the plots (Post-slice) |
 | design | #706 construction record per building part, shared by sim damage and art | | #570 broken-squad docs as built (Post-slice); `hud.md` strategic-symbols section |
-| art | (no separate art lane: sheet-method houses run in the unreal lane, tools in `tools/art/sheet_house/`) | | PR #509 (old paths, needs rebase) |
+| art | Codex, Court 12 street proof (#757, local) | Luke reviews `Saved/Art/index.html` | PR #509 (old paths, needs rebase) |
 | lead | #749 this update; #750 `Content/` in the nightly backup | prune STATUS history into `docs/log/`; sort `D:\Contention\work`; photoreal-art skill: sheet method and the order ruling | review-gate flake; #470: no merge queue |
 
 Merged 2026-12-09 (lanes): #513 (#95), #515 (#212), #516/#521/#524 (#462 material, #507 exposure: 59 stacked post-process volumes, #485), #522 (#96), #523 (#506 slice roster), #526 (#518), #527 (#496), #528 (#512), #531 (#517), #532 (#97), #536 (#530 mortars vs MBT roofs), #537 (#519), #538 (#462 ground), #540 (#98), #544 (#462 grass, road water), #546 (#545), #552 (#161), #553 (#151 vehicle damage shown), #554 (#541 barriers, yard wall, fences), #555 (#539 docs), #559 (#550 `play.ps1 -Street`), #560 (#547, #162), #561 (#548), #565 (Part of #557 ground), #567 (#566 lead), #568 (#563 vehicle docs), #569 (#121 broken squads, rule B), #572 (#539: slice ADC 50.5% on 1,800 seeds, inside the band, no lever), #575 (#388 missiles), #577 (#425 sight ring eye), #578 (#450 breach order UI).

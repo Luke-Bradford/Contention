@@ -1,0 +1,6 @@
+// The seated driver shares the interior material. Keep colour local as the body moves.
+if(Treatment.x>=7.99){
+    float3 dye=float3(Chart.xy,Treatment.x-8.);
+    float weave=sin((p.x+p.y)*702.)*sin((p.z-p.x)*805.);
+    return dye*(1.+.046*weave*detail);
+}

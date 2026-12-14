@@ -1,0 +1,3 @@
+// Private role diagnostic only. Use a brighter patch for the split pack cell.
+float packArea = (Layout.x > .6875 && Layout.x < .75 && Layout.y >= .25 && Layout.y < .5) ? 1. : 0.;
+return Mark.rgb * (0.085 + .57 * packArea) + .005 * Cloth.rgb;

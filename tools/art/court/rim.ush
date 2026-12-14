@@ -1,0 +1,59 @@
+// The fleet material and animation graph also serve the stationary body.
+// UV2.r marks wheel corners. UV4 is reserved here for finish and occlusion.
+if(Spin.r<.01) return Body.rgb;
+float3 p=LocalCm*.01;
+float3 q=p+float3(Soil.r,Soil.g,0.);
+float detail=1.-smoothstep(.003,.033,length(fwidth(p)));
+float field=cloth.grain(q*5.7);
+float broken=cloth.grain(q*22.1+field*1.13);
+float grit=lerp(.5,cloth.grain(q*149.1),detail);
+float dust=saturate(.34+.61*Soil.b+.37*(field-.5)+.34*(broken-.5)+.35*(grit-.5));
+float3 loam=lerp(float3(.061,.042,.028),float3(.213,.151,.092),saturate(broken*.7+grit*.3));
+float h=length(p.xz-float2(Pivot.x,1.-Pivot.y));
+float wear=0.;
+float3 colour=0.;
+int kind=(int)round(Region.r);
+if(kind==1) {
+    float ridge=Mask.g-.5;
+    float crown=smoothstep(.458,.511,h);
+    float bead=1.-smoothstep(.317,.36,h);
+    float streak=cloth.grain(float3(q.x*15.2,h*83.,q.z*15.2));
+    float3 rubber=float3(.024,.023,.021)*(.68+.37*broken+.35*grit);
+    float scrub=smoothstep(.59,.71,streak*.54+grit*.20+field*.26);
+    rubber+=.016*scrub+ridge*.018;
+    wear=saturate(.40*dust+.33*crown*dust+.21*bead+.23*scrub-.37*ridge
+                  +crown*(.22-.34*Mask.b)+.16*(broken-.5));
+    colour=lerp(rubber,loam,wear)*lerp(.35,1.,Mask.r)*(.73+.27*Mask.b);
+} else if(kind==4) {
+    colour=lerp(float3(.009,.008,.007),loam,dust*.073);
+} else {
+    // Fine, irregular wear on the rolled rim and the lip around the centre.
+    float lip=1.-smoothstep(.001,.014,abs(h-.312));
+    float edge=max(lip,1.-smoothstep(.003,.012,abs(h-.076)));
+    float chip=smoothstep(.52,.74,broken*.48+grit*.37+field*.15+edge*.18);
+    float oxide=smoothstep(.58,.71,broken*.43+grit*.28+field*.29+edge*.066);
+    float3 steel=kind==3 ? float3(.072,.066,.055) : float3(.173,.161,.119)*Tint.rgb;
+    steel*=.76+.28*field+.28*grit;
+    steel=lerp(steel,float3(.041,.039,.033),chip);
+    steel=lerp(steel,float3(.143,.050,.017),oxide*.85);
+    steel+=float3(.16,.15,.12)*smoothstep(.43,.73,grit)*edge*chip;
+    wear=saturate(.19*dust+(1.-Region.g)*.39+dust*.27*(1.-broken));
+    colour=lerp(steel,loam,wear)*lerp(.25,1.,Region.g);
+    if(kind==5) {
+        // The eight recessed openings have no wall geometry at the far level.
+        // Average their coverage at small projected widths to limit shimmer.
+        float phase=(Region.r-5.)*32.-.416667;
+        float pixel=clamp(fwidth(h),.003,.117);
+        float arc=abs(frac(phase+.5)-.5);
+        float w=clamp(fwidth(phase)*.5,.027,.24);
+        float aperture=1.-smoothstep(.204-w,.204+w,arc);
+        float coverage=lerp(aperture,.408,smoothstep(.042,.109,pixel));
+        float a=h-.233;
+        float radius=clamp((.024+pixel*.5-abs(a))/pixel,0.,min(1.,.048/pixel));
+        float cap=1.-smoothstep(.079-pixel*.5,.079+pixel*.5,h);
+        float band=1.-smoothstep(.004,.022+pixel*.5,abs(h-.30));
+        colour*=1.14+.33*band-.56*cap;
+        colour=lerp(colour,float3(.006,.004,.003),coverage*radius);
+    }
+}
+return max(colour,.002);

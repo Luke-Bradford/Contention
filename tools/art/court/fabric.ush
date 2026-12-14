@@ -1,0 +1,115 @@
+// All distances are centimetres in the bind pose. The same cut is evaluated
+// from the same material parameter for each frame, bone transform and camera.
+struct Drill {
+    float grain(float3 p) {
+        float3 cell=floor(p);
+        float3 f=frac(p);
+        f=f*f*(3.0-2.0*f);
+        float a=dot(cell,float3(1.0,73.0,173.0));
+        float4 chain=a+float4(0,1,73,74);
+        float4 lo=frac(chain*0.1031);
+        float4 hi=frac((chain+173.0)*0.1031);
+        lo=lo*(lo+33.33)*(lo+lo);
+        hi=hi*(hi+33.33)*(hi+hi);
+        float4 h=lerp(frac(lo),frac(hi),f.z);
+        float2 k=lerp(h.xz,h.yw,f.x);
+        return lerp(k.x,k.y,f.y);
+    }
+};
+Drill cloth;
+float3 p=RestCm;
+float3 q=p+float3(CutInfo.x,-1.43*CutInfo.x,CutInfo.x*.76);
+float2 cell=floor(Layout*4.0);
+float suit=(cell.x<2 && cell.y<2)?1.0:0.0;
+float cover=(cell.x==2 && cell.y==0)?1.0:0.0;
+float carrier=(cell.x==3 && cell.y==0)?1.0:0.0;
+float canvas=(cell.x==2 && cell.y==1)?1.0:0.0;
+float web=(cell.x==3 && cell.y==1)?1.0:0.0;
+float boot=(cell.x==0 && cell.y==2)?1.0:0.0;
+float tape=(cell.x==0 && cell.y==3)?1.0:0.0;
+float textile=suit+cover+carrier+canvas+web;
+float macro=cloth.grain(q*float3(.069,.064,.094));
+float patch=cloth.grain(q.yzx*float3(.142,.127,.105)+5.81);
+float fine=cloth.grain(q.zxy*.30);
+float seed=cloth.grain(q*.92+4.47);
+float lint=cloth.grain(q*3.9);
+float nearFade=1.0-smoothstep(.13,.76,max(length(ddx(p)),length(ddy(p))));
+float detail=lerp(.5,lint,nearFade);
+float edges=(fine-.5)*.29+(seed-.5)*.14+(detail-.5)*.068;
+float field=.63*macro+.37*patch+edges;
+float fade=CutInfo.z;
+float scuff=saturate((Wash.r-.48)*3.5);
+float exposure=saturate(.16+fade*.87+.12*(fine-.5)+.22*scuff);
+float3 earth=float3(.064,.043,.029);
+float3 khaki=float3(.224,.172,.103);
+float3 straw=float3(.368,.313,.218);
+float3 sage=float3(.117,.125,.069);
+float border=.017+.045*(1-nearFade);
+float3 printDye=lerp(earth,sage,smoothstep(.36-border,.36+border,field));
+printDye=lerp(printDye,khaki,smoothstep(.527-border,.527+border,field));
+printDye=lerp(printDye,straw,smoothstep(.69-border,.69+border,field));
+// Broken, overlapping patches with a sparse finer thread of ochre.
+float fleck=patch*.45+seed*.27+detail*.28;
+printDye=lerp(printDye,float3(.385,.32,.225),.77*smoothstep(.737,.785,fleck));
+printDye=lerp(printDye,float3(.045,.036,.026),.81*(1-smoothstep(.229,.265,fleck)));
+printDye=lerp(printDye,float3(.312,.26,.166),exposure*.26);
+float3 pack=lerp(float3(.058,.076,.048),float3(.235,.157,.09),smoothstep(.04,.59,CutInfo.y));
+float3 strap=lerp(float3(.174,.133,.085),float3(.095,.075,.051),CutInfo.y);
+float3 base=Dye;
+base=lerp(base,printDye,suit+.94*cover);
+base=lerp(base,lerp(float3(.122,.094,.06),printDye,.43),carrier);
+base=lerp(base,lerp(pack,printDye,.09+.41*smoothstep(.14,.35,CutInfo.y)),canvas);
+base=lerp(base,strap,web);
+float tooth=clamp(1.0+(Fibre.g-.85)*.61+(detail-.5)*.272+(seed-.5)*.09,.74,1.21);
+base=lerp(base,base*tooth,textile);
+base=lerp(base,float3(.26,.212,.16),scuff*.47*textile);
+base=lerp(base,float3(.071,.047,.031)*(.79+fine*.53),boot);
+// Compressed folds around ankles, knees and arms. Their gradient perturbs
+// the tangent normal. This avoids painting a directional shadow into cloth.
+float knee=1.0-smoothstep(2.,18.,abs(p.z-47.5));
+float ankle=1.0-smoothstep(2.,17.,abs(p.z-22.));
+float arm=smoothstep(99.,128.,p.z);
+float pinch=saturate(knee+.77*ankle+.64*arm);
+float twist=(patch-.5)*4.7+(fine-.5)*1.75;
+float legRoll=p.z*1.04+.26*p.y+.14*abs(p.x)+2.*sin(.19*p.x+.18*p.y);
+float wave=lerp(legRoll,.98*p.z-.49*abs(p.x)+.26*p.y,arm)+.38*twist;
+float fold=sin(wave)+.42*sin(1.51*wave-.39*p.x+.21*p.y);
+float ridge=smoothstep(.44,1.32,fold)*pinch;
+float crease=(1.-smoothstep(-1.33,-.26,fold))*(.19+.81*pinch);
+// Two lines of topstitching just inside the turned edges of the webbing.
+// The satchel uses a single closed ring per row. The seam follows that ring.
+float2 st=(frac(Layout*4.)-.059)/.882;
+float sideDist=abs(frac(st.x*2.+.25)-.5);
+float joinDist=min(abs(st.y-.175),abs(st.y-.864));
+float seam=web*(1.-smoothstep(.016,.058,abs(sideDist-.18)))
+          +canvas*(1.-smoothstep(.003,.013,joinDist));
+float stitch=lerp(.46,1.,smoothstep(.2,.65,frac(st.y*46.+st.x*73.)));
+float rub=nearFade*saturate(seam)*stitch;
+base=lerp(base,float3(.33,.268,.177),rub*.68);
+base=lerp(base,float3(.275,.226,.158),suit*nearFade*ridge*.21);
+// Soil catches in creases, especially on knees and in the wet lower leg.
+float deposit=suit*nearFade*crease*saturate(.17+1.15*(Wash.g-.5)+.18*seed);
+base=lerp(base,float3(.045,.033,.023),deposit);
+float height=nearFade*(suit*((.11+.17*pinch)*fold+.044*twist-.057*crease)
+                +canvas*(.112*sin(p.z*.64-p.y*.45+twist)+.055*twist)
+                +.042*seam
+                +.023*textile*(seed-.5));
+float2 du=ddx(Layout),dv=ddy(Layout);
+float2 dh=float2(ddx(height),ddy(height));
+float3 dp=ddx(p),dr=ddy(p);
+float3 uPlane=dp*dv.y-dr*du.y;
+float3 vPlane=dr*du.x-dp*dv.x;
+float2 slope=float2(dh.x*dv.y-dh.y*du.y,dh.y*du.x-dh.x*dv.x);
+slope*=sign(du.x*dv.y-du.y*dv.x)/max(float2(length(uPlane),length(vPlane)),.00001);
+slope=clamp(slope,-.52,.52)*textile;
+Warp=normalize(float3(Tooth.xy-slope,max(.42,Tooth.z)));
+float wet=saturate((Wash.g-.5)*2.63);
+float grit=seed*.47+fine*.33+detail*.20;
+float coat=smoothstep(.47,.76,wet*.86+grit-.16)*saturate(1.85*wet);
+float3 dust=lerp(float3(.127,.09,.056),float3(.051,.033,.021),wet);
+base=lerp(base,dust,.87*coat*(1-tape));
+float rough=lerp(Fibre.g,.786+.113*(fine-.45),textile);
+float ao=saturate(Fibre.r*saturate(2.13*Wash.r+.42*wet)*(1.-.37*crease*suit*nearFade));
+FinishORM=float3(ao,lerp(rough,.49,coat),step(.50,Fibre.b));
+// Keep original role tape readable and independent of the print and mud.
+return lerp(base,Dye,tape);

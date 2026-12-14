@@ -1,0 +1,68 @@
+// UV4.x stays in [0,1] on the cab interior. The new opaque front trim
+// shares that section. Only the lenses and mesh use specially mapped UV3.
+float3 base=Pigment.rgb;
+float2 uv=Chart.xy;
+float3 p=LocalCm*.01;
+float detail=1.-smoothstep(.002,.016,length(fwidth(p)));
+float ridges=1.-smoothstep(.038,.21,length(fwidth(uv)));
+int kind=(int)round(Treatment.x);
+if(kind<2) return base;
+// Reimport can retain white on new corners. Use the verified five-bit
+// palette reference on every distance mesh, even when colours are missing.
+int swatch=(int)round((Treatment.x-kind)*32.);
+/*SWATCHES*/
+float sky=smoothstep(-.23,.4,Sky.z);
+if(kind==3){
+    // Crossed dark filaments. Fade into a constant value at game scale.
+    float2 grid=frac(float2(uv.x+uv.y,uv.x-uv.y)*55.);
+    float wire=smoothstep(.339,.465,max(abs(grid.x-.5),abs(grid.y-.5)));
+    return lerp(.59,.20+1.75*wire,detail)*base;
+}
+if(kind==4){
+    // Sunken reflector, stepped glass and a shallow convex band of sky.
+    float2 q=uv+Eye.yz*float2(.155,-.115);
+    float r=length(q);
+    float side=sin(uv.x*98.4+.63*sin(uv.y*6.1));
+    float lines=cos(uv.y*31.2);
+    float reflected=sin(uv.x*9.+q.y*1.1)*.035+q.y;
+    float band=smoothstep(-.05,.07,reflected+.047*side);
+    float low=.29+.31*smoothstep(.12,.75,-q.y);
+    float bowl=lerp(low,.82+.34*saturate(q.y),band);
+    float ring=smoothstep(.774,.856,r)*(1.-smoothstep(.883,.96,r));
+    float centre=1.-smoothstep(.21,.26,r);
+    float glint=pow(saturate(1.-abs(q.y+.42+side*.027)),20.);
+    float optic=bowl+.33*ring-.17*centre+.64*glint;
+    float ribs=.106*side+.07*lines+.26*pow(saturate(side),10.);
+    return lerp(float3(.16,.175,.16),float3(.38,.42,.41),sky)*.37+
+           base*lerp(.69,optic+ribs,ridges);
+}
+if(kind==5){
+    float stripe=cos(uv.x*31.2)*sin(uv.y*63.);
+    return base*(.81+ridges*(.27*stripe+.34*pow(saturate(stripe),3.)))+
+           float3(.041,.031,.019)*sky;
+}
+if(kind==6) return lerp(float3(.028,.038,.032),float3(.26,.31,.351),sky);
+// Worn grain in local metres. Interpolation avoids square dots in grazing light.
+struct Wear {
+    float value(float2 st) {
+        float2 b=floor(st);
+        float2 w=frac(st);
+        w=w*w*(3.-2.*w);
+        float4 h=dot(b,float2(1.,127.))+float4(0.,1.,127.,128.);
+        h=frac(h*.1031);
+        h=frac(h*(h+31.32)*(h+h));
+        return lerp(lerp(h.x,h.y,w.x),lerp(h.z,h.w,w.x),w.y);
+    }
+};
+Wear surf;
+float2 a=float2(p.y+.64*p.x,p.z-.33*p.x);
+float2 b=float2(.783*a.x-.62*a.y,.62*a.x+.783*a.y);
+float patch=surf.value(a*5.2)+.52*surf.value(b*12.14)-.76;
+float broken=surf.value(a*39.13+patch*.94);
+float grit=lerp(.5,surf.value(b*146.4),detail);
+float stain=1.-smoothstep(.51,1.20,p.z+.15*patch+.056*(broken-.5));
+float film=stain*saturate(.26+.29*patch+.22*(broken-.5)+.23*(grit-.5));
+float polish=pow(saturate(1.-abs(p.z-.818)*52.),3.)*smoothstep(2.77,2.83,p.x);
+float3 soil=lerp(float3(.09,.067,.038),float3(.222,.174,.112),broken);
+base*=1.+.33*patch+.12*(broken-.5)+.26*(grit-.5);
+return lerp(base,soil,film)+polish*.017;

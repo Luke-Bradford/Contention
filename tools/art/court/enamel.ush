@@ -1,0 +1,48 @@
+// Body space in metres keeps the paint attached through travel and changes of detail.
+float3 p=LocalCm*.01;
+float3 q=p+float3(Soil.rg,.37*Soil.r);
+float3 base=Pigment.rgb;
+float mark=smoothstep(.014,.072,base.b-base.r);
+float luma=dot(base,float3(.32,.56,.12));
+float coat=smoothstep(.016,.079,luma)*(1.-mark);
+// Transition out of the side projection on the bonnet and roof. Keep upright end faces clear.
+float side=smoothstep(.79,.99,abs(p.y));
+float roof=smoothstep(2.18,2.29,p.z);
+float hood=smoothstep(.68,.88,p.x)*smoothstep(1.28,1.46,p.z+.112*(p.x-1.5));
+float upper=max(roof,hood);
+float top=upper*(1.-side*(1.-roof));
+float3 film=lerp(lerp(float3(.30,0.,.16),Doors.rgb,side),Bonnet.rgb,top);
+float px=length(fwidth(p));
+float fine=1.-smoothstep(.003,.022,px);
+// Softened edges between large spray passes. The layout, fade and soil weight come from the same ID.
+float cloud=cloth.grain(q*float3(1.35,1.46,1.98));
+float patch=cloth.grain(q*float3(3.16,3.28,4.28)+cloud*.62);
+float speck=cloth.grain(q*13.4+patch*.82);
+float tooth=lerp(.5,cloth.grain(q*118.1),fine);
+float field=.59*cloud+.29*patch+.095*speck+.025*tooth;
+float w=clamp(.007+px*.28,.007,.081);
+float drab=1.-smoothstep(.385-w,.385+w,field);
+float faded=smoothstep(.541-w,.541+w,field);
+float3 mid=float3(.203,.182,.121)*Tint.rgb;
+float3 green=lerp(mid,mid*float3(.414,.506,.544),drab);
+green=lerp(green,mid*float3(1.43,1.28,1.23),faded);
+// Let the existing atlas describe panel shading and small fittings without its old broad wash.
+float3 colour=lerp(base,green*clamp(.72+1.26*luma,.75,1.13),coat*.94);
+float grain=tooth-.5;
+float breaks=.35*patch+.36*speck+.29*tooth;
+float shade=clamp(1.14-film.r*.55,.49,1.26);
+colour*=shade*(1.+.17*grain+.09*(speck-.5));
+float chips=film.g*saturate(1.+1.75*(breaks-.5));
+float metal=smoothstep(.27,.66,chips)*fine;
+float3 scuff=lerp(float3(.053,.033,.019),float3(.31,.291,.232),smoothstep(.35,.62,breaks));
+colour=lerp(colour,scuff,saturate(.84*metal+.44*chips));
+// Heavy flecks sit on the lower panels. Dry powder catches light over the darker first coat.
+float height=1.-smoothstep(.42,1.43,p.z);
+float load=lerp(.42,1.07,Soil.b);
+float spray=saturate(film.b*(.94+.68*(breaks-.5))+.12*height);
+float wash=saturate(spray*load);
+float3 earth=lerp(float3(.052,.031,.015),float3(.282,.202,.117),saturate(.23+.53*spray+.61*(breaks-.5)));
+earth*=.79+.41*tooth;
+float3 body=lerp(colour,earth,wash);
+float rough=saturate(.49+.19*film.r+.27*wash-.22*metal+.13*grain);
+return float4(lerp(body,base,mark),rough);

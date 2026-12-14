@@ -1,0 +1,82 @@
+// A painted fleet number. Work in local metres on either door.
+// Taper out tiny chips at game height and keep each cab's coarse colour.
+float grit=cloth.grain(q*float3(101.,92.,141.)+patch);
+float dotfield=cloth.grain(q*float3(34.,38.,51.)+speck*.44);
+float deposit=smoothstep(.62,.74,grit*.65+dotfield*.35);
+float mist=deposit*height*load*fine;
+body=lerp(body,earth*1.18,mist*.70);
+rough=saturate(rough+.13*mist);
+if(mark>.01){
+    // Concerted strokes with rounded ends and stencil bridges.
+    struct Letters {
+        float bar(float2 v,float2 a,float2 b){
+            float2 ab=b-a;
+            return length(v-a-ab*saturate(dot(v-a,ab)/dot(ab,ab)));
+        }
+        float digit(float2 v,int n){
+            float2 A=float2(-.39,.84),B=float2(.39,.84),C=float2(.39,0.);
+            float2 D=float2(.39,-.84),E=float2(-.39,-.84),F=float2(-.39,0.);
+            float2 H=float2(0.,.84),L=float2(0.,-.84);
+            float d=3.;
+            if(n==1)return min(bar(v,H,L),bar(v,H,float2(-.34,.55)));
+            if(n==4){
+                d=bar(v,float2(.25,.39),float2(.25,-.84));
+                return min(d,min(bar(v,float2(.05,.84),float2(-.44,-.27)),bar(v,float2(-.44,-.27),float2(.44,-.27))));
+            }
+            if(n==7)return min(bar(v,A,B),bar(v,B,float2(-.19,-.84)));
+            if(n==2){
+                d=bar(v,float2(-.39,.54),A+float2(.15,0.));
+                d=min(d,bar(v,A+float2(.15,0.),B-float2(.15,0.)));
+                d=min(d,bar(v,B-float2(.15,0.),B-float2(0.,.2)));
+                d=min(d,bar(v,B-float2(0.,.2),float2(.39,.37)));
+                d=min(d,bar(v,float2(.39,.37),float2(-.39,-.68)));
+                return min(d,bar(v,E,D));
+            }
+            // Rounded loops assembled from straight bands and four corner arcs.
+            if(n==0){
+                float2 u=abs(v)-float2(.14,.59);
+                return abs(length(max(u,0.))+min(max(u.x,u.y),0.)-.25);
+            }
+            if(n==3){
+                float2 u=float2(v.x,abs(v.y)-.42);
+                float2 s=abs(u)-float2(.15,.18);
+                d=abs(length(max(s,0.))+min(max(s.x,s.y),0.)-.24);
+                return max(d,min(-.19-u.x,.29-abs(u.y)));
+            }
+            if(n==5){
+                d=min(bar(v,A,B),min(bar(v,A,F),bar(v,F,float2(.19,0.))));
+                return min(d,min(bar(v,C,D),min(bar(v,D,E),bar(v,C,float2(.19,0.)))));
+            }
+            float2 t=float2(v.x,n==9?-v.y:v.y);
+            float2 h=abs(float2(t.x,(n==8?abs(t.y): -t.y)-.42))-float2(.15,.18);
+            d=abs(length(max(h,0.))+min(max(h.x,h.y),0.)-.24);
+            if(n!=8)d=min(d,min(bar(t,F,float2(-.39,.64)),min(bar(t,float2(-.39,.64),A+float2(.2,0.)),bar(t,A+float2(.2,0.),float2(.29,.84)))));
+            return d;
+        }
+    };
+    Letters ink;
+    float2 v=float2((p.x+.290)*sign(p.y),p.z-1.392);
+    v+=.0016*float2(tooth-.5,grit-.5);
+    int number=((int)floor(Soil.x*9.+Soil.y*4.))%100;
+    int n=(v.x<0.)?number/10:number%10;
+    float2 u=(v-float2(sign(v.x)*.048,0.))/.071;
+    float dist=ink.digit(u,n);
+    if(n==0||n==6||n==8||n==9)dist=max(dist,.195-abs(u.x));
+    float aa=clamp(px*6.,.015,.20);
+    float glyph=(1.-smoothstep(.145-aa,.145+aa,dist))*(1.-smoothstep(.008,.032,px));
+    float rim=1.-smoothstep(.001,.012,min(.12-abs(v.x),.115-abs(v.y)));
+    float tarnish=saturate(.55*grit+.28*dotfield+.17*speck+.24*rim);
+    float stroke=cloth.grain(q*float3(16.,14.,241.));
+    float brush=cloth.grain(q*float3(243.,91.,36.));
+    float rub=smoothstep(.63,.79,.45*stroke+.22*brush+.33*grit);
+    float chip=smoothstep(.66,.83,tarnish+.1*(stroke-.5))*fine;
+    float3 blue=base*float3(.77,.81,.83)*(.73+.22*tooth+.28*dotfield);
+    float3 chalk=float3(.614,.57,.46)*(.71+.38*grit+.13*brush);
+    float3 signPaint=lerp(blue,chalk,glyph*(1.-.74*chip)*(.94-.72*rub));
+    signPaint*=.94+.12*stroke;
+    signPaint=lerp(signPaint,float3(.086,.064,.039),chip*.92);
+    signPaint=lerp(signPaint,earth,.21*wash+.17*deposit*fine);
+    body=lerp(body,signPaint,mark);
+    rough=lerp(rough,.63+.17*grit,mark);
+}
+return float4(body,rough);

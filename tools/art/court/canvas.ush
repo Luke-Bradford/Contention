@@ -1,0 +1,46 @@
+// Roll-top canvas. Only the cloth shell of the ADC dry bag uses swatch 3.
+// Use the lengthwise weave for the panel. Keep the strap and corner shade.
+[branch] if (tone==3) {
+    float shoulder=uv.y;
+    float across=uv.x+.0012*(scuff-.5);
+    float sideDist=abs(across-.291);
+    // Rest height in the ADC pack frame, including the angle of the turnover.
+    // The end caps have radial UVs. The stitched edge must follow the shell.
+    float panelHeight=116.19789-.98970126*LocalCm.y+.14314867*LocalCm.z-.117*LocalCm.x;
+    float turnDist=(115.0-panelHeight)*.049+.006*sin(LocalCm.x*.63);
+    float coverMask=1.-smoothstep(-.004,.003,turnDist);
+    float3 sand=float3(.535,.378,.193);
+    float3 fadedSand=float3(.66,.513,.315);
+    float bleaching=saturate(.16+.36*mark+.2*scuff-.29*shoulder);
+    float3 dye=lerp(sand,fadedSand,bleaching);
+    float trail=smoothstep(.26,.73,mark*.65+scuff*.35);
+    float soilLine=smoothstep(.35,.87,shoulder+.1*(mark-.5));
+    float stain=lerp(.22,.47,soilLine)*cover+.16*soilLine*trail;
+    float3 shell=dye*(.8+.3*scuff+.19*(grit-.5))*value;
+    shell=lerp(shell,soil,.18*(1.-openSky)+stain);
+    // Bias-cut doubler, hem and exposed thread just above the rubberised base.
+    float folded=1.-smoothstep(.002,.018,abs(turnDist));
+    float hemLine=abs(abs(turnDist+.023)-.009);
+    float doubleLine=(1.-smoothstep(.0007,.0036,hemLine))
+                    *smoothstep(.23,.49,frac(across*178.));
+    float corner=1.-smoothstep(.002,.012,abs(sideDist-.144));
+    float topEdge=1.-smoothstep(.002,.016,abs(shoulder-.089));
+    float rub=textureFade*(.27*corner+.21*folded+.20*topEdge);
+    shell=lerp(shell,fadedSand,rub*(.36+.64*scuff));
+    shell*=1.-textureFade*(.39*folded+.28*corner+.18*topEdge);
+    shell=lerp(shell,float3(.146,.103,.044),.71*textureFade*(thread+doubleLine));
+    // An irregular double row of stitches over a worn repair on the front face.
+    float2 patchPos=float2((across-.298)*1.86,shoulder-.318);
+    patchPos.x+=.12*patchPos.y;
+    patchPos.y-=.13*patchPos.x;
+    float2 band=abs(patchPos)-float2(.078,.062);
+    float edgePatch=max(band.x,band.y)+.002*(grit-.5);
+    float capFade=1.-smoothstep(135.,137.,panelHeight);
+    float repair=(1.-smoothstep(-.002,.002,edgePatch))*capFade;
+    float seam=(1.-smoothstep(.0005,.0032,abs(edgePatch+.012)))
+              *smoothstep(.23,.47,frac((band.x>band.y?patchPos.y:patchPos.x)*65.));
+    shell=lerp(shell,shell*float3(.63,.68,.68)*(.72+.4*mark),repair);
+    shell=lerp(shell,fadedSand,.84*textureFade*seam*capFade);
+    canvas=lerp(canvas*.91,shell,coverMask);
+}
+return (tone==8?clothColour:canvas)*lerp(.32,1.,openSky);

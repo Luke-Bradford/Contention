@@ -1,0 +1,12 @@
+{
+  "supplier": "Poly Haven",
+  "collection": "fir_tree_01",
+  "source": "https://polyhaven.com/a/fir_tree_01",
+  "licence": "CC0-1.0",
+  "input": "Only the three bark surface maps from the existing local lookdev library. The pine geometry, branch layouts, needle masks and materials are original.",
+  "files": {
+    "fir_tree_01_bark_arm_1k.jpg": "95d4e9e62cd309fbc38a175e2306379c76c062425b09c0fb72c5b7356a719123",
+    "fir_tree_01_bark_diff_1k.jpg": "a5d25150ba1bee10008c039f98aa3c73b4477a404d6715c511ca9b5b0f4a9077",
+    "fir_tree_01_bark_nor_gl_1k.jpg": "6a570ab53ab2249ecdfa93e7d3b9a8a2cb1a8ad391400e5a64c708914779b2c3"
+  }
+}

@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101311">
+<title>Contention · Model gallery</title>
+<style>
+:root{color-scheme:dark;--ink:#101311;--text:#f5f4ed;--soft:#b8bdb6;--gold:#eabe70;--line:#363b36;--pad:clamp(18px,4vw,78px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--text);font:16px/1.35 "Segoe UI",sans-serif}
+button{display:inline-flex;align-items:center;justify-content:center;background:none;color:inherit;font:inherit;border:0;cursor:pointer;padding:0}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+button:hover{color:var(--gold)}
+[hidden]{display:none!important}
+header,main{width:min(100%,1900px);margin:auto}
+header,.details,.controls,nav,.teams,.brand{display:flex;align-items:center}
+header,.details{justify-content:space-between;padding-inline:var(--pad)}
+header{height:74px}
+.brand{gap:13px;font:800 23px/1 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:.135em}
+.brand svg{color:var(--gold);width:34px;height:34px}
+nav{height:100%;gap:clamp(15px,3vw,52px)}
+nav button{height:100%;font-size:15px;letter-spacing:.015em;color:var(--soft);position:relative;font-weight:500}
+nav button[aria-pressed=true]{color:var(--text)}
+nav button[aria-pressed=true]::after{content:"";position:absolute;inset:auto 0 0;background:var(--gold);height:3px}
+.stage{display:block;width:100%;height:clamp(320px,calc(100svh - 344px),min(49vw,970px));isolation:isolate;position:relative;overflow:hidden;background:#141813;touch-action:pan-y;cursor:zoom-in}
+.stage:before{content:"";position:absolute;inset:-45px;z-index:-1;background:var(--frame) center/cover;filter:blur(38px) brightness(.46) saturate(.65)}
+.stage>img{display:block;width:100%;height:100%;object-fit:contain;user-select:none}
+.expand{position:absolute;right:var(--pad);top:22px;width:40px;height:40px;display:grid;place-items:center;border:1px solid #fff5;background:#10131194;color:white}
+.stage:hover .expand{color:var(--gold);background:var(--ink)}
+.details{gap:24px;min-height:113px;padding-block:18px}
+.eyebrow,.counter,.teams button,.tag{font:600 12px/1.4 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:.115em;text-transform:uppercase}
+.eyebrow{color:var(--gold);margin-bottom:7px;display:flex;align-items:center;gap:11px}
+.eyebrow::before{content:"";width:23px;height:2px;background:currentColor}
+h1{margin:0;font:600 clamp(30px,3.2vw,52px)/1 "Bahnschrift SemiCondensed","Bahnschrift","Segoe UI",sans-serif;letter-spacing:-.025em}
+.controls{gap:8px}
+.controls button,.close{height:44px;width:48px;border:1px solid #50564f;transition:border-color .15s}
+.controls button:hover,.close:hover{border-color:var(--gold)}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6}
+.counter{display:flex;gap:10px;align-items:center;font-size:14px;margin-right:14px;font-variant-numeric:tabular-nums;color:#a4ada4}
+.counter b{font-weight:600;color:var(--text)}
+.counter i{height:15px;width:1px;background:#737b72;transform:rotate(23deg)}
+.shelf{margin:0 var(--pad);border-top:1px solid var(--line)}
+.teams{gap:24px;flex-wrap:wrap;margin:13px 0 0}
+.teams button{min-height:28px;color:var(--soft)}
+.teams button:hover,.teams button[aria-pressed=true]{color:var(--gold)}
+.rail{display:flex;gap:14px;overflow-x:auto;padding:18px 0 15px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#535a50 var(--ink)}
+.rail button{flex:none;display:block;text-align:left;scroll-snap-align:start;width:calc((100% - 98px)/8);min-width:137px}
+.rail img{width:100%;aspect-ratio:1.82;object-fit:cover;display:block;opacity:.66;transition:opacity .2s;background:#20241f}
+.rail button:hover img,.rail button[aria-pressed=true] img{opacity:1}
+.rail button[aria-pressed=true] img{outline:2px solid var(--gold);outline-offset:-2px}
+.rail span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:500;color:var(--soft);margin-top:8px}
+.rail [aria-pressed=true] span{color:var(--gold)}
+.rail small{font-size:10px;letter-spacing:.08em;margin-right:7px;color:#9da99c}
+.rail [aria-pressed=true] small{color:inherit}
+main.filtered .stage{height:clamp(290px,calc(100svh - 384px),min(48vw,940px))}
+dialog{position:fixed;inset:0;max-height:none;max-width:none;width:100%;height:100%;padding:0;margin:0;background:#080a09;border:0;touch-action:pan-y}
+dialog::backdrop{background:#080a09}
+dialog img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-out}
+.close{position:absolute;top:20px;right:20px;background:#080a09bf}
+dialog .controls{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);background:#080a09bf}
+dialog strong{font-size:14px;font-weight:500;text-align:center;min-width:175px;max-width:54vw}
+body:has(dialog[open]){overflow:hidden}
+#message{margin:2rem var(--pad)}
+@media(max-width:760px){
+ header{height:auto;display:block}
+ .brand{height:60px;justify-content:center;font-size:20px}
+ .brand svg{width:28px}
+ nav{justify-content:space-between;gap:0;height:45px}
+ nav button{font-size:14px}
+ .stage,main.filtered .stage{height:min(43svh,73vw);min-height:195px}
+ .expand{width:32px;height:32px;top:10px;right:10px}
+ .expand svg{width:17px}
+ .details{display:grid;grid-template-columns:1fr;gap:17px;min-height:0}
+ .eyebrow{font-size:10px}
+ h1{font-size:clamp(28px,7vw,36px)}
+ .counter{margin-right:auto}
+ .controls button{width:47px;height:39px}
+ .rail{gap:10px;padding-top:15px}
+ .rail button{width:40%;min-width:125px}
+ .teams{justify-content:space-between;gap:4px}
+ .teams button{font-size:11px;min-height:35px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ header{display:flex;height:48px}.stage,main.filtered .stage{height:62svh;min-height:0}
+ .details{display:flex;padding-block:10px;min-height:0}.brand{font-size:16px}
+ h1{font-size:25px}.eyebrow{font-size:10px;margin-bottom:4px}
+ nav{gap:13px}.counter{display:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand">
+  <svg aria-hidden="true" viewBox="0 0 36 36" style="stroke:none;fill:currentColor">
+   <path d="M0 18 10 2h24l-4 6H13.5L7.4 18 13.5 28H30l4 6H10Z"/>
+   <path d="M12 18l4-6h11l-4 6 4 6H16Z"/>
+  </svg>CONTENTION
+ </div>
+ <nav aria-label="Collections" id="categories"></nav>
+</header>
+<p id="message" role="status">Loading the local collection…</p>
+<main hidden>
+ <button class="stage" aria-label="Enlarge image" aria-haspopup="dialog">
+  <img id="hero" alt="" draggable="false" fetchpriority="high">
+  <span class="expand"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></span>
+ </button>
+ <section class="details" aria-label="Selected model">
+  <div aria-live="polite" aria-atomic="true"><div class="eyebrow" id="label"></div><h1></h1></div>
+  <div class="controls">
+   <div class="counter"><b id="position"></b><i></i><span id="total"></span></div>
+   <button data-step="-1" aria-label="Previous model"><svg viewBox="0 0 24 24"><path d="M21 12H3m8-8-8 8 8 8"/></svg></button>
+   <button data-step="1" aria-label="Next model"><svg viewBox="0 0 24 24"><path d="M3 12h18m-8-8 8 8-8 8"/></svg></button>
+  </div>
+ </section>
+ <section class="shelf" aria-label="Browse models">
+  <div class="teams" role="group" aria-label="Factions" hidden></div>
+  <div class="rail" role="group" aria-label="Models"></div>
+ </section>
+</main>
+<dialog aria-label="Enlarged model">
+ <img alt="" draggable="false">
+ <button class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button>
+ <div class="controls"><strong></strong></div>
+</dialog>
+<script>
+'use strict';
+const $=q=>document.querySelector(q);
+const message=$('#message');
+function fail(){message.hidden=false;message.textContent='The local collection could not be loaded. Refresh the page or rebuild the gallery.'}
+window.artNow=({template,data})=>{
+ if(template!=='__VERSION__'){fail();return}
+ const {items,featured}=data;
+ const byId=new Map(items.map(item=>[item.id,item]));
+ const rail=$('.rail'),teams=$('.teams'),hero=$('#hero'),zoom=$('dialog');
+ const number=n=>String(n).padStart(2,'0');
+ let list=[],index=0;
+ function select(i){
+  index=(i+list.length)%list.length;
+  const item=list[index],title=item.name+' · '+item.label;
+  $('#label').textContent=item.label;
+  $('h1').textContent=item.name;
+  hero.alt=title;
+  hero.src=item.src;
+  $('.stage').style.setProperty('--frame','url("'+item.src+'")');
+  $('#position').textContent=number(index+1);
+  $('#total').textContent=number(list.length);
+  if(zoom.open)enlarge();
+  const button=rail.children[index];
+  for(const b of rail.children)b.setAttribute('aria-pressed',String(b===button));
+  if(button.offsetLeft<rail.offsetLeft+rail.scrollLeft ||
+     button.offsetLeft+button.offsetWidth>rail.offsetLeft+rail.scrollLeft+rail.clientWidth)
+   rail.scrollLeft=button.offsetLeft-rail.offsetLeft-(rail.clientWidth-button.offsetWidth)/2;
+ }
+ function populate(rows){
+  list=rows;
+  rail.replaceChildren(...rows.map((item,i)=>{
+   const b=document.createElement('button'),img=new Image(),caption=document.createElement('span');
+   b.title=item.name+' · '+item.label;
+   b.setAttribute('aria-label',b.title);
+   img.alt='';img.loading='lazy';img.decoding='async';img.src=item.src;
+   if(item.team){const team=document.createElement('small');team.textContent=item.team.toUpperCase();caption.append(team)}
+   caption.append(item.name);
+   b.append(img,caption);b.onclick=()=>select(i);return b;
+  }));
+  rail.scrollLeft=0;select(0);
+ }
+ function menu(node,values,choose){
+  const buttons=values.map(value=>{
+   const b=document.createElement('button');b.textContent=value;
+   b.onclick=()=>{for(const other of buttons)other.setAttribute('aria-pressed',String(other===b));choose(value)};
+   return b;
+  });
+  node.replaceChildren(...buttons);buttons[0].click();
+ }
+ function category(name){
+  const rows=name==='Featured'?featured.map(id=>byId.get(id)):items.filter(x=>x.section===name);
+  teams.hidden=!['Vehicles','Infantry'].includes(name);
+  $('main').classList.toggle('filtered',!teams.hidden);
+  if(teams.hidden){teams.replaceChildren();populate(rows);return}
+  menu(teams,['All',...new Set(rows.map(x=>x.team.toUpperCase()))],id=>
+    populate(id==='All'?rows:rows.filter(x=>x.team.toUpperCase()===id)));
+ }
+ function enlarge(){
+  $('dialog img').src=hero.src;$('dialog img').alt=hero.alt;
+  $('dialog strong').textContent=list[index].name;
+  if(!zoom.open)zoom.showModal();
+ }
+ $('.stage').onclick=enlarge;
+ $('.close').onclick=$('dialog img').onclick=()=>zoom.close();
+ function $$(q){return [...document.querySelectorAll(q)]}
+ const controls=$$('main [data-step]');
+ $('dialog .controls').prepend(controls[0].cloneNode(true));
+ $('dialog .controls').append(controls[1].cloneNode(true));
+ for(const b of $$('[data-step]'))b.onclick=()=>select(index+Number(b.dataset.step));
+ document.addEventListener('keydown',e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+   e.preventDefault();select(index+(e.key==='ArrowLeft'?-1:1));
+   if(rail.contains(document.activeElement))rail.children[index].focus({preventScroll:true});
+  }
+ });
+ for(const node of [$('.stage'),$('dialog img')]){
+  let start=null;
+  node.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')start=e.clientX});
+  node.addEventListener('pointercancel',()=>start=null);
+  node.addEventListener('pointerup',e=>{
+   if(start!==null&&Math.abs(e.clientX-start)>48){
+    select(index+(e.clientX<start?1:-1));
+    const stop=event=>{event.preventDefault();event.stopImmediatePropagation()};
+    node.addEventListener('click',stop,{once:true,capture:true});
+    setTimeout(()=>node.removeEventListener('click',stop,true),350);
+   }
+   start=null;
+  });
+ }
+ hero.onerror=fail;
+ message.hidden=true;$('main').hidden=false;
+ menu($('#categories'),['Featured','Infantry','Vehicles','Places'],category);
+};
+</script>
+<script src="latest.js" onerror="fail()"></script>
+</body>
+</html>

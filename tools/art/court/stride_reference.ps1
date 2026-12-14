@@ -1,0 +1,46 @@
+# Matching close views on the intact earlier character, with the same poses and bags.
+param([ValidateSet("Individual")][string]$Mode="Individual",[string]$Engine="D:\UE\5.8")
+$ErrorActionPreference="Stop"
+$root=(Resolve-Path "$PSScriptRoot\..\..\..").Path
+$work="$root\Saved\Court\Field\Canvas\$Mode"
+$trial="$work\Trial"
+$dest="$root\Saved\Court\Field\Stride\Fit\$Mode"
+$day=Get-Content "$PSScriptRoot\daylight.json" -Raw | ConvertFrom-Json
+[void][IO.Directory]::CreateDirectory($dest)
+$off="-DisablePlugins=EditorToolset,PCGToolset,ModelContextProtocol,PCGPrimitives,Fab,Bridge"
+$lock=New-Item -ItemType Directory -Path "$root\Saved\Court\Editor.lock" -ErrorAction Stop
+try {
+    if (Get-Process -Name UnrealEditor* -ErrorAction SilentlyContinue) { throw "Editor in use" }
+    $version=(Get-Content "$Engine\Engine\Binaries\Win64\UnrealEditor.modules" -Raw|ConvertFrom-Json).BuildId
+    if ((Get-Content "$trial\Binaries\Win64\UnrealEditor.modules" -Raw|ConvertFrom-Json).BuildId -ne $version) {
+        throw "Pin a matching build before capturing"
+    }
+    python "$PSScriptRoot\canvas_project.py" $Mode
+    if ($LASTEXITCODE) {throw "Check saved body"}
+    $bad=': Error:|LogMaterial: Warning|Failed to compile Material|LoadErrors: While trying to load package|FPackageName: Skipped package /Game/'
+    $sha=(Get-FileHash "$work\fit.json").Hash
+    . "$trial\tools\unreal\ContentionCapture.ps1"
+    $schedule=@("1=showhud","1.1=r.ScreenPercentage 100","1.2=r.DynamicRes.OperationMode 0",
+        "1.3=r.MotionBlurQuality 0","1.4=r.DepthOfFieldQuality 0","1.5=r.LensFlareQuality 0",
+        "1.6=Contention.SoldierTint 0","2=Contention.LightRig $($day.cloud) $($day.Village.cloud)")
+    # A busy GPU can take several seconds to populate the sky capture.
+    $t=28
+    $poses=Get-Content "$PSScriptRoot\stride_views.json" -Raw | ConvertFrom-Json -AsHashtable
+    (Get-FileHash "$PSScriptRoot\stride_views.json").Hash|Set-Content "$dest\views.sha256"
+    $keys=@("heelA","heelE","laceA","laceE","sideA","sideE","kneesA","kneesE")
+    foreach ($key in $keys) {
+        $schedule+="$t=Contention.CameraMatch $($poses[$key])"
+        $write=("$dest\$key.json").Replace("\","/")
+        $schedule+="$($t+1.95)=Contention.CameraWrite $write"
+        $schedule+="$($t+2.3)=Shot"
+        $t+=3
+    }
+    $run=Invoke-ContentionCapture -Name $Mode -Out $dest -Engine $Engine -Scalability 2 -LightPreset overcast -GameArgs @($off,"-ContentionScenario=slice","-ContentionNoFog","-NoTextureStreaming") -Schedule $schedule -ShotNames $keys -Seconds ([int]$t+3) -LogPattern "Battle view done|Error:" | Select-Object ExitCode,WallSeconds,PeakMemoryMB
+    $run
+    if ($run.ExitCode -or (Select-String -LiteralPath "$dest\$Mode.log" -Pattern $bad)) { throw "Check $Mode.log" }
+    $sha | Set-Content "$dest\report.sha256"
+    (Get-FileHash -LiteralPath "$trial\Binaries\Win64\UnrealEditor-Contention.dll").Hash | Set-Content "$dest\runtime.sha256"
+    (Get-FileHash -LiteralPath "$PSCommandPath").Hash | Set-Content "$dest\script.sha256"
+} finally {
+    $lock.Delete($false)
+}

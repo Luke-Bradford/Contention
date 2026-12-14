@@ -1,0 +1,17 @@
+// Fade exposed cloth and darken the lower seams. Reuse the bind-space
+// fields for stable marks on the moving garment. Tape is restored last.
+float damp=smoothstep(.17,.89,Climate.x);
+float low=1.-smoothstep(15.,71.,p.z+14.*(macro-.5));
+float mottling=lerp(macro,patch,.62);
+float exposureBand=saturate(.39*top+.28*cover+.43*canvas+.38*ridge*nearFade);
+float washout=exposureBand*CutInfo.z*(.6+.63*mottling);
+float shade=lerp(1.,Climate.z*(1.08-.25*damp),textile);
+float wetPatch=saturate(low*(.3+.9*patch)*damp)*(suit+boot);
+base*=shade*(1.-.33*wetPatch);
+base=lerp(base,Ink2*1.26,min(.34,.41*washout)*textile);
+float weathered=Climate.y*(.25+.75*mottling);
+float grime=saturate(.25*carrier+.36*canvas+.48*suit*knee+low*(boot+suit));
+float mark=smoothstep(.13,.61,weathered+.18*seed*nearFade)*grime;
+base=lerp(base,lerp(float3(.157,.106,.064),float3(.059,.043,.028),damp),mark*.71);
+base*=lerp(float3(1.,1.,1.),lerp(float3(.83,.86,.86),float3(1.26,1.10,.87),CutInfo.z),canvas+.7*web);
+FinishORM.g=lerp(FinishORM.g,.46,wetPatch*.68);

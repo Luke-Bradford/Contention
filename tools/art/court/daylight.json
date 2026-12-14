@@ -1,0 +1,30 @@
+{
+  "cloud": "overcast pitch=-36 skylum=36 sun=2600 angle=10 tintg=.79 tintb=.57 mie=.028 mieabs=.003 mieaniso=.75 fog=.013 fogmax=.65",
+  "sun": "lowsun pitch=-26 angle=1.38 sun=73000 fog=.008 fogmax=.47 mie=.012 mieabs=.0016 mieaniso=.75",
+  "City": {
+    "cloud": "yaw=-52 sky=5.2 ev=11.37 shadow=.79",
+    "sun": "yaw=-52 sky=1.48 ev=11.98",
+    "poses": {
+      "row": "0 -71 13 -4 -90 61",
+      "corner": "-46.3 -11.86 4.93 12 -51.3 77",
+      "shop": "-7.11 -13.52 2.359 6.9 -108 65",
+      "avenue": "-44.5 -7.56 2.33 7.5 -22 75",
+      "game40": "-15 3 -104",
+      "game90": "0 4 -110",
+      "game150": "0 4 -110"
+    }
+  },
+  "Village": {
+    "cloud": "yaw=59 sky=5.2 ev=11.86",
+    "sun": "yaw=59 sky=2.98 ev=12.2",
+    "poses": {
+      "corner": "514.6 511.7 1.62 6.8 32.8 62",
+      "entrance": "520.4 499.9 1.6 4.7 -10 58",
+      "street": "517.9 480.85 1.67 1 -58 56",
+      "driveway": "497.7 472.6 1.51 -6 -45.66 53",
+      "game40": "531 501 36",
+      "game90": "531 501 36",
+      "game150": "531 501 36"
+    }
+  }
+}

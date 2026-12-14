@@ -1,0 +1,35 @@
+// Same print family as the walking role. Respect the UV0 cell boundaries on this older suit.
+float2 cell=floor(Layout*4.);
+bool suit=(cell.x<2. && cell.y<2.);
+bool cap=(cell.x==2. && cell.y==0.);
+bool vest=(cell.x==3. && cell.y==0.);
+bool pouch=(cell.x==2. && cell.y==1.);
+bool strap=(cell.x==3. && cell.y==1.);
+if (!suit && !cap && !vest && !pouch && !strap) return Cloth.rgb;
+float tape=suit?smoothstep(.042,.125,Cloth.r-max(Cloth.g,Cloth.b)*1.62):0.;
+if (tape>=.99) return Cloth.rgb;
+
+// Personal print position, interpolated back to a continuous sample as pixels get larger.
+float3 fieldCm=(p+float3(72.,-102.96,54.72)*phase)*1.37;
+float3 block=lerp(floor(fieldCm/1.43)*1.43,fieldCm,smoothstep(.7,2.1,span));
+float islands=g.noise(block*float3(.069,.064,.094));
+float chips=g.noise(block.yzx*float3(.142,.127,.105)+5.81);
+float flecks=g.noise(block.zxy*.30);
+float field=.63*islands+.37*chips+.29*(flecks-.5)+nearView*.11*(grit-.5);
+float feather=.025+.091*(1.-nearView);
+float3 printCol=lerp(Ink3,Ink1,smoothstep(.31-feather,.31+feather,field));
+printCol=lerp(printCol,Ink0,smoothstep(.48-feather,.48+feather,field));
+printCol=lerp(printCol,Ink2,smoothstep(.64-feather,.64+feather,field));
+
+// Retain fold relief from the cloth scan. No change to the face, boots or team bands.
+float wash=saturate((z-79.)*.015);
+float3 fabric=lerp(printCol,Ink2,fade*.12*wash);
+if (cap) fabric=lerp(Ink0,printCol,.84)*.84;
+if (vest) fabric=lerp(Ink1,Ink3,.32);
+if (pouch) fabric=lerp(Ink1,Ink0,lot*.49)*.73;
+if (strap) fabric=lerp(Ink1,Ink2,lot*.68)*.76;
+float weave=clamp(.88+min(Cloth.g,.4)*.62+nearView*(.16*(grit-.5)+.11*(nap-.5)),.78,1.22);
+fabric*=tint*(1.-.22*rain*(1.-.53*wash))*weave;
+float hem=1.-smoothstep(15.,64.,z+9.*(wave-.5));
+fabric=lerp(fabric,float3(.067,.048,.031),hem*dust*(.35+.4*grit));
+return lerp(fabric,Cloth.rgb,tape);

@@ -1,0 +1,45 @@
+// Independently weathered canvas, webbing, binding and plated strap slides.
+// Coordinates in local cm. Muted warm dust from the verge, grey sun-bleached crests.
+int family=(int)floor(Bake.r*16.);
+float sky=saturate(1.-Bake.g);
+float3 p=LocalCm;
+float3 q=p+float3(17.9,32.14,-22.31)*family;
+float px=length(fwidth(p));
+float detail=1.-smoothstep(.14,1.4,px);
+float3 pigment=float3(.222,.154,.088);
+if(family==1)pigment=float3(.102,.123,.066);
+if(family==2)pigment=float3(.144,.110,.065);
+if(family==3)pigment=float3(.059,.083,.087);
+if(family==4)pigment=float3(.079,.060,.038);
+if(family==5)pigment=float3(.18,.146,.093);
+if(family==6)pigment=float3(.299,.245,.156);
+if(family==7)pigment=float3(.036,.034,.024);
+if(family==8)pigment=float3(.039,.038,.034);
+if(family==9)pigment=float3(.051,.067,.036);
+
+float broad=cloth.grain(q*float3(.106,.058,.112));
+float stain=cloth.grain(q*.28+broad*.77);
+float dust=cloth.grain(q*float3(.83,.61,1.07)+stain);
+float grain=lerp(.5,cloth.grain(q*3.53),detail);
+float fuzz=lerp(.5,cloth.grain(q*6.81+19.),1.-smoothstep(.05,.27,px));
+float rim=smoothstep(.61,.9,.39*stain+.31*dust+.30*grain);
+float splash=smoothstep(.44,.80,broad*.55+dust*.26+stain*.19);
+float crest=smoothstep(246.,275.,p.z)*sky;
+float3 fading=lerp(pigment,pigment*float3(1.28,1.23,1.22)+.014,crest);
+float3 clothColour=fading*(.76+.34*broad+.18*stain+.33*(dust-.5)+.50*(grain-.5)+.57*(fuzz-.5));
+float3 soil=lerp(float3(.062,.043,.023),float3(.201,.149,.088),dust);
+float load=.16+.47*(1.-crest);
+clothColour=lerp(clothColour,soil,saturate(load*splash+.32*rim));
+
+// Fine warp and weft fade separately before the weave becomes subpixel.
+float2 phase=Weave*float2(218.,273.)+float2(stain,broad)*1.6;
+float2 threads=sin(6.283185*phase)*saturate(1.-2.7*fwidth(phase));
+float tuft=threads.x*.072+threads.y*.097;
+float hem=min(abs(Weave.y-.088),abs(Weave.y-.912));
+float seams=(1.-smoothstep(.002,.006,hem))*(1.-smoothstep(.002,.012,fwidth(Weave.y)));
+float stitch=smoothstep(.28,.40,frac(Weave.x*72.))*seams;
+clothColour=lerp(clothColour*(1.+tuft),float3(.31,.254,.16),.46*stitch);
+float3 iron=lerp(pigment*.46,pigment*3.22,dust*.48+grain*.52);
+iron=lerp(iron,float3(.30,.255,.168),rim*.72);
+float rough=family==8?.43+.22*stain:.76+.16*dust-.1*rim;
+return float4((family==8?iron:clothColour)*lerp(.29,1.,sky),rough);

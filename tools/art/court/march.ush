@@ -1,0 +1,24 @@
+// FBX flips the second UV coordinate. The original value is a baked
+// fraction of sky, including contact with the underlying pack.
+float openSky=saturate(1.-Bake.g);
+float2 uv=Weave;
+float footprint=max(fwidth(uv.x),fwidth(uv.y));
+float textureFade=1.-smoothstep(.003,.026,footprint);
+float2 warp=uv*float2(531.,829.);
+float fibre=sin(warp.x+sin(uv.y*38.))*cos(warp.y);
+float waviness=sin(dot(uv,float2(15.,8.)))+sin(uv.x*43.+uv.y*16.);
+float grain=frac(52.982*frac(dot(floor(uv*float2(183.,244.)),float2(.06711,.00584))));
+float edge=min(abs(uv.y-.08),abs(uv.y-.92));
+float thread=(1.-smoothstep(.003,.012,edge))*smoothstep(.18,.37,frac(uv.x*53.));
+float value=.86+.044*waviness+textureFade*(.085*fibre+.28*(grain-.5));
+float3 clothColour=lerp(pigment*value,float3(.324,.263,.174),.56*thread*textureFade);
+// Fold stains span multiple panels in bone-local space. Mask the metal
+// sliders, and soften the finest speckling at distance.
+float mark=cloth.grain(LocalCm*.36);
+float scuff=cloth.grain(LocalCm*1.14+2.93);
+float grit=lerp(.5,cloth.grain(LocalCm*4.7),textureFade);
+float cover=smoothstep(.48,.74,.55*mark+.32*scuff+.21*grit);
+float3 faded=clothColour*(.78+.32*scuff+.24*(grit-.5));
+float3 soil=lerp(float3(.06,.039,.021),float3(.186,.137,.085),mark);
+float3 canvas=lerp(faded,soil,.62*cover+.28*(1.-openSky));
+return (tone==8?clothColour:canvas)*lerp(.32,1.,openSky);

@@ -1,0 +1,14 @@
+{
+  "ADC.png": "69f7313467d6ff3b8db654f55a83daacae1d1c7a7531ee31c394cf7e5014cccb",
+  "ADC-kit.png": "940184c3138e1fac5a5265c7d27840df57da6f17f18da53b9521499530f8ec3a",
+  "EDP.png": "d6b8e7c20dce723ddad7baf289209272ee8bf288d80921c5f9d835c08cb4013b",
+  "Rise40.png": "c6934b13410e2bc31d09918b26c77c6b4271d56c17f100f31afcc2333db1beee",
+  "Rise90.png": "2fc41d8c09a9931c491a3ed688dae4a421d88394cd33b531e2102cfb5d575b2d",
+  "ADC-field.png": "408faa4eb650ed65ededb679b29dc821453d53d2ae8c1d8f92b25be4f50949a7",
+  "EDP-field.png": "5f29ce15e42701f62a3660d5e5a9d10d64493688b63d85e92e6a86736aa31aab",
+  "../Bend/Shots/Individual/game40.json": "ae8e22f130bdb503f6fbb45ae920bd6cb7ca810044d92a137e98ded3d0837e1e",
+  "../Bend/Shots/Individual/game90.json": "a59228049c08193f2d2a1ad17ab3b3382d0afaadf2930301596e64d9403643e9",
+  "../Bend/Shots/Individual/Individual_31_game40.png": "0f760cf0d41335254107bba4ea941baea0fd924ba2e363c4f0d08d913185ef66",
+  "../Bend/Shots/Individual/Individual_32_game90.png": "bf940e86363e51f6973cf67685d89fb2e3103e5c7d6eef62fce5a295840484ae",
+  "prompts": "2ea3ff105072f432e5e3413e02df37995d659961c51822cd84805aba51c1b461"
+}

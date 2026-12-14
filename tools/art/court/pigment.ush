@@ -1,0 +1,35 @@
+// Reuse the wall survey. Brick losses, ledges and leak paths stay in registration.
+// A draw chooses a family of mineral colours. A separate draw sets the plinth.
+float3 src=max(.112,Pigment.rgb);
+float trim=smoothstep(.794,.839,src.r);
+float3 grain=clamp(Base.rgb/src,.07,1.35);
+float family=min(5.,floor(saturate(PaintIndex)*6.));
+float3 field=family<1.?float3(.735,.547,.345): // buff
+             family<2.?float3(.42,.495,.448):  // green earth
+             family<3.?float3(.662,.384,.275): // iron oxide
+             family<4.?float3(.484,.536,.554): // slate
+             family<5.?float3(.696,.644,.54):  // chalk
+                       float3(.514,.48,.39);   // grey ochre
+float3 foot=lerp(field*float3(.395,.435,.434),field.bgr*float3(.57,.626,.58),Band);
+float tone=lerp(.78,1.065,Lightness);
+float3 faded=lerp(field,float3(.699,.656,.586),Chalk*.42);
+float3 coat=lerp(faded,foot,saturate(Course*(1.07-.47*Band)))*tone;
+float3 frame=lerp(float3(.734,.669,.56),float3(.867,.828,.738),Band);
+float3 oldcoat=lerp(float3(.652,.475,.295),float3(.467,.431,.379),Dust);
+// Keep the original treatment on components without the six placement values.
+float live=step(.00001,PaintIndex+Lightness+Band+Dust+DampLevel+Chalk);
+coat=lerp(lerp(Wash.rgb,Lower.rgb,Course),coat,live);
+frame=lerp(Border.rgb,frame,live);
+oldcoat=lerp(Prior.rgb,oldcoat,live);
+float3 washed=lerp(coat,frame,trim)*grain;
+// Erode the coat edge without moving the wall survey. Age varies the spread of exposed plaster.
+float bare=saturate(Weather.g);
+bare=saturate(bare+live*(Chalk-.42)*bare*(1.-bare)*2.25);
+washed=lerp(washed,oldcoat*grain,bare*(1.-.65*trim));
+float silt=saturate(Weather.r*lerp(1.,.51+Dust*.96,live));
+float3 dusty=lerp(washed,float3(.045,.035,.023),silt*.66);
+dusty*=1.-.412*bare*(1.-bare);
+float green=saturate((Weather.b-.509)*2.48*lerp(1.,.4+DampLevel*1.24,live));
+float salt=saturate((.49-Weather.b)*2.38*lerp(1.,1.29-DampLevel*.79,live));
+float3 moss=lerp(dusty,float3(.042,.05,.018),green*.73);
+return lerp(moss,float3(.569,.53,.455)*grain,salt*.66);

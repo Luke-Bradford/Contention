@@ -1,0 +1,38 @@
+// Contoured knee panels. Static rest coordinates keep the wear fixed during animation.
+[branch] if (Wash.g>.805 && Wash.g<.830) {
+    float kneeID=floor((.829-Wash.g)*250.+.5);
+    float canvasPad=1.-step(2.5,kneeID);
+    float padFace=step(4.5,kneeID);
+    float2 padUV=(frac(Layout*4.)-.059)/.882;
+    float padLeft=step(0.,p.x);
+    float padLot=frac(CutInfo.x*.17247+CutInfo.y*.728+padLeft*.24);
+    float3 padDye=lerp(float3(.043,.068,.058),float3(.207,.156,.081),FACTION_ADC);
+    float3 padPlastic=lerp(float3(.032,.041,.033),float3(.099,.076,.044),FACTION_ADC);
+    float3 padSoil=lerp(float3(.071,.054,.033),float3(.255,.194,.129),fine);
+    float padDust=cloth.grain(p.yxz*1.84+padLot*4.);
+    float padGrain=cloth.grain(p.zxy*6.7+CutInfo.y);
+    float3 padColour=lerp(padPlastic,padDye,canvasPad)*(.87+.29*padLot);
+    if (kneeID==0. || kneeID==3.) padColour*=.46;
+    if (kneeID==1.) padColour*=.65;
+    float padRise=p.z-48.5+.4*FACTION_ADC;
+    float padWidth=abs(abs(p.x)-15.4+.3*FACTION_ADC+.074*padRise);
+    float padLine=abs(padRise+.29*padWidth);
+    float flute=lerp(abs(padWidth-1.84),abs(padLine-1.47),FACTION_ADC);
+    float fluteEnd=lerp(padLine,padWidth,FACTION_ADC);
+    float slotPad=flute+.83*max(0.,fluteEnd-2.41);
+    float groovePad=1.-smoothstep(.064,.209,slotPad);
+    float lipPad=1.-smoothstep(.03,.12,abs(slotPad-.226));
+    float padTrace=abs(padUV.y-.558);
+    float threadPad=(1.-smoothstep(.003,.012,padTrace))*smoothstep(.13,.38,frac(99.*padUV.x));
+    float grimePad=saturate(.2+.64*CutInfo.z+.32*padLot-.063*padRise);
+    float contactPad=smoothstep(.39,.72,.51*padDust+.26*patch+.23*padGrain);
+    float scrubPad=grimePad*(.19+.62*contactPad);
+    padColour=lerp(padColour,padSoil,scrubPad);
+    padColour*=1.+nearFade*padFace*(.25*lipPad-.59*groovePad);
+    if (kneeID==1.) padColour=lerp(padColour,padDye*2.,.46*nearFade*threadPad);
+    float wearPad=(padGrain-.5)*nearFade;
+    float padAO=saturate(1.88*Wash.r);
+    base=padColour*(.9+.23*fine+.24*wearPad)*lerp(.4,1.,padAO);
+    Warp=normalize(float3(Tooth.xy*(.15+.37*canvasPad)+float2(.17*wearPad,nearFade*padFace*.24*(lipPad-groovePad)),1.));
+    FinishORM=float3(padAO,lerp(.49+.35*scrubPad,.86,canvasPad),0.);
+}

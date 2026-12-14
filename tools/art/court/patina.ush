@@ -1,0 +1,19 @@
+// Original render already has plaster, brick, joints, normal relief and ambient dirt.
+// Use the same UV1 chart on each state and keep the light trim distinct from the field.
+float3 source=max(.112,Pigment.rgb);
+float trim=smoothstep(.794,.839,source.r);
+float3 hue=lerp(Wash.rgb,Lower.rgb,Course);
+hue=lerp(hue,Border.rgb,trim);
+float3 grain=clamp(Base.rgb/source,.07,1.35);
+float3 washed=hue*grain;
+float bare=saturate(Weather.g);
+float3 old=Prior.rgb*grain;
+washed=lerp(washed,old,bare*(1.-.65*trim));
+float halo=4.*bare*(1.-bare);
+float silt=saturate(Weather.r);
+float3 dusty=lerp(washed,float3(.045,.035,.023),silt*.66);
+dusty*=1.-.103*halo;
+float green=saturate((Weather.b-.509)*2.48);
+float salt=saturate((.49-Weather.b)*2.38);
+float3 moss=lerp(dusty,float3(.042,.05,.018),green*.73);
+return lerp(moss,float3(.569,.53,.455)*grain,salt*.66);

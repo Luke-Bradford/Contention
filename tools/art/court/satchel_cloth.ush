@@ -1,0 +1,7 @@
+// A darker yoke and double fabric over the knees. Use the original bind position.
+float yoke=smoothstep(132.,135.,z+wave+.19*abs(side))*(1.-smoothstep(147.,151.,z));
+float knees=1.-smoothstep(8.,9.,abs(z-51.-.1*side+.6*wave));
+float folded=saturate(.39*knees+.33*yoke);
+if (suit) fabric=lerp(fabric,Ink3*tint*weave,folded);
+if (strap) fabric=lerp(fabric,Ink3*tint,.25);
+return lerp(fabric,Cloth.rgb,tape);

@@ -1,0 +1,16 @@
+// Map position in metres. The source terrain uses world -Y as positive simulation Y.
+float south=step(-512.,Metres.y);
+float metreY=-Metres.y;
+float ctr=lerp(514.+(metreY-724.)*(10./299.),500.+metreY/30.,south);
+float along=metreY-lerp(875.,60.,south);
+float across=Metres.x-ctr;
+float amount=Opacity*(1.-smoothstep(4.8,5.75,abs(across)))*(1.-smoothstep(22.,23.7,abs(along)));
+float stone=saturate(Finish.b);
+float level=.4*Finish.r*Finish.r;
+float mineral=dot(Aggregate,float3(.29,.59,.12));
+float tooth=clamp(.72+1.23*mineral,.74,1.6);
+float3 binder=lerp(float3(.953,.974,1.),float3(1.16,.943,.689),stone);
+float3 coarse=Aggregate-mineral;
+float3 ground=max(.004,level*(binder*tooth+coarse*.38));
+float shine=clamp(Finish.g-.08*(1.-tooth),.31,.97);
+return lerp(float4(Original.rgb,OldRoughness),float4(ground,shine),amount);

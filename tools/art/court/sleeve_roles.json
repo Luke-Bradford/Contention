@@ -1,0 +1,4 @@
+{
+ "adc": {"role":0, "collar_mm":[0,1,3.4], "material":"T_SoldierKit_adc", "cloth":"canvas", "print_scale":1.0},
+ "edp": {"role":0, "collar_mm":[9,14,2.4], "material":"T_SoldierKit_edp", "cloth":"drill", "print_scale":1.37}
+}

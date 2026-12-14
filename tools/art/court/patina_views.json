@@ -1,0 +1,86 @@
+{
+ "poses": {
+  "game150": "535 472 36",
+  "game90": "535 472 36",
+  "game40": "535 472 36",
+  "street": "513.5 477.7 1.64 2 25.8 64",
+  "corner": "519.65 483.95 6.43 -12.2 44.5 66",
+  "porch": "518.37 472.66 1.78 -1.4 12 52",
+  "sills": "526.54 484.33 3.37 -1.25 65.3 57",
+  "west": "512.4 540.8 1.88 5.8 20.5 56",
+  "entry": "522.68 531.1 1.6 2.05 -5 57",
+  "rail": "540.8 543.44 3.49 2.9 112.4 51",
+  "detail": "525.9 533.94 1.51 -11.4 20.2 34",
+  "shop": "519.25 501.7 1.38 -5 8 71"
+ },
+ "steps": {
+  "whole": {
+   "state": 0,
+   "poses": [
+    "game150",
+    "game90",
+    "game40",
+    "street",
+    "corner",
+    "porch",
+    "sills",
+    "west",
+    "entry",
+    "rail",
+    "detail",
+    "shop",
+    "streetSun",
+    "cornerSun",
+    "westSun",
+    "detailSun"
+   ]
+  },
+  "light": {
+   "state": 1,
+   "poses": [
+    "corner",
+    "street",
+    "game40"
+   ]
+  },
+  "open": {
+   "state": 2,
+   "poses": [
+    "corner",
+    "street",
+    "game40",
+    "cornerSun"
+   ]
+  },
+  "partial": {
+   "state": 3,
+   "poses": [
+    "corner",
+    "street",
+    "game40"
+   ]
+  },
+  "ruin": {
+   "state": 4,
+   "poses": [
+    "corner",
+    "street",
+    "game40"
+   ]
+  },
+  "back": {
+   "state": 2,
+   "poses": [
+    "corner"
+   ]
+  },
+  "reset": {
+   "state": -1,
+   "poses": [
+    "corner",
+    "street",
+    "game40"
+   ]
+  }
+ }
+}

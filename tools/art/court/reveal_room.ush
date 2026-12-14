@@ -1,0 +1,74 @@
+// Inputs are the opening UV, outward world normal, surface-to-eye vector,
+// linear depth in cm, room key and a weather film. Pane mullions are geometry.
+// Project into the recess in units of one typical opening. Positive V is down.
+float3 up = float3(0,0,1);
+float3 axisU = cross(Facade,up);
+axisU *= rsqrt(max(0.00001,dot(axisU,axisU)));
+float3 axisV = cross(Facade,axisU);
+float2 ray = -float2(dot(Eye,axisU),dot(Eye,axisV))/max(0.14,dot(Eye,Facade));
+float closeDetail = 1-smoothstep(1280.0,4600.0,RangeCm);
+float soft = lerp(.038,.004,closeDetail);
+float4 choice = frac(Key*float4(21.19,14.53,9.7,31.32));
+float4 sizes = frac(Key*float4(5.71,25.62,18.7,7.4));
+float2 uv = saturate(Pane);
+
+// Intersection with the back or one of the four sides of a room.
+// Never project a floor through the head of an opening at grazing angles.
+float2 low = float2(-.48-.46*sizes.w,-.32);
+float2 high = float2(1.58+.33*choice.w,1.67);
+float2 distSide = lerp(uv-low,high-uv,step(0.0,ray))/max(abs(ray),float2(.0001,.0001));
+float back = 1.26+sizes.y*.87;
+float travel = min(back,min(distSide.x,distSide.y));
+float2 hit = uv+ray*travel;
+float ceiling = step(distSide.y,travel)*step(ray.y,0);
+float floorHit = step(distSide.y,travel)*step(0,ray.y);
+float side = step(distSide.x,travel);
+float3 plaster = lerp(float3(.061,.058,.046),float3(.039,.048,.046),choice.x);
+float3 room = plaster * (.24+.28*side+.32*ceiling) * lerp(.72,1.19,sizes.x);
+room *= 1-.66*floorHit;
+room *= .89+.24*saturate(hit.y+.3);
+// A darker cupboard against one side. A thin strip of light on its projecting top.
+float cabinetEdge = lerp(.13,1.21,sizes.y);
+float sideMask = (1-smoothstep(cabinetEdge-soft,cabinetEdge+soft,hit.x))*step(.26,choice.z);
+float cabinetTop = .37+.69*sizes.z;
+float furniture = smoothstep(cabinetTop-soft,cabinetTop+soft,hit.y)*sideMask;
+room = lerp(room,float3(.008,.005,.0035),.82*furniture);
+room += float3(.023,.017,.01)*sideMask*(1-smoothstep(.003,.012+soft,abs(hit.y-cabinetTop)))*closeDetail;
+
+// The drapes and the blind hang behind the crossbar at different depths.
+float2 cloth = uv+ray*(.122+.098*sizes.w);
+float left = .055+.42*choice.y;
+float right = .061+.39*sizes.x;
+float gather = (.012+.112*choice.x)*smoothstep(.12,.69,cloth.y)*(1-smoothstep(.71,1.21,cloth.y));
+float curve = gather+.014*saturate(cloth.y);
+float edgeL = left-curve-cloth.x;
+float edgeR = cloth.x-(1-right+curve*(.25+.72*choice.w));
+float distEdge = max(edgeL,edgeR);
+float drape = smoothstep(-soft,soft,distEdge)*step(.137,choice.w);
+float phase = (cloth.x+sign(cloth.x-.5)*curve*.65)*(.86+sizes.z*.41);
+phase += .0047*sin(54*phase+2.9*cloth.y)+.0035*cos(29*phase-3*cloth.y);
+float folds = .715+closeDetail*(.169*cos(phase*88.3)+.088*cos(phase*163.7+sizes.y*4.4));
+folds *= 1-.28*(1-smoothstep(.004,.011+soft,abs(distEdge-.016)));
+float3 linen = lerp(float3(.081,.093,.077),float3(.233,.184,.129),sizes.y);
+// A short net curtain hangs from the head. Keep the fine hem attached to
+// the sheer fabric, even where the heavier curtains are pulled aside.
+float pleat = cos(101*cloth.x+2.6*sin(23*cloth.x)+.75*cloth.y);
+float foot = .69+sizes.z*.48+.007*pleat;
+float hem = step(.59,choice.y)*(1-smoothstep(foot-soft,foot+soft,cloth.y));
+float lace = .215+closeDetail*(.072*pleat+.023*cos(231*cloth.x));
+lace += .114*smoothstep(foot-.027-soft,foot-.023+soft,cloth.y);
+room = lerp(room,linen*1.06,lace*hem);
+room = lerp(room,linen*folds,drape);
+float2 roller = uv+ray*.067;
+float drop = .128+.578*choice.x;
+float blind = (1-smoothstep(drop-soft,drop+soft,roller.y))*step(.70,sizes.z);
+float slat = .76+.104*cos(roller.y*186.0)*closeDetail;
+room = lerp(room,slat*float3(.169,.153,.112),blind);
+room *= 1-.46*blind*(1-smoothstep(.005,.017+soft,abs(roller.y-drop+.012)));
+float shade = .47+.53*smoothstep(-.016,.228,uv.y);
+float jamb = min(min(uv.x,1-uv.x),min(uv.y,1-uv.y));
+room *= shade*(.63+.37*smoothstep(.015,.117,jamb));
+
+// Deposit stays on the pane while the room moves. Unreal supplies the specular reflection.
+float dust = saturate((.11-jamb)*6.0+smoothstep(.73,1,uv.y)*.42);
+return lerp(room,float3(.113,.121,.116),saturate((dust*.38+.061)*Film));

@@ -1,0 +1,55 @@
+// Pack panels and bindings. The material stays on the original rig and uses Cut.
+// A broad combination of values remains when the hardware is subpixel.
+[branch] if (Wash.g>.83) {
+    float isSand=FACTION_ADC;
+    float idPanel=floor((.975-Wash.g)/.015+.5);
+    float bellows=(idPanel==1. || idPanel==4.)?1.:0.;
+    float lidPanel=(idPanel==2. || idPanel==5.)?1.:0.;
+    float wovenTie=(idPanel==3. || idPanel==7.)?1.:0.;
+    float rolled=1.-step(.4,abs(idPanel-6.));
+    float hiddenFold=1.-step(.4,abs(idPanel-8.));
+    float clasp=step(8.5,idPanel);
+    float2 uvPanel=(frac(Layout*4.)-.059)/.882;
+    float dyeLot=frac(.07237*CutInfo.x+.38*CutInfo.y);
+    float absorb=CutInfo.z;
+    float3 packDark=lerp(float3(.022,.034,.030),float3(.074,.067,.039),isSand);
+    float3 packCanvas=lerp(float3(.056,.081,.070),float3(.314,.235,.129),isSand);
+    float3 packEdge=lerp(float3(.19,.215,.163),float3(.38,.308,.179),isSand);
+    float3 yarn=lerp(Ink2,Ink4,.52);
+    float3 fieldDye=lerp(packCanvas,Ink0,.11+.24*dyeLot);
+    float3 facing=lerp(packDark,fieldDye,.25+.39*absorb);
+    float3 lidColour=lerp(fieldDye,packEdge,.34+.56*dyeLot);
+    float3 beltDye=lerp(lerp(Ink0,Ink2,.47),packDark,.37+.34*isSand);
+    float3 tintLoad=lerp(fieldDye,facing,bellows);
+    tintLoad=lerp(tintLoad,lidColour,lidPanel);
+    tintLoad=lerp(tintLoad,lerp(packCanvas,packDark,.45),rolled);
+    tintLoad=lerp(tintLoad,beltDye,wovenTie);
+    tintLoad=lerp(tintLoad,packDark*.66,hiddenFold);
+    float threadDust=cloth.grain(p.zxy*2.59+.3*CutInfo.x);
+    float pilling=cloth.grain(p*6.4-CutInfo.x);
+    float lacing=nearFade*(.35*(threadDust-.5)+.21*(pilling-.5));
+    float rubLoad=pow(saturate(.42*fine+.33*patch+.25*macro+.14*absorb),2.);
+    float dirtyBottom=1.-smoothstep(lerp(101.,111.,isSand),lerp(114.,123.,isSand),p.z+8.*(fine-.5));
+    float3 loadBase=lerp(tintLoad,tintLoad*float3(1.19,1.04,.79),.24*absorb);
+    loadBase=lerp(loadBase,lerp(packEdge,yarn,.5),.22*rubLoad);
+    loadBase=lerp(loadBase,float3(.048,.036,.021),dirtyBottom*(.25+.48*patch));
+    // Dirt along a double line of lockstitch. Run thread with the length
+    // of the binding and trace the turnover on each large sewn panel.
+    float crossTape=abs(frac(uvPanel.x*2.+.5)-.5);
+    float tapeEdge=abs(crossTape-.277);
+    float trackV=abs(uvPanel.y-.79);
+    float trackH=abs(uvPanel.y-.17);
+    float seamHere=lerp(min(trackV,trackH),tapeEdge*.82,wovenTie);
+    float piping=1.-smoothstep(.002,.018,seamHere);
+    float stitchThread=1.-smoothstep(.001,.011,abs(seamHere-.024));
+    float individual=frac(lerp(uvPanel.x*111.,uvPanel.y*62.,wovenTie));
+    float dashLoad=smoothstep(.14,.43,individual);
+    float abrasion=1.-smoothstep(.023,.17,min(uvPanel.y,1.-uvPanel.y));
+    float edgeFade=nearFade*(1.-clasp)*(1.-hiddenFold);
+    loadBase*=.77+.44*Wash.r+.13*(macro-.5)+lacing+.15*absorb;
+    loadBase*=1.-.34*piping*edgeFade;
+    loadBase=lerp(loadBase,yarn,edgeFade*(.43*stitchThread*dashLoad+.12*abrasion*rubLoad));
+    base=lerp(loadBase,float3(.026,.023,.019)*(.8+rubLoad),clasp);
+    Warp=normalize(float3(Tooth.xy*.25+float2(lacing,.17*piping*edgeFade+.09*(seed-.5)),1.));
+    FinishORM=float3(saturate(Wash.r*2.04),lerp(.86+.07*lacing,.48,clasp),.53*clasp);
+}

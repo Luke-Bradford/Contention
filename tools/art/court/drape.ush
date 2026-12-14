@@ -1,0 +1,57 @@
+// Folded pocket panels. The weave follows the chart around the sewn fabric.
+// End fans have a different chart with no continuation of the topstitching.
+[branch] if (Wash.g>.407 && Wash.g<.468) {
+    float panelIndex=(.460-Wash.g)*125.;
+    float backingCloth=step(.462,Wash.g);
+    float panelId=lerp(floor(panelIndex+.5),-1.,backingCloth);
+    float endFan=step(.15,panelIndex-panelId);
+    float tongue=(panelId==2. || panelId==5.)?1.:0.;
+    float foldOver=(panelId==1. || panelId==4.)?1.:0.;
+    float widePanel=(panelId==3. || panelId==4.)?1.:0.;
+    float stud=step(5.5,panelId);
+    float2 clothCoord=(frac(Layout*4.)-.059)/.882;
+    float hemlength=lerp(lerp(113.,68.,widePanel),48.,foldOver);
+    float girth=lerp(286.,501.,widePanel);
+    float lateral=abs(frac(clothCoord.x-.22)-.5);
+    float seamX=abs(lateral-lerp(.084,.137,widePanel))*girth;
+    float seamY=abs(clothCoord.y-lerp(.884,.812,foldOver))*hemlength;
+    float lower=min(seamY,seamX);
+    float stitchPos=lerp(clothCoord.y*hemlength,clothCoord.x*girth,step(seamY,seamX));
+    float ridgeDist=lerp(lower,abs(frac(clothCoord.x*2.+.167)-.5)*26.,tongue);
+    float wale=1.-smoothstep(.38,1.68,ridgeDist);
+    float pipingRim=1.-smoothstep(.34,1.43,abs(ridgeDist-2.1));
+    float dash=smoothstep(.1,.29,frac(lerp(stitchPos,clothCoord.y*67.,tongue)*.229));
+    float stitchMask=(1.-endFan)*(1.-stud)*(1.-backingCloth)*nearFade;
+    float flecks=cloth.grain(p.yzx*4.5+CutInfo.x*1.31);
+    float nap=cloth.grain(p*1.19-CutInfo.x);
+    float wornSpot=saturate(.76*nap+.24*flecks+.27*CutInfo.z);
+    float edgeLight=(1.-smoothstep(.06,.26,min(clothCoord.y,1.-clothCoord.y)))*(1.-endFan);
+    float placement=saturate(.24+.49*CutInfo.y+.26*sin(CutInfo.x+floor((p.x+4.5)/9.)*2.3));
+    float3 clothBase=lerp(Ink1,Ink0,placement);
+    clothBase=lerp(clothBase,Ink3,.24*foldOver);
+    clothBase=lerp(clothBase,Ink2,.09+.51*tongue+.12*widePanel+.10*CutInfo.z);
+    float grimeMask=(1.-smoothstep(.23,.48,wornSpot))*.26;
+    clothBase=lerp(clothBase,float3(.059,.038,.018),grimeMask);
+    float threadNoise=(flecks-.5)*.5+(nap-.5)*.29;
+    float fadeRim=edgeLight*smoothstep(.33,.84,wornSpot);
+    float3 dyed=lerp(clothBase,Ink2,fadeRim*.46);
+    dyed*=.87+.45*Wash.r+nearFade*threadNoise+.13*(fine-.5);
+    dyed*=1.-stitchMask*.37*wale;
+    dyed=lerp(dyed,Ink2*1.34,.59*pipingRim*stitchMask*dash);
+    // Horizontal cloth strips draw tight around the vest sides, with worn
+    // binding at each edge and dark bar tacks on the vertical joints.
+    float panelWave=p.z+.19*sin(.37*p.x+.13*p.z)+.18*nap;
+    float webRow=abs(frac(panelWave/3.25)-.5)*3.25;
+    float wovenBand=1.-smoothstep(1.04,1.22,webRow);
+    float barTack=1.-smoothstep(.08,.25,abs(frac((p.x+.03*p.z)/4.16)-.5)*4.16);
+    float weltMask=1.-smoothstep(.04,.135,abs(webRow-.87));
+    float fray=smoothstep(.17,.53,frac(p.x*2.75));
+    float3 strapDye=lerp(Ink1,Ink0,.38+.4*CutInfo.y)*(.81+threadNoise*.46);
+    float3 ribbing=lerp(strapDye*.46,strapDye,wovenBand);
+    ribbing=lerp(ribbing,Ink2,nearFade*(.24*fray*weltMask+.21*barTack*wovenBand));
+    ribbing*=.71+.56*Wash.r;
+    dyed=lerp(dyed,lerp(strapDye*.82,ribbing,nearFade),backingCloth);
+    base=lerp(dyed,lerp(Ink3*.39,Ink1,wornSpot*.43),stud);
+    Warp=normalize(float3(Tooth.xy*.39+nearFade*.10*float2(nap-flecks,flecks-.5),1.));
+    FinishORM=float3(saturate(Wash.r*2.18),lerp(.86+.06*threadNoise,.48,stud),.22*stud);
+}

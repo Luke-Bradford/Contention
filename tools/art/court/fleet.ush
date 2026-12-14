@@ -1,0 +1,29 @@
+// Each panel samples the same dry-film pattern in local metres. The low
+// dirt band breaks around the arches. Preserve blue patches and glass.
+float3 p=LocalCm*.01;
+float3 q=p+float3(Dust.rg,0.);
+float3 base=Pigment.rgb;
+float mark=smoothstep(.02,.14,base.b-base.r);
+float coat=smoothstep(.03,.135,dot(base,float3(.32,.56,.12)))*(1.-mark);
+float3 shade=base*lerp(1.,Tint.rgb,coat);
+float wide=cloth.grain(q*2.13);
+// Coarse bands of faded paint on upper panels. The pattern changes per
+// cab and remains stable when the cab turns or the distance mesh changes.
+float cloud=cloth.grain(q*1.8+float3(7.4,11.,2.3));
+float broken=cloth.grain(q*8.8);
+float swath=smoothstep(.43,.51,cloud*.71+wide*.17+broken*.12);
+float respray=coat*smoothstep(.95,1.42,p.z)*(1.-step(.01,Moving.r));
+shade*=lerp(float3(1.,1.,1.),lerp(float3(.62,.73,.56),float3(1.15,1.10,1.00),swath),respray);
+float ripple=cloth.grain(q*float3(8.4,8.4,5.2));
+float wet=cloth.grain(q*float3(55.,55.,3.75)+ripple*.61);
+float fine=1.-smoothstep(.009,.065,length(fwidth(p)));
+float grit=lerp(.5,cloth.grain(q*142.),fine);
+float height=p.z+.18*(ripple-.5)+.38*(wide-.5);
+float tyre=step(.01,Moving.r);
+float splash=lerp(1.-smoothstep(.41,1.73,height),.29,tyre);
+float stain=saturate((wet-.37)*1.94)*saturate(1.65-p.z)*fine;
+float patch=.57*wide+.28*ripple+.15*grit;
+float3 dirt=lerp(float3(.066,.042,.021),float3(.305,.233,.148),patch);
+float weight=saturate(splash*(.53+.8*patch)+.24*stain);
+shade*=1.+(.32*wide+.20*ripple+.22*(grit-.5)-.26)*coat;
+return lerp(shade,dirt,weight*Dust.b*(1.-mark));

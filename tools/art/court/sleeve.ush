@@ -1,0 +1,36 @@
+// The faction palette is linear RGB. Blend small shapes back into the cloth
+// when a pixel covers several centimetres. Team patches retain the source atlas.
+float border=.022+.092*(1-nearFade);
+float small=lerp(.5,seed,nearFade);
+float3 pattern=lerp(Ink3,Ink1,smoothstep(.31-border,.31+border,field));
+pattern=lerp(pattern,Ink0,smoothstep(.48-border,.48+border,field));
+pattern=lerp(pattern,Ink2,smoothstep(.632-border,.632+border,field));
+pattern=lerp(pattern,Ink4,.84*smoothstep(.718-border,.75+border,field+.082*(small-.5)));
+float3 printDye=lerp(pattern,Ink2,.09*exposure);
+float3 pack=lerp(Ink1,Ink0,CutInfo.y*.63)*.69;
+float3 strap=lerp(Ink2,Ink0,CutInfo.y)*.78;
+float3 base=Dye;
+// EDP bands are dyed directly into the suit atlas. Preserve the mask
+// before replacing the surrounding camouflage. ADC squares have a trim cell.
+float dyedTape=suit*smoothstep(.042,.125,Dye.r-max(Dye.g,Dye.b)*1.62);
+tape=max(tape,dyedTape);
+float3 binding=lerp(Ink0,Ink1,.49);
+float3 neck=lerp(Ink1,Ink3,.62);
+float inside=1.-smoothstep(.25,.35,Wash.g);
+float top=smoothstep(100.,124.,p.z);
+float sleeve=smoothstep(16.,27.,abs(p.x))*smoothstep(95.,115.,p.z);
+float elbow=1.-smoothstep(3.,11.,abs(abs(p.x)-35.));
+float patchFade=lerp(.71,1.,nearFade);
+float3 shirt=lerp(printDye,min(Dye,Ink2),.18)*(.93+.08*top+.14*sleeve);
+float join=smoothstep(.12,.22,elbow)*(1.-smoothstep(.25,.34,elbow));
+shirt=lerp(shirt,binding*.81,.64*elbow*sleeve*patchFade);
+shirt=lerp(shirt,Ink3,.51*join*sleeve*nearFade);
+base=lerp(base,shirt,suit);
+base=lerp(base,(.74+.15*fine)*lerp(Ink0,printDye,.86),cover);
+base=lerp(base,lerp(binding*.62,neck,inside),carrier);
+base=lerp(base,pack*(.87+.27*patch),canvas);
+base=lerp(base,strap,web);
+float tooth=clamp(1.0+(Fibre.g-.85)*.61+(detail-.5)*.272+(seed-.5)*.09,.74,1.21);
+base=lerp(base,base*tooth*lerp(.71,1.12,saturate(Wash.r*1.37)),textile);
+base=lerp(base,Ink2,scuff*.38*textile);
+base=lerp(base,float3(.064,.044,.029)*(.79+fine*.53),boot);

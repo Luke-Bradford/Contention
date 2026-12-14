@@ -1,0 +1,38 @@
+// Gathered sleeve ends. Both sides share a chart in wrist space.
+// V follows the bunch, the folded binding and the overlap onto the glove.
+[branch] if (Wash.g>.187 && Wash.g<.203) {
+    float cx=(Layout.x-.625)/.144+.5;
+    float cy=(.974-Layout.y)/.198;
+    float fibreNoise=cloth.grain(p*4.9+CutInfo.x);
+    float fuzzy=.43*(fibreNoise-.5)+.27*(seed-.5);
+    float fuzz=nearFade*fuzzy;
+    float pull=smoothstep(.36,.48,cy)*(1.-smoothstep(.77,.85,cy));
+    float endcap=smoothstep(.85,.99,cy);
+    float cuffDist=min(abs(cy-.57),abs(cy-.72));
+    float overlap=abs(frac(cx-.21+.5)-.5);
+    float catchEnd=1.-smoothstep(.087,.092,overlap);
+    float seamY=1.-smoothstep(.006,.021,cuffDist);
+    float seamX=1.-smoothstep(.002,.006,abs(overlap-.079));
+    float threadMark=max(seamX*pull,seamY)*smoothstep(.15,.42,frac(54.*cx+6.*cy));
+    float3 canvasBand=lerp(Ink0,Ink1,.2+.51*CutInfo.y);
+    float3 canvasTie=lerp(canvasBand,Ink2,.21+.26*catchEnd);
+    float3 stitched=lerp(printDye,canvasTie,pull)*(.91+fuzz+.09*CutInfo.z);
+    stitched=lerp(stitched,Ink3*.54,endcap);
+    float edging=1.-smoothstep(.02,.048,abs(cy-.37));
+    float pinchRim=1.-smoothstep(.008,.022,abs(overlap-.094));
+    stitched*=1.-.27*edging-.38*pinchRim*pull*nearFade;
+    base=lerp(stitched,Ink2*1.24,threadMark*.57*nearFade);
+    Warp=normalize(float3(Tooth.xy*.46+float2(fuzz,.25*seamY*nearFade),1.));
+    FinishORM=float3(.96-.24*edging-.16*endcap,.83+fuzz*.1,0.);
+}
+// Flat-felled seams on the reinforced elbow panel. Preserve team tape.
+[branch] if (suit>.5 && sleeve>.05 && nearFade>.0) {
+    float wx=abs(p.x)+.14*p.y+.085*(p.z-120.)+.11*(patch-.5);
+    float edgeDist=abs(abs(wx-35.)-7.1);
+    float run=frac((p.z+.38*p.y)*2.39);
+    float cord=1.-smoothstep(.04,.124,edgeDist);
+    float sewing=(1.-smoothstep(.037,.106,abs(edgeDist-.19)))*smoothstep(.13,.46,run);
+    float sleeveShade=nearFade*sleeve;
+    base*=1.-.33*cord*sleeveShade;
+    base=lerp(base,Ink2*1.29,.44*sewing*sleeveShade);
+}

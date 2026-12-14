@@ -1,0 +1,69 @@
+// The EDP pack charts occupy the last quarter of canvas. No additional texture fetches.
+// Work in bind-pose centimetres, so dirt and seams stay fixed when the wearer moves.
+float span=max(length(ddx(RestCm)),length(ddy(RestCm)));
+if (Layout.x<=.6875 || Layout.x>=.75 || Layout.y<.25 || Layout.y>=.5) return Cloth.rgb;
+
+float live=step(.001,ClothTone);
+float phase=lerp(.27,Bolt,live);
+float lot=lerp(.46,RollDye,live);
+float fade=lerp(.46,Bleach,live);
+float rain=lerp(.43,Damp,live);
+float dust=lerp(.35,Soil,live);
+float tint=lerp(1.,ClothTone,live);
+float3 p=RestCm;
+float depth=max(abs(p.x),abs(p.y));
+float side=abs(p.x)<abs(p.y)?p.x:p.y;
+float z=p.z;
+float nearView=1.-smoothstep(.16,.87,span);
+float threadView=1.-smoothstep(.052,.18,span);
+
+// Overlapping irregular blotches. The only sliding coordinate is the saved personal cut.
+struct DrillGrain {
+    float noise(float3 q) {
+        float3 n=floor(q);
+        float3 f=frac(q);
+        f=f*f*(3.-2.*f);
+        float t=dot(n,float3(1.,71.,119.));
+        float4 lo=frac((t+float4(0.,1.,71.,72.))*.1031);
+        float4 hi=frac((t+float4(119.,120.,190.,191.))*.1031);
+        lo=frac(lo*lo*(lo+31.71)*2.);
+        hi=frac(hi*hi*(hi+31.71)*2.);
+        float4 h=lerp(lo,hi,f.z);
+        return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
+    }
+};
+DrillGrain g;
+float3 q=float3(side,depth,z)+float3(19.,-33.,51.)*phase;
+float wave=g.noise(q*float3(.21,.28,.13));
+float grit=g.noise(q*1.18);
+float nap=g.noise(q*3.23);
+float fibre=clamp(Cloth.g/.28,.62,1.35);
+float wear=.61*wave+.24*grit+.15*nap;
+float3 dye=lerp(float3(.034,.041,.028),float3(.066,.071,.048),lot);
+dye*=tint*(.88+fibre*.15+nearView*((grit-.5)*.23+(nap-.5)*.12));
+float roll=1.-smoothstep(108.9,110.6,z);
+float pocket=smoothstep(31.65,32.85,depth)*(1.-roll)*smoothstep(105.,107.,z);
+float top=smoothstep(119.,131.,z);
+float3 canvas=dye*lerp(1.,.64,roll);
+canvas=lerp(canvas,canvas*float3(1.23,1.14,.95),pocket);
+canvas*=1.-rain*(.08+.26*(1.-smoothstep(101.,122.,z))+.18*wave);
+canvas=lerp(canvas,float3(.122,.115,.078),saturate(.15*fade*top+.24*wear*dust));
+float mud=1.-smoothstep(99.,110.,z+5.*(wear-.5));
+canvas=lerp(canvas,float3(.052,.034,.018),mud*dust*(.28+.48*grit));
+
+// A folded edge, recessed zip, double row of thread and a worn lower roll.
+// The pocket sits proud of the bag only at the two nearer levels of detail.
+float sag=.53*(1.-saturate(abs(side)/10.));
+float flap=z-119.4+sag+.085*(grit-.5);
+float lip=1.-smoothstep(.06,.28,abs(flap));
+float shadow=1.-smoothstep(.26,1.37,abs(flap+.31));
+float rim=1.-smoothstep(.18,.56,abs(abs(side)-10.34));
+float seam=1.-smoothstep(.02,.14,abs(abs(flap-.83)-.18));
+float stitch=seam*smoothstep(.14,.38,frac(side*2.45+.23));
+float lower=1.-smoothstep(.08,.42,abs(z-106.16-.16*wave));
+float binding=1.-smoothstep(.17,.50,abs(abs(side)-14.48));
+float rub=nearView*(.22*binding+.17*rim*pocket+.18*lip*pocket+.16*lower*roll);
+canvas*=1.-nearView*(pocket*(.46*lip+.32*shadow+.30*rim)+.27*lower*roll+.28*binding);
+canvas=lerp(canvas,float3(.144,.132,.093),rub*(.36+.64*wear));
+canvas=lerp(canvas,float3(.169,.151,.095),threadView*pocket*stitch*.68);
+return max(.008,canvas);

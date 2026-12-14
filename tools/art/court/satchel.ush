@@ -1,0 +1,52 @@
+// The two packs have the same depth profile and different mounting heights.
+// One material reads the measured vertical shift from its role instance.
+float raised=step(5.,BagRise);
+float h=z-BagRise;
+float d=depth-.138*raised;
+float u=side*(1.-.0435*raised);
+float ax=abs(u);
+float fibres=clamp(Cloth.g/.28,.6,1.34);
+float scuff=.59*wave+.23*grit+.18*nap;
+float roll=1.-smoothstep(108.9,110.6,h);
+float pocket=smoothstep(31.65,32.75,d)*(1.-roll)*smoothstep(105.,107.,h);
+float ridge=smoothstep(119.,131.,h);
+
+// Waxed shell, replacement pocket cloth and a rolled bottom with a different dye bath.
+float3 shell=lerp(float3(.021,.027,.017),float3(.044,.048,.032),lot);
+float3 cloth=lerp(shell*float3(1.12,1.03,.97),float3(.064,.056,.033)*(.74+.38*lot),raised);
+float3 canvas=lerp(shell,cloth,pocket);
+canvas=lerp(canvas,shell*lerp(float3(.66,.63,.57),float3(.91,.98,.82),raised),roll);
+canvas*=tint*(.87+fibres*.16+nearView*((grit-.5)*.21+(nap-.5)*.15));
+canvas*=1.-rain*(.1+.24*(1.-smoothstep(101.,122.,h))+.16*wave);
+canvas=lerp(canvas,float3(.102,.09,.064),saturate(.17*fade*ridge+.18*scuff*dust));
+float mud=1.-smoothstep(99.,110.,h+5.*(scuff-.5));
+canvas=lerp(canvas,float3(.053,.035,.019),mud*dust*(.25+.52*grit));
+
+// A deeper, curved flap on the high pocket. Bindings and seams disappear before they alias.
+float sag=(.53+1.6*raised)*(1.-saturate(ax/10.));
+float edge=h-119.4+raised*1.9+sag+.09*(grit-.5);
+float lip=1.-smoothstep(.06,.28,abs(edge));
+float groove=1.-smoothstep(.22,1.18,abs(edge+.34));
+float border=1.-smoothstep(.17,.54,abs(ax-10.34));
+float seam=1.-smoothstep(.02,.14,abs(abs(edge-.85)-.18));
+float thread=seam*smoothstep(.14,.38,frac(u*2.45+.23));
+float bottom=1.-smoothstep(.12,.55,abs(h-106.16-.19*wave));
+float binding=1.-smoothstep(.17,.54,abs(ax-14.48));
+canvas*=1.-.21*raised*pocket*smoothstep(-.17,.17,edge);
+canvas*=1.-nearView*(pocket*(.48*lip+.28*groove+.27*border)+.25*bottom*roll+.29*binding);
+
+// A sewn repair and a worn cord channel. Position follows the personal cloth cut.
+float2 patch=float2(u+lerp(-4.,4.,phase),h-112.5);
+patch.y+=patch.x*(lot-.55)*.27;
+float2 inset=abs(patch)-float2(3.43,1.94);
+float repairEdge=max(inset.x,inset.y)+.08*(nap-.5);
+float repair=nearView*pocket*raised*smoothstep(-.16,.16,-repairEdge);
+canvas=lerp(canvas,shell*float3(1.2,1.27,1.26)*(.87+.18*grit),repair);
+float stitch=1.-smoothstep(.024,.115,abs(repairEdge+.29));
+stitch*=smoothstep(.12,.31,frac(2.64*(patch.x+patch.y)));
+float hem=1.-smoothstep(.06,.27,abs(repairEdge));
+canvas*=1.-.36*hem*pocket*raised*nearView;
+float polished=nearView*(.22*binding+.17*border*pocket+.21*lip*pocket+.17*bottom*roll);
+canvas=lerp(canvas,float3(.159,.141,.09),polished*(.36+.64*scuff));
+canvas=lerp(canvas,float3(.17,.151,.10),threadView*saturate(pocket*thread*.75+repair*stitch*.7));
+return max(.007,canvas);

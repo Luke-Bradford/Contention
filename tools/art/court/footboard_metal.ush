@@ -1,0 +1,27 @@
+// Cab-space weathering. UV4 above ten is reserved for the stationary step.
+if(Region.x>10.){
+    float3 p=LocalCm*.01;
+    float3 q=p+float3(Soil.xy,.35*Soil.x);
+    float px=length(fwidth(p));
+    float scale=1.-smoothstep(.004,.027,px);
+    float soil=cloth.grain(q*float3(4.9,5.6,15.7));
+    float rust=cloth.grain(q*27.+soil*.71);
+    float grit=lerp(.5,cloth.grain(q*180.),scale);
+    float edge=1.-smoothstep(.002,.012,abs(p.z-.905));
+    float foot=1.-smoothstep(.06,.49,abs(p.x+.19+.065*(soil-.5)));
+    float trace=saturate(.29+.31*foot+.33*edge+.22*(grit-.5)+.2*(rust-.5));
+    float3 steel=float3(.072,.069,.058)*(.61+.38*soil+.35*grit);
+    float corrosion=smoothstep(.54,.69,rust*.5+soil*.29+grit*.21);
+    steel=lerp(steel,float3(.178,.066,.022),corrosion);
+    float3 polish=float3(.23,.218,.19)*(.45+grit);
+    int part=(int)round(Region.x);
+    if(part==12||part==14||part==17)steel=lerp(steel,polish,trace);
+    if(part==13||part==11)steel*=.77+.41*trace;
+    if(part==18||part==15)steel*=.25;
+    if(part==16)steel=float3(.59,.174,.014)*(.87+.22*grit+.19*cos(p.x*930.)*scale);
+    float3 dirt=lerp(float3(.105,.062,.032),float3(.32,.236,.134),rust);
+    float road=saturate(.17+Soil.b*.36+(soil-.5)*.31+(grit-.5)*.68-.27*trace);
+    if(part==16)road*=.4;
+    if(part==18)road*=.39;
+    return lerp(steel,dirt,road);
+}

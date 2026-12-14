@@ -1,0 +1,10 @@
+// The paint mesh uses UE centimetres and flips map Y. Keep the road centre,
+// water and wet spots, and limit this dry-grass study to the southern field.
+float2 xy = World.xy * float2(0.01,-0.01);
+float2 field = (xy - float2(501.9,60.0)) / float2(42.0,72.0);
+float weight = 1.0 - smoothstep(0.41,1.0,dot(field,field));
+float dx = abs(xy.x - 500.0 - xy.y/30.0);
+weight *= smoothstep(3.0,4.65,dx) * (1.0 - saturate(Wet.x));
+weight *= (1.0 - smoothstep(0.1,0.72,max(Paving.x,Paving.y)));
+weight *= smoothstep(.65,.84,SurfaceRough);
+return lerp(OriginalSpec,0.036,weight);
