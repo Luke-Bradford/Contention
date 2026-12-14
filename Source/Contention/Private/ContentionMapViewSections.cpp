@@ -161,7 +161,8 @@ UDecalComponent* AContentionMapView::AddMarkDecal(FName Id, const FVector& World
 	const FVector Extent = (Size ? *Size : FVector(1, 1, 0.5)) * 0.5 * CmPerMetre;
 	Decal->DecalSize = FVector(Extent.Z, Extent.X * Scale, Extent.Y * Scale);
 	const FVector Dir = Into.GetSafeNormal();
-	Decal->SetWorldLocationAndRotation(WorldAt, FRotationMatrix::MakeFromXZ(Dir, FVector::UpVector).Rotator());
+	const FVector UpRef = FMath::Abs(Dir.Z) > 0.99 ? FVector::ForwardVector : FVector::UpVector; // a roof mark looks straight down
+	Decal->SetWorldLocationAndRotation(WorldAt, FRotationMatrix::MakeFromXZ(Dir, UpRef).Rotator());
 	Decal->SetFadeScreenSize(0.002f);
 	if (FadeAfterS > 0.f)
 	{
