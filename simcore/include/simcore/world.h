@@ -79,6 +79,8 @@ enum class VehicleManoeuvre : std::uint8_t {
 };
 inline constexpr std::uint8_t kVehicleManoeuvreCount = 3;
 
+inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
+
 struct Squad {
     PlayerId owner = 0;
     std::vector<std::uint32_t> members; // soldier indices, ascending; fixed at spawn (never added or removed)
@@ -143,6 +145,15 @@ struct Squad {
     Vec2 coverThreat{};
     // formations.md 13.4 (#823): the first tick a halted squad shot at may search for cover again. Starts 0.
     Tick coverRetryTick = 0;
+    // Drills (#836, drills.md 3, 8). lastShotAt: the last tick a member was shot at (kNeverTick = never).
+    // reactUntil: a squad on the move goes to ground until this tick (reacting while tick < reactUntil; 0 =
+    // not reacting). contactPoint / contactTick / hasContact: the contact mark the HUD reads, set by a
+    // reaction and never cleared (a later contact overwrites it). Set only on a World with combat rules.
+    Tick lastShotAt = kNeverTick;
+    Tick reactUntil = 0;
+    Vec2 contactPoint{};
+    Tick contactTick = 0;
+    bool hasContact = false;
     // Indirect fire (#186, indirect-fire.md 3, 7). A FireMission at missionPoint P is running while
     // missionActive, with roundsLeft rounds still to launch. Ranging: rangingPoint R and rangedCount k
     // (observed impacts on R), valid while hasRanging. setUpTick: the tick the squad last halted (spawn, or a
@@ -444,7 +455,10 @@ enum class CombatEventType : std::uint8_t {
     // state) once when a tree's state rises, in the destruction step (or the crush step), even if states were
     // skipped. TreeCleared (`tree`) once when a crusher entering a cell of its trunk clears the trunk.
     TreeDamaged,
-    TreeCleared
+    TreeCleared,
+    // Drills (#836, drills.md 3, 8): ContactReact (`squad`, `at` = the contact point) once when a squad on
+    // the move is shot at after react.fresh_s of quiet and goes to ground, in the drills step.
+    ContactReact
 };
 
 struct CombatEvent {
@@ -485,7 +499,6 @@ struct CombatEvent {
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
-inline constexpr Tick kNeverTick = UINT32_MAX; // "never" for tick-valued state (last shot, spotted until)
 // formations.md 11.7: how close a goal must be to a cover cell's centre to count as "sent there" (metres).
 // The sim writes the centre itself, so this only absorbs float noise; it is not a balance number.
 inline constexpr Scalar kCoverGoalToleranceM = Scalar(0.01);
@@ -719,6 +732,17 @@ class World {
     // `moving`) and any member is walking to cover.
     bool soldierWalkingToCover(std::uint32_t i) const;
     bool squadTakingCover(std::uint32_t s) const;
+    // Drills (#836, drills.md 3.2, 8): squad `s` is on the ground after a contact (tick < reactUntil), and
+    // its contact mark (empty until the first reaction; a later contact overwrites it).
+    bool squadReacting(std::uint32_t s) const { return tick_ < squads_[s].reactUntil; }
+    struct Contact {
+        Vec2 point;
+        Tick tick;
+    };
+    std::optional<Contact> squadContact(std::uint32_t s) const {
+        const Squad& q = squads_[s];
+        return q.hasContact ? std::optional<Contact>(Contact{q.contactPoint, q.contactTick}) : std::nullopt;
+    }
     const std::vector<CombatEvent>& events() const { return events_; }
     const std::vector<Squad>& squads() const { return squads_; }
     // The waypoints squad `s` still has to walk, in order (path[pathNext] .. destination), for the path
@@ -1051,6 +1075,10 @@ class World {
     Vec2 followerGoal(const Squad& s, std::uint32_t member, Vec2 slotGoal) const;
     Vec2 blockedStep(std::uint32_t soldier, Vec2 from, Vec2 to) const;
     // Taking cover (#173, formations.md 11); no-ops without a grid or combat rules.
+    // Drills (#836, drills.md 3, 7 step 7b): react to contact, then lastShotAt for the squads shot at.
+    void updateDrills();
+    bool drillEligible(const Squad& s) const;                      // drills.md 1 "eligible"
+    void markShotAt(std::uint32_t soldier, std::uint32_t shooter); // a shot targeted or near-missed `soldier`
     void takeCoverAfterHalts(); // end of movement: halted squads, in index order
     void takeCover(std::uint32_t squad, const std::vector<CellXY>& offsets); // 11.3 Q, then 11.4 per seeker
     std::uint32_t coverRank(CellXY c, CellXY q) const;                       // 11.1 rank(c) against Q's cell
@@ -1380,6 +1408,10 @@ class World {
     std::vector<std::uint8_t> halted_;
     std::vector<std::uint64_t> reserved_;
     std::vector<CellXY> coverOffsets_;
+    // Drills scratch (#836): per squad, the first shooter of a shot that targeted or near-missed one of its
+    // members this tick (kNoSoldier = none). Sized on demand; cleared by the drills step, so zero / none
+    // between steps and not part of the state hash.
+    std::vector<std::uint32_t> shotAtBy_;
     std::vector<CellXY> underFireOffsets_; // #823: its own radius-3 list, same tie order (not a prefix)
     // Combat scratch: always zero / kNoTarget between steps, so not part of the state hash.
     std::vector<Scalar> pendingDamage_;

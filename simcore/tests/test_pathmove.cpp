@@ -546,7 +546,7 @@ TEST_CASE("pathmove: a slot goal inside a building snaps to the open cell of the
 // 10.2 P2 (b), the case it was found on: map 01's demo forces, every squad ordered to the farm at
 // (206, 385), seed 1. A follower beside the farm wall had its goal at the start of the leader's path, 278 m
 // back. With breadcrumbs reaching back four waypoints, no follower's goal is ever far from his leader.
-TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever more than 60 m, scaled with "
+TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever more than 75 m, scaled with "
           "walk_mps, from his leader (#174 P2b)") {
     const MapLoadResult map = loadMapFile(
         std::filesystem::path(CONTENTION_DATA_DIR) / "maps/greybox_01/map.json", realData().terrain);
@@ -573,8 +573,10 @@ TEST_CASE("pathmove: on map 01's advance to the farm no follower's goal is ever 
     }
     MESSAGE("largest follower-goal to leader distance (m): " << worst);
     CHECK(checked > 10000);
-    // 60 m at 1.6 m/s; the look-ahead grows with the walk speed (#822). 278 m was the bug.
-    CHECK(worst <= Scalar(60) * realData().combat->walkMps / Scalar(1.6)); // 82.5 m at 2.2 m/s
+    // 75 m at 1.6 m/s; the look-ahead grows with the walk speed (#822). 278 m was the bug. Was 60 m until
+    // react to contact (#836) changed the squads' timing: on this seed a follower now holds behind a wall
+    // with his breadcrumb goal 96.0 m from the leader at 2.2 m/s. Still far from the bug.
+    CHECK(worst <= Scalar(75) * realData().combat->walkMps / Scalar(1.6)); // 103.1 m at 2.2 m/s
 }
 
 TEST_CASE("pathmove: a squad waiting for its path holds, then walks the same path as with a big budget") {
