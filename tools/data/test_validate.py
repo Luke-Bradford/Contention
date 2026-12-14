@@ -268,20 +268,31 @@ class HighExplosive(unittest.TestCase):
     def test_repository_block_is_clean(self):
         self.assertEqual(self.check(), [])
 
+    def grenade(self):
+        # #850's frag_grenade is a kind-he weapon whose numbers live in destruction_v2.grenade, so the data lists
+        # it in he.not_yet. Keyed off the weapons.csv row; the row and the not_yet entry must come together.
+        errors = []
+        ids = {w["id"] for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
+        self.assertEqual(errors, [])
+        has_row = "frag_grenade" in ids
+        self.assertEqual(has_row, "frag_grenade" in self.he.get("not_yet", []),
+                         "the frag_grenade row and its he.not_yet entry land together (#850)")
+        return ["frag_grenade"] if has_row else []
+
     def test_unknown_weapon_and_both_lists_fail(self):                     # 1
-        self.he["not_yet"] = ["breach_charge", "mortar_81", "rifle_9999"]
+        self.he["not_yet"] = ["breach_charge", *self.grenade(), "mortar_81", "rifle_9999"]
         self.assertEqual(self.check(), [f"{self.W}: unknown weapon 'rifle_9999'",
                                         f"{self.W}: 'mortar_81' is in both weapons and not_yet"])
 
     def test_every_he_weapon_is_listed(self):                              # 2
-        self.he["not_yet"] = []
+        self.he["not_yet"] = self.grenade()
         self.doc.pop("breach", None)  # once #447 adds it, breach.weapon is breach_charge's third home (#446)
         self.assertEqual(self.check(), [f"{self.W}: kind-he weapon 'breach_charge' is in neither weapons nor "
                                         "not_yet, and is not breach.weapon"])
 
     def test_breach_weapon_is_a_home_for_a_he_weapon(self):                # 2, engineers.md §18 check 1 (#446)
         # #448 takes breach_charge out of not_yet: being breach.weapon is then what lists it.
-        self.he["not_yet"] = []
+        self.he["not_yet"] = self.grenade()
         self.doc["breach"] = {"weapon": "breach_charge"}
         self.assertEqual(self.check(), [])
         self.doc["breach"]["weapon"] = "mortar_81"  # another weapon as breach.weapon does not list breach_charge
@@ -2745,7 +2756,9 @@ class DestructionV2(unittest.TestCase):
         self.weapons = {w["id"]: w for w in validate.load_rows("weapons.csv", "weapons.schema.json", errors)}
         self.units = {u["id"]: u for u in validate.load_rows("units.csv", "units.schema.json", errors)}
         self.assertEqual(errors, [])
-        self.assertNotIn("frag_grenade", self.weapons)  # the grenade row comes with its sim issue (#850)
+        # Once #850 lands, the real frag_grenade row is kind he; tests that need another shape assign their own.
+        if "frag_grenade" in self.weapons:
+            self.assertEqual(self.weapons["frag_grenade"]["kind"], "he")
         self.doc["destruction_v2"] = copy.deepcopy(self.BLOCK)
         self.v = self.doc["destruction_v2"]
 
@@ -2790,6 +2803,7 @@ class DestructionV2(unittest.TestCase):
         self.assertEqual(self.check(), [])
         self.setUp()
         self.weapons["frag_grenade"] = dict(self.weapons["rifle_556"], id="frag_grenade")
+        self.doc["destruction"]["matrix"].pop("frag_grenade", None)  # the real data has its row (#850)
         self.assertEqual(self.check(), [
             f"{self.W}.grenade.weapon: 'frag_grenade' is kind 'small_arms', not 'he'",
             f"{self.W}.grenade.weapon: 'frag_grenade' has no destruction.matrix row"])
