@@ -286,12 +286,13 @@ struct WorldTestAccess {
     static void setRoofPoints(World& w, std::uint32_t b, CellXY c, std::int32_t p) {
         w.roofs_[b][cellRank(w.buildings_[b], c)].points = p;
     }
-    static void setRoofState(World& w, std::uint32_t b, CellXY c, std::uint8_t s) {
-        RoofCellRef(w, b, c).state = s;
-        RoofCellRef(w, b, c).points = std::max(RoofCellRef(w, b, c).points, s == 2 ? 24 : (s == 1 ? 8 : 0));
-    }
-    static World::RoofCell& RoofCellRef(World& w, std::uint32_t b, CellXY c) {
+    static World::RoofCell& roofCellRef(World& w, std::uint32_t b, CellXY c) {
         return w.roofs_[b][cellRank(w.buildings_[b], c)];
+    }
+    static void setRoofState(World& w, std::uint32_t b, CellXY c, std::uint8_t s) {
+        World::RoofCell& r = roofCellRef(w, b, c);
+        r.state = s;
+        r.points = std::max(r.points, s == 2 ? 24 : (s == 1 ? 8 : 0));
     }
     // Destruction (#612, destruction.md 15 "hooks"): P points on prop p through the capped add an impact
     // makes, and prop p set to state s as the destruction step does (rows, costs, stateTick = the current

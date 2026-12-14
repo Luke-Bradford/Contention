@@ -3,7 +3,8 @@
 // of sections and roof cells do (cover rows, the breach roll, breach doors), the storeys that come down one
 // at a time, and the storey factor of a blast inside a building. The building's own points, faces and
 // states are garrison.cpp's (#295, #614); this file adds beside them. The only RNG draws are one per man on a
-// section that becomes breached and one per man on a storey that falls (12, "RNG"), in soldier index order.
+// section that becomes breached and one per man on a storey that falls (12, "RNG"): sections in section index
+// order, the men on one section in soldier index order.
 // Everything is inert unless combat_rules.json has `destruction_v2` and the buildings can be damaged
 // (sectionsOn_): without it the World plays as before.
 #include <algorithm>
@@ -28,11 +29,11 @@ Vec2 centreOf(CellXY c) {
     return GameplayGrid::cellCentre(std::uint32_t(c.x), std::uint32_t(c.y));
 }
 
-std::int64_t distSqToCell(CellXY c, Vec2 p) {
-    // Squared distance from a cell's centre to p, in units of 1/4 m^2 so that it is exact for any p the sim
-    // can make (a float with up to 24 bits): compared as doubles of the exact float products.
+// Squared distance from a cell's centre to p, in double: each float is exact in a double, so the differences,
+// their squares (at most 48 bits) and the sum (at most 49) are exact: no rounding, so a tie is a true tie.
+double distSqToCell(CellXY c, Vec2 p) {
     const double dx = double(centreOf(c).x) - double(p.x), dy = double(centreOf(c).y) - double(p.y);
-    return std::int64_t(std::llround((dx * dx + dy * dy) * 4096.0));
+    return dx * dx + dy * dy;
 }
 
 } // namespace
@@ -192,6 +193,10 @@ void World::landBuildingHit(const BuildingHitSpec& h) {
         v = static_cast<std::int32_t>(std::min<std::int64_t>(maxP, std::int64_t(v) + p));
     };
     const std::int32_t storey = std::clamp(h.storey, 0, info.floors - 1);
+    // Destruction-v2.md 4: "the same P goes to D(b) ..., to a face, to that section or roof cell and to one
+    // storey", and of the fallen half only "sections ... keep their points and take no more": the storey
+    // still takes the hit's points when its section is in the fallen half (the section below is spared, the
+    // storey is not; T-DV2-12 "sectionFallen" pins it). A ruin took nothing above.
     add(floorPts_[h.b][std::size_t(storey)], h.points);
     bldTouched_[h.b] = 1;
     const std::int32_t splashK =
@@ -283,10 +288,10 @@ static bool directHitCell(const BuildingInfo& info, CellXY atCell, Vec2 at, bool
     } else if (targetIn) {
         cOut = slotCell;
     } else {
-        std::int64_t best = 0;
+        double best = 0;
         bool first = true;
         for (const CellXY c : info.facade) { // sorted (y, x): the first of equals stays
-            const std::int64_t d = distSqToCell(c, at);
+            const double d = distSqToCell(c, at);
             if (first || d < best) {
                 best = d;
                 cOut = c;
@@ -456,7 +461,11 @@ void World::updateSections(std::uint32_t b, bool stateRose, bool& reslotNeeded) 
                 ev.u = s.u;
                 ev.hitGroup = s.hitGroup;
                 events_.push_back(ev);
-                if (now == 2) // 5.1: the wall he was behind has just blown in
+                // 5.1: the wall he was behind has just blown in. The men of one section roll in soldier index
+                // order; leaveSlot clears only that man's slot fields (as the collapse roll of buildings.md
+                // 19.5 step 2 does in the same way), and every reslot comes after, in dropAndReslot, which
+                // counts only the living.
+                if (now == 2)
                     for (std::uint32_t j = 0; j < slotBuilding_.size(); ++j) {
                         if (slotBuilding_[j] != b || slotX_[j] != cell.x || slotY_[j] != cell.y ||
                             slotFloor_[j] != k)

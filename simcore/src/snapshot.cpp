@@ -1070,13 +1070,18 @@ bool World::readSnapshot(SnapshotReader& in) {
         const std::int32_t maxP = rules_->destruction.maxPoints;
         for (std::size_t b = 0; b < sections_.size(); ++b) {
             const BuildingInfo& info = buildings_[std::uint32_t(b)];
+            const bool ruin = bldState_[b] == static_cast<std::int32_t>(BuildingDamageState::Ruined);
             if (!in.require(in.count(6) == sections_[b].size())) return false;
             for (SectionState& s : sections_[b]) {
                 const std::int32_t points = in.i32();
                 const std::uint8_t st = in.u8(), u = in.u8();
                 const std::uint8_t reach =
                     points >= v.sectionBreachedPoints ? 2 : (points >= v.sectionHoledPoints ? 1 : 0);
-                if (!in.require(points >= 0 && points <= maxP && st <= reach && u <= 20)) return false;
+                // The destruction step raises every state to what its points reach, so between steps a
+                // building that is not a ruin has state == reach; a ruin keeps the states it had (4).
+                if (!in.require(points >= 0 && points <= maxP && (ruin ? st <= reach : st == reach) &&
+                                u <= 20))
+                    return false;
                 s.points = points;
                 s.state = st;
                 s.u = u;
@@ -1087,7 +1092,8 @@ bool World::readSnapshot(SnapshotReader& in) {
                 const std::uint8_t st = in.u8();
                 const std::uint8_t reach =
                     points >= v.roofOpenPoints ? 2 : (points >= v.roofHoledPoints ? 1 : 0);
-                if (!in.require(points >= 0 && points <= maxP && st <= reach)) return false;
+                if (!in.require(points >= 0 && points <= maxP && (ruin ? st <= reach : st == reach)))
+                    return false;
                 r.points = points;
                 r.state = st;
             }

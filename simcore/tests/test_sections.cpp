@@ -594,8 +594,6 @@ TEST_CASE("T-DV2-4: mortar bombs open the roof, then the upper storey falls on i
     CHECK(w.roofState(0, roofCell) == 2); // 24 points: open
     CHECK(w.floorsNow(0) == 2);
     CHECK(eventsOf(w, CombatEventType::FloorLost).empty());
-    const long before =
-        long(std::count_if(men.begin(), men.end(), [&](std::uint32_t i) { return w.soldierHp(i) > 0; }));
     impact(s, "mortar_81", {111, 107}); // the fourth bomb: FP 32 >= 30
     const auto lost = eventsOf(w, CombatEventType::FloorLost);
     REQUIRE(lost.size() == 1);
@@ -607,16 +605,8 @@ TEST_CASE("T-DV2-4: mortar bombs open the roof, then the upper storey falls on i
     CHECK(w.buildingCapacity(0) == 6);
     CHECK(w.buildingDamage(0) == 32);
     CHECK(w.buildingState(0) == 1); // light
-    // Everyone left alive upstairs dropped to storey 0 on the same cell, held fire for the reslot hold.
-    long dead = 0;
-    for (const std::uint32_t i : men)
-        if (w.soldierHp(i) <= 0) ++dead;
-    // The bombs themselves also hit the men inside (the roof burst is open by now), so count the roll from
-    // the storey rule's own kills: those that died on the tick of the fall and held a slot at its start are
-    // the fourth bomb's blast casualties plus the 10 % roll. The roll alone is checked below on a quiet
-    // crowd.
-    (void)before;
-    (void)dead;
+    // A man left alive upstairs dropped to storey 0 on the same cell (the bombs themselves also hurt the men
+    // inside: the roof is open by now).
     CHECK(w.soldierSlot(a).has_value() == (w.soldierHp(a) > 0));
     if (w.soldierHp(a) > 0) {
         CHECK(w.soldierSlot(a)->floor == 0);
@@ -936,11 +926,15 @@ TEST_CASE("T-DV2-12: sectionFallen: a storey that is not standing, the fallen ha
     // Sections of the fallen half keep their points and take no more (4); the others still do.
     const std::uint32_t high = sectionIdx(*t.w, {55, 55}, 0), low = sectionIdx(*t.w, {55, 50}, 0);
     const std::int32_t highBefore = t.w->sectionAt(0, high).points, lowBefore = t.w->sectionAt(0, low).points;
+    const std::int32_t floorBefore = t.w->floorPoints(0, 0);
     WorldTestAccess::strikeSlot(*t.w, t.firer, 0, {55, 55}, 0, weapon("at_rocket"));
     WorldTestAccess::strikeSlot(*t.w, t.firer, 0, {55, 50}, 0, weapon("at_rocket"));
     t.w->step();
     CHECK(t.w->sectionAt(0, high).points == highBefore);
     CHECK(t.w->sectionAt(0, low).points == lowBefore + 8);
+    // The storey still takes the hit's points (4: P goes to D(b), a face, the section or roof cell, and one
+    // storey; only the section of the fallen half is spared): both strikes counted.
+    CHECK(t.w->floorPoints(0, 0) == floorBefore + 16);
 }
 
 TEST_CASE("T-DV2-12: a ruin takes no section, roof or storey points and makes no event") {
@@ -994,6 +988,20 @@ TEST_CASE("T-DV2-12: the hash and the snapshot refuse what is not a section stat
     CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
     WorldTestAccess::setStanding(w, 0, 0);
     CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+    WorldTestAccess::setStanding(w, 0, 2);
+    // A building that is not a ruin has every state at what its points reach (the destruction step sees to it
+    // every tick): 8 points and state 0 is refused, on a section and on a roof cell.
+    WorldTestAccess::setSectionPoints(w, 0, 3, 8);
+    CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+    WorldTestAccess::setSectionPoints(w, 0, 3, 0);
+    WorldTestAccess::setRoofPoints(w, 0, {55, 53}, 8);
+    CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+    WorldTestAccess::setRoofPoints(w, 0, {55, 53}, 0);
+    CHECK(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+    // A ruin keeps the states it had, whatever its points reached.
+    Scene r = scene({.damage = {120}});
+    WorldTestAccess::setSectionPoints(*r.w, 0, 3, 8);
+    CHECK(World::loadSnapshot(r.w->saveSnapshot(), r.rig->config).has_value());
 }
 
 TEST_CASE("T-DV2-13: mortars, a charge and a Garrison replay to the same World, twice, and by replay") {
