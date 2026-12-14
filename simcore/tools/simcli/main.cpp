@@ -839,6 +839,7 @@ int main(int argc, char** argv) {
     std::size_t missileWarnings = 0, dischargerSalvos = 0;
     // #150 (vehicles.md 8.6): vehicles whose crew drew a bail-out, crew squads made and the men in them.
     std::size_t crewBails = 0, crewSquads = 0, crewMen = 0;
+    std::size_t grenadesThrown = 0, grenadesIn = 0; // #850
     std::array<std::size_t, kMissileLostReasonCount> missileLost{};
     std::vector<std::pair<Tick, std::uint32_t>> mbtDeaths;
     const auto isMbt = [&](std::uint32_t soldier) {
@@ -1222,6 +1223,8 @@ int main(int argc, char** argv) {
             chargeBlasts += e.type == CombatEventType::Impact && tables->combat &&
                             tables->weapons[e.weapon].id == tables->combat->breach.weapon;
             gaps += e.type == CombatEventType::Breached;
+            grenadesThrown += e.type == CombatEventType::GrenadeThrown; // #850
+            grenadesIn += e.type == CombatEventType::GrenadeThrown && e.interior;
             // #384: a Shot or Hit by a weapon with a missiles row (weaponMissile is nullptr for any other
             // index). A Kill's shooter is kNoTarget when nobody is credited (isMbt checks the range).
             const bool byMissile = (e.type == CombatEventType::Shot || e.type == CombatEventType::Hit) &&
@@ -1338,6 +1341,9 @@ int main(int argc, char** argv) {
                         missileLost[std::size_t(MissileLostReason::Guidance)],
                         missileLost[std::size_t(MissileLostReason::Smoke)], w.missiles().size(),
                         missileWarnings, dischargerSalvos);
+        // #850: only when a hand grenade was thrown, so runs without one print what they did before.
+        if (grenadesThrown > 0)
+            std::printf("grenades thrown %zu in the window %zu\n", grenadesThrown, grenadesIn);
         // #150: only when a vehicle died, so runs without one print what they did before.
         if (crewBails > 0)
             std::printf("crew bail-outs %zu squads %zu men %zu\n", crewBails, crewSquads, crewMen);

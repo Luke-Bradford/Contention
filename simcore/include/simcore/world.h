@@ -237,6 +237,10 @@ struct Squad {
     RamState ramState = RamState::None;
     std::uint32_t ramBuilding = kNoBuilding;
     CellXY ramBay{}, ramApproach{};
+    // Hand grenades (#850, destruction-v2.md 7.2): the grenades the squad has left, fixed at spawn from
+    // destruction_v2.grenade (carriers, per_squad); 0 for every other squad and without the block. Hashed
+    // and saved with the destruction_v2 sections.
+    std::uint32_t grenades = 0;
 
     // Every field: a save game round-trips squads exactly (#265). A new field also goes in
     // World::saveSnapshot / readSnapshot (snapshot.cpp); the round-trip test compares squads with this.
@@ -507,7 +511,13 @@ enum class CombatEventType : std::uint8_t {
     FloorLost,
     // Ram (#849, destruction-v2.md 8): `shooter` = the vehicle, `building`, `cell` = the rammed bay c_t. Sent
     // when the hit lands (step 5), before its BuildingHit events (one per section it gave points to).
-    BuildingRammed
+    BuildingRammed,
+    // Hand grenades (#850, destruction-v2.md 7.2). GrenadeThrown: `shooter` = the thrower, `target` = the man
+    // he threw at, `building`, `cell` = the target's slot cell, `storey`, `interior` = the throw goes in the
+    // window; sent in step 4 when he throws instead of firing. Its landing, `delay_s` later, is an Impact
+    // (`shooter` = the thrower, `weapon` = the grenade, `at` = P) with `interior` true for a grenade that
+    // went in. Output only.
+    GrenadeThrown
 };
 
 enum class HitKind : std::uint8_t { Wall = 0, Roof = 1 };
@@ -560,6 +570,24 @@ struct CombatEvent {
     std::int32_t sectionState = 0;
     std::uint32_t u = 0;
     std::int32_t points = 0;
+    // Hand grenades (#850, 11.2): Impact (a grenade that went in a window: a room blast) and GrenadeThrown
+    // (the throw goes in the window).
+    bool interior = false;
+};
+
+// A hand grenade in the air (#850, destruction-v2.md 7.2, 12). Sim state, hashed and saved with the
+// destruction_v2 sections: the thrower (kill credit), the building, the point P it lands at (the slot cell's
+// centre for one that goes in, the point 0.5 m outside the wall line for one that misses the window), the
+// storey, whether it went in, and the tick it lands in step 5. At most one per thrower at a time.
+struct GrenadeInFlight {
+    std::uint32_t thrower = 0;
+    std::uint32_t building = kNoBuilding;
+    Vec2 at{};
+    std::int32_t storey = 0;
+    bool in = false;
+    Tick landTick = 0;
+
+    friend bool operator==(const GrenadeInFlight&, const GrenadeInFlight&) = default;
 };
 
 inline constexpr std::uint32_t kNoTarget = UINT32_MAX;
@@ -1027,6 +1055,13 @@ class World {
         const Squad& q = squads_[s];
         return {q.ramState, q.ramBuilding, q.ramBay, q.ramApproach};
     }
+    // Hand grenades (#850, destruction-v2.md 11.3): the grenades squad s has left; a soldier's first tick he
+    // may throw again; the grenades in the air.
+    std::uint32_t grenadesLeft(std::uint32_t s) const { return squads_[s].grenades; }
+    Tick soldierGrenadeReadyTick(std::uint32_t i) const {
+        return i < grenadeReady_.size() ? grenadeReady_[i] : 0;
+    }
+    const std::vector<GrenadeInFlight>& grenadesInFlight() const { return grenadesAir_; }
     const std::vector<PlacedCharge>& charges() const { return charges_; }
     const std::vector<BreachGap>& breaches() const { return breaches_; }
     bool isBreachedCell(CellXY c) const;
@@ -1342,6 +1377,15 @@ class World {
     void cancelRam(Squad& s);
     void ramStep();
     void landRams();
+
+    // Hand grenades (#850, destruction-v2.md 7.2); in grenade.cpp. grenadeOn(): destruction v2 is loaded and
+    // its grenade weapon is a weapons row. throwGrenade: step 4, in place of the shot of `thrower` at
+    // `target` when every condition of 7.2 holds (true: he threw, one draw); landGrenades: step
+    // 5, before the impacts, the grenades due this tick in flight order.
+    bool grenadeOn() const { return grenadeWeapon_ != kNoWeapon; }
+    bool throwGrenade(std::uint32_t thrower, std::uint32_t target);
+    void landGrenades();
+    void roomBlast(const GrenadeInFlight& g);
 
     // Destruction (#612, destruction.md 3-4, 12); in destruction.cpp. propsOn(): the destruction rules are
     // loaded and the World has props. initDestruction(): construction (the matrix and splash by weapon, the
@@ -1775,6 +1819,15 @@ class World {
     std::uint32_t breachWeapon_ = kNoWeapon;
     std::vector<std::uint8_t> engineerUnit_;
     HeWeaponRule breachBlast_;
+    // Hand grenades (#850): grenadeWeapon_ (destruction_v2.grenade.weapon's index; kNoWeapon = off) and the
+    // numbers of its blast as an HE rule, derived from the hashed data in initSections(). grenadeReady_[i]:
+    // the first tick soldier i may throw again; grenadesAir_: the grenades in flight, in throwing order;
+    // both state, hashed and saved with the sections (grenadeReady_ is sized to the soldiers once sections
+    // are on).
+    std::uint32_t grenadeWeapon_ = kNoWeapon;
+    HeWeaponRule grenadeBlast_;
+    std::vector<Tick> grenadeReady_;
+    std::vector<GrenadeInFlight> grenadesAir_;
     std::uint32_t placeTicks_ = 0;
     Tick fuseTicks_ = 0, giveUpTicks_ = 0;
     std::vector<PlacedCharge> blown_;

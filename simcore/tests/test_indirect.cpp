@@ -189,7 +189,9 @@ TEST_CASE("indirect: the he block loads with the designed numbers and is in the 
     CHECK(he.shortCrewMinCrew == 2);
     CHECK(he.exposurePinned == doctest::Approx(0.35));
     CHECK(he.coverExposure[static_cast<std::size_t>(CoverClass::Heavy)] == doctest::Approx(0.4));
-    CHECK(he.notYet.empty()); // breach_charge left it with #448: its rules are the breach block now
+    // breach_charge left it with #448: its rules are the breach block now. frag_grenade (#850) is in it: its
+    // numbers are destruction_v2.grenade, not an he.weapons row.
+    CHECK(he.notYet == std::vector<std::string>{"frag_grenade"});
     const HeWeaponRule* m81 = nullptr;
     for (const auto& w : he.weapons)
         if (w.weapon == "mortar_81") m81 = &w;

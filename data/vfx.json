@@ -32,7 +32,7 @@
     "at_rocket": "rocket", "atgm_light": "missile", "atgm_command": "missile", "atgm_heavy": "missile", "loiter_munition": "missile",
     "cannon_105": "tank_gun", "cannon_120": "tank_gun", "cannon_125": "tank_gun",
     "autocannon_23": "autocannon", "autocannon_30": "autocannon", "autocannon_35": "autocannon",
-    "agl_40": "agl", "breach_charge": "none",
+    "agl_40": "agl", "breach_charge": "none", "frag_grenade": "none",
     "mortar_81": "mortar", "mortar_120": "mortar", "mortar_120_guided": "mortar",
     "howitzer_152": "howitzer", "howitzer_155": "howitzer", "rocket_122": "mlrs",
     "manpads": "missile", "sam_short": "missile"

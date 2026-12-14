@@ -640,6 +640,22 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             writeCell(out, s.ramBay);
             writeCell(out, s.ramApproach);
         }
+    // Hand grenades (#850, version 26): each squad's grenades left, each soldier's ready tick and the
+    // grenades in the air, with the sections.
+    if (sectionsOn_) {
+        for (const Squad& s : squads_)
+            out.u32(s.grenades);
+        out.array(grenadeReady_);
+        out.count(grenadesAir_.size());
+        for (const GrenadeInFlight& g : grenadesAir_) {
+            out.u32(g.thrower);
+            out.u32(g.building);
+            out.vec2(g.at);
+            out.i32(g.storey);
+            out.boolean(g.in);
+            out.u32(g.landTick);
+        }
+    }
     // Breaching (#448, version 8), also before paths: loading a gap refreshes the path finder's costs.
     out.count(charges_.size());
     for (const PlacedCharge& c : charges_) {
@@ -1155,6 +1171,44 @@ bool World::readSnapshot(SnapshotReader& in) {
             s.ramBuilding = building;
             s.ramBay = bay;
             s.ramApproach = approach;
+        }
+        // Hand grenades (#850): a squad has at most per_squad left; a ready tick is at most one cooldown past
+        // the saved tick; a grenade in the air is one soldier's (at most one each), on a building of the map,
+        // on a storey it can be thrown at, landing between the saved tick and one delay after it, at a finite
+        // point on the map (the centre of a cell of the building if it went in).
+        const DestructionV2Rules::Grenade& gr = rules_->destructionV2.grenade;
+        for (Squad& s : squads_) {
+            s.grenades = in.u32();
+            if (!in.require(s.grenades <= std::uint32_t(gr.perSquad))) return false;
+        }
+        in.arrayOf(grenadeReady_, n);
+        if (!in.ok()) return false;
+        const Tick cooldownTicks =
+            Tick(std::max<long>(1, std::lround(gr.cooldownS * Scalar(kTicksPerSecond))));
+        const Tick delayTicks = Tick(std::max<long>(1, std::lround(gr.delayS * Scalar(kTicksPerSecond))));
+        for (const Tick t : grenadeReady_)
+            if (!in.require(t <= tick_ + cooldownTicks)) return false;
+        const std::size_t nAir = in.count(4 + 4 + 8 + 4 + 1 + 4);
+        if (!in.require(nAir <= n)) return false;
+        grenadesAir_.assign(nAir, GrenadeInFlight{});
+        std::vector<std::uint8_t> thrown(n, 0);
+        for (GrenadeInFlight& g : grenadesAir_) {
+            g.thrower = in.u32();
+            g.building = in.u32();
+            g.at = in.vec2();
+            g.storey = in.i32();
+            g.in = in.boolean();
+            g.landTick = in.u32();
+            if (!in.ok()) return false;
+            if (!in.require(grenadeOn() && g.thrower < n && thrown[g.thrower] == 0 &&
+                            g.building < buildings_.count() && g.storey >= 0 && g.storey <= gr.maxFloor &&
+                            g.storey < buildings_[g.building].floors && g.landTick >= tick_ &&
+                            g.landTick <= tick_ + delayTicks && std::isfinite(g.at.x) &&
+                            std::isfinite(g.at.y) && onMap(g.at)))
+                return false;
+            thrown[g.thrower] = 1;
+            if (g.in && !in.require(buildingAt(cellOf(g.at)) == std::optional<std::uint32_t>(g.building)))
+                return false;
         }
     }
 
