@@ -76,9 +76,10 @@ inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
 inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch at most once in this long after one
 // The clip for that state: a dive under way plays to its end; moving to cover while suppressed or pinned -> run (the
-// scramble, #824); pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run on a fast pace, crouch-walk on a careful one or suppressed, else walk or run
-// by speed; still -> stand (stepping round while he turns), then kneel (at once when suppressed); firing and hits use the
-// stance's own fire / hit clip (a moving man keeps walking).
+// scramble, #824); pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run
+// on a fast pace, crouch-walk on a careful one or suppressed, else walk or run by speed; still -> stand (stepping round
+// while he turns), then kneel (at once when suppressed); firing and hits use the stance's own fire / hit clip (a moving
+// man keeps walking).
 CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
 // The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
 // (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
