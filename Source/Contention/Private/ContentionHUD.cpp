@@ -170,7 +170,7 @@ void AContentionHUD::DrawMemberRings(const AContentionPlayerController& PC, cons
 	// selection green. Rings are 1 px on the ground under the men (H-8), so the icons never cover them.
 	const simcore::World& World = *Sim.GetSim();
 	const simcore::DataTables* Data = Sim.GetData();
-	const int32 Local = GetDefault<UContentionOrderSettings>()->LocalPlayer;
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
 	const int32 Hover = PC.GetHoverSquad();
 	TArray<uint32> Squads = PC.GetSelection();
 	if (Hover >= 0 && !Squads.Contains(static_cast<uint32>(Hover)))
@@ -186,7 +186,7 @@ void AContentionHUD::DrawMemberRings(const AContentionPlayerController& PC, cons
 		}
 		const simcore::Squad& S = World.squads()[Q];
 		const bool bSelected = PC.GetSelection().Contains(Q);
-		if (!bSelected && static_cast<int32>(S.owner) != Local)
+		if (!bSelected && S.owner != Local)
 		{
 			continue; // the hover rings are for own soldiers only
 		}
