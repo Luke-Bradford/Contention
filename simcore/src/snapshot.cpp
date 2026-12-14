@@ -631,6 +631,7 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
             out.i32(standing_[b]);
             out.u32(bldRevision_[b]);
         }
+    if (sectionsOn_) out.u32(groundRev_); // #851 (version 25)
     // Ram (#849, version 24): every squad's ram state, with the sections.
     if (sectionsOn_)
         for (const Squad& s : squads_) {
@@ -1120,6 +1121,15 @@ bool World::readSnapshot(SnapshotReader& in) {
                 bldState_[b] != static_cast<std::int32_t>(BuildingDamageState::Ruined))
                 applyFloors(std::uint32_t(b));
         }
+        // Ground (#851, version 25): groundRevision rises at most once per tick, so it cannot exceed the
+        // saved tick. The rubble spill is derived from the states and fallen halves loaded above.
+        // `this` is a World just built from the same config, so its grid holds no spill yet (the saved
+        // building states and fallen halves above are what applySpill reads); the crater layers come with the
+        // cell table below, each cell settled once more then.
+        groundRev_ = in.u32();
+        if (!in.require(groundRev_ <= tick_)) return false;
+        for (std::uint32_t b = 0; b < sections_.size(); ++b)
+            applySpill(b);
         // Ram (#849): a ram is one vehicle's, on a building of the map whose bay c_t is a facade cell and
         // whose approach cell A is one of its door cells (the step follows both unchecked); a squad with no
         // ram has the empty values.
@@ -1309,6 +1319,7 @@ bool World::readSnapshot(SnapshotReader& in) {
         }
         if (any) paths_->finder().refreshCosts();
     }
+    groundDirty_ = false; // the layers above were settled from the saved state: no offset changed this tick
 
     if (!in.require(in.boolean() == paths_.has_value())) return false;
     if (paths_ && !paths_->load(in)) return false;

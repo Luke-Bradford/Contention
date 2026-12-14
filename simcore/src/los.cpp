@@ -41,6 +41,13 @@ TerrainSight cellTerrainSight(const GameplayGrid* grid, const CombatRules& rules
                 ts.concealment = states[k].overlay->concealment;
         }
     }
+    // #851 (destruction-v2.md 9.2): the rubble spill combines as a crater does: the better cover, the larger
+    // concealment.
+    if (rules.destructionV2.enabled && grid->spillAt(x, y)) {
+        const DestructionV2Rules::Spill& sp = rules.destructionV2.spill;
+        if (sp.cover > ts.cover) ts.cover = sp.cover;
+        if (sp.concealment > ts.concealment) ts.concealment = sp.concealment;
+    }
     return ts;
 }
 

@@ -128,6 +128,7 @@ void GameplayGrid::costCell(std::uint32_t x, std::uint32_t y, const TerrainRules
     // #613: the forest row and the crater overlay of the cell (0 = none, also without the layers).
     const std::uint8_t forest = forestState_.empty() ? 0 : forestState_[i];
     const std::uint8_t crater = forestState_.empty() ? 0 : craterState_[i];
+    const bool spill = !spill_.empty() && spill_[i] != 0; // #851
     for (std::size_t m = 0; m < kMobilityCount; ++m) {
         Scalar terrainMult = rules.multiplier[cls][m];
         if (forest > 0 && forest < kCellStates && rules.cellForestRow[forest])
@@ -139,6 +140,7 @@ void GameplayGrid::costCell(std::uint32_t x, std::uint32_t y, const TerrainRules
         if (terrainMult > 0 && featureMult > 0) {
             Scalar product = terrainMult * featureMult;
             if (crater > 0 && crater < kCellStates) product *= rules.cellCraterMult[crater][m];
+            if (spill) product *= rules.spillMult[m];
             mult = std::min(product, kMaxCostMultiplier);
         }
         base_[m][i] = steepest > riseLimit[m] ? kImpassable : quantise(mult);

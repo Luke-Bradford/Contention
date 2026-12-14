@@ -48,8 +48,21 @@ void World::initSections() {
     standing_.clear();
     bldRevision_.clear();
     bldTouched_.clear();
+    craterCm_.clear();
+    groundRev_ = 0;
+    groundDirty_ = false;
     if (!damageOn() || !facesOn_ || !rules_->destructionV2.enabled) return;
     sectionsOn_ = true;
+    // 9.1: the offset of each ground state that has a ground.crater_cm entry, by state index (0 for the
+    // rest). The loader checks every id is a ground state when the destruction rules are loaded; without
+    // them there are no craters and the table stays empty.
+    if (rules_->destruction.enabled) {
+        const auto& ground = rules_->destruction.cls(DestructionClass::Ground).states;
+        craterCm_.assign(ground.size(), 0);
+        for (std::size_t k = 1; k < ground.size(); ++k)
+            for (const auto& [id, cm] : rules_->destructionV2.craterCm)
+                if (id == ground[k].id) craterCm_[k] = cm;
+    }
     const std::uint32_t n = buildings_.count();
     sections_.assign(n, {});
     roofs_.assign(n, {});

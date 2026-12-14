@@ -36,8 +36,8 @@ namespace simcore {
 // per-squad state (#836); 20: Squad::screenMoves and the SetScreen command's `on` (#838); 21: per soldier
 // `wounded` and the soldier he drags (#839); 22: the bound phase (#837); 23: destruction v2's wall sections,
 // roof cells, storey points, standing storeys and building revisions (#848); 24: each squad's ram state
-// (#849).
-inline constexpr std::uint32_t kSnapshotVersion = 24;
+// (#849); 25: groundRevision (#851).
+inline constexpr std::uint32_t kSnapshotVersion = 25;
 
 // Blob kinds: the first four bytes.
 inline constexpr std::uint32_t kSnapshotMagicWorld = 0x57534E43;      // "CNSW"

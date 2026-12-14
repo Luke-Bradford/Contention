@@ -15,6 +15,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -88,6 +89,7 @@ struct Rig {
 struct RigOptions {
     std::vector<std::int32_t> damage;
     const DataTables* data = &tables();
+    std::function<void(GameplayGrid&)> dress; // extra cell features, before the costs are built
 };
 
 std::unique_ptr<Rig> rig(RigOptions o = {}) {
@@ -96,6 +98,7 @@ std::unique_ptr<Rig> rig(RigOptions o = {}) {
     std::vector<MapBuilding> buildings{b0()};
     for (const CellXY c : polygonCells(buildings[0].polygon, 128))
         g->setFeature(std::uint32_t(c.x), std::uint32_t(c.y), Feature::Building);
+    if (o.dress) o.dress(*g);
     g->rebuildCosts(openRules());
     auto r = std::make_unique<Rig>(Rig{*g, std::move(buildings), std::move(o.damage), nullptr, {}});
     r->config = {.seed = 7, .data = o.data, .grid = &r->grid, .buildings = &r->buildings};
@@ -1051,4 +1054,284 @@ TEST_CASE("T-DV2-13: mortars, a charge and a Garrison replay to the same World, 
     CHECK(replayed.stateHash() == r1->world->stateHash());
     CHECK(replayed.floorsStanding(0) == r1->world->floorsStanding(0));
     CHECK(replayed.buildingRevision(0) == r1->world->buildingRevision(0));
+}
+
+// ---- #851: ground offsets, crater depth and rubble spill (destruction-v2.md 9, T-DV2-11) ----
+
+namespace {
+
+struct GroundCosts {
+    Cost foot, wheeled, tracked;
+    bool operator==(const GroundCosts&) const = default;
+};
+GroundCosts groundCosts(const World& w, CellXY c) {
+    const GameplayGrid& g = *w.grid();
+    return {g.costAt(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot),
+            g.costAt(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Wheeled),
+            g.costAt(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Tracked)};
+}
+
+std::set<std::pair<int, int>> spillCells(const World& w) {
+    std::set<std::pair<int, int>> out;
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x)
+            if (w.spillAt({x, y})) out.insert({x, y});
+    return out;
+}
+
+// The doors 4-adjacent to a facade cell of `half`, computed from the static building table alone.
+std::set<std::pair<int, int>> doorsOfHalf(const World& w, std::uint8_t half) {
+    const BuildingInfo& info = w.buildingInfo(0);
+    std::set<std::pair<int, int>> out;
+    for (const CellXY d : info.doors)
+        for (const CellXY k : {CellXY{1, 0}, CellXY{-1, 0}, CellXY{0, 1}, CellXY{0, -1}})
+            for (std::size_t r = 0; r < info.facade.size(); ++r)
+                if (info.facade[r] == CellXY{d.x + k.x, d.y + k.y} && info.facadeHalf[r] == half)
+                    out.insert({d.x, d.y});
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("T-DV2-11: crater depth: -30 / -100 cm, the costs of T-DESTR-11, the slope rule never sees it") {
+    Scene s = scene();
+    World& w = *s.w;
+    const CellXY c{20, 20};
+    CHECK(w.groundOffsetCm(c) == 0);
+    CHECK(w.groundRevision() == 0);
+    const GroundCosts flat = groundCosts(w, c);
+    impact(s, "mortar_81", {41, 41}); // cell (20, 20): a crater
+    REQUIRE(w.grid()->craterStateAt(20, 20) == 1);
+    CHECK(w.groundOffsetCm(c) == -30);
+    CHECK(w.groundHeightM(20, 20) == doctest::Approx(w.grid()->heightAt(20, 20) - 0.3));
+    CHECK(groundCosts(w, c) == GroundCosts{23, 38, 25}); // T-DESTR-11's numbers: 1.2 x 1.2 x 16, ...
+    CHECK(w.groundRevision() == 1);                      // the tick the crater showed
+    s.w->step();
+    CHECK(w.groundRevision() == 1); // a quiet tick leaves it
+    impact(s, "howitzer_155", {41, 41});
+    REQUIRE(w.grid()->craterStateAt(20, 20) == 2);
+    CHECK(w.groundOffsetCm(c) == -100);
+    CHECK(w.groundHeightM(20, 20) == doctest::Approx(w.grid()->heightAt(20, 20) - 1.0));
+    CHECK(groundCosts(w, c) == GroundCosts{29, 77, 29});
+    CHECK(w.groundRevision() == 2);
+    // The ring of 24 cells within 2 took 22 points: a small crater each, -30.
+    CHECK(w.groundOffsetCm({21, 20}) == -30);
+    CHECK(w.groundOffsetCm({22, 22}) == -30);
+    CHECK(w.groundOffsetCm({23, 20}) == 0);
+    // The slope rule reads heightAt alone: a -1 m hole never shuts a cell to wheels, and heightAt is
+    // untouched.
+    CHECK(groundCosts(w, c).wheeled != kImpassable);
+    CHECK(w.grid()->heightAt(20, 20) == 0);
+    CHECK(flat.foot != 0);
+    // Out of the grid: nothing.
+    CHECK(w.groundOffsetCm({-1, 0}) == 0);
+    CHECK(w.groundOffsetCm({0, 500}) == 0);
+    CHECK(w.groundHeightM(-1, 0) == 0);
+}
+
+TEST_CASE("T-DV2-11: a crater under a wall is hidden: offset 0 until the wall is gone") {
+    const auto wall = [](GameplayGrid& g) { g.setFeature(30, 25, Feature::Wall); };
+    Scene s = scene({.dress = wall});
+    World& w = *s.w;
+    impact(s, "cannon_120", {61, 51}); // cell (30, 25): wall +20 = holed, crater points under it
+    REQUIRE(w.cellState({30, 25}, DestructionClass::Ground) == 1);
+    REQUIRE(w.grid()->featureAt(30, 25) != Feature::None);
+    CHECK(w.grid()->craterStateAt(30, 25) == 0);
+    CHECK(w.groundOffsetCm({30, 25}) == 0);
+    CHECK(w.groundRevision() == 0);
+    WorldTestAccess::setCellState(w, {30, 25}, DestructionClass::Wall,
+                                  w.cellGoneState(DestructionClass::Wall));
+    REQUIRE(w.grid()->featureAt(30, 25) == Feature::None);
+    CHECK(w.groundOffsetCm({30, 25}) == -30); // the crater shows now
+    w.step();
+    CHECK(w.groundRevision() == 1); // the change came between steps: the next step counts it, once
+    w.step();
+    CHECK(w.groundRevision() == 1);
+}
+
+TEST_CASE(
+    "T-DV2-11: rubble spill: a ruin spills on all 32 door cells, +40 cm, foot 29, tracked 27, wheels 51") {
+    Scene s = scene({.damage = {120}}); // loaded in state 4
+    World& w = *s.w;
+    REQUIRE(w.buildingState(0) == 4);
+    const BuildingInfo& info = w.buildingInfo(0);
+    REQUIRE(info.doors.size() == 32);
+    std::set<std::pair<int, int>> doors;
+    for (const CellXY d : info.doors)
+        doors.insert({d.x, d.y});
+    CHECK(spillCells(w) == doors);
+    CHECK(w.groundRevision() == 0); // the start is not a change
+    const Cost tightWheels = std::uint8_t(
+        std::min<std::uint32_t>(254, 51u * tables().terrain.tightCostMult[std::size_t(Mobility::Wheeled)]));
+    for (const CellXY d : info.doors) {
+        CHECK(w.groundOffsetCm(d) == 40);
+        CHECK(w.groundHeightM(d.x, d.y) ==
+              doctest::Approx(w.grid()->heightAt(std::uint32_t(d.x), std::uint32_t(d.y)) + 0.4));
+        const GroundCosts c = groundCosts(w, d);
+        CHECK(c.foot == 29);    // round(1.2 x 1.5 x 16)
+        CHECK(c.tracked == 27); // round(1.4 x 1.2 x 16)
+        // wheels: round(1.6 x 2.0 x 16) = 51, times the tight-cell multiplier beside a house
+        CHECK(c.wheeled == tightWheels);
+    }
+    // Light cover and concealment 0.2 on a spill cell; none elsewhere.
+    const CoverResult in = coverAgainst(w.grid(), rules(), info.doors.front(), {1, 1}, true);
+    CHECK(in.cover == CoverClass::Light);
+    CHECK(in.concealment == doctest::Approx(0.2));
+    CHECK(coverAgainst(w.grid(), rules(), {20, 20}, {1, 1}, true).cover == CoverClass::None);
+    CHECK_FALSE(w.spillAt({20, 20}));
+    CHECK(w.groundOffsetCm({20, 20}) == 0);
+}
+
+TEST_CASE("T-DV2-11: at state 3 only the door cells beside the fallen half's facade take the spill") {
+    // Loaded in state 3: no face has points, so the low half has fallen (destruction.md 12.1).
+    Scene s = scene({.damage = {90}});
+    World& w = *s.w;
+    REQUIRE(w.buildingState(0) == 3);
+    REQUIRE(w.buildingFallenHalf(0) == kHalfLow);
+    const auto low = doorsOfHalf(w, kHalfLow);
+    CHECK(spillCells(w) == low);
+    CHECK(low.size() > 0);
+    CHECK(low.size() < 32);
+    for (const auto& [x, y] : doorsOfHalf(w, kHalfHigh))
+        if (!low.count({x, y})) CHECK(w.groundOffsetCm({x, y}) == 0);
+    // A door cell of the low half costs what a ruin's does; one of the high half is as built.
+    for (const auto& [x, y] : low)
+        CHECK(w.groundOffsetCm({x, y}) == 40);
+    // Live: the high half (the north face) falls at state 3, then the ruin spills on every door.
+    Scene t = scene();
+    World& v = *t.w;
+    CHECK(spillCells(v).empty());
+    for (int k = 0; k < 2; ++k)
+        WorldTestAccess::directBlast(v, t.firer, weapon("howitzer_155"), {111, 111}, kNoSoldier);
+    v.step();
+    REQUIRE(v.buildingState(0) == 3);
+    REQUIRE(v.buildingFallenHalf(0) == kHalfHigh);
+    const auto high = doorsOfHalf(v, kHalfHigh);
+    CHECK(spillCells(v) == high);
+    CHECK(high.size() > 0);
+    const std::uint32_t rev = v.groundRevision();
+    CHECK(rev == 1); // the tick state 3 came: the spill
+    v.step();
+    CHECK(v.groundRevision() == rev);
+    WorldTestAccess::addBuildingDamage(v, 0, 100000, t.firer, weapon("howitzer_155"));
+    v.step();
+    REQUIRE(v.buildingState(0) == 4);
+    CHECK(spillCells(v).size() == 32);
+    CHECK(v.groundRevision() == rev + 1);
+    v.step();
+    CHECK(v.groundRevision() == rev + 1);
+}
+
+TEST_CASE(
+    "T-DV2-11: a spill cell with a crater combines: offsets add, multipliers multiply, cover is the better") {
+    Scene s = scene({.damage = {120}});
+    World& w = *s.w;
+    const CellXY d = w.buildingInfo(0).doors.front();
+    const GroundCosts spill = groundCosts(w, d);
+    WorldTestAccess::addCellPoints(w, d, DestructionClass::Ground, 8); // a small crater under the spill
+    w.step();
+    REQUIRE(w.grid()->craterStateAt(std::uint32_t(d.x), std::uint32_t(d.y)) == 1);
+    CHECK(w.groundOffsetCm(d) == -30 + 40);
+    CHECK(w.groundRevision() == 1);
+    const GroundCosts both = groundCosts(w, d);
+    CHECK(both.foot == 35);    // round(1.2 x 1.2 x 1.5 x 16) = 34.56
+    CHECK(both.tracked == 30); // round(1.4 x 1.1 x 1.2 x 16) = 29.57
+    CHECK(both.foot > spill.foot);
+    // A large crater: heavy cover and 0.3 beat the spill's light 0.2; the offsets add.
+    WorldTestAccess::addCellPoints(w, d, DestructionClass::Ground, 40);
+    w.step();
+    REQUIRE(w.grid()->craterStateAt(std::uint32_t(d.x), std::uint32_t(d.y)) == 2);
+    CHECK(w.groundOffsetCm(d) == -100 + 40);
+    const CoverResult in = coverAgainst(w.grid(), rules(), d, {1, 1}, true);
+    CHECK(in.cover == CoverClass::Heavy);
+    CHECK(in.concealment == doctest::Approx(0.3));
+}
+
+TEST_CASE("T-DV2-11: tables without the block have no offsets, no spill and no revision") {
+    DataTables off = tables();
+    off.combat->destructionV2 = {};
+    Scene s = scene({.damage = {120}, .data = &off});
+    World& w = *s.w;
+    impact(s, "howitzer_155", {41, 41});
+    REQUIRE(w.grid()->craterStateAt(20, 20) == 2);
+    CHECK(w.groundOffsetCm({20, 20}) == 0);
+    CHECK(w.groundHeightM(20, 20) == w.grid()->heightAt(20, 20));
+    CHECK(spillCells(w).empty());
+    CHECK(w.groundRevision() == 0);
+}
+
+TEST_CASE(
+    "T-DV2-12: groundRevision and the spill survive a snapshot, are hashed, and a bad counter is refused") {
+    Scene s = scene();
+    World& w = *s.w;
+    impact(s, "mortar_81", {41, 41});
+    for (int k = 0; k < 2; ++k)
+        WorldTestAccess::directBlast(w, s.firer, weapon("howitzer_155"), {111, 111}, kNoSoldier);
+    w.step();
+    REQUIRE(w.buildingState(0) == 3);
+    REQUIRE(w.groundRevision() >= 2);
+    const std::vector<std::uint8_t> blob = w.saveSnapshot();
+    std::optional<World> loaded = World::loadSnapshot(blob, s.rig->config);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+    CHECK(loaded->groundRevision() == w.groundRevision());
+    CHECK(spillCells(*loaded) == spillCells(w));
+    CHECK(loaded->groundOffsetCm({20, 20}) == -30);
+    const CellXY d = *w.buildingInfo(0).doors.begin();
+    for (const CellXY c : {d, CellXY{20, 20}}) {
+        CHECK(loaded->groundOffsetCm(c) == w.groundOffsetCm(c));
+        CHECK(groundCosts(*loaded, c) == groundCosts(w, c));
+    }
+    // Every cell of the grid: offset, spill and the three costs match the original (the spill's costs are
+    // rebuilt on load, before the cell table settles the craters).
+    for (int y = 0; y < 128; ++y)
+        for (int x = 0; x < 128; ++x) {
+            CHECK(loaded->groundOffsetCm({x, y}) == w.groundOffsetCm({x, y}));
+            CHECK(loaded->spillAt({x, y}) == w.spillAt({x, y}));
+            CHECK(groundCosts(*loaded, {x, y}) == groundCosts(w, {x, y}));
+        }
+    // The loaded World and the original step on alike (a spill the load rebuilt makes the same costs).
+    for (int k = 0; k < 5; ++k) {
+        loaded->step();
+        w.step();
+    }
+    CHECK(loaded->stateHash() == w.stateHash());
+    // The counter is part of the hash, and it cannot pass the saved tick.
+    const std::uint64_t base = w.stateHash();
+    WorldTestAccess::setGroundRevision(w, w.groundRevision() + 1);
+    CHECK(w.stateHash() != base);
+    CHECK(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+    WorldTestAccess::setGroundRevision(w, w.tick() + 1);
+    CHECK_FALSE(World::loadSnapshot(w.saveSnapshot(), s.rig->config).has_value());
+}
+
+TEST_CASE("T-DV2-12: a ruin's spill with a crater under it loads to the same costs and offsets") {
+    Scene s = scene({.damage = {120}});
+    World& w = *s.w;
+    const CellXY d = w.buildingInfo(0).doors.front();
+    WorldTestAccess::addCellPoints(w, d, DestructionClass::Ground, 40);
+    w.step();
+    REQUIRE(w.groundOffsetCm(d) == -100 + 40);
+    std::optional<World> loaded = World::loadSnapshot(w.saveSnapshot(), s.rig->config);
+    REQUIRE(loaded);
+    CHECK(loaded->stateHash() == w.stateHash());
+    CHECK(spillCells(*loaded).size() == 32);
+    CHECK(loaded->groundOffsetCm(d) == -60);
+    CHECK(groundCosts(*loaded, d) == groundCosts(w, d));
+    for (const CellXY c : w.buildingInfo(0).doors)
+        CHECK(groundCosts(*loaded, c) == groundCosts(w, c));
+}
+
+TEST_CASE("T-DV2-13: craters, a ruin's spill and a replay: the same World twice, and by replay") {
+    const auto run = [] {
+        Scene s = scene();
+        impact(s, "howitzer_155", {41, 41});
+        for (int k = 0; k < 3; ++k)
+            WorldTestAccess::directBlast(*s.w, s.firer, weapon("howitzer_155"), {111, 111}, kNoSoldier);
+        s.w->stepN(10);
+        return std::make_pair(s.w->stateHash(), s.w->groundRevision());
+    };
+    const auto a = run(), b = run();
+    CHECK(a == b);
+    CHECK(a.second >= 2);
 }
