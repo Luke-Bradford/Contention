@@ -1,0 +1,80 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ContentionTerrainMesh.h"
+#include "simcore/grid.h"
+
+// The battle ground follows the sim's ground offsets (#853, docs/design/destruction-v2.md 9 and 11.4): crater depth and
+// rubble spill. The sim gives one offset in whole centimetres per 2 m cell (World::groundOffsetCm); this keeps its own copy,
+// draws the surface between cell centres on fine tiles (16 m a side, 0.25 m between vertices) that replace the coarse chunk
+// triangles under them, and answers "how high is the ground here" for everything that stands on it.
+//
+// Presentation only (CLAUDE.md rule 3): nothing here is read back by the sim. The shape between cell centres (a rounded
+// bowl) is cosmetic; the crater rim, spoil, scorch and the rubble pieces are the art's.
+namespace ContentionGroundDamage
+{
+// A tile is TileCells x TileCells cells (16 m); a coarse terrain chunk (64 cells) holds a whole number of them.
+inline constexpr int32 TileCells = 8;
+// Vertex steps per 2 m cell on a fine tile: 8 is 0.25 m between vertices (Codex's trial, #833).
+inline constexpr int32 StepsPerCell = 8;
+// Tiles rebuilt and uploaded per frame; the rest wait their turn (the sim's own cell offsets already apply to units).
+inline constexpr int32 TilesPerFrame = 4;
+
+// The ground offset (cm) of every cell, copied from the sim.
+class FOffsets
+{
+public:
+	void Reset(uint32 InWidth, uint32 InHeight);
+	uint32 Width() const { return W; }
+	uint32 Height() const { return H; }
+	int32 TilesX() const { return static_cast<int32>((W + TileCells - 1) / TileCells); }
+	int32 TilesY() const { return static_cast<int32>((H + TileCells - 1) / TileCells); }
+
+	// 0 outside the grid.
+	int32 Get(int32 X, int32 Y) const;
+	// True if the value changed.
+	bool Set(int32 X, int32 Y, int32 Cm);
+	int32 NonZeroCells() const { return NonZero; }
+
+	// The offset (m) of the drawn ground under sim point (X, Y): between cell centres, with a smoothstep across each
+	// cell so a crater is a rounded bowl and not a pyramid; 0 beyond the cells next to a non-zero one.
+	float OffsetM(float XMetres, float YMetres) const;
+
+	// A tile is drawn finely when a cell in it, or in the ring of cells around it, has an offset: the surface inside a tile
+	// reads exactly those cells, so a tile whose ring is flat has a flat edge and meets the coarse mesh without a crack.
+	bool TileActive(int32 TileX, int32 TileY) const;
+
+private:
+	uint32 W = 0;
+	uint32 H = 0;
+	int32 NonZero = 0;
+	TArray<int16> Cm;
+};
+
+// Tiles waiting to be rebuilt: each once, in the order they were first asked for.
+class FTileQueue
+{
+public:
+	// The tiles whose surface reads cell (X, Y): the ones holding it and its neighbours.
+	void AddCell(const FOffsets& Field, int32 X, int32 Y);
+	void AddTile(int32 TileX, int32 TileY, int32 TilesX);
+	// Up to Max tiles as (TileX, TileY), oldest first.
+	void Pop(int32 Max, int32 TilesX, TArray<FIntPoint>& Out);
+	int32 Num() const { return Order.Num(); }
+
+private:
+	TArray<int32> Order;
+	TSet<int32> Queued;
+};
+
+// The fine surface of tile (TileX, TileY): the coarse surface (Surface, what DrawnGroundM gives without damage) plus the field,
+// on a regular grid of StepsPerCell vertices per cell, same diagonal as the coarse mesh, terrain weights and paint carried
+// over. A tile at the map edge is clipped to the grid. World space in cm, lifted like the coarse terrain.
+ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface,
+	const ContentionTerrain::FPaint* Paint, const FOffsets& Field, int32 TileX, int32 TileY, int32 Steps = StepsPerCell);
+
+// The triangles of a coarse chunk (cells [X0, X0 + CellsX) x [Y0, Y0 + CellsY), six indices per cell in row order, as
+// ContentionTerrain::BuildChunks writes them) without the cells that lie in a tile for which IsActive is true.
+TArray<int32> TrianglesWithHoles(const TArray<int32>& Triangles, int32 X0, int32 Y0, int32 CellsX, int32 CellsY,
+	TFunctionRef<bool(int32, int32)> IsActive);
+} // namespace ContentionGroundDamage
