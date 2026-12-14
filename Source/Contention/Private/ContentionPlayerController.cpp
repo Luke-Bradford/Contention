@@ -6,6 +6,7 @@
 #include "ContentionCameraPawn.h"
 #include "ContentionCameraSettings.h"
 #include "ContentionCoords.h"
+#include "ContentionDrillHud.h"
 #include "ContentionHUD.h"
 #include "ContentionHudSettings.h"
 #include "ContentionOrderSettings.h"
@@ -166,6 +167,7 @@ void AContentionPlayerController::BuildInput()
 	BreachAction = MakeAction(this, TEXT("Breach"));
 	SmokeAction = MakeAction(this, TEXT("Smoke"));
 	FireMissionAction = MakeAction(this, TEXT("FireMission"));
+	ScreenAction = MakeAction(this, TEXT("Screen"));
 	AddAction = MakeAction(this, TEXT("AddToSelection"));
 	CancelAction = MakeAction(this, TEXT("Cancel"));
 	ShowAllAction = MakeAction(this, TEXT("ShowAllMoveLines"));
@@ -183,6 +185,7 @@ void AContentionPlayerController::BuildInput()
 	MapKeys(Mapping, BreachAction, Config->BreachKeys);
 	MapKeys(Mapping, SmokeAction, Config->SmokeKeys);
 	MapKeys(Mapping, FireMissionAction, Config->FireMissionKeys);
+	MapKeys(Mapping, ScreenAction, Config->ScreenKeys);
 	MapKeys(Mapping, AddAction, Config->AddToSelectionKeys);
 	MapKeys(Mapping, CancelAction, Config->CancelKeys);
 	MapKeys(Mapping, ShowAllAction, Config->ShowAllMoveLinesKeys);
@@ -224,6 +227,7 @@ void AContentionPlayerController::SetupInputComponent()
 	Input->BindAction(BreachAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnBreach);
 	Input->BindAction(SmokeAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnSmoke);
 	Input->BindAction(FireMissionAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnFireMission);
+	Input->BindAction(ScreenAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnScreen);
 	Input->BindAction(CancelAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnCancel);
 	Input->BindAction(RestartAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnRestart);
 	Input->BindAction(JumpToToastAction, ETriggerEvent::Started, this, &AContentionPlayerController::OnJumpToToast);
@@ -568,6 +572,9 @@ void AContentionPlayerController::PressButton(ContentionHud::EOrderButton Button
 		break;
 	case ContentionHud::EOrderButton::FireMission:
 		ToggleFireMission();
+		break;
+	case ContentionHud::EOrderButton::Screen:
+		OrderScreen();
 		break;
 	default:
 		break;
@@ -1460,6 +1467,54 @@ bool AContentionPlayerController::OrderSetFireMode(ContentionHud::EFireMode Mode
 	return true;
 }
 
+void AContentionPlayerController::OnScreen(const FInputActionValue&)
+{
+	OrderScreen();
+}
+
+bool AContentionPlayerController::OrderScreen(TOptional<bool> On)
+{
+	FlushGarrison(false); // a held first right click on a building goes out first: this order is the later one
+	UContentionSimSubsystem* Sim = GetSim();
+	if (!Sim || !Settings || Sim->IsMatchOver())
+	{
+		return false;
+	}
+	SetSelection(Selection);
+	const simcore::World& World = *Sim->GetSim();
+	TArray<ContentionDrillHud::FScreenSquad> Squads;
+	for (const uint32 Q : Selection)
+	{
+		const simcore::Squad& S = World.squads()[Q];
+		Squads.Add({S.smokeSource == simcore::SmokeSource::Grenade && S.smokeCharges > 0, World.squadScreenMoves(Q)});
+	}
+	const ContentionDrillHud::FScreenButton Button = ContentionDrillHud::ScreenButtonFor(Squads);
+	if (!Button.bShown)
+	{
+		return false; // the same rule as the button: nothing to screen with
+	}
+	const bool bOn = On.IsSet() ? *On : ContentionDrillHud::ScreenPressValue(Button);
+	simcore::Tick RunsOn = 0;
+	for (const uint32 Q : Selection)
+	{
+		simcore::Command Cmd;
+		Cmd.player = static_cast<simcore::PlayerId>(Settings->LocalPlayer);
+		Cmd.type = simcore::CommandType::SetScreen;
+		Cmd.squad = Q;
+		Cmd.on = bOn;
+		const simcore::Tick Tick = Sim->SubmitOrder(Cmd, Settings->OrderDelayTicks);
+		RunsOn = Tick != 0 ? Tick : RunsOn;
+	}
+	if (RunsOn == 0)
+	{
+		UE_LOG(LogContention, Warning, TEXT("Orders: smoke on the move for squads %s was not queued"), *SquadList(Selection));
+		return false;
+	}
+	UE_LOG(LogContention, Display, TEXT("Orders: squads %s smoke on the move %s on tick %u"), *SquadList(Selection),
+		bOn ? TEXT("on") : TEXT("off"), RunsOn);
+	return true;
+}
+
 bool AContentionPlayerController::IsRider(uint32 Squad) const
 {
 	const UContentionSimSubsystem* Sim = GetSim();
@@ -2132,6 +2187,22 @@ FAutoConsoleCommandWithWorldAndArgs FireModeCommand(TEXT("Contention.FireMode"),
 												: ContentionHud::EFireMode::HoldFire))
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.FireMode <will|return|hold> (in a game, with a selection; no order sent)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs ScreenCommand(TEXT("Contention.Screen"),
+	TEXT("Contention.Screen [on|off]: the K key: the selected squads' smoke on the move option (drills.md 5); toggles without an argument."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionPlayerController* PC = FindController(World);
+		const bool bValid = Args.Num() == 0 || (Args.Num() == 1 && (Args[0] == TEXT("on") || Args[0] == TEXT("off")));
+		TOptional<bool> On;
+		if (Args.Num() == 1)
+		{
+			On = Args[0] == TEXT("on");
+		}
+		if (!PC || !bValid || !PC->OrderScreen(On))
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.Screen [on|off] (in a game, with a selection that carries grenades; no order sent)"));
 		}
 	}));
 

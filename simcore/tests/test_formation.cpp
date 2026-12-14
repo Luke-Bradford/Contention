@@ -409,10 +409,10 @@ TEST_CASE("formation: the slot order is in the state hash (#420)") {
 namespace {
 
 const char* kFormationHeader = "id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,"
-                               "turn_rate_deg_s,reslot_deg\n";
-const char* kLine = "line,5,0,2,2,1.25,0.75,90,60\n";
-const char* kWedge = "wedge,5,5,2,2,1.25,0.75,90,60\n";
-const char* kColumn = "column,0,4,2,2,1.25,0.75,90,60\n";
+                               "turn_rate_deg_s,reslot_deg,wide_ranks,jitter_m\n";
+const char* kLine = "line,3,0,2,2,1.25,0.75,90,60,0,0.75\n";
+const char* kWedge = "wedge,3,2.5,2,2,1.25,0.75,90,60,2,0.75\n";
+const char* kColumn = "column,0,3,2,2,1.25,0.75,90,60,0,0.75\n";
 
 DataLoadResult loadFormations(const std::string& text) {
     DataLoadResult r;
@@ -470,12 +470,16 @@ TEST_CASE("formations.csv: the repository's rows load with the values #77 built 
     REQUIRE(r.ok());
     REQUIRE(r.tables.formations);
     const FormationTable& t = *r.tables.formations;
-    CHECK(t.row(Formation::Line).sideSpacingM == Scalar(5));
+    // formations.md 13.2 (#821): the tight shapes.
+    CHECK(t.row(Formation::Line).sideSpacingM == Scalar(3));
     CHECK(t.row(Formation::Line).backSpacingM == Scalar(0));
-    CHECK(t.row(Formation::Wedge).sideSpacingM == Scalar(5));
-    CHECK(t.row(Formation::Wedge).backSpacingM == Scalar(5));
+    CHECK(t.row(Formation::Wedge).sideSpacingM == Scalar(3));
+    CHECK(t.row(Formation::Wedge).backSpacingM == Scalar(2.5));
     CHECK(t.row(Formation::Column).sideSpacingM == Scalar(0));
-    CHECK(t.row(Formation::Column).backSpacingM == Scalar(4));
+    CHECK(t.row(Formation::Column).backSpacingM == Scalar(3));
+    CHECK(t.row(Formation::Line).wideRanks == 0);
+    CHECK(t.row(Formation::Wedge).wideRanks == 2);
+    CHECK(t.row(Formation::Column).wideRanks == 0);
     CHECK(&t.row(Formation::Auto) == &t.row(Formation::Wedge));
     for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column}) {
         CAPTURE(int(f));
@@ -486,12 +490,15 @@ TEST_CASE("formations.csv: the repository's rows load with the values #77 built 
         CHECK(row.easeFactor == Scalar(0.75));
         CHECK(row.turnRateDegS == Scalar(90));
         CHECK(row.reslotDeg == Scalar(60));
+        CHECK(row.jitterM == Scalar(0.75));
     }
 }
 
 TEST_CASE("formations.csv: the shared test table matches the shipped data (#469)") {
-    // testFormations() (test_helpers.h) stands in for the file in every data-less World of these tests:
-    // every field of every row must be the file's, so the two cannot drift apart.
+    // testFormations() (test_helpers.h) stands in for the file in every data-less World of these tests. Its
+    // pacing and turning are the file's, field by field. Its shape is deliberately the pre-#821 ruled one
+    // (5 m ranks, wide_ranks 8, no jitter), so the tests that pin exact positions keep their numbers; the
+    // shipped shape is pinned in "the repository's rows load" above and in T-FORM-1..3.
     const DataLoadResult r = loadDataDirectory(CONTENTION_DATA_DIR);
     REQUIRE(r.ok());
     REQUIRE(r.tables.formations);
@@ -499,8 +506,8 @@ TEST_CASE("formations.csv: the shared test table matches the shipped data (#469)
         CAPTURE(int(f));
         const FormationRow& a = r.tables.formations->row(f);
         const FormationRow& b = testFormations().row(f);
-        CHECK(a.sideSpacingM == b.sideSpacingM);
-        CHECK(a.backSpacingM == b.backSpacingM);
+        CHECK(b.jitterM == Scalar(0));
+        CHECK(b.wideRanks == 8);
         CHECK(a.leadS == b.leadS);
         CHECK(a.paceBandM == b.paceBandM);
         CHECK(a.hurryFactor == b.hurryFactor);
@@ -522,9 +529,9 @@ TEST_CASE("formations.csv: load errors") {
         CHECK_FALSE(r.tables.formations); // nothing is set on error
     };
     bad(h + kLine + kWedge, "formations.csv: no row for id 'column'");
-    bad(h + "line,5,2,2,2,1.25,0.75,90,60\n" + kWedge + kColumn,
+    bad(h + "line,5,2,2,2,1.25,0.75,90,60,0,0.75\n" + kWedge + kColumn,
         "formations.csv:2: line needs back_spacing_m 0");
-    bad(h + kLine + "wedge,5,5,2,2,0.9,0.75,90,60\n" + kColumn,
+    bad(h + kLine + "wedge,5,5,2,2,0.9,0.75,90,60,2,0.75\n" + kColumn,
         "formations.csv:3: hurry_factor must be between 1 and 2");
     bad(h + kLine + kWedge + kWedge + kColumn, "formations.csv:4: duplicate id 'wedge'");
     bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s,"
@@ -533,28 +540,55 @@ TEST_CASE("formations.csv: load errors") {
     bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s\n"
         "line,5,0,2,2,1.25,0.75,90\n",
         "reslot_deg");
-    bad(h + kLine + kWedge + kColumn + "auto,5,5,2,2,1.25,0.75,90,60\n",
+    bad(h + kLine + kWedge + kColumn + "auto,5,5,2,2,1.25,0.75,90,60,2,0.75\n",
         "formations.csv:5:"); // Auto has no row
-    bad(h + "line,-5,0,2,2,1.25,0.75,90,60\n" + kWedge + kColumn, "side_spacing_m must be between 0 and 20");
-    bad(h + "line,0,0,2,2,1.25,0.75,90,60\n" + kWedge + kColumn, "line needs side_spacing_m above 0");
-    bad(h + kLine + kWedge + "column,1,4,2,2,1.25,0.75,90,60\n", "column needs side_spacing_m 0");
-    bad(h + kLine + kWedge + "column,0,0,2,2,1.25,0.75,90,60\n", "column needs back_spacing_m above 0");
-    bad(h + kLine + "wedge,0,5,2,2,1.25,0.75,90,60\n" + kColumn, "wedge needs side_spacing_m above 0");
-    bad(h + kLine + "wedge,5,0,2,2,1.25,0.75,90,60\n" + kColumn, "wedge needs back_spacing_m above 0");
-    bad(h + kLine + "wedge,5,5,-1,2,1.25,0.75,90,60\n" + kColumn, "lead_s must be between 0 and 5");
-    bad(h + kLine + "wedge,5,5,2,0,1.25,0.75,90,60\n" + kColumn,
+    bad(h + "line,-5,0,2,2,1.25,0.75,90,60,0,0.75\n" + kWedge + kColumn,
+        "side_spacing_m must be between 0 and 20");
+    bad(h + "line,0,0,2,2,1.25,0.75,90,60,0,0.75\n" + kWedge + kColumn, "line needs side_spacing_m above 0");
+    bad(h + kLine + kWedge + "column,1,4,2,2,1.25,0.75,90,60,0,0.75\n", "column needs side_spacing_m 0");
+    bad(h + kLine + kWedge + "column,0,0,2,2,1.25,0.75,90,60,0,0.75\n",
+        "column needs back_spacing_m above 0");
+    bad(h + kLine + "wedge,0,5,2,2,1.25,0.75,90,60,2,0.75\n" + kColumn, "wedge needs side_spacing_m above 0");
+    bad(h + kLine + "wedge,5,0,2,2,1.25,0.75,90,60,2,0.75\n" + kColumn, "wedge needs back_spacing_m above 0");
+    bad(h + kLine + "wedge,5,5,-1,2,1.25,0.75,90,60,2,0.75\n" + kColumn, "lead_s must be between 0 and 5");
+    bad(h + kLine + "wedge,5,5,2,0,1.25,0.75,90,60,2,0.75\n" + kColumn,
         "pace_band_m must be above 0 and at most 10");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,0,90,60\n" + kColumn, "ease_factor must be above 0 and at most 1");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,1.1,90,60\n" + kColumn, "ease_factor must be above 0 and at most 1");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,0,60\n" + kColumn,
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0,90,60,2,0.75\n" + kColumn,
+        "ease_factor must be above 0 and at most 1");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,1.1,90,60,2,0.75\n" + kColumn,
+        "ease_factor must be above 0 and at most 1");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,0,60,2,0.75\n" + kColumn,
         "turn_rate_deg_s must be above 0 and at most 572");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,573,60\n" + kColumn,
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,573,60,2,0.75\n" + kColumn,
         "turn_rate_deg_s must be above 0 and at most 572");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,91\n" + kColumn, "reslot_deg must be between 0 and 90");
-    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,-1\n" + kColumn, "reslot_deg must be between 0 and 90");
-    bad(h + kLine + "wedge,5,5,2,2,fast,0.75,90,60\n" + kColumn, "formations.csv:3:");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,91,2,0.75\n" + kColumn,
+        "reslot_deg must be between 0 and 90");
+    bad(h + kLine + "wedge,5,5,2,2,1.25,0.75,90,-1,2,0.75\n" + kColumn,
+        "reslot_deg must be between 0 and 90");
+    bad(h + kLine + "wedge,5,5,2,2,fast,0.75,90,60,2,0.75\n" + kColumn, "formations.csv:3:");
+    // #821: wide_ranks is a whole number 0-8, at least 1 in the wedge and 0 in line and column.
+    bad(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,0,0.75\n" + kColumn,
+        "wedge needs wide_ranks of at least 1");
+    bad(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,9,0.75\n" + kColumn,
+        "wide_ranks must be a whole number between 0 and 8");
+    bad(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,1.5,0.75\n" + kColumn,
+        "wide_ranks must be a whole number between 0 and 8");
+    bad(h + "line,3,0,2,2,1.25,0.75,90,60,1,0.75\n" + kWedge + kColumn, "line and column need wide_ranks 0");
+    bad(h + kLine + kWedge + "column,0,3,2,2,1.25,0.75,90,60,2,0.75\n", "line and column need wide_ranks 0");
+    bad(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,2,1.6\n" + kColumn,
+        "jitter_m must be between 0 and 1.5");
+    bad(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,2,-0.1\n" + kColumn,
+        "jitter_m must be between 0 and 1.5");
+    bad("id,side_spacing_m,back_spacing_m,lead_s,pace_band_m,hurry_factor,ease_factor,turn_rate_deg_s,reslot_"
+        "deg\n"
+        "line,3,0,2,2,1.25,0.75,90,60\n",
+        "wide_ranks");
     // The bounds themselves load.
-    CHECK(loadFormations(h + "line,20,0,0,10,2,1,572,90\n" + "wedge,20,20,5,10,1,1,572,0\n" + kColumn).ok());
+    CHECK(loadFormations(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,8,1.5\n" + kColumn).ok());
+    CHECK(loadFormations(h + kLine + "wedge,3,2.5,2,2,1.25,0.75,90,60,1,0\n" + kColumn).ok());
+    CHECK(loadFormations(h + "line,20,0,0,10,2,1,572,90,0,0.75\n" + "wedge,20,20,5,10,1,1,572,0,2,0.75\n" +
+                         kColumn)
+              .ok());
 }
 
 TEST_CASE("formations.csv: the table is in the content hash, value by value") {
@@ -564,7 +598,8 @@ TEST_CASE("formations.csv: the table is in the content hash, value by value") {
         [](FormationRow& r) { r.sideSpacingM = 6; },   [](FormationRow& r) { r.backSpacingM = 6; },
         [](FormationRow& r) { r.leadS = 1; },          [](FormationRow& r) { r.paceBandM = 3; },
         [](FormationRow& r) { r.hurryFactor = 1.5f; }, [](FormationRow& r) { r.easeFactor = 0.5f; },
-        [](FormationRow& r) { r.turnRateDegS = 45; },  [](FormationRow& r) { r.reslotDeg = 45; }};
+        [](FormationRow& r) { r.turnRateDegS = 45; },  [](FormationRow& r) { r.reslotDeg = 45; },
+        [](FormationRow& r) { r.wideRanks = 3; },      [](FormationRow& r) { r.jitterM = Scalar(0.5); }};
     for (const Formation f : {Formation::Line, Formation::Wedge, Formation::Column})
         for (std::size_t k = 0; k < edits.size(); ++k) {
             CAPTURE(int(f));
@@ -574,8 +609,13 @@ TEST_CASE("formations.csv: the table is in the content hash, value by value") {
 }
 
 TEST_CASE("formations.csv: a wedge side of 7 moves slot 3 to {14, -10}, and the World spawns by it") {
-    const DataTables wide =
-        formationData([](FormationTable& t) { t.row(Formation::Wedge).sideSpacingM = 7; });
+    // Shipped back spacing 2.5 puts rank 2 at -5: widen both to the old 5 m ranks and unlimited arms.
+    const DataTables wide = formationData([](FormationTable& t) {
+        t.row(Formation::Wedge).sideSpacingM = 7;
+        t.row(Formation::Wedge).backSpacingM = 5;
+        t.row(Formation::Wedge).wideRanks = 8;
+        t.row(Formation::Wedge).jitterM = 0;
+    });
     checkAt(formationOffset(Formation::Wedge, 3, wide.formations->row(Formation::Wedge)), {14, -10});
     checkAt(formationOffset(Formation::Auto, 3, wide.formations->row(Formation::Auto)), {14, -10});
     // A formation byte outside the enum has always been laid out as a wedge; it reads the wedge row.
@@ -597,7 +637,10 @@ TEST_CASE("formations.csv: a wedge side of 7 moves slot 3 to {14, -10}, and the 
 
 TEST_CASE("formations.csv: each squad marches by its own formation's row") {
     // Column files 8 m apart; the wedge row is untouched.
-    const DataTables d = formationData([](FormationTable& t) { t.row(Formation::Column).backSpacingM = 8; });
+    const DataTables d = formationData([](FormationTable& t) {
+        t.row(Formation::Column).backSpacingM = 8;
+        t.row(Formation::Column).jitterM = 0; // exact files
+    });
     World w({.seed = 3, .data = &d});
     w.submit(spawn(0, {0, 0}, 4, 0, {1, 0}));
     w.submit(move(1, 0, {100, 0}, Formation::Column));
@@ -739,4 +782,107 @@ TEST_CASE("formation: the side is spawned by member index and is part of the sta
     CHECK(a.stateHash() == b.stateHash());
     WorldTestAccess::setSide(b, 2, 0); // m2 spawned on the left
     CHECK(a.stateHash() != b.stateHash());
+}
+
+// --- #821: tight squads, an arrowhead wedge, a fixed per-man jitter (formations.md 13.2, T-FORM-1..3) ------
+
+TEST_CASE("T-FORM-1: the arrowhead wedge, slot by slot, from the shipped row") {
+    const DataTables d = formationData(); // the shipped rows: side 3, back 2.5, wide_ranks 2
+    const FormationRow& row = d.formations->row(Formation::Wedge);
+    REQUIRE(row.wideRanks == 2);
+    const Vec2 expect[] = {{3, -2.5f}, {-3, -2.5f}, {6, -5},  {-6, -5},
+                           {6, -7.5f}, {-6, -7.5f}, {6, -10}, {-6, -10}};
+    for (std::uint32_t slot = 1; slot <= 8; ++slot) {
+        CAPTURE(slot);
+        checkAt(formationOffset(Formation::Wedge, slot, row), expect[slot - 1]);
+        checkAt(formationOffset(Formation::Auto, slot, d.formations->row(Formation::Auto)), expect[slot - 1]);
+    }
+    // 12 m wide, 10 m deep (the 9-man squad of 13.2).
+    // wide_ranks 8 is the old unbounded wedge: slot 7 (rank 4) is (12, -10) (3.1).
+    FormationRow open = row;
+    open.wideRanks = 8;
+    checkAt(formationOffset(Formation::Wedge, 7, open), {12, -10});
+    // wide_ranks 1: only rank 1 is wide; later ranks stay at its x.
+    open.wideRanks = 1;
+    checkAt(formationOffset(Formation::Wedge, 5, open), {3, -7.5f});
+    checkAt(formationOffset(Formation::Wedge, 6, open), {-3, -7.5f});
+    // Line and column ignore wide_ranks (a hand-set value changes nothing).
+    for (const Formation f : {Formation::Line, Formation::Column}) {
+        FormationRow r = d.formations->row(f);
+        const Vec2 before = formationOffset(f, 5, r);
+        r.wideRanks = 1;
+        checkAt(formationOffset(f, 5, r), before);
+    }
+    checkAt(formationOffset(Formation::Line, 3, d.formations->row(Formation::Line)), {6, 0});
+    checkAt(formationOffset(Formation::Column, 3, d.formations->row(Formation::Column)), {0, -9});
+}
+
+TEST_CASE("T-FORM-2: per-man jitter from the World index, followers only") {
+    FormationRow row;
+    row.jitterM = Scalar(0.75);
+    const Vec2 expect[] = {
+        {-0.190f, 0.435f}, {0.617f, -0.382f}, {-0.394f, 0.609f}, {-0.402f, -0.021f}, {0.548f, 0.281f}};
+    for (std::uint32_t i = 0; i < 5; ++i) {
+        CAPTURE(i);
+        checkAt(formationJitter(i, row), expect[i], Scalar(1e-3));
+    }
+    row.jitterM = 0;
+    checkAt(formationJitter(0, row), {0, 0});
+    // Every man's offset stays inside +/- jitter_m on both axes.
+    row.jitterM = Scalar(1.5);
+    for (std::uint32_t i = 0; i < 500; ++i) {
+        const Vec2 j = formationJitter(i, row);
+        CHECK(std::abs(j.x) <= Scalar(1.5));
+        CHECK(std::abs(j.y) <= Scalar(1.5));
+    }
+
+    // In the World: a follower's goal is the jitter-free goal plus his own jitter (squad heading north, so
+    // the formation frame is the world frame); the leader's goal is unchanged.
+    const auto goals = [](Scalar jitter) {
+        DataTables d = formationData([&](FormationTable& t) {
+            for (FormationRow& r : t.rows)
+                r.jitterM = jitter;
+        });
+        World w({.seed = 7, .data = &d});
+        w.submit(spawn(0, {100, 100}, 5));
+        w.step();
+        w.submit(move(w.tick() + 1, 0, {100, 400}, Formation::Wedge));
+        w.stepN(2);
+        std::vector<Vec2> g;
+        for (std::uint32_t m = 0; m < 5; ++m)
+            g.push_back(w.soldierGoal(m));
+        return g;
+    };
+    const auto plain = goals(0), jittered = goals(Scalar(0.75));
+    checkAt(jittered[0], plain[0]); // the leader walks the path
+    for (std::uint32_t m = 1; m < 5; ++m) {
+        CAPTURE(m);
+        checkAt(jittered[m] - plain[m], expect[m], Scalar(2e-3));
+    }
+}
+
+TEST_CASE("T-FORM-3: a 9-man wedge on the move stays within 8 m sideways and 12 m behind the leader") {
+    const DataTables d = formationData();
+    World w({.seed = 11, .data = &d});
+    w.submit(spawn(0, {100, 100}, 9));
+    w.step();
+    const FormationRow& row = d.formations->row(Formation::Wedge);
+    for (std::uint32_t i = 0; i < 9; ++i)
+        WorldTestAccess::place(w, i, Vec2{100, 100} + formationOffset(Formation::Wedge, i, row));
+    w.submit(move(w.tick() + 1, 0, {100, 300}, Formation::Wedge));
+    int guard = 0;
+    while (++guard < 6000 && (w.tick() < 2 || w.squads()[0].moving)) {
+        w.step();
+        if (w.tick() < 200) continue;
+        const Vec2 lead = w.soldierPosition(w.squads()[0].leader);
+        for (std::uint32_t m = 0; m < 9; ++m) {
+            CAPTURE(w.tick());
+            CAPTURE(m);
+            const Vec2 at = w.soldierPosition(m);
+            CHECK(std::abs(at.x - lead.x) <= Scalar(8));
+            CHECK(lead.y - at.y <= Scalar(12));
+        }
+    }
+    REQUIRE(guard < 6000);
+    CHECK_FALSE(w.squads()[0].moving);
 }

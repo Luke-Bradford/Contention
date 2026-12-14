@@ -189,6 +189,8 @@ enum class ELabel : uint8
 	BrokenRunning,
 	Broken,
 	FallingBack,
+	Contact,
+	Dragging,
 	Entering,
 	Garrisoned,
 	Exiting,
@@ -207,6 +209,15 @@ ELabel Classify(const FOrderInputs& In, uint32 ContactHaltTicks)
 	if (In.bFallingBack)
 	{
 		return ELabel::FallingBack;
+	}
+	// drills.md 10 H-2: after falling back, before the garrison and move labels.
+	if (In.bReacting)
+	{
+		return ELabel::Contact;
+	}
+	if (In.bDragging && !In.bMoving)
+	{
+		return ELabel::Dragging;
 	}
 	// buildings.md 13: after falling back, before moving (a squad walking to the door or out of it is not "Moving").
 	switch (In.Garrison)
@@ -246,6 +257,10 @@ FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Broken");
 	case ELabel::FallingBack:
 		return TEXT("Falling back");
+	case ELabel::Contact:
+		return TEXT("Contact!");
+	case ELabel::Dragging:
+		return TEXT("Dragging wounded");
 	case ELabel::Entering:
 		return FString::Printf(TEXT("Entering %d/%d"), In.GarrisonInside, In.GarrisonLiving);
 	case ELabel::Garrisoned:
@@ -273,6 +288,10 @@ FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks)
 		return TEXT("Broken");
 	case ELabel::FallingBack:
 		return TEXT("Back");
+	case ELabel::Contact:
+		return TEXT("Contact");
+	case ELabel::Dragging:
+		return TEXT("Drag");
 	case ELabel::Entering:
 		return TEXT("Enter");
 	case ELabel::Garrisoned:
@@ -413,6 +432,8 @@ const TCHAR* ButtonLabel(EOrderButton Button)
 		return TEXT("HOLD FIRE");
 	case EOrderButton::Smoke:
 		return TEXT("SMOKE");
+	case EOrderButton::Screen:
+		return TEXT("SCREEN");
 	case EOrderButton::Count:
 		break;
 	}
@@ -445,6 +466,8 @@ bool IsButtonAvailable(EOrderButton Button)
 		return true; // #122
 	case EOrderButton::Smoke:
 		return true; // #197
+	case EOrderButton::Screen:
+		return true; // #838 (SetScreen), #840
 	case EOrderButton::Count:
 		break;
 	}
@@ -836,13 +859,14 @@ FString OrderButtonKey(const UContentionOrderSettings& Orders, EOrderButton Butt
 		: Button == EOrderButton::ReturnFire				? &Orders.ReturnFireKeys
 		: Button == EOrderButton::HoldFire					? &Orders.HoldFireKeys
 		: Button == EOrderButton::Smoke						? &Orders.SmokeKeys
+		: Button == EOrderButton::Screen					? &Orders.ScreenKeys
 		: Button == EOrderButton::FireMission				? &Orders.FireMissionKeys
 															: nullptr;
 	return Keys && !Keys->IsEmpty() ? (*Keys)[0].GetDisplayName(false).ToString() : FString();
 }
 
 TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics, FTextWidth Width,
-	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown, bool bFireMissionShown)
+	TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown, bool bFireMissionShown, bool bScreenShown)
 {
 	TArray<FOrderButtonRect> Out;
 	const float BarTop = ScreenHeight - Metrics.Margin - 2.f * Metrics.ButtonHeight - Metrics.Gap;
@@ -852,7 +876,8 @@ TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, c
 		for (int32 I = 0; I < static_cast<int32>(EOrderButton::Count); ++I)
 		{
 			if (ButtonRow(static_cast<EOrderButton>(I)) == Row && (bSmokeShown || static_cast<EOrderButton>(I) != EOrderButton::Smoke)
-				&& (bFireMissionShown || static_cast<EOrderButton>(I) != EOrderButton::FireMission))
+				&& (bFireMissionShown || static_cast<EOrderButton>(I) != EOrderButton::FireMission)
+				&& (bScreenShown || static_cast<EOrderButton>(I) != EOrderButton::Screen))
 			{
 				Buttons.Add(static_cast<EOrderButton>(I));
 			}

@@ -109,6 +109,10 @@ bool FContentionToastBattleTest::RunTest(const FString&)
 				}
 				LastSpotted.Add(N.Soldier, N.Tick);
 				break;
+			case ENews::Shellfire:
+			case ENews::Contact:
+				TestTrue(TEXT("shellfire / contact: own squads only"), bOwn);
+				break;
 			}
 		}
 	}

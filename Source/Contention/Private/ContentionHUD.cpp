@@ -21,7 +21,6 @@
 namespace
 {
 using ContentionCoords::CmPerMetre;
-constexpr float LinePixels = 2.f;
 constexpr int32 RingSegments = 20;
 constexpr float OrderFlashSeconds = 0.8f;
 constexpr float SelectedLineBrightness = 0.8f; // a selected squad's move line, a little darker than its ring (#94)
@@ -82,7 +81,7 @@ float AContentionHUD::CmPerPixelAt(const FVector& Where) const
 }
 
 void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLinearColor& Colour, float DashPixels,
-	float GapPixels)
+	float GapPixels, float Thickness)
 {
 	const FVector SA = Project(A, false);
 	const FVector SB = Project(B, false);
@@ -90,7 +89,7 @@ void AContentionHUD::DrawWorldLine(const FVector& A, const FVector& B, const FLi
 	{
 		return;
 	}
-	DrawScreenLine(FVector2D(SA.X, SA.Y), FVector2D(SB.X, SB.Y), Colour, LinePixels, DashPixels, GapPixels);
+	DrawScreenLine(FVector2D(SA.X, SA.Y), FVector2D(SB.X, SB.Y), Colour, Thickness, DashPixels, GapPixels);
 }
 
 void AContentionHUD::DrawScreenLine(FVector2D From, FVector2D To, const FLinearColor& Colour, float Thickness,
@@ -124,7 +123,7 @@ void AContentionHUD::DrawScreenLine(FVector2D From, FVector2D To, const FLinearC
 }
 
 void AContentionHUD::DrawGroundRing(const FVector& Where, float RadiusPixels, float MinRadiusCm,
-	const FLinearColor& Colour)
+	const FLinearColor& Colour, float Thickness)
 {
 	const float Radius = FMath::Max(MinRadiusCm, RadiusPixels * CmPerPixelAt(Where));
 	FVector Prev = Where + FVector(Radius, 0.f, 0.f);
@@ -132,7 +131,7 @@ void AContentionHUD::DrawGroundRing(const FVector& Where, float RadiusPixels, fl
 	{
 		const float Angle = 2.f * PI * I / RingSegments;
 		const FVector Next = Where + FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), 0.f);
-		DrawWorldLine(Prev, Next, Colour);
+		DrawWorldLine(Prev, Next, Colour, 0.f, 0.f, Thickness);
 		Prev = Next;
 	}
 }
@@ -147,24 +146,7 @@ void AContentionHUD::DrawSelection()
 		return;
 	}
 	const simcore::World& World = *Sim->GetSim();
-	const simcore::DataTables* Data = Sim->GetData();
-	for (uint32 Q : PC->GetSelection())
-	{
-		if (Q >= World.squads().size())
-		{
-			continue; // the controller drops it next tick
-		}
-		const simcore::Squad& S = World.squads()[Q];
-		for (uint32 M : S.members)
-		{
-			FVector Where;
-			if (World.soldierAlive(M) && !World.soldierAboard(M) && View->GetSoldierLocation(M, Where)) // passengers: not drawn
-			{
-				const bool bVehicle = IsVehicleSoldier(World, Data, M);
-				DrawGroundRing(Where, bVehicle ? 22.f : 8.f, bVehicle ? 420.f : 60.f, SelectedColour);
-			}
-		}
-	}
+	DrawMemberRings(*PC, *View, *Sim);
 	DrawMoveLines(*PC, World);
 	DrawBreach(*PC, *View, World);
 	DrawSmokePreview(*PC, *View, *Sim);
@@ -178,6 +160,68 @@ void AContentionHUD::DrawSelection()
 		// The order flash grows and fades.
 		const float T = Age / OrderFlashSeconds;
 		DrawGroundRing(OrderWhere, FMath::Lerp(10.f, 22.f, T), 100.f, OrderColour * FLinearColor(1.f, 1.f, 1.f, 1.f - T));
+	}
+}
+
+void AContentionHUD::DrawMemberRings(const AContentionPlayerController& PC, const AContentionBattleView& View,
+	const UContentionSimSubsystem& Sim)
+{
+	// drills.md 10 H-1 (#840): the selected squads and the hovered own squad. A squad both hovered and selected keeps the
+	// selection green. Rings are 1 px on the ground under the men (H-8), so the icons never cover them.
+	const simcore::World& World = *Sim.GetSim();
+	const simcore::DataTables* Data = Sim.GetData();
+	const simcore::PlayerId Local = UContentionSimSubsystem::GetLocalPlayer();
+	const int32 Hover = PC.GetHoverSquad();
+	TArray<uint32> Squads = PC.GetSelection();
+	if (Hover >= 0 && !Squads.Contains(static_cast<uint32>(Hover)))
+	{
+		Squads.Add(static_cast<uint32>(Hover));
+	}
+	const float AnchorUpCm = LoadHudSettings() ? HudSettings->AnchorUpMetres * CmPerMetre : 0.f;
+	for (const uint32 Q : Squads)
+	{
+		if (Q >= World.squads().size())
+		{
+			continue; // the controller drops it next tick
+		}
+		const simcore::Squad& S = World.squads()[Q];
+		const bool bSelected = PC.GetSelection().Contains(Q);
+		if (!bSelected && S.owner != Local)
+		{
+			continue; // the hover rings are for own soldiers only
+		}
+		TArray<ContentionDrillHud::FRingMember> Members;
+		for (const uint32 M : S.members)
+		{
+			const simcore::Vec2 At = World.soldierPosition(M);
+			Members.Add({M, World.soldierAlive(M), !World.soldierAboard(M).has_value(), FVector2f(At.x, At.y)});
+		}
+		TOptional<FVector2f> LeaderAt;
+		FVector LeaderWorld;
+		const bool bLeaderDrawn = S.leader != simcore::kNoSoldier && World.soldierAlive(S.leader)
+			&& View.GetSoldierLocation(S.leader, LeaderWorld);
+		if (bLeaderDrawn)
+		{
+			const simcore::Vec2 At = World.soldierPosition(S.leader);
+			LeaderAt = FVector2f(At.x, At.y);
+		}
+		const FLinearColor Colour = bSelected ? SelectedColour : FLinearColor::White;
+		for (const ContentionDrillHud::FRing& Ring :
+			ContentionDrillHud::MembersToRing(Members, LeaderAt, PC.GetHoverSquad() == static_cast<int32>(Q), bSelected))
+		{
+			FVector Where;
+			if (!View.GetSoldierLocation(Ring.Soldier, Where))
+			{
+				continue;
+			}
+			const bool bVehicle = IsVehicleSoldier(World, Data, Ring.Soldier);
+			DrawGroundRing(Where, bVehicle ? 22.f : 8.f, bVehicle ? 420.f : 60.f, Colour, 1.f);
+			if (Ring.bStraggler && bLeaderDrawn)
+			{
+				// To the icon's anchor (hud.md 7.1: above the leader), the point the icon stands on before any declutter.
+				DrawWorldLine(Where, LeaderWorld + FVector(0.f, 0.f, AnchorUpCm), Colour, 0.f, 0.f, 1.f);
+			}
+		}
 	}
 }
 

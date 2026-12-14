@@ -1253,6 +1253,18 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 	const uint32 S = static_cast<uint32>(I);
 	const simcore::Vec2 Cur = Sim->soldierPosition(S);
 	const bool Alive = Sim->soldierAlive(S);
+	// Drills (drills.md 6, 10, #840): a wounded man lies, crawls and is dragged instead of falling as a ragdoll; a dragger
+	// with the man in tow walks backwards, bent low. Hauling: the sim has put the wounded man on the dragger's position.
+	const bool bWounded = !Alive && Sim->soldierWounded(S);
+	const uint32 DraggedBy = bWounded ? Sim->soldierDraggedBy(S) : simcore::kNoSoldier;
+	const uint32 Dragging = Alive ? Sim->soldierDragging(S) : simcore::kNoSoldier;
+	const auto SimAt = [Sim](uint32 Soldier) {
+		const simcore::Vec2 At = Sim->soldierPosition(Soldier);
+		return FVector2f(At.x, At.y);
+	};
+	const FVector2f CurAt(Cur.x, Cur.y);
+	const bool bHauled = DraggedBy != simcore::kNoSoldier && ContentionUnitArt::IsHauling(SimAt(DraggedBy), CurAt);
+	const bool bHauling = Dragging != simcore::kNoSoldier && ContentionUnitArt::IsHauling(CurAt, SimAt(Dragging));
 	const float YawBefore = V.Yaw; // how fast he turns this frame picks the turn-in-place clip (#818)
 	// Garrison (buildings.md 13): a man inside is drawn at his window; entering and leaving have no animation, so he
 	// appears there (and at the door) instead of gliding across the wall for the tick he changes place.
@@ -1318,8 +1330,12 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 				Threat = FVector2f(Q->x, Q->y);
 			}
 		}
-		WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, TargetYaw, Alive && Speed > ContentionUnitArt::MovingMps,
-			FVector2f(Cur.x - Prev.X, Cur.y - Prev.Y), FVector2f(Cur.x, Cur.y), Threat);
+		// A crawling or hauled wounded man faces the way he goes (a hauled man head first, toward his dragger); a dragger
+		// with him in tow faces him, walking backwards.
+		const FVector2f Step(Cur.x - Prev.X, Cur.y - Prev.Y);
+		WantYaw = ContentionUnitArt::SoldierWantYaw(V.Yaw, TargetYaw,
+			Alive ? Speed > ContentionUnitArt::MovingMps : bWounded && Speed > ContentionUnitArt::WoundedMovingMps,
+			bHauling ? -Step : Step, FVector2f(Cur.x, Cur.y), Threat);
 		V.Yaw = FMath::FixedTurn(V.Yaw, WantYaw, TurnDegPerSec * DeltaSeconds);
 	}
 	// Transport (transport.md 13): a passenger is not drawn; a man who just got out walks from the hull to the ramp
@@ -1406,6 +1422,26 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.GroundZ = GroundAt(Drawn);
 		V.LastTraced = Drawn;
 	}
+	if (bWounded)
+	{
+		if (bHauled)
+		{
+			V.HaulOffset = ContentionUnitArt::HaulOffset(CurAt - Prev, V.HaulOffset);
+		}
+		else if (DraggedBy != simcore::kNoSoldier)
+		{
+			V.HaulOffset = FVector2f::ZeroVector; // a dragger on his way to him: he lies where the sim has him
+		}
+		if (!V.HaulOffset.IsZero())
+		{
+			Drawn += V.HaulOffset;
+			if (FVector2f::DistSquared(Drawn, V.LastTraced) > 0.25f)
+			{
+				V.GroundZ = GroundAt(Drawn);
+				V.LastTraced = Drawn;
+			}
+		}
+	}
 	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm);
 	V.MoveVelocity = V.bPlaced && DeltaSeconds > 0.f ? (Location - V.Location) / DeltaSeconds : FVector::ZeroVector;
 	V.Location = Location;
@@ -1441,7 +1477,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			V.Body->SetWorldLocationAndRotation(Location, FRotator(0, V.Yaw - (V.Art && V.Art->bFacesY ? 90.f : 0.f), 0));
 		}
 		PlaceRifle(V);
-		if (!Alive && Now >= V.DieAt)
+		if (!Alive && !bWounded && Now >= V.DieAt)
 		{
 			PlayDeath(V, I, Now);
 			UpdateRagdoll(V, DeltaSeconds);
@@ -1472,8 +1508,13 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			In.bPinned = Alive && Suppression == simcore::SuppressionState::Pinned;
 			In.bSuppressed = Alive && Suppression == simcore::SuppressionState::Suppressed;
 			In.bWalkingToCover = Alive && Sim->soldierWalkingToCover(S); // the scramble under fire runs (#824)
+			// Drills (drills.md 10): a contact puts the squad on the ground; the wounded lie from the moment the round lands.
+			In.bWounded = bWounded && Now >= V.DieAt;
+			In.bHauled = In.bWounded && bHauled;
+			In.bHauling = bHauling;
 			// His squad's pace (orders.md 3): a rush runs, a careful advance goes bent low (#818).
 			const uint32 SquadIndex = Sim->soldierSquad(S);
+			In.bReacting = Alive && SquadIndex < Sim->squads().size() && Sim->squadReacting(SquadIndex);
 			if (SquadIndex < Sim->squads().size())
 			{
 				const simcore::MovePace Pace = Sim->squads()[SquadIndex].pace;
@@ -1981,7 +2022,9 @@ FVector2f AContentionBattleView::DrawnSimAt(uint32 Soldier) const
 		return Views[Soldier].CrewDrawn; // a mortar crewman at (or on his way to) his tube (#812)
 	}
 	const simcore::Vec2 P = Subsystem->GetSim()->soldierPosition(Soldier);
-	return FVector2f(P.x, P.y);
+	// A wounded man drawn behind his dragger (#840): every reader of where he is drawn sees the same place.
+	const FVector2f Haul = Views.IsValidIndex(static_cast<int32>(Soldier)) ? Views[Soldier].HaulOffset : FVector2f::ZeroVector;
+	return FVector2f(P.x, P.y) + Haul;
 }
 
 float AContentionBattleView::DrawnLiftCm(uint32 Soldier) const

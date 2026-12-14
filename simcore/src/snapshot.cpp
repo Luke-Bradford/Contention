@@ -259,10 +259,12 @@ std::uint64_t configFingerprint(const WorldConfig& c) {
     // hash.
     h.add(c.formations != nullptr);
     if (c.formations)
-        for (const FormationRow& r : c.formations->rows)
+        for (const FormationRow& r : c.formations->rows) {
             for (const Scalar x : {r.sideSpacingM, r.backSpacingM, r.leadS, r.paceBandM, r.hurryFactor,
-                                   r.easeFactor, r.turnRateDegS, r.reslotDeg})
+                                   r.easeFactor, r.turnRateDegS, r.reslotDeg, r.jitterM})
                 h.add(x);
+            h.add(r.wideRanks);
+        }
     h.add(c.maxBackoffs);
     h.add(c.kturnMaxLegs);
     h.add(c.pathExpansionsPerTick);

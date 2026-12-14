@@ -162,14 +162,20 @@ struct FOrderInputs
 	int32 GarrisonInside = 0;
 	int32 GarrisonLiving = 0;
 	FString GarrisonKind;
+	// Drills (drills.md 10 H-2, #840): the squad is on the ground after a contact (World::squadReacting), and a living
+	// member is dragging a wounded man (World::soldierDragging) while the squad is halted.
+	bool bReacting = false;
+	bool bDragging = false;
 };
 
-// The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; "Entering 3/9" (inside /
+// The card's order label, first that applies: "Broken: running" / "Broken"; "Falling back"; the drills (drills.md 10 H-2):
+// "Contact!" while bReacting, "Dragging wounded" while bDragging and not moving; "Entering 3/9" (inside /
 // living), "Garrisoned" (the big card adds " · house"), "Exiting 5 inside" (buildings.md 13); "Moving" / "Moving fast" /
 // "Moving careful"; "Halted: contact" while TicksSinceContactHalt <= ContactHaltTicks; "Taking cover" (halted and
 // bTakingCover); "Holding".
 CONTENTION_API FString OrderLabel(const FOrderInputs& In, uint32 ContactHaltTicks);
-// The small card's one word, same precedence: Broken, Back, Enter, Garr., Exit, Move/Fast/Careful, Halt, Cover, Hold.
+// The small card's one word, same precedence: Broken, Back, Contact, Drag, Enter, Garr., Exit, Move/Fast/Careful, Halt,
+// Cover, Hold.
 CONTENTION_API FString OrderWord(const FOrderInputs& In, uint32 ContactHaltTicks);
 
 // Garrison toasts (buildings.md 13, hud.md 9.2): "Rifle Squad 2 entered the church" (own GarrisonEntered, white) and
@@ -224,6 +230,7 @@ enum class EOrderButton : uint8
 	ReturnFire,
 	HoldFire,
 	Smoke, // #197 (combat.md 6.8): row 2 after HOLD FIRE, drawn only while a selected squad can use smoke
+	Screen, // #840 (drills.md 10 H-7): row 2 after SMOKE, a toggle drawn only while a selected squad carries grenades
 	Count
 };
 
@@ -455,9 +462,10 @@ CONTENTION_API FString OrderButtonKey(const UContentionOrderSettings& Orders, EO
 // Both rows of the bar, each centred on ScreenWidth, row 0 on top, bottom row on the margin. KeyText gives the key shown
 // in a button's corner (empty for none). Every width is the label and key text plus padding, so a row's width is its
 // last Rect.Max.X minus its first Rect.Min.X.
-// bSmokeShown false leaves the SMOKE button out (the other buttons keep their places: it is the last of row 2);
-// bFireMissionShown false leaves FIRE MISSION out (the last of row 1).
+// bSmokeShown false leaves the SMOKE button out, bScreenShown false SCREEN (the other buttons keep their order: they are
+// the last of row 2); bFireMissionShown false leaves FIRE MISSION out (the last of row 1).
 CONTENTION_API TArray<FOrderButtonRect> LayoutOrderBar(float ScreenWidth, float ScreenHeight, const FOrderBarMetrics& Metrics,
-	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown = true, bool bFireMissionShown = true);
+	FTextWidth Width, TFunctionRef<FString(EOrderButton)> KeyText, bool bSmokeShown = true, bool bFireMissionShown = true,
+	bool bScreenShown = true);
 
 } // namespace ContentionHud

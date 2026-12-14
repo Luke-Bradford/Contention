@@ -63,6 +63,9 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") float BrokenFlashHz = 0.f;
 	// A refused order (OrderDropped, #123) flashes red at the squad's leader for this many sim steps; required.
 	UPROPERTY(Config, EditAnywhere, Category = "Icon") int32 OrderDroppedFlashTicks = 0;
+	// Drills (drills.md 10 H-3, #840): a squad's contact mark (a ring on the spotted enemy, or the bearing wedge) shows for
+	// this many real seconds after each ContactReact; required.
+	UPROPERTY(Config, EditAnywhere, Category = "Icon") float ContactShowSeconds = 0.f;
 
 	// Strategic zoom (campaign-battles.md 11, #330): at or above this camera height every squad is drawn as a symbol (own
 	// rectangle, hostile diamond; the men left as a number) and symbols of one side and type closer than

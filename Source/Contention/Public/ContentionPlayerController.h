@@ -166,6 +166,11 @@ public:
 	// Every selected squad that carries smoke or is a mortar with a smoke shell gets its order at the point (sim metres).
 	// False (nothing sent) without a battle, such a squad, or for a point that is not finite or is off the map.
 	bool OrderSmoke(FVector2f TargetMetres);
+	// Smoke on the move (drills.md 5, 10 H-7, #840). Key K (or the SCREEN button) sends `SetScreen` to every selected squad:
+	// off when every one of them has the option on already (the button is lit), else on. On forces the value (the console
+	// command). False (nothing sent) without a battle or a selection, or when no selected squad carries grenades (the
+	// button is not shown then).
+	bool OrderScreen(TOptional<bool> On = {});
 
 private:
 	bool LoadSettings(); // validates the config once; false (logged) if unusable
@@ -191,6 +196,7 @@ private:
 	void OnBreach(const FInputActionValue& Value);
 	void OnSmoke(const FInputActionValue& Value);
 	void OnFireMission(const FInputActionValue& Value);
+	void OnScreen(const FInputActionValue& Value);
 	// Disarms every armed order but the one about to be armed (one at a time, #123).
 	void DisarmAll();
 	// The wall, hedge or building cell under the cursor: a ray from the camera in steps, the first breachable cell whose
@@ -243,6 +249,7 @@ private:
 	UPROPERTY() TObjectPtr<UInputAction> BreachAction;
 	UPROPERTY() TObjectPtr<UInputAction> SmokeAction;
 	UPROPERTY() TObjectPtr<UInputAction> FireMissionAction;
+	UPROPERTY() TObjectPtr<UInputAction> ScreenAction;
 	UPROPERTY() TObjectPtr<UInputAction> AddAction;
 	UPROPERTY() TObjectPtr<UInputAction> CancelAction;
 	UPROPERTY() TObjectPtr<UInputAction> ShowAllAction;
