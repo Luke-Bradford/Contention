@@ -139,6 +139,14 @@ void UContentionDestructionFxComponent::Present(TConstArrayView<simcore::CombatE
 		uint32 Seed = HashCombine(static_cast<uint32>(E.type), HashCombine(E.prop, HashCombine(E.building, E.cell.x * 4099u + E.cell.y)));
 		const bool bNewSection = View->AcceptSectionEvent(E); // destruction v2 (#852): dedupe by (tick, seq), and the view draws the pieces
 		NumBuildingHits += bNewSection && E.type == CombatEventType::BuildingHit;
+		if (E.type == CombatEventType::CellDamaged) // ground damage (#853): the cell's offset is read again, its fine tiles rebuilt
+		{
+			View->NoteGroundCell(E.cell.x, E.cell.y);
+		}
+		else if (E.type == CombatEventType::BuildingDamaged && E.buildingState >= 3)
+		{
+			View->NoteGroundBuilding(E.building); // the spill on its door cells
+		}
 		NumSectionEvents += bNewSection && (E.type == CombatEventType::SectionDamaged || E.type == CombatEventType::RoofDamaged);
 		switch (E.type)
 		{
