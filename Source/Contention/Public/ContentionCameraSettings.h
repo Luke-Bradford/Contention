@@ -100,4 +100,9 @@ CONTENTION_API float ZoomHeight(TConstArrayView<FContentionZoomBand> Bands, floa
 // with somebody at the mouse. A capture run (-unattended or -RenderOffScreen, #461) has no window to point at, yet its
 // hidden viewport still reports the desktop cursor, which panned the camera off its framing.
 CONTENTION_API bool EdgePanAllowed(float EdgePanPixels, bool bFollowSwitch, bool bUnattended, bool bOffScreen);
+// Demo camera moves (#893): the eased share of a move done after ElapsedSeconds of DurationSeconds (smoothstep, clamped to
+// 0..1; a duration of 0 or less is done at once), and a turn from one yaw to another by the shorter way round (degrees,
+// result in -180..180).
+CONTENTION_API float DemoMoveAlpha(float ElapsedSeconds, float DurationSeconds);
+CONTENTION_API float LerpYawDegrees(float From, float To, float Alpha);
 } // namespace ContentionCamera

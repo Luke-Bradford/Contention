@@ -400,6 +400,7 @@ void AContentionBattleView::BeginPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCapture="), CaptureDir);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionSeconds="), CaptureSeconds);
 	FParse::Value(FCommandLine::Get(), TEXT("ContentionCaptureFrom="), CaptureFrom);
+	bCaptureUI = FParse::Param(FCommandLine::Get(), TEXT("ContentionCaptureUI"));
 	StartTime = GetWorld()->GetTimeSeconds();
 }
 
@@ -2045,6 +2046,32 @@ bool AContentionBattleView::GetSoldierLocation(uint32 Soldier, FVector& Out) con
 	return true;
 }
 
+bool AContentionBattleView::GetSquadLocation(uint32 Squad, FVector& Out) const
+{
+	if (!Subsystem || !Subsystem->IsRunning())
+	{
+		return false;
+	}
+	const simcore::World* Sim = Subsystem->GetSim();
+	if (!Sim || Squad >= Sim->squads().size())
+	{
+		return false;
+	}
+	const simcore::Squad& S = Sim->squads()[Squad];
+	if (S.leader != simcore::kNoSoldier && GetSoldierLocation(S.leader, Out))
+	{
+		return true;
+	}
+	for (const uint32 Member : S.members)
+	{
+		if (Sim->soldierAlive(Member) && GetSoldierLocation(Member, Out))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void AContentionBattleView::FadeCrowns(float DeltaSeconds)
 {
 	// Crown fade (#309): the units the player sees now (alive, drawn: own, or spotted enemies, ContentionFog::IsShown) are the
@@ -2422,7 +2449,7 @@ void AContentionBattleView::Tick(float DeltaSeconds)
 	else if (!CaptureDir.IsEmpty() && Now - StartTime >= CaptureFrom)
 	{
 		FScreenshotRequest::RequestScreenshot(
-			FPaths::Combine(CaptureDir, FString::Printf(TEXT("frame_%05d.png"), CaptureFrame++)), false, false);
+			FPaths::Combine(CaptureDir, FString::Printf(TEXT("frame_%05d.png"), CaptureFrame++)), bCaptureUI, false);
 	}
 	if (CaptureSeconds > 0.f && Now - StartTime >= CaptureSeconds)
 	{

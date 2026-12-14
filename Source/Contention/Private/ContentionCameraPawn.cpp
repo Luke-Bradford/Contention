@@ -185,6 +185,8 @@ void AContentionCameraPawn::LookAt(FVector2f SimMetres, TOptional<float> YawDegr
 {
 	ReleaseMatch();
 	SetFollow(false);
+	DemoMove.Reset(); // a jump ends a demo move and its hold; a squad track stays (its offset is the jump's job)
+	bDemoHold = false;
 	const FVector Where = ContentionCoords::ToWorld(SimMetres);
 	Focus.X = Where.X;
 	Focus.Y = Where.Y;
@@ -202,6 +204,97 @@ void AContentionCameraPawn::SetHeight(float HeightMetres)
 	{
 		Height = TargetHeight =
 			ContentionCamera::ZoomHeight(Settings->Bands, HeightMetres, 0.f, Settings->ZoomStepFraction);
+	}
+}
+
+void AContentionCameraPawn::BeginDemoMove(FVector2f SimMetres, float HeightMetres, TOptional<float> YawDegrees,
+	EDemoPitch PitchMode, float PitchDegrees, float Seconds)
+{
+	if (!Settings)
+	{
+		return;
+	}
+	ReleaseMatch();
+	SetFollow(false);
+	const double Now = GetWorld()->GetTimeSeconds();
+	FDemoMove Move;
+	Move.Start = Now;
+	Move.Seconds = Seconds;
+	// From the pose the camera has now: a running move's current pose, else where it stands.
+	Move.FromXY = (bDemoHold || TrackSquad != INDEX_NONE) ? DemoXY : ContentionCoords::ToSim(Focus);
+	Move.ToXY = SimMetres;
+	Move.FromHeight = Height;
+	Move.ToHeight = ContentionCamera::ZoomHeight(Settings->Bands, HeightMetres, 0.f, Settings->ZoomStepFraction);
+	Move.FromYaw = Yaw;
+	Move.ToYaw = YawDegrees.IsSet() ? YawDegrees.GetValue() : Yaw;
+	if (PitchMode == EDemoPitch::Value)
+	{
+		Move.bPitch = true;
+		Move.FromPitch = GetPitchDegrees();
+		Move.ToPitch = PitchDegrees;
+	}
+	else if (PitchMode == EDemoPitch::Bands)
+	{
+		PitchOverride.Reset();
+	}
+	DemoMove = Move;
+	DemoXY = Move.FromXY;
+	bDemoHold = true;
+}
+
+void AContentionCameraPawn::SetTrack(int32 Squad, FVector2f OffsetMetres)
+{
+	TrackSquad = Squad >= 0 ? Squad : INDEX_NONE;
+	if (TrackSquad != INDEX_NONE)
+	{
+		SetFollow(false);
+		DemoMove.Reset();
+		DemoXY = OffsetMetres;
+		bDemoHold = true;
+	}
+	else
+	{
+		bDemoHold = false; // the focus stays where the track left it
+	}
+}
+
+void AContentionCameraPawn::ApplyDemo()
+{
+	if (DemoMove.IsSet())
+	{
+		const FDemoMove& M = DemoMove.GetValue();
+		const float A = ContentionCamera::DemoMoveAlpha(static_cast<float>(GetWorld()->GetTimeSeconds() - M.Start), M.Seconds);
+		DemoXY = FMath::Lerp(M.FromXY, M.ToXY, A);
+		Height = TargetHeight = FMath::Lerp(M.FromHeight, M.ToHeight, A);
+		Yaw = ContentionCamera::LerpYawDegrees(M.FromYaw, M.ToYaw, A);
+		if (M.bPitch)
+		{
+			PitchOverride = FMath::Lerp(M.FromPitch, M.ToPitch, A);
+		}
+		if (A >= 1.f)
+		{
+			DemoMove.Reset();
+		}
+	}
+	if (TrackSquad != INDEX_NONE)
+	{
+		const UContentionSimSubsystem* Sim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+		const AContentionBattleView* View = Sim ? Sim->GetBattleView() : nullptr;
+		FVector At;
+		if (View && View->GetSquadLocation(static_cast<uint32>(TrackSquad), At))
+		{
+			const FVector Offset = ContentionCoords::ToWorld(DemoXY);
+			Focus.X = At.X + Offset.X;
+			Focus.Y = At.Y + Offset.Y;
+			bFocusPlaced = true;
+		}
+	}
+	else if (bDemoHold)
+	{
+		const FVector Where = ContentionCoords::ToWorld(DemoXY);
+		Focus.X = Where.X;
+		Focus.Y = Where.Y;
+		bFocusPlaced = true;
 	}
 }
 
@@ -412,6 +505,7 @@ void AContentionCameraPawn::Tick(float RawDeltaSeconds)
 			Yaw = FRotator::NormalizeAxis(Yaw);
 		}
 	}
+	ApplyDemo();
 	Height = FMath::Lerp(Height, TargetHeight, Ease(Settings->ZoomSmoothing, DeltaSeconds));
 	UpdateFocus(DeltaSeconds, GatherPan());
 	PlaceEye();
@@ -456,6 +550,73 @@ FAutoConsoleCommandWithWorldAndArgs CameraLookCommand(TEXT("Contention.CameraLoo
 		else
 		{
 			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraLook <x> <y> [yaw] (in a game with the RTS camera)"));
+		}
+	}));
+
+// Demo camera (#893): the shot list's camera path is a list of these, each move starting from the pose the last one reached.
+FAutoConsoleCommandWithWorldAndArgs CameraToCommand(TEXT("Contention.CameraTo"),
+	TEXT("Contention.CameraTo <seconds> <x> <y> <height m> [yaw [pitch|bands]]: ease the RTS camera to this pose over <seconds> of "
+		 "game time (0: jump). x, y are sim metres, or metres from the squad while Contention.CameraTrack is on. Yaw -90 looks north; "
+		 "left out keeps the current one. Pitch -89..-2, or bands for the zoom bands' own; left out keeps the current one."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionCameraPawn* Cam = FindCamera(World);
+		float Seconds = 0.f;
+		FVector2f At;
+		float Height = 0.f;
+		float Yaw = 0.f;
+		float Pitch = 0.f;
+		bool bOk = Cam && Args.Num() >= 4 && Args.Num() <= 6 && LexTryParseString(Seconds, *Args[0])
+			&& LexTryParseString(At.X, *Args[1]) && LexTryParseString(At.Y, *Args[2]) && LexTryParseString(Height, *Args[3]);
+		bOk = bOk && FMath::IsFinite(Seconds) && Seconds >= 0.f && Seconds <= 600.f && FMath::IsFinite(At.X) && FMath::IsFinite(At.Y)
+			&& FMath::Abs(At.X) <= 1e5f && FMath::Abs(At.Y) <= 1e5f && FMath::IsFinite(Height) && Height > 0.f;
+		const bool bYaw = bOk && Args.Num() >= 5;
+		bOk = bOk && (!bYaw || (LexTryParseString(Yaw, *Args[4]) && FMath::IsFinite(Yaw)));
+		AContentionCameraPawn::EDemoPitch Mode = AContentionCameraPawn::EDemoPitch::Keep;
+		if (bOk && Args.Num() == 6)
+		{
+			if (Args[5] == TEXT("bands"))
+			{
+				Mode = AContentionCameraPawn::EDemoPitch::Bands;
+			}
+			else if (LexTryParseString(Pitch, *Args[5]) && Pitch >= -89.f && Pitch <= -2.f)
+			{
+				Mode = AContentionCameraPawn::EDemoPitch::Value;
+			}
+			else
+			{
+				bOk = false;
+			}
+		}
+		if (bOk)
+		{
+			Cam->BeginDemoMove(At, Height, bYaw ? TOptional<float>(Yaw) : TOptional<float>(), Mode, Pitch, Seconds);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraTo <seconds 0..600> <x> <y> <height m> [yaw [-89..-2|bands]] (in a game with the RTS camera)"));
+		}
+	}));
+
+FAutoConsoleCommandWithWorldAndArgs CameraTrackCommand(TEXT("Contention.CameraTrack"),
+	TEXT("Contention.CameraTrack <squad> [dx dy]|off: the RTS camera follows this squad's drawn position, dx, dy sim metres off "
+		 "it (default 0 0); Contention.CameraTo then moves that offset. off stops it where it is."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		AContentionCameraPawn* Cam = FindCamera(World);
+		int32 Squad = 0;
+		FVector2f Offset = FVector2f::ZeroVector;
+		if (Cam && Args.Num() == 1 && Args[0] == TEXT("off"))
+		{
+			Cam->SetTrack(-1, FVector2f::ZeroVector);
+		}
+		else if (Cam && (Args.Num() == 1 || Args.Num() == 3) && LexTryParseString(Squad, *Args[0]) && Squad >= 0
+			&& (Args.Num() == 1 || (LexTryParseString(Offset.X, *Args[1]) && LexTryParseString(Offset.Y, *Args[2])))
+			&& FMath::IsFinite(Offset.X) && FMath::IsFinite(Offset.Y) && FMath::Abs(Offset.X) <= 1e4f && FMath::Abs(Offset.Y) <= 1e4f)
+		{
+			Cam->SetTrack(Squad, Offset);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("usage: Contention.CameraTrack <squad> [dx dy] | off (in a game with the RTS camera)"));
 		}
 	}));
 

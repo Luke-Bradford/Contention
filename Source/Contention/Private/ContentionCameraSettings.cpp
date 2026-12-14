@@ -105,4 +105,19 @@ bool EdgePanAllowed(float EdgePanPixels, bool bFollowSwitch, bool bUnattended, b
 {
 	return EdgePanPixels > 0.f && !bFollowSwitch && !bUnattended && !bOffScreen;
 }
+
+float DemoMoveAlpha(float ElapsedSeconds, float DurationSeconds)
+{
+	if (!(DurationSeconds > 0.f))
+	{
+		return 1.f;
+	}
+	const float T = FMath::Clamp(ElapsedSeconds / DurationSeconds, 0.f, 1.f);
+	return T * T * (3.f - 2.f * T);
+}
+
+float LerpYawDegrees(float From, float To, float Alpha)
+{
+	return FRotator::NormalizeAxis(From + FRotator::NormalizeAxis(To - From) * Alpha);
+}
 } // namespace ContentionCamera

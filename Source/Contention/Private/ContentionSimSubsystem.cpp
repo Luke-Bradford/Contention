@@ -142,7 +142,15 @@ bool UContentionSimSubsystem::StartBattle(const FString& MapId, const FString& S
 	// moves below); only replace the running battle once it is ready.
 	const simcore::VictoryConfig* Victory =
 		NewScenario.IsValid() && NewScenario->victory ? &*NewScenario->victory : nullptr;
-	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = 1,
+	// -ContentionSeed=N: the world's seed (default 1), so a recorded shot names its run (the demo video's shot list, #893).
+	uint64 Seed = 1;
+	FString SeedArg;
+	if (FParse::Value(FCommandLine::Get(), TEXT("ContentionSeed="), SeedArg) && (SeedArg.StartsWith(TEXT("-")) || !LexTryParseString(Seed, *SeedArg)))
+	{
+		UE_LOG(LogContention, Error, TEXT("-ContentionSeed=%s: want a whole number (0 or more)"), *SeedArg);
+		return false;
+	}
+	auto NewSim = MakeUnique<simcore::World>(simcore::WorldConfig{.seed = Seed,
 		.data = &Loaded->tables,
 		.grid = NewMap.IsValid() ? &NewMap->grid : nullptr,
 		.victory = Victory,

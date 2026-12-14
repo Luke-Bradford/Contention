@@ -206,4 +206,31 @@ bool FContentionCameraEdgePanTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionCameraDemoMoveTest, "Contention.Camera.DemoMove",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionCameraDemoMoveTest::RunTest(const FString&)
+{
+	using namespace ContentionCamera;
+	// Smoothstep over the duration: 0 at the start, 0.5 halfway, 1 at the end and after, 0 before.
+	TestEqual(TEXT("start"), DemoMoveAlpha(0.f, 4.f), 0.f);
+	TestEqual(TEXT("halfway"), DemoMoveAlpha(2.f, 4.f), 0.5f);
+	TestEqual(TEXT("end"), DemoMoveAlpha(4.f, 4.f), 1.f);
+	TestEqual(TEXT("after"), DemoMoveAlpha(9.f, 4.f), 1.f);
+	TestEqual(TEXT("before"), DemoMoveAlpha(-1.f, 4.f), 0.f);
+	// Eased: slower than linear near the ends, faster in the middle.
+	TestTrue(TEXT("slow start"), DemoMoveAlpha(1.f, 10.f) < 0.1f);
+	TestTrue(TEXT("fast middle"), DemoMoveAlpha(6.f, 10.f) > 0.6f);
+	// A zero, negative or NaN duration is a jump.
+	TestEqual(TEXT("zero duration"), DemoMoveAlpha(0.f, 0.f), 1.f);
+	TestEqual(TEXT("negative duration"), DemoMoveAlpha(0.f, -2.f), 1.f);
+	TestEqual(TEXT("NaN duration"), DemoMoveAlpha(0.f, NAN), 1.f);
+	// Yaw turns the shorter way: 170 -> -170 passes through 180, not 0.
+	TestEqual(TEXT("yaw halfway across the seam"), FMath::Abs(LerpYawDegrees(170.f, -170.f, 0.5f)), 180.f, 1e-3f);
+	TestEqual(TEXT("yaw plain"), LerpYawDegrees(-90.f, -30.f, 0.5f), -60.f, 1e-3f);
+	TestEqual(TEXT("yaw end"), LerpYawDegrees(170.f, -170.f, 1.f), -170.f, 1e-3f);
+	TestEqual(TEXT("yaw start"), LerpYawDegrees(170.f, -170.f, 0.f), 170.f, 1e-3f);
+	return true;
+}
+
 #endif
