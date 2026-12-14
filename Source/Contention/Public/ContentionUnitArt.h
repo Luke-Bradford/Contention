@@ -52,6 +52,7 @@ struct FSoldierAnimInput
 	float SpeedMps = 0.f;       // drawn speed: his move over the last tick
 	bool bPinned = false;       // suppression state pinned: lying flat, crawls when he moves
 	bool bSuppressed = false;   // suppression state suppressed (not pinned): kneels at once, moves bent low (#818)
+	bool bWalkingToCover = false; // the sim sends him to a cover cell (World::soldierWalkingToCover): under fire he runs (#824)
 	ESoldierPace Pace = ESoldierPace::Normal;
 	float StillSeconds = 0.f;   // how long he has stood still (0 while moving)
 	float TurnDegPerSec = 0.f;  // how fast he is drawn turning (positive: to his right, as Unreal yaw)
@@ -61,7 +62,9 @@ struct FSoldierAnimInput
 	bool bWasDone = false;      // that clip does not loop and has reached its end
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
-inline constexpr float RunMps = 1.9f;        // faster than this runs: a fast pace or catching up (pace normal ~1.4-1.7)
+// Faster than this runs (#824, formations.md 13.5): a normal move (2.2 m/s) and a follower catching up (2.75) walk, the fast
+// pace (3.3) runs.
+inline constexpr float RunMps = 3.0f;
 inline constexpr float TurnInPlaceDegPerSec = 45.f; // a standing man turning faster than this steps round
 // How fast he is drawn turning, from his yaw last frame and now (degrees per second, positive to his right). A change
 // larger than MaxDegPerSec allows in that time is a yaw set outright (leaving a ramp, a window), not a turn: 0.
@@ -72,11 +75,17 @@ inline constexpr float KneelAfterSeconds = 0.6f; // a man who stops stands a mom
 inline constexpr float FireHoldSeconds = 1.5f;
 inline constexpr float HitHoldSeconds = 0.7f; // the hit reaction's length
 inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch at most once in this long after one
-// The clip for that state: pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; a dive
-// under way plays to its end; moving -> run on a fast pace, crouch-walk on a careful one or suppressed, else walk or run
-// by speed; still -> stand (stepping round while he turns), then kneel (at once when suppressed); firing and hits use the
-// stance's own fire / hit clip (a moving man keeps walking).
+// The clip for that state: a dive under way plays to its end; moving to cover while suppressed or pinned -> run (the
+// scramble, #824); pinned -> prone (crawl if moving), dropping there first (Dive) from a standing clip; moving -> run
+// on a fast pace, crouch-walk on a careful one or suppressed, else walk or run by speed; still -> stand (stepping round
+// while he turns), then kneel (at once when suppressed); firing and hits use the stance's own fire / hit clip (a moving
+// man keeps walking).
 CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
+// The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
+// (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
+// 13.5); else the yaw he has. Threat and Pos are sim metres; a threat on top of him (under 0.1 m) keeps CurrentYaw.
+CONTENTION_API float SoldierWantYaw(float CurrentYaw, TOptional<float> TargetYaw, bool bMoving, FVector2f Step, FVector2f Pos,
+	TOptional<FVector2f> Threat);
 // Play rate: walking, running and crawling clips follow his speed (so feet do not slide much), others 1.
 CONTENTION_API float SoldierAnimRate(ESoldierAnim Anim, float SpeedMps);
 // Seconds to cross-fade from one clip to the next: quick for fire and hits, longer to kneel, longest to drop prone; quick

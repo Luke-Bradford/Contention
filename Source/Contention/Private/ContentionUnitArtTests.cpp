@@ -177,7 +177,9 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 		return ChooseSoldierAnim(In);
 	};
 	TestTrue(TEXT("walking"), Choose(1.4f, false, 0.f, false, false) == ESoldierAnim::Walk);
-	TestTrue(TEXT("fast pace runs"), Choose(2.2f, false, 0.f, false, false) == ESoldierAnim::Run);
+	TestTrue(TEXT("normal walk speed walks (#824)"), Choose(2.2f, false, 0.f, false, false) == ESoldierAnim::Walk);
+	TestTrue(TEXT("a follower catching up still walks (#824)"), Choose(2.75f, false, 0.f, false, false) == ESoldierAnim::Walk);
+	TestTrue(TEXT("fast pace speed runs (#824)"), Choose(3.3f, false, 0.f, false, false) == ESoldierAnim::Run);
 	TestTrue(TEXT("a moving man keeps walking while he fires"), Choose(1.4f, false, 0.f, true, false) == ESoldierAnim::Walk);
 	TestTrue(TEXT("interpolation noise is still"), Choose(0.1f, false, 5.f, false, false) == ESoldierAnim::Kneel);
 	TestTrue(TEXT("just stopped: stands"), Choose(0.f, false, 0.2f, false, false) == ESoldierAnim::Idle);
@@ -220,6 +222,34 @@ bool FContentionUnitArtSoldierAnimTest::RunTest(const FString&)
 	TestEqual(TEXT("standing muzzle as before #378"), SoldierMuzzleCm(ESoldierAnim::Fire), 145.f);
 	TestTrue(TEXT("prone muzzle lowest"), SoldierMuzzleCm(ESoldierAnim::ProneFire) < SoldierMuzzleCm(ESoldierAnim::KneelFire));
 	TestTrue(TEXT("kneeling chest below standing"), SoldierChestCm(ESoldierAnim::Kneel) < SoldierChestCm(ESoldierAnim::Idle));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FContentionUnitArtSoldierFacingTest, "Contention.Units.SoldierFacing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FContentionUnitArtSoldierFacingTest::RunTest(const FString&)
+{
+	// #824: a halted man with no target faces his squad's threat point. Sim +y is Unreal -Y, so a threat due north (sim +y)
+	// is yaw -90 and due east (sim +x) is yaw 0.
+	const FVector2f Pos(100.f, 100.f);
+	const TOptional<FVector2f> North(FVector2f(100.f, 200.f));
+	const TOptional<FVector2f> East(FVector2f(150.f, 100.f));
+	const TOptional<FVector2f> None;
+	const FVector2f StepSouth(0.f, -0.11f);
+	TestTrue(TEXT("halted: faces a threat to the north"),
+		FMath::IsNearlyEqual(SoldierWantYaw(0.f, {}, false, FVector2f::ZeroVector, Pos, North), -90.f, 0.01f));
+	TestTrue(TEXT("halted: faces a threat to the east"),
+		FMath::IsNearlyEqual(SoldierWantYaw(-90.f, {}, false, FVector2f::ZeroVector, Pos, East), 0.f, 0.01f));
+	TestEqual(TEXT("halted, no threat: keeps his yaw"), SoldierWantYaw(33.f, {}, false, FVector2f::ZeroVector, Pos, None), 33.f);
+	TestEqual(TEXT("a threat on top of him: keeps his yaw"),
+		SoldierWantYaw(33.f, {}, false, FVector2f::ZeroVector, Pos, TOptional<FVector2f>(Pos)), 33.f);
+	TestTrue(TEXT("moving: faces the way he steps, not the threat"),
+		FMath::IsNearlyEqual(SoldierWantYaw(0.f, {}, true, StepSouth, Pos, North), 90.f, 0.01f));
+	TestEqual(TEXT("firing: faces his target, not the threat"), SoldierWantYaw(0.f, TOptional<float>(45.f), false,
+		FVector2f::ZeroVector, Pos, North), 45.f);
+	TestEqual(TEXT("firing on the move: faces his target"), SoldierWantYaw(0.f, TOptional<float>(45.f), true, StepSouth, Pos,
+		North), 45.f);
 	return true;
 }
 
@@ -292,6 +322,28 @@ bool FContentionUnitArtSoldierCombatAnimTest::RunTest(const FString&)
 	Released.Was = ESoldierAnim::Dive;
 	Released.StillSeconds = 0.1f;
 	TestTrue(TEXT("unpinned mid-drop: the drop still ends"), ChooseSoldierAnim(Released) == ESoldierAnim::Dive);
+
+	// The scramble (#824): a man walking to cover under fire runs at his real speed, pinned or suppressed; on arrival his
+	// state's pose (a pinned man drops from the run).
+	FSoldierAnimInput Scramble;
+	Scramble.bWalkingToCover = true;
+	Scramble.bPinned = true;
+	Scramble.SpeedMps = 2.2f;
+	Scramble.Was = ESoldierAnim::Prone;
+	TestTrue(TEXT("pinned, walking to cover: runs, not crawls"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Run);
+	Scramble.Was = ESoldierAnim::Run;
+	TestTrue(TEXT("pinned, walking to cover from a run: keeps running"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Run);
+	Scramble.bPinned = false;
+	Scramble.bSuppressed = true;
+	TestTrue(TEXT("suppressed, walking to cover: runs, not bent low"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Run);
+	Scramble.bSuppressed = false;
+	TestTrue(TEXT("walking to cover, not under fire: walks"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Walk);
+	Scramble.bPinned = true;
+	Scramble.SpeedMps = 0.f;
+	TestTrue(TEXT("arrived pinned: drops from the run"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Dive);
+	Scramble.Was = ESoldierAnim::Dive;
+	Scramble.SpeedMps = 2.2f;
+	TestTrue(TEXT("a drop under way ends before the scramble"), ChooseSoldierAnim(Scramble) == ESoldierAnim::Dive);
 
 	TestFalse(TEXT("the drop plays once"), SoldierAnimLoops(ESoldierAnim::Dive));
 	TestTrue(TEXT("crouch-walk loops"), SoldierAnimLoops(ESoldierAnim::CrouchWalk));
