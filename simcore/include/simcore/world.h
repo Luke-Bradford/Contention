@@ -1668,9 +1668,10 @@ class World {
     std::vector<std::vector<std::int32_t>> floorPts_;
     std::vector<std::int32_t> standing_;
     std::vector<std::uint32_t> bldRevision_;
-    std::vector<std::uint8_t> bldTouched_; // b took a section, roof or storey hit this tick: set by the hit, cleared by
-                                           // the destruction step (so only the test hooks set it between steps)
-    BlastBuilding blast_;                  // the building the current blast() hit (7.1)
+    // bldTouched_[b]: b took a section, roof or storey hit this tick; set by the hit, cleared by the destruction
+    // step (so only the test hooks set it between steps). blast_: the building the current blast() hit (7.1).
+    std::vector<std::uint8_t> bldTouched_;
+    BlastBuilding blast_;
     // The grid the rules read when buildings can be damaged or breaching is on (#448): a copy of
     // WorldConfig::grid (config_.grid then points here), so a ruin can change its cells (19.6-19.7) and a
     // charge can open a gap (engineers.md 7). Heap-held so its address survives a move of
