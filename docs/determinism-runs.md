@@ -6,7 +6,7 @@
 
 CI runs each on Linux and Windows and fails if the two differ; it does not assert these values. The lead
 re-runs them on the home server after hash-changing merges. Recent moves (each ablation restored the old values):
-- #816 fire at men (#809: range fall-off and target posture on shots at infantry and engineers, combat.md 3.6; light and heavy cover `hit_mult` / `supp_mult` 0.7 / 0.8 and 0.6 / 0.5 to 0.4 / 0.5 and 0.4 / 0.4; the `man_target` block joins the data hash), measured on main `7929538` plus the PR: all 12 `--data` runs moved; movement and pathbench held. Ablation (in the #816 PR body): the same binary on a data copy with the cover rows restored and `man_target` removed returns all 12 values below. Values before it (main `7929538`; later merges (#828 and #822 onward) had moved them since the #775 column without a table update): armed `4d422ecc7828cb36`, demo `cf303719c8d39e32`, map 01 `3505946bb3c263d0`, map 01 battle `7a934865e80b95cd`, hold_wall `64ff884173e81909`, mortar duel `153d8da8240d6963`, smoke `2d39afb7e99ffb5c`, AI vs AI `35609ebbc05fed1f`, village garrison `c5f93ffff7817dc6`, slice `ad6588c4dcab2770`, delegate `8cfd433440d81629`, breach `15a6c747cb1e0c88`.
+- #816 fire at men (#809: range fall-off and target posture on shots at infantry and engineers, combat.md 3.6; light and heavy cover `hit_mult` / `supp_mult` 0.7 / 0.8 and 0.6 / 0.5 to 0.4 / 0.5 and 0.4 / 0.4; the `man_target` block joins the data hash), measured on main `a4e4072` plus the PR: all 12 `--data` runs moved; movement and pathbench held. Ablation (in the #816 PR body): the same binary on a data copy with the cover rows restored and `man_target` removed returns all 12 values below. Values before it (main `a4e4072`): armed `510f41b053ab5ad9`, demo `fa87a14d209269bb`, map 01 `6eef62e661cc86d9`, map 01 battle `a8f22357ffe1621a`, hold_wall `76174d9f3cd4d5ac`, mortar duel `3c8a321ddfab8381`, smoke `f29de8b03a75f19b`, AI vs AI `86f138d4fbe813ac`, village garrison `d101e53039770352`, slice `5a5b801bb96859d3`, delegate `6629060e501bd972`, breach `fbe9c142f650e527`.
 - #772 proportional formation pacing (#105) and #775 followers keep their side (#106), merged 2026-12-13: all 13 simcli runs moved; pathbench held. #772 moved 11 of 14 (map 01 and mortar duel held); #775 moved all 13 because each soldier's `side` is hashed, and its ablation (side hash term off) shows behaviour alone moves 9 (demo, village, hold_wall, battle, smoke, AI vs AI, delegate, armed, slice). Snapshot format 16 to 17. Not measured: slice win split over many seeds. Lead re-ran all 14 at 6be4b98: all match PR #775's table. #768 (#104, the WorldConfig formation fallback removed), #776, #779 and #780 are test-only or moved nothing.
   - Values between them (after #772): movement `b57fd81f6f4ef7a3`, armed `c05f3ff02304fe3e`, demo `74fbf3c11c814393`, map 01 battle `98510c45fbab541b`, hold_wall `fdfac0e856a6fbf9`, smoke `495ae95a52623b49`, AI vs AI `660c09f913a5d023`, village garrison `9b9c712509b88b74`, slice `cd80292162463551`, delegate `72a58808eb4a1322`, breach `7464ad8fb5abb63e`.
   - Values before #772 (the #718 column): see the table in git history at bcbe223.
@@ -60,16 +60,16 @@ Saves (#265, PR #351): `simcli --snapshot-at TICK` saves and reloads mid-run and
 | Run | Command | Hash | Since |
 | --- | --- | --- | --- |
 | movement | `simcli --seed 1 --squads 250 --size 8 --ticks 2400` | `717438334355f729` | #775 |
-| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `f351fb8423c31d56` | #816 |
+| armed | `simcli --seed 1 --squads 250 --ticks 2400 --map 2000 --data data` | `0e3d514076beed2f` | #816 |
 | pathbench | `pathbench --size 512 --queries 50 --seed 1` (result hash) | `19d95e23d212954e` | #156 |
-| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `f58bee91cd50448b` | #816 |
-| map 01 | `simcli $M demo --ticks 2400` | `d9439125a06ec401` | #816 |
-| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `4fa1eff52306a17b` | #816 |
-| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `18b00cc9624c7a72` | #816 |
-| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `1cd06420b08bc91c` | #816 |
-| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `04b235d5e46d2efa` | #816 |
-| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `52c937110b726cd8` | #816 |
-| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `a35cc4acf1434398` | #816 |
-| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `27ffdd3ec0fa9dc4` | #816 |
-| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `a61598c065f8623f` | #816 |
-| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `e259566febeb54d1` | #816 |
+| demo | `simcli --seed 1 --ticks 2400 --data data --demo 1` (same in UE) | `2466c1bf86c98278` | #816 |
+| map 01 | `simcli $M demo --ticks 2400` | `9768c427ba289255` | #816 |
+| map 01 battle | `simcli $M demo --ticks 4800 --advance-to 512,520` | `b9706b0f047c0d99` | #816 |
+| hold_wall | `simcli $M hold_wall --ticks 9600 --advance-to 620,428` | `c6c25d4d7b14c845` | #816 |
+| mortar duel | `simcli --seed 1 --data data --duel 1 --ticks 2400` | `3567496410b79bf1` | #816 |
+| smoke | `simcli $M demo --ticks 4800 --advance-to 512,520 --smoke-at 600` | `fc6c187f216346c9` | #816 |
+| AI vs AI | `simcli $M demo --ticks 36000 --ai 0,1` | `48e50a55b8d4892e` | #816 |
+| village garrison | `simcli --seed 1 --data data --map-file data/maps/greybox_01/map.json --village 2 --ticks 9600` (sends Garrison) | `16e46b4923c97bf7` | #816 |
+| slice | `simcli $M slice --ticks 36000 --ai 0,1` (M5 slice, #322) | `6323970480619800` | #816 |
+| delegate | `simcli $M demo --ticks 6000 --ai 1 --delegate 0:1,2,4,6:village` (#317; the flag came with PR #346) | `12023cf4e39597fb` | #816 |
+| breach | `simcli $M slice --breach 400,301 --ticks 4800` (#448, engineers.md 14.1; prints `breach dropped 0 placed 1 blasts 1 gaps 1 cells 3`) | `7ef77386bc51a037` | #816 |
