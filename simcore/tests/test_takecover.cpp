@@ -1526,6 +1526,36 @@ TEST_CASE("drills: a squad on its last leg does not arrive during the pause (#83
     CHECK(length(w.soldierPosition(0) - Vec2{85, 113}) < Scalar(1.5));
 }
 
+TEST_CASE("drills: the leader falling during the pause ends it, and the squad goes on (#836)") {
+    const GameplayGrid g = testGrid();
+    const DataTables d = drTables();
+    World w({.seed = 836, .data = &d, .grid = &g});
+    w.submit(spawnGeneric(kDrMan, 2, 0)); // a two-man squad: soldier 0 leads, soldier 1 follows
+    w.submit(spawnAt(1, kDrShooter, UfGunner));
+    w.submit(setFire(1, FireMode::HoldFire, 0));
+    w.stepN(2);
+    pin(w, 0, kDrMan);
+    pin(w, 1, kDrMan - Vec2{0, 2});
+    pin(w, 2, kDrShooter);
+    w.submit(move(0, {181, 113}, 2));
+    w.submit(setFire(1, FireMode::FireAtWill, 200));
+    while (w.tick() < 201)
+        w.step();
+    REQUIRE(w.squadReacting(0));
+    // The new leader's path is re-planned by the formation step (orderMove), which ends the pause.
+    WorldTestAccess::kill(w, 0);
+    w.stepN(3);
+    CHECK_FALSE(w.squadReacting(0));
+    CHECK(w.squads()[0].moving);
+    CHECK(w.squads()[0].leader == 1);
+    // He is the leader now and has a goal east of him again (the pause would have held it at his feet until
+    // tick 260).
+    w.stepN(30);
+    CHECK(w.tick() < 260);
+    CHECK(w.soldierGoal(1).x > w.soldierPosition(1).x);
+    CHECK(w.squadPath(0).size() > 0); // walking his re-planned path
+}
+
 TEST_CASE("drills: T-DRL-13 (react) the reaction is deterministic, replays and snapshots") {
     const GameplayGrid g = testGrid();
     const DataTables d = drTables();

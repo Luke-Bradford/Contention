@@ -2174,7 +2174,8 @@ void World::gainSuppression(std::uint32_t i, Scalar points, const Vec2* threat) 
 // near_miss_radius_m of T weapon.suppression x near_miss_frac x (1 - d(N, T) / radius) x cover(N vs S).
 // No RNG, so the order of these sums does not touch the random stream. O(soldiers) per shot.
 void World::addShotSuppression(std::uint32_t shooter, std::uint32_t target, Scalar targetSuppMult) {
-    // drills.md 1 "shot at": the shot targeted a suppressible member, whatever its result or points.
+    // drills.md 1 "shot at": the shot targeted a suppressible member, whatever its result or points. (rules_
+    // is set: fire() calls this only inside `if (rules_)`, and the suppression rules below need it too.)
     if (rules_->drills.enabled && suppressible(target)) markShotAt(target, shooter);
     const Scalar points = config_.data->weapons[weapon_[shooter]].suppression;
     if (points <= 0) return;
@@ -2229,7 +2230,8 @@ void World::updateDrills() {
         Squad& s = squads_[si];
         if (tick_ < s.reactUntil) {
             // Orders end a reaction themselves (orderMove, stopSquad). A squad that stopped being eligible
-            // while still moving (it broke, or entered a building) gives its dive cells up.
+            // while still moving gives its dive cells up: it broke, it entered a building, or its leader fell
+            // and the new one's re-plan (updateFormations, orderMove) has the path pending.
             if (!drillEligible(s)) {
                 if (s.moving) releaseCover(s);
                 s.reactUntil = 0;
