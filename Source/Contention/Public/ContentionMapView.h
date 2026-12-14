@@ -7,6 +7,7 @@
 #include "ContentionDressing.h"
 #include "ContentionSections.h"
 #include "ContentionTerrainMesh.h"
+#include "ContentionGroundDamage.h"
 #include "simcore/data.h"
 #include "simcore/grid.h"
 
@@ -47,7 +48,23 @@ public:
 
 	// Height (m, not lifted) of the ground as drawn under sim point (X, Y): the lit terrain's surface (with its cosmetic
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
+	// The height of the ground a unit stands on: the lit terrain plus the sim's crater depth and rubble spill (#853).
 	float DrawnGroundM(float XMetres, float YMetres) const;
+	// Ground damage (#853, destruction-v2.md 9, 11.4): cells whose offset the sim may have changed (a CellDamaged, or a building at
+	// state 3-4 whose door cells take the spill) are read again from World::groundOffsetCm in the next Tick, and the fine tiles
+	// over them rebuilt, TilesPerFrame a frame. groundRevision() catches up a view that missed the events (a loaded game).
+	void NoteGroundCell(int32 X, int32 Y);
+	void NoteGroundBuilding(uint32 Building);
+	// Look-dev (Contention.GroundDemo): this view's offset for a cell, as if the sim had given it (not sim state; the next
+	// full read of the sim's offsets replaces it).
+	void DemoGroundCell(int32 X, int32 Y, int32 Cm);
+	// What the ground has drawn: fine tiles standing, rebuilt so far, waiting; the worst CPU time one frame spent on them (ms).
+	int32 GetGroundTilesDrawn() const { return GroundTiles.Num(); }
+	int32 GetGroundTileBuilds() const { return GroundTileBuilds; }
+	int32 GetGroundTilesWaiting() const { return GroundQueue.Num(); }
+	float GetGroundWorstFrameMs() const { return GroundWorstFrameMs; }
+	// Look-dev and tests: the cell offsets as the view holds them.
+	const ContentionGroundDamage::FOffsets& GetGroundField() const { return GroundField; }
 
 	// Gaps blown by breaching charges so far, as drawn (engineers.md 7, #450): the number of World::breaches() entries
 	// applied. The view follows the sim's list every frame, so a battle loaded with gaps already in it draws them too.
@@ -177,6 +194,10 @@ private:
 	};
 	// Buildings by section (#852): the ledger of the sim's events, the grey-box pieces by section key, and what was last read.
 	void SyncSections();
+	void SyncGround();
+	void RebuildGroundTile(int32 TileX, int32 TileY);
+	void SetGroundHole(int32 TileX, int32 TileY, bool bActive);
+	void ReadGroundCell(const simcore::World& Sim, int32 X, int32 Y);
 	void RebuildSections(uint32 Building, const simcore::World& Sim);
 	bool KeepPiece(uint32 Building, uint64 Key, uint32 Sig); // a piece already drawn with this state and u: kept (and marked kept in a rebuild)
 	TMap<uint32, TMap<uint64, uint32>> SectionSigs; // building -> piece key -> what it was drawn as (state << 8 | u)
@@ -256,6 +277,18 @@ private:
 	UStaticMesh* BuildingModel(const FString& Id, int32 State); // SM_<id> (state 0) or SM_<id>_s<state>; null when not imported
 	bool DrawBuildingModel(int32 Index, int32 State); // the model of that state; false (nothing drawn) when not imported or not fitting the polygon
 	UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Terrain;
+	// Ground damage (#853): the coarse chunks kept for their holes, the fine tiles by tile key, the cell offsets and what waits.
+	TArray<ContentionTerrain::FChunk> GroundChunks; // the coarse terrain chunks (Terrain[0..], row by row); the skirt is not here
+	int32 GroundChunksX = 0;
+	TArray<TSet<int32>> GroundHoles;               // per chunk: the tiles drawn finely, whose coarse cells are cut out of section 1
+	UPROPERTY() TMap<int32, TObjectPtr<UProceduralMeshComponent>> GroundTiles;
+	ContentionGroundDamage::FOffsets GroundField;
+	ContentionGroundDamage::FTileQueue GroundQueue;
+	TSet<int64> GroundPending;                     // cells to read again, packed (y << 32 | x)
+	const void* GroundSimPtr = nullptr;            // identity of the sim the field follows
+	uint32 GroundRevSeen = 0;
+	int32 GroundTileBuilds = 0;
+	float GroundWorstFrameMs = 0.f;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
 	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainDrawMaterial; // TerrainMaterial with the baked ground mask (#665)
 	UPROPERTY() TObjectPtr<UTexture2D> GroundMaskTexture;

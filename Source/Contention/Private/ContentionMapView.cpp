@@ -137,7 +137,7 @@ float AContentionMapView::DrawnGroundM(float XMetres, float YMetres) const
 {
 	const UContentionSimSubsystem* Sim = GetWorld() ? GetWorld()->GetSubsystem<UContentionSimSubsystem>() : nullptr;
 	const simcore::GameplayGrid* Grid = Sim ? Sim->GetGrid() : nullptr;
-	return Grid ? GroundM(*Grid, XMetres, YMetres) : 0.f;
+	return Grid ? GroundM(*Grid, XMetres, YMetres) + GroundField.OffsetM(XMetres, YMetres) : 0.f;
 }
 
 void AContentionMapView::BuildGround()
@@ -242,6 +242,12 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 		}
 	}
 	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid, 64, PaintPtr);
+	GroundChunks = Chunks; // kept: a chunk's triangles under a fine damage tile are cut out of it (SetGroundHole)
+	GroundChunksX = static_cast<int32>((Grid.width() + 63) / 64);
+	GroundHoles.Reset();
+	GroundHoles.SetNum(Chunks.Num());
+	GroundField.Reset(Grid.width(), Grid.height());
+	GroundSimPtr = nullptr;
 	Chunks.Add(ContentionTerrain::BuildSkirt(Grid, PaintPtr));
 	int32 Triangles = 0;
 	for (int32 Index = 0; Index < Chunks.Num(); ++Index)
@@ -1021,6 +1027,7 @@ void AContentionMapView::Tick(float DeltaSeconds)
 	SyncBreaches();
 	SyncBuildings();
 	SyncSections();
+	SyncGround();
 	SyncProps();
 	SyncTrees();
 	SyncScenery();
@@ -1427,6 +1434,242 @@ FAutoConsoleCommandWithWorldAndArgs BuildingStateCommand(TEXT("Contention.Buildi
 			for (TActorIterator<AContentionBattleView> It(World); It; ++It)
 			{
 				It->PresentBuildingDamaged(static_cast<uint32>(Index), State, World->GetTimeSeconds());
+			}
+		}
+	}));
+} // namespace
+
+
+// Ground damage (#853). The sim's offsets are the truth; this reads them (cells named by events, or the whole grid when the
+// revision moved with nothing named), keeps its own copy in GroundField, and draws the fine tiles over the ones that differ.
+void AContentionMapView::NoteGroundCell(int32 X, int32 Y)
+{
+	if (X >= 0 && Y >= 0 && X < static_cast<int32>(GroundField.Width()) && Y < static_cast<int32>(GroundField.Height()))
+	{
+		GroundPending.Add((static_cast<int64>(Y) << 32) | static_cast<int64>(X));
+	}
+}
+
+void AContentionMapView::NoteGroundBuilding(uint32 Building)
+{
+	const UContentionSimSubsystem* Sim = SimSubsystem();
+	if (!Sim || !Sim->GetMap() || Building >= Sim->GetMap()->buildings.size())
+	{
+		return;
+	}
+	// The spill is on door cells next to the facade: every cell of the footprint and the ring around it is read again.
+	int32 MinX = MAX_int32, MinY = MAX_int32, MaxX = MIN_int32, MaxY = MIN_int32;
+	for (const simcore::MapPoint& P : Sim->GetMap()->buildings[Building].polygon)
+	{
+		MinX = FMath::Min(MinX, FMath::FloorToInt32(static_cast<float>(P.x) / static_cast<float>(simcore::kCellSizeM)));
+		MaxX = FMath::Max(MaxX, FMath::FloorToInt32(static_cast<float>(P.x) / static_cast<float>(simcore::kCellSizeM)));
+		MinY = FMath::Min(MinY, FMath::FloorToInt32(static_cast<float>(P.y) / static_cast<float>(simcore::kCellSizeM)));
+		MaxY = FMath::Max(MaxY, FMath::FloorToInt32(static_cast<float>(P.y) / static_cast<float>(simcore::kCellSizeM)));
+	}
+	for (int32 Y = MinY - 1; Y <= MaxY + 1; ++Y)
+	{
+		for (int32 X = MinX - 1; X <= MaxX + 1; ++X)
+		{
+			NoteGroundCell(X, Y);
+		}
+	}
+}
+
+void AContentionMapView::ReadGroundCell(const simcore::World& Sim, int32 X, int32 Y)
+{
+	if (GroundField.Set(X, Y, Sim.groundOffsetCm({X, Y})))
+	{
+		GroundQueue.AddCell(GroundField, X, Y);
+	}
+}
+
+void AContentionMapView::SyncGround()
+{
+	const UContentionSimSubsystem* Subsystem = SimSubsystem();
+	const simcore::World* Sim = Subsystem && Subsystem->IsRunning() ? Subsystem->GetSim() : nullptr;
+	if (!Sim || GroundChunks.IsEmpty())
+	{
+		return;
+	}
+	if (Sim != GroundSimPtr) // a new battle: the field starts flat and reads what this sim already holds
+	{
+		GroundSimPtr = Sim;
+		GroundRevSeen = 0;
+		GroundPending.Reset();
+		for (const auto& Tile : GroundTiles)
+		{
+			if (Tile.Value)
+			{
+				Tile.Value->DestroyComponent();
+			}
+		}
+		GroundTiles.Reset();
+		for (int32 Chunk = 0; Chunk < GroundHoles.Num(); ++Chunk)
+		{
+			GroundHoles[Chunk].Reset();
+			if (Terrain.IsValidIndex(Chunk) && Terrain[Chunk])
+			{
+				Terrain[Chunk]->ClearMeshSection(1);
+				Terrain[Chunk]->SetMeshSectionVisible(0, true);
+			}
+		}
+		GroundField.Reset(GroundField.Width(), GroundField.Height());
+		GroundQueue = ContentionGroundDamage::FTileQueue();
+	}
+	const double Start = FPlatformTime::Seconds();
+	const uint32 Revision = Sim->groundRevision();
+	if (Revision != GroundRevSeen)
+	{
+		GroundRevSeen = Revision;
+		if (GroundPending.IsEmpty()) // nothing named it: a loaded game, or a change no event told of
+		{
+			for (int32 Y = 0; Y < static_cast<int32>(GroundField.Height()); ++Y)
+			{
+				for (int32 X = 0; X < static_cast<int32>(GroundField.Width()); ++X)
+				{
+					ReadGroundCell(*Sim, X, Y);
+				}
+			}
+		}
+	}
+	for (const int64 Packed : GroundPending)
+	{
+		ReadGroundCell(*Sim, static_cast<int32>(Packed & 0xFFFFFFFF), static_cast<int32>(Packed >> 32));
+	}
+	GroundPending.Reset();
+	TArray<FIntPoint> Tiles;
+	GroundQueue.Pop(ContentionGroundDamage::TilesPerFrame, GroundField.TilesX(), Tiles);
+	for (const FIntPoint& T : Tiles)
+	{
+		RebuildGroundTile(T.X, T.Y);
+	}
+	if (!Tiles.IsEmpty())
+	{
+		GroundWorstFrameMs = FMath::Max(GroundWorstFrameMs, static_cast<float>((FPlatformTime::Seconds() - Start) * 1000.0));
+	}
+}
+
+void AContentionMapView::RebuildGroundTile(int32 TileX, int32 TileY)
+{
+	const UContentionSimSubsystem* Subsystem = SimSubsystem();
+	const simcore::GameplayGrid* Grid = Subsystem ? Subsystem->GetGrid() : nullptr;
+	if (!Grid)
+	{
+		return;
+	}
+	const int32 Key = TileY * GroundField.TilesX() + TileX;
+	TObjectPtr<UProceduralMeshComponent>* Found = GroundTiles.Find(Key);
+	if (!GroundField.TileActive(TileX, TileY))
+	{
+		if (Found)
+		{
+			if (*Found)
+			{
+				(*Found)->DestroyComponent();
+			}
+			GroundTiles.Remove(Key);
+		}
+		SetGroundHole(TileX, TileY, false);
+		return;
+	}
+	const ContentionTerrain::FChunk C = ContentionGroundDamage::BuildTile(*Grid, Surface, bDressed ? &Paint : nullptr, GroundField, TileX, TileY);
+	if (Found && *Found)
+	{
+		(*Found)->UpdateMeshSection_LinearColor(0, C.Vertices, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, false);
+	}
+	else
+	{
+		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, MakeUniqueObjectName(this, UProceduralMeshComponent::StaticClass(), *FString::Printf(TEXT("GroundTile%d"), Key)));
+		Mesh->SetupAttachment(RootComponent);
+		// No collision of its own: the coarse chunk keeps the one it was cooked with (a click lands within a crater's depth).
+		Mesh->CreateMeshSection_LinearColor(0, C.Vertices, C.Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
+		Mesh->SetMaterial(0, TerrainDrawMaterial);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->RegisterComponent();
+		GroundTiles.Add(Key, Mesh);
+	}
+	++GroundTileBuilds;
+	SetGroundHole(TileX, TileY, true);
+}
+
+// The coarse chunk under a fine tile gets a second section without the tile's cells (no collision, so nothing is re-cooked);
+// the first section stays, hidden, as the chunk's collision.
+void AContentionMapView::SetGroundHole(int32 TileX, int32 TileY, bool bActive)
+{
+	const int32 ChunkTiles = 64 / ContentionGroundDamage::TileCells;
+	const int32 Chunk = (TileY / ChunkTiles) * GroundChunksX + TileX / ChunkTiles;
+	if (!GroundChunks.IsValidIndex(Chunk) || !Terrain.IsValidIndex(Chunk) || !Terrain[Chunk])
+	{
+		return;
+	}
+	TSet<int32>& Holes = GroundHoles[Chunk];
+	const int32 Key = TileY * GroundField.TilesX() + TileX;
+	if (bActive == Holes.Contains(Key))
+	{
+		return;
+	}
+	if (bActive)
+	{
+		Holes.Add(Key);
+	}
+	else
+	{
+		Holes.Remove(Key);
+	}
+	UProceduralMeshComponent* Mesh = Terrain[Chunk];
+	if (Holes.IsEmpty())
+	{
+		Mesh->ClearMeshSection(1);
+		Mesh->SetMeshSectionVisible(0, true);
+		return;
+	}
+	const ContentionTerrain::FChunk& C = GroundChunks[Chunk];
+	const int32 X0 = (Chunk % GroundChunksX) * 64;
+	const int32 Y0 = (Chunk / GroundChunksX) * 64;
+	const int32 CellsX = FMath::Min<int32>(64, static_cast<int32>(GroundField.Width()) - X0);
+	const int32 CellsY = FMath::Min<int32>(64, static_cast<int32>(GroundField.Height()) - Y0);
+	const int32 TilesX = GroundField.TilesX();
+	const TArray<int32> Triangles = ContentionGroundDamage::TrianglesWithHoles(C.Triangles, X0, Y0, CellsX, CellsY,
+		[&](int32 TX, int32 TY) { return Holes.Contains(TY * TilesX + TX); });
+	Mesh->CreateMeshSection_LinearColor(1, C.Vertices, Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
+	Mesh->SetMaterial(1, TerrainDrawMaterial);
+	Mesh->SetMeshSectionVisible(0, false);
+}
+
+void AContentionMapView::DemoGroundCell(int32 X, int32 Y, int32 Cm)
+{
+	if (GroundField.Set(X, Y, Cm))
+	{
+		GroundQueue.AddCell(GroundField, X, Y);
+	}
+	const simcore::GameplayGrid* Grid = SimSubsystem() ? SimSubsystem()->GetGrid() : nullptr;
+	if (!Grid)
+	{
+		return;
+	}
+	const float XM = (static_cast<float>(X) + 0.5f) * static_cast<float>(simcore::kCellSizeM);
+	const float YM = (static_cast<float>(Y) + 0.5f) * static_cast<float>(simcore::kCellSizeM);
+	UE_LOG(LogContention, Display, TEXT("Contention.GroundDemo: cell %d,%d %d cm: drawn ground at its centre %.3f m (coarse %.3f m), %d tiles waiting"),
+		X, Y, Cm, DrawnGroundM(XM, YM), GroundM(*Grid, XM, YM), GroundQueue.Num());
+}
+
+namespace
+{
+// Contention.GroundDemo <cell x> <cell y> <cm> [<cell x> <cell y> <cm> ...]: look-dev only. Gives cells a ground offset (-30 crater,
+// -100 crater_large, 40 spill) the way the sim's would arrive, to check the tiles, the seams and where units stand, without a fight.
+FAutoConsoleCommandWithWorldAndArgs GroundDemoCommand(TEXT("Contention.GroundDemo"),
+	TEXT("Contention.GroundDemo <cell x> <cell y> <cm> ...: give cells a demo ground offset (look-dev)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) {
+		if (!World || Args.IsEmpty() || Args.Num() % 3 != 0)
+		{
+			UE_LOG(LogContention, Warning, TEXT("Contention.GroundDemo <cell x> <cell y> <cm> ..."));
+			return;
+		}
+		for (TActorIterator<AContentionMapView> It(World); It; ++It)
+		{
+			for (int32 K = 0; K + 2 < Args.Num(); K += 3)
+			{
+				It->DemoGroundCell(FCString::Atoi(*Args[K]), FCString::Atoi(*Args[K + 1]), FCString::Atoi(*Args[K + 2]));
 			}
 		}
 	}));

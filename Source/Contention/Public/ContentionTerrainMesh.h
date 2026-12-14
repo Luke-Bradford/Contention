@@ -58,6 +58,11 @@ struct FChunk
 // Share of each terrain class (index = TerrainClass) among the up-to-four cells touching corner (I, J). Sums to 1.
 TStaticArray<float, simcore::kTerrainClassCount> CornerWeights(const simcore::GameplayGrid& Grid, uint32 I, uint32 J);
 
+// Packs the weights and the paint of one vertex into the streams the material reads (the layout above), for every mesh that
+// draws ground: the chunks, the skirt and the fine damage tiles (ContentionGroundDamage).
+void PushWeights(FChunk& Out, const TStaticArray<float, simcore::kTerrainClassCount>& Weights, float FieldKind = 0.f,
+	const FVector4f& Layers = FVector4f::Zero());
+
 // Cosmetic undulation (m, 0..UndulationMaxM) at sim point (X, Y): smooth value noise, a pure function of position.
 float UndulationM(float XMetres, float YMetres);
 

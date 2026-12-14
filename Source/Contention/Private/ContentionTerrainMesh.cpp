@@ -47,18 +47,6 @@ FVector At(float XMetres, float YMetres, float HeightM)
 	return ContentionCoords::ToWorld(XMetres, YMetres, HeightM * CmPerMetre + ContentionMapMesh::GroundLiftCm);
 }
 
-// Packs the weights and the paint of one corner into the vertex streams the material reads (see the header).
-void PushWeights(FChunk& Out, const FWeights& W, float FieldKind = 0.f, const FVector4f& Layers = FVector4f::Zero())
-{
-	auto Get = [&](TerrainClass C) { return W[static_cast<int32>(C)]; };
-	Out.Colours.Emplace(Get(TerrainClass::Field), Get(TerrainClass::Forest), Get(TerrainClass::Marsh),
-		Get(TerrainClass::Urban));
-	Out.Uv0.Emplace(Get(TerrainClass::Road), Get(TerrainClass::Track));
-	Out.Uv1.Emplace(Get(TerrainClass::Water), FieldKind);
-	Out.Uv2.Emplace(Layers.X, Layers.Y);
-	Out.Uv3.Emplace(Layers.Z, Layers.W);
-}
-
 // Two triangles per grid quad with corners A (i, j), B (i + 1, j), C (i + 1, j + 1), D (i, j + 1) in sim order, split
 // on A-C. With world Y = -sim y these orders face up.
 void PushQuad(FChunk& Out, int32 A, int32 B, int32 C, int32 D)
@@ -86,6 +74,17 @@ void AccumulateNormals(FChunk& Out)
 	}
 }
 } // namespace
+
+void PushWeights(FChunk& Out, const FWeights& W, float FieldKind, const FVector4f& Layers)
+{
+	auto Get = [&](TerrainClass C) { return W[static_cast<int32>(C)]; };
+	Out.Colours.Emplace(Get(TerrainClass::Field), Get(TerrainClass::Forest), Get(TerrainClass::Marsh),
+		Get(TerrainClass::Urban));
+	Out.Uv0.Emplace(Get(TerrainClass::Road), Get(TerrainClass::Track));
+	Out.Uv1.Emplace(Get(TerrainClass::Water), FieldKind);
+	Out.Uv2.Emplace(Layers.X, Layers.Y);
+	Out.Uv3.Emplace(Layers.Z, Layers.W);
+}
 
 FWeights CornerWeights(const simcore::GameplayGrid& Grid, uint32 I, uint32 J)
 {
