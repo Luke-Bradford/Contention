@@ -172,6 +172,9 @@ private:
 	void Bounce(const FVector& At, const FVector& ShotDir, float Scale, float Time, uint32 Seed);
 	void Penetration(const FVector& At, float Scale, float Time, uint32 Seed);
 	void Blast(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
+	// #888: a grenade that went in a window (CombatEvent.interior): a short flash and a puff of smoke and dust at the window,
+	// no ground column, no decal (destruction-v2.md 11.4). Sized by the weapon's blast row.
+	void WindowPuff(const FString& WeaponId, const FVector& At, float Time, uint32 Seed);
 	// #819: a rocket's or missile's launch: a flash and a dust cone thrown out behind the launcher, then a cloud that hangs.
 	void Backblast(const FVector& At, const FVector& Dir, float Time, uint32 Seed);
 	// #819: smoke left hanging at At from Time, drifting with the cosmetic breeze; false once LingerCap puffs are live.
