@@ -498,7 +498,7 @@ TEST_CASE(
         std::vector<Tick> impacts;
         Tick complete = kNeverTick;
         bool launchedWhileMoving = false;
-        while (m.f.w.tick() < 1400) { // the on-foot re-slot takes ~500 ticks
+        while (m.f.w.tick() < 1000) { // the on-foot re-slot takes ~300 ticks at 2.2 m/s (ends on tick ~453)
             const bool moving = m.f.w.squads()[0].moving;
             const std::size_t before = launches.size();
             runMission(m.f.w, launches, impacts, complete, m.f.w.tick() + 1);

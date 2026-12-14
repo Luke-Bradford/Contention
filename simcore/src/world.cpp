@@ -1492,7 +1492,7 @@ void World::updateFormations() {
         goalY_[s.leader] = aim.y;
         // orders.md 3 rule 1: the look-ahead uses the paced speed.
         const PaceRule* pace = paceRule(s);
-        const Scalar paced = config_.soldierSpeed * (pace ? pace->speedMult : Scalar(1));
+        const Scalar paced = walkSpeed() * (pace ? pace->speedMult : Scalar(1));
         const FormationRow& form = formationRow(s);
         const Scalar ahead = std::min(paced * form.leadS, remaining);
         // #411: `predicted` is `ahead` metres along the leader's route (round the waypoints' corners, not
@@ -1528,7 +1528,7 @@ void World::updateFormations() {
 void World::updateMovement() {
     if (paths_) takePaths();
     updateFormations();
-    const Scalar baseStep = config_.soldierSpeed * kTickSeconds;
+    const Scalar baseStep = walkSpeed() * kTickSeconds;
     const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
     const std::size_t n = posX_.size();
     // moved_ (spotting's "moving" posture) is whether the position changed in this pass.

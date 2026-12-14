@@ -60,16 +60,16 @@ Unreal inputs exist is tracked by §9's Unreal issues (#122 and #123 are still o
   `ClickRadiusPixels`) is **Engage**, not a move there. #94's PR noted this gap.
 - Shift + right click: in M1 the same as right click (no queue, §8).
 
-## 3. Move paces (`orders.pace`) (built in the sim, #118 / PR #169)
+## 3. Move paces (`orders.pace`, `orders.walk_mps`) (built in the sim, #118 / PR #169; walk speed #822)
 | Pace | `speed_mult` | `posture_mult` | `fire_on_move` | `halt_on_contact` | Infantry speed |
 | --- | --- | --- | --- | --- | --- |
-| normal | 1.0 | 1.0 | yes | no | 1.6 m/s (built); **2.2 m/s** designed (#810) |
-| fast | 1.5 | 1.2 | **no** | no | 2.4 m/s; **3.3 m/s** designed |
-| careful | 0.5 | 0.6 | yes | **yes** | 0.8 m/s; **1.1 m/s** designed |
+| normal | 1.0 | 1.0 | yes | no | **2.2 m/s** (built, #822; was 1.6) |
+| fast | 1.5 | 1.2 | **no** | no | **3.3 m/s** (was 2.4) |
+| careful | 0.5 | 0.6 | yes | **yes** | **1.1 m/s** (was 0.8) |
 
-**Designed (#810, `formations.md` §13.3):** `soldierSpeed` below becomes `orders.walk_mps` (2.2) whenever the
-World has combat rules; `WorldConfig::soldierSpeed` (1.6) stays for Worlds without them. The worked
-examples of §3.1 use the built 1.6 m/s.
+**Built (#822, `formations.md` §13.3):** `soldierSpeed` below is `orders.walk_mps` (2.2, `combat_rules.json`)
+whenever the World has combat rules; `WorldConfig::soldierSpeed` (1.6) applies only to Worlds without them.
+The worked examples of §3.1 use 2.2 m/s.
 
 Rules (each applies while the squad is moving under that pace; a squad's pace is stored on the squad and
 set by every `Move`, `Face` sets `normal`, `FallBack` sets `fast`):
@@ -90,16 +90,16 @@ set by every `Move`, `Face` sets `normal`, `FallBack` sets `fast`):
    ignores the fire mode, so a careful squad on hold fire halts silently: an ambush advance. A careful
    move ordered while already in contact halts the same tick; to reposition under fire, use normal or fast.
 
-**Realism vs fun:** 2.4 m/s is a loaded soldier's sustained run; real rushes are faster but short. No
+**Realism vs fun:** 3.3 m/s (2.4 before #822) is a loaded soldier's sustained run; real rushes are faster but short. No
 fatigue in M1, so fast's price is not shooting and being seen; fun first. Careful at half speed is a
 crouched advance (Combat Mission's Hunt), and its halt-on-contact is the feature: the player can creep
 toward a hedgerow without walking into the open.
 
 ### 3.1 Worked examples (pace)
 - A lone soldier walks 100 m east. Step per tick: normal 0.08 m, fast 0.12 m, careful 0.04 m. It is
-  within the 0.25 m arrive radius after `ceil(99.75 / step)` steps: **1,247 / 832 / 2,494 ticks**
-  (62 s / 42 s / 125 s).
-- A pinned soldier ordered to move fast: 1.6 × 1.5 × 0.2 = **0.48 m/s**. Pinned men do not sprint; fall
+  within the 0.25 m arrive radius after `ceil(99.75 / step)` steps: **907 / 605 / 1,814 ticks**
+  (45 s / 30 s / 91 s). Without combat rules (1.6 m/s, no pace rows) the walk takes 1,247 ticks.
+- A pinned soldier ordered to move fast: 2.2 × 1.5 × 0.2 = **0.66 m/s**. Pinned men do not sprint; fall
   back (§6) is how to get them out.
 - An enemy rifleman 300 m away in the open sees a careful mover at R = 400 × 1.0 × 0.6 = **240 m** (not
   spotted), a normal one at 400 m, and a sprinter at 480 m.

@@ -404,7 +404,7 @@ TEST_CASE("take cover: a man sent to a new cell is walking to cover until he is 
         if (walkingTicks > 0 && !want) arrived = true;
         if (arrived) CHECK_FALSE(want); // once there he stays there
     }
-    CHECK(walkingTicks >= 60); // about 6 m at 1.6 m/s and 20 ticks a second: some 75 ticks
+    CHECK(walkingTicks >= 45); // about 6 m at 2.2 m/s and 20 ticks a second: some 55 ticks
     REQUIRE(arrived);
 
     SUBCASE("arrived, then a second Stop keeps him there: not walking") {
