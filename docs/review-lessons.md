@@ -179,3 +179,10 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 59. A PR that widens a redraw or rebuild condition states its frame-time cost in the body; an importer that adds sockets or metadata reads them back after the save (#773).
 60. Unreal code that loads data files: grep for `ProjectDir()` and give an override or a documented location; a config struct that stores a pointer to a local says in a comment that the local must outlive the struct (#778).
 61. A new validator check reads only schema-required blocks with `doc["<block>"]`; an optional block is guarded with `in` / `.get`, and the docstring names which checks skip without it (#857).
+62. A PR that lowers or moves a test bound links a design issue and a lead ruling that names the new value (grep the diff for changed literals in `CHECK(` lines beside comments citing the old bound); a test pinned to old data or a soak override cites its tracking issue in the comment (#846, #858).
+63. CLI counts are parsed as 64-bit and capped before narrowing (`strtoull` into `uint32_t` wraps); a helper behind a capped CLI argument still bounds-checks its own input (#846).
+64. After adding a CSV column, every inline bad-row loader case carries all columns, so it reaches the check it claims to test (#858).
+65. Snapshot load: a tick-valued field is bounded against the saved tick, and every new flag has its invariant checked on load, each with a refusal test (#871, #872).
+66. Run the pinned clang-format 22.1.3 after every edit, comments included (the system 23.x disagrees), then re-read declaration blocks so trailing `//` comments stayed on their line (#858, #871).
+67. A test fixture that mirrors a sim rule picks the same soldier the rule picks (#871).
+68. Bring a PR branch up to date by rebase or `gh pr update-branch`, not by merging main (the reviewer reads main's code as the PR's); branch from main, not from another open PR (verify-issue-link fails until retarget); after a rebase, re-read the PR body for stale versions and numbers (#858, #870).
