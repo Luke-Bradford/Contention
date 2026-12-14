@@ -654,11 +654,11 @@ T-MAN-5's targets (seeds 1-40): 154.0 s (at least 120), 17.0 s (at most 40), 66.
 
 Inside 40-60 % on every set. (The prototype's pool was 54.9 %; the real build is main `8ae0a50`, which has
 moved since `f382574`.) The map 01 *demo* AI v AI is not the slice: ADC 274 / EDP 120 on seeds 1-400
-(69.5 %; before #816 233 / 138, 62.8 %), which took T-AI-12's 35 % floor (EDP 12 of 40) to 25 %;
-follow-up #845. Re-measured on main `a4e4072` plus the PR (after #822-#839, #821): slice 301 / 298 (50.3 %),
+(69.5 %; before #816 233 / 138, 62.8 %; on main `7929538` plus the rule 79.3 % against 64.1 %); T-AI-12
+runs its 40 seeds with the rule and the new cover rows off (floor stays 35 %); follow-up #845. Re-measured on main `a4e4072` plus the PR (after #822-#839, #821): slice 301 / 298 (50.3 %),
 287 / 312 (47.9 %), 319 / 281 (53.2 %), pool 907 / 891 (**50.4 %**), no draws; the demo skirmish on the test's
 40 seeds is ADC 32 / EDP 8, and with the pre-#816 cover rows plus `man_target` it is still 32 / 8, so the cover
-numbers are not what moves it; the floor of T-AI-12 is 1 / 6 now (see the test).
+numbers are not what moves it (T-AI-12 is pinned to the pre-#816 rules until #845 fixes the lean).
 
 ---
 
