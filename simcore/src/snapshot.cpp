@@ -509,6 +509,8 @@ std::vector<std::uint8_t> World::saveSnapshot() const {
     out.array(speedFactor_);
     out.array(blocked_);
     out.array(spotSignature_);
+    out.array(wounded_); // #839 (version 21)
+    out.array(dragging_);
 
     out.count(squads_.size());
     for (const Squad& s : squads_) {
@@ -808,6 +810,8 @@ bool World::readSnapshot(SnapshotReader& in) {
     in.arrayOf(speedFactor_, n);
     in.arrayOf(blocked_, n);
     in.arrayOf(spotSignature_, n);
+    in.arrayOf(wounded_, n);
+    in.arrayOf(dragging_, n);
     if (!in.ok()) return false;
 
     const std::size_t nSquads = in.count(64);
@@ -950,6 +954,12 @@ bool World::readSnapshot(SnapshotReader& in) {
         const bool drives = unitType_[i] < nUnits && config_.data->units[unitType_[i]].drives();
         in.require(drives_[i] == (drives ? 1 : 0));
         in.require(side_[i] <= 1);
+        in.require(wounded_[i] <= 1 &&
+                   (wounded_[i] == 0 || hp_[i] <= 0)); // #839: a wounded man is a casualty
+        // #839: a drag links a living man to a wounded one of his own squad, and no wounded man is dragged by
+        // two (draggedBy_ is rebuilt from the links below).
+        in.require(dragging_[i] == kNoSoldier || (dragging_[i] < n && hp_[i] > 0 && wounded_[dragging_[i]] &&
+                                                  squadOf_[dragging_[i]] == squadOf_[i]));
         in.require(weapon_[i] < nWeapons || weapon_[i] == kNoWeapon);
         in.require(target_[i] < n || target_[i] == kNoTarget);
         in.require(suppState_[i] <= static_cast<std::uint8_t>(SuppressionState::Pinned));
@@ -965,6 +975,15 @@ bool World::readSnapshot(SnapshotReader& in) {
         for (const auto i : *v)
             in.require(i < n);
     in.require(spottedUntil_.size() <= 256); // one row per PlayerId at most
+    // #839: the reverse drag link, rebuilt. Drags need a drills block and a grid, and no man is dragged
+    // twice.
+    draggedBy_.assign(n, kNoSoldier);
+    for (std::uint32_t i = 0; i < n && in.ok(); ++i) {
+        if (dragging_[i] == kNoSoldier) continue;
+        in.require(rules_ && rules_->drills.enabled && config_.grid &&
+                   draggedBy_[dragging_[i]] == kNoSoldier);
+        if (in.ok()) draggedBy_[dragging_[i]] = i;
+    }
     if (!in.ok()) return false;
 
     readCommands(in, pending_);

@@ -373,6 +373,12 @@ World::World(const WorldConfig& config)
     if (rules_ && rules_->takeCoverRadiusCells > 0) buildOffsets(rules_->takeCoverRadiusCells, coverOffsets_);
     if (rules_ && rules_->takeCoverUnderFireRadiusCells > 0)
         buildOffsets(rules_->takeCoverUnderFireRadiusCells, underFireOffsets_);
+    if (rules_ && rules_->drills.enabled) { // #839: the casualty searches (drills.md 6), their own lists
+        if (rules_->drills.casCrawlRadiusCells > 0)
+            buildOffsets(rules_->drills.casCrawlRadiusCells, crawlOffsets_);
+        if (rules_->drills.casDragRadiusCells > 0)
+            buildOffsets(rules_->drills.casDragRadiusCells, dragOffsets_);
+    }
     // formations.md 11.8 (#233): start zones. Hashed by their input (player, then points in file order), so
     // the hash does not depend on the grid; cells are derived from it with the grid's edge.
     if (config.sides && !config.sides->empty()) {
@@ -943,6 +949,9 @@ void World::spawnSquad(PlayerId player, Vec2 centre, std::uint32_t count, std::u
         facing_.push_back(0);
         drives_.push_back(def && def->drives() ? 1 : 0);
         side_.push_back(i % 2 == 0 && i != 0 ? 1 : 0); // formations.md 3.3: odd k right (0), even k left (1)
+        wounded_.push_back(0);
+        dragging_.push_back(kNoSoldier);
+        draggedBy_.push_back(kNoSoldier);
         owner_.push_back(player);
         squadOf_.push_back(squadIndex);
         unitType_.push_back(unitType);
@@ -1400,9 +1409,9 @@ void World::takeCover(std::uint32_t si, const std::vector<CellXY>& offsets) {
     for (const auto m : s.members) {
         // buildings.md 7.3: a man inside (an Exiting squad's) is never a cover seeker.
         // engineers.md 5 step 2: nor is the placer (his cover cell was cleared when he became it).
-        if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer ||
+        if (hp_[m] <= 0 || inside(m) || aboard(m) || m == s.breachPlacer || dragging_[m] != kNoSoldier ||
             !rules.classSight(classOf(m)).usesCover)
-            continue;
+            continue; // drills.md 6: a dragger's goal and cover cell are the drag's
         // m is alive, so its own cover cell was collected above. Two men may share a cell (one who stays on a
         // cell someone else reserved); each holder put in one copy and takes out one, so m's is still there.
         // Checked anyway: erasing end() or a different key would be undefined or wrong.
@@ -1570,9 +1579,15 @@ void World::updateMovement() {
         // moves or turns again.
         if (hp_[i] <= 0 || inside(i) || aboard(i) || immobilised_[i]) continue; // transport.md 6: rides
         const Scalar wasX = posX_[i], wasY = posY_[i];
+        const bool carrying = dragging_[i] != kNoSoldier && dragCarrying(i); // before he moves
         moveOne(i, baseStep, arriveSq);
         moved_[i] = posX_[i] != wasX || posY_[i] != wasY;
+        if (carrying) { // drills.md 6, 7: the wounded man's position follows the dragger's after he moves
+            posX_[dragging_[i]] = posX_[i];
+            posY_[dragging_[i]] = posY_[i];
+        }
     }
+    crawlWounded(); // drills.md 6: the wounded who crawl, after the walkers
     // A move ends when every living member is at its goal. With a grid (#143) it also needs the path
     // found and its last waypoint reached, and a follower that blockedStep() kept from moving at all this
     // tick (stuck against a wall short of its goal) counts as there once the leader is.
@@ -1758,6 +1773,8 @@ void World::moveOne(std::uint32_t i, Scalar baseStep, Scalar arriveSq) {
     if (const SuppressionStateRule* st = stateRule(i);
         st && !s.broken && !s.fallingBack && !soldierWalkingToCover(i))
         step *= st->speedMult;
+    // drills.md 6: a dragger with his man in tow goes at drag_mps, whatever his suppression or pace.
+    if (dragging_[i] != kNoSoldier && dragCarrying(i)) step = rules_->drills.casDragMps * kTickSeconds;
     const Scalar dx = goalX_[i] - posX_[i];
     const Scalar dy = goalY_[i] - posY_[i];
     const Scalar distSq = dx * dx + dy * dy;
@@ -1909,7 +1926,7 @@ void World::updateCombat() {
         // down. (Rule 1, broken, is below; it has the same effect.)
         const PaceRule* pace = paceRule(s);
         if ((s.moving && pace && !pace->fireOnMove) || (rules_ && s.fireMode == FireMode::HoldFire) ||
-            s.fallingBack) {
+            s.fallingBack || dragging_[i] != kNoSoldier) { // drills.md 6: a dragger picks no target
             target_[i] = kNoTarget;
             if (cooldown_[i] > 0) --cooldown_[i];
             continue;
@@ -2057,7 +2074,11 @@ void World::applyDamage() {
             hp_[j] = 0;
             target_[j] = kNoTarget;
             hasCover_[j] = 0; // formations.md 11.5: the dead reserve nothing
-            leaveSlot(j);     // buildings.md 1: occupants are living soldiers
+            // drills.md 6: a man who falls on open ground draws for wounded; one inside a building or aboard
+            // does not. Judged here, before leaveSlot() makes him an outsider.
+            if (rules_ && rules_->drills.enabled && suppressible(j) && !inside(j) && !aboard(j))
+                woundCandidates_.push_back(j);
+            leaveSlot(j); // buildings.md 1: occupants are living soldiers
             // The weapon of the killing hit, not the firer's carried one (engineers.md 6: a charge's blast).
             events_.push_back({CombatEventType::Kill, lastHitBy_[j], j, lastHitWeapon_[j]});
             if (armoured(j)) {
@@ -2082,6 +2103,7 @@ void World::applyDamage() {
         lastHitWeapon_[j] = kNoWeapon;
     }
     if (!rules_) return;
+    woundCasualties(); // drills.md 6: after the hp step, before casualty points
     const SuppressionRules& sr = rules_->suppression;
     const Scalar casualtyRadiusSq = sr.casualtyRadiusM * sr.casualtyRadiusM;
     for (const std::uint32_t d : deaths_) {
@@ -2262,6 +2284,216 @@ void World::drillScreen(std::uint32_t si, bool shotNow) {
     launchSmoke(si, clampToMap(a + dir * (d.screenOffsetM / len)), true);
 }
 
+// drills.md 6, the wounded draw, in the apply step after the hp step and before casualty points: one
+// rng_.unit() for each suppressible casualty of this tick who fell outside buildings and carriers (ascending
+// soldier index, the stable order of ADR-0003), even when wounded_share is 0, so the stream depends only on
+// which such men fell. Wounded: dead for every other rule (hp 0, the Kill already queued), plus `wounded_`,
+// the event after his Kill, and his crawl.
+void World::woundCasualties() {
+    if (woundCandidates_.empty()) return;
+    const Scalar share = rules_->drills.casWoundedShare;
+    for (const std::uint32_t j : woundCandidates_) {
+        if (!(rng_.unit() < share)) continue;
+        wounded_[j] = 1;
+        events_.push_back(
+            {.type = CombatEventType::Wounded, .shooter = kNoSoldier, .target = j, .weapon = kNoWeapon});
+        startCrawl(j);
+    }
+    woundCandidates_.clear();
+}
+
+// drills.md 6, "the crawl": the nearest cell of rank 2 within crawl_radius_cells against Qw, by the
+// formations.md 11.4 steps 3-4 without reservations. He stays if his own cell already ranks 2 or none is
+// found. Either way his goal is set: a casualty keeps no goal from the walk he fell in.
+void World::startCrawl(std::uint32_t w) {
+    goalX_[w] = posX_[w];
+    goalY_[w] = posY_[w];
+    if (!config_.grid || crawlOffsets_.empty()) return;
+    const Squad& s = squads_[squadOf_[w]];
+    const CellXY q = cellOf(casualtyThreat(s, w));
+    const CellXY at = cellOf(soldierPosition(w));
+    if (coverRank(at, q) == 2) return;
+    if (const auto c = nearestSafeCell(at, q, crawlOffsets_)) {
+        const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(c->x), std::uint32_t(c->y));
+        goalX_[w] = centre.x;
+        goalY_[w] = centre.y;
+    }
+}
+
+// Qw: the wounded man's own lastThreat, else his squad's Q (formations.md 11.3, any rule).
+Vec2 World::casualtyThreat(const Squad& s, std::uint32_t w) const {
+    if (hasThreat_[w]) return {threatX_[w], threatY_[w]};
+    Vec2 sum{};
+    std::uint32_t count = 0;
+    for (const auto m : s.members)
+        if (hp_[m] > 0) {
+            sum = sum + soldierPosition(m);
+            ++count;
+        }
+    const Vec2 centroid = count > 0 ? sum * (Scalar(1) / static_cast<Scalar>(count)) : soldierPosition(w);
+    bool guessed = false;
+    return threatPoint(s, centroid, guessed);
+}
+
+// formations.md 11.4 steps 3-4 for one man, without reservations: the first cell of rank 2 against q in the
+// offsets' tie order (nearest first) that is in the grid, passable on foot, free of features and a clear
+// straight walk from `from`.
+std::optional<CellXY> World::nearestSafeCell(CellXY from, CellXY q,
+                                             const std::vector<CellXY>& offsets) const {
+    const GameplayGrid& grid = *config_.grid;
+    for (const CellXY off : offsets) {
+        const CellXY c{from.x + off.x, from.y + off.y};
+        if (!grid.inBounds(c.x, c.y) ||
+            !grid.passable(std::uint32_t(c.x), std::uint32_t(c.y), Mobility::Foot) ||
+            featureOfCell(config_.grid, c) != Feature::None)
+            continue;
+        if (coverRank(c, q) == 2 && coverWalkClear(from, c)) return c;
+    }
+    return std::nullopt;
+}
+
+// drills.md 6, step 8: a wounded man who is not being dragged crawls toward his goal at crawl_mps (no pace,
+// no formation factor, no suppression). A blocked step ends the crawl where he lies (formations.md 10.1 rule
+// 7).
+void World::crawlWounded() {
+    if (!rules_ || !rules_->drills.enabled || !config_.grid) return;
+    const Scalar step = rules_->drills.casCrawlMps * kTickSeconds;
+    const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
+    for (std::uint32_t i = 0; i < posX_.size(); ++i) {
+        if (!wounded_[i] || draggedBy_[i] != kNoSoldier) continue;
+        const Scalar dx = goalX_[i] - posX_[i], dy = goalY_[i] - posY_[i];
+        const Scalar distSq = dx * dx + dy * dy;
+        if (distSq <= arriveSq) continue;
+        const Scalar dist = std::sqrt(distSq);
+        Vec2 to{goalX_[i], goalY_[i]};
+        if (dist > step) to = {posX_[i] + dx * (step / dist), posY_[i] + dy * (step / dist)};
+        const Vec2 from = soldierPosition(i);
+        to = blockedStep(i, from, to);
+        if (to == from) {
+            goalX_[i] = from.x;
+            goalY_[i] = from.y;
+        }
+        posX_[i] = to.x;
+        posY_[i] = to.y;
+    }
+}
+
+// The dragger has reached his man (within arriveRadius), so both go to the safe cell: the dragger's speed is
+// drag_mps and the casualty's position follows his.
+bool World::dragCarrying(std::uint32_t d) const {
+    const std::uint32_t w = dragging_[d];
+    return w != kNoSoldier &&
+           lengthSq(soldierPosition(d) - soldierPosition(w)) <= config_.arriveRadius * config_.arriveRadius;
+}
+
+// A drag ends without finishing: the link is cleared, DragEnded goes out, and the casualty stays where he is.
+void World::dropDrag(std::uint32_t d) {
+    const std::uint32_t w = dragging_[d];
+    dragging_[d] = kNoSoldier;
+    draggedBy_[w] = kNoSoldier;
+    goalX_[w] = posX_[w];
+    goalY_[w] = posY_[w];
+    events_.push_back({.type = CombatEventType::DragEnded, .shooter = d, .target = w, .weapon = kNoWeapon});
+}
+
+// drills.md 6, every tick, draggers in index order: drop the drag (the dragger died or is pinned, his squad
+// moves, broke, garrisoned or mounted, or his step is blocked); else walk to the casualty; once there, carry
+// him to the safe cell (his goal, set at assignment) and finish on arrival, ending in cover beside him.
+void World::updateDrags() {
+    if (!config_.grid) return;
+    for (std::uint32_t d = 0; d < posX_.size(); ++d) {
+        const std::uint32_t w = dragging_[d];
+        if (w == kNoSoldier) continue;
+        const Squad& s = squads_[squadOf_[d]];
+        if (hp_[d] <= 0 || static_cast<SuppressionState>(suppState_[d]) == SuppressionState::Pinned ||
+            s.moving || s.broken || s.garrisonState != GarrisonState::None ||
+            s.mountState != MountState::None || blocked_[d]) {
+            dropDrag(d);
+            continue;
+        }
+        target_[d] = kNoTarget;
+        if (!dragCarrying(d)) {
+            goalX_[d] = posX_[w];
+            goalY_[d] = posY_[w];
+            continue;
+        }
+        goalX_[d] = goalX_[w]; // the safe cell's centre
+        goalY_[d] = goalY_[w];
+        if (!atGoal(d)) continue;
+        const CellXY cell = cellOf({goalX_[w], goalY_[w]});
+        dragging_[d] = kNoSoldier;
+        draggedBy_[w] = kNoSoldier;
+        goalX_[w] = posX_[w];
+        goalY_[w] = posY_[w];
+        hasCover_[d] = 1; // his cover cell is D
+        coverX_[d] = cell.x;
+        coverY_[d] = cell.y;
+        events_.push_back({.type = CombatEventType::DragEnded,
+                           .shooter = d,
+                           .target = w,
+                           .weapon = kNoWeapon,
+                           .survived = 1}); // finished at the safe cell
+    }
+}
+
+// drills.md 6, "the drag", once a second for squad `si` (step 7b): a halted, unbroken squad that has not been
+// shot at for drag_quiet_s sends its nearest non-leader, non-pinned seeker to each exposed wounded man (in
+// member order) who has a safe cell within drag_radius_cells, keeping min_fighters others at their posts.
+void World::drillDrag(std::uint32_t si, bool shotNow) {
+    const DrillRules& d = rules_->drills;
+    Squad& s = squads_[si];
+    if (!config_.grid || dragOffsets_.empty() || s.moving || s.broken ||
+        s.garrisonState != GarrisonState::None || s.mountState != MountState::None || shotNow ||
+        (s.lastShotAt != kNeverTick && tick_ - s.lastShotAt < secondsToTicks(d.casDragQuietS)))
+        return;
+    const Scalar reachSq = d.casDragReachM * d.casDragReachM;
+    const Scalar arriveSq = config_.arriveRadius * config_.arriveRadius;
+    for (const auto w : s.members) {
+        if (!wounded_[w] || draggedBy_[w] != kNoSoldier) continue;
+        // Exposed: not crawling (more than arriveRadius from a goal) and his cell ranks below 2 against Q.
+        if (lengthSq(Vec2{goalX_[w], goalY_[w]} - soldierPosition(w)) > arriveSq) continue;
+        Vec2 q = s.coverThreat;
+        if (!s.hasCoverThreat) q = casualtyThreat(s, w);
+        const CellXY qc = cellOf(q);
+        const CellXY at = cellOf(soldierPosition(w));
+        if (coverRank(at, qc) == 2) continue;
+        const std::optional<CellXY> safe = nearestSafeCell(at, qc, dragOffsets_);
+        if (!safe) continue;
+        // The dragger: the nearest living seeker (squared distance, ties the lower index, members ascend).
+        std::uint32_t best = kNoSoldier;
+        Scalar bestD2 = 0;
+        for (const auto m : s.members) {
+            if (hp_[m] <= 0 || m == s.leader || inside(m) || aboard(m) || m == s.breachPlacer ||
+                dragging_[m] != kNoSoldier || !rules_->classSight(classOf(m)).usesCover ||
+                static_cast<SuppressionState>(suppState_[m]) == SuppressionState::Pinned ||
+                soldierWalkingToCover(m))
+                continue;
+            const Scalar d2 = lengthSq(soldierPosition(m) - soldierPosition(w));
+            if (d2 > reachSq || (best != kNoSoldier && d2 >= bestD2)) continue;
+            best = m;
+            bestD2 = d2;
+        }
+        if (best == kNoSoldier) continue;
+        std::int32_t others = 0; // the other living seekers who are not dragging
+        for (const auto m : s.members)
+            if (m != best && hp_[m] > 0 && !inside(m) && !aboard(m) && dragging_[m] == kNoSoldier &&
+                rules_->classSight(classOf(m)).usesCover)
+                ++others;
+        if (others < d.casMinFighters) continue;
+        dragging_[best] = w;
+        draggedBy_[w] = best;
+        hasCover_[best] = 0;
+        target_[best] = kNoTarget;
+        goalX_[best] = posX_[w];
+        goalY_[best] = posY_[w];
+        const Vec2 centre = GameplayGrid::cellCentre(std::uint32_t(safe->x), std::uint32_t(safe->y));
+        goalX_[w] = centre.x; // the casualty's goal is the safe cell for as long as he is dragged
+        goalY_[w] = centre.y;
+        events_.push_back(
+            {.type = CombatEventType::DragStarted, .shooter = best, .target = w, .weapon = kNoWeapon});
+    }
+}
+
 // Tick step 7b (drills.md 7, #836), squads in index order: end or cancel a reaction, start one (3), then
 // lastShotAt for the squads shot at this tick, so the freshness test reads the value from before this tick.
 void World::updateDrills() {
@@ -2271,6 +2503,7 @@ void World::updateDrills() {
     const Tick fresh = secondsToTicks(d.reactFreshS);
     const Tick pause = secondsToTicks(d.reactPauseS);
     if (shotAtBy_.size() < squads_.size()) shotAtBy_.resize(squads_.size(), kNoSoldier);
+    updateDrags(); // drills.md 6: carry, finish or drop the drags under way, before new ones start
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         Squad& s = squads_[si];
         if (tick_ < s.reactUntil) {
@@ -2302,6 +2535,7 @@ void World::updateDrills() {
             }
         }
         if (s.screenMoves) drillScreen(si, shooter != kNoSoldier); // after 3 (and 4), drills.md 5
+        if (tick_ % kTicksPerSecond == 0) drillDrag(si, shooter != kNoSoldier); // drills.md 6, once a second
     }
     for (std::uint32_t si = 0; si < squads_.size(); ++si) {
         if (shotAtBy_[si] != kNoSoldier) squads_[si].lastShotAt = tick_;
@@ -2803,6 +3037,12 @@ std::uint64_t World::stateHash() const {
             h.add(s.contactPoint.y);
             h.add(s.contactTick);
             h.add(static_cast<std::uint8_t>(s.screenMoves));
+        }
+    // Casualties (#839, drills.md 8): hashed with the same block. draggedBy_ is rebuilt from dragging_.
+    if (rules_ && rules_->drills.enabled)
+        for (std::size_t i = 0; i < posX_.size(); ++i) {
+            h.add(wounded_[i]);
+            h.add(dragging_[i]);
         }
     // Start zones (#233) are fixed input that changes taking cover: hashed only when present, so worlds
     // without a scenario keep their hashes.
