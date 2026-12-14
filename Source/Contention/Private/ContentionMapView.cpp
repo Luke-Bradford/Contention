@@ -1487,13 +1487,15 @@ void AContentionMapView::SyncGround()
 {
 	const UContentionSimSubsystem* Subsystem = SimSubsystem();
 	const simcore::World* Sim = Subsystem && Subsystem->IsRunning() ? Subsystem->GetSim() : nullptr;
-	if (!Sim || GroundChunks.IsEmpty())
+	if (!Sim || !Subsystem->GetGrid() || GroundChunks.IsEmpty()) // before anything is popped: a tile taken off the queue is built
 	{
 		return;
 	}
+	bool bReadAll = false; // a new sim: every offset it already holds is read, whatever else is named this frame
 	if (Sim != GroundSimPtr) // a new battle: the field starts flat and reads what this sim already holds
 	{
 		GroundSimPtr = Sim;
+		bReadAll = true;
 		GroundRevSeen = 0;
 		GroundPending.Reset();
 		for (const auto& Tile : GroundTiles)
@@ -1518,10 +1520,10 @@ void AContentionMapView::SyncGround()
 	}
 	const double Start = FPlatformTime::Seconds();
 	const uint32 Revision = Sim->groundRevision();
-	if (Revision != GroundRevSeen)
+	if (Revision != GroundRevSeen || bReadAll)
 	{
 		GroundRevSeen = Revision;
-		if (GroundPending.IsEmpty()) // nothing named it: a loaded game, or a change no event told of
+		if (bReadAll || GroundPending.IsEmpty()) // a new sim, or nothing named the change (a loaded game, an event never told of)
 		{
 			for (int32 Y = 0; Y < static_cast<int32>(GroundField.Height()); ++Y)
 			{

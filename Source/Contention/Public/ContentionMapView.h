@@ -48,7 +48,7 @@ public:
 
 	// Height (m, not lifted) of the ground as drawn under sim point (X, Y): the lit terrain's surface (with its cosmetic
 	// undulation) or the grey box's. What stands on the ground uses this so it meets the drawn surface.
-	// The height of the ground a unit stands on: the lit terrain plus the sim's crater depth and rubble spill (#853).
+	// With the sim's crater depth and rubble spill added (#853): the man in a crater stands in it.
 	float DrawnGroundM(float XMetres, float YMetres) const;
 	// Ground damage (#853, destruction-v2.md 9, 11.4): cells whose offset the sim may have changed (a CellDamaged, or a building at
 	// state 3-4 whose door cells take the spill) are read again from World::groundOffsetCm in the next Tick, and the fine tiles
