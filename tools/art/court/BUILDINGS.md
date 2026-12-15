@@ -8,6 +8,10 @@ in memory, splits spanning faces beneath the tiled roofs before bending
 them and adjusts the materials. Save a separate copy. Reopen the original
 for another run. The fitted roof details and weathering controls in
 wear.json are relative to each local mesh origin, in metres.
+Check this pass independently with
+`python tools/art/court/vale_review.py FOLDER data/maps/brodek_vale/map.json`.
+This compares the survey, building IDs and generator controls. The fitted
+points can differ between Blender versions. They need visual inspection.
 
 The stage found eaves for 21 buildings and added ridge caps to five.
 Seven have an interrupted gutter with a dropped end. No additional gutter
@@ -28,14 +32,17 @@ The street and village overview include a larger comparison of the
 original and final versions. The shadows and foliage differ from Battle.
 
 To check this specific handoff, run
-`python tools/art/court/vale_review.py FOLDER MAP REFS` with the Organic
+`python tools/art/court/vale_review.py FOLDER MAP --refs REFS` with the Organic
 folder, the Vale map.json and the local house benchmark photo directory
 containing credits.json. The local artifacts include the outputs of
 #917, #921, #923 and #924. The tool checks the hashes in vale_study.json
-and builds a local page. The survey in the private study has CRLF and
+for the four earlier passes and builds a local page. The survey in the private study has CRLF and
 the design worktree has LF. The normalized map must match in either case.
-The release record identifies these exact files. A different bake requires
-a new record. Photos, compiled content and the editable scene stay local.
+The release record identifies the exact earlier pass files. A different
+terrain or planting bake requires a new record. Photos, compiled content
+and the editable scene stay local. The building pass can land independently.
+For the full gallery, merge the terrain and planting sources in the order
+#917, #921, #923 and #924 and then use this viewer.
 
 Use the same order in a combined checkout to regenerate the studies.
 Begin each pass from the original scene and call each applicable stage's

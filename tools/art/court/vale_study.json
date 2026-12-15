@@ -6,8 +6,7 @@
   "records_sha256": {
     "edges.json": "3253ab6179ebaf68b941cae50793db881c812225e4b780086cdb5ba8a9661ff2",
     "ground.json": "ef498b8b8d01fdd008a07f65ffcc009fb51f744b683e8f5f0fc5e69371302031",
-    "plants.json": "fc5d12bb7d0449117e43570cd2b71363836c96aa4b6c5190572c2ee6e92b2273",
-    "wear.json": "2442c0b1df63acbe760038832e471d0f18118b9f2a58875e68af36c50932ab72"
+    "plants.json": "fc5d12bb7d0449117e43570cd2b71363836c96aa4b6c5190572c2ee6e92b2273"
   },
   "cameras": {
     "plots-40": ["Street front · 40 m", "town-1", "Window shadows, roof courses, worn gateways and the shoulder beside the road."],

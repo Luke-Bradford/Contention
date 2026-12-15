@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 
+from vale_buildings import profile
+
 HERE = Path(__file__).resolve().parent
 STUDY = json.loads((HERE/'vale_study.json').read_text(encoding='utf-8'))
 
@@ -14,24 +16,39 @@ def digest(blob):
     return hashlib.sha256(blob).hexdigest()
 
 
-def verify(folder, plan):
+def verify_wear(folder, plan):
+    """Check the building pass alone, independent of any terrain output."""
     raw = plan.read_bytes()
-    if (json.loads(raw)['id'] != STUDY['survey']
+    world = json.loads(raw)
+    if (world['id'] != STUDY['survey']
             or digest(raw) not in (STUDY['map_sha256_crlf'], STUDY['map_sha256_lf'])
             or digest(raw.replace(b'\r\n', b'\n')) != STUDY['map_sha256_lf']):
         raise ValueError('Different Vale map. Recheck the study against the new survey.')
+    wear = json.loads((folder/'wear.json').read_bytes())
+    if wear.get('map_sha256') not in (STUDY['map_sha256_crlf'], STUDY['map_sha256_lf']):
+        raise ValueError('Unrecognized wear survey')
+    names = {r['id'] for r in world.get('features', []) if r['type']=='building'}
+    if not names or names != set(wear.get('buildings', {})):
+        raise ValueError('Mismatched building IDs')
+    for name, art in wear['buildings'].items():
+        if any(art.get(k) != v for k, v in profile(name).items()):
+            raise ValueError(f'Changed controls for {name}')
+
+
+def verify(folder, plan):
+    verify_wear(folder, plan)
     with ZipFile(folder/'grade.zip') as archive:
         rec = json.loads(archive.read('grade.json'))
         if (digest(archive.read('grade.rg32f')) != STUDY['grade_rg32f_sha256']
-                or rec['sha256'] != STUDY['grade_rg32f_sha256']
-                or rec['map_sha256'] != STUDY['map_sha256_crlf']):
+                or rec.get('sha256') != STUDY['grade_rg32f_sha256']
+                or rec.get('map_sha256') != STUDY['map_sha256_crlf']):
             raise ValueError('Grade does not match the study')
     for name, sha in STUDY['records_sha256'].items():
         data = (folder/name).read_bytes()
         if digest(data) != sha:
             raise ValueError(name)
         record = json.loads(data)
-        if record['map_sha256'] != STUDY['map_sha256_crlf']:
+        if record.get('map_sha256') != STUDY['map_sha256_crlf']:
             raise ValueError(name)
         for channel in ('edges', 'parcels', 'albedo', 'substrate'):
             if channel in record:
@@ -62,8 +79,13 @@ def gallery(folder, refs):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    for key in ('folder', 'map', 'refs'):
+    for key in ('folder', 'map'):
         parser.add_argument(key, type=Path)
+    parser.add_argument('--refs', type=Path, help='Also verify and display the full five-step handoff')
     args = parser.parse_args()
-    verify(args.folder, args.map)
-    gallery(args.folder, args.refs)
+    if args.refs:
+        verify(args.folder, args.map)
+        gallery(args.folder, args.refs)
+    else:
+        verify_wear(args.folder, args.map)
+    print('Verified Vale building controls')

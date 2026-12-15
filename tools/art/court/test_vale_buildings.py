@@ -9,7 +9,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from vale_buildings import fit, deflection, profile
-from vale_review import STUDY, gallery, verify
+from vale_review import STUDY, gallery, verify, verify_wear
 
 
 class Buildings(unittest.TestCase):
@@ -79,7 +79,7 @@ class Comparison(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             plan = root/'map.json'
-            data = b'{"id":"brodek_vale"}\n'
+            data = b'{"id":"brodek_vale","features":[{"type":"building","id":"west_3"}]}\n'
             plan.write_bytes(data)
             with self.assertRaisesRegex(ValueError, 'Different Vale map'):
                 verify(root, plan)
@@ -90,6 +90,14 @@ class Comparison(unittest.TestCase):
             doc.write_text(json.dumps(dict(rec, albedo=dict(file='paint', sha256=raw))), encoding='utf-8')
             with patch.dict(STUDY, map_sha256_lf=key, map_sha256_crlf=key, grade_rg32f_sha256=raw,
                             records_sha256={doc.name: sha256(doc.read_bytes()).hexdigest()}):
+                wear = root/'wear.json'
+                for bad, reason in [({}, 'survey'), (rec, 'IDs'), (dict(rec, buildings={'west_3': {}}), 'controls')]:
+                    wear.write_text(json.dumps(bad), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, reason):
+                        verify_wear(root, plan)
+                art = fit('west_3', np.array([[0, 0, 0], [1, 2, 3]], float), np.empty((0, 3)))
+                wear.write_text(json.dumps(dict(rec, buildings={'west_3': art})), encoding='utf-8')
+                verify_wear(root, plan)
                 for value in (b'wrong', b'grade'):
                     with ZipFile(root/'grade.zip', 'w') as z:
                         z.writestr('grade.json', json.dumps(rec))
