@@ -76,11 +76,26 @@ def import_mesh(fbx_path, folder, record=None, name=None, nanite=True, vertex_co
             raise HandoffError(f"{e}; the second import differed from the checked one: NOT saved, do not save this session") from e
     if record:
         _set_footprint_sockets(mesh, record)
+        _set_attach_sockets(mesh, record)
     ns = mesh.get_editor_property("nanite_settings")
     ns.enabled = bool(nanite)
     mesh.set_editor_property("nanite_settings", ns)
     eal.save_loaded_asset(mesh)
     return mesh
+
+
+def _set_attach_sockets(mesh, rec):
+    """Fire, Smoke and Hatch_N sockets from the record's attach_m (#907), where the game starts a wreck's fire and cook-off; none
+    when it has none. Any old ones are removed first, as for the footprint."""
+    for socket in list(mesh.get_editor_property("sockets") or []):
+        name = str(socket.get_editor_property("socket_name"))
+        if name in ("Fire", "Smoke") or name.startswith("Hatch_"):
+            mesh.remove_socket(socket)
+    for socket_name, (x, y, z) in rules.attach_sockets_cm(rec):
+        socket = unreal.StaticMeshSocket(outer=mesh)
+        socket.set_editor_property("socket_name", socket_name)
+        socket.set_editor_property("relative_location", unreal.Vector(x, y, z))
+        mesh.add_socket(socket)
 
 
 def _set_footprint_sockets(mesh, rec):
