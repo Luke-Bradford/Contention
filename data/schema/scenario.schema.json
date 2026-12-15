@@ -61,6 +61,30 @@
         }
       }
     },
+    "weather": {
+      "type": "object",
+      "description": "Optional weather schedule (#913). Rules: docs/design/weather.md sections 2.3 and 3. Absent = no weather (no sight limit, smoke and dust lives as in data). Cross-file and order checks (validator L-WX): start and every to are combat_rules.json weather.presets keys; at_s[i] + over_s[i] <= at_s[i+1]. Read by the sim from S-WX1.",
+      "required": ["start"],
+      "additionalProperties": false,
+      "properties": {
+        "start": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The preset at tick 0."},
+        "changes": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "Timed changes in time order; a change starts only after the previous one is done.",
+          "items": {
+            "type": "object",
+            "required": ["at_s", "to", "over_s"],
+            "additionalProperties": false,
+            "properties": {
+              "at_s": {"type": "number", "minimum": 0, "description": "Seconds from the start when the change begins."},
+              "to": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "The preset it changes to."},
+              "over_s": {"type": "number", "minimum": 0, "description": "Seconds the change takes (every value moves linearly); 0 = at once."}
+            }
+          }
+        }
+      }
+    },
     "forces": {
       "type": "array",
       "minItems": 1,
