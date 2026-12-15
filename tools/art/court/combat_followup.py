@@ -176,38 +176,50 @@ def publish(path, writer):
 
 
 def export(folder):
-    html = player()
+    export_pack(folder, 'followup.json', CUES, LOOPS, emissive, frame)
+
+
+def export_pack(folder, filename, cues, loops, is_emissive, render, decal=None):
+    html = player(cues)
     textures = folder/'Textures'
     textures.mkdir(parents=True, exist_ok=True)
     records, hashes = [], {}
-    for name, (seconds, _, _) in CUES.items():
+    for name, (seconds, _, _) in cues.items():
         sheets = {}
         for i in range(64):
             y, x = divmod(i, 8)
-            for suffix, tile in frame(name, i).items():
+            for suffix, tile in render(name, i).items():
                 if suffix not in sheets:
                     sheets[suffix] = np.empty((8*N, 8*N, 4), 'uint8')
                 sheets[suffix][y*N:(y+1)*N, x*N:(x+1)*N] = tile
         for suffix, sheet in sheets.items():
             path = textures/(name+suffix+'.png')
             hashes[path.name] = publish(path, lambda temp, pixels=sheet: png(temp, pixels))
-        records.append(dict(name=name, duration_s=seconds, loop=name in LOOPS, frames=64,
+        records.append(dict(name=name, duration_s=seconds, loop=name in loops, frames=64,
                             grid=[8, 8], tile_px=N, pivot_uv=[.5, 246/N], alpha='straight',
-                            order='row-major top left', colour='linear emissive' if emissive(name) else 'sRGB',
+                            order='row-major top left', colour='linear emissive' if is_emissive(name) else 'sRGB',
                             data_linear=[name+s+'.png' for s in sheets if s], texture=name+'.png'))
         print(name, flush=True)
-    doc = json.dumps(dict(effects=records, sha256=hashes), indent=2)+'\n'
+    pack = dict(effects=records, sha256=hashes)
+    if decal is not None:
+        label, pixels = decal
+        hashes[label] = publish(textures/label, lambda temp: png(temp, pixels))
+        pack['decal'] = dict(texture=label, size_px=list(pixels.shape[:2]), colour='sRGB',
+                             alpha='straight', pivot_uv=[.5, .5])
+    doc = json.dumps(pack, indent=2)+'\n'
     publish(folder/'index.html', lambda temp: temp.write_text(html, encoding='utf-8'))
-    publish(folder/'followup.json', lambda temp: temp.write_text(doc, encoding='utf-8'))
+    publish(folder/filename, lambda temp: temp.write_text(doc, encoding='utf-8'))
 
 
-def player():
+def player(cues=None):
+    if cues is None:
+        cues = CUES
     template = Path(__file__).with_name('combat_preview.html').read_text(encoding='utf-8')
     for token in ('const shots =', 'let running=', 'for(const [key,label]', 'const views=', 'Import/Textures/'):
         if template.count(token) != 1:
             raise ValueError(f'Update the follow-up player for changed combat_preview.html marker {token!r}')
     start, end = template.index('const shots ='), template.index('let running=')
-    labels = [[k, k.replace('_', ' ').title(), v[0]] for k, v in CUES.items()]
+    labels = [[k, k.replace('_', ' ').title(), v[0]] for k, v in cues.items()]
     page = template[:start]+'const shots = '+json.dumps(labels)+'\n'+template[end:]
     page = page[:page.index('for(const [key,label]')] + page[page.index('const views='):]
     page = page.replace('Import/Textures/', 'Textures/').replace('Blender CPU volumes', 'CPU study')

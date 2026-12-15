@@ -58,6 +58,7 @@ def check_effect(name, folder):
 
 
 def roster(rows, index):
+    from combat_sockets import validate_anchors
     if len(index)!=52:
         raise ValueError('Expected the 52 Motorpool exteriors')
     wanted = set()
@@ -69,11 +70,7 @@ def roster(rows, index):
             if row['unit']!=key or row['state']!=state:
                 raise ValueError(label)
             if state!='detached':
-                if set(row['attach_m'])!={'fire','smoke'}:
-                    raise ValueError(label)
-                for site in row['attach_m'].values():
-                    if not all(x-.001<=v<=y+.001 for x,y,v in zip(*row['bounds'],site,strict=True)):
-                        raise ValueError('Off mesh '+label)
+                validate_anchors(row)
             wanted.add(label)
         if 'detached' in variants:
             if rows[variants['turret_off']]['separation_m']!=rows[variants['detached']]['mount_m']:

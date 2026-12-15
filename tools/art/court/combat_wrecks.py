@@ -9,6 +9,7 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from combat_export import array_mesh, export, ROOT, DEST
 from court_fbx import save_json
+from combat_sockets import refreshed_record, roof_sites
 
 YARD = Path(os.environ.get('CONTENTION_MOTORPOOL',ROOT.parent/'Field/Motorpool/Yard'))
 
@@ -82,7 +83,7 @@ def cinders(base,seed):
     return ash.arrays()
 
 
-def wreck(key):
+def wreck(key, refresh=None):
     parts = exterior(key)
     fixed = np.vstack([p for _,moving,p,f in parts if not moving])
     lo,hi = fixed.min(0),fixed.max(0)
@@ -91,6 +92,7 @@ def wreck(key):
         raise ValueError((key,lo,hi,[o[0] for o in parts]))
     phase = (zlib.crc32(key.encode())%117)/23
     base, top = [], []
+    lids = []
     for label,moving,p,tri in parts:
         x,y,z = p.T
         # Settle onto the collapsed suspension. One corner is lower. Leave the ground datum fixed.
@@ -108,40 +110,58 @@ def wreck(key):
         c += np.maximum(0,pits+heat-1.55)[:,None]*[.33,.31,.277]
         if label.startswith(('Axle','Recessed','Linked')):
             c *= .57
+        if label.startswith('Hatch | Shut'):
+            lids.append((moving, (p[:, :2].min(0)+p[:, :2].max(0))*.5))
         (top if moving else base).append((p,tri,c))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     # Use a real exterior vertex near the middle of the upper surface.
-    def anchors(group):
+    def anchors(group, whole):
         p = np.vstack([v for v,_,_ in group])
         x,y,z = p.T
         def site(d):
             i = np.argmax(z-1.3*np.hypot(x,y-d))
             return p[i].round(4).tolist()
-        return dict(fire=site(-.14*length),smoke=site(.12*length))
+        return dict(fire=site(-.14*length),smoke=site(.12*length),
+                    hatches=roof_sites(group, length, [xy for moving,xy in lids if whole or not moving]))
     def emit(suffix, group, **kwargs):
         name = 'SM_'+key+'_'+suffix
+        if refresh is not None:
+            if suffix != 'detached':
+                path = refresh[0]/'Vehicles'/(name+'.json')
+                refresh[1][path] = refreshed_record(path, key, suffix, kwargs['attach_m'])
+            return name
         ob = array_mesh(name,group,'BurntSteel')
         record = export(ob,'Vehicles',state=suffix,unit=key,**kwargs)
         return record['name']
-    entry = dict(burnt=emit('burnt',base+top,attach_m=anchors(base+top)))
+    entry = dict(burnt=emit('burnt',base+top,attach_m=anchors(base+top, True)))
     if top:
         xyz = np.vstack([v for v,_,_ in top])
         origin = (xyz.min(0)+xyz.max(0))*.5
         if key.endswith('_mbt'):
             base.append(cinders(base,zlib.crc32(key.encode())))
-        entry['turret_off'] = emit('turret_off',base,attach_m=anchors(base),separation_m=origin.tolist())
+        entry['turret_off'] = emit('turret_off',base,attach_m=anchors(base, False),separation_m=origin.tolist())
         entry['detached'] = emit('detached',[(v-origin,f,c) for v,f,c in top],mount_m=origin.tolist())
     return entry
 
 
 if __name__=='__main__':
     selected = sys.argv[sys.argv.index('--')+1:]
+    refresh = None
+    if selected[:1] == ['--sockets-only']:
+        refresh = (Path(selected[1]).resolve(), {})
+        selected = selected[2:]
     keys = selected or sorted(f.stem for f in YARD.glob('*.blend') if '_' in f.stem)
     if not selected and len(keys)!=52:
         raise ValueError(keys)
     entries = {}
     for key in keys:
-        entries[key] = wreck(key)
+        entries[key] = wreck(key, refresh)
         print('Wreck',key,entries[key],flush=True)
-    if not selected:
+    if refresh is not None:
+        for path, row in refresh[1].items():
+            temp = path.with_suffix('.json.tmp')
+            save_json(temp, row)
+            temp.replace(path)
+        print('Updated socket records', len(refresh[1]))
+    elif not selected:
         save_json(DEST/'vehicles.json',entries)
