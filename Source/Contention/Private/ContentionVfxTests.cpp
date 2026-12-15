@@ -470,6 +470,15 @@ bool FContentionVfxWreckTest::RunTest(const FString&)
 	TestEqual(TEXT("loop phase wraps"), LoopAge(1.f, 2.f, 0.75f), 0.25f, 1e-5f);
 	TestEqual(TEXT("loop of no length"), LoopAge(1.f, 0.f, 0.f), 0.f);
 	TestEqual(TEXT("loop NaN"), LoopAge(NAN, 2.f, 0.f), 0.f);
+
+	// #904: a blast's clip runs fast at first: ends fixed, ahead of linear in between, clamped, NaN at the start.
+	TestEqual(TEXT("fast start: begins at 0"), FastStartAge(0.f), 0.f);
+	TestEqual(TEXT("fast start: ends at 1"), FastStartAge(1.f), 1.f);
+	TestEqual(TEXT("fast start: three quarters through at half time"), FastStartAge(0.5f), 0.75f, 1e-6f);
+	TestTrue(TEXT("fast start: ahead of linear early"), FastStartAge(0.1f) > 0.1f);
+	TestEqual(TEXT("fast start: before birth"), FastStartAge(-1.f), 0.f);
+	TestEqual(TEXT("fast start: past the end"), FastStartAge(2.f), 1.f);
+	TestEqual(TEXT("fast start: NaN"), FastStartAge(NAN), 0.f);
 	return true;
 }
 

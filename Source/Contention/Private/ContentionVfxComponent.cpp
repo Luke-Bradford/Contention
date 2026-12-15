@@ -217,6 +217,9 @@ const FBookArt BookArt[] = {
 	{TEXT("/Game/Fx/M_FxFlip_building_fire.M_FxFlip_building_fire"), 2.5f, 2},
 	{TEXT("/Game/Fx/M_FxFlip_oil_column.M_FxFlip_oil_column"), 5.0f, 1},
 	{TEXT("/Game/Fx/M_FxFlip_building_smoke.M_FxFlip_building_smoke"), 5.0f, 1},
+	// #904, the tank gun's blast: the muzzle gas, and the dust lifted round the hull (Codex's collapse_dust clip).
+	{TEXT("/Game/Fx/M_FxFlip_puff_dust.M_FxFlip_puff_dust"), 0.66f, 1},
+	{TEXT("/Game/Fx/M_FxFlip_collapse_dust.M_FxFlip_collapse_dust"), 3.8f, 1},
 };
 // The clips' foot (ground pivot) sits this far below the tile's centre, as a fraction of the tile (pivot v 0.9609375).
 constexpr float FlipFootDrop = 0.4609375f;
@@ -227,6 +230,11 @@ constexpr float FlipPuffHoldX = 1.6f;
 // Codex's oil column averages 0.005: tinted white it was 14x darker than its puffs, one flat black shape whatever the sun did.
 constexpr float OilAtlasMean = 0.0048f;
 constexpr float GreyAtlasMean = 0.038f;
+// #904, the tank gun's blast dust: this many domes (Codex's collapse_dust) round the hull, this far out, each tile this wide.
+// A 120 mm blast lifts dust some 15-20 m across round the vehicle; five 9 m domes 3.5 m out cover about that.
+constexpr int32 BlastDomes = 5;
+constexpr float BlastDomeRingCm = 350.f;
+constexpr float BlastDomeCm = 900.f;
 // HDR gain on the flash clips (linear emissive atlases, already flash-coloured).
 constexpr float FlipFlashGain = 0.3f; // 3 and 1 burnt the tank flash to a white triangle (fire2, fire4)
 
@@ -618,6 +626,35 @@ void UContentionVfxComponent::Muzzle(const FWeaponClass& Class, const FVector& A
 	{
 		// The blast lifts a low dust ring around the vehicle (3.5), fading over 3 s.
 		const FVector Base(At.X, At.Y, At.Z - MuzzleUpCm[1] + 60.f);
+		if (FlipsReady())
+		{
+			// #904: from above, the dust the blast throws up round the hull is what says a tank fired (#957's frames showed
+			// nothing once the flash had gone). Codex's ground-hugging dust dome, BlastDomes of them round the hull and one
+			// pushed out under the muzzle, and the muzzle gas: two dust bursts down the line of fire.
+			const FVector Ground0(At.X, At.Y, At.Z - MuzzleUpCm[1]);
+			const FVector Flat = FVector(Dir.X, Dir.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+			const float DomeClipS = BookArt[static_cast<int32>(EBook::BlastDust)].ClipS;
+			for (int32 K = 0; K <= BlastDomes; ++K)
+			{
+				const float A = K * UE_TWO_PI / BlastDomes + R.FRandRange(-0.3f, 0.3f);
+				const FVector Off = K == BlastDomes ? Flat * BlastDomeRingCm * 2.f
+					: FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * BlastDomeRingCm * R.FRandRange(0.8f, 1.2f);
+				const float Across = BlastDomeCm * R.FRandRange(0.85f, 1.15f);
+				FParticle& D = AddFlip(EBook::BlastDust, Ground0 + Off, FVector::UpVector, Time, DomeClipS * R.FRandRange(0.9f, 1.1f),
+					Across, Across, FLinearColor::White, Id);
+				D.Read = Config.ReadBlast;
+				D.bFastStart = true; // the clip's dome grows over most of 3.8 s; a blast's dust is out in a fraction of one
+			}
+			for (int32 K = 0; K < 2; ++K)
+			{
+				const float Across = Smoke * (K == 0 ? 0.6f : 0.85f);
+				FParticle& G = AddFlip(EBook::PuffDust, Tip + Dir * (Smoke * (0.35f + 0.5f * K)) - FVector(0, 0, Across * 0.3f),
+					FVector::UpVector, Time + 0.03f * K, BookArt[static_cast<int32>(EBook::PuffDust)].ClipS * FlipPuffHoldX * 1.5f,
+					Across, Across, FLinearColor(0.9f, 0.9f, 0.88f), Id);
+				G.Read = Config.ReadBlast;
+			}
+			return;
+		}
 		for (int32 K = 0; K < 10; ++K)
 		{
 			const FVector Out = FVector(FMath::Cos(K * UE_TWO_PI / 10.f), FMath::Sin(K * UE_TWO_PI / 10.f), 0.f);
@@ -682,7 +719,8 @@ void UContentionVfxComponent::ImpactPuff(const FString& Surface, float Scale, co
 		const bool bMetal = L == TEXT("metal");
 		const bool bLeaf = L == TEXT("foliage");
 		const bool bMasonry = L == TEXT("stone") || L == TEXT("concrete") || L == TEXT("asphalt") || L == TEXT("plaster");
-		const EBook Book = bMetal ? EBook::PuffMetal : bLeaf ? EBook::PuffWood : bMasonry ? EBook::PuffBrick : EBook::PuffDirt;
+		const EBook Book = bMetal ? EBook::PuffMetal : bLeaf ? EBook::PuffWood : bMasonry ? EBook::PuffBrick
+			: L == TEXT("dust") ? EBook::PuffDust : EBook::PuffDirt;
 		const FLinearColor Tint = bLeaf ? FLinearColor(0.85f, 0.95f, 0.7f)
 			: L == TEXT("plaster")     ? FLinearColor(1.f, 0.95f, 0.9f)
 			: bMasonry                 ? FLinearColor(0.75f, 0.82f, 0.9f)
@@ -2342,7 +2380,7 @@ void UContentionVfxComponent::Render(float Now, float DeltaSeconds)
 		if (P.Kind == EKind::Flip)
 		{
 			const float In = P.FadeIn > 0.f ? FMath::Min(1.f, T / P.FadeIn) : 1.f;
-			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, T);
+			PushFlip(P.Book, P.Pos, P.Axis, Size, P.Colour, P.Alpha0 * In, P.bFastStart ? FastStartAge(T) : T);
 			continue;
 		}
 		const FVector Draw = P.Kind == EKind::Puff ? P.Pos + FVector(0, 0, Size * PuffLift) : P.Pos;

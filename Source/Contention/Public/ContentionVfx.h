@@ -294,6 +294,9 @@ CONTENTION_API FWreckLevels WreckLevels(float AgeS, float FireFromS, const FBrew
 CONTENTION_API float WreckEndS(float FireFromS, const FBrewUp& Look);
 // Where a looping clip of ClipS is at AgeS, 0..1, started Phase (0..1) of the way in: wrecks side by side do not flicker in step.
 CONTENTION_API float LoopAge(float AgeS, float ClipS, float Phase);
+// #904: a clip's age 0..1 played fast at first and slowly at the end, 1 - (1 - T)^2 with T clamped to 0..1: a blast's dust
+// bursts out, then hangs.
+CONTENTION_API float FastStartAge(float T);
 
 // --- #819: blasts with weight ---
 // The size class of an HE blast, from its weapon id and vfx.json weapon class: what extra pieces it draws on top of the 5.1
