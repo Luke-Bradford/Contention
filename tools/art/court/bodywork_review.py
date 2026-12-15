@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import NamedTemporaryFile
 
 from bodywork_rules import END, FPS, validate
 
@@ -48,10 +49,16 @@ def publish(root):
     target = root.parents[2]/'Art/bodywork.html'
     if not (target.parent/'index.html').is_file():
         raise ValueError('Build the art gallery first')
-    temp = target.with_suffix('.html.new')
-    with temp.open('xb') as stream:
-        stream.write(content)
-    temp.replace(target)
+    temp = None
+    try:
+        with NamedTemporaryFile(dir=target.parent, prefix='bodywork-', suffix='.new', delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(content)
+        temp.replace(target)
+        temp = None
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
     print(target, hashlib.sha256(content).hexdigest())
 
 

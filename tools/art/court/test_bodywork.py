@@ -64,7 +64,11 @@ class Bodywork(unittest.TestCase):
             (saved/'bodywork_review.json').write_text(json.dumps(records))
             (saved/'bodywork_review.html').write_bytes((bodywork_review.HERE/'bodywork_review.html').read_bytes())
             with patch.object(bodywork_review, 'HERE', saved), patch.object(bodywork_review, 'validate'):
+                stale = site/'bodywork.html.new'
+                stale.write_bytes(b'previous run')
                 bodywork_review.publish(root)
+                self.assertEqual(stale.read_bytes(), b'previous run')
+                self.assertEqual(list(site.glob('bodywork-*.new')), [])
                 out = site/'bodywork.html'
                 good = out.read_bytes()
                 self.assertNotIn(b'__MEDIA__', good)
