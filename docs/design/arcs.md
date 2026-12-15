@@ -89,9 +89,13 @@ For each listed, living, not-disarmed vehicle soldier V, in soldier index order,
 (targets, `combat.md` §5), right after V keeps or picks its target and before it would fire**:
 1. **Desired bearing `D`:** if V has a target this tick, `normalise(pos(target) − pos(V))`; else the guard: the
    hull heading if guard is `hull`, else `G`.
-2. **Slew:** `step = traverse_degs × π / 180 × 0.05` radians (one tick). If the angle from `Y` to `D` is no more
-   than `step`, `Y = D` (**snap**). Otherwise `Y` turns toward `D` by exactly `step`, the short way round (a tie at
-   exactly 180° turns clockwise, toward the right of `Y`).
+2. **Slew:** `step = traverse_degs × kRadiansPerDegree × 0.05` radians (one tick; computed once at load, the
+   schema's 360°/s cap keeps it at most 0.314 rad, inside the helper's 0.5 rad range). `Y = turnToward(Y, D, step)`,
+   the built helper the hulls and formation headings use (`simcore/src/vehicle.cpp`, `vehicles.md` §4.6): no angle
+   is computed and no libm call is made. It **snaps** (returns `D` exactly) when `dot(Y, D) ≥ cosSmall(step)`;
+   otherwise it rotates `Y` by `step` with `cosSmall`/`sinSmall`, toward the side the sign of `cross(Y, D)` gives
+   (a tie, `D` exactly behind, turns counter-clockwise: left). The angles in §4.3 explain the counts; the code never
+   measures them.
 3. **Fire gate:** V may fire this tick only if step 2 snapped (`Y == D`). If it did not, V keeps its target and
    does not fire; its cooldown counts down as usual (built step 3), so a gun that arrives with its cooldown at 0
    fires on the tick it snaps.
@@ -150,8 +154,11 @@ besides every built test (`combat.md` §2.3, `orders.md` §4.1), T is **inside t
 ```
 inside  ⇔  arc_deg ≥ 360  or  dot(heading, normalise(pos(T) − pos(member))) ≥ cos(arc_deg / 2)
 ```
-`heading` is the squad's (`formations.md` §4.1). `cos(arc_deg / 2)` is computed once at load, deterministically
-(for a half-angle above 90°, `−cos(180° − half)`). Exactly on the edge counts as inside. A kept target that leaves
+`heading` is the squad's (`formations.md` §4.1). `cos(arc_deg / 2)` is computed once at load with the built
+`cosDegreesSeries` (`simcore/src/data.cpp`: a Taylor series in `+` and `×` only, the same on every platform,
+accurate to 1e-6 on 0–90°); for a half-angle above 90° it is `−cosDegreesSeries(180° − half)`. Never `std::cos`
+(ADR-0003). The same applies to the mortar's `lay_half_deg` (§6). At run time the test is one dot product and a
+comparison. Exactly on the edge counts as inside. A kept target that leaves
 the arc is dropped and the member picks again in the same tick, like any failed keep test. A member with `pos(T) ==
 pos(member)` cannot occur (two soldiers are never in the same spot when one is an enemy in range) and needs no rule.
 
