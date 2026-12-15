@@ -221,15 +221,16 @@ ContentionTerrain::FChunk BuildTile(const simcore::GameplayGrid& Grid, const Con
 }
 
 TArray<int32> TrianglesWithHoles(const TArray<int32>& Triangles, int32 X0, int32 Y0, int32 CellsX, int32 CellsY,
-	TFunctionRef<bool(int32, int32)> IsActive)
+	TFunctionRef<bool(int32, int32)> IsActive, int32 Steps)
 {
+	Steps = FMath::Max(Steps, 1);
 	TArray<int32> Out;
 	Out.Reserve(Triangles.Num());
 	for (int32 J = 0; J < CellsY; ++J)
 	{
 		for (int32 I = 0; I < CellsX; ++I)
 		{
-			if (IsActive(TileOfCell(X0 + I), TileOfCell(Y0 + J)))
+			if (IsActive(TileOfCell(X0 + I / Steps), TileOfCell(Y0 + J / Steps)))
 			{
 				continue;
 			}
