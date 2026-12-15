@@ -49,4 +49,38 @@ Begin each pass from the original scene and call each applicable stage's
 apply function in order, with the same folder. Use vale_proof.render from
 #917 to render into before, landform, edges, ground, vegetation or buildings.
 The two optional 1920 by 1080 pairs use before-full and buildings-full.
-The comparison still needs the actual #915 Battle frames and PO review.
+The new art still needs to be captured in Battle for PO review.
+
+## Battle baseline
+
+The local page also includes the five original #915 captures and
+the five cumulative Blender passes at those settings. For each stage
+call `vale_baseline.render(folder/'matched'/stage)` in Blender. Pass
+`--battle PATH` alongside `--refs REFS` when building the page. PATH
+is the directory of the five PNGs from the Unreal lane. These cameras
+follow the original focus points, pitch, yaw and horizontal field of view.
+The two filenames containing 5m use the 12 m minimum of the camera bands.
+The study uses its own lighting and focus elevation. Its overview is
+framed against the low-sun game shot without reproducing that sky.
+The inputs are different renderers. Check the entrance opposite the
+shop at 40 m and the long runs of hedge and repeated roofs at 150 m.
+
+## Missing models from #915
+
+The first game run used fallback shapes on four cottage and nine barn
+plots. The two private Homes exports are shared with map 01. Run
+`python tools/art/court/vale_outer.py BUILD VALE OUTPUT` with the private
+Field/Build and Field/BrodekVale directories and a fresh destination.
+The script checks the two existing FBXs, their records and four mask
+hashes, checks the translated footprints, and adds the centred wall
+dimensions and material recipes to the importer records. The art
+checkout's prepared folder is Saved/Court/Organic/Homes.
+
+Use asset_import.import_mesh with the matching JSON and vertex colours.
+Bind each slot by name. The surfaces list for each slot gives the
+ambientCG set, repeat in metres already applied in UV0, linear RGB,
+roughness multiplier and metallic. Preserve the second UV set for the
+linear clamped Rain and Coat masks. Use Rain red for dirt, green for moss.
+Coat RGB controls lime wash, chipped plaster and exposed masonry.
+These use existing Court materials. The cottage and barn have no new
+damage stages. Check sockets and all 45 bindings in the next Battle log.

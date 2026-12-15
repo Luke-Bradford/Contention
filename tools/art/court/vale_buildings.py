@@ -13,7 +13,7 @@ def profile(name):
 
 
 def spanning_roof(has_tiles, materials):
-    return has_tiles or any(name.partition('.')[0] in ('Sheet', 'ProfileSheet') for name in materials)
+    return has_tiles or any(name.startswith(('Sheet', 'ProfileSheet')) for name in materials)
 
 
 def deflection(co, record):

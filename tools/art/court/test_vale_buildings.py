@@ -9,6 +9,7 @@ from zipfile import ZipFile
 import numpy as np
 
 from vale_buildings import fit, deflection, profile, spanning_roof
+from vale_outer import package
 from vale_review import STUDY, gallery, verify, verify_wear
 
 
@@ -43,6 +44,7 @@ class Buildings(unittest.TestCase):
     def test_continuous_backing(self):
         self.assertTrue(spanning_roof(False, ['Brick.002', 'Sheet.001']))
         self.assertTrue(spanning_roof(False, ['ProfileSheet.003']))
+        self.assertTrue(spanning_roof(False, ['SheetMetal']))
         self.assertTrue(spanning_roof(True, ['ClayTile']))
         self.assertFalse(spanning_roof(False, ['RubbleStone', 'RoofSlate']))
 
@@ -59,7 +61,8 @@ class Buildings(unittest.TestCase):
 class Comparison(unittest.TestCase):
     def test_study(self):
         self.assertEqual(set(STUDY), {'survey', 'map_sha256_crlf', 'map_sha256_lf', 'grade_rg32f_sha256',
-                                      'records_sha256', 'cameras', 'steps'})
+                                      'records_sha256', 'cameras', 'battle', 'steps'})
+        self.assertEqual(len(STUDY['battle']), 5)
         self.assertEqual(len(STUDY['cameras']), 4)
         self.assertEqual(len(STUDY['steps']), 5)
         with TemporaryDirectory() as tmp:
@@ -80,6 +83,57 @@ class Comparison(unittest.TestCase):
             page = (root/'index.html').read_text(encoding='utf-8')
             self.assertIn(photo.as_uri(), page)
             self.assertNotIn('STUDY_DATA', page)
+
+            with self.assertRaises(FileNotFoundError):
+                gallery(root, root, root)
+            for name in STUDY['battle']:
+                (root/(name+'.png')).touch()
+                for step in STUDY['steps']:
+                    out = root/'matched'/step
+                    out.mkdir(parents=True, exist_ok=True)
+                    (out/(name+'.png')).touch()
+            gallery(root, root, root)
+            self.assertIn((root/'vale_01_village_40.png').as_uri(),
+                          (root/'index.html').read_text(encoding='utf-8'))
+
+    def test_fallback_models(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'maps/brodek_vale').mkdir(parents=True)
+
+            def write(name, value):
+                data = value if isinstance(value, bytes) else json.dumps(value).encode()
+                (root/name).write_bytes(data)
+                return sha256(data).hexdigest()
+
+            models, homes, weather, features = {}, {}, {}, []
+            for key, n in [('village_cottage', 4), ('village_barn', 9)]:
+                name = 'SM_'+key
+                wall = [[1, 2], [1, 6], [7, 6], [7, 2]]
+                rec = dict(name=name, size=[8, 5, 7], slots=['Stone'], building_id=key,
+                           centroid_map_m=[4, 4], polygon_map_m=wall, pivot_m=[0, 0, 0], plan={})
+                homes[name] = dict(record=write(name+'.json', rec), fbx=write(name+'.fbx', b'mesh'),
+                                   readback=[{}, {}])
+                masks = [key+'_'+layer+'.png' for layer in ('Rain', 'Coat')]
+                weather[key] = dict(plan={}, masks={f: write(f, b'mask') for f in masks})
+                for i in range(n):
+                    plot = key+str(i)
+                    models[plot] = dict(source=key, offset=[10*i, 0])
+                    features.append(dict(id=plot, type='building', polygon=[[x+10*i, y] for x, y in wall]))
+            write('homes.json', homes)
+            write('small_weather.json', weather)
+            write('maps/brodek_vale/map.json', dict(id='brodek_vale', features=features))
+            write('layout.json', dict(models=models))
+            package(root, root, root/'ready')
+            self.assertEqual(json.loads((root/'ready/SM_village_barn.json').read_bytes())['footprint_m'], [6, 4])
+            models['village_barn1']['offset'][0] += 1
+            write('layout.json', dict(models=models))
+            with self.assertRaisesRegex(ValueError, 'footprint'):
+                package(root, root, root/'bad')
+            write('SM_village_cottage.fbx', b'changed')
+            with self.assertRaisesRegex(ValueError, 'Stale'):
+                package(root, root, root/'bad')
+            self.assertFalse((root/'bad').exists())
 
     def test_pinned_artifacts(self):
         with TemporaryDirectory() as tmp:

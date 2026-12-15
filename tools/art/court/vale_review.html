@@ -22,12 +22,12 @@ p{color:#c7ccb9}footer{font-size:13px;color:#b4b39e;margin-top:10px}
 <main data-study="STUDY_DATA">
 <figure><figcaption id="label"></figcaption><a id="current"><img alt="Selected art pass"></a></figure>
 <figure><figcaption>Village photograph</figcaption><a id="photo"><img alt="Real village reference"></a><footer><a id="credit"></a> · <a id="license"></a></footer></figure>
-<figure><figcaption>Original staging scene</figcaption><a id="start"><img alt="Original Blender render"></a></figure>
-<article><small>Visual check</small><h2></h2><p id="note"></p><p id="focus"></p><footer>Camera height and framing follow the game settings. The photos show similar places from different angles. Live Battle comparison is pending.</footer></article>
+<figure><figcaption id="original">Original staging scene</figcaption><a id="start"><img alt="Original frame"></a></figure>
+<article><small>Visual check</small><h2></h2><p id="note"></p><p id="focus"></p><footer id="context"></footer></article>
 </main>
 <script>
 const $=q=>document.querySelector(q)
-const {shots,steps,refs,full}=JSON.parse($('main').dataset.study)
+const {shots,steps,refs,full,baselines}=JSON.parse($('main').dataset.study)
 const choices=Object.entries(shots)
 let stage='buildings'
 for(const [key,[name]] of choices) $('select').add(new Option(name,key))
@@ -45,14 +45,19 @@ function render(){
  const key=$('select').value
  const [name,,focus]=shots[key], photo=refs[$('select').selectedIndex]
  const suffix=full.includes(key)&&stage==='buildings'?'-full':''
- link('#start','before'+suffix+'/'+key+'.png')
- link('#current',stage+suffix+'/'+key+'.png')
+ const battle=baselines[key]
+ link('#start',battle||'before'+suffix+'/'+key+'.png')
+ link('#current',(battle?'matched/':'')+stage+suffix+'/'+key+'.png')
+ $('#original').textContent=battle?'Battle · #915 baseline · 32 modelled plots of 45':'Original staging scene'
+ $('#context').textContent=battle?
+   'Blender follows the Battle focus, pitch and field of view. Lighting, foliage and ground traces differ. The new art still needs a Battle capture.':
+   'These extra angles use game camera bands. The photos show similar places from different angles. Final Battle comparison is pending.'
  link('#photo',photo.src)
  $('#credit').textContent=photo.author
  $('#credit').href=photo.source
  $('#license').textContent=photo.license
  $('#license').href=photo.license_url
- $('#label').textContent=name+' · '+stage
+ $('#label').textContent='Blender · '+stage+' · '+name.replace(' · Battle low sun','')
  $('h2').textContent=name
  $('#note').textContent=steps[stage]
  $('#focus').textContent=focus

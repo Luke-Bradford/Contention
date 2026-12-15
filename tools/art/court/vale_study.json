@@ -14,6 +14,13 @@
     "cut-40": ["Mill Lane · 40 m", "context04", "Road cut, hedge gaps, ditch lip and soft field edges."],
     "basin-150": ["Water meadow · 150 m", "context01", "Slope into wet ground, branching tree groups and the open intervals between them."]
   },
+  "battle": {
+    "vale_05_lowsun_150": ["Village · 150 m · Battle low sun", "village-1", "Follow the hedge runs and vehicle turns. The church wall remains geometric and the roofs repeat. Blender uses the study sky."],
+    "vale_01_village_40": ["Shop and bend · 40 m", "town-1", "Compare the dark wedge and grass through the lane entrance in Battle with the gravel fan. The parking area in the study still needs wear."],
+    "vale_04_churchyard_40": ["Churchyard · 40 m", "context04", "Compare the pale band around the path and the dark roof courses. Watch for a gap at the church step."],
+    "vale_02_street_5m": ["Street · 12 m", "town-1", "The 5 m command clamps to the 12 m minimum. Compare tree crowns, overhead lines and the roofs on either side of the street."],
+    "vale_03_churchyard_5m": ["Churchyard approach · 12 m", "context01", "The 5 m command clamps to 12 m. Check how the trees interrupt the horizon beyond the church wall."]
+  },
   "steps": {
     "landform": "The lane now lies below two banks. The straight material boundary still outlines the meadow.",
     "edges": "The crossing fence and painted stripes are gone. The new boundary wash is smooth and lacks fine surface detail.",

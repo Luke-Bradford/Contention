@@ -57,21 +57,28 @@ def verify(folder, plan):
                     raise ValueError(channel)
 
 
-def gallery(folder, refs):
+def gallery(folder, refs, battle=None):
     credits = json.loads((refs/'credits.json').read_text(encoding='utf-8'))
     photos = {r['id']: r for r in credits}
     labels = []
-    for key, (_, photo, _) in STUDY['cameras'].items():
+    baselines = {}
+    if battle is not None:
+        for key in STUDY['battle']:
+            baselines[key] = (battle/(key+'.png')).resolve(strict=True).as_uri()
+    shots = (STUDY['battle'] if battle is not None else {}) | STUDY['cameras']
+    for key, (_, photo, _) in shots.items():
         row = photos[photo]
         path = (refs/row['photo']).resolve(strict=True)
         labels.append(dict(src=path.as_uri(), author=row['author'], license=row['license'],
                            source=row['source'], license_url=row['license_url']))
-        for stage in ['before', *STUDY['steps']]:
-            if not (folder/stage/(key+'.png')).is_file():
-                raise FileNotFoundError(f'{stage}/{key}.png')
+        for stage in STUDY['steps'] if key in baselines else ['before', *STUDY['steps']]:
+            base = folder/'matched' if key in baselines else folder
+            frame = base/stage/(key+'.png')
+            if not frame.is_file():
+                raise FileNotFoundError(frame)
     full = [k for k in STUDY['cameras'] if all(
         (folder/(s+'-full')/(k+'.png')).is_file() for s in ('before', 'buildings'))]
-    data = json.dumps(dict(shots=STUDY['cameras'], steps=STUDY['steps'], refs=labels, full=full))
+    data = json.dumps(dict(shots=shots, steps=STUDY['steps'], refs=labels, full=full, baselines=baselines))
     template = (HERE/'vale_review.html').read_text(encoding='utf-8')
     html = template.replace('STUDY_DATA', escape(data, quote=True))
     (folder/'index.html').write_text(html, encoding='utf-8')
@@ -82,10 +89,13 @@ if __name__ == '__main__':
     for key in ('folder', 'map'):
         parser.add_argument(key, type=Path)
     parser.add_argument('--refs', type=Path, help='Also verify and display the full five-step handoff')
+    parser.add_argument('--battle', type=Path, help='Include the five original #915 captures')
     args = parser.parse_args()
+    if args.battle and not args.refs:
+        parser.error('--battle requires --refs')
     if args.refs:
         verify(args.folder, args.map)
-        gallery(args.folder, args.refs)
+        gallery(args.folder, args.refs, args.battle)
         print('Verified the Vale release and built the local comparison')
     else:
         verify_wear(args.folder, args.map)
