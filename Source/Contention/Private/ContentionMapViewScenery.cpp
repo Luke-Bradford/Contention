@@ -319,8 +319,13 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 			Ism->RegisterComponent();
 		}
 		const int32 Size = bLarge ? 1 : 0;
-		// The large crater replaces the small one of the cell: the small instance goes out of sight, also when a large
-		// crater nearby stands for this one.
+		// One crater per shell: a crater nearby stands for this cell's (presentation only, the sim's cell keeps its state). Claimed
+		// first, so a cell whose large crater merges into a neighbour keeps its own small one.
+		if (!CraterSpacing.Claim(FVector2f(static_cast<float>(Mid.x), static_cast<float>(Mid.y)), bLarge))
+		{
+			break;
+		}
+		// The large crater replaces the small one of the cell (drawn just below): the small instance goes out of sight.
 		if (bLarge)
 		{
 			if (const int32* Small = CraterSmallIndex.Find(Cell))
@@ -332,10 +337,6 @@ bool AContentionMapView::ApplyCellState(FIntPoint Cell, simcore::DestructionClas
 				CraterSmallIndex.Remove(Cell);
 				--CratersDrawn; // the replaced small crater no longer counts against the cap
 			}
-		}
-		if (!CraterSpacing.Claim(FVector2f(static_cast<float>(Mid.x), static_cast<float>(Mid.y)), bLarge))
-		{
-			break; // drawn: a crater nearby stands for this cell's (presentation only, the sim's cell keeps its state)
 		}
 		const FBoxSphereBounds B = Mesh->GetBounds();
 		const float Diameter = FMath::Max(static_cast<float>(B.BoxExtent.X + B.BoxExtent.Y), 1.f); // XY extent: sum of half sizes

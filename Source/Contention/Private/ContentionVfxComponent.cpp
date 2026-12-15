@@ -44,6 +44,8 @@ const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
 const TCHAR* const ShellImpactPath = TEXT("/Game/Fx/NS_FxShellImpact.NS_FxShellImpact"); // #904, build_vfx.py
 // The dirt column (vfx.json column_m) the shell impact is built at: build_vfx.py sizes it for the 81 mm mortar (column_m 8).
 constexpr float NiagaraBuiltColumnM = 8.f;
+// Queued Niagara impacts at most (one per shell until its impact time): far above any barrage the sim can fire.
+constexpr int32 MaxPendingFx = 512;
 
 // Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). The
 // additive sprites' material divides by the eye adaptation (setup_vfx.py), so these are screen brightness: 1 is about
@@ -786,7 +788,12 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		FLinearColor Subsoil = Ground.Colour * SubsoilShade;
 		Subsoil.A = 1.f; // FLinearColor * float scales alpha too
 		// The system is built at the 81 mm mortar's size (build_vfx.py); every weapon scales it by its own column (vfx.json column_m).
-		PendingFx.Add({Time, At, Subsoil, ColumnCm / (NiagaraBuiltColumnM * CmPerMetre)});
+		// Drained by Render; bounded so a stopped Render (Contention.Vfx 0) cannot grow it without limit. A dropped entry is an
+		// effect not shown, nothing more.
+		if (PendingFx.Num() < MaxPendingFx)
+		{
+			PendingFx.Add({Time, At, Subsoil, ColumnCm / (NiagaraBuiltColumnM * CmPerMetre)});
+		}
 		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed});
 		if (B.Shake > 0.f)
 		{
