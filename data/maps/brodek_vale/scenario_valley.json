@@ -1,0 +1,278 @@
+{
+ "version": 1,
+ "id": "valley",
+ "map": "brodek_vale",
+ "doc": "Two-sided practice. No control zones, tickets, automatic victory or scripted orders.",
+ "sides": [
+  {
+   "player": 0,
+   "faction": "adc",
+   "start_zone": [
+    [
+     0,
+     0
+    ],
+    [
+     1023,
+     0
+    ],
+    [
+     1023,
+     120
+    ],
+    [
+     0,
+     120
+    ]
+   ]
+  },
+  {
+   "player": 1,
+   "faction": "edp",
+   "start_zone": [
+    [
+     0,
+     904
+    ],
+    [
+     1023,
+     904
+    ],
+    [
+     1023,
+     1023
+    ],
+    [
+     0,
+     1023
+    ]
+   ]
+  }
+ ],
+ "forces": [
+  {
+   "player": 0,
+   "unit": "adc_rifle_squad",
+   "at": [
+    296,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_rifle_squad",
+   "at": [
+    335,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_rifle_squad",
+   "at": [
+    374,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_rifle_squad",
+   "at": [
+    413,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_combat_engineers",
+   "at": [
+    452,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_recon_team",
+   "at": [
+    491,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_mg_team",
+   "at": [
+    530,
+    47
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_at_team",
+   "at": [
+    310,
+    85
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_guided_mortar",
+   "at": [
+    349,
+    85
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_ltv",
+   "at": [
+    388,
+    85
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_apc",
+   "at": [
+    427,
+    85
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_ifv",
+   "at": [
+    466,
+    85
+   ]
+  },
+  {
+   "player": 0,
+   "unit": "adc_mbt",
+   "at": [
+    505,
+    85
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_mg_team",
+   "at": [
+    304,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_rifle_squad",
+   "at": [
+    343,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_rifle_squad",
+   "at": [
+    382,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_rifle_squad",
+   "at": [
+    421,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_engineers",
+   "at": [
+    460,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_recon_team",
+   "at": [
+    499,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_mg_team",
+   "at": [
+    538,
+    976
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_mg_team",
+   "at": [
+    318,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_at_team",
+   "at": [
+    357,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_at_team",
+   "at": [
+    396,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_mortar_team",
+   "at": [
+    435,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_ltv",
+   "at": [
+    474,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_apc",
+   "at": [
+    513,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_ifv",
+   "at": [
+    552,
+    938
+   ]
+  },
+  {
+   "player": 1,
+   "unit": "edp_mbt",
+   "at": [
+    318,
+    918
+   ]
+  }
+ ]
+}
