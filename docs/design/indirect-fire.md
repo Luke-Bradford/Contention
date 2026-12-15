@@ -102,7 +102,9 @@ halt, so it restarts set-up (§3.2). Turning a mortar squad costs one set-up, no
   `Face`; `Stop` or `FireMission` given to a moving squad; `MoveFailed`; rallying), or its spawn tick.
   Only a real transition counts: `Stop` or a new `FireMission` to a squad already halted does **not**
   restart it, so shifting fire needs no new set-up (only the adjust wait of §3.3). Taking-cover steps
-  (`formations.md` §11) do not reset it. (#186)
+  (`formations.md` §11) do not reset it. (#186) **Designed change (#912, `arcs.md` §6, not built):** a
+  `FireMission` whose bearing lies outside the mortar's laid sector (`arcs.mortars` → `lay_half_deg`) re-lays
+  the tube and does restart it.
 - The tube does not launch while the squad is `moving` (a `Face` re-slot included).
 - The tube may launch when: the mission is active, `tick ≥ setUpTick + round(setup_s × 20)`, the tube's
   cooldown is 0 (built cooldown, step 3), and the **adjust wait** (§3.3) does not hold it.

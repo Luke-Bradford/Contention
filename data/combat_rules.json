@@ -277,6 +277,31 @@
     "casualty": {"wounded_share": 0.75, "crawl_mps": 0.3, "crawl_radius_cells": 3, "drag_quiet_s": 5.0,
                  "drag_reach_m": 25.0, "drag_radius_cells": 8, "drag_mps": 1.0, "min_fighters": 2}
   },
+  "arcs": {
+    "doc": "docs/design/arcs.md (#912): vehicle gun traverse, crew-weapon arcs, set-up and packing up, mortar lay. Read by the sim from #928 (S-ARC-1); inert until then. Units not listed behave as before (all round, no set-up).",
+    "turrets": {
+      "adc_ltv": {"traverse_degs": 60},
+      "edp_ltv": {"traverse_degs": 60},
+      "adc_apc": {"traverse_degs": 60},
+      "edp_apc": {"traverse_degs": 60},
+      "adc_ifv": {"traverse_degs": 60},
+      "edp_ifv": {"traverse_degs": 36},
+      "adc_mbt": {"traverse_degs": 40},
+      "edp_mbt": {"traverse_degs": 30}
+    },
+    "teams": {
+      "adc_mg_team": {"weapons": ["gpmg_762"], "arc_deg": 90, "setup_s": 3, "teardown_s": 2},
+      "edp_mg_team": {"weapons": ["gpmg_762"], "arc_deg": 90, "setup_s": 3, "teardown_s": 2},
+      "edp_at_team": {"weapons": ["atgm_command"], "arc_deg": 90, "setup_s": 15, "teardown_s": 5},
+      "adc_at_team": {"weapons": ["atgm_light"], "arc_deg": 360, "setup_s": 8, "teardown_s": 0}
+    },
+    "mortars": {
+      "mortar_81": {"lay_half_deg": 15},
+      "mortar_120": {"lay_half_deg": 15},
+      "mortar_120_guided": {"lay_half_deg": 15}
+    },
+    "ai_reface_s": 10
+  },
   "destruction": {
     "doc": "Destruction (#610, PO direction 2026-12-10): every weapon against every scenery class. Rules, worked examples and tests: docs/design/destruction.md. Built: props (#612), cells (#613), buildings (#614) and lone trees (#617: the matrix column `tree`, classes.tree; its snapped and felled rows are the trunk, the one row that stops wheels on a passable cell). matrix = points per struck round (direct fire) or per impact (HE); splash_cells = how far round cell(I) an impact also gives half points.",
     "max_points": 10000,

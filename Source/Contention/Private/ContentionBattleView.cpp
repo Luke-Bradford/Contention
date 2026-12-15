@@ -64,6 +64,8 @@ const FLinearColor SideColour[2] = {FLinearColor::FromSRGBColor(FColor(0x3B, 0x6
 
 using ContentionCoords::CmPerMetre;
 constexpr float TurnDegPerSec = 360.f;
+// How fast a halted man steps out of a hedge or wall cell to the side of it (#908), sim metres per second.
+constexpr float CoverStepMps = 2.f;
 // The speed look-dev poses play their clips at: ContentionUnitArt::RunMps before #824 raised it to 3.0, kept so the look-dev
 // crowd and pose shots play as before.
 constexpr float LookDevSpeedMps = 1.9f;
@@ -1423,6 +1425,63 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 		V.GroundZ = GroundAt(Drawn);
 		V.LastTraced = Drawn;
 	}
+	// Cover (#908): a halted man in a hedge, wall or fence cell is drawn against it, not in it; one moving through such a
+	// cell is crossing it (bent low; over a wall he is lifted). The sim's cell and path are untouched (rule 3).
+	bool bCrossing = false;
+	float CrossLiftTarget = 0.f;
+	FVector2f CoverShiftTarget = FVector2f::ZeroVector;
+	if (const simcore::GameplayGrid* Grid = Subsystem->GetGrid(); Grid && Alive && V.Body && !V.bInWindow && !Aboard &&
+		V.CrewWeight <= 0.f && !V.bCrewWanted)
+	{
+		const auto FeatureAt = [Grid](int32 X, int32 Y) {
+			return X >= 0 && Y >= 0 && X < static_cast<int32>(Grid->width()) && Y < static_cast<int32>(Grid->height())
+					   ? Grid->featureAt(static_cast<uint32>(X), static_cast<uint32>(Y))
+					   : simcore::Feature::None;
+		};
+		const auto Solid = [&FeatureAt](int32 X, int32 Y) { return ContentionUnitArt::IsSolidFeature(FeatureAt(X, Y)); };
+		constexpr float CellM = static_cast<float>(simcore::kCellSizeM);
+		const int32 Cx = FMath::FloorToInt(Cur.x / CellM);
+		const int32 Cy = FMath::FloorToInt(Cur.y / CellM);
+		if (Solid(Cx, Cy))
+		{
+			if (DrawnSpeed > ContentionUnitArt::MovingMps)
+			{
+				bCrossing = FeatureAt(Cx, Cy) != simcore::Feature::Building;
+				if (FeatureAt(Cx, Cy) == simcore::Feature::Wall)
+				{
+					// Highest at the middle of the cell, level at its edges.
+					const float Fx = Drawn.X / CellM - Cx;
+					const float Fy = Drawn.Y / CellM - Cy;
+					const float Mid = FMath::Min(FMath::Min(Fx, 1.f - Fx), FMath::Min(Fy, 1.f - Fy)) * 2.f;
+					CrossLiftTarget = ContentionUnitArt::WallCrossLiftCm * FMath::Clamp(Mid, 0.f, 1.f);
+				}
+			}
+			else
+			{
+				TOptional<FVector2f> Q;
+				if (const std::optional<simcore::Vec2> Threat = Sim->squadCoverThreat(Sim->soldierSquad(S)))
+				{
+					Q = FVector2f(Threat->x, Threat->y);
+				}
+				CoverShiftTarget = ContentionUnitArt::OutOfSolidCell(FVector2f(Cur.x, Cur.y), Q, Solid) - FVector2f(Cur.x, Cur.y);
+			}
+		}
+	}
+	{
+		const FVector2f ToGo = CoverShiftTarget - V.CoverShift;
+		const float MaxStep = CoverStepMps * DeltaSeconds;
+		V.CoverShift = ToGo.Size() <= MaxStep ? CoverShiftTarget : V.CoverShift + ToGo.GetSafeNormal() * MaxStep;
+	}
+	V.CrossLiftCm = FMath::FInterpTo(V.CrossLiftCm, CrossLiftTarget, DeltaSeconds, 10.f);
+	if (!V.CoverShift.IsZero())
+	{
+		Drawn += V.CoverShift;
+		if (FVector2f::DistSquared(Drawn, V.LastTraced) > 0.25f)
+		{
+			V.GroundZ = GroundAt(Drawn);
+			V.LastTraced = Drawn;
+		}
+	}
 	if (bWounded)
 	{
 		if (bHauled)
@@ -1443,7 +1502,7 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 		}
 	}
-	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm);
+	const FVector Location = ContentionCoords::ToWorld(Drawn, V.GroundZ + V.LiftCm + V.CrossLiftCm);
 	V.MoveVelocity = V.bPlaced && DeltaSeconds > 0.f ? (Location - V.Location) / DeltaSeconds : FVector::ZeroVector;
 	V.Location = Location;
 	V.bPlaced = true;
@@ -1541,6 +1600,8 @@ void AContentionBattleView::UpdateSoldier(int32 I, float Now, float DeltaSeconds
 			}
 			In.bFiring = Now < V.FireUntil;
 			In.bHit = Now < V.HitUntil;
+			In.bCrossing = bCrossing;
+			In.CoverRank = Alive && !V.bInWindow ? Sim->soldierCoverRank(S) : 0;
 			const ESoldierAnim Was = V.Anim;
 			PlaySoldierAnim(V, ContentionUnitArt::ChooseSoldierAnim(In), DrawnSpeed);
 			if (V.bHitAgain && V.Anim == Was && !ContentionUnitArt::SoldierAnimLoops(V.Anim))
