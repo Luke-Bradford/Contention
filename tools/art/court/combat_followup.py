@@ -190,7 +190,7 @@ def export(folder):
                 sheets[suffix][y*N:(y+1)*N, x*N:(x+1)*N] = tile
         for suffix, sheet in sheets.items():
             path = textures/(name+suffix+'.png')
-            hashes[path.name] = publish(path, lambda temp: png(temp, sheet))
+            hashes[path.name] = publish(path, lambda temp, pixels=sheet: png(temp, pixels))
         records.append(dict(name=name, duration_s=seconds, loop=name in LOOPS, frames=64,
                             grid=[8, 8], tile_px=N, pivot_uv=[.5, 246/N], alpha='straight',
                             order='row-major top left', colour='linear emissive' if emissive(name) else 'sRGB',
