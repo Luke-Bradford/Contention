@@ -13,6 +13,7 @@
 #include "ContentionFactions.h"
 #include "ContentionGroundMask.h"
 #include "ContentionMapMesh.h"
+#include "ContentionRelief.h"
 #include "ContentionProps.h"
 #include "ContentionSimSubsystem.h"
 #include "ContentionStreetTrees.h"
@@ -176,9 +177,91 @@ void AContentionMapView::BuildGround()
 		Grid.height(), Mesh.Quads, Triangles);
 }
 
+namespace
+{
+// What the sim cannot see (#933, golden rule 3): where the drawn ground differs from the heights the sim uses by more than a
+// man's height. Logged as 32 m blocks with the vertex count over the limit and the worst difference, so the lead can file
+// a sim terrain issue. Cosmetic undulation (at most 0.5 m) is not counted: the limit is on top of it.
+void ReportReliefAgainstSim(const simcore::GameplayGrid& Grid, const ContentionTerrain::FSurfaceHeights& Surface)
+{
+	if (!Surface.Fits(Grid))
+	{
+		return; // not built for this grid: nothing to index
+	}
+	constexpr float LimitM = 1.2f;
+	constexpr int32 BlockM = 32;
+	const float Step = Surface.StepM();
+	const int32 FW = static_cast<int32>(Grid.width() * Surface.Steps);
+	const int32 FH = static_cast<int32>(Grid.height() * Surface.Steps);
+	const int32 BlocksX = (static_cast<int32>(Grid.width()) * 2 + BlockM - 1) / BlockM;
+	const int32 BlocksY = (static_cast<int32>(Grid.height()) * 2 + BlockM - 1) / BlockM;
+	TArray<int32> Over;
+	TArray<float> Worst;
+	Over.Init(0, BlocksX * BlocksY);
+	Worst.Init(0.f, BlocksX * BlocksY);
+	int32 Total = 0;
+	for (int32 J = 0; J <= FH; ++J)
+	{
+		for (int32 I = 0; I <= FW; ++I)
+		{
+			const float X = I * Step;
+			const float Y = J * Step;
+			const float Diff = Surface.Corners[J * (FW + 1) + I] - ContentionMapMesh::GroundHeightM(Grid, X, Y);
+			if (FMath::Abs(Diff) > LimitM)
+			{
+				const int32 B = FMath::Min(static_cast<int32>(Y / BlockM), BlocksY - 1) * BlocksX
+					+ FMath::Min(static_cast<int32>(X / BlockM), BlocksX - 1);
+				++Over[B];
+				++Total;
+				if (FMath::Abs(Diff) > FMath::Abs(Worst[B]))
+				{
+					Worst[B] = Diff;
+				}
+			}
+		}
+	}
+	UE_LOG(LogContention, Display, TEXT("Map view: relief vs sim heights: %d of %d vertices differ by more than %.1f m"), Total,
+		(FW + 1) * (FH + 1), LimitM);
+	for (int32 B = 0; B < Over.Num(); ++B)
+	{
+		if (Over[B] > 0)
+		{
+			UE_LOG(LogContention, Display, TEXT("ReliefBlock x=%d..%d y=%d..%d over=%d worst=%+.2f m"), (B % BlocksX) * BlockM,
+				(B % BlocksX + 1) * BlockM, (B / BlocksX) * BlockM, (B / BlocksX + 1) * BlockM, Over[B], Worst[B]);
+		}
+	}
+}
+} // namespace
+
 void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 {
-	Surface = ContentionTerrain::FSurfaceHeights::Build(Grid);
+	// Brodek Vale's drawn landform (#933): the art's grade laid over the sim's heights, the mesh subdivided to carry it.
+	ContentionRelief::FRelief Relief;
+	uint32 SurfaceSteps = 1;
+	if (const UContentionSimSubsystem* ReliefSim = GetWorld()->GetSubsystem<UContentionSimSubsystem>();
+		ReliefSim && ReliefSim->GetMap() && ReliefSim->GetMap()->id == TCHAR_TO_UTF8(ContentionBuildingModel::ValeMapId)
+		&& !FParse::Param(FCommandLine::Get(), TEXT("ContentionNoRelief"))) // the old flat-sim ground, for the A/B
+	{
+		FString Error;
+		const double ReliefStart = FPlatformTime::Seconds();
+		if (ContentionRelief::LoadStaged(Relief, Error))
+		{
+			int32 Asked = 2; // 1 m between vertices
+			FParse::Value(FCommandLine::Get(), TEXT("-ContentionTerrainSteps="), Asked);
+			SurfaceSteps = static_cast<uint32>(FMath::Clamp(Asked, 1, 8));
+			UE_LOG(LogContention, Display, TEXT("Map view: Vale relief %dx%d samples of %.2f m loaded in %.0f ms, ground drawn every %.2f m"),
+				Relief.Side, Relief.Side, Relief.SpacingM, (FPlatformTime::Seconds() - ReliefStart) * 1000.0, 2.0 / SurfaceSteps);
+		}
+		else
+		{
+			UE_LOG(LogContention, Warning, TEXT("Map view: Vale relief not applied: %s"), *Error);
+		}
+	}
+	Surface = ContentionTerrain::FSurfaceHeights::Build(Grid, Relief.IsValid() ? &Relief : nullptr, SurfaceSteps);
+	if (Relief.IsValid())
+	{
+		ReportReliefAgainstSim(Grid, Surface);
+	}
 	// Gardens, paving, verges, shoulders and field kinds from the dressing plan (#293); unpainted without one.
 	Paint = bDressed ? ContentionDressing::PaintGround(Plan, Layout, Grid) : ContentionTerrain::FPaint();
 	const ContentionTerrain::FPaint* PaintPtr = bDressed ? &Paint : nullptr;
@@ -243,7 +326,7 @@ void AContentionMapView::BuildTerrain(const simcore::GameplayGrid& Grid)
 				Mask.Size, Mask.TexelM, (FPlatformTime::Seconds() - MaskStart) * 1000.0);
 		}
 	}
-	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid, 64, PaintPtr);
+	TArray<ContentionTerrain::FChunk> Chunks = ContentionTerrain::BuildChunks(Grid, 64, PaintPtr, &Surface);
 	GroundChunks = Chunks; // kept: a chunk's triangles under a fine damage tile are cut out of it (SetGroundHole)
 	GroundChunksX = static_cast<int32>((Grid.width() + 63) / 64);
 	GroundHoles.Reset();
@@ -1662,11 +1745,12 @@ void AContentionMapView::SetGroundHole(int32 TileX, int32 TileY, bool bActive)
 	const ContentionTerrain::FChunk& C = GroundChunks[Chunk];
 	const int32 X0 = (Chunk % GroundChunksX) * 64;
 	const int32 Y0 = (Chunk / GroundChunksX) * 64;
-	const int32 CellsX = FMath::Min<int32>(64, static_cast<int32>(GroundField.Width()) - X0);
-	const int32 CellsY = FMath::Min<int32>(64, static_cast<int32>(GroundField.Height()) - Y0);
+	const int32 Steps = static_cast<int32>(Surface.Steps);
+	const int32 CellsX = FMath::Min<int32>(64, static_cast<int32>(GroundField.Width()) - X0) * Steps;
+	const int32 CellsY = FMath::Min<int32>(64, static_cast<int32>(GroundField.Height()) - Y0) * Steps;
 	const int32 TilesX = GroundField.TilesX();
 	const TArray<int32> Triangles = ContentionGroundDamage::TrianglesWithHoles(C.Triangles, X0, Y0, CellsX, CellsY,
-		[&](int32 TX, int32 TY) { return Holes.Contains(TY * TilesX + TX); });
+		[&](int32 TX, int32 TY) { return Holes.Contains(TY * TilesX + TX); }, Steps);
 	Mesh->CreateMeshSection_LinearColor(1, C.Vertices, Triangles, C.Normals, C.Uv0, C.Uv1, C.Uv2, C.Uv3, C.Colours, {}, /*bCreateCollision=*/false);
 	Mesh->SetMaterial(1, TerrainDrawMaterial);
 	Mesh->SetMeshSectionVisible(0, false);

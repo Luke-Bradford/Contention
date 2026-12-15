@@ -2,6 +2,7 @@
 
 #include "ContentionCoords.h"
 #include "ContentionMapMesh.h"
+#include "ContentionRelief.h"
 
 namespace ContentionTerrain
 {
@@ -141,14 +142,14 @@ namespace
 {
 // Height on the drawn triangles of a Width x Height cell grid, given each corner's height. Points off the grid clamp.
 template <typename FCorner>
-float OnTriangles(uint32 Width, uint32 Height, float XMetres, float YMetres, FCorner&& Corner)
+float OnTriangles(uint32 Width, uint32 Height, float XMetres, float YMetres, FCorner&& Corner, float SpacingM = CellM)
 {
 	if (Width == 0 || Height == 0)
 	{
 		return 0.f;
 	}
-	const float FX = FMath::Clamp(XMetres / CellM, 0.f, static_cast<float>(Width));
-	const float FY = FMath::Clamp(YMetres / CellM, 0.f, static_cast<float>(Height));
+	const float FX = FMath::Clamp(XMetres / SpacingM, 0.f, static_cast<float>(Width));
+	const float FY = FMath::Clamp(YMetres / SpacingM, 0.f, static_cast<float>(Height));
 	const uint32 I = FMath::Min(static_cast<uint32>(FX), Width - 1);
 	const uint32 J = FMath::Min(static_cast<uint32>(FY), Height - 1);
 	const float U = FX - I;
@@ -171,37 +172,94 @@ float SurfaceHeightM(const simcore::GameplayGrid& Grid, float XMetres, float YMe
 		[&](uint32 I, uint32 J) { return CornerSurfaceM(Grid, I, J); });
 }
 
-FSurfaceHeights FSurfaceHeights::Build(const simcore::GameplayGrid& Grid)
+FSurfaceHeights FSurfaceHeights::Build(const simcore::GameplayGrid& Grid, const ContentionRelief::FRelief* Relief, uint32 Steps)
 {
 	FSurfaceHeights Out;
 	Out.Width = Grid.width();
 	Out.Height = Grid.height();
-	Out.Corners.Reserve((Out.Width + 1) * (Out.Height + 1));
-	for (uint32 J = 0; J <= Out.Height && Out.Width > 0; ++J)
+	Out.Steps = FMath::Clamp<uint32>(Steps, 1u, 8u);
+	if (Out.Width == 0)
+	{
+		return Out;
+	}
+	const uint32 CW = Out.Width + 1;
+	TArray<float> Coarse; // the sim's corners with their undulation: the ground a relief moves away from
+	Coarse.Reserve(CW * (Out.Height + 1));
+	for (uint32 J = 0; J <= Out.Height; ++J)
 	{
 		for (uint32 I = 0; I <= Out.Width; ++I)
 		{
-			Out.Corners.Add(CornerSurfaceM(Grid, I, J));
+			Coarse.Add(CornerSurfaceM(Grid, I, J));
+		}
+	}
+	if (Out.Steps == 1 && !(Relief && Relief->IsValid()))
+	{
+		Out.Corners = MoveTemp(Coarse);
+		return Out;
+	}
+	const uint32 FW = Out.Width * Out.Steps + 1;
+	const uint32 FH = Out.Height * Out.Steps + 1;
+	const float Step = Out.StepM();
+	Out.Corners.Reserve(FW * FH);
+	for (uint32 J = 0; J < FH; ++J)
+	{
+		for (uint32 I = 0; I < FW; ++I)
+		{
+			const float X = I * Step;
+			const float Y = J * Step;
+			float Ground;
+			if (I % Out.Steps == 0 && J % Out.Steps == 0)
+			{
+				Ground = Coarse[(J / Out.Steps) * CW + I / Out.Steps]; // exactly the sim corner
+			}
+			else
+			{
+				Ground = OnTriangles(Out.Width, Out.Height, X, Y, [&](uint32 CI, uint32 CJ) { return Coarse[CJ * CW + CI]; });
+			}
+			if (Relief && Relief->IsValid())
+			{
+				float Target = 0.f;
+				float Weight = 0.f;
+				Relief->Sample(X, Y, Target, Weight);
+				Ground = ContentionRelief::Blend(Ground, Target, Weight);
+			}
+			Out.Corners.Add(Ground);
 		}
 	}
 	return Out;
 }
 
+float FSurfaceHeights::StepM() const
+{
+	return CellM / static_cast<float>(FMath::Max(Steps, 1u));
+}
+
+bool FSurfaceHeights::Fits(const simcore::GameplayGrid& Grid) const
+{
+	return Width == Grid.width() && Height == Grid.height() && Steps >= 1
+		&& Corners.Num() == static_cast<int32>((Width * Steps + 1) * (Height * Steps + 1));
+}
+
 float FSurfaceHeights::At(float XMetres, float YMetres) const
 {
-	if (Corners.Num() != static_cast<int32>((Width + 1) * (Height + 1)))
+	if (Steps < 1 || Corners.Num() != static_cast<int32>((Width * Steps + 1) * (Height * Steps + 1)))
 	{
 		return 0.f; // not built
 	}
-	return OnTriangles(Width, Height, XMetres, YMetres,
-		[&](uint32 I, uint32 J) { return Corners[static_cast<int32>(J * (Width + 1) + I)]; });
+	const uint32 FW = Width * Steps + 1;
+	return OnTriangles(Width * Steps, Height * Steps, XMetres, YMetres,
+		[&](uint32 I, uint32 J) { return Corners[static_cast<int32>(J * FW + I)]; }, StepM());
 }
 
-TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells, const FPaint* Paint)
+TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells, const FPaint* Paint, const FSurfaceHeights* Fine)
 {
 	if (Paint && !Paint->Fits(Grid))
 	{
 		Paint = nullptr; // made for another grid: draw unpainted rather than read past its arrays
+	}
+	if (Fine && !Fine->Fits(Grid))
+	{
+		Fine = nullptr;
 	}
 	TArray<FChunk> Out;
 	const uint32 W = Grid.width();
@@ -210,7 +268,9 @@ TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells,
 	{
 		return Out;
 	}
-	// Every corner once: (W + 1) x (H + 1) heights and weights, shared by the chunks on either side of an edge.
+	const uint32 S = Fine ? Fine->Steps : 1u; // vertices per cell edge
+	const float StepM = CellM / static_cast<float>(S);
+	// Every sim corner once: (W + 1) x (H + 1) heights and weights, shared by the chunks on either side of an edge.
 	const uint32 CW = W + 1;
 	TArray<float> Heights;
 	TArray<FWeights> Weights;
@@ -226,8 +286,13 @@ TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells,
 				ContentionMapMesh::CornerHeightM(Grid, I, J) + UndulationM(I * CellM, J * CellM) * UndulationMask(Wt);
 		}
 	}
+	// The drawn surface at fine vertex (I, J): the caller's heights when given (relief, steps), else the sim corners.
+	const int64 FW = static_cast<int64>(W) * S;
+	const int64 FH = static_cast<int64>(H) * S;
 	auto Height = [&](int64 I, int64 J) {
-		return Heights[FMath::Clamp<int64>(J, 0, H) * CW + FMath::Clamp<int64>(I, 0, W)];
+		I = FMath::Clamp<int64>(I, 0, FW);
+		J = FMath::Clamp<int64>(J, 0, FH);
+		return Fine ? Fine->Corners[J * (FW + 1) + I] : Heights[J * CW + I];
 	};
 	for (uint32 Y0 = 0; Y0 < H; Y0 += ChunkCells)
 	{
@@ -235,31 +300,61 @@ TArray<FChunk> BuildChunks(const simcore::GameplayGrid& Grid, uint32 ChunkCells,
 		{
 			const uint32 X1 = FMath::Min(X0 + ChunkCells, W);
 			const uint32 Y1 = FMath::Min(Y0 + ChunkCells, H);
-			const int32 RowVerts = static_cast<int32>(X1 - X0 + 1);
+			const int32 RowVerts = static_cast<int32>((X1 - X0) * S + 1);
 			FChunk& C = Out.AddDefaulted_GetRef();
-			for (uint32 J = Y0; J <= Y1; ++J)
+			for (uint32 J = Y0 * S; J <= Y1 * S; ++J)
 			{
-				for (uint32 I = X0; I <= X1; ++I)
+				for (uint32 I = X0 * S; I <= X1 * S; ++I)
 				{
-					C.Vertices.Add(At(I * CellM, J * CellM, Height(I, J)));
-					// Normal from the surrounding corners, across chunk edges too, so shading has no seams.
-					const float DX = (Height(int64(I) + 1, J) - Height(int64(I) - 1, J)) / (2.f * CellM);
-					const float DY = (Height(I, int64(J) + 1) - Height(I, int64(J) - 1)) / (2.f * CellM);
+					C.Vertices.Add(At(I * StepM, J * StepM, Height(I, J)));
+					// Normal from the surrounding vertices, across chunk edges too, so shading has no seams.
+					const float DX = (Height(int64(I) + 1, J) - Height(int64(I) - 1, J)) / (2.f * StepM);
+					const float DY = (Height(I, int64(J) + 1) - Height(I, int64(J) - 1)) / (2.f * StepM);
 					C.Normals.Add(FVector(-DX, DY, 1.f).GetSafeNormal()); // sim y north is world -Y
-					const int32 K = static_cast<int32>(J * CW + I);
+					// The sim cell this vertex is in and where in it (the far edge belongs to the last cell, at 1).
+					const uint32 CI = FMath::Min(I / S, W - 1);
+					const uint32 CJ = FMath::Min(J / S, H - 1);
+					const float FU = static_cast<float>(I - CI * S) / static_cast<float>(S);
+					const float FV = static_cast<float>(J - CJ * S) / static_cast<float>(S);
+					const int32 K00 = static_cast<int32>(CJ * CW + CI);
+					const int32 K10 = K00 + 1;
+					const int32 K01 = K00 + static_cast<int32>(CW);
+					const int32 K11 = K01 + 1;
+					if (S == 1)
+					{
+						const int32 K = static_cast<int32>(J * CW + I);
+						if (Paint)
+						{
+							PushWeights(C, Weights[K], Paint->FieldKind[K], Paint->Layers[K]);
+						}
+						else
+						{
+							PushWeights(C, Weights[K]);
+						}
+						continue;
+					}
+					FWeights Mixed;
+					for (int32 K = 0; K < Mixed.Num(); ++K)
+					{
+						Mixed[K] = FMath::Lerp(FMath::Lerp(Weights[K00][K], Weights[K10][K], FU),
+							FMath::Lerp(Weights[K01][K], Weights[K11][K], FU), FV);
+					}
+					float FieldKind = 0.f;
+					FVector4f Layers = FVector4f::Zero();
 					if (Paint)
 					{
-						PushWeights(C, Weights[K], Paint->FieldKind[K], Paint->Layers[K]);
+						const int32 Nearest = (FV >= 0.5f ? K01 : K00) + (FU >= 0.5f ? 1 : 0);
+						FieldKind = Paint->FieldKind[Nearest]; // a kind is a label: the nearest corner's, never a blend
+						const FVector4f Lo = FMath::Lerp(Paint->Layers[K00], Paint->Layers[K10], FU);
+						const FVector4f Hi = FMath::Lerp(Paint->Layers[K01], Paint->Layers[K11], FU);
+						Layers = FMath::Lerp(Lo, Hi, FV);
 					}
-					else
-					{
-						PushWeights(C, Weights[K]);
-					}
+					PushWeights(C, Mixed, FieldKind, Layers);
 				}
 			}
-			for (uint32 J = 0; J < Y1 - Y0; ++J)
+			for (uint32 J = 0; J < (Y1 - Y0) * S; ++J)
 			{
-				for (uint32 I = 0; I < X1 - X0; ++I)
+				for (uint32 I = 0; I < (X1 - X0) * S; ++I)
 				{
 					const int32 A = static_cast<int32>(J) * RowVerts + static_cast<int32>(I);
 					PushQuad(C, A, A + 1, A + 1 + RowVerts, A + RowVerts);

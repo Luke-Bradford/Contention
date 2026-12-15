@@ -23,6 +23,7 @@ CHURCH_FOLDER = "/Game/Environment/Buildings/Meshes"
 
 
 def run():
+    import unreal
     import asset_import as api
     import vale_materials
     import vale_import
@@ -32,6 +33,12 @@ def run():
     lib = vale_materials.LIB
     for name, (path, row) in records.items():
         folder = CHURCH_FOLDER if name == "SM_church" else VALE_FOLDER
+        # A re-import over an existing mesh keeps its old material slots (#933: the earlier street had an "Aggregate" slot the
+        # new export lacks, so the record check failed). The two names are fixed above, never taken from a file.
+        old = f"{folder}/{name}"
+        if name in ("SM_ValeStreet", "SM_church") and unreal.EditorAssetLibrary.does_asset_exist(old):
+            if not unreal.EditorAssetLibrary.delete_asset(old):
+                raise ValueError(f"could not delete the old {old}")
         mesh = api.import_mesh(str(path), folder, row, nanite=False, vertex_colours=True)
         for i, slot in enumerate(mesh.static_materials):
             mesh.set_material(i, vale_materials.finish(str(slot.material_slot_name)))
