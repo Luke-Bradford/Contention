@@ -12,6 +12,7 @@ from PIL import Image
 from combat_bake import CUES, ROOT
 from combat_export import HERE, DEST
 from court_fbx import save_json
+from combat_sockets import validate_anchors
 
 
 def digest(path):
@@ -58,7 +59,6 @@ def check_effect(name, folder):
 
 
 def roster(rows, index):
-    from combat_sockets import validate_anchors
     if len(index)!=52:
         raise ValueError('Expected the 52 Motorpool exteriors')
     wanted = set()

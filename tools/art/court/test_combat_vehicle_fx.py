@@ -1,8 +1,12 @@
 import unittest
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
-from combat_sockets import roof_sites
+from combat_sockets import publish_sockets, roof_sites
 from combat_vehicle_fx import CUES, LOOPS, frame, scorch
 
 
@@ -15,6 +19,28 @@ class VehicleArt(unittest.TestCase):
         self.assertGreaterEqual(len(sites), 2)
         for x, _, z in sites:
             self.assertAlmostEqual(z, 1.5+x/2, places=3)
+
+    def test_socket_batch(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            live = root/'Vehicles'
+            live.mkdir()
+            path = live/'body.json'
+            path.write_text('old')
+            records = {path: {'test': True}}
+            with self.assertRaises(ValueError):
+                publish_sockets(root, records, {'body', 'other'})
+            rename = Path.rename
+            def fail_staged(src, dest):
+                if src.name == 'Vehicles' and src.parent != root:
+                    raise OSError()
+                return rename(src, dest)
+            with patch.object(Path, 'rename', fail_staged), self.assertRaises(OSError):
+                publish_sockets(root, records, {'body'})
+            self.assertEqual(path.read_text(), 'old')
+            backup = publish_sockets(root, records, {'body'})
+            self.assertEqual((backup/path.name).read_text(), 'old')
+            self.assertEqual(json.loads(path.read_bytes()), records[path])
 
     def test_playback(self):
         self.assertEqual(CUES['penetration'][0], .15)

@@ -1,6 +1,11 @@
 """Cosmetic socket placement on settled Motorpool art, in model metres."""
 import hashlib
 import json
+import math
+from numbers import Real
+import shutil
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import numpy as np
 
@@ -21,6 +26,10 @@ def roof_sites(group, length, lids):
     a, b, c = np.concatenate(samples).transpose(1, 0, 2)
     ab, ac = b-a, c-a
     det = ab[:, 0]*ac[:, 1]-ab[:, 1]*ac[:, 0]
+
+    # The same determinant as normal.z above, checked at the division site.
+    if not (np.isfinite(det) & (np.abs(det) > .001)).all():
+        raise ValueError('Degenerate roof projection')
 
     def height(x, y):
         dx, dy = x-a[:, 0], y-a[:, 1]
@@ -74,8 +83,32 @@ def validate_anchors(row):
         raise ValueError('Expected two to four hatch points')
     for site in [anchors['fire'], anchors['smoke'], *sites]:
         if not isinstance(site, list) or len(site) != 3 or not all(
-                type(v) in (float, int) and x-.001 <= v <= y+.001
+                isinstance(v, Real) and not isinstance(v, bool) and math.isfinite(v)
+                and x-.001 <= v <= y+.001
                 for x, y, v in zip(*row['bounds'], site, strict=True)):
             raise ValueError('Off mesh '+row['unit'])
     if len({tuple(s) for s in sites}) != len(sites):
         raise ValueError('Repeated hatch')
+
+
+def publish_sockets(root, records, expected):
+    """Publish a full Vehicles tree. Keep the previous tree for recovery."""
+    live = root/'Vehicles'
+    if (not expected or set(records) != {live/(k+'.json') for k in expected}
+            or live.is_symlink() or not live.is_dir()):
+        raise ValueError('Expected a complete vehicle refresh')
+    backup = root/('Vehicles.previous-'+uuid4().hex)
+    with TemporaryDirectory(dir=root, prefix='.sockets-') as temp:
+        from pathlib import Path
+        staged = Path(temp)/'Vehicles'
+        shutil.copytree(live, staged)
+        for path, row in records.items():
+            (staged/path.name).write_text(json.dumps(row, indent=2, allow_nan=False)+'\n',
+                                          encoding='utf8')
+        live.rename(backup)
+        try:
+            staged.rename(live)
+        except BaseException:
+            backup.rename(live)
+            raise
+    return backup

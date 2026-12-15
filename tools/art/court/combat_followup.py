@@ -200,12 +200,13 @@ def export_pack(folder, filename, cues, loops, is_emissive, render, decal=None):
                             order='row-major top left', colour='linear emissive' if is_emissive(name) else 'sRGB',
                             data_linear=[name+s+'.png' for s in sheets if s], texture=name+'.png'))
         print(name, flush=True)
-    pack = dict(effects=records, sha256=hashes)
+    pack = dict(effects=records)
     if decal is not None:
         label, pixels = decal
         hashes[label] = publish(textures/label, lambda temp: png(temp, pixels))
         pack['decal'] = dict(texture=label, size_px=list(pixels.shape[:2]), colour='sRGB',
                              alpha='straight', pivot_uv=[.5, .5])
+    pack['sha256'] = hashes
     doc = json.dumps(pack, indent=2)+'\n'
     publish(folder/'index.html', lambda temp: temp.write_text(html, encoding='utf-8'))
     publish(folder/filename, lambda temp: temp.write_text(doc, encoding='utf-8'))

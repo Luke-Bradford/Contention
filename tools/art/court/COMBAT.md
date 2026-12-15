@@ -123,4 +123,8 @@ blender -b --factory-startup --python-exit-code 1 -P tools/art/court/combat_wrec
 ```
 
 It checks the body FBX digests and old anchors before publishing any
-sidecars. Keep the existing vehicles.json and combat.json indices.
+sidecars. The refresh stages the complete Vehicles directory, then
+renames the previous directory to Vehicles.previous-<id> and puts the
+new one in its place. Run while the importer is idle. If interrupted
+between renames and Vehicles is absent, restore that previous directory.
+Keep the existing vehicles.json and combat.json indices.

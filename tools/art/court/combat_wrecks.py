@@ -1,5 +1,6 @@
 """Cosmetic death states from Motorpool's authored exteriors. Blender background."""
 from pathlib import Path
+import json
 import os
 import sys
 import zlib
@@ -9,7 +10,7 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from combat_export import array_mesh, export, ROOT, DEST
 from court_fbx import save_json
-from combat_sockets import refreshed_record, roof_sites
+from combat_sockets import publish_sockets, refreshed_record, roof_sites
 
 YARD = Path(os.environ.get('CONTENTION_MOTORPOOL',ROOT.parent/'Field/Motorpool/Yard'))
 
@@ -148,8 +149,10 @@ if __name__=='__main__':
     selected = sys.argv[sys.argv.index('--')+1:]
     refresh = None
     if selected[:1] == ['--sockets-only']:
+        if len(selected) != 2:
+            raise SystemExit('Expected --sockets-only PATH_TO_IMPORT (full roster only)')
         refresh = (Path(selected[1]).resolve(), {})
-        selected = selected[2:]
+        selected = []
     keys = selected or sorted(f.stem for f in YARD.glob('*.blend') if '_' in f.stem)
     if not selected and len(keys)!=52:
         raise ValueError(keys)
@@ -158,10 +161,11 @@ if __name__=='__main__':
         entries[key] = wreck(key, refresh)
         print('Wreck',key,entries[key],flush=True)
     if refresh is not None:
-        for path, row in refresh[1].items():
-            temp = path.with_suffix('.json.tmp')
-            save_json(temp, row)
-            temp.replace(path)
+        root, records = refresh
+        if entries != json.loads((root/'vehicles.json').read_bytes()):
+            raise ValueError('Vehicle index mismatch')
+        expected = {v for states in entries.values() for k,v in states.items() if k != 'detached'}
+        print('Previous vehicles', publish_sockets(root, records, expected))
         print('Updated socket records', len(refresh[1]))
     elif not selected:
         save_json(DEST/'vehicles.json',entries)

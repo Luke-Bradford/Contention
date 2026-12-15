@@ -39,8 +39,8 @@ def drifting_noise(t, seed):
     return blend*turbulence(t, seed)+(1-blend)*turbulence(1+t, seed)
 
 
-def frame(name, index):
-    _, seed, tint = CUES[name]
+def frame(name, index, cues=CUES):
+    _, seed, tint = cues[name]
     rng = np.random.default_rng(seed)
     t = index/(64 if name in LOOPS else 63)
     if name == 'interior_glow':
@@ -93,7 +93,7 @@ def scorch():
 
 def export(folder):
     export_pack(folder, 'kills.json', CUES, LOOPS, lambda key: key != 'smoulder_loop',
-                frame, decal=('wreck_scorch.png', scorch()))
+                lambda key, i: frame(key, i, CUES), decal=('wreck_scorch.png', scorch()))
 
 
 if __name__ == '__main__':
