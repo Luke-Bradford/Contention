@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "simcore/grid.h"
 
 // Where the unit models live (#360). tools/unreal/setup_units.py builds them under /Game/Units from the FBX files the
 // Blender scripts (tools/unreal/soldier_meshes.py, vehicle_meshes.py) write; the battle view loads them by these names
@@ -69,6 +70,12 @@ struct FSoldierAnimInput
 	// bounding and his team is the one holding (he kneels at once and fires; pinned, he stays flat).
 	bool bRushing = false;
 	bool bBoundDown = false;
+	// Cover (#908, formations.md 11): the sim's rank of the cell he stands in against his squad's threat point Q
+	// (World::soldierCoverRank): 2 heavy cover or hidden, 1 light cover, 0 none. A man behind cover goes down at once
+	// instead of standing a moment first; behind heavy cover under fire he lies flat against it.
+	uint32 CoverRank = 0;
+	// He is moving through a hedge, fence or wall cell (the sim's path crosses there): bent low, pushing through.
+	bool bCrossing = false;
 };
 inline constexpr float MovingMps = 0.3f;     // slower than this counts as still (interpolation noise)
 // A wounded man crawls at drills.casualty.crawl_mps (0.3 m/s, drills.md 6), right at MovingMps: he counts as moving above
@@ -105,6 +112,17 @@ inline constexpr float FlinchGapSeconds = 2.5f; // near misses make a man flinch
 // while he turns), then kneel (at once when suppressed); firing and hits use the stance's own fire / hit clip (a moving
 // man keeps walking).
 CONTENTION_API ESoldierAnim ChooseSoldierAnim(const FSoldierAnimInput& In);
+// Features a man is never drawn standing in (#908): the picture puts him against them, on the far side from the threat.
+CONTENTION_API bool IsSolidFeature(simcore::Feature F);
+// Where a halted man is drawn (sim metres) when the sim's cell for him is Solid (a hedge, wall or fence cell): just clear
+// of that cell's edge on the neighbouring side that points furthest from Threat (no Threat: the nearest free side), with
+// his place along the edge kept. Pos itself when its cell is free or all four neighbours are solid. Cells are
+// simcore::kCellSizeM square. Presentation only: the sim keeps him at the cell.
+CONTENTION_API FVector2f OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid);
+// How far (metres) past the cell edge he stands, so his body clears the hedge or wall.
+inline constexpr float CoverStandOffMetres = 0.55f;
+// Wall cells (not hedges) he climbs over while crossing: how high he is lifted at the middle of the cell (cm).
+inline constexpr float WallCrossLiftCm = 45.f;
 // The yaw a man on foot wants to face (Unreal degrees): his target's while he has one; else the way he steps while he moves
 // (Step is his move this tick, metres); else, halted, his squad's cover threat point Q when it has one (#824, formations.md
 // 13.5); else the yaw he has. Threat and Pos are sim metres; a threat on top of him (under 0.1 m) keeps CurrentYaw.

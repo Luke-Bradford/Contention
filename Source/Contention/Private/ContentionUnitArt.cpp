@@ -233,6 +233,10 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > WoundedMovingMps && !In.bHauled ? ESoldierAnim::Crawl : ESoldierAnim::Prone;
 	}
+	if (bMoving && In.bCrossing && !In.bPinned)
+	{
+		return ESoldierAnim::CrouchWalk; // through a hedge or over a wall (#908): bent low, no vault clip yet
+	}
 	if (In.bHauling && bMoving)
 	{
 		return ESoldierAnim::CrouchWalk; // walking backwards, bent low, the wounded man in tow
@@ -278,7 +282,16 @@ ESoldierAnim ContentionUnitArt::ChooseSoldierAnim(const FSoldierAnimInput& In)
 		}
 		return In.SpeedMps > RunMps ? ESoldierAnim::Run : ESoldierAnim::Walk;
 	}
-	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed && !In.bBoundDown)
+	if (In.CoverRank >= 2 && In.bSuppressed)
+	{
+		// Behind heavy cover (or hidden) under fire he lies flat against it (#908).
+		if (bStanding)
+		{
+			return ESoldierAnim::Dive;
+		}
+		return In.bHit ? ESoldierAnim::ProneHit : In.bFiring ? ESoldierAnim::ProneFire : ESoldierAnim::Prone;
+	}
+	if (In.StillSeconds < KneelAfterSeconds && !In.bSuppressed && !In.bBoundDown && In.CoverRank == 0)
 	{
 		if (In.bHit || In.bFiring)
 		{
@@ -393,4 +406,57 @@ float ContentionUnitArt::SoldierChestCm(ESoldierAnim Anim)
 {
 	constexpr float Chest[3] = {110.f, 75.f, 20.f};
 	return Chest[StanceOf(Anim)];
+}
+
+bool ContentionUnitArt::IsSolidFeature(simcore::Feature F)
+{
+	return F == simcore::Feature::Hedge || F == simcore::Feature::Wall || F == simcore::Feature::Fence ||
+		   F == simcore::Feature::Building;
+}
+
+FVector2f ContentionUnitArt::OutOfSolidCell(FVector2f Pos, TOptional<FVector2f> Threat, TFunctionRef<bool(int32, int32)> Solid)
+{
+	constexpr float Cell = static_cast<float>(simcore::kCellSizeM);
+	const int32 Cx = FMath::FloorToInt(Pos.X / Cell);
+	const int32 Cy = FMath::FloorToInt(Pos.Y / Cell);
+	if (!Solid(Cx, Cy))
+	{
+		return Pos;
+	}
+	const FVector2f Centre((Cx + 0.5f) * Cell, (Cy + 0.5f) * Cell);
+	// Away from the threat; with none, away from the centre of the cell (so the nearest edge).
+	FVector2f Away = Threat.IsSet() ? Centre - *Threat : Pos - Centre;
+	Away = Away.GetSafeNormal();
+	static const int32 Dx[4] = {1, -1, 0, 0};
+	static const int32 Dy[4] = {0, 0, 1, -1};
+	int32 Best = -1;
+	float BestScore = -1e9f;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (Solid(Cx + Dx[I], Cy + Dy[I]))
+		{
+			continue;
+		}
+		const float Score = Away.X * Dx[I] + Away.Y * Dy[I];
+		if (Score > BestScore)
+		{
+			BestScore = Score;
+			Best = I;
+		}
+	}
+	if (Best < 0)
+	{
+		return Pos;
+	}
+	FVector2f Out = Pos;
+	const float Half = Cell * 0.5f;
+	if (Dx[Best] != 0)
+	{
+		Out.X = Centre.X + Dx[Best] * (Half + CoverStandOffMetres);
+	}
+	else
+	{
+		Out.Y = Centre.Y + Dy[Best] * (Half + CoverStandOffMetres);
+	}
+	return Out;
 }
