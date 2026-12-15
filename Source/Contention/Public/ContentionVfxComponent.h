@@ -113,6 +113,7 @@ private:
 		float Time = 0.f;
 		FVector At = FVector::ZeroVector;
 		FLinearColor Soil = FLinearColor::Black;
+		float Size = 1.f; // the weapon's blast size relative to the size the system is built at
 	};
 
 	struct FLight

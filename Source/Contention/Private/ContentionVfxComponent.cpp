@@ -42,6 +42,8 @@ const TCHAR* const FlashPath = TEXT("/Game/Vfx/MI_VfxFlash.MI_VfxFlash");
 const TCHAR* const StreakPath = TEXT("/Game/Vfx/MI_VfxStreak.MI_VfxStreak");
 const TCHAR* const ScorchPath = TEXT("/Game/Vfx/M_VfxScorch.M_VfxScorch");
 const TCHAR* const ShellImpactPath = TEXT("/Game/Fx/NS_FxShellImpact.NS_FxShellImpact"); // #904, build_vfx.py
+// The dirt column (vfx.json column_m) the shell impact is built at: build_vfx.py sizes it for the 81 mm mortar (column_m 8).
+constexpr float NiagaraBuiltColumnM = 8.f;
 
 // Look tuning (not balance: nothing here is in vfx.json because it is about the renderer, not the design). The
 // additive sprites' material divides by the eye adaptation (setup_vfx.py), so these are screen brightness: 1 is about
@@ -783,7 +785,8 @@ void UContentionVfxComponent::Blast(const FString& WeaponId, const FVector& At, 
 		constexpr float SubsoilShade = 0.45f;
 		FLinearColor Subsoil = Ground.Colour * SubsoilShade;
 		Subsoil.A = 1.f; // FLinearColor * float scales alpha too
-		PendingFx.Add({Time, At, Subsoil});
+		// The system is built at the 81 mm mortar's size (build_vfx.py); every weapon scales it by its own column (vfx.json column_m).
+		PendingFx.Add({Time, At, Subsoil, ColumnCm / (NiagaraBuiltColumnM * CmPerMetre)});
 		PendingDecals.Add({Time, At, B.DecalM, B.DecalS, Seed});
 		if (B.Shake > 0.f)
 		{
@@ -1873,8 +1876,9 @@ void UContentionVfxComponent::SpawnPendingFx(float Now)
 		if (C)
 		{
 			C->SetVariableLinearColor(TEXT("User.SoilColour"), P.Soil);
-			// #341's distance read: the blast's share of ReadScale at the camera's distance now (1 close up).
-			C->SetVariableFloat(TEXT("User.ReadScale"), FMath::Lerp(1.f, ReadScaleAt(P.At), Config.ReadBlast));
+			// Size and reach: the weapon's size times #341's distance read (the blast's share of ReadScale at the camera's distance
+			// now, 1 close up).
+			C->SetVariableFloat(TEXT("User.Scale"), P.Size * FMath::Lerp(1.f, ReadScaleAt(P.At), Config.ReadBlast));
 			C->Activate(true);
 		}
 	}

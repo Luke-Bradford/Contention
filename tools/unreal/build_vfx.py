@@ -19,7 +19,7 @@ Assets (Content/ is Perforce, never git), all under /Game/Fx:
   M_FxDebris                opaque lit mesh particles: base colour = particle colour
   NS_FxShellImpact          the layered shell impact on open ground: flash and light, fireball, dirt column, debris (mesh, collides
                             with the ground), ground dust, lingering smoke. User.SoilColour (linear) tints the debris from the
-                            ground the shell hit; User.ReadScale keeps the read from far cameras (both set by the C++).
+                            ground the shell hit; User.Scale = the weapon's size (vfx.json column_m / 8 m) x the far-camera read (both set by the C++).
 The effect is cosmetic and plays from the sim's Impact event (ContentionVfxComponent::Blast); nothing here feeds a rule.
 fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
 """
@@ -244,7 +244,7 @@ COLOUR_DIRECT = enum("/Niagara/Enums/ENiagara_ColorInitializationMode.ENiagara_C
 SOIL = linked("User.SoilColour", "/Script/CoreUObject.LinearColor")
 UNIFORM_RANGED = "/Niagara/DynamicInputs/UniformRange/UniformRangedFloat.UniformRangedFloat"
 MULTIPLY_FLOAT = "/Niagara/DynamicInputs/Multiply/Multiply_Float.Multiply_Float"
-READ = linked("User.ReadScale", "/Script/Niagara.NiagaraFloat")
+READ = linked("User.Scale", "/Script/Niagara.NiagaraFloat")
 SPAWN, UPDATE, EM_UPDATE = "ParticleSpawnScript", "ParticleUpdateScript", "EmitterUpdateScript"
 
 
@@ -278,7 +278,7 @@ class Emitter:
         return self.set(script, module, [inp, "Minimum"], lo).set(script, module, [inp, "Maximum"], hi)
 
     def ranged_read(self, script, module, inp, lo, hi):
-        """[lo, hi] per particle, times User.ReadScale (the distance read scale the C++ sets per blast, #341)."""
+        """[lo, hi] per particle, times User.Scale (weapon size x distance read, set by the C++ per blast, #341)."""
         dyn = {"struct": ref("/Script/NiagaraEditor.NiagaraExt_StackInputData_DynamicInput")}
         self.set(script, module, inp, {**dyn, "value": {"dynamicInputAsset": ref(MULTIPLY_FLOAT)}})
         self.set(script, module, [inp, "A"], {**dyn, "value": {"dynamicInputAsset": ref(UNIFORM_RANGED)}})
@@ -286,7 +286,7 @@ class Emitter:
         return self.set(script, module, [inp, "B"], READ)
 
     def read_size(self):
-        """Sprite growth curve times User.ReadScale, so the effect keeps its read from far cameras."""
+        """Sprite growth curve times User.Scale: the weapon's size and the read from far cameras."""
         return self.set(UPDATE, "ScaleSpriteSize", ["Scale Factor", "Value", "Scale Curve"], READ)
 
     def remove(self, script, module):
@@ -352,7 +352,7 @@ def build_system(mats):
     call(f"{SYS_TS}.AddUserVariables", system=ref(obj(NS)), variablesToAdd=[
         {"name": "User.SoilColour", "description": "linear soil colour of the ground hit (column, debris, dust)",
          "type": {"classStructOrEnum": ref("/Script/CoreUObject.LinearColor")}, "defaultValue": value((0.12, 0.09, 0.06, 1.0))},
-        {"name": "User.ReadScale", "description": "size and reach multiplier for far cameras (ContentionVfx::ReadScale x read weight blast)",
+        {"name": "User.Scale", "description": "size and reach: the weapon's column_m / 8 m (81 mm) x the far-camera read scale (C++)",
          "type": {"classStructOrEnum": ref("/Script/Niagara.NiagaraFloat")}, "defaultValue": value(1.0)}])
 
     # 1. Flash: one white-orange glow for 0.08 s and a light of ~8 m radius (the light renderer reads the sprite's colour).
@@ -367,7 +367,7 @@ def build_system(mats):
 
     # Sizes: the 81 mm reference blast. Codex's content fills only part of its tile (r8 at Codex's medium band, 6-8 m sprites, gave a
     # 3 m column), so the sprites are sized for what the frames show against the reference stills: a dirt column 10-15 m high.
-    # User.ReadScale keeps the read from far cameras. Lifetimes: the clip's own length (combat.json duration_s), a little spread.
+    # User.Scale (weapon size x far-camera read) scales them per blast. Lifetimes: the clip's own length (combat.json duration_s), a little spread.
     # 2. Fireball: two hot sprites, 0.5 s, a little apart so it is not one disc.
     e = Emitter("Fireball", "OmnidirectionalBurst")
     e.burst(2).life(0.5, 0.6).size(950.0, 1150.0).colour((1.4, 0.75, 0.35, 0.9))  # x3 white clipped to a white ring in daylight (r9)
@@ -377,7 +377,10 @@ def build_system(mats):
 
     # 3. Dirt column: three of Codex's columns overlapping (its frames carry the jets and the thrown clods), 1.5 s.
     e = Emitter("Column", "OmnidirectionalBurst")
-    e.burst(3).life(1.5, 1.9).size(2000.0, 2400.0).colour((1.0, 1.0, 1.0, 1.0))
+    e.burst(3).life(1.5, 1.9).colour((1.0, 1.0, 1.0, 1.0))
+    # Tall and narrow: the reference columns stand 3-4 x higher than wide; Codex's square tiles gave a squat bush (r10).
+    e.set(SPAWN, "InitializeParticle", "Sprite Size Mode", SIZE_RANDOM_NONUNIFORM)
+    e.set(SPAWN, "InitializeParticle", "Sprite Size Min", (1300.0, 2600.0)).set(SPAWN, "InitializeParticle", "Sprite Size Max", (1600.0, 3200.0))
     e.set(SPAWN, "ShapeLocation", "Sphere Radius", 70.0)
     e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
     e.clip(mats["dirt"], 7.0)
@@ -409,8 +412,8 @@ def build_system(mats):
 
     # 6. Lingering smoke: Codex's heavy smoke from 0.35 s, its 8 s clip stretched over 10-14 s, rising slowly and leaning downwind.
     e = Emitter("Smoke", "OmnidirectionalBurst")
-    e.burst(3, at=0.35).life(10.0, 14.0).size(1900.0, 2400.0).colour((0.55, 0.47, 0.38, 0.85))  # r9: blue-grey; refs brown-black
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 150.0)
+    e.burst(4, at=0.35).life(10.0, 14.0).size(1900.0, 2400.0).colour((0.55, 0.47, 0.38, 0.85))  # r9: blue-grey; refs brown-black
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 420.0)   # 150 cm stacked the three into one round blob (r10)
     e.grow([(0.0, 1.0), (1.0, 1.35)]).alpha([(0.0, 1.0), (0.85, 1.0), (1.0, 0.0)]).read_size()
     e.clip(mats["smoke_heavy"], 10.0)
     e.set(UPDATE, "GravityForce", "Gravity", (60.0, 20.0, 30.0)).set(UPDATE, "Drag", "Drag", 0.35)
