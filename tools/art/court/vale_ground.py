@@ -46,10 +46,12 @@ def bands(x, y, parcels, marks, angle):
     wet = saturate(wetland+.87*wear**2+.38*bare-.19*patch-.05)
     puddle = saturate((pool-.19)*1.96+grit*.17)
     # Across-field distance varies with the local headland direction.
+    cultivated = np.isfinite(angle)
+    angle = np.where(cultivated, angle, 0)
     across = y*np.cos(angle)-x*np.sin(angle)+.31*broad+.084*mid
     row = np.sin(2*np.pi*across/.82)
     tram = np.abs(np.abs((across+8.5) % 17-8.5)-.86)
-    farm = (angle != 99)*(1-verge)*(1-wear)
+    farm = cultivated*(1-verge)*(1-wear)
     grade = .94+.14*broad+.135*mid+.12*patch+.157*grit
     grade += farm*(.09*row-.32*saturate(1.4-4*tram))
 
@@ -69,6 +71,8 @@ def bands(x, y, parcels, marks, angle):
 def export(folder, source):
     plan = source.read_bytes()
     world = json.loads(plan)
+    if not isinstance(world.get('terrain'), list):
+        raise ValueError('Missing Vale terrain')
     inputs = (folder/'edges.json').read_bytes()
     rec = json.loads(inputs)
     if (rec['map_sha256'] != hashlib.sha256(plan).hexdigest() or rec['pixels_per_m'] != PPM
@@ -85,8 +89,10 @@ def export(folder, source):
             return np.array(im)
 
     parcels, marks = load('parcels'), load('edges')
-    angles = Image.new('F', (SIZE, SIZE), 99)
+    angles = Image.new('F', (SIZE, SIZE), np.nan)
     draw = ImageDraw.Draw(angles)
+    # Each field follows its longest edge. Bearings change at the boundary.
+    # On shared pixels the last field in map order wins, like the parcel bake.
     for field in world['terrain']:
         if field['class'] == 'field':
             p = np.array(field['polygon'])
@@ -103,14 +109,20 @@ def export(folder, source):
                pixels_per_m=PPM, origin='southwest', channels=['roughness', 'soil', 'moisture'])
     for key, data in [('albedo', colour), ('substrate', mix)]:
         path = folder/(key+'.tmp')
-        Image.fromarray(data).save(path, format='PNG', compress_level=2)
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        file = f'{key}-{digest[:16]}.png'
-        path.replace(folder/file)
+        try:
+            Image.fromarray(data).save(path, format='PNG', compress_level=2)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            file = f'{key}-{digest[:16]}.png'
+            path.replace(folder/file)
+        finally:
+            path.unlink(missing_ok=True)
         out[key] = dict(file=file, sha256=digest)
     tmp = folder/'ground.tmp'
-    tmp.write_text(json.dumps(out, indent=1)+'\n', encoding='utf-8')
-    tmp.replace(folder/'ground.json')
+    try:
+        tmp.write_text(json.dumps(out, indent=1)+'\n', encoding='utf-8')
+        tmp.replace(folder/'ground.json')
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

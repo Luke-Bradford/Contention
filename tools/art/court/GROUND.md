@@ -3,6 +3,9 @@
 Use the local Organic folder produced by the Vale edge pass (#921).
 With NumPy and Pillow installed, run `python tools/art/court/vale_ground.py`
 after the edge generator. It rejects mismatched map and image hashes.
+Hashes identify the particular files in a release. NumPy trigonometry,
+distance calculations and PNG compression may differ between platforms.
+Verify each image against its own ground.json when rebaking elsewhere.
 The public source contains no art binaries.
 
 The ground.json record identifies two 4096 square PNGs. The first pixel
