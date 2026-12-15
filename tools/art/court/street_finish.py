@@ -100,6 +100,10 @@ def rubble(far):
 
 
 def finish(folder):
+    if (folder / "finish.json").exists():
+        raise FileExistsError(
+            "Keep the released kit intact. Rebuild in an empty folder."
+        )
     data = json.loads((folder / "street.json").read_text())
     records = []
     for spec in data["meshes"]:

@@ -431,11 +431,13 @@ def impacts(sc):
 
 
 def render(root, height, name, width, samples, selected):
-    if height not in (40, 150) or width % 16:
+    if height not in (40, 150) or width <= 0 or width % 16 or samples < 1:
         raise ValueError("Choose a game view at a multiple of 16 px")
-    sc = setup(root, height, width, samples)
+    if not name.isidentifier():
+        raise ValueError("Choose a simple output directory name")
     dest = root / "StreetDamage" / name
-    dest.mkdir(exist_ok=True, parents=True)
+    dest.mkdir(exist_ok=False, parents=True)
+    sc = setup(root, height, width, samples)
     actions = [site(sc, root, height == 150), fragments(sc), tiles(sc), impacts(sc)]
     # Share the exact same still during the quiet lead and the final hold.
     frames = selected or sorted({plate(i) for i in range(FRAMES)})

@@ -389,7 +389,16 @@ def export(root):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     parent = original(root)
     dest = root / "StreetDamage" / "Kit"
-    weather = json.loads((root / "Intact" / (PARENT + ".json")).read_text())["weather"]
+    info = json.loads((root / "Intact" / (PARENT + ".json")).read_text())
+    weather = info["weather"]
+    if (
+        info["sha256"] != PARENT_SHA
+        or weather["sha256"] != WASH_SHA
+        or weather["file"] != "T_Vale_west_6.png"
+        or weather["uv"] != 2
+    ):
+        raise ValueError("Unexpected original sidecar")
+    dest.mkdir(parents=True, exist_ok=False)
     records = []
     for broken in (False, True):
         ob = damaged(parent, broken)

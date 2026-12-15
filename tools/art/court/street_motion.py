@@ -144,7 +144,7 @@ def check(folder, spec, first, poses, values):
 
 
 def bake(folder):
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=False)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     groups, ranges, tracks = sample(bpy.context.scene)
     values = texture(folder, tracks)
