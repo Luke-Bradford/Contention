@@ -23,6 +23,15 @@ Keep the current LOS rules until that decision. Compare the same live 40 m,
 low-sun 150 m, street and churchyard views and add the cut and pond poses
 from vale_proof.py. Report any floating entrances or occluded markers.
 
+## #916 Vale cottage and barn binding
+
+Use Saved/Court/Organic/Farmsteads/farmsteads.json for the 13 intact
+plots. Choose by plot ID, with the original family supplying the Homes
+material recipes. See FARMSTEADS.md for the mask and pivot details. Bind
+only one intact model per plot. Check open side bays against pathing and
+damage swaps, then return village_40 and village_150 and a camera on
+west_1_store. The existing #933–935 deliveries are unchanged.
+
 ## Additional fixed views
 
 These supplement the #915 baseline. The values below use the
