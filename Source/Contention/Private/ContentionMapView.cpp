@@ -104,6 +104,7 @@ void AContentionMapView::BeginPlay()
 	}
 	BuildBuildings();
 	BuildValeStreet();
+	BuildValePlants();
 	BuildStartZones();
 	UE_LOG(LogContention, Display, TEXT("Map view: %hs drawn in %.0f ms"), Sim->GetMap()->id.c_str(),
 		(FPlatformTime::Seconds() - Start) * 1000.0);
