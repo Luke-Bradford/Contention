@@ -191,3 +191,4 @@ Regrouped in #545 (old number: new item): 1: 1; 2: 4; 3: 7; 4, 5: 6; 6: 16; 7, 8
 71. Dedupe before any early return that changes state; check a queue's early-out guard before popping (or re-queue); a catch-up read keys on "revision moved / new sim", not on an empty delta list; packed keys bound every field width (#889, #891).
 72. Two PRs that both bump the snapshot version conflict in `snapshot.h`: the one that merges second takes the next number and moves its comment and the `test_vpath.cpp` pin with it (#886).
 73. Lane hygiene: check the `Content` junction (`Test-Path Content\Maps\Battle.umap`) before any editor run; multi-line edits with the Edit tool, not `perl -0pi`; never a bare `cat > file` before a heredoc in a chained command (#840, #889).
+74. Run the Court tests from the repository root with `python -m unittest discover tools/art/court`. Pin representative atlas bytes by hash so changes to noise order show up without Blender (#941).

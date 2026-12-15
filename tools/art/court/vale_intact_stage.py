@@ -9,7 +9,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from court_fbx import save_json, write_fbx
-from vale_intact import SIZE, WALL, ROOF, atlas, centroid, charts, digest, spill, survey
+from vale_intact import SIZE, WALL, ROOF, atlas, centroid, charts, digest, new_package, spill, survey
 
 
 def project(mesh, slots, bounds):
@@ -123,8 +123,13 @@ def export(folder, plot, source, record, materials):
             # FBX uses material names. Reserve each canonical name once and give
             # the corresponding Blender shader a suffix, retaining its prefix.
             if slot in bpy.data.materials:
-                bpy.data.materials[slot].name = slot+'.study'
+                suffix = 1
+                while f'{slot}.study{suffix}' in bpy.data.materials:
+                    suffix += 1
+                bpy.data.materials[slot].name = f'{slot}.study{suffix}'
             materials[slot] = bpy.data.materials.new(slot)
+            if materials[slot].name != slot:
+                raise ValueError('Cannot reserve the FBX slot '+slot)
         obj.data.materials[i] = materials[slot]
     sockets = {}
     if source in {'village_cottage', 'village_barn', 'village_church'}:
@@ -148,7 +153,15 @@ def main(folder, render):
     plots = survey(scene.parent, pins)
     if folder.parent != scene.parent:
         raise ValueError('Place the new package beside the Blender study')
-    folder.mkdir(exist_ok=False)
+    for plot, _, _ in plots:
+        name = 'SM_church' if plot['id'] == 'church' else plot['id']
+        if 'ValeWash' in bpy.context.scene.objects[name].data.uv_layers:
+            raise ValueError('Reopen the original ValeOrganic.blend before exporting again')
+    with new_package(folder) as pending:
+        build(pending, plots, render)
+
+
+def build(folder, plots, render):
     materials = {}
     rows = {p['id']: export(folder, p, model, rec, materials) for p, model, rec in plots}
     save_json(folder/'intact.json', rows)

@@ -46,7 +46,9 @@ and wear in Battle. Measure rendering cost before adopting this approach.
 
 Start from the private #925 ValeOrganic.blend. The file and handoffs
 in the same folder are pinned in `vale_intact_inputs.json`. The script
-accepts a fresh sibling directory. The Blender file stays unchanged.
+accepts a fresh sibling directory. It stages files in a temporary folder
+and publishes the package on success. Reopen the original scene before
+retrying an export. The Blender file stays unchanged.
 Run from the repository root with Blender 5.3 in background mode.
 Set the three paths to the private Organic directory, a new child of
 it and the local house-bench refs folder containing credits.json.
@@ -74,14 +76,9 @@ camera settings at 40 and 150 metres. The renderer uses the fitted
 study objects and the exported colour multipliers. The engine still
 needs its own shots with the game materials and lighting.
 
-## Art review on 15 December
+## Camera checks
 
-At 40 m the tiles break up the red roof and damp marks collect beneath
-the eaves. I softened the first bake's square repair patches. The
-Tykocin photograph shows stronger individual tile edges, more broken
-fence lines and busier spaces between the front doors and the road.
-At 150 m, clay, slate and sheet roofs now differ more clearly. The
-churchyard perimeter is still very straight and gaps between buildings
-are wider than in the Kadłubiec aerial. Compare these again in Battle
-before deciding on a further pass. The two photos and their credits
-are on the local comparison page.
+At 40 m compare tile edges, runoff and the gaps in front fences with
+the Tykocin photograph. At 150 m compare the roof colours, churchyard
+perimeter and planting between buildings with the Kadłubiec aerial.
+The two photos and credits are on the local comparison page.

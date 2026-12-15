@@ -1,12 +1,15 @@
 """Numerical checks for the Vale finish. No editor or private files required."""
+from hashlib import sha256
 import json
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
-from vale_intact import atlas, centroid, charts, spill
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from vale_intact import atlas, centroid, charts, new_package, spill
 from vale_intact_review import review
 
 
@@ -15,6 +18,22 @@ class IntactTests(unittest.TestCase):
         self.record = dict(axis=0, bounds_m=[[-5, -3, 0], [5, 3, 8]],
                            wash=.84, phase=3.13, gap_m=.5,
                            gutters=[[[-5, 3, 6], [0, 3.09, 5.74]], [[.5, 3, 6], [5, 3, 6]]])
+
+    def test_publish_after_success(self):
+        with TemporaryDirectory() as root:
+            target = Path(root)/'trial'
+            with self.assertRaisesRegex(RuntimeError, 'test export'):
+                with new_package(target) as stage:
+                    (stage/'partial').touch()
+                    raise RuntimeError('test export')
+            self.assertEqual(list(Path(root).iterdir()), [])
+            with new_package(target) as stage:
+                (stage/'done').touch()
+                self.assertFalse(target.exists())
+            with self.assertRaises(FileExistsError):
+                with new_package(target):
+                    self.fail('Overwrote existing delivery')
+            self.assertTrue((target/'done').is_file())
 
     def test_published_set(self):
         root = Path(__file__).resolve().parent
@@ -90,6 +109,10 @@ class IntactTests(unittest.TestCase):
 
     def test_stable_per_plot(self):
         ref = atlas('byre', self.record, True)
+        self.assertEqual(sha256(ref.tobytes()).hexdigest(),
+                         '4f64a67f222052d5e7b0732a9c5ca830d55570b74febbe1b0bca0a534593068b')
+        self.assertEqual(sha256(atlas('west_1', self.record, False).tobytes()).hexdigest(),
+                         '245dadd11975403754218d8b53416ada0fbd6e3a0582f6de906f56aacfc17686')
         self.assertEqual(ref.dtype, np.uint8)
         self.assertGreater(ref.min(), 0)
         self.assertGreater(ref.std(), 15)

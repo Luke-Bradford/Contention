@@ -19,7 +19,9 @@ def readback(path, rec):
     ob, = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     mesh = ob.data
     mesh.calc_loop_triangles()
-    uv = rec['weather']['uv']
+    uv = rec['weather'].get('uv')
+    if type(uv) is not int or not 1 <= uv < len(mesh.uv_layers):
+        raise ValueError('Invalid weather UV index on '+path.name)
     if (len(mesh.loop_triangles) != rec['triangles'] or
             mesh.materials.keys() != rec['slots'] or
             len(mesh.color_attributes) != 1 or

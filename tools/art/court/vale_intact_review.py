@@ -15,12 +15,12 @@ def review(folder, refs):
             if not (where/(shot+'.png')).is_file():
                 raise FileNotFoundError(where/(shot+'.png'))
         row = photos[photo]
-        image = (refs/row['photo']).resolve(strict=True)
-        if not image.is_relative_to(refs.resolve()) or not image.is_file():
-            raise ValueError(photo)
         for field in ('source', 'license_url'):
             if not row[field].startswith('https://'):
                 raise ValueError(field)
+        image = (refs/row['photo']).resolve(strict=True)
+        if not image.is_relative_to(refs.resolve()) or not image.is_file():
+            raise ValueError(photo)
         values = dict(image=image.as_uri(), author=row['author'], license=row['license'],
                       source=row['source'], rights=row['license_url'])
         for name, value in values.items():

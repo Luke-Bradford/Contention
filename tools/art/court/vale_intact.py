@@ -1,6 +1,9 @@
 """Weather charts in local metres for the 45 intact Brodek Vale exteriors."""
+from contextlib import contextmanager
 from hashlib import sha256
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -12,6 +15,20 @@ WALL = {'RubbleStone', 'Stone', 'Render', 'LimeRender', 'FiredBrick', 'Brick',
 # Bottom-up pixel rectangles. Keep a separate projection for each aspect.
 CHARTS = ((0, 256, 512, 256), (0, 0, 256, 128), (256, 0, 256, 128),
           (0, 128, 256, 128), (256, 128, 256, 128))
+
+
+@contextmanager
+def new_package(destination):
+    """Publish only on success, on the same volume. Keep any prior delivery."""
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError(destination)
+    with TemporaryDirectory(dir=destination.parent, prefix='.vale-') as temp:
+        pending = Path(temp)/'art'
+        pending.mkdir()
+        yield pending
+        if destination.exists() or destination.is_symlink():
+            raise FileExistsError(destination)
+        pending.rename(destination)
 
 
 def digest(path):
