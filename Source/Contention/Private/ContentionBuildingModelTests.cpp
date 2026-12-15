@@ -150,7 +150,18 @@ bool FContentionBuildingModelValeTest::RunTest(const FString&)
 		return false;
 	}
 	TestEqual(TEXT("Vale has 45 buildings"), static_cast<int32>(Map.map->buildings.size()), 45);
+	// The table covers exactly the map's plots but the church: a renamed or added plot fails here, not silently as a procedural house.
+	int32 Aliased = 0;
+	for (const simcore::MapBuilding& B : Map.map->buildings)
+	{
+		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
+		const bool bChurch = Id == TEXT("church");
+		TestEqual(*FString::Printf(TEXT("%s is aliased unless it is the church"), *Id), ModelId(ValeMapId, Id) != Id, !bChurch);
+		Aliased += ModelId(ValeMapId, Id) != Id ? 1 : 0;
+	}
+	TestEqual(TEXT("every table entry is a Vale plot"), ValeModelCount(), Aliased);
 	int32 Checked = 0;
+	bool bChurchChecked = false;
 	for (const simcore::MapBuilding& B : Map.map->buildings)
 	{
 		const FString Id = UTF8_TO_TCHAR(B.id.c_str());
@@ -173,6 +184,11 @@ bool FContentionBuildingModelValeTest::RunTest(const FString&)
 		}
 		TestTrue(*FString::Printf(TEXT("%s fits its polygon"), *Id), FitsModel(Polygon, Mesh->GetBoundingBox(), Footprint));
 		++Checked;
+		bChurchChecked |= Id == TEXT("church");
+	}
+	if (Checked > 0) // Content is here (tools/unreal/import_vale.py ran): the Vale-specific model must be among those checked
+	{
+		TestTrue(TEXT("SM_church is imported and fits the church plot"), bChurchChecked);
 	}
 	AddInfo(FString::Printf(TEXT("%d of 45 Vale buildings have an imported model"), Checked));
 	return true;

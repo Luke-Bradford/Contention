@@ -67,6 +67,11 @@ const FModelAlias ValeModels[] = {
 };
 } // namespace
 
+int32 ValeModelCount()
+{
+	return UE_ARRAY_COUNT(ValeModels);
+}
+
 FString ModelId(const FString& MapId, const FString& BuildingId)
 {
 	if (MapId == ValeMapId)

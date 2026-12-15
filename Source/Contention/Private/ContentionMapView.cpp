@@ -52,10 +52,10 @@ TAutoConsoleVariable<int32> CVarRuinKit(TEXT("Contention.RuinKit"), 1,
 // comparisons. Default: the map's trees, which the sim owns. A command-line flag: it is read when the map is drawn.
 
 // Map dressing assets (#222), made by tools/unreal/setup_dressing.py.
-const TCHAR* const ValeStreetPath = TEXT("/Game/Environment/Vale/SM_ValeStreet.SM_ValeStreet");
 const TCHAR* const DressingDir = TEXT("/Game/Environment/Dressing");
 } // namespace
 
+const TCHAR* const ValeStreetPath = TEXT("/Game/Environment/Vale/SM_ValeStreet.SM_ValeStreet"); // Brodek Vale only (#915)
 const TCHAR* const AContentionMapView::TerrainMaterialPath = TEXT("/Game/Environment/Ground/M_Terrain.M_Terrain");
 
 AContentionMapView::AContentionMapView()
@@ -425,8 +425,9 @@ FString AContentionMapView::ModelIdOf(const FString& BuildingId) const
 	return Sim && Sim->GetMap() ? ContentionBuildingModel::ModelId(UTF8_TO_TCHAR(Sim->GetMap()->id.c_str()), BuildingId) : BuildingId;
 }
 
-UStaticMesh* AContentionMapView::BuildingModel(const FString& Id, int32 State)
+UStaticMesh* AContentionMapView::BuildingModel(const FString& BuildingId, int32 State)
 {
+	const FString Id = ModelIdOf(BuildingId); // Vale's plots share models: one cache entry per model, not per plot
 	const FString Key = State > 0 ? FString::Printf(TEXT("%s_s%d"), *Id, State) : Id; // the asset name, so each state caches on its own
 	if (const TObjectPtr<UStaticMesh>* Found = BuildingModels.Find(Key))
 	{
@@ -436,7 +437,7 @@ UStaticMesh* AContentionMapView::BuildingModel(const FString& Id, int32 State)
 	{
 		return nullptr;
 	}
-	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(ModelIdOf(Id), State), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *ContentionBuildingModel::MeshPath(Id, State), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!Mesh)
 	{
 		BuildingModelsTried.Add(Key);

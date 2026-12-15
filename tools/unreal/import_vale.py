@@ -40,4 +40,5 @@ def run():
         print("CONTENTION vale import:", api.describe(mesh))
 
 
-run()
+if __name__ in ("__main__", "__builtin__"):  # unreal -script executes the file as __main__; an import does nothing
+    run()

@@ -21,6 +21,7 @@ FString MeshPath(const FString& Id, int32 State = 0);
 // everywhere else). Damage states follow the model: SM_<model>_s<N>.
 inline constexpr TCHAR ValeMapId[] = TEXT("brodek_vale");
 FString ModelId(const FString& MapId, const FString& BuildingId);
+int32 ValeModelCount(); // the aliased plots: every Vale building but the church (the test checks them against map.json)
 
 // The socket names a model may carry for its wall-line footprint (mesh space, cm; the importer adds them from the record's
 // footprint_m, tools/unreal/asset_import.py). With both, FitsModel tests them instead of the mesh bounds, so steps, canopies and
