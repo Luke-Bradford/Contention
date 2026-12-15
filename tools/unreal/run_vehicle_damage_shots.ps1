@@ -25,7 +25,7 @@
 #                         fight does not roll), and the card line with all three. A look check, not sim state.
 #   3 bail_out    66.3 s  both lines: wrecks, an ADC tank burning since 59.35 s
 #   4 burning     80 s    the same view: fires and smoke columns standing
-#   5 crew        103.5 s the carriers: the third knocked out two seconds ago, its crew squad selected beside it
+#   5 crew        103.5 s the carriers: the third knocked out 1.8 s ago, its crew squad selected beside it
 #   6 burnt_out   130 s   both lines again after the fire's 60 s: wrecks only
 # The stills are copied to -Out as vd_<nn>_<view>.png, the burst frames to -Out\impacts, the game log to -Out\vd.log.
 param(
