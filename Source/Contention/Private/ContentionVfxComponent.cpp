@@ -1864,6 +1864,8 @@ void UContentionVfxComponent::DebugBlast(const FString& WeaponId, FVector2f At, 
 
 void UContentionVfxComponent::SpawnPendingFx(float Now)
 {
+	// Deliberately not cleared when Contention.FxNiagara turns off: an entry is a blast already in flight that took the Niagara
+	// path in Blast(), whose old layers were never added, so dropping it would erase the blast. The array dies with the component.
 	for (int32 I = PendingFx.Num() - 1; I >= 0; --I)
 	{
 		const FPendingFx P = PendingFx[I];
