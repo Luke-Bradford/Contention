@@ -2,7 +2,7 @@ import unittest
 import numpy as np
 from vale_edges import path, hedges, PPM, masks
 from vale_plan import build, centre
-from vale_aprons import crossing
+from vale_aprons import crossing, nearest_vertex
 
 
 class Edges(unittest.TestCase):
@@ -16,6 +16,16 @@ class Edges(unittest.TestCase):
         np.testing.assert_allclose(p[[0, -1]], [[1, 2], [105, 2]])
         np.testing.assert_allclose(np.linalg.norm(normal, axis=1), 1)
         self.assertGreater(np.ptp(p[:, 1]), 1)
+
+    def test_height_indices(self):
+        import json
+        values = json.loads('[0, 1.5, 2.5, 3.75, 1024]')
+        expected = [0, 2, 2, 4, 1024]
+        np.testing.assert_array_equal(nearest_vertex(np.array(values, 'f')), expected)
+        self.assertEqual([int(nearest_vertex(v)) for v in values], expected)
+        for bad in (np.nan, -1, 1025):
+            with self.assertRaisesRegex(ValueError, 'terrain'):
+                nearest_vertex(bad)
 
     def test_gravel_entrance(self):
         for strip in self.world['terrain']:

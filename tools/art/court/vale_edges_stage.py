@@ -1,11 +1,14 @@
 """Display edge masks and linked hedge instances in the private Vale scene."""
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import bmesh
 import bpy
 import numpy as np
+
+from vale_aprons import nearest_vertex
 
 
 def material(folder, record):
@@ -117,6 +120,9 @@ def trim_tracks(ob):
 
 
 def apply(folder):
+    library = os.environ.get('CONTENTION_CC0')
+    if not library or not Path(library).is_dir():
+        raise ValueError('Set CONTENTION_CC0 to the ambientCG root before rebuilding the street')
     rec = json.loads((folder/'edges.json').read_text(encoding='utf-8'))
     source = Path(bpy.data.filepath).parent/'maps/brodek_vale/map.json'
     if hashlib.sha256(source.read_bytes()).hexdigest() != rec['map_sha256']:
@@ -128,6 +134,9 @@ def apply(folder):
     old = sc.objects['SM_ValeStreet']
     street = build(read(source), read(source.parents[2]/'layout.json'),
                    dressing=read(source.with_name('dressing.json')))
+    # vale_street.build -> vale_surfaces.finish -> vale_geometry.obj links the mesh.
+    if street == old or street.type != 'MESH' or sc.objects.get(street.name) != street:
+        raise ValueError('Replacement Vale street is not a new mesh linked to the scene')
     bpy.data.objects.remove(old, do_unlink=True)
     street.name = 'SM_ValeStreet'
     mat = material(folder, rec)
@@ -140,7 +149,7 @@ def apply(folder):
         mesh.vertices.foreach_get('co', pts.ravel())
         x, y, z = pts.T
         valid = (x>=0) & (x<=1024) & (y>=0) & (y<=1024)
-        h[np.rint(y[valid]).astype(int), np.rint(x[valid]).astype(int)] = z[valid]
+        h[nearest_vertex(y[valid]), nearest_vertex(x[valid])] = z[valid]
         for i, m in enumerate(mesh.materials):
             if m.name != 'Pond':
                 mesh.materials[i] = mat
@@ -162,7 +171,7 @@ def apply(folder):
         stock = assets[plant['tree']]
         ob = bpy.data.objects.new(plant['feature'], stock[k % len(stock)])
         x, y = plant['xy']
-        ob.location = (x, y, h[round(y), round(x)]-.08)
+        ob.location = (x, y, h[nearest_vertex(y), nearest_vertex(x)]-.08)
         ob.rotation_euler.z = plant['yaw']
         scale = plant['radius']/2
         if plant['tree']:

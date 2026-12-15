@@ -24,6 +24,7 @@ the scene. The 40 m plots show uneven crowns and visible breaks. The 150 m
 view still lacks fine grass and soil variation. Compare with the
 [Kadłubiec aerial](https://commons.wikimedia.org/wiki/File:2022-05_Kad%C5%82ubiec_(13)_Z_lotu_ptaka.jpg)
 and [Tykocin oblique](https://commons.wikimedia.org/wiki/File:Zabudowa_rynku_w_Tykocinie.jpg).
+
 ## Check against the #915 baseline
 
 The original 40 m view at the shop shows grass penetrating a dark
