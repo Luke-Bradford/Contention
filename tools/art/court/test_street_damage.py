@@ -37,6 +37,25 @@ class Street(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plate(i)
 
+    def test_motion_footprint(self):
+        meta = json.loads((HERE / "street_motion.json").read_bytes())
+        self.assertEqual([m["cue"] for m in meta["meshes"]], list(BEATS))
+        self.assertEqual(meta["fps"], FPS)
+        self.assertLess(meta["max_error_m"], 0.01)
+        self.assertEqual(meta["format"], "RGBA16F")
+        width, height = meta["size"]
+        self.assertLessEqual(width * height * 8, 4 * 1024**2)
+        self.assertLessEqual(meta["samples"] * meta["rows_per_sample"], height)
+        corners = sum(8 * m["chips"] for m in meta["meshes"])
+        self.assertLessEqual(corners, width * meta["rows_per_sample"])
+        self.assertEqual(corners, 595 * 8)
+        for m in meta["meshes"]:
+            self.assertEqual(m["chips"] * 12, m["triangles"])
+            self.assertEqual(m["slots"], ["ValeFracture"])
+            lo, hi = m["motion_bounds"]
+            self.assertTrue(np.all(np.array(lo) <= m["bounds"][0]))
+            self.assertTrue(np.all(np.array(hi) >= m["bounds"][1]))
+
     def test_tracks(self):
         files = json.loads((HERE / "street_audio.json").read_bytes())
         self.assertEqual(files.keys(), {item[0] for item in audio.TRACKS})

@@ -77,7 +77,23 @@ def inspect(root):
     )
 
 
+def check_motion(folder):
+    record = json.loads((HERE / "street_motion.json").read_bytes())
+    if json.loads((folder / "motion.json").read_bytes()) != record:
+        raise ValueError("Wrong motion release")
+    if sha(folder / record["table"]) != record["sha256"]:
+        raise ValueError("Wrong fragment motion")
+    for mesh in record["meshes"]:
+        name = mesh["name"]
+        if (
+            sha(folder / (name + ".fbx")) != mesh["sha256"]
+            or json.loads((folder / (name + ".json")).read_bytes()) != mesh
+        ):
+            raise ValueError("Wrong fragment mesh " + name)
+
+
 def verify(root):
+    check_motion(root / "Motion")
     if inspect(root) != json.loads((HERE / "street_release.json").read_bytes()):
         raise ValueError("Street damage release has changed")
 
