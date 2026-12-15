@@ -5,7 +5,7 @@ from pathlib import Path
 from math import cos,sin,pi,tau,hypot
 from random import Random
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from vale_plan import MAIN,OUT,MAP,height,checks,read,pairs,PATH,centre
+from vale_plan import OUT,MAP,height,checks,read,pairs,centre
 from vale_steeple import steeple,CAP,COPPER,GRIT,LEAD,STONE,INK
 import bpy
 from vale_surfaces import coat,finish
