@@ -1,23 +1,27 @@
 """Builds the Niagara combat effects (#904) by script, through the Unreal MCP server (CLAUDE.md rule 5: no hand-made graphs).
-Re-runnable: every asset it makes is deleted and made again, so this file is the whole definition of the look's engine side.
+This file is the whole definition of the look's engine side; the art is Codex's combat package (#906, tools/art/court/COMBAT.md).
 
+  Remove-Item <checkout>/Content/Fx -Recurse    # with the editor STOPPED: the editor will not delete an asset it has loaded
   pwsh tools/unreal/start_mcp_editor.ps1 -Map /Game/Maps/LookDev -Project <checkout>/Contention.uproject   # editor + MCP
-  python tools/unreal/fx_interim_textures.py --out Saved/Fx/904/tex                            # interim atlas
-  python tools/unreal/build_vfx.py [--tex-dir Saved/Fx/904/tex]
+  $env:UE_MCP_TIMEOUT = '600'                   # the start script leaves a short readiness timeout in the shell
+  python tools/unreal/build_vfx.py [--tex-dir <art checkout>/Saved/Court/Combat/Import/Textures]   # exits non-zero on stack errors
   pwsh tools/unreal/start_mcp_editor.ps1 -Stop
 
 Assets (Content/ is Perforce, never git), all under /Game/Fx:
-  Textures/T_FxSmoke        8 x 8 smoke flipbook (RGB baked light, A opacity). The interim atlas from fx_interim_textures.py until the
-                            art atlases from the Blender gas sims arrive (docs/art/claude-brief.md); then only TEXTURES changes.
-  M_FxSmoke                 lit translucent sprite: base colour = particle colour x atlas light, opacity = atlas alpha x particle alpha,
-                            soft where it meets the ground (depth fade). Sub-image blending between flipbook frames.
-  M_FxFire                  unlit translucent sprite: emissive = particle colour (HDR) x atlas, cooling with age (particle relative time)
+  Textures/T_Fx*            Codex's six flipbooks: fireball, dirt column, heavy and light smoke, dust burst, fire loop (8 x 8 tiles,
+                            the whole clip grows inside each tile, ground pivot). Linear for the emissive pair, sRGB for the rest.
+  M_FxDirtColumn, M_FxSmokeHeavy, M_FxSmokeLight, M_FxDustBurst
+                            lit translucent sprites: base colour = particle colour x atlas, opacity = atlas alpha x particle alpha,
+                            soft where they meet the ground (depth fade), frames blended. (Six-way light from _rlt/_bbf: next.)
+  M_FxFireball, M_FxFireLoop
+                            unlit translucent: emissive = particle colour (HDR gain) x the linear atlas; the clip cools itself
   M_FxGlow                  unlit additive round glow (the old T_VfxGlow sprite): the flash
   M_FxDebris                opaque lit mesh particles: base colour = particle colour
   NS_FxShellImpact          the layered shell impact on open ground: flash and light, fireball, dirt column, debris (mesh, collides
-                            with the scene depth), ground dust, lingering smoke. User parameter User.SoilColour (linear) tints the
-                            column, debris and dust from the ground the shell hit (the C++ sets it from the surface it reads).
+                            with the ground), ground dust, lingering smoke. User.SoilColour (linear) tints the debris from the
+                            ground the shell hit; User.ReadScale keeps the read from far cameras (both set by the C++).
 The effect is cosmetic and plays from the sim's Impact event (ContentionVfxComponent::Blast); nothing here feeds a rule.
+fx_interim_textures.py made the placeholder atlas used before #906; kept for tests without the art checkout.
 """
 import argparse
 import json
@@ -29,7 +33,17 @@ import ue_mcp  # noqa: E402
 
 ROOT = "/Game/Fx"
 NS = f"{ROOT}/NS_FxShellImpact"
-TEXTURES = {"T_FxSmoke": "T_FxSmokeInterim.png"}  # asset name -> file in --tex-dir
+# asset name -> (file in --tex-dir, sRGB). Codex's gas-sim flipbooks (#906, tools/art/court/COMBAT.md): 8 x 8 tiles of 256 px,
+# row-major from top left, the whole clip in each tile (it grows inside the tile), straight alpha, ground pivot (0.5, 0.9609375).
+TEXTURES = {
+    "T_FxFireball": ("fireball.png", False),      # linear emissive
+    "T_FxDirtColumn": ("dirt_column.png", True),
+    "T_FxSmokeHeavy": ("smoke_heavy.png", True),  # lit sRGB fallback; the six-way _rlt/_bbf pair comes next
+    "T_FxSmokeLight": ("smoke_light.png", True),
+    "T_FxDustBurst": ("dust_burst.png", True),
+    "T_FxFireLoop": ("fire_loop.png", False),     # linear emissive, loops
+}
+PIVOT = {"x": 0.5, "y": 0.9609375}
 GLOW_TEXTURE = "/Game/Vfx/Textures/T_VfxGlow.T_VfxGlow"   # setup_vfx.py's self-made round glow
 DEBRIS_MESH = "/Engine/BasicShapes/Cube.Cube"              # interim clod until the art debris kit arrives
 
@@ -66,6 +80,8 @@ def obj(path):
 def delete_if_exists(path):
     if call(f"{ASSET_TS}.exists", path=path):
         call(f"{ASSET_TS}.delete", path=path)
+        if call(f"{ASSET_TS}.exists", path=path):   # a referenced asset is not deleted, silently
+            raise RuntimeError(f"{path} could not be deleted (still referenced?)")
 
 
 # ---------------------------------------------------------------------------------------------------------------- materials
@@ -111,45 +127,58 @@ class Mat:
         return self.obj
 
 
-def build_materials(smoke_tex):
-    mats = {}
-    # Smoke, dust and soil: lit, so the sun and sky shade it like the ground beside it.
-    m = Mat("M_FxSmoke", BlendMode="BLEND_Translucent", ShadingModel="MSM_DefaultLit",
+# material key -> asset name (--skip-materials reuses them)
+MATERIALS = {"dirt": "M_FxDirtColumn", "smoke_heavy": "M_FxSmokeHeavy", "smoke_light": "M_FxSmokeLight", "dust": "M_FxDustBurst",
+             "fireball": "M_FxFireball", "fire_loop": "M_FxFireLoop", "glow": "M_FxGlow", "debris": "M_FxDebris"}
+
+
+def lit_flipbook(name, tex, fade_cm=120.0):
+    """Smoke, dust and soil: lit translucent, so the sun and sky shade it like the ground beside it. Base colour = particle colour x
+    the atlas colour, opacity = atlas alpha x particle alpha, soft where it meets the ground (depth fade), frames blended."""
+    m = Mat(name, BlendMode="BLEND_Translucent", ShadingModel="MSM_DefaultLit",
             TranslucencyLightingMode="TLM_VolumetricPerVertexNonDirectional", bUsedWithNiagaraSprites=True)
-    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=smoke_tex, bBlend=True)
+    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=tex, bBlend=True)
     pc = m.node("ParticleColor")
     m.out(m.mul(atlas, "RGB", pc, "RGB"), "", "MP_BaseColor")
-    fade = m.node("DepthFade", FadeDistanceDefault=120.0)
+    fade = m.node("DepthFade", FadeDistanceDefault=fade_cm)
     m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
     m.out(fade, "", "MP_Opacity")
     m.out(m.node("Constant", R=1.0), "", "MP_Roughness")
     m.out(m.node("Constant", R=0.0), "", "MP_Specular")
-    mats["smoke"] = m.finish()
+    return m.finish()
 
-    # Fire: HDR particle colour x the flipbook, cooling as it ages ((1 - t)^2 on the emission).
-    m = Mat("M_FxFire", BlendMode="BLEND_Translucent", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
-    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=smoke_tex, bBlend=True)
+
+def fire_flipbook(name, tex):
+    """Fire: unlit, emissive = particle colour (HDR gain) x the linear atlas. The clip cools itself (Codex bakes the temperature)."""
+    m = Mat(name, BlendMode="BLEND_Translucent", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
+    atlas = m.node("TextureSampleParameterSubUV", ParameterName="Atlas", Texture=tex, bBlend=True)
     pc = m.node("ParticleColor")
-    age = m.node("ParticleRelativeTime")
-    cool = m.node("OneMinus")
-    m.link(age, "", cool, "")
-    cool2 = m.mul(cool, "", cool, "")
-    heat = m.mul(m.mul(pc, "RGB", atlas, "RGB"), "", cool2, "")
-    m.out(heat, "", "MP_EmissiveColor")
+    m.out(m.mul(pc, "RGB", atlas, "RGB"), "", "MP_EmissiveColor")
     fade = m.node("DepthFade", FadeDistanceDefault=80.0)
     m.link(m.mul(atlas, "A", pc, "A"), "", fade, "Opacity")
     m.out(fade, "", "MP_Opacity")
-    mats["fire"] = m.finish()
+    return m.finish()
+
+
+def build_materials(tex):
+    mats = {
+        "dirt": lit_flipbook(MATERIALS["dirt"], tex["T_FxDirtColumn"]),
+        "smoke_heavy": lit_flipbook(MATERIALS["smoke_heavy"], tex["T_FxSmokeHeavy"], 200.0),
+        "smoke_light": lit_flipbook(MATERIALS["smoke_light"], tex["T_FxSmokeLight"], 200.0),
+        "dust": lit_flipbook(MATERIALS["dust"], tex["T_FxDustBurst"]),
+        "fireball": fire_flipbook(MATERIALS["fireball"], tex["T_FxFireball"]),
+        "fire_loop": fire_flipbook(MATERIALS["fire_loop"], tex["T_FxFireLoop"]),
+    }
 
     # Flash: additive round glow.
-    m = Mat("M_FxGlow", BlendMode="BLEND_Additive", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
+    m = Mat(MATERIALS["glow"], BlendMode="BLEND_Additive", ShadingModel="MSM_Unlit", bUsedWithNiagaraSprites=True)
     glow = m.node("TextureSampleParameter2D", ParameterName="Glow", Texture=GLOW_TEXTURE)
     pc = m.node("ParticleColor")
     m.out(m.mul(m.mul(glow, "RGB", glow, "A"), "", m.mul(pc, "RGB", pc, "A"), ""), "", "MP_EmissiveColor")
     mats["glow"] = m.finish()
 
     # Debris: opaque, coloured per particle.
-    m = Mat("M_FxDebris", ShadingModel="MSM_DefaultLit", bUsedWithNiagaraMeshParticles=True, bUsedWithNiagaraSprites=True)
+    m = Mat(MATERIALS["debris"], ShadingModel="MSM_DefaultLit", bUsedWithNiagaraMeshParticles=True, bUsedWithNiagaraSprites=True)
     pc = m.node("ParticleColor")
     m.out(pc, "RGB", "MP_BaseColor")
     m.out(m.node("Constant", R=0.95), "", "MP_Roughness")
@@ -302,6 +331,17 @@ class Emitter:
         self.set(UPDATE, mod, "Number Of Frames", 64.0)
         return self.renderer(0, Material=ref(material), SubImageSize={"x": 8, "y": 8}, bSubImageBlend=True, SortMode="ViewDistance")
 
+    def clip(self, material, tilt_deg):
+        """One of Codex's clips (#906): the whole event grows inside each tile, so the sprite keeps its size, stands on its ground
+        pivot, plays the 64 frames once over its life and stays upright (the template spins sprites 0-360, which laid r7's
+        column on its side): rotation within +-tilt_deg. No push, no gravity: the motion is in the frames."""
+        self.set(SPAWN, "InitializeParticle", "Sprite Rotation Angle Min", -tilt_deg)
+        self.set(SPAWN, "InitializeParticle", "Sprite Rotation Angle Max", tilt_deg)
+        self.set(SPAWN, "AddVelocity", "Velocity Speed", 0.0)
+        self.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, 0.0)).set(UPDATE, "Drag", "Drag", 0.0)
+        self.flipbook(material)
+        return self.renderer(0, PivotInUVSpace=PIVOT)
+
 
 def build_system(mats):
     delete_if_exists(NS)
@@ -325,39 +365,22 @@ def build_system(mats):
     # Daylight: the ground barely lights up (r3 at 150 m: a full-strength pool read as a lamp), so diffuse is scaled down.
     e.renderer(1, RadiusScale=6.0, bUseInverseSquaredFalloff=False, DefaultExponent=2.0, bAffectsTranslucency=True, DiffuseScale=0.1)
 
-    # 2. Fireball: a handful of hot, self-cooling flipbook sprites swelling out of the strike and rising.
+    # Sizes: the 81 mm reference blast. Codex's content fills only part of its tile (r8 at Codex's medium band, 6-8 m sprites, gave a
+    # 3 m column), so the sprites are sized for what the frames show against the reference stills: a dirt column 10-15 m high.
+    # User.ReadScale keeps the read from far cameras. Lifetimes: the clip's own length (combat.json duration_s), a little spread.
+    # 2. Fireball: two hot sprites, 0.5 s, a little apart so it is not one disc.
     e = Emitter("Fireball", "OmnidirectionalBurst")
-    e.burst(5).life(0.2, 0.4).size(90.0, 160.0).colour((5.0, 1.6, 0.35, 1.0))
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 60.0).set(SPAWN, "AddVelocity", "Velocity Speed", 420.0)
-    e.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, 250.0)).set(UPDATE, "Drag", "Drag", 4.0)
-    e.grow([(0.0, 0.6), (0.3, 1.4), (1.0, 1.9)]).alpha([(0.0, 1.0), (0.6, 0.8), (1.0, 0.0)]).read_size()
-    e.flipbook(mats["fire"])
+    e.burst(2).life(0.5, 0.6).size(950.0, 1150.0).colour((1.4, 0.75, 0.35, 0.9))  # x3 white clipped to a white ring in daylight (r9)
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 60.0)
+    e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["fireball"], 8.0)
 
-    # 3. Dirt column: soil thrown up in a narrow cone (reference: a column 3-4 x taller than wide, brown-black), speeds spread
-    # so the sprites string out into a column instead of a cap, slowing under drag and falling back, lit.
+    # 3. Dirt column: three of Codex's columns overlapping (its frames carry the jets and the thrown clods), 1.5 s.
     e = Emitter("Column", "OmnidirectionalBurst")
-    e.burst(54).life(2.4, 4.4).size(140.0, 260.0).colour(SOIL)
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 45.0)
-    e.set(SPAWN, "AddVelocity", "Velocity Mode", IN_CONE).set(SPAWN, "AddVelocity", "Cone Axis", (0.0, 0.0, 1.0))
-    e.ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 500.0, 2300.0).set(SPAWN, "AddVelocity", "Cone Angle", 15.0)
-    e.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, -450.0)).set(UPDATE, "Drag", "Drag", 1.6)
-    e.grow([(0.0, 0.6), (0.3, 1.4), (1.0, 2.6)]).alpha([(0.0, 1.0), (0.6, 0.85), (1.0, 0.0)]).read_size()
-    e.flipbook(mats["smoke"])
-
-    # 3b. Jets: the fibrous vertical grain of a real column (reference ref_01/ref_05): fast, narrow sprites stretched along their
-    # velocity, shooting up through the column and thinning in about a second.
-    e = Emitter("Jets", "OmnidirectionalBurst")
-    e.burst(26).life(0.6, 1.3).colour(SOIL)
-    e.set(SPAWN, "InitializeParticle", "Sprite Size Mode", SIZE_RANDOM_NONUNIFORM)
-    e.set(SPAWN, "InitializeParticle", "Sprite Size Min", (40.0, 260.0))
-    e.set(SPAWN, "InitializeParticle", "Sprite Size Max", (90.0, 560.0))
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 30.0)
-    e.set(SPAWN, "AddVelocity", "Velocity Mode", IN_CONE).set(SPAWN, "AddVelocity", "Cone Axis", (0.0, 0.0, 1.0))
-    e.ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 1400.0, 3200.0).set(SPAWN, "AddVelocity", "Cone Angle", 18.0)
-    e.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, -800.0)).set(UPDATE, "Drag", "Drag", 2.2)
-    e.grow([(0.0, 0.8), (1.0, 1.6)]).alpha([(0.0, 1.0), (0.5, 0.7), (1.0, 0.0)]).read_size()
-    e.flipbook(mats["smoke"])
-    e.renderer(0, Alignment="VelocityAligned")
+    e.burst(3).life(1.5, 1.9).size(2000.0, 2400.0).colour((1.0, 1.0, 1.0, 1.0))
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 70.0)
+    e.grow([(0.0, 1.0), (1.0, 1.1)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["dirt"], 7.0)
 
     # 4. Debris: clods thrown in a wide cone, falling under gravity and landing on the terrain (CPU ray-traced collision against
     # the battle view's ground mesh, which blocks queries on every channel). A GPU sim drew nothing in the uncooked game (r4).
@@ -366,8 +389,8 @@ def build_system(mats):
     e.set(SPAWN, "InitializeParticle", "Color Mode", COLOUR_DIRECT).colour(SOIL)
     # spawned above the crater lip: at ground height the depth collision stopped every clod on its first frame (r3)
     e.set(SPAWN, "InitializeParticle", "UsePositionOffset", True).set(SPAWN, "InitializeParticle", "Position Offset", (0.0, 0.0, 80.0))
-    # 5-15 cm: at 40 m a speck of 2-4 px, as the references' flecks; larger cubes read as boxes (r5)
-    e.set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Min", 0.05).set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Max", 0.15)
+    # 5-9 cm cubes: at 40 m a speck, as the references' flecks; larger cubes read as boxes (r5, r8). Codex's clod meshes replace them.
+    e.set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Min", 0.05).set(SPAWN, "InitializeParticle", "Mesh Uniform Scale Max", 0.09)
     e.set(SPAWN, "AddVelocity", "Cone Axis", (0.0, 0.0, 1.0))
     e.ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 700.0, 2600.0).set(SPAWN, "AddVelocity", "Cone Angle", 55.0)
     e.set(UPDATE, "Drag", "Drag", 0.3)   # the template's drag kept the clods inside the column (r5); clods are flung wide
@@ -375,22 +398,22 @@ def build_system(mats):
     e.renderer(0, Meshes=[{"mesh": ref(DEBRIS_MESH), "scale": {"x": 1, "y": 1, "z": 1}}], OverrideMaterials=[{"explicitMat": ref(mats["debris"])}],
                bOverrideMaterials=True)
 
-    # 5. Ground dust: a low skirt pushed out along the ground, pale soil, a few seconds.
+    # 5. Ground dust: Codex's dust burst in a ring round the strike, rolling out slowly along the ground, 2 s. The atlas is near
+    # white; in full sun it read as cotton wool over the column (r8), so it is tinted to dry soil and kept thin.
     e = Emitter("Dust", "OmnidirectionalBurst")
-    e.burst(12).life(2.2, 3.4).size(220.0, 360.0).colour(SOIL)
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 140.0).ranged_read(SPAWN, "AddVelocity", "Velocity Speed", 550.0, 750.0)
-    e.set(SPAWN, "AddVelocity", "Origin Offset", (0.0, 0.0, 250.0))  # push out from a point above: outward and down
-    e.set(UPDATE, "GravityForce", "Gravity", (0.0, 0.0, 0.0)).set(UPDATE, "Drag", "Drag", 2.6)
-    e.grow([(0.0, 0.6), (1.0, 2.2)]).alpha([(0.0, 0.0), (0.08, 0.55), (1.0, 0.0)]).read_size()
-    e.flipbook(mats["smoke"])
+    e.burst(5).life(2.0, 2.6).size(900.0, 1200.0).colour((0.40, 0.36, 0.30, 0.55))
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 300.0)
+    e.grow([(0.0, 1.0), (1.0, 1.25)]).alpha([(0.0, 1.0), (1.0, 1.0)]).read_size()
+    e.clip(mats["dust"], 10.0)
+    e.set(SPAWN, "AddVelocity", "Velocity Speed", 160.0).set(UPDATE, "Drag", "Drag", 1.0)
 
-    # 6. Lingering smoke: what hangs over the strike once the column falls, rising slowly and leaning downwind.
+    # 6. Lingering smoke: Codex's heavy smoke from 0.35 s, its 8 s clip stretched over 10-14 s, rising slowly and leaning downwind.
     e = Emitter("Smoke", "OmnidirectionalBurst")
-    e.burst(9, at=0.35).life(9.0, 14.0).size(300.0, 480.0).colour((0.17, 0.13, 0.09, 0.45))
-    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 150.0).set(SPAWN, "AddVelocity", "Velocity Speed", 120.0)
-    e.set(UPDATE, "GravityForce", "Gravity", (60.0, 20.0, 35.0)).set(UPDATE, "Drag", "Drag", 0.35)
-    e.grow([(0.0, 0.7), (0.4, 1.8), (1.0, 3.0)]).alpha([(0.0, 0.0), (0.06, 0.9), (0.5, 0.6), (1.0, 0.0)]).read_size()
-    e.flipbook(mats["smoke"])
+    e.burst(3, at=0.35).life(10.0, 14.0).size(1900.0, 2400.0).colour((0.55, 0.47, 0.38, 0.85))  # r9: blue-grey; refs brown-black
+    e.set(SPAWN, "ShapeLocation", "Sphere Radius", 150.0)
+    e.grow([(0.0, 1.0), (1.0, 1.35)]).alpha([(0.0, 1.0), (0.85, 1.0), (1.0, 0.0)]).read_size()
+    e.clip(mats["smoke_heavy"], 10.0)
+    e.set(UPDATE, "GravityForce", "Gravity", (60.0, 20.0, 30.0)).set(UPDATE, "Drag", "Drag", 0.35)
 
     call(f"{ASSET_TS}.save_assets", asset_paths=[NS])
     state = call(f"{SYS_TS}.GetSystemCompileState", system=ref(obj(NS)))
@@ -400,28 +423,39 @@ def build_system(mats):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tex-dir", default="Saved/Fx/904/tex")
+    ap.add_argument("--tex-dir", default="Saved/Court/Combat/Import/Textures")  # Codex's package (CONTENTION_COMBAT)
     ap.add_argument("--skip-materials", action="store_true")
     args = ap.parse_args()
     ue_mcp.connect()
     textures = {}
-    for name, file in TEXTURES.items():
+    if not args.skip_materials:
+        # Users first: the editor refuses to delete a texture a material or the system still references (2026-12-15).
+        delete_if_exists(NS)
+        for name in MATERIALS.values():
+            delete_if_exists(f"{ROOT}/{name}")
+    for name, (file, srgb) in TEXTURES.items():
         src = os.path.abspath(os.path.join(args.tex_dir, file))  # the editor resolves relative paths from its own folder
         if not args.skip_materials:
             delete_if_exists(f"{ROOT}/Textures/{name}")
             call(f"{TEX_TS}.import_file", folder_path=f"{ROOT}/Textures", asset_name=name, source_file=src.replace("\\", "/"))
+            set_props(obj(f"{ROOT}/Textures/{name}"), SRGB=srgb)
             call(f"{ASSET_TS}.save_assets", asset_paths=[f"{ROOT}/Textures/{name}"])   # import leaves it unsaved
         textures[name] = obj(f"{ROOT}/Textures/{name}")
     if args.skip_materials:
-        mats = {k: obj(f"{ROOT}/{n}") for k, n in (("smoke", "M_FxSmoke"), ("fire", "M_FxFire"), ("glow", "M_FxGlow"), ("debris", "M_FxDebris"))}
+        mats = {k: obj(f"{ROOT}/{n}") for k, n in MATERIALS.items()}
     else:
-        mats = build_materials(textures["T_FxSmoke"])
+        mats = build_materials(textures)
     state, issues = build_system(mats)
     print(f"compile: {state.get('aggregateStatus')}, errors {state.get('bHasErrors')}, warnings {state.get('bHasWarnings')}")
+    errors = 0
     for i in issues.get("issues", []):
         if i["severity"] != "Info":   # version upgrade notes from the engine's templates are Info
+            errors += i["severity"] == "Error"
             print(f"{i['severity']}: {i['location']['emitterName']} {i['stackDisplayPath']}: {i['shortDescription']}: "
                   f"{i['longDescription'][:300]} fixes={[f.get('description', f) if isinstance(f, dict) else f for f in i['fixes']]}")
+    if errors or state.get("bHasErrors"):
+        # A broken system crashes the game when ContentionVfxComponent loads it (2026-12-15): never hand one to a capture run.
+        sys.exit(f"{errors} stack errors: the system is not usable; fix and rebuild")
 
 
 if __name__ == "__main__":
