@@ -1,0 +1,5986 @@
+{
+ "version": 1,
+ "map": "brodek_vale",
+ "doc": "Autumn. Long gardens, livestock yards and orchards along the main road.",
+ "seed": 244,
+ "mood": {
+  "season": "late_autumn",
+  "sky": "overcast",
+  "hdri": "overcast_soil_puresky",
+  "wetness": 0.7,
+  "puddle_cover_pct": 12,
+  "haze": "light, 300 m visibility softening",
+  "foliage": "deciduous bare except oaks (dry brown leaves); pines evergreen; grass dull yellow-green; no snow"
+ },
+ "assets": {
+  "hedge_mass": {
+   "class": "sim",
+   "what": "Field hedge: hawthorn, blackthorn, hazel, field maple, dog rose; bare twigs with ivy and privet so it reads opaque",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 2.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own hedge-strip generator (tools/art/vegetation, cards on a 2 m wide spine)",
+     "local": false
+    }
+   ]
+  },
+  "hedge_garden": {
+   "class": "sim",
+   "what": "Clipped garden hedge between plots: privet, hornbeam or thuja, dense to the ground, flat top; bare twigs in late autumn but opaque (hornbeam keeps its dry leaves, thuja is evergreen)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 1.2,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation (clipped hedge variant, own)",
+     "local": false
+    }
+   ]
+  },
+  "wall_fieldstone": {
+   "class": "sim",
+   "what": "Dry fieldstone wall with lime-mortar cap, 0.6 m thick",
+   "height_m": [
+    1.1,
+    1.3
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Rock063",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Rock064",
+     "local": true
+    }
+   ],
+   "construction": {
+    "walls": "fieldstone_600"
+   }
+  },
+  "wall_brick_garden": {
+   "class": "sim",
+   "what": "Garden wall: solid brick 25 cm to 1.2 m under lime render with a brick coping (solid to the top: the sim reads it as heavy cover, construction.md section 9)",
+   "height_m": [
+    1.1,
+    1.3
+   ],
+   "footprint_m": 0.4,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks105",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster002",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Metal027",
+     "local": true
+    }
+   ],
+   "construction": {
+    "walls": "brick_250",
+    "skin": "lime_render"
+   }
+  },
+  "wall_churchyard": {
+   "class": "sim",
+   "what": "Churchyard wall: whitewashed rendered brick with a tiled coping",
+   "height_m": [
+    1.1,
+    1.3
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster001",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks113A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "RoofingTiles014A",
+     "local": true
+    }
+   ],
+   "construction": {
+    "walls": "brick_380",
+    "skin": "whitewash_render"
+   }
+  },
+  "wall_pier": {
+   "class": "sim",
+   "what": "Square brick or stone pier ending a wall at a gap (inside the wall's end cell)",
+   "height_m": [
+    1.3,
+    1.5
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks106A",
+     "local": true
+    }
+   ],
+   "construction": {
+    "walls": "brick_380"
+   }
+  },
+  "grass_rough": {
+   "class": "soft",
+   "what": "Rough meadow grass, dull yellow-green, tussocks",
+   "height_m": [
+    0.1,
+    0.4
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Grass004",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Grass005",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "grass cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "grass_verge": {
+   "class": "soft",
+   "what": "Uncut verge: dead grass, nettle and thistle stalks",
+   "height_m": [
+    0.3,
+    0.7
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Grass001",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "verge cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "leaf_litter": {
+   "class": "soft",
+   "what": "Wet leaf litter and pine needles",
+   "height_m": [
+    0.0,
+    0.05
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "ScatteredLeaves009",
+     "local": true
+    }
+   ]
+  },
+  "bracken_dead": {
+   "class": "soft",
+   "what": "Dead brown bracken and bramble",
+   "height_m": [
+    0.3,
+    0.8
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "bracken cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "shrub_understorey": {
+   "class": "soft",
+   "what": "Hazel, elder and young hornbeam, mostly bare; men push through",
+   "height_m": [
+    0.8,
+    2.5
+   ],
+   "footprint_m": 2.5,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (small-height variants)",
+     "local": false
+    }
+   ]
+  },
+  "log_fallen": {
+   "class": "soft",
+   "what": "Fallen trunk or branch pile, mossy",
+   "height_m": [
+    0.2,
+    0.5
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (trunk only)",
+     "local": false
+    }
+   ]
+  },
+  "stump": {
+   "class": "soft",
+   "what": "Cut stump",
+   "height_m": [
+    0.2,
+    0.5
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "stump mesh (own)",
+     "local": false
+    }
+   ]
+  },
+  "field_fallow": {
+   "class": "soft",
+   "what": "Unharvested weedy fallow: dry stalks, goosefoot, thistle",
+   "height_m": [
+    0.4,
+    0.8
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground054",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "dry-weed cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "field_stubble": {
+   "class": "soft",
+   "what": "Cereal stubble rows over damp soil",
+   "height_m": [
+    0.05,
+    0.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground106",
+     "local": true
+    }
+   ]
+  },
+  "field_ploughed": {
+   "class": "soft",
+   "what": "Ploughed furrows, wet clods",
+   "height_m": [
+    0.0,
+    0.3
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground108",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Ground109",
+     "local": true
+    }
+   ]
+  },
+  "field_winter_wheat": {
+   "class": "soft",
+   "what": "Winter wheat sprouts in drilled rows over brown soil",
+   "height_m": [
+    0.05,
+    0.15
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground110",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "sprout cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "reeds_low": {
+   "class": "soft",
+   "what": "Common reed and reedmace, brown, broken and bent (capped: see section 4)",
+   "height_m": [
+    0.6,
+    1.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "reed cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "sedge_tussock": {
+   "class": "soft",
+   "what": "Sedge tussocks in standing water",
+   "height_m": [
+    0.2,
+    0.5
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "tussock cards (own)",
+     "local": false
+    }
+   ]
+  },
+  "water_standing": {
+   "class": "soft",
+   "what": "Shallow standing water, dull reflective, with floating leaves",
+   "height_m": [
+    0.0,
+    0.0
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "water material (Unreal)",
+     "local": false
+    }
+   ]
+  },
+  "mud_yard": {
+   "class": "soft",
+   "what": "Trampled mud and broken concrete yard",
+   "height_m": [
+    0.0,
+    0.05
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground111",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete042A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete047A",
+     "local": true
+    }
+   ]
+  },
+  "garden_plot": {
+   "class": "soft",
+   "what": "Dug vegetable plot with cabbage stumps and stakes under 0.5 m",
+   "height_m": [
+    0.0,
+    0.5
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Ground112",
+     "local": true
+    }
+   ]
+  },
+  "lawn_mown": {
+   "class": "soft",
+   "what": "Mown lawn, 3-6 cm, worn bare at gates and under the washing line, moss in the shade",
+   "height_m": [
+    0.0,
+    0.06
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Grass004",
+     "local": true
+    }
+   ]
+  },
+  "veg_brassica": {
+   "class": "soft",
+   "what": "Rows of winter kale, cabbage and sprouts, 0.3-0.6 m, blue-green, gaps where heads were cut",
+   "height_m": [
+    0.3,
+    0.6
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (plant cards)",
+     "local": false
+    }
+   ]
+  },
+  "veg_leeks": {
+   "class": "soft",
+   "what": "Rows of leeks and the dead tops of carrots and parsnips, 0.2-0.5 m",
+   "height_m": [
+    0.2,
+    0.5
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (plant cards)",
+     "local": false
+    }
+   ]
+  },
+  "straw_mulch": {
+   "class": "soft",
+   "what": "Strawberry bed under pale straw, low clumps of red-brown leaves",
+   "height_m": [
+    0.0,
+    0.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "cane_fruit": {
+   "class": "soft",
+   "what": "Raspberry and currant canes on wires, leafless, cut back to 1.2 m; sparse, a man walks through the row gaps",
+   "height_m": [
+    0.8,
+    1.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (cane cards)",
+     "local": false
+    }
+   ]
+  },
+  "paving_path": {
+   "class": "soft",
+   "what": "Concrete-slab or brick path from the street or yard to an entrance",
+   "height_m": [
+    0.0,
+    0.05
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "PavingStones151",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "PavingStones152",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "PavingStones153",
+     "local": true
+    }
+   ]
+  },
+  "gravel": {
+   "class": "soft",
+   "what": "Loose gravel and grit",
+   "height_m": [
+    0.0,
+    0.05
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Gravel043",
+     "local": true
+    }
+   ]
+  },
+  "asphalt_patched": {
+   "class": "soft",
+   "what": "Rural asphalt, patched and cracked, worn edges",
+   "height_m": [
+    0.0,
+    0.0
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Road007",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Road008A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Asphalt031",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Asphalt033",
+     "local": true
+    }
+   ]
+  },
+  "track_dirt": {
+   "class": "soft",
+   "what": "Dirt double rut with a grass median",
+   "height_m": [
+    0.0,
+    0.2
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Road012A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Road013A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Ground054",
+     "local": true
+    }
+   ]
+  },
+  "kerb": {
+   "class": "soft",
+   "what": "Concrete kerb 0.12 m, chipped",
+   "height_m": [
+    0.1,
+    0.15
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete034",
+     "local": true
+    }
+   ]
+  },
+  "pavement": {
+   "class": "soft",
+   "what": "Concrete-slab pavement 1.5 m",
+   "height_m": [
+    0.0,
+    0.15
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "PavingStones151",
+     "local": true
+    }
+   ]
+  },
+  "puddle": {
+   "class": "soft",
+   "what": "Puddle: wetness mask, no geometry",
+   "height_m": [
+    0.0,
+    0.0
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "material layer (Unreal)",
+     "local": false
+    }
+   ]
+  },
+  "rubble_low": {
+   "class": "soft",
+   "what": "Brick and plaster chunks, fist to brick sized, roof-tile shards",
+   "height_m": [
+    0.0,
+    0.3
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks108A",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "scanned-style debris set (own)",
+     "local": false
+    }
+   ]
+  },
+  "litter": {
+   "class": "soft",
+   "what": "Paper, plastic, cans, cardboard (no readable brand)",
+   "height_m": [
+    0.0,
+    0.1
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "cardboard_box_01",
+     "local": true
+    }
+   ]
+  },
+  "crater_decal": {
+   "class": "soft",
+   "what": "Shell crater: scorched centre, ejecta ring; decal plus <= 0.3 m relief",
+   "height_m": [
+    0.0,
+    0.3
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "crater decal set (own)",
+     "local": false
+    }
+   ]
+  },
+  "scorch_decal": {
+   "class": "soft",
+   "what": "Scorch and blast marks on ground or facade",
+   "height_m": [
+    0.0,
+    0.0
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "decal set (own)",
+     "local": false
+    }
+   ]
+  },
+  "molehill": {
+   "class": "soft",
+   "what": "Molehills in meadow",
+   "height_m": [
+    0.0,
+    0.15
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "rock_low": {
+   "class": "soft",
+   "what": "Low rock outcrop or field stone",
+   "height_m": [
+    0.1,
+    0.5
+   ],
+   "footprint_m": 1.5,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Rock063",
+     "local": true
+    }
+   ]
+  },
+  "tree_birch": {
+   "class": "small",
+   "what": "Silver birch, bare, white bark",
+   "height_m": [
+    12,
+    20
+   ],
+   "footprint_m": 0.35,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (birch bark variant)",
+     "local": false
+    }
+   ]
+  },
+  "tree_oak": {
+   "class": "small",
+   "what": "Pedunculate oak keeping dry brown leaves",
+   "height_m": [
+    15,
+    24
+   ],
+   "footprint_m": 0.6,
+   "crown_radius_m": 6.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (oak variant + leaf cards)",
+     "local": false
+    }
+   ]
+  },
+  "tree_hornbeam": {
+   "class": "small",
+   "what": "Hornbeam, bare, grey fluted bark",
+   "height_m": [
+    10,
+    16
+   ],
+   "footprint_m": 0.35,
+   "crown_radius_m": 4.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py",
+     "local": false
+    }
+   ]
+  },
+  "tree_pine": {
+   "class": "small",
+   "what": "Scots pine: orange upper bark, high evergreen crown",
+   "height_m": [
+    18,
+    25
+   ],
+   "footprint_m": 0.45,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "conifer generator (own, extend tools/art/vegetation)",
+     "local": false
+    }
+   ]
+  },
+  "tree_pine_yard": {
+   "class": "small",
+   "what": "Scots pine in a yard or garden corner: evergreen, orange upper bark, crown from 4-6 m up, bare trunk below (sight under it as under every lone tree)",
+   "height_m": [
+    10,
+    16
+   ],
+   "footprint_m": 0.45,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "conifer generator (own, extend tools/art/vegetation)",
+     "local": false
+    }
+   ]
+  },
+  "tree_alder": {
+   "class": "small",
+   "what": "Black alder, bare, dark bark, wet ground",
+   "height_m": [
+    8,
+    15
+   ],
+   "footprint_m": 0.35,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py",
+     "local": false
+    }
+   ]
+  },
+  "tree_willow": {
+   "class": "small",
+   "what": "Pollard or crack willow, bare, leaning",
+   "height_m": [
+    5,
+    10
+   ],
+   "footprint_m": 0.6,
+   "crown_radius_m": 3.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (pollard variant)",
+     "local": false
+    }
+   ]
+  },
+  "tree_lime_avenue": {
+   "class": "small",
+   "what": "Small-leaved lime or Norway maple, bare: roadside avenue",
+   "height_m": [
+    12,
+    18
+   ],
+   "footprint_m": 0.5,
+   "crown_radius_m": 4.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py",
+     "local": false
+    }
+   ]
+  },
+  "tree_yard": {
+   "class": "small",
+   "what": "Walnut or old lime in a farmyard, bare, broad low crown",
+   "height_m": [
+    8,
+    14
+   ],
+   "footprint_m": 0.5,
+   "crown_radius_m": 5.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (short, broad variant)",
+     "local": false
+    }
+   ]
+  },
+  "tree_fruit": {
+   "class": "small",
+   "what": "Old apple or plum, bare, gnarled, low crown",
+   "height_m": [
+    3,
+    6
+   ],
+   "footprint_m": 0.3,
+   "crown_radius_m": 2.5,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py (short variant)",
+     "local": false
+    }
+   ]
+  },
+  "snag_dead": {
+   "class": "small",
+   "what": "Dead standing tree, broken top",
+   "height_m": [
+    4,
+    12
+   ],
+   "footprint_m": 0.4,
+   "crown_radius_m": 1.5,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py",
+     "local": false
+    }
+   ]
+  },
+  "hedge_standard": {
+   "class": "small",
+   "what": "Oak or ash standard growing out of a hedge (trunk inside the hedge cell)",
+   "height_m": [
+    12,
+    20
+   ],
+   "footprint_m": 0.6,
+   "crown_radius_m": 5.0,
+   "sources": [
+    {
+     "kind": "own",
+     "ref": "tools/art/vegetation/bare_tree.py",
+     "local": false
+    }
+   ]
+  },
+  "fence_post_wire": {
+   "class": "small",
+   "what": "Timber post with sagging barbed or plain wire, inside the hedge cell",
+   "height_m": [
+    1.1,
+    1.3
+   ],
+   "footprint_m": 0.15,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "power_pole": {
+   "class": "small",
+   "what": "Rural low-voltage concrete or timber pole, 9 m, with insulators",
+   "height_m": [
+    8,
+    10
+   ],
+   "footprint_m": 0.3,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "modular_electricity_poles",
+     "local": true
+    }
+   ]
+  },
+  "power_wire": {
+   "class": "small",
+   "what": "Overhead wires between poles, sagging; service drops to houses",
+   "height_m": [
+    5,
+    9
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "modular_electric_cables",
+     "local": true
+    }
+   ]
+  },
+  "street_lamp": {
+   "class": "small",
+   "what": "Lamp arm on a power pole, or a standalone lamp post",
+   "height_m": [
+    6,
+    8
+   ],
+   "footprint_m": 0.3,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "street_lamp_01",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "street_lamp_02",
+     "local": true
+    }
+   ]
+  },
+  "marker_post": {
+   "class": "small",
+   "what": "White roadside marker post with reflector",
+   "height_m": [
+    1.0,
+    1.2
+   ],
+   "footprint_m": 0.12,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "road_sign": {
+   "class": "small",
+   "what": "Village name sign (fictional: Brodek) or warning sign, blank or fictional text",
+   "height_m": [
+    2.0,
+    2.5
+   ],
+   "footprint_m": 0.1,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own, ADR-0008",
+     "local": false
+    }
+   ]
+  },
+  "wayside_cross": {
+   "class": "small",
+   "what": "Wayside cross or small roadside shrine on a post",
+   "height_m": [
+    2.0,
+    3.5
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "gravestone": {
+   "class": "small",
+   "what": "Gravestone or iron cross, weathered",
+   "height_m": [
+    0.6,
+    1.2
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete049",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "bin": {
+   "class": "small",
+   "what": "Wheelie bin or metal dustbin",
+   "height_m": [
+    0.9,
+    1.1
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "metal_trash_can",
+     "local": true
+    }
+   ]
+  },
+  "barrel": {
+   "class": "small",
+   "what": "Oil drum, rusted",
+   "height_m": [
+    0.9,
+    0.9
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "Barrel_01",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "Barrel_02",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "barrel_03",
+     "local": true
+    }
+   ]
+  },
+  "tyre": {
+   "class": "small",
+   "what": "Old tyre, lying or leaning",
+   "height_m": [
+    0.2,
+    0.8
+   ],
+   "footprint_m": 0.8,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "old_tyre",
+     "local": true
+    }
+   ]
+  },
+  "wheel_rim": {
+   "class": "small",
+   "what": "Rusted wheel rim",
+   "height_m": [
+    0.2,
+    0.6
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "rusted_wheel_rim_01",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "rusted_wheel_rim_02",
+     "local": true
+    }
+   ]
+  },
+  "crate": {
+   "class": "small",
+   "what": "Plastic or wooden crate",
+   "height_m": [
+    0.3,
+    0.6
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "plastic_crate_03",
+     "local": true
+    }
+   ]
+  },
+  "gas_bottle": {
+   "class": "small",
+   "what": "Propane bottle",
+   "height_m": [
+    0.6,
+    0.9
+   ],
+   "footprint_m": 0.35,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "propane_tank",
+     "local": true
+    }
+   ]
+  },
+  "milk_churn": {
+   "class": "small",
+   "what": "Aluminium milk churn",
+   "height_m": [
+    0.7,
+    0.8
+   ],
+   "footprint_m": 0.4,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "water_butt": {
+   "class": "small",
+   "what": "Rain barrel under a downpipe: green or black plastic or an old oak cask, on bricks",
+   "height_m": [
+    0.9,
+    1.1
+   ],
+   "footprint_m": 0.7,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "bench": {
+   "class": "soft",
+   "what": "Backless plank bench on two log or brick legs, 0.45 m seat, against a house wall or under a yard tree: a man steps over it",
+   "height_m": [
+    0.4,
+    0.5
+   ],
+   "footprint_m": 1.4,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "log_stack": {
+   "class": "small",
+   "what": "Small stack of split logs or a chopping block with an axe: under 0.8 m across, under 1 m high (a woodpile bigger than that is the woodpile prop)",
+   "height_m": [
+    0.4,
+    1.0
+   ],
+   "footprint_m": 0.8,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "compost_bin": {
+   "class": "small",
+   "what": "Slatted timber or black plastic compost bin by the vegetable bed",
+   "height_m": [
+    0.8,
+    1.0
+   ],
+   "footprint_m": 0.8,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "wheelbarrow": {
+   "class": "small",
+   "what": "Steel wheelbarrow, often upturned against a shed",
+   "height_m": [
+    0.5,
+    0.7
+   ],
+   "footprint_m": 0.7,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "washing_line": {
+   "class": "small",
+   "what": "Two T-posts 6-8 m apart with a line; open frame (posts thin, line above 1.7 m)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 0.1,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "utility_box": {
+   "class": "small",
+   "what": "Electricity meter box on a post or at a gate",
+   "height_m": [
+    1.0,
+    1.2
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "utility_box_01",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "utility_box_02",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "power_box_01",
+     "local": true
+    }
+   ]
+  },
+  "manhole": {
+   "class": "soft",
+   "what": "Manhole cover in road or pavement",
+   "height_m": [
+    0.0,
+    0.0
+   ],
+   "footprint_m": 0.0,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "water_manhole_cover",
+     "local": true
+    }
+   ]
+  },
+  "gutter": {
+   "class": "small",
+   "what": "Gutter and downpipe, galvanised or rusty",
+   "height_m": [
+    0,
+    0
+   ],
+   "footprint_m": 0.15,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "modular_metal_gutter",
+     "local": true
+    }
+   ]
+  },
+  "satellite_dish": {
+   "class": "small",
+   "what": "Satellite dish on a wall bracket",
+   "height_m": [
+    0,
+    0
+   ],
+   "footprint_m": 0.6,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "aircon": {
+   "class": "small",
+   "what": "Air-conditioning unit on the wall",
+   "height_m": [
+    0,
+    0
+   ],
+   "footprint_m": 0.4,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "exterior_aircon_unit",
+     "local": true
+    }
+   ]
+  },
+  "wall_lamp": {
+   "class": "small",
+   "what": "Wall lamp over a door",
+   "height_m": [
+    0,
+    0
+   ],
+   "footprint_m": 0.3,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "security_light",
+     "local": true
+    }
+   ]
+  },
+  "car_parked": {
+   "class": "bulky",
+   "prop": "vehicle",
+   "what": "Parked small saloon or estate, dirty, fictional badge",
+   "height_m": [
+    1.4,
+    1.6
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "covered_car",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "car mesh (own)",
+     "local": false
+    }
+   ]
+  },
+  "car_burnt": {
+   "class": "bulky",
+   "prop": "vehicle",
+   "what": "Burnt-out car, stripped and rusting",
+   "height_m": [
+    1.2,
+    1.4
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "tractor": {
+   "class": "bulky",
+   "prop": "vehicle",
+   "what": "Old small tractor, fictional maker",
+   "height_m": [
+    2.2,
+    2.6
+   ],
+   "footprint_m": 3.5,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "trailer": {
+   "class": "bulky",
+   "prop": "vehicle",
+   "what": "Farm trailer",
+   "height_m": [
+    1.2,
+    2.0
+   ],
+   "footprint_m": 5.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "woodpile": {
+   "class": "bulky",
+   "prop": "pile",
+   "what": "Stacked split firewood under a tin sheet",
+   "height_m": [
+    1.2,
+    1.8
+   ],
+   "footprint_m": 3.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Wood098",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "hay_bales": {
+   "class": "bulky",
+   "prop": "bales",
+   "what": "Round bales in plastic wrap, stacked two high",
+   "height_m": [
+    2.2,
+    2.6
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "manure_heap": {
+   "class": "bulky",
+   "prop": "pile",
+   "what": "Manure heap on a concrete pad",
+   "height_m": [
+    1.0,
+    1.5
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "garden_shed": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Garden shed or outhouse, boards and tin, 2 m square",
+   "height_m": [
+    2.0,
+    2.5
+   ],
+   "footprint_m": 2.0,
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Wood099",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "skin": "tar_coat",
+    "roof": "felt_on_boards",
+    "openings": [
+     "timber_door"
+    ]
+   }
+  },
+  "garage": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Single garage: rendered block or timber-clad, 3 x 6 m, 2.4 m to the eaves, mono-pitch felt or corrugated roof, a tilting or two-leaf door to the drive",
+   "height_m": [
+    2.3,
+    2.6
+   ],
+   "footprint_m": 6.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own (building generator, garage preset)",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "block_200",
+    "skin": "cement_render",
+    "roof": "felt_on_boards",
+    "openings": [
+     "steel_door"
+    ]
+   }
+  },
+  "privy": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Old outdoor privy or tool store: 1.2 x 1.5 m timber box, pent roof, plank door; now a store",
+   "height_m": [
+    2.0,
+    2.3
+   ],
+   "footprint_m": 1.5,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "felt_on_boards",
+    "openings": [
+     "timber_door"
+    ]
+   }
+  },
+  "hen_house": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Hen house: timber, 2 x 2 m on low posts, a wire run on one side (the run is drawn inside the same cells)",
+   "height_m": [
+    1.8,
+    2.2
+   ],
+   "footprint_m": 2.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "felt_on_boards"
+   }
+  },
+  "lean_to": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Open-fronted lean-to on posts: corrugated roof, timber back wall, stacked boards and a mower under it",
+   "height_m": [
+    2.2,
+    2.5
+   ],
+   "footprint_m": 4.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "boards_on_frame",
+    "roof": "steel_sheet_on_timber"
+   }
+  },
+  "fence_garden": {
+   "class": "bulky",
+   "prop": "fence",
+   "what": "Picket or mesh garden fence, gate",
+   "height_m": [
+    1.0,
+    1.5
+   ],
+   "footprint_m": 0.1,
+   "sources": [
+    {
+     "kind": "polyhaven",
+     "ref": "modular_chainlink_fence",
+     "local": true
+    }
+   ],
+   "construction": {
+    "walls": "timber_pickets"
+   }
+  },
+  "high_seat": {
+   "class": "small",
+   "what": "Hunter's high seat: open timber frame, cabin at 3 m (small as an open frame: nothing solid below 2.5 m)",
+   "height_m": [
+    4.0,
+    4.5
+   ],
+   "footprint_m": 1.8,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ]
+  },
+  "bus_shelter": {
+   "class": "bulky",
+   "prop": "shed",
+   "what": "Concrete bus shelter",
+   "height_m": [
+    2.4,
+    2.6
+   ],
+   "footprint_m": 3.0,
+   "sources": [
+    {
+     "kind": "tbd",
+     "ref": "own",
+     "local": false
+    }
+   ],
+   "construction": {
+    "walls": "concrete_panel_160",
+    "roof": "felt_on_slab"
+   }
+  }
+ },
+ "areas": [
+  {
+   "id": "fallow",
+   "what": "Cultivated land",
+   "where": {
+    "terrain_ids": [
+     "strip_3",
+     "strip_7",
+     "strip_11",
+     "strip_16",
+     "strip_20"
+    ]
+   },
+   "items": [
+    {
+     "asset": "field_fallow",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "ploughed",
+   "what": "Cultivated land",
+   "where": {
+    "terrain_ids": [
+     "strip_1",
+     "strip_4",
+     "strip_8",
+     "strip_12",
+     "strip_15",
+     "strip_19",
+     "strip_23",
+     "west_0_beds",
+     "west_1_beds",
+     "west_3_beds",
+     "west_4_beds",
+     "west_6_beds",
+     "west_7_beds",
+     "west_8_beds",
+     "east_1_beds",
+     "east_3_beds",
+     "east_7_beds"
+    ]
+   },
+   "items": [
+    {
+     "asset": "field_ploughed",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "stubble",
+   "what": "Cultivated land",
+   "where": {
+    "terrain_ids": [
+     "strip_2",
+     "strip_6",
+     "strip_10",
+     "strip_13",
+     "strip_18",
+     "strip_22"
+    ]
+   },
+   "items": [
+    {
+     "asset": "field_stubble",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "wheat",
+   "what": "Cultivated land",
+   "where": {
+    "terrain_ids": [
+     "strip_0",
+     "strip_5",
+     "strip_9",
+     "strip_14",
+     "strip_17",
+     "strip_21"
+    ]
+   },
+   "items": [
+    {
+     "asset": "field_winter_wheat",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "churchyard",
+   "what": "Whitewashed churchyard wall",
+   "where": {
+    "feature_ids": [
+     "wall_churchyard",
+     "church"
+    ],
+    "terrain_ids": [
+     "west_5_plot"
+    ]
+   },
+   "items": [
+    {
+     "asset": "wall_churchyard",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "village",
+   "what": "Grass gardens, paths to doors and gravel by the shop",
+   "where": {
+    "terrain_ids": [
+     "west_0_plot",
+     "west_1_plot",
+     "west_2_plot",
+     "west_3_plot",
+     "west_4_plot",
+     "west_6_plot",
+     "west_7_plot",
+     "west_8_plot",
+     "east_0_plot",
+     "east_1_plot",
+     "east_2_plot",
+     "east_3_plot",
+     "east_4_plot",
+     "east_5_plot",
+     "east_6_plot",
+     "east_7_plot"
+    ],
+    "feature_ids": [
+     "west_0",
+     "west_1",
+     "west_1_store",
+     "west_2",
+     "west_2_store",
+     "west_3",
+     "west_3_store",
+     "west_4",
+     "west_6",
+     "west_6_store",
+     "west_7",
+     "west_7_store",
+     "west_8",
+     "east_0",
+     "east_1",
+     "east_1_store",
+     "east_2",
+     "east_2_store",
+     "east_3",
+     "vale_shop",
+     "east_4_store",
+     "east_5",
+     "east_5_store",
+     "east_6",
+     "east_6_store",
+     "east_7",
+     "east_7_store"
+    ]
+   },
+   "items": [
+    {
+     "asset": "grass_rough",
+     "cover_pct": 100
+    },
+    {
+     "asset": "paving_path",
+     "cover_pct": 100
+    },
+    {
+     "asset": "gravel",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "outbuildings",
+   "what": "Surveyed yard props",
+   "where": {
+    "feature_ids": [
+     "shop_car",
+     "shop_van",
+     "shop_delivery",
+     "bus_stop",
+     "mill_tractor",
+     "mill_logs",
+     "orchard_cart",
+     "orchard_car",
+     "dairy_tractor",
+     "dairy_trailer",
+     "dairy_car",
+     "dairy_logs",
+     "lane_car",
+     "north_car",
+     "hop_garage",
+     "birch_garage",
+     "smithy_car",
+     "smithy_shed",
+     "mill_shed_west",
+     "cottage_shed",
+     "east_coop",
+     "south_coop",
+     "west_logs",
+     "east_logs"
+    ]
+   },
+   "items": [
+    {
+     "asset": "car_parked",
+     "count": 7
+    },
+    {
+     "asset": "trailer",
+     "count": 3
+    },
+    {
+     "asset": "bus_shelter",
+     "count": 1
+    },
+    {
+     "asset": "tractor",
+     "count": 2
+    },
+    {
+     "asset": "woodpile",
+     "count": 4
+    },
+    {
+     "asset": "garage",
+     "count": 2
+    },
+    {
+     "asset": "garden_shed",
+     "count": 3
+    },
+    {
+     "asset": "hen_house",
+     "count": 2
+    }
+   ]
+  },
+  {
+   "id": "woods",
+   "what": "The two woods: mixed pine-birch-oak, managed but untidy. Sight into them thickens with depth to match the sim's 50 m forest rule (section 2.3).",
+   "where": {
+    "terrain_ids": [
+     "wood_0",
+     "wood_1",
+     "wood_2",
+     "wood_3",
+     "wood_4"
+    ]
+   },
+   "items": [
+    {
+     "asset": "tree_pine",
+     "per_ha": 180,
+     "band_m": [
+      6,
+      null
+     ],
+     "rule": "clumped in groups of 5-15; none within 6 m of the edge"
+    },
+    {
+     "asset": "tree_birch",
+     "per_ha": 110,
+     "rule": "favours the edge band and gaps"
+    },
+    {
+     "asset": "tree_oak",
+     "per_ha": 60,
+     "rule": "scattered singles, larger crowns"
+    },
+    {
+     "asset": "tree_hornbeam",
+     "per_ha": 80,
+     "band_m": [
+      10,
+      null
+     ],
+     "rule": "understorey tree under pines"
+    },
+    {
+     "asset": "snag_dead",
+     "per_ha": 10
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 5,
+     "band_m": [
+      0,
+      10
+     ],
+     "rule": "height <= 1.0 m in this band"
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 20,
+     "band_m": [
+      10,
+      25
+     ],
+     "rule": "height <= 1.5 m"
+    },
+    {
+     "asset": "shrub_understorey",
+     "cover_pct": 35,
+     "band_m": [
+      25,
+      null
+     ],
+     "rule": "height up to 2.5 m"
+    },
+    {
+     "asset": "bracken_dead",
+     "cover_pct": 40
+    },
+    {
+     "asset": "leaf_litter",
+     "cover_pct": 100
+    },
+    {
+     "asset": "log_fallen",
+     "per_ha": 25
+    },
+    {
+     "asset": "stump",
+     "per_ha": 30
+    }
+   ]
+  },
+  {
+   "id": "main_road",
+   "what": "Main road",
+   "where": {
+    "terrain_ids": [
+     "main_road"
+    ]
+   },
+   "items": [
+    {
+     "asset": "asphalt_patched",
+     "cover_pct": 100,
+     "rule": "road cells; the asphalt is 5 m wide, the outer 0.5 m of each side is gravel shoulder outside the village"
+    },
+    {
+     "asset": "grass_verge",
+     "band_m": [
+      0,
+      2
+     ],
+     "cover_pct": 100,
+     "rule": "outside the village, both sides"
+    },
+    {
+     "asset": "marker_post",
+     "spacing_m": 50,
+     "rule": "both sides, 1 m outside the road cells, outside the village"
+    }
+   ]
+  },
+  {
+   "id": "tracks",
+   "what": "Tracks",
+   "where": {
+    "terrain_ids": [
+     "west_lane",
+     "mill_lane",
+     "east_lane",
+     "west_0_drive",
+     "west_1_drive",
+     "west_2_drive",
+     "west_3_drive",
+     "west_4_drive",
+     "west_6_drive",
+     "west_7_drive",
+     "west_8_drive",
+     "east_0_drive",
+     "east_1_drive",
+     "east_2_drive",
+     "east_3_drive",
+     "east_4_drive",
+     "east_5_drive",
+     "east_6_drive",
+     "east_7_drive",
+     "orchard_drive",
+     "dairy_drive",
+     "mill_drive",
+     "south_fold_drive",
+     "north_fold_drive"
+    ]
+   },
+   "items": [
+    {
+     "asset": "track_dirt",
+     "cover_pct": 100
+    },
+    {
+     "asset": "grass_verge",
+     "band_m": [
+      0,
+      1
+     ],
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "open_ground",
+   "what": "Open ground",
+   "where": {
+    "terrain_classes": [
+     "open"
+    ]
+   },
+   "items": [
+    {
+     "asset": "grass_rough",
+     "cover_pct": 100
+    }
+   ]
+  },
+  {
+   "id": "marsh",
+   "what": "Marsh",
+   "where": {
+    "terrain_ids": [
+     "water_meadow"
+    ]
+   },
+   "items": [
+    {
+     "asset": "reeds_low",
+     "cover_pct": 40,
+     "rule": "clumps 3-10 m across, capped at 1.2 m (section 4)"
+    },
+    {
+     "asset": "sedge_tussock",
+     "cover_pct": 20
+    }
+   ]
+  },
+  {
+   "id": "hedges",
+   "what": "Hedges",
+   "where": {
+    "feature_ids": [
+     "hedge_0",
+     "hedge_1",
+     "hedge_2",
+     "hedge_3",
+     "hedge_4",
+     "hedge_5",
+     "hedge_6",
+     "hedge_7",
+     "hedge_8",
+     "hedge_9",
+     "hedge_10",
+     "hedge_11",
+     "hedge_12",
+     "hedge_13",
+     "hedge_14",
+     "hedge_15",
+     "hedge_16",
+     "hedge_17",
+     "hedge_18",
+     "hedge_19",
+     "hedge_20",
+     "hedge_21",
+     "hedge_22",
+     "hedge_24",
+     "hedge_25",
+     "hedge_27",
+     "hedge_29",
+     "hedge_31",
+     "hedge_34",
+     "hedge_35",
+     "hedge_37",
+     "hedge_39",
+     "hedge_40",
+     "hedge_44",
+     "hedge_45",
+     "hedge_47",
+     "hedge_49",
+     "hedge_51",
+     "hedge_53",
+     "hedge_54",
+     "hedge_55",
+     "hedge_57",
+     "hedge_59",
+     "hedge_61",
+     "hedge_63",
+     "hedge_64",
+     "hedge_66",
+     "hedge_68",
+     "hedge_69",
+     "hedge_71",
+     "hedge_76",
+     "hedge_78",
+     "hedge_80",
+     "hedge_81",
+     "hedge_83",
+     "hedge_88",
+     "hedge_93",
+     "hedge_98",
+     "hedge_101",
+     "hedge_105"
+    ]
+   },
+   "items": [
+    {
+     "asset": "hedge_mass",
+     "cover_pct": 100,
+     "rule": "fills every hedge cell, nothing on non-hedge cells; see section 2.1"
+    },
+    {
+     "asset": "grass_verge",
+     "band_m": [
+      0,
+      2
+     ],
+     "cover_pct": 100,
+     "rule": "strip on both sides of the hedge, outside its cells"
+    }
+   ]
+  }
+ ],
+ "looks": {
+  "house_rendered": {
+   "storey_m": 3.5,
+   "roof": "form, eaves and ridge per part (buildings[].parts, map01-buildings.md 2): main range about 37 deg, wings about 45 deg; clay pantiles (half) or grey corrugated fibre-cement sheets (half); one or two brick chimneys on the main range",
+   "walls": "lime render over brick in faded cream, ochre, pale green, grey or dusty pink; 5-15% of the render fallen off showing brick; 0.6 m dark plinth with grime and splash",
+   "windows": "1.2 x 1.4 m, sill at storey x 3.5 + 0.9 m, every 2 cells along each facade on each floor; wooden double casements (white or brown) or newer white PVC; some glass broken; a small attic window in each gable",
+   "doors": "front: panelled timber door 1.0 x 2.1 m with a concrete step and wall lamp; back: plank door",
+   "extras": "gutters and downpipes, satellite dish on half, meter box, house number plate (number only)",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster001",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster007",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "PaintedPlaster017",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks105",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "RoofingTiles012A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "RoofingTiles013A",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "modular_metal_gutter",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "rural house generator (own, tools/art/buildings, alongside panel_block.py)",
+     "local": false
+    }
+   ]
+  },
+  "shop": {
+   "storey_m": 3.5,
+   "roof": "flat roof (bitumen felt on a concrete slab) behind a parapet on the shop; the store behind has a mono-pitch corrugated steel roof (buildings[].parts; constructions in map.json and the parts)",
+   "walls": "grey render, cracked, with a blank sign board over the shopfront",
+   "windows": "ground floor: two shopfront windows 2.5 x 2.0 m with roller shutters half down; upper floor as house_rendered",
+   "doors": "front: glazed shop door with a roller shutter; back: steel door to the yard",
+   "extras": "air-con unit, gutters, a wall lamp, crates by the back door",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster002",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "MetalPlates013",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "rollershutter_window_01",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "rollershutter_door",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "exterior_aircon_unit",
+     "local": true
+    }
+   ]
+  },
+  "church": {
+   "storey_m": 3.5,
+   "roof": "steep gable (45 deg) on the nave and chancel in grey-green painted sheet metal; the square west tower is its own part (buildings[].parts: belfry top 18 m, pyramid spire to 26 m)",
+   "walls": "whitewashed render over brick, stained grey at the base, red-brick quoins",
+   "windows": "round-headed windows 1.6 m wide on the long sides: a tall lower tier (sill 3.2 m, head 6.2 m) and a round upper tier (7.2-8.6 m) so every slot height (0.5, 4.0, 7.5 m) has an opening nearby; small windows low in the tower",
+   "doors": "front: double timber door 2.0 x 3.5 m in the tower's west face; side: a timber door in the south wall",
+   "extras": "iron cross on the spire, gutters, a noticeboard by the door",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Plaster001",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks113A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Metal027",
+     "local": true
+    },
+    {
+     "kind": "tbd",
+     "ref": "church model (own)",
+     "local": false
+    }
+   ]
+  },
+  "barn_farm": {
+   "storey_m": 3.5,
+   "roof": "gable, 40 deg, rusted corrugated iron with patched holes",
+   "walls": "red brick to 2.5 m, weathered vertical boards above with gaps between them",
+   "windows": "small square vents 0.6 x 0.6 m every 2 cells at ground level; a loft hatch and board gaps on the upper floor",
+   "doors": "big double doors 4 x 4.5 m in both gable ends (E, W); a sliding door 3 m wide on the yard side (N)",
+   "extras": "a hay hoist beam over the west doors, a rusty gutter",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks106A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks108A",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Wood098",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Wood099",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "MetalPlates006",
+     "local": true
+    }
+   ]
+  },
+  "workshop": {
+   "storey_m": 3.5,
+   "roof": "shallow gable (18 deg), corrugated fibre-cement sheets, mossy, on the hall; flat roof on the street office (buildings[].parts)",
+   "walls": "grey concrete block, partly rendered, oil-stained at the base",
+   "windows": "steel-framed strip windows 1.0-2.0 m above ground on the long sides, many panes broken",
+   "doors": "front: steel roller door 4 x 3.5 m facing the road; back: steel door",
+   "extras": "a lamp over the roller door, barrels and tyres in its yard",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete034",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Concrete046",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "rollershutter_door",
+     "local": true
+    },
+    {
+     "kind": "polyhaven",
+     "ref": "security_light",
+     "local": true
+    }
+   ]
+  },
+  "shed": {
+   "storey_m": 3.5,
+   "roof": "mono-pitch (about 10 deg), tarred felt over boards",
+   "walls": "tarred vertical boards on a low brick base",
+   "windows": "one small window on each side",
+   "doors": "front: plank door on the yard side",
+   "extras": "a tin sheet leaning on it, a rain barrel",
+   "sources": [
+    {
+     "kind": "ambientcg",
+     "ref": "Wood099",
+     "local": true
+    },
+    {
+     "kind": "ambientcg",
+     "ref": "Bricks105",
+     "local": true
+    }
+   ]
+  }
+ },
+ "buildings": [
+  {
+   "id": "west_0",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      256,
+      169
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      253,
+      171
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      251,
+      169
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      253,
+      167
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       504,
+       336
+      ],
+      [
+       513,
+       336
+      ],
+      [
+       513,
+       343
+      ],
+      [
+       504,
+       343
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "west_1",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      254,
+      188
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      251,
+      192
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      248,
+      187
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      251,
+      185
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       498,
+       372
+      ],
+      [
+       508,
+       372
+      ],
+      [
+       508,
+       384
+      ],
+      [
+       498,
+       384
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       488,
+       378
+      ],
+      [
+       498,
+       378
+      ],
+      [
+       498,
+       384
+      ],
+      [
+       488,
+       384
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "west_1_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      233,
+      190
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      236,
+      193
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      240,
+      190
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      236,
+      188
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       468,
+       378
+      ],
+      [
+       480,
+       378
+      ],
+      [
+       480,
+       386
+      ],
+      [
+       468,
+       386
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "west_2",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      253,
+      206
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      249,
+      209
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      246,
+      208
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      249,
+      204
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       494,
+       410
+      ],
+      [
+       506,
+       410
+      ],
+      [
+       506,
+       418
+      ],
+      [
+       494,
+       418
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       486,
+       410
+      ],
+      [
+       494,
+       410
+      ],
+      [
+       494,
+       416
+      ],
+      [
+       486,
+       416
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "west_2_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      229,
+      209
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      232,
+      212
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      236,
+      209
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      232,
+      207
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       460,
+       416
+      ],
+      [
+       472,
+       416
+      ],
+      [
+       472,
+       424
+      ],
+      [
+       460,
+       424
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "west_3",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      251,
+      223
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      248,
+      227
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      246,
+      225
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      248,
+      220
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       494,
+       442
+      ],
+      [
+       502,
+       442
+      ],
+      [
+       502,
+       454
+      ],
+      [
+       494,
+       454
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       484,
+       442
+      ],
+      [
+       494,
+       442
+      ],
+      [
+       494,
+       448
+      ],
+      [
+       484,
+       448
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "west_3_store",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      237,
+      226
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      233,
+      229
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      230,
+      226
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      233,
+      224
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       462,
+       450
+      ],
+      [
+       474,
+       450
+      ],
+      [
+       474,
+       458
+      ],
+      [
+       462,
+       458
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "west_4",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      244,
+      240
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      241,
+      242
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      239,
+      240
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      241,
+      238
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       480,
+       478
+      ],
+      [
+       489,
+       478
+      ],
+      [
+       489,
+       485
+      ],
+      [
+       480,
+       485
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "church",
+   "look": "church",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      242,
+      264
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      237,
+      269
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      232,
+      264
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "door",
+     "cell": [
+      237,
+      263
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "nave",
+     "polygon": [
+      [
+       466,
+       528
+      ],
+      [
+       484,
+       528
+      ],
+      [
+       484,
+       538
+      ],
+      [
+       466,
+       538
+      ]
+     ],
+     "eaves_m": 9,
+     "ridge_m": 14,
+     "roof": "gable"
+    },
+    {
+     "name": "tower",
+     "polygon": [
+      [
+       460,
+       530
+      ],
+      [
+       466,
+       530
+      ],
+      [
+       466,
+       536
+      ],
+      [
+       460,
+       536
+      ]
+     ],
+     "eaves_m": 18,
+     "ridge_m": 26,
+     "roof": "spire"
+    },
+    {
+     "name": "chancel",
+     "polygon": [
+      [
+       484,
+       530
+      ],
+      [
+       490,
+       530
+      ],
+      [
+       490,
+       536
+      ],
+      [
+       484,
+       536
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "west_6",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      245,
+      287
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      242,
+      291
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      239,
+      286
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      242,
+      284
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       480,
+       570
+      ],
+      [
+       490,
+       570
+      ],
+      [
+       490,
+       582
+      ],
+      [
+       480,
+       582
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       470,
+       576
+      ],
+      [
+       480,
+       576
+      ],
+      [
+       480,
+       582
+      ],
+      [
+       470,
+       582
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "west_6_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      224,
+      289
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      227,
+      292
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      231,
+      289
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      227,
+      287
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       450,
+       576
+      ],
+      [
+       462,
+       576
+      ],
+      [
+       462,
+       584
+      ],
+      [
+       450,
+       584
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "west_7",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      239,
+      308
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      236,
+      312
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      234,
+      310
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      236,
+      305
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       470,
+       612
+      ],
+      [
+       478,
+       612
+      ],
+      [
+       478,
+       624
+      ],
+      [
+       470,
+       624
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       460,
+       612
+      ],
+      [
+       470,
+       612
+      ],
+      [
+       470,
+       618
+      ],
+      [
+       460,
+       618
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "west_7_store",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      226,
+      310
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      222,
+      313
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      219,
+      310
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      222,
+      308
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       440,
+       618
+      ],
+      [
+       452,
+       618
+      ],
+      [
+       452,
+       626
+      ],
+      [
+       440,
+       626
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "west_8",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      236,
+      327
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      233,
+      329
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      231,
+      327
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      233,
+      325
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       464,
+       652
+      ],
+      [
+       473,
+       652
+      ],
+      [
+       473,
+       659
+      ],
+      [
+       464,
+       659
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "east_0",
+   "look": "workshop",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      281,
+      168
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      275,
+      172
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      270,
+      170
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      275,
+      165
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "hall",
+     "polygon": [
+      [
+       542,
+       332
+      ],
+      [
+       562,
+       332
+      ],
+      [
+       562,
+       344
+      ],
+      [
+       542,
+       344
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 6,
+     "roof": "gable"
+    },
+    {
+     "name": "office",
+     "polygon": [
+      [
+       536,
+       332
+      ],
+      [
+       542,
+       332
+      ],
+      [
+       542,
+       340
+      ],
+      [
+       536,
+       340
+      ]
+     ],
+     "eaves_m": 5.5,
+     "ridge_m": 6,
+     "roof": "flat",
+     "construction": {
+      "roof": "felt_on_slab"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_1",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      275,
+      188
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      271,
+      192
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      268,
+      189
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      271,
+      187
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       538,
+       376
+      ],
+      [
+       550,
+       376
+      ],
+      [
+       550,
+       384
+      ],
+      [
+       538,
+       384
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       550,
+       378
+      ],
+      [
+       558,
+       378
+      ],
+      [
+       558,
+       384
+      ],
+      [
+       550,
+       384
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_1_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      281,
+      191
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      284,
+      194
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      288,
+      191
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      284,
+      189
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       564,
+       380
+      ],
+      [
+       576,
+       380
+      ],
+      [
+       576,
+       388
+      ],
+      [
+       564,
+       388
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "east_2",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      272,
+      210
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      268,
+      212
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      264,
+      209
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      268,
+      207
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       530,
+       419
+      ],
+      [
+       541,
+       414
+      ],
+      [
+       543,
+       419
+      ],
+      [
+       544,
+       421
+      ],
+      [
+       533,
+       426
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "hip"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       541,
+       414
+      ],
+      [
+       549,
+       410
+      ],
+      [
+       551,
+       415
+      ],
+      [
+       543,
+       419
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_2_store",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      285,
+      210
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      281,
+      213
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      278,
+      210
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      281,
+      208
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       558,
+       418
+      ],
+      [
+       570,
+       418
+      ],
+      [
+       570,
+       426
+      ],
+      [
+       558,
+       426
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "east_3",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      269,
+      226
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      265,
+      230
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      262,
+      227
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      265,
+      225
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       526,
+       452
+      ],
+      [
+       538,
+       452
+      ],
+      [
+       538,
+       460
+      ],
+      [
+       526,
+       460
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       538,
+       454
+      ],
+      [
+       546,
+       454
+      ],
+      [
+       546,
+       460
+      ],
+      [
+       538,
+       460
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "vale_shop",
+   "look": "shop",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      268,
+      245
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      265,
+      251
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "shopfront",
+     "cell": [
+      262,
+      247
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      265,
+      243
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shop",
+     "polygon": [
+      [
+       526,
+       488
+      ],
+      [
+       536,
+       488
+      ],
+      [
+       536,
+       502
+      ],
+      [
+       526,
+       502
+      ]
+     ],
+     "eaves_m": 7.5,
+     "ridge_m": 8,
+     "roof": "flat"
+    },
+    {
+     "name": "store",
+     "polygon": [
+      [
+       536,
+       494
+      ],
+      [
+       544,
+       494
+      ],
+      [
+       544,
+       502
+      ],
+      [
+       536,
+       502
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 4.5,
+     "roof": "mono",
+     "construction": {
+      "walls": "brick_250",
+      "roof": "steel_sheet_on_timber"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_4_store",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      282,
+      248
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      278,
+      251
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      275,
+      248
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      278,
+      246
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       552,
+       494
+      ],
+      [
+       564,
+       494
+      ],
+      [
+       564,
+       502
+      ],
+      [
+       552,
+       502
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "east_5",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      267,
+      269
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      263,
+      271
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      259,
+      268
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      263,
+      266
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       520,
+       537
+      ],
+      [
+       531,
+       532
+      ],
+      [
+       533,
+       537
+      ],
+      [
+       534,
+       539
+      ],
+      [
+       523,
+       544
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "hip"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       531,
+       532
+      ],
+      [
+       539,
+       528
+      ],
+      [
+       541,
+       533
+      ],
+      [
+       533,
+       537
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_5_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      275,
+      269
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      278,
+      272
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      282,
+      269
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      278,
+      267
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       552,
+       536
+      ],
+      [
+       564,
+       536
+      ],
+      [
+       564,
+       544
+      ],
+      [
+       552,
+       544
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "east_6",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      261,
+      296
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      257,
+      300
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      254,
+      297
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      257,
+      295
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       510,
+       592
+      ],
+      [
+       522,
+       592
+      ],
+      [
+       522,
+       600
+      ],
+      [
+       510,
+       600
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       522,
+       594
+      ],
+      [
+       530,
+       594
+      ],
+      [
+       530,
+       600
+      ],
+      [
+       522,
+       600
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_6_store",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      275,
+      300
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      271,
+      303
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      268,
+      300
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      271,
+      298
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       538,
+       598
+      ],
+      [
+       550,
+       598
+      ],
+      [
+       550,
+       606
+      ],
+      [
+       538,
+       606
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "east_7",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      259,
+      320
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      255,
+      322
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      251,
+      319
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      255,
+      317
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       504,
+       639
+      ],
+      [
+       515,
+       634
+      ],
+      [
+       517,
+       639
+      ],
+      [
+       518,
+       641
+      ],
+      [
+       507,
+       646
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "hip"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       515,
+       634
+      ],
+      [
+       523,
+       630
+      ],
+      [
+       525,
+       635
+      ],
+      [
+       517,
+       639
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "east_7_store",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      265,
+      320
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      268,
+      323
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      272,
+      320
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      268,
+      318
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       532,
+       638
+      ],
+      [
+       544,
+       638
+      ],
+      [
+       544,
+       646
+      ],
+      [
+       532,
+       646
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "orchard_farm_barn",
+   "look": "barn_farm",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "big_door",
+     "cell": [
+      196,
+      65
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "big_door",
+     "cell": [
+      189,
+      69
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      182,
+      65
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      189,
+      62
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       366,
+       126
+      ],
+      [
+       392,
+       126
+      ],
+      [
+       392,
+       138
+      ],
+      [
+       366,
+       138
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "orchard_farm_home",
+   "look": "house_rendered",
+   "front": "S",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      196,
+      85
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      191,
+      88
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      187,
+      85
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "door",
+     "cell": [
+      193,
+      83
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       376,
+       168
+      ],
+      [
+       392,
+       168
+      ],
+      [
+       392,
+       176
+      ],
+      [
+       376,
+       176
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       376,
+       162
+      ],
+      [
+       384,
+       162
+      ],
+      [
+       384,
+       168
+      ],
+      [
+       376,
+       168
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 6.5,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "orchard_farm_byre",
+   "look": "workshop",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      180,
+      83
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      174,
+      87
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      169,
+      85
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      174,
+      80
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "hall",
+     "polygon": [
+      [
+       340,
+       162
+      ],
+      [
+       360,
+       162
+      ],
+      [
+       360,
+       174
+      ],
+      [
+       340,
+       174
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 6,
+     "roof": "gable"
+    },
+    {
+     "name": "office",
+     "polygon": [
+      [
+       334,
+       162
+      ],
+      [
+       340,
+       162
+      ],
+      [
+       340,
+       170
+      ],
+      [
+       334,
+       170
+      ]
+     ],
+     "eaves_m": 5.5,
+     "ridge_m": 6,
+     "roof": "flat",
+     "construction": {
+      "roof": "felt_on_slab"
+     }
+    }
+   ]
+  },
+  {
+   "id": "orchard_farm_shed",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      171,
+      70
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      167,
+      73
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      164,
+      70
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      167,
+      68
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       330,
+       138
+      ],
+      [
+       342,
+       138
+      ],
+      [
+       342,
+       146
+      ],
+      [
+       330,
+       146
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  },
+  {
+   "id": "dairy_barn",
+   "look": "barn_farm",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "big_door",
+     "cell": [
+      283,
+      388
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "big_door",
+     "cell": [
+      276,
+      392
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      269,
+      388
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      276,
+      385
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       540,
+       772
+      ],
+      [
+       566,
+       772
+      ],
+      [
+       566,
+       784
+      ],
+      [
+       540,
+       784
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "dairy_home",
+   "look": "house_rendered",
+   "front": "S",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      258,
+      408
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      253,
+      411
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      249,
+      408
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "door",
+     "cell": [
+      255,
+      406
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       500,
+       814
+      ],
+      [
+       516,
+       814
+      ],
+      [
+       516,
+       822
+      ],
+      [
+       500,
+       822
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       500,
+       808
+      ],
+      [
+       508,
+       808
+      ],
+      [
+       508,
+       814
+      ],
+      [
+       500,
+       814
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 6.5,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "dairy_byre",
+   "look": "barn_farm",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "big_door",
+     "cell": [
+      280,
+      407
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "big_door",
+     "cell": [
+      273,
+      411
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      266,
+      407
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      273,
+      404
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       534,
+       810
+      ],
+      [
+       560,
+       810
+      ],
+      [
+       560,
+       822
+      ],
+      [
+       534,
+       822
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "dairy_shed",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      251,
+      393
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      254,
+      396
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      258,
+      393
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      254,
+      391
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       504,
+       784
+      ],
+      [
+       516,
+       784
+      ],
+      [
+       516,
+       792
+      ],
+      [
+       504,
+       792
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "mill_barn",
+   "look": "barn_farm",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "big_door",
+     "cell": [
+      157,
+      257
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "big_door",
+     "cell": [
+      150,
+      261
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      143,
+      257
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      150,
+      254
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       288,
+       510
+      ],
+      [
+       314,
+       510
+      ],
+      [
+       314,
+       522
+      ],
+      [
+       288,
+       522
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "mill_home",
+   "look": "house_rendered",
+   "front": "S",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      152,
+      277
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      147,
+      280
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      143,
+      277
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "door",
+     "cell": [
+      149,
+      275
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       288,
+       552
+      ],
+      [
+       304,
+       552
+      ],
+      [
+       304,
+       560
+      ],
+      [
+       288,
+       560
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       288,
+       546
+      ],
+      [
+       296,
+       546
+      ],
+      [
+       296,
+       552
+      ],
+      [
+       288,
+       552
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 6.5,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mill_byre",
+   "look": "workshop",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      174,
+      275
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      168,
+      279
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      163,
+      277
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      168,
+      272
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "hall",
+     "polygon": [
+      [
+       328,
+       546
+      ],
+      [
+       348,
+       546
+      ],
+      [
+       348,
+       558
+      ],
+      [
+       328,
+       558
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 6,
+     "roof": "gable"
+    },
+    {
+     "name": "office",
+     "polygon": [
+      [
+       322,
+       546
+      ],
+      [
+       328,
+       546
+      ],
+      [
+       328,
+       554
+      ],
+      [
+       322,
+       554
+      ]
+     ],
+     "eaves_m": 5.5,
+     "ridge_m": 6,
+     "roof": "flat",
+     "construction": {
+      "roof": "felt_on_slab"
+     }
+    }
+   ]
+  },
+  {
+   "id": "mill_shed",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      170,
+      259
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      173,
+      262
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      177,
+      259
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      173,
+      257
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       342,
+       516
+      ],
+      [
+       354,
+       516
+      ],
+      [
+       354,
+       524
+      ],
+      [
+       342,
+       524
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "south_fold_home",
+   "look": "house_rendered",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      259,
+      68
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      255,
+      72
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "door",
+     "cell": [
+      252,
+      69
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      255,
+      67
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       506,
+       136
+      ],
+      [
+       518,
+       136
+      ],
+      [
+       518,
+       144
+      ],
+      [
+       506,
+       144
+      ]
+     ],
+     "eaves_m": 6,
+     "ridge_m": 9,
+     "roof": "gable"
+    },
+    {
+     "name": "wing",
+     "polygon": [
+      [
+       518,
+       138
+      ],
+      [
+       526,
+       138
+      ],
+      [
+       526,
+       144
+      ],
+      [
+       518,
+       144
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 6,
+     "roof": "gable",
+     "construction": {
+      "walls": "brick_250"
+     }
+    }
+   ]
+  },
+  {
+   "id": "south_fold_stable",
+   "look": "barn_farm",
+   "front": "W",
+   "entrances": [
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      267,
+      70
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      270,
+      73
+     ]
+    },
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      274,
+      70
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      270,
+      68
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       536,
+       138
+      ],
+      [
+       548,
+       138
+      ],
+      [
+       548,
+       146
+      ],
+      [
+       536,
+       146
+      ]
+     ],
+     "eaves_m": 4,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "north_fold_home",
+   "look": "house_rendered",
+   "front": "E",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "door",
+     "cell": [
+      228,
+      448
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "entry_window",
+     "cell": [
+      225,
+      450
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      223,
+      448
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      225,
+      446
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "house",
+     "polygon": [
+      [
+       448,
+       894
+      ],
+      [
+       457,
+       894
+      ],
+      [
+       457,
+       901
+      ],
+      [
+       448,
+       901
+      ]
+     ],
+     "eaves_m": 3.5,
+     "ridge_m": 7,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "north_fold_stable",
+   "look": "barn_farm",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "big_door",
+     "cell": [
+      219,
+      448
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "big_door",
+     "cell": [
+      212,
+      452
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "big_door",
+     "cell": [
+      205,
+      448
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      212,
+      445
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "barn",
+     "polygon": [
+      [
+       412,
+       892
+      ],
+      [
+       438,
+       892
+      ],
+      [
+       438,
+       904
+      ],
+      [
+       412,
+       904
+      ]
+     ],
+     "eaves_m": 5,
+     "ridge_m": 10,
+     "roof": "gable"
+    }
+   ]
+  },
+  {
+   "id": "north_fold_lean",
+   "look": "shed",
+   "front": "N",
+   "entrances": [
+    {
+     "side": "E",
+     "kind": "entry_window",
+     "cell": [
+      215,
+      438
+     ]
+    },
+    {
+     "side": "N",
+     "kind": "door",
+     "cell": [
+      211,
+      441
+     ]
+    },
+    {
+     "side": "W",
+     "kind": "entry_window",
+     "cell": [
+      208,
+      438
+     ]
+    },
+    {
+     "side": "S",
+     "kind": "entry_window",
+     "cell": [
+      211,
+      436
+     ]
+    }
+   ],
+   "parts": [
+    {
+     "name": "shed",
+     "polygon": [
+      [
+       418,
+       874
+      ],
+      [
+       430,
+       874
+      ],
+      [
+       430,
+       882
+      ],
+      [
+       418,
+       882
+      ]
+     ],
+     "eaves_m": 3,
+     "ridge_m": 4.5,
+     "roof": "mono"
+    }
+   ]
+  }
+ ]
+}
